@@ -258,8 +258,15 @@ import {
  *   search after a dead download runs at most once per item per day.
  * Version 204: media_browser_servers.plex_sign_in - "Sign in with Plex" is an
  *   explicit per-server opt-in, off by default.
+ * Version 205: media_server_synced_items.track_id - the server's audio item
+ *   joined to the library track it is, so a play count can reach the library
+ *   and any surface can be taste-aware.
+ * Version 206: music_mixes + music_mix_items - curated track sequences built
+ *   from the listener's own play history and delivered to the media server as
+ *   playlists. One row per mix by (kind, name), so tomorrow's regeneration
+ *   keeps the playlist id a client has already cached.
  */
-export const CURRENT_SCHEMA_VERSION = 204;
+export const CURRENT_SCHEMA_VERSION = 206;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1420,6 +1427,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"year" integer,
 		"artist_name" text,
 		"album_name" text,
+		"track_id" text REFERENCES "tracks"("id") ON DELETE SET NULL,
 		"item_type" text NOT NULL,
 		"series_name" text,
 		"season_number" integer,
@@ -1982,6 +1990,34 @@ const TABLE_DEFINITIONS: string[] = [
 		"fetched_at" text NOT NULL
 	)`,
 
+	`CREATE TABLE IF NOT EXISTS "music_mixes" (
+		"id" text PRIMARY KEY NOT NULL,
+		"kind" text NOT NULL,
+		"name" text NOT NULL,
+		"subtitle" text,
+		"position" integer NOT NULL DEFAULT 0,
+		"seed_artist_id" text REFERENCES "artists"("id") ON DELETE SET NULL,
+		"seed_track_id" text REFERENCES "tracks"("id") ON DELETE SET NULL,
+		"track_count" integer NOT NULL DEFAULT 0,
+		"config" text,
+		"generated_at" text NOT NULL,
+		"server_id" text REFERENCES "media_browser_servers"("id") ON DELETE SET NULL,
+		"playlist_id" text,
+		"created_at" text NOT NULL,
+		"updated_at" text NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_mix_items" (
+		"id" text PRIMARY KEY NOT NULL,
+		"mix_id" text NOT NULL REFERENCES "music_mixes"("id") ON DELETE CASCADE,
+		"position" integer NOT NULL,
+		"track_id" text NOT NULL REFERENCES "tracks"("id") ON DELETE CASCADE,
+		"server_item_id" text NOT NULL,
+		"bucket" text NOT NULL,
+		"reason_artist" text,
+		"reason_genre" text
+	)`,
+
 	`CREATE TABLE IF NOT EXISTS "music_scan_issues" (
 		"id" text PRIMARY KEY NOT NULL,
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE CASCADE,
@@ -2094,6 +2130,10 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_blocklist_movie" ON "blocklist" ("movie_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_blocklist_album" ON "blocklist" ("album_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_music_scan_issues_status" ON "music_scan_issues" ("status")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_music_mixes_kind_name" ON "music_mixes" ("kind", "name")`,
+	`CREATE INDEX IF NOT EXISTS "idx_music_mixes_position" ON "music_mixes" ("kind", "position")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_music_mix_items_mix_position" ON "music_mix_items" ("mix_id", "position")`,
+	`CREATE INDEX IF NOT EXISTS "idx_music_mix_items_track" ON "music_mix_items" ("track_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_blocklist_series" ON "blocklist" ("series_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_blocklist_infohash" ON "blocklist" ("info_hash")`,
 	`CREATE INDEX IF NOT EXISTS "idx_cinephage_api_modules_enabled" ON "cinephage_api_modules" ("enabled")`,
@@ -2191,6 +2231,7 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_synced_items_tmdb_id" ON "media_server_synced_items" ("tmdb_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_synced_items_tvdb_id" ON "media_server_synced_items" ("tvdb_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_synced_items_item_type" ON "media_server_synced_items" ("item_type")`,
+	`CREATE INDEX IF NOT EXISTS "idx_synced_items_track" ON "media_server_synced_items" ("track_id")`,
 	// User media server link indexes
 	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_user_media_server_links_server_user" ON "user_media_server_links" ("server_id", "server_user_id")`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_user_media_server_links_user_server" ON "user_media_server_links" ("user_id", "server_id")`,

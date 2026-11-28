@@ -46,6 +46,7 @@ const DEFAULT_INTERVALS = {
 	libraryReconcile: 6, // Every 6 hours
 	requestSweep: 1, // Hourly (request TTL expiry + availability re-check)
 	musicStreamMatch: 24, // Daily (match streamed tracks to an upload)
+	musicMixes: 24, // Daily (rebuild the daily mixes and their playlists)
 	dbBackup: 24, // Daily
 	metadataRefresh: 24 // Daily
 } as const;
@@ -152,6 +153,7 @@ export interface MonitoringStatus {
 		'metadata-refresh': TaskStatus;
 		'request-sweep': TaskStatus;
 		'music-stream-match': TaskStatus;
+		'music-mixes': TaskStatus;
 	};
 }
 
@@ -236,7 +238,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'library-reconcile',
 			'metadata-refresh',
 			'request-sweep',
-			'music-stream-match'
+			'music-stream-match',
+			'music-mixes'
 		];
 		for (const taskType of taskTypes) {
 			// First try to load from task_settings (new system)
@@ -597,6 +600,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		const musicStreamMatchInterval =
 			(await taskSettingsService.getTaskInterval('music-stream-match')) ??
 			DEFAULT_INTERVALS.musicStreamMatch;
+		const musicMixesInterval =
+			(await taskSettingsService.getTaskInterval('music-mixes')) ?? DEFAULT_INTERVALS.musicMixes;
 		const metadataRefreshInterval =
 			(await taskSettingsService.getTaskInterval('metadata-refresh')) ??
 			DEFAULT_INTERVALS.metadataRefresh;
@@ -629,6 +634,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'music-stream-match',
 			Math.max(musicStreamMatchInterval, MIN_INTERVAL_HOURS)
 		);
+		this.taskIntervals.set('music-mixes', Math.max(musicMixesInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set(
 			'metadata-refresh',
 			Math.max(metadataRefreshInterval, MIN_INTERVAL_HOURS)
@@ -956,6 +962,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				const { executeMusicStreamMatchTask } = await import('./tasks/MusicStreamMatchTask.js');
 				return await executeMusicStreamMatchTask(ctx);
 			}
+			case 'music-mixes': {
+				const { executeMusicMixesTask } = await import('./tasks/MusicMixesTask.js');
+				return await executeMusicMixesTask(ctx);
+			}
 			case 'original-language-backfill': {
 				const { executeOriginalLanguageBackfillTask } =
 					await import('./tasks/OriginalLanguageBackfillTask.js');
@@ -1033,6 +1043,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 
 	async runMusicStreamMatch(): Promise<TaskResult> {
 		return await this.executeTaskManually('music-stream-match');
+	}
+
+	async runMusicMixes(): Promise<TaskResult> {
+		return await this.executeTaskManually('music-mixes');
 	}
 
 	async runOriginalLanguageBackfill(): Promise<TaskResult> {
@@ -1224,7 +1238,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				'music-stream-match': await getTaskStatus(
 					'music-stream-match',
 					DEFAULT_INTERVALS.musicStreamMatch
-				)
+				),
+				'music-mixes': await getTaskStatus('music-mixes', DEFAULT_INTERVALS.musicMixes)
 			}
 		};
 	}

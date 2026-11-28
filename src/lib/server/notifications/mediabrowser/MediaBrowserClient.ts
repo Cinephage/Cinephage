@@ -470,6 +470,118 @@ export class MediaBrowserClient {
 	}
 
 	/**
+	 * The administrator account this app acts as.
+	 *
+	 * Playlists are user-scoped on Jellyfin/Emby, so creating or rewriting one
+	 * needs a user id. There are no per-user server tokens in this app - the
+	 * admin key is the only credential - so the admin account is the one whose
+	 * playlists exist. Same rule the stats sync follows for play counts.
+	 */
+	private async getAdminUserId(): Promise<string> {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const users: any[] = await this.requestMediaBrowser('/Users').then((response) =>
+			response.json()
+		);
+		const admin = users.find((user) => user.Policy?.IsAdministrator === true);
+		if (!admin?.Id) {
+			throw new Error(`No administrator user found on ${this.serverType} server`);
+		}
+		return String(admin.Id);
+	}
+
+	/**
+	 * The playlists the server holds for its administrator.
+	 *
+	 * Plex's playlist API is a different surface this app does not speak, so it
+	 * answers empty rather than throwing: a mix still lists in Cinephage, it is
+	 * simply not delivered there.
+	 */
+	async listAudioPlaylists(): Promise<Array<{ id: string; name: string }>> {
+		if (this.serverType === 'plex') return [];
+		const userId = await this.getAdminUserId();
+		const response = await this.requestMediaBrowser(
+			`/Items?Recursive=true&IncludeItemTypes=Playlist&userId=${userId}`
+		);
+		if (!response.ok) {
+			throw new Error(`Playlist list failed: ${response.status} ${response.statusText}`);
+		}
+		const data = (await response.json()) as { Items?: Array<{ Id?: string; Name?: string }> };
+		return (data.Items ?? [])
+			.filter((item): item is { Id: string; Name: string } => Boolean(item.Id && item.Name))
+			.map((item) => ({ id: item.Id, name: item.Name }));
+	}
+
+	/**
+	 * Make the playlist called `name` hold exactly `itemIds`, and return its id.
+	 *
+	 * A known `playlistId` is updated in place - that id is what a client has
+	 * cached and what a listener's shortcut points at, so a daily refresh must not
+	 * mint a new playlist. With no id, a playlist is created; a playlist is never
+	 * adopted by name, because "Daily Mix 1" is a name a listener may already have
+	 * used for one of their own.
+	 */
+	async setAudioPlaylist(
+		name: string,
+		itemIds: string[],
+		playlistId?: string | null
+	): Promise<{ id: string; created: boolean }> {
+		if (this.serverType === 'plex') {
+			throw new Error('Playlist delivery is not implemented for Plex');
+		}
+		const userId = await this.getAdminUserId();
+		const ids = itemIds.filter(Boolean);
+
+		if (!playlistId) {
+			const created = await this.requestMediaBrowser(
+				`/Playlists?name=${encodeURIComponent(name)}&mediaType=Audio&userId=${userId}` +
+					(ids.length > 0 ? `&ids=${ids.join(',')}` : ''),
+				{ method: 'POST' }
+			);
+			if (!created.ok) {
+				throw new Error(`Playlist create failed: ${created.status} ${created.statusText}`);
+			}
+			const body = (await created.json()) as { Id?: string };
+			if (!body.Id) throw new Error('Playlist create returned no id');
+			return { id: body.Id, created: true };
+		}
+
+		// Replace the entries: the server has no "set items" call, so the old
+		// entries are removed first. Entry ids are per-playlist rows, not item ids.
+		const entriesResponse = await this.requestMediaBrowser(
+			`/Playlists/${playlistId}/Items?userId=${userId}`
+		);
+		if (entriesResponse.ok) {
+			const data = (await entriesResponse.json()) as {
+				Items?: Array<{ PlaylistItemId?: string }>;
+			};
+			const entryIds = (data.Items ?? [])
+				.map((entry) => entry.PlaylistItemId)
+				.filter((entry): entry is string => Boolean(entry));
+			if (entryIds.length > 0) {
+				const removed = await this.requestMediaBrowser(
+					`/Playlists/${playlistId}/Items?entryIds=${entryIds.join(',')}`,
+					{ method: 'DELETE' }
+				);
+				if (!removed.ok) {
+					throw new Error(`Playlist clear failed: ${removed.status} ${removed.statusText}`);
+				}
+			}
+		}
+
+		if (ids.length > 0) {
+			const added = await this.requestMediaBrowser(
+				`/Playlists/${playlistId}/Items?ids=${ids.join(',')}&userId=${userId}`,
+				{ method: 'POST' }
+			);
+			if (!added.ok) {
+				throw new Error(`Playlist add failed: ${added.status} ${added.statusText}`);
+			}
+		}
+
+		return { id: playlistId, created: false };
+	}
+
+	/**
 	 * Installed plugins (GET /Plugins). Jellyfin and Emby share this surface.
 	 */
 	async getPlugins(): Promise<MediaBrowserPluginInfo[]> {

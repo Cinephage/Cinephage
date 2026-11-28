@@ -10,7 +10,8 @@
 		ChevronDown,
 		Plus,
 		Mic2,
-		Music
+		Music,
+		Sparkles
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
@@ -867,6 +868,14 @@
 		{/snippet}
 
 		{#snippet actions()}
+			<a
+				class="btn gap-1.5 btn-ghost btn-xs sm:btn-sm"
+				href={resolve('library/music/mixes')}
+				title={m.music_mixesTitle()}
+			>
+				<Sparkles class="h-4 w-4" />
+				<span class="hidden xl:inline">{m.music_mixesTitle()}</span>
+			</a>
 			{#if isAdminUser}
 				<button class="btn gap-1.5 btn-primary btn-xs sm:btn-sm" onclick={() => (addOpen = true)}>
 					<Plus class="h-4 w-4" />

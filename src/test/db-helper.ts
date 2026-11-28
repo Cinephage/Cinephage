@@ -56,6 +56,8 @@ const CORE_TABLES = [
 	'rootFolders',
 	'musicImportJobs',
 	'musicLookupCache',
+	'musicMixItems',
+	'musicMixes',
 	'musicScanIssues',
 	'unmatchedFiles'
 ] as const;

@@ -5,8 +5,16 @@ import type { ServiceStatus, BackgroundService } from '#lib/server/services/back
 import { getMediaBrowserManager } from '#lib/server/notifications/mediabrowser/MediaBrowserManager.js';
 import { createStatsProvider } from './providers/index.js';
 import { db } from '#lib/server/db/index.js';
-import { mediaServerSyncedItems, mediaServerSyncedRuns } from '#lib/server/db/schema.js';
+import {
+	mediaServerSyncedItems,
+	mediaServerSyncedRuns,
+	albums,
+	artists,
+	tracks
+} from '#lib/server/db/schema.js';
 import { eq, and, inArray } from 'drizzle-orm';
+import { linkServerTracks } from '#lib/server/music/server-track-link.js';
+import type { SyncedMediaItem } from './types.js';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
@@ -109,6 +117,53 @@ class MediaServerStatsSyncService extends EventEmitter implements BackgroundServ
 		}
 	}
 
+	/**
+	 * Give every audio item on the server the library track it is.
+	 *
+	 * One query for the whole library and one in-memory pass: the match itself is
+	 * `music/server-track-link.ts`, which refuses anything ambiguous. Unlinked
+	 * items are normal (an album the library has not filed yet) and cost nothing.
+	 */
+	private async linkAudioItems(items: SyncedMediaItem[]): Promise<Map<string, string>> {
+		const audio = items.filter((item) => item.itemType === 'track');
+		const linked = new Map<string, string>();
+		if (audio.length === 0) return linked;
+
+		const library = await db
+			.select({
+				id: tracks.id,
+				title: tracks.title,
+				albumTitle: albums.title,
+				artistName: artists.name,
+				duration: tracks.duration
+			})
+			.from(tracks)
+			.innerJoin(albums, eq(tracks.albumId, albums.id))
+			.innerJoin(artists, eq(albums.artistId, artists.id));
+
+		const resolved = linkServerTracks(
+			audio.map((item) => ({
+				serverItemId: item.serverItemId,
+				title: item.title,
+				artistName: item.artistName,
+				albumName: item.albumName,
+				duration: item.duration
+			})),
+			library
+		);
+
+		for (const link of resolved) {
+			linked.set(link.serverItemId, link.trackId);
+		}
+
+		logger.debug(
+			{ audio: audio.length, linked: resolved.length },
+			'[MediaServerStatsSync] Linked server audio items to library tracks'
+		);
+
+		return linked;
+	}
+
 	private async syncSingleServer(server: {
 		id: string;
 		name: string;
@@ -153,9 +208,14 @@ class MediaServerStatsSyncService extends EventEmitter implements BackgroundServ
 			const result = await provider.fetchAllItems();
 			const now = new Date().toISOString();
 
+			// A server's audio items are the only place a play count comes from, and
+			// a count is meaningless until it names one of our tracks. Link them once
+			// per sync (one query) before any row is written.
+			const trackIdByItemId = await this.linkAudioItems(result.items);
+
 			for (const item of result.items) {
 				const existingRows = await db
-					.select({ id: mediaServerSyncedItems.id })
+					.select({ id: mediaServerSyncedItems.id, trackId: mediaServerSyncedItems.trackId })
 					.from(mediaServerSyncedItems)
 					.where(
 						and(
@@ -164,6 +224,8 @@ class MediaServerStatsSyncService extends EventEmitter implements BackgroundServ
 						)
 					)
 					.limit(1);
+
+				const linkedTrackId = trackIdByItemId.get(item.serverItemId) ?? null;
 
 				const values = {
 					serverId: server.id,
@@ -176,6 +238,7 @@ class MediaServerStatsSyncService extends EventEmitter implements BackgroundServ
 					itemType: item.itemType,
 					artistName: item.artistName,
 					albumName: item.albumName,
+					trackId: linkedTrackId,
 					seriesName: item.seriesName,
 					seasonNumber: item.seasonNumber,
 					episodeNumber: item.episodeNumber,
@@ -210,7 +273,10 @@ class MediaServerStatsSyncService extends EventEmitter implements BackgroundServ
 				if (existingRows.length > 0) {
 					await db
 						.update(mediaServerSyncedItems)
-						.set(values)
+						// A miss this sweep must not erase a link an earlier one made:
+						// the library only grows, and a nulled link loses that track's
+						// plays until the names line up again.
+						.set({ ...values, trackId: linkedTrackId ?? existingRows[0].trackId ?? null })
 						.where(eq(mediaServerSyncedItems.id, existingRows[0].id));
 					itemsUpdated++;
 				} else {
