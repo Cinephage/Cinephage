@@ -6074,5 +6074,8 @@
 	"music_mixesReasonGenre": "neu für dich - {genre}",
 	"music_mixesGeneratedAt": "Gebaut {when}",
 	"music_mixesGenerated": "{mixes} Mixes mit {tracks} Titeln gebaut.",
-	"music_mixesDelivered": "{count} Playlists geschrieben."
+	"music_mixesDelivered": "{count} Playlists geschrieben.",
+	"music_radioStart": "Radio starten",
+	"music_radioStarted": "{name} mit {count} Titeln erstellt.",
+	"music_radioFailed": "Radio konnte nicht erstellt werden."
 }

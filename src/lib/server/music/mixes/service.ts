@@ -16,6 +16,7 @@ import { MediaBrowserClient } from '#lib/server/notifications/mediabrowser/Media
 import {
 	DEFAULT_MIX_OPTIONS,
 	planDailyMixes,
+	planRadio,
 	type MixCandidate,
 	type MixOptions,
 	type MixPlan
@@ -25,6 +26,7 @@ const logger = createChildLogger({ module: 'MusicMixService', logDomain: 'system
 
 const SETTINGS_KEY = 'music_mixes';
 const DAILY = 'daily';
+const RADIO = 'radio';
 
 /** The engine options, without the switches that are not part of a generation. */
 type MusicMixOptionsForStorage = Omit<MusicMixSettings, 'enabled' | 'deliver'>;
@@ -222,15 +224,20 @@ async function pickDeliveryServer(): Promise<{
 	};
 }
 
-function upsertMix(plan: MixPlan, config: MusicMixOptionsForStorage, now: string): string {
+function upsertMix(
+	kind: string,
+	plan: MixPlan,
+	config: MusicMixOptionsForStorage,
+	now: string
+): string {
 	const existing = db
 		.select({ id: musicMixes.id, playlistId: musicMixes.playlistId })
 		.from(musicMixes)
-		.where(and(eq(musicMixes.kind, DAILY), eq(musicMixes.name, plan.name)))
+		.where(and(eq(musicMixes.kind, kind), eq(musicMixes.name, plan.name)))
 		.get();
 
 	const values = {
-		kind: DAILY,
+		kind,
 		name: plan.name,
 		subtitle: plan.subtitle,
 		position: plan.index,
@@ -322,7 +329,7 @@ export async function regenerateDailyMixes(options?: { force?: boolean }): Promi
 	const errors: string[] = [];
 
 	for (const plan of plans) {
-		const mixId = upsertMix(plan, storedConfig, stamp);
+		const mixId = upsertMix(DAILY, plan, storedConfig, stamp);
 		replaceMixItems(mixId, plan, byTrack);
 		keptIds.push(mixId);
 	}
@@ -340,7 +347,7 @@ export async function regenerateDailyMixes(options?: { force?: boolean }): Promi
 	}
 
 	if (config.deliver) {
-		const delivery = await deliverDailyMixes(keptIds);
+		const delivery = await deliverMixes(keptIds);
 		delivered = delivery.delivered;
 		errors.push(...delivery.errors);
 		if (stale.length > 0) await removeStalePlaylists(stale);
@@ -380,10 +387,8 @@ async function removeStalePlaylists(
 	}
 }
 
-/** Write the stored mixes into the media server as playlist entries. */
-async function deliverDailyMixes(
-	mixIds: string[]
-): Promise<{ delivered: number; errors: string[] }> {
+/** Write stored mixes into the media server as playlist entries. */
+async function deliverMixes(mixIds: string[]): Promise<{ delivered: number; errors: string[] }> {
 	const errors: string[] = [];
 	if (mixIds.length === 0) return { delivered: 0, errors };
 
@@ -427,6 +432,79 @@ async function deliverDailyMixes(
 	return { delivered, errors };
 }
 
+export interface RadioSeed {
+	trackId?: string | null;
+	albumId?: string | null;
+	artistId?: string | null;
+}
+
+export interface RadioResult {
+	mix: MusicMixView | null;
+	delivered: number;
+	errors: string[];
+}
+
+/**
+ * Build (or rebuild) a radio from one seed and deliver it.
+ *
+ * Seeded radios keep one row per artist name, so pressing the button twice
+ * updates the same playlist instead of leaving a trail of stations. The seed is
+ * resolved against the same candidate set the daily mixes use: if the media
+ * server cannot play it, there is no radio to write.
+ */
+export async function startRadio(seed: RadioSeed): Promise<RadioResult> {
+	const config = readMixSettings();
+	const candidates = loadMixCandidates();
+	if (candidates.length === 0) {
+		return {
+			mix: null,
+			delivered: 0,
+			errors: ['No playable tracks: link a media server and sync it first']
+		};
+	}
+
+	const now = new Date();
+	const seedKey = seed.trackId ?? seed.albumId ?? seed.artistId ?? 'none';
+	const plan = planRadio(
+		candidates,
+		seed,
+		config,
+		`${seedKey}|${now.toISOString().slice(0, 10)}`,
+		now
+	);
+	if (!plan) {
+		return { mix: null, delivered: 0, errors: ['That seed has no playable track in the library'] };
+	}
+
+	const byTrack = new Map(candidates.map((candidate) => [candidate.trackId, candidate]));
+	const storedConfig: MusicMixOptionsForStorage = {
+		mixCount: config.mixCount,
+		tracksPerMix: config.tracksPerMix,
+		familiarShare: config.familiarShare,
+		novelShare: config.novelShare,
+		exploreShare: config.exploreShare,
+		maxTracksPerArtist: config.maxTracksPerArtist
+	};
+
+	const mixId = upsertMix(RADIO, plan, storedConfig, now.toISOString());
+	replaceMixItems(mixId, plan, byTrack);
+
+	let delivered = 0;
+	const errors: string[] = [];
+	if (config.deliver) {
+		const result = await deliverMixes([mixId]);
+		delivered = result.delivered;
+		errors.push(...result.errors);
+	}
+
+	logger.info(
+		{ seed: seedKey, name: plan.name, tracks: plan.tracks.length, delivered },
+		'[MusicMix] Radio built'
+	);
+
+	return { mix: listMixes(RADIO).find((mix) => mix.id === mixId) ?? null, delivered, errors };
+}
+
 /** Deliver the stored mixes again without rebuilding them. */
 export async function deliverStoredMixes(): Promise<{ delivered: number; errors: string[] }> {
 	const ids = db
@@ -435,15 +513,15 @@ export async function deliverStoredMixes(): Promise<{ delivered: number; errors:
 		.where(eq(musicMixes.kind, DAILY))
 		.all()
 		.map((row) => row.id);
-	return deliverDailyMixes(ids);
+	return deliverMixes(ids);
 }
 
 /** The mixes as the page renders them: ordered, with the reason per track. */
-export function listMixes(): MusicMixView[] {
+export function listMixes(kind: string = DAILY): MusicMixView[] {
 	const mixRows = db
 		.select()
 		.from(musicMixes)
-		.where(eq(musicMixes.kind, DAILY))
+		.where(eq(musicMixes.kind, kind))
 		.orderBy(asc(musicMixes.position))
 		.all();
 

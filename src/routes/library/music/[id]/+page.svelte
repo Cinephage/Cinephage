@@ -6,6 +6,7 @@
 		FileAudio,
 		HardDriveDownload,
 		LoaderCircle,
+		Radio,
 		Search,
 		Trash2
 	} from '@lucide/svelte';
@@ -28,6 +29,30 @@
 	import { SvelteSet } from 'svelte/reactivity';
 
 	let { data }: { data: PageData } = $props();
+
+	/**
+	 * A radio from this seed, built and pushed to the media server in one call.
+	 * The list it produces is a station: the seed, its album, then outward.
+	 */
+	let radioBusy = $state(false);
+	async function startRadio(seed: { trackId?: string; albumId?: string; artistId?: string }) {
+		radioBusy = true;
+		try {
+			const response = await fetch('/api/music/mixes/radio', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(seed)
+			});
+			const body = await response.json();
+			if (!response.ok) {
+				toasts.error(body.error ?? m.music_radioFailed());
+				return;
+			}
+			toasts.success(m.music_radioStarted({ name: body.mix.name, count: body.mix.trackCount }));
+		} finally {
+			radioBusy = false;
+		}
+	}
 
 	type Candidate = {
 		guid: string | null;
@@ -354,6 +379,15 @@
 		{refreshing}
 		onRename={() => (renameOpen = true)}
 		onChangeMatch={() => (matchOpen = true)}
+		extraActions={[
+			{
+				key: 'radio',
+				icon: Radio,
+				label: m.music_radioStart(),
+				busy: radioBusy,
+				onSelect: () => startRadio({ albumId: album.id })
+			}
+		]}
 	/>
 
 	<!-- Main content: the movie detail page's grid, with tracks for files. -->

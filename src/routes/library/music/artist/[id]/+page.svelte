@@ -3,6 +3,7 @@
 	import type { PageData } from './$types.js';
 	import { LoaderCircle, Search } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import { Radio } from '@lucide/svelte';
 	import ArtistHero from '#lib/components/music/ArtistHero.svelte';
 	import AlbumAccordion from '#lib/components/music/AlbumAccordion.svelte';
 	import TrackTable from '#lib/components/music/TrackTable.svelte';
@@ -19,6 +20,31 @@
 	let { data }: { data: PageData } = $props();
 
 	const artist = $derived(data.artist);
+
+	/**
+	 * A radio from this seed, built and pushed to the media server in one call.
+	 * The list it produces is a station: the seed, its album, then outward.
+	 */
+	let radioBusy = $state(false);
+	async function startRadio(seed: { trackId?: string; albumId?: string; artistId?: string }) {
+		radioBusy = true;
+		try {
+			const response = await fetch('/api/music/mixes/radio', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(seed)
+			});
+			const body = await response.json();
+			if (!response.ok) {
+				toasts.error(body.error ?? m.music_radioFailed());
+				return;
+			}
+			toasts.success(m.music_radioStarted({ name: body.mix.name, count: body.mix.trackCount }));
+		} finally {
+			radioBusy = false;
+		}
+	}
+
 	const albums = $derived<AlbumWithTracks[]>(
 		[...data.albums].sort(
 			(a, b) => (a.year ?? 9999) - (b.year ?? 9999) || a.title.localeCompare(b.title)
@@ -409,6 +435,13 @@
 				icon: Search,
 				label: m.music_findReleases(),
 				onSelect: () => (releasesOpen = true)
+			},
+			{
+				key: 'radio',
+				icon: Radio,
+				label: m.music_radioStart(),
+				busy: radioBusy,
+				onSelect: () => startRadio({ artistId: artist.id })
 			}
 		]}
 		onSearchDiscography={searchDiscography}

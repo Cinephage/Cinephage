@@ -26,6 +26,7 @@ const {
 	loadMixCandidates,
 	readMixSettings,
 	regenerateDailyMixes,
+	startRadio,
 	writeMixSettings
 } = await import('./service.js');
 
@@ -201,6 +202,33 @@ describe('music mixes service', () => {
 			new Set(['Daily Mix 1', 'Daily Mix 2'])
 		);
 		expect(firstView[0].items[0].bucket).toMatch(/familiar|novel|explore/);
+	});
+
+
+	it('builds a radio around a track and keeps it out of the daily list', async () => {
+		const serverId = seedServer();
+		seedArtist(serverId, 'Chris Webby', 4, 8);
+		writeMixSettings({ mixCount: 2, tracksPerMix: 10, deliver: false });
+
+		const firstTrack = testDb.db.select().from(schema.tracks).all()[0];
+		const result = await startRadio({ trackId: firstTrack.id });
+
+		expect(result.mix).not.toBeNull();
+		expect(result.mix?.name).toBe('Radio · Chris Webby');
+		expect(result.mix?.items.length).toBeGreaterThan(0);
+		expect(result.mix?.items[0].trackId).toBe(firstTrack.id);
+		expect(listMixes().map((mix) => mix.name)).not.toContain('Radio · Chris Webby');
+		expect(listMixes('radio').map((mix) => mix.name)).toEqual(['Radio · Chris Webby']);
+	});
+
+	it('refuses a seed the media server cannot play', async () => {
+		const serverId = seedServer();
+		seedArtist(serverId, 'Chris Webby', 2, 2);
+		writeMixSettings({ deliver: false });
+
+		const result = await startRadio({ artistId: 'not-in-library' });
+		expect(result.mix).toBeNull();
+		expect(result.errors[0]).toMatch(/no playable track/i);
 	});
 
 	it('retires a mix when the requested count shrinks', async () => {
