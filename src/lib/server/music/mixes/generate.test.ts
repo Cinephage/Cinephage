@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	DEFAULT_MIX_OPTIONS,
 	planDailyMixes,
-	planRadio,
 	playWeight,
 	type MixCandidate,
 	type MixOptions
@@ -201,65 +200,6 @@ describe('planDailyMixes', () => {
 		];
 		const [mix] = planDailyMixes(candidates, { ...OPTS, tracksPerMix: 12 }, 'seed', NOW);
 		expect(mix.tracks.length).toBe(12);
-	});
-});
-
-describe('planRadio', () => {
-	function libraryOfThree(): MixCandidate[] {
-		return [
-			...artistTracks('a', 'A', 4, 6, { albumPerTrack: true, genre: 'hip hop' }),
-			...artistTracks('b', 'B', 2, 6, { albumPerTrack: true, genre: 'hip hop' }),
-			...artistTracks('c', 'C', 1, 6, { albumPerTrack: true, genre: 'jazz' })
-		];
-	}
-
-	it('opens with the seed track', () => {
-		const candidates = libraryOfThree();
-		const seed = candidates.find((candidate) => candidate.artistId === 'b')!;
-		const radio = planRadio(candidates, { trackId: seed.trackId }, OPTS, 'seed', NOW);
-		expect(radio).not.toBeNull();
-		expect(radio!.tracks[0].trackId).toBe(seed.trackId);
-		expect(radio!.name).toBe('Radio · B');
-	});
-
-	it('walks out past a thin artist instead of stopping at a few tracks', () => {
-		const candidates = libraryOfThree();
-		const radio = planRadio(
-			candidates,
-			{ artistId: 'c' },
-			{ ...OPTS, tracksPerMix: 12 },
-			'seed',
-			NOW
-		);
-		expect(radio).not.toBeNull();
-		expect(radio!.tracks.length).toBe(12);
-		expect(radio!.tracks.some((entry) => entry.bucket === 'explore')).toBe(true);
-	});
-
-	it('never repeats a track', () => {
-		const candidates = libraryOfThree();
-		const radio = planRadio(candidates, { artistId: 'a' }, OPTS, 'seed', NOW)!;
-		const ids = radio.tracks.map((entry) => entry.trackId);
-		expect(new Set(ids).size).toBe(ids.length);
-	});
-
-	it('is stable for a seed and different for another day', () => {
-		const candidates = libraryOfThree();
-		const first = planRadio(candidates, { artistId: 'a' }, OPTS, 'a|2026-11-28', NOW)!;
-		const again = planRadio(candidates, { artistId: 'a' }, OPTS, 'a|2026-11-28', NOW)!;
-		const nextDay = planRadio(candidates, { artistId: 'a' }, OPTS, 'a|2026-11-29', NOW)!;
-		expect(again.tracks.map((entry) => entry.trackId)).toEqual(
-			first.tracks.map((entry) => entry.trackId)
-		);
-		expect(nextDay.tracks.map((entry) => entry.trackId)).not.toEqual(
-			first.tracks.map((entry) => entry.trackId)
-		);
-	});
-
-	it('returns nothing when the seed is not playable', () => {
-		const candidates = libraryOfThree();
-		expect(planRadio(candidates, { trackId: 'not-here' }, OPTS, 'seed', NOW)).toBeNull();
-		expect(planRadio([], { artistId: 'a' }, OPTS, 'seed', NOW)).toBeNull();
 	});
 });
 

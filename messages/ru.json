@@ -6074,8 +6074,5 @@
 	"music_mixesReasonGenre": "новое для вас — {genre}",
 	"music_mixesGeneratedAt": "Собрано {when}",
 	"music_mixesGenerated": "Собрано миксов: {mixes}, треков: {tracks}.",
-	"music_mixesDelivered": "Записано плейлистов: {count}.",
-	"music_radioStart": "Запустить радио",
-	"music_radioStarted": "{name}: {count} треков.",
-	"music_radioFailed": "Не удалось создать радио."
+	"music_mixesDelivered": "Записано плейлистов: {count}."
 }
