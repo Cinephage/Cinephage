@@ -194,6 +194,17 @@ function commonFolder(files: TaggedAudioFile[]): string {
 	return shared.join(path.sep) || path.sep;
 }
 
+/**
+ * The album folder a set of files belongs to: their lowest common folder,
+ * hopping out of a disc folder when that is where the common folder lands.
+ * The one definition of "this is the album's folder" — the scan groups by it
+ * and the importer anchors an album's relative paths on it.
+ */
+export function albumFolderFor(files: TaggedAudioFile[]): string {
+	const folder = commonFolder(files);
+	return DISC_FOLDER.test(path.basename(folder)) ? path.dirname(folder) : folder;
+}
+
 /** Album and artist a folder name implies when the tags are silent. */
 function inferFromFolder(folder: string): { album: string | null; artist: string | null } {
 	let name = path.basename(folder);
@@ -235,9 +246,7 @@ export function groupAudioFiles(files: TaggedAudioFile[]): AudioAlbumFolder[] {
 			if (bucket) bucket.push(file);
 			else tagged.set(key, [file]);
 		} else {
-			const folder = DISC_FOLDER.test(path.basename(path.dirname(file.absolutePath)))
-				? path.dirname(path.dirname(file.absolutePath))
-				: path.dirname(file.absolutePath);
+			const folder = albumFolderFor([file]);
 			const bucket = untagged.get(folder);
 			if (bucket) bucket.push(file);
 			else untagged.set(folder, [file]);

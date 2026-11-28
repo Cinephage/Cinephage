@@ -18,7 +18,12 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { isAppError, NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
 import { matchFilesToTracks } from './track-matching.js';
-import { AUDIO_EXTENSIONS, collectAudioFiles, type TaggedAudioFile } from './audio-folder.js';
+import {
+	AUDIO_EXTENSIONS,
+	albumFolderFor,
+	collectAudioFiles,
+	type TaggedAudioFile
+} from './audio-folder.js';
 import { musicStrmService } from './MusicStrmService.js';
 import { sanitizeMusicSegment } from './paths.js';
 import { publishImport } from '#lib/server/notifications/core/app-events.js';
@@ -249,7 +254,25 @@ export class MusicImportService {
 		const files = await collectAudioFiles(source);
 		if (files.length === 0) throw new ValidationError(`No audio files found under ${sourceFolder}`);
 
-		const { matches, unmatched, trackIdByPath } = this.matchFiles(albumId, files);
+		// Anchor the album at its own folder, never at the root the caller walked in
+		// at. A scene release nests its tracks one folder down ("Artist - Album
+		// (Year)/Album/track.flac"), and a path relative to the release both drops
+		// that folder inside the album — a media server reads the extra level as an
+		// artist of its own — and stops the files matching their tracklist, because
+		// the matcher works on the path it is given.
+		const albumSourceFolder = albumFolderFor(files);
+		const anchored = files.map((file) => ({
+			...file,
+			relativePath: path.relative(albumSourceFolder, file.absolutePath)
+		}));
+
+		const { matches, unmatched, trackIdByPath } = this.matchFiles(albumId, anchored);
+
+		const planned = anchored
+			.map((file) => ({ file, relativePath: this.sanitizeRelativePath(file.relativePath) }))
+			// Belt and braces: a file outside the album's folder belongs to something
+			// else in the release, and copying it in would nest it under a `..`.
+			.filter(({ relativePath }) => relativePath !== '' && !relativePath.startsWith('..'));
 
 		const destinationFolder = path.join(
 			rootFolder.path,
@@ -262,7 +285,7 @@ export class MusicImportService {
 				albumId,
 				status: 'imported',
 				albumPath: destinationFolder,
-				filesImported: files.length,
+				filesImported: planned.length,
 				tracksMatched: matches.length,
 				unmatchedFiles: unmatched.map((file) => file.fileName)
 			};
@@ -271,8 +294,7 @@ export class MusicImportService {
 		await fs.mkdir(destinationFolder, { recursive: true });
 
 		let imported = 0;
-		for (const file of files) {
-			const relativePath = this.sanitizeRelativePath(file.relativePath);
+		for (const { file, relativePath } of planned) {
 			const target = path.join(destinationFolder, relativePath);
 			await fs.mkdir(path.dirname(target), { recursive: true });
 			try {
@@ -284,16 +306,7 @@ export class MusicImportService {
 			imported += 1;
 		}
 
-		await this.indexFiles(
-			albumId,
-			destinationFolder,
-			files.map((file) => ({
-				file,
-				relativePath: this.sanitizeRelativePath(file.relativePath)
-			})),
-			trackIdByPath,
-			album.mediaItemId
-		);
+		await this.indexFiles(albumId, destinationFolder, planned, trackIdByPath, album.mediaItemId);
 		if (options.queueId) {
 			db.update(downloadQueue)
 				.set({
