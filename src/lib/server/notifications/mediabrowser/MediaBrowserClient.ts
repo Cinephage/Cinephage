@@ -678,6 +678,62 @@ export class MediaBrowserClient {
 	/**
 	 * Map a local path to a remote path using the configured mappings
 	 */
+	/**
+	 * Read a page of library items. Jellyfin/Emby only: Plex has no equivalent
+	 * query, so it answers an empty page and callers stay server-agnostic.
+	 */
+	async listLibraryItems(
+		query: string,
+		limit = 1000
+	): Promise<{ items: Record<string, unknown>[]; total: number }> {
+		if (this.serverType === 'plex') return { items: [], total: 0 };
+
+		const response = await this.requestMediaBrowser(query, {}, 30_000);
+		if (!response.ok) {
+			throw new Error(`Media server item query failed: ${response.status} ${response.statusText}`);
+		}
+
+		const data = (await response.json()) as {
+			Items?: Record<string, unknown>[];
+			TotalRecordCount?: number;
+		};
+		return { items: data.Items ?? [], total: data.TotalRecordCount ?? limit };
+	}
+
+	/**
+	 * Rewrite an item's editable metadata. The body replaces the editable set —
+	 * a field left out is cleared — so callers send every field they want kept.
+	 */
+	async updateLibraryItem(itemId: string, body: Record<string, unknown>): Promise<boolean> {
+		if (this.serverType === 'plex') return false;
+
+		const response = await this.requestMediaBrowser(`/Items/${encodeURIComponent(itemId)}`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		});
+		if (!response.ok) {
+			logger.warn(
+				{ serverType: this.serverType, itemId, status: response.status },
+				'Media server item update failed'
+			);
+			return false;
+		}
+		return true;
+	}
+
+	/** Re-read one item's images (art added after the folder was indexed). */
+	async refreshItemImage(itemId: string): Promise<boolean> {
+		if (this.serverType === 'plex') return false;
+
+		const response = await this.requestMediaBrowser(
+			`/Items/${encodeURIComponent(itemId)}/Refresh?metadataRefreshMode=None` +
+				'&imageRefreshMode=FullRefresh&replaceAllImages=false',
+			{ method: 'POST' },
+			30_000
+		);
+		return response.ok;
+	}
+
 	static mapPath(localPath: string, mappings: MediaBrowserPathMapping[] | null): string {
 		if (!mappings || mappings.length === 0) {
 			return localPath;

@@ -17,6 +17,8 @@
  * Deliberately free once it is done: a matched track causes no provider call at
  * all, so a second run over a matched library is a handful of SQLite reads.
  */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { desc, eq, isNotNull } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, tracks } from '#lib/server/db/schema.js';
@@ -24,6 +26,9 @@ import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
 import { resolveTrackStream } from './playback/resolver.js';
 import { listStreamAlbumTracks } from './playback/warmer.js';
+import { ALBUM_ART_FILE, writeAlbumAssets } from './presentation/album-assets.js';
+import { MediaServerMusicIndex } from './presentation/media-server-items.js';
+import { musicStrmService } from './MusicStrmService.js';
 
 const logger = createChildLogger({ module: 'MusicStreamMatch', logDomain: 'streams' });
 
@@ -50,12 +55,26 @@ export interface MatchSummary {
 	alreadyMatched: number;
 	/** Tracks the provider could not match. */
 	unresolved: number;
+	/** Streamed albums whose album art this run wrote to disk. */
+	artWritten: number;
+	/** Media-server track items rewritten with the library's own metadata. */
+	itemsStamped: number;
+	/** Track items the media server has not scanned yet. */
+	itemsMissing: number;
+	/** Shortcut files rewritten because the folder was missing them. */
+	shortcutsRepaired: number;
 	stoppedReason: 'complete' | 'album-limit';
 }
 
 export interface MatchOptions {
 	/** Hard cap for one run; 0 or omitted means every stream-backed album. */
 	limitAlbums?: number;
+	/**
+	 * Also make each album presentable to the media server (art, album artist,
+	 * track titles and numbers). On by default: a streamed album that looks
+	 * broken on the phone is the whole reason this pass exists.
+	 */
+	present?: boolean;
 }
 
 export async function matchStreamedMusic(
@@ -63,7 +82,15 @@ export async function matchStreamedMusic(
 	options: MatchOptions = {}
 ): Promise<{ summary: MatchSummary; items: MatchAlbumItem[] }> {
 	const rows = db
-		.select({ albumId: albums.id, title: albums.title, artistName: artists.name })
+		.select({
+			albumId: albums.id,
+			title: albums.title,
+			artistName: artists.name,
+			path: albums.path,
+			year: albums.year,
+			mbid: albums.mbid,
+			releaseMbid: albums.releaseMbid
+		})
 		.from(albums)
 		.innerJoin(artists, eq(artists.id, albums.artistId))
 		.where(isNotNull(albums.streamSource))
@@ -81,8 +108,17 @@ export async function matchStreamedMusic(
 		matched: 0,
 		alreadyMatched: 0,
 		unresolved: 0,
+		artWritten: 0,
+		itemsStamped: 0,
+		itemsMissing: 0,
+		shortcutsRepaired: 0,
 		stoppedReason: 'complete'
 	};
+
+	// Loaded once per run, and only when an album actually needs presenting:
+	// the item list is the expensive half of the presentation pass.
+	const present = options.present ?? true;
+	let mediaServerIndex: MediaServerMusicIndex | null = null;
 	const items: MatchAlbumItem[] = [];
 
 	for (const album of rows) {
@@ -129,6 +165,55 @@ export async function matchStreamedMusic(
 			} else {
 				summary.unresolved += 1;
 				item.unresolved += 1;
+			}
+		}
+
+		if (present && album.path && existsSync(album.path)) {
+			try {
+				summary.shortcutsRepaired += await musicStrmService.repairAlbumShortcuts(album.albumId);
+			} catch (error) {
+				logger.warn(
+					{
+						albumId: album.albumId,
+						err: error instanceof Error ? error.message : String(error)
+					},
+					'[MusicStreamMatch] Shortcut repair failed'
+				);
+			}
+		}
+
+		if (present) {
+			mediaServerIndex ??= await MediaServerMusicIndex.load();
+			if (mediaServerIndex.serverCount > 0) {
+				try {
+					if (
+						album.path &&
+						existsSync(album.path) &&
+						!existsSync(join(album.path, ALBUM_ART_FILE))
+					) {
+						const assets = await writeAlbumAssets({
+							folder: album.path,
+							title: album.title,
+							artist: album.artistName,
+							year: album.year,
+							releaseGroupMbid: album.mbid,
+							releaseMbid: album.releaseMbid
+						});
+						if (assets.art) summary.artWritten += 1;
+					}
+
+					const stamp = await mediaServerIndex.stampAlbum(album.albumId);
+					summary.itemsStamped += stamp.updated;
+					summary.itemsMissing += stamp.missing;
+				} catch (error) {
+					logger.warn(
+						{
+							albumId: album.albumId,
+							err: error instanceof Error ? error.message : String(error)
+						},
+						'[MusicStreamMatch] Media server presentation failed'
+					);
+				}
 			}
 		}
 

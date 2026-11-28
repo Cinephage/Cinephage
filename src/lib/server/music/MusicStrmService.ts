@@ -18,8 +18,27 @@ import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/
 import { createChildLogger } from '#lib/logging/index.js';
 import { ValidationError } from '#lib/errors/index.js';
 import { albumFolderName, sanitizeMusicSegment } from './paths.js';
+import {
+	missingShortcutFiles,
+	removeAlbumAssets,
+	shortcutDiscFolder,
+	shortcutFileName,
+	writeAlbumAssets
+} from './presentation/album-assets.js';
+import { stampStreamAlbum } from './presentation/media-server-items.js';
 
 const logger = createChildLogger({ module: 'MusicStrmService', logDomain: 'system' });
+
+/** Waits between metadata-stamp attempts, from the notifier firing onwards. */
+const STAMP_RETRY_DELAYS_MS = [15_000, 60_000, 180_000];
+
+/** A pending timer must not keep the process alive at shutdown. */
+function delay(ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(resolve, ms);
+		timer.unref?.();
+	});
+}
 
 export interface AlbumShortcutResult {
 	folder: string | null;
@@ -31,6 +50,8 @@ interface AlbumRow {
 	id: string;
 	title: string;
 	year: number | null;
+	mbid: string | null;
+	releaseMbid: string | null;
 	path: string | null;
 	hasFile: boolean | null;
 	rootFolderId: string | null;
@@ -78,6 +99,8 @@ export class MusicStrmService {
 				id: albums.id,
 				title: albums.title,
 				year: albums.year,
+				mbid: albums.mbid,
+				releaseMbid: albums.releaseMbid,
 				path: albums.path,
 				hasFile: albums.hasFile,
 				rootFolderId: albums.rootFolderId,
@@ -140,18 +163,34 @@ export class MusicStrmService {
 		let written = 0;
 
 		for (const [index, track] of albumTracks.entries()) {
-			const number = String(track.trackNumber ?? index + 1).padStart(2, '0');
-			const targetFolder =
-				multiDisc && (track.discNumber ?? 1) > 1
-					? join(folder, `Disc ${track.discNumber}`)
-					: folder;
+			const discFolder = multiDisc ? shortcutDiscFolder(track) : null;
+			const targetFolder = discFolder ? join(folder, discFolder) : folder;
 
 			await mkdir(targetFolder, { recursive: true });
 
-			const fileName = `${number} ${sanitizeMusicSegment(track.title)}.strm`;
+			const fileName = shortcutFileName(track, index);
 			const url = buildShortcutUrl(baseUrl, track.id, apiKey, track.duration ?? null);
 			await writeFile(join(targetFolder, fileName), `${url}\n`, 'utf8');
 			written += 1;
+		}
+
+		// Art and album artist travel as files: a shortcut carries no tags, and an
+		// album with no artist never reaches the artist pages.
+		try {
+			const assets = await writeAlbumAssets({
+				folder,
+				title: album.title,
+				artist: album.artist,
+				year: album.year,
+				releaseGroupMbid: album.mbid,
+				releaseMbid: album.releaseMbid
+			});
+			logger.info({ albumId, ...assets }, '[MusicStrm] Album assets written');
+		} catch (error) {
+			logger.warn(
+				{ albumId, err: error instanceof Error ? error.message : String(error) },
+				'[MusicStrm] Album assets skipped'
+			);
 		}
 
 		db.update(albums).set({ path: folder }).where(eq(albums.id, albumId)).run();
@@ -160,10 +199,45 @@ export class MusicStrmService {
 		}
 
 		getMediaBrowserNotifier().queueUpdate(folder, 'Created', 'import');
+		this.scheduleMetadataStamp(albumId);
 
 		logger.info({ albumId, folder, written, multiDisc }, '[MusicStrm] Album shortcuts written');
 
 		return { folder, written };
+	}
+
+	/**
+	 * Rewrite an album's shortcuts when the folder is missing any of them.
+	 *
+	 * A hole is otherwise invisible: the album page and the media server both
+	 * render one track fewer than the album has, with nothing saying why.
+	 * Returns the number of files written (0 when the folder is complete).
+	 */
+	async repairAlbumShortcuts(albumId: string): Promise<number> {
+		const album = db.select({ path: albums.path }).from(albums).where(eq(albums.id, albumId)).get();
+
+		if (!album?.path) return 0;
+
+		const albumTracks = db
+			.select({
+				title: tracks.title,
+				trackNumber: tracks.trackNumber,
+				discNumber: tracks.discNumber
+			})
+			.from(tracks)
+			.where(eq(tracks.albumId, albumId))
+			.orderBy(tracks.position)
+			.all();
+
+		const missing = await missingShortcutFiles(album.path, albumTracks);
+		if (missing.length === 0) return 0;
+
+		const result = await this.writeAlbumShortcuts(albumId);
+		logger.info(
+			{ albumId, missing: missing.length, written: result.written },
+			'[MusicStrm] Missing shortcuts rewritten'
+		);
+		return result.written;
 	}
 
 	/** Remove the shortcuts for an album that now has real files. */
@@ -171,7 +245,9 @@ export class MusicStrmService {
 		const album = db.select({ path: albums.path }).from(albums).where(eq(albums.id, albumId)).get();
 
 		if (!album?.path) return 0;
-		return this.removeShortcutsInFolder(album.path);
+		const removed = await this.removeShortcutsInFolder(album.path);
+		await removeAlbumAssets(album.path);
+		return removed;
 	}
 
 	/** Remove every `.strm` in a folder (including Disc N subfolders). */
@@ -207,6 +283,31 @@ export class MusicStrmService {
 			logger.info({ folder, removed }, '[MusicStrm] Shortcuts removed');
 		}
 		return removed;
+	}
+
+	/**
+	 * Jellyfin scans the folder asynchronously after the notifier fires, so the
+	 * first attempt usually finds nothing to stamp. Retried inside the process
+	 * for a few minutes; whatever is still missing is repaired by the stream
+	 * pass, which walks the same albums every day.
+	 */
+	private scheduleMetadataStamp(albumId: string): void {
+		if (process.env.VITEST || process.env.NODE_ENV === 'test') return;
+
+		void (async () => {
+			for (const waitMs of STAMP_RETRY_DELAYS_MS) {
+				await delay(waitMs);
+				try {
+					const summary = await stampStreamAlbum(albumId);
+					if (summary.missing === 0) return;
+				} catch (error) {
+					logger.warn(
+						{ albumId, err: error instanceof Error ? error.message : String(error) },
+						'[MusicStrm] Media server metadata stamp failed'
+					);
+				}
+			}
+		})();
 	}
 
 	private resolveRootPath(album: AlbumRow): string | null {
