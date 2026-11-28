@@ -37,7 +37,6 @@ const DEFAULT_TASK_SETTINGS: Record<
 	'library-reconcile': { intervalHours: 6, minIntervalHours: 1, enabled: true },
 	'request-sweep': { intervalHours: 1, minIntervalHours: 1, enabled: true },
 	'music-stream-match': { intervalHours: 24, minIntervalHours: 1, enabled: true },
-	'music-mixes': { intervalHours: 24, minIntervalHours: 1, enabled: true },
 	'metadata-refresh': { intervalHours: 24, minIntervalHours: 24, enabled: true },
 	dbBackup: { intervalHours: 24, minIntervalHours: 1, enabled: true }
 };

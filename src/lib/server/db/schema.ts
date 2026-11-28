@@ -3551,8 +3551,6 @@ export const mediaServerSyncedItems = sqliteTable(
 		/** Music-only: the artist and album a track belongs to. */
 		artistName: text('artist_name'),
 		albumName: text('album_name'),
-		/** The library track this audio item is, once linked (null until then). */
-		trackId: text('track_id').references(() => tracks.id, { onDelete: 'set null' }),
 		seriesName: text('series_name'),
 		seasonNumber: integer('season_number'),
 		episodeNumber: integer('episode_number'),
@@ -5228,71 +5226,6 @@ export const trackStreamCache = sqliteTable(
 		expiresAt: integer('expires_at').notNull()
 	},
 	(table) => [index('idx_track_stream_cache_expiry').on(table.expiresAt)]
-);
-
-/**
- * A curated track sequence - "Daily Mix 2" or a radio seeded from one artist.
- *
- * Distinct from a smart list on purpose: a smart list decides what to *acquire*,
- * a mix decides what to *play* out of what is already here. Its identity is
- * (kind, name) so a daily regeneration updates the same row, and with it the same
- * media-server playlist, instead of leaving a trail of yesterday's mixes.
- */
-export const musicMixes = sqliteTable(
-	'music_mixes',
-	{
-		id: text('id')
-			.primaryKey()
-			.$defaultFn(() => randomUUID()),
-		/** 'daily' | 'radio'. */
-		kind: text('kind').notNull(),
-		name: text('name').notNull(),
-		/** The artist the mix is built around, e.g. "Chris Webby". */
-		subtitle: text('subtitle'),
-		position: integer('position').notNull().default(0),
-		seedArtistId: text('seed_artist_id').references(() => artists.id, { onDelete: 'set null' }),
-		seedTrackId: text('seed_track_id').references(() => tracks.id, { onDelete: 'set null' }),
-		trackCount: integer('track_count').notNull().default(0),
-		/** The options the mix was built with, so a result is reproducible. */
-		config: text('config'),
-		generatedAt: text('generated_at').notNull(),
-		serverId: text('server_id').references(() => mediaBrowserServers.id, { onDelete: 'set null' }),
-		/** The media-server playlist this mix is delivered as, once delivered. */
-		playlistId: text('playlist_id'),
-		createdAt: text('created_at').notNull(),
-		updatedAt: text('updated_at').notNull()
-	},
-	(table) => [
-		uniqueIndex('idx_music_mixes_kind_name').on(table.kind, table.name),
-		index('idx_music_mixes_position').on(table.kind, table.position)
-	]
-);
-
-/** One track of a mix, in play order, with the reason it was chosen. */
-export const musicMixItems = sqliteTable(
-	'music_mix_items',
-	{
-		id: text('id')
-			.primaryKey()
-			.$defaultFn(() => randomUUID()),
-		mixId: text('mix_id')
-			.notNull()
-			.references(() => musicMixes.id, { onDelete: 'cascade' }),
-		position: integer('position').notNull(),
-		trackId: text('track_id')
-			.notNull()
-			.references(() => tracks.id, { onDelete: 'cascade' }),
-		/** The media-server item, so delivery never has to re-resolve a track. */
-		serverItemId: text('server_item_id').notNull(),
-		/** 'familiar' | 'novel' | 'explore'. */
-		bucket: text('bucket').notNull(),
-		reasonArtist: text('reason_artist'),
-		reasonGenre: text('reason_genre')
-	},
-	(table) => [
-		uniqueIndex('idx_music_mix_items_mix_position').on(table.mixId, table.position),
-		index('idx_music_mix_items_track').on(table.trackId)
-	]
 );
 
 export type MediaItemRecord = typeof mediaItems.$inferSelect;

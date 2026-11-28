@@ -167,18 +167,6 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: true
 	},
 	{
-		id: 'music-mixes',
-		name: 'Rebuild Music Mixes',
-		description:
-			'Rebuild the daily mixes from listening history and write them to the media server as playlists.',
-		category: 'scheduled',
-		runEndpoint: '/api/monitoring/music-mixes',
-		intervalKey: 'music_mixes_interval_hours',
-		defaultIntervalHours: 24,
-		minIntervalHours: 1,
-		intervalEditable: true
-	},
-	{
 		id: 'historyCleanup',
 		name: 'History Cleanup',
 		description: 'Automatically purge old history entries based on the retention period setting',
