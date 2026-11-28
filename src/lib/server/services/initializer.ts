@@ -86,6 +86,18 @@ async function initializeServices(): Promise<void> {
 				rearmRecentlyPlayed();
 			}
 
+			// Two resolver workers up before anyone presses play: the first skip
+			// after a restart otherwise pays a python interpreter start (~0.9 s)
+			// on top of the resolve it was waiting for.
+			{
+				const { installedYtDlpPath } = await import('#lib/server/music/playback/ytdlp.js');
+				const { prewarmResolverPool } = await import('#lib/server/music/playback/ytdlp-worker.js');
+				const ytDlpPath = await installedYtDlpPath();
+				if (ytDlpPath) {
+					void prewarmResolverPool(ytDlpPath);
+				}
+			}
+
 			await qualityFilter.seedDefaultScoringProfiles();
 
 			const profiles = await qualityFilter.getAllProfiles();

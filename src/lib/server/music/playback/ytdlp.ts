@@ -20,6 +20,7 @@ import { chmod, mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { YoutubeCandidate } from './match.js';
+import { resolveViaWorker } from './ytdlp-worker.js';
 
 const logger = createChildLogger({ module: 'MusicYtDlp', logDomain: 'system' });
 
@@ -114,6 +115,29 @@ const RESOLVE_TTL_MS = 10 * 60 * 1000;
  * on PATH is the fallback for anyone already maintaining their own.
  */
 export async function resolveYtDlp(): Promise<string | null> {
+	const installed = await installedYtDlpPath();
+	if (installed) return installed;
+
+	if (await installManagedCopy()) {
+		if (await binaryWorks(MANAGED_PATH)) {
+			resolved = { at: Date.now(), path: MANAGED_PATH };
+			return MANAGED_PATH;
+		}
+	}
+
+	logger.warn('[MusicYtDlp] yt-dlp is unavailable; stream-backed tracks cannot play until it is');
+	resolved = { at: Date.now(), path: null };
+	return null;
+}
+
+/**
+ * The binary this box already has, without downloading or installing anything.
+ *
+ * Boot uses it to start the resolver pool early; a box that has never played a
+ * streamed track has no copy yet, and paying for that download at boot rather
+ * than on the first skip is not a call this helper should make.
+ */
+export async function installedYtDlpPath(): Promise<string | null> {
 	const now = Date.now();
 	if (resolved && now - resolved.at < RESOLVE_TTL_MS) return resolved.path;
 
@@ -123,16 +147,6 @@ export async function resolveYtDlp(): Promise<string | null> {
 			return candidate;
 		}
 	}
-
-	if (await installManagedCopy()) {
-		if (await binaryWorks(MANAGED_PATH)) {
-			resolved = { at: now, path: MANAGED_PATH };
-			return MANAGED_PATH;
-		}
-	}
-
-	logger.warn('[MusicYtDlp] yt-dlp is unavailable; stream-backed tracks cannot play until it is');
-	resolved = { at: now, path: null };
 	return null;
 }
 
@@ -209,7 +223,25 @@ export function parseResolvedAudio(line: string): ResolvedAudio | null {
 }
 
 export async function resolveAudio(videoId: string): Promise<ResolvedAudio | null> {
-	const stdout = await run(
+	const binary = await resolveYtDlp();
+	if (!binary) throw new Error('yt-dlp is not available');
+
+	// A process that has already imported yt-dlp answers in ~1.05 s instead of
+	// ~2.2 s. `unavailable` means this box cannot run the pool at all, and the
+	// spawn below is then exactly what this function always did.
+	const pooled = await resolveViaWorker(binary, videoId, RESOLVE_TIMEOUT_MS);
+	if (pooled.kind === 'url') {
+		const pooledStream = parseResolvedAudio(`${pooled.url}|${pooled.ext}`);
+		if (pooledStream) return pooledStream;
+		logger.warn({ videoId }, '[MusicYtDlp] resolver worker returned an unusable URL');
+		return null;
+	}
+	if (pooled.kind === 'error') {
+		throw new Error(pooled.message);
+	}
+
+	const stdout = await spawn(
+		binary,
 		[
 			'--no-warnings',
 			'-f',
