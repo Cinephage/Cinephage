@@ -18,6 +18,7 @@
  * GET /api/livetv/playlist.m3u?category=<categoryId>
  */
 
+import { resolveChannelNumber } from '#lib/livetv/channel-number.js';
 import type { RequestHandler } from './$types';
 import { channelLineupService } from '#lib/server/livetv/lineup/ChannelLineupService.js';
 import { getBaseUrlAsync } from '#lib/server/streaming/url.js';
@@ -45,7 +46,11 @@ function buildM3UPlaylist(
 		const tvgName = item.displayName;
 		const tvgLogo = item.displayLogo || '';
 		const groupTitle = item.category?.name || 'Uncategorized';
-		const chno = item.channelNumber ?? item.position;
+		const chno = resolveChannelNumber({
+			channelNumber: item.channelNumber,
+			providerNumber: item.channel.number,
+			position: item.position
+		});
 
 		// EXTINF line with metadata
 		// Format: #EXTINF:-1 tvg-id="..." tvg-name="..." tvg-chno="..." tvg-logo="..." group-title="...",Display Name

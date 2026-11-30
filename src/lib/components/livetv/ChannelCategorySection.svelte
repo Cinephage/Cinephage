@@ -18,6 +18,7 @@
 		EpgProgramWithProgress
 	} from '#lib/types/livetv.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { resolveChannelNumber } from '#lib/livetv/channel-number.js';
 
 	interface NowNextEntry {
 		now: EpgProgramWithProgress | null;
@@ -259,7 +260,11 @@
 										{channel.displayName}
 									</div>
 									<div class="mt-0.5 text-xs text-base-content/60">
-										#{channel.channelNumber ?? channel.position}
+										#{resolveChannelNumber({
+											channelNumber: channel.channelNumber,
+											providerNumber: channel.channel.number,
+											position: channel.position
+										})}
 										<span class="text-base-content/40">•</span>
 										{channel.accountName}
 									</div>

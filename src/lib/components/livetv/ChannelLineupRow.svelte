@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { GripVertical, Pencil, Trash2, Tv, Loader2, Info } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import { resolveChannelNumber } from '#lib/livetv/channel-number.js';
 	import type {
 		ChannelLineupItemWithDetails,
 		EpgProgram,
@@ -54,8 +55,14 @@
 		onShowSchedule
 	}: Props = $props();
 
-	// Display channel number (custom or position-based)
-	const displayNumber = $derived(item.channelNumber ?? item.position);
+	// The user's number, else the provider's, else the slot (channel-number.ts).
+	const displayNumber = $derived(
+		resolveChannelNumber({
+			channelNumber: item.channelNumber,
+			providerNumber: item.channel.number,
+			position: item.position
+		})
+	);
 
 	// Inline editing state
 	let editingField = $state<'number' | 'name' | null>(null);

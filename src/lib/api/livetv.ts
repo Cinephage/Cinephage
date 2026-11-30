@@ -482,6 +482,13 @@ export async function reorderLineup(itemIds: string[]) {
 	return apiPost('/api/livetv/lineup/reorder', { itemIds });
 }
 
+export async function sortLineupByChannelNumber() {
+	return apiPost<{ success: boolean; total: number; reordered: number }>(
+		'/api/livetv/lineup/sort-by-number',
+		{}
+	);
+}
+
 export async function getLineupBackups(lineupId: string) {
 	return apiGet<LineupBackupsResponse>(`/api/livetv/lineup/${lineupId}/backups`);
 }

@@ -24,6 +24,7 @@ const logger = createChildLogger({ logDomain: 'livetv' as const });
 import { randomUUID } from 'node:crypto';
 import { normalizeLiveTvChannelName } from '#lib/livetv/channel-name-normalizer.js';
 import { liveTvEvents } from '../LiveTvEvents';
+import { channelNumberOrNull } from '#lib/livetv/channel-number.js';
 import type {
 	ChannelLineupItemWithDetails,
 	ChannelLineupItemWithBackups,
@@ -368,6 +369,14 @@ class ChannelLineupService {
 	): Promise<ChannelLineupItemWithDetails | null> {
 		const now = new Date().toISOString();
 
+		// Only a number that actually changed re-orders the lineup: the edit
+		// modal sends every field, so an untouched number must not move rows.
+		const [before] = await db
+			.select({ channelNumber: channelLineupItems.channelNumber })
+			.from(channelLineupItems)
+			.where(eq(channelLineupItems.id, id))
+			.limit(1);
+
 		await db
 			.update(channelLineupItems)
 			.set({
@@ -381,8 +390,68 @@ class ChannelLineupService {
 			})
 			.where(eq(channelLineupItems.id, id));
 
+		if (update.channelNumber !== undefined && update.channelNumber !== before?.channelNumber) {
+			await this.sortByChannelNumber();
+		}
+
 		liveTvEvents.emitLineupUpdated();
 		return this.getChannelById(id);
+	}
+
+	/**
+	 * Order the lineup by channel number.
+	 *
+	 * Numbered channels come first, ascending, with the current position
+	 * breaking ties between equal numbers; channels with no number at all keep
+	 * their relative drag order after them (their number - the slot - is not a
+	 * number anyone chose). Positions are rewritten only where they actually
+	 * change. Everything that reads the lineup order - the page, the EPG guide,
+	 * the M3U export - reads `position`, so this is the only place ordering is
+	 * written.
+	 */
+	async sortByChannelNumber(): Promise<{ total: number; reordered: number }> {
+		const rows = await db
+			.select({
+				id: channelLineupItems.id,
+				position: channelLineupItems.position,
+				channelNumber: channelLineupItems.channelNumber,
+				providerNumber: livetvChannels.number
+			})
+			.from(channelLineupItems)
+			.innerJoin(livetvChannels, eq(channelLineupItems.channelId, livetvChannels.id));
+
+		const ordered = [...rows].sort((a, b) => {
+			const numberA = channelNumberOrNull(a);
+			const numberB = channelNumberOrNull(b);
+			if (numberA !== null && numberB !== null) {
+				return numberA - numberB || a.position - b.position;
+			}
+			if (numberA !== null) return -1;
+			if (numberB !== null) return 1;
+			return a.position - b.position;
+		});
+
+		const now = new Date().toISOString();
+		let reordered = 0;
+
+		for (let index = 0; index < ordered.length; index++) {
+			const position = index + 1;
+			if (ordered[index].position === position) continue;
+			await db
+				.update(channelLineupItems)
+				.set({ position, updatedAt: now })
+				.where(eq(channelLineupItems.id, ordered[index].id));
+			reordered++;
+		}
+
+		if (reordered > 0) {
+			liveTvEvents.emitLineupUpdated();
+		}
+		logger.info(
+			{ total: ordered.length, reordered },
+			'[ChannelLineupService] Sorted lineup by channel number'
+		);
+		return { total: ordered.length, reordered };
 	}
 
 	/**
