@@ -32,6 +32,7 @@ import type {
 } from '#lib/types/livetv.js';
 import { recordToAccount } from '../LiveTvAccountManager.js';
 import { encryptLivetvConfig } from '../configCrypto.js';
+import { reconcileProviderChannels, type ProviderChannelRow } from './channel-reconciler.js';
 import { resolveHttpUrl } from '../urlGuards.js';
 
 const gunzipAsync = promisify(gunzip);
@@ -290,20 +291,15 @@ export class M3uProvider implements LiveTvProvider {
 			}
 
 			// Get existing channels
-			const existingChannels = await db
-				.select()
-				.from(livetvChannels)
-				.where(eq(livetvChannels.accountId, accountId));
-
-			const channelMap = new Map(existingChannels.map((c) => [c.externalId, c.id]));
-			let channelsAdded = 0;
-			let channelsUpdated = 0;
 			let channelsRemoved = 0;
 			let duplicateTvgIdCount = 0;
 			const tvgIdSeenCount = new Map<string, number>();
 			const providerChannelIds = new Set<string>();
+			const rows: ProviderChannelRow[] = [];
 
-			// Sync channels
+			// Duplicate tvg-ids get a deterministic suffix so a playlist that
+			// lists the same id twice keeps producing the same external ids on
+			// every sync run.
 			for (let i = 0; i < entries.length; i++) {
 				const entry = entries[i];
 				const m3uData: M3uChannelData = {
@@ -331,43 +327,27 @@ export class M3uProvider implements LiveTvProvider {
 					// Preserve legacy fallback behavior for playlists with no tvg-id.
 					externalId = `m3u_${i}`;
 				}
+
 				providerChannelIds.add(externalId);
-				const categoryId = entry.groupTitle ? categoryMap.get(entry.groupTitle) : null;
-
-				const existingId = channelMap.get(externalId);
-
-				if (existingId) {
-					await db
-						.update(livetvChannels)
-						.set({
-							name: entry.name,
-							logo: entry.tvgLogo,
-							categoryId,
-							providerCategoryId: entry.groupTitle || null,
-							m3uData,
-							updatedAt: new Date().toISOString()
-						})
-						.where(eq(livetvChannels.id, existingId));
-					channelsUpdated++;
-				} else {
-					const newId = randomUUID();
-					await db.insert(livetvChannels).values({
-						id: newId,
-						accountId,
-						providerType: 'm3u',
-						externalId,
-						name: entry.name,
-						logo: entry.tvgLogo,
-						categoryId,
-						providerCategoryId: entry.groupTitle || null,
-						m3uData,
-						createdAt: new Date().toISOString(),
-						updatedAt: new Date().toISOString()
-					});
-					channelMap.set(externalId, newId);
-					channelsAdded++;
-				}
+				rows.push({
+					externalId,
+					name: entry.name,
+					logo: entry.tvgLogo,
+					categoryId: entry.groupTitle ? (categoryMap.get(entry.groupTitle) ?? null) : null,
+					providerCategoryId: entry.groupTitle || null,
+					m3uData
+				});
 			}
+
+			const {
+				added: channelsAdded,
+				updated: channelsUpdated,
+				total: channelTotal
+			} = await reconcileProviderChannels({
+				accountId,
+				providerType: 'm3u',
+				rows
+			});
 
 			if (providerChannelIds.size > 0) {
 				const deletedChannels = await db
@@ -393,7 +373,7 @@ export class M3uProvider implements LiveTvProvider {
 			await db
 				.update(livetvAccounts)
 				.set({
-					channelCount: entries.length,
+					channelCount: channelTotal,
 					categoryCount: groupTitles.length,
 					lastSyncAt: new Date().toISOString(),
 					lastSyncError: null,

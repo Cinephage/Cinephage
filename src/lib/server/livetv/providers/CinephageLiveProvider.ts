@@ -298,7 +298,14 @@ export class CinephageLiveProvider implements LiveTvProvider {
 			let channelsUpdated = 0;
 			let channelsRekeyed = 0;
 
-			for (const channel of channels) {
+			// A feed entry can name the same canonical channel twice; the loop
+			// keys rows by canonical id, so dedupe first (last wins) or the second
+			// copy collides with idx_livetv_channels_unique (#721).
+			const canonicalChannels = [
+				...new Map(channels.map((channel) => [canonicalChannelId(channel), channel])).values()
+			];
+
+			for (const channel of canonicalChannels) {
 				const canonicalId = canonicalChannelId(channel);
 				if (!canonicalId) continue;
 
@@ -400,7 +407,7 @@ export class CinephageLiveProvider implements LiveTvProvider {
 			await db
 				.update(livetvAccounts)
 				.set({
-					channelCount: channels.length,
+					channelCount: canonicalChannels.length,
 					categoryCount: categoryTitles.length,
 					lastSyncAt: new Date().toISOString(),
 					lastSyncError: null,

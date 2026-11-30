@@ -31,6 +31,7 @@ import type {
 import { recordToAccount } from '../LiveTvAccountManager.js';
 import { resolveHttpUrl } from '../urlGuards.js';
 import { buildXstreamPlayerApiUrl, normalizeXstreamBaseUrl } from './xstream-url.js';
+import { reconcileProviderChannels } from './channel-reconciler.js';
 
 // XStream API Response Types
 interface XstreamAuthResponse {
@@ -360,76 +361,37 @@ export class XstreamProvider implements LiveTvProvider {
 			const streams = allStreams;
 			logger.info({ accountId, count: streams.length }, '[XstreamProvider] Streams fetched');
 
-			const existingChannels = await db
-				.select()
-				.from(livetvChannels)
-				.where(eq(livetvChannels.accountId, accountId));
-
-			const channelMap = new Map(existingChannels.map((c) => [c.externalId, c.id]));
-			let channelsAdded = 0;
-			let channelsUpdated = 0;
 			let channelsRemoved = 0;
 
 			logger.info({ accountId, count: streams.length }, '[XstreamProvider] Processing streams');
 
-			for (let i = 0; i < streams.length; i++) {
-				const stream = streams[i];
+			const {
+				added: channelsAdded,
+				updated: channelsUpdated,
+				total: channelTotal
+			} = await reconcileProviderChannels({
+				accountId,
+				providerType: 'xstream',
+				rows: streams.map((stream) => {
+					const xstreamData: XstreamChannelData = {
+						streamId: stream.stream_id.toString(),
+						streamType: stream.stream_type,
+						epgChannelId: stream.epg_channel_id,
+						directStreamUrl: stream.direct_source,
+						containerExtension: ''
+					};
 
-				// Log progress every 1000 channels
-				if (i % 1000 === 0 && i > 0) {
-					logger.info(
-						{
-							accountId,
-							processed: i,
-							total: streams.length
-						},
-						'[XstreamProvider] Processing progress'
-					);
-				}
-
-				const xstreamData: XstreamChannelData = {
-					streamId: stream.stream_id.toString(),
-					streamType: stream.stream_type,
-					epgChannelId: stream.epg_channel_id,
-					directStreamUrl: stream.direct_source,
-					containerExtension: ''
-				};
-
-				const categoryId = stream.category_id ? categoryMap.get(stream.category_id) : null;
-				const existingId = channelMap.get(stream.stream_id.toString());
-
-				if (existingId) {
-					await db
-						.update(livetvChannels)
-						.set({
-							name: stream.name,
-							number: stream.num?.toString(),
-							logo: stream.stream_icon,
-							categoryId,
-							providerCategoryId: stream.category_id,
-							xstreamData,
-							updatedAt: new Date().toISOString()
-						})
-						.where(eq(livetvChannels.id, existingId));
-					channelsUpdated++;
-				} else {
-					await db.insert(livetvChannels).values({
-						id: randomUUID(),
-						accountId,
-						providerType: 'xstream',
+					return {
 						externalId: stream.stream_id.toString(),
 						name: stream.name,
 						number: stream.num?.toString(),
 						logo: stream.stream_icon,
-						categoryId,
+						categoryId: stream.category_id ? (categoryMap.get(stream.category_id) ?? null) : null,
 						providerCategoryId: stream.category_id,
-						xstreamData,
-						createdAt: new Date().toISOString(),
-						updatedAt: new Date().toISOString()
-					});
-					channelsAdded++;
-				}
-			}
+						xstreamData
+					};
+				})
+			});
 
 			const providerChannelIds = streams.map((stream) => stream.stream_id.toString());
 			if (providerChannelIds.length > 0) {
@@ -457,7 +419,10 @@ export class XstreamProvider implements LiveTvProvider {
 			await db
 				.update(livetvAccounts)
 				.set({
-					channelCount: streams.length,
+					// Distinct channels, not the raw stream count: a provider that lists
+					// one stream under two categories would otherwise report a count the
+					// lineup can never reach.
+					channelCount: channelTotal,
 					categoryCount: categories.length,
 					lastSyncAt: new Date().toISOString(),
 					lastSyncError: null,
