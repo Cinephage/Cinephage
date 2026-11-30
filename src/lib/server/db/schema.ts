@@ -5030,6 +5030,8 @@ export const tracks = sqliteTable(
 		 * album's other tracks can be warmed from it.
 		 */
 		streamVideoId: text('stream_video_id'),
+		/** When the provider last failed to match this track; null when it never failed. */
+		streamMissAt: integer('stream_miss_at'),
 		/**
 		 * Whether this track is wanted. A playlist import can bring a whole album
 		 * for one song; the rest of the tracklist is then present but not wanted.

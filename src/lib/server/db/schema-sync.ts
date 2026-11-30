@@ -258,8 +258,10 @@ import {
  *   search after a dead download runs at most once per item per day.
  * Version 204: media_browser_servers.plex_sign_in - "Sign in with Plex" is an
  *   explicit per-server opt-in, off by default.
+ * Version 205: tracks.stream_miss_at - when the provider last failed to match
+ *   this track, so a hopeless match is not retried on every album warm.
  */
-export const CURRENT_SCHEMA_VERSION = 204;
+export const CURRENT_SCHEMA_VERSION = 205;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1942,6 +1944,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"has_file" integer DEFAULT false,
 		"monitored" integer NOT NULL DEFAULT 1,
 		"stream_video_id" text,
+		"stream_miss_at" integer,
 		"added" text
 	)`,
 

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import * as schema from '#lib/server/db/schema.js';
 import {
 	createTestDb,
@@ -37,6 +38,7 @@ const resolver = vi.hoisted(() => {
 			};
 		}),
 		isTrackStreamCached: vi.fn((trackId: string) => resolved.has(trackId)),
+		STREAM_MISS_RETRY_MS: 7 * 24 * 60 * 60 * 1000,
 		invalidateTrackStream: vi.fn()
 	};
 });
@@ -109,6 +111,27 @@ describe('warmAlbum', () => {
 
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(resolver.resolveTrackStream).not.toHaveBeenCalled();
+	});
+
+	it('skips a track the provider could not match, then retries it after the window', async () => {
+		seed('cinephage-stream');
+		testDb.db
+			.update(schema.tracks)
+			.set({ streamMissAt: Date.now() })
+			.where(eq(schema.tracks.id, 't-2'))
+			.run();
+
+		warmAlbum('al-1');
+		await vi.waitFor(() => expect(resolvedTrackIds()).toEqual(['t-1', 't-3']));
+
+		testDb.db
+			.update(schema.tracks)
+			.set({ streamMissAt: Date.now() - 8 * 24 * 60 * 60 * 1000 })
+			.where(eq(schema.tracks.id, 't-2'))
+			.run();
+
+		warmAlbum('al-1');
+		await vi.waitFor(() => expect(resolvedTrackIds()).toEqual(['t-1', 't-2', 't-3']));
 	});
 
 	it('costs no provider calls once the album is warm', async () => {

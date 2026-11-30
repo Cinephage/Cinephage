@@ -79,6 +79,8 @@ export interface TrackListTrack {
 	hasFile: boolean | null;
 	/** Copied from the album: a streamed album's tracks have no file of their own. */
 	streamSource?: string | null;
+	/** Stream-backed, and the provider could not match it inside the retry window. */
+	streamUnavailable?: boolean;
 	/** False when the album came along for other songs (a playlist import). */
 	monitored?: boolean | null;
 }
@@ -90,14 +92,18 @@ export interface TrackListTrack {
  * `hasFile: false` alone is not "missing" — reading it that way painted every
  * track of a streaming album red while Jellyfin was playing it fine.
  */
-export type TrackAvailability = 'downloaded' | 'streaming' | 'missing';
+export type TrackAvailability = 'downloaded' | 'streaming' | 'unavailable' | 'missing';
 
 export function trackAvailability(track: {
 	hasFile?: boolean | null;
 	streamSource?: string | null;
+	streamUnavailable?: boolean | null;
 }): TrackAvailability {
 	if (track.hasFile) return 'downloaded';
-	return track.streamSource ? 'streaming' : 'missing';
+	if (!track.streamSource) return 'missing';
+	// A shortcut exists, but nothing behind it plays: that is a different
+	// answer from "streaming" and pretending otherwise hides a broken track.
+	return track.streamUnavailable ? 'unavailable' : 'streaming';
 }
 
 /** "2h 14m" / "47m" — the same shape the movie runtime line uses. */

@@ -19,12 +19,12 @@
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, tracks } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
-import { resolveTrackStream } from './playback/resolver.js';
+import { resolveTrackStream, STREAM_MISS_RETRY_MS } from './playback/resolver.js';
 import { listStreamAlbumTracks } from './playback/warmer.js';
 import { ALBUM_ART_FILE, writeAlbumAssets } from './presentation/album-assets.js';
 import { MediaServerMusicIndex } from './presentation/media-server-items.js';
@@ -53,8 +53,10 @@ export interface MatchSummary {
 	matched: number;
 	/** Tracks that already had a remembered upload — no provider call. */
 	alreadyMatched: number;
-	/** Tracks the provider could not match. */
+	/** Tracks the provider could not match in this run. */
 	unresolved: number;
+	/** Tracks already known to have no match; skipped until the retry window passes. */
+	unavailable: number;
 	/** Streamed albums whose album art this run wrote to disk. */
 	artWritten: number;
 	/** Media-server track items rewritten with the library's own metadata. */
@@ -75,6 +77,28 @@ export interface MatchOptions {
 	 * broken on the phone is the whole reason this pass exists.
 	 */
 	present?: boolean;
+}
+
+/**
+ * Tracks the provider could not match inside the retry window.
+ *
+ * They are deliberately absent from `listStreamAlbumTracks`, so this run makes
+ * no provider call for them. Counting them keeps that visible instead of
+ * letting eleven unplayable tracks read as a library with nothing to do.
+ */
+function countUnavailableTracks(): number {
+	return db
+		.select({ id: tracks.id })
+		.from(tracks)
+		.innerJoin(albums, eq(albums.id, tracks.albumId))
+		.where(
+			and(
+				isNotNull(albums.streamSource),
+				isNull(tracks.streamVideoId),
+				gte(tracks.streamMissAt, Date.now() - STREAM_MISS_RETRY_MS)
+			)
+		)
+		.all().length;
 }
 
 export async function matchStreamedMusic(
@@ -108,6 +132,7 @@ export async function matchStreamedMusic(
 		matched: 0,
 		alreadyMatched: 0,
 		unresolved: 0,
+		unavailable: countUnavailableTracks(),
 		artWritten: 0,
 		itemsStamped: 0,
 		itemsMissing: 0,

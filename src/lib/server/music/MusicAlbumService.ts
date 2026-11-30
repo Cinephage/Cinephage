@@ -14,6 +14,7 @@ import {
 import { createChildLogger } from '#lib/logging/index.js';
 import { NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { musicProfileService } from './MusicProfileService.js';
+import { STREAM_MISS_RETRY_MS } from './playback/resolver.js';
 import {
 	albumFilter,
 	albumOrder,
@@ -193,6 +194,12 @@ export interface AlbumDetail extends AlbumSummary {
 		monitored: boolean | null;
 		/** The album's stream source, so a track knows its shortcut is the artefact. */
 		streamSource: string | null;
+		/**
+		 * Stream-backed, and the provider could not match it inside the retry
+		 * window. This is the album page's "unavailable" badge; without it a track
+		 * that cannot play looks exactly like one nobody has tried yet.
+		 */
+		streamUnavailable: boolean;
 	}>;
 }
 
@@ -1176,7 +1183,8 @@ export class MusicAlbumService {
 				position: tracks.position,
 				duration: tracks.duration,
 				hasFile: tracks.hasFile,
-				monitored: tracks.monitored
+				monitored: tracks.monitored,
+				streamMissAt: tracks.streamMissAt
 			})
 			.from(tracks)
 			.where(eq(tracks.albumId, albumId))
@@ -1205,7 +1213,14 @@ export class MusicAlbumService {
 			...row,
 			sizeBytes: fileRows.reduce((sum, file) => sum + (file.sizeBytes ?? 0), 0),
 			hasCover: Boolean(row.coverPath ?? row.releaseMbid),
-			tracks: trackRows.map((track) => ({ ...track, streamSource: row.streamSource })),
+			tracks: trackRows.map(({ streamMissAt, ...track }) => ({
+				...track,
+				streamSource: row.streamSource,
+				streamUnavailable:
+					row.streamSource !== null &&
+					streamMissAt !== null &&
+					streamMissAt > Date.now() - STREAM_MISS_RETRY_MS
+			})),
 			files: fileRows
 		};
 	}

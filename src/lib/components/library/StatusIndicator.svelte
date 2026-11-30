@@ -1,8 +1,8 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { CheckCircle, XCircle, Download, Clock, Radio } from '@lucide/svelte';
+	import { Ban, CheckCircle, XCircle, Download, Clock, Radio } from '@lucide/svelte';
 
-	type Status = 'downloaded' | 'streaming' | 'missing' | 'downloading' | 'queued';
+	type Status = 'downloaded' | 'streaming' | 'unavailable' | 'missing' | 'downloading' | 'queued';
 
 	interface Props {
 		status: Status;
@@ -24,6 +24,14 @@
 			color: 'text-info',
 			bgColor: 'bg-info/10',
 			label: m.library_fileCard_streaming()
+		},
+		// A shortcut exists but the provider has nothing behind it: the album is
+		// here, this track cannot play, and that is not the same as "missing".
+		unavailable: {
+			icon: Ban,
+			color: 'text-error',
+			bgColor: 'bg-error/10',
+			label: m.common_unavailable()
 		},
 		missing: {
 			icon: XCircle,

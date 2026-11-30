@@ -26,6 +26,16 @@ const logger = createChildLogger({ module: 'MusicPlaybackResolver', logDomain: '
 
 const CACHE_TTL_MS = 30 * 60 * 1000;
 
+/**
+ * How long a failed match is trusted.
+ *
+ * YouTube gains and loses uploads, so a track the provider could not match is
+ * worth asking about again next week — but not on every album warm in between,
+ * which is what it used to cost: a ~3.5 s search per play that failed the same
+ * way every time. The warmer and the album page read this same window.
+ */
+export const STREAM_MISS_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
+
 export interface TrackStream {
 	source: 'local' | 'youtube';
 	/** Absolute path for a local file, a direct upstream URL for YouTube. */
@@ -50,6 +60,8 @@ interface TrackRow {
 	streamSource: string | null;
 	/** The upload this track last resolved to, if any. */
 	streamVideoId: string | null;
+	/** When the provider last failed to match this track, if it did. */
+	streamMissAt: number | null;
 	artist: string;
 	filePath: string | null;
 }
@@ -73,6 +85,7 @@ function loadTrack(trackId: string): TrackRow | null {
 			albumPath: albums.path,
 			streamSource: albums.streamSource,
 			streamVideoId: tracks.streamVideoId,
+			streamMissAt: tracks.streamMissAt,
 			artist: artists.name,
 			filePath: trackFiles.relativePath
 		})
@@ -182,11 +195,33 @@ function persistStream(trackId: string, stream: TrackStream): void {
  */
 function rememberVideoId(trackId: string, videoId: string): void {
 	try {
-		db.update(tracks).set({ streamVideoId: videoId }).where(eq(tracks.id, trackId)).run();
+		// A match that works clears the record of the ones that did not.
+		db.update(tracks)
+			.set({ streamVideoId: videoId, streamMissAt: null })
+			.where(eq(tracks.id, trackId))
+			.run();
 	} catch (error) {
 		logger.warn(
 			{ trackId, videoId, err: error instanceof Error ? error.message : String(error) },
 			'[MusicPlayback] Could not remember the resolved upload'
+		);
+	}
+}
+
+/**
+ * Remember that the provider could not match this track.
+ *
+ * Saying so is what stops the next play from paying for the same failed search,
+ * and what lets the album page show an unavailable track instead of a silent
+ * gap. The write must never fail playback.
+ */
+function recordStreamMiss(trackId: string): void {
+	try {
+		db.update(tracks).set({ streamMissAt: Date.now() }).where(eq(tracks.id, trackId)).run();
+	} catch (error) {
+		logger.warn(
+			{ trackId, err: error instanceof Error ? error.message : String(error) },
+			'[MusicPlayback] Could not record the failed match'
 		);
 	}
 }
@@ -320,8 +355,19 @@ async function resolveUncached(trackId: string): Promise<TrackStreamOutcome> {
 		};
 	}
 
+	// The same rule the warmer follows: a match that failed inside the retry
+	// window fails again, so the listener gets the answer now instead of after
+	// another fruitless search.
+	if (row.streamMissAt !== null && row.streamMissAt > Date.now() - STREAM_MISS_RETRY_MS) {
+		return {
+			status: 'provider-unavailable',
+			detail: 'No provider upload matched this track; it is retried weekly'
+		};
+	}
+
 	const outcome = await resolveFromProvider(trackId, row);
 	if (!outcome.ok) {
+		recordStreamMiss(trackId);
 		return { status: 'provider-unavailable', detail: outcome.detail };
 	}
 

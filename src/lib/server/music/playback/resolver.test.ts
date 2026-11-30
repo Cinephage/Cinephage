@@ -86,6 +86,15 @@ function seedAlbum(): Seed {
 	return { albumId, tracks };
 }
 
+function streamMissAt(trackId: string): number | null {
+	const row = testDb.db
+		.select({ miss: schema.tracks.streamMissAt })
+		.from(schema.tracks)
+		.where(eq(schema.tracks.id, trackId))
+		.get();
+	return row?.miss ?? null;
+}
+
 function storedVideoId(trackId: string): string | null {
 	const row = testDb.db
 		.select({ streamVideoId: schema.tracks.streamVideoId })
@@ -167,6 +176,35 @@ describe('resolveTrackStream (provider)', () => {
 		expect(outcome.status).toBe('ok');
 		expect(ytdlp.searchYoutube).toHaveBeenCalledTimes(1);
 		expect(storedVideoId(tracks[0])).toBe('vid-fresh');
+	});
+
+	it('records a failed match, answers from the record, and retries once the window passes', async () => {
+		const { tracks } = seedAlbum();
+		ytdlp.searchYoutube.mockResolvedValue([]);
+
+		const first = await resolveTrackStream(tracks[0]);
+		expect(first.status).toBe('provider-unavailable');
+		expect(streamMissAt(tracks[0])).toBeGreaterThan(0);
+		expect(ytdlp.searchYoutube).toHaveBeenCalledTimes(1);
+
+		// Inside the retry window the provider is not asked again: the next play
+		// gets the answer instead of paying for the same failed search.
+		const second = await resolveTrackStream(tracks[0]);
+		expect(second.status).toBe('provider-unavailable');
+		expect(ytdlp.searchYoutube).toHaveBeenCalledTimes(1);
+
+		testDb.db
+			.update(schema.tracks)
+			.set({ streamMissAt: Date.now() - 8 * 24 * 60 * 60 * 1000 })
+			.where(eq(schema.tracks.id, tracks[0]))
+			.run();
+		ytdlp.searchYoutube.mockResolvedValue([
+			{ id: 'vid-ok', title: 'Chris Webby - La La La', duration: 231, channel: null }
+		]);
+		ytdlp.resolveAudio.mockResolvedValue(AUDIO);
+
+		await expect(resolveTrackStream(tracks[0])).resolves.toMatchObject({ status: 'ok' });
+		expect(streamMissAt(tracks[0])).toBeNull();
 	});
 
 	it('reports a track on an album with no stream marker as not playable', async () => {

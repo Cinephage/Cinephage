@@ -28,7 +28,8 @@ vi.mock('#lib/server/db/index.js', () => ({
 
 const resolver = vi.hoisted(() => ({
 	resolveTrackStream: vi.fn(),
-	isTrackStreamCached: vi.fn(() => true)
+	isTrackStreamCached: vi.fn(() => true),
+	STREAM_MISS_RETRY_MS: 7 * 24 * 60 * 60 * 1000
 }));
 
 vi.mock('./playback/resolver.js', () => resolver);
