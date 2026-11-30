@@ -15,8 +15,7 @@ import {
 	createSupportId,
 	setAuthenticatedLocals,
 	clearAuthenticatedLocals,
-	stripSecureCookiesForLocalHttp,
-	rewriteCookieHeaderForLocalHttp
+	applyCookieSecurity
 } from '#lib/server/auth/session-helpers.js';
 import { ensureServicesInitialized } from '#lib/server/services/initializer.js';
 import '#lib/server/services/shutdown.js';
@@ -389,10 +388,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							// bridge ANY valid key - streaming-scoped included -
 							// into a full owner session here, bypassing the
 							// full-access gate above.
-							const cookieOnlyHeaders = rewriteCookieHeaderForLocalHttp(
-								event,
-								new Headers(event.request.headers)
-							);
+							const cookieOnlyHeaders = new Headers(event.request.headers);
 							cookieOnlyHeaders.delete('x-api-key');
 							session = await auth.api.getSession({
 								headers: cookieOnlyHeaders
@@ -767,11 +763,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				const duration = Math.round(performance.now() - startTime);
 				requestLogger.debug({ status: response.status, durationMs: duration }, 'Request completed');
 
-				// See stripSecureCookiesForLocalHttp's doc comment in `src/lib/server/auth/session-helpers.ts` (issue #596):
-				// an https:// External URL makes every cookie Secure globally, which
-				// silently breaks login over plain-http LAN access. This un-sets it
-				// per-request, only for confidently-direct plain-HTTP LAN connections.
-				return stripSecureCookiesForLocalHttp(event, response);
+				// One cookie rule for every response: constant cookie names, and the
+				// `Secure` attribute decided from this request alone - see
+				// applyCookieSecurity's doc comment in
+				// `src/lib/server/auth/session-helpers.ts` (#615, #720).
+				return applyCookieSecurity(event, response);
 			} catch (error) {
 				if (isStreamingRoute) {
 					requestLogger.error({ err: error, logDomain: 'streams' }, 'Streaming route error');

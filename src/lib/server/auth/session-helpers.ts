@@ -2,7 +2,7 @@ import type { Handle } from '@sveltejs/kit/hooks';
 import { randomUUID } from 'node:crypto';
 import { cookieName, locales } from '#lib/paraglide/runtime.js';
 import { isLocalNetworkOrigin } from '#lib/server/utils/origin.js';
-import { AUTH_COOKIE_PREFIX } from './auth.js';
+import { getBaseURL } from './secret.js';
 import type { AuthSessionRecord, AuthSessionUser } from './auth.js';
 
 /** Prefixes browsers require the `Secure` attribute for - see stripSecureCookiePrefix below. */
@@ -165,150 +165,119 @@ function stripSecureCookiePrefix(cookieName: string): string {
 }
 
 /**
- * Remove the `Secure` attribute AND the `__Secure-`/`__Host-` name prefix
- * from a single Set-Cookie header value. Case-insensitive on the attribute
- * name; leaves every other attribute (HttpOnly, SameSite, Path, Max-Age, …)
- * untouched.
+ * Cookie security is one rule, applied to every response.
  *
- * Both have to go together: browsers reject any Set-Cookie whose NAME starts
- * with `__Secure-`/`__Host-` unless the `Secure` ATTRIBUTE is also present
- * (https://developer.mozilla.org/.../Set-Cookie#__secure-_and_host-_prefixes).
- * Stripping only the attribute (as this used to do) left a cookie name the
- * browser silently refuses to store over plain HTTP - the password verifies,
- * but no cookie sticks and the user bounces back to the login page
- * (GitHub issue #615, a follow-on from #596's original Secure-attribute fix).
+ * better-auth's `useSecureCookies` fixes BOTH the cookie NAME (`__Secure-`
+ * prefix) and the `Secure` ATTRIBUTE from one startup value derived from the
+ * configured base URL. A deployment that points External URL at an https
+ * reverse proxy but is also reached directly over plain LAN HTTP therefore ends
+ * up with two names for one session: the browser holds the plain
+ * `cinephage.session_token` it was allowed to store, and better-auth looks only
+ * for the prefixed one. Everything that passes raw request headers to
+ * `auth.api` - the admin user page, per-session revoke, API-key listing and
+ * regeneration, the media-server import, and the `/api/auth` catch-all the
+ * browser's own admin calls go through - then answers UNAUTHORIZED: the user
+ * page 500s, API keys render empty, and the Live TV page loses its key in the
+ * same Promise.all (#720).
  *
- * Pure/no I/O so it's directly unit-testable - see stripSecureCookiesForLocalHttp
- * for why this exists.
+ * So the NAME is constant (`useSecureCookies: false` in auth.ts, beside the
+ * constant `cookiePrefix`) and only the ATTRIBUTE is decided per response,
+ * from the request that actually arrived:
+ *
+ *  - https base URL, request not a direct plain-HTTP LAN call -> `Secure`;
+ *  - direct plain-HTTP LAN call                              -> no `Secure`,
+ *    and a prefixed name is normalised, because the browser cannot store it;
+ *  - `BETTER_AUTH_DISABLE_SECURE_COOKIES=true`               -> never `Secure`.
+ *
+ * The `Secure` attribute is what actually stops a browser from sending the
+ * cookie over plain HTTP. The `__Secure-` prefix is the belt to that braces -
+ * and it is deliberately not re-added, because it is exactly what made the
+ * cookie name follow the scheme.
  */
-function stripSecureFromSetCookie(value: string): string {
+
+/**
+ * The origin the request actually arrived on: the `Host` the client used, with
+ * the scheme the socket or a forwarding proxy reported.
+ *
+ * Deliberately not `event.url.origin`: adapter-node can override that from the
+ * `ORIGIN` environment variable, so a deployment that sets `ORIGIN` to its
+ * https proxy URL would classify every direct LAN request as proxied and hand
+ * the LAN browser a `Secure` cookie it silently drops.
+ */
+function requestOrigin(event: Parameters<Handle>[0]['event']): string | null {
+	const host = event.request.headers.get('host');
+	if (!host) return null;
+
+	const protocolHeader = process.env.PROTOCOL_HEADER;
+	const reported =
+		(protocolHeader ? event.request.headers.get(protocolHeader) : null) ??
+		event.request.headers.get('x-forwarded-proto') ??
+		event.url.protocol;
+
+	const protocol = reported.split(',')[0].trim().toLowerCase().replace(/:$/, '');
+	return `${protocol === 'http' ? 'http' : 'https'}://${host}`;
+}
+
+/** A direct plain-HTTP request from a private/loopback/link-local address. */
+function isConfidentlyLocalHttp(event: Parameters<Handle>[0]['event']): boolean {
+	const origin = requestOrigin(event);
+	return origin !== null && origin.startsWith('http://') && isLocalNetworkOrigin(origin);
+}
+
+/** Whether this request's cookies should carry `Secure`. */
+export function shouldSecureCookies(event: Parameters<Handle>[0]['event']): boolean {
+	if (process.env.BETTER_AUTH_DISABLE_SECURE_COOKIES === 'true') return false;
+	if (!getBaseURL().startsWith('https://')) return false;
+	return !isConfidentlyLocalHttp(event);
+}
+
+/**
+ * Force one Set-Cookie header value into the shape this request needs:
+ * `Secure` present or absent as decided above, and never a browser-rejected
+ * `__Secure-`/`__Host-` name prefix. Case-insensitive on the attribute name;
+ * every other attribute is left alone.
+ */
+function withSecureAttribute(value: string, secure: boolean): string {
 	const parts = value.split(';').filter((part) => part.trim().toLowerCase() !== 'secure');
 	const [nameValue, ...attributes] = parts;
 	const eqIndex = nameValue.indexOf('=');
 	if (eqIndex === -1) {
 		return parts.join(';');
 	}
-	const name = nameValue.slice(0, eqIndex);
-	const rest = nameValue.slice(eqIndex);
-	return [`${stripSecureCookiePrefix(name)}${rest}`, ...attributes].join(';');
+
+	const name = stripSecureCookiePrefix(nameValue.slice(0, eqIndex));
+	const rebuilt = [`${name}${nameValue.slice(eqIndex)}`, ...attributes];
+	if (secure) {
+		rebuilt.push(' Secure'); // attributes keep their leading space
+	}
+	return rebuilt.join(';');
 }
 
 /**
- * better-auth's `useSecureCookies` is a single global flag, computed once at
- * startup from the stored External URL setting (see getBaseURL() in
- * secret.ts): if an admin points External URL at an https:// reverse proxy,
- * EVERY cookie gets `Secure` - including ones set for plain http:// LAN
- * access, where browsers silently refuse to store a Secure cookie. The
- * password verifies, the cookie just never sticks, and the user is bounced
- * back to the login page with no useful error (GitHub issue #596).
- *
- * This makes the decision per-request instead: strip `Secure` from outgoing
- * Set-Cookie headers only when the request is confidently a direct plain-HTTP
- * LAN connection, so the real HTTPS-proxy path is completely unaffected (no
- * global weakening - unlike the existing BETTER_AUTH_DISABLE_SECURE_COOKIES
- * escape hatch, which turns Secure off everywhere).
- *
- * "Confidently LAN" requires both:
- *  - event.url's host is a private IP/localhost (isLocalNetworkOrigin) - this
- *    reads the raw incoming Host header, which for a direct connection is the
- *    LAN IP/port and for a reverse-proxied connection is the proxy's public
- *    domain, regardless of whether adapter-node is configured to trust
- *    X-Forwarded-* headers (it isn't, here) or not.
- *  - no X-Forwarded-Proto: https header - defense in depth, so a proxy that
- *    *does* forward from a private-IP Host but terminates TLS is still
- *    respected and keeps Secure cookies.
+ * Apply this request's cookie security to a response. Returns the same
+ * response object when nothing changes, so the common case allocates nothing.
  */
-function isConfidentlyLocalHttp(event: Parameters<Handle>[0]['event']): boolean {
-	const forwardedProto = event.request.headers.get('x-forwarded-proto');
-	if (forwardedProto?.toLowerCase() === 'https') {
-		return false;
-	}
-	return isLocalNetworkOrigin(event.url.origin);
-}
-
-function stripSecureCookiesForLocalHttp(
+export function applyCookieSecurity(
 	event: Parameters<Handle>[0]['event'],
 	response: Response
 ): Response {
-	if (!isConfidentlyLocalHttp(event)) {
-		return response;
-	}
-
 	const setCookies = response.headers.getSetCookie();
-	const needsRewrite = (c: string) => /;\s*secure/i.test(c) || /^(__Secure-|__Host-)/.test(c);
-	if (setCookies.length === 0 || !setCookies.some(needsRewrite)) {
+	if (setCookies.length === 0) {
 		return response;
 	}
 
-	const rewritten = new Response(response.body, response);
-	rewritten.headers.delete('set-cookie');
-	for (const cookie of setCookies) {
-		rewritten.headers.append('set-cookie', stripSecureFromSetCookie(cookie));
+	const secure = shouldSecureCookies(event);
+	const rewritten = setCookies.map((cookie) => withSecureAttribute(cookie, secure));
+	if (rewritten.every((cookie, index) => cookie === setCookies[index])) {
+		return response;
 	}
-	return rewritten;
+
+	const next = new Response(response.body, response);
+	next.headers.delete('set-cookie');
+	for (const cookie of rewritten) {
+		next.headers.append('set-cookie', cookie);
+	}
+	return next;
 }
 
-/**
- * The flip side of stripSecureCookiesForLocalHttp: once a LAN browser has a
- * plain-named cookie (e.g. `cinephage.session_token`, no `__Secure-` prefix),
- * every later request from it sends that plain name back. But better-auth's
- * own cookie names are still built from the single global `useSecureCookies`
- * flag (see auth.ts), so auth.api.getSession() looks for the PREFIXED name
- * (`__Secure-cinephage.session_token`) and never finds it - the session
- * silently fails to restore and the user bounces back to the login page
- * (GitHub issue #615).
- *
- * For confidently-LAN-HTTP requests only, duplicate every incoming
- * `${AUTH_COOKIE_PREFIX}.*`-named cookie under its `__Secure-`-prefixed name
- * (if that name isn't already present) before handing the headers to
- * better-auth, so its lookup by the prefixed name succeeds. Returns a new
- * Headers instance; the input is left untouched.
- */
-function rewriteCookieHeaderForLocalHttp(
-	event: Parameters<Handle>[0]['event'],
-	headers: Headers
-): Headers {
-	if (!isConfidentlyLocalHttp(event)) {
-		return headers;
-	}
-
-	const cookieHeader = headers.get('cookie');
-	if (!cookieHeader) {
-		return headers;
-	}
-
-	const plainPrefix = `${AUTH_COOKIE_PREFIX}.`;
-	const securedPrefix = `${SECURE_COOKIE_PREFIX}${AUTH_COOKIE_PREFIX}.`;
-	const pairs = cookieHeader
-		.split(';')
-		.map((pair) => pair.trim())
-		.filter(Boolean);
-	const names = new Set(pairs.map((pair) => pair.slice(0, pair.indexOf('='))));
-
-	const additions: string[] = [];
-	for (const pair of pairs) {
-		const eqIndex = pair.indexOf('=');
-		if (eqIndex === -1) continue;
-		const name = pair.slice(0, eqIndex);
-		if (name.startsWith(plainPrefix) && !names.has(`${SECURE_COOKIE_PREFIX}${name}`)) {
-			additions.push(`${securedPrefix}${name.slice(plainPrefix.length)}${pair.slice(eqIndex)}`);
-		}
-	}
-
-	if (additions.length === 0) {
-		return headers;
-	}
-
-	const rewritten = new Headers(headers);
-	rewritten.set('cookie', [...pairs, ...additions].join('; '));
-	return rewritten;
-}
-
-export {
-	createSupportId,
-	setAuthenticatedLocals,
-	clearAuthenticatedLocals,
-	stripSecureFromSetCookie,
-	stripSecureCookiesForLocalHttp,
-	rewriteCookieHeaderForLocalHttp
-};
+export { createSupportId, setAuthenticatedLocals, clearAuthenticatedLocals };

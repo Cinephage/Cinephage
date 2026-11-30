@@ -73,10 +73,11 @@ vi.mock('#lib/server/auth/session-helpers.js', () => ({
 	createSupportId: vi.fn(() => 'test-support-id'),
 	setAuthenticatedLocals: vi.fn(),
 	clearAuthenticatedLocals: vi.fn(),
-	// hooks.server.ts calls this unconditionally on every response (issue
-	// #596's local-HTTP Secure-cookie strip); these tests never set cookies,
-	// so a pass-through is the correct fake.
-	stripSecureCookiesForLocalHttp: vi.fn((_event: unknown, response: Response) => response)
+	// hooks.server.ts calls this unconditionally on every response (it decides
+	// the Secure attribute per request, #720); these tests never set cookies, so
+	// a pass-through is the correct fake.
+	applyCookieSecurity: vi.fn((_event: unknown, response: Response) => response),
+	shouldSecureCookies: vi.fn(() => false)
 }));
 
 vi.mock('#lib/server/services/initializer.js', () => ({

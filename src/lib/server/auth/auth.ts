@@ -89,9 +89,6 @@ createBetterAuthTables(authDb);
 convergeApikeySchemaToV15(authDb);
 createBetterAuthIndexes(authDb);
 
-const disableSecureCookies = process.env.BETTER_AUTH_DISABLE_SECURE_COOKIES === 'true';
-const useSecureCookies = !disableSecureCookies && getBaseURL().startsWith('https://');
-
 /**
  * better-auth's `advanced.cookiePrefix` below, exported so the LAN-HTTP
  * cookie rewriting in session-helpers.ts can build/match the exact cookie
@@ -494,18 +491,24 @@ export const auth = betterAuth({
 			]
 		},
 
-		// Constant prefix: deriving it from the resolved base URL scheme meant a
-		// scheme change (or saving an https external URL + restart) renamed the
-		// cookies and silently logged everyone out. The Secure ATTRIBUTE below
-		// still adapts per scheme; only the name is now stable. Existing https
-		// deployments are logged out once by this rename.
+		// Constant name, per-request attribute.
+		//
+		// better-auth couples the `__Secure-` name PREFIX and the `Secure`
+		// ATTRIBUTE to one startup flag, so an https External URL reached over
+		// plain LAN HTTP gave the browser a cookie name better-auth would never
+		// look for - every server-side auth.api call handed the raw request
+		// headers (admin user detail, API keys, session revoke) answered
+		// UNAUTHORIZED (#720). The prefix stays off; the attribute is applied
+		// per response in `applyCookieSecurity` (session-helpers.ts), which also
+		// normalises away a prefix left by an older version. Existing https
+		// deployments are logged out once by the rename, as with cookiePrefix.
 		cookiePrefix: AUTH_COOKIE_PREFIX,
 
-		useSecureCookies: useSecureCookies,
+		useSecureCookies: false,
 
 		defaultCookieAttributes: {
 			httpOnly: true,
-			secure: useSecureCookies,
+			secure: false,
 			sameSite: 'lax'
 		}
 	}
