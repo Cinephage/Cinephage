@@ -77,8 +77,11 @@ login:
   headers:
     Authorization:
       - 'Bearer {{ .Config.apikey }}'
+  # A bad or missing token answers 302 -> /login, and the login page carries no
+  # /login anchor (that is what the aither/blutopia selector waits for), so the
+  # form action is the reliable tell that we got HTML instead of JSON.
   error:
-    - selector: a[href*="/login"]
+    - selector: 'form[action$="/login"]'
       message:
         text: 'The API key was not accepted by SeedCore.'
 
