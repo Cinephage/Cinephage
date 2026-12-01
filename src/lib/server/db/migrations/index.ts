@@ -204,6 +204,7 @@ import { migration_v203 } from './203-download-queue-swarm-health.js';
 import { migration_v204 } from './204-media-browser-plex-sign-in.js';
 import { migration_v205 } from './205-track-stream-miss.js';
 import { migration_v206 } from './206-epg-dvr-metadata.js';
+import { migration_v207 } from './207-live-tv-lineup-numbers.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -408,5 +409,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v203,
 	migration_v204,
 	migration_v205,
-	migration_v206
+	migration_v206,
+	migration_v207
 ];

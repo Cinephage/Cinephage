@@ -1,4 +1,6 @@
 <script lang="ts">
+	/** Manages the Live TV channel lineup and export URLs. */
+
 	import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 	import {
 		RefreshCw,
@@ -9,7 +11,6 @@
 		Download,
 		Copy,
 		Check,
-		Hash,
 		Image
 	} from '@lucide/svelte';
 	import { NotificationBell } from '#lib/components/requests/index.js';
@@ -52,7 +53,6 @@
 		getLineup,
 		getChannelCategories,
 		reorderLineup,
-		sortLineupByChannelNumber,
 		removeFromLineup,
 		bulkAssignCategory,
 		bulkCleanChannelNames,
@@ -135,7 +135,6 @@
 
 	// Bulk action state
 	let bulkActionLoading = $state(false);
-	let sortingByNumber = $state(false);
 	let bulkAction = $state<'category' | 'clean-names' | 'remove' | null>(null);
 	let removeModalOpen = $state(false);
 	let removeModalMode = $state<'single' | 'bulk' | null>(null);
@@ -600,29 +599,9 @@
 		resetDragState();
 	}
 
-	async function handleReorder(categoryId: string | null, itemIds: string[]) {
-		// Get all items in order, with this category's items replaced
-		const allItemIds: string[] = [];
-
-		for (const cat of orderedCategories) {
-			const items = groupedChannels.get(cat.id) || [];
-			if (cat.id === categoryId) {
-				allItemIds.push(...itemIds);
-			} else {
-				allItemIds.push(...items.map((i) => i.id));
-			}
-		}
-
-		// Add uncategorized
-		const uncategorized = groupedChannels.get(null) || [];
-		if (categoryId === null) {
-			allItemIds.push(...itemIds);
-		} else {
-			allItemIds.push(...uncategorized.map((i) => i.id));
-		}
-
+	async function handleReorder(_categoryId: string | null, itemIds: string[]) {
 		try {
-			await reorderLineup(allItemIds);
+			await reorderLineup(itemIds);
 
 			await loadData();
 		} catch (e) {
@@ -774,22 +753,6 @@
 		await loadData();
 	}
 
-	// Lineup-wide ordering: the channel number is the sort key, drag-and-drop
-	// stays the manual override for channels without a number.
-	async function handleSortByNumber() {
-		if (sortingByNumber) return;
-		sortingByNumber = true;
-		try {
-			const result = await sortLineupByChannelNumber();
-			await loadData();
-			toasts.success(m.livetv_channels_sortedByNumber({ count: result.reordered }));
-		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : m.livetv_channels_failedToSortByNumber());
-		} finally {
-			sortingByNumber = false;
-		}
-	}
-
 	// Bulk action handlers
 	async function handleBulkSetCategory(categoryId: string | null) {
 		if (selectedIds.size === 0) return;
@@ -937,19 +900,6 @@
 			<button class="btn btn-ghost btn-sm" onclick={openCategoryModal}>
 				<FolderOpen class="h-4 w-4" />
 				{m.livetv_channels_categoriesButton()}
-			</button>
-			<button
-				class="btn btn-ghost btn-sm"
-				onclick={handleSortByNumber}
-				disabled={loading || sortingByNumber || lineup.length === 0}
-				title={m.livetv_channels_sortByNumber()}
-			>
-				{#if sortingByNumber}
-					<Loader2 class="h-4 w-4 animate-spin" />
-				{:else}
-					<Hash class="h-4 w-4" />
-				{/if}
-				{m.livetv_channels_sortByNumber()}
 			</button>
 			{#if logoDownloaded}
 				<button class="btn gap-1 btn-ghost btn-sm" disabled={loadingLogos}>

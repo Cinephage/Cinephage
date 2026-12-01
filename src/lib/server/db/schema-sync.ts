@@ -261,8 +261,9 @@ import {
  * Version 205: tracks.stream_miss_at - when the provider last failed to match
  *   this track, so a hopeless match is not retried on every album warm.
  * Version 206: epg_programs.dvr_metadata - optional source XMLTV episode and airing details.
+ * Version 207: assign and enforce unique Live TV lineup channel numbers.
  */
-export const CURRENT_SCHEMA_VERSION = 206;
+export const CURRENT_SCHEMA_VERSION = 207;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

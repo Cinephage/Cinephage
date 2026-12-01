@@ -1,6 +1,14 @@
+/** Tests configuration backups, including credential portability and legacy data restores. */
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb } from '../../../test/db-helper';
-import { downloadClients, namingPresets } from '#lib/server/db/schema.js';
+import {
+	channelLineupItems,
+	downloadClients,
+	livetvAccounts,
+	livetvChannels,
+	namingPresets
+} from '#lib/server/db/schema.js';
 
 const testDb = createTestDb();
 const DEFAULT_SECRET = process.env.BETTER_AUTH_SECRET ?? 'test-secret';
@@ -175,4 +183,67 @@ describe('ConfigurationBackupService timestamp round-trip', () => {
 		expect(restored.id).toBe('legacy-preset');
 		expect(restored.created_at).not.toBeNull();
 	});
+});
+
+it('restores swapped and legacy lineup numbers without changing untouched assignments', async () => {
+	const { getConfigurationBackupService } = await import('./ConfigurationBackupService');
+	const { encryptBackupPayload } = await import('#lib/server/crypto/backupCrypto.js');
+	const accountId = 'restore-lineup-account';
+	const channel = (id: string): typeof livetvChannels.$inferInsert => ({
+		id,
+		accountId,
+		providerType: 'xstream',
+		name: id,
+		externalId: id
+	});
+	const item = (id: string, channelNumber: number, position: number) => ({
+		id,
+		channelId: id,
+		accountId,
+		channelNumber,
+		position
+	});
+
+	testDb.db
+		.insert(livetvAccounts)
+		.values({ id: accountId, providerType: 'xstream', name: 'Restore' })
+		.run();
+	testDb.db.insert(livetvChannels).values(['a', 'b', 'c', 'd', 'e'].map(channel)).run();
+	testDb.db
+		.insert(channelLineupItems)
+		.values([item('a', 10, 1), item('b', 20, 2), item('c', 30, 3)])
+		.run();
+
+	const passphrase = 'fixture-restore-passphrase';
+	await getConfigurationBackupService().restoreConfig(
+		{
+			format: 'cinephage-config-backup',
+			version: 1,
+			createdAt: new Date().toISOString(),
+			data: {
+				channelLineupItems: [
+					{ ...item('a', 20, 1), epgId: 'stable-guide' },
+					item('b', 10, 2),
+					item('d', 20, 4),
+					{ ...item('e', 0, 5), channelNumber: null }
+				]
+			},
+			secrets: encryptBackupPayload({ tables: {} }, passphrase)
+		},
+		{ passphrase, sections: ['liveTv'] }
+	);
+
+	const rows = testDb.db
+		.select()
+		.from(channelLineupItems)
+		.orderBy(channelLineupItems.position)
+		.all();
+	expect(rows.map((row) => [row.id, row.channelNumber])).toEqual([
+		['d', 4],
+		['e', 5],
+		['b', 10],
+		['a', 20],
+		['c', 30]
+	]);
+	expect(rows.find((row) => row.id === 'a')?.epgId).toBe('stable-guide');
 });
