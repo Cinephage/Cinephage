@@ -56,6 +56,9 @@
 	let minimumSeeders = $state(1);
 	let seedRatio = $state('');
 	let seedTime = $state<number | ''>('');
+	// True while the two fields above are showing the definition's declared floor
+	// rather than a value the user typed, so switching definitions clears them.
+	let seedDefaultsApplied = $state(false);
 	let packSeedTime = $state<number | ''>('');
 	let rejectDeadTorrents = $state(true);
 
@@ -225,6 +228,7 @@
 
 			urlTouched = false;
 			testResult = null;
+			seedDefaultsApplied = false;
 		}
 	});
 
@@ -235,6 +239,22 @@
 			name = def.name;
 			url = def.siteUrl ?? '';
 			settings = {};
+
+			if (seedDefaultsApplied) {
+				seedRatio = '';
+				seedTime = '';
+				seedDefaultsApplied = false;
+			}
+
+			// A private tracker's declared seeding requirement is what the server
+			// writes on save; show it now, or the form reads as "no requirement"
+			// until after the indexer exists.
+			const declared = def.seedDefaults;
+			if (declared && (declared.ratio || declared.seedTimeMinutes)) {
+				if (!seedRatio && declared.ratio) seedRatio = declared.ratio;
+				if (seedTime === '' && declared.seedTimeMinutes) seedTime = declared.seedTimeMinutes;
+				seedDefaultsApplied = true;
+			}
 		}
 	}
 

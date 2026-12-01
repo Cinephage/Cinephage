@@ -29,7 +29,10 @@ export async function GET() {
 				alternateUrls: uiDef.alternateUrls,
 				capabilities: uiDef.capabilities,
 				settings: uiDef.settings,
-				isCustom: uiDef.isCustom
+				isCustom: uiDef.isCustom,
+				// The tracker's declared seeding floor, so the add form can show it
+				// instead of a blank field that reads as "no requirement".
+				seedDefaults: uiDef.seedDefaults
 			};
 		})
 		.sort((a, b) => a.name.localeCompare(b.name));

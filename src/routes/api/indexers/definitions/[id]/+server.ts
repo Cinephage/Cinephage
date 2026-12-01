@@ -29,6 +29,7 @@ export const GET: RequestHandler = async ({ params }) => {
 		alternateUrls: uiDef.alternateUrls,
 		capabilities: uiDef.capabilities,
 		settings: uiDef.settings,
-		isCustom: uiDef.isCustom
+		isCustom: uiDef.isCustom,
+		seedDefaults: uiDef.seedDefaults
 	});
 };
