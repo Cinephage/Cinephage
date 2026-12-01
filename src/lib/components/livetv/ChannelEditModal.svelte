@@ -1,7 +1,10 @@
 <script lang="ts">
+	/** Edits channel numbers, display overrides, guide sources, and backup streams. */
+
 	import { AlertCircle, Archive, Link, Loader2, Search, Tv, X } from '@lucide/svelte';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import { normalizeLiveTvChannelName } from '#lib/livetv/channel-name-normalizer.js';
+	import { isLineupChannelNumber } from '#lib/livetv/channel-number.js';
 	import { copyToClipboard as copyTextToClipboard } from '#lib/utils/clipboard.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import type {
@@ -43,6 +46,7 @@
 	}: Props = $props();
 
 	let channelNumber = $state<number | null>(null);
+	let channelNumberInput = $state<HTMLInputElement>();
 	let customName = $state('');
 	let customLogo = $state('');
 	let categoryId = $state<string | null>(null);
@@ -60,7 +64,7 @@
 	let logoPickerOpen = $state(false);
 
 	const channelNumberError = $derived(
-		channelNumber !== null && channelNumber < 1
+		channelNumber !== null && !isLineupChannelNumber(channelNumber)
 			? m.livetv_channelEditModal_channelNumberError()
 			: null
 	);
@@ -197,10 +201,10 @@
 	}
 
 	function handleSubmit() {
-		if (!channel || saving || !isValid) return;
+		if (!channel || saving || !isValid || !channelNumberInput?.reportValidity()) return;
 
 		const data: UpdateChannelRequest = {
-			channelNumber: channelNumber || null,
+			channelNumber: channelNumber ?? null,
 			customName: customName.trim() || null,
 			customLogo: customLogo.trim() || null,
 			categoryId,
@@ -297,9 +301,12 @@
 					type="number"
 					id="channelNumber"
 					class="input-bordered input w-full input-sm {channelNumberError ? 'input-error' : ''}"
+					bind:this={channelNumberInput}
 					bind:value={channelNumber}
 					placeholder={String(channel.position)}
-					min="1"
+					min="0"
+					max={Number.MAX_SAFE_INTEGER}
+					step="1"
 				/>
 				{#if channelNumberError}
 					<p class="mt-1 text-xs text-error">{channelNumberError}</p>

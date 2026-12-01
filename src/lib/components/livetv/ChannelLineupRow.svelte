@@ -1,4 +1,6 @@
 <script lang="ts">
+	/** Renders a Live TV lineup row and handles inline channel edits. */
+
 	import { GripVertical, Pencil, Trash2, Tv, Loader2, Info } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolveChannelNumber } from '#lib/livetv/channel-number.js';
@@ -55,7 +57,7 @@
 		onShowSchedule
 	}: Props = $props();
 
-	// The user's number, else the provider's, else the slot (channel-number.ts).
+	// Shared numbering rule keeps the lineup and exports in agreement.
 	const displayNumber = $derived(
 		resolveChannelNumber({
 			channelNumber: item.channelNumber,
@@ -97,16 +99,14 @@
 		editValue = item.customName ?? '';
 	}
 
-	async function handleSaveNumber() {
-		if (editingField !== 'number') return;
-		const trimmed = editValue.trim();
-		const numValue = trimmed === '' ? null : parseInt(trimmed, 10);
-
-		if (numValue !== null && (isNaN(numValue) || numValue < 1)) {
+	async function handleSaveNumber(input: HTMLInputElement) {
+		if (editingField !== 'number' || saving) return;
+		if (!input.validity.valid) {
 			editingField = null;
 			return;
 		}
 
+		const numValue = input.value === '' ? null : input.valueAsNumber;
 		// Skip if unchanged
 		if (numValue === item.channelNumber) {
 			editingField = null;
@@ -139,12 +139,15 @@
 		}
 	}
 
-	function handleKeydown(e: KeyboardEvent) {
+	function handleKeydown(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
 		if (e.key === 'Escape') {
 			editingField = null;
 		} else if (e.key === 'Enter') {
-			if (editingField === 'number') handleSaveNumber();
-			else if (editingField === 'name') handleSaveName();
+			if (editingField === 'number') {
+				e.preventDefault();
+				// Blur is the only save path, including when Enter submits the edit.
+				e.currentTarget.blur();
+			} else if (editingField === 'name') handleSaveName();
 		}
 	}
 </script>
@@ -183,10 +186,12 @@
 				<input
 					type="number"
 					class="input-bordered input w-14 text-center font-mono input-xs"
-					bind:value={editValue}
-					onblur={handleSaveNumber}
+					value={editValue}
+					onblur={(e) => handleSaveNumber(e.currentTarget)}
 					onkeydown={handleKeydown}
-					min="1"
+					min="0"
+					max={Number.MAX_SAFE_INTEGER}
+					step="1"
 					disabled={saving}
 				/>
 				{#if saving}

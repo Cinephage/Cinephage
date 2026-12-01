@@ -260,8 +260,9 @@ import {
  *   explicit per-server opt-in, off by default.
  * Version 205: tracks.stream_miss_at - when the provider last failed to match
  *   this track, so a hopeless match is not retried on every album warm.
+ * Version 207: assign and enforce unique Live TV lineup channel numbers.
  */
-export const CURRENT_SCHEMA_VERSION = 205;
+export const CURRENT_SCHEMA_VERSION = 207;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

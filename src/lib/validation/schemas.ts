@@ -1498,7 +1498,7 @@ export const addToLineupSchema = z.object({
  * Schema for updating a channel in lineup
  */
 export const updateChannelSchema = z.object({
-	channelNumber: z.number().nullable().optional(),
+	channelNumber: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
 	customName: z.string().nullable().optional(),
 	customLogo: z.string().nullable().optional(),
 	epgId: z.string().nullable().optional(),
