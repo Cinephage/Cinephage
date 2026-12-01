@@ -76,6 +76,27 @@ describe('resolveSeedLimits', () => {
 		expect(limits.timeMinutes).toBeUndefined();
 	});
 
+	it('lets an explicit indexer setting override a stricter declaration', async () => {
+		// The tracker relaxed its rule; the number the user typed is the answer,
+		// not a value that the stale YAML declaration can raise again.
+		withDefinition('1.0', '172800');
+		indexer.row = { seedRatio: '0.5', seedTime: 1440, definitionId: 'def' };
+		const limits = await resolveSeedLimits({ indexerId: 'i', client: {} });
+		expect(limits.ratio).toBe(0.5);
+		expect(limits.timeMinutes).toBe(1440);
+	});
+
+	it('lets an explicit indexer setting override the client default in both directions', async () => {
+		withDefinition(undefined, undefined);
+		indexer.row = { seedRatio: '1.0', seedTime: 1440, definitionId: 'def' };
+		const limits = await resolveSeedLimits({
+			indexerId: 'i',
+			client: { seedRatioLimit: '2.0', seedTimeLimit: 4320 }
+		});
+		expect(limits.ratio).toBe(1);
+		expect(limits.timeMinutes).toBe(1440);
+	});
+
 	it('works without an indexer (retry of a row that lost its indexer)', async () => {
 		const limits = await resolveSeedLimits({
 			indexerId: null,

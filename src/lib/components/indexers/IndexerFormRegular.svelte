@@ -528,7 +528,7 @@
 							placeholder="e.g., 1.0"
 						/>
 						<p class="label py-0">
-							<span class="label-text-alt text-xs">Empty = client default</span>
+							<span class="label-text-alt text-xs">Empty = tracker rule, else client default</span>
 						</p>
 					</div>
 
