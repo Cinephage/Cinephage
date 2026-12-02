@@ -15,7 +15,7 @@ import type { NewznabCategory } from '#lib/server/indexers/newznab/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
 import type { SwarmHealth } from '#lib/types/queue.js';
 import type { AudioPreference, SubtitleRequirement } from '#lib/shared/language-profile.js';
-import type { EpgLocalizedText } from '#lib/types/livetv.js';
+import type { EpgDvrMetadata, EpgLocalizedText } from '#lib/types/livetv.js';
 
 // ============================================================================
 // Better Auth Tables
@@ -3987,6 +3987,7 @@ export const epgPrograms = sqliteTable(
 		titleI18n: text('title_i18n', { mode: 'json' }).$type<EpgLocalizedText[]>(),
 		descriptionI18n: text('description_i18n', { mode: 'json' }).$type<EpgLocalizedText[]>(),
 		categoryI18n: text('category_i18n', { mode: 'json' }).$type<EpgLocalizedText[]>(),
+		dvrMetadata: text('dvr_metadata', { mode: 'json' }).$type<EpgDvrMetadata>(),
 		director: text('director'),
 		actor: text('actor'),
 		// Timing (ISO 8601 strings)
