@@ -124,15 +124,13 @@ describe('ImportService numberless special by title', () => {
 			.insert(episodes)
 			.values({ seriesId, seasonNumber: 0, episodeNumber: 1, title, hasFile: false })
 			.returning();
-		await testDb.db
-			.insert(episodes)
-			.values({
-				seriesId,
-				seasonNumber: 1,
-				episodeNumber: 1,
-				title: 'Fullmetal Alchemist',
-				hasFile: false
-			});
+		await testDb.db.insert(episodes).values({
+			seriesId,
+			seasonNumber: 1,
+			episodeNumber: 1,
+			title: 'Fullmetal Alchemist',
+			hasFile: false
+		});
 		return { seriesId, special };
 	}
 
