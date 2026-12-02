@@ -191,6 +191,61 @@ describe('tv-episode-resolver', () => {
 		).toEqual([{ numbering: 'standard', seasonNumber: 1, episodeNumbers: [4] }]);
 	});
 
+	it('reads OVA/Special markers as season 0, not as a show-wide absolute number', () => {
+		// Release groups number extras in the same order the metadata provider
+		// files them: FMA:B season 0 is OVA 1-4, so "…Brotherhood.OVA1…" is S00E01.
+		expect(
+			resolveTvEpisodeIdentifier({
+				filePath:
+					'/downloads/tv/[NRN]Fullmetal.Alchemist.Brotherhood.[BDRip.1080p.10Bit.X265].[Dual-Audio.AAC5.1]/OVA/[NRN]Fullmetal.Alchemist.Brotherhood.OVA1.[BDRip.1080p.10Bit.X265].[Dual-Audio.AAC5.1].mkv',
+				seriesType: 'standard'
+			})
+		).toEqual({ numbering: 'standard', seasonNumber: 0, episodeNumbers: [1] });
+
+		expect(
+			resolveTvEpisodeIdentifier({ filePath: '/tv/Show OVA 2 1080p.mkv', seriesType: 'anime' })
+		).toEqual({ numbering: 'standard', seasonNumber: 0, episodeNumbers: [2] });
+
+		expect(resolveTvEpisodeIdentifier({ filePath: '/tv/Show Special 03 1080p.mkv' })).toEqual({
+			numbering: 'standard',
+			seasonNumber: 0,
+			episodeNumbers: [3]
+		});
+
+		expect(resolveTvEpisodeIdentifier({ filePath: '/tv/[Grp] Show - SP4 [1080p].mkv' })).toEqual({
+			numbering: 'standard',
+			seasonNumber: 0,
+			episodeNumbers: [4]
+		});
+	});
+
+	it('does not read creditless clips or a bare "OVA" word as an episode', () => {
+		expect(resolveTvEpisodeIdentifier({ filePath: '/tv/[Grp] Show NCOP1 [1080p].mkv' })).toBeNull();
+		expect(resolveTvEpisodeIdentifier({ filePath: '/tv/Show.OVA.1080p.mkv' })).toBeNull();
+	});
+
+	it('matches an OVA only when the library has that special', () => {
+		const specials = [
+			{ seasonNumber: 0, episodeNumber: 1, absoluteEpisodeNumber: null },
+			{ seasonNumber: 0, episodeNumber: 2, absoluteEpisodeNumber: null },
+			{ seasonNumber: 1, episodeNumber: 1, absoluteEpisodeNumber: null }
+		];
+		const identifiers = resolveTvEpisodeIdentifiers({
+			filePath: '/tv/Show OVA 3.mkv',
+			seriesType: 'standard'
+		});
+
+		expect(matchEpisodesByIdentifiers(specials, identifiers)).toEqual([]);
+
+		const withThird = [
+			...specials,
+			{ seasonNumber: 0, episodeNumber: 3, absoluteEpisodeNumber: null }
+		];
+		expect(matchEpisodesByIdentifiers(withThird, identifiers)).toEqual([
+			expect.objectContaining({ seasonNumber: 0, episodeNumber: 3 })
+		]);
+	});
+
 	it('does not map absolute numbers for series with multiple regular seasons', () => {
 		const episodes = [
 			{ seasonNumber: 0, episodeNumber: 1, absoluteEpisodeNumber: null, airDate: null },

@@ -1,6 +1,10 @@
 import { basename, dirname, resolve } from 'node:path';
 import { getMediaParseStem } from './media-utils.js';
-import { extractCompactAirDate, parseEpisodeMarker } from './episode-marker.js';
+import {
+	extractCompactAirDate,
+	parseEpisodeMarker,
+	parseSpecialNumbering
+} from './episode-marker.js';
 import { parseRelease } from '#lib/server/indexers/parser/ReleaseParser.js';
 import type { ParsedRelease } from '#lib/server/indexers/parser/types.js';
 
@@ -130,6 +134,14 @@ export function resolveTvEpisodeIdentifier(
 			numbering: 'daily',
 			airDate: compactAirDate
 		};
+	}
+
+	// Extras ("Show OVA2", "Show Special 03") are season 0 by definition. Read
+	// them before the absolute/trailing-number fallbacks, which would otherwise
+	// take the digits after the marker as a show-wide episode - or give up.
+	const special = parseSpecialNumbering(fileStem);
+	if (special) {
+		return special;
 	}
 
 	if (episodeInfo?.isSeasonPack) {
