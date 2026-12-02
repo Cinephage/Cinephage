@@ -1,12 +1,16 @@
 /** Assigns and enforces unique Live TV lineup numbers without rewriting channel IDs. */
 
-import type { MigrationDefinition } from '../migration-helpers.js';
+import { tableExists, type MigrationDefinition } from '../migration-helpers.js';
 import { assignLineupNumbers } from '#lib/livetv/channel-number.js';
 
 export const migration_v207: MigrationDefinition = {
 	version: 207,
 	name: 'live_tv_lineup_numbers',
 	apply(sqlite) {
+		// Synthetic legacy databases can predate both Live TV tables.
+		if (!tableExists(sqlite, 'channel_lineup_items') || !tableExists(sqlite, 'livetv_channels')) {
+			return;
+		}
 		const rows = sqlite
 			.prepare<
 				[],
