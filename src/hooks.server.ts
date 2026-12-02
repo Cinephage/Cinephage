@@ -1,3 +1,5 @@
+/** SvelteKit request pipeline for localization, authentication, logging, and security. */
+
 import { redirect } from '@sveltejs/kit';
 import { sequence, type Handle } from '@sveltejs/kit/hooks';
 import { randomUUID } from 'node:crypto';
@@ -21,6 +23,7 @@ import { ensureServicesInitialized } from '#lib/server/services/initializer.js';
 import '#lib/server/services/shutdown.js';
 import { handleError } from '#lib/server/hooks/error-handler.js';
 import { isTrustedOrigin } from '#lib/server/utils/origin.js';
+import { tunerAuthErrorHeaders, tunerStreamingKey } from '#lib/server/livetv/hdhomerun.js';
 
 export { handleError };
 
@@ -110,7 +113,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 		},
 		async () => {
 			/**
-			 * Routes that carry their credential in the URL instead of a session.
+			 * Routes that use an API key instead of a session.
 			 * The scope decides which key permission is required, so a streaming
 			 * key cannot read a calendar feed and a calendar key cannot stream.
 			 */
@@ -145,7 +148,14 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				return null;
 			}
 
-			const tokenApiScope = tokenRouteScope(routePath);
+			const tunerMetadataRoute =
+				event.route.id === '/(hdhomerun)/discover.json' ||
+				event.route.id === '/(hdhomerun)/lineup_status.json';
+			const tunerAuthorization = event.request.headers.get('authorization');
+			const isTunerAuth =
+				event.route.id === '/(hdhomerun)/lineup.json' ||
+				(tunerMetadataRoute && tunerAuthorization !== null);
+			const tokenApiScope = isTunerAuth ? 'streaming' : tokenRouteScope(routePath);
 			const isTokenApiRoute = tokenApiScope !== null;
 
 			function isHealthRoute(path: string): boolean {
@@ -423,6 +433,10 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				const setupComplete = await isSetupComplete();
 
 				function isPublicRoute(path: string): boolean {
+					// Some tuner clients only send Basic auth when fetching the lineup.
+					if (tunerMetadataRoute) {
+						return true;
+					}
 					if (path === '/login' || path.startsWith('/login/')) {
 						return true;
 					}
@@ -448,10 +462,15 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				}
 
 				if (isTokenApiRoute) {
-					const url = new URL(event.request.url);
-					const apiKeyFromQuery = url.searchParams.get('api_key');
-					const apiKeyFromHeader = event.request.headers.get('x-api-key');
-					const apiKey = apiKeyFromQuery || apiKeyFromHeader;
+					const apiKey = isTunerAuth
+						? tunerStreamingKey(tunerAuthorization)
+						: event.url.searchParams.get('api_key') || event.request.headers.get('x-api-key');
+					const tokenErrorHeaders = {
+						'x-correlation-id': correlationId,
+						'x-support-id': supportId,
+						...BASE_SECURITY_HEADERS,
+						...(isTunerAuth && tunerAuthErrorHeaders)
+					};
 
 					if (!apiKey) {
 						return Response.json(
@@ -462,37 +481,21 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							},
 							{
 								status: 401,
-								headers: {
-									'x-correlation-id': correlationId,
-									'x-support-id': supportId,
-									...BASE_SECURITY_HEADERS
-								}
+								headers: tokenErrorHeaders
 							}
 						);
 					}
 
 					try {
-						// The route's own scope first, then the full-access (main) key. A
-						// scoped credential is never silently upgraded, and a key scoped
-						// for a different surface is refused.
-						const requiredScopes: Record<string, string[]>[] = [];
-						if (tokenApiScope === 'calendar') requiredScopes.push({ calendar: ['read'] });
-						if (tokenApiScope === 'streaming') requiredScopes.push({ streaming: ['*'] });
-						requiredScopes.push({ default: ['*'] });
-
+						const scope: Record<string, string[]> =
+							tokenApiScope === 'calendar' ? { calendar: ['read'] } : { streaming: ['*'] };
 						let verifyResult = await auth.api.verifyApiKey({
-							body: { key: apiKey, permissions: requiredScopes[0] }
+							body: { key: apiKey, permissions: scope }
 						});
-						for (const scope of requiredScopes.slice(1)) {
-							if (verifyResult.valid) break;
-							verifyResult = await auth.api.verifyApiKey({
-								body: { key: apiKey, permissions: scope }
-							});
-						}
 
-						if (!verifyResult.valid) {
-							// Fall back to main API key check. Main keys are created with
-							// { default: ['*'] }.
+						// Preserve main-key support for existing feeds. Tuner lineups only
+						// embed streaming credentials in playable URLs.
+						if (!verifyResult.valid && !isTunerAuth) {
 							verifyResult = await auth.api.verifyApiKey({
 								body: {
 									key: apiKey,
@@ -503,7 +506,10 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							});
 						}
 
-						if (!verifyResult.valid) {
+						if (
+							!verifyResult.valid ||
+							(isTunerAuth && verifyResult.key?.permissions?.default?.includes('*'))
+						) {
 							requestLogger.warn(
 								{
 									logDomain: 'auth',
@@ -521,11 +527,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 								},
 								{
 									status: 401,
-									headers: {
-										'x-correlation-id': correlationId,
-										'x-support-id': supportId,
-										...BASE_SECURITY_HEADERS
-									}
+									headers: tokenErrorHeaders
 								}
 							);
 						}
@@ -557,11 +559,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 									},
 									{
 										status: 401,
-										headers: {
-											'x-correlation-id': correlationId,
-											'x-support-id': supportId,
-											...BASE_SECURITY_HEADERS
-										}
+										headers: tokenErrorHeaders
 									}
 								);
 							}
@@ -589,10 +587,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							},
 							{
 								status: 401,
-								headers: {
-									'x-correlation-id': correlationId,
-									...BASE_SECURITY_HEADERS
-								}
+								headers: tokenErrorHeaders
 							}
 						);
 					}

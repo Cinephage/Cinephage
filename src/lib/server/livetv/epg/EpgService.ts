@@ -14,7 +14,8 @@ import {
 	livetvChannels,
 	channelLineupItems,
 	epgPrograms,
-	type EpgProgramRecord
+	type EpgProgramRecord,
+	type NewEpgProgramRecord
 } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { normalizeLanguageTag } from '#lib/server/languages/normalize.js';
@@ -22,6 +23,7 @@ import { getProvider } from '../providers';
 import { liveTvEvents } from '../LiveTvEvents';
 import { recordToAccount } from '../LiveTvAccountManager.js';
 import {
+	matchLocalizedText,
 	selectAutoAttachEpgSource,
 	type AutoAttachCandidate,
 	type AutoAttachTarget
@@ -497,30 +499,7 @@ export class EpgService {
 			`${externalChannelId}::${startTime}`;
 
 		// Collect all programs to upsert (deduplicated by account + external channel + start time)
-		const uniquePrograms = new Map<
-			string,
-			{
-				id: string;
-				channelId: string;
-				externalChannelId: string;
-				accountId: string;
-				providerType: EpgProgram['providerType'];
-				title: string;
-				description: string | null;
-				category: string | null;
-				titleI18n: EpgLocalizedText[] | null;
-				descriptionI18n: EpgLocalizedText[] | null;
-				categoryI18n: EpgLocalizedText[] | null;
-				director: string | null;
-				actor: string | null;
-				startTime: string;
-				endTime: string;
-				duration: number;
-				hasArchive: boolean;
-				cachedAt: string;
-				updatedAt: string;
-			}
-		>();
+		const uniquePrograms = new Map<string, NewEpgProgramRecord>();
 
 		for (const program of epgProgramsData) {
 			if (shouldCancel?.()) {
@@ -546,6 +525,7 @@ export class EpgService {
 				titleI18n: program.titleI18n ?? null,
 				descriptionI18n: program.descriptionI18n ?? null,
 				categoryI18n: program.categoryI18n ?? null,
+				dvrMetadata: program.dvrMetadata ?? null,
 				director: program.director,
 				actor: program.actor,
 				startTime: program.startTime,
@@ -557,27 +537,7 @@ export class EpgService {
 			});
 		}
 
-		const allPrograms: {
-			id: string;
-			channelId: string;
-			externalChannelId: string;
-			accountId: string;
-			providerType: EpgProgram['providerType'];
-			title: string;
-			description: string | null;
-			category: string | null;
-			titleI18n: EpgLocalizedText[] | null;
-			descriptionI18n: EpgLocalizedText[] | null;
-			categoryI18n: EpgLocalizedText[] | null;
-			director: string | null;
-			actor: string | null;
-			startTime: string;
-			endTime: string;
-			duration: number;
-			hasArchive: boolean;
-			cachedAt: string;
-			updatedAt: string;
-		}[] = Array.from(uniquePrograms.values());
+		const allPrograms = [...uniquePrograms.values()];
 
 		if (unmatchedExternalChannelIds.size > 0) {
 			logger.warn(
@@ -637,6 +597,7 @@ export class EpgService {
 						titleI18n: sql`excluded.title_i18n`,
 						descriptionI18n: sql`excluded.description_i18n`,
 						categoryI18n: sql`excluded.category_i18n`,
+						dvrMetadata: sql`excluded.dvr_metadata`,
 						director: sql`excluded.director`,
 						actor: sql`excluded.actor`,
 						endTime: sql`excluded.end_time`,
@@ -754,7 +715,8 @@ export class EpgService {
 		channelIds: string[],
 		start: Date,
 		end: Date,
-		lang?: string | null
+		lang?: string | null,
+		{ includeExportMetadata = false } = {}
 	): Map<string, EpgProgram[]> {
 		if (channelIds.length === 0) {
 			return new Map();
@@ -783,7 +745,7 @@ export class EpgService {
 
 		for (const program of programs) {
 			const existing = result.get(program.channelId) || [];
-			existing.push(this.programRecordToEpgProgram(program, lang));
+			existing.push(this.programRecordToEpgProgram(program, lang, includeExportMetadata));
 			result.set(program.channelId, existing);
 		}
 
@@ -915,11 +877,10 @@ export class EpgService {
 	 * exactly the pre-migration behavior.
 	 */
 	private selectLocalizedText(
-		i18n: EpgLocalizedText[] | null | undefined,
+		entries: EpgLocalizedText[] | null,
 		lang: string | null | undefined,
 		fallback: string | null
 	): string | null {
-		const entries = this.parseI18nList(i18n);
 		if (!lang || !entries) {
 			return fallback;
 		}
@@ -930,40 +891,37 @@ export class EpgService {
 		const requested = normalizeLanguageTag(lang);
 		if (requested === 'und') return fallback;
 
-		const canonicalEntries = entries.map((entry) => ({
-			entry,
-			canonical: entry.lang ? normalizeLanguageTag(entry.lang) : 'und'
-		}));
-
-		const exact = canonicalEntries.find(({ canonical }) => canonical === requested);
-		if (exact) {
-			return exact.entry.text;
-		}
-
-		const requestedBase = requested.split('-')[0];
-		const baseMatch = canonicalEntries.find(
-			({ canonical }) => canonical !== 'und' && canonical.split('-')[0] === requestedBase
-		);
-		if (baseMatch) {
-			return baseMatch.entry.text;
-		}
-
-		return entries[0].text ?? fallback;
+		return matchLocalizedText(entries, requested)?.text ?? entries[0].text;
 	}
 
 	/**
 	 * Convert database record to EpgProgram type
 	 */
-	private programRecordToEpgProgram(record: EpgProgramRecord, lang?: string | null): EpgProgram {
+	private programRecordToEpgProgram(
+		record: EpgProgramRecord,
+		lang?: string | null,
+		includeExportMetadata = false
+	): EpgProgram {
+		const parseVariants = lang || includeExportMetadata;
+		const titleI18n = parseVariants ? this.parseI18nList(record.titleI18n) : null;
+		const descriptionI18n = parseVariants ? this.parseI18nList(record.descriptionI18n) : null;
+		const categoryI18n = parseVariants ? this.parseI18nList(record.categoryI18n) : null;
+
 		return {
 			id: record.id,
 			channelId: record.channelId,
 			externalChannelId: record.externalChannelId,
 			accountId: record.accountId,
 			providerType: record.providerType as LiveTvProviderType,
-			title: this.selectLocalizedText(record.titleI18n, lang, record.title) ?? record.title,
-			description: this.selectLocalizedText(record.descriptionI18n, lang, record.description),
-			category: this.selectLocalizedText(record.categoryI18n, lang, record.category),
+			title: this.selectLocalizedText(titleI18n, lang, record.title) ?? record.title,
+			description: this.selectLocalizedText(descriptionI18n, lang, record.description),
+			category: this.selectLocalizedText(categoryI18n, lang, record.category),
+			...(includeExportMetadata && {
+				titleI18n: titleI18n ?? undefined,
+				descriptionI18n: descriptionI18n ?? undefined,
+				categoryI18n: categoryI18n ?? undefined,
+				dvrMetadata: record.dvrMetadata ?? undefined
+			}),
 			director: record.director,
 			actor: record.actor,
 			startTime: record.startTime,

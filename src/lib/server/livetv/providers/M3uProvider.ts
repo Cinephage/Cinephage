@@ -25,7 +25,6 @@ import type {
 	LiveTvCategory,
 	ChannelSyncResult,
 	EpgProgram,
-	EpgLocalizedText,
 	LiveTvAccountTestResult,
 	M3uChannelData,
 	M3uConfig
@@ -34,6 +33,7 @@ import { recordToAccount } from '../LiveTvAccountManager.js';
 import { encryptLivetvConfig } from '../configCrypto.js';
 import { reconcileProviderChannels, type ProviderChannelRow } from './channel-reconciler.js';
 import { resolveHttpUrl } from '../urlGuards.js';
+import { extractXmltvDvrMetadata, extractXmltvTexts, parseXmltv } from '../epg/xmltv.js';
 
 const gunzipAsync = promisify(gunzip);
 const inflateAsync = promisify(inflate);
@@ -600,16 +600,7 @@ export class M3uProvider implements LiveTvProvider {
 				return [];
 			}
 
-			// Parse XMLTV
-			const parser = new XMLParser({
-				ignoreAttributes: false,
-				attributeNamePrefix: '@_',
-				textNodeName: '#text',
-				parseAttributeValue: false,
-				trimValues: true
-			});
-
-			const parsed = parser.parse(xmlContent);
+			const parsed = parseXmltv(xmlContent);
 
 			if (!parsed?.tv) {
 				logger.warn('[M3uProvider] Invalid XMLTV format: no <tv> root element');
@@ -754,9 +745,10 @@ export class M3uProvider implements LiveTvProvider {
 					const description = this.extractXmltvText(prog.desc);
 					const category = this.extractXmltvText(prog.category);
 
-					const titleI18n = this.extractXmltvTexts(prog.title);
-					const descriptionI18n = this.extractXmltvTexts(prog.desc);
-					const categoryI18n = this.extractXmltvTexts(prog.category);
+					const titleI18n = extractXmltvTexts(prog.title);
+					const descriptionI18n = extractXmltvTexts(prog.desc);
+					const categoryI18n = extractXmltvTexts(prog.category);
+					const dvrMetadata = extractXmltvDvrMetadata(prog);
 
 					// Handle credits (director, actors)
 					let director: string | null = null;
@@ -787,6 +779,7 @@ export class M3uProvider implements LiveTvProvider {
 							titleI18n: titleI18n.length > 0 ? titleI18n : null,
 							descriptionI18n: descriptionI18n.length > 0 ? descriptionI18n : null,
 							categoryI18n: categoryI18n.length > 0 ? categoryI18n : null,
+							dvrMetadata,
 							director,
 							actor,
 							startTime: progStart.toISOString(),
@@ -882,43 +875,6 @@ export class M3uProvider implements LiveTvProvider {
 			}
 		}
 		return null;
-	}
-
-	/**
-	 * Extract ALL localized text variants from an XMLTV text element.
-	 *
-	 * XMLTV text elements (title/desc/category) may repeat with different `lang`
-	 * attributes. fast-xml-parser is configured in fetchEpg with
-	 * `attributeNamePrefix: '@_'`, so a parsed element looks like
-	 * `{ '#text': 'News', '@_lang': 'en' }` (or a plain string when the element
-	 * has no attributes), and repeated elements become an array. Every variant
-	 * is collected as `{ lang, text }` with `lang` being the lower-cased
-	 * `@_lang` value or null; elements without text are skipped. Source order is
-	 * preserved.
-	 */
-	private extractXmltvTexts(value: unknown): EpgLocalizedText[] {
-		if (!value) return [];
-		const elements = Array.isArray(value) ? value : [value];
-		const texts: EpgLocalizedText[] = [];
-		for (const element of elements) {
-			if (element == null) continue;
-			let text: string | null = null;
-			let lang: string | null = null;
-			if (typeof element === 'string') {
-				text = element;
-			} else if (typeof element === 'object') {
-				const record = element as Record<string, unknown>;
-				if (record['#text'] != null) {
-					text = String(record['#text']);
-				}
-				if (typeof record['@_lang'] === 'string' && record['@_lang'].trim() !== '') {
-					lang = record['@_lang'].trim().toLowerCase();
-				}
-			}
-			if (text == null) continue;
-			texts.push({ lang, text });
-		}
-		return texts;
 	}
 
 	/**

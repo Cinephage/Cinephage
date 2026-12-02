@@ -12,7 +12,9 @@
  * created through the hook chain, and later tests use that session.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isRedirect } from '@sveltejs/kit';
+import { isRedirect, type RequestEvent } from '@sveltejs/kit';
+import crypto from 'node:crypto';
+import { resolveAppVersion } from '#lib/server/version.js';
 
 const mockLogger = vi.hoisted(() => ({
 	info: vi.fn(),
@@ -41,8 +43,18 @@ const harness = await import('./auth-test-harness.js').then((m) =>
 	m.createAuthTestHarness({ withHooks: true })
 );
 const { db } = await import('#lib/server/db/index.js');
-const { user, authRateLimits } = await import('#lib/server/db/schema.js');
-const { ensureDefaultApiKeysForUser } = await import('#lib/server/auth/api-keys.js');
+const { user, authRateLimits, channelLineupItems, livetvAccounts, livetvChannels } =
+	await import('#lib/server/db/schema.js');
+const { ensureDefaultApiKeysForUser, regenerateRecoverableApiKey } =
+	await import('#lib/server/auth/api-keys.js');
+const { getSystemSettingsService } = await import('#lib/server/settings/SystemSettingsService.js');
+const { channelLineupService } = await import('#lib/server/livetv/lineup/ChannelLineupService.js');
+const { GET: playlist } = await import('../routes/api/livetv/playlist.m3u/+server');
+const tunerHandlers = {
+	'/discover.json': (await import('../routes/(hdhomerun)/discover.json/+server')).GET,
+	'/lineup_status.json': (await import('../routes/(hdhomerun)/lineup_status.json/+server')).GET,
+	'/lineup.json': (await import('../routes/(hdhomerun)/lineup.json/+server')).GET
+};
 
 const USERNAME = 'testcurator';
 const EMAIL = 'curator@test.local';
@@ -55,6 +67,7 @@ let adminUserId = '';
 // idempotent) and reused by the streaming gate block.
 let mainKey = '';
 let streamingKey = '';
+let streamingKeyId = '';
 
 beforeEach(() => {
 	// Better Auth's database-backed limiter counts every auth request across
@@ -181,6 +194,7 @@ describe('hooks chain - API key authentication (arr-compatible)', () => {
 		expect(keys.streamingKey?.key).toMatch(/^cinephage_/);
 		mainKey = keys.mainKey!.key;
 		streamingKey = keys.streamingKey!.key;
+		streamingKeyId = keys.streamingKey!.id;
 	});
 
 	it('authenticates via the x-api-key header', async () => {
@@ -275,6 +289,209 @@ describe('hooks chain - streaming API key gate', () => {
 		expect(response.status).toBe(401);
 		const body = (await response.json()) as { code?: string };
 		expect(body.code).toBe('API_KEY_REQUIRED');
+	});
+});
+
+describe('hooks chain - HDHomeRun tuner', () => {
+	function basic(key: string, username = 'tuner') {
+		return `Basic ${Buffer.from(`${username}:${key}`).toString('base64')}`;
+	}
+
+	function getTuner(
+		path: keyof typeof tunerHandlers,
+		headers?: Record<string, string>,
+		query = ''
+	) {
+		const { event } = harness.makeEvent('GET', `${path}${query}`, { headers });
+		event.route.id = `/(hdhomerun)${path}`;
+		const handler = tunerHandlers[path] as (event: RequestEvent) => Response | Promise<Response>;
+		return harness.withStore(event, () =>
+			harness.handle!({ event, resolve: async (resolved) => handler(resolved) })
+		);
+	}
+
+	it('advertises a checksum-valid device and a ready cable lineup without disclosing credentials', async () => {
+		const randomPrefix = vi.spyOn(crypto, 'randomInt').mockImplementationOnce(() => 0x1234567);
+		const response = await getTuner('/discover.json').finally(() => randomPrefix.mockRestore());
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			FriendlyName: 'Cinephage',
+			Manufacturer: 'TypeScript',
+			ModelNumber: 'Cinephage-Tuner',
+			FirmwareName: 'cinephage-hdhomerun',
+			FirmwareVersion: resolveAppVersion(),
+			DeviceID: '12345674', // libhdhomerun validator vector for the prefix 1234567.
+			BaseURL: 'http://localhost:5173',
+			LineupURL: 'http://localhost:5173/lineup.json',
+			TunerCount: 1
+		});
+		const status = await getTuner('/lineup_status.json');
+		expect(await status.json()).toEqual({
+			ScanInProgress: 0,
+			ScanPossible: 0,
+			Source: 'Cable',
+			SourceList: ['Cable']
+		});
+		const empty = await getTuner('/lineup.json', { authorization: basic(streamingKey) });
+		expect(await empty.json()).toEqual([]);
+		expect(empty.headers.get('cache-control')).toBe('no-store');
+	});
+
+	it('challenges missing, malformed, invalid, wrong-username and main credentials', async () => {
+		const rejected: Record<string, string>[] = [
+			{},
+			{ cookie: harness.cookieHeader(sessionCookies) },
+			{ 'x-api-key': streamingKey },
+			{ authorization: 'Basic !' },
+			{ authorization: basic('wrong-key') },
+			{ authorization: basic(streamingKey, 'wrong-user') },
+			{ authorization: basic(mainKey) }
+		];
+		for (const headers of rejected) {
+			const response = await getTuner('/lineup.json', headers, `?api_key=${streamingKey}`);
+			expect(response.status).toBe(401);
+			expect(response.headers.get('location')).toBeNull();
+			expect(response.headers.get('www-authenticate')).toMatch(/^Basic /);
+			expect(await response.text()).not.toContain(streamingKey);
+		}
+		const discovery = await getTuner('/discover.json', { authorization: basic('wrong-key') });
+		expect(discovery.status).toBe(401);
+		const unrelated = harness.makeEvent('GET', '/api/activity', {
+			headers: { authorization: basic(streamingKey) }
+		});
+		expect((await harness.callHandle(unrelated.event)).status).toBe(401);
+	});
+
+	it('falls back to the request origin when the saved export address is malformed', async () => {
+		const settings = getSystemSettingsService();
+		await settings.setExternalUrl('http://invalid host');
+		try {
+			const response = await getTuner('/discover.json');
+			expect(await response.json()).toMatchObject({
+				BaseURL: 'http://localhost:5173',
+				LineupURL: 'http://localhost:5173/lineup.json'
+			});
+		} finally {
+			await settings.setExternalUrl(null);
+		}
+	});
+
+	it('exports saved order and M3U numbers and keeps its identity across edits and key rotation', async () => {
+		const settings = getSystemSettingsService();
+		const base = 'https://cinephage.test/media';
+		await settings.setExternalUrl(base);
+		try {
+			const discover = await (await getTuner('/discover.json')).json();
+			expect(discover).toMatchObject({ BaseURL: base, LineupURL: `${base}/lineup.json` });
+
+			const accountId = 'tuner-test-account';
+			db.insert(livetvAccounts)
+				.values({ id: accountId, name: 'Tuner test', providerType: 'm3u' })
+				.run();
+			db.insert(livetvChannels)
+				.values([
+					{
+						id: 'provider',
+						accountId,
+						providerType: 'm3u',
+						externalId: 'provider',
+						name: 'Provider',
+						number: '12 HD'
+					},
+					{
+						id: 'custom',
+						accountId,
+						providerType: 'm3u',
+						externalId: 'custom',
+						name: 'Original',
+						number: '81'
+					},
+					{
+						id: 'fallback',
+						accountId,
+						providerType: 'm3u',
+						externalId: 'fallback',
+						name: 'Fallback',
+						number: '12345678-1234-1234-1234-123456789012'
+					}
+				])
+				.run();
+			db.insert(channelLineupItems)
+				.values([
+					{ id: 'provider-item', accountId, channelId: 'provider', position: 1, channelNumber: 12 },
+					{ id: 'fallback-item', accountId, channelId: 'fallback', position: 2, channelNumber: 20 },
+					{
+						id: 'custom-item',
+						accountId,
+						channelId: 'custom',
+						position: 3,
+						channelNumber: 30,
+						customName: 'Renamed'
+					}
+				])
+				.run();
+
+			const lineup = await getTuner('/lineup.json', { authorization: basic(streamingKey) });
+			const channels = [
+				{
+					GuideNumber: '12',
+					GuideName: 'Provider',
+					URL: `${base}/api/livetv/stream/provider-item.ts?api_key=${streamingKey}`
+				},
+				{
+					GuideNumber: '20',
+					GuideName: 'Fallback',
+					URL: `${base}/api/livetv/stream/fallback-item.ts?api_key=${streamingKey}`
+				},
+				{
+					GuideNumber: '30',
+					GuideName: 'Renamed',
+					URL: `${base}/api/livetv/stream/custom-item.ts?api_key=${streamingKey}`
+				}
+			];
+			expect(await lineup.json()).toEqual(channels);
+			const { event } = harness.makeEvent(
+				'GET',
+				`/api/livetv/playlist.m3u?api_key=${streamingKey}`
+			);
+			const m3uResponse = await playlist({
+				...event,
+				route: { id: '/api/livetv/playlist.m3u' }
+			});
+			const m3u = await m3uResponse.text();
+			expect([...m3u.matchAll(/tvg-chno="(\d+)"/g)].map((match) => match[1])).toEqual(
+				channels.map((channel) => channel.GuideNumber)
+			);
+			expect(m3u.split('\n').filter((line) => line.startsWith('https://'))).toEqual(
+				channels.map((channel) => channel.URL)
+			);
+
+			await channelLineupService.updateChannel('custom-item', { channelNumber: 1 });
+			const reordered = await getTuner('/lineup.json', { authorization: basic(streamingKey) });
+			const reorderedChannels = [{ ...channels[2], GuideNumber: '1' }, channels[0], channels[1]];
+			expect(await reordered.json()).toEqual(reorderedChannels);
+
+			const replacement = await regenerateRecoverableApiKey({
+				keyId: streamingKeyId,
+				userId: adminUserId,
+				headers: new Headers({ cookie: harness.cookieHeader(sessionCookies) })
+			});
+			expect(replacement?.key).toBeTruthy();
+			expect((await getTuner('/lineup.json', { authorization: basic(streamingKey) })).status).toBe(
+				401
+			);
+
+			const rescan = await getTuner('/lineup.json', { authorization: basic(replacement!.key) });
+			expect(await rescan.json()).toEqual(
+				reorderedChannels.map((channel) => ({
+					...channel,
+					URL: channel.URL.replace(streamingKey, replacement!.key)
+				}))
+			);
+			expect(await (await getTuner('/discover.json')).json()).toEqual(discover);
+		} finally {
+			await settings.setExternalUrl(null);
+		}
 	});
 });
 

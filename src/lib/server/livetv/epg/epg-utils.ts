@@ -1,9 +1,26 @@
+/** Helpers for resolving EPG sources, mapping guide data, and matching localized text. */
+
 import { normalizeLiveTvChannelName } from '#lib/livetv/channel-name-normalizer.js';
+import { normalizeLanguageTag } from '#lib/server/languages/normalize.js';
 import type {
 	ChannelLineupItemWithDetails,
+	EpgLocalizedText,
 	EpgProgram,
 	LiveTvProviderType
 } from '#lib/types/livetv.js';
+
+/** Find an exact canonical tag before considering other variants of the base language. */
+export function matchLocalizedText(entries: EpgLocalizedText[], requested: string) {
+	const requestedBase = requested.split('-')[0];
+	const canonicalEntries = entries.map((entry) => ({
+		entry,
+		tag: entry.lang ? normalizeLanguageTag(entry.lang) : 'und'
+	}));
+	return (
+		canonicalEntries.find(({ tag }) => tag === requested)?.entry ??
+		canonicalEntries.find(({ tag }) => tag !== 'und' && tag.split('-')[0] === requestedBase)?.entry
+	);
+}
 
 export interface ResolvedEpgChannelPlan {
 	requestedChannelIds: string[];

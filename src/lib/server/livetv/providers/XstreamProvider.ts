@@ -23,7 +23,6 @@ import type {
 	LiveTvCategory,
 	ChannelSyncResult,
 	EpgProgram,
-	EpgLocalizedText,
 	LiveTvAccountTestResult,
 	XstreamConfig,
 	XstreamChannelData
@@ -32,6 +31,7 @@ import { recordToAccount } from '../LiveTvAccountManager.js';
 import { resolveHttpUrl } from '../urlGuards.js';
 import { buildXstreamPlayerApiUrl, normalizeXstreamBaseUrl } from './xstream-url.js';
 import { reconcileProviderChannels } from './channel-reconciler.js';
+import { extractXmltvDvrMetadata, extractXmltvTexts, parseXmltv } from '../epg/xmltv.js';
 
 // XStream API Response Types
 interface XstreamAuthResponse {
@@ -940,14 +940,7 @@ export class XstreamProvider implements LiveTvProvider {
 				return [];
 			}
 
-			const parser = new XMLParser({
-				ignoreAttributes: false,
-				attributeNamePrefix: '@_',
-				textNodeName: '#text',
-				parseAttributeValue: false,
-				trimValues: true
-			});
-			const parsed = parser.parse(xmlContent);
+			const parsed = parseXmltv(xmlContent);
 			if (!parsed?.tv) {
 				logger.warn({ accountId }, '[XstreamProvider] Configured XMLTV missing <tv> root');
 				return [];
@@ -1065,9 +1058,10 @@ export class XstreamProvider implements LiveTvProvider {
 
 				// Preserve every XMLTV @lang variant (parity with M3uProvider) so
 				// display-time language selection works for xstream EPG too.
-				const titleI18n = this.extractXmltvTexts(programme?.title);
-				const descriptionI18n = this.extractXmltvTexts(programme?.desc);
-				const categoryI18n = this.extractXmltvTexts(programme?.category);
+				const titleI18n = extractXmltvTexts(programme?.title);
+				const descriptionI18n = extractXmltvTexts(programme?.desc);
+				const categoryI18n = extractXmltvTexts(programme?.category);
+				const dvrMetadata = extractXmltvDvrMetadata(programme);
 
 				for (const channelInfo of channelInfos.values()) {
 					programs.push({
@@ -1082,6 +1076,7 @@ export class XstreamProvider implements LiveTvProvider {
 						titleI18n: titleI18n.length > 0 ? titleI18n : null,
 						descriptionI18n: descriptionI18n.length > 0 ? descriptionI18n : null,
 						categoryI18n: categoryI18n.length > 0 ? categoryI18n : null,
+						dvrMetadata,
 						director: null,
 						actor: null,
 						startTime: programmeStart.toISOString(),
@@ -1161,31 +1156,6 @@ export class XstreamProvider implements LiveTvProvider {
 			}
 		}
 		return null;
-	}
-
-	private extractXmltvTexts(value: unknown): EpgLocalizedText[] {
-		if (!value) return [];
-		const elements = Array.isArray(value) ? value : [value];
-		const texts: EpgLocalizedText[] = [];
-		for (const element of elements) {
-			if (element == null) continue;
-			let text: string | null = null;
-			let lang: string | null = null;
-			if (typeof element === 'string') {
-				text = element;
-			} else if (typeof element === 'object') {
-				const record = element as Record<string, unknown>;
-				if (record['#text'] != null) {
-					text = String(record['#text']);
-				}
-				if (typeof record['@_lang'] === 'string' && record['@_lang'].trim() !== '') {
-					lang = record['@_lang'].trim().toLowerCase();
-				}
-			}
-			if (text == null) continue;
-			texts.push({ lang, text });
-		}
-		return texts;
 	}
 
 	private normalizeChannelLookupKey(value: string | undefined): string | null {

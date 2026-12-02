@@ -13,7 +13,8 @@ import { channelLineupService } from '#lib/server/livetv/lineup/ChannelLineupSer
 import { getEpgService } from '#lib/server/livetv/epg/EpgService.js';
 import {
 	buildResolvedPlanForLineup,
-	mapGuideDataToRequestedChannels
+	mapGuideDataToRequestedChannels,
+	matchLocalizedText
 } from '#lib/server/livetv/epg/epg-utils.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type {
@@ -86,24 +87,15 @@ function pickLocalized(
 	requestedLang: string | null,
 	fallback: string
 ): { text: string; lang: string | null } {
-	if (entries && entries.length > 0) {
-		const requested = requestedLang ? normalizeLanguageTag(requestedLang) : null;
-		if (requested && requested !== 'und') {
-			const requestedBase = requested.split('-')[0];
-			const match = entries.find((entry) => {
-				if (!entry.lang) return false;
-				const canonical = normalizeLanguageTag(entry.lang);
-				return canonical === requested || canonical.split('-')[0] === requestedBase;
-			});
-			if (match) return { text: match.text, lang: match.lang };
-		}
-		return { text: entries[0].text, lang: entries[0].lang };
-	}
-	return { text: fallback, lang: null };
+	const match =
+		entries && requestedLang && requestedLang !== 'und'
+			? matchLocalizedText(entries, requestedLang)
+			: undefined;
+	return match ?? entries?.[0] ?? { text: fallback, lang: null };
 }
 
 function localizedElement(
-	tag: 'title' | 'desc' | 'category',
+	tag: 'title' | 'sub-title' | 'desc' | 'category' | 'premiere',
 	localized: { text: string; lang: string | null }
 ): string {
 	const langAttr = localized.lang ? ` lang="${escapeXml(localized.lang)}"` : '';
@@ -124,11 +116,18 @@ function buildProgrammeXml(
 	const lines: string[] = [
 		`  <programme start="${start}" stop="${stop}" channel="${escapeXml(channelXmlId)}">`
 	];
+	const metadata = program.dvrMetadata;
 
 	// Title (required)
 	lines.push(
 		localizedElement('title', pickLocalized(program.titleI18n, requestedLang, program.title))
 	);
+
+	if (metadata?.episodeTitles?.length) {
+		lines.push(
+			localizedElement('sub-title', pickLocalized(metadata.episodeTitles, requestedLang, ''))
+		);
+	}
 
 	// Description
 	if (program.description) {
@@ -136,16 +135,6 @@ function buildProgrammeXml(
 			localizedElement(
 				'desc',
 				pickLocalized(program.descriptionI18n, requestedLang, program.description)
-			)
-		);
-	}
-
-	// Category
-	if (program.category) {
-		lines.push(
-			localizedElement(
-				'category',
-				pickLocalized(program.categoryI18n, requestedLang, program.category)
 			)
 		);
 	}
@@ -169,11 +158,31 @@ function buildProgrammeXml(
 		lines.push('    </credits>');
 	}
 
-	// Episode numbering (use program ID as unique identifier if available)
-	// This helps DVRs detect reruns
-	if (program.id) {
-		lines.push(`    <episode-num system="dd_progid">${escapeXml(program.id)}</episode-num>`);
+	if (metadata?.date) {
+		lines.push(`    <date>${escapeXml(metadata.date)}</date>`);
 	}
+
+	if (program.category) {
+		lines.push(
+			localizedElement(
+				'category',
+				pickLocalized(program.categoryI18n, requestedLang, program.category)
+			)
+		);
+	}
+
+	for (const { system, value } of metadata?.episodeNumbers ?? []) {
+		const systemAttr = system ? ` system="${escapeXml(system)}"` : '';
+		lines.push(`    <episode-num${systemAttr}>${escapeXml(value)}</episode-num>`);
+	}
+	if (metadata?.previouslyShown) {
+		const { start, channel } = metadata.previouslyShown;
+		const startAttr = start ? ` start="${escapeXml(start)}"` : '';
+		const channelAttr = channel ? ` channel="${escapeXml(channel)}"` : '';
+		lines.push(`    <previously-shown${startAttr}${channelAttr} />`);
+	}
+	if (metadata?.premiere) lines.push(localizedElement('premiere', metadata.premiere));
+	if (metadata?.new) lines.push('    <new />');
 
 	lines.push('  </programme>');
 
@@ -189,7 +198,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		// Optional display language: selects the stored XMLTV @lang variant per
 		// programme; when absent the first stored variant is emitted with its
 		// real language tag (never a fabricated "en").
-		const requestedLang = url.searchParams.get('lang');
+		const requestedLang = normalizeLanguageTag(url.searchParams.get('lang'));
 
 		// Get user's lineup
 		const lineup = await channelLineupService.getLineup();
@@ -216,7 +225,9 @@ export const GET: RequestHandler = async ({ url }) => {
 
 		const epgData = mapGuideDataToRequestedChannels(
 			resolvedPlan,
-			epgService.getGuideData(resolvedPlan.sourceChannelIds, now, end)
+			epgService.getGuideData(resolvedPlan.sourceChannelIds, now, end, undefined, {
+				includeExportMetadata: true
+			})
 		);
 
 		// Build channel ID mapping (channelId -> xmlId)

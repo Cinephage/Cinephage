@@ -59,7 +59,6 @@
 		deleteLineupItem
 	} from '#lib/api/index.js';
 
-	// Receive data from server load function (includes streaming API key)
 	let { data }: { data: PageData } = $props();
 
 	type LiveTvPageData = PageData & {
@@ -113,8 +112,18 @@
 	let backupExcludeChannelId = $state<string | undefined>(undefined);
 
 	// Export state
+	type ExportField = 'm3u' | 'tuner' | 'epg';
 	let exportDropdownOpen = $state(false);
-	let copiedField = $state<'m3u' | 'epg' | null>(null);
+	let copiedField = $state<ExportField | null>(null);
+	const exportFields = [
+		{ type: 'm3u', label: m.livetv_channels_m3uPlaylist, copy: m.livetv_channels_copyM3uUrl },
+		{
+			type: 'tuner',
+			label: m.livetv_channels_plexTunerAddress,
+			copy: m.livetv_channels_copyTunerAddress
+		},
+		{ type: 'epg', label: m.livetv_channels_xmltvEpgGuide, copy: m.livetv_channels_copyEpgUrl }
+	] as const;
 
 	// EPG source picker modal state
 	let epgSourcePickerOpen = $state(false);
@@ -877,31 +886,7 @@
 		closeEpgSourcePicker();
 	}
 
-	// Export functions
-	function getBaseUrl(): string {
-		return window.location.origin;
-	}
-
-	function getM3uUrl(): string {
-		const baseUrl = `${getBaseUrl()}/api/livetv/playlist.m3u`;
-		// Include streaming API key if available for authentication
-		if (data.streamingApiKey) {
-			return `${baseUrl}?api_key=${encodeURIComponent(data.streamingApiKey)}`;
-		}
-		return baseUrl;
-	}
-
-	function getEpgUrl(): string {
-		const baseUrl = `${getBaseUrl()}/api/livetv/epg.xml`;
-		// Include streaming API key if available for authentication
-		if (data.streamingApiKey) {
-			return `${baseUrl}?api_key=${encodeURIComponent(data.streamingApiKey)}`;
-		}
-		return baseUrl;
-	}
-
-	async function copyToClipboard(type: 'm3u' | 'epg') {
-		const url = type === 'm3u' ? getM3uUrl() : getEpgUrl();
+	async function copyToClipboard(type: ExportField, url: string) {
 		const copied = await copyTextToClipboard(url);
 		if (copied) {
 			copiedField = type;
@@ -1010,14 +995,14 @@
 				<button
 					class="btn btn-ghost btn-sm"
 					onclick={toggleExportDropdown}
-					disabled={lineup.length === 0}
+					disabled={!data.exportUrls}
 					aria-expanded={exportDropdownOpen}
 					aria-haspopup="menu"
 				>
 					<Download class="h-4 w-4" />
 					{m.livetv_channels_exportButton()}
 				</button>
-				{#if exportDropdownOpen}
+				{#if exportDropdownOpen && data.exportUrls}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
 						class="fixed inset-0 z-40"
@@ -1033,66 +1018,42 @@
 						<div class="space-y-4">
 							<div class="text-sm font-medium">{m.livetv_channels_playlistUrlsHeading()}</div>
 
-							<!-- M3U URL -->
-							<div class="space-y-1">
-								<div class="text-xs font-medium text-base-content/70">
-									{m.livetv_channels_m3uPlaylist()}
-								</div>
-								<div class="flex gap-2">
-									<input
-										type="text"
-										readonly
-										value={getM3uUrl()}
-										class="input-bordered input flex-1 font-mono text-xs input-sm"
-									/>
-									<button
-										class="btn btn-ghost btn-sm"
-										onclick={(e) => {
-											e.stopPropagation();
-											copyToClipboard('m3u');
-										}}
-										title={m.livetv_channels_copyM3uUrl()}
-									>
-										{#if copiedField === 'm3u'}
-											<Check class="h-4 w-4 text-success" />
-										{:else}
-											<Copy class="h-4 w-4" />
-										{/if}
-									</button>
-								</div>
-							</div>
-
-							<!-- EPG URL -->
-							<div class="space-y-1">
-								<div class="text-xs font-medium text-base-content/70">
-									{m.livetv_channels_xmltvEpgGuide()}
-								</div>
-								<div class="flex gap-2">
-									<input
-										type="text"
-										readonly
-										value={getEpgUrl()}
-										class="input-bordered input flex-1 font-mono text-xs input-sm"
-									/>
-									<button
-										class="btn btn-ghost btn-sm"
-										onclick={(e) => {
-											e.stopPropagation();
-											copyToClipboard('epg');
-										}}
-										title={m.livetv_channels_copyEpgUrl()}
-									>
-										{#if copiedField === 'epg'}
-											<Check class="h-4 w-4 text-success" />
-										{:else}
-											<Copy class="h-4 w-4" />
-										{/if}
-									</button>
-								</div>
-							</div>
+							{#each exportFields as { type, label, copy } (type)}
+								{@const url = data.exportUrls[type]}
+								{#if url}
+									<div class="space-y-1">
+										<label for={`export-${type}`} class="text-xs font-medium text-base-content/70">
+											{label()}
+										</label>
+										<div class="flex gap-2">
+											<input
+												id={`export-${type}`}
+												type="text"
+												readonly
+												value={url}
+												class="input-bordered input min-w-0 flex-1 font-mono text-xs input-sm"
+											/>
+											<button
+												class="btn btn-ghost btn-sm"
+												onclick={() => copyToClipboard(type, url)}
+												title={copy()}
+												aria-label={copy()}
+											>
+												{#if copiedField === type}
+													<Check class="h-4 w-4 text-success" />
+												{:else}
+													<Copy class="h-4 w-4" />
+												{/if}
+											</button>
+										</div>
+									</div>
+								{/if}
+							{/each}
 
 							<div class="text-xs text-base-content/50">
-								{m.livetv_channels_exportHint()}
+								{data.exportUrls.tuner
+									? m.livetv_channels_exportHint()
+									: m.livetv_channels_tunerKeyUnavailable()}
 							</div>
 						</div>
 					</div>

@@ -1,3 +1,5 @@
+/** Registers the database migrations applied during schema synchronization. */
+
 import type { MigrationDefinition } from '../migration-helpers.js';
 import { migration_v002 } from './002-add-profile-tables.js';
 import { migration_v003 } from './003-add-root-folders-read-only.js';
@@ -201,6 +203,7 @@ import { migration_v202 } from './202-music-requests.js';
 import { migration_v203 } from './203-download-queue-swarm-health.js';
 import { migration_v204 } from './204-media-browser-plex-sign-in.js';
 import { migration_v205 } from './205-track-stream-miss.js';
+import { migration_v206 } from './206-epg-dvr-metadata.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -404,5 +407,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v202,
 	migration_v203,
 	migration_v204,
-	migration_v205
+	migration_v205,
+	migration_v206
 ];
