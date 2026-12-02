@@ -111,6 +111,8 @@ import {
 	resolveEpisodeIdentifierWithFallback as resolveEpisodeIdentifierWithFallbackShared,
 	type ResolvedTvEpisodeIdentifier
 } from '#lib/server/library/tv-episode-resolver.js';
+import { matchSpecialEpisodeByTitle } from '#lib/server/library/episode-title-matcher.js';
+import { parseRelease } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { isImportedQueueStatus, type QueueStatus } from '#lib/types/queue.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
@@ -2355,14 +2357,6 @@ export class ImportService extends EventEmitter {
 			normalizedSeriesType
 		);
 
-		if (!resolved) {
-			return {
-				success: false,
-				sourcePath: videoFile.path,
-				error: 'Could not parse episode info from filename'
-			};
-		}
-
 		const seriesEpisodes = await db
 			.select()
 			.from(episodes)
@@ -2372,24 +2366,20 @@ export class ImportService extends EventEmitter {
 		// show-wide number and the season/episode the release group split at.
 		// Libraries do not agree on where that split lands, so try every claim
 		// the name makes instead of failing the file on the first one.
-		const matched = matchEpisodesForIdentifiers(
-			seriesEpisodes,
-			{
-				title: queueItem.title,
-				seasonNumber: queueItem.seasonNumber,
-				episodeIds: queueItem.episodeIds
-			},
-			resolved.identifiers
-		);
-		if (!matched) {
-			return {
-				success: false,
-				sourcePath: videoFile.path,
-				error: 'Could not match imported file to an episode in the library'
-			};
-		}
-		const matchingEpisodes = matched.episodes;
-		if (matched.identifier !== resolved.identifiers[0]) {
+		const matched = resolved
+			? matchEpisodesForIdentifiers(
+					seriesEpisodes,
+					{
+						title: queueItem.title,
+						seasonNumber: queueItem.seasonNumber,
+						episodeIds: queueItem.episodeIds
+					},
+					resolved.identifiers
+				)
+			: null;
+
+		let matchingEpisodes: Array<typeof episodes.$inferSelect> = matched?.episodes ?? [];
+		if (matched && resolved && matched.identifier !== resolved.identifiers[0]) {
 			logger.info(
 				{
 					sourcePath: videoFile.path,
@@ -2398,6 +2388,51 @@ export class ImportService extends EventEmitter {
 				},
 				"[ImportService] Matched on the file's secondary numbering claim"
 			);
+		}
+
+		// A file with no episode number at all can still name a season-0
+		// special by title ("… - The Blind Alchemist", "… - Whispers of
+		// Dawn"). The on-disk scan has matched those against the library's
+		// specials for years; a finished download had no equivalent, so a
+		// grabbed special died as "Could not parse episode info from
+		// filename" and never reached the library.
+		if (matchingEpisodes.length === 0) {
+			const stem = getMediaParseStem(videoFile.path);
+			const parentFolder = basename(dirname(videoFile.path));
+			const seriesFolderName = basename(join(rootFolder.path, seriesData.path));
+			const candidates =
+				parentFolder && parentFolder !== seriesFolderName ? [stem, parentFolder] : [stem];
+			const titleMatch = matchSpecialEpisodeByTitle(
+				seriesEpisodes,
+				candidates,
+				parseRelease(stem).year ?? null,
+				seriesData.title
+			);
+			if (titleMatch) {
+				matchingEpisodes = [titleMatch.episode];
+				logger.info(
+					{
+						sourcePath: videoFile.path,
+						season: titleMatch.episode.seasonNumber,
+						episode: titleMatch.episode.episodeNumber,
+						method: titleMatch.method,
+						position: titleMatch.position,
+						coverage: titleMatch.coverage,
+						candidate: titleMatch.candidate
+					},
+					'[ImportService] Matched a numberless file to a season-0 special by title'
+				);
+			}
+		}
+
+		if (matchingEpisodes.length === 0) {
+			return {
+				success: false,
+				sourcePath: videoFile.path,
+				error: resolved
+					? 'Could not match imported file to an episode in the library'
+					: 'Could not parse episode info from filename'
+			};
 		}
 
 		const seasonNum = matchingEpisodes[0].seasonNumber;
