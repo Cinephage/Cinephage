@@ -94,7 +94,7 @@
 		"adm-zip": "^0.6.1",
 		"better-auth": "1.7.29",
 		"better-sqlite3": "^13.2.0",
-		"camoufox": "0.5.8",
+		"camoufox": "0.5.9",
 		"cheerio": "^1.2.0",
 		"date-format-parse": "^0.2.7",
 		"domhandler": "^6.0.1",
