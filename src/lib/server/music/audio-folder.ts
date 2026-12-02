@@ -128,11 +128,11 @@ export async function readAudioTags(
 		const { common, format } = metadata;
 		return {
 			...base,
-			discNumber: common.disk?.no ?? null,
-			trackNumber: common.track?.no ?? null,
+			discNumber: common.discNumber ?? null,
+			trackNumber: common.trackNumber ?? null,
 			title: common.title ?? null,
 			album: common.album ?? null,
-			albumArtist: common.albumartist ?? null,
+			albumArtist: common.albumArtist ?? null,
 			artist: common.artist ?? null,
 			year: common.year ?? null,
 			format: format.container ?? format.codec ?? null,
