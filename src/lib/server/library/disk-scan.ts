@@ -792,7 +792,9 @@ export class DiskScanService extends EventEmitter {
 			if (identifiers.length === 0) continue;
 
 			const seriesEps = seriesEpisodesCache.get(s.id) ?? [];
-			const matched = matchEpisodesForIdentifiers(seriesEps, {}, identifiers)?.episodes ?? [];
+			const matched =
+				matchEpisodesForIdentifiers(seriesEps, {}, identifiers, { fileTitles: [fileName] })
+					?.episodes ?? [];
 			const newIds = matched.map((e) => e.id);
 
 			if (newIds.length === 0) continue;
@@ -1349,7 +1351,9 @@ export class DiskScanService extends EventEmitter {
 
 				if (identifiers.length > 0) {
 					matchingEpisodes =
-						matchEpisodesForIdentifiers(seriesEpisodes, {}, identifiers)?.episodes ?? [];
+						matchEpisodesForIdentifiers(seriesEpisodes, {}, identifiers, {
+							fileTitles: [fileName]
+						})?.episodes ?? [];
 				} else {
 					// Sonarr-style fallback: title-only files ("Razor (2007).mp4")
 					// match season 0 specials by contained episode title. The

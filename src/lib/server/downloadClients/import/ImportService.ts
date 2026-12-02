@@ -2362,6 +2362,16 @@ export class ImportService extends EventEmitter {
 			.from(episodes)
 			.where(eq(episodes.seriesId, seriesData.id));
 
+		// The file's own title candidates: its stem, plus the parent folder when
+		// that folder is not the series folder itself. Both the cumulative
+		// absolute fallback and the season-0 title fallback treat them as
+		// evidence, so they are built once here.
+		const fileStem = getMediaParseStem(videoFile.path);
+		const parentFolder = basename(dirname(videoFile.path));
+		const seriesFolderName = basename(join(rootFolder.path, seriesData.path));
+		const fileTitles =
+			parentFolder && parentFolder !== seriesFolderName ? [fileStem, parentFolder] : [fileStem];
+
 		// A file may name its episode two ways ("Show - 29 (S02E01)"): the
 		// show-wide number and the season/episode the release group split at.
 		// Libraries do not agree on where that split lands, so try every claim
@@ -2374,7 +2384,8 @@ export class ImportService extends EventEmitter {
 						seasonNumber: queueItem.seasonNumber,
 						episodeIds: queueItem.episodeIds
 					},
-					resolved.identifiers
+					resolved.identifiers,
+					{ fileTitles }
 				)
 			: null;
 
@@ -2397,15 +2408,10 @@ export class ImportService extends EventEmitter {
 		// grabbed special died as "Could not parse episode info from
 		// filename" and never reached the library.
 		if (matchingEpisodes.length === 0) {
-			const stem = getMediaParseStem(videoFile.path);
-			const parentFolder = basename(dirname(videoFile.path));
-			const seriesFolderName = basename(join(rootFolder.path, seriesData.path));
-			const candidates =
-				parentFolder && parentFolder !== seriesFolderName ? [stem, parentFolder] : [stem];
 			const titleMatch = matchSpecialEpisodeByTitle(
 				seriesEpisodes,
-				candidates,
-				parseRelease(stem).year ?? null,
+				fileTitles,
+				parseRelease(fileStem).year ?? null,
 				seriesData.title
 			);
 			if (titleMatch) {

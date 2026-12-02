@@ -257,4 +257,83 @@ describe('tv-episode-resolver', () => {
 			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 30 })
 		).toHaveLength(0);
 	});
+
+	it('walks the seasons in order for a show-wide absolute number, on title evidence', () => {
+		// Frieren as the Cours group files it: 28 + 10. A season-pack file that
+		// names only the show-wide number ("… - Episode 08 - Frieren the Slayer")
+		// belongs to S01E08, and 29 belongs to S02E01.
+		const episodes = [
+			...Array.from({ length: 28 }, (_, i) => ({
+				seasonNumber: 1,
+				episodeNumber: i + 1,
+				title: i + 1 === 8 ? 'Frieren the Slayer' : `Chapter ${i + 1}`
+			})),
+			...Array.from({ length: 10 }, (_, i) => ({
+				seasonNumber: 2,
+				episodeNumber: i + 1,
+				title: i + 1 === 1 ? 'The Hero of the South' : `Chapter ${29 + i}`
+			}))
+		];
+		const sevFile = [
+			"Frieren - Beyond Journey's End - Episode 08 - Frieren the Slayer 1080p BDRip x265 FLAC 2.0 Kira [SEV]"
+		];
+
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 8 }, sevFile)
+		).toEqual([expect.objectContaining({ seasonNumber: 1, episodeNumber: 8 })]);
+
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 29 }, [
+				'Sousou no Frieren - 29 - The Hero of the South [1080p]'
+			])
+		).toEqual([expect.objectContaining({ seasonNumber: 2, episodeNumber: 1 })]);
+	});
+
+	it('refuses the cumulative mapping without title evidence', () => {
+		const episodes = [
+			{ seasonNumber: 1, episodeNumber: 1, title: "The Journey's End" },
+			{ seasonNumber: 2, episodeNumber: 1, title: 'A Real Hero' }
+		];
+
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 2 })
+		).toEqual([]);
+	});
+
+	it('does not file a numbered extra over an episode just because the number lines up', () => {
+		// The same pack ships "… Marumaru no Mahou - 02": show-wide number 2,
+		// no episode title in the name. It has no episode row and must not take
+		// S01E02's place.
+		const episodes = [
+			{ seasonNumber: 1, episodeNumber: 1, title: "The Journey's End" },
+			{ seasonNumber: 1, episodeNumber: 2, title: "It Didn't Have to Be Magic…" },
+			{ seasonNumber: 2, episodeNumber: 1, title: 'A Real Hero' }
+		];
+
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 2 }, [
+				'Sousou no Frieren - Marumaru no Mahou - 02'
+			])
+		).toEqual([]);
+	});
+
+	it('requires a title long enough to be evidence before a cumulative match', () => {
+		const episodes = [
+			{ seasonNumber: 1, episodeNumber: 1, title: 'Dog' },
+			{ seasonNumber: 2, episodeNumber: 1, title: 'Reunion' }
+		];
+
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 1 }, [
+				'[Grp] Show Dog 1080p'
+			])
+		).toEqual([]);
+
+		// A real one-word episode title still confirms.
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 2 }, [
+				'[Grp] Show Reunion 1080p'
+			])
+		).toEqual([expect.objectContaining({ seasonNumber: 2, episodeNumber: 1 })]);
+	});
 });

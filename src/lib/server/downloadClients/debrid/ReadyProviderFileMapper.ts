@@ -228,7 +228,7 @@ export class ReadyProviderFileMapper {
 					episodeIds: queueEpisodeIds
 				},
 				resolved.identifiers,
-				allSeriesEpisodes
+				{ contextEpisodes: allSeriesEpisodes }
 			);
 
 			if (!matched) {

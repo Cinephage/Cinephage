@@ -1,5 +1,6 @@
 import { basename, dirname, resolve } from 'node:path';
 import { getMediaParseStem } from './media-utils.js';
+import { normalizeForEpisodeTitle } from './title-matching.js';
 import {
 	extractCompactAirDate,
 	parseEpisodeMarker,
@@ -38,6 +39,7 @@ interface EpisodeRecordLike {
 	episodeNumber: number;
 	absoluteEpisodeNumber?: number | null;
 	airDate?: string | null;
+	title?: string | null;
 }
 
 export function extractSeasonFromPath(pathValue: string): number | undefined {
@@ -241,9 +243,67 @@ function extractAbsoluteClaim(fileStem: string): number | undefined {
 	return undefined;
 }
 
+/**
+ * Absolute numbering ("Episode 30", "Show - 30") counts through the series,
+ * not inside a season, so in a library split into several regular seasons the
+ * number only lands once the seasons are laid end to end. That order is not
+ * enough on its own: packs ship numbered extras beside the episodes
+ * ("Sousou no Frieren - Marumaru no Mahou - 02"), and a blind cumulative match
+ * would file one over S01E02. A cumulative hit therefore has to be confirmed by
+ * the episode's own title appearing in the file name - the same evidence the
+ * season-0 title matcher uses.
+ */
+function matchAbsoluteByCumulativeOrder<T extends EpisodeRecordLike>(
+	episodes: readonly T[],
+	absoluteEpisode: number,
+	fileTitles: readonly string[] | undefined
+): T[] {
+	if (!fileTitles || fileTitles.length === 0) return [];
+
+	const normalizedTitles = fileTitles
+		.map((title) => normalizeForEpisodeTitle(title))
+		.filter((title) => title.length > 0);
+	if (normalizedTitles.length === 0) return [];
+
+	const bySeason = new Map<number, T[]>();
+	for (const episode of episodes) {
+		if (episode.seasonNumber <= 0) continue;
+		const bucket = bySeason.get(episode.seasonNumber);
+		if (bucket) bucket.push(episode);
+		else bySeason.set(episode.seasonNumber, [episode]);
+	}
+
+	let remaining = absoluteEpisode;
+	for (const seasonNumber of [...bySeason.keys()].sort((a, b) => a - b)) {
+		const seasonEpisodes = [...bySeason.get(seasonNumber)!].sort(
+			(a, b) => a.episodeNumber - b.episodeNumber
+		);
+		if (remaining > seasonEpisodes.length) {
+			remaining -= seasonEpisodes.length;
+			continue;
+		}
+
+		const candidate = seasonEpisodes[remaining - 1];
+		if (!candidate) return [];
+
+		// Short titles ("Dog") occur in ordinary file names by accident; six
+		// characters is enough to be evidence without excluding real one-word
+		// episode titles ("Grilled", "Reunion").
+		const episodeTitle = normalizeForEpisodeTitle(candidate.title ?? '');
+		if (episodeTitle.length < 6) return [];
+
+		const confirmed = normalizedTitles.some((title) => title.includes(episodeTitle));
+		return confirmed ? [candidate] : [];
+	}
+
+	return [];
+}
+
 export function matchEpisodesByIdentifier<T extends EpisodeRecordLike>(
 	episodes: readonly T[],
-	identifier: ResolvedTvEpisodeIdentifier
+	identifier: ResolvedTvEpisodeIdentifier,
+	/** The file's own title candidates (stem, parent folder) - evidence only. */
+	fileTitles?: readonly string[]
 ): T[] {
 	switch (identifier.numbering) {
 		case 'standard':
@@ -282,7 +342,9 @@ export function matchEpisodesByIdentifier<T extends EpisodeRecordLike>(
 				);
 			}
 
-			return exact;
+			// Several regular seasons: the number is show-wide, so walk the
+			// seasons in order - but only on title evidence (see the helper).
+			return matchAbsoluteByCumulativeOrder(episodes, identifier.absoluteEpisode, fileTitles);
 		}
 	}
 }
@@ -293,10 +355,11 @@ export function matchEpisodesByIdentifier<T extends EpisodeRecordLike>(
  */
 export function matchEpisodesByIdentifiers<T extends EpisodeRecordLike>(
 	episodes: readonly T[],
-	identifiers: readonly ResolvedTvEpisodeIdentifier[]
+	identifiers: readonly ResolvedTvEpisodeIdentifier[],
+	fileTitles?: readonly string[]
 ): T[] {
 	for (const identifier of identifiers) {
-		const matched = matchEpisodesByIdentifier(episodes, identifier);
+		const matched = matchEpisodesByIdentifier(episodes, identifier, fileTitles);
 		if (matched.length > 0) {
 			return matched;
 		}
@@ -313,16 +376,21 @@ export function matchEpisodesForIdentifiers<T extends QueueEpisodeRecordLike>(
 	episodes: readonly T[],
 	queueContext: QueueContextLike,
 	identifiers: readonly ResolvedTvEpisodeIdentifier[],
-	contextEpisodes: readonly T[] = episodes
+	options: {
+		/** Library rows the queue-context index may search (defaults to `episodes`). */
+		contextEpisodes?: readonly T[];
+		/** The file's own title candidates, evidence for a cumulative absolute claim. */
+		fileTitles?: readonly string[];
+	} = {}
 ): { identifier: ResolvedTvEpisodeIdentifier; episodes: T[] } | null {
 	for (const identifier of identifiers) {
-		const direct = matchEpisodesByIdentifier(episodes, identifier);
+		const direct = matchEpisodesByIdentifier(episodes, identifier, options.fileTitles);
 		if (direct.length > 0) {
 			return { identifier, episodes: direct };
 		}
 
 		const fromQueueContext = matchEpisodesFromQueueContext(
-			contextEpisodes,
+			options.contextEpisodes ?? episodes,
 			queueContext,
 			identifier
 		);

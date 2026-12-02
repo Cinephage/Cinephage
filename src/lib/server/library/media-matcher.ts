@@ -1537,7 +1537,7 @@ export class MediaMatcherService {
 					})
 					.from(episodes)
 					.where(eq(episodes.seriesId, seriesId));
-				const [match] = matchEpisodesByIdentifier(seriesEpisodes, tvId);
+				const [match] = matchEpisodesByIdentifier(seriesEpisodes, tvId, [stem]);
 				if (match) {
 					resolvedSeason = match.seasonNumber;
 					resolvedEpisode = match.episodeNumber;
