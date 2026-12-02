@@ -9,6 +9,7 @@ import { db } from '#lib/server/db/index.js';
 import { series } from '#lib/server/db/schema.js';
 import { buildMovies } from './movies.js';
 import { buildEpisodesForSeries } from './episodes.js';
+import { buildSeries } from './series.js';
 
 interface CalendarOptions {
 	start: Date | null;
@@ -35,13 +36,17 @@ export async function buildRadarrCalendar(
 }
 
 export async function buildSonarrCalendar(
-	options: CalendarOptions
+	options: CalendarOptions & { includeSeries?: boolean }
 ): Promise<Record<string, unknown>[]> {
 	const allSeries = await db.select({ id: series.id }).from(series);
 	const allEpisodes = (
 		await Promise.all(allSeries.map((s) => buildEpisodesForSeries({ seriesId: s.id })))
 	).flat();
-	return allEpisodes.filter(
+	const calendar = allEpisodes.filter(
 		(e) => (options.unmonitored || e.monitored) && inRange(e.airDate as string | null, options)
 	);
+	if (!options.includeSeries) return calendar;
+
+	const seriesByArrId = new Map((await buildSeries()).map((s) => [s.id, s]));
+	return calendar.map((e) => ({ ...e, series: seriesByArrId.get(e.seriesId) }));
 }
