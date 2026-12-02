@@ -509,6 +509,15 @@ describe('ReleaseParser', () => {
 			expect(result.codec).toBe('h265');
 		});
 
+		it('should prefer a parenthesised SxxExx over the absolute number beside it', () => {
+			const result = parseRelease(
+				'[9volt] Sousou no Frieren - 29 (S02E01) (Dual Audio) (WEB 1080p HEVC EAC-3) [E15A4F27]'
+			);
+
+			expect(result.episode?.season).toBe(2);
+			expect(result.episode?.episodes).toEqual([1]);
+		});
+
 		it('should parse anime absolute numbering at end of filename', () => {
 			const result = parseRelease('[Horse] Aggressive Retsuko - 018');
 

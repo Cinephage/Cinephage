@@ -178,8 +178,59 @@ export function resolveTvEpisodeIdentifier(
 	return null;
 }
 
+/**
+ * Every numbering claim a single file makes, most specific first.
+ *
+ * Anime releases name the same episode twice - "Show - 29 (S02E01)" is the
+ * show-wide episode 29 *and* season 2 episode 1. Libraries disagree about
+ * where the season break lands: TMDB keeps Frieren as one 38-episode season,
+ * while the "Cours" episode group splits it 28 + 10. Picking one claim and
+ * discarding the other is what fails an entire pack on the shape the chosen
+ * claim does not describe, so both are returned and the first one to match
+ * the library wins.
+ */
+export function resolveTvEpisodeIdentifiers(
+	options: ResolveTvEpisodeIdentifierOptions
+): ResolvedTvEpisodeIdentifier[] {
+	const primary = resolveTvEpisodeIdentifier(options);
+	const identifiers: ResolvedTvEpisodeIdentifier[] = primary ? [primary] : [];
+
+	if (primary?.numbering === 'standard') {
+		const absoluteEpisode = extractAbsoluteClaim(
+			getMediaParseStem(options.fileName ?? options.filePath)
+		);
+		if (absoluteEpisode !== undefined) {
+			identifiers.push({ numbering: 'absolute', absoluteEpisode });
+		}
+	}
+
+	return identifiers;
+}
+
+/**
+ * Absolute-episode forms, in the same order the release parser tries them.
+ * Used only to recover the second claim a name makes alongside its SxxEyy.
+ */
+const ABSOLUTE_CLAIM_PATTERNS: RegExp[] = [
+	/\[(\d{2,4})\](?!\s*p)/i,
+	/\s-\s(\d{2,4})(?:v\d+)?(?=\s|$)/,
+	/[\s._-]E[Pp]?(\d{2,4})(?:[\s._-]|$)/,
+	/\bEpisode[\s._-]?(\d{1,4})\b/i
+];
+
+function extractAbsoluteClaim(fileStem: string): number | undefined {
+	for (const pattern of ABSOLUTE_CLAIM_PATTERNS) {
+		const match = fileStem.match(pattern);
+		const value = match?.[1] ? parseInt(match[1], 10) : NaN;
+		if (!isNaN(value) && value > 0) {
+			return value;
+		}
+	}
+	return undefined;
+}
+
 export function matchEpisodesByIdentifier<T extends EpisodeRecordLike>(
-	episodes: T[],
+	episodes: readonly T[],
 	identifier: ResolvedTvEpisodeIdentifier
 ): T[] {
 	switch (identifier.numbering) {
@@ -224,6 +275,53 @@ export function matchEpisodesByIdentifier<T extends EpisodeRecordLike>(
 	}
 }
 
+/**
+ * First candidate claim that resolves to episode rows. Empty when none do -
+ * the caller then reports the file as unmatchable, exactly as before.
+ */
+export function matchEpisodesByIdentifiers<T extends EpisodeRecordLike>(
+	episodes: readonly T[],
+	identifiers: readonly ResolvedTvEpisodeIdentifier[]
+): T[] {
+	for (const identifier of identifiers) {
+		const matched = matchEpisodesByIdentifier(episodes, identifier);
+		if (matched.length > 0) {
+			return matched;
+		}
+	}
+	return [];
+}
+
+/**
+ * Resolve a file against a library: every claim in order, direct numbering
+ * first, then the queue-context index fallback. Returns the claim that hit,
+ * so callers report which numbering they used instead of guessing.
+ */
+export function matchEpisodesForIdentifiers<T extends QueueEpisodeRecordLike>(
+	episodes: readonly T[],
+	queueContext: QueueContextLike,
+	identifiers: readonly ResolvedTvEpisodeIdentifier[],
+	contextEpisodes: readonly T[] = episodes
+): { identifier: ResolvedTvEpisodeIdentifier; episodes: T[] } | null {
+	for (const identifier of identifiers) {
+		const direct = matchEpisodesByIdentifier(episodes, identifier);
+		if (direct.length > 0) {
+			return { identifier, episodes: direct };
+		}
+
+		const fromQueueContext = matchEpisodesFromQueueContext(
+			contextEpisodes,
+			queueContext,
+			identifier
+		);
+		if (fromQueueContext.length > 0) {
+			return { identifier, episodes: fromQueueContext };
+		}
+	}
+
+	return null;
+}
+
 interface QueueEpisodeRecordLike extends EpisodeRecordLike {
 	id: string;
 }
@@ -252,7 +350,10 @@ export function resolveEpisodeIdentifierWithFallback(
 	queueContext: QueueContextLike,
 	seriesType: SeriesType
 ): {
+	/** Most specific claim; kept for callers that only need one. */
 	identifier: ResolvedTvEpisodeIdentifier;
+	/** Every claim the winning candidate makes, best first. */
+	identifiers: ResolvedTvEpisodeIdentifier[];
 	source: 'file' | 'queueTitle' | 'parentFolder';
 	stem: string;
 } | null {
@@ -277,7 +378,7 @@ export function resolveEpisodeIdentifierWithFallback(
 		seenStems.add(normalizedStem);
 
 		const parsed: ParsedRelease = parseRelease(stem);
-		const identifier = resolveTvEpisodeIdentifier({
+		const identifiers = resolveTvEpisodeIdentifiers({
 			filePath: videoFilePath,
 			fileName: stem,
 			parsed,
@@ -285,11 +386,11 @@ export function resolveEpisodeIdentifierWithFallback(
 			seriesType
 		});
 
-		if (!identifier) {
+		if (identifiers.length === 0) {
 			continue;
 		}
 
-		return { identifier, source: candidate.source, stem };
+		return { identifier: identifiers[0], identifiers, source: candidate.source, stem };
 	}
 
 	return null;

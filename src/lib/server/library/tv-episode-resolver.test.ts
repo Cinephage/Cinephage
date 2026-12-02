@@ -3,7 +3,9 @@ import { getMediaParseStem } from './media-utils';
 import {
 	extractSeasonFromPath,
 	matchEpisodesByIdentifier,
-	resolveTvEpisodeIdentifier
+	matchEpisodesByIdentifiers,
+	resolveTvEpisodeIdentifier,
+	resolveTvEpisodeIdentifiers
 } from './tv-episode-resolver';
 
 describe('tv-episode-resolver', () => {
@@ -127,6 +129,66 @@ describe('tv-episode-resolver', () => {
 		expect(matches).toHaveLength(1);
 		expect(matches[0].seasonNumber).toBe(1);
 		expect(matches[0].episodeNumber).toBe(13);
+	});
+
+	it('reads a parenthesised SxxExx and keeps the absolute number as a fallback', () => {
+		// 9volt names anime packs "Title - <absolute> (SxxEyy)"; the parenthesis
+		// made the SxxEyy unreadable, so the file resolved to a bare absolute
+		// number and the whole season-2 pack failed to match. Both claims are
+		// real and the library may use either, so keep both, best first.
+		const identifiers = resolveTvEpisodeIdentifiers({
+			filePath:
+				'/downloads/tv/[9volt] Sousou no Frieren - Season 2 (WEB 1080p HEVC EAC-3 Dual Audio)/[9volt] Sousou no Frieren - 29 (S02E01) (Dual Audio) (WEB 1080p HEVC EAC-3) [E15A4F27].mkv',
+			seriesType: 'anime'
+		});
+
+		expect(identifiers).toEqual([
+			{ numbering: 'standard', seasonNumber: 2, episodeNumbers: [1] },
+			{ numbering: 'absolute', absoluteEpisode: 29 }
+		]);
+	});
+
+	it('matches split-course and continuous-season libraries from the same file', () => {
+		const identifiers = resolveTvEpisodeIdentifiers({
+			filePath:
+				'/downloads/tv/[9volt] Sousou no Frieren - Season 2 (WEB 1080p HEVC EAC-3 Dual Audio)/[9volt] Sousou no Frieren - 29 (S02E01) (Dual Audio) (WEB 1080p HEVC EAC-3) [E15A4F27].mkv',
+			seriesType: 'anime'
+		});
+		// An episode-group (cour) library: season 1 has 28, season 2 has 10.
+		const split = [
+			...Array.from({ length: 28 }, (_, i) => ({
+				seasonNumber: 1,
+				episodeNumber: i + 1,
+				absoluteEpisodeNumber: null
+			})),
+			...Array.from({ length: 10 }, (_, i) => ({
+				seasonNumber: 2,
+				episodeNumber: i + 1,
+				absoluteEpisodeNumber: null
+			}))
+		];
+		// Default TMDB ordering: one continuous 38-episode season.
+		const continuous = Array.from({ length: 38 }, (_, i) => ({
+			seasonNumber: 1,
+			episodeNumber: i + 1,
+			absoluteEpisodeNumber: null
+		}));
+
+		expect(matchEpisodesByIdentifiers(split, identifiers)).toEqual([
+			expect.objectContaining({ seasonNumber: 2, episodeNumber: 1 })
+		]);
+		expect(matchEpisodesByIdentifiers(continuous, identifiers)).toEqual([
+			expect.objectContaining({ seasonNumber: 1, episodeNumber: 29 })
+		]);
+	});
+
+	it('does not invent a second claim for a single-numbering file', () => {
+		expect(
+			resolveTvEpisodeIdentifiers({
+				filePath: '/media/Series/Show/Season 01/Show - S01E04 - Title.mkv',
+				seriesType: 'standard'
+			})
+		).toEqual([{ numbering: 'standard', seasonNumber: 1, episodeNumbers: [4] }]);
 	});
 
 	it('does not map absolute numbers for series with multiple regular seasons', () => {

@@ -29,6 +29,20 @@ describe('episode patterns (#513 regressions)', () => {
 		expect(match!.info.episodes).toEqual([13]);
 	});
 
+	it('parses a parenthesised SxxExx that follows an absolute episode number', () => {
+		// 9volt: "[9volt] Sousou no Frieren - 29 (S02E01) (Dual Audio) ...".
+		// The closing parenthesis failed the trailing lookahead, so the title
+		// fell through to the anime absolute pattern and reported 29 instead
+		// of season 2 episode 1.
+		const match = extractEpisode(
+			'[9volt] Sousou no Frieren - 29 (S02E01) (Dual Audio) (WEB 1080p HEVC EAC-3) [E15A4F27]'
+		);
+		expect(match).not.toBeNull();
+		expect(match!.info.season).toBe(2);
+		expect(match!.info.episodes).toEqual([1]);
+		expect(match!.info.absoluteEpisode).toBeUndefined();
+	});
+
 	it('parses same-season range with loose separators: "s01e25 - s01e26"', () => {
 		const match = extractEpisode('Lost s01e25 - s01e26 - Exodus Parts 2 and 3');
 		expect(match).not.toBeNull();

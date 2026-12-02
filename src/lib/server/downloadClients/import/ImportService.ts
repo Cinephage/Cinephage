@@ -107,8 +107,7 @@ import {
 } from '#lib/server/library/sidecar/SidecarImageService.js';
 import { getMediaParseStem } from '#lib/server/library/media-utils.js';
 import {
-	matchEpisodesByIdentifier,
-	matchEpisodesFromQueueContext as matchEpisodesFromQueueContextShared,
+	matchEpisodesForIdentifiers,
 	resolveEpisodeIdentifierWithFallback as resolveEpisodeIdentifierWithFallbackShared,
 	type ResolvedTvEpisodeIdentifier
 } from '#lib/server/library/tv-episode-resolver.js';
@@ -2297,7 +2296,7 @@ export class ImportService extends EventEmitter {
 		videoFilePath: string,
 		queueItem: Pick<typeof downloadQueue.$inferSelect, 'title' | 'seasonNumber'>,
 		seriesType: 'standard' | 'anime' | 'daily'
-	): ResolvedTvEpisodeIdentifier | null {
+	): { identifiers: ResolvedTvEpisodeIdentifier[] } | null {
 		const result = resolveEpisodeIdentifierWithFallbackShared(
 			videoFilePath,
 			{
@@ -2322,7 +2321,7 @@ export class ImportService extends EventEmitter {
 			);
 		}
 
-		return result.identifier;
+		return { identifiers: result.identifiers };
 	}
 
 	private async importEpisodeFile(
@@ -2347,7 +2346,7 @@ export class ImportService extends EventEmitter {
 				: 'standard';
 
 		// Parse episode info from filename/release context (fallbacks handle obfuscated basenames).
-		const resolvedIdentifier = this.resolveEpisodeIdentifierWithFallback(
+		const resolved = this.resolveEpisodeIdentifierWithFallback(
 			videoFile.path,
 			{
 				title: queueItem.title,
@@ -2356,7 +2355,7 @@ export class ImportService extends EventEmitter {
 			normalizedSeriesType
 		);
 
-		if (!resolvedIdentifier) {
+		if (!resolved) {
 			return {
 				success: false,
 				sourcePath: videoFile.path,
@@ -2368,20 +2367,37 @@ export class ImportService extends EventEmitter {
 			.select()
 			.from(episodes)
 			.where(eq(episodes.seriesId, seriesData.id));
-		let matchingEpisodes = matchEpisodesByIdentifier(seriesEpisodes, resolvedIdentifier);
-		if (matchingEpisodes.length === 0) {
-			matchingEpisodes = this.matchEpisodesFromQueueContext(
-				seriesEpisodes,
-				queueItem,
-				resolvedIdentifier
-			);
-		}
-		if (matchingEpisodes.length === 0) {
+
+		// A file may name its episode two ways ("Show - 29 (S02E01)"): the
+		// show-wide number and the season/episode the release group split at.
+		// Libraries do not agree on where that split lands, so try every claim
+		// the name makes instead of failing the file on the first one.
+		const matched = matchEpisodesForIdentifiers(
+			seriesEpisodes,
+			{
+				title: queueItem.title,
+				seasonNumber: queueItem.seasonNumber,
+				episodeIds: queueItem.episodeIds
+			},
+			resolved.identifiers
+		);
+		if (!matched) {
 			return {
 				success: false,
 				sourcePath: videoFile.path,
 				error: 'Could not match imported file to an episode in the library'
 			};
+		}
+		const matchingEpisodes = matched.episodes;
+		if (matched.identifier !== resolved.identifiers[0]) {
+			logger.info(
+				{
+					sourcePath: videoFile.path,
+					secondaryNumbering: matched.identifier.numbering,
+					primaryNumbering: resolved.identifiers[0].numbering
+				},
+				"[ImportService] Matched on the file's secondary numbering claim"
+			);
 		}
 
 		const seasonNum = matchingEpisodes[0].seasonNumber;
@@ -2997,27 +3013,6 @@ export class ImportService extends EventEmitter {
 			.where(eq(importOperations.id, journalId));
 
 		await this.updateSeriesStats(seriesData.id);
-	}
-
-	/**
-	 * Fallback matcher for releases that reset season episode numbering (e.g., E01..E16)
-	 * while the library stores global episode numbers for that season (e.g., E62..E77).
-	 *
-	 * Uses queueItem.episodeIds ordering context to map parsed episode indices.
-	 */
-	private matchEpisodesFromQueueContext(
-		seriesEpisodes: Array<typeof episodes.$inferSelect>,
-		queueItem: Pick<typeof downloadQueue.$inferSelect, 'episodeIds' | 'seasonNumber'>,
-		identifier: ResolvedTvEpisodeIdentifier
-	): Array<typeof episodes.$inferSelect> {
-		return matchEpisodesFromQueueContextShared(
-			seriesEpisodes,
-			{
-				episodeIds: queueItem.episodeIds,
-				seasonNumber: queueItem.seasonNumber
-			},
-			identifier
-		);
 	}
 
 	/**

@@ -502,9 +502,14 @@ const EPISODE_PATTERNS: EpisodePattern[] = [
 
 	// Standard S##E## format (most common, handles multi-episode)
 	// S01E05, S01E05E06, S01E05-E08, S01E05-08, S01E05v2
+	//
+	// The trailing lookahead accepts closing punctuation as well as a
+	// separator: anime groups write "Title - 29 (S02E01) (Dual Audio) ...",
+	// and requiring whitespace after the marker dropped the only explicit
+	// season/episode claim in the name, leaving the absolute "29" to win.
 	{
 		pattern:
-			/\bS(\d{1,2})[\s._-]?E(\d{1,3})(?:[\s._-]?E(\d{1,3}))?(?:[\s._-]?E(\d{1,3}))?(?:v\d+)?(?=[\s._-]|$)/i,
+			/\bS(\d{1,2})[\s._-]?E(\d{1,3})(?:[\s._-]?E(\d{1,3}))?(?:[\s._-]?E(\d{1,3}))?(?:v\d+)?(?=[\s._)\]}.,;|-]|$)/i,
 		extract: (match) => {
 			const season = parseInt(match[1], 10);
 			const episodes: number[] = [parseInt(match[2], 10)];
