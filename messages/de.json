@@ -429,6 +429,7 @@
 	"calendar_prefs_excludeAdult": "Erwachseneninhalt ausblenden",
 	"calendar_prefs_genres": "Genres",
 	"calendar_prefs_libraryOnly": "Nur Bibliotheksfilme",
+	"calendar_prefs_libraryOnlyHint": "Bewertungs-, Altersfreigabe- und Genrefilter gelten für Veröffentlichungen außerhalb der Bibliothek - deaktivieren Sie \"Nur Bibliotheksfilme\", um sie zu verwenden.",
 	"calendar_prefs_minRating": "Mindestbewertung",
 	"calendar_prefs_options": "Optionen",
 	"calendar_prefs_show": "Anzeigen",

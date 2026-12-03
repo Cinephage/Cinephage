@@ -545,6 +545,7 @@
 	"calendar_prefs_excludeAdult": "Exclude adult",
 	"calendar_prefs_genres": "Genres",
 	"calendar_prefs_libraryOnly": "Library movies only",
+	"calendar_prefs_libraryOnlyHint": "Rating, content rating, and genre filters apply to non-library releases - uncheck \"Library movies only\" to use them.",
 	"calendar_prefs_minRating": "Min. rating",
 	"calendar_prefs_options": "Options",
 	"calendar_prefs_show": "Show",
