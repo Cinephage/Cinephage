@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb } from '../../../test/db-helper';
-import { downloadClients } from '#lib/server/db/schema.js';
+import { downloadClients, downloadQueue } from '#lib/server/db/schema.js';
 
 const testDb = createTestDb();
 const defaultSecret = process.env.BETTER_AUTH_SECRET ?? 'test-secret';
@@ -30,6 +30,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	testDb.db.delete(downloadQueue).run();
 	testDb.db.delete(downloadClients).run();
 	process.env.BETTER_AUTH_SECRET = defaultSecret;
 	vi.restoreAllMocks();
@@ -222,5 +223,49 @@ describe('debrid client configuration', () => {
 			expect(response.data.success).toBe(false);
 		}
 		expect((await manager.getClient(client.id))?.implementation).toBe('realdebrid');
+	});
+
+	it("backs AllDebrid's findByInfoHash with the client's own download_queue history", async () => {
+		const { DownloadClientManager } = await import('./DownloadClientManager');
+		const manager = new DownloadClientManager();
+		const client = await manager.createClient({
+			name: 'AllDebrid',
+			implementation: 'alldebrid',
+			apiToken: 'token'
+		});
+		const hash = 'a'.repeat(40);
+
+		// An older, unconfirmed submission (ambiguous-retry placeholder) must
+		// never be returned even though it's a real row for this hash.
+		testDb.db
+			.insert(downloadQueue)
+			.values({
+				downloadClientId: client.id,
+				downloadId: `debrid-intent:${hash}`,
+				infoHash: hash,
+				title: 'Movie',
+				protocol: 'debrid',
+				addedAt: '2020-01-01T00:00:00.000Z'
+			})
+			.run();
+
+		const beforeConfirm = await manager.getDebridClientForAcquisition();
+		expect(await beforeConfirm?.adapter.findByInfoHash(hash)).toBeNull();
+
+		testDb.db
+			.insert(downloadQueue)
+			.values({
+				downloadClientId: client.id,
+				downloadId: 'provider-item-999',
+				infoHash: hash,
+				title: 'Movie',
+				protocol: 'debrid',
+				addedAt: '2020-01-02T00:00:00.000Z'
+			})
+			.run();
+
+		const afterConfirm = await manager.getDebridClientForAcquisition();
+		expect(await afterConfirm?.adapter.findByInfoHash(hash)).toBe('provider-item-999');
+		expect(await afterConfirm?.adapter.findByInfoHash('b'.repeat(40))).toBeNull();
 	});
 });

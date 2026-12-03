@@ -135,7 +135,8 @@
 					(client) =>
 						(client.implementation === 'realdebrid' ||
 							client.implementation === 'torbox' ||
-							client.implementation === 'debridlink') &&
+							client.implementation === 'debridlink' ||
+							client.implementation === 'alldebrid') &&
 						client.enabled &&
 						client.hasApiToken
 				);

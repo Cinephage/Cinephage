@@ -50,7 +50,8 @@ export const POST: RequestHandler = async ({ request }) => {
 		const isDebridTest =
 			validated.implementation === 'realdebrid' ||
 			validated.implementation === 'torbox' ||
-			validated.implementation === 'debridlink';
+			validated.implementation === 'debridlink' ||
+			validated.implementation === 'alldebrid';
 		const hasPasswordOverride =
 			typeof validated.password === 'string' && validated.password.trim().length > 0;
 

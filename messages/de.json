@@ -821,6 +821,7 @@
 	"downloadClient_apiKeyHelp": "Zu finden unter SABnzbd Config > General > API Key",
 	"downloadClient_apiToken": "API-Token",
 	"downloadClient_apiTokenHelp": "Zu finden in den Konto- oder API-Einstellungen deines Debrid-Anbieters.",
+	"downloadClient_alldebrid": "AllDebrid",
 	"downloadClient_aria2": "aria2",
 	"downloadClient_contentTypesHelp": "Diesen Client nur für die ausgewählten Inhaltstypen verwenden. Praktisch, um Filme und Serien an unterschiedliche Debrid-Anbieter zu leiten.",
 	"downloadClient_debridPriorityLabel": "Anbieter-Priorität",

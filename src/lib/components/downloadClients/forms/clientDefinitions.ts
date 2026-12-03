@@ -121,5 +121,16 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 		supportsPriority: false,
 		supportsSeedingLimits: false,
 		isDebrid: true
+	},
+	{
+		id: 'alldebrid',
+		name: 'AllDebrid',
+		description: 'AllDebrid torrent acquisition provider',
+		defaultPort: 443,
+		protocol: 'debrid',
+		supportsCategories: false,
+		supportsPriority: false,
+		supportsSeedingLimits: false,
+		isDebrid: true
 	}
 ];
