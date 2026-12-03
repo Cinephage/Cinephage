@@ -8,8 +8,10 @@ import { settings } from '#lib/server/db/schema.js';
 import { resolveAppVersion } from '#lib/server/version.js';
 import { getLiveTvExportBaseUrl, liveTvExportUrl } from './export-urls.js';
 import { channelLineupService } from './lineup/ChannelLineupService.js';
+import { getAdvertisedPlexStreamLimit } from './stream-limits.js';
 
 const DEVICE_ID_SETTING = 'livetv_hdhomerun_device_id';
+
 // From libhdhomerun's hdhomerun_discover_validate_device_id.
 const DEVICE_ID_CHECKSUM_TABLE = [
 	0xa, 0x5, 0xf, 0x6, 0x7, 0xc, 0x1, 0xb, 0x9, 0x2, 0x8, 0xd, 0x4, 0x3, 0xe, 0x0
@@ -76,7 +78,7 @@ export async function discoverTuner(request: Request): Promise<Response> {
 			DeviceID: getDeviceId(),
 			BaseURL: baseUrl,
 			LineupURL: liveTvExportUrl(baseUrl, '/lineup.json'),
-			TunerCount: 1
+			TunerCount: getAdvertisedPlexStreamLimit()
 		},
 		{ headers: NO_STORE }
 	);

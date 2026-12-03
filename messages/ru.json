@@ -2164,6 +2164,8 @@
 	"livetv_epgSettings_saveFailed": "Не удалось сохранить настройки телепрограммы",
 	"livetv_form_m3u_autoRefresh": "Автообновление",
 	"livetv_form_m3u_enabled": "Включено",
+	"livetv_form_account_simultaneousStreams": "Одновременные потоки",
+	"livetv_form_account_simultaneousStreamsHint": "Максимальное количество одновременных потоков для этой учётной записи провайдера.",
 	"livetv_form_m3u_epgUrlHint": "URL данных электронной программы передач (необязательно)",
 	"livetv_form_m3u_epgUrlLabel": "URL EPG",
 	"livetv_form_m3u_epgUrlPlaceholder": "https://example.com/epg.xml",

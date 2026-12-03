@@ -3,8 +3,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb } from '../../../../test/db-helper';
 import { callHandlerRaw } from '../../../../test/api-helper';
-import { migration_v206 } from '#lib/server/db/migrations/206-epg-dvr-metadata.js';
 import { epgPrograms, livetvAccounts, livetvChannels } from '#lib/server/db/schema.js';
+import { syncSchema } from '#lib/server/db/schema-sync.js';
 import { getEpgService } from '#lib/server/livetv/epg/EpgService.js';
 import { GET } from './+server';
 
@@ -128,8 +128,8 @@ describe('GET /api/livetv/epg.xml', () => {
 					) +
 						programme(
 							1,
-							`<sub-title>Second episode</sub-title>
-							<episode-num system="dd_progid">EP12345678.0002</episode-num>
+							`<sub-title>007</sub-title>
+							<episode-num system="xmltv_ns">0.1.</episode-num>
 							<episode-num>002</episode-num><premiere />`
 						) +
 						programme(
@@ -159,25 +159,31 @@ describe('GET /api/livetv/epg.xml', () => {
 			expect(airings[0]).toContain('<premiere lang="fr">Première</premiere>');
 			expect(airings[0]).toContain('<new />');
 			expect(airings[0]).not.toContain('<previously-shown');
-			expect(airings[1]).toContain('<sub-title>Second episode</sub-title>');
-			expect(airings[1]).toContain('<episode-num system="dd_progid">EP12345678.0002</episode-num>');
+			expect(airings[1]).toContain('<sub-title>007</sub-title>');
+			expect(airings[1]).toContain('<episode-num system="xmltv_ns">0.1.</episode-num>');
 			expect(airings[1]).toContain('<episode-num>002</episode-num>');
+			expect(airings[1]).not.toContain('dd_progid');
 			expect(airings[1]).toContain('<premiere></premiere>');
 			expect(airings[1]).not.toContain('<date>');
 			expect(airings[2]).toContain(
 				'<previously-shown start="20251101" channel="original&amp;tv" />'
 			);
 			expect(airings[2]).not.toMatch(/<(?:new|premiere)\b/);
-			expect(xml.match(/system="dd_progid"/g)).toHaveLength(3);
+			expect(xml.match(/system="dd_progid"/g)).toHaveLength(2);
 
+			const localAiring = testDb.sqlite
+				.prepare('SELECT id FROM epg_programs WHERE start_time = ?')
+				.get(timestamp(0)) as { id: string };
 			expect(
 				await sync(programme(0, '<sub-title /><date /><episode-num system="dd_progid" />'))
 			).toMatchObject({ success: true, programsUpdated: 1 });
 			const updatedAirings = (await getXml()).match(/<programme [\s\S]*?<\/programme>/g) ?? [];
 			expect(updatedAirings).toHaveLength(3);
-			expect(updatedAirings[0]).not.toMatch(
-				/<(?:sub-title|episode-num|date|previously-shown|premiere|new)\b/
+			expect(updatedAirings[0]).toContain(
+				`<episode-num system="dd_progid">${localAiring.id}</episode-num>`
 			);
+			expect(updatedAirings[0]?.match(/<episode-num\b/g)).toHaveLength(1);
+			expect(updatedAirings[0]).not.toMatch(/<(?:sub-title|date|previously-shown|premiere|new)\b/);
 		}
 	);
 
@@ -214,8 +220,12 @@ describe('GET /api/livetv/epg.xml', () => {
 		expect(programmeForUi).not.toHaveProperty('dvrMetadata');
 	});
 
-	it('keeps a legacy airing usable without inventing DVR fields after migration', async () => {
+	it('repairs migration 206 drift and exports the local ID for a legacy airing', async () => {
 		seedSource('m3u');
+		const migrationRecord = testDb.sqlite.prepare(
+			'SELECT success FROM schema_migrations WHERE version = 206'
+		);
+		expect(migrationRecord.get()).toEqual({ success: 1 });
 		testDb.sqlite.exec('ALTER TABLE epg_programs DROP COLUMN dvr_metadata');
 		testDb.sqlite
 			.prepare(
@@ -226,13 +236,15 @@ describe('GET /api/livetv/epg.xml', () => {
 				         'Legacy programme', 'News', ?, ?, 3600)`
 			)
 			.run(timestamp(0), timestamp(1));
-		migration_v206.apply(testDb.sqlite);
-		migration_v206.apply(testDb.sqlite);
+		syncSchema(testDb.sqlite);
+		syncSchema(testDb.sqlite);
+		expect(migrationRecord.get()).toEqual({ success: 1 });
 
 		const xml = await getXml();
 		expect(xml).toContain('<title>Legacy programme</title>');
 		expect(xml).toContain('<category>News</category>');
-		expect(xml).not.toMatch(/<(?:sub-title|episode-num|date|previously-shown|premiere|new)\b/);
-		expect(xml).not.toContain('local-airing');
+		expect(xml).toContain('<episode-num system="dd_progid">local-airing</episode-num>');
+		expect(xml.match(/<episode-num\b/g)).toHaveLength(1);
+		expect(xml).not.toMatch(/<(?:sub-title|date|previously-shown|premiere|new)\b/);
 	});
 });

@@ -997,7 +997,6 @@
 					onclick={toggleExportDropdown}
 					disabled={!data.exportUrls}
 					aria-expanded={exportDropdownOpen}
-					aria-haspopup="menu"
 				>
 					<Download class="h-4 w-4" />
 					{m.livetv_channels_exportButton()}

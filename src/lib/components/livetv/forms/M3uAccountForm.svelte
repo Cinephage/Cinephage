@@ -11,7 +11,7 @@
 		fileName: string;
 		epgUrl: string;
 		autoRefresh: boolean;
-		enabled: boolean;
+		plexStreamLimit: number;
 		mode: 'add' | 'edit';
 		onNameChange: (value: string) => void;
 		onInputModeChange: (mode: 'url' | 'file') => void;
@@ -19,7 +19,7 @@
 		onFileUpload: (content: string, name: string) => void;
 		onEpgUrlChange: (value: string) => void;
 		onAutoRefreshChange: (value: boolean) => void;
-		onEnabledChange: (value: boolean) => void;
+		onPlexStreamLimitChange: (value: number) => void;
 	}
 
 	let {
@@ -30,7 +30,7 @@
 		fileName,
 		epgUrl,
 		autoRefresh,
-		enabled,
+		plexStreamLimit,
 		mode,
 		onNameChange,
 		onInputModeChange,
@@ -38,7 +38,7 @@
 		onFileUpload,
 		onEpgUrlChange,
 		onAutoRefreshChange,
-		onEnabledChange
+		onPlexStreamLimitChange
 	}: Props = $props();
 
 	const isUrlValid = $derived(() => {
@@ -258,15 +258,25 @@
 				</div>
 			{/if}
 
-			<label class="label cursor-pointer gap-2">
+			<div class="form-control">
+				<label class="label py-1" for="m3u-stream-limit">
+					<span class="label-text">{m.livetv_form_account_simultaneousStreams()}</span>
+				</label>
 				<input
-					type="checkbox"
-					class="checkbox checkbox-sm checkbox-primary"
-					checked={enabled}
-					onchange={(e) => onEnabledChange(e.currentTarget.checked)}
+					id="m3u-stream-limit"
+					type="number"
+					min="1"
+					max="255"
+					class="input-bordered input input-sm"
+					value={plexStreamLimit}
+					onchange={(e) => onPlexStreamLimitChange(Number(e.currentTarget.value))}
 				/>
-				<span class="label-text">{m.livetv_form_m3u_enabled()}</span>
-			</label>
+				<div class="label py-1">
+					<span class="label-text-alt text-xs">
+						{m.livetv_form_account_simultaneousStreamsHint()}
+					</span>
+				</div>
+			</div>
 		</div>
 	</div>
 </div>

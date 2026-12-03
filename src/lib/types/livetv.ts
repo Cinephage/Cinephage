@@ -172,6 +172,7 @@ export interface LiveTvAccount {
 	name: string;
 	providerType: LiveTvProviderType;
 	enabled: boolean;
+	plexStreamLimit: number;
 
 	// Provider-specific configs (only one will be populated based on providerType)
 	stalkerConfig?: StalkerConfig;
@@ -213,6 +214,7 @@ export interface LiveTvAccountInput {
 	name: string;
 	providerType: LiveTvProviderType;
 	enabled?: boolean;
+	plexStreamLimit?: number;
 
 	// Provider configs
 	stalkerConfig?: StalkerConfig;
@@ -227,6 +229,7 @@ export interface LiveTvAccountInput {
 export interface LiveTvAccountUpdate {
 	name?: string;
 	enabled?: boolean;
+	plexStreamLimit?: number;
 
 	// Provider configs (can update individual fields)
 	stalkerConfig?: Partial<StalkerConfig>;

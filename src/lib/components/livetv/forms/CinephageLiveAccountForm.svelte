@@ -1,16 +1,23 @@
 <script lang="ts">
 	import { Info } from '@lucide/svelte';
 	import { SectionHeader } from '#lib/components/ui/modal/index.js';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		name: string;
-		enabled: boolean;
+		plexStreamLimit: number;
 		mode: 'add' | 'edit';
 		onNameChange: (value: string) => void;
-		onEnabledChange: (value: boolean) => void;
+		onPlexStreamLimitChange: (value: number) => void;
 	}
 
-	let { name, enabled, mode: _mode, onNameChange, onEnabledChange }: Props = $props();
+	let {
+		name,
+		plexStreamLimit,
+		mode: _mode,
+		onNameChange,
+		onPlexStreamLimitChange
+	}: Props = $props();
 </script>
 
 <div class="space-y-4">
@@ -34,6 +41,24 @@
 
 	<SectionHeader title="Settings" />
 
+	<div class="form-control">
+		<label class="label py-1" for="cinephage-live-stream-limit">
+			<span class="label-text">{m.livetv_form_account_simultaneousStreams()}</span>
+		</label>
+		<input
+			id="cinephage-live-stream-limit"
+			type="number"
+			min="1"
+			max="255"
+			class="input-bordered input input-sm"
+			value={plexStreamLimit}
+			onchange={(e) => onPlexStreamLimitChange(Number(e.currentTarget.value))}
+		/>
+		<div class="label py-1">
+			<span class="label-text-alt text-xs">{m.livetv_form_account_simultaneousStreamsHint()}</span>
+		</div>
+	</div>
+
 	<div class="flex items-start gap-2 rounded-lg bg-base-200 px-4 py-3 text-sm">
 		<Info class="mt-0.5 h-4 w-4 shrink-0 text-base-content/60" />
 		<span class="text-base-content/70">
@@ -42,14 +67,4 @@
 			playable.
 		</span>
 	</div>
-
-	<label class="label cursor-pointer gap-2">
-		<input
-			type="checkbox"
-			class="checkbox checkbox-sm checkbox-primary"
-			checked={enabled}
-			onchange={(e) => onEnabledChange(e.currentTarget.checked)}
-		/>
-		<span class="label-text">Enabled</span>
-	</label>
 </div>

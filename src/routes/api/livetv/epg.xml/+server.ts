@@ -171,7 +171,11 @@ function buildProgrammeXml(
 		);
 	}
 
-	for (const { system, value } of metadata?.episodeNumbers ?? []) {
+	// shortcut: local IDs differ across airings or rebuilt rows; prefer source episode IDs.
+	const episodeNumbers = metadata?.episodeNumbers?.length
+		? metadata.episodeNumbers
+		: [{ system: 'dd_progid', value: program.id }];
+	for (const { system, value } of episodeNumbers) {
 		const systemAttr = system ? ` system="${escapeXml(system)}"` : '';
 		lines.push(`    <episode-num${systemAttr}>${escapeXml(value)}</episode-num>`);
 	}

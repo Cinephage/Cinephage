@@ -7,7 +7,8 @@ const baseFormData: FormData = {
 	providerType: 'stalker',
 	epgUrl: '',
 	autoRefresh: false,
-	enabled: true
+	enabled: true,
+	plexStreamLimit: 2
 };
 
 describe('buildAccountRequestBody stalker language', () => {
@@ -103,7 +104,8 @@ describe('buildAccountRequestBody cinephage-live', () => {
 			name: 'Cinephage Live Sports',
 			providerType: 'cinephage-live',
 			testFirst: false,
-			enabled: true
+			enabled: true,
+			plexStreamLimit: 2
 		});
 	});
 

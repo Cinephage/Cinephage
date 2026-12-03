@@ -323,7 +323,7 @@ describe('hooks chain - HDHomeRun tuner', () => {
 			DeviceID: '12345674', // libhdhomerun validator vector for the prefix 1234567.
 			BaseURL: 'http://localhost:5173',
 			LineupURL: 'http://localhost:5173/lineup.json',
-			TunerCount: 1
+			TunerCount: 2
 		});
 		const status = await getTuner('/lineup_status.json');
 		expect(await status.json()).toEqual({

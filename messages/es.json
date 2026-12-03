@@ -2164,6 +2164,8 @@
 	"livetv_epgSettings_saveFailed": "No se pudieron guardar los ajustes de EPG",
 	"livetv_form_m3u_autoRefresh": "Auto-actualizar",
 	"livetv_form_m3u_enabled": "Habilitado",
+	"livetv_form_account_simultaneousStreams": "Transmisiones simultáneas",
+	"livetv_form_account_simultaneousStreamsHint": "Máximo de transmisiones simultáneas permitidas por esta cuenta.",
 	"livetv_form_m3u_epgUrlHint": "URL para datos de Guía Electrónica de Programación (opcional)",
 	"livetv_form_m3u_epgUrlLabel": "URL de EPG",
 	"livetv_form_m3u_epgUrlPlaceholder": "https://example.com/epg.xml",
