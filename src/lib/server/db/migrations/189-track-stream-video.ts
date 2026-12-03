@@ -8,7 +8,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * replay resolves the same video directly and the album's other tracks can be
  * warmed ahead of the click.
  *
- * Additive ALTER — no table rebuild, no FK (the id belongs to an external site).
+ * Additive ALTER - no table rebuild, no FK (the id belongs to an external site).
  */
 export const migration_v189: MigrationDefinition = {
 	version: 189,

@@ -138,7 +138,7 @@ export function setArtistFeatures(artistMbid: string, groups: MusicReleaseGroup[
 	write(featuresKey(artistMbid), groups);
 }
 
-/** An artist's albums indexed by track title — the song path's search space. */
+/** An artist's albums indexed by track title - the song path's search space. */
 export function getArtistAlbums(
 	artistMbid: string
 ): Cached<Array<{ title: string; groups: MusicReleaseGroup[] }>> | null {
@@ -166,7 +166,7 @@ export function setSongMatch(artist: string, title: string, group: MusicReleaseG
 	write(songCacheKey(artist, title), group);
 }
 
-/** The release group, one edition and its tracklist — what the import writes. */
+/** The release group, one edition and its tracklist - what the import writes. */
 export function getCachedRelease(
 	releaseGroupMbid: string
 ): Cached<{ group: MusicReleaseGroup; release: MusicRelease }> | null {

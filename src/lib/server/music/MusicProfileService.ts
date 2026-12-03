@@ -146,7 +146,7 @@ function writeDefaultId(id: string): void {
 
 /**
  * Music quality profiles are rows in `scoring_profiles` with
- * `media_kind = 'music'` — the same store, page and assignment columns the
+ * `media_kind = 'music'` - the same store, page and assignment columns the
  * video profiles use. This service only adds the music-shaped read/write.
  *
  * Resolution is album → artist → default, with nulls meaning "inherit".

@@ -5,8 +5,8 @@ import type { SmartListRecord } from '#lib/server/db/schema.js';
  *
  * A music list is still one row in `smart_lists`: the list-level controls
  * (profile, root folder, monitor, auto-add, exclusions, provenance) are the
- * same ones movie/TV lists use. What differs is the source — a playlist URL or
- * the new releases of the artists already monitored — and the item identity,
+ * same ones movie/TV lists use. What differs is the source - a playlist URL or
+ * the new releases of the artists already monitored - and the item identity,
  * which is a MusicBrainz release group rather than a TMDB id.
  */
 
@@ -23,7 +23,7 @@ export interface MusicListConfig {
 }
 
 export interface MusicListCandidate {
-	/** MusicBrainz release-group id — the album identity. */
+	/** MusicBrainz release-group id - the album identity. */
 	mbid: string;
 	title: string;
 	artistName: string;

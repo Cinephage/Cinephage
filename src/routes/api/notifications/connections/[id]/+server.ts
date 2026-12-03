@@ -8,7 +8,7 @@ import {
 import { notificationConnectionUpdateSchema } from '#lib/validation/schemas.js';
 import { NotFoundError } from '#lib/errors/index.js';
 
-/** PATCH /api/notifications/connections/[id] — update an agent. */
+/** PATCH /api/notifications/connections/[id] - update an agent. */
 export const PATCH: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -33,7 +33,7 @@ export const PATCH: RequestHandler = async (event) => {
 	}
 };
 
-/** DELETE /api/notifications/connections/[id] — remove an agent and its log. */
+/** DELETE /api/notifications/connections/[id] - remove an agent and its log. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

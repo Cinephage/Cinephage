@@ -25,7 +25,7 @@ export interface TrackRow {
  * Song-level reads.
  *
  * Albums are what gets acquired, but "where is that track" is a real question
- * in a music library — the same way an episode is searchable without opening
+ * in a music library - the same way an episode is searchable without opening
  * its season. This is a read-only projection over the tracklist; nothing here
  * writes, and a track never becomes an acquisition subject of its own.
  */

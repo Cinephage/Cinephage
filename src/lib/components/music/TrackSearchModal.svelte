@@ -24,7 +24,7 @@
 	let grabbing = $state<string | null>(null);
 	let lastTrackId: string | null = null;
 
-	/** Letters and digits only — release titles are punctuation soup. */
+	/** Letters and digits only - release titles are punctuation soup. */
 	async function load() {
 		if (!track || loading) return;
 		loading = true;

@@ -4,7 +4,7 @@
  * Three things must be identical whether an album arrives by download or is
  * adopted from a library folder: which extensions count, what a file's tags
  * say, and where one album's files begin and end. They live here once so the
- * importer and the disk scanner cannot drift apart — a file imported by one
+ * importer and the disk scanner cannot drift apart - a file imported by one
  * and invisible to the other is a duplicate, not a missing scan.
  */
 
@@ -197,7 +197,7 @@ function commonFolder(files: TaggedAudioFile[]): string {
 /**
  * The album folder a set of files belongs to: their lowest common folder,
  * hopping out of a disc folder when that is where the common folder lands.
- * The one definition of "this is the album's folder" — the scan groups by it
+ * The one definition of "this is the album's folder" - the scan groups by it
  * and the importer anchors an album's relative paths on it.
  */
 export function albumFolderFor(files: TaggedAudioFile[]): string {

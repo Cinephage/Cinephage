@@ -65,7 +65,7 @@ const RELEVANCE_FLOOR = 0.55;
  * Rank candidates for **one** album.
  *
  * Relevance comes first, and that ordering is the whole point: seeders alone
- * put a well-seeded *different* album by the same artist on top (measured —
+ * put a well-seeded *different* album by the same artist on top (measured -
  * "Human After All" with 156 seeders outranked the searched-for "Discovery"
  * with 251). So a release must plausibly be this album, then be audio, then be
  * well seeded, then be big.
@@ -81,7 +81,7 @@ export function rankCandidates<T extends MusicReleaseCandidate>(candidates: T[])
 		if ((a.accepted ?? true) !== (b.accepted ?? true)) return a.accepted ? -1 : 1;
 
 		// 3. Quality is the ranking: the profile's ladder rung first, then the
-		// tie-break score inside that rung. Seeders never outrank quality — a
+		// tie-break score inside that rung. Seeders never outrank quality - a
 		// fallback to a lower rung is `allowFallback` on the profile, not a
 		// well-seeded worse copy.
 		// `-1` means "no rung matched" everywhere else; a streaming release is
@@ -118,7 +118,7 @@ export function albumRelevance(releaseTitle: string, albumTitle: string): number
 }
 
 /**
- * Below this a hit is a different album — the indexer matched one word of
+ * Below this a hit is a different album - the indexer matched one word of
  * "artist album" and returned the rest of its music catalogue. Measured on
  * "Chris Webby Asylum": 28 of 30 rows were other artists (relevance 0.05-0.11)
  * and drowned the two real releases (1.0).
@@ -153,8 +153,8 @@ export function relevantAlbumCandidates(
  *
  * This is the music counterpart of the movie/TV interactive search: it resolves
  * the album's artist and title from the library (never from the client), builds
- * MusicSearchCriteria — artist and album as separate fields, which is what the
- * indexer templates consume — and returns ranked candidates. It does not grab;
+ * MusicSearchCriteria - artist and album as separate fields, which is what the
+ * indexer templates consume - and returns ranked candidates. It does not grab;
  * grabbing needs the download-monitor seam a music row does not have yet.
  */
 export class MusicSearchService {
@@ -236,7 +236,7 @@ export class MusicSearchService {
 	}
 
 	/**
-	 * Interactive release search for one track — the music counterpart of the
+	 * Interactive release search for one track - the music counterpart of the
 	 * per-episode search. A song comes from a single that names it or from the
 	 * album that contains it; both are matches, nothing else is.
 	 */
@@ -310,7 +310,7 @@ export class MusicSearchService {
 	}
 
 	/**
-	 * Interactive release search for a whole discography — the music counterpart
+	 * Interactive release search for a whole discography - the music counterpart
 	 * of the multi-season pack search. One query for the artist, then every hit
 	 * is filed under the album it names; hits that name no album of theirs are
 	 * noise and dropped.
@@ -376,7 +376,7 @@ export class MusicSearchService {
 	}
 }
 
-/** The album a release belongs to, if any — the filing rule for a discography search. */
+/** The album a release belongs to, if any - the filing rule for a discography search. */
 export function bestAlbumMatch(
 	releaseTitle: string,
 	albums: Array<{ id: string; title: string }>

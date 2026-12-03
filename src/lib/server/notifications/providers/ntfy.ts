@@ -1,5 +1,5 @@
 /**
- * ntfy agent — publishes to a topic on ntfy.sh or a self-hosted server.
+ * ntfy agent - publishes to a topic on ntfy.sh or a self-hosted server.
  *
  * ntfy takes the title as a header, which must be ASCII; a non-ASCII title
  * goes into the body instead so a Unicode show title cannot fail the send.

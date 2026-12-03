@@ -1,7 +1,7 @@
 /**
  * RuTracker title corpus regression test.
  *
- * Corpus: ./fixtures/rutracker-title-corpus.txt — real topic titles, one per
+ * Corpus: ./fixtures/rutracker-title-corpus.txt - real topic titles, one per
  * line, each followed by an `# expect:` line declaring what the pipeline
  * SHOULD yield (seasons / season / eps / total). See the corpus header for
  * how it was built.

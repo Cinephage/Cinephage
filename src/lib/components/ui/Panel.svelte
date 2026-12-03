@@ -15,7 +15,7 @@
 	interface Props {
 		/** Panel heading. Omitted, the panel renders its children only. */
 		title?: string;
-		/** Padding/spacing classes — the standard page padding is the default. */
+		/** Padding/spacing classes - the standard page padding is the default. */
 		class?: string;
 		children: Snippet;
 	}

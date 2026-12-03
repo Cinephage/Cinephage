@@ -2,7 +2,7 @@
  * Pushing a streamed album's own metadata into the media server.
  *
  * The library is the source of truth here, and the server's copy is a cache of
- * what its scanner could read — which for a `.strm` shortcut is nothing but the
+ * what its scanner could read - which for a `.strm` shortcut is nothing but the
  * filename. What this must get right: a track that already matches costs no
  * call, a track the server has not scanned yet is reported rather than assumed,
  * and the album's own artist is written so it stops showing up unattributed.

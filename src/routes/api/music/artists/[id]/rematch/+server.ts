@@ -6,7 +6,7 @@ import { musicArtistService } from '#lib/server/music/MusicArtistService.js';
 
 const logger = createChildLogger({ module: 'MusicArtistRematchApi', logDomain: 'system' });
 
-/** POST /api/music/artists/[id]/rematch — point the artist at another MusicBrainz id. */
+/** POST /api/music/artists/[id]/rematch - point the artist at another MusicBrainz id. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

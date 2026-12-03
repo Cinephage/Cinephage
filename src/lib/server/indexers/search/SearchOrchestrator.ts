@@ -1662,7 +1662,7 @@ export class SearchOrchestrator {
 
 			for (const title of limitedTitles) {
 				// RuTracker topic titles never contain Sxx/Eyy tokens ("Show / Сезон: 4 /
-				// Серии: 1-14 из 14"), so the query must be the bare title — any season
+				// Серии: 1-14 из 14"), so the query must be the bare title - any season
 				// token in the keywords yields 0 rows. Season/episode selection happens
 				// downstream in filterBySeasonEpisode.
 				const titleOnlyCriteria = createTextOnlyCriteria({
@@ -3522,7 +3522,7 @@ export class SearchOrchestrator {
 	 * The season endpoint returns every episode with its `air_date`
 	 * (developer.themoviedb.org/reference/tv-season-details), so the count of
 	 * episodes on or before today is the authoritative "how many have aired"
-	 * signal — the announced `episode_count` is what makes RuTracker's living
+	 * signal - the announced `episode_count` is what makes RuTracker's living
 	 * packs ("S1E1-7 из 8") look incomplete while the season is still airing.
 	 *
 	 * The local library is deliberately not used: a stale or partially

@@ -70,7 +70,7 @@ export interface FacetGroupView {
 /** Selected values, keyed by facet id. */
 export type FacetSelection = Record<string, FacetValue>;
 
-/** The minimal read surface a codec needs — URLSearchParams or SvelteKit's read-only view. */
+/** The minimal read surface a codec needs - URLSearchParams or SvelteKit's read-only view. */
 export interface QueryReader {
 	get(name: string): string | null;
 }

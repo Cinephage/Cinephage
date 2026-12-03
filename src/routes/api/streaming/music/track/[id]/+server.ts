@@ -5,7 +5,7 @@ import { resolveTrackStream } from '#lib/server/music/playback/resolver.js';
  * GET /api/streaming/music/track/{id}
  *
  * What the player needs before it presses play: where the audio comes from and
- * the stable URL it should load. The upstream URL is never exposed — playback
+ * the stable URL it should load. The upstream URL is never exposed - playback
  * always goes through the proxy below, which keeps Range semantics and hides
  * expiring provider links.
  */

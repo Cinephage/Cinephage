@@ -3,7 +3,7 @@
  *
  * ytsearch's first hit is not "the song": it mixes official uploads, covers,
  * live versions and hour-long loops. The match is decided by the track title
- * first, then by duration — a live cut of a studio track is a different
+ * first, then by duration - a live cut of a studio track is a different
  * recording, and playing it silently is worse than not playing at all.
  */
 

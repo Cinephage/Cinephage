@@ -14,7 +14,7 @@ const querySchema = z.object({
 	limit: z.coerce.number().int().min(1).max(180).default(90)
 });
 
-/** GET /api/music/tracks — the Songs tab, one window at a time. */
+/** GET /api/music/tracks - the Songs tab, one window at a time. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

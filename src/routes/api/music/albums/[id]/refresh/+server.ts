@@ -6,7 +6,7 @@ import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 
 const logger = createChildLogger({ module: 'MusicAlbumRefreshApi', logDomain: 'system' });
 
-/** POST /api/music/albums/[id]/refresh — re-read the release group and edition. */
+/** POST /api/music/albums/[id]/refresh - re-read the release group and edition. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

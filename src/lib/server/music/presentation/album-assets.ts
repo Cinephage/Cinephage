@@ -7,7 +7,7 @@
  * 12.4 on the dev box:
  *
  * - the album's art, from `folder.jpg` in the album folder;
- * - the album's artist, from `<artist>` in `album.nfo` — an untagged album is
+ * - the album's artist, from `<artist>` in `album.nfo` - an untagged album is
  *   otherwise attributed to no artist at all and its artist page stays empty.
  *
  * Track titles and numbers have no file carrier: `song.nfo` is ignored, and a
@@ -35,7 +35,7 @@ export interface AlbumAssetsInput {
 	title: string;
 	artist: string;
 	year: number | null;
-	/** MusicBrainz release-group id (the work) — the better art source. */
+	/** MusicBrainz release-group id (the work) - the better art source. */
 	releaseGroupMbid: string | null;
 	/** MusicBrainz release id of the chosen edition. */
 	releaseMbid: string | null;
@@ -47,7 +47,7 @@ export interface AlbumAssetsResult {
 }
 
 /**
- * `NN Title.strm` — one definition, shared with the item stamper. The stamper
+ * `NN Title.strm` - one definition, shared with the item stamper. The stamper
  * has to name the exact file the writer wrote, so a second copy of this format
  * string would silently stop matching every track on a library that already
  * exists.
@@ -80,7 +80,7 @@ async function writeIfChanged(file: string, body: string | Uint8Array): Promise<
 		const next = typeof body === 'string' ? Buffer.from(body, 'utf8') : Buffer.from(body);
 		if (existing.equals(next)) return false;
 	} catch {
-		// Missing file — write it below.
+		// Missing file - write it below.
 	}
 	await writeFile(file, body);
 	return true;

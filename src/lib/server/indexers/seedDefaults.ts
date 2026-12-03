@@ -5,7 +5,7 @@
  * `search.fields` (18 of our definitions do). The generic field loop writes
  * them into the values map, but the release whitelist in `buildReleaseResult`
  * never reads them, so a private tracker's real requirement is dropped and the
- * per-indexer Seed Ratio / Seed Time settings start blank — which silently
+ * per-indexer Seed Ratio / Seed Time settings start blank - which silently
  * falls back to the download client's global default, often below what the
  * tracker requires.
  *
@@ -32,7 +32,7 @@ export interface DeclaredSeedLimits {
  *
  * Returns `undefined` for a missing field, an empty value, a template
  * (`{{ .Result.x }}`) or a field whose value comes from a `selector`/`case`
- * block — all of which are per-release and cannot be pre-filled.
+ * block - all of which are per-release and cannot be pre-filled.
  */
 function staticFieldValue(def: YamlDefinition, key: string): string | undefined {
 	const field = def.search?.fields?.[key];
@@ -57,8 +57,8 @@ export function declaredSeedLimits(def: YamlDefinition): DeclaredSeedLimits {
 	if (ratio !== undefined) {
 		const parsed = Number(ratio);
 		// `0` is the tracker's way of saying "ratioless" (nebulance). Writing it
-		// into the setting would be read as "stop seeding at ratio 0" — qBittorrent
-		// and Deluge both honour that literally — so it stays blank instead.
+		// into the setting would be read as "stop seeding at ratio 0" - qBittorrent
+		// and Deluge both honour that literally - so it stays blank instead.
 		if (Number.isFinite(parsed) && parsed > 0) {
 			limits.ratio = ratio;
 		}

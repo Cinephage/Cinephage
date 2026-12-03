@@ -2,8 +2,8 @@
  * Deezer's public API: the browse and search source for music.
  *
  * Deezer answers in a couple of hundred milliseconds and carries covers, which
- * is what a result grid needs. MusicBrainz stays the identity layer — the
- * library is keyed by MBID — but it allows one request per second, so nothing a
+ * is what a result grid needs. MusicBrainz stays the identity layer - the
+ * library is keyed by MBID - but it allows one request per second, so nothing a
  * click waits on may depend on it.
  *
  * One factory, one cache, one timeout: every reader here goes through
@@ -21,7 +21,7 @@ const ENTITY_TTL_MS = 24 * 60 * 60 * 1000;
 const CHART_TTL_MS = 60 * 60 * 1000;
 
 /** Deezer returns an empty string for an image it does not hold, which turns
- *  into `.../artist//500x500` — a broken tile. Fall through to the next one. */
+ *  into `.../artist//500x500` - a broken tile. Fall through to the next one. */
 export function pickImage(...candidates: Array<string | undefined | null>): string | null {
 	for (const candidate of candidates) {
 		if (typeof candidate === 'string' && candidate.trim() !== '') return candidate;

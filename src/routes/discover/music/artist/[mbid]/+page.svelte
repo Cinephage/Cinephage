@@ -82,7 +82,7 @@
 
 	/**
 	 * The add flow is keyed by MBID, so a Deezer artist resolves one first. That
-	 * lookup is rate-gated — it belongs behind this button, never in the load.
+	 * lookup is rate-gated - it belongs behind this button, never in the load.
 	 */
 	async function resolveArtistMbid(): Promise<string | null> {
 		if (artist.mbid) return artist.mbid;

@@ -3,13 +3,13 @@
  *
  * The video `ReleaseParser` is not reusable here: it looks for resolution,
  * codecs and HDR, none of which exist in an album name. What a music release
- * name carries is format, bitrate, bit depth / sample rate, source and year —
+ * name carries is format, bitrate, bit depth / sample rate, source and year -
  * "Daft Punk - Discovery (2001) [24-96 Hi Res] [FLAC]".
  *
  * Grading is **tier first, score second**: a profile is an ordered ladder of
  * acceptable qualities, and a release takes the highest rung it satisfies. That
  * is what makes falling back to a lower quality a profile decision rather than a
- * seeders heuristic — rung 2 is only used when nothing matched rung 1.
+ * seeders heuristic - rung 2 is only used when nothing matched rung 1.
  */
 
 export type MusicFormat = 'flac' | 'alac' | 'wav' | 'mp3' | 'aac' | 'ogg' | 'opus' | 'unknown';
@@ -111,7 +111,7 @@ export interface MusicTier {
  * A music quality profile.
  *
  * `tiers` is the whole quality policy, ordered best first. `allowFallback`
- * decides whether a lower rung is acceptable when nothing matches a higher one —
+ * decides whether a lower rung is acceptable when nothing matches a higher one -
  * the "grab what exists" switch. `formatScores` only breaks ties *inside* a tier
  * (a vinyl rip over a web rip of the same rung).
  */
@@ -136,7 +136,7 @@ export interface MusicGrade {
 }
 
 /**
- * Lossless-first ladder, falling back one rung at a time — how people actually
+ * Lossless-first ladder, falling back one rung at a time - how people actually
  * collect: hi-res, then any lossless, then high-bitrate lossy, then whatever
  * exists.
  */
@@ -200,7 +200,7 @@ function matchesTier(tier: MusicTier, parsed: ParsedMusicRelease): boolean {
  * Grade one candidate: first matching tier, then a tie-break score inside it.
  *
  * Seeders are deliberately not consulted. Availability is not quality, and a
- * well-seeded lossy rip must not outrank a sparse lossless one — when nothing
+ * well-seeded lossy rip must not outrank a sparse lossless one - when nothing
  * better exists, `allowFallback` lowers the bar, not the swarm size.
  */
 export function gradeMusicRelease(
@@ -209,7 +209,7 @@ export function gradeMusicRelease(
 ): MusicGrade {
 	const parsed = parseMusicRelease(release.title);
 
-	// A streaming release has no codec or bitrate in its name — the source
+	// A streaming release has no codec or bitrate in its name - the source
 	// decides those at playback. It is a rung of its own: a profile that lists a
 	// streaming tier accepts it at that rung, and a profile that does not (FLAC
 	// only) rejects it outright. That is the difference between "all FLAC" and

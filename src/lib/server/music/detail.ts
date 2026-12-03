@@ -1,12 +1,12 @@
 /**
  * The music detail pages, one loader per entity with two providers behind it.
  *
- * A tile can come from two places: MusicBrainz (the library's identity — an
+ * A tile can come from two places: MusicBrainz (the library's identity - an
  * MBID, a tracklist, a person's discography) or Deezer (everything Discover
  * browses). They are not interchangeable: MusicBrainz allows one request per
  * second, so a Deezer tile that resolved through it cost 2.8–3.4 s per click,
  * measured. So the loader answers with the provider the tile came from, and
- * maps both onto one page shape — the pages render a view model, not a
+ * maps both onto one page shape - the pages render a view model, not a
  * provider's payload.
  *
  * Identity stays lazy: a Deezer page carries no MBID, and the one action that

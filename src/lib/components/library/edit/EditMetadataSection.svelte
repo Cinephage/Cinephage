@@ -10,7 +10,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
-		/** Element id prefix — `movie` or `series`. */
+		/** Element id prefix - `movie` or `series`. */
 		idPrefix: string;
 		mode?: 'inherit' | 'original' | 'explicit';
 		value?: string | null;

@@ -403,7 +403,7 @@ async function loadDiscover(url: URL) {
 			// injection in tmdb.fetch() fires. Trending and now-playing don't
 			// support without_keywords so they remain as dedicated endpoints.
 			//
-			// Music rides along as a curated shelf — the tab row promises it, so
+			// Music rides along as a curated shelf - the tab row promises it, so
 			// the default view has to show it. The race is deliberate: Deezer's
 			// own client waits 8 s, and a slow chart must not hold the dashboard.
 			const musicShelfPromise = Promise.race([
@@ -491,7 +491,7 @@ async function loadDiscover(url: URL) {
 				}
 			};
 		} else {
-			// Music has no TMDB grammar — and no single grid: the landing is chart
+			// Music has no TMDB grammar - and no single grid: the landing is chart
 			// shelves (albums, artists, tracks) with the genre facet as its only
 			// filter. A genre is the same chart with an id, so the panel writes
 			// the same `with_genres` parameter every other kind uses.

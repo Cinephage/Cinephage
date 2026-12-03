@@ -15,7 +15,7 @@ const patchArtistSchema = z
 	})
 	.refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update' });
 
-/** GET /api/music/artists/[id] — one artist row as the library stores it. */
+/** GET /api/music/artists/[id] - one artist row as the library stores it. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
@@ -27,7 +27,7 @@ export const GET: RequestHandler = async (event) => {
 };
 
 /**
- * PATCH /api/music/artists/[id] — the artist flag.
+ * PATCH /api/music/artists/[id] - the artist flag.
  *
  * An artist's monitoring is about future discovery, not current acquisition:
  * albums carry their own flag and are what actually searches and grabs. This
@@ -63,7 +63,7 @@ export const PATCH: RequestHandler = async (event) => {
 	});
 };
 
-/** DELETE /api/music/artists/[id] — remove the artist and every album under it. */
+/** DELETE /api/music/artists/[id] - remove the artist and every album under it. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

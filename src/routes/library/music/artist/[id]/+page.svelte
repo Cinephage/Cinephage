@@ -272,7 +272,7 @@
 	/**
 	 * Pull the rest of the discography. The server writes a bounded batch and
 	 * reports what is left, so the loop keeps going until the discography is
-	 * complete or the batch cap is hit — the same shape the add-modal uses.
+	 * complete or the batch cap is hit - the same shape the add-modal uses.
 	 */
 	async function addMissing() {
 		if (addingMissing || !artist.mbid) return;

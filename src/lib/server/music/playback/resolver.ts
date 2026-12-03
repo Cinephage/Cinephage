@@ -1,7 +1,7 @@
 /**
  * Turning a track row into something an <audio> element can play.
  *
- * Order is deliberate: a file on disk always wins — the stream is a fallback
+ * Order is deliberate: a file on disk always wins - the stream is a fallback
  * for albums the Streamer owns, never a replacement for owned media. A track
  * with neither a file nor a stream-backed album is not playable, and saying so
  * is better than silently searching YouTube for a normal library album.
@@ -30,7 +30,7 @@ const CACHE_TTL_MS = 30 * 60 * 1000;
  * How long a failed match is trusted.
  *
  * YouTube gains and loses uploads, so a track the provider could not match is
- * worth asking about again next week — but not on every album warm in between,
+ * worth asking about again next week - but not on every album warm in between,
  * which is what it used to cost: a ~3.5 s search per play that failed the same
  * way every time. The warmer and the album page read this same window.
  */
@@ -137,7 +137,7 @@ export function invalidateTrackStream(trackId: string): void {
 /**
  * The provider link this track last resolved to, if it has not expired.
  *
- * An in-memory hit is faster, but a restart empties it — and the link itself
+ * An in-memory hit is faster, but a restart empties it - and the link itself
  * stays valid for hours, so re-resolving on every deploy is wasted minutes.
  */
 function persistedStream(trackId: string): { stream: TrackStream; albumId: string } | null {
@@ -190,7 +190,7 @@ function persistStream(trackId: string, stream: TrackStream): void {
 /**
  * Keeps the upload a track plays from, so a replay skips the search and the
  * pick stays stable (a fresh search can land on a lyrics video one day and the
- * official audio the next). A failed write must not fail playback — the stream
+ * official audio the next). A failed write must not fail playback - the stream
  * has already resolved, and the next attempt will simply search again.
  */
 function rememberVideoId(trackId: string, videoId: string): void {
@@ -293,7 +293,7 @@ async function resolveFromProvider(trackId: string, row: TrackRow): Promise<Prov
 }
 
 /**
- * Playback and the warmer ask for the same track at the same time — Jellyfin
+ * Playback and the warmer ask for the same track at the same time - Jellyfin
  * even fires two requests for one play. Without this, each of them ran its own
  * yt-dlp pair; with it, the second caller waits for the first.
  */

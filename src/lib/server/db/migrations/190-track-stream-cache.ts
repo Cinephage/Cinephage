@@ -4,7 +4,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * Version 190: `track_stream_cache`.
  *
  * The resolver keeps a resolved provider URL in memory for half an hour, which
- * a restart throws away — so the first track of every album paid the full
+ * a restart throws away - so the first track of every album paid the full
  * yt-dlp cost again after each deploy. The URL itself is valid for hours; this
  * table keeps it, keyed to the track and with its own expiry, so playback can
  * skip the provider until the link actually dies.

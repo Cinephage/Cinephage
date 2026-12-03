@@ -1,5 +1,5 @@
 /**
- * App-event publishers — the only place that knows both a domain object and
+ * App-event publishers - the only place that knows both a domain object and
  * the notification payload shape.
  *
  * Call sites stay one line (`void publishGrab(...)`), because resolving the
@@ -87,7 +87,7 @@ async function albumRef(albumId: string): Promise<NotificationMediaRef | null> {
 	return row
 		? {
 				type: 'album',
-				title: `${row.artistName} — ${row.title}`,
+				title: `${row.artistName} - ${row.title}`,
 				year: row.year,
 				mbid: row.mbid,
 				posterUrl: null

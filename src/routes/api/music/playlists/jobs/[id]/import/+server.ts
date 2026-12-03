@@ -22,7 +22,7 @@ const importSchema = z.object({
 });
 
 /**
- * POST /api/music/playlists/jobs/[id]/import — add the selected albums.
+ * POST /api/music/playlists/jobs/[id]/import - add the selected albums.
  *
  * Same job, next phase: the preview's rows become pending imports and the
  * browser keeps polling. Albums that already exist come back as `existing`, so

@@ -9,8 +9,8 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * two-value `media_type` CHECK, so one helper rebuilds them instead of five
  * hand-written copies:
  *
- *   libraries, smart_lists, smart_list_items, stream_extraction_cache — ('movie', 'tv')
- *   alternate_titles — ('movie', 'series')   ← its own vocabulary, preserved
+ *   libraries, smart_lists, smart_list_items, stream_extraction_cache - ('movie', 'tv')
+ *   alternate_titles - ('movie', 'series')   ← its own vocabulary, preserved
  *
  * Two things the rebuild must get right:
  *

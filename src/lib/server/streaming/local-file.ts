@@ -1,8 +1,8 @@
 /**
  * Range-aware serving for one local media file.
  *
- * The movie, episode and music routes all need the same rules — 200 for a full
- * read, 206 for a range, 416 for an unsatisfiable one — so the logic lives here
+ * The movie, episode and music routes all need the same rules - 200 for a full
+ * read, 206 for a range, 416 for an unsatisfiable one - so the logic lives here
  * and each route only resolves its own file.
  */
 import { createReadStream } from 'node:fs';

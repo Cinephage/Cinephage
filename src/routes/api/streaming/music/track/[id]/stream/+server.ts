@@ -38,7 +38,7 @@ interface UpstreamRequest {
  * googlevideo answers a plain GET with 200 and then throttles the body to
  * ~30 KB/s; the same file requested as `bytes=0-` returns 206 at line speed.
  * Jellyfin's `.strm` audio plugin never sends a Range header, so a proxied
- * track used to arrive at roughly realtime bitrate — seconds of buffering
+ * track used to arrive at roughly realtime bitrate - seconds of buffering
  * before the music starts, and a fresh wait on every skip.
  */
 function upstreamRequest(request: Request): UpstreamRequest {
@@ -87,7 +87,7 @@ function proxyResponse(upstream: Response, syntheticRange: boolean): Response {
  * Local files are served straight from disk with Range support. Provider audio
  * is proxied: the direct URL is bound to the server's address and expires, so
  * the browser never sees it. A 403/410 from the provider is treated as an
- * expired URL — resolve once more, then give up.
+ * expired URL - resolve once more, then give up.
  */
 export const GET: RequestHandler = async (event) => {
 	if (!authorized(event)) return new Response('Unauthorized', { status: 401 });

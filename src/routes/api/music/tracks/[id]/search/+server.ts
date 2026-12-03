@@ -9,7 +9,7 @@ const logger = createChildLogger({ module: 'MusicTrackSearchApi', logDomain: 'sy
 /**
  * POST /api/music/tracks/[id]/search
  *
- * Interactive release search for one track — the per-episode search of music.
+ * Interactive release search for one track - the per-episode search of music.
  * Returns ranked candidates; grabbing one goes through the album's grab route
  * because a release is still fetched against the album's media item.
  */

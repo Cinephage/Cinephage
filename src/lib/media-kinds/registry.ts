@@ -2,8 +2,8 @@ import type { KindId, MediaKind } from './types.js';
 
 export type { KindId, MediaKind, MediaKindCapabilities } from './types.js';
 
-// The one place a media kind is declared. Everything the app does per kind — the
-// library/root-folder vocabulary, labels, sub-libraries, what surfaces may serve it —
+// The one place a media kind is declared. Everything the app does per kind - the
+// library/root-folder vocabulary, labels, sub-libraries, what surfaces may serve it -
 // reads from here. Adding a kind is one entry plus its adapters; hand-widening a
 // `'movie' | 'tv'` union anywhere else is the bug this module exists to prevent.
 //
@@ -79,7 +79,7 @@ export const MEDIA_KINDS: ReadonlyMap<KindId, MediaKind> = new Map([
 /** Every kind, in registry order. Nav items, forms and filters iterate this. */
 export const MEDIA_KIND_IDS: readonly KindId[] = [...MEDIA_KINDS.keys()];
 
-/** Kinds that can own a library or root folder — feeds the library/root-folder schemas. */
+/** Kinds that can own a library or root folder - feeds the library/root-folder schemas. */
 export const LIBRARY_KIND_IDS: readonly KindId[] = MEDIA_KIND_IDS.filter(
 	(id) => MEDIA_KINDS.get(id)?.capabilities.library === true
 );
@@ -92,7 +92,7 @@ export const LIBRARY_KIND_IDS: readonly KindId[] = MEDIA_KIND_IDS.filter(
  */
 export const DISCOVER_KIND_IDS = ['movie', 'tv'] as const satisfies readonly KindId[];
 
-/** The kind a smart list or Discover row is drawn from — today, the TMDB-backed kinds. */
+/** The kind a smart list or Discover row is drawn from - today, the TMDB-backed kinds. */
 export type DiscoverKindId = (typeof DISCOVER_KIND_IDS)[number];
 
 /** A kind selector used by filters and list endpoints: one kind, or all of them. */

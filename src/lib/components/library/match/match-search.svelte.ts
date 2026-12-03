@@ -6,7 +6,7 @@ import { searchTmdb } from '#lib/api/discover.js';
  *
  * They each carried the same 400 ms debounce, the same Enter escape hatch and
  * the same toast-on-failure, written four times. The parts that genuinely
- * differ — when to pause, which label to show — stay with the dialog through
+ * differ - when to pause, which label to show - stay with the dialog through
  * the options.
  */
 export interface TmdbMatchResult {

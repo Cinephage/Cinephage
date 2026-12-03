@@ -2,7 +2,7 @@
  * Library scan for music root folders.
  *
  * A video scan asks "which of these files is the movie/episode I already
- * track?" — the catalog comes first. Music is the other way round: an album
+ * track?" - the catalog comes first. Music is the other way round: an album
  * folder arrives with tags, gets identified against MusicBrainz, and the album
  * is created from that identity. That is why this is a separate walker and not
  * another branch inside `DiskScanService`: the unit is the album folder, the

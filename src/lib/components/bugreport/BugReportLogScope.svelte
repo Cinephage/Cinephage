@@ -95,7 +95,7 @@
 				/>
 				<span class="label-text">
 					{option.label()}
-					<span class="text-xs opacity-60">— {option.help()}</span>
+					<span class="text-xs opacity-60">- {option.help()}</span>
 				</span>
 			</label>
 		{/each}

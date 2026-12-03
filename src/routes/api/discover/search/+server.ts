@@ -121,7 +121,7 @@ function balancedMusicRows(rows: MusicRow[], perKind = 4): MusicRow[] {
 }
 
 /** The shared MusicBrainz rate gate can hold a search behind an add; video
- *  results must never wait on it — music is additive and may miss a page. */
+ *  results must never wait on it - music is additive and may miss a page. */
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 	return Promise.race([
 		promise,

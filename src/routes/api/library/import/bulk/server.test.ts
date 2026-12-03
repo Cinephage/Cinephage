@@ -57,7 +57,7 @@ function buildJob(i: number) {
 		request: {
 			// Not under /tmp: the path guard refuses system directories, and the
 			// route validates the source before it enqueues. The path never has to
-			// exist — the job service is mocked.
+			// exist - the job service is mocked.
 			sourcePath: `${process.cwd()}/.test-tmp/nonexistent-source-${i}.mkv`,
 			mediaType: 'movie' as const,
 			tmdbId: 1000 + i,

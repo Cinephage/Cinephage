@@ -235,9 +235,9 @@
 	}
 
 	function formatTime(value: string | null): string {
-		if (!value) return '—';
+		if (!value) return '-';
 		const date = new Date(value);
-		return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+		return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
 	}
 
 	function validateDraft(): boolean {
@@ -543,7 +543,7 @@
 										>{formatTime(delivery.createdAt)}</td
 									>
 									<td>
-										{delivery.connectionName ?? '—'}
+										{delivery.connectionName ?? '-'}
 										<span class="text-xs text-base-content/50"
 											>{delivery.connectionProvider ?? ''}</span
 										>

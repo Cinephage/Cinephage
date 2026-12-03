@@ -11,7 +11,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * The backfill copies the existing columns so nothing changes for an install
  * that never sets a music category.
  *
- * Additive ALTER plus a data update — no table rebuild.
+ * Additive ALTER plus a data update - no table rebuild.
  */
 export const migration_v183: MigrationDefinition = {
 	version: 183,

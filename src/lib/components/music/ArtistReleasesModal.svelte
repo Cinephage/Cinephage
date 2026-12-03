@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Interactive release search for a whole discography — the multi-season
+	 * Interactive release search for a whole discography - the multi-season
 	 * search of music. Rows are filed under the album each release names, so a
 	 * grab always targets the album it belongs to.
 	 */

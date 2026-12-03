@@ -3,7 +3,7 @@
  *
  * Hand-written rather than a dependency: the repo already emits XMLTV by hand
  * (`src/routes/api/livetv/epg.xml`), and the parts that decide whether a feed
- * parses at all — octet folding, CRLF, text escaping, exclusive all-day DTEND —
+ * parses at all - octet folding, CRLF, text escaping, exclusive all-day DTEND -
  * are the parts an off-the-shelf builder still gets wrong.
  *
  * Everything here is pure. `feed.ts` owns the database query; the

@@ -6,7 +6,7 @@ import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 
 const logger = createChildLogger({ module: 'MusicAlbumRematchApi', logDomain: 'system' });
 
-/** POST /api/music/albums/[id]/rematch — point the album at another release group. */
+/** POST /api/music/albums/[id]/rematch - point the album at another release group. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

@@ -5634,7 +5634,7 @@
 	"music_importRecent": "Letzte Importe",
 	"music_importResume": "Fortsetzen",
 	"music_importInterrupted": "Unterbrochen",
-	"music_importInterruptedHint": "Der Server wurde während dieses Imports neu gestartet. Setze ihn fort — bereits hinzugefügte Alben werden nicht doppelt hinzugefügt.",
+	"music_importInterruptedHint": "Der Server wurde während dieses Imports neu gestartet. Setze ihn fort - bereits hinzugefügte Alben werden nicht doppelt hinzugefügt.",
 	"music_importStatusDone": "Fertig",
 	"music_importStatusFailed": "Fehlgeschlagen",
 	"music_importStatusReady": "Bereit",

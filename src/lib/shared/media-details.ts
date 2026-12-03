@@ -2,7 +2,7 @@
  * Facts every library detail sidebar derives the same way: the item's absolute
  * storage path and its anime-provider id rows.
  *
- * Both were written twice — once in the movie page, once in the series sidebar —
+ * Both were written twice - once in the movie page, once in the series sidebar -
  * with identical bodies and slightly different labels, which is exactly how the
  * two detail surfaces drifted apart. One implementation, one set of labels.
  */

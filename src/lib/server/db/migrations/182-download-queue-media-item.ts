@@ -8,7 +8,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * row (the spine), so a music grab points at that instead. Nullable: every
  * existing grab keeps using `movie_id`/`series_id` untouched.
  *
- * Additive ALTER, not a rebuild — no CHECK is involved. The column is added only
+ * Additive ALTER, not a rebuild - no CHECK is involved. The column is added only
  * when it is missing, because a fresh database gets it from TABLE_DEFINITIONS
  * and then replays this migration.
  */

@@ -5,11 +5,11 @@
  */
 export type KindId = 'movie' | 'tv' | 'music';
 
-/** What the app may show and do for a kind — today, not someday. */
+/** What the app may show and do for a kind - today, not someday. */
 export interface MediaKindCapabilities {
 	/** The kind can own libraries and root folders (feeds the library/root-folder schemas). */
 	library: boolean;
-	/** A per-item monitor flag the app reads — persisting alone does not count. */
+	/** A per-item monitor flag the app reads - persisting alone does not count. */
 	monitored: boolean;
 	subtitles: boolean;
 	/** An upgrade/cutoff loop can replace this kind's files with better ones. */
@@ -22,7 +22,7 @@ export interface MediaKindCapabilities {
 	import: boolean;
 	/** The requests surface accepts this kind. */
 	requests: boolean;
-	/** Discover can hide rows already in the library — needs an id the library can match. */
+	/** Discover can hide rows already in the library - needs an id the library can match. */
 	libraryExclusion: boolean;
 	/** Discover can add several selected rows in one action. */
 	bulkAdd: boolean;

@@ -32,7 +32,7 @@ export interface MusicGrabResult {
  * Deliberately its own module rather than a branch inside the video grab
  * pipeline: that pipeline resolves a movie/series context and a video scoring
  * profile, and threading an album through it would make both paths worse. What
- * it *does* reuse is the two pieces that are already kind-neutral — the download
+ * it *does* reuse is the two pieces that are already kind-neutral - the download
  * client abstraction and `downloadMonitor.addToQueue`, which now accepts a
  * spine `mediaItemId`.
  *
@@ -181,7 +181,7 @@ export class MusicGrabService {
 		}
 
 		// Resolve the release before adding it. A tracker result often carries only
-		// a .torrent URL, and the client returns no hash for a URL add — which would
+		// a .torrent URL, and the client returns no hash for a URL add - which would
 		// leave a queue row nothing can track. Resolution fetches the torrent and
 		// extracts the info hash, so the queue row is identifiable from the start.
 		const resolved = await getDownloadResolutionService().resolve({
@@ -199,7 +199,7 @@ export class MusicGrabService {
 
 		// Save inside the client's mapped download root. A category can carry its
 		// own save path on the client, and when that path sits outside the mapping
-		// the files land where the importer cannot see them — the first live grab
+		// the files land where the importer cannot see them - the first live grab
 		// did exactly that. One subdirectory per kind keeps them together.
 		const remoteRoot = clientConfig.downloadPathRemote?.replace(/\/+$/, '');
 		const savePath = remoteRoot ? `${remoteRoot}/${category}` : undefined;

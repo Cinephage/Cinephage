@@ -5,8 +5,8 @@
  * their file tables, naming templates and TMDB metadata. Music has none of
  * those: a track's canonical name comes from its MusicBrainz position and
  * title, and the album folder is already generated at import. So this is a
- * separate service with the same contract — file renames only, never folder
- * moves — which keeps the movie path untouched and gives the modal one shape
+ * separate service with the same contract - file renames only, never folder
+ * moves - which keeps the movie path untouched and gives the modal one shape
  * to render.
  *
  * The filename is `NN - Title.ext`, or `D-NN - Title.ext` on multi-disc albums.

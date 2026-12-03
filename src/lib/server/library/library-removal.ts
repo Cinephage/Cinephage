@@ -3,8 +3,8 @@
  * on disk and its queued downloads.
  *
  * The movie and series DELETE handlers each carried these blocks. The disk
- * block holds a safety rule — an entity tracked AT the root must remove its own
- * files, never the directory, or the whole library goes with it — and a rule
+ * block holds a safety rule - an entity tracked AT the root must remove its own
+ * files, never the directory, or the whole library goes with it - and a rule
  * that important should not exist twice. The same is true of the queue and
  * Unmatched-tab releases: single and batch removal must leave the same footprint.
  */

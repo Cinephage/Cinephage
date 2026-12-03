@@ -393,7 +393,7 @@
 									<span class="text-base-content/45">+{artist.count}</span>
 									{#if artist.count > 0}
 										<span class="text-base-content/40">
-											— {artist.albums
+											- {artist.albums
 												.slice(0, 4)
 												.map((album) => album.title)
 												.join(', ')}{artist.count > 4 ? '…' : ''}
@@ -472,7 +472,7 @@
 						<ul class="mt-1 max-h-40 space-y-0.5 overflow-y-auto text-base-content/70">
 							{#each job.unmatched as entry, index (index)}
 								<li class="truncate">
-									{entry.artist ? `${entry.artist} — ` : ''}{entry.title}
+									{entry.artist ? `${entry.artist} - ` : ''}{entry.title}
 								</li>
 							{/each}
 						</ul>

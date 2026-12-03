@@ -78,7 +78,7 @@ export interface FormattedLogEntry {
 	/** Source log entry id; keys the preview list so repeated identical
 	 * lines (same second, same message) cannot produce duplicate keys. */
 	id: string;
-	/** "MM-DD HH:mm:ss" — spans days without the year noise. */
+	/** "MM-DD HH:mm:ss" - spans days without the year noise. */
 	time: string;
 	level: string;
 	domain: string;
@@ -346,8 +346,8 @@ export async function resolveLogEntries(
 
 /**
  * Applies the character budget to the copyable log slice: when it is too
- * large, entries drop from the front (oldest first) so the most recent —
- * usually the most relevant — survive. The untrimmed set stays available for
+ * large, entries drop from the front (oldest first) so the most recent -
+ * usually the most relevant - survive. The untrimmed set stays available for
  * the attachable full-log file.
  */
 export function trimLogSlice(logs: BugReportLogResult): BugReportLogResult {

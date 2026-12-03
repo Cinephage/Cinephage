@@ -30,7 +30,7 @@ describe('parseFileName', () => {
 
 describe('normalizeForMatch', () => {
 	it('ignores case, punctuation and accents', () => {
-		expect(normalizeForMatch('Beyoncé — Halo!')).toBe('beyonce halo');
+		expect(normalizeForMatch('Beyoncé - Halo!')).toBe('beyonce halo');
 	});
 });
 

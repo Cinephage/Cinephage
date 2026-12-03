@@ -6,7 +6,7 @@ import { autoSearchAlbum } from '#lib/server/music/MusicAutoSearch.js';
 /**
  * POST /api/music/albums/[id]/auto-search
  *
- * One-click grab for a single album — the album row's search button, and the
+ * One-click grab for a single album - the album row's search button, and the
  * song rows' search action. Interactive search stays on `…/search`, which
  * returns the candidate list instead of taking one.
  */
