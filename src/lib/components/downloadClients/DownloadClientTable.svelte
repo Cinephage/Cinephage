@@ -53,6 +53,7 @@
 			case 'realdebrid':
 			case 'torbox':
 			case 'debridlink':
+			case 'alldebrid':
 				return m.downloadClient_protocol_debrid();
 			default:
 				return m.common_torrent();
@@ -81,6 +82,8 @@
 				return m.downloadClient_torbox();
 			case 'debridlink':
 				return m.downloadClient_debridlink();
+			case 'alldebrid':
+				return m.downloadClient_alldebrid();
 			default:
 				return implementation;
 		}
@@ -103,7 +106,8 @@
 		return (
 			client.implementation === 'realdebrid' ||
 			client.implementation === 'torbox' ||
-			client.implementation === 'debridlink'
+			client.implementation === 'debridlink' ||
+			client.implementation === 'alldebrid'
 		);
 	}
 

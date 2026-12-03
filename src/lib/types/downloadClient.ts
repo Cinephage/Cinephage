@@ -15,7 +15,8 @@ export type DownloadClientImplementation =
 	| 'nntp'
 	| 'realdebrid'
 	| 'torbox'
-	| 'debridlink';
+	| 'debridlink'
+	| 'alldebrid';
 export type DownloadClientHealth = 'healthy' | 'warning' | 'failing';
 export type DownloadPriority = 'normal' | 'high' | 'force';
 export type DownloadInitialState = 'start' | 'pause' | 'force';

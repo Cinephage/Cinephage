@@ -1,4 +1,4 @@
-export type DebridProvider = 'realdebrid' | 'torbox' | 'debridlink';
+export type DebridProvider = 'realdebrid' | 'torbox' | 'debridlink' | 'alldebrid';
 export type DebridReadiness = 'awaiting_selection' | 'pending' | 'ready' | 'terminal';
 export type SubmissionInput =
 	{ kind: 'magnet'; magnet: string } | { kind: 'torrent'; bytes: Uint8Array; filename: string };
@@ -17,6 +17,13 @@ export type DebridErrorKind =
 export interface DebridCapability {
 	storedClientId: string;
 	tokenLoader: () => Promise<string | null>;
+	/**
+	 * AllDebrid-only: its API has no way to look up a magnet by info-hash
+	 * (magnet/status returns no hash field), so findByInfoHash is backed by
+	 * Cinephage's own download_queue history instead of a provider call.
+	 * Other providers ignore this.
+	 */
+	findStoredProviderItemId?: (infoHash: string) => Promise<string | null>;
 }
 export interface CredentialResult {
 	valid: true;
@@ -115,6 +122,7 @@ export function isDebridError(value: unknown): value is DebridError {
 const RD_BASE = 'https://api.real-debrid.com/rest/1.0';
 const TB_BASE = 'https://api.torbox.app/v1/api';
 const DL_BASE = 'https://debrid-link.com/api/v2';
+const AD_BASE = 'https://api.alldebrid.com';
 const TOKEN = Symbol('tokenLoader');
 const SHA1 = /^[a-f0-9]{40}$/i;
 const RETRIES = 3;
@@ -198,11 +206,13 @@ interface RequestOptions {
 abstract class BaseAdapter {
 	abstract readonly provider: DebridProvider;
 	readonly storedClientId: string;
+	protected readonly hashLookup?: (infoHash: string) => Promise<string | null>;
 	private [TOKEN]: () => Promise<string | null>;
 
 	constructor(capability: DebridCapability) {
 		this.storedClientId = capability.storedClientId;
 		this[TOKEN] = capability.tokenLoader;
+		this.hashLookup = capability.findStoredProviderItemId;
 	}
 
 	protected request(options: RequestOptions): Promise<Response> {
@@ -1105,6 +1115,260 @@ class DebridLink extends BaseAdapter implements DebridAdapter {
 	}
 }
 
+const AD_AUTH_ERRORS = new Set(['AUTH_MISSING_APIKEY', 'AUTH_BAD_APIKEY', 'AUTH_USER_BANNED']);
+const AD_PERMISSION_ERRORS = new Set([
+	'AUTH_BLOCKED',
+	'MAGNET_MUST_BE_PREMIUM',
+	'MUST_BE_PREMIUM',
+	'LINK_HOST_NOT_SUPPORTED'
+]);
+// Mirrors TorBox's TB_TERMINAL_CREATE: quota/size/format errors on a
+// submission won't succeed on retry with the same input.
+const AD_TERMINAL_SUBMIT_ERRORS = new Set([
+	'MAGNET_INVALID_URI',
+	'MAGNET_INVALID_FILE',
+	'MAGNET_FILE_UPLOAD_FAILED',
+	'MAGNET_NO_URI',
+	'MAGNET_TOO_MANY_ACTIVE',
+	'MAGNET_TOO_MANY',
+	'MAGNET_TOO_LARGE',
+	'MAGNET_MAGNET_TOO_BIG',
+	'MAGNET_CANT_BOOTSTRAP',
+	'MAGNET_UPLOAD_FAILED'
+]);
+
+interface AdFileLeaf {
+	id: string;
+	path: string;
+	size: number;
+}
+
+/**
+ * AllDebrid's file listing is a nested folder tree ({n: name, e: children}
+ * for a folder, {n: name, s: size, l: link} for a file) rather than a flat
+ * array like the other providers - flatten it into the same shape `files()`
+ * expects, using each leaf's download link as its providerFileId (AllDebrid
+ * has no separate numeric file id; the link itself is the stable handle
+ * resolveFreshLink later passes straight to link/unlock).
+ */
+function flattenAdFiles(
+	nodes: unknown,
+	prefix: string,
+	provider: DebridProvider,
+	operation: string
+): AdFileLeaf[] {
+	if (!Array.isArray(nodes)) return [];
+	const out: AdFileLeaf[] = [];
+	for (const raw of nodes) {
+		const node = record(raw, provider, operation);
+		if (typeof node.n !== 'string' || !node.n) {
+			return contract(provider, operation, 'File tree node is invalid.');
+		}
+		if (Array.isArray(node.e)) {
+			out.push(...flattenAdFiles(node.e, `${prefix}${node.n}/`, provider, operation));
+			continue;
+		}
+		if (typeof node.l !== 'string' || !node.l || typeof node.s !== 'number') {
+			return contract(provider, operation, 'File tree leaf is invalid.');
+		}
+		out.push({ id: node.l, path: `${prefix}${node.n}`, size: node.s });
+	}
+	return out;
+}
+
+class AllDebrid extends BaseAdapter implements DebridAdapter {
+	readonly provider = 'alldebrid' as const;
+
+	async testCredentials(): Promise<CredentialResult> {
+		const response = await this.request({
+			operation: 'testCredentials',
+			url: `${AD_BASE}/v4/user`
+		});
+		const data = record(
+			await this.envelope(response, 'testCredentials'),
+			this.provider,
+			'testCredentials'
+		);
+		const user = record(data.user, this.provider, 'testCredentials');
+		if (typeof user.username !== 'string' || !user.username.trim()) {
+			return contract(this.provider, 'testCredentials', 'Account identity is missing.');
+		}
+		return {
+			valid: true,
+			accountId: user.username,
+			...(typeof user.email === 'string' && user.email ? { accountLabel: user.email } : {})
+		};
+	}
+
+	// AllDebrid's magnet listing (v4.1/magnet/status) returns no hash field
+	// and has no hash filter, so there is no provider-side way to look this
+	// up. Backed by the caller-supplied hashLookup instead (see
+	// DebridCapability.findStoredProviderItemId) - absent that, every call
+	// is "not found", same as a fresh account.
+	async findByInfoHash(hash: string): Promise<string | null> {
+		const wanted = infoHash(hash, this.provider);
+		if (!this.hashLookup) return null;
+		return this.hashLookup(wanted);
+	}
+
+	async submit(input: SubmissionInput): Promise<SubmissionResult> {
+		let body: BodyInit;
+		let headers: Record<string, string> | undefined;
+		let url: string;
+		if (input.kind === 'magnet') {
+			url = `${AD_BASE}/v4/magnet/upload`;
+			body = `magnets[]=${encodeURIComponent(input.magnet)}`;
+			headers = { 'content-type': 'application/x-www-form-urlencoded' };
+		} else {
+			url = `${AD_BASE}/v4/magnet/upload/file`;
+			const form = new FormData();
+			form.append('files[]', new Blob([input.bytes as BlobPart]), input.filename);
+			body = form;
+		}
+		const response = await this.request({
+			operation: 'submit',
+			url,
+			method: 'POST',
+			headers,
+			body,
+			mutation: true
+		});
+		const data = record(await this.envelope(response, 'submit'), this.provider, 'submit');
+		const list = input.kind === 'magnet' ? data.magnets : data.files;
+		if (!Array.isArray(list) || list.length === 0) {
+			return contract(this.provider, 'submit', 'Submission response is invalid.');
+		}
+		const entry = record(list[0], this.provider, 'submit');
+		if (entry.error) {
+			const err = record(entry.error, this.provider, 'submit');
+			const code = typeof err.code === 'string' ? err.code : '';
+			if (AD_TERMINAL_SUBMIT_ERRORS.has(code)) {
+				throw failure(this.provider, 'submit', 'terminal', 'Provider rejected the submission.');
+			}
+			return contract(this.provider, 'submit', 'Provider rejected the submission.');
+		}
+		if (typeof entry.id !== 'number' && typeof entry.id !== 'string') {
+			return contract(this.provider, 'submit', 'Item ID is missing.');
+		}
+		return { providerItemId: String(entry.id) };
+	}
+
+	async inspect(providerItemId: string): Promise<ProviderItem> {
+		const response = await this.request({
+			operation: 'inspect',
+			url: `${AD_BASE}/v4.1/magnet/status`,
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: `id=${encodeURIComponent(providerItemId)}`
+		});
+		const data = record(await this.envelope(response, 'inspect'), this.provider, 'inspect');
+		const list = Array.isArray(data.magnets) ? data.magnets : [];
+		const raw = list.find(
+			(item) => String(record(item, this.provider, 'inspect').id) === providerItemId
+		);
+		const magnet = record(raw, this.provider, 'inspect');
+		if (typeof magnet.statusCode !== 'number') {
+			return contract(this.provider, 'inspect', 'Magnet metadata is invalid.');
+		}
+		return this.normalize(magnet);
+	}
+
+	async resolveFreshLink(_providerItemId: string, providerFileId: string): Promise<EphemeralLink> {
+		const response = await this.request({
+			operation: 'resolveFreshLink',
+			url: `${AD_BASE}/v4/link/unlock`,
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: `link=${encodeURIComponent(providerFileId)}`,
+			attempts: 1
+		});
+		const data = record(
+			await this.envelope(response, 'resolveFreshLink'),
+			this.provider,
+			'resolveFreshLink'
+		);
+		// A hoster link that needs time to generate (link/delayed polling) is
+		// treated as a contract failure here rather than polled inline - rare
+		// for torrent magnets (this path's only use), and the caller's normal
+		// retry cadence covers it.
+		if (typeof data.delayed === 'number' && data.delayed > 0) {
+			return contract(this.provider, 'resolveFreshLink', 'Direct link is still being generated.');
+		}
+		if (
+			typeof data.link !== 'string' ||
+			!data.link ||
+			typeof data.filename !== 'string' ||
+			!data.filename ||
+			typeof data.filesize !== 'number'
+		) {
+			return contract(this.provider, 'resolveFreshLink', 'Direct link metadata is invalid.');
+		}
+		return { url: data.link, filename: data.filename, sizeBytes: data.filesize };
+	}
+
+	async delete(providerItemId: string): Promise<DeleteResult> {
+		const response = await this.request({
+			operation: 'delete',
+			url: `${AD_BASE}/v4/magnet/delete`,
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: `id=${encodeURIComponent(providerItemId)}`
+		});
+		const envelope = record(await this.json(response, 'delete'), this.provider, 'delete');
+		if (envelope.status === 'success') return { outcome: 'deleted' };
+		const err = record(envelope.error, this.provider, 'delete');
+		if (err.code === 'MAGNET_INVALID_ID') return { outcome: 'already_absent' };
+		return contract(this.provider, 'delete', 'Delete failed.');
+	}
+
+	// No readiness beyond statusCode is documented (no state-machine, no
+	// "downloading"/"ready" string enum) - 4 is the only "ready" value; 0-3
+	// are in-progress, 5+ are all terminal/error variants.
+	private normalize(magnet: Record<string, unknown>): ProviderItem {
+		const statusCode = magnet.statusCode as number;
+		const flat = flattenAdFiles(magnet.files, '', this.provider, 'inspect');
+		const normalized = files(
+			this.provider,
+			'inspect',
+			flat.map((f) => ({ id: f.id, path: f.path, size: f.size }))
+		);
+		const readiness: DebridReadiness =
+			statusCode === 4 ? 'ready' : statusCode >= 5 ? 'terminal' : 'pending';
+		return {
+			providerItemId: String(magnet.id),
+			providerState: typeof magnet.status === 'string' ? magnet.status : String(statusCode),
+			readiness,
+			files: normalized,
+			...(readiness === 'terminal' ? { terminalReason: 'Provider reported a terminal state.' } : {})
+		};
+	}
+
+	private async envelope(response: Response, operation: string): Promise<unknown> {
+		const envelope = record(await this.json(response, operation), this.provider, operation);
+		if (envelope.status === 'success') return envelope.data;
+		const err = record(envelope.error, this.provider, operation);
+		const code = typeof err.code === 'string' ? err.code : '';
+		if (AD_AUTH_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'authentication', 'Credentials were rejected.', {
+				httpStatus: response.status
+			});
+		}
+		if (AD_PERMISSION_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'permission', 'Access was denied.', {
+				httpStatus: response.status
+			});
+		}
+		if (operation === 'submit' && AD_TERMINAL_SUBMIT_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'terminal', 'Provider rejected the submission.', {
+				httpStatus: response.status
+			});
+		}
+		throw failure(this.provider, operation, 'provider_contract', 'Provider reported a failure.', {
+			httpStatus: response.status
+		});
+	}
+}
+
 export function createDebridAdapter(
 	implementation: DebridProvider,
 	capability: DebridCapability
@@ -1115,5 +1379,6 @@ export function createDebridAdapter(
 	if (implementation === 'realdebrid') return new RealDebrid(capability);
 	if (implementation === 'torbox') return new TorBox(capability);
 	if (implementation === 'debridlink') return new DebridLink(capability);
+	if (implementation === 'alldebrid') return new AllDebrid(capability);
 	throw new Error(`createDebridAdapter: unsupported implementation "${implementation}"`);
 }

@@ -80,7 +80,8 @@
 			(client) =>
 				(client.implementation === 'realdebrid' ||
 					client.implementation === 'torbox' ||
-					client.implementation === 'debridlink') &&
+					client.implementation === 'debridlink' ||
+					client.implementation === 'alldebrid') &&
 				client.enabled &&
 				client.hasApiToken
 		)
@@ -136,6 +137,7 @@
 			case 'realdebrid':
 			case 'torbox':
 			case 'debridlink':
+			case 'alldebrid':
 				return 'debrid';
 			default:
 				return 'torrent';
