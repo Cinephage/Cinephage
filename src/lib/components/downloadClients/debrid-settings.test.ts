@@ -36,7 +36,8 @@ describe('debrid download-client definitions and serialization', () => {
 		['realdebrid', 'Real-Debrid'],
 		['torbox', 'TorBox'],
 		['debridlink', 'Debrid-Link'],
-		['alldebrid', 'AllDebrid']
+		['alldebrid', 'AllDebrid'],
+		['premiumize', 'Premiumize']
 	] as const)('%s is a first-class debrid picker definition', (id, name) => {
 		const definition = clientDefinitions.find((candidate) => candidate.id === id);
 

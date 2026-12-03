@@ -231,7 +231,8 @@ const CLIENT_IMPLEMENTATION_PROTOCOL: Record<string, DownloadClientProtocol> = {
 	realdebrid: 'debrid',
 	torbox: 'debrid',
 	debridlink: 'debrid',
-	alldebrid: 'debrid'
+	alldebrid: 'debrid',
+	premiumize: 'debrid'
 };
 
 function getClientProtocol(implementation: string | null | undefined): DownloadClientProtocol {

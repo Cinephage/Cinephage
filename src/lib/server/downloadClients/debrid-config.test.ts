@@ -268,4 +268,46 @@ describe('debrid client configuration', () => {
 		expect(await afterConfirm?.adapter.findByInfoHash(hash)).toBe('provider-item-999');
 		expect(await afterConfirm?.adapter.findByInfoHash('b'.repeat(40))).toBeNull();
 	});
+
+	it("backs Premiumize's findByInfoHash with the client's own download_queue history", async () => {
+		const { DownloadClientManager } = await import('./DownloadClientManager');
+		const manager = new DownloadClientManager();
+		const client = await manager.createClient({
+			name: 'Premiumize',
+			implementation: 'premiumize',
+			apiToken: 'token'
+		});
+		const hash = 'c'.repeat(40);
+
+		testDb.db
+			.insert(downloadQueue)
+			.values({
+				downloadClientId: client.id,
+				downloadId: `debrid-intent:${hash}`,
+				infoHash: hash,
+				title: 'Movie',
+				protocol: 'debrid',
+				addedAt: '2020-01-01T00:00:00.000Z'
+			})
+			.run();
+
+		const beforeConfirm = await manager.getDebridClientForAcquisition();
+		expect(await beforeConfirm?.adapter.findByInfoHash(hash)).toBeNull();
+
+		testDb.db
+			.insert(downloadQueue)
+			.values({
+				downloadClientId: client.id,
+				downloadId: 'provider-item-777',
+				infoHash: hash,
+				title: 'Movie',
+				protocol: 'debrid',
+				addedAt: '2020-01-02T00:00:00.000Z'
+			})
+			.run();
+
+		const afterConfirm = await manager.getDebridClientForAcquisition();
+		expect(await afterConfirm?.adapter.findByInfoHash(hash)).toBe('provider-item-777');
+		expect(await afterConfirm?.adapter.findByInfoHash('b'.repeat(40))).toBeNull();
+	});
 });

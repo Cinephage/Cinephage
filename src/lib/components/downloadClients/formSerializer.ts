@@ -83,7 +83,8 @@ export function serializeDownloadClientForm(
 		formState.implementation === 'realdebrid' ||
 		formState.implementation === 'torbox' ||
 		formState.implementation === 'debridlink' ||
-		formState.implementation === 'alldebrid'
+		formState.implementation === 'alldebrid' ||
+		formState.implementation === 'premiumize'
 	) {
 		const data: DownloadClientFormData = {
 			name: normalizedName,

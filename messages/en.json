@@ -951,6 +951,7 @@
 	"downloadClient_protocol_nntp": "NNTP",
 	"downloadClient_protocol_torrent": "Torrent",
 	"downloadClient_protocol_usenet": "Usenet",
+	"downloadClient_premiumize": "Premiumize",
 	"downloadClient_priorityHelp": "Only shown with 2+ debrid clients. Lower values go first.",
 	"downloadClient_qbittorrent": "qBittorrent",
 	"downloadClient_realdebrid": "Real-Debrid",

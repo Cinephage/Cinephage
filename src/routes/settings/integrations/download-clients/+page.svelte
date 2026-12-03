@@ -81,7 +81,8 @@
 				(client.implementation === 'realdebrid' ||
 					client.implementation === 'torbox' ||
 					client.implementation === 'debridlink' ||
-					client.implementation === 'alldebrid') &&
+					client.implementation === 'alldebrid' ||
+					client.implementation === 'premiumize') &&
 				client.enabled &&
 				client.hasApiToken
 		)
@@ -138,6 +139,7 @@
 			case 'torbox':
 			case 'debridlink':
 			case 'alldebrid':
+			case 'premiumize':
 				return 'debrid';
 			default:
 				return 'torrent';
