@@ -575,7 +575,7 @@
 		<div
 			role="tablist"
 			aria-labelledby="profile-modal-title"
-			class="tabs-border mb-6 tabs w-full"
+			class="tabs tabs-border mb-6 w-full"
 			onkeydown={(e) => handleTablistKeydown(e, visibleTabs, activeTab, (t) => (activeTab = t))}
 		>
 			<button

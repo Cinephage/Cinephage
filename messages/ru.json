@@ -429,6 +429,7 @@
 	"calendar_prefs_excludeAdult": "Исключить взрослый контент",
 	"calendar_prefs_genres": "Жанры",
 	"calendar_prefs_libraryOnly": "Только фильмы из библиотеки",
+	"calendar_prefs_libraryOnlyHint": "Фильтры по рейтингу, возрастному ограничению и жанру применяются к релизам вне библиотеки - снимите флажок \"Только фильмы из библиотеки\", чтобы использовать их.",
 	"calendar_prefs_minRating": "Мин. рейтинг",
 	"calendar_prefs_options": "Параметры",
 	"calendar_prefs_show": "Показывать",

@@ -429,6 +429,7 @@
 	"calendar_prefs_excludeAdult": "Excluir adultos",
 	"calendar_prefs_genres": "Géneros",
 	"calendar_prefs_libraryOnly": "Solo películas de la biblioteca",
+	"calendar_prefs_libraryOnlyHint": "Los filtros de calificación, clasificación de contenido y género se aplican a lanzamientos fuera de la biblioteca - desmarca \"Solo películas de la biblioteca\" para usarlos.",
 	"calendar_prefs_minRating": "Valoración mínima",
 	"calendar_prefs_options": "Opciones",
 	"calendar_prefs_show": "Mostrar",
