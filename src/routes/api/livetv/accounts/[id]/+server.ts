@@ -23,6 +23,7 @@ const logger = createChildLogger({ module: 'LiveTvAccountById', logDomain: 'live
 const liveTvAccountUpdateSchema = z.object({
 	name: z.string().min(1).max(100).optional(),
 	enabled: z.boolean().optional(),
+	plexStreamLimit: z.number().int().min(1).max(255).optional(),
 	// Stalker-specific config updates
 	stalkerConfig: z
 		.object({

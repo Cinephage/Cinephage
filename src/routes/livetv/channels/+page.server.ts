@@ -1,6 +1,7 @@
 /** Loads the Live TV lineup, guide previews, and export URLs for the channels page. */
 
-import type { ServerLoad } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
+import type { PageServerLoad } from './$types';
 import { getRecoverableApiKeyByType } from '#lib/server/auth/api-keys.js';
 import { requireAdminPage } from '#lib/server/auth/authorization.js';
 import { channelLineupService } from '#lib/server/livetv/lineup/index.js';
@@ -9,7 +10,6 @@ import { getEpgService } from '#lib/server/livetv/epg/index.js';
 import { getLiveTvExportBaseUrl, liveTvExportUrl } from '#lib/server/livetv/export-urls.js';
 import { plexTunerAddress } from '#lib/server/livetv/hdhomerun.js';
 import { logger } from '#lib/logging/index.js';
-import { error } from '@sveltejs/kit';
 
 interface NowNextEntry {
 	now: unknown;
@@ -55,7 +55,7 @@ async function getLiveTvPageData() {
 	};
 }
 
-export const load: ServerLoad = async ({ request, locals, setHeaders }) => {
+export const load: PageServerLoad = async ({ request, locals, setHeaders }) => {
 	if (!locals.user) {
 		throw error(401, 'Unauthorized');
 	}
@@ -80,7 +80,7 @@ export const load: ServerLoad = async ({ request, locals, setHeaders }) => {
 	} catch (err) {
 		logger.error(
 			{ err, component: 'LiveTvChannelsPage', logDomain: 'livetv' },
-			'Error loading streaming API key'
+			'Error loading Live TV channels page'
 		);
 		return {
 			exportUrls: null,

@@ -18,7 +18,8 @@ export function buildAccountRequestBody(
 		name: data.name,
 		providerType: data.providerType,
 		testFirst: false,
-		enabled: data.enabled
+		enabled: data.enabled,
+		plexStreamLimit: data.plexStreamLimit
 	};
 
 	switch (data.providerType) {

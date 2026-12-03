@@ -9,14 +9,14 @@
 		portalUrl: string;
 		macAddress: string;
 		epgUrl: string;
-		enabled: boolean;
+		plexStreamLimit: number;
 		language: string;
 		mode: 'add' | 'edit';
 		onNameChange: (value: string) => void;
 		onPortalUrlChange: (value: string) => void;
 		onMacAddressChange: (value: string) => void;
 		onEpgUrlChange: (value: string) => void;
-		onEnabledChange: (value: boolean) => void;
+		onPlexStreamLimitChange: (value: number) => void;
 		onLanguageChange: (value: string) => void;
 	}
 
@@ -25,14 +25,14 @@
 		portalUrl,
 		macAddress,
 		epgUrl,
-		enabled,
+		plexStreamLimit,
 		language,
 		mode: _mode,
 		onNameChange,
 		onPortalUrlChange,
 		onMacAddressChange,
 		onEpgUrlChange,
-		onEnabledChange,
+		onPlexStreamLimitChange,
 		onLanguageChange
 	}: Props = $props();
 
@@ -202,6 +202,25 @@
 		</div>
 
 		<div class="form-control">
+			<label class="label py-1" for="stalker-stream-limit">
+				<span class="label-text">{m.livetv_form_account_simultaneousStreams()}</span>
+			</label>
+			<input
+				id="stalker-stream-limit"
+				type="number"
+				min="1"
+				max="255"
+				class="input-bordered input input-sm"
+				value={plexStreamLimit}
+				onchange={(e) => onPlexStreamLimitChange(Number(e.currentTarget.value))}
+			/>
+			<div class="label py-1">
+				<span class="label-text-alt text-xs">{m.livetv_form_account_simultaneousStreamsHint()}</span
+				>
+			</div>
+		</div>
+
+		<div class="form-control">
 			<label class="label py-1" for="stalker-language">
 				<span class="label-text">{m.livetv_form_stalker_languageLabel()}</span>
 			</label>
@@ -219,15 +238,5 @@
 				<span class="label-text-alt text-xs">{m.livetv_form_stalker_languageHint()}</span>
 			</div>
 		</div>
-
-		<label class="label cursor-pointer gap-2">
-			<input
-				type="checkbox"
-				class="checkbox checkbox-sm checkbox-primary"
-				checked={enabled}
-				onchange={(e) => onEnabledChange(e.currentTarget.checked)}
-			/>
-			<span class="label-text">{m.livetv_form_stalker_enabled()}</span>
-		</label>
 	</div>
 </div>

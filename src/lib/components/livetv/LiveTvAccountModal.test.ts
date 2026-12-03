@@ -13,6 +13,7 @@ function makeStalkerAccount(
 		name: 'My Portal',
 		providerType: 'stalker',
 		enabled: true,
+		plexStreamLimit: 2,
 		stalkerConfig: {
 			portalUrl: 'http://portal.example.com/c',
 			macAddress: '00:1A:79:00:00:01',
