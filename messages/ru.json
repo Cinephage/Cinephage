@@ -824,6 +824,7 @@
 	"downloadClient_aria2": "aria2",
 	"downloadClient_contentTypesHelp": "Использовать этот клиент только для выбранных типов контента. Удобно, если фильмы и сериалы направляются разным debrid-провайдерам.",
 	"downloadClient_debridPriorityLabel": "Приоритет провайдера",
+	"downloadClient_debridlink": "Debrid-Link",
 	"downloadClient_deluge": "Deluge",
 	"downloadClient_desc_nntp": "Прямое подключение к Usenet-серверу для стриминга NZB",
 	"downloadClient_desc_qbittorrent": "Популярный BitTorrent-клиент с открытым исходным кодом и веб-интерфейсом",

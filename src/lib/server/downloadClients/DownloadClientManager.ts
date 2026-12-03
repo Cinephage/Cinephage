@@ -88,20 +88,22 @@ const IMPLEMENTATION_PROTOCOL_MAP: Record<string, DownloadClientProtocol> = {
 	sabnzbd: 'usenet',
 	nzbget: 'usenet',
 	realdebrid: 'debrid',
-	torbox: 'debrid'
+	torbox: 'debrid',
+	debridlink: 'debrid'
 };
 
 /**
  * Debrid implementations that use an API token instead of host/port connection.
  */
-const DEBRID_IMPLEMENTATIONS = new Set(['realdebrid', 'torbox']);
+const DEBRID_IMPLEMENTATIONS = new Set(['realdebrid', 'torbox', 'debridlink']);
 
 /**
  * Canonical host/port values for debrid implementations (satisfy NOT NULL constraints).
  */
 const DEBRID_CANONICAL_ENDPOINTS: Record<string, { host: string; port: number }> = {
 	realdebrid: { host: 'api.real-debrid.com', port: 443 },
-	torbox: { host: 'api.torbox.app', port: 443 }
+	torbox: { host: 'api.torbox.app', port: 443 },
+	debridlink: { host: 'debrid-link.com', port: 443 }
 };
 
 type StoredDebridTokenResult =

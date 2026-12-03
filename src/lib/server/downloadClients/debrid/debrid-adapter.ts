@@ -1,4 +1,4 @@
-export type DebridProvider = 'realdebrid' | 'torbox';
+export type DebridProvider = 'realdebrid' | 'torbox' | 'debridlink';
 export type DebridReadiness = 'awaiting_selection' | 'pending' | 'ready' | 'terminal';
 export type SubmissionInput =
 	{ kind: 'magnet'; magnet: string } | { kind: 'torrent'; bytes: Uint8Array; filename: string };
@@ -114,6 +114,7 @@ export function isDebridError(value: unknown): value is DebridError {
 
 const RD_BASE = 'https://api.real-debrid.com/rest/1.0';
 const TB_BASE = 'https://api.torbox.app/v1/api';
+const DL_BASE = 'https://debrid-link.com/api/v2';
 const TOKEN = Symbol('tokenLoader');
 const SHA1 = /^[a-f0-9]{40}$/i;
 const RETRIES = 3;
@@ -872,6 +873,238 @@ class TorBox extends BaseAdapter implements DebridAdapter {
 	}
 }
 
+const DL_MAX_LIST_PAGES = 20;
+const DL_AUTH_ERRORS = new Set(['badToken']);
+const DL_PERMISSION_ERRORS = new Set(['accountLocked', 'serverNotAllowed']);
+// Mirrors TorBox's TB_TERMINAL_CREATE: quota/size errors on a submission are
+// not worth retrying - they'll fail again with the same inputs.
+const DL_TERMINAL_SUBMIT_ERRORS = new Set([
+	'maxLink',
+	'maxLinkHost',
+	'maxData',
+	'maxDataHost',
+	'maxTorrent',
+	'maxTransfer',
+	'torrentTooBig',
+	'freeServerOverload',
+	'notAddTorrent'
+]);
+
+interface DlFile {
+	id: unknown;
+	name: unknown;
+	size: unknown;
+	downloadUrl: unknown;
+}
+
+interface DlTorrent {
+	id: string;
+	error?: number;
+	errorString?: string;
+	hashString?: string;
+	downloaded?: boolean;
+	downloadPercent?: number;
+	files: DlFile[];
+}
+
+class DebridLink extends BaseAdapter implements DebridAdapter {
+	readonly provider = 'debridlink' as const;
+
+	async testCredentials(): Promise<CredentialResult> {
+		const response = await this.request({
+			operation: 'testCredentials',
+			url: `${DL_BASE}/account/infos`
+		});
+		const data = record(
+			await this.envelope(response, 'testCredentials'),
+			this.provider,
+			'testCredentials'
+		);
+		if (typeof data.username !== 'string' || !data.username.trim()) {
+			return contract(this.provider, 'testCredentials', 'Account identity is missing.');
+		}
+		return {
+			valid: true,
+			accountId: data.username,
+			...(typeof data.email === 'string' && data.email ? { accountLabel: data.email } : {})
+		};
+	}
+
+	async findByInfoHash(hash: string): Promise<string | null> {
+		const wanted = infoHash(hash, this.provider);
+		for (let page = 0; page < DL_MAX_LIST_PAGES; page++) {
+			const response = await this.request({
+				operation: 'findByInfoHash',
+				url: `${DL_BASE}/seedbox/list?perPage=100&page=${page}`
+			});
+			const data = await this.envelope(response, 'findByInfoHash');
+			if (!Array.isArray(data)) {
+				return contract(this.provider, 'findByInfoHash', 'Torrent list is invalid.');
+			}
+			for (const raw of data) {
+				const item = record(raw, this.provider, 'findByInfoHash');
+				if (
+					typeof item.id !== 'string' ||
+					!item.id ||
+					typeof item.hashString !== 'string' ||
+					!SHA1.test(item.hashString)
+				) {
+					return contract(this.provider, 'findByInfoHash', 'Torrent list item is invalid.');
+				}
+				if (item.hashString.toLowerCase() === wanted) return item.id;
+			}
+			if (data.length < 100) return null;
+		}
+		return null;
+	}
+
+	// Debrid-Link's dedicated instant-availability endpoint (seedbox/cached)
+	// has been withdrawn upstream, so checkInstantFiles is intentionally left
+	// unimplemented here (it's optional on DebridAdapter) rather than calling
+	// a dead endpoint.
+
+	async submit(input: SubmissionInput): Promise<SubmissionResult> {
+		let body: BodyInit;
+		let headers: Record<string, string> | undefined;
+		if (input.kind === 'magnet') {
+			body = JSON.stringify({ url: input.magnet, async: true });
+			headers = { 'content-type': 'application/json' };
+		} else {
+			const form = new FormData();
+			form.append('file', new Blob([input.bytes as BlobPart]), input.filename);
+			form.append('async', 'true');
+			body = form;
+		}
+		const response = await this.request({
+			operation: 'submit',
+			url: `${DL_BASE}/seedbox/add`,
+			method: 'POST',
+			headers,
+			body,
+			mutation: true
+		});
+		const data = record(await this.envelope(response, 'submit'), this.provider, 'submit');
+		if (typeof data.id !== 'string' || !data.id) {
+			return contract(this.provider, 'submit', 'Item ID is missing.');
+		}
+		return { providerItemId: data.id };
+	}
+
+	async inspect(providerItemId: string): Promise<ProviderItem> {
+		const raw = await this.rawTorrent(providerItemId);
+		return this.normalize(raw);
+	}
+
+	async resolveFreshLink(providerItemId: string, providerFileId: string): Promise<EphemeralLink> {
+		const raw = await this.rawTorrent(providerItemId);
+		const file = raw.files
+			.map((candidate) => record(candidate, this.provider, 'resolveFreshLink'))
+			.find((candidate) => String(candidate.id) === providerFileId);
+		if (
+			!file ||
+			typeof file.downloadUrl !== 'string' ||
+			!file.downloadUrl ||
+			typeof file.name !== 'string' ||
+			!file.name ||
+			typeof file.size !== 'number'
+		) {
+			return contract(this.provider, 'resolveFreshLink', 'File download link is missing.');
+		}
+		return { url: file.downloadUrl, filename: file.name, sizeBytes: file.size };
+	}
+
+	async delete(providerItemId: string): Promise<DeleteResult> {
+		const response = await this.request({
+			operation: 'delete',
+			url: `${DL_BASE}/seedbox/${encodeURIComponent(providerItemId)}/remove`,
+			method: 'DELETE',
+			allow: [404]
+		});
+		if (response.status === 404) return { outcome: 'already_absent' };
+		const data = await this.envelope(response, 'delete');
+		if (!Array.isArray(data))
+			return contract(this.provider, 'delete', 'Delete response is invalid.');
+		return data.length === 0 ? { outcome: 'already_absent' } : { outcome: 'deleted' };
+	}
+
+	private async rawTorrent(providerItemId: string): Promise<DlTorrent> {
+		const response = await this.request({
+			operation: 'inspect',
+			url: `${DL_BASE}/seedbox/list?ids=${encodeURIComponent(providerItemId)}`
+		});
+		const data = await this.envelope(response, 'inspect');
+		const items = Array.isArray(data) ? data : [];
+		const raw = items.find((item) => record(item, this.provider, 'inspect').id === providerItemId);
+		const torrent = record(raw, this.provider, 'inspect');
+		if (
+			typeof torrent.id !== 'string' ||
+			torrent.id !== providerItemId ||
+			!Array.isArray(torrent.files)
+		) {
+			return contract(this.provider, 'inspect', 'Torrent metadata is invalid.');
+		}
+		return torrent as unknown as DlTorrent;
+	}
+
+	// No documented status-string enum exists for Debrid-Link torrents (the
+	// field is a bare, unlabeled int in every client reviewed). Readiness is
+	// derived instead from `downloaded`/`error`, matching how other open-source
+	// Debrid-Link clients determine state without relying on that field.
+	private normalize(raw: DlTorrent): ProviderItem {
+		const normalized = files(
+			this.provider,
+			'inspect',
+			raw.files.map((file) => {
+				const f = record(file, this.provider, 'inspect');
+				return { id: f.id, path: f.name, size: f.size };
+			})
+		);
+		const hasError = typeof raw.error === 'number' && raw.error !== 0;
+		const downloaded = raw.downloaded === true && normalized.length > 0;
+		const readiness: DebridReadiness = downloaded ? 'ready' : hasError ? 'terminal' : 'pending';
+		const progress = raw.downloadPercent;
+		return {
+			providerItemId: raw.id,
+			providerState:
+				typeof raw.errorString === 'string' && raw.errorString
+					? raw.errorString
+					: downloaded
+						? 'downloaded'
+						: 'downloading',
+			readiness,
+			files: normalized,
+			...(typeof progress === 'number' && Number.isFinite(progress)
+				? { progressPercent: progress }
+				: {}),
+			...(readiness === 'terminal' ? { terminalReason: 'Provider reported a terminal state.' } : {})
+		};
+	}
+
+	private async envelope(response: Response, operation: string): Promise<unknown> {
+		const envelope = record(await this.json(response, operation), this.provider, operation);
+		if (envelope.success === true) return envelope.value;
+		const code = typeof envelope.error === 'string' ? envelope.error : '';
+		if (DL_AUTH_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'authentication', 'Credentials were rejected.', {
+				httpStatus: response.status
+			});
+		}
+		if (DL_PERMISSION_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'permission', 'Access was denied.', {
+				httpStatus: response.status
+			});
+		}
+		if (operation === 'submit' && DL_TERMINAL_SUBMIT_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'terminal', 'Provider rejected the submission.', {
+				httpStatus: response.status
+			});
+		}
+		throw failure(this.provider, operation, 'provider_contract', 'Provider reported a failure.', {
+			httpStatus: response.status
+		});
+	}
+}
+
 export function createDebridAdapter(
 	implementation: DebridProvider,
 	capability: DebridCapability
@@ -881,5 +1114,6 @@ export function createDebridAdapter(
 	}
 	if (implementation === 'realdebrid') return new RealDebrid(capability);
 	if (implementation === 'torbox') return new TorBox(capability);
+	if (implementation === 'debridlink') return new DebridLink(capability);
 	throw new Error(`createDebridAdapter: unsupported implementation "${implementation}"`);
 }
