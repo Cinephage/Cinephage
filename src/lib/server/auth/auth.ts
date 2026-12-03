@@ -19,6 +19,7 @@ import { ensureSoleUserIsAdminRecord, getAdminCount, getUserRoleById } from './a
 import { isSetupComplete, resetSetupCompleteCache, claimFirstUserBootstrap } from './setup.js';
 import { isLocalNetworkOrigin } from '#lib/server/utils/origin.js';
 import { plexAuth } from './plex-plugin.js';
+import { oidcAuth } from './oidc-plugin.js';
 import { getTrustedProvisioningSource } from './provisioning.js';
 
 function getFirstForwardedHeaderValue(value: string | null): string | null {
@@ -244,6 +245,7 @@ export const auth = betterAuth({
 			}
 		}),
 		plexAuth(),
+		oidcAuth(),
 		sveltekitCookies(getRequestEvent) // Must be last plugin for proper cookie handling
 	],
 
@@ -299,6 +301,18 @@ export const auth = betterAuth({
 							});
 						}
 						return { data: { ...user, role: 'user' } };
+					}
+
+					// Single sign-on provisioning (admin opted in, caller presented a
+					// validated ID token). The role comes from the admin's group
+					// mapping; anything but 'admin' is a plain user.
+					if (getTrustedProvisioningSource() === 'oidc') {
+						if (!(await isSetupComplete())) {
+							throw new APIError('FORBIDDEN', {
+								message: 'User registration is disabled. Only admins can create accounts.'
+							});
+						}
+						return { data: { ...user, role: user.role === 'admin' ? 'admin' : 'user' } };
 					}
 
 					// Bootstrap: the very first account is always the admin.

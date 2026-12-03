@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { User, Lock, AlertCircle, Eye, EyeOff } from '@lucide/svelte';
+	import { untrack } from 'svelte';
+	import { User, Lock, AlertCircle, Eye, EyeOff, KeyRound } from '@lucide/svelte';
 	import { authClient } from '#lib/auth/client.js';
 	import { AUTH_BASE_PATH } from '#lib/auth/config.js';
 	import { runPlexPopupFlow, type PlexPinStart } from '#lib/auth/plex-popup.js';
@@ -16,9 +17,38 @@
 	let password = $state('');
 	let rememberMe = $state(false);
 	let isLoading = $state(false);
-	let error = $state('');
+	// The callback's ?oidc_error is read once, on arrival.
+	let error = $state(untrack(() => oidcErrorMessage(data.oidcError)));
 	let showPassword = $state(false);
 	let plexLoading = $state(false);
+
+	const oidcHref = $derived(
+		`${AUTH_BASE_PATH}/oidc/authorize?rememberMe=${rememberMe ? '1' : '0'}`
+	);
+
+	/** `?oidc_error=<code>` set by the single sign-on callback. */
+	function oidcErrorMessage(code: string | null): string {
+		switch (code) {
+			case null:
+				return '';
+			case 'no-access':
+				return m.login_oidcNoAccess();
+			case 'not-linked':
+				return m.login_oidcNotLinked();
+			case 'link-required':
+				return m.login_oidcLinkRequired();
+			case 'account-unavailable':
+				return m.login_oidcAccountUnavailable();
+			case 'banned':
+				return m.login_oidcBanned();
+			case 'expired':
+				return m.login_oidcExpired();
+			case 'denied':
+				return m.login_oidcDenied();
+			default:
+				return m.login_oidcFailed();
+		}
+	}
 
 	/** better-auth error body: { code, message }. */
 	async function authPost<T>(path: string, body: unknown): Promise<T> {
@@ -152,88 +182,105 @@
 				</div>
 			{/if}
 
-			<form
-				onsubmit={(e) => {
-					e.preventDefault();
-					handleSubmit();
-				}}
-				class="space-y-4"
-			>
-				<!-- Username -->
-				<div class="form-control">
-					<label class="label">
-						<span class="label-text flex items-center gap-2">
-							<User class="h-4 w-4" />
-							{m.login_usernameLabel()}
-						</span>
-					</label>
-					<input
-						type="text"
-						class="input-bordered input w-full"
-						placeholder={m.login_usernamePlaceholder()}
-						bind:value={username}
-						required
-						autocomplete="username"
-					/>
-				</div>
-
-				<!-- Password -->
-				<div class="form-control">
-					<label class="label">
-						<span class="label-text flex items-center gap-2">
-							<Lock class="h-4 w-4" />
-							{m.login_passwordLabel()}
-						</span>
-					</label>
-					<div class="relative">
-						<input
-							type={showPassword ? 'text' : 'password'}
-							class="input-bordered input w-full pr-12"
-							placeholder="••••••••"
-							bind:value={password}
-							required
-							autocomplete="current-password"
-						/>
-						<button
-							type="button"
-							class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
-							aria-label={showPassword ? 'Hide password' : 'Show password'}
-							aria-pressed={showPassword}
-							onclick={() => (showPassword = !showPassword)}
-						>
-							{#if showPassword}
-								<EyeOff class="h-4 w-4" />
-							{:else}
-								<Eye class="h-4 w-4" />
-							{/if}
-						</button>
-					</div>
-				</div>
-
-				<!-- Remember Me -->
-				<div class="form-control">
-					<label class="label cursor-pointer justify-start gap-2">
-						<input type="checkbox" class="checkbox checkbox-primary" bind:checked={rememberMe} />
-						<span class="label-text">{m.login_rememberMe()}</span>
-					</label>
-				</div>
-
-				<button
-					type="submit"
-					class="btn w-full btn-primary"
-					disabled={isLoading || plexLoading || !username || !password}
+			{#if data.showPasswordForm}
+				<form
+					onsubmit={(e) => {
+						e.preventDefault();
+						handleSubmit();
+					}}
+					class="space-y-4"
 				>
-					{#if isLoading}
-						<span class="loading loading-spinner">&#8203;</span>
-						{m.action_signingIn()}
-					{:else}
-						{m.action_signIn()}
-					{/if}
-				</button>
-			</form>
+					<!-- Username -->
+					<div class="form-control">
+						<label class="label">
+							<span class="label-text flex items-center gap-2">
+								<User class="h-4 w-4" />
+								{m.login_usernameLabel()}
+							</span>
+						</label>
+						<input
+							type="text"
+							class="input-bordered input w-full"
+							placeholder={m.login_usernamePlaceholder()}
+							bind:value={username}
+							required
+							autocomplete="username"
+						/>
+					</div>
+
+					<!-- Password -->
+					<div class="form-control">
+						<label class="label">
+							<span class="label-text flex items-center gap-2">
+								<Lock class="h-4 w-4" />
+								{m.login_passwordLabel()}
+							</span>
+						</label>
+						<div class="relative">
+							<input
+								type={showPassword ? 'text' : 'password'}
+								class="input-bordered input w-full pr-12"
+								placeholder="••••••••"
+								bind:value={password}
+								required
+								autocomplete="current-password"
+							/>
+							<button
+								type="button"
+								class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
+								aria-label={showPassword ? 'Hide password' : 'Show password'}
+								aria-pressed={showPassword}
+								onclick={() => (showPassword = !showPassword)}
+							>
+								{#if showPassword}
+									<EyeOff class="h-4 w-4" />
+								{:else}
+									<Eye class="h-4 w-4" />
+								{/if}
+							</button>
+						</div>
+					</div>
+
+					<!-- Remember Me -->
+					<div class="form-control">
+						<label class="label cursor-pointer justify-start gap-2">
+							<input type="checkbox" class="checkbox checkbox-primary" bind:checked={rememberMe} />
+							<span class="label-text">{m.login_rememberMe()}</span>
+						</label>
+					</div>
+
+					<button
+						type="submit"
+						class="btn w-full btn-primary"
+						disabled={isLoading || plexLoading || !username || !password}
+					>
+						{#if isLoading}
+							<span class="loading loading-spinner">&#8203;</span>
+							{m.action_signingIn()}
+						{:else}
+							{m.action_signIn()}
+						{/if}
+					</button>
+				</form>
+			{/if}
+
+			{#if data.showPasswordForm && (data.plexSignIn || data.oidc)}
+				<div class="divider text-xs text-base-content/50">{m.login_or()}</div>
+			{/if}
+
+			{#if data.oidc}
+				<a
+					href={oidcHref}
+					class="btn w-full btn-outline {data.plexSignIn ? 'mb-2' : ''}"
+					class:btn-disabled={isLoading || plexLoading}
+					data-sveltekit-reload
+				>
+					<KeyRound class="h-4 w-4" />
+					{m.login_oidcSignIn({ provider: data.oidc.buttonLabel })}
+				</a>
+			{/if}
 
 			{#if data.plexSignIn}
-				<div class="divider text-xs text-base-content/50">{m.login_or()}</div>
 				<button
 					type="button"
 					class="btn w-full border-[#e5a00d] bg-[#e5a00d] text-black hover:border-[#cc8f0b] hover:bg-[#cc8f0b]"

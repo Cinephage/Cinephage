@@ -10,7 +10,7 @@
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { UserAvatar } from '#lib/components/ui/index.js';
 	import { ModalWrapper, ModalHeader, ModalFooter } from '#lib/components/ui/modal/index.js';
-	import { MediaServerUserImportModal } from '#lib/components/users/index.js';
+	import { MediaServerUserImportModal, OidcSettingsSection } from '#lib/components/users/index.js';
 	import {
 		isHardReservedUsername,
 		USERNAME_MAX_LENGTH,
@@ -276,6 +276,8 @@
 			</label>
 		</SettingsSection>
 	{/if}
+
+	<OidcSettingsSection initial={data.oidc} />
 </SettingsPage>
 
 <!-- Create user modal -->
