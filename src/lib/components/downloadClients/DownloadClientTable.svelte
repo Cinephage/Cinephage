@@ -52,6 +52,7 @@
 				return m.common_usenet();
 			case 'realdebrid':
 			case 'torbox':
+			case 'debridlink':
 				return m.downloadClient_protocol_debrid();
 			default:
 				return m.common_torrent();
@@ -78,6 +79,8 @@
 				return m.downloadClient_realdebrid();
 			case 'torbox':
 				return m.downloadClient_torbox();
+			case 'debridlink':
+				return m.downloadClient_debridlink();
 			default:
 				return implementation;
 		}
@@ -97,7 +100,11 @@
 	}
 
 	function isDebrid(client: UnifiedClientItem): boolean {
-		return client.implementation === 'realdebrid' || client.implementation === 'torbox';
+		return (
+			client.implementation === 'realdebrid' ||
+			client.implementation === 'torbox' ||
+			client.implementation === 'debridlink'
+		);
 	}
 
 	/** Debrid clients have a fixed provider API host, no port/SSL/urlBase to compose. */

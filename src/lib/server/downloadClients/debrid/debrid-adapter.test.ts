@@ -3,6 +3,7 @@ import { createDebridAdapter, isDebridError, type RealDebridAdapter } from './de
 
 const RD_TOKEN = 'rd-secret-token';
 const TB_TOKEN = 'tb-secret-token';
+const DL_TOKEN = 'dl-secret-token';
 const json = (body: unknown, status = 200, headers?: HeadersInit) =>
 	new Response(JSON.stringify(body), {
 		status,
@@ -228,6 +229,84 @@ describe('debrid provider adapters', () => {
 		await expect(malformed.inspect('rd-1')).rejects.toSatisfy(
 			(error: unknown) => isDebridError(error) && error.kind === 'provider_contract'
 		);
+	});
+
+	it('runs the complete Debrid-Link contract and resolves links from the file listing', async () => {
+		const calls: Array<{ url: string; init?: RequestInit }> = [];
+		const envelope = (value: unknown) => json({ success: true, value });
+		const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+			const url = String(input);
+			calls.push({ url, init });
+			if (url.endsWith('/account/infos'))
+				return envelope({ username: 'user', email: 'user@test.local' });
+			if (url.endsWith('/seedbox/add'))
+				return envelope({ id: 'dl-1', hashString: 'c'.repeat(40), files: [] });
+			if (url.includes('/seedbox/list?ids='))
+				return envelope([
+					{
+						id: 'dl-1',
+						hashString: 'c'.repeat(40),
+						downloaded: true,
+						downloadPercent: 100,
+						files: [{ id: 9, name: 'Movie.mkv', size: 10, downloadUrl: 'https://cdn.test/movie' }]
+					}
+				]);
+			if (url.includes('/seedbox/list?perPage='))
+				return envelope([{ id: 'dl-1', hashString: 'c'.repeat(40) }]);
+			if (url.includes('/seedbox/dl-1/remove')) return envelope(['dl-1']);
+			return json({}, 404);
+		});
+		vi.stubGlobal('fetch', fetch);
+
+		const adapter = createDebridAdapter('debridlink', capability(DL_TOKEN));
+		await expect(adapter.testCredentials()).resolves.toMatchObject({
+			accountId: 'user',
+			accountLabel: 'user@test.local'
+		});
+		await expect(adapter.findByInfoHash('c'.repeat(40))).resolves.toBe('dl-1');
+		await expect(
+			adapter.submit({ kind: 'magnet', magnet: 'magnet:?xt=urn:btih:demo' })
+		).resolves.toEqual({ providerItemId: 'dl-1' });
+		await expect(adapter.inspect('dl-1')).resolves.toMatchObject({
+			readiness: 'ready',
+			files: [{ providerFileId: '9', name: 'Movie.mkv' }]
+		});
+		await expect(adapter.resolveFreshLink('dl-1', '9')).resolves.toEqual({
+			url: 'https://cdn.test/movie',
+			filename: 'Movie.mkv',
+			sizeBytes: 10
+		});
+		expect(adapter.checkInstantFiles).toBeUndefined();
+		await expect(adapter.delete('dl-1')).resolves.toEqual({ outcome: 'deleted' });
+		expect(
+			calls.every(
+				(call) => new Headers(call.init?.headers).get('authorization') === `Bearer ${DL_TOKEN}`
+			)
+		).toBe(true);
+		expect(
+			JSON.parse(calls.find((call) => call.url.endsWith('/seedbox/add'))!.init!.body as string)
+		).toEqual({ url: 'magnet:?xt=urn:btih:demo', async: true });
+		expect(JSON.stringify(adapter)).not.toContain(DL_TOKEN);
+	});
+
+	it('normalizes Debrid-Link authentication/terminal errors and an empty delete as already_absent', async () => {
+		const responses = [
+			json({ success: false, error: 'badToken' }, 200),
+			json({ success: false, error: 'maxTorrent' }, 200),
+			json({ success: true, value: [] }, 200)
+		];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => responses.shift()!)
+		);
+		const adapter = createDebridAdapter('debridlink', capability(DL_TOKEN));
+		await expect(adapter.testCredentials()).rejects.toSatisfy(
+			(error: unknown) => isDebridError(error) && error.kind === 'authentication'
+		);
+		await expect(
+			adapter.submit({ kind: 'magnet', magnet: 'magnet:?xt=urn:btih:demo' })
+		).rejects.toSatisfy((error: unknown) => isDebridError(error) && error.kind === 'terminal');
+		await expect(adapter.delete('dl-1')).resolves.toEqual({ outcome: 'already_absent' });
 	});
 
 	it('normalizes authentication and TorBox terminal/delete outcomes', async () => {

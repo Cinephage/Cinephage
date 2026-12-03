@@ -940,6 +940,7 @@
 	"downloadClient_aria2": "aria2",
 	"downloadClient_contentTypesHelp": "Only use this client for the selected content types. Handy when routing Movies and TV to different debrid providers.",
 	"downloadClient_debridPriorityLabel": "Provider Priority",
+	"downloadClient_debridlink": "Debrid-Link",
 	"downloadClient_deluge": "Deluge",
 	"downloadClient_desc_nntp": "Direct Usenet server connection for NZB streaming",
 	"downloadClient_desc_qbittorrent": "Popular open-source BitTorrent client with web interface",
