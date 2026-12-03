@@ -9,7 +9,7 @@
  * into a queue, so throughput would fall while latency fell.
  *
  * Everything here degrades. No python, an unimportable binary, a child that
- * dies mid-request — the caller gets `unavailable` or `error` and `ytdlp.ts`
+ * dies mid-request - the caller gets `unavailable` or `error` and `ytdlp.ts`
  * keeps its original spawn-per-track path.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';

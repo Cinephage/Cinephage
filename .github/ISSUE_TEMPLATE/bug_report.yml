@@ -137,7 +137,7 @@ body:
       value: |
         ### How to get logs
 
-        **Easiest way:** use the built-in bug reporter — the bug icon in the sidebar, "Report this problem" on an error page, or Settings > Monitoring > Report a Bug. It assembles your description, version info, the Error ID, and relevant redacted logs into one block you can paste below.
+        **Easiest way:** use the built-in bug reporter - the bug icon in the sidebar, "Report this problem" on an error page, or Settings > Monitoring > Report a Bug. It assembles your description, version info, the Error ID, and relevant redacted logs into one block you can paste below.
 
         **Log sources:**
         - Docker: `docker logs cinephage --tail 200 2>&1`

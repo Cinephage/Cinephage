@@ -3,12 +3,12 @@ import type { MigrationDefinition } from '../migration-helpers.js';
 /**
  * Version 180: music library.
  *
- * Adds the music media kind — `media_items` (the shared identity row the
+ * Adds the music media kind - `media_items` (the shared identity row the
  * non-video kinds hang off), `artists`, `albums`, `tracks` and `track_files`.
  *
  * Additive on purpose: no existing table is rebuilt and no existing column is
  * changed, so this lands on a populated database without touching a row. The
- * `libraries.media_type` CHECK still says ('movie','tv') — widening it is a
+ * `libraries.media_type` CHECK still says ('movie','tv') - widening it is a
  * table rebuild and lands separately, once a music library has to exist.
  *
  * Every statement is idempotent because a fresh database replays every

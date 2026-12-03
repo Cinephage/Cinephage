@@ -23,7 +23,7 @@ function indexNames(sqlite: Database.Database, table: string): string[] {
 	).map((row) => row.name);
 }
 
-describe('migration v181 — widen media_type CHECKs for music', () => {
+describe('migration v181 - widen media_type CHECKs for music', () => {
 	it('preserves rows, columns and indexes while adding music to the CHECK', () => {
 		const sqlite = new Database(':memory:');
 		// The initial shape, plus a column a later migration would have ALTERed in.
@@ -106,7 +106,7 @@ describe('migration v181 — widen media_type CHECKs for music', () => {
 		sqlite.close();
 	});
 
-	it('is idempotent — a second run changes nothing', () => {
+	it('is idempotent - a second run changes nothing', () => {
 		const sqlite = new Database(':memory:');
 		sqlite
 			.prepare(

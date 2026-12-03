@@ -701,8 +701,8 @@ export class MediaBrowserClient {
 	}
 
 	/**
-	 * Rewrite an item's editable metadata. The body replaces the editable set —
-	 * a field left out is cleared — so callers send every field they want kept.
+	 * Rewrite an item's editable metadata. The body replaces the editable set -
+	 * a field left out is cleared - so callers send every field they want kept.
 	 */
 	async updateLibraryItem(itemId: string, body: Record<string, unknown>): Promise<boolean> {
 		if (this.serverType === 'plex') return false;

@@ -7,7 +7,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * music grab path did not consult the blocklist at all. Album identity lets a
  * bad release be remembered per album and skipped on the next search.
  *
- * Additive ALTER — no table rebuild.
+ * Additive ALTER - no table rebuild.
  */
 export const migration_v191: MigrationDefinition = {
 	version: 191,

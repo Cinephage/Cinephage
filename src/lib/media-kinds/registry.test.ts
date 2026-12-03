@@ -9,7 +9,7 @@ import {
 } from './registry.js';
 
 describe('media-kind registry', () => {
-	it('pins the kind set — a new kind is a deliberate registry entry', () => {
+	it('pins the kind set - a new kind is a deliberate registry entry', () => {
 		expect([...MEDIA_KINDS.keys()]).toEqual(['movie', 'tv', 'music']);
 		expect(MEDIA_KIND_IDS).toEqual(['movie', 'tv', 'music']);
 	});
@@ -37,7 +37,7 @@ describe('media-kind registry', () => {
 		expect(rootFolderMediaTypeSchema.safeParse('book').success).toBe(false);
 	});
 
-	it('Discover serves exactly the catalog-backed kinds — music joins with its catalog source', () => {
+	it('Discover serves exactly the catalog-backed kinds - music joins with its catalog source', () => {
 		expect(DISCOVER_KIND_IDS).toEqual(['movie', 'tv']);
 	});
 });

@@ -50,7 +50,7 @@
 
 	let { data }: { data: PageData } = $props();
 
-	// Episodes carry no time of their own — the schedule lives on the series.
+	// Episodes carry no time of their own - the schedule lives on the series.
 	// Publish it once here so the accordion rows can read it without
 	// threading two more props through every layer.
 	setContext('series-air-schedule', {

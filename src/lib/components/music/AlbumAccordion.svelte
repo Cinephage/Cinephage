@@ -93,7 +93,7 @@
 					/>
 				</button>
 
-				<!-- Row actions: monitor, search, more — the season row's set. -->
+				<!-- Row actions: monitor, search, more - the season row's set. -->
 				{#if onMonitorToggle}
 					<button
 						class="btn btn-ghost btn-xs {album.monitored ? 'text-success' : 'text-base-content/40'}"

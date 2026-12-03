@@ -587,7 +587,7 @@
 		await refreshAfterChange();
 	}
 
-	/** Song rows search their album — the unit acquisition actually acts on. */
+	/** Song rows search their album - the unit acquisition actually acts on. */
 	const busySongIds = new SvelteSet<string>();
 	let songSearch = $state<{
 		track: { id: string; title: string };
@@ -752,7 +752,7 @@
 	/**
 	 * The library's own "search missing": every monitored album with no file,
 	 * whatever the shelf currently shows. This is the music counterpart of the
-	 * series page's missing-episode search — the thing the library had no button
+	 * series page's missing-episode search - the thing the library had no button
 	 * for at all.
 	 */
 	async function searchMissingAlbums() {

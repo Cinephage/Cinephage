@@ -1,5 +1,5 @@
 /**
- * Message rendering — the one place that decides what a notification says.
+ * Message rendering - the one place that decides what a notification says.
  *
  * Providers are transport only, so all wording, field selection and colour
  * live here: a new event adds one case, a new provider adds none. Bodies are

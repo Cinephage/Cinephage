@@ -3,7 +3,7 @@
  *
  * Extracted from the artist sweep so the album row, the album page and a
  * discography search all apply the same guard. Album search ranks by artist,
- * so a blind "best release" takes whatever else that artist released — the
+ * so a blind "best release" takes whatever else that artist released - the
  * function refuses any release whose title does not carry the album's title
  * tokens. Interactive search may still list those rows; automation may not.
  */
@@ -28,7 +28,7 @@ export interface AlbumAutoSearchResult {
 	errorKind?: 'no-results' | 'error';
 }
 
-/** Letters and digits only, lowercased — release titles are punctuation soup. */
+/** Letters and digits only, lowercased - release titles are punctuation soup. */
 function normalize(text: string): string {
 	return text
 		.toLowerCase()
@@ -107,7 +107,7 @@ export async function autoSearchAlbum(
  *
  * A discography add writes up to 25 albums per call and must not hold the
  * request open while indexers answer, so callers fire this and forget. One
- * album's failure is logged and the batch continues — a dead indexer should
+ * album's failure is logged and the batch continues - a dead indexer should
  * not leave the rest of a discography unsearched.
  */
 export async function searchAddedAlbums(

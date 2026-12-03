@@ -1,5 +1,5 @@
 /**
- * Deep links — the one place that turns an entity into an absolute app URL.
+ * Deep links - the one place that turns an entity into an absolute app URL.
  *
  * Notifications are useless without a way back into the app, and a link is
  * only worth sending when the instance knows its own public address (the

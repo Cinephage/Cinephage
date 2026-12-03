@@ -4,7 +4,7 @@
  * The registry owns the vocabulary; this module owns the translated strings and
  * the icon/tone each kind renders with. Every map is a `Record<KindId, …>`, so
  * adding a kind to the registry fails the type check here until it is given a
- * label, an icon and a colour — the point of the registry is that no surface
+ * label, an icon and a colour - the point of the registry is that no surface
  * keeps its own `'movie' | 'tv'` list.
  */
 import { Disc3, Film, Tv } from '@lucide/svelte';

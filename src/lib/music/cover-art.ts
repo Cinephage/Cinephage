@@ -37,12 +37,12 @@ function coverUrl(kind: CoverKind, mbid: string, size: CoverSize): string {
 	return `/api/music/cover/${kind}/${encodeURIComponent(mbid)}/${size}`;
 }
 
-/** Artwork for a release group — the album identity shown before an import. */
+/** Artwork for a release group - the album identity shown before an import. */
 export function releaseGroupCoverUrl(mbid: string, size: CoverSize = 250): string {
 	return coverUrl('release-group', mbid, size);
 }
 
-/** Artwork for one release — what a library album stores as its edition. */
+/** Artwork for one release - what a library album stores as its edition. */
 export function releaseCoverUrl(mbid: string, size: CoverSize = 500): string {
 	return coverUrl('release', mbid, size);
 }

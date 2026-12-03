@@ -12,7 +12,7 @@ const createSchema = z.object({
 });
 
 /**
- * POST /api/music/playlists/jobs — read a pasted playlist and resolve it.
+ * POST /api/music/playlists/jobs - read a pasted playlist and resolve it.
  *
  * The response is the job, not the albums: fetching a playlist and resolving it
  * against MusicBrainz takes minutes and the browser polls `…/jobs/[id]`. A URL
@@ -44,7 +44,7 @@ export const POST: RequestHandler = async (event) => {
 };
 
 /**
- * GET /api/music/playlists/jobs — the recent imports.
+ * GET /api/music/playlists/jobs - the recent imports.
  *
  * A person with a lot of music starts an import and comes back: this is the
  * list they come back to, with each job's phase and outcome.

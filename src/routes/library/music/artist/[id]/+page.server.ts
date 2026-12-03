@@ -9,7 +9,7 @@ import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
 /**
  * One artist's shelf: the artist row, its albums and the songs inside them.
  *
- * The artist is a library entity here, not a MusicBrainz lookup — this page is
+ * The artist is a library entity here, not a MusicBrainz lookup - this page is
  * reached from the library grid, and a slow upstream must never stand between
  * the owner and their own records. Albums carry their tracklists so the page
  * can expand one in place, the way a series page expands a season.

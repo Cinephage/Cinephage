@@ -5,8 +5,8 @@ import { albums, artists, libraries, trackFiles } from '#lib/server/db/schema.js
 /**
  * The query vocabulary shared by the music library's lists.
  *
- * Albums, artists and the Songs tab all narrow by the same filters — a search
- * needle, file state, monitoring, library and the effective quality profile —
+ * Albums, artists and the Songs tab all narrow by the same filters - a search
+ * needle, file state, monitoring, library and the effective quality profile -
  * so the WHERE/ORDER rules live here once. The services own their SELECT shapes;
  * this module owns what "missing", "downloaded" and "this profile" mean in SQL.
  */
@@ -87,7 +87,7 @@ export function albumFilter(
 
 /**
  * WHERE for the artist list. Library and profile both scope through an album, so
- * an artist appears when it owns at least one album that matches — the rule the
+ * an artist appears when it owns at least one album that matches - the rule the
  * browser applied before the list moved into SQL.
  */
 export function artistFilter(

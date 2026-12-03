@@ -111,7 +111,7 @@
 
 	/**
 	 * A Deezer page carries no MusicBrainz id, and adding is the one action that
-	 * needs it. Resolve here, behind the spinner — never in the page load, which
+	 * needs it. Resolve here, behind the spinner - never in the page load, which
 	 * is what made every click wait on the rate gate.
 	 */
 	async function resolveMbid(): Promise<string | null> {

@@ -2,7 +2,7 @@
  * Which MusicBrainz release group a folder is.
  *
  * Kept away from the scanner so the rule can be tested without a database, a
- * filesystem or the MusicBrainz client — and so there is one answer to "is this
+ * filesystem or the MusicBrainz client - and so there is one answer to "is this
  * folder that album?" rather than a scoring heuristic that drifts per call site.
  */
 

@@ -99,7 +99,7 @@ export interface AlbumSummary {
 	title: string;
 	artistId: string;
 	artistName: string;
-	/** The artist's MusicBrainz id — links every album surface to the artist page. */
+	/** The artist's MusicBrainz id - links every album surface to the artist page. */
 	artistMbid: string | null;
 	year: number | null;
 	trackCount: number | null;
@@ -231,7 +231,7 @@ export class MusicAlbumService {
 	/**
 	 * Insert the artist the release group names, or reuse the row already holding
 	 * that MusicBrainz id. Artists are only created as a side effect of adding an
-	 * album — there is no standalone artist import yet.
+	 * album - there is no standalone artist import yet.
 	 */
 	private ensureArtist(artist: MusicArtistRef, libraryId?: string | null): string {
 		const existing = db
@@ -397,7 +397,7 @@ export class MusicAlbumService {
 	 * Store an album the catalog knows and MusicBrainz does not.
 	 *
 	 * The library's identity is the release-group mbid, which meant an album
-	 * with no release group could not exist here at all — so a playlist of
+	 * with no release group could not exist here at all - so a playlist of
 	 * underground or brand-new music came back "could not be matched" while the
 	 * catalog held the album, its tracklist and its date. The row is stored with
 	 * `mbid` null and the catalog's id in `media_items.provider_refs`, and it is
@@ -550,7 +550,7 @@ export class MusicAlbumService {
 	 * albums and EPs only, no singles by default (an artist can have dozens, and
 	 * each is a separate grab), and compilations/live/remix/secondary-type
 	 * releases skipped unless asked for. Mixtape/Street is *not* excluded by
-	 * default — for hip-hop it is the main body of work.
+	 * default - for hip-hop it is the main body of work.
 	 */
 	filterReleaseGroups(
 		releaseGroups: MusicReleaseGroup[],
@@ -620,7 +620,7 @@ export class MusicAlbumService {
 	}
 
 	/**
-	 * The album's quality ladder. `null` is a real value — "use the default" —
+	 * The album's quality ladder. `null` is a real value - "use the default" -
 	 * and an unknown id is rejected instead of being stored and silently
 	 * ignored at search time.
 	 */
@@ -640,7 +640,7 @@ export class MusicAlbumService {
 	/**
 	 * Edit the metadata a person can actually know better than MusicBrainz:
 	 * the release title and its edition facts. Identifiers (MBIDs) are not here
-	 * — changing those is a re-match, not an edit.
+	 * - changing those is a re-match, not an edit.
 	 */
 	updateMetadata(albumId: string, patch: AlbumMetadataUpdate): boolean {
 		const values: Partial<typeof albums.$inferInsert> = {};
@@ -692,7 +692,7 @@ export class MusicAlbumService {
 	/**
 	 * Point the album at a different release group. The row and its files stay;
 	 * the new group's identity and its primary edition's tracklist replace the
-	 * old facts. The group must belong to this album's artist — moving an album
+	 * old facts. The group must belong to this album's artist - moving an album
 	 * between artists is an add, not a re-match.
 	 */
 	async rematchAlbum(albumId: string, releaseGroupMbid: string): Promise<AlbumDetail> {
@@ -877,7 +877,7 @@ export class MusicAlbumService {
 
 	/**
 	 * Remove an album and its tracklist. The `media_items` identity row is
-	 * deleted with it — that row exists only to carry this album's cross-cutting
+	 * deleted with it - that row exists only to carry this album's cross-cutting
 	 * links, and leaving it behind would strand them on a subject that no longer
 	 * exists. Files on disk are never touched: this is a catalogue write, and
 	 * the movie/series delete paths behave the same way.

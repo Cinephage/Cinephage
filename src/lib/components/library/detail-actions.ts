@@ -3,7 +3,7 @@
  *
  * Movie, series, album and artist pages all present the same two bars: a row
  * above the hero, and a fixed bar on phones. Both are rendered by one pair of
- * components from this list — a page describes what it can do, never how the
+ * components from this list - a page describes what it can do, never how the
  * bar looks.
  */
 

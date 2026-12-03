@@ -1,5 +1,5 @@
 /**
- * Agent registry — the single composition point for providers.
+ * Agent registry - the single composition point for providers.
  *
  * Adding a provider is one module plus one entry in this map. Nothing else
  * in the codebase (delivery, API, UI) branches on provider id, so a new

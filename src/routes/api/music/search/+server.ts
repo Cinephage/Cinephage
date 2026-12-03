@@ -7,7 +7,7 @@ const logger = createChildLogger({ module: 'MusicSearchApi', logDomain: 'system'
 
 /**
  * MusicBrainz is gated at 1.2 s per request, and the same album is resolved
- * repeatedly — a chart card click, then its add, then the next open. Ten
+ * repeatedly - a chart card click, then its add, then the next open. Ten
  * minutes of memo keeps those off the gate without hiding real edits: the
  * resolver only looks up an id.
  */
@@ -52,7 +52,7 @@ function readKind(raw: string | null): SearchKind {
  *            the artist *credit*, so a feature is found as well as an own track)
  *
  * A song hit carries the release group it appeared on, because a song is never
- * importable by itself — the album is what gets stored.
+ * importable by itself - the album is what gets stored.
  */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);

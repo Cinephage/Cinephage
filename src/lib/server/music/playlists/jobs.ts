@@ -1,7 +1,7 @@
 /**
  * Playlist import jobs.
  *
- * A paste is three slow things in a row — fetch the playlist, resolve it
+ * A paste is three slow things in a row - fetch the playlist, resolve it
  * against MusicBrainz (one gated request per album/song), then add each album
  * (one gated request, plus an expansion for a discography). A real library is
  * minutes of that, and the person starts it and leaves, so the job is a row in
@@ -299,7 +299,7 @@ export function getPlaylistJob(id: string): PlaylistJob | null {
 	return job;
 }
 
-/** Recent imports, newest first — what the modal's "recent" list shows. */
+/** Recent imports, newest first - what the modal's "recent" list shows. */
 export function listPlaylistJobs(limit = 12): PlaylistJob[] {
 	const rows = db
 		.select({ id: musicImportJobs.id })
@@ -562,7 +562,7 @@ async function artistGroups(
  * Albums where the artist is a guest, not the album artist.
  *
  * MusicBrainz has no "guest appearances" browse: the recording search keyed by
- * artist id is the way in — every recording they are credited on, from which
+ * artist id is the way in - every recording they are credited on, from which
  * the albums that belong to someone else are what "with featuring" means.
  * Only the first release each recording names is visible here, so this is a
  * good approximation, not a discography.
@@ -803,7 +803,7 @@ async function runImport(job: PlaylistJob, rowIds: string[], options: JobRecipe)
 
 /**
  * Import the chosen rows of a resolved job. Rows are addressed by release-group
- * mbid, which the server re-fetches before writing — the client never supplies
+ * mbid, which the server re-fetches before writing - the client never supplies
  * album metadata, only which rows it selected.
  */
 export function startImportJob(

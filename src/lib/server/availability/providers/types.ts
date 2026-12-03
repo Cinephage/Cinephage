@@ -33,7 +33,7 @@ export interface ReleaseProviderRegistry {
 
 /**
  * Providers are resolved per call (not cached in a singleton) so a settings
- * change takes effect immediately — the same convention as
+ * change takes effect immediately - the same convention as
  * `metadata/provider-registry.ts`.
  */
 export async function buildReleaseProviderRegistry(): Promise<ReleaseProviderRegistry> {

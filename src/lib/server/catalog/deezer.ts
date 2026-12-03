@@ -2,7 +2,7 @@
  * The music catalog source: Deezer charts, one page at a time.
  *
  * Deezer guides ~50 requests per 5 s; the client in `deezerApi.ts` caches a
- * chart for an hour, so Discover holds at most a page of chart rows — the
+ * chart for an hour, so Discover holds at most a page of chart rows - the
  * standing rule for a source whose ToS cannot be verified: TTL-cached
  * enrichment, never a mirrored catalog.
  */
@@ -42,7 +42,7 @@ export function musicLegacyRows(items: CatalogItem[]): Record<string, unknown>[]
 	}));
 }
 
-/** One chart album as a catalog item — shared by the grid and the landing shelves. */
+/** One chart album as a catalog item - shared by the grid and the landing shelves. */
 export function chartAlbumItem(album: DeezerAlbum): CatalogItem {
 	return {
 		kind: 'music',

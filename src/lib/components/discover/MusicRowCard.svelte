@@ -22,12 +22,12 @@
 	const done = $derived(addState === 'added' || addState === 'exists');
 	const isArtist = $derived(item.musicKind === 'artist');
 	const isSong = $derived(item.musicKind === 'song');
-	/** A song opens and adds its album — that is the unit acquisition acts on. */
+	/** A song opens and adds its album - that is the unit acquisition acts on. */
 	const albumLabel = $derived(isSong ? (item.album_title ?? item.title ?? '') : title);
 
 	// A row links to the page its provider can render: a MusicBrainz id opens the
 	// canonical page, a Deezer row opens the provider-backed one. There is no
-	// resolver hop any more — that used to cost a rate-gated lookup per click
+	// resolver hop any more - that used to cost a rate-gated lookup per click
 	// before anything painted (2.8 s for an album, 3.4 s for an artist).
 	const target = $derived.by(() => {
 		if (item.mbid) {
@@ -42,7 +42,7 @@
 		return null;
 	});
 
-	/** The same tile the library uses — music's grid is a grid, not a row list. */
+	/** The same tile the library uses - music's grid is a grid, not a row list. */
 	const href = $derived(target ?? '/discover?type=music');
 
 	const view = $derived(
@@ -86,7 +86,7 @@
 
 	async function resolveTarget(): Promise<string | null> {
 		// An artist row resolves as an artist; albums and songs resolve through
-		// the album — a song's own title is not a release group.
+		// the album - a song's own title is not a release group.
 		const params = isArtist
 			? new SvelteURLSearchParams({ type: 'artist', q: title })
 			: new SvelteURLSearchParams({ type: 'album' });

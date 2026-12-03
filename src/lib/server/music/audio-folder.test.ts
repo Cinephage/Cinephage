@@ -30,7 +30,7 @@ function audioFile(
 
 describe('normalizeMusicName', () => {
 	it('ignores case, accents and punctuation', () => {
-		expect(normalizeMusicName('Björk — Homogénic (Live!)')).toBe('bjork homogenic live');
+		expect(normalizeMusicName('Björk - Homogénic (Live!)')).toBe('bjork homogenic live');
 	});
 
 	it('returns an empty key for nothing usable', () => {

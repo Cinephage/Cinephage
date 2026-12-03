@@ -5,8 +5,8 @@ import type { AvailabilityLevel } from '#lib/server/availability/types.js';
  * Dashboard availability for movies that are missing a file.
  *
  * Reads release events in one bulk query per page. This used to fan out to
- * TMDB with an unbounded `Promise.all` on every dashboard render — one request
- * per current-year movie — and then re-derive the level locally.
+ * TMDB with an unbounded `Promise.all` on every dashboard render - one request
+ * per current-year movie - and then re-derive the level locally.
  */
 
 export interface MovieAvailabilityRow {

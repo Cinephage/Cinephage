@@ -64,8 +64,8 @@ interface AlbumRow {
  * Writing the media-server side of a stream-backed album.
  *
  * Cinephage does not play anything. For an album it cannot own, it writes one
- * `.strm` shortcut per track — the same contract the movie streamer profile
- * already uses — and tells the media servers the folder changed. Jellyfin 12.4
+ * `.strm` shortcut per track - the same contract the movie streamer profile
+ * already uses - and tells the media servers the folder changed. Jellyfin 12.4
  * indexes these as tracks but only plays them with an audio-shortcut plugin;
  * Emby resolves audio `.strm` natively. Either way the file the server plays is
  * Cinephage's track endpoint, which resolves the source on demand.

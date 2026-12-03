@@ -2,7 +2,7 @@
  * "Aired" is one rule: an episode with a non-empty air date on or before today.
  *
  * Search, monitoring and the calendar all need it, and each had grown its own
- * copy of the comparison. The copies drift — one compares a Date, another a
+ * copy of the comparison. The copies drift - one compares a Date, another a
  * string, another filters in SQL. This module is the single definition, plus
  * the two season queries built on it.
  */

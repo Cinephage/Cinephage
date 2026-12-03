@@ -1,5 +1,5 @@
 /**
- * Delivery — fan-out of one app event to every subscribed agent.
+ * Delivery - fan-out of one app event to every subscribed agent.
  *
  * Guarantees: publishing never throws into the caller (an import or a grab
  * must not fail because Telegram is down), one agent's failure never stops

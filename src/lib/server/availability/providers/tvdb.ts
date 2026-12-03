@@ -42,7 +42,7 @@ async function readSetting(key: string): Promise<string | null> {
  *
  * Deliberately narrow: the only thing Cinephage needs from TVDB is the broadcast
  * schedule, because TMDB has no air time. Identity, overviews and release
- * windows stay TMDB's job — see `providers/tmdb.ts`.
+ * windows stay TMDB's job - see `providers/tmdb.ts`.
  */
 export class TvdbClient {
 	private token: string | null = null;

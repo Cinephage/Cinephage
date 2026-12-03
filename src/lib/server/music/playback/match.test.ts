@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { normalizeTitle, pickBestCandidate, type YoutubeCandidate } from './match.js';
 
-/** Titles measured from a live `ytsearch5:` for Aphex Twin — Avril 14th. */
+/** Titles measured from a live `ytsearch5:` for Aphex Twin - Avril 14th. */
 const avrilCandidates: YoutubeCandidate[] = [
 	{ id: 'uxTdTaNIUxo', title: 'Avril 14th', duration: 126, channel: 'Aphex Twin' },
 	{ id: 'MBFXJw7n-fU', title: 'Aphex Twin - Avril 14th', duration: 122, channel: 'ypeke' },

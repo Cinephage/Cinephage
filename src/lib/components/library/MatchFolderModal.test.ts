@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The folder dialog's search must pause once a match is picked (the panel owns
- * the screen) and resume when the user goes back — the guard that made its copy
+ * the screen) and resume when the user goes back - the guard that made its copy
  * of the search different from the other three.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';

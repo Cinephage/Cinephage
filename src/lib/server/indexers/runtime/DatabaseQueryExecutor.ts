@@ -176,7 +176,7 @@ export class DatabaseQueryExecutor {
 	 * Execute the default music query.
 	 *
 	 * An album is the unit that searches and grabs, exactly like a movie, so a
-	 * hit is one album — not one track. Playback resolves the tracks lazily;
+	 * hit is one album - not one track. Playback resolves the tracks lazily;
 	 * generating a release per track would turn a twelve-song album into twelve
 	 * "downloads" the queue cannot model.
 	 *

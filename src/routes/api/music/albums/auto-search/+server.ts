@@ -14,7 +14,7 @@ const schema = z.object({
 });
 
 /**
- * POST /api/music/albums/auto-search — grab the best release for each album.
+ * POST /api/music/albums/auto-search - grab the best release for each album.
  *
  * This is the bulk form of the album row's "Grab best": the same guard
  * (`autoSearchAlbum` refuses a release that does not carry the album's title),

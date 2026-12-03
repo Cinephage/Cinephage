@@ -111,7 +111,7 @@ describe('fillMissingAlbums', () => {
 				album: { title: 'One More Time' }
 			}
 		]);
-		// The bracketed tail is a version tag, so this is the same work — but a
+		// The bracketed tail is a version tag, so this is the same work - but a
 		// genuinely different title must not be taken.
 		const result = await fillMissingAlbums([track({ title: 'Around the World' })], api);
 		expect(result.filled).toBe(0);

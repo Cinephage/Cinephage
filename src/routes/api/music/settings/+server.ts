@@ -9,7 +9,7 @@ const patchSchema = z.object({
 	defaultProfileId: z.string().min(1)
 });
 
-/** GET /api/music/settings — which music profile unassigned items inherit. */
+/** GET /api/music/settings - which music profile unassigned items inherit. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
@@ -27,7 +27,7 @@ export const GET: RequestHandler = async (event) => {
 	});
 };
 
-/** PATCH /api/music/settings — set the default music profile. */
+/** PATCH /api/music/settings - set the default music profile. */
 export const PATCH: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

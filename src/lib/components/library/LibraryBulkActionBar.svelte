@@ -14,7 +14,7 @@
 		onChangeQuality?: () => void;
 		/**
 		 * Bulk acquisition: grab the best release for each selected album. Only the
-		 * music list wires it — a movie or episode row is grabbed one at a time.
+		 * music list wires it - a movie or episode row is grabbed one at a time.
 		 */
 		onGrab?: () => void;
 		/** Optional bulk language profile action. */

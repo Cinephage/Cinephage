@@ -6,7 +6,7 @@ import { NotFoundError } from '#lib/errors/index.js';
 /**
  * POST /api/notifications/deliveries/[id]/retry
  * Re-sends one logged attempt with the message that was stored with it.
- * A failed send is a 200 with `{ ok: false }` — the retry itself succeeded.
+ * A failed send is a 200 with `{ ok: false }` - the retry itself succeeded.
  */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);

@@ -7,7 +7,7 @@ ship through.
 
 Today it handles music shortcuts: when a music item's file is a `.strm`, it
 reads the URL and serves the stream through Jellyfin (`IsRemote = false`), so the
-stream URL — including Cinephage's API key — never reaches the client. Local
+stream URL - including Cinephage's API key - never reaches the client. Local
 paths inside a `.strm` are refused, matching Jellyfin's own rule for video
 shortcuts. It also uses the `cp_*` hints in the shortcut to give the first play a
 duration, container and codec, so seeking works without waiting for a probe.
@@ -36,7 +36,7 @@ The Docker image builds the same package in its `jellyfin-plugin` stage.
 ## How it reaches a Jellyfin server
 
 Cinephage registers itself as a plugin repository on the configured Jellyfin
-server and asks Jellyfin to install the package — the same flow as Jellyfin's
+server and asks Jellyfin to install the package - the same flow as Jellyfin's
 own plugin catalogue. The user clicks **Install Cinephage plugin** on
 Settings → Integrations → Media Servers; see
 `src/lib/server/notifications/mediabrowser/cinephagePlugin.ts`.

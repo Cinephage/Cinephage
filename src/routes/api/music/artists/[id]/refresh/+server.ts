@@ -6,7 +6,7 @@ import { musicArtistService } from '#lib/server/music/MusicArtistService.js';
 
 const logger = createChildLogger({ module: 'MusicArtistRefreshApi', logDomain: 'system' });
 
-/** POST /api/music/artists/[id]/refresh — re-read the artist from MusicBrainz. */
+/** POST /api/music/artists/[id]/refresh - re-read the artist from MusicBrainz. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

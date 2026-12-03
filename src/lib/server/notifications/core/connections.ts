@@ -1,5 +1,5 @@
 /**
- * Connection store — the admin-configured agents.
+ * Connection store - the admin-configured agents.
  *
  * Responsibilities kept here (and nowhere else): persistence, encryption of
  * the provider config at rest, redaction for the API, and the rule that a
@@ -49,7 +49,7 @@ export interface NotificationConnectionPublic {
 }
 
 export interface NotificationConnectionRecord extends NotificationConnectionPublic {
-	/** Decrypted config, including secrets — server-side use only. */
+	/** Decrypted config, including secrets - server-side use only. */
 	config: AgentConfig;
 }
 
@@ -146,7 +146,7 @@ function missingRequiredFields(providerId: string, config: AgentConfig): string[
 
 /**
  * Field-shape validation. Only the rules a transport actually depends on live
- * here — a URL that can never resolve is worth refusing at save time instead
+ * here - a URL that can never resolve is worth refusing at save time instead
  * of discovering it as a failed delivery at 3am.
  */
 function invalidFieldErrors(providerId: string, config: AgentConfig): string[] {
@@ -405,7 +405,7 @@ export async function listRecentDeliveries(
 	return rows.map((row) => ({ ...row, message: parseMessage(row.message) }));
 }
 
-/** One logged attempt, resolved to its connection — the retry entry point. */
+/** One logged attempt, resolved to its connection - the retry entry point. */
 export async function getDelivery(id: string): Promise<NotificationDeliveryRecord | null> {
 	const [row] = await db
 		.select(DELIVERY_SELECTION)

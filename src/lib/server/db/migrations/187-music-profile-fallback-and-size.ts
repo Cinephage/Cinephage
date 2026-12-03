@@ -4,7 +4,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * Version 187: a music profile owns its fallback switch and size bounds.
  *
  * 186 reused `upgrades_allowed` for "fall back to a lower rung", which is a
- * different question from video's "replace this file with a better one" — the
+ * different question from video's "replace this file with a better one" - the
  * editor wrote one meaning into a column the video side reads with the other.
  * The switch gets its own column, backfilled from the old value so nothing a
  * person already chose changes. Size bounds are MB of audio, not the movie/

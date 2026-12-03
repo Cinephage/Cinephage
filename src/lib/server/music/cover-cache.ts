@@ -4,12 +4,12 @@
  * The Cover Art Archive serves its front images through two redirects to an
  * archive.org download node. Measured from this LAN: 1.5–4.1 s per image, and
  * the archive sends no cache headers on the redirects, so a 60-tile grid asked
- * for 60 of those on every render. The browser's own cache could not help —
+ * for 60 of those on every render. The browser's own cache could not help -
  * the redirect had to be walked again before the cached file could be used.
  *
  * This module is the one place that walks the chain: it stores the bytes under
  * DATA_DIR and every later request is a file read. The archive is also told
- * "no" politely — misses are cached for a week, and at most MAX_CONCURRENT_
+ * "no" politely - misses are cached for a week, and at most MAX_CONCURRENT_
  * FETCHES requests are in flight at once, so a page of uncached covers cannot
  * turn into a burst against archive.org.
  */

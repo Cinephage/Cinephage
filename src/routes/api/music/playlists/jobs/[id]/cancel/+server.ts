@@ -3,7 +3,7 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { cancelPlaylistJob } from '#lib/server/music/playlists/jobs.js';
 
 /**
- * POST /api/music/playlists/jobs/[id]/cancel — stop between MusicBrainz calls.
+ * POST /api/music/playlists/jobs/[id]/cancel - stop between MusicBrainz calls.
  *
  * The flag is checked between albums, so a cancel never leaves a half-written
  * album row: the current add finishes, the rest are skipped.

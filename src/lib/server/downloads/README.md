@@ -2,7 +2,7 @@
 
 How a RuTracker/Kinozal "living" season pack is turned into a file selection, and
 what else reads the result. Written because the same grab touches indexer search,
-the grab handler, two download clients, the queue table and the importer — the
+the grab handler, two download clients, the queue table and the importer - the
 map is not obvious from any single file.
 
 ## The cause the design answers
@@ -12,7 +12,7 @@ single-file download: the handler selected the one episode that triggered the
 search and set every other file in the torrent to priority 0. On RuTracker a
 season is one topic that is re-created as episodes air, so a pack can already
 contain the six earlier episodes that are also missing and monitored. The grab
-downloaded 1 of 7 for that reason — not because the pack was wrong.
+downloaded 1 of 7 for that reason - not because the pack was wrong.
 
 Observed behaviour and the pack/topic semantics come from Cinephage#663; the
 client-side contracts are listed under _External contracts_ below.
@@ -28,7 +28,7 @@ monitored, aired episode the pack actually contains, and nothing else.**
 | `downloads/episode-pack-scope.ts`                      | The only I/O part: which episodes of the season are wanted right now (monitored, missing, aired, not queued). | `db`, `types/queue`                                               |
 | `downloads/episode-pack-selection.ts`                  | Composes the two above into one selection + episode-id list; enforces the triggering-episode invariant.       | both                                                              |
 | `downloads/handlers/TorrentHandler.ts`                 | Orchestration: resolve → client call → queue row → duplicate extension.                                       | pack selection, `DownloadClientManager`, `DownloadMonitorService` |
-| `downloadClients/core/interfaces.ts`                   | `IDownloadClient.extendFileSelection?()` — optional because only per-file clients can implement it.           | —                                                                 |
+| `downloadClients/core/interfaces.ts`                   | `IDownloadClient.extendFileSelection?()` - optional because only per-file clients can implement it.           | -                                                                 |
 | `downloadClients/qbittorrent/*`, `transmission/*`      | Translate indices/paths into client-specific file priorities.                                                 | core interfaces                                                   |
 | `downloadClients/monitoring/DownloadMonitorService.ts` | Persists the episode scope on the queue row; `extendQueueItemEpisodes()` merges a later extension.            | queue schema                                                      |
 | `library/aired-episodes.ts`                            | The one definition of "aired" (`airDate` non-empty and `<= today`) plus the season id/count queries.          | `db`                                                              |
@@ -84,7 +84,7 @@ overwritten by the client's whole-torrent size).
    episode that has not aired, or one covered by an active queue row.
 4. Matching is pure and deterministic: same paths + same targets = same indices.
 5. A client that cannot extend a selection falls back to the explicit
-   "remove the existing torrent and retry" error — never a silent success.
+   "remove the existing torrent and retry" error - never a silent success.
 
 ## External contracts this relies on
 
@@ -93,12 +93,12 @@ inside a download client rather than in a test.
 
 | Assumption in the code                                                                                                                                                                                 | Where it comes from                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `torrents/files` returns one object per file with an `index`; `filePrio` takes those ids, and priority `0` = do not download, `1` = normal                                                             | qBittorrent WebUI API — _Get torrent contents_, _Set file priority_     |
+| `torrents/files` returns one object per file with an `index`; `filePrio` takes those ids, and priority `0` = do not download, `1` = normal                                                             | qBittorrent WebUI API - _Get torrent contents_, _Set file priority_     |
 | `filePrio` ids are file **positions** in the contents array, and the API recommends the `index` field since 2.8.2; the code fetches unfiltered so position and index coincide                          | same, _Set file priority_ note                                          |
-| qBittorrent's `torrents/add` documents no duplicate signal (HTTP 200 for anything but an invalid file), so duplicates are detected by info-hash lookup before adding and re-checked after a failed add | qBittorrent WebUI API — _Add new torrent_                               |
-| TMDB `tv/{id}/season/{n}` returns `episodes[]` with `episode_number` and `air_date`; the aired count is derived from that list, not from the library                                                   | TMDB API — _TV Season Details_                                          |
+| qBittorrent's `torrents/add` documents no duplicate signal (HTTP 200 for anything but an invalid file), so duplicates are detected by info-hash lookup before adding and re-checked after a failed add | qBittorrent WebUI API - _Add new torrent_                               |
+| TMDB `tv/{id}/season/{n}` returns `episodes[]` with `episode_number` and `air_date`; the aired count is derived from that list, not from the library                                                   | TMDB API - _TV Season Details_                                          |
 | Transmission file indices are positions in the torrent's own file order, first file 0                                                                                                                  | Transmission RPC spec §3.3 (`files`)                                    |
-| `files-wanted` marks files wanted without unwanting the rest — `files-unwanted` is the opposite list; an **empty** array means "all files"                                                             | Transmission RPC spec §3.2 (`torrent_set`)                              |
+| `files-wanted` marks files wanted without unwanting the rest - `files-unwanted` is the opposite list; an **empty** array means "all files"                                                             | Transmission RPC spec §3.2 (`torrent_set`)                              |
 | A duplicate add is reported as `torrent-duplicate` with `result: success`, not as an error                                                                                                             | Transmission RPC spec §3.4 (`torrent_add`)                              |
 | Transmission 4.1 still accepts the kebab-case legacy protocol this client speaks                                                                                                                       | Transmission RPC spec, header note (deprecated, still supported in 4.x) |
 
@@ -113,10 +113,10 @@ inside a download client rather than in a test.
   handler surfaces the retry error without touching the client. Re-selecting files on
   an imported row would download them and never import them. A row that flips to
   imported between the precheck and the merge leaves the new files selected but
-  unrecorded — logged as a warning, not silently swallowed.
+  unrecorded - logged as a warning, not silently swallowed.
 - **Transmission ignores `filePaths` deliberately.** Its RPC spec defines file
-  indices as positions in the torrent's own layout order — the same order
-  `parse-torrent` returns — so index-only selection is exact. qBittorrent's ids are
+  indices as positions in the torrent's own layout order - the same order
+  `parse-torrent` returns - so index-only selection is exact. qBittorrent's ids are
   positions in a _response_ array, which is why that client cross-checks paths.
 - `SearchOrchestrator.ts` (3.6k lines) and `DownloadMonitorService.ts` (5.1k
   lines) are pre-existing god-files. New logic was kept out of them; splitting

@@ -125,12 +125,12 @@ export function pruneSelection(selection: FacetSelection, kind: KindFilter): Fac
 	return next;
 }
 
-/** True when anything other than sort is set — sort is a view preference, not a filter. */
+/** True when anything other than sort is set - sort is a view preference, not a filter. */
 export function hasActiveFilters(selection: FacetSelection): boolean {
 	return Object.keys(selection).some((id) => facetById(id)?.group !== 'sort');
 }
 
-/** Numeric ids of a list facet — music's chart genres, TMDB's genres/providers. */
+/** Numeric ids of a list facet - music's chart genres, TMDB's genres/providers. */
 export function idsFrom(value: FacetValue | null | undefined): number[] {
 	if (value?.kind !== 'ids') return [];
 	return value.ids.map(Number).filter((id) => Number.isFinite(id));

@@ -86,8 +86,8 @@ export interface ArtistPageOptions extends MusicLibraryFilter {
 /**
  * Adding an artist is not one write: it is "browse the discography, apply a
  * policy, then import album by album". Each album costs a few MusicBrainz
- * requests at 1.2 s each, so the work is explicitly batched — the caller gets
- * `remaining` and continues — rather than being silently truncated or parked in
+ * requests at 1.2 s each, so the work is explicitly batched - the caller gets
+ * `remaining` and continues - rather than being silently truncated or parked in
  * one long request that would time out.
  */
 export class MusicArtistService {
@@ -155,7 +155,7 @@ export class MusicArtistService {
 	/**
 	 * Update the artist's own fields. Monitoring lives here too, because the
 	 * artist flag decides whether a future discography refresh treats unowned
-	 * albums as wanted — albums carry their own acquisition flag.
+	 * albums as wanted - albums carry their own acquisition flag.
 	 */
 	updateArtist(
 		artistId: string,
@@ -258,7 +258,7 @@ export class MusicArtistService {
 
 	/**
 	 * Remove an artist and the albums under it. `albums` cascades on the artist
-	 * foreign key, but each album's `media_items` identity row does not — those
+	 * foreign key, but each album's `media_items` identity row does not - those
 	 * are deleted explicitly, the same way the single-album path does it. Files
 	 * on disk are never touched.
 	 */
@@ -291,7 +291,7 @@ export class MusicArtistService {
 	 *
 	 * `ensureArtist` runs inside a synchronous transaction and only knows the
 	 * ref from a release group's credit, so type, country and genres stayed
-	 * null — which is why the artist page had nothing to show beside "Type".
+	 * null - which is why the artist page had nothing to show beside "Type".
 	 * One gated lookup fixes the row for good; callers tolerate its absence.
 	 */
 	async ensureMetadata(artistId: string, mbid: string): Promise<void> {
@@ -350,7 +350,7 @@ export class MusicArtistService {
 	/**
 	 * Artist rows for a known set of ids. The library list groups albums by
 	 * artist, then asks here for the flags the album rows do not carry
-	 * (monitoring, portrait, genres) — one query, not one per artist.
+	 * (monitoring, portrait, genres) - one query, not one per artist.
 	 */
 	listArtists(ids: string[]): ArtistRecord[] {
 		if (ids.length === 0) return [];
@@ -456,7 +456,7 @@ export class MusicArtistService {
 		);
 	}
 
-	/** How much an artist would add, without writing anything — the preview. */
+	/** How much an artist would add, without writing anything - the preview. */
 	async preview(
 		artist: MusicArtistRef,
 		policy: AddArtistPolicy = {}

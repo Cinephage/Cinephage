@@ -19,7 +19,7 @@ const CONTENT_TYPES: Record<string, string> = {
  * Serves the album's artwork. A local `coverPath` wins; otherwise the album's
  * release is served through the cover cache, which walks the Cover Art
  * Archive redirect chain once instead of once per tile per load. This reads
- * two fields, not the album and its whole tracklist — a grid asks for dozens
+ * two fields, not the album and its whole tracklist - a grid asks for dozens
  * of these on one render.
  *
  * The URL is keyed by album id, not by release id, so a rematch can change the

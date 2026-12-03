@@ -105,7 +105,7 @@
 	/** Music has a ladder, not resolutions: show its rungs in the size column. */
 	function formatTierSummary(profile: ScoringProfile): string {
 		const tiers = profile.musicTiers ?? [];
-		if (tiers.length === 0) return '—';
+		if (tiers.length === 0) return '-';
 		return tiers.map((tier) => tier.label).join(' → ');
 	}
 

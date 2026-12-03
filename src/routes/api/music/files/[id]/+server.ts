@@ -6,7 +6,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'MusicFileApi', logDomain: 'scans' });
 
-/** DELETE /api/music/files/[id] — remove one audio file from disk and the DB. */
+/** DELETE /api/music/files/[id] - remove one audio file from disk and the DB. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

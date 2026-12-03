@@ -22,7 +22,7 @@
 		name: string;
 		mbid?: string | null;
 		artistType?: string | null;
-		/** MusicBrainz genres — an array; artists drift between them. */
+		/** MusicBrainz genres - an array; artists drift between them. */
 		genres?: string[] | null;
 		country?: string | null;
 		overview?: string | null;

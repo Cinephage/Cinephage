@@ -4,8 +4,8 @@ import { isDownloadable } from './types.js';
 /**
  * The single derivation of "can I get this yet?".
  *
- * Everything that used to answer this question independently — the dashboard
- * badge, the search gate, the Radarr status, the UI release line — must call
+ * Everything that used to answer this question independently - the dashboard
+ * badge, the search gate, the Radarr status, the UI release line - must call
  * into here. If a new caller needs a slightly different answer, add an option
  * rather than a second copy of the rules.
  */
@@ -60,7 +60,7 @@ function earliestOf(
 }
 
 /**
- * Earliest downloadable event among `events` — the one rule for "which window
+ * Earliest downloadable event among `events` - the one rule for "which window
  * makes this obtainable". Generic over the row shape so a projection (the
  * calendar feed's slim select) can reuse it without rebuilding a ReleaseEvent.
  */
@@ -152,7 +152,7 @@ export function windowsFrom(events: readonly ReleaseEvent[]): ReleaseWindows {
 }
 
 /**
- * Earliest downloadable date across digital/physical/tv — the value that
+ * Earliest downloadable date across digital/physical/tv - the value that
  * replaces the legacy `movies.download_release_date` column.
  */
 export function firstDownloadableDate(events: readonly ReleaseEvent[]): string | null {

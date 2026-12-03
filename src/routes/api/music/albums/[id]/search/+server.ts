@@ -9,7 +9,7 @@ const logger = createChildLogger({ module: 'MusicAlbumSearchApi', logDomain: 'sy
 /**
  * POST /api/music/albums/[id]/search
  *
- * Interactive release search for one stored album — the music counterpart of the
+ * Interactive release search for one stored album - the music counterpart of the
  * movie/TV search. Returns ranked candidates; it does not grab (a music grab has
  * no download-monitor seam yet).
  */

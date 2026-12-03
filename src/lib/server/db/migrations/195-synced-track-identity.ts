@@ -4,7 +4,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * Version 195: `media_server_synced_items.artist_name` / `album_name`.
  *
  * Media-server stats only synced video. A track has no TMDB identity, so its
- * grouping keys — the artist and the album — need columns of their own; the
+ * grouping keys - the artist and the album - need columns of their own; the
  * track row itself keeps `title`. Additive ALTERs.
  */
 export const migration_v195: MigrationDefinition = {

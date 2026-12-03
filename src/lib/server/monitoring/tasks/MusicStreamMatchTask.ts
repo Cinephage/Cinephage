@@ -3,7 +3,7 @@
  *
  * Walks the stream-backed library and gives every track a remembered provider
  * upload, so the first play of any album costs one resolve instead of a search
- * plus a resolve — and the same upload plays every time. Nothing is downloaded:
+ * plus a resolve - and the same upload plays every time. Nothing is downloaded:
  * the pass writes the upload id the resolver already stores, and that is all.
  *
  * Free once done: a matched library causes no provider calls at all.

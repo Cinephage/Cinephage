@@ -5,7 +5,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  *
  * `scoring_profiles` gains `media_kind` ('video' rows keep their historical
  * behaviour) and `music_tiers` (the ordered ladder). The four built-in music
- * profiles are rows in that same table — no parallel profile store, and the
+ * profiles are rows in that same table - no parallel profile store, and the
  * Settings → Quality page is the one place they are managed.
  *
  * `artists.quality_profile_id` is added here; `albums.quality_profile_id`

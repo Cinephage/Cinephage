@@ -9,7 +9,7 @@ import { musicScanIssueService } from '#lib/server/music/MusicScanIssueService.j
  *
  * The rows themselves are fetched a window at a time from
  * `/api/music/{artists,albums,songs}`; this load carries only what the shell
- * needs before the first fetch — the library, the profile vocabulary, and the
+ * needs before the first fetch - the library, the profile vocabulary, and the
  * counts. Shipping the lists here is what made the page grow with the library.
  * Nothing here touches the filesystem: `hasFile` is the cache the importer
  * maintains, exactly like `movies.has_file`.

@@ -4,7 +4,7 @@ import { PlaylistError } from '#lib/server/music/playlists/errors.js';
 import { resumePlaylistJob } from '#lib/server/music/playlists/jobs.js';
 
 /**
- * POST /api/music/playlists/jobs/[id]/resume — pick a stopped job back up.
+ * POST /api/music/playlists/jobs/[id]/resume - pick a stopped job back up.
  *
  * A job that was interrupted by a restart (or failed on a MusicBrainz outage)
  * re-runs from its stored recipe: resolution comes from the lookup cache and

@@ -53,7 +53,7 @@ const listQuerySchema = z.object({
 });
 
 /**
- * GET /api/music/albums — the Albums tab, one window at a time.
+ * GET /api/music/albums - the Albums tab, one window at a time.
  *
  * The list's bulk actions need the whole filtered shelf, not only the rows the
  * reader has scrolled to, so `idsOnly=1` runs the same filters and returns ids.
@@ -83,7 +83,7 @@ export const GET: RequestHandler = async (event) => {
 };
 
 /**
- * POST /api/music/albums — add one album.
+ * POST /api/music/albums - add one album.
  *
  * The reference is a release *group*; the edition and its tracklist are fetched
  * here rather than trusted from the client, so a stale or hand-edited search
@@ -115,7 +115,7 @@ export const POST: RequestHandler = async (event) => {
 		}
 
 		// An album added without a library goes to the default music library, with
-		// that library's default root folder — otherwise it is stored with no home
+		// that library's default root folder - otherwise it is stored with no home
 		// and never shows up in a library view.
 		let libraryId = input.libraryId ?? null;
 		let rootFolderId = input.rootFolderId ?? null;
@@ -214,7 +214,7 @@ const bulkUpdateSchema = z
 	});
 
 /**
- * PATCH /api/music/albums — the list page's bulk actions.
+ * PATCH /api/music/albums - the list page's bulk actions.
  *
  * One request for a whole filtered shelf: the library toolbar acts on what the
  * user is looking at, and a loop of per-album PATCHes would be N round trips
