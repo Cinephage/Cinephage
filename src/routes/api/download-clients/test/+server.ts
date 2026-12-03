@@ -51,7 +51,8 @@ export const POST: RequestHandler = async ({ request }) => {
 			validated.implementation === 'realdebrid' ||
 			validated.implementation === 'torbox' ||
 			validated.implementation === 'debridlink' ||
-			validated.implementation === 'alldebrid';
+			validated.implementation === 'alldebrid' ||
+			validated.implementation === 'premiumize';
 		const hasPasswordOverride =
 			typeof validated.password === 'string' && validated.password.trim().length > 0;
 

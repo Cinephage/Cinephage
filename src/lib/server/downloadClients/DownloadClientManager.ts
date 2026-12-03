@@ -52,16 +52,19 @@ function decryptStoredDebridToken(
 	return decryptDebridToken(stored);
 }
 
+/** Providers with no API-side way to find a magnet/transfer by info-hash
+ * (see DebridCapability.findStoredProviderItemId's doc comment) - lookups
+ * for these are served from Cinephage's own download_queue history instead.
+ */
+const HASH_LOOKUP_LESS_DEBRID_IMPLEMENTATIONS = new Set(['alldebrid', 'premiumize']);
+
 /**
- * AllDebrid has no API-side way to find a magnet by info-hash (see
- * DebridCapability.findStoredProviderItemId's doc comment), so lookups are
- * served from Cinephage's own download_queue history instead: the most
- * recent debrid row for this client+hash that actually completed
+ * The most recent debrid row for this client+hash that actually completed
  * submission (downloadId holds the real provider item id once set by
  * completeDebridSubmission - the `debrid-intent:` placeholder from
  * prepareDebridSubmissionIntent means "not yet confirmed", not a real id).
  */
-async function findStoredAllDebridItemId(
+async function findStoredDebridProviderItemId(
 	clientId: string,
 	infoHash: string
 ): Promise<string | null> {
@@ -124,13 +127,20 @@ const IMPLEMENTATION_PROTOCOL_MAP: Record<string, DownloadClientProtocol> = {
 	realdebrid: 'debrid',
 	torbox: 'debrid',
 	debridlink: 'debrid',
-	alldebrid: 'debrid'
+	alldebrid: 'debrid',
+	premiumize: 'debrid'
 };
 
 /**
  * Debrid implementations that use an API token instead of host/port connection.
  */
-const DEBRID_IMPLEMENTATIONS = new Set(['realdebrid', 'torbox', 'debridlink', 'alldebrid']);
+const DEBRID_IMPLEMENTATIONS = new Set([
+	'realdebrid',
+	'torbox',
+	'debridlink',
+	'alldebrid',
+	'premiumize'
+]);
 
 /**
  * Canonical host/port values for debrid implementations (satisfy NOT NULL constraints).
@@ -139,7 +149,8 @@ const DEBRID_CANONICAL_ENDPOINTS: Record<string, { host: string; port: number }>
 	realdebrid: { host: 'api.real-debrid.com', port: 443 },
 	torbox: { host: 'api.torbox.app', port: 443 },
 	debridlink: { host: 'debrid-link.com', port: 443 },
-	alldebrid: { host: 'api.alldebrid.com', port: 443 }
+	alldebrid: { host: 'api.alldebrid.com', port: 443 },
+	premiumize: { host: 'www.premiumize.me', port: 443 }
 };
 
 type StoredDebridTokenResult =
@@ -804,9 +815,10 @@ export class DownloadClientManager {
 					const token = await this.loadStoredDebridToken(client.id);
 					return token.success ? token.apiToken : null;
 				},
-				...(implementation === 'alldebrid'
+				...(HASH_LOOKUP_LESS_DEBRID_IMPLEMENTATIONS.has(implementation)
 					? {
-							findStoredProviderItemId: (infoHash) => findStoredAllDebridItemId(client.id, infoHash)
+							findStoredProviderItemId: (infoHash) =>
+								findStoredDebridProviderItemId(client.id, infoHash)
 						}
 					: {})
 			});

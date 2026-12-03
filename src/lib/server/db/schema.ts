@@ -546,7 +546,7 @@ export const downloadClients = sqliteTable('download_clients', {
 	urlBase: text('url_base'),
 	mountMode: text('mount_mode'),
 
-	// Debrid provider settings (realdebrid, torbox, debridlink, alldebrid)
+	// Debrid provider settings (realdebrid, torbox, debridlink, alldebrid, premiumize)
 	// Encrypted API token (encrypted with debridTokenCrypto, distinct from apiKeyCrypto)
 	apiToken: text('api_token'),
 	// Whether to remove the torrent from the debrid provider after import

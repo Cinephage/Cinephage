@@ -1,4 +1,4 @@
-export type DebridProvider = 'realdebrid' | 'torbox' | 'debridlink' | 'alldebrid';
+export type DebridProvider = 'realdebrid' | 'torbox' | 'debridlink' | 'alldebrid' | 'premiumize';
 export type DebridReadiness = 'awaiting_selection' | 'pending' | 'ready' | 'terminal';
 export type SubmissionInput =
 	{ kind: 'magnet'; magnet: string } | { kind: 'torrent'; bytes: Uint8Array; filename: string };
@@ -18,10 +18,11 @@ export interface DebridCapability {
 	storedClientId: string;
 	tokenLoader: () => Promise<string | null>;
 	/**
-	 * AllDebrid-only: its API has no way to look up a magnet by info-hash
-	 * (magnet/status returns no hash field), so findByInfoHash is backed by
-	 * Cinephage's own download_queue history instead of a provider call.
-	 * Other providers ignore this.
+	 * AllDebrid and Premiumize only: neither API has a way to look up a
+	 * magnet/transfer by info-hash (AllDebrid's magnet/status and
+	 * Premiumize's transfer/list both omit any hash field), so
+	 * findByInfoHash is backed by Cinephage's own download_queue history
+	 * instead of a provider call. Other providers ignore this.
 	 */
 	findStoredProviderItemId?: (infoHash: string) => Promise<string | null>;
 }
@@ -123,6 +124,7 @@ const RD_BASE = 'https://api.real-debrid.com/rest/1.0';
 const TB_BASE = 'https://api.torbox.app/v1/api';
 const DL_BASE = 'https://debrid-link.com/api/v2';
 const AD_BASE = 'https://api.alldebrid.com';
+const PM_BASE = 'https://www.premiumize.me/api';
 const TOKEN = Symbol('tokenLoader');
 const SHA1 = /^[a-f0-9]{40}$/i;
 const RETRIES = 3;
@@ -1369,6 +1371,245 @@ class AllDebrid extends BaseAdapter implements DebridAdapter {
 	}
 }
 
+const PM_STATUSES = new Set(['queued', 'running', 'seeding', 'finished', 'error']);
+const PM_AUTH_ERRORS = new Set(['authentication_failed']);
+const PM_PERMISSION_ERRORS = new Set(['permission_denied']);
+const PM_THROTTLED_ERRORS = new Set(['rate_limit_reached', 'service_down']);
+// Mirrors TorBox's TB_TERMINAL_CREATE: quota/support errors on a submission
+// won't succeed on retry with the same input.
+const PM_TERMINAL_SUBMIT_ERRORS = new Set([
+	'service_limit_reached',
+	'account_limit_reached',
+	'service_unsupported',
+	'invalid_request',
+	'permanent_error'
+]);
+const PM_TRANSIENT_ERRORS = new Set([
+	'transient_error',
+	'link_generation_failed',
+	'semi_permanent_error',
+	'unknown_error'
+]);
+// Bound on folder-tree recursion depth when flattening a multi-file
+// transfer's cloud folder (folder/list only returns one level per call,
+// unlike AllDebrid's single-response tree) - generous for any real release,
+// a backstop against a pathological/cyclic structure.
+const PM_MAX_FOLDER_DEPTH = 10;
+
+class Premiumize extends BaseAdapter implements DebridAdapter {
+	readonly provider = 'premiumize' as const;
+
+	async testCredentials(): Promise<CredentialResult> {
+		const response = await this.request({
+			operation: 'testCredentials',
+			url: `${PM_BASE}/account/info`
+		});
+		const data = record(
+			await this.envelope(response, 'testCredentials'),
+			this.provider,
+			'testCredentials'
+		);
+		if (typeof data.customer_id !== 'string' || !data.customer_id) {
+			return contract(this.provider, 'testCredentials', 'Account identity is missing.');
+		}
+		return { valid: true, accountId: data.customer_id };
+	}
+
+	// Premiumize's transfer/list has no hash field and cache/check takes a
+	// link, not a hash - see DebridCapability.findStoredProviderItemId.
+	async findByInfoHash(hash: string): Promise<string | null> {
+		const wanted = infoHash(hash, this.provider);
+		if (!this.hashLookup) return null;
+		return this.hashLookup(wanted);
+	}
+
+	async submit(input: SubmissionInput): Promise<SubmissionResult> {
+		let body: BodyInit;
+		let headers: Record<string, string> | undefined;
+		if (input.kind === 'magnet') {
+			body = `src=${encodeURIComponent(input.magnet)}`;
+			headers = { 'content-type': 'application/x-www-form-urlencoded' };
+		} else {
+			const form = new FormData();
+			form.append('src', new Blob([input.bytes as BlobPart]), input.filename);
+			body = form;
+		}
+		const response = await this.request({
+			operation: 'submit',
+			url: `${PM_BASE}/transfer/create`,
+			method: 'POST',
+			headers,
+			body,
+			mutation: true
+		});
+		const data = record(await this.envelope(response, 'submit'), this.provider, 'submit');
+		if (typeof data.id !== 'string' || !data.id) {
+			return contract(this.provider, 'submit', 'Item ID is missing.');
+		}
+		return { providerItemId: data.id };
+	}
+
+	async inspect(providerItemId: string): Promise<ProviderItem> {
+		const response = await this.request({ operation: 'inspect', url: `${PM_BASE}/transfer/list` });
+		const data = record(await this.envelope(response, 'inspect'), this.provider, 'inspect');
+		const list = Array.isArray(data.transfers) ? data.transfers : [];
+		const raw = list.find((item) => record(item, this.provider, 'inspect').id === providerItemId);
+		const transfer = record(raw, this.provider, 'inspect');
+		if (typeof transfer.status !== 'string' || !PM_STATUSES.has(transfer.status)) {
+			return contract(this.provider, 'inspect', 'Transfer metadata is invalid.');
+		}
+		return this.normalize(transfer);
+	}
+
+	async resolveFreshLink(_providerItemId: string, providerFileId: string): Promise<EphemeralLink> {
+		const response = await this.request({
+			operation: 'resolveFreshLink',
+			url: `${PM_BASE}/item/details?id=${encodeURIComponent(providerFileId)}`,
+			attempts: 1
+		});
+		const data = record(
+			await this.envelope(response, 'resolveFreshLink'),
+			this.provider,
+			'resolveFreshLink'
+		);
+		if (
+			typeof data.link !== 'string' ||
+			!data.link ||
+			typeof data.name !== 'string' ||
+			!data.name ||
+			typeof data.size !== 'number'
+		) {
+			return contract(this.provider, 'resolveFreshLink', 'Direct link metadata is invalid.');
+		}
+		return { url: data.link, filename: data.name, sizeBytes: data.size };
+	}
+
+	async delete(providerItemId: string): Promise<DeleteResult> {
+		const response = await this.request({
+			operation: 'delete',
+			url: `${PM_BASE}/transfer/delete`,
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: `id=${encodeURIComponent(providerItemId)}`
+		});
+		const envelope = record(await this.json(response, 'delete'), this.provider, 'delete');
+		if (envelope.status === 'success') return { outcome: 'deleted' };
+		if (envelope.code === 'not_found') return { outcome: 'already_absent' };
+		return contract(this.provider, 'delete', 'Delete failed.');
+	}
+
+	private async singleFile(fileId: string): Promise<ProviderFile[]> {
+		const response = await this.request({
+			operation: 'inspect',
+			url: `${PM_BASE}/item/details?id=${encodeURIComponent(fileId)}`
+		});
+		const data = record(await this.envelope(response, 'inspect'), this.provider, 'inspect');
+		return files(this.provider, 'inspect', [{ id: data.id, path: data.name, size: data.size }]);
+	}
+
+	/**
+	 * Premiumize's cloud folder/list returns one level of {id, name, type,
+	 * size?} entries per call (no nested tree in a single response, unlike
+	 * AllDebrid) - recurse into any subfolder entries to build the same flat
+	 * path list the other providers hand back directly.
+	 */
+	private async listFolderFiles(
+		folderId: string,
+		prefix: string,
+		depth: number
+	): Promise<Array<{ id: unknown; path: string; size: unknown }>> {
+		if (depth > PM_MAX_FOLDER_DEPTH) return [];
+		const response = await this.request({
+			operation: 'inspect',
+			url: `${PM_BASE}/folder/list?id=${encodeURIComponent(folderId)}`
+		});
+		const data = record(await this.envelope(response, 'inspect'), this.provider, 'inspect');
+		const content = Array.isArray(data.content) ? data.content : [];
+		const out: Array<{ id: unknown; path: string; size: unknown }> = [];
+		for (const raw of content) {
+			const entry = record(raw, this.provider, 'inspect');
+			if (typeof entry.name !== 'string' || !entry.name) {
+				return contract(this.provider, 'inspect', 'Folder entry is invalid.');
+			}
+			if (entry.type === 'folder' && typeof entry.id === 'string' && entry.id) {
+				out.push(...(await this.listFolderFiles(entry.id, `${prefix}${entry.name}/`, depth + 1)));
+			} else if (entry.type === 'file') {
+				out.push({ id: entry.id, path: `${prefix}${entry.name}`, size: entry.size });
+			}
+		}
+		return out;
+	}
+
+	// No progress/readiness signal beyond the five documented status
+	// strings exists - seeding and finished both mean the content is already
+	// in the cloud and downloadable, so both map to 'ready'.
+	private async normalize(transfer: Record<string, unknown>): Promise<ProviderItem> {
+		const status = transfer.status as string;
+		const ready = status === 'finished' || status === 'seeding';
+		const terminal = status === 'error';
+		const readiness: DebridReadiness = ready ? 'ready' : terminal ? 'terminal' : 'pending';
+		let normalized: ProviderFile[] = [];
+		if (ready) {
+			if (typeof transfer.file_id === 'string' && transfer.file_id) {
+				normalized = await this.singleFile(transfer.file_id);
+			} else if (typeof transfer.folder_id === 'string' && transfer.folder_id) {
+				normalized = files(
+					this.provider,
+					'inspect',
+					await this.listFolderFiles(transfer.folder_id, '', 0)
+				);
+			}
+		}
+		const progress = transfer.progress;
+		return {
+			providerItemId: String(transfer.id),
+			providerState: status,
+			readiness,
+			files: normalized,
+			...(typeof progress === 'number' && Number.isFinite(progress)
+				? { progressPercent: progress * 100 }
+				: {}),
+			...(terminal ? { terminalReason: 'Provider reported a terminal state.' } : {})
+		};
+	}
+
+	private async envelope(response: Response, operation: string): Promise<unknown> {
+		const envelope = record(await this.json(response, operation), this.provider, operation);
+		if (envelope.status === 'success') return envelope;
+		const code = typeof envelope.code === 'string' ? envelope.code : '';
+		if (PM_AUTH_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'authentication', 'Credentials were rejected.', {
+				httpStatus: response.status
+			});
+		}
+		if (PM_PERMISSION_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'permission', 'Access was denied.', {
+				httpStatus: response.status
+			});
+		}
+		if (PM_THROTTLED_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'throttled', 'Provider rate limit reached.', {
+				httpStatus: response.status,
+				retryable: true
+			});
+		}
+		if (operation === 'submit' && PM_TERMINAL_SUBMIT_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'terminal', 'Provider rejected the submission.', {
+				httpStatus: response.status
+			});
+		}
+		if (PM_TRANSIENT_ERRORS.has(code)) {
+			throw failure(this.provider, operation, 'transient', 'Provider is temporarily unavailable.', {
+				httpStatus: response.status,
+				retryable: true
+			});
+		}
+		throw failure(this.provider, operation, 'provider_contract', 'Provider reported a failure.', {
+			httpStatus: response.status
+		});
+	}
+}
+
 export function createDebridAdapter(
 	implementation: DebridProvider,
 	capability: DebridCapability
@@ -1380,5 +1621,6 @@ export function createDebridAdapter(
 	if (implementation === 'torbox') return new TorBox(capability);
 	if (implementation === 'debridlink') return new DebridLink(capability);
 	if (implementation === 'alldebrid') return new AllDebrid(capability);
+	if (implementation === 'premiumize') return new Premiumize(capability);
 	throw new Error(`createDebridAdapter: unsupported implementation "${implementation}"`);
 }
