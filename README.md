@@ -89,6 +89,7 @@ Stream directly from NZBs without downloading the entire file first. Unique seek
 ### Live TV with portal discovery
 
 Connect Stalker portals and automatically discover working MAC addresses. Full EPG support, channel management, and HLS streaming.
+Expose the lineup to Plex through HDHomeRun emulation, with shared guide and DVR scheduling support.
 
 ### Smart quality scoring
 
