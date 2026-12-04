@@ -37,7 +37,11 @@ import {
 } from '#lib/server/filesystem/root-folder-overlap.js';
 import { libraryMediaEvents } from './LibraryMediaEvents.js';
 import { getMediaParseStem } from './media-utils.js';
-import { matchEpisodesByIdentifier, resolveTvEpisodeIdentifier } from './tv-episode-resolver.js';
+import {
+	matchEpisodesForIdentifiers,
+	resolveTvEpisodeIdentifier,
+	resolveTvEpisodeIdentifiers
+} from './tv-episode-resolver.js';
 import {
 	matchSpecialEpisodeByTitle,
 	type SpecialEpisodeTitleMatch
@@ -779,16 +783,18 @@ export class DiskScanService extends EventEmitter {
 
 			const fileName = getMediaParseStem(ef.relativePath);
 			const parsed = this.parser.parse(fileName);
-			const identifier = resolveTvEpisodeIdentifier({
+			const identifiers = resolveTvEpisodeIdentifiers({
 				filePath: ef.relativePath,
 				parsed,
 				seriesType: s.seriesType === 'anime' || s.seriesType === 'daily' ? s.seriesType : 'standard'
 			});
 
-			if (!identifier) continue;
+			if (identifiers.length === 0) continue;
 
 			const seriesEps = seriesEpisodesCache.get(s.id) ?? [];
-			const matched = matchEpisodesByIdentifier(seriesEps, identifier);
+			const matched =
+				matchEpisodesForIdentifiers(seriesEps, {}, identifiers, { fileTitles: [fileName] })
+					?.episodes ?? [];
 			const newIds = matched.map((e) => e.id);
 
 			if (newIds.length === 0) continue;
@@ -1319,12 +1325,13 @@ export class DiskScanService extends EventEmitter {
 				const relativePath = relative(seriesFullPath, file.path);
 				const fileName = getMediaParseStem(file.path);
 				const parsed = this.parser.parse(fileName);
-				const identifier = resolveTvEpisodeIdentifier({
+				const identifiers = resolveTvEpisodeIdentifiers({
 					filePath: file.path,
 					parsed,
 					seriesType:
 						s.seriesType === 'anime' || s.seriesType === 'daily' ? s.seriesType : 'standard'
 				});
+				const identifier = identifiers[0] ?? null;
 
 				const existingFile = await db
 					.select()
@@ -1342,8 +1349,11 @@ export class DiskScanService extends EventEmitter {
 				let matchingEpisodes: (typeof episodes.$inferSelect)[];
 				let titleMatch: SpecialEpisodeTitleMatch<typeof episodes.$inferSelect> | null = null;
 
-				if (identifier) {
-					matchingEpisodes = matchEpisodesByIdentifier(seriesEpisodes, identifier);
+				if (identifiers.length > 0) {
+					matchingEpisodes =
+						matchEpisodesForIdentifiers(seriesEpisodes, {}, identifiers, {
+							fileTitles: [fileName]
+						})?.episodes ?? [];
 				} else {
 					// Sonarr-style fallback: title-only files ("Razor (2007).mp4")
 					// match season 0 specials by contained episode title. The

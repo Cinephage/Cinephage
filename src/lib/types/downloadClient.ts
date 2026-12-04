@@ -14,7 +14,10 @@ export type DownloadClientImplementation =
 	| 'nzbget'
 	| 'nntp'
 	| 'realdebrid'
-	| 'torbox';
+	| 'torbox'
+	| 'debridlink'
+	| 'alldebrid'
+	| 'premiumize';
 export type DownloadClientHealth = 'healthy' | 'warning' | 'failing';
 export type DownloadPriority = 'normal' | 'high' | 'force';
 export type DownloadInitialState = 'start' | 'pause' | 'force';

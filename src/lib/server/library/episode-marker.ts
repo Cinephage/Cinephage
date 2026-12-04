@@ -52,6 +52,11 @@ export function parseEpisodeMarker(fileStem: string): EpisodeMarker | null {
 		return { numbering: 'daily', airDate: episode.airDate };
 	}
 
+	const special = parseSpecialNumbering(fileStem);
+	if (special) {
+		return special;
+	}
+
 	if (episode?.absoluteEpisode !== undefined && episode.absoluteEpisode > 0) {
 		return { numbering: 'absolute', absoluteEpisode: episode.absoluteEpisode };
 	}
@@ -67,6 +72,31 @@ export function parseEpisodeMarker(fileStem: string): EpisodeMarker | null {
 	}
 
 	return null;
+}
+
+/**
+ * `OVA1`, `OVA 2`, `Special 03`, `SP4`, `OAD2` - extras.
+ *
+ * Every metadata provider files extras as season 0, and release groups number
+ * them in that same order ("Fullmetal Alchemist Brotherhood OVA1" is season 0
+ * episode 1 on TMDB), so the number after the marker *is* the special's
+ * number. Creditless openings/endings (`NCED`, `NCOP`) are not episodes and
+ * deliberately do not match.
+ */
+const SPECIAL_MARKER_PATTERN = /\b(?:ova|oad|specials?|sp)\s*[._-]?\s*(\d{1,3})\b/i;
+
+export function parseSpecialNumbering(fileStem: string): EpisodeMarker | null {
+	const match = fileStem.match(SPECIAL_MARKER_PATTERN);
+	if (!match?.[1]) {
+		return null;
+	}
+
+	const episodeNumber = parseInt(match[1], 10);
+	if (!Number.isFinite(episodeNumber) || episodeNumber < 1) {
+		return null;
+	}
+
+	return { numbering: 'standard', seasonNumber: 0, episodeNumbers: [episodeNumber] };
 }
 
 /**

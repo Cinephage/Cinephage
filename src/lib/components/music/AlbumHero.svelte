@@ -30,7 +30,7 @@
 		artistHref?: string | null;
 		backHref?: string | null;
 		backLabel?: string;
-		/** Collaborators parsed from track credits — the cast row's music form. */
+		/** Collaborators parsed from track credits - the cast row's music form. */
 		featured?: string[];
 		/** Hides the monitor toggle and every mutating control. */
 		readOnly?: boolean;

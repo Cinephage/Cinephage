@@ -5,8 +5,8 @@ import { deriveMovieStatus } from './movieShape.js';
  * Characterisation tests for the Radarr-compatible status derivation.
  *
  * This is an EXTERNAL CONTRACT: `status` is consumed by Radarr/Sonarr-compatible
- * clients and by the arr API responses. These tests freeze today's behaviour —
- * including the awkward parts — so the availability module can be refactored
+ * clients and by the arr API responses. These tests freeze today's behaviour -
+ * including the awkward parts - so the availability module can be refactored
  * underneath without silently changing what external clients see.
  */
 const past = '2020-01-01';

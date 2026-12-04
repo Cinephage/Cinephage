@@ -3,14 +3,14 @@
  *
  * The only external binary in the music path: search returns candidates, a
  * second call resolves the chosen video to a direct audio URL. Everything is
- * spawned with an argument array — no shell — so a track title can never turn
+ * spawned with an argument array - no shell - so a track title can never turn
  * into a command.
  *
  * The binary is a managed dependency, not a prerequisite a self-hoster is
  * expected to satisfy: without it every stream-backed track answers "Track is
  * not playable", which reads as a broken track rather than a missing tool. It
  * is resolved from `YTDLP_PATH`, then a copy Cinephage keeps in its data
- * directory, then `yt-dlp` on PATH — and if none of those exist, downloaded
+ * directory, then `yt-dlp` on PATH - and if none of those exist, downloaded
  * once into the data directory and checksum-verified against the pinned
  * release before it is ever executed.
  */

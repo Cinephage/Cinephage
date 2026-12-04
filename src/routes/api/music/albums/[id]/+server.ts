@@ -21,7 +21,7 @@ const patchAlbumSchema = z
 		message: 'Nothing to update'
 	});
 
-/** GET /api/music/albums/[id] — one album with its tracklist. */
+/** GET /api/music/albums/[id] - one album with its tracklist. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
@@ -33,7 +33,7 @@ export const GET: RequestHandler = async (event) => {
 };
 
 /**
- * PATCH /api/music/albums/[id] — the album's own toggle.
+ * PATCH /api/music/albums/[id] - the album's own toggle.
  *
  * Monitoring belongs to the album because acquisition does: the album is the
  * unit that searches, grabs and imports, exactly like a movie. The artist's
@@ -69,7 +69,7 @@ export const PATCH: RequestHandler = async (event) => {
 	}
 };
 
-/** DELETE /api/music/albums/[id] — remove the album from the library. */
+/** DELETE /api/music/albums/[id] - remove the album from the library. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

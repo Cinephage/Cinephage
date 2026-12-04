@@ -101,6 +101,12 @@ export interface IndexerDefinition {
 	settings: UIDefinitionSetting[];
 	/** Pre-computed UI hints for dynamic form rendering */
 	uiHints?: IndexerUIHints;
+	/**
+	 * Seeding requirement the tracker declares for every release
+	 * (`minimumratio` / `minimumseedtime` in its definition). The server applies
+	 * it on create; the add form shows it so the field is not blank first.
+	 */
+	seedDefaults?: { ratio?: string; seedTimeMinutes?: number };
 }
 
 /**

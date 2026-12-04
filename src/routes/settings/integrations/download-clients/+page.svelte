@@ -78,7 +78,11 @@
 	const debridAvailable = $derived(
 		data.downloadClients.some(
 			(client) =>
-				(client.implementation === 'realdebrid' || client.implementation === 'torbox') &&
+				(client.implementation === 'realdebrid' ||
+					client.implementation === 'torbox' ||
+					client.implementation === 'debridlink' ||
+					client.implementation === 'alldebrid' ||
+					client.implementation === 'premiumize') &&
 				client.enabled &&
 				client.hasApiToken
 		)
@@ -133,6 +137,9 @@
 				return 'usenet';
 			case 'realdebrid':
 			case 'torbox':
+			case 'debridlink':
+			case 'alldebrid':
+			case 'premiumize':
 				return 'debrid';
 			default:
 				return 'torrent';

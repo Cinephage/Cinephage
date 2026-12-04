@@ -51,7 +51,7 @@ const SEARCH_LIMIT = 10;
 const RETRY_PASSES = 2;
 
 /**
- * Same work, not merely a similar name. Equality after decoration stripping —
+ * Same work, not merely a similar name. Equality after decoration stripping -
  * "Hey Jude (Remastered 2015)" equals "Hey Jude", but "Discovery Remixed" is a
  * different release group from "Discovery" and must not be silently added in
  * its place.
@@ -145,7 +145,7 @@ function addCandidate(
  * An album the catalog knows and MusicBrainz does not.
  *
  * The library is keyed on the MusicBrainz release group, so an album with no
- * release group used to be unstorable — and a playlist of underground or
+ * release group used to be unstorable - and a playlist of underground or
  * brand-new music came back "could not be matched" even though the catalog
  * held every track, its album, its cover and its date. Refusing the songs
  * because one upstream has not heard of them is the worst of the options: the
@@ -226,7 +226,7 @@ function typeRank(group: MusicReleaseGroup): number {
  * The group a song belongs to: the best type the artist owns, earliest first.
  *
  * A search release can arrive without an artist credit. Such a group is not a
- * candidate — the whole point of the filter is that the album belongs to this
+ * candidate - the whole point of the filter is that the album belongs to this
  * act, and an unknown credit cannot say that.
  */
 function pickGroup(groups: MusicReleaseGroupRef[], track: PlaylistTrack): MusicReleaseGroup | null {
@@ -272,7 +272,7 @@ function groupFromHit(hit: MusicRecordingHit): MusicReleaseGroup | null {
  *
  * The client already retries a throttled request three times with a long,
  * growing wait. Retrying again up here multiplied the request rate exactly when
- * MusicBrainz was shedding load — which is how an IP gets blocked — so a failed
+ * MusicBrainz was shedding load - which is how an IP gets blocked - so a failed
  * lookup is now reported and left alone.
  */
 type Attempt<T> = { ok: true; value: T } | { ok: false };
@@ -325,8 +325,8 @@ export async function resolvePlaylistTracks(
 	};
 
 	// The artist's own studio albums, indexed by track title. A song title is
-	// tiny and shared — searching recordings by title finds other people's
-	// tracks before the artist's own — so the discography is the search space.
+	// tiny and shared - searching recordings by title finds other people's
+	// tracks before the artist's own - so the discography is the search space.
 	const albumIndexes = new Map<string, Map<string, MusicReleaseGroup[]>>();
 	const albumIndexFor = async (mbid: string): Promise<Map<string, MusicReleaseGroup[]>> => {
 		const ready = albumIndexes.get(mbid);
@@ -382,7 +382,7 @@ export async function resolvePlaylistTracks(
 			}
 		} else if (group.tracks[0]?.albumSourceId) {
 			// MusicBrainz has no release group for this album, but the catalog
-			// named one — every track on the list came from it. Store it as a
+			// named one - every track on the list came from it. Store it as a
 			// catalog album rather than reporting songs the user can hear as
 			// unmatchable.
 			addCatalogCandidate(
@@ -397,7 +397,7 @@ export async function resolvePlaylistTracks(
 			);
 			resolvedTracks += group.tracks.length;
 		} else {
-			// The album name resolved to nothing — the songs still might, one at a
+			// The album name resolved to nothing - the songs still might, one at a
 			// time. Losing them here would drop exactly what the user pasted.
 			leftover.push(...group.tracks);
 			total += group.tracks.length;
@@ -461,8 +461,8 @@ export async function resolvePlaylistTracks(
 		}
 
 		// The group the search reports is the answer when it is a plain album; now
-		// that the search is keyed by artist id it usually is. When it is not — a
-		// single, a live set, a hits package — ask what else the recording is on
+		// that the search is keyed by artist id it usually is. When it is not - a
+		// single, a live set, a hits package - ask what else the recording is on
 		// and take the album from there.
 		const anchor = recordingResult.value.find(
 			(candidate) =>
@@ -471,7 +471,7 @@ export async function resolvePlaylistTracks(
 		);
 		// The search already returned every release group this recording is on,
 		// ranked. Choosing the album from that list is the decision a follow-up
-		// browse used to make — one request cheaper, per song.
+		// browse used to make - one request cheaper, per song.
 		const reported = anchor ? groupFromHit(anchor) : null;
 		let group =
 			(anchor ? pickGroup(anchor.releaseGroups, track) : null) ??
@@ -496,7 +496,7 @@ export async function resolvePlaylistTracks(
 		// MusicBrainz picked a Various Artists compilation because it was the
 		// first official release of the recording. That is not what the user
 		// pasted. The song's own single or album is usually named after it, so
-		// try that before giving up — adding a random karaoke compilation to
+		// try that before giving up - adding a random karaoke compilation to
 		// someone's library is worse than adding nothing and saying so.
 		const sameNamed = await attempt(() =>
 			musicBrainz.searchReleaseGroups({
@@ -536,8 +536,8 @@ export async function resolvePlaylistTracks(
 	 * need three of them, so a single pass loses most of a playlist: a 50-song
 	 * import measured 12 albums and 38 "unmatched", which was the catalog being
 	 * unreachable, not the songs being unknowable. Everything already answered is
-	 * cached, so extra passes cost one call per failed song — the gate still
-	 * spaces them — and nothing resolved is ever asked for twice.
+	 * cached, so extra passes cost one call per failed song - the gate still
+	 * spaces them - and nothing resolved is ever asked for twice.
 	 */
 	const retryUnreachable = async (): Promise<void> => {
 		for (let pass = 1; pass <= RETRY_PASSES; pass += 1) {

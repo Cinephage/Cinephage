@@ -9,7 +9,7 @@ const logger = createChildLogger({ module: 'MusicArtistReleasesApi', logDomain: 
 /**
  * POST /api/music/artists/[id]/releases
  *
- * Interactive release search across a discography — the multi-season search of
+ * Interactive release search across a discography - the multi-season search of
  * music. Every hit is filed under the album it names; grabbing one goes through
  * that album's grab route.
  */

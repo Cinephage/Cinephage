@@ -6,7 +6,7 @@ import type { NewReleaseEvent, ReleaseEvent, ReleaseKind, ReleaseMediaType } fro
 /**
  * Persistence for `release_events`.
  *
- * No repository layer by convention — the store is a thin, typed wrapper over
+ * No repository layer by convention - the store is a thin, typed wrapper over
  * Drizzle so the service never builds queries inline and tests can stub it.
  */
 
@@ -24,7 +24,7 @@ export async function listEvents(
 }
 
 /**
- * Bulk variant for list surfaces (dashboard, grids). One query for N titles —
+ * Bulk variant for list surfaces (dashboard, grids). One query for N titles -
  * the alternative is a query per row, which is what made the old dashboard fan
  * out to TMDB per movie.
  */
@@ -80,7 +80,7 @@ export async function listEventsInRange(query: EventRangeQuery): Promise<Release
 
 /**
  * Insert-or-update on the natural key. SQLite treats NULLs as distinct in a
- * unique index, so callers must supply `sourceId` for this to be idempotent —
+ * unique index, so callers must supply `sourceId` for this to be idempotent -
  * provider-produced events always do.
  */
 export async function upsertEvents(events: readonly NewReleaseEvent[]): Promise<number> {

@@ -19,7 +19,7 @@ const searchSchema = z.object({
  *
  * The artist-level counterpart of the series page's search: walk the albums,
  * search each one on the indexers and take the best accepted release. Bounded
- * and batched the same way the add-artist flow is — the caller gets a
+ * and batched the same way the add-artist flow is - the caller gets a
  * `remaining` count and continues, rather than one request holding an indexer
  * session open for a 23-album discography.
  */

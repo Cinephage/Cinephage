@@ -4,8 +4,8 @@
  *
  * The movie, series, season and episode searches had each written the same
  * preflight and the same searchEnhanced options; missing and bulk repeated the
- * gate. What genuinely differs — which ids a kind carries, which profile a row
- * uses — is an argument here, not a copy.
+ * gate. What genuinely differs - which ids a kind carries, which profile a row
+ * uses - is an argument here, not a copy.
  */
 
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';

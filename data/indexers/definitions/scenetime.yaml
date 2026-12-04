@@ -233,6 +233,13 @@ search:
         - name: regexp
           args: 'tt(\d+)'
 
+    minimumratio:
+      # SceneTime: seed back to 1:1 ratio or 72 hours - either satisfies (rules page)
+      text: '1.0'
+    minimumseedtime:
+      # 72 hours (3 x 24 x 60 x 60)
+      text: '259200'
+
 download:
   headers:
     Referer:

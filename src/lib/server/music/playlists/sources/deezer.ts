@@ -2,7 +2,7 @@
  * Deezer playlists, through the public API.
  *
  * Keyless, already the source of the Discover music charts, and the only
- * provider that hands back the *album* for every track — which turns a whole
+ * provider that hands back the *album* for every track - which turns a whole
  * playlist into one MusicBrainz lookup per album instead of one per song.
  */
 import { PlaylistError } from '../errors.js';

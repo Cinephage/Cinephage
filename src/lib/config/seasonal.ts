@@ -3,7 +3,7 @@
  *
  * TMDB has no holiday facet. The nearest stable signal is a keyword, and both
  * `/discover/movie` and `/discover/tv` already take `with_keywords`, so a
- * seasonal shelf is a curated keyword set plus a quality floor — not a new
+ * seasonal shelf is a curated keyword set plus a quality floor - not a new
  * endpoint, query path or schema column.
  *
  * Two rules here come from measuring the live catalogue, not from taste:
@@ -22,7 +22,7 @@ import { parseKeywordIds } from '../utils/discoverParams.js';
 export interface SeasonalPreset {
 	/** Stable id, used as the key of the chip and in tests. */
 	id: string;
-	/** Paraglide message key for the label — this module stays i18n-free. */
+	/** Paraglide message key for the label - this module stays i18n-free. */
 	labelKey: string;
 	/** TMDB keyword ids, matched with OR. */
 	keywords: readonly number[];
@@ -82,7 +82,7 @@ export const SEASONAL_PRESETS: readonly SeasonalPreset[] = [
 	}
 ];
 
-/** Every floor a preset can inject — used to tell "ours" from "the viewer's". */
+/** Every floor a preset can inject - used to tell "ours" from "the viewer's". */
 const PRESET_FLOORS = new Set(
 	SEASONAL_PRESETS.flatMap((preset) =>
 		preset.minRating === undefined ? [] : [String(preset.minRating)]
@@ -124,7 +124,7 @@ export interface SeasonalCurrentState {
  * URL mutations for clicking a seasonal chip.
  *
  * Applying a preset owns the keyword axis (it replaces a hand-picked keyword
- * list — the two cannot be sensibly combined) and the rating floor, because a
+ * list - the two cannot be sensibly combined) and the rating floor, because a
  * stale floor from another view is what turns a curated shelf into an empty
  * page. It never sets a floor on the TV tab: the TV corpus is too thin for one,
  * so it only unwinds a floor it previously injected. Toggling off unwinds

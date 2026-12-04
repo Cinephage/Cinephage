@@ -170,7 +170,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 				total: count(),
 				withFile: count(sql`CASE WHEN ${albums.hasFile} = 1 THEN 1 END`),
 				// A stream-backed album has no file but is playable, so it is neither
-				// "with file" nor missing — the same rule the library list counts by.
+				// "with file" nor missing - the same rule the library list counts by.
 				missing: count(
 					sql`CASE WHEN ${albums.hasFile} = 0 AND ${albums.streamSource} IS NULL THEN 1 END`
 				),
@@ -466,7 +466,7 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
  * Monitored albums with nothing on disk, newest first.
  *
  * The album is music's acquisition unit, so this is the Missing Episodes row's
- * counterpart — not a track list, which would repeat one album per missing song.
+ * counterpart - not a track list, which would repeat one album per missing song.
  */
 export async function getMissingAlbums(): Promise<MissingAlbum[]> {
 	return db

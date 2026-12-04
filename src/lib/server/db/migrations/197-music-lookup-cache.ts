@@ -6,7 +6,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * MusicBrainz allows one request per second, and a playlist import spends one
  * request per album plus one per unmatched song. The same playlist is resolved
  * again by every re-import and, once smart lists exist, by every refresh, so
- * the answers have to outlive the request. Misses are cached too — otherwise
+ * the answers have to outlive the request. Misses are cached too - otherwise
  * ten unmatchable tracks cost ten searches on every single refresh.
  */
 export const migration_v197: MigrationDefinition = {

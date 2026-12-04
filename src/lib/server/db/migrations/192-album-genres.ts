@@ -7,7 +7,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * keep them, so the album page could not show what a movie page shows. Cached
  * as JSON; refresh/rematch rewrite it.
  *
- * Additive ALTER — no rebuild.
+ * Additive ALTER - no rebuild.
  */
 export const migration_v192: MigrationDefinition = {
 	version: 192,

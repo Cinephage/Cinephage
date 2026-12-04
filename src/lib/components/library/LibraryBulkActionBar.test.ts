@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The bar is the one place the three lists say what a selection can do. It must
- * render only the actions the caller can serve — music has no quality profile —
+ * render only the actions the caller can serve - music has no quality profile -
  * and it must own the count sentence so each list does not write its own.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';

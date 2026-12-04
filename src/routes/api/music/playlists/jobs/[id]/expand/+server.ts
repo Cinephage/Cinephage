@@ -10,7 +10,7 @@ const schema = z.object({
 });
 
 /**
- * POST /api/music/playlists/jobs/[id]/expand — what the selection would add.
+ * POST /api/music/playlists/jobs/[id]/expand - what the selection would add.
  *
  * "Every album by the artist" can mean two hundred albums; the review screen
  * asks this first and shows the count, using the same computation the import

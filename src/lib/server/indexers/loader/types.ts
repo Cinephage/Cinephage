@@ -11,6 +11,7 @@
 
 import type { IndexerCapabilities, IndexerProtocol, IndexerAccessType } from '../types';
 import { resolveCategoryId } from '../schema/yamlDefinition';
+import { declaredSeedLimits } from '../seedDefaults.js';
 import path from 'path';
 
 // ============================================================================
@@ -147,6 +148,15 @@ export interface IndexerDefinition {
 
 	/** Response encoding (e.g., 'UTF-8', 'windows-1251') */
 	encoding?: string;
+
+	// === Seeding requirement ===
+
+	/**
+	 * Seeding floor this definition declares for every release
+	 * (`minimumratio` / `minimumseedtime` in `search.fields`), derived once at
+	 * conversion so the UI and `createIndexer` read the same value.
+	 */
+	seedDefaults?: { ratio?: string; seedTimeMinutes?: number };
 
 	// === Metadata ===
 
@@ -303,6 +313,8 @@ export interface UIIndexerDefinition {
 		flags?: { supportsInfoHash?: boolean; supportsPagination?: boolean };
 	};
 	settings: UIDefinitionSetting[];
+	/** The tracker's declared seeding floor, when it declares one. */
+	seedDefaults?: { ratio?: string; seedTimeMinutes?: number };
 }
 
 /**
@@ -469,6 +481,8 @@ export function yamlToUnifiedDefinition(
 		capabilities,
 		requestDelay: def.requestdelay,
 		encoding: def.encoding,
+		// The tracker's own seeding floor, exactly as `createIndexer` reads it.
+		seedDefaults: declaredSeedLimits(def),
 		loadedAt: new Date(),
 		filePath
 	};
@@ -567,6 +581,10 @@ export function toUIDefinition(def: IndexerDefinition): UIIndexerDefinition {
 		alternateUrls: def.urls.slice(1).concat(def.legacyUrls ?? []),
 		isCustom: isCustomDefinition(def.filePath),
 		capabilities,
-		settings
+		settings,
+		seedDefaults:
+			def.seedDefaults && (def.seedDefaults.ratio || def.seedDefaults.seedTimeMinutes)
+				? def.seedDefaults
+				: undefined
 	};
 }

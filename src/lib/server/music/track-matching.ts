@@ -5,7 +5,7 @@
  * and because it is the part that can be tested without a filesystem or a tag
  * reader. Three signals, strongest first: the tag's disc+track pair, the track
  * number in the file name, the title. A file that matches nothing is still a
- * file of the album — bonus tracks and skits exist — so it is kept with no track
+ * file of the album - bonus tracks and skits exist - so it is kept with no track
  * link rather than dropped.
  */
 
@@ -52,7 +52,7 @@ const DECORATED_YEAR =
 /**
  * A title reduced to the work it names: no edition tag, no upload noise.
  *
- * Two places need this and they must agree — resolving a playlist track to an
+ * Two places need this and they must agree - resolving a playlist track to an
  * album, and deciding which of an album's tracks a "just the songs" import
  * wants. Both go through here so a decorated title cannot match in one and
  * miss in the other.
@@ -61,7 +61,7 @@ export function coreTitle(text: string): string {
 	return normalizeForMatch(
 		// A bracketed tail names the edition or the upload, never the work:
 		// "What a Wonderful World (Remastered)" is the same song. Dropping the
-		// bracket is also what makes single-version titles resolve at all —
+		// bracket is also what makes single-version titles resolve at all -
 		// "California Dreamin' (Single Version)" left "single" behind.
 		text.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
 	)
@@ -76,7 +76,7 @@ export function coreTitle(text: string): string {
  * match the whole credit string. Any listed artist matching is enough, because
  * the caller named them as performers.
  *
- * Two places decide "is this the same act" — resolving a playlist entry
+ * Two places decide "is this the same act" - resolving a playlist entry
  * against a release group, and finding that entry's album on the catalog that
  * is not rate limited. They must agree, or a track is one artist before the
  * lookup and another after it.

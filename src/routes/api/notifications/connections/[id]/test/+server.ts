@@ -6,7 +6,7 @@ import { NotFoundError } from '#lib/errors/index.js';
 /**
  * POST /api/notifications/connections/[id]/test
  * Sends the canned test message. A failed delivery is a 200 with
- * `{ ok: false, error }` — the request itself succeeded, the agent did not.
+ * `{ ok: false, error }` - the request itself succeeded, the agent did not.
  */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);

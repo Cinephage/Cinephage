@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * A discography search files each release under the album it names, and a grab
- * targets that album — the album is the unit the queue row hangs off.
+ * targets that album - the album is the unit the queue row hangs off.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/svelte';

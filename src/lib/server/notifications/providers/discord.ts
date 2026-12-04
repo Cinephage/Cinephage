@@ -1,5 +1,5 @@
 /**
- * Discord agent — posts an embed to a channel webhook.
+ * Discord agent - posts an embed to a channel webhook.
  *
  * The webhook URL is a capability (anyone holding it can post), so it is
  * stored encrypted and redacted like a password.

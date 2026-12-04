@@ -102,7 +102,7 @@
 		<label class="form-control">
 			<span class="mb-1 text-sm font-medium">{m.music_typeLabel()}</span>
 			<select class="select-bordered select w-full" bind:value={primaryType} disabled={saving}>
-				<option value="">—</option>
+				<option value="">-</option>
 				<option value="Album">Album</option>
 				<option value="EP">EP</option>
 				<option value="Single">Single</option>

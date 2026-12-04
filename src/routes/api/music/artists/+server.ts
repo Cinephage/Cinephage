@@ -48,7 +48,7 @@ const listQuerySchema = z.object({
 });
 
 /**
- * GET /api/music/artists — the Artists tab, one window at a time.
+ * GET /api/music/artists - the Artists tab, one window at a time.
  *
  * The list's bulk actions need the whole filtered shelf, not only the rows the
  * reader has scrolled to, so `idsOnly=1` runs the same filters and returns ids.
@@ -78,7 +78,7 @@ export const GET: RequestHandler = async (event) => {
 };
 
 /**
- * POST /api/music/artists — add an artist's discography, one batch at a time.
+ * POST /api/music/artists - add an artist's discography, one batch at a time.
  *
  * The response carries `remaining`, so the caller continues until it reaches
  * zero instead of the server silently truncating a 65-album discography at one
@@ -173,7 +173,7 @@ const bulkUpdateSchema = z
 	});
 
 /**
- * PATCH /api/music/artists — the list page's bulk actions.
+ * PATCH /api/music/artists - the list page's bulk actions.
  *
  * Monitoring an artist only decides what a discography refresh treats as
  * wanted; each album keeps its own acquisition flag. A profile write is the

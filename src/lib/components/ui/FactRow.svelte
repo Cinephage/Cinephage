@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * One label/value row of a detail sidebar — the `<dt>/<dd>` pair every detail
+	 * One label/value row of a detail sidebar - the `<dt>/<dd>` pair every detail
 	 * page writes by hand. Render it inside `<dl class="space-y-2 text-sm">`.
 	 *
 	 * Plain text and external links are props; anything richer (a button that
@@ -17,7 +17,7 @@
 		href?: string | null;
 		/** `block` stacks a long value (a path) under its label, with a divider above. */
 		variant?: 'inline' | 'block';
-		/** Monospace value — ids and paths. */
+		/** Monospace value - ids and paths. */
 		mono?: boolean;
 		/** Tooltip for a value that can be clipped (a long id). */
 		title?: string;

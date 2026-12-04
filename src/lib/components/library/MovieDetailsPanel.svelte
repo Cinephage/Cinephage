@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * The movie detail sidebar's Details panel — the series, album and artist pages
+	 * The movie detail sidebar's Details panel - the series, album and artist pages
 	 * render the same grammar (`Panel` + `FactRow`). Provider ids and the storage
 	 * path come from `#lib/shared/media-details`, so the two video detail surfaces
 	 * cannot label or link them differently.

@@ -67,7 +67,7 @@ export interface NotificationAgent {
 	/** Human-readable provider name (product name, not translated). */
 	label: string;
 	fields: AgentField[];
-	/** Posts `message` using `config`. Never throws — failures come back as `ok: false`. */
+	/** Posts `message` using `config`. Never throws - failures come back as `ok: false`. */
 	send(
 		config: AgentConfig,
 		message: RenderedNotification,

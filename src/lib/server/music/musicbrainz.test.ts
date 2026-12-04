@@ -56,7 +56,7 @@ const RELEASE_GROUP_HIT = {
 	]
 };
 
-// A lookup by MBID returns the release object itself — this is the real shape,
+// A lookup by MBID returns the release object itself - this is the real shape,
 // and the one that a wrapper-shaped fixture would have hidden.
 const RELEASE_DETAIL = {
 	id: 'ab5ca495-8983-41b9-86b4-46a981d173be',
@@ -540,7 +540,7 @@ describe('MusicBrainzClient retry', () => {
 
 		await expect(client.getRelease('x')).resolves.toMatchObject({ title: 'Discovery' });
 		expect(calls).toBe(2);
-		// The server asked for a second, and got a second — not the thirty-second
+		// The server asked for a second, and got a second - not the thirty-second
 		// wait a suspected block is answered with.
 		expect(slept).toContain(1000);
 	});

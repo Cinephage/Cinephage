@@ -6,7 +6,7 @@
  * challenge on every forum path, while the same cookies and IP pass with a
  * browser UA. Jackett and Prowlarr send browser UAs for the same reason.
  *
- * This is not impersonation for its own sake — it is the minimum a client must
+ * This is not impersonation for its own sake - it is the minimum a client must
  * look like to be served the HTML the parsers were written against.
  */
 export const INDEXER_USER_AGENT =

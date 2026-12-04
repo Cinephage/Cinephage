@@ -493,7 +493,7 @@
 											file.bitrateKbps ? `${file.bitrateKbps} kbps` : null
 										]
 											.filter(Boolean)
-											.join(' · ') || '—'}
+											.join(' · ') || '-'}
 									</span>
 									<span class="text-xs text-base-content/60 tabular-nums">
 										{formatBytes(file.sizeBytes)}

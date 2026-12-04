@@ -8,7 +8,7 @@ import { SvelteSet } from 'svelte/reactivity';
  * select-all and the Escape handler. One implementation, so they cannot drift.
  */
 export interface ListSelection {
-	/** The checked ids — pass straight to the card/table as `selectedItems`. */
+	/** The checked ids - pass straight to the card/table as `selectedItems`. */
 	readonly ids: SvelteSet<string>;
 	/** Are checkboxes visible? */
 	readonly mode: boolean;
@@ -20,7 +20,7 @@ export interface ListSelection {
 	toggle(id: string, selected: boolean): void;
 	selectAll(items: Array<{ id: string }>): void;
 	/**
-	 * Select everything once `load` resolves — unless select mode was left (or
+	 * Select everything once `load` resolves - unless select mode was left (or
 	 * left and entered again) while it was loading, so a late answer never
 	 * selects ids behind a closed select mode.
 	 */

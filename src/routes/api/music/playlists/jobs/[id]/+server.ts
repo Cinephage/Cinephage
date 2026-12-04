@@ -3,7 +3,7 @@ import { requireAuth } from '#lib/server/auth/authorization.js';
 import { getPlaylistJob } from '#lib/server/music/playlists/jobs.js';
 
 /**
- * GET /api/music/playlists/jobs/[id] — poll one job.
+ * GET /api/music/playlists/jobs/[id] - poll one job.
  *
  * The whole job is returned: rows only exist once resolution finished, and the
  * preview reads them from here rather than from a second endpoint that could

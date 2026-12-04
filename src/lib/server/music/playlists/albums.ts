@@ -3,8 +3,8 @@
  *
  * A playlist is a list of songs; the library stores albums. Deezer answers
  * "which album is this song on" in a few hundred milliseconds and answers many
- * at once — measured from this network, 20 concurrent requests in 380 ms with
- * no refusals — where MusicBrainz allows one request per second per address and
+ * at once - measured from this network, 20 concurrent requests in 380 ms with
+ * no refusals - where MusicBrainz allows one request per second per address and
  * declines *every* request once that is exceeded.
  *
  * So the album is discovered here, once per playlist, before the resolver runs.
@@ -59,14 +59,14 @@ function headTitle(value: string): string {
 }
 
 /**
- * The first hit that is the same song by the same act — the rule the resolver
+ * The first hit that is the same song by the same act - the rule the resolver
  * already applies to a MusicBrainz hit, so a decorated title ("Remastered
  * 2011") still matches and a cover does not.
  *
  * Two spellings of a version tag count as the same song: one provider writes
  * "HIGH HONEY DRIP - Late Night Cut", another "HIGH HONEY DRIP (Late Night
  * Cut)", and a dash is not a different work. Only the head has to agree, and
- * only here — the album title this yields is verified against MusicBrainz
+ * only here - the album title this yields is verified against MusicBrainz
  * afterwards, so a loose song match cannot become a loose album match.
  */
 function albumOf(track: PlaylistTrack, hits: CatalogTrack[]): DiscoveredAlbum | null {
@@ -93,7 +93,7 @@ async function discover(
 ): Promise<DiscoveredAlbum | null> {
 	try {
 		if (!track.title?.trim() || track.artists?.length === 0) return null;
-		// Deezer's field syntax — `artist:"…" track:"…"` — answers zero for plenty
+		// Deezer's field syntax - `artist:"…" track:"…"` - answers zero for plenty
 		// of independent artists whose plain text match is exact; measured on four
 		// of them in one playlist. The quoted form is the one that finds the rows,
 		// and the filters above are what make a loose search safe.
@@ -101,7 +101,7 @@ async function discover(
 		const hits = await search.search<CatalogTrack>('track', query, SEARCH_LIMIT);
 		return albumOf(track, hits);
 	} catch {
-		// A dead catalog — or a provider that handed back a malformed entry — is
+		// A dead catalog - or a provider that handed back a malformed entry - is
 		// not a broken playlist: the resolver still runs.
 		return null;
 	}

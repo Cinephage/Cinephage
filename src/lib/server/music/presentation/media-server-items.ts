@@ -2,7 +2,7 @@
  * The API-side half of showing a streamed album properly.
  *
  * A `.strm` shortcut carries no tags, so Jellyfin names each track after the
- * file (`01 First Song`) with no track number and no album — `song.nfo` is
+ * file (`01 First Song`) with no track number and no album - `song.nfo` is
  * ignored, and the filename is never parsed. The facts exist in Cinephage, so
  * the only remaining carrier is the media server's own item API: one POST per
  * track with the title, the disc/track numbers, the album and the album artist,
@@ -83,7 +83,7 @@ interface AlbumItem {
 export interface AlbumStampPerServer {
 	serverId: string;
 	serverName: string;
-	/** Tracks whose item did not exist yet — the next pass picks them up. */
+	/** Tracks whose item did not exist yet - the next pass picks them up. */
 	missing: number;
 	/** Tracks that matched what the library says and were left alone. */
 	unchanged: number;

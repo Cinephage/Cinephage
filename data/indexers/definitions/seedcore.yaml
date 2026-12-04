@@ -1,0 +1,186 @@
+---
+# SeedCore (SC) - Private general tracker (UNIT3D direct JSON API)
+# SeedCore's own API docs: token at https://seedcore.net/me/apikeys, search via
+# GET /api/torrents/filter (name, seasonNumber, episodeNumber, imdbId, tmdbId,
+# tvdbId, categories[], free[], sortField, sortDirection, perPage). Auth takes a
+# Bearer token, ?api_token= or an api_token form field - Bearer here, same as
+# aither/blutopia.
+# Published limits: 30 requests/min per user for the API (100/min for search,
+# 30/min for RSS), with Prowlarr guidance of 3-4 s between requests.
+# requestdelay: 3 keeps a search at 20 requests/min.
+# Category IDs are SeedCore's API reference table, not UNIT3D defaults:
+# 1 Movies, 2 TV, 3 Music, 4 Games, 5 XXX, 6 Video, 7 Other.
+id: seedcore
+name: SeedCore (SC)
+description: A private torrent tracker for movies, TV, music, games and general content (UNIT3D direct API)
+type: private
+language: en-US
+encoding: UTF-8
+protocol: torrent
+requestdelay: 3
+
+links:
+  - https://seedcore.net/
+
+caps:
+  modes:
+    search: [q]
+    movie-search: [q, imdbid, tmdbid]
+    tv-search: [q, season, ep, imdbid, tvdbid, tmdbid]
+    music-search: [q]
+  categorymappings:
+    - { id: 1, cat: Movies, desc: Movie }
+    - { id: 2, cat: TV, desc: TV }
+    - { id: 3, cat: Audio, desc: Music }
+    - { id: 4, cat: PC/Games, desc: Game }
+    - { id: 5, cat: XXX, desc: XXX }
+    - { id: 6, cat: Audio/Video, desc: Video }
+    - { id: 7, cat: Other, desc: Other }
+
+settings:
+  - name: apikey
+    type: password
+    label: API Key
+    required: true
+  - name: info_key
+    type: info
+    label: About your API key
+    default: 'Find or create your API token at https://seedcore.net/me/apikeys (Account > API Keys).'
+  - name: freeleech
+    type: checkbox
+    label: Search freeleech only
+    default: false
+  - name: sort
+    type: select
+    label: Sort requested from site
+    default: created_at
+    options:
+      created_at: created
+      seeders: seeders
+      size: size
+      name: title
+  - name: type
+    type: select
+    label: Order requested from site
+    default: desc
+    options:
+      desc: desc
+      asc: asc
+  - name: info_activity
+    type: info
+    label: Hit and Run rule
+    default: 'Seed every download for 3 days or to ratio 1.0, whichever comes first, inside a 20-day window.'
+
+login:
+  method: get
+  path: /api/torrents
+  headers:
+    Authorization:
+      - 'Bearer {{ .Config.apikey }}'
+  # A bad or missing token answers 302 -> /login, and the login page carries no
+  # /login anchor (that is what the aither/blutopia selector waits for), so the
+  # form action is the reliable tell that we got HTML instead of JSON.
+  error:
+    - selector: 'form[action$="/login"]'
+      message:
+        text: 'The API key was not accepted by SeedCore.'
+
+search:
+  paths:
+    - path: api/torrents/filter
+      method: get
+      response:
+        type: json
+      inputs:
+        $raw: '{{ range .Categories }}&categories[]={{.}}{{end}}'
+        name: '{{ .Keywords }}'
+        seasonNumber: '{{ .Query.Season }}'
+        episodeNumber: '{{ .Query.Ep }}'
+        imdbId: '{{ .Query.IMDBIDShort }}'
+        tmdbId: '{{ .Query.TMDBID }}'
+        tvdbId: '{{ .Query.TVDBID }}'
+        free[]: '{{ if .Config.freeleech }}100{{ end }}'
+        sortField: '{{ .Config.sort }}'
+        sortDirection: '{{ .Config.type }}'
+        perPage: '100'
+
+  headers:
+    Authorization:
+      - 'Bearer {{ .Config.apikey }}'
+
+  rows:
+    selector: data
+
+  fields:
+    title:
+      selector: attributes.name
+    details:
+      selector: attributes.details_link
+    download:
+      selector: attributes.download_link
+    infohash:
+      selector: attributes.info_hash
+      optional: true
+    size:
+      selector: attributes.size
+    seeders:
+      selector: attributes.seeders
+      optional: true
+    leechers:
+      selector: attributes.leechers
+      optional: true
+    grabs:
+      selector: attributes.times_completed
+      optional: true
+    date:
+      selector: attributes.created_at
+      filters:
+        - name: re_replace
+          args:
+            - \.\d+Z$
+            - Z
+        - name: dateparse
+          args: YYYY-MM-DDTHH:mm:ssZ
+    category:
+      selector: attributes.category_id
+      optional: true
+    imdbid:
+      selector: attributes.imdb_id
+      optional: true
+    tmdbid:
+      selector: attributes.tmdb_id
+      optional: true
+    tvdbid:
+      selector: attributes.tvdb_id
+      optional: true
+    poster:
+      selector: attributes.meta.poster
+      optional: true
+      filters:
+        - name: replace
+          args:
+            - 'https://via.placeholder.com/90x135'
+            - ''
+    downloadvolumefactor:
+      selector: attributes.freeleech
+      optional: true
+      case:
+        '0%': '1'
+        '0': '1'
+        '25%': '0.75'
+        '50%': '0.5'
+        '75%': '0.25'
+        '100%': '0'
+        '*': '1'
+    uploadvolumefactor:
+      selector: attributes.double_upload
+      optional: true
+      case:
+        'True': '2'
+        'true': '2'
+        '*': '1'
+    minimumratio:
+      text: '1.0'
+    minimumseedtime:
+      # 3 days (3 x 24 x 60 x 60), or ratio 1.0 - whichever comes first
+      text: '259200'

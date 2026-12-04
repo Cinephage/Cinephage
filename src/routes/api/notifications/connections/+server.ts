@@ -19,7 +19,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ connections: await store.list() });
 };
 
-/** POST /api/notifications/connections — create an agent. */
+/** POST /api/notifications/connections - create an agent. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

@@ -97,7 +97,7 @@ export function describeNetworkAirtime(
 
 /**
  * Local time plus a day marker when the broadcast lands on a different calendar
- * day for the viewer than it did at the network — `03:00 (+1d)`.
+ * day for the viewer than it did at the network - `03:00 (+1d)`.
  *
  * The calendar groups episodes by their air *date*, which is the network's date.
  * A 22:00 ET broadcast is 03:00 the next morning in London, and silently showing

@@ -50,7 +50,7 @@ export function indexDownloadsByHash(
  * Resolve one queue row against the downloads fetched in this poll.
  *
  * Order is deliberate: the stored client id, then the stored infoHash, then the
- * hash inside the magnet, and only then a title match — cheapest and most exact
+ * hash inside the magnet, and only then a title match - cheapest and most exact
  * first, guesswork last.
  */
 export function matchQueueItem(

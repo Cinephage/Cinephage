@@ -1,7 +1,7 @@
 /**
  * Live regression test for issue #657: automatic TV searches against
  * RuTracker appended Sxx tokens to the text query (`nm=Озарк%S04`) and the
- * tracker returned 0 rows — only interactive search found packs, via its
+ * tracker returned 0 rows - only interactive search found packs, via its
  * title-only fallback. Automatic searches now also fall back to the bare
  * title, and the RuTracker automatic episode path queries title-only.
  *

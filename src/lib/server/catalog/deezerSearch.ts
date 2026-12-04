@@ -5,7 +5,7 @@
  * search there costs 1.2 s per request and can queue behind the rate gate, so
  * typing in Discover stalled for seconds. Deezer answers the same query in a
  * few hundred milliseconds and already carries covers, which is what a result
- * grid needs. Rows resolved here have no MusicBrainz id — the detail pages
+ * grid needs. Rows resolved here have no MusicBrainz id - the detail pages
  * resolve one when it is actually needed (an add), never to render.
  *
  * Three legs are asked at once (artist / album / song) and then interleaved by
@@ -70,7 +70,7 @@ export function normalizeQuery(text: string): string {
 /**
  * How well a title answers the query, 0–100. Exact beats prefix beats a whole
  * word beats a substring, and a multi-word query still scores the rows it
- * partly names — "blonde frank ocean" should surface *Blonde*.
+ * partly names - "blonde frank ocean" should surface *Blonde*.
  */
 export function titleRelevance(title: string, query: string): number {
 	const t = normalizeQuery(title);
@@ -171,7 +171,7 @@ function songRow(track: DeezerTrack): DeezerMusicRow {
 /**
  * Merge the three legs into one ranked list.
  *
- * An artist profile with no albums is a dead end — Deezer is full of
+ * An artist profile with no albums is a dead end - Deezer is full of
  * name-squatters ("Daft Punk" with 0 albums and 0 fans) and they used to sit
  * above the real artist's discography. They are dropped; the real profile is
  * preferred by fan count when two rows score the same.

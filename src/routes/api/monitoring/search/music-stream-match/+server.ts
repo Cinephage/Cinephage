@@ -8,7 +8,7 @@ const logger = createChildLogger({
 	logDomain: 'monitoring'
 });
 
-/** POST /api/monitoring/search/music-stream-match — run the match pass now. */
+/** POST /api/monitoring/search/music-stream-match - run the match pass now. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

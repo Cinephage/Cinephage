@@ -51,7 +51,7 @@ export interface MatchSummary {
 	tracks: number;
 	/** Tracks matched to an upload by this run (a provider call each). */
 	matched: number;
-	/** Tracks that already had a remembered upload — no provider call. */
+	/** Tracks that already had a remembered upload - no provider call. */
 	alreadyMatched: number;
 	/** Tracks the provider could not match in this run. */
 	unresolved: number;

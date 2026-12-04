@@ -324,7 +324,7 @@
 
 	/**
 	 * Switching tabs keeps every facet the target kind understands and drops
-	 * the rest — the rule lives in the declarations, not in a list of deletes.
+	 * the rest - the rule lives in the declarations, not in a list of deletes.
 	 */
 	function handleTypeChange(nextType: string) {
 		const url = new URL(page.url.href);

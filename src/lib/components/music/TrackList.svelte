@@ -16,7 +16,7 @@
 
 	type Props = {
 		tracks: TrackListTrack[];
-		/** Album artist — a per-track credit repeating it is noise, so it is hidden. */
+		/** Album artist - a per-track credit repeating it is noise, so it is hidden. */
 		artistName?: string | null;
 		/** False on discovery pages, where "have we got the file" has no meaning. */
 		showFileState?: boolean;

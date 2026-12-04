@@ -3,7 +3,7 @@
  *
  * This is the *contract between the app's domain and every external agent*.
  * Adding an event means adding a member here plus a rendering case in
- * `render.ts` and a publisher call site — never a new branch in a provider.
+ * `render.ts` and a publisher call site - never a new branch in a provider.
  */
 
 export const NOTIFICATION_EVENTS = [

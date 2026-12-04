@@ -4,7 +4,7 @@
  * A provider track only becomes instant by not being resolved at playback
  * time: yt-dlp search + resolve is several seconds, and the second track of an
  * album pays it again unless someone already did. So a stream-backed album's
- * unresolved tracks are resolved in the background — after the grab that wrote
+ * unresolved tracks are resolved in the background - after the grab that wrote
  * its shortcuts, and on the first track played from an album grabbed earlier.
  *
  * Deliberately fire-and-forget: nothing here may fail or slow a request. Two at
@@ -69,7 +69,7 @@ function schedule(trackId: string, urgentFlag: boolean): void {
 }
 
 /**
- * The tracks of a stream-backed album that have no local file — the set that
+ * The tracks of a stream-backed album that have no local file - the set that
  * has to be matched and warmed. Shared with the match task so "which tracks"
  * is answered once.
  */
@@ -129,7 +129,7 @@ export function warmAlbum(
  * Re-queue the album that was playing before the process restarted.
  *
  * The resolved URLs survive a restart (they are rows, not memory), but the
- * warm queue does not — so a deploy left the album mid-listen cold again.
+ * warm queue does not - so a deploy left the album mid-listen cold again.
  * One album, no library-wide sweep: warming a thousand tracks at boot is how a
  * box earns a provider throttle.
  */

@@ -440,7 +440,10 @@ export const downloadClientImplementationSchema = z.enum([
 	'nzbget',
 	'sabnzbd',
 	'realdebrid',
-	'torbox'
+	'torbox',
+	'debridlink',
+	'alldebrid',
+	'premiumize'
 ]);
 
 /**
@@ -453,7 +456,13 @@ export const downloadPrioritySchema = z.enum(['normal', 'high', 'force']);
  */
 export const downloadInitialStateSchema = z.enum(['start', 'pause', 'force']);
 
-const DEBRID_IMPLEMENTATIONS = ['realdebrid', 'torbox'] as const;
+const DEBRID_IMPLEMENTATIONS = [
+	'realdebrid',
+	'torbox',
+	'debridlink',
+	'alldebrid',
+	'premiumize'
+] as const;
 const NON_DEBRID_IMPLEMENTATIONS = [
 	'qbittorrent',
 	'transmission',

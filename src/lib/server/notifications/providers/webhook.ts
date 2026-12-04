@@ -1,7 +1,7 @@
 /**
  * Generic JSON webhook agent.
  *
- * Posts a stable, documented payload — the same shape for every event — so a
+ * Posts a stable, documented payload - the same shape for every event - so a
  * receiver can key on `event` and read `media`/`episodes` without parsing
  * prose. This is the integration point for Home Assistant, n8n, Notifiarr
  * bridges and anything else that speaks HTTP.

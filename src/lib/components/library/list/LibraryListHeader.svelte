@@ -3,7 +3,7 @@
 	 * The sticky toolbar every library list shares: title + count, the search box
 	 * (desktop and mobile), the view toggle and the filter drawer button.
 	 *
-	 * Kind-specific controls — collections, add, browse, monitor, select — arrive
+	 * Kind-specific controls - collections, add, browse, monitor, select - arrive
 	 * through `actions`, so this component never grows a per-kind branch. The
 	 * pages keep owning what those buttons do.
 	 */
@@ -15,7 +15,7 @@
 
 	interface Props {
 		title: string;
-		/** Items after filtering — the number on the badge. */
+		/** Items after filtering - the number on the badge. */
 		total: number;
 		/** Items before filtering; shows the "x of y" hint when they differ. */
 		totalUnfiltered: number;

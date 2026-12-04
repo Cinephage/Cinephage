@@ -65,7 +65,7 @@ describe('music notifications', () => {
 		expect(published[0].event).toBe('import');
 		expect(published[0].payload.media).toMatchObject({
 			type: 'album',
-			title: 'Daft Punk — Discovery',
+			title: 'Daft Punk - Discovery',
 			year: 2001,
 			mbid: 'rg-discovery'
 		});

@@ -107,11 +107,12 @@ import {
 } from '#lib/server/library/sidecar/SidecarImageService.js';
 import { getMediaParseStem } from '#lib/server/library/media-utils.js';
 import {
-	matchEpisodesByIdentifier,
-	matchEpisodesFromQueueContext as matchEpisodesFromQueueContextShared,
+	matchEpisodesForIdentifiers,
 	resolveEpisodeIdentifierWithFallback as resolveEpisodeIdentifierWithFallbackShared,
 	type ResolvedTvEpisodeIdentifier
 } from '#lib/server/library/tv-episode-resolver.js';
+import { matchSpecialEpisodeByTitle } from '#lib/server/library/episode-title-matcher.js';
+import { parseRelease } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { isImportedQueueStatus, type QueueStatus } from '#lib/types/queue.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
@@ -2297,7 +2298,7 @@ export class ImportService extends EventEmitter {
 		videoFilePath: string,
 		queueItem: Pick<typeof downloadQueue.$inferSelect, 'title' | 'seasonNumber'>,
 		seriesType: 'standard' | 'anime' | 'daily'
-	): ResolvedTvEpisodeIdentifier | null {
+	): { identifiers: ResolvedTvEpisodeIdentifier[] } | null {
 		const result = resolveEpisodeIdentifierWithFallbackShared(
 			videoFilePath,
 			{
@@ -2322,7 +2323,7 @@ export class ImportService extends EventEmitter {
 			);
 		}
 
-		return result.identifier;
+		return { identifiers: result.identifiers };
 	}
 
 	private async importEpisodeFile(
@@ -2347,7 +2348,7 @@ export class ImportService extends EventEmitter {
 				: 'standard';
 
 		// Parse episode info from filename/release context (fallbacks handle obfuscated basenames).
-		const resolvedIdentifier = this.resolveEpisodeIdentifierWithFallback(
+		const resolved = this.resolveEpisodeIdentifierWithFallback(
 			videoFile.path,
 			{
 				title: queueItem.title,
@@ -2356,31 +2357,87 @@ export class ImportService extends EventEmitter {
 			normalizedSeriesType
 		);
 
-		if (!resolvedIdentifier) {
-			return {
-				success: false,
-				sourcePath: videoFile.path,
-				error: 'Could not parse episode info from filename'
-			};
-		}
-
 		const seriesEpisodes = await db
 			.select()
 			.from(episodes)
 			.where(eq(episodes.seriesId, seriesData.id));
-		let matchingEpisodes = matchEpisodesByIdentifier(seriesEpisodes, resolvedIdentifier);
-		if (matchingEpisodes.length === 0) {
-			matchingEpisodes = this.matchEpisodesFromQueueContext(
-				seriesEpisodes,
-				queueItem,
-				resolvedIdentifier
+
+		// The file's own title candidates: its stem, plus the parent folder when
+		// that folder is not the series folder itself. Both the cumulative
+		// absolute fallback and the season-0 title fallback treat them as
+		// evidence, so they are built once here.
+		const fileStem = getMediaParseStem(videoFile.path);
+		const parentFolder = basename(dirname(videoFile.path));
+		const seriesFolderName = basename(join(rootFolder.path, seriesData.path));
+		const fileTitles =
+			parentFolder && parentFolder !== seriesFolderName ? [fileStem, parentFolder] : [fileStem];
+
+		// A file may name its episode two ways ("Show - 29 (S02E01)"): the
+		// show-wide number and the season/episode the release group split at.
+		// Libraries do not agree on where that split lands, so try every claim
+		// the name makes instead of failing the file on the first one.
+		const matched = resolved
+			? matchEpisodesForIdentifiers(
+					seriesEpisodes,
+					{
+						title: queueItem.title,
+						seasonNumber: queueItem.seasonNumber,
+						episodeIds: queueItem.episodeIds
+					},
+					resolved.identifiers,
+					{ fileTitles }
+				)
+			: null;
+
+		let matchingEpisodes: Array<typeof episodes.$inferSelect> = matched?.episodes ?? [];
+		if (matched && resolved && matched.identifier !== resolved.identifiers[0]) {
+			logger.info(
+				{
+					sourcePath: videoFile.path,
+					secondaryNumbering: matched.identifier.numbering,
+					primaryNumbering: resolved.identifiers[0].numbering
+				},
+				"[ImportService] Matched on the file's secondary numbering claim"
 			);
 		}
+
+		// A file with no episode number at all can still name a season-0
+		// special by title ("… - The Blind Alchemist", "… - Whispers of
+		// Dawn"). The on-disk scan has matched those against the library's
+		// specials for years; a finished download had no equivalent, so a
+		// grabbed special died as "Could not parse episode info from
+		// filename" and never reached the library.
+		if (matchingEpisodes.length === 0) {
+			const titleMatch = matchSpecialEpisodeByTitle(
+				seriesEpisodes,
+				fileTitles,
+				parseRelease(fileStem).year ?? null,
+				seriesData.title
+			);
+			if (titleMatch) {
+				matchingEpisodes = [titleMatch.episode];
+				logger.info(
+					{
+						sourcePath: videoFile.path,
+						season: titleMatch.episode.seasonNumber,
+						episode: titleMatch.episode.episodeNumber,
+						method: titleMatch.method,
+						position: titleMatch.position,
+						coverage: titleMatch.coverage,
+						candidate: titleMatch.candidate
+					},
+					'[ImportService] Matched a numberless file to a season-0 special by title'
+				);
+			}
+		}
+
 		if (matchingEpisodes.length === 0) {
 			return {
 				success: false,
 				sourcePath: videoFile.path,
-				error: 'Could not match imported file to an episode in the library'
+				error: resolved
+					? 'Could not match imported file to an episode in the library'
+					: 'Could not parse episode info from filename'
 			};
 		}
 
@@ -2997,27 +3054,6 @@ export class ImportService extends EventEmitter {
 			.where(eq(importOperations.id, journalId));
 
 		await this.updateSeriesStats(seriesData.id);
-	}
-
-	/**
-	 * Fallback matcher for releases that reset season episode numbering (e.g., E01..E16)
-	 * while the library stores global episode numbers for that season (e.g., E62..E77).
-	 *
-	 * Uses queueItem.episodeIds ordering context to map parsed episode indices.
-	 */
-	private matchEpisodesFromQueueContext(
-		seriesEpisodes: Array<typeof episodes.$inferSelect>,
-		queueItem: Pick<typeof downloadQueue.$inferSelect, 'episodeIds' | 'seasonNumber'>,
-		identifier: ResolvedTvEpisodeIdentifier
-	): Array<typeof episodes.$inferSelect> {
-		return matchEpisodesFromQueueContextShared(
-			seriesEpisodes,
-			{
-				episodeIds: queueItem.episodeIds,
-				seasonNumber: queueItem.seasonNumber
-			},
-			identifier
-		);
 	}
 
 	/**

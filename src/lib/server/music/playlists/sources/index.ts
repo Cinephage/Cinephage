@@ -52,7 +52,7 @@ export function resolveSource(input: string): { source: PlaylistSource; id: stri
 		if (id) return { source, id, url };
 	}
 	throw new PlaylistError(
-		'Unsupported playlist link — paste a YouTube, Spotify, or Deezer playlist URL',
+		'Unsupported playlist link - paste a YouTube, Spotify, or Deezer playlist URL',
 		400
 	);
 }

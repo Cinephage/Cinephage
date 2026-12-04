@@ -26,7 +26,7 @@ export class RateGate {
 	/**
 	 * Push every caller back by `ms`.
 	 *
-	 * A 503 from the server is not this caller's problem alone — the whole
+	 * A 503 from the server is not this caller's problem alone - the whole
 	 * client is over the limit, and retrying privately while others keep
 	 * firing is how a busy minute becomes a block. Holding the shared slot
 	 * makes the backoff apply to everyone queued behind it.

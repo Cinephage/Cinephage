@@ -6,7 +6,7 @@
  * and a prop rename cannot silently drift between them.
  */
 
-/** Everything a music card needs — a subset of AlbumSummary, plus display text. */
+/** Everything a music card needs - a subset of AlbumSummary, plus display text. */
 export interface AlbumCardData {
 	id: string;
 	title: string;
@@ -24,7 +24,7 @@ export interface AlbumCardData {
 	/** Non-null when the album is served by shortcuts, not local files. */
 	streamSource?: string | null;
 	hasCover?: boolean;
-	/** Release-group MBID — the key the discover album route takes. */
+	/** Release-group MBID - the key the discover album route takes. */
 	mbid?: string | null;
 }
 
@@ -89,7 +89,7 @@ export interface TrackListTrack {
  * What backs a track: its own file, the album's `.strm` shortcut, or nothing.
  *
  * A stream-backed album writes one shortcut per track and no local audio, so
- * `hasFile: false` alone is not "missing" — reading it that way painted every
+ * `hasFile: false` alone is not "missing" - reading it that way painted every
  * track of a streaming album red while Jellyfin was playing it fine.
  */
 export type TrackAvailability = 'downloaded' | 'streaming' | 'unavailable' | 'missing';
@@ -106,7 +106,7 @@ export function trackAvailability(track: {
 	return track.streamUnavailable ? 'unavailable' : 'streaming';
 }
 
-/** "2h 14m" / "47m" — the same shape the movie runtime line uses. */
+/** "2h 14m" / "47m" - the same shape the movie runtime line uses. */
 export function formatRuntime(seconds: number | null | undefined): string | null {
 	if (!seconds || seconds <= 0) return null;
 	const hours = Math.floor(seconds / 3600);
@@ -115,7 +115,7 @@ export function formatRuntime(seconds: number | null | undefined): string | null
 	return `${minutes}m`;
 }
 
-/** Album plus its tracklist — the shape the artist page's accordion needs. */
+/** Album plus its tracklist - the shape the artist page's accordion needs. */
 export type AlbumWithTracks = AlbumCardData & { tracks: TrackListTrack[] };
 
 /** One row of the songs table, across the whole library. */

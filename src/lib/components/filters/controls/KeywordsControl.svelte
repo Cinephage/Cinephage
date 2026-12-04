@@ -10,7 +10,7 @@
 	const include = $derived(facet.value?.kind === 'keywords' ? facet.value.include : []);
 	const exclude = $derived(facet.value?.kind === 'keywords' ? facet.value.exclude : []);
 
-	// A keyword that arrives by URL — a shared link, a seasonal preset — has no
+	// A keyword that arrives by URL - a shared link, a seasonal preset - has no
 	// label until something names it, so the chip would read as a bare id.
 	const names = new SvelteMap<number, string>();
 	// Ids already looked up or in flight. Deliberately not reactive: checking

@@ -137,7 +137,7 @@ export class AuthManager {
 
 		// A Cloudflare challenge is not an expired session. Treating the 403 as
 		// "logged out" made the caller wipe working cookies and attempt a login
-		// that the challenge blocks anyway — one transient block turned into a
+		// that the challenge blocks anyway - one transient block turned into a
 		// permanently logged-out indexer.
 		if (isCloudflareProtected(response.status, response.headers, content)) {
 			authLogger.info(

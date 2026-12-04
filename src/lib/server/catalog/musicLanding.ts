@@ -102,7 +102,7 @@ export async function musicGenreOptions(
 }
 
 /**
- * `null` when Deezer is unreachable — the caller keeps the page it has rather
+ * `null` when Deezer is unreachable - the caller keeps the page it has rather
  * than rendering an empty landing over a working chart.
  */
 export async function musicLanding(

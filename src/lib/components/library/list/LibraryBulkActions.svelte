@@ -16,7 +16,7 @@
 	import { mediaTypeCountLabel } from '#lib/utils/media-type.js';
 
 	interface Props {
-		/** Admin only — the whole block is hidden for viewer accounts. */
+		/** Admin only - the whole block is hidden for viewer accounts. */
 		show: boolean;
 		selectedCount: number;
 		selectedIds: string[];
@@ -31,7 +31,7 @@
 		/** Set when the delete dialog targets one row instead of the selection. */
 		pendingItem: { id: string; title: string; hasFile: boolean | null } | null;
 
-		/** Dialog visibility — the page owns it. */
+		/** Dialog visibility - the page owns it. */
 		qualityOpen: boolean;
 		languageOpen: boolean;
 		deleteOpen: boolean;

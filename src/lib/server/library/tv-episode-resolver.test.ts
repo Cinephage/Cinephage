@@ -3,7 +3,9 @@ import { getMediaParseStem } from './media-utils';
 import {
 	extractSeasonFromPath,
 	matchEpisodesByIdentifier,
-	resolveTvEpisodeIdentifier
+	matchEpisodesByIdentifiers,
+	resolveTvEpisodeIdentifier,
+	resolveTvEpisodeIdentifiers
 } from './tv-episode-resolver';
 
 describe('tv-episode-resolver', () => {
@@ -129,6 +131,121 @@ describe('tv-episode-resolver', () => {
 		expect(matches[0].episodeNumber).toBe(13);
 	});
 
+	it('reads a parenthesised SxxExx and keeps the absolute number as a fallback', () => {
+		// 9volt names anime packs "Title - <absolute> (SxxEyy)"; the parenthesis
+		// made the SxxEyy unreadable, so the file resolved to a bare absolute
+		// number and the whole season-2 pack failed to match. Both claims are
+		// real and the library may use either, so keep both, best first.
+		const identifiers = resolveTvEpisodeIdentifiers({
+			filePath:
+				'/downloads/tv/[9volt] Sousou no Frieren - Season 2 (WEB 1080p HEVC EAC-3 Dual Audio)/[9volt] Sousou no Frieren - 29 (S02E01) (Dual Audio) (WEB 1080p HEVC EAC-3) [E15A4F27].mkv',
+			seriesType: 'anime'
+		});
+
+		expect(identifiers).toEqual([
+			{ numbering: 'standard', seasonNumber: 2, episodeNumbers: [1] },
+			{ numbering: 'absolute', absoluteEpisode: 29 }
+		]);
+	});
+
+	it('matches split-course and continuous-season libraries from the same file', () => {
+		const identifiers = resolveTvEpisodeIdentifiers({
+			filePath:
+				'/downloads/tv/[9volt] Sousou no Frieren - Season 2 (WEB 1080p HEVC EAC-3 Dual Audio)/[9volt] Sousou no Frieren - 29 (S02E01) (Dual Audio) (WEB 1080p HEVC EAC-3) [E15A4F27].mkv',
+			seriesType: 'anime'
+		});
+		// An episode-group (cour) library: season 1 has 28, season 2 has 10.
+		const split = [
+			...Array.from({ length: 28 }, (_, i) => ({
+				seasonNumber: 1,
+				episodeNumber: i + 1,
+				absoluteEpisodeNumber: null
+			})),
+			...Array.from({ length: 10 }, (_, i) => ({
+				seasonNumber: 2,
+				episodeNumber: i + 1,
+				absoluteEpisodeNumber: null
+			}))
+		];
+		// Default TMDB ordering: one continuous 38-episode season.
+		const continuous = Array.from({ length: 38 }, (_, i) => ({
+			seasonNumber: 1,
+			episodeNumber: i + 1,
+			absoluteEpisodeNumber: null
+		}));
+
+		expect(matchEpisodesByIdentifiers(split, identifiers)).toEqual([
+			expect.objectContaining({ seasonNumber: 2, episodeNumber: 1 })
+		]);
+		expect(matchEpisodesByIdentifiers(continuous, identifiers)).toEqual([
+			expect.objectContaining({ seasonNumber: 1, episodeNumber: 29 })
+		]);
+	});
+
+	it('does not invent a second claim for a single-numbering file', () => {
+		expect(
+			resolveTvEpisodeIdentifiers({
+				filePath: '/media/Series/Show/Season 01/Show - S01E04 - Title.mkv',
+				seriesType: 'standard'
+			})
+		).toEqual([{ numbering: 'standard', seasonNumber: 1, episodeNumbers: [4] }]);
+	});
+
+	it('reads OVA/Special markers as season 0, not as a show-wide absolute number', () => {
+		// Release groups number extras in the same order the metadata provider
+		// files them: FMA:B season 0 is OVA 1-4, so "…Brotherhood.OVA1…" is S00E01.
+		expect(
+			resolveTvEpisodeIdentifier({
+				filePath:
+					'/downloads/tv/[NRN]Fullmetal.Alchemist.Brotherhood.[BDRip.1080p.10Bit.X265].[Dual-Audio.AAC5.1]/OVA/[NRN]Fullmetal.Alchemist.Brotherhood.OVA1.[BDRip.1080p.10Bit.X265].[Dual-Audio.AAC5.1].mkv',
+				seriesType: 'standard'
+			})
+		).toEqual({ numbering: 'standard', seasonNumber: 0, episodeNumbers: [1] });
+
+		expect(
+			resolveTvEpisodeIdentifier({ filePath: '/tv/Show OVA 2 1080p.mkv', seriesType: 'anime' })
+		).toEqual({ numbering: 'standard', seasonNumber: 0, episodeNumbers: [2] });
+
+		expect(resolveTvEpisodeIdentifier({ filePath: '/tv/Show Special 03 1080p.mkv' })).toEqual({
+			numbering: 'standard',
+			seasonNumber: 0,
+			episodeNumbers: [3]
+		});
+
+		expect(resolveTvEpisodeIdentifier({ filePath: '/tv/[Grp] Show - SP4 [1080p].mkv' })).toEqual({
+			numbering: 'standard',
+			seasonNumber: 0,
+			episodeNumbers: [4]
+		});
+	});
+
+	it('does not read creditless clips or a bare "OVA" word as an episode', () => {
+		expect(resolveTvEpisodeIdentifier({ filePath: '/tv/[Grp] Show NCOP1 [1080p].mkv' })).toBeNull();
+		expect(resolveTvEpisodeIdentifier({ filePath: '/tv/Show.OVA.1080p.mkv' })).toBeNull();
+	});
+
+	it('matches an OVA only when the library has that special', () => {
+		const specials = [
+			{ seasonNumber: 0, episodeNumber: 1, absoluteEpisodeNumber: null },
+			{ seasonNumber: 0, episodeNumber: 2, absoluteEpisodeNumber: null },
+			{ seasonNumber: 1, episodeNumber: 1, absoluteEpisodeNumber: null }
+		];
+		const identifiers = resolveTvEpisodeIdentifiers({
+			filePath: '/tv/Show OVA 3.mkv',
+			seriesType: 'standard'
+		});
+
+		expect(matchEpisodesByIdentifiers(specials, identifiers)).toEqual([]);
+
+		const withThird = [
+			...specials,
+			{ seasonNumber: 0, episodeNumber: 3, absoluteEpisodeNumber: null }
+		];
+		expect(matchEpisodesByIdentifiers(withThird, identifiers)).toEqual([
+			expect.objectContaining({ seasonNumber: 0, episodeNumber: 3 })
+		]);
+	});
+
 	it('does not map absolute numbers for series with multiple regular seasons', () => {
 		const episodes = [
 			{ seasonNumber: 0, episodeNumber: 1, absoluteEpisodeNumber: null, airDate: null },
@@ -139,5 +256,84 @@ describe('tv-episode-resolver', () => {
 		expect(
 			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 30 })
 		).toHaveLength(0);
+	});
+
+	it('walks the seasons in order for a show-wide absolute number, on title evidence', () => {
+		// Frieren as the Cours group files it: 28 + 10. A season-pack file that
+		// names only the show-wide number ("… - Episode 08 - Frieren the Slayer")
+		// belongs to S01E08, and 29 belongs to S02E01.
+		const episodes = [
+			...Array.from({ length: 28 }, (_, i) => ({
+				seasonNumber: 1,
+				episodeNumber: i + 1,
+				title: i + 1 === 8 ? 'Frieren the Slayer' : `Chapter ${i + 1}`
+			})),
+			...Array.from({ length: 10 }, (_, i) => ({
+				seasonNumber: 2,
+				episodeNumber: i + 1,
+				title: i + 1 === 1 ? 'The Hero of the South' : `Chapter ${29 + i}`
+			}))
+		];
+		const sevFile = [
+			"Frieren - Beyond Journey's End - Episode 08 - Frieren the Slayer 1080p BDRip x265 FLAC 2.0 Kira [SEV]"
+		];
+
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 8 }, sevFile)
+		).toEqual([expect.objectContaining({ seasonNumber: 1, episodeNumber: 8 })]);
+
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 29 }, [
+				'Sousou no Frieren - 29 - The Hero of the South [1080p]'
+			])
+		).toEqual([expect.objectContaining({ seasonNumber: 2, episodeNumber: 1 })]);
+	});
+
+	it('refuses the cumulative mapping without title evidence', () => {
+		const episodes = [
+			{ seasonNumber: 1, episodeNumber: 1, title: "The Journey's End" },
+			{ seasonNumber: 2, episodeNumber: 1, title: 'A Real Hero' }
+		];
+
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 2 })
+		).toEqual([]);
+	});
+
+	it('does not file a numbered extra over an episode just because the number lines up', () => {
+		// The same pack ships "… Marumaru no Mahou - 02": show-wide number 2,
+		// no episode title in the name. It has no episode row and must not take
+		// S01E02's place.
+		const episodes = [
+			{ seasonNumber: 1, episodeNumber: 1, title: "The Journey's End" },
+			{ seasonNumber: 1, episodeNumber: 2, title: "It Didn't Have to Be Magic…" },
+			{ seasonNumber: 2, episodeNumber: 1, title: 'A Real Hero' }
+		];
+
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 2 }, [
+				'Sousou no Frieren - Marumaru no Mahou - 02'
+			])
+		).toEqual([]);
+	});
+
+	it('requires a title long enough to be evidence before a cumulative match', () => {
+		const episodes = [
+			{ seasonNumber: 1, episodeNumber: 1, title: 'Dog' },
+			{ seasonNumber: 2, episodeNumber: 1, title: 'Reunion' }
+		];
+
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 1 }, [
+				'[Grp] Show Dog 1080p'
+			])
+		).toEqual([]);
+
+		// A real one-word episode title still confirms.
+		expect(
+			matchEpisodesByIdentifier(episodes, { numbering: 'absolute', absoluteEpisode: 2 }, [
+				'[Grp] Show Reunion 1080p'
+			])
+		).toEqual([expect.objectContaining({ seasonNumber: 2, episodeNumber: 1 })]);
 	});
 });

@@ -61,7 +61,7 @@ describe('parseMusicRelease', () => {
 	});
 });
 
-describe('gradeMusicRelease — tiers, not seeders', () => {
+describe('gradeMusicRelease - tiers, not seeders', () => {
 	it('puts hi-res lossless on the top rung and 16-bit lossless one below', () => {
 		const hires = gradeMusicRelease(DEFAULT_MUSIC_PROFILE, {
 			title: 'Album (2021) [24-96] [FLAC]'
@@ -133,7 +133,7 @@ describe('gradeMusicRelease — tiers, not seeders', () => {
 	});
 });
 
-describe('gradeMusicRelease — streaming is a tier, not a free pass', () => {
+describe('gradeMusicRelease - streaming is a tier, not a free pass', () => {
 	const base = {
 		id: 'p',
 		name: 'Test',

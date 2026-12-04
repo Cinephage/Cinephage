@@ -50,8 +50,8 @@ export interface MusicImportResult {
  * Deliberately separate from the video `ImportService`: that one resolves a movie
  * or a series and picks files per episode, while an album folder is one item with
  * a flat file list. Sharing the machinery would mean branching on kind inside
- * both. What the two do share is the outcome shape — files recorded, the parent
- * marked as having files, the queue row closed — so the monitor can treat the
+ * both. What the two do share is the outcome shape - files recorded, the parent
+ * marked as having files, the queue row closed - so the monitor can treat the
  * result the same way.
  */
 export class MusicImportService {
@@ -257,8 +257,8 @@ export class MusicImportService {
 		// Anchor the album at its own folder, never at the root the caller walked in
 		// at. A scene release nests its tracks one folder down ("Artist - Album
 		// (Year)/Album/track.flac"), and a path relative to the release both drops
-		// that folder inside the album — a media server reads the extra level as an
-		// artist of its own — and stops the files matching their tracklist, because
+		// that folder inside the album - a media server reads the extra level as an
+		// artist of its own - and stops the files matching their tracklist, because
 		// the matcher works on the path it is given.
 		const albumSourceFolder = albumFolderFor(files);
 		const anchored = files.map((file) => ({
@@ -544,7 +544,7 @@ export class MusicImportService {
 	 * A queue row carries two paths: `outputPath`, already resolved by the monitor,
 	 * and `clientDownloadPath`, which is the *client's* view and means nothing here.
 	 * Falling back to the client's mapping covers a row the monitor has not touched
-	 * yet — the first live import failed precisely because it read the raw client
+	 * yet - the first live import failed precisely because it read the raw client
 	 * path.
 	 */
 	private resolveLocalPath(row: typeof downloadQueue.$inferSelect): string {
@@ -592,7 +592,7 @@ export const musicImportService = new MusicImportService();
 /**
  * Item kinds the music importer owns. The `kind` column on `media_items` names
  * the *shape* of the item (an album, later a book), not the media kind, so this
- * is a set and not a single literal — and it is the only place that mapping
+ * is a set and not a single literal - and it is the only place that mapping
  * lives.
  */
 const MUSIC_ITEM_KINDS: ReadonlySet<string> = new Set(['album']);

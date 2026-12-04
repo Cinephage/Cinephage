@@ -3,8 +3,7 @@ import { isVideoFile } from '#lib/config/constants.js';
 import { classifyImportCandidate } from '#lib/server/downloadClients/import/import-candidate.js';
 import { LibraryDestinationPlanner } from '#lib/server/downloadClients/import/LibraryDestinationPlanner.js';
 import {
-	matchEpisodesByIdentifier,
-	matchEpisodesFromQueueContext,
+	matchEpisodesForIdentifiers,
 	resolveEpisodeIdentifierWithFallback,
 	type SeriesType
 } from '#lib/server/library/tv-episode-resolver.js';
@@ -221,24 +220,22 @@ export class ReadyProviderFileMapper {
 			if (!resolved) {
 				throw new Error('Eligible provider video cannot map to queued episodes');
 			}
-			const { identifier } = resolved;
+			const matched = matchEpisodesForIdentifiers(
+				queuedEpisodes,
+				{
+					title: input.context.queueItem.title,
+					seasonNumber: input.context.queueItem.seasonNumber,
+					episodeIds: queueEpisodeIds
+				},
+				resolved.identifiers,
+				{ contextEpisodes: allSeriesEpisodes }
+			);
 
-			let matchedEpisodes = matchEpisodesByIdentifier(queuedEpisodes, identifier);
-			if (matchedEpisodes.length === 0) {
-				matchedEpisodes = matchEpisodesFromQueueContext(
-					allSeriesEpisodes,
-					{
-						title: input.context.queueItem.title,
-						seasonNumber: input.context.queueItem.seasonNumber,
-						episodeIds: queueEpisodeIds
-					},
-					identifier
-				);
-			}
-
-			if (matchedEpisodes.length === 0) {
+			if (!matched) {
 				continue;
 			}
+
+			const { identifier, episodes: matchedEpisodes } = matched;
 
 			if (identifier.numbering === 'standard') {
 				if (matchedEpisodes.length > identifier.episodeNumbers.length) {

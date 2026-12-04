@@ -1,7 +1,7 @@
 /**
  * The `stream://` grammar for music.
  *
- * Video names one file — a movie by TMDB id, an episode by season and number.
+ * Video names one file - a movie by TMDB id, an episode by season and number.
  * Music names the album: the album is the unit that searches, grabs and gets
  * monitored, exactly like a movie. Tracks are resolved lazily at playback, so
  * they never appear as their own "download".

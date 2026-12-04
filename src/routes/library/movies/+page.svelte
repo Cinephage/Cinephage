@@ -85,7 +85,7 @@
 		}
 	});
 
-	// Selection state — the same implementation the TV and music lists use.
+	// Selection state - the same implementation the TV and music lists use.
 	const selection = createListSelection();
 	const selectedMovies = selection.ids;
 	let searchQuery = $state(page.url.searchParams.get('q') ?? '');

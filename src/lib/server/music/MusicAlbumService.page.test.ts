@@ -9,8 +9,8 @@ import {
 
 /**
  * The album list moved from "load every row and filter in the browser" to one
- * SQL window. These tests pin the filters that used to live in the page —
- * search, file state, monitoring, library and the effective profile — plus the
+ * SQL window. These tests pin the filters that used to live in the page -
+ * search, file state, monitoring, library and the effective profile - plus the
  * sort and the total the window reports.
  */
 const testDb: TestDatabase = createTestDb();

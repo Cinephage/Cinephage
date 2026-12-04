@@ -133,7 +133,11 @@
 			]) => {
 				debridAvailable = clients.some(
 					(client) =>
-						(client.implementation === 'realdebrid' || client.implementation === 'torbox') &&
+						(client.implementation === 'realdebrid' ||
+							client.implementation === 'torbox' ||
+							client.implementation === 'debridlink' ||
+							client.implementation === 'alldebrid' ||
+							client.implementation === 'premiumize') &&
 						client.enabled &&
 						client.hasApiToken
 				);

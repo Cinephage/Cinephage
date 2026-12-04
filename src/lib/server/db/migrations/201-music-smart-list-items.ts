@@ -10,7 +10,7 @@ import type { MigrationDefinition } from '../migration-helpers.js';
  * `tmdb_id` becomes nullable.
  *
  * SQLite cannot drop NOT NULL in place, so this rebuilds the table from its live
- * DDL — the same pattern as v181: read `sqlite_master` (not TABLE_DEFINITIONS,
+ * DDL - the same pattern as v181: read `sqlite_master` (not TABLE_DEFINITIONS,
  * which is the *initial* shape and lacks every column later migrations added),
  * copy, swap, replay the table's indexes, and assert the row count did not move.
  *

@@ -396,6 +396,17 @@
 		return d.toLocaleDateString(currentLocale, { weekday: 'long', month: 'long', day: 'numeric' });
 	}
 
+	function allocateSlots(counts: number[], budget: number): number[] {
+		const slots: number[] = [];
+		let remaining = budget;
+		for (const count of counts) {
+			const take = Math.min(count, remaining);
+			slots.push(take);
+			remaining -= take;
+		}
+		return slots;
+	}
+
 	function movieYear(releaseDate: string): number {
 		return parseInt(releaseDate.split('-')[0]);
 	}
@@ -578,8 +589,14 @@
 					</div>
 				</div>
 
-				<!-- Row 2: Non-library filters (only when relevant) -->
-				{#if !prefs.libraryOnly && prefs.contentType !== 'episodes'}
+				<!-- Row 2: Non-library movie filters - only meaningful when movies are
+					shown at all and library-only isn't already narrowing to monitored
+					titles (these fields have no effect on episodes or music). -->
+				{#if prefs.libraryOnly && prefs.contentType !== 'episodes'}
+					<p class="border-t border-base-300 pt-4 text-sm text-base-content/60">
+						{m.calendar_prefs_libraryOnlyHint()}
+					</p>
+				{:else if !prefs.libraryOnly && prefs.contentType !== 'episodes'}
 					<div class="space-y-3 border-t border-base-300 pt-4">
 						<!-- Rating + Content row -->
 						<div class="flex flex-wrap items-start gap-x-8 gap-y-3">
@@ -729,15 +746,15 @@
 								{@const episodeCount = cell.items?.episodes.length ?? 0}
 								{@const albumCount = cell.items?.albums.length ?? 0}
 								{@const totalItems = movieCount + episodeCount + albumCount}
-								{@const chipCount =
-									Math.min(movieCount, 2) +
-									Math.min(episodeCount, 2 - Math.min(movieCount, 2)) +
-									Math.min(
-										albumCount,
-										2 -
-											Math.min(movieCount, 2) -
-											Math.min(episodeCount, 2 - Math.min(movieCount, 2))
-									)}
+								{@const [dotMovies, dotEpisodes, dotAlbums] = allocateSlots(
+									[movieCount, episodeCount, albumCount],
+									3
+								)}
+								{@const [chipMovies, chipEpisodes, chipAlbums] = allocateSlots(
+									[movieCount, episodeCount, albumCount],
+									2
+								)}
+								{@const chipCount = chipMovies + chipEpisodes + chipAlbums}
 								{@const hasItems = totalItems > 0}
 								<button
 									class="min-h-20 p-2 text-left transition-colors sm:min-h-28 sm:p-3
@@ -767,17 +784,17 @@
 
 									<!-- Mobile: colored dots - solid = in library, faded = not in library -->
 									<div class="flex flex-wrap gap-0.5 sm:hidden">
-										{#each (cell.items?.movies ?? []).slice(0, 3) as movie (movie.tmdbId)}
+										{#each (cell.items?.movies ?? []).slice(0, dotMovies) as movie (movie.tmdbId)}
 											<span
 												class="h-1.5 w-1.5 rounded-full {movie.inLibrary
 													? 'bg-primary'
 													: 'bg-primary/30'}"
 											></span>
 										{/each}
-										{#each (cell.items?.episodes ?? []).slice(0, Math.max(0, 3 - movieCount)) as ep (ep.episodeId)}
+										{#each (cell.items?.episodes ?? []).slice(0, dotEpisodes) as ep (ep.episodeId)}
 											<span class="h-1.5 w-1.5 rounded-full bg-secondary"></span>
 										{/each}
-										{#each (cell.items?.albums ?? []).slice(0, Math.max(0, 3 - movieCount - Math.min(episodeCount, 3 - movieCount))) as album (album.albumId)}
+										{#each (cell.items?.albums ?? []).slice(0, dotAlbums) as album (album.albumId)}
 											<span class="h-1.5 w-1.5 rounded-full bg-accent"></span>
 										{/each}
 										{#if totalItems > 3}
@@ -787,7 +804,7 @@
 
 									<!-- Desktop: text chips - filled = in library, outline = not in library -->
 									<div class="hidden space-y-0.5 sm:block">
-										{#each (cell.items?.movies ?? []).slice(0, 2) as movie (movie.tmdbId)}
+										{#each (cell.items?.movies ?? []).slice(0, chipMovies) as movie (movie.tmdbId)}
 											<div
 												class="truncate rounded-full px-1.5 py-0.5 text-[10px] font-semibold
 												{movie.inLibrary
@@ -797,23 +814,23 @@
 												{movie.title}
 											</div>
 										{/each}
-										{#each (cell.items?.albums ?? []).slice(0, 2 - Math.min(movieCount, 2) - Math.min(episodeCount, 2 - Math.min(movieCount, 2))) as album (album.albumId)}
-											<div
-												class="truncate rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent"
-											>
-												{album.title}
-											</div>
-										{/each}
-										{#each (cell.items?.episodes ?? []).slice(0, 2 - Math.min(movieCount, 2)) as ep (ep.episodeId)}
+										{#each (cell.items?.episodes ?? []).slice(0, chipEpisodes) as ep (ep.episodeId)}
 											<div
 												class="rounded-md bg-secondary/15 px-1.5 py-0.5 text-[10px] leading-tight font-semibold text-secondary"
 											>
-												<div class="truncate tabular-nums">
+												<div class="truncate">{ep.seriesTitle}</div>
+												<div class="truncate tabular-nums opacity-70">
 													{airPrefix(ep)}S{String(ep.seasonNumber).padStart(2, '0')}E{String(
 														ep.episodeNumber
 													).padStart(2, '0')}
 												</div>
-												<div class="truncate opacity-75">{ep.seriesTitle}</div>
+											</div>
+										{/each}
+										{#each (cell.items?.albums ?? []).slice(0, chipAlbums) as album (album.albumId)}
+											<div
+												class="truncate rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent"
+											>
+												{album.title}
 											</div>
 										{/each}
 										{#if totalItems > chipCount}

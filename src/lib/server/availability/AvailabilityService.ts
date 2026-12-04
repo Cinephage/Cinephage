@@ -59,7 +59,7 @@ export class AvailabilityService {
 
 	/**
 	 * Bulk availability for list surfaces (dashboard, grids): one event query for
-	 * the whole page instead of a query — or a TMDB call — per row.
+	 * the whole page instead of a query - or a TMDB call - per row.
 	 *
 	 * Rows with no release events at all (never backfilled, or TMDB has no dates)
 	 * are left out of the map. With no events, `deriveAvailability` can only say
@@ -167,7 +167,7 @@ export class AvailabilityService {
 
 	/**
 	 * Keep `movies.*release*` in step with the events. These columns are a
-	 * materialised summary for list views and the arr API — the events remain
+	 * materialised summary for list views and the arr API - the events remain
 	 * the source of truth.
 	 */
 	private async writeMovieCache(movieId: string, events: readonly ReleaseEvent[]): Promise<void> {

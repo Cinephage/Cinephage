@@ -229,7 +229,10 @@ const CLIENT_IMPLEMENTATION_PROTOCOL: Record<string, DownloadClientProtocol> = {
 	sabnzbd: 'usenet',
 	nzbget: 'usenet',
 	realdebrid: 'debrid',
-	torbox: 'debrid'
+	torbox: 'debrid',
+	debridlink: 'debrid',
+	alldebrid: 'debrid',
+	premiumize: 'debrid'
 };
 
 function getClientProtocol(implementation: string | null | undefined): DownloadClientProtocol {

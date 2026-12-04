@@ -546,7 +546,7 @@ export const downloadClients = sqliteTable('download_clients', {
 	urlBase: text('url_base'),
 	mountMode: text('mount_mode'),
 
-	// Debrid provider settings (realdebrid, torbox)
+	// Debrid provider settings (realdebrid, torbox, debridlink, alldebrid, premiumize)
 	// Encrypted API token (encrypted with debridTokenCrypto, distinct from apiKeyCrypto)
 	apiToken: text('api_token'),
 	// Whether to remove the torrent from the debrid provider after import
@@ -2877,7 +2877,7 @@ export const smartLists = sqliteTable(
 
 		// === LIST SOURCE TYPE ===
 		// Source of list items: a TMDB discover query, an external JSON/IMDb/Trakt
-		// list, or — for music — a playlist URL or new releases by monitored artists.
+		// list, or - for music - a playlist URL or new releases by monitored artists.
 		listSourceType: text('list_source_type', {
 			enum: [
 				'tmdb-discover',
@@ -2973,7 +2973,7 @@ export const smartListItems = sqliteTable(
 		tmdbId: integer('tmdb_id'),
 
 		// === MUSIC DATA ===
-		/** MusicBrainz release-group id — the album identity in a music list. */
+		/** MusicBrainz release-group id - the album identity in a music list. */
 		mbid: text('mbid'),
 		artistName: text('artist_name'),
 		artistMbid: text('artist_mbid'),
@@ -4924,7 +4924,7 @@ export const artists = sqliteTable(
 
 /**
  * One album = one MusicBrainz release group (the work), with the chosen
- * edition's release MBID kept on the row — the same "one primary edition per
+ * edition's release MBID kept on the row - the same "one primary edition per
  * format" shape the books domain decided on. Acquisition, monitoring and the
  * library list are all album-level; a track on its own is never the subject.
  */
@@ -5011,7 +5011,7 @@ export const tracks = sqliteTable(
 		albumId: text('album_id')
 			.notNull()
 			.references(() => albums.id, { onDelete: 'cascade' }),
-		/** MusicBrainz recording id — stable across releases of the same take. */
+		/** MusicBrainz recording id - stable across releases of the same take. */
 		recordingMbid: text('recording_mbid'),
 		title: text('title').notNull(),
 		artistCredit: text('artist_credit'),
@@ -5054,7 +5054,7 @@ export const tracks = sqliteTable(
 /**
  * Files on disk. `track_id` is nullable on purpose: a single FLAC with a cue
  * sheet, or a file whose tags do not line up with the tracklist, still needs a
- * row — the importer attaches per-track rows only where the mapping is known.
+ * row - the importer attaches per-track rows only where the mapping is known.
  *
  * Video quality vocabulary (resolution, codec tiers) does not apply here;
  * format/bitrate/sample rate are what music graders compare.
@@ -5100,8 +5100,8 @@ export const trackFiles = sqliteTable(
 /**
  * A folder the music scanner could not identify.
  *
- * Music has no `unmatched_files` shape to reuse — that table is keyed by movie
- * and episode ids — so a scan issue is its own small queue: the folder, the
+ * Music has no `unmatched_files` shape to reuse - that table is keyed by movie
+ * and episode ids - so a scan issue is its own small queue: the folder, the
  * tags it carried, why the match was refused, and whether someone dismissed it.
  */
 /**

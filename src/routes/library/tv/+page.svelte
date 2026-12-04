@@ -35,7 +35,7 @@
 	// Viewer accounts browse a read-only library; admin controls stay hidden.
 	const isAdminUser = $derived(data.user?.role === 'admin');
 
-	/** The table shows the profile's name, not its id — same rule the movie list uses. */
+	/** The table shows the profile's name, not its id - same rule the movie list uses. */
 	const profileNameMap = $derived(
 		new Map((data.qualityProfiles ?? []).map((entry) => [entry.id, entry.name]))
 	);
@@ -79,7 +79,7 @@
 		}
 	});
 
-	// Selection state — the same implementation the movie and music lists use.
+	// Selection state - the same implementation the movie and music lists use.
 	const selection = createListSelection();
 	const selectedSeries = selection.ids;
 	let searchQuery = $state(page.url.searchParams.get('q') ?? '');

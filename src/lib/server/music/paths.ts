@@ -18,7 +18,7 @@ export function sanitizeMusicSegment(value: string): string {
 	return cleaned || 'Unknown';
 }
 
-/** `Discovery (2001)` — the album folder's leaf name. */
+/** `Discovery (2001)` - the album folder's leaf name. */
 export function albumFolderName(title: string, year: number | null | undefined): string {
 	return sanitizeMusicSegment(`${title}${year ? ` (${year})` : ''}`);
 }

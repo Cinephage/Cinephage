@@ -12,7 +12,7 @@ export interface MusicArtistRef {
 	sortName?: string | null;
 }
 
-/** One MusicBrainz release group — the *work*, which is what an album row is. */
+/** One MusicBrainz release group - the *work*, which is what an album row is. */
 export interface MusicReleaseGroup {
 	mbid: string;
 	title: string;
@@ -71,7 +71,7 @@ export interface MusicReleaseSummary {
 	trackCount: number;
 }
 
-/** One MusicBrainz release — a concrete edition of a release group. */
+/** One MusicBrainz release - a concrete edition of a release group. */
 export interface MusicRelease {
 	mbid: string;
 	title: string;
@@ -128,7 +128,7 @@ export interface MusicRecordingHit {
 	/**
 	 * Every release group this recording's search found, best first.
 	 *
-	 * The search response already carries them, so ranking them costs nothing —
+	 * The search response already carries them, so ranking them costs nothing -
 	 * and "which album is this song on" can be answered from one response
 	 * instead of a follow-up browse per song. `releaseGroup` is the head of this
 	 * list: what MusicBrainz itself ranked first.

@@ -1,11 +1,19 @@
 /**
  * The seeding limits a grab must carry, from every source that can declare one.
  *
- * A tracker's requirement reaches the client through four places, and the
- * highest wins: the per-indexer setting the user configured, the download
- * client's own default, the definition's static declaration, and - when the
- * tracker varies it per release (freeleech, promos, per-category) - the value
- * parsed off this release.
+ * Precedence, per field:
+ *   1. the value parsed off this release, when the tracker states one per torrent
+ *      (it is the tracker's word about this specific grab);
+ *   2. the per-indexer Seed Ratio / Seed Time the user set - an explicit value is
+ *      the answer, in either direction;
+ *   3. otherwise the highest of the definition's static declaration and the
+ *      download client's own default.
+ *
+ * The user's value is deliberately not a floor under the definition. A tracker
+ * that relaxes its rule leaves a stale number in the YAML and nothing can
+ * discover that, so taking the maximum kept every later grab seeding the old
+ * term with no way to correct it short of editing the file. A definition
+ * declares a requirement; the indexer's own setting is where it is overridden.
  *
  * One owner for that composition. The grab path and the queue retry path both
  * re-add a torrent, and a retry that forgets the floor silently under-seeds a
@@ -57,12 +65,18 @@ export async function resolveSeedLimits(input: SeedLimitInput): Promise<SeedLimi
 			: Number.parseFloat(String(input.client.seedRatioLimit));
 
 	return {
-		ratio: maxSeedLimit(indexerRatio, clientRatio, declaredRatio, input.release?.minimumRatio),
-		timeMinutes: maxSeedLimit(
-			indexerTime,
-			input.client.seedTimeLimit ?? undefined,
-			declaredTime,
-			input.release?.minimumSeedTime
-		)
+		ratio:
+			usable(input.release?.minimumRatio) ??
+			usable(indexerRatio) ??
+			maxSeedLimit(declaredRatio, clientRatio),
+		timeMinutes:
+			usable(input.release?.minimumSeedTime) ??
+			usable(indexerTime) ??
+			maxSeedLimit(declaredTime, input.client.seedTimeLimit ?? undefined)
 	};
+}
+
+/** A limit only exists above zero; 0 and NaN mean "not stated". */
+function usable(value: number | undefined): number | undefined {
+	return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }

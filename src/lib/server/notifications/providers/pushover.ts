@@ -1,5 +1,5 @@
 /**
- * Pushover agent — mobile push through Pushover's message API.
+ * Pushover agent - mobile push through Pushover's message API.
  *
  * Pushover's limits are enforced by the API, not by us: title 250 chars,
  * message 1024. Truncating here keeps a long episode list from turning a

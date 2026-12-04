@@ -21,7 +21,7 @@ export interface CatalogPage {
 	pagination: { page: number; total_pages: number; total_results: number };
 }
 
-/** The filter vocabulary a source actually understands — declared, not assumed. */
+/** The filter vocabulary a source actually understands - declared, not assumed. */
 export interface Facet {
 	id: string;
 	label: string;

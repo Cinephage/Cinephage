@@ -19,7 +19,7 @@ const BASE_URL = 'https://musicbrainz.org/ws/2';
 
 /**
  * Release-group secondary types that make an "album" the wrong answer to
- * "which album is this song from" — a live set, a soundtrack, a hits package.
+ * "which album is this song from" - a live set, a soundtrack, a hits package.
  */
 export const COMPILATION_SECONDARY = [
 	'Compilation',
@@ -42,14 +42,14 @@ const USER_AGENT = 'Cinephage/0.1.0 ( https://github.com/Cinephage/Cinephage )';
  * The budget is per source address, not per process.
  *
  * Published ceiling: one request per second on average, and exceeding it
- * declines *every* request until the rate drops — not a share of them. This
+ * declines *every* request until the rate drops - not a share of them. This
  * deployment runs two instances (dev and live) behind one address, and each
  * one used to assume it owned the whole second: 1.5 s each is 1.33 req/s for
  * the pair, which is over the line every time both are busy. Measured
  * 2026-11-24: three calls 1.6 s apart from this network drew a 503 on the
  * third, while the live instance was importing a playlist.
  *
- * So the default is 2.5 s per process — 0.4 req/s each, 0.8 req/s for the
+ * So the default is 2.5 s per process - 0.4 req/s each, 0.8 req/s for the
  * pair. Raise it if another client (Lidarr, Picard, Jellyfin) shares the
  * address; lower it only when this process is the address's only caller.
  */
@@ -62,7 +62,7 @@ function configuredIntervalMs(): number {
 
 /**
  * Attempts per request. MusicBrainz documents 503 as "slow down", so a
- * throttled call gets one more try after a long wait — not a retry loop, which
+ * throttled call gets one more try after a long wait - not a retry loop, which
  * is what turns a busy minute into an IP block.
  */
 const MAX_ATTEMPTS = 2;
@@ -72,7 +72,7 @@ const THROTTLE_WAIT_MS = 30_000;
 
 /**
  * Circuit breaker. When MusicBrainz is merely degraded it refuses about half
- * of all requests at random, and those come back with a Retry-After — the run
+ * of all requests at random, and those come back with a Retry-After - the run
  * should keep grinding. A block is different: every single call is refused.
  * So the breaker counts *consecutive* refusals and trips at six, which random
  * shedding almost never reaches but a blocked address reaches immediately.
@@ -229,7 +229,7 @@ export interface ReleaseGroupSearchOptions {
 	artist?: string;
 	/** Album title as typed by the user. */
 	album?: string;
-	/** Join artist and title with OR instead of AND — a one-box search that
+	/** Join artist and title with OR instead of AND - a one-box search that
 	 *  should hit either field, ranked by MusicBrainz relevance. */
 	matchAny?: boolean;
 	limit?: number;
@@ -272,7 +272,7 @@ function artistCreditOf(credits: ArtistCredit[] | null | undefined): string | nu
 
 /**
  * Pick the edition to track when a release group has several. Preference:
- * an official release, then the earliest one — a deluxe re-issue should not
+ * an official release, then the earliest one - a deluxe re-issue should not
  * become the primary edition just because it was listed first.
  */
 export function pickPrimaryRelease<T extends { status?: string | null; date?: string | null }>(
@@ -310,7 +310,7 @@ export class MusicBrainzClient {
 
 	/**
 	 * One attempt. Separated from the retry loop so the gate is taken for every
-	 * attempt — a retry must not jump the queue it was throttled for.
+	 * attempt - a retry must not jump the queue it was throttled for.
 	 */
 	private async send<T>(url: string): Promise<T> {
 		let response: Response;
@@ -332,7 +332,7 @@ export class MusicBrainzClient {
 			const shed = retryAfterMs !== undefined && retryAfterMs <= BUSY_RETRY_CEILING_MS;
 			if (shed) {
 				// Everyone is getting these. Hold the whole client for the second the
-				// server asked for and retry — do not count it as our own doing.
+				// server asked for and retry - do not count it as our own doing.
 				this.gate.hold(retryAfterMs);
 				logger.debug(
 					{ status: response.status, retryAfterMs },
@@ -383,7 +383,7 @@ export class MusicBrainzClient {
 	/**
 	 * Count a refusal, and stop calling for a while once we are clearly the
 	 * cause. Each retry inside a throttled window is another request against an
-	 * address that is already over budget — the fastest way to turn a busy hour
+	 * address that is already over budget - the fastest way to turn a busy hour
 	 * into a block.
 	 */
 	private noteThrottle(): void {
@@ -526,7 +526,7 @@ export class MusicBrainzClient {
 
 	/**
 	 * Song search. `arid:` in MusicBrainz matches the *artist credit*, so this
-	 * finds a guest appearance as well as the artist's own tracks — measured on
+	 * finds a guest appearance as well as the artist's own tracks - measured on
 	 * Chris Webby: 29 of the first 100 credited recordings are features.
 	 *
 	 * Each hit carries the release group it first appeared on, because a song is
@@ -571,7 +571,7 @@ export class MusicBrainzClient {
 			});
 			// Which release this song "came from". MusicBrainz lists every release
 			// carrying the recording, and the first is frequently a Various Artists
-			// compilation — importing that instead of the artist's own album is how a
+			// compilation - importing that instead of the artist's own album is how a
 			// song ends up filed under a karaoke disc. Order: credited to the
 			// recording's artist, then Official, then the oldest release.
 			const credited = new Set(
@@ -585,7 +585,7 @@ export class MusicBrainzClient {
 				);
 			// A song is usually released as a single first and lands on the album
 			// later. "Which album is this song on" means the album, so the type
-			// outweighs the date — otherwise every modern track resolves to a single.
+			// outweighs the date - otherwise every modern track resolves to a single.
 			// A live album, a soundtrack or a greatest-hits set is an album by
 			// primary type and would otherwise beat the studio album a song is
 			// actually from. Only a plain album counts as the answer.
@@ -609,7 +609,7 @@ export class MusicBrainzClient {
 				);
 			// The ranked list, kept whole. Its head is what MusicBrainz ordered
 			// first; the rest is what lets a picker find the plain album when the
-			// head is a single, a live set or a hits package — from this one
+			// head is a single, a live set or a hits package - from this one
 			// response, without a browse per song.
 			const seenGroups = new Set<string>();
 			const releaseGroups: MusicReleaseGroupRef[] = [];
@@ -660,7 +660,7 @@ export class MusicBrainzClient {
 	 * does not say: the artist's own official albums are the search space, so a
 	 * same-titled track by someone else, a bootleg or the single that came first
 	 * cannot win. One request per artist, not per song, and only the studio
-	 * albums — a discography browse of everything is hundreds of releases.
+	 * albums - a discography browse of everything is hundreds of releases.
 	 */
 	async getArtistAlbumTrackIndex(
 		artistMbid: string
@@ -717,7 +717,7 @@ export class MusicBrainzClient {
 	 * The last resort, not the normal path: a recording search already carries
 	 * its releases ranked, so the album is normally chosen from that response
 	 * with no extra request. This browse is for the one case the response cannot
-	 * answer — a recording MusicBrainz knows about but lists no releases for —
+	 * answer - a recording MusicBrainz knows about but lists no releases for -
 	 * and for anything else the caller explicitly wants the full set for.
 	 */
 	async getRecordingReleaseGroups(recordingMbid: string): Promise<MusicReleaseGroup[]> {
@@ -793,10 +793,10 @@ export class MusicBrainzClient {
 		return { releaseGroups, total: body['release-group-count'] ?? releaseGroups.length };
 	}
 
-	/** One release group by MBID — the album's own metadata, without its editions. */
+	/** One release group by MBID - the album's own metadata, without its editions. */
 	async getReleaseGroup(releaseGroupMbid: string): Promise<MusicReleaseGroup> {
 		// `artist-credits` is not included by default on a lookup, and without it the
-		// entity carries no artist — which read as "not found" on the first live call.
+		// entity carries no artist - which read as "not found" on the first live call.
 		const body = await this.request<RawReleaseGroup>(`/release-group/${releaseGroupMbid}`, {
 			inc: 'artist-credits+genres'
 		});
@@ -819,7 +819,7 @@ export class MusicBrainzClient {
 	/**
 	 * The release group and its editions in one request. A release-group lookup
 	 * accepts `releases` as a subquery, so a page that needs both does not pay
-	 * the rate gate twice. Track counts come back empty here — callers that draw
+	 * the rate gate twice. Track counts come back empty here - callers that draw
 	 * an edition list use `getReleaseGroupReleases`.
 	 */
 	async getReleaseGroupWithReleases(releaseGroupMbid: string): Promise<{
@@ -891,7 +891,7 @@ export class MusicBrainzClient {
 
 	/**
 	 * One release with its full tracklist. `recordings` is what makes titles,
-	 * lengths and recording ids arrive in the same call — without it the tracks
+	 * lengths and recording ids arrive in the same call - without it the tracks
 	 * come back as stubs with no title.
 	 */
 	async getRelease(releaseMbid: string): Promise<MusicRelease> {
@@ -954,7 +954,7 @@ export class MusicBrainzClient {
 
 	/**
 	 * The group, one official edition and that edition's tracklist in a single
-	 * request — everything adding an album needs.
+	 * request - everything adding an album needs.
 	 *
 	 * The browse endpoint accepts `inc=recordings`, so an import no longer pays
 	 * three round trips (group, editions, release) per album; at one request per

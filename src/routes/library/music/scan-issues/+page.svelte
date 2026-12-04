@@ -55,7 +55,7 @@
 							<div class="min-w-0">
 								<p class="truncate font-mono text-sm" title={issue.folder}>{issue.folder}</p>
 								<p class="mt-1 text-sm text-base-content/70">
-									{issue.artistName ?? '—'} · {issue.albumTitle ?? '—'}
+									{issue.artistName ?? '-'} · {issue.albumTitle ?? '-'}
 								</p>
 								<p class="mt-1 text-xs text-warning">{issue.reason}</p>
 							</div>
