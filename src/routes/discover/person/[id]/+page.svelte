@@ -6,6 +6,7 @@
 	import PersonHero from '#lib/components/tmdb/PersonHero.svelte';
 	import FilmographyCard from '#lib/components/tmdb/FilmographyCard.svelte';
 	import { Film, Tv, Clapperboard } from '@lucide/svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import { getPersonCredits } from '#lib/api/index.js';
 
 	type CreditWithStatus = (PersonCastCredit | PersonCrewCredit) & {
@@ -149,6 +150,14 @@
 </svelte:head>
 
 <div class="flex w-full flex-col gap-8 px-4 pb-20 lg:px-8">
+	<!-- This page has no back button or other right-aligned header control
+	     today, unlike movie/tv/music detail pages - desktop only: mobile
+	     already has a bell inline in its own app-bar header (see root
+	     +layout.svelte). -->
+	<div class="hidden items-center justify-end lg:flex">
+		<NotificationBell />
+	</div>
+
 	<!-- Hero Section -->
 	<PersonHero person={data.person} />
 
@@ -220,7 +229,7 @@
 		{#if loading}
 			<div class="grid grid-cols-3 gap-3 sm:gap-4 lg:grid-cols-9">
 				{#each Array(14) as _, i (i)}
-					<div class="aspect-[2/3] animate-pulse rounded-lg bg-base-300"></div>
+					<div class="aspect-2/3 animate-pulse rounded-lg bg-base-300"></div>
 				{/each}
 			</div>
 		{:else if activeCredits.length > 0}

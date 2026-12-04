@@ -1,5 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import {
 		Calendar,
 		CalendarPlus,
@@ -417,7 +418,7 @@
 </svelte:head>
 
 <div class="bg-base-100">
-	<div class="space-y-4 px-4 py-6 lg:px-8">
+	<div class="space-y-4 px-4 py-6">
 		<!-- Header: title row + nav row (stacked on mobile, single row on sm+) -->
 		<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 			<!-- Title + action icons -->
@@ -513,6 +514,13 @@
 					>
 						<CalendarPlus class="h-5 w-5" />
 					</button>
+
+					<!-- Desktop only: mobile already has a bell inline in its own
+					     app-bar header (see root +layout.svelte). -->
+					<div class="hidden items-center lg:flex">
+						<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+						<NotificationBell />
+					</div>
 				</div>
 			</div>
 		</div>

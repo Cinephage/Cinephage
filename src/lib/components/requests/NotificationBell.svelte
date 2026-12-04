@@ -10,29 +10,13 @@
 		PackageCheck,
 		Inbox
 	} from '@lucide/svelte';
-	import {
-		listNotifications,
-		markNotificationsRead,
-		type RequestNotification
-	} from '#lib/api/requests.js';
+	import type { RequestNotification } from '#lib/api/requests.js';
+	import { notifications } from '#lib/stores/notifications.svelte.js';
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
 	import { afterNavigate } from '$app/navigation';
 	import { dismissable } from '#lib/actions/dismissable.js';
 
-	interface Props {
-		/**
-		 * Only the header matching the current breakpoint keeps its SSE
-		 * stream open; the inert twin renders (CSS-hidden) without one.
-		 */
-		enabled?: boolean;
-	}
-
-	let { enabled = true }: Props = $props();
-
 	let open = $state(false);
-	let unread = $state(0);
-	let feed = $state<RequestNotification[]>([]);
-	let source: EventSource | null = null;
 
 	const UNREAD_PREVIEW_LIMIT = 8;
 
@@ -56,16 +40,6 @@
 		}
 	};
 
-	async function refresh() {
-		try {
-			const data = await listNotifications({ take: 20 });
-			feed = data.notifications ?? [];
-			unread = data.unreadCount ?? 0;
-		} catch {
-			// Feed is non-critical; keep the last known state.
-		}
-	}
-
 	function eventText(notification: RequestNotification): string {
 		switch (notification.event) {
 			case 'request_pending':
@@ -87,28 +61,9 @@
 		}
 	}
 
-	async function markAll() {
-		try {
-			await markNotificationsRead();
-			await refresh();
-		} catch {
-			// non-fatal
-		}
-	}
-
-	async function markOne(notification: RequestNotification) {
-		if (notification.readAt) return;
-		try {
-			await markNotificationsRead([notification.id]);
-			await refresh();
-		} catch {
-			// non-fatal
-		}
-	}
-
 	function toggle() {
 		open = !open;
-		if (open) void refresh();
+		if (open) void notifications.refresh();
 	}
 
 	function close() {
@@ -116,21 +71,6 @@
 	}
 
 	afterNavigate(close);
-
-	$effect(() => {
-		if (!enabled) return;
-		void refresh();
-		// The stream carries refresh nudges only, so re-fetch on event.
-		const stream = new EventSource('/api/requests/stream');
-		source = stream;
-		stream.addEventListener('requests:refresh', () => {
-			void refresh();
-		});
-		return () => {
-			stream.close();
-			if (source === stream) source = null;
-		};
-	});
 </script>
 
 <div class="relative">
@@ -142,11 +82,11 @@
 	>
 		<div class="indicator">
 			<Bell class="h-4.5 w-4.5" />
-			{#if unread > 0}
+			{#if notifications.unread > 0}
 				<span
 					class="indicator-item badge h-4 min-h-4 border-none bg-error px-1 text-[10px] font-bold text-error-content"
 				>
-					{unread > 9 ? '9+' : unread}
+					{notifications.unread > 9 ? '9+' : notifications.unread}
 				</span>
 			{/if}
 		</div>
@@ -157,15 +97,15 @@
 		     swallowed click keeps toggle() from opening it again. -->
 		<div
 			use:dismissable={{ onDismiss: close, outside: true }}
-			class="absolute top-11 right-0 z-[60] w-85 overflow-hidden rounded-xl border border-base-content/10 bg-base-100 shadow-xl"
+			class="absolute top-11 right-0 z-60 w-85 overflow-hidden rounded-xl border border-base-content/10 bg-base-100 shadow-xl"
 		>
 			<div class="flex items-center justify-between border-b border-base-content/10 px-4 py-2.5">
 				<span class="text-sm font-semibold">{m.requests_notifTitle()}</span>
-				{#if unread > 0}
+				{#if notifications.unread > 0}
 					<button
 						type="button"
 						class="btn gap-1 btn-ghost text-base-content/60 btn-xs"
-						onclick={markAll}
+						onclick={() => notifications.markAll()}
 					>
 						<CheckCheck class="h-3.5 w-3.5" />
 						{m.requests_notifMarkAllRead()}
@@ -174,21 +114,21 @@
 			</div>
 
 			<div class="max-h-96 overflow-y-auto">
-				{#if feed.length === 0}
+				{#if notifications.feed.length === 0}
 					<div class="flex flex-col items-center gap-2 py-10 text-center">
 						<Inbox class="h-8 w-8 text-base-content/20" />
 						<p class="text-sm text-base-content/50">{m.requests_notifEmpty()}</p>
 					</div>
 				{:else}
-					{#each feed.slice(0, UNREAD_PREVIEW_LIMIT * 3) as notification (notification.id)}
+					{#each notifications.feed.slice(0, UNREAD_PREVIEW_LIMIT * 3) as notification (notification.id)}
 						{@const visual = eventVisual(notification.event)}
 						{@const Icon = visual.icon}
 						<button
 							type="button"
-							class="flex w-full items-start gap-3 border-b border-base-content/5 px-4 py-2.5 text-left transition-colors last:border-0 hover:bg-base-content/[0.04] {notification.readAt
+							class="flex w-full items-start gap-3 border-b border-base-content/5 px-4 py-2.5 text-left transition-colors last:border-0 hover:bg-base-content/4 {notification.readAt
 								? ''
-								: 'bg-primary/[0.04]'}"
-							onclick={() => markOne(notification)}
+								: 'bg-primary/4'}"
+							onclick={() => notifications.markOne(notification)}
 						>
 							<span
 								class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full {visual.cls}"

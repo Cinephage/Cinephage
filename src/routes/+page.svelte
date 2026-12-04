@@ -3,6 +3,7 @@
 	import { Plus } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { resolvePath } from '#lib/utils/routing.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import type { UnifiedActivity } from '#lib/types/activity.js';
 	import type {
 		RecentlyAddedData,
@@ -176,6 +177,12 @@
 			<a href={resolve('discover')} class="btn gap-2 btn-primary btn-sm sm:w-auto"
 				><Plus class="h-4 w-4" />{m.dashboard_addContent()}</a
 			>
+			<!-- Desktop only: mobile already has a bell inline in its own app-bar
+			     header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
 		</div>
 	</div>
 

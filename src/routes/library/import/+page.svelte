@@ -6,6 +6,7 @@
 	import type { ReadonlyURLSearchParams } from '$app/state';
 	import { page } from '$app/state';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import {
 		Step1PathSelector,
 		ReviewToolbar,
@@ -3064,359 +3065,380 @@
 	<title>{m.library_import_pageTitle()}</title>
 </svelte:head>
 
-<div class="mx-auto flex w-full max-w-6xl flex-col gap-5">
-	<div class="flex flex-col gap-2">
-		<h1 class="text-3xl font-bold">{m.library_import_heading()}</h1>
-		<p class="text-base-content/70">{m.library_import_subtitle()}</p>
+<div class="flex flex-col gap-5">
+	<!-- Full-width, unlike the boxed wizard body below: keeps the bell at the
+	     same right-edge position as every other page instead of the inset
+	     edge of the centered max-w-6xl column. -->
+	<div class="flex items-center justify-between gap-2">
+		<div class="flex flex-col gap-2">
+			<h1 class="text-3xl font-bold">{m.library_import_heading()}</h1>
+			<p class="text-base-content/70">{m.library_import_subtitle()}</p>
+		</div>
+		<!-- Desktop only: mobile already has a bell inline in its own app-bar
+		     header (see root +layout.svelte). -->
+		<div class="hidden items-center lg:flex">
+			<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+			<NotificationBell />
+		</div>
 	</div>
 
-	<ul class="steps w-full">
-		<li class="step {step >= 1 ? 'step-primary' : ''}">{m.library_import_stepSelectPath()}</li>
-		<li class="step {step >= 2 ? 'step-primary' : ''}">{m.library_import_stepReviewMatches()}</li>
-		<li class="step {step >= 3 ? 'step-primary' : ''}">{m.library_import_stepImport()}</li>
-		<li class="step {step >= 4 ? 'step-primary' : ''}">{m.library_import_stepComplete()}</li>
-	</ul>
+	<div class="mx-auto flex w-full max-w-6xl flex-col gap-5">
+		<ul class="steps w-full">
+			<li class="step {step >= 1 ? 'step-primary' : ''}">{m.library_import_stepSelectPath()}</li>
+			<li class="step {step >= 2 ? 'step-primary' : ''}">{m.library_import_stepReviewMatches()}</li>
+			<li class="step {step >= 3 ? 'step-primary' : ''}">{m.library_import_stepImport()}</li>
+			<li class="step {step >= 4 ? 'step-primary' : ''}">{m.library_import_stepComplete()}</li>
+		</ul>
 
-	{#if step === 1}
-		<Step1PathSelector
-			bind:preferredMediaType
-			bind:sourcePath
-			{browserPath}
-			{browserParentPath}
-			{browserEntries}
-			{browserLoading}
-			{browserError}
-			{detecting}
-			{isMediaTypeLockedByContext}
-			{isFileOnlyContext}
-			onBrowse={browse}
-			onDetect={(paths) => runDetection(paths)}
-		/>
-	{/if}
+		{#if step === 1}
+			<Step1PathSelector
+				bind:preferredMediaType
+				bind:sourcePath
+				{browserPath}
+				{browserParentPath}
+				{browserEntries}
+				{browserLoading}
+				{browserError}
+				{detecting}
+				{isMediaTypeLockedByContext}
+				{isFileOnlyContext}
+				onBrowse={browse}
+				onDetect={(paths) => runDetection(paths)}
+			/>
+		{/if}
 
-	{#if step === 2 && detection && activeGroup}
-		<div class="space-y-4">
-			{#if detectionGroups.length > 1}
-				<ReviewToolbar
-					bind:query={detectedGroupQuery}
-					bind:statusFilter={detectedGroupFilter}
-					bind:mediaFilter={detectedMediaFilter}
-					{lockedMediaType}
-					pendingCount={pendingGroupCount}
-					readyCount={readyGroupCount}
-					remainingCount={remainingGroupCount}
-					skippedCount={skippedGroupCount}
-					importedCount={importedGroupIds.length}
-				/>
-			{/if}
-
-			<div
-				class="grid min-w-0 grid-cols-1 gap-4 {detectionGroups.length > 1
-					? 'lg:grid-cols-[360px_minmax(0,1fr)]'
-					: ''}"
-			>
+		{#if step === 2 && detection && activeGroup}
+			<div class="space-y-4">
 				{#if detectionGroups.length > 1}
-					<div class="min-w-0">
-						<DetectionGroupList
-							{reviewDetectionSections}
-							{reviewMovieSections}
-							{reviewTvSections}
-							{selectedGroupId}
-							{importedGroupIds}
-							{skippedGroupIds}
-							{canImportGroup}
+					<ReviewToolbar
+						bind:query={detectedGroupQuery}
+						bind:statusFilter={detectedGroupFilter}
+						bind:mediaFilter={detectedMediaFilter}
+						{lockedMediaType}
+						pendingCount={pendingGroupCount}
+						readyCount={readyGroupCount}
+						remainingCount={remainingGroupCount}
+						skippedCount={skippedGroupCount}
+						importedCount={importedGroupIds.length}
+					/>
+				{/if}
+
+				<div
+					class="grid min-w-0 grid-cols-1 gap-4 {detectionGroups.length > 1
+						? 'lg:grid-cols-[360px_minmax(0,1fr)]'
+						: ''}"
+				>
+					{#if detectionGroups.length > 1}
+						<div class="min-w-0">
+							<DetectionGroupList
+								{reviewDetectionSections}
+								{reviewMovieSections}
+								{reviewTvSections}
+								{selectedGroupId}
+								{importedGroupIds}
+								{skippedGroupIds}
+								{canImportGroup}
+								{suggestsTvFromMovie}
+								{getSeriesSectionStatus}
+								getGroupSelectedMatch={(group) => getGroupState(group).selectedMatch}
+								getGroupActionLabel={getUnmatchedGroupAction}
+								onSwitchGroup={handleSidebarSwitchGroup}
+								onSelectReviewSeriesSection={handleSidebarSelectReviewSeriesSection}
+							/>
+						</div>
+					{/if}
+
+					<div bind:this={detailPanelEl} class="min-w-0">
+						<GroupEditorPanel
+							{activeGroup}
+							{selectedMediaType}
+							{selectedMatch}
+							bind:searchQuery
+							{matchCandidates}
+							bind:importTarget
+							bind:seasonNumber
+							bind:episodeNumber
 							{suggestsTvFromMovie}
+							{activeReviewTvSection}
+							{activeReviewSeasonSection}
+							{getGroupStatus}
 							{getSeriesSectionStatus}
-							getGroupSelectedMatch={(group) => getGroupState(group).selectedMatch}
-							getGroupActionLabel={getUnmatchedGroupAction}
-							onSwitchGroup={handleSidebarSwitchGroup}
-							onSelectReviewSeriesSection={handleSidebarSelectReviewSeriesSection}
+							{getSeasonSectionStatus}
+							{hasUnknownSeasonItems}
+							{getSectionSeasonOverride}
+							{getSkippableSeasonGroups}
+							{getSeasonSectionSkippedCount}
+							{isSeasonSectionFullySkipped}
+							{isSeriesSectionFullySkipped}
+							{canApplySelectedMatchToSeason}
+							{canApplySelectedMatchToSeries}
+							{getGroupEpisodeInfo}
+							onSwitchGroup={switchGroup}
+							onSkipGroup={markGroupSkipped}
+							onUnskipGroup={unskipGroup}
+							onSelectReviewSeasonSection={selectReviewSeasonSection}
+							onApplyMatchToSeason={applySelectedMatchToSeason}
+							onToggleSeasonSkipped={toggleSeasonSectionSkipped}
+							onApplyMatchToAllSeasons={applySelectedMatchToAllSeasons}
+							onToggleSeriesSkipped={toggleSeriesSkipped}
+							onSeasonOverrideChange={applySeasonOverrideToSection}
+							bind:batchSeasonOverride
+							bind:selectedRootFolder
+							{isMediaTypeLockedByContext}
+							{isBatchTvImport}
+							isGroupImported={isGroupImported(activeGroup?.id ?? '')}
+							isGroupSkipped={isGroupSkipped(activeGroup?.id ?? '')}
+							{skipActionsEnabled}
+							{searchingMatches}
+							{routeImportContext}
+							{selectedMatchContextMismatch}
+							{parsedSourceContextMismatch}
+							{canApplyMatchSelectionToActiveSeason}
+							bind:applyMatchToSeasonOnSelect={applySelectedMatchToSeasonOnSelect}
+							{canImportGroup}
+							{canApplyActiveSeasonOverride}
+							onSwitchMediaType={switchMediaType}
+							onChooseMatch={chooseMatch}
+							onSearchInput={handleMatchSearchInput}
+							onSearch={searchTmdb}
+							onClearSearch={clearMatchSearch}
+							onSeasonNumberChange={handleSeasonNumberChange}
+							onEpisodeNumberChange={persistActiveGroupState}
+							onToggleSkip={toggleSkipActiveGroup}
 						/>
 					</div>
-				{/if}
-
-				<div bind:this={detailPanelEl} class="min-w-0">
-					<GroupEditorPanel
-						{activeGroup}
-						{selectedMediaType}
-						{selectedMatch}
-						bind:searchQuery
-						{matchCandidates}
-						bind:importTarget
-						bind:seasonNumber
-						bind:episodeNumber
-						{suggestsTvFromMovie}
-						{activeReviewTvSection}
-						{activeReviewSeasonSection}
-						{getGroupStatus}
-						{getSeriesSectionStatus}
-						{getSeasonSectionStatus}
-						{hasUnknownSeasonItems}
-						{getSectionSeasonOverride}
-						{getSkippableSeasonGroups}
-						{getSeasonSectionSkippedCount}
-						{isSeasonSectionFullySkipped}
-						{isSeriesSectionFullySkipped}
-						{canApplySelectedMatchToSeason}
-						{canApplySelectedMatchToSeries}
-						{getGroupEpisodeInfo}
-						onSwitchGroup={switchGroup}
-						onSkipGroup={markGroupSkipped}
-						onUnskipGroup={unskipGroup}
-						onSelectReviewSeasonSection={selectReviewSeasonSection}
-						onApplyMatchToSeason={applySelectedMatchToSeason}
-						onToggleSeasonSkipped={toggleSeasonSectionSkipped}
-						onApplyMatchToAllSeasons={applySelectedMatchToAllSeasons}
-						onToggleSeriesSkipped={toggleSeriesSkipped}
-						onSeasonOverrideChange={applySeasonOverrideToSection}
-						bind:batchSeasonOverride
-						bind:selectedRootFolder
-						{isMediaTypeLockedByContext}
-						{isBatchTvImport}
-						isGroupImported={isGroupImported(activeGroup?.id ?? '')}
-						isGroupSkipped={isGroupSkipped(activeGroup?.id ?? '')}
-						{skipActionsEnabled}
-						{searchingMatches}
-						{routeImportContext}
-						{selectedMatchContextMismatch}
-						{parsedSourceContextMismatch}
-						{canApplyMatchSelectionToActiveSeason}
-						bind:applyMatchToSeasonOnSelect={applySelectedMatchToSeasonOnSelect}
-						{canImportGroup}
-						{canApplyActiveSeasonOverride}
-						onSwitchMediaType={switchMediaType}
-						onChooseMatch={chooseMatch}
-						onSearchInput={handleMatchSearchInput}
-						onSearch={searchTmdb}
-						onClearSearch={clearMatchSearch}
-						onSeasonNumberChange={handleSeasonNumberChange}
-						onEpisodeNumberChange={persistActiveGroupState}
-						onToggleSkip={toggleSkipActiveGroup}
-					/>
 				</div>
-			</div>
 
-			<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-				<button class="btn btn-ghost" onclick={() => goToStep(1)}>{m.action_back()}</button>
-				<button
-					class="btn btn-primary"
-					onclick={() => goToStep(3)}
-					disabled={!canProceedFromReview}
-				>
-					{m.library_import_continueToImport()}
-				</button>
-			</div>
-		</div>
-	{/if}
-
-	{#if step === 3 && isMultiGroupReview && detection}
-		<Step3MultiImport
-			bind:importMode={bulkImportMode}
-			bind:preferHardlink={bulkPreferHardlink}
-			bind:backgroundImport
-			{importMovieSections}
-			{importTvSections}
-			{hasSelectedImportMovies}
-			{hasSelectedImportTv}
-			bind:importMediaFilter
-			{bulkDestinationBySectionId}
-			{selectedImportGroupCount}
-			{selectedNeedsInputCount}
-			{readyGroupCount}
-			{skippedGroupCount}
-			{executingImport}
-			canImport={canImportGroup}
-			getGroupActionLabel={getUnmatchedGroupAction}
-			{suggestsTvFromMovie}
-			{getSeriesSectionStatus}
-			getGroupSelectedMatch={(group) => getGroupState(group).selectedMatch}
-			{lockedMediaType}
-			getSectionDestinations={getSectionDestinationOptions}
-			getSectionEligibleCount={(section) => getSectionDestinationEligibleGroups(section).length}
-			canApplyDestination={canApplySelectedDestinationToMedia}
-			{getMediaTypeDestinationOptions}
-			onBulkImport={executeBulkImportFlow}
-			onUpdateSectionDestination={updateSectionDestination}
-			onApplyDestination={applySelectedDestinationToMedia}
-			onBulkAssignMediaDestination={applyBulkDestinationForMediaType}
-			onReviewGroup={(groupId) => {
-				switchGroup(groupId);
-				step = 2;
-			}}
-			onReviewSeries={(sectionId) => {
-				selectReviewSeriesSection(sectionId);
-				step = 2;
-			}}
-			onGoToStep={(s: number) => goToStep(s as WizardStep)}
-		/>
-
-		{#if bulkProgress}
-			{@const progressPct = bulkProgress.completed + bulkProgress.failed}
-			{@const progressRemaining = bulkProgress.total - progressPct}
-			<div class="mt-4 rounded-lg border border-primary/30 bg-base-200 p-4">
-				<div class="mb-2 flex items-center justify-between text-sm">
-					<span class="font-medium">
-						Importing {bulkProgress.completed + bulkProgress.failed} of {bulkProgress.total}...
-					</span>
-					{#if bulkCurrentGroup}
-						<span class="ml-2 truncate text-base-content/60">{bulkCurrentGroup}</span>
-					{/if}
-				</div>
-				<progress
-					class="progress w-full progress-primary"
-					value={progressPct}
-					max={bulkProgress.total}
-				></progress>
-				<div class="mt-1 flex justify-between text-xs text-base-content/50">
-					<span
-						>{bulkProgress.completed} completed{#if bulkProgress.failed > 0}, {bulkProgress.failed} failed{/if}</span
+				<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+					<button class="btn btn-ghost" onclick={() => goToStep(1)}>{m.action_back()}</button>
+					<button
+						class="btn btn-primary"
+						onclick={() => goToStep(3)}
+						disabled={!canProceedFromReview}
 					>
-					<span>{progressRemaining} remaining</span>
+						{m.library_import_continueToImport()}
+					</button>
 				</div>
 			</div>
 		{/if}
-	{/if}
 
-	{#if step === 3 && activeUnmatchedInRoot && selectedMatch && !isMultiGroupReview}
-		{@const enrollMatch = selectedMatch}
-		{@const linkNow = activeGroup ? resolveUnmatchedGroupAction(activeGroup.id) === 'link' : false}
-		<div class="rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5">
-			<h2 class="text-lg font-semibold">{m.activity_unmatched_enrollHeading()}</h2>
-			{#if linkNow}
-				<p class="mt-1 text-sm text-base-content/70">
-					{m.activity_unmatched_linkNowBody({
-						title: enrollMatch.title,
-						year: enrollMatch.year ?? '?'
-					})}
-				</p>
-			{:else if enrollMatch.inLibrary}
-				<p class="mt-1 text-sm text-base-content/70">
-					{m.activity_unmatched_enrollExistingBody()}
-				</p>
-			{:else}
-				<p class="mt-1 text-sm text-base-content/70">
-					{m.activity_unmatched_enrollBody({
-						title: enrollMatch.title,
-						year: enrollMatch.year ?? '?'
-					})}
-				</p>
-			{/if}
-			{#if selectedMediaType === 'tv'}
-				<p class="mt-1 text-sm text-base-content/70">
-					{m.activity_unmatched_enrollSeason({ season: seasonNumber })}
-				</p>
-			{/if}
-			{#if !enrollMatch.inLibrary}
-				{#if destinationLibrariesForType.length === 0 && !loadingRootFolders}
-					<div class="mt-3 alert text-sm alert-warning">
-						<span>
-							{m.activity_unmatched_noDestination({
-								type: selectedMediaType === 'tv' ? 'TV' : 'Movie'
-							})}
-							<a class="link" href="/settings/library/root-folders"
-								>{m.activity_unmatched_noDestinationLink()}</a
-							>
+		{#if step === 3 && isMultiGroupReview && detection}
+			<Step3MultiImport
+				bind:importMode={bulkImportMode}
+				bind:preferHardlink={bulkPreferHardlink}
+				bind:backgroundImport
+				{importMovieSections}
+				{importTvSections}
+				{hasSelectedImportMovies}
+				{hasSelectedImportTv}
+				bind:importMediaFilter
+				{bulkDestinationBySectionId}
+				{selectedImportGroupCount}
+				{selectedNeedsInputCount}
+				{readyGroupCount}
+				{skippedGroupCount}
+				{executingImport}
+				canImport={canImportGroup}
+				getGroupActionLabel={getUnmatchedGroupAction}
+				{suggestsTvFromMovie}
+				{getSeriesSectionStatus}
+				getGroupSelectedMatch={(group) => getGroupState(group).selectedMatch}
+				{lockedMediaType}
+				getSectionDestinations={getSectionDestinationOptions}
+				getSectionEligibleCount={(section) => getSectionDestinationEligibleGroups(section).length}
+				canApplyDestination={canApplySelectedDestinationToMedia}
+				{getMediaTypeDestinationOptions}
+				onBulkImport={executeBulkImportFlow}
+				onUpdateSectionDestination={updateSectionDestination}
+				onApplyDestination={applySelectedDestinationToMedia}
+				onBulkAssignMediaDestination={applyBulkDestinationForMediaType}
+				onReviewGroup={(groupId) => {
+					switchGroup(groupId);
+					step = 2;
+				}}
+				onReviewSeries={(sectionId) => {
+					selectReviewSeriesSection(sectionId);
+					step = 2;
+				}}
+				onGoToStep={(s: number) => goToStep(s as WizardStep)}
+			/>
+
+			{#if bulkProgress}
+				{@const progressPct = bulkProgress.completed + bulkProgress.failed}
+				{@const progressRemaining = bulkProgress.total - progressPct}
+				<div class="mt-4 rounded-lg border border-primary/30 bg-base-200 p-4">
+					<div class="mb-2 flex items-center justify-between text-sm">
+						<span class="font-medium">
+							Importing {bulkProgress.completed + bulkProgress.failed} of {bulkProgress.total}...
 						</span>
+						{#if bulkCurrentGroup}
+							<span class="ml-2 truncate text-base-content/60">{bulkCurrentGroup}</span>
+						{/if}
 					</div>
-				{:else}
-					<div class="mt-3">
-						<label class="mb-1 block text-sm font-medium" for="unmatched-enroll-root">
-							{m.activity_unmatched_enrollNewDest()}
-						</label>
-						<select
-							id="unmatched-enroll-root"
-							class="select-bordered select w-full select-sm"
-							bind:value={selectedRootFolder}
-							onchange={persistActiveGroupState}
-							disabled={loadingRootFolders}
+					<progress
+						class="progress w-full progress-primary"
+						value={progressPct}
+						max={bulkProgress.total}
+					></progress>
+					<div class="mt-1 flex justify-between text-xs text-base-content/50">
+						<span
+							>{bulkProgress.completed} completed{#if bulkProgress.failed > 0}, {bulkProgress.failed}
+								failed{/if}</span
 						>
-							{#each destinationLibrariesForType as lib (lib.id)}
-								<option value={lib.id}>
-									{lib.name}{lib.defaultRootFolderPath ? ` - ${lib.defaultRootFolderPath}` : ''}
-								</option>
-							{/each}
-						</select>
+						<span>{progressRemaining} remaining</span>
 					</div>
-				{/if}
+				</div>
 			{/if}
-			<div class="mt-4 flex justify-end gap-2">
-				<button class="btn btn-ghost btn-sm" disabled={executingImport} onclick={() => goToStep(2)}>
-					{m.action_back()}
-				</button>
-				<button
-					class="btn btn-primary btn-sm"
-					disabled={executingImport || (!linkNow && !enrollMatch.inLibrary && !selectedRootFolder)}
-					onclick={() => void (linkNow ? linkNowUnmatchedFlow() : enrollUnmatchedFlow())}
-				>
-					{#if executingImport}
-						<Loader2 class="h-4 w-4 animate-spin" />
+		{/if}
+
+		{#if step === 3 && activeUnmatchedInRoot && selectedMatch && !isMultiGroupReview}
+			{@const enrollMatch = selectedMatch}
+			{@const linkNow = activeGroup
+				? resolveUnmatchedGroupAction(activeGroup.id) === 'link'
+				: false}
+			<div class="rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5">
+				<h2 class="text-lg font-semibold">{m.activity_unmatched_enrollHeading()}</h2>
+				{#if linkNow}
+					<p class="mt-1 text-sm text-base-content/70">
+						{m.activity_unmatched_linkNowBody({
+							title: enrollMatch.title,
+							year: enrollMatch.year ?? '?'
+						})}
+					</p>
+				{:else if enrollMatch.inLibrary}
+					<p class="mt-1 text-sm text-base-content/70">
+						{m.activity_unmatched_enrollExistingBody()}
+					</p>
+				{:else}
+					<p class="mt-1 text-sm text-base-content/70">
+						{m.activity_unmatched_enrollBody({
+							title: enrollMatch.title,
+							year: enrollMatch.year ?? '?'
+						})}
+					</p>
+				{/if}
+				{#if selectedMediaType === 'tv'}
+					<p class="mt-1 text-sm text-base-content/70">
+						{m.activity_unmatched_enrollSeason({ season: seasonNumber })}
+					</p>
+				{/if}
+				{#if !enrollMatch.inLibrary}
+					{#if destinationLibrariesForType.length === 0 && !loadingRootFolders}
+						<div class="mt-3 alert text-sm alert-warning">
+							<span>
+								{m.activity_unmatched_noDestination({
+									type: selectedMediaType === 'tv' ? 'TV' : 'Movie'
+								})}
+								<a class="link" href="/settings/library/root-folders"
+									>{m.activity_unmatched_noDestinationLink()}</a
+								>
+							</span>
+						</div>
+					{:else}
+						<div class="mt-3">
+							<label class="mb-1 block text-sm font-medium" for="unmatched-enroll-root">
+								{m.activity_unmatched_enrollNewDest()}
+							</label>
+							<select
+								id="unmatched-enroll-root"
+								class="select-bordered select w-full select-sm"
+								bind:value={selectedRootFolder}
+								onchange={persistActiveGroupState}
+								disabled={loadingRootFolders}
+							>
+								{#each destinationLibrariesForType as lib (lib.id)}
+									<option value={lib.id}>
+										{lib.name}{lib.defaultRootFolderPath ? ` - ${lib.defaultRootFolderPath}` : ''}
+									</option>
+								{/each}
+							</select>
+						</div>
 					{/if}
-					{linkNow ? m.activity_unmatched_linkNow() : m.activity_unmatched_enrollAction()}
-				</button>
-			</div>
-		</div>
-	{/if}
-
-	{#if step === 3 && !isMultiGroupReview && activeGroup && selectedMatch && !activeUnmatchedInRoot}
-		<Step3SingleImport
-			{activeGroup}
-			{selectedMatch}
-			{selectedMediaType}
-			bind:importTarget
-			{destinationLibrariesForType}
-			bind:selectedRootFolder
-			bind:importMode
-			bind:preferHardlink
-			bind:backgroundImport
-			{loadingRootFolders}
-			{seasonNumber}
-			{episodeNumber}
-			{batchSeasonOverride}
-			{canProceedToImport}
-			{executingImport}
-			{selectedMatchContextMismatch}
-			{routeImportContext}
-			onGoToStep={(s: number) => goToStep(s as WizardStep)}
-			onExecuteImport={executeImportFlow}
-			onRootFolderChange={persistActiveGroupState}
-		/>
-	{/if}
-
-	{#if step === 4}
-		<Step4Completion
-			{executeError}
-			{executeResult}
-			{bulkImportSummary}
-			{importedBulkItems}
-			{skippedGroupCount}
-			{remainingGroupCount}
-			{completionLink}
-			{originLibraryLink}
-			backgroundProgress={bulkProgress}
-			backgroundCurrentItem={bulkCurrentGroup}
-			hideImportAnother={Boolean(unmatchedReturnUrl)}
-			onTryAgain={() => {
-				executeError = null;
-				step = 3;
-			}}
-			onReset={resetWizard}
-			onContinueWithNext={continueWithNextDetected}
-		/>
-		{#if unmatchedReturnUrl}
-			{@const returnUrl = unmatchedReturnUrl}
-			<div class="mt-4 flex justify-end">
-				<button
-					class="btn btn-ghost btn-sm"
-					onclick={() => {
-						bypassNavigationGuard = true;
-						void goto(returnUrl);
-					}}
-				>
-					{m.activity_unmatched_backToActivity()}
-				</button>
+				{/if}
+				<div class="mt-4 flex justify-end gap-2">
+					<button
+						class="btn btn-ghost btn-sm"
+						disabled={executingImport}
+						onclick={() => goToStep(2)}
+					>
+						{m.action_back()}
+					</button>
+					<button
+						class="btn btn-primary btn-sm"
+						disabled={executingImport ||
+							(!linkNow && !enrollMatch.inLibrary && !selectedRootFolder)}
+						onclick={() => void (linkNow ? linkNowUnmatchedFlow() : enrollUnmatchedFlow())}
+					>
+						{#if executingImport}
+							<Loader2 class="h-4 w-4 animate-spin" />
+						{/if}
+						{linkNow ? m.activity_unmatched_linkNow() : m.activity_unmatched_enrollAction()}
+					</button>
+				</div>
 			</div>
 		{/if}
-	{/if}
+
+		{#if step === 3 && !isMultiGroupReview && activeGroup && selectedMatch && !activeUnmatchedInRoot}
+			<Step3SingleImport
+				{activeGroup}
+				{selectedMatch}
+				{selectedMediaType}
+				bind:importTarget
+				{destinationLibrariesForType}
+				bind:selectedRootFolder
+				bind:importMode
+				bind:preferHardlink
+				bind:backgroundImport
+				{loadingRootFolders}
+				{seasonNumber}
+				{episodeNumber}
+				{batchSeasonOverride}
+				{canProceedToImport}
+				{executingImport}
+				{selectedMatchContextMismatch}
+				{routeImportContext}
+				onGoToStep={(s: number) => goToStep(s as WizardStep)}
+				onExecuteImport={executeImportFlow}
+				onRootFolderChange={persistActiveGroupState}
+			/>
+		{/if}
+
+		{#if step === 4}
+			<Step4Completion
+				{executeError}
+				{executeResult}
+				{bulkImportSummary}
+				{importedBulkItems}
+				{skippedGroupCount}
+				{remainingGroupCount}
+				{completionLink}
+				{originLibraryLink}
+				backgroundProgress={bulkProgress}
+				backgroundCurrentItem={bulkCurrentGroup}
+				hideImportAnother={Boolean(unmatchedReturnUrl)}
+				onTryAgain={() => {
+					executeError = null;
+					step = 3;
+				}}
+				onReset={resetWizard}
+				onContinueWithNext={continueWithNextDetected}
+			/>
+			{#if unmatchedReturnUrl}
+				{@const returnUrl = unmatchedReturnUrl}
+				<div class="mt-4 flex justify-end">
+					<button
+						class="btn btn-ghost btn-sm"
+						onclick={() => {
+							bypassNavigationGuard = true;
+							void goto(returnUrl);
+						}}
+					>
+						{m.activity_unmatched_backToActivity()}
+					</button>
+				</div>
+			{/if}
+		{/if}
+	</div>
 </div>
 
 <ConfirmationModal

@@ -6,6 +6,7 @@
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import ModalHeader from '#lib/components/ui/modal/ModalHeader.svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import {
 		ArrowLeft,
 		RefreshCw,
@@ -314,7 +315,7 @@
 	);
 </script>
 
-<div class="w-full p-4">
+<div class="w-full">
 	<div class="mb-6">
 		<a href="/smartlists" class="btn gap-1 btn-ghost btn-sm">
 			<ArrowLeft class="h-4 w-4" />
@@ -539,6 +540,12 @@
 				{/if}
 				{m.smartlists_detail_addAllButton()}
 			</button>
+			<!-- Desktop only: mobile already has a bell inline in its own
+			     app-bar header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
 		</div>
 	</div>
 

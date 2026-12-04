@@ -14,6 +14,7 @@
 		Trash2
 	} from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
 	import {
@@ -230,12 +231,20 @@
 			</h1>
 			<p class="text-base-content/70">{m.requests_pageSubtitle()}</p>
 		</div>
-		{#if isAdmin && counts && counts.counts.pending > 0}
-			<span class="badge gap-1.5 font-medium badge-warning">
-				<Clock class="h-4 w-4" />
-				{m.requests_pendingCount({ count: counts.counts.pending })}
-			</span>
-		{/if}
+		<div class="flex items-center gap-2">
+			{#if isAdmin && counts && counts.counts.pending > 0}
+				<span class="badge gap-1.5 font-medium badge-warning">
+					<Clock class="h-4 w-4" />
+					{m.requests_pendingCount({ count: counts.counts.pending })}
+				</span>
+			{/if}
+			<!-- Desktop only: mobile already has a bell inline in its own
+			     app-bar header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
+		</div>
 	</div>
 
 	{#if !isAdmin && counts}
@@ -343,7 +352,7 @@
 				</thead>
 				<tbody>
 					{#each rows as row (row.id)}
-						<tr class="hover {selected.has(row.id) ? 'bg-primary/[0.04]' : ''}">
+						<tr class="hover {selected.has(row.id) ? 'bg-primary/4' : ''}">
 							{#if isAdmin}
 								<td class="w-10">
 									<input

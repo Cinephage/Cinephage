@@ -4,6 +4,7 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import type { DetailAction } from './detail-actions.js';
 	import { blurOnEscape } from '#lib/actions/dismissable.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 
 	interface Props {
 		backHref: string;
@@ -115,5 +116,12 @@
 				</ul>
 			</div>
 		{/if}
+
+		<!-- Desktop only: mobile already has a bell inline in its own app-bar
+		     header (see root +layout.svelte). -->
+		<div class="hidden items-center lg:flex">
+			<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+			<NotificationBell />
+		</div>
 	</div>
 </div>

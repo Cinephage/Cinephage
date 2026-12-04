@@ -35,6 +35,7 @@
 	import SectionRow from '#lib/components/discover/SectionRow.svelte';
 	import { createDiscoverSearch } from '#lib/components/discover/discover-search.svelte.js';
 	import DiscoverSearchBox from '#lib/components/discover/DiscoverSearchBox.svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import { MobileSearch } from '#lib/components/ui/search/mobile-search.svelte.js';
 	import MobileSearchToggle from '#lib/components/ui/search/MobileSearchToggle.svelte';
 	import MobileSearchPanel from '#lib/components/ui/search/MobileSearchPanel.svelte';
@@ -639,7 +640,7 @@
 	<div
 		class="sticky top-14 z-30 -mx-4 border-b border-base-200 bg-base-100/80 backdrop-blur-md max-md:-mt-4 md:top-16 lg:top-0 lg:mx-0"
 	>
-		<div class="flex h-16 w-full items-center gap-4 px-4 lg:px-8">
+		<div class="flex h-16 w-full items-center gap-4 px-4">
 			<h1
 				class="flex-1 bg-linear-to-r from-primary to-secondary bg-clip-text text-2xl font-bold text-transparent"
 			>
@@ -728,12 +729,19 @@
 					</svg>
 					{m.discover_filtersButton()}
 				</button>
+
+				<!-- Desktop only: mobile already has a bell inline in its own
+				     app-bar header (see root +layout.svelte). -->
+				<div class="hidden items-center lg:flex">
+					<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+					<NotificationBell />
+				</div>
 			</div>
 		</div>
 
 		<!-- Type tabs + active filter summary -->
 		<div
-			class="flex flex-wrap items-center justify-between gap-2 border-t border-base-200/50 px-4 py-2 lg:px-8"
+			class="flex flex-wrap items-center justify-between gap-2 border-t border-base-200/50 px-4 py-2"
 		>
 			<div class="join" role="group" aria-label={m.discover_filter_mediaType()}>
 				{#each [{ value: 'all', label: m.common_all() }, { value: 'movie', label: m.common_movies() }, { value: 'tv', label: m.common_tvShows() }, { value: 'music', label: m.nav_music() }] as tab (tab.value)}
@@ -780,7 +788,7 @@
 
 	<!-- Main Content -->
 	<main
-		class="w-full space-y-12 px-4 pt-4 pb-8 transition-opacity md:py-8 lg:px-8"
+		class="w-full space-y-12 px-4 pt-4 pb-8 transition-opacity md:py-8"
 		class:opacity-60={viewIsStale}
 		aria-busy={viewPending}
 	>

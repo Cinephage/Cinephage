@@ -2,6 +2,7 @@
 	import { refreshAll, goto } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import {
 		Plus,
 		List,
@@ -203,7 +204,7 @@
 	<title>{m.smartlists_pageTitle()}</title>
 </svelte:head>
 
-<div class="w-full p-3 sm:p-4">
+<div class="w-full">
 	{#if actionError}
 		<div class="mb-4 alert py-2 alert-error">
 			<AlertCircle class="h-4 w-4" />
@@ -218,10 +219,18 @@
 				{m.smartlists_subtitle()}
 			</p>
 		</div>
-		<button class="btn gap-2 btn-primary btn-sm sm:w-auto" onclick={navigateToCreate}>
-			<Plus class="h-4 w-4" />
-			{m.smartlists_createButton()}
-		</button>
+		<div class="flex items-center gap-2">
+			<button class="btn gap-2 btn-primary btn-sm sm:w-auto" onclick={navigateToCreate}>
+				<Plus class="h-4 w-4" />
+				{m.smartlists_createButton()}
+			</button>
+			<!-- Desktop only: mobile already has a bell inline in its own
+			     app-bar header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
+		</div>
 	</div>
 
 	{#if data.lists.length === 0}

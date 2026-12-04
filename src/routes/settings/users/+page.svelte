@@ -136,7 +136,7 @@
 	<title>{m.nav_users()} - Cinephage</title>
 </svelte:head>
 
-<SettingsPage title={m.nav_users()} subtitle={m.users_subtitle()}>
+<SettingsPage title={m.nav_users()} subtitle={m.users_subtitle()} showNotificationBell>
 	<SettingsSection title={m.users_accountsTitle()} description={m.users_accountsDescription()}>
 		{#snippet actions()}
 			<button class="btn gap-1.5 btn-ghost btn-sm" onclick={() => (importOpen = true)}>
