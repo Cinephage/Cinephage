@@ -64,12 +64,14 @@ export async function apiGet<T = Record<string, never>>(
 
 export async function apiPost<T = Record<string, never>>(
 	url: string,
-	body?: unknown
+	body?: unknown,
+	options: { signal?: AbortSignal } = {}
 ): Promise<ApiResponse<T>> {
 	return request<T>(url, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: body ? JSON.stringify(body) : undefined
+		body: body ? JSON.stringify(body) : undefined,
+		...(options.signal ? { signal: options.signal } : {})
 	});
 }
 

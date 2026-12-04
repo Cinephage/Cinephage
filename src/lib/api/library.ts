@@ -628,12 +628,17 @@ export async function getLibraryStatus(params?: {
 	tmdbIds?: number[];
 	tmdbId?: number;
 	mediaType?: string;
+	signal?: AbortSignal;
 }): Promise<ApiResponse<LibraryStatusMapResponse> | ApiResponse<LibraryStatusResponse>> {
 	if (params?.tmdbIds) {
-		return apiPost<LibraryStatusMapResponse>('/api/library/status', {
-			tmdbIds: params.tmdbIds,
-			mediaType: params.mediaType
-		});
+		return apiPost<LibraryStatusMapResponse>(
+			'/api/library/status',
+			{
+				tmdbIds: params.tmdbIds,
+				mediaType: params.mediaType
+			},
+			{ signal: params.signal }
+		);
 	}
 	if (params?.tmdbId) {
 		return apiGet<LibraryStatusResponse>('/api/library/status', {
