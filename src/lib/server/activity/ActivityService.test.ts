@@ -208,6 +208,45 @@ describe('ActivityService sorting priority', () => {
 			'failed-middle'
 		]);
 	});
+
+	it('sorts media title ascending A-to-Z, not Z-to-A', () => {
+		const activities: UnifiedActivity[] = [
+			createActivity('zootopia', { mediaTitle: 'Zootopia', status: 'imported' }),
+			createActivity('alien', { mediaTitle: 'Alien', status: 'imported' }),
+			createActivity('matrix', { mediaTitle: 'The Matrix', status: 'imported' })
+		];
+
+		sortActivities(activities, { field: 'media', direction: 'asc' });
+
+		expect(activities.map((activity) => activity.id)).toEqual(['alien', 'matrix', 'zootopia']);
+	});
+
+	it('sorts media title descending Z-to-A, not A-to-Z', () => {
+		const activities: UnifiedActivity[] = [
+			createActivity('alien', { mediaTitle: 'Alien', status: 'imported' }),
+			createActivity('zootopia', { mediaTitle: 'Zootopia', status: 'imported' }),
+			createActivity('matrix', { mediaTitle: 'The Matrix', status: 'imported' })
+		];
+
+		sortActivities(activities, { field: 'media', direction: 'desc' });
+
+		expect(activities.map((activity) => activity.id)).toEqual(['zootopia', 'matrix', 'alien']);
+	});
+
+	it('sorts media title before pagination slices the results', () => {
+		// Regression for #729: sorting only the already-paginated page left
+		// older rows stuck on later pages even when Media sort is ascending.
+		const activities: UnifiedActivity[] = [
+			createActivity('alien', { mediaTitle: 'Alien', status: 'imported' }),
+			createActivity('zootopia-1', { mediaTitle: 'Zootopia', status: 'imported' }),
+			createActivity('zootopia-2', { mediaTitle: 'Zootopia', status: 'imported' })
+		];
+
+		sortActivities(activities, { field: 'media', direction: 'asc' });
+		const firstPage = activities.slice(0, 2);
+
+		expect(firstPage.map((activity) => activity.id)).toEqual(['alien', 'zootopia-1']);
+	});
 });
 
 describe('ActivityService fallback media resolution', () => {
