@@ -1,18 +1,33 @@
 <script lang="ts" module>
+	import { DISCOVER_SEARCH_CACHE_TTL_MS } from '#lib/components/discover/discover-search.svelte.js';
+
 	/**
 	 * Views already seen in this tab, by query string. Coming back to one (the
-	 * back button, a tab, a revisit) paints it at once from here while the
-	 * fresh data streams in underneath: stale-while-revalidate in the browser.
-	 * Small and in memory only; a reload starts empty.
+	 * back button, a tab, a revisit) paints it at once from here. Within
+	 * VIEW_CACHE_TTL_MS the cached view is trusted as-is (same policy as the
+	 * search cache in discover-search.svelte.ts: a revisit shows exactly what
+	 * was left, not a silently reshuffled refetch - charts like the music
+	 * shelves can reorder between requests, which read as "it didn't remember
+	 * my place" even though the data merely refreshed). Past the TTL it falls
+	 * back to stale-while-revalidate: paint the cached view at once while the
+	 * fresh data streams in underneath. Small and in memory only; a reload
+	 * starts empty.
 	 */
 	const VIEW_CACHE_LIMIT = 20;
+	const VIEW_CACHE_TTL_MS = DISCOVER_SEARCH_CACHE_TTL_MS;
+
+	interface RememberedView {
+		value: unknown;
+		at: number;
+	}
+
 	// Deliberately not reactive: it is read when a view is painted, never rendered.
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
-	const viewCache = new Map<string, unknown>();
+	const viewCache = new Map<string, RememberedView>();
 
 	function rememberView(key: string, value: unknown) {
 		viewCache.delete(key);
-		viewCache.set(key, value);
+		viewCache.set(key, { value, at: Date.now() });
 		if (viewCache.size > VIEW_CACHE_LIMIT) {
 			const oldest = viewCache.keys().next().value;
 			if (oldest !== undefined) viewCache.delete(oldest);
@@ -90,9 +105,14 @@
 	 * on screen, dimmed, rather than blanking the page.
 	 */
 	type DiscoverView = Awaited<typeof data.discover>;
+
+	function freshView(entry: RememberedView | undefined): boolean {
+		return entry !== undefined && Date.now() - entry.at <= VIEW_CACHE_TTL_MS;
+	}
+
 	const initialKey = page.url.search;
 	let view = $state.raw<DiscoverView | null>(
-		(viewCache.get(initialKey) as DiscoverView | undefined) ?? null
+		(viewCache.get(initialKey)?.value as DiscoverView | undefined) ?? null
 	);
 	/** The query string `view` belongs to; dimmed while it is not the current one. */
 	let viewKey = $state(initialKey);
@@ -116,18 +136,23 @@
 		const pending = data.discover;
 		const key = page.url.search;
 		let current = true;
-		viewPending = true;
-		const cached = viewCache.get(key) as DiscoverView | undefined;
+		const cached = viewCache.get(key);
+		const cacheIsFresh = freshView(cached);
 		if (cached) {
-			view = cached;
+			view = cached.value as DiscoverView;
 			viewKey = key;
 		}
+		viewPending = !cacheIsFresh;
 		pending.then(
 			(resolved) => {
 				if (!current) return;
 				rememberView(key, resolved);
-				view = resolved;
-				viewKey = key;
+				// A fresh cache hit is shown as-is, not silently swapped for the
+				// newer fetch underneath - see the comment on viewCache above.
+				if (!cacheIsFresh) {
+					view = resolved;
+					viewKey = key;
+				}
 				viewPending = false;
 				viewFailed = false;
 			},

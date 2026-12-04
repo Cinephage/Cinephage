@@ -11,9 +11,10 @@
 		backLabel: string;
 		actions?: DetailAction[];
 		menu?: DetailAction[];
+		onBack?: (event: MouseEvent) => void;
 	}
 
-	let { backHref, backLabel, actions = [], menu = [] }: Props = $props();
+	let { backHref, backLabel, actions = [], menu = [], onBack }: Props = $props();
 
 	const TONE: Record<string, string> = {
 		success: 'text-success',
@@ -30,7 +31,11 @@
 </script>
 
 <div class="flex items-center justify-between gap-2">
-	<a href={resolvePath(backHref)} class="btn gap-1.5 btn-ghost text-base-content/60 btn-sm">
+	<a
+		href={resolvePath(backHref)}
+		onclick={onBack}
+		class="btn gap-1.5 btn-ghost text-base-content/60 btn-sm"
+	>
 		<ArrowLeft size={16} />
 		<span class="sm:inline">{m.library_backTo({ name: backLabel })}</span>
 	</a>
