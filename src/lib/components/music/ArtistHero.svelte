@@ -41,6 +41,8 @@
 		featured?: string[];
 		backHref?: string | null;
 		backLabel?: string;
+		/** Real browser back instead of always landing on backHref - see DetailActionBar. */
+		onBack?: (event: MouseEvent) => void;
 		sourceUrl?: string | null;
 		/** The provider behind `sourceUrl`: the link says where it goes. */
 		sourceLabel?: string;
@@ -70,6 +72,7 @@
 		featured = [],
 		backHref = null,
 		backLabel = m.nav_music(),
+		onBack,
 		sourceUrl = null,
 		sourceLabel = 'MusicBrainz',
 		readOnly = false,
@@ -199,7 +202,7 @@
 </script>
 
 <div class="flex flex-col gap-4">
-	<DetailActionBar backHref={backHref ?? '/library/music'} {backLabel} {actions} {menu} />
+	<DetailActionBar backHref={backHref ?? '/library/music'} {backLabel} {actions} {menu} {onBack} />
 
 	<!-- Hero card -->
 	<div class="relative w-full overflow-hidden rounded-xl bg-base-200 shadow-xl">
