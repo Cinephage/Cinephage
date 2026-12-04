@@ -224,14 +224,19 @@ export function createDiscoverSearch(
 	 * A title may have been added (or removed) on its own page since the answer
 	 * was remembered. Ask the library, not TMDB, and update the badges.
 	 */
-	async function refreshLibraryStatus(key: string, mine: number): Promise<void> {
+	async function refreshLibraryStatus(
+		key: string,
+		mine: number,
+		signal: AbortSignal
+	): Promise<void> {
 		const ids = results
 			.filter((r) => r.media_type !== 'music' && r.media_type !== 'person')
 			.map((r) => r.id);
 		if (ids.length === 0) return;
 		try {
 			const response = (await getLibraryStatus({
-				tmdbIds: ids
+				tmdbIds: ids,
+				signal
 			})) as LibraryStatusMapResponse;
 			if (mine !== ticket) return;
 			const status = response.status ?? {};
@@ -239,16 +244,29 @@ export function createDiscoverSearch(
 				.map((r) => {
 					if (r.media_type === 'music' || r.media_type === 'person') return r;
 					const s = status[r.id];
+					// Movie and TV ids live in separate TMDB namespaces and can
+					// collide - only trust an entry that actually matches this
+					// result's own media type.
+					const matches = s && s.mediaType === r.media_type;
 					return {
 						...r,
-						inLibrary: s?.inLibrary ?? false,
-						hasFile: s?.hasFile ?? false,
-						libraryId: s?.libraryId
+						inLibrary: matches ? (s.inLibrary ?? false) : false,
+						hasFile: matches ? (s.hasFile ?? false) : false,
+						libraryId: matches ? s.libraryId : undefined
 					};
 				})
 				.filter((r) => !(options.excludeInLibrary() && r.inLibrary === true));
+			const removed = results.length - updated.length;
+			const adjustedPagination =
+				removed > 0 && pagination
+					? {
+							...pagination,
+							total_results: Math.max(0, pagination.total_results - removed)
+						}
+					: pagination;
 			results = updated;
-			remember(key, updated, pagination);
+			pagination = adjustedPagination;
+			remember(key, updated, adjustedPagination);
 		} catch {
 			// The remembered badges stay; a failed check is not worth a toast.
 		}
@@ -262,11 +280,11 @@ export function createDiscoverSearch(
 		if (!hit) return run();
 
 		options.onQuery?.(text);
-		const { mine } = supersede();
+		const { mine, signal } = supersede();
 		searching = false;
 		results = hit.results;
 		pagination = hit.pagination;
-		await refreshLibraryStatus(key, mine);
+		await refreshLibraryStatus(key, mine, signal);
 	}
 
 	function dispose(): void {

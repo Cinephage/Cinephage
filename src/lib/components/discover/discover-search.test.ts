@@ -260,10 +260,51 @@ describe('coming back to a search', () => {
 
 		const back = makeSearchWith('alien');
 		await back.resume();
-		expect(getLibraryStatusMock).toHaveBeenCalledWith({ tmdbIds: [1, 2] });
+		expect(getLibraryStatusMock).toHaveBeenCalledWith({
+			tmdbIds: [1, 2],
+			signal: expect.any(AbortSignal)
+		});
 		expect(searchTmdbMock).not.toHaveBeenCalled();
 		expect(back.results[0]).toMatchObject({ id: 1, inLibrary: true, libraryId: 'm1' });
 		expect(back.results[1]).toMatchObject({ id: 2, inLibrary: false });
+	});
+
+	it('ignores a status entry whose media type does not match the result', async () => {
+		// Movie and TV ids are separate TMDB namespaces and can collide; a
+		// stale/mismatched entry must never be applied to the wrong title.
+		await searchOnce('alien');
+		searchTmdbMock.mockClear();
+		getLibraryStatusMock.mockResolvedValueOnce({
+			success: true,
+			status: { 1: { inLibrary: true, hasFile: true, mediaType: 'tv', libraryId: 's1' } }
+		});
+
+		const back = makeSearchWith('alien');
+		await back.resume();
+		expect(back.results[0]).toMatchObject({ id: 1, inLibrary: false, hasFile: false });
+	});
+
+	it('keeps total_results in sync after filtering out newly-in-library titles', async () => {
+		searchTmdbMock.mockResolvedValueOnce({
+			results: [
+				{ id: 1, media_type: 'movie' },
+				{ id: 2, media_type: 'movie' }
+			],
+			pagination: { page: 1, total_pages: 1, total_results: 2 }
+		});
+		const first = makeSearchWith('', 'all', true);
+		first.query = 'alien';
+		await first.run();
+		first.dispose();
+		getLibraryStatusMock.mockResolvedValueOnce({
+			success: true,
+			status: { 1: { inLibrary: true, hasFile: false, mediaType: 'movie' } }
+		});
+
+		const back = makeSearchWith('alien', 'all', true);
+		await back.resume();
+		expect(back.results.map((r) => r.id)).toEqual([2]);
+		expect(back.pagination?.total_results).toBe(1);
 	});
 
 	it('drops a title added meanwhile when "hide in library" is on', async () => {
