@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { UnifiedActivity } from '#lib/types/activity.js';
 import {
+	buildActivityApiQueryString,
 	createDefaultFilters,
 	matchesActivityFilters,
 	parseQueueStats,
@@ -77,6 +78,36 @@ describe('matchesActivityFilters', () => {
 		expect(
 			matchesActivityFilters(activity('queue-3', { status: 'seeding' }), filters, 'active')
 		).toBe(false);
+	});
+});
+
+describe('buildActivityApiQueryString', () => {
+	it('omits sort/direction when not provided, so a page load without a chosen sort uses the server default', () => {
+		const query = buildActivityApiQueryString(createDefaultFilters(), 'history');
+
+		const params = new URLSearchParams(query);
+		expect(params.has('sort')).toBe(false);
+		expect(params.has('direction')).toBe(false);
+	});
+
+	it('includes the chosen sort/direction so a Media-column sort is actually sent to the server', () => {
+		// Regression for #729: the client previously never sent sort/direction,
+		// so the server paginated on its default time order regardless of the
+		// column the user clicked, stranding most rows on the "wrong" page.
+		const query = buildActivityApiQueryString(createDefaultFilters(), 'history', {
+			limit: 50,
+			offset: 100,
+			sort: 'media',
+			direction: 'asc'
+		});
+
+		const params = new URLSearchParams(query);
+		expect(params.get('scope')).toBe('history');
+		expect(params.get('limit')).toBe('50');
+		expect(params.get('offset')).toBe('100');
+		expect(params.get('sort')).toBe('media');
+		expect(params.get('direction')).toBe('asc');
+		expect(params.has('tab')).toBe(false);
 	});
 });
 

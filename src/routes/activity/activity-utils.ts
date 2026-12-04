@@ -277,13 +277,20 @@ export function buildFilterQueryString(f: FiltersType, tab: ActivityTab): string
 export function buildActivityApiQueryString(
 	f: FiltersType,
 	tab: ActivityTab,
-	options: { limit?: number; offset?: number } = {}
+	options: {
+		limit?: number;
+		offset?: number;
+		sort?: string;
+		direction?: 'asc' | 'desc';
+	} = {}
 ): string {
 	const params = new URLSearchParams(buildFilterQueryString(f, tab));
 	params.delete('tab');
 	params.set('scope', tab);
 	if (options.limit !== undefined) params.set('limit', String(options.limit));
 	if (options.offset !== undefined) params.set('offset', String(options.offset));
+	if (options.sort !== undefined) params.set('sort', options.sort);
+	if (options.direction !== undefined) params.set('direction', options.direction);
 	return params.toString();
 }
 

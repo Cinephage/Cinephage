@@ -385,7 +385,9 @@
 		try {
 			const queryString = buildActivityApiQueryString(normalizedFilters, tab, {
 				limit,
-				offset
+				offset,
+				sort: sortField,
+				direction: sortDirection
 			});
 			const params = Object.fromEntries(new URLSearchParams(queryString));
 			const payload = (await getActivity(params)) as unknown as {
@@ -441,8 +443,17 @@
 
 	const totalPages = $derived(Math.max(1, Math.ceil(total / ACTIVITY_PAGE_SIZE)));
 
-	// ── Derived sorted view (server handles filtering; client handles sort) ──
+	// ── Derived sorted view ──
+	// The server already sorts (before paginating, see activity-filters.ts) and
+	// fetchActivityData always sends the current sortField/sortDirection, so a
+	// fetched page already arrives in the right order. The Active tab still
+	// resorts client-side on top: its rows get patched in place by SSE updates
+	// (see upsertActivity) between refetches, and a new/changed row needs to
+	// land in the right spot without a round trip. History has no such live
+	// feed, so resorting there would only risk disagreeing with the server's
+	// now-identical algorithm for no benefit.
 	const filteredActivities = $derived.by(() => {
+		if (activityTab !== 'active') return activities;
 		const field = sortField;
 		const direction = sortDirection;
 		return sortActivitiesList(activities, field, direction);
@@ -1351,7 +1362,9 @@
 		});
 	}
 
-	// Handle sort (just update state; $derived filteredActivities recomputes)
+	// Sorting is applied server-side, before pagination (see activity-filters.ts),
+	// so changing it must refetch from page 1 - re-sorting only the rows already
+	// on screen left every other page in its original time order underneath.
 	function handleSort(field: string) {
 		if (sortField === field) {
 			sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
@@ -1359,6 +1372,11 @@
 			sortField = field;
 			sortDirection = 'desc';
 		}
+
+		if (activityTab !== 'active' && activityTab !== 'history') return;
+		void fetchActivityData(filters, activityTab, { offset: 0, silent: true }).catch(() => {
+			toasts.error(m.toast_activity_failedToLoadMore());
+		});
 	}
 
 	function applyQueueStatusLocally(id: string, status: ActivityStatus, statusReason?: string) {
