@@ -5,14 +5,18 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+	clearDiscoverSearchCache,
 	createDiscoverSearch,
+	DISCOVER_SEARCH_CACHE_TTL_MS,
 	DISCOVER_SEARCH_DEBOUNCE_MS,
 	type DiscoverSearchResult
 } from './discover-search.svelte.js';
 
 const searchTmdbMock = vi.hoisted(() => vi.fn());
+const getLibraryStatusMock = vi.hoisted(() => vi.fn());
 
 vi.mock('#lib/api/discover.js', () => ({ searchTmdb: searchTmdbMock }));
+vi.mock('#lib/api/library.js', () => ({ getLibraryStatus: getLibraryStatusMock }));
 
 interface Deferred {
 	resolve: (value: unknown) => void;
@@ -49,6 +53,9 @@ function makeSearch(initial = '', onQuery = vi.fn(), onError = vi.fn()) {
 
 beforeEach(() => {
 	searchTmdbMock.mockReset();
+	getLibraryStatusMock.mockReset();
+	getLibraryStatusMock.mockResolvedValue({ success: true, status: {} });
+	clearDiscoverSearchCache();
 });
 
 afterEach(() => {
@@ -173,5 +180,145 @@ describe('createDiscoverSearch', () => {
 		await more;
 
 		expect(search.results.map((r) => r.title)).toEqual(['Star Trek']);
+	});
+});
+
+/**
+ * Opening a result destroys the page; coming back creates it again with the
+ * same ?q. The list must come back as it was, without a new TMDB search.
+ */
+describe('coming back to a search', () => {
+	function makeSearchWith(initial: string, type = 'all', excludeInLibrary = false) {
+		return createDiscoverSearch(initial, {
+			type: () => type,
+			excludeInLibrary: () => excludeInLibrary,
+			onQuery: vi.fn(),
+			onError: vi.fn()
+		});
+	}
+
+	async function searchOnce(text: string, type = 'all') {
+		searchTmdbMock.mockResolvedValueOnce({
+			results: [
+				{ id: 1, media_type: 'movie', title: 'One' },
+				{ id: 2, media_type: 'tv', name: 'Two' }
+			],
+			pagination: { page: 1, total_pages: 2, total_results: 3 }
+		});
+		const search = makeSearchWith('', type);
+		search.query = text;
+		await search.run();
+		search.dispose();
+		return search;
+	}
+
+	it('shows the remembered results at once and does not search again', async () => {
+		await searchOnce('alien');
+		searchTmdbMock.mockClear();
+
+		const back = makeSearchWith('alien');
+		// Already there in the first render, before resume runs.
+		expect(back.results.map((r) => r.id)).toEqual([1, 2]);
+		expect(back.pagination?.total_pages).toBe(2);
+
+		await back.resume();
+		expect(searchTmdbMock).not.toHaveBeenCalled();
+		expect(back.results.map((r) => r.id)).toEqual([1, 2]);
+		expect(back.searching).toBe(false);
+	});
+
+	it('keeps pages loaded by scrolling', async () => {
+		const first = makeSearchWith('');
+		searchTmdbMock.mockResolvedValueOnce({
+			results: [{ id: 1, media_type: 'movie' }],
+			pagination: { page: 1, total_pages: 2, total_results: 2 }
+		});
+		first.query = 'alien';
+		await first.run();
+		searchTmdbMock.mockResolvedValueOnce({
+			results: [{ id: 2, media_type: 'movie' }],
+			pagination: { page: 2, total_pages: 2, total_results: 2 }
+		});
+		await first.loadMore();
+		first.dispose();
+		searchTmdbMock.mockClear();
+
+		const back = makeSearchWith('alien');
+		await back.resume();
+		expect(searchTmdbMock).not.toHaveBeenCalled();
+		expect(back.results.map((r) => r.id)).toEqual([1, 2]);
+		expect(back.pagination?.page).toBe(2);
+	});
+
+	it('updates the in-library badge from the library, not from TMDB', async () => {
+		await searchOnce('alien');
+		searchTmdbMock.mockClear();
+		getLibraryStatusMock.mockResolvedValueOnce({
+			success: true,
+			status: { 1: { inLibrary: true, hasFile: false, mediaType: 'movie', libraryId: 'm1' } }
+		});
+
+		const back = makeSearchWith('alien');
+		await back.resume();
+		expect(getLibraryStatusMock).toHaveBeenCalledWith({ tmdbIds: [1, 2] });
+		expect(searchTmdbMock).not.toHaveBeenCalled();
+		expect(back.results[0]).toMatchObject({ id: 1, inLibrary: true, libraryId: 'm1' });
+		expect(back.results[1]).toMatchObject({ id: 2, inLibrary: false });
+	});
+
+	it('drops a title added meanwhile when "hide in library" is on', async () => {
+		searchTmdbMock.mockResolvedValueOnce({
+			results: [
+				{ id: 1, media_type: 'movie' },
+				{ id: 2, media_type: 'movie' }
+			],
+			pagination: { page: 1, total_pages: 1, total_results: 2 }
+		});
+		const first = makeSearchWith('', 'all', true);
+		first.query = 'alien';
+		await first.run();
+		first.dispose();
+		getLibraryStatusMock.mockResolvedValueOnce({
+			success: true,
+			status: { 1: { inLibrary: true, hasFile: false, mediaType: 'movie' } }
+		});
+
+		const back = makeSearchWith('alien', 'all', true);
+		await back.resume();
+		expect(back.results.map((r) => r.id)).toEqual([2]);
+	});
+
+	it('searches when the filters differ from the remembered search', async () => {
+		await searchOnce('alien', 'all');
+		searchTmdbMock.mockClear();
+		searchTmdbMock.mockResolvedValueOnce(answer('Alien'));
+
+		const back = makeSearchWith('alien', 'movie');
+		expect(back.results).toEqual([]);
+		await back.resume();
+		expect(searchTmdbMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('searches again once the remembered answer is too old', async () => {
+		vi.useFakeTimers();
+		await searchOnce('alien');
+		searchTmdbMock.mockClear();
+		vi.advanceTimersByTime(DISCOVER_SEARCH_CACHE_TTL_MS + 1);
+		searchTmdbMock.mockResolvedValueOnce(answer('Alien'));
+
+		const back = makeSearchWith('alien');
+		await back.resume();
+		expect(searchTmdbMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('Enter after coming back still asks TMDB', async () => {
+		await searchOnce('alien');
+		searchTmdbMock.mockClear();
+		searchTmdbMock.mockResolvedValueOnce(answer('Alien'));
+
+		const back = makeSearchWith('alien');
+		await back.resume();
+		await back.run();
+		expect(searchTmdbMock).toHaveBeenCalledTimes(1);
 	});
 });

@@ -194,6 +194,11 @@
 		refreshAll();
 	}
 
+	// Derived from URL params. Declared before the search, which reads them as
+	// soon as it is created (to show a remembered answer in the first render).
+	let type = $derived(page.url.searchParams.get('type') || 'all');
+	let excludeInLibrary = $derived(page.url.searchParams.get('exclude_in_library') === 'true');
+
 	// Search state: debounced, newest-answer-wins title search (see discover-search).
 	const search = createDiscoverSearch(page.url.searchParams.get('q') ?? '', {
 		type: () => type,
@@ -239,14 +244,19 @@
 		search.clear();
 	}
 
-	// Re-run search when type or excludeInLibrary filter changes (and once on
-	// load for a q from the URL). Only the filters are tracked: typing goes
+	// Re-run search when type or excludeInLibrary filter changes. On load (a q
+	// from the URL, e.g. coming back from a result) show the remembered answer
+	// instead of searching again. Only the filters are tracked: typing goes
 	// through the debounce, never through this effect.
+	let searchStarted = false;
 	$effect(() => {
 		void type;
 		void excludeInLibrary;
 		untrack(() => {
-			if (search.query.trim()) void search.run();
+			const first = !searchStarted;
+			searchStarted = true;
+			if (!search.query.trim()) return;
+			void (first ? search.resume() : search.run());
 		});
 	});
 
@@ -271,7 +281,6 @@
 	});
 
 	// Derived state from URL params
-	let type = $derived(page.url.searchParams.get('type') || 'all');
 	let sortBy = $derived(page.url.searchParams.get('sort_by') || 'popularity.desc');
 	const kind: KindFilter = $derived(isKindId(type) ? type : 'all');
 
@@ -296,7 +305,6 @@
 		}
 		return chip.text ?? `${chip.count ?? 0} ${chip.label}`;
 	}
-	let excludeInLibrary = $derived(page.url.searchParams.get('exclude_in_library') === 'true');
 	const capabilities = $derived.by(() => {
 		const ids = kind === 'all' ? (['movie', 'tv'] as const) : [kind];
 		const supports = (bit: 'libraryExclusion' | 'bulkAdd' | 'contentFiltering') =>
