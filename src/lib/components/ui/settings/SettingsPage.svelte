@@ -3,6 +3,7 @@
 	import { ArrowLeft } from '@lucide/svelte';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 
 	interface Props {
 		/** Page title */
@@ -15,11 +16,21 @@
 		backLabel?: string;
 		/** Optional action area (e.g. Add button) rendered right of the title */
 		actions?: Snippet;
+		/** Whether to show the notification bell in the header (desktop only) */
+		showNotificationBell?: boolean;
 		/** Main page content */
 		children: Snippet;
 	}
 
-	let { title, subtitle, backHref, backLabel, actions, children }: Props = $props();
+	let {
+		title,
+		subtitle,
+		backHref,
+		backLabel,
+		actions,
+		showNotificationBell = false,
+		children
+	}: Props = $props();
 </script>
 
 <div class="w-full p-3 sm:p-4">
@@ -36,11 +47,17 @@
 				<p class="mt-1 text-sm text-base-content/70">{subtitle}</p>
 			{/if}
 		</div>
-		{#if actions}
-			<div class="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
-				{@render actions()}
-			</div>
-		{/if}
+		<div class="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+			{#if actions}{@render actions()}{/if}
+			{#if showNotificationBell}
+				<!-- Desktop only: mobile already has a bell inline in its own
+				     app-bar header (see root +layout.svelte). -->
+				<div class="hidden items-center lg:flex">
+					<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+					<NotificationBell />
+				</div>
+			{/if}
+		</div>
 	</div>
 
 	<div class="space-y-6">

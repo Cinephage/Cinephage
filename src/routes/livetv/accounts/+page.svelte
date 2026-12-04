@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Plus, RefreshCw, Loader2 } from '@lucide/svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import { LiveTvAccountTable, LiveTvAccountModal } from '#lib/components/livetv/index.js';
 	import { toFriendlyLiveTvTestError } from '#lib/livetv/errorMessages.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
@@ -401,6 +402,12 @@
 				<Plus class="h-4 w-4" />
 				{m.livetv_accounts_addAccount()}
 			</button>
+			<!-- Desktop only: mobile already has a bell inline in its own app-bar
+			     header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
 		</div>
 	</div>
 

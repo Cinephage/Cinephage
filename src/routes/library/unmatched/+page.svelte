@@ -20,6 +20,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getFileName } from '#lib/utils/format.js';
 	import { forceMatchUnmatched, forceMatchAllUnmatched } from '#lib/api/library.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 
 	// Modal states
 	let showMatchModal = $state(false);
@@ -302,6 +303,12 @@
 			<p class={pagination.total === 0 ? 'text-success' : 'text-warning'}>
 				{m.library_unmatched_filesNeedAttention({ count: pagination.total })}
 			</p>
+		</div>
+		<!-- Desktop only: mobile already has a bell inline in its own app-bar
+		     header (see root +layout.svelte). -->
+		<div class="hidden items-center lg:flex">
+			<div class="mx-1 h-6 w-px bg-base-content/25"></div>
+			<NotificationBell />
 		</div>
 	</div>
 

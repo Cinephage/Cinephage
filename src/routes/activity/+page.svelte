@@ -24,6 +24,7 @@
 		blocklistHistoryItem as blocklistHistoryItemApi
 	} from '#lib/api/downloads.js';
 	import { layoutState, deriveMobileSseStatus } from '#lib/layout.svelte.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import ActivityTable from '#lib/components/activity/ActivityTable.svelte';
 	import ActivityUnmatchedCard from '#lib/components/activity/ActivityUnmatchedCard.svelte';
 	import ActivitySearchesCard from '#lib/components/activity/ActivitySearchesCard.svelte';
@@ -1483,9 +1484,17 @@
 <!-- pb-14 lets the last row scroll clear of the floating scroll-to-top button -->
 <div class="space-y-5 pb-14">
 	<!-- Header -->
-	<div>
-		<h1 class="text-2xl font-bold">{m.activity_title()}</h1>
-		<p class="mt-1 text-sm text-base-content/70">{m.activity_subtitle()}</p>
+	<div class="flex items-center justify-between">
+		<div>
+			<h1 class="text-2xl font-bold">{m.activity_title()}</h1>
+			<p class="mt-1 text-sm text-base-content/70">{m.activity_subtitle()}</p>
+		</div>
+		<!-- Desktop only: mobile already has a bell inline in its own app-bar
+		     header (see root +layout.svelte). -->
+		<div class="hidden items-center lg:flex">
+			<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+			<NotificationBell />
+		</div>
 	</div>
 
 	<!-- Always visible, above the tabs: Failed and Unmatched are shortcuts
