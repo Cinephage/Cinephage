@@ -669,6 +669,31 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					throw error(403, 'Admin access required');
 				}
 
+				// A banned account fails closed everywhere, not just on admin pages.
+				// Banning deletes sessions, so this only catches a stale cookie or a
+				// replay - but the previous viewer gate treated a banned viewer as a
+				// viewer and let it keep every allowlisted read.
+				if (event.locals.user?.banned) {
+					if (routePath.startsWith('/api/')) {
+						return Response.json(
+							{
+								success: false,
+								error: 'Account is banned',
+								code: 'FORBIDDEN'
+							},
+							{
+								status: 403,
+								headers: {
+									'x-correlation-id': correlationId,
+									'x-support-id': supportId,
+									...SECURITY_HEADERS
+								}
+							}
+						);
+					}
+					throw error(403, 'Account is banned');
+				}
+
 				// Viewer API gate: once authenticated, non-admin sessions are
 				// confined to the read-only surfaces. Streaming routes never
 				// resolve a session here (locals.user stays null), so they are
