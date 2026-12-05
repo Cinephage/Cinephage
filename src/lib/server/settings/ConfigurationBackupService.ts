@@ -26,8 +26,9 @@ import { db, sqlite } from '#lib/server/db/index.js';
 import { assignLineupNumbers, isLineupChannelNumber } from '#lib/livetv/channel-number.js';
 import {
 	parkLineupNumbers,
-	sortLineupPositions
-} from '#lib/server/livetv/lineup/ChannelLineupService.js';
+	sortLineupPositions,
+	type LineupStatementRunner
+} from '#lib/server/livetv/lineup/lineup-numbers.js';
 import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
 import { getCookieStore } from '#lib/server/indexers/auth/CookieStore.js';
 import {
@@ -624,7 +625,10 @@ function deserializeRestoredRow(
 	return converted;
 }
 
-function prepareLineupRestore(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+function prepareLineupRestore(
+	tx: LineupStatementRunner,
+	rows: Record<string, unknown>[]
+): Record<string, unknown>[] {
 	const restoredById = new Map<
 		string,
 		{ id: string; row: Record<string, unknown>; position: number; providerNumber?: string | null }
@@ -656,6 +660,7 @@ function prepareLineupRestore(rows: Record<string, unknown>[]): Record<string, u
 		existing.filter((item) => !restoredById.has(item.id)).map((item) => item.number)
 	);
 	parkLineupNumbers(
+		tx,
 		existing.filter((item) => restoredById.has(item.id)).map((item) => item.id),
 		[...existing.map((item) => item.number), ...numbers]
 	);
@@ -1062,7 +1067,7 @@ export class ConfigurationBackupService {
 			(tx) => {
 				for (const preparedTable of preparedTables) {
 					const isLineup = preparedTable.config.name === 'channelLineupItems';
-					const rows = isLineup ? prepareLineupRestore(preparedTable.rows) : preparedTable.rows;
+					const rows = isLineup ? prepareLineupRestore(tx, preparedTable.rows) : preparedTable.rows;
 					for (const restoredRow of rows) {
 						tx.insert(preparedTable.config.table)
 							.values(restoredRow as never)
@@ -1072,7 +1077,7 @@ export class ConfigurationBackupService {
 							})
 							.run();
 					}
-					if (isLineup) sortLineupPositions();
+					if (isLineup) sortLineupPositions(tx);
 				}
 			},
 			{ behavior: 'immediate' }

@@ -4,7 +4,7 @@
  * Updated for multi-provider support (Stalker, XStream, M3U).
  */
 
-import { db, sqlite } from '#lib/server/db/index.js';
+import { db } from '#lib/server/db/index.js';
 import {
 	channelLineupItems,
 	channelLineupBackups,
@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { normalizeLiveTvChannelName } from '#lib/livetv/channel-name-normalizer.js';
 import { liveTvEvents } from '../LiveTvEvents';
 import { assignLineupNumbers, isLineupChannelNumber } from '#lib/livetv/channel-number.js';
+import { parkLineupNumbers, sortLineupPositions } from './lineup-numbers.js';
 import { AppError, ValidationError } from '#lib/errors/index.js';
 import type {
 	ChannelLineupItemWithDetails,
@@ -36,32 +37,6 @@ import type {
 	UpdateChannelRequest,
 	LiveTvProviderType
 } from '#lib/types/livetv.js';
-
-/** Vacate slots within the caller's transaction; SQLite checks unique indexes row by row. */
-export function parkLineupNumbers(ids: string[], reserved: Iterable<number>): void {
-	const used = new Set(reserved);
-	const move = sqlite.prepare('UPDATE channel_lineup_items SET channel_number = ? WHERE id = ?');
-	let temporary = Number.MAX_SAFE_INTEGER;
-	for (const id of ids) {
-		while (used.has(temporary)) temporary--;
-		move.run(temporary--, id);
-	}
-}
-
-export function sortLineupPositions(): void {
-	sqlite
-		.prepare(
-			`WITH ordered AS (
-				SELECT id, ROW_NUMBER() OVER (ORDER BY channel_number) AS position
-				FROM channel_lineup_items
-			)
-			UPDATE channel_lineup_items AS item
-			SET position = ordered.position
-			FROM ordered
-			WHERE item.id = ordered.id AND item.position != ordered.position`
-		)
-		.run();
-}
 
 /**
  * Convert category record to API response format
@@ -369,7 +344,7 @@ class ChannelLineupService {
 						})
 						.run();
 				}
-				if (additions.length) sortLineupPositions();
+				if (additions.length) sortLineupPositions(tx);
 				return { added: additions.length, skipped: request.channels.length - additions.length };
 			},
 			{ behavior: 'immediate' }
@@ -474,7 +449,7 @@ class ChannelLineupService {
 					.where(eq(channelLineupItems.id, id))
 					.run();
 				if (channelNumber !== undefined && channelNumber !== before.channelNumber) {
-					sortLineupPositions();
+					sortLineupPositions(tx);
 				}
 				return true;
 			},
@@ -509,6 +484,7 @@ class ChannelLineupService {
 					.map((item, index) => ({ item, slot: slots[index] }))
 					.filter(({ item, slot }) => item.id !== slot.id);
 				parkLineupNumbers(
+					tx,
 					moves.map(({ item }) => item.id),
 					lineup.map((item) => item.channelNumber)
 				);
