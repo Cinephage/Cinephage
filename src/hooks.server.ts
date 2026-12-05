@@ -76,6 +76,30 @@ const localeHandler: Handle = async ({ event, resolve }) => {
 	});
 };
 
+/**
+ * Normalize a URL pathname for route checks.
+ *
+ * SvelteKit matches routes on the decoded path, so `/%61pi/indexers` reaches
+ * the same endpoint as `/api/indexers`. Comparing only the raw
+ * `event.url.pathname` therefore let any signed-in viewer step around the
+ * viewer gate by percent-encoding one character of the `/api` prefix: the gate
+ * saw a non-API path while the router still matched the API route.
+ *
+ * `decodeURI` decodes the escapes the router treats as literal characters
+ * while leaving reserved delimiters (`%2F`, `%3F`, `%23`) encoded, so the
+ * encoded-slash fail-closed rule still sees them. Malformed escapes keep the
+ * raw path, which cannot match a real route.
+ */
+function normalizeRoutePath(pathname: string): string {
+	let decoded = pathname;
+	try {
+		decoded = decodeURI(pathname);
+	} catch {
+		// Malformed percent-escape: keep it raw; no route matches it.
+	}
+	return decoded.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
+}
+
 const customHandler: Handle = async ({ event, resolve }) => {
 	ensureServicesInitialized();
 
@@ -97,10 +121,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 	event.locals.supportId = supportId;
 	event.locals.logger = requestLogger;
 	const pathname = event.url.pathname;
-	// Route checks run on a normalized path: duplicate slashes collapsed and
-	// the trailing slash dropped, so "//api/..." or "/api/x/" variants cannot
-	// sidestep a prefix check. Raw pathname stays in the logs.
-	const routePath = pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
+	// Route checks run on a normalized path: percent-escapes the router decodes
+	// are decoded here too, duplicate slashes are collapsed and the trailing
+	// slash is dropped, so "/%61pi/...", "//api/..." and "/api/x/" variants
+	// cannot sidestep a prefix check. Raw pathname stays in the logs.
+	const routePath = normalizeRoutePath(pathname);
 
 	return runWithLogContext(
 		{

@@ -647,6 +647,22 @@ describe('hooks chain - viewer API gate', () => {
 		}
 	});
 
+	it('does not let an encoded /api prefix bypass the admin gate', async () => {
+		// SvelteKit matches routes on the decoded path, so `/%61pi/...` reaches
+		// the same endpoint as `/api/...`. The gate compares event.url.pathname,
+		// which keeps the escape - without decoding first, every viewer can
+		// reach admin routes (and the tracker credentials they return).
+		for (const path of ['/%61pi/indexers', '/%61pi/queue', '/%61pi/filesystem/browse']) {
+			const { event } = harness.makeEvent('GET', path, {
+				headers: { cookie: harness.cookieHeader(viewerCookies) }
+			});
+			const response = await harness.callHandle(event);
+			expect(response.status, path).toBe(403);
+			const body = (await response.json()) as { code?: string };
+			expect(body.code, path).toBe('FORBIDDEN');
+		}
+	});
+
 	it('leaves admin sessions unaffected', async () => {
 		const { event } = harness.makeEvent('GET', '/api/activity', {
 			headers: { cookie: harness.cookieHeader(sessionCookies) }
