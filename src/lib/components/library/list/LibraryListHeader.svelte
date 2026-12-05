@@ -12,6 +12,7 @@
 	import { MobileSearch } from '#lib/components/ui/search/mobile-search.svelte.js';
 	import MobileSearchToggle from '#lib/components/ui/search/MobileSearchToggle.svelte';
 	import MobileSearchPanel from '#lib/components/ui/search/MobileSearchPanel.svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 
 	interface Props {
 		title: string;
@@ -74,7 +75,7 @@
 <div
 	class="sticky top-14 z-30 -mx-4 border-b border-base-200 bg-base-100/80 backdrop-blur-md max-md:-mt-4 md:top-16 lg:top-0 lg:mx-0"
 >
-	<div class="flex h-16 items-center gap-2 px-4 sm:gap-3 lg:px-8">
+	<div class="flex h-16 items-center gap-2 px-4 sm:gap-3">
 		<!-- Left: Title -->
 		<div class="flex min-w-0 items-center gap-2 sm:gap-3">
 			<h1
@@ -152,6 +153,13 @@
 					<span class="badge badge-sm">{activeFilterCount}</span>
 				{/if}
 			</button>
+
+			<!-- Desktop only: mobile already has a bell inline in its own app-bar
+			     header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
 		</div>
 	</div>
 

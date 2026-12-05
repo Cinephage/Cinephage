@@ -4,15 +4,17 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import type { DetailAction } from './detail-actions.js';
 	import { blurOnEscape } from '#lib/actions/dismissable.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 
 	interface Props {
 		backHref: string;
 		backLabel: string;
 		actions?: DetailAction[];
 		menu?: DetailAction[];
+		onBack?: (event: MouseEvent) => void;
 	}
 
-	let { backHref, backLabel, actions = [], menu = [] }: Props = $props();
+	let { backHref, backLabel, actions = [], menu = [], onBack }: Props = $props();
 
 	const TONE: Record<string, string> = {
 		success: 'text-success',
@@ -29,7 +31,11 @@
 </script>
 
 <div class="flex items-center justify-between gap-2">
-	<a href={resolvePath(backHref)} class="btn gap-1.5 btn-ghost text-base-content/60 btn-sm">
+	<a
+		href={resolvePath(backHref)}
+		onclick={onBack}
+		class="btn gap-1.5 btn-ghost text-base-content/60 btn-sm"
+	>
 		<ArrowLeft size={16} />
 		<span class="sm:inline">{m.library_backTo({ name: backLabel })}</span>
 	</a>
@@ -115,5 +121,12 @@
 				</ul>
 			</div>
 		{/if}
+
+		<!-- Desktop only: mobile already has a bell inline in its own app-bar
+		     header (see root +layout.svelte). -->
+		<div class="hidden items-center lg:flex">
+			<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+			<NotificationBell />
+		</div>
 	</div>
 </div>

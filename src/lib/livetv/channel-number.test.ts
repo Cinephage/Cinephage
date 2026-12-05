@@ -1,3 +1,5 @@
+/** Tests provider number parsing and the shared Live TV numbering fallback. */
+
 import { describe, it, expect } from 'vitest';
 import {
 	channelNumberOrNull,
@@ -18,6 +20,7 @@ describe('parseProviderChannelNumber', () => {
 		expect(parseProviderChannelNumber('')).toBeNull();
 		expect(parseProviderChannelNumber('N/A')).toBeNull();
 		expect(parseProviderChannelNumber('HD')).toBeNull();
+		expect(parseProviderChannelNumber('12345678-1234-1234-1234-123456789012')).toBeNull();
 	});
 });
 

@@ -56,7 +56,9 @@ vi.mock('$app/navigation', () => ({
 	invalidate: vi.fn(),
 	invalidateAll: vi.fn(),
 	replaceState: vi.fn(),
-	pushState: vi.fn()
+	pushState: vi.fn(),
+	afterNavigate: vi.fn(),
+	beforeNavigate: vi.fn()
 }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
 vi.mock('$app/state', () => ({

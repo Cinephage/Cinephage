@@ -544,7 +544,7 @@
 	<title>{m.profile_pageTitle()}</title>
 </svelte:head>
 
-<SettingsPage title={m.profile_title()} subtitle={m.profile_subtitle()}>
+<SettingsPage title={m.profile_title()} subtitle={m.profile_subtitle()} showNotificationBell>
 	<!-- Request quota -->
 	{#if requestCounts}
 		<SettingsSection

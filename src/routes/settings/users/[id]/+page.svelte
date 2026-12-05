@@ -385,7 +385,7 @@
 	<title>{displayName} - {m.nav_users()} - Cinephage</title>
 </svelte:head>
 
-<SettingsPage title={displayName} subtitle={m.users_detailSubtitle()}>
+<SettingsPage title={displayName} subtitle={m.users_detailSubtitle()} showNotificationBell>
 	{#snippet actions()}
 		<a href={resolvePath('/settings/users')} class="btn gap-1.5 btn-ghost btn-sm">
 			<ArrowLeft class="h-4 w-4" />

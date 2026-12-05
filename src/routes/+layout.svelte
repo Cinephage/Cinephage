@@ -7,6 +7,7 @@
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import Toasts from '#lib/components/ui/Toasts.svelte';
 	import { layoutState, type ScanProgressPayload } from '#lib/layout.svelte.js';
+	import { notifications } from '#lib/stores/notifications.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { createSSE } from '#lib/sse/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -87,17 +88,6 @@
 	let expandedMenuSection = $state<string | null>(null);
 	let pinnedMenuSections = $state<Set<string>>(new Set());
 
-	// Which header's notification bell keeps its SSE stream open. The
-	// headers themselves swap via CSS (no SSR flash); this state only picks
-	// the active bell so a single stream exists per tab.
-	let isDesktopLayout = $state(false);
-	$effect(() => {
-		const mq = window.matchMedia('(min-width: 1024px)');
-		isDesktopLayout = mq.matches;
-		const onChange = (e: MediaQueryListEvent) => (isDesktopLayout = e.matches);
-		mq.addEventListener('change', onChange);
-		return () => mq.removeEventListener('change', onChange);
-	});
 	const SIDEBAR_EXPANDED_STORAGE_KEY = 'cinephage.sidebar.expanded';
 	const PINNED_SECTIONS_STORAGE_KEY = 'cinephage.sidebar.pinned';
 
@@ -527,6 +517,20 @@
 				void refreshAll();
 			}
 		});
+
+	// Request-notification feed: one connection for the whole app, regardless
+	// of how many NotificationBell instances are mounted (mobile header plus
+	// however many page headers render one on desktop) - see
+	// notifications.svelte.ts for why the feed moved out of the component.
+	if (browser) void notifications.refresh();
+	const _notificationsSse = createSSE<{ 'requests:refresh': Record<string, unknown> }>(
+		'/api/requests/stream',
+		{
+			'requests:refresh': () => {
+				void notifications.refresh();
+			}
+		}
+	);
 </script>
 
 <svelte:head>
@@ -540,7 +544,7 @@
 	     MusicBrainz gate and on a detail page a TMDB round trip. Without this the
 	     click reads as dead for as long as that takes. -->
 	{#if navigating.to}
-		<div class="fixed inset-x-0 top-0 z-[100] h-0.5 overflow-hidden bg-primary/20">
+		<div class="fixed inset-x-0 top-0 z-100 h-0.5 overflow-hidden bg-primary/20">
 			<div
 				class="h-full w-1/3 animate-[nav-progress_1.2s_ease-in-out_infinite] rounded-full bg-primary"
 			></div>
@@ -585,7 +589,7 @@
 					</div>
 				</div>
 				<div class="flex flex-none items-center gap-2 pr-2">
-					<NotificationBell enabled={!isDesktopLayout} />
+					<NotificationBell />
 					{#if layoutState.mobileSseStatus === 'connected'}
 						<span class="badge shrink-0 gap-1 badge-success" title={m.common_live()}>
 							<Wifi class="h-3 w-3" />
@@ -604,13 +608,6 @@
 					{/if}
 				</div>
 			</header>
-			<!-- Desktop top bar -->
-			<header
-				class="sticky top-0 z-30 hidden h-12 items-center justify-end border-b border-base-300/60 bg-base-100/90 px-4 backdrop-blur lg:flex"
-			>
-				<NotificationBell enabled={isDesktopLayout} />
-			</header>
-
 			<!-- Page Content -->
 			<main class="w-full grow p-4">
 				{@render children()}

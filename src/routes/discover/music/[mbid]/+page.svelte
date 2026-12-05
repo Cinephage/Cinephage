@@ -164,6 +164,12 @@
 			busy = false;
 		}
 	}
+
+	function goBack(e: MouseEvent) {
+		e.preventDefault();
+		if (window.history.length > 1) window.history.back();
+		else window.location.href = '/discover?type=music';
+	}
 </script>
 
 <svelte:head><title>{group.title} · Cinephage</title></svelte:head>
@@ -175,6 +181,7 @@
 		{artistHref}
 		backHref="/discover?type=music"
 		backLabel={m.nav_music()}
+		onBack={goBack}
 		readOnly
 		featured={data.featured}
 		extraActions={data.libraryAlbumId

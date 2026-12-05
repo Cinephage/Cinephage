@@ -2,6 +2,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { Disc3, Search, X } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import type { PageData } from './$types.js';
 
 	let { data }: { data: PageData } = $props();
@@ -25,14 +26,22 @@
 	<title>{m.music_scanIssuesTitle()} - Cinephage</title>
 </svelte:head>
 
-<div class="mx-auto max-w-4xl space-y-6 p-4 lg:p-8">
-	<div class="flex items-center gap-3">
-		<div class="rounded-lg bg-warning/10 p-2">
-			<Disc3 class="h-6 w-6 text-warning" />
+<div class="mx-auto max-w-4xl space-y-6">
+	<div class="flex items-center justify-between gap-3">
+		<div class="flex items-center gap-3">
+			<div class="rounded-lg bg-warning/10 p-2">
+				<Disc3 class="h-6 w-6 text-warning" />
+			</div>
+			<div>
+				<h1 class="text-2xl font-bold">{m.music_scanIssuesTitle()}</h1>
+				<p class="text-sm text-base-content/60">{m.music_scanIssuesHint()}</p>
+			</div>
 		</div>
-		<div>
-			<h1 class="text-2xl font-bold">{m.music_scanIssuesTitle()}</h1>
-			<p class="text-sm text-base-content/60">{m.music_scanIssuesHint()}</p>
+		<!-- Desktop only: mobile already has a bell inline in its own app-bar
+		     header (see root +layout.svelte). -->
+		<div class="hidden items-center lg:flex">
+			<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+			<NotificationBell />
 		</div>
 	</div>
 

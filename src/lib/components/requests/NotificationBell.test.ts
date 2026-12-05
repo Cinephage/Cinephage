@@ -24,7 +24,7 @@ import NotificationBell from './NotificationBell.svelte';
 import * as m from '#lib/paraglide/messages.js';
 
 async function openPanel() {
-	render(NotificationBell, { props: { enabled: false } });
+	render(NotificationBell);
 	await fireEvent.click(screen.getByRole('button', { name: m.requests_notifTitle() }));
 	expect(screen.getByText(m.requests_notifEmpty())).toBeTruthy();
 }

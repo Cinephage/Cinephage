@@ -1,18 +1,33 @@
 <script lang="ts" module>
+	import { DISCOVER_SEARCH_CACHE_TTL_MS } from '#lib/components/discover/discover-search.svelte.js';
+
 	/**
 	 * Views already seen in this tab, by query string. Coming back to one (the
-	 * back button, a tab, a revisit) paints it at once from here while the
-	 * fresh data streams in underneath: stale-while-revalidate in the browser.
-	 * Small and in memory only; a reload starts empty.
+	 * back button, a tab, a revisit) paints it at once from here. Within
+	 * VIEW_CACHE_TTL_MS the cached view is trusted as-is (same policy as the
+	 * search cache in discover-search.svelte.ts: a revisit shows exactly what
+	 * was left, not a silently reshuffled refetch - charts like the music
+	 * shelves can reorder between requests, which read as "it didn't remember
+	 * my place" even though the data merely refreshed). Past the TTL it falls
+	 * back to stale-while-revalidate: paint the cached view at once while the
+	 * fresh data streams in underneath. Small and in memory only; a reload
+	 * starts empty.
 	 */
 	const VIEW_CACHE_LIMIT = 20;
+	const VIEW_CACHE_TTL_MS = DISCOVER_SEARCH_CACHE_TTL_MS;
+
+	interface RememberedView {
+		value: unknown;
+		at: number;
+	}
+
 	// Deliberately not reactive: it is read when a view is painted, never rendered.
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
-	const viewCache = new Map<string, unknown>();
+	const viewCache = new Map<string, RememberedView>();
 
 	function rememberView(key: string, value: unknown) {
 		viewCache.delete(key);
-		viewCache.set(key, value);
+		viewCache.set(key, { value, at: Date.now() });
 		if (viewCache.size > VIEW_CACHE_LIMIT) {
 			const oldest = viewCache.keys().next().value;
 			if (oldest !== undefined) viewCache.delete(oldest);
@@ -35,6 +50,7 @@
 	import SectionRow from '#lib/components/discover/SectionRow.svelte';
 	import { createDiscoverSearch } from '#lib/components/discover/discover-search.svelte.js';
 	import DiscoverSearchBox from '#lib/components/discover/DiscoverSearchBox.svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import { MobileSearch } from '#lib/components/ui/search/mobile-search.svelte.js';
 	import MobileSearchToggle from '#lib/components/ui/search/MobileSearchToggle.svelte';
 	import MobileSearchPanel from '#lib/components/ui/search/MobileSearchPanel.svelte';
@@ -89,9 +105,14 @@
 	 * on screen, dimmed, rather than blanking the page.
 	 */
 	type DiscoverView = Awaited<typeof data.discover>;
+
+	function freshView(entry: RememberedView | undefined): boolean {
+		return entry !== undefined && Date.now() - entry.at <= VIEW_CACHE_TTL_MS;
+	}
+
 	const initialKey = page.url.search;
 	let view = $state.raw<DiscoverView | null>(
-		(viewCache.get(initialKey) as DiscoverView | undefined) ?? null
+		(viewCache.get(initialKey)?.value as DiscoverView | undefined) ?? null
 	);
 	/** The query string `view` belongs to; dimmed while it is not the current one. */
 	let viewKey = $state(initialKey);
@@ -115,18 +136,23 @@
 		const pending = data.discover;
 		const key = page.url.search;
 		let current = true;
-		viewPending = true;
-		const cached = viewCache.get(key) as DiscoverView | undefined;
+		const cached = viewCache.get(key);
+		const cacheIsFresh = freshView(cached);
 		if (cached) {
-			view = cached;
+			view = cached.value as DiscoverView;
 			viewKey = key;
 		}
+		viewPending = !cacheIsFresh;
 		pending.then(
 			(resolved) => {
 				if (!current) return;
 				rememberView(key, resolved);
-				view = resolved;
-				viewKey = key;
+				// A fresh cache hit is shown as-is, not silently swapped for the
+				// newer fetch underneath - see the comment on viewCache above.
+				if (!cacheIsFresh) {
+					view = resolved;
+					viewKey = key;
+				}
 				viewPending = false;
 				viewFailed = false;
 			},
@@ -194,6 +220,11 @@
 		refreshAll();
 	}
 
+	// Derived from URL params. Declared before the search, which reads them as
+	// soon as it is created (to show a remembered answer in the first render).
+	let type = $derived(page.url.searchParams.get('type') || 'all');
+	let excludeInLibrary = $derived(page.url.searchParams.get('exclude_in_library') === 'true');
+
 	// Search state: debounced, newest-answer-wins title search (see discover-search).
 	const search = createDiscoverSearch(page.url.searchParams.get('q') ?? '', {
 		type: () => type,
@@ -239,14 +270,19 @@
 		search.clear();
 	}
 
-	// Re-run search when type or excludeInLibrary filter changes (and once on
-	// load for a q from the URL). Only the filters are tracked: typing goes
+	// Re-run search when type or excludeInLibrary filter changes. On load (a q
+	// from the URL, e.g. coming back from a result) show the remembered answer
+	// instead of searching again. Only the filters are tracked: typing goes
 	// through the debounce, never through this effect.
+	let searchStarted = false;
 	$effect(() => {
 		void type;
 		void excludeInLibrary;
 		untrack(() => {
-			if (search.query.trim()) void search.run();
+			const first = !searchStarted;
+			searchStarted = true;
+			if (!search.query.trim()) return;
+			void (first ? search.resume() : search.run());
 		});
 	});
 
@@ -271,7 +307,6 @@
 	});
 
 	// Derived state from URL params
-	let type = $derived(page.url.searchParams.get('type') || 'all');
 	let sortBy = $derived(page.url.searchParams.get('sort_by') || 'popularity.desc');
 	const kind: KindFilter = $derived(isKindId(type) ? type : 'all');
 
@@ -296,7 +331,6 @@
 		}
 		return chip.text ?? `${chip.count ?? 0} ${chip.label}`;
 	}
-	let excludeInLibrary = $derived(page.url.searchParams.get('exclude_in_library') === 'true');
 	const capabilities = $derived.by(() => {
 		const ids = kind === 'all' ? (['movie', 'tv'] as const) : [kind];
 		const supports = (bit: 'libraryExclusion' | 'bulkAdd' | 'contentFiltering') =>
@@ -631,7 +665,7 @@
 	<div
 		class="sticky top-14 z-30 -mx-4 border-b border-base-200 bg-base-100/80 backdrop-blur-md max-md:-mt-4 md:top-16 lg:top-0 lg:mx-0"
 	>
-		<div class="flex h-16 w-full items-center gap-4 px-4 lg:px-8">
+		<div class="flex h-16 w-full items-center gap-4 px-4">
 			<h1
 				class="flex-1 bg-linear-to-r from-primary to-secondary bg-clip-text text-2xl font-bold text-transparent"
 			>
@@ -720,12 +754,19 @@
 					</svg>
 					{m.discover_filtersButton()}
 				</button>
+
+				<!-- Desktop only: mobile already has a bell inline in its own
+				     app-bar header (see root +layout.svelte). -->
+				<div class="hidden items-center lg:flex">
+					<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+					<NotificationBell />
+				</div>
 			</div>
 		</div>
 
 		<!-- Type tabs + active filter summary -->
 		<div
-			class="flex flex-wrap items-center justify-between gap-2 border-t border-base-200/50 px-4 py-2 lg:px-8"
+			class="flex flex-wrap items-center justify-between gap-2 border-t border-base-200/50 px-4 py-2"
 		>
 			<div class="join" role="group" aria-label={m.discover_filter_mediaType()}>
 				{#each [{ value: 'all', label: m.common_all() }, { value: 'movie', label: m.common_movies() }, { value: 'tv', label: m.common_tvShows() }, { value: 'music', label: m.nav_music() }] as tab (tab.value)}
@@ -772,7 +813,7 @@
 
 	<!-- Main Content -->
 	<main
-		class="w-full space-y-12 px-4 pt-4 pb-8 transition-opacity md:py-8 lg:px-8"
+		class="w-full space-y-12 px-4 pt-4 pb-8 transition-opacity md:py-8"
 		class:opacity-60={viewIsStale}
 		aria-busy={viewPending}
 	>

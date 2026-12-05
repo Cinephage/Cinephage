@@ -43,6 +43,7 @@
 		epgUrl: string;
 		autoRefresh: boolean;
 		enabled: boolean;
+		plexStreamLimit: number | null;
 		/** Stalker portal UI language (2-letter code); defaults to 'en'. */
 		language?: string;
 		cinephageIptvConfig?: { countries: string[] };
@@ -83,6 +84,7 @@
 	// Common form state
 	let name = $state('');
 	let enabled = $state(true);
+	let plexStreamLimit = $state<number | null>(null);
 	let epgUrl = $state('');
 
 	// Stalker form state
@@ -129,6 +131,7 @@
 			// Common fields
 			name = account?.name ?? '';
 			enabled = account?.enabled ?? true;
+			plexStreamLimit = account?.plexStreamLimit ?? null;
 			epgUrl = account?.m3uConfig?.epgUrl ?? account?.xstreamConfig?.epgUrl ?? '';
 
 			// Stalker fields
@@ -203,7 +206,8 @@
 			providerType: selectedProvider as LiveTvProviderType,
 			epgUrl: epgUrl.trim(),
 			autoRefresh,
-			enabled
+			enabled,
+			plexStreamLimit
 		};
 
 		switch (selectedProvider) {
@@ -377,7 +381,7 @@
 	{:else}
 		<!-- Provider Header (with change button in add mode) -->
 		{#if providerDef}
-			<div class="mb-6 flex items-center justify-between rounded-lg bg-base-200 px-4 py-3">
+			<div class="mb-6 flex items-start justify-between gap-3 rounded-lg bg-base-200 px-4 py-3">
 				<div class="flex items-center gap-3">
 					<div class="rounded-lg bg-primary/10 p-2">
 						{#if selectedProvider === 'stalker'}
@@ -397,15 +401,26 @@
 						<div class="text-sm text-base-content/60">{providerDef.description}</div>
 					</div>
 				</div>
-				{#if mode === 'add'}
-					<button
-						type="button"
-						class="btn btn-ghost btn-sm"
-						onclick={() => (selectedProvider = '')}
-					>
-						{m.livetv_accountModal_changeButton()}
-					</button>
-				{/if}
+				<div class="flex shrink-0 items-center gap-2">
+					<label class="label cursor-pointer gap-2 py-0">
+						<input
+							type="checkbox"
+							class="checkbox checkbox-sm checkbox-primary"
+							checked={enabled}
+							onchange={(e) => (enabled = e.currentTarget.checked)}
+						/>
+						<span class="label-text">{m.livetv_form_m3u_enabled()}</span>
+					</label>
+					{#if mode === 'add'}
+						<button
+							type="button"
+							class="btn btn-ghost btn-sm"
+							onclick={() => (selectedProvider = '')}
+						>
+							{m.livetv_accountModal_changeButton()}
+						</button>
+					{/if}
+				</div>
 			</div>
 		{/if}
 
@@ -416,14 +431,14 @@
 				{portalUrl}
 				{macAddress}
 				{epgUrl}
-				{enabled}
+				{plexStreamLimit}
 				{language}
 				{mode}
 				onNameChange={(v) => (name = v)}
 				onPortalUrlChange={(v) => (portalUrl = v)}
 				onMacAddressChange={(v) => (macAddress = v)}
 				onEpgUrlChange={(v) => (epgUrl = v)}
-				onEnabledChange={(v) => (enabled = v)}
+				onPlexStreamLimitChange={(v) => (plexStreamLimit = v)}
 				onLanguageChange={(v) => (language = v)}
 			/>
 		{:else if selectedProvider === 'xstream'}
@@ -433,7 +448,7 @@
 				{username}
 				{password}
 				{epgUrl}
-				{enabled}
+				{plexStreamLimit}
 				{mode}
 				hasPassword={!!account?.xstreamConfig?.password}
 				onNameChange={(v) => (name = v)}
@@ -441,7 +456,7 @@
 				onUsernameChange={(v) => (username = v)}
 				onPasswordChange={(v) => (password = v)}
 				onEpgUrlChange={(v) => (epgUrl = v)}
-				onEnabledChange={(v) => (enabled = v)}
+				onPlexStreamLimitChange={(v) => (plexStreamLimit = v)}
 			/>
 		{:else if selectedProvider === 'm3u'}
 			<M3uAccountForm
@@ -452,7 +467,7 @@
 				{fileName}
 				{epgUrl}
 				{autoRefresh}
-				{enabled}
+				{plexStreamLimit}
 				{mode}
 				onNameChange={(v) => (name = v)}
 				onInputModeChange={(m) => {
@@ -466,25 +481,25 @@
 				}}
 				onEpgUrlChange={(v) => (epgUrl = v)}
 				onAutoRefreshChange={(v) => (autoRefresh = v)}
-				onEnabledChange={(v) => (enabled = v)}
+				onPlexStreamLimitChange={(v) => (plexStreamLimit = v)}
 			/>
 		{:else if selectedProvider === 'cinephage-iptv'}
 			<CinephageIptvAccountForm
 				{name}
 				{selectedCountries}
-				{enabled}
+				{plexStreamLimit}
 				{mode}
 				onNameChange={(v) => (name = v)}
 				onCountriesChange={(v) => (selectedCountries = v)}
-				onEnabledChange={(v) => (enabled = v)}
+				onPlexStreamLimitChange={(v) => (plexStreamLimit = v)}
 			/>
 		{:else if selectedProvider === 'cinephage-live'}
 			<CinephageLiveAccountForm
 				{name}
-				{enabled}
+				{plexStreamLimit}
 				{mode}
 				onNameChange={(v) => (name = v)}
-				onEnabledChange={(v) => (enabled = v)}
+				onPlexStreamLimitChange={(v) => (plexStreamLimit = v)}
 			/>
 		{/if}
 

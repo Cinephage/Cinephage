@@ -172,6 +172,7 @@ export interface LiveTvAccount {
 	name: string;
 	providerType: LiveTvProviderType;
 	enabled: boolean;
+	plexStreamLimit: number;
 
 	// Provider-specific configs (only one will be populated based on providerType)
 	stalkerConfig?: StalkerConfig;
@@ -213,6 +214,7 @@ export interface LiveTvAccountInput {
 	name: string;
 	providerType: LiveTvProviderType;
 	enabled?: boolean;
+	plexStreamLimit?: number;
 
 	// Provider configs
 	stalkerConfig?: StalkerConfig;
@@ -227,6 +229,7 @@ export interface LiveTvAccountInput {
 export interface LiveTvAccountUpdate {
 	name?: string;
 	enabled?: boolean;
+	plexStreamLimit?: number;
 
 	// Provider configs (can update individual fields)
 	stalkerConfig?: Partial<StalkerConfig>;
@@ -679,6 +682,16 @@ export interface EpgLocalizedText {
 	text: string;
 }
 
+/** Source programme metadata; the local EPG row ID identifies an airing only. */
+export interface EpgDvrMetadata {
+	episodeNumbers?: { system?: string; value: string }[];
+	episodeTitles?: EpgLocalizedText[];
+	date?: string;
+	previouslyShown?: { start?: string; channel?: string };
+	premiere?: EpgLocalizedText;
+	new?: true;
+}
+
 /**
  * EPG program stored in database
  */
@@ -701,6 +714,7 @@ export interface EpgProgram {
 	titleI18n?: EpgLocalizedText[] | null;
 	descriptionI18n?: EpgLocalizedText[] | null;
 	categoryI18n?: EpgLocalizedText[] | null;
+	dvrMetadata?: EpgDvrMetadata;
 	startTime: string;
 	endTime: string;
 	duration: number;

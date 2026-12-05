@@ -38,13 +38,13 @@ export function sortActivities(activities: UnifiedActivity[], sort: ActivitySort
 
 		switch (sort.field) {
 			case 'time':
-				comparison = new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime();
+				comparison = new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime();
 				break;
 			case 'media':
 				comparison = a.mediaTitle.localeCompare(b.mediaTitle);
 				break;
 			case 'size':
-				comparison = (b.size || 0) - (a.size || 0);
+				comparison = (a.size || 0) - (b.size || 0);
 				break;
 			case 'status':
 				comparison = a.status.localeCompare(b.status);
@@ -52,10 +52,10 @@ export function sortActivities(activities: UnifiedActivity[], sort: ActivitySort
 		}
 
 		if (comparison === 0) {
-			comparison = new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime();
+			comparison = new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime();
 		}
 
-		return sort.direction === 'asc' ? -comparison : comparison;
+		return sort.direction === 'asc' ? comparison : -comparison;
 	});
 }
 

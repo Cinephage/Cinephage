@@ -21,7 +21,7 @@
 import { resolveChannelNumber } from '#lib/livetv/channel-number.js';
 import type { RequestHandler } from './$types';
 import { channelLineupService } from '#lib/server/livetv/lineup/ChannelLineupService.js';
-import { getBaseUrlAsync } from '#lib/server/streaming/url.js';
+import { getLiveTvExportBaseUrl, liveTvExportUrl } from '#lib/server/livetv/export-urls.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { ChannelLineupItemWithDetails } from '#lib/types/livetv.js';
 
@@ -74,14 +74,7 @@ function buildM3UPlaylist(
 		// Proxy URL - media servers will request this
 		// Append .ts extension so Jellyfin/Emby auto-detect as MPEG-TS format.
 		// Without extension, Jellyfin defaults to -f hls which causes format mismatch errors.
-		let channelUrl = `${baseUrl}/api/livetv/stream/${item.id}.ts`;
-
-		// Embed API key in URL if provided (for media server authentication)
-		if (apiKey) {
-			channelUrl += `?api_key=${encodeURIComponent(apiKey)}`;
-		}
-
-		lines.push(channelUrl);
+		lines.push(liveTvExportUrl(baseUrl, `/api/livetv/stream/${item.id}.ts`, apiKey));
 	}
 
 	return lines.join('\n');
@@ -109,7 +102,7 @@ function sanitizeM3UDisplayName(value: string): string {
 
 export const GET: RequestHandler = async ({ request, url }) => {
 	try {
-		const baseUrl = await getBaseUrlAsync(request);
+		const baseUrl = await getLiveTvExportBaseUrl(request);
 		const categoryId = url.searchParams.get('category');
 
 		// Extract API key from query params (for embedding in channel URLs)

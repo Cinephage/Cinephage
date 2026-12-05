@@ -24,6 +24,7 @@
 		blocklistHistoryItem as blocklistHistoryItemApi
 	} from '#lib/api/downloads.js';
 	import { layoutState, deriveMobileSseStatus } from '#lib/layout.svelte.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import ActivityTable from '#lib/components/activity/ActivityTable.svelte';
 	import ActivityUnmatchedCard from '#lib/components/activity/ActivityUnmatchedCard.svelte';
 	import ActivitySearchesCard from '#lib/components/activity/ActivitySearchesCard.svelte';
@@ -384,7 +385,9 @@
 		try {
 			const queryString = buildActivityApiQueryString(normalizedFilters, tab, {
 				limit,
-				offset
+				offset,
+				sort: sortField,
+				direction: sortDirection
 			});
 			const params = Object.fromEntries(new URLSearchParams(queryString));
 			const payload = (await getActivity(params)) as unknown as {
@@ -440,8 +443,17 @@
 
 	const totalPages = $derived(Math.max(1, Math.ceil(total / ACTIVITY_PAGE_SIZE)));
 
-	// ── Derived sorted view (server handles filtering; client handles sort) ──
+	// ── Derived sorted view ──
+	// The server already sorts (before paginating, see activity-filters.ts) and
+	// fetchActivityData always sends the current sortField/sortDirection, so a
+	// fetched page already arrives in the right order. The Active tab still
+	// resorts client-side on top: its rows get patched in place by SSE updates
+	// (see upsertActivity) between refetches, and a new/changed row needs to
+	// land in the right spot without a round trip. History has no such live
+	// feed, so resorting there would only risk disagreeing with the server's
+	// now-identical algorithm for no benefit.
 	const filteredActivities = $derived.by(() => {
+		if (activityTab !== 'active') return activities;
 		const field = sortField;
 		const direction = sortDirection;
 		return sortActivitiesList(activities, field, direction);
@@ -1350,7 +1362,9 @@
 		});
 	}
 
-	// Handle sort (just update state; $derived filteredActivities recomputes)
+	// Sorting is applied server-side, before pagination (see activity-filters.ts),
+	// so changing it must refetch from page 1 - re-sorting only the rows already
+	// on screen left every other page in its original time order underneath.
 	function handleSort(field: string) {
 		if (sortField === field) {
 			sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
@@ -1358,6 +1372,11 @@
 			sortField = field;
 			sortDirection = 'desc';
 		}
+
+		if (activityTab !== 'active' && activityTab !== 'history') return;
+		void fetchActivityData(filters, activityTab, { offset: 0, silent: true }).catch(() => {
+			toasts.error(m.toast_activity_failedToLoadMore());
+		});
 	}
 
 	function applyQueueStatusLocally(id: string, status: ActivityStatus, statusReason?: string) {
@@ -1483,9 +1502,17 @@
 <!-- pb-14 lets the last row scroll clear of the floating scroll-to-top button -->
 <div class="space-y-5 pb-14">
 	<!-- Header -->
-	<div>
-		<h1 class="text-2xl font-bold">{m.activity_title()}</h1>
-		<p class="mt-1 text-sm text-base-content/70">{m.activity_subtitle()}</p>
+	<div class="flex items-center justify-between">
+		<div>
+			<h1 class="text-2xl font-bold">{m.activity_title()}</h1>
+			<p class="mt-1 text-sm text-base-content/70">{m.activity_subtitle()}</p>
+		</div>
+		<!-- Desktop only: mobile already has a bell inline in its own app-bar
+		     header (see root +layout.svelte). -->
+		<div class="hidden items-center lg:flex">
+			<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+			<NotificationBell />
+		</div>
 	</div>
 
 	<!-- Always visible, above the tabs: Failed and Unmatched are shortcuts

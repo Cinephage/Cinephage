@@ -1,3 +1,5 @@
+/** Provides browser-side clients for the Live TV API. */
+
 import type {
 	StalkerPortalCreate,
 	StalkerPortalUpdate,
@@ -480,13 +482,6 @@ export async function removeFromLineup(itemIds: string[]) {
 
 export async function reorderLineup(itemIds: string[]) {
 	return apiPost('/api/livetv/lineup/reorder', { itemIds });
-}
-
-export async function sortLineupByChannelNumber() {
-	return apiPost<{ success: boolean; total: number; reordered: number }>(
-		'/api/livetv/lineup/sort-by-number',
-		{}
-	);
 }
 
 export async function getLineupBackups(lineupId: string) {

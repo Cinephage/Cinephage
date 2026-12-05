@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 	import { ArrowLeft, Loader2, Film, Tv, Music, Save } from '@lucide/svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -567,6 +568,12 @@
 				{/if}
 				{isEditMode ? m.smartlists_editor_saveChanges() : m.smartlists_editor_createList()}
 			</button>
+			<!-- Desktop only: mobile already has a bell inline in its own
+			     app-bar header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
 		</div>
 	</div>
 
