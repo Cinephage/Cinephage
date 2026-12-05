@@ -48,19 +48,15 @@ const server = (await import('./build/index.js')).server;
 // therefore let any client rotate its rate-limit bucket by inventing a fresh
 // address per login attempt. When the TCP peer is not a trusted proxy, replace
 // the header with the socket address: the proxy chain is only preserved for
-// peers in TRUSTED_PROXY_ADDRESSES (loopback + RFC1918 by default). Setting
+// peers in TRUSTED_PROXY_ADDRESSES (loopback by default; a standalone proxy
 // the variable replaces the default list, which is what a proxy on a public
 // address (or a non-private Docker network) needs.
-const DEFAULT_TRUSTED_PROXY_RANGES = [
-	'127.0.0.0/8',
-	'10.0.0.0/8',
-	'172.16.0.0/12',
-	'192.168.0.0/16',
-	'169.254.0.0/16',
-	'::1/128',
-	'fc00::/7',
-	'fe80::/10'
-];
+// Loopback only. A directly connected LAN client is NOT a proxy: on a
+// self-hosted instance the people signing in often sit on the same RFC1918
+// network, and treating every private peer as a proxy let any of them rotate
+// X-Forwarded-For to dodge the login limiter and nominate their own origin.
+// A reverse proxy on another address must be named in TRUSTED_PROXY_ADDRESSES.
+const DEFAULT_TRUSTED_PROXY_RANGES = ['127.0.0.0/8', '::1/128'];
 
 function normalizeSocketAddress(address) {
 	if (!address) return null;

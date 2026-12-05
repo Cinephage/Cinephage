@@ -17,7 +17,6 @@ import { ac, admin as adminRole, user as userRole } from '#lib/auth/access-contr
 import { isHardReservedUsername, isValidUsernameFormat } from '#lib/auth/username-policy.js';
 import { ensureSoleUserIsAdminRecord, getAdminCount, getUserRoleById } from './admin-bootstrap.js';
 import { isSetupComplete, resetSetupCompleteCache, claimFirstUserBootstrap } from './setup.js';
-import { isLocalNetworkOrigin } from '#lib/server/utils/origin.js';
 import { plexAuth } from './plex-plugin.js';
 import { oidcAuth } from './oidc-plugin.js';
 import { jellyfinAuth } from './jellyfin-plugin.js';
@@ -174,12 +173,14 @@ export const auth = betterAuth({
 			}
 		}
 
-		// Per-request bypass: if the Origin header is explicitly trusted (or is a local
-		// network address), return [origin] as the sole pattern entry so better-auth's
-		// matchesOriginPattern(origin, origin) trivially succeeds without normalization.
+		// Per-request bypass: if the Origin header is explicitly trusted, return
+		// [origin] as the sole pattern entry so better-auth's
+		// matchesOriginPattern(origin, origin) trivially succeeds without
+		// normalization. A merely private/loopback origin is not trusted: that
+		// would accept any page hosted on the LAN as an auth origin.
 		if (request) {
 			const origin = request.headers.get('origin');
-			if (origin && (isLocalNetworkOrigin(origin) || trusted.has(origin))) {
+			if (origin && trusted.has(origin)) {
 				return [origin];
 			}
 		}
@@ -387,21 +388,23 @@ export const auth = betterAuth({
 					return { data };
 				},
 				after: async (updated) => {
-					// Bans must neutralize the account's API keys too: the
-					// admin plugin revokes sessions, but keys would otherwise
-					// keep authenticating (and streaming) for the banned
-					// account. Unbanning re-enables them. Runs post-commit, so
-					// a failed update never strands keys in the wrong state -
-					// and the check is idempotent for unrelated user updates.
+					// Bans and demotions must neutralize the account's API keys too:
+					// the admin plugin revokes sessions, but a key would otherwise
+					// keep authenticating (and streaming) for the account - a
+					// demoted admin's main key still passes the full-access check.
+					// Unbanning (or re-promoting) re-enables them. Runs
+					// post-commit, so a failed update never strands keys in the
+					// wrong state - and the check is idempotent for unrelated
+					// user updates.
 					const userId = typeof updated?.id === 'string' ? updated.id : null;
 					if (userId) {
 						try {
 							const { setManagedApiKeysEnabled } = await import('./api-keys.js');
-							await setManagedApiKeysEnabled(userId, !updated.banned);
+							await setManagedApiKeysEnabled(userId, !updated.banned && updated.role === 'admin');
 						} catch (error) {
 							logger.error(
 								{ err: error, userId, logDomain: 'auth' },
-								'[Auth] Failed to sync API key state with ban status'
+								'[Auth] Failed to sync API key state with account status'
 							);
 						}
 					}

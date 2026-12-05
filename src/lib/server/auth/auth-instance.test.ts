@@ -387,21 +387,23 @@ describe('real Better Auth instance - last-admin guards', () => {
 
 	it('allows demoting an admin while another admin remains', async () => {
 		const headers = await adminSessionHeaders();
-		const created = await harness.withStore(adminCall(), () =>
-			harness.auth.api.createUser({
-				body: {
-					email: 'second-admin@test.local',
-					password: 'second-admin-password',
-					name: 'Second Admin',
-					role: 'admin',
-					data: { username: 'secondadmin' }
-				},
-				headers
-			})
+		const created = await harness.withStore(
+			harness.makeEvent('POST', '/api/auth/admin/create-user').event,
+			() =>
+				harness.auth.api.createUser({
+					body: {
+						email: 'second-admin@test.local',
+						password: 'second-admin-password',
+						name: 'Second Admin',
+						role: 'admin',
+						data: { username: 'secondadmin' }
+					},
+					headers
+				})
 		);
 		expect(created.user?.id).toBeDefined();
 
-		await harness.withStore(adminCall(), () =>
+		await harness.withStore(harness.makeEvent('POST', '/api/auth/admin/set-role').event, () =>
 			harness.auth.api.setRole({
 				body: { userId: userIdByUsername(USERNAME), role: 'user' },
 				headers
@@ -420,7 +422,7 @@ describe('real Better Auth instance - last-admin guards', () => {
 		const headers = new Headers({ cookie: harness.cookieHeader(harness.extractCookies(signIn)) });
 
 		// Promote the original account back; promotion has no last-admin guard.
-		await harness.withStore(adminCall(), () =>
+		await harness.withStore(harness.makeEvent('POST', '/api/auth/admin/set-role').event, () =>
 			harness.auth.api.setRole({
 				body: { userId: userIdByUsername(USERNAME), role: 'admin' },
 				headers
@@ -542,6 +544,76 @@ describe('real Better Auth instance - ban lifecycle', () => {
 		);
 		await new Promise((resolve) => setTimeout(resolve, 50));
 
+		// A viewer never regains a full-access key: the key would bridge into an
+		// owner session and reach the token routes, and the account cannot hold
+		// admin credentials by definition. Only an admin's keys come back.
+		expect(keysFor().every((key) => !key.enabled)).toBe(true);
+		const verifyUnbannedViewer = await harness.auth.api.verifyApiKey({
+			body: { key: created.key, permissions: { default: ['*'] } }
+		});
+		expect(verifyUnbannedViewer.valid).toBe(false);
+	});
+
+	it('role changes drive key state: demotion disables, promotion restores', async () => {
+		const signIn = await harness.authRequest('/sign-in/username', {
+			method: 'POST',
+			body: JSON.stringify({ username: 'secondadmin', password: 'second-admin-password' })
+		});
+		expect(signIn.status).toBe(200);
+		const adminHeaders = new Headers({
+			cookie: harness.cookieHeader(harness.extractCookies(signIn))
+		});
+
+		const created = await harness.withStore(
+			harness.makeEvent('POST', '/api/auth/admin/create-user').event,
+			() =>
+				harness.auth.api.createUser({
+					body: {
+						email: 'key-admin@test.local',
+						password: 'key-admin-password',
+						name: 'Key Admin',
+						role: 'admin',
+						data: { username: 'keyadmin' }
+					},
+					headers: adminHeaders
+				})
+		);
+		const keyAdminId = created.user!.id;
+
+		const { createRecoverableApiKey } = await import('./api-keys.js');
+		await createRecoverableApiKey({
+			userId: keyAdminId,
+			name: 'Key admin main key',
+			metadata: { type: 'main' },
+			permissions: { default: ['*'] }
+		});
+
+		const keysFor = () =>
+			db
+				.select()
+				.from(authApiKeys)
+				.all()
+				.filter((key) => key.referenceId === keyAdminId);
+		const waitForHook = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(keysFor().every((key) => Boolean(key.enabled))).toBe(true);
+
+		await harness.withStore(harness.makeEvent('POST', '/api/auth/admin/set-role').event, () =>
+			harness.auth.api.setRole({
+				body: { userId: keyAdminId, role: 'user' },
+				headers: adminHeaders
+			})
+		);
+		await waitForHook();
+		expect(keysFor().every((key) => !key.enabled)).toBe(true);
+
+		await harness.withStore(harness.makeEvent('POST', '/api/auth/admin/set-role').event, () =>
+			harness.auth.api.setRole({
+				body: { userId: keyAdminId, role: 'admin' },
+				headers: adminHeaders
+			})
+		);
+		await waitForHook();
 		expect(keysFor().every((key) => Boolean(key.enabled))).toBe(true);
 	});
 });
