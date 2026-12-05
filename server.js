@@ -16,6 +16,7 @@
 // In dev Vite handles this automatically; in production we need it explicitly.
 // If no .env file exists (e.g. Docker with env vars passed directly), this is a no-op.
 import 'dotenv/config';
+import { BlockList, isIPv4, isIPv6 } from 'node:net';
 
 // Raise the default request body limit. adapter-node reads BODY_SIZE_LIMIT when
 // its bundle loads, so this must be set BEFORE the dynamic import below (ESM
@@ -39,6 +40,75 @@ const deriveProtocolFromSocket = !process.env.PROTOCOL_HEADER;
 if (deriveProtocolFromSocket) process.env.PROTOCOL_HEADER = SOCKET_PROTOCOL_HEADER;
 
 const server = (await import('./build/index.js')).server;
+
+// Client IP resolution for rate limiting.
+//
+// Better Auth (and adapter-node's getClientAddress) read X-Forwarded-For, and
+// the header is fully client-controlled. A directly exposed instance would
+// therefore let any client rotate its rate-limit bucket by inventing a fresh
+// address per login attempt. When the TCP peer is not a trusted proxy, replace
+// the header with the socket address: the proxy chain is only preserved for
+// peers in TRUSTED_PROXY_ADDRESSES (loopback + RFC1918 by default). Setting
+// the variable replaces the default list, which is what a proxy on a public
+// address (or a non-private Docker network) needs.
+const DEFAULT_TRUSTED_PROXY_RANGES = [
+	'127.0.0.0/8',
+	'10.0.0.0/8',
+	'172.16.0.0/12',
+	'192.168.0.0/16',
+	'169.254.0.0/16',
+	'::1/128',
+	'fc00::/7',
+	'fe80::/10'
+];
+
+function normalizeSocketAddress(address) {
+	if (!address) return null;
+	return address.startsWith('::ffff:') ? address.slice(7) : address;
+}
+
+const configuredProxyRanges = (process.env.TRUSTED_PROXY_ADDRESSES || '')
+	.split(',')
+	.map((part) => part.trim())
+	.filter(Boolean);
+const proxyRanges = configuredProxyRanges.length
+	? configuredProxyRanges
+	: DEFAULT_TRUSTED_PROXY_RANGES;
+
+const trustedProxies = new BlockList();
+for (const entry of proxyRanges) {
+	const [rawAddress, rawPrefix] = entry.split('/');
+	const address = normalizeSocketAddress(rawAddress);
+	if (!address) continue;
+	const family = isIPv6(address) ? 'ipv6' : 'ipv4';
+	if (family === 'ipv4' && !isIPv4(address)) continue;
+	const maxPrefix = family === 'ipv6' ? 128 : 32;
+	const prefix = rawPrefix === undefined ? maxPrefix : Number(rawPrefix);
+	if (!Number.isInteger(prefix) || prefix < 0 || prefix > maxPrefix) continue;
+	trustedProxies.addSubnet(address, prefix, family);
+}
+
+function isTrustedProxyPeer(address) {
+	const ip = normalizeSocketAddress(address);
+	if (!ip) return true;
+	if (isIPv4(ip)) return trustedProxies.check(ip, 'ipv4');
+	if (isIPv6(ip)) return trustedProxies.check(ip, 'ipv6');
+	// An unparseable peer (unix socket, unexpected address family) keeps the
+	// existing header rather than replacing it with nothing.
+	return true;
+}
+
+server.prependListener('request', (req) => {
+	const socketIp = normalizeSocketAddress(req.socket?.remoteAddress);
+	if (!socketIp || isTrustedProxyPeer(socketIp)) return;
+	// A direct client is not a proxy: none of these headers may be honoured.
+	// X-Forwarded-For becomes the socket address (per-client rate limiting);
+	// the host/proto pair is dropped so a direct client cannot nominate its own
+	// origin for Better Auth's origin check or fake the TLS scheme.
+	req.headers['x-forwarded-for'] = socketIp;
+	delete req.headers['x-forwarded-host'];
+	delete req.headers['x-forwarded-proto'];
+});
 
 if (deriveProtocolFromSocket) {
 	// Runs ahead of adapter-node's own request listener, so the header is in place
