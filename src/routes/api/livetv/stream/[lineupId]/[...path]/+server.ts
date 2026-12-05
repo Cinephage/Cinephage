@@ -663,6 +663,25 @@ export const HEAD: RequestHandler = async ({ params, url, request }) => {
 	}
 
 	const lineupId = params.lineupId;
+	// Same binding as GET: a HEAD must not turn the route into an internal
+	// DNS/port oracle (the SSRF rejection echoes the resolved address).
+	const headHost = (() => {
+		try {
+			return new URL(segmentUrl).hostname.toLowerCase();
+		} catch {
+			return null;
+		}
+	})();
+	if (!headHost || !getStreamUrlCache().isHostAllowed(lineupId, headHost)) {
+		logger.warn(
+			{ lineupId, host: headHost },
+			'[LiveTV Segment] HEAD rejected URL for a host this lineup does not stream from'
+		);
+		return new Response(
+			JSON.stringify({ error: 'URL not allowed for this lineup', reason: 'unbound-host' }),
+			{ status: 403, headers: { 'Content-Type': 'application/json' } }
+		);
+	}
 	const safetyCheck = await resolveAndValidateUrl(segmentUrl);
 	if (!safetyCheck.safe) {
 		return new Response(JSON.stringify({ error: 'URL blocked', reason: safetyCheck.reason }), {
