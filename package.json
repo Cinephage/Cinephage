@@ -105,7 +105,7 @@
 		"guessit-js": "^5.0.0",
 		"iconv-lite": "^0.7.3",
 		"js-yaml": "^5.5.0",
-		"minimatch": "^11.0.9",
+		"minimatch": "^11.0.10",
 		"music-metadata": "^13.0.0",
 		"openid-client": "6.9.1",
 		"parse-torrent": "^11.0.24",
