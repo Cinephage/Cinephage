@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import { browser } from '$app/env';
+	import { onMount } from 'svelte';
 	import {
 		User,
 		Lock,
@@ -31,6 +32,7 @@
 	import { getRequestCounts, type RequestCountResponse } from '#lib/api/requests.js';
 	import QuotaSummary from '#lib/components/requests/QuotaSummary.svelte';
 	import { goto, refreshAll } from '$app/navigation';
+	import { AUTH_BASE_PATH } from '#lib/auth/config.js';
 	import { formatDisplayDate } from '#lib/utils/format.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { LanguageSelector, ThemeSelector, UserAvatar } from '#lib/components/ui/index.js';
@@ -292,6 +294,54 @@
 	let plexAvailable = $state(false);
 	let plexLinking = $state(false);
 	const hasPlexLink = $derived(mediaLinks.some((link) => link.serverType === 'plex'));
+
+	// =====================
+	// Single sign-on link
+	// =====================
+	let ssoUnlinking = $state(false);
+
+	// The callback redirects back here with ?oidc=linked or ?oidc_error=<code>.
+	// Show the result once, then drop the query with a real (non-shallow)
+	// navigation so the page data no longer carries it.
+	onMount(() => {
+		if (!data.ssoResult && !data.ssoError) return;
+		if (data.ssoResult === 'linked') {
+			toasts.success(m.profile_ssoLinked());
+		} else if (data.ssoError) {
+			toasts.error(ssoLinkErrorMessage(data.ssoError));
+		}
+		void goto('/profile', { replace: true, reset: false });
+	});
+
+	function ssoLinkErrorMessage(code: string): string {
+		switch (code) {
+			case 'no-access':
+				return m.login_oidcNoAccess();
+			case 'linked-elsewhere':
+				return m.profile_ssoLinkedElsewhere();
+			case 'already-linked':
+				return m.profile_ssoAlreadyLinked();
+			case 'denied':
+				return m.login_oidcDenied();
+			case 'expired':
+				return m.login_oidcExpired();
+			default:
+				return m.profile_ssoLinkFailed();
+		}
+	}
+
+	async function unlinkSso() {
+		ssoUnlinking = true;
+		try {
+			await apiPost(`${AUTH_BASE_PATH}/oidc/unlink`, {});
+			toasts.success(m.profile_ssoUnlinked());
+			await refreshAll();
+		} catch {
+			toasts.error(m.profile_ssoUnlinkFailed());
+		} finally {
+			ssoUnlinking = false;
+		}
+	}
 
 	async function refreshMediaLinks() {
 		if (!browser) return;
@@ -745,6 +795,46 @@
 			</div>
 		{/if}
 	</SettingsSection>
+
+	<!-- Single sign-on -->
+	{#if data.sso}
+		<SettingsSection
+			title={m.profile_ssoTitle()}
+			description={data.sso.buttonLabel
+				? m.profile_ssoDescription({ provider: data.sso.buttonLabel })
+				: undefined}
+		>
+			<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+				{#if data.sso.linked}
+					<p class="flex items-center gap-2 text-sm">
+						<Check class="h-4 w-4 text-success" />
+						{m.profile_ssoLinkedState()}
+					</p>
+					<button
+						class="btn btn-ghost text-error btn-xs"
+						disabled={ssoUnlinking || !data.hasPassword}
+						title={!data.hasPassword ? m.profile_ssoUnlinkNeedsPassword() : undefined}
+						onclick={unlinkSso}
+					>
+						<Unlink class="h-3.5 w-3.5" />
+						{m.link_unlinkAction()}
+					</button>
+				{:else}
+					<p class="text-sm text-base-content/60">{m.profile_ssoNotLinked()}</p>
+					{#if data.sso.available}
+						<a
+							class="btn btn-outline btn-sm"
+							href="{AUTH_BASE_PATH}/oidc/authorize?mode=link"
+							data-sveltekit-reload
+						>
+							<KeyRound class="h-4 w-4" />
+							{m.profile_ssoLinkAction()}
+						</a>
+					{/if}
+				{/if}
+			</div>
+		</SettingsSection>
+	{/if}
 
 	<!-- Password -->
 	<SettingsSection
