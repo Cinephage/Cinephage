@@ -23,7 +23,11 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { plexPinService } from '#lib/server/identity/providers/plexPins.js';
 import { fetchPlexAccount } from '#lib/server/identity/providers/plexTv.js';
 import { mediaServerLinkService } from '#lib/server/mediaServerLink/MediaServerLinkService.js';
-import { createProvisionedUser, issueSession } from '#lib/server/identity/provision.js';
+import {
+	createProvisionedUser,
+	issueSession,
+	linkIdentity
+} from '#lib/server/identity/provision.js';
 import { PendingCapacityError } from '#lib/server/identity/pending.js';
 import { IDENTITY_ERROR_CODES } from '#lib/server/identity/types.js';
 import { resolvePlexSignIn } from './plexSignIn.js';
@@ -117,6 +121,9 @@ export const plexAuth = () =>
 					switch (decision.outcome) {
 						case 'existing':
 							userId = decision.userId;
+							// A Plex account linked before identity rows existed is adopted
+							// here, so every later sign-in goes through one identity store.
+							await linkIdentity(userId, 'plex', account.id);
 							break;
 						case 'provision': {
 							userId = await createProvisionedUser(
