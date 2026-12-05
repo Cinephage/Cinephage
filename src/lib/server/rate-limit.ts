@@ -146,9 +146,17 @@ function isPrivateIp(ip: string): boolean {
  * the direct connection comes from a private IP (indicating a reverse proxy)
  */
 function getRateLimitKey(event: RequestEvent, prefix: string): string {
+	// Signed-in traffic is keyed by account, not by address + user agent. The
+	// user agent is client-controlled, so folding it into the key let a script
+	// mint a fresh bucket per request; the account cannot be rotated without
+	// signing in again (and sign-in is limited by Better Auth).
+	const userId = event.locals.user?.id;
+	if (userId) {
+		return `${prefix}:user:${userId}`;
+	}
+
 	const forwardedFor = event.request.headers.get('x-forwarded-for');
 	const clientAddress = event.getClientAddress();
-	const userAgent = event.request.headers.get('user-agent') || 'unknown';
 
 	let ip: string;
 
@@ -172,9 +180,10 @@ function getRateLimitKey(event: RequestEvent, prefix: string): string {
 		ip = clientAddress;
 	}
 
-	// Simple hash of IP + user agent prefix
-	const hash = `${prefix}:${ip}:${userAgent.slice(0, 50)}`;
-	return hash;
+	// Anonymous traffic is keyed by address only. Rotating the user agent must
+	// not buy a new bucket; a shared NAT still gets one budget, which is what
+	// the anonymous ceiling (100 per 15 minutes) is sized for.
+	return `${prefix}:${ip}`;
 }
 
 /**

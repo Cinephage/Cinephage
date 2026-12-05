@@ -22,10 +22,13 @@ export const POST: RequestHandler = async (event) => {
 	try {
 		const results = await ensureDefaultApiKeysForUser(user.id, request.headers);
 
-		return Response.json({
-			success: true,
-			data: results
-		});
+		return Response.json(
+			{
+				success: true,
+				data: results
+			},
+			{ headers: { 'Cache-Control': 'no-store' } }
+		);
 	} catch (error) {
 		logger.error({ err: error, component: 'SystemApiKeysApi' }, 'Error creating API keys');
 		return Response.json({ error: 'Failed to create API keys' }, { status: 500 });
@@ -43,10 +46,13 @@ export const GET: RequestHandler = async (event) => {
 	try {
 		const apiKeysResult = await getManagedApiKeysForRequest(request.headers);
 
-		return Response.json({
-			success: true,
-			data: [apiKeysResult.mainApiKey, apiKeysResult.streamingApiKey].filter(Boolean)
-		});
+		return Response.json(
+			{
+				success: true,
+				data: [apiKeysResult.mainApiKey, apiKeysResult.streamingApiKey].filter(Boolean)
+			},
+			{ headers: { 'Cache-Control': 'no-store' } }
+		);
 	} catch (error) {
 		logger.error({ err: error, component: 'SystemApiKeysApi' }, 'Error listing API keys');
 		return Response.json({ error: 'Failed to list API keys' }, { status: 500 });

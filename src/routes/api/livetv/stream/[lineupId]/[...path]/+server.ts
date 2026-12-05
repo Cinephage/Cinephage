@@ -435,9 +435,12 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 	// what this lineup item legitimately streams. Without this, any holder of
 	// a streaming key - a credential designed to sit in .m3u/.strm files -
 	// could use this route as a general-purpose outbound proxy.
+	// `host` (not `hostname`) so a non-default port is part of the binding: a
+	// provider host that also runs an unrelated service on another port is not
+	// the same upstream.
 	const requestedHost = (() => {
 		try {
-			return new URL(decodedUrl).hostname.toLowerCase();
+			return new URL(decodedUrl).host.toLowerCase();
 		} catch {
 			return null;
 		}
@@ -587,7 +590,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 				// the binding check would reject every segment the playlist points at.
 				for (const match of playlist.matchAll(/^\s*(https?:\/\/[^\s#]+)\s*$/gm)) {
 					try {
-						urlCache.allowHost(lineupId, new URL(match[1]).hostname);
+						urlCache.allowHost(lineupId, new URL(match[1]).host.toLowerCase());
 					} catch {
 						// Malformed line - rewriteHlsPlaylistUrls already ignored it.
 					}
@@ -667,7 +670,7 @@ export const HEAD: RequestHandler = async ({ params, url, request }) => {
 	// DNS/port oracle (the SSRF rejection echoes the resolved address).
 	const headHost = (() => {
 		try {
-			return new URL(segmentUrl).hostname.toLowerCase();
+			return new URL(segmentUrl).host.toLowerCase();
 		} catch {
 			return null;
 		}
