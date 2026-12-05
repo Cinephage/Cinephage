@@ -1,3 +1,5 @@
+/** Exports and restores portable application configuration and its credentials. */
+
 import type { AnySQLiteColumn, AnySQLiteTable, SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { getTableColumns } from 'drizzle-orm';
 
@@ -20,7 +22,13 @@ import {
 	encryptRecordSecrets,
 	findSecretFieldSpecByAlias
 } from '#lib/server/crypto/secretFields.js';
-import { db } from '#lib/server/db/index.js';
+import { db, sqlite } from '#lib/server/db/index.js';
+import { assignLineupNumbers, isLineupChannelNumber } from '#lib/livetv/channel-number.js';
+import {
+	parkLineupNumbers,
+	sortLineupPositions,
+	type LineupStatementRunner
+} from '#lib/server/livetv/lineup/lineup-numbers.js';
 import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
 import { getCookieStore } from '#lib/server/indexers/auth/CookieStore.js';
 import {
@@ -617,6 +625,52 @@ function deserializeRestoredRow(
 	return converted;
 }
 
+function prepareLineupRestore(
+	tx: LineupStatementRunner,
+	rows: Record<string, unknown>[]
+): Record<string, unknown>[] {
+	const restoredById = new Map<
+		string,
+		{ id: string; row: Record<string, unknown>; position: number; providerNumber?: string | null }
+	>();
+	const getProvider = sqlite.prepare<[string], { number: string | null }>(
+		'SELECT number FROM livetv_channels WHERE id = ?'
+	);
+	for (const [index, row] of rows.entries()) {
+		if (typeof row.id !== 'string' || typeof row.channelId !== 'string') {
+			throw new ValidationError('Backup contains a lineup item without a channel or lineup ID');
+		}
+		restoredById.set(row.id, {
+			id: row.id,
+			row,
+			position: isLineupChannelNumber(row.position) ? row.position : index + 1,
+			providerNumber: getProvider.get(row.channelId)?.number
+		});
+	}
+
+	const restored = [...restoredById.values()].sort(
+		(a, b) => a.position - b.position || (a.id < b.id ? -1 : 1)
+	);
+	const existing = db
+		.select({ id: channelLineupItems.id, number: channelLineupItems.channelNumber })
+		.from(channelLineupItems)
+		.all();
+	const numbers = assignLineupNumbers(
+		restored.map((item) => ({ ...item, channelNumber: item.row.channelNumber })),
+		existing.filter((item) => !restoredById.has(item.id)).map((item) => item.number)
+	);
+	parkLineupNumbers(
+		tx,
+		existing.filter((item) => restoredById.has(item.id)).map((item) => item.id),
+		[...existing.map((item) => item.number), ...numbers]
+	);
+	return restored.map(({ row, position }, index) => ({
+		...row,
+		position,
+		channelNumber: numbers[index]
+	}));
+}
+
 function restoreExistingSensitiveValues<T>(incoming: T, existing: unknown, fieldName?: string): T {
 	if (fieldName && isSensitiveField(fieldName) && incoming === null) {
 		return existing as T;
@@ -1009,19 +1063,25 @@ export class ConfigurationBackupService {
 			restoredTables.push(config.name);
 		}
 
-		db.transaction((tx) => {
-			for (const preparedTable of preparedTables) {
-				for (const restoredRow of preparedTable.rows) {
-					tx.insert(preparedTable.config.table)
-						.values(restoredRow as never)
-						.onConflictDoUpdate({
-							target: preparedTable.config.conflictTarget,
-							set: restoredRow as never
-						})
-						.run();
+		db.transaction(
+			(tx) => {
+				for (const preparedTable of preparedTables) {
+					const isLineup = preparedTable.config.name === 'channelLineupItems';
+					const rows = isLineup ? prepareLineupRestore(tx, preparedTable.rows) : preparedTable.rows;
+					for (const restoredRow of rows) {
+						tx.insert(preparedTable.config.table)
+							.values(restoredRow as never)
+							.onConflictDoUpdate({
+								target: preparedTable.config.conflictTarget,
+								set: restoredRow as never
+							})
+							.run();
+					}
+					if (isLineup) sortLineupPositions(tx);
 				}
-			}
-		});
+			},
+			{ behavior: 'immediate' }
+		);
 
 		if (restoredTables.includes('namingSettings')) {
 			// Rows were written directly to the DB, bypassing NamingSettingsService.

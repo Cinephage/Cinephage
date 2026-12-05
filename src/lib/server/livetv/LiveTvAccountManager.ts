@@ -16,6 +16,12 @@ import { probeStalkerEndpoint } from './stalker/StalkerPortalClient';
 import { normalizeTmdbLanguage } from '#lib/server/languages/normalize.js';
 import { liveTvEvents } from './LiveTvEvents';
 import { decryptLivetvConfig, encryptLivetvConfig } from './configCrypto';
+import {
+	DEFAULT_PLEX_STREAM_LIMIT,
+	getPlexStreamLimit,
+	removePlexStreamLimit,
+	savePlexStreamLimit
+} from './stream-limits.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import { ExternalServiceError } from '#lib/errors/index.js';
 import type {
@@ -64,6 +70,7 @@ export function recordToAccount(record: LivetvAccountRecord): LiveTvAccount {
 		name: record.name,
 		providerType: record.providerType as LiveTvProviderType,
 		enabled: record.enabled ?? true,
+		plexStreamLimit: getPlexStreamLimit(record.id, record.playbackLimit ?? null),
 		// Provider configs (credential fields are enveloped at rest; decrypted
 		// here for the API/service layer)
 		stalkerConfig: record.stalkerConfig
@@ -369,6 +376,7 @@ export class LiveTvAccountManager implements BackgroundService {
 				name: input.name,
 				providerType: input.providerType,
 				enabled: input.enabled ?? true,
+				plexStreamLimit: input.plexStreamLimit ?? DEFAULT_PLEX_STREAM_LIMIT,
 				stalkerConfig,
 				xstreamConfig,
 				m3uConfig,
@@ -448,6 +456,10 @@ export class LiveTvAccountManager implements BackgroundService {
 		}
 
 		const [record] = await db.insert(livetvAccounts).values(insertData).returning();
+		savePlexStreamLimit(
+			accountId,
+			input.plexStreamLimit ?? insertData.playbackLimit ?? DEFAULT_PLEX_STREAM_LIMIT
+		);
 
 		logger.info(
 			{
@@ -561,6 +573,9 @@ export class LiveTvAccountManager implements BackgroundService {
 		if (!record) {
 			return null;
 		}
+		if (updates.plexStreamLimit !== undefined) {
+			savePlexStreamLimit(id, updates.plexStreamLimit);
+		}
 
 		if (purgeAccountEpgData) {
 			// Defer large deletes to background so update/save response remains fast.
@@ -580,6 +595,7 @@ export class LiveTvAccountManager implements BackgroundService {
 		const deleted = (result.changes ?? 0) > 0;
 
 		if (deleted) {
+			removePlexStreamLimit(id);
 			logger.info({ id }, 'Deleted account');
 			liveTvEvents.emitAccountDeleted(id);
 		}

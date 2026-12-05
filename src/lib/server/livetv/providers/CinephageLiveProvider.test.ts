@@ -48,6 +48,7 @@ function makeAccount(): LiveTvAccount {
 		name: 'Cinephage Live',
 		providerType: 'cinephage-live',
 		enabled: true,
+		plexStreamLimit: 2,
 		playbackLimit: null,
 		channelCount: null,
 		categoryCount: null,

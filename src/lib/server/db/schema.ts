@@ -1,3 +1,5 @@
+/** Defines the application's SQLite tables and relations for Drizzle. */
+
 import {
 	blob,
 	integer,
@@ -15,7 +17,7 @@ import type { NewznabCategory } from '#lib/server/indexers/newznab/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
 import type { SwarmHealth } from '#lib/types/queue.js';
 import type { AudioPreference, SubtitleRequirement } from '#lib/shared/language-profile.js';
-import type { EpgLocalizedText } from '#lib/types/livetv.js';
+import type { EpgDvrMetadata, EpgLocalizedText } from '#lib/types/livetv.js';
 
 // ============================================================================
 // Better Auth Tables
@@ -3879,8 +3881,8 @@ export const channelLineupItems = sqliteTable(
 			.references(() => livetvChannels.id, { onDelete: 'cascade' }),
 		// Position in the lineup (1-based, for drag-to-reorder)
 		position: integer('position').notNull(),
-		// Custom channel number for EPG/remote control
-		channelNumber: integer('channel_number'),
+		// Assigned lineup number, independent of future provider updates
+		channelNumber: integer('channel_number').notNull(),
 		// User customizations (override cached values when set)
 		customName: text('custom_name'),
 		customLogo: text('custom_logo'),
@@ -3898,6 +3900,7 @@ export const channelLineupItems = sqliteTable(
 	},
 	(table) => [
 		uniqueIndex('idx_lineup_account_channel').on(table.accountId, table.channelId),
+		uniqueIndex('idx_lineup_channel_number').on(table.channelNumber),
 		index('idx_lineup_position').on(table.position),
 		index('idx_lineup_account').on(table.accountId),
 		index('idx_lineup_category').on(table.categoryId)
@@ -3987,6 +3990,7 @@ export const epgPrograms = sqliteTable(
 		titleI18n: text('title_i18n', { mode: 'json' }).$type<EpgLocalizedText[]>(),
 		descriptionI18n: text('description_i18n', { mode: 'json' }).$type<EpgLocalizedText[]>(),
 		categoryI18n: text('category_i18n', { mode: 'json' }).$type<EpgLocalizedText[]>(),
+		dvrMetadata: text('dvr_metadata', { mode: 'json' }).$type<EpgDvrMetadata>(),
 		director: text('director'),
 		actor: text('actor'),
 		// Timing (ISO 8601 strings)
