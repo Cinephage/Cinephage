@@ -241,7 +241,7 @@ describe('Sign in with OpenID Connect (real Better Auth instance)', () => {
 
 	it('is unavailable until setup is complete and SSO is configured', async () => {
 		const before = await ssoRoundTrip(ALICE);
-		expect(before.location).toBe('/login?oidc_error=unavailable');
+		expect(before.location).toBe('/login?oidc_error=IDENTITY_UNAVAILABLE');
 
 		const signUp = await harness.authRequest('/sign-up/email', {
 			method: 'POST',
@@ -257,7 +257,7 @@ describe('Sign in with OpenID Connect (real Better Auth instance)', () => {
 
 		// Configured but switched off: still unavailable.
 		await configure({ enabled: false });
-		expect((await ssoRoundTrip(ALICE)).location).toBe('/login?oidc_error=unavailable');
+		expect((await ssoRoundTrip(ALICE)).location).toBe('/login?oidc_error=IDENTITY_UNAVAILABLE');
 
 		await configure();
 	});
@@ -278,13 +278,13 @@ describe('Sign in with OpenID Connect (real Better Auth instance)', () => {
 
 	it('treats a callback without the flow cookie as expired', async () => {
 		const response = await get('/oidc/callback?code=x&state=y');
-		expect(response.headers.get('location')).toBe('/login?oidc_error=expired');
+		expect(response.headers.get('location')).toBe('/login?oidc_error=IDENTITY_EXPIRED');
 	});
 
 	it('tells a refusal at the provider apart from a provider error', async () => {
 		for (const [error, expected] of [
-			['access_denied', 'denied'],
-			['invalid_request', 'provider']
+			['access_denied', 'IDENTITY_DENIED'],
+			['invalid_request', 'IDENTITY_PROVIDER_ERROR']
 		]) {
 			const authorize = await get('/oidc/authorize');
 			const jar = harness.extractCookies(authorize);
@@ -296,20 +296,20 @@ describe('Sign in with OpenID Connect (real Better Auth instance)', () => {
 
 	it('rejects a callback whose state does not match', async () => {
 		const result = await ssoRoundTrip(ALICE, { tamperState: true });
-		expect(result.location).toBe('/login?oidc_error=provider');
+		expect(result.location).toBe('/login?oidc_error=IDENTITY_PROVIDER_ERROR');
 		expect(hasSessionCookie(result.jar)).toBe(false);
 	});
 
 	it('refuses an unknown user while new-user sign-in is off', async () => {
 		const result = await ssoRoundTrip(ALICE);
-		expect(result.location).toBe('/login?oidc_error=not-linked');
+		expect(result.location).toBe('/login?oidc_error=IDENTITY_NOT_LINKED');
 		expect(userRow('alice')).toBeUndefined();
 	});
 
 	it('refuses someone in no mapped group', async () => {
 		await configure({ newUserSignIn: true });
 		const result = await ssoRoundTrip({ ...ALICE, groups: ['everyone'] });
-		expect(result.location).toBe('/login?oidc_error=no-access');
+		expect(result.location).toBe('/login?oidc_error=IDENTITY_NO_ACCESS');
 		expect(userRow('alice')).toBeUndefined();
 	});
 
@@ -321,7 +321,7 @@ describe('Sign in with OpenID Connect (real Better Auth instance)', () => {
 			email_verified: true,
 			groups: ['admin']
 		});
-		expect(result.location).toBe('/login?oidc_error=link-required');
+		expect(result.location).toBe('/login?oidc_error=IDENTITY_LINK_REQUIRED');
 		expect(oidcAccounts(userRow('admin')!.id)).toHaveLength(0);
 	});
 
@@ -373,7 +373,7 @@ describe('Sign in with OpenID Connect (real Better Auth instance)', () => {
 
 	it('refuses a linked account once it leaves every allowed group, without deleting it', async () => {
 		const result = await ssoRoundTrip({ ...ALICE, groups: [] });
-		expect(result.location).toBe('/login?oidc_error=no-access');
+		expect(result.location).toBe('/login?oidc_error=IDENTITY_NO_ACCESS');
 		expect(userRow('alice')).toBeDefined();
 	});
 
@@ -390,7 +390,7 @@ describe('Sign in with OpenID Connect (real Better Auth instance)', () => {
 
 		// The same provider account can't be linked to a second user.
 		const elsewhere = await ssoRoundTrip(ALICE, { jar: adminJar, mode: 'link' });
-		expect(elsewhere.location).toBe('/profile?oidc_error=linked-elsewhere');
+		expect(elsewhere.location).toBe('/profile?oidc_error=IDENTITY_LINKED_ELSEWHERE');
 
 		// Now SSO signs straight in as the local admin.
 		const signIn = await ssoRoundTrip(ADMIN_SSO);
@@ -423,7 +423,7 @@ describe('Sign in with OpenID Connect (real Better Auth instance)', () => {
 		// Raw SQL: the auth tables store booleans as integers.
 		sqlite.prepare(`UPDATE "user" SET banned = 1 WHERE username = ?`).run('alice');
 		const result = await ssoRoundTrip(ALICE);
-		expect(result.location).toBe('/login?oidc_error=banned');
+		expect(result.location).toBe('/login?oidc_error=IDENTITY_BANNED');
 		expect(hasSessionCookie(result.jar)).toBe(false);
 		sqlite.prepare(`UPDATE "user" SET banned = 0 WHERE username = ?`).run('alice');
 	});

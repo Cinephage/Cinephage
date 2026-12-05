@@ -14,12 +14,13 @@
  *
  * Failures never render a JSON error page: the callback redirects back to
  * /login?oidc_error=<code> (or /profile?oidc_error=<code>) for the UI to show.
+ * The codes are the shared IDENTITY_* set (identity/types.ts), the same ones
+ * the Plex flow returns as JSON.
  */
 
 import { z } from 'zod';
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthEndpoint, getSessionFromCtx } from 'better-auth/api';
-import { setSessionCookie } from 'better-auth/cookies';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getAdminCount } from './admin-bootstrap.js';
 import { getOidcConfig, isOidcUsable } from './oidc-config.js';
@@ -38,7 +39,14 @@ import {
 	type OidcIdentity,
 	type OidcRole
 } from './oidcSignIn.js';
-import { runTrustedProvisioning } from './provisioning.js';
+import {
+	createProvisionedUser,
+	issueSession,
+	linkIdentity,
+	listIdentityProvidersForUser,
+	unlinkIdentity
+} from '#lib/server/identity/index.js';
+import { IDENTITY_ERROR_CODES } from '#lib/server/identity/types.js';
 import { isSetupComplete } from './setup.js';
 
 const logger = createChildLogger({ module: 'OidcSignIn', logDomain: 'auth' });
@@ -48,17 +56,17 @@ const FLOW_MAX_AGE_SECONDS = 600;
 
 /** Values of the `oidc_error` query parameter the login/profile pages understand. */
 export const OIDC_SIGN_IN_ERRORS = {
-	unavailable: 'unavailable',
-	expired: 'expired',
-	provider: 'provider',
-	denied: 'denied',
-	noAccess: 'no-access',
-	notLinked: 'not-linked',
-	linkRequired: 'link-required',
-	accountUnavailable: 'account-unavailable',
-	banned: 'banned',
-	alreadyLinked: 'already-linked',
-	linkedElsewhere: 'linked-elsewhere'
+	unavailable: IDENTITY_ERROR_CODES.unavailable,
+	expired: IDENTITY_ERROR_CODES.expired,
+	provider: IDENTITY_ERROR_CODES.provider,
+	denied: IDENTITY_ERROR_CODES.denied,
+	noAccess: IDENTITY_ERROR_CODES.noAccess,
+	notLinked: IDENTITY_ERROR_CODES.notLinked,
+	linkRequired: IDENTITY_ERROR_CODES.linkRequired,
+	accountUnavailable: IDENTITY_ERROR_CODES.accountUnavailable,
+	banned: IDENTITY_ERROR_CODES.banned,
+	alreadyLinked: IDENTITY_ERROR_CODES.alreadyLinked,
+	linkedElsewhere: IDENTITY_ERROR_CODES.linkedElsewhere
 } as const;
 type OidcErrorCode = (typeof OIDC_SIGN_IN_ERRORS)[keyof typeof OIDC_SIGN_IN_ERRORS];
 
@@ -231,15 +239,11 @@ export const oidcAuth = () =>
 							throw fail(OIDC_SIGN_IN_ERRORS.linkedElsewhere);
 						}
 						if (!owner) {
-							const accounts = await ctx.context.internalAdapter.findAccounts(session.user.id);
-							if (accounts.some((row) => row.providerId === OIDC_PROVIDER_ID)) {
+							const providers = await listIdentityProvidersForUser(session.user.id);
+							if (providers.includes(OIDC_PROVIDER_ID)) {
 								throw fail(OIDC_SIGN_IN_ERRORS.alreadyLinked);
 							}
-							await ctx.context.internalAdapter.createAccount({
-								userId: session.user.id,
-								providerId: OIDC_PROVIDER_ID,
-								accountId: identity.sub
-							});
+							await linkIdentity(session.user.id, OIDC_PROVIDER_ID, identity.sub);
 							logger.info({ userId: session.user.id }, '[OidcSignIn] Linked account');
 						}
 						throw ctx.redirect('/profile?oidc=linked');
@@ -256,27 +260,23 @@ export const oidcAuth = () =>
 						case 'provision': {
 							role = decision.role;
 							try {
-								userId = await runTrustedProvisioning('oidc', async () => {
-									const created = await ctx.context.internalAdapter.createUser(
-										{
-											email: decision.email,
-											name: decision.username,
-											username: decision.username,
-											displayUsername: decision.username,
-											role: decision.role,
-											image: identity.picture
-										},
-										{ method: OIDC_PROVIDER_ID }
-									);
-									// No credential account: an SSO-provisioned account has
-									// no local password. An admin password reset creates one.
-									await ctx.context.internalAdapter.createAccount({
-										userId: created.id,
+								userId = await createProvisionedUser(
+									ctx,
+									{
 										providerId: OIDC_PROVIDER_ID,
-										accountId: identity.sub
-									});
-									return created.id;
-								});
+										subject: identity.sub,
+										username: decision.username,
+										email: decision.email,
+										role: decision.role,
+										avatarUrl: identity.picture
+									},
+									{
+										outcome: 'provision',
+										username: decision.username,
+										email: decision.email,
+										role: decision.role
+									}
+								);
 							} catch (error) {
 								// e.g. the username policy hook or a unique-email race.
 								logger.warn({ err: error }, '[OidcSignIn] Account creation failed');
@@ -332,15 +332,12 @@ export const oidcAuth = () =>
 
 					// The admin plugin's session.create.before hook refuses banned
 					// accounts here, same as password sign-in.
-					const dontRememberMe = !flow.rememberMe;
-					let session;
 					try {
-						session = await ctx.context.internalAdapter.createSession(user.id, dontRememberMe);
+						await issueSession(ctx, user.id, flow.rememberMe);
 					} catch (error) {
 						if (error instanceof APIError) throw fail(OIDC_SIGN_IN_ERRORS.banned);
 						throw error;
 					}
-					await setSessionCookie(ctx, { session, user }, dontRememberMe);
 
 					logger.info({ userId: user.id }, '[OidcSignIn] Signed in');
 					throw ctx.redirect('/');
@@ -351,18 +348,19 @@ export const oidcAuth = () =>
 				const session = await getSessionFromCtx(ctx);
 				if (!session) throw new APIError('UNAUTHORIZED');
 
-				const accounts = await ctx.context.internalAdapter.findAccounts(session.user.id);
-				const link = accounts.find((row) => row.providerId === OIDC_PROVIDER_ID);
-				if (!link) return ctx.json({ status: 'unlinked' });
+				const providers = await listIdentityProvidersForUser(session.user.id);
+				if (!providers.includes(OIDC_PROVIDER_ID)) {
+					return ctx.json({ status: 'unlinked' });
+				}
 
 				// Never strand an account with no way back in.
-				if (!accounts.some((row) => row.providerId === 'credential')) {
+				if (!providers.includes('credential')) {
 					throw new APIError('CONFLICT', {
-						code: 'OIDC_LAST_SIGN_IN_METHOD',
+						code: IDENTITY_ERROR_CODES.lastSignInMethod,
 						message: 'Set a password before unlinking single sign-on.'
 					});
 				}
-				await ctx.context.internalAdapter.deleteAccount(link.id);
+				await unlinkIdentity(session.user.id, OIDC_PROVIDER_ID);
 				logger.info({ userId: session.user.id }, '[OidcSignIn] Unlinked account');
 				return ctx.json({ status: 'unlinked' });
 			})

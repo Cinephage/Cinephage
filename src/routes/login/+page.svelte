@@ -18,36 +18,59 @@
 	let rememberMe = $state(false);
 	let isLoading = $state(false);
 	// The callback's ?oidc_error is read once, on arrival.
-	let error = $state(untrack(() => oidcErrorMessage(data.oidcError)));
+	let error = $state(untrack(() => signInErrorMessage(data.oidcError, 'oidc')));
 	let showPassword = $state(false);
 	let plexLoading = $state(false);
+	let jellyfin = $state<{
+		handle: string;
+		code: string;
+		serverName: string;
+		serverHost: string;
+	} | null>(null);
+	let jellyfinLoading = $state(false);
+	let jellyfinPolling = $state(false);
 
 	const oidcHref = $derived(
 		`${AUTH_BASE_PATH}/oidc/authorize?rememberMe=${rememberMe ? '1' : '0'}`
 	);
 
-	/** `?oidc_error=<code>` set by the single sign-on callback. */
-	function oidcErrorMessage(code: string | null): string {
-		switch (code) {
-			case null:
-				return '';
-			case 'no-access':
-				return m.login_oidcNoAccess();
-			case 'not-linked':
-				return m.login_oidcNotLinked();
-			case 'link-required':
-				return m.login_oidcLinkRequired();
-			case 'account-unavailable':
-				return m.login_oidcAccountUnavailable();
-			case 'banned':
-				return m.login_oidcBanned();
-			case 'expired':
-				return m.login_oidcExpired();
-			case 'denied':
-				return m.login_oidcDenied();
-			default:
-				return m.login_oidcFailed();
-		}
+	/**
+	 * Shared IDENTITY_* codes, provider-specific wording. `?oidc_error=<code>`
+	 * arrives from the SSO callback; the Plex flow carries the same codes as
+	 * `error.code` in a JSON body.
+	 */
+	function signInErrorMessage(code: string | null, provider: 'oidc' | 'plex' | 'jellyfin'): string {
+		if (!code) return '';
+		const messages: Record<string, () => string> =
+			provider === 'oidc'
+				? {
+						IDENTITY_NO_ACCESS: m.login_oidcNoAccess,
+						IDENTITY_NOT_LINKED: m.login_oidcNotLinked,
+						IDENTITY_LINK_REQUIRED: m.login_oidcLinkRequired,
+						IDENTITY_ACCOUNT_UNAVAILABLE: m.login_oidcAccountUnavailable,
+						IDENTITY_BANNED: m.login_oidcBanned,
+						IDENTITY_EXPIRED: m.login_oidcExpired,
+						IDENTITY_DENIED: m.login_oidcDenied
+					}
+				: provider === 'plex'
+					? {
+							IDENTITY_NO_ACCESS: m.login_plexNoAccess,
+							IDENTITY_NOT_LINKED: m.login_plexNotLinked,
+							IDENTITY_ACCOUNT_UNAVAILABLE: m.login_plexAccountUnavailable,
+							IDENTITY_AMBIGUOUS: m.login_plexAmbiguous
+						}
+					: {
+							IDENTITY_NO_ACCESS: m.login_jellyfinNoAccess,
+							IDENTITY_NOT_LINKED: m.login_jellyfinNotLinked,
+							IDENTITY_ACCOUNT_UNAVAILABLE: m.login_jellyfinNotLinked
+						};
+		const fallback =
+			provider === 'oidc'
+				? m.login_oidcFailed
+				: provider === 'plex'
+					? m.login_plexFailed
+					: m.login_jellyfinFailed;
+		return (messages[code] ?? fallback)();
 	}
 
 	/** better-auth error body: { code, message }. */
@@ -74,20 +97,8 @@
 	function plexErrorMessage(e: unknown): string {
 		const { status, code } = (e ?? {}) as { status?: number; code?: string };
 		if (status === 429) return m.login_rateLimited();
-		switch (code) {
-			case 'PLEX_NO_ACCESS':
-				return m.login_plexNoAccess();
-			case 'PLEX_NOT_LINKED':
-				return m.login_plexNotLinked();
-			case 'PLEX_ACCOUNT_UNAVAILABLE':
-				return m.login_plexAccountUnavailable();
-			case 'PLEX_AMBIGUOUS_LINK':
-				return m.login_plexAmbiguous();
-			case 'BANNED_USER':
-				return (e as Error).message || m.login_plexFailed();
-			default:
-				return m.login_plexFailed();
-		}
+		if (code === 'IDENTITY_BANNED') return (e as Error).message || m.login_plexFailed();
+		return signInErrorMessage(code ?? null, 'plex');
 	}
 
 	// Called straight from the click: the popup must open before any await.
@@ -126,6 +137,62 @@
 		} finally {
 			plexLoading = false;
 		}
+	}
+
+	/** Quick Connect: show the code, then poll until Jellyfin approves it. */
+	async function handleJellyfinSignIn() {
+		error = '';
+		jellyfinLoading = true;
+		try {
+			const start = await authPost<{
+				handle: string;
+				code: string;
+				serverName: string;
+				serverHost: string;
+			}>('/jellyfin/quick-connect', {});
+			jellyfin = start;
+			void pollJellyfin(start.handle);
+		} catch (e) {
+			error = signInErrorMessage((e as { code?: string }).code ?? null, 'jellyfin');
+		} finally {
+			jellyfinLoading = false;
+		}
+	}
+
+	async function pollJellyfin(handle: string) {
+		jellyfinPolling = true;
+		while (jellyfinPolling) {
+			await new Promise((resolve) => setTimeout(resolve, 2000));
+			if (!jellyfinPolling) return;
+			try {
+				const step = await authPost<{ status: 'pending' | 'expired' | 'signed-in' }>(
+					'/jellyfin/sign-in',
+					{ handle, rememberMe }
+				);
+				if (step.status === 'signed-in') {
+					jellyfinPolling = false;
+					jellyfin = null;
+					await goto('/', { refreshAll: true });
+					return;
+				}
+				if (step.status === 'expired') {
+					jellyfinPolling = false;
+					jellyfin = null;
+					error = m.login_quickConnectExpired();
+					return;
+				}
+			} catch (e) {
+				jellyfinPolling = false;
+				jellyfin = null;
+				error = signInErrorMessage((e as { code?: string }).code ?? null, 'jellyfin');
+				return;
+			}
+		}
+	}
+
+	function cancelJellyfin() {
+		jellyfinPolling = false;
+		jellyfin = null;
 	}
 
 	async function handleSubmit() {
@@ -252,7 +319,7 @@
 					<button
 						type="submit"
 						class="btn w-full btn-primary"
-						disabled={isLoading || plexLoading || !username || !password}
+						disabled={isLoading || plexLoading || jellyfin !== null || !username || !password}
 					>
 						{#if isLoading}
 							<span class="loading loading-spinner">&#8203;</span>
@@ -264,7 +331,7 @@
 				</form>
 			{/if}
 
-			{#if data.showPasswordForm && (data.plexSignIn || data.oidc)}
+			{#if data.showPasswordForm && (data.plexSignIn || data.oidc || data.jellyfinSignIn)}
 				<div class="divider text-xs text-base-content/50">{m.login_or()}</div>
 			{/if}
 
@@ -294,6 +361,53 @@
 						{m.login_plexSignIn()}
 					{/if}
 				</button>
+			{/if}
+
+			{#if data.jellyfinSignIn}
+				<button
+					type="button"
+					class="btn w-full btn-outline"
+					disabled={isLoading || jellyfinLoading}
+					onclick={handleJellyfinSignIn}
+				>
+					{#if jellyfinLoading}
+						<span class="loading loading-spinner">&#8203;</span>
+						{m.login_quickConnectWaiting()}
+					{:else}
+						<KeyRound class="h-4 w-4" />
+						{m.login_jellyfinSignIn()}
+					{/if}
+				</button>
+			{/if}
+
+			{#if jellyfin}
+				<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+					<div class="card w-full max-w-sm bg-base-100 shadow-xl">
+						<div class="card-body items-center text-center">
+							<h2 class="card-title">{m.login_quickConnectTitle()}</h2>
+							<p class="text-sm text-base-content/70">
+								{m.login_quickConnectInstructions({ server: jellyfin.serverName })}
+							</p>
+							<div
+								class="my-2 rounded-box bg-base-200 px-6 py-4 font-mono text-3xl tracking-widest"
+							>
+								{jellyfin.code}
+							</div>
+							<a
+								class="btn w-full btn-outline"
+								href={`${jellyfin.serverHost}/web/index.html#/quickconnect`}
+								target="_blank"
+								rel="noopener noreferrer"
+							>
+								{m.login_quickConnectOpen()}
+							</a>
+							<p class="text-xs text-base-content/60">{m.login_quickConnectWaiting()}</p>
+							<button type="button" class="btn btn-ghost btn-sm" onclick={cancelJellyfin}>
+								{m.login_quickConnectCancel()}
+							</button>
+						</div>
+					</div>
+				</div>
 			{/if}
 
 			<div class="mt-6 flex items-center justify-center gap-4 text-xs text-base-content/40">

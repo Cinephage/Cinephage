@@ -127,7 +127,7 @@ describe('Sign in with Plex (real Better Auth instance)', () => {
 	it('is unavailable until setup is complete and a Plex server exists', async () => {
 		const response = await harness.authRequest('/plex/pin', { method: 'POST', body: '{}' });
 		expect(response.status).toBe(403);
-		expect(((await response.json()) as { code?: string }).code).toBe('PLEX_SIGN_IN_UNAVAILABLE');
+		expect(((await response.json()) as { code?: string }).code).toBe('IDENTITY_UNAVAILABLE');
 
 		// Bootstrap the admin, then configure the Plex server.
 		const signUp = await harness.authRequest('/sign-up/email', {
@@ -154,7 +154,7 @@ describe('Sign in with Plex (real Better Auth instance)', () => {
 		// A Plex server alone does not enable Plex sign-in: it is opt-in.
 		const stillOff = await harness.authRequest('/plex/pin', { method: 'POST', body: '{}' });
 		expect(stillOff.status).toBe(403);
-		expect(((await stillOff.json()) as { code?: string }).code).toBe('PLEX_SIGN_IN_UNAVAILABLE');
+		expect(((await stillOff.json()) as { code?: string }).code).toBe('IDENTITY_UNAVAILABLE');
 
 		db.update(mediaBrowserServers)
 			.set({ plexSignIn: true })
@@ -185,7 +185,7 @@ describe('Sign in with Plex (real Better Auth instance)', () => {
 		plex.pinApproved = true;
 		const response = await pollSignIn(handle);
 		expect(response.status).toBe(403);
-		expect(((await response.json()) as { code?: string }).code).toBe('PLEX_NOT_LINKED');
+		expect(((await response.json()) as { code?: string }).code).toBe('IDENTITY_NOT_LINKED');
 		expect(friendRow()).toBeUndefined();
 
 		// The approved PIN was consumed: replaying the handle does nothing.
@@ -243,7 +243,7 @@ describe('Sign in with Plex (real Better Auth instance)', () => {
 
 		const response = await pollSignIn(handle);
 		expect(response.status).toBe(403);
-		expect(((await response.json()) as { code?: string }).code).toBe('PLEX_NO_ACCESS');
+		expect(((await response.json()) as { code?: string }).code).toBe('IDENTITY_NO_ACCESS');
 	});
 
 	it('refuses a banned account', async () => {
@@ -254,7 +254,7 @@ describe('Sign in with Plex (real Better Auth instance)', () => {
 
 		const response = await pollSignIn(handle);
 		expect(response.status).toBe(403);
-		expect(((await response.json()) as { code?: string }).code).toBe('BANNED_USER');
+		expect(((await response.json()) as { code?: string }).code).toBe('IDENTITY_BANNED');
 	});
 
 	it('keeps public sign-up closed (the provisioning bypass does not leak)', async () => {

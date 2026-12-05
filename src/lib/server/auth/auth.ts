@@ -20,6 +20,7 @@ import { isSetupComplete, resetSetupCompleteCache, claimFirstUserBootstrap } fro
 import { isLocalNetworkOrigin } from '#lib/server/utils/origin.js';
 import { plexAuth } from './plex-plugin.js';
 import { oidcAuth } from './oidc-plugin.js';
+import { jellyfinAuth } from './jellyfin-plugin.js';
 import { getTrustedProvisioningSource } from './provisioning.js';
 
 function getFirstForwardedHeaderValue(value: string | null): string | null {
@@ -246,6 +247,7 @@ export const auth = betterAuth({
 		}),
 		plexAuth(),
 		oidcAuth(),
+		jellyfinAuth(),
 		sveltekitCookies(getRequestEvent) // Must be last plugin for proper cookie handling
 	],
 
@@ -292,27 +294,19 @@ export const auth = betterAuth({
 						});
 					}
 
-					// Plex sign-in provisioning (admin opted in, caller proved
-					// access to the admin's Plex server). The role is forced to 'user'.
-					if (getTrustedProvisioningSource() === 'plex') {
+					// Trusted external provisioning (admin opted in, caller proved an
+					// external identity). The role is forced for anything that is not
+					// SSO: a media-server identity can never mint an admin, whatever
+					// data it sends.
+					const provisioningSource = getTrustedProvisioningSource();
+					if (provisioningSource) {
 						if (!(await isSetupComplete())) {
 							throw new APIError('FORBIDDEN', {
 								message: 'User registration is disabled. Only admins can create accounts.'
 							});
 						}
-						return { data: { ...user, role: 'user' } };
-					}
-
-					// Single sign-on provisioning (admin opted in, caller presented a
-					// validated ID token). The role comes from the admin's group
-					// mapping; anything but 'admin' is a plain user.
-					if (getTrustedProvisioningSource() === 'oidc') {
-						if (!(await isSetupComplete())) {
-							throw new APIError('FORBIDDEN', {
-								message: 'User registration is disabled. Only admins can create accounts.'
-							});
-						}
-						return { data: { ...user, role: user.role === 'admin' ? 'admin' : 'user' } };
+						const role = provisioningSource === 'oidc' && user.role === 'admin' ? 'admin' : 'user';
+						return { data: { ...user, role } };
 					}
 
 					// Bootstrap: the very first account is always the admin.

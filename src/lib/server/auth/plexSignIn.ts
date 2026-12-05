@@ -1,31 +1,25 @@
 /**
  * Plex sign-in decision.
  *
- * Given the plex.tv account behind a freshly approved PIN, decide which
- * local account (if any) it signs in as. Pure decision logic - the
- * better-auth plugin (plex-plugin.ts) owns sessions and account creation.
+ * Given the plex.tv account behind a freshly approved PIN, decide which local
+ * account (if any) it signs in as. Access is re-read from plex.tv on every
+ * sign-in, so a revoked share stops working immediately.
  *
- * Rules:
- *   - The account must currently have access to an enabled Plex server
- *     configured here (re-read from plex.tv every time, so a revoked share
- *     stops working at once).
- *   - It signs in as the local account linked to it on one of those
- *     servers. Links on servers it can no longer reach don't count.
- *   - With no link, an account is provisioned only when the admin turned
- *     on "create accounts for new Plex users"; otherwise it's refused.
+ * The account-resolution rules themselves (sub-only matching, username/email
+ * uniqueness, the new-user gate) live in identity/resolve.ts - this file only
+ * supplies what is Plex-specific: the server-access check and the fact that a
+ * name clash is a refusal rather than an offer to link, because a Plex user
+ * cannot prove ownership of an existing local account.
  */
 
-import { eq, or, sql } from 'drizzle-orm';
-import { db } from '#lib/server/db/index.js';
-import { user } from '#lib/server/db/schema.js';
 import { getSystemSettingsService } from '#lib/server/settings/SystemSettingsService.js';
-import { isHardReservedUsername, isValidUsernameFormat } from '#lib/auth/username-policy.js';
+import { resolveIdentity } from '#lib/server/identity/resolve.js';
+import { placeholderEmail } from '#lib/server/identity/placeholder-email.js';
 import {
 	mediaServerLinkService,
 	type PlexServerAccess
 } from '#lib/server/mediaServerLink/MediaServerLinkService.js';
-import { placeholderEmail } from '#lib/server/mediaServerLink/MediaServerUserImportService.js';
-import type { PlexAccount } from '#lib/server/mediaServerLink/plexTv.js';
+import type { PlexAccount } from '#lib/server/identity/providers/plexTv.js';
 
 export type PlexSignInDecision =
 	| { outcome: 'existing'; userId: string }
@@ -45,20 +39,6 @@ export type PlexSignInDecision =
 	| { outcome: 'ambiguous' }
 	| { outcome: 'server-error' };
 
-async function isUsernameOrEmailTaken(username: string, email: string): Promise<boolean> {
-	const [hit] = await db
-		.select({ id: user.id })
-		.from(user)
-		.where(
-			or(
-				eq(sql`lower(${user.username})`, username.toLowerCase()),
-				eq(sql`lower(${user.email})`, email.toLowerCase())
-			)
-		)
-		.limit(1);
-	return hit !== undefined;
-}
-
 export async function resolvePlexSignIn(account: PlexAccount): Promise<PlexSignInDecision> {
 	const access = await mediaServerLinkService.findPlexAccess(account.id);
 	if (access.outcome !== 'ok') return { outcome: 'server-error' };
@@ -75,19 +55,36 @@ export async function resolvePlexSignIn(account: PlexAccount): Promise<PlexSignI
 		return { outcome: 'ambiguous' };
 	}
 
-	if (!(await getSystemSettingsService().getPlexNewUserSignIn())) {
-		return { outcome: 'not-linked' };
-	}
-
 	// The roster name is the Plex username (or a managed user's title).
 	const username = access.servers[0]!.serverUsername;
-	if (!isValidUsernameFormat(username) || isHardReservedUsername(username)) {
-		return { outcome: 'account-unavailable' };
-	}
 	const email = account.email ?? placeholderEmail(username, access.servers[0]!.serverName);
-	if (await isUsernameOrEmailTaken(username, email)) {
-		return { outcome: 'account-unavailable' };
-	}
+	const allowNewUsers = await getSystemSettingsService().getPlexNewUserSignIn();
 
-	return { outcome: 'provision', username, email, servers: access.servers };
+	const resolution = await resolveIdentity({
+		providerId: 'plex',
+		subject: account.id,
+		username,
+		email,
+		allowNewUsers,
+		onUsernameTaken: 'account-unavailable'
+	});
+
+	switch (resolution.outcome) {
+		case 'matched':
+			return { outcome: 'existing', userId: resolution.userId };
+		case 'provision':
+			return {
+				outcome: 'provision',
+				username: resolution.username,
+				email: resolution.email,
+				servers: access.servers
+			};
+		case 'not-linked':
+			return { outcome: 'not-linked' };
+		case 'link-required':
+			// Plex never offers a link: the caller cannot prove the local account.
+			return { outcome: 'account-unavailable' };
+		case 'account-unavailable':
+			return { outcome: 'account-unavailable' };
+	}
 }

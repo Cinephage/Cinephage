@@ -1,28 +1,26 @@
 /**
  * OpenID Connect sign-in decision.
  *
- * Given the verified claims of a provider user, decide which local account
- * (if any) it signs in as and with which role. Pure decision logic plus
- * read-only lookups - the better-auth plugin (oidc-plugin.ts) owns sessions,
- * account creation and role changes.
+ * Given the verified claims of a provider user, decide which local account it
+ * signs in as and with which role. The account-resolution rules live in
+ * identity/resolve.ts; this file supplies what is OIDC-specific: claims
+ * normalisation, the group-to-role mapping, and the fact that a name clash is
+ * an offer to link (the person can prove the local account with its password).
  *
- * Rules:
+ * Rules that must not drift:
  *   - Accounts are matched on the provider's `sub` only (account row with
- *     providerId 'oidc'). Never by email or username: anyone who can set a
- *     matching name at the provider could otherwise take the account over.
- *   - The groups claim maps to a role. No mapped role means no access, for
- *     new and existing accounts alike.
- *   - An unknown `sub` whose username already exists here gets
- *     'link-required': sign in with the password, then link from the profile.
- *   - Otherwise a new account is created only when the admin turned on
- *     "create accounts for new users".
+ *     providerId 'oidc'). Never by email or username.
+ *   - No mapped role means no access, for new and existing accounts alike.
+ *   - An unverified `email` claim gets a placeholder, never the address.
  */
 
-import { and, eq, or, sql } from 'drizzle-orm';
-import { db } from '#lib/server/db/index.js';
-import { account, user } from '#lib/server/db/schema.js';
 import { isHardReservedUsername, isValidUsernameFormat } from '#lib/auth/username-policy.js';
-import { placeholderEmail } from '#lib/server/mediaServerLink/MediaServerUserImportService.js';
+import { placeholderEmail } from '#lib/server/identity/placeholder-email.js';
+import {
+	findIdentityForUser,
+	findUserIdByIdentity,
+	resolveIdentity
+} from '#lib/server/identity/resolve.js';
 import type { OidcPolicy, OidcRoleMapping } from './oidc-config.js';
 
 export const OIDC_PROVIDER_ID = 'oidc';
@@ -105,35 +103,11 @@ export function resolveOidcRole(groups: string[], mappings: OidcRoleMapping[]): 
 }
 
 export async function findUserIdBySubject(sub: string): Promise<string | null> {
-	const [row] = await db
-		.select({ userId: account.userId })
-		.from(account)
-		.where(and(eq(account.providerId, OIDC_PROVIDER_ID), eq(account.accountId, sub)))
-		.limit(1);
-	return row?.userId ?? null;
+	return findUserIdByIdentity(OIDC_PROVIDER_ID, sub);
 }
 
-async function isUsernameTaken(username: string): Promise<boolean> {
-	const [hit] = await db
-		.select({ id: user.id })
-		.from(user)
-		.where(eq(sql`lower(${user.username})`, username.toLowerCase()))
-		.limit(1);
-	return hit !== undefined;
-}
-
-async function isUsernameOrEmailTaken(username: string, email: string): Promise<boolean> {
-	const [hit] = await db
-		.select({ id: user.id })
-		.from(user)
-		.where(
-			or(
-				eq(sql`lower(${user.username})`, username.toLowerCase()),
-				eq(sql`lower(${user.email})`, email.toLowerCase())
-			)
-		)
-		.limit(1);
-	return hit !== undefined;
+export async function findOidcSubjectForUser(userId: string): Promise<string | null> {
+	return findIdentityForUser(OIDC_PROVIDER_ID, userId);
 }
 
 export async function resolveOidcSignIn(
@@ -143,35 +117,54 @@ export async function resolveOidcSignIn(
 	const role = resolveOidcRole(identity.groups, policy.roleMappings);
 	if (!role) return { outcome: 'no-access' };
 
-	const linkedUserId = await findUserIdBySubject(identity.sub);
-	if (linkedUserId) return { outcome: 'existing', userId: linkedUserId, role };
-
 	const username = identity.preferredUsername;
-	if (username && (await isUsernameTaken(username))) {
-		return { outcome: 'link-required' };
+	if (!username) {
+		// No name to key an account on: only an identity that already exists
+		// (matched by sub) can sign in.
+		const linked = await findUserIdByIdentity(OIDC_PROVIDER_ID, identity.sub);
+		return linked
+			? { outcome: 'existing', userId: linked, role }
+			: { outcome: 'account-unavailable' };
 	}
 
-	if (!policy.newUserSignIn) return { outcome: 'not-linked' };
-
-	if (!username || !isValidUsernameFormat(username) || isHardReservedUsername(username)) {
-		return { outcome: 'account-unavailable' };
+	if (!isValidUsernameFormat(username) || isHardReservedUsername(username)) {
+		const linked = await findUserIdByIdentity(OIDC_PROVIDER_ID, identity.sub);
+		// An existing identity still signs in even if the provider's current
+		// display name no longer satisfies the local policy.
+		return linked
+			? { outcome: 'existing', userId: linked, role }
+			: { outcome: 'account-unavailable' };
 	}
-	// Only a verified address is trusted as the account email; anything else
-	// gets a placeholder so an unverified claim can't occupy someone's address.
+
+	// Only a verified address is trusted as the account email.
 	const email =
 		identity.email && identity.emailVerified ? identity.email : placeholderEmail(username, 'oidc');
-	if (await isUsernameOrEmailTaken(username, email)) {
-		return { outcome: 'account-unavailable' };
+
+	const resolution = await resolveIdentity({
+		providerId: OIDC_PROVIDER_ID,
+		subject: identity.sub,
+		username,
+		email,
+		role,
+		allowNewUsers: policy.newUserSignIn,
+		onUsernameTaken: 'link-required'
+	});
+
+	switch (resolution.outcome) {
+		case 'matched':
+			return { outcome: 'existing', userId: resolution.userId, role };
+		case 'provision':
+			return {
+				outcome: 'provision',
+				username: resolution.username,
+				email: resolution.email,
+				role
+			};
+		case 'link-required':
+			return { outcome: 'link-required' };
+		case 'not-linked':
+			return { outcome: 'not-linked' };
+		case 'account-unavailable':
+			return { outcome: 'account-unavailable' };
 	}
-
-	return { outcome: 'provision', username, email, role };
-}
-
-export async function findOidcSubjectForUser(userId: string): Promise<string | null> {
-	const [row] = await db
-		.select({ sub: account.accountId })
-		.from(account)
-		.where(and(eq(account.providerId, OIDC_PROVIDER_ID), eq(account.userId, userId)))
-		.limit(1);
-	return row?.sub ?? null;
 }
