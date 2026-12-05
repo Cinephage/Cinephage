@@ -17,6 +17,7 @@ import { db } from '#lib/server/db/index.js';
 import { settings } from '#lib/server/db/schema.js';
 import { decryptCredential, encryptCredential } from '#lib/server/crypto/credentialsCrypto.js';
 import { getOidcRedirectUri } from './oidc-client.js';
+import { hasAdminWithLocalPassword } from './local-login.js';
 
 const SETTINGS_KEY = 'oidc_sign_in';
 const SECRET_PURPOSE = 'oidc-client-secret';
@@ -173,6 +174,19 @@ export interface OidcConfigUpdate extends OidcPolicy {
 	buttonLabel?: string;
 }
 
+/**
+ * Why a save was refused. The settings route turns these into 400 / 409 so the
+ * form can say what to fix instead of a generic "couldn't save".
+ */
+export type OidcSettingsErrorCode = 'incomplete' | 'no-admin-password';
+
+export class OidcSettingsError extends Error {
+	constructor(readonly code: OidcSettingsErrorCode) {
+		super(code);
+		this.name = 'OidcSettingsError';
+	}
+}
+
 /** Save the editable fields. Connection fields set by env are left untouched. */
 export async function saveOidcConfig(update: OidcConfigUpdate): Promise<void> {
 	const stored = await readStored();
@@ -194,6 +208,23 @@ export async function saveOidcConfig(update: OidcConfigUpdate): Promise<void> {
 				? null
 				: encryptCredential(SECRET_PURPOSE, SECRET_RECORD_ID, update.clientSecret);
 	}
+
+	// An enabled sign-in that cannot start reads as "the button is missing" on
+	// the login page, so refuse it here rather than store a dead switch. The
+	// issuer and client id may come from the environment instead.
+	const issuer = envValue('issuerUrl') ?? next.issuerUrl;
+	const clientId = envValue('clientId') ?? next.clientId;
+	if (next.enabled && (issuer === '' || clientId === '')) {
+		throw new OidcSettingsError('incomplete');
+	}
+
+	// Hiding the password form is the one switch that can remove the last way
+	// in: an account with no credential row cannot use the break-glass form at
+	// /login?local=1, so an outage at the provider would lock everyone out.
+	if (next.hidePasswordForm && !(await hasAdminWithLocalPassword())) {
+		throw new OidcSettingsError('no-admin-password');
+	}
+
 	await writeStored(next);
 }
 

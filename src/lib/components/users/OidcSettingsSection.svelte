@@ -2,7 +2,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { untrack } from 'svelte';
 	import { Copy, Plus, Trash2 } from '@lucide/svelte';
-	import { apiPut } from '#lib/api/client.js';
+	import { ApiError, apiPost, apiPut } from '#lib/api/client.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SettingsSection } from '#lib/components/ui/settings/index.js';
 	import type { getOidcSettingsView } from '#lib/server/auth/oidc-config.js';
@@ -32,6 +32,7 @@
 	let syncRole = $state(true);
 	let hidePasswordForm = $state(false);
 	let saving = $state(false);
+	let testing = $state(false);
 
 	function reset(next: OidcView) {
 		view = next;
@@ -73,10 +74,32 @@
 			const response = await apiPut<OidcView>('/api/settings/users/oidc', body);
 			reset({ settings: response.settings, callbackUrl: response.callbackUrl });
 			toasts.success(m.users_ssoSaved());
-		} catch {
-			toasts.error(m.users_ssoSaveFailed());
+		} catch (error) {
+			// The server refuses two saves with a code: those say what to fix.
+			const code =
+				error instanceof ApiError ? (error.response as { code?: string }).code : undefined;
+			toasts.error(
+				code === 'no-admin-password'
+					? m.users_ssoNoAdminPassword()
+					: code === 'incomplete'
+						? m.users_ssoIncomplete()
+						: m.users_ssoSaveFailed()
+			);
 		} finally {
 			saving = false;
+		}
+	}
+
+	async function testConnection() {
+		testing = true;
+		try {
+			const result = await apiPost<{ issuer: string }>('/api/settings/users/oidc/test');
+			toasts.success(m.users_ssoTestOk({ issuer: result.issuer }));
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			toasts.error(m.users_ssoTestFailed({ error: reason }));
+		} finally {
+			testing = false;
 		}
 	}
 
@@ -118,6 +141,9 @@
 					bind:value={issuerUrl}
 					disabled={locked('issuerUrl')}
 				/>
+				{#if issuerUrl.trim().toLowerCase().startsWith('http://')}
+					<p class="mt-1 text-xs text-warning">{m.users_ssoIssuerInsecure()}</p>
+				{/if}
 				{@render envHint('issuerUrl')}
 			</div>
 			<div>
@@ -272,7 +298,18 @@
 			/>
 		</label>
 
-		<div class="flex justify-end">
+		<div class="flex justify-end gap-2">
+			<button
+				type="button"
+				class="btn btn-ghost btn-sm"
+				disabled={saving || testing}
+				onclick={testConnection}
+			>
+				{#if testing}
+					<span class="loading loading-xs loading-spinner">&#8203;</span>
+				{/if}
+				{m.users_ssoTestConnection()}
+			</button>
 			<button type="button" class="btn btn-primary btn-sm" disabled={saving} onclick={save}>
 				{#if saving}
 					<span class="loading loading-xs loading-spinner">&#8203;</span>
