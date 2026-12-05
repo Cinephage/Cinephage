@@ -118,3 +118,17 @@ describe('buildAccountRequestBody cinephage-live', () => {
 		expect(body).toEqual({ providerType: 'cinephage-live', accountId: 'account-1' });
 	});
 });
+
+describe('buildAccountRequestBody plexStreamLimit', () => {
+	it('omits the limit so the server can fall back to what the provider reports', () => {
+		const body = buildAccountRequestBody({ ...baseFormData, plexStreamLimit: null }, 'add');
+
+		expect(body).not.toHaveProperty('plexStreamLimit');
+	});
+
+	it('sends an explicit limit when one was chosen', () => {
+		const body = buildAccountRequestBody({ ...baseFormData, plexStreamLimit: 4 }, 'add');
+
+		expect(body.plexStreamLimit).toBe(4);
+	});
+});

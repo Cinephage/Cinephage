@@ -43,7 +43,7 @@
 		epgUrl: string;
 		autoRefresh: boolean;
 		enabled: boolean;
-		plexStreamLimit: number;
+		plexStreamLimit: number | null;
 		/** Stalker portal UI language (2-letter code); defaults to 'en'. */
 		language?: string;
 		cinephageIptvConfig?: { countries: string[] };
@@ -84,7 +84,7 @@
 	// Common form state
 	let name = $state('');
 	let enabled = $state(true);
-	let plexStreamLimit = $state(2);
+	let plexStreamLimit = $state<number | null>(null);
 	let epgUrl = $state('');
 
 	// Stalker form state
@@ -131,7 +131,7 @@
 			// Common fields
 			name = account?.name ?? '';
 			enabled = account?.enabled ?? true;
-			plexStreamLimit = account?.plexStreamLimit ?? 2;
+			plexStreamLimit = account?.plexStreamLimit ?? null;
 			epgUrl = account?.m3uConfig?.epgUrl ?? account?.xstreamConfig?.epgUrl ?? '';
 
 			// Stalker fields

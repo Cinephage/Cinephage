@@ -2166,7 +2166,7 @@
 	"livetv_form_m3u_autoRefresh": "Automatisch aktualisieren",
 	"livetv_form_m3u_enabled": "Aktiviert",
 	"livetv_form_account_simultaneousStreams": "Gleichzeitige Streams",
-	"livetv_form_account_simultaneousStreamsHint": "Maximal gleichzeitig mögliche Streams dieses Anbieterkontos.",
+	"livetv_form_account_simultaneousStreamsHint": "Maximal gleichzeitig mögliche Streams dieses Anbieterkontos. Leer lassen, um das Limit des Anbieters zu verwenden.",
 	"livetv_form_m3u_epgUrlHint": "URL für Electronic Program Guide-Daten (optional)",
 	"livetv_form_m3u_epgUrlLabel": "EPG-URL",
 	"livetv_form_m3u_epgUrlPlaceholder": "https://example.com/epg.xml",

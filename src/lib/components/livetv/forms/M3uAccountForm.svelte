@@ -11,7 +11,7 @@
 		fileName: string;
 		epgUrl: string;
 		autoRefresh: boolean;
-		plexStreamLimit: number;
+		plexStreamLimit: number | null;
 		mode: 'add' | 'edit';
 		onNameChange: (value: string) => void;
 		onInputModeChange: (mode: 'url' | 'file') => void;
@@ -19,7 +19,7 @@
 		onFileUpload: (content: string, name: string) => void;
 		onEpgUrlChange: (value: string) => void;
 		onAutoRefreshChange: (value: boolean) => void;
-		onPlexStreamLimitChange: (value: number) => void;
+		onPlexStreamLimitChange: (value: number | null) => void;
 	}
 
 	let {
@@ -268,8 +268,11 @@
 					min="1"
 					max="255"
 					class="input-bordered input input-sm"
-					value={plexStreamLimit}
-					onchange={(e) => onPlexStreamLimitChange(Number(e.currentTarget.value))}
+					value={plexStreamLimit ?? ''}
+					onchange={(e) =>
+						onPlexStreamLimitChange(
+							e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
+						)}
 				/>
 				<div class="label py-1">
 					<span class="label-text-alt text-xs">

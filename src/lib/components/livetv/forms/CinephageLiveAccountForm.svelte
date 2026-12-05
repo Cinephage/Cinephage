@@ -5,10 +5,10 @@
 
 	interface Props {
 		name: string;
-		plexStreamLimit: number;
+		plexStreamLimit: number | null;
 		mode: 'add' | 'edit';
 		onNameChange: (value: string) => void;
-		onPlexStreamLimitChange: (value: number) => void;
+		onPlexStreamLimitChange: (value: number | null) => void;
 	}
 
 	let {
@@ -51,8 +51,11 @@
 			min="1"
 			max="255"
 			class="input-bordered input input-sm"
-			value={plexStreamLimit}
-			onchange={(e) => onPlexStreamLimitChange(Number(e.currentTarget.value))}
+			value={plexStreamLimit ?? ''}
+			onchange={(e) =>
+				onPlexStreamLimitChange(
+					e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
+				)}
 		/>
 		<div class="label py-1">
 			<span class="label-text-alt text-xs">{m.livetv_form_account_simultaneousStreamsHint()}</span>

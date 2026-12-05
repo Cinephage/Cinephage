@@ -19,7 +19,11 @@ export function buildAccountRequestBody(
 		providerType: data.providerType,
 		testFirst: false,
 		enabled: data.enabled,
-		plexStreamLimit: data.plexStreamLimit
+		// Omitted when the user leaves it empty so the server falls back to the
+		// provider's own reported limit instead of pinning a default.
+		...(data.plexStreamLimit === null || data.plexStreamLimit === undefined
+			? {}
+			: { plexStreamLimit: data.plexStreamLimit })
 	};
 
 	switch (data.providerType) {

@@ -9,14 +9,14 @@
 		portalUrl: string;
 		macAddress: string;
 		epgUrl: string;
-		plexStreamLimit: number;
+		plexStreamLimit: number | null;
 		language: string;
 		mode: 'add' | 'edit';
 		onNameChange: (value: string) => void;
 		onPortalUrlChange: (value: string) => void;
 		onMacAddressChange: (value: string) => void;
 		onEpgUrlChange: (value: string) => void;
-		onPlexStreamLimitChange: (value: number) => void;
+		onPlexStreamLimitChange: (value: number | null) => void;
 		onLanguageChange: (value: string) => void;
 	}
 
@@ -211,8 +211,11 @@
 				min="1"
 				max="255"
 				class="input-bordered input input-sm"
-				value={plexStreamLimit}
-				onchange={(e) => onPlexStreamLimitChange(Number(e.currentTarget.value))}
+				value={plexStreamLimit ?? ''}
+				onchange={(e) =>
+					onPlexStreamLimitChange(
+						e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
+					)}
 			/>
 			<div class="label py-1">
 				<span class="label-text-alt text-xs">{m.livetv_form_account_simultaneousStreamsHint()}</span
