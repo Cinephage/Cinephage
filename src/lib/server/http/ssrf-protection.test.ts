@@ -133,6 +133,36 @@ describe('fetchWithTimeout signal handling', () => {
 		}
 	});
 
+	it('rejects a hostname that rebinds to a private address between lookups', async () => {
+		// resolveAndValidateUrl does its own lookup; the pinned lookup below is a
+		// second query. A rebinding hostname answers public first and private
+		// second - the connection is pinned to the second answer, so it must be
+		// validated too.
+		dnsLookupMock
+			.mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }])
+			.mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }]);
+		const undiciFetch = vi.fn(async () => new Response('should not be called'));
+		vi.doMock('undici', () => ({
+			fetch: undiciFetch,
+			Agent: class {
+				async close() {}
+				async destroy() {}
+			}
+		}));
+
+		try {
+			vi.resetModules();
+			const { fetchWithTimeout: fetchWithTimeoutFresh } = await import('./ssrf-protection');
+			await expect(fetchWithTimeoutFresh('https://rebind.example/stream', {})).rejects.toThrow(
+				'resolved to private IP'
+			);
+			expect(undiciFetch).not.toHaveBeenCalled();
+		} finally {
+			vi.doUnmock('undici');
+			vi.resetModules();
+		}
+	});
+
 	it('destroys the pinned agent when the fetch itself fails', async () => {
 		// With no response there is no body to wait for, so nothing else would
 		// ever release the agent and its sockets.

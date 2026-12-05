@@ -418,6 +418,14 @@ export async function fetchWithTimeout(
 		if (!pinned) {
 			throw new UnsafeUrlError(`No address resolved for '${hostname}'`);
 		}
+		// The validation lookup and this one are two separate DNS queries: a
+		// rebinding hostname can answer with a public address to pass
+		// resolveAndValidateUrl and a private one for the connection. The socket
+		// is pinned to this address, so validating the pinned value is what
+		// actually closes the window.
+		if (isPrivateIp(pinned.address)) {
+			throw new UnsafeUrlError(`Hostname '${hostname}' resolved to private IP: ${pinned.address}`);
+		}
 		const agent = new Agent({
 			connect: {
 				lookup: (_lookupHost, _lookupOptions, callback) => {
