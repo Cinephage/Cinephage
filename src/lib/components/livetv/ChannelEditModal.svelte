@@ -303,6 +303,7 @@
 					class="input-bordered input w-full input-sm {channelNumberError ? 'input-error' : ''}"
 					bind:this={channelNumberInput}
 					bind:value={channelNumber}
+					required
 					placeholder={String(channel.position)}
 					min="0"
 					max={Number.MAX_SAFE_INTEGER}

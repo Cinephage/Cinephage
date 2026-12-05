@@ -106,7 +106,14 @@
 			return;
 		}
 
-		const numValue = input.value === '' ? null : input.valueAsNumber;
+		// A channel always has a number now; clearing the field is an abandoned
+		// edit, not a request to renumber the channel behind the user's back.
+		if (input.value === '') {
+			editingField = null;
+			return;
+		}
+
+		const numValue = input.valueAsNumber;
 		// Skip if unchanged
 		if (numValue === item.channelNumber) {
 			editingField = null;
