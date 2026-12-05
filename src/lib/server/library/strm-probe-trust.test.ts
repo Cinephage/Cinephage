@@ -9,6 +9,7 @@ vi.mock('#lib/server/streaming/settings.js', () => ({
 import {
 	STRM_PROBE_ALLOWED_HOSTS_ENV,
 	describeStrmTargetRejection,
+	assertStrmTargetSafe,
 	getStrmProbeTrustedHosts,
 	parseTrustedHostList,
 	resetStrmProbeTrustCache
@@ -103,5 +104,25 @@ describe('describeStrmTargetRejection', () => {
 
 	it('leaves unrelated rejections untouched', () => {
 		expect(describeStrmTargetRejection('Invalid scheme: file:')).toBe('Invalid scheme: file:');
+	});
+});
+
+describe('assertStrmTargetSafe', () => {
+	beforeEach(() => {
+		resetStrmProbeTrustCache();
+		getStreamingBaseUrlMock.mockReset();
+		getStreamingBaseUrlMock.mockResolvedValue('http://cinephage:3000');
+		delete process.env[STRM_PROBE_ALLOWED_HOSTS_ENV];
+		delete process.env.PUBLIC_BASE_URL;
+	});
+
+	it('rejects a loopback target', async () => {
+		await expect(assertStrmTargetSafe('http://127.0.0.1/stream')).rejects.toThrow(
+			'Unsafe STRM URL'
+		);
+	});
+
+	it('accepts a public literal address', async () => {
+		await expect(assertStrmTargetSafe('http://93.184.216.34/stream')).resolves.toBeUndefined();
 	});
 });

@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { TimeSpan } from './types.js';
 import { createTimeSpan } from './types.js';
+import { assertStrmTargetSafe } from '#lib/server/library/strm-probe-trust.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -126,6 +127,9 @@ async function resolveAudioInputPath(videoPath: string): Promise<string> {
 		throw new Error(`STRM URL protocol '${parsed.protocol}' is not supported`);
 	}
 
+	// The probe path already screens this target; VAD is a second reader of the
+	// same file and used to hand the URL straight to ffmpeg.
+	await assertStrmTargetSafe(strmUrl);
 	return strmUrl;
 }
 
