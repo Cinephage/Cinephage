@@ -17,7 +17,7 @@ import { db } from '#lib/server/db/index.js';
 import { settings } from '#lib/server/db/schema.js';
 import { decryptCredential, encryptCredential } from '#lib/server/crypto/credentialsCrypto.js';
 import { getOidcRedirectUri } from './oidc-client.js';
-import { hasAdminWithLocalPassword } from './local-login.js';
+import { adminHasBreakGlass, splitRisks, wouldLockOut } from '#lib/server/identity/guards.js';
 
 const SETTINGS_KEY = 'oidc_sign_in';
 const SECRET_PURPOSE = 'oidc-client-secret';
@@ -178,7 +178,7 @@ export interface OidcConfigUpdate extends OidcPolicy {
  * Why a save was refused. The settings route turns these into 400 / 409 so the
  * form can say what to fix instead of a generic "couldn't save".
  */
-export type OidcSettingsErrorCode = 'incomplete' | 'no-admin-password';
+export type OidcSettingsErrorCode = 'incomplete' | 'no-admin-password' | 'lockout';
 
 export class OidcSettingsError extends Error {
 	constructor(readonly code: OidcSettingsErrorCode) {
@@ -188,7 +188,7 @@ export class OidcSettingsError extends Error {
 }
 
 /** Save the editable fields. Connection fields set by env are left untouched. */
-export async function saveOidcConfig(update: OidcConfigUpdate): Promise<void> {
+export async function saveOidcConfig(update: OidcConfigUpdate): Promise<{ strandedUsers: number }> {
 	const stored = await readStored();
 	const next: StoredConfig = {
 		...stored,
@@ -221,11 +221,24 @@ export async function saveOidcConfig(update: OidcConfigUpdate): Promise<void> {
 	// Hiding the password form is the one switch that can remove the last way
 	// in: an account with no credential row cannot use the break-glass form at
 	// /login?local=1, so an outage at the provider would lock everyone out.
-	if (next.hidePasswordForm && !(await hasAdminWithLocalPassword())) {
+	if (next.hidePasswordForm && !(await adminHasBreakGlass())) {
 		throw new OidcSettingsError('no-admin-password');
 	}
 
+	// Switching SSO off is the same class of change as hiding the form, and it
+	// used to be unguarded: an SSO-only admin has no credential row, so losing
+	// the provider means losing the instance. Refuse when an admin would be
+	// stranded; report stranded non-admins so the caller can warn.
+	let strandedUsers = 0;
+	if (stored.enabled && !next.enabled) {
+		const risks = await wouldLockOut({ kind: 'disable-provider', provider: 'oidc' });
+		const split = splitRisks(risks);
+		if (split.admins.length > 0) throw new OidcSettingsError('lockout');
+		strandedUsers = split.users.length;
+	}
+
 	await writeStored(next);
+	return { strandedUsers };
 }
 
 /** What the admin settings UI sees: no secret, just whether one is set. */

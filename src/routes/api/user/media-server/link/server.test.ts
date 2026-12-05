@@ -65,8 +65,10 @@ vi.mock('#lib/server/mediaServerLink/MediaServerLinkService.js', () => ({
 	mediaServerLinkService: serviceMock
 }));
 
-const hasLocalPasswordMock = vi.hoisted(() => vi.fn(async () => true));
-vi.mock('#lib/server/auth/local-login.js', () => ({ hasLocalPassword: hasLocalPasswordMock }));
+const guardMock = vi.hoisted(() => ({
+	wouldLockOut: vi.fn(async () => [] as unknown[])
+}));
+vi.mock('#lib/server/identity/guards.js', () => guardMock);
 
 const { GET, POST, PUT, DELETE } = await import('./+server.js');
 const adminRoute = await import('../../../settings/users/[userId]/media-server-link/+server.js');
@@ -170,7 +172,9 @@ describe('DELETE /api/user/media-server/link', () => {
 	});
 
 	it('refuses to remove the only sign-in of a password-less account', async () => {
-		hasLocalPasswordMock.mockResolvedValueOnce(false);
+		guardMock.wouldLockOut.mockResolvedValueOnce([
+			{ userId: 'test-user-user', username: 'viewer', role: 'user', remaining: [] }
+		]);
 		serviceMock.getLinks.mockResolvedValueOnce([{ serverId: 's1' }]);
 
 		const refused = await callHandler(DELETE, 'DELETE', undefined, {
@@ -183,7 +187,6 @@ describe('DELETE /api/user/media-server/link', () => {
 	});
 
 	it('lets a password-less account unlink when another link remains', async () => {
-		hasLocalPasswordMock.mockResolvedValueOnce(false);
 		serviceMock.getLinks.mockResolvedValueOnce([{ serverId: 's1' }, { serverId: 's2' }]);
 
 		const ok = await callHandler(DELETE, 'DELETE', undefined, {
