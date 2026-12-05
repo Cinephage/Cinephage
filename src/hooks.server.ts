@@ -1,6 +1,6 @@
 /** SvelteKit request pipeline for localization, authentication, logging, and security. */
 
-import { redirect } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { sequence, type Handle } from '@sveltejs/kit/hooks';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -38,16 +38,12 @@ const csrfGuard: Handle = ({ event, resolve }) => {
 		return resolve(event);
 	}
 
-	const contentType = request.headers.get('content-type') ?? '';
-	const isFormRequest =
-		contentType.includes('application/x-www-form-urlencoded') ||
-		contentType.includes('multipart/form-data') ||
-		contentType.includes('text/plain');
-
-	if (!isFormRequest) {
-		return resolve(event);
-	}
-
+	// Origin is browser-set and present on every cross-origin unsafe request,
+	// whatever the body type. Checking only form submissions left JSON and
+	// bodyless endpoints open to a sibling-subdomain page (same-site, so
+	// SameSite cookies are still sent) and left sign-in open to login CSRF.
+	// A missing Origin means a non-browser client (curl, an arr app, a
+	// webhook), which carries no ambient browser credential to abuse.
 	const requestOrigin = request.headers.get('origin');
 	const serverOrigin = event.url.origin;
 
@@ -649,6 +645,30 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					}
 				}
 
+				/**
+				 * Admin-only page sections. A layout load is not an authorization
+				 * boundary in SvelteKit: a client can request a leaf's __data.json
+				 * with ?x-sveltekit-invalidated=<mask>, which marks the layout nodes
+				 * "skip" and never runs their load. The check therefore has to live
+				 * here, where no query parameter can bypass it.
+				 */
+				function isAdminOnlyPageSection(path: string): boolean {
+					return (
+						path === '/settings' ||
+						path.startsWith('/settings/') ||
+						path === '/livetv' ||
+						path.startsWith('/livetv/')
+					);
+				}
+
+				if (
+					event.locals.user &&
+					isAdminOnlyPageSection(routePath) &&
+					(event.locals.user.role !== 'admin' || event.locals.user.banned)
+				) {
+					throw error(403, 'Admin access required');
+				}
+
 				// Viewer API gate: once authenticated, non-admin sessions are
 				// confined to the read-only surfaces. Streaming routes never
 				// resolve a session here (locals.user stays null), so they are
@@ -764,6 +784,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					for (const [header, value] of Object.entries(BASE_SECURITY_HEADERS)) {
 						response.headers.set(header, value);
 					}
+					// Proxied media can answer text/html (a provider error page).
+					// These routes deliberately skip the page CSP, so give every
+					// streaming response a sandbox so such a document cannot run
+					// script on the app origin.
+					response.headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
 					response.headers.set('Access-Control-Allow-Origin', '*');
 					response.headers.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
 					response.headers.set('Access-Control-Allow-Headers', 'Range, Content-Type');

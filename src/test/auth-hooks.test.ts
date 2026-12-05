@@ -12,7 +12,7 @@
  * created through the hook chain, and later tests use that session.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isRedirect, type RequestEvent } from '@sveltejs/kit';
+import { isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
 import crypto from 'node:crypto';
 import { resolveAppVersion } from '#lib/server/version.js';
 
@@ -645,6 +645,52 @@ describe('hooks chain - viewer API gate', () => {
 			const body = (await response.json()) as { code?: string };
 			expect(body.code, `${method} ${path}`).toBe('FORBIDDEN');
 		}
+	});
+
+	it('keeps viewers out of admin-only page sections, including data requests', async () => {
+		// SvelteKit's data endpoint honours a client-supplied invalidation mask
+		// that marks layout nodes "skip", so a layout-only guard never runs for
+		// /settings/.../__data.json?x-sveltekit-invalidated=0001. The pipeline
+		// gate must reject both the page and the data request.
+		const paths = [
+			'/settings/integrations/subtitle-providers',
+			'/settings/integrations/subtitle-providers/__data.json?x-sveltekit-invalidated=0001',
+			'/livetv/channels/__data.json?x-sveltekit-invalidated=0001'
+		];
+		for (const path of paths) {
+			const { event } = harness.makeEvent('GET', path, {
+				headers: { cookie: harness.cookieHeader(viewerCookies) }
+			});
+			await expect(harness.callHandle(event), path).rejects.toSatisfy((error: unknown) => {
+				expect(isHttpError(error)).toBe(true);
+				if (isHttpError(error)) expect(error.status).toBe(403);
+				return true;
+			});
+		}
+
+		// Admins still reach the same page and its data endpoint.
+		for (const path of paths) {
+			const { event } = harness.makeEvent('GET', path, {
+				headers: { cookie: harness.cookieHeader(sessionCookies) }
+			});
+			expect((await harness.callHandle(event)).status, path).toBe(200);
+		}
+	});
+
+	it('rejects cross-origin JSON writes even before a route runs', async () => {
+		// The old guard only checked form content types; a sibling-subdomain page
+		// (same-site, so SameSite=Lax cookies flow) could POST JSON or a bodyless
+		// action. Origin is checked for every unsafe method now.
+		const { event } = harness.makeEvent('POST', '/api/user/language', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'https://evil.example'
+			},
+			body: JSON.stringify({ language: 'en' })
+		});
+		const response = await harness.callHandle(event);
+		expect(response.status).toBe(403);
 	});
 
 	it('does not let an encoded /api prefix bypass the admin gate', async () => {
