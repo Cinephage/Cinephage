@@ -27,7 +27,11 @@ const HOP_BY_HOP_HEADERS = new Set([
 	'te',
 	'trailer',
 	'transfer-encoding',
-	'upgrade'
+	'upgrade',
+	// A provider-controlled response must never set a cookie for the app's
+	// own origin (session fixation, functional-cookie overwrite).
+	'set-cookie',
+	'set-cookie2'
 ]);
 
 function isRangeHeaderName(name: string): boolean {

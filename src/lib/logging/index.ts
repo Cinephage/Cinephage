@@ -102,6 +102,7 @@ const SENSITIVE_OBJECT_KEYS = [
 	'auth',
 	'authorization',
 	'cookie',
+	'cookies',
 	'session',
 	'credential'
 ];
