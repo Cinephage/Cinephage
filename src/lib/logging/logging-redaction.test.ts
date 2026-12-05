@@ -24,7 +24,12 @@ describe('log redaction', () => {
 		'clientSecret',
 		'indexerApiKey',
 		'password',
-		'cookie'
+		'cookie',
+		'cookies',
+		'mac',
+		'rsskey',
+		'sig',
+		'hdnts'
 	])('treats %s as sensitive', (key) => {
 		expect(isSensitiveObjectKey(key)).toBe(true);
 	});
