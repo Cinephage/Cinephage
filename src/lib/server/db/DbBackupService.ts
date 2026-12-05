@@ -12,7 +12,7 @@
  */
 
 import Database from 'better-sqlite3';
-import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
+import { chmod, mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { db } from '#lib/server/db/index.js';
 import { settings } from '#lib/server/db/schema.js';
@@ -105,7 +105,7 @@ async function listBackupFiles(dir: string): Promise<DbBackupFile[]> {
 // sqlite.backup() copies the source in WAL mode, so SQLite creates .db-shm
 // and .db-wal companions at the destination. Opening the backup and switching
 // to DELETE journal mode checkpoints + removes those files, leaving one .db.
-function finalizeBackup(backupPath: string): void {
+async function finalizeBackup(backupPath: string): Promise<void> {
 	let finalDb: Database.Database | null = null;
 	try {
 		finalDb = new Database(backupPath);
@@ -115,6 +115,14 @@ function finalizeBackup(backupPath: string): void {
 		logger.warn({ err, backupPath }, '[DbBackup] Failed to finalize backup (WAL cleanup)');
 	} finally {
 		finalDb?.close();
+	}
+
+	// The backup contains the auth tables. SQLite creates it with the process
+	// umask (0644 in practice); tighten it before anyone can read it.
+	try {
+		await chmod(backupPath, 0o600);
+	} catch (err) {
+		logger.warn({ err, backupPath }, '[DbBackup] Failed to restrict backup permissions');
 	}
 }
 
@@ -217,12 +225,12 @@ export class DbBackupService {
 
 		try {
 			await sqlite.backup(destPath);
+			await finalizeBackup(destPath);
 		} catch (err) {
 			logger.error({ err, destPath }, '[DbBackup] Pre-update backup failed');
 			return;
 		}
 
-		finalizeBackup(destPath);
 		const ok = checkIntegrity(destPath);
 		if (!ok) {
 			logger.error(
@@ -257,7 +265,7 @@ export class DbBackupService {
 		const start = Date.now();
 
 		await sqlite.backup(destPath);
-		finalizeBackup(destPath);
+		await finalizeBackup(destPath);
 
 		const ok = checkIntegrity(destPath);
 		if (!ok) {
