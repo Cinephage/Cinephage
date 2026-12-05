@@ -21,6 +21,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { redactUrl } from '#lib/server/utils/urlSecurity.js';
 import { INDEXER_USER_AGENT } from '#lib/server/indexers/http/userAgent.js';
 import { getIndexerFeatures } from '#lib/server/indexers/features.js';
+import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
 
 const logger = createChildLogger({ module: 'DownloadResolutionService' });
 
@@ -501,7 +502,8 @@ class DownloadResolutionService {
 			let currentUrl = downloadUrl;
 
 			for (let i = 0; i < maxRedirects; i++) {
-				const response = await fetch(currentUrl, {
+				// Tracker-supplied URL: validate and pin every hop.
+				const response = await fetchWithTimeout(currentUrl, {
 					method: 'GET',
 					headers: {
 						Accept: 'application/x-bittorrent, */*',

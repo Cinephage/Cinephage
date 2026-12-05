@@ -46,6 +46,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { IndexerHttp, createIndexerHttp } from '../http/IndexerHttp';
 import { DatabaseQueryExecutor, createDatabaseQueryExecutor } from './DatabaseQueryExecutor';
 import type { NewznabCapabilities } from '../newznab/types';
+import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
 
 /**
  * Configuration for creating a UnifiedIndexer instance
@@ -1256,7 +1257,11 @@ export class UnifiedIndexer implements IIndexer {
 			let response: Response | null = null;
 
 			for (let redirectCount = 0; redirectCount < maxRedirects; redirectCount++) {
-				response = await fetch(currentUrl, {
+				// The download URL comes from the tracker's response. Validate it and
+				// pin the resolved address on every hop: the old plain fetch followed
+				// a redirect to any host (cloud metadata, an internal port) with no
+				// check at all.
+				response = await fetchWithTimeout(currentUrl, {
 					method: 'GET',
 					headers,
 					redirect: 'manual'

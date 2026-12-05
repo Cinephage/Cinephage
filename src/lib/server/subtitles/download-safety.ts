@@ -17,18 +17,31 @@ function httpUrl(value: string | null | undefined): string | null {
 }
 
 /**
- * Throws `UnsafeUrlError` when the URL a provider would download resolves to a
- * private/reserved address or is otherwise outside the SSRF policy. Non-http
- * provider tokens (ids, opaque handles) pass through untouched.
+ * Throws `UnsafeUrlError` when `url` resolves to a private/reserved address or
+ * is otherwise outside the SSRF policy. Used for any URL a provider is about
+ * to fetch, including one discovered on a provider page.
+ */
+export async function assertSubtitleFetchUrlSafe(url: string): Promise<void> {
+	const safety = await resolveAndValidateUrl(url);
+	if (!safety.safe) {
+		throw new UnsafeUrlError(`Unsafe subtitle download URL: ${safety.reason ?? 'rejected'}`);
+	}
+}
+
+/**
+ * Throws `UnsafeUrlError` when any URL field the provider might fetch resolves
+ * to a private/reserved address. Non-http provider tokens (ids, opaque
+ * handles) pass through untouched.
+ *
+ * Every http field is checked, not the first one: providers disagree about
+ * precedence (SubDL and Subf2m prefer an http `providerSubtitleId` over
+ * `downloadUrl`), so short-circuiting on `downloadUrl` let a request supply a
+ * safe URL plus a hostile id and reach the hostile one.
  */
 export async function assertSubtitleDownloadUrlSafe(
 	result: Pick<SubtitleSearchResult, 'downloadUrl' | 'providerSubtitleId'>
 ): Promise<void> {
-	const candidate = httpUrl(result.downloadUrl) ?? httpUrl(result.providerSubtitleId);
-	if (!candidate) return;
-
-	const safety = await resolveAndValidateUrl(candidate);
-	if (!safety.safe) {
-		throw new UnsafeUrlError(`Unsafe subtitle download URL: ${safety.reason ?? 'rejected'}`);
+	for (const candidate of [httpUrl(result.downloadUrl), httpUrl(result.providerSubtitleId)]) {
+		if (candidate) await assertSubtitleFetchUrlSafe(candidate);
 	}
 }

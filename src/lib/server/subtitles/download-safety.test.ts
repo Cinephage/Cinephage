@@ -18,6 +18,18 @@ describe('assertSubtitleDownloadUrlSafe', () => {
 		).rejects.toThrow('Unsafe subtitle download URL');
 	});
 
+	it('rejects a loopback providerSubtitleId even when downloadUrl is public', async () => {
+		// The guard used to stop at the first http field (`??`), so a safe
+		// downloadUrl hid a hostile providerSubtitleId that SubDL/Subf2m fetch
+		// in preference to it.
+		await expect(
+			assertSubtitleDownloadUrlSafe({
+				downloadUrl: 'https://example.com/a.srt',
+				providerSubtitleId: 'http://127.0.0.1/private.srt'
+			})
+		).rejects.toThrow('Unsafe subtitle download URL');
+	});
+
 	it('accepts a public literal address', async () => {
 		await expect(
 			assertSubtitleDownloadUrlSafe({
