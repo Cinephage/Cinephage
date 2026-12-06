@@ -567,6 +567,17 @@ describe('hooks chain - viewer API gate', () => {
 		}
 	});
 
+	it('lets a viewer load cached TMDB images', async () => {
+		// The cache answers with the image, or a redirect to TMDB when it
+		// can't fetch it; either way the viewer gate must not refuse it.
+		const { event } = harness.makeEvent('GET', '/api/images/tmdb/w342/poster.jpg', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		const response = await harness.callHandle(event);
+		expect(response.status).not.toBe(403);
+		expect(response.status).not.toBe(401);
+	});
+
 	it('lets a viewer set their own language', async () => {
 		const { event } = harness.makeEvent('POST', '/api/user/language', {
 			headers: {
@@ -799,7 +810,9 @@ describe('hooks chain - viewer gate hardening', () => {
 			['GET', '/api/library%2Fmovies/../activity'],
 			['POST', '/api/discover'],
 			['DELETE', '/api/library/movies/abc'],
-			['PUT', '/api/system/status']
+			['PUT', '/api/system/status'],
+			['GET', '/api/images/tmdb/../../activity'],
+			['GET', '/api/images/other/w342/poster.jpg']
 		] as const;
 
 		for (const [method, path] of cases) {
