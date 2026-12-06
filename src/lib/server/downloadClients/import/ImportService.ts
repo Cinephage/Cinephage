@@ -28,7 +28,7 @@ import {
 	importFailures,
 	importOperations
 } from '#lib/server/db/schema.js';
-import { eq, and, or, inArray, gte } from 'drizzle-orm';
+import { eq, and, or, ne, inArray, gte } from 'drizzle-orm';
 import { downloadMonitor } from '../monitoring/DownloadMonitorService';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { computeMovieReplacement, computeEpisodeReplacement } from './replacement.js';
@@ -797,6 +797,73 @@ export class ImportService extends EventEmitter {
 	}
 
 	/**
+	 * Find another queue row for the same download (same client, same hash)
+	 * that has already been imported.
+	 *
+	 * One torrent can end up with two rows: a failed row and the re-grab that
+	 * replaced it, both picked up again when the client reports the torrent.
+	 * The first row to import moves the files out, so the other one finds an
+	 * empty folder. Without this check it waits for files that are never
+	 * coming, re-queued on every poll.
+	 */
+	private async findImportedSibling(
+		queueItem: typeof downloadQueue.$inferSelect
+	): Promise<typeof downloadQueue.$inferSelect | null> {
+		const ids = [...new Set([queueItem.downloadId, queueItem.infoHash].filter(Boolean))].map((id) =>
+			id!.toLowerCase()
+		);
+		if (ids.length === 0) return null;
+		const candidates = await db
+			.select()
+			.from(downloadQueue)
+			.where(
+				and(
+					ne(downloadQueue.id, queueItem.id),
+					eq(downloadQueue.downloadClientId, queueItem.downloadClientId),
+					inArray(downloadQueue.status, ['imported', 'seeding-imported'])
+				)
+			);
+		return (
+			candidates.find(
+				(row) =>
+					ids.includes(row.downloadId.toLowerCase()) ||
+					(!!row.infoHash && ids.includes(row.infoHash.toLowerCase()))
+			) ?? null
+		);
+	}
+
+	/**
+	 * Close a row whose folder is empty because a sibling row for the same
+	 * download already imported it. Returns true when the row was closed.
+	 */
+	private async closeIfImportedBySibling(
+		queueItem: typeof downloadQueue.$inferSelect,
+		worker: ImportWorker,
+		result: ImportJobResult
+	): Promise<boolean> {
+		const sibling = await this.findImportedSibling(queueItem);
+		if (!sibling) return false;
+		logger.info(
+			{
+				queueItemId: queueItem.id,
+				title: queueItem.title,
+				importedByQueueItemId: sibling.id,
+				importedByTitle: sibling.title
+			},
+			'Download already imported by another queue item for the same download; closing this one'
+		);
+		worker.log('info', 'Already imported by another queue item for the same download');
+		await downloadMonitor.markImported(
+			queueItem.id,
+			sibling.importedPath ?? '',
+			queueItem.protocol as 'torrent' | 'usenet' | 'debrid'
+		);
+		result.success = true;
+		result.error = 'Already imported';
+		return true;
+	}
+
+	/**
 	 * Keep a completed download retryable while the files have not landed.
 	 *
 	 * The poll loop re-requests the import for as long as the row is completed
@@ -1377,6 +1444,9 @@ export class ImportService extends EventEmitter {
 		const videoFiles = await this.findImportableFiles(downloadPath, importOptions);
 
 		if (videoFiles.length === 0) {
+			if (await this.closeIfImportedBySibling(queueItem, worker, result)) {
+				return result;
+			}
 			if (await this.stillWaitingForFiles(queueItem)) {
 				await this.deferUntilFilesArrive(queueItem, 'Movie import');
 				result.error = 'Waiting for files to appear in the download folder';
@@ -2013,6 +2083,9 @@ export class ImportService extends EventEmitter {
 		const videoFiles = await this.findImportableFiles(downloadPath, importOptions);
 
 		if (videoFiles.length === 0) {
+			if (await this.closeIfImportedBySibling(queueItem, worker, result)) {
+				return result;
+			}
 			if (await this.stillWaitingForFiles(queueItem)) {
 				await this.deferUntilFilesArrive(queueItem, 'Series import');
 				result.error = 'Waiting for files to appear in the download folder';
