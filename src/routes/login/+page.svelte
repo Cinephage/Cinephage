@@ -174,7 +174,7 @@
 				if (step.status === 'signed-in') {
 					jellyfinPolling = false;
 					jellyfin = null;
-					await goto('/', { refreshAll: true });
+					await goto(resolvePath('/'), { refreshAll: true });
 					return;
 				}
 				if (step.status === 'expired') {
