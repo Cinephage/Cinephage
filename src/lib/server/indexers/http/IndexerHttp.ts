@@ -17,6 +17,11 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { isCloudflareProtected, CloudflareProtectedError } from './CloudflareDetection';
 import { getSolvedUserAgent, hostOf, rememberSolvedUserAgent } from './browser-session.js';
 import {
+	browserSolveCooldownUntil,
+	recordBrowserSolveFailure,
+	recordBrowserSolveSuccess
+} from './browser-solve-cooldown.js';
+import {
 	RetryPolicy,
 	isRetryableStatusCode,
 	isRetryableNetworkError,
@@ -305,6 +310,18 @@ export class IndexerHttp {
 						throw new CloudflareProtectedError(host, response.status);
 					}
 
+					// A host whose solves keep failing does not get another browser
+					// until its cool-down ends: report the challenge at once, so the
+					// indexer health tracker backs the indexer off too.
+					const cooldownUntil = browserSolveCooldownUntil(host);
+					if (cooldownUntil !== undefined) {
+						this.log.debug(
+							{ url, host, cooldownUntil: new Date(cooldownUntil).toISOString() },
+							'Cloudflare detected, browser solves for this host are cooling down'
+						);
+						throw new CloudflareProtectedError(host, response.status);
+					}
+
 					// A restart leaves the availability probe running for a couple of
 					// seconds; wait for it rather than reporting "no solver" to a
 					// challenge that arrived first.
@@ -312,6 +329,7 @@ export class IndexerHttp {
 						captchaSolver.isAvailable() || (await captchaSolver.waitUntilReady());
 					if (captchaSolverAvailable) {
 						this.log.info({ url, host }, 'Cloudflare detected, fetching through browser');
+						const solveStartedAt = Date.now();
 
 						// Fetch directly through the browser - this bypasses JA3/TLS fingerprinting
 						// that prevents Node.js fetch from working even with valid cookies
@@ -330,6 +348,7 @@ export class IndexerHttp {
 						});
 
 						if (fetchResult.success) {
+							recordBrowserSolveSuccess(host);
 							this.log.info(
 								{
 									host,
@@ -374,7 +393,17 @@ export class IndexerHttp {
 							};
 						}
 
-						// Browser fetch failed
+						// Browser fetch failed. A solve cut off by the search timeout
+						// counts against the host as well (see browser-solve-cooldown).
+						const counted = recordBrowserSolveFailure(host, solveStartedAt);
+						const cooldownStarted = browserSolveCooldownUntil(host);
+						if (counted && cooldownStarted !== undefined) {
+							this.log.warn(
+								{ host, cooldownUntil: new Date(cooldownStarted).toISOString() },
+								'Browser solves keep failing for this host; pausing them'
+							);
+						}
+
 						if (options.signal?.aborted) {
 							// The caller's abort (early-exit sibling or search
 							// timeout) closed the browser mid-solve. Classify as a
