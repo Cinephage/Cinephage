@@ -84,7 +84,13 @@ const SENSITIVE_QUERY_KEYS = [
 	'cookie',
 	'session',
 	'credential',
-	'key'
+	'key',
+	'mac',
+	'rsskey',
+	'sig',
+	'policy',
+	'signature',
+	'hdnts'
 ];
 
 const SENSITIVE_OBJECT_KEYS = [
@@ -102,8 +108,15 @@ const SENSITIVE_OBJECT_KEYS = [
 	'auth',
 	'authorization',
 	'cookie',
+	'cookies',
 	'session',
-	'credential'
+	'credential',
+	'mac',
+	'rsskey',
+	'sig',
+	'policy',
+	'signature',
+	'hdnts'
 ];
 
 function getRuntimeEnv(key: string): string | undefined {
@@ -210,6 +223,9 @@ function redactString(input: string): string {
 		new RegExp(`([?&](?:${queryKeyPattern})=)[^&\\s;]+`, 'gi'),
 		(_match, prefix: string) => `${prefix}${REDACTED}`
 	);
+
+	// Debrid/portal links carry the credential as a path segment (`/d/<token>`).
+	redacted = redacted.replace(/(\/d\/)[A-Za-z0-9_-]{8,}/g, `$1${REDACTED}`);
 
 	// camelCase compounds: `sessionToken=...`, `apiToken: ...`. The `\b` below
 	// never matches inside a camelCase word, so a token logged as part of a

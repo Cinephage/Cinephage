@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	CINEPHAGE_PLUGIN_GUID,
 	compareVersions,
+	isSafePackageFileName,
 	pickCompatibleVersion,
 	toJellyfinManifest,
 	type CinephagePluginPackage,
@@ -65,5 +66,19 @@ describe('toJellyfinManifest', () => {
 			'http://192.168.1.10:3000/api/jellyfin-plugin/packages/cinephage-jellyfin-0.1.0.0.zip'
 		);
 		expect(manifest.versions[0]).not.toHaveProperty('file');
+	});
+});
+
+describe('isSafePackageFileName', () => {
+	it('accepts a plain package name', () => {
+		expect(isSafePackageFileName('cinephage-jellyfin-0.1.0.0.zip')).toBe(true);
+	});
+
+	it('rejects traversal and multi-segment names', () => {
+		expect(isSafePackageFileName('../secret.zip')).toBe(false);
+		expect(isSafePackageFileName('a/b.zip')).toBe(false);
+		expect(isSafePackageFileName('/etc/passwd')).toBe(false);
+		expect(isSafePackageFileName('..')).toBe(false);
+		expect(isSafePackageFileName('')).toBe(false);
 	});
 });

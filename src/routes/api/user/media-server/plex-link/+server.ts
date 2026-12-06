@@ -14,8 +14,8 @@ import type { RequestHandler } from './$types.js';
 import { z } from 'zod';
 import { parseBody } from '#lib/server/api/validate.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { plexPinService } from '#lib/server/mediaServerLink/PlexPinService.js';
-import { fetchPlexAccount } from '#lib/server/mediaServerLink/plexTv.js';
+import { plexPinService } from '#lib/server/identity/providers/plexPins.js';
+import { fetchPlexAccount } from '#lib/server/identity/providers/plexTv.js';
 import { mediaServerLinkService } from '#lib/server/mediaServerLink/MediaServerLinkService.js';
 
 const logger = createChildLogger({ module: 'UserPlexLinkApi', logDomain: 'auth' });

@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /**
@@ -58,7 +58,27 @@ function createConnection(): Database.Database {
 		// Continue with SQLite defaults rather than making the app unstartable.
 	}
 
+	restrictDatabaseFilePermissions(resolveDatabasePath());
+
 	return sqlite;
+}
+
+/**
+ * The database holds session tokens and password hashes, so it must not be
+ * world-readable. A bare-metal install inherits the process umask (0644 in
+ * practice); the Docker image only avoids this because its entrypoint sets
+ * `umask 077`. Tighten the database and its WAL/SHM companions on every open -
+ * they are created by the pragma above.
+ */
+function restrictDatabaseFilePermissions(dbPath: string): void {
+	if (dbPath === ':memory:' || dbPath.startsWith('file:')) return;
+	for (const suffix of ['', '-wal', '-shm']) {
+		try {
+			chmodSync(`${dbPath}${suffix}`, 0o600);
+		} catch {
+			// Companion file not created yet, or a filesystem without POSIX modes.
+		}
+	}
 }
 
 let connection: Database.Database | null = null;

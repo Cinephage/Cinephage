@@ -34,6 +34,7 @@ import { dirname, join, basename, extname } from 'node:path';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getSubtitleSyncService } from './SubtitleSyncService';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/index.js';
+import { assertSubtitleDownloadUrlSafe } from '../download-safety.js';
 
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 
@@ -308,6 +309,11 @@ export class SubtitleDownloadService {
 		if (!provider) {
 			throw new Error(`Provider not available: ${result.providerId}`);
 		}
+
+		// Screen the provider-supplied URL before the download attempt: a rejected
+		// target is a policy refusal, not a provider failure, so it must not feed
+		// the provider's error/throttle state.
+		await assertSubtitleDownloadUrlSafe(result);
 
 		// Download subtitle content (rate-limited via the provider's shared limiter)
 		let content: Buffer;

@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getStreamingIndexerSettingsMock = vi.hoisted(() => vi.fn());
 const getExternalUrlMock = vi.hoisted(() => vi.fn());
-const isTrustedOriginMock = vi.hoisted(() => vi.fn());
+const isTrustedRequestOriginMock = vi.hoisted(() => vi.fn());
 
 vi.mock('./settings', () => ({
 	getStreamingIndexerSettings: getStreamingIndexerSettingsMock
 }));
 
 vi.mock('#lib/server/utils/origin.js', () => ({
-	isTrustedOrigin: isTrustedOriginMock
+	isTrustedRequestOrigin: isTrustedRequestOriginMock
 }));
 
 vi.mock('#lib/server/settings/SystemSettingsService.js', () => ({
@@ -23,7 +23,7 @@ describe('getBaseUrl', () => {
 		getStreamingIndexerSettingsMock.mockReset();
 		getExternalUrlMock.mockReset();
 		getExternalUrlMock.mockResolvedValue(null);
-		isTrustedOriginMock.mockImplementation((origin: string) =>
+		isTrustedRequestOriginMock.mockImplementation((origin: string) =>
 			origin.startsWith('http://internal')
 		);
 	});
@@ -118,7 +118,7 @@ describe('External URL fallback', () => {
 	beforeEach(() => {
 		getStreamingIndexerSettingsMock.mockReset();
 		getExternalUrlMock.mockReset();
-		isTrustedOriginMock.mockImplementation((origin: string) =>
+		isTrustedRequestOriginMock.mockImplementation((origin: string) =>
 			origin.startsWith('http://internal')
 		);
 	});

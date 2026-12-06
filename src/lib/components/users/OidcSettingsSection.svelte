@@ -71,7 +71,15 @@
 			if (!locked('buttonLabel')) body.buttonLabel = buttonLabel;
 			if (!locked('clientSecret') && clientSecret !== '') body.clientSecret = clientSecret;
 
-			const response = await apiPut<OidcView>('/api/settings/users/oidc', body);
+			const response = await apiPut<OidcView & { strandedUsers?: number }>(
+				'/api/settings/users/oidc',
+				body
+			);
+			if ((response.strandedUsers ?? 0) > 0) {
+				// Allowed, but not silently: those accounts now have no way in
+				// until an admin gives them a password.
+				toasts.warning(m.users_ssoStranded({ count: response.strandedUsers ?? 0 }));
+			}
 			reset({ settings: response.settings, callbackUrl: response.callbackUrl });
 			toasts.success(m.users_ssoSaved());
 		} catch (error) {

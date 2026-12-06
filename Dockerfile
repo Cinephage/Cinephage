@@ -110,8 +110,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 	&& rm -rf /var/lib/apt/lists/*
 
 # Install alass (Automatic Language-Agnostic Subtitle Synchronization)
-RUN curl -fsSL https://github.com/kaegi/alass/releases/download/v2.0.0/alass-linux64 \
+# Pinned by sha256: the binary runs against library files, so a replaced
+# release asset must fail the build instead of executing in the image.
+RUN curl -fsSL --retry 3 https://github.com/kaegi/alass/releases/download/v2.0.0/alass-linux64 \
 	-o /usr/local/bin/alass-cli \
+	&& echo "7bd0b9ae7e035d3ba940eacffb21243614df36231d47f21f0b4ce42001ab7fcd  /usr/local/bin/alass-cli" | sha256sum -c - \
 	&& chmod +x /usr/local/bin/alass-cli
 
 # Runtime does not need npm tooling; remove to shrink attack surface and CVE footprint.

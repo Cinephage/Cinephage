@@ -11,42 +11,51 @@
  * the token, decides the local account (plexSignIn.ts) and issues an
  * ordinary better-auth session - so bans, session revocation and cookie
  * handling behave exactly as for password sign-in.
+ *
+ * The session and the account creation are not spelled out here: both go
+ * through identity/provision.ts so every provider shares one seam.
  */
 
 import { z } from 'zod';
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthEndpoint } from 'better-auth/api';
-import { setSessionCookie } from 'better-auth/cookies';
 import { createChildLogger } from '#lib/logging/index.js';
-import { plexPinService } from '#lib/server/mediaServerLink/PlexPinService.js';
-import { fetchPlexAccount } from '#lib/server/mediaServerLink/plexTv.js';
+import { plexPinService } from '#lib/server/identity/providers/plexPins.js';
+import { fetchPlexAccount } from '#lib/server/identity/providers/plexTv.js';
 import { mediaServerLinkService } from '#lib/server/mediaServerLink/MediaServerLinkService.js';
+import {
+	createProvisionedUser,
+	issueSession,
+	linkIdentity
+} from '#lib/server/identity/provision.js';
+import { PendingCapacityError } from '#lib/server/identity/pending.js';
+import { IDENTITY_ERROR_CODES } from '#lib/server/identity/types.js';
 import { resolvePlexSignIn } from './plexSignIn.js';
-import { runTrustedProvisioning } from './provisioning.js';
 import { isSetupComplete } from './setup.js';
 
 const logger = createChildLogger({ module: 'PlexSignIn', logDomain: 'auth' });
 
 export const PLEX_SIGN_IN_ERROR_CODES = {
-	unavailable: 'PLEX_SIGN_IN_UNAVAILABLE',
-	noAccess: 'PLEX_NO_ACCESS',
-	notLinked: 'PLEX_NOT_LINKED',
-	accountUnavailable: 'PLEX_ACCOUNT_UNAVAILABLE',
-	ambiguous: 'PLEX_AMBIGUOUS_LINK',
-	upstream: 'PLEX_UPSTREAM_ERROR'
+	unavailable: IDENTITY_ERROR_CODES.unavailable,
+	noAccess: IDENTITY_ERROR_CODES.noAccess,
+	notLinked: IDENTITY_ERROR_CODES.notLinked,
+	accountUnavailable: IDENTITY_ERROR_CODES.accountUnavailable,
+	ambiguous: IDENTITY_ERROR_CODES.ambiguous,
+	upstream: IDENTITY_ERROR_CODES.upstream,
+	rateLimited: IDENTITY_ERROR_CODES.rateLimited
 } as const;
 
-function refuse(status: 'FORBIDDEN' | 'CONFLICT' | 'BAD_GATEWAY', code: string, message: string) {
+function refuse(
+	status: 'FORBIDDEN' | 'CONFLICT' | 'BAD_GATEWAY' | 'TOO_MANY_REQUESTS',
+	code: string,
+	message: string
+) {
 	return new APIError(status, { code, message });
 }
 
 async function assertAvailable(): Promise<void> {
 	if (!(await isSetupComplete()) || !(await mediaServerLinkService.hasPlexSignInServer())) {
-		throw refuse(
-			'FORBIDDEN',
-			PLEX_SIGN_IN_ERROR_CODES.unavailable,
-			'Plex sign-in is not available.'
-		);
+		throw refuse('FORBIDDEN', IDENTITY_ERROR_CODES.unavailable, 'Plex sign-in is not available.');
 	}
 }
 
@@ -60,8 +69,15 @@ export const plexAuth = () =>
 					const pin = await plexPinService.create({ kind: 'sign-in' });
 					return ctx.json(pin);
 				} catch (error) {
+					if (error instanceof PendingCapacityError) {
+						throw refuse(
+							'TOO_MANY_REQUESTS',
+							IDENTITY_ERROR_CODES.rateLimited,
+							'Too many sign-in attempts in flight. Try again shortly.'
+						);
+					}
 					logger.warn({ err: error }, '[PlexSignIn] PIN creation failed');
-					throw refuse('BAD_GATEWAY', PLEX_SIGN_IN_ERROR_CODES.upstream, 'Could not reach Plex.');
+					throw refuse('BAD_GATEWAY', IDENTITY_ERROR_CODES.upstream, 'Could not reach Plex.');
 				}
 			}),
 
@@ -82,7 +98,7 @@ export const plexAuth = () =>
 						poll = await plexPinService.poll(ctx.body.handle, { kind: 'sign-in' });
 					} catch (error) {
 						logger.warn({ err: error }, '[PlexSignIn] PIN poll failed');
-						throw refuse('BAD_GATEWAY', PLEX_SIGN_IN_ERROR_CODES.upstream, 'Could not reach Plex.');
+						throw refuse('BAD_GATEWAY', IDENTITY_ERROR_CODES.upstream, 'Could not reach Plex.');
 					}
 					if (poll.outcome !== 'authorized') {
 						return ctx.json({ status: poll.outcome });
@@ -94,7 +110,7 @@ export const plexAuth = () =>
 						account = await fetchPlexAccount(poll.authToken);
 					} catch (error) {
 						logger.warn({ err: error }, '[PlexSignIn] Account lookup failed');
-						throw refuse('BAD_GATEWAY', PLEX_SIGN_IN_ERROR_CODES.upstream, 'Could not reach Plex.');
+						throw refuse('BAD_GATEWAY', IDENTITY_ERROR_CODES.upstream, 'Could not reach Plex.');
 					}
 					if (!account) {
 						return ctx.json({ status: 'expired' });
@@ -105,23 +121,31 @@ export const plexAuth = () =>
 					switch (decision.outcome) {
 						case 'existing':
 							userId = decision.userId;
+							// A Plex account linked before identity rows existed is adopted
+							// here, so every later sign-in goes through one identity store.
+							await linkIdentity(userId, 'plex', account.id);
 							break;
 						case 'provision': {
-							userId = await runTrustedProvisioning('plex', async () => {
-								const created = await ctx.context.internalAdapter.createUser(
-									{
-										email: decision.email,
-										name: decision.username,
-										username: decision.username,
-										displayUsername: decision.username
-									},
-									{ method: 'plex' }
-								);
-								// No credential account: a Plex-provisioned account
-								// has no local login. An admin password reset creates
-								// one if local login is ever wanted.
-								return created.id;
-							});
+							userId = await createProvisionedUser(
+								ctx,
+								{
+									providerId: 'plex',
+									subject: account.id,
+									username: decision.username,
+									email: decision.email,
+									serverAccess: decision.servers.map((server) => ({
+										serverId: server.serverId,
+										serverUserId: account.id,
+										serverUsername: server.serverUsername
+									}))
+								},
+								{
+									outcome: 'provision',
+									username: decision.username,
+									email: decision.email,
+									role: 'user'
+								}
+							);
 							for (const server of decision.servers) {
 								await mediaServerLinkService.linkValidatedServerUser(
 									userId,
@@ -139,51 +163,34 @@ export const plexAuth = () =>
 						case 'no-access':
 							throw refuse(
 								'FORBIDDEN',
-								PLEX_SIGN_IN_ERROR_CODES.noAccess,
+								IDENTITY_ERROR_CODES.noAccess,
 								'This Plex account does not have access to the Plex server.'
 							);
 						case 'not-linked':
 							throw refuse(
 								'FORBIDDEN',
-								PLEX_SIGN_IN_ERROR_CODES.notLinked,
+								IDENTITY_ERROR_CODES.notLinked,
 								'This Plex account is not linked to a Cinephage account.'
 							);
 						case 'account-unavailable':
 							throw refuse(
 								'CONFLICT',
-								PLEX_SIGN_IN_ERROR_CODES.accountUnavailable,
+								IDENTITY_ERROR_CODES.accountUnavailable,
 								'An account could not be created for this Plex user.'
 							);
 						case 'ambiguous':
 							throw refuse(
 								'CONFLICT',
-								PLEX_SIGN_IN_ERROR_CODES.ambiguous,
+								IDENTITY_ERROR_CODES.ambiguous,
 								'This Plex account is linked to more than one Cinephage account.'
 							);
 						case 'server-error':
-							throw refuse(
-								'BAD_GATEWAY',
-								PLEX_SIGN_IN_ERROR_CODES.upstream,
-								'Could not reach Plex.'
-							);
+							throw refuse('BAD_GATEWAY', IDENTITY_ERROR_CODES.upstream, 'Could not reach Plex.');
 					}
 
-					const user = await ctx.context.internalAdapter.findUserById(userId);
-					if (!user) {
-						throw refuse(
-							'FORBIDDEN',
-							PLEX_SIGN_IN_ERROR_CODES.notLinked,
-							'This Plex account is not linked to a Cinephage account.'
-						);
-					}
+					await issueSession(ctx, userId, ctx.body.rememberMe === true);
 
-					// The admin plugin's session.create.before hook refuses
-					// banned accounts here, same as password sign-in.
-					const dontRememberMe = ctx.body.rememberMe !== true;
-					const session = await ctx.context.internalAdapter.createSession(user.id, dontRememberMe);
-					await setSessionCookie(ctx, { session, user }, dontRememberMe);
-
-					logger.info({ userId: user.id, plexAccountId: account.id }, '[PlexSignIn] Signed in');
+					logger.info({ userId, plexAccountId: account.id }, '[PlexSignIn] Signed in');
 					return ctx.json({ status: 'signed-in' });
 				}
 			)

@@ -17,19 +17,23 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { mediaBrowserServers, userMediaServerLinks } from '#lib/server/db/schema.js';
 import { getMediaBrowserManager } from '#lib/server/notifications/mediabrowser/MediaBrowserManager.js';
-import { MediaBrowserClient } from '#lib/server/notifications/mediabrowser/MediaBrowserClient.js';
 import type { MediaBrowserServerRecord } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { listPlexServerUsers } from './plexUserDirectory.js';
-import type { PlexAccount } from './plexTv.js';
+import type { PlexAccount } from '#lib/server/identity/providers/plexTv.js';
+import {
+	isQuickConnectEnabled as providerQuickConnectEnabled,
+	jellyfinRequest as providerJellyfinRequest,
+	pollQuickConnect,
+	startQuickConnect,
+	QUICK_CONNECT_TTL_MS
+} from '#lib/server/identity/providers/jellyfin.js';
+import { pendingChallenges } from '#lib/server/identity/pending.js';
 
 const logger = createChildLogger({ module: 'MediaServerLink', logDomain: 'auth' });
 
-/** Quick Connect requests on the Jellyfin side expire after ~10 minutes. */
-const PAIRING_TTL_MS = 10 * 60 * 1000;
-const REQUEST_TIMEOUT_MS = 10_000;
 /** Device identity for pairing calls; distinct from the notifier's device. */
-const LINK_DEVICE = 'cinephage-link';
+type LinkPairingValue = { link: LinkRecord } | { conflict: string };
 
 /**
  * Server types whose user directory can be enumerated (bulk import). Plex
@@ -110,32 +114,7 @@ export type AdminLinkResult =
 	| { outcome: 'unknown-server-user' }
 	| { outcome: 'conflict'; message: string };
 
-type PendingPairing = {
-	userId: string;
-	serverId: string;
-	secret: string;
-	code: string;
-	expiresAt: number;
-};
-
-function authHeaders(server: MediaBrowserServerRecord): Record<string, string> {
-	// Reuse the shared header builder, but under the pairing's own device
-	// identity so tokens minted by Quick Connect could be attributed and
-	// cleaned up separately from the notifier's device.
-	const base = MediaBrowserClient.authHeadersFor(server.serverType, server.apiKey);
-	if (typeof base.Authorization === 'string') {
-		base.Authorization = base.Authorization.replace(
-			'DeviceId="cinephage-server"',
-			`DeviceId="${LINK_DEVICE}"`
-		);
-	}
-	return base;
-}
-
 class MediaServerLinkService {
-	/** In-flight pairings keyed by `${userId}:${serverId}`. */
-	private readonly pending = new Map<string, PendingPairing>();
-
 	private async getJellyfinServer(serverId: string): Promise<MediaBrowserServerRecord | null> {
 		const server = await getMediaBrowserManager().getServerRecord(serverId);
 		if (!server || !server.enabled || server.serverType !== 'jellyfin') {
@@ -158,16 +137,9 @@ class MediaServerLinkService {
 		path: string,
 		init: RequestInit = {}
 	): Promise<Response> {
-		return fetch(`${server.host.replace(/\/+$/, '')}${path}`, {
-			...init,
-			headers: {
-				Accept: 'application/json',
-				'Content-Type': 'application/json',
-				...authHeaders(server),
-				...init.headers
-			},
-			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-		});
+		// One HTTP implementation for identity and linking: headers, device id and
+		// timeout live in identity/providers/jellyfin.ts.
+		return providerJellyfinRequest(server, path, init);
 	}
 
 	private static pairingKey(userId: string, serverId: string): string {
@@ -302,13 +274,7 @@ class MediaServerLinkService {
 	}
 
 	async isQuickConnectEnabled(server: MediaBrowserServerRecord): Promise<boolean> {
-		try {
-			const response = await this.jellyfinRequest(server, '/QuickConnect/Enabled');
-			if (!response.ok) return false;
-			return (await response.json()) === true;
-		} catch {
-			return false;
-		}
+		return providerQuickConnectEnabled(server);
 	}
 
 	async getLinks(userId: string): Promise<LinkRecord[]> {
@@ -403,30 +369,37 @@ class MediaServerLinkService {
 		}
 
 		try {
-			const response = await this.jellyfinRequest(server, '/QuickConnect/Initiate', {
-				method: 'POST'
+			const { code, secret } = await startQuickConnect(server);
+			const expiresAt = Date.now() + QUICK_CONNECT_TTL_MS;
+			// The route polls by (userId, serverId), so the challenge is registered
+			// under that key instead of an opaque handle.
+			pendingChallenges.register<LinkPairingValue>({
+				provider: 'jellyfin',
+				owner: { kind: 'link', userId },
+				handle: MediaServerLinkService.pairingKey(userId, serverId),
+				ttlMs: QUICK_CONNECT_TTL_MS,
+				poll: async () => {
+					const polled = await pollQuickConnect(server, secret);
+					if (polled.status === 'pending') return { status: 'pending' };
+					if (polled.status === 'expired') return { status: 'expired' };
+
+					const inserted = await this.insertLink(
+						userId,
+						serverId,
+						polled.value.serverUserId,
+						polled.value.username
+					);
+					if ('conflict' in inserted) {
+						return { status: 'ready', value: { conflict: inserted.conflict } };
+					}
+					logger.info(
+						{ userId, serverId, serverUserId: polled.value.serverUserId },
+						'[MediaServerLink] Linked account via Quick Connect'
+					);
+					return { status: 'ready', value: { link: inserted } };
+				}
 			});
-			if (!response.ok) {
-				const message = `QuickConnect initiate failed with ${response.status}`;
-				logger.warn({ serverId, status: response.status }, '[MediaServerLink] ' + message);
-				return { outcome: 'server-error', message };
-			}
-
-			const result = (await response.json()) as { Secret?: string; Code?: string };
-			if (!result.Secret || !result.Code) {
-				return { outcome: 'server-error', message: 'Malformed QuickConnect response' };
-			}
-
-			const expiresAt = Date.now() + PAIRING_TTL_MS;
-			this.pending.set(MediaServerLinkService.pairingKey(userId, serverId), {
-				userId,
-				serverId,
-				secret: result.Secret,
-				code: result.Code,
-				expiresAt
-			});
-
-			return { outcome: 'initiated', code: result.Code, expiresAt };
+			return { outcome: 'initiated', code, expiresAt };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : 'QuickConnect initiate failed';
 			logger.error({ err: error, serverId }, '[MediaServerLink] initiate error');
@@ -435,87 +408,34 @@ class MediaServerLinkService {
 	}
 
 	/**
-	 * Poll a pending pairing; when Jellyfin reports the code authorized this
-	 * exchanges the secret, reads the Jellyfin identity, DISCARDS the access
-	 * token, and writes the link.
+	 * Poll a pending pairing; when the server reports the code authorized, the
+	 * shared challenge's poll exchanges it, reads the identity, DISCARDS the
+	 * access token, and writes the link.
 	 */
 	async checkPairing(userId: string, serverId: string): Promise<PairingStatusResult> {
-		const key = MediaServerLinkService.pairingKey(userId, serverId);
-		const pending = this.pending.get(key);
-		if (!pending || pending.expiresAt < Date.now()) {
-			this.pending.delete(key);
-			return { outcome: 'no-pairing' };
-		}
+		const result = await pendingChallenges.poll<LinkPairingValue>(
+			MediaServerLinkService.pairingKey(userId, serverId),
+			{ kind: 'link', userId }
+		);
 
-		const server = await this.getJellyfinServer(serverId);
-		if (!server) {
-			return { outcome: 'no-pairing' };
-		}
+		if (result.status === 'pending') return { outcome: 'pending' };
+		if (result.status === 'expired') return { outcome: 'no-pairing' };
 
-		try {
-			const response = await this.jellyfinRequest(
-				server,
-				`/QuickConnect/Connect?secret=${encodeURIComponent(pending.secret)}`
-			);
-			if (response.status === 404) {
-				this.pending.delete(key);
-				return { outcome: 'expired' };
-			}
-			if (!response.ok) {
-				return { outcome: 'server-error', message: `QuickConnect status ${response.status}` };
-			}
-
-			const status = (await response.json()) as { Authenticated?: boolean };
-			if (!status.Authenticated) {
-				return { outcome: 'pending' };
-			}
-
-			const exchange = await this.jellyfinRequest(server, '/Users/AuthenticateWithQuickConnect', {
-				method: 'POST',
-				body: JSON.stringify({ Secret: pending.secret })
-			});
-			if (!exchange.ok) {
-				this.pending.delete(key);
-				return { outcome: 'server-error', message: `QuickConnect exchange ${exchange.status}` };
-			}
-
-			const auth = (await exchange.json()) as {
-				User?: { Id?: string; Name?: string };
+		if ('conflict' in result.value) {
+			return {
+				outcome: 'conflict',
+				message:
+					result.value.conflict === 'server-account-linked-elsewhere'
+						? 'This Jellyfin account is already linked to another user.'
+						: 'Could not save the link.'
 			};
-			if (!auth.User?.Id || !auth.User?.Name) {
-				this.pending.delete(key);
-				return { outcome: 'server-error', message: 'Malformed QuickConnect exchange' };
-			}
-
-			// Identity only: the AccessToken from the exchange is discarded.
-			const inserted = await this.insertLink(userId, serverId, auth.User.Id, auth.User.Name);
-			this.pending.delete(key);
-
-			if ('conflict' in inserted) {
-				return {
-					outcome: 'conflict',
-					message:
-						inserted.conflict === 'server-account-linked-elsewhere'
-							? 'This Jellyfin account is already linked to another user.'
-							: 'Could not save the link.'
-				};
-			}
-
-			logger.info(
-				{ userId, serverId, serverUserId: auth.User.Id },
-				'[MediaServerLink] Linked account via Quick Connect'
-			);
-			return { outcome: 'linked', link: inserted };
-		} catch (error) {
-			const message = error instanceof Error ? error.message : 'QuickConnect poll failed';
-			logger.error({ err: error, serverId }, '[MediaServerLink] poll error');
-			return { outcome: 'server-error', message };
 		}
+		return { outcome: 'linked', link: result.value.link };
 	}
 
 	/** Cancel a pending pairing (user closed the dialog). */
 	cancelPairing(userId: string, serverId: string): void {
-		this.pending.delete(MediaServerLinkService.pairingKey(userId, serverId));
+		pendingChallenges.cancel(MediaServerLinkService.pairingKey(userId, serverId));
 	}
 
 	/** List a server's users for the admin-mediated picker. */

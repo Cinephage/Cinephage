@@ -39,6 +39,11 @@ const SAVE_REFUSALS: Record<OidcSettingsErrorCode, { status: number; error: stri
 		status: 409,
 		error:
 			'Give an administrator account a password first: with the password form hidden, an outage at the provider would lock everyone out.'
+	},
+	lockout: {
+		status: 409,
+		error:
+			'An administrator signs in only through single sign-on. Give that account a password, or another admin a password, before turning it off.'
 	}
 };
 
@@ -78,18 +83,25 @@ export const PUT: RequestHandler = async (event) => {
 	const { envLocked } = await getOidcPublicConfig();
 	for (const field of envLocked) delete body[field];
 
+	let strandedUsers: number;
 	try {
-		await saveOidcConfig(body);
+		({ strandedUsers } = await saveOidcConfig(body));
 	} catch (error) {
 		if (error instanceof OidcSettingsError) {
 			const refusal = SAVE_REFUSALS[error.code];
 			return Response.json(
-				{ success: false, code: error.code, error: refusal.error },
+				{
+					success: false,
+					// One canonical code for every lockout refusal, whichever
+					// surface produced it.
+					code: error.code === 'lockout' ? 'IDENTITY_LOCKOUT' : error.code,
+					error: refusal.error
+				},
 				{ status: refusal.status }
 			);
 		}
 		throw error;
 	}
 	resetOidcDiscoveryCache();
-	return Response.json({ success: true, ...(await getOidcSettingsView()) });
+	return Response.json({ success: true, strandedUsers, ...(await getOidcSettingsView()) });
 };

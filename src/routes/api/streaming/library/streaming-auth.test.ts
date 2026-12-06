@@ -99,7 +99,7 @@ vi.mock('#lib/server/security/headers.js', () => ({
 }));
 
 vi.mock('#lib/server/utils/origin.js', () => ({
-	isTrustedOrigin: vi.fn().mockReturnValue(true)
+	isTrustedRequestOrigin: vi.fn().mockReturnValue(true)
 }));
 
 vi.mock('#lib/server/hooks/error-handler.js', () => ({

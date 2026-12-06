@@ -52,13 +52,15 @@ class StreamUrlCache {
 	private cache: Map<string, CachedStream> = new Map();
 	private locks: Map<string, Promise<void>> = new Map();
 	/**
-	 * Hosts each lineup item legitimately streams from.
+	 * Upstreams each lineup item legitimately streams from, keyed by URL host
+	 * plus any non-default port.
 	 *
 	 * The segment proxy takes the upstream URL as a query parameter, so without
 	 * binding, anyone holding a streaming key could use it as a general-purpose
-	 * outbound proxy. A lineup's own host is learned on every resolution, and
-	 * HLS playlists add the hosts their segment URLs point at (CDNs routinely
-	 * differ from the playlist host).
+	 * outbound proxy. A lineup's own upstream is learned on every resolution,
+	 * and HLS playlists add the hosts their segment URLs point at (CDNs
+	 * routinely differ from the playlist host). Ports are part of the key so a
+	 * provider host cannot be re-used to reach a different service on it.
 	 */
 	private allowedHosts: Map<string, Set<string>> = new Map();
 
@@ -218,7 +220,7 @@ class StreamUrlCache {
 			// Learn the host this lineup actually streams from so the segment
 			// proxy can refuse anything else.
 			try {
-				this.allowHost(lineupItemId, new URL(result.url).hostname);
+				this.allowHost(lineupItemId, new URL(result.url).host.toLowerCase());
 			} catch {
 				// Non-URL resolution (should not happen): no host to bind.
 			}

@@ -1,5 +1,5 @@
 /**
- * PlexPinService: handles are opaque, bound to their purpose, and an
+ * plexPins: handles are opaque, bound to their purpose, and an
  * approved PIN's token is handed out exactly once.
  */
 
@@ -13,7 +13,7 @@ const plexTv = vi.hoisted(() => ({
 
 vi.mock('./plexTv.js', () => plexTv);
 
-const { plexPinService } = await import('./PlexPinService.js');
+const { plexPinService } = await import('./plexPins.js');
 
 beforeEach(() => {
 	plexPinService.clear();
@@ -21,7 +21,7 @@ beforeEach(() => {
 	plexTv.checkPlexPin.mockReset();
 });
 
-describe('PlexPinService', () => {
+describe('plexPins', () => {
 	it('returns an opaque handle and the approval URL', async () => {
 		const pin = await plexPinService.create({ kind: 'sign-in' });
 		expect(pin.authUrl).toBe('https://app.plex.tv/auth#?code=abc');

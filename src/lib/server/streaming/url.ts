@@ -8,7 +8,7 @@
 import { getStreamingIndexerSettings } from './settings';
 import { getSystemSettingsService } from '#lib/server/settings/SystemSettingsService.js';
 import { logger } from '#lib/logging/index.js';
-import { isTrustedOrigin } from '#lib/server/utils/origin.js';
+import { isTrustedRequestOrigin } from '#lib/server/utils/origin.js';
 
 // Cache the database baseUrl to avoid repeated DB queries on every request
 let cachedBaseUrl: string | null = null;
@@ -40,7 +40,7 @@ function getTrustedForwardedHeaders(request: Request): {
 } {
 	let trusted = false;
 	try {
-		trusted = isTrustedOrigin(new URL(request.url).origin);
+		trusted = isTrustedRequestOrigin(new URL(request.url).origin);
 	} catch {
 		// Fall back to the request URL when it is malformed.
 	}

@@ -148,6 +148,10 @@ export async function readPluginBuild(): Promise<CinephagePluginBuild | null> {
 
 		for (const version of entry.versions as CinephagePluginVersion[]) {
 			if (!version?.version || !version.file) continue;
+			// A manifest is build output, but it is also the only thing standing
+			// between the public package route and a path outside the dist
+			// directory. Reject anything that is not a bare file name.
+			if (!isSafePackageFileName(version.file)) continue;
 			pkg.versions.push(version);
 			files.set(version.file, join(directoryPath, version.file));
 		}
@@ -163,8 +167,13 @@ export async function readPluginBuild(): Promise<CinephagePluginBuild | null> {
  * Resolves a package file named by the manifest. Only names the manifest
  * declares are served: the request path never becomes a filesystem path.
  */
+/** A manifest `file` entry must be a bare name inside the dist directory. */
+export function isSafePackageFileName(file: string): boolean {
+	return file.length > 0 && file !== '.' && file !== '..' && basename(file) === file;
+}
+
 export async function readPluginPackage(file: string): Promise<Buffer | null> {
-	if (basename(file) !== file) return null;
+	if (!isSafePackageFileName(file)) return null;
 
 	const build = await readPluginBuild();
 	const path = build?.files.get(file);

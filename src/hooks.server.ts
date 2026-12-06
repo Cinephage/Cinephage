@@ -1,6 +1,6 @@
 /** SvelteKit request pipeline for localization, authentication, logging, and security. */
 
-import { redirect } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { sequence, type Handle } from '@sveltejs/kit/hooks';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -38,16 +38,12 @@ const csrfGuard: Handle = ({ event, resolve }) => {
 		return resolve(event);
 	}
 
-	const contentType = request.headers.get('content-type') ?? '';
-	const isFormRequest =
-		contentType.includes('application/x-www-form-urlencoded') ||
-		contentType.includes('multipart/form-data') ||
-		contentType.includes('text/plain');
-
-	if (!isFormRequest) {
-		return resolve(event);
-	}
-
+	// Origin is browser-set and present on every cross-origin unsafe request,
+	// whatever the body type. Checking only form submissions left JSON and
+	// bodyless endpoints open to a sibling-subdomain page (same-site, so
+	// SameSite cookies are still sent) and left sign-in open to login CSRF.
+	// A missing Origin means a non-browser client (curl, an arr app, a
+	// webhook), which carries no ambient browser credential to abuse.
 	const requestOrigin = request.headers.get('origin');
 	const serverOrigin = event.url.origin;
 
@@ -76,6 +72,30 @@ const localeHandler: Handle = async ({ event, resolve }) => {
 	});
 };
 
+/**
+ * Normalize a URL pathname for route checks.
+ *
+ * SvelteKit matches routes on the decoded path, so `/%61pi/indexers` reaches
+ * the same endpoint as `/api/indexers`. Comparing only the raw
+ * `event.url.pathname` therefore let any signed-in viewer step around the
+ * viewer gate by percent-encoding one character of the `/api` prefix: the gate
+ * saw a non-API path while the router still matched the API route.
+ *
+ * `decodeURI` decodes the escapes the router treats as literal characters
+ * while leaving reserved delimiters (`%2F`, `%3F`, `%23`) encoded, so the
+ * encoded-slash fail-closed rule still sees them. Malformed escapes keep the
+ * raw path, which cannot match a real route.
+ */
+function normalizeRoutePath(pathname: string): string {
+	let decoded = pathname;
+	try {
+		decoded = decodeURI(pathname);
+	} catch {
+		// Malformed percent-escape: keep it raw; no route matches it.
+	}
+	return decoded.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
+}
+
 const customHandler: Handle = async ({ event, resolve }) => {
 	ensureServicesInitialized();
 
@@ -97,10 +117,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 	event.locals.supportId = supportId;
 	event.locals.logger = requestLogger;
 	const pathname = event.url.pathname;
-	// Route checks run on a normalized path: duplicate slashes collapsed and
-	// the trailing slash dropped, so "//api/..." or "/api/x/" variants cannot
-	// sidestep a prefix check. Raw pathname stays in the logs.
-	const routePath = pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
+	// Route checks run on a normalized path: percent-escapes the router decodes
+	// are decoded here too, duplicate slashes are collapsed and the trailing
+	// slash is dropped, so "/%61pi/...", "//api/..." and "/api/x/" variants
+	// cannot sidestep a prefix check. Raw pathname stays in the logs.
+	const routePath = normalizeRoutePath(pathname);
 
 	return runWithLogContext(
 		{
@@ -629,6 +650,55 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					}
 				}
 
+				/**
+				 * Admin-only page sections. A layout load is not an authorization
+				 * boundary in SvelteKit: a client can request a leaf's __data.json
+				 * with ?x-sveltekit-invalidated=<mask>, which marks the layout nodes
+				 * "skip" and never runs their load. The check therefore has to live
+				 * here, where no query parameter can bypass it.
+				 */
+				function isAdminOnlyPageSection(path: string): boolean {
+					return (
+						path === '/settings' ||
+						path.startsWith('/settings/') ||
+						path === '/livetv' ||
+						path.startsWith('/livetv/')
+					);
+				}
+
+				if (
+					event.locals.user &&
+					isAdminOnlyPageSection(routePath) &&
+					(event.locals.user.role !== 'admin' || event.locals.user.banned)
+				) {
+					throw error(403, 'Admin access required');
+				}
+
+				// A banned account fails closed everywhere, not just on admin pages.
+				// Banning deletes sessions, so this only catches a stale cookie or a
+				// replay - but the previous viewer gate treated a banned viewer as a
+				// viewer and let it keep every allowlisted read.
+				if (event.locals.user?.banned) {
+					if (routePath.startsWith('/api/')) {
+						return Response.json(
+							{
+								success: false,
+								error: 'Account is banned',
+								code: 'FORBIDDEN'
+							},
+							{
+								status: 403,
+								headers: {
+									'x-correlation-id': correlationId,
+									'x-support-id': supportId,
+									...SECURITY_HEADERS
+								}
+							}
+						);
+					}
+					throw error(403, 'Account is banned');
+				}
+
 				// Viewer API gate: once authenticated, non-admin sessions are
 				// confined to the read-only surfaces. Streaming routes never
 				// resolve a session here (locals.user stays null), so they are
@@ -744,6 +814,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					for (const [header, value] of Object.entries(BASE_SECURITY_HEADERS)) {
 						response.headers.set(header, value);
 					}
+					// Proxied media can answer text/html (a provider error page).
+					// These routes deliberately skip the page CSP, so give every
+					// streaming response a sandbox so such a document cannot run
+					// script on the app origin.
+					response.headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
 					response.headers.set('Access-Control-Allow-Origin', '*');
 					response.headers.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
 					response.headers.set('Access-Control-Allow-Headers', 'Range, Content-Type');

@@ -315,15 +315,15 @@
 
 	function ssoLinkErrorMessage(code: string): string {
 		switch (code) {
-			case 'no-access':
+			case 'IDENTITY_NO_ACCESS':
 				return m.login_oidcNoAccess();
-			case 'linked-elsewhere':
+			case 'IDENTITY_LINKED_ELSEWHERE':
 				return m.profile_ssoLinkedElsewhere();
-			case 'already-linked':
+			case 'IDENTITY_ALREADY_LINKED':
 				return m.profile_ssoAlreadyLinked();
-			case 'denied':
+			case 'IDENTITY_DENIED':
 				return m.login_oidcDenied();
-			case 'expired':
+			case 'IDENTITY_EXPIRED':
 				return m.login_oidcExpired();
 			default:
 				return m.profile_ssoLinkFailed();

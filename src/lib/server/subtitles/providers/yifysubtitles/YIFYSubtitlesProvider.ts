@@ -27,6 +27,7 @@ import {
 	ParseResponseError
 } from '../../errors/ProviderErrors';
 import { YIFY_LANGUAGES, YIFY_LANGUAGE_REVERSE } from './types';
+import { assertSubtitleFetchUrlSafe } from '../../download-safety.js';
 
 const BASE_URL = 'https://yifysubtitles.ch';
 
@@ -198,6 +199,12 @@ export class YIFYSubtitlesProvider extends BaseSubtitleProvider {
 			const downloadUrl = downloadLink.startsWith('http')
 				? downloadLink
 				: `https://yifysubtitles.ch${downloadLink}`;
+
+			// The link is scraped from a provider page, so it is third-party data:
+			// screen the URL the fetch will actually use.
+			if (downloadUrl.startsWith('http')) {
+				await assertSubtitleFetchUrlSafe(downloadUrl);
+			}
 
 			// Download the file
 			const downloadResponse = await this.fetchWithTimeout(downloadUrl, {

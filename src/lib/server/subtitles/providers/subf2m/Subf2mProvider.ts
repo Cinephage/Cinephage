@@ -27,6 +27,7 @@ import {
 	ParseResponseError
 } from '../../errors/ProviderErrors';
 import { SUBF2M_LANGUAGES } from './types';
+import { assertSubtitleFetchUrlSafe } from '../../download-safety.js';
 
 const BASE_URL = 'https://subf2m.co';
 
@@ -161,6 +162,12 @@ export class Subf2mProvider extends BaseSubtitleProvider {
 			const downloadUrl = downloadLink.startsWith('http')
 				? downloadLink
 				: `${BASE_URL}${downloadLink}`;
+
+			// The link is scraped from a provider page, so it is third-party data:
+			// screen the URL the fetch will actually use.
+			if (downloadUrl.startsWith('http')) {
+				await assertSubtitleFetchUrlSafe(downloadUrl);
+			}
 
 			const downloadResponse = await this.fetchWithTimeout(downloadUrl, {
 				timeout: 30000,

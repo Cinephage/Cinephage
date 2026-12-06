@@ -23,6 +23,7 @@ import { db } from '#lib/server/db/index.js';
 import { user, userMediaServerLinks } from '#lib/server/db/schema.js';
 import { getMediaBrowserManager } from '#lib/server/notifications/mediabrowser/MediaBrowserManager.js';
 import { isHardReservedUsername, isValidUsernameFormat } from '#lib/auth/username-policy.js';
+import { placeholderEmail } from '#lib/server/identity/placeholder-email.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import {
 	mediaServerLinkService,
@@ -113,15 +114,6 @@ export type ImportedUserCreator = (input: {
 	email: string;
 	password?: string;
 }) => Promise<{ userId: string }>;
-
-export function placeholderEmail(username: string, serverName: string): string {
-	const slug =
-		serverName
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, '-')
-			.replace(/^-+|-+$/g, '') || 'server';
-	return `${username.toLowerCase()}@${slug}.users.local`;
-}
 
 function generateTempPassword(): string {
 	const bytes = new Uint32Array(PASSWORD_LENGTH);

@@ -21,6 +21,7 @@
  */
 
 import { getStreamingBaseUrl } from '#lib/server/streaming/settings.js';
+import { resolveAndValidateUrl } from '#lib/server/http/ssrf-protection.js';
 
 /** Comma-separated hostnames or literal IPs that .strm probing may reach privately. */
 export const STRM_PROBE_ALLOWED_HOSTS_ENV = 'STRM_PROBE_ALLOWED_HOSTS';
@@ -107,4 +108,19 @@ export function describeStrmTargetRejection(reason: string | undefined): string 
 	const detail = reason ?? 'URL rejected by SSRF policy';
 	if (!/private/i.test(detail)) return detail;
 	return `${detail}. Declare the host in ${STRM_PROBE_ALLOWED_HOSTS_ENV} (or set PUBLIC_BASE_URL) to allow probing it.`;
+}
+
+/**
+ * Throws when a `.strm` target is outside the probe's SSRF policy. Both the
+ * probe and the subtitle-sync audio extraction read the same file, so they must
+ * apply the same rule; callers that want the operator-facing hint should use
+ * `describeStrmTargetRejection` on the thrown message's reason.
+ */
+export async function assertStrmTargetSafe(strmUrl: string): Promise<void> {
+	const safety = await resolveAndValidateUrl(strmUrl, {
+		trustedHosts: await getStrmProbeTrustedHosts()
+	});
+	if (!safety.safe) {
+		throw new Error(`Unsafe STRM URL: ${describeStrmTargetRejection(safety.reason)}`);
+	}
 }

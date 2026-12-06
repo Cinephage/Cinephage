@@ -2,16 +2,24 @@ import { resolveAppVersion } from '#lib/server/version.js';
 import { isSetupComplete } from '#lib/server/auth/setup.js';
 import { mediaServerLinkService } from '#lib/server/mediaServerLink/MediaServerLinkService.js';
 import { getOidcLoginOptions } from '#lib/server/auth/oidc-config.js';
+import { getSignInPolicy } from '#lib/server/identity/policy.js';
 
 export async function load({ url }) {
 	let plexSignIn = false;
+	let jellyfinSignIn = false;
 	let oidc: Awaited<ReturnType<typeof getOidcLoginOptions>> = null;
 	try {
 		if (await isSetupComplete()) {
-			[plexSignIn, oidc] = await Promise.all([
+			const [hasPlex, oidcOptions, policy] = await Promise.all([
 				mediaServerLinkService.hasPlexSignInServer(),
-				getOidcLoginOptions()
+				getOidcLoginOptions(),
+				getSignInPolicy()
 			]);
+			plexSignIn = hasPlex;
+			oidc = oidcOptions;
+			jellyfinSignIn = policy.providers.some(
+				(provider) => provider.id === 'jellyfin' && provider.available
+			);
 		}
 	} catch {
 		// Login must render even if this lookup fails; just hide the buttons.
@@ -23,6 +31,7 @@ export async function load({ url }) {
 	return {
 		version: resolveAppVersion(),
 		plexSignIn,
+		jellyfinSignIn,
 		oidc: oidc ? { buttonLabel: oidc.buttonLabel } : null,
 		oidcError: url.searchParams.get('oidc_error'),
 		showPasswordForm
