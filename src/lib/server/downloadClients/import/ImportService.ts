@@ -809,10 +809,19 @@ export class ImportService extends EventEmitter {
 	private async findImportedSibling(
 		queueItem: typeof downloadQueue.$inferSelect
 	): Promise<typeof downloadQueue.$inferSelect | null> {
-		const ids = [...new Set([queueItem.downloadId, queueItem.infoHash].filter(Boolean))].map((id) =>
-			id!.toLowerCase()
-		);
-		if (ids.length === 0) return null;
+		// Match in SQL, not by loading every imported row of the client and
+		// filtering in JS: an install with a long history would scan the whole
+		// post-import set on each import. Hashes reach this table in either
+		// case, so query the raw value and both case variants; the equality on
+		// info_hash still answers from idx_download_queue_info_hash.
+		const idValues = new Set<string>();
+		for (const raw of [queueItem.downloadId, queueItem.infoHash]) {
+			if (!raw) continue;
+			idValues.add(raw);
+			idValues.add(raw.toLowerCase());
+			idValues.add(raw.toUpperCase());
+		}
+		if (idValues.size === 0) return null;
 		const candidates = await db
 			.select()
 			.from(downloadQueue)
@@ -820,16 +829,15 @@ export class ImportService extends EventEmitter {
 				and(
 					ne(downloadQueue.id, queueItem.id),
 					eq(downloadQueue.downloadClientId, queueItem.downloadClientId),
-					inArray(downloadQueue.status, ['imported', 'seeding-imported'])
+					inArray(downloadQueue.status, ['imported', 'seeding-imported']),
+					or(
+						...[...idValues].map((value) =>
+							or(eq(downloadQueue.infoHash, value), eq(downloadQueue.downloadId, value))
+						)
+					)
 				)
 			);
-		return (
-			candidates.find(
-				(row) =>
-					ids.includes(row.downloadId.toLowerCase()) ||
-					(!!row.infoHash && ids.includes(row.infoHash.toLowerCase()))
-			) ?? null
-		);
+		return candidates[0] ?? null;
 	}
 
 	/**
