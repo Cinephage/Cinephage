@@ -161,8 +161,12 @@ describe('DownloadMonitorService.addToQueue', () => {
 		expect(item.isUpgrade).toBe(true);
 		const rows = testDb.db.select().from(downloadQueue).all();
 		expect(rows).toHaveLength(2);
+		// The failed row is closed, not left failed: the poll loop would still
+		// find its id in the client and revive it beside the new grab, so two
+		// rows would track one download (the empty-folder import loop #742).
 		const failed = rows.find((row) => row.id === 'failed-row');
-		expect(failed?.status).toBe('failed');
+		expect(failed?.status).toBe('removed');
+		expect(failed?.errorMessage).toContain('Superseded by a new grab');
 		expect(failed?.movieId).toBeNull();
 	});
 });

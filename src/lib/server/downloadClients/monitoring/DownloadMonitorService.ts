@@ -2738,6 +2738,29 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				return { created: false, item: rowToQueueItem(existing[0]) };
 			}
 
+			// A failed row for this download is superseded by the new grab: close
+			// it here, or the poll loop still finds its id in the client, revives
+			// it next to this row, and two rows track one download (the empty
+			// folder import loop #742). Only 'failed' rows are touched: a live
+			// row returned early above, and an imported row is excluded from the
+			// duplicate check on purpose, for a season-pack re-grab (#663).
+			tx.update(downloadQueue)
+				.set({
+					status: 'removed',
+					errorMessage: 'Superseded by a new grab of the same download'
+				})
+				.where(
+					and(
+						eq(downloadQueue.downloadClientId, params.downloadClientId),
+						eq(downloadQueue.status, 'failed'),
+						or(
+							eq(downloadQueue.downloadId, params.downloadId),
+							...(infoHash ? [eq(downloadQueue.infoHash, infoHash)] : [])
+						)
+					)
+				)
+				.run();
+
 			const id = randomUUID();
 			const now = new Date().toISOString();
 			const releaseGroup =
