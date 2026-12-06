@@ -106,3 +106,68 @@ describe('getBaseURL', () => {
 		expect(mod.getBaseURL()).toBe('http://192.168.1.6:3000');
 	});
 });
+
+describe('getAuthBaseURL and the OIDC redirect URI', () => {
+	beforeEach(() => {
+		originalEnv = {
+			BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
+			BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,
+			ORIGIN: process.env.ORIGIN,
+			VITE_SSR_BUILD: process.env.VITE_SSR_BUILD,
+			VITEST: process.env.VITEST,
+			NODE_ENV: process.env.NODE_ENV
+		};
+		resetAuthEnv();
+	});
+
+	afterEach(() => {
+		vi.doUnmock('#lib/paths.js');
+		resetAuthEnv();
+		for (const key of KEYS) {
+			const value = originalEnv[key];
+			if (value !== undefined) {
+				process.env[key] = value;
+			}
+		}
+	});
+
+	/** Load secret.ts and oidc-client.ts as if the app was built for `base`. */
+	async function loadForBase(base: string) {
+		vi.resetModules();
+		const actual = await vi.importActual<typeof import('#lib/paths.js')>('#lib/paths.js');
+		vi.doMock('#lib/paths.js', () => ({
+			...actual,
+			BASE_PATH: base,
+			withBase: (path: string) => actual.joinBasePath(base, path),
+			absoluteAppUrl: (origin: string, path: string) =>
+				origin.replace(/\/+$/, '') + actual.joinBasePath(base, path)
+		}));
+		const secret = await import('./secret.ts');
+		const oidc = await import('./oidc-client.ts');
+		return { secret, oidc };
+	}
+
+	it('keeps the configured URL unchanged for a root build', async () => {
+		process.env.BETTER_AUTH_URL = 'https://media.example.com/';
+		const { secret, oidc } = await loadForBase('');
+		expect(secret.getAuthBaseURL()).toBe('https://media.example.com');
+		expect(oidc.getOidcRedirectUri()).toBe('https://media.example.com/api/auth/oidc/callback');
+	});
+
+	it('hands better-auth the bare origin under a base path', async () => {
+		// better-auth would treat a URL with a path as the full auth endpoint.
+		process.env.BETTER_AUTH_URL = 'https://example.com/cinephage';
+		const { secret } = await loadForBase('/cinephage');
+		expect(secret.getAuthBaseURL()).toBe('https://example.com');
+	});
+
+	it('puts the base path into the OIDC redirect URI exactly once', async () => {
+		for (const configured of ['https://example.com', 'https://example.com/cinephage']) {
+			process.env.BETTER_AUTH_URL = configured;
+			const { oidc } = await loadForBase('/cinephage');
+			expect(oidc.getOidcRedirectUri()).toBe(
+				'https://example.com/cinephage/api/auth/oidc/callback'
+			);
+		}
+	});
+});

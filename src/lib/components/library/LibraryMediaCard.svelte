@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
 	import {
@@ -117,7 +118,7 @@
 		/>
 	{:else if view.art?.source === 'url' && !artFailed}
 		<img
-			src={view.art.url}
+			src={withBase(view.art.url)}
 			alt={view.title}
 			class="h-full w-full object-cover"
 			loading="lazy"

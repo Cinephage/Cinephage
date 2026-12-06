@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { X, Loader2, Search, Tv } from '@lucide/svelte';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import { getChannelsWithEpg } from '#lib/api/livetv.js';
@@ -163,7 +164,11 @@
 						onclick={() => handleSelect(channel)}
 					>
 						{#if channel.logo}
-							<img src={channel.logo} alt="" class="h-10 w-10 rounded bg-base-300 object-contain" />
+							<img
+								src={withBase(channel.logo)}
+								alt=""
+								class="h-10 w-10 rounded bg-base-300 object-contain"
+							/>
 						{:else}
 							<div class="flex h-10 w-10 items-center justify-center rounded bg-base-300">
 								<Tv class="h-5 w-5 text-base-content/30" />

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { invalidateAll, replaceState, goto } from '$app/navigation';
 	import type { PageData } from './$types.js';
 	import {
@@ -146,7 +148,7 @@
 		artistsLoading = true;
 		if (reset) artists = [];
 		try {
-			const response = await fetch(`/api/music/artists?${params}`);
+			const response = await fetch(withBase(`/api/music/artists?${params}`));
 			const body = await response.json().catch(() => ({}));
 			if (request !== artistRequest) return;
 			if (!response.ok) {
@@ -177,7 +179,7 @@
 		albumsLoading = true;
 		if (reset) albums = [];
 		try {
-			const response = await fetch(`/api/music/albums?${params}`);
+			const response = await fetch(withBase(`/api/music/albums?${params}`));
 			const body = await response.json().catch(() => ({}));
 			if (request !== albumRequest) return;
 			if (!response.ok) {
@@ -220,7 +222,7 @@
 		songsLoading = true;
 		if (reset) songs = [];
 		try {
-			const response = await fetch(`/api/music/tracks?${params}`);
+			const response = await fetch(withBase(`/api/music/tracks?${params}`));
 			const body = await response.json().catch(() => ({}));
 			if (request !== songRequest) return;
 			if (!response.ok) {
@@ -458,7 +460,7 @@
 		if (sortField !== sortOptions[0]?.value) params.set('sort', sortField);
 		const next = params.toString();
 		const current = window.location.search.replace(/^\?/, '');
-		if (next !== current) replaceState(`/library/music${next ? `?${next}` : ''}`, {});
+		if (next !== current) replaceState(withBase(`/library/music${next ? `?${next}` : ''}`), {});
 	});
 
 	function clearFilters() {
@@ -477,7 +479,7 @@
 			{ idsOnly: '1' },
 			sorts.includes(sortField) ? sortField : browse === 'artists' ? 'name-asc' : 'artist-asc'
 		);
-		const response = await fetch(`${endpoint}?${params}`);
+		const response = await fetch(withBase(`${endpoint}?${params}`));
 		const body = await response.json().catch(() => ({}));
 		if (!response.ok) {
 			toasts.error(body.error ?? m.music_searchFailed());
@@ -512,7 +514,7 @@
 		if (ids.length === 0) return true;
 		// The API takes at most 500 ids per call; the filtered shelf can be larger.
 		for (let index = 0; index < ids.length; index += 500) {
-			const response = await fetch('/api/music/albums', {
+			const response = await fetch(withBase('/api/music/albums'), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ ids: ids.slice(index, index + 500), monitored })
@@ -529,7 +531,7 @@
 	async function setArtistsMonitored(ids: string[], monitored: boolean): Promise<boolean> {
 		if (ids.length === 0) return true;
 		for (let index = 0; index < ids.length; index += 500) {
-			const response = await fetch('/api/music/artists', {
+			const response = await fetch(withBase('/api/music/artists'), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ ids: ids.slice(index, index + 500), monitored })
@@ -567,7 +569,7 @@
 
 	async function removeAlbum(id: string) {
 		const album = albums.find((entry) => entry.id === id);
-		const response = await fetch(`/api/music/albums/${id}`, { method: 'DELETE' });
+		const response = await fetch(withBase(`/api/music/albums/${id}`), { method: 'DELETE' });
 		if (!response.ok) {
 			toasts.error(m.common_failedToSave());
 			return;
@@ -578,7 +580,7 @@
 
 	async function removeArtist(id: string) {
 		const artist = artists.find((entry) => entry.id === id);
-		const response = await fetch(`/api/music/artists/${id}`, { method: 'DELETE' });
+		const response = await fetch(withBase(`/api/music/artists/${id}`), { method: 'DELETE' });
 		if (!response.ok) {
 			toasts.error(m.common_failedToSave());
 			return;
@@ -599,7 +601,7 @@
 		if (busySongIds.has(track.id)) return;
 		busySongIds.add(track.id);
 		try {
-			const response = await fetch(`/api/music/albums/${track.albumId}/auto-search`, {
+			const response = await fetch(withBase(`/api/music/albums/${track.albumId}/auto-search`), {
 				method: 'POST'
 			});
 			const body = await response.json().catch(() => ({}));
@@ -618,7 +620,9 @@
 
 	async function searchAlbum(id: string) {
 		try {
-			const response = await fetch(`/api/music/albums/${id}/auto-search`, { method: 'POST' });
+			const response = await fetch(withBase(`/api/music/albums/${id}/auto-search`), {
+				method: 'POST'
+			});
 			const body = await response.json().catch(() => ({}));
 			if (body.grabbed) {
 				toasts.success(m.music_grabbed({ title: body.release ?? albumTitle(id) }));
@@ -636,12 +640,12 @@
 	}
 
 	function openAlbumSearch(id: string) {
-		void goto(`/library/music/${id}?search=1`);
+		void goto(resolvePath(`/library/music/${id}?search=1`));
 	}
 
 	async function searchDiscography(id: string) {
 		for (;;) {
-			const response = await fetch(`/api/music/artists/${id}/search`, {
+			const response = await fetch(withBase(`/api/music/artists/${id}/search`), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ limit: 5 })
@@ -714,7 +718,7 @@
 		let grabbed = 0;
 		let offset = 0;
 		for (;;) {
-			const response = await fetch('/api/music/albums/auto-search', {
+			const response = await fetch(withBase('/api/music/albums/auto-search'), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ ids, offset, limit: 10 })
@@ -759,7 +763,9 @@
 		bulkLoading = true;
 		bulkAction = 'grab';
 		try {
-			const listing = await fetch('/api/music/albums?idsOnly=1&file=missing&monitor=monitored');
+			const listing = await fetch(
+				withBase('/api/music/albums?idsOnly=1&file=missing&monitor=monitored')
+			);
 			const body = await listing.json().catch(() => ({}));
 			const ids: string[] = Array.isArray(body.ids) ? body.ids : [];
 			if (ids.length === 0) {
@@ -784,7 +790,7 @@
 		bulkAction = 'quality';
 		try {
 			const response = await fetch(
-				browse === 'artists' ? '/api/music/artists' : '/api/music/albums',
+				browse === 'artists' ? withBase('/api/music/artists') : withBase('/api/music/albums'),
 				{
 					method: 'PATCH',
 					headers: { 'content-type': 'application/json' },
@@ -817,7 +823,7 @@
 			for (const id of ids) {
 				const endpoint =
 					browse === 'artists' ? `/api/music/artists/${id}` : `/api/music/albums/${id}`;
-				const response = await fetch(endpoint, { method: 'DELETE' });
+				const response = await fetch(withBase(endpoint), { method: 'DELETE' });
 				if (response.ok) removed += 1;
 			}
 			removeSelectedOpen = false;
@@ -1087,7 +1093,7 @@
 							{m.library_movies_clearSearchBtn()}
 						</button>
 						<a
-							href={`/discover?type=music&q=${encodeURIComponent(searchQuery)}`}
+							href={resolvePath(`/discover?type=music&q=${encodeURIComponent(searchQuery)}`)}
 							class="btn btn-primary"
 						>
 							Search in Discover

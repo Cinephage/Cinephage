@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { Check, LoaderCircle, Plus } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { invalidateAll } from '$app/navigation';
@@ -94,7 +95,7 @@
 			if (item.subtitle) params.set('artist', item.subtitle);
 			if (albumLabel) params.set('album', albumLabel);
 		}
-		const search = await fetch(`/api/music/search?${params}`).then((r) => r.json());
+		const search = await fetch(withBase(`/api/music/search?${params}`)).then((r) => r.json());
 		const hit = (search.results ?? [])[0] as { mbid?: string } | undefined;
 		return hit?.mbid ?? null;
 	}
@@ -121,7 +122,7 @@
 				addState = 'missing';
 				return;
 			}
-			const response = await fetch('/api/music/albums', {
+			const response = await fetch(withBase('/api/music/albums'), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({

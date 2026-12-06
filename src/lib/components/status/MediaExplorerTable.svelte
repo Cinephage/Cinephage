@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import {
 		Eye,
 		EyeOff,
@@ -53,9 +54,9 @@
 
 	function getDetailUrl(item: MediaExplorerItem): string {
 		if (item.mediaType === 'movie') {
-			return `/library/movie/${item.id}`;
+			return resolvePath(`/library/movie/${item.id}`);
 		}
-		return `/library/tv/${item.id}`;
+		return resolvePath(`/library/tv/${item.id}`);
 	}
 
 	function getQualityBadges(item: MediaExplorerItem): Array<{ label: string; type: string }> {

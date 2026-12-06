@@ -3329,7 +3329,7 @@
 								{m.activity_unmatched_noDestination({
 									type: selectedMediaType === 'tv' ? 'TV' : 'Movie'
 								})}
-								<a class="link" href="/settings/library/root-folders"
+								<a class="link" href={resolvePath('/settings/library/root-folders')}
 									>{m.activity_unmatched_noDestinationLink()}</a
 								>
 							</span>

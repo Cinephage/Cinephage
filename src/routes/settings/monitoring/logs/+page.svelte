@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
 	import {
 		Download,
@@ -254,7 +255,7 @@
 	function buildLiveUrl(): string {
 		const params = buildQueryParams();
 		params.set('limit', String(LIVE_BUFFER_LIMIT));
-		return `/api/settings/logs/stream?${params.toString()}`;
+		return withBase(`/api/settings/logs/stream?${params.toString()}`);
 	}
 
 	function dedupeAndSort(items: CapturedLogEntry[], limit?: number): CapturedLogEntry[] {
@@ -491,7 +492,7 @@
 	async function executeClearAllLogs(): Promise<void> {
 		clearingLogs = true;
 		try {
-			const res = await fetch('/api/settings/logs/history', { method: 'DELETE' });
+			const res = await fetch(withBase('/api/settings/logs/history'), { method: 'DELETE' });
 			const payload = await res.json();
 			if (!payload.success) throw new Error(payload.error ?? 'Failed to clear logs');
 			entries = [];

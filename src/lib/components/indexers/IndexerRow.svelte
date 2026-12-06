@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import {
 		Loader2,
 		FlaskConical,
@@ -139,7 +140,7 @@
 		<div class="flex flex-wrap items-center gap-1.5">
 			{#if indexer.isBuiltIn}
 				<a
-					href="/settings/system/cinephage"
+					href={resolvePath('/settings/system/cinephage')}
 					class="inline-flex link items-center gap-1 font-bold link-hover"
 				>
 					{indexer.name}

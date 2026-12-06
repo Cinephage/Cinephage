@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 	import { onMount } from 'svelte';
@@ -93,7 +95,7 @@
 
 	onMount(() => {
 		// Live refresh: the stream carries a nudge only, so re-fetch on event.
-		const source = new EventSource('/api/requests/stream');
+		const source = new EventSource(withBase('/api/requests/stream'));
 		source.addEventListener('requests:refresh', () => {
 			void load();
 		});
@@ -196,12 +198,12 @@
 
 	function detailHref(row: MediaRequest): string {
 		if (row.mediaType === 'music') {
-			if (row.albumId) return `/library/music/${row.albumId}`;
-			return row.mbid ? `/discover/music/${row.mbid}` : '/requests';
+			if (row.albumId) return resolvePath(`/library/music/${row.albumId}`);
+			return resolvePath(row.mbid ? `/discover/music/${row.mbid}` : '/requests');
 		}
-		return row.mediaType === 'movie'
-			? `/discover/movie/${row.tmdbId}`
-			: `/discover/tv/${row.tmdbId}`;
+		return resolvePath(
+			row.mediaType === 'movie' ? `/discover/movie/${row.tmdbId}` : `/discover/tv/${row.tmdbId}`
+		);
 	}
 
 	/** Decided requests can be cleared from the list outright. */
@@ -370,7 +372,7 @@
 										{#if row.mediaType === 'music'}
 											{#if row.coverUrl}
 												<img
-													src={row.coverUrl}
+													src={withBase(row.coverUrl)}
 													alt=""
 													loading="lazy"
 													class="aspect-square w-full object-cover"
@@ -384,7 +386,7 @@
 											{/if}
 										{:else if row.posterPath}
 											<img
-												src="/api/images/tmdb/w92{row.posterPath}"
+												src={withBase(`/api/images/tmdb/w92${row.posterPath}`)}
 												alt=""
 												loading="lazy"
 												class="aspect-2/3 w-full object-cover"

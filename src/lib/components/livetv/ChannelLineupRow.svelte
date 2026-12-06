@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	/** Renders a Live TV lineup row and handles inline channel edits. */
 
 	import { GripVertical, Pencil, Trash2, Tv, Loader2, Info } from '@lucide/svelte';
@@ -224,7 +225,7 @@
 		{#if item.displayLogo && !logoFailed}
 			<img
 				bind:this={logoEl}
-				src={item.displayLogo}
+				src={withBase(item.displayLogo)}
 				alt={item.displayName}
 				class="h-8 w-8 rounded bg-base-100 object-contain"
 			/>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { onMount } from 'svelte';
 	import type { KindFilter } from '#lib/media-kinds/registry.js';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -282,14 +283,14 @@
 		try {
 			const results = await Promise.all([
 				...Array.from(movieIds).map((id) =>
-					fetch(`/api/library/movies/${id}/auto-search`, { method: 'POST' })
+					fetch(withBase(`/api/library/movies/${id}/auto-search`), { method: 'POST' })
 						.then((r) => r.ok)
 						.catch(() => false)
 				),
 				...Array.from(seriesIds).map((id) =>
 					// The series route parses a JSON body and switches on `type`; a bare
 					// POST is a 500 there, so episode/season rows did nothing at all.
-					fetch(`/api/library/series/${id}/auto-search`, {
+					fetch(withBase(`/api/library/series/${id}/auto-search`), {
 						method: 'POST',
 						headers: { 'Content-Type': 'application/json' },
 						body: JSON.stringify({ type: 'missing' })
@@ -298,7 +299,7 @@
 						.catch(() => false)
 				),
 				...Array.from(albumIds).map((id) =>
-					fetch(`/api/music/albums/${id}/auto-search`, { method: 'POST' })
+					fetch(withBase(`/api/music/albums/${id}/auto-search`), { method: 'POST' })
 						.then((r) => r.ok)
 						.catch(() => false)
 				)

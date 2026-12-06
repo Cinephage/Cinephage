@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -237,7 +238,7 @@
 			// raw token is a live bearer credential and never ships to the
 			// browser.
 			const ok = await runAction(() =>
-				fetch(`/api/settings/users/${data.profile.id}/sessions/${target.id}/revoke`, {
+				fetch(withBase(`/api/settings/users/${data.profile.id}/sessions/${target.id}/revoke`), {
 					method: 'POST'
 				}).then((response): { error?: { message?: string } | null } =>
 					response.ok ? {} : { error: { message: `HTTP ${response.status}` } }
@@ -399,9 +400,11 @@
 			<div class="flex flex-col gap-4 sm:flex-row sm:items-center">
 				<UserAvatar
 					name={displayName}
-					src={data.profile.image ??
+					src={(data.profile.image && withBase(data.profile.image)) ??
 						(data.mediaLinks?.[0]
-							? `/api/settings/users/${data.profile.id}/media-server/avatar/${data.mediaLinks[0].serverId}`
+							? withBase(
+									`/api/settings/users/${data.profile.id}/media-server/avatar/${data.mediaLinks[0].serverId}`
+								)
 							: null)}
 					size="lg"
 				/>

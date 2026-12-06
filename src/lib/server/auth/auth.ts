@@ -5,7 +5,9 @@ import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { getRequestEvent } from '$app/server';
 import { APIError } from 'better-auth/api';
 import { logger } from '#lib/logging/index.js';
-import { getAuthSecret, getBaseURL } from './secret.js';
+import { getAuthSecret, getAuthBaseURL } from './secret.js';
+import { AUTH_BASE_PATH } from '#lib/auth/config.js';
+import { BASE_PATH, withBase } from '#lib/paths.js';
 import { getSharedSqliteConnection } from '#lib/server/db/connection.js';
 import {
 	createBetterAuthTables,
@@ -107,7 +109,9 @@ export const auth = betterAuth({
 	// Better Auth requires a stable base URL for redirects/callbacks.
 	// We prefer env, then saved external URL, then localhost for dev/LAN bootstrap.
 	secret: getAuthSecret(),
-	baseURL: getBaseURL(),
+	baseURL: getAuthBaseURL(),
+	// '/api/auth' beneath the build's BASE_PATH (just '/api/auth' at the root).
+	basePath: withBase(AUTH_BASE_PATH),
 
 	// Allow Better Auth to infer the effective host when deployed behind a reverse proxy.
 	trustedProxyHeaders: true,
@@ -520,7 +524,10 @@ export const auth = betterAuth({
 		defaultCookieAttributes: {
 			httpOnly: true,
 			secure: false,
-			sameSite: 'lax'
+			sameSite: 'lax',
+			// Under a BASE_PATH the session cookies stay with this app instead of
+			// going to every other app served from the same host.
+			path: BASE_PATH || '/'
 		}
 	}
 });

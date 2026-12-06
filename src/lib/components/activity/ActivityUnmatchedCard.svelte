@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { onMount } from 'svelte';
 	import type { KindFilter } from '#lib/media-kinds/registry.js';
 	import { goto } from '$app/navigation';
@@ -385,7 +386,7 @@
 	function openWizardEntries(entries: { clientId: string; hash: string }[]) {
 		if (entries.length === 0) return;
 		const value = encodeURIComponent(entries.map((e) => `${e.clientId}:${e.hash}`).join(','));
-		void goto(`/library/import?unmatched=${value}`);
+		void goto(resolvePath(`/library/import?unmatched=${value}`));
 	}
 
 	// Import needs real bytes on disk to review - there's nothing to show the

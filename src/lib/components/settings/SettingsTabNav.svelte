@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stripBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { page } from '$app/state';
 	import { ChevronLeft, ChevronRight } from '@lucide/svelte';
@@ -18,7 +19,7 @@
 	let { navItems, ariaLabel }: Props = $props();
 
 	function isActive(href: string): boolean {
-		return page.url.pathname.startsWith(href);
+		return stripBase(page.url.pathname).startsWith(href);
 	}
 
 	let navScroller = $state<HTMLDivElement | null>(null);

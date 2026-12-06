@@ -9,6 +9,7 @@
  */
 
 import { getSystemSettingsService } from '#lib/server/settings/SystemSettingsService.js';
+import { ensureBaseInUrl } from '#lib/paths.js';
 
 /** Normalised public base URL, or null when the instance has none configured. */
 export async function getPublicBaseUrl(): Promise<string | null> {
@@ -16,7 +17,7 @@ export async function getPublicBaseUrl(): Promise<string | null> {
 	if (!raw) return null;
 	const trimmed = raw.trim().replace(/\/+$/, '');
 	if (!trimmed) return null;
-	return /^https?:\/\/[^/\s]+/i.test(trimmed) ? trimmed : null;
+	return /^https?:\/\/[^/\s]+/i.test(trimmed) ? ensureBaseInUrl(trimmed) : null;
 }
 
 /** App path for a library entity. */

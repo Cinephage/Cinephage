@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { User, Lock, AlertCircle, Eye, EyeOff, KeyRound } from '@lucide/svelte';
@@ -31,7 +33,7 @@
 	let jellyfinPolling = $state(false);
 
 	const oidcHref = $derived(
-		`${AUTH_BASE_PATH}/oidc/authorize?rememberMe=${rememberMe ? '1' : '0'}`
+		withBase(`${AUTH_BASE_PATH}/oidc/authorize?rememberMe=${rememberMe ? '1' : '0'}`)
 	);
 
 	/**
@@ -75,7 +77,7 @@
 
 	/** better-auth error body: { code, message }. */
 	async function authPost<T>(path: string, body: unknown): Promise<T> {
-		const response = await fetch(`${AUTH_BASE_PATH}${path}`, {
+		const response = await fetch(withBase(`${AUTH_BASE_PATH}${path}`), {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(body),
@@ -121,7 +123,7 @@
 
 			switch (result.kind) {
 				case 'done':
-					await goto('/', { refreshAll: true });
+					await goto(resolvePath('/'), { refreshAll: true });
 					return;
 				case 'blocked':
 					error = m.login_plexPopupBlocked();
@@ -172,7 +174,7 @@
 				if (step.status === 'signed-in') {
 					jellyfinPolling = false;
 					jellyfin = null;
-					await goto('/', { refreshAll: true });
+					await goto(resolvePath('/'), { refreshAll: true });
 					return;
 				}
 				if (step.status === 'expired') {
@@ -220,7 +222,7 @@
 
 			// Refresh all server load data (root layout now carries user
 			// identity) before entering the app.
-			await goto('/', { refreshAll: true });
+			await goto(resolvePath('/'), { refreshAll: true });
 		} catch (e) {
 			error = e instanceof Error ? e.message : m.login_unexpectedError();
 		} finally {
@@ -237,7 +239,11 @@
 	<div class="card w-full max-w-md bg-base-100 shadow-xl">
 		<div class="card-body">
 			<div class="mb-6 space-y-2 text-center">
-				<img src="/logo.png" alt="Cinephage" class="mx-auto h-20 w-20 rounded-2xl object-contain" />
+				<img
+					src={withBase('/logo.png')}
+					alt="Cinephage"
+					class="mx-auto h-20 w-20 rounded-2xl object-contain"
+				/>
 				<h1 class="text-3xl font-bold">{m.login_welcomeBack()}</h1>
 				<p class="text-base-content/70">{m.login_subtitle()}</p>
 			</div>

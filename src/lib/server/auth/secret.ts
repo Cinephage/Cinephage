@@ -1,4 +1,5 @@
 import { getSharedSqliteConnection } from '#lib/server/db/connection.js';
+import { BASE_PATH } from '#lib/paths.js';
 
 const DEFAULT_BASE_URL = 'http://localhost:5173';
 const BUILD_TIME_PLACEHOLDER = 'build-time-placeholder-do-not-use-in-production';
@@ -98,4 +99,18 @@ export function getBaseURL(): string {
 	}
 
 	return DEFAULT_BASE_URL;
+}
+
+/**
+ * The base URL handed to better-auth and used for the OIDC redirect URI.
+ *
+ * better-auth treats a base URL that has a path as the full auth endpoint and
+ * ignores `basePath`. So when the app is built for a BASE_PATH, auth gets the
+ * bare origin and the prefix travels in `basePath` instead (see auth.ts). Root
+ * builds keep getBaseURL() exactly as before.
+ */
+export function getAuthBaseURL(): string {
+	const url = getBaseURL();
+	if (!BASE_PATH) return url;
+	return URL.parse(url)?.origin ?? url;
 }

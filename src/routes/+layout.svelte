@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stripBase, withBase } from '#lib/paths.js';
 	import './layout.css';
 	import { browser } from '$app/env';
 	import { goto, refreshAll } from '$app/navigation';
@@ -105,7 +106,7 @@
 	}
 
 	function buildNavHref(href: string): string {
-		if (href === '/library/import' && page.url.pathname === '/library/import') {
+		if (href === '/library/import' && stripBase(page.url.pathname) === '/library/import') {
 			return resolvePath(`/library/import?newSession=${Date.now()}`);
 		}
 		return resolvePath(href);
@@ -113,7 +114,7 @@
 
 	function handleNavClick(event: MouseEvent, href: string): void {
 		closeMobileDrawer();
-		if (href === '/library/import' && page.url.pathname === '/library/import') {
+		if (href === '/library/import' && stripBase(page.url.pathname) === '/library/import') {
 			event.preventDefault();
 			void goto(buildNavHref(href));
 		}
@@ -122,7 +123,7 @@
 	function isChildActive(child: MenuChildItem): boolean {
 		if (child.match) return child.match(page.url);
 		const [childPath, childQuery] = child.href.split('?');
-		if (page.url.pathname !== childPath) return false;
+		if (stripBase(page.url.pathname) !== childPath) return false;
 		if (!childQuery) return true;
 		const queryParams = new URLSearchParams(childQuery);
 		for (const [key, value] of queryParams) {
@@ -136,8 +137,11 @@
 			return item.children.some((child) => isChildActive(child));
 		}
 		if (!item.href) return false;
-		if (item.href === '/') return page.url.pathname === '/';
-		return page.url.pathname === item.href || page.url.pathname.startsWith(`${item.href}/`);
+		if (item.href === '/') return stripBase(page.url.pathname) === '/';
+		return (
+			stripBase(page.url.pathname) === item.href ||
+			stripBase(page.url.pathname).startsWith(`${item.href}/`)
+		);
 	}
 
 	function getMenuSectionKey(item: MenuItem): string {
@@ -204,7 +208,7 @@
 			// Drop all server-loaded state (the root layout carries user
 			// identity) before leaving the app.
 			await refreshAll();
-			await goto('/login');
+			await goto(resolvePath('/login'));
 		} catch {
 			// Error handled by auth client
 		} finally {
@@ -246,7 +250,7 @@
 				label: () => library.name,
 				isSubtype: true,
 				match: (url: ReadonlyURL) =>
-					url.pathname === '/library/movies' &&
+					stripBase(url.pathname) === '/library/movies' &&
 					(url.searchParams.get('library')?.trim() ?? '') === library.slug
 			})),
 			{
@@ -266,14 +270,14 @@
 				label: () => library.name,
 				isSubtype: true,
 				match: (url: ReadonlyURL) =>
-					url.pathname === '/library/tv' &&
+					stripBase(url.pathname) === '/library/tv' &&
 					(url.searchParams.get('library')?.trim() ?? '') === library.slug
 			})),
 			{
 				href: '/library/music',
 				label: m.nav_music,
 				icon: Disc3,
-				match: (url: ReadonlyURL) => url.pathname.startsWith('/library/music')
+				match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/library/music')
 			},
 			...(isAdmin
 				? [
@@ -325,37 +329,38 @@
 						href: '/settings/library/libraries',
 						label: m.nav_libraryStorage,
 						icon: FolderCog,
-						match: (url: ReadonlyURL) => url.pathname.startsWith('/settings/library')
+						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/library')
 					},
 					{
 						href: '/settings/integrations/indexers',
 						label: m.nav_integrations,
 						icon: Puzzle,
-						match: (url: ReadonlyURL) => url.pathname.startsWith('/settings/integrations')
+						match: (url: ReadonlyURL) =>
+							stripBase(url.pathname).startsWith('/settings/integrations')
 					},
 					{
 						href: '/settings/users',
 						label: m.nav_users,
 						icon: Users,
-						match: (url: ReadonlyURL) => url.pathname.startsWith('/settings/users')
+						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/users')
 					},
 					{
 						href: '/settings/system/general',
 						label: m.nav_system,
 						icon: Server,
-						match: (url: ReadonlyURL) => url.pathname.startsWith('/settings/system')
+						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/system')
 					},
 					{
 						href: '/settings/blocklist/releases',
 						label: m.nav_blocklist,
 						icon: Ban,
-						match: (url: ReadonlyURL) => url.pathname.startsWith('/settings/blocklist')
+						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/blocklist')
 					},
 					{
 						href: '/settings/monitoring/status',
 						label: m.nav_monitoring,
 						icon: Activity,
-						match: (url: ReadonlyURL) => url.pathname.startsWith('/settings/monitoring')
+						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/monitoring')
 					}
 				]
 			}
@@ -379,7 +384,7 @@
 		}
 	}
 
-	const useFocusedLayout = $derived(usesFocusedLayout(page.url.pathname));
+	const useFocusedLayout = $derived(usesFocusedLayout(stripBase(page.url.pathname)));
 
 	$effect(() => {
 		if (useFocusedLayout) {
@@ -472,7 +477,7 @@
 			scanStart: Record<string, unknown>;
 			scanComplete: { type?: string; results?: unknown[] };
 			scanError: { error?: { message?: string } };
-		}>('/api/library/scan/status', {
+		}>(withBase('/api/library/scan/status'), {
 			status: (payload) => {
 				const inProgress = Boolean(payload.scanning ?? false);
 				layoutState.setScanState(inProgress, inProgress ? layoutState.scanProgress : null);
@@ -503,7 +508,7 @@
 			status: { inProgress?: boolean };
 			syncStart: { timestamp?: string };
 			syncStop: { timestamp?: string };
-		}>('/api/media-server-stats/sync/status', {
+		}>(withBase('/api/media-server-stats/sync/status'), {
 			status: (payload) => {
 				layoutState.setMediaServerSyncing(Boolean(payload.inProgress ?? false));
 			},
@@ -524,7 +529,7 @@
 	// notifications.svelte.ts for why the feed moved out of the component.
 	if (browser) void notifications.refresh();
 	const _notificationsSse = createSSE<{ 'requests:refresh': Record<string, unknown> }>(
-		'/api/requests/stream',
+		withBase('/api/requests/stream'),
 		{
 			'requests:refresh': () => {
 				void notifications.refresh();
@@ -534,7 +539,7 @@
 </script>
 
 <svelte:head>
-	<link rel="icon" type="image/png" href="/logo.png" />
+	<link rel="icon" type="image/png" href={withBase('/logo.png')} />
 </svelte:head>
 
 {#if useFocusedLayout}
@@ -575,7 +580,7 @@
 					</label>
 				</div>
 				<div class="mx-2 flex min-w-0 flex-1 items-center gap-2 px-2">
-					<img src="/logo.png" alt="" class="h-8 w-8 rounded" />
+					<img src={withBase('/logo.png')} alt="" class="h-8 w-8 rounded" />
 					<div class="relative min-w-0">
 						<span class="block truncate pr-10 text-xl leading-tight font-bold"
 							>{m.common_appName()}</span
@@ -637,7 +642,7 @@
 				>
 					{#if layoutState.isSidebarExpanded}
 						<div class="flex min-w-0 items-center gap-2">
-							<img src="/logo.png" alt="" class="h-7 w-7 rounded" />
+							<img src={withBase('/logo.png')} alt="" class="h-7 w-7 rounded" />
 							<div class="relative min-w-0">
 								<span class="block truncate pr-10 text-xl leading-tight font-bold"
 									>{m.common_appName()}</span
@@ -654,7 +659,7 @@
 						<div class="relative -mr-1 -ml-3">
 							<div class="grid h-11 w-11 place-items-center rounded-lg bg-base-100/70">
 								<img
-									src="/logo.png"
+									src={withBase('/logo.png')}
 									alt={m.common_appName()}
 									class="h-9 w-9 rounded object-contain"
 								/>
@@ -892,16 +897,16 @@
 							<div class="mt-2 border-t border-base-300/70 pt-2">
 								{#if data.user}
 									<a
-										href="/profile"
+										href={resolvePath('/profile')}
 										class="mb-1 flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-base-200"
 										title={m.nav_profile()}
 										onclick={closeMobileDrawer}
 									>
 										<UserAvatar
 											name={data.user.displayUsername || data.user.username || '?'}
-											src={data.user.image ??
+											src={(data.user.image && withBase(data.user.image)) ??
 												(data.user.mediaServerId
-													? `/api/user/media-server/avatar/${data.user.mediaServerId}`
+													? withBase(`/api/user/media-server/avatar/${data.user.mediaServerId}`)
 													: null)}
 										/>
 										<span class="min-w-0 flex-1">

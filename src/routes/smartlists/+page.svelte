@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { refreshAll, goto } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
@@ -33,7 +34,7 @@
 	type SmartListRow = (typeof data.lists)[number];
 
 	function navigateToCreate() {
-		goto('/smartlists/new');
+		goto(resolvePath('/smartlists/new'));
 	}
 
 	async function refreshList(id: string) {
@@ -255,7 +256,7 @@
 						<div class="flex items-start justify-between gap-3">
 							<a
 								class="flex min-w-0 items-center gap-2 text-left hover:opacity-80"
-								href={`/smartlists/${list.id}`}
+								href={resolvePath(`/smartlists/${list.id}`)}
 								data-sveltekit-preload-data="hover"
 							>
 								{#if list.mediaType === 'movie'}
@@ -344,7 +345,7 @@
 						<div class="mt-3 grid grid-cols-4 gap-2 sm:hidden">
 							<a
 								class="btn gap-1 btn-outline btn-sm"
-								href={`/smartlists/${list.id}`}
+								href={resolvePath(`/smartlists/${list.id}`)}
 								data-sveltekit-preload-data="hover"
 								title={m.action_view()}
 							>
@@ -361,7 +362,7 @@
 							</button>
 							<a
 								class="btn gap-1 btn-outline btn-sm"
-								href={`/smartlists/${list.id}/edit`}
+								href={resolvePath(`/smartlists/${list.id}/edit`)}
 								data-sveltekit-preload-data="hover"
 								title={m.action_edit()}
 							>
@@ -381,7 +382,7 @@
 						<div class="mt-2 card-actions hidden justify-end sm:flex">
 							<a
 								class="btn btn-ghost btn-sm"
-								href={`/smartlists/${list.id}`}
+								href={resolvePath(`/smartlists/${list.id}`)}
 								data-sveltekit-preload-data="hover"
 								title={m.action_view()}
 							>
@@ -397,7 +398,7 @@
 							</button>
 							<a
 								class="btn btn-ghost btn-sm"
-								href={`/smartlists/${list.id}/edit`}
+								href={resolvePath(`/smartlists/${list.id}/edit`)}
 								data-sveltekit-preload-data="hover"
 								title={m.action_edit()}
 							>

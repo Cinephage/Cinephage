@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
 		Download,
@@ -185,7 +186,7 @@
 		dbBackupLoading = true;
 		dbBackupError = null;
 		try {
-			const res = await fetch('/api/settings/system/db-backup');
+			const res = await fetch(withBase('/api/settings/system/db-backup'));
 			const data = await res.json();
 			if (data.success) {
 				dbBackupSettings = data.settings;
@@ -203,7 +204,7 @@
 		dbBackupError = null;
 		dbBackupSuccess = null;
 		try {
-			const res = await fetch('/api/settings/system/db-backup', {
+			const res = await fetch(withBase('/api/settings/system/db-backup'), {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(dbBackupSettings)
@@ -226,7 +227,7 @@
 		dbBackupError = null;
 		dbBackupSuccess = null;
 		try {
-			const res = await fetch('/api/settings/system/db-backup/run', { method: 'POST' });
+			const res = await fetch(withBase('/api/settings/system/db-backup/run'), { method: 'POST' });
 			const data = await res.json();
 			if (data.success) {
 				dbBackupSuccess = m.settings_system_backup_db_backupCreated();

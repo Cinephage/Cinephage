@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
@@ -373,8 +374,10 @@
 	);
 	const renameHref = $derived(
 		hasChanges
-			? `/settings/library/naming/rename?unsaved=1&returnTo=${encodeURIComponent(page.url.pathname)}`
-			: '/settings/library/naming/rename'
+			? resolvePath(
+					`/settings/library/naming/rename?unsaved=1&returnTo=${encodeURIComponent(page.url.pathname)}`
+				)
+			: resolvePath('/settings/library/naming/rename')
 	);
 	const savedCustomPresetName = $derived(
 		getPresetLabelById(customPresets, savedPresetSelection.selectedCustomPresetId)

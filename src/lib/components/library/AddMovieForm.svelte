@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import CommonOptions from './add/CommonOptions.svelte';
 	import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
 	import MovieAddOptions, { type MinimumAvailability } from './add/MovieAddOptions.svelte';
@@ -107,7 +108,7 @@
 	<div class="flex items-start gap-4">
 		{#if posterPath}
 			<img
-				src={`/api/images/tmdb/w92${posterPath}`}
+				src={withBase(`/api/images/tmdb/w92${posterPath}`)}
 				alt={title}
 				class="w-16 rounded-md shadow-md"
 			/>

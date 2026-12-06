@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { AlertCircle, ChevronDown, ChevronUp, Loader2, Plus, Trash2, Tv } from '@lucide/svelte';
 	import type { ChannelBackupLink } from '#lib/types/livetv.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -67,7 +68,7 @@
 						<span class="badge badge-xs badge-neutral">{i + 1}</span>
 						{#if backup.channel.logo}
 							<img
-								src={backup.channel.logo}
+								src={withBase(backup.channel.logo)}
 								alt=""
 								class="h-6 w-6 rounded bg-base-100 object-contain"
 							/>

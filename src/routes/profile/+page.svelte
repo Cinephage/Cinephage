@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { browser } from '$app/env';
 	import { onMount } from 'svelte';
@@ -135,7 +137,7 @@
 		try {
 			const formData = new FormData();
 			formData.append('avatar', file);
-			const res = await fetch('/api/user/avatar', { method: 'POST', body: formData });
+			const res = await fetch(withBase('/api/user/avatar'), { method: 'POST', body: formData });
 			const result = await res.json();
 			if (!res.ok || !result.success) {
 				toasts.error(result.error || m.profile_avatarUploadFailed());
@@ -153,7 +155,7 @@
 	async function removeAvatar() {
 		uploadingAvatar = true;
 		try {
-			const res = await fetch('/api/user/avatar', { method: 'DELETE' });
+			const res = await fetch(withBase('/api/user/avatar'), { method: 'DELETE' });
 			const result = await res.json();
 			if (!res.ok || !result.success) {
 				toasts.error(result.error || m.profile_avatarRemoveFailed());
@@ -310,7 +312,7 @@
 		} else if (data.ssoError) {
 			toasts.error(ssoLinkErrorMessage(data.ssoError));
 		}
-		void goto('/profile', { replace: true, reset: false });
+		void goto(resolvePath('/profile'), { replace: true, reset: false });
 	});
 
 	function ssoLinkErrorMessage(code: string): string {
@@ -533,7 +535,7 @@
 			}
 			toasts.success(m.profile_deleteAccountSuccess());
 			closeDeleteModal();
-			await goto('/login');
+			await goto(resolvePath('/login'));
 		} finally {
 			deletingAccount = false;
 		}
@@ -564,9 +566,9 @@
 			<div class="group relative shrink-0 self-start">
 				<UserAvatar
 					name={displayName || '?'}
-					src={data.user?.image ??
+					src={(data.user?.image && withBase(data.user?.image)) ??
 						(data.user?.mediaServerId
-							? `/api/user/media-server/avatar/${data.user.mediaServerId}`
+							? withBase(`/api/user/media-server/avatar/${data.user.mediaServerId}`)
 							: null)}
 					size="lg"
 				/>

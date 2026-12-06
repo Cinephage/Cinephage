@@ -1056,7 +1056,7 @@
 			<Tv class="mb-4 h-12 w-12" />
 			<p class="text-lg font-medium">{m.livetv_channels_emptyHeading()}</p>
 			<p class="text-sm">{m.livetv_channels_emptyDescription()}</p>
-			<a href="/livetv/accounts" class="btn mt-4 btn-primary"
+			<a href={resolvePath('/livetv/accounts')} class="btn mt-4 btn-primary"
 				>{m.livetv_channels_manageAccounts()}</a
 			>
 		</div>

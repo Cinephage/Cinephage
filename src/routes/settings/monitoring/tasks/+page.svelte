@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 	import type { UnifiedTask } from '#lib/server/tasks/UnifiedTaskRegistry.js';
@@ -71,7 +72,7 @@
 			intervalHours?: number;
 			nextRunTime?: string | null;
 		};
-	}>('/api/tasks/stream', {
+	}>(withBase('/api/tasks/stream'), {
 		connected: () => {
 			// Connection established
 		},

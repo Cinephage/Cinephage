@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { AlertCircle } from '@lucide/svelte';
 	import { onMount } from 'svelte';
@@ -241,7 +242,7 @@
 		}
 		applyingToItems = true;
 		try {
-			const response = await fetch('/api/subtitles/language-profiles/bulk-assign', {
+			const response = await fetch(withBase('/api/subtitles/language-profiles/bulk-assign'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

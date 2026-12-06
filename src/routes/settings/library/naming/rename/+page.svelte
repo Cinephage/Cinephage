@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
+	import { withBase } from '#lib/paths.js';
 	import { page } from '$app/state';
 	import type { KindFilter } from '#lib/media-kinds/registry.js';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -53,7 +55,8 @@
 	// does not filter schemes, so `?returnTo=javascript:...` would run script
 	// in this admin page when the back link is clicked.
 	const returnTo = $derived(
-		safeExternalUrl(page.url.searchParams.get('returnTo')) ?? '/settings/library/naming'
+		safeExternalUrl(page.url.searchParams.get('returnTo')) ??
+			resolvePath('/settings/library/naming')
 	);
 
 	// Load preview on mount
@@ -85,7 +88,7 @@
 		confirmPending = false;
 
 		// Kick off scan-status check in parallel with the stream.
-		fetch('/api/library/scan/status')
+		fetch(withBase('/api/library/scan/status'))
 			.then((r) => r.json())
 			.then((s) => {
 				scanInProgress = Boolean(s?.scanning);
@@ -94,7 +97,7 @@
 
 		try {
 			const params = new URLSearchParams({ mediaType: mediaTypeFilter });
-			const res = await fetch(`/api/rename/preview?${params}`);
+			const res = await fetch(withBase(`/api/rename/preview?${params}`));
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
 			const body = res.body;

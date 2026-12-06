@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import {
 		CheckCircle2,
 		XCircle,
@@ -102,13 +103,18 @@
 		>
 			{#if row.art?.source === 'tmdb'}
 				<img
-					src={`/api/images/tmdb/w92${row.art.path}`}
+					src={withBase(`/api/images/tmdb/w92${row.art.path}`)}
 					alt={row.title}
 					class="h-full w-full object-cover"
 					loading="lazy"
 				/>
 			{:else if row.art?.source === 'url'}
-				<img src={row.art.url} alt={row.title} class="h-full w-full object-cover" loading="lazy" />
+				<img
+					src={withBase(row.art.url)}
+					alt={row.title}
+					class="h-full w-full object-cover"
+					loading="lazy"
+				/>
 			{:else}
 				<div class="flex h-full w-full items-center justify-center">
 					<FallbackIcon class="h-4 w-4 opacity-40" />

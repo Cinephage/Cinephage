@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto } from '$app/navigation';
 	import { BreakdownBar } from '#lib/components/ui/index.js';
 	import { SettingsSection } from '#lib/components/ui/settings/index.js';
@@ -27,7 +28,10 @@
 	}
 
 	function makeSegmentClicker(param: string): (s: { label: string; value: number }) => void {
-		return (s) => goto(`/settings/monitoring/status/media?${param}=${encodeURIComponent(s.label)}`);
+		return (s) =>
+			goto(
+				resolvePath(`/settings/monitoring/status/media?${param}=${encodeURIComponent(s.label)}`)
+			);
 	}
 </script>
 

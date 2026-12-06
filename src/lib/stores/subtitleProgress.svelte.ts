@@ -7,6 +7,7 @@
 
 import type { SubtitleBatchAutoSearchRequest } from '#lib/validation/schemas.js';
 
+import { withBase } from '#lib/paths.js';
 export type SubtitleProgressStatus =
 	| 'searching'
 	| 'downloaded'
@@ -84,7 +85,7 @@ export function createSubtitleProgress() {
 			results = null;
 			items = [];
 
-			fetch('/api/subtitles/auto-search/batch', {
+			fetch(withBase('/api/subtitles/auto-search/batch'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(payload)
