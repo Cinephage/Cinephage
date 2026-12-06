@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { page } from '$app/state';
 	import { ClipboardCopy } from '@lucide/svelte';
 	import { bugReport } from '#lib/stores/bug-report.svelte.js';
@@ -64,7 +65,7 @@
 		</div>
 
 		<div class="flex flex-col gap-3 sm:flex-row">
-			<a href="/" class="btn btn-primary">
+			<a href={resolvePath('/')} class="btn btn-primary">
 				{m.error_returnHome()}
 			</a>
 			<button type="button" class="btn btn-outline" onclick={() => history.back()}>

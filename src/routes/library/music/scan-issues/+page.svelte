@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { Disc3, Search, X } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
@@ -14,7 +15,7 @@
 	async function ignore(id: string) {
 		ignoring = id;
 		try {
-			const response = await fetch(`/api/music/scan-issues/${id}`, { method: 'DELETE' });
+			const response = await fetch(withBase(`/api/music/scan-issues/${id}`), { method: 'DELETE' });
 			if (response.ok) ignoredIds = [...ignoredIds, id];
 		} finally {
 			ignoring = null;

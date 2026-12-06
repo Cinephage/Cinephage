@@ -13,13 +13,14 @@ import { getUpcomingItems } from '#lib/server/calendar/queries.js';
 import { getUserPreference } from '#lib/server/preferences/user-preferences.js';
 import type { DashboardStats } from '#lib/types/dashboard.js';
 
+import { withBase } from '#lib/paths.js';
 const logger = createChildLogger({ module: 'HomePage', logDomain: 'system' });
 
 export const load: PageServerLoad = async ({ locals }) => {
 	// The dashboard is an operations view (queue, activity, missing episodes);
 	// viewer accounts land on the shared library instead.
 	if (locals.user?.role !== 'admin') {
-		throw redirect(302, '/library/movies');
+		throw redirect(302, withBase('/library/movies'));
 	}
 	try {
 		// Fetch critical stats immediately (blocks SSR)

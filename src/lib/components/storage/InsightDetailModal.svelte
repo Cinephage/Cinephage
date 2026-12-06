@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { untrack } from 'svelte';
 	import { AlertTriangle, X, File, Folder, Film, Monitor, Tv, Info, Search } from '@lucide/svelte';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
@@ -255,10 +256,10 @@
 		actionLoading.add(item.id);
 		try {
 			if (isMovieHref(item.href)) {
-				await searchProgress.startSearch(`/api/library/movies/${id}/auto-search`);
+				await searchProgress.startSearch(withBase(`/api/library/movies/${id}/auto-search`));
 			} else {
 				const seasonEp = parseSeasonEpisode(item.title);
-				await searchProgress.startSearch(`/api/library/series/${id}/auto-search`, {
+				await searchProgress.startSearch(withBase(`/api/library/series/${id}/auto-search`), {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({

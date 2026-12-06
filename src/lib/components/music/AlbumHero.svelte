@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import {
 		Disc3,
 		Download,
@@ -215,7 +216,7 @@
 		<div class="absolute inset-0 h-full w-full">
 			{#if artUrl}
 				<img
-					src={artUrl}
+					src={withBase(artUrl)}
 					alt=""
 					aria-hidden="true"
 					class="h-full w-full object-cover opacity-40"
@@ -237,7 +238,7 @@
 					<div class="w-48 overflow-hidden rounded-lg shadow-lg md:w-56">
 						{#if artUrl}
 							<img
-								src={artUrl}
+								src={withBase(artUrl)}
 								alt={album.title}
 								class="aspect-square h-auto w-full object-cover"
 								use:imageError={() => (coverFailed = true)}

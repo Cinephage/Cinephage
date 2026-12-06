@@ -1,19 +1,10 @@
 <script lang="ts">
 	import { browser } from '$app/env';
 	import { beforeNavigate } from '$app/navigation';
-	import { resolve } from '$app/paths';
+	import { stripBase } from '#lib/paths.js';
 	import { storeLibraryReturnTo } from '#lib/utils/libraryReturnNavigation.js';
 
 	let { children }: { children: import('svelte').Snippet } = $props();
-
-	function stripBase(pathname: string): string {
-		// resolve('') yields the base path without a leading slash (empty when no base).
-		const base = resolve('');
-		if (!base) return pathname;
-		const prefixed = `/${base}`;
-		if (pathname === prefixed) return '/';
-		return pathname.startsWith(prefixed) ? pathname.slice(prefixed.length) : pathname;
-	}
 
 	beforeNavigate(({ from, to, shallow, type }) => {
 		if (shallow && type === 'goto') return;

@@ -1,4 +1,5 @@
 import { browser } from '$app/env';
+import { withBase } from '#lib/paths.js';
 
 export type ApiResponse<T = unknown> = { success: boolean; error?: string } & T;
 
@@ -19,7 +20,7 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<ApiRe
 		throw new Error('API client can only be used in the browser');
 	}
 
-	const res = await fetch(url, options);
+	const res = await fetch(withBase(url), options);
 
 	if (!res.ok) {
 		let body: ApiResponse & {
@@ -115,7 +116,7 @@ export async function apiGetStream(
 ): Promise<Response> {
 	if (!browser) throw new Error('apiGetStream can only be called on client');
 	const queryString = params ? `?${new URLSearchParams(params).toString()}` : '';
-	const res = await fetch(`${url}${queryString}`, { ...options, method: 'GET' });
+	const res = await fetch(withBase(`${url}${queryString}`), { ...options, method: 'GET' });
 	if (!res.ok) {
 		const body = await res.text();
 		throw new ApiError(`Stream request failed: ${res.statusText}`, res.status, {
@@ -132,7 +133,7 @@ export async function apiPostStream(
 	options?: RequestInit
 ): Promise<Response> {
 	if (!browser) throw new Error('apiPostStream can only be called on client');
-	const res = await fetch(url, {
+	const res = await fetch(withBase(url), {
 		...options,
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json', ...options?.headers },

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto } from '$app/navigation';
 	import { Check, Plus } from '@lucide/svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -118,7 +120,7 @@
 		if (group.mbid) return group.mbid;
 		const params = new SvelteURLSearchParams({ type: 'album', album: group.title });
 		if (group.artist.name) params.set('artist', group.artist.name);
-		const body = await fetch(`/api/music/search?${params}`).then((r) => r.json());
+		const body = await fetch(withBase(`/api/music/search?${params}`)).then((r) => r.json());
 		const hit = (body.results ?? [])[0] as { mbid?: string } | undefined;
 		return hit?.mbid ?? null;
 	}
@@ -133,7 +135,7 @@
 				toasts.error(m.music_addFailed());
 				return;
 			}
-			const response = await fetch('/api/music/albums', {
+			const response = await fetch(withBase('/api/music/albums'), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
@@ -154,9 +156,9 @@
 					: m.music_alreadyInLibrary({ title: body.album?.title ?? group.title })
 			);
 			if (typeof body.album?.id === 'string') {
-				await goto(`/library/music/${body.album.id}`);
+				await goto(resolvePath(`/library/music/${body.album.id}`));
 			} else {
-				await goto('/library/music');
+				await goto(resolvePath('/library/music'));
 			}
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.music_addFailed());
@@ -168,7 +170,7 @@
 	function goBack(e: MouseEvent) {
 		e.preventDefault();
 		if (window.history.length > 1) window.history.back();
-		else window.location.href = '/discover?type=music';
+		else window.location.href = withBase('/discover?type=music');
 	}
 </script>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stripBase, withBase } from '#lib/paths.js';
 	import { page } from '$app/state';
 	import { goto, beforeNavigate, afterNavigate, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -51,7 +52,7 @@
 		if (shallow && type === 'goto') return;
 
 		try {
-			if (to?.url.pathname.startsWith('/library/tv/')) {
+			if (to && stripBase(to.url.pathname).startsWith('/library/tv/')) {
 				localStorage.setItem(SCROLL_KEY, String(window.scrollY));
 			} else {
 				localStorage.removeItem(SCROLL_KEY);
@@ -65,7 +66,7 @@
 		if (shallow && type === 'goto') return;
 
 		try {
-			if (from?.url.pathname.startsWith('/library/tv/')) {
+			if (from && stripBase(from.url.pathname).startsWith('/library/tv/')) {
 				const saved = localStorage.getItem(SCROLL_KEY);
 				if (saved) {
 					requestAnimationFrame(() =>
@@ -251,7 +252,7 @@
 		autoSearchingIds.add(seriesId);
 
 		try {
-			await searchProgress.startSearch(`/api/library/series/${seriesId}/auto-search`, {
+			await searchProgress.startSearch(withBase(`/api/library/series/${seriesId}/auto-search`), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ type: 'missing' })

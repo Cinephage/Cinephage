@@ -9,6 +9,7 @@ import type {
 
 import { createChildLogger } from '#lib/logging/index.js';
 
+import { withBase } from '#lib/paths.js';
 const logger = createChildLogger({ module: 'tmdb', logDomain: 'system' });
 
 // Cache both the result AND the pending promise to prevent duplicate requests
@@ -39,7 +40,7 @@ async function safeParseErrorJson(
 export const tmdb = {
 	async get<T>(endpoint: string, customFetch = fetch): Promise<T> {
 		const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-		const res = await customFetch(`/api/tmdb${path}`);
+		const res = await customFetch(withBase(`/api/tmdb${path}`));
 		if (!res.ok) {
 			const error = await safeParseErrorJson(res, `GET ${path}`);
 			throw new Error((error.error as string) || `TMDB Request Failed (${res.status})`);

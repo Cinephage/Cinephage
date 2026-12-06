@@ -3,6 +3,7 @@ import type { HandleClientError } from '@sveltejs/kit/hooks';
 
 import { logger } from '#lib/logging/index.js';
 
+import { withBase } from '#lib/paths.js';
 interface ClientErrorReportPayload {
 	supportId: string;
 	message: string;
@@ -55,7 +56,7 @@ function reportClientError(payload: ClientErrorReportPayload): void {
 		return;
 	}
 
-	void fetch('/api/settings/logs/client-report', {
+	void fetch(withBase('/api/settings/logs/client-report'), {
 		method: 'POST',
 		headers: {
 			'Content-Type': 'application/json'

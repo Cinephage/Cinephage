@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import {
 		X,
 		Download,
@@ -130,7 +131,7 @@
 			if (!connection) return;
 			savingSettings = true;
 			try {
-				const res = await fetch('/api/indexers/prowlarr/connection', {
+				const res = await fetch(withBase('/api/indexers/prowlarr/connection'), {
 					method: 'PUT',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({ url: connection.url, autoSync, syncIntervalHours, syncAddNew })
@@ -156,7 +157,7 @@
 		connectError = '';
 		connecting = true;
 		try {
-			const res = await fetch('/api/indexers/prowlarr/connection', {
+			const res = await fetch(withBase('/api/indexers/prowlarr/connection'), {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ url: prowlarrUrl, apiKey, autoSync, syncIntervalHours, syncAddNew })
@@ -168,7 +169,7 @@
 			}
 
 			// Fetch indexers for initial browse/import
-			const indexerRes = await fetch('/api/indexers/prowlarr', {
+			const indexerRes = await fetch(withBase('/api/indexers/prowlarr'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ url: prowlarrUrl, apiKey })
@@ -255,7 +256,7 @@
 		browsingIndexers = true;
 		connectError = '';
 		try {
-			const res = await fetch('/api/indexers/prowlarr/indexers');
+			const res = await fetch(withBase('/api/indexers/prowlarr/indexers'));
 			const data = await res.json();
 			if (!res.ok) {
 				connectError = data.error ?? 'Failed to fetch indexers.';
@@ -278,7 +279,7 @@
 		syncing = true;
 		syncError = '';
 		try {
-			const res = await fetch('/api/indexers/prowlarr/sync', { method: 'POST' });
+			const res = await fetch(withBase('/api/indexers/prowlarr/sync'), { method: 'POST' });
 			const data = await res.json();
 			if (!res.ok) {
 				syncError = data.error ?? 'Sync failed.';
@@ -298,7 +299,7 @@
 
 	async function handleDeleteConnection() {
 		try {
-			await fetch('/api/indexers/prowlarr/connection', { method: 'DELETE' });
+			await fetch(withBase('/api/indexers/prowlarr/connection'), { method: 'DELETE' });
 			connection = null;
 			step = 'connect';
 			prowlarrUrl = '';
@@ -314,7 +315,7 @@
 
 	async function refreshConnection() {
 		try {
-			const res = await fetch('/api/indexers/prowlarr/connection');
+			const res = await fetch(withBase('/api/indexers/prowlarr/connection'));
 			if (res.ok) {
 				const data = await res.json();
 				connection = data.connection as StoredConnection | null;
@@ -326,7 +327,7 @@
 
 	async function fetchProwlarrIndexerCount() {
 		try {
-			const res = await fetch('/api/indexers/prowlarr/indexers');
+			const res = await fetch(withBase('/api/indexers/prowlarr/indexers'));
 			if (res.ok) {
 				const data = await res.json();
 				prowlarrIndexerCount = (data.indexers as ProwlarrIndexer[]).length;
@@ -341,7 +342,7 @@
 		aggregateError = '';
 		confirmingAggregateEnable = false;
 		try {
-			const res = await fetch('/api/indexers/prowlarr/aggregate', {
+			const res = await fetch(withBase('/api/indexers/prowlarr/aggregate'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ enable: true })
@@ -365,7 +366,7 @@
 		togglingAggregate = true;
 		aggregateError = '';
 		try {
-			const res = await fetch('/api/indexers/prowlarr/aggregate', {
+			const res = await fetch(withBase('/api/indexers/prowlarr/aggregate'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ enable: false })

@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	// TMDB's image base URL is static and hasn't changed in 10+ years
 	// Served through Cinephage's local image cache (src/lib/server/tmdb-image-cache.ts).
-	const TMDB_IMAGE_BASE = '/api/images/tmdb/';
+	const TMDB_IMAGE_BASE = withBase('/api/images/tmdb/');
 
 	let {
 		path,

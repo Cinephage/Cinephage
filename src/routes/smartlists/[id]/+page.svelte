@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { refreshAll } from '$app/navigation';
 	import { goto } from '$app/navigation';
@@ -137,7 +139,7 @@
 	}
 
 	function navigateToEdit() {
-		goto(`/smartlists/${data.list.id}/edit`);
+		goto(resolvePath(`/smartlists/${data.list.id}/edit`));
 	}
 
 	async function addToLibrary(item: (typeof data.items)[number]) {
@@ -282,7 +284,7 @@
 			const current = new URLSearchParams(window.location.search).toString();
 			if (current === queryString) return;
 		}
-		goto(`/smartlists/${data.list.id}${queryString ? '?' + queryString : ''}`, {
+		goto(resolvePath(`/smartlists/${data.list.id}${queryString ? '?' + queryString : ''}`), {
 			refreshAll: true,
 			reset: !(options?.keepFocus ?? false),
 			replace: options?.replaceState ?? false
@@ -304,7 +306,7 @@
 	function goToPage(page: number) {
 		const params = new SvelteURLSearchParams(window.location.search);
 		params.set('page', String(page));
-		goto(`/smartlists/${data.list.id}?${params.toString()}`, { refreshAll: true });
+		goto(resolvePath(`/smartlists/${data.list.id}?${params.toString()}`), { refreshAll: true });
 	}
 
 	const filteredItems = $derived(
@@ -317,7 +319,7 @@
 
 <div class="w-full">
 	<div class="mb-6">
-		<a href="/smartlists" class="btn gap-1 btn-ghost btn-sm">
+		<a href={resolvePath('/smartlists')} class="btn gap-1 btn-ghost btn-sm">
 			<ArrowLeft class="h-4 w-4" />
 			{m.smartlists_detail_backToSmartLists()}
 		</a>
@@ -340,7 +342,8 @@
 						>
 							{#if (selectedItem.coverUrl || selectedItem.posterPath) && !failedArt.has(selectedItem.id)}
 								<img
-									src={selectedItem.coverUrl ?? `/api/images/tmdb/w342${selectedItem.posterPath}`}
+									src={selectedItem.coverUrl ??
+										withBase(`/api/images/tmdb/w342${selectedItem.posterPath}`)}
 									alt={selectedItem.title}
 									class="h-full w-full object-cover"
 									loading="lazy"
@@ -666,7 +669,7 @@
 					>
 						{#if (item.coverUrl || item.posterPath) && !failedArt.has(item.id)}
 							<img
-								src={item.coverUrl ?? `/api/images/tmdb/w185${item.posterPath}`}
+								src={item.coverUrl ?? withBase(`/api/images/tmdb/w185${item.posterPath}`)}
 								alt={item.title}
 								class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
 								loading="lazy"

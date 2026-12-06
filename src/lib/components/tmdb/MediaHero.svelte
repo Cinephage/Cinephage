@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import type { MovieDetails, TVShowDetails, ReleaseDate } from '#lib/types/tmdb.js';
 	import TmdbImage from './TmdbImage.svelte';
 	import { safeExternalUrl } from '#lib/shared/url-safety.js';
@@ -186,7 +187,7 @@
 				year: year ?? null
 			});
 			toasts.success(m.blockedMedia_blocked({ title }));
-			window.location.href = '/settings/blocklist/blocked-media';
+			window.location.href = withBase('/settings/blocklist/blocked-media');
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : 'Failed to block media');
 		}

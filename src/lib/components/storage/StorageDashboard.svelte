@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
 		HardDrive,
@@ -229,7 +230,7 @@
 		};
 	}
 
-	const baseUrl = '/settings/monitoring/status';
+	const baseUrl = resolvePath('/settings/monitoring/status');
 
 	// Chart card helper - keeps the repeated pattern DRY
 	const chartSections = $derived(
@@ -596,7 +597,7 @@
 					<p class="text-sm text-base-content/60">No media server connected.</p>
 					<p class="text-xs text-base-content/40">
 						Play counts come from your media server - <a
-							href="/settings/integrations/media-browsers"
+							href={resolvePath('/settings/integrations/media-browsers')}
 							class="link">connect and enable one</a
 						> to see your most played titles here.
 					</p>

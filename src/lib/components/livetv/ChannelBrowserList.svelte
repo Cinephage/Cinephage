@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { Loader2, Tv, Radio, List, Plus, Check } from '@lucide/svelte';
 	import type { LiveTvProviderType, CachedChannel } from '#lib/types/livetv.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -120,7 +121,11 @@
 							/>
 						{/if}
 						{#if channel.logo}
-							<img src={channel.logo} alt="" class="h-10 w-10 rounded bg-base-200 object-contain" />
+							<img
+								src={withBase(channel.logo)}
+								alt=""
+								class="h-10 w-10 rounded bg-base-200 object-contain"
+							/>
 						{:else}
 							<div class="flex h-10 w-10 items-center justify-center rounded bg-base-200">
 								<Tv class="h-4 w-4 text-base-content/30" />
@@ -236,7 +241,7 @@
 								<div class="flex items-center gap-3">
 									{#if channel.logo}
 										<img
-											src={channel.logo}
+											src={withBase(channel.logo)}
 											alt=""
 											class="h-8 w-8 rounded bg-base-200 object-contain"
 										/>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { Loader2, X } from '@lucide/svelte';
 	import { getSmartListHelpers } from '#lib/api/smartlists.js';
@@ -79,7 +80,7 @@
 					<div class="flex items-center gap-2">
 						{#if person.profile_path}
 							<img
-								src="/api/images/tmdb/w45{person.profile_path}"
+								src={withBase(`/api/images/tmdb/w45${person.profile_path}`)}
 								alt={person.name}
 								class="h-8 w-8 rounded-full object-cover"
 							/>

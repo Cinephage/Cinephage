@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { Search, Loader2, X } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { searchTmdb } from '#lib/api/discover.js';
@@ -152,7 +153,7 @@
 					>
 						{#if item.poster_path}
 							<img
-								src={`/api/images/tmdb/w45${item.poster_path}`}
+								src={withBase(`/api/images/tmdb/w45${item.poster_path}`)}
 								alt={item.title || item.name || ''}
 								class="h-16 w-10 shrink-0 rounded object-cover"
 								loading="lazy"

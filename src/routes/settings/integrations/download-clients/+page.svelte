@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { refreshAll } from '$app/navigation';
 	import { Plus, Search } from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -99,7 +100,7 @@
 	});
 
 	async function saveDefaultAcquisitionProtocol() {
-		const response = await fetch('/api/settings/acquisition', {
+		const response = await fetch(withBase('/api/settings/acquisition'), {
 			method: 'PUT',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ defaultAcquisitionProtocol })

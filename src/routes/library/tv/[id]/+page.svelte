@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
 	import { setContext } from 'svelte';
 	import type { EpisodeFileInfo } from './+page.server';
@@ -152,7 +153,7 @@
 			(providers.anilist && !refs.anilist) || (providers.mal && !refs.mal);
 		if (!missingEnabledProvider) return;
 
-		fetch(`/api/library/series/${forSeriesId}/anime-refs`)
+		fetch(withBase(`/api/library/series/${forSeriesId}/anime-refs`))
 			.then((res) => (res.ok ? res.json() : null))
 			.then((body: { providerRefs?: Record<string, string> } | null) => {
 				if (body?.providerRefs && seriesState && seriesState.id === forSeriesId) {
@@ -196,7 +197,7 @@
 		'file:removed': { fileId: string; episodeIds: string[] };
 		'search:started': { seriesId: string };
 		'search:completed': { seriesId: string };
-	}>(() => `/api/library/series/${series.id}/stream`, {
+	}>(() => withBase(`/api/library/series/${series.id}/stream`), {
 		'media:updated': (payload) => {
 			seriesState = payload.series;
 			seasonsState = payload.seasons;
@@ -814,7 +815,7 @@
 				if (removeFromLibrary) {
 					toasts.success(m.toast_library_tvDetail_seriesRemoved());
 					// Navigate to library since the series no longer exists
-					window.location.href = '/library/tv';
+					window.location.href = withBase('/library/tv');
 				} else {
 					toasts.success(
 						deleteFiles
@@ -1029,7 +1030,7 @@
 		autoSearchingEpisodes.add(episode.id);
 
 		try {
-			await searchProgress.startSearch(`/api/library/series/${series.id}/auto-search`, {
+			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -1071,7 +1072,7 @@
 		autoSearchingSeasons.add(season.id);
 
 		try {
-			await searchProgress.startSearch(`/api/library/series/${series.id}/auto-search`, {
+			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -1115,7 +1116,7 @@
 		missingSearchResult = null;
 
 		try {
-			await searchProgress.startSearch(`/api/library/series/${series.id}/auto-search`, {
+			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ type: 'missing' })
@@ -1172,7 +1173,7 @@
 		}
 
 		try {
-			await searchProgress.startSearch(`/api/library/series/${series.id}/auto-search`, {
+			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -1596,7 +1597,7 @@
 
 	async function handleEpisodeGateChange(episodeId: string, value: boolean | null) {
 		try {
-			const response = await fetch(`/api/library/episodes/${episodeId}`, {
+			const response = await fetch(withBase(`/api/library/episodes/${episodeId}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ wantsSubtitlesOverride: value })
@@ -1611,7 +1612,7 @@
 	async function handleRequirementSearch(requirement: SubtitleRequirement) {
 		searchingRequirements = true;
 		try {
-			const response = await fetch('/api/subtitles/auto-search/batch', {
+			const response = await fetch(withBase('/api/subtitles/auto-search/batch'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ type: 'series', seriesId: seriesForDisplay.id, requirement })
@@ -1631,7 +1632,7 @@
 	async function handleRequirementsSave(requirements: SubtitleRequirement[] | null) {
 		savingRequirements = true;
 		try {
-			const response = await fetch(`/api/library/series/${seriesForDisplay.id}`, {
+			const response = await fetch(withBase(`/api/library/series/${seriesForDisplay.id}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ subtitleRequirementsOverride: requirements })

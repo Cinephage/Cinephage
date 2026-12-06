@@ -40,6 +40,7 @@ import {
 } from './oidcSignIn.js';
 import { runTrustedProvisioning } from './provisioning.js';
 import { isSetupComplete } from './setup.js';
+import { withBase } from '#lib/paths.js';
 
 const logger = createChildLogger({ module: 'OidcSignIn', logDomain: 'auth' });
 
@@ -113,7 +114,7 @@ export const oidcAuth = () =>
 					const mode = ctx.query.mode ?? 'sign-in';
 					const errorPage = mode === 'link' ? '/profile' : '/login';
 					const fail = (code: OidcErrorCode) =>
-						ctx.redirect(`${errorPage}?oidc_error=${encodeURIComponent(code)}`);
+						ctx.redirect(withBase(`${errorPage}?oidc_error=${encodeURIComponent(code)}`));
 
 					const config = await loadUsableConfig();
 					if (!config) throw fail(OIDC_SIGN_IN_ERRORS.unavailable);
@@ -121,7 +122,7 @@ export const oidcAuth = () =>
 					let linkUserId: string | undefined;
 					if (mode === 'link') {
 						const session = await getSessionFromCtx(ctx);
-						if (!session) throw ctx.redirect('/login');
+						if (!session) throw ctx.redirect(withBase('/login'));
 						linkUserId = session.user.id;
 					}
 
@@ -183,7 +184,7 @@ export const oidcAuth = () =>
 
 					const errorPage = flow?.mode === 'link' ? '/profile' : '/login';
 					const fail = (code: OidcErrorCode) =>
-						ctx.redirect(`${errorPage}?oidc_error=${encodeURIComponent(code)}`);
+						ctx.redirect(withBase(`${errorPage}?oidc_error=${encodeURIComponent(code)}`));
 
 					if (!flow) throw fail(OIDC_SIGN_IN_ERRORS.expired);
 					if (ctx.query.error) {
@@ -242,7 +243,7 @@ export const oidcAuth = () =>
 							});
 							logger.info({ userId: session.user.id }, '[OidcSignIn] Linked account');
 						}
-						throw ctx.redirect('/profile?oidc=linked');
+						throw ctx.redirect(withBase('/profile?oidc=linked'));
 					}
 
 					const decision = await resolveOidcSignIn(identity, config);
@@ -343,7 +344,7 @@ export const oidcAuth = () =>
 					await setSessionCookie(ctx, { session, user }, dontRememberMe);
 
 					logger.info({ userId: user.id }, '[OidcSignIn] Signed in');
-					throw ctx.redirect('/');
+					throw ctx.redirect(withBase('/'));
 				}
 			),
 

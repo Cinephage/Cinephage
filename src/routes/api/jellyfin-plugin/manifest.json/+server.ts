@@ -7,6 +7,7 @@
  */
 import type { RequestHandler } from './$types';
 import { readPluginBuild, toJellyfinManifest } from '#lib/server/jellyfinPlugin/manifest.js';
+import { ensureBaseInUrl } from '#lib/paths.js';
 
 export const GET: RequestHandler = async ({ url }) => {
 	const build = await readPluginBuild();
@@ -17,7 +18,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		);
 	}
 
-	return Response.json(toJellyfinManifest(build.pkg, url.origin), {
+	return Response.json(toJellyfinManifest(build.pkg, ensureBaseInUrl(url.origin)), {
 		headers: { 'Cache-Control': 'no-cache' }
 	});
 };

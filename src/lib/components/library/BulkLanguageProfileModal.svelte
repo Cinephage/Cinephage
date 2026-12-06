@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	/**
 	 * Bulk language profile assignment modal.
 	 *
@@ -46,7 +47,7 @@
 		applying = true;
 		error = null;
 		try {
-			const response = await fetch('/api/subtitles/language-profiles/bulk-assign', {
+			const response = await fetch(withBase('/api/subtitles/language-profiles/bulk-assign'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({

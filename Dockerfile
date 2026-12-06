@@ -32,11 +32,15 @@ COPY server.js tsconfig.json vite.config.ts ./
 
 ARG APP_VERSION=dev
 
+# URL prefix to serve the app under, e.g. /cinephage (empty = served at /).
+# SvelteKit fixes it at build time; see src/lib/paths.ts.
+ARG BASE_PATH=
+
 # Build-only placeholder: SvelteKit's build evaluates server module top-level
 # code (route analysis) with NODE_ENV=production, and the runtime auth secret
 # fails closed without one. The real secret is injected at runtime only, so
 # this value never reaches a running server (multi-stage build).
-RUN BETTER_AUTH_SECRET=build-placeholder-not-used-at-runtime npm run build
+RUN BASE_PATH="${BASE_PATH}" BETTER_AUTH_SECRET=build-placeholder-not-used-at-runtime npm run build
 
 # ==========================================
 # Production Dependencies Stage
@@ -89,6 +93,10 @@ ARG VCS_REF=unknown
 ARG BUILD_CREATED=unknown
 ENV APP_VERSION=${APP_VERSION}
 ENV APP_COMMIT=${VCS_REF}
+# Informational copy of the build-time BASE_PATH (changing it at runtime has no
+# effect on routing); the healthcheck below uses it to find /api/health.
+ARG BASE_PATH=
+ENV CINEPHAGE_BASE_PATH=${BASE_PATH}
 RUN printf '%s\n' "$APP_VERSION" > /app/version.txt
 
 LABEL org.opencontainers.image.title='Cinephage' \
@@ -153,7 +161,7 @@ ENV NODE_ENV=production \
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10m --retries=3 \
-  CMD node -e "const port=process.env.PORT||3000;fetch('http://127.0.0.1:'+port+'/api/health',{signal:AbortSignal.timeout(9000)}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "const port=process.env.PORT||3000;fetch('http://127.0.0.1:'+port+(process.env.CINEPHAGE_BASE_PATH||'').replace(/\/+$/,'')+'/api/health',{signal:AbortSignal.timeout(9000)}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 ENTRYPOINT ["/usr/local/bin/cinephage-entrypoint"]
 CMD ["node", "server.js"]

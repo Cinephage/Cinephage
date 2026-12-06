@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 	import { setContext } from 'svelte';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
@@ -124,8 +125,8 @@
 	$effect(() => {
 		if (!open) return;
 		void Promise.all([
-			fetch('/api/download-clients').then((response) => response.json()),
-			fetch('/api/settings/acquisition').then((response) => response.json())
+			fetch(withBase('/api/download-clients')).then((response) => response.json()),
+			fetch(withBase('/api/settings/acquisition')).then((response) => response.json())
 		]).then(
 			([clients, acquisitionSettings]: [
 				Array<{ implementation: string; enabled: boolean; hasApiToken: boolean }>,
@@ -162,11 +163,11 @@
 		if (!open || indexerSourceLoaded) return;
 		indexerSourceLoaded = true;
 		Promise.all([
-			fetch('/api/indexers').then((r) => (r.ok ? r.json() : [])),
-			fetch('/api/indexers/prowlarr/connection').then((r) =>
+			fetch(withBase('/api/indexers')).then((r) => (r.ok ? r.json() : [])),
+			fetch(withBase('/api/indexers/prowlarr/connection')).then((r) =>
 				r.ok ? r.json() : { connection: null }
 			),
-			fetch('/api/indexers/jackett/connection').then((r) =>
+			fetch(withBase('/api/indexers/jackett/connection')).then((r) =>
 				r.ok ? r.json() : { connection: null }
 			)
 		])

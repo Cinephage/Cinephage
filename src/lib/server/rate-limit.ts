@@ -1,5 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
 
+import { stripBase } from '#lib/paths.js';
 interface RateLimitEntry {
 	count: number;
 	resetTime: number;
@@ -41,7 +42,7 @@ function isTokenApiKeyRoute(pathname: string): boolean {
 }
 
 function shouldEnforceApiRateLimit(event: RequestEvent): boolean {
-	const pathname = event.url.pathname;
+	const pathname = stripBase(event.url.pathname);
 
 	if (!pathname.startsWith('/api/')) {
 		return false;
@@ -230,7 +231,7 @@ export function checkApiRateLimit(event: RequestEvent): Response | null {
 		return null;
 	}
 
-	const pathname = event.url.pathname;
+	const pathname = stripBase(event.url.pathname);
 
 	// Determine rate limit config based on route
 	let config: RateLimitConfig;
@@ -292,7 +293,7 @@ export function applyRateLimitHeaders(event: RequestEvent, response: Response): 
 		return response;
 	}
 
-	const pathname = event.url.pathname;
+	const pathname = stripBase(event.url.pathname);
 
 	// Determine rate limit config
 	let config: RateLimitConfig;

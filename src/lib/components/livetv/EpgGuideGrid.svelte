@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import {
 		Tv,
@@ -454,7 +455,7 @@
 							>
 								{#if channel.displayLogo}
 									<img
-										src={channel.displayLogo}
+										src={withBase(channel.displayLogo)}
 										alt=""
 										class="h-8 w-8 shrink-0 rounded bg-base-300 object-contain"
 									/>

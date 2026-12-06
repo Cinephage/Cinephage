@@ -25,6 +25,7 @@ import { handleError } from '#lib/server/hooks/error-handler.js';
 import { isTrustedOrigin } from '#lib/server/utils/origin.js';
 import { tunerAuthErrorHeaders, tunerStreamingKey } from '#lib/server/livetv/hdhomerun.js';
 
+import { stripBase, withBase } from '#lib/paths.js';
 export { handleError };
 
 // SvelteKit's built-in csrf.trustedOrigins uses Array.includes() (exact match only) so
@@ -99,8 +100,13 @@ const customHandler: Handle = async ({ event, resolve }) => {
 	const pathname = event.url.pathname;
 	// Route checks run on a normalized path: duplicate slashes collapsed and
 	// the trailing slash dropped, so "//api/..." or "/api/x/" variants cannot
-	// sidestep a prefix check. Raw pathname stays in the logs.
-	const routePath = pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
+	// sidestep a prefix check. Raw pathname stays in the logs. The BASE_PATH
+	// prefix (if the build has one) is stripped first so every check below
+	// compares against root-relative app paths.
+	const routePath =
+		stripBase(pathname)
+			.replace(/\/{2,}/g, '/')
+			.replace(/\/+$/, '') || '/';
 
 	return runWithLogContext(
 		{
@@ -597,7 +603,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							return resolve(event);
 						}
 						if (!routePath.startsWith('/setup')) {
-							throw redirect(302, '/setup');
+							throw redirect(302, withBase('/setup'));
 						}
 					} else {
 						if (!event.locals.user && !isPublicRoute(routePath)) {
@@ -619,7 +625,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 								);
 							}
 
-							throw redirect(302, '/login');
+							throw redirect(302, withBase('/login'));
 						}
 					}
 				}
@@ -669,15 +675,15 @@ const customHandler: Handle = async ({ event, resolve }) => {
 
 				if (setupComplete && event.locals.user) {
 					if (routePath === '/setup' || routePath === '/login' || routePath.startsWith('/login/')) {
-						throw redirect(302, '/');
+						throw redirect(302, withBase('/'));
 					}
 				}
 
 				if (routePath === '/movies' || routePath === '/library/movie') {
-					throw redirect(308, '/library/movies');
+					throw redirect(308, withBase('/library/movies'));
 				}
 				if (routePath === '/tv') {
-					throw redirect(308, '/library/tv');
+					throw redirect(308, withBase('/library/tv'));
 				}
 				if (
 					routePath === '/movie' ||
@@ -686,16 +692,16 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					routePath === '/discover/person' ||
 					routePath === '/person'
 				) {
-					throw redirect(308, '/discover');
+					throw redirect(308, withBase('/discover'));
 				}
 				if (routePath.startsWith('/movie/')) {
-					throw redirect(308, `/discover/movie/${routePath.slice('/movie/'.length)}`);
+					throw redirect(308, withBase(`/discover/movie/${routePath.slice('/movie/'.length)}`));
 				}
 				if (routePath.startsWith('/tv/')) {
-					throw redirect(308, `/discover/tv/${routePath.slice('/tv/'.length)}`);
+					throw redirect(308, withBase(`/discover/tv/${routePath.slice('/tv/'.length)}`));
 				}
 				if (routePath.startsWith('/person/')) {
-					throw redirect(308, `/discover/person/${routePath.slice('/person/'.length)}`);
+					throw redirect(308, withBase(`/discover/person/${routePath.slice('/person/'.length)}`));
 				}
 
 				return null;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	/**
 	 * Interactive release search for a whole discography - the multi-season
 	 * search of music. Rows are filed under the album each release names, so a
@@ -44,7 +45,9 @@
 		loading = true;
 		error = null;
 		try {
-			const response = await fetch(`/api/music/artists/${artistId}/releases`, { method: 'POST' });
+			const response = await fetch(withBase(`/api/music/artists/${artistId}/releases`), {
+				method: 'POST'
+			});
 			const body = await response.json().catch(() => ({}));
 			if (!response.ok) {
 				error = body.details ?? body.error ?? m.music_searchFailed();
@@ -75,7 +78,7 @@
 		if (grabbing) return;
 		grabbing = candidate.guid ?? 'best';
 		try {
-			const response = await fetch(`/api/music/albums/${candidate.albumId}/grab`, {
+			const response = await fetch(withBase(`/api/music/albums/${candidate.albumId}/grab`), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ releaseGuid: candidate.guid })

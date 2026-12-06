@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	/**
 	 * Paste a playlist, review what it resolves to, add the albums.
 	 *
@@ -104,7 +105,7 @@
 
 	async function poll(jobId: string) {
 		try {
-			const response = await fetch(`/api/music/playlists/jobs/${jobId}`);
+			const response = await fetch(withBase(`/api/music/playlists/jobs/${jobId}`));
 			const body = (await response.json()) as { job?: Job; error?: string };
 			if (!response.ok || !body.job) {
 				error = body.error ?? m.music_importFailedTitle();
@@ -138,7 +139,7 @@
 		job = null;
 		selected = new Set();
 		try {
-			const response = await fetch('/api/music/playlists/jobs', {
+			const response = await fetch(withBase('/api/music/playlists/jobs'), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ url })
@@ -176,7 +177,7 @@
 		expansionKey = key;
 		expanding = true;
 		try {
-			const response = await fetch(`/api/music/playlists/jobs/${job.id}/expand`, {
+			const response = await fetch(withBase(`/api/music/playlists/jobs/${job.id}/expand`), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ rowIds: [...selected], scope })
@@ -205,7 +206,7 @@
 	/** The list a returning user sees: what ran, how it ended, what can resume. */
 	async function loadRecent() {
 		try {
-			const response = await fetch('/api/music/playlists/jobs?limit=10');
+			const response = await fetch(withBase('/api/music/playlists/jobs?limit=10'));
 			if (!response.ok) return;
 			const body = (await response.json()) as { jobs?: Job[] };
 			recent = body.jobs ?? [];
@@ -217,7 +218,9 @@
 	async function resume(id: string) {
 		error = null;
 		try {
-			const response = await fetch(`/api/music/playlists/jobs/${id}/resume`, { method: 'POST' });
+			const response = await fetch(withBase(`/api/music/playlists/jobs/${id}/resume`), {
+				method: 'POST'
+			});
 			const body = (await response.json()) as { job?: Job; error?: string };
 			if (!response.ok || !body.job) {
 				error = body.error ?? m.music_importFailedTitle();
@@ -243,7 +246,7 @@
 		if (!job || selected.size === 0) return;
 		error = null;
 		try {
-			const response = await fetch(`/api/music/playlists/jobs/${job.id}/import`, {
+			const response = await fetch(withBase(`/api/music/playlists/jobs/${job.id}/import`), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
@@ -293,8 +296,8 @@
 		void (async () => {
 			try {
 				const [profileResponse, settingsResponse] = await Promise.all([
-					fetch('/api/scoring-profiles?mediaKind=music'),
-					fetch('/api/music/settings')
+					fetch(withBase('/api/scoring-profiles?mediaKind=music')),
+					fetch(withBase('/api/music/settings'))
 				]);
 				const profileBody = profileResponse.ok
 					? ((await profileResponse.json()) as { profiles?: Array<{ id: string; name: string }> })

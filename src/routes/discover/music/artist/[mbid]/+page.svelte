@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
 	import { Plus } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -87,7 +88,7 @@
 	async function resolveArtistMbid(): Promise<string | null> {
 		if (artist.mbid) return artist.mbid;
 		const params = new URLSearchParams({ type: 'artist', q: artist.name });
-		const body = await fetch(`/api/music/search?${params}`).then((r) => r.json());
+		const body = await fetch(withBase(`/api/music/search?${params}`)).then((r) => r.json());
 		const hit = (body.results ?? [])[0] as { mbid?: string } | undefined;
 		return hit?.mbid ?? null;
 	}
@@ -108,7 +109,7 @@
 				return;
 			}
 			for (;;) {
-				const response = await fetch('/api/music/artists', {
+				const response = await fetch(withBase('/api/music/artists'), {
 					method: 'POST',
 					headers: { 'content-type': 'application/json' },
 					body: JSON.stringify({
@@ -141,7 +142,7 @@
 	function goBack(e: MouseEvent) {
 		e.preventDefault();
 		if (window.history.length > 1) window.history.back();
-		else window.location.href = '/discover?type=music';
+		else window.location.href = withBase('/discover?type=music');
 	}
 </script>
 

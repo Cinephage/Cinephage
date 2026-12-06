@@ -7,7 +7,8 @@
 import { createHash } from 'node:crypto';
 import * as client from 'openid-client';
 import { AUTH_BASE_PATH } from '#lib/auth/config.js';
-import { getBaseURL } from './secret.js';
+import { getAuthBaseURL } from './secret.js';
+import { absoluteAppUrl } from '#lib/paths.js';
 import type { OidcConfig } from './oidc-config.js';
 
 const DISCOVERY_TTL_MS = 60 * 60 * 1000;
@@ -15,9 +16,12 @@ const SCOPES = 'openid profile email';
 
 let cached: { key: string; config: client.Configuration; expiresAt: number } | null = null;
 
-/** The redirect URI registered at the provider, derived like better-auth's base URL. */
+/**
+ * The redirect URI registered at the provider, derived like better-auth's base
+ * URL (origin plus BASE_PATH when the build has one).
+ */
 export function getOidcRedirectUri(): string {
-	return `${getBaseURL()}${AUTH_BASE_PATH}/oidc/callback`;
+	return absoluteAppUrl(getAuthBaseURL(), `${AUTH_BASE_PATH}/oidc/callback`);
 }
 
 function cacheKey(config: OidcConfig): string {

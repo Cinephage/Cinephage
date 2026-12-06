@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	/** Edits channel numbers, display overrides, guide sources, and backup streams. */
 
 	import { AlertCircle, Archive, Link, Loader2, Search, Tv, X } from '@lucide/svelte';
@@ -262,7 +263,11 @@
 
 		<div class="mb-6 flex items-center gap-3 rounded-lg bg-base-200 p-3">
 			{#if logoPreviewUrl}
-				<img src={logoPreviewUrl} alt="" class="h-12 w-12 rounded-lg bg-base-300 object-contain" />
+				<img
+					src={withBase(logoPreviewUrl)}
+					alt=""
+					class="h-12 w-12 rounded-lg bg-base-300 object-contain"
+				/>
 			{:else}
 				<div class="flex h-12 w-12 items-center justify-center rounded-lg bg-base-300">
 					<Tv class="h-6 w-6 text-base-content/30" />
@@ -424,7 +429,7 @@
 					<div class="flex items-center gap-2 rounded-lg bg-base-200 px-3 py-2">
 						{#if channel.epgSourceChannel.logo}
 							<img
-								src={channel.epgSourceChannel.logo}
+								src={withBase(channel.epgSourceChannel.logo)}
 								alt=""
 								class="h-8 w-8 rounded bg-base-300 object-contain"
 							/>

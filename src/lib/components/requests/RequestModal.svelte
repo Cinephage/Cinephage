@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { Loader2, ChevronDown, Clapperboard, Disc3, Info, X, Check } from '@lucide/svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -330,7 +331,7 @@
 			{#if isMusic}
 				{#if coverUrl && !coverFailed}
 					<img
-						src={coverUrl}
+						src={withBase(coverUrl)}
 						alt={title}
 						class="aspect-square w-full object-cover"
 						onerror={() => (coverFailed = true)}

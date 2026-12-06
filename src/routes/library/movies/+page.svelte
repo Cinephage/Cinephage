@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stripBase, withBase } from '#lib/paths.js';
 	import { page } from '$app/state';
 	import { goto, beforeNavigate, afterNavigate, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -57,7 +58,7 @@
 		if (shallow && type === 'goto') return;
 
 		try {
-			if (to?.url.pathname.startsWith('/library/movie/')) {
+			if (to && stripBase(to.url.pathname).startsWith('/library/movie/')) {
 				localStorage.setItem(SCROLL_KEY, String(window.scrollY));
 			} else {
 				localStorage.removeItem(SCROLL_KEY);
@@ -71,7 +72,7 @@
 		if (shallow && type === 'goto') return;
 
 		try {
-			if (from?.url.pathname.startsWith('/library/movie/')) {
+			if (from && stripBase(from.url.pathname).startsWith('/library/movie/')) {
 				const saved = localStorage.getItem(SCROLL_KEY);
 				if (saved) {
 					requestAnimationFrame(() =>
@@ -304,7 +305,7 @@
 		autoSearchingIds.add(movieId);
 
 		try {
-			await searchProgress.startSearch(`/api/library/movies/${movieId}/auto-search`);
+			await searchProgress.startSearch(withBase(`/api/library/movies/${movieId}/auto-search`));
 
 			if (searchProgress.results) {
 				const issue = getPrimaryAutoSearchIssue(searchProgress.results);

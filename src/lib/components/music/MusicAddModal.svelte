@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { Disc3, ListMusic, LoaderCircle, Plus, Search, User } from '@lucide/svelte';
@@ -54,7 +55,7 @@
 	onMount(() => {
 		void (async () => {
 			try {
-				const response = await fetch('/api/scoring-profiles?mediaKind=music');
+				const response = await fetch(withBase('/api/scoring-profiles?mediaKind=music'));
 				if (!response.ok) return;
 				const body = (await response.json()) as {
 					profiles?: Array<{ id: string; name: string }>;
@@ -106,7 +107,7 @@
 				if (songQuery.trim()) params.set('q', songQuery.trim());
 			}
 
-			const response = await fetch(`/api/music/search?${params}`);
+			const response = await fetch(withBase(`/api/music/search?${params}`));
 			const body = await response.json();
 			if (!response.ok) {
 				message = { kind: 'error', text: body.details ?? body.error ?? m.music_searchFailed() };
@@ -132,7 +133,7 @@
 		busy = group.mbid;
 		message = null;
 		try {
-			const response = await fetch('/api/music/albums', {
+			const response = await fetch(withBase('/api/music/albums'), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
@@ -176,7 +177,7 @@
 		let batches = 0;
 		try {
 			for (;;) {
-				const response = await fetch('/api/music/artists', {
+				const response = await fetch(withBase('/api/music/artists'), {
 					method: 'POST',
 					headers: { 'content-type': 'application/json' },
 					body: JSON.stringify({

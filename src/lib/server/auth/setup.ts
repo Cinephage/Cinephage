@@ -2,6 +2,7 @@ import { redirect, type RequestEvent } from '@sveltejs/kit';
 import { sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 
+import { withBase } from '#lib/paths.js';
 /**
  * Check if admin setup is complete.
  *
@@ -76,6 +77,6 @@ export async function requireSetup(_event: RequestEvent): Promise<void> {
 
 	if (complete) {
 		// Setup is complete, redirect to dashboard
-		throw redirect(302, '/');
+		throw redirect(302, withBase('/'));
 	}
 }

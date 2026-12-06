@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 	import type { SmartListFilters } from '#lib/server/db/schema.js';
@@ -512,7 +513,7 @@
 							title={provider.provider_name}
 						>
 							<img
-								src="/api/images/tmdb/w92{provider.logo_path}"
+								src={withBase(`/api/images/tmdb/w92${provider.logo_path}`)}
 								alt={provider.provider_name}
 								class="h-full w-full object-cover"
 							/>

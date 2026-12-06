@@ -9,6 +9,7 @@ import { getStreamingIndexerSettings } from './settings';
 import { getSystemSettingsService } from '#lib/server/settings/SystemSettingsService.js';
 import { logger } from '#lib/logging/index.js';
 import { isTrustedOrigin } from '#lib/server/utils/origin.js';
+import { ensureBaseInUrl } from '#lib/paths.js';
 
 // Cache the database baseUrl to avoid repeated DB queries on every request
 let cachedBaseUrl: string | null = null;
@@ -144,17 +145,17 @@ export function getBaseUrl(request: Request): string {
 
 	// 1. Check cached database value
 	if (cachedBaseUrl && Date.now() < cacheExpiry) {
-		return addForwardedPrefix(cachedBaseUrl, prefix);
+		return ensureBaseInUrl(addForwardedPrefix(cachedBaseUrl, prefix));
 	}
 
 	// 2. Check for reverse proxy headers
 	if (forwardedHost) {
-		return `${forwardedProto}://${forwardedHost}${prefix}`;
+		return ensureBaseInUrl(`${forwardedProto}://${forwardedHost}${prefix}`);
 	}
 
-	// 3. Fallback to request URL origin
+	// 3. Fallback to request URL origin (plus the build's BASE_PATH, if any)
 	const url = new URL(request.url);
-	return `${url.protocol}//${url.host}`;
+	return ensureBaseInUrl(`${url.protocol}//${url.host}`);
 }
 
 /**
@@ -200,7 +201,7 @@ export async function getBaseUrlAsync(request: Request): Promise<string> {
 
 		cachedBaseUrl = baseUrl;
 		cacheExpiry = Date.now() + CACHE_TTL_MS;
-		return addForwardedPrefix(baseUrl, prefix);
+		return ensureBaseInUrl(addForwardedPrefix(baseUrl, prefix));
 	}
 
 	// 2. The External URL from Settings -> System -> General. Same question the
@@ -210,18 +211,17 @@ export async function getBaseUrlAsync(request: Request): Promise<string> {
 	if (externalUrl && /^https?:\/\//i.test(externalUrl)) {
 		cachedBaseUrl = externalUrl;
 		cacheExpiry = Date.now() + CACHE_TTL_MS;
-		return addForwardedPrefix(externalUrl, prefix);
+		return ensureBaseInUrl(addForwardedPrefix(externalUrl, prefix));
 	}
 
 	// 3. Check for reverse proxy headers
 	if (forwardedHost) {
-		const proxyUrl = `${forwardedProto}://${forwardedHost}${prefix}`;
-		return proxyUrl;
+		return ensureBaseInUrl(`${forwardedProto}://${forwardedHost}${prefix}`);
 	}
 
 	// 4. Fallback to request URL origin
 	const url = new URL(request.url);
-	const fallbackUrl = `${url.protocol}//${url.host}`;
+	const fallbackUrl = ensureBaseInUrl(`${url.protocol}//${url.host}`);
 
 	if (isLocalhostUrl(fallbackUrl)) {
 		logger.warn(

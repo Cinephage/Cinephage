@@ -10,6 +10,7 @@ import { loadConfig } from '@sveltejs/load-config';
 
 const svelteConfig = (await loadConfig('./', { traverse: false }))?.config;
 import noEmoji from './eslint-rules/no-emoji.js';
+import noAbsoluteAppPath from './eslint-rules/no-absolute-app-path.js';
 
 const gitignorePath = fileURLToPath(new URL('./.gitignore', import.meta.url));
 
@@ -21,7 +22,7 @@ const typed = process.env.LINT_TYPED === '1';
 // Local plugin housing project-specific rules (e.g. no-emoji).
 const local = {
 	meta: { name: 'cinephage-local' },
-	rules: { 'no-emoji': noEmoji }
+	rules: { 'no-emoji': noEmoji, 'no-absolute-app-path': noAbsoluteAppPath }
 };
 
 export default defineConfig(
@@ -58,6 +59,14 @@ export default defineConfig(
 			// Svelte template markup is naturally exempt - only JS/TS nodes are checked.
 			'local/no-emoji': 'error'
 		}
+	},
+	{
+		// App paths must go through withBase() so BASE_PATH builds keep working
+		// (see eslint-rules/no-absolute-app-path.js and src/lib/paths.ts).
+		files: ['src/**/*.{ts,js,svelte}'],
+		ignores: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'src/**/__tests__/**', 'src/test/**'],
+		plugins: { local },
+		rules: { 'local/no-absolute-app-path': 'error' }
 	},
 	{
 		languageOptions: {
