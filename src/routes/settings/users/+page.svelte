@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -172,9 +173,11 @@
 								<div class="flex items-center gap-3">
 									<UserAvatar
 										name={userRow.displayUsername || userRow.username || '?'}
-										src={userRow.image ??
+										src={(userRow.image && withBase(userRow.image)) ??
 											(userRow.mediaServerId
-												? `/api/settings/users/${userRow.id}/media-server/avatar/${userRow.mediaServerId}`
+												? withBase(
+														`/api/settings/users/${userRow.id}/media-server/avatar/${userRow.mediaServerId}`
+													)
 												: null)}
 										size="md"
 									/>

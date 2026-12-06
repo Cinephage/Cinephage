@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -173,7 +174,7 @@
 
 				// The music default is a settings key, not scoring_profiles.is_default.
 				if (formData.isDefault && profileId) {
-					const response = await fetch('/api/music/settings', {
+					const response = await fetch(withBase('/api/music/settings'), {
 						method: 'PATCH',
 						headers: { 'content-type': 'application/json' },
 						body: JSON.stringify({ defaultProfileId: profileId })
@@ -244,7 +245,7 @@
 	async function handleSetDefault(profile: ScoringProfile) {
 		try {
 			if (profile.mediaKind === 'music') {
-				const response = await fetch('/api/music/settings', {
+				const response = await fetch(withBase('/api/music/settings'), {
 					method: 'PATCH',
 					headers: { 'content-type': 'application/json' },
 					body: JSON.stringify({ defaultProfileId: profile.id })

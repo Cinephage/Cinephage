@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { X, Loader2, Tv, Clock, Calendar } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { ChannelLineupItemWithDetails, EpgProgram } from '#lib/types/livetv.js';
@@ -99,7 +100,7 @@
 			<div class="flex items-center gap-3">
 				{#if channel.displayLogo}
 					<img
-						src={channel.displayLogo}
+						src={withBase(channel.displayLogo)}
 						alt=""
 						class="h-10 w-10 rounded bg-base-300 object-contain"
 					/>

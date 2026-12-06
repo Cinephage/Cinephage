@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
 	import type { LibraryMovie, MovieFile } from '#lib/types/library.js';
 	import {
@@ -117,7 +118,7 @@
 			(providers.anilist && !refs.anilist) || (providers.mal && !refs.mal);
 		if (!missingEnabledProvider) return;
 
-		fetch(`/api/library/movies/${forMovieId}/anime-refs`)
+		fetch(withBase(`/api/library/movies/${forMovieId}/anime-refs`))
 			.then((res) => (res.ok ? res.json() : null))
 			.then((body: { providerRefs?: Record<string, string> } | null) => {
 				if (body?.providerRefs && movieState && movieState.id === forMovieId) {
@@ -143,7 +144,7 @@
 			replacedFileIds?: string[];
 		};
 		'file:removed': { fileId: string };
-	}>(() => `/api/library/movies/${movie.id}/stream`, {
+	}>(() => withBase(`/api/library/movies/${movie.id}/stream`), {
 		'media:updated': (payload) => {
 			movieState = payload.movie;
 			queueItemState = payload.queueItem;
@@ -280,7 +281,7 @@
 		if (!addingPart || !movie.rootFolderId) return;
 		addingPartLoading = true;
 		try {
-			const res = await fetch('/api/library/movies', {
+			const res = await fetch(withBase('/api/library/movies'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -310,16 +311,19 @@
 		if (!data.collection || !movie.rootFolderId) return;
 		tracking = true;
 		try {
-			const res = await fetch(`/api/library/collections/${data.collection.tmdbId}/track`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					rootFolderId: movie.rootFolderId,
-					scoringProfileId: movie.scoringProfileId ?? undefined,
-					monitored: trackAction !== 'add',
-					searchOnAdd: trackAction === 'monitor-search'
-				})
-			});
+			const res = await fetch(
+				withBase(`/api/library/collections/${data.collection.tmdbId}/track`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						rootFolderId: movie.rootFolderId,
+						scoringProfileId: movie.scoringProfileId ?? undefined,
+						monitored: trackAction !== 'add',
+						searchOnAdd: trackAction === 'monitor-search'
+					})
+				}
+			);
 			const result = await res.json();
 			if (!res.ok) throw new Error(result.error ?? 'Failed to add collection');
 			if (result.added > 0) {
@@ -450,7 +454,7 @@
 	async function handleRequirementsSave(requirements: SubtitleRequirement[] | null) {
 		savingRequirements = true;
 		try {
-			const response = await fetch(`/api/library/movies/${movie.id}`, {
+			const response = await fetch(withBase(`/api/library/movies/${movie.id}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ subtitleRequirementsOverride: requirements })
@@ -467,7 +471,7 @@
 
 	async function handleRequirementSearch(requirement: SubtitleRequirement) {
 		try {
-			const response = await fetch('/api/subtitles/auto-search', {
+			const response = await fetch(withBase('/api/subtitles/auto-search'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ movieId: movie.id, requirement })
@@ -500,7 +504,7 @@
 		autoSearchResult = null;
 
 		try {
-			await searchProgress.startSearch(`/api/library/movies/${movie.id}/auto-search`);
+			await searchProgress.startSearch(withBase(`/api/library/movies/${movie.id}/auto-search`));
 
 			// Use the results from the search
 			if (searchProgress.results) {
@@ -762,7 +766,7 @@
 				trackedMissingFile
 					.filter((p) => p.movieId)
 					.map((p) =>
-						fetch(`/api/library/movies/${p.movieId}/auto-search`, { method: 'POST' })
+						fetch(withBase(`/api/library/movies/${p.movieId}/auto-search`), { method: 'POST' })
 							.then((r) => {
 								if (r.ok) searched++;
 							})
@@ -1040,7 +1044,7 @@
 										<div class="relative aspect-2/3 w-full overflow-hidden rounded bg-base-300">
 											{#if part.posterPath}
 												<img
-													src="/api/images/tmdb/w185{part.posterPath}"
+													src={withBase(`/api/images/tmdb/w185${part.posterPath}`)}
 													alt={part.title}
 													class="h-full w-full object-cover"
 													loading="lazy"
@@ -1083,7 +1087,7 @@
 										<div class="relative aspect-2/3 w-full overflow-hidden rounded bg-base-300">
 											{#if part.posterPath}
 												<img
-													src="/api/images/tmdb/w185{part.posterPath}"
+													src={withBase(`/api/images/tmdb/w185${part.posterPath}`)}
 													alt={part.title}
 													class="h-full w-full object-cover opacity-40 transition-opacity {hoveredPartTmdbId ===
 													part.tmdbId
@@ -1319,7 +1323,7 @@
 									<div class="relative aspect-2/3 w-full overflow-hidden rounded bg-base-300">
 										{#if part.posterPath}
 											<img
-												src="/api/images/tmdb/w185{part.posterPath}"
+												src={withBase(`/api/images/tmdb/w185${part.posterPath}`)}
 												alt={part.title}
 												class="h-full w-full object-cover"
 												loading="lazy"
@@ -1358,7 +1362,7 @@
 									<div class="relative aspect-2/3 w-full overflow-hidden rounded bg-base-300">
 										{#if part.posterPath}
 											<img
-												src="/api/images/tmdb/w185{part.posterPath}"
+												src={withBase(`/api/images/tmdb/w185${part.posterPath}`)}
 												alt={part.title}
 												class="h-full w-full object-cover opacity-40 transition-opacity {hoveredPartTmdbId ===
 												part.tmdbId

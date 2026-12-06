@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { Disc3 } from '@lucide/svelte';
 	import { imageError } from '#lib/actions/image-error.js';
 
@@ -36,7 +37,7 @@
 
 {#if showImage}
 	<img
-		src={`/api/music/albums/${albumId}/cover`}
+		src={withBase(`/api/music/albums/${albumId}/cover`)}
 		{alt}
 		class="h-full w-full object-cover"
 		loading={lazy ? 'lazy' : 'eager'}

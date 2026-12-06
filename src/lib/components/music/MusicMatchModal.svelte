@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { Check, Loader2, Replace, Search } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -75,7 +76,7 @@
 			const params = new SvelteURLSearchParams({ type: kind, q: needle });
 			if (kind === 'album' && artistName) params.set('artist', artistName);
 			try {
-				const response = await fetch(`/api/music/search?${params.toString()}`);
+				const response = await fetch(withBase(`/api/music/search?${params.toString()}`));
 				const body = (await response.json().catch(() => ({}))) as {
 					results?: Array<ArtistHit | AlbumHit>;
 					error?: string;
@@ -113,7 +114,7 @@
 		error = null;
 		try {
 			const response = await fetch(
-				`/api/music/${kind === 'artist' ? 'artists' : 'albums'}/${mediaId}/rematch`,
+				withBase(`/api/music/${kind === 'artist' ? 'artists' : 'albums'}/${mediaId}/rematch`),
 				{
 					method: 'POST',
 					headers: { 'content-type': 'application/json' },

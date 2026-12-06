@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { X, Search, Layers, RefreshCw, Trash2 } from '@lucide/svelte';
 	import { createFocusTrap, lockBodyScroll } from '#lib/utils/focus.js';
 
@@ -84,7 +85,7 @@
 		searching = true;
 		error = null;
 		try {
-			const res = await fetch(`/api/tmdb/collection/search?q=${encodeURIComponent(q)}`);
+			const res = await fetch(withBase(`/api/tmdb/collection/search?q=${encodeURIComponent(q)}`));
 			if (!res.ok) throw new Error(await res.text());
 			results = await res.json();
 		} catch (e) {
@@ -112,7 +113,7 @@
 		saving = true;
 		error = null;
 		try {
-			const res = await fetch(`/api/library/movies/${movieId}`, {
+			const res = await fetch(withBase(`/api/library/movies/${movieId}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ tmdbCollectionId: collectionId, collectionName })
@@ -236,7 +237,7 @@
 										<div class="h-16 w-11 shrink-0 overflow-hidden rounded bg-base-300">
 											{#if col.poster_path}
 												<img
-													src="/api/images/tmdb/w92{col.poster_path}"
+													src={withBase(`/api/images/tmdb/w92${col.poster_path}`)}
 													alt={col.name}
 													class="h-full w-full object-cover"
 													loading="lazy"

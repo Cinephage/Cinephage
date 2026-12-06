@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import {
 		ChevronRight,
 		ChevronDown,
@@ -244,7 +245,7 @@
 						{#if channel.displayLogo && !failedLogoIds.has(channel.id)}
 							<img
 								use:trackLogoError={channel.id}
-								src={channel.displayLogo}
+								src={withBase(channel.displayLogo)}
 								alt={channel.displayName}
 								class="h-10 w-10 rounded bg-base-100 object-contain"
 							/>

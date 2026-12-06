@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto } from '$app/navigation';
 	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 	import { ArrowLeft, Loader2, Film, Tv, Music, Save } from '@lucide/svelte';
@@ -458,7 +459,7 @@
 			const result = list
 				? await updateSmartList(list.id, body as unknown as Partial<SmartListCreateRequest>)
 				: await createSmartList(body as unknown as SmartListCreateRequest);
-			await goto(`/smartlists/${result.id}`);
+			await goto(resolvePath(`/smartlists/${result.id}`));
 		} catch (e) {
 			toasts.error('Save failed', {
 				description: e instanceof Error ? e.message : 'An error occurred'
@@ -470,9 +471,9 @@
 
 	function handleCancel() {
 		if (list) {
-			goto(`/smartlists/${list.id}`);
+			goto(resolvePath(`/smartlists/${list.id}`));
 		} else {
-			goto('/smartlists');
+			goto(resolvePath('/smartlists'));
 		}
 	}
 

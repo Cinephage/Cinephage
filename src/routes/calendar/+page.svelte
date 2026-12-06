@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import {
@@ -873,8 +875,8 @@
 									>
 										<a
 											href={movie.inLibrary && movie.movieId
-												? `/library/movie/${movie.movieId}`
-												: `/discover/movie/${movie.tmdbId}`}
+												? withBase(`/library/movie/${movie.movieId}`)
+												: withBase(`/discover/movie/${movie.tmdbId}`)}
 											class="h-16 w-10 shrink-0 overflow-hidden rounded"
 										>
 											<TmdbImage
@@ -887,8 +889,8 @@
 										<div class="min-w-0 flex-1">
 											<a
 												href={movie.inLibrary && movie.movieId
-													? `/library/movie/${movie.movieId}`
-													: `/discover/movie/${movie.tmdbId}`}
+													? withBase(`/library/movie/${movie.movieId}`)
+													: withBase(`/discover/movie/${movie.tmdbId}`)}
 												class="block truncate text-sm font-semibold hover:underline"
 											>
 												{movie.title}
@@ -917,13 +919,13 @@
 
 								{#each day.albums as album (album.albumId)}
 									<a
-										href="/library/music/{album.albumId}"
+										href={resolvePath(`/library/music/${album.albumId}`)}
 										class="flex min-h-14 items-center gap-3 rounded-xl border border-base-300 bg-base-200 p-3 transition-colors hover:bg-base-300"
 									>
 										<div class="h-16 w-16 shrink-0 overflow-hidden rounded">
 											{#if album.hasCover}
 												<img
-													src={`/api/music/albums/${album.albumId}/cover`}
+													src={withBase(`/api/music/albums/${album.albumId}/cover`)}
 													alt={album.title}
 													class="h-16 w-16 object-cover"
 												/>
@@ -950,7 +952,7 @@
 
 								{#each day.episodes as ep (ep.episodeId)}
 									<a
-										href="/library/tv/{ep.seriesId}"
+										href={resolvePath(`/library/tv/${ep.seriesId}`)}
 										class="flex min-h-14 items-center gap-3 rounded-xl border border-base-300 bg-base-200 p-3 transition-colors hover:bg-base-300"
 									>
 										<div class="h-16 w-10 shrink-0 overflow-hidden rounded">
@@ -1026,8 +1028,8 @@
 							<div class="flex items-center gap-3 rounded-lg bg-base-200 p-3">
 								<a
 									href={movie.inLibrary && movie.movieId
-										? `/library/movie/${movie.movieId}`
-										: `/discover/movie/${movie.tmdbId}`}
+										? withBase(`/library/movie/${movie.movieId}`)
+										: withBase(`/discover/movie/${movie.tmdbId}`)}
 									class="h-16 w-10 shrink-0 overflow-hidden rounded"
 								>
 									<TmdbImage
@@ -1040,8 +1042,8 @@
 								<div class="min-w-0 flex-1">
 									<a
 										href={movie.inLibrary && movie.movieId
-											? `/library/movie/${movie.movieId}`
-											: `/discover/movie/${movie.tmdbId}`}
+											? withBase(`/library/movie/${movie.movieId}`)
+											: withBase(`/discover/movie/${movie.tmdbId}`)}
 										class="block truncate text-sm font-medium hover:underline"
 									>
 										{movie.title}
@@ -1077,7 +1079,7 @@
 					<div class="space-y-2">
 						{#each selectedDay.albums as album (album.albumId)}
 							<a
-								href="/library/music/{album.albumId}"
+								href={resolvePath(`/library/music/${album.albumId}`)}
 								class="flex items-center gap-3 rounded-lg bg-base-200 p-3 transition-colors hover:bg-base-300"
 							>
 								<div class="h-16 w-16 shrink-0 overflow-hidden rounded">
@@ -1114,7 +1116,7 @@
 					<div class="space-y-2">
 						{#each selectedDay.episodes as ep (ep.episodeId)}
 							<a
-								href="/library/tv/{ep.seriesId}"
+								href={resolvePath(`/library/tv/${ep.seriesId}`)}
 								class="flex items-center gap-3 rounded-lg bg-base-200 p-3 transition-colors hover:bg-base-300"
 							>
 								<div class="h-16 w-10 shrink-0 overflow-hidden rounded">

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto } from '$app/navigation';
 	import { User, Lock, CheckCircle, AlertCircle } from '@lucide/svelte';
 	import { authClient } from '#lib/auth/client.js';
@@ -141,7 +143,7 @@
 
 			// Redirect to dashboard after 2 seconds
 			setTimeout(() => {
-				goto('/');
+				goto(resolvePath('/'));
 			}, 2000);
 		} catch (e) {
 			error = e instanceof Error ? e.message : m.login_unexpectedError();
@@ -159,7 +161,11 @@
 	<div class="card w-full max-w-lg bg-base-100 shadow-xl">
 		<div class="card-body">
 			<div class="mb-2 text-center">
-				<img src="/logo.png" alt="Cinephage" class="mx-auto h-20 w-20 rounded-2xl object-contain" />
+				<img
+					src={withBase('/logo.png')}
+					alt="Cinephage"
+					class="mx-auto h-20 w-20 rounded-2xl object-contain"
+				/>
 			</div>
 
 			{#if currentStep === 1}

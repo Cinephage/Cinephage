@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { Disc3, User } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
@@ -30,8 +31,8 @@
 		void (async () => {
 			try {
 				const [profileResponse, settingsResponse] = await Promise.all([
-					fetch('/api/scoring-profiles?mediaKind=music'),
-					fetch('/api/music/settings')
+					fetch(withBase('/api/scoring-profiles?mediaKind=music')),
+					fetch(withBase('/api/music/settings'))
 				]);
 				const profileBody = profileResponse.ok
 					? ((await profileResponse.json()) as { profiles?: Array<{ id: string; name: string }> })

@@ -18,6 +18,7 @@ import type {
 import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
 import { browser } from '$app/env';
 
+import { withBase } from '#lib/paths.js';
 // ============================================================================
 // RESPONSE TYPES
 //
@@ -484,7 +485,7 @@ export async function batchAutoSearchSubtitles(
 	if (!browser) {
 		throw new Error('batchAutoSearchSubtitles can only be used in the browser');
 	}
-	return fetch('/api/subtitles/auto-search/batch', {
+	return fetch(withBase('/api/subtitles/auto-search/batch'), {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(payload)

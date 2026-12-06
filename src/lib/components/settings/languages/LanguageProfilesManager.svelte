@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { refreshAll } from '$app/navigation';
 	import { Plus, Trash2, Pencil, Star, Globe, Copy, Loader2 } from '@lucide/svelte';
 	import { getResponseErrorMessage } from '#lib/utils/http.js';
@@ -100,7 +101,7 @@
 		deleteUsageFailed = false;
 		confirmDeleteOpen = true;
 		// Non-critical: powers the impact preview inside the confirm dialog.
-		fetch(`/api/subtitles/language-profiles/${profile.id}?usage=1`)
+		fetch(withBase(`/api/subtitles/language-profiles/${profile.id}?usage=1`))
 			.then((response) =>
 				response.ok ? response.json() : Promise.reject(new Error(String(response.status)))
 			)

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types.js';
 	import {
@@ -105,7 +107,7 @@
 		const previous = monitoredOverride;
 		monitoredOverride = next;
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}`, {
+			const response = await fetch(withBase(`/api/music/albums/${album.id}`), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ monitored: next })
@@ -129,7 +131,7 @@
 		const previous = profileOverride;
 		profileOverride = next;
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}`, {
+			const response = await fetch(withBase(`/api/music/albums/${album.id}`), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ qualityProfileId: next })
@@ -151,7 +153,7 @@
 		if (editSaving) return;
 		editSaving = true;
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}`, {
+			const response = await fetch(withBase(`/api/music/albums/${album.id}`), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify(patch)
@@ -174,7 +176,9 @@
 		if (refreshing) return;
 		refreshing = true;
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}/refresh`, { method: 'POST' });
+			const response = await fetch(withBase(`/api/music/albums/${album.id}/refresh`), {
+				method: 'POST'
+			});
 			const body = (await response.json().catch(() => ({}))) as { error?: string };
 			if (!response.ok) throw new Error(body.error ?? m.music_refreshFailed());
 			toasts.success(m.music_refreshSuccess());
@@ -192,7 +196,9 @@
 		if (!fileToDelete || deletingFile) return;
 		deletingFile = true;
 		try {
-			const response = await fetch(`/api/music/files/${fileToDelete.id}`, { method: 'DELETE' });
+			const response = await fetch(withBase(`/api/music/files/${fileToDelete.id}`), {
+				method: 'DELETE'
+			});
 			const body = await response.json().catch(() => ({}));
 			if (!response.ok) {
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
@@ -213,7 +219,9 @@
 		searched = true;
 		releaseError = null;
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}/search`, { method: 'POST' });
+			const response = await fetch(withBase(`/api/music/albums/${album.id}/search`), {
+				method: 'POST'
+			});
 			const body = await response.json();
 			if (!response.ok) {
 				releaseError = body.details ?? body.error ?? m.music_searchFailed();
@@ -234,7 +242,7 @@
 		grabError = null;
 		grabbed = null;
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}/grab`, {
+			const response = await fetch(withBase(`/api/music/albums/${album.id}/grab`), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify(candidate?.guid ? { releaseGuid: candidate.guid } : {})
@@ -261,7 +269,7 @@
 		if (importing || !importPath.trim()) return;
 		importing = true;
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}/import`, {
+			const response = await fetch(withBase(`/api/music/albums/${album.id}/import`), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ path: importPath.trim() })
@@ -286,14 +294,14 @@
 		if (deleting) return;
 		deleting = true;
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}`, { method: 'DELETE' });
+			const response = await fetch(withBase(`/api/music/albums/${album.id}`), { method: 'DELETE' });
 			if (!response.ok) {
 				const body = await response.json().catch(() => ({}));
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
 			toasts.success(m.music_removedAlbum({ title: album.title }));
-			await goto('/library/music');
+			await goto(resolvePath('/library/music'));
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -309,7 +317,7 @@
 		if (busyTrackIds.has(track.id)) return;
 		busyTrackIds.add(track.id);
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}/auto-search`, {
+			const response = await fetch(withBase(`/api/music/albums/${album.id}/auto-search`), {
 				method: 'POST'
 			});
 			const body = await response.json().catch(() => ({}));
@@ -523,7 +531,10 @@
 			<Panel title={m.common_details()}>
 				<dl class="space-y-2 text-sm">
 					<FactRow label={m.music_tabArtist()}>
-						<a class="link link-primary" href={`/library/music/artist/${album.artistId}`}>
+						<a
+							class="link link-primary"
+							href={resolvePath(`/library/music/artist/${album.artistId}`)}
+						>
 							{album.artistName}
 						</a>
 					</FactRow>

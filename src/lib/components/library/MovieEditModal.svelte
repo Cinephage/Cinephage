@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { X, FolderOpen, Search, Layers, Trash2, Pencil, Info } from '@lucide/svelte';
 	import { FolderBrowser } from '#lib/components/library/index.js';
 	import type { LibraryMovie, DesiredQuality } from '#lib/types/library.js';
@@ -371,7 +372,7 @@
 		}
 		collectionSearchTimer = setTimeout(async () => {
 			try {
-				const res = await fetch(`/api/tmdb/collection/search?q=${encodeURIComponent(q)}`);
+				const res = await fetch(withBase(`/api/tmdb/collection/search?q=${encodeURIComponent(q)}`));
 				if (res.ok) collectionResults = await res.json();
 			} catch {
 				// ignore

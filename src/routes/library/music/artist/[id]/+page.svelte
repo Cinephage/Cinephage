@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { invalidateAll, goto } from '$app/navigation';
 	import type { PageData } from './$types.js';
 	import { LoaderCircle, Search } from '@lucide/svelte';
@@ -106,7 +108,7 @@
 		if (savingEdit || editName.trim().length === 0) return;
 		savingEdit = true;
 		try {
-			const response = await fetch(`/api/music/artists/${artist.id}`, {
+			const response = await fetch(withBase(`/api/music/artists/${artist.id}`), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
@@ -134,7 +136,9 @@
 		if (refreshing) return;
 		refreshing = true;
 		try {
-			const response = await fetch(`/api/music/artists/${artist.id}/refresh`, { method: 'POST' });
+			const response = await fetch(withBase(`/api/music/artists/${artist.id}/refresh`), {
+				method: 'POST'
+			});
 			const body = (await response.json().catch(() => ({}))) as { error?: string };
 			if (!response.ok) throw new Error(body.error ?? m.music_refreshFailed());
 			toasts.success(m.music_refreshSuccess());
@@ -152,14 +156,16 @@
 		if (deleting) return;
 		deleting = true;
 		try {
-			const response = await fetch(`/api/music/artists/${artist.id}`, { method: 'DELETE' });
+			const response = await fetch(withBase(`/api/music/artists/${artist.id}`), {
+				method: 'DELETE'
+			});
 			if (!response.ok) {
 				const body = await response.json().catch(() => ({}));
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
 			toasts.success(m.music_removedArtist({ name: artist.name }));
-			await goto('/library/music');
+			await goto(resolvePath('/library/music'));
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -177,7 +183,7 @@
 		searchProgress = { done, total };
 		try {
 			for (;;) {
-				const response = await fetch(`/api/music/artists/${artist.id}/search`, {
+				const response = await fetch(withBase(`/api/music/artists/${artist.id}/search`), {
 					method: 'POST',
 					headers: { 'content-type': 'application/json' },
 					body: JSON.stringify({ limit: 5, excludeIds: [...attempted] })
@@ -227,7 +233,7 @@
 		const previous = profileOverride;
 		profileOverride = next;
 		try {
-			const response = await fetch(`/api/music/artists/${artist.id}`, {
+			const response = await fetch(withBase(`/api/music/artists/${artist.id}`), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ qualityProfileId: next })
@@ -251,7 +257,7 @@
 		const previous = monitoredOverride;
 		monitoredOverride = next;
 		try {
-			const response = await fetch(`/api/music/artists/${artist.id}`, {
+			const response = await fetch(withBase(`/api/music/artists/${artist.id}`), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ monitored: next })
@@ -281,7 +287,7 @@
 		let batches = 0;
 		try {
 			for (;;) {
-				const response = await fetch('/api/music/artists', {
+				const response = await fetch(withBase('/api/music/artists'), {
 					method: 'POST',
 					headers: { 'content-type': 'application/json' },
 					body: JSON.stringify({
@@ -328,7 +334,7 @@
 		if (busyAlbumIds.has(album.id)) return;
 		busyAlbumIds.add(album.id);
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}`, {
+			const response = await fetch(withBase(`/api/music/albums/${album.id}`), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ monitored: !album.monitored })
@@ -350,7 +356,9 @@
 		if (busyAlbumIds.has(album.id)) return;
 		busyAlbumIds.add(album.id);
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}/auto-search`, { method: 'POST' });
+			const response = await fetch(withBase(`/api/music/albums/${album.id}/auto-search`), {
+				method: 'POST'
+			});
 			const body = await response.json().catch(() => ({}));
 			if (body.grabbed) {
 				toasts.success(m.music_grabbed({ title: body.release ?? album.title }));
@@ -370,7 +378,7 @@
 		if (!album || removingAlbum) return;
 		removingAlbum = true;
 		try {
-			const response = await fetch(`/api/music/albums/${album.id}`, { method: 'DELETE' });
+			const response = await fetch(withBase(`/api/music/albums/${album.id}`), { method: 'DELETE' });
 			if (!response.ok) {
 				const body = await response.json().catch(() => ({}));
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());

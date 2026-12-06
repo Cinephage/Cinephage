@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { Loader2, Search } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLogos } from '#lib/api/logos.js';
@@ -233,7 +234,11 @@
 							class="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-base-100"
 							onclick={() => onSelectLogo(logoItem.url)}
 						>
-							<img src={logoItem.url} alt="" class="h-9 w-9 rounded bg-base-100 object-contain" />
+							<img
+								src={withBase(logoItem.url)}
+								alt=""
+								class="h-9 w-9 rounded bg-base-100 object-contain"
+							/>
 							<div class="min-w-0 flex-1">
 								<div class="truncate text-sm font-medium">{logoItem.name}</div>
 								<div class="truncate text-xs text-base-content/50">

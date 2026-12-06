@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { TVShowDetails } from '#lib/types/tmdb.js';
 	import { displayTitle } from '#lib/types/library.js';
@@ -158,7 +159,7 @@
 				year: series.year ?? null
 			});
 			toasts.success(m.blockedMedia_blocked({ title: series.title }));
-			window.location.href = '/settings/blocklist/blocked-media';
+			window.location.href = withBase('/settings/blocklist/blocked-media');
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : 'Failed to block media');
 		}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
@@ -213,7 +215,7 @@
 			else if (tab === 'rejected-releases') url += rejectedUrlParams();
 			else if (tab === 'import-failures') url += importUrlParams();
 			else if (tab === 'renaming-failures') url += renamingUrlParams();
-			const res = await fetch(url);
+			const res = await fetch(withBase(url));
 			const result = await res.json();
 			if (result.success) {
 				records = result.data.records;
@@ -236,7 +238,7 @@
 			else if (tab === 'rejected-releases') url += rejectedUrlParams();
 			else if (tab === 'import-failures') url += importUrlParams();
 			else if (tab === 'renaming-failures') url += renamingUrlParams();
-			const res = await fetch(url);
+			const res = await fetch(withBase(url));
 			const result = await res.json();
 			if (result.success) {
 				records = [...records, ...result.data.records];
@@ -249,7 +251,7 @@
 
 	async function loadUnmatchedStats() {
 		try {
-			const res = await fetch('/api/reports/unmatched-stats');
+			const res = await fetch(withBase('/api/reports/unmatched-stats'));
 			const result = await res.json();
 			if (result.success) unmatchedStats = result.data;
 		} catch {
@@ -259,7 +261,7 @@
 
 	async function loadRejectedStats() {
 		try {
-			const res = await fetch('/api/reports/rejected-stats');
+			const res = await fetch(withBase('/api/reports/rejected-stats'));
 			const result = await res.json();
 			if (result.success) rejectedStats = result.data;
 		} catch {
@@ -269,7 +271,7 @@
 
 	async function loadImportStats() {
 		try {
-			const res = await fetch('/api/reports/import-failures-stats');
+			const res = await fetch(withBase('/api/reports/import-failures-stats'));
 			const result = await res.json();
 			if (result.success) importStats = result.data;
 		} catch {
@@ -279,7 +281,7 @@
 
 	async function loadRenamingStats() {
 		try {
-			const res = await fetch('/api/reports/renaming-failures-stats');
+			const res = await fetch(withBase('/api/reports/renaming-failures-stats'));
 			const result = await res.json();
 			if (result.success) renamingStats = result.data;
 		} catch {
@@ -532,7 +534,7 @@
 
 	async function overrideRejectedRelease(record: AnyRecord) {
 		try {
-			const res = await fetch(`/api/reports/rejected-releases/${record.id}/override`, {
+			const res = await fetch(withBase(`/api/reports/rejected-releases/${record.id}/override`), {
 				method: 'POST'
 			});
 			const result = await res.json();
@@ -574,7 +576,7 @@
 
 	async function refreshCounts() {
 		try {
-			const res = await fetch('/api/reports/summary');
+			const res = await fetch(withBase('/api/reports/summary'));
 			const result = await res.json();
 			if (result.success) counts = result.data;
 		} catch {
@@ -599,7 +601,7 @@
 		if (tab === 'unmatched-imports' || selectedIds.size === 0) return;
 		const ids = [...selectedIds];
 		try {
-			const res = await fetch(`/api/reports/${tab}`, {
+			const res = await fetch(withBase(`/api/reports/${tab}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ ids, status: 'resolved' })
@@ -634,7 +636,7 @@
 		const tab = activeTab;
 		resolvingAll = true;
 		try {
-			const res = await fetch(`/api/reports/${tab}`, {
+			const res = await fetch(withBase(`/api/reports/${tab}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ resolveAll: true, status: 'resolved' })
@@ -664,7 +666,7 @@
 		const tab = activeTab;
 		if (tab === 'unmatched-imports') return;
 		try {
-			const res = await fetch(`/api/reports/${tab}`, {
+			const res = await fetch(withBase(`/api/reports/${tab}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ ids: [id], status: 'resolved' })
@@ -691,7 +693,7 @@
 		const top = (record.suggestedMatches as Candidate[] | null)?.[0];
 		if (!top?.tmdbId) return;
 		try {
-			const res = await fetch('/api/library/unmatched/match', {
+			const res = await fetch(withBase('/api/library/unmatched/match'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -1474,7 +1476,9 @@
 													<div class="flex flex-wrap gap-2">
 														{#if record.correlationId}
 															<a
-																href="/settings/monitoring/logs?correlationId={record.correlationId}"
+																href={resolvePath(
+																	`/settings/monitoring/logs?correlationId=${record.correlationId}`
+																)}
 																class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																onclick={(e) => e.stopPropagation()}
 																title="View logs for correlation ID {record.correlationId}"
@@ -2122,7 +2126,9 @@
 													<div class="flex flex-wrap gap-2">
 														{#if record.correlationId}
 															<a
-																href="/settings/monitoring/logs?correlationId={record.correlationId}"
+																href={resolvePath(
+																	`/settings/monitoring/logs?correlationId=${record.correlationId}`
+																)}
 																class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																onclick={(e) => e.stopPropagation()}
 																title="View logs for correlation ID {record.correlationId}"
@@ -2707,7 +2713,9 @@
 													<div class="flex flex-wrap gap-2">
 														{#if record.correlationId}
 															<a
-																href="/settings/monitoring/logs?correlationId={record.correlationId}"
+																href={resolvePath(
+																	`/settings/monitoring/logs?correlationId=${record.correlationId}`
+																)}
 																class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																onclick={(e) => e.stopPropagation()}
 															>
@@ -2740,7 +2748,7 @@
 																onclick={async (e) => {
 																	e.stopPropagation();
 																	const res = await fetch(
-																		`/api/reports/import-failures/${record.id}/retry`,
+																		withBase(`/api/reports/import-failures/${record.id}/retry`),
 																		{ method: 'POST' }
 																	);
 																	const result = await res.json();
@@ -3244,7 +3252,9 @@
 													<div class="flex flex-wrap gap-2">
 														{#if record.correlationId}
 															<a
-																href="/settings/monitoring/logs?correlationId={record.correlationId}"
+																href={resolvePath(
+																	`/settings/monitoring/logs?correlationId=${record.correlationId}`
+																)}
 																class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																onclick={(e) => e.stopPropagation()}
 																><ExternalLink class="h-3 w-3" /> View trace ({shortCorr(
@@ -3265,7 +3275,7 @@
 														{#if record.status !== 'resolved'}
 															{#if record.reason === 'path_too_long' || record.reason === 'invalid_chars'}
 																<a
-																	href="/settings/library/naming"
+																	href={resolvePath('/settings/library/naming')}
 																	class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																	onclick={(e) => e.stopPropagation()}
 																	><Settings class="h-3 w-3" />
@@ -3277,7 +3287,7 @@
 																	onclick={async (e) => {
 																		e.stopPropagation();
 																		const res = await fetch(
-																			`/api/reports/renaming-failures/${record.id}/retry`,
+																			withBase(`/api/reports/renaming-failures/${record.id}/retry`),
 																			{ method: 'POST' }
 																		);
 																		const result = await res.json();
@@ -3534,7 +3544,9 @@
 														<span class="w-24 shrink-0 text-base-content/50"
 															>{m.reports_detail_trace()}</span
 														><a
-															href="/settings/monitoring/logs?correlationId={record.correlationId}"
+															href={resolvePath(
+																`/settings/monitoring/logs?correlationId=${record.correlationId}`
+															)}
 															class="link font-mono text-xs link-primary"
 															onclick={(e) => e.stopPropagation()}>{m.reports_viewTrace()} ↗</a
 														>
@@ -3578,7 +3590,9 @@
 														<span class="w-24 shrink-0 text-base-content/50"
 															>{m.reports_detail_trace()}</span
 														><a
-															href="/settings/monitoring/logs?correlationId={record.correlationId}"
+															href={resolvePath(
+																`/settings/monitoring/logs?correlationId=${record.correlationId}`
+															)}
 															class="link font-mono text-xs link-primary"
 															onclick={(e) => e.stopPropagation()}>{m.reports_viewTrace()} ↗</a
 														>
@@ -3609,7 +3623,9 @@
 													<span class="w-24 shrink-0 text-base-content/50"
 														>{m.reports_detail_trace()}</span
 													><a
-														href="/settings/monitoring/logs?correlationId={record.correlationId}"
+														href={resolvePath(
+															`/settings/monitoring/logs?correlationId=${record.correlationId}`
+														)}
 														class="link font-mono text-xs link-primary"
 														onclick={(e) => e.stopPropagation()}>{m.reports_viewTrace()} ↗</a
 													>

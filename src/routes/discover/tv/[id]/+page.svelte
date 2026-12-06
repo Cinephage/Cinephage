@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 	import MediaHero from '#lib/components/tmdb/MediaHero.svelte';
@@ -16,7 +18,7 @@
 	function goBack(e: MouseEvent) {
 		e.preventDefault();
 		if (window.history.length > 1) window.history.back();
-		else window.location.href = '/discover';
+		else window.location.href = withBase('/discover');
 	}
 </script>
 
@@ -38,10 +40,10 @@
 			</div>
 		{/if}
 		<div class="mt-6 flex gap-4">
-			<a href="/settings/blocklist/blocked-keywords" class="btn btn-outline btn-sm">
+			<a href={resolvePath('/settings/blocklist/blocked-keywords')} class="btn btn-outline btn-sm">
 				Manage blocked keywords
 			</a>
-			<a href="/discover" class="btn btn-primary btn-sm"> Back to discover </a>
+			<a href={resolvePath('/discover')} class="btn btn-primary btn-sm"> Back to discover </a>
 		</div>
 	</div>
 {:else}
@@ -49,7 +51,11 @@
 		<!-- Hero Section -->
 		<div class="flex flex-col gap-3">
 			<div class="flex items-center justify-between">
-				<a href="/discover" onclick={goBack} class="btn -ml-2 w-fit gap-1.5 btn-ghost btn-sm">
+				<a
+					href={resolvePath('/discover')}
+					onclick={goBack}
+					class="btn -ml-2 w-fit gap-1.5 btn-ghost btn-sm"
+				>
 					<ArrowLeft class="h-4 w-4" />
 					{m.action_back()}
 				</a>

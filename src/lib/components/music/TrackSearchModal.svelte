@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { LoaderCircle, Search, Zap } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
@@ -63,7 +64,7 @@
 		grabbing = candidate?.guid ?? 'best';
 		error = null;
 		try {
-			const response = await fetch(`/api/music/albums/${albumId}/grab`, {
+			const response = await fetch(withBase(`/api/music/albums/${albumId}/grab`), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify(candidate?.guid ? { releaseGuid: candidate.guid } : {})
@@ -86,7 +87,9 @@
 		if (grabbing) return;
 		grabbing = 'best';
 		try {
-			const response = await fetch(`/api/music/albums/${albumId}/auto-search`, { method: 'POST' });
+			const response = await fetch(withBase(`/api/music/albums/${albumId}/auto-search`), {
+				method: 'POST'
+			});
 			const body = await response.json().catch(() => ({}));
 			if (body.grabbed) {
 				toasts.success(m.music_grabbed({ title: body.release ?? albumTitle }));

@@ -1,6 +1,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { formatDisplayDate } from '#lib/utils/format.js';
 
+import { withBase } from '#lib/paths.js';
 export { formatBytes } from '#lib/utils/format.js';
 
 export type InsightSeverity = 'info' | 'warning' | 'critical';
@@ -41,7 +42,7 @@ export function severityBadgeClass(severity: InsightSeverity): string {
  */
 export async function dismissInsight(insightId: string): Promise<boolean> {
 	try {
-		const response = await fetch(`/api/storage/insights/${insightId}/dismiss`, {
+		const response = await fetch(withBase(`/api/storage/insights/${insightId}/dismiss`), {
 			method: 'POST'
 		});
 		const data = await response.json();
