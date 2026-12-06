@@ -274,6 +274,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/tmdb' || path.startsWith('/api/tmdb/')) {
 					return true;
 				}
+				// Posters, backdrops and portraits on the library, discover and
+				// search pages load from the local TMDB image cache.
+				if (path.startsWith('/api/images/tmdb/')) {
+					return true;
+				}
 				if (path === '/api/calendar' || path.startsWith('/api/calendar/')) {
 					return true;
 				}
