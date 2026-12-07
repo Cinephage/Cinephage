@@ -20,7 +20,15 @@
 		const next = new SvelteSet(selected);
 		if (next.has(id)) next.delete(id);
 		else next.add(id);
-		onchange(next.size > 0 ? { kind: 'ids', ids: [...next].map(String) } : null);
+		onchange(
+			next.size > 0
+				? {
+						kind: 'ids',
+						ids: [...next].map(String),
+						op: facet.value?.kind === 'ids' ? facet.value.op : undefined
+					}
+				: null
+		);
 	}
 </script>
 

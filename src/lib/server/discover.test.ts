@@ -78,3 +78,61 @@ describe('buildDiscoverQuery', () => {
 		expect(query.get('vote_count.gte')).toBe('50');
 	});
 });
+
+/**
+ * TMDB reads the genre/provider operator out of the separator: comma = all of
+ * them, pipe = any of them, and a value carrying both is not a syntax error -
+ * it quietly returns a set matching neither. These pin the wire format.
+ */
+describe('multi-value operator', () => {
+	const withGenres = (
+		raw: string,
+		endpoint: '/discover/movie' | '/discover/tv' = '/discover/movie'
+	) => queryFor(endpoint, { withGenres: raw }).get('with_genres');
+
+	it('sends genres pipe-joined when the URL asks for any of them', () => {
+		expect(withGenres('28|35')).toBe('28|35');
+	});
+
+	it('sends genres comma-joined when the URL asks for all of them', () => {
+		expect(withGenres('28,35')).toBe('28,35');
+	});
+
+	it('maps a TV composite genre to every movie genre it stands for, keeping the operator', () => {
+		expect(withGenres('10765|35')).toBe('14|878|35');
+		expect(withGenres('10765,35')).toBe('14,878,35');
+	});
+
+	it('maps movie genres onto the TV vocabulary, keeping the operator', () => {
+		expect(withGenres('28|878', '/discover/tv')).toBe('10759|10765');
+	});
+
+	it('never emits a mixed list, whatever the operator or the mapping', () => {
+		const cases: Array<[string, '/discover/movie' | '/discover/tv']> = [
+			['10765|35', '/discover/movie'],
+			['10765,35', '/discover/movie'],
+			['28|12|878', '/discover/tv'],
+			['28,12,878', '/discover/tv'],
+			['28|35,12', '/discover/movie'],
+			['10759|10765', '/discover/movie']
+		];
+		for (const [raw, endpoint] of cases) {
+			const value = withGenres(raw, endpoint) ?? '';
+			expect(value.includes(',') && value.includes('|')).toBe(false);
+		}
+	});
+
+	it('applies the same operator to watch providers', () => {
+		expect(
+			queryFor('/discover/movie', { withWatchProviders: '8,9' }).get('with_watch_providers')
+		).toBe('8,9');
+		expect(
+			queryFor('/discover/movie', { withWatchProviders: '8|9' }).get('with_watch_providers')
+		).toBe('8|9');
+	});
+
+	it('keeps networks an OR list, as TMDB has no "airing on all of them" reading', () => {
+		expect(queryFor('/discover/tv', { withNetworks: '56,13' }).get('with_networks')).toBe('56|13');
+		expect(queryFor('/discover/tv', { withNetworks: '56|13' }).get('with_networks')).toBe('56|13');
+	});
+});

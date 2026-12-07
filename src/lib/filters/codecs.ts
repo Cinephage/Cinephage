@@ -3,7 +3,8 @@ import {
 	findActiveSeasonalPreset,
 	seasonalUrlChanges
 } from '#lib/config/seasonal.js';
-import type { FacetCodec } from './types.js';
+import { joinIdList, matchOpFromRaw, splitIdList, type MatchOp } from './ops.js';
+import type { FacetCodec, FacetOps } from './types.js';
 
 /**
  * URL codecs. Every facet owns exactly one, and it is the only place that
@@ -11,13 +12,7 @@ import type { FacetCodec } from './types.js';
  * kind adds a codec instead of a branch in the page.
  */
 
-/** Discover has always accepted both separators: `,` for ids, `|` for OR-lists. */
-function splitIds(raw: string | null, separator: RegExp): string[] {
-	return (raw ?? '')
-		.split(separator)
-		.map((part) => part.trim())
-		.filter(Boolean);
-}
+const DEFAULT_OPS: FacetOps = { default: 'all', choices: ['all', 'any'] };
 
 const YEAR = /^\d{4}$/;
 
@@ -58,19 +53,27 @@ export function scalarParam(
 	return codec;
 }
 
-/** A list of ids in one parameter, e.g. `with_genres=28,12`. */
+/**
+ * A list of ids in one parameter, e.g. `with_genres=28|12`.
+ *
+ * The separator carries the operator (`,` all-of, `|` any-of), so the codec
+ * reads it back into the value and writes it out again from the value. A facet
+ * that only has one reading (networks: a show airs on one of them or it does
+ * not) declares `choices: ['any']` and always writes the pipe form, which is
+ * how a legacy comma list normalises rather than being reinterpreted as an AND.
+ */
 export function idsParam(
 	param: string,
-	options: { separator?: ',' | '|'; legacy?: readonly string[] } = {}
+	options: { legacy?: readonly string[]; ops?: FacetOps } = {}
 ): FacetCodec {
-	const separator = options.separator ?? ',';
-	const splitter = separator === '|' ? /\|/ : /[|,]/;
 	const legacy = options.legacy ?? [];
+	const ops = options.ops ?? DEFAULT_OPS;
 	return {
 		read(params) {
 			for (const key of [param, ...legacy]) {
-				const ids = splitIds(params.get(key), splitter);
-				if (ids.length > 0) return { kind: 'ids', ids };
+				const raw = params.get(key);
+				const ids = splitIdList(raw);
+				if (ids.length > 0) return { kind: 'ids', ids, op: readOp(raw, ids, ops) };
 			}
 			return null;
 		},
@@ -78,18 +81,28 @@ export function idsParam(
 			params.delete(param);
 			for (const key of legacy) params.delete(key);
 			if (value?.kind === 'ids' && value.ids.length > 0) {
-				params.set(param, value.ids.join(separator));
+				params.set(param, joinIdList(value.ids, value.op ?? ops.default));
 			}
 		}
 	};
+}
+
+/**
+ * A single id expresses no operator, so it takes the facet's default: reading
+ * it as all-of would silently turn the *next* id a user adds into an AND.
+ */
+function readOp(raw: string | null, ids: readonly string[], ops: FacetOps): MatchOp {
+	if (ids.length < 2) return ops.default;
+	const inferred = matchOpFromRaw(raw);
+	return ops.choices.includes(inferred) ? inferred : ops.default;
 }
 
 /** Include and exclude keyword lists, OR-joined with `|` as TMDB expects. */
 export function keywordsParams(includeParam: string, excludeParam: string): FacetCodec {
 	return {
 		read(params) {
-			const include = splitIds(params.get(includeParam), /[|,]/);
-			const exclude = splitIds(params.get(excludeParam), /[|,]/);
+			const include = splitIdList(params.get(includeParam));
+			const exclude = splitIdList(params.get(excludeParam));
 			return include.length > 0 || exclude.length > 0
 				? { kind: 'keywords', include, exclude }
 				: null;

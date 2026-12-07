@@ -150,6 +150,7 @@ export function buildFacetGroups(
 					range,
 					searchable: SEARCHABLE.has(def.id),
 					placeholder: placeholderFor(def.id),
+					ops: def.ops,
 					hint: hintFor(kind, def.kinds),
 					badgeKey: FACET_BADGES[def.id],
 					instanceDefault: instanceDefaults[def.id],

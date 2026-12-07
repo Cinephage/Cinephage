@@ -42,6 +42,13 @@ export const SORT_OPTIONS: Record<KindId, readonly SortOptionDef[]> = {
 
 const MOVIE_TV: readonly KindId[] = ['movie', 'tv'];
 
+/**
+ * The two readings a list facet can offer, declared once: the declaration the
+ * panel reads and the codec that writes the URL must not disagree about them.
+ */
+const ANY_OR_ALL = { default: 'any', choices: ['any', 'all'] } as const;
+const ANY_ONLY = { default: 'any', choices: ['any'] } as const;
+
 const SORT: FacetDef = {
 	id: 'sort',
 	group: 'sort',
@@ -51,12 +58,19 @@ const SORT: FacetDef = {
 	codec: scalarParam('sort_by')
 };
 
+/**
+ * Genres are a taste list: picking comedy and horror means "either", which is
+ * also the only reading that does not collapse to nothing once a third genre
+ * and a rating floor are in play. "All of them" stays available for the person
+ * who wants films that are genuinely both.
+ */
 const GENRES: FacetDef = {
 	id: 'genres',
 	group: 'content',
 	control: 'multi',
 	kinds: MOVIE_TV,
-	codec: idsParam('with_genres')
+	ops: ANY_OR_ALL,
+	codec: idsParam('with_genres', { ops: ANY_OR_ALL })
 };
 
 const SEASONAL: FacetDef = {
@@ -109,12 +123,19 @@ const RATING: FacetDef = {
 	codec: numberParam('vote_average.gte')
 };
 
+/**
+ * Streaming services are the same taste list as genres: "on any of my
+ * services" is what picking three of them means, and the all-of reading
+ * (a title streaming on Netflix AND Prime AND Disney+ at once) is almost
+ * always nothing.
+ */
 const PROVIDERS: FacetDef = {
 	id: 'providers',
 	group: 'availability',
 	control: 'logo-multi',
 	kinds: MOVIE_TV,
-	codec: idsParam('with_watch_providers')
+	ops: ANY_OR_ALL,
+	codec: idsParam('with_watch_providers', { ops: ANY_OR_ALL })
 };
 
 const NETWORKS: FacetDef = {
@@ -122,7 +143,8 @@ const NETWORKS: FacetDef = {
 	group: 'availability',
 	control: 'logo-multi',
 	kinds: ['tv'],
-	codec: idsParam('with_networks')
+	ops: ANY_ONLY,
+	codec: idsParam('with_networks', { ops: ANY_ONLY })
 };
 
 /**
@@ -136,7 +158,8 @@ const MUSIC_GENRE: FacetDef = {
 	group: 'content',
 	control: 'multi',
 	kinds: ['music'],
-	codec: idsParam('with_genres', { legacy: ['genre'] })
+	ops: ANY_ONLY,
+	codec: idsParam('with_genres', { legacy: ['genre'], ops: ANY_ONLY })
 };
 
 export const ALL_FACETS: readonly FacetDef[] = [

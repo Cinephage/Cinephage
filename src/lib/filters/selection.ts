@@ -1,5 +1,6 @@
 import type { KindFilter } from '#lib/media-kinds/registry.js';
 import { ALL_FACETS, facetById, facetsFor } from './defs.js';
+import type { MatchOp } from './ops.js';
 import type { FacetGroupView, FacetSelection, FacetValue, QueryReader } from './types.js';
 
 /**
@@ -137,8 +138,13 @@ export function idsFrom(value: FacetValue | null | undefined): number[] {
 }
 
 export interface ActiveFilterView {
+	/** Stable render key: the facet id, or `facet:value` for one of its ids. */
 	id: string;
+	/** The facet this chip belongs to, for a per-value removal. */
+	facetId: string;
 	label: string;
+	/** The id this chip removes, when the facet has more than one selected. */
+	valueId?: string;
 	count?: number;
 	text?: string;
 	badgeKey?: string;
@@ -147,7 +153,11 @@ export interface ActiveFilterView {
 /**
  * The header summary, derived from the rendered facets rather than from a
  * parallel list of parameter names. A facet that is not on screen cannot
- * produce a badge.
+ * produce a chip.
+ *
+ * A list facet contributes one chip per selected id, labelled with the option's
+ * own name, so the summary answers "which genres?" instead of "how many?" and
+ * each chip can be removed on its own.
  */
 export function activeFilters(groups: FacetGroupView[]): ActiveFilterView[] {
 	const active: ActiveFilterView[] = [];
@@ -156,23 +166,49 @@ export function activeFilters(groups: FacetGroupView[]): ActiveFilterView[] {
 		for (const facet of group.facets) {
 			const value = facet.value;
 			if (!value) continue;
-			const base = { id: facet.id, label: facet.label, badgeKey: facet.badgeKey };
+			const base = { facetId: facet.id, label: facet.label, badgeKey: facet.badgeKey };
 			if (value.kind === 'ids') {
-				if (value.ids.length > 0) active.push({ ...base, count: value.ids.length });
+				for (const id of value.ids) {
+					const option = facet.options.find((entry) => entry.id === id);
+					active.push({ ...base, id: `${facet.id}:${id}`, valueId: id, text: option?.label ?? id });
+				}
 			} else if (value.kind === 'keywords') {
 				const count = value.include.length + value.exclude.length;
-				if (count > 0) active.push({ ...base, count });
+				if (count > 0) active.push({ ...base, id: facet.id, count });
 			} else if (value.kind === 'range') {
 				if (value.min || value.max) {
-					active.push({ ...base, text: `${value.min || '…'} – ${value.max || '…'}` });
+					active.push({
+						...base,
+						id: facet.id,
+						text: `${value.min || '…'} – ${value.max || '…'}`
+					});
 				}
 			} else if (value.kind === 'number') {
-				if (Number(value.value) > 0) active.push({ ...base, text: `${value.value}+` });
+				if (Number(value.value) > 0) {
+					active.push({ ...base, id: facet.id, text: `${value.value}+` });
+				}
 			} else {
 				const option = facet.options.find((entry) => entry.id === value.value);
-				active.push({ ...base, text: option?.label ?? value.value });
+				active.push({ ...base, id: facet.id, text: option?.label ?? value.value });
 			}
 		}
 	}
 	return active;
+}
+
+/**
+ * The value left after dropping one id, or null when that was the last one:
+ * removing the final genre must clear the facet, not leave an empty one that
+ * writes nothing and reads as unset.
+ */
+export function removeFacetId(value: FacetValue, id: string): FacetValue | null {
+	if (value.kind !== 'ids') return null;
+	const ids = value.ids.filter((entry) => entry !== id);
+	return ids.length > 0 ? { ...value, ids } : null;
+}
+
+/** Flip a list facet between any-of and all-of, or null for a facet that is not a list. */
+export function withFacetOp(value: FacetValue, op: MatchOp): FacetValue | null {
+	if (value.kind !== 'ids') return null;
+	return { ...value, op };
 }

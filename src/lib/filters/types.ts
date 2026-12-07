@@ -1,4 +1,5 @@
 import type { KindId } from '#lib/media-kinds/registry.js';
+import type { MatchOp } from './ops.js';
 
 /**
  * The filter vocabulary, shared by every media kind.
@@ -18,7 +19,13 @@ export type FacetGroupId = 'sort' | 'content' | 'release' | 'availability';
 /** A facet's value, normalised out of the URL. */
 export type FacetValue =
 	| { kind: 'scalar'; value: string }
-	| { kind: 'ids'; ids: string[] }
+	/**
+	 * `op` is how the ids combine: any-of or all-of. It is optional here
+	 * because a facet declaration owns the default; a value that came out of
+	 * the URL always carries it, so a read/write round trip cannot flip an
+	 * OR selection into an AND one.
+	 */
+	| { kind: 'ids'; ids: string[]; op?: MatchOp }
 	| { kind: 'range'; min: string; max: string }
 	| { kind: 'number'; value: string }
 	| { kind: 'keywords'; include: string[]; exclude: string[] };
@@ -38,6 +45,12 @@ export interface FacetRange {
 	placeholderMax?: string;
 }
 
+/** Which readings a list facet offers, and the one a fresh selection takes. */
+export interface FacetOps {
+	default: MatchOp;
+	choices: readonly MatchOp[];
+}
+
 /** One facet as the client renders it: label and options resolved, value attached. */
 export interface FacetView {
 	id: string;
@@ -47,6 +60,11 @@ export interface FacetView {
 	range?: FacetRange;
 	searchable?: boolean;
 	placeholder?: string;
+	/**
+	 * How a multi-value facet combines its ids, when its declaration offers a
+	 * choice. Absent for facets that are not lists or that have one reading.
+	 */
+	ops?: FacetOps;
 	/** Shown when the facet applies to only some of the kinds a tab serves. */
 	hint?: string;
 	/** Message key for the active-filter badge, when the facet has bespoke wording. */
@@ -99,5 +117,7 @@ export interface FacetDef {
 	kinds: readonly KindId[];
 	/** A value that is the facet's resting state and never counts as active. */
 	defaultValue?: string;
+	/** How a list facet combines its ids, and which readings it offers. */
+	ops?: FacetOps;
 	codec: FacetCodec;
 }

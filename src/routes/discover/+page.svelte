@@ -68,6 +68,7 @@
 		applyReset,
 		hasActiveFilters as selectionHasFilters,
 		readSelection,
+		removeFacetId,
 		type ActiveFilterView,
 		type FacetSelection,
 		type FacetValue
@@ -78,7 +79,7 @@
 		toDiscoverSelectionEntry,
 		type DiscoverSelectionEntry
 	} from '#lib/utils/discoverSelection.js';
-	import { Search, Eye, EyeOff, Bug, CheckSquare, XSquare, ListMusic } from '@lucide/svelte';
+	import { Search, Eye, EyeOff, Bug, CheckSquare, XSquare, ListMusic, X } from '@lucide/svelte';
 	import { getMediaTypeLabel } from '#lib/types/tmdb-guards.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { getDiscover, getDiscoverUnfiltered } from '#lib/api/index.js';
@@ -319,8 +320,9 @@
 	const facetGroups = $derived(view?.facetGroups ?? []);
 	const activeFilterChips = $derived(activeFilters(facetGroups));
 
-	/** Badge copy: bespoke wording when the facet declares it, otherwise its value. */
+	/** Chip copy: the value's own name, then bespoke wording, then label + count. */
 	function filterBadge(chip: ActiveFilterView): string {
+		if (chip.text) return chip.text;
 		if (chip.badgeKey) {
 			const catalogue = m as unknown as Record<
 				string,
@@ -329,7 +331,7 @@
 			const text = catalogue[chip.badgeKey]?.({ count: chip.count ?? 0 });
 			if (text) return text;
 		}
-		return chip.text ?? `${chip.count ?? 0} ${chip.label}`;
+		return chip.count === undefined ? chip.label : `${chip.count} ${chip.label}`;
 	}
 	const capabilities = $derived.by(() => {
 		const ids = kind === 'all' ? (['movie', 'tv'] as const) : [kind];
@@ -354,6 +356,20 @@
 		applyFacetChange(url.searchParams, filters, facetGroups, facetId, value);
 		url.searchParams.set('page', '1');
 		goto(resolvePath(url.pathname + url.search), { reset: false });
+	}
+
+	/**
+	 * Undo one chip. A chip carries either one id of a list facet (genres, a
+	 * service) or a whole scalar facet; the first drops just that id and keeps
+	 * the rest, the second clears the facet.
+	 */
+	function removeChip(chip: ActiveFilterView) {
+		const value = filters[chip.facetId];
+		if (!value || !chip.valueId) {
+			setFacet(chip.facetId, null);
+			return;
+		}
+		setFacet(chip.facetId, removeFacetId(value, chip.valueId));
 	}
 
 	/**
@@ -786,18 +802,32 @@
 				search={mobileSearch}
 				class="btn btn-circle border border-base-300 btn-ghost btn-sm"
 			/>
-
-			<div class="hidden flex-wrap items-center justify-end gap-2 md:flex">
-				{#each activeFilterChips as chip (chip.id)}
-					<div class="badge badge-outline badge-sm">{filterBadge(chip)}</div>
-				{/each}
-				{#if activeFilterChips.length > 0}
-					<button class="btn btn-ghost text-error btn-xs" onclick={resetFilters}
-						>{m.action_clear()}</button
-					>
-				{/if}
-			</div>
 		</div>
+
+		<!--
+			Active filters, one chip per selected value, on every width: a phone
+			had no summary at all, and a summary you cannot undo one filter from
+			was the other half of the complaint.
+		-->
+		{#if activeFilterChips.length > 0}
+			<div class="flex flex-wrap items-center gap-2 border-t border-base-200/50 px-4 py-2 lg:px-8">
+				{#each activeFilterChips as chip (chip.id)}
+					<button
+						type="button"
+						class="badge gap-1 badge-outline pr-1 badge-sm transition-colors hover:border-primary hover:text-primary"
+						title={m.discover_removeFilter({ filter: filterBadge(chip) })}
+						aria-label={m.discover_removeFilter({ filter: filterBadge(chip) })}
+						onclick={() => removeChip(chip)}
+					>
+						{filterBadge(chip)}
+						<X class="h-3 w-3" />
+					</button>
+				{/each}
+				<button class="btn btn-ghost text-error btn-xs" onclick={resetFilters}
+					>{m.action_clear()}</button
+				>
+			</div>
+		{/if}
 
 		<!-- Search (mobile): behind the search icon beside the type tabs -->
 		<MobileSearchPanel search={mobileSearch}>

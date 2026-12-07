@@ -8,9 +8,11 @@ import {
 	pruneSelection,
 	readClearedFacets,
 	readSelection,
+	removeFacetId,
+	withFacetOp,
 	writeSelection
 } from './index.js';
-import type { FacetGroupView, FacetSelection } from './types.js';
+import type { FacetGroupView, FacetSelection, FacetValue } from './types.js';
 
 function params(init: Record<string, string> = {}): URLSearchParams {
 	return new URLSearchParams(init);
@@ -35,8 +37,8 @@ describe('facet selection', () => {
 		);
 
 		expect(selection.sort).toEqual({ kind: 'scalar', value: 'vote_average.desc' });
-		expect(selection.genres).toEqual({ kind: 'ids', ids: ['28', '12'] });
-		expect(selection.providers).toEqual({ kind: 'ids', ids: ['8'] });
+		expect(selection.genres).toEqual({ kind: 'ids', ids: ['28', '12'], op: 'all' });
+		expect(selection.providers).toEqual({ kind: 'ids', ids: ['8'], op: 'any' });
 		expect(selection.certification).toEqual({ kind: 'scalar', value: 'PG-13' });
 		expect(selection.year).toEqual({ kind: 'range', min: '1990', max: '1999' });
 		expect(selection.rating).toEqual({ kind: 'number', value: '7' });
@@ -117,11 +119,11 @@ describe('facet selection', () => {
 
 	it('reads the music genre from the legacy parameter and writes the shared one', () => {
 		const legacy = readSelection(params({ genre: '132' }), 'music');
-		expect(legacy.music_genre).toEqual({ kind: 'ids', ids: ['132'] });
+		expect(legacy.music_genre).toEqual({ kind: 'ids', ids: ['132'], op: 'any' });
 
 		const url = params({ genre: '132' });
 		writeSelection(url, { music_genre: { kind: 'ids', ids: ['132', '116'] } });
-		expect(url.get('with_genres')).toBe('132,116');
+		expect(url.get('with_genres')).toBe('132|116');
 		expect(url.get('genre')).toBeNull();
 	});
 
@@ -201,9 +203,12 @@ describe('active filter summary', () => {
 					id: 'genres',
 					label: 'Genres',
 					control: 'multi',
-					options: [],
+					options: [
+						{ id: '28', label: 'Action' },
+						{ id: '12', label: 'Adventure' }
+					],
 					badgeKey: 'discover_filterBadgeGenres',
-					value: { kind: 'ids', ids: ['28', '12'] }
+					value: { kind: 'ids', ids: ['28', '12'], op: 'any' }
 				},
 				{
 					id: 'language',
@@ -243,13 +248,26 @@ describe('active filter summary', () => {
 		}
 	];
 
-	it('summarises every set facet and never the sort order', () => {
+	it('names each selected id instead of counting them, and never lists the sort order', () => {
 		const active = activeFilters(groups);
-		expect(active.map((entry) => entry.id)).toEqual(['genres', 'language', 'year', 'rating']);
-		expect(active[0]).toMatchObject({ count: 2, badgeKey: 'discover_filterBadgeGenres' });
-		expect(active[1].text).toBe('English');
-		expect(active[2].text).toBe('1990 – …');
-		expect(active[3].text).toBe('7+');
+		expect(active.map((entry) => entry.id)).toEqual([
+			'genres:28',
+			'genres:12',
+			'language',
+			'year',
+			'rating'
+		]);
+		expect(active[0]).toMatchObject({ text: 'Action', facetId: 'genres', valueId: '28' });
+		expect(active[1]).toMatchObject({ text: 'Adventure', facetId: 'genres', valueId: '12' });
+		expect(active[2].text).toBe('English');
+		expect(active[3].text).toBe('1990 – …');
+		expect(active[4].text).toBe('7+');
+	});
+
+	it('leaves a scalar facet with one chip and no id to remove', () => {
+		const language = activeFilters(groups).find((entry) => entry.id === 'language');
+		expect(language?.valueId).toBeUndefined();
+		expect(language?.facetId).toBe('language');
 	});
 });
 
@@ -343,5 +361,75 @@ describe('discover URL changes', () => {
 		url.set('type', 'movie');
 		applyKindChange(url, readSelection(url, 'music'), 'movie');
 		expect(url.get('with_original_language')).toBe('none');
+	});
+});
+
+/**
+ * A multi-value facet remembers whether its ids mean "any of them" or "all of
+ * them"; the URL carries it in the separator, so the value must carry it too or
+ * every write would flatten an OR selection into an AND one.
+ */
+describe('multi-value operator round trip', () => {
+	it('reads a pipe list as any-of and a comma list as all-of', () => {
+		expect(readSelection(params({ with_genres: '28|35' }), 'movie').genres).toEqual({
+			kind: 'ids',
+			ids: ['28', '35'],
+			op: 'any'
+		});
+		expect(readSelection(params({ with_genres: '28,35' }), 'movie').genres).toEqual({
+			kind: 'ids',
+			ids: ['28', '35'],
+			op: 'all'
+		});
+	});
+
+	it('normalises a legacy mixed list to a clean any-of', () => {
+		const url = params({ with_genres: '14|878,35' });
+		const selection = readSelection(url, 'movie');
+		expect(selection.genres).toEqual({ kind: 'ids', ids: ['14', '878', '35'], op: 'any' });
+		writeSelection(url, selection);
+		expect(url.get('with_genres')).toBe('14|878|35');
+	});
+
+	it('writes a new selection with the facet default: genres are any-of', () => {
+		const url = params();
+		writeSelection(url, { genres: { kind: 'ids', ids: ['28', '35'] } });
+		expect(url.get('with_genres')).toBe('28|35');
+	});
+
+	it('honours an explicit all-of', () => {
+		const url = params();
+		writeSelection(url, { genres: { kind: 'ids', ids: ['28', '35'], op: 'all' } });
+		expect(url.get('with_genres')).toBe('28,35');
+	});
+
+	it('writes providers any-of by default too', () => {
+		const url = params();
+		writeSelection(url, { providers: { kind: 'ids', ids: ['8', '9'] } });
+		expect(url.get('with_watch_providers')).toBe('8|9');
+	});
+
+	it('reads a comma-separated network list as any-of and writes it back as pipe', () => {
+		const url = params({ with_networks: '56,13' });
+		expect(readSelection(url, 'tv').networks).toEqual({
+			kind: 'ids',
+			ids: ['56', '13'],
+			op: 'any'
+		});
+		writeSelection(url, readSelection(url, 'tv'));
+		expect(url.get('with_networks')).toBe('56|13');
+	});
+
+	it('keeps the operator when one id is removed, and clears the facet on the last', () => {
+		const value: FacetValue = { kind: 'ids', ids: ['28', '35', '12'], op: 'any' };
+		expect(removeFacetId(value, '35')).toEqual({ kind: 'ids', ids: ['28', '12'], op: 'any' });
+		expect(removeFacetId({ kind: 'ids', ids: ['28'], op: 'any' }, '28')).toBeNull();
+		expect(removeFacetId({ kind: 'scalar', value: 'en' }, 'en')).toBeNull();
+	});
+
+	it('toggles a facet operator over the same ids', () => {
+		const value: FacetValue = { kind: 'ids', ids: ['28', '35'], op: 'any' };
+		expect(withFacetOp(value, 'all')).toEqual({ kind: 'ids', ids: ['28', '35'], op: 'all' });
+		expect(withFacetOp({ kind: 'keywords', include: ['1'], exclude: [] }, 'all')).toBeNull();
 	});
 });

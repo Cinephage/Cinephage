@@ -3,34 +3,26 @@ import type { Movie, TVShow, PaginatedResponse } from '#lib/types/tmdb.js';
 import { GENRE_MAPPINGS, SEARCH } from '#lib/config/constants.js';
 import { hasActiveDiscoverFilters } from '#lib/utils/discoverParams.js';
 import { normalizeTmdbLanguage } from '#lib/server/languages/normalize.js';
+import { joinIdList, matchOpFromRaw, splitIdList } from '#lib/filters/ops.js';
 
-/**
- * Maps movie genre IDs to TV genre IDs or vice versa.
- * Uses centralized mappings from config/constants.ts.
- */
 const MOVIE_TO_TV_GENRES: Record<string, string> = GENRE_MAPPINGS.MOVIE_TO_TV;
+const TV_TO_MOVIE_GENRES: Record<string, string[]> = GENRE_MAPPINGS.TV_TO_MOVIE;
 
 /**
- * Maps TV genre IDs to movie genre IDs.
- * Note: Some TV genres map to multiple movie genres (pipe-separated).
+ * Rewrite selected genre ids into the vocabulary of the endpoint about to be
+ * queried, expanding a genre that means several on the other side.
+ *
+ * The result is a plain id list: joining it is the caller's job, because the
+ * separator is what carries all-of vs any-of and a pre-joined value here is
+ * exactly how a mixed, TMDB-meaningless list used to escape.
  */
-const TV_TO_MOVIE_GENRES: Record<string, string> = {
-	'10759': '28|12', // Action & Adventure -> Action | Adventure
-	'10765': '14|878', // Sci-Fi & Fantasy -> Fantasy | Sci-Fi
-	'10768': '10752' // War & Politics -> War
-};
-
-function mapGenres(genres: string, targetType: 'movie' | 'tv'): string {
-	if (!genres) return '';
-	const ids = genres.split(',');
-	const mapped = ids.map((id) => {
-		if (targetType === 'tv') {
-			return MOVIE_TO_TV_GENRES[id] || id;
-		} else {
-			return TV_TO_MOVIE_GENRES[id] || id;
-		}
-	});
-	return Array.from(new Set(mapped)).join(',');
+export function mapGenreIds(ids: readonly string[], targetType: 'movie' | 'tv'): string[] {
+	const out = new Set<string>();
+	for (const id of ids) {
+		if (targetType === 'tv') out.add(MOVIE_TO_TV_GENRES[id] ?? id);
+		else for (const movieId of TV_TO_MOVIE_GENRES[id] ?? [id]) out.add(movieId);
+	}
+	return [...out];
 }
 
 export interface DiscoverParams {
@@ -117,12 +109,21 @@ export function buildDiscoverQuery(
 	queryParams.set('sort_by', sort);
 
 	if (params.withWatchProviders) {
-		queryParams.set('with_watch_providers', params.withWatchProviders);
+		// Comma asks for a title on every service at once; pipe for any of
+		// them. The separator in the URL already chose one, so pass that on
+		// rather than imposing a reading of our own.
+		queryParams.set(
+			'with_watch_providers',
+			joinIdList(splitIdList(params.withWatchProviders), matchOpFromRaw(params.withWatchProviders))
+		);
 		queryParams.set('watch_region', params.watchRegion);
 	}
 
 	if (params.withGenres) {
-		queryParams.set('with_genres', mapGenres(params.withGenres, isTv ? 'tv' : 'movie'));
+		const genres = mapGenreIds(splitIdList(params.withGenres), isTv ? 'tv' : 'movie');
+		if (genres.length > 0) {
+			queryParams.set('with_genres', joinIdList(genres, matchOpFromRaw(params.withGenres)));
+		}
 	}
 
 	if (params.withKeywords) {
@@ -136,11 +137,13 @@ export function buildDiscoverQuery(
 		queryParams.set('with_original_language', params.withOriginalLanguage);
 	}
 
-	// Networks are a TV concept. Pipe = OR on TMDB (shows airing on ANY
-	// selected network); the comma form would demand airing on all at once.
+	// Networks are a TV concept, and a show airs on one of them or it does
+	// not: the pipe (OR) reading is the only one TMDB can answer. The facet
+	// declares that single reading, so a legacy comma list lands here as an
+	// OR list rather than being reinterpreted as an impossible AND.
 	if (params.withNetworks && isTv) {
-		const ids = params.withNetworks.split(',').filter(Boolean);
-		if (ids.length > 0) queryParams.set('with_networks', ids.join('|'));
+		const ids = splitIdList(params.withNetworks);
+		if (ids.length > 0) queryParams.set('with_networks', joinIdList(ids, 'any'));
 	}
 
 	if (params.minDate) {

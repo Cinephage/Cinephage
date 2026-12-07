@@ -27,7 +27,15 @@
 			const next = new SvelteSet(selected);
 			if (next.has(id)) next.delete(id);
 			else next.add(id);
-			onchange(next.size > 0 ? { kind: 'ids', ids: [...next] } : null);
+			onchange(
+				next.size > 0
+					? {
+							kind: 'ids',
+							ids: [...next],
+							op: facet.value?.kind === 'ids' ? facet.value.op : undefined
+						}
+					: null
+			);
 			return;
 		}
 		onchange(selected[0] === id ? null : { kind: 'scalar', value: id });

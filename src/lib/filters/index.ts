@@ -4,6 +4,7 @@ export type {
 	FacetGroupId,
 	FacetGroupView,
 	FacetCodec,
+	FacetOps,
 	FacetOption,
 	FacetRange,
 	FacetSelection,
@@ -11,6 +12,7 @@ export type {
 	FacetView,
 	QueryReader
 } from './types.js';
+export { joinIdList, matchOpFromRaw, splitIdList, type MatchOp } from './ops.js';
 export {
 	ALL_FACETS,
 	FACET_BADGES,
@@ -33,6 +35,8 @@ export {
 	pruneSelection,
 	readClearedFacets,
 	readSelection,
+	removeFacetId,
+	withFacetOp,
 	writeSelection,
 	type ActiveFilterView
 } from './selection.js';

@@ -204,6 +204,12 @@ export const DISCOVER_NETWORKS = [
 	{ id: 4, name: 'BBC One' }
 ] as const;
 
+/**
+ * Genre vocabularies differ between the movie and TV endpoints, and one TV
+ * genre can stand for more than one movie genre (TMDB has no shared id for
+ * "Sci-Fi & Fantasy"). The lists are the whole truth: a mapping expands to
+ * every id it means, and the consumer decides how to combine them.
+ */
 export const GENRE_MAPPINGS = {
 	/**
 	 * Maps movie genre IDs to their TV equivalents.
@@ -214,14 +220,12 @@ export const GENRE_MAPPINGS = {
 		'14': '10765', // Fantasy -> Sci-Fi & Fantasy
 		'878': '10765', // Sci-Fi -> Sci-Fi & Fantasy
 		'10752': '10768' // War -> War & Politics
-	} as const,
+	} as Record<string, string>,
 
-	/**
-	 * Maps TV genre IDs to their movie equivalents.
-	 */
+	/** Maps TV genre IDs to every movie genre they stand for. */
 	TV_TO_MOVIE: {
-		'10759': '28', // Action & Adventure -> Action
-		'10765': '14', // Sci-Fi & Fantasy -> Fantasy
-		'10768': '10752' // War & Politics -> War
-	} as const
+		'10759': ['28', '12'], // Action & Adventure -> Action, Adventure
+		'10765': ['14', '878'], // Sci-Fi & Fantasy -> Fantasy, Sci-Fi
+		'10768': ['10752'] // War & Politics -> War
+	} as Record<string, string[]>
 } as const;
