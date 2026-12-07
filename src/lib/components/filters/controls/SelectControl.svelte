@@ -1,10 +1,24 @@
 <script lang="ts">
 	import MultiSelectDropdown from '../MultiSelectDropdown.svelte';
-	import type { FacetValue, FacetView } from '#lib/filters/types.js';
+	import MatchOpToggle from '../MatchOpToggle.svelte';
+	import type { FacetValue, FacetView, FacetOps } from '#lib/filters/types.js';
+	import type { MatchOp } from '#lib/filters/ops.js';
 	import { SvelteSet } from 'svelte/reactivity';
 
-	let { facet, onchange }: { facet: FacetView; onchange: (value: FacetValue | null) => void } =
-		$props();
+	let {
+		facet,
+		onchange,
+		ops,
+		op,
+		onop
+	}: {
+		facet: FacetView;
+		onchange: (value: FacetValue | null) => void;
+		/** Present only while the facet has more than one id and offers a choice. */
+		ops?: FacetOps;
+		op?: MatchOp | null;
+		onop?: (op: MatchOp) => void;
+	} = $props();
 
 	const selected = $derived.by(() => {
 		const value = facet.value;
@@ -52,4 +66,10 @@
 	placeholder={facet.placeholder ?? ''}
 	onToggle={toggle}
 	onClear={() => onchange(null)}
-/>
+>
+	{#snippet trailing()}
+		{#if ops && op && onop}
+			<MatchOpToggle {ops} value={op} label={facet.label} onpick={onop} />
+		{/if}
+	{/snippet}
+</MultiSelectDropdown>

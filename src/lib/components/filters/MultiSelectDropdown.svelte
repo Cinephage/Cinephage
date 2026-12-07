@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ChevronDown, Search } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import type { Snippet } from 'svelte';
 
 	export interface DropdownOption {
 		id: string;
@@ -20,6 +21,8 @@
 		mode?: 'single' | 'multiple';
 		searchable?: boolean;
 		placeholder?: string;
+		/** Rendered at the end of the label row, e.g. a facet's operator toggle. */
+		trailing?: Snippet;
 	}
 
 	let {
@@ -31,7 +34,8 @@
 		onClear,
 		mode = 'multiple',
 		searchable = false,
-		placeholder = ''
+		placeholder = '',
+		trailing
 	}: Props = $props();
 
 	let open = $state(false);
@@ -83,10 +87,17 @@
 </script>
 
 <div class="form-control relative" bind:this={root}>
-	<span class="label text-sm font-bold tracking-wide text-base-content/70 uppercase">
-		{label}
-		{#if selected.length > 1}
-			<span class="badge badge-sm badge-primary">{selected.length}</span>
+	<span
+		class="label flex items-center justify-between gap-2 text-sm font-bold tracking-wide text-base-content/70 uppercase"
+	>
+		<span class="flex items-center gap-2">
+			{label}
+			{#if selected.length > 1}
+				<span class="badge badge-sm badge-primary">{selected.length}</span>
+			{/if}
+		</span>
+		{#if trailing}
+			{@render trailing()}
 		{/if}
 	</span>
 
