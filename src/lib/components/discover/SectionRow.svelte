@@ -15,6 +15,7 @@
 		link,
 		endpoint,
 		cardSnippet,
+		getItemKey = (item: T) => item.id,
 		onAddToLibrary,
 		itemClass,
 		excludeInLibrary,
@@ -27,6 +28,7 @@
 		link?: string;
 		endpoint?: string;
 		cardSnippet?: Snippet<[T]>;
+		getItemKey?: (item: T) => string | number;
 		onAddToLibrary?: (item: T) => void;
 		itemClass?: string;
 		excludeInLibrary?: boolean;
@@ -194,7 +196,7 @@
 			onscroll={handleScroll}
 			class="flex snap-x snap-mandatory scroll-px-1 scrollbar-none gap-3 overflow-x-auto scroll-smooth px-1 pb-4 sm:gap-4 [&::-webkit-scrollbar]:hidden"
 		>
-			{#each displayedItems as item (item.id)}
+			{#each displayedItems as item (getItemKey(item))}
 				<div class={`flex-none snap-start ${resolvedItemClass}`}>
 					{#if cardSnippet}
 						{@render cardSnippet(item)}

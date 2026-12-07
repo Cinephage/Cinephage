@@ -73,6 +73,7 @@
 			<SectionRow
 				title={m.discover_movie_topCast()}
 				items={data.movie.credits.cast.slice(0, 15)}
+				getItemKey={(person) => person.credit_id}
 				itemClass="w-[30vw] sm:w-36 md:w-44"
 			>
 				{#snippet cardSnippet(person)}

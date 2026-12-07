@@ -74,6 +74,7 @@
 			<SectionRow
 				title={m.discover_tv_topCast()}
 				items={data.tv.credits.cast.slice(0, 15)}
+				getItemKey={(person) => person.credit_id}
 				itemClass="w-[30vw] sm:w-36 md:w-44"
 			>
 				{#snippet cardSnippet(person)}
