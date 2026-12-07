@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import * as client from 'openid-client';
 import { AUTH_BASE_PATH } from '#lib/auth/config.js';
 import { getAuthBaseURL } from './secret.js';
-import { absoluteAppUrl } from '#lib/paths.js';
+import { joinUrlPath, withBase } from '#lib/paths.js';
 import type { OidcConfig } from './oidc-config.js';
 
 const DISCOVERY_TTL_MS = 60 * 60 * 1000;
@@ -21,7 +21,7 @@ let cached: { key: string; config: client.Configuration; expiresAt: number } | n
  * URL (origin plus BASE_PATH when the build has one).
  */
 export function getOidcRedirectUri(): string {
-	return absoluteAppUrl(getAuthBaseURL(), `${AUTH_BASE_PATH}/oidc/callback`);
+	return joinUrlPath(getAuthBaseURL(), withBase(`${AUTH_BASE_PATH}/oidc/callback`));
 }
 
 function cacheKey(config: OidcConfig): string {

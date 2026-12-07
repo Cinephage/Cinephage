@@ -1,6 +1,7 @@
 /** Builds the base and endpoint URLs advertised by Live TV exports. */
 
-import { appendBasePath, getBaseUrlAsync } from '#lib/server/streaming/url.js';
+import { joinUrlPath } from '#lib/paths.js';
+import { getBaseUrlAsync } from '#lib/server/streaming/url.js';
 
 export async function getLiveTvExportBaseUrl(request: Request): Promise<string> {
 	const base = URL.parse(await getBaseUrlAsync(request));
@@ -14,7 +15,7 @@ export async function getLiveTvExportBaseUrl(request: Request): Promise<string> 
 }
 
 export function liveTvExportUrl(baseUrl: string, path: string, apiKey?: string | null): string {
-	const url = new URL(appendBasePath(baseUrl, path));
+	const url = new URL(joinUrlPath(baseUrl, path));
 	if (apiKey) url.searchParams.set('api_key', apiKey);
 	return url.href;
 }

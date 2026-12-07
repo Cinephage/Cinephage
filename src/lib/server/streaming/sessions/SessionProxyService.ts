@@ -11,7 +11,7 @@ import type { PlaybackSession } from '../types';
 import { getPlaybackSessionStore } from './session-store';
 import { rewriteSessionPlaylist } from './playlist-rewriter';
 import { rewriteDashManifest } from './dash-rewriter';
-import { appendBasePath } from '../url.js';
+import { joinUrlPath } from '#lib/paths.js';
 
 const streamLog = { logDomain: 'streams' as const };
 const DEFAULT_USER_AGENT =
@@ -602,7 +602,7 @@ export class SessionProxyService {
 		}
 
 		const fileUrl = new URL(
-			appendBasePath(baseUrl, `/api/streaming/session/${session.token}/subtitle/${subtitle.id}.vtt`)
+			joinUrlPath(baseUrl, `/api/streaming/session/${session.token}/subtitle/${subtitle.id}.vtt`)
 		);
 		if (apiKey) {
 			fileUrl.searchParams.set('api_key', apiKey);

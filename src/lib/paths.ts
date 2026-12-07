@@ -103,6 +103,27 @@ export function stripBase(pathname: string): string {
 }
 
 /**
+ * Append an app path to an absolute URL, keeping whatever path the URL already
+ * carries — a proxy prefix, this build's BASE_PATH, an External URL's subpath —
+ * so callers never have to know which of them is already present. The path's
+ * own query and fragment replace the URL's.
+ *
+ * This is the only place an absolute URL is joined to an app path: the server's
+ * `.strm`, streaming-session, Live TV, calendar-feed and OIDC URLs all come
+ * through here.
+ */
+export function joinUrlPath(url: string, path: string): string {
+	const parsed = new URL(url);
+	const match = path.match(/^([^?#]*)(\?[^#]*)?(#.*)?$/);
+	const pathname = match?.[1] ?? path;
+	const prefix = parsed.pathname.replace(/\/+$/, '');
+	parsed.pathname = `${prefix}/${pathname.replace(/^\/+/, '')}`;
+	parsed.search = match?.[2] ?? '';
+	parsed.hash = match?.[3] ?? '';
+	return parsed.toString();
+}
+
+/**
  * Make sure an absolute base URL ends with `base`, appending it when missing.
  * Used for addresses the app advertises to other software (stream URLs, Live
  * TV exports, notification links) when they were derived from a bare origin.
@@ -123,13 +144,4 @@ export function ensureBasePathInUrl(base: string, url: string): string {
 /** {@link ensureBasePathInUrl} for this build's base path. */
 export function ensureBaseInUrl(url: string): string {
 	return ensureBasePathInUrl(BASE_PATH, url);
-}
-
-/**
- * Absolute URL for an app path on a given origin, for URLs handed to other
- * software (playlists, `.strm` files, OIDC redirect URIs, calendar feeds).
- * Trailing slashes on `origin` are ignored.
- */
-export function absoluteAppUrl(origin: string, path: string): string {
-	return origin.replace(/\/+$/, '') + withBase(path);
 }

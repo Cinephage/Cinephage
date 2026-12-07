@@ -9,7 +9,7 @@ import { getStreamingIndexerSettings } from './settings';
 import { getSystemSettingsService } from '#lib/server/settings/SystemSettingsService.js';
 import { logger } from '#lib/logging/index.js';
 import { isTrustedRequestOrigin } from '#lib/server/utils/origin.js';
-import { ensureBaseInUrl } from '#lib/paths.js';
+import { ensureBaseInUrl, ensureBasePathInUrl } from '#lib/paths.js';
 
 // Cache the database baseUrl to avoid repeated DB queries on every request
 let cachedBaseUrl: string | null = null;
@@ -55,27 +55,6 @@ function getTrustedForwardedHeaders(request: Request): {
 		proto: protoCandidate === 'http' || protoCandidate === 'https' ? protoCandidate : 'https',
 		prefix: host ? forwardedPrefix(request) : ''
 	};
-}
-
-function addForwardedPrefix(baseUrl: string, prefix: string): string {
-	if (!prefix) return baseUrl;
-	const base = new URL(baseUrl);
-	const pathname = base.pathname.replace(/\/+$/, '');
-	if (pathname === prefix || pathname.endsWith(prefix)) return base.toString().replace(/\/$/, '');
-	base.pathname = `${pathname}${prefix}`;
-	return base.toString().replace(/\/$/, '');
-}
-
-/** Resolve an application route beneath a configured or proxy-provided mount path. */
-export function appendBasePath(baseUrl: string, path: string): string {
-	const base = new URL(baseUrl);
-	const match = path.match(/^([^?#]*)(\?[^#]*)?(#.*)?$/);
-	const pathname = match?.[1] ?? path;
-	const prefix = base.pathname.replace(/\/+$/, '');
-	base.pathname = `${prefix}/${pathname.replace(/^\/+/, '')}`;
-	base.search = match?.[2] ?? '';
-	base.hash = match?.[3] ?? '';
-	return base.toString();
 }
 
 /**
@@ -145,7 +124,7 @@ export function getBaseUrl(request: Request): string {
 
 	// 1. Check cached database value
 	if (cachedBaseUrl && Date.now() < cacheExpiry) {
-		return ensureBaseInUrl(addForwardedPrefix(cachedBaseUrl, prefix));
+		return ensureBaseInUrl(ensureBasePathInUrl(prefix, cachedBaseUrl));
 	}
 
 	// 2. Check for reverse proxy headers
@@ -201,7 +180,7 @@ export async function getBaseUrlAsync(request: Request): Promise<string> {
 
 		cachedBaseUrl = baseUrl;
 		cacheExpiry = Date.now() + CACHE_TTL_MS;
-		return ensureBaseInUrl(addForwardedPrefix(baseUrl, prefix));
+		return ensureBaseInUrl(ensureBasePathInUrl(prefix, baseUrl));
 	}
 
 	// 2. The External URL from Settings -> System -> General. Same question the
@@ -211,7 +190,7 @@ export async function getBaseUrlAsync(request: Request): Promise<string> {
 	if (externalUrl && /^https?:\/\//i.test(externalUrl)) {
 		cachedBaseUrl = externalUrl;
 		cacheExpiry = Date.now() + CACHE_TTL_MS;
-		return ensureBaseInUrl(addForwardedPrefix(externalUrl, prefix));
+		return ensureBaseInUrl(ensureBasePathInUrl(prefix, externalUrl));
 	}
 
 	// 3. Check for reverse proxy headers

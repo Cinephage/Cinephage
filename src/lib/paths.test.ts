@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
 	BASE_PATH,
-	absoluteAppUrl,
 	ensureBasePathInUrl,
 	ensureBaseInUrl,
 	joinBasePath,
+	joinUrlPath,
 	normalizeBasePath,
 	stripBase,
 	stripBasePath,
@@ -124,13 +124,36 @@ describe('bound helpers', () => {
 		expect(withBase('/api/x')).toBe(joinBasePath(BASE_PATH, '/api/x'));
 		expect(stripBase(withBase('/api/x'))).toBe('/api/x');
 	});
+});
 
-	it('absoluteAppUrl joins an origin and an app path', () => {
-		expect(absoluteAppUrl('https://example.com/', '/api/auth/callback')).toBe(
-			`https://example.com${withBase('/api/auth/callback')}`
+describe('joinUrlPath', () => {
+	it('joins an app path onto an origin', () => {
+		expect(joinUrlPath('https://example.com', '/api/health')).toBe(
+			'https://example.com/api/health'
 		);
-		expect(absoluteAppUrl('http://10.0.0.5:3000', '/')).toBe(
-			`http://10.0.0.5:3000${withBase('/')}`
+		expect(joinUrlPath('https://example.com/', '/api/health')).toBe(
+			'https://example.com/api/health'
+		);
+	});
+
+	it("keeps the URL's own path, so a prefix is added once", () => {
+		expect(joinUrlPath('https://example.com/cinephage', '/api/health')).toBe(
+			'https://example.com/cinephage/api/health'
+		);
+		expect(joinUrlPath('https://example.com/outer/cin', '/api/health')).toBe(
+			'https://example.com/outer/cin/api/health'
+		);
+	});
+
+	it("carries the path query and fragment, replacing the URL's own", () => {
+		expect(joinUrlPath('https://example.com/cin?stale=1#old', '/feed.ics?api_key=abc#top')).toBe(
+			'https://example.com/cin/feed.ics?api_key=abc#top'
+		);
+	});
+
+	it('round-trips with withBase', () => {
+		expect(joinUrlPath('https://example.com', withBase('/api/x'))).toBe(
+			`https://example.com${withBase('/api/x')}`
 		);
 	});
 });

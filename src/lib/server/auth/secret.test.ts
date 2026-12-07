@@ -138,9 +138,7 @@ describe('getAuthBaseURL and the OIDC redirect URI', () => {
 		vi.doMock('#lib/paths.js', () => ({
 			...actual,
 			BASE_PATH: base,
-			withBase: (path: string) => actual.joinBasePath(base, path),
-			absoluteAppUrl: (origin: string, path: string) =>
-				origin.replace(/\/+$/, '') + actual.joinBasePath(base, path)
+			withBase: (path: string) => actual.joinBasePath(base, path)
 		}));
 		const secret = await import('./secret.ts');
 		const oidc = await import('./oidc-client.ts');

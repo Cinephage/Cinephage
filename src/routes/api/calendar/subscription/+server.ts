@@ -17,7 +17,8 @@ import {
 	saveCalendarFeedConfig,
 	type CalendarFeedSubscription
 } from '#lib/server/auth/api-keys.js';
-import { appendBasePath, getBaseUrlAsync, isLanOnlyUrl } from '#lib/server/streaming/url.js';
+import { joinUrlPath } from '#lib/paths.js';
+import { getBaseUrlAsync, isLanOnlyUrl } from '#lib/server/streaming/url.js';
 
 const FEED_PATH = '/api/calendar/feed.ics';
 
@@ -28,7 +29,7 @@ function payload(subscription: CalendarFeedSubscription, baseUrl: string) {
 	return {
 		success: true,
 		url: subscription.key
-			? `${appendBasePath(baseUrl, FEED_PATH)}?api_key=${encodeURIComponent(subscription.key)}`
+			? `${joinUrlPath(baseUrl, FEED_PATH)}?api_key=${encodeURIComponent(subscription.key)}`
 			: null,
 		config: subscription.config,
 		createdAt: subscription.createdAt,
