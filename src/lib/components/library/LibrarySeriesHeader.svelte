@@ -452,7 +452,7 @@
 						<div>
 							<div class="mb-2 text-sm text-base-content/60">Cast</div>
 							<div class="flex gap-3 overflow-x-auto pb-1">
-								{#each tmdbSeries.credits.cast.slice(0, 8) as actor (actor.id)}
+								{#each tmdbSeries.credits.cast.slice(0, 8) as actor (actor.credit_id)}
 									<div class="flex w-16 shrink-0 flex-col items-center gap-1.5">
 										<div class="h-14 w-14 overflow-hidden rounded-full bg-base-300">
 											{#if actor.profile_path}
