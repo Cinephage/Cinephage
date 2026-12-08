@@ -545,6 +545,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 				// nothing is changed; if its data is unusable, the rebuild falls
 				// back to default TMDB ordering with a warning instead of writing
 				// a plan that would crash or come out empty.
+				const failedSeasonNumbers: number[] = [];
 				const buildDefaultPlan = async (): Promise<SeriesEpisodePlan> => {
 					const tvDetails = await tmdb.getTVShow(currentSeries.tmdbId);
 					const monitorSpecials = currentSeries.monitorSpecials ?? false;
@@ -557,6 +558,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 						paceMs: 50
 					});
 					if (built.failedSeasonNumbers.length > 0) {
+						failedSeasonNumbers.push(...built.failedSeasonNumbers);
 						logger.warn(
 							{ seriesId: params.id, failedSeasonNumbers: built.failedSeasonNumbers },
 							'[API] Some seasons had no fetchable episode list during episode group change'
@@ -609,7 +611,10 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 						.set({ episodeGroupId: finalGroupId })
 						.where(eq(series.id, params.id))
 						.run();
-					persistEpisodePlanIn(tx, params.id, rebuildPlan, { wipe: true });
+					persistEpisodePlanIn(tx, params.id, rebuildPlan, {
+						wipe: true,
+						preserveSeasonNumbers: failedSeasonNumbers
+					});
 				});
 
 				// Update series stats after rebuild

@@ -339,7 +339,10 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				// Rebuild atomically: the wipe commits together with the
 				// replacements, so a failure anywhere leaves the previous rows
 				// intact instead of a half-rebuilt series.
-				persistEpisodePlan(id, rebuildPlan, { wipe: true });
+				persistEpisodePlan(id, rebuildPlan, {
+					wipe: true,
+					preserveSeasonNumbers: failedSeasonNumbers
+				});
 
 				// A group -> default fallback renumbers the series; queue a rescan
 				// so files that were never linked get picked up under the new

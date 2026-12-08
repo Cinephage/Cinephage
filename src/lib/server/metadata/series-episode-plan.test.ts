@@ -454,6 +454,146 @@ describe('persistEpisodePlan', () => {
 		expect(droppedLink?.episodeIds).toEqual([]);
 	});
 
+	it('keeps a season TMDB could not serve instead of deleting its episodes', () => {
+		// A transient TMDB failure makes the plan cover only the seasons that
+		// answered. Deleting the rest would take the files, subtitles and
+		// per-episode state of those seasons with it.
+		persistEpisodePlan(
+			's1',
+			{
+				seasons: [
+					{
+						seriesId: 's1',
+						seasonNumber: 1,
+						name: 'Season 1',
+						monitored: true,
+						episodeCount: 1,
+						episodeFileCount: 0
+					},
+					{
+						seriesId: 's1',
+						seasonNumber: 2,
+						name: 'Season 2',
+						monitored: true,
+						episodeCount: 1,
+						episodeFileCount: 0
+					}
+				],
+				episodes: [
+					{
+						seriesId: 's1',
+						seasonNumber: 1,
+						episodeNumber: 1,
+						tmdbId: 8101,
+						title: 'One',
+						monitored: true,
+						hasFile: false
+					},
+					{
+						seriesId: 's1',
+						seasonNumber: 2,
+						episodeNumber: 1,
+						tmdbId: 8201,
+						title: 'Two',
+						monitored: true,
+						hasFile: false
+					}
+				]
+			},
+			{ wipe: true }
+		);
+
+		const seeded = testDb.db.select().from(episodes).where(eq(episodes.seriesId, 's1')).all();
+		const seasonTwoEpisode = seeded.find((episode) => episode.seasonNumber === 2)!;
+		testDb.db
+			.insert(episodeFiles)
+			.values({
+				seriesId: 's1',
+				seasonNumber: 2,
+				episodeIds: [seasonTwoEpisode.id],
+				relativePath: 'Season 02/Show - s02e01.mkv'
+			})
+			.run();
+
+		// Season 2's episode list failed to fetch: the plan has season 1 only.
+		persistEpisodePlan(
+			's1',
+			{
+				seasons: [
+					{
+						seriesId: 's1',
+						seasonNumber: 1,
+						name: 'Season 1',
+						monitored: true,
+						episodeCount: 1,
+						episodeFileCount: 0
+					}
+				],
+				episodes: [
+					{
+						seriesId: 's1',
+						seasonNumber: 1,
+						episodeNumber: 1,
+						tmdbId: 8101,
+						title: 'One',
+						monitored: true,
+						hasFile: false
+					}
+				]
+			},
+			{ wipe: true, preserveSeasonNumbers: [2] }
+		);
+
+		const after = testDb.db.select().from(episodes).where(eq(episodes.seriesId, 's1')).all();
+		expect(after.map((episode) => episode.tmdbId).sort()).toEqual([8101, 8201]);
+		expect(after.find((episode) => episode.tmdbId === 8201)?.id).toBe(seasonTwoEpisode.id);
+
+		const link = testDb.db
+			.select()
+			.from(episodeFiles)
+			.where(eq(episodeFiles.relativePath, 'Season 02/Show - s02e01.mkv'))
+			.all();
+		expect(link).toHaveLength(1);
+		expect(link[0].episodeIds).toEqual([seasonTwoEpisode.id]);
+
+		// Without the guard the same plan deletes the season and its file link.
+		persistEpisodePlan(
+			's1',
+			{
+				seasons: [
+					{
+						seriesId: 's1',
+						seasonNumber: 1,
+						name: 'Season 1',
+						monitored: true,
+						episodeCount: 1,
+						episodeFileCount: 0
+					}
+				],
+				episodes: [
+					{
+						seriesId: 's1',
+						seasonNumber: 1,
+						episodeNumber: 1,
+						tmdbId: 8101,
+						title: 'One',
+						monitored: true,
+						hasFile: false
+					}
+				]
+			},
+			{ wipe: true }
+		);
+		const withoutGuard = testDb.db.select().from(episodes).where(eq(episodes.seriesId, 's1')).all();
+		expect(withoutGuard.map((episode) => episode.tmdbId)).toEqual([8101]);
+		const prunedLink = testDb.db
+			.select()
+			.from(episodeFiles)
+			.where(eq(episodeFiles.relativePath, 'Season 02/Show - s02e01.mkv'))
+			.all();
+		expect(prunedLink[0].episodeIds).toEqual([]);
+	});
+
 	it('survives a numbering swap between two episodes', () => {
 		// The realistic collision: a group hands S01E02's row the key S01E01
 		// while the current S01E01 has not moved yet.

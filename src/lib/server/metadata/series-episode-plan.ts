@@ -371,7 +371,12 @@ function pruneEpisodeFileLinksIn(tx: TxLike, seriesId: string): void {
  * matching row is updated in place and only episodes the scheme dropped are
  * deleted.
  */
-function rebuildSeasonsAndEpisodesIn(tx: TxLike, seriesId: string, plan: SeriesEpisodePlan): void {
+function rebuildSeasonsAndEpisodesIn(
+	tx: TxLike,
+	seriesId: string,
+	plan: SeriesEpisodePlan,
+	preservedSeasonNumbers: Set<number>
+): void {
 	// Seasons first: a renumbered episode may land in a season that does not
 	// exist yet, and season rows are referenced by episodes.season_id.
 	const existingSeasons = tx
@@ -454,11 +459,22 @@ function rebuildSeasonsAndEpisodesIn(tx: TxLike, seriesId: string, plan: SeriesE
 	// Episodes the scheme no longer contains. Their subtitles, monitoring
 	// history and blacklist rows go with them through the FK cascades - the
 	// same intent as the old wipe, now scoped to rows that actually vanish.
+	// A season TMDB could not serve is not an empty season: its existing
+	// episodes are kept, or a transient 404 during a refresh would delete the
+	// season's rows and every link, override and subtitle attached to them.
 	const staleIds = existingEpisodes
-		.filter((episode) => !claimed.has(episode.id))
+		.filter(
+			(episode) => !claimed.has(episode.id) && !preservedSeasonNumbers.has(episode.seasonNumber)
+		)
 		.map((episode) => episode.id);
 	if (staleIds.length > 0) {
 		tx.delete(episodes).where(inArray(episodes.id, staleIds)).run();
+	}
+	if (preservedSeasonNumbers.size > 0) {
+		logger.info(
+			{ seriesId, seasons: [...preservedSeasonNumbers] },
+			'[SeriesEpisodePlan] Kept the episodes of seasons TMDB could not serve'
+		);
 	}
 
 	for (const { existing, row } of updates) {
@@ -486,7 +502,11 @@ function rebuildSeasonsAndEpisodesIn(tx: TxLike, seriesId: string, plan: SeriesE
 	}
 
 	const staleSeasonIds = existingSeasons
-		.filter((seasonRow) => !plannedSeasonNumbers.has(seasonRow.seasonNumber))
+		.filter(
+			(seasonRow) =>
+				!plannedSeasonNumbers.has(seasonRow.seasonNumber) &&
+				!preservedSeasonNumbers.has(seasonRow.seasonNumber)
+		)
 		.map((seasonRow) => seasonRow.id);
 	if (staleSeasonIds.length > 0) {
 		tx.delete(seasons).where(inArray(seasons.id, staleSeasonIds)).run();
@@ -506,14 +526,25 @@ function rebuildSeasonsAndEpisodesIn(tx: TxLike, seriesId: string, plan: SeriesE
  * untouched instead of a half-rebuilt series. Plan rows are stamped with
  * `seriesId`, so plans may have been built with a provisional ID.
  */
+export interface PersistEpisodePlanOptions {
+	wipe: boolean;
+	/**
+	 * Seasons whose episode list the caller could not fetch. Their existing
+	 * episodes survive the rebuild: a failed network call must never be able to
+	 * delete rows (and with them the files, subtitles and per-episode state
+	 * attached to those rows).
+	 */
+	preserveSeasonNumbers?: number[];
+}
+
 export function persistEpisodePlanIn(
 	tx: TxLike,
 	seriesId: string,
 	plan: SeriesEpisodePlan,
-	options: { wipe: boolean }
+	options: PersistEpisodePlanOptions
 ): void {
 	if (options.wipe) {
-		rebuildSeasonsAndEpisodesIn(tx, seriesId, plan);
+		rebuildSeasonsAndEpisodesIn(tx, seriesId, plan, new Set(options.preserveSeasonNumbers ?? []));
 		return;
 	}
 
@@ -546,7 +577,7 @@ export function persistEpisodePlanIn(
 export function persistEpisodePlan(
 	seriesId: string,
 	plan: SeriesEpisodePlan,
-	options: { wipe: boolean }
+	options: PersistEpisodePlanOptions
 ): void {
 	db.transaction((tx) => {
 		persistEpisodePlanIn(tx, seriesId, plan, options);
