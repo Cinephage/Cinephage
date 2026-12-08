@@ -9,13 +9,17 @@ function createEvent(
 		authenticatedUser?: boolean;
 		apiKey?: boolean;
 		userAgent?: string;
+		/** Simulates a peer the adapter cannot attribute (no socket address). */
+		unattributable?: boolean;
+		/** A forwarded peer header as a reverse proxy would send it. */
+		forwardedFor?: string;
 	} = {}
 ): RequestEvent {
-	const request = new Request(`http://localhost${pathname}`, {
-		headers: {
-			'user-agent': options.userAgent ?? 'vitest-agent'
-		}
-	});
+	const headers: Record<string, string> = {
+		'user-agent': options.userAgent ?? 'vitest-agent'
+	};
+	if (options.forwardedFor) headers['x-forwarded-for'] = options.forwardedFor;
+	const request = new Request(`http://localhost${pathname}`, { headers });
 
 	return {
 		request,
@@ -44,11 +48,31 @@ function createEvent(
 			apiKey: options.apiKey ? 'test-api-key' : null,
 			apiKeyPermissions: null
 		},
-		getClientAddress: () => '127.0.0.1'
+		getClientAddress: () =>
+			options.unattributable ? (undefined as unknown as string) : '127.0.0.1'
 	} as unknown as RequestEvent;
 }
 
 describe('checkApiRateLimit', () => {
+	it('does not throw when the peer address cannot be resolved', () => {
+		// adapter-node has no socket peer for some transports; getClientAddress()
+		// then returns undefined. Reading .startsWith on it used to throw out of
+		// the request gate, so every such request answered 500 before routing.
+		const userAgent = `unattributable-${Date.now()}`;
+
+		// The forwarded header is what makes the missing address reach
+		// isPrivateIp() - a proxy in front of the app always sends it.
+		expect(() =>
+			checkApiRateLimit(
+				createEvent('/api/system/status', {
+					unattributable: true,
+					userAgent,
+					forwardedFor: '203.0.113.7'
+				})
+			)
+		).not.toThrow();
+	});
+
 	it('does not throttle normal authenticated browsing', () => {
 		// A page load plus its parallel API calls is well under a hundred
 		// requests; the limit must never bite during ordinary use.

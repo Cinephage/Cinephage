@@ -122,6 +122,12 @@ export interface TransferOptions {
 	preserveSymlinks?: boolean;
 	/** Try hardlink before falling back to copy (default: true). Set false to always copy. */
 	preferHardlink?: boolean;
+	/**
+	 * How the destination should be left permission-wise. Resolved from the
+	 * source before the transfer and applied after it, here, so no caller can
+	 * read the source after a move has deleted it.
+	 */
+	permissions?: { preservePermissions: boolean; chmodFile: string };
 }
 
 /**
@@ -488,6 +494,11 @@ export async function transferFileWithMode(
 		preferHardlink = true
 	} = options;
 
+	// Resolved while the source still exists: the move paths below delete it.
+	const permissionMode = options.permissions
+		? await resolvePermissionMode(source, options.permissions)
+		: null;
+
 	// Determine effective transfer mode based on ImportMode
 	let effectiveMode: ImportMode;
 	let deleteSourceAfter = false;
@@ -524,13 +535,16 @@ export async function transferFileWithMode(
 
 	switch (effectiveMode) {
 		case ImportMode.Move:
-			return moveFile(source, dest);
+			result = await moveFile(source, dest);
+			break;
 
 		case ImportMode.Copy:
-			return transferFile(source, dest, false, preserveSymlinks);
+			result = await transferFile(source, dest, false, preserveSymlinks);
+			break;
 
 		case ImportMode.Symlink:
-			return createSymlinkImport(source, dest);
+			result = await createSymlinkImport(source, dest);
+			break;
 
 		case ImportMode.HardlinkOrCopy:
 		default:
@@ -560,6 +574,13 @@ export async function transferFileWithMode(
 				'Failed to delete source after transfer (non-fatal)'
 			);
 		}
+	}
+
+	// The transfer owns the destination's final mode: a copy lands at the
+	// process umask (0600 in the container) and a move inherits whatever the
+	// source had, so normalizing here is the only place that sees both.
+	if (result.success && permissionMode !== null && result.mode !== 'symlink') {
+		await applyFileMode(dest, permissionMode);
 	}
 
 	return result;
@@ -833,8 +854,10 @@ export async function hasSufficientDiskSpace(
 const DEFAULT_MEDIA_FILE_MODE = 0o644;
 
 /**
- * Applies file permissions to `destPath` after a transfer.
- * Priority: explicit `chmodFile` value > `preservePermissions` (copy from source) > default 644.
+ * Resolves the mode a transferred file must end up with, reading it from the
+ * source **before** the transfer runs.
+ * Priority: explicit `chmodFile` value > `preservePermissions` (the source's
+ * own mode) > default 644.
  *
  * The default matters because of the container's umask: the entrypoint sets
  * a process-wide `umask 077` to keep app-internal secrets private, but that
@@ -845,26 +868,46 @@ const DEFAULT_MEDIA_FILE_MODE = 0o644;
  * transfer modes rather than leaving it at whatever the source happened to
  * have. See GitHub issue #617.
  *
- * Never throws - logs a warning on failure so a permission error never blocks an import.
+ * This must run before the transfer: a move deletes the source, and stat-ing
+ * a path that no longer exists used to leave the destination at the umask
+ * mode with nothing but a warning in the log.
  */
-export async function applyFilePermissions(
-	destPath: string,
+export async function resolvePermissionMode(
 	sourcePath: string,
-	preservePermissions: boolean,
-	chmodFile: string
-): Promise<void> {
+	options: { preservePermissions: boolean; chmodFile: string }
+): Promise<number> {
+	if (options.chmodFile) {
+		const explicit = parseInt(options.chmodFile, 8);
+		if (!Number.isNaN(explicit)) return explicit;
+		logger.warn(
+			{ chmodFile: options.chmodFile },
+			'[FileTransfer] Invalid chmodFile setting; using the default media file mode'
+		);
+		return DEFAULT_MEDIA_FILE_MODE;
+	}
+	if (!options.preservePermissions) return DEFAULT_MEDIA_FILE_MODE;
 	try {
-		if (chmodFile) {
-			await chmod(destPath, parseInt(chmodFile, 8));
-		} else if (preservePermissions) {
-			const sourceStat = await stat(sourcePath);
-			await chmod(destPath, sourceStat.mode & 0o777);
-		} else {
-			await chmod(destPath, DEFAULT_MEDIA_FILE_MODE);
-		}
+		const sourceStat = await stat(sourcePath);
+		return sourceStat.mode & 0o777;
 	} catch (err) {
 		logger.warn(
-			{ destPath, error: (err as Error).message },
+			{ sourcePath, error: (err as Error).message },
+			'[FileTransfer] Could not read source permissions; using the default media file mode'
+		);
+		return DEFAULT_MEDIA_FILE_MODE;
+	}
+}
+
+/**
+ * Applies an already-resolved mode to `destPath` after a transfer.
+ * Never throws - logs a warning on failure so a permission error never blocks an import.
+ */
+export async function applyFileMode(destPath: string, mode: number): Promise<void> {
+	try {
+		await chmod(destPath, mode);
+	} catch (err) {
+		logger.warn(
+			{ destPath, mode: mode.toString(8), error: (err as Error).message },
 			'[FileTransfer] Failed to apply file permissions'
 		);
 	}
@@ -912,18 +955,16 @@ export async function copyExtraFiles(
 				logger.debug({ dst }, '[FileTransfer] Extra file already exists at destination, skipping');
 				continue;
 			}
+			// Resolve the mode while the source still exists: a move below
+			// removes it, and a post-move read cannot recover its mode.
+			const mode = permissions ? await resolvePermissionMode(src, permissions) : null;
 			if (doMove) {
 				await moveFile(src, dst);
 			} else {
 				await copyFileNoChmod(src, dst);
 			}
-			if (permissions) {
-				await applyFilePermissions(
-					dst,
-					src,
-					permissions.preservePermissions,
-					permissions.chmodFile
-				);
+			if (mode !== null) {
+				await applyFileMode(dst, mode);
 			}
 			logger.debug({ src, dst, doMove }, '[FileTransfer] Imported extra file');
 		} catch (err) {

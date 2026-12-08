@@ -13,7 +13,7 @@ import type { RequestHandler } from './$types';
 import { createSSEOperationStream } from '#lib/server/sse.js';
 import { db } from '#lib/server/db/index.js';
 import { series, seasons, episodes, episodeFiles } from '#lib/server/db/schema.js';
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { tmdb } from '#lib/server/tmdb.js';
 import { todayDateString } from '#lib/utils/format.js';
 import {
@@ -339,10 +339,14 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				// Rebuild atomically: the wipe commits together with the
 				// replacements, so a failure anywhere leaves the previous rows
 				// intact instead of a half-rebuilt series.
-				persistEpisodePlan(id, rebuildPlan, { wipe: true });
+				persistEpisodePlan(id, rebuildPlan, {
+					wipe: true,
+					preserveSeasonNumbers: failedSeasonNumbers
+				});
 
 				// A group -> default fallback renumbers the series; queue a rescan
-				// so existing files re-match under the new numbering.
+				// so files that were never linked get picked up under the new
+				// numbering (links that already exist follow their episode).
 				if (
 					resolution.kind === 'default-ordering' &&
 					seriesData.episodeGroupId &&
@@ -352,45 +356,9 @@ export const POST: RequestHandler = async ({ params, request }) => {
 					getLibraryScheduler().queueFolderScan(seriesData.rootFolderId);
 				}
 
-				// Re-link episodeFiles to new episode UUIDs by matching season/episode number.
-				// The transactional wipe removed the old UUIDs so
-				// episodeFiles.episodeIds would otherwise point at non-existent
-				// rows, making every file appear missing.
-				if (fileEpNumbers.size > 0) {
-					const newEpisodeRows = await db
-						.select({
-							id: episodes.id,
-							seasonNumber: episodes.seasonNumber,
-							episodeNumber: episodes.episodeNumber
-						})
-						.from(episodes)
-						.where(eq(episodes.seriesId, id));
-
-					const newIdByKey = new Map(
-						newEpisodeRows.map((e) => [`${e.seasonNumber}-${e.episodeNumber}`, e.id])
-					);
-
-					const linkedEpisodeIds = new Set<string>();
-					for (const [fileId, epNums] of fileEpNumbers) {
-						const newIds = epNums
-							.map(({ s, e }) => newIdByKey.get(`${s}-${e}`))
-							.filter((eid): eid is string => eid !== undefined);
-
-						await db
-							.update(episodeFiles)
-							.set({ episodeIds: newIds.length > 0 ? newIds : null })
-							.where(eq(episodeFiles.id, fileId));
-
-						newIds.forEach((eid) => linkedEpisodeIds.add(eid));
-					}
-
-					if (linkedEpisodeIds.size > 0) {
-						await db
-							.update(episodes)
-							.set({ hasFile: true })
-							.where(inArray(episodes.id, [...linkedEpisodeIds]));
-					}
-				}
+				// File links need no repair here: persistEpisodePlan keeps each
+				// episode's row (and therefore its UUID) and prunes only the links
+				// to episodes the new scheme dropped.
 
 				// Update series episode counts (include specials if monitorSpecials is enabled)
 				const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, id));

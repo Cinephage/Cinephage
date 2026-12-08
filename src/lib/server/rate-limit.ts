@@ -102,8 +102,13 @@ const ACTIVITY_STREAM_LIMIT: RateLimitConfig = {
 /**
  * Check if an IP address is in a private/local network range
  * RFC1918 private ranges + loopback + link-local
+ *
+ * A missing address is not private: the caller must fail closed (do not trust
+ * forwarded headers) rather than trust a header it cannot attribute.
  */
-function isPrivateIp(ip: string): boolean {
+function isPrivateIp(ip: string | undefined | null): boolean {
+	if (!ip) return false;
+
 	// Handle IPv4-mapped IPv6 addresses
 	if (ip.startsWith('::ffff:')) {
 		ip = ip.slice(7);
@@ -157,9 +162,14 @@ function getRateLimitKey(event: RequestEvent, prefix: string): string {
 	}
 
 	const forwardedFor = event.request.headers.get('x-forwarded-for');
-	const clientAddress = event.getClientAddress();
+	// The adapter resolves the peer address from the socket, which can be
+	// absent for a connection it cannot attribute. Treat that as "unknown"
+	// instead of throwing: an unhandled error here 500s the request before any
+	// route handler or auth gate runs (support log: "Cannot read properties of
+	// undefined (reading 'startsWith')" at isPrivateIp).
+	const clientAddress: string | undefined = event.getClientAddress() || undefined;
 
-	let ip: string;
+	let ip: string | undefined;
 
 	// Only trust X-Forwarded-For if the direct connection is from a private IP
 	// (indicating we're behind a reverse proxy)
@@ -168,7 +178,7 @@ function getRateLimitKey(event: RequestEvent, prefix: string): string {
 		// This prevents clients from spoofing their IP by adding entries to the header
 		const ips = forwardedFor.split(',').map((ip) => ip.trim());
 		// Find the last IP that's NOT from a private range (the actual client)
-		let clientIp = clientAddress;
+		let clientIp: string | undefined = clientAddress;
 		for (let i = ips.length - 1; i >= 0; i--) {
 			if (!isPrivateIp(ips[i])) {
 				clientIp = ips[i];
@@ -184,7 +194,7 @@ function getRateLimitKey(event: RequestEvent, prefix: string): string {
 	// Anonymous traffic is keyed by address only. Rotating the user agent must
 	// not buy a new bucket; a shared NAT still gets one budget, which is what
 	// the anonymous ceiling (100 per 15 minutes) is sized for.
-	return `${prefix}:${ip}`;
+	return `${prefix}:${ip ?? 'unknown'}`;
 }
 
 /**

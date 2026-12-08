@@ -21,10 +21,10 @@
  *     failure can never strand a half-rebuilt series.
  */
 
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
 import { db } from '#lib/server/db/index.js';
-import { episodes, seasons } from '#lib/server/db/schema.js';
+import { episodeFiles, episodes, seasons } from '#lib/server/db/schema.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import {
 	autoSelectEpisodeGroup,
@@ -282,22 +282,270 @@ export async function buildDefaultOrderingPlan(
 	return { plan, failedSeasonNumbers };
 }
 
+/** Existing episode row: its identity plus the numbering a rebuild may change. */
+interface ExistingEpisode {
+	id: string;
+	tmdbId: number | null;
+	seasonNumber: number;
+	episodeNumber: number;
+}
+
 /**
- * Write a plan inside an existing transaction. With `wipe`, existing
- * seasons and episodes are removed in the same transaction that inserts
- * the replacements, so a failure anywhere leaves the previous state
+ * Season number a moved episode is parked at while a rebuild runs.
+ *
+ * A renumbering hands rows keys other rows still hold (S01E02 becomes S02E01
+ * while the old S02E01 is still live), and `idx_episodes_unique_number` will
+ * not tolerate that in any order. Parking every moved row outside plan
+ * numbering first makes the final assignment collision-free.
+ */
+const EPISODE_PARK_SEASON_OFFSET = 100000;
+
+/** Columns a rebuild must never take from the plan. */
+const PRESERVED_EPISODE_COLUMNS = new Set(['id', 'seriesId', 'hasFile']);
+
+/**
+ * Drop `undefined` values: a plan has no opinion on columns it omits, and the
+ * row it updates may hold state the plan must not erase (`absoluteEpisodeNumber`,
+ * `tvdbId`, ...).
+ */
+function definedPlanColumns(row: Record<string, unknown>): Record<string, unknown> {
+	return Object.fromEntries(
+		Object.entries(row).filter(
+			([key, value]) => value !== undefined && !PRESERVED_EPISODE_COLUMNS.has(key)
+		)
+	);
+}
+
+/**
+ * Drop file links that point at episodes the series no longer has.
+ *
+ * `episode_files.episode_ids` is a JSON array, so no foreign key cleans it up
+ * when an episode row goes away; a dead id there makes the file collapse to a
+ * null-episode row and warns on every reconciliation.
+ */
+function pruneEpisodeFileLinksIn(tx: TxLike, seriesId: string): void {
+	const surviving = new Set(
+		tx
+			.select({ id: episodes.id })
+			.from(episodes)
+			.where(eq(episodes.seriesId, seriesId))
+			.all()
+			.map((episode) => episode.id)
+	);
+
+	const links = tx
+		.select({ id: episodeFiles.id, episodeIds: episodeFiles.episodeIds })
+		.from(episodeFiles)
+		.where(eq(episodeFiles.seriesId, seriesId))
+		.all();
+
+	let pruned = 0;
+	for (const link of links) {
+		const ids = link.episodeIds ?? [];
+		if (ids.length === 0) continue;
+		const kept = ids.filter((id) => surviving.has(id));
+		if (kept.length === ids.length) continue;
+		tx.update(episodeFiles).set({ episodeIds: kept }).where(eq(episodeFiles.id, link.id)).run();
+		pruned++;
+	}
+
+	if (pruned > 0) {
+		logger.info(
+			{ seriesId, pruned },
+			'[SeriesEpisodePlan] Dropped file links to episodes the new scheme no longer contains'
+		);
+	}
+}
+
+/**
+ * Replace a series' seasons and episodes with `plan`, keeping the row identity
+ * of every episode the plan still contains.
+ *
+ * The rebuild used to delete every row and insert replacements, which handed
+ * each episode a fresh UUID. Everything that references an episode - the
+ * `episode_files.episode_ids` JSON, subtitles, monitoring history, the subtitle
+ * blacklist, per-episode subtitle overrides, the auto-search pause/failure
+ * state - then either dangled or was cascade-deleted by a metadata operation
+ * that was not supposed to touch any of it. Episode identity is TMDB's own
+ * episode id, which does not change when a group renumbers the series, so a
+ * matching row is updated in place and only episodes the scheme dropped are
+ * deleted.
+ */
+function rebuildSeasonsAndEpisodesIn(
+	tx: TxLike,
+	seriesId: string,
+	plan: SeriesEpisodePlan,
+	preservedSeasonNumbers: Set<number>
+): void {
+	// Seasons first: a renumbered episode may land in a season that does not
+	// exist yet, and season rows are referenced by episodes.season_id.
+	const existingSeasons = tx
+		.select({ id: seasons.id, seasonNumber: seasons.seasonNumber })
+		.from(seasons)
+		.where(eq(seasons.seriesId, seriesId))
+		.all();
+	const plannedSeasonNumbers = new Set(plan.seasons.map((seasonRow) => seasonRow.seasonNumber));
+	const seasonIdByNumber = new Map<number, string>();
+
+	for (const seasonRow of plan.seasons) {
+		const existing = existingSeasons.find((s) => s.seasonNumber === seasonRow.seasonNumber);
+		if (existing) {
+			tx.update(seasons)
+				.set({ ...seasonRow, seriesId })
+				.where(eq(seasons.id, existing.id))
+				.run();
+			seasonIdByNumber.set(seasonRow.seasonNumber, existing.id);
+			continue;
+		}
+		const inserted = tx
+			.insert(seasons)
+			.values({ ...seasonRow, seriesId })
+			.returning({ id: seasons.id })
+			.get();
+		seasonIdByNumber.set(seasonRow.seasonNumber, inserted.id);
+	}
+
+	const existingEpisodes: ExistingEpisode[] = tx
+		.select({
+			id: episodes.id,
+			tmdbId: episodes.tmdbId,
+			seasonNumber: episodes.seasonNumber,
+			episodeNumber: episodes.episodeNumber
+		})
+		.from(episodes)
+		.where(eq(episodes.seriesId, seriesId))
+		.all();
+
+	const byTmdbId = new Map<number, ExistingEpisode>();
+	const byNumber = new Map<string, ExistingEpisode>();
+	const numberKey = (seasonNumber: number, episodeNumber: number) =>
+		`${seasonNumber}:${episodeNumber}`;
+	for (const episode of existingEpisodes) {
+		if (episode.tmdbId !== null) byTmdbId.set(episode.tmdbId, episode);
+		byNumber.set(numberKey(episode.seasonNumber, episode.episodeNumber), episode);
+	}
+
+	// TMDB's episode id is the identity that survives a renumbering; the
+	// (season, episode) key is the fallback for rows that carry none.
+	const claimed = new Set<string>();
+	const updates: Array<{ existing: ExistingEpisode; row: SeriesEpisodePlan['episodes'][number] }> =
+		[];
+	const inserts: SeriesEpisodePlan['episodes'] = [];
+	for (const row of plan.episodes) {
+		const match =
+			(row.tmdbId !== null && row.tmdbId !== undefined ? byTmdbId.get(row.tmdbId) : undefined) ??
+			byNumber.get(numberKey(row.seasonNumber, row.episodeNumber));
+		if (match && !claimed.has(match.id)) {
+			claimed.add(match.id);
+			updates.push({ existing: match, row });
+		} else {
+			inserts.push(row);
+		}
+	}
+
+	for (const { existing, row } of updates) {
+		if (
+			existing.seasonNumber === row.seasonNumber &&
+			existing.episodeNumber === row.episodeNumber
+		) {
+			continue;
+		}
+		tx.update(episodes)
+			.set({ seasonNumber: existing.seasonNumber + EPISODE_PARK_SEASON_OFFSET })
+			.where(eq(episodes.id, existing.id))
+			.run();
+	}
+
+	// Episodes the scheme no longer contains. Their subtitles, monitoring
+	// history and blacklist rows go with them through the FK cascades - the
+	// same intent as the old wipe, now scoped to rows that actually vanish.
+	// A season TMDB could not serve is not an empty season: its existing
+	// episodes are kept, or a transient 404 during a refresh would delete the
+	// season's rows and every link, override and subtitle attached to them.
+	const staleIds = existingEpisodes
+		.filter(
+			(episode) => !claimed.has(episode.id) && !preservedSeasonNumbers.has(episode.seasonNumber)
+		)
+		.map((episode) => episode.id);
+	if (staleIds.length > 0) {
+		tx.delete(episodes).where(inArray(episodes.id, staleIds)).run();
+	}
+	if (preservedSeasonNumbers.size > 0) {
+		logger.info(
+			{ seriesId, seasons: [...preservedSeasonNumbers] },
+			'[SeriesEpisodePlan] Kept the episodes of seasons TMDB could not serve'
+		);
+	}
+
+	for (const { existing, row } of updates) {
+		tx.update(episodes)
+			.set({
+				...definedPlanColumns(row as Record<string, unknown>),
+				seriesId,
+				seasonId: seasonIdByNumber.get(row.seasonNumber) ?? null
+			})
+			.where(eq(episodes.id, existing.id))
+			.run();
+	}
+
+	if (inserts.length > 0) {
+		tx.insert(episodes)
+			.values(
+				inserts.map((row) => ({
+					...row,
+					seriesId,
+					seasonId: seasonIdByNumber.get(row.seasonNumber) ?? null
+				}))
+			)
+			.onConflictDoNothing()
+			.run();
+	}
+
+	const staleSeasonIds = existingSeasons
+		.filter(
+			(seasonRow) =>
+				!plannedSeasonNumbers.has(seasonRow.seasonNumber) &&
+				!preservedSeasonNumbers.has(seasonRow.seasonNumber)
+		)
+		.map((seasonRow) => seasonRow.id);
+	if (staleSeasonIds.length > 0) {
+		tx.delete(seasons).where(inArray(seasons.id, staleSeasonIds)).run();
+	}
+
+	pruneEpisodeFileLinksIn(tx, seriesId);
+}
+
+/**
+ * Write a plan inside an existing transaction.
+ *
+ * `wipe: false` is the add path: the series has no rows yet, so the plan is
+ * inserted as-is. `wipe: true` replaces the scheme (refresh, episode-group
+ * change) and is applied by {@link rebuildSeasonsAndEpisodesIn}, which updates
+ * the rows the plan still contains instead of recreating them. Either way the
+ * write shares the caller's transaction, so a failure leaves the previous state
  * untouched instead of a half-rebuilt series. Plan rows are stamped with
  * `seriesId`, so plans may have been built with a provisional ID.
  */
+export interface PersistEpisodePlanOptions {
+	wipe: boolean;
+	/**
+	 * Seasons whose episode list the caller could not fetch. Their existing
+	 * episodes survive the rebuild: a failed network call must never be able to
+	 * delete rows (and with them the files, subtitles and per-episode state
+	 * attached to those rows).
+	 */
+	preserveSeasonNumbers?: number[];
+}
+
 export function persistEpisodePlanIn(
 	tx: TxLike,
 	seriesId: string,
 	plan: SeriesEpisodePlan,
-	options: { wipe: boolean }
+	options: PersistEpisodePlanOptions
 ): void {
 	if (options.wipe) {
-		tx.delete(episodes).where(eq(episodes.seriesId, seriesId)).run();
-		tx.delete(seasons).where(eq(seasons.seriesId, seriesId)).run();
+		rebuildSeasonsAndEpisodesIn(tx, seriesId, plan, new Set(options.preserveSeasonNumbers ?? []));
+		return;
 	}
 
 	if (plan.seasons.length === 0) {
@@ -308,8 +556,7 @@ export function persistEpisodePlanIn(
 		.values(plan.seasons.map((s) => ({ ...s, seriesId })))
 		.onConflictDoNothing()
 		.run();
-	// Plan rows do not carry season IDs; link them from the rows that now
-	// exist (inserted above, or pre-existing when not wiping).
+	// Plan rows do not carry season IDs; link them from the rows that now exist.
 	const seasonRows = tx
 		.select({ id: seasons.id, seasonNumber: seasons.seasonNumber })
 		.from(seasons)
@@ -330,7 +577,7 @@ export function persistEpisodePlanIn(
 export function persistEpisodePlan(
 	seriesId: string,
 	plan: SeriesEpisodePlan,
-	options: { wipe: boolean }
+	options: PersistEpisodePlanOptions
 ): void {
 	db.transaction((tx) => {
 		persistEpisodePlanIn(tx, seriesId, plan, options);

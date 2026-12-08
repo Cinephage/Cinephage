@@ -777,10 +777,13 @@ export class DiskScanService extends EventEmitter {
 		}
 
 		let repaired = 0;
+		let cleared = 0;
 		for (const ef of orphaned) {
 			const s = seriesInFolder.find((x) => x.id === ef.seriesId);
 			if (!s) continue;
 
+			const currentIds = ef.episodeIds ?? [];
+			const survivingIds = currentIds.filter((id) => validEpisodeIds.has(id));
 			const fileName = getMediaParseStem(ef.relativePath);
 			const parsed = this.parser.parse(fileName);
 			const identifiers = resolveTvEpisodeIdentifiers({
@@ -789,23 +792,44 @@ export class DiskScanService extends EventEmitter {
 				seriesType: s.seriesType === 'anime' || s.seriesType === 'daily' ? s.seriesType : 'standard'
 			});
 
-			if (identifiers.length === 0) continue;
-
 			const seriesEps = seriesEpisodesCache.get(s.id) ?? [];
 			const matched =
-				matchEpisodesForIdentifiers(seriesEps, {}, identifiers, { fileTitles: [fileName] })
-					?.episodes ?? [];
+				identifiers.length === 0
+					? []
+					: (matchEpisodesForIdentifiers(seriesEps, {}, identifiers, { fileTitles: [fileName] })
+							?.episodes ?? []);
 			const newIds = matched.map((e) => e.id);
 
-			if (newIds.length === 0) continue;
+			if (newIds.length > 0) {
+				await db.update(episodeFiles).set({ episodeIds: newIds }).where(eq(episodeFiles.id, ef.id));
+				repaired++;
+				await new Promise<void>((resolve) => setImmediate(resolve));
+				continue;
+			}
 
-			await db.update(episodeFiles).set({ episodeIds: newIds }).where(eq(episodeFiles.id, ef.id));
-			repaired++;
-			await new Promise<void>((resolve) => setImmediate(resolve));
+			// The filename no longer names anything in this series' current
+			// numbering (typically after an episode-group change). Leaving the
+			// dead UUIDs in place makes the file invisible-but-warned-about on
+			// every reconciliation; dropping them makes it an ordinary
+			// unmatched file the user can match, and the next scan retries.
+			if (survivingIds.length !== currentIds.length) {
+				await db
+					.update(episodeFiles)
+					.set({ episodeIds: survivingIds })
+					.where(eq(episodeFiles.id, ef.id));
+				cleared++;
+				await new Promise<void>((resolve) => setImmediate(resolve));
+			}
 		}
 
 		if (repaired > 0) {
 			logger.info({ rootFolderId, repaired }, '[DiskScan] Re-linked orphaned episode file records');
+		}
+		if (cleared > 0) {
+			logger.warn(
+				{ rootFolderId, cleared },
+				'[DiskScan] Cleared episode ids that no longer exist; files left unmatched for manual matching'
+			);
 		}
 	}
 
