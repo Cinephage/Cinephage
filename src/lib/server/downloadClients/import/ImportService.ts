@@ -52,7 +52,6 @@ import {
 	moveToRecycleBin,
 	deletePhysicalFile,
 	copyExtraFiles,
-	applyFilePermissions,
 	ImportMode,
 	type TransferResult,
 	type TransferMode
@@ -1594,7 +1593,11 @@ export class ImportService extends EventEmitter {
 				importMode: importOptions.effectiveImportMode ?? ImportMode.Auto,
 				canMoveFiles,
 				preserveSymlinks,
-				preferHardlink: importOptions.preferHardlink ?? true
+				preferHardlink: importOptions.preferHardlink ?? true,
+				permissions: {
+					preservePermissions: importOptions.preservePermissions ?? false,
+					chmodFile: importOptions.chmodFile ?? ''
+				}
 			});
 
 			if (!transferResult.success) {
@@ -1632,15 +1635,6 @@ export class ImportService extends EventEmitter {
 
 			if (importOptions.deleteEmptyFolders && transferResult.mode === 'move') {
 				await removeEmptyDirectories(dirname(mainFile.path), downloadPath);
-			}
-
-			if (transferResult.mode !== 'symlink') {
-				await applyFilePermissions(
-					destPath,
-					mainFile.path,
-					importOptions.preservePermissions ?? false,
-					importOptions.chmodFile ?? ''
-				);
 			}
 
 			if (importOptions.extraFileExtensions?.length) {
@@ -2628,7 +2622,11 @@ export class ImportService extends EventEmitter {
 				importMode: importOptions?.effectiveImportMode ?? ImportMode.Auto,
 				canMoveFiles,
 				preserveSymlinks,
-				preferHardlink: importOptions?.preferHardlink ?? true
+				preferHardlink: importOptions?.preferHardlink ?? true,
+				permissions: {
+					preservePermissions: importOptions?.preservePermissions ?? false,
+					chmodFile: importOptions?.chmodFile ?? ''
+				}
 			});
 
 			if (!transferResult.success) {
@@ -2662,15 +2660,6 @@ export class ImportService extends EventEmitter {
 				if (downloadPath) {
 					await removeEmptyDirectories(dirname(videoFile.path), downloadPath);
 				}
-			}
-
-			if (transferResult.mode !== 'symlink') {
-				await applyFilePermissions(
-					destPath,
-					videoFile.path,
-					importOptions?.preservePermissions ?? false,
-					importOptions?.chmodFile ?? ''
-				);
 			}
 
 			if (importOptions?.extraFileExtensions?.length) {
