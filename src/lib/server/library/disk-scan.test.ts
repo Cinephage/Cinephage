@@ -1181,3 +1181,66 @@ describe('title-only special auto-link (season 0, AroTheHawk report)', () => {
 		expect(unmatchedRows[0].path).toBe(join(fileDir, 'The Plan (2009).mp4'));
 	});
 });
+
+describe('dangling episode ids (episode-group renumbering)', () => {
+	const FILE_SIZE = 11 * 1024 * 1024;
+
+	it('clears ids that no longer exist when the file name cannot be re-resolved', async () => {
+		// An episode-group change wipes and recreates every episode row, so an
+		// old file link points at a UUID that is gone. When the file name also
+		// names nothing in the new numbering, the link can never resolve again -
+		// keeping it left the file invisible but warned about on every
+		// reconciliation.
+		const db = testDb.db;
+		const scanRoot = await mkdtemp(join(tmpdir(), 'cinephage-dangling-episode-'));
+		healScanRoots.push(scanRoot);
+
+		const seriesDir = 'Goodbye, Lara (2026)';
+		await mkdir(join(scanRoot, seriesDir, 'Season 01'), { recursive: true });
+		const relativePath = 'Season 01/Goodbye, Lara - s01e09.mkv';
+		await writeFile(join(scanRoot, seriesDir, relativePath), Buffer.alloc(FILE_SIZE, 1));
+
+		const rootFolderId = randomUUID();
+		const seriesId = randomUUID();
+		const fileId = randomUUID();
+		const deadEpisodeId = randomUUID();
+
+		await db.insert(rootFolders).values({
+			id: rootFolderId,
+			path: scanRoot,
+			mediaType: 'tv',
+			name: 'dangling-episode-root',
+			blockedVideoExtensions: '[]'
+		});
+		await db.insert(series).values({
+			id: seriesId,
+			rootFolderId,
+			path: seriesDir,
+			title: 'Goodbye, Lara',
+			tmdbId: 990001
+		});
+		await db.insert(episodes).values({
+			seriesId,
+			seasonNumber: 1,
+			episodeNumber: 1,
+			title: 'Pilot',
+			airDate: '2026-01-01'
+		});
+		await db.insert(episodeFiles).values({
+			id: fileId,
+			seriesId,
+			seasonNumber: 1,
+			episodeIds: [deadEpisodeId],
+			relativePath,
+			size: FILE_SIZE
+		});
+
+		const result = await diskScanService.scanRootFolder(rootFolderId);
+
+		expect(result.success).toBe(true);
+
+		const rows = await db.select().from(episodeFiles).where(eq(episodeFiles.id, fileId));
+		expect(rows).toHaveLength(1);
+		expect(rows[0].episodeIds).toEqual([]);
+	});
+});
