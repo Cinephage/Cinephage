@@ -3,8 +3,12 @@ import {
 	applyTransform,
 	findBestTransform,
 	FRAMERATE_RATIOS,
+	RUNNER_UP_EXCLUSION_MS,
+	RUNNER_UP_MIN_PROMINENCE,
+	runnerUpScore,
 	type TimeTransform
 } from './transform-search.js';
+import { computeScoreAtOffset } from './align-nosplit.js';
 import { prepareTimeSpans } from './prepare.js';
 import { standardScoring } from './scoring.js';
 import type { TimeSpan } from './types.js';
@@ -56,6 +60,37 @@ describe('transform-search', () => {
 			for (const ratio of FRAMERATE_RATIOS) {
 				expect(FRAMERATE_RATIOS.some((other) => Math.abs(other * ratio - 1) < 1e-12)).toBe(true);
 			}
+		});
+	});
+
+	describe('runnerUpScore', () => {
+		const ref = makeCues(400);
+		const spans = prepared(ref);
+
+		it('ignores the best peak itself and finds the strongest competitor', () => {
+			// Perfectly aligned: best at 0, one point per cue (400).
+			const competitor = runnerUpScore(spans, spans, standardScoring, 0, 60_000);
+			expect(competitor).toBeGreaterThan(0);
+			expect(400 / competitor).toBeGreaterThan(RUNNER_UP_MIN_PROMINENCE);
+		});
+
+		it('searches only outside the exclusion zone around the best offset', () => {
+			const atBest = runnerUpScore(spans, spans, standardScoring, 0, 60_000);
+			// Any offset beyond the exclusion zone scores no more than the runner-up.
+			for (const offset of [
+				-45_000,
+				-RUNNER_UP_EXCLUSION_MS - 1,
+				RUNNER_UP_EXCLUSION_MS + 1,
+				52_000
+			]) {
+				expect(computeScoreAtOffset(spans, spans, offset, standardScoring)).toBeLessThanOrEqual(
+					atBest + 1e-9
+				);
+			}
+		});
+
+		it('returns 0 when the exclusion zone covers the whole window', () => {
+			expect(runnerUpScore(spans, spans, standardScoring, 0, RUNNER_UP_EXCLUSION_MS)).toBe(0);
 		});
 	});
 
@@ -124,6 +159,50 @@ describe('transform-search', () => {
 				expect(result.delta).toBe(0);
 			}
 		);
+
+		it.each([75_000, -75_000, 130_000, 200_000, -200_000])(
+			'does not apply a noise peak when the true offset (%i ms) is far beyond maxAbsOffset',
+			(delta) => {
+				// The subtitle as it is scores at noise level, so a noise peak
+				// (often at another framerate ratio) easily beats that baseline; it
+				// must also stand clear of its runner-up. Real videos showed 84-106
+				// noise peaks applied against a ~60 baseline, a true alignment ~139.
+				for (const seed of [42, 7, 99]) {
+					const cues = makeCues(400, seed);
+					const input = distort(cues, { ratio: 1, delta });
+					const result = findBestTransform(prepared(cues), input, {
+						scoreFn: standardScoring,
+						maxAbsOffset: 60_000
+					});
+					expect(result.applied).toBe(false);
+					expect(result.delta).toBe(0);
+					expect(result.ratio).toBe(1);
+				}
+			}
+		);
+
+		it('reports a true alignment well clear of its runner-up', () => {
+			const input = distort(ref, { ratio: 25 / FILM_FPS, delta: -2_000 });
+			const result = findBestTransform(prepared(ref), input, {
+				scoreFn: standardScoring,
+				maxAbsOffset: 60_000
+			});
+			expect(result.applied).toBe(true);
+			expect(result.candidateScore).toBe(result.score);
+			expect(result.runnerUpScore).toBeGreaterThan(0);
+			expect(result.score).toBeGreaterThan(result.runnerUpScore * RUNNER_UP_MIN_PROMINENCE);
+		});
+
+		it('reports the rejected candidate and its runner-up when it leaves a subtitle untouched', () => {
+			const input = distort(ref, { ratio: 1, delta: 200_000 });
+			const result = findBestTransform(prepared(ref), input, {
+				scoreFn: standardScoring,
+				maxAbsOffset: 60_000
+			});
+			expect(result.applied).toBe(false);
+			expect(result.score).toBe(result.baselineScore);
+			expect(result.candidateScore).toBeGreaterThan(0);
+		});
 
 		it('still applies an offset just inside maxAbsOffset', () => {
 			const input = distort(ref, { ratio: 1, delta: -58_000 });

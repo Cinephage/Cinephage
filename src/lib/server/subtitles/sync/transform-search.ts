@@ -17,7 +17,11 @@
 import type { ScoreFunction, TimeDelta, TimeSpan } from './types.js';
 import { scaleSpan } from './types.js';
 import { prepareTimeSpans } from './prepare.js';
-import { alignNosplit, computeScoreAtOffset } from './align-nosplit.js';
+import {
+	alignConstantDeltaBucketSort,
+	alignNosplit,
+	computeScoreAtOffset
+} from './align-nosplit.js';
 
 /** NTSC film rate: 24000/1001 ≈ 23.976 fps. */
 const FILM_FPS = 24000 / 1001;
@@ -56,6 +60,49 @@ export const BASELINE_MIN_GAIN = 0.05;
  */
 export const WINDOW_EDGE_MARGIN_MS = 1_000;
 
+/**
+ * How far the chosen alignment must rise above its strongest competing peak
+ * (see `runnerUpScore`) before it is applied.
+ *
+ * A subtitle far from its true timing scores at noise level as it is, so
+ * beating its own baseline proves nothing: some noise peak always does. A true
+ * alignment is unique and stands clear of every other offset; a noise peak has
+ * competitors of about the same height. Measured on real videos (VAD
+ * reference): true alignments 1.11-1.40 times their runner-up (1.11 on a
+ * music-heavy animated series), noise peaks 1.00-1.06. A noise-floor (median
+ * score) test was tried and rejected: its ranges overlap on such media.
+ */
+export const RUNNER_UP_MIN_PROMINENCE = 1.08;
+
+/** Half-width (ms) of the runner-up search when the main search is uncapped. */
+const UNCAPPED_RUNNER_UP_WINDOW_MS = 300_000;
+
+/** Offsets within this distance (ms) of the best one belong to the same peak. */
+export const RUNNER_UP_EXCLUSION_MS = 10_000;
+
+/**
+ * Best score of `spans` at any offset in [-halfWindow, halfWindow] that is
+ * more than `RUNNER_UP_EXCLUSION_MS` away from `bestDelta`: the strongest
+ * competing peak. A true alignment is unique and stands clear of it; a
+ * spurious one has competitors of about the same height.
+ */
+export function runnerUpScore(
+	refSpans: TimeSpan[],
+	spans: TimeSpan[],
+	scoreFn: ScoreFunction,
+	bestDelta: TimeDelta,
+	halfWindow: TimeDelta
+): number {
+	let best = 0;
+	const below: [TimeDelta, TimeDelta] = [-halfWindow, bestDelta - RUNNER_UP_EXCLUSION_MS];
+	const above: [TimeDelta, TimeDelta] = [bestDelta + RUNNER_UP_EXCLUSION_MS, halfWindow];
+	for (const window of [below, above]) {
+		if (window[1] <= window[0]) continue;
+		best = Math.max(best, alignConstantDeltaBucketSort(refSpans, spans, scoreFn, window).score);
+	}
+	return best;
+}
+
 /** A timestamp transform: t' = round(t · ratio) + delta. */
 export interface TimeTransform {
 	ratio: number;
@@ -67,7 +114,14 @@ export interface TransformSearchResult extends TimeTransform {
 	score: number;
 	/** Score of the subtitle as it is (ratio 1, offset 0) */
 	baselineScore: number;
-	/** False when no candidate beat the baseline: the subtitle stays as it is */
+	/** Score of the best candidate found, applied or not (0 when none) */
+	candidateScore: number;
+	/** Strongest competing peak of the best candidate (see `runnerUpScore`); 0 when none */
+	runnerUpScore: number;
+	/**
+	 * False when the best candidate did not clear both the baseline and its
+	 * runner-up: the subtitle stays as it is
+	 */
 	applied: boolean;
 }
 
@@ -79,7 +133,7 @@ export interface TransformSearchOptions {
 	ratios?: readonly number[];
 }
 
-type ScoredTransform = TimeTransform & { score: number };
+type ScoredTransform = TimeTransform & { score: number; spans: TimeSpan[] };
 
 /** Apply a transform to one timestamp. */
 export function applyTransform(ms: number, transform: TimeTransform): number {
@@ -120,7 +174,7 @@ export function findBestTransform(
 		) {
 			continue;
 		}
-		const candidate = { ratio, delta: result.delta, score: result.score };
+		const candidate = { ratio, delta: result.delta, score: result.score, spans: prepared };
 
 		if (ratio === 1) identity = candidate;
 		if (!best || candidate.score > best.score) best = candidate;
@@ -131,9 +185,35 @@ export function findBestTransform(
 		best = identity;
 	}
 
-	if (!best || best.score <= baselineScore * (1 + BASELINE_MIN_GAIN)) {
-		return { ratio: 1, delta: 0, score: baselineScore, baselineScore, applied: false };
+	if (!best) {
+		return {
+			ratio: 1,
+			delta: 0,
+			score: baselineScore,
+			baselineScore,
+			candidateScore: 0,
+			runnerUpScore: 0,
+			applied: false
+		};
 	}
 
-	return { ...best, baselineScore, applied: true };
+	// Only worth the runner-up search when the baseline test passes.
+	const beatsBaseline = best.score > baselineScore * (1 + BASELINE_MIN_GAIN);
+	const competing = beatsBaseline
+		? runnerUpScore(
+				refSpans,
+				best.spans,
+				scoreFn,
+				best.delta,
+				maxAbsOffset ?? UNCAPPED_RUNNER_UP_WINDOW_MS
+			)
+		: 0;
+	const stats = { baselineScore, candidateScore: best.score, runnerUpScore: competing };
+
+	const applied = beatsBaseline && best.score >= competing * RUNNER_UP_MIN_PROMINENCE;
+
+	if (!applied) {
+		return { ratio: 1, delta: 0, score: baselineScore, ...stats, applied: false };
+	}
+	return { ratio: best.ratio, delta: best.delta, score: best.score, ...stats, applied: true };
 }

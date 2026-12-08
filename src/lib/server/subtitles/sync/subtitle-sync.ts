@@ -224,6 +224,7 @@ function alignConstant(
 	logger.info(
 		`Constant alignment complete: ratio=${transform.ratio.toFixed(5)}, offset=${transform.delta}ms, ` +
 			`score=${transform.score.toFixed(4)}, baseline=${transform.baselineScore.toFixed(4)}, ` +
+			`candidate=${transform.candidateScore.toFixed(4)}, runnerUp=${transform.runnerUpScore.toFixed(4)}, ` +
 			`applied=${transform.applied}`
 	);
 
