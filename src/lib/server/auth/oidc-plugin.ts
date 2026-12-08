@@ -258,6 +258,18 @@ export const oidcAuth = () =>
 							userId = decision.userId;
 							role = decision.role;
 							break;
+						case 'link-by-email':
+							userId = decision.userId;
+							role = decision.role;
+							try {
+								await linkIdentity(userId, OIDC_PROVIDER_ID, identity.sub);
+							} catch (error) {
+								// A concurrent callback linked this sub elsewhere first.
+								logger.warn({ err: error }, '[OidcSignIn] Linking by email failed');
+								throw fail(OIDC_SIGN_IN_ERRORS.accountUnavailable);
+							}
+							logger.info({ userId }, '[OidcSignIn] Linked account by verified email');
+							break;
 						case 'provision': {
 							role = decision.role;
 							try {
@@ -301,7 +313,9 @@ export const oidcAuth = () =>
 
 					const updates: Record<string, unknown> = {};
 					const currentRole = (user as { role?: string }).role;
-					if (decision.outcome === 'existing' && config.syncRole && currentRole !== role) {
+					const isExisting =
+						decision.outcome === 'existing' || decision.outcome === 'link-by-email';
+					if (isExisting && config.syncRole && currentRole !== role) {
 						if (currentRole === 'admin' && (await getAdminCount()) <= 1) {
 							logger.warn(
 								{ userId },

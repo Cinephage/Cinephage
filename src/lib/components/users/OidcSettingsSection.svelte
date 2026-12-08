@@ -27,6 +27,7 @@
 	let clientSecret = $state('');
 	let buttonLabel = $state('');
 	let newUserSignIn = $state(false);
+	let linkByVerifiedEmail = $state(false);
 	let groupsClaim = $state('groups');
 	let roleMappings = $state<RoleRow[]>([]);
 	let syncRole = $state(true);
@@ -43,6 +44,7 @@
 		clientSecret = '';
 		buttonLabel = s.buttonLabel;
 		newUserSignIn = s.newUserSignIn;
+		linkByVerifiedEmail = s.linkByVerifiedEmail;
 		groupsClaim = s.groupsClaim;
 		roleMappings = s.roleMappings.map((row) => ({ ...row }));
 		syncRole = s.syncRole;
@@ -59,6 +61,7 @@
 			const body: Record<string, unknown> = {
 				enabled,
 				newUserSignIn,
+				linkByVerifiedEmail,
 				groupsClaim: groupsClaim.trim() || 'groups',
 				roleMappings: roleMappings
 					.map((row) => ({ group: row.group.trim(), role: row.role }))
@@ -229,6 +232,20 @@
 				<span class="mt-0.5 block text-xs text-base-content/60">{m.users_ssoNewUsersHint()}</span>
 			</span>
 			<input type="checkbox" class="toggle shrink-0 toggle-primary" bind:checked={newUserSignIn} />
+		</label>
+
+		<label class="flex cursor-pointer items-start justify-between gap-4">
+			<span>
+				<span class="block text-sm font-medium">{m.users_ssoLinkByEmailLabel()}</span>
+				<span class="mt-0.5 block text-xs text-base-content/60">
+					{m.users_ssoLinkByEmailHint()}
+				</span>
+			</span>
+			<input
+				type="checkbox"
+				class="toggle shrink-0 toggle-warning"
+				bind:checked={linkByVerifiedEmail}
+			/>
 		</label>
 
 		<div class="space-y-3">

@@ -8,16 +8,20 @@
  * an offer to link (the person can prove the local account with its password).
  *
  * Rules that must not drift:
- *   - Accounts are matched on the provider's `sub` only (account row with
- *     providerId 'oidc'). Never by email or username.
+ *   - Accounts are matched on the provider's `sub` (account row with
+ *     providerId 'oidc'). Never by username. By email only when the admin
+ *     turned on linkByVerifiedEmail, and then only for an address the
+ *     provider marks verified, that is not a placeholder, on an account with
+ *     no other SSO identity.
  *   - No mapped role means no access, for new and existing accounts alike.
  *   - An unverified `email` claim gets a placeholder, never the address.
  */
 
 import { isHardReservedUsername, isValidUsernameFormat } from '#lib/auth/username-policy.js';
-import { placeholderEmail } from '#lib/server/identity/placeholder-email.js';
+import { isPlaceholderEmail, placeholderEmail } from '#lib/server/identity/placeholder-email.js';
 import {
 	findIdentityForUser,
+	findUserIdByEmail,
 	findUserIdByIdentity,
 	resolveIdentity
 } from '#lib/server/identity/resolve.js';
@@ -38,6 +42,8 @@ export interface OidcIdentity {
 
 export type OidcSignInDecision =
 	| { outcome: 'existing'; userId: string; role: OidcRole }
+	/** Unknown `sub` whose verified email matches an account: link it, then sign in. */
+	| { outcome: 'link-by-email'; userId: string; role: OidcRole }
 	| { outcome: 'provision'; username: string; email: string; role: OidcRole }
 	/** Not in any group that maps to a role. */
 	| { outcome: 'no-access' }
@@ -110,12 +116,37 @@ export async function findOidcSubjectForUser(userId: string): Promise<string | n
 	return findIdentityForUser(OIDC_PROVIDER_ID, userId);
 }
 
+/**
+ * The account an unknown `sub` may adopt by its verified email, or null.
+ * Refuses unverified and placeholder addresses (a provider could otherwise
+ * claim `bob@plex.users.local`), a `sub` that is already linked (the normal
+ * path signs it in), and an account that already has a different SSO
+ * identity.
+ */
+export async function findUserIdByVerifiedEmail(identity: OidcIdentity): Promise<string | null> {
+	if (!identity.email || !identity.emailVerified || isPlaceholderEmail(identity.email)) {
+		return null;
+	}
+	if (await findUserIdByIdentity(OIDC_PROVIDER_ID, identity.sub)) return null;
+	const userId = await findUserIdByEmail(identity.email);
+	if (!userId) return null;
+	if (await findIdentityForUser(OIDC_PROVIDER_ID, userId)) return null;
+	return userId;
+}
+
 export async function resolveOidcSignIn(
 	identity: OidcIdentity,
-	policy: Pick<OidcPolicy, 'newUserSignIn' | 'roleMappings'>
+	policy: Pick<OidcPolicy, 'newUserSignIn' | 'roleMappings'> & {
+		linkByVerifiedEmail?: boolean;
+	}
 ): Promise<OidcSignInDecision> {
 	const role = resolveOidcRole(identity.groups, policy.roleMappings);
 	if (!role) return { outcome: 'no-access' };
+
+	if (policy.linkByVerifiedEmail) {
+		const userId = await findUserIdByVerifiedEmail(identity);
+		if (userId) return { outcome: 'link-by-email', userId, role };
+	}
 
 	const username = identity.preferredUsername;
 	if (!username) {

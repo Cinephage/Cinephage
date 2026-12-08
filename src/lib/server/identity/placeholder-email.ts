@@ -8,11 +8,18 @@
  * identity, identity does not reach into a linking feature for a helper.
  */
 
+const PLACEHOLDER_SUFFIX = '.users.local';
+
+/** True for an address placeholderEmail() could have produced. */
+export function isPlaceholderEmail(email: string): boolean {
+	return email.trim().toLowerCase().endsWith(PLACEHOLDER_SUFFIX);
+}
+
 export function placeholderEmail(username: string, source: string): string {
 	const slug =
 		source
 			.toLowerCase()
 			.replace(/[^a-z0-9]+/g, '-')
 			.replace(/^-+|-+$/g, '') || 'server';
-	return `${username.toLowerCase()}@${slug}.users.local`;
+	return `${username.toLowerCase()}@${slug}${PLACEHOLDER_SUFFIX}`;
 }

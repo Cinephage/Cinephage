@@ -37,6 +37,12 @@ export const oidcPolicySchema = z.object({
 	enabled: z.boolean(),
 	/** Create a Cinephage account for a provider user with none. */
 	newUserSignIn: z.boolean(),
+	/**
+	 * Sign an unknown `sub` in as the existing account with the same email,
+	 * when the provider marks that email verified. Off by default: it trusts
+	 * the provider's addresses with every local account, admins included.
+	 */
+	linkByVerifiedEmail: z.boolean().default(false),
 	/** Claim holding the user's groups (Authentik: `groups`, Keycloak/Zitadel often `roles`). */
 	groupsClaim: z.string().trim().min(1).max(128),
 	/**
@@ -71,6 +77,7 @@ export type OidcEnvField = keyof typeof OIDC_ENV_FIELDS;
 const DEFAULT_STORED: StoredConfig = {
 	enabled: false,
 	newUserSignIn: false,
+	linkByVerifiedEmail: false,
 	groupsClaim: OIDC_DEFAULT_GROUPS_CLAIM,
 	roleMappings: [],
 	syncRole: true,
@@ -129,6 +136,7 @@ function resolvePublic(stored: StoredConfig): OidcPublicConfig {
 	return {
 		enabled: stored.enabled,
 		newUserSignIn: stored.newUserSignIn,
+		linkByVerifiedEmail: stored.linkByVerifiedEmail,
 		groupsClaim: stored.groupsClaim,
 		roleMappings: stored.roleMappings,
 		syncRole: stored.syncRole,
@@ -166,7 +174,9 @@ export function isOidcUsable(
 	return config.enabled && config.issuerUrl !== '' && config.clientId !== '';
 }
 
-export interface OidcConfigUpdate extends OidcPolicy {
+export interface OidcConfigUpdate extends Omit<OidcPolicy, 'linkByVerifiedEmail'> {
+	/** undefined keeps the stored value. */
+	linkByVerifiedEmail?: boolean;
 	issuerUrl?: string;
 	clientId?: string;
 	/** undefined keeps the stored secret, '' clears it. */
@@ -194,6 +204,7 @@ export async function saveOidcConfig(update: OidcConfigUpdate): Promise<{ strand
 		...stored,
 		enabled: update.enabled,
 		newUserSignIn: update.newUserSignIn,
+		linkByVerifiedEmail: update.linkByVerifiedEmail ?? stored.linkByVerifiedEmail,
 		groupsClaim: update.groupsClaim,
 		roleMappings: update.roleMappings,
 		syncRole: update.syncRole,
