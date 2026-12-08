@@ -108,6 +108,33 @@ describe('transform-search', () => {
 			expect(result.delta).not.toBe(300_000);
 		});
 
+		it.each([60_500, 61_000, -61_000])(
+			'never applies a peak truncated at the window edge (true offset %i ms)',
+			(delta) => {
+				// Just beyond the cap, the capped search tops out exactly at the
+				// window edge; that value is not an alignment (seen on a real video:
+				// a +200 s subtitle was moved +120 s, the wrong way).
+				const input = distort(ref, { ratio: 1, delta });
+				const result = findBestTransform(prepared(ref), input, {
+					scoreFn: standardScoring,
+					maxAbsOffset: 60_000,
+					ratios: [1]
+				});
+				expect(result.applied).toBe(false);
+				expect(result.delta).toBe(0);
+			}
+		);
+
+		it('still applies an offset just inside maxAbsOffset', () => {
+			const input = distort(ref, { ratio: 1, delta: -58_000 });
+			const result = findBestTransform(prepared(ref), input, {
+				scoreFn: standardScoring,
+				maxAbsOffset: 60_000
+			});
+			expect(result.applied).toBe(true);
+			expect(result.delta).toBe(-58_000);
+		});
+
 		it('still finds an offset inside maxAbsOffset', () => {
 			const input = distort(ref, { ratio: 1, delta: 45_000 });
 			const result = findBestTransform(prepared(ref), input, {

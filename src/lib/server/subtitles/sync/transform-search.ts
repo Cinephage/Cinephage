@@ -49,6 +49,13 @@ export const RATIO_MIN_GAIN = 0.05;
  */
 export const BASELINE_MIN_GAIN = 0.05;
 
+/**
+ * With `maxAbsOffset`, a best offset this close (ms) to either edge of the
+ * search window is a truncated peak: the true alignment lies beyond the cap,
+ * and the edge value is not an alignment at all, so it is never applied.
+ */
+export const WINDOW_EDGE_MARGIN_MS = 1_000;
+
 /** A timestamp transform: t' = round(t · ratio) + delta. */
 export interface TimeTransform {
 	ratio: number;
@@ -107,6 +114,12 @@ export function findBestTransform(
 		if (prepared.length === 0) continue;
 
 		const result = alignNosplit(refSpans, prepared, scoreFn, { maxAbsOffset });
+		if (
+			maxAbsOffset !== undefined &&
+			Math.abs(result.delta) >= maxAbsOffset - WINDOW_EDGE_MARGIN_MS
+		) {
+			continue;
+		}
 		const candidate = { ratio, delta: result.delta, score: result.score };
 
 		if (ratio === 1) identity = candidate;
