@@ -629,7 +629,8 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 					.set({ episodeCount, episodeFileCount })
 					.where(eq(series.id, params.id));
 
-				// Trigger a library rescan to re-match files
+				// Pick up files that were never linked under the new numbering;
+				// links that already exist follow their episode across the rebuild.
 				if (currentSeries.rootFolderId) {
 					getLibraryScheduler().queueFolderScan(currentSeries.rootFolderId);
 				}
