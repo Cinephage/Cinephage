@@ -17,13 +17,20 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { applyMediaFileMode } from '#lib/server/filesystem/mkdir-helpers.js';
 
-import type { SyncOptions, SyncResult, TimeDelta, TimeSpan } from './types.js';
+import type { SubtitleFormat } from '../types.js';
+import type { ProgressHandler, SyncOptions, SyncResult, TimeDelta, TimeSpan } from './types.js';
 import { NO_PROGRESS } from './types.js';
-import { parseSubtitleToSpans, parseSubtitleToCues, applyDeltas, detectFormat } from './parsers.js';
-import { prepareTimeSpans } from './prepare.js';
+import {
+	parseSubtitleToSpans,
+	parseSubtitleToCues,
+	applyDeltas,
+	applyTimeMapping,
+	detectFormat
+} from './parsers.js';
+import { prepareTimeSpans, type PreparedSpans } from './prepare.js';
 import { standardScoring, denormalizeSplitPenalty } from './scoring.js';
-import { alignNosplit } from './align-nosplit.js';
 import { alignWithSplits } from './align-split.js';
+import { applyTransform, findBestTransform } from './transform-search.js';
 import { extractSpeechSegments, mergeCloseSegments } from './vad.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -35,6 +42,13 @@ const logger = createChildLogger({ module: 'SubtitleSyncEngine', logDomain: 'sub
  * 5000 spans is generous for accurate alignment while keeping memory bounded.
  */
 const MAX_VAD_SPANS = 5000;
+
+/**
+ * Largest offset (ms, either direction) applied when syncing against video.
+ * Real release-to-release offsets are seconds, rarely more than a minute;
+ * anything further is far more likely a spurious VAD match than a real shift.
+ */
+const DEFAULT_VIDEO_MAX_OFFSET_MS = 120_000;
 
 /**
  * Synchronize a subtitle file to a reference (another subtitle or video).
@@ -130,86 +144,39 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 		}
 
 		// Step 5: Run alignment
-		// Force nosplit mode for video references - split-mode DP with dense VAD
-		// segments causes excessive memory usage and produces worse results.
-		// This matches alass's default behavior for audio-based alignment.
+		// Video references use constant mode (one framerate ratio + one offset):
+		// split-mode DP over dense VAD segments costs too much memory.
 		const effectiveNoSplits = noSplits || options.referenceType === 'video';
-		let perPreparedSpanDeltas: TimeDelta[];
-		let score: number;
-		let splitCount: number;
 
 		if (options.referenceType === 'video' && !noSplits) {
 			logger.info(
-				'Using constant-offset mode for video reference (split mode disabled for memory safety)'
+				'Using constant mode for video reference (split mode disabled for memory safety)'
 			);
 		}
 
-		if (effectiveNoSplits || prepIn.spans.length === 1) {
-			// Constant-offset mode
-			const result = alignNosplit(prepRef.spans, prepIn.spans, standardScoring);
-			perPreparedSpanDeltas = new Array(prepIn.spans.length).fill(result.delta);
-			score = result.score;
-			splitCount = 1;
+		// Steps 6-7: Map the alignment back onto the cues and rewrite them
+		const aligned =
+			effectiveNoSplits || prepIn.spans.length === 1
+				? alignConstant(subtitleContent, subtitleFormat, prepRef.spans, rawInSpans, options)
+				: alignSplit(subtitleContent, subtitleFormat, prepRef.spans, prepIn, inCues.length, {
+						splitPenalty,
+						progress
+					});
 
-			logger.info(
-				`No-split alignment complete: offset=${result.delta}ms, score=${result.score.toFixed(4)}`
-			);
-		} else {
-			// Split-aware mode
-			const penalty = denormalizeSplitPenalty(
-				prepRef.spans.length,
-				prepIn.spans.length,
-				splitPenalty
-			);
-
-			const result = alignWithSplits(
-				prepRef.spans,
-				prepIn.spans,
-				penalty,
-				standardScoring,
-				progress
-			);
-
-			perPreparedSpanDeltas = result.deltas;
-			score = result.score;
-
-			// Count distinct offsets
-			const uniqueDeltas = new Set(result.deltas);
-			splitCount = uniqueDeltas.size;
-
-			logger.info(
-				`Split alignment complete: ${splitCount} distinct offsets, score=${result.score.toFixed(4)}`
-			);
-		}
-
-		// Step 6: Map prepared-span deltas back to original cue deltas
-		const perCueDeltas = mapDeltasToCues(perPreparedSpanDeltas, prepIn.indices, inCues.length);
-
-		// Compute primary offset (median of per-cue deltas)
-		const sortedDeltas = [...perCueDeltas].sort((a, b) => a - b);
-		const primaryOffset = sortedDeltas[Math.floor(sortedDeltas.length / 2)];
-
-		// Step 7: Apply deltas and write output
-		const syncedContent = applyDeltas(subtitleContent, perCueDeltas, subtitleFormat);
 		const outputPath = options.outputPath ?? options.subtitlePath;
 		await writeFile(
 			outputPath,
-			syncedContent,
+			aligned.syncedContent,
 			options.outputPath ? { encoding: 'utf-8', flag: 'wx' } : 'utf-8'
 		);
 		await applyMediaFileMode(outputPath);
 
 		logger.info(`Synced subtitle written to ${outputPath}`);
 
-		const alignmentTimeMs = performance.now() - startTime;
-
 		return {
 			success: true,
-			offsetMs: primaryOffset,
-			perCueDeltas: splitCount > 1 ? perCueDeltas : undefined,
-			splitCount,
-			score,
-			alignmentTimeMs
+			...aligned.result,
+			alignmentTimeMs: performance.now() - startTime
 		};
 	} catch (error) {
 		const alignmentTimeMs = performance.now() - startTime;
@@ -226,6 +193,88 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 			alignmentTimeMs
 		};
 	}
+}
+
+/** Rewritten subtitle content plus the result fields describing it. */
+interface AlignedSubtitle {
+	syncedContent: string;
+	result: Omit<SyncResult, 'success' | 'alignmentTimeMs' | 'error'>;
+}
+
+/**
+ * Constant mode: one framerate ratio and one offset for the whole file, kept
+ * only when it clearly beats the subtitle's current timing.
+ */
+function alignConstant(
+	subtitleContent: string,
+	subtitleFormat: SubtitleFormat,
+	refSpans: TimeSpan[],
+	rawInSpans: TimeSpan[],
+	options: SyncOptions
+): AlignedSubtitle {
+	const maxAbsOffset =
+		options.maxOffsetMs ??
+		(options.referenceType === 'video' ? DEFAULT_VIDEO_MAX_OFFSET_MS : undefined);
+
+	const transform = findBestTransform(refSpans, rawInSpans, {
+		scoreFn: standardScoring,
+		maxAbsOffset
+	});
+
+	logger.info(
+		`Constant alignment complete: ratio=${transform.ratio.toFixed(5)}, offset=${transform.delta}ms, ` +
+			`score=${transform.score.toFixed(4)}, baseline=${transform.baselineScore.toFixed(4)}, ` +
+			`applied=${transform.applied}`
+	);
+
+	return {
+		syncedContent: transform.applied
+			? applyTimeMapping(subtitleContent, (ms) => applyTransform(ms, transform), subtitleFormat)
+			: subtitleContent,
+		result: {
+			offsetMs: transform.delta,
+			splitCount: 1,
+			score: transform.score,
+			framerateRatio: transform.ratio,
+			unchanged: !transform.applied
+		}
+	};
+}
+
+/**
+ * Split-aware mode: a separate offset per run of cues.
+ */
+function alignSplit(
+	subtitleContent: string,
+	subtitleFormat: SubtitleFormat,
+	refSpans: TimeSpan[],
+	prepIn: PreparedSpans,
+	numCues: number,
+	opts: { splitPenalty: number; progress: ProgressHandler }
+): AlignedSubtitle {
+	const penalty = denormalizeSplitPenalty(refSpans.length, prepIn.spans.length, opts.splitPenalty);
+	const aligned = alignWithSplits(refSpans, prepIn.spans, penalty, standardScoring, opts.progress);
+	const splitCount = new Set(aligned.deltas).size;
+
+	logger.info(
+		`Split alignment complete: ${splitCount} distinct offsets, score=${aligned.score.toFixed(4)}`
+	);
+
+	// Map prepared-span deltas back to original cue deltas
+	const perCueDeltas = mapDeltasToCues(aligned.deltas, prepIn.indices, numCues);
+
+	// Primary offset: median of per-cue deltas
+	const sortedDeltas = [...perCueDeltas].sort((a, b) => a - b);
+
+	return {
+		syncedContent: applyDeltas(subtitleContent, perCueDeltas, subtitleFormat),
+		result: {
+			offsetMs: sortedDeltas[Math.floor(sortedDeltas.length / 2)],
+			perCueDeltas: splitCount > 1 ? perCueDeltas : undefined,
+			splitCount,
+			score: aligned.score
+		}
+	};
 }
 
 /**

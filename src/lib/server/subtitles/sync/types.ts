@@ -169,6 +169,12 @@ export interface SyncOptions {
 	 * When true, only apply a constant offset (no splits). Much faster.
 	 */
 	noSplits?: boolean;
+	/**
+	 * Largest constant offset (ms, either direction) the constant-offset search
+	 * may apply. Defaults to 2 minutes for video references and no limit for
+	 * subtitle references.
+	 */
+	maxOffsetMs?: number;
 	/** Progress callback */
 	progress?: ProgressHandler;
 }
@@ -187,6 +193,16 @@ export interface SyncResult {
 	splitCount: number;
 	/** Alignment score */
 	score: number;
+	/**
+	 * Framerate factor applied to the subtitle's timestamps before the offset
+	 * (1 when none). Only the constant-offset mode searches for one.
+	 */
+	framerateRatio?: number;
+	/**
+	 * True when no alignment clearly beat the subtitle's current timing, so
+	 * its timestamps were left as they were.
+	 */
+	unchanged?: boolean;
 	/** Error message if success is false */
 	error?: string;
 	/** Time taken for alignment in milliseconds */

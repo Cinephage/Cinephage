@@ -348,6 +348,8 @@ export class SubtitleSyncService {
 			logger.info(
 				{
 					offsetMs: result.offsetMs,
+					framerateRatio: result.framerateRatio,
+					unchanged: result.unchanged,
 					splitCount: result.splitCount,
 					score: result.score,
 					alignmentTimeMs: result.alignmentTimeMs
