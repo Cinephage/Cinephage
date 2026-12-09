@@ -5179,6 +5179,7 @@
 	"toast_library_movieDetail_subtitleSyncFailed": "Не удалось синхронизировать субтитр",
 	"toast_library_movieDetail_subtitleSyncOffset": "Применено смещение {offset} мс",
 	"toast_library_movieDetail_subtitleSynced": "Субтитр синхронизирован",
+	"toast_library_movieDetail_subtitleAlreadyInSync": "Субтитры уже синхронизированы",
 	"toast_library_movies_autoGrabbed": "Автоматически захвачен «{release}» для «{title}»",
 	"toast_library_movies_deletedFilesCount": "Удалены файлы для {count} фильмов",
 	"toast_library_movies_failedAutoGrab": "Не удалось выполнить авто-захват для «{title}»",

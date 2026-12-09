@@ -5325,6 +5325,7 @@
 	"toast_library_movieDetail_subtitleSyncFailed": "Subtitle sync failed",
 	"toast_library_movieDetail_subtitleSyncOffset": "Applied offset of {offset}ms",
 	"toast_library_movieDetail_subtitleSynced": "Subtitle synced",
+	"toast_library_movieDetail_subtitleAlreadyInSync": "Subtitle already in sync",
 	"toast_library_movies_autoGrabbed": "Auto-grabbed \"{release}\" for \"{title}\"",
 	"toast_library_movies_deletedFilesCount": "Deleted files for {count} movies",
 	"toast_library_movies_failedAutoGrab": "Failed to auto-grab for \"{title}\"",

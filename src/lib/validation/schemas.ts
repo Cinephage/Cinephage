@@ -1072,7 +1072,9 @@ export const subtitleSyncSchema = z.object({
 		.refine((s) => !s.includes('\0'), { message: 'Path must not contain null bytes' })
 		.optional(),
 	splitPenalty: z.number().int().min(0).max(1000).default(7),
-	noSplits: z.boolean().default(false)
+	noSplits: z.boolean().default(false),
+	/** Largest offset (ms) the search may apply; omitted uses the engine default. */
+	maxOffsetMs: z.number().int().min(1000).max(3_600_000).optional()
 });
 
 /**
@@ -1082,7 +1084,9 @@ export const subtitleSyncSchema = z.object({
 export const subtitleBulkSyncSchema = z.object({
 	subtitleIds: z.array(z.string().uuid()).min(1).max(500),
 	splitPenalty: z.number().int().min(0).max(1000).default(7),
-	noSplits: z.boolean().default(false)
+	noSplits: z.boolean().default(false),
+	/** Largest offset (ms) the search may apply; omitted uses the engine default. */
+	maxOffsetMs: z.number().int().min(1000).max(3_600_000).optional()
 });
 
 /**

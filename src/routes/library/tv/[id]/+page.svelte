@@ -1443,11 +1443,12 @@
 	// Bulk sync handler for SubtitleSyncModal (NDJSON streaming)
 	async function handleBulkSubtitleSync(
 		subtitleIds: string[],
-		settings: { splitPenalty: number; noSplits: boolean },
+		settings: { splitPenalty: number; noSplits: boolean; maxOffsetMs?: number },
 		onProgress: (result: {
 			subtitleId: string;
 			success: boolean;
 			offsetMs: number;
+			unchanged?: boolean;
 			error?: string;
 			index: number;
 			total: number;
@@ -1483,7 +1484,7 @@
 						onProgress(result);
 
 						// Update seasons state for successful syncs
-						if (result.success) {
+						if (result.success && !result.unchanged) {
 							seasonsState = seasons.map((season) => ({
 								...season,
 								episodes: season.episodes.map((episode) => ({

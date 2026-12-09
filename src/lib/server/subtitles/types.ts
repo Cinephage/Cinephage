@@ -257,6 +257,10 @@ export interface SubtitleStatus {
 export interface SubtitleSyncResult {
 	success: boolean;
 	offsetMs: number;
+	/** True when no alignment beat the current timing, so the file was left as it was. */
+	unchanged?: boolean;
+	/** Framerate factor applied before the offset (1 when none); constant mode only. */
+	framerateRatio?: number;
 	error?: string;
 }
 

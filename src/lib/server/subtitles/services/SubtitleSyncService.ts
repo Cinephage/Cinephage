@@ -57,6 +57,8 @@ export interface SyncOptions {
 	 * This is very fast and useful for simple timing corrections.
 	 */
 	noSplits?: boolean;
+	/** Largest offset (ms) the search may apply; video references default to 2 minutes. */
+	maxOffsetMs?: number;
 }
 
 /**
@@ -130,8 +132,9 @@ export class SubtitleSyncService {
 			videoBasePath
 		});
 
-		// Update database if successful
-		if (result.success) {
+		// A guard-refused sync leaves the file untouched: writing offset 0 would
+		// erase a real earlier offset and mark a sync that never happened.
+		if (result.success && !result.unchanged) {
 			await db
 				.update(subtitles)
 				.set({
@@ -322,7 +325,8 @@ export class SubtitleSyncService {
 				subtitlePath: safeSubtitlePath,
 				outputPath,
 				splitPenalty,
-				noSplits
+				noSplits,
+				maxOffsetMs: options?.maxOffsetMs
 			});
 
 			if (!result.success) {
@@ -359,7 +363,9 @@ export class SubtitleSyncService {
 
 			return {
 				success: true,
-				offsetMs: result.offsetMs
+				offsetMs: result.offsetMs,
+				unchanged: result.unchanged,
+				framerateRatio: result.framerateRatio
 			};
 		} catch (error) {
 			const errorMsg = error instanceof Error ? error.message : String(error);

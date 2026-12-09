@@ -214,6 +214,51 @@ describe('SubtitleSyncService.getSubtitlePaths', () => {
 		);
 	});
 
+	it('keeps the stored offset when the engine leaves the subtitle unchanged', async () => {
+		notifierQueueUpdateMock.mockReset();
+		vi.mocked(syncSubtitles).mockReset();
+		vi.mocked(syncSubtitles).mockImplementation(async (options) => {
+			await writeFile(options.outputPath!, 'unchanged');
+			return {
+				success: true,
+				offsetMs: 0,
+				splitCount: 1,
+				score: 0,
+				alignmentTimeMs: 1,
+				unchanged: true,
+				framerateRatio: 1
+			};
+		});
+
+		const files = await testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, MOVIE_ID));
+		const movieFile = files[0];
+		const mediaDir = `${ROOT_PATH}/Test Movie (2024)`;
+		const subRelativePath = 'Test.Movie.2024.kept.en.srt';
+		await mkdir(mediaDir, { recursive: true });
+		await writeFile(`${mediaDir}/${movieFile.relativePath}`, 'video');
+		await writeFile(`${mediaDir}/${subRelativePath}`, '1\n00:00:00,000 --> 00:00:01,000\nHi\n');
+
+		await testDb.db.insert(subtitles).values({
+			id: 'sub-sync-unchanged',
+			movieId: MOVIE_ID,
+			movieFileId: movieFile.id,
+			relativePath: subRelativePath,
+			language: 'en',
+			format: 'srt',
+			syncOffset: -3500,
+			wasSynced: true
+		});
+
+		const result = await SubtitleSyncService.getInstance().syncSubtitle('sub-sync-unchanged');
+
+		expect(result.success).toBe(true);
+		expect(result.unchanged).toBe(true);
+		const row = (
+			await testDb.db.select().from(subtitles).where(eq(subtitles.id, 'sub-sync-unchanged'))
+		)[0];
+		// The file was left as it was, so the earlier real offset must survive.
+		expect(row.syncOffset).toBe(-3500);
+	});
 	it('rejects a subtitle symlink replaced with an out-of-root target', async () => {
 		vi.mocked(syncSubtitles).mockReset();
 		const files = await testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, MOVIE_ID));

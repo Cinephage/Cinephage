@@ -30,10 +30,11 @@
 	interface SyncSettings {
 		splitPenalty: number;
 		noSplits: boolean;
+		maxOffsetMs?: number;
 	}
 
 	type BulkSyncStatus = 'idle' | 'syncing' | 'done';
-	type SubtitleSyncState = 'pending' | 'syncing' | 'success' | 'error';
+	type SubtitleSyncState = 'pending' | 'syncing' | 'success' | 'unchanged' | 'error';
 
 	interface Props {
 		open: boolean;
@@ -55,6 +56,7 @@
 		subtitleId: string;
 		success: boolean;
 		offsetMs: number;
+		unchanged?: boolean;
 		error?: string;
 		index: number;
 		total: number;
@@ -73,11 +75,15 @@
 
 	let splitPenalty = $state(7);
 	let noSplits = $state(false);
+	let maxOffsetMinutes = $state(2);
 
 	// Bulk sync state
 	let bulkSyncStatus = $state<BulkSyncStatus>('idle');
 	let bulkSyncStates = new SvelteMap<string, SubtitleSyncState>();
-	let bulkSyncResults = new SvelteMap<string, { offsetMs: number; error?: string }>();
+	let bulkSyncResults = new SvelteMap<
+		string,
+		{ offsetMs: number; unchanged?: boolean; error?: string }
+	>();
 	let bulkSyncProgress = $state({ completed: 0, total: 0 });
 
 	// Group expansion state
@@ -134,8 +140,14 @@
 		return `${prefix}${rounded}s`;
 	}
 
+	function offsetLimitMs(): number | undefined {
+		const minutes = Number(maxOffsetMinutes);
+		if (!Number.isFinite(minutes) || minutes <= 0) return undefined;
+		return Math.round(minutes * 60_000);
+	}
+
 	function handleSync(subtitleId: string) {
-		onSync(subtitleId, { splitPenalty, noSplits });
+		onSync(subtitleId, { splitPenalty, noSplits, maxOffsetMs: offsetLimitMs() });
 	}
 
 	function handleBulkSync(onlyUnsynced: boolean) {
@@ -159,12 +171,16 @@
 
 		onBulkSync(
 			ids,
-			{ splitPenalty, noSplits },
+			{ splitPenalty, noSplits, maxOffsetMs: offsetLimitMs() },
 			(result: BulkSyncResult) => {
 				// Update individual subtitle state directly (SvelteMap is reactive)
-				bulkSyncStates.set(result.subtitleId, result.success ? 'success' : 'error');
+				bulkSyncStates.set(
+					result.subtitleId,
+					result.success ? (result.unchanged ? 'unchanged' : 'success') : 'error'
+				);
 				bulkSyncResults.set(result.subtitleId, {
 					offsetMs: result.offsetMs,
+					unchanged: result.unchanged,
 					error: result.error
 				});
 
@@ -194,7 +210,7 @@
 		for (const sub of subs) {
 			const state = getSubtitleSyncState(sub.id);
 			if (state === 'syncing') inProgress = true;
-			if (state === 'success' || (!state && sub.wasSynced)) synced++;
+			if (state === 'success' || state === 'unchanged' || (!state && sub.wasSynced)) synced++;
 		}
 
 		return { total: subs.length, synced, inProgress };
@@ -202,6 +218,9 @@
 
 	const bulkSyncSuccessCount = $derived(
 		[...bulkSyncStates.values()].filter((s) => s === 'success').length
+	);
+	const bulkSyncUnchangedCount = $derived(
+		[...bulkSyncStates.values()].filter((s) => s === 'unchanged').length
 	);
 	const bulkSyncErrorCount = $derived(
 		[...bulkSyncStates.values()].filter((s) => s === 'error').length
@@ -242,6 +261,23 @@
 					<Zap size={14} class="ml-auto text-warning" />
 				{/if}
 			</label>
+
+			<div>
+				<label for="max-offset" class="text-sm font-medium">Max offset (minutes)</label>
+				<input
+					id="max-offset"
+					type="number"
+					class="input-bordered input mt-1 w-28 input-sm"
+					min="1"
+					max="60"
+					step="1"
+					bind:value={maxOffsetMinutes}
+				/>
+				<p class="mt-1 text-xs text-base-content/60">
+					How far a video sync may move a subtitle. A larger true offset is left alone rather than
+					moved onto a wrong alignment.
+				</p>
+			</div>
 
 			<!-- Split penalty slider (hidden when noSplits is on) -->
 			{#if !noSplits}
@@ -305,6 +341,12 @@
 							{bulkSyncSuccessCount} synced
 						</span>
 					{/if}
+					{#if bulkSyncUnchangedCount > 0}
+						<span class="flex items-center gap-1 text-base-content/60">
+							<CheckCircle2 size={14} />
+							{bulkSyncUnchangedCount} already in sync
+						</span>
+					{/if}
 					{#if bulkSyncErrorCount > 0}
 						<span class="flex items-center gap-1 text-error">
 							<XCircle size={14} />
@@ -357,7 +399,12 @@
 								{#if subtitle.isHearingImpaired}
 									<span class="badge badge-soft badge-info">HI</span>
 								{/if}
-								{#if syncState === 'success' || (!syncState && subtitle.wasSynced)}
+								{#if syncState === 'unchanged'}
+									<span class="badge badge-ghost badge-soft">
+										<CheckCircle2 size={12} />
+										Already in sync
+									</span>
+								{:else if syncState === 'success' || (!syncState && subtitle.wasSynced)}
 									<span class="badge badge-soft badge-accent">
 										<CheckCircle2 size={12} />
 										Synced
@@ -473,7 +520,12 @@
 											{#if subtitle.isHearingImpaired}
 												<span class="badge badge-soft badge-sm badge-info">HI</span>
 											{/if}
-											{#if syncState === 'success' || (!syncState && subtitle.wasSynced)}
+											{#if syncState === 'unchanged'}
+												<span class="badge badge-ghost badge-soft badge-sm">
+													<CheckCircle2 size={10} />
+													Already in sync
+												</span>
+											{:else if syncState === 'success' || (!syncState && subtitle.wasSynced)}
 												<span class="badge badge-soft badge-sm badge-accent">
 													<CheckCircle2 size={10} />
 													Synced

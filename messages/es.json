@@ -5179,6 +5179,7 @@
 	"toast_library_movieDetail_subtitleSyncFailed": "Sincronización de subtítulo fallida",
 	"toast_library_movieDetail_subtitleSyncOffset": "Offset aplicado de {offset}ms",
 	"toast_library_movieDetail_subtitleSynced": "Subtítulo sincronizado",
+	"toast_library_movieDetail_subtitleAlreadyInSync": "El subtítulo ya está sincronizado",
 	"toast_library_movies_autoGrabbed": "Captura automática de \"{release}\" para \"{title}\"",
 	"toast_library_movies_deletedFilesCount": "Archivos eliminados de {count} películas",
 	"toast_library_movies_failedAutoGrab": "Error en captura automática para \"{title}\"",

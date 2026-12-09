@@ -98,6 +98,34 @@ describe('Subtitle Sync API', () => {
 		expect(data.error).toBe('Subtitle not found');
 	});
 
+	it('reports a guard-refused sync and forwards the offset cap', async () => {
+		syncSubtitleMock.mockResolvedValue({
+			success: true,
+			offsetMs: 0,
+			unchanged: true,
+			framerateRatio: 1
+		});
+
+		const { status, data } = await api.post<{
+			success: boolean;
+			offsetMs: number;
+			unchanged: boolean;
+			framerateRatio: number;
+		}>(POST, {
+			subtitleId: '9a3d9ab6-9bd5-4c40-b8a5-9e035fbaeb49',
+			referenceType: 'video',
+			maxOffsetMs: 90000
+		});
+
+		expect(status).toBe(200);
+		expect(syncSubtitleMock).toHaveBeenCalledWith(
+			'9a3d9ab6-9bd5-4c40-b8a5-9e035fbaeb49',
+			expect.objectContaining({ maxOffsetMs: 90000 })
+		);
+		expect(data.unchanged).toBe(true);
+		expect(data.framerateRatio).toBe(1);
+	});
+
 	it('reports alass availability', async () => {
 		isAvailableMock.mockResolvedValue(true);
 

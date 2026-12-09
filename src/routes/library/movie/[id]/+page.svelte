@@ -803,7 +803,7 @@
 
 	async function handleSubtitleResync(
 		subtitleId: string,
-		settings?: { splitPenalty?: number; noSplits?: boolean }
+		settings?: { splitPenalty?: number; noSplits?: boolean; maxOffsetMs?: number }
 	): Promise<void> {
 		syncingSubtitleId = subtitleId;
 		subtitleSyncError = null;
@@ -811,11 +811,19 @@
 		try {
 			const result = await syncSubtitle(subtitleId, {
 				...(settings?.splitPenalty !== undefined && { splitPenalty: settings.splitPenalty }),
-				...(settings?.noSplits !== undefined && { noSplits: settings.noSplits })
+				...(settings?.noSplits !== undefined && { noSplits: settings.noSplits }),
+				...(settings?.maxOffsetMs !== undefined && { maxOffsetMs: settings.maxOffsetMs })
 			});
 
 			if (!result.success) {
 				throw new Error(result.error || m.toast_library_movieDetail_subtitleSyncFailed());
+			}
+
+			if (result.unchanged) {
+				// The engine kept the file's timing: do not overwrite the stored
+				// offset with a 0 that no sync produced.
+				toasts.info(m.toast_library_movieDetail_subtitleAlreadyInSync());
+				return;
 			}
 
 			movie.subtitles = (movie.subtitles ?? []).map((subtitle) =>
