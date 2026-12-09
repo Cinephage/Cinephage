@@ -57,6 +57,20 @@ export async function findIdentityForUser(
 	return row?.subject ?? null;
 }
 
+/**
+ * The local account with this email, compared case-insensitively. Only for a
+ * provider that opted in to linking by a verified address (see oidcSignIn.ts):
+ * the default match is by subject alone.
+ */
+export async function findUserIdByEmail(email: string): Promise<string | null> {
+	const [hit] = await db
+		.select({ id: user.id })
+		.from(user)
+		.where(eq(sql`lower(${user.email})`, email.toLowerCase()))
+		.limit(1);
+	return hit?.id ?? null;
+}
+
 async function isUsernameTaken(username: string): Promise<boolean> {
 	const [hit] = await db
 		.select({ id: user.id })

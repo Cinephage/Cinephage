@@ -5526,6 +5526,8 @@
 	"users_ssoSetByEnv": "Festgelegt durch {name}",
 	"users_ssoNewUsersLabel": "Konten für neue Benutzer anlegen",
 	"users_ssoNewUsersHint": "Wenn aktiviert, erhält jede Person, die der Anbieter zulässt, bei der ersten Anmeldung ein Cinephage-Konto. Wenn deaktiviert, können nur bereits verknüpfte Konten Single Sign-on nutzen.",
+	"users_ssoLinkByEmailLabel": "Bestehende Konten über verifizierte E-Mail verknüpfen",
+	"users_ssoLinkByEmailHint": "Wenn aktiviert, meldet die erste Single-Sign-on-Anmeldung einer Person, deren E-Mail der Anbieter als verifiziert markiert, sie beim Cinephage-Konto mit dieser E-Mail an und verknüpft es. Nur aktivieren, wenn du jeder Adresse vertraust, die dein Anbieter bestätigt: Es kann sich bei jedem passenden Konto anmelden, auch bei Administratoren.",
 	"users_ssoRolesTitle": "Rollen aus Gruppen",
 	"users_ssoRolesHint": "Mitglieder einer Admin-Gruppe werden Administratoren. Sobald du eine Benutzer-Gruppe hinzufügst, wird abgewiesen, wer in keiner der aufgeführten Gruppen ist. Ohne Benutzer-Gruppen melden sich alle anderen als Benutzer an.",
 	"users_ssoGroupsClaimLabel": "Gruppen-Claim",

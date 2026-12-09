@@ -5675,6 +5675,8 @@
 	"users_ssoSetByEnv": "Set by {name}",
 	"users_ssoNewUsersLabel": "Create accounts for new users",
 	"users_ssoNewUsersHint": "When on, anyone the provider lets in gets a Cinephage account the first time they sign in. When off, only accounts already linked to single sign-on can use it.",
+	"users_ssoLinkByEmailLabel": "Link existing accounts by verified email",
+	"users_ssoLinkByEmailHint": "When on, the first single sign-on from someone the provider marks as having a verified email signs into the Cinephage account with that email and links it. Only turn this on if you trust every address your provider vouches for: it can sign into any matching account, admins included.",
 	"users_ssoRolesTitle": "Roles from groups",
 	"users_ssoRolesHint": "Members of an Admin group become admins. If you add any User group, people in none of the listed groups are refused. With no User groups, everyone else signs in as a user.",
 	"users_ssoGroupsClaimLabel": "Groups claim",

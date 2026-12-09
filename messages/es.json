@@ -5526,6 +5526,8 @@
 	"users_ssoSetByEnv": "Definido por {name}",
 	"users_ssoNewUsersLabel": "Crear cuentas para usuarios nuevos",
 	"users_ssoNewUsersHint": "Si está activado, cualquier persona que el proveedor deje pasar recibe una cuenta de Cinephage la primera vez que inicia sesión. Si está desactivado, solo las cuentas ya vinculadas pueden usarlo.",
+	"users_ssoLinkByEmailLabel": "Vincular cuentas existentes por correo verificado",
+	"users_ssoLinkByEmailHint": "Si está activado, el primer inicio de sesión único de alguien cuyo correo el proveedor marca como verificado entra en la cuenta de Cinephage con ese correo y la vincula. Actívalo solo si confías en todas las direcciones que tu proveedor garantiza: puede entrar en cualquier cuenta coincidente, incluidas las de administrador.",
 	"users_ssoRolesTitle": "Roles a partir de grupos",
 	"users_ssoRolesHint": "Los miembros de un grupo Administrador pasan a ser administradores. Si añades algún grupo Usuario, se rechaza a quien no esté en ninguno de los grupos de la lista. Sin grupos Usuario, todos los demás inician sesión como usuarios.",
 	"users_ssoGroupsClaimLabel": "Claim de grupos",

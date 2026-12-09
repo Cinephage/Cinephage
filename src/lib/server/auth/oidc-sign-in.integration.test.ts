@@ -204,6 +204,7 @@ async function configure(overrides: Partial<Parameters<typeof saveOidcConfig>[0]
 		clientSecret: CLIENT_SECRET,
 		buttonLabel: 'Test IdP',
 		newUserSignIn: false,
+		linkByVerifiedEmail: false,
 		groupsClaim: 'groups',
 		roleMappings: [
 			{ group: 'admin', role: 'admin' },
@@ -445,6 +446,70 @@ describe('Sign in with OpenID Connect (real Better Auth instance)', () => {
 		});
 		expect(unlinked.status).toBe(200);
 		expect(oidcAccounts(userRow('admin')!.id)).toHaveLength(0);
+	});
+
+	it('links an existing account by verified email only when the admin opts in', async () => {
+		const now = new Date().toISOString();
+		const insertLocal = (id: string, username: string, email: string) =>
+			db
+				.insert(user)
+				.values({
+					id,
+					name: username,
+					username,
+					email,
+					role: 'user',
+					createdAt: now,
+					updatedAt: now
+				})
+				.run();
+		insertLocal('carol-id', 'carol', 'Carol@Example.com');
+		insertLocal('dave-id', 'dave', 'dave@plex.users.local');
+
+		const CAROL: Profile = {
+			sub: 'carol-sub',
+			preferred_username: 'carolsso',
+			email: 'carol@example.com',
+			email_verified: true,
+			groups: ['cinner']
+		};
+
+		// Off by default: the email is never used to match.
+		await configure();
+		expect((await ssoRoundTrip(CAROL)).location).toBe('/login?oidc_error=IDENTITY_NOT_LINKED');
+		expect(oidcAccounts('carol-id')).toHaveLength(0);
+
+		await configure({ linkByVerifiedEmail: true });
+
+		// An unverified address is not trusted.
+		const unverified = await ssoRoundTrip({ ...CAROL, email_verified: false });
+		expect(unverified.location).toBe('/login?oidc_error=IDENTITY_NOT_LINKED');
+
+		// A placeholder address can't be claimed, even "verified".
+		const placeholder = await ssoRoundTrip({
+			sub: 'dave-impostor',
+			preferred_username: 'daveimp',
+			email: 'dave@plex.users.local',
+			email_verified: true,
+			groups: ['cinner']
+		});
+		expect(placeholder.location).toBe('/login?oidc_error=IDENTITY_NOT_LINKED');
+		expect(oidcAccounts('dave-id')).toHaveLength(0);
+
+		// Verified, case-insensitive match: signs in as carol and links her.
+		const before = db.select().from(user).all().length;
+		const linked = await ssoRoundTrip(CAROL);
+		expect(linked.location).toBe('/');
+		expect(hasSessionCookie(linked.jar)).toBe(true);
+		expect(oidcAccounts('carol-id')).toMatchObject([{ accountId: 'carol-sub' }]);
+		expect(db.select().from(user).all().length).toBe(before);
+
+		// A second provider identity can't take over an account that is already linked.
+		const other = await ssoRoundTrip({ ...CAROL, sub: 'carol-other-sub' });
+		expect(other.location).toBe('/login?oidc_error=IDENTITY_NOT_LINKED');
+		expect(oidcAccounts('carol-id')).toMatchObject([{ accountId: 'carol-sub' }]);
+
+		await configure({ newUserSignIn: true });
 	});
 
 	it('keeps public sign-up closed (the provisioning bypass does not leak)', async () => {
