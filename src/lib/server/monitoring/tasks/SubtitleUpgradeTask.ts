@@ -20,7 +20,11 @@ import { getSubtitleSearchService } from '#lib/server/subtitles/services/Subtitl
 import { getSubtitleDownloadService } from '#lib/server/subtitles/services/SubtitleDownloadService.js';
 import { getSubtitleProviderManager } from '#lib/server/subtitles/services/SubtitleProviderManager.js';
 import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
-import { selectCandidates } from '#lib/server/subtitles/acquisition.js';
+import {
+	downloadFirstAvailable,
+	logFallback,
+	selectCandidates
+} from '#lib/server/subtitles/acquisition.js';
 import { matchesRequirement } from '#lib/server/subtitles/requirement-matcher.js';
 import {
 	filterSearchEligible,
@@ -362,20 +366,25 @@ async function searchMovieSubtitleUpgrades(
 
 						// Tuple-valid candidates only, then require a real improvement.
 						const candidates = selectCandidates(results.results, requirement, 0);
-						const betterMatch = candidates.find(
+						const betterMatches = candidates.filter(
 							(candidate) => candidate.matchScore > currentScore + MIN_SCORE_IMPROVEMENT
 						);
 
-						if (betterMatch) {
+						if (betterMatches.length > 0) {
 							try {
 								oldScore = currentScore;
-								newScore = betterMatch.matchScore;
 								// Target the same movie file the existing subtitle is linked to
 								// so the service replaces that row (and records it as an upgrade)
 								// instead of inserting a second row for an ambiguous multi-file movie.
-								await downloadService.downloadForMovie(movie.id, betterMatch, {
-									movieFileId: existingSub.movieFileId ?? undefined
-								});
+								const { candidate: betterMatch, failures } = await downloadFirstAvailable(
+									betterMatches,
+									(candidate) =>
+										downloadService.downloadForMovie(movie.id, candidate, {
+											movieFileId: existingSub.movieFileId ?? undefined
+										})
+								);
+								logFallback({ movieId: movie.id, language: requirement.tag }, failures);
+								newScore = betterMatch.matchScore;
 								upgraded++;
 								movieUpgraded++;
 								await resetSearchFailure('movie', movie.id, requirementKey(requirement));
@@ -607,15 +616,19 @@ async function searchEpisodeSubtitleUpgrades(
 
 						// Tuple-valid candidates only, then require a real improvement.
 						const candidates = selectCandidates(results.results, requirement, 0);
-						const betterMatch = candidates.find(
+						const betterMatches = candidates.filter(
 							(candidate) => candidate.matchScore > currentScore + MIN_SCORE_IMPROVEMENT
 						);
 
-						if (betterMatch) {
+						if (betterMatches.length > 0) {
 							try {
 								oldScore = currentScore;
+								const { candidate: betterMatch, failures } = await downloadFirstAvailable(
+									betterMatches,
+									(candidate) => downloadService.downloadForEpisode(episode.id, candidate)
+								);
+								logFallback({ episodeId: episode.id, language: requirement.tag }, failures);
 								newScore = betterMatch.matchScore;
-								await downloadService.downloadForEpisode(episode.id, betterMatch);
 								upgraded++;
 								episodeUpgraded++;
 								await resetSearchFailure('episode', episode.id, requirementKey(requirement));

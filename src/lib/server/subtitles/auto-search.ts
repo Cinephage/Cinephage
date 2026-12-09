@@ -16,7 +16,13 @@
 import { getSubtitleSearchService } from './services/SubtitleSearchService.js';
 import { getSubtitleDownloadService } from './services/SubtitleDownloadService.js';
 import { LanguageProfileService } from './services/LanguageProfileService.js';
-import { selectBestCandidate, type CandidateRejectionReason } from './acquisition.js';
+import {
+	downloadFirstAvailable,
+	logFallback,
+	selectBestCandidate,
+	selectCandidates,
+	type CandidateRejectionReason
+} from './acquisition.js';
 import {
 	extractMissingFromEmbeddedTracks,
 	type EmbeddedAcquisition
@@ -384,12 +390,19 @@ async function acquireRequirements(
 			continue;
 		}
 
-		const best = selection.best;
 		try {
-			const result =
-				ownerType === 'movie'
-					? await downloadService.downloadForMovie(ownerId, best)
-					: await downloadService.downloadForEpisode(ownerId, best);
+			const {
+				candidate: best,
+				result,
+				failures
+			} = await downloadFirstAvailable(
+				selectCandidates(results, requirement, minScore),
+				(candidate) =>
+					ownerType === 'movie'
+						? downloadService.downloadForMovie(ownerId, candidate)
+						: downloadService.downloadForEpisode(ownerId, candidate)
+			);
+			logFallback({ ownerType, ownerId, language: requirement.tag }, failures);
 
 			downloaded++;
 			if (!firstDownload) firstDownload = result;

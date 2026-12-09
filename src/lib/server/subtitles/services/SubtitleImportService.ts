@@ -13,8 +13,13 @@ import { getSubtitleSearchService } from './SubtitleSearchService.js';
 import { getSubtitleDownloadService } from './SubtitleDownloadService.js';
 import { LanguageProfileService } from './LanguageProfileService.js';
 import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
-import { selectBestCandidate } from '../acquisition.js';
 import { extractMissingFromEmbeddedTracks } from '#lib/server/subtitles/embedded/acquire.js';
+import {
+	downloadFirstAvailable,
+	logFallback,
+	selectBestCandidate,
+	selectCandidates
+} from '../acquisition.js';
 import {
 	filterSearchEligible,
 	recordSearchFailure,
@@ -250,20 +255,24 @@ async function searchForMovie(
 
 		if (bestMatch) {
 			try {
-				await downloadService.downloadForMovie(movieId, bestMatch);
+				const { candidate: picked, failures } = await downloadFirstAvailable(
+					selectCandidates(searchResults.results, requirement, minScore),
+					(candidate) => downloadService.downloadForMovie(movieId, candidate)
+				);
+				logFallback({ movieId, language: requirement.tag }, failures);
 				result.downloaded++;
 				await resetSearchFailure('movie', movieId, requirementKey(requirement));
 
 				// History is owned by SubtitleDownloadService (single write).
-				const normalizedLanguage = normalizeLanguageCode(bestMatch.language);
+				const normalizedLanguage = normalizeLanguageCode(picked.language);
 
 				logger.info(
 					{
 						movieId,
 						title: movie.title,
 						language: normalizedLanguage,
-						provider: bestMatch.providerName,
-						score: bestMatch.matchScore
+						provider: picked.providerName,
+						score: picked.matchScore
 					},
 					'[SubtitleImportService] Downloaded subtitle for movie'
 				);
@@ -463,12 +472,16 @@ async function searchForEpisode(
 
 		if (bestMatch) {
 			try {
-				await downloadService.downloadForEpisode(episodeId, bestMatch);
+				const { candidate: picked, failures } = await downloadFirstAvailable(
+					selectCandidates(searchResults.results, requirement, minScore),
+					(candidate) => downloadService.downloadForEpisode(episodeId, candidate)
+				);
+				logFallback({ episodeId, language: requirement.tag }, failures);
 				result.downloaded++;
 				await resetSearchFailure('episode', episodeId, requirementKey(requirement));
 
 				// History is owned by SubtitleDownloadService (single write).
-				const normalizedLanguage = normalizeLanguageCode(bestMatch.language);
+				const normalizedLanguage = normalizeLanguageCode(picked.language);
 
 				logger.info(
 					{
@@ -477,8 +490,8 @@ async function searchForEpisode(
 						season: episode.seasonNumber,
 						episode: episode.episodeNumber,
 						language: normalizedLanguage,
-						provider: bestMatch.providerName,
-						score: bestMatch.matchScore
+						provider: picked.providerName,
+						score: picked.matchScore
 					},
 					'[SubtitleImportService] Downloaded subtitle for episode'
 				);

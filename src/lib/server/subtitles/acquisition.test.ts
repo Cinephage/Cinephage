@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { selectBestCandidate, selectCandidates, type SearchResultLike } from './acquisition';
+import {
+	CandidateDownloadError,
+	downloadFirstAvailable,
+	MAX_DOWNLOAD_ATTEMPTS,
+	selectBestCandidate,
+	selectCandidates,
+	type SearchResultLike
+} from './acquisition';
 
 function result(overrides: Partial<SearchResultLike> = {}): SearchResultLike {
 	return {
@@ -115,5 +122,51 @@ describe('selectBestCandidate', () => {
 		expect(
 			selectBestCandidate([result({ isHearingImpaired: true })], requireHi, 70).best
 		).toBeDefined();
+	});
+});
+
+describe('downloadFirstAvailable', () => {
+	it('downloads the best candidate when it works', async () => {
+		const tried: number[] = [];
+		const outcome = await downloadFirstAvailable([1, 2, 3], async (n) => {
+			tried.push(n);
+			return `file ${n}`;
+		});
+
+		expect(tried).toEqual([1]);
+		expect(outcome).toEqual({ candidate: 1, result: 'file 1', failures: [] });
+	});
+
+	it('falls through to the next candidate when a download fails', async () => {
+		const outcome = await downloadFirstAvailable([1, 2, 3], async (n) => {
+			if (n === 1) throw new Error('Subtitle zip archive has no entry for S04E02');
+			return `file ${n}`;
+		});
+
+		expect(outcome.candidate).toBe(2);
+		expect(outcome.result).toBe('file 2');
+		expect(outcome.failures).toEqual([
+			{ candidate: 1, error: 'Subtitle zip archive has no entry for S04E02' }
+		]);
+	});
+
+	it('stops after the attempt cap and reports every failure', async () => {
+		const tried: number[] = [];
+		const attempt = downloadFirstAvailable([1, 2, 3, 4, 5], async (n) => {
+			tried.push(n);
+			throw new Error(`broken ${n}`);
+		});
+
+		await expect(attempt).rejects.toBeInstanceOf(CandidateDownloadError);
+		await expect(attempt).rejects.toThrow('broken 1 (and 2 more candidates failed)');
+		expect(tried).toEqual([1, 2, 3].slice(0, MAX_DOWNLOAD_ATTEMPTS));
+	});
+
+	it('keeps the original message when only one candidate was tried', async () => {
+		await expect(
+			downloadFirstAvailable([1], async () => {
+				throw new Error('No subtitle file found in zip archive');
+			})
+		).rejects.toThrow(/^No subtitle file found in zip archive$/);
 	});
 });
