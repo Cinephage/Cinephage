@@ -17,7 +17,12 @@ import { getSubtitleSearchService } from '#lib/server/subtitles/services/Subtitl
 import { getSubtitleDownloadService } from '#lib/server/subtitles/services/SubtitleDownloadService.js';
 import { getSubtitleProviderManager } from '#lib/server/subtitles/services/SubtitleProviderManager.js';
 import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
-import { selectBestCandidate } from '#lib/server/subtitles/acquisition.js';
+import {
+	downloadFirstAvailable,
+	logFallback,
+	selectBestCandidate,
+	selectCandidates
+} from '#lib/server/subtitles/acquisition.js';
 import { extractMissingFromEmbeddedTracks } from '#lib/server/subtitles/embedded/acquire.js';
 import {
 	filterSearchEligible,
@@ -367,9 +372,12 @@ async function searchMissingMovieSubtitles(
 							continue;
 						}
 
-						const bestMatch = selection.best;
 						try {
-							await downloadService.downloadForMovie(movie.id, bestMatch);
+							const { candidate: bestMatch, failures } = await downloadFirstAvailable(
+								selectCandidates(results.results, requirement, minScore),
+								(candidate) => downloadService.downloadForMovie(movie.id, candidate)
+							);
+							logFallback({ movieId: movie.id, language: requirement.tag }, failures);
 							downloaded++;
 							movieDownloaded++;
 
@@ -639,9 +647,12 @@ async function searchMissingEpisodeSubtitles(
 									continue;
 								}
 
-								const bestMatch = selection.best;
 								try {
-									await downloadService.downloadForEpisode(episodeId, bestMatch);
+									const { candidate: bestMatch, failures } = await downloadFirstAvailable(
+										selectCandidates(results.results, requirement, minScore),
+										(candidate) => downloadService.downloadForEpisode(episodeId, candidate)
+									);
+									logFallback({ episodeId, language: requirement.tag }, failures);
 									downloaded++;
 									episodeDownloaded++;
 

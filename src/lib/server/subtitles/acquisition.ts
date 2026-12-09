@@ -21,6 +21,7 @@
 
 import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
 import { DEFAULT_MINIMUM_SCORE } from '#lib/shared/language-profile.js';
+import { createChildLogger } from '#lib/logging/index.js';
 import { matchesRequirement, type SubtitleLike } from './requirement-matcher.js';
 
 /** Minimal search-result shape needed for candidate selection. */
@@ -110,4 +111,78 @@ export function selectBestCandidate<T extends SearchResultLike>(
 
 	// When an acceptable candidate exists the rejection detail is irrelevant.
 	return best ? { best } : bestRejected ? { bestRejected } : {};
+}
+
+/**
+ * Most candidates one requirement may download before giving up. A refused
+ * archive (season pack without the episode) or a broken file says nothing
+ * about the next candidate, but each attempt costs a provider download.
+ */
+export const MAX_DOWNLOAD_ATTEMPTS = 3;
+
+/** A candidate whose download failed, with the reason. */
+export interface FailedDownload<T> {
+	candidate: T;
+	error: string;
+}
+
+/** Thrown when every attempted candidate failed; `failures` lists them in order. */
+export class CandidateDownloadError<T> extends Error {
+	constructor(readonly failures: FailedDownload<T>[]) {
+		const [first] = failures;
+		super(
+			failures.length > 1
+				? `${first.error} (and ${failures.length - 1} more candidate${failures.length > 2 ? 's' : ''} failed)`
+				: (first?.error ?? 'No candidate to download')
+		);
+		this.name = 'CandidateDownloadError';
+	}
+}
+
+/**
+ * Download the first candidate that works, in the given (best-first) order.
+ *
+ * A failed download falls through to the next candidate, up to
+ * `maxAttempts`, so a season pack refused for lacking the episode no longer
+ * leaves the episode without a subtitle when another result would do.
+ *
+ * @returns the candidate that was downloaded, its result, and the candidates
+ *          that failed before it.
+ * @throws CandidateDownloadError when no attempted candidate could be downloaded.
+ */
+export async function downloadFirstAvailable<T, R>(
+	candidates: readonly T[],
+	download: (candidate: T) => Promise<R>,
+	maxAttempts: number = MAX_DOWNLOAD_ATTEMPTS
+): Promise<{ candidate: T; result: R; failures: FailedDownload<T>[] }> {
+	const failures: FailedDownload<T>[] = [];
+	for (const candidate of candidates.slice(0, Math.max(1, maxAttempts))) {
+		try {
+			return { candidate, result: await download(candidate), failures };
+		} catch (error) {
+			failures.push({ candidate, error: error instanceof Error ? error.message : String(error) });
+		}
+	}
+	throw new CandidateDownloadError(failures);
+}
+
+const fallbackLogger = createChildLogger({ logDomain: 'subtitles' as const });
+
+/** Log the candidates that failed before the one that was downloaded. */
+export function logFallback(
+	context: Record<string, unknown>,
+	failures: readonly FailedDownload<SearchResultLike & { providerName?: string }>[]
+): void {
+	if (failures.length === 0) return;
+	fallbackLogger.info(
+		{
+			...context,
+			failed: failures.map(({ candidate, error }) => ({
+				provider: candidate.providerName,
+				score: candidate.matchScore,
+				error
+			}))
+		},
+		'Downloaded a lower-ranked subtitle candidate after the better ones failed'
+	);
 }
