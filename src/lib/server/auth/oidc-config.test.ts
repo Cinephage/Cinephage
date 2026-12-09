@@ -9,6 +9,7 @@ import { hasAdminWithLocalPassword } from './local-login.js';
 import {
 	OidcSettingsError,
 	getOidcPublicConfig,
+	oidcPolicyUpdateSchema,
 	saveOidcConfig,
 	type OidcConfigUpdate
 } from './oidc-config.js';
@@ -112,6 +113,18 @@ describe('saveOidcConfig', () => {
 	it('enables single sign-on once an issuer and client id are set', async () => {
 		await saveOidcConfig({ ...base, enabled: true });
 		expect((await getOidcPublicConfig()).enabled).toBe(true);
+	});
+
+	it('keeps the link-by-email opt-in when a save omits the field', async () => {
+		await saveOidcConfig({ ...base, linkByVerifiedEmail: true });
+		expect((await getOidcPublicConfig()).linkByVerifiedEmail).toBe(true);
+
+		// A body built without the field (an older client, a script) must not
+		// reset it: the update schema leaves it undefined, not false.
+		const update = oidcPolicyUpdateSchema.parse(base);
+		expect(update.linkByVerifiedEmail).toBeUndefined();
+		await saveOidcConfig(update);
+		expect((await getOidcPublicConfig()).linkByVerifiedEmail).toBe(true);
 	});
 
 	it('refuses to hide the password form when the only admin has no password', async () => {

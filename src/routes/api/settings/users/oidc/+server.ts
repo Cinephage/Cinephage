@@ -22,7 +22,7 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import {
 	getOidcPublicConfig,
 	getOidcSettingsView,
-	oidcPolicySchema,
+	oidcPolicyUpdateSchema,
 	OidcSettingsError,
 	saveOidcConfig,
 	type OidcSettingsErrorCode
@@ -61,7 +61,7 @@ const issuerSchema = z
 		}
 	}, 'Issuer URL must be an http(s) URL');
 
-const updateSchema = oidcPolicySchema.extend({
+const updateSchema = oidcPolicyUpdateSchema.extend({
 	issuerUrl: issuerSchema.optional(),
 	clientId: z.string().trim().max(512).optional(),
 	clientSecret: z.string().max(4096).optional(),

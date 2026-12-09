@@ -72,6 +72,15 @@ export const OIDC_ENV_FIELDS = {
 	clientSecret: 'OIDC_CLIENT_SECRET',
 	buttonLabel: 'OIDC_BUTTON_LABEL'
 } as const;
+/**
+ * The settings form's update body: `linkByVerifiedEmail` is optional so a
+ * PUT that omits it keeps the stored value. The `oidcPolicySchema`
+ * default stays for reading rows saved before the field existed.
+ */
+export const oidcPolicyUpdateSchema = oidcPolicySchema.extend({
+	linkByVerifiedEmail: z.boolean().optional()
+});
+
 export type OidcEnvField = keyof typeof OIDC_ENV_FIELDS;
 
 const DEFAULT_STORED: StoredConfig = {
