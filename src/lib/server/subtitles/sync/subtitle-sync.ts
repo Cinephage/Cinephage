@@ -40,7 +40,13 @@ import { prepareTimeSpans, type PreparedSpans } from './prepare.js';
 import { standardScoring, denormalizeSplitPenalty } from './scoring.js';
 import { alignWithSplits } from './align-split.js';
 import { getOffsetBounds } from './align-nosplit.js';
-import { applyTransform, findBestTransform } from './transform-search.js';
+import {
+	applyTransform,
+	BASELINE_MIN_GAIN,
+	findBestTransform,
+	scoreTransform,
+	type TransformSearchResult
+} from './transform-search.js';
 import { extractSpeechSegments, mergeCloseSegments } from './vad.js';
 import { findEmbeddedReference } from './embedded-tracks.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -194,6 +200,14 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 			};
 		}
 
+		// A synced subtitle of the same video, used only to propose a transform
+		// that the audio must then confirm (see alignConstant). An embedded track
+		// is already a subtitle reference, so it needs no hint.
+		const hintSpans =
+			referenceSource === 'audio' && options.hintSubtitlePath
+				? parseSubtitleToSpans(decodeSubtitleText(await readFile(options.hintSubtitlePath)).text)
+				: undefined;
+
 		// Step 4: Preprocess spans
 		const prepRef = prepareTimeSpans(rawRefSpans);
 		const prepIn = prepareTimeSpans(rawInSpans);
@@ -234,7 +248,8 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 				subtitleFormat,
 				prepRef.spans,
 				rawInSpans,
-				maxAbsOffset
+				maxAbsOffset,
+				hintSpans
 			);
 		} else if (referenceSource === 'embedded') {
 			aligned =
@@ -310,12 +325,16 @@ function alignConstant(
 	subtitleFormat: SubtitleFormat,
 	refSpans: TimeSpan[],
 	rawInSpans: TimeSpan[],
-	maxAbsOffset: number | undefined
+	maxAbsOffset: number | undefined,
+	hintSpans?: TimeSpan[]
 ): AlignedSubtitle {
-	const transform = findBestTransform(refSpans, rawInSpans, {
+	let transform = findBestTransform(refSpans, rawInSpans, {
 		scoreFn: standardScoring,
 		maxAbsOffset
 	});
+	if (!transform.applied && hintSpans && hintSpans.length > 0) {
+		transform = confirmHintTransform(refSpans, rawInSpans, hintSpans, transform, maxAbsOffset);
+	}
 
 	logger.info(
 		`Constant alignment complete: ratio=${transform.ratio.toFixed(5)}, offset=${transform.delta}ms, ` +
@@ -335,6 +354,47 @@ function alignConstant(
 			framerateRatio: transform.ratio,
 			unchanged: !transform.applied
 		}
+	};
+}
+
+/**
+ * The audio alignment was inconclusive: align the subtitle to a sibling
+ * subtitle of the same video that was synced against it (cue to cue, a far
+ * crisper match than voice activity), then keep that transform only when the
+ * audio confirms it, scoring clearly above the subtitle as it is. A sibling
+ * that was itself synced wrongly then cannot drag this subtitle along.
+ */
+function confirmHintTransform(
+	refSpans: TimeSpan[],
+	rawInSpans: TimeSpan[],
+	hintSpans: TimeSpan[],
+	audio: TransformSearchResult,
+	maxAbsOffset: TimeDelta | undefined
+): TransformSearchResult {
+	const hint = findBestTransform(prepareTimeSpans(hintSpans).spans, rawInSpans, {
+		scoreFn: standardScoring,
+		maxAbsOffset
+	});
+	if (!hint.applied) {
+		logger.info('Sibling-subtitle alignment inconclusive; subtitle left as it is');
+		return audio;
+	}
+
+	const audioScore = scoreTransform(refSpans, rawInSpans, hint, standardScoring);
+	const confirmed = audioScore > audio.baselineScore * (1 + BASELINE_MIN_GAIN);
+	logger.info(
+		`Sibling-subtitle alignment: ratio=${hint.ratio.toFixed(5)}, offset=${hint.delta}ms, ` +
+			`audioScore=${audioScore.toFixed(4)}, baseline=${audio.baselineScore.toFixed(4)}, ` +
+			`confirmed=${confirmed}`
+	);
+	if (!confirmed) return audio;
+
+	return {
+		...audio,
+		ratio: hint.ratio,
+		delta: hint.delta,
+		score: audioScore,
+		applied: true
 	};
 }
 

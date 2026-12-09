@@ -266,6 +266,90 @@ describe('SubtitleSyncService.getSubtitlePaths', () => {
 		// The file was left as it was, so the earlier real offset must survive.
 		expect(row.syncOffset).toBe(-3500);
 	});
+
+	async function seedSiblingPair(prefix: string, siblingSynced: boolean): Promise<void> {
+		const files = await testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, MOVIE_ID));
+		const movieFile = files[0];
+		const mediaDir = `${ROOT_PATH}/Test Movie (2024)`;
+		await mkdir(mediaDir, { recursive: true });
+		await writeFile(`${mediaDir}/${movieFile.relativePath}`, 'video');
+		const cue = '1\n00:00:00,000 --> 00:00:01,000\nHi\n';
+		await writeFile(`${mediaDir}/${prefix}.fr.srt`, cue);
+		await writeFile(`${mediaDir}/${prefix}.en.srt`, cue);
+		await testDb.db.insert(subtitles).values([
+			{
+				id: `${prefix}-fr`,
+				movieId: MOVIE_ID,
+				movieFileId: movieFile.id,
+				relativePath: `${prefix}.fr.srt`,
+				language: 'fr',
+				format: 'srt',
+				syncOffset: siblingSynced ? -109_761 : 0,
+				wasSynced: siblingSynced
+			},
+			{
+				id: `${prefix}-en`,
+				movieId: MOVIE_ID,
+				movieFileId: movieFile.id,
+				relativePath: `${prefix}.en.srt`,
+				language: 'en',
+				format: 'srt'
+			}
+		]);
+	}
+
+	it('passes a synced sibling subtitle of the same video to the engine as a hint', async () => {
+		vi.mocked(syncSubtitles).mockReset();
+		vi.mocked(syncSubtitles).mockImplementation(async (options) => {
+			await writeFile(options.outputPath!, 'out');
+			return {
+				success: true,
+				offsetMs: -109_900,
+				splitCount: 1,
+				score: 1,
+				alignmentTimeMs: 1,
+				unchanged: false,
+				framerateRatio: 0.95904
+			};
+		});
+		await seedSiblingPair('Sibling.Synced', true);
+
+		const result = await SubtitleSyncService.getInstance().syncSubtitle('Sibling.Synced-en');
+
+		expect(result.success).toBe(true);
+		expect(vi.mocked(syncSubtitles)).toHaveBeenCalledTimes(1);
+		const [options] = vi.mocked(syncSubtitles).mock.calls[0];
+		expect(options.referenceType).toBe('video');
+		expect(options.hintSubtitlePath).toMatch(/Sibling.Synced.fr.srt$/);
+		const row = (
+			await testDb.db.select().from(subtitles).where(eq(subtitles.id, 'Sibling.Synced-en'))
+		)[0];
+		expect(row.syncOffset).toBe(-109_900);
+		expect(row.wasSynced).toBeTruthy();
+	});
+
+	it('does not use a sibling subtitle that was never synced against the video', async () => {
+		vi.mocked(syncSubtitles).mockReset();
+		vi.mocked(syncSubtitles).mockImplementation(async (options) => {
+			await writeFile(options.outputPath!, 'out');
+			return {
+				success: true,
+				offsetMs: 0,
+				splitCount: 1,
+				score: 1,
+				alignmentTimeMs: 1,
+				unchanged: true,
+				framerateRatio: 1
+			};
+		});
+		await seedSiblingPair('Sibling.Unsynced', false);
+
+		const result = await SubtitleSyncService.getInstance().syncSubtitle('Sibling.Unsynced-en');
+
+		expect(result.unchanged).toBe(true);
+		expect(vi.mocked(syncSubtitles)).toHaveBeenCalledTimes(1);
+		expect(vi.mocked(syncSubtitles).mock.calls[0][0].hintSubtitlePath).toBeUndefined();
+	});
 	it('rejects a subtitle symlink replaced with an out-of-root target', async () => {
 		vi.mocked(syncSubtitles).mockReset();
 		const files = await testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, MOVIE_ID));
