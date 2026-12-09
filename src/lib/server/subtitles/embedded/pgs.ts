@@ -275,16 +275,21 @@ function render(
 
 /**
  * The bitmap as a binary PGM (P5) image, black glyphs on white with a
- * margin: the layout Tesseract reads best.
+ * margin: the layout Tesseract reads best. `scale` enlarges small
+ * (DVD-resolution) glyphs pixel by pixel.
  */
-export function bitmapToPgm(bitmap: PgsBitmap, margin = 12): Buffer {
-	const width = bitmap.width + margin * 2;
-	const height = bitmap.height + margin * 2;
+export function bitmapToPgm(
+	bitmap: PgsBitmap,
+	{ margin = 12, scale = 1 }: { margin?: number; scale?: number } = {}
+): Buffer {
+	const width = bitmap.width * scale + margin * 2;
+	const height = bitmap.height * scale + margin * 2;
 	const header = Buffer.from(`P5\n${width} ${height}\n255\n`, 'ascii');
 	const body = Buffer.alloc(width * height, 255);
-	for (let y = 0; y < bitmap.height; y++) {
-		for (let x = 0; x < bitmap.width; x++) {
-			if (bitmap.ink[y * bitmap.width + x]) body[(y + margin) * width + x + margin] = 0;
+	for (let y = 0; y < bitmap.height * scale; y++) {
+		const row = Math.floor(y / scale) * bitmap.width;
+		for (let x = 0; x < bitmap.width * scale; x++) {
+			if (bitmap.ink[row + Math.floor(x / scale)]) body[(y + margin) * width + x + margin] = 0;
 		}
 	}
 	return Buffer.concat([header, body]);

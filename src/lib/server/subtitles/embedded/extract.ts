@@ -3,8 +3,8 @@
  *
  * A track muxed into the video was timed against that exact video, so a
  * subtitle made from it needs no sync. Text tracks (SRT, ASS, WebVTT,
- * mov_text) are copied by ffmpeg; Blu-ray PGS image tracks are decoded here
- * and read with Tesseract.
+ * mov_text) are copied by ffmpeg; image tracks (Blu-ray PGS, DVD VobSub) are
+ * decoded here and read with Tesseract.
  */
 
 import { execFile } from 'node:child_process';
@@ -20,6 +20,7 @@ import { matchesRequirement } from '../requirement-matcher.js';
 import { parseSubtitleToCues } from '../sync/parsers.js';
 import { listEmbeddedSubtitleTracks, type EmbeddedSubtitleTrack } from '../sync/embedded-tracks.js';
 import { bitmapToPgm, decodePgs, type PgsCue } from './pgs.js';
+import { decodeVobsub, parseHexDump, parseIdxHeight, parseIdxPalette } from './vobsub.js';
 import {
 	cleanOcrText,
 	getInstalledTesseractLanguages,
@@ -32,11 +33,13 @@ const execFileAsync = promisify(execFile);
 
 const EXTRACTION_TIMEOUT_MS = 600_000;
 const EXTRACTION_MAX_BUFFER = 64 * 1024 * 1024;
+/** ffprobe hex-dumps every DVD subtitle packet: about 20 kB of JSON per cue. */
+const VOBSUB_PROBE_MAX_BUFFER = 256 * 1024 * 1024;
 
 /** Codecs ffmpeg can copy (ASS) or convert (the rest) to a text subtitle. */
 const ASS_CODECS = new Set(['ass', 'ssa']);
-/** Image codecs this module can read. DVD and DVB subtitles are not decoded yet. */
-const OCR_CODECS = new Set(['hdmv_pgs_subtitle']);
+/** Image codecs this module can read. DVB subtitles are not decoded. */
+const OCR_CODECS = new Set(['hdmv_pgs_subtitle', 'dvd_subtitle']);
 
 /** A full track has at least this many cues... */
 const MIN_FULL_TRACK_CUES = 30;
@@ -50,7 +53,7 @@ const MAX_TRACK_ATTEMPTS = 2;
 export interface EmbeddedExtractOptions {
 	/** Copy text tracks (SRT, ASS, WebVTT) */
 	allowText: boolean;
-	/** Read image tracks (PGS) with OCR */
+	/** Read image tracks (PGS, VobSub) with OCR */
 	allowImage: boolean;
 }
 
@@ -186,26 +189,19 @@ async function extractImageTrack(
 
 	const workDir = await mkdtemp(join(tmpdir(), 'cinephage-ocr-'));
 	try {
-		const supPath = join(workDir, 'track.sup');
-		await runFfmpeg([
-			'-i',
-			videoPath,
-			'-map',
-			`0:${track.index}`,
-			'-c:s',
-			'copy',
-			'-f',
-			'sup',
-			supPath
-		]);
-		const cues = decodePgs(await readFile(supPath));
+		const cues =
+			track.codec === 'dvd_subtitle'
+				? await readVobsubCues(videoPath, track)
+				: await readPgsCues(videoPath, track, workDir);
 		if (cues.length === 0) return null;
 
 		// One image at a time: a film has a thousand cues, each a few hundred kB as PGM.
 		const imagePaths: string[] = [];
 		for (const [i, cue] of cues.entries()) {
 			const path = join(workDir, `${i}.pgm`);
-			await writeFile(path, bitmapToPgm(cue.bitmap));
+			// DVD-resolution glyphs are too small for Tesseract: double them.
+			const scale = cue.frameHeight > 0 && cue.frameHeight < 720 ? 2 : 1;
+			await writeFile(path, bitmapToPgm(cue.bitmap, { scale }));
 			imagePaths.push(path);
 		}
 		const started = performance.now();
@@ -233,6 +229,63 @@ async function extractImageTrack(
 	} finally {
 		await rm(workDir, { recursive: true, force: true });
 	}
+}
+
+/** A PGS track copied out as a .sup stream: ffmpeg reads the whole video for it. */
+async function readPgsCues(
+	videoPath: string,
+	track: EmbeddedSubtitleTrack,
+	workDir: string
+): Promise<PgsCue[]> {
+	const supPath = join(workDir, 'track.sup');
+	await runFfmpeg([
+		'-i',
+		videoPath,
+		'-map',
+		`0:${track.index}`,
+		'-c:s',
+		'copy',
+		'-f',
+		'sup',
+		supPath
+	]);
+	return decodePgs(await readFile(supPath));
+}
+
+/** A DVD track's packets and idx header, as ffprobe hex dumps. */
+async function readVobsubCues(videoPath: string, track: EmbeddedSubtitleTrack): Promise<PgsCue[]> {
+	const ffprobePath = process.env.FFPROBE_PATH || 'ffprobe';
+	const probe = (entries: string[]) =>
+		execFileAsync(
+			ffprobePath,
+			['-v', 'error', '-select_streams', String(track.index), ...entries, '-of', 'json', videoPath],
+			{ timeout: EXTRACTION_TIMEOUT_MS, maxBuffer: VOBSUB_PROBE_MAX_BUFFER }
+		).then(({ stdout }) => JSON.parse(stdout) as Record<string, unknown>);
+
+	const streams = (await probe(['-show_streams', '-show_data'])).streams as
+		Array<{ extradata?: string }> | undefined;
+	const idx = Buffer.from(parseHexDump(streams?.[0]?.extradata ?? '')).toString('latin1');
+	const packets = ((await probe(['-show_packets', '-show_data'])).packets ?? []) as Array<{
+		pts_time?: string;
+		duration_time?: string;
+		data?: string;
+	}>;
+	return decodeVobsub(
+		packets.flatMap((p) => {
+			const pts = Number(p.pts_time);
+			if (!Number.isFinite(pts) || !p.data) return [];
+			const duration = Number(p.duration_time);
+			return [
+				{
+					ptsMs: pts * 1000,
+					durationMs: Number.isFinite(duration) && duration > 0 ? duration * 1000 : null,
+					data: parseHexDump(p.data)
+				}
+			];
+		}),
+		parseIdxPalette(idx),
+		parseIdxHeight(idx)
+	);
 }
 
 function formatSrtTime(ms: number): string {

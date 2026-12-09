@@ -41,6 +41,7 @@ describe('cleanOcrText', () => {
 		expect(cleanOcrText("I'm...l'm sorry. ...|t's late, all.", 'en')).toBe(
 			"I'm...I'm sorry. ...It's late, all."
 		);
+		expect(cleanOcrText("'l know,' she said.", 'en')).toBe("'I know,' she said.");
 	});
 
 	it('normalizes quotes and dashes and drops lines with no letter', () => {

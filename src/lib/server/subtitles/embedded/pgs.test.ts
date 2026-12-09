@@ -123,12 +123,23 @@ describe('decodeObjectRle', () => {
 
 describe('bitmapToPgm', () => {
 	it('writes black glyphs on white with a margin', () => {
-		const pgm = bitmapToPgm({ width: 2, height: 1, ink: new Uint8Array([1, 0]) }, 1);
+		const pgm = bitmapToPgm({ width: 2, height: 1, ink: new Uint8Array([1, 0]) }, { margin: 1 });
 		const header = 'P5\n4 3\n255\n';
 
 		expect(pgm.subarray(0, header.length).toString('ascii')).toBe(header);
 		expect(Array.from(pgm.subarray(header.length))).toEqual([
 			255, 255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 255
 		]);
+	});
+
+	it('enlarges each pixel by the scale', () => {
+		const pgm = bitmapToPgm(
+			{ width: 2, height: 1, ink: new Uint8Array([1, 0]) },
+			{ margin: 0, scale: 2 }
+		);
+		const header = 'P5\n4 2\n255\n';
+
+		expect(pgm.subarray(0, header.length).toString('ascii')).toBe(header);
+		expect(Array.from(pgm.subarray(header.length))).toEqual([0, 0, 255, 255, 0, 0, 255, 255]);
 	});
 });

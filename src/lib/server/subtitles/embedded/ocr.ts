@@ -149,7 +149,7 @@ const FRENCH_WORD_I_FIXES: Array<[RegExp, string]> = [
 
 const ENGLISH_WORD_I_FIXES: Array<[RegExp, string]> = [
 	// A lone lowercase L is the pronoun ("l think", "...l'm sorry").
-	[/(?<![\p{L}\p{N}'])l(?![\p{L}\p{N}'])/gu, 'I'],
+	[/(?<![\p{L}\p{N}])l(?![\p{L}\p{N}'])/gu, 'I'],
 	[/(?<![\p{L}\p{N}])l'(m|ll|ve|d)\b/gu, "I'$1"]
 ];
 

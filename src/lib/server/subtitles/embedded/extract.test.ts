@@ -36,12 +36,13 @@ describe('candidateTracks', () => {
 		const tracks = [
 			track({ index: 3 }),
 			track({ index: 4, codec: 'hdmv_pgs_subtitle', kind: 'image' }),
-			track({ index: 5, codec: 'dvd_subtitle', kind: 'image' })
+			track({ index: 5, codec: 'dvd_subtitle', kind: 'image' }),
+			track({ index: 6, codec: 'dvb_subtitle', kind: 'image' })
 		];
 
 		expect(
 			candidateTracks(tracks, fr, { allowText: false, allowImage: true }).map((t) => t.index)
-		).toEqual([4]);
+		).toEqual([4, 5]);
 		expect(
 			candidateTracks(tracks, fr, { allowText: true, allowImage: false }).map((t) => t.index)
 		).toEqual([3]);
