@@ -21,7 +21,7 @@ vi.mock('./vad.js', async (importOriginal) => ({
 	extractSpeechSegments: vi.fn(async () => media.speech)
 }));
 
-const { syncSubtitles } = await import('./subtitle-sync.js');
+const { syncSubtitles, boundSplitDeltas } = await import('./subtitle-sync.js');
 const { msToSrtTime, parseSrtCues } = await import('./parsers.js');
 const { findEmbeddedReference } = await import('./embedded-tracks.js');
 const { extractSpeechSegments } = await import('./vad.js');
@@ -134,5 +134,48 @@ describe('syncSubtitles against an embedded subtitle track', () => {
 
 		expect(result.referenceSource).toBe('audio');
 		expect(vi.mocked(findEmbeddedReference)).not.toHaveBeenCalled();
+	});
+
+	it('refuses a subtitle whose cues an earlier shift stacked at 00:00:00', async () => {
+		media.track = truth;
+		const input = truth.map((s, i) => (i < 5 ? { start: 0, end: 0 } : s));
+
+		const subtitlePath = join(dir, 'in.srt');
+		await writeFile(subtitlePath, toSrt(input));
+		const result = await syncSubtitles({
+			referenceType: 'video',
+			referencePath: join(dir, 'video.mkv'),
+			subtitlePath,
+			outputPath: join(dir, 'out.srt')
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error).toMatch(/collapsed at 00:00:00/);
+	});
+
+	it('keeps runs of cues the track does not have near the rest', async () => {
+		// The track lacks the last 40 cues; the subtitle is 2 s late throughout.
+		media.track = truth.slice(0, 260);
+		const input = truth.map((s) => ({ start: s.start + 2_000, end: s.end + 2_000 }));
+
+		const { result, output } = await run(input);
+
+		expect(result.referenceSource).toBe('embedded');
+		const shifts = output.map((cue, i) => cue.startTime - input[i].start);
+		expect(Math.max(...shifts.map((d) => Math.abs(d + 2_000)))).toBeLessThanOrEqual(120_000);
+	});
+});
+
+describe('boundSplitDeltas', () => {
+	it('gives a cue far from the median shift its nearest neighbour inside the bound', () => {
+		expect(boundSplitDeltas([-800, -800, -700, 180_000, 175_000, -600], 120_000)).toEqual([
+			-800, -800, -700, -700, -600, -600
+		]);
+	});
+
+	it('leaves shifts within the bound alone', () => {
+		expect(boundSplitDeltas([4_900, 4_900, -800, -9_600], 120_000)).toEqual([
+			4_900, 4_900, -800, -9_600
+		]);
 	});
 });

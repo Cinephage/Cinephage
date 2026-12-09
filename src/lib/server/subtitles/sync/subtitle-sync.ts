@@ -33,7 +33,8 @@ import {
 	parseSubtitleToCues,
 	applyDeltas,
 	applyTimeMapping,
-	detectFormat
+	detectFormat,
+	type ParsedCue
 } from './parsers.js';
 import { prepareTimeSpans, type PreparedSpans } from './prepare.js';
 import { standardScoring, denormalizeSplitPenalty } from './scoring.js';
@@ -58,6 +59,17 @@ const MAX_VAD_SPANS = 5000;
  * anything further is far more likely a spurious VAD match than a real shift.
  */
 const DEFAULT_VIDEO_MAX_OFFSET_MS = 120_000;
+
+/** This many cues at 00:00:00 mark a subtitle damaged by an earlier shift. */
+const MIN_COLLAPSED_CUES = 3;
+
+/**
+ * Furthest a run of cues may move from the subtitle's median shift in split
+ * mode. A different cut moves a run by seconds, a missing scene by a minute
+ * or two; a run several minutes away is cues the reference does not have,
+ * matched to the wrong place.
+ */
+export const MAX_SPLIT_DEVIATION_MS = 120_000;
 
 /**
  * Synchronize a subtitle file to a reference (another subtitle or video).
@@ -103,6 +115,21 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 				splitCount: 0,
 				score: 0,
 				error: 'No subtitle cues found in input file',
+				alignmentTimeMs: performance.now() - startTime
+			};
+		}
+
+		// Cues stacked at 00:00:00 were pushed before the start by an earlier
+		// bad shift: their real times are lost, and aligning the rest around
+		// them only spreads the damage.
+		const collapsedCues = inCues.filter((cue) => cue.startTime === 0 && cue.endTime === 0).length;
+		if (collapsedCues >= MIN_COLLAPSED_CUES) {
+			return {
+				success: false,
+				offsetMs: 0,
+				splitCount: 0,
+				score: 0,
+				error: `Subtitle has ${collapsedCues} cues collapsed at 00:00:00 from an earlier bad shift; download it again`,
 				alignmentTimeMs: performance.now() - startTime
 			};
 		}
@@ -206,14 +233,19 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 				maxAbsOffset
 			);
 		} else if (referenceSource === 'embedded') {
-			aligned = alignSplitWithFramerate(
-				subtitleContent,
-				subtitleFormat,
-				prepRef.spans,
-				rawInSpans,
-				inCues.length,
-				{ splitPenalty, progress }
-			);
+			aligned =
+				alignSplitWithFramerate(
+					subtitleContent,
+					subtitleFormat,
+					prepRef.spans,
+					rawInSpans,
+					inCues,
+					{
+						splitPenalty,
+						progress
+					}
+				) ??
+				alignConstant(subtitleContent, subtitleFormat, prepRef.spans, rawInSpans, maxAbsOffset);
 		} else {
 			aligned = alignSplit(subtitleContent, subtitleFormat, prepRef.spans, prepIn, inCues.length, {
 				splitPenalty,
@@ -350,38 +382,73 @@ function alignSplitWithFramerate(
 	subtitleFormat: SubtitleFormat,
 	refSpans: TimeSpan[],
 	rawInSpans: TimeSpan[],
-	numCues: number,
+	inCues: ParsedCue[],
 	opts: { splitPenalty: number; progress: ProgressHandler }
-): AlignedSubtitle {
+): AlignedSubtitle | null {
 	const transform = findBestTransform(refSpans, rawInSpans, { scoreFn: standardScoring });
 	const ratio = transform.applied ? transform.ratio : 1;
+	const scale = (ms: number) => Math.round(ms * ratio);
 
 	let content = subtitleContent;
 	let inSpans = rawInSpans;
 	if (ratio !== 1) {
 		logger.info(`Framerate correction before split alignment: ratio=${ratio.toFixed(5)}`);
-		const scale = (ms: number) => Math.round(ms * ratio);
 		content = applyTimeMapping(subtitleContent, scale, subtitleFormat);
 		inSpans = rawInSpans.map((s) => createTimeSpan(scale(s.start), scale(s.end)));
 	}
 
-	const aligned = alignSplit(
-		content,
-		subtitleFormat,
-		refSpans,
-		prepareTimeSpans(inSpans),
-		numCues,
-		opts
+	const prepIn = prepareTimeSpans(inSpans);
+	const penalty = denormalizeSplitPenalty(refSpans.length, prepIn.spans.length, opts.splitPenalty);
+	const aligned = alignWithSplits(refSpans, prepIn.spans, penalty, standardScoring, opts.progress);
+	const deltas = boundSplitDeltas(mapDeltasToCues(aligned.deltas, prepIn.indices, inCues.length));
+
+	// A cue moved before the start of the video means the alignment went
+	// wrong there; one offset for the whole file is the safer answer.
+	if (inCues.some((cue, i) => cue.startTime > 0 && scale(cue.startTime) + deltas[i] < 0)) {
+		logger.warn('Split alignment would move cues before the start of the video; using one offset');
+		return null;
+	}
+
+	const splitCount = new Set(deltas).size;
+	logger.info(
+		`Split alignment complete: ${splitCount} distinct offsets, score=${aligned.score.toFixed(4)}`
 	);
-	const moved = ratio !== 1 || (aligned.result.perCueDeltas ?? []).some((d) => d !== 0);
+	const sorted = [...deltas].sort((a, b) => a - b);
+	const offsetMs = sorted[Math.floor(sorted.length / 2)] ?? 0;
+	const moved = ratio !== 1 || deltas.some((d) => d !== 0);
 	return {
-		syncedContent: aligned.syncedContent,
+		syncedContent: moved ? applyDeltas(content, deltas, subtitleFormat) : subtitleContent,
 		result: {
-			...aligned.result,
+			offsetMs,
+			perCueDeltas: splitCount > 1 ? deltas : undefined,
+			splitCount,
+			score: aligned.score,
 			framerateRatio: ratio,
-			unchanged: !moved && aligned.result.offsetMs === 0
+			unchanged: !moved
 		}
 	};
+}
+
+/**
+ * Bring every per-cue shift within MAX_SPLIT_DEVIATION_MS of the median: a
+ * cue beyond it takes the shift of its nearest neighbour inside the bound.
+ */
+export function boundSplitDeltas(
+	deltas: TimeDelta[],
+	maxDeviation: number = MAX_SPLIT_DEVIATION_MS
+): TimeDelta[] {
+	if (deltas.length === 0) return deltas;
+	const sorted = [...deltas].sort((a, b) => a - b);
+	const median = sorted[Math.floor(sorted.length / 2)];
+	const within = (d: TimeDelta) => Math.abs(d - median) <= maxDeviation;
+	return deltas.map((delta, i) => {
+		if (within(delta)) return delta;
+		for (let step = 1; step < deltas.length; step++) {
+			if (i - step >= 0 && within(deltas[i - step])) return deltas[i - step];
+			if (i + step < deltas.length && within(deltas[i + step])) return deltas[i + step];
+		}
+		return median;
+	});
 }
 
 /**
