@@ -3,12 +3,85 @@ import {
 	getOffsetBounds,
 	alignConstantDeltaBucketSort,
 	alignConstantDeltaMergeSort,
-	alignNosplit
+	alignNosplit,
+	computeScoreAtOffset
 } from './align-nosplit.js';
 import { standardScoring } from './scoring.js';
 import type { TimeSpan } from './types.js';
 
+/** Irregular, non-overlapping spans with a fixed seed. */
+function seededSpans(count: number, seed: number): TimeSpan[] {
+	let state = seed;
+	const next = () => {
+		state = (state * 1103515245 + 12345) % 2147483648;
+		return state / 2147483648;
+	};
+	const spans: TimeSpan[] = [];
+	let t = 1_000;
+	for (let i = 0; i < count; i++) {
+		const length = 400 + Math.round(next() * 2_000);
+		spans.push({ start: t, end: t + length });
+		t += length + 200 + Math.round(next() * 3_000);
+	}
+	return spans;
+}
+
 describe('align-nosplit', () => {
+	describe('windowed search', () => {
+		const ref = seededSpans(120, 7);
+		const inc = seededSpans(120, 7).map((s) => ({ start: s.start + 2_345, end: s.end + 2_345 }));
+
+		it('matches the full search when the optimum lies inside the window', () => {
+			const full = alignConstantDeltaBucketSort(ref, inc, standardScoring);
+			const windowed = alignConstantDeltaBucketSort(ref, inc, standardScoring, [-10_000, 10_000]);
+			expect(full.delta).toBe(-2_345);
+			expect(windowed.delta).toBe(full.delta);
+			expect(windowed.score).toBeCloseTo(full.score, 6);
+		});
+
+		it('keeps ratings exact at every offset inside the window', () => {
+			for (const window of [
+				[-3_000, -1_000],
+				[-2_345, -2_345 + 50],
+				[500, 4_000]
+			] as Array<[number, number]>) {
+				const result = alignConstantDeltaBucketSort(ref, inc, standardScoring, window);
+				expect(result.delta).toBeGreaterThanOrEqual(window[0]);
+				expect(result.delta).toBeLessThanOrEqual(window[1]);
+				expect(result.score).toBeCloseTo(
+					computeScoreAtOffset(ref, inc, result.delta, standardScoring),
+					6
+				);
+			}
+		});
+
+		it('alignNosplit honours maxAbsOffset', () => {
+			const result = alignNosplit(ref, inc, standardScoring, { maxAbsOffset: 1_000 });
+			expect(Math.abs(result.delta)).toBeLessThanOrEqual(1_000);
+			expect(alignNosplit(ref, inc, standardScoring, { maxAbsOffset: 5_000 }).delta).toBe(-2_345);
+		});
+	});
+
+	describe('computeScoreAtOffset', () => {
+		it('agrees with the aligner score at its optimum', () => {
+			const ref = seededSpans(60, 3);
+			const inc = seededSpans(60, 3).map((s) => ({ start: s.start - 800, end: s.end - 800 }));
+			const result = alignNosplit(ref, inc, standardScoring);
+			expect(result.delta).toBe(800);
+			expect(computeScoreAtOffset(ref, inc, result.delta, standardScoring)).toBeCloseTo(
+				result.score,
+				6
+			);
+		});
+
+		it('is zero when nothing overlaps', () => {
+			const ref: TimeSpan[] = [{ start: 0, end: 1_000 }];
+			const inc: TimeSpan[] = [{ start: 5_000, end: 6_000 }];
+			expect(computeScoreAtOffset(ref, inc, 0, standardScoring)).toBe(0);
+			expect(computeScoreAtOffset(ref, inc, -5_000, standardScoring)).toBeCloseTo(1, 9);
+		});
+	});
+
 	describe('getOffsetBounds', () => {
 		it('should compute correct offset bounds', () => {
 			const ref: TimeSpan[] = [{ start: 1000, end: 2000 }];

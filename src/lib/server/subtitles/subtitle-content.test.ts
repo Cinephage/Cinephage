@@ -3,6 +3,7 @@ import {
 	detectSubtitleFormatFromContent,
 	isSubtitleExtension,
 	isZipContent,
+	parseEpisodeMarkers,
 	selectSubtitleZipEntry,
 	type ZipEntryLike
 } from './subtitle-content.js';
@@ -174,5 +175,111 @@ describe('selectSubtitleZipEntry', () => {
 		);
 		expect(result.ambiguous).toBe(true);
 		expect(result.entry.entryName).toBe('Movie.aa.srt');
+	});
+
+	describe('season packs', () => {
+		// The SubDL archive that handed 05x01 to every Dexter S05 episode.
+		const dexterPack = [
+			'Dexter S05 720p HDTV x264-Scene_English/Dexter - 05x01 - My Bad.srt',
+			'Dexter S05 720p HDTV x264-Scene_English/Dexter S05E07 PROPER 720p HDTV x264-CTU.srt',
+			'Dexter S05 720p HDTV x264-Scene_English/dexter.s05e02.720p.hdtv.x264-immerse.srt',
+			'Dexter S05 720p HDTV x264-Scene_English/dexter.s05e08.720p.hdtv.x264-ctu.eng.srt',
+			'Dexter S05 720p HDTV x264-Scene_English/dexter.s05e09.repack.720p.hdtv.x264-ctu.srt',
+			'Dexter S05 720p HDTV x264-Scene_English/dexter.s05e10.720p.hdtv.x264-immerse.srt'
+		].map((name) => entry(name, 'x'));
+
+		it('picks the entry of the target episode from explicit season/episode', () => {
+			const result = selectSubtitleZipEntry(dexterPack, {
+				language: 'en',
+				videoFileName:
+					"Dexter (2006) - S05E09 - Crise d'ado [Bluray-1080p][TrueHD 5.1][x265]-T4KT.mkv",
+				season: 5,
+				episodes: [9]
+			});
+			expect(result.entry.entryName).toContain('s05e09');
+			expect(result.ambiguous).toBe(false);
+			expect(result.candidates).toHaveLength(dexterPack.length);
+		});
+
+		it('falls back to the video file marker when season/episode are not given', () => {
+			const result = selectSubtitleZipEntry(dexterPack, {
+				language: 'en',
+				videoFileName: 'Dexter (2006) - S05E08 - Tic tac, tic tac [Bluray-1080p].mkv'
+			});
+			expect(result.entry.entryName).toContain('s05e08');
+		});
+
+		it('matches NxNN markers', () => {
+			const result = selectSubtitleZipEntry(dexterPack, {
+				language: 'en',
+				season: 5,
+				episodes: [1]
+			});
+			expect(result.entry.entryName).toContain('05x01');
+		});
+
+		it('refuses the archive when it has no entry for the target episode', () => {
+			expect(() =>
+				selectSubtitleZipEntry(dexterPack, { language: 'en', season: 5, episodes: [12] })
+			).toThrow('Subtitle zip archive has no entry for S05E12');
+			expect(() =>
+				selectSubtitleZipEntry(dexterPack, { language: 'en', season: 4, episodes: [9] })
+			).toThrow('no entry for S04E09');
+		});
+
+		it('matches multi-episode entries and files', () => {
+			const pack = [
+				entry('Green Lantern - S01E01-E02 - Beware My Power.fr.srt', 'x'),
+				entry('Green Lantern - S01E03 - Razers Edge.fr.srt', 'x')
+			];
+			expect(
+				selectSubtitleZipEntry(pack, { language: 'fr', season: 1, episodes: [2] }).entry.entryName
+			).toContain('S01E01-E02');
+			expect(
+				selectSubtitleZipEntry(pack, { language: 'fr', season: 1, episodes: [3] }).entry.entryName
+			).toContain('S01E03');
+		});
+
+		it('still ranks language among the target episode entries', () => {
+			const result = selectSubtitleZipEntry(
+				[
+					entry('Show.S02E04.fr.srt', 'x'),
+					entry('Show.S02E04.en.srt', 'x'),
+					entry('Show.S02E05.en.srt', 'x')
+				],
+				{ language: 'en', season: 2, episodes: [4] }
+			);
+			expect(result.entry.entryName).toBe('Show.S02E04.en.srt');
+			expect(result.ambiguous).toBe(false);
+		});
+
+		it('leaves marker-less archives to the ranking', () => {
+			const result = selectSubtitleZipEntry(
+				[entry('Movie.fr.srt', 'x'), entry('Movie.en.srt', 'x')],
+				{ language: 'en', season: 1, episodes: [1] }
+			);
+			expect(result.entry.entryName).toBe('Movie.en.srt');
+		});
+	});
+});
+
+describe('parseEpisodeMarkers', () => {
+	it.each([
+		['Show.S05E09.720p.srt', [{ season: 5, episodes: [9] }]],
+		['show.s5e9.srt', [{ season: 5, episodes: [9] }]],
+		['Show - 05x09 - Title.srt', [{ season: 5, episodes: [9] }]],
+		['Show.S01E01-E02.srt', [{ season: 1, episodes: [1, 2] }]],
+		['Show.S01E01E02.srt', [{ season: 1, episodes: [1, 2] }]],
+		['Show.S01E01-03.srt', [{ season: 1, episodes: [1, 2, 3] }]]
+	])('parses %s', (name, expected) => {
+		expect(parseEpisodeMarkers(name)).toEqual(expected);
+	});
+
+	it.each(['Movie.1080p.x264.srt', 'Movie.1920x1080.srt'])('finds no marker in %s', (name) => {
+		expect(parseEpisodeMarkers(name)).toEqual([]);
+	});
+
+	it('does not read a resolution after an episode marker as another episode', () => {
+		expect(parseEpisodeMarkers('Show.S01E01-1080p.srt')).toEqual([{ season: 1, episodes: [1] }]);
 	});
 });

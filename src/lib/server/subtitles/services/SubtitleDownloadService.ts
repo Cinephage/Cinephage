@@ -194,11 +194,27 @@ export class SubtitleDownloadService {
 		const rootPath = rootFolder?.[0]?.path || '';
 		const mediaPath = join(rootPath, seriesData[0].path, dirname(file.relativePath));
 
+		// Every episode the video file covers (multi-episode files list several),
+		// so season-pack archives yield this file's entry and never a sibling's.
+		const fileEpisodeIds = (file.episodeIds as string[] | null) ?? [episodeId];
+		const fileEpisodes = await db
+			.select({ seasonNumber: episodes.seasonNumber, episodeNumber: episodes.episodeNumber })
+			.from(episodes)
+			.where(inArray(episodes.id, fileEpisodeIds));
+		const episodeNumbers = fileEpisodes
+			.filter((ep) => ep.seasonNumber === episode[0].seasonNumber)
+			.map((ep) => ep.episodeNumber);
+		if (!episodeNumbers.includes(episode[0].episodeNumber)) {
+			episodeNumbers.push(episode[0].episodeNumber);
+		}
+
 		// Download and save
 		return this.downloadAndSave(result, {
 			episodeId,
 			mediaPath,
 			videoFileName: basename(file.relativePath),
+			season: episode[0].seasonNumber,
+			episodeNumbers,
 			format: result.format,
 			disableAutoSync: seriesData[0].scoringProfileId === 'streamer'
 		});
@@ -298,6 +314,9 @@ export class SubtitleDownloadService {
 			movieFileId?: string | null;
 			mediaPath: string;
 			videoFileName: string;
+			/** Episode downloads only: used to pick the right entry from season packs. */
+			season?: number;
+			episodeNumbers?: number[];
 			format: SubtitleFormat;
 			disableAutoSync?: boolean;
 		}
@@ -684,7 +703,7 @@ export class SubtitleDownloadService {
 	private extractSubtitleFromZip(
 		zipContent: Buffer,
 		result: SubtitleSearchResult,
-		options: { videoFileName: string }
+		options: { videoFileName: string; season?: number; episodeNumbers?: number[] }
 	): Buffer {
 		let zip: AdmZip;
 		try {
@@ -719,7 +738,9 @@ export class SubtitleDownloadService {
 			isHearingImpaired: result.isHearingImpaired,
 			videoFileName: options.videoFileName,
 			releaseName: result.releaseName,
-			fileName: result.fileName
+			fileName: result.fileName,
+			season: options.season,
+			episodes: options.episodeNumbers
 		});
 
 		if (selection.ambiguous) {

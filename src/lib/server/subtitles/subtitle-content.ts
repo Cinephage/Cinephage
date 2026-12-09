@@ -121,6 +121,63 @@ export interface ZipSelectionTarget {
 	releaseName?: string | null;
 	/** Provider-claimed subtitle file name, when known. */
 	fileName?: string | null;
+	/**
+	 * Season of the target episode. With `episodes`, restricts season-pack
+	 * archives to the entries of that episode. Falls back to the
+	 * SxxEyy / NxNN marker of `videoFileName` when omitted.
+	 */
+	season?: number | null;
+	/** Episode number(s) the target video file covers (several for multi-episode files). */
+	episodes?: number[] | null;
+}
+
+/** A season/episode marker found in a file name. */
+export interface EpisodeMarker {
+	season: number;
+	episodes: number[];
+}
+
+// S05E09, s5e9, S01E01-E02, S01E01E02, S01E01-02, S01.E01
+const SXXEYY_RE = /(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})((?:[ ._-]?(?:e|-)\d{1,3})*)(?![0-9])/gi;
+// 5x09, 05x09 (season capped at two digits so resolutions like 1920x1080 never match)
+const NXNN_RE = /(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?![a-z0-9])/gi;
+
+/** Every season/episode marker in a file name. */
+export function parseEpisodeMarkers(name: string): EpisodeMarker[] {
+	const markers: EpisodeMarker[] = [];
+	for (const match of name.matchAll(SXXEYY_RE)) {
+		const first = Number(match[2]);
+		const extra = (match[3].match(/\d{1,3}/g) ?? []).map(Number);
+		const episodes = [first];
+		// `S01E01-03` is a range; `S01E01E02` / `S01E01-E02` lists episodes.
+		const last = extra.at(-1);
+		if (extra.length === 1 && last !== undefined && last > first && !/e/i.test(match[3])) {
+			for (let n = first + 1; n <= last; n++) episodes.push(n);
+		} else {
+			episodes.push(...extra);
+		}
+		markers.push({ season: Number(match[1]), episodes });
+	}
+	for (const match of name.matchAll(NXNN_RE)) {
+		markers.push({ season: Number(match[1]), episodes: [Number(match[2])] });
+	}
+	return markers;
+}
+
+/** Target season/episodes from explicit fields, else from the video file name. */
+function resolveTargetEpisode(target: ZipSelectionTarget): EpisodeMarker | null {
+	if (target.season != null && target.episodes && target.episodes.length > 0) {
+		return { season: target.season, episodes: target.episodes };
+	}
+	if (!target.videoFileName) return null;
+	const markers = parseEpisodeMarkers(basename(target.videoFileName));
+	return markers[0] ?? null;
+}
+
+function markerMatches(marker: EpisodeMarker, wanted: EpisodeMarker): boolean {
+	return (
+		marker.season === wanted.season && marker.episodes.some((ep) => wanted.episodes.includes(ep))
+	);
 }
 
 export interface ZipSelectionResult {
@@ -135,15 +192,19 @@ export interface ZipSelectionResult {
  * Choose the subtitle entry from a ZIP archive.
  *
  * Documented order:
- * 1. Single candidate with a subtitle extension -> use it.
- * 2. Rank every candidate: exact language-tag match (weight 8) > preferred
+ * 1. Season packs: when the target episode is known and entries carry
+ *    SxxEyy / NxNN markers, keep only the target episode's entries; throw
+ *    when none matches (see `filterByEpisode`).
+ * 2. Single remaining candidate -> use it.
+ * 3. Rank every candidate: exact language-tag match (weight 8) > preferred
  *    episode/release match (4) > forced-tag match when forced was requested (2)
  *    > HI-tag match when HI was requested (1).
- * 3. Unique highest rank wins.
- * 4. Ties are broken by entry name (`localeCompare`) so the choice is
+ * 4. Unique highest rank wins.
+ * 5. Ties are broken by entry name (`localeCompare`) so the choice is
  *    deterministic; the caller is told it was ambiguous and should log it.
  *
- * Throws when the archive contains no subtitle-extension entry at all.
+ * Throws when the archive contains no subtitle-extension entry at all, or no
+ * entry for the target episode.
  */
 export function selectSubtitleZipEntry(
 	entries: ZipEntryLike[],
@@ -157,8 +218,9 @@ export function selectSubtitleZipEntry(
 		throw new Error('No subtitle file found in zip archive');
 	}
 
-	const sorted = [...candidates].sort((a, b) => a.entryName.localeCompare(b.entryName));
-	const candidateNames = sorted.map((entry) => entry.entryName);
+	const allSorted = [...candidates].sort((a, b) => a.entryName.localeCompare(b.entryName));
+	const candidateNames = allSorted.map((entry) => entry.entryName);
+	const sorted = filterByEpisode(allSorted, target);
 
 	if (sorted.length === 1) {
 		return { entry: sorted[0], candidates: candidateNames, ambiguous: false };
@@ -179,6 +241,36 @@ export function selectSubtitleZipEntry(
 		candidates: candidateNames,
 		ambiguous: winners.length > 1
 	};
+}
+
+/**
+ * Season packs: keep only entries whose SxxEyy / NxNN marker names the target
+ * episode. When entries carry episode markers but none names the target, the
+ * archive does not hold this episode and is refused rather than handing back
+ * another episode's dialogue. Without a known target episode, or when no entry
+ * carries a marker, the candidates pass through unchanged.
+ */
+function filterByEpisode<T extends ZipEntryLike>(sorted: T[], target: ZipSelectionTarget): T[] {
+	const wanted = resolveTargetEpisode(target);
+	if (!wanted) return sorted;
+
+	const withMarkers = sorted.map((entry) => ({
+		entry,
+		// File name only: a pack folder such as `Show.S01E01-E10/` must not tag every entry.
+		markers: parseEpisodeMarkers(basename(entry.entryName))
+	}));
+	if (!withMarkers.some((item) => item.markers.length > 0)) return sorted;
+
+	const matching = withMarkers
+		.filter((item) => item.markers.some((marker) => markerMatches(marker, wanted)))
+		.map((item) => item.entry);
+	if (matching.length === 0) {
+		const label = `S${String(wanted.season).padStart(2, '0')}E${wanted.episodes
+			.map((ep) => String(ep).padStart(2, '0'))
+			.join('-E')}`;
+		throw new Error(`Subtitle zip archive has no entry for ${label}`);
+	}
+	return matching;
 }
 
 /** Normalize a target language for token comparison ('' when unusable). */

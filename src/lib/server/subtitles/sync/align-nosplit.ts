@@ -46,7 +46,67 @@ export function getOffsetBounds(refSpans: TimeSpan[], inSpans: TimeSpan[]): [Tim
 }
 
 /**
+ * Bucket the rating changepoints of every span pair for offsets in
+ * [minOffset, minOffset + len].
+ *
+ * Changepoints that fall before the window still shape the rating inside it
+ * (rating(σ) = Σ dd_c · max(0, σ − c)), so they are folded into the starting
+ * slope and rating instead of being dropped.
+ */
+function accumulateChangepoints(
+	refSpans: TimeSpan[],
+	inSpans: TimeSpan[],
+	scoreFn: ScoreFunction,
+	minOffset: TimeDelta,
+	len: number
+): { deltas: Float64Array; initialSlope: number; initialRating: number } {
+	// One delta-delta entry per millisecond offset
+	const deltas = new Float64Array(len + 1);
+	let initialSlope = 0;
+	let initialRating = 0;
+
+	const addChangepoint = (cp: number, dd: number) => {
+		if (cp < 0) {
+			initialSlope += dd;
+			initialRating -= dd * cp;
+		} else if (cp <= len) {
+			deltas[cp] += dd;
+		}
+	};
+
+	for (const refSpan of refSpans) {
+		for (const inSpan of inSpans) {
+			// Four changepoints per pair (trapezoidal shape), relative to minOffset.
+			// cp1 is the earliest and cp4 the latest of the four.
+			const cp1 = refSpan.start - inSpan.end - minOffset;
+			const cp4 = refSpan.end - inSpan.start - minOffset;
+
+			// A trapezoid wholly before the window nets out to zero inside it,
+			// and one wholly after the window never reaches it.
+			if (cp4 < 0 || cp1 > len) continue;
+
+			const dd = computeRatingDeltaDelta(
+				inSpan.end - inSpan.start,
+				refSpan.end - refSpan.start,
+				scoreFn
+			);
+			if (dd === 0) continue;
+
+			addChangepoint(cp1, dd);
+			addChangepoint(refSpan.end - inSpan.end - minOffset, -dd);
+			addChangepoint(refSpan.start - inSpan.start - minOffset, -dd);
+			addChangepoint(cp4, dd);
+		}
+	}
+
+	return { deltas, initialSlope, initialRating };
+}
+
+/**
  * Bucket-sort based constant-offset alignment.
+ *
+ * With `window`, only offsets inside [window[0], window[1]] are considered;
+ * if no positive rating lies inside it the result is offset 0, score 0.
  *
  * Allocates a flat array for all possible offsets, accumulates the
  * second-derivative (delta-delta) at each changepoint, then integrates
@@ -57,58 +117,77 @@ export function getOffsetBounds(refSpans: TimeSpan[], inSpans: TimeSpan[]): [Tim
 export function alignConstantDeltaBucketSort(
 	refSpans: TimeSpan[],
 	inSpans: TimeSpan[],
-	scoreFn: ScoreFunction
+	scoreFn: ScoreFunction,
+	window?: [TimeDelta, TimeDelta]
 ): NosplitResult {
-	const [minOffset, maxOffset] = getOffsetBounds(refSpans, inSpans);
+	const [boundsMin, boundsMax] = getOffsetBounds(refSpans, inSpans);
+	const minOffset = window ? Math.max(boundsMin, window[0]) : boundsMin;
+	const maxOffset = window ? Math.min(boundsMax, window[1]) : boundsMax;
 	const len = maxOffset - minOffset;
 
 	if (len <= 0) {
-		return { delta: minOffset, score: 0 };
+		return window ? { delta: 0, score: 0 } : { delta: minOffset, score: 0 };
 	}
 
-	// Allocate delta-delta buffer (one entry per millisecond offset)
-	const deltas = new Float64Array(len + 1);
+	const { deltas, initialSlope, initialRating } = accumulateChangepoints(
+		refSpans,
+		inSpans,
+		scoreFn,
+		minOffset,
+		len
+	);
 
-	// Accumulate changepoints
-	for (const refSpan of refSpans) {
-		for (const inSpan of inSpans) {
-			const dd = computeRatingDeltaDelta(
-				inSpan.end - inSpan.start,
-				refSpan.end - refSpan.start,
-				scoreFn
-			);
-
-			if (dd === 0) continue;
-
-			// Four changepoints per pair (trapezoidal shape)
-			const cp1 = refSpan.start - inSpan.end - minOffset;
-			const cp2 = refSpan.end - inSpan.end - minOffset;
-			const cp3 = refSpan.start - inSpan.start - minOffset;
-			const cp4 = refSpan.end - inSpan.start - minOffset;
-
-			if (cp1 >= 0 && cp1 <= len) deltas[cp1] += dd;
-			if (cp2 >= 0 && cp2 <= len) deltas[cp2] -= dd;
-			if (cp3 >= 0 && cp3 <= len) deltas[cp3] -= dd;
-			if (cp4 >= 0 && cp4 <= len) deltas[cp4] += dd;
-		}
-	}
-
-	// Integrate delta-delta → delta → rating, tracking maximum
-	let delta = 0;
-	let rating = 0;
+	// Integrate delta-delta → delta → rating, tracking maximum.
+	// At the top of each iteration `rating` is the rating at offset sigma.
+	let slope = initialSlope;
+	let rating = initialRating;
 	let maxRating = 0;
-	let bestOffset = minOffset;
+	let bestOffset = window ? 0 : minOffset;
 
 	for (let sigma = 0; sigma <= len; sigma++) {
-		rating += delta;
-		delta += deltas[sigma];
 		if (rating > maxRating) {
 			maxRating = rating;
 			bestOffset = sigma + minOffset;
 		}
+		slope += deltas[sigma];
+		rating += slope;
 	}
 
 	return { delta: bestOffset, score: maxRating };
+}
+
+/**
+ * Alignment score of `inSpans` shifted by a fixed `delta` against `refSpans`.
+ *
+ * Equals the rating curve that the aligners maximise, evaluated at one
+ * offset: Σ score(ref, in) · overlap / min(len). Both inputs must be sorted
+ * and non-overlapping (as `prepareTimeSpans` returns them).
+ */
+export function computeScoreAtOffset(
+	refSpans: TimeSpan[],
+	inSpans: TimeSpan[],
+	delta: TimeDelta,
+	scoreFn: ScoreFunction
+): number {
+	let total = 0;
+	let first = 0;
+
+	for (const inSpan of inSpans) {
+		const start = inSpan.start + delta;
+		const end = inSpan.end + delta;
+		const inLen = end - start;
+
+		while (first < refSpans.length && refSpans[first].end <= start) first++;
+
+		for (let j = first; j < refSpans.length && refSpans[j].start < end; j++) {
+			const refSpan = refSpans[j];
+			const overlap = Math.min(end, refSpan.end) - Math.max(start, refSpan.start);
+			if (overlap <= 0) continue;
+			total += overlap * computeRatingDeltaDelta(inLen, refSpan.end - refSpan.start, scoreFn);
+		}
+	}
+
+	return total;
 }
 
 /**
@@ -236,10 +315,23 @@ function mergeSortedChangepoints(
 export function alignNosplit(
 	refSpans: TimeSpan[],
 	inSpans: TimeSpan[],
-	scoreFn: ScoreFunction
+	scoreFn: ScoreFunction,
+	options?: {
+		/**
+		 * Only consider offsets within ±maxAbsOffset ms. Keeps a spurious
+		 * far-away peak from winning, and keeps the search to a small bucket
+		 * buffer however long the media is.
+		 */
+		maxAbsOffset?: TimeDelta;
+	}
 ): NosplitResult {
 	if (refSpans.length === 0 || inSpans.length === 0) {
 		return { delta: 0, score: 0 };
+	}
+
+	const maxAbsOffset = options?.maxAbsOffset;
+	if (maxAbsOffset !== undefined && maxAbsOffset * 2 <= MAX_BUCKET_SORT_RANGE) {
+		return alignConstantDeltaBucketSort(refSpans, inSpans, scoreFn, [-maxAbsOffset, maxAbsOffset]);
 	}
 
 	const [minOffset, maxOffset] = getOffsetBounds(refSpans, inSpans);
