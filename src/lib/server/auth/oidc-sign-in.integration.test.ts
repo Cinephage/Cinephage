@@ -512,6 +512,26 @@ describe('Sign in with OpenID Connect (real Better Auth instance)', () => {
 		await configure({ newUserSignIn: true });
 	});
 
+	it('does not demote an admin while no group maps to admin', async () => {
+		// Two admins, so the only-admin guard is not what keeps carol's role.
+		sqlite.prepare(`UPDATE "user" SET role = 'admin' WHERE id = ?`).run('carol-id');
+		const CAROL_SSO: Profile = { sub: 'carol-sub', groups: ['cinner'] };
+
+		// No mapping at all, then only `user` rows: neither can express
+		// admin, so syncing would demote every admin who signs in.
+		for (const roleMappings of [[], [{ group: 'cinner', role: 'user' as const }]]) {
+			await configure({ newUserSignIn: true, roleMappings });
+			const result = await ssoRoundTrip(CAROL_SSO);
+			expect(result.location).toBe('/');
+			expect(userRow('carol')!.role).toBe('admin');
+		}
+
+		// Once a group maps to admin, the groups decide again.
+		await configure({ newUserSignIn: true });
+		await ssoRoundTrip(CAROL_SSO);
+		expect(userRow('carol')!.role).toBe('user');
+	});
+
 	it('keeps public sign-up closed (the provisioning bypass does not leak)', async () => {
 		const intruder = {
 			email: 'intruder@test.local',
