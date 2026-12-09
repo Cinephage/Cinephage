@@ -207,6 +207,11 @@ describe('SubtitleSyncService.getSubtitlePaths', () => {
 		const result = await service.syncSubtitle('sub-sync-notify');
 
 		expect(result.success).toBe(true);
+		const syncedRow = (
+			await testDb.db.select().from(subtitles).where(eq(subtitles.id, 'sub-sync-notify'))
+		)[0];
+		expect(syncedRow.syncOffset).toBe(500);
+		expect(syncedRow.wasSynced).toBeTruthy();
 		expect(notifierQueueUpdateMock).toHaveBeenCalledWith(
 			`${mediaDir}/${subRelativePath}`,
 			'Modified',
