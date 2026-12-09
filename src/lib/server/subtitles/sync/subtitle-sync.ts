@@ -19,8 +19,15 @@ import { applyMediaFileMode } from '#lib/server/filesystem/mkdir-helpers.js';
 import { decodeSubtitleText } from '../encoding.js';
 
 import type { SubtitleFormat } from '../types.js';
-import type { ProgressHandler, SyncOptions, SyncResult, TimeDelta, TimeSpan } from './types.js';
-import { NO_PROGRESS } from './types.js';
+import type {
+	ProgressHandler,
+	ReferenceSource,
+	SyncOptions,
+	SyncResult,
+	TimeDelta,
+	TimeSpan
+} from './types.js';
+import { NO_PROGRESS, createTimeSpan } from './types.js';
 import {
 	parseSubtitleToSpans,
 	parseSubtitleToCues,
@@ -33,6 +40,7 @@ import { standardScoring, denormalizeSplitPenalty } from './scoring.js';
 import { alignWithSplits } from './align-split.js';
 import { applyTransform, findBestTransform } from './transform-search.js';
 import { extractSpeechSegments, mergeCloseSegments } from './vad.js';
+import { findEmbeddedReference } from './embedded-tracks.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'SubtitleSyncEngine', logDomain: 'subtitles' });
@@ -101,8 +109,31 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 
 		// Step 3: Get reference spans
 		let rawRefSpans: TimeSpan[];
+		let referenceSource: ReferenceSource = options.referenceType === 'video' ? 'audio' : 'subtitle';
 
-		if (options.referenceType === 'video') {
+		const embedded =
+			options.referenceType === 'video' && options.useEmbeddedTracks !== false
+				? await findEmbeddedReference(options.referencePath, {
+						language: options.subtitleLanguage,
+						subtitleCueCount: rawInSpans.length
+					})
+				: null;
+
+		if (embedded) {
+			// A subtitle track muxed into the video is timed against it: a far
+			// better reference than speech detected in the audio.
+			logger.info(
+				{
+					streamIndex: embedded.track.index,
+					codec: embedded.track.codec,
+					language: embedded.track.language,
+					cues: embedded.spans.length
+				},
+				'Using an embedded subtitle track as sync reference'
+			);
+			rawRefSpans = embedded.spans;
+			referenceSource = 'embedded';
+		} else if (options.referenceType === 'video') {
 			// Extract speech segments from video via VAD
 			logger.info('Extracting speech segments from video for sync reference...');
 			rawRefSpans = await extractSpeechSegments(options.referencePath);
@@ -150,22 +181,46 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 		// Step 5: Run alignment
 		// Video references use constant mode (one framerate ratio + one offset):
 		// split-mode DP over dense VAD segments costs too much memory.
-		const effectiveNoSplits = noSplits || options.referenceType === 'video';
+		const effectiveNoSplits = noSplits || referenceSource === 'audio';
 
-		if (options.referenceType === 'video' && !noSplits) {
+		if (referenceSource === 'audio' && !noSplits) {
 			logger.info(
 				'Using constant mode for video reference (split mode disabled for memory safety)'
 			);
 		}
 
+		// Speech detection can match the wrong stretch of audio, so the offset
+		// it may apply is bounded; subtitle references are trusted in full.
+		const maxAbsOffset =
+			options.maxOffsetMs ??
+			(referenceSource === 'audio' ? DEFAULT_VIDEO_MAX_OFFSET_MS : undefined);
+
 		// Steps 6-7: Map the alignment back onto the cues and rewrite them
-		const aligned =
-			effectiveNoSplits || prepIn.spans.length === 1
-				? alignConstant(subtitleContent, subtitleFormat, prepRef.spans, rawInSpans, options)
-				: alignSplit(subtitleContent, subtitleFormat, prepRef.spans, prepIn, inCues.length, {
-						splitPenalty,
-						progress
-					});
+		let aligned: AlignedSubtitle;
+		if (effectiveNoSplits || prepIn.spans.length === 1) {
+			aligned = alignConstant(
+				subtitleContent,
+				subtitleFormat,
+				prepRef.spans,
+				rawInSpans,
+				maxAbsOffset
+			);
+		} else if (referenceSource === 'embedded') {
+			aligned = alignSplitWithFramerate(
+				subtitleContent,
+				subtitleFormat,
+				prepRef.spans,
+				rawInSpans,
+				inCues.length,
+				{ splitPenalty, progress }
+			);
+		} else {
+			aligned = alignSplit(subtitleContent, subtitleFormat, prepRef.spans, prepIn, inCues.length, {
+				splitPenalty,
+				progress
+			});
+		}
+		aligned.result.referenceSource = referenceSource;
 
 		const outputPath = options.outputPath ?? options.subtitlePath;
 		// In place, an untouched UTF-8 subtitle is left alone; anything else is
@@ -219,12 +274,8 @@ function alignConstant(
 	subtitleFormat: SubtitleFormat,
 	refSpans: TimeSpan[],
 	rawInSpans: TimeSpan[],
-	options: SyncOptions
+	maxAbsOffset: number | undefined
 ): AlignedSubtitle {
-	const maxAbsOffset =
-		options.maxOffsetMs ??
-		(options.referenceType === 'video' ? DEFAULT_VIDEO_MAX_OFFSET_MS : undefined);
-
 	const transform = findBestTransform(refSpans, rawInSpans, {
 		scoreFn: standardScoring,
 		maxAbsOffset
@@ -283,6 +334,52 @@ function alignSplit(
 			perCueDeltas: splitCount > 1 ? perCueDeltas : undefined,
 			splitCount,
 			score: aligned.score
+		}
+	};
+}
+
+/**
+ * Split-aware mode after a framerate correction. A subtitle made for another
+ * framerate (25 fps against 23.976) drifts by a minute or more over an
+ * episode; split mode alone would chase that drift with a staircase of
+ * offsets. The constant search finds the ratio first, then the splits handle
+ * what a single ratio cannot: a different cut, an added scene.
+ */
+function alignSplitWithFramerate(
+	subtitleContent: string,
+	subtitleFormat: SubtitleFormat,
+	refSpans: TimeSpan[],
+	rawInSpans: TimeSpan[],
+	numCues: number,
+	opts: { splitPenalty: number; progress: ProgressHandler }
+): AlignedSubtitle {
+	const transform = findBestTransform(refSpans, rawInSpans, { scoreFn: standardScoring });
+	const ratio = transform.applied ? transform.ratio : 1;
+
+	let content = subtitleContent;
+	let inSpans = rawInSpans;
+	if (ratio !== 1) {
+		logger.info(`Framerate correction before split alignment: ratio=${ratio.toFixed(5)}`);
+		const scale = (ms: number) => Math.round(ms * ratio);
+		content = applyTimeMapping(subtitleContent, scale, subtitleFormat);
+		inSpans = rawInSpans.map((s) => createTimeSpan(scale(s.start), scale(s.end)));
+	}
+
+	const aligned = alignSplit(
+		content,
+		subtitleFormat,
+		refSpans,
+		prepareTimeSpans(inSpans),
+		numCues,
+		opts
+	);
+	const moved = ratio !== 1 || (aligned.result.perCueDeltas ?? []).some((d) => d !== 0);
+	return {
+		syncedContent: aligned.syncedContent,
+		result: {
+			...aligned.result,
+			framerateRatio: ratio,
+			unchanged: !moved && aligned.result.offsetMs === 0
 		}
 	};
 }

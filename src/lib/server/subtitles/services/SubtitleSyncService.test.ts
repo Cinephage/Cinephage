@@ -258,6 +258,8 @@ describe('SubtitleSyncService.getSubtitlePaths', () => {
 
 		expect(result.success).toBe(true);
 		expect(result.unchanged).toBe(true);
+		// The engine picks an embedded subtitle track in the subtitle's own language.
+		expect(vi.mocked(syncSubtitles).mock.calls[0][0].subtitleLanguage).toBe('en');
 		const row = (
 			await testDb.db.select().from(subtitles).where(eq(subtitles.id, 'sub-sync-unchanged'))
 		)[0];

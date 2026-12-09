@@ -60,6 +60,8 @@ export interface SyncOptions {
 	noSplits?: boolean;
 	/** Largest offset (ms) the search may apply; video references default to 2 minutes. */
 	maxOffsetMs?: number;
+	/** Language of the subtitle, to prefer an embedded subtitle track in that language */
+	subtitleLanguage?: string | null;
 }
 
 /**
@@ -128,10 +130,15 @@ export class SubtitleSyncService {
 		}
 
 		// Perform sync
-		const result = await this.performSync(subtitlePath, videoPath, options, {
-			subtitleBasePath,
-			videoBasePath
-		});
+		const result = await this.performSync(
+			subtitlePath,
+			videoPath,
+			{ ...options, subtitleLanguage: subtitle[0].language },
+			{
+				subtitleBasePath,
+				videoBasePath
+			}
+		);
 
 		// A guard-refused sync leaves the file untouched: writing offset 0 would
 		// erase a real earlier offset and mark a sync that never happened.
@@ -328,7 +335,8 @@ export class SubtitleSyncService {
 				outputPath,
 				splitPenalty,
 				noSplits,
-				maxOffsetMs: options?.maxOffsetMs
+				maxOffsetMs: options?.maxOffsetMs,
+				subtitleLanguage: options?.subtitleLanguage
 			});
 
 			if (!result.success) {
@@ -356,6 +364,7 @@ export class SubtitleSyncService {
 					offsetMs: result.offsetMs,
 					framerateRatio: result.framerateRatio,
 					unchanged: result.unchanged,
+					referenceSource: result.referenceSource,
 					splitCount: result.splitCount,
 					score: result.score,
 					alignmentTimeMs: result.alignmentTimeMs
