@@ -4,6 +4,7 @@ import {
 	isSubtitleExtension,
 	isZipContent,
 	parseEpisodeMarkers,
+	parseLeadingEpisodeNumber,
 	selectSubtitleZipEntry,
 	type ZipEntryLike
 } from './subtitle-content.js';
@@ -260,7 +261,70 @@ describe('selectSubtitleZipEntry', () => {
 			);
 			expect(result.entry.entryName).toBe('Movie.en.srt');
 		});
+
+		// The SubDL archive that handed S06E01 to every Silicon Valley S06 episode:
+		// entries numbered by episode, without any season marker.
+		const numberedPack = [
+			'01 Artificial Lack of Intelligence.en.srt',
+			'02 Blood Money.en.srt',
+			'03 Hooli Smokes!.en.srt',
+			'07 Exit Event.en.srt'
+		].map((name) => entry(name, 'x'));
+
+		it('reads a leading episode number when entries carry no season marker', () => {
+			const result = selectSubtitleZipEntry(numberedPack, {
+				language: 'en',
+				season: 6,
+				episodes: [2]
+			});
+			expect(result.entry.entryName).toBe('02 Blood Money.en.srt');
+			expect(result.ambiguous).toBe(false);
+		});
+
+		it('refuses a numbered pack without the target episode', () => {
+			expect(() =>
+				selectSubtitleZipEntry(numberedPack, { language: 'en', season: 6, episodes: [4] })
+			).toThrow('Subtitle zip archive has no entry for S06E04');
+		});
+
+		it('refuses to guess between marker-less entries for a known episode', () => {
+			expect(() =>
+				selectSubtitleZipEntry(
+					[entry('Show Pilot.en.srt', 'x'), entry('Show Finale.en.srt', 'x')],
+					{ language: 'en', season: 1, episodes: [3] }
+				)
+			).toThrow('Subtitle zip archive does not identify an entry for S01E03');
+		});
+
+		it('still breaks ties between entries of the target episode', () => {
+			const result = selectSubtitleZipEntry(
+				[entry('Show.S02E04.en.srt', 'x'), entry('Show.S02E04.eng.srt', 'x')],
+				{ language: 'en', season: 2, episodes: [4] }
+			);
+			expect(result.entry.entryName).toBe('Show.S02E04.en.srt');
+			expect(result.ambiguous).toBe(true);
+		});
 	});
+});
+
+describe('parseLeadingEpisodeNumber', () => {
+	it.each([
+		['01 Artificial Lack of Intelligence.en.srt', 1],
+		['12 - Title.srt', 12],
+		['104.Title.srt', 104],
+		['Episode 07.srt', 7],
+		['Ep.08 Title.srt', 8],
+		['E09.srt', 9]
+	])('reads %s as episode %i', (name, expected) => {
+		expect(parseLeadingEpisodeNumber(name)).toBe(expected);
+	});
+
+	it.each(['2014 Title.srt', 'Movie.en.srt', '1080p.srt', '7th Heaven.srt'])(
+		'finds no episode number in %s',
+		(name) => {
+			expect(parseLeadingEpisodeNumber(name)).toBeNull();
+		}
+	);
 });
 
 describe('parseEpisodeMarkers', () => {
