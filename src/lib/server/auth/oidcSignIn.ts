@@ -108,6 +108,22 @@ export function resolveOidcRole(groups: string[], mappings: OidcRoleMapping[]): 
 	return userRows.some((row) => memberOf.has(row.group)) ? 'user' : null;
 }
 
+/**
+ * Role to store when syncing an existing account at sign-in, or null to leave
+ * it as is. While no group maps to admin, the mappings cannot express admin at
+ * all (everyone resolves to user), so they never demote an admin: otherwise
+ * the first SSO sign-in of a linked admin would silently take the role away.
+ */
+export function syncedOidcRole(
+	current: string | undefined,
+	mapped: OidcRole,
+	mappings: OidcRoleMapping[]
+): OidcRole | null {
+	if (current === mapped) return null;
+	if (current === 'admin' && !mappings.some((row) => row.role === 'admin')) return null;
+	return mapped;
+}
+
 export async function findUserIdBySubject(sub: string): Promise<string | null> {
 	return findUserIdByIdentity(OIDC_PROVIDER_ID, sub);
 }
