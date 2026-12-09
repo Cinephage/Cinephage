@@ -1,6 +1,96 @@
-import { describe, it, expect } from 'vitest';
-import { mapDeltasToCues, downsampleSpans } from './subtitle-sync.js';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mapDeltasToCues, downsampleSpans, syncSubtitles } from './subtitle-sync.js';
+import { msToSrtTime, parseSrtCues } from './parsers.js';
 import type { TimeSpan } from './types.js';
+
+/** Deterministic, irregular cues spread over ~25 minutes. */
+function makeCues(count: number): TimeSpan[] {
+	let state = 1234;
+	const next = () => {
+		state = (state * 1103515245 + 12345) % 2147483648;
+		return state / 2147483648;
+	};
+	const spans: TimeSpan[] = [];
+	let t = 4_000;
+	for (let i = 0; i < count; i++) {
+		const length = 900 + Math.round(next() * 2_800);
+		spans.push({ start: t, end: t + length });
+		t += length + 400 + Math.round(next() * 5_000);
+	}
+	return spans;
+}
+
+function toSrt(spans: TimeSpan[]): string {
+	return spans
+		.map((s, i) => `${i + 1}\n${msToSrtTime(s.start)} --> ${msToSrtTime(s.end)}\nLine ${i + 1}`)
+		.join('\n\n');
+}
+
+describe('syncSubtitles (constant mode, end to end)', () => {
+	let dir: string;
+	const ref = makeCues(300);
+
+	beforeEach(async () => {
+		dir = await mkdtemp(join(tmpdir(), 'cinephage-sync-test-'));
+	});
+
+	afterEach(async () => {
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	async function run(input: TimeSpan[]) {
+		const referencePath = join(dir, 'ref.srt');
+		const subtitlePath = join(dir, 'in.srt');
+		const outputPath = join(dir, 'out.srt');
+		await writeFile(referencePath, toSrt(ref));
+		await writeFile(subtitlePath, toSrt(input));
+
+		const result = await syncSubtitles({
+			referenceType: 'subtitle',
+			referencePath,
+			subtitlePath,
+			outputPath,
+			noSplits: true
+		});
+		const output = parseSrtCues(await readFile(outputPath, 'utf-8'));
+		return { result, output };
+	}
+
+	it('repairs a subtitle timed for 25 fps on 23.976 fps media', async () => {
+		const ratio = 25 / (24000 / 1001);
+		// What a PAL-timed subtitle looks like: compressed by the speed-up, plus an offset.
+		const input = ref.map((s) => ({
+			start: Math.round((s.start - 1_500) / ratio),
+			end: Math.round((s.end - 1_500) / ratio)
+		}));
+
+		const { result, output } = await run(input);
+
+		expect(result.success).toBe(true);
+		expect(result.unchanged).toBe(false);
+		expect(result.framerateRatio).toBeCloseTo(ratio, 12);
+		expect(output).toHaveLength(ref.length);
+		// Without the ratio the last cues would be off by over a minute.
+		output.forEach((cue, i) => {
+			expect(Math.abs(cue.startTime - ref[i].start)).toBeLessThanOrEqual(5);
+			expect(Math.abs(cue.endTime - ref[i].end)).toBeLessThanOrEqual(5);
+		});
+	});
+
+	it('leaves an already synced subtitle byte-for-byte untouched', async () => {
+		const { result, output } = await run(ref);
+
+		expect(result.success).toBe(true);
+		expect(result.unchanged).toBe(true);
+		expect(result.offsetMs).toBe(0);
+		expect(result.framerateRatio).toBe(1);
+		expect(await readFile(join(dir, 'out.srt'), 'utf-8')).toBe(toSrt(ref));
+		expect(output.map((c) => c.startTime)).toEqual(ref.map((s) => s.start));
+	});
+});
 
 describe('subtitle-sync', () => {
 	// =========================================================================
