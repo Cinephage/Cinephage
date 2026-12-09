@@ -3,11 +3,14 @@
  *
  * A track muxed into the video was timed against that exact video, so a
  * subtitle made from it needs no sync. Text tracks (SRT, ASS, WebVTT,
- * mov_text) are copied or converted by ffmpeg.
+ * mov_text) are copied by ffmpeg; Blu-ray PGS image tracks are decoded here
+ * and read with Tesseract.
  */
 
 import { execFile } from 'node:child_process';
-import { extname } from 'node:path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { createChildLogger } from '#lib/logging/index.js';
@@ -16,6 +19,13 @@ import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
 import { matchesRequirement } from '../requirement-matcher.js';
 import { parseSubtitleToCues } from '../sync/parsers.js';
 import { listEmbeddedSubtitleTracks, type EmbeddedSubtitleTrack } from '../sync/embedded-tracks.js';
+import { bitmapToPgm, decodePgs, type PgsCue } from './pgs.js';
+import {
+	cleanOcrText,
+	getInstalledTesseractLanguages,
+	ocrImages,
+	tesseractLanguageFor
+} from './ocr.js';
 
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 const execFileAsync = promisify(execFile);
@@ -25,11 +35,15 @@ const EXTRACTION_MAX_BUFFER = 64 * 1024 * 1024;
 
 /** Codecs ffmpeg can copy (ASS) or convert (the rest) to a text subtitle. */
 const ASS_CODECS = new Set(['ass', 'ssa']);
+/** Image codecs this module can read. DVD and DVB subtitles are not decoded yet. */
+const OCR_CODECS = new Set(['hdmv_pgs_subtitle']);
 
 /** A full track has at least this many cues... */
 const MIN_FULL_TRACK_CUES = 30;
 /** ...and this many per minute of video: a forced track has a handful per film. */
 const MIN_FULL_TRACK_CUES_PER_MINUTE = 1.5;
+/** OCR that reads text from fewer cues than this share has failed. */
+const MIN_OCR_TEXT_SHARE = 0.8;
 /** Each extraction reads the whole file: try at most this many tracks. */
 const MAX_TRACK_ATTEMPTS = 2;
 
@@ -44,7 +58,7 @@ export interface EmbeddedExtraction {
 	content: Buffer;
 	format: 'srt' | 'ass';
 	track: EmbeddedSubtitleTrack;
-	method: 'copy';
+	method: 'copy' | 'ocr';
 	cueCount: number;
 }
 
@@ -65,7 +79,9 @@ export function candidateTracks(
 		(t.hearingImpaired === wantHi ? 0 : 1);
 	return tracks
 		.filter((t) => !t.commentary)
-		.filter((t) => t.kind === 'text' && opts.allowText)
+		.filter((t) =>
+			t.kind === 'text' ? opts.allowText : opts.allowImage && OCR_CODECS.has(t.codec)
+		)
 		.filter((t) =>
 			matchesRequirement(
 				{ language: t.language, isForced: t.forced, isHearingImpaired: t.hearingImpaired },
@@ -94,7 +110,7 @@ export async function extractEmbeddedSubtitle(
 ): Promise<EmbeddedExtraction | null> {
 	// A .strm points at a remote stream: reading it whole is out of the question.
 	if (extname(videoPath).toLowerCase() === '.strm') return null;
-	if (!opts.allowText) return null;
+	if (!opts.allowText && !opts.allowImage) return null;
 
 	try {
 		const probe = await runFFprobe(videoPath);
@@ -104,7 +120,11 @@ export async function extractEmbeddedSubtitle(
 		const candidates = candidateTracks(listEmbeddedSubtitleTracks(probe), requirement, opts);
 
 		for (const track of candidates.slice(0, MAX_TRACK_ATTEMPTS)) {
-			const extraction = await extractTextTrack(videoPath, track);
+			const extraction =
+				track.kind === 'text'
+					? await extractTextTrack(videoPath, track)
+					: await extractImageTrack(videoPath, track);
+			if (!extraction) continue;
 			const minCues = minimumCues(track.forced, durationSeconds);
 			if (extraction.cueCount >= minCues) return extraction;
 			logger.info(
@@ -134,7 +154,7 @@ async function runFfmpeg(args: string[]): Promise<Buffer> {
 async function extractTextTrack(
 	videoPath: string,
 	track: EmbeddedSubtitleTrack
-): Promise<EmbeddedExtraction> {
+): Promise<EmbeddedExtraction | null> {
 	const format = ASS_CODECS.has(track.codec) ? 'ass' : 'srt';
 	const content = await runFfmpeg([
 		'-i',
@@ -149,4 +169,92 @@ async function extractTextTrack(
 	]);
 	const cueCount = parseSubtitleToCues(content.toString('utf8'), format).length;
 	return { content, format, track, method: 'copy', cueCount };
+}
+
+async function extractImageTrack(
+	videoPath: string,
+	track: EmbeddedSubtitleTrack
+): Promise<EmbeddedExtraction | null> {
+	const ocrLanguage = tesseractLanguageFor(track.language);
+	if (!ocrLanguage || !(await getInstalledTesseractLanguages()).has(ocrLanguage)) {
+		logger.info(
+			{ streamIndex: track.index, language: track.language, ocrLanguage },
+			'No Tesseract model for this subtitle language; skipping the image track'
+		);
+		return null;
+	}
+
+	const workDir = await mkdtemp(join(tmpdir(), 'cinephage-ocr-'));
+	try {
+		const supPath = join(workDir, 'track.sup');
+		await runFfmpeg([
+			'-i',
+			videoPath,
+			'-map',
+			`0:${track.index}`,
+			'-c:s',
+			'copy',
+			'-f',
+			'sup',
+			supPath
+		]);
+		const cues = decodePgs(await readFile(supPath));
+		if (cues.length === 0) return null;
+
+		// One image at a time: a film has a thousand cues, each a few hundred kB as PGM.
+		const imagePaths: string[] = [];
+		for (const [i, cue] of cues.entries()) {
+			const path = join(workDir, `${i}.pgm`);
+			await writeFile(path, bitmapToPgm(cue.bitmap));
+			imagePaths.push(path);
+		}
+		const started = performance.now();
+		const texts = await ocrImages(workDir, imagePaths, ocrLanguage, (p, c) => writeFile(p, c));
+		const lines = texts.map((text) => cleanOcrText(text, track.language));
+		const read = lines.filter(Boolean).length;
+		logger.info(
+			{
+				streamIndex: track.index,
+				cues: cues.length,
+				read,
+				ocrMs: Math.round(performance.now() - started)
+			},
+			'Read an embedded image subtitle track with OCR'
+		);
+		if (read < cues.length * MIN_OCR_TEXT_SHARE) {
+			logger.warn(
+				{ streamIndex: track.index, cues: cues.length, read },
+				'OCR read too few cues of the embedded image track'
+			);
+			return null;
+		}
+		const content = Buffer.from(buildSrt(cues, lines), 'utf8');
+		return { content, format: 'srt', track, method: 'ocr', cueCount: read };
+	} finally {
+		await rm(workDir, { recursive: true, force: true });
+	}
+}
+
+function formatSrtTime(ms: number): string {
+	const h = Math.floor(ms / 3_600_000);
+	const m = Math.floor((ms % 3_600_000) / 60_000);
+	const s = Math.floor((ms % 60_000) / 1000);
+	const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+	return `${pad(h)}:${pad(m)}:${pad(s)},${pad(ms % 1000, 3)}`;
+}
+
+/** SRT from timed cues and their text; a cue shown in the top half keeps its place with {\an8}. */
+export function buildSrt(cues: PgsCue[], texts: string[]): string {
+	const blocks: string[] = [];
+	cues.forEach((cue, i) => {
+		const text = texts[i];
+		if (!text) return;
+		const top = cue.frameHeight > 0 && cue.y + cue.bitmap.height < cue.frameHeight / 2;
+		blocks.push(
+			`${blocks.length + 1}\n${formatSrtTime(cue.startMs)} --> ${formatSrtTime(cue.endMs)}\n${
+				top ? '{\\an8}' : ''
+			}${text}\n`
+		);
+	});
+	return blocks.join('\n');
 }

@@ -347,7 +347,7 @@ export class SubtitleDownloadService {
 				isForced: track.forced,
 				isHearingImpaired: track.hearingImpaired,
 				providerId: null,
-				providerName: 'Embedded track',
+				providerName: extraction.method === 'ocr' ? 'Embedded track (OCR)' : 'Embedded track',
 				providerSubtitleId: `stream:${track.index}`,
 				matchScore: null,
 				isHashMatch: false,
