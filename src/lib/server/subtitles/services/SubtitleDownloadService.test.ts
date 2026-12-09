@@ -412,6 +412,20 @@ describe('SubtitleDownloadService', () => {
 		expect(rows[0].format).toBe('ass');
 	});
 
+	it('saves a Windows-1252 subtitle as UTF-8 with its accents', async () => {
+		const movieId = await seedMovie();
+		const service = SubtitleDownloadService.getInstance();
+		providerDownloadMock.mockResolvedValue(
+			Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nDéjà façonné\n', 'latin1')
+		);
+
+		const result = await service.downloadForMovie(movieId, buildSearchResult());
+
+		const saved = await fsPromises.readFile(result.path, 'utf-8');
+		expect(saved).toContain('Déjà façonné');
+		expect(saved).not.toContain('�');
+	});
+
 	it('detects VTT content', async () => {
 		const movieId = await seedMovie();
 		const service = SubtitleDownloadService.getInstance();
