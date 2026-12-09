@@ -141,6 +141,21 @@ export interface TransformSearchOptions {
 
 type ScoredTransform = TimeTransform & { score: number; spans: TimeSpan[] };
 
+/**
+ * Score of the raw cue spans `inSpans`, once moved by `transform`, against
+ * `refSpans`: how well one given transform fits, without searching.
+ */
+export function scoreTransform(
+	refSpans: TimeSpan[],
+	inSpans: TimeSpan[],
+	transform: TimeTransform,
+	scoreFn: ScoreFunction
+): number {
+	const scaled =
+		transform.ratio === 1 ? inSpans : inSpans.map((span) => scaleSpan(span, transform.ratio));
+	return computeScoreAtOffset(refSpans, prepareTimeSpans(scaled).spans, transform.delta, scoreFn);
+}
+
 /** Apply a transform to one timestamp. */
 export function applyTransform(ms: number, transform: TimeTransform): number {
 	return Math.round(ms * transform.ratio) + transform.delta;
