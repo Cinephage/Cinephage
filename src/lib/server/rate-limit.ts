@@ -151,7 +151,7 @@ function isPrivateIp(ip: string | undefined | null): boolean {
  * Security: Prevents IP spoofing by only trusting X-Forwarded-For when
  * the direct connection comes from a private IP (indicating a reverse proxy)
  */
-function getRateLimitKey(event: RequestEvent, prefix: string): string {
+export function getRateLimitKey(event: RequestEvent, prefix: string): string {
 	// Signed-in traffic is keyed by account, not by address + user agent. The
 	// user agent is client-controlled, so folding it into the key let a script
 	// mint a fresh bucket per request; the account cannot be rotated without

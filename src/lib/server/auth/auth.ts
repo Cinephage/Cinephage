@@ -23,6 +23,7 @@ import { plexAuth } from './plex-plugin.js';
 import { oidcAuth } from './oidc-plugin.js';
 import { jellyfinAuth } from './jellyfin-plugin.js';
 import { getTrustedProvisioningSource } from './provisioning.js';
+import { RESET_TOKEN_TTL_SECONDS, sendPasswordResetEmail } from './password-reset.js';
 
 function getFirstForwardedHeaderValue(value: string | null): string | null {
 	if (!value) {
@@ -221,7 +222,13 @@ export const auth = betterAuth({
 		enabled: true,
 		requireEmailVerification: false, // No email verification needed
 		minPasswordLength: 8,
-		maxPasswordLength: 128
+		maxPasswordLength: 128,
+		// Self-service reset, mailed through the SMTP connection marked for
+		// account emails (see password-reset.ts). A reset signs out every
+		// other session, since a forgotten password may be a stolen one.
+		sendResetPassword: async (data) => sendPasswordResetEmail(data),
+		resetPasswordTokenExpiresIn: RESET_TOKEN_TTL_SECONDS,
+		revokeSessionsOnPasswordReset: true
 	},
 
 	// Enable username plugin
