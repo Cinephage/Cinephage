@@ -38,6 +38,9 @@ describe('cleanOcrText', () => {
 
 	it('fixes the English lone pronoun', () => {
 		expect(cleanOcrText("l think l'm late.", 'en')).toBe("I think I'm late.");
+		expect(cleanOcrText("I'm...l'm sorry. ...|t's late, all.", 'en')).toBe(
+			"I'm...I'm sorry. ...It's late, all."
+		);
 	});
 
 	it('normalizes quotes and dashes and drops lines with no letter', () => {

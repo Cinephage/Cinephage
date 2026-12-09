@@ -148,9 +148,9 @@ const FRENCH_WORD_I_FIXES: Array<[RegExp, string]> = [
 ];
 
 const ENGLISH_WORD_I_FIXES: Array<[RegExp, string]> = [
-	// A lone lowercase L is the pronoun.
-	[/(^|[\s"'-])l(?=\s|$|[,.!?])/gm, '$1I'],
-	[/(^|[\s"'-])l'(m|ll|ve|d)\b/gm, "$1I'$2"]
+	// A lone lowercase L is the pronoun ("l think", "...l'm sorry").
+	[/(?<![\p{L}\p{N}'])l(?![\p{L}\p{N}'])/gu, 'I'],
+	[/(?<![\p{L}\p{N}])l'(m|ll|ve|d)\b/gu, "I'$1"]
 ];
 
 /**
@@ -167,7 +167,7 @@ export function cleanOcrText(text: string, languageTag: string): string {
 		.map((line) =>
 			line
 				// "|" is a capital i at the start of a word, an l inside one.
-				.replace(/(^|[\s"'(-])\|/g, '$1I')
+				.replace(/(?<![\p{L}\p{N}])\|/gu, 'I')
 				.replace(/\|/g, 'l')
 				.replace(/\s{2,}/g, ' ')
 				.trim()
