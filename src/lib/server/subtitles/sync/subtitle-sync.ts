@@ -16,6 +16,7 @@
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { applyMediaFileMode } from '#lib/server/filesystem/mkdir-helpers.js';
+import { decodeSubtitleText } from '../encoding.js';
 
 import type { SubtitleFormat } from '../types.js';
 import type { ProgressHandler, SyncOptions, SyncResult, TimeDelta, TimeSpan } from './types.js';
@@ -66,7 +67,10 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 
 	try {
 		// Step 1: Read incorrect subtitle file
-		const subtitleContent = await readFile(options.subtitlePath, 'utf-8');
+		// Decoded for its real encoding: reading a Windows-1252 file as UTF-8
+		// would turn every accented letter into U+FFFD when it is written back.
+		const decoded = decodeSubtitleText(await readFile(options.subtitlePath));
+		const subtitleContent = decoded.text;
 		const subtitleFormat = detectFormat(subtitleContent);
 
 		if (subtitleFormat === 'unknown') {
@@ -113,7 +117,7 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 			}
 		} else {
 			// Parse reference subtitle
-			const refContent = await readFile(options.referencePath, 'utf-8');
+			const refContent = decodeSubtitleText(await readFile(options.referencePath)).text;
 			rawRefSpans = parseSubtitleToSpans(refContent);
 		}
 
@@ -164,14 +168,19 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 					});
 
 		const outputPath = options.outputPath ?? options.subtitlePath;
-		await writeFile(
-			outputPath,
-			aligned.syncedContent,
-			options.outputPath ? { encoding: 'utf-8', flag: 'wx' } : 'utf-8'
-		);
-		await applyMediaFileMode(outputPath);
-
-		logger.info(`Synced subtitle written to ${outputPath}`);
+		// In place, an untouched UTF-8 subtitle is left alone; anything else is
+		// written, which also stores a legacy-encoded subtitle as UTF-8.
+		const leaveInPlace =
+			!options.outputPath && aligned.result.unchanged === true && decoded.encoding === 'utf-8';
+		if (!leaveInPlace) {
+			await writeFile(
+				outputPath,
+				aligned.syncedContent,
+				options.outputPath ? { encoding: 'utf-8', flag: 'wx' } : 'utf-8'
+			);
+			await applyMediaFileMode(outputPath);
+			logger.info(`Synced subtitle written to ${outputPath}`);
+		}
 
 		return {
 			success: true,

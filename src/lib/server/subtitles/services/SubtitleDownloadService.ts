@@ -35,6 +35,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { getSubtitleSyncService } from './SubtitleSyncService';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/index.js';
 import { assertSubtitleDownloadUrlSafe } from '../download-safety.js';
+import { subtitleBytesToUtf8 } from '../encoding.js';
 
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 
@@ -384,6 +385,10 @@ export class SubtitleDownloadService {
 				`Downloaded content from ${result.providerName} is not a recognized subtitle format`
 			);
 		}
+
+		// Store text subtitles as UTF-8: providers often serve Windows-1252, and
+		// every later reader (sync, media servers) expects UTF-8.
+		content = subtitleBytesToUtf8(content);
 
 		// Canonicalize through the server boundary: unknown provider language
 		// values become `und`, never an invented or raw non-canonical tag.

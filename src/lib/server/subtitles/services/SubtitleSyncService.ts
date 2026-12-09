@@ -32,6 +32,7 @@ import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 import type { SubtitleSyncResult } from '../types';
 import { syncSubtitles } from '../sync/index.js';
+import { decodeSubtitleText } from '../encoding.js';
 import {
 	openPathWithinBase,
 	resolveCanonicalRegularPathWithinBase,
@@ -218,7 +219,8 @@ export class SubtitleSyncService {
 			}
 			subtitleHandle = await openPathWithinBase(subtitleBasePath!, subtitlePath, 'r+');
 			// Read and shift subtitle through the opened handle, not the pathname.
-			const content = await subtitleHandle.readFile('utf-8');
+			// Real encoding, not assumed UTF-8: the write below is UTF-8 either way.
+			const content = decodeSubtitleText(await subtitleHandle.readFile()).text;
 			const shifted = this.shiftSrtTiming(content, offsetMs);
 			await subtitleHandle.truncate(0);
 			const shiftedBuffer = Buffer.from(shifted, 'utf-8');

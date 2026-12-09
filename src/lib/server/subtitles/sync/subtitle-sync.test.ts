@@ -59,6 +59,28 @@ describe('syncSubtitles (constant mode, end to end)', () => {
 		return { result, output };
 	}
 
+	it('keeps the accents of a Windows-1252 subtitle and writes it back as UTF-8', async () => {
+		const referencePath = join(dir, 'ref.srt');
+		const subtitlePath = join(dir, 'in.srt');
+		await writeFile(referencePath, toSrt(ref));
+		// Windows-1252 bytes (é = 0xE9, ç = 0xE7), as many providers serve French.
+		const shifted = ref.map((s) => ({ start: s.start + 2_000, end: s.end + 2_000 }));
+		const latin = toSrt(shifted).replace(/Line (\d+)/g, 'Réplique façonnée $1');
+		await writeFile(subtitlePath, Buffer.from(latin, 'latin1'));
+
+		const result = await syncSubtitles({
+			referenceType: 'subtitle',
+			referencePath,
+			subtitlePath,
+			noSplits: true
+		});
+
+		expect(result.success).toBe(true);
+		const written = await readFile(subtitlePath, 'utf-8');
+		expect(written).not.toContain('�');
+		expect(parseSrtCues(written)[0].text).toBe('Réplique façonnée 1');
+	});
+
 	it('repairs a subtitle timed for 25 fps on 23.976 fps media', async () => {
 		const ratio = 25 / (24000 / 1001);
 		// What a PAL-timed subtitle looks like: compressed by the speed-up, plus an offset.

@@ -36,6 +36,7 @@ import {
 	readOidcIdentity,
 	resolveOidcRole,
 	resolveOidcSignIn,
+	syncedOidcRole,
 	type OidcIdentity,
 	type OidcRole
 } from './oidcSignIn.js';
@@ -315,14 +316,18 @@ export const oidcAuth = () =>
 					const currentRole = (user as { role?: string }).role;
 					const isExisting =
 						decision.outcome === 'existing' || decision.outcome === 'link-by-email';
-					if (isExisting && config.syncRole && currentRole !== role) {
+					const syncedRole =
+						isExisting && config.syncRole
+							? syncedOidcRole(currentRole, role, config.roleMappings)
+							: null;
+					if (syncedRole) {
 						if (currentRole === 'admin' && (await getAdminCount()) <= 1) {
 							logger.warn(
 								{ userId },
 								'[OidcSignIn] Groups map the only admin to user; keeping admin'
 							);
 						} else {
-							updates.role = role;
+							updates.role = syncedRole;
 						}
 					}
 					const currentImage = user.image ?? null;

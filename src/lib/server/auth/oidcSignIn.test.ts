@@ -4,7 +4,53 @@ import { describe, expect, it, vi } from 'vitest';
 // only the pure helpers, so keep the import side-effect free.
 vi.mock('#lib/server/db/index.js', () => ({ db: {} }));
 
-const { readOidcIdentity, resolveOidcRole } = await import('./oidcSignIn.js');
+const { readOidcIdentity, resolveOidcRole, syncedOidcRole } = await import('./oidcSignIn.js');
+
+describe('syncedOidcRole', () => {
+	const admin = { group: 'admin', role: 'admin' as const };
+	const cinner = { group: 'cinner', role: 'user' as const };
+
+	it.each([
+		{
+			name: 'unchanged role: nothing to store',
+			current: 'user',
+			mapped: 'user',
+			mappings: [admin],
+			expected: null
+		},
+		{ name: 'promotion', current: 'user', mapped: 'admin', mappings: [admin], expected: 'admin' },
+		{
+			name: 'demotion by an admin mapping',
+			current: 'admin',
+			mapped: 'user',
+			mappings: [admin],
+			expected: 'user'
+		},
+		{
+			name: 'no mappings never demote',
+			current: 'admin',
+			mapped: 'user',
+			mappings: [],
+			expected: null
+		},
+		{
+			name: 'user rows alone never demote',
+			current: 'admin',
+			mapped: 'user',
+			mappings: [cinner],
+			expected: null
+		},
+		{
+			name: 'unknown current role is set',
+			current: undefined,
+			mapped: 'user',
+			mappings: [],
+			expected: 'user'
+		}
+	] as const)('$name', ({ current, mapped, mappings, expected }) => {
+		expect(syncedOidcRole(current, mapped, [...mappings])).toBe(expected);
+	});
+});
 
 describe('resolveOidcRole', () => {
 	const admin = { group: 'admin', role: 'admin' as const };
