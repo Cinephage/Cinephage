@@ -26,6 +26,7 @@ import {
 	rootFolders
 } from '#lib/server/db/schema.js';
 import { eq, and, inArray, isNull } from 'drizzle-orm';
+import { releaseNamesOtherEpisode } from '../acquisition.js';
 import { randomUUID } from 'node:crypto';
 import { writeFile, unlink, rename } from 'node:fs/promises';
 import { applyMediaFileMode, ensureMediaDirectory } from '#lib/server/filesystem/mkdir-helpers.js';
@@ -224,6 +225,17 @@ export class SubtitleDownloadService {
 			.map((ep) => ep.episodeNumber);
 		if (!episodeNumbers.includes(episode[0].episodeNumber)) {
 			episodeNumbers.push(episode[0].episodeNumber);
+		}
+
+		// A result whose release name states another episode is that episode's
+		// subtitle, whichever provider listed it for this one.
+		const otherEpisode = releaseNamesOtherEpisode(result.releaseName, {
+			season: episode[0].seasonNumber,
+			episodeNumbers,
+			absoluteEpisode: episode[0].absoluteEpisodeNumber
+		});
+		if (otherEpisode) {
+			throw new Error(`Subtitle release "${result.releaseName}" is for ${otherEpisode}`);
 		}
 
 		// Download and save

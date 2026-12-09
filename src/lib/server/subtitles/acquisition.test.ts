@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	releaseNamesOtherEpisode,
 	CandidateDownloadError,
 	downloadFirstAvailable,
 	MAX_DOWNLOAD_ATTEMPTS,
@@ -168,5 +169,40 @@ describe('downloadFirstAvailable', () => {
 				throw new Error('No subtitle file found in zip archive');
 			})
 		).rejects.toThrow(/^No subtitle file found in zip archive$/);
+	});
+});
+
+describe('releaseNamesOtherEpisode', () => {
+	const target = { season: 1, episodeNumbers: [12], absoluteEpisode: 12 };
+
+	it('refuses a release that names another episode', () => {
+		expect(
+			releaseNamesOtherEpisode(
+				'[Crunchyroll] Dragon Quest: The Adventure of Dai (2020) - 37',
+				target
+			)
+		).toBe('episode 37');
+		expect(releaseNamesOtherEpisode('Show.S01E05.1080p.WEB-GRP', target)).toBe('S01E05');
+	});
+
+	it('accepts this episode, a pack that holds it and a name without an episode', () => {
+		expect(releaseNamesOtherEpisode('Show.S01E12.1080p.WEB-GRP', target)).toBeNull();
+		expect(releaseNamesOtherEpisode('[Group] Show - 12 (1080p)', target)).toBeNull();
+		expect(releaseNamesOtherEpisode('Show.S01E01-E24.1080p', target)).toBeNull();
+		expect(releaseNamesOtherEpisode('Show Season 1 Complete', target)).toBeNull();
+		expect(releaseNamesOtherEpisode('WEB-DL', target)).toBeNull();
+		expect(releaseNamesOtherEpisode(undefined, target)).toBeNull();
+	});
+
+	it('accepts an anime absolute number and leaves another season numbering alone', () => {
+		const later = { season: 2, episodeNumbers: [1], absoluteEpisode: 26 };
+		expect(releaseNamesOtherEpisode('[Group] Show - 26 (1080p)', later)).toBeNull();
+		expect(releaseNamesOtherEpisode('Show.S04E01.1080p', later)).toBeNull();
+	});
+
+	it('accepts a multi-episode file when the release names any of its episodes', () => {
+		expect(
+			releaseNamesOtherEpisode('Show.S01E13.1080p', { season: 1, episodeNumbers: [12, 13] })
+		).toBeNull();
 	});
 });
