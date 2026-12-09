@@ -18,6 +18,10 @@ import { getSubtitleDownloadService } from './services/SubtitleDownloadService.j
 import { LanguageProfileService } from './services/LanguageProfileService.js';
 import { selectBestCandidate, type CandidateRejectionReason } from './acquisition.js';
 import {
+	extractMissingFromEmbeddedTracks,
+	type EmbeddedAcquisition
+} from '#lib/server/subtitles/embedded/acquire.js';
+import {
 	filterSearchEligible,
 	recordSearchFailure,
 	resetSearchFailure
@@ -183,19 +187,22 @@ export async function autoSearchMovie(
 	const languages = requirementLanguages(effective.requirements, options.languages);
 	if (languages.length === 0) return emptyResult('movie', movie.id, movie.title, 'no_profile');
 
+	// A track of the video itself comes first: timed exactly, nothing to download.
+	const embedded = await extractMissingFromEmbeddedTracks('movie', movie.id, missing);
+
 	// Per-requirement backoff: attempt only requirements whose window is open.
 	const activeMissing = options.requirement
-		? missing
-		: await filterSearchEligible('movie', movie.id, missing);
+		? embedded.remaining
+		: await filterSearchEligible('movie', movie.id, embedded.remaining);
 	if (activeMissing.length === 0) {
-		return {
+		return withEmbedded(embedded, {
 			ownerType: 'movie',
 			ownerId: movie.id,
 			title: movie.title,
 			searched: false,
 			outcomes: [],
 			downloaded: 0
-		};
+		});
 	}
 
 	const minScore = effective.profile?.minimumScore ?? DEFAULT_MINIMUM_SCORE;
@@ -205,13 +212,16 @@ export async function autoSearchMovie(
 		minimumScore: minScore
 	});
 
-	return acquireRequirements(
-		'movie',
-		movie.id,
-		movie.title,
-		activeMissing,
-		searchResults.results,
-		minScore
+	return withEmbedded(
+		embedded,
+		await acquireRequirements(
+			'movie',
+			movie.id,
+			movie.title,
+			activeMissing,
+			searchResults.results,
+			minScore
+		)
 	);
 }
 
@@ -255,19 +265,22 @@ export async function autoSearchEpisode(
 	const languages = requirementLanguages(effective.requirements, options.languages);
 	if (languages.length === 0) return emptyResult('episode', episode.id, title, 'no_profile');
 
+	// A track of the video itself comes first: timed exactly, nothing to download.
+	const embedded = await extractMissingFromEmbeddedTracks('episode', episode.id, missing);
+
 	// Per-requirement backoff: attempt only requirements whose window is open.
 	const activeMissing = options.requirement
-		? missing
-		: await filterSearchEligible('episode', episode.id, missing);
+		? embedded.remaining
+		: await filterSearchEligible('episode', episode.id, embedded.remaining);
 	if (activeMissing.length === 0) {
-		return {
+		return withEmbedded(embedded, {
 			ownerType: 'episode',
 			ownerId: episode.id,
 			title,
 			searched: false,
 			outcomes: [],
 			downloaded: 0
-		};
+		});
 	}
 
 	const minScore = effective.profile?.minimumScore ?? DEFAULT_MINIMUM_SCORE;
@@ -277,14 +290,42 @@ export async function autoSearchEpisode(
 		minimumScore: minScore
 	});
 
-	return acquireRequirements(
-		'episode',
-		episode.id,
-		title,
-		activeMissing,
-		searchResults.results,
-		minScore
+	return withEmbedded(
+		embedded,
+		await acquireRequirements(
+			'episode',
+			episode.id,
+			title,
+			activeMissing,
+			searchResults.results,
+			minScore
+		)
 	);
+}
+
+/** Put the requirements satisfied from embedded tracks in front of the search result. */
+function withEmbedded(
+	embedded: EmbeddedAcquisition,
+	result: AutoSearchItemResult
+): AutoSearchItemResult {
+	if (embedded.extracted.length === 0) return result;
+	const outcomes: RequirementOutcome[] = embedded.extracted.map(
+		({ requirement, result: saved }) => ({
+			requirementKey: requirementKey(requirement),
+			tag: requirement.tag,
+			variant: requirement.variant,
+			accessibility: requirement.accessibility,
+			reason: 'downloaded',
+			language: saved.language,
+			providerName: 'Embedded track'
+		})
+	);
+	return {
+		...result,
+		outcomes: [...outcomes, ...result.outcomes],
+		downloaded: result.downloaded + embedded.extracted.length,
+		subtitle: embedded.extracted[0].result ?? result.subtitle
+	};
 }
 
 /**

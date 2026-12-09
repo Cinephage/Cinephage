@@ -2,6 +2,7 @@ import type { RequestHandler } from './$types';
 import { db } from '#lib/server/db/index.js';
 import { subtitleHistory } from '#lib/server/db/schema.js';
 import { eq, desc, and, gte, lte } from 'drizzle-orm';
+import type { SubtitleAction } from '#lib/server/subtitles/types.js';
 
 /**
  * GET /api/subtitles/history
@@ -29,12 +30,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	}
 
 	if (action) {
-		conditions.push(
-			eq(
-				subtitleHistory.action,
-				action as 'downloaded' | 'deleted' | 'synced' | 'upgraded' | 'manual_upload' | 'discovered'
-			)
-		);
+		conditions.push(eq(subtitleHistory.action, action as SubtitleAction));
 	}
 
 	if (providerId) {

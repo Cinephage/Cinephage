@@ -14,6 +14,7 @@ import { getSubtitleDownloadService } from './SubtitleDownloadService.js';
 import { LanguageProfileService } from './LanguageProfileService.js';
 import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
 import { selectBestCandidate } from '../acquisition.js';
+import { extractMissingFromEmbeddedTracks } from '#lib/server/subtitles/embedded/acquire.js';
 import {
 	filterSearchEligible,
 	recordSearchFailure,
@@ -191,8 +192,12 @@ async function searchForMovie(
 		return result;
 	}
 
+	// A track of the video itself comes first: timed exactly, nothing to download.
+	const embedded = await extractMissingFromEmbeddedTracks('movie', movieId, status.missing);
+	result.downloaded += embedded.extracted.length;
+
 	// Per-requirement backoff (shared gate): skip requirements whose window is closed.
-	const activeMissing = await filterSearchEligible('movie', movieId, status.missing);
+	const activeMissing = await filterSearchEligible('movie', movieId, embedded.remaining);
 	if (activeMissing.length === 0) {
 		logger.debug(
 			{ movieId, title: movie.title },
@@ -396,8 +401,12 @@ async function searchForEpisode(
 		return result;
 	}
 
+	// A track of the video itself comes first: timed exactly, nothing to download.
+	const embedded = await extractMissingFromEmbeddedTracks('episode', episodeId, status.missing);
+	result.downloaded += embedded.extracted.length;
+
 	// Per-requirement backoff (shared gate): skip requirements whose window is closed.
-	const activeMissing = await filterSearchEligible('episode', episodeId, status.missing);
+	const activeMissing = await filterSearchEligible('episode', episodeId, embedded.remaining);
 	if (activeMissing.length === 0) {
 		logger.debug(
 			{ episodeId, seriesTitle: seriesData.title },

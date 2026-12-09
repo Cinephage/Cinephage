@@ -28,6 +28,8 @@
 		assumedLanguage: string | null;
 		autoSyncSubtitles: boolean;
 		preferOriginalTitle: boolean;
+		extractEmbeddedTextSubtitles: boolean;
+		extractEmbeddedImageSubtitles: boolean;
 	}
 
 	interface Props {
@@ -65,6 +67,8 @@
 	let unknownPolicy = $state<'und' | 'assume-language'>('und');
 	let assumedLanguage = $state('');
 	let autoSyncSubtitles = $state(true);
+	let extractEmbeddedTextSubtitles = $state(false);
+	let extractEmbeddedImageSubtitles = $state(false);
 
 	/** The values the drafts are compared against; trails `settings` until saved. */
 	let savedSnapshot = $state<LanguageSettingsValues>({
@@ -74,7 +78,9 @@
 		unknownSubtitlePolicy: 'und',
 		assumedLanguage: null,
 		autoSyncSubtitles: true,
-		preferOriginalTitle: false
+		preferOriginalTitle: false,
+		extractEmbeddedTextSubtitles: false,
+		extractEmbeddedImageSubtitles: false
 	});
 
 	const dirtyState = $derived(
@@ -85,7 +91,9 @@
 			unknownPolicy !== savedSnapshot.unknownSubtitlePolicy ||
 			(assumedLanguage || null) !== (savedSnapshot.assumedLanguage ?? null) || // Switching back to the 'und' policy clears a stored assumed language.
 			(unknownPolicy === 'und' && !!savedSnapshot.assumedLanguage) ||
-			autoSyncSubtitles !== savedSnapshot.autoSyncSubtitles
+			autoSyncSubtitles !== savedSnapshot.autoSyncSubtitles ||
+			extractEmbeddedTextSubtitles !== savedSnapshot.extractEmbeddedTextSubtitles ||
+			extractEmbeddedImageSubtitles !== savedSnapshot.extractEmbeddedImageSubtitles
 	);
 
 	$effect(() => {
@@ -109,6 +117,8 @@
 		unknownPolicy = settings.unknownSubtitlePolicy;
 		assumedLanguage = settings.assumedLanguage ?? '';
 		autoSyncSubtitles = settings.autoSyncSubtitles;
+		extractEmbeddedTextSubtitles = settings.extractEmbeddedTextSubtitles ?? false;
+		extractEmbeddedImageSubtitles = settings.extractEmbeddedImageSubtitles ?? false;
 	});
 
 	/** Make sure the current value stays selectable even when absent from the catalogue. */
@@ -191,6 +201,12 @@
 		if (autoSyncSubtitles !== savedSnapshot.autoSyncSubtitles) {
 			patch.autoSyncSubtitles = autoSyncSubtitles;
 		}
+		if (extractEmbeddedTextSubtitles !== savedSnapshot.extractEmbeddedTextSubtitles) {
+			patch.extractEmbeddedTextSubtitles = extractEmbeddedTextSubtitles;
+		}
+		if (extractEmbeddedImageSubtitles !== savedSnapshot.extractEmbeddedImageSubtitles) {
+			patch.extractEmbeddedImageSubtitles = extractEmbeddedImageSubtitles;
+		}
 
 		return patch;
 	}
@@ -211,6 +227,8 @@
 			unknownPolicy = updated.unknownSubtitlePolicy;
 			assumedLanguage = updated.assumedLanguage ?? '';
 			autoSyncSubtitles = updated.autoSyncSubtitles;
+			extractEmbeddedTextSubtitles = updated.extractEmbeddedTextSubtitles;
+			extractEmbeddedImageSubtitles = updated.extractEmbeddedImageSubtitles;
 			toasts.success(m.settings_languages_saved());
 			saved = true;
 			window.setTimeout(() => (saved = false), 2000);
@@ -297,6 +315,18 @@
 			label={m.settings_languages_autoSync()}
 			description={m.settings_languages_autoSyncHint()}
 			bind:checked={autoSyncSubtitles}
+			size="md"
+		/>
+		<FormCheckbox
+			label={m.settings_languages_extractEmbeddedText()}
+			description={m.settings_languages_extractEmbeddedTextHint()}
+			bind:checked={extractEmbeddedTextSubtitles}
+			size="md"
+		/>
+		<FormCheckbox
+			label={m.settings_languages_extractEmbeddedImage()}
+			description={m.settings_languages_extractEmbeddedImageHint()}
+			bind:checked={extractEmbeddedImageSubtitles}
 			size="md"
 		/>
 	</div>

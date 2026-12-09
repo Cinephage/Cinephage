@@ -18,6 +18,7 @@ import { getSubtitleDownloadService } from '#lib/server/subtitles/services/Subti
 import { getSubtitleProviderManager } from '#lib/server/subtitles/services/SubtitleProviderManager.js';
 import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { selectBestCandidate } from '#lib/server/subtitles/acquisition.js';
+import { extractMissingFromEmbeddedTracks } from '#lib/server/subtitles/embedded/acquire.js';
 import {
 	filterSearchEligible,
 	recordSearchFailure,
@@ -304,9 +305,23 @@ async function searchMissingMovieSubtitles(
 
 					const minScore = profile.minimumScore ?? DEFAULT_MINIMUM_SCORE;
 
+					// A track of the video itself comes first: timed exactly,
+					// nothing to download.
+					const embedded = await extractMissingFromEmbeddedTracks(
+						'movie',
+						movie.id,
+						status.missing
+					);
+					if (embedded.extracted.length > 0) {
+						processed++;
+						downloaded += embedded.extracted.length;
+						movieDownloaded += embedded.extracted.length;
+						downloadedLanguages.push(...embedded.extracted.map((e) => e.result.language));
+					}
+
 					// Per-requirement backoff: attempt only requirements whose
 					// individual window is open.
-					const activeMissing = await filterSearchEligible('movie', movie.id, status.missing);
+					const activeMissing = await filterSearchEligible('movie', movie.id, embedded.remaining);
 					if (activeMissing.length === 0) return;
 
 					processed++;
@@ -564,11 +579,23 @@ async function searchMissingEpisodeSubtitles(
 							// Get status for this episode
 							const status = await profileService.getEpisodeSubtitleStatus(episodeId);
 
+							// A track of the video itself comes first: timed exactly,
+							// nothing to download.
+							const embedded = await extractMissingFromEmbeddedTracks(
+								'episode',
+								episodeId,
+								status.missing
+							);
+							if (embedded.extracted.length > 0) {
+								processed++;
+								downloaded += embedded.extracted.length;
+							}
+
 							// Per-requirement backoff.
 							const activeMissing = await filterSearchEligible(
 								'episode',
 								episodeId,
-								status.missing
+								embedded.remaining
 							);
 							if (activeMissing.length === 0) return;
 

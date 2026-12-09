@@ -738,7 +738,11 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 	],
 	176: [{ table: 'monitoring_history', column: 'indexers_queried' }],
 	203: [{ table: 'download_queue', column: 'swarm_health' }],
-	206: [{ table: 'epg_programs', column: 'dvr_metadata' }]
+	206: [{ table: 'epg_programs', column: 'dvr_metadata' }],
+	208: [
+		{ table: 'language_settings', column: 'extract_embedded_text_subtitles' },
+		{ table: 'language_settings', column: 'extract_embedded_image_subtitles' }
+	]
 };
 
 /**

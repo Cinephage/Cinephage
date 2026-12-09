@@ -262,8 +262,11 @@ import {
  *   this track, so a hopeless match is not retried on every album warm.
  * Version 206: epg_programs.dvr_metadata - optional source XMLTV episode and airing details.
  * Version 207: assign and enforce unique Live TV lineup channel numbers.
+ * Version 208: language_settings.extract_embedded_text_subtitles and
+ *   extract_embedded_image_subtitles - write a matching embedded subtitle
+ *   track out as a sidecar before searching providers (both off by default).
  */
-export const CURRENT_SCHEMA_VERSION = 207;
+export const CURRENT_SCHEMA_VERSION = 208;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -517,6 +520,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"assumed_language" text,
 		"auto_sync_subtitles" integer DEFAULT true NOT NULL,
 		"prefer_original_title" integer DEFAULT 0 NOT NULL,
+		"extract_embedded_text_subtitles" integer DEFAULT 0 NOT NULL,
+		"extract_embedded_image_subtitles" integer DEFAULT 0 NOT NULL,
 		"updated_at" text
 	)`,
 

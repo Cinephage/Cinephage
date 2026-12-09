@@ -30,6 +30,8 @@ interface FormSettings {
 	assumedLanguage: string | null;
 	autoSyncSubtitles: boolean;
 	preferOriginalTitle: boolean;
+	extractEmbeddedTextSubtitles: boolean;
+	extractEmbeddedImageSubtitles: boolean;
 }
 
 const baseSettings: FormSettings = {
@@ -40,7 +42,9 @@ const baseSettings: FormSettings = {
 	unknownSubtitlePolicy: 'und',
 	assumedLanguage: null,
 	autoSyncSubtitles: true,
-	preferOriginalTitle: false
+	preferOriginalTitle: false,
+	extractEmbeddedTextSubtitles: false,
+	extractEmbeddedImageSubtitles: false
 };
 
 const countries = [
