@@ -287,6 +287,24 @@ describe('selectSubtitleZipEntry', () => {
 			).toThrow('Subtitle zip archive has no entry for S06E04');
 		});
 
+		it('keeps the deterministic pick between language variants of one episode', () => {
+			const result = selectSubtitleZipEntry(
+				[entry('English.srt', 'x'), entry('English (SDH).srt', 'x')],
+				{ language: 'en', season: 1, episodes: [3] }
+			);
+			expect(result.ambiguous).toBe(true);
+			expect(['English.srt', 'English (SDH).srt']).toContain(result.entry.entryName);
+		});
+
+		it('keeps the deterministic pick between an entry and its HI variant', () => {
+			const result = selectSubtitleZipEntry(
+				[entry('Show.en.srt', 'x'), entry('Show.HI.en.srt', 'x')],
+				{ language: 'en', season: 1, episodes: [3] }
+			);
+			expect(result.ambiguous).toBe(true);
+			expect(['Show.en.srt', 'Show.HI.en.srt']).toContain(result.entry.entryName);
+		});
+
 		it('refuses to guess between marker-less entries for a known episode', () => {
 			expect(() =>
 				selectSubtitleZipEntry(

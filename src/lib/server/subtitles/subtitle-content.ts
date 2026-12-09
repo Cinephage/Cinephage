@@ -257,11 +257,18 @@ export function selectSubtitleZipEntry(
 	const bestRank = Math.max(...ranked.map((item) => item.rank));
 	const winners = ranked.filter((item) => item.rank === bestRank);
 
-	// For a known episode, a tie between entries that nothing ties to that
-	// episode is a guess between episodes: refuse rather than hand back the
-	// alphabetically first one (episode 1 of a pack).
+	// For a known episode, a tie between entries named as different episodes is a
+	// guess: refuse rather than hand back the alphabetically first one (episode 1
+	// of a pack). Entries that are the same name up to a language or variant tag
+	// (`English.srt` / `English (SDH).srt`) are one episode and keep the
+	// deterministic pick.
 	if (wanted && !identified && winners.length > 1) {
-		throw new Error(`Subtitle zip archive does not identify an entry for ${episodeLabel(wanted)}`);
+		const identities = new Set(winners.map((item) => variantKey(item.entry.entryName)));
+		if (identities.size > 1) {
+			throw new Error(
+				`Subtitle zip archive does not identify an entry for ${episodeLabel(wanted)}`
+			);
+		}
 	}
 
 	return {
@@ -354,6 +361,28 @@ function hasLanguageToken(entryName: string, targetLanguage: string): boolean {
 function hasFlagToken(entryName: string, flags: string[]): boolean {
 	const entryTokens = tokens(entryName);
 	return flags.some((flag) => entryTokens.includes(flag));
+}
+
+/** Tokens that name a variant of one episode rather than a different episode. */
+const VARIANT_FLAG_TOKENS = new Set([
+	'forced',
+	'force',
+	'hi',
+	'sdh',
+	'cc',
+	'default',
+	'hearingimpaired'
+]);
+
+/**
+ * Entry identity with its language and variant tags removed: `English (SDH).srt`
+ * and `English.srt` share a key, `Show Pilot.srt` and `Show Finale.srt` do not.
+ */
+function variantKey(entryName: string): string {
+	const stem = basename(entryName, extname(entryName));
+	return tokens(stem)
+		.filter((token) => !VARIANT_FLAG_TOKENS.has(token) && !canonicalizeLanguageTag(token))
+		.join('');
 }
 
 /** Separator-insensitive key used for release/episode stem comparison. */
