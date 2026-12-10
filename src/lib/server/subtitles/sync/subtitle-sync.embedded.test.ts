@@ -49,7 +49,9 @@ function toSrt(spans: TimeSpan[]): string {
 		.join('\n\n');
 }
 
-describe('syncSubtitles against an embedded subtitle track', () => {
+// The real alignment runs on 300 cues: a few seconds alone, well past the
+// default 15 s on a CI runner busy with the whole suite.
+describe('syncSubtitles against an embedded subtitle track', { timeout: 60_000 }, () => {
 	let dir: string;
 	const truth = makeCues(300);
 
