@@ -17,6 +17,7 @@ import { getSubtitleSearchService } from '#lib/server/subtitles/services/Subtitl
 import { getSubtitleDownloadService } from '#lib/server/subtitles/services/SubtitleDownloadService.js';
 import { getSubtitleProviderManager } from '#lib/server/subtitles/services/SubtitleProviderManager.js';
 import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
+import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import { extractMissingFromEmbeddedTracks } from '#lib/server/subtitles/embedded/acquire.js';
 import {
 	downloadFirstAvailable,
@@ -375,7 +376,8 @@ async function searchMissingMovieSubtitles(
 						try {
 							const { candidate: bestMatch, failures } = await downloadFirstAvailable(
 								selectCandidates(results.results, requirement, minScore),
-								(candidate) => downloadService.downloadForMovie(movie.id, candidate)
+								(candidate) => downloadService.downloadForMovie(movie.id, candidate),
+								await getLanguageSettingsService().getMaxDownloadAttempts()
 							);
 							logFallback({ movieId: movie.id, language: requirement.tag }, failures);
 							downloaded++;
@@ -650,7 +652,8 @@ async function searchMissingEpisodeSubtitles(
 								try {
 									const { candidate: bestMatch, failures } = await downloadFirstAvailable(
 										selectCandidates(results.results, requirement, minScore),
-										(candidate) => downloadService.downloadForEpisode(episodeId, candidate)
+										(candidate) => downloadService.downloadForEpisode(episodeId, candidate),
+										await getLanguageSettingsService().getMaxDownloadAttempts()
 									);
 									logFallback({ episodeId, language: requirement.tag }, failures);
 									downloaded++;

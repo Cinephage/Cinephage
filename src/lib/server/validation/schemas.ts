@@ -12,6 +12,11 @@
 import { z } from 'zod';
 import { PROVIDER_IMPLEMENTATIONS } from '#lib/server/subtitles/types.js';
 import { normalizeTmdbLanguage } from '#lib/server/languages/normalize.js';
+import {
+	DEFAULT_DOWNLOAD_ATTEMPTS,
+	MAX_DOWNLOAD_ATTEMPTS,
+	MIN_DOWNLOAD_ATTEMPTS
+} from '#lib/server/subtitles/download-attempts.js';
 
 // ============================================================
 // Subtitle Provider Schemas
@@ -115,7 +120,14 @@ export const languageSettingsSchema = z.object({
 	/** Write a matching embedded text subtitle track out before searching providers */
 	extractEmbeddedTextSubtitles: z.boolean().default(false),
 	/** Same for image tracks (PGS, VobSub), read with OCR */
-	extractEmbeddedImageSubtitles: z.boolean().default(false)
+	extractEmbeddedImageSubtitles: z.boolean().default(false),
+	/** Subtitle candidates one requirement may try after a failed download */
+	maxDownloadAttempts: z
+		.number()
+		.int()
+		.min(MIN_DOWNLOAD_ATTEMPTS)
+		.max(MAX_DOWNLOAD_ATTEMPTS)
+		.default(DEFAULT_DOWNLOAD_ATTEMPTS)
 });
 
 /**
@@ -137,7 +149,13 @@ export const languageSettingsUpdateSchema = z.object({
 	autoSyncSubtitles: z.boolean().optional(),
 	preferOriginalTitle: z.boolean().optional(),
 	extractEmbeddedTextSubtitles: z.boolean().optional(),
-	extractEmbeddedImageSubtitles: z.boolean().optional()
+	extractEmbeddedImageSubtitles: z.boolean().optional(),
+	maxDownloadAttempts: z
+		.number()
+		.int()
+		.min(MIN_DOWNLOAD_ATTEMPTS, `Must be at least ${MIN_DOWNLOAD_ATTEMPTS}`)
+		.max(MAX_DOWNLOAD_ATTEMPTS, `Must be at most ${MAX_DOWNLOAD_ATTEMPTS}`)
+		.optional()
 });
 
 export type LanguageSettingsValues = z.infer<typeof languageSettingsSchema>;

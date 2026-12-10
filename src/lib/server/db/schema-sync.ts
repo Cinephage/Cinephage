@@ -265,8 +265,10 @@ import {
  * Version 208: language_settings.extract_embedded_text_subtitles and
  *   extract_embedded_image_subtitles - write a matching embedded subtitle
  *   track out as a sidecar before searching providers (both off by default).
+ * Version 209: language_settings.max_download_attempts - how many subtitle
+ *   candidates one requirement may try after a download fails (default 3).
  */
-export const CURRENT_SCHEMA_VERSION = 208;
+export const CURRENT_SCHEMA_VERSION = 209;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

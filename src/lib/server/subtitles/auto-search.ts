@@ -16,6 +16,7 @@
 import { getSubtitleSearchService } from './services/SubtitleSearchService.js';
 import { getSubtitleDownloadService } from './services/SubtitleDownloadService.js';
 import { LanguageProfileService } from './services/LanguageProfileService.js';
+import { getLanguageSettingsService } from './services/LanguageSettingsService.js';
 import {
 	downloadFirstAvailable,
 	logFallback,
@@ -400,7 +401,8 @@ async function acquireRequirements(
 				(candidate) =>
 					ownerType === 'movie'
 						? downloadService.downloadForMovie(ownerId, candidate)
-						: downloadService.downloadForEpisode(ownerId, candidate)
+						: downloadService.downloadForEpisode(ownerId, candidate),
+				await getLanguageSettingsService().getMaxDownloadAttempts()
 			);
 			logFallback({ ownerType, ownerId, language: requirement.tag }, failures);
 

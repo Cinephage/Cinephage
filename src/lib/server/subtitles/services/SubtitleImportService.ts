@@ -31,7 +31,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 import { normalizeLanguageCode } from '#lib/shared/languages.js';
 import { isMovieMonitored } from '#lib/server/monitoring/specifications/MonitoredSpecification.js';
-import { LanguageSettingsService } from './LanguageSettingsService.js';
+import { LanguageSettingsService, getLanguageSettingsService } from './LanguageSettingsService.js';
 
 /**
  * Unique language tags for an effective requirement list (search criteria
@@ -257,7 +257,8 @@ async function searchForMovie(
 			try {
 				const { candidate: picked, failures } = await downloadFirstAvailable(
 					selectCandidates(searchResults.results, requirement, minScore),
-					(candidate) => downloadService.downloadForMovie(movieId, candidate)
+					(candidate) => downloadService.downloadForMovie(movieId, candidate),
+					await getLanguageSettingsService().getMaxDownloadAttempts()
 				);
 				logFallback({ movieId, language: requirement.tag }, failures);
 				result.downloaded++;
@@ -474,7 +475,8 @@ async function searchForEpisode(
 			try {
 				const { candidate: picked, failures } = await downloadFirstAvailable(
 					selectCandidates(searchResults.results, requirement, minScore),
-					(candidate) => downloadService.downloadForEpisode(episodeId, candidate)
+					(candidate) => downloadService.downloadForEpisode(episodeId, candidate),
+					await getLanguageSettingsService().getMaxDownloadAttempts()
 				);
 				logFallback({ episodeId, language: requirement.tag }, failures);
 				result.downloaded++;

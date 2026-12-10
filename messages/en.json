@@ -4108,6 +4108,8 @@
 	"settings_languages_extractEmbeddedTextHint": "When a video carries a full text subtitle track (SRT, ASS, WebVTT) in a wanted language, write it out next to the video instead of downloading one. It is timed exactly against that video, so it needs no sync.",
 	"settings_languages_extractEmbeddedImage": "Read Embedded Image Subtitles (OCR)",
 	"settings_languages_extractEmbeddedImageHint": "Same for Blu-ray image subtitles (PGS), read with Tesseract OCR. Takes about a minute per video and may leave a few misread letters. Needs Tesseract and its language data on the server; without them, subtitles are searched on providers as before.",
+	"settings_languages_downloadAttempts": "Download Attempts per Subtitle",
+	"settings_languages_downloadAttemptsHint": "How many search results one subtitle may try when a download fails, for example a season pack that does not hold the episode or an archive that will not open. Each attempt is a download from a provider.",
 	"settings_languages_discoverOriginalFilter": "Discover Original-Language Filter",
 	"settings_languages_discoverOriginalFilterHint": "Restrict discovery to content originally produced in the selected language.",
 	"settings_languages_linkSubtitleProviders": "Subtitle Providers",

@@ -3964,6 +3964,8 @@
 	"settings_languages_extractEmbeddedTextHint": "Enthält ein Video eine vollständige Text-Untertitelspur (SRT, ASS, WebVTT) in einer gewünschten Sprache, wird sie neben das Video geschrieben statt eine herunterzuladen. Sie ist exakt auf das Video abgestimmt und braucht keine Synchronisation.",
 	"settings_languages_extractEmbeddedImage": "Eingebettete Bild-Untertitel lesen (OCR)",
 	"settings_languages_extractEmbeddedImageHint": "Dasselbe für Blu-ray-Bilduntertitel (PGS), gelesen mit Tesseract-OCR. Dauert etwa eine Minute pro Video und kann einzelne falsch erkannte Buchstaben enthalten. Benötigt Tesseract und dessen Sprachdaten auf dem Server; ohne sie wird wie bisher bei Anbietern gesucht.",
+	"settings_languages_downloadAttempts": "Download-Versuche pro Untertitel",
+	"settings_languages_downloadAttemptsHint": "Wie viele Suchtreffer ein Untertitel versuchen darf, wenn ein Download fehlschlägt, etwa ein Staffelpaket ohne die gesuchte Folge oder ein defektes Archiv. Jeder Versuch ist ein Download bei einem Anbieter.",
 	"settings_languages_discoverOriginalFilter": "Originalsprach-Filter (Entdeckung)",
 	"settings_languages_discoverOriginalFilterHint": "Entdeckung auf Inhalte beschränken, die ursprünglich in der ausgewählten Sprache produziert wurden.",
 	"settings_languages_linkSubtitleProviders": "Untertitel-Anbieter",

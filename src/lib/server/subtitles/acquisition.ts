@@ -24,6 +24,7 @@ import { DEFAULT_MINIMUM_SCORE } from '#lib/shared/language-profile.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { extractEpisode } from '#lib/server/indexers/parser/patterns/episode.js';
 import { matchesRequirement, type SubtitleLike } from './requirement-matcher.js';
+import { DEFAULT_DOWNLOAD_ATTEMPTS } from './download-attempts.js';
 
 /** Minimal search-result shape needed for candidate selection. */
 export interface SearchResultLike extends SubtitleLike {
@@ -114,13 +115,6 @@ export function selectBestCandidate<T extends SearchResultLike>(
 	return best ? { best } : bestRejected ? { bestRejected } : {};
 }
 
-/**
- * Most candidates one requirement may download before giving up. A refused
- * archive (season pack without the episode) or a broken file says nothing
- * about the next candidate, but each attempt costs a provider download.
- */
-export const MAX_DOWNLOAD_ATTEMPTS = 3;
-
 /** A candidate whose download failed, with the reason. */
 export interface FailedDownload<T> {
 	candidate: T;
@@ -145,7 +139,9 @@ export class CandidateDownloadError<T> extends Error {
  *
  * A failed download falls through to the next candidate, up to
  * `maxAttempts`, so a season pack refused for lacking the episode no longer
- * leaves the episode without a subtitle when another result would do.
+ * leaves the episode without a subtitle when another result would do. The
+ * callers resolve `maxAttempts` from the language settings; this module only
+ * enforces the bound.
  *
  * @returns the candidate that was downloaded, its result, and the candidates
  *          that failed before it.
@@ -154,7 +150,7 @@ export class CandidateDownloadError<T> extends Error {
 export async function downloadFirstAvailable<T, R>(
 	candidates: readonly T[],
 	download: (candidate: T) => Promise<R>,
-	maxAttempts: number = MAX_DOWNLOAD_ATTEMPTS
+	maxAttempts: number = DEFAULT_DOWNLOAD_ATTEMPTS
 ): Promise<{ candidate: T; result: R; failures: FailedDownload<T>[] }> {
 	const failures: FailedDownload<T>[] = [];
 	for (const candidate of candidates.slice(0, Math.max(1, maxAttempts))) {

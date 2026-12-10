@@ -32,6 +32,7 @@ interface FormSettings {
 	preferOriginalTitle: boolean;
 	extractEmbeddedTextSubtitles: boolean;
 	extractEmbeddedImageSubtitles: boolean;
+	maxDownloadAttempts: number;
 }
 
 const baseSettings: FormSettings = {
@@ -44,7 +45,8 @@ const baseSettings: FormSettings = {
 	autoSyncSubtitles: true,
 	preferOriginalTitle: false,
 	extractEmbeddedTextSubtitles: false,
-	extractEmbeddedImageSubtitles: false
+	extractEmbeddedImageSubtitles: false,
+	maxDownloadAttempts: 3
 };
 
 const countries = [
@@ -212,6 +214,26 @@ describe('language settings form', () => {
 			unknownSubtitlePolicy: 'und',
 			assumedLanguage: null
 		});
+	});
+
+	it('sends a changed download-attempt count and nothing else', async () => {
+		const { component } = renderForm();
+
+		const attempts = screen.getByLabelText(/download attempts/i) as HTMLInputElement;
+		await fireEvent.input(attempts, { target: { value: '5' } });
+		await component.save();
+
+		expect(updateLanguageSettings).toHaveBeenCalledWith({ maxDownloadAttempts: 5 });
+	});
+
+	it('leaves the attempt count alone when the field is cleared', async () => {
+		const { component } = renderForm({ maxDownloadAttempts: 4 });
+
+		const attempts = screen.getByLabelText(/download attempts/i) as HTMLInputElement;
+		await fireEvent.input(attempts, { target: { value: '' } });
+		await component.save();
+
+		expect(updateLanguageSettings).toHaveBeenCalledWith({});
 	});
 
 	it('links to subtitle providers (profiles and naming live in sibling tabs)', () => {

@@ -3,11 +3,11 @@ import {
 	releaseNamesOtherEpisode,
 	CandidateDownloadError,
 	downloadFirstAvailable,
-	MAX_DOWNLOAD_ATTEMPTS,
 	selectBestCandidate,
 	selectCandidates,
 	type SearchResultLike
 } from './acquisition';
+import { DEFAULT_DOWNLOAD_ATTEMPTS } from './download-attempts';
 
 function result(overrides: Partial<SearchResultLike> = {}): SearchResultLike {
 	return {
@@ -160,7 +160,22 @@ describe('downloadFirstAvailable', () => {
 
 		await expect(attempt).rejects.toBeInstanceOf(CandidateDownloadError);
 		await expect(attempt).rejects.toThrow('broken 1 (and 2 more candidates failed)');
-		expect(tried).toEqual([1, 2, 3].slice(0, MAX_DOWNLOAD_ATTEMPTS));
+		expect(tried).toEqual([1, 2, 3].slice(0, DEFAULT_DOWNLOAD_ATTEMPTS));
+	});
+
+	it('honours the attempt cap the caller resolved from the settings', async () => {
+		const tried: number[] = [];
+		const attempt = downloadFirstAvailable(
+			[1, 2, 3, 4],
+			async (n) => {
+				tried.push(n);
+				throw new Error(`broken ${n}`);
+			},
+			1
+		);
+
+		await expect(attempt).rejects.toBeInstanceOf(CandidateDownloadError);
+		expect(tried).toEqual([1]);
 	});
 
 	it('keeps the original message when only one candidate was tried', async () => {

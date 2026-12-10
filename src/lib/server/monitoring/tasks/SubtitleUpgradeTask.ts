@@ -20,6 +20,7 @@ import { getSubtitleSearchService } from '#lib/server/subtitles/services/Subtitl
 import { getSubtitleDownloadService } from '#lib/server/subtitles/services/SubtitleDownloadService.js';
 import { getSubtitleProviderManager } from '#lib/server/subtitles/services/SubtitleProviderManager.js';
 import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
+import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import {
 	downloadFirstAvailable,
 	logFallback,
@@ -381,7 +382,8 @@ async function searchMovieSubtitleUpgrades(
 									(candidate) =>
 										downloadService.downloadForMovie(movie.id, candidate, {
 											movieFileId: existingSub.movieFileId ?? undefined
-										})
+										}),
+									await getLanguageSettingsService().getMaxDownloadAttempts()
 								);
 								logFallback({ movieId: movie.id, language: requirement.tag }, failures);
 								newScore = betterMatch.matchScore;
@@ -625,7 +627,8 @@ async function searchEpisodeSubtitleUpgrades(
 								oldScore = currentScore;
 								const { candidate: betterMatch, failures } = await downloadFirstAvailable(
 									betterMatches,
-									(candidate) => downloadService.downloadForEpisode(episode.id, candidate)
+									(candidate) => downloadService.downloadForEpisode(episode.id, candidate),
+									await getLanguageSettingsService().getMaxDownloadAttempts()
 								);
 								logFallback({ episodeId: episode.id, language: requirement.tag }, failures);
 								newScore = betterMatch.matchScore;

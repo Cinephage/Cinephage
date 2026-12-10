@@ -742,7 +742,8 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 	208: [
 		{ table: 'language_settings', column: 'extract_embedded_text_subtitles' },
 		{ table: 'language_settings', column: 'extract_embedded_image_subtitles' }
-	]
+	],
+	209: [{ table: 'language_settings', column: 'max_download_attempts' }]
 };
 
 /**
