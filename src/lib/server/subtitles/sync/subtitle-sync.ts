@@ -19,20 +19,30 @@ import { applyMediaFileMode } from '#lib/server/filesystem/mkdir-helpers.js';
 import { decodeSubtitleText } from '../encoding.js';
 
 import type { SubtitleFormat } from '../types.js';
-import type { ProgressHandler, SyncOptions, SyncResult, TimeDelta, TimeSpan } from './types.js';
-import { NO_PROGRESS } from './types.js';
+import type {
+	ProgressHandler,
+	ReferenceSource,
+	SyncOptions,
+	SyncResult,
+	TimeDelta,
+	TimeSpan
+} from './types.js';
+import { NO_PROGRESS, createTimeSpan } from './types.js';
 import {
 	parseSubtitleToSpans,
 	parseSubtitleToCues,
 	applyDeltas,
 	applyTimeMapping,
-	detectFormat
+	detectFormat,
+	type ParsedCue
 } from './parsers.js';
 import { prepareTimeSpans, type PreparedSpans } from './prepare.js';
 import { standardScoring, denormalizeSplitPenalty } from './scoring.js';
 import { alignWithSplits } from './align-split.js';
+import { getOffsetBounds } from './align-nosplit.js';
 import { applyTransform, findBestTransform } from './transform-search.js';
 import { extractSpeechSegments, mergeCloseSegments } from './vad.js';
+import { findEmbeddedReference } from './embedded-tracks.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'SubtitleSyncEngine', logDomain: 'subtitles' });
@@ -50,6 +60,20 @@ const MAX_VAD_SPANS = 5000;
  * anything further is far more likely a spurious VAD match than a real shift.
  */
 const DEFAULT_VIDEO_MAX_OFFSET_MS = 120_000;
+
+/** This many cues at 00:00:00 mark a subtitle damaged by an earlier shift. */
+const MIN_COLLAPSED_CUES = 3;
+
+/**
+ * Furthest a run of cues may move from the subtitle's median shift in split
+ * mode. A different cut moves a run by seconds, a missing scene by a minute
+ * or two; a run several minutes away is cues the reference does not have,
+ * matched to the wrong place.
+ */
+export const MAX_SPLIT_DEVIATION_MS = 120_000;
+
+/** Room past MAX_SPLIT_DEVIATION_MS for the split search, whose median may drift. */
+const SPLIT_WINDOW_MARGIN_MS = 30_000;
 
 /**
  * Synchronize a subtitle file to a reference (another subtitle or video).
@@ -99,10 +123,48 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 			};
 		}
 
+		// Cues stacked at 00:00:00 were pushed before the start by an earlier
+		// bad shift: their real times are lost, and aligning the rest around
+		// them only spreads the damage.
+		const collapsedCues = inCues.filter((cue) => cue.startTime === 0 && cue.endTime === 0).length;
+		if (collapsedCues >= MIN_COLLAPSED_CUES) {
+			return {
+				success: false,
+				offsetMs: 0,
+				splitCount: 0,
+				score: 0,
+				error: `Subtitle has ${collapsedCues} cues collapsed at 00:00:00 from an earlier bad shift; download it again`,
+				alignmentTimeMs: performance.now() - startTime
+			};
+		}
+
 		// Step 3: Get reference spans
 		let rawRefSpans: TimeSpan[];
+		let referenceSource: ReferenceSource = options.referenceType === 'video' ? 'audio' : 'subtitle';
 
-		if (options.referenceType === 'video') {
+		const embedded =
+			options.referenceType === 'video' && options.useEmbeddedTracks !== false
+				? await findEmbeddedReference(options.referencePath, {
+						language: options.subtitleLanguage,
+						subtitleCueCount: rawInSpans.length
+					})
+				: null;
+
+		if (embedded) {
+			// A subtitle track muxed into the video is timed against it: a far
+			// better reference than speech detected in the audio.
+			logger.info(
+				{
+					streamIndex: embedded.track.index,
+					codec: embedded.track.codec,
+					language: embedded.track.language,
+					cues: embedded.spans.length
+				},
+				'Using an embedded subtitle track as sync reference'
+			);
+			rawRefSpans = embedded.spans;
+			referenceSource = 'embedded';
+		} else if (options.referenceType === 'video') {
 			// Extract speech segments from video via VAD
 			logger.info('Extracting speech segments from video for sync reference...');
 			rawRefSpans = await extractSpeechSegments(options.referencePath);
@@ -150,22 +212,51 @@ export async function syncSubtitles(options: SyncOptions): Promise<SyncResult> {
 		// Step 5: Run alignment
 		// Video references use constant mode (one framerate ratio + one offset):
 		// split-mode DP over dense VAD segments costs too much memory.
-		const effectiveNoSplits = noSplits || options.referenceType === 'video';
+		const effectiveNoSplits = noSplits || referenceSource === 'audio';
 
-		if (options.referenceType === 'video' && !noSplits) {
+		if (referenceSource === 'audio' && !noSplits) {
 			logger.info(
 				'Using constant mode for video reference (split mode disabled for memory safety)'
 			);
 		}
 
+		// Speech detection can match the wrong stretch of audio, so the offset
+		// it may apply is bounded; subtitle references are trusted in full.
+		const maxAbsOffset =
+			options.maxOffsetMs ??
+			(referenceSource === 'audio' ? DEFAULT_VIDEO_MAX_OFFSET_MS : undefined);
+
 		// Steps 6-7: Map the alignment back onto the cues and rewrite them
-		const aligned =
-			effectiveNoSplits || prepIn.spans.length === 1
-				? alignConstant(subtitleContent, subtitleFormat, prepRef.spans, rawInSpans, options)
-				: alignSplit(subtitleContent, subtitleFormat, prepRef.spans, prepIn, inCues.length, {
+		let aligned: AlignedSubtitle;
+		if (effectiveNoSplits || prepIn.spans.length === 1) {
+			aligned = alignConstant(
+				subtitleContent,
+				subtitleFormat,
+				prepRef.spans,
+				rawInSpans,
+				maxAbsOffset
+			);
+		} else if (referenceSource === 'embedded') {
+			aligned =
+				alignSplitWithFramerate(
+					subtitleContent,
+					subtitleFormat,
+					prepRef.spans,
+					rawInSpans,
+					inCues,
+					{
 						splitPenalty,
 						progress
-					});
+					}
+				) ??
+				alignConstant(subtitleContent, subtitleFormat, prepRef.spans, rawInSpans, maxAbsOffset);
+		} else {
+			aligned = alignSplit(subtitleContent, subtitleFormat, prepRef.spans, prepIn, inCues.length, {
+				splitPenalty,
+				progress
+			});
+		}
+		aligned.result.referenceSource = referenceSource;
 
 		const outputPath = options.outputPath ?? options.subtitlePath;
 		// In place, an untouched UTF-8 subtitle is left alone; anything else is
@@ -219,12 +310,8 @@ function alignConstant(
 	subtitleFormat: SubtitleFormat,
 	refSpans: TimeSpan[],
 	rawInSpans: TimeSpan[],
-	options: SyncOptions
+	maxAbsOffset: number | undefined
 ): AlignedSubtitle {
-	const maxAbsOffset =
-		options.maxOffsetMs ??
-		(options.referenceType === 'video' ? DEFAULT_VIDEO_MAX_OFFSET_MS : undefined);
-
 	const transform = findBestTransform(refSpans, rawInSpans, {
 		scoreFn: standardScoring,
 		maxAbsOffset
@@ -285,6 +372,96 @@ function alignSplit(
 			score: aligned.score
 		}
 	};
+}
+
+/**
+ * Split-aware mode after a framerate correction. A subtitle made for another
+ * framerate (25 fps against 23.976) drifts by a minute or more over an
+ * episode; split mode alone would chase that drift with a staircase of
+ * offsets. The constant search finds the ratio first, then the splits handle
+ * what a single ratio cannot: a different cut, an added scene.
+ */
+function alignSplitWithFramerate(
+	subtitleContent: string,
+	subtitleFormat: SubtitleFormat,
+	refSpans: TimeSpan[],
+	rawInSpans: TimeSpan[],
+	inCues: ParsedCue[],
+	opts: { splitPenalty: number; progress: ProgressHandler }
+): AlignedSubtitle | null {
+	const transform = findBestTransform(refSpans, rawInSpans, { scoreFn: standardScoring });
+	const ratio = transform.applied ? transform.ratio : 1;
+	const scale = (ms: number) => Math.round(ms * ratio);
+
+	let content = subtitleContent;
+	let inSpans = rawInSpans;
+	if (ratio !== 1) {
+		logger.info(`Framerate correction before split alignment: ratio=${ratio.toFixed(5)}`);
+		content = applyTimeMapping(subtitleContent, scale, subtitleFormat);
+		inSpans = rawInSpans.map((s) => createTimeSpan(scale(s.start), scale(s.end)));
+	}
+
+	const prepIn = prepareTimeSpans(inSpans);
+	const penalty = denormalizeSplitPenalty(refSpans.length, prepIn.spans.length, opts.splitPenalty);
+	// Shifts end up within MAX_SPLIT_DEVIATION_MS of the median anyway, so the
+	// search stays around the offset found above: over a whole film the split
+	// buffers took more than 2 GB and crashed the server.
+	const center = transform.applied ? transform.delta : transform.identityDelta;
+	const [minOffset, maxOffset] = getOffsetBounds(refSpans, prepIn.spans);
+	const halfWindow = MAX_SPLIT_DEVIATION_MS + SPLIT_WINDOW_MARGIN_MS;
+	const aligned = alignWithSplits(refSpans, prepIn.spans, penalty, standardScoring, opts.progress, [
+		Math.max(minOffset, center - halfWindow),
+		Math.min(maxOffset, center + halfWindow)
+	]);
+	const deltas = boundSplitDeltas(mapDeltasToCues(aligned.deltas, prepIn.indices, inCues.length));
+
+	// A cue moved before the start of the video means the alignment went
+	// wrong there; one offset for the whole file is the safer answer.
+	if (inCues.some((cue, i) => cue.startTime > 0 && scale(cue.startTime) + deltas[i] < 0)) {
+		logger.warn('Split alignment would move cues before the start of the video; using one offset');
+		return null;
+	}
+
+	const splitCount = new Set(deltas).size;
+	logger.info(
+		`Split alignment complete: ${splitCount} distinct offsets, score=${aligned.score.toFixed(4)}`
+	);
+	const sorted = [...deltas].sort((a, b) => a - b);
+	const offsetMs = sorted[Math.floor(sorted.length / 2)] ?? 0;
+	const moved = ratio !== 1 || deltas.some((d) => d !== 0);
+	return {
+		syncedContent: moved ? applyDeltas(content, deltas, subtitleFormat) : subtitleContent,
+		result: {
+			offsetMs,
+			perCueDeltas: splitCount > 1 ? deltas : undefined,
+			splitCount,
+			score: aligned.score,
+			framerateRatio: ratio,
+			unchanged: !moved
+		}
+	};
+}
+
+/**
+ * Bring every per-cue shift within MAX_SPLIT_DEVIATION_MS of the median: a
+ * cue beyond it takes the shift of its nearest neighbour inside the bound.
+ */
+export function boundSplitDeltas(
+	deltas: TimeDelta[],
+	maxDeviation: number = MAX_SPLIT_DEVIATION_MS
+): TimeDelta[] {
+	if (deltas.length === 0) return deltas;
+	const sorted = [...deltas].sort((a, b) => a - b);
+	const median = sorted[Math.floor(sorted.length / 2)];
+	const within = (d: TimeDelta) => Math.abs(d - median) <= maxDeviation;
+	return deltas.map((delta, i) => {
+		if (within(delta)) return delta;
+		for (let step = 1; step < deltas.length; step++) {
+			if (i - step >= 0 && within(deltas[i - step])) return deltas[i - step];
+			if (i + step < deltas.length && within(deltas[i + step])) return deltas[i + step];
+		}
+		return median;
+	});
 }
 
 /**

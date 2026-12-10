@@ -50,6 +50,10 @@ export interface LanguageSettingsData {
 	 * localized title when a movie/series has no explicit per-item preference
 	 */
 	preferOriginalTitle: boolean;
+	/** Write a matching embedded text subtitle track out before searching providers */
+	extractEmbeddedTextSubtitles: boolean;
+	/** Same for image tracks (PGS, VobSub), read with OCR */
+	extractEmbeddedImageSubtitles: boolean;
 }
 
 /** Defaults mirroring the language_settings column defaults. */
@@ -61,7 +65,9 @@ export const DEFAULT_LANGUAGE_SETTINGS: LanguageSettingsData = {
 	unknownSubtitlePolicy: 'und',
 	assumedLanguage: null,
 	autoSyncSubtitles: true,
-	preferOriginalTitle: false
+	preferOriginalTitle: false,
+	extractEmbeddedTextSubtitles: false,
+	extractEmbeddedImageSubtitles: false
 };
 
 const REGION_PATTERN = /^[A-Za-z]{2}$/;
@@ -181,7 +187,9 @@ export class LanguageSettingsService {
 				row.unknownSubtitlePolicy === 'assume-language' ? 'assume-language' : 'und',
 			assumedLanguage: row.assumedLanguage ?? null,
 			autoSyncSubtitles: row.autoSyncSubtitles ?? true,
-			preferOriginalTitle: row.preferOriginalTitle === true
+			preferOriginalTitle: row.preferOriginalTitle === true,
+			extractEmbeddedTextSubtitles: row.extractEmbeddedTextSubtitles === true,
+			extractEmbeddedImageSubtitles: row.extractEmbeddedImageSubtitles === true
 		};
 	}
 }

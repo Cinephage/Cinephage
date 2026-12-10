@@ -63,6 +63,21 @@ describe('transform-search', () => {
 		});
 	});
 
+	describe('identityDelta', () => {
+		it('gives the plain offset even when a split keeps it from being applied', () => {
+			const ref = makeCues(400);
+			// First half 3 s late, second half 40 s late: two peaks of similar height.
+			const inSpans = ref.map((span, i) => {
+				const shift = i < 200 ? 3_000 : 40_000;
+				return { start: span.start + shift, end: span.end + shift };
+			});
+			const result = findBestTransform(prepared(ref), inSpans, { scoreFn: standardScoring });
+			expect(result.applied).toBe(false);
+			expect(result.delta).toBe(0);
+			expect([-3_000, -40_000]).toContain(result.identityDelta);
+		});
+	});
+
 	describe('runnerUpScore', () => {
 		const ref = makeCues(400);
 		const spans = prepared(ref);

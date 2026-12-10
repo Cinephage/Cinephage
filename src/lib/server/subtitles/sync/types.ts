@@ -175,9 +175,19 @@ export interface SyncOptions {
 	 * subtitle references.
 	 */
 	maxOffsetMs?: number;
+	/**
+	 * For video references: sync against an embedded subtitle track when the
+	 * video has a usable one, and fall back to the audio otherwise (default true).
+	 */
+	useEmbeddedTracks?: boolean;
+	/** Language of the subtitle being synced, to prefer an embedded track in that language */
+	subtitleLanguage?: string | null;
 	/** Progress callback */
 	progress?: ProgressHandler;
 }
+
+/** What the subtitle was aligned against. */
+export type ReferenceSource = 'audio' | 'embedded' | 'subtitle';
 
 /**
  * Result from the high-level sync operation.
@@ -203,6 +213,8 @@ export interface SyncResult {
 	 * its timestamps were left as they were.
 	 */
 	unchanged?: boolean;
+	/** What the subtitle was aligned against */
+	referenceSource?: ReferenceSource;
 	/** Error message if success is false */
 	error?: string;
 	/** Time taken for alignment in milliseconds */

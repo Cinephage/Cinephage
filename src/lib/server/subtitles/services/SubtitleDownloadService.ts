@@ -62,6 +62,23 @@ import {
 	selectSubtitleZipEntry
 } from '../subtitle-content';
 import AdmZip from 'adm-zip';
+import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
+import { languageSatisfies } from '../requirement-matcher.js';
+import { extractEmbeddedSubtitle, type EmbeddedExtractOptions } from '../embedded/extract.js';
+
+/** Where saved subtitle content came from, and what to record about it. */
+interface SubtitleSource {
+	language: string;
+	isForced: boolean;
+	isHearingImpaired: boolean;
+	providerId: string | null;
+	providerName: string;
+	providerSubtitleId: string | null;
+	matchScore: number | null;
+	isHashMatch: boolean;
+	/** 'embedded': a track of the video itself, written out without download or sync */
+	origin: 'provider' | 'embedded';
+}
 
 /**
  * Service for downloading and managing subtitle files
@@ -222,6 +239,125 @@ export class SubtitleDownloadService {
 	}
 
 	/**
+	 * Write a movie's embedded subtitle track that satisfies the requirement
+	 * out as a sidecar and register it. Null when the video has no such
+	 * track, or reading it failed.
+	 */
+	async extractEmbeddedForMovie(
+		movieId: string,
+		requirement: SubtitleRequirement,
+		opts: EmbeddedExtractOptions
+	): Promise<SubtitleDownloadResult | null> {
+		const movie = await db.select().from(movies).where(eq(movies.id, movieId)).limit(1);
+		if (!movie[0]) throw new Error(`Movie not found: ${movieId}`);
+		const files = await db.select().from(movieFiles).where(eq(movieFiles.movieId, movieId));
+		// Several files (editions, parts): a sidecar is named after one video, so
+		// only a single-file movie gets one.
+		if (files.length !== 1) return null;
+		const file = files[0];
+		const rootPath = await this.writableRootPath(movie[0].rootFolderId);
+		if (rootPath === null) return null;
+		const mediaPath = join(rootPath, movie[0].path);
+
+		return this.extractAndSave(requirement, opts, file.mediaInfo, {
+			movieId,
+			movieFileId: file.id,
+			mediaPath,
+			videoPath: join(mediaPath, file.relativePath),
+			videoFileName: basename(file.relativePath)
+		});
+	}
+
+	/** Episode counterpart of {@link extractEmbeddedForMovie}. */
+	async extractEmbeddedForEpisode(
+		episodeId: string,
+		requirement: SubtitleRequirement,
+		opts: EmbeddedExtractOptions
+	): Promise<SubtitleDownloadResult | null> {
+		const episode = await db.select().from(episodes).where(eq(episodes.id, episodeId)).limit(1);
+		if (!episode[0]) throw new Error(`Episode not found: ${episodeId}`);
+		const seriesData = await db
+			.select()
+			.from(series)
+			.where(eq(series.id, episode[0].seriesId))
+			.limit(1);
+		if (!seriesData[0]) throw new Error(`Series not found for episode: ${episodeId}`);
+		const files = await db
+			.select()
+			.from(episodeFiles)
+			.where(eq(episodeFiles.seriesId, episode[0].seriesId));
+		const file = files.find((f) => (f.episodeIds as string[] | null)?.includes(episodeId));
+		if (!file) return null;
+		const rootPath = await this.writableRootPath(seriesData[0].rootFolderId);
+		if (rootPath === null) return null;
+		const seriesPath = join(rootPath, seriesData[0].path);
+
+		return this.extractAndSave(requirement, opts, file.mediaInfo, {
+			episodeId,
+			mediaPath: join(seriesPath, dirname(file.relativePath)),
+			videoPath: join(seriesPath, file.relativePath),
+			videoFileName: basename(file.relativePath)
+		});
+	}
+
+	/** Root folder path, '' when there is none, null when it is read-only. */
+	private async writableRootPath(rootFolderId: string | null): Promise<string | null> {
+		if (!rootFolderId) return '';
+		const rootFolder = await db
+			.select()
+			.from(rootFolders)
+			.where(eq(rootFolders.id, rootFolderId))
+			.limit(1);
+		if (rootFolder[0]?.readOnly) return null;
+		return rootFolder[0]?.path ?? '';
+	}
+
+	private async extractAndSave(
+		requirement: SubtitleRequirement,
+		opts: EmbeddedExtractOptions,
+		mediaInfo: { subtitleLanguages?: string[] } | null | undefined,
+		target: {
+			movieId?: string;
+			episodeId?: string;
+			movieFileId?: string | null;
+			mediaPath: string;
+			videoPath: string;
+			videoFileName: string;
+		}
+	): Promise<SubtitleDownloadResult | null> {
+		// The scan already listed the file's subtitle languages: skip reading
+		// the file when none can match.
+		const languages = mediaInfo?.subtitleLanguages;
+		if (
+			languages &&
+			!languages.some((language) =>
+				languageSatisfies(normalizeLanguageTag(language), requirement.tag)
+			)
+		) {
+			return null;
+		}
+
+		const extraction = await extractEmbeddedSubtitle(target.videoPath, requirement, opts);
+		if (!extraction) return null;
+		const { track } = extraction;
+		return this.saveSubtitleContent(
+			extraction.content,
+			{
+				language: track.language,
+				isForced: track.forced,
+				isHearingImpaired: track.hearingImpaired,
+				providerId: null,
+				providerName: extraction.method === 'ocr' ? 'Embedded track (OCR)' : 'Embedded track',
+				providerSubtitleId: `stream:${track.index}`,
+				matchScore: null,
+				isHashMatch: false,
+				origin: 'embedded'
+			},
+			target
+		);
+	}
+
+	/**
 	 * Delete a subtitle
 	 */
 	async delete(
@@ -377,6 +513,43 @@ export class SubtitleDownloadService {
 		if (isZipContent(content)) {
 			content = this.extractSubtitleFromZip(content, result, options);
 		}
+
+		return this.saveSubtitleContent(
+			content,
+			{
+				language: result.language,
+				isForced: result.isForced,
+				isHearingImpaired: result.isHearingImpaired,
+				providerId: result.providerId,
+				providerName: result.providerName,
+				providerSubtitleId: result.providerSubtitleId,
+				matchScore: result.matchScore,
+				isHashMatch: result.isHashMatch,
+				origin: 'provider'
+			},
+			options
+		);
+	}
+
+	/**
+	 * Write subtitle content next to the video and register it: sniff the
+	 * format, store as UTF-8, place the file atomically, swap the row and add
+	 * the history entry in one transaction, notify media servers, then sync
+	 * (provider subtitles only: an embedded track is already timed).
+	 */
+	private async saveSubtitleContent(
+		content: Buffer,
+		source: SubtitleSource,
+		options: {
+			movieId?: string;
+			episodeId?: string;
+			movieFileId?: string | null;
+			mediaPath: string;
+			videoFileName: string;
+			disableAutoSync?: boolean;
+		}
+	): Promise<SubtitleDownloadResult> {
+		const result = source;
 
 		// The provider's claimed format is advisory only; sniff the real one.
 		const detectedFormat = detectSubtitleFormatFromContent(content);
@@ -547,7 +720,8 @@ export class SubtitleDownloadService {
 					.values({
 						movieId: options.movieId,
 						episodeId: options.episodeId,
-						action: wasUpgrade ? 'upgraded' : 'downloaded',
+						action:
+							result.origin === 'embedded' ? 'extracted' : wasUpgrade ? 'upgraded' : 'downloaded',
 						language: normalizedLanguage,
 						providerId: result.providerId,
 						providerName: result.providerName,
@@ -609,7 +783,9 @@ export class SubtitleDownloadService {
 				format: detectedFormat,
 				wasUpgrade
 			},
-			'Subtitle downloaded'
+			result.origin === 'embedded'
+				? 'Subtitle extracted from an embedded track'
+				: 'Subtitle downloaded'
 		);
 
 		// Media servers need to drop the stale sidecar and pick up the new one.
@@ -623,11 +799,15 @@ export class SubtitleDownloadService {
 			notifier.queueUpdate(finalPath, 'Created', 'import');
 		}
 
-		const syncResult = await this.autoSyncSubtitle(
-			subtitleId,
-			result.isForced,
-			options.disableAutoSync ?? false
-		);
+		// A track muxed into the video is already timed against it.
+		const syncResult =
+			result.origin === 'embedded'
+				? { success: false, offsetMs: null }
+				: await this.autoSyncSubtitle(
+						subtitleId,
+						result.isForced,
+						options.disableAutoSync ?? false
+					);
 
 		return {
 			subtitleId,

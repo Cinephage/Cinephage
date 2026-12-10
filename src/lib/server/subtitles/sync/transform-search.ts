@@ -119,6 +119,12 @@ export interface TransformSearchResult extends TimeTransform {
 	/** Strongest competing peak of the best candidate (see `runnerUpScore`); 0 when none */
 	runnerUpScore: number;
 	/**
+	 * Best plain offset (ratio 1) found, applied or not; 0 when none. A
+	 * subtitle with a split has two peaks of similar height, so no offset is
+	 * applied, yet this one still says where the subtitle sits.
+	 */
+	identityDelta: TimeDelta;
+	/**
 	 * False when the best candidate did not clear both the baseline and its
 	 * runner-up: the subtitle stays as it is
 	 */
@@ -193,6 +199,7 @@ export function findBestTransform(
 			baselineScore,
 			candidateScore: 0,
 			runnerUpScore: 0,
+			identityDelta: identity?.delta ?? 0,
 			applied: false
 		};
 	}
@@ -208,7 +215,12 @@ export function findBestTransform(
 				maxAbsOffset ?? UNCAPPED_RUNNER_UP_WINDOW_MS
 			)
 		: 0;
-	const stats = { baselineScore, candidateScore: best.score, runnerUpScore: competing };
+	const stats = {
+		baselineScore,
+		candidateScore: best.score,
+		runnerUpScore: competing,
+		identityDelta: identity?.delta ?? 0
+	};
 
 	const applied = beatsBaseline && best.score >= competing * RUNNER_UP_MIN_PROMINENCE;
 

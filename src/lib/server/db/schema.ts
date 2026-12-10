@@ -2163,6 +2163,15 @@ export const languageSettings = sqliteTable('language_settings', {
 	preferOriginalTitle: integer('prefer_original_title', { mode: 'boolean' })
 		.notNull()
 		.default(false),
+	// Write a matching embedded text subtitle track (SRT, ASS, WebVTT) out as
+	// a sidecar before searching providers
+	extractEmbeddedTextSubtitles: integer('extract_embedded_text_subtitles', { mode: 'boolean' })
+		.notNull()
+		.default(false),
+	// Same for image tracks (Blu-ray PGS, DVD VobSub), read with OCR
+	extractEmbeddedImageSubtitles: integer('extract_embedded_image_subtitles', { mode: 'boolean' })
+		.notNull()
+		.default(false),
 	updatedAt: text('updated_at').$defaultFn(() => new Date().toISOString())
 });
 
@@ -2306,7 +2315,7 @@ export const subtitleHistory = sqliteTable('subtitle_history', {
 	movieId: text('movie_id').references(() => movies.id, { onDelete: 'set null' }),
 	episodeId: text('episode_id').references(() => episodes.id, { onDelete: 'set null' }),
 
-	// Action info: 'downloaded', 'deleted', 'synced', 'upgraded', 'manual_upload', 'discovered'
+	// Action info: 'downloaded', 'deleted', 'synced', 'upgraded', 'manual_upload', 'discovered', 'extracted'
 	action: text('action').notNull(),
 
 	// Subtitle details

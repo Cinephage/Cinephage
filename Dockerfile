@@ -108,6 +108,12 @@ LABEL org.opencontainers.image.title='Cinephage' \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
 	ffmpeg \
+	tesseract-ocr \
+	tesseract-ocr-eng \
+	tesseract-ocr-fra \
+	tesseract-ocr-deu \
+	tesseract-ocr-spa \
+	tesseract-ocr-rus \
 	gosu \
 	libgtk-3-0 \
 	libx11-xcb1 \

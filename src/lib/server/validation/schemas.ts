@@ -111,7 +111,11 @@ export const languageSettingsSchema = z.object({
 	assumedLanguage: z.string().min(1).nullable().optional(),
 	autoSyncSubtitles: z.boolean().default(true),
 	/** Instance default: display originalTitle when a per-item flag is unset */
-	preferOriginalTitle: z.boolean().default(false)
+	preferOriginalTitle: z.boolean().default(false),
+	/** Write a matching embedded text subtitle track out before searching providers */
+	extractEmbeddedTextSubtitles: z.boolean().default(false),
+	/** Same for image tracks (PGS, VobSub), read with OCR */
+	extractEmbeddedImageSubtitles: z.boolean().default(false)
 });
 
 /**
@@ -131,7 +135,9 @@ export const languageSettingsUpdateSchema = z.object({
 	unknownSubtitlePolicy: z.enum(['und', 'assume-language']).optional(),
 	assumedLanguage: z.string().min(1).nullable().optional(),
 	autoSyncSubtitles: z.boolean().optional(),
-	preferOriginalTitle: z.boolean().optional()
+	preferOriginalTitle: z.boolean().optional(),
+	extractEmbeddedTextSubtitles: z.boolean().optional(),
+	extractEmbeddedImageSubtitles: z.boolean().optional()
 });
 
 export type LanguageSettingsValues = z.infer<typeof languageSettingsSchema>;

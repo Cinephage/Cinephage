@@ -303,6 +303,19 @@ describe('rating-buffer', () => {
 			const { rating } = ratingBufferMaximum(buf);
 			expect(rating).toBe(0);
 		});
+
+		it('rates a narrow range the same as the full one', () => {
+			const ref = [
+				{ start: 1000, end: 2000 },
+				{ start: 2500, end: 4000 }
+			];
+			const inSpan = { start: 0, end: 1200 };
+			const full = singleSpanRatings(ref, inSpan, standardScoring, -5000, 6000);
+			const narrow = singleSpanRatings(ref, inSpan, standardScoring, 1500, 3200);
+			for (const offset of [1500, 1800, 2100, 2600, 3000, 3199]) {
+				expect(ratingBufferGetAt(narrow, offset)).toBeCloseTo(ratingBufferGetAt(full, offset), 9);
+			}
+		});
 	});
 
 	// =========================================================================
