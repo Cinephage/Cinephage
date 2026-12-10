@@ -39,6 +39,7 @@ import {
 import { prepareTimeSpans, type PreparedSpans } from './prepare.js';
 import { standardScoring, denormalizeSplitPenalty } from './scoring.js';
 import { alignWithSplits } from './align-split.js';
+import { getOffsetBounds } from './align-nosplit.js';
 import { applyTransform, findBestTransform } from './transform-search.js';
 import { extractSpeechSegments, mergeCloseSegments } from './vad.js';
 import { findEmbeddedReference } from './embedded-tracks.js';
@@ -70,6 +71,9 @@ const MIN_COLLAPSED_CUES = 3;
  * matched to the wrong place.
  */
 export const MAX_SPLIT_DEVIATION_MS = 120_000;
+
+/** Room past MAX_SPLIT_DEVIATION_MS for the split search, whose median may drift. */
+const SPLIT_WINDOW_MARGIN_MS = 30_000;
 
 /**
  * Synchronize a subtitle file to a reference (another subtitle or video).
@@ -399,7 +403,16 @@ function alignSplitWithFramerate(
 
 	const prepIn = prepareTimeSpans(inSpans);
 	const penalty = denormalizeSplitPenalty(refSpans.length, prepIn.spans.length, opts.splitPenalty);
-	const aligned = alignWithSplits(refSpans, prepIn.spans, penalty, standardScoring, opts.progress);
+	// Shifts end up within MAX_SPLIT_DEVIATION_MS of the median anyway, so the
+	// search stays around the offset found above: over a whole film the split
+	// buffers took more than 2 GB and crashed the server.
+	const center = transform.applied ? transform.delta : transform.identityDelta;
+	const [minOffset, maxOffset] = getOffsetBounds(refSpans, prepIn.spans);
+	const halfWindow = MAX_SPLIT_DEVIATION_MS + SPLIT_WINDOW_MARGIN_MS;
+	const aligned = alignWithSplits(refSpans, prepIn.spans, penalty, standardScoring, opts.progress, [
+		Math.max(minOffset, center - halfWindow),
+		Math.min(maxOffset, center + halfWindow)
+	]);
 	const deltas = boundSplitDeltas(mapDeltasToCues(aligned.deltas, prepIn.indices, inCues.length));
 
 	// A cue moved before the start of the video means the alignment went

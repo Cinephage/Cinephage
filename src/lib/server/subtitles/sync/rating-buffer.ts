@@ -320,10 +320,10 @@ export class DifferentialRatingBufferBuilder {
 	 *
 	 * Port of alass-core `DifferentialRatingBuffer::into_rating_iter`.
 	 */
-	build(): RatingBuffer {
+	build(initialRating = 0, initialDelta = 0): RatingBuffer {
 		const segments: RatingSegment[] = [];
-		let rating = 0;
-		let delta = 0;
+		let rating = initialRating;
+		let delta = initialDelta;
 		let lastEnd = this._start;
 
 		for (const entry of this._buffer) {
@@ -383,14 +383,22 @@ export function singleSpanRatings(
 	// For simplicity and correctness, just sort all of them
 	timepoints.sort((a, b) => a.time - b.time);
 
+	// Changepoints before the range still shape the rating inside it
+	// (rating(σ) = Σ dd_c · max(0, σ − c)): fold them into the starting
+	// rating and slope. Over every possible offset there are none.
+	let initialRating = 0;
+	let initialDelta = 0;
 	for (const tp of timepoints) {
-		if (tp.time > minOffset && tp.time <= maxOffset) {
+		if (tp.time <= minOffset) {
+			initialRating += tp.dd * (minOffset - tp.time);
+			initialDelta += tp.dd;
+		} else if (tp.time <= maxOffset) {
 			builder.addSegment(tp.time, tp.dd);
 		}
 	}
 
 	builder.extendToEnd();
-	return builder.build();
+	return builder.build(initialRating, initialDelta);
 }
 
 // =============================================================================
