@@ -267,8 +267,10 @@ import {
  *   track out as a sidecar before searching providers (both off by default).
  * Version 209: language_settings.max_download_attempts - how many subtitle
  *   candidates one requirement may try after a download fails (default 3).
+ * Version 210: drop the Podnapisi provider, whose site has published no address
+ *   since early 2026; its subtitle_providers rows are deleted.
  */
-export const CURRENT_SCHEMA_VERSION = 209;
+export const CURRENT_SCHEMA_VERSION = 210;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

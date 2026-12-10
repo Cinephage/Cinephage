@@ -22,7 +22,7 @@
  * - subdl (requires API key from subdl.com)
  *
  * REMOVED PROVIDERS (non-functional):
- * - podnapisi (server not responding)
+ * - podnapisi (no address record on its zone since early 2026; out of the registry)
  * - subscene (CloudFlare blocked - removed, see Bazarr)
  */
 
