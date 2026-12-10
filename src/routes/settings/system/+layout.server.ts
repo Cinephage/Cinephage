@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
 import { isArrCompatEnabled } from '#lib/server/arr/arrCompatSettings.js';
 import { getMailServerPublic } from '#lib/server/settings/mail-server.js';
+import { getResetBaseUrl } from '#lib/server/auth/password-reset.js';
 
 const logger = createChildLogger({ module: 'SystemSettingsLayout', logDomain: 'system' });
 
@@ -39,12 +40,15 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 
 		const metadataConfig = await getMetadataProviderConfig();
 		const mailServer = await getMailServerPublic();
+		// Reset links need a configured address; the mail section says when it is missing.
+		const resetLinkReady = (await getResetBaseUrl()) !== null;
 
 		return {
 			mainApiKey,
 			streamingApiKey,
 			externalUrl,
 			mailServer,
+			resetLinkReady,
 			adminEmail: locals.user.email ?? '',
 			arrCompatEnabled: isArrCompatEnabled(),
 			tmdb: {
@@ -65,6 +69,7 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 			streamingApiKey: null,
 			externalUrl: null,
 			mailServer: null,
+			resetLinkReady: false,
 			adminEmail: locals.user.email ?? '',
 			arrCompatEnabled: false,
 			tmdb: { hasApiKey: false, configured: false },

@@ -88,6 +88,7 @@
 		notifications_help_smtpHost: m.notifications_help_smtpHost,
 		notifications_field_smtpPort: m.notifications_field_smtpPort,
 		notifications_help_smtpPort: m.notifications_help_smtpPort,
+		notifications_help_smtpSecurity: m.notifications_help_smtpSecurity,
 		notifications_field_smtpSecurity: m.notifications_field_smtpSecurity,
 		notifications_option_smtpStarttls: m.notifications_option_smtpStarttls,
 		notifications_option_smtpTls: m.notifications_option_smtpTls,

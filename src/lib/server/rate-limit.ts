@@ -201,8 +201,7 @@ export function getRateLimitKey(event: RequestEvent, prefix: string): string {
  * Check if request is within rate limit
  * Returns true if allowed, false if rate limited
  */
-function isWithinLimit(key: string, config: RateLimitConfig): boolean {
-	const now = Date.now();
+function isWithinLimit(key: string, config: RateLimitConfig, now = Date.now()): boolean {
 	const entry = rateLimitStore.get(key);
 
 	if (!entry || now > entry.resetTime) {
@@ -220,6 +219,21 @@ function isWithinLimit(key: string, config: RateLimitConfig): boolean {
 
 	entry.count++;
 	return true;
+}
+
+/**
+ * Counts one hit against `key` in the shared store (pruned with the rest) and
+ * returns whether it is within `maxRequests` per `windowMs`. For limits a
+ * route applies itself, such as the password reset form; build the key with
+ * getRateLimitKey() when it is per client.
+ */
+export function consumeRateLimit(
+	key: string,
+	windowMs: number,
+	maxRequests: number,
+	now = Date.now()
+): boolean {
+	return isWithinLimit(key, { windowMs, maxRequests }, now);
 }
 
 /**

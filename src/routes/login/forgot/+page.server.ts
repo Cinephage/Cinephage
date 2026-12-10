@@ -1,7 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { auth } from '#lib/server/auth/auth.js';
 import {
-	RESET_PAGE_PATH,
 	allowResetRequest,
 	findResetCandidate,
 	isPasswordResetAvailable
@@ -30,26 +29,26 @@ export const actions: Actions = {
 			return fail(429, { rateLimited: true, identifier });
 		}
 
-		// Same answer whether or not the account exists, has a real address or
-		// is cooling down: the page must not tell anyone which usernames exist.
-		try {
-			const candidate = await findResetCandidate(identifier);
-			if (candidate && (await isPasswordResetAvailable())) {
-				await auth.api.requestPasswordReset({
-					body: {
-						email: candidate.email,
-						redirectTo: `${event.url.origin}${withBase(RESET_PAGE_PATH)}`
-					},
-					headers: event.request.headers
-				});
-			}
-		} catch (error) {
-			logger.warn(
-				{ error: error instanceof Error ? error.message : String(error) },
-				'[PasswordReset] Reset request failed'
-			);
-		}
+		// Same answer, after the same time, whether or not the account exists,
+		// has a real address or is cooling down: the lookup and the send run
+		// after the response, so the page tells no one which usernames exist.
+		void requestReset(identifier, event.request.headers);
 
 		return { sent: true };
 	}
 };
+
+async function requestReset(identifier: string, headers: Headers): Promise<void> {
+	try {
+		const candidate = await findResetCandidate(identifier);
+		if (!candidate || !(await isPasswordResetAvailable())) return;
+		// No redirectTo: the link is built from the configured address in
+		// password-reset.ts, never from this request's origin.
+		await auth.api.requestPasswordReset({ body: { email: candidate.email }, headers });
+	} catch (error) {
+		logger.warn(
+			{ error: error instanceof Error ? error.message : String(error) },
+			'[PasswordReset] Reset request failed'
+		);
+	}
+}

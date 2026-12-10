@@ -4,8 +4,9 @@
  * A deliberately small SMTP client on `node:net` / `node:tls` rather than a
  * mail library: one message per delivery, so all it needs is EHLO, STARTTLS
  * or implicit TLS, AUTH PLAIN/LOGIN, and one MAIL/RCPT/DATA transaction.
- * The message is multipart/alternative (plain text + HTML) with base64 parts,
- * so no body line can ever collide with the DATA terminator.
+ * The message is multipart/alternative (plain text + HTML) inside a
+ * multipart/related that carries the inline logo, all parts base64, so no
+ * body line can ever collide with the DATA terminator.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -19,6 +20,7 @@ import {
 	numberField,
 	stringField
 } from '../core/agent.js';
+import { EMAIL_LOGO_CID, EMAIL_LOGO_PNG_BASE64 } from './email-logo.js';
 import { type EmailTemplateOptions, renderEmailHtml, renderEmailText } from './smtp-template.js';
 
 /** SMTP handshakes are chattier than one HTTP call, so they get a longer budget. */
@@ -92,6 +94,7 @@ export function buildMessage(
 	options: EmailTemplateOptions = {}
 ): string {
 	const boundary = `cinephage-${randomUUID()}`;
+	const related = `cinephage-related-${randomUUID()}`;
 	const domain = from.address.split('@')[1] || 'cinephage.local';
 	const date = new Date(message.timestamp);
 	const headers = [
@@ -103,10 +106,13 @@ export function buildMessage(
 		'MIME-Version: 1.0',
 		'Auto-Submitted: auto-generated',
 		`X-Cinephage-Event: ${message.event}`,
-		`Content-Type: multipart/alternative; boundary="${boundary}"`
+		`Content-Type: multipart/related; type="multipart/alternative"; boundary="${related}"`
 	];
 	return [
 		...headers,
+		'',
+		`--${related}`,
+		`Content-Type: multipart/alternative; boundary="${boundary}"`,
 		'',
 		`--${boundary}`,
 		'Content-Type: text/plain; charset=UTF-8',
@@ -119,6 +125,14 @@ export function buildMessage(
 		'',
 		base64Lines(renderEmailHtml(message, options)),
 		`--${boundary}--`,
+		`--${related}`,
+		'Content-Type: image/png; name="cinephage.png"',
+		'Content-Transfer-Encoding: base64',
+		`Content-ID: <${EMAIL_LOGO_CID}>`,
+		'Content-Disposition: inline; filename="cinephage.png"',
+		'',
+		EMAIL_LOGO_PNG_BASE64.match(/.{1,76}/g)?.join('\r\n') ?? '',
+		`--${related}--`,
 		''
 	].join('\r\n');
 }
@@ -219,6 +233,7 @@ class SmtpSession {
 		const secure = await new Promise<tls.TLSSocket>((resolve, reject) => {
 			const socket = tls.connect({ ...options, socket: plain }, () => resolve(socket));
 			socket.once('error', reject);
+			plain.once('close', () => reject(new SmtpError('Connection closed during STARTTLS')));
 		});
 		this.buffer = '';
 		this.attach(secure);
@@ -229,18 +244,25 @@ class SmtpSession {
 	}
 }
 
+/**
+ * Opens the connection. `onSocket` gets the socket as soon as it exists, before
+ * it connects, so a timeout can destroy a connect that never completes.
+ */
 function connect(
 	host: string,
 	port: number,
 	security: SmtpSecurity,
-	tlsOptions: tls.ConnectionOptions
+	tlsOptions: tls.ConnectionOptions,
+	onSocket: (socket: net.Socket) => void
 ): Promise<net.Socket> {
 	return new Promise((resolve, reject) => {
 		const socket =
 			security === 'tls'
 				? tls.connect({ ...tlsOptions, host, port }, () => resolve(socket))
 				: net.connect({ host, port }, () => resolve(socket));
+		onSocket(socket);
 		socket.once('error', reject);
+		socket.once('close', () => reject(new SmtpError('Connection closed')));
 	});
 }
 
@@ -322,11 +344,17 @@ async function deliver(
 		rejectUnauthorized: config.allowInvalidCerts !== true
 	};
 
+	// The timeout covers the whole exchange, connect included. When it fires it
+	// destroys the socket, so nothing is left open, and `run()` stops at its next
+	// step rather than going on to send a message already reported as failed.
+	let socket: net.Socket | null = null;
 	let session: SmtpSession | null = null;
+	let timedOut = false;
 	let timer: NodeJS.Timeout | undefined;
 	const run = async () => {
-		const socket = await connect(host, port, security, tlsOptions);
-		const active = new SmtpSession(socket);
+		const connected = await connect(host, port, security, tlsOptions, (raw) => (socket = raw));
+		if (timedOut) return;
+		const active = new SmtpSession(connected);
 		session = active;
 		await active.expect([220], 'Greeting');
 		let capabilities = capabilitiesOf(await active.command('EHLO cinephage', [250], 'EHLO'));
@@ -347,6 +375,7 @@ async function deliver(
 			await active.command(`RCPT TO:<${recipient.address}>`, [250, 251], 'Recipient');
 		}
 		await active.command('DATA', [354]);
+		if (timedOut) throw new SmtpError('Timed out');
 		// Dot-stuffing (RFC 5321 4.5.2): a body line starting with '.' gets one more.
 		const data = buildMessage(from, to, message, options).replace(/^\./gm, '..');
 		active.write(`${data}\r\n.\r\n`);
@@ -362,10 +391,11 @@ async function deliver(
 		await Promise.race([
 			run(),
 			new Promise<never>((_, reject) => {
-				timer = setTimeout(
-					() => reject(new SmtpError(`Timed out after ${SMTP_TIMEOUT_MS / 1000}s`)),
-					SMTP_TIMEOUT_MS
-				);
+				timer = setTimeout(() => {
+					timedOut = true;
+					(socket as net.Socket | null)?.destroy();
+					reject(new SmtpError(`Timed out after ${SMTP_TIMEOUT_MS / 1000}s`));
+				}, SMTP_TIMEOUT_MS);
 			})
 		]);
 		return { ok: true };
@@ -378,6 +408,7 @@ async function deliver(
 	} finally {
 		clearTimeout(timer);
 		(session as SmtpSession | null)?.close();
+		(socket as net.Socket | null)?.destroy();
 	}
 }
 
@@ -406,6 +437,7 @@ export const smtpAgent: NotificationAgent = {
 			labelKey: 'notifications_field_smtpSecurity',
 			type: 'select',
 			default: 'starttls',
+			helpKey: 'notifications_help_smtpSecurity',
 			options: [
 				{ value: 'starttls', labelKey: 'notifications_option_smtpStarttls' },
 				{ value: 'tls', labelKey: 'notifications_option_smtpTls' },

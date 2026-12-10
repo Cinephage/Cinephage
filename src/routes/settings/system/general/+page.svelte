@@ -490,7 +490,11 @@
 		</div>
 	</SettingsSection>
 
-	<MailServerSection mailServer={data.mailServer} adminEmail={data.adminEmail} />
+	<MailServerSection
+		mailServer={data.mailServer}
+		resetLinkReady={data.resetLinkReady}
+		adminEmail={data.adminEmail}
+	/>
 
 	<!-- Radarr/Sonarr Compatibility Section -->
 	<SettingsSection

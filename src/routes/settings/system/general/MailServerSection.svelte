@@ -12,8 +12,11 @@
 		type MailServerView
 	} from '#lib/api/settings.js';
 
-	let { mailServer, adminEmail }: { mailServer: MailServerView | null; adminEmail: string } =
-		$props();
+	let {
+		mailServer,
+		resetLinkReady,
+		adminEmail
+	}: { mailServer: MailServerView | null; resetLinkReady: boolean; adminEmail: string } = $props();
 
 	// One-time seed from `data`, like the External URL field: this is
 	// editable draft state, not a mirror of the server value.
@@ -95,11 +98,19 @@
 >
 	<div class="rounded-lg bg-base-100 p-4">
 		<div
-			class="flex items-center gap-2 text-sm {configured ? 'text-success' : 'text-base-content/60'}"
+			class="flex items-center gap-2 text-sm {!configured
+				? 'text-base-content/60'
+				: resetLinkReady
+					? 'text-success'
+					: 'text-warning'}"
 		>
 			<Mail class="h-4 w-4 shrink-0" />
 			<span>
-				{configured ? m.settings_system_mailServerActive() : m.settings_system_mailServerNotSet()}
+				{!configured
+					? m.settings_system_mailServerNotSet()
+					: resetLinkReady
+						? m.settings_system_mailServerActive()
+						: m.settings_system_mailServerNeedsExternalUrl()}
 			</span>
 		</div>
 		<p class="mt-2 text-sm text-base-content/70">{m.settings_system_mailServerHint()}</p>
@@ -154,6 +165,12 @@
 					bind:value={form.username}
 				/>
 				<p class="mt-1 text-xs text-base-content/60">{m.notifications_help_smtpUsername()}</p>
+				{#if form.security === 'none' && form.username.trim()}
+					<p class="mt-1 flex items-start gap-1 text-xs text-warning">
+						<AlertCircle class="mt-0.5 h-3 w-3 shrink-0" />
+						<span>{m.notifications_help_smtpSecurity()}</span>
+					</p>
+				{/if}
 			</div>
 			<div class="sm:col-span-3">
 				<label class="label" for="mail-password">

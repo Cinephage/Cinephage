@@ -1,6 +1,7 @@
 /**
- * Password reset by email: when the mail server makes it available, who may get an email,
- * where the link points, and the throttles that stop the form flooding inboxes.
+ * Password reset by email: when it is available (a mail server and a configured
+ * address), who may get an email, where the link points, and the throttles that
+ * stop the form flooding inboxes.
  * The SMTP transport itself is stubbed; it has its own tests.
  */
 
@@ -48,9 +49,10 @@ const {
 	allowResetRequest,
 	buildResetLink,
 	claimAccountCooldown,
+	deliverPasswordResetEmail,
 	findResetCandidate,
+	getResetBaseUrl,
 	isPasswordResetAvailable,
-	resetPasswordResetThrottle,
 	sendPasswordResetEmail
 } = await import('./password-reset.js');
 const { saveMailServer, deleteMailServer } = await import('#lib/server/settings/mail-server.js');
@@ -75,32 +77,66 @@ function addUser(values: { id: string; username: string; email: string; banned?:
 		.run();
 }
 
-const betterAuthUrl =
-	'http://localhost:3000/api/auth/reset-password/tok?callbackURL=' +
-	encodeURIComponent('https://cinephage.lan/login/reset');
+// The throttles share the app's rate-limit store, so each test uses keys and
+// account ids of its own instead of clearing it.
+let seq = 0;
+const unique = (prefix: string) => `${prefix}-${++seq}`;
+
+const betterAuthUrl = 'http://localhost:3000/api/auth/reset-password/tok?callbackURL=';
+const savedEnv = { BETTER_AUTH_URL: process.env.BETTER_AUTH_URL, ORIGIN: process.env.ORIGIN };
 
 beforeEach(async () => {
 	clearTestDb(testDb);
 	// clearTestDb leaves the settings table alone.
 	await deleteMailServer();
-	resetPasswordResetThrottle();
 	sendSmtpEmail.mockClear();
 	publicBaseUrl = null;
+	delete process.env.BETTER_AUTH_URL;
+	delete process.env.ORIGIN;
 });
 
 afterAll(() => {
 	destroyTestDb(testDb);
+	for (const [key, value] of Object.entries(savedEnv)) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
 });
 
 describe('availability', () => {
-	it('follows whether the system mail server is set', async () => {
+	it('needs both the system mail server and a configured address', async () => {
 		expect(await isPasswordResetAvailable()).toBe(false);
 
 		await setMailServer();
+		expect(await isPasswordResetAvailable()).toBe(false);
+
+		publicBaseUrl = 'https://cinephage.example';
 		expect(await isPasswordResetAvailable()).toBe(true);
 
 		await deleteMailServer();
 		expect(await isPasswordResetAvailable()).toBe(false);
+	});
+});
+
+describe('getResetBaseUrl', () => {
+	it('prefers the External URL', async () => {
+		publicBaseUrl = 'https://cinephage.example';
+		process.env.BETTER_AUTH_URL = 'https://other.example';
+		expect(await getResetBaseUrl()).toBe('https://cinephage.example');
+	});
+
+	it('falls back to BETTER_AUTH_URL, then ORIGIN, set by the operator', async () => {
+		process.env.ORIGIN = 'https://origin.example/';
+		expect(await getResetBaseUrl()).toBe('https://origin.example');
+		process.env.BETTER_AUTH_URL = 'https://auth.example';
+		expect(await getResetBaseUrl()).toBe('https://auth.example');
+	});
+
+	it('ignores loopback and malformed values, and has nothing to offer otherwise', async () => {
+		expect(await getResetBaseUrl()).toBeNull();
+		process.env.BETTER_AUTH_URL = 'http://localhost:3000';
+		process.env.ORIGIN = 'not a url';
+		expect(await getResetBaseUrl()).toBeNull();
 	});
 });
 
@@ -123,63 +159,55 @@ describe('findResetCandidate', () => {
 });
 
 describe('buildResetLink', () => {
-	it('prefers the configured External URL over the request origin', () => {
-		expect(buildResetLink(betterAuthUrl, 'tok', 'https://cinephage.example')).toBe(
+	it('puts the token on the reset page under the configured address', () => {
+		expect(buildResetLink('https://cinephage.example/', 'tok')).toBe(
 			'https://cinephage.example/login/reset?token=tok'
 		);
 	});
 
-	it('falls back to the callback URL Better Auth carries', () => {
-		expect(buildResetLink(betterAuthUrl, 'tok', null)).toBe(
-			'https://cinephage.lan/login/reset?token=tok'
-		);
-	});
-
-	it('refuses a missing or non-http callback', () => {
-		expect(
-			buildResetLink('http://x/api/auth/reset-password/tok?callbackURL=', 'tok', null)
-		).toBeNull();
-		expect(
-			buildResetLink(
-				`http://x/?callbackURL=${encodeURIComponent('javascript:alert(1)')}`,
-				'tok',
-				null
-			)
-		).toBeNull();
+	it('refuses a non-http base', () => {
+		expect(buildResetLink('javascript:alert(1)', 'tok')).toBeNull();
+		expect(buildResetLink('not a url', 'tok')).toBeNull();
 	});
 });
 
 describe('throttles', () => {
 	it('allows five requests per client per window', () => {
 		const now = 1_000_000;
-		for (let i = 0; i < 5; i++) expect(allowResetRequest('ip', now)).toBe(true);
-		expect(allowResetRequest('ip', now)).toBe(false);
-		expect(allowResetRequest('other-ip', now)).toBe(true);
-		expect(allowResetRequest('ip', now + 16 * 60 * 1000)).toBe(true);
+		const ip = unique('ip');
+		for (let i = 0; i < 5; i++) expect(allowResetRequest(ip, now)).toBe(true);
+		expect(allowResetRequest(ip, now)).toBe(false);
+		expect(allowResetRequest(unique('ip'), now)).toBe(true);
+		expect(allowResetRequest(ip, now + 16 * 60 * 1000)).toBe(true);
 	});
 
 	it('sends at most one email per account every two minutes', () => {
 		const now = 1_000_000;
-		expect(claimAccountCooldown('u1', now)).toBe(true);
-		expect(claimAccountCooldown('u1', now + 60_000)).toBe(false);
-		expect(claimAccountCooldown('u1', now + 121_000)).toBe(true);
+		const id = unique('acct');
+		expect(claimAccountCooldown(id, now)).toBe(true);
+		expect(claimAccountCooldown(id, now + 60_000)).toBe(false);
+		expect(claimAccountCooldown(id, now + 121_000)).toBe(true);
 	});
 });
 
-describe('sendPasswordResetEmail', () => {
-	const resetUser = {
-		id: 'u1',
+describe('deliverPasswordResetEmail', () => {
+	const resetUser = (id: string) => ({
+		id,
 		email: 'alice@example.com',
 		name: 'alice',
 		username: 'alice',
 		language: 'fr'
-	};
+	});
 
 	it('mails the reset link to the account, through the system mail server', async () => {
 		await setMailServer();
 		publicBaseUrl = 'https://cinephage.example';
 
-		await sendPasswordResetEmail({ user: resetUser, url: betterAuthUrl, token: 'tok' });
+		await deliverPasswordResetEmail({
+			user: resetUser(unique('u')),
+			url: betterAuthUrl,
+			token: 'tok'
+		});
 
 		expect(sendSmtpEmail).toHaveBeenCalledTimes(1);
 		const [config, to, message, options] = sendSmtpEmail.mock.calls[0];
@@ -195,27 +223,61 @@ describe('sendPasswordResetEmail', () => {
 		expect(options).toMatchObject({ lang: 'en', hideSettingsLink: true });
 	});
 
+	it('sends nothing without a configured address, whatever the request claims', async () => {
+		await setMailServer();
+		const forged =
+			'https://evil.example/api/auth/reset-password/tok?callbackURL=' +
+			encodeURIComponent('https://evil.example/login/reset');
+
+		await deliverPasswordResetEmail({ user: resetUser(unique('u')), url: forged, token: 'tok' });
+
+		expect(sendSmtpEmail).not.toHaveBeenCalled();
+	});
+
 	it('sends nothing without a mailer, for placeholders, banned users or during the cooldown', async () => {
-		await sendPasswordResetEmail({ user: resetUser, url: betterAuthUrl, token: 'tok' });
+		publicBaseUrl = 'https://cinephage.example';
+		const id = unique('u');
+		await deliverPasswordResetEmail({ user: resetUser(id), url: betterAuthUrl, token: 'tok' });
 		expect(sendSmtpEmail).not.toHaveBeenCalled();
 
 		await setMailServer();
-		resetPasswordResetThrottle();
 
-		await sendPasswordResetEmail({
-			user: { ...resetUser, id: 'u2', email: 'bob@srv.users.local' },
+		await deliverPasswordResetEmail({
+			user: { ...resetUser(unique('u')), email: 'bob@srv.users.local' },
 			url: betterAuthUrl,
 			token: 'tok'
 		});
-		await sendPasswordResetEmail({
-			user: { ...resetUser, id: 'u3', banned: true },
+		await deliverPasswordResetEmail({
+			user: { ...resetUser(unique('u')), banned: true },
 			url: betterAuthUrl,
 			token: 'tok'
 		});
 		expect(sendSmtpEmail).not.toHaveBeenCalled();
 
-		await sendPasswordResetEmail({ user: resetUser, url: betterAuthUrl, token: 'tok' });
-		await sendPasswordResetEmail({ user: resetUser, url: betterAuthUrl, token: 'tok2' });
+		// The attempt without a mailer did not use up the cooldown.
+		await deliverPasswordResetEmail({ user: resetUser(id), url: betterAuthUrl, token: 'tok' });
+		await deliverPasswordResetEmail({ user: resetUser(id), url: betterAuthUrl, token: 'tok2' });
 		expect(sendSmtpEmail).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('sendPasswordResetEmail (the Better Auth hook)', () => {
+	it('returns before the email is sent', async () => {
+		await setMailServer();
+		publicBaseUrl = 'https://cinephage.example';
+		let finish: (value: { ok: true }) => void = () => {};
+		sendSmtpEmail.mockImplementationOnce(
+			() => new Promise<{ ok: true }>((resolve) => (finish = resolve))
+		);
+
+		await sendPasswordResetEmail({
+			user: { id: unique('u'), email: 'a@example.com' },
+			url: '',
+			token: 'tok'
+		});
+		await vi.waitFor(() => expect(sendSmtpEmail).toHaveBeenCalledTimes(1));
+
+		// The hook already returned while the SMTP send is still pending.
+		finish({ ok: true });
 	});
 });

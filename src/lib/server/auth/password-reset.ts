@@ -1,13 +1,17 @@
 /**
  * Self-service password reset by email.
  *
- * Emails go through the mail server set in System -> General. Without one,
- * the "Forgot password?" link stays hidden.
+ * Emails go through the mail server set in System -> General, and the link
+ * points at the instance's configured address (the External URL, or the
+ * BETTER_AUTH_URL / ORIGIN the operator set). Without both, the
+ * "Forgot password?" link stays hidden: the request's own Host header is never
+ * used to build a link, since anyone can forge it.
  *
  * Token issuing, expiry and the reset itself are Better Auth's
  * (`requestPasswordReset` / `resetPassword`); this module only decides who
  * gets an email, builds the link and sends it. The request flow never reveals
- * whether an account exists, and is throttled per client and per account.
+ * whether an account exists - not in its answer, nor in how long it takes -
+ * and is throttled per client and per account.
  */
 
 import { sql } from 'drizzle-orm';
@@ -16,6 +20,8 @@ import { user } from '#lib/server/db/schema.js';
 import { sendSmtpEmail } from '#lib/server/notifications/providers/smtp.js';
 import { getPublicBaseUrl } from '#lib/server/notifications/core/links.js';
 import { getMailServer } from '#lib/server/settings/mail-server.js';
+import { consumeRateLimit } from '#lib/server/rate-limit.js';
+import { ensureBaseInUrl } from '#lib/paths.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import * as m from '#lib/paraglide/messages.js';
 import { baseLocale, isLocale } from '#lib/paraglide/runtime.js';
@@ -34,8 +40,7 @@ const CLIENT_WINDOW_MS = 15 * 60 * 1000;
 const CLIENT_MAX_REQUESTS = 5;
 const ACCOUNT_COOLDOWN_MS = 2 * 60 * 1000;
 
-const clientHits = new Map<string, { count: number; resetAt: number }>();
-const accountLastSent = new Map<string, number>();
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** The mail server that sends account emails, as SMTP agent config, or null. */
 export async function getAccountMailerConfig(): Promise<Record<string, unknown> | null> {
@@ -51,33 +56,39 @@ export async function getAccountMailerConfig(): Promise<Record<string, unknown> 
 	}
 }
 
+/**
+ * The address reset links point at: the External URL, else BETTER_AUTH_URL or
+ * ORIGIN when the operator set one that is not a loopback address. Never
+ * anything taken from the request.
+ */
+export async function getResetBaseUrl(): Promise<string | null> {
+	const external = await getPublicBaseUrl();
+	if (external) return external;
+	for (const raw of [process.env.BETTER_AUTH_URL, process.env.ORIGIN]) {
+		const value = raw?.trim().replace(/\/+$/, '');
+		if (!value) continue;
+		const parsed = URL.parse(value);
+		if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) continue;
+		if (LOOPBACK_HOSTS.has(parsed.hostname)) continue;
+		return ensureBaseInUrl(value);
+	}
+	return null;
+}
+
+/** Reset needs both a mail server and a configured address for the link. */
 export async function isPasswordResetAvailable(): Promise<boolean> {
-	return (await getAccountMailerConfig()) !== null;
+	const [config, baseUrl] = await Promise.all([getAccountMailerConfig(), getResetBaseUrl()]);
+	return config !== null && baseUrl !== null;
 }
 
 /** True when the client may ask for another reset email; counts the attempt. */
 export function allowResetRequest(clientKey: string, now = Date.now()): boolean {
-	const entry = clientHits.get(clientKey);
-	if (!entry || entry.resetAt <= now) {
-		clientHits.set(clientKey, { count: 1, resetAt: now + CLIENT_WINDOW_MS });
-		return true;
-	}
-	entry.count += 1;
-	return entry.count <= CLIENT_MAX_REQUESTS;
+	return consumeRateLimit(clientKey, CLIENT_WINDOW_MS, CLIENT_MAX_REQUESTS, now);
 }
 
 /** One reset email per account per cooldown, so the form cannot flood an inbox. */
 export function claimAccountCooldown(accountId: string, now = Date.now()): boolean {
-	const last = accountLastSent.get(accountId);
-	if (last !== undefined && now - last < ACCOUNT_COOLDOWN_MS) return false;
-	accountLastSent.set(accountId, now);
-	return true;
-}
-
-/** Test hook: forget all throttling state. */
-export function resetPasswordResetThrottle(): void {
-	clientHits.clear();
-	accountLastSent.clear();
+	return consumeRateLimit(`password-reset-account:${accountId}`, ACCOUNT_COOLDOWN_MS, 1, now);
 }
 
 export interface ResetCandidate {
@@ -111,23 +122,10 @@ export async function findResetCandidate(identifier: string): Promise<ResetCandi
 	return { id: row.id, email: row.email, username: row.username };
 }
 
-/**
- * Link to Cinephage's own reset page carrying the token. The configured
- * External URL wins, so a forged Host header on the request cannot point the
- * link elsewhere; without one, Better Auth's `callbackURL` (the caller's
- * `redirectTo`, already checked against the trusted origins) is used.
- */
-export function buildResetLink(
-	betterAuthUrl: string,
-	token: string,
-	publicBaseUrl: string | null
-): string | null {
+/** Link to Cinephage's own reset page, under the configured address, carrying the token. */
+export function buildResetLink(baseUrl: string, token: string): string | null {
 	try {
-		const callback = publicBaseUrl
-			? `${publicBaseUrl}${RESET_PAGE_PATH}`
-			: new URL(betterAuthUrl).searchParams.get('callbackURL');
-		if (!callback) return null;
-		const link = new URL(callback);
+		const link = new URL(`${baseUrl.replace(/\/+$/, '')}${RESET_PAGE_PATH}`);
 		if (link.protocol !== 'http:' && link.protocol !== 'https:') return null;
 		link.searchParams.set('token', token);
 		return link.toString();
@@ -136,66 +134,85 @@ export function buildResetLink(
 	}
 }
 
-/**
- * Better Auth's `sendResetPassword` hook - the one choke point for both the
- * Cinephage form and a direct call to `/api/auth/request-password-reset`, so
- * every guard lives here. Never throws: a skipped or failed send is logged.
- */
-export async function sendPasswordResetEmail(data: {
+interface ResetEmailRequest {
 	user: { id: string; email: string; name?: string | null } & Record<string, unknown>;
 	url: string;
 	token: string;
-}): Promise<void> {
-	if (data.user.banned === true || data.user.banned === 1) return;
-	if (!data.user.email || PLACEHOLDER_EMAIL.test(data.user.email)) return;
-	if (!claimAccountCooldown(data.user.id)) {
-		logger.info({ userId: data.user.id }, '[PasswordReset] Cooldown active; email not sent');
-		return;
-	}
-	const config = await getAccountMailerConfig();
-	if (!config) {
-		logger.warn('[PasswordReset] Reset requested but no mail server is set');
-		return;
-	}
-	const link = buildResetLink(data.url, data.token, await getPublicBaseUrl());
-	if (!link) {
-		logger.warn('[PasswordReset] Could not build a reset link; email not sent');
-		return;
-	}
+}
 
-	const rawLanguage = typeof data.user.language === 'string' ? data.user.language : '';
-	const locale = isLocale(rawLanguage) ? rawLanguage : baseLocale;
-	const username =
-		(typeof data.user.username === 'string' && data.user.username) || data.user.name || '';
-	const minutes = String(RESET_TOKEN_TTL_SECONDS / 60);
+/**
+ * Better Auth's `sendResetPassword` hook - the one choke point for both the
+ * Cinephage form and a direct call to `/api/auth/request-password-reset`.
+ * It returns at once and sends in the background, so how long a request
+ * takes does not depend on whether an email went out.
+ */
+export async function sendPasswordResetEmail(data: ResetEmailRequest): Promise<void> {
+	void deliverPasswordResetEmail(data);
+}
 
-	const result = await sendSmtpEmail(
-		config,
-		data.user.email,
-		{
-			event: 'test',
-			title: m.passwordReset_email_title({}, { locale }),
-			body: m.passwordReset_email_body({ username }, { locale }),
-			color: 0x1fb5e3,
-			url: link,
-			imageUrl: null,
-			fields: [],
-			timestamp: new Date().toISOString()
-		},
-		{
-			badge: m.passwordReset_email_badge({}, { locale }),
-			buttonLabel: m.passwordReset_email_button({}, { locale }),
-			note: m.passwordReset_email_note({ minutes }, { locale }),
-			lang: locale,
-			hideSettingsLink: true
+/**
+ * Applies every guard, then sends the reset email and logs the outcome.
+ * Never throws.
+ */
+export async function deliverPasswordResetEmail(data: ResetEmailRequest): Promise<void> {
+	try {
+		if (data.user.banned === true || data.user.banned === 1) return;
+		if (!data.user.email || PLACEHOLDER_EMAIL.test(data.user.email)) return;
+		const config = await getAccountMailerConfig();
+		if (!config) {
+			logger.warn('[PasswordReset] Reset requested but no mail server is set');
+			return;
 		}
-	);
+		const baseUrl = await getResetBaseUrl();
+		const link = baseUrl ? buildResetLink(baseUrl, data.token) : null;
+		if (!link) {
+			logger.warn('[PasswordReset] No External URL set, so no reset link; email not sent');
+			return;
+		}
+		if (!claimAccountCooldown(data.user.id)) {
+			logger.info({ userId: data.user.id }, '[PasswordReset] Cooldown active; email not sent');
+			return;
+		}
 
-	if (result.ok) {
-		logger.info({ userId: data.user.id }, '[PasswordReset] Reset email sent');
-	} else {
+		const rawLanguage = typeof data.user.language === 'string' ? data.user.language : '';
+		const locale = isLocale(rawLanguage) ? rawLanguage : baseLocale;
+		const username =
+			(typeof data.user.username === 'string' && data.user.username) || data.user.name || '';
+		const minutes = String(RESET_TOKEN_TTL_SECONDS / 60);
+
+		const result = await sendSmtpEmail(
+			config,
+			data.user.email,
+			{
+				event: 'test',
+				title: m.passwordReset_email_title({}, { locale }),
+				body: m.passwordReset_email_body({ username }, { locale }),
+				color: 0x1fb5e3,
+				url: link,
+				imageUrl: null,
+				fields: [],
+				timestamp: new Date().toISOString()
+			},
+			{
+				badge: m.passwordReset_email_badge({}, { locale }),
+				buttonLabel: m.passwordReset_email_button({}, { locale }),
+				note: m.passwordReset_email_note({ minutes }, { locale }),
+				lang: locale,
+				hideSettingsLink: true
+			}
+		);
+
+		if (result.ok) {
+			logger.info({ userId: data.user.id }, '[PasswordReset] Reset email sent');
+		} else {
+			logger.warn(
+				{ userId: data.user.id, error: result.error },
+				'[PasswordReset] Reset email failed'
+			);
+		}
+	} catch (error) {
 		logger.warn(
-			{ userId: data.user.id, error: result.error },
+			{ userId: data.user.id, error: error instanceof Error ? error.message : String(error) },
 			'[PasswordReset] Reset email failed'
 		);
 	}

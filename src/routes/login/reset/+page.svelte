@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { withBase } from '#lib/paths.js';
+	import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '#lib/auth/password-policy.js';
 	import { AlertCircle, ArrowLeft, Eye, EyeOff, KeyRound, Lock } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { ActionData, PageData } from './$types';
@@ -95,8 +96,8 @@
 								class="input-bordered input w-full pr-12"
 								placeholder="••••••••"
 								bind:value={password}
-								minlength="8"
-								maxlength="128"
+								minlength={PASSWORD_MIN_LENGTH}
+								maxlength={PASSWORD_MAX_LENGTH}
 								required
 								autocomplete="new-password"
 							/>
@@ -144,7 +145,7 @@
 					<button
 						type="submit"
 						class="btn w-full btn-primary"
-						disabled={submitting || password.length < 8 || password !== confirm}
+						disabled={submitting || password.length < PASSWORD_MIN_LENGTH || password !== confirm}
 					>
 						{#if submitting}
 							<span class="loading loading-sm loading-spinner"></span>

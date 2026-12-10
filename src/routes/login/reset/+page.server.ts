@@ -2,13 +2,11 @@ import { fail, redirect } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
 import { auth } from '#lib/server/auth/auth.js';
 import { withBase } from '#lib/paths.js';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '#lib/auth/password-policy.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { Actions, PageServerLoad } from './$types.js';
 
 const logger = createChildLogger({ module: 'PasswordReset', logDomain: 'system' });
-
-const MIN_LENGTH = 8;
-const MAX_LENGTH = 128;
 
 export const load: PageServerLoad = async ({ url }) => {
 	const token = url.searchParams.get('token');
@@ -23,8 +21,8 @@ export const actions: Actions = {
 		const confirm = String(form.get('confirm') ?? '');
 
 		if (!token) return fail(400, { invalidToken: true });
-		if (password.length < MIN_LENGTH) return fail(400, { tooShort: true });
-		if (password.length > MAX_LENGTH) return fail(400, { tooLong: true });
+		if (password.length < PASSWORD_MIN_LENGTH) return fail(400, { tooShort: true });
+		if (password.length > PASSWORD_MAX_LENGTH) return fail(400, { tooLong: true });
 		if (password !== confirm) return fail(400, { mismatch: true });
 
 		try {

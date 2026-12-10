@@ -5,11 +5,12 @@
  * Email clients ignore stylesheets and most modern CSS, so this is the
  * classic recipe: nested tables, inline styles, `bgcolor` fallbacks, no
  * external fonts, and no images Cinephage hosts itself (a homelab URL is
- * unreachable from Gmail's image proxy). Images come from public URLs only:
- * the logo from the project's GitHub repository, the poster from TMDB.
+ * unreachable from Gmail's image proxy). The logo is embedded in the message
+ * as an inline attachment; the poster, when there is one, comes from TMDB.
  */
 
 import type { RenderedNotification } from '../core/agent.js';
+import { EMAIL_LOGO_CID } from './email-logo.js';
 import { eventLabel } from '../core/render.js';
 
 const THEME = {
@@ -24,8 +25,8 @@ const THEME = {
 	onBrand: '#0b1a22'
 } as const;
 
-/** Public copy of `static/logo.png`; the instance's own copy is not reachable from mail clients. */
-const LOGO_URL = 'https://raw.githubusercontent.com/Cinephage/Cinephage/main/static/logo.png';
+/** The logo travels inside the message (see email-logo.ts), not from a remote host. */
+const LOGO_SRC = `cid:${EMAIL_LOGO_CID}`;
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
 
@@ -154,7 +155,7 @@ ${message.fields
 
 <tr><td style="padding:0 4px 16px">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td width="36" valign="middle" style="width:36px"><img src="${LOGO_URL}" alt="Cinephage" width="36" height="36" style="display:block;width:36px;height:36px;border:0;border-radius:9px"></td>
+<td width="36" valign="middle" style="width:36px"><img src="${LOGO_SRC}" alt="Cinephage" width="36" height="36" style="display:block;width:36px;height:36px;border:0;border-radius:9px"></td>
 <td valign="middle" style="padding-left:12px;font:800 20px/28px ${FONT};color:#ffffff;letter-spacing:-.01em">Cinephage</td>
 </tr></table>
 </td></tr>
