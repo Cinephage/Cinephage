@@ -350,6 +350,45 @@ describe('SubtitleSyncService.getSubtitlePaths', () => {
 		expect(vi.mocked(syncSubtitles)).toHaveBeenCalledTimes(1);
 		expect(vi.mocked(syncSubtitles).mock.calls[0][0].hintSubtitlePath).toBeUndefined();
 	});
+	it('picks the newest synced sibling so the hint does not change between runs', async () => {
+		vi.mocked(syncSubtitles).mockReset();
+		vi.mocked(syncSubtitles).mockImplementation(async (options) => {
+			await writeFile(options.outputPath!, 'out');
+			return {
+				success: true,
+				offsetMs: 0,
+				splitCount: 1,
+				score: 1,
+				alignmentTimeMs: 1,
+				unchanged: true,
+				framerateRatio: 1
+			};
+		});
+		const files = await testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, MOVIE_ID));
+		const cue = '1\n00:00:00,000 --> 00:00:01,000\nHi\n';
+		// An older synced sibling written first, so insertion order alone would
+		// put it in front of the newer one the pairing below creates.
+		await mkdir(`${ROOT_PATH}/Test Movie (2024)`, { recursive: true });
+		await writeFile(`${ROOT_PATH}/Test Movie (2024)/Sibling.Older.de.srt`, cue);
+		await testDb.db.insert(subtitles).values({
+			id: 'aaa-older',
+			movieId: MOVIE_ID,
+			movieFileId: files[0].id,
+			relativePath: 'Sibling.Older.de.srt',
+			language: 'de',
+			format: 'srt',
+			syncOffset: -1,
+			wasSynced: true,
+			dateAdded: '2026-01-01T00:00:00.000Z'
+		});
+		await seedSiblingPair('Sibling.Ordered', true);
+
+		await SubtitleSyncService.getInstance().syncSubtitle('Sibling.Ordered-en');
+
+		const [options] = vi.mocked(syncSubtitles).mock.calls[0];
+		expect(options.hintSubtitlePath).toContain('Sibling.Ordered.fr.srt');
+	});
+
 	it('rejects a subtitle symlink replaced with an out-of-root target', async () => {
 		vi.mocked(syncSubtitles).mockReset();
 		const files = await testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, MOVIE_ID));

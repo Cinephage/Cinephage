@@ -23,7 +23,7 @@ import {
 	episodeFiles,
 	rootFolders
 } from '#lib/server/db/schema.js';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import { createChildLogger } from '#lib/logging/index.js';
 import { checkDestinationWritable } from '#lib/server/filesystem/writable-guard.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
@@ -213,7 +213,12 @@ export class SubtitleSyncService {
 		const siblings = await db
 			.select()
 			.from(subtitles)
-			.where(and(owner, ne(subtitles.id, subtitle.id), eq(subtitles.wasSynced, true)));
+			.where(and(owner, ne(subtitles.id, subtitle.id), eq(subtitles.wasSynced, true)))
+			// Every synced sibling was aligned to this video, so the rule only has
+			// to be stable: newest first, id as the tiebreak. Without it the row
+			// order decides, and the same file can propose a different hint on the
+			// next run. The audio still has to confirm whatever it proposes.
+			.orderBy(desc(subtitles.dateAdded), asc(subtitles.id));
 		for (const sibling of siblings) {
 			const siblingPath = await resolveStoredSubtitlePath(sibling);
 			if (siblingPath && existsSync(siblingPath)) return siblingPath;
