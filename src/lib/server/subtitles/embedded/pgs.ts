@@ -18,6 +18,14 @@ const ODS_FIRST_IN_SEQUENCE = 0x80;
 const COMPOSITION_EPOCH_START = 0x80;
 const OBJECT_CROPPED = 0x40;
 
+/**
+ * Largest object edge accepted. Both the object dimensions and the display-set
+ * crops below are bitstream data: a corrupt track can claim a 65535x65535
+ * object, which asks for gigabytes before anything is read. No Blu-ray frame is
+ * wider than 4096, so anything past it is refused, as the VobSub decoder does.
+ */
+const MAX_OBJECT_DIMENSION = 4096;
+
 /** Display length for a cue nothing clears. */
 const LAST_CUE_MS = 3_000;
 /** Longest a cue is assumed to stay on screen when nothing clears it. */
@@ -191,6 +199,7 @@ function readObject(p: Uint8Array, objects: Map<number, PgsObject>): boolean {
 		if (p.length < 11) return false;
 		const width = (p[7] << 8) | p[8];
 		const height = (p[9] << 8) | p[10];
+		if (width > MAX_OBJECT_DIMENSION || height > MAX_OBJECT_DIMENSION) return false;
 		objects.set(id, { width, height, data: [p.subarray(11)] });
 		return true;
 	}
@@ -238,6 +247,22 @@ export function decodeObjectRle(object: PgsObject): Uint8Array {
 	return pixels;
 }
 
+/**
+ * A display-set crop truncated to the object it refers to. The crop is
+ * bitstream data like the object dimensions, and a crop wider than its object
+ * only ever allocated for pixels the decode loops skip anyway.
+ */
+function clampCrop(
+	crop: { x: number; y: number; width: number; height: number },
+	object: PgsObject
+): { x: number; y: number; width: number; height: number } | null {
+	const x = Math.min(crop.x, object.width);
+	const y = Math.min(crop.y, object.height);
+	const width = Math.min(crop.width, object.width - x);
+	const height = Math.min(crop.height, object.height - y);
+	return width > 0 && height > 0 ? { x, y, width, height } : null;
+}
+
 function render(
 	composition: Composition,
 	objects: Map<number, PgsObject>,
@@ -246,7 +271,11 @@ function render(
 	const placed = composition.objects.flatMap((c) => {
 		const object = objects.get(c.objectId);
 		if (!object || object.width === 0 || object.height === 0) return [];
-		const crop = c.crop ?? { x: 0, y: 0, width: object.width, height: object.height };
+		const crop = clampCrop(
+			c.crop ?? { x: 0, y: 0, width: object.width, height: object.height },
+			object
+		);
+		if (!crop) return [];
 		return [{ c, object, crop, pixels: decodeObjectRle(object) }];
 	});
 	if (placed.length === 0) return null;

@@ -30,7 +30,7 @@ function segment(ms: number, type: number, payload: number[]): number[] {
 const u16 = (n: number) => [(n >> 8) & 0xff, n & 0xff];
 
 function pcs(
-	objects: Array<{ id: number; x: number; y: number }>,
+	objects: Array<{ id: number; x: number; y: number; crop?: { width: number; height: number } }>,
 	opts: { epoch?: boolean; paletteOnly?: boolean } = {}
 ) {
 	return [
@@ -42,7 +42,14 @@ function pcs(
 		opts.paletteOnly ? 0x80 : 0x00,
 		0,
 		objects.length,
-		...objects.flatMap((o) => [...u16(o.id), 0, 0, ...u16(o.x), ...u16(o.y)])
+		...objects.flatMap((o) => [
+			...u16(o.id),
+			0,
+			o.crop ? 0x40 : 0,
+			...u16(o.x),
+			...u16(o.y),
+			...(o.crop ? [...u16(0), ...u16(0), ...u16(o.crop.width), ...u16(o.crop.height)] : [])
+		])
 	];
 }
 
@@ -106,6 +113,50 @@ describe('decodePgs', () => {
 		const sup = new Uint8Array([...whole, ...segment(4_000, PCS, pcs([])).slice(0, 8)]);
 
 		expect(decodePgs(sup)).toHaveLength(1);
+	});
+
+	it('drops an object larger than a Blu-ray frame instead of allocating for it', () => {
+		// The dimensions are bitstream data: a corrupt or hostile 8000x8000
+		// object would ask for 64 MB here and 4 GB at the 16-bit maximum.
+		const rle = [1, 1, 2, 2];
+		const sup = new Uint8Array([
+			...segment(1_000, PCS, pcs([{ id: 0, x: 0, y: 0 }], { epoch: true })),
+			...segment(1_000, PDS, palette),
+			...segment(1_000, ODS, [
+				...u16(0),
+				0,
+				0x80 | 0x40,
+				0,
+				0,
+				rle.length + 4,
+				...u16(8_000),
+				...u16(8_000),
+				...rle
+			]),
+			...segment(1_000, END, [])
+		]);
+
+		expect(decodePgs(sup)).toHaveLength(0);
+	});
+
+	it('clamps a crop that runs past its object', () => {
+		const sup = new Uint8Array([
+			...segment(
+				1_000,
+				PCS,
+				pcs([{ id: 0, x: 100, y: 900, crop: { width: 3_000, height: 3_000 } }], { epoch: true })
+			),
+			...segment(1_000, PDS, palette),
+			...segment(1_000, ODS, ods(0)),
+			...segment(1_000, END, [])
+		]);
+
+		const cues = decodePgs(sup);
+
+		expect(cues).toHaveLength(1);
+		expect(cues[0].bitmap.width).toBe(4);
+		expect(cues[0].bitmap.height).toBe(2);
+		expect(Array.from(cues[0].bitmap.ink)).toEqual([1, 1, 0, 0, 0, 0, 0, 0]);
 	});
 });
 
