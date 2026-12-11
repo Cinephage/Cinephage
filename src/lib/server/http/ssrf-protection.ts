@@ -379,31 +379,54 @@ export class UnsafeUrlError extends Error {
 	}
 }
 
+function isPrivateLanIpv4(address: string): boolean {
+	const ip = ipv4ToInt(address);
+	// RFC 1918 ranges: 10/8, 172.16/12, and 192.168/16.
+	return ip !== null && (ip >>> 24 === 10 || ip >>> 20 === 0xac1 || ip >>> 16 === 0xc0a8);
+}
+
 export async function fetchWithTimeout(
 	url: string,
-	options: RequestInit,
+	options: RequestInit & { trustedPrivateOrigin?: string },
 	timeoutMs: number = PROXY_FETCH_TIMEOUT_MS
 ): Promise<Response> {
-	const validation = await resolveAndValidateUrl(url);
+	const { trustedPrivateOrigin, ...request } = options;
+	const target = URL.parse(url);
+	if (!target) throw new UnsafeUrlError('Invalid URL format');
+
+	// Trust applies to this exact operator-configured origin, for one request.
+	const trustedHost =
+		target.origin === trustedPrivateOrigin && !target.username && !target.password
+			? target.hostname
+			: undefined;
+	const validation = await resolveAndValidateUrl(
+		url,
+		trustedHost ? { trustedHosts: [trustedHost] } : undefined
+	);
 	if (!validation.safe) {
 		throw new UnsafeUrlError(validation.reason ?? 'URL rejected by SSRF policy');
 	}
 
 	const controller = new AbortController();
-	const externalSignal = options.signal;
+	const externalSignal = request.signal;
 	const abortFromExternal = () => controller.abort(externalSignal?.reason);
 	if (externalSignal?.aborted) abortFromExternal();
 	else externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
 	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
 	// Literal IPs have no DNS step to race, so no dispatcher is needed.
-	const parsed = new URL(url);
-	const hostname = normalizeHostname(parsed.hostname);
+	const hostname = normalizeHostname(target.hostname);
+	const redirect = trustedHost ? 'manual' : request.redirect;
+	const isAllowedAddress = (address: string): boolean =>
+		!isPrivateIp(address) || (trustedHost !== undefined && isPrivateLanIpv4(address));
 
 	try {
 		if (isIpLiteral(hostname)) {
 			// Literal IPs have no DNS step to race, so global fetch is fine.
-			return await fetch(url, { ...options, signal: controller.signal });
+			if (!isAllowedAddress(hostname)) {
+				throw new UnsafeUrlError('Private/internal IP address');
+			}
+			return await fetch(url, { ...request, redirect, signal: controller.signal });
 		}
 
 		// Hostname: resolve, then pin the connection to the address that passed.
@@ -423,7 +446,7 @@ export async function fetchWithTimeout(
 		// resolveAndValidateUrl and a private one for the connection. The socket
 		// is pinned to this address, so validating the pinned value is what
 		// actually closes the window.
-		if (isPrivateIp(pinned.address)) {
+		if (!isAllowedAddress(pinned.address)) {
 			throw new UnsafeUrlError(`Hostname '${hostname}' resolved to private IP: ${pinned.address}`);
 		}
 		const agent = new Agent({
@@ -438,7 +461,8 @@ export async function fetchWithTimeout(
 		// Blob); the values are compatible at runtime. undici's Response
 		// implements the standard Response surface the callers rely on.
 		const init = {
-			...options,
+			...request,
+			redirect,
 			signal: controller.signal,
 			dispatcher: agent
 		} as unknown as Parameters<typeof undiciFetch>[1];

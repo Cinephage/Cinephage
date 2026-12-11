@@ -59,6 +59,19 @@ describe('fetchWithTimeout signal handling', () => {
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 
+	it('fetches a configured private LAN origin with manual redirects', async () => {
+		const fetchSpy = vi.fn(async () => new Response('fixture'));
+		vi.stubGlobal('fetch', fetchSpy);
+		const origin = 'http://192.168.10.10:9696';
+		const url = `${origin}/6/download?link=fixture`;
+
+		await expect(
+			fetchWithTimeout(url, { trustedPrivateOrigin: origin, redirect: 'follow' })
+		).resolves.toBeInstanceOf(Response);
+
+		expect(fetchSpy).toHaveBeenCalledWith(url, expect.objectContaining({ redirect: 'manual' }));
+	});
+
 	it('pins hostname fetches through undici fetch, not global fetch', async () => {
 		// Regression: passing an npm-undici Agent to Node's global fetch mixes
 		// two undici copies with incompatible Dispatcher contracts - every
