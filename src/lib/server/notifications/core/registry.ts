@@ -10,13 +10,15 @@ import type { NotificationAgent } from './agent.js';
 import { discordAgent } from '../providers/discord.js';
 import { ntfyAgent } from '../providers/ntfy.js';
 import { pushoverAgent } from '../providers/pushover.js';
+import { smtpAgent } from '../providers/smtp.js';
 import { webhookAgent } from '../providers/webhook.js';
 
 export const NOTIFICATION_AGENTS: readonly NotificationAgent[] = [
 	webhookAgent,
 	discordAgent,
 	pushoverAgent,
-	ntfyAgent
+	ntfyAgent,
+	smtpAgent
 ];
 
 const BY_ID = new Map(NOTIFICATION_AGENTS.map((agent) => [agent.id, agent]));

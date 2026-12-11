@@ -248,6 +248,13 @@
 				<p class="text-base-content/70">{m.login_subtitle()}</p>
 			</div>
 
+			{#if data.passwordWasReset && !error}
+				<div class="mb-4 alert alert-success">
+					<KeyRound class="h-5 w-5" />
+					<span>{m.passwordReset_successMessage()}</span>
+				</div>
+			{/if}
+
 			{#if error}
 				<div class="mb-4 alert alert-error">
 					<AlertCircle class="h-5 w-5" />
@@ -312,6 +319,13 @@
 								{/if}
 							</button>
 						</div>
+						{#if data.passwordResetAvailable}
+							<div class="mt-1 text-right">
+								<a href={withBase('/login/forgot')} class="link text-sm link-primary link-hover">
+									{m.passwordReset_forgotLink()}
+								</a>
+							</div>
+						{/if}
 					</div>
 
 					<!-- Remember Me -->
