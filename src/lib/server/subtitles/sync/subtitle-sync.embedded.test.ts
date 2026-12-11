@@ -155,6 +155,21 @@ describe('syncSubtitles against an embedded subtitle track', { timeout: 60_000 }
 		expect(result.error).toMatch(/collapsed at 00:00:00/);
 	});
 
+	it('leaves a subtitle that matches no stretch of the track as it is', async () => {
+		// Another film's subtitle: no offset lines it up, so split mode would only
+		// stitch together chance overlaps.
+		media.track = truth;
+		const input = makeCues(300).map((s, i) => {
+			const jitter = ((i * 7919) % 13) * 900;
+			return { start: s.start * 0.7 + jitter, end: s.end * 0.7 + jitter };
+		});
+
+		const { result } = await run(input);
+
+		expect(result.referenceSource).toBe('embedded');
+		expect(result.unchanged).toBe(true);
+	});
+
 	it('keeps runs of cues the track does not have near the rest', async () => {
 		// The track lacks the last 40 cues; the subtitle is 2 s late throughout.
 		media.track = truth.slice(0, 260);
