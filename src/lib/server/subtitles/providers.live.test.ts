@@ -86,7 +86,12 @@ const OPTIONAL_NO_AUTH_PROVIDERS: ProviderImplementation[] = ['addic7ed'];
 const INCLUDE_OPTIONAL_PROVIDERS = process.env.SUBTITLE_LIVE_TESTS_INCLUDE_OPTIONAL === 'true';
 
 /** Providers that support movies */
-const MOVIE_PROVIDERS: ProviderImplementation[] = ['yifysubtitles', 'subf2m', 'supersubtitles', 'podnapisi'];
+const MOVIE_PROVIDERS: ProviderImplementation[] = [
+	'yifysubtitles',
+	'subf2m',
+	'supersubtitles',
+	'podnapisi'
+];
 
 /** Providers that support TV shows */
 const TV_PROVIDERS: ProviderImplementation[] = INCLUDE_OPTIONAL_PROVIDERS
