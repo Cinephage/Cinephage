@@ -1047,6 +1047,33 @@ export class UnifiedIndexer implements IIndexer {
 		return redactedUrl;
 	}
 
+	private getProwlarrDownloadOrigin(url: string): string | undefined {
+		if (this.definitionId !== 'prowlarr' || !this.record.baseUrl) return;
+
+		const configured = URL.parse(this.record.baseUrl);
+		const target = URL.parse(url);
+		if (
+			!configured ||
+			!target ||
+			target.origin !== configured.origin ||
+			configured.username ||
+			configured.password ||
+			target.username ||
+			target.password ||
+			!target.searchParams.get('link')
+		) {
+			return;
+		}
+
+		const basePath = configured.pathname.replace(/\/+$/, '');
+		const isDownloadPath =
+			this.settings.aggregate === true
+				? target.pathname.startsWith(`${basePath}/`) &&
+					/^\/\d+\/download$/.test(target.pathname.slice(basePath.length))
+				: /\/\d+$/.test(basePath) && target.pathname === `${basePath}/download`;
+		if (isDownloadPath) return configured.origin;
+	}
+
 	/**
 	 * Download a torrent/NZB file from the indexer
 	 */
@@ -1253,6 +1280,7 @@ export class UnifiedIndexer implements IIndexer {
 			}
 
 			const maxRedirects = 5;
+			const prowlarrOrigin = this.getProwlarrDownloadOrigin(url);
 			let currentUrl = url;
 			let response: Response | null = null;
 
@@ -1263,8 +1291,10 @@ export class UnifiedIndexer implements IIndexer {
 				// check at all.
 				response = await fetchWithTimeout(currentUrl, {
 					method: 'GET',
-					headers,
-					redirect: 'manual'
+					// A Prowlarr link may contain credentials in the original Referer.
+					headers: prowlarrOrigin && redirectCount > 0 ? { Accept: headers.Accept } : headers,
+					redirect: 'manual',
+					trustedPrivateOrigin: redirectCount === 0 ? prowlarrOrigin : undefined
 				});
 
 				if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -1312,7 +1342,11 @@ export class UnifiedIndexer implements IIndexer {
 				// must be solved by a real browser and the payload pulled through the
 				// browser context (issue #228).
 				const isCloudflare = isCloudflareProtected(response.status, response.headers, _errorText);
-				if (isCloudflare || response.status === 403 || response.status === 503) {
+				// Prowlarr proxy downloads stay on the checked fetch path.
+				if (
+					!prowlarrOrigin &&
+					(isCloudflare || response.status === 403 || response.status === 503)
+				) {
 					this.log.info({ url: currentUrl }, 'Download blocked, retrying through browser');
 					const { getCaptchaSolver } = await import('#lib/server/captcha/CaptchaSolver.js');
 					const solver = getCaptchaSolver();
