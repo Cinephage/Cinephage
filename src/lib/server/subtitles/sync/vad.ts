@@ -26,6 +26,7 @@ import { randomUUID } from 'node:crypto';
 import type { TimeSpan } from './types.js';
 import { createTimeSpan } from './types.js';
 import { assertStrmTargetSafe } from '#lib/server/library/strm-probe-trust.js';
+import { videoReadTimeoutMs, withVideoRead } from '../video-reads.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -241,14 +242,21 @@ export async function extractSpeechSegments(
 			tempPcmPath
 		);
 
-		const timeoutMs = isRemoteHttpSource
-			? getPositiveIntEnv('SUBTITLE_SYNC_STRM_TIMEOUT_MS', DEFAULT_STRM_VAD_TIMEOUT_MS)
-			: DEFAULT_VAD_TIMEOUT_MS;
-
-		try {
-			await execFileAsync(opts.ffmpegPath, ffmpegArgs, { timeout: timeoutMs });
-		} catch (error) {
-			throw new Error(getFriendlyFfmpegError(error), { cause: error });
+		// A stream is read for a few minutes only; a local file is decoded whole,
+		// so it waits its turn among the other whole-video reads.
+		const decode = async (timeoutMs: number) => {
+			try {
+				await execFileAsync(opts.ffmpegPath, ffmpegArgs, { timeout: timeoutMs });
+			} catch (error) {
+				throw new Error(getFriendlyFfmpegError(error), { cause: error });
+			}
+		};
+		if (isRemoteHttpSource) {
+			await decode(getPositiveIntEnv('SUBTITLE_SYNC_STRM_TIMEOUT_MS', DEFAULT_STRM_VAD_TIMEOUT_MS));
+		} else {
+			await withVideoRead(async () =>
+				decode(await videoReadTimeoutMs(inputPath, DEFAULT_VAD_TIMEOUT_MS))
+			);
 		}
 
 		// Stream PCM data and compute VAD incrementally
