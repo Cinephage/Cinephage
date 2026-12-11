@@ -2180,7 +2180,7 @@ export const languageSettings = sqliteTable('language_settings', {
 });
 
 /**
- * Subtitle Providers - Configuration for subtitle sources (OpenSubtitles, Gestdown, etc.)
+ * Subtitle Providers - Configuration for subtitle sources (OpenSubtitles, Podnapisi, etc.)
  */
 export const subtitleProviders = sqliteTable('subtitle_providers', {
 	id: text('id')

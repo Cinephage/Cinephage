@@ -207,7 +207,6 @@ import { migration_v206 } from './206-epg-dvr-metadata.js';
 import { migration_v207 } from './207-live-tv-lineup-numbers.js';
 import { migration_v208 } from './208-language-settings-embedded-subtitles.js';
 import { migration_v209 } from './209-language-settings-download-attempts.js';
-import { migration_v210 } from './210-drop-dead-podnapisi-provider.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -415,6 +414,5 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v206,
 	migration_v207,
 	migration_v208,
-	migration_v209,
-	migration_v210
+	migration_v209
 ];

@@ -219,6 +219,16 @@ export async function registerBuiltinProviders(): Promise<void> {
 		logger.warn({ error }, 'Failed to register supersubtitles provider');
 	}
 
+	try {
+		// Import and register Podnapisi (Slovenian)
+		const podnapisi = await import('./podnapisi');
+		if (podnapisi.PROVIDER_INFO) {
+			providerRegistry.register(podnapisi.PROVIDER_INFO);
+		}
+	} catch (error) {
+		logger.warn({ error }, 'Failed to register podnapisi provider');
+	}
+
 	// Regional providers
 	try {
 		// Import and register Napiprojekt (Polish)

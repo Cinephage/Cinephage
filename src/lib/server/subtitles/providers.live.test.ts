@@ -22,7 +22,6 @@
  * - subdl (requires API key from subdl.com)
  *
  * REMOVED PROVIDERS (non-functional):
- * - podnapisi (no address record on its zone since early 2026; out of the registry)
  * - subscene (CloudFlare blocked - removed, see Bazarr)
  */
 
@@ -76,7 +75,8 @@ const NO_AUTH_PROVIDERS: ProviderImplementation[] = [
 	'yifysubtitles',
 	'subf2m',
 	'gestdown',
-	'supersubtitles'
+	'supersubtitles',
+	'podnapisi'
 ];
 
 /** Providers to test only when explicitly enabled */
@@ -86,7 +86,7 @@ const OPTIONAL_NO_AUTH_PROVIDERS: ProviderImplementation[] = ['addic7ed'];
 const INCLUDE_OPTIONAL_PROVIDERS = process.env.SUBTITLE_LIVE_TESTS_INCLUDE_OPTIONAL === 'true';
 
 /** Providers that support movies */
-const MOVIE_PROVIDERS: ProviderImplementation[] = ['yifysubtitles', 'subf2m', 'supersubtitles'];
+const MOVIE_PROVIDERS: ProviderImplementation[] = ['yifysubtitles', 'subf2m', 'supersubtitles', 'podnapisi'];
 
 /** Providers that support TV shows */
 const TV_PROVIDERS: ProviderImplementation[] = INCLUDE_OPTIONAL_PROVIDERS

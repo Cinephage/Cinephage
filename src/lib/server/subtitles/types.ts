@@ -21,6 +21,7 @@ export type SubtitleFormat = 'srt' | 'ass' | 'sub' | 'vtt' | 'ssa' | 'unknown';
 export const PROVIDER_IMPLEMENTATIONS = [
 	'opensubtitles',
 	'opensubtitlesorg',
+	'podnapisi',
 	'addic7ed',
 	'subdl',
 	'yifysubtitles',
