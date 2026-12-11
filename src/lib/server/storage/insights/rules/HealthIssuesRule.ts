@@ -1,7 +1,7 @@
-import { existsSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { libraries, libraryScanHistory, rootFolders } from '#lib/server/db/schema.js';
 import type { StorageInsightRule, RuleContext, InsightFinding } from '../types.js';
+import { pathExists } from '../path-exists.js';
 
 /**
  * Aggregates health signals across root folders and libraries.
@@ -18,7 +18,12 @@ export class HealthIssuesRule implements StorageInsightRule {
 		const folders = ctx.db.select().from(rootFolders).all();
 
 		// 1. Inaccessible root folders (critical) - path doesn't exist or not readable
-		const inaccessibleFolders = folders.filter((f) => !existsSync(f.path));
+		const inaccessibleFolders: typeof folders = [];
+		for (const folder of folders) {
+			if (!(await pathExists(folder.path))) {
+				inaccessibleFolders.push(folder);
+			}
+		}
 		if (inaccessibleFolders.length > 0) {
 			findings.push({
 				type: this.type,
