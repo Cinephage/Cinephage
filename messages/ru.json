@@ -822,6 +822,7 @@
 	"downloadClientModal_useUrlBase": "Использовать базу URL",
 	"downloadClient_addDownloadClient": "Добавить клиент загрузок",
 	"downloadClient_apiKeyHelp": "Находится в SABnzbd Config > General > API Key",
+	"downloadClient_apiKeyHelpSlskd": "В slskd: System → API Keys (создайте ключ с ролью readwrite)",
 	"downloadClient_apiToken": "API-токен",
 	"downloadClient_apiTokenHelp": "Находится в настройках аккаунта или API вашего debrid-провайдера.",
 	"downloadClient_alldebrid": "AllDebrid",

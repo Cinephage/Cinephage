@@ -13,6 +13,7 @@ export type DownloadClientImplementation =
 	| 'sabnzbd'
 	| 'nzbget'
 	| 'nntp'
+	| 'slskd'
 	| 'realdebrid'
 	| 'torbox'
 	| 'debridlink'
@@ -33,7 +34,7 @@ export interface DownloadClientDefinition {
 	name: string;
 	description: string;
 	defaultPort: number;
-	protocol: 'torrent' | 'usenet' | 'nntp' | 'debrid';
+	protocol: 'torrent' | 'usenet' | 'nntp' | 'debrid' | 'soulseek';
 	supportsCategories: boolean;
 	supportsPriority: boolean;
 	supportsSeedingLimits: boolean;

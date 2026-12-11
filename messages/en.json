@@ -938,6 +938,7 @@
 	"downloadClientModal_useUrlBase": "Use URL Base",
 	"downloadClient_addDownloadClient": "Add Download Client",
 	"downloadClient_apiKeyHelp": "Found in SABnzbd Config > General > API Key",
+	"downloadClient_apiKeyHelpSlskd": "In slskd: System → API Keys (create a key with the readwrite role)",
 	"downloadClient_apiToken": "API token",
 	"downloadClient_apiTokenHelp": "Find this in your debrid provider's account or API settings.",
 	"downloadClient_alldebrid": "AllDebrid",

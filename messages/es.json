@@ -822,6 +822,7 @@
 	"downloadClientModal_useUrlBase": "Usar base de URL",
 	"downloadClient_addDownloadClient": "Añadir cliente de descarga",
 	"downloadClient_apiKeyHelp": "Encontrado en SABnzbd Config > General > Clave API",
+	"downloadClient_apiKeyHelpSlskd": "En slskd: System → API Keys (crea una clave con el rol readwrite)",
 	"downloadClient_apiToken": "Token de API",
 	"downloadClient_apiTokenHelp": "Lo encuentras en la configuración de cuenta o de API de tu proveedor de debrid.",
 	"downloadClient_alldebrid": "AllDebrid",

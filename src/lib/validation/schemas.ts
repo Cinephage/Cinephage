@@ -439,6 +439,7 @@ export const downloadClientImplementationSchema = z.enum([
 	'aria2',
 	'nzbget',
 	'sabnzbd',
+	'slskd',
 	'realdebrid',
 	'torbox',
 	'debridlink',

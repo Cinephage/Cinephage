@@ -11,6 +11,7 @@ import {
 } from '#lib/server/library/title-matching.js';
 import { gradeMusicRelease, type MusicQualityProfile } from './parse-release.js';
 import { musicProfileService } from './MusicProfileService.js';
+import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
 import { parseMusicStreamUrl } from './stream-url.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 
@@ -160,7 +161,7 @@ export function relevantAlbumCandidates(
 export class MusicSearchService {
 	async searchForAlbum(
 		albumId: string,
-		options: { limit?: number; profile?: MusicQualityProfile } = {}
+		options: { limit?: number; profile?: MusicQualityProfile; soulseek?: boolean } = {}
 	): Promise<{
 		albumId: string;
 		title: string;
@@ -184,6 +185,25 @@ export class MusicSearchService {
 		const profile = options.profile ?? musicProfileService.resolveForAlbum(albumId);
 
 		const manager = await getIndexerManager();
+
+		// Soulseek is a second *source*, not a second search engine, and it is
+		// opt-in per call: every query spends the network's scarcest resource and
+		// can be answered with a ban. Interactive search asks for it; automation
+		// asks only after the trackers came back empty.
+		//
+		// It runs beside the indexer search rather than after it: the network
+		// takes tens of seconds to answer, and a person waiting for a search
+		// should not pay both waits in sequence.
+		const soulseek = options.soulseek
+			? soulseekSearchService.searchForAlbum(albumId, profile).catch((error) => {
+					logger.warn(
+						{ albumId, error: error instanceof Error ? error.message : String(error) },
+						'[MusicSearch] Soulseek search failed'
+					);
+					return { candidates: [], requests: new Map() };
+				})
+			: null;
+
 		const result = await manager.search(
 			{
 				searchType: 'music',
@@ -200,6 +220,7 @@ export class MusicSearchService {
 		const candidates = toCandidates(result.releases ?? [], profile, (release) =>
 			albumRelevance(release.title, row.title)
 		);
+		if (soulseek) candidates.push(...(await soulseek).candidates);
 
 		const relevant = relevantAlbumCandidates(candidates);
 		// A release this album already rejected must not come back on the next
