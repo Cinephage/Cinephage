@@ -82,6 +82,15 @@ export const MAX_SPLIT_DEVIATION_MS = 120_000;
 const SPLIT_WINDOW_MARGIN_MS = 30_000;
 
 /**
+ * Share of the cues a split alignment against an embedded track must match
+ * (its score, one point at most per matched cue, over the smaller cue count)
+ * to be kept. A subtitle of the same film lands well above 0.8, even against a
+ * track in another language; one made for another cut or another film stays
+ * near 0.3, as split mode stitches chance overlaps into minutes-long shifts.
+ */
+const MIN_SPLIT_MATCH_SHARE = 0.5;
+
+/**
  * Synchronize a subtitle file to a reference (another subtitle or video).
  *
  * This is the main entry point for the native subtitle sync engine.
@@ -485,6 +494,16 @@ function alignSplitWithFramerate(
 	logger.info(
 		`Split alignment complete: ${splitCount} distinct offsets, score=${aligned.score.toFixed(4)}`
 	);
+
+	const matchShare = aligned.score / Math.min(refSpans.length, prepIn.spans.length);
+	if (matchShare < MIN_SPLIT_MATCH_SHARE) {
+		logger.warn(
+			{ matchShare: Number(matchShare.toFixed(3)), splitCount },
+			'Split alignment matches too few cues of the embedded track; using one offset'
+		);
+		return null;
+	}
+
 	const sorted = [...deltas].sort((a, b) => a - b);
 	const offsetMs = sorted[Math.floor(sorted.length / 2)] ?? 0;
 	const moved = ratio !== 1 || deltas.some((d) => d !== 0);
