@@ -186,6 +186,34 @@ export class SlskdClient implements IDownloadClient {
 	}
 
 	/**
+	 * Re-request a batch that failed.
+	 *
+	 * slskd has no retry of its own, but the batch records exactly what was
+	 * asked for - peer, files and destination - so a retry is the same request
+	 * under a new batch id. Without this, the queue's retry action falls back to
+	 * re-adding from a magnet or URL, and a Soulseek row has neither.
+	 */
+	async retryDownload(id: string): Promise<string | undefined> {
+		const batch = await this.api.getBatch(id).catch(() => null);
+		if (!batch || batch.transfers.length === 0) return undefined;
+
+		const retried = await this.api.addBatch({
+			username: batch.username,
+			files: batch.transfers.map((transfer) => ({
+				filename: transfer.filename,
+				size: transfer.size
+			})),
+			destination: batch.options?.destination ?? undefined
+		});
+
+		logger.info(
+			{ batchId: id, retriedAs: retried.id, files: retried.transfers.length },
+			'[Slskd] batch retried'
+		);
+		return retried.id;
+	}
+
+	/**
 	 * Soulseek has no pause. The peer's queue is not ours to freeze, so the
 	 * honest answer is that the control does not exist rather than a silent
 	 * no-op the UI would report as paused.

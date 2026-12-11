@@ -219,6 +219,27 @@ describe('SlskdClient downloads', () => {
 		);
 	});
 
+	it('retries a batch by asking for the same files again, under a new batch', async () => {
+		const calls = stubFetch(({ url }) => {
+			if (url.includes('/batches/')) return Response.json(batch());
+			return Response.json({ batch: { id: 'batch-99', username: 'peer', transfers: [] } });
+		});
+
+		const retriedId = await new SlskdClient(CONFIG).retryDownload('batch-1');
+
+		expect(retriedId).toBe('batch-99');
+		const post = calls.find((call) => call.init?.method === 'POST');
+		const body = JSON.parse(String(post?.init?.body));
+		expect(body.username).toBe('peer');
+		expect(body.files).toEqual([{ filename: 'Music\\Artist - Album\\01 - One.flac', size: 1000 }]);
+		expect(body.options.destination).toBe('Artist - Album');
+	});
+
+	it('answers undefined when there is nothing left to retry', async () => {
+		stubFetch(() => new Response('', { status: 404 }));
+		expect(await new SlskdClient(CONFIG).retryDownload('gone')).toBeUndefined();
+	});
+
 	it('says plainly that Soulseek cannot pause a transfer', async () => {
 		const client = new SlskdClient(CONFIG);
 		await expect(client.pauseDownload()).rejects.toThrow(/cannot be paused/);
