@@ -263,7 +263,7 @@ export class MusicSearchService {
 	 */
 	async searchForTrack(
 		trackId: string,
-		options: { limit?: number; profile?: MusicQualityProfile } = {}
+		options: { limit?: number; profile?: MusicQualityProfile; soulseek?: boolean } = {}
 	): Promise<{
 		trackId: string;
 		title: string;
@@ -290,6 +290,18 @@ export class MusicSearchService {
 		const profile = options.profile ?? musicProfileService.resolveForAlbum(row.albumId);
 
 		const manager = await getIndexerManager();
+		// Same rule as the album search: the network is asked beside the
+		// indexers, never instead of them, and only when the caller wants it.
+		const soulseek = options.soulseek
+			? soulseekSearchService.searchForTrack(trackId, profile).catch((error) => {
+					logger.warn(
+						{ trackId, error: error instanceof Error ? error.message : String(error) },
+						'[MusicSearch] Soulseek track search failed'
+					);
+					return { candidates: [], requests: new Map() };
+				})
+			: null;
+
 		const result = await manager.search(
 			{
 				searchType: 'music',
@@ -306,6 +318,7 @@ export class MusicSearchService {
 		const candidates = toCandidates(result.releases ?? [], profile, (release) =>
 			trackRelevance(release.title, row.title, row.albumTitle)
 		);
+		if (soulseek) candidates.push(...(await soulseek).candidates);
 		const relevant = relevantAlbumCandidates(candidates);
 
 		logger.info(

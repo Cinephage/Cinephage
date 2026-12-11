@@ -77,6 +77,9 @@ const AUDIO_EXTENSIONS = new Set([
 /** Below this a file name is a different song, not a sloppy match. */
 const TRACK_MATCH_FLOOR = 0.62;
 
+/** A song search returns many peer copies; the list is a choice, not a dump. */
+const MAX_TRACK_CANDIDATES = 12;
+
 export interface SoulseekRequest {
 	username: string;
 	files: Array<{ filename: string; size: number }>;
@@ -248,15 +251,104 @@ export function matchAlbumFiles(group: PeerGroup, albumTracks: AlbumTrack[]): Gr
 	return { files: result, matched: result.filter(Boolean).length };
 }
 
+export interface TrackFileCandidate {
+	username: string;
+	file: SlskdSearchFile;
+	/** 0-1 confidence that this file is the requested song. */
+	score: number;
+	hasFreeUploadSlot: boolean;
+	queueLength: number;
+}
+
+/**
+ * Score every peer file against one song.
+ *
+ * Unlike an album, a track needs no folder: each file is its own candidate, so
+ * two peers offering the same song are two rows. A name that only partly
+ * matches is dropped rather than offered - downloading the wrong song quickly
+ * is not a result.
+ */
+export function rankTrackFiles(
+	responses: SlskdSearchResponse[],
+	track: { title: string; duration: number | null }
+): TrackFileCandidate[] {
+	const wanted = normalizeTitleForMatch(track.title);
+	if (!wanted) return [];
+
+	const seen = new Set<string>();
+	const candidates: TrackFileCandidate[] = [];
+	for (const response of responses ?? []) {
+		for (const file of response.files ?? []) {
+			if (!file?.filename || file.isLocked) continue;
+			if (!AUDIO_EXTENSIONS.has(extensionOf(file.filename))) continue;
+			const key = `${response.username}\u0000${file.filename}`;
+			if (seen.has(key)) continue;
+
+			const name = normalizeTitleForMatch(trackNameFromFile(file.filename));
+			if (!name) continue;
+			let score = name === wanted ? 1 : calculateTitleSimilarity(name, wanted);
+			if (name.length >= 3 && wanted.length >= 3 && name.includes(wanted)) {
+				score = Math.max(score, 0.95);
+			}
+			// A different running time is a different recording (live, remix) - the
+			// penalty has to land before the floor decides, or a confidently named
+			// file with the wrong length still passes.
+			if (track.duration && file.length && Math.abs(track.duration - file.length) > 15) {
+				score *= 0.5;
+			}
+			if (score < TRACK_MATCH_FLOOR) continue;
+
+			seen.add(key);
+			candidates.push({
+				username: response.username,
+				file,
+				score,
+				hasFreeUploadSlot: response.hasFreeUploadSlot !== false,
+				queueLength: response.queueLength ?? 0
+			});
+		}
+	}
+
+	return candidates.sort((a, b) => {
+		if (b.score !== a.score) return b.score - a.score;
+		// Same confidence: the bigger file first (a lossless copy outgrows a
+		// transcode, and a stated bitrate of 0 means only "not given"), then the
+		// peer with a free slot.
+		const size = (b.file.size ?? 0) - (a.file.size ?? 0);
+		if (size !== 0) return size;
+		return Number(b.hasFreeUploadSlot) - Number(a.hasFreeUploadSlot);
+	});
+}
+
 export class SoulseekSearchService {
 	private readonly gate = new RateGate(SEARCH_INTERVAL_MS);
 	private readonly cached = new Map<string, CachedAlbum>();
+	/**
+	 * What a guid means, kept beside the candidate cache.
+	 *
+	 * A grab can arrive after the album cache was evicted, and a track grab
+	 * (one file, no folder) is never in an album result at all - so the request
+	 * behind a guid is registered when the candidate is produced, not looked up
+	 * by re-deriving it from an album.
+	 */
+	private readonly requests = new Map<string, { request: SoulseekRequest; at: number }>();
 
 	/** The enabled slskd client, if the user configured one. */
 	private async client(): Promise<SlskdClient | null> {
 		const resolved = await getDownloadClientManager().getClientForProtocol('soulseek');
 		if (!resolved) return null;
 		return resolved.instance instanceof SlskdClient ? resolved.instance : null;
+	}
+
+	private register(guid: string, request: SoulseekRequest): void {
+		this.requests.set(guid, { request, at: Date.now() });
+	}
+
+	private pruneRequests(): void {
+		const cutoff = Date.now() - RESULT_TTL_MS;
+		for (const [guid, entry] of this.requests) {
+			if (entry.at < cutoff) this.requests.delete(guid);
+		}
 	}
 
 	/**
@@ -309,17 +401,28 @@ export class SoulseekSearchService {
 	/**
 	 * The files behind a candidate guid.
 	 *
-	 * The map lives in memory, so a grab that arrives after a restart re-runs the
-	 * search once instead of failing: the peer is still there, and asking again
-	 * is cheaper than a queue row nobody can satisfy.
+	 * A track candidate is one file from one peer, so it has no album folder to
+	 * re-derive it from - the registry is the only route back. When a hint is
+	 * given and the registry has forgotten (a restart), the search is re-run
+	 * once rather than failing a grab the user just clicked.
 	 */
-	async resolveRequest(guid: string, albumId: string): Promise<SoulseekRequest | null> {
-		const cached = this.cached.get(albumId);
-		const known = cached?.result.requests.get(guid);
-		if (known) return known;
-		this.cached.delete(albumId);
-		const fresh = await this.searchForAlbum(albumId);
-		return fresh.requests.get(guid) ?? null;
+	async resolveRequest(
+		guid: string,
+		hint: { albumId?: string; trackId?: string } = {}
+	): Promise<SoulseekRequest | null> {
+		this.pruneRequests();
+		const registered = this.requests.get(guid)?.request;
+		if (registered) return registered;
+
+		const fresh = hint.trackId
+			? await this.searchForTrack(hint.trackId)
+			: hint.albumId
+				? await (async () => {
+						this.cached.delete(hint.albumId!);
+						return this.searchForAlbum(hint.albumId!);
+					})()
+				: null;
+		return fresh?.requests.get(guid) ?? null;
 	}
 
 	/** One paced, bounded search; slskd owns the timeout, this owns the wait. */
@@ -373,40 +476,28 @@ export class SoulseekSearchService {
 			const guid = soulseekGuid(group.username, group.directory);
 
 			if (!requests.has(guid)) {
-				requests.set(guid, {
+				const request: SoulseekRequest = {
 					username: group.username,
 					files: files.map((file) => ({ filename: file.filename, size: file.size })),
 					directory: group.directory
-				});
+				};
+				requests.set(guid, request);
+				this.register(guid, request);
 			}
 
-			candidates.push({
-				title,
-				guid,
-				indexerId: null,
-				indexerName: `slskd · ${group.username}`,
-				protocol: 'soulseek',
-				size,
-				// A free slot and a short queue are the only availability signals the
-				// network gives; they break quality ties, they never win on their own.
-				seeders: group.hasFreeUploadSlot ? 1 : 0,
-				leechers: group.queueLength,
-				categories: [],
-				downloadUrl: null,
-				magnetUrl: null,
-				infoHash: null,
-				isAudioCategory: true,
-				relevance: 1,
-				format: grade.parsed.format,
-				bitDepth: grade.parsed.bitDepth,
-				bitrateKbps: grade.parsed.bitrateKbps,
-				sampleRateKhz: grade.parsed.sampleRateKhz,
-				score: grade.score,
-				accepted: grade.accepted,
-				tierIndex: grade.tierIndex,
-				tierLabel: grade.tierLabel,
-				reasons: grade.reasons
-			});
+			candidates.push(
+				buildCandidate({
+					title,
+					guid,
+					peer: group.username,
+					size,
+					// A free slot and a short queue are the only availability signals the
+					// network gives; they break quality ties, they never win on their own.
+					seeders: group.hasFreeUploadSlot ? 1 : 0,
+					queueLength: group.queueLength,
+					grade
+				})
+			);
 		}
 
 		logger.info(
@@ -415,6 +506,117 @@ export class SoulseekSearchService {
 		);
 		return { candidates, requests };
 	}
+
+	/**
+	 * Find peers holding one song.
+	 *
+	 * This is the reason Soulseek is worth having at all: a tracker's smallest
+	 * unit is a release, so filling one missing song means re-grabbing an album.
+	 * Here a candidate is a single file from a single peer, and a grab is a batch
+	 * of one.
+	 */
+	async searchForTrack(
+		trackId: string,
+		profile?: MusicQualityProfile
+	): Promise<SoulseekSearchResult> {
+		const client = await this.client();
+		if (!client) return { candidates: [], requests: new Map() };
+
+		const row = db
+			.select({
+				title: tracks.title,
+				duration: tracks.duration,
+				albumTitle: albums.title,
+				albumId: albums.id,
+				artist: artists.name
+			})
+			.from(tracks)
+			.innerJoin(albums, eq(tracks.albumId, albums.id))
+			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.where(eq(tracks.id, trackId))
+			.get();
+		if (!row) return { candidates: [], requests: new Map() };
+
+		const ladder = profile ?? musicProfileService.resolveForAlbum(row.albumId);
+		const responses = await this.runSearch(client, `${row.artist} ${row.title}`);
+
+		const candidates: MusicReleaseCandidate[] = [];
+		const requests = new Map<string, SoulseekRequest>();
+		for (const entry of rankTrackFiles(responses, row).slice(0, MAX_TRACK_CANDIDATES)) {
+			const title = candidateTitle(row.artist, row.title, [entry.file]);
+			const size = entry.file.size ?? 0;
+			const grade = gradeMusicRelease(ladder, { title, size, protocol: 'soulseek' });
+			const guid = soulseekGuid(entry.username, entry.file.filename);
+
+			const request: SoulseekRequest = {
+				username: entry.username,
+				files: [{ filename: entry.file.filename, size }],
+				directory: directoryOf(entry.file)
+			};
+			requests.set(guid, request);
+			this.register(guid, request);
+
+			candidates.push(
+				buildCandidate({
+					title,
+					guid,
+					peer: entry.username,
+					size,
+					seeders: entry.hasFreeUploadSlot ? 1 : 0,
+					queueLength: entry.queueLength,
+					grade
+				})
+			);
+		}
+
+		logger.info(
+			{ trackId, track: row.title, candidates: candidates.length },
+			'[Soulseek] track candidates'
+		);
+		return { candidates, requests };
+	}
+}
+
+/**
+ * One candidate row, built the same way for an album folder and for a single
+ * file - the only difference between the two is how many files the request
+ * carries.
+ */
+function buildCandidate(args: {
+	title: string;
+	guid: string;
+	peer: string;
+	size: number;
+	seeders: number;
+	queueLength: number;
+	grade: ReturnType<typeof gradeMusicRelease>;
+}): MusicReleaseCandidate {
+	const { grade } = args;
+	return {
+		title: args.title,
+		guid: args.guid,
+		indexerId: null,
+		indexerName: `slskd · ${args.peer}`,
+		protocol: 'soulseek',
+		size: args.size,
+		seeders: args.seeders,
+		leechers: args.queueLength,
+		categories: [],
+		downloadUrl: null,
+		magnetUrl: null,
+		infoHash: null,
+		isAudioCategory: true,
+		relevance: 1,
+		format: grade.parsed.format,
+		bitDepth: grade.parsed.bitDepth,
+		bitrateKbps: grade.parsed.bitrateKbps,
+		sampleRateKhz: grade.parsed.sampleRateKhz,
+		score: grade.score,
+		accepted: grade.accepted,
+		tierIndex: grade.tierIndex,
+		tierLabel: grade.tierLabel,
+		reasons: grade.reasons
+	};
 }
 
 export const soulseekSearchService = new SoulseekSearchService();

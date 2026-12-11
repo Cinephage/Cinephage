@@ -3,6 +3,7 @@ import {
 	candidateTitle,
 	groupResponses,
 	matchAlbumFiles,
+	rankTrackFiles,
 	soulseekGuid,
 	trackNameFromFile
 } from './SoulseekSearch';
@@ -121,5 +122,69 @@ describe('soulseekGuid', () => {
 		expect(soulseekGuid('alice', 'Music/Album')).toBe(soulseekGuid('alice', 'Music/Album'));
 		expect(soulseekGuid('alice', 'Music/Album')).not.toBe(soulseekGuid('bob', 'Music/Album'));
 		expect(soulseekGuid('alice', 'Music/Album')).toMatch(/^slskd-[0-9a-f]{16}$/);
+	});
+});
+
+describe('rankTrackFiles', () => {
+	const song = { title: 'Shoot Em Up', duration: 200 };
+
+	it('offers the same song from every peer that has it, without needing the album', () => {
+		const ranked = rankTrackFiles(
+			[
+				response('alice', ['Music\\X\\07 - Shoot Em Up.mp3']),
+				response('bob', ['Other\\Chris Webby\\Shoot Em Up.flac'])
+			],
+			song
+		);
+
+		expect(ranked.map((entry) => entry.username)).toEqual(['alice', 'bob']);
+		expect(ranked[0].file.filename).toBe('Music\\X\\07 - Shoot Em Up.mp3');
+	});
+
+	it('drops a file whose name is a different song', () => {
+		const ranked = rankTrackFiles(
+			[response('alice', ['Music\\X\\01 - Best In The Burbs.mp3'])],
+			song
+		);
+		expect(ranked).toHaveLength(0);
+	});
+
+	it('drops an exact name whose running time belongs to another recording', () => {
+		const ranked = rankTrackFiles(
+			[
+				response('alice', ['Music\\X\\Shoot Em Up.mp3'], {
+					files: [{ filename: 'Music\\X\\Shoot Em Up.mp3', size: 1000, length: 900 }]
+				})
+			],
+			song
+		);
+		expect(ranked).toHaveLength(0);
+	});
+
+	it('prefers the better copy when two peers match equally well', () => {
+		const ranked = rankTrackFiles(
+			[
+				response('weak', ['A\\Shoot Em Up.mp3'], {
+					files: [{ filename: 'A\\Shoot Em Up.mp3', size: 4_000_000, length: 200 }]
+				}),
+				response('strong', ['B\\Shoot Em Up.flac'], {
+					files: [{ filename: 'B\\Shoot Em Up.flac', size: 30_000_000, length: 200 }]
+				})
+			],
+			song
+		);
+		expect(ranked.map((entry) => entry.username)).toEqual(['strong', 'weak']);
+	});
+
+	it('ignores a locked file', () => {
+		const ranked = rankTrackFiles(
+			[
+				response('alice', ['A\\Shoot Em Up.mp3'], {
+					files: [{ filename: 'A\\Shoot Em Up.mp3', size: 10, length: 200, isLocked: true }]
+				})
+			],
+			song
+		);
+		expect(ranked).toHaveLength(0);
 	});
 });

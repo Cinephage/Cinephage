@@ -136,7 +136,7 @@ export class MusicGrabService {
 		// album stays one queue row.
 		if (chosen.protocol === 'soulseek') {
 			const request = chosen.guid
-				? await soulseekSearchService.resolveRequest(chosen.guid, albumId)
+				? await soulseekSearchService.resolveRequest(chosen.guid, { albumId })
 				: null;
 			if (!request) {
 				throw new ValidationError(
@@ -192,8 +192,18 @@ export class MusicGrabService {
 				indexerName: chosen.indexerName ?? null
 			});
 			logger.info(
-				{ albumId, queueId: queueItem.id, peer: request.username, destination },
-				'[MusicGrab] album grabbed (soulseek)'
+				{
+					albumId,
+					queueId: queueItem.id,
+					peer: request.username,
+					files: request.files.length,
+					destination
+				},
+				// A one-file request is a single song taken from the album a
+				// track-at-a-time grab asked for; the folder is the same either way.
+				request.files.length === 1
+					? '[MusicGrab] track grabbed (soulseek)'
+					: '[MusicGrab] album grabbed (soulseek)'
 			);
 			return {
 				queueId: queueItem.id,
