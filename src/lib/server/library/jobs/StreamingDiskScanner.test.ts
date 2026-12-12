@@ -84,7 +84,7 @@ describe('StreamingDiskScanner', () => {
 		await mkdir(join(root, 'Extras'), { recursive: true });
 		await writeFile(join(root, 'Extras', 'behind.mkv'), fakeVideo);
 
-		const scanner = new StreamingDiskScanner();
+		const scanner = new StreamingDiskScanner({ mediaType: 'tv' });
 		const allFiles: Array<{ relativePath: string }> = [];
 		for await (const batch of scanner.scan(root)) {
 			allFiles.push(...batch);
@@ -263,6 +263,55 @@ describe('StreamingDiskScanner extras filtering', () => {
 		}
 
 		expect(allFiles).toHaveLength(3);
+
+		await cleanup(root);
+	});
+
+	it('keeps a movie whose title is an extras word', async () => {
+		const root = await createTempDir();
+		// A year-less folder and a year-less file: the title is the whole name, so
+		// neither the folder rule nor the file rule may claim it.
+		await mkdir(join(root, 'The Interview'), { recursive: true });
+		await writeFile(join(root, 'The Interview', 'The Interview.mkv'), fakeVideo);
+		await mkdir(join(root, 'Shorts'), { recursive: true });
+		await writeFile(join(root, 'Shorts', 'Shorts.mkv'), fakeVideo);
+		await mkdir(join(root, 'Shorts (2009)'), { recursive: true });
+		await writeFile(join(root, 'Shorts (2009)', 'Shorts (2009).mkv'), fakeVideo);
+		await writeFile(join(root, 'The Trailer.mkv'), fakeVideo);
+
+		const scanner = new StreamingDiskScanner({ mediaType: 'movie' });
+		const allFiles: Array<{ relativePath: string }> = [];
+		for await (const batch of scanner.scan(root)) {
+			allFiles.push(...batch);
+		}
+
+		expect(allFiles.map((file) => file.relativePath).sort()).toEqual([
+			join('Shorts (2009)', 'Shorts (2009).mkv'),
+			join('Shorts', 'Shorts.mkv'),
+			join('The Interview', 'The Interview.mkv'),
+			'The Trailer.mkv'
+		]);
+
+		await cleanup(root);
+	});
+
+	it('drops the extras of a film whose title is an extras word', async () => {
+		const root = await createTempDir();
+		const movie = join(root, 'The Interview (2014)');
+		await mkdir(movie, { recursive: true });
+		await writeFile(join(movie, 'The Interview (2014).mkv'), fakeVideo);
+		await writeFile(join(movie, 'The Interview (2014) - Interview.mkv'), fakeVideo);
+		await writeFile(join(movie, 'The Interview (2014).trailer.mkv'), fakeVideo);
+
+		const scanner = new StreamingDiskScanner({ mediaType: 'movie' });
+		const allFiles: Array<{ relativePath: string }> = [];
+		for await (const batch of scanner.scan(root)) {
+			allFiles.push(...batch);
+		}
+
+		expect(allFiles.map((file) => file.relativePath)).toEqual([
+			join('The Interview (2014)', 'The Interview (2014).mkv')
+		]);
 
 		await cleanup(root);
 	});
