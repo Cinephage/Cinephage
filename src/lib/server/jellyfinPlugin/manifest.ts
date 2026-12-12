@@ -9,6 +9,7 @@
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { remotePluginDistDir } from './remoteBuild.js';
 
 export const CINEPHAGE_PLUGIN_GUID = 'd912b3f3-fc4c-4c74-90e1-678616b8fe9f';
 export const CINEPHAGE_PLUGIN_NAME = 'Cinephage';
@@ -104,26 +105,22 @@ export function toJellyfinManifest(
 	];
 }
 
-/**
- * Reads every built ABI manifest under `jellyfin-plugin/dist`. Missing or
- * unreadable builds are skipped: an install request then reports "not bundled"
- * instead of serving a broken repository.
- */
-export async function readPluginBuild(): Promise<CinephagePluginBuild | null> {
+async function scanDistRoot(
+	root: string,
+	pkg: CinephagePluginPackage | null,
+	files: Map<string, string>
+): Promise<CinephagePluginPackage | null> {
 	let directories;
 	try {
-		directories = await readdir(PLUGIN_DIST_DIR, { withFileTypes: true });
+		directories = await readdir(root, { withFileTypes: true });
 	} catch {
-		return null;
+		return pkg;
 	}
-
-	let pkg: CinephagePluginPackage | null = null;
-	const files = new Map<string, string>();
 
 	for (const directory of directories) {
 		if (!directory.isDirectory()) continue;
 
-		const directoryPath = join(PLUGIN_DIST_DIR, directory.name);
+		const directoryPath = join(root, directory.name);
 		let manifest: unknown;
 		try {
 			manifest = JSON.parse(await readFile(join(directoryPath, 'manifest.json'), 'utf8'));
@@ -156,6 +153,22 @@ export async function readPluginBuild(): Promise<CinephagePluginBuild | null> {
 			files.set(version.file, join(directoryPath, version.file));
 		}
 	}
+
+	return pkg;
+}
+
+/**
+ * Reads every built ABI manifest under `jellyfin-plugin/dist` (bundled at
+ * image-build time, see the Dockerfile's `jellyfin-plugin` stage) plus
+ * whatever remoteBuild.ts has lazily downloaded into the data directory for
+ * installs that never ran that build. Missing or unreadable builds in either
+ * root are skipped: an install request then reports "not bundled" instead of
+ * serving a broken repository.
+ */
+export async function readPluginBuild(): Promise<CinephagePluginBuild | null> {
+	const files = new Map<string, string>();
+	let pkg = await scanDistRoot(PLUGIN_DIST_DIR, null, files);
+	pkg = await scanDistRoot(remotePluginDistDir(), pkg, files);
 
 	if (!pkg || pkg.versions.length === 0) return null;
 

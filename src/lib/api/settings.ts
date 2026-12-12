@@ -1098,6 +1098,35 @@ export async function updateExternalUrl(url: string) {
 	return apiPut<ExternalUrlUpdateResponse>('/api/settings/external-url', { url });
 }
 
+export interface MailServerForm {
+	host: string;
+	port: number | string;
+	security: 'starttls' | 'tls' | 'none';
+	username: string;
+	/** Blank keeps the saved password. */
+	password: string;
+	from: string;
+	allowInvalidCerts: boolean;
+}
+
+export type MailServerView = Omit<MailServerForm, 'password' | 'port'> & {
+	port: number;
+	configured: boolean;
+	passwordSet: boolean;
+};
+
+export async function saveMailServer(form: MailServerForm) {
+	return apiPut<{ mailServer: MailServerView }>('/api/settings/mail-server', form);
+}
+
+export async function removeMailServer() {
+	return apiDelete<{ mailServer: MailServerView }>('/api/settings/mail-server');
+}
+
+export async function testMailServer(form: MailServerForm, testTo: string) {
+	return apiPost('/api/settings/mail-server', { ...form, testTo });
+}
+
 export async function getArrCompatEnabled(): Promise<ArrCompatResponse> {
 	const response = await apiGet('/api/settings/arr-compat');
 	return response as unknown as ArrCompatResponse;
