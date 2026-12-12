@@ -21,6 +21,9 @@ const EVENT_TITLE: Record<NotificationEvent, string> = {
 	request_failed: 'Request failed',
 	request_expired: 'Request expired',
 	task_failed: 'Task failed',
+	download_failed: 'Download failed',
+	health_issue: 'Health issue',
+	low_disk_space: 'Low disk space',
 	test: 'Test notification'
 };
 
@@ -36,6 +39,9 @@ const EVENT_COLOR: Record<NotificationEvent, number> = {
 	request_failed: 0xed4245,
 	request_expired: 0x95a5a6,
 	task_failed: 0xe67e22,
+	download_failed: 0xed4245,
+	health_issue: 0xe67e22,
+	low_disk_space: 0xf1c40f,
 	test: 0x3498db
 };
 
@@ -65,6 +71,15 @@ function formatEpisodes(payload: NotificationPayload): string | null {
 		.join(', ');
 }
 
+/** Human-readable byte count for disk notifications (binary units). */
+export function formatBytes(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+	const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+	const exponent = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+	const value = bytes / 1024 ** exponent;
+	return `${value >= 100 || exponent === 0 ? Math.round(value) : value.toFixed(1)} ${units[exponent]}`;
+}
+
 function mediaSubject(payload: NotificationPayload): string | null {
 	const media = payload.media;
 	if (!media) return null;
@@ -76,7 +91,14 @@ function mediaSubject(payload: NotificationPayload): string | null {
  * release name and request so a notification is never blank.
  */
 export function renderNotification(payload: NotificationPayload): RenderedNotification {
-	const subject = mediaSubject(payload) ?? payload.releaseName ?? payload.task?.name ?? null;
+	const subject =
+		mediaSubject(payload) ??
+		payload.releaseName ??
+		payload.task?.name ??
+		payload.health?.name ??
+		payload.disk?.label ??
+		payload.disk?.path ??
+		null;
 	const heading = eventLabel(payload.event);
 	const title =
 		payload.event === 'test'
@@ -105,10 +127,33 @@ export function renderNotification(payload: NotificationPayload): RenderedNotifi
 	}
 	if (payload.request?.reason) fields.push({ name: 'Reason', value: payload.request.reason });
 	if (payload.task?.error) fields.push({ name: 'Error', value: payload.task.error });
+	if (payload.download?.client) {
+		fields.push({ name: 'Download client', value: payload.download.client });
+	}
+	if (payload.download?.error) fields.push({ name: 'Error', value: payload.download.error });
+	if (payload.health) {
+		fields.push({
+			name: payload.health.source === 'indexer' ? 'Indexer' : 'Download client',
+			value: payload.health.name
+		});
+		if (payload.health.message) fields.push({ name: 'Error', value: payload.health.message });
+	}
+	if (payload.disk) {
+		fields.push({ name: 'Path', value: payload.disk.path });
+		fields.push({
+			name: 'Free space',
+			value: payload.disk.totalBytes
+				? `${formatBytes(payload.disk.freeBytes)} of ${formatBytes(payload.disk.totalBytes)}`
+				: formatBytes(payload.disk.freeBytes)
+		});
+		fields.push({ name: 'Threshold', value: formatBytes(payload.disk.thresholdBytes) });
+	}
 
 	const lines: string[] = [];
 	if (payload.summary) lines.push(payload.summary);
 	if (payload.task?.error) lines.push(payload.task.error);
+	if (payload.download?.error) lines.push(payload.download.error);
+	if (payload.health?.message) lines.push(payload.health.message);
 	if (payload.event === 'test') {
 		lines.push('This is a test notification from Cinephage. Your agent is configured correctly.');
 	}

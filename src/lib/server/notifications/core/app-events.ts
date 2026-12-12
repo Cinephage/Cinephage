@@ -350,3 +350,93 @@ export function publishTaskFailed(params: {
 		})()
 	);
 }
+
+/**
+ * A download failed terminally - the client reported an error, recovery was
+ * exhausted, or the import gave up. Callers fire it on the transition into
+ * `failed` only, so a re-marked item does not notify twice.
+ */
+export function publishDownloadFailed(params: {
+	title: string;
+	movieId?: string | null;
+	seriesId?: string | null;
+	episodeIds?: string[] | null;
+	quality?: QualityLike | null;
+	indexerName?: string | null;
+	clientName?: string | null;
+	error?: string | null;
+}): void {
+	swallow(
+		'download_failed',
+		(async () => {
+			const media = params.movieId
+				? await movieRef(params.movieId)
+				: params.seriesId
+					? await seriesRef(params.seriesId)
+					: null;
+			const refs = await episodeRefs(params.episodeIds ?? undefined);
+			await getNotificationDeliveryService().publish('download_failed', {
+				event: 'download_failed',
+				media: media ?? undefined,
+				episodes: refs.length > 0 ? refs : undefined,
+				releaseName: params.title,
+				quality: formatQuality(params.quality),
+				indexer: params.indexerName ?? null,
+				download: { client: params.clientName ?? null, error: params.error ?? null },
+				link: await buildLink('/activity'),
+				summary: 'A download failed'
+			});
+		})()
+	);
+}
+
+/** An indexer or download client crossed into an unhealthy state. */
+export function publishHealthIssue(params: {
+	source: 'indexer' | 'download_client';
+	name: string;
+	message?: string | null;
+}): void {
+	swallow(
+		'health_issue',
+		(async () => {
+			const isIndexer = params.source === 'indexer';
+			await getNotificationDeliveryService().publish('health_issue', {
+				event: 'health_issue',
+				health: { source: params.source, name: params.name, message: params.message ?? null },
+				link: await buildLink(
+					isIndexer ? '/settings/integrations/indexers' : '/settings/integrations/download-clients'
+				),
+				summary: isIndexer
+					? `Indexer ${params.name} is failing`
+					: `Download client ${params.name} is failing`
+			});
+		})()
+	);
+}
+
+/** A root folder's free space fell below the configured threshold. */
+export function publishLowDiskSpace(params: {
+	path: string;
+	label?: string | null;
+	freeBytes: number;
+	totalBytes?: number | null;
+	thresholdBytes: number;
+}): void {
+	swallow(
+		'low_disk_space',
+		(async () => {
+			await getNotificationDeliveryService().publish('low_disk_space', {
+				event: 'low_disk_space',
+				disk: {
+					path: params.path,
+					label: params.label ?? null,
+					freeBytes: params.freeBytes,
+					totalBytes: params.totalBytes ?? null,
+					thresholdBytes: params.thresholdBytes
+				},
+				link: await buildLink('/settings/library/root-folders'),
+				summary: `Root folder ${params.label ?? params.path} is running out of space`
+			});
+		})()
+	);
+}

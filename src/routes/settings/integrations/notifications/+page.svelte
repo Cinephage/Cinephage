@@ -4,6 +4,7 @@
 		Bell,
 		CheckCircle2,
 		Clock,
+		HardDrive,
 		Loader2,
 		Pencil,
 		Plus,
@@ -28,6 +29,7 @@
 		deleteNotificationConnection,
 		testNotificationConnection,
 		updateNotificationConnection,
+		updateNotificationSettings,
 		retryNotificationDelivery,
 		testDraftNotification,
 		type NotificationDelivery,
@@ -94,7 +96,10 @@
 		notifications_event_request_available: m.notifications_event_request_available,
 		notifications_event_request_failed: m.notifications_event_request_failed,
 		notifications_event_request_expired: m.notifications_event_request_expired,
-		notifications_event_task_failed: m.notifications_event_task_failed
+		notifications_event_task_failed: m.notifications_event_task_failed,
+		notifications_event_download_failed: m.notifications_event_download_failed,
+		notifications_event_health_issue: m.notifications_event_health_issue,
+		notifications_event_low_disk_space: m.notifications_event_low_disk_space
 	};
 
 	function msg(key: string, fallback = ''): string {
@@ -144,6 +149,32 @@
 	let draftTest = $state<NotificationTestResult | null>(null);
 	let fieldErrors = $state<Record<string, string>>({});
 	let filterConnection = $state('');
+	let lowDiskThreshold = $state<number | null>(null);
+	let savingThreshold = $state(false);
+	let thresholdError = $state<string | null>(null);
+
+	$effect(() => {
+		lowDiskThreshold = data.lowDiskThresholdGb;
+	});
+
+	async function saveThreshold() {
+		const value = lowDiskThreshold;
+		if (value === null || !Number.isFinite(value) || value < 0) {
+			thresholdError = m.notifications_lowDiskInvalid();
+			return;
+		}
+		thresholdError = null;
+		savingThreshold = true;
+		try {
+			await updateNotificationSettings({ lowDiskThresholdGb: value });
+			toasts.success(m.notifications_lowDiskSaved());
+			await refreshAll();
+		} catch (error) {
+			toasts.error(error instanceof Error ? error.message : String(error));
+		} finally {
+			savingThreshold = false;
+		}
+	}
 
 	// The filter lives in the URL (?connection=…), so a back/forward navigation
 	// or a reload must move the select with it.
@@ -498,6 +529,42 @@
 						</tbody>
 					</table>
 				</div>
+			{/if}
+		</div>
+	</div>
+
+	<div class="card border border-base-300 bg-base-100">
+		<div class="card-body gap-3">
+			<div class="flex items-center gap-2">
+				<HardDrive class="h-4 w-4 text-base-content/60" />
+				<h2 class="font-semibold">{m.notifications_lowDiskTitle()}</h2>
+			</div>
+			<p class="text-sm text-base-content/60">{m.notifications_lowDiskHelp()}</p>
+			<form
+				class="flex flex-wrap items-end gap-2"
+				onsubmit={(event) => {
+					event.preventDefault();
+					void saveThreshold();
+				}}
+			>
+				<label class="form-control w-40">
+					<span class="label-text mb-1 text-xs">{m.notifications_lowDiskThreshold()}</span>
+					<input
+						type="number"
+						min="0"
+						step="1"
+						class="input-bordered input input-sm"
+						class:input-error={thresholdError !== null}
+						bind:value={lowDiskThreshold}
+					/>
+				</label>
+				<button type="submit" class="btn btn-primary btn-sm" disabled={savingThreshold}>
+					{#if savingThreshold}<Loader2 class="h-4 w-4 animate-spin" />{/if}
+					{m.notifications_lowDiskSave()}
+				</button>
+			</form>
+			{#if thresholdError}
+				<p class="text-xs text-error">{thresholdError}</p>
 			{/if}
 		</div>
 	</div>

@@ -39,7 +39,7 @@ import {
 } from '#lib/server/library/suggested-matches.js';
 import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
 import { isVideoFile } from '#lib/config/constants.js';
-import { publishGrab } from '#lib/server/notifications/core/app-events.js';
+import { publishDownloadFailed, publishGrab } from '#lib/server/notifications/core/app-events.js';
 import type { ImportFailureReason } from '../import/ImportService.js';
 import {
 	cleanupExpiredQueueTombstones,
@@ -2199,6 +2199,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 					this.emit('queue:failed', updatedItem);
 					this.emitSSE('queue:failed', updatedItem);
+					void this.notifyDownloadFailed(updatedItem, failureMessage);
 					return;
 				}
 
@@ -2302,6 +2303,10 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					);
 					this.emit('queue:failed', failedItem);
 					this.emitSSE('queue:failed', failedItem);
+					void this.notifyDownloadFailed(
+						failedItem,
+						'Download removed from client unexpectedly (recovery exhausted)'
+					);
 				}
 				return;
 			}
@@ -4191,6 +4196,14 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		// The acquisition failed terminally: release its slot reservations.
 		acquisitionService.failByQueueId(id, errorMessage);
 
+		// Some paths re-mark an item that is already failed (e.g. debrid history
+		// reconciliation); only the transition into failed notifies.
+		const [prior] = await db
+			.select({ status: downloadQueue.status })
+			.from(downloadQueue)
+			.where(eq(downloadQueue.id, id))
+			.limit(1);
+
 		await db
 			.update(downloadQueue)
 			.set({
@@ -4207,6 +4220,38 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			await this.createFailedHistoryRecord(updatedItem, errorMessage);
 			this.emit('queue:failed', updatedItem);
 			this.emitSSE('queue:failed', updatedItem);
+			if (prior && prior.status !== 'failed') {
+				void this.notifyDownloadFailed(updatedItem, errorMessage);
+			}
+		}
+	}
+
+	/** Mirrors a terminal download failure to external notification agents. */
+	private async notifyDownloadFailed(queueItem: QueueItem, errorMessage: string): Promise<void> {
+		try {
+			const [client] = await db
+				.select({ name: downloadClients.name })
+				.from(downloadClients)
+				.where(eq(downloadClients.id, queueItem.downloadClientId))
+				.limit(1);
+			publishDownloadFailed({
+				title: queueItem.title,
+				movieId: queueItem.movieId,
+				seriesId: queueItem.seriesId,
+				episodeIds: queueItem.episodeIds,
+				quality: queueItem.quality,
+				indexerName: queueItem.indexerName,
+				clientName: client?.name ?? null,
+				error: errorMessage
+			});
+		} catch (error) {
+			logger.debug(
+				{
+					queueItemId: queueItem.id,
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'Failed to publish download failure notification'
+			);
 		}
 	}
 

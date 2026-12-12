@@ -37,6 +37,11 @@ vi.mock('#lib/logging/index.js', () => ({
 	}))
 }));
 
+const publishHealthIssue = vi.fn();
+vi.mock('#lib/server/notifications/core/app-events.js', () => ({
+	publishHealthIssue: (...args: unknown[]) => publishHealthIssue(...args)
+}));
+
 const { PersistentStatusTracker } = await import('./PersistentStatusTracker.js');
 
 // One teardown for the whole file: closing the DB inside a describe kills it for
@@ -202,5 +207,80 @@ describe('PersistentStatusTracker.recordFailure', () => {
 		expect(status.consecutiveFailures).toBeGreaterThan(0);
 		expect(status.isDisabled).toBe(false);
 		expect(status.recentFailures[0]?.message).toContain('Cloudflare protection');
+	});
+});
+
+describe('PersistentStatusTracker health_issue notification', () => {
+	const config = {
+		...DEFAULT_STATUS_CONFIG,
+		failuresBeforeDisable: 3,
+		minFailureIncrementIntervalMs: 0
+	};
+	let tracker: InstanceType<typeof PersistentStatusTracker>;
+
+	beforeAll(() => {
+		tracker = new PersistentStatusTracker(config);
+	});
+
+	beforeEach(() => {
+		testDb.db.delete(indexerStatusTable).run();
+		testDb.db.delete(indexersTable).run();
+		publishHealthIssue.mockClear();
+	});
+
+	const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+	it('notifies once when an indexer starts failing, not on every failure', async () => {
+		const id = seedIndexer();
+		await tracker.initialize(id, true, 25);
+
+		await tracker.recordFailure(id, 'Connection refused');
+		await flush();
+		expect(publishHealthIssue).not.toHaveBeenCalled();
+
+		await tracker.recordFailure(id, 'Connection refused');
+		await tracker.recordFailure(id, 'Connection refused');
+		await tracker.recordFailure(id, 'Connection refused');
+		await flush();
+
+		expect(publishHealthIssue).toHaveBeenCalledTimes(1);
+		expect(publishHealthIssue).toHaveBeenCalledWith({
+			source: 'indexer',
+			name: 'Test Indexer',
+			message: 'Connection refused'
+		});
+	});
+
+	it('re-arms only after the indexer fully recovers', async () => {
+		const id = seedIndexer();
+		await tracker.initialize(id, true, 25);
+
+		await tracker.recordFailure(id, 'timeout');
+		await tracker.recordFailure(id, 'timeout');
+		await flush();
+		expect(publishHealthIssue).toHaveBeenCalledTimes(1);
+
+		// One success leaves a failure on the books: still not recovered.
+		await tracker.recordSuccess(id);
+		await tracker.recordFailure(id, 'timeout');
+		await flush();
+		expect(publishHealthIssue).toHaveBeenCalledTimes(1);
+
+		// Enough successes to clear every failure re-arms the latch.
+		for (let i = 0; i < 3; i++) await tracker.recordSuccess(id);
+		await tracker.recordFailure(id, 'timeout');
+		await tracker.recordFailure(id, 'timeout');
+		await flush();
+		expect(publishHealthIssue).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not notify for a manual disable', async () => {
+		const id = seedIndexer();
+		await tracker.initialize(id, true, 25);
+		await tracker.disable(id);
+		await tracker.recordFailure(id, 'timeout');
+		await tracker.recordFailure(id, 'timeout');
+		await flush();
+		expect(publishHealthIssue).not.toHaveBeenCalled();
 	});
 });

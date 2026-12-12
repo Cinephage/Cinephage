@@ -17,6 +17,9 @@ export const NOTIFICATION_EVENTS = [
 	'request_failed',
 	'request_expired',
 	'task_failed',
+	'download_failed',
+	'health_issue',
+	'low_disk_space',
 	'test'
 ] as const;
 
@@ -65,6 +68,30 @@ export interface NotificationTaskRef {
 	error?: string | null;
 }
 
+/** Context for a download that failed in the queue. */
+export interface NotificationDownloadRef {
+	/** Download client display name, when known. */
+	client?: string | null;
+	error?: string | null;
+}
+
+/** Context for an indexer or download client that became unhealthy. */
+export interface NotificationHealthRef {
+	source: 'indexer' | 'download_client';
+	/** Display name of the indexer / download client. */
+	name: string;
+	message?: string | null;
+}
+
+/** Context for a root folder that ran low on free space. */
+export interface NotificationDiskRef {
+	path: string;
+	label?: string | null;
+	freeBytes: number;
+	totalBytes?: number | null;
+	thresholdBytes: number;
+}
+
 /**
  * Everything an agent can be told about an event. Providers receive only the
  * rendered message; the payload is kept for the delivery log and for agents
@@ -80,6 +107,12 @@ export interface NotificationPayload {
 	request?: NotificationRequestRef;
 	/** Present for `task_failed`. */
 	task?: NotificationTaskRef;
+	/** Present for `download_failed`. */
+	download?: NotificationDownloadRef;
+	/** Present for `health_issue`. */
+	health?: NotificationHealthRef;
+	/** Present for `low_disk_space`. */
+	disk?: NotificationDiskRef;
 	/** Deep link into the app (absolute URL when a base URL is configured). */
 	link?: string | null;
 	/** Caller-supplied one-line summary, appended to the rendered body. */
