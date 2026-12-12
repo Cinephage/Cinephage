@@ -1056,10 +1056,6 @@ export class UnifiedIndexer implements IIndexer {
 			!configured ||
 			!target ||
 			target.origin !== configured.origin ||
-			configured.username ||
-			configured.password ||
-			target.username ||
-			target.password ||
 			!target.searchParams.get('link')
 		) {
 			return;
