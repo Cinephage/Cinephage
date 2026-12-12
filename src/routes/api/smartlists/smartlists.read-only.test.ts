@@ -138,3 +138,31 @@ describe('PUT /api/smartlists/[id] read-only guard', () => {
 		await testDb.db.delete(rootFolders).where(eq(rootFolders.id, writableFolderId));
 	});
 });
+
+describe('PUT /api/smartlists/[id] preset clearing', () => {
+	it('passes an explicit null presetId/presetProvider through to the service', async () => {
+		mocks.getSmartList.mockResolvedValueOnce({
+			id: 'list-1',
+			mediaType: 'movie',
+			autoAddBehavior: 'disabled',
+			rootFolderId: null
+		});
+		mocks.updateSmartList.mockResolvedValueOnce({ id: 'list-1' });
+
+		const { status } = await api.put(
+			PUT,
+			{
+				presetId: null,
+				presetProvider: null,
+				externalSourceConfig: { url: 'https://example.com/list.json' }
+			},
+			{ params: { id: 'list-1' } }
+		);
+
+		expect(status).toBe(200);
+		expect(mocks.updateSmartList).toHaveBeenLastCalledWith(
+			'list-1',
+			expect.objectContaining({ presetId: null, presetProvider: null })
+		);
+	});
+});
