@@ -125,7 +125,8 @@ export const SECRET_FIELD_SPECS: SecretFieldSpec[] = [
 			'tvdb_api_key',
 			'tvdb_api_pin',
 			'jackett_connection',
-			'prowlarr_connection'
+			'prowlarr_connection',
+			'mail_server'
 		]
 	},
 	{

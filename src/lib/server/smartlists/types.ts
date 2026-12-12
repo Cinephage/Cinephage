@@ -9,6 +9,7 @@ import type {
 	SmartListRefreshHistoryRecord
 } from '#lib/server/db/schema.js';
 import type { DiscoverKindId } from '#lib/media-kinds/registry.js';
+import type { CsvImportSnapshot } from './import/types.js';
 
 // Re-export schema types
 export type {
@@ -72,6 +73,7 @@ export interface CreateSmartListInput {
 		releaseTypes?: string[];
 		lookbackDays?: number;
 		artistLimit?: number;
+		csvImport?: CsvImportSnapshot;
 	};
 	presetId?: string;
 	presetProvider?: string;
@@ -106,6 +108,7 @@ export interface UpdateSmartListInput {
 		releaseTypes?: string[];
 		lookbackDays?: number;
 		artistLimit?: number;
+		csvImport?: CsvImportSnapshot;
 	};
 	/** `null` clears the preset (e.g. switching to a custom URL); omitted keeps it. */
 	presetId?: string | null;

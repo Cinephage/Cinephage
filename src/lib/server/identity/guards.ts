@@ -19,7 +19,7 @@ import { db } from '#lib/server/db/index.js';
 import { account, mediaBrowserServers, user, userMediaServerLinks } from '#lib/server/db/schema.js';
 import { hasAdminWithLocalPassword } from '#lib/server/auth/local-login.js';
 
-export type SignInMethod = 'password' | 'oidc' | 'plex' | 'jellyfin';
+export type SignInMethod = 'password' | 'oidc' | 'plex' | 'jellyfin' | 'emby';
 
 export interface LockoutRisk {
 	userId: string;
@@ -65,6 +65,7 @@ function methodsOf(entry: AccountSignIn, change?: LockoutChange): Set<SignInMeth
 	const methods = new Set<SignInMethod>(entry.fromAccount);
 	for (const link of keptLinks) {
 		if (link.serverType === 'jellyfin') methods.add('jellyfin');
+		if (link.serverType === 'emby') methods.add('emby');
 		if (link.serverType === 'plex' && link.plexSignIn) methods.add('plex');
 	}
 
@@ -136,7 +137,12 @@ async function loadSignInState(): Promise<AccountSignIn[]> {
 			if (row.password) entry.fromAccount.add('password');
 			continue;
 		}
-		if (row.providerId === 'oidc' || row.providerId === 'plex' || row.providerId === 'jellyfin') {
+		if (
+			row.providerId === 'oidc' ||
+			row.providerId === 'plex' ||
+			row.providerId === 'jellyfin' ||
+			row.providerId === 'emby'
+		) {
 			entry.fromAccount.add(row.providerId);
 		}
 	}
