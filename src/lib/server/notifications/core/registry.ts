@@ -21,7 +21,7 @@ export const NOTIFICATION_AGENTS: readonly NotificationAgent[] = [
 	pushoverAgent,
 	ntfyAgent,
 	telegramAgent,
-	gotifyAgent
+	gotifyAgent,
 	smtpAgent
 ];
 
