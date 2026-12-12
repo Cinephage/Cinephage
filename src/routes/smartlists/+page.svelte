@@ -136,6 +136,7 @@
 			if (list.presetProvider === 'imdb-list') return m.smartlists_source_imdb();
 			if (list.presetProvider === 'tmdb-list') return m.smartlists_source_tmdbList();
 			if (list.presetProvider === 'stevenlu') return m.smartlists_source_stevenLu();
+			if (list.presetProvider === 'csv-import') return m.smartlists_source_csvImport();
 			return m.smartlists_source_external();
 		}
 		if (list.listSourceType === 'trakt-list') return m.smartlists_source_trakt();
@@ -306,6 +307,10 @@
 								{:else if list.presetProvider === 'stevenlu'}
 									<div class="badge badge-outline badge-sm badge-success">
 										{m.smartlists_source_stevenLu()}
+									</div>
+								{:else if list.presetProvider === 'csv-import'}
+									<div class="badge badge-outline badge-sm badge-accent">
+										{m.smartlists_csvImport_title()}
 									</div>
 								{:else}
 									<div class="badge badge-outline badge-sm badge-secondary">

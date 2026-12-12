@@ -10,6 +10,7 @@
 	import type { SmartListRecord, SmartListFilters } from '#lib/server/db/schema.js';
 	import type { SmartListCreateRequest } from '#lib/validation/schemas.js';
 	import type { RootFolderBasic as RootFolder } from '#lib/types/downloadClient.js';
+	import type { CsvImportSnapshot } from '#lib/server/smartlists/import/types.js';
 	import FilterBuilder from './FilterBuilder.svelte';
 	import PreviewPanel from './PreviewPanel.svelte';
 	import SettingsPanel from './SettingsPanel.svelte';
@@ -71,6 +72,7 @@
 		releaseTypes?: string[];
 		lookbackDays?: number;
 		artistLimit?: number;
+		csvImport?: CsvImportSnapshot;
 	}>({});
 
 	// Music source settings (bound to the music source panel)
@@ -84,6 +86,10 @@
 	let presetId = $state<string | undefined>(undefined);
 	let presetProvider = $state<string | undefined>(undefined);
 	let presetSettings = $state<Record<string, unknown>>(Object.create(null));
+	const CSV_IMPORT = 'csv-import';
+	const isCsvImport = $derived(
+		listSourceType === 'external-json' && !presetId && presetProvider === CSV_IMPORT
+	);
 
 	// Filters
 	let filters = $state<SmartListFilters>({});
@@ -236,6 +242,41 @@
 		}
 	}
 
+	// A CSV import is already resolved: preview its saved items without a request.
+	const CSV_PREVIEW_PAGE_SIZE = 27;
+	function showCsvImportPreview() {
+		previewLoading = false;
+		previewError = null;
+		const csvImport = externalSourceConfig.csvImport;
+		const items = (csvImport?.items ?? []).slice(0, effectivePreviewItemLimit);
+		const start = (previewPage - 1) * CSV_PREVIEW_PAGE_SIZE;
+		previewItems = items.slice(start, start + CSV_PREVIEW_PAGE_SIZE).map((item) => ({
+			id: item.tmdbId,
+			title: item.title,
+			name: mediaType === 'tv' ? item.title : undefined,
+			poster_path: item.posterPath ?? null,
+			vote_average: 0,
+			release_date: item.year ? `${item.year}-01-01` : undefined,
+			first_air_date: item.year ? `${item.year}-01-01` : undefined
+		}));
+		previewTotalResults = items.length;
+		previewTotalPages = Math.ceil(items.length / CSV_PREVIEW_PAGE_SIZE);
+		previewUnfilteredTotal = csvImport?.totalRows ?? 0;
+		previewDebugData = csvImport
+			? { resolvedCount: csvImport.matchedCount, failedCount: csvImport.unmatchedCount }
+			: undefined;
+	}
+
+	function refreshPreview() {
+		if (isCsvImport) {
+			showCsvImportPreview();
+		} else if (listSourceType === 'external-json') {
+			fetchExternalPreview();
+		} else {
+			fetchPreview();
+		}
+	}
+
 	// Debounced effect for filter changes
 	$effect(() => {
 		// A music list has no TMDB preview: its items appear after the first
@@ -257,11 +298,7 @@
 		clearTimeout(debounceTimer);
 		debounceTimer = setTimeout(() => {
 			previewPage = 1;
-			if (listSourceType === 'external-json') {
-				fetchExternalPreview();
-			} else {
-				fetchPreview();
-			}
+			refreshPreview();
 		}, 300);
 
 		return () => clearTimeout(debounceTimer);
@@ -270,16 +307,14 @@
 	// Fetch on page change (no debounce needed)
 	function handlePageChange(newPage: number) {
 		previewPage = newPage;
-		if (listSourceType === 'external-json') {
-			fetchExternalPreview();
-		} else {
-			fetchPreview();
-		}
+		refreshPreview();
 	}
 
 	// Handle media type change - reset filters
 	function handleMediaTypeChange(newType: SmartListMediaType) {
 		mediaType = newType;
+		// Imported rows were matched for the previous media type.
+		externalSourceConfig.csvImport = undefined;
 		if (newType === 'music') {
 			if (listSourceType !== 'playlist' && listSourceType !== 'musicbrainz-new-releases') {
 				listSourceType = 'playlist';
@@ -327,6 +362,12 @@
 
 		if (listSourceType !== 'external-json') {
 			return null;
+		}
+
+		if (isCsvImport) {
+			return externalSourceConfig.csvImport?.items.length
+				? null
+				: m.smartlists_csvImport_required();
 		}
 
 		if (presetId) {
@@ -435,7 +476,9 @@
 							lookbackDays: musicLookbackDays,
 							artistLimit: musicArtistLimit
 						}
-					: externalSourceConfig;
+					: isCsvImport
+						? { csvImport: externalSourceConfig.csvImport }
+						: { ...externalSourceConfig, csvImport: undefined };
 			const body = {
 				name,
 				description: normalizedDescription || undefined,
@@ -620,10 +663,12 @@
 					bind:presetSettings
 					customUrl={externalSourceConfig.url}
 					customHeaders={externalSourceConfig.headers}
+					csvImport={externalSourceConfig.csvImport}
 					{mediaType}
 					onChange={(data) => {
 						externalSourceConfig.url = data.customUrl;
 						externalSourceConfig.headers = data.customHeaders;
+						externalSourceConfig.csvImport = data.csvImport;
 					}}
 				/>
 			{/if}
@@ -682,13 +727,7 @@
 					itemLimit={effectivePreviewItemLimit}
 					unfilteredTotal={previewUnfilteredTotal}
 					onPageChange={handlePageChange}
-					onRetry={() => {
-						if (listSourceType === 'external-json') {
-							fetchExternalPreview();
-						} else {
-							fetchPreview();
-						}
-					}}
+					onRetry={refreshPreview}
 					debugData={{
 						timestamp: new Date().toISOString(),
 						listType: listSourceType,
