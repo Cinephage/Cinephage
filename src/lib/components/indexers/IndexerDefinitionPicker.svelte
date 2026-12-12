@@ -1,15 +1,27 @@
 <script lang="ts">
-	import { Search, Globe, Lock, Zap } from '@lucide/svelte';
+	import { Search, Globe, Lock, Zap, Download } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { IndexerDefinition } from '#lib/types/indexer.js';
 
 	interface Props {
 		definitions: IndexerDefinition[];
+		jackettConnected: boolean;
+		prowlarrConnected: boolean;
 		onSelect: (definitionId: string) => void;
+		onConnectJackett: () => void;
+		onConnectProwlarr: () => void;
 		onCancel: () => void;
 	}
 
-	let { definitions, onSelect, onCancel }: Props = $props();
+	let {
+		definitions,
+		jackettConnected,
+		prowlarrConnected,
+		onSelect,
+		onConnectJackett,
+		onConnectProwlarr,
+		onCancel
+	}: Props = $props();
 
 	let searchQuery = $state('');
 
@@ -50,6 +62,52 @@
 			/>
 		</div>
 	</div>
+
+	<!-- Connect an indexer manager -->
+	{#if !jackettConnected || !prowlarrConnected}
+		<div class="overflow-hidden rounded-lg border border-base-300">
+			<div class="sticky top-0 z-10 border-b border-base-300 bg-base-200 px-4 py-2">
+				<span class="flex items-center gap-2 text-sm font-medium text-base-content/70">
+					<Download class="h-4 w-4" />
+					{m.settings_indexers_connectManager()}
+				</span>
+			</div>
+			{#if !jackettConnected}
+				<button
+					type="button"
+					class="flex w-full items-center gap-4 border-b border-base-200 p-4 text-left transition-colors last:border-b-0 hover:bg-base-200"
+					onclick={onConnectJackett}
+				>
+					<div class="rounded-lg bg-primary/10 p-2">
+						<Download class="h-5 w-5 text-primary" />
+					</div>
+					<div class="min-w-0 flex-1">
+						<span class="font-semibold">{m.settings_indexers_connectJackett()}</span>
+						<p class="mt-0.5 truncate text-sm text-base-content/60">
+							{m.settings_indexers_connectJackettDescription()}
+						</p>
+					</div>
+				</button>
+			{/if}
+			{#if !prowlarrConnected}
+				<button
+					type="button"
+					class="flex w-full items-center gap-4 border-b border-base-200 p-4 text-left transition-colors last:border-b-0 hover:bg-base-200"
+					onclick={onConnectProwlarr}
+				>
+					<div class="rounded-lg bg-primary/10 p-2">
+						<Download class="h-5 w-5 text-primary" />
+					</div>
+					<div class="min-w-0 flex-1">
+						<span class="font-semibold">{m.settings_indexers_connectProwlarr()}</span>
+						<p class="mt-0.5 truncate text-sm text-base-content/60">
+							{m.settings_indexers_connectProwlarrDescription()}
+						</p>
+					</div>
+				</button>
+			{/if}
+		</div>
+	{/if}
 
 	<!-- Definition List -->
 	<div class="max-h-100 overflow-y-auto rounded-lg border border-base-300">

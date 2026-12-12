@@ -228,6 +228,7 @@ const CLIENT_IMPLEMENTATION_PROTOCOL: Record<string, DownloadClientProtocol> = {
 	aria2: 'torrent',
 	sabnzbd: 'usenet',
 	nzbget: 'usenet',
+	slskd: 'soulseek',
 	realdebrid: 'debrid',
 	torbox: 'debrid',
 	debridlink: 'debrid',
@@ -253,6 +254,8 @@ function unmatchedSourceLabel(protocol: DownloadClientProtocol): string {
 			return 'NZB';
 		case 'debrid':
 			return 'Debrid';
+		case 'soulseek':
+			return 'Soulseek';
 	}
 }
 

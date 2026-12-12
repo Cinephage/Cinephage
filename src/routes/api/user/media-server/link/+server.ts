@@ -28,13 +28,14 @@ export const GET: RequestHandler = async ({ locals }) => {
 		return Response.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 	}
 
-	const [links, servers, plexAvailable] = await Promise.all([
+	const [links, servers, plexAvailable, embyServers] = await Promise.all([
 		mediaServerLinkService.getLinks(locals.user.id),
 		mediaServerLinkService.getLinkableServers(),
-		mediaServerLinkService.hasPlexSignInServer()
+		mediaServerLinkService.hasPlexSignInServer(),
+		mediaServerLinkService.getPasswordLinkableServers()
 	]);
 
-	return Response.json({ success: true, links, servers, plexAvailable });
+	return Response.json({ success: true, links, servers, plexAvailable, embyServers });
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {

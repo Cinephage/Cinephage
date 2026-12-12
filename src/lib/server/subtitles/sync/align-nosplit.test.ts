@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
 	getOffsetBounds,
 	alignConstantDeltaBucketSort,
+	alignConstantDeltaInWindows,
 	alignConstantDeltaMergeSort,
 	alignNosplit,
 	computeScoreAtOffset
@@ -53,6 +54,25 @@ describe('align-nosplit', () => {
 					6
 				);
 			}
+		});
+
+		it('finds the same optimum one window at a time', () => {
+			const [min, max] = getOffsetBounds(ref, inc);
+			const full = alignConstantDeltaBucketSort(ref, inc, standardScoring);
+			for (const size of [1_000, 7_777, max - min]) {
+				const swept = alignConstantDeltaInWindows(ref, inc, standardScoring, min, max, size);
+				expect(swept.delta).toBe(full.delta);
+				expect(swept.score).toBeCloseTo(full.score, 6);
+			}
+		});
+
+		it('alignNosplit sweeps a range too wide for one bucket array', () => {
+			// ~45 minutes of cues: an offset range of ~90 minutes, past 2,000,000 ms
+			const long = seededSpans(1_000, 11);
+			const shifted = long.map((s) => ({ start: s.start - 61_234, end: s.end - 61_234 }));
+			const [min, max] = getOffsetBounds(long, shifted);
+			expect(max - min).toBeGreaterThan(2_000_000);
+			expect(alignNosplit(long, shifted, standardScoring).delta).toBe(61_234);
 		});
 
 		it('alignNosplit honours maxAbsOffset', () => {

@@ -12,6 +12,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import type { AlbumSummary } from '#lib/server/music/MusicAlbumService.js';
 import { musicGrabService } from '#lib/server/music/MusicGrabService.js';
 import { musicSearchService } from '#lib/server/music/MusicSearchService.js';
+import type { MusicReleaseCandidate } from '#lib/server/music/MusicSearchService.js';
 
 const logger = createChildLogger({ module: 'MusicAutoSearch', logDomain: 'system' });
 
@@ -57,18 +58,32 @@ export function releaseMatchesAlbum(
 	return true;
 }
 
-/** Search the indexers for one album and grab its best accepted release. */
+/**
+ * Search the indexers for one album and grab its best accepted release.
+ *
+ * Soulseek is the second pass, not the first: it answers with a peer's files
+ * rather than a release, it spends the network's scarcest resource to ask, and
+ * a tracker release is still the better copy when one exists. Only when the
+ * trackers leave nothing worth taking is the network worth asking.
+ */
 export async function autoSearchAlbum(
 	album: Pick<AlbumSummary, 'id' | 'title' | 'artistName'>
 ): Promise<AlbumAutoSearchResult> {
 	try {
-		const search = await musicSearchService.searchForAlbum(album.id);
-		const best = search.candidates.find(
-			(candidate) =>
-				candidate.accepted !== false &&
-				Boolean(candidate.guid) &&
-				releaseMatchesAlbum(album.title, candidate.title, album.artistName)
-		);
+		const choose = (search: { candidates: MusicReleaseCandidate[] }) =>
+			search.candidates.find(
+				(candidate) =>
+					candidate.accepted !== false &&
+					Boolean(candidate.guid) &&
+					releaseMatchesAlbum(album.title, candidate.title, album.artistName)
+			);
+
+		let search = await musicSearchService.searchForAlbum(album.id);
+		let best = choose(search);
+		if (!best) {
+			search = await musicSearchService.searchForAlbum(album.id, { soulseek: true });
+			best = choose(search);
+		}
 		if (!best?.guid) {
 			return {
 				albumId: album.id,

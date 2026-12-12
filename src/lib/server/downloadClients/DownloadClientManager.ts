@@ -109,6 +109,7 @@ import { RTorrentClient } from './rtorrent/RTorrentClient';
 import { Aria2Client } from './aria2/Aria2Client';
 import { SABnzbdClient, type SABnzbdConfig } from './sabnzbd';
 import { NZBGetClient } from './nzbget';
+import { SlskdClient } from './slskd/SlskdClient';
 import {
 	createDebridAdapter,
 	isDebridError,
@@ -119,7 +120,7 @@ import {
 /**
  * Protocol type for download clients.
  */
-export type DownloadClientProtocol = 'torrent' | 'usenet' | 'debrid';
+export type DownloadClientProtocol = 'torrent' | 'usenet' | 'debrid' | 'soulseek';
 
 /**
  * Map implementation to protocol.
@@ -132,6 +133,7 @@ const IMPLEMENTATION_PROTOCOL_MAP: Record<string, DownloadClientProtocol> = {
 	aria2: 'torrent',
 	sabnzbd: 'usenet',
 	nzbget: 'usenet',
+	slskd: 'soulseek',
 	realdebrid: 'debrid',
 	torbox: 'debrid',
 	debridlink: 'debrid',
@@ -160,6 +162,14 @@ const DEBRID_CANONICAL_ENDPOINTS: Record<string, { host: string; port: number }>
 	alldebrid: { host: 'api.alldebrid.com', port: 443 },
 	premiumize: { host: 'www.premiumize.me', port: 443 }
 };
+
+/**
+ * Clients that authenticate with an API key carried in the password column,
+ * rather than a user/password pair.
+ */
+function usesPasswordAsApiKey(implementation: string): boolean {
+	return implementation === 'sabnzbd' || implementation === 'slskd';
+}
 
 type StoredDebridTokenResult =
 	{ success: true; apiToken: string } | { success: false; error: string };
@@ -618,7 +628,7 @@ export class DownloadClientManager {
 			username: clientConfig.username,
 			password: clientConfig.password,
 			implementation: clientConfig.implementation,
-			apiKey: clientConfig.implementation === 'sabnzbd' ? clientConfig.password : undefined
+			apiKey: usesPasswordAsApiKey(clientConfig.implementation) ? clientConfig.password : undefined
 		});
 
 		if (result.success) {
@@ -670,7 +680,7 @@ export class DownloadClientManager {
 			username: overrides.username ?? clientConfig.username,
 			password: effectivePassword,
 			implementation,
-			apiKey: implementation === 'sabnzbd' ? effectivePassword : undefined,
+			apiKey: usesPasswordAsApiKey(implementation) ? effectivePassword : undefined,
 			apiToken: effectiveApiToken
 		});
 
@@ -722,10 +732,9 @@ export class DownloadClientManager {
 			seedTimeLimit:
 				config.implementation === 'rtorrent' ? (config.seedTimeLimit ?? undefined) : undefined,
 			// For SABnzbd, the API key is stored in the password field
-			apiKey:
-				this.normalizeImplementation(config.implementation) === 'sabnzbd'
-					? config.password
-					: undefined,
+			apiKey: usesPasswordAsApiKey(this.normalizeImplementation(config.implementation))
+				? config.password
+				: undefined,
 			downloadPathLocal: config.downloadPathLocal ?? null,
 			downloadPathRemote: config.downloadPathRemote ?? null,
 			tempPathLocal: config.tempPathLocal ?? null,
@@ -882,6 +891,9 @@ export class DownloadClientManager {
 
 			case 'nzbget':
 				return new NZBGetClient(config);
+
+			case 'slskd':
+				return new SlskdClient(config);
 
 			// Future implementations
 

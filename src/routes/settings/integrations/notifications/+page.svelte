@@ -86,6 +86,34 @@
 		notifications_option_priorityMin: m.notifications_option_priorityMin,
 		notifications_option_priorityLow: m.notifications_option_priorityLow,
 		notifications_option_priorityMax: m.notifications_option_priorityMax,
+		notifications_field_telegramToken: m.notifications_field_telegramToken,
+		notifications_help_telegramToken: m.notifications_help_telegramToken,
+		notifications_field_telegramChatId: m.notifications_field_telegramChatId,
+		notifications_help_telegramChatId: m.notifications_help_telegramChatId,
+		notifications_field_telegramTopic: m.notifications_field_telegramTopic,
+		notifications_help_telegramTopic: m.notifications_help_telegramTopic,
+		notifications_field_gotifyServer: m.notifications_field_gotifyServer,
+		notifications_help_gotifyServer: m.notifications_help_gotifyServer,
+		notifications_field_gotifyToken: m.notifications_field_gotifyToken,
+		notifications_help_gotifyToken: m.notifications_help_gotifyToken,
+		notifications_field_gotifyPriority: m.notifications_field_gotifyPriority,
+		notifications_field_smtpHost: m.notifications_field_smtpHost,
+		notifications_help_smtpHost: m.notifications_help_smtpHost,
+		notifications_field_smtpPort: m.notifications_field_smtpPort,
+		notifications_help_smtpPort: m.notifications_help_smtpPort,
+		notifications_help_smtpSecurity: m.notifications_help_smtpSecurity,
+		notifications_field_smtpSecurity: m.notifications_field_smtpSecurity,
+		notifications_option_smtpStarttls: m.notifications_option_smtpStarttls,
+		notifications_option_smtpTls: m.notifications_option_smtpTls,
+		notifications_option_smtpNone: m.notifications_option_smtpNone,
+		notifications_field_smtpUsername: m.notifications_field_smtpUsername,
+		notifications_help_smtpUsername: m.notifications_help_smtpUsername,
+		notifications_field_smtpPassword: m.notifications_field_smtpPassword,
+		notifications_field_smtpFrom: m.notifications_field_smtpFrom,
+		notifications_help_smtpFrom: m.notifications_help_smtpFrom,
+		notifications_field_smtpTo: m.notifications_field_smtpTo,
+		notifications_help_smtpTo: m.notifications_help_smtpTo,
+		notifications_field_smtpAllowInvalidCerts: m.notifications_field_smtpAllowInvalidCerts,
 		notifications_help_secretBlankKeeps: m.notifications_help_secretBlankKeeps,
 		notifications_event_grab: m.notifications_event_grab,
 		notifications_event_import: m.notifications_event_import,
@@ -691,7 +719,9 @@
 		</div>
 
 		{#each activeProvider?.fields ?? [] as field (field.key)}
-			{#if field.type === 'select'}
+			{#if field.showWhenSet && !form.config[field.showWhenSet]}
+				<!-- Hidden until the field it depends on is filled in. -->
+			{:else if field.type === 'select'}
 				<FormSelect
 					label={msg(field.labelKey, field.key)}
 					id={`notification-field-${field.key}`}
@@ -708,6 +738,7 @@
 			{:else if field.type === 'boolean'}
 				<FormCheckbox
 					label={msg(field.labelKey, field.key)}
+					description={field.helpKey ? msg(field.helpKey) : undefined}
 					checked={Boolean(form.config[field.key])}
 					variant="toggle"
 					onchange={(checked) => (form.config[field.key] = checked)}

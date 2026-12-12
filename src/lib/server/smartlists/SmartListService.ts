@@ -50,6 +50,8 @@ import type {
 	BulkAddResult
 } from './types.js';
 import { providerRegistry } from './providers/ProviderRegistry.js';
+import { CSV_IMPORT_PROVIDER } from './providers/CsvImportProvider.js';
+import type { CsvImportSnapshot } from './import/types.js';
 import { externalIdResolver } from './ExternalIdResolver.js';
 import { presetService } from './presets/PresetService.js';
 import type { ExternalListItem } from './providers/types.js';
@@ -68,6 +70,8 @@ type SmartListExternalSourceConfig = {
 	releaseTypes?: string[];
 	lookbackDays?: number;
 	artistLimit?: number;
+	/** CSV import: titles resolved from an uploaded Letterboxd/IMDb export. */
+	csvImport?: CsvImportSnapshot;
 };
 
 /** A movie/TV list row: those paths only ever see rows with a TMDB id. */
@@ -106,6 +110,7 @@ export class SmartListService {
 		this.validateExternalSourceConfiguration({
 			listSourceType,
 			presetId: input.presetId,
+			presetProvider: input.presetProvider,
 			presetSettings: input.presetSettings,
 			externalSourceConfig
 		});
@@ -195,6 +200,19 @@ export class SmartListService {
 		if (input.presetId !== undefined) updates.presetId = input.presetId;
 		if (input.presetProvider !== undefined) updates.presetProvider = input.presetProvider;
 		if (input.presetSettings !== undefined) updates.presetSettings = input.presetSettings;
+		if (input.presetProvider === CSV_IMPORT_PROVIDER) {
+			// A CSV import replaces any preset the list used before.
+			updates.presetId = null;
+			updates.presetSettings = {};
+		} else if (
+			existing.presetProvider === CSV_IMPORT_PROVIDER &&
+			input.presetProvider === undefined &&
+			input.presetId === undefined &&
+			input.externalSourceConfig !== undefined
+		) {
+			// Switched from a CSV import to a custom URL (which sends no provider).
+			updates.presetProvider = null;
+		}
 
 		if (input.externalSourceConfig !== undefined) {
 			updates.externalSourceConfig = this.resolveExternalSourceConfig({
@@ -216,7 +234,14 @@ export class SmartListService {
 
 		this.validateExternalSourceConfiguration({
 			listSourceType: (updates.listSourceType ?? existing.listSourceType) as string,
-			presetId: updates.presetId ?? existing.presetId ?? undefined,
+			presetId:
+				updates.presetId === null
+					? undefined
+					: (updates.presetId ?? existing.presetId ?? undefined),
+			presetProvider:
+				updates.presetProvider === null
+					? undefined
+					: (updates.presetProvider ?? existing.presetProvider ?? undefined),
 			presetSettings:
 				((updates.presetSettings ?? existing.presetSettings) as
 					Record<string, unknown> | undefined) ?? undefined,
@@ -296,15 +321,24 @@ export class SmartListService {
 	private validateExternalSourceConfiguration({
 		listSourceType,
 		presetId,
+		presetProvider,
 		presetSettings,
 		externalSourceConfig
 	}: {
 		listSourceType: string;
 		presetId?: string;
+		presetProvider?: string;
 		presetSettings?: Record<string, unknown>;
 		externalSourceConfig?: SmartListExternalSourceConfig;
 	}): void {
 		if (listSourceType !== 'external-json') {
+			return;
+		}
+
+		if (!presetId && presetProvider === CSV_IMPORT_PROVIDER) {
+			if (!providerRegistry.validateConfig(CSV_IMPORT_PROVIDER, externalSourceConfig ?? {})) {
+				throw new ValidationError('Import a CSV file with at least one matched title');
+			}
 			return;
 		}
 

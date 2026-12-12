@@ -5,8 +5,9 @@ import type {
 	SmartListItemsAction
 } from '#lib/validation/schemas.js';
 import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
+import type { CsvImportResult, CsvImportSnapshot } from '#lib/server/smartlists/import/types.js';
 
-import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
+import { apiGet, apiPost, apiPostForm, apiPut, apiDelete } from './client.js';
 import type { MonitoringTaskResult } from './monitoring.js';
 
 // ---------------------------------------------------------------------------
@@ -48,6 +49,7 @@ export interface SmartListExternalSourceConfig {
 	headers?: Record<string, string>;
 	listId?: string;
 	username?: string;
+	csvImport?: CsvImportSnapshot;
 }
 
 /**
@@ -260,6 +262,17 @@ export async function getExternalListPreview(
 
 export async function testExternalList(payload: Record<string, unknown>) {
 	return apiPost<SmartListExternalTestResponse>('/api/smartlists/external/test', payload);
+}
+
+/** Parse a Letterboxd/IMDb CSV export and resolve it to TMDB titles (nothing is saved). */
+export async function importSmartListCsv(
+	file: File,
+	mediaType: SmartListMediaType
+): Promise<CsvImportResult> {
+	const form = new FormData();
+	form.append('file', file);
+	form.append('mediaType', mediaType);
+	return apiPostForm<CsvImportResult>('/api/smartlists/import/csv', form);
 }
 
 export async function getSmartListHelpers(params?: Record<string, string>) {

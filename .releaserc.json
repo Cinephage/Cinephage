@@ -9,6 +9,16 @@
 				"successCmd": "echo \"RELEASE_TAG=${nextRelease.gitTag}\" >> $GITHUB_ENV"
 			}
 		],
-		"@semantic-release/github"
+		[
+			"@semantic-release/github",
+			{
+				"assets": [
+					{
+						"path": "jellyfin-plugin-dist.zip",
+						"label": "Jellyfin plugin build"
+					}
+				]
+			}
+		]
 	]
 }

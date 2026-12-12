@@ -22,6 +22,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { listPlexServerUsers } from './plexUserDirectory.js';
 import type { PlexAccount } from '#lib/server/identity/providers/plexTv.js';
 import {
+	authenticateJellyfinUser,
 	isQuickConnectEnabled as providerQuickConnectEnabled,
 	jellyfinRequest as providerJellyfinRequest,
 	pollQuickConnect,
@@ -37,11 +38,17 @@ type LinkPairingValue = { link: LinkRecord } | { conflict: string };
 
 /**
  * Server types whose user directory can be enumerated (bulk import). Plex
- * rosters come from plex.tv via plexUserDirectory. Emby shares Jellyfin's
- * /Users response shape and joins this set once its linking support lands.
- * Self-service pairing and admin assignment remain Jellyfin-only.
+ * rosters come from plex.tv via plexUserDirectory; Jellyfin/Emby share the
+ * same /Users response shape.
  */
-const SERVER_TYPES_WITH_USER_DIRECTORY: ReadonlySet<string> = new Set(['jellyfin', 'plex']);
+const SERVER_TYPES_WITH_USER_DIRECTORY: ReadonlySet<string> = new Set(['jellyfin', 'plex', 'emby']);
+
+/**
+ * Server types that can be linked by verifying a username/password against
+ * the server itself (admin assignment, avatar fetch, and - for Emby, which
+ * has no Quick Connect - self-service password linking).
+ */
+const PASSWORD_LINKABLE_SERVER_TYPES: ReadonlySet<string> = new Set(['jellyfin', 'emby']);
 
 export function serverTypeSupportsUserDirectory(serverType: string): boolean {
 	return SERVER_TYPES_WITH_USER_DIRECTORY.has(serverType);
@@ -114,10 +121,36 @@ export type AdminLinkResult =
 	| { outcome: 'unknown-server-user' }
 	| { outcome: 'conflict'; message: string };
 
+export type PasswordLinkResult =
+	| { outcome: 'linked'; link: LinkRecord }
+	| { outcome: 'no-server' }
+	| { outcome: 'already-linked'; link: LinkRecord }
+	| { outcome: 'invalid-credentials' }
+	| { outcome: 'conflict'; message: string }
+	| { outcome: 'server-error'; message: string };
+
 class MediaServerLinkService {
-	private async getJellyfinServer(serverId: string): Promise<MediaBrowserServerRecord | null> {
+	/**
+	 * Server for Quick Connect pairing - Jellyfin only (Emby has no
+	 * equivalent at all). Not gated on jellyfinSignIn: that toggle controls
+	 * whether this server is offered as a sign-in *method*, not whether a
+	 * user may link their own account to it - same reasoning as
+	 * getAdminLinkableServers below.
+	 */
+	private async getQuickConnectServer(serverId: string): Promise<MediaBrowserServerRecord | null> {
 		const server = await getMediaBrowserManager().getServerRecord(serverId);
 		if (!server || !server.enabled || server.serverType !== 'jellyfin') {
+			return null;
+		}
+		return server;
+	}
+
+	/** Server for operations that work the same against Jellyfin or Emby. */
+	private async getPasswordLinkableServer(
+		serverId: string
+	): Promise<MediaBrowserServerRecord | null> {
+		const server = await getMediaBrowserManager().getServerRecord(serverId);
+		if (!server || !server.enabled || !PASSWORD_LINKABLE_SERVER_TYPES.has(server.serverType)) {
 			return null;
 		}
 		return server;
@@ -162,6 +195,93 @@ class MediaServerLinkService {
 				return { id: server.id, name: server.name, quickConnectEnabled };
 			})
 		);
+	}
+
+	/**
+	 * Servers the admin-mediated picker can assign a user to: Jellyfin and
+	 * Emby, since adminLink only needs a /Users roster, not Quick Connect.
+	 * quickConnectEnabled is always false for Emby (no such capability).
+	 */
+	async getAdminLinkableServers(): Promise<LinkableServer[]> {
+		const manager = getMediaBrowserManager();
+		const servers = (await manager.getServers()).filter(
+			(server) => server.enabled && PASSWORD_LINKABLE_SERVER_TYPES.has(server.serverType)
+		);
+
+		return Promise.all(
+			servers.map(async (server) => {
+				if (server.serverType !== 'jellyfin') {
+					return { id: server.id, name: server.name, quickConnectEnabled: false };
+				}
+				const record = await manager.getServerRecord(server.id);
+				const quickConnectEnabled = record ? await this.isQuickConnectEnabled(record) : false;
+				return { id: server.id, name: server.name, quickConnectEnabled };
+			})
+		);
+	}
+
+	/**
+	 * Enabled Emby servers self-service password linking should offer. Not
+	 * gated on embySignIn - see getQuickConnectServer's doc comment.
+	 */
+	async getPasswordLinkableServers(): Promise<Array<{ id: string; name: string }>> {
+		const servers = (await getMediaBrowserManager().getServers()).filter(
+			(server) => server.enabled && server.serverType === 'emby'
+		);
+		return servers.map((server) => ({ id: server.id, name: server.name }));
+	}
+
+	/**
+	 * Self-service Emby link: verify the given credentials against the server
+	 * and, if valid, link the resulting identity. The password is used only
+	 * for that one request and never stored - same policy as Quick Connect's
+	 * discarded access token.
+	 */
+	async linkByPassword(
+		userId: string,
+		serverId: string,
+		username: string,
+		password: string
+	): Promise<PasswordLinkResult> {
+		const server = await this.getPasswordLinkableServer(serverId);
+		if (!server || server.serverType !== 'emby') {
+			return { outcome: 'no-server' };
+		}
+
+		const links = await this.getLinks(userId);
+		const existing = links.find((link) => link.serverId === serverId);
+		if (existing) {
+			return { outcome: 'already-linked', link: existing };
+		}
+
+		let identity: { userId: string; name: string } | null;
+		try {
+			identity = await authenticateJellyfinUser(server, username, password);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : 'Authentication failed';
+			logger.error({ err: error, serverId }, '[MediaServerLink] password link error');
+			return { outcome: 'server-error', message };
+		}
+		if (!identity) {
+			return { outcome: 'invalid-credentials' };
+		}
+
+		const inserted = await this.insertLink(userId, serverId, identity.userId, identity.name);
+		if ('conflict' in inserted) {
+			return {
+				outcome: 'conflict',
+				message:
+					inserted.conflict === 'server-account-linked-elsewhere'
+						? 'This account is already linked to another user.'
+						: 'Could not save the link.'
+			};
+		}
+
+		logger.info(
+			{ userId, serverId, serverUserId: identity.userId },
+			'[MediaServerLink] Linked account via password'
+		);
+		return { outcome: 'linked', link: inserted };
 	}
 
 	/** Enabled servers whose user directory can be bulk-imported. */
@@ -354,7 +474,7 @@ class MediaServerLinkService {
 	 * never leaves this process; only the numeric code is returned.
 	 */
 	async initiatePairing(userId: string, serverId: string): Promise<PairingInitiateResult> {
-		const server = await this.getJellyfinServer(serverId);
+		const server = await this.getQuickConnectServer(serverId);
 		if (!server) {
 			return { outcome: 'no-server' };
 		}
@@ -480,7 +600,7 @@ class MediaServerLinkService {
 		serverId: string,
 		serverUserId: string
 	): Promise<AdminLinkResult> {
-		const server = await this.getJellyfinServer(serverId);
+		const server = await this.getPasswordLinkableServer(serverId);
 		if (!server) {
 			return { outcome: 'no-server' };
 		}
@@ -551,11 +671,11 @@ class MediaServerLinkService {
 	): Promise<{ body: ArrayBuffer; contentType: string } | null> {
 		const links = await this.getLinks(userId);
 		const link = links.find((entry) => entry.serverId === serverId);
-		if (!link || link.serverType !== 'jellyfin') {
+		if (!link || !PASSWORD_LINKABLE_SERVER_TYPES.has(link.serverType)) {
 			return null;
 		}
 
-		const server = await this.getJellyfinServer(serverId);
+		const server = await this.getPasswordLinkableServer(serverId);
 		if (!server) {
 			return null;
 		}

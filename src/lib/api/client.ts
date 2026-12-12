@@ -76,6 +76,14 @@ export async function apiPost<T = Record<string, never>>(
 	});
 }
 
+/** POST a multipart form (file uploads); the browser sets the boundary header. */
+export async function apiPostForm<T = Record<string, never>>(
+	url: string,
+	body: FormData
+): Promise<ApiResponse<T>> {
+	return request<T>(url, { method: 'POST', body });
+}
+
 export async function apiPatch<T = Record<string, never>>(
 	url: string,
 	body?: unknown
