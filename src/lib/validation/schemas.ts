@@ -2552,6 +2552,31 @@ const smartListSortBySchema = z
 	])
 	.optional();
 
+/** A CSV import saved on a smart list (externalSourceConfig.csvImport). */
+export const smartListCsvImportSchema = z.object({
+	format: z.enum(['letterboxd', 'imdb']),
+	fileName: z.string().max(255).optional(),
+	importedAt: z.string(),
+	totalRows: z.number().int().min(0),
+	matchedCount: z.number().int().min(0),
+	unmatchedCount: z.number().int().min(0),
+	skippedCount: z.number().int().min(0),
+	items: z
+		.array(
+			z.object({
+				tmdbId: z.number().int().positive(),
+				title: z.string().max(500),
+				year: z.number().int().optional(),
+				imdbId: z
+					.string()
+					.regex(/^tt\d+$/)
+					.optional(),
+				posterPath: z.string().max(500).nullable().optional()
+			})
+		)
+		.max(1000)
+});
+
 export const smartListCreateSchema = z.object({
 	name: z.string().min(1).max(100),
 	description: z.string().max(101).optional(),
@@ -2591,7 +2616,8 @@ export const smartListCreateSchema = z.object({
 			trackLimit: z.number().int().min(1).max(200).optional(),
 			releaseTypes: z.array(z.string()).optional(),
 			lookbackDays: z.number().int().min(1).max(365).optional(),
-			artistLimit: z.number().int().min(1).max(100).optional()
+			artistLimit: z.number().int().min(1).max(100).optional(),
+			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),
 	presetId: z.string().optional(),

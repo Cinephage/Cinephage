@@ -11,6 +11,7 @@ import { db } from '#lib/server/db/index.js';
 import { rootFolders } from '#lib/server/db/schema.js';
 import { isAppError } from '#lib/errors/index.js';
 import { z } from 'zod';
+import { smartListCsvImportSchema } from '#lib/validation/schemas.js';
 import { eq } from 'drizzle-orm';
 
 const updateSchema = z.object({
@@ -93,7 +94,8 @@ const updateSchema = z.object({
 			trackLimit: z.number().int().min(1).max(200).optional(),
 			releaseTypes: z.array(z.string()).optional(),
 			lookbackDays: z.number().int().min(1).max(365).optional(),
-			artistLimit: z.number().int().min(1).max(100).optional()
+			artistLimit: z.number().int().min(1).max(100).optional(),
+			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),
 	presetId: z.string().optional(),
