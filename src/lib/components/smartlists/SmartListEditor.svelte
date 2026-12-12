@@ -442,8 +442,11 @@
 				mediaType,
 				listSourceType,
 				externalSourceConfig: musicConfig,
-				presetId: mediaType === 'music' ? undefined : presetId,
-				presetProvider: mediaType === 'music' ? undefined : presetProvider,
+				// In edit mode a cleared preset must be sent as null: JSON drops undefined,
+				// and an omitted presetId tells the server to keep the stored preset.
+				presetId: mediaType === 'music' ? undefined : (presetId ?? (list ? null : undefined)),
+				presetProvider:
+					mediaType === 'music' ? undefined : (presetProvider ?? (list ? null : undefined)),
 				presetSettings: mediaType === 'music' ? undefined : presetSettings,
 				filters: mediaType === 'music' ? {} : filters,
 				sortBy,

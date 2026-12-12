@@ -107,9 +107,10 @@ export interface UpdateSmartListInput {
 		lookbackDays?: number;
 		artistLimit?: number;
 	};
-	presetId?: string;
-	presetProvider?: string;
-	presetSettings?: Record<string, unknown>;
+	/** `null` clears the preset (e.g. switching to a custom URL); omitted keeps it. */
+	presetId?: string | null;
+	presetProvider?: string | null;
+	presetSettings?: Record<string, unknown> | null;
 }
 
 export interface RefreshResult {
