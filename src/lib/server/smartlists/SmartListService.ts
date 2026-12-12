@@ -197,6 +197,7 @@ export class SmartListService {
 		}
 		if (input.enabled !== undefined) updates.enabled = input.enabled;
 		if (input.listSourceType !== undefined) updates.listSourceType = input.listSourceType;
+		// undefined = keep the stored value; null = clear it.
 		if (input.presetId !== undefined) updates.presetId = input.presetId;
 		if (input.presetProvider !== undefined) updates.presetProvider = input.presetProvider;
 		if (input.presetSettings !== undefined) updates.presetSettings = input.presetSettings;
@@ -210,17 +211,30 @@ export class SmartListService {
 			input.presetId === undefined &&
 			input.externalSourceConfig !== undefined
 		) {
-			// Switched from a CSV import to a custom URL (which sends no provider).
+			// Switched from a CSV import to a custom URL by a client that omits the provider.
 			updates.presetProvider = null;
 		}
+		if (input.presetId === null) {
+			// Clearing the preset clears what only made sense with it.
+			if (input.presetProvider === undefined) updates.presetProvider = null;
+			if (input.presetSettings === undefined) updates.presetSettings = {};
+		}
+		const effectivePresetId =
+			(updates.presetId !== undefined ? updates.presetId : existing.presetId) ?? undefined;
+		const effectivePresetProvider =
+			(updates.presetProvider !== undefined ? updates.presetProvider : existing.presetProvider) ??
+			undefined;
+		const effectivePresetSettings =
+			(updates.presetSettings !== undefined ? updates.presetSettings : existing.presetSettings) ??
+			undefined;
 
 		if (input.externalSourceConfig !== undefined) {
 			updates.externalSourceConfig = this.resolveExternalSourceConfig({
 				listSourceType: (input.listSourceType ?? existing.listSourceType) as string,
-				presetId: input.presetId ?? existing.presetId ?? undefined,
+				presetId: effectivePresetId,
 				inputConfig: input.externalSourceConfig as SmartListExternalSourceConfig | undefined
 			});
-		} else if (input.presetId !== undefined && existing.listSourceType === 'external-json') {
+		} else if (input.presetId && existing.listSourceType === 'external-json') {
 			const resolved = this.resolveExternalSourceConfig({
 				listSourceType: existing.listSourceType as string,
 				presetId: input.presetId,
@@ -234,17 +248,9 @@ export class SmartListService {
 
 		this.validateExternalSourceConfiguration({
 			listSourceType: (updates.listSourceType ?? existing.listSourceType) as string,
-			presetId:
-				updates.presetId === null
-					? undefined
-					: (updates.presetId ?? existing.presetId ?? undefined),
-			presetProvider:
-				updates.presetProvider === null
-					? undefined
-					: (updates.presetProvider ?? existing.presetProvider ?? undefined),
-			presetSettings:
-				((updates.presetSettings ?? existing.presetSettings) as
-					Record<string, unknown> | undefined) ?? undefined,
+			presetId: effectivePresetId,
+			presetProvider: effectivePresetProvider,
+			presetSettings: effectivePresetSettings as Record<string, unknown> | undefined,
 			externalSourceConfig:
 				((updates.externalSourceConfig ?? existing.externalSourceConfig) as
 					SmartListExternalSourceConfig | undefined) ?? undefined
