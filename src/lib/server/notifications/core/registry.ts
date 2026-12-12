@@ -8,8 +8,10 @@
 
 import type { NotificationAgent } from './agent.js';
 import { discordAgent } from '../providers/discord.js';
+import { gotifyAgent } from '../providers/gotify.js';
 import { ntfyAgent } from '../providers/ntfy.js';
 import { pushoverAgent } from '../providers/pushover.js';
+import { telegramAgent } from '../providers/telegram.js';
 import { smtpAgent } from '../providers/smtp.js';
 import { webhookAgent } from '../providers/webhook.js';
 
@@ -18,6 +20,8 @@ export const NOTIFICATION_AGENTS: readonly NotificationAgent[] = [
 	discordAgent,
 	pushoverAgent,
 	ntfyAgent,
+	telegramAgent,
+	gotifyAgent,
 	smtpAgent
 ];
 
