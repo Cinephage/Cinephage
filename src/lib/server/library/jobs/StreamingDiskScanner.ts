@@ -17,7 +17,8 @@ const logger = createChildLogger({ logDomain: 'scans' as const });
 // Hardcoded fallback patterns - used only when ScannerOptions.patterns is
 // absent (backward-compatible path). When patterns are provided, the
 // PatternRecognitionService handles all filtering.
-const EXCLUDED_FOLDER_PATTERNS = [
+// Junk directories that never hold library content.
+const JUNK_FOLDER_PATTERNS = [
 	/^\./,
 	/^@/,
 	/^#recycle$/i,
@@ -26,25 +27,66 @@ const EXCLUDED_FOLDER_PATTERNS = [
 	/^system volume information$/i,
 	/^thumbs\.db$/i,
 	/^\.ds_store$/i,
+	/^subs?$/i,
+	/^subtitles?$/i
+];
+
+// Bonus material stored beside a movie. Plex treats these folders as extras and
+// so do Radarr/Sonarr; indexing them turns one film into a dozen library entries
+// that match nothing, so the scan skips them outright. Names are exact folder
+// names - a movie called "Trailer Park Boys" keeps its own folder.
+const EXTRAS_FOLDER_PATTERNS = [
 	/^samples?$/i,
 	/^extras?$/i,
 	/^featurettes?$/i,
 	/^behind[\s._-]?the[\s._-]?scenes?$/i,
 	/^deleted[\s._-]?scenes?$/i,
-	/^subs?$/i,
-	/^subtitles?$/i
+	/^interviews?$/i,
+	/^scenes?$/i,
+	/^shorts?$/i,
+	/^trailers?$/i,
+	/^teasers?$/i,
+	/^bloopers?$/i,
+	/^outtakes?$/i,
+	/^gag[\s._-]?reel$/i,
+	/^other$/i,
+	/^bonus(?:[\s._-]?features?)?$/i,
+	/^special[\s._-]?features?$/i
 ];
+
+const EXCLUDED_FOLDER_PATTERNS = [...JUNK_FOLDER_PATTERNS, ...EXTRAS_FOLDER_PATTERNS];
 
 // Patterns only excluded at shallow depth (≤1 from root). At depth ≥2 the
 // same name is a valid TV season folder (e.g. a show's own Specials/ dir).
 const SHALLOW_EXCLUDED_FOLDER_PATTERNS = [/^specials?$/i];
 
-const SAMPLE_PATTERNS = [/\bsample\b/i];
+// Extras delivered as a file rather than a folder ("Movie (2010) - Trailer.mkv").
+// Each marker must be the last word of the name, so a title that merely contains
+// one - "The Trailer Park Boys (2006).mkv", "The Sample (2019).mkv" - is kept. A
+// whole-name "sample.mkv" and a leading-token "sample-movie.mkv" are samples.
+const EXTRAS_FILE_PATTERNS = [
+	/^sample$/i,
+	/^sample[-_.\s]/i,
+	/[-_.\s]sample$/i,
+	/.+[-_.\s](?:behind[\s._-]?the[\s._-]?scenes?|deleted[\s._-]?scenes?|gag[\s._-]?reel|bloopers?|outtakes?|featurettes?|teasers?|trailers?|interviews?)$/i
+];
+
+function matchesExtrasFileName(fileName: string): boolean {
+	const stem = fileName.slice(0, fileName.length - extname(fileName).length);
+	return EXTRAS_FILE_PATTERNS.some((pattern) => pattern.test(stem));
+}
 
 export interface ScannerOptions {
 	batchSize: number;
 	customExcludedFolders: string[];
 	blockedExtensions: string[];
+	/**
+	 * Library kind. Extras are a movie concept: a TV episode title may legitimately
+	 * end in one of the markers below ("South Park (1997) - S06E05 - The New
+	 * Terrance and Phillip Movie Trailer"), so the file-name rule applies to movie
+	 * libraries only.
+	 */
+	mediaType: 'movie' | 'tv' | 'music';
 	/**
 	 * Full file paths already tracked by the library or recorded as recent
 	 * rename targets. Ancestor directories of these paths must be traversed
@@ -58,6 +100,7 @@ const DEFAULT_OPTIONS: ScannerOptions = {
 	batchSize: 500,
 	customExcludedFolders: [],
 	blockedExtensions: [],
+	mediaType: 'movie',
 	alwaysScanPaths: []
 };
 
@@ -78,9 +121,10 @@ function shouldExcludeFileLegacy(
 	filePath: string,
 	customPatterns: string[],
 	blockedExtensions: string[],
-	skipFolderExclusions = false
+	skipFolderExclusions = false,
+	skipExtrasFileNames = true
 ): boolean {
-	if (SAMPLE_PATTERNS.some((pattern) => pattern.test(fileName))) return true;
+	if (skipExtrasFileNames && matchesExtrasFileName(fileName)) return true;
 
 	if (blockedExtensions.length > 0) {
 		const ext = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
@@ -179,7 +223,8 @@ export class StreamingDiskScanner {
 			relPath,
 			customExcludedFolders,
 			blockedExtensions,
-			this.alwaysScanDirectories.has(resolve(dirname(fullPath)))
+			this.alwaysScanDirectories.has(resolve(dirname(fullPath))),
+			this.options.mediaType !== 'tv'
 		);
 	}
 

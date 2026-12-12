@@ -9,7 +9,6 @@ import {
 	recalculateMovieShortfall,
 	recalculateSeriesShortfall
 } from '#lib/server/languages/language-shortfall.js';
-import { readdir, stat } from 'fs/promises';
 import { join, dirname, relative, basename } from 'path';
 import { db } from '#lib/server/db/index.js';
 import { todayDateString } from '#lib/utils/format.js';
@@ -26,11 +25,10 @@ import {
 	renameHistory
 } from '#lib/server/db/schema.js';
 import { eq, and, inArray, gte } from 'drizzle-orm';
-import { isVideoFile, mediaInfoService } from './media-info.js';
+import { mediaInfoService } from './media-info.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { EventEmitter } from 'events';
 import { createChildLogger } from '#lib/logging/index.js';
-import { DOWNLOAD } from '#lib/config/constants.js';
 import {
 	findOverlappingRootFolder,
 	getRootFolderOverlapMessage
@@ -50,32 +48,6 @@ import { StreamingDiskScanner } from './jobs/StreamingDiskScanner.js';
 import { libraryOperationLock } from './library-operation-lock.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
-
-/**
- * Patterns to filter out sample/extra files
- * Based on Radarr/Sonarr patterns
- */
-const EXCLUDED_PATTERNS = {
-	samples: [/\bsample\b/i],
-	excludedFolders: [
-		/^\./,
-		/^@/,
-		/^#recycle$/i,
-		/^lost\+found$/i,
-		/^\$recycle\.bin$/i,
-		/^system volume information$/i,
-		/^thumbs\.db$/i,
-		/^\.ds_store$/i,
-		/^samples?$/i,
-		/^extras?$/i,
-		/^featurettes?$/i,
-		/^behind[\s._-]?the[\s._-]?scenes?$/i,
-		/^deleted[\s._-]?scenes?$/i,
-		/^specials?$/i,
-		/^subs?$/i,
-		/^subtitles?$/i
-	]
-};
 
 /**
  * SQLite has a practical limit on bound parameters; keep IN queries chunked.
@@ -243,154 +215,6 @@ export class DiskScanService extends EventEmitter {
 		this.scanAborted = true;
 	}
 
-	private shouldExcludeFolder(folderName: string, customPatterns: string[] = []): boolean {
-		if (EXCLUDED_PATTERNS.excludedFolders.some((pattern) => pattern.test(folderName))) {
-			return true;
-		}
-		const lower = folderName.toLowerCase();
-		return customPatterns.some((p) => p.toLowerCase() === lower);
-	}
-
-	private shouldExcludeFile(
-		fileName: string,
-		filePath: string,
-		customPatterns: string[] = [],
-		blockedExtensions: string[] = []
-	): boolean {
-		if (EXCLUDED_PATTERNS.samples.some((pattern) => pattern.test(fileName))) {
-			return true;
-		}
-
-		if (blockedExtensions.length > 0) {
-			const ext = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
-			if (blockedExtensions.includes(ext)) {
-				return true;
-			}
-		}
-
-		const pathParts = filePath.split('/');
-		for (const part of pathParts) {
-			if (this.shouldExcludeFolder(part, customPatterns)) {
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	private async discoverFiles(
-		rootPath: string,
-		currentPath: string = rootPath,
-		customPatterns: string[] = [],
-		blockedExtensions: string[] = []
-	): Promise<DiscoveredFile[]> {
-		const files: DiscoveredFile[] = [];
-
-		try {
-			const entries = await readdir(currentPath, { withFileTypes: true });
-
-			for (const entry of entries) {
-				const fullPath = join(currentPath, entry.name);
-
-				if (entry.isDirectory()) {
-					if (this.shouldExcludeFolder(entry.name, customPatterns)) {
-						continue;
-					}
-
-					const subFiles = await this.discoverFiles(
-						rootPath,
-						fullPath,
-						customPatterns,
-						blockedExtensions
-					);
-					files.push(...subFiles);
-				} else if (entry.isFile()) {
-					if (!isVideoFile(entry.name)) {
-						continue;
-					}
-
-					const relativePath = relative(rootPath, fullPath);
-					if (this.shouldExcludeFile(entry.name, relativePath, customPatterns, blockedExtensions)) {
-						continue;
-					}
-
-					try {
-						const stats = await stat(fullPath);
-
-						if (
-							stats.size < DOWNLOAD.MIN_SCAN_SIZE_BYTES &&
-							!entry.name.toLowerCase().endsWith('.strm')
-						) {
-							continue;
-						}
-
-						files.push({
-							path: fullPath,
-							relativePath,
-							size: stats.size,
-							modifiedAt: stats.mtime,
-							parentFolder: dirname(relativePath) || '.'
-						});
-					} catch (statError) {
-						logger.warn(
-							{
-								fullPath,
-								error: statError instanceof Error ? statError.message : String(statError)
-							},
-							'[DiskScan] Could not stat file'
-						);
-					}
-				} else if (entry.isSymbolicLink()) {
-					if (!isVideoFile(entry.name)) {
-						continue;
-					}
-
-					const relativePath = relative(rootPath, fullPath);
-					if (this.shouldExcludeFile(entry.name, relativePath, customPatterns, blockedExtensions)) {
-						continue;
-					}
-
-					try {
-						const stats = await stat(fullPath);
-						if (!stats.isFile()) {
-							continue;
-						}
-
-						if (
-							stats.size < DOWNLOAD.MIN_SCAN_SIZE_BYTES &&
-							!entry.name.toLowerCase().endsWith('.strm')
-						) {
-							continue;
-						}
-
-						files.push({
-							path: fullPath,
-							relativePath,
-							size: stats.size,
-							modifiedAt: stats.mtime,
-							parentFolder: dirname(relativePath) || '.'
-						});
-					} catch (statError) {
-						logger.warn(
-							{
-								fullPath,
-								error: statError instanceof Error ? statError.message : String(statError)
-							},
-							'[DiskScan] Could not stat symlinked file'
-						);
-					}
-				}
-			}
-		} catch (error) {
-			logger.error(
-				{ err: error instanceof Error ? error : undefined, ...{ currentPath } },
-				'[DiskScan] Error reading directory'
-			);
-		}
-
-		return files;
-	}
-
 	async scanRootFolder(rootFolderId: string): Promise<ScanResult> {
 		if (this.isScanning) {
 			throw new Error('A scan is already in progress');
@@ -466,6 +290,7 @@ export class DiskScanService extends EventEmitter {
 				batchSize: 500,
 				customExcludedFolders: customPatterns,
 				blockedExtensions,
+				mediaType: rootFolder.mediaType,
 				alwaysScanPaths: [
 					...[...existingFiles.values()]
 						.filter((file) => file.source === 'tracked')
