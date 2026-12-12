@@ -70,6 +70,8 @@ export interface SlskdTransfer {
 	percentComplete: number;
 	averageSpeed?: number;
 	requestedAt?: string | null;
+	/** When the peer put it in their upload queue - the stall clock starts here. */
+	enqueuedAt?: string | null;
 	startedAt?: string | null;
 	endedAt?: string | null;
 	exception?: string | null;

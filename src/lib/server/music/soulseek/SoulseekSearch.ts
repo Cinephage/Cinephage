@@ -40,10 +40,63 @@ const logger = createChildLogger({ module: 'SoulseekSearch', logDomain: 'system'
 
 /**
  * Soulseek's own guidance and every cautious client converge on one search per
- * few seconds: the server drops clients that search in bursts, and a dropped
- * client looks exactly like a broken one.
+ * few seconds, and the server's real limit is a *burst* limit, not an interval
+ * one: an account that starts more than ~34 searches in ~220 s is banned for
+ * about 30 minutes. 7 s between searches stays under it even when a sweep is
+ * running flat out, and the window counter below catches the case pacing alone
+ * cannot - a queue of searches that all became due at once.
  */
-const SEARCH_INTERVAL_MS = 5_000;
+const SEARCH_INTERVAL_MS = 7_000;
+const SEARCH_BURST_WINDOW_MS = 220_000;
+const SEARCH_BURST_MAX = 25;
+
+/** How long to wait before this search keeps the account inside its burst budget. */
+export function burstDelayMs(
+	stamps: readonly number[],
+	now: number,
+	windowMs: number = SEARCH_BURST_WINDOW_MS,
+	max: number = SEARCH_BURST_MAX
+): number {
+	const recent = stamps.filter((stamp) => now - stamp < windowMs).sort((a, b) => a - b);
+	// This search makes `recent.length + 1`; enough of the oldest have to fall
+	// out of the window that the total lands back at `max`.
+	const excess = recent.length + 1 - max;
+	if (excess <= 0) return 0;
+	const target = recent[excess - 1];
+	return Math.max(0, windowMs - (now - target));
+}
+
+/**
+ * What to ask Soulseek, in the order worth spending the network's scarcest
+ * resource on.
+ *
+ * Soulseek matches whole words and splits names at punctuation, so a title with
+ * an apostrophe or a "feat." never matches verbatim - punctuation becomes a
+ * space before the query leaves. The ladder exists because one query is not
+ * enough for awkward releases: a peer folder may carry the album without the
+ * artist, or the song without its album.
+ */
+export function queryVariants(input: {
+	artist: string;
+	album?: string | null;
+	track?: string | null;
+}): string[] {
+	const clean = (value: string) => value.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+	const artist = clean(input.artist);
+	const album = input.album ? clean(input.album) : '';
+	const track = input.track ? clean(input.track) : '';
+
+	const variants: string[] = [];
+	const push = (value: string) => {
+		const query = value.trim();
+		if (query && !variants.includes(query)) variants.push(query);
+	};
+	if (artist && album) push(`${artist} ${album}`);
+	if (album) push(album);
+	if (artist && track) push(`${artist} ${track}`);
+	if (album && track) push(`${album} ${track}`);
+	return variants;
+}
 /**
  * How long slskd is told to collect responses. The network keeps answering
  * after the nominal window, and slskd only materialises `responses` once the
@@ -79,6 +132,9 @@ const TRACK_MATCH_FLOOR = 0.62;
 
 /** A song search returns many peer copies; the list is a choice, not a dump. */
 const MAX_TRACK_CANDIDATES = 12;
+
+/** Every rung of the query ladder is a real search; four is the budget. */
+const MAX_QUERY_ATTEMPTS = 4;
 
 export interface SoulseekRequest {
 	username: string;
@@ -333,6 +389,22 @@ export class SoulseekSearchService {
 	 */
 	private readonly requests = new Map<string, { request: SoulseekRequest; at: number }>();
 
+	/** Starts inside the burst window, for the counter above. */
+	private readonly searchStamps: number[] = [];
+
+	/** Wait for both the interval and the burst budget, then record the start. */
+	private async pace(): Promise<void> {
+		const now = Date.now();
+		const recent = this.searchStamps.filter((stamp) => now - stamp < SEARCH_BURST_WINDOW_MS);
+		this.searchStamps.length = 0;
+		this.searchStamps.push(...recent);
+
+		const delay = burstDelayMs(this.searchStamps, now);
+		if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+		await this.gate.wait();
+		this.searchStamps.push(Date.now());
+	}
+
 	/** The enabled slskd client, if the user configured one. */
 	private async client(): Promise<SlskdClient | null> {
 		const resolved = await getDownloadClientManager().getClientForProtocol('soulseek');
@@ -390,9 +462,16 @@ export class SoulseekSearchService {
 			.all();
 		if (albumTracks.length === 0) return { candidates: [], requests: new Map() };
 
-		const ladder = profile ?? musicProfileService.resolveForAlbum(albumId);
-		const responses = await this.runSearch(client, `${row.artist} ${row.title}`);
-		const result = this.buildCandidates(albumId, row, albumTracks, responses, ladder);
+		const quality = profile ?? musicProfileService.resolveForAlbum(albumId);
+		const responses = await this.searchUntilUsable(
+			client,
+			queryVariants({ artist: row.artist, album: row.title }),
+			(candidateResponses) =>
+				groupResponses(candidateResponses).some(
+					(group) => matchAlbumFiles(group, albumTracks).matched === albumTracks.length
+				)
+		);
+		const result = this.buildCandidates(albumId, row, albumTracks, responses, quality);
 
 		this.cached.set(albumId, { at: Date.now(), result });
 		return result;
@@ -427,7 +506,7 @@ export class SoulseekSearchService {
 
 	/** One paced, bounded search; slskd owns the timeout, this owns the wait. */
 	private async runSearch(client: SlskdClient, text: string): Promise<SlskdSearchResponse[]> {
-		await this.gate.wait();
+		await this.pace();
 		const api = client.searchApi;
 		const started = await api.startSearch(text, { searchTimeout: SEARCH_TIMEOUT_MS });
 		const deadline = Date.now() + SEARCH_WAIT_MS;
@@ -451,6 +530,29 @@ export class SoulseekSearchService {
 			},
 			'[Soulseek] search completed'
 		);
+		return responses;
+	}
+
+	/**
+	 * Walk the query ladder until one query actually produces something usable.
+	 *
+	 * "Usable" is decided by the caller, because it differs: an album needs a
+	 * peer folder with every track, a song needs one matching file. Every rung
+	 * costs a real network search, so the ladder is bounded and stops early.
+	 */
+	private async searchUntilUsable(
+		client: SlskdClient,
+		variants: string[],
+		usable: (responses: SlskdSearchResponse[]) => boolean
+	): Promise<SlskdSearchResponse[]> {
+		let responses: SlskdSearchResponse[] = [];
+		for (const variant of variants.slice(0, MAX_QUERY_ATTEMPTS)) {
+			responses = await this.runSearch(client, variant);
+			if (usable(responses)) {
+				logger.info({ query: variant }, '[Soulseek] query answered');
+				return responses;
+			}
+		}
 		return responses;
 	}
 
@@ -537,15 +639,19 @@ export class SoulseekSearchService {
 			.get();
 		if (!row) return { candidates: [], requests: new Map() };
 
-		const ladder = profile ?? musicProfileService.resolveForAlbum(row.albumId);
-		const responses = await this.runSearch(client, `${row.artist} ${row.title}`);
+		const quality = profile ?? musicProfileService.resolveForAlbum(row.albumId);
+		const responses = await this.searchUntilUsable(
+			client,
+			queryVariants({ artist: row.artist, album: row.albumTitle, track: row.title }),
+			(candidateResponses) => rankTrackFiles(candidateResponses, row).length > 0
+		);
 
 		const candidates: MusicReleaseCandidate[] = [];
 		const requests = new Map<string, SoulseekRequest>();
 		for (const entry of rankTrackFiles(responses, row).slice(0, MAX_TRACK_CANDIDATES)) {
 			const title = candidateTitle(row.artist, row.title, [entry.file]);
 			const size = entry.file.size ?? 0;
-			const grade = gradeMusicRelease(ladder, { title, size, protocol: 'soulseek' });
+			const grade = gradeMusicRelease(quality, { title, size, protocol: 'soulseek' });
 			const guid = soulseekGuid(entry.username, entry.file.filename);
 
 			const request: SoulseekRequest = {

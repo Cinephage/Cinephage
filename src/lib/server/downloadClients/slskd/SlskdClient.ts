@@ -50,6 +50,37 @@ export function mapTransferState(batch: SlskdBatch): DownloadInfo['status'] {
 	return 'queued';
 }
 
+/**
+ * How long a peer may sit on a batch before it is a stall rather than a slow
+ * start. Soulseek queues are not ours to speed up, and a stranger's queue can
+ * hold a request for days; past this the row is reported as `stalled` so the
+ * monitor's existing stalled policy reaps it instead of waiting forever.
+ */
+const PEER_QUEUE_PATIENCE_MS = 15 * 60_000;
+
+/**
+ * True when every file is still in a peer's queue and nothing has moved in the
+ * patience window. Partial movement means the peer is working; a finished batch
+ * is not a stall whatever its age.
+ */
+export function isStalledInPeerQueue(batch: SlskdBatch, now: number = Date.now()): boolean {
+	if (batch.transfers.length === 0) return false;
+	const allQueued = batch.transfers.every((transfer) =>
+		transfer.state.toLowerCase().startsWith('queued')
+	);
+	if (!allQueued) return false;
+	if (batch.transfers.some((transfer) => (transfer.bytesTransferred ?? 0) > 0)) return false;
+
+	const since = batch.transfers
+		.map((transfer) => transfer.enqueuedAt ?? transfer.requestedAt ?? null)
+		.filter((value): value is string => Boolean(value))
+		.map((value) => new Date(value).getTime())
+		.filter((value) => Number.isFinite(value));
+	if (since.length === 0) return false;
+
+	return now - Math.min(...since) > PEER_QUEUE_PATIENCE_MS;
+}
+
 function totalSize(batch: SlskdBatch): number {
 	return batch.transfers.reduce((sum, transfer) => sum + (transfer.size ?? 0), 0);
 }
@@ -272,7 +303,8 @@ export class SlskdClient implements IDownloadClient {
 	private toDownloadInfo(batch: SlskdBatch): DownloadInfo {
 		const size = totalSize(batch);
 		const done = transferred(batch);
-		const status = mapTransferState(batch);
+		const stalled = isStalledInPeerQueue(batch);
+		const status = stalled ? 'stalled' : mapTransferState(batch);
 		const downloadPath = this.contentPathFor(batch);
 		const firstFailure = batch.transfers.find((transfer) =>
 			transfer.state.toLowerCase().startsWith('failed')
@@ -303,7 +335,9 @@ export class SlskdClient implements IDownloadClient {
 			// slskd never seeds, so a finished batch is always movable.
 			canMoveFiles: status === 'completed',
 			canBeRemoved: status === 'completed' || status === 'error',
-			errorMessage: firstFailure?.exception ?? undefined
+			errorMessage: stalled
+				? `Queued behind ${batch.username} with no movement for 15 minutes`
+				: (firstFailure?.exception ?? undefined)
 		};
 	}
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+	burstDelayMs,
 	candidateTitle,
 	groupResponses,
 	matchAlbumFiles,
+	queryVariants,
 	rankTrackFiles,
 	soulseekGuid,
 	trackNameFromFile
@@ -186,5 +188,63 @@ describe('rankTrackFiles', () => {
 			song
 		);
 		expect(ranked).toHaveLength(0);
+	});
+});
+
+describe('queryVariants', () => {
+	it('asks the honest query first and the album alone second', () => {
+		expect(queryVariants({ artist: 'Chris Webby', album: 'Optimus Rhyme' })).toEqual([
+			'Chris Webby Optimus Rhyme',
+			'Optimus Rhyme'
+		]);
+	});
+
+	it('drops punctuation the way Soulseek splits names', () => {
+		expect(queryVariants({ artist: "Sgt. Pepper's", album: 'Lonely Hearts Club' })).toEqual([
+			'Sgt Pepper s Lonely Hearts Club',
+			'Lonely Hearts Club'
+		]);
+	});
+
+	it('adds the song rungs for a track search and keeps the list deduplicated', () => {
+		const variants = queryVariants({
+			artist: 'Chris Webby',
+			album: 'Optimus Rhyme',
+			track: 'Best In The Burbs'
+		});
+		expect(variants).toEqual([
+			'Chris Webby Optimus Rhyme',
+			'Optimus Rhyme',
+			'Chris Webby Best In The Burbs',
+			'Optimus Rhyme Best In The Burbs'
+		]);
+		expect(new Set(variants).size).toBe(variants.length);
+	});
+});
+
+describe('burstDelayMs', () => {
+	const windowMs = 220_000;
+	const now = 1_000_000;
+
+	it('does not wait while the account is under its budget', () => {
+		expect(burstDelayMs([now - 1_000, now - 2_000], now, windowMs, 25)).toBe(0);
+		// 24 starts, budget 25: this one fits without waiting.
+		const twentyFour = Array.from({ length: 24 }, (_, index) => now - index * 1_000);
+		expect(burstDelayMs(twentyFour, now, windowMs, 25)).toBe(0);
+	});
+
+	it('waits until enough of the oldest searches leave the window', () => {
+		// Budget spent: the oldest (210 s old) has to expire first.
+		const atBudget = [now - 210_000, now - 205_000, now - 200_000];
+		expect(burstDelayMs(atBudget, now, 220_000, 3)).toBe(10_000);
+
+		// One over the budget: two have to expire, so it waits for the second.
+		const overBudget = [now - 210_000, now - 205_000, now - 200_000, now - 100_000];
+		expect(burstDelayMs(overBudget, now, 220_000, 3)).toBe(15_000);
+	});
+
+	it('ignores searches that already fell out of the window', () => {
+		const stamps = [now - windowMs - 5_000, now - 1_000];
+		expect(burstDelayMs(stamps, now, windowMs, 2)).toBe(0);
 	});
 });

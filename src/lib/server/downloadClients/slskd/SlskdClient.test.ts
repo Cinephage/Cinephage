@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SlskdClient, mapTransferState } from './SlskdClient';
+import { SlskdClient, isStalledInPeerQueue, mapTransferState } from './SlskdClient';
 import type { SlskdBatch, SlskdTransfer } from './api';
 
 const CONFIG = {
@@ -250,5 +250,96 @@ describe('SlskdClient downloads', () => {
 		await expect(
 			new SlskdClient({ ...CONFIG, downloadPathRemote: null }).getDefaultSavePath()
 		).rejects.toThrow(/remote downloads path/);
+	});
+});
+
+describe('isStalledInPeerQueue', () => {
+	const now = Date.parse('2026-12-11T22:00:00Z');
+	const aged = new Date(now - 2 * 60 * 60 * 1000).toISOString();
+	const fresh = new Date(now - 60_000).toISOString();
+
+	it('calls a peer queue that has not moved in the patience window a stall', () => {
+		expect(
+			isStalledInPeerQueue(
+				batch({
+					transfers: [
+						transfer({
+							state: 'Queued, Remotely',
+							enqueuedAt: aged,
+							bytesTransferred: 0,
+							percentComplete: 0
+						})
+					]
+				}),
+				now
+			)
+		).toBe(true);
+	});
+
+	it('does not call a fresh queue entry a stall', () => {
+		expect(
+			isStalledInPeerQueue(
+				batch({
+					transfers: [
+						transfer({
+							state: 'Queued, Remotely',
+							enqueuedAt: fresh,
+							bytesTransferred: 0,
+							percentComplete: 0
+						})
+					]
+				}),
+				now
+			)
+		).toBe(false);
+	});
+
+	it('is not a stall once bytes have moved', () => {
+		expect(
+			isStalledInPeerQueue(
+				batch({
+					transfers: [
+						transfer({ state: 'Queued, Remotely', enqueuedAt: aged, bytesTransferred: 10 })
+					]
+				}),
+				now
+			)
+		).toBe(false);
+	});
+
+	it('is never a stall for a finished or live transfer', () => {
+		expect(isStalledInPeerQueue(batch(), now)).toBe(false);
+		expect(
+			isStalledInPeerQueue(
+				batch({
+					transfers: [transfer({ state: 'InProgress', enqueuedAt: aged, percentComplete: 40 })]
+				}),
+				now
+			)
+		).toBe(false);
+	});
+});
+
+describe('SlskdClient stalled reporting', () => {
+	it('reports a dead peer queue as stalled, with the reason on the row', async () => {
+		const aged = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+		stubFetch(() =>
+			Response.json(
+				batch({
+					transfers: [
+						transfer({
+							state: 'Queued, Remotely',
+							enqueuedAt: aged,
+							bytesTransferred: 0,
+							percentComplete: 0
+						})
+					]
+				})
+			)
+		);
+
+		const download = await new SlskdClient(CONFIG).getDownload('batch-1');
+		expect(download?.status).toBe('stalled');
+		expect(download?.errorMessage).toContain('no movement');
 	});
 });
