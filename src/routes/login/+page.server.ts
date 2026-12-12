@@ -8,7 +8,7 @@ import { isPasswordResetAvailable } from '#lib/server/auth/password-reset.js';
 export async function load({ url }) {
 	let plexSignIn = false;
 	let jellyfinSignIn = false;
-  let embySignIn = false;
+	let embySignIn = false;
 	let passwordResetAvailable = false;
 	let oidc: Awaited<ReturnType<typeof getOidcLoginOptions>> = null;
 	try {
