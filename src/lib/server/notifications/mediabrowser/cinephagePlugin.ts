@@ -17,8 +17,10 @@ import {
 	pickCompatibleVersion,
 	readPluginBuild,
 	readPluginPackage,
+	type CinephagePluginBuild,
 	type CinephagePluginVersion
 } from '#lib/server/jellyfinPlugin/manifest.js';
+import { ensureRemotePluginBuild } from '#lib/server/jellyfinPlugin/remoteBuild.js';
 
 const REPOSITORY_NAME = 'Cinephage';
 
@@ -79,12 +81,29 @@ function pluginInstallError(error: unknown, repositoryUrl: string): CinephagePlu
 	return new CinephagePluginError(message, 502);
 }
 
+/**
+ * Looks for a build compatible with the given server version, downloading
+ * the latest published plugin build (see remoteBuild.ts) once if nothing
+ * local covers it yet. Shared by the status check and the install call, so
+ * either one can transparently fetch the build the first time it is needed.
+ */
+async function resolveCompatibleBuild(serverVersion: string | null): Promise<{
+	build: CinephagePluginBuild | null;
+	latest: CinephagePluginVersion | null;
+}> {
+	let build = await readPluginBuild();
+	let latest = build ? pickCompatibleVersion(build.pkg.versions, serverVersion) : null;
+	if (!latest && (await ensureRemotePluginBuild())) {
+		build = await readPluginBuild();
+		latest = build ? pickCompatibleVersion(build.pkg.versions, serverVersion) : null;
+	}
+	return { build, latest };
+}
+
 async function latestForServer(
 	serverVersion: string | null
 ): Promise<CinephagePluginVersion | null> {
-	const build = await readPluginBuild();
-	if (!build) return null;
-	return pickCompatibleVersion(build.pkg.versions, serverVersion);
+	return (await resolveCompatibleBuild(serverVersion)).latest;
 }
 
 function toStatus(
@@ -124,7 +143,9 @@ export async function installCinephagePlugin(
 	repositoryUrl: string,
 	serverVersion?: string | null
 ): Promise<CinephagePluginStatus> {
-	const build = await readPluginBuild();
+	const version = serverVersion ?? (await client.getSystemInfo()).version;
+	const { build, latest } = await resolveCompatibleBuild(version);
+
 	if (!build) {
 		throw new CinephagePluginError(
 			'This Cinephage build does not include the Jellyfin plugin package.',
@@ -132,8 +153,6 @@ export async function installCinephagePlugin(
 		);
 	}
 
-	const version = serverVersion ?? (await client.getSystemInfo()).version;
-	const latest = pickCompatibleVersion(build.pkg.versions, version);
 	if (!latest || !build.files.has(latest.file)) {
 		throw new CinephagePluginError(
 			`The bundled Cinephage plugin does not support Jellyfin ${version}.`,
