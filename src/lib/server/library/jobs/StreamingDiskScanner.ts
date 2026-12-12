@@ -10,6 +10,7 @@ import {
 	recognizeStructure,
 	type CompiledPatterns
 } from '#lib/server/library/patterns/PatternRecognitionService.js';
+import type { KindId } from '#lib/media-kinds/registry.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
@@ -86,7 +87,7 @@ export interface ScannerOptions {
 	 * Terrance and Phillip Movie Trailer"), so the file-name rule applies to movie
 	 * libraries only.
 	 */
-	mediaType: 'movie' | 'tv' | 'music';
+	mediaType: KindId;
 	/**
 	 * Full file paths already tracked by the library or recorded as recent
 	 * rename targets. Ancestor directories of these paths must be traversed

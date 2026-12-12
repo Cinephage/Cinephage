@@ -45,6 +45,7 @@ import {
 	type SpecialEpisodeTitleMatch
 } from './episode-title-matcher.js';
 import { StreamingDiskScanner } from './jobs/StreamingDiskScanner.js';
+import { isKindId } from '#lib/media-kinds/registry.js';
 import { libraryOperationLock } from './library-operation-lock.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
@@ -271,6 +272,13 @@ export class DiskScanService extends EventEmitter {
 				return await this.scanMusicFolder(rootFolder, scanRecord.id, progress, startTime);
 			}
 
+			// The column is plain text; the scanner's contract is a library kind. Validate
+			// here so a corrupt row fails the scan loudly instead of scanning as a movie.
+			const mediaType = rootFolder.mediaType;
+			if (!isKindId(mediaType)) {
+				throw new Error(`Root folder ${rootFolderId} has an unknown media type: ${mediaType}`);
+			}
+
 			const customPatterns = rootFolder.skipFolderPatterns
 				? (JSON.parse(rootFolder.skipFolderPatterns) as string[])
 				: [];
@@ -290,7 +298,7 @@ export class DiskScanService extends EventEmitter {
 				batchSize: 500,
 				customExcludedFolders: customPatterns,
 				blockedExtensions,
-				mediaType: rootFolder.mediaType,
+				mediaType,
 				alwaysScanPaths: [
 					...[...existingFiles.values()]
 						.filter((file) => file.source === 'tracked')
