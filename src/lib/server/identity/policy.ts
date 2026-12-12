@@ -14,7 +14,7 @@ import { getSystemSettingsService } from '#lib/server/settings/SystemSettingsSer
 import { getOidcPublicConfig, isOidcUsable } from '#lib/server/auth/oidc-config.js';
 
 export interface SignInProviderPolicy {
-	id: 'plex' | 'oidc' | 'jellyfin';
+	id: 'plex' | 'oidc' | 'jellyfin' | 'emby';
 	label: string;
 	/** The provider can be offered on /login at all. */
 	available: boolean;
@@ -38,8 +38,11 @@ export async function getSignInPolicy(): Promise<SignInPolicy> {
 	]);
 
 	const plexServers = servers.filter((server) => server.enabled && server.serverType === 'plex');
-	const jellyfinServers = servers.filter(
-		(server) => server.enabled && server.serverType === 'jellyfin'
+	const jellyfinSignInServers = servers.filter(
+		(server) => server.enabled && server.serverType === 'jellyfin' && server.jellyfinSignIn
+	);
+	const embySignInServers = servers.filter(
+		(server) => server.enabled && server.serverType === 'emby' && server.embySignIn
 	);
 
 	const providers: SignInProviderPolicy[] = [];
@@ -60,13 +63,23 @@ export async function getSignInPolicy(): Promise<SignInPolicy> {
 			allowNewUsers: oidc.newUserSignIn
 		});
 	}
-	// Availability is the presence of a server; whether Quick Connect is
-	// switched on there is only known by asking it, which the begin endpoint
-	// does. Checking here would put a network call on the login page.
-	if (jellyfinServers.length > 0) {
+	// Availability is "sign-in opted in on at least one server"; whether Quick
+	// Connect itself is switched on there is only known by asking it, which
+	// the begin endpoint does. Checking here would put a network call on the
+	// login page.
+	if (jellyfinSignInServers.length > 0) {
 		providers.push({
 			id: 'jellyfin',
 			label: 'Jellyfin',
+			available: true,
+			allowNewUsers: false
+		});
+	}
+	// Emby has no Quick Connect, so sign-in is a password form instead.
+	if (embySignInServers.length > 0) {
+		providers.push({
+			id: 'emby',
+			label: 'Emby',
 			available: true,
 			allowNewUsers: false
 		});

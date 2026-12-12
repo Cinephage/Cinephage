@@ -267,8 +267,9 @@ import {
  *   track out as a sidecar before searching providers (both off by default).
  * Version 209: language_settings.max_download_attempts - how many subtitle
  *   candidates one requirement may try after a download fails (default 3).
+ * Version 210: opt-in media_browser_servers.jellyfin_sign_in, .emby_sign_in; one explicit opt-in per provider.
  */
-export const CURRENT_SCHEMA_VERSION = 209;
+export const CURRENT_SCHEMA_VERSION = 210;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1399,7 +1400,9 @@ const TABLE_DEFINITIONS: string[] = [
 		"test_error" text,
 		"created_at" text,
 		"updated_at" text,
-		"plex_sign_in" integer NOT NULL DEFAULT 0
+		"plex_sign_in" integer NOT NULL DEFAULT 0,
+		"jellyfin_sign_in" integer NOT NULL DEFAULT 0,
+		"emby_sign_in" integer NOT NULL DEFAULT 0
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "user_media_server_links" (

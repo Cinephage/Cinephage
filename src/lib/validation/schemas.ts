@@ -1347,6 +1347,8 @@ export const mediaBrowserServerCreateSchema = z.object({
 	onRename: z.boolean().default(true),
 	onDelete: z.boolean().default(true),
 	plexSignIn: z.boolean().default(false),
+	jellyfinSignIn: z.boolean().default(false),
+	embySignIn: z.boolean().default(false),
 	pathMappings: z.array(mediaBrowserPathMappingSchema).default([])
 });
 
