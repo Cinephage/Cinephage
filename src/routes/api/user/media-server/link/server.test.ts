@@ -54,6 +54,7 @@ const serviceMock = vi.hoisted(() => ({
 	getLinks: vi.fn(async () => [] as unknown[]),
 	getLinkableServers: vi.fn(async () => []),
 	hasPlexSignInServer: vi.fn(async () => false),
+	getPasswordLinkableServers: vi.fn(async () => []),
 	initiatePairing: vi.fn(),
 	checkPairing: vi.fn(),
 	unlink: vi.fn(async () => true),
@@ -86,6 +87,7 @@ beforeEach(() => {
 	testDb.db.delete(user).run();
 	serviceMock.getLinks.mockReset().mockResolvedValue([]);
 	serviceMock.getLinkableServers.mockReset().mockResolvedValue([]);
+	serviceMock.getPasswordLinkableServers.mockReset().mockResolvedValue([]);
 	serviceMock.unlink.mockReset().mockResolvedValue(true);
 });
 

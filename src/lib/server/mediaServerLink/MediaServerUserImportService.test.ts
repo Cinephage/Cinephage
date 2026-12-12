@@ -199,10 +199,12 @@ describe('mediaServerUserImportService - previewImport', () => {
 		expect(byId.get('jf-clean')?.suggestedEmail).toBe('cleanuser@main-jellyfin.users.local');
 	});
 
-	it('returns no-server for unknown or non-jellyfin servers', async () => {
+	it('returns no-server for unknown servers', async () => {
 		const unknown = await mediaServerUserImportService.previewImport(randomUUID(), viewerUserId);
 		expect(unknown.outcome).toBe('no-server');
+	});
 
+	it('imports from an Emby server too, since it shares the /Users shape', async () => {
 		const embyId = randomUUID();
 		testDb.db
 			.insert(mediaBrowserServers)
@@ -215,8 +217,14 @@ describe('mediaServerUserImportService - previewImport', () => {
 				enabled: true
 			})
 			.run();
-		const emby = await mediaServerUserImportService.previewImport(embyId, viewerUserId);
-		expect(emby.outcome).toBe('no-server');
+
+		mockRoster([{ Id: 'emby-clean', Name: 'EmbyUser' }]);
+
+		const preview = await mediaServerUserImportService.previewImport(embyId, viewerUserId);
+		expect(preview.outcome).toBe('ok');
+		if (preview.outcome !== 'ok') return;
+		expect(preview.users).toHaveLength(1);
+		expect(preview.users[0]).toMatchObject({ id: 'emby-clean', status: 'importable' });
 	});
 
 	it('returns server-error when the roster fetch fails', async () => {

@@ -48,6 +48,8 @@
 		onRename: boolean;
 		onDelete: boolean;
 		plexSignIn: boolean;
+		jellyfinSignIn: boolean;
+		embySignIn: boolean;
 		pathMappings: MediaBrowserPathMapping[];
 	}
 

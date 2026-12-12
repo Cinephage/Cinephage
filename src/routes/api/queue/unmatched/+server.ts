@@ -39,7 +39,7 @@ const DOWNLOAD_STATUSES = new Set<DownloadInfo['status']>([
 	'queued'
 ]);
 
-const PROTOCOLS = new Set<DownloadClientProtocol>(['torrent', 'usenet', 'debrid']);
+const PROTOCOLS = new Set<DownloadClientProtocol>(['torrent', 'usenet', 'debrid', 'soulseek']);
 
 function toOptionalInt(value: string | null): number | undefined {
 	if (value === null || value.trim() === '') return undefined;
