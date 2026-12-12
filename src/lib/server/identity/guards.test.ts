@@ -39,8 +39,9 @@ afterAll(() => {
 const now = new Date().toISOString();
 const PLEX_ID = 'plex-server';
 const JELLYFIN_ID = 'jellyfin-server';
+const EMBY_ID = 'emby-server';
 
-function seedServer(id: string, serverType: 'plex' | 'jellyfin', plexSignIn: boolean) {
+function seedServer(id: string, serverType: 'plex' | 'jellyfin' | 'emby', plexSignIn: boolean) {
 	db.insert(mediaBrowserServers)
 		.values({
 			id,
@@ -89,6 +90,7 @@ function seedLink(userId: string, serverId: string, serverUserId: string) {
 
 seedServer(PLEX_ID, 'plex', true);
 seedServer(JELLYFIN_ID, 'jellyfin', false);
+seedServer(EMBY_ID, 'emby', false);
 
 // Password admin: the break-glass account.
 seedUser('u-root', 'root', 'admin');
@@ -101,6 +103,10 @@ seedLink('u-plex', PLEX_ID, 'plex-user-1');
 // Jellyfin-only viewer.
 seedUser('u-jf', 'jfonly', 'user');
 seedLink('u-jf', JELLYFIN_ID, 'jf-user-1');
+
+// Emby-only viewer (no Quick Connect, so sign-in is password-based)
+seedUser('u-emby', 'embyonly', 'user');
+seedLink('u-emby', EMBY_ID, 'emby-user-1');
 
 // SSO-only admin: no credential row, an OIDC identity.
 seedUser('u-sso', 'ssoroot', 'admin');
@@ -142,6 +148,16 @@ describe('wouldLockOut', () => {
 			serverId: JELLYFIN_ID
 		});
 		expect(risks.map((risk) => risk.userId)).toEqual(['u-jf']);
+	});
+
+	it('flags an Emby-only account whose only link is being removed', async () => {
+		const risks = await wouldLockOut({
+			kind: 'unlink',
+			userId: 'u-emby',
+			providerId: 'emby',
+			serverId: EMBY_ID
+		});
+		expect(risks.map((risk) => risk.userId)).toEqual(['u-emby']);
 	});
 
 	it('scopes a server switch to that server', async () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vitest';
 import * as fs from 'node:fs';
+import { access } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {
@@ -18,6 +19,8 @@ import {
 } from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
+
+vi.mock('node:fs/promises', { spy: true });
 
 vi.mock('#lib/server/db/index.js', () => ({
 	get db() {
@@ -165,7 +168,7 @@ describe('BrokenPathsRule', () => {
 		expect(detailItems[0].itemType).toBe('movie');
 	});
 
-	it('returns zero findings when all movie paths exist', async () => {
+	it('keeps the event loop responsive while checking an existing movie path', async () => {
 		const tmpDir = makeTmpDir();
 		const tmpFile = path.join(tmpDir, 'good.mkv');
 		fs.writeFileSync(tmpFile, 'test');
@@ -198,11 +201,20 @@ describe('BrokenPathsRule', () => {
 			})
 		);
 
-		const findings = await rule.evaluate({
+		const probe = Promise.withResolvers<void>();
+		vi.mocked(access).mockReturnValueOnce(probe.promise);
+		const evaluation = rule.evaluate({
 			db: testDb.db as RuleContext['db'],
 			now: '2026-07-01T00:00:00.000Z'
 		});
-		expect(findings).toHaveLength(0);
+		try {
+			const nextTurn = new Promise((resolve) => setImmediate(() => resolve('pending')));
+			await expect(Promise.race([evaluation, nextTurn])).resolves.toBe('pending');
+			expect(access).toHaveBeenCalledWith(tmpFile);
+		} finally {
+			probe.resolve();
+		}
+		await expect(evaluation).resolves.toEqual([]);
 	});
 
 	it('flags episode-backed items with broken paths', async () => {

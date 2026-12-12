@@ -527,14 +527,18 @@
 
 <SettingsPage title={m.nav_indexers()} subtitle={m.settings_integrations_indexers_subtitle()}>
 	{#snippet actions()}
-		<button class="btn gap-2 btn-outline btn-sm" onclick={() => (jackettImportOpen = true)}>
-			<Download class="h-4 w-4" />
-			{data.jackettConnection ? 'Jackett' : 'Connect Jackett'}
-		</button>
-		<button class="btn gap-2 btn-outline btn-sm" onclick={() => (prowlarrImportOpen = true)}>
-			<Download class="h-4 w-4" />
-			{data.prowlarrConnection ? 'Prowlarr' : 'Connect Prowlarr'}
-		</button>
+		{#if data.jackettConnection}
+			<button class="btn gap-2 btn-outline btn-sm" onclick={() => (jackettImportOpen = true)}>
+				<Download class="h-4 w-4" />
+				Jackett
+			</button>
+		{/if}
+		{#if data.prowlarrConnection}
+			<button class="btn gap-2 btn-outline btn-sm" onclick={() => (prowlarrImportOpen = true)}>
+				<Download class="h-4 w-4" />
+				Prowlarr
+			</button>
+		{/if}
 		<button class="btn gap-2 btn-primary btn-sm" onclick={openAddModal}>
 			<Plus class="h-4 w-4" />
 			{m.settings_integrations_indexers_addButton()}
@@ -612,6 +616,14 @@
 	onSave={handleSave}
 	onDelete={handleDelete}
 	onTest={handleModalTest}
+	onConnectJackett={() => {
+		closeModal();
+		jackettImportOpen = true;
+	}}
+	onConnectProwlarr={() => {
+		closeModal();
+		prowlarrImportOpen = true;
+	}}
 />
 
 <!-- Delete Confirmation Modal -->

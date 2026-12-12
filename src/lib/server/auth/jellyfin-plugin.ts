@@ -51,7 +51,8 @@ const logger = createChildLogger({ module: 'JellyfinSignIn', logDomain: 'auth' }
 async function identityServer() {
 	const manager = getMediaBrowserManager();
 	const server = (await manager.getServers()).find(
-		(candidate) => candidate.enabled && candidate.serverType === 'jellyfin'
+		(candidate) =>
+			candidate.enabled && candidate.serverType === 'jellyfin' && candidate.jellyfinSignIn
 	);
 	return server ? manager.getServerRecord(server.id) : null;
 }

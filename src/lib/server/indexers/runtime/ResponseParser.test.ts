@@ -173,3 +173,122 @@ describe('ResponseParser - tracker-declared seeding requirement', () => {
 		expect(result.releases[0].torrent?.minimumSeedTime).toBe(2880);
 	});
 });
+
+function createSequentialResultParser(): ResponseParser {
+	const definition = {
+		id: 'test-sequential-json-indexer',
+		name: 'Test Sequential JSON Indexer',
+		type: 'private',
+		protocol: 'torrent',
+		links: ['https://example.test'],
+		caps: {},
+		search: {
+			paths: [{ path: '/api', method: 'get', inputs: {} }],
+			response: { type: 'json' },
+			rows: { selector: 'torrentList' },
+			fields: {
+				title_test: {
+					selector: 'name',
+					optional: true,
+					filters: [{ name: 're_replace', args: ['(?i)^\\[REQ(UEST(ED)?)?\\]\\s*', ''] }]
+				},
+				title: {
+					text: '{{ if .Result.title_test }}{{ .Result.title_test }}{{ else }}Indexer did not provide a title{{ end }}'
+				},
+				_id: { selector: 'fid' },
+				_filename: { selector: 'filename' },
+				details: { text: '/torrent/{{ .Result._id }}' },
+				download: { text: '/download/{{ .Result._id }}/{{ .Result._filename }}' }
+			}
+		}
+	} as unknown as YamlDefinition;
+
+	const templateEngine = createTemplateEngine();
+	const filterEngine = createFilterEngine(templateEngine);
+	const selectorEngine = createSelectorEngine(templateEngine, filterEngine);
+
+	return new ResponseParser(definition, templateEngine, filterEngine, selectorEngine);
+}
+
+describe('ResponseParser - sequential .Result field expansion', () => {
+	it('lets a later JSON field reference an earlier extracted field', () => {
+		const parser = createSequentialResultParser();
+
+		const result = parser.parse(
+			JSON.stringify({
+				torrentList: [
+					{
+						fid: 777777,
+						name: '[REQ] Some.Show.S01E01.720p.HDTV.x264-GROUP',
+						filename: 'torrent-file-name'
+					}
+				]
+			}),
+			undefined,
+			context
+		);
+
+		expect(result.releases).toHaveLength(1);
+		const release = result.releases[0];
+		expect(release.title).toBe('Some.Show.S01E01.720p.HDTV.x264-GROUP');
+		expect(release.commentsUrl).toBe('https://example.test/torrent/777777');
+		expect(release.downloadUrl).toBe('https://example.test/download/777777/torrent-file-name');
+	});
+
+	it('keeps the fallback title intact when the optional field is missing', () => {
+		const parser = createSequentialResultParser();
+
+		const result = parser.parse(
+			JSON.stringify({ torrentList: [{ fid: 1, filename: 'f', name: '' }] }),
+			undefined,
+			context
+		);
+
+		expect(result.releases[0].title).toBe('Indexer did not provide a title');
+		expect(result.releases[0].commentsUrl).toBe('https://example.test/torrent/1');
+	});
+});
+
+function createSequentialResultHtmlParser(): ResponseParser {
+	const definition = {
+		id: 'test-sequential-html-indexer',
+		name: 'Test Sequential HTML Indexer',
+		type: 'private',
+		protocol: 'torrent',
+		links: ['https://example.test'],
+		caps: {},
+		search: {
+			paths: [{ path: '/list', method: 'get', inputs: {} }],
+			response: { type: 'html' },
+			rows: { selector: 'item' },
+			fields: {
+				title: { selector: 'h1' },
+				download: { text: 'https://example.test/dl/{{ .Result.title }}.torrent' }
+			}
+		}
+	} as unknown as YamlDefinition;
+
+	const templateEngine = createTemplateEngine();
+	const filterEngine = createFilterEngine(templateEngine);
+	const selectorEngine = createSelectorEngine(templateEngine, filterEngine);
+
+	return new ResponseParser(definition, templateEngine, filterEngine, selectorEngine);
+}
+
+describe('ResponseParser - sequential .Result on HTML rows', () => {
+	it('exposes the extracted HTML title to the fields after it', () => {
+		const parser = createSequentialResultHtmlParser();
+
+		const result = parser.parse(
+			'<rss><item><h1>Some.Release.1080p</h1></item></rss>',
+			undefined,
+			context
+		);
+
+		expect(result.releases).toHaveLength(1);
+		expect(result.releases[0].title).toBe('Some.Release.1080p');
+		expect(result.releases[0].downloadUrl).toBe(
+			'https://example.test/dl/Some.Release.1080p.torrent'
+		);
+	});
+});

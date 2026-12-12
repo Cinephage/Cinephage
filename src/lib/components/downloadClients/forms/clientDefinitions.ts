@@ -77,6 +77,17 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 		supportsPriority: true,
 		supportsSeedingLimits: false
 	},
+	// Soulseek
+	{
+		id: 'slskd',
+		name: 'slskd',
+		description: 'Soulseek client - peer-to-peer music, one peer at a time',
+		defaultPort: 5030,
+		protocol: 'soulseek',
+		supportsCategories: false,
+		supportsPriority: false,
+		supportsSeedingLimits: false
+	},
 	// Direct NNTP
 	{
 		id: 'nntp',
