@@ -41,6 +41,7 @@ function provisioningSource(providerId: string): ProvisioningSource {
 	// new provider can never mint an admin by claiming one.
 	if (providerId === 'oidc') return 'oidc';
 	if (providerId === 'jellyfin') return 'jellyfin';
+	if (providerId === 'emby') return 'emby';
 	return 'plex';
 }
 

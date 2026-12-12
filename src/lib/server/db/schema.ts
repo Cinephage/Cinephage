@@ -3484,6 +3484,10 @@ export const mediaBrowserServers = sqliteTable('media_browser_servers', {
 	pathMappings: text('path_mappings', { mode: 'json' }).$type<MediaBrowserPathMapping[]>(),
 	/** Plex only: allow "Sign in with Plex" for accounts this server is shared with. */
 	plexSignIn: integer('plex_sign_in', { mode: 'boolean' }).notNull().default(false),
+	/** Jellyfin only: expose "Sign in with Jellyfin" (Quick Connect) on /login. */
+	jellyfinSignIn: integer('jellyfin_sign_in', { mode: 'boolean' }).notNull().default(false),
+	/** Emby only: expose "Sign in with Emby" (username/password) on /login. */
+	embySignIn: integer('emby_sign_in', { mode: 'boolean' }).notNull().default(false),
 	serverName: text('server_name'),
 	serverVersion: text('server_version'),
 	serverId: text('server_id'),

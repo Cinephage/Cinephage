@@ -23,6 +23,10 @@ export interface MediaBrowserServerInput {
 	onDelete?: boolean;
 	/** Plex only: allow "Sign in with Plex" through this server. */
 	plexSignIn?: boolean;
+	/** Jellyfin only: allow "Sign in with Jellyfin" (Quick Connect) through this server. */
+	jellyfinSignIn?: boolean;
+	/** Emby only: allow "Sign in with Emby" (username/password) through this server. */
+	embySignIn?: boolean;
 	pathMappings?: MediaBrowserPathMapping[];
 }
 
@@ -66,6 +70,8 @@ export interface MediaBrowserServerPublic {
 	onRename: boolean | null;
 	onDelete: boolean | null;
 	plexSignIn: boolean;
+	jellyfinSignIn: boolean;
+	embySignIn: boolean;
 	pathMappings: MediaBrowserPathMapping[] | null;
 	serverName: string | null;
 	serverVersion: string | null;

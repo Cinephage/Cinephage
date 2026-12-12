@@ -201,6 +201,12 @@ export class RootFolderService {
 			);
 		});
 
+		// The first root folder of a media type/subtype has no default to have
+		// unset, so it needs the same auto-promotion updateFolder/deleteFolder
+		// already apply - otherwise it would sit without a default until the
+		// periodic library-reconcile task happens to heal it.
+		await this.promoteDefaultIfMissing(input.mediaType, mediaSubType);
+
 		await this.syncSystemLibraries();
 
 		const created = await this.getFolder(id);

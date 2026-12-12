@@ -31,6 +31,10 @@
 	} | null>(null);
 	let jellyfinLoading = $state(false);
 	let jellyfinPolling = $state(false);
+	let embyFormOpen = $state(false);
+	let embyUsername = $state('');
+	let embyPassword = $state('');
+	let embyLoading = $state(false);
 
 	const oidcHref = $derived(
 		withBase(`${AUTH_BASE_PATH}/oidc/authorize?rememberMe=${rememberMe ? '1' : '0'}`)
@@ -41,7 +45,10 @@
 	 * arrives from the SSO callback; the Plex flow carries the same codes as
 	 * `error.code` in a JSON body.
 	 */
-	function signInErrorMessage(code: string | null, provider: 'oidc' | 'plex' | 'jellyfin'): string {
+	function signInErrorMessage(
+		code: string | null,
+		provider: 'oidc' | 'plex' | 'jellyfin' | 'emby'
+	): string {
 		if (!code) return '';
 		const messages: Record<string, () => string> =
 			provider === 'oidc'
@@ -61,17 +68,25 @@
 							IDENTITY_ACCOUNT_UNAVAILABLE: m.login_plexAccountUnavailable,
 							IDENTITY_AMBIGUOUS: m.login_plexAmbiguous
 						}
-					: {
-							IDENTITY_NO_ACCESS: m.login_jellyfinNoAccess,
-							IDENTITY_NOT_LINKED: m.login_jellyfinNotLinked,
-							IDENTITY_ACCOUNT_UNAVAILABLE: m.login_jellyfinNotLinked
-						};
+					: provider === 'jellyfin'
+						? {
+								IDENTITY_NO_ACCESS: m.login_jellyfinNoAccess,
+								IDENTITY_NOT_LINKED: m.login_jellyfinNotLinked,
+								IDENTITY_ACCOUNT_UNAVAILABLE: m.login_jellyfinNotLinked
+							}
+						: {
+								IDENTITY_NO_ACCESS: m.login_embyIncorrectCredentials,
+								IDENTITY_NOT_LINKED: m.login_embyNotLinked,
+								IDENTITY_ACCOUNT_UNAVAILABLE: m.login_embyNotLinked
+							};
 		const fallback =
 			provider === 'oidc'
 				? m.login_oidcFailed
 				: provider === 'plex'
 					? m.login_plexFailed
-					: m.login_jellyfinFailed;
+					: provider === 'jellyfin'
+						? m.login_jellyfinFailed
+						: m.login_embyFailed;
 		return (messages[code] ?? fallback)();
 	}
 
@@ -197,6 +212,26 @@
 		jellyfin = null;
 	}
 
+	/** Emby has no Quick Connect, so sign-in verifies credentials directly. */
+	async function handleEmbySignIn() {
+		error = '';
+		embyLoading = true;
+		try {
+			const result = await authPost<{ status: 'signed-in' }>('/emby/sign-in', {
+				username: embyUsername,
+				password: embyPassword,
+				rememberMe
+			});
+			if (result.status === 'signed-in') {
+				await goto(resolvePath('/'), { refreshAll: true });
+			}
+		} catch (e) {
+			error = signInErrorMessage((e as { code?: string }).code ?? null, 'emby');
+		} finally {
+			embyLoading = false;
+		}
+	}
+
 	async function handleSubmit() {
 		error = '';
 		isLoading = true;
@@ -247,6 +282,13 @@
 				<h1 class="text-3xl font-bold">{m.login_welcomeBack()}</h1>
 				<p class="text-base-content/70">{m.login_subtitle()}</p>
 			</div>
+
+			{#if data.passwordWasReset && !error}
+				<div class="mb-4 alert alert-success">
+					<KeyRound class="h-5 w-5" />
+					<span>{m.passwordReset_successMessage()}</span>
+				</div>
+			{/if}
 
 			{#if error}
 				<div class="mb-4 alert alert-error">
@@ -312,6 +354,13 @@
 								{/if}
 							</button>
 						</div>
+						{#if data.passwordResetAvailable}
+							<div class="mt-1 text-right">
+								<a href={withBase('/login/forgot')} class="link text-sm link-primary link-hover">
+									{m.passwordReset_forgotLink()}
+								</a>
+							</div>
+						{/if}
 					</div>
 
 					<!-- Remember Me -->
@@ -337,7 +386,7 @@
 				</form>
 			{/if}
 
-			{#if data.showPasswordForm && (data.plexSignIn || data.oidc || data.jellyfinSignIn)}
+			{#if data.showPasswordForm && (data.plexSignIn || data.oidc || data.jellyfinSignIn || data.embySignIn)}
 				<div class="divider text-xs text-base-content/50">{m.login_or()}</div>
 			{/if}
 
@@ -384,6 +433,57 @@
 						{m.login_jellyfinSignIn()}
 					{/if}
 				</button>
+			{/if}
+
+			{#if data.embySignIn}
+				<button
+					type="button"
+					class="btn w-full btn-outline {data.jellyfinSignIn ? 'mt-2' : ''}"
+					disabled={isLoading || embyLoading}
+					onclick={() => (embyFormOpen = !embyFormOpen)}
+				>
+					<KeyRound class="h-4 w-4" />
+					{m.login_embySignIn()}
+				</button>
+			{/if}
+
+			{#if embyFormOpen}
+				<form
+					class="mt-2 space-y-2 rounded-box border border-base-content/10 p-3"
+					onsubmit={(e) => {
+						e.preventDefault();
+						handleEmbySignIn();
+					}}
+				>
+					<input
+						type="text"
+						class="input-bordered input w-full input-sm"
+						placeholder={m.login_embyUsernamePlaceholder()}
+						bind:value={embyUsername}
+						autocomplete="username"
+						required
+					/>
+					<input
+						type="password"
+						class="input-bordered input w-full input-sm"
+						placeholder={m.login_embyPasswordPlaceholder()}
+						bind:value={embyPassword}
+						autocomplete="current-password"
+						required
+					/>
+					<button
+						type="submit"
+						class="btn w-full btn-primary btn-sm"
+						disabled={embyLoading || !embyUsername || !embyPassword}
+					>
+						{#if embyLoading}
+							<span class="loading loading-spinner">&#8203;</span>
+							{m.action_signingIn()}
+						{:else}
+							{m.login_embySignIn()}
+						{/if}
+					</button>
+				</form>
 			{/if}
 
 			{#if jellyfin}

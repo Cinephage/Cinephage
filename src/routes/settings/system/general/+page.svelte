@@ -16,6 +16,7 @@
 		updateExternalUrl,
 		updateArrCompatEnabled
 	} from '#lib/api/settings.js';
+	import MailServerSection from './MailServerSection.svelte';
 
 	let { data }: { data: LayoutData } = $props();
 
@@ -488,6 +489,12 @@
 			</div>
 		</div>
 	</SettingsSection>
+
+	<MailServerSection
+		mailServer={data.mailServer}
+		resetLinkReady={data.resetLinkReady}
+		adminEmail={data.adminEmail}
+	/>
 
 	<!-- Radarr/Sonarr Compatibility Section -->
 	<SettingsSection

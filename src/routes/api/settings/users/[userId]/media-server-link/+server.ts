@@ -31,7 +31,7 @@ export const GET: RequestHandler = async (event) => {
 	const serverId = event.url.searchParams.get('serverId');
 
 	const links = await mediaServerLinkService.getLinks(userId);
-	const servers = await mediaServerLinkService.getLinkableServers();
+	const servers = await mediaServerLinkService.getAdminLinkableServers();
 
 	let users = null;
 	if (serverId) {

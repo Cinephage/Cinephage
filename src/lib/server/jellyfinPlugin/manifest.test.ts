@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	CINEPHAGE_PLUGIN_GUID,
 	compareVersions,
 	isSafePackageFileName,
 	pickCompatibleVersion,
+	readPluginBuild,
 	toJellyfinManifest,
 	type CinephagePluginPackage,
 	type CinephagePluginVersion
@@ -66,6 +70,47 @@ describe('toJellyfinManifest', () => {
 			'http://192.168.1.10:3000/api/jellyfin-plugin/packages/cinephage-jellyfin-0.1.0.0.zip'
 		);
 		expect(manifest.versions[0]).not.toHaveProperty('file');
+	});
+});
+
+describe('readPluginBuild', () => {
+	let dataDir: string;
+	const originalDataDir = process.env.DATA_DIR;
+
+	beforeEach(async () => {
+		dataDir = await mkdtemp(join(tmpdir(), 'cinephage-plugin-manifest-'));
+		process.env.DATA_DIR = dataDir;
+	});
+
+	afterEach(async () => {
+		process.env.DATA_DIR = originalDataDir;
+		await rm(dataDir, { recursive: true, force: true });
+	});
+
+	it('includes a build found only in the lazily-downloaded directory', async () => {
+		const abiDir = join(dataDir, 'jellyfin-plugin', 'dist', '12.4.0.0');
+		await mkdir(abiDir, { recursive: true });
+		const file = 'cinephage-jellyfin-0.2.1.0.zip';
+		await writeFile(
+			join(abiDir, 'manifest.json'),
+			JSON.stringify([
+				{
+					guid: CINEPHAGE_PLUGIN_GUID,
+					name: 'Cinephage',
+					description: 'd',
+					overview: 'o',
+					owner: 'Cinephage',
+					category: 'General',
+					versions: [version({ version: '0.2.1.0', file })]
+				}
+			])
+		);
+		await writeFile(join(abiDir, file), Buffer.from('zip'));
+
+		const build = await readPluginBuild();
+
+		expect(build?.pkg.versions.some((v) => v.file === file)).toBe(true);
+		expect(build?.files.get(file)).toBe(join(abiDir, file));
 	});
 });
 

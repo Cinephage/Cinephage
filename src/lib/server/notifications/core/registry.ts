@@ -12,6 +12,7 @@ import { gotifyAgent } from '../providers/gotify.js';
 import { ntfyAgent } from '../providers/ntfy.js';
 import { pushoverAgent } from '../providers/pushover.js';
 import { telegramAgent } from '../providers/telegram.js';
+import { smtpAgent } from '../providers/smtp.js';
 import { webhookAgent } from '../providers/webhook.js';
 
 export const NOTIFICATION_AGENTS: readonly NotificationAgent[] = [
@@ -21,6 +22,7 @@ export const NOTIFICATION_AGENTS: readonly NotificationAgent[] = [
 	ntfyAgent,
 	telegramAgent,
 	gotifyAgent
+	smtpAgent
 ];
 
 const BY_ID = new Map(NOTIFICATION_AGENTS.map((agent) => [agent.id, agent]));

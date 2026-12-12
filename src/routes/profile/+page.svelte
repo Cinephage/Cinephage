@@ -296,6 +296,17 @@
 	let plexAvailable = $state(false);
 	let plexLinking = $state(false);
 	const hasPlexLink = $derived(mediaLinks.some((link) => link.serverType === 'plex'));
+	const hasJellyfinLink = $derived(mediaLinks.some((link) => link.serverType === 'jellyfin'));
+
+	type EmbyServerInfo = { id: string; name: string };
+	let embyServers = $state<EmbyServerInfo[]>([]);
+	let embyServerId = $state('');
+	let embyUsername = $state('');
+	let embyPassword = $state('');
+	let embyLinking = $state(false);
+	let embyFormOpen = $state(false);
+	let embyShowPassword = $state(false);
+	const hasEmbyLink = $derived(mediaLinks.some((link) => link.serverType === 'emby'));
 
 	// =====================
 	// Single sign-on link
@@ -352,17 +363,23 @@
 				links: MediaServerLink[];
 				servers: LinkableServerInfo[];
 				plexAvailable?: boolean;
+				embyServers?: EmbyServerInfo[];
 			}>('/api/user/media-server/link');
 			mediaLinks = response.links ?? [];
 			linkableServers = response.servers ?? [];
 			plexAvailable = response.plexAvailable === true;
+			embyServers = response.embyServers ?? [];
 			if (!linkServerId && linkableServers.length > 0) {
 				linkServerId = linkableServers[0]!.id;
+			}
+			if (!embyServerId && embyServers.length > 0) {
+				embyServerId = embyServers[0]!.id;
 			}
 		} catch {
 			mediaLinks = [];
 			linkableServers = [];
 			plexAvailable = false;
+			embyServers = [];
 		}
 	}
 
@@ -478,6 +495,38 @@
 			}
 		} finally {
 			plexLinking = false;
+		}
+	}
+
+	/** Emby has no Quick Connect, so linking verifies credentials directly. */
+	async function linkEmby() {
+		if (embyLinking || !embyServerId) return;
+		embyLinking = true;
+		try {
+			const response = await apiPost<{ link?: MediaServerLink }>(
+				'/api/user/media-server/emby-link',
+				{ serverId: embyServerId, username: embyUsername, password: embyPassword }
+			);
+			toasts.success(m.link_linkedSuccess({ username: response.link?.serverUsername ?? '' }));
+			embyFormOpen = false;
+			embyUsername = '';
+			embyPassword = '';
+			embyShowPassword = false;
+			await refreshMediaLinks();
+		} catch (error) {
+			const body =
+				error instanceof ApiError
+					? (error.response as { outcome?: string; error?: string })
+					: undefined;
+			if (body?.outcome === 'invalid-credentials') {
+				toasts.error(m.link_embyInvalidCredentials());
+			} else if (body?.outcome === 'conflict' && body.error) {
+				toasts.error(body.error);
+			} else {
+				toasts.error(m.link_failed());
+			}
+		} finally {
+			embyLinking = false;
 		}
 	}
 
@@ -737,45 +786,49 @@
 					</li>
 				{/each}
 			</ul>
-		{:else if linkableServers.length === 0}
-			{#if !plexAvailable}
-				<p class="text-sm text-base-content/60">{m.link_noServers()}</p>
-			{/if}
-		{:else if pairingActive}
-			<div class="flex flex-col items-center gap-3 py-4">
-				<div class="font-mono text-4xl font-bold tracking-[0.3em]">{pairingCode}</div>
-				<p class="max-w-md text-center text-sm text-base-content/70">
-					{m.link_pairingInstructions()}
-				</p>
-				<div class="flex items-center gap-2 text-xs text-base-content/50">
-					<Loader2 class="h-3.5 w-3.5 animate-spin" />
-					{m.link_pairingWaiting()}
-				</div>
-				<button class="btn btn-ghost btn-sm" onclick={cancelPairing}>
-					{m.action_cancel()}
-				</button>
-			</div>
-		{:else}
-			<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-				{#if pairingExpired}
-					<p class="text-sm text-warning">{m.link_pairingExpired()}</p>
+		{/if}
+		{#if linkableServers.length > 0 && !hasJellyfinLink}
+			<div class={mediaLinks.length > 0 ? 'mt-4 border-t border-base-content/10 pt-4' : ''}>
+				{#if pairingActive}
+					<div class="flex flex-col items-center gap-3 py-4">
+						<div class="font-mono text-4xl font-bold tracking-[0.3em]">{pairingCode}</div>
+						<p class="max-w-md text-center text-sm text-base-content/70">
+							{m.link_pairingInstructions()}
+						</p>
+						<div class="flex items-center gap-2 text-xs text-base-content/50">
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+							{m.link_pairingWaiting()}
+						</div>
+						<button class="btn btn-ghost btn-sm" onclick={cancelPairing}>
+							{m.action_cancel()}
+						</button>
+					</div>
 				{:else}
-					<p class="text-sm text-base-content/60">{m.link_notLinked()}</p>
+					<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+						{#if pairingExpired}
+							<p class="text-sm text-warning">{m.link_pairingExpired()}</p>
+						{:else}
+							<p class="text-sm text-base-content/60">{m.link_jellyfinDescription()}</p>
+						{/if}
+						<div class="flex items-center gap-2">
+							{#if linkableServers.length > 1}
+								<select class="select-bordered select select-sm" bind:value={linkServerId}>
+									{#each linkableServers as server (server.id)}
+										<option value={server.id}>{server.name}</option>
+									{/each}
+								</select>
+							{/if}
+							<button class="btn btn-outline btn-sm" onclick={startPairing}>
+								<Tv class="h-4 w-4" />
+								{m.link_jellyfinConnect()}
+							</button>
+						</div>
+					</div>
 				{/if}
-				<div class="flex items-center gap-2">
-					{#if linkableServers.length > 1}
-						<select class="select-bordered select select-sm" bind:value={linkServerId}>
-							{#each linkableServers as server (server.id)}
-								<option value={server.id}>{server.name}</option>
-							{/each}
-						</select>
-					{/if}
-					<button class="btn btn-outline btn-sm" onclick={startPairing}>
-						<Tv class="h-4 w-4" />
-						{m.link_connectAction()}
-					</button>
-				</div>
 			</div>
+		{/if}
+		{#if mediaLinks.length === 0 && linkableServers.length === 0 && !plexAvailable && embyServers.length === 0}
+			<p class="text-sm text-base-content/60">{m.link_noServers()}</p>
 		{/if}
 		{#if plexAvailable && !hasPlexLink && !pairingActive}
 			<div
@@ -794,6 +847,80 @@
 						{m.link_plexConnect()}
 					{/if}
 				</button>
+			</div>
+		{/if}
+		{#if embyServers.length > 0 && !hasEmbyLink}
+			<div
+				class="{mediaLinks.length > 0 || linkableServers.length > 0 || plexAvailable
+					? 'mt-4 border-t border-base-content/10 pt-4'
+					: ''} flex flex-col gap-3"
+			>
+				<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+					<p class="text-sm text-base-content/60">{m.link_embyDescription()}</p>
+					<button class="btn btn-outline btn-sm" onclick={() => (embyFormOpen = !embyFormOpen)}>
+						<Tv class="h-4 w-4" />
+						{m.link_embyConnect()}
+					</button>
+				</div>
+				{#if embyFormOpen}
+					<form
+						class="flex flex-col gap-2 rounded-box border border-base-content/10 p-3 sm:flex-row sm:items-center"
+						onsubmit={(e) => {
+							e.preventDefault();
+							linkEmby();
+						}}
+					>
+						{#if embyServers.length > 1}
+							<select class="select-bordered select select-sm" bind:value={embyServerId}>
+								{#each embyServers as server (server.id)}
+									<option value={server.id}>{server.name}</option>
+								{/each}
+							</select>
+						{/if}
+						<input
+							type="text"
+							class="input-bordered input flex-1 input-sm"
+							placeholder={m.link_embyUsernamePlaceholder()}
+							bind:value={embyUsername}
+							autocomplete="username"
+							required
+						/>
+						<div class="relative flex-1">
+							<input
+								type={embyShowPassword ? 'text' : 'password'}
+								class="input-bordered input w-full pr-10 input-sm"
+								placeholder={m.link_embyPasswordPlaceholder()}
+								bind:value={embyPassword}
+								autocomplete="current-password"
+								required
+							/>
+							<button
+								type="button"
+								class="btn absolute top-1/2 right-1 -translate-y-1/2 btn-ghost btn-xs"
+								aria-label={embyShowPassword ? 'Hide password' : 'Show password'}
+								aria-pressed={embyShowPassword}
+								onclick={() => (embyShowPassword = !embyShowPassword)}
+							>
+								{#if embyShowPassword}
+									<EyeOff class="h-4 w-4" />
+								{:else}
+									<Eye class="h-4 w-4" />
+								{/if}
+							</button>
+						</div>
+						<button
+							type="submit"
+							class="btn btn-primary btn-sm"
+							disabled={embyLinking || !embyUsername || !embyPassword}
+						>
+							{#if embyLinking}
+								<Loader2 class="h-4 w-4 animate-spin" />
+							{:else}
+								{m.link_embyConnect()}
+							{/if}
+						</button>
+					</form>
+				{/if}
 			</div>
 		{/if}
 	</SettingsSection>

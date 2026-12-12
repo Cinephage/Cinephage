@@ -46,9 +46,6 @@ export class TemplateEngine {
 	private static readonly RE_REPLACE_REGEX =
 		/\{\{\s*re_replace\s+(\.[^\s]+)\s+"([^"]*)"\s+"([^"]*)"\s*\}\}/g;
 	private static readonly JOIN_REGEX = /\{\{\s*join\s+(\.[^\s]+)\s+"([^"]*)"\s*\}\}/g;
-	private static readonly IF_ELSE_REGEX =
-		/\{\{\s*if\s+(.+?)\s*\}\}(.*?)\{\{\s*else\s*\}\}(.*?)\{\{\s*end\s*\}\}/gs;
-	private static readonly IF_ONLY_REGEX = /\{\{\s*if\s+(.+?)\s*\}\}(.*?)\{\{\s*end\s*\}\}/gs;
 	private static readonly RANGE_REGEX =
 		/\{\{\s*range\s*(?:(?<index>\$[^\s,]+),\s*)?(?:(?<element>[^\s]+)\s*:=\s*)?(?<variable>\.[^\s]+)\s*\}\}(?<prefix>.*?)\{\{\s*\.\s*\}\}(?<postfix>.*?)\{\{\s*end\s*\}\}/gs;
 	// Simple variable: {{ .Variable }}
@@ -556,16 +553,14 @@ export class TemplateEngine {
 		// 6. Logic functions (and, or, eq, ne, lt, gt, etc.)
 		result = this.processLogicFunctions(result);
 
-		// 7. if...else...end conditionals
-		result = this.processIfElse(result);
+		// 7. if/else/end conditionals (balanced - handles nesting and
+		// adjacent blocks where one branch has no else)
+		result = this.processConditionals(result);
 
-		// 8. if...end (no else) conditionals
-		result = this.processIfOnly(result);
-
-		// 9. range loops
+		// 8. range loops
 		result = this.processRange(result, urlEncode);
 
-		// 10. Simple variable substitutions
+		// 9. Simple variable substitutions
 		result = this.processVariables(result, urlEncode);
 
 		return result;
@@ -714,6 +709,16 @@ export class TemplateEngine {
 	 * Process logic functions: and, or, eq, ne, lt, le, gt, ge, not.
 	 */
 	private processLogicFunctions(template: string): string {
+		// Logic functions are template actions. Evaluating the pattern over the
+		// whole template also rewrites prose: a fallback title containing the
+		// word "not" was mangled into "TorrentLeech did .True" (issue #762).
+		// Only the inside of an action can be a function call.
+		return template.replace(/\{\{([\s\S]*?)\}\}/g, (_match, action: string) => {
+			return `{{${this.processLogicFunctionsInAction(action)}}}`;
+		});
+	}
+
+	private processLogicFunctionsInAction(template: string): string {
 		let result = template;
 		let match;
 		let iterations = 0;
@@ -840,23 +845,90 @@ export class TemplateEngine {
 	}
 
 	/**
-	 * Process {{ if .Condition }}...{{ else }}...{{ end }} conditionals.
+	 * Process {{ if }}...{{ else }}...{{ end }} conditionals.
+	 *
+	 * A regex cannot pair an `if` with its own `end` when a branch has no
+	 * `else` and a later block does - it matches across block boundaries and
+	 * leaves template text in the output (issue #762). This resolves blocks
+	 * innermost-first with a balanced scan instead.
 	 */
-	private processIfElse(template: string): string {
-		return template.replace(TemplateEngine.IF_ELSE_REGEX, (match, condition, onTrue, onFalse) => {
-			const conditionValue = this.evaluateCondition(condition.trim());
-			return conditionValue ? onTrue : onFalse;
-		});
+	private processConditionals(template: string): string {
+		let result = template;
+		let iterations = 0;
+
+		while (true) {
+			const ifMatch = /\{\{\s*if\s+([^}]*?)\s*\}\}/.exec(result);
+			if (!ifMatch) break;
+
+			if (++iterations > TemplateEngine.MAX_LOGIC_ITERATIONS) {
+				logger.warn(
+					{ iterations, templateLength: template.length },
+					'Template conditional processing exceeded max iterations'
+				);
+				break;
+			}
+
+			const block = this.findConditionalBlock(result, ifMatch.index + ifMatch[0].length);
+			if (!block) break; // Unbalanced template: leave it untouched.
+
+			const branch = this.evaluateCondition(ifMatch[1].trim())
+				? block.trueBranch
+				: block.falseBranch;
+
+			result =
+				result.slice(0, ifMatch.index) +
+				this.processConditionals(branch) +
+				result.slice(block.endIndex);
+		}
+
+		return result;
 	}
 
 	/**
-	 * Process {{ if .Condition }}...{{ end }} (no else) conditionals.
+	 * Find the `{{ else }}` and `{{ end }}` belonging to the `if` tag that ends
+	 * at `bodyStart`.
 	 */
-	private processIfOnly(template: string): string {
-		return template.replace(TemplateEngine.IF_ONLY_REGEX, (match, condition, content) => {
-			const conditionValue = this.evaluateCondition(condition.trim());
-			return conditionValue ? content : '';
-		});
+	private findConditionalBlock(
+		template: string,
+		bodyStart: number
+	): { trueBranch: string; falseBranch: string; endIndex: number } | null {
+		let depth = 0;
+		let elseStart = -1;
+		let elseEnd = -1;
+
+		const tagRegex = /\{\{\s*(if\b[^}]*|range\b[^}]*|else\s*|end\s*)\}\}/g;
+		tagRegex.lastIndex = bodyStart;
+
+		let match: RegExpExecArray | null;
+		while ((match = tagRegex.exec(template)) !== null) {
+			const tag = match[1].trim();
+
+			if (tag.startsWith('else')) {
+				if (depth === 0 && elseStart === -1) {
+					elseStart = match.index;
+					elseEnd = match.index + match[0].length;
+				}
+				continue;
+			}
+
+			if (tag.startsWith('end')) {
+				if (depth === 0) {
+					const endStart = match.index;
+					return {
+						trueBranch: template.slice(bodyStart, elseStart === -1 ? endStart : elseStart),
+						falseBranch: elseStart === -1 ? '' : template.slice(elseEnd, endStart),
+						endIndex: endStart + match[0].length
+					};
+				}
+				depth--;
+				continue;
+			}
+
+			// if / range open a nested block.
+			depth++;
+		}
+
+		return null;
 	}
 
 	/**

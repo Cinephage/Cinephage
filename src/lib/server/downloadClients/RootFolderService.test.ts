@@ -1,4 +1,7 @@
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../test/db-helper.js';
 
 const testDb: TestDatabase = createTestDb();
@@ -167,5 +170,59 @@ describe('RootFolderService default auto-promotion', () => {
 		expect(await isDefaultNow(newerId)).toBe(false);
 
 		await cleanup([olderId, newerId]);
+	});
+});
+
+describe('RootFolderService.createFolder default auto-promotion', () => {
+	const createdDirs: string[] = [];
+
+	afterEach(async () => {
+		await Promise.all(
+			createdDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))
+		);
+	});
+
+	async function tempDir(): Promise<string> {
+		const dir = await mkdtemp(join(tmpdir(), 'cinephage-rootfolder-'));
+		createdDirs.push(dir);
+		return dir;
+	}
+
+	it('promotes the first root folder of a media type/subtype to default automatically', async () => {
+		const service = new RootFolderService();
+		const dir = await tempDir();
+
+		const { folder } = await service.createFolder({
+			name: 'First Music Folder',
+			path: dir,
+			mediaType: 'music'
+		});
+
+		expect(folder.isDefault).toBe(true);
+		expect(await isDefaultNow(folder.id)).toBe(true);
+
+		await cleanup([folder.id]);
+	});
+
+	it('does not override an existing default when a second folder of the same type is created', async () => {
+		const service = new RootFolderService();
+		const firstDir = await tempDir();
+		const secondDir = await tempDir();
+
+		const { folder: first } = await service.createFolder({
+			name: 'First',
+			path: firstDir,
+			mediaType: 'music'
+		});
+		const { folder: second } = await service.createFolder({
+			name: 'Second',
+			path: secondDir,
+			mediaType: 'music'
+		});
+
+		expect(await isDefaultNow(first.id)).toBe(true);
+		expect(await isDefaultNow(second.id)).toBe(false);
+
+		await cleanup([first.id, second.id]);
 	});
 });
