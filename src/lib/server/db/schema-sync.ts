@@ -262,8 +262,14 @@ import {
  *   this track, so a hopeless match is not retried on every album warm.
  * Version 206: epg_programs.dvr_metadata - optional source XMLTV episode and airing details.
  * Version 207: assign and enforce unique Live TV lineup channel numbers.
+ * Version 208: language_settings.extract_embedded_text_subtitles and
+ *   extract_embedded_image_subtitles - write a matching embedded subtitle
+ *   track out as a sidecar before searching providers (both off by default).
+ * Version 209: language_settings.max_download_attempts - how many subtitle
+ *   candidates one requirement may try after a download fails (default 3).
+ * Version 210: opt-in media_browser_servers.jellyfin_sign_in, .emby_sign_in; one explicit opt-in per provider.
  */
-export const CURRENT_SCHEMA_VERSION = 207;
+export const CURRENT_SCHEMA_VERSION = 210;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -517,6 +523,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"assumed_language" text,
 		"auto_sync_subtitles" integer DEFAULT true NOT NULL,
 		"prefer_original_title" integer DEFAULT 0 NOT NULL,
+		"extract_embedded_text_subtitles" integer DEFAULT 0 NOT NULL,
+		"extract_embedded_image_subtitles" integer DEFAULT 0 NOT NULL,
 		"updated_at" text
 	)`,
 
@@ -1392,7 +1400,9 @@ const TABLE_DEFINITIONS: string[] = [
 		"test_error" text,
 		"created_at" text,
 		"updated_at" text,
-		"plex_sign_in" integer NOT NULL DEFAULT 0
+		"plex_sign_in" integer NOT NULL DEFAULT 0,
+		"jellyfin_sign_in" integer NOT NULL DEFAULT 0,
+		"emby_sign_in" integer NOT NULL DEFAULT 0
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "user_media_server_links" (

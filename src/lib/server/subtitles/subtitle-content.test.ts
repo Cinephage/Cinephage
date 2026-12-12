@@ -4,7 +4,7 @@ import {
 	isSubtitleExtension,
 	isZipContent,
 	parseEpisodeMarkers,
-	parseLeadingEpisodeNumber,
+	parsePackEpisodeNumbers,
 	selectSubtitleZipEntry,
 	type ZipEntryLike
 } from './subtitle-content.js';
@@ -287,6 +287,27 @@ describe('selectSubtitleZipEntry', () => {
 			).toThrow('Subtitle zip archive has no entry for S06E04');
 		});
 
+		it('reads an episode number that follows a shared title (anime packs)', () => {
+			const pack = ['01', '02', '03', '39'].map((n) =>
+				entry(`[Hakata Ramen] Jojo5 - ${n}_Track03.ass`, 'x')
+			);
+			const result = selectSubtitleZipEntry(pack, { language: 'en', season: 5, episodes: [3] });
+			expect(result.entry.entryName).toBe('[Hakata Ramen] Jojo5 - 03_Track03.ass');
+		});
+
+		it('reads combined season-episode numbers (`Show.402`)', () => {
+			const pack = [
+				'Dexter.401.BluRay.FR.NOTAG.srt',
+				'Dexter.402.BluRay.FR.NOTAG.srt',
+				'Dexter.412.FIN.BluRay.FR.NOTAG.srt'
+			].map((name) => entry(name, 'x'));
+			const result = selectSubtitleZipEntry(pack, { language: 'fr', season: 4, episodes: [2] });
+			expect(result.entry.entryName).toBe('Dexter.402.BluRay.FR.NOTAG.srt');
+			expect(() =>
+				selectSubtitleZipEntry(pack, { language: 'fr', season: 4, episodes: [5] })
+			).toThrow('Subtitle zip archive has no entry for S04E05');
+		});
+
 		it('keeps the deterministic pick between language variants of one episode', () => {
 			const result = selectSubtitleZipEntry(
 				[entry('English.srt', 'x'), entry('English (SDH).srt', 'x')],
@@ -325,24 +346,38 @@ describe('selectSubtitleZipEntry', () => {
 	});
 });
 
-describe('parseLeadingEpisodeNumber', () => {
+describe('parsePackEpisodeNumbers', () => {
 	it.each([
-		['01 Artificial Lack of Intelligence.en.srt', 1],
-		['12 - Title.srt', 12],
-		['104.Title.srt', 104],
-		['Episode 07.srt', 7],
-		['Ep.08 Title.srt', 8],
-		['E09.srt', 9]
-	])('reads %s as episode %i', (name, expected) => {
-		expect(parseLeadingEpisodeNumber(name)).toBe(expected);
+		[['01 Artificial Lack of Intelligence.en.srt', '12 - Title.srt'], null, [1, 12]],
+		[['Episode 07.srt', 'Episode 08.srt'], null, [7, 8]],
+		[['E09.srt', 'E10.srt'], null, [9, 10]],
+		[
+			['[Hakata Ramen] Jojo5 - 05_Track03.ass', '[Hakata Ramen] Jojo5 - 39_Track03.ass'],
+			5,
+			[5, 39]
+		],
+		[
+			['[Erai-raws] Show - Part 2 - 10 (22).ass', '[Erai-raws] Show - Part 2 - 11 (23).ass'],
+			6,
+			[10, 11]
+		],
+		[['Dexter.401.BluRay.FR.NOTAG.srt', 'Dexter.412.FIN.BluRay.FR.NOTAG.srt'], 4, [1, 12]],
+		[['Dexter.410.BluRay.srt', 'Dexter.411.BluRay.srt'], 4, [10, 11]],
+		// Hundreds digit is not the target season: absolute numbering, kept as is.
+		[['Show - 101.srt', 'Show - 102.srt'], 2, [101, 102]]
+	])('reads %j (season %s) as %j', (names, season, expected) => {
+		expect(parsePackEpisodeNumbers(names, season)).toEqual(expected);
 	});
 
-	it.each(['2014 Title.srt', 'Movie.en.srt', '1080p.srt', '7th Heaven.srt'])(
-		'finds no episode number in %s',
-		(name) => {
-			expect(parseLeadingEpisodeNumber(name)).toBeNull();
-		}
-	);
+	it.each([
+		[['English.srt', 'English (SDH).srt']],
+		[['Movie.720p.srt', 'Movie.480p.srt']],
+		[['Show.x264.srt', 'Show.x265.srt']],
+		[['Show - 01.en.srt', 'Show - 01.fr.srt']],
+		[['Show - 01.srt']]
+	])('finds no episode numbers in %j', (names) => {
+		expect(parsePackEpisodeNumbers(names, 1).every((n) => n === null)).toBe(true);
+	});
 });
 
 describe('parseEpisodeMarkers', () => {

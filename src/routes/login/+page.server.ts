@@ -8,6 +8,7 @@ import { isPasswordResetAvailable } from '#lib/server/auth/password-reset.js';
 export async function load({ url }) {
 	let plexSignIn = false;
 	let jellyfinSignIn = false;
+  let embySignIn = false;
 	let passwordResetAvailable = false;
 	let oidc: Awaited<ReturnType<typeof getOidcLoginOptions>> = null;
 	try {
@@ -24,6 +25,9 @@ export async function load({ url }) {
 			jellyfinSignIn = policy.providers.some(
 				(provider) => provider.id === 'jellyfin' && provider.available
 			);
+			embySignIn = policy.providers.some(
+				(provider) => provider.id === 'emby' && provider.available
+			);
 		}
 	} catch {
 		// Login must render even if this lookup fails; just hide the buttons.
@@ -36,6 +40,7 @@ export async function load({ url }) {
 		version: resolveAppVersion(),
 		plexSignIn,
 		jellyfinSignIn,
+		embySignIn,
 		oidc: oidc ? { buttonLabel: oidc.buttonLabel } : null,
 		oidcError: url.searchParams.get('oidc_error'),
 		showPasswordForm,

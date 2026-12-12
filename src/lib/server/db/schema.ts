@@ -2163,6 +2163,19 @@ export const languageSettings = sqliteTable('language_settings', {
 	preferOriginalTitle: integer('prefer_original_title', { mode: 'boolean' })
 		.notNull()
 		.default(false),
+	// Write a matching embedded text subtitle track (SRT, ASS, WebVTT) out as
+	// a sidecar before searching providers
+	extractEmbeddedTextSubtitles: integer('extract_embedded_text_subtitles', { mode: 'boolean' })
+		.notNull()
+		.default(false),
+	// Same for image tracks (Blu-ray PGS, DVD VobSub), read with OCR
+	extractEmbeddedImageSubtitles: integer('extract_embedded_image_subtitles', { mode: 'boolean' })
+		.notNull()
+		.default(false),
+	// How many subtitle candidates one requirement may try before the search
+	// gives up: a failed download falls through to the next candidate, and each
+	// attempt costs a provider download. Defaults mirror download-attempts.ts.
+	maxDownloadAttempts: integer('max_download_attempts').notNull().default(3),
 	updatedAt: text('updated_at').$defaultFn(() => new Date().toISOString())
 });
 
@@ -2306,7 +2319,7 @@ export const subtitleHistory = sqliteTable('subtitle_history', {
 	movieId: text('movie_id').references(() => movies.id, { onDelete: 'set null' }),
 	episodeId: text('episode_id').references(() => episodes.id, { onDelete: 'set null' }),
 
-	// Action info: 'downloaded', 'deleted', 'synced', 'upgraded', 'manual_upload', 'discovered'
+	// Action info: 'downloaded', 'deleted', 'synced', 'upgraded', 'manual_upload', 'discovered', 'extracted'
 	action: text('action').notNull(),
 
 	// Subtitle details
@@ -3471,6 +3484,10 @@ export const mediaBrowserServers = sqliteTable('media_browser_servers', {
 	pathMappings: text('path_mappings', { mode: 'json' }).$type<MediaBrowserPathMapping[]>(),
 	/** Plex only: allow "Sign in with Plex" for accounts this server is shared with. */
 	plexSignIn: integer('plex_sign_in', { mode: 'boolean' }).notNull().default(false),
+	/** Jellyfin only: expose "Sign in with Jellyfin" (Quick Connect) on /login. */
+	jellyfinSignIn: integer('jellyfin_sign_in', { mode: 'boolean' }).notNull().default(false),
+	/** Emby only: expose "Sign in with Emby" (username/password) on /login. */
+	embySignIn: integer('emby_sign_in', { mode: 'boolean' }).notNull().default(false),
 	serverName: text('server_name'),
 	serverVersion: text('server_version'),
 	serverId: text('server_id'),

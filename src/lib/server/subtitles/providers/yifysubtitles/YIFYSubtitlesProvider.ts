@@ -110,7 +110,7 @@ export class YIFYSubtitlesProvider extends BaseSubtitleProvider {
 			}
 
 			const html = await response.text();
-			const subtitleItems = this.parseSubtitleList(html, criteria.languages);
+			const subtitleItems = parseSubtitleRows(html, criteria.languages);
 
 			// Transform to our format
 			for (const item of subtitleItems) {
@@ -277,90 +277,6 @@ export class YIFYSubtitlesProvider extends BaseSubtitleProvider {
 	}
 
 	/**
-	 * Parse subtitle list from movie page HTML
-	 */
-	private parseSubtitleList(
-		html: string,
-		requestedLanguages: LanguageCode[]
-	): Array<{
-		language: string;
-		releaseName?: string;
-		downloadUrl: string;
-		isHi: boolean;
-		rating?: number;
-		uploader?: string;
-	}> {
-		const $ = cheerio.load(html);
-		const items: Array<{
-			language: string;
-			releaseName?: string;
-			downloadUrl: string;
-			isHi: boolean;
-			rating?: number;
-			uploader?: string;
-		}> = [];
-
-		// Parse subtitle table rows
-		$('table.other-subs tbody tr').each((_, row) => {
-			const $row = $(row);
-
-			// Get language from .sub-lang span inside .flag-cell
-			const langSpan = $row.find('.flag-cell .sub-lang');
-			const langText = langSpan.text().toLowerCase().trim();
-
-			// Try to match language
-			let isoLang: string | undefined;
-			for (const [iso, name] of Object.entries(YIFY_LANGUAGES)) {
-				if (langText === name || langText.includes(name) || name.includes(langText)) {
-					isoLang = iso;
-					break;
-				}
-			}
-
-			// Also check reverse mapping
-			if (!isoLang) {
-				isoLang = YIFY_LANGUAGE_REVERSE[langText];
-			}
-
-			if (!isoLang || !requestedLanguages.includes(isoLang)) {
-				return; // Skip this subtitle
-			}
-
-			// Get subtitle link and release name
-			const subtitleLink = $row.find('a[href*="/subtitles/"]').attr('href');
-			if (!subtitleLink) return;
-
-			// Release name is the text after "subtitle" span
-			const linkText = $row.find('a[href*="/subtitles/"]').text().trim();
-			const releaseName = linkText.replace(/^subtitle\s*/i, '').trim() || undefined;
-
-			// Check for HI (hearing impaired icon)
-			const isHi =
-				$row.find('.hi-icon, [title*="hearing"]').length > 0 ||
-				$row.find('.other-cell').text().toLowerCase().includes('hi');
-
-			// Get rating from .rating-cell
-			const ratingText = $row.find('.rating-cell .label').text().trim();
-			const ratingMatch = ratingText.match(/-?(\d+)/);
-			const rating = ratingMatch ? parseInt(ratingMatch[0], 10) : undefined;
-
-			// Get uploader from .uploader-cell
-			const uploader = $row.find('.uploader-cell a').text().trim() || undefined;
-
-			items.push({
-				language: isoLang,
-				releaseName,
-				downloadUrl: subtitleLink,
-				isHi,
-				rating,
-				uploader
-			});
-		});
-
-		return items;
-	}
-
-	/**
 	 * Resolve IMDB ID from TMDB, then fall back to YIFY's AJAX search
 	 */
 	private async resolveImdbId(
@@ -431,4 +347,99 @@ export class YIFYSubtitlesProvider extends BaseSubtitleProvider {
 
 		return Math.round(score);
 	}
+}
+
+/**
+ * One row of a movie page's subtitle table.
+ */
+export interface YifySubtitleRow {
+	language: string;
+	releaseName?: string;
+	downloadUrl: string;
+	isHi: boolean;
+	rating?: number;
+	uploader?: string;
+}
+
+/**
+ * Parse the subtitle rows of a movie page.
+ *
+ * Exported for tests: the page's markup is the only contract this has, and a
+ * row that parses differently from what the site shows is a silent matching
+ * bug - a release name joined across lines scores against nothing and means
+ * nothing to the release-name episode guard downstream.
+ */
+export function parseSubtitleRows(
+	html: string,
+	requestedLanguages: readonly LanguageCode[]
+): YifySubtitleRow[] {
+	const $ = cheerio.load(html);
+	const items: YifySubtitleRow[] = [];
+
+	// Parse subtitle table rows
+	$('table.other-subs tbody tr').each((_, row) => {
+		const $row = $(row);
+
+		// Get language from .sub-lang span inside .flag-cell
+		const langText = $row.find('.flag-cell .sub-lang').text().toLowerCase().trim();
+
+		// Try to match language
+		let isoLang: string | undefined;
+		for (const [iso, name] of Object.entries(YIFY_LANGUAGES)) {
+			if (langText === name || langText.includes(name) || name.includes(langText)) {
+				isoLang = iso;
+				break;
+			}
+		}
+
+		// Also check reverse mapping
+		if (!isoLang) {
+			isoLang = YIFY_LANGUAGE_REVERSE[langText];
+		}
+
+		if (!isoLang || !requestedLanguages.includes(isoLang)) {
+			return; // Skip this subtitle
+		}
+
+		// Get subtitle link and release name
+		const subtitleLink = $row.find('a[href*="/subtitles/"]').attr('href');
+		if (!subtitleLink) return;
+
+		// The anchor lists every release the subtitle was checked against, one per
+		// line ("<name><br /><name>..."). The first name is the one to file the row
+		// under: a multi-line blob scores against nothing and reads as garbage in
+		// the release-name episode guard.
+		const linkText = $row.find('a[href*="/subtitles/"]').text().trim();
+		const releaseName =
+			linkText
+				.replace(/^subtitle\s*/i, '')
+				.split('\n')
+				.map((line) => line.trim())
+				.find((line) => line.length > 0) || undefined;
+
+		// The site marks a hearing-impaired subtitle with a span carrying the
+		// "hearing impaired" title; older layouts used an icon class. Nothing else
+		// is evidence - the previous fallback looked for the text "hi" anywhere in
+		// the row, which matches plenty of things that are not hearing impaired.
+		const isHi = $row.find('.hi-icon, [title*="hearing"]').length > 0;
+
+		// Get rating from .rating-cell
+		const ratingText = $row.find('.rating-cell .label').text().trim();
+		const ratingMatch = ratingText.match(/-?(\d+)/);
+		const rating = ratingMatch ? parseInt(ratingMatch[0], 10) : undefined;
+
+		// Get uploader from .uploader-cell
+		const uploader = $row.find('.uploader-cell a').text().trim() || undefined;
+
+		items.push({
+			language: isoLang,
+			releaseName,
+			downloadUrl: subtitleLink,
+			isHi,
+			rating,
+			uploader
+		});
+	});
+
+	return items;
 }

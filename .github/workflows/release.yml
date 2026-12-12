@@ -35,6 +35,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build Jellyfin plugin
+        run: bash jellyfin-plugin/build.sh
+
+      - name: Package Jellyfin plugin build for release assets
+        run: |
+          cd jellyfin-plugin/dist
+          zip -r ../../jellyfin-plugin-dist.zip .
+
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -164,18 +164,55 @@ export function parseEpisodeMarkers(name: string): EpisodeMarker[] {
 	return markers;
 }
 
-// `01 Title`, `12 - Title`, `104.Title`, `Episode 07`, `Ep.08`, `E09`: an episode
-// number leading the file name (at most three digits, so years and resolutions
-// never match).
-const LEADING_EPISODE_RE = /^(?:(?:episode|ep|e)[ ._-]?)?(\d{1,3})(?=$|[ ._-])/i;
+// The number that starts where the entry names stop agreeing: at most three
+// digits, ended by a separator or the end of the name (so `720p`, `x264` and
+// years never count).
+const PACK_NUMBER_RE = /^(\d{1,3})(?=$|[^a-z0-9])/i;
+const PACK_EPISODE_WORD_RE = /(?:^|[^a-z])(?:e|ep|episode)$/i;
 
 /**
- * Episode number leading a file name, for packs that number their entries
- * without a season marker. Null when the name does not start with one.
+ * Episode numbers of a pack whose entries carry no season marker but differ by
+ * a number: `01 Title.srt` / `02 Title.srt`, `Episode 07.srt`,
+ * `[Group] Show - 05_Track03.ass`, `Show.402.BluRay.srt`.
+ *
+ * The name part every entry shares is skipped (backing off any digits it ends
+ * on, so `Show.410` / `Show.411` read 410 and 411, not 0 and 1), and the
+ * number that follows is the episode. A three-digit number whose hundreds
+ * digit is the target season, the same for every entry, is a combined
+ * season-episode number (`402` is episode 2 of season 4).
+ *
+ * Returns one number per name, null where a name has none; every entry is
+ * null when there are fewer than two names.
  */
-export function parseLeadingEpisodeNumber(name: string): number | null {
-	const match = basename(name, extname(name)).match(LEADING_EPISODE_RE);
-	return match ? Number(match[1]) : null;
+export function parsePackEpisodeNumbers(
+	names: readonly string[],
+	season: number | null = null
+): (number | null)[] {
+	const stems = names.map((name) => basename(name, extname(name)));
+	if (stems.length < 2) return stems.map(() => null);
+
+	let prefix = stems.reduce((common, stem) => {
+		let i = 0;
+		while (i < common.length && i < stem.length && common[i] === stem[i]) i++;
+		return common.slice(0, i);
+	});
+	prefix = prefix.replace(/\d+$/, '');
+	// The number must start a token (`Show - 05`) or follow an episode word
+	// (`E09`, `Ep08`); a number glued to another word (`x264`) is not an episode.
+	if (/[a-z]$/i.test(prefix) && !PACK_EPISODE_WORD_RE.test(prefix)) {
+		return stems.map(() => null);
+	}
+
+	const numbers = stems.map((stem) => {
+		const match = stem.slice(prefix.length).match(PACK_NUMBER_RE);
+		return match ? Number(match[1]) : null;
+	});
+
+	const combined =
+		season !== null &&
+		season > 0 &&
+		numbers.every((n) => n !== null && n >= 100 && Math.floor(n / 100) === season);
+	return combined ? numbers.map((n) => (n === null ? null : n % 100)) : numbers;
 }
 
 function episodeLabel(marker: EpisodeMarker): string {
@@ -281,7 +318,8 @@ export function selectSubtitleZipEntry(
 /**
  * Season packs: keep only entries whose SxxEyy / NxNN marker names the target
  * episode. Packs without season markers whose entries are all numbered
- * (`01 Title.srt`, `02 Title.srt`) are filtered on that number. When the pack
+ * (`01 Title.srt`, `Show - 02.srt`, `Show.402.srt`) are filtered on that number
+ * (see `parsePackEpisodeNumbers`). When the pack
  * does not hold the target episode it is refused rather than handing back
  * another episode's dialogue.
  *
@@ -309,10 +347,11 @@ function filterByEpisode<T extends ZipEntryLike>(
 	} else {
 		// Every entry numbered, with at least two different numbers: an episode
 		// pack of one season, taken to be the target's.
-		const numbered = sorted.map((entry) => ({
-			entry,
-			episode: parseLeadingEpisodeNumber(entry.entryName)
-		}));
+		const episodes = parsePackEpisodeNumbers(
+			sorted.map((entry) => basename(entry.entryName)),
+			wanted.season
+		);
+		const numbered = sorted.map((entry, i) => ({ entry, episode: episodes[i] }));
 		const numbers = new Set(numbered.map((item) => item.episode));
 		if (numbers.has(null) || numbers.size < 2) return { entries: sorted, identified: false };
 		matching = numbered

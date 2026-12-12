@@ -27,10 +27,8 @@ import {
 	type DualFullSegment,
 	singleSpanRatings,
 	addRatingToBuffer,
-	shiftBufferSimple,
 	extendBufferTo,
 	ratingBufferMaximum,
-	offsetBufferGetAt,
 	iterateRatingBuffer,
 	advanceDual,
 	leftToRightMaximum,
@@ -52,6 +50,9 @@ import { getOffsetBounds } from './align-nosplit.js';
  * @param splitPenalty - Penalty for changing offset between consecutive spans
  * @param scoreFn - Scoring function for span pair quality
  * @param progress - Progress handler for long operations
+ * @param offsetBounds - Only consider offsets in [min, max] (default: every
+ *   offset where the spans overlap). The buffers grow with this range, so a
+ *   long video searched over its whole length can take gigabytes.
  * @returns Per-span offsets and total alignment score
  */
 export function alignWithSplits(
@@ -59,7 +60,8 @@ export function alignWithSplits(
 	inSpans: TimeSpan[],
 	splitPenalty: number,
 	scoreFn: ScoreFunction,
-	progress?: ProgressHandler
+	progress?: ProgressHandler,
+	offsetBounds?: [TimeDelta, TimeDelta]
 ): SplitResult {
 	if (inSpans.length === 0 || refSpans.length === 0) {
 		return { deltas: [], score: 0 };
@@ -67,12 +69,13 @@ export function alignWithSplits(
 
 	progress?.init?.(inSpans.length);
 
-	const [rawMinOffset, rawMaxOffset] = getOffsetBounds(refSpans, inSpans);
+	const [rawMinOffset, rawMaxOffset] = offsetBounds ?? getOffsetBounds(refSpans, inSpans);
 	const minOffset = rawMinOffset - 1;
 	const maxOffset = rawMaxOffset + 1;
 
 	// Offset buffers for backtracking: offsetBuffers[i] maps offset_of_span[i+1] → offset_of_span[i]
-	const offsetBuffers: OffsetBuffer[] = [];
+	// Kept for every span until the end: stored packed, see compactOffsetBuffer.
+	const offsetBuffers: CompactOffsetBuffer[] = [];
 
 	// Initialize cumulative rating buffer with first span's single-span ratings
 	let cumulativeRatingBuffer = singleSpanRatings(
@@ -96,7 +99,7 @@ export function alignWithSplits(
 		// Apply split penalty, shift by span distance, compute left-to-right max
 		// -----------------------------------------------------------
 		const splitRatingBuf = extendBufferTo(
-			shiftBufferSimple(addRatingToBuffer(cumulativeRatingBuffer, -splitPenalty), -spanDistance),
+			shiftBuffer(addRatingToBuffer(cumulativeRatingBuffer, -splitPenalty), -spanDistance),
 			maxOffset
 		);
 
@@ -112,7 +115,12 @@ export function alignWithSplits(
 				}
 			});
 		}
-		const bestSplitFull = leftToRightMaximum(splitDualFull, splitRatingBuf.start);
+		// The running maximum takes in what was shifted below the range; only
+		// then is it cut back to the range.
+		const bestSplitFull = clipDualFull(
+			leftToRightMaximum(splitDualFull, splitRatingBuf.start),
+			minOffset
+		);
 
 		// Convert to DualSegment[] (drop start points)
 		const splitSegments: DualSegment[] = bestSplitFull.map((fs) => ({
@@ -149,7 +157,7 @@ export function alignWithSplits(
 		// -----------------------------------------------------------
 		const combinedFull = combinedMaximumDual(
 			{ start: cumulativeRatingBuffer.start, segments: nosplitSegments },
-			{ start: splitRatingBuf.start, segments: splitSegments }
+			{ start: Math.max(minOffset, splitRatingBuf.start), segments: splitSegments }
 		);
 
 		// Add single-span ratings to combined result
@@ -159,7 +167,7 @@ export function alignWithSplits(
 		const separated = separateDualSegments(minOffset, combinedWithSingleRatings);
 
 		cumulativeRatingBuffer = separated.ratingBuffer;
-		offsetBuffers.push(separated.offsetBuffer);
+		offsetBuffers.push(compactOffsetBuffer(separated.offsetBuffer));
 
 		progress?.inc?.();
 	}
@@ -175,7 +183,7 @@ export function alignWithSplits(
 
 	let spanOffset = lastBestOffset;
 	for (let i = offsetBuffers.length - 1; i >= 0; i--) {
-		spanOffset = offsetBufferGetAt(offsetBuffers[i], spanOffset);
+		spanOffset = compactOffsetAt(offsetBuffers[i], spanOffset);
 		resultDeltas.push(spanOffset);
 	}
 
@@ -185,6 +193,103 @@ export function alignWithSplits(
 	progress?.finish?.();
 
 	return { deltas: resultDeltas, score: totalRating };
+}
+
+/**
+ * An OffsetBuffer in typed arrays. One is kept per span until the backtrack,
+ * and as objects a long film's took gigabytes.
+ */
+export interface CompactOffsetBuffer {
+	start: number;
+	ends: Float64Array;
+	offsets: Float64Array;
+	drags: Uint8Array;
+}
+
+/**
+ * Pack an offset buffer, merging a segment into the one before it when it
+ * carries on the same offset (same constant, or the same dragging line).
+ */
+export function compactOffsetBuffer(buf: OffsetBuffer): CompactOffsetBuffer {
+	const n = buf.segments.length;
+	const ends = new Float64Array(n);
+	const offsets = new Float64Array(n);
+	const drags = new Uint8Array(n);
+	let count = 0;
+	let segStart = buf.start;
+	for (const seg of buf.segments) {
+		const drag = seg.data.drag ? 1 : 0;
+		if (count > 0 && drags[count - 1] === drag) {
+			const prevStart = count > 1 ? ends[count - 2] : buf.start;
+			const carried = drag ? offsets[count - 1] + (segStart - prevStart) : offsets[count - 1];
+			if (carried === seg.data.offset) {
+				ends[count - 1] = seg.endPoint;
+				segStart = seg.endPoint;
+				continue;
+			}
+		}
+		ends[count] = seg.endPoint;
+		offsets[count] = seg.data.offset;
+		drags[count] = drag;
+		count++;
+		segStart = seg.endPoint;
+	}
+	return {
+		start: buf.start,
+		ends: ends.slice(0, count),
+		offsets: offsets.slice(0, count),
+		drags: drags.slice(0, count)
+	};
+}
+
+/** `offsetBufferGetAt` on a packed buffer. */
+export function compactOffsetAt(buf: CompactOffsetBuffer, t: number): number {
+	const n = buf.ends.length;
+	if (n === 0) return t;
+	const segStartOf = (i: number) => (i === 0 ? buf.start : buf.ends[i - 1]);
+	if (t >= buf.start && t < buf.ends[n - 1]) {
+		// First segment whose end lies past t
+		let lo = 0;
+		let hi = n - 1;
+		while (lo < hi) {
+			const mid = (lo + hi) >> 1;
+			if (buf.ends[mid] > t) hi = mid;
+			else lo = mid + 1;
+		}
+		const start = segStartOf(lo);
+		if (t >= start) return buf.drags[lo] ? buf.offsets[lo] + (t - start) : buf.offsets[lo];
+	}
+	// Outside the buffer: the last segment's end offset
+	const len = buf.ends[n - 1] - segStartOf(n - 1);
+	return buf.drags[n - 1] ? buf.offsets[n - 1] + len - 1 : buf.offsets[n - 1];
+}
+
+/**
+ * Move a whole rating buffer by `t`.
+ *
+ * alass shifts only the segment ends and keeps the start, which reads wrong
+ * near the start of the range; over every possible offset that corner holds
+ * nothing, but a narrow `offsetBounds` window would read from it.
+ */
+export function shiftBuffer(buf: RatingBuffer, t: TimeDelta): RatingBuffer {
+	return {
+		start: buf.start + t,
+		segments: buf.segments.map((seg) => ({ endPoint: seg.endPoint + t, data: seg.data }))
+	};
+}
+
+/** Drop what lies before `minOffset`, advancing a segment that straddles it. */
+export function clipDualFull(segments: DualFullSegment[], minOffset: number): DualFullSegment[] {
+	const clipped: DualFullSegment[] = [];
+	for (const seg of segments) {
+		if (seg.end <= minOffset) continue;
+		clipped.push(
+			seg.start < minOffset
+				? { start: minOffset, end: seg.end, data: advanceDual(seg.data, minOffset - seg.start) }
+				: seg
+		);
+	}
+	return clipped;
 }
 
 /**

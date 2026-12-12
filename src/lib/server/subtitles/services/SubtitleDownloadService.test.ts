@@ -64,6 +64,11 @@ vi.mock('./SubtitleProviderManager', () => ({
 	})
 }));
 
+const extractEmbeddedMock = vi.hoisted(() => vi.fn());
+vi.mock('../embedded/extract.js', () => ({
+	extractEmbeddedSubtitle: extractEmbeddedMock
+}));
+
 vi.mock('./SubtitleSyncService', () => ({
 	getSubtitleSyncService: () => ({
 		syncSubtitle: syncSubtitleMock
@@ -204,6 +209,7 @@ describe('SubtitleDownloadService', () => {
 		recordErrorMock.mockReset().mockResolvedValue(undefined);
 		syncSubtitleMock.mockReset();
 		notifierQueueUpdateMock.mockReset();
+		extractEmbeddedMock.mockReset();
 		mockedWriteFile.mockClear();
 		mockedRename.mockClear();
 		mockLogger.info.mockClear();
@@ -698,5 +704,76 @@ describe('SubtitleDownloadService', () => {
 		const rows = await testDb.db.select().from(subtitles);
 		expect(rows).toHaveLength(2);
 		expect(rows.find((row) => row.id === 'legacy-sub')).toBeTruthy();
+	});
+
+	describe('embedded extraction', () => {
+		const requirement = { tag: 'fr', variant: 'regular' as const, accessibility: 'any' as const };
+		const opts = { allowText: true, allowImage: false };
+
+		it('writes the track next to the video, records it as extracted and does not sync it', async () => {
+			const movieId = await seedMovie();
+			extractEmbeddedMock.mockResolvedValue({
+				content: Buffer.from(SRT_CONTENT),
+				format: 'srt',
+				track: {
+					index: 6,
+					codec: 'subrip',
+					kind: 'text',
+					language: 'fr',
+					forced: false,
+					hearingImpaired: false,
+					commentary: false
+				},
+				method: 'copy',
+				cueCount: 120
+			});
+
+			const service = SubtitleDownloadService.getInstance();
+			const result = await service.extractEmbeddedForMovie(movieId, requirement, opts);
+
+			expect(extractEmbeddedMock).toHaveBeenCalledWith(
+				expect.stringMatching(/Test Movie \(2024\)[\\/]Test\.Movie\.2024\.mkv$/),
+				requirement,
+				opts
+			);
+			expect(result?.path).toMatch(/Test\.Movie\.2024\.fr\.srt$/);
+			expect(result?.wasSynced).toBe(false);
+			expect(syncSubtitleMock).not.toHaveBeenCalled();
+			expect(await fsPromises.readFile(result!.path, 'utf8')).toBe(SRT_CONTENT);
+
+			const [row] = await testDb.db.select().from(subtitles);
+			expect(row).toMatchObject({
+				language: 'fr',
+				providerId: null,
+				providerSubtitleId: 'stream:6',
+				matchScore: null,
+				movieFileId: 'movie-file-1'
+			});
+			const [history] = await testDb.db.select().from(subtitleHistory);
+			expect(history).toMatchObject({ action: 'extracted', providerName: 'Embedded track' });
+		});
+
+		it('does not read the file when its scanned subtitle languages cannot match', async () => {
+			const movieId = await seedMovie();
+			await testDb.db
+				.update(movieFiles)
+				.set({ mediaInfo: { subtitleLanguages: ['eng', 'spa'] } as never });
+
+			const service = SubtitleDownloadService.getInstance();
+			const result = await service.extractEmbeddedForMovie(movieId, requirement, opts);
+
+			expect(result).toBeNull();
+			expect(extractEmbeddedMock).not.toHaveBeenCalled();
+		});
+
+		it('returns null when the video has no matching track', async () => {
+			const movieId = await seedMovie();
+			extractEmbeddedMock.mockResolvedValue(null);
+
+			const service = SubtitleDownloadService.getInstance();
+
+			expect(await service.extractEmbeddedForMovie(movieId, requirement, opts)).toBeNull();
+			expect(await testDb.db.select().from(subtitles)).toHaveLength(0);
+		});
 	});
 });

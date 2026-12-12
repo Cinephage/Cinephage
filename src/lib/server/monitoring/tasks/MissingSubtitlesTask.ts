@@ -17,7 +17,14 @@ import { getSubtitleSearchService } from '#lib/server/subtitles/services/Subtitl
 import { getSubtitleDownloadService } from '#lib/server/subtitles/services/SubtitleDownloadService.js';
 import { getSubtitleProviderManager } from '#lib/server/subtitles/services/SubtitleProviderManager.js';
 import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
-import { selectBestCandidate } from '#lib/server/subtitles/acquisition.js';
+import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
+import { extractMissingFromEmbeddedTracks } from '#lib/server/subtitles/embedded/acquire.js';
+import {
+	downloadFirstAvailable,
+	logFallback,
+	selectBestCandidate,
+	selectCandidates
+} from '#lib/server/subtitles/acquisition.js';
 import {
 	filterSearchEligible,
 	recordSearchFailure,
@@ -304,9 +311,23 @@ async function searchMissingMovieSubtitles(
 
 					const minScore = profile.minimumScore ?? DEFAULT_MINIMUM_SCORE;
 
+					// A track of the video itself comes first: timed exactly,
+					// nothing to download.
+					const embedded = await extractMissingFromEmbeddedTracks(
+						'movie',
+						movie.id,
+						status.missing
+					);
+					if (embedded.extracted.length > 0) {
+						processed++;
+						downloaded += embedded.extracted.length;
+						movieDownloaded += embedded.extracted.length;
+						downloadedLanguages.push(...embedded.extracted.map((e) => e.result.language));
+					}
+
 					// Per-requirement backoff: attempt only requirements whose
 					// individual window is open.
-					const activeMissing = await filterSearchEligible('movie', movie.id, status.missing);
+					const activeMissing = await filterSearchEligible('movie', movie.id, embedded.remaining);
 					if (activeMissing.length === 0) return;
 
 					processed++;
@@ -352,9 +373,13 @@ async function searchMissingMovieSubtitles(
 							continue;
 						}
 
-						const bestMatch = selection.best;
 						try {
-							await downloadService.downloadForMovie(movie.id, bestMatch);
+							const { candidate: bestMatch, failures } = await downloadFirstAvailable(
+								selectCandidates(results.results, requirement, minScore),
+								(candidate) => downloadService.downloadForMovie(movie.id, candidate),
+								await getLanguageSettingsService().getMaxDownloadAttempts()
+							);
+							logFallback({ movieId: movie.id, language: requirement.tag }, failures);
 							downloaded++;
 							movieDownloaded++;
 
@@ -564,11 +589,23 @@ async function searchMissingEpisodeSubtitles(
 							// Get status for this episode
 							const status = await profileService.getEpisodeSubtitleStatus(episodeId);
 
+							// A track of the video itself comes first: timed exactly,
+							// nothing to download.
+							const embedded = await extractMissingFromEmbeddedTracks(
+								'episode',
+								episodeId,
+								status.missing
+							);
+							if (embedded.extracted.length > 0) {
+								processed++;
+								downloaded += embedded.extracted.length;
+							}
+
 							// Per-requirement backoff.
 							const activeMissing = await filterSearchEligible(
 								'episode',
 								episodeId,
-								status.missing
+								embedded.remaining
 							);
 							if (activeMissing.length === 0) return;
 
@@ -612,9 +649,13 @@ async function searchMissingEpisodeSubtitles(
 									continue;
 								}
 
-								const bestMatch = selection.best;
 								try {
-									await downloadService.downloadForEpisode(episodeId, bestMatch);
+									const { candidate: bestMatch, failures } = await downloadFirstAvailable(
+										selectCandidates(results.results, requirement, minScore),
+										(candidate) => downloadService.downloadForEpisode(episodeId, candidate),
+										await getLanguageSettingsService().getMaxDownloadAttempts()
+									);
+									logFallback({ episodeId, language: requirement.tag }, failures);
 									downloaded++;
 									episodeDownloaded++;
 

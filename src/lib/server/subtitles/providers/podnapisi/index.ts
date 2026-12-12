@@ -1,7 +1,8 @@
 /**
  * Podnapisi Provider Module
  *
- * Slovenian subtitle database with good European language coverage.
+ * The Slovenian subtitle database, served from slo-podnapisi.net: Slovenian,
+ * Croatian and English subtitles, no API key.
  */
 
 import { PodnapisiProvider } from './PodnapisiProvider';
@@ -9,47 +10,8 @@ import type { ProviderInfo } from '../registry';
 
 export { PodnapisiProvider } from './PodnapisiProvider';
 
-/** Supported languages */
-const PODNAPISI_LANGUAGES = [
-	'en',
-	'sl',
-	'hr',
-	'sr',
-	'bs',
-	'mk',
-	'bg',
-	'cs',
-	'sk',
-	'pl',
-	'hu',
-	'ro',
-	'de',
-	'es',
-	'fr',
-	'it',
-	'pt',
-	'nl',
-	'ru',
-	'el',
-	'tr',
-	'ar',
-	'he',
-	'vi',
-	'zh',
-	'ja',
-	'ko',
-	'sv',
-	'no',
-	'da',
-	'fi',
-	'uk',
-	'fa',
-	'id',
-	'th',
-	'et',
-	'lv',
-	'lt'
-];
+/** The site's own language selector carries exactly these three. */
+const PODNAPISI_LANGUAGES = ['sl', 'hr', 'en'];
 
 /**
  * Provider information for auto-registration
@@ -60,14 +22,15 @@ export const PROVIDER_INFO: ProviderInfo = {
 	definition: {
 		implementation: 'podnapisi',
 		name: 'Podnapisi',
-		description: 'Slovenian subtitle database with excellent European language coverage.',
-		website: 'https://www.podnapisi.net',
+		description:
+			'Slovenian subtitle database (Slovenian, Croatian and English) with no API key requirement.',
+		website: 'https://en.slo-podnapisi.net',
 		requiresApiKey: false,
 		requiresCredentials: false,
 		accessType: 'free',
 		supportedLanguages: PODNAPISI_LANGUAGES,
 		supportsHashSearch: false,
-		features: ['European languages', 'Slovenian focus', 'No API key required', 'Good quality'],
+		features: ['European languages', 'No API key required'],
 		settings: []
 	}
 };

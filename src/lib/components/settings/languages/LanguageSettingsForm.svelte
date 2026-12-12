@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import { SettingsSection } from '#lib/components/ui/settings/index.js';
-	import { FormSelect, FormCheckbox } from '#lib/components/ui/form/index.js';
+	import { FormSelect, FormCheckbox, FormInput } from '#lib/components/ui/form/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { getResponseErrorMessage } from '#lib/utils/http.js';
 	import { resolve } from '$app/paths';
@@ -28,6 +28,9 @@
 		assumedLanguage: string | null;
 		autoSyncSubtitles: boolean;
 		preferOriginalTitle: boolean;
+		extractEmbeddedTextSubtitles: boolean;
+		extractEmbeddedImageSubtitles: boolean;
+		maxDownloadAttempts: number;
 	}
 
 	interface Props {
@@ -65,6 +68,10 @@
 	let unknownPolicy = $state<'und' | 'assume-language'>('und');
 	let assumedLanguage = $state('');
 	let autoSyncSubtitles = $state(true);
+	let extractEmbeddedTextSubtitles = $state(false);
+	let extractEmbeddedImageSubtitles = $state(false);
+	/** How many subtitle candidates one requirement may try after a failed download. */
+	let maxDownloadAttempts = $state(3);
 
 	/** The values the drafts are compared against; trails `settings` until saved. */
 	let savedSnapshot = $state<LanguageSettingsValues>({
@@ -74,7 +81,10 @@
 		unknownSubtitlePolicy: 'und',
 		assumedLanguage: null,
 		autoSyncSubtitles: true,
-		preferOriginalTitle: false
+		preferOriginalTitle: false,
+		extractEmbeddedTextSubtitles: false,
+		extractEmbeddedImageSubtitles: false,
+		maxDownloadAttempts: 3
 	});
 
 	const dirtyState = $derived(
@@ -85,7 +95,10 @@
 			unknownPolicy !== savedSnapshot.unknownSubtitlePolicy ||
 			(assumedLanguage || null) !== (savedSnapshot.assumedLanguage ?? null) || // Switching back to the 'und' policy clears a stored assumed language.
 			(unknownPolicy === 'und' && !!savedSnapshot.assumedLanguage) ||
-			autoSyncSubtitles !== savedSnapshot.autoSyncSubtitles
+			autoSyncSubtitles !== savedSnapshot.autoSyncSubtitles ||
+			extractEmbeddedTextSubtitles !== savedSnapshot.extractEmbeddedTextSubtitles ||
+			extractEmbeddedImageSubtitles !== savedSnapshot.extractEmbeddedImageSubtitles ||
+			maxDownloadAttempts !== savedSnapshot.maxDownloadAttempts
 	);
 
 	$effect(() => {
@@ -109,6 +122,9 @@
 		unknownPolicy = settings.unknownSubtitlePolicy;
 		assumedLanguage = settings.assumedLanguage ?? '';
 		autoSyncSubtitles = settings.autoSyncSubtitles;
+		extractEmbeddedTextSubtitles = settings.extractEmbeddedTextSubtitles ?? false;
+		extractEmbeddedImageSubtitles = settings.extractEmbeddedImageSubtitles ?? false;
+		maxDownloadAttempts = settings.maxDownloadAttempts ?? 3;
 	});
 
 	/** Make sure the current value stays selectable even when absent from the catalogue. */
@@ -191,6 +207,18 @@
 		if (autoSyncSubtitles !== savedSnapshot.autoSyncSubtitles) {
 			patch.autoSyncSubtitles = autoSyncSubtitles;
 		}
+		if (extractEmbeddedTextSubtitles !== savedSnapshot.extractEmbeddedTextSubtitles) {
+			patch.extractEmbeddedTextSubtitles = extractEmbeddedTextSubtitles;
+		}
+		if (extractEmbeddedImageSubtitles !== savedSnapshot.extractEmbeddedImageSubtitles) {
+			patch.extractEmbeddedImageSubtitles = extractEmbeddedImageSubtitles;
+		}
+		// A cleared number input reports 0 (Number('')), which is below the
+		// smallest allowed count: that can only mean "not set", so send nothing
+		// rather than a value the server has to refuse.
+		if (maxDownloadAttempts >= 1 && maxDownloadAttempts !== savedSnapshot.maxDownloadAttempts) {
+			patch.maxDownloadAttempts = maxDownloadAttempts;
+		}
 
 		return patch;
 	}
@@ -211,6 +239,9 @@
 			unknownPolicy = updated.unknownSubtitlePolicy;
 			assumedLanguage = updated.assumedLanguage ?? '';
 			autoSyncSubtitles = updated.autoSyncSubtitles;
+			extractEmbeddedTextSubtitles = updated.extractEmbeddedTextSubtitles;
+			extractEmbeddedImageSubtitles = updated.extractEmbeddedImageSubtitles;
+			maxDownloadAttempts = updated.maxDownloadAttempts;
 			toasts.success(m.settings_languages_saved());
 			saved = true;
 			window.setTimeout(() => (saved = false), 2000);
@@ -298,6 +329,28 @@
 			description={m.settings_languages_autoSyncHint()}
 			bind:checked={autoSyncSubtitles}
 			size="md"
+		/>
+		<FormCheckbox
+			label={m.settings_languages_extractEmbeddedText()}
+			description={m.settings_languages_extractEmbeddedTextHint()}
+			bind:checked={extractEmbeddedTextSubtitles}
+			size="md"
+		/>
+		<FormCheckbox
+			label={m.settings_languages_extractEmbeddedImage()}
+			description={m.settings_languages_extractEmbeddedImageHint()}
+			bind:checked={extractEmbeddedImageSubtitles}
+			size="md"
+		/>
+		<FormInput
+			label={m.settings_languages_downloadAttempts()}
+			id="maxDownloadAttempts"
+			type="number"
+			bind:value={maxDownloadAttempts}
+			min={1}
+			max={10}
+			step={1}
+			helpText={m.settings_languages_downloadAttemptsHint()}
 		/>
 	</div>
 

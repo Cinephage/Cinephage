@@ -21,6 +21,8 @@
 		onSave: (data: IndexerFormData) => void | Promise<void>;
 		onDelete?: () => void;
 		onTest: (data: IndexerFormData) => Promise<{ success: boolean; error?: string }>;
+		onConnectJackett: () => void;
+		onConnectProwlarr: () => void;
 	}
 
 	let {
@@ -34,7 +36,9 @@
 		onClose,
 		onSave,
 		onDelete,
-		onTest
+		onTest,
+		onConnectJackett,
+		onConnectProwlarr
 	}: Props = $props();
 
 	// Form state - Basic
@@ -333,7 +337,15 @@
 
 	<!-- Definition Selection (only in add mode when not selected) -->
 	{#if mode === 'add' && !selectedDefinitionId}
-		<IndexerDefinitionPicker {definitions} onSelect={handleDefinitionSelect} onCancel={onClose} />
+		<IndexerDefinitionPicker
+			{definitions}
+			jackettConnected={jackettBaseUrl !== null}
+			prowlarrConnected={prowlarrBaseUrl !== null}
+			onSelect={handleDefinitionSelect}
+			{onConnectJackett}
+			{onConnectProwlarr}
+			onCancel={onClose}
+		/>
 	{:else}
 		<!-- Selected definition header (in add mode) -->
 		{#if mode === 'add' && selectedDefinition}

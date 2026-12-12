@@ -18,7 +18,7 @@ export const POST: RequestHandler = async (event) => {
 	if (authError) return authError;
 
 	try {
-		const result = await musicSearchService.searchForAlbum(event.params.id);
+		const result = await musicSearchService.searchForAlbum(event.params.id, { soulseek: true });
 		return Response.json({ success: true, ...result });
 	} catch (error) {
 		if (isAppError(error)) {

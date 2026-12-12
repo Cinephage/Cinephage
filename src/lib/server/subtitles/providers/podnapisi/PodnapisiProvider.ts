@@ -1,10 +1,27 @@
 /**
- * Podnapisi.net Provider Implementation
+ * Podnapisi (slo-podnapisi.net) Provider Implementation
  *
- * Podnapisi is a Slovenian subtitle database with good European language coverage.
- * Uses their public API for searching and downloading subtitles.
+ * The Slovenian subtitle database. Its old API host (podnapisi.net) stopped
+ * publishing an address in early 2026 - the domain still exists, but its zone
+ * carries no A or AAAA record - and the site itself lives on at
+ * slo-podnapisi.net, serving Slovenian, Croatian and English subtitles as
+ * server-rendered pages:
+ *
+ *   search   /podnapisi/?isci=<title>[&l=<year>]&j=<1 sl|2 hr|3 en>
+ *   results  one block per subtitle, each linking to
+ *            /info/p/<id>/l/<year>/i/<slug>/
+ *   info     that page holds the download link and, for an episode, its
+ *            season and episode in the document <title>
+ *   file     /prenesi-podnapis/prenos/<hash>.zip/ - a zip holding one .srt
+ *
+ * A result block says nothing about which episode it belongs to, so an episode
+ * search reads the first few result pages and keeps the ones whose season and
+ * episode match. Those pages are cached for half an hour: every missing
+ * episode of a show searches the same show, and the site's data does not
+ * change between them.
  */
 
+import * as cheerio from 'cheerio';
 import {
 	BaseSubtitleProvider,
 	DEFAULT_CAPABILITIES,
@@ -17,329 +34,339 @@ import type {
 	LanguageCode
 } from '../../types';
 import { createChildLogger } from '#lib/logging/index.js';
+import {
+	TooManyRequests,
+	ServiceUnavailable,
+	ParseResponseError
+} from '../../errors/ProviderErrors';
+import { assertSubtitleFetchUrlSafe } from '../../download-safety.js';
 
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
-import { TooManyRequests, ServiceUnavailable } from '../../errors/ProviderErrors';
 
-const API_BASE_URL = 'https://www.podnapisi.net/subtitles/search/old';
-const DOWNLOAD_BASE_URL = 'https://www.podnapisi.net/subtitles';
+const SITE_URL = 'https://en.slo-podnapisi.net';
+const SEARCH_URL = `${SITE_URL}/podnapisi/`;
 
-/** Podnapisi supported languages with their codes */
-const PODNAPISI_LANGUAGES: Record<string, string> = {
-	en: '2', // English
-	sl: '1', // Slovenian
-	hr: '8', // Croatian
-	sr: '10', // Serbian
-	bs: '11', // Bosnian
-	mk: '35', // Macedonian
-	bg: '33', // Bulgarian
-	cs: '7', // Czech
-	sk: '37', // Slovak
-	pl: '15', // Polish
-	hu: '17', // Hungarian
-	ro: '13', // Romanian
-	de: '5', // German
-	es: '4', // Spanish
-	fr: '3', // French
-	it: '6', // Italian
-	pt: '9', // Portuguese
-	nl: '14', // Dutch
-	ru: '12', // Russian
-	el: '16', // Greek
-	tr: '18', // Turkish
-	ar: '19', // Arabic
-	he: '22', // Hebrew
-	vi: '45', // Vietnamese
-	zh: '21', // Chinese
-	ja: '38', // Japanese
-	ko: '42', // Korean
-	sv: '20', // Swedish
-	no: '23', // Norwegian
-	da: '24', // Danish
-	fi: '25', // Finnish
-	uk: '46', // Ukrainian
-	fa: '52', // Persian
-	id: '47', // Indonesian
-	th: '44', // Thai
-	et: '34', // Estonian
-	lv: '36', // Latvian
-	lt: '39' // Lithuanian
+/**
+ * The site's language selector: 1 Slovenian, 2 Croatian, 3 English. It serves
+ * nothing else, whatever the old podnapisi.net carried.
+ */
+const SITE_LANGUAGES: Record<string, string> = {
+	sl: '1',
+	hr: '2',
+	en: '3'
 };
 
-interface PodnapisiSearchResult {
+/** How many of a show's result pages an episode search reads to find its S/E. */
+const MAX_EPISODE_PROBES = 12;
+
+/** The site's data changes weekly at most; a search per episode refetches it otherwise. */
+const INFO_CACHE_TTL_MS = 30 * 60 * 1000;
+
+/** One subtitle block on a search page. */
+export interface PodnapisiBlock {
+	/** Absolute URL of the subtitle's info page */
+	infoUrl: string;
+	/** Page id from the info URL (one per subtitle) */
 	id: string;
 	title: string;
-	year?: string;
-	releases?: string;
-	language: string;
-	downloads: string;
-	rating?: string;
-	flags?: string[];
-	hearing_impaired?: boolean;
+	year?: number;
+	/** Language the block is filed under, from its flag image */
+	language?: LanguageCode;
+	fps?: string;
+	downloads: number;
+	hearingImpaired: boolean;
 }
 
+/** What a subtitle's info page says about itself. */
+export interface PodnapisiInfo {
+	season?: number;
+	episode?: number;
+	/** Absolute URL of the zip */
+	zipUrl?: string;
+}
+
+const infoCache = new Map<string, { at: number; info: PodnapisiInfo }>();
+
+/** Read the subtitle blocks of a search page. */
+export function parseSearchBlocks(html: string): PodnapisiBlock[] {
+	const $ = cheerio.load(html);
+	const blocks: PodnapisiBlock[] = [];
+
+	$('div.podnapisi_okno_podatki').each((_, element) => {
+		const $block = $(element);
+		const link = $block.find('a[href*="/info/p/"]').first();
+		const href = link.attr('href');
+		const label = link.text().trim();
+		if (!href || !label) return;
+
+		const id = href.match(/\/info\/p\/(\d+)/)?.[1];
+		if (!id) return;
+
+		const year = Number(label.match(/\((\d{4})\)\s*$/)?.[1]);
+		const language = $block
+			.find('img.podnapisi_jezik_slikca')
+			.attr('src')
+			?.match(/\/(sl|hr|en)\.png/)?.[1];
+
+		blocks.push({
+			infoUrl: href.startsWith('http') ? href : `${SITE_URL}${href}`,
+			id,
+			title: label.replace(/\s*\(\d{4}\)\s*$/, '').trim(),
+			year: Number.isFinite(year) ? year : undefined,
+			language: language as LanguageCode | undefined,
+			fps: $block.find('.podnapisi_naslov_text_fps').text().trim() || undefined,
+			downloads: Number($block.find('.podnapisi_naslov_text_prenosi').text().trim()) || 0,
+			// The site marks a hearing-impaired subtitle on the info page; the
+			// search block carries only quality, size and download count.
+			hearingImpaired: false
+		});
+	});
+
+	return blocks;
+}
+
+/**
+ * Read what an info page states: its season/episode (episodes only) and the
+ * download link. The download href is relative to the page, and the trailing
+ * slash is part of it.
+ */
+export function parseInfoPage(html: string): PodnapisiInfo {
+	const $ = cheerio.load(html);
+	const pageTitle = $('title').text();
+	const marker = pageTitle.match(/Season:\s*(\d+)\s*-\s*Episode:\s*(\d+)/i);
+	const zipHref = $('a[href*="/prenos/"]').first().attr('href');
+
+	return {
+		season: marker ? Number(marker[1]) : undefined,
+		episode: marker ? Number(marker[2]) : undefined,
+		zipUrl: zipHref ? (zipHref.startsWith('http') ? zipHref : `${SITE_URL}${zipHref}`) : undefined
+	};
+}
+
+/**
+ * Title comparison: the site stores a show or film under its own title, so the
+ * names have to be the same one - not "Tales Of The Walking Dead" for a search
+ * for "The Walking Dead". Case, accents, punctuation and a leading article are
+ * the only differences tolerated.
+ */
+export function titlesMatch(left: string, right: string): boolean {
+	const normalise = (value: string) =>
+		value
+			.toLowerCase()
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.replace(/^the\s+/, '')
+			.replace(/[^a-z0-9]+/g, ' ')
+			.trim();
+	const a = normalise(left);
+	const b = normalise(right);
+	return a.length > 0 && a === b;
+}
+
+const REQUEST_HEADERS = {
+	Accept: 'text/html,application/xhtml+xml',
+	'User-Agent':
+		'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
+};
+
 export class PodnapisiProvider extends BaseSubtitleProvider {
-	// Parses hearing_impaired from the search response.
 	protected override _capabilities: ProviderCapabilities = {
 		...DEFAULT_CAPABILITIES,
-		hearingImpairedVerifiable: true
+		hearingImpairedVerifiable: false
 	};
+
 	get implementation(): string {
 		return 'podnapisi';
 	}
 
 	get supportedLanguages(): LanguageCode[] {
-		return Object.keys(PODNAPISI_LANGUAGES);
+		return Object.keys(SITE_LANGUAGES) as LanguageCode[];
 	}
 
 	get supportsHashSearch(): boolean {
-		return false; // Podnapisi uses hash but we'll use title search
+		return false;
 	}
 
-	/**
-	 * Search for subtitles on Podnapisi
-	 */
 	async search(
 		criteria: SubtitleSearchCriteria,
 		options?: ProviderSearchOptions
 	): Promise<SubtitleSearchResult[]> {
 		try {
+			const wanted = criteria.seriesTitle || criteria.title;
+			const isEpisode = criteria.season !== undefined && criteria.episode !== undefined;
 			const results: SubtitleSearchResult[] = [];
 
-			// Search for each requested language
-			for (const lang of criteria.languages) {
-				const langCode = PODNAPISI_LANGUAGES[lang];
-				if (!langCode) continue;
+			for (const language of criteria.languages) {
+				const siteLanguage = SITE_LANGUAGES[String(language).split('-')[0]];
+				if (!siteLanguage) continue;
 
-				// Build search URL
-				const searchParams = new URLSearchParams();
+				const params = new URLSearchParams({ isci: wanted, j: siteLanguage });
+				if (criteria.year) params.set('l', String(criteria.year));
 
-				// Add title search
-				const searchTitle = criteria.seriesTitle || criteria.title;
-				searchParams.append('keywords', searchTitle);
-
-				// Add year if available
-				if (criteria.year) {
-					searchParams.append('year', criteria.year.toString());
-				}
-
-				// Add language
-				searchParams.append('language', langCode);
-
-				// Add TV episode info
-				if (criteria.season !== undefined) {
-					searchParams.append('seasons', criteria.season.toString());
-				}
-				if (criteria.episode !== undefined) {
-					searchParams.append('episodes', criteria.episode.toString());
-				}
-
-				// Make request
-				const url = `${API_BASE_URL}?${searchParams.toString()}`;
-				const response = await this.fetchWithTimeout(url, {
-					timeout: options?.timeout || 15000,
-					headers: {
-						Accept: 'application/json',
-						'User-Agent': 'Cinephage/1.0'
-					}
+				const response = await this.fetchWithTimeout(`${SEARCH_URL}?${params.toString()}`, {
+					timeout: options?.timeout || 20000,
+					headers: REQUEST_HEADERS
 				});
 
 				if (!response.ok) {
-					logger.warn(
-						{
-							status: response.status,
-							language: lang
-						},
-						'[Podnapisi] Search request failed'
-					);
-					// Throw typed errors for specific status codes
 					if (response.status === 429) {
-						const retryAfter = response.headers.get('retry-after');
-						throw new TooManyRequests('podnapisi', retryAfter ? parseInt(retryAfter) : undefined);
+						throw new TooManyRequests('podnapisi', undefined);
 					}
 					if (response.status >= 500) {
 						throw new ServiceUnavailable('podnapisi');
 					}
+					logger.warn({ status: response.status, language }, '[Podnapisi] Search failed');
 					continue;
 				}
 
-				// Parse response
-				const data = await response.json();
-				const items: PodnapisiSearchResult[] = data.data || data.subtitles || [];
+				const blocks = parseSearchBlocks(await response.text()).filter(
+					(block) =>
+						titlesMatch(block.title, wanted) &&
+						(!criteria.year || !block.year || Math.abs(block.year - criteria.year) <= 1) &&
+						(!block.language || block.language === language)
+				);
 
-				// Transform results
-				for (const item of items) {
-					results.push(this.transformResult(item, lang));
+				if (!isEpisode) {
+					for (const block of blocks) {
+						results.push(this.toResult(block, language, criteria));
+					}
+					continue;
+				}
+
+				// A block never says which episode it is: the info page does.
+				for (const block of blocks.slice(0, MAX_EPISODE_PROBES)) {
+					const info = await this.readInfo(block.infoUrl, options?.timeout);
+					if (!info) continue;
+					if (info.season !== criteria.season || info.episode !== criteria.episode) continue;
+					results.push(this.toResult(block, language, criteria, info));
 				}
 			}
 
-			// Sort by download count
 			results.sort((a, b) => (b.downloadCount || 0) - (a.downloadCount || 0));
-
-			// Limit results
-			const maxResults = options?.maxResults || 25;
-			const limited = results.slice(0, maxResults);
-
-			this.logSearch(criteria, limited.length);
-			return limited;
+			return results.slice(0, options?.maxResults || 25);
 		} catch (error) {
 			this.logError('search', error);
 			throw error;
 		}
 	}
 
-	/**
-	 * Download a subtitle file
-	 */
 	async download(result: SubtitleSearchResult): Promise<Buffer> {
 		try {
-			const subtitleId = result.providerSubtitleId;
-			const downloadUrl = `${DOWNLOAD_BASE_URL}/${subtitleId}/download`;
+			const infoUrl = result.providerSubtitleId.startsWith('http')
+				? result.providerSubtitleId
+				: `${SITE_URL}${result.providerSubtitleId}`;
 
-			const response = await this.fetchWithTimeout(downloadUrl, {
-				timeout: 30000,
-				headers: {
-					'User-Agent': 'Cinephage/1.0'
-				}
+			const info = await this.readInfo(infoUrl);
+			if (!info?.zipUrl) {
+				throw new ParseResponseError('podnapisi', 'Download link not found on the subtitle page');
+			}
+
+			// The link is scraped from a provider page, so it is third-party data:
+			// screen the URL the fetch will actually use.
+			await assertSubtitleFetchUrlSafe(info.zipUrl);
+
+			const response = await this.fetchWithTimeout(info.zipUrl, {
+				timeout: 40000,
+				headers: { ...REQUEST_HEADERS, Accept: 'application/zip,*/*' }
 			});
 
 			if (!response.ok) {
 				if (response.status === 429) {
-					const retryAfter = response.headers.get('retry-after');
-					throw new TooManyRequests('podnapisi', retryAfter ? parseInt(retryAfter) : undefined);
+					throw new TooManyRequests('podnapisi', undefined);
 				}
 				if (response.status >= 500) {
 					throw new ServiceUnavailable('podnapisi');
 				}
-				throw new Error(`Download failed: ${response.status} ${response.statusText}`);
+				throw new Error(`Download failed: ${response.status}`);
 			}
 
-			// Check if response is a zip file (Podnapisi often returns zipped subtitles)
-			const contentType = response.headers.get('content-type') || '';
-			const buffer = Buffer.from(await response.arrayBuffer());
-
-			// If it's a zip, we'd need to extract it - for now return as-is
-			// The download service will handle extraction
-			if (contentType.includes('zip') || buffer.slice(0, 2).toString() === 'PK') {
-				logger.debug(
-					{
-						subtitleId,
-						size: buffer.length
-					},
-					'[Podnapisi] Downloaded zipped subtitle'
-				);
-			}
-
-			return buffer;
+			return Buffer.from(await response.arrayBuffer());
 		} catch (error) {
 			this.logError('download', error);
 			throw error;
 		}
 	}
 
-	/**
-	 * Test provider connectivity
-	 */
 	async test(): Promise<{ success: boolean; message: string; responseTime: number }> {
 		const startTime = Date.now();
 		try {
-			const searchParams = new URLSearchParams({
-				keywords: 'test',
-				language: '2' // English
-			});
-
-			const response = await this.fetchWithTimeout(`${API_BASE_URL}?${searchParams.toString()}`, {
+			const response = await this.fetchWithTimeout(SITE_URL, {
 				timeout: 10000,
-				headers: {
-					Accept: 'application/json',
-					'User-Agent': 'Cinephage/1.0'
-				}
+				headers: REQUEST_HEADERS
 			});
-
-			if (!response.ok) {
-				throw new Error(`API returned ${response.status}`);
-			}
-
-			const responseTime = Date.now() - startTime;
-			logger.info('[Podnapisi] Provider test successful');
-			return { success: true, message: 'Connection successful', responseTime };
+			return {
+				success: response.ok,
+				message: response.ok ? 'Connection successful' : `HTTP ${response.status}`,
+				responseTime: Date.now() - startTime
+			};
 		} catch (error) {
-			const responseTime = Date.now() - startTime;
-			this.logError('test', error);
 			return {
 				success: false,
-				message: error instanceof Error ? error.message : 'Unknown error',
-				responseTime
+				message: error instanceof Error ? error.message : 'Connection failed',
+				responseTime: Date.now() - startTime
 			};
 		}
 	}
 
-	/**
-	 * Transform API result to our format
-	 */
-	private transformResult(
-		item: PodnapisiSearchResult,
-		language: LanguageCode
-	): SubtitleSearchResult {
-		const downloads = parseInt(item.downloads || '0', 10);
+	/** An info page, from the cache when it was read recently. */
+	private async readInfo(infoUrl: string, timeout?: number): Promise<PodnapisiInfo | null> {
+		const cached = infoCache.get(infoUrl);
+		if (cached && Date.now() - cached.at < INFO_CACHE_TTL_MS) return cached.info;
 
+		try {
+			const response = await this.fetchWithTimeout(infoUrl, {
+				timeout: timeout || 20000,
+				headers: REQUEST_HEADERS
+			});
+			if (!response.ok) return null;
+
+			const info = parseInfoPage(await response.text());
+			infoCache.set(infoUrl, { at: Date.now(), info });
+			return info;
+		} catch (error) {
+			logger.debug(
+				{ infoUrl, error: error instanceof Error ? error.message : String(error) },
+				'[Podnapisi] Could not read a subtitle page'
+			);
+			return null;
+		}
+	}
+
+	private toResult(
+		block: PodnapisiBlock,
+		language: LanguageCode,
+		criteria: SubtitleSearchCriteria,
+		info?: PodnapisiInfo
+	): SubtitleSearchResult {
+		const isEpisode = info?.season !== undefined && info.episode !== undefined;
 		return {
 			providerId: this.id,
 			providerName: this.name,
-			providerSubtitleId: item.id,
-
+			providerSubtitleId: block.infoUrl,
 			language,
-			title: item.title,
-			releaseName: item.releases,
-
-			isForced: (item.flags || []).includes('foreign_only'),
-			isHearingImpaired: item.hearing_impaired || (item.flags || []).includes('hearing_impaired'),
-			format: 'srt', // Podnapisi primarily has SRT
-
+			title: block.title,
+			// An episode's block has no release name of its own; its season and
+			// episode are what the row is filed by, and what the wrong-episode
+			// guard downstream reads.
+			releaseName: isEpisode
+				? `S${String(info.season).padStart(2, '0')}E${String(info.episode).padStart(2, '0')}`
+				: undefined,
+			fileName: undefined,
+			isForced: false,
+			isHearingImpaired: block.hearingImpaired,
+			format: 'srt',
 			isHashMatch: false,
-			matchScore: this.calculateScore(item),
-			scoreBreakdown: {
-				hashMatch: 0,
-				titleMatch: 50,
-				yearMatch: item.year ? 20 : 0,
-				releaseGroupMatch: item.releases ? 15 : 0,
-				sourceMatch: 0,
-				codecMatch: 0,
-				hiPenalty: 0,
-				forcedBonus: 0
-			},
-
-			downloadCount: downloads,
-			rating: item.rating ? parseFloat(item.rating) : undefined
+			matchScore: this.score(block, criteria),
+			downloadCount: block.downloads
 		};
 	}
 
-	/**
-	 * Calculate match score
-	 */
-	private calculateScore(item: PodnapisiSearchResult): number {
-		let score = 50; // Base score for title match
-
-		// Year match bonus
-		if (item.year) {
-			score += 20;
-		}
-
-		// Release info bonus
-		if (item.releases) {
-			score += 15;
-		}
-
-		// Popularity bonus (capped)
-		const downloads = parseInt(item.downloads || '0', 10);
-		score += Math.min(downloads / 100, 10);
-
-		// Rating bonus
-		if (item.rating) {
-			const rating = parseFloat(item.rating);
-			score += Math.min(rating * 2, 10);
-		}
-
-		return Math.round(score);
+	/** Title, year and popularity, on the same 0-100 scale as the other providers. */
+	private score(block: PodnapisiBlock, criteria: SubtitleSearchCriteria): number {
+		let score = 50;
+		if (titlesMatch(block.title, criteria.title)) score += 20;
+		if (criteria.year && block.year && Math.abs(block.year - criteria.year) <= 1) score += 15;
+		if (block.downloads > 0) score += Math.min(10, Math.round(Math.log10(block.downloads) * 4));
+		return Math.min(100, score);
 	}
 }

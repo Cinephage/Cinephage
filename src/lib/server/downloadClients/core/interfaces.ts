@@ -71,6 +71,19 @@ export interface AddDownloadOptions {
 		/** Relative torrent paths to keep (preferred when client supports path matching) */
 		filePaths?: string[];
 	};
+	/**
+	 * Soulseek (slskd) request: one peer, the exact files to take from it.
+	 *
+	 * Soulseek has no magnet and no NZB - the unit of work is "these files, from
+	 * this named user" - so it gets a field of its own rather than being forced
+	 * into `downloadUrl`, where it would look like a URL and behave like nothing.
+	 */
+	soulseek?: {
+		username: string;
+		files: Array<{ filename: string; size: number }>;
+		/** Relative to the client's downloads directory; slskd creates it. */
+		destination?: string;
+	};
 }
 
 /**
