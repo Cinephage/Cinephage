@@ -49,6 +49,8 @@ function toPublicInfo(record: MediaBrowserServerRecord): MediaBrowserServerPubli
 		onRename: record.onRename,
 		onDelete: record.onDelete,
 		plexSignIn: record.serverType === 'plex' && record.plexSignIn === true,
+		jellyfinSignIn: record.serverType === 'jellyfin' && record.jellyfinSignIn === true,
+		embySignIn: record.serverType === 'emby' && record.embySignIn === true,
 		pathMappings: record.pathMappings,
 		serverName: record.serverName,
 		serverVersion: record.serverVersion,
@@ -214,8 +216,10 @@ class MediaBrowserManager {
 			onUpgrade: input.onUpgrade ?? true,
 			onRename: input.onRename ?? true,
 			onDelete: input.onDelete ?? true,
-			// Only meaningful for Plex; never stored as on for other types.
+			// Only meaningful for their own provider; never stored as on for others.
 			plexSignIn: input.serverType === 'plex' && input.plexSignIn === true,
+			jellyfinSignIn: input.serverType === 'jellyfin' && input.jellyfinSignIn === true,
+			embySignIn: input.serverType === 'emby' && input.embySignIn === true,
 			pathMappings: input.pathMappings ?? null,
 			createdAt: now,
 			updatedAt: now
@@ -258,6 +262,16 @@ class MediaBrowserManager {
 			updates.plexSignIn = false;
 		} else if (input.plexSignIn !== undefined) {
 			updates.plexSignIn = input.plexSignIn;
+		}
+		if (effectiveType !== 'jellyfin') {
+			updates.jellyfinSignIn = false;
+		} else if (input.jellyfinSignIn !== undefined) {
+			updates.jellyfinSignIn = input.jellyfinSignIn;
+		}
+		if (effectiveType !== 'emby') {
+			updates.embySignIn = false;
+		} else if (input.embySignIn !== undefined) {
+			updates.embySignIn = input.embySignIn;
 		}
 
 		// If host or API key changed, clear the client cache

@@ -39,6 +39,15 @@ export function jellyfinSubject(serverId: string, serverUserId: string): string 
 	return `${serverId}:${serverUserId}`;
 }
 
+/**
+ * `providerId` is 'emby'; Emby has no Quick Connect, but shares Jellyfin's
+ * /Users/AuthenticateByName shape, so emby-plugin.ts authenticates through
+ * authenticateJellyfinUser() below and only needs its own subject composer.
+ */
+export function embySubject(serverId: string, serverUserId: string): string {
+	return `${serverId}:${serverUserId}`;
+}
+
 function authHeaders(server: MediaBrowserServerRecord): Record<string, string> {
 	const headers = MediaBrowserClient.authHeadersFor(server.serverType, server.apiKey);
 	if (typeof headers.Authorization === 'string') {

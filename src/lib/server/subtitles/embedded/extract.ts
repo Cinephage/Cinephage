@@ -18,6 +18,7 @@ import { runFFprobe } from '#lib/server/library/ffprobe.js';
 import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
 import { matchesRequirement } from '../requirement-matcher.js';
 import { parseSubtitleToCues } from '../sync/parsers.js';
+import { videoReadTimeoutMs, withVideoRead } from '../video-reads.js';
 import { listEmbeddedSubtitleTracks, type EmbeddedSubtitleTrack } from '../sync/embedded-tracks.js';
 import { bitmapToPgm, decodePgs, type PgsCue } from './pgs.js';
 import { decodeVobsub, parseHexDump, parseIdxHeight, parseIdxPalette } from './vobsub.js';
@@ -144,14 +145,21 @@ export async function extractEmbeddedSubtitle(
 	return null;
 }
 
-async function runFfmpeg(args: string[]): Promise<Buffer> {
+/** An ffmpeg run over the whole of `videoPath`, in turn with the other whole-video reads. */
+function runFfmpeg(videoPath: string, args: string[]): Promise<Buffer> {
 	const ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg';
-	const { stdout } = await execFileAsync(ffmpegPath, ['-v', 'error', '-nostdin', ...args], {
-		timeout: EXTRACTION_TIMEOUT_MS,
-		maxBuffer: EXTRACTION_MAX_BUFFER,
-		encoding: 'buffer'
+	return withVideoRead(async () => {
+		const { stdout } = await execFileAsync(
+			ffmpegPath,
+			['-v', 'error', '-nostdin', '-i', videoPath, ...args],
+			{
+				timeout: await videoReadTimeoutMs(videoPath, EXTRACTION_TIMEOUT_MS),
+				maxBuffer: EXTRACTION_MAX_BUFFER,
+				encoding: 'buffer'
+			}
+		);
+		return stdout;
 	});
-	return stdout;
 }
 
 async function extractTextTrack(
@@ -159,9 +167,7 @@ async function extractTextTrack(
 	track: EmbeddedSubtitleTrack
 ): Promise<EmbeddedExtraction | null> {
 	const format = ASS_CODECS.has(track.codec) ? 'ass' : 'srt';
-	const content = await runFfmpeg([
-		'-i',
-		videoPath,
+	const content = await runFfmpeg(videoPath, [
 		'-map',
 		`0:${track.index}`,
 		'-c:s',
@@ -238,34 +244,31 @@ async function readPgsCues(
 	workDir: string
 ): Promise<PgsCue[]> {
 	const supPath = join(workDir, 'track.sup');
-	await runFfmpeg([
-		'-i',
-		videoPath,
-		'-map',
-		`0:${track.index}`,
-		'-c:s',
-		'copy',
-		'-f',
-		'sup',
-		supPath
-	]);
+	await runFfmpeg(videoPath, ['-map', `0:${track.index}`, '-c:s', 'copy', '-f', 'sup', supPath]);
 	return decodePgs(await readFile(supPath));
 }
 
 /** A DVD track's packets and idx header, as ffprobe hex dumps. */
 async function readVobsubCues(videoPath: string, track: EmbeddedSubtitleTrack): Promise<PgsCue[]> {
 	const ffprobePath = process.env.FFPROBE_PATH || 'ffprobe';
-	const probe = (entries: string[]) =>
+	const probe = (entries: string[], timeout: number) =>
 		execFileAsync(
 			ffprobePath,
 			['-v', 'error', '-select_streams', String(track.index), ...entries, '-of', 'json', videoPath],
-			{ timeout: EXTRACTION_TIMEOUT_MS, maxBuffer: VOBSUB_PROBE_MAX_BUFFER }
+			{ timeout, maxBuffer: VOBSUB_PROBE_MAX_BUFFER }
 		).then(({ stdout }) => JSON.parse(stdout) as Record<string, unknown>);
 
-	const streams = (await probe(['-show_streams', '-show_data'])).streams as
+	// The stream header is read from the start of the file; the packets need all of it.
+	const streams = (await probe(['-show_streams', '-show_data'], EXTRACTION_TIMEOUT_MS)).streams as
 		Array<{ extradata?: string }> | undefined;
 	const idx = Buffer.from(parseHexDump(streams?.[0]?.extradata ?? '')).toString('latin1');
-	const packets = ((await probe(['-show_packets', '-show_data'])).packets ?? []) as Array<{
+	const packetProbe = await withVideoRead(async () =>
+		probe(
+			['-show_packets', '-show_data'],
+			await videoReadTimeoutMs(videoPath, EXTRACTION_TIMEOUT_MS)
+		)
+	);
+	const packets = (packetProbe.packets ?? []) as Array<{
 		pts_time?: string;
 		duration_time?: string;
 		data?: string;

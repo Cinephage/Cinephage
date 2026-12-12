@@ -21,6 +21,7 @@ import {
 	type FFprobeOutput,
 	type FFprobeStream
 } from '#lib/server/library/ffprobe.js';
+import { videoReadTimeoutMs, withVideoRead } from '../video-reads.js';
 import { parseSubtitleToSpans } from './parsers.js';
 import { createTimeSpan, type TimeSpan } from './types.js';
 
@@ -144,11 +145,21 @@ export function parseImagePacketSpans(csv: string): TimeSpan[] {
 	return spans;
 }
 
-async function extractTrackSpans(
+/** Reads the whole file: waits its turn among the other reads of whole videos. */
+function extractTrackSpans(videoPath: string, track: EmbeddedSubtitleTrack): Promise<TimeSpan[]> {
+	return withVideoRead(async () =>
+		readTrackSpans(videoPath, track, {
+			timeout: await videoReadTimeoutMs(videoPath, EXTRACTION_TIMEOUT_MS),
+			maxBuffer: EXTRACTION_MAX_BUFFER
+		})
+	);
+}
+
+async function readTrackSpans(
 	videoPath: string,
-	track: EmbeddedSubtitleTrack
+	track: EmbeddedSubtitleTrack,
+	options: { timeout: number; maxBuffer: number }
 ): Promise<TimeSpan[]> {
-	const options = { timeout: EXTRACTION_TIMEOUT_MS, maxBuffer: EXTRACTION_MAX_BUFFER };
 	if (track.kind === 'text') {
 		const ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg';
 		const { stdout } = await execFileAsync(

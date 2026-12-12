@@ -22,6 +22,7 @@ import { isSetupComplete, resetSetupCompleteCache, claimFirstUserBootstrap } fro
 import { plexAuth } from './plex-plugin.js';
 import { oidcAuth } from './oidc-plugin.js';
 import { jellyfinAuth } from './jellyfin-plugin.js';
+import { embyAuth } from './emby-plugin.js';
 import { getTrustedProvisioningSource } from './provisioning.js';
 
 function getFirstForwardedHeaderValue(value: string | null): string | null {
@@ -253,6 +254,7 @@ export const auth = betterAuth({
 		plexAuth(),
 		oidcAuth(),
 		jellyfinAuth(),
+		embyAuth(),
 		sveltekitCookies(getRequestEvent) // Must be last plugin for proper cookie handling
 	],
 
@@ -275,7 +277,13 @@ export const auth = betterAuth({
 		enabled: true,
 		window: 900, // 15 minutes
 		max: 5, // 5 attempts
-		storage: 'database'
+		storage: 'database',
+		customRules: {
+			// Sign-out is not a credential-guessing target - rate-limiting it
+			// like a login attempt only risks locking someone out of logging
+			// out (e.g. several tabs/devices signing out in quick succession).
+			'/sign-out': false
+		}
 	},
 
 	// Database hooks for user management. Written for multi-user readiness:

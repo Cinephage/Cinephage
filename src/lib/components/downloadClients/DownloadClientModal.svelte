@@ -160,7 +160,8 @@
 	);
 	const pickerClientDefinitions = $derived(visibleClientDefinitions);
 	const usesApiKey = $derived(
-		selectedDefinition?.protocol === 'usenet' && selectedDefinition?.id === 'sabnzbd'
+		selectedDefinition?.id === 'slskd' ||
+			(selectedDefinition?.protocol === 'usenet' && selectedDefinition?.id === 'sabnzbd')
 	);
 	const isNntpServer = $derived(implementation === 'nntp');
 	const isDebrid = $derived(selectedDefinition?.isDebrid === true);
@@ -457,7 +458,9 @@
 		showFolderBrowser = true;
 	}
 
-	function getProtocolLabel(protocol: 'torrent' | 'usenet' | 'nntp' | 'debrid'): string {
+	function getProtocolLabel(
+		protocol: 'torrent' | 'usenet' | 'nntp' | 'debrid' | 'soulseek'
+	): string {
 		switch (protocol) {
 			case 'torrent':
 				return m.downloadClient_protocol_torrent();
@@ -467,6 +470,11 @@
 				return m.downloadClient_protocol_nntp();
 			case 'debrid':
 				return m.downloadClient_protocol_debrid();
+			case 'soulseek':
+				// A network name, not a word to translate.
+				return 'Soulseek';
+			default:
+				return protocol;
 		}
 	}
 

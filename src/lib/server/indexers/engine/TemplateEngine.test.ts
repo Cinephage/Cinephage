@@ -235,4 +235,71 @@ describe('TemplateEngine', () => {
 			expect(engine.getVariable('.Config.disabled')).toBeNull();
 		});
 	});
+
+	describe('conditionals', () => {
+		it('pairs an if without else with its own end when a later block has an else', () => {
+			// TorrentLeech shape (issue #762): the categories and freeleech blocks
+			// have no else, then the IMDBID block does. The old regex paired the
+			// categories if with the IMDBID else.
+			engine.setVariable('.Categories', ['8', '9']);
+			engine.setVariable('.Config.freeleech', null);
+			engine.setVariable('.Query.IMDBID', '');
+			engine.setVariable('.Keywords', 'dune');
+
+			const path =
+				'torrents/browse/list{{ if .Categories }}/categories/{{ join .Categories "," }}{{ end }}' +
+				'{{ if .Config.freeleech }}/facets/tags:FREELEECH{{ end }}' +
+				'{{ if .Query.IMDBID }}/imdbID/{{ .Query.IMDBID }}{{ else }}/exact/1/query/{{ .Keywords }}{{ end }}' +
+				'/orderby/added/order/desc';
+
+			expect(engine.expand(path)).toBe(
+				'torrents/browse/list/categories/8,9/exact/1/query/dune/orderby/added/order/desc'
+			);
+		});
+
+		it('still expands the same path when categories are empty', () => {
+			engine.setVariable('.Categories', []);
+			engine.setVariable('.Config.freeleech', null);
+			engine.setVariable('.Query.IMDBID', '');
+			engine.setVariable('.Keywords', 'dune');
+
+			const path =
+				'torrents/browse/list{{ if .Categories }}/categories/{{ join .Categories "," }}{{ end }}' +
+				'{{ if .Config.freeleech }}/facets/tags:FREELEECH{{ end }}' +
+				'{{ if .Query.IMDBID }}/imdbID/{{ .Query.IMDBID }}{{ else }}/exact/1/query/{{ .Keywords }}{{ end }}';
+
+			expect(engine.expand(path)).toBe('torrents/browse/list/exact/1/query/dune');
+		});
+
+		it('handles nested if/else on both branches', () => {
+			engine.setVariable('.A', '.True');
+			engine.setVariable('.B', null);
+
+			expect(
+				engine.expand('{{ if .A }}A{{ if .B }}B{{ else }}b{{ end }}{{ else }}a{{ end }}')
+			).toBe('Ab');
+
+			engine.setVariable('.A', null);
+			expect(
+				engine.expand('{{ if .A }}A{{ if .B }}B{{ else }}b{{ end }}{{ else }}a{{ end }}')
+			).toBe('a');
+		});
+
+		it('does not treat a logic word in literal text as a function call', () => {
+			// This is the exact title fallback that produced "TorrentLeech did .True".
+			engine.setVariable('.Result.title_test', null);
+
+			expect(
+				engine.expand(
+					'{{ if .Result.title_test }}{{ .Result.title_test }}{{ else }}TorrentLeech did not provide a title{{ end }}'
+				)
+			).toBe('TorrentLeech did not provide a title');
+		});
+
+		it('still evaluates logic functions inside actions', () => {
+			engine.setVariable('.X', 'yes');
+
+			expect(engine.expand('{{ if not .X }}negated{{ else }}kept{{ end }}')).toBe('kept');
+		});
+	});
 });
