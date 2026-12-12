@@ -443,7 +443,8 @@ function isKeyValueSecretEntry(tableName: TableName, row: Record<string, unknown
 			'tvdb_api_key',
 			'tvdb_api_pin',
 			'jackett_connection',
-			'prowlarr_connection'
+			'prowlarr_connection',
+			'mail_server'
 		].includes(row.key);
 	}
 

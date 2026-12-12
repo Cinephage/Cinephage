@@ -35,6 +35,8 @@ export interface AgentField {
 	 * means "keep the stored secret".
 	 */
 	secret?: boolean;
+	/** Only shown in the form while this other field has a value. */
+	showWhenSet?: string;
 }
 
 /** Provider configuration as stored in `notification_connections.config`. */

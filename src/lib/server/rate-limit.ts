@@ -151,7 +151,7 @@ function isPrivateIp(ip: string | undefined | null): boolean {
  * Security: Prevents IP spoofing by only trusting X-Forwarded-For when
  * the direct connection comes from a private IP (indicating a reverse proxy)
  */
-function getRateLimitKey(event: RequestEvent, prefix: string): string {
+export function getRateLimitKey(event: RequestEvent, prefix: string): string {
 	// Signed-in traffic is keyed by account, not by address + user agent. The
 	// user agent is client-controlled, so folding it into the key let a script
 	// mint a fresh bucket per request; the account cannot be rotated without
@@ -201,8 +201,7 @@ function getRateLimitKey(event: RequestEvent, prefix: string): string {
  * Check if request is within rate limit
  * Returns true if allowed, false if rate limited
  */
-function isWithinLimit(key: string, config: RateLimitConfig): boolean {
-	const now = Date.now();
+function isWithinLimit(key: string, config: RateLimitConfig, now = Date.now()): boolean {
 	const entry = rateLimitStore.get(key);
 
 	if (!entry || now > entry.resetTime) {
@@ -220,6 +219,21 @@ function isWithinLimit(key: string, config: RateLimitConfig): boolean {
 
 	entry.count++;
 	return true;
+}
+
+/**
+ * Counts one hit against `key` in the shared store (pruned with the rest) and
+ * returns whether it is within `maxRequests` per `windowMs`. For limits a
+ * route applies itself, such as the password reset form; build the key with
+ * getRateLimitKey() when it is per client.
+ */
+export function consumeRateLimit(
+	key: string,
+	windowMs: number,
+	maxRequests: number,
+	now = Date.now()
+): boolean {
+	return isWithinLimit(key, { windowMs, maxRequests }, now);
 }
 
 /**

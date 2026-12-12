@@ -11,6 +11,8 @@
  *     configured provider, in a group the admin mapped to a role.
  *   - 'jellyfin': the caller proved a media-server account through Quick
  *     Connect, and the provider allows new users.
+ *   - 'emby': the caller proved an Emby account by password (Emby has no
+ *     Quick Connect), and the provider allows new users.
  * Those code paths run their creation inside runTrustedProvisioning so the
  * hook can tell them apart from a raw sign-up request. The marker lives in AsyncLocalStorage, never in
  * request input, so no client can set it.
@@ -18,7 +20,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-export type ProvisioningSource = 'plex' | 'oidc' | 'jellyfin';
+export type ProvisioningSource = 'plex' | 'oidc' | 'jellyfin' | 'emby';
 
 const storage = new AsyncLocalStorage<{ source: ProvisioningSource }>();
 

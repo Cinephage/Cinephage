@@ -25,7 +25,7 @@ import { computeRatingDeltaDelta } from './scoring.js';
 
 /**
  * Maximum offset range (in ms) for which bucket sort will be used.
- * Above this threshold, merge sort is forced to cap memory usage.
+ * Above this threshold the range is swept one window of this size at a time.
  * 2,000,000 ms = ~33 minutes of offset range → Float64Array of ~16MB.
  */
 const MAX_BUCKET_SORT_RANGE = 2_000_000;
@@ -305,6 +305,29 @@ function mergeSortedChangepoints(
 }
 
 /**
+ * Bucket-sort alignment over [minOffset, maxOffset], one window of at most
+ * MAX_BUCKET_SORT_RANGE at a time: memory stays at one window's array however
+ * wide the range, at the cost of one pass over the span pairs per window.
+ * The first best offset wins, as in a single sweep.
+ */
+export function alignConstantDeltaInWindows(
+	refSpans: TimeSpan[],
+	inSpans: TimeSpan[],
+	scoreFn: ScoreFunction,
+	minOffset: TimeDelta,
+	maxOffset: TimeDelta,
+	windowSize: number = MAX_BUCKET_SORT_RANGE
+): NosplitResult {
+	let best: NosplitResult = { delta: minOffset, score: 0 };
+	for (let start = minOffset; start < maxOffset; start += windowSize) {
+		const end = Math.min(maxOffset, start + windowSize);
+		const result = alignConstantDeltaBucketSort(refSpans, inSpans, scoreFn, [start, end]);
+		if (result.score > best.score) best = result;
+	}
+	return best;
+}
+
+/**
  * Auto-selecting constant-offset alignment.
  *
  * Picks bucket sort or merge sort based on the density ratio,
@@ -342,10 +365,11 @@ export function alignNosplit(
 		return { delta: minOffset, score: 0 };
 	}
 
-	// Force merge sort when the offset range is too large for bucket sort allocation.
-	// This caps the max Float64Array at ~16MB instead of potentially ~110MB+.
+	// Too wide for one bucket array: sweep it one window at a time. Merge sort
+	// keeps an object per changepoint, four per span pair: on a two-hour film
+	// with ~2,800 cues on each side that is 32 million objects, past 2 GB.
 	if (numSlots > MAX_BUCKET_SORT_RANGE) {
-		return alignConstantDeltaMergeSort(refSpans, inSpans, scoreFn);
+		return alignConstantDeltaInWindows(refSpans, inSpans, scoreFn, minOffset, maxOffset);
 	}
 
 	// Use bucket sort when entries are dense relative to the offset range

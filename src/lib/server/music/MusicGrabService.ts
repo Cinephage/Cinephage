@@ -7,6 +7,8 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { getDownloadResolutionService } from '#lib/server/downloads/DownloadResolutionService.js';
 import { musicSearchService, type MusicReleaseCandidate } from './MusicSearchService.js';
+import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
+import { sanitizeMusicSegment } from './paths.js';
 import { musicStreamGrabService } from './MusicStreamGrabService.js';
 import { parseMusicStreamUrl } from './stream-url.js';
 import { publishGrab } from '#lib/server/notifications/core/app-events.js';
@@ -83,7 +85,13 @@ export class MusicGrabService {
 		const chosen =
 			options.candidate ??
 			this.choose(
-				(await musicSearchService.searchForAlbum(albumId)).candidates,
+				(
+					await musicSearchService.searchForAlbum(albumId, {
+						// A Soulseek guid is only produced by the Soulseek search, so a
+						// grab naming one has to ask that source for the file list again.
+						soulseek: Boolean(options.releaseGuid?.startsWith('slskd-'))
+					})
+				).candidates,
 				options.releaseGuid
 			);
 		if (!chosen) {
@@ -115,8 +123,96 @@ export class MusicGrabService {
 			return { queueId: null, downloadId: null, ...result };
 		}
 
-		if (!chosen.magnetUrl && !chosen.downloadUrl && !chosen.infoHash) {
+		if (
+			!chosen.magnetUrl &&
+			!chosen.downloadUrl &&
+			!chosen.infoHash &&
+			chosen.protocol !== 'soulseek'
+		) {
 			throw new ValidationError('The chosen release has no magnet, torrent URL or info hash');
+		}
+
+		// Soulseek: a peer and its exact files, requested as one batch so the
+		// album stays one queue row.
+		if (chosen.protocol === 'soulseek') {
+			const request = chosen.guid
+				? await soulseekSearchService.resolveRequest(chosen.guid, { albumId })
+				: null;
+			if (!request) {
+				throw new ValidationError(
+					'That Soulseek result is no longer available; search the album again'
+				);
+			}
+
+			const soulseekClient = await getDownloadClientManager().getClientForProtocol('soulseek');
+			if (!soulseekClient) {
+				throw new ValidationError('No enabled Soulseek (slskd) download client configured');
+			}
+			const { client: soulseekConfig, instance } = soulseekClient;
+			if (!soulseekConfig.downloadPathRemote) {
+				throw new ValidationError(
+					`Download client "${soulseekConfig.name}" needs its remote downloads path set so the album can be imported`
+				);
+			}
+
+			// One folder per album directly under slskd's downloads root: slskd
+			// writes every requested file straight into the destination, so
+			// without the album segment two albums would share one folder and the
+			// importer would read both.
+			const destination = `${sanitizeMusicSegment(album.artist)} - ${sanitizeMusicSegment(album.title)}`;
+
+			const downloadId = await instance.addDownload({
+				category: destination,
+				title: chosen.title,
+				soulseek: {
+					username: request.username,
+					files: request.files,
+					destination
+				}
+			});
+			if (!downloadId) {
+				throw new ValidationError(
+					'The download client did not return a download id; the release cannot be tracked'
+				);
+			}
+
+			const queueItem = await downloadMonitor.addToQueue({
+				downloadClientId: soulseekConfig.id,
+				downloadId,
+				title: chosen.title,
+				indexerName: chosen.indexerName ?? undefined,
+				protocol: 'soulseek',
+				size: chosen.size ?? undefined,
+				mediaItemId: album.mediaItemId
+			});
+
+			publishGrab({
+				albumId: album.id,
+				releaseName: chosen.title,
+				indexerName: chosen.indexerName ?? null
+			});
+			logger.info(
+				{
+					albumId,
+					queueId: queueItem.id,
+					peer: request.username,
+					files: request.files.length,
+					destination
+				},
+				// A one-file request is a single song taken from the album a
+				// track-at-a-time grab asked for; the folder is the same either way.
+				request.files.length === 1
+					? '[MusicGrab] track grabbed (soulseek)'
+					: '[MusicGrab] album grabbed (soulseek)'
+			);
+			return {
+				queueId: queueItem.id,
+				downloadId,
+				title: chosen.title,
+				indexerName: chosen.indexerName,
+				size: chosen.size,
+				tierLabel: chosen.tierLabel ?? null
+			};
 		}
 
 		const protocol = chosen.protocol === 'usenet' ? 'usenet' : 'torrent';
