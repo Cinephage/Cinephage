@@ -43,21 +43,33 @@
 				seasonNumber = match.seasons[0];
 			} else if (match.season !== undefined && match.episodes?.length) {
 				seasonNumber = match.season;
-				if (resolveEpisodeIds) {
-					episodeIds = resolveEpisodeIds(match.season, match.episodes);
-				}
+				episodeIds = lookupEpisodeIds(match.season, match.episodes);
 			}
 		}
 
 		// Fall back to the search context when the release had no usable episode match
 		if (seasonNumber === undefined && season !== undefined) {
 			seasonNumber = season;
-			if (episode !== undefined && resolveEpisodeIds) {
-				episodeIds = resolveEpisodeIds(season, [episode]);
+			if (episode !== undefined) {
+				episodeIds = lookupEpisodeIds(season, [episode]);
 			}
 		}
 
 		return { seasonNumber, episodeIds };
+	}
+
+	/**
+	 * Map season/episode numbers to local episode row IDs: the caller's resolver
+	 * wins, otherwise fall back to the episodes returned with the series itself
+	 * (lets callers like the add-to-library flow open a manual search without
+	 * having the series' episode list on hand).
+	 */
+	function lookupEpisodeIds(seasonNumber: number, episodeNumbers: number[]): string[] | undefined {
+		if (resolveEpisodeIds) return resolveEpisodeIds(seasonNumber, episodeNumbers);
+		const ids = episodeNumbers
+			.map((n) => seriesEpisodeIds[`${seasonNumber}:${n}`])
+			.filter((id): id is string => !!id);
+		return ids.length > 0 ? ids : undefined;
 	}
 
 	type Metadata = {
@@ -73,6 +85,8 @@
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let meta = $state<Metadata | null>(null);
+	/** `season:episode` -> episode row ID, from the loaded series (TV only). */
+	let seriesEpisodeIds: Record<string, string> = {};
 
 	// Tracks which movie/series metadata is currently loaded so an unrelated
 	// re-render while the modal is open (e.g. background download counters
@@ -93,6 +107,7 @@
 		loading = true;
 		error = null;
 		meta = null;
+		seriesEpisodeIds = {};
 		void (async () => {
 			try {
 				if (movieId) {
@@ -132,9 +147,19 @@
 							year: number | null;
 							scoringProfileId: string | null;
 							episodeCount: number | null;
+							seasons?: Array<{
+								episodes?: Array<{ id: string; seasonNumber: number; episodeNumber: number }>;
+							}>;
 						};
 					};
 					if (res.success && res.series) {
+						const episodeIds: Record<string, string> = {};
+						for (const s of res.series.seasons ?? []) {
+							for (const ep of s.episodes ?? []) {
+								episodeIds[`${ep.seasonNumber}:${ep.episodeNumber}`] = ep.id;
+							}
+						}
+						seriesEpisodeIds = episodeIds;
 						meta = {
 							title: res.series.title,
 							tmdbId: res.series.tmdbId,
