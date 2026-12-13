@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
-	import { Clapperboard, Tv, Disc3, Mic2 } from '@lucide/svelte';
+	import { Clapperboard, Tv, EighthNotes, Mic2 } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -59,7 +59,7 @@
 	const EMPTY_ICON: Record<LibraryKind, typeof Clapperboard> = {
 		movie: Clapperboard,
 		tv: Tv,
-		album: Disc3,
+		album: EighthNotes,
 		artist: Mic2
 	};
 	const EmptyIcon = $derived(EMPTY_ICON[kind]);

@@ -9,7 +9,7 @@
 		ArrowRight,
 		Film,
 		Tv,
-		Disc3
+		EighthNotes
 	} from '@lucide/svelte';
 	import type { RenamePreviewResult } from '#lib/server/library/naming/RenamePreviewService.js';
 	import { createFocusTrap, lockBodyScroll } from '#lib/utils/focus.js';
@@ -295,7 +295,7 @@
 					{#if mediaType === 'movie'}
 						<Film class="h-5 w-5 text-primary" />
 					{:else if mediaType === 'music'}
-						<Disc3 class="h-5 w-5 text-accent" />
+						<EighthNotes class="h-5 w-5 text-accent" />
 					{:else}
 						<Tv class="h-5 w-5 text-secondary" />
 					{/if}

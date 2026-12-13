@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { Disc3, Film, Tv } from '@lucide/svelte';
+	import { EighthNotes, Film, Tv } from '@lucide/svelte';
 	import type { QuotaStatus } from '#lib/api/requests.js';
 
 	let {
@@ -17,7 +17,7 @@
 				? m.requests_quotaMusic()
 				: m.requests_quotaTv()
 	);
-	const Icon = $derived(type === 'movie' ? Film : type === 'music' ? Disc3 : Tv);
+	const Icon = $derived(type === 'movie' ? Film : type === 'music' ? EighthNotes : Tv);
 	const pct = $derived(
 		quota.limit && quota.limit > 0 ? Math.min(100, Math.round((quota.used / quota.limit) * 100)) : 0
 	);

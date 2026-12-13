@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { Disc3 } from '@lucide/svelte';
+	import { EighthNotes } from '@lucide/svelte';
 	import AlbumCover from '#lib/components/music/AlbumCover.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { resolve } from '$app/paths';
@@ -18,7 +18,7 @@
 	<div class="card bg-base-200">
 		<div class="card-body">
 			<h2 class="card-title">
-				<Disc3 class="h-5 w-5" />
+				<EighthNotes class="h-5 w-5" />
 				{m.dashboard_missingAlbums_title()}
 			</h2>
 			<div class="divide-y divide-base-300">
@@ -39,7 +39,7 @@
 		<div class="card-body">
 			<div class="flex items-center justify-between">
 				<h2 class="card-title">
-					<Disc3 class="h-5 w-5" />
+					<EighthNotes class="h-5 w-5" />
 					{m.dashboard_missingAlbums_title()}
 				</h2>
 				<a

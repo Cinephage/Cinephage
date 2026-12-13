@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { Clapperboard, Disc3, X, Check } from '@lucide/svelte';
+	import { Clapperboard, EighthNotes, X, Check } from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { listRequests, cancelRequest, type MediaRequest } from '#lib/api/requests.js';
 	import RequestModal from './RequestModal.svelte';
@@ -118,7 +118,7 @@
 	{:else}
 		<button type="button" class="btn gap-1.5 btn-primary btn-sm" onclick={() => (showModal = true)}>
 			{#if isMusic}
-				<Disc3 class="h-4 w-4" />
+				<EighthNotes class="h-4 w-4" />
 				{m.requests_requestAlbum()}
 			{:else if mediaType === 'tv'}
 				<Clapperboard class="h-4 w-4" />
