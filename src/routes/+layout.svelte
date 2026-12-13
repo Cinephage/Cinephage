@@ -717,9 +717,11 @@
 					</button>
 				</div>
 
-				<!-- Global search (also Ctrl/Cmd+K or `/`) -->
+				<!-- Global search (also Ctrl/Cmd+K or `/`). Hidden below lg: the
+				     mobile header already has its own search button, and the
+				     Ctrl/Cmd+K hint here is meaningless without a keyboard. -->
 				<div
-					class="pt-2"
+					class="pt-2 max-lg:hidden"
 					class:px-2={layoutState.isSidebarExpanded}
 					class:flex={!layoutState.isSidebarExpanded}
 					class:justify-center={!layoutState.isSidebarExpanded}
@@ -727,7 +729,7 @@
 					{#if layoutState.isSidebarExpanded}
 						<button
 							type="button"
-							class="flex w-full items-center gap-3 rounded-lg border border-base-300 bg-base-100/60 px-3 py-2 text-sm text-base-content/60 transition-colors hover:bg-base-100 hover:text-base-content"
+							class="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-base-300 bg-base-100/60 px-3 py-2 text-sm text-base-content/60 transition-colors hover:bg-base-100 hover:text-base-content"
 							onclick={openGlobalSearch}
 						>
 							<Search class="h-4 w-4 shrink-0" />
