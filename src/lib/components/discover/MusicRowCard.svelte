@@ -5,7 +5,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import LibraryMediaCard from '#lib/components/library/LibraryMediaCard.svelte';
-	import MusicAddConfirmModal from '#lib/components/music/MusicAddConfirmModal.svelte';
+	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
 	import { albumCardView, artistCardView } from '#lib/components/library/media-view.js';
 	import type { MusicRowItem } from './music-row-item.js';
 
@@ -15,6 +15,7 @@
 
 	let busy = $state(false);
 	let confirmOpen = $state(false);
+	let addMbid = $state<string | null>(null);
 	// Not named `state`: it collides with svelte-check's generated component
 	// scope and breaks the TS transform for the whole file.
 	let addState = $state<AddState>('idle');
@@ -105,15 +106,10 @@
 	 * choice every other add surface has, then resolves the release group and
 	 * adds the top hit.
 	 */
-	function openConfirm(event: MouseEvent) {
+	async function openConfirm(event: MouseEvent) {
 		event.preventDefault();
 		event.stopPropagation();
 		if (busy || done || isArtist) return;
-		confirmOpen = true;
-	}
-
-	async function add(profileId: string | null) {
-		if (busy || done) return;
 		busy = true;
 		addState = 'idle';
 		try {
@@ -122,29 +118,19 @@
 				addState = 'missing';
 				return;
 			}
-			const response = await fetch(withBase('/api/music/albums'), {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({
-					searchOnAdd: true,
-					releaseGroupMbid: mbid,
-					libraryId: null,
-					qualityProfileId: profileId
-				})
-			});
-			const body = await response.json();
-			if (!response.ok) {
-				addState = 'failed';
-				return;
-			}
-			addState = body.created ? 'added' : 'exists';
-			await invalidateAll();
-			onAdded?.();
+			addMbid = mbid;
+			confirmOpen = true;
 		} catch {
 			addState = 'failed';
 		} finally {
 			busy = false;
 		}
+	}
+
+	async function handleAdded() {
+		addState = 'added';
+		await invalidateAll();
+		onAdded?.();
 	}
 </script>
 
@@ -171,12 +157,15 @@
 		</button>
 	{/if}
 
-	<MusicAddConfirmModal
+	<AddToLibraryModal
 		open={confirmOpen}
-		kind="album"
+		mediaType="music"
+		musicKind="album"
+		musicReleaseGroupMbid={addMbid}
 		title={albumLabel}
 		subtitle={item.subtitle ?? null}
-		onAdd={add}
+		coverUrl={item.image_url ?? null}
 		onClose={() => (confirmOpen = false)}
+		onSuccess={handleAdded}
 	/>
 </div>

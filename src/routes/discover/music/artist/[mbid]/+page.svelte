@@ -6,7 +6,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
 	import ArtistHero from '#lib/components/music/ArtistHero.svelte';
-	import MusicAddConfirmModal from '#lib/components/music/MusicAddConfirmModal.svelte';
+	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
 	import LibraryMediaCard from '#lib/components/library/LibraryMediaCard.svelte';
 	import { albumCardView } from '#lib/components/library/media-view.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -51,6 +51,7 @@
 
 	let busy = $state(false);
 	let addOpen = $state(false);
+	let addMbid = $state<string | null>(null);
 
 	function rowKey(group: ReleaseGroupRow): string {
 		return group.mbid ?? `deezer-${group.deezerId ?? group.title}`;
@@ -93,50 +94,27 @@
 		return hit?.mbid ?? null;
 	}
 
-	/**
-	 * Add the rest of the discography. The server writes a bounded batch and
-	 * reports what it left, so this loops until nothing remains.
-	 */
-	async function addDiscography(profileId: string | null) {
+	/** AddToLibraryModal needs the mbid synchronously, so resolve before opening. */
+	async function openAdd() {
 		if (busy) return;
 		busy = true;
-		let added = 0;
-		let batches = 0;
 		try {
 			const mbid = await resolveArtistMbid();
 			if (!mbid) {
 				toasts.error(m.music_addFailed());
 				return;
 			}
-			for (;;) {
-				const response = await fetch(withBase('/api/music/artists'), {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({
-						artist: { mbid, name: artist.name },
-						limit: 25,
-						qualityProfileId: profileId,
-						searchOnAdd: true
-					})
-				});
-				const body = await response.json();
-				if (!response.ok) {
-					toasts.error(body.details ?? body.error ?? m.music_addFailed());
-					return;
-				}
-				batches += 1;
-				added += body.added ?? 0;
-				toasts.info(
-					m.music_addingArtist({ artist: artist.name, added, remaining: body.remaining ?? 0 })
-				);
-				await invalidateAll();
-				if (!body.remaining || batches >= 12) break;
-			}
+			addMbid = mbid;
+			addOpen = true;
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.music_addFailed());
 		} finally {
 			busy = false;
 		}
+	}
+
+	async function handleAdded() {
+		await invalidateAll();
 	}
 
 	function goBack(e: MouseEvent) {
@@ -170,7 +148,7 @@
 				label: m.music_addArtist(),
 				emphasis: 'primary',
 				busy,
-				onSelect: () => (addOpen = true)
+				onSelect: openAdd
 			}
 		]}
 	/>
@@ -208,12 +186,16 @@
 		{/if}
 	</div>
 
-	<MusicAddConfirmModal
+	<AddToLibraryModal
 		open={addOpen}
-		kind="artist"
+		mediaType="music"
+		musicKind="artist"
+		musicArtistMbid={addMbid}
+		musicArtistName={artist.name}
 		title={artist.name}
 		subtitle={m.music_addArtist()}
-		onAdd={addDiscography}
+		coverUrl={heroArt}
 		onClose={() => (addOpen = false)}
+		onSuccess={handleAdded}
 	/>
 </div>
