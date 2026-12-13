@@ -62,19 +62,55 @@ const EXCLUDED_FOLDER_PATTERNS = [...JUNK_FOLDER_PATTERNS, ...EXTRAS_FOLDER_PATT
 const SHALLOW_EXCLUDED_FOLDER_PATTERNS = [/^specials?$/i];
 
 // Extras delivered as a file rather than a folder ("Movie (2010) - Trailer.mkv").
-// Each marker must be the last word of the name, so a title that merely contains
-// one - "The Trailer Park Boys (2006).mkv", "The Sample (2019).mkv" - is kept. A
-// whole-name "sample.mkv" and a leading-token "sample-movie.mkv" are samples.
-const EXTRAS_FILE_PATTERNS = [
-	/^sample$/i,
-	/^sample[-_.\s]/i,
-	/[-_.\s]sample$/i,
-	/.+[-_.\s](?:behind[\s._-]?the[\s._-]?scenes?|deleted[\s._-]?scenes?|gag[\s._-]?reel|bloopers?|outtakes?|featurettes?|teasers?|trailers?|interviews?)$/i
-];
+// The marker must be the last word, so a title that merely contains one -
+// "The Trailer Park Boys (2006).mkv", "The Sample (2019).mkv" - is kept.
+const EXTRAS_FILE_MARKER =
+	/[-_.\s](?:behind[\s._-]?the[\s._-]?scenes?|deleted[\s._-]?scenes?|gag[\s._-]?reel|bloopers?|outtakes?|featurettes?|teasers?|trailers?|interviews?)$/i;
 
-function matchesExtrasFileName(fileName: string): boolean {
-	const stem = fileName.slice(0, fileName.length - extname(fileName).length);
-	return EXTRAS_FILE_PATTERNS.some((pattern) => pattern.test(stem));
+const TRAILING_SAMPLE = /[-_.\s]sample$/i;
+
+function stemOf(fileName: string): string {
+	return fileName.slice(0, fileName.length - extname(fileName).length);
+}
+
+/**
+ * The text a trailing extras marker hangs off, '' when the whole name is a
+ * sample, or null when no marker matches. A bare "sample.mkv" and a leading
+ * "sample-movie.mkv" are samples on their own; every other marker needs the
+ * folder to answer whether this file is an extra of something else.
+ */
+function extrasMarkerPrefix(stem: string): string | null {
+	if (/^sample$/i.test(stem) || /^sample[-_.\s]/i.test(stem)) return '';
+	const marker = EXTRAS_FILE_MARKER.exec(stem);
+	if (marker)
+		return stem
+			.slice(0, marker.index)
+			.replace(/[-_.\s]+$/, '')
+			.trim();
+	if (TRAILING_SAMPLE.test(stem)) return stem.replace(TRAILING_SAMPLE, '').trim();
+	return null;
+}
+
+/**
+ * True when the name is an extra of another video in the same folder.
+ * "Inception (2010) - Trailer.mkv" sits beside "Inception (2010) 1080p.mkv", so
+ * it goes; "The Interview.mkv" alone in its own folder is the film itself and
+ * stays, and so does any title too short to name another file ("The" in
+ * "The Interview.mkv") even in a flat library.
+ */
+function isExtrasFileName(fileName: string, siblingNames: string[]): boolean {
+	const prefix = extrasMarkerPrefix(stemOf(fileName));
+	if (prefix === null) return false;
+	if (prefix === '') return true;
+	if (prefix.length < 6) return false;
+	const needle = prefix.toLowerCase();
+	return siblingNames.some((sibling) => {
+		const other = stemOf(sibling).toLowerCase();
+		return (
+			other !== stemOf(fileName).toLowerCase() &&
+			(other.startsWith(needle) || needle.startsWith(other))
+		);
+	});
 }
 
 export interface ScannerOptions {
@@ -123,9 +159,11 @@ function shouldExcludeFileLegacy(
 	customPatterns: string[],
 	blockedExtensions: string[],
 	skipFolderExclusions = false,
-	skipExtrasFileNames = true
+	skipExtrasFileNames = true,
+	siblingNames: string[] = [],
+	skipRootExtrasNames = false
 ): boolean {
-	if (skipExtrasFileNames && matchesExtrasFileName(fileName)) return true;
+	if (skipExtrasFileNames && isExtrasFileName(fileName, siblingNames)) return true;
 
 	if (blockedExtensions.length > 0) {
 		const ext = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
@@ -138,6 +176,15 @@ function shouldExcludeFileLegacy(
 	// video-extension check would otherwise exclude every .mkv/.mp4 file).
 	const pathParts = filePath.split('/');
 	for (let i = 0; i < pathParts.length - 1; i++) {
+		// The first segment is a library entry itself when the root holds entries;
+		// the folder walk already applied the same rule on the way down.
+		if (
+			i === 0 &&
+			skipRootExtrasNames &&
+			EXTRAS_FOLDER_PATTERNS.some((p) => p.test(pathParts[i]))
+		) {
+			continue;
+		}
 		if (shouldExcludeFolderLegacy(pathParts[i], customPatterns)) return true;
 	}
 
@@ -211,10 +258,25 @@ export class StreamingDiskScanner {
 			return matchIgnore(relPath, patterns);
 		}
 		if (depth >= 1 && SHALLOW_EXCLUDED_FOLDER_PATTERNS.some((p) => p.test(name))) return false;
+		// Extras are a folder *inside* an entry: at the movies root a directory
+		// called "Shorts" or "The Interview" is the film itself. TV keeps the name
+		// rule at any depth because a show's extras can sit at the top level.
+		if (
+			this.options.mediaType !== 'tv' &&
+			depth < 1 &&
+			EXTRAS_FOLDER_PATTERNS.some((p) => p.test(name))
+		) {
+			return false;
+		}
 		return shouldExcludeFolderLegacy(name, customExcludedFolders);
 	}
 
-	private shouldExcludeFile(relPath: string, fileName: string, fullPath: string): boolean {
+	private shouldExcludeFile(
+		relPath: string,
+		fileName: string,
+		fullPath: string,
+		siblingNames: string[]
+	): boolean {
 		const { patterns, customExcludedFolders, blockedExtensions } = this.options;
 		if (patterns) {
 			return matchIgnore(relPath, patterns);
@@ -225,6 +287,8 @@ export class StreamingDiskScanner {
 			customExcludedFolders,
 			blockedExtensions,
 			this.alwaysScanDirectories.has(resolve(dirname(fullPath))),
+			this.options.mediaType !== 'tv',
+			siblingNames,
 			this.options.mediaType !== 'tv'
 		);
 	}
@@ -261,7 +325,20 @@ export class StreamingDiskScanner {
 			throw error;
 		}
 
-		for await (const entry of dirHandle) {
+		// Read the directory before deciding anything: whether a name is an extra
+		// depends on the videos beside it, not on the name alone.
+		const entries: Array<{
+			name: string;
+			isDirectory(): boolean;
+			isFile(): boolean;
+			isSymbolicLink(): boolean;
+		}> = [];
+		for await (const entry of dirHandle) entries.push(entry);
+		const siblingNames = entries
+			.filter((entry) => !entry.isDirectory() && isVideoFile(entry.name))
+			.map((entry) => entry.name);
+
+		for (const entry of entries) {
 			const fullPath = join(currentPath, entry.name);
 
 			if (entry.isDirectory()) {
@@ -279,7 +356,7 @@ export class StreamingDiskScanner {
 
 				const relativePath = relative(rootPath, fullPath);
 
-				if (this.shouldExcludeFile(relativePath, entry.name, fullPath)) continue;
+				if (this.shouldExcludeFile(relativePath, entry.name, fullPath, siblingNames)) continue;
 
 				try {
 					const stats = await stat(fullPath);
