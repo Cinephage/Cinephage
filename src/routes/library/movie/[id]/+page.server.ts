@@ -10,7 +10,7 @@ import {
 	libraries,
 	rejectedReleases
 } from '#lib/server/db/schema.js';
-import { eq, and, inArray, desc, gte } from 'drizzle-orm';
+import { eq, and, inArray, desc, gte, ne } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import type { LibraryMovie, MovieFile, QualityProfileSummary } from '#lib/types/library.js';
@@ -266,7 +266,8 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 			minResolution: scoringProfiles.minResolution,
 			maxResolution: scoringProfiles.maxResolution
 		})
-		.from(scoringProfiles);
+		.from(scoringProfiles)
+		.where(ne(scoringProfiles.mediaKind, 'music'));
 
 	const resolvedDefaultId =
 		dbProfiles.find((p) => !p.isBuiltIn && p.isDefault)?.id ??

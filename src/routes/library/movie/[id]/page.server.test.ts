@@ -5,6 +5,7 @@ import {
 	libraries,
 	movies,
 	rootFolders,
+	scoringProfiles,
 	subtitles
 } from '#lib/server/db/schema.js';
 
@@ -127,6 +128,24 @@ describe('library/movie/[id] page loader', () => {
 		// the es row does not satisfy the en requirement and its file is absent.
 		expect(result.subtitleStatus.satisfied).toBe(false);
 		expect(result.subtitleStatus.missing.map((m) => m.tag)).toEqual(['en']);
+	});
+
+	it('excludes music quality profiles from the movie edit modal list', async () => {
+		await seedMovie();
+		await testDb.db
+			.insert(scoringProfiles)
+			.values({
+				id: 'music-default',
+				name: 'Lossless first',
+				mediaKind: 'music',
+				isBuiltIn: true,
+				isDefault: false
+			})
+			.run();
+
+		const result = await loadFn({ params: { id: MOVIE_ID } });
+
+		expect(result.qualityProfiles.map((p) => p.id)).not.toContain('music-default');
 	});
 
 	it('reports the default-source profile and falls back when nothing is configured', async () => {
