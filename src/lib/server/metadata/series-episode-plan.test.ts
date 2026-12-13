@@ -725,4 +725,53 @@ describe('persistEpisodePlan', () => {
 		expect(episodeRows).toHaveLength(1);
 		expect(episodeRows[0].title).toBe('First');
 	});
+
+	it.each([
+		['add (wipe: false)', false, 's3', 103],
+		['rebuild (wipe: true)', true, 's4', 104]
+	] as const)(
+		'persists more episodes than fit in one SQLite statement: %s',
+		async (_label, wipe, seriesId, seriesTmdbId) => {
+			// Daily shows (talk shows, soaps) run to thousands of episodes; a single
+			// multi-row INSERT for all of them exceeds SQLite's bound-variable limit
+			// ("too many SQL variables").
+			await seedSeries(seriesId, seriesTmdbId);
+			const seasonCount = 20;
+			const episodesPerSeason = 200;
+			persistEpisodePlan(
+				seriesId,
+				{
+					seasons: Array.from({ length: seasonCount }, (_, i) => ({
+						seriesId,
+						seasonNumber: i + 1,
+						name: `Season ${i + 1}`,
+						monitored: true,
+						episodeCount: episodesPerSeason,
+						episodeFileCount: 0
+					})),
+					episodes: Array.from({ length: seasonCount * episodesPerSeason }, (_, i) => ({
+						seriesId,
+						tmdbId: 500_000 + i,
+						seasonNumber: Math.floor(i / episodesPerSeason) + 1,
+						episodeNumber: (i % episodesPerSeason) + 1,
+						title: `Episode ${i + 1}`,
+						overview: 'Overview',
+						airDate: '2020-01-01',
+						runtime: 45,
+						monitored: true,
+						hasFile: false
+					}))
+				},
+				{ wipe }
+			);
+
+			const episodeRows = testDb.db
+				.select()
+				.from(episodes)
+				.where(eq(episodes.seriesId, seriesId))
+				.all();
+			expect(episodeRows).toHaveLength(seasonCount * episodesPerSeason);
+			expect(episodeRows.every((ep) => ep.seasonId !== null)).toBe(true);
+		}
+	);
 });

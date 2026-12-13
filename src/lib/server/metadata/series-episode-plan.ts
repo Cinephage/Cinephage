@@ -282,6 +282,27 @@ export async function buildDefaultOrderingPlan(
 	return { plan, failedSeasonNumbers };
 }
 
+/**
+ * Rows per episode INSERT statement. The episodes table has under 20 columns,
+ * so 500 rows stays well below SQLite's 32,766 bound-variable limit.
+ */
+const EPISODE_INSERT_BATCH_SIZE = 500;
+
+/**
+ * Insert episode rows in batches. One multi-row INSERT binds a variable per
+ * column per row, and long-running daily shows (thousands of episodes) blow
+ * past SQLite's bound-variable limit ("too many SQL variables"). The batches
+ * share the caller's transaction, so the write still commits or fails whole.
+ */
+function insertEpisodesBatchedIn(tx: TxLike, rows: (typeof episodes.$inferInsert)[]): void {
+	for (let i = 0; i < rows.length; i += EPISODE_INSERT_BATCH_SIZE) {
+		tx.insert(episodes)
+			.values(rows.slice(i, i + EPISODE_INSERT_BATCH_SIZE))
+			.onConflictDoNothing()
+			.run();
+	}
+}
+
 /** Existing episode row: its identity plus the numbering a rebuild may change. */
 interface ExistingEpisode {
 	id: string;
@@ -488,18 +509,14 @@ function rebuildSeasonsAndEpisodesIn(
 			.run();
 	}
 
-	if (inserts.length > 0) {
-		tx.insert(episodes)
-			.values(
-				inserts.map((row) => ({
-					...row,
-					seriesId,
-					seasonId: seasonIdByNumber.get(row.seasonNumber) ?? null
-				}))
-			)
-			.onConflictDoNothing()
-			.run();
-	}
+	insertEpisodesBatchedIn(
+		tx,
+		inserts.map((row) => ({
+			...row,
+			seriesId,
+			seasonId: seasonIdByNumber.get(row.seasonNumber) ?? null
+		}))
+	);
 
 	const staleSeasonIds = existingSeasons
 		.filter(
@@ -568,9 +585,7 @@ export function persistEpisodePlanIn(
 		seriesId,
 		seasonId: seasonIdByNumber.get(ep.seasonNumber ?? Number.NaN) ?? null
 	}));
-	if (episodeRows.length > 0) {
-		tx.insert(episodes).values(episodeRows).onConflictDoNothing().run();
-	}
+	insertEpisodesBatchedIn(tx, episodeRows);
 }
 
 /** Convenience wrapper: run {@link persistEpisodePlanIn} in its own transaction. */

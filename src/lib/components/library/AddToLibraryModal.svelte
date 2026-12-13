@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { X, Loader2, Search } from '@lucide/svelte';
+	import { X, Loader2, Search, ListFilter } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -13,6 +13,7 @@
 	import AddMovieForm from './AddMovieForm.svelte';
 	import AddSeriesForm from './AddSeriesForm.svelte';
 	import AddMusicForm from './AddMusicForm.svelte';
+	import MediaSearchModal from '#lib/components/search/MediaSearchModal.svelte';
 	import {
 		getRootFolders,
 		getLibraries,
@@ -152,6 +153,8 @@
 	let isSubmitting = $state(false);
 	let error = $state<string | null>(null);
 	let showAdvanced = $state(false);
+	/** Set once the item is added via "Add + Manual Search": opens the interactive search for it. */
+	let manualSearchTarget = $state<{ movieId?: string; seriesId?: string } | null>(null);
 
 	let collection = $state<CollectionInfo | null>(null);
 	let addEntireCollection = $state(false);
@@ -266,6 +269,7 @@
 			monitoredSeasons.clear();
 			showAdvanced = false;
 			error = null;
+			manualSearchTarget = null;
 
 			collection = null;
 			addEntireCollection = false;
@@ -611,7 +615,11 @@
 		onSuccess?.();
 	}
 
-	async function handleSubmit() {
+	/**
+	 * Add the item. With `manualSearch`, the automatic search is skipped and the
+	 * interactive search opens on the new library item instead.
+	 */
+	async function handleSubmit(manualSearch = false) {
 		if (!selectedRootFolder) {
 			error = 'Please select a root folder';
 			return;
@@ -626,7 +634,12 @@
 				return;
 			}
 
-			if (mediaType === 'movie' && addEntireCollection && missingCollectionMovies.length > 0) {
+			if (
+				!manualSearch &&
+				mediaType === 'movie' &&
+				addEntireCollection &&
+				missingCollectionMovies.length > 0
+			) {
 				await handleBulkCollectionAdd();
 				return;
 			}
@@ -636,7 +649,7 @@
 				rootFolderId: selectedRootFolder,
 				scoringProfileId: selectedScoringProfile || undefined,
 				monitored: willBeMonitored,
-				searchOnAdd: willSearchOnAdd,
+				searchOnAdd: manualSearch ? false : willSearchOnAdd,
 				wantsSubtitles,
 				languageProfileId: selectedLanguageProfile || null,
 				subtitleRequirementsOverride
@@ -673,6 +686,14 @@
 					}
 				: undefined;
 
+			if (manualSearch && mediaId) {
+				toasts.success(`${title} added to library`, { action: viewAction });
+				// Defer onClose/onSuccess until the interactive search is dismissed:
+				// some parents unmount this component from either callback.
+				manualSearchTarget = mediaType === 'movie' ? { movieId: mediaId } : { seriesId: mediaId };
+				return;
+			}
+
 			if (searchWarning) {
 				toasts.warning(`${title} added to library`, {
 					description: searchWarning,
@@ -680,7 +701,7 @@
 				});
 			} else {
 				toasts.success(`${title} added to library`, {
-					description: willSearchOnAdd ? 'Searching for releases...' : undefined,
+					description: willSearchOnAdd && !manualSearch ? 'Searching for releases...' : undefined,
 					action: viewAction
 				});
 			}
@@ -748,9 +769,20 @@
 			onClose();
 		}
 	}
+
+	function handleManualSearchClose() {
+		manualSearchTarget = null;
+		onClose();
+		onSuccess?.();
+	}
 </script>
 
-<ModalWrapper {open} onClose={handleClose} maxWidth="2xl" labelledBy="add-library-modal-title">
+<ModalWrapper
+	open={open && !manualSearchTarget}
+	onClose={handleClose}
+	maxWidth="2xl"
+	labelledBy="add-library-modal-title"
+>
 	<div class="mb-6 flex items-center justify-between">
 		<h3 id="add-library-modal-title" class="text-xl font-bold">Add to Library</h3>
 		<button
@@ -851,8 +883,19 @@
 	<div class="modal-action mt-6 border-t border-base-300 pt-4">
 		<button class="btn btn-ghost" onclick={handleClose} disabled={isSubmitting}> Cancel </button>
 		<button
+			class="btn btn-outline"
+			class:hidden={mediaType === 'music' ||
+				(mediaType === 'movie' && addEntireCollection && missingCollectionMovies.length > 0)}
+			title="Add without searching automatically, then pick a release yourself"
+			onclick={() => handleSubmit(true)}
+			disabled={isLoading || isSubmitting || filteredRootFolders.length === 0}
+		>
+			<ListFilter class="mr-2 h-4 w-4" />
+			Add + Manual Search
+		</button>
+		<button
 			class="btn btn-primary"
-			onclick={handleSubmit}
+			onclick={() => handleSubmit()}
 			disabled={isLoading || isSubmitting || filteredRootFolders.length === 0}
 		>
 			{#if isSubmitting}
@@ -867,3 +910,12 @@
 		</button>
 	</div>
 </ModalWrapper>
+
+{#if manualSearchTarget}
+	<MediaSearchModal
+		open
+		movieId={manualSearchTarget.movieId}
+		seriesId={manualSearchTarget.seriesId}
+		onClose={handleManualSearchClose}
+	/>
+{/if}
