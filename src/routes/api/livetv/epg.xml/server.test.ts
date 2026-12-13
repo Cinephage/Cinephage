@@ -6,6 +6,7 @@ import { callHandlerRaw } from '../../../../test/api-helper';
 import { epgPrograms, livetvAccounts, livetvChannels } from '#lib/server/db/schema.js';
 import { syncSchema } from '#lib/server/db/schema-sync.js';
 import { getEpgService } from '#lib/server/livetv/epg/EpgService.js';
+import { channelLineupService } from '#lib/server/livetv/lineup/ChannelLineupService.js';
 import { GET } from './+server';
 
 const testDb = createTestDb();
@@ -22,15 +23,18 @@ vi.mock('#lib/server/db/index.js', () => ({
 
 vi.mock('#lib/server/livetv/lineup/ChannelLineupService.js', () => ({
 	channelLineupService: {
-		getLineup: async () => [
+		getLineup: vi.fn(async () => [
 			{
 				id: 'lineup-item',
 				channelId: 'lineup-channel',
+				channelNumber: 123,
+				position: 1,
+				channel: { number: '9' },
 				epgSourceChannelId: 'epg-source',
 				epgId: 'lineup&tv',
 				displayName: 'Lineup Channel'
 			}
-		]
+		])
 	}
 }));
 
@@ -99,6 +103,65 @@ afterEach(() => vi.restoreAllMocks());
 afterAll(() => destroyTestDb(testDb));
 
 describe('GET /api/livetv/epg.xml', () => {
+	it.each([
+		[123, '9', 1, 123],
+		[null, '17 HD', 2, 17],
+		[null, null, 4, 4],
+		[0, '99', 3, 0]
+	] as const)(
+		'exports assigned %s / provider %s / position %s as numeric alias %s after the name',
+		async (channelNumber, providerNumber, position, expected) => {
+			const [item] = await channelLineupService.getLineup();
+			vi.mocked(channelLineupService.getLineup).mockResolvedValueOnce([
+				{
+					...item,
+					channelNumber,
+					position,
+					channel: { ...item.channel, number: providerNumber },
+					displayName: 'News & <HD>'
+				}
+			]);
+
+			const xml = await getXml();
+			expect(xml).toContain(
+				`<channel id="lineup&amp;tv">\n    <display-name>News &amp; &lt;HD&gt;</display-name>\n    <display-name>${expected}</display-name>`
+			);
+			expect(xml.match(/<display-name>/g)).toHaveLength(2);
+		}
+	);
+
+	it.each([
+		[null, 'lineup-item'],
+		['custom&guide', 'custom&amp;guide']
+	] as const)(
+		'keeps EPG ID %s and programme references unchanged when renumbering',
+		async (epgId, xmlId) => {
+			seedSource('m3u');
+			vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+				new Response(`<tv>${programme(0, '')}</tv>`)
+			);
+			expect(await getEpgService().syncAccount('source-account')).toMatchObject({
+				success: true,
+				programsAdded: 1
+			});
+			const [item] = await channelLineupService.getLineup();
+			vi.mocked(channelLineupService.getLineup).mockResolvedValueOnce([
+				{ ...item, epgId, channelNumber: 7 }
+			]);
+			const before = await getXml();
+			expect(before).toContain(`<channel id="${xmlId}">`);
+			expect(before).toMatch(new RegExp(`<programme [^>]+channel="${xmlId}">`));
+			expect(before).toContain('<display-name>7</display-name>');
+
+			vi.mocked(channelLineupService.getLineup).mockResolvedValueOnce([
+				{ ...item, epgId, channelNumber: 111 }
+			]);
+			expect(await getXml()).toBe(
+				before.replace('<display-name>7</display-name>', '<display-name>111</display-name>')
+			);
+		}
+	);
+
 	it.each(['m3u', 'xstream'] as const)(
 		'round-trips %s source episode metadata through sync, an upsert and a lineup override',
 		async (providerType) => {

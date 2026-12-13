@@ -23,6 +23,7 @@ import type {
 	EpgProgram
 } from '#lib/types/livetv.js';
 import { normalizeLanguageTag } from '#lib/server/languages/normalize.js';
+import { resolveChannelNumber } from '#lib/livetv/channel-number.js';
 
 const logger = createChildLogger({ module: 'LiveTvEpgXml', logDomain: 'livetv' });
 
@@ -63,9 +64,16 @@ function buildChannelXml(item: ChannelLineupItemWithDetails): string {
 	const channelId = item.epgId || item.id;
 	const displayName = escapeXml(item.displayName);
 	const logo = item.displayLogo ? escapeXml(item.displayLogo) : null;
+	const channelNumber = resolveChannelNumber({
+		channelNumber: item.channelNumber,
+		providerNumber: item.channel.number,
+		position: item.position
+	});
 
 	const lines: string[] = [`  <channel id="${escapeXml(channelId)}">`];
 	lines.push(`    <display-name>${displayName}</display-name>`);
+	// Plex reads a numeric alias as the channel number without changing the XMLTV ID.
+	lines.push(`    <display-name>${channelNumber}</display-name>`);
 
 	if (logo) {
 		lines.push(`    <icon src="${logo}" />`);
