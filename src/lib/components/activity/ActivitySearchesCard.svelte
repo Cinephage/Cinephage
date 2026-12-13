@@ -24,7 +24,7 @@
 		ExternalLink,
 		Clapperboard,
 		Tv,
-		Disc3,
+		EighthNotes,
 		Info
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -962,7 +962,6 @@
 					class="btn join-item btn-sm {mediaType === 'music' ? 'btn-primary' : 'btn-ghost'}"
 					onclick={() => setMediaType('music')}
 				>
-					<Disc3 class="h-3.5 w-3.5 sm:mr-1" />
 					<span class="hidden sm:inline">{m.nav_music()}</span>
 				</button>
 			</div>
@@ -1314,7 +1313,7 @@
 											{#if item.mediaType === 'movie'}
 												<Clapperboard class="h-4 w-4 shrink-0" />
 											{:else if item.mediaType === 'album'}
-												<Disc3 class="h-4 w-4 shrink-0" />
+												<EighthNotes class="h-4 w-4 shrink-0" />
 											{:else}
 												<Tv class="h-4 w-4 shrink-0" />
 											{/if}
@@ -1327,7 +1326,7 @@
 											{#if item.mediaType === 'movie'}
 												<Clapperboard class="h-4 w-4 shrink-0" />
 											{:else if item.mediaType === 'album'}
-												<Disc3 class="h-4 w-4 shrink-0" />
+												<EighthNotes class="h-4 w-4 shrink-0" />
 											{:else}
 												<Tv class="h-4 w-4 shrink-0" />
 											{/if}

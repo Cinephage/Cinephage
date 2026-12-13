@@ -27,7 +27,7 @@
 		Home,
 		Clapperboard,
 		Tv,
-		Disc3,
+		EighthNotes,
 		Settings,
 		ChevronLeft,
 		ChevronRight,
@@ -278,7 +278,7 @@
 			{
 				href: '/library/music',
 				label: m.nav_music,
-				icon: Disc3,
+				icon: EighthNotes,
 				match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/library/music')
 			},
 			...(isAdmin

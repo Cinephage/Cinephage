@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { Disc3, Search, X } from '@lucide/svelte';
+	import { EighthNotes, Search, X } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import type { PageData } from './$types.js';
@@ -31,7 +31,7 @@
 	<div class="flex items-center justify-between gap-3">
 		<div class="flex items-center gap-3">
 			<div class="rounded-lg bg-warning/10 p-2">
-				<Disc3 class="h-6 w-6 text-warning" />
+				<EighthNotes class="h-6 w-6 text-warning" />
 			</div>
 			<div>
 				<h1 class="text-2xl font-bold">{m.music_scanIssuesTitle()}</h1>
@@ -49,7 +49,7 @@
 	{#if issues.length === 0}
 		<div class="card bg-base-200">
 			<div class="card-body items-center py-12 text-center">
-				<Disc3 class="h-12 w-12 text-base-content/20" />
+				<EighthNotes class="h-12 w-12 text-base-content/20" />
 				<p class="text-base-content/60">{m.music_scanIssuesEmpty()}</p>
 				<a href={resolve('library/music')} class="btn btn-ghost btn-sm">
 					{m.nav_music()}

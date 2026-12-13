@@ -3,7 +3,7 @@
 	import {
 		Clapperboard,
 		Tv,
-		Disc3,
+		EighthNotes,
 		Download,
 		AlertCircle,
 		CheckCircle,
@@ -259,7 +259,7 @@
 		<div class="card-body gap-1.5 p-3">
 			<div class="flex items-center gap-2">
 				<div class="shrink-0 rounded-lg bg-accent/10 p-1.5">
-					<Disc3 class="h-5 w-5 text-accent" />
+					<EighthNotes class="h-5 w-5 text-accent" />
 				</div>
 				<span class="text-xl font-bold">{stats.albums.total}</span>
 				<span class="text-sm text-base-content/60">{m.nav_music()}</span>
@@ -430,7 +430,7 @@
 								>·</span
 							>{/if}
 						<span class="flex shrink-0 items-center gap-0.5">
-							<Disc3 class="h-3 w-3 shrink-0" /><span>{storageMusicBytes}</span>
+							<EighthNotes class="h-3 w-3 shrink-0" /><span>{storageMusicBytes}</span>
 						</span>
 					{/if}
 					{#if storageFreeSpace}

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
-	import { Disc3, User } from '@lucide/svelte';
+	import { EighthNotes, User } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
 
@@ -71,7 +71,7 @@
 				{#if kind === 'artist'}
 					<User class="h-4 w-4" />
 				{:else}
-					<Disc3 class="h-4 w-4" />
+					<EighthNotes class="h-4 w-4" />
 				{/if}
 			</div>
 			<div class="min-w-0">

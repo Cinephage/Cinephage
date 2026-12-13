@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { Loader2, ChevronDown, Clapperboard, Disc3, Info, X, Check } from '@lucide/svelte';
+	import { Loader2, ChevronDown, Clapperboard, EighthNotes, Info, X, Check } from '@lucide/svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
@@ -338,7 +338,7 @@
 					/>
 				{:else}
 					<div class="flex aspect-square w-full items-center justify-center bg-base-content/[0.06]">
-						<Disc3 class="h-5 w-5 text-base-content/30" />
+						<EighthNotes class="h-5 w-5 text-base-content/30" />
 					</div>
 				{/if}
 			{:else}
@@ -543,7 +543,7 @@
 				<Loader2 class="h-4 w-4 animate-spin" />
 				{m.requests_requesting()}
 			{:else if isMusic}
-				<Disc3 class="h-4 w-4" />
+				<EighthNotes class="h-4 w-4" />
 				{m.requests_requestAlbum()}
 			{:else if !isSeries}
 				<Clapperboard class="h-4 w-4" />

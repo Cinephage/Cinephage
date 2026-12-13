@@ -8,7 +8,7 @@
 		Trash2,
 		Clapperboard,
 		Tv,
-		Disc3,
+		EighthNotes,
 		Mic2,
 		MoreVertical,
 		Zap,
@@ -55,7 +55,7 @@
 	const FALLBACK_ICON: Record<LibraryKind, typeof Clapperboard> = {
 		movie: Clapperboard,
 		tv: Tv,
-		album: Disc3,
+		album: EighthNotes,
 		artist: Mic2
 	};
 	const FallbackIcon = $derived(FALLBACK_ICON[row.kind]);

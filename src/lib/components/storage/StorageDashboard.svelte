@@ -13,7 +13,7 @@
 		ChevronDown,
 		TrendingUp,
 		Database,
-		Disc3
+		EighthNotes
 	} from '@lucide/svelte';
 	import type { StorageSummary, ScanSuccess, ServerStatus } from './utils.js';
 	import type { LibraryBreakdownItem, RootFolderBreakdownItem } from './utils.js';
@@ -424,7 +424,7 @@
 			<h3
 				class="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-base-content/60 uppercase"
 			>
-				<Disc3 class="h-3.5 w-3.5 text-accent" />
+				<EighthNotes class="h-3.5 w-3.5 text-accent" />
 				Music
 			</h3>
 			<span class="text-xs text-base-content/40">

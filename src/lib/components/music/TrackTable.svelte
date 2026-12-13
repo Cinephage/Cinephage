@@ -3,7 +3,7 @@
 		ChevronDown,
 		CircleCheck,
 		CircleDashed,
-		Disc3,
+		EighthNotes,
 		Radio,
 		LoaderCircle,
 		Search,
@@ -184,7 +184,7 @@
 
 	{#if tracks.length === 0}
 		<div class="flex flex-col items-center gap-2 px-6 py-12 text-center">
-			<Disc3 class="h-8 w-8 text-base-content/20" />
+			<EighthNotes class="h-8 w-8 text-base-content/20" />
 			<p class="text-sm text-base-content/55">{m.music_noSongs()}</p>
 		</div>
 	{/if}

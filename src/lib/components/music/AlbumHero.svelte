@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import {
-		Disc3,
+		EighthNotes,
 		Download,
 		ExternalLink,
 		Eye,
@@ -245,7 +245,7 @@
 							/>
 						{:else}
 							<div class="flex aspect-square w-full items-center justify-center bg-base-300">
-								<Disc3 class="h-12 w-12 text-base-content/25" />
+								<EighthNotes class="h-12 w-12 text-base-content/25" />
 							</div>
 						{/if}
 					</div>

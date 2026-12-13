@@ -10,7 +10,7 @@
 		X,
 		RotateCcw,
 		BadgeCheck,
-		Disc3,
+		EighthNotes,
 		Inbox,
 		Clock,
 		Trash2
@@ -381,7 +381,7 @@
 												<div
 													class="flex aspect-square w-full items-center justify-center bg-base-300 text-base-content/30"
 												>
-													<Disc3 class="h-3.5 w-3.5" />
+													<EighthNotes class="h-3.5 w-3.5" />
 												</div>
 											{/if}
 										{:else if row.posterPath}

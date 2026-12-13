@@ -2,7 +2,7 @@
 	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { Disc3, ListMusic, LoaderCircle, Plus, Search, User } from '@lucide/svelte';
+	import { EighthNotes, ListMusic, LoaderCircle, Plus, Search, User } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
 	import type {
@@ -238,7 +238,7 @@
 			class:tab-active={kind === 'album'}
 			onclick={() => setKind('album')}
 		>
-			<Disc3 class="h-3.5 w-3.5" />{m.music_tabAlbum()}
+			<EighthNotes class="h-3.5 w-3.5" />{m.music_tabAlbum()}
 		</button>
 		<button class="tab gap-1.5" class:tab-active={kind === 'song'} onclick={() => setKind('song')}>
 			<ListMusic class="h-3.5 w-3.5" />{m.music_tabSong()}
