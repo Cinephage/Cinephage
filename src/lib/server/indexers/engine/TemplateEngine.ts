@@ -714,7 +714,20 @@ export class TemplateEngine {
 		// word "not" was mangled into "TorrentLeech did .True" (issue #762).
 		// Only the inside of an action can be a function call.
 		return template.replace(/\{\{([\s\S]*?)\}\}/g, (_match, action: string) => {
-			return `{{${this.processLogicFunctionsInAction(action)}}}`;
+			const processed = this.processLogicFunctionsInAction(action);
+			// A bare `{{ or .A .B }}` / `{{ and .A .B }}` action is a value, not
+			// a condition: emit its result instead of re-wrapping it in braces
+			// (yts sent `query_term={{ tt0063350 }}` upstream).
+			if (/^\s*(and|or)\s/.test(action)) {
+				const trimmed = action.trim();
+				TemplateEngine.LOGIC_FUNCTION_REGEX.lastIndex = 0;
+				const m = TemplateEngine.LOGIC_FUNCTION_REGEX.exec(trimmed);
+				TemplateEngine.LOGIC_FUNCTION_REGEX.lastIndex = 0;
+				if (m && m.index === 0 && m[0].length === trimmed.length) {
+					return processed.trim();
+				}
+			}
+			return `{{${processed}}}`;
 		});
 	}
 

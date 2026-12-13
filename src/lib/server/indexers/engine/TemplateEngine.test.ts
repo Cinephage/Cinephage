@@ -302,4 +302,45 @@ describe('TemplateEngine', () => {
 			expect(engine.expand('{{ if not .X }}negated{{ else }}kept{{ end }}')).toBe('kept');
 		});
 	});
+
+	describe('bare or/and actions', () => {
+		const tpl = '{{ or .Query.IMDBID .Keywords }}';
+
+		it('expands or to the IMDb id without braces', () => {
+			engine.setVariable('.Query.IMDBID', 'tt0063350');
+			engine.setVariable('.Keywords', 'night of the living dead');
+			expect(engine.expand(tpl)).toBe('tt0063350');
+		});
+
+		it('falls back to the keywords when no IMDb id is set', () => {
+			engine.setVariable('.Keywords', 'night of the living dead');
+			expect(engine.expand(tpl)).toBe('night of the living dead');
+		});
+
+		it('expands to an empty string when every operand is empty', () => {
+			expect(engine.expand(tpl)).toBe('');
+		});
+
+		it('expands and to its last value, or empty when one operand is empty', () => {
+			engine.setVariable('.A', 'a');
+			engine.setVariable('.B', 'b');
+			expect(engine.expand('x{{ and .A .B }}y')).toBe('xby');
+			expect(engine.expand('x{{ and .A .Missing }}y')).toBe('xy');
+		});
+
+		it('still evaluates or inside an if condition', () => {
+			engine.setVariable('.Result.date_ago', '2 days ago');
+			expect(
+				engine.expand(
+					'{{ if or .Result.date_year .Result.date_ago }}{{ or .Result.date_year .Result.date_ago }}{{ else }}now{{ end }}'
+				)
+			).toBe('2 days ago');
+			engine.setVariable('.Result.date_ago', '');
+			expect(
+				engine.expand(
+					'{{ if or .Result.date_year .Result.date_ago }}{{ or .Result.date_year .Result.date_ago }}{{ else }}now{{ end }}'
+				)
+			).toBe('now');
+		});
+	});
 });
