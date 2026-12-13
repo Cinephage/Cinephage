@@ -96,3 +96,55 @@ describe('task failure rendering', () => {
 		expect(message.imageUrl).toBe('https://image.tmdb.org/t/p/w500/x.jpg');
 	});
 });
+
+describe('health and disk event rendering', () => {
+	it('renders a failed download with its client and error', () => {
+		const message = renderNotification({
+			event: 'download_failed',
+			releaseName: 'Dune.2021.1080p.WEB-DL',
+			download: { client: 'qBittorrent', error: 'Torrent has no seeders' }
+		});
+		expect(message.title).toBe('Download failed: Dune.2021.1080p.WEB-DL');
+		expect(message.body).toContain('Torrent has no seeders');
+		expect(message.fields).toEqual(
+			expect.arrayContaining([{ name: 'Download client', value: 'qBittorrent' }])
+		);
+	});
+
+	it('renders an indexer health issue', () => {
+		const message = renderNotification({
+			event: 'health_issue',
+			health: { source: 'indexer', name: 'NZBgeek', message: 'HTTP 503' }
+		});
+		expect(message.title).toBe('Health issue: NZBgeek');
+		expect(message.fields).toEqual(
+			expect.arrayContaining([
+				{ name: 'Indexer', value: 'NZBgeek' },
+				{ name: 'Error', value: 'HTTP 503' }
+			])
+		);
+	});
+
+	it('renders low disk space with readable sizes', () => {
+		const GiB = 1024 ** 3;
+		const message = renderNotification({
+			event: 'low_disk_space',
+			disk: {
+				path: '/media/movies',
+				label: 'Movies',
+				freeBytes: 5 * GiB,
+				totalBytes: 2000 * GiB,
+				thresholdBytes: 10 * GiB
+			},
+			summary: 'Root folder Movies is running out of space'
+		});
+		expect(message.title).toBe('Low disk space: Movies');
+		expect(message.fields).toEqual(
+			expect.arrayContaining([
+				{ name: 'Path', value: '/media/movies' },
+				{ name: 'Free space', value: '5.0 GiB of 2.0 TiB' },
+				{ name: 'Threshold', value: '10.0 GiB' }
+			])
+		);
+	});
+});

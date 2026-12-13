@@ -14,8 +14,7 @@
 		ArrowUpCircle,
 		Search,
 		ChevronDown,
-		ChevronUp,
-		Disc3
+		ChevronUp
 	} from '@lucide/svelte';
 	import { toDateString } from '#lib/utils/format.js';
 
@@ -238,7 +237,6 @@
 				class="btn join-item btn-sm {filters.mediaType === 'music' ? 'btn-primary' : 'btn-ghost'}"
 				onclick={() => updateFilter('mediaType', 'music')}
 			>
-				<Disc3 class="h-3.5 w-3.5 sm:mr-1" />
 				<span class="hidden sm:inline">{m.nav_music()}</span>
 			</button>
 		</div>

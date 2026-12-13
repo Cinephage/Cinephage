@@ -12,6 +12,11 @@ import { and, desc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { createChildLogger } from '#lib/logging/index.js';
 import { decryptDebridToken } from '#lib/server/crypto/debridTokenCrypto.js';
+import { publishHealthIssue } from '#lib/server/notifications/core/app-events.js';
+import {
+	TransitionLatch,
+	downloadClientHealthSignal
+} from '#lib/server/notifications/core/transitions.js';
 import {
 	decryptCredential,
 	encryptCredential,
@@ -19,6 +24,9 @@ import {
 } from '#lib/server/crypto/credentialsCrypto.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
+
+/** Edge detector for the `health_issue` notification, keyed by client id. */
+const downloadClientHealthLatch = new TransitionLatch();
 
 /** AAD purposes for the two credential columns this manager owns. */
 const DL_PASSWORD_PURPOSE = 'dl-client-password';
@@ -978,6 +986,7 @@ export class DownloadClientManager {
 					updatedAt: now
 				})
 				.where(eq(downloadClientsTable.id, id));
+			downloadClientHealthLatch.observe(id, 'recovered');
 		} catch (error) {
 			if (this.isMissingDownloadClientHealthColumnsError(error)) {
 				this.downloadClientHealthColumnsAvailable = false;
@@ -1002,6 +1011,8 @@ export class DownloadClientManager {
 		try {
 			const [row] = await db
 				.select({
+					name: downloadClientsTable.name,
+					health: downloadClientsTable.health,
 					consecutiveFailures: downloadClientsTable.consecutiveFailures,
 					lastFailure: downloadClientsTable.lastFailure
 				})
@@ -1031,6 +1042,19 @@ export class DownloadClientManager {
 					updatedAt: now
 				})
 				.where(eq(downloadClientsTable.id, id));
+
+			// Fire once on the crossing into failing, seeded from the persisted
+			// health so a restart does not re-report a client that was already down.
+			if (
+				row &&
+				downloadClientHealthLatch.observe(
+					id,
+					downloadClientHealthSignal(health),
+					downloadClientHealthSignal(row.health as DownloadClientHealth | null)
+				)
+			) {
+				publishHealthIssue({ source: 'download_client', name: row.name, message });
+			}
 		} catch (error) {
 			if (this.isMissingDownloadClientHealthColumnsError(error)) {
 				this.downloadClientHealthColumnsAvailable = false;

@@ -2914,3 +2914,9 @@ export const notificationConnectionTestSchema = z.object({
 	config: z.record(z.string(), z.unknown()).optional()
 });
 export type NotificationConnectionTest = z.infer<typeof notificationConnectionTestSchema>;
+
+/** Global notification settings (not per connection). */
+export const notificationSettingsSchema = z.object({
+	lowDiskThresholdGb: z.number().finite().min(0).max(100_000)
+});
+export type NotificationSettingsInput = z.infer<typeof notificationSettingsSchema>;

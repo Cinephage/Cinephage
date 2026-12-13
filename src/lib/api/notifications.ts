@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPatch, apiPost } from './client.js';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from './client.js';
 
 export type NotificationConnectionConfig = Record<string, unknown>;
 
@@ -115,4 +115,17 @@ export async function testDraftNotification(body: {
 
 export async function retryNotificationDelivery(id: string) {
 	return apiPost<NotificationTestResult>(`/api/notifications/deliveries/${id}/retry`);
+}
+
+export interface NotificationSettings {
+	/** Root folder free-space threshold in GB; 0 turns the low disk check off. */
+	lowDiskThresholdGb: number;
+}
+
+export async function getNotificationSettings() {
+	return apiGet<NotificationSettings>('/api/notifications/settings');
+}
+
+export async function updateNotificationSettings(body: NotificationSettings) {
+	return apiPut<NotificationSettings>('/api/notifications/settings', body);
 }

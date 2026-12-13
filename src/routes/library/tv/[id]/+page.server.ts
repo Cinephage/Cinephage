@@ -11,7 +11,7 @@ import {
 	subtitles,
 	libraries
 } from '#lib/server/db/schema.js';
-import { eq, asc, inArray, and } from 'drizzle-orm';
+import { eq, asc, inArray, and, ne } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { isSeriesSearching } from '#lib/server/library/ActiveSearchTracker.js';
@@ -382,7 +382,8 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 			isDefault: scoringProfiles.isDefault,
 			isBuiltIn: scoringProfiles.isBuiltIn
 		})
-		.from(scoringProfiles);
+		.from(scoringProfiles)
+		.where(ne(scoringProfiles.mediaKind, 'music'));
 
 	const resolvedDefaultId =
 		dbProfiles.find((p) => !p.isBuiltIn && p.isDefault)?.id ??

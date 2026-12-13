@@ -4,7 +4,7 @@
 	import { invalidateAll, replaceState, goto } from '$app/navigation';
 	import type { PageData } from './$types.js';
 	import {
-		Disc3,
+		EighthNotes,
 		Eye,
 		EyeOff,
 		Loader2,
@@ -912,7 +912,7 @@
 					aria-label={m.music_typeLabel()}
 				>
 					{#if browse === 'albums'}
-						<Disc3 class="h-4 w-4" />
+						<EighthNotes class="h-4 w-4" />
 					{:else if browse === 'songs'}
 						<Music class="h-4 w-4" />
 					{:else}
@@ -978,7 +978,7 @@
 	<main class="w-full px-4 pt-4 pb-8 md:py-8">
 		{#if emptyLibrary}
 			<div class="flex flex-col items-center justify-center py-20 text-center opacity-50">
-				<Disc3 class="mb-4 h-20 w-20" />
+				<EighthNotes class="mb-4 h-20 w-20" />
 				<p class="text-2xl font-bold">{m.music_emptyTitle()}</p>
 				<p class="mt-2">{m.music_emptyHint()}</p>
 				<button class="btn mt-6 btn-primary" onclick={() => (addOpen = true)}>
@@ -1128,7 +1128,7 @@
 		{:else if browse === 'albums'}
 			{#if albumsTotal === 0 && !albumsLoading}
 				<div class="flex flex-col items-center justify-center py-20 text-center opacity-50">
-					<Disc3 class="mb-4 h-20 w-20" />
+					<EighthNotes class="mb-4 h-20 w-20" />
 					<p class="text-2xl font-bold">{m.music_noFilterMatch()}</p>
 					<p class="mt-2">{m.music_tryDifferentFilter()}</p>
 					<button class="btn mt-6 btn-primary" onclick={clearFilters}>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { Disc3 } from '@lucide/svelte';
+	import { EighthNotes } from '@lucide/svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import LibraryMediaCard from '#lib/components/library/LibraryMediaCard.svelte';
 	import { albumCardView } from '#lib/components/library/media-view.js';
@@ -20,7 +20,7 @@
 		<div class="card-body">
 			<div class="flex items-center justify-between">
 				<h2 class="card-title">
-					<Disc3 class="h-5 w-5" />
+					<EighthNotes class="h-5 w-5" />
 					{m.dashboard_recentMusic_title()}
 				</h2>
 				<Skeleton variant="text" class="h-8 w-20" />
@@ -39,7 +39,7 @@
 		<div class="card-body">
 			<div class="flex items-center justify-between">
 				<h2 class="card-title">
-					<Disc3 class="h-5 w-5" />
+					<EighthNotes class="h-5 w-5" />
 					{m.dashboard_recentMusic_title()}
 				</h2>
 

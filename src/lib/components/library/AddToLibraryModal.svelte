@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { X, Loader2, Search } from '@lucide/svelte';
+	import * as m from '#lib/paraglide/messages.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
@@ -11,6 +12,7 @@
 	import type { MonitorType, MonitorNewItems, SeriesType } from './add/SeriesAddOptions.svelte';
 	import AddMovieForm from './AddMovieForm.svelte';
 	import AddSeriesForm from './AddSeriesForm.svelte';
+	import AddMusicForm from './AddMusicForm.svelte';
 	import {
 		getRootFolders,
 		getLibraries,
@@ -26,24 +28,52 @@
 		bulkAddMovies,
 		type LibraryStatus
 	} from '#lib/api/library.js';
+	import { addMusicAlbum, addMusicArtist } from '#lib/api/music.js';
 	import { getTmdb } from '#lib/api/discover.js';
 
 	interface Props {
 		open: boolean;
-		mediaType: 'movie' | 'tv';
-		tmdbId: number;
+		mediaType: 'movie' | 'tv' | 'music';
+		/** Required for movie/tv. */
+		tmdbId?: number;
 		title: string;
 		year?: number;
 		posterPath?: string | null;
+		/** Music kind - required when mediaType is 'music'. */
+		musicKind?: 'album' | 'artist';
+		/** Album identity - required for a music album add. */
+		musicReleaseGroupMbid?: string | null;
+		/** Artist identity - required for a music artist (discography) add. */
+		musicArtistMbid?: string | null;
+		musicArtistName?: string | null;
+		/** Secondary line under the title in the music header (e.g. artist name). */
+		subtitle?: string | null;
+		/** Cover art for the music header. */
+		coverUrl?: string | null;
 		onClose: () => void;
 		onSuccess?: () => void;
 	}
 
-	let { open, mediaType, tmdbId, title, year, posterPath, onClose, onSuccess }: Props = $props();
+	let {
+		open,
+		mediaType,
+		tmdbId,
+		title,
+		year,
+		posterPath,
+		musicKind,
+		musicReleaseGroupMbid,
+		musicArtistMbid,
+		musicArtistName,
+		subtitle,
+		coverUrl,
+		onClose,
+		onSuccess
+	}: Props = $props();
 
 	interface LibraryEntity {
 		id: string;
-		mediaType: 'movie' | 'tv';
+		mediaType: 'movie' | 'tv' | 'music';
 		defaultSearchOnAdd: boolean;
 		defaultWantsSubtitles: boolean;
 		qualityProfileId?: string | null;
@@ -281,10 +311,10 @@
 		}
 		if (!monitoredTouched) {
 			const defaultMonitored = selectedRootFolderObj?.defaultMonitored ?? true;
-			if (mediaType === 'movie') {
-				monitored = defaultMonitored;
-			} else {
+			if (mediaType === 'tv') {
 				monitorType = defaultMonitored ? 'all' : 'none';
+			} else {
+				monitored = defaultMonitored;
 			}
 		}
 	});
@@ -361,11 +391,39 @@
 		});
 	}
 
+	async function loadMusicData() {
+		const [foldersData, librariesData, profilesData] = await Promise.all([
+			getRootFolders(),
+			getLibraries({ mediaType: 'music' }),
+			getScoringProfiles('music')
+		]);
+
+		rootFolders = foldersData;
+		libraries = librariesData.libraries ?? [];
+		scoringProfiles = profilesData.profiles ?? [];
+
+		selectedRootFolder = getRecommendedRootFolderId(filteredRootFolders) ?? '';
+
+		const defaultProfileId = profilesData.defaultProfileId;
+		const defaultProfile =
+			(defaultProfileId && scoringProfiles.find((p) => p.id === defaultProfileId)) ??
+			scoringProfiles.find((p) => p.isDefault) ??
+			scoringProfiles[0];
+		if (defaultProfile) {
+			selectedScoringProfile = defaultProfile.id;
+		}
+	}
+
 	async function loadData() {
 		isLoading = true;
 		error = null;
 
 		try {
+			if (mediaType === 'music') {
+				await loadMusicData();
+				return;
+			}
+
 			const tmdbPromise = mediaType === 'tv' ? getTmdb(`tv/${tmdbId}`) : getTmdb(`movie/${tmdbId}`);
 
 			// The destructured names below and the type tuple in the `as unknown as`
@@ -485,6 +543,74 @@
 		}
 	}
 
+	async function handleMusicSubmit() {
+		const libraryId = selectedRootFolderLibrary?.id ?? null;
+		const qualityProfileId = selectedScoringProfile || null;
+
+		if (musicKind === 'artist') {
+			if (!musicArtistMbid) {
+				error = 'Could not resolve this artist';
+				return;
+			}
+			let added = 0;
+			let batches = 0;
+			for (;;) {
+				const result = await addMusicArtist({
+					artist: { mbid: musicArtistMbid, name: musicArtistName ?? title },
+					limit: 25,
+					libraryId,
+					rootFolderId: selectedRootFolder,
+					monitored,
+					searchOnAdd,
+					qualityProfileId
+				});
+				batches += 1;
+				added += result.added ?? 0;
+				toasts.info(
+					m.music_addingArtist({
+						artist: musicArtistName ?? title,
+						added,
+						remaining: result.remaining ?? 0
+					})
+				);
+				if (!result.remaining || batches >= 12) break;
+			}
+			toasts.success(`${title} added to library`, {
+				description: searchOnAdd ? 'Searching for releases...' : undefined
+			});
+		} else {
+			if (!musicReleaseGroupMbid) {
+				error = 'Could not resolve this album';
+				return;
+			}
+			const result = await addMusicAlbum({
+				releaseGroupMbid: musicReleaseGroupMbid,
+				libraryId,
+				rootFolderId: selectedRootFolder,
+				monitored,
+				searchOnAdd,
+				qualityProfileId
+			});
+			const viewAction = result.album?.id
+				? { label: 'View', href: `/library/music/${result.album.id}` }
+				: undefined;
+			if (result.album?.searchWarning) {
+				toasts.warning(`${title} added to library`, {
+					description: result.album.searchWarning,
+					action: viewAction
+				});
+			} else {
+				toasts.success(`${title} added to library`, {
+					description: searchOnAdd ? 'Searching for releases...' : undefined,
+					action: viewAction
+				});
+			}
+		}
+
+		onClose();
+		onSuccess?.();
+	}
+
 	async function handleSubmit() {
 		if (!selectedRootFolder) {
 			error = 'Please select a root folder';
@@ -495,13 +621,18 @@
 		error = null;
 
 		try {
+			if (mediaType === 'music') {
+				await handleMusicSubmit();
+				return;
+			}
+
 			if (mediaType === 'movie' && addEntireCollection && missingCollectionMovies.length > 0) {
 				await handleBulkCollectionAdd();
 				return;
 			}
 
 			const basePayload = {
-				tmdbId,
+				tmdbId: tmdbId as number,
 				rootFolderId: selectedRootFolder,
 				scoringProfileId: selectedScoringProfile || undefined,
 				monitored: willBeMonitored,
@@ -567,7 +698,7 @@
 
 	async function handleBulkCollectionAdd() {
 		try {
-			const allTmdbIds = [tmdbId, ...missingCollectionMovies.map((m) => m.id)];
+			const allTmdbIds = [tmdbId as number, ...missingCollectionMovies.map((m) => m.id)];
 
 			const payload = {
 				tmdbIds: allTmdbIds,
@@ -642,7 +773,7 @@
 				{title}
 				{year}
 				{posterPath}
-				{tmdbId}
+				tmdbId={tmdbId ?? 0}
 				{rootFolders}
 				{scoringProfiles}
 				{requiredMediaSubType}
@@ -667,7 +798,7 @@
 				bind:desiredQualities
 				bind:addEntireCollection
 			/>
-		{:else}
+		{:else if mediaType === 'tv'}
 			<AddSeriesForm
 				{title}
 				{year}
@@ -697,6 +828,22 @@
 				bind:seriesType
 				bind:seasonFolder
 				bind:showAdvanced
+			/>
+		{:else}
+			<AddMusicForm
+				kind={musicKind ?? 'album'}
+				{title}
+				{subtitle}
+				{coverUrl}
+				{rootFolders}
+				{scoringProfiles}
+				{error}
+				onMonitoredInput={handleMonitoredInput}
+				onSearchOnAddInput={handleSearchOnAddInput}
+				bind:selectedRootFolder
+				bind:selectedScoringProfile
+				bind:searchOnAdd
+				bind:monitored
 			/>
 		{/if}
 	</div>

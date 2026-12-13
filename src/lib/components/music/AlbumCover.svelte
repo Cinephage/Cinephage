@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
-	import { Disc3 } from '@lucide/svelte';
+	import { EighthNotes } from '@lucide/svelte';
 	import { imageError } from '#lib/actions/image-error.js';
 
 	/**
@@ -45,6 +45,6 @@
 	/>
 {:else}
 	<div class="flex h-full w-full items-center justify-center bg-base-300">
-		<Disc3 class={iconClass} />
+		<EighthNotes class={iconClass} />
 	</div>
 {/if}

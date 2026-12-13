@@ -8,7 +8,7 @@ import {
 	downloadQueue,
 	storageInsights
 } from '#lib/server/db/schema.js';
-import { eq, and, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { eq, and, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import type { LibraryMovie, MovieFile, QualityProfileSummary } from '#lib/types/library.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
@@ -225,7 +225,8 @@ export const load: PageServerLoad = async ({ url }) => {
 				isDefault: scoringProfiles.isDefault,
 				isBuiltIn: scoringProfiles.isBuiltIn
 			})
-			.from(scoringProfiles);
+			.from(scoringProfiles)
+			.where(ne(scoringProfiles.mediaKind, 'music'));
 
 		const resolvedDefaultId =
 			dbProfiles.find((p) => !p.isBuiltIn && p.isDefault)?.id ??

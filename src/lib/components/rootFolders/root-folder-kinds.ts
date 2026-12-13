@@ -7,7 +7,7 @@
  * label, an icon and a colour - the point of the registry is that no surface
  * keeps its own `'movie' | 'tv'` list.
  */
-import { Disc3, Film, Tv } from '@lucide/svelte';
+import { EighthNotes, Film, Tv } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { LIBRARY_KIND_IDS, type KindId } from '#lib/media-kinds/registry.js';
 
@@ -29,7 +29,7 @@ export const ROOT_FOLDER_KIND_TITLE: Record<KindId, () => string> = {
 export const ROOT_FOLDER_KIND_ICON: Record<KindId, typeof Film> = {
 	movie: Film,
 	tv: Tv,
-	music: Disc3
+	music: EighthNotes
 };
 
 /** Literal classes so Tailwind keeps them in the build. */

@@ -122,7 +122,7 @@
 			{#if year}
 				<p class="text-sm text-base-content/70">{year}</p>
 			{/if}
-			<span class="mt-1 badge badge-sm badge-info">Movie</span>
+			<span class="mt-1 badge badge-sm badge-primary">Movie</span>
 		</div>
 	</div>
 

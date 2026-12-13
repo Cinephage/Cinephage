@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
-	import { resolvePath } from '#lib/utils/routing.js';
-	import { goto } from '$app/navigation';
+	import { invalidateAll } from '$app/navigation';
 	import { Check, Plus } from '@lucide/svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as m from '#lib/paraglide/messages.js';
 	import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import AlbumHero from '#lib/components/music/AlbumHero.svelte';
-	import MusicAddConfirmModal from '#lib/components/music/MusicAddConfirmModal.svelte';
+	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
 	import RequestButton from '#lib/components/requests/RequestButton.svelte';
 	import TrackList from '#lib/components/music/TrackList.svelte';
 	import type { AlbumHeroAlbum, TrackListTrack } from '#lib/components/music/music-card.js';
@@ -110,6 +109,7 @@
 
 	let busy = $state(false);
 	let addOpen = $state(false);
+	let addMbid = $state<string | null>(null);
 
 	/**
 	 * A Deezer page carries no MusicBrainz id, and adding is the one action that
@@ -125,8 +125,8 @@
 		return hit?.mbid ?? null;
 	}
 
-	/** Same contract as the library page: one POST, idempotent server-side. */
-	async function addToLibrary(profileId: string | null) {
+	/** AddToLibraryModal needs the mbid synchronously, so resolve before opening. */
+	async function openAdd() {
 		if (busy) return;
 		busy = true;
 		try {
@@ -135,36 +135,17 @@
 				toasts.error(m.music_addFailed());
 				return;
 			}
-			const response = await fetch(withBase('/api/music/albums'), {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({
-					releaseGroupMbid: mbid,
-					libraryId: null,
-					qualityProfileId: profileId,
-					searchOnAdd: true
-				})
-			});
-			const body = await response.json();
-			if (!response.ok) {
-				toasts.error(body.details ?? body.error ?? m.music_addFailed());
-				return;
-			}
-			toasts.success(
-				body.created
-					? m.music_addedAlbum({ title: body.album?.title ?? group.title })
-					: m.music_alreadyInLibrary({ title: body.album?.title ?? group.title })
-			);
-			if (typeof body.album?.id === 'string') {
-				await goto(resolvePath(`/library/music/${body.album.id}`));
-			} else {
-				await goto(resolvePath('/library/music'));
-			}
+			addMbid = mbid;
+			addOpen = true;
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.music_addFailed());
 		} finally {
 			busy = false;
 		}
+	}
+
+	async function handleAdded() {
+		await invalidateAll();
 	}
 
 	function goBack(e: MouseEvent) {
@@ -204,7 +185,7 @@
 							label: m.music_addAlbum(),
 							emphasis: 'primary',
 							busy,
-							onSelect: () => (addOpen = true)
+							onSelect: openAdd
 						}
 					]
 				: []}
@@ -234,12 +215,15 @@
 		</div>
 	{/if}
 
-	<MusicAddConfirmModal
+	<AddToLibraryModal
 		open={addOpen}
-		kind="album"
+		mediaType="music"
+		musicKind="album"
+		musicReleaseGroupMbid={addMbid}
 		title={group.title}
 		subtitle={group.artist.name}
-		onAdd={addToLibrary}
+		{coverUrl}
 		onClose={() => (addOpen = false)}
+		onSuccess={handleAdded}
 	/>
 </div>

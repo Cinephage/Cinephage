@@ -1047,19 +1047,28 @@ export class UnifiedIndexer implements IIndexer {
 		return redactedUrl;
 	}
 
-	private getProwlarrDownloadOrigin(url: string): string | undefined {
-		if (this.definitionId !== 'prowlarr' || !this.record.baseUrl) return;
+	/**
+	 * The operator typed `this.record.baseUrl` into this indexer's own settings,
+	 * so a download URL on that exact origin is trusted even when it resolves
+	 * privately (e.g. a Docker-network hostname like `nzbhydra2`) - the same
+	 * "declared reachable on purpose" trust model `resolveAndValidateUrl`
+	 * documents, just scoped to the indexer that owns the request.
+	 *
+	 * Prowlarr is a narrower case: it proxies *other* trackers, so its base
+	 * origin additionally has to look like one of its own download links
+	 * (`?link=...` on the `/<id>/download` shape) before it's trusted - a
+	 * same-origin API/search URL on Prowlarr itself should not be.
+	 */
+	private getTrustedDownloadOrigin(url: string): string | undefined {
+		if (!this.record.baseUrl) return;
 
 		const configured = URL.parse(this.record.baseUrl);
 		const target = URL.parse(url);
-		if (
-			!configured ||
-			!target ||
-			target.origin !== configured.origin ||
-			!target.searchParams.get('link')
-		) {
-			return;
-		}
+		if (!configured || !target || target.origin !== configured.origin) return;
+
+		if (this.definitionId !== 'prowlarr') return configured.origin;
+
+		if (!target.searchParams.get('link')) return;
 
 		const basePath = configured.pathname.replace(/\/+$/, '');
 		const isDownloadPath =
@@ -1276,7 +1285,7 @@ export class UnifiedIndexer implements IIndexer {
 			}
 
 			const maxRedirects = 5;
-			const prowlarrOrigin = this.getProwlarrDownloadOrigin(url);
+			const trustedOrigin = this.getTrustedDownloadOrigin(url);
 			let currentUrl = url;
 			let response: Response | null = null;
 
@@ -1288,9 +1297,9 @@ export class UnifiedIndexer implements IIndexer {
 				response = await fetchWithTimeout(currentUrl, {
 					method: 'GET',
 					// A Prowlarr link may contain credentials in the original Referer.
-					headers: prowlarrOrigin && redirectCount > 0 ? { Accept: headers.Accept } : headers,
+					headers: trustedOrigin && redirectCount > 0 ? { Accept: headers.Accept } : headers,
 					redirect: 'manual',
-					trustedPrivateOrigin: redirectCount === 0 ? prowlarrOrigin : undefined
+					trustedPrivateOrigin: redirectCount === 0 ? trustedOrigin : undefined
 				});
 
 				if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -1338,9 +1347,11 @@ export class UnifiedIndexer implements IIndexer {
 				// must be solved by a real browser and the payload pulled through the
 				// browser context (issue #228).
 				const isCloudflare = isCloudflareProtected(response.status, response.headers, _errorText);
-				// Prowlarr proxy downloads stay on the checked fetch path.
+				// A trusted-origin download stays on the checked fetch path: the
+				// browser-based solver below fetches with no SSRF validation at all,
+				// which would silently undo the private-origin check for this request.
 				if (
-					!prowlarrOrigin &&
+					!trustedOrigin &&
 					(isCloudflare || response.status === 403 || response.status === 503)
 				) {
 					this.log.info({ url: currentUrl }, 'Download blocked, retrying through browser');

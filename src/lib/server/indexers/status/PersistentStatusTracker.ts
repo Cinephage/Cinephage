@@ -20,6 +20,12 @@ import {
 } from './types';
 import { BackoffCalculator } from './BackoffCalculator';
 import { createChildLogger } from '#lib/logging/index.js';
+import { publishHealthIssue } from '#lib/server/notifications/core/app-events.js';
+import {
+	TransitionLatch,
+	indexerHealthSignal,
+	type TransitionSignal
+} from '#lib/server/notifications/core/transitions.js';
 
 const logger = createChildLogger({ logDomain: 'indexers' as const });
 
@@ -43,6 +49,8 @@ export class PersistentStatusTracker {
 	private backoffCalculator: BackoffCalculator;
 	private persistInterval: ReturnType<typeof setInterval> | null = null;
 	private initialized = false;
+	/** Edge detector for the `health_issue` notification. */
+	private healthLatch = new TransitionLatch();
 
 	constructor(private config: StatusTrackerConfig = DEFAULT_STATUS_CONFIG) {
 		this.backoffCalculator = new BackoffCalculator(
@@ -209,6 +217,7 @@ export class PersistentStatusTracker {
 	 */
 	async recordSuccess(indexerId: string, responseTimeMs?: number): Promise<void> {
 		const status = await this.getOrCreateStatus(indexerId);
+		const before = this.healthSignal(status);
 		const previousFailures = status.consecutiveFailures;
 
 		status.totalRequests++;
@@ -234,6 +243,7 @@ export class PersistentStatusTracker {
 			status.avgResponseTime = this.calculateAvgResponseTime(indexerId);
 		}
 
+		this.trackHealth(status, before);
 		this.markDirty(indexerId);
 	}
 
@@ -247,6 +257,7 @@ export class PersistentStatusTracker {
 		options: { countsTowardsDisable?: boolean } = {}
 	): Promise<void> {
 		const status = await this.getOrCreateStatus(indexerId);
+		const before = this.healthSignal(status);
 		const now = new Date();
 
 		status.totalRequests++;
@@ -281,6 +292,7 @@ export class PersistentStatusTracker {
 		}
 
 		status.health = this.calculateHealth(status);
+		this.trackHealth(status, before);
 		this.markDirty(indexerId);
 	}
 
@@ -297,6 +309,7 @@ export class PersistentStatusTracker {
 		requestUrl?: string
 	): Promise<void> {
 		const status = await this.getOrCreateStatus(indexerId);
+		const before = this.healthSignal(status);
 		const now = new Date();
 
 		status.totalRequests++;
@@ -324,6 +337,7 @@ export class PersistentStatusTracker {
 			'Indexer auto-disabled: API quota exceeded'
 		);
 
+		this.trackHealth(status, before);
 		this.markDirty(indexerId);
 	}
 
@@ -339,6 +353,7 @@ export class PersistentStatusTracker {
 		status.disabledReason = undefined;
 		status.consecutiveFailures = 0;
 		status.health = this.calculateHealth(status);
+		this.healthLatch.observe(indexerId, 'recovered');
 		this.markDirty(indexerId);
 	}
 
@@ -416,6 +431,7 @@ export class PersistentStatusTracker {
 
 		this.cache.set(indexerId, createDefaultStatus(indexerId, enabled, priority));
 		this.responseTimes.delete(indexerId);
+		this.healthLatch.forget(indexerId);
 		this.markDirty(indexerId);
 	}
 
@@ -426,6 +442,7 @@ export class PersistentStatusTracker {
 		this.cache.clear();
 		this.responseTimes.clear();
 		this.dirty.clear();
+		this.healthLatch.clear();
 
 		try {
 			await db.delete(indexerStatus);
@@ -440,6 +457,7 @@ export class PersistentStatusTracker {
 	 */
 	async remove(indexerId: string): Promise<void> {
 		this.cache.delete(indexerId);
+		this.healthLatch.forget(indexerId);
 		this.responseTimes.delete(indexerId);
 		this.dirty.delete(indexerId);
 
@@ -474,6 +492,36 @@ export class PersistentStatusTracker {
 			this.cache.set(indexerId, status);
 		}
 		return status;
+	}
+
+	private healthSignal(status: IndexerStatus): TransitionSignal {
+		return indexerHealthSignal(status.health, status.consecutiveFailures, status.disabledReason);
+	}
+
+	/**
+	 * Fires `health_issue` once when an indexer crosses into failing / auto-
+	 * disabled. `before` (the persisted state on first sight) seeds the latch
+	 * so a restart does not re-report an indexer that was already down.
+	 */
+	private trackHealth(status: IndexerStatus, before: TransitionSignal): void {
+		if (!status.isEnabled) return;
+		if (!this.healthLatch.observe(status.indexerId, this.healthSignal(status), before)) return;
+		const message = status.recentFailures[0]?.message ?? null;
+		void this.notifyHealthIssue(status.indexerId, message);
+	}
+
+	private async notifyHealthIssue(indexerId: string, message: string | null): Promise<void> {
+		try {
+			const [row] = await db
+				.select({ name: indexers.name })
+				.from(indexers)
+				.where(eq(indexers.id, indexerId))
+				.limit(1);
+			if (!row) return;
+			publishHealthIssue({ source: 'indexer', name: row.name, message });
+		} catch (error) {
+			logger.debug({ indexerId, err: error }, 'Failed to publish indexer health notification');
+		}
 	}
 
 	private markDirty(indexerId: string): void {

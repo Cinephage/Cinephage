@@ -9,6 +9,7 @@
  */
 
 import { getRequestAvailabilityProjector } from '#lib/server/requests/RequestAvailabilityProjector.js';
+import { checkLowDiskSpace } from '#lib/server/notifications/core/disk-space.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
@@ -29,6 +30,13 @@ export async function executeRequestSweepTask(
 		ctx?.checkCancelled();
 
 		logger.info(result, '[RequestSweepTask] Sweep completed');
+
+		// A disk check failure must never fail the request sweep itself.
+		try {
+			await checkLowDiskSpace();
+		} catch (error) {
+			logger.warn({ err: error }, '[RequestSweepTask] Low disk space check failed');
+		}
 
 		return {
 			taskType: 'request-sweep',

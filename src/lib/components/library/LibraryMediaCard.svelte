@@ -11,7 +11,7 @@
 		AlertTriangle,
 		Clapperboard,
 		Tv,
-		Disc3,
+		EighthNotes,
 		Mic2,
 		Radio
 	} from '@lucide/svelte';
@@ -58,7 +58,7 @@
 	const FALLBACK_ICON: Record<LibraryKind, typeof Clapperboard> = {
 		movie: Clapperboard,
 		tv: Tv,
-		album: Disc3,
+		album: EighthNotes,
 		artist: Mic2
 	};
 	const FallbackIcon = $derived(FALLBACK_ICON[view.kind]);

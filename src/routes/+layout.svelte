@@ -20,12 +20,14 @@
 	import { PLACEHOLDER_PACKAGE_VERSION } from '#lib/version.js';
 	import { BugReportModal } from '#lib/components/bugreport/index.js';
 	import { bugReport } from '#lib/stores/bug-report.svelte.js';
+	import GlobalSearchPalette from '#lib/components/search/GlobalSearchPalette.svelte';
 	import {
+		Search,
 		Menu,
 		Home,
 		Clapperboard,
 		Tv,
-		Disc3,
+		EighthNotes,
 		Settings,
 		ChevronLeft,
 		ChevronRight,
@@ -276,7 +278,7 @@
 			{
 				href: '/library/music',
 				label: m.nav_music,
-				icon: Disc3,
+				icon: EighthNotes,
 				match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/library/music')
 			},
 			...(isAdmin
@@ -366,6 +368,27 @@
 			}
 		];
 	});
+
+	// The palette offers the same, already role-filtered, destinations as the
+	// sidebar; sub-entries carry their section name so "Movies" under Library
+	// and a sub-library named "Movies" stay distinguishable.
+	let isGlobalSearchOpen = $state(false);
+	const globalSearchPages = $derived(
+		menuItems.flatMap((item) => [
+			...(item.href ? [{ href: item.href, label: item.label() }] : []),
+			...(item.children ?? []).map((child) => ({
+				href: child.href,
+				label: `${item.label()} › ${child.label()}`
+			}))
+		])
+	);
+
+	const isMacPlatform = $derived(browser && /Mac|iPhone|iPad/.test(navigator.platform));
+
+	function openGlobalSearch(): void {
+		closeMobileDrawer();
+		isGlobalSearchOpen = true;
+	}
 
 	let appVersion = $state('');
 
@@ -594,6 +617,15 @@
 					</div>
 				</div>
 				<div class="flex flex-none items-center gap-2 pr-2">
+					<button
+						type="button"
+						class="btn btn-square btn-ghost btn-sm"
+						onclick={openGlobalSearch}
+						aria-label={m.search_globalOpen()}
+						title={m.search_globalOpen()}
+					>
+						<Search class="h-5 w-5" />
+					</button>
 					<NotificationBell />
 					{#if layoutState.mobileSseStatus === 'connected'}
 						<span class="badge shrink-0 gap-1 badge-success" title={m.common_live()}>
@@ -683,6 +715,38 @@
 							<ChevronRight class="h-4 w-4" style="stroke-width: 2.8;" />
 						{/if}
 					</button>
+				</div>
+
+				<!-- Global search (also Ctrl/Cmd+K or `/`). Hidden below lg: the
+				     mobile header already has its own search button, and the
+				     Ctrl/Cmd+K hint here is meaningless without a keyboard. -->
+				<div
+					class="pt-2 max-lg:hidden"
+					class:px-2={layoutState.isSidebarExpanded}
+					class:flex={!layoutState.isSidebarExpanded}
+					class:justify-center={!layoutState.isSidebarExpanded}
+				>
+					{#if layoutState.isSidebarExpanded}
+						<button
+							type="button"
+							class="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-base-300 bg-base-100/60 px-3 py-2 text-sm text-base-content/60 transition-colors hover:bg-base-100 hover:text-base-content"
+							onclick={openGlobalSearch}
+						>
+							<Search class="h-4 w-4 shrink-0" />
+							<span class="truncate">{m.search_globalOpen()}</span>
+							<kbd class="ml-auto kbd kbd-xs">{isMacPlatform ? '⌘K' : 'Ctrl K'}</kbd>
+						</button>
+					{:else}
+						<button
+							type="button"
+							class="btn btn-square btn-ghost"
+							onclick={openGlobalSearch}
+							aria-label={m.search_globalOpen()}
+							title={m.search_globalOpen()}
+						>
+							<Search class="h-4.5 w-4.5" />
+						</button>
+					{/if}
 				</div>
 
 				<!-- Navigation -->
@@ -1053,6 +1117,8 @@
 			</aside>
 		</div>
 	</div>
+	<!-- Global search palette: Ctrl/Cmd+K, `/`, or the sidebar/header buttons -->
+	<GlobalSearchPalette bind:open={isGlobalSearchOpen} pages={globalSearchPages} />
 {/if}
 
 <!-- Global Toast Notifications -->

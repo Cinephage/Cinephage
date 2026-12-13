@@ -19,7 +19,7 @@
 		List,
 		Plus,
 		Info,
-		Disc3
+		EighthNotes
 	} from '@lucide/svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -931,14 +931,14 @@
 												/>
 											{:else}
 												<div class="flex h-16 w-16 items-center justify-center bg-base-300">
-													<Disc3 class="h-6 w-6 text-base-content/30" />
+													<EighthNotes class="h-6 w-6 text-base-content/30" />
 												</div>
 											{/if}
 										</div>
 										<div class="min-w-0 flex-1">
 											<p class="truncate text-sm font-semibold">{album.title}</p>
 											<div class="mt-0.5 flex items-center gap-1.5">
-												<Disc3 class="h-3 w-3 text-accent/60" />
+												<EighthNotes class="h-3 w-3 text-accent/60" />
 												<span class="text-xs text-accent/60">
 													{album.artistName ?? m.nav_music()}
 												</span>
@@ -1073,7 +1073,7 @@
 					<h3
 						class="mb-2 flex items-center gap-2 text-sm font-bold tracking-wide text-base-content/70 uppercase"
 					>
-						<Disc3 class="h-4 w-4 text-accent" />
+						<EighthNotes class="h-4 w-4 text-accent" />
 						{m.nav_music()}
 					</h3>
 					<div class="space-y-2">

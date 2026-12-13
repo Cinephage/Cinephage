@@ -7,7 +7,7 @@
 	} from '#lib/types/activity.js';
 	import {
 		Clapperboard,
-		Disc3,
+		EighthNotes,
 		Tv,
 		ChevronRight,
 		Pause,
@@ -157,7 +157,7 @@
 				{#if activity.mediaType === 'movie'}
 					<Clapperboard class="h-4 w-4 shrink-0" />
 				{:else if activity.mediaType === 'album'}
-					<Disc3 class="h-4 w-4 shrink-0" />
+					<EighthNotes class="h-4 w-4 shrink-0" />
 				{:else}
 					<Tv class="h-4 w-4 shrink-0" />
 				{/if}
@@ -180,7 +180,7 @@
 				{#if activity.mediaType === 'movie'}
 					<Clapperboard class="h-4 w-4 shrink-0" />
 				{:else if activity.mediaType === 'album'}
-					<Disc3 class="h-4 w-4 shrink-0" />
+					<EighthNotes class="h-4 w-4 shrink-0" />
 				{:else}
 					<Tv class="h-4 w-4 shrink-0" />
 				{/if}

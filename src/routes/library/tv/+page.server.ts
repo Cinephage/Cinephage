@@ -284,7 +284,8 @@ export const load: PageServerLoad = async ({ url }) => {
 				isDefault: scoringProfiles.isDefault,
 				isBuiltIn: scoringProfiles.isBuiltIn
 			})
-			.from(scoringProfiles);
+			.from(scoringProfiles)
+			.where(ne(scoringProfiles.mediaKind, 'music'));
 
 		const resolvedDefaultId =
 			dbProfiles.find((p) => !p.isBuiltIn && p.isDefault)?.id ??
