@@ -91,6 +91,8 @@ Stream directly from NZBs without downloading the entire file first. Unique seek
 Connect Stalker portals and automatically discover working MAC addresses. Full EPG support, channel management, and HLS streaming.
 Expose the lineup to Plex through HDHomeRun emulation, with shared guide and DVR scheduling support.
 
+**Existing Plex DVRs:** After updating to XMLTV exports with numeric display names, re-save the channel mappings once in Plex's Live TV & DVR settings, then refresh the guide. Plex recognizes the channel numbers without changing XMLTV IDs, but a guide refresh alone may not update existing mappings.
+
 ### Smart quality scoring
 
 50+ scoring factors including codec efficiency (x265/AV1), HDR formats, audio quality, and release group reputation. Custom format creation for personalized scoring rules.
