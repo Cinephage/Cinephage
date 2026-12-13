@@ -291,6 +291,10 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/library/series' || path.startsWith('/api/library/series/')) {
 					return true;
 				}
+				// Title lookup behind the global search palette (read-only).
+				if (path === '/api/library/search') {
+					return true;
+				}
 				// The music pages follow the movies/TV model: viewers browse, writes
 				// stay admin. Only the read surfaces are allowlisted; job control and
 				// imports remain admin territory.
