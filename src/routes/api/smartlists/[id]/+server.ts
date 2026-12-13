@@ -98,9 +98,10 @@ const updateSchema = z.object({
 			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),
-	presetId: z.string().optional(),
-	presetProvider: z.string().optional(),
-	presetSettings: z.record(z.string(), z.unknown()).optional()
+	// null clears the preset (switching to a custom URL or another source); omitted keeps it.
+	presetId: z.string().nullable().optional(),
+	presetProvider: z.string().nullable().optional(),
+	presetSettings: z.record(z.string(), z.unknown()).nullable().optional()
 });
 
 export const GET: RequestHandler = async ({ params }) => {

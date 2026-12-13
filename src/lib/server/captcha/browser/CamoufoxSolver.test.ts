@@ -409,10 +409,18 @@ describe('CamoufoxSolver', () => {
 
 			expect(mockManagedBrowser.page.goto).toHaveBeenCalledWith(
 				'https://example.com',
-				expect.objectContaining({
-					timeout: 30000 // Should be capped at timeout * 1000
-				})
+				expect.objectContaining({ timeout: expect.any(Number) })
 			);
+
+			// The request timeout caps the navigation budget, but the budget is what is
+			// left after the attempt's own setup, so it need not be exactly 30000.
+			const navigationOptions = (
+				mockManagedBrowser.page.goto as unknown as {
+					mock: { calls: Array<[string, { timeout: number }]> };
+				}
+			).mock.calls[0][1];
+			expect(navigationOptions.timeout).toBeGreaterThan(29000);
+			expect(navigationOptions.timeout).toBeLessThanOrEqual(30000);
 		});
 
 		it('should use fallback user agent on evaluate error', async () => {
