@@ -9,6 +9,7 @@ import {
 	languageProfiles,
 	libraries,
 	rootFolders,
+	scoringProfiles,
 	seasons,
 	series,
 	subtitles
@@ -179,6 +180,24 @@ afterAll(() => {
 });
 
 describe('library/tv/[id] page loader', () => {
+	it('excludes music quality profiles from the series edit modal list', async () => {
+		await seedSeries();
+		await testDb.db
+			.insert(scoringProfiles)
+			.values({
+				id: 'music-default',
+				name: 'Lossless first',
+				mediaKind: 'music',
+				isBuiltIn: true,
+				isDefault: false
+			})
+			.run();
+
+		const result = await loadFn({ params: { id: SERIES_ID } });
+
+		expect(result.qualityProfiles.map((p) => p.id)).not.toContain('music-default');
+	});
+
 	it('exposes the series effective profile and cutoff-aware per-episode counts', async () => {
 		await seedLanguageProfile();
 		await seedSeries();
