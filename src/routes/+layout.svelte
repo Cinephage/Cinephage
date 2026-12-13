@@ -17,6 +17,8 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { authClient } from '#lib/auth/client.js';
 	import { getSystemStatus } from '#lib/api/settings.js';
+	import { getQueueStats } from '#lib/api/downloads.js';
+	import type { QueueStats } from '#lib/types/queue.js';
 	import { PLACEHOLDER_PACKAGE_VERSION } from '#lib/version.js';
 	import { BugReportModal } from '#lib/components/bugreport/index.js';
 	import { bugReport } from '#lib/stores/bug-report.svelte.js';
@@ -70,11 +72,14 @@
 		isSubtype?: boolean;
 	};
 
+	type NavBadge = { count: number; tone: 'error' | 'neutral' };
+
 	type MenuItem = {
 		href?: string;
 		label: () => string;
 		icon: typeof Home;
 		children?: MenuChildItem[];
+		badge?: () => NavBadge | null;
 	};
 
 	type LibraryNavItem = {
@@ -310,7 +315,7 @@
 			{ href: '/', label: m.nav_home, icon: Home },
 			discoverItem,
 			libraryItem,
-			{ href: '/activity', label: m.nav_activity, icon: Activity },
+			{ href: '/activity', label: m.nav_activity, icon: Activity, badge: () => activityBadge },
 			calendarItem,
 			requestsItem,
 			{
@@ -522,6 +527,75 @@
 				toasts.error(m.settings_general_scanFailed());
 			}
 		});
+
+	// Activity counter - the number of downloads still in flight (plus failed
+	// ones, which need attention), shown as a badge on the Activity link and
+	// as a "(n)" prefix on the tab title so the queue can be followed from any
+	// page or from a background tab. Admin-only like the other queue surfaces.
+	const QUEUE_STATS_POLL_MS = 20_000;
+	let queueStats = $state<QueueStats | null>(null);
+
+	const activityCount = $derived.by(() => {
+		if (!queueStats) return { active: 0, failed: 0 };
+		const s = queueStats;
+		return {
+			active:
+				s.queuedCount +
+				s.downloadingCount +
+				s.stalledCount +
+				s.awaitingCount +
+				s.pausedCount +
+				s.postprocessingCount +
+				s.importingCount,
+			failed: s.failedCount
+		};
+	});
+
+	const activityBadge = $derived.by<NavBadge | null>(() => {
+		const total = activityCount.active + activityCount.failed;
+		if (total === 0) return null;
+		return { count: total, tone: activityCount.failed > 0 ? 'error' : 'neutral' };
+	});
+
+	$effect(() => {
+		if (!isAdminUser) return;
+		let cancelled = false;
+		async function poll() {
+			try {
+				const res = await getQueueStats();
+				if (!cancelled) queueStats = res.data.stats;
+			} catch {
+				// Transient failure (server restart, network) - keep the last value.
+			}
+		}
+		void poll();
+		const interval = setInterval(poll, QUEUE_STATS_POLL_MS);
+		const onVisible = () => {
+			if (document.visibilityState === 'visible') void poll();
+		};
+		document.addEventListener('visibilitychange', onVisible);
+		return () => {
+			cancelled = true;
+			clearInterval(interval);
+			document.removeEventListener('visibilitychange', onVisible);
+		};
+	});
+
+	// Pages own their <title> through <svelte:head> and may rewrite it at any
+	// time, so the prefix is re-applied whenever the title element changes.
+	const TITLE_COUNT_PREFIX = /^\(\d+\) /;
+	$effect(() => {
+		const count = activityBadge?.count ?? 0;
+		const apply = () => {
+			const base = document.title.replace(TITLE_COUNT_PREFIX, '');
+			const next = count > 0 ? `(${count}) ${base}` : base;
+			if (document.title !== next) document.title = next;
+		};
+		apply();
+		const observer = new MutationObserver(apply);
+		observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+		return () => observer.disconnect();
+	});
 
 	// Global sync SSE - shows start/complete toasts from any page.
 	// svelte-ignore state_referenced_locally
@@ -835,6 +909,7 @@
 										</button>
 									{/if}
 								{:else}
+									{@const badge = item.badge?.() ?? null}
 									<a
 										href={buildNavHref(item.href!)}
 										class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5"
@@ -844,11 +919,28 @@
 										title={!layoutState.isSidebarExpanded ? item.label() : ''}
 										onclick={(event) => handleNavClick(event, item.href!)}
 									>
-										<item.icon
-											class="{layoutState.isSidebarExpanded ? 'h-4.5 w-4.5' : 'h-5 w-5'} shrink-0"
-										/>
+										<span class="relative shrink-0">
+											<item.icon
+												class="{layoutState.isSidebarExpanded ? 'h-4.5 w-4.5' : 'h-5 w-5'} shrink-0"
+											/>
+											{#if badge && !layoutState.isSidebarExpanded}
+												<span
+													class="absolute -top-2 -right-2.5 badge h-4 min-h-4 px-1 badge-xs font-semibold {badge.tone ===
+													'error'
+														? 'badge-error'
+														: 'badge-primary'}">{badge.count}</span
+												>
+											{/if}
+										</span>
 										{#if layoutState.isSidebarExpanded}
 											<span class="truncate">{item.label()}</span>
+											{#if badge}
+												<span
+													class="ml-auto badge badge-sm font-semibold {badge.tone === 'error'
+														? 'badge-error'
+														: 'badge-primary'}">{badge.count}</span
+												>
+											{/if}
 										{/if}
 									</a>
 								{/if}
