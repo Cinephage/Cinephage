@@ -8,6 +8,11 @@
  * background so self-hosted deployments track the build the installed launcher
  * expects.
  *
+ * The launcher was renamed Camoucat; its npm package is `camoucat` and the
+ * old `camoufox` name is deprecated. Every path below comes from that
+ * package's declared entry points (its `bin` field and its `camoucat_pin`
+ * export), not from its internal file layout.
+ *
  * Disable with CAMOUFOX_AUTO_FETCH=false (air-gapped installs).
  */
 
@@ -15,10 +20,13 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { findInstalledVersion } from 'camoufox';
+import { findInstalledVersion } from 'camoucat';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'indexers' as const });
+
+/** The launcher package (Camoufox's new name; same code, same exports). */
+const LAUNCHER_PACKAGE = 'camoucat';
 
 /** Browser downloads are ~1.4GB on Linux; allow a slow link to finish. */
 const FETCH_TIMEOUT_MS = 30 * 60_000;
@@ -30,26 +38,39 @@ const FETCH_TIMEOUT_MS = 30 * 60_000;
  * `pinTag` is that pin ("v156.0.1-beta.34") or null in a dev checkout that
  * pins nothing - there the launcher's own on-demand install is good enough, so
  * do not churn. Checking the pinned build rather than the active build means a
- * deliberate `camoufox set` choice is left alone.
+ * deliberate `camoucat set` choice is left alone.
  */
 export function shouldProvisionBrowser(pairedInstalled: boolean, pinTag: string | null): boolean {
 	if (!pinTag) return false;
 	return !pairedInstalled;
 }
 
-function resolveCliPath(): string | null {
+/**
+ * The launcher CLI, taken from the package manifest's `bin` field so a
+ * renamed entry file in a future release cannot silently break provisioning.
+ */
+export function resolveCliPath(): string | null {
 	try {
-		return createRequire(import.meta.url).resolve('camoufox/dist/__main__.js');
+		const require = createRequire(import.meta.url);
+		const manifestPath = require.resolve(`${LAUNCHER_PACKAGE}/package.json`);
+		const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+			bin?: string | Record<string, string>;
+		};
+		const bin = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.[LAUNCHER_PACKAGE];
+		return bin ? join(dirname(manifestPath), bin) : null;
 	} catch (error) {
 		logger.debug({ err: error }, '[CamoufoxProvision] Launcher CLI not resolvable');
 		return null;
 	}
 }
 
-function readPinTag(cliPath: string): string | null {
+/** The browser build the launcher pins, from its exported pin file. */
+export function readPinTag(): string | null {
 	try {
-		const raw = readFileSync(join(dirname(cliPath), 'data-files', 'browser-pin.json'), 'utf8');
-		const parsed = JSON.parse(raw) as { tag?: unknown };
+		const pinPath = createRequire(import.meta.url).resolve(
+			`${LAUNCHER_PACKAGE}/camoucat_pin/browser-pin.json`
+		);
+		const parsed = JSON.parse(readFileSync(pinPath, 'utf8')) as { tag?: unknown };
 		return typeof parsed.tag === 'string' && parsed.tag.length > 0 ? parsed.tag : null;
 	} catch {
 		return null;
@@ -105,7 +126,7 @@ export async function ensureCamoufoxBrowserInBackground(): Promise<void> {
 
 		const cliPath = resolveCliPath();
 		if (!cliPath) return;
-		const pinTag = readPinTag(cliPath);
+		const pinTag = readPinTag();
 
 		let pairedInstalled = false;
 		if (pinTag) {

@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
+import { existsSync } from 'node:fs';
 
-import { shouldProvisionBrowser, ensureCamoufoxBrowserInBackground } from './browserProvisioning';
+import {
+	shouldProvisionBrowser,
+	ensureCamoufoxBrowserInBackground,
+	resolveCliPath,
+	readPinTag
+} from './browserProvisioning';
 
 describe('shouldProvisionBrowser', () => {
 	it('skips when the launcher pins nothing (dev checkout)', () => {
@@ -13,6 +19,20 @@ describe('shouldProvisionBrowser', () => {
 
 	it('skips when the paired build is installed (even if another build is active)', () => {
 		expect(shouldProvisionBrowser(true, 'v156.0.1-beta.34')).toBe(false);
+	});
+});
+
+describe('launcher package resolution', () => {
+	it('resolves the installed launcher CLI through its package manifest', () => {
+		const cliPath = resolveCliPath();
+		expect(cliPath).toBeTruthy();
+		expect(existsSync(cliPath as string)).toBe(true);
+	});
+
+	it('reads the pinned browser build from the launcher package', () => {
+		// The pin selects the browser build the launcher installs; losing it
+		// silently disables startup provisioning.
+		expect(readPinTag()).toMatch(/^v\d+\.\d+/);
 	});
 });
 

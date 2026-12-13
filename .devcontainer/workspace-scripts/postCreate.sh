@@ -11,7 +11,7 @@ fi
 
 npm install
 
-# Fetch Camoufox browser payload on first boot for CAPTCHA solver support.
-if [ ! -f "${HOME}/.cache/camoufox/version.json" ]; then
-  npx --yes camoufox fetch
+# Fetch the Camoucat (formerly Camoufox) browser payload on first boot for CAPTCHA solver support.
+if [ ! -f "${HOME}/.cache/camoucat/version.json" ] && [ ! -f "${HOME}/.cache/camoufox/version.json" ]; then
+  npx --yes camoucat fetch
 fi

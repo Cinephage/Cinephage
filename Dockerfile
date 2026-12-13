@@ -55,7 +55,7 @@ COPY .npmrc ./
 # platform-native bindings through optionalDependencies.
 # The doc/docs pruning must not touch */dist/* trees: the yaml package ships
 # actual code in dist/doc/ (its document AST), required at runtime via
-# camoufox - deleting it crashes the server on require.
+# camoucat (formerly camoufox) - deleting it crashes the server on require.
 RUN npm ci --omit=dev --no-audit --no-fund \
 	&& find node_modules -type f -name '*.map' -delete \
 	&& find node_modules -type d \
@@ -150,7 +150,7 @@ COPY --from=jellyfin-plugin /src/dist ./jellyfin-plugin/dist
 # the config volume at runtime, so they are deliberately not bundled.
 COPY --from=builder /app/data/indexers ./bundled-data/indexers
 COPY --from=builder /app/data/external-lists ./bundled-data/external-lists
-# Camoufox shadow-unlock addon (loaded at runtime for Cloudflare Turnstile solving)
+# Camoucat (formerly Camoufox) shadow-unlock addon (loaded at runtime for Cloudflare Turnstile solving)
 COPY --from=builder /app/src/lib/server/captcha/browser/addon ./camoufox-addon
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/cinephage-entrypoint
 COPY --chmod=755 docker-script-runner.sh /usr/local/bin/cinephage-script
