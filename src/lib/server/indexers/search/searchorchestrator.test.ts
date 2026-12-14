@@ -1163,6 +1163,50 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 		expect(filtered).toHaveLength(1);
 	});
 
+	// The shape the definition actually produces: the Cyrillic season/episode
+	// words survive the title filters, so the Russian words (not SxxEyy tokens)
+	// carry the completeness signal.
+	it('verifies completeness from the current Cyrillic RuTracker title shape', () => {
+		const releases = [
+			createRelease({
+				title:
+					'Ozark / Сезон: 4 / Серии: 1-14 из 14 [2022, WEB-DL 1080p] DVO (Kubik) + MVO (LostFilm) + Original + Sub',
+				indexerName: 'RuTracker.org'
+			})
+		];
+
+		const criteria = createTvCriteria({
+			searchSource: 'automatic',
+			season: 4
+		});
+
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
+
+		expect(filtered).toHaveLength(1);
+	});
+
+	it('rejects an incomplete pack in the current Cyrillic RuTracker title shape', () => {
+		const releases = [
+			createRelease({
+				title: 'Ozark / Сезон: 4 / Серии: 1-10 из 14 [2022, WEB-DL 1080p] MVO (NewStudio)',
+				indexerName: 'RuTracker.org'
+			})
+		];
+
+		const criteria = createTvCriteria({
+			searchSource: 'automatic',
+			season: 4
+		});
+
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
+
+		expect(filtered).toHaveLength(0);
+	});
+
 	it('rejects RuTracker packs whose covered episodes fall short of the "из N" total', () => {
 		const releases = [
 			createRelease({

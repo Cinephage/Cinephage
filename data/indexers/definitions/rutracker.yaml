@@ -429,8 +429,14 @@ search:
       method: get
   inputs:
     nm: '{{ .Keywords }}'
-    # Categories are not filtered in search - RuTracker searches all torrents
-    # and we filter by category in the results
+    # Search is free text, but it must not span every forum. RuTracker returns
+    # the newest matches site-wide, so a TV query is drowned by music and movies
+    # and the show never reaches the first page: searching "Озарк" returned 50
+    # Ozark music/audiobook topics and zero series, and the TV filter then
+    # dropped every row. Scope the request to the forums that map to the
+    # categories the search type asked for; a basic text search has no
+    # categories and still searches everything.
+    $raw: '{{ range .Categories }}f[]={{ . }}&{{ end }}'
   keywordsfilters:
     - name: re_replace
       args: ['[^a-zA-Zа-яА-ЯёЁ0-9]+', '%']
@@ -521,9 +527,18 @@ search:
         - name: re_replace
           args: ["(BDRip|BD\\d|BD\\-?Rip)", 'BDRip']
 
-        # PHASE 5: Handle Cyrillic conditionally (respects user setting)
+        # PHASE 5: Handle Cyrillic conditionally (respects user setting).
+        # The season/episode words are structure, not name: the release parser
+        # reads the Russian markers natively, so stripping them made every
+        # Russian title unparseable ("Сезон: 4 / Серии: 1-14 из 14" -> ": 4 /
+        # : 1-14 14") and every RuTracker TV row unusable with the setting on.
+        # Strip the rest of the Cyrillic only.
         - name: re_replace
-          args: ['[А-Яа-яЁё]+', '{{ if .Config.stripcyrillic }}{{ else }}$&{{ end }}']
+          args:
+            [
+              '(?i)(?<![А-Яа-яЁё])(?!(?:сезон[ыа]?|сери[яи]|из)(?![А-Яа-яЁё]))[А-Яа-яЁё]+',
+              '{{ if .Config.stripcyrillic }}{{ else }}$&{{ end }}'
+            ]
 
         # PHASE 6: Clean up remaining formatting artifacts
         - name: re_replace

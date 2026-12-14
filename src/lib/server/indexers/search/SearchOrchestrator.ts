@@ -2349,11 +2349,18 @@ export class SearchOrchestrator {
 	}
 
 	private extractExplicitSeasonEpisodeTotal(title: string): number | undefined {
-		// RuTracker season titles end "SxxE1-N из M" when Cyrillic is retained
-		// (the "of M" shape only appears after the stripcyrillic rewrite), so the
-		// Russian "из" must be recognized alongside the English "of".
+		// RuTracker titles state the total in Russian, and the shape depends on
+		// whether the title filters rewrote the episode words:
+		//   "Сезон: 4 / Серии: 1-14 из 14"   (Cyrillic retained, the live shape)
+		//   "S4E1-14 из 14"                  (episode tokens, older shapes)
+		// Both the Russian episode word and the Russian "из" have to match, or a
+		// complete season pack cannot be verified and every season-only search on
+		// a living-pack indexer returns nothing.
 		const patterns = [
-			/\bepisodes?\s*:\s*\d{1,3}\s*[-–]\s*\d{1,3}\s*(?:of|из)\s*(\d{1,3})\b/iu,
+			// A Cyrillic word start has no \b (JS word boundaries are ASCII), so the
+			// leading boundary is a lookbehind, the way the definition's own filters
+			// spell it.
+			/(?<![А-Яа-яЁё\w])(?:episodes?|серии|серия|эпизоды)\s*:\s*\d{1,3}\s*[-–]\s*\d{1,3}\s*(?:of|из)\s*(\d{1,3})\b/iu,
 			/\bS\d{1,2}E\d{1,3}\s*[-–]\s*\d{1,3}\s*(?:of|из)\s*(\d{1,3})\b/iu,
 			/\bS\d{1,2}E\d{1,3}\s*[-–]\s*\d{1,3}\s+(\d{1,3})\b/iu
 		];

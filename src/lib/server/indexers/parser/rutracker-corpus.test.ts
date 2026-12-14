@@ -92,29 +92,52 @@ const fe = createFilterEngine(te);
 const items = readCorpus(CORPUS).filter((i) => i.expect);
 if (items.length === 0) throw new Error(`corpus at ${CORPUS} yielded no titles with expectations`);
 
+/** Assert what the corpus expects for one filtered title. */
+function expectParsed(filtered: string, exp: Expectation, title: string): void {
+	const ep = parseRelease(filtered).episode;
+	const gotSeasons = ep?.seasons ?? (ep?.season !== undefined ? [ep.season] : []);
+	const gotEps = ep?.episodes?.length
+		? ([ep.episodes[0], ep.episodes[ep.episodes.length - 1]] as [number, number])
+		: null;
+
+	// multi-season packs: only the seasons aspect is representable
+	const multiSeason = !!exp.seasons && exp.seasons.length > 1;
+
+	if (exp.seasons) expect(gotSeasons).toEqual(exp.seasons);
+	else if (exp.season !== undefined) expect(gotSeasons).toContain(exp.season);
+
+	if (!multiSeason && exp.eps) {
+		expect(gotEps, `episodes for "${title}"`).toEqual(exp.eps);
+	}
+	if (!multiSeason && exp.total !== undefined) {
+		expect(ep?.episodeTotal, `stated total for "${title}"`).toBe(exp.total);
+	}
+}
+
 describe('RuTracker title corpus (rutracker.yaml title filters -> parseRelease)', () => {
 	for (const { title, expect: exp } of items) {
 		const short = title.length > 70 ? `${title.slice(0, 70)}…` : title;
 		it(`parses: ${short}`, () => {
-			const filtered = fe.applyFilters(title, titleFilters);
-			const ep = parseRelease(filtered).episode;
-			const gotSeasons = ep?.seasons ?? (ep?.season !== undefined ? [ep.season] : []);
-			const gotEps = ep?.episodes?.length
-				? ([ep.episodes[0], ep.episodes[ep.episodes.length - 1]] as [number, number])
-				: null;
+			expectParsed(fe.applyFilters(title, titleFilters), exp!, title);
+		});
+	}
+});
 
-			// multi-season packs: only the seasons aspect is representable
-			const multiSeason = !!exp!.seasons && exp!.seasons.length > 1;
+// "Strip Cyrillic Letters" is a title-cleanup setting, not a parsing mode. With
+// it on, every corpus title must still parse the same: the strip used to delete
+// the season/episode words as well, which turned a season pack
+// ("Ozark / Сезон: 4 / Серии: 1-14 из 14") into "Ozark / : 4 / : 1-14 14" and
+// made every RuTracker TV row unparseable and unusable.
+const teStrip = new TemplateEngine();
+teStrip.setSiteLink(def.links?.[0] ?? '');
+teStrip.setConfigWithDefaults({ stripcyrillic: 'true' }, def.settings ?? []);
+const feStrip = createFilterEngine(teStrip);
 
-			if (exp!.seasons) expect(gotSeasons).toEqual(exp!.seasons);
-			else if (exp!.season !== undefined) expect(gotSeasons).toContain(exp!.season);
-
-			if (!multiSeason && exp!.eps) {
-				expect(gotEps, `episodes for "${title}"`).toEqual(exp!.eps);
-			}
-			if (!multiSeason && exp!.total !== undefined) {
-				expect(ep?.episodeTotal, `stated total for "${title}"`).toBe(exp!.total);
-			}
+describe('RuTracker title corpus with "Strip Cyrillic Letters" enabled', () => {
+	for (const { title, expect: exp } of items) {
+		const short = title.length > 70 ? `${title.slice(0, 70)}…` : title;
+		it(`still parses: ${short}`, () => {
+			expectParsed(feStrip.applyFilters(title, titleFilters), exp!, title);
 		});
 	}
 });
