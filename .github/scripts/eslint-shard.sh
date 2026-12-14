@@ -23,6 +23,8 @@ echo "Linting ${#files[@]} file(s) in shard ${index}/${total}"
 
 # xargs keeps the command line under the OS limit: one ESLint run on Linux,
 # a few on Windows (32K limit) when run locally.
+# No --concurrency: each lint thread builds its own TypeScript programs, so two
+# threads went past 7.5 GB on one shard while saving no time on Linux.
 export LINT_TYPED=1 NODE_OPTIONS=--max-old-space-size=8192
 printf '%s\0' "${files[@]}" |
-	xargs -0 node node_modules/eslint/bin/eslint.js --concurrency=2 --no-warn-ignored
+	xargs -0 node node_modules/eslint/bin/eslint.js --no-warn-ignored
