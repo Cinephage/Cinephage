@@ -558,7 +558,12 @@
 	});
 
 	$effect(() => {
-		if (!isAdminUser) return;
+		if (!isAdminUser) {
+			// Signed out (or a viewer): drop the last admin counts so the badge
+			// and the "(n)" tab-title prefix don't linger on /login.
+			queueStats = null;
+			return;
+		}
 		let cancelled = false;
 		async function poll() {
 			try {
