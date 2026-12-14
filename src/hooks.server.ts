@@ -223,6 +223,10 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/user/media-server/plex-link') {
 					return method === 'POST' || method === 'PUT';
 				}
+				// Self-scoped Emby account linking (username/password sign-in).
+				if (path === '/api/user/media-server/emby-link') {
+					return method === 'POST';
+				}
 				// Self-scoped per-account preferences (registry-validated keys).
 				if (path === '/api/user/preferences' || path.startsWith('/api/user/preferences/')) {
 					return method === 'GET' || method === 'PUT';
@@ -308,6 +312,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					path === '/api/music/settings' ||
 					path === '/api/music/scan-issues'
 				) {
+					return true;
+				}
+				// Album and artist art on the music pages loads from the local
+				// cover-art cache, like the TMDB images above.
+				if (path.startsWith('/api/music/cover/')) {
 					return true;
 				}
 				if (path === '/api/system/status') {
