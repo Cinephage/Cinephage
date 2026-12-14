@@ -493,40 +493,38 @@
 	// The monitoring/status sub-layout keeps its own SSE for the progress bar.
 	// Operational streams are admin-only; viewer accounts never connect.
 	const isAdminUser = $derived(data.user?.role === 'admin');
-	// Connections are opened once per component lifetime; a role change
-	// requires a full re-authentication and page load, so the initial value
-	// is deliberate.
-	// svelte-ignore state_referenced_locally
-	const _scanSse =
-		isAdminUser &&
-		createSSE<{
-			status: { scanning?: boolean };
-			progress: ScanProgressPayload;
-			scanStart: Record<string, unknown>;
-			scanComplete: { type?: string; results?: unknown[] };
-			scanError: { error?: { message?: string } };
-		}>(withBase('/api/library/scan/status'), {
-			status: (payload) => {
-				const inProgress = Boolean(payload.scanning ?? false);
-				layoutState.setScanState(inProgress, inProgress ? layoutState.scanProgress : null);
-			},
-			progress: (payload) => {
-				layoutState.setScanState(true, payload);
-			},
-			scanStart: () => {
-				layoutState.setScanState(true, layoutState.scanProgress);
-			},
-			scanComplete: (payload) => {
-				layoutState.setScanState(false, null);
-				const count = payload.results?.length ?? 0;
-				toasts.success(m.settings_general_scanCompleteFoldersScanned({ count }));
-				void refreshAll();
-			},
-			scanError: () => {
-				layoutState.setScanState(false, null);
-				toasts.error(m.settings_general_scanFailed());
-			}
-		});
+	// The root layout outlives sign-in: after /login or /setup the role only
+	// arrives with refreshAll, without a remount. The URL getters follow the
+	// current role, so createSSE connects once an admin is signed in and
+	// closes (empty URL) for a viewer or after sign-out.
+	const _scanSse = createSSE<{
+		status: { scanning?: boolean };
+		progress: ScanProgressPayload;
+		scanStart: Record<string, unknown>;
+		scanComplete: { type?: string; results?: unknown[] };
+		scanError: { error?: { message?: string } };
+	}>(() => (isAdminUser ? withBase('/api/library/scan/status') : ''), {
+		status: (payload) => {
+			const inProgress = Boolean(payload.scanning ?? false);
+			layoutState.setScanState(inProgress, inProgress ? layoutState.scanProgress : null);
+		},
+		progress: (payload) => {
+			layoutState.setScanState(true, payload);
+		},
+		scanStart: () => {
+			layoutState.setScanState(true, layoutState.scanProgress);
+		},
+		scanComplete: (payload) => {
+			layoutState.setScanState(false, null);
+			const count = payload.results?.length ?? 0;
+			toasts.success(m.settings_general_scanCompleteFoldersScanned({ count }));
+			void refreshAll();
+		},
+		scanError: () => {
+			layoutState.setScanState(false, null);
+			toasts.error(m.settings_general_scanFailed());
+		}
+	});
 
 	// Activity counter - the number of downloads still in flight (plus failed
 	// ones, which need attention), shown as a badge on the Activity link and
@@ -598,27 +596,24 @@
 	});
 
 	// Global sync SSE - shows start/complete toasts from any page.
-	// svelte-ignore state_referenced_locally
-	const _syncSse =
-		isAdminUser &&
-		createSSE<{
-			status: { inProgress?: boolean };
-			syncStart: { timestamp?: string };
-			syncStop: { timestamp?: string };
-		}>(withBase('/api/media-server-stats/sync/status'), {
-			status: (payload) => {
-				layoutState.setMediaServerSyncing(Boolean(payload.inProgress ?? false));
-			},
-			syncStart: () => {
-				layoutState.setMediaServerSyncing(true);
-				toasts.info(m.settings_monitoring_mediaServerSyncStarted());
-			},
-			syncStop: () => {
-				layoutState.setMediaServerSyncing(false);
-				toasts.success(m.settings_monitoring_mediaServerSyncComplete());
-				void refreshAll();
-			}
-		});
+	const _syncSse = createSSE<{
+		status: { inProgress?: boolean };
+		syncStart: { timestamp?: string };
+		syncStop: { timestamp?: string };
+	}>(() => (isAdminUser ? withBase('/api/media-server-stats/sync/status') : ''), {
+		status: (payload) => {
+			layoutState.setMediaServerSyncing(Boolean(payload.inProgress ?? false));
+		},
+		syncStart: () => {
+			layoutState.setMediaServerSyncing(true);
+			toasts.info(m.settings_monitoring_mediaServerSyncStarted());
+		},
+		syncStop: () => {
+			layoutState.setMediaServerSyncing(false);
+			toasts.success(m.settings_monitoring_mediaServerSyncComplete());
+			void refreshAll();
+		}
+	});
 
 	// Request-notification feed: one connection for the whole app, regardless
 	// of how many NotificationBell instances are mounted (mobile header plus
