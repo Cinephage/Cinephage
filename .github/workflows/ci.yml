@@ -199,9 +199,9 @@ jobs:
         env:
           RESULTS: ${{ toJson(needs) }}
         run: |
-          bad=$(echo "$RESULTS" | jq -r 'to_entries[] | select(.value.result != "success") | "\(.key)=\(.value.result)"')
+          bad=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result != "success") | "\(.key)=\(.value.result)"] | join(" ")')
           if [ -n "$bad" ]; then
-            echo "::error::CI job(s) did not pass: $(echo $bad)"
+            echo "::error::CI job(s) did not pass: $bad"
             exit 1
           fi
           echo "All CI checks passed"
