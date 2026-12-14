@@ -32,7 +32,7 @@ import { FilterEngine, createFilterEngine } from '../engine/FilterEngine';
 import { SelectorEngine, createSelectorEngine } from '../engine/SelectorEngine';
 import { RequestBuilder, createRequestBuilder } from './RequestBuilder';
 import { ResponseParser, createResponseParser } from './ResponseParser';
-import { AuthManager, createAuthManager } from '../auth/AuthManager';
+import { AuthManager, createAuthManager, type AuthContext } from '../auth/AuthManager';
 import { CookieStore, createCookieStore } from '../auth/CookieStore';
 import { isCloudflareProtected } from '../http/CloudflareDetection';
 import { DownloadHandler, createDownloadHandler } from './DownloadHandler';
@@ -106,6 +106,17 @@ export class UnifiedIndexer implements IIndexer {
 	private cookies: Record<string, string> = {};
 	private isLoggedIn = false;
 	private lastCookieRefreshMs = 0;
+	/**
+	 * The login currently running for this indexer, if any.
+	 *
+	 * A multi-title search fans out over the same indexer instance, so two
+	 * searches can need a login in the same millisecond. Two logins to one host
+	 * race each other: the tracker sees a second browser start on the login page
+	 * while Cloudflare is still clearing the first, and rejects both - measured
+	 * against RuTracker's cold login, the first attempt always failed and only a
+	 * later retry succeeded. Concurrent callers join this promise instead.
+	 */
+	private loginInFlight: Promise<void> | null = null;
 
 	private static readonly COOKIE_REFRESH_THROTTLE_MS = 60_000;
 
@@ -727,6 +738,19 @@ export class UnifiedIndexer implements IIndexer {
 			return;
 		}
 
+		this.loginInFlight ??= this.performLogin(context);
+		try {
+			await this.loginInFlight;
+		} finally {
+			this.loginInFlight = null;
+		}
+	}
+
+	/**
+	 * Log in and adopt the resulting session. Runs at most once per burst of
+	 * concurrent callers, through `loginInFlight`.
+	 */
+	private async performLogin(context: AuthContext): Promise<void> {
 		this.log.info({ indexer: this.name }, 'Performing login');
 		const loginResult = await this.authManager.login(context);
 
