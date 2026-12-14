@@ -1,0 +1,205 @@
+{
+	"GET /api/health": {
+		"200": {
+			"type": "object",
+			"required": ["status", "version", "timestamp", "runtime", "checks"],
+			"properties": {
+				"status": { "enum": ["healthy", "starting", "unhealthy"] },
+				"version": { "type": "string" },
+				"timestamp": { "type": "string", "format": "date-time" },
+				"runtime": {
+					"type": "object",
+					"properties": {
+						"uptimeSeconds": { "type": "number" },
+						"servicesStarted": { "type": "boolean" }
+					}
+				},
+				"checks": { "type": "object", "additionalProperties": true }
+			}
+		}
+	},
+	"GET /api/library/movies": {
+		"200": {
+			"type": "object",
+			"required": ["success", "movies", "total"],
+			"properties": {
+				"success": { "type": "boolean" },
+				"movies": { "type": "array", "items": { "type": "object" } },
+				"total": { "type": "integer" }
+			}
+		}
+	},
+	"POST /api/library/movies": {
+		"200": {
+			"type": "object",
+			"required": ["success", "movie"],
+			"properties": {
+				"success": { "type": "boolean" },
+				"movie": {
+					"type": "object",
+					"properties": {
+						"id": { "type": "string" },
+						"tmdbId": { "type": "integer" },
+						"title": { "type": "string" },
+						"year": { "type": "integer" },
+						"path": { "type": "string" },
+						"monitored": { "type": "boolean" },
+						"searchTriggered": { "type": "boolean" },
+						"searchWarning": { "type": "string" }
+					}
+				}
+			}
+		},
+		"409": {
+			"type": "object",
+			"required": ["success", "error"],
+			"properties": {
+				"success": { "type": "boolean" },
+				"error": { "type": "string" },
+				"movieId": { "type": "string" }
+			}
+		}
+	},
+	"GET /api/libraries": {
+		"200": {
+			"type": "object",
+			"required": ["success", "libraries"],
+			"properties": {
+				"success": { "type": "boolean" },
+				"libraries": { "type": "array", "items": { "type": "object" } }
+			}
+		}
+	},
+	"POST /api/libraries": {
+		"200": {
+			"type": "object",
+			"required": ["success", "library"],
+			"properties": {
+				"success": { "type": "boolean" },
+				"library": { "type": "object" }
+			}
+		}
+	},
+	"GET /api/queue": {
+		"200": {
+			"type": "object",
+			"required": ["success", "data"],
+			"properties": {
+				"success": { "type": "boolean" },
+				"data": {
+					"type": "object",
+					"required": ["items", "stats"],
+					"properties": {
+						"items": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"id": { "type": "string" },
+									"downloadClientId": { "type": "string" },
+									"downloadId": { "type": "string" },
+									"title": { "type": "string" },
+									"indexerId": { "type": "string" },
+									"indexerName": { "type": "string" },
+									"downloadUrl": { "type": ["string", "null"] },
+									"magnetUrl": { "type": ["string", "null"] },
+									"protocol": { "type": "string" },
+									"movieId": { "type": ["string", "null"] },
+									"seriesId": { "type": ["string", "null"] },
+									"status": { "type": "string" },
+									"progress": { "type": "number" },
+									"size": { "type": "number" },
+									"downloadSpeed": { "type": "number" },
+									"uploadSpeed": { "type": "number" },
+									"eta": { "type": ["number", "null"] },
+									"ratio": { "type": "number" },
+									"addedAt": { "type": "string" },
+									"isAutomatic": { "type": "boolean" },
+									"isUpgrade": { "type": "boolean" },
+									"errorMessage": { "type": ["string", "null"] },
+									"movie": { "type": ["object", "null"] },
+									"series": { "type": ["object", "null"] },
+									"downloadClient": { "type": ["object", "null"] }
+								}
+							}
+						},
+						"stats": { "type": "object", "additionalProperties": true }
+					}
+				}
+			}
+		}
+	},
+	"POST /api/download/grab": {
+		"200": {
+			"type": "object",
+			"required": ["success"],
+			"properties": {
+				"success": { "type": "boolean" },
+				"data": {
+					"type": "object",
+					"properties": {
+						"queueId": { "type": "string" },
+						"hash": { "type": "string" },
+						"clientId": { "type": "string" },
+						"clientName": { "type": "string" },
+						"category": { "type": "string" },
+						"wasDuplicate": { "type": "boolean" },
+						"isUpgrade": { "type": "boolean" },
+						"mountId": { "type": "string" },
+						"streamability": {
+							"type": "object",
+							"properties": {
+								"canStream": { "type": "boolean" },
+								"archiveType": { "enum": ["rar", "7z", "zip", "none"] },
+								"error": { "type": "string" }
+							}
+						}
+					}
+				},
+				"decision": {
+					"type": "object",
+					"properties": {
+						"accepted": { "type": "boolean" },
+						"reason": { "type": "string" }
+					},
+					"additionalProperties": true
+				}
+			}
+		},
+		"422": {
+			"type": "object",
+			"required": ["success", "error"],
+			"properties": {
+				"success": { "type": "boolean" },
+				"error": { "type": "string" },
+				"rejectionType": { "type": "string" },
+				"decision": { "type": "object", "additionalProperties": true }
+			}
+		}
+	},
+	"GET /api/search": {
+		"200": {
+			"type": "object",
+			"required": ["releases", "meta"],
+			"properties": {
+				"releases": { "type": "array", "items": { "type": "object" } },
+				"meta": {
+					"type": "object",
+					"properties": {
+						"totalResults": { "type": "integer" },
+						"afterDedup": { "type": "integer" },
+						"afterFiltering": { "type": "integer" },
+						"filterBreakdown": { "type": "object", "additionalProperties": true },
+						"afterEnrichment": { "type": "integer" },
+						"rejectedCount": { "type": "integer" },
+						"searchTimeMs": { "type": "number" },
+						"enrichTimeMs": { "type": "number" },
+						"scoringProfileId": { "type": ["string", "null"] },
+						"indexerCount": { "type": "integer" },
+						"indexerResults": { "type": "object", "additionalProperties": true }
+					}
+				}
+			}
+		}
+	}
+}

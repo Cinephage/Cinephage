@@ -1,23 +1,21 @@
 /**
- * Generate API documentation from the route handlers themselves.
+ * Generate the OpenAPI document from the route handlers themselves.
  *
- * Reads every src/routes/api/**\/+server.ts, pulls the exported HTTP methods, the
- * doc comment above each one, query parameters read from the URL, the zod schema
- * a body is parsed with, the auth helper it calls and the status codes it returns,
- * then writes:
+ * Reads every src/routes/api/**\/+server.ts and pulls: exported HTTP methods, the doc
+ * comment above each one, path and query parameters (typed from the query zod schema
+ * when one is used, otherwise inferred from how the handler reads the value), the zod
+ * schema a body is parsed with, the auth helper it calls, and the status codes it
+ * returns. Response bodies with a known shape live in scripts/api-response-schemas.json
+ * keyed by "METHOD /path".
  *
- *   --spec <file>   an OpenAPI 3.1 document (import into Postman, Insomnia, Scalar)
- *   --md <dir>      one Markdown page per route group for the docs site
+ *   npx tsx scripts/generate-api-docs.mts --out ../docs/static/openapi.json
  *
- * Request bodies come from the real zod schema via z.toJSONSchema(), so a field
- * rename in validation/schemas.ts lands in the docs on the next run.
- *
- *   npx tsx scripts/generate-api-docs.mts --md ../docs/docs/reference/api/generated \
- *     --spec ../docs/static/openapi.json
+ * Exits non-zero when the number of endpoints with a summary drops below
+ * scripts/api-coverage.json, so a new undocumented route is caught in the docs run.
  */
 import ts from 'typescript';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, dirname } from 'node:path';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import * as schemaModule from '../src/lib/validation/schemas.js';
@@ -25,10 +23,12 @@ import * as schemaModule from '../src/lib/validation/schemas.js';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
 const ROUTES = join(ROOT, 'src/routes/api');
-
+const OVERLAY = join(HERE, 'api-response-schemas.json');
+const COVERAGE = join(HERE, 'api-coverage.json');
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
 
-type Param = { name: string; in: 'path' | 'query'; required: boolean };
+type Param = { name: string; in: 'path' | 'query'; required: boolean; schema: Record<string, unknown> };
+type Status = { code: number; description: string };
 
 type Endpoint = {
 	path: string;
@@ -41,7 +41,7 @@ type Endpoint = {
 	params: Param[];
 	bodySchemaName?: string;
 	bodySchema?: unknown;
-	statuses: { code: number; description: string }[];
+	statuses: Status[];
 };
 
 const STATUS_TEXT: Record<number, string> = {
@@ -79,7 +79,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 function routePath(file: string): string {
-	const rel = relative(ROOT, file).replace(/^src\/routes/, '').replace(/\/\+server\.ts$/, '');
+	const rel = file.slice(join(ROOT, 'src/routes').length).replace(/\/\+server\.ts$/, '');
 	const normalized = rel
 		.replace(/\[\[\.{3}([^\]]+)\]\]/g, '{$1}')
 		.replace(/\[\.{3}([^\]]+)\]/g, '{$1}')
@@ -95,11 +95,6 @@ function tagFor(route: string): string {
 	return multi.includes(second) && third ? `${second}/${third}` : second;
 }
 
-function displayName(tag: string): string {
-	const words = tag.replace(/[{}/-]+/g, ' ').trim().split(/\s+/);
-	return words.map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
-}
-
 function docComment(node: ts.Node, text: string): string[] {
 	const ranges = ts.getLeadingCommentRanges(text, node.getFullStart()) ?? [];
 	const last = ranges.filter((r) => r.kind === ts.SyntaxKind.MultiLineCommentTrivia).pop();
@@ -107,20 +102,18 @@ function docComment(node: ts.Node, text: string): string[] {
 	return text
 		.slice(last.pos + 3, last.end - 2)
 		.split('\n')
-		.map((line) => line.replace(/^\s*\*?\s?/, '').trimEnd())
-		.filter((line, i, all) => line.trim() !== '' || all[i - 1]?.trim() !== '');
+		.map((line) => line.replace(/^\s*\*?\s?/, '').trimEnd());
 }
 
 function summarise(comment: string[]): { summary: string; description: string } {
 	const lines = [...comment];
 	while (lines.length && !lines[0].trim()) lines.shift();
-	// The first line is usually "GET /api/x" — a restatement of the route, not prose.
 	if (lines.length && /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\//.test(lines[0].trim())) lines.shift();
 	const cleaned = lines.map((l) => l.trim()).filter(Boolean);
 	return { summary: cleaned[0] ?? '', description: cleaned.slice(1).join(' ') };
 }
 
-function statusesIn(body: string): { code: number; description: string }[] {
+function statusesIn(body: string): Status[] {
 	const codes = new Set<number>();
 	for (const m of body.matchAll(/status:\s*(\d{3})/g)) codes.add(Number(m[1]));
 	if (!codes.size) codes.add(200);
@@ -129,14 +122,68 @@ function statusesIn(body: string): { code: number; description: string }[] {
 		.map((code) => ({ code, description: STATUS_TEXT[code] ?? '' }));
 }
 
-function schemaByName(name: string): unknown {
-	const candidate = (schemaModule as Record<string, unknown>)[name];
+function jsonSchemaOf(candidate: unknown): Record<string, unknown> | undefined {
 	if (!candidate || typeof candidate !== 'object' || !('safeParse' in candidate)) return undefined;
 	try {
-		return z.toJSONSchema(candidate as z.ZodType, { io: 'input', target: 'draft-2020-12', unrepresentable: 'any' });
+		return z.toJSONSchema(candidate as z.ZodType, {
+			io: 'input',
+			target: 'draft-2020-12',
+			unrepresentable: 'any'
+		}) as Record<string, unknown>;
 	} catch {
 		return undefined;
 	}
+}
+
+function schemaByName(name: string): unknown {
+	return jsonSchemaOf((schemaModule as Record<string, unknown>)[name]);
+}
+
+/** Type a query parameter from how the handler reads it, following a local variable if assigned. */
+function inferQuerySchema(body: string, name: string, isArray: boolean): Record<string, unknown> {
+	if (isArray) return { type: 'array', items: { type: 'string' } };
+	const call = new RegExp(`searchParams\\.get\\(\\s*['"]${name}['"]\\s*\\)`);
+	const match = call.exec(body);
+	if (!match) return { type: 'string' };
+
+	// The statement the read sits in, and the variable it is assigned to when there is one.
+	const lineStart = body.lastIndexOf('\n', match.index) + 1;
+	const lineEnd = body.indexOf('\n', match.index);
+	const line = body.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
+	const assigned = line.match(/(?:const|let|var)\s+(\w+)\s*=[^;]*searchParams\.get\(/)?.[1];
+
+	const isInteger =
+		/\b(parseInt|Number)\s*\(/.test(line) ||
+		(assigned !== undefined &&
+			new RegExp(`\\b(parseInt|Number)\\s*\\(\\s*${assigned}\\b`).test(body));
+	const isBoolean =
+		/(===|!==|==)\s*['"](true|false)['"]/.test(line) ||
+		(assigned !== undefined &&
+			new RegExp(`\\b${assigned}\\s*(===|!==|==)\\s*['"](true|false)['"]`).test(body));
+
+	if (isBoolean) return { type: 'boolean' };
+	if (isInteger) return { type: 'integer' };
+	return { type: 'string' };
+}
+
+/** Parameters from a zod query schema the handler parses, when it uses one. */
+function paramsFromQuerySchema(body: string): Param[] | undefined {
+	const name = body.match(/\b([A-Za-z0-9_]*QuerySchema)\b/)?.[1];
+	if (!name) return undefined;
+	const schema = schemaByName(name) as any;
+	if (!schema?.properties) return undefined;
+	const required: string[] = schema.required ?? [];
+	return Object.entries(schema.properties).map(([prop, raw]) => {
+		const v = raw as any;
+		const out: Record<string, unknown> = {};
+		if (v.type) out.type = v.type;
+		if (v.enum) out.enum = v.enum;
+		if (v.items?.type) out.items = { type: v.items.type };
+		if (v.default !== undefined) out.default = v.default;
+		if (v.description) out.description = v.description;
+		if (!out.type && !out.enum) out.type = 'string';
+		return { name: prop, in: 'query' as const, required: required.includes(prop), schema: out };
+	});
 }
 
 function collect(): Endpoint[] {
@@ -149,7 +196,8 @@ function collect(): Endpoint[] {
 		const pathParams: Param[] = [...route.matchAll(/\{([^}]+)\}/g)].map((m) => ({
 			name: m[1],
 			in: 'path' as const,
-			required: true
+			required: true,
+			schema: { type: 'string' }
 		}));
 
 		const parsed = new Map<string, Endpoint>();
@@ -164,15 +212,27 @@ function collect(): Endpoint[] {
 				const body = text.slice(statement.getStart(), statement.getEnd());
 				const { summary, description } = summarise(docComment(statement, text));
 
-				const query: Param[] = [];
+				const queryNames = new Set<string>();
+				const arrayNames = new Set<string>();
 				for (const m of body.matchAll(/searchParams\.(get|getAll)\(\s*['"]([^'"]+)['"]/g)) {
-					if (!query.some((q) => q.name === m[2])) query.push({ name: m[2], in: 'query', required: false });
+					queryNames.add(m[2]);
+					if (m[1] === 'getAll') arrayNames.add(m[2]);
+				}
+				const query: Param[] = paramsFromQuerySchema(body) ?? [];
+				for (const name of queryNames) {
+					if (!query.some((q) => q.name === name)) {
+						query.push({
+							name,
+							in: 'query',
+							required: false,
+							schema: inferQuerySchema(body, name, arrayNames.has(name))
+						});
+					}
 				}
 
-				let bodySchemaName: string | undefined;
 				const parseCall = body.match(/parseBody\(\s*[^,]+,\s*([A-Za-z0-9_]+)\s*\)/);
 				const safeParse = body.match(/\b([A-Za-z0-9_]*[Ss]chema)\.(?:safeParse|parse)\(/);
-				bodySchemaName = parseCall?.[1] ?? safeParse?.[1];
+				let bodySchemaName = parseCall?.[1] ?? safeParse?.[1];
 				const bodySchema = bodySchemaName ? schemaByName(bodySchemaName) : undefined;
 				if (!bodySchema) bodySchemaName = undefined;
 
@@ -190,11 +250,7 @@ function collect(): Endpoint[] {
 					statuses: statusesIn(body)
 				};
 				parsed.set(method, entry);
-				// `export const PUT = PATCH;` has no comment of its own.
-				if (
-					ts.isIdentifier(declaration.initializer ?? ({} as ts.Node)) &&
-					(declaration.initializer as ts.Identifier).text
-				) {
+				if (ts.isIdentifier(declaration.initializer ?? ({} as ts.Node))) {
 					aliases.push({ entry, target: (declaration.initializer as ts.Identifier).text });
 				}
 			}
@@ -209,7 +265,7 @@ function collect(): Endpoint[] {
 			entry.arrCompat ||= sourceEntry.arrCompat;
 			entry.bodySchema ||= sourceEntry.bodySchema;
 			entry.bodySchemaName ||= sourceEntry.bodySchemaName;
-			if (!entry.statuses.length || entry.statuses.length === 1) entry.statuses = sourceEntry.statuses;
+			if (entry.statuses.length <= 1) entry.statuses = sourceEntry.statuses;
 			const merged = new Map<string, Param>();
 			for (const p of [...pathParams, ...entry.params, ...sourceEntry.params]) merged.set(p.name, p);
 			entry.params = [...merged.values()];
@@ -219,8 +275,7 @@ function collect(): Endpoint[] {
 	return endpoints.sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
 }
 
-/* ---------- JSON Schema helpers ---------- */
-
+/** Inline $defs so viewers never see dangling references. */
 function resolveRefs(schema: any, root: any): any {
 	if (!schema || typeof schema !== 'object') return schema;
 	if (typeof schema.$ref === 'string') {
@@ -237,255 +292,104 @@ function resolveRefs(schema: any, root: any): any {
 	return out;
 }
 
-function typeOf(schema: any): string {
-	if (!schema) return 'any';
-	if (schema.enum) return schema.enum.map((v: unknown) => JSON.stringify(v)).join(' | ');
-	if (schema.anyOf) return schema.anyOf.map(typeOf).join(' | ');
-	if (schema.oneOf) return schema.oneOf.map(typeOf).join(' | ');
-	if (schema.type === 'array') return `${typeOf(schema.items)}[]`;
-	if (schema.type === 'object' && schema.properties) return 'object';
-	return schema.type ?? 'any';
-}
-
-function sample(schema: any, depth = 0): unknown {
-	if (!schema || depth > 4) return {};
-	if (schema.default !== undefined) return schema.default;
-	if (schema.enum) return schema.enum[0];
-	if (schema.anyOf) return sample(schema.anyOf[0], depth + 1);
-	if (schema.type === 'array') return [sample(schema.items, depth + 1)];
-	if (schema.type === 'object' || schema.properties) {
-		const obj: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(schema.properties ?? {})) obj[k] = sample(v, depth + 1);
-		return obj;
-	}
-	if (schema.type === 'integer' || schema.type === 'number') return 0;
-	if (schema.type === 'boolean') return false;
-	if (schema.type === 'null') return null;
-	return 'string';
-}
-
-function schemaRows(schema: any): string {
-	const props = schema?.properties ?? {};
-	const required: string[] = schema?.required ?? [];
-	const rows = Object.entries(props).map(([name, raw]) => {
-		const v = raw as any;
-		const meta: string[] = [];
-		if (v.default !== undefined) meta.push(`default \`${JSON.stringify(v.default)}\``);
-		if (v.minimum !== undefined) meta.push(`min ${v.minimum}`);
-		if (v.maximum !== undefined && v.maximum < 1e9) meta.push(`max ${v.maximum}`);
-		if (v.minLength !== undefined) meta.push(`min length ${v.minLength}`);
-		if (v.description) meta.push(md(String(v.description)));
-		return `| \`${name}\` | ${typeOf(v)} | ${required.includes(name) ? 'yes' : 'no'} | ${meta.join('; ')} |`;
-	});
-	if (!rows.length) return '';
-	return ['| Field | Type | Required | Notes |', '| --- | --- | --- | --- |', ...rows].join('\n');
-}
-
-/* ---------- rendering ---------- */
-
-/** github-slugger compatible: the id Docusaurus will give the heading. */
-function endpointId(e: Endpoint): string {
-	return `${e.method} ${e.path}`
-		.toLowerCase()
-		.replace(/[^\p{L}\p{N}\s-]/gu, '')
-		.trim()
-		.replace(/\s+/g, '-');
-}
-
-/** Escape characters MDX would read as JSX or an expression. */
-function md(text: string): string {
-	return text
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/\{/g, '&#123;')
-		.replace(/\}/g, '&#125;');
-}
-
-function slug(tag: string): string {
-	return tag.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-}
-
-function curlFor(e: Endpoint): string {
-	const query = e.params.filter((p) => p.in === 'query');
-	const path = e.path.replace(/\{([^}]+)\}/g, (_, name) => `<${name}>`) + (query.length ? `?${query[0].name}=<value>` : '');
-	const lines = [
-		`curl -s "http://localhost:3000${path}" \\`,
-		`  -H "x-api-key: $CINEPHAGE_API_KEY"` + (e.bodySchema ? ' \\' : '')
-	];
-	if (e.bodySchema) lines.push(`  -H "content-type: application/json" \\`, `  -d '${JSON.stringify(sample(e.bodySchema))}'`);
-	return '```bash\n' + lines.join('\n') + '\n```';
-}
-
-function pageFor(tag: string, list: Endpoint[]): string {
-	const title = `${displayName(tag)} endpoints`;
-	const intro =
-		`Every route under \`/api/${tag.split('/').slice(0, 2).join('/')}\`. Generated from the route handlers, so a ` +
-		`parameter or field added in code appears here without a docs change.`;
-	const parts: string[] = [
-		'---',
-		`title: ${JSON.stringify(title)}`,
-		`description: ${JSON.stringify(`Generated reference for the ${tag} routes: ${list.length} endpoint(s).`)}`,
-		'slug: /reference/api/generated/' + slug(tag),
-		'---',
-		'',
-		`# ${title}`,
-		'',
-		intro,
-		'',
-		`${list.length} endpoint${list.length === 1 ? '' : 's'} in this group.`,
-		'',
-		'| Method | Path | Auth | Purpose |',
-		'| --- | --- | --- | --- |',
-		...list.map(
-			(e) =>
-				`| \`${e.method}\` | [\`${e.path}\`](#${endpointId(e)}) | ${
-					e.admin ? 'admin' : 'user'
-				} | ${md(e.summary) || '—'} |`
-		),
-		''
-	];
-
-	for (const e of list) {
-		parts.push(`## ${e.method} ${md(e.path)}`, '');
-		if (e.summary) parts.push(md(e.summary));
-		if (e.description) parts.push('', md(e.description));
-		parts.push('');
-		parts.push(
-			`**Auth:** ${e.admin ? 'admin session or an admin API key' : 'any signed-in session or API key'}` +
-				(e.arrCompat ? ' · requires the Radarr/Sonarr compatibility toggle' : '')
-		);
-		if (e.params.length) {
-			parts.push('', '### Parameters', '', '| Name | In | Required |', '| --- | --- | --- |');
-			for (const p of e.params) parts.push(`| \`${p.name}\` | ${p.in} | ${p.required ? 'yes' : 'no'} |`);
-		}
-		if (e.bodySchema) {
-			const rows = schemaRows(e.bodySchema);
-			parts.push('', '### Request body', '', `Schema: \`${e.bodySchemaName}\``, '');
-			if (rows) parts.push(rows, '');
-			else {
-				parts.push('One of several shapes; a minimal body looks like this:', '');
-				parts.push('```json', JSON.stringify(sample(e.bodySchema), null, 2), '```', '');
-			}
-		}
-		parts.push('', '### Responses', '', '| Status | Meaning |', '| --- | --- |');
-		for (const s of e.statuses) parts.push(`| \`${s.code}\` | ${md(s.description) || '—'} |`);
-		parts.push('', '### Example', '', curlFor(e), '');
-	}
-	return parts.join('\n') + '\n';
-}
-
-function indexPage(tags: Map<string, Endpoint[]>): string {
-	const rows = [...tags.entries()]
-		.sort((a, b) => a[0].localeCompare(b[0]))
-		.map(([tag, list]) => `| [${tag}](/reference/api/generated/${slug(tag)}) | ${list.length} |`);
-	return [
-		'---',
-		'title: Generated endpoint reference',
-		'description: Every HTTP route, generated from the route handlers on each build.',
-		'---',
-		'',
-		'# Generated endpoint reference',
-		'',
-		'These pages are generated from `src/routes/api/**/+server.ts`. Method, path, query parameters,',
-		'request body schema, auth requirement and returned status codes are read from code; nothing here',
-		'is hand-maintained. A route added in the app appears here on the next generation run.',
-		'',
-		'The same data is published as [OpenAPI 3.1](/openapi.json) for Postman, Insomnia or a client generator.',
-		'',
-		'| Route group | Endpoints |',
-		'| --- | --- |',
-		...rows,
-		''
-	].join('\n');
-}
-
-/* ---------- main ---------- */
-
-const mdDir = cli('--md');
-const specFile = cli('--spec');
 const endpoints = collect();
+const overlay: Record<string, Record<string, unknown>> = existsSync(OVERLAY)
+	? JSON.parse(readFileSync(OVERLAY, 'utf8'))
+	: {};
 
-const byTag = new Map<string, Endpoint[]>();
+const paths: Record<string, any> = {};
+const byTag = new Map<string, number>();
 for (const e of endpoints) {
-	const list = byTag.get(e.tag) ?? [];
-	list.push(e);
-	byTag.set(e.tag, list);
-}
-
-if (specFile) {
-	const paths: Record<string, any> = {};
-	for (const e of endpoints) {
-		const body = resolveRefs(e.bodySchema, e.bodySchema);
-		const op: any = {
-			tags: [e.tag],
-			summary: e.summary || `${e.method} ${e.path}`,
-			description: e.description || undefined,
-			operationId: `${e.method.toLowerCase()}_${e.path.replace(/[^a-z0-9]+/gi, '_')}`,
-			parameters: e.params.map((p) => ({
-				name: p.name,
-				in: p.in,
-				required: p.required,
-				schema: { type: 'string' }
-			})),
-			responses: Object.fromEntries(
-				e.statuses.map((s) => [String(s.code), { description: s.description || 'Response' }])
-			),
-			security: [{ apiKey: [] }, { session: [] }],
-			'x-cinephage-admin': e.admin,
-			'x-cinephage-arr-compat': e.arrCompat
+	byTag.set(e.tag, (byTag.get(e.tag) ?? 0) + 1);
+	const body = resolveRefs(e.bodySchema, e.bodySchema);
+	const responses: Record<string, any> = {};
+	for (const s of e.statuses) responses[String(s.code)] = { description: s.description || 'Response' };
+	const extra = overlay[`${e.method} ${e.path}`] ?? {};
+	for (const [code, schema] of Object.entries(extra)) {
+		responses[code] = {
+			description: responses[code]?.description ?? STATUS_TEXT[Number(code)] ?? 'Response',
+			content: { 'application/json': { schema } }
 		};
-		if (body && (body as any).properties) {
-			op.requestBody = {
-				required: true,
-				content: { 'application/json': { schema: body } }
-			};
-		}
-		paths[e.path] ??= {};
-		paths[e.path][e.method.toLowerCase()] = op;
 	}
-
-	const spec = {
-		openapi: '3.1.0',
-		info: {
-			title: 'Cinephage API',
-			version: process.env.CINEPHAGE_VERSION || 'dev',
-			description:
-				'Generated from the route handlers in src/routes/api. Auth is a signed-in session cookie or a user API key in the x-api-key header.'
-		},
-		servers: [{ url: 'http://localhost:3000' }],
-		tags: [...byTag.keys()].sort().map((t) => ({ name: t })),
-		paths,
-		components: {
-			securitySchemes: {
-				apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key' },
-				session: { type: 'apiKey', in: 'cookie', name: 'cinephage.session_token' }
-			}
-		}
+	const op: any = {
+		tags: [e.tag],
+		summary: e.summary || `${e.method} ${e.path}`,
+		description: e.description || undefined,
+		operationId: `${e.method.toLowerCase()}_${e.path.replace(/[^a-z0-9]+/gi, '_')}`,
+		parameters: e.params.map((p) => ({
+			name: p.name,
+			in: p.in,
+			required: p.required,
+			schema: p.schema
+		})),
+		responses,
+		security: [{ apiKey: [] }, { session: [] }],
+		'x-cinephage-admin': e.admin,
+		'x-cinephage-arr-compat': e.arrCompat
 	};
-	mkdirSync(dirname(specFile), { recursive: true });
-	writeFileSync(specFile, JSON.stringify(spec, null, 2) + '\n');
+	if (body && (body as any).properties) {
+		op.requestBody = { required: true, content: { 'application/json': { schema: body } } };
+	}
+	paths[e.path] ??= {};
+	paths[e.path][e.method.toLowerCase()] = op;
 }
 
-if (mdDir) {
-	mkdirSync(mdDir, { recursive: true });
-	writeFileSync(join(mdDir, 'index.md'), indexPage(byTag));
-	for (const [tag, list] of byTag) writeFileSync(join(mdDir, `${slug(tag)}.md`), pageFor(tag, list));
+const spec = {
+	openapi: '3.1.0',
+	info: {
+		title: 'Cinephage API',
+		version: process.env.CINEPHAGE_VERSION || 'dev',
+		description:
+			'Generated from the route handlers in src/routes/api. Auth is a signed-in session cookie or a user API key in the x-api-key header.'
+	},
+	servers: [{ url: 'http://localhost:3000' }],
+	tags: [...byTag.keys()].sort().map((t) => ({ name: t })),
+	paths,
+	components: {
+		securitySchemes: {
+			apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key' },
+			session: { type: 'apiKey', in: 'cookie', name: 'cinephage.session_token' }
+		}
+	}
+};
+
+const out = cli('--out');
+if (out) {
+	mkdirSync(dirname(out), { recursive: true });
+	writeFileSync(out, JSON.stringify(spec, null, 2) + '\n');
 }
 
+const summaries = endpoints.filter((e) => e.summary).length;
 const withBody = endpoints.filter((e) => e.bodySchema).length;
-const withSummary = endpoints.filter((e) => e.summary).length;
+const typedQuery = endpoints.reduce(
+	(n, e) => n + e.params.filter((p) => p.in === 'query' && p.schema.type !== 'string').length,
+	0
+);
+
 console.log(
 	JSON.stringify(
 		{
 			files: walk(ROUTES).length,
 			endpoints: endpoints.length,
 			groups: byTag.size,
-			withSummary,
+			summaries,
 			withBodySchema: withBody,
-			mdDir: mdDir ?? null,
-			spec: specFile ?? null
+			typedQueryParams: typedQuery,
+			responseSchemas: Object.keys(overlay).length,
+			out: out ?? null
 		},
 		null,
 		2
 	)
 );
+
+if (existsSync(COVERAGE)) {
+	const baseline = JSON.parse(readFileSync(COVERAGE, 'utf8'));
+	if (summaries < baseline.summaries) {
+		console.error(
+			`ERROR: endpoint summaries dropped from ${baseline.summaries} to ${summaries}. ` +
+				`Add a JSDoc summary to the new handler(s), or lower ${COVERAGE} deliberately.`
+		);
+		process.exit(1);
+	}
+}
