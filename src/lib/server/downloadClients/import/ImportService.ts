@@ -58,6 +58,7 @@ import {
 } from './FileTransfer';
 import { getDownloadClientManager } from '../DownloadClientManager';
 import { joinCategoryPath } from '../core/client-utils.js';
+import { ARCHIVE_ONLY_IMPORT_ERROR, containsArchives } from './archive-content.js';
 import { unlink, rm, writeFile } from 'fs/promises';
 import { unlinkSync } from 'node:fs';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
@@ -138,6 +139,7 @@ export type ImportFailureReason =
 	| 'dangerous_files_detected'
 	| 'transfer_failed'
 	| 'max_retries_exceeded'
+	| 'archive_only'
 	| 'no_linked_media'
 	// Unmatched tab skip reasons - see DownloadMonitorService's
 	// enrollUnmatchedDownloads/trackUnmatchedDownloads result.skipped reasons.
@@ -905,6 +907,31 @@ export class ImportService extends EventEmitter {
 	}
 
 	/**
+	 * Fail a download whose folder holds archives and no video, for good.
+	 *
+	 * Runs once the grace window is over, so an external unpacker still gets
+	 * its chance. The failure is terminal: the client keeps reporting the
+	 * torrent as seeding, and a plain failure would be "recovered" on the next
+	 * poll and retried until the attempt budget hid the reason.
+	 */
+	private async failIfArchiveOnly(
+		queueItem: typeof downloadQueue.$inferSelect,
+		downloadPath: string,
+		result: ImportJobResult
+	): Promise<boolean> {
+		if (!(await containsArchives(downloadPath))) return false;
+		result.error = ARCHIVE_ONLY_IMPORT_ERROR;
+		result.failureStage = 'path_resolution';
+		result.failureReason = 'archive_only';
+		logger.warn(
+			{ queueItemId: queueItem.id, title: queueItem.title, downloadPath },
+			'Rejecting import: the download only contains archives'
+		);
+		await downloadMonitor.markFailed(queueItem.id, result.error, { terminalImport: true });
+		return true;
+	}
+
+	/**
 	 * Track a pending import that needs retry (path was invalid)
 	 */
 	private async trackPendingImport(queueItemId: string, reason: string): Promise<void> {
@@ -1458,6 +1485,9 @@ export class ImportService extends EventEmitter {
 				await this.deferUntilFilesArrive(queueItem, 'Movie import');
 				result.error = 'Waiting for files to appear in the download folder';
 				result.failureStage = 'path_resolution';
+				return result;
+			}
+			if (await this.failIfArchiveOnly(queueItem, downloadPath, result)) {
 				return result;
 			}
 			result.error = 'No video files found in download';
@@ -2091,6 +2121,9 @@ export class ImportService extends EventEmitter {
 			if (await this.stillWaitingForFiles(queueItem)) {
 				await this.deferUntilFilesArrive(queueItem, 'Series import');
 				result.error = 'Waiting for files to appear in the download folder';
+				return result;
+			}
+			if (await this.failIfArchiveOnly(queueItem, downloadPath, result)) {
 				return result;
 			}
 			result.error = 'No video files found in download';

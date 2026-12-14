@@ -28,6 +28,7 @@ import {
 import { eq, and, or, inArray, not, notInArray, isNull, isNotNull, desc, sql } from 'drizzle-orm';
 import { getDownloadClientManager } from '../DownloadClientManager';
 import type { DownloadClientProtocol } from '../DownloadClientManager';
+import { maxAttemptsMessage } from './import-attempts.js';
 import { joinCategoryPath, sanitizeCategorySegment } from '../core/client-utils.js';
 import { mapClientPathToLocal, mapClientPathToLocalWithResult } from './PathMapping';
 import { resolveInfoHash } from '../utils/hashUtils';
@@ -3140,7 +3141,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			.select({
 				status: downloadQueue.status,
 				importAttempts: downloadQueue.importAttempts,
-				title: downloadQueue.title
+				title: downloadQueue.title,
+				errorMessage: downloadQueue.errorMessage
 			})
 			.from(downloadQueue)
 			.where(eq(downloadQueue.id, id))
@@ -3171,7 +3173,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				},
 				'Max import attempts exceeded, marking as failed'
 			);
-			await this.markFailed(id, `Import failed after ${newAttempts} attempts`, {
+			await this.markFailed(id, maxAttemptsMessage(newAttempts, current.errorMessage), {
 				terminalImport: true
 			});
 			return 'max_attempts';
