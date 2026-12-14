@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="CinephageLogo.png" alt="Cinephage" width="200">
+  <img src="CinephageLogo.png" alt="Cinephage" width="180">
 </p>
 
 <h1 align="center">Cinephage</h1>
 
 <p align="center">
-  <strong>Movies, TV, music, and live TV in one self-hosted app.</strong><br>
-  <sub>Node.js 22+ · Svelte 5 · SQLite · TypeScript</sub>
+  <strong>One app for the media stack you have been keeping in sync by hand.</strong><br>
+  <sub>Movies, TV, music and live TV. One database, one indexer list, one set of quality rules.</sub>
 </p>
 
 <p align="center">
@@ -17,110 +17,34 @@
 </p>
 
 <p align="center">
-  <em>Cinephage</em> - from Greek-derived <em>cine</em> (motion pictures) and <em>phage</em> (to devour). A devourer of media.
-</p>
-
-<p align="center">
-  <a href="#what-is-cinephage">What is Cinephage</a> •
-  <a href="#quick-start">Quick Start</a> •
-  <a href="#documentation">Documentation</a> •
+  <a href="#quick-start">Quick start</a> •
+  <a href="#features">Features</a> •
+  <a href="https://docs.cinephage.net/">Documentation</a> •
   <a href="#community">Community</a>
 </p>
 
----
-
 <p align="center">
-  <img src="screenshots/dashboard.png" alt="Dashboard with library totals, quick actions, recently added movies and TV shows" width="900">
+  <img src="screenshots/dashboard.png" alt="Cinephage dashboard with library totals, quick actions and recently added movies and TV" width="900">
 </p>
-
-<table>
-  <tr>
-    <td><img src="screenshots/discover.png" alt="Discover page with poster grid across movies, TV shows, and music" width="400"></td>
-    <td><img src="screenshots/movie-detail.png" alt="Movie detail page showing monitoring status, quality, cast, and where to watch" width="400"></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><img src="screenshots/music.png" alt="Music library artist grid with monitored artists and album completeness" width="700"></td>
-  </tr>
-</table>
-
----
-
-## What is Cinephage?
-
-Cinephage is a single app for your whole media setup. Instead of running multiple services that don't talk to each other, you get one tool that handles movies, TV shows, music, and live TV.
-
-- **Movies and TV** - libraries with monitoring, calendar, quality profiles, and automatic grabbing/importing.
-- **Music** - artist and album libraries with monitoring and missing-album search.
-- **Live TV** - channel lineups, EPG, and exports for players and servers.
-- **Discover and requests** - searchable catalogues for movies, TV, and music, plus a request queue for household members.
-- **Smart lists** - dynamic lists built from filters, presets, and watch providers that keep themselves up to date.
-
-One database, one interface, one configuration for indexers, download clients, and preferences.
-
----
 
 ## What it replaces
 
-The usual stack for this is several separate apps. Cinephage covers that ground in one codebase:
+The usual setup is five apps that each own a slice of the same problem, wired together by hand.
 
-- **Radarr and Sonarr** - movie and TV management, including their API surface for existing tools
-- **Lidarr-style music management** - monitored artists, album completeness, and missing-item searches
-- **Prowlarr** - indexer management with Cardigann-compatible definitions
-- **Bazarr** - subtitle management across multiple providers
-- **Seerr/Overseerr-style requests** - discovery and a shared request queue
-- **Live TV tooling** - portal accounts, channel curation, EPG, M3U/XMLTV export, and HDHomeRun emulation for Plex
+| The app you run today    | The job Cinephage does instead                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
+| Radarr and Sonarr        | Movies and TV: monitoring, quality profiles, cutoff searches, calendar, plus their API endpoints |
+| Prowlarr                 | Indexer management on Cardigann definitions, with a bundled browser for Cloudflare challenges    |
+| Bazarr                   | Subtitles from 13 providers                                                                      |
+| Lidarr                   | Artists, album completeness, missing-album search                                                |
+| Overseerr and Jellyseerr | Discovery and a household request queue                                                          |
+| Live TV add-ons          | IPTV, channel lineups, EPG, M3U/XMLTV export, HDHomeRun emulation for Plex                       |
 
-If you already run the separate apps and they work for you, there is no reason to switch. Cinephage exists for setups where keeping them in sync is the painful part.
+If those apps already work for you, keep them. Cinephage is for the setup where keeping them in agreement is the part that costs you weekends.
 
----
+## Quick start
 
-## Features
-
-### Movies, TV, and music libraries
-
-Monitor what you want, grab automatically or by hand, and import from your download folders. Quality profiles and custom scoring decide what counts as an upgrade, with cutoff searches for anything still below standard. A calendar shows upcoming episodes and releases, but it stays empty until series and episodes are monitored.
-
-### Stream without downloading
-
-Create `.strm` files that point at online sources and play them in Jellyfin, Emby, or Kodi. No disk space and no waiting on a full download. Usenet streaming plays NZBs directly with a seekable stream and segment caching, so playback can start before the whole file has arrived.
-
-### Indexers and download clients
-
-Multi-indexer search with deduplication, Cardigann-compatible tracker definitions, and a built-in browser for Cloudflare challenges - no separate FlareSolverr container to run. Download clients include qBittorrent, Transmission, Deluge, rTorrent, aria2, SABnzbd, NZBGet, debrid services, and slskd for Soulseek.
-
-### Subtitles
-
-Automatic subtitle search and download across providers including OpenSubtitles, SubDL, Addic7ed, and others. Per-item subtitle language choices sit alongside a shared language profile for audio and quality policy, and subtitles already embedded in files are detected during the scan.
-
-### Live TV
-
-Connect IPTV portals and playlists, curate a numbered channel lineup with categories and logos, and match EPG data to it. Export the lineup as M3U/XMLTV, or serve it to Plex through the built-in HDHomeRun emulation with shared guide and DVR scheduling.
-
-
-### Discover, requests, and smart lists
-
-Search the full catalogue, filter by genre, year, rating, language, and watch provider, and check where something is streaming before you grab it. Household members can request titles into a queue you approve or decline. Smart lists populate themselves from TMDB filters, with live previews and optional automatic adding to your library.
-
-### Quality scoring
-
-Custom formats and scoring profiles weight codec, resolution, HDR, audio, release group, and more, so grabs prefer the copies you actually want instead of the first hit. Naming and quality presets are included, and the defaults follow the usual TRaSH Guides conventions.
-
----
-
-## Requirements
-
-- **TMDB API key** (required) - free at [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api). Set it in the setup wizard or under Settings. Music metadata also uses MusicBrainz.
-- **Cinephage Streaming** - a hosted streaming service (closed source) that the app talks to out of the box, so playback works with no download client and no source of your own to configure. Or bring your own: qBittorrent, SABnzbd, NZBGet, a debrid service, or usenet.
-
----
-
-## Quick Start
-
-Cinephage runs on port 3000 by default.
-
-### Docker (recommended)
-
-1. Download [`docker-compose.yaml`](docker-compose.yaml) and [`.env.example`](.env.example) into a directory:
+Cinephage listens on port 3000 and keeps everything in one SQLite database under `./config`.
 
 ```bash
 mkdir cinephage && cd cinephage
@@ -129,158 +53,109 @@ curl -O https://raw.githubusercontent.com/Cinephage/Cinephage/main/.env.example
 cp .env.example .env
 ```
 
-2. Edit `.env` - at minimum set `BETTER_AUTH_SECRET` (generate one with `openssl rand -base64 32`).
-
-3. Update the volume mounts in `docker-compose.yaml` to point at your media and download directories.
-
-4. Start it:
+Set `BETTER_AUTH_SECRET` in `.env` (`openssl rand -base64 32`), point the volume mounts at your media and downloads, then:
 
 ```bash
 docker compose up -d
 ```
 
-Open http://localhost:3000 and follow the setup wizard.
+Open `http://localhost:3000` and follow the wizard.
 
-**Image tags:** `latest` (stable) · `X.Y.Z` / `X.Y` / `X` (stable semver) · `dev` and `dev-YYYYMMDD-RUN` (preview builds from the `dev` branch)
+- **Image tags** - `latest`, or `X.Y.Z` / `X.Y` / `X` to pin a version. Images build for amd64 and arm64; `dev` and `dev-YYYYMMDD-RUN` are previews from the `dev` branch.
+- **Data** - `./config` holds the database and generated files, logs go to container stdout. Never mount `/app`.
+- **Behind a proxy** - set `BETTER_AUTH_URL` and `ORIGIN` to the public URL, or the External URL under **Settings > System**.
 
-> **Note:** Persistent data lives in `./config` (created automatically). Logs go to container stdout/stderr. Never mount `/app` - it contains application code.
+Bare metal, systemd and the full environment reference live in the docs: [Installation](https://docs.cinephage.net/getting-started/installation/) and [Configuration](https://docs.cinephage.net/category/configuration).
 
-If you later access Cinephage through a hostname or reverse proxy, update `BETTER_AUTH_URL` in `.env` to that public URL. You can also set the External URL in the UI under **Settings > System**.
+## What you need
 
-### Bare metal
+- **A TMDB API key.** Free from [themoviedb.org](https://www.themoviedb.org/settings/api), and required before the setup wizard will finish. Music metadata also uses MusicBrainz.
+- **A source of media.** Either Cinephage Streaming or a stack of your own.
 
-**Prerequisites:** Node.js 22+ · npm · git · ffmpeg (optional, for media info)
+Cinephage Streaming is a hosted service (closed source) at `api.cinephage.net`. Register the install from Settings with an email address and playback works with nothing to configure. Bring your own indexers and download clients instead and the streaming layer stays out of the way.
 
-```bash
-git clone https://github.com/Cinephage/Cinephage.git
-cd Cinephage
-npm ci
-npm run build
-cp .env.example .env
-```
+## Features
 
-Edit `.env` - set at minimum:
+### Movies and TV
 
-```
-BETTER_AUTH_SECRET=<your-secret>
-ORIGIN=http://localhost:3000
-BETTER_AUTH_URL=http://localhost:3000
-```
+Monitor what you want, grab automatically or by hand, import from your download folders. Quality profiles and scoring decide what counts as an upgrade, cutoff searches fill the gaps, and the calendar shows what is coming.
 
-Then start:
+### Streaming without downloading
 
-```bash
-npm start
-```
+`.strm` files let Jellyfin, Emby and Kodi play a source directly - no disk space, no waiting. NZB playback starts while segments are still arriving, seekable and backed by a segment cache. HLS sources go through a session proxy, so the player sees an ordinary stream.
 
-Data is stored in `./data` by default (no `/config` mount needed on bare metal).
+### Indexers and download clients
 
-#### Running as a systemd service
+Multi-indexer search with deduplication on Cardigann-compatible definitions, plus a bundled browser for Cloudflare challenges - no FlareSolverr container. Clients: qBittorrent, Transmission, Deluge, rTorrent, aria2, SABnzbd, NZBGet, slskd, and Real-Debrid, TorBox, Debrid-Link, AllDebrid or Premiumize for debrid imports.
 
-Create `/etc/systemd/system/cinephage.service`:
+### Subtitles
 
-```ini
-[Unit]
-Description=Cinephage Media Manager
-After=network.target
+Automatic search and download across 13 providers including OpenSubtitles, SubDL, Subf2m and Addic7ed. Per-item languages, a shared language profile, and embedded tracks found during the library scan.
 
-[Service]
-Type=simple
-User=cinephage
-WorkingDirectory=/opt/Cinephage
-EnvironmentFile=/opt/Cinephage/.env
-ExecStart=/usr/bin/node server.js
-Restart=on-failure
-RestartSec=10
+### Live TV
 
-[Install]
-WantedBy=multi-user.target
-```
+IPTV portals and playlists, a numbered lineup with categories and logos, EPG matched to it. Export M3U and XMLTV, or let Plex find Cinephage as a tuner through HDHomeRun emulation, guide data and DVR scheduling included.
 
-```bash
-sudo useradd -r -s /bin/false cinephage
-sudo chown -R cinephage:cinephage /opt/Cinephage
-sudo systemctl daemon-reload
-sudo systemctl enable --now cinephage
-```
+### Discover, requests and smart lists
 
-Adjust `User`, `WorkingDirectory`, and the node binary path to match your setup.
+Catalogue search with genre, year, rating, language and watch-provider filters. Household requests land in a queue you approve. Smart lists build themselves from TMDB filters and can add straight to the library.
 
-### Configuration
+### Quality scoring
 
-All environment variables are documented in [`.env.example`](.env.example). Key ones:
+Custom formats and scoring profiles over codec, resolution, HDR, audio and release group, with Dictionarry-derived defaults, quality presets and naming rules.
 
-| Variable           | Required    | Description                                   |
-| ------------------ | ----------- | --------------------------------------------- |
-| BETTER_AUTH_SECRET | Yes         | Session signing and API key encryption        |
-| ORIGIN             | Recommended | Trusted origin for CSRF protection            |
-| BETTER_AUTH_URL    | Recommended | Base URL for auth callbacks and redirects     |
-| TZ                 | No          | Timezone for scheduled tasks (default: `UTC`) |
+## Screenshots
 
----
+<p align="center">
+  <img src="screenshots/discover.png" alt="Discover page with a poster grid across movies, TV shows and music" width="860">
+</p>
+
+<table>
+  <tr>
+    <td><img src="screenshots/movie-detail.png" alt="Movie detail page showing monitoring status, quality, cast and where to watch" width="420"></td>
+    <td><img src="screenshots/music.png" alt="Music library artist grid with monitored artists and album completeness" width="420"></td>
+  </tr>
+</table>
+
+## What it is not
+
+- **Not a media server.** The player you already run stays the player: Jellyfin, Emby, Plex or Kodi.
+- **Not a source.** Cinephage hosts nothing. Every file and stream comes from something you configure.
+- **Not a downloader.** It drives yours and imports the result.
 
 ## Documentation
 
-Full documentation is available at **[docs.cinephage.net](https://docs.cinephage.net/)**.
-
----
+**[docs.cinephage.net](https://docs.cinephage.net/)** covers indexers, download clients, scoring, arr-compatibility, the captcha solver, backups and migrations.
 
 ## Community
 
 - **[Discord](https://discord.gg/scGCBTSWEt)** - chat and support
-- **[GitHub Issues](https://github.com/Cinephage/Cinephage/issues)** - bug reports and feature requests
+- **[GitHub Issues](https://github.com/Cinephage/Cinephage/issues)** - bugs and feature requests
 - **[Contributing](CONTRIBUTING.md)** - development guidelines
+- **[Security policy](SECURITY.md)** - how to report a vulnerability
 
----
+## Acknowledgments
+
+Cinephage draws on [Radarr](https://github.com/Radarr/Radarr), [Sonarr](https://github.com/Sonarr/Sonarr), [Prowlarr](https://github.com/Prowlarr/Prowlarr) and [Bazarr](https://github.com/morpheus65535/bazarr) for the shape of its domain, and [Overseerr](https://github.com/sct/overseerr) for interface patterns. Scoring data from [Dictionarry](https://github.com/Dictionarry-Hub/database), metadata from [TMDB](https://www.themoviedb.org/), music metadata from MusicBrainz. Full attribution in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+The name: _cine_ for motion pictures, _phage_ for devour.
 
 ## Contributors
 
-Thanks to everyone who has contributed to Cinephage!
+Thanks to everyone who has contributed.
 
 <a href="https://github.com/Cinephage/Cinephage/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=Cinephage/Cinephage&max=100&columns=10" alt="Contributors" />
 </a>
 
-[View all contributors](https://github.com/Cinephage/Cinephage/graphs/contributors)
-
----
-
-## Acknowledgments
-
-Cinephage draws inspiration from the excellent [Radarr](https://github.com/Radarr/Radarr), [Sonarr](https://github.com/Sonarr/Sonarr), [Prowlarr](https://github.com/Prowlarr/Prowlarr), and [Bazarr](https://github.com/morpheus65535/bazarr) projects, with UI patterns influenced by [Overseerr](https://github.com/sct/overseerr). Quality scoring data comes from [Dictionarry](https://github.com/Dictionarry-Hub/database). Metadata powered by [TMDB](https://www.themoviedb.org/).
-
-See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for complete attribution.
-
----
-
 ## AI Disclosure
 
 This project was built with AI assistance. As a solo developer learning as I go, AI helps bridge the gap between ambition and experience. We believe in being upfront about how this is built.
-
----
 
 ## Legal Notice
 
 Cinephage is a media management tool. It does not host, store, or distribute any media content. All content comes from external sources you configure. Live TV/IPTV functionality depends entirely on third-party services.
 
----
-
 ## License
 
-Cinephage - Self-hosted Media Management
-Copyright (C) 2025-2026 Cinephage Contributors
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program. If not, see <https://www.gnu.org/licenses/>.
-
-Full text: [GNU General Public License v3.0](LICENSE)
+Cinephage is free software under the [GNU General Public License v3.0](LICENSE) or later. Copyright (C) 2025-2026 Cinephage Contributors. Distributed without warranty, without even the implied warranty of merchantability or fitness for a particular purpose.
