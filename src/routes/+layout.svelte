@@ -501,7 +501,9 @@
 		status: { scanning?: boolean };
 		progress: ScanProgressPayload;
 		scanStart: Record<string, unknown>;
-		scanComplete: { type?: string; results?: unknown[] };
+		// A full scan sends `results` (one per root folder); a single-folder
+		// scan (e.g. right after adding a root folder) sends one `result`.
+		scanComplete: { type?: string; results?: unknown[]; result?: unknown };
 		scanError: { error?: { message?: string } };
 	}>(() => (isAdminUser ? withBase('/api/library/scan/status') : ''), {
 		status: (payload) => {
@@ -516,7 +518,7 @@
 		},
 		scanComplete: (payload) => {
 			layoutState.setScanState(false, null);
-			const count = payload.results?.length ?? 0;
+			const count = payload.results?.length ?? (payload.result ? 1 : 0);
 			toasts.success(m.settings_general_scanCompleteFoldersScanned({ count }));
 			void refreshAll();
 		},
