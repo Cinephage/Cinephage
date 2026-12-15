@@ -53,7 +53,7 @@ Open `http://localhost:3000` and follow the setup wizard.
 - **Data** — `./config` holds the database and generated files; logs go to container stdout. Never mount `/app`.
 - **Behind a proxy** — set `BETTER_AUTH_URL` and `ORIGIN` to the public URL, or the External URL under **Settings → System**.
 
-Bare metal, systemd and the full environment reference are in the docs: [Docker](https://docs.cinephage.net/getting-started/installation/docker), [Bare metal](https://docs.cinephage.net/getting-started/installation/bare-metal), [Environment variables](https://docs.cinephage.net/reference/configuration/environment-variables).
+Bare metal, systemd and the full environment reference are in the docs: [Docker](https://docs.cinephage.net/getting-started/installation/docker), [Bare metal](https://docs.cinephage.net/getting-started/installation/bare-metal), [Environment variables](https://docs.cinephage.net/reference/environment-variables/).
 
 ## What you need
 
