@@ -3763,7 +3763,7 @@
 	"settings_integrations_apiIntegrations": "API-интеграции",
 	"settings_integrations_apiKeyLabel": "API-ключ",
 	"settings_integrations_apiKeyPlaceholderExisting": "Введите новый ключ для замены существующего",
-	"settings_integrations_apiKeyPlaceholderNew": "Введите ваш API-ключ TMDB",
+	"settings_integrations_apiKeyPlaceholderNew": "Введите ваш API-ключ",
 	"settings_integrations_bulkTestComplete": "{successCount} пройдено, {failCount} не удалось",
 	"settings_integrations_captcha_avgSolveTime": "Среднее время решения",
 	"settings_integrations_captcha_browserNotAvailable": "Браузер недоступен",

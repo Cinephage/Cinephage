@@ -3915,7 +3915,7 @@
 	"settings_integrations_apiIntegrations": "API Integrations",
 	"settings_integrations_apiKeyLabel": "API Key",
 	"settings_integrations_apiKeyPlaceholderExisting": "Enter new key to replace existing",
-	"settings_integrations_apiKeyPlaceholderNew": "Enter your TMDB API key",
+	"settings_integrations_apiKeyPlaceholderNew": "Enter your API key",
 	"settings_integrations_bulkTestComplete": "{successCount} passed, {failCount} failed",
 	"settings_integrations_captcha_avgSolveTime": "Avg Solve Time",
 	"settings_integrations_captcha_browserNotAvailable": "Browser not available",

@@ -3763,7 +3763,7 @@
 	"settings_integrations_apiIntegrations": "API-Integrationen",
 	"settings_integrations_apiKeyLabel": "API-Schlüssel",
 	"settings_integrations_apiKeyPlaceholderExisting": "Neuen Schlüssel eingeben, um bestehenden zu ersetzen",
-	"settings_integrations_apiKeyPlaceholderNew": "Gib deinen TMDB-API-Schlüssel ein",
+	"settings_integrations_apiKeyPlaceholderNew": "Gib deinen API-Schlüssel ein",
 	"settings_integrations_bulkTestComplete": "{successCount} bestanden, {failCount} fehlgeschlagen",
 	"settings_integrations_captcha_avgSolveTime": "Durchschnittliche Lösungszeit",
 	"settings_integrations_captcha_browserNotAvailable": "Browser nicht verfügbar",

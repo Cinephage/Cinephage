@@ -35,7 +35,7 @@ import {
 	persistEpisodePlanIn,
 	type SeriesEpisodePlan
 } from '#lib/server/metadata/series-episode-plan.js';
-import { error } from '@sveltejs/kit';
+import { error, isHttpError } from '@sveltejs/kit';
 import { mediaMoveService } from '#lib/server/library/MediaMoveService.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { getLibraryScheduler } from '#lib/server/library/library-scheduler.js';
@@ -840,6 +840,12 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			rebuildWarning
 		});
 	} catch (error) {
+		// error(502/422) from the ordering checks above carries the reason the
+		// client shows. Answer with it here: rethrown, the server error hook
+		// would replace a 5xx message with a generic one.
+		if (isHttpError(error)) {
+			return Response.json({ success: false, error: error.body.message }, { status: error.status });
+		}
 		logger.error('[API] Error updating series', error instanceof Error ? error : undefined);
 		return Response.json(
 			{
