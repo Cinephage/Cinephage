@@ -141,9 +141,11 @@
 			// Mark setup as complete
 			currentStep = 3;
 
-			// Redirect to dashboard after 2 seconds
+			// Redirect to dashboard after 2 seconds. refreshAll re-runs the root
+			// layout load, which still holds the signed-out shell (no user, so
+			// the viewer menu) from when this page was rendered - same as login.
 			setTimeout(() => {
-				goto(resolvePath('/'));
+				goto(resolvePath('/'), { refreshAll: true });
 			}, 2000);
 		} catch (e) {
 			error = e instanceof Error ? e.message : m.login_unexpectedError();

@@ -87,6 +87,11 @@ export async function getQueue(params?: Record<string, string>) {
 	return apiGet<QueueListResponse>('/api/queue', params);
 }
 
+/** Queue counters only (GET /api/queue/stats), for the app shell's badge. */
+export async function getQueueStats() {
+	return apiGet<{ data: { stats: QueueStats } }>('/api/queue/stats');
+}
+
 /**
  * The single-item endpoint returns the bare queue row (no envelope) with
  * media and client info attached.

@@ -1,5 +1,18 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterAll, describe, it, expect, beforeEach, vi } from 'vitest';
+import { createTestDb, destroyTestDb } from '../../../test/db-helper';
 import type { MonitoringSettings } from './MonitoringScheduler';
+
+// getStatus reads task settings from the database: give the scheduler its own
+// in-memory database instead of whatever data/cinephage.db holds.
+const testDb = createTestDb();
+
+vi.mock('#lib/server/db/index.js', () => ({
+	get db() {
+		return testDb.db;
+	}
+}));
+
+afterAll(() => destroyTestDb(testDb));
 
 const { executeMissingContentTaskMock, executeUpgradeMonitorTaskMock, executeCutoffUnmetTaskMock } =
 	vi.hoisted(() => ({

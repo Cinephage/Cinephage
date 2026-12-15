@@ -1,11 +1,27 @@
-import { describe, it, expect } from 'vitest';
-import { existsSync } from 'node:fs';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 import {
 	shouldProvisionBrowser,
 	ensureCamoufoxBrowserInBackground,
 	resolveCliPath,
-	readPinTag
+	readPinTag,
+	resolveFetchTempDir,
+	buildFetchEnv,
+	cleanupStaleFetchTempDirs,
+	checkFetchResources,
+	reconcileProvisionState,
+	isInCrashBackoff,
+	recordFetchOutcome,
+	readProvisionState,
+	writeProvisionState,
+	MIN_FETCH_MEMORY_BYTES,
+	MIN_FETCH_DISK_BYTES,
+	MAX_CRASHED_ATTEMPTS,
+	CRASH_BACKOFF_MS,
+	type ProvisionState
 } from './browserProvisioning';
 
 describe('shouldProvisionBrowser', () => {
@@ -44,5 +60,152 @@ describe('ensureCamoufoxBrowserInBackground', () => {
 		} finally {
 			delete process.env.CAMOUFOX_AUTO_FETCH;
 		}
+	});
+});
+
+describe('fetch temp dir', () => {
+	it('lives on disk under DATA_DIR, not in the system temp dir', () => {
+		expect(resolveFetchTempDir('/srv/cinephage/data')).toBe(
+			resolve('/srv/cinephage/data', 'tmp', 'camoucat')
+		);
+	});
+
+	it('points every temp variable os.tmpdir() reads at that dir', () => {
+		const env = buildFetchEnv('/data/tmp/camoucat', { PATH: '/usr/bin', TMPDIR: '/tmp' });
+		expect(env).toMatchObject({
+			PATH: '/usr/bin',
+			TMPDIR: '/data/tmp/camoucat',
+			TMP: '/data/tmp/camoucat',
+			TEMP: '/data/tmp/camoucat'
+		});
+	});
+});
+
+describe('cleanupStaleFetchTempDirs', () => {
+	let root: string;
+
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), 'provision-test-'));
+	});
+
+	afterEach(() => {
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	function makeFetchDir(name: string, ageMs: number): string {
+		const dir = join(root, name);
+		mkdirSync(dir);
+		const zip = join(dir, 'camoucat.zip');
+		writeFileSync(zip, 'partial');
+		const when = new Date(Date.now() - ageMs);
+		utimesSync(zip, when, when);
+		utimesSync(dir, when, when);
+		return dir;
+	}
+
+	it('removes leftover camoucat download dirs', () => {
+		const leftover = makeFetchDir('camoucat-AbC123', 0);
+		expect(cleanupStaleFetchTempDirs(root, 0)).toEqual([leftover]);
+		expect(existsSync(leftover)).toBe(false);
+	});
+
+	it('leaves dirs that are not camoucat mkdtemp dirs alone', () => {
+		const other = makeFetchDir('camoucat-cache', 0);
+		const unrelated = makeFetchDir('something-AbC123', 0);
+		writeFileSync(join(root, 'camoucat-Zz9999'), 'a file, not a dir');
+		expect(cleanupStaleFetchTempDirs(root, 0)).toEqual([]);
+		expect(existsSync(other)).toBe(true);
+		expect(existsSync(unrelated)).toBe(true);
+		expect(existsSync(join(root, 'camoucat-Zz9999'))).toBe(true);
+	});
+
+	it('keeps a dir that is still being written when a minimum age is asked for', () => {
+		const active = makeFetchDir('camoucat-Active', 60_000);
+		const stale = makeFetchDir('camoucat-Stale1', 60 * 60_000);
+		expect(cleanupStaleFetchTempDirs(root, 15 * 60_000)).toEqual([stale]);
+		expect(existsSync(active)).toBe(true);
+	});
+
+	it('returns nothing for a missing dir', () => {
+		expect(cleanupStaleFetchTempDirs(join(root, 'missing'), 0)).toEqual([]);
+	});
+});
+
+describe('checkFetchResources', () => {
+	it('refuses when memory is short', () => {
+		const result = checkFetchResources(MIN_FETCH_MEMORY_BYTES - 1, null);
+		expect(result.ok).toBe(false);
+	});
+
+	it('refuses when the temp dir has no room for the zip', () => {
+		const result = checkFetchResources(MIN_FETCH_MEMORY_BYTES, MIN_FETCH_DISK_BYTES - 1);
+		expect(result.ok).toBe(false);
+	});
+
+	it('allows the fetch when both fit, or disk is unknown', () => {
+		expect(checkFetchResources(MIN_FETCH_MEMORY_BYTES, MIN_FETCH_DISK_BYTES).ok).toBe(true);
+		expect(checkFetchResources(MIN_FETCH_MEMORY_BYTES, null).ok).toBe(true);
+	});
+});
+
+describe('crash-loop guard', () => {
+	const pin = 'v156.0.1-beta.34';
+	const fresh: ProvisionState = {
+		pinTag: pin,
+		inProgressSince: null,
+		crashedAttempts: 0,
+		lastCrashAt: null
+	};
+
+	it('starts clean with no state or a different pin', () => {
+		expect(reconcileProvisionState(null, pin)).toEqual(fresh);
+		expect(
+			reconcileProvisionState({ ...fresh, pinTag: 'v1.0', crashedAttempts: 5, lastCrashAt: 1 }, pin)
+		).toEqual(fresh);
+	});
+
+	it('counts a fetch still marked in progress as a crash', () => {
+		const state = reconcileProvisionState({ ...fresh, inProgressSince: 1000 }, pin);
+		expect(state).toEqual({ ...fresh, crashedAttempts: 1, lastCrashAt: 1000 });
+	});
+
+	it('backs off after repeated crashes, then allows another try', () => {
+		const now = 10 * CRASH_BACKOFF_MS;
+		let state = fresh;
+		for (let i = 0; i < MAX_CRASHED_ATTEMPTS; i++) {
+			expect(isInCrashBackoff(state, now)).toBe(false);
+			state = reconcileProvisionState({ ...state, inProgressSince: now - 1000 }, pin);
+		}
+		expect(isInCrashBackoff(state, now)).toBe(true);
+		expect(isInCrashBackoff(state, now - 1000 + CRASH_BACKOFF_MS)).toBe(false);
+	});
+
+	it('counts a killed child as a crash and resets on success', () => {
+		const killed = recordFetchOutcome({ ...fresh, inProgressSince: 1 }, 'killed', 500);
+		expect(killed).toEqual({ ...fresh, crashedAttempts: 1, lastCrashAt: 500 });
+		expect(recordFetchOutcome(killed, 'failed')).toEqual(killed);
+		expect(recordFetchOutcome(killed, 'success')).toEqual(fresh);
+	});
+
+	describe('persistence', () => {
+		let dir: string;
+		beforeEach(() => {
+			dir = mkdtempSync(join(tmpdir(), 'provision-state-'));
+		});
+		afterEach(() => {
+			rmSync(dir, { recursive: true, force: true });
+		});
+
+		it('round-trips through the state file', () => {
+			const state = { ...fresh, inProgressSince: 42, crashedAttempts: 1, lastCrashAt: 7 };
+			writeProvisionState(dir, state);
+			expect(readProvisionState(dir)).toEqual(state);
+		});
+
+		it('treats a missing or corrupt file as no state', () => {
+			expect(readProvisionState(dir)).toBeNull();
+			writeFileSync(join(dir, 'provision-state.json'), '{not json');
+			expect(readProvisionState(dir)).toBeNull();
+		});
 	});
 });

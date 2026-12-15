@@ -134,7 +134,20 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build test image
-        run: docker buildx build --load -t cinephage:test --build-arg APP_VERSION=${{ needs.prepare.outputs.app_version }} .
+        # Same inputs as the push step below, read from the gha cache: the push
+        # step then finds every layer in this builder and only exports.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          sbom: false
+          tags: cinephage:test
+          build-args: |
+            APP_VERSION=${{ needs.prepare.outputs.app_version }}
+            VCS_REF=${{ env.VCS_REF }}
+          cache-from: type=gha,scope=amd64
 
       - name: Test Docker image
         run: |

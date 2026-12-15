@@ -317,6 +317,10 @@
 	);
 </script>
 
+<svelte:head>
+	<title>{data.list.name} - {m.common_appName()}</title>
+</svelte:head>
+
 <div class="w-full">
 	<div class="mb-6">
 		<a href={resolvePath('/smartlists')} class="btn gap-1 btn-ghost btn-sm">
