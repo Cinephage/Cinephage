@@ -23,7 +23,7 @@ import {
 import {
 	buildDefaultOrderingPlan,
 	persistEpisodePlan,
-	resolveEpisodeGroupPlan,
+	resolveEpisodeOrderingPlan,
 	type SeriesEpisodePlan
 } from '#lib/server/metadata/series-episode-plan.js';
 import { getLibraryScheduler } from '#lib/server/library/library-scheduler.js';
@@ -31,6 +31,11 @@ import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 import { resolveLanguage } from '#lib/server/metadata/metadata-refresh.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import {
+	orderingFromColumns,
+	orderingToColumns,
+	TMDB_ORDERING
+} from '#lib/server/metadata/ordering/types.js';
 import {
 	startRefresh,
 	stopRefresh,
@@ -196,14 +201,27 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				// is stable across refreshes: a stored group that cannot be fetched
 				// leaves the current rows untouched, and an unusable one falls back
 				// to default TMDB ordering instead of wiping into a broken series.
-				const resolution = await resolveEpisodeGroupPlan({
+				const storedOrdering = orderingFromColumns(
+					seriesData.episodeOrdering,
+					seriesData.episodeGroupId
+				);
+				const resolution = await resolveEpisodeOrderingPlan({
 					seriesId: id,
 					tmdbId: seriesData.tmdbId,
-					storedEpisodeGroupId: seriesData.episodeGroupId,
-					selection: 'stored-only'
+					stored: storedOrdering,
+					selection: 'stored-only',
+					externalIds: {
+						tvdbId: externalIds?.tvdb_id || seriesData.tvdbId,
+						imdbId: externalIds?.imdb_id || seriesData.imdbId,
+						tvmazeId: seriesData.tvmazeId
+					},
+					language: fetchLanguage
 				});
+				if (resolution.tvmazeId && resolution.tvmazeId !== seriesData.tvmazeId) {
+					await db.update(series).set({ tvmazeId: resolution.tvmazeId }).where(eq(series.id, id));
+				}
 
-				if (resolution.kind === 'group-unavailable') {
+				if (resolution.kind === 'ordering-unavailable') {
 					const [current] = await db
 						.select({
 							episodeCount: series.episodeCount,
@@ -217,7 +235,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 						episodeCount: current?.episodeCount ?? 0,
 						episodeFileCount: current?.episodeFileCount ?? 0,
 						warning:
-							'Metadata was refreshed, but episode data was left unchanged: the episode group could not be fetched from TMDB. Try again later to keep the current numbering.'
+							'Metadata was refreshed, but episode data was left unchanged: the chosen episode ordering could not be fetched, or does not line up with TMDB yet. Try again later to keep the current numbering.'
 					});
 					return;
 				}
@@ -277,7 +295,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 					resolution.kind === 'default-ordering' ? resolution.fallbackReason : undefined;
 				const failedSeasonNumbers: number[] = [];
 				let rebuildPlan: SeriesEpisodePlan;
-				if (resolution.kind === 'episode-group') {
+				if (resolution.kind === 'alternate-ordering') {
 					rebuildPlan = resolution.plan;
 					// Preserve existing per-season/per-episode monitored choices
 					// across the rebuild instead of recomputing from scratch (which
@@ -305,13 +323,13 @@ export const POST: RequestHandler = async ({ params, request }) => {
 					if (fallbackReason) {
 						logger.warn(
 							{ seriesId: id, tmdbId: seriesData.tmdbId, reason: fallbackReason },
-							'[RefreshSeries] Episode group unusable; rebuilding with default TMDB ordering'
+							'[RefreshSeries] Stored ordering unusable; rebuilding with default TMDB ordering'
 						);
 					}
-					// A group -> default fallback renumbers the series; clear the
-					// stored group so future refreshes stay stable under default.
-					if (seriesData.episodeGroupId) {
-						await db.update(series).set({ episodeGroupId: null }).where(eq(series.id, id));
+					// An alternate -> default fallback renumbers the series; store
+					// TMDB order so future refreshes stay stable under default.
+					if (storedOrdering.source !== 'tmdb') {
+						await db.update(series).set(orderingToColumns(TMDB_ORDERING)).where(eq(series.id, id));
 					}
 					const built = await buildDefaultOrderingPlan({
 						seriesId: id,
@@ -349,7 +367,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				// numbering (links that already exist follow their episode).
 				if (
 					resolution.kind === 'default-ordering' &&
-					seriesData.episodeGroupId &&
+					storedOrdering.source !== 'tmdb' &&
 					fileEpNumbers.size > 0 &&
 					seriesData.rootFolderId
 				) {

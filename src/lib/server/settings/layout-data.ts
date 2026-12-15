@@ -37,6 +37,7 @@ type StorageBreakdownItem = {
 	detachedItemCount?: number;
 	defaultSearchOnAdd?: boolean;
 	defaultWantsSubtitles?: boolean;
+	defaultEpisodeOrdering?: 'tmdb' | 'tvmaze' | 'tvdb' | 'imdb';
 	unmatchedCount?: number;
 	lastScannedAt?: string | null;
 	lastScanStatus?: string | null;
@@ -248,6 +249,7 @@ export async function loadStorageLayoutData() {
 			detachedItemCount: detachedByLibrary.get(library.id) ?? 0,
 			defaultSearchOnAdd: library.defaultSearchOnAdd,
 			defaultWantsSubtitles: library.defaultWantsSubtitles,
+			defaultEpisodeOrdering: library.defaultEpisodeOrdering,
 			unmatchedCount,
 			needsScan,
 			scanMode: library.scanMode

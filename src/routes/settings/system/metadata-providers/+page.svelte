@@ -9,6 +9,7 @@
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import {
 		updateMetadataProviderSettings,
+		updateOmdbSettings,
 		updateTmdbSettings,
 		updateTvdbSettings
 	} from '#lib/api/settings.js';
@@ -63,6 +64,49 @@
 				error instanceof Error ? error.message : m.settings_integrations_tvdbFailedToSave();
 		} finally {
 			tvdbSaving = false;
+		}
+	}
+
+	// =====================
+	// OMDb Config State
+	// =====================
+	let omdbModalOpen = $state(false);
+	let omdbApiKey = $state('');
+	let omdbSaving = $state(false);
+	let omdbError = $state<string | null>(null);
+
+	function openOmdbModal() {
+		omdbApiKey = '';
+		omdbError = null;
+		omdbModalOpen = true;
+	}
+
+	function closeOmdbModal() {
+		omdbError = null;
+		omdbModalOpen = false;
+
+		const url = new URL(page.url.href);
+		if (url.searchParams.get('open') === 'omdb') {
+			url.searchParams.delete('open');
+			goto(url.toString(), { replace: true, reset: false });
+		}
+	}
+
+	async function handleOmdbSave() {
+		omdbSaving = true;
+		omdbError = null;
+
+		try {
+			await updateOmdbSettings(omdbApiKey);
+
+			await refreshAll();
+			toasts.success(m.settings_integrations_omdbKeySaved());
+			closeOmdbModal();
+		} catch (error) {
+			omdbError =
+				error instanceof Error ? error.message : m.settings_integrations_omdbFailedToSave();
+		} finally {
+			omdbSaving = false;
 		}
 	}
 
@@ -144,6 +188,9 @@
 		}
 		if (page.url.searchParams.get('open') === 'tvdb' && !tvdbModalOpen) {
 			openTvdbModal();
+		}
+		if (page.url.searchParams.get('open') === 'omdb' && !omdbModalOpen) {
+			openOmdbModal();
 		}
 	});
 </script>
@@ -231,6 +278,48 @@
 							class="link link-primary"
 						>
 							thetvdb.com
+						</a>.
+					</p>
+				</div>
+			</div>
+		{/if}
+	</SettingsSection>
+
+	<SettingsSection
+		title={m.settings_integrations_omdbTitle()}
+		description={m.settings_integrations_omdbDescription()}
+	>
+		<div class="flex items-center gap-3">
+			{#if data.omdb.hasApiKey}
+				<div class="badge gap-1 badge-success">
+					<CheckCircle class="h-3 w-3" />
+					{m.settings_integrations_configured()}
+				</div>
+			{:else}
+				<div class="badge gap-1 badge-warning">
+					<AlertCircle class="h-3 w-3" />
+					{m.settings_integrations_notConfigured()}
+				</div>
+			{/if}
+			<button onclick={openOmdbModal} class="btn gap-1 btn-primary btn-sm">
+				{data.omdb.hasApiKey ? m.action_update() : m.action_configure()}
+				<ChevronRight class="h-4 w-4" />
+			</button>
+		</div>
+
+		{#if !data.omdb.hasApiKey}
+			<div class="alert alert-info">
+				<AlertCircle class="h-5 w-5" />
+				<div>
+					<p class="text-sm">
+						{m.settings_integrations_omdbApiKeyDescription()}
+						<a
+							href="https://www.omdbapi.com/apikey.aspx"
+							target="_blank"
+							rel="noopener noreferrer"
+							class="link link-primary"
+						>
+							omdbapi.com
 						</a>.
 					</p>
 				</div>
@@ -349,6 +438,52 @@
 			{/if}
 		</div>
 		<ModalFooter onCancel={closeTvdbModal} onSave={handleTvdbSave} saving={tvdbSaving} />
+	</form>
+</ModalWrapper>
+
+<!-- OMDb API Key Modal -->
+<ModalWrapper open={omdbModalOpen} onClose={closeOmdbModal} maxWidth="md">
+	<ModalHeader title={m.settings_integrations_omdbApiKeyTitle()} onClose={closeOmdbModal} />
+	<form
+		onsubmit={async (event) => {
+			event.preventDefault();
+			await handleOmdbSave();
+		}}
+	>
+		<div class="space-y-4 p-4">
+			<p class="text-sm text-base-content/70">
+				{m.settings_integrations_omdbApiKeyDescription()}
+				<a
+					href="https://www.omdbapi.com/apikey.aspx"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="link link-primary"
+				>
+					omdbapi.com
+				</a>.
+			</p>
+			<div class="form-control w-full">
+				<label class="label" for="omdbApiKey">
+					<span class="label-text">{m.settings_integrations_apiKeyLabel()}</span>
+				</label>
+				<input
+					type="text"
+					id="omdbApiKey"
+					name="apiKey"
+					bind:value={omdbApiKey}
+					placeholder={data.omdb.hasApiKey
+						? m.settings_integrations_apiKeyPlaceholderExisting()
+						: m.settings_integrations_apiKeyPlaceholderNew()}
+					class="input-bordered input w-full"
+				/>
+			</div>
+			{#if omdbError}
+				<div class="alert alert-error">
+					<span>{omdbError}</span>
+				</div>
+			{/if}
+		</div>
+		<ModalFooter onCancel={closeOmdbModal} onSave={handleOmdbSave} saving={omdbSaving} />
 	</form>
 </ModalWrapper>
 

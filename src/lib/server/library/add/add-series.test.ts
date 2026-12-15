@@ -84,7 +84,7 @@ vi.mock('#lib/server/library/naming/localization.js', () => ({
 
 // No episode groups exist for this fixture, so the plan resolves to default
 // TMDB ordering. getEpisodeGroups must be mocked even for that case: leaving it
-// undefined makes resolveEpisodeGroupPlan throw a TypeError that its catch-all
+// undefined makes resolveEpisodeOrderingPlan throw a TypeError that its catch-all
 // swallows, so every test here would exercise the fallback path by accident
 // rather than by intent.
 const tmdbMock = vi.hoisted(() => ({

@@ -3,6 +3,7 @@ import { decryptSettingValue } from '#lib/server/settings/secretSettings.js';
 import { db } from '#lib/server/db/index.js';
 import { settings } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
+import type { ProviderEpisode } from './types.js';
 
 const logger = createChildLogger({ module: 'TvdbClient', logDomain: 'monitoring' });
 
@@ -40,9 +41,10 @@ async function readSetting(key: string): Promise<string | null> {
 /**
  * TVDB v4 client.
  *
- * Deliberately narrow: the only thing Cinephage needs from TVDB is the broadcast
- * schedule, because TMDB has no air time. Identity, overviews and release
- * windows stay TMDB's job - see `providers/tmdb.ts`.
+ * Deliberately narrow: Cinephage reads two things from TVDB - the broadcast
+ * schedule, because TMDB has no air time, and the aired-order episode
+ * numbering, as an optional series ordering (metadata/ordering). Identity,
+ * overviews and release windows stay TMDB's job.
  */
 export class TvdbClient {
 	private token: string | null = null;
@@ -146,7 +148,87 @@ export class TvdbClient {
 			return null;
 		}
 	}
+
+	/**
+	 * Regular episodes of a series in TVDB's official (aired) order, the
+	 * numbering release groups and Sonarr follow. Specials are excluded.
+	 *
+	 * Unlike {@link getSeriesSchedule} this distinguishes its failures, because
+	 * a renumbering must never act on a guess: null means TVDB answered that
+	 * the series has no such data, and a thrown {@link TvdbUnavailableError}
+	 * means TVDB could not be asked (not configured, login refused, network).
+	 */
+	async getSeriesEpisodes(tvdbId: number): Promise<ProviderEpisode[] | null> {
+		const collected: ProviderEpisode[] = [];
+		// TVDB pages hold 500 episodes; the cap only guards against a runaway `next` link.
+		const MAX_PAGES = 40;
+
+		for (let page = 0; page < MAX_PAGES; page++) {
+			const payload = await this.authorizedGet<{
+				data?: {
+					episodes?: Array<{
+						seasonNumber?: number | null;
+						number?: number | null;
+						aired?: string | null;
+					}>;
+				};
+				links?: { next?: string | null };
+			}>(`/series/${tvdbId}/episodes/official?page=${page}`);
+
+			if (payload === null) return page === 0 ? null : collected;
+
+			for (const ep of payload.data?.episodes ?? []) {
+				if (
+					typeof ep.seasonNumber !== 'number' ||
+					typeof ep.number !== 'number' ||
+					ep.seasonNumber <= 0 ||
+					ep.number <= 0
+				) {
+					continue;
+				}
+				collected.push({
+					seasonNumber: ep.seasonNumber,
+					episodeNumber: ep.number,
+					airDate: ep.aired || null
+				});
+			}
+
+			if (!payload.links?.next) break;
+		}
+
+		return collected;
+	}
+
+	/** GET with auth; null on 404, throws TvdbUnavailableError on anything else that failed. */
+	private async authorizedGet<T>(path: string, retried = false): Promise<T | null> {
+		const token = this.token ?? (await this.authenticate());
+		if (!token) throw new TvdbUnavailableError('TVDB is not configured or refused the login');
+
+		let response: Response;
+		try {
+			response = await fetch(`${BASE}${path}`, {
+				headers: { Authorization: `Bearer ${token}` },
+				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+			});
+		} catch (error) {
+			throw new TvdbUnavailableError(
+				`TVDB request failed: ${error instanceof Error ? error.message : String(error)}`
+			);
+		}
+
+		if (response.status === 401 && !retried) {
+			cache = null;
+			this.token = null;
+			return this.authorizedGet<T>(path, true);
+		}
+		if (response.status === 404) return null;
+		if (!response.ok) throw new TvdbUnavailableError(`TVDB returned HTTP ${response.status}`);
+		return (await response.json()) as T;
+	}
 }
+
+/** TVDB could not be asked: the absence of an answer is not an answer. */
+export class TvdbUnavailableError extends Error {}
 
 /** TVDB returns `21:00` or `9:00 PM`; normalise to 24-hour `HH:MM`. */
 function normalizeTime(value: string | null | undefined): string | null {

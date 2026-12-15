@@ -18,9 +18,10 @@ import { fetchAndStoreSeriesAlternateTitles } from '#lib/server/services/Alterna
 import {
 	buildDefaultOrderingPlan,
 	persistEpisodePlanIn,
-	resolveEpisodeGroupPlan,
+	resolveEpisodeOrderingPlan,
 	type SeriesEpisodePlan
 } from '#lib/server/metadata/series-episode-plan.js';
+import { orderingToColumns, TMDB_ORDERING } from '#lib/server/metadata/ordering/types.js';
 import { ValidationError } from '#lib/errors/index.js';
 import { NamingService, type MediaNamingInfo } from '#lib/server/library/naming/NamingService.js';
 import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
@@ -169,13 +170,17 @@ export async function addSeriesToLibrary(input: AddSeriesInput): Promise<AddSeri
 	// Pre-generate the series ID so the plan and the series row can commit
 	// atomically below; the chosen ordering scheme is resolved up front.
 	const seriesId = randomUUID();
-	const resolution = await resolveEpisodeGroupPlan({
+	const resolution = await resolveEpisodeOrderingPlan({
 		seriesId,
 		tmdbId,
-		storedEpisodeGroupId: null,
-		selection: 'auto'
+		stored: TMDB_ORDERING,
+		selection: 'auto',
+		preferredOrdering: owningLibrary.defaultEpisodeOrdering,
+		externalIds: { tvdbId, imdbId }
 	});
-	const episodeGroupId = resolution.kind === 'episode-group' ? resolution.groupId : null;
+	const orderingColumns = orderingToColumns(
+		resolution.kind === 'alternate-ordering' ? resolution.ordering : TMDB_ORDERING
+	);
 
 	// Explicit episode selection narrows monitored seasons to the seasons
 	// containing listed episodes (plus any explicitly provided seasons).
@@ -286,11 +291,12 @@ export async function addSeriesToLibrary(input: AddSeriesInput): Promise<AddSeri
 				wantsSubtitles,
 				languageProfileId: languageProfileId ?? null,
 				subtitleRequirementsOverride: subtitleRequirementsOverride ?? null,
-				episodeGroupId
+				...orderingColumns,
+				tvmazeId: resolution.tvmazeId ?? null
 			})
 			.returning()
 			.all();
-		if (resolution.kind === 'episode-group') {
+		if (resolution.kind === 'alternate-ordering') {
 			persistEpisodePlanIn(tx, seriesId, resolution.plan, { wipe: false });
 		} else if (defaultPlan) {
 			persistEpisodePlanIn(tx, seriesId, defaultPlan, { wipe: false });

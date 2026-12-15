@@ -31,7 +31,7 @@ import {
 } from '#lib/server/library/LibraryAddService.js';
 import {
 	buildDefaultOrderingPlan,
-	fetchValidatedGroupPlan,
+	fetchValidatedOrderingPlan,
 	persistEpisodePlanIn,
 	type SeriesEpisodePlan
 } from '#lib/server/metadata/series-episode-plan.js';
@@ -41,6 +41,14 @@ import { getLibraryEntityService } from '#lib/server/library/LibraryEntityServic
 import { getLibraryScheduler } from '#lib/server/library/library-scheduler.js';
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 import { seriesUpdateSchema } from '#lib/validation/schemas.js';
+import {
+	describeOrdering,
+	orderingFromColumns,
+	orderingToColumns,
+	sameOrdering,
+	TMDB_ORDERING,
+	type EpisodeOrdering
+} from '#lib/server/metadata/ordering/types.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
 import { resolveMissingAnimeProviderRefs } from '#lib/server/metadata/provider-ref-resolver.js';
@@ -88,6 +96,7 @@ export const GET: RequestHandler = async ({ params }) => {
 				episodeCount: series.episodeCount,
 				episodeFileCount: series.episodeFileCount,
 				wantsSubtitles: series.wantsSubtitles,
+				episodeOrdering: series.episodeOrdering,
 				episodeGroupId: series.episodeGroupId,
 				metadataLanguageMode: series.metadataLanguageMode,
 				metadataLanguageValue: series.metadataLanguageValue,
@@ -265,6 +274,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			subtitleRequirementsOverride,
 			delayProfileId,
 			folderPath,
+			episodeOrdering,
 			episodeGroupId,
 			metadataLanguageMode,
 			metadataLanguageValue,
@@ -272,6 +282,25 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			preferOriginalTitle
 		} = body;
 		const moveFilesOnRootChange = rawBody.moveFilesOnRootChange;
+
+		// The ordering a request asks for: `episodeOrdering` names the source,
+		// with `episodeGroupId` for a TMDB episode group. A bare
+		// `episodeGroupId` (older clients) means that group, or TMDB order
+		// when null.
+		let requestedOrdering: EpisodeOrdering | undefined;
+		if (episodeOrdering !== undefined) {
+			if (episodeOrdering === 'tmdb_group' && !episodeGroupId) {
+				return Response.json(
+					{ success: false, error: 'A TMDB episode group ordering needs an episodeGroupId' },
+					{ status: 400 }
+				);
+			}
+			requestedOrdering = orderingFromColumns(episodeOrdering, episodeGroupId);
+		} else if (episodeGroupId !== undefined) {
+			requestedOrdering = episodeGroupId
+				? { source: 'tmdb_group', groupId: episodeGroupId }
+				: TMDB_ORDERING;
+		}
 
 		// Get current series state BEFORE update to detect monitoring changes
 		const [currentSeries] = await db
@@ -287,6 +316,10 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 				wantsSubtitles: series.wantsSubtitles,
 				languageProfileId: series.languageProfileId,
 				subtitleRequirementsOverride: series.subtitleRequirementsOverride,
+				tvdbId: series.tvdbId,
+				imdbId: series.imdbId,
+				tvmazeId: series.tvmazeId,
+				episodeOrdering: series.episodeOrdering,
 				episodeGroupId: series.episodeGroupId,
 				monitorSpecials: series.monitorSpecials,
 				metadataLanguageMode: series.metadataLanguageMode,
@@ -488,7 +521,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		if (
 			Object.keys(updateData).length === 0 &&
 			!moveRequest &&
-			episodeGroupId === undefined &&
+			requestedOrdering === undefined &&
 			appliedSideEffectFields === 0
 		) {
 			return Response.json({ success: false, error: 'No valid fields to update' }, { status: 400 });
@@ -524,27 +557,28 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			});
 		}
 
-		// Handle episode group change - requires full season/episode rebuild
+		// Handle an ordering change - requires a full season/episode rebuild
 		let rebuildWarning: string | undefined;
-		if (episodeGroupId !== undefined) {
-			const currentGroupId = currentSeries?.episodeGroupId ?? null;
-			const newGroupId = episodeGroupId || null;
-
-			if (newGroupId !== (currentGroupId ?? null)) {
+		const currentOrdering = orderingFromColumns(
+			currentSeries?.episodeOrdering,
+			currentSeries?.episodeGroupId
+		);
+		if (requestedOrdering !== undefined) {
+			if (!sameOrdering(requestedOrdering, currentOrdering)) {
 				logger.info(
 					{
 						seriesId: params.id,
-						oldGroupId: currentGroupId,
-						newGroupId
+						oldOrdering: describeOrdering(currentOrdering),
+						newOrdering: describeOrdering(requestedOrdering)
 					},
-					'Episode group changed, rebuilding seasons and episodes'
+					'Episode ordering changed, rebuilding seasons and episodes'
 				);
 
 				// Resolve the new scheme BEFORE anything destructive. An explicit
-				// group choice fetches exactly that group: if TMDB cannot serve it,
-				// nothing is changed; if its data is unusable, the rebuild falls
-				// back to default TMDB ordering with a warning instead of writing
-				// a plan that would crash or come out empty.
+				// choice fetches exactly that ordering: if its source cannot serve
+				// it right now, nothing is changed; if its data is unusable, the
+				// rebuild falls back to default TMDB ordering with a warning
+				// instead of writing a plan that would crash or come out empty.
 				const failedSeasonNumbers: number[] = [];
 				const buildDefaultPlan = async (): Promise<SeriesEpisodePlan> => {
 					const tvDetails = await tmdb.getTVShow(currentSeries.tmdbId);
@@ -561,36 +595,61 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 						failedSeasonNumbers.push(...built.failedSeasonNumbers);
 						logger.warn(
 							{ seriesId: params.id, failedSeasonNumbers: built.failedSeasonNumbers },
-							'[API] Some seasons had no fetchable episode list during episode group change'
+							'[API] Some seasons had no fetchable episode list during ordering change'
 						);
 					}
 					return built.plan;
 				};
 
 				let rebuildPlan: SeriesEpisodePlan;
-				let finalGroupId: string | null = newGroupId;
-				if (newGroupId) {
-					const result = await fetchValidatedGroupPlan(params.id, newGroupId);
+				let finalOrdering: EpisodeOrdering = requestedOrdering;
+				let foundTvmazeId: number | undefined;
+				if (requestedOrdering.source !== 'tmdb') {
+					const result = await fetchValidatedOrderingPlan(params.id, requestedOrdering, {
+						tmdbId: currentSeries.tmdbId,
+						externalIds: {
+							tvdbId: currentSeries.tvdbId,
+							imdbId: currentSeries.imdbId,
+							tvmazeId: currentSeries.tvmazeId
+						}
+					});
+					foundTvmazeId = result.tvmazeId;
 					if (!result.ok && result.reason === 'fetch-failed') {
 						error(
 							502,
-							'The chosen episode group could not be fetched from TMDB; nothing was changed. Try again later.'
+							'The chosen episode ordering could not be fetched (source unreachable, or its API key is missing); nothing was changed. Try again later.'
+						);
+					}
+					if (!result.ok && result.reason === 'ordering-mismatch') {
+						// Explicit choice: refuse rather than renumber on a guess.
+						error(
+							422,
+							"The chosen episode ordering does not line up with TMDB's episodes for this series (different episode counts or air dates); nothing was changed."
+						);
+					}
+					if (!result.ok && result.reason === 'external-not-found') {
+						error(
+							422,
+							'The chosen source does not know this series (no matching TVDB/IMDb/TVmaze entry); nothing was changed.'
 						);
 					}
 					if (result.ok) {
 						rebuildPlan = result.plan;
 					} else {
 						logger.warn(
-							{ seriesId: params.id, groupId: newGroupId, reason: result.reason },
-							'[API] Chosen episode group is unusable; rebuilding with default TMDB ordering'
+							{
+								seriesId: params.id,
+								ordering: describeOrdering(requestedOrdering),
+								reason: result.reason
+							},
+							'[API] Chosen ordering is unusable; rebuilding with default TMDB ordering'
 						);
 						rebuildWarning =
-							'The chosen episode group was unusable, so seasons were rebuilt with default TMDB ordering instead.';
-						finalGroupId = null;
+							'The chosen episode ordering was unusable, so seasons were rebuilt with default TMDB ordering instead.';
+						finalOrdering = TMDB_ORDERING;
 						rebuildPlan = await buildDefaultPlan();
 					}
 				} else {
-					finalGroupId = null;
 					rebuildPlan = await buildDefaultPlan();
 				}
 
@@ -608,7 +667,10 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 				// no longer leaves the series wiped or half-populated.
 				db.transaction((tx) => {
 					tx.update(series)
-						.set({ episodeGroupId: finalGroupId })
+						.set({
+							...orderingToColumns(finalOrdering),
+							...(foundTvmazeId ? { tvmazeId: foundTvmazeId } : {})
+						})
 						.where(eq(series.id, params.id))
 						.run();
 					persistEpisodePlanIn(tx, params.id, rebuildPlan, {

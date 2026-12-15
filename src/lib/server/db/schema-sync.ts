@@ -268,8 +268,11 @@ import {
  * Version 209: language_settings.max_download_attempts - how many subtitle
  *   candidates one requirement may try after a download fails (default 3).
  * Version 210: opt-in media_browser_servers.jellyfin_sign_in, .emby_sign_in; one explicit opt-in per provider.
+ * Version 211: explicit episode-ordering sources - series.episode_ordering ('tmdb',
+ *   'tmdb_group', 'tvmaze', 'tvdb', 'imdb'), series.tvmaze_id, and
+ *   libraries.default_episode_ordering for series added to a TV library.
  */
-export const CURRENT_SCHEMA_VERSION = 210;
+export const CURRENT_SCHEMA_VERSION = 211;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

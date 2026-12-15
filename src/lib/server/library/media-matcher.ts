@@ -2263,7 +2263,10 @@ export class MediaMatcherService {
 				network: tmdbSeries.networks?.[0]?.name,
 				genres: tmdbSeries.genres?.map((g) => g.name),
 				firstAirDate: tmdbSeries.first_air_date,
+				// A different show: its ordering and TVmaze id do not carry over.
+				episodeOrdering: 'tmdb',
 				episodeGroupId: null,
+				tvmazeId: null,
 				providerRefs: null
 			})
 			.where(eq(series.id, seriesId));

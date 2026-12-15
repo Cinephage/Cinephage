@@ -662,6 +662,8 @@ export const libraries = sqliteTable(
 			.default(true),
 		// Language profile inherited by media added to this library (null = instance default)
 		languageProfileId: text('language_profile_id'),
+		// Episode numbering for series added to this TV library: 'tmdb' | 'tvmaze' | 'tvdb' | 'imdb'
+		defaultEpisodeOrdering: text('default_episode_ordering').notNull().default('tmdb'),
 		sortOrder: integer('sort_order').notNull().default(0),
 		qualityProfileId: text('quality_profile_id').references(() => scoringProfiles.id, {
 			onDelete: 'set null'
@@ -884,6 +886,8 @@ export const series = sqliteTable(
 		tmdbId: integer('tmdb_id').notNull().unique(),
 		tvdbId: integer('tvdb_id'),
 		imdbId: text('imdb_id'),
+		// TVmaze show id, looked up once (TVmaze has no id on TMDB)
+		tvmazeId: integer('tvmaze_id'),
 		title: text('title').notNull(),
 		originalTitle: text('original_title'),
 		year: integer('year'), // First air year
@@ -939,6 +943,10 @@ export const series = sqliteTable(
 		adult: integer('adult', { mode: 'boolean' }).default(false),
 		adultSource: text('adult_source'),
 		adultConfidence: text('adult_confidence'),
+		// Numbering source: 'tmdb' | 'tmdb_group' | 'tvmaze' | 'tvdb' | 'imdb'
+		// (see metadata/ordering/types.ts). episodeGroupId is set only for 'tmdb_group'.
+		episodeOrdering: text('episode_ordering').notNull().default('tmdb'),
+		// TMDB episode group id - only meaningful when episodeOrdering is 'tmdb_group'
 		episodeGroupId: text('episode_group_id'),
 		// Delay profile for holding releases before grabbing
 		delayProfileId: text('delay_profile_id'),

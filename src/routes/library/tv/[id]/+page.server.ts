@@ -149,6 +149,7 @@ export interface LibrarySeriesPageData {
 		added: string;
 		episodeCount: number | null;
 		episodeFileCount: number | null;
+		episodeOrdering: string;
 		episodeGroupId: string | null;
 		percentComplete: number;
 		metadataLanguage?: string | null;
@@ -226,6 +227,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 			added: series.added,
 			episodeCount: series.episodeCount,
 			episodeFileCount: series.episodeFileCount,
+			episodeOrdering: series.episodeOrdering,
 			episodeGroupId: series.episodeGroupId,
 			libraryId: series.libraryId,
 			librarySlug: libraries.slug,

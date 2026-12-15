@@ -26,6 +26,7 @@
 		wantsSubtitles: boolean | null;
 		seriesType: string | null;
 		path?: string | null;
+		episodeOrdering?: string | null;
 		episodeGroupId?: string | null;
 		id?: string | null;
 		/** Subtitle language profile override; null = inherit (library/instance default). */
@@ -100,6 +101,7 @@
 		languageProfileId: string | null;
 		seriesType: 'standard' | 'anime' | 'daily';
 		folderPath?: string;
+		episodeOrdering?: EpisodeOrderingSource;
 		episodeGroupId?: string | null;
 		metadataLanguageMode: 'inherit' | 'original' | 'explicit';
 		metadataLanguageValue: string | null;
@@ -134,14 +136,25 @@
 	let animeRootWarningShown = $state(false);
 	let enforceAnimeSubtype = $state(false);
 	let detectedAnime = $state(false);
-	let episodeGroupOption = $state<string>('');
-	let episodeGroupOptions = $state<
-		Array<{
-			value: string;
-			label: string;
-			type: string;
-		}>
-	>([]);
+	type EpisodeOrderingSource = 'tmdb' | 'tmdb_group' | 'tvmaze' | 'tvdb' | 'imdb';
+	type ExternalSource = 'tvmaze' | 'tvdb' | 'imdb';
+	const EXTERNAL_SOURCES: ExternalSource[] = ['tvmaze', 'tvdb', 'imdb'];
+	const EXTERNAL_LABELS: Record<ExternalSource, string> = {
+		tvmaze: 'TVmaze (as released)',
+		tvdb: 'TVDB (aired order)',
+		imdb: 'IMDb (via OMDb)'
+	};
+	const UNAVAILABLE_HINTS: Record<string, string> = {
+		'not-configured': 'needs an API key',
+		'no-match': 'not found for this series',
+		unreachable: 'unreachable right now'
+	};
+	/** Select value: a source name, or `group:<id>` for a TMDB episode group. */
+	let episodeGroupOption = $state<string>('tmdb');
+	let numberingOptions = $state<Array<{ value: string; label: string; disabled: boolean }>>(
+		buildNumberingOptions([])
+	);
+	let episodeGroupOptions = $state<Array<{ value: string; label: string; type: string }>>([]);
 	let episodeGroupsLoading = $state(false);
 	let metadataLanguageMode = $state<'inherit' | 'original' | 'explicit'>('inherit');
 	let metadataLanguageValue = $state<string | null>('en-US');
@@ -217,28 +230,75 @@
 		}
 	}
 
+	function encodeOrdering(source: string | null | undefined, groupId: string | null | undefined) {
+		if (source === 'tmdb_group' || (!source && groupId)) {
+			return groupId ? `group:${groupId}` : 'tmdb';
+		}
+		return EXTERNAL_SOURCES.includes(source as ExternalSource) ? (source as string) : 'tmdb';
+	}
+
+	function decodeOrdering(value: string): {
+		episodeOrdering: EpisodeOrderingSource;
+		episodeGroupId: string | null;
+	} {
+		if (value.startsWith('group:')) {
+			return { episodeOrdering: 'tmdb_group', episodeGroupId: value.slice('group:'.length) };
+		}
+		if (EXTERNAL_SOURCES.includes(value as ExternalSource)) {
+			return { episodeOrdering: value as ExternalSource, episodeGroupId: null };
+		}
+		return { episodeOrdering: 'tmdb', episodeGroupId: null };
+	}
+
+	/**
+	 * Every numbering is always listed, so the current choice stays selectable
+	 * even when its source cannot be checked; the ones that cannot serve this
+	 * series are disabled with the reason.
+	 */
+	function buildNumberingOptions(
+		availability: Array<{ source: string; available: boolean; unavailableReason?: string }>
+	) {
+		return [
+			{ value: 'tmdb', label: 'TMDB (default)', disabled: false },
+			...EXTERNAL_SOURCES.map((source) => {
+				const entry = availability.find((a) => a.source === source);
+				const unavailable = entry ? !entry.available : false;
+				const hint = unavailable ? UNAVAILABLE_HINTS[entry?.unavailableReason ?? ''] : undefined;
+				return {
+					value: source,
+					label: hint ? `${EXTERNAL_LABELS[source]} - ${hint}` : EXTERNAL_LABELS[source],
+					disabled: unavailable && episodeGroupOption !== source
+				};
+			})
+		];
+	}
+
 	async function loadEpisodeGroups(seriesId: string) {
 		episodeGroupsLoading = true;
 		try {
 			const data = (await getSeriesEpisodeGroups(seriesId)) as {
 				success?: boolean;
 				episodeGroups?: Array<{ id: string; name: string; type: number }>;
+				externalOrderings?: Array<{
+					source: string;
+					available: boolean;
+					unavailableReason?: string;
+				}>;
+				selectedOrdering?: string | null;
 				selectedGroupId?: string | null;
 			} | null;
 			if (data?.success && Array.isArray(data.episodeGroups)) {
-				episodeGroupOptions = [
-					{ value: '', label: 'Default (TMDB)', type: '' },
-					...data.episodeGroups.map((g) => ({
-						value: g.id,
-						label: g.name,
-						type: getEpisodeGroupTypeLabel(g.type)
-					}))
-				];
-				episodeGroupOption = data.selectedGroupId ?? '';
+				episodeGroupOption = encodeOrdering(data.selectedOrdering, data.selectedGroupId);
+				episodeGroupOptions = data.episodeGroups.map((g) => ({
+					value: `group:${g.id}`,
+					label: g.name,
+					type: getEpisodeGroupTypeLabel(g.type)
+				}));
+				numberingOptions = buildNumberingOptions(data.externalOrderings ?? []);
 			}
 		} catch {
-			episodeGroupOptions = [{ value: '', label: 'Default (TMDB)', type: '' }];
-			episodeGroupOption = '';
+			episodeGroupOptions = [];
+			numberingOptions = buildNumberingOptions([]);
 		} finally {
 			episodeGroupsLoading = false;
 		}
@@ -305,7 +365,7 @@
 			enforceAnimeSubtype = false;
 			detectedAnime = false;
 			folderPath = series.path ?? '';
-			episodeGroupOption = series.episodeGroupId ?? '';
+			episodeGroupOption = encodeOrdering(series.episodeOrdering, series.episodeGroupId);
 			const resolvedMetadataLanguage = resolveMetadataLanguage(series);
 			metadataLanguageMode = resolvedMetadataLanguage.mode;
 			metadataLanguageValue = resolvedMetadataLanguage.value;
@@ -398,7 +458,7 @@
 			languageProfileId: languageProfileOverride || null,
 			seriesType,
 			...(folderPathChanged && folderPath.trim() ? { folderPath: folderPath.trim() } : {}),
-			episodeGroupId: episodeGroupOption || null,
+			...decodeOrdering(episodeGroupOption),
 			metadataLanguageMode,
 			metadataLanguageValue: metadataLanguageMode === 'explicit' ? metadataLanguageValue : null,
 			preferOriginalTitle
@@ -514,12 +574,23 @@
 								bind:value={episodeGroupOption}
 								class="select-bordered select w-full select-sm"
 							>
-								{#each episodeGroupOptions as option (option.value)}
-									<option value={option.value}>
-										{option.label}
-										{#if option.type}({option.type}){/if}
-									</option>
-								{/each}
+								<optgroup label="Numbering (TMDB episodes, renumbered)">
+									{#each numberingOptions as option (option.value)}
+										<option value={option.value} disabled={option.disabled}>
+											{option.label}
+										</option>
+									{/each}
+								</optgroup>
+								{#if episodeGroupOptions.length > 0}
+									<optgroup label="TMDB episode groups">
+										{#each episodeGroupOptions as option (option.value)}
+											<option value={option.value}>
+												{option.label}
+												{#if option.type}({option.type}){/if}
+											</option>
+										{/each}
+									</optgroup>
+								{/if}
 							</select>
 						{/if}
 					</div>

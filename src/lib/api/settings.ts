@@ -96,6 +96,8 @@ export type LibraryResponse = {
 	defaultRootFolderPath: string | null;
 	defaultSearchOnAdd: boolean;
 	defaultWantsSubtitles: boolean;
+	/** TV libraries: numbering for newly added series. */
+	defaultEpisodeOrdering?: 'tmdb' | 'tvmaze' | 'tvdb' | 'imdb';
 	qualityProfileId: string | null;
 	/** Library-wide default language profile; null = inherit the instance default */
 	languageProfileId: string | null;
@@ -335,6 +337,14 @@ export type TvdbSettingsResponse = {
 };
 
 export type TvdbSettingsUpdateResponse = {
+	unchanged?: boolean;
+};
+
+export type OmdbSettingsResponse = {
+	hasApiKey: boolean;
+};
+
+export type OmdbSettingsUpdateResponse = {
 	unchanged?: boolean;
 };
 
@@ -969,6 +979,14 @@ export async function getTvdbSettings() {
 
 export async function updateTvdbSettings(secret: string) {
 	return apiPut<TvdbSettingsUpdateResponse>('/api/settings/tvdb', { apiKey: secret });
+}
+
+export async function getOmdbSettings() {
+	return apiGet<OmdbSettingsResponse>('/api/settings/omdb');
+}
+
+export async function updateOmdbSettings(secret: string) {
+	return apiPut<OmdbSettingsUpdateResponse>('/api/settings/omdb', { apiKey: secret });
 }
 
 export async function getMetadataProviderSettings() {
