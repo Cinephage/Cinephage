@@ -15,7 +15,7 @@ services:
       - '5173:5173'
 
   transmission:
-    image: linuxserver/transmission:4.1.4
+    image: linuxserver/transmission:4.1.5
     container_name: transmission
     restart: unless-stopped
     profiles:
