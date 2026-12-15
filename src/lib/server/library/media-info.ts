@@ -8,6 +8,7 @@
  * This follows the same approach used by Sonarr/Radarr.
  */
 
+import { resolutionTier } from '#lib/utils/resolution.js';
 import {
 	runFFprobe,
 	runFFprobeExtended,
@@ -487,12 +488,11 @@ export class MediaInfoService {
 	static getResolutionLabel(width?: number, height?: number): string {
 		if (!height) return 'Unknown';
 
-		if (height >= 2160) return '4K';
-		if (height >= 1440) return '1440p';
-		if (height >= 1080) return '1080p';
-		if (height >= 720) return '720p';
-		if (height >= 576) return '576p';
-		if (height >= 480) return '480p';
+		// Width counts too: cropped widescreen encodes (1920x800, 3840x1608)
+		// belong to the tier of their width, not one tier below.
+		const tier = resolutionTier(width, height);
+		if (tier === 2160) return '4K';
+		if (tier) return `${tier}p`;
 		return `${height}p`;
 	}
 
