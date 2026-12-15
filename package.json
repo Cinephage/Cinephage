@@ -31,7 +31,8 @@
 		"library:export-release-metadata-audit": "npx tsx scripts/export-release-metadata-audit.ts",
 		"generate:language-data": "npx tsx scripts/generate-language-data.ts",
 		"db:reset": "node -e \"require('fs').rmSync('data/cinephage.db',{force:true});console.log('Database deleted. Will be recreated on next startup.')\"",
-		"db:info": "sqlite3 data/cinephage.db \"SELECT value FROM settings WHERE key='schema_version'\" 2>/dev/null || echo 'No database found'"
+		"db:info": "sqlite3 data/cinephage.db \"SELECT value FROM settings WHERE key='schema_version'\" 2>/dev/null || echo 'No database found'",
+		"api:docs": "tsx scripts/generate-api-docs.mts"
 	},
 	"devDependencies": {
 		"@eslint/compat": "^2.1.1",
