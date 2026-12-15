@@ -28,7 +28,12 @@ const OVERLAY = join(HERE, 'api-response-schemas.json');
 const COVERAGE = join(HERE, 'api-coverage.json');
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
 
-type Param = { name: string; in: 'path' | 'query'; required: boolean; schema: Record<string, unknown> };
+type Param = {
+	name: string;
+	in: 'path' | 'query';
+	required: boolean;
+	schema: Record<string, unknown>;
+};
 type Status = { code: number; description: string };
 
 type Endpoint = {
@@ -109,7 +114,8 @@ function docComment(node: ts.Node, text: string): string[] {
 function summarise(comment: string[]): { summary: string; description: string } {
 	const lines = [...comment];
 	while (lines.length && !lines[0].trim()) lines.shift();
-	if (lines.length && /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\//.test(lines[0].trim())) lines.shift();
+	if (lines.length && /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\//.test(lines[0].trim()))
+		lines.shift();
 	const cleaned = lines.map((l) => l.trim()).filter(Boolean);
 	return { summary: cleaned[0] ?? '', description: cleaned.slice(1).join(' ') };
 }
@@ -268,7 +274,8 @@ function collect(): Endpoint[] {
 			entry.bodySchemaName ||= sourceEntry.bodySchemaName;
 			if (entry.statuses.length <= 1) entry.statuses = sourceEntry.statuses;
 			const merged = new Map<string, Param>();
-			for (const p of [...pathParams, ...entry.params, ...sourceEntry.params]) merged.set(p.name, p);
+			for (const p of [...pathParams, ...entry.params, ...sourceEntry.params])
+				merged.set(p.name, p);
 			entry.params = [...merged.values()];
 		}
 		for (const entry of parsed.values()) endpoints.push(entry);
@@ -304,7 +311,8 @@ for (const e of endpoints) {
 	byTag.set(e.tag, (byTag.get(e.tag) ?? 0) + 1);
 	const body = resolveRefs(e.bodySchema, e.bodySchema);
 	const responses: Record<string, any> = {};
-	for (const s of e.statuses) responses[String(s.code)] = { description: s.description || 'Response' };
+	for (const s of e.statuses)
+		responses[String(s.code)] = { description: s.description || 'Response' };
 	const extra = overlay[`${e.method} ${e.path}`] ?? {};
 	for (const [code, schema] of Object.entries(extra)) {
 		responses[code] = {
