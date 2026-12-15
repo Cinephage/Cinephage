@@ -63,9 +63,9 @@ Open `http://localhost:3000` and follow the wizard.
 
 - **Image tags** - `latest`, or `X.Y.Z` / `X.Y` / `X` to pin a version. Images build for amd64 and arm64; `dev` and `dev-YYYYMMDD-RUN` are previews from the `dev` branch.
 - **Data** - `./config` holds the database and generated files, logs go to container stdout. Never mount `/app`.
-- **Behind a proxy** - set `BETTER_AUTH_URL` and `ORIGIN` to the public URL, or the External URL under **Settings > System**.
+- **Behind a proxy** - set `BETTER_AUTH_URL` and `ORIGIN` to the public URL, or the External URL under **Settings → System**.
 
-Bare metal, systemd and the full environment reference live in the docs: [Installation](https://docs.cinephage.net/getting-started/installation/) and [Configuration](https://docs.cinephage.net/category/configuration).
+Bare metal, systemd and the full environment reference live in the docs: [Docker](https://docs.cinephage.net/getting-started/installation/docker), [Bare metal](https://docs.cinephage.net/getting-started/installation/bare-metal) and [Environment variables](https://docs.cinephage.net/reference/environment-variables).
 
 ## What you need
 
