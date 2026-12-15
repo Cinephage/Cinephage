@@ -363,6 +363,10 @@
 	const totalFiles = $derived(preview?.totalFiles || 0);
 </script>
 
+<svelte:head>
+	<title>{m.settings_naming_rename_heading()} - {m.common_appName()}</title>
+</svelte:head>
+
 <div class="w-full p-3 sm:p-4 lg:p-6">
 	<!-- Header -->
 	<div class="mb-6">

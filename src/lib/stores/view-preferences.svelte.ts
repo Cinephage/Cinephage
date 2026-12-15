@@ -8,25 +8,27 @@ export type ViewMode = 'grid' | 'list';
 // Storage access throws in browsers that block site data (e.g. Firefox ETP /
 // blocked cookies) - the store is instantiated at module scope, so every read
 // and write must fail soft to defaults instead of crashing import time.
-function readSession(key: string): string | null {
+// Stored in localStorage so the choice survives closing the tab; older builds
+// kept it in sessionStorage, which is still read as a fallback.
+function readStored(key: string): string | null {
 	try {
-		return sessionStorage.getItem(key);
+		return localStorage.getItem(key) ?? sessionStorage.getItem(key);
 	} catch {
 		return null;
 	}
 }
 
-function writeSession(key: string, value: string): void {
+function writeStored(key: string, value: string): void {
 	try {
-		sessionStorage.setItem(key, value);
+		localStorage.setItem(key, value);
 	} catch {
-		// storage unavailable - preference applies for this session only
+		// storage unavailable - preference applies for this page load only
 	}
 }
 
 function getInitialViewMode(): ViewMode {
 	if (browser) {
-		const stored = readSession(VIEW_MODE_KEY) as ViewMode | null;
+		const stored = readStored(VIEW_MODE_KEY) as ViewMode | null;
 		if (stored === 'grid' || stored === 'list') {
 			return stored;
 		}
@@ -36,7 +38,7 @@ function getInitialViewMode(): ViewMode {
 
 function getInitialGroupByCollection(): boolean {
 	if (browser) {
-		return readSession(GROUP_BY_COLLECTION_KEY) === 'true';
+		return readStored(GROUP_BY_COLLECTION_KEY) === 'true';
 	}
 	return false;
 }
@@ -50,7 +52,7 @@ class ViewPreferencesStore {
 	setViewMode(mode: ViewMode) {
 		this.viewMode = mode;
 		if (browser) {
-			writeSession(VIEW_MODE_KEY, mode);
+			writeStored(VIEW_MODE_KEY, mode);
 		}
 	}
 
@@ -61,7 +63,7 @@ class ViewPreferencesStore {
 	setGroupByCollection(grouped: boolean) {
 		this.groupByCollection = grouped;
 		if (browser) {
-			writeSession(GROUP_BY_COLLECTION_KEY, String(grouped));
+			writeStored(GROUP_BY_COLLECTION_KEY, String(grouped));
 		}
 	}
 
