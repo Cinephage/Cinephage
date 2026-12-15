@@ -11,7 +11,8 @@
  *   npx tsx scripts/generate-api-docs.mts --out ../docs/static/openapi.json
  *
  * Exits non-zero when the number of endpoints with a summary drops below
- * scripts/api-coverage.json, so a new undocumented route is caught in the docs run.
+ * scripts/api-coverage.json, or when the number of undocumented endpoints grows,
+ * so a new undocumented route is caught in the docs run.
  */
 import ts from 'typescript';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
@@ -385,10 +386,14 @@ console.log(
 
 if (existsSync(COVERAGE)) {
 	const baseline = JSON.parse(readFileSync(COVERAGE, 'utf8'));
-	if (summaries < baseline.summaries) {
+	const undocumented = endpoints.length - summaries;
+	const baselineUndocumented = baseline.endpoints - baseline.summaries;
+	if (summaries < baseline.summaries || undocumented > baselineUndocumented) {
 		console.error(
-			`ERROR: endpoint summaries dropped from ${baseline.summaries} to ${summaries}. ` +
-				`Add a JSDoc summary to the new handler(s), or lower ${COVERAGE} deliberately.`
+			`ERROR: endpoint coverage regressed: ${summaries} summaries for ${endpoints.length} endpoints, ` +
+				`${undocumented} undocumented (baseline ${baseline.summaries} summaries for ${baseline.endpoints} ` +
+				`endpoints, ${baselineUndocumented} undocumented). Add a JSDoc summary to the new handler(s), ` +
+				`or update ${COVERAGE} deliberately.`
 		);
 		process.exit(1);
 	}
