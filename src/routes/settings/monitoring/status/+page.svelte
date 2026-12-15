@@ -1,9 +1,10 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { HardDrive, RefreshCw, Lightbulb, X } from '@lucide/svelte';
+	import { HardDrive, RefreshCw, Lightbulb, X, Database, ChevronRight } from '@lucide/svelte';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
 	import {
 		StorageDashboard,
+		RankedList,
 		InsightCard,
 		InsightDetailModal
 	} from '#lib/components/storage/index.js';
@@ -15,6 +16,7 @@
 	import { scanLibrary } from '#lib/api/library.js';
 	import { syncMediaServerStats } from '#lib/api/settings.js';
 	import { formatBytes } from '#lib/utils/format.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import {
 		getHistoryRetention,
 		saveHistoryRetention,
@@ -191,8 +193,8 @@
 		rootFolderBreakdown={data.storage.rootFolderBreakdown}
 		insights={data.insights}
 		mediaServerStats={data.mediaServerStats}
-		topItems={data.topItems}
-		largestItems={data.largestItems}
+		topMovies={data.topMovies}
+		topShows={data.topShows}
 		{scanError}
 		{scanSuccess}
 		serverStatuses={data.serverStatuses}
@@ -314,6 +316,24 @@
 				</div>
 			{/if}
 		</div>
+	</div>
+
+	<!-- Largest Files -->
+	{#if data.largestItems.length > 0}
+		<RankedList
+			title="Largest Files"
+			icon={Database}
+			iconClass="text-secondary"
+			items={data.largestItems}
+			detail={(item) => `${item.videoCodec?.toUpperCase() ?? '?'} \u00B7 ${item.resolution ?? '?'}`}
+			aside={(item) => formatBytes(item.fileSize ?? 0)}
+		/>
+	{/if}
+	<div class="flex justify-end">
+		<a href={resolvePath('/settings/monitoring/status/media')} class="btn gap-1 btn-ghost btn-sm">
+			Browse all media
+			<ChevronRight class="h-3.5 w-3.5" />
+		</a>
 	</div>
 </SettingsPage>
 
