@@ -578,6 +578,26 @@ describe('hooks chain - viewer API gate', () => {
 		expect(response.status).not.toBe(401);
 	});
 
+	it('lets a viewer load music cover art, read-only', async () => {
+		const read = harness.makeEvent('GET', '/api/music/cover/release-group/abc/250', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(read.event)).status).toBe(200);
+
+		// The cover cache is a read surface only: writes stay admin-only.
+		for (const method of ['POST', 'DELETE'] as const) {
+			const { event } = harness.makeEvent(method, '/api/music/cover/release-group/abc/250', {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, method).toBe(403);
+		}
+	});
+
 	it('lets a viewer set their own language', async () => {
 		const { event } = harness.makeEvent('POST', '/api/user/language', {
 			headers: {
@@ -596,6 +616,17 @@ describe('hooks chain - viewer API gate', () => {
 			headers: { cookie: harness.cookieHeader(viewerCookies) }
 		});
 		expect((await harness.callHandle(read.event)).status).toBe(200);
+
+		// Emby sign-in linking is self-scoped too (POST only).
+		const embyLink = harness.makeEvent('POST', '/api/user/media-server/emby-link', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({ username: 'viewer', password: 'x' })
+		});
+		expect((await harness.callHandle(embyLink.event)).status).toBe(200);
 
 		// But the admin per-user endpoint stays admin-only.
 		const adminRoute = harness.makeEvent('GET', '/api/settings/users/someone/media-server-link', {
