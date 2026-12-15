@@ -36,6 +36,15 @@ type Param = {
 };
 type Status = { code: number; description: string };
 
+type JsonSchema = Record<string, unknown> & {
+	properties?: Record<string, JsonSchema>;
+	required?: string[];
+	$defs?: Record<string, JsonSchema>;
+	definitions?: Record<string, JsonSchema>;
+	items?: JsonSchema;
+	$ref?: string;
+};
+
 type Endpoint = {
 	path: string;
 	method: (typeof METHODS)[number];
@@ -129,20 +138,20 @@ function statusesIn(body: string): Status[] {
 		.map((code) => ({ code, description: STATUS_TEXT[code] ?? '' }));
 }
 
-function jsonSchemaOf(candidate: unknown): Record<string, unknown> | undefined {
+function jsonSchemaOf(candidate: unknown): JsonSchema | undefined {
 	if (!candidate || typeof candidate !== 'object' || !('safeParse' in candidate)) return undefined;
 	try {
 		return z.toJSONSchema(candidate as z.ZodType, {
 			io: 'input',
 			target: 'draft-2020-12',
 			unrepresentable: 'any'
-		}) as Record<string, unknown>;
+		}) as JsonSchema;
 	} catch {
 		return undefined;
 	}
 }
 
-function schemaByName(name: string): unknown {
+function schemaByName(name: string): JsonSchema | undefined {
 	return jsonSchemaOf((schemaModule as Record<string, unknown>)[name]);
 }
 
@@ -177,11 +186,10 @@ function inferQuerySchema(body: string, name: string, isArray: boolean): Record<
 function paramsFromQuerySchema(body: string): Param[] | undefined {
 	const name = body.match(/\b([A-Za-z0-9_]*QuerySchema)\b/)?.[1];
 	if (!name) return undefined;
-	const schema = schemaByName(name) as any;
+	const schema = schemaByName(name);
 	if (!schema?.properties) return undefined;
 	const required: string[] = schema.required ?? [];
-	return Object.entries(schema.properties).map(([prop, raw]) => {
-		const v = raw as any;
+	return Object.entries(schema.properties).map(([prop, v]) => {
 		const out: Record<string, unknown> = {};
 		if (v.type) out.type = v.type;
 		if (v.enum) out.enum = v.enum;
@@ -284,16 +292,18 @@ function collect(): Endpoint[] {
 }
 
 /** Inline $defs so viewers never see dangling references. */
-function resolveRefs(schema: any, root: any): any {
+function resolveRefs(schema: unknown, root: unknown): unknown {
 	if (!schema || typeof schema !== 'object') return schema;
-	if (typeof schema.$ref === 'string') {
-		const name = schema.$ref.split('/').pop()!;
-		const target = root?.$defs?.[name] ?? root?.definitions?.[name];
+	if (Array.isArray(schema)) return schema.map((s) => resolveRefs(s, root));
+	const obj = schema as JsonSchema;
+	if (typeof obj.$ref === 'string') {
+		const name = obj.$ref.split('/').pop()!;
+		const rootObj = (root && typeof root === 'object' ? root : {}) as JsonSchema;
+		const target = rootObj.$defs?.[name] ?? rootObj.definitions?.[name];
 		return target ? resolveRefs(target, root) : { type: 'object' };
 	}
-	if (Array.isArray(schema)) return schema.map((s) => resolveRefs(s, root));
-	const out: any = {};
-	for (const [k, v] of Object.entries(schema)) {
+	const out: JsonSchema = {};
+	for (const [k, v] of Object.entries(obj)) {
 		if (k === '$defs' || k === 'definitions') continue;
 		out[k] = resolveRefs(v, root);
 	}
@@ -305,12 +315,12 @@ const overlay: Record<string, Record<string, unknown>> = existsSync(OVERLAY)
 	? JSON.parse(readFileSync(OVERLAY, 'utf8'))
 	: {};
 
-const paths: Record<string, any> = {};
+const paths: Record<string, Record<string, Record<string, unknown>>> = {};
 const byTag = new Map<string, number>();
 for (const e of endpoints) {
 	byTag.set(e.tag, (byTag.get(e.tag) ?? 0) + 1);
 	const body = resolveRefs(e.bodySchema, e.bodySchema);
-	const responses: Record<string, any> = {};
+	const responses: Record<string, Record<string, unknown>> = {};
 	for (const s of e.statuses)
 		responses[String(s.code)] = { description: s.description || 'Response' };
 	const extra = overlay[`${e.method} ${e.path}`] ?? {};
@@ -320,7 +330,7 @@ for (const e of endpoints) {
 			content: { 'application/json': { schema } }
 		};
 	}
-	const op: any = {
+	const op: Record<string, unknown> = {
 		tags: [e.tag],
 		summary: e.summary || `${e.method} ${e.path}`,
 		description: e.description || undefined,
@@ -336,7 +346,8 @@ for (const e of endpoints) {
 		'x-cinephage-admin': e.admin,
 		'x-cinephage-arr-compat': e.arrCompat
 	};
-	if (body && (body as any).properties) {
+	const bodyObj = body && typeof body === 'object' ? (body as JsonSchema) : undefined;
+	if (bodyObj?.properties) {
 		op.requestBody = { required: true, content: { 'application/json': { schema: body } } };
 	}
 	paths[e.path] ??= {};
