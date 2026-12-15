@@ -57,6 +57,8 @@ export type RequestErrorCode =
 	| 'tv_quota'
 	| 'music_quota'
 	| 'invalid_scope'
+	| 'invalid_profile'
+	| 'profile_not_allowed'
 	| 'not_found'
 	| 'invalid_status'
 	| 'reason_required'

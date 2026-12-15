@@ -37,6 +37,10 @@ export interface MediaRequest {
 	status: RequestStatus;
 	seasons: number[] | null;
 	episodes: RequestEpisodeEntry[] | null;
+	/** Quality profile the requester picked; null = library/default profile. */
+	scoringProfileId: string | null;
+	/** Name of that profile (list endpoint only); null when unset or deleted. */
+	scoringProfileName?: string | null;
 	requestedBy: string;
 	decidedBy: string | null;
 	autoApproved: boolean;
@@ -74,6 +78,17 @@ export interface RequestCountResponse {
 	quota: { movie: QuotaStatus; tv: QuotaStatus; music: QuotaStatus };
 	autoApprove?: { movie: boolean; series: boolean; music: boolean };
 	tvQuotaUnit?: 'episodes' | 'seasons';
+	/** Quality profiles the caller may pick for a movie/series request. */
+	selectableProfiles?: SelectableScoringProfile[];
+}
+
+export interface SelectableScoringProfile {
+	id: string;
+	name: string;
+	description: string | null;
+	minResolution: string | null;
+	maxResolution: string | null;
+	isDefault: boolean;
 }
 
 export type CreateRequestInput =
@@ -82,6 +97,7 @@ export type CreateRequestInput =
 			tmdbId: number;
 			seasons?: number[];
 			episodes?: RequestEpisodeEntry[];
+			scoringProfileId?: string;
 	  }
 	| { mediaType: 'music'; mbid: string };
 
@@ -252,6 +268,8 @@ export interface RequestSettings {
 	tvQuotaUnit: 'episodes' | 'seasons';
 	pendingTtlDays: number;
 	reRequestCooldownDays: number;
+	/** Quality profiles non-admins may pick; empty = no choice offered. */
+	selectableScoringProfileIds: string[];
 }
 
 export async function getRequestSettings(): Promise<{ settings: RequestSettings }> {

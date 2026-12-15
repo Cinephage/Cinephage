@@ -4693,6 +4693,10 @@ export const requests = sqliteTable(
 		declineReason: text('decline_reason'),
 		failureReason: text('failure_reason'),
 		ignoreQuota: integer('ignore_quota', { mode: 'boolean' }).notNull().default(false),
+		// Quality profile picked by the requester (from the admin-approved list).
+		// Null = library profile, then the default one. No FK: a deleted profile
+		// degrades to that fallback at approval time.
+		scoringProfileId: text('scoring_profile_id'),
 		expiresAt: text('expires_at'),
 		decidedAt: text('decided_at'),
 		fulfilledAt: text('fulfilled_at'),

@@ -3,6 +3,8 @@
  *
  * GET /api/requests/count - viewers: own per-status counts + own quota;
  *                           admins: global counts + pending for the badge.
+ *                           Also carries the quality profiles the caller may
+ *                           pick in the request modal (empty = no choice).
  */
 
 import type { RequestHandler } from './$types.js';
@@ -54,12 +56,17 @@ export const GET: RequestHandler = async (event) => {
 	};
 
 	const globalSettings = await getRequestSettingsService().getRequestSettings();
+	const selectableProfiles = await getRequestService().getSelectableProfiles(
+		requester,
+		globalSettings
+	);
 
 	return Response.json({
 		success: true,
 		counts,
 		quota,
 		autoApprove,
-		tvQuotaUnit: globalSettings.tvQuotaUnit
+		tvQuotaUnit: globalSettings.tvQuotaUnit,
+		selectableProfiles
 	});
 };

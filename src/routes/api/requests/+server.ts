@@ -13,7 +13,7 @@
 
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
-import { user } from '#lib/server/db/schema.js';
+import { scoringProfiles, user } from '#lib/server/db/schema.js';
 import { inArray } from 'drizzle-orm';
 import { parseBody } from '#lib/server/api/validate.js';
 import { getRequestService } from '#lib/server/requests/RequestService.js';
@@ -77,9 +77,24 @@ export const GET: RequestHandler = async (event) => {
 		}
 	}
 
+	// Name the picked quality profile so approvers see it before deciding.
+	const profileIds = [
+		...new Set(results.map((r) => r.scoringProfileId).filter((v): v is string => !!v))
+	];
+	const profilesById = new Map<string, string>();
+	if (profileIds.length > 0) {
+		const rows = await db
+			.select({ id: scoringProfiles.id, name: scoringProfiles.name })
+			.from(scoringProfiles)
+			.where(inArray(scoringProfiles.id, profileIds));
+		for (const row of rows) {
+			profilesById.set(row.id, row.name);
+		}
+	}
+
 	return Response.json({
 		success: true,
-		requests: results.map((r) => toRequestDto(r, usersById))
+		requests: results.map((r) => toRequestDto(r, usersById, profilesById))
 	});
 };
 
