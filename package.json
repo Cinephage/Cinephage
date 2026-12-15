@@ -42,7 +42,7 @@
 		"@semantic-release/exec": "^8.0.0",
 		"@semantic-release/github": "^13.0.0",
 		"@sveltejs/adapter-node": "^6.0.4",
-		"@sveltejs/kit": "^3.3.1",
+		"@sveltejs/kit": "^3.5.3",
 		"@sveltejs/load-config": "^0.2.3",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@tailwindcss/vite": "^4.3.5",
@@ -66,7 +66,7 @@
 		"prettier-plugin-svelte": "^4.1.1",
 		"prettier-plugin-tailwindcss": "^0.8.1",
 		"semantic-release": "^26.0.0",
-		"svelte": "^5.58.0",
+		"svelte": "^5.61.0",
 		"svelte-check": "4.8.0",
 		"tailwindcss": "^4.3.5",
 		"tsx": "^4.23.15",
@@ -76,7 +76,7 @@
 		"vitest": "^5.1.1"
 	},
 	"overrides": {
-		"devalue": "^5.9.4",
+		"devalue": "^6.0.4",
 		"undici": "^8.12.4",
 		"npm": "$npm",
 		"brace-expansion": "5.1.4"
