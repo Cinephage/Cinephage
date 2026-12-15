@@ -344,7 +344,9 @@ result and timestamp (one line per media server). -->
 				<span>Everything looks healthy</span>
 			</div>
 		{:else}
-			<div class="grid gap-3 sm:grid-cols-3">
+			<!-- auto-fit: one or two insights share the row instead of each
+			taking a third of it. -->
+			<div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
 				{#each priorityInsights as insight, i (insight.id)}
 					<button
 						type="button"
