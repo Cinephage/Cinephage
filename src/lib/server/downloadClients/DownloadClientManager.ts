@@ -1022,7 +1022,11 @@ export class DownloadClientManager {
 			const previousFailures = row?.consecutiveFailures ?? 0;
 			const lastFailureTime = row?.lastFailure ? new Date(row.lastFailure).getTime() : 0;
 			const nowTime = Date.now();
+			// The time gate debounces repeated reports of one ongoing outage. After a
+			// success resets the count, the next failure is a new outage and must count
+			// even if it lands inside the window of the previous failure.
 			const shouldIncrementConsecutive =
+				previousFailures === 0 ||
 				!lastFailureTime ||
 				nowTime - lastFailureTime >= DOWNLOAD_CLIENT_FAILURE_INCREMENT_INTERVAL_MS;
 			const consecutiveFailures = shouldIncrementConsecutive

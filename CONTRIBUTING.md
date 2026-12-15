@@ -165,11 +165,11 @@ Use conventional commits on work merged through `dev` so semantic-release can co
 
 For more detailed development guides:
 
-- [Architecture Overview](https://docs.cinephage.net/development/architecture)
-- [Svelte 5 Patterns](https://docs.cinephage.net/development/svelte-patterns)
-- [Project Structure](https://docs.cinephage.net/development/project-structure)
-- [Commit Message Guidelines](https://docs.cinephage.net/development/commits)
-- [Adding New Indexers](https://docs.cinephage.net/development/indexers)
+- [Architecture Overview](https://docs.cinephage.net/explanation/architecture)
+- [Database schema](https://docs.cinephage.net/reference/database/schema-overview)
+- [Adding New Indexers](https://docs.cinephage.net/integrations/indexers)
+- [Indexer definitions](https://docs.cinephage.net/reference/yaml/indexer-definitions)
+- [API reference](https://docs.cinephage.net/api)
 
 ## Reporting Issues
 

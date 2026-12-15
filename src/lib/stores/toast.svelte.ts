@@ -38,6 +38,38 @@ interface ToastState {
 function createToastStore() {
 	const state = $state<ToastState>({ toasts: [] });
 
+	// Auto-dismiss timers, kept outside reactive state. `remaining` is what is
+	// left of the duration while the toast is paused (hovered or focused).
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping only, never rendered
+	const timers = new Map<
+		string,
+		{ handle: ReturnType<typeof setTimeout> | null; startedAt: number; remaining: number }
+	>();
+
+	function startTimer(id: string, ms: number) {
+		timers.set(id, {
+			handle: setTimeout(() => dismiss(id), ms),
+			startedAt: Date.now(),
+			remaining: ms
+		});
+	}
+
+	/** Stop the auto-dismiss countdown, e.g. while the pointer is over the toast. */
+	function pause(id: string) {
+		const timer = timers.get(id);
+		if (!timer || timer.handle === null) return;
+		clearTimeout(timer.handle);
+		timer.handle = null;
+		timer.remaining = Math.max(0, timer.remaining - (Date.now() - timer.startedAt));
+	}
+
+	/** Resume a paused countdown, leaving at least a short moment to react. */
+	function resume(id: string) {
+		const timer = timers.get(id);
+		if (!timer || timer.handle !== null) return;
+		startTimer(id, Math.max(timer.remaining, 1500));
+	}
+
 	function add(toast: Omit<Toast, 'id'>): string {
 		// Toasts only work in the browser
 		if (!browser) {
@@ -52,19 +84,24 @@ function createToastStore() {
 		// Auto-dismiss after duration (default 5 seconds)
 		const duration = toast.duration ?? 5000;
 		if (duration > 0) {
-			setTimeout(() => {
-				dismiss(id);
-			}, duration);
+			startTimer(id, duration);
 		}
 
 		return id;
 	}
 
 	function dismiss(id: string) {
+		const timer = timers.get(id);
+		if (timer?.handle) clearTimeout(timer.handle);
+		timers.delete(id);
 		state.toasts = state.toasts.filter((t) => t.id !== id);
 	}
 
 	function clear() {
+		for (const timer of timers.values()) {
+			if (timer.handle) clearTimeout(timer.handle);
+		}
+		timers.clear();
 		state.toasts = [];
 	}
 
@@ -91,6 +128,8 @@ function createToastStore() {
 		},
 		add,
 		dismiss,
+		pause,
+		resume,
 		clear,
 		success,
 		error,

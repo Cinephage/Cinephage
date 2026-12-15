@@ -32,6 +32,10 @@
 			class="alert w-full shadow-lg sm:max-w-sm {alertClasses[toast.type]}"
 			role="alert"
 			transition:fly={{ x: 100, duration: 300 }}
+			onmouseenter={() => toasts.pause(toast.id)}
+			onmouseleave={() => toasts.resume(toast.id)}
+			onfocusin={() => toasts.pause(toast.id)}
+			onfocusout={() => toasts.resume(toast.id)}
 		>
 			<Icon class="h-5 w-5 shrink-0" />
 			<div class="flex-1">
