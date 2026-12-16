@@ -1,7 +1,7 @@
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { series } from '#lib/server/db/schema.js';
-import { timezoneForCountry, tvdbClient } from '#lib/server/availability/providers/tvdb.js';
+import { timezoneForCountry, tvdbClient } from '#lib/server/providers/tvdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';

@@ -124,6 +124,7 @@ export const SECRET_FIELD_SPECS: SecretFieldSpec[] = [
 			'tmdb_api_key',
 			'tvdb_api_key',
 			'tvdb_api_pin',
+			'omdb_api_key',
 			'jackett_connection',
 			'prowlarr_connection',
 			'mail_server'

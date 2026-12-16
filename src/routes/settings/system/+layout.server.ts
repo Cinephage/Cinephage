@@ -38,6 +38,11 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 			where: eq(settings.key, 'tvdb_api_key')
 		});
 
+		// OMDb is how the 'imdb' episode ordering reads IMDb's numbering.
+		const omdbApiKeySetting = await db.query.settings.findFirst({
+			where: eq(settings.key, 'omdb_api_key')
+		});
+
 		const metadataConfig = await getMetadataProviderConfig();
 		const mailServer = await getMailServerPublic();
 		// Reset links need a configured address; the mail section says when it is missing.
@@ -60,6 +65,9 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 			},
 			tvdb: {
 				hasApiKey: Boolean(tvdbApiKeySetting?.value)
+			},
+			omdb: {
+				hasApiKey: Boolean(omdbApiKeySetting?.value)
 			}
 		};
 	} catch (err) {
@@ -77,6 +85,7 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 				animeEnrichmentEnabled: true
 			},
 			tvdb: { hasApiKey: false },
+			omdb: { hasApiKey: false },
 			error: 'Failed to load system settings'
 		};
 	}

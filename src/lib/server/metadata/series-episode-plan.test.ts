@@ -23,7 +23,15 @@ const tmdbMock = vi.hoisted(() => ({
 }));
 vi.mock('#lib/server/tmdb.js', () => ({ tmdb: tmdbMock }));
 
-const { buildDefaultOrderingPlan, persistEpisodePlan, resolveEpisodeGroupPlan } =
+const externalOrderingMock = vi.hoisted(() => ({
+	resolveExternalOrderingPlan: vi.fn()
+}));
+vi.mock('#lib/server/metadata/ordering/external-ordering.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/server/metadata/ordering/external-ordering.js')>()),
+	...externalOrderingMock
+}));
+
+const { buildDefaultOrderingPlan, persistEpisodePlan, resolveEpisodeOrderingPlan } =
 	await import('./series-episode-plan.js');
 
 function makeSummary(overrides: Partial<EpisodeGroupSummary> = {}): EpisodeGroupSummary {
@@ -105,7 +113,7 @@ afterAll(() => {
 	destroyTestDb(testDb);
 });
 
-describe('resolveEpisodeGroupPlan', () => {
+describe('resolveEpisodeOrderingPlan', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});
@@ -113,14 +121,14 @@ describe('resolveEpisodeGroupPlan', () => {
 	it('keeps the current rows when the stored group cannot be fetched (stored-only)', async () => {
 		tmdbMock.getEpisodeGroup.mockRejectedValue(new Error('TMDB 404'));
 
-		const result = await resolveEpisodeGroupPlan({
+		const result = await resolveEpisodeOrderingPlan({
 			seriesId: 's1',
 			tmdbId: 1,
-			storedEpisodeGroupId: 'g1',
+			stored: { source: 'tmdb_group', groupId: 'g1' },
 			selection: 'stored-only'
 		});
 
-		expect(result).toEqual({ kind: 'group-unavailable' });
+		expect(result).toEqual({ kind: 'ordering-unavailable' });
 		// No silent re-selection: the listing endpoint must never be consulted.
 		expect(tmdbMock.getEpisodeGroups).not.toHaveBeenCalled();
 	});
@@ -130,10 +138,10 @@ describe('resolveEpisodeGroupPlan', () => {
 			makeGroup({ groups: [{ name: 'Empty shell', locked: true, episodes: [] }] })
 		);
 
-		const result = await resolveEpisodeGroupPlan({
+		const result = await resolveEpisodeOrderingPlan({
 			seriesId: 's1',
 			tmdbId: 1,
-			storedEpisodeGroupId: 'g1',
+			stored: { source: 'tmdb_group', groupId: 'g1' },
 			selection: 'stored-only'
 		});
 
@@ -141,10 +149,10 @@ describe('resolveEpisodeGroupPlan', () => {
 	});
 
 	it('stays on default ordering for a default-ordering series (stored-only)', async () => {
-		const result = await resolveEpisodeGroupPlan({
+		const result = await resolveEpisodeOrderingPlan({
 			seriesId: 's1',
 			tmdbId: 1,
-			storedEpisodeGroupId: null,
+			stored: { source: 'tmdb' },
 			selection: 'stored-only'
 		});
 
@@ -155,16 +163,16 @@ describe('resolveEpisodeGroupPlan', () => {
 	it('returns the stored plan when the group resolves with usable data', async () => {
 		tmdbMock.getEpisodeGroup.mockResolvedValue(makeGroup());
 
-		const result = await resolveEpisodeGroupPlan({
+		const result = await resolveEpisodeOrderingPlan({
 			seriesId: 's1',
 			tmdbId: 1,
-			storedEpisodeGroupId: 'g1',
+			stored: { source: 'tmdb_group', groupId: 'g1' },
 			selection: 'stored-only'
 		});
 
 		expect(result).toEqual({
-			kind: 'episode-group',
-			groupId: 'g1',
+			kind: 'alternate-ordering',
+			ordering: { source: 'tmdb_group', groupId: 'g1' },
 			plan: expect.objectContaining({
 				seasons: expect.any(Array),
 				episodes: expect.any(Array)
@@ -181,23 +189,26 @@ describe('resolveEpisodeGroupPlan', () => {
 		});
 		tmdbMock.getEpisodeGroup.mockResolvedValue(makeGroup({ id: 'full-t4' }));
 
-		const result = await resolveEpisodeGroupPlan({
+		const result = await resolveEpisodeOrderingPlan({
 			seriesId: 's1',
 			tmdbId: 1,
-			storedEpisodeGroupId: null,
+			stored: { source: 'tmdb' },
 			selection: 'auto'
 		});
 
-		expect(result).toMatchObject({ kind: 'episode-group', groupId: 'full-t4' });
+		expect(result).toMatchObject({
+			kind: 'alternate-ordering',
+			ordering: { source: 'tmdb_group', groupId: 'full-t4' }
+		});
 	});
 
 	it('falls back to default ordering when nothing suitable exists (add)', async () => {
 		tmdbMock.getEpisodeGroups.mockResolvedValue({ results: [] });
 
-		const result = await resolveEpisodeGroupPlan({
+		const result = await resolveEpisodeOrderingPlan({
 			seriesId: 's1',
 			tmdbId: 1,
-			storedEpisodeGroupId: null,
+			stored: { source: 'tmdb' },
 			selection: 'auto'
 		});
 
@@ -208,14 +219,146 @@ describe('resolveEpisodeGroupPlan', () => {
 		tmdbMock.getEpisodeGroup.mockRejectedValue(new Error('TMDB 404'));
 		tmdbMock.getEpisodeGroups.mockResolvedValue({ results: [] });
 
-		const result = await resolveEpisodeGroupPlan({
+		const result = await resolveEpisodeOrderingPlan({
 			seriesId: 's1',
 			tmdbId: 1,
-			storedEpisodeGroupId: 'dead-group',
+			stored: { source: 'tmdb_group', groupId: 'dead-group' },
 			selection: 'auto'
 		});
 
 		expect(result).toEqual({ kind: 'default-ordering', fallbackReason: 'no-suitable-group' });
+	});
+});
+
+describe('resolveEpisodeOrderingPlan with external orderings', () => {
+	const externalPlan = {
+		seasons: [{ seriesId: 's1', seasonNumber: 1, name: 'Season 1' }],
+		episodes: [{ seriesId: 's1', tmdbId: 1, seasonNumber: 1, episodeNumber: 1 }]
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it('rebuilds a stored TVmaze ordering without touching TMDB groups', async () => {
+		externalOrderingMock.resolveExternalOrderingPlan.mockResolvedValue({
+			ok: true,
+			plan: externalPlan
+		});
+
+		const result = await resolveEpisodeOrderingPlan({
+			seriesId: 's1',
+			tmdbId: 96677,
+			stored: { source: 'tvmaze' },
+			selection: 'stored-only',
+			language: 'fr-FR'
+		});
+
+		expect(result).toEqual({
+			kind: 'alternate-ordering',
+			ordering: { source: 'tvmaze' },
+			plan: externalPlan
+		});
+		expect(externalOrderingMock.resolveExternalOrderingPlan).toHaveBeenCalledWith(
+			expect.objectContaining({ tmdbId: 96677, source: 'tvmaze', language: 'fr-FR' })
+		);
+		expect(tmdbMock.getEpisodeGroup).not.toHaveBeenCalled();
+	});
+
+	it.each(['fetch-failed', 'ordering-mismatch'] as const)(
+		'keeps the current numbering on refresh when the stored ordering reports %s',
+		async (reason) => {
+			externalOrderingMock.resolveExternalOrderingPlan.mockResolvedValue({ ok: false, reason });
+
+			const result = await resolveEpisodeOrderingPlan({
+				seriesId: 's1',
+				tmdbId: 96677,
+				stored: { source: 'tvmaze' },
+				selection: 'stored-only'
+			});
+
+			expect(result).toEqual({ kind: 'ordering-unavailable' });
+		}
+	);
+
+	it('falls back to default ordering when the provider no longer knows the show', async () => {
+		externalOrderingMock.resolveExternalOrderingPlan.mockResolvedValue({
+			ok: false,
+			reason: 'external-not-found'
+		});
+
+		const result = await resolveEpisodeOrderingPlan({
+			seriesId: 's1',
+			tmdbId: 96677,
+			stored: { source: 'tvdb' },
+			selection: 'stored-only'
+		});
+
+		expect(result).toEqual({ kind: 'default-ordering', fallbackReason: 'external-not-found' });
+	});
+
+	it("applies the library's TVmaze default when a series is added", async () => {
+		externalOrderingMock.resolveExternalOrderingPlan.mockResolvedValue({
+			ok: true,
+			plan: externalPlan,
+			tvmazeId: 50701
+		});
+
+		const result = await resolveEpisodeOrderingPlan({
+			seriesId: 's1',
+			tmdbId: 96677,
+			stored: { source: 'tmdb' },
+			selection: 'auto',
+			preferredOrdering: 'tvmaze',
+			externalIds: { tvdbId: 375921, imdbId: 'tt2531336' }
+		});
+
+		expect(externalOrderingMock.resolveExternalOrderingPlan).toHaveBeenCalledWith(
+			expect.objectContaining({
+				source: 'tvmaze',
+				ids: { tvdbId: 375921, imdbId: 'tt2531336' }
+			})
+		);
+		expect(result).toMatchObject({
+			kind: 'alternate-ordering',
+			ordering: { source: 'tvmaze' },
+			tvmazeId: 50701
+		});
+		expect(tmdbMock.getEpisodeGroups).not.toHaveBeenCalled();
+	});
+
+	it('uses the TMDB auto-selection when the library default cannot serve the series', async () => {
+		externalOrderingMock.resolveExternalOrderingPlan.mockResolvedValue({
+			ok: false,
+			reason: 'ordering-mismatch'
+		});
+		tmdbMock.getEpisodeGroups.mockResolvedValue({ results: [] });
+
+		const result = await resolveEpisodeOrderingPlan({
+			seriesId: 's1',
+			tmdbId: 96677,
+			stored: { source: 'tmdb' },
+			selection: 'auto',
+			preferredOrdering: 'tvdb',
+			externalIds: { tvdbId: 375921 }
+		});
+
+		expect(result).toEqual({ kind: 'default-ordering', fallbackReason: 'no-suitable-group' });
+		expect(tmdbMock.getEpisodeGroups).toHaveBeenCalled();
+	});
+
+	it('never consults external providers for a TMDB-default library', async () => {
+		tmdbMock.getEpisodeGroups.mockResolvedValue({ results: [] });
+
+		await resolveEpisodeOrderingPlan({
+			seriesId: 's1',
+			tmdbId: 96677,
+			stored: { source: 'tmdb' },
+			selection: 'auto',
+			preferredOrdering: 'tmdb'
+		});
+
+		expect(externalOrderingMock.resolveExternalOrderingPlan).not.toHaveBeenCalled();
 	});
 });
 

@@ -146,6 +146,7 @@ export type LibraryBreakdownItem = {
 	detachedItemCount?: number;
 	defaultSearchOnAdd?: boolean;
 	defaultWantsSubtitles?: boolean;
+	defaultEpisodeOrdering?: 'tmdb' | 'tvmaze' | 'tvdb' | 'imdb';
 	unmatchedCount?: number;
 	needsScan?: boolean;
 	scanMode?: string | null;

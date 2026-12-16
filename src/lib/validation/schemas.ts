@@ -827,6 +827,12 @@ export const libraryCreateSchema = z.object({
 	isDefault: z.boolean().default(false),
 	defaultSearchOnAdd: z.boolean().default(true),
 	defaultWantsSubtitles: z.boolean().default(true),
+	/**
+	 * TV libraries: numbering for series added to the library. No schema
+	 * default on purpose - an update that omits it must leave it unchanged;
+	 * the service fills 'tmdb' on create.
+	 */
+	defaultEpisodeOrdering: z.enum(['tmdb', 'tvmaze', 'tvdb', 'imdb']).optional(),
 	qualityProfileId: z.string().nullable().optional(),
 	/** Library-wide default language profile; null/omitted = inherit the instance default */
 	languageProfileId: z.string().nullable().optional(),
@@ -1911,7 +1917,15 @@ export const seriesUpdateSchema = z
 				message: 'Folder path must be a relative name with no path traversal'
 			})
 			.optional(),
-		/** TMDB episode group ID for alternate season ordering (null = default TMDB ordering) */
+		/**
+		 * Numbering source. 'tmdb_group' needs episodeGroupId; the external
+		 * sources (tvmaze, tvdb, imdb) renumber TMDB's episodes.
+		 */
+		episodeOrdering: z.enum(['tmdb', 'tmdb_group', 'tvmaze', 'tvdb', 'imdb']).optional(),
+		/**
+		 * TMDB episode group ID for 'tmdb_group'. Sent alone (no
+		 * episodeOrdering), it selects that group, or TMDB order when null.
+		 */
 		episodeGroupId: z.string().nullable().optional(),
 		...metadataLanguageFields,
 		/** Display originalTitle instead of localized title in the UI */

@@ -442,6 +442,7 @@ function isKeyValueSecretEntry(tableName: TableName, row: Record<string, unknown
 			'tmdb_api_key',
 			'tvdb_api_key',
 			'tvdb_api_pin',
+			'omdb_api_key',
 			'jackett_connection',
 			'prowlarr_connection',
 			'mail_server'

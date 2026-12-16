@@ -10,13 +10,14 @@
  * on refresh silently renumbered the series and relabelled its files.
  *
  * Contract, enforced here in one place:
- *  1. Group data is untrusted. A fetched group whose plan is empty or
- *     contains duplicate (season, episode) keys is rejected in favour of
- *     default TMDB ordering - the plan is never written as-is.
+ *  1. Ordering data is untrusted. A TMDB episode group or external
+ *     numbering whose plan is empty or contains duplicate (season, episode)
+ *     keys is rejected in favour of default TMDB ordering - the plan is never
+ *     written as-is.
  *  2. Scheme stability. Refreshes pass `selection: 'stored-only'`: the
- *     stored scheme is never silently swapped. A stored group that cannot
- *     be fetched resolves to 'group-unavailable' so the caller can skip the
- *     rebuild (keeping the current numbering) instead of renumbering.
+ *     stored scheme is never silently swapped. A stored ordering that cannot
+ *     be used right now resolves to 'ordering-unavailable' so the caller can
+ *     skip the rebuild (keeping the current numbering) instead of renumbering.
  *  3. Writes are atomic. Wipe and insert share one transaction, so a
  *     failure can never strand a half-rebuilt series.
  */
@@ -31,6 +32,14 @@ import {
 	buildSeasonsAndEpisodesFromGroup,
 	findPlanConflicts
 } from '#lib/server/metadata/EpisodeGroupService.js';
+import { resolveExternalOrderingPlan } from '#lib/server/metadata/ordering/external-ordering.js';
+import {
+	describeOrdering,
+	isExternalOrderingSource,
+	type DefaultEpisodeOrdering,
+	type EpisodeOrdering,
+	type SeriesExternalIds
+} from '#lib/server/metadata/ordering/types.js';
 import type { EpisodeGroup, Season } from '#lib/types/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -45,70 +54,131 @@ export interface SeriesEpisodePlan {
 	episodes: (typeof episodes.$inferInsert)[];
 }
 
-/** Why an episode-group plan was rejected in favour of default ordering. */
-export type GroupFallbackReason = 'group-empty' | 'group-numbering-conflict' | 'no-suitable-group';
+/** Why an alternate-ordering plan was rejected in favour of default TMDB ordering. */
+export type GroupFallbackReason =
+	| 'group-empty'
+	| 'group-numbering-conflict'
+	| 'no-suitable-group'
+	/** The series cannot be found on the stored external source any more. */
+	| 'external-not-found';
+
+/** An ordering that needs a plan of its own (TMDB order is built by buildDefaultOrderingPlan). */
+export type AlternateEpisodeOrdering = Exclude<EpisodeOrdering, { source: 'tmdb' }>;
 
 export type EpisodePlanResolution =
-	| { kind: 'episode-group'; groupId: string; plan: SeriesEpisodePlan }
-	| { kind: 'default-ordering'; fallbackReason?: GroupFallbackReason }
-	/** Stored group unfetchable under 'stored-only': caller must keep the current rows. */
-	| { kind: 'group-unavailable' };
+	| {
+			kind: 'alternate-ordering';
+			ordering: AlternateEpisodeOrdering;
+			plan: SeriesEpisodePlan;
+			/** TVmaze id found by lookup while resolving; callers persist it. */
+			tvmazeId?: number;
+	  }
+	| { kind: 'default-ordering'; fallbackReason?: GroupFallbackReason; tvmazeId?: number }
+	/** Stored ordering unusable for now under 'stored-only': caller must keep the current rows. */
+	| { kind: 'ordering-unavailable'; tvmazeId?: number };
 
 export interface ResolveEpisodePlanOptions {
 	seriesId: string;
 	tmdbId: number;
-	/** Ordering persisted on the series row (null/undefined = default TMDB ordering). */
-	storedEpisodeGroupId: string | null | undefined;
+	/** Ordering persisted on the series row (see orderingFromColumns). */
+	stored: EpisodeOrdering;
 	/**
-	 * 'auto' may auto-select a group when nothing is stored (series add).
+	 * 'auto' may pick an ordering when the series has none yet (series add).
 	 * 'stored-only' never changes the scheme (refresh).
 	 */
 	selection: 'auto' | 'stored-only';
+	/**
+	 * Under 'auto', the owning library's default ordering. An external
+	 * ordering is tried first and, when it cannot serve the series, the usual
+	 * TMDB episode-group auto-selection applies.
+	 */
+	preferredOrdering?: DefaultEpisodeOrdering | null;
+	/** Ids external sources need to find the series. */
+	externalIds?: SeriesExternalIds;
+	/** TMDB language for the episode text of external-ordering plans. */
+	language?: string | null;
 }
+
+/** Why a specific ordering could not produce a plan. */
+export type OrderingPlanFailureReason =
+	| 'fetch-failed'
+	| GroupFallbackReason
+	/** External numbering does not line up with TMDB's episodes (see mapExternalOrdering). */
+	| 'ordering-mismatch';
 
 interface EvaluatedGroupPlan {
 	plan: SeriesEpisodePlan | null;
-	reason?: Exclude<GroupFallbackReason, 'no-suitable-group'>;
+	reason?: 'group-empty' | 'group-numbering-conflict';
 }
 
-function evaluateGroupPlan(seriesId: string, group: EpisodeGroup): EvaluatedGroupPlan {
-	const { seasonValues, episodeValues } = buildSeasonsAndEpisodesFromGroup(seriesId, group);
-	if (seasonValues.length === 0 || episodeValues.length === 0) {
+function evaluatePlan(
+	seriesId: string,
+	ordering: AlternateEpisodeOrdering,
+	plan: SeriesEpisodePlan
+): EvaluatedGroupPlan {
+	if (plan.seasons.length === 0 || plan.episodes.length === 0) {
 		return { plan: null, reason: 'group-empty' };
 	}
-	const conflicts = findPlanConflicts(episodeValues);
+	const conflicts = findPlanConflicts(plan.episodes);
 	if (conflicts.length > 0) {
 		logger.warn(
-			{ seriesId, groupId: group.id, conflicts },
-			'[SeriesEpisodePlan] Episode group carries duplicate season/episode keys; rejecting it'
+			{ seriesId, ordering: describeOrdering(ordering), conflicts },
+			'[SeriesEpisodePlan] Ordering carries duplicate season/episode keys; rejecting it'
 		);
 		return { plan: null, reason: 'group-numbering-conflict' };
 	}
-	return { plan: { seasons: seasonValues, episodes: episodeValues } };
+	return { plan };
 }
 
+function groupToPlan(seriesId: string, group: EpisodeGroup): SeriesEpisodePlan {
+	const { seasonValues, episodeValues } = buildSeasonsAndEpisodesFromGroup(seriesId, group);
+	return { seasons: seasonValues, episodes: episodeValues };
+}
+
+export type ValidatedOrderingPlanResult =
+	| { ok: true; ordering: AlternateEpisodeOrdering; plan: SeriesEpisodePlan; tvmazeId?: number }
+	| { ok: false; reason: OrderingPlanFailureReason; tvmazeId?: number };
+
 /**
- * Fetch one specific group and validate its plan - no fallbacks, no
+ * Fetch one specific ordering and validate its plan - no fallbacks, no
  * auto-selection. Used for explicit user choices (the edit modal) and as
- * the building block of {@link resolveEpisodeGroupPlan}.
+ * the building block of {@link resolveEpisodeOrderingPlan}.
  */
-export async function fetchValidatedGroupPlan(
+export async function fetchValidatedOrderingPlan(
 	seriesId: string,
-	groupId: string
-): Promise<
-	| { ok: true; groupId: string; plan: SeriesEpisodePlan }
-	| { ok: false; reason: 'fetch-failed' | GroupFallbackReason }
-> {
+	ordering: AlternateEpisodeOrdering,
+	context: { tmdbId: number; externalIds?: SeriesExternalIds; language?: string | null }
+): Promise<ValidatedOrderingPlanResult> {
+	if (ordering.source !== 'tmdb_group') {
+		const result = await resolveExternalOrderingPlan({
+			seriesId,
+			tmdbId: context.tmdbId,
+			source: ordering.source,
+			ids: context.externalIds ?? {},
+			language: context.language
+		});
+		if (!result.ok) return { ok: false, reason: result.reason, tvmazeId: result.tvmazeId };
+		const evaluated = evaluatePlan(seriesId, ordering, result.plan);
+		if (!evaluated.plan) {
+			return { ok: false, reason: evaluated.reason ?? 'group-empty', tvmazeId: result.tvmazeId };
+		}
+		return { ok: true, ordering, plan: evaluated.plan, tvmazeId: result.tvmazeId };
+	}
+
 	try {
-		const group = await tmdb.getEpisodeGroup(groupId);
-		const evaluated = evaluateGroupPlan(seriesId, group);
+		const group = await tmdb.getEpisodeGroup(ordering.groupId);
+		const evaluated = evaluatePlan(seriesId, ordering, groupToPlan(seriesId, group));
 		if (evaluated.plan) {
-			return { ok: true, groupId, plan: evaluated.plan };
+			return { ok: true, ordering, plan: evaluated.plan };
 		}
 		return { ok: false, reason: evaluated.reason ?? 'group-empty' };
 	} catch (err) {
 		logger.warn(
-			{ seriesId, groupId, err: err instanceof Error ? err.message : String(err) },
+			{
+				seriesId,
+				groupId: ordering.groupId,
+				err: err instanceof Error ? err.message : String(err)
+			},
 			'[SeriesEpisodePlan] Episode group could not be fetched from TMDB'
 		);
 		return { ok: false, reason: 'fetch-failed' };
@@ -116,38 +186,58 @@ export async function fetchValidatedGroupPlan(
 }
 
 /**
+ * Failures that say nothing about the stored ordering itself: the source
+ * was unreachable, or (for an external ordering) TMDB and the source are
+ * momentarily out of step - typically a new episode one side lists first.
+ * A refresh keeps the current numbering through these instead of
+ * renumbering the series to TMDB's default.
+ */
+function isTransientPlanFailure(
+	reason: OrderingPlanFailureReason
+): reason is 'fetch-failed' | 'ordering-mismatch' {
+	return reason === 'fetch-failed' || reason === 'ordering-mismatch';
+}
+
+/**
  * Decide the ordering scheme for a series and produce its plan. Network
  * only - nothing is written; hand the plan to {@link persistEpisodePlan}.
  */
-export async function resolveEpisodeGroupPlan(
+export async function resolveEpisodeOrderingPlan(
 	options: ResolveEpisodePlanOptions
 ): Promise<EpisodePlanResolution> {
-	const stored = options.storedEpisodeGroupId ?? null;
+	const stored = options.stored;
+	const context = {
+		tmdbId: options.tmdbId,
+		externalIds: options.externalIds,
+		language: options.language
+	};
+	let tvmazeId: number | undefined;
 
-	if (stored) {
-		const result = await fetchValidatedGroupPlan(options.seriesId, stored);
+	if (stored.source !== 'tmdb') {
+		const result = await fetchValidatedOrderingPlan(options.seriesId, stored, context);
+		tvmazeId = result.tvmazeId;
 		if (result.ok) {
-			return { kind: 'episode-group', groupId: result.groupId, plan: result.plan };
+			return { kind: 'alternate-ordering', ordering: stored, plan: result.plan, tvmazeId };
 		}
-		if (result.reason !== 'fetch-failed') {
+		if (!isTransientPlanFailure(result.reason)) {
 			logger.warn(
-				{ seriesId: options.seriesId, groupId: stored, reason: result.reason },
-				'[SeriesEpisodePlan] Stored episode group is unusable; falling back to default TMDB ordering'
+				{ seriesId: options.seriesId, ordering: describeOrdering(stored), reason: result.reason },
+				'[SeriesEpisodePlan] Stored ordering is unusable; falling back to default TMDB ordering'
 			);
-			return { kind: 'default-ordering', fallbackReason: result.reason };
+			return { kind: 'default-ordering', fallbackReason: result.reason, tvmazeId };
 		}
 		if (options.selection === 'stored-only') {
-			// A transient TMDB failure must not renumber the series and
-			// relabel its files. The caller keeps the current rows.
+			// A transient failure must not renumber the series and relabel
+			// its files. The caller keeps the current rows.
 			logger.warn(
-				{ seriesId: options.seriesId, groupId: stored },
-				'[SeriesEpisodePlan] Stored episode group could not be fetched; keeping current numbering'
+				{ seriesId: options.seriesId, ordering: describeOrdering(stored), reason: result.reason },
+				'[SeriesEpisodePlan] Stored ordering cannot be used right now; keeping current numbering'
 			);
-			return { kind: 'group-unavailable' };
+			return { kind: 'ordering-unavailable', tvmazeId };
 		}
 		logger.warn(
-			{ groupId: stored },
-			'[SeriesEpisodePlan] Stored episode group no longer available, re-selecting'
+			{ ordering: describeOrdering(stored) },
+			'[SeriesEpisodePlan] Stored ordering no longer available, re-selecting'
 		);
 	} else if (options.selection === 'stored-only') {
 		// Refreshing a default-ordering series stays default ordering - never
@@ -155,29 +245,49 @@ export async function resolveEpisodeGroupPlan(
 		return { kind: 'default-ordering' };
 	}
 
-	// Auto-selection (series add).
+	// Auto-selection (series add). The library's external default comes
+	// first; a source that cannot serve this series leaves the TMDB
+	// auto-selection below to decide, exactly as before the default existed.
+	const preferred = options.preferredOrdering;
+	if (isExternalOrderingSource(preferred)) {
+		const ordering: AlternateEpisodeOrdering = { source: preferred };
+		const result = await fetchValidatedOrderingPlan(options.seriesId, ordering, context);
+		tvmazeId = result.tvmazeId ?? tvmazeId;
+		if (result.ok) {
+			return { kind: 'alternate-ordering', ordering, plan: result.plan, tvmazeId };
+		}
+		logger.info(
+			{ seriesId: options.seriesId, source: preferred, reason: result.reason },
+			'[SeriesEpisodePlan] Library default ordering cannot serve this series; using TMDB selection'
+		);
+	}
+
 	try {
 		const groupsResponse = await tmdb.getEpisodeGroups(options.tmdbId);
 		const autoSelected = autoSelectEpisodeGroup(groupsResponse.results);
 		if (!autoSelected) {
-			return { kind: 'default-ordering', fallbackReason: 'no-suitable-group' };
+			return { kind: 'default-ordering', fallbackReason: 'no-suitable-group', tvmazeId };
 		}
-		const result = await fetchValidatedGroupPlan(options.seriesId, autoSelected.id);
+		const ordering: AlternateEpisodeOrdering = { source: 'tmdb_group', groupId: autoSelected.id };
+		const result = await fetchValidatedOrderingPlan(options.seriesId, ordering, context);
 		if (result.ok) {
-			return { kind: 'episode-group', groupId: result.groupId, plan: result.plan };
+			return { kind: 'alternate-ordering', ordering, plan: result.plan, tvmazeId };
 		}
-		const reason = result.reason === 'fetch-failed' ? 'no-suitable-group' : result.reason;
+		const reason: GroupFallbackReason =
+			result.reason === 'group-empty' || result.reason === 'group-numbering-conflict'
+				? result.reason
+				: 'no-suitable-group';
 		logger.warn(
 			{ seriesId: options.seriesId, groupId: autoSelected.id, reason },
 			'[SeriesEpisodePlan] Auto-selected episode group is unusable; using default TMDB ordering'
 		);
-		return { kind: 'default-ordering', fallbackReason: reason };
+		return { kind: 'default-ordering', fallbackReason: reason, tvmazeId };
 	} catch (err) {
 		logger.warn(
 			{ tmdbId: options.tmdbId, err: err instanceof Error ? err.message : String(err) },
 			'[SeriesEpisodePlan] Failed to fetch episode groups, using default TMDB ordering'
 		);
-		return { kind: 'default-ordering', fallbackReason: 'no-suitable-group' };
+		return { kind: 'default-ordering', fallbackReason: 'no-suitable-group', tvmazeId };
 	}
 }
 

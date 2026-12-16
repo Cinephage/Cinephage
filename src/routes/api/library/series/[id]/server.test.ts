@@ -35,6 +35,12 @@ vi.mock('#lib/server/subtitles/services/SubtitleImportService.js', () => ({
 	searchSubtitlesForMediaBatch: vi.fn().mockResolvedValue(undefined)
 }));
 
+const tvmazeMock = vi.hoisted(() => ({
+	lookupTvmazeShowId: vi.fn(),
+	getTvmazeEpisodes: vi.fn()
+}));
+vi.mock('#lib/server/providers/tvmaze.js', () => tvmazeMock);
+
 const { GET, PATCH, DELETE } = await import('./+server');
 const { eq } = await import('drizzle-orm');
 const { LanguageSettingsService } =
@@ -265,6 +271,53 @@ describe('PATCH /api/library/series/[id] - languageProfileId', () => {
 			.where(eq(series.id, seriesId))
 			.get();
 		expect(row?.languageProfileId).toBe(LANGUAGE_PROFILE_ID);
+	});
+});
+
+describe('PATCH /api/library/series/[id] - episodeOrdering', () => {
+	const orderingOf = () =>
+		testDb.db
+			.select({ episodeOrdering: series.episodeOrdering })
+			.from(series)
+			.where(eq(series.id, 'series-api-1'))
+			.get();
+
+	it('answers 502 with the reason when the source is unreachable, and changes nothing', async () => {
+		const seriesId = await seedSeries();
+		await testDb.db.update(series).set({ tvdbId: 375921 }).where(eq(series.id, seriesId)).run();
+		tvmazeMock.lookupTvmazeShowId.mockRejectedValueOnce(new Error('timeout'));
+
+		const { status, data } = await api.put(
+			PATCH,
+			{ episodeOrdering: 'tvmaze' },
+			{ params: { id: seriesId } }
+		);
+
+		expect(status).toBe(502);
+		expect(data).toEqual(
+			expect.objectContaining({
+				success: false,
+				error: expect.stringContaining('nothing was changed')
+			})
+		);
+		expect(await orderingOf()).toEqual({ episodeOrdering: 'tmdb' });
+	});
+
+	it('answers 422 when the source does not know the series', async () => {
+		const seriesId = await seedSeries();
+		tvmazeMock.lookupTvmazeShowId.mockResolvedValueOnce(null);
+
+		const { status, data } = await api.put(
+			PATCH,
+			{ episodeOrdering: 'tvmaze' },
+			{ params: { id: seriesId } }
+		);
+
+		expect(status).toBe(422);
+		expect(data).toEqual(
+			expect.objectContaining({ error: expect.stringContaining('does not know this series') })
+		);
+		expect(await orderingOf()).toEqual({ episodeOrdering: 'tmdb' });
 	});
 });
 

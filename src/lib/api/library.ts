@@ -499,6 +499,8 @@ export interface SeriesDetail {
 	episodeCount: number | null;
 	episodeFileCount: number | null;
 	wantsSubtitles: boolean | null;
+	/** 'tmdb' | 'tmdb_group' | 'tvmaze' | 'tvdb' | 'imdb' */
+	episodeOrdering?: string;
 	episodeGroupId: string | null;
 	metadataLanguageMode: string;
 	metadataLanguageValue: string | null;
@@ -554,8 +556,18 @@ export interface EpisodeGroupInfo {
 	selected: boolean;
 }
 
+/** An external numbering and whether it can serve the series. */
+export interface ExternalOrderingInfo {
+	source: 'tvmaze' | 'tvdb' | 'imdb';
+	name: string;
+	available: boolean;
+	unavailableReason?: 'not-configured' | 'no-match' | 'unreachable';
+}
+
 export interface SeriesEpisodeGroupsResponse {
 	episodeGroups: EpisodeGroupInfo[];
+	externalOrderings?: ExternalOrderingInfo[];
+	selectedOrdering: 'tmdb' | 'tmdb_group' | 'tvmaze' | 'tvdb' | 'imdb';
 	selectedGroupId: string | null;
 }
 

@@ -28,10 +28,13 @@
 		rootFolders?: LibraryRootFolderRef[];
 		defaultSearchOnAdd?: boolean | null;
 		defaultWantsSubtitles?: boolean | null;
+		defaultEpisodeOrdering?: EpisodeOrdering | null;
 		qualityProfileId?: string | null;
 		/** Library-wide subtitle language profile; null = inherit instance default */
 		languageProfileId?: string | null;
 	};
+
+	type EpisodeOrdering = 'tmdb' | 'tvmaze' | 'tvdb' | 'imdb';
 
 	type RootFolderRef = {
 		id: string;
@@ -54,6 +57,8 @@
 		rootFolderIds: string[];
 		defaultSearchOnAdd: boolean;
 		defaultWantsSubtitles: boolean;
+		/** TV only; sent for every library and ignored outside TV. */
+		defaultEpisodeOrdering: EpisodeOrdering;
 		qualityProfileId: string | null;
 		/** '' = inherit the instance default; persisted as null */
 		languageProfileId: string;
@@ -76,6 +81,7 @@
 		rootFolderIds: [],
 		defaultSearchOnAdd: true,
 		defaultWantsSubtitles: false,
+		defaultEpisodeOrdering: 'tmdb',
 		qualityProfileId: null,
 		languageProfileId: ''
 	});
@@ -170,6 +176,7 @@
 				rootFolderIds: [],
 				defaultSearchOnAdd: true,
 				defaultWantsSubtitles: false,
+				defaultEpisodeOrdering: 'tmdb',
 				qualityProfileId: null,
 				languageProfileId: ''
 			};
@@ -185,6 +192,7 @@
 					rootFolderIds: library.rootFolders?.map((f) => f.id) ?? [],
 					defaultSearchOnAdd: library.defaultSearchOnAdd ?? true,
 					defaultWantsSubtitles: library.defaultWantsSubtitles ?? false,
+					defaultEpisodeOrdering: library.defaultEpisodeOrdering ?? 'tmdb',
 					qualityProfileId: library.qualityProfileId ?? null,
 					languageProfileId: profileId
 				};
@@ -368,6 +376,28 @@
 							<option value={profile.id}>{profile.name}</option>
 						{/each}
 					</select>
+				</div>
+			{/if}
+
+			{#if libraryForm.mediaType === 'tv'}
+				<div class="form-control">
+					<label class="label py-1" for="status-library-episode-ordering">
+						<span class="label-text">{m.settings_general_episodeOrdering()}</span>
+					</label>
+					<select
+						id="status-library-episode-ordering"
+						class="select-bordered select select-sm"
+						bind:value={libraryForm.defaultEpisodeOrdering}
+						aria-describedby="status-library-episode-ordering-hint"
+					>
+						<option value="tmdb">{m.settings_general_episodeOrderingTmdb()}</option>
+						<option value="tvmaze">{m.settings_general_episodeOrderingTvmaze()}</option>
+						<option value="tvdb">{m.settings_general_episodeOrderingTvdb()}</option>
+						<option value="imdb">{m.settings_general_episodeOrderingImdb()}</option>
+					</select>
+					<p id="status-library-episode-ordering-hint" class="mt-1 text-xs text-base-content/60">
+						{m.settings_general_episodeOrderingHint()}
+					</p>
 				</div>
 			{/if}
 

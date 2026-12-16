@@ -13,6 +13,10 @@ import {
 import { NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { isBuiltInProfile } from '#lib/server/scoring/index.js';
 import type { KindId } from '#lib/media-kinds/registry.js';
+import {
+	DEFAULT_EPISODE_ORDERINGS,
+	type DefaultEpisodeOrdering
+} from '#lib/server/metadata/ordering/types.js';
 
 export type LibraryMediaType = KindId;
 export type LibraryMediaSubType = 'standard' | 'anime';
@@ -39,6 +43,8 @@ export interface LibraryEntity {
 	defaultRootFolderPath: string | null;
 	defaultSearchOnAdd: boolean;
 	defaultWantsSubtitles: boolean;
+	/** TV only: numbering given to series added to this library. */
+	defaultEpisodeOrdering: DefaultEpisodeOrdering;
 	qualityProfileId: string | null;
 	/** Library-wide default language profile; null = inherit the instance default */
 	languageProfileId: string | null;
@@ -56,6 +62,7 @@ export interface CreateLibraryInput {
 	isDefault?: boolean;
 	defaultSearchOnAdd?: boolean;
 	defaultWantsSubtitles?: boolean;
+	defaultEpisodeOrdering?: DefaultEpisodeOrdering;
 	qualityProfileId?: string | null;
 	/** Library-wide default language profile; null = inherit the instance default */
 	languageProfileId?: string | null;
@@ -139,6 +146,12 @@ function normalizeMediaSubType(input?: string | null): LibraryMediaSubType {
 		return 'anime';
 	}
 	return 'standard';
+}
+
+function normalizeEpisodeOrdering(input?: string | null): DefaultEpisodeOrdering {
+	return DEFAULT_EPISODE_ORDERINGS.includes(input as DefaultEpisodeOrdering)
+		? (input as DefaultEpisodeOrdering)
+		: 'tmdb';
 }
 
 function slugify(value: string): string {
@@ -332,6 +345,7 @@ export class LibraryEntityService {
 				defaultRootFolderId: libraries.defaultRootFolderId,
 				defaultSearchOnAdd: libraries.defaultSearchOnAdd,
 				defaultWantsSubtitles: libraries.defaultWantsSubtitles,
+				defaultEpisodeOrdering: libraries.defaultEpisodeOrdering,
 				qualityProfileId: libraries.qualityProfileId,
 				languageProfileId: libraries.languageProfileId,
 				sortOrder: libraries.sortOrder,
@@ -405,6 +419,7 @@ export class LibraryEntityService {
 					null,
 				defaultSearchOnAdd: row.defaultSearchOnAdd ?? true,
 				defaultWantsSubtitles: row.defaultWantsSubtitles ?? true,
+				defaultEpisodeOrdering: normalizeEpisodeOrdering(row.defaultEpisodeOrdering),
 				qualityProfileId: row.qualityProfileId ?? null,
 				languageProfileId: row.languageProfileId ?? null,
 				sortOrder: row.sortOrder ?? 0,
@@ -845,6 +860,7 @@ export class LibraryEntityService {
 			defaultRootFolderId: null,
 			defaultSearchOnAdd: input.defaultSearchOnAdd ?? true,
 			defaultWantsSubtitles: input.defaultWantsSubtitles ?? true,
+			defaultEpisodeOrdering: normalizeEpisodeOrdering(input.defaultEpisodeOrdering),
 			qualityProfileId,
 			languageProfileId,
 			sortOrder: nextSortOrder,
@@ -923,6 +939,9 @@ export class LibraryEntityService {
 		}
 		if (updates.defaultWantsSubtitles !== undefined) {
 			updateData.defaultWantsSubtitles = updates.defaultWantsSubtitles;
+		}
+		if (updates.defaultEpisodeOrdering !== undefined) {
+			updateData.defaultEpisodeOrdering = normalizeEpisodeOrdering(updates.defaultEpisodeOrdering);
 		}
 		if (updates.qualityProfileId !== undefined) {
 			updateData.qualityProfileId = await this.resolveLibraryQualityProfileId(
