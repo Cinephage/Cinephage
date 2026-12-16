@@ -14,9 +14,10 @@ import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import {
 	extractResolution,
 	extractVideoCodec,
-	extractHdrFormat,
+	classifyHdr,
 	extractAudioCodec,
-	extractContainer
+	extractContainer,
+	heightToResolution
 } from '#lib/server/storage/reconciliation/matchers.js';
 
 export const load: LayoutServerLoad = async ({ parent }) => {
@@ -33,6 +34,13 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 	// play totals or quality breakdowns on this page.
 	const enabledFilter = and(serverFilter, sql`${mediaServerSyncedItems.itemType} <> 'track'`);
 	const musicEnabled = and(serverFilter, sql`${mediaServerSyncedItems.itemType} = 'track'`);
+	// Play totals and rankings count playable leaves only. Some servers report
+	// aggregate play counts on series/season containers too, so including them
+	// alongside their episodes double-counts every episode play.
+	const playableFilter = and(
+		serverFilter,
+		inArray(mediaServerSyncedItems.itemType, ['movie', 'episode'])
+	);
 
 	const playsResult =
 		enabledServerIds.length === 0
@@ -40,7 +48,7 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 			: await db
 					.select({ total: sql<number>`coalesce(sum(${mediaServerSyncedItems.playCount}), 0)` })
 					.from(mediaServerSyncedItems)
-					.where(enabledFilter);
+					.where(playableFilter);
 	const totalPlays = playsResult[0]?.total ?? 0;
 
 	const [musicPlayRows, musicTrackRows, musicArtistRows, musicAlbumRows, musicFormatRows] =
@@ -163,9 +171,10 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 
 	const resolutionBreakdown = tallyLocalFiles((q, m) => extractResolution(q, m));
 	const codecBreakdown = tallyLocalFiles((q, m) => extractVideoCodec(q, m));
-	// Non-HDR files report null from extractHdrFormat - bucket them as a
-	// single explicit "SDR" entry rather than dropping them from the chart.
-	const hdrBreakdown = tallyLocalFiles((q, m) => extractHdrFormat(q, m) ?? 'SDR');
+	// Probed files without HDR count as SDR; files with no probe data are
+	// left out rather than guessed SDR. Same classification as the Media
+	// Explorer HDR filter, so a chart segment and its filter agree.
+	const hdrBreakdown = tallyLocalFiles((q, m) => classifyHdr(q, m));
 	const audioCodecBreakdown = tallyLocalFiles((_q, m) => extractAudioCodec(m));
 	const containerBreakdown = tallyLocalFiles((_q, m) => extractContainer(m));
 
@@ -185,7 +194,7 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 			: await db
 					.select({ total: sql<number>`coalesce(sum(${mediaServerSyncedItems.fileSize}), 0)` })
 					.from(mediaServerSyncedItems)
-					.where(enabledFilter);
+					.where(playableFilter);
 	const totalFileSize = sizeResult[0]?.total ?? 0;
 
 	// Disabled servers are fully hidden from Storage Maintenance (not just
@@ -247,7 +256,7 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 		)
 		.all();
 
-	const topItems =
+	const topItemRows =
 		enabledServerIds.length === 0
 			? []
 			: db
@@ -255,15 +264,20 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 						title: mediaServerSyncedItems.title,
 						seriesName: mediaServerSyncedItems.seriesName,
 						playCount: mediaServerSyncedItems.playCount,
+						width: mediaServerSyncedItems.width,
 						height: mediaServerSyncedItems.height,
 						fileSize: mediaServerSyncedItems.fileSize,
 						itemType: mediaServerSyncedItems.itemType
 					})
 					.from(mediaServerSyncedItems)
-					.where(and(sql`${mediaServerSyncedItems.playCount} > 0`, enabledFilter))
+					.where(and(sql`${mediaServerSyncedItems.playCount} > 0`, playableFilter))
 					.orderBy(desc(mediaServerSyncedItems.playCount))
 					.limit(5)
 					.all();
+	const topItems = topItemRows.map(({ width, height, ...item }) => ({
+		...item,
+		resolution: heightToResolution(height, width)
+	}));
 
 	// Unlike Most Played (which only a media server can report), file size is
 	// Cinephage's own data - it has nothing to do with whether a media server
@@ -296,16 +310,17 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 		.orderBy(desc(episodeFiles.size))
 		.limit(5)
 		.all();
-	const toRawHeight = (mediaInfo: Parameters<typeof extractResolution>[1]): number | null => {
-		const height = (mediaInfo as { height?: number } | null | undefined)?.height;
-		return typeof height === 'number' ? height : null;
-	};
 	const largestItems = [
 		...topMovieFiles.map((f) => ({
 			title: f.title,
 			seriesName: null as string | null,
 			fileSize: f.fileSize,
-			height: toRawHeight(f.mediaInfo as Parameters<typeof extractResolution>[1]),
+			// The stored parsed resolution wins over raw probed height, which
+			// mislabels cropped widescreen encodes.
+			resolution: extractResolution(
+				f.quality as Parameters<typeof extractResolution>[0],
+				f.mediaInfo as Parameters<typeof extractResolution>[1]
+			),
 			videoCodec: extractVideoCodec(
 				f.quality as Parameters<typeof extractVideoCodec>[0],
 				f.mediaInfo as Parameters<typeof extractVideoCodec>[1]
@@ -316,7 +331,12 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 			title: f.seriesName,
 			seriesName: f.seriesName as string | null,
 			fileSize: f.fileSize,
-			height: toRawHeight(f.mediaInfo as Parameters<typeof extractResolution>[1]),
+			// The stored parsed resolution wins over raw probed height, which
+			// mislabels cropped widescreen encodes.
+			resolution: extractResolution(
+				f.quality as Parameters<typeof extractResolution>[0],
+				f.mediaInfo as Parameters<typeof extractResolution>[1]
+			),
 			videoCodec: extractVideoCodec(
 				f.quality as Parameters<typeof extractVideoCodec>[0],
 				f.mediaInfo as Parameters<typeof extractVideoCodec>[1]

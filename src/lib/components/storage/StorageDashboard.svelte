@@ -20,6 +20,7 @@
 	import {
 		formatBytes,
 		formatTimestamp,
+		getRootFolderTotalBytes,
 		getScanTone,
 		getServerTypeBadgeClass,
 		getSyncStatusColor
@@ -34,7 +35,8 @@
 		seriesName: string | null;
 		playCount?: number | null;
 		fileSize?: number | null;
-		height?: number | null;
+		/** Server-computed label (stored parsed resolution, else probed width x height). */
+		resolution?: string | null;
 		videoCodec?: string | null;
 		itemType: string;
 	};
@@ -93,13 +95,16 @@
 	}: Props = $props();
 
 	// --- Tile computations ---
-	const totalCapacity = $derived(
-		rootFolderBreakdown.reduce((sum, f) => sum + (f.totalSpaceBytes ?? 0), 0)
-	);
+	// Capacity counts each filesystem once (folders sharing a volume share
+	// it), and separates media Cinephage tracks from everything else on disk.
+	const totalCapacity = $derived(storage.capacity.totalBytes);
+	const filesystemUsedBytes = $derived(storage.capacity.usedBytes);
+	const otherUsedBytes = $derived(Math.max(0, filesystemUsedBytes - storage.totalUsedBytes));
 	const capacityPercent = $derived(
-		totalCapacity > 0 ? Math.round((storage.totalUsedBytes / totalCapacity) * 100) : 0
+		totalCapacity > 0 ? Math.round((filesystemUsedBytes / totalCapacity) * 100) : 0
 	);
 	const folderCount = $derived(rootFolderBreakdown.length);
+	const filesystemCount = $derived(storage.capacity.filesystemCount);
 
 	const criticalCount = $derived(insights.filter((i) => i.severity === 'critical').length);
 	const warningCount = $derived(insights.filter((i) => i.severity === 'warning').length);
@@ -140,6 +145,7 @@
 	const resolutionSegments = $derived(
 		mediaServerStats.resolutionBreakdown.map((r) => ({ label: r.label, value: r.count }))
 	);
+	const resolutionFileCount = $derived(resolutionSegments.reduce((sum, s) => sum + s.value, 0));
 	const codecSegments = $derived(
 		mediaServerStats.codecBreakdown.map((c) => ({ label: c.label, value: c.count }))
 	);
@@ -149,14 +155,6 @@
 	const audioSegments = $derived(
 		mediaServerStats.audioCodecBreakdown.map((a) => ({ label: a.label, value: a.count }))
 	);
-
-	function heightToRes(h: number | null | undefined): string {
-		if (!h) return '?';
-		if (h >= 2160) return '4K';
-		if (h >= 1080) return '1080p';
-		if (h >= 720) return '720p';
-		return 'SD';
-	}
 
 	function severityDot(sev: string): string {
 		return sev === 'critical' ? 'bg-error' : sev === 'warning' ? 'bg-warning' : 'bg-info';
@@ -250,7 +248,8 @@
 			{
 				title: 'Resolution',
 				segments: resolutionSegments,
-				totalLabel: `${mediaServerStats.uniqueItems} items`,
+				// Segments count movie and episode files, so the total does too.
+				totalLabel: `${resolutionFileCount} file${resolutionFileCount === 1 ? '' : 's'}`,
 				formatValues: false
 			},
 			{
@@ -333,16 +332,14 @@
 		label="Capacity"
 		value={formatBytes(storage.totalUsedBytes)}
 		context={totalCapacity > 0
-			? `${capacityPercent}% of ${formatBytes(totalCapacity)} \u00B7 ${folderCount} folder${folderCount === 1 ? '' : 's'}`
+			? `tracked \u00B7 ${capacityPercent}% of ${formatBytes(totalCapacity)} used \u00B7 ${filesystemCount} disk${filesystemCount === 1 ? '' : 's'}`
 			: `${folderCount} folder${folderCount === 1 ? '' : 's'}`}
 		href={`${baseUrl}/folders`}
-		miniSegments={rootFolderBreakdown.length > 0
+		miniSegments={totalCapacity > 0
 			? [
 					{ value: storage.totalUsedBytes, colorClass: 'bg-primary' },
-					{
-						value: Math.max(0, totalCapacity - storage.totalUsedBytes),
-						colorClass: 'bg-base-content/10'
-					}
+					{ value: otherUsedBytes, colorClass: 'bg-warning/60' },
+					{ value: storage.capacity.freeBytes, colorClass: 'bg-base-content/10' }
 				]
 			: undefined}
 	/>
@@ -588,7 +585,7 @@
 									{item.playCount} play{item.playCount === 1 ? '' : 's'}
 								</div>
 							</div>
-							<span class="badge shrink-0 badge-ghost badge-sm">{heightToRes(item.height)}</span>
+							<span class="badge shrink-0 badge-ghost badge-sm">{item.resolution ?? '?'}</span>
 						</div>
 					{/each}
 				</div>
@@ -676,7 +673,7 @@
 									{/if}
 								</div>
 								<div class="text-xs text-base-content/50">
-									{item.videoCodec?.toUpperCase() ?? '?'} &middot; {heightToRes(item.height)}
+									{item.videoCodec?.toUpperCase() ?? '?'} &middot; {item.resolution ?? '?'}
 								</div>
 							</div>
 							<span class="shrink-0 text-sm font-medium text-base-content"
@@ -703,39 +700,49 @@
 			<h3 class="text-sm font-semibold text-base-content/70">Disk Usage</h3>
 			<div class="card space-y-3 bg-base-200 p-3">
 				{#each rootFolderBreakdown as folder (folder.id)}
-					<!-- usedBytes is a real per-folder SUM(file sizes) (same source
-					RootFolderOverview.svelte uses) - totalSpaceBytes/freeSpaceBytes
-					are disk-level statfs() stats that were never wired up to refresh
-					after folder creation, so using them here as "used" showed stale,
-					identical-across-folders numbers. -->
-					{@const total = folder.usedBytes + (folder.freeSpaceBytes ?? 0)}
+					<!-- usedBytes is the tracked media attributed to this folder (by
+					each item's own root folder). The bar's denominator is the
+					filesystem's real size from statfs(), so space taken by other
+					files on the volume shows as its own segment instead of
+					inflating the tracked share. -->
+					{@const total = getRootFolderTotalBytes(folder) ?? 0}
+					{@const free = Math.min(Number(folder.freeSpaceBytes ?? 0), total)}
+					{@const tracked = Math.min(folder.usedBytes, Math.max(0, total - free))}
+					{@const other = Math.max(0, total - free - tracked)}
 					<div>
 						<div class="mb-1 flex items-center justify-between gap-2 text-xs">
 							<span class="min-w-0 flex-1 truncate text-base-content/70">{folder.name}</span>
 							<span class="shrink-0 text-base-content/50">
-								{total > 0 ? `${Math.round((folder.usedBytes / total) * 100)}%` : '?'}
+								{total > 0 ? `${Math.round(((total - free) / total) * 100)}%` : '?'}
 							</span>
 						</div>
-						{#if folder.freeSpaceBytes !== null && folder.freeSpaceBytes !== undefined && total > 0}
+						{#if total > 0}
 							<div class="flex h-2 overflow-hidden rounded-full bg-base-300/60">
 								<div
 									class="h-full bg-primary"
-									style="width: {(folder.usedBytes / total) * 100}%"
-									title={`Used: ${formatBytes(folder.usedBytes)}`}
+									style="width: {(tracked / total) * 100}%"
+									title={`Tracked media: ${formatBytes(folder.usedBytes)}`}
 									role="img"
-									aria-label={`${folder.name}: ${formatBytes(folder.usedBytes)} used of ${formatBytes(total)}`}
+									aria-label={`${folder.name}: ${formatBytes(folder.usedBytes)} tracked media of ${formatBytes(total)}`}
+								></div>
+								<div
+									class="h-full bg-warning/60"
+									style="width: {(other / total) * 100}%"
+									title={`Other files: ${formatBytes(other)}`}
+									role="img"
+									aria-label={`${formatBytes(other)} used by other files`}
 								></div>
 								<div
 									class="h-full bg-success/30"
-									style="width: {(folder.freeSpaceBytes / total) * 100}%"
-									title={`Free: ${formatBytes(folder.freeSpaceBytes)}`}
+									style="width: {(free / total) * 100}%"
+									title={`Free: ${formatBytes(free)}`}
 									role="img"
-									aria-label={`${formatBytes(folder.freeSpaceBytes)} free`}
+									aria-label={`${formatBytes(free)} free`}
 								></div>
 							</div>
 							<div class="mt-0.5 flex justify-between text-xs text-base-content/40">
-								<span>{formatBytes(folder.usedBytes)} used</span>
-								<span>{formatBytes(folder.freeSpaceBytes)} free</span>
+								<span>{formatBytes(folder.usedBytes)} tracked</span>
+								<span>{formatBytes(free)} free of {formatBytes(total)}</span>
 							</div>
 						{:else}
 							<div class="flex h-2 items-center rounded-full bg-base-300/40">

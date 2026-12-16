@@ -63,7 +63,10 @@
 		const badges: Array<{ label: string; type: string }> = [];
 		if (item.resolution) badges.push({ label: item.resolution, type: 'resolution' });
 		if (item.videoCodec) badges.push({ label: item.videoCodec, type: 'codec' });
-		if (item.hdrFormat) badges.push({ label: item.hdrFormat, type: 'hdr' });
+		// SDR is the default; only HDR formats earn a badge.
+		if (item.hdrFormat && item.hdrFormat !== 'SDR') {
+			badges.push({ label: item.hdrFormat, type: 'hdr' });
+		}
 		if (item.containerFormat) badges.push({ label: item.containerFormat, type: 'container' });
 		return badges;
 	}

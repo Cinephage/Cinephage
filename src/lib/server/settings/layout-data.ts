@@ -5,6 +5,11 @@ import { getRootFolderService } from '#lib/server/downloadClients/RootFolderServ
 import { getEffectiveAnimeRootFolderEnforcement } from '#lib/server/library/anime-root-enforcement-settings.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
+import {
+	filesystemKey,
+	resolveFilesystemId,
+	summarizeFilesystemCapacity
+} from '#lib/server/storage/filesystem-capacity.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	albums,
@@ -42,6 +47,7 @@ type StorageBreakdownItem = {
 	lastScanStatus?: string | null;
 	needsScan?: boolean;
 	freeRatio?: number | null;
+	filesystemId?: string | null;
 };
 
 export async function loadStorageLayoutData() {
@@ -61,6 +67,9 @@ export async function loadStorageLayoutData() {
 		libraryMusicUsage,
 		detachedMovieUsage,
 		detachedSeriesUsage,
+		rootFolderMovieUsage,
+		rootFolderSeriesUsage,
+		rootFolderAlbumUsage,
 		unmatchedStats,
 		unmatchedByRootFolder,
 		recentRootFolderScans,
@@ -136,6 +145,39 @@ export async function loadStorageLayoutData() {
 			.from(series)
 			.where(sql`${series.rootFolderId} IS NULL`)
 			.groupBy(series.libraryId),
+		// Per-root-folder usage comes from each item's own root folder, not
+		// from its library's default folder: a library can span several
+		// folders, and attributing by default folder lumps all of them into one.
+		db
+			.select({
+				rootFolderId: movies.rootFolderId,
+				usedBytes: sql<number>`COALESCE(SUM(${movieFiles.size}), 0)`,
+				itemCount: sql<number>`COUNT(DISTINCT ${movies.id})`
+			})
+			.from(movies)
+			.leftJoin(movieFiles, sql`${movieFiles.movieId} = ${movies.id}`)
+			.where(sql`${movies.rootFolderId} IS NOT NULL`)
+			.groupBy(movies.rootFolderId),
+		db
+			.select({
+				rootFolderId: series.rootFolderId,
+				usedBytes: sql<number>`COALESCE(SUM(${episodeFiles.size}), 0)`,
+				itemCount: sql<number>`COUNT(DISTINCT ${series.id})`
+			})
+			.from(series)
+			.leftJoin(episodeFiles, sql`${episodeFiles.seriesId} = ${series.id}`)
+			.where(sql`${series.rootFolderId} IS NOT NULL`)
+			.groupBy(series.rootFolderId),
+		db
+			.select({
+				rootFolderId: albums.rootFolderId,
+				usedBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`,
+				itemCount: sql<number>`COUNT(DISTINCT ${albums.id})`
+			})
+			.from(albums)
+			.leftJoin(trackFiles, sql`${trackFiles.albumId} = ${albums.id}`)
+			.where(sql`${albums.rootFolderId} IS NOT NULL`)
+			.groupBy(albums.rootFolderId),
 		db
 			.select({
 				itemCount: sql<number>`COUNT(${unmatchedFiles.id})`
@@ -206,6 +248,15 @@ export async function loadStorageLayoutData() {
 		);
 	}
 
+	const usageByRootFolder = new Map<string, { usedBytes: number; itemCount: number }>();
+	for (const row of [...rootFolderMovieUsage, ...rootFolderSeriesUsage, ...rootFolderAlbumUsage]) {
+		if (!row.rootFolderId) continue;
+		const current = usageByRootFolder.get(row.rootFolderId) ?? { usedBytes: 0, itemCount: 0 };
+		current.usedBytes += Number(row.usedBytes ?? 0);
+		current.itemCount += Number(row.itemCount ?? 0);
+		usageByRootFolder.set(row.rootFolderId, current);
+	}
+
 	for (const row of unmatchedByRootFolder) {
 		if (!row.rootFolderId) continue;
 		unmatchedByRootFolderMap.set(row.rootFolderId, Number(row.itemCount ?? 0));
@@ -254,15 +305,17 @@ export async function loadStorageLayoutData() {
 		};
 	});
 
-	const rootFolderBreakdown: StorageBreakdownItem[] = rootFolders.map((folder) => {
-		const matchingLibraries = libraryBreakdown.filter(
-			(item) =>
-				item.mediaType === folder.mediaType &&
-				item.mediaSubType === (folder.mediaSubType ?? 'standard') &&
-				item.path === folder.path
-		);
-		const usedBytes = matchingLibraries.reduce((sum, item) => sum + item.usedBytes, 0);
-		const itemCount = matchingLibraries.reduce((sum, item) => sum + item.itemCount, 0);
+	const deviceIds = await Promise.all(
+		rootFolders.map((folder) =>
+			folder.totalSpaceBytes ? resolveFilesystemId(folder.path) : Promise.resolve(null)
+		)
+	);
+
+	const rootFolderBreakdown: StorageBreakdownItem[] = rootFolders.map((folder, index) => {
+		const { usedBytes, itemCount } = usageByRootFolder.get(folder.id) ?? {
+			usedBytes: 0,
+			itemCount: 0
+		};
 		return {
 			id: folder.id,
 			name: folder.name,
@@ -282,6 +335,7 @@ export async function loadStorageLayoutData() {
 				folder.totalSpaceBytes > 0
 					? Number(folder.freeSpaceBytes ?? 0) / Number(folder.totalSpaceBytes)
 					: null,
+			filesystemId: filesystemKey(folder, deviceIds[index]),
 			unmatchedCount: unmatchedByRootFolderMap.get(folder.id) ?? 0,
 			lastScannedAt: latestScanByRootFolder.get(folder.id)?.completedAt ?? null,
 			lastScanStatus: latestScanByRootFolder.get(folder.id)?.status ?? null,
@@ -315,6 +369,15 @@ export async function loadStorageLayoutData() {
 			subtitleCount: Number(subtitleStats?.itemCount ?? 0),
 			libraryBreakdown,
 			rootFolderBreakdown,
+			capacity: summarizeFilesystemCapacity(
+				rootFolderBreakdown.map((item) => ({
+					id: item.id,
+					path: item.path ?? '',
+					totalSpaceBytes: item.totalSpaceBytes,
+					freeSpaceBytes: item.freeSpaceBytes,
+					filesystemId: item.filesystemId ?? null
+				}))
+			),
 			health: {
 				librariesWithoutRootFolder,
 				inaccessibleRootFolders,

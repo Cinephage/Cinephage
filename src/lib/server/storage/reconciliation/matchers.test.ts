@@ -4,6 +4,7 @@ import {
 	extractResolution,
 	extractVideoCodec,
 	extractHdrFormat,
+	classifyHdr,
 	extractAudioCodec,
 	extractContainer,
 	logicalKey
@@ -34,7 +35,37 @@ describe('heightToResolution', () => {
 	});
 });
 
+describe('heightToResolution with width', () => {
+	it('keeps cropped widescreen encodes in their tier', () => {
+		expect(heightToResolution(800, 1920)).toBe('1080p');
+		expect(heightToResolution(1608, 3840)).toBe('4K');
+	});
+});
+
+describe('classifyHdr', () => {
+	it('returns the HDR format when known', () => {
+		expect(classifyHdr({ hdr: 'HDR10' }, null)).toBe('HDR10');
+		expect(classifyHdr(null, { height: 2160, videoHdrFormat: 'dolbyVision' })).toBe('dolbyVision');
+	});
+	it('returns SDR only for probed files without HDR', () => {
+		expect(classifyHdr(null, { height: 1080, videoCodec: 'h264' })).toBe('SDR');
+		expect(classifyHdr({ hdr: 'sdr' }, null)).toBe('SDR');
+	});
+	it('returns null when there is no probe data', () => {
+		expect(classifyHdr(null, null)).toBeNull();
+		expect(classifyHdr({ resolution: '1080p' }, {})).toBeNull();
+	});
+});
+
 describe('extractResolution', () => {
+	it('normalizes parsed values to the dashboard label set', () => {
+		expect(extractResolution({ resolution: '2160p' }, null)).toBe('4K');
+	});
+	it('falls back to dimensions when the parsed value is unknown', () => {
+		expect(extractResolution({ resolution: 'unknown' }, { width: 1920, height: 800 })).toBe(
+			'1080p'
+		);
+	});
 	it('prefers quality.resolution when present', () => {
 		expect(extractResolution({ resolution: '720p' }, { height: 2160 })).toBe('720p');
 	});
