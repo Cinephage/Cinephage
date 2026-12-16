@@ -209,6 +209,7 @@ import { migration_v208 } from './208-language-settings-embedded-subtitles.js';
 import { migration_v209 } from './209-language-settings-download-attempts.js';
 import { migration_v210 } from './210-media-browser-jellyfin-emby-sign-in.js';
 import { migration_v211 } from './211-episode-ordering-sources.js';
+import { migration_v212 } from './212-requests-scoring-profile.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -418,5 +419,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v208,
 	migration_v209,
 	migration_v210,
-	migration_v211
+	migration_v211,
+	migration_v212
 ];

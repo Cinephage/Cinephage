@@ -66,6 +66,22 @@
 	let selectedSeasons = new SvelteSet<number>();
 	let selectedEpisodes = new SvelteMap<number, SvelteSet<number>>();
 	let mediaStatus = $state<RequestMediaStatus | null>(null);
+	/** '' = no pick: approval uses the library's profile, then the default. */
+	let selectedProfileId = $state('');
+
+	// Video requests only; empty when the admin offers no choice.
+	let selectableProfiles = $derived(isMusic ? [] : (counts?.selectableProfiles ?? []));
+	let selectedProfile = $derived(selectableProfiles.find((p) => p.id === selectedProfileId));
+
+	function resolutionRange(profile: {
+		minResolution: string | null;
+		maxResolution: string | null;
+	}) {
+		const any = m.requests_profileResolutionAny();
+		if (!profile.minResolution && !profile.maxResolution) return any;
+		if (profile.minResolution === profile.maxResolution) return profile.minResolution ?? any;
+		return `${profile.minResolution ?? any} – ${profile.maxResolution ?? any}`;
+	}
 
 	// A checked season requests the whole season; picking episodes requests
 	// them individually. Picking a season clears its episode picks.
@@ -151,6 +167,7 @@
 			selectedSeasons.clear();
 			selectedEpisodes.clear();
 			expanded.clear();
+			selectedProfileId = '';
 		}
 	});
 
@@ -271,6 +288,10 @@
 				return m.requests_errorBanned();
 			case 'invalid_scope':
 				return m.requests_errorScope();
+			case 'profile_not_allowed':
+				return m.requests_errorProfileNotAllowed();
+			case 'invalid_profile':
+				return m.requests_errorProfileInvalid();
 			default:
 				return fallback;
 		}
@@ -284,7 +305,8 @@
 			mediaType: isSeries ? ('series' as const) : ('movie' as const),
 			tmdbId: tmdbId as number,
 			seasons: undefined as number[] | undefined,
-			episodes: undefined as RequestEpisodeEntry[] | undefined
+			episodes: undefined as RequestEpisodeEntry[] | undefined,
+			scoringProfileId: selectedProfile ? selectedProfile.id : undefined
 		};
 		if (isSeries) {
 			if (selectedSeasonCount > 0) {
@@ -506,6 +528,34 @@
 						{/each}
 					</div>
 				{/if}
+			{/if}
+
+			{#if selectableProfiles.length > 0}
+				<div>
+					<label class="mb-1.5 block text-sm font-semibold" for="request-profile">
+						{m.requests_profileTitle()}
+					</label>
+					<select
+						id="request-profile"
+						class="select-bordered select w-full select-sm"
+						bind:value={selectedProfileId}
+					>
+						<option value="">{m.requests_profileDefault()}</option>
+						{#each selectableProfiles as profile (profile.id)}
+							<option value={profile.id}>{profile.name}</option>
+						{/each}
+					</select>
+					<p class="mt-1.5 text-xs text-base-content/50">
+						{#if selectedProfile}
+							{m.requests_profileResolution({ range: resolutionRange(selectedProfile) })}
+							{#if selectedProfile.description}
+								· {selectedProfile.description}
+							{/if}
+						{:else}
+							{m.requests_profileDefaultHint()}
+						{/if}
+					</p>
+				</div>
 			{/if}
 
 			{#if counts}

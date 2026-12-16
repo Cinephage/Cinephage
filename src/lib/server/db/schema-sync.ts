@@ -271,8 +271,10 @@ import {
  * Version 211: explicit episode-ordering sources - series.episode_ordering ('tmdb',
  *   'tmdb_group', 'tvmaze', 'tvdb', 'imdb'), series.tvmaze_id, and
  *   libraries.default_episode_ordering for series added to a TV library.
+ * Version 212: requests.scoring_profile_id - the quality profile a requester picked
+ *   (NULL = library/default profile, the pre-existing behavior).
  */
-export const CURRENT_SCHEMA_VERSION = 211;
+export const CURRENT_SCHEMA_VERSION = 212;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1816,6 +1818,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"decline_reason" text,
 		"failure_reason" text,
 		"ignore_quota" integer NOT NULL DEFAULT 0,
+		"scoring_profile_id" text,
 		"expires_at" text,
 		"decided_at" text,
 		"fulfilled_at" text,

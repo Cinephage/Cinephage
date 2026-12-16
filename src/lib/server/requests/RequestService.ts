@@ -7,9 +7,10 @@ import {
 	episodes,
 	movieFiles,
 	rootFolders,
-	albums
+	albums,
+	scoringProfiles
 } from '#lib/server/db/schema.js';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import {
 	fetchMovieDetails,
 	fetchSeriesDetails,
@@ -49,8 +50,20 @@ export type CreateRequestInput =
 			tmdbId: number;
 			seasons?: number[];
 			episodes?: RequestEpisodeEntry[];
+			/** Quality profile to add with; omitted = library/default profile. */
+			scoringProfileId?: string;
 	  }
 	| { mediaType: 'music'; mbid: string };
+
+/** A video quality profile a requester may pick, as the request modal shows it. */
+export interface SelectableScoringProfile {
+	id: string;
+	name: string;
+	description: string | null;
+	minResolution: string | null;
+	maxResolution: string | null;
+	isDefault: boolean;
+}
 
 interface MusicSnapshot {
 	title: string;
@@ -258,6 +271,13 @@ export class RequestService {
 			throw new RequestError('invalid_scope', 'Seasons/episodes are not valid for movies', 400);
 		}
 
+		// --- Quality profile choice ---
+		const scoringProfileId = await this.validateRequestedProfile(
+			requester,
+			input.scoringProfileId,
+			settings
+		);
+
 		// --- TMDB snapshot ---
 		const snapshot = await this.fetchSnapshot(input.mediaType, input.tmdbId);
 		if (input.mediaType === 'series') {
@@ -388,6 +408,7 @@ export class RequestService {
 						: null,
 				requestedBy: requester.id,
 				actingUserId: requester.actingUserId ?? null,
+				scoringProfileId,
 				expiresAt
 			})
 			.returning();
@@ -923,7 +944,7 @@ export class RequestService {
 	}
 
 	private async approveMovie(
-		request: { id: string; tmdbId: number; title: string },
+		request: { id: string; tmdbId: number; title: string; scoringProfileId: string | null },
 		targetFolderId: string
 	) {
 		const [existing] = await db
@@ -959,6 +980,7 @@ export class RequestService {
 		const result = await addMovieToLibrary({
 			tmdbId: request.tmdbId,
 			rootFolderId: targetFolderId,
+			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
 			monitored: true,
 			minimumAvailability: 'released',
 			availabilityDelay: 0,
@@ -974,6 +996,7 @@ export class RequestService {
 			tmdbId: number;
 			seasons: number[] | null;
 			episodes: RequestEpisodeEntry[] | null;
+			scoringProfileId: string | null;
 		},
 		targetFolderId: string
 	) {
@@ -1035,6 +1058,7 @@ export class RequestService {
 		const result = await addSeriesToLibrary({
 			tmdbId: request.tmdbId,
 			rootFolderId: targetFolderId,
+			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
 			monitored: true,
 			seasonFolder: true,
 			seriesType: snapshot.isAnime ? 'anime' : 'standard',
@@ -1690,6 +1714,98 @@ export class RequestService {
 			});
 		}
 		return expired;
+	}
+
+	// ---------------------------------------------------------------------------
+	// Quality profiles
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Video profiles the requester may pick: every one for an admin, the
+	 * admin-approved list for anyone else (empty = no choice offered).
+	 */
+	async getSelectableProfiles(
+		requester: Pick<RequesterContext, 'role'>,
+		settings?: RequestSettings
+	): Promise<SelectableScoringProfile[]> {
+		const allowed =
+			requester.role === 'admin'
+				? null
+				: (settings ?? (await getRequestSettingsService().getRequestSettings()))
+						.selectableScoringProfileIds;
+		if (allowed && allowed.length === 0) return [];
+
+		const rows = await db
+			.select({
+				id: scoringProfiles.id,
+				name: scoringProfiles.name,
+				description: scoringProfiles.description,
+				minResolution: scoringProfiles.minResolution,
+				maxResolution: scoringProfiles.maxResolution,
+				isDefault: scoringProfiles.isDefault
+			})
+			.from(scoringProfiles)
+			.where(
+				and(
+					or(isNull(scoringProfiles.mediaKind), ne(scoringProfiles.mediaKind, 'music')),
+					allowed ? inArray(scoringProfiles.id, allowed) : undefined
+				)
+			);
+
+		// Admin-chosen order for the allowlist, name order otherwise.
+		const order = new Map((allowed ?? []).map((id, index) => [id, index]));
+		return rows
+			.map((row) => ({ ...row, isDefault: row.isDefault ?? false }))
+			.sort((a, b) =>
+				allowed ? (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) : a.name.localeCompare(b.name)
+			);
+	}
+
+	/**
+	 * Create-time gate for a requested profile. Returns the id to store, or
+	 * null for "no choice". Non-admins are held to the allowlist; anyone's
+	 * pick must name an existing video profile.
+	 */
+	private async validateRequestedProfile(
+		requester: RequesterContext,
+		profileId: string | undefined,
+		settings: RequestSettings
+	): Promise<string | null> {
+		if (!profileId) return null;
+
+		const selectable = await this.getSelectableProfiles(requester, settings);
+		if (selectable.some((p) => p.id === profileId)) return profileId;
+
+		if (requester.role !== 'admin') {
+			throw new RequestError(
+				'profile_not_allowed',
+				'This quality profile is not available for requests',
+				403
+			);
+		}
+		throw new RequestError('invalid_profile', 'Unknown quality profile', 400);
+	}
+
+	/**
+	 * Approval-time view of the stored pick: a profile deleted while the
+	 * request waited falls back to the library/default profile instead of
+	 * failing the add.
+	 */
+	private async usableProfileId(profileId: string | null): Promise<string | undefined> {
+		if (!profileId) return undefined;
+		const [row] = await db
+			.select({ id: scoringProfiles.id })
+			.from(scoringProfiles)
+			.where(eq(scoringProfiles.id, profileId))
+			.limit(1);
+		if (!row) {
+			logger.warn(
+				{ scoringProfileId: profileId },
+				'[Requests] Requested quality profile no longer exists; using the default'
+			);
+			return undefined;
+		}
+		return row.id;
 	}
 
 	// ---------------------------------------------------------------------------

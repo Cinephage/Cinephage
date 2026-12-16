@@ -423,6 +423,11 @@
 										{#if scopeSummary(row)}
 											<div class="mt-0.5 text-xs text-base-content/50">{scopeSummary(row)}</div>
 										{/if}
+										{#if row.scoringProfileName}
+											<div class="mt-0.5 text-xs text-base-content/50">
+												{m.requests_profileLabel({ name: row.scoringProfileName })}
+											</div>
+										{/if}
 										{#if (row.status === 'declined' || row.status === 'expired') && row.declineReason}
 											<div class="mt-0.5 text-xs text-base-content/45">
 												{m.requests_reason({ reason: row.declineReason })}

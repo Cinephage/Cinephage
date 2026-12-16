@@ -9,10 +9,12 @@
 		saveRequestSettings,
 		type RequestSettings
 	} from '#lib/api/requests.js';
+	import { getScoringProfiles, type ScoringProfileSummary } from '#lib/api/settings.js';
 
 	let loading = $state(true);
 	let saving = $state(false);
 	let settings = $state<RequestSettings | null>(null);
+	let profiles = $state<ScoringProfileSummary[]>([]);
 
 	$effect(() => {
 		void load();
@@ -21,8 +23,12 @@
 	async function load() {
 		loading = true;
 		try {
-			const response = await getRequestSettings();
+			const [response, profileResponse] = await Promise.all([
+				getRequestSettings(),
+				getScoringProfiles('video')
+			]);
 			settings = response.settings;
+			profiles = [...profileResponse.profiles].sort((a, b) => a.name.localeCompare(b.name));
 		} catch {
 			toasts.error(m.requests_errorLoad());
 		} finally {
@@ -34,6 +40,11 @@
 		if (!settings) return;
 		saving = true;
 		try {
+			// Drop picks whose profile was deleted since they were saved.
+			const knownIds = new Set(profiles.map((p) => p.id));
+			settings.selectableScoringProfileIds = settings.selectableScoringProfileIds.filter((id) =>
+				knownIds.has(id)
+			);
 			const response = await saveRequestSettings(settings);
 			settings = response.settings;
 			toasts.success(m.requestsSettings_saved());
@@ -42,6 +53,14 @@
 		} finally {
 			saving = false;
 		}
+	}
+
+	function toggleSelectableProfile(id: string) {
+		if (!settings) return;
+		const current = settings.selectableScoringProfileIds;
+		settings.selectableScoringProfileIds = current.includes(id)
+			? current.filter((existing) => existing !== id)
+			: [...current, id];
 	}
 
 	function quotaValue(value: number | null): string {
@@ -116,6 +135,43 @@
 					}}
 				/>
 			</div>
+		</SettingsSection>
+
+		<SettingsSection
+			title={m.requestsSettings_selectableProfiles()}
+			description={m.requestsSettings_selectableProfilesHint()}
+		>
+			{#if profiles.length === 0}
+				<p class="text-sm text-base-content/50">{m.requestsSettings_noProfiles()}</p>
+			{:else}
+				<div class="grid gap-2 sm:grid-cols-2">
+					{#each profiles as profile (profile.id)}
+						<label
+							class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-base-content/10 px-3 py-2.5 hover:border-base-content/20"
+						>
+							<input
+								type="checkbox"
+								class="checkbox mt-0.5 checkbox-sm checkbox-primary"
+								checked={settings.selectableScoringProfileIds.includes(profile.id)}
+								onchange={() => toggleSelectableProfile(profile.id)}
+							/>
+							<span class="min-w-0">
+								<span class="flex items-center gap-1.5 text-sm font-medium">
+									{profile.name}
+									{#if profile.isDefault}
+										<span class="badge badge-ghost badge-xs">{m.requests_profileDefault()}</span>
+									{/if}
+								</span>
+								{#if profile.description}
+									<span class="mt-0.5 block text-xs text-base-content/50">
+										{profile.description}
+									</span>
+								{/if}
+							</span>
+						</label>
+					{/each}
+				</div>
+			{/if}
 		</SettingsSection>
 
 		<SettingsSection title={m.requestsSettings_defaultQuotas()}>

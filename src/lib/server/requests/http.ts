@@ -31,7 +31,9 @@ const videoRequestSchema = z.object({
 				episodeNumber: z.number().int().positive()
 			})
 		)
-		.optional()
+		.optional(),
+	/** Quality profile to add the media with; omitted = library/default profile. */
+	scoringProfileId: z.string().trim().min(1).max(100).optional()
 });
 
 export const createRequestSchema = z.discriminatedUnion('mediaType', [
@@ -48,7 +50,8 @@ export const createRequestSchema = z.discriminatedUnion('mediaType', [
  * wire - the row spread that preceded this leaked them to viewers.
  */ export function toRequestDto(
 	r: RequestRecord,
-	usersById: Map<string, string>
+	usersById: Map<string, string>,
+	profilesById?: Map<string, string>
 ): Record<string, unknown> & { requestedByName: string | null; decidedByName: string | null } {
 	return {
 		id: r.id,
@@ -65,6 +68,8 @@ export const createRequestSchema = z.discriminatedUnion('mediaType', [
 		status: r.status,
 		seasons: r.seasons,
 		episodes: r.episodes,
+		scoringProfileId: r.scoringProfileId,
+		scoringProfileName: r.scoringProfileId ? (profilesById?.get(r.scoringProfileId) ?? null) : null,
 		requestedBy: r.requestedBy,
 		decidedBy: r.decidedBy,
 		autoApproved: r.autoApproved,

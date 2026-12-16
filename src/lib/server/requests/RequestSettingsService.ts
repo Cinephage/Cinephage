@@ -40,7 +40,13 @@ export const requestSettingsSchema = z.object({
 		}),
 	tvQuotaUnit: z.enum(['episodes', 'seasons']).default('episodes'),
 	pendingTtlDays: z.number().int().min(0).default(30),
-	reRequestCooldownDays: z.number().int().min(0).default(7)
+	reRequestCooldownDays: z.number().int().min(0).default(7),
+	/**
+	 * Video quality profiles non-admin requesters may pick for a movie or
+	 * series request. Empty keeps the old behavior: no choice, approval uses
+	 * the library's profile, then the default one. Admins may pick any profile.
+	 */
+	selectableScoringProfileIds: z.array(z.string().trim().min(1)).max(200).default([])
 });
 
 export type RequestSettings = z.infer<typeof requestSettingsSchema>;
