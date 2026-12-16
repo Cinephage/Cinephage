@@ -11,6 +11,8 @@ import type { SearchForSeriesParams, GrabResult } from './types.js';
 import type { AltTitleRefresher } from './alt-titles.js';
 import { preflightIndexerSearch, buildSearchCriteria, searchReleases } from './search-request.js';
 import { toGrabRelease } from './grab-release.js';
+import { selectCoveredEpisodeIds } from './series-pack-coverage.js';
+import { getEpisodeInfo } from '#lib/server/indexers/types/release.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'SearchSeries', logDomain: 'scans' });
@@ -117,10 +119,11 @@ export async function searchForSeries(
 			ne(episodes.seasonNumber, 0)
 		];
 		if (!bypassMonitoring) episodeConditions.push(eq(episodes.monitored, true));
-		const episodeIds = (await db.query.episodes.findMany({ where: and(...episodeConditions) })).map(
-			(episode) => episode.id
-		);
-		if (episodeIds.length === 0) {
+		const missingEpisodes = await db.query.episodes.findMany({
+			where: and(...episodeConditions),
+			columns: { id: true, seasonNumber: true, episodeNumber: true }
+		});
+		if (missingEpisodes.length === 0) {
 			logger.info(
 				{ seriesId },
 				'[SearchOnAdd] Series pack search has no missing episodes to target'
@@ -129,6 +132,17 @@ export async function searchForSeries(
 		}
 
 		for (const release of searchResult.releases) {
+			// Claim only what the release holds: an S01 pack found by a
+			// series-wide query must not mark S02+ as downloading.
+			const episodeIds = selectCoveredEpisodeIds(getEpisodeInfo(release), missingEpisodes);
+			if (episodeIds.length === 0) {
+				logger.debug(
+					{ seriesId, release: release.title },
+					'[SearchOnAdd] Release covers no missing episode, skipping'
+				);
+				continue;
+			}
+
 			const grabResult = await grabService.grab({
 				release: toGrabRelease(release),
 				target: {
