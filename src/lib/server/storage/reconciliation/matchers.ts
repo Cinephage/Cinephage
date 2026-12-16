@@ -4,9 +4,12 @@
  * page server load (Phase 2) so the ReconciliationService can reuse them.
  */
 
+import { dimensionsToResolutionLabel, normalizeResolutionLabel } from '#lib/utils/resolution.js';
+
 type QualityBlob = { resolution?: string; codec?: string; hdr?: string } | null | undefined;
 type MediaInfoBlob =
 	| {
+			width?: number;
 			height?: number;
 			videoCodec?: string;
 			videoHdrFormat?: string;
@@ -16,18 +19,28 @@ type MediaInfoBlob =
 	| null
 	| undefined;
 
-export function heightToResolution(height: number | null | undefined): string | null {
-	if (!height) return null;
-	if (height >= 2160) return '4K';
-	if (height >= 1080) return '1080p';
-	if (height >= 720) return '720p';
-	if (height >= 480) return '480p';
-	return 'SD';
+/**
+ * Dashboard resolution label from probed dimensions. Width is considered as
+ * well as height so cropped widescreen encodes (1920x800, 3840x1608) keep
+ * their tier instead of dropping one.
+ */
+export function heightToResolution(
+	height: number | null | undefined,
+	width?: number | null
+): string | null {
+	return dimensionsToResolutionLabel(width, height);
 }
 
+/**
+ * Resolution label for a stored file: the parsed `quality.resolution` when it
+ * is known, otherwise the probed dimensions. Parsed values are normalized to
+ * the same label set (`2160p` -> `4K`) so both sources share chart buckets
+ * and filter values.
+ */
 export function extractResolution(quality: QualityBlob, mediaInfo: MediaInfoBlob): string | null {
-	if (quality?.resolution) return quality.resolution;
-	return heightToResolution(mediaInfo?.height);
+	const stored = normalizeResolutionLabel(quality?.resolution);
+	if (stored) return stored;
+	return heightToResolution(mediaInfo?.height, mediaInfo?.width);
 }
 
 export function extractVideoCodec(quality: QualityBlob, mediaInfo: MediaInfoBlob): string | null {
@@ -40,6 +53,20 @@ export function extractHdrFormat(quality: QualityBlob, mediaInfo: MediaInfoBlob)
 	if (quality?.hdr) return quality.hdr;
 	if (mediaInfo?.videoHdrFormat) return mediaInfo.videoHdrFormat;
 	return null;
+}
+
+/**
+ * HDR/SDR classification shared by the dashboard chart and the Media Explorer
+ * filter: the HDR format when one is known, `SDR` only when the file was
+ * actually probed (video dimensions or codec on record) and reported no HDR,
+ * and null when there is no probe data to tell either way.
+ */
+export function classifyHdr(quality: QualityBlob, mediaInfo: MediaInfoBlob): string | null {
+	const hdr = extractHdrFormat(quality, mediaInfo);
+	if (hdr && !/^(sdr|none|unknown)$/i.test(hdr)) return hdr;
+	if (hdr && /^sdr$/i.test(hdr)) return 'SDR';
+	const probed = Boolean(mediaInfo?.height || mediaInfo?.width || mediaInfo?.videoCodec);
+	return probed ? 'SDR' : null;
 }
 
 export function extractAudioCodec(mediaInfo: MediaInfoBlob): string | null {

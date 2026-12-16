@@ -170,6 +170,16 @@ export type RootFolderBreakdownItem = {
 	lastScanStatus?: string | null;
 	needsScan?: boolean;
 	freeRatio?: number | null;
+	/** Identifies the filesystem the folder lives on; folders sharing one share a key. */
+	filesystemId?: string | null;
+};
+
+/** Capacity of the distinct filesystems behind the root folders, each counted once. */
+export type StorageCapacity = {
+	totalBytes: number;
+	freeBytes: number;
+	usedBytes: number;
+	filesystemCount: number;
 };
 
 export type StorageSummary = {
@@ -182,6 +192,7 @@ export type StorageSummary = {
 	subtitleCount: number;
 	libraryBreakdown: LibraryBreakdownItem[];
 	rootFolderBreakdown: RootFolderBreakdownItem[];
+	capacity: StorageCapacity;
 	health: {
 		librariesWithoutRootFolder: number;
 		inaccessibleRootFolders: number;
@@ -279,18 +290,30 @@ export function getRootFolderTotalBytes(item: RootFolderBreakdownItem): number |
 	return item.totalSpaceBytes;
 }
 
-export function getUsedRatio(item: RootFolderBreakdownItem): number | null {
+/**
+ * Denominator for a folder's usage bar: the filesystem's real size. Tracked
+ * bytes + free space is only a fallback - it ignores everything else stored
+ * on the volume and overstates the tracked share.
+ */
+function getUsageDenominator(item: RootFolderBreakdownItem): number | null {
+	const total = getRootFolderTotalBytes(item);
+	if (total && total > 0) return total;
 	if (item.freeSpaceBytes === null || item.freeSpaceBytes === undefined) return null;
-	const totalBytes = item.usedBytes + Number(item.freeSpaceBytes);
-	if (totalBytes <= 0) return null;
-	return item.usedBytes / totalBytes;
+	const fallback = item.usedBytes + Number(item.freeSpaceBytes);
+	return fallback > 0 ? fallback : null;
+}
+
+export function getUsedRatio(item: RootFolderBreakdownItem): number | null {
+	const totalBytes = getUsageDenominator(item);
+	if (!totalBytes) return null;
+	return Math.min(1, item.usedBytes / totalBytes);
 }
 
 export function getFreeRatio(item: RootFolderBreakdownItem): number | null {
 	if (item.freeSpaceBytes === null || item.freeSpaceBytes === undefined) return null;
-	const totalBytes = item.usedBytes + Number(item.freeSpaceBytes);
-	if (totalBytes <= 0) return null;
-	return Number(item.freeSpaceBytes) / totalBytes;
+	const totalBytes = getUsageDenominator(item);
+	if (!totalBytes) return null;
+	return Math.min(1, Number(item.freeSpaceBytes) / totalBytes);
 }
 
 export function getNonCinephageUsedBytes(item: RootFolderBreakdownItem): number | null {
