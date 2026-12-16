@@ -33,7 +33,9 @@ const videoRequestSchema = z.object({
 		)
 		.optional(),
 	/** Quality profile to add the media with; omitted = library/default profile. */
-	scoringProfileId: z.string().trim().min(1).max(100).optional()
+	scoringProfileId: z.string().trim().min(1).max(100).optional(),
+	/** Write a temporary .strm on approval so the title plays while it downloads. */
+	streamNow: z.boolean().optional()
 });
 
 export const createRequestSchema = z.discriminatedUnion('mediaType', [
@@ -69,6 +71,7 @@ export const createRequestSchema = z.discriminatedUnion('mediaType', [
 		seasons: r.seasons,
 		episodes: r.episodes,
 		scoringProfileId: r.scoringProfileId,
+		streamNow: r.streamNow,
 		scoringProfileName: r.scoringProfileId ? (profilesById?.get(r.scoringProfileId) ?? null) : null,
 		requestedBy: r.requestedBy,
 		decidedBy: r.decidedBy,

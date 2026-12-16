@@ -865,7 +865,9 @@ export const movieFiles = sqliteTable(
 		contentCategory: text('content_category').notNull().default('main'),
 		filenameSignature: text('filename_signature'),
 		contentHash: text('content_hash'),
-		contentHashAlgorithm: text('content_hash_algorithm')
+		contentHashAlgorithm: text('content_hash_algorithm'),
+		// Temporary .strm written for Stream + Download; retired by the real import.
+		isPlaceholder: integer('is_placeholder', { mode: 'boolean' }).notNull().default(false)
 	},
 	(table) => [
 		// One row per movie+path: re-grabs and streaming re-imports update the
@@ -1118,7 +1120,9 @@ export const episodeFiles = sqliteTable(
 		contentCategory: text('content_category').notNull().default('main'),
 		filenameSignature: text('filename_signature'),
 		contentHash: text('content_hash'),
-		contentHashAlgorithm: text('content_hash_algorithm')
+		contentHashAlgorithm: text('content_hash_algorithm'),
+		// Temporary .strm written for Stream + Download; retired by the real import.
+		isPlaceholder: integer('is_placeholder', { mode: 'boolean' }).notNull().default(false)
 	},
 	(table) => [uniqueIndex('idx_episode_files_unique_path').on(table.seriesId, table.relativePath)]
 );
@@ -4697,6 +4701,8 @@ export const requests = sqliteTable(
 		// Null = library profile, then the default one. No FK: a deleted profile
 		// degrades to that fallback at approval time.
 		scoringProfileId: text('scoring_profile_id'),
+		// Viewer asked for an instant stream placeholder while the download runs.
+		streamNow: integer('stream_now', { mode: 'boolean' }).notNull().default(false),
 		expiresAt: text('expires_at'),
 		decidedAt: text('decided_at'),
 		fulfilledAt: text('fulfilled_at'),

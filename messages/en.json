@@ -3242,6 +3242,8 @@
 	"requests_profileTitle": "Quality profile",
 	"requests_profileDefault": "Default",
 	"requests_profileDefaultHint": "Uses the library's profile, or the default one.",
+	"stream_while_download": "Stream while downloading",
+	"stream_while_download_hint": "Play right away from Cinephage Streaming while the download runs in the background.",
 	"requests_profileResolution": "Resolution: {range}",
 	"requests_profileResolutionAny": "any",
 	"requests_profileLabel": "Profile: {name}",

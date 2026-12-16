@@ -271,10 +271,12 @@ import {
  * Version 211: explicit episode-ordering sources - series.episode_ordering ('tmdb',
  *   'tmdb_group', 'tvmaze', 'tvdb', 'imdb'), series.tvmaze_id, and
  *   libraries.default_episode_ordering for series added to a TV library.
+ * Version 213: movie_files/episode_files.is_placeholder and requests.stream_now - the
+ *   Stream + Download placeholder marker and the request flag that asks for one.
  * Version 212: requests.scoring_profile_id - the quality profile a requester picked
  *   (NULL = library/default profile, the pre-existing behavior).
  */
-export const CURRENT_SCHEMA_VERSION = 212;
+export const CURRENT_SCHEMA_VERSION = 213;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -764,7 +766,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"edition" text,
 		"languages" text,
 		"info_hash" text,
-		"last_seen_scan_id" text
+		"last_seen_scan_id" text,
+		"is_placeholder" integer NOT NULL DEFAULT 0
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "series" (
@@ -859,7 +862,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"media_info" text,
 		"languages" text,
 		"info_hash" text,
-		"last_seen_scan_id" text
+		"last_seen_scan_id" text,
+		"is_placeholder" integer NOT NULL DEFAULT 0
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "alternate_titles" (
@@ -1819,6 +1823,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"failure_reason" text,
 		"ignore_quota" integer NOT NULL DEFAULT 0,
 		"scoring_profile_id" text,
+		"stream_now" integer NOT NULL DEFAULT 0,
 		"expires_at" text,
 		"decided_at" text,
 		"fulfilled_at" text,

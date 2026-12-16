@@ -1,0 +1,380 @@
+/**
+ * Stream placeholders: the `.strm` written for "Stream + Download".
+ *
+ * A placeholder is a real library file row (so the player and media servers can
+ * play it through the normal .strm route) marked `is_placeholder`, but it does
+ * NOT set `has_file`. That keeps every "needs a file" query honest: missing /
+ * upgrade searches keep running, the request is not fulfilled, and only the
+ * real import flips `has_file` and retires the placeholder via replacement.ts.
+ */
+import { and, eq } from 'drizzle-orm';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { db } from '#lib/server/db/index.js';
+import {
+	movies,
+	movieFiles,
+	series,
+	episodes,
+	episodeFiles,
+	rootFolders
+} from '#lib/server/db/schema.js';
+import { getLibraryRelativePath } from '#lib/server/library/media-paths.js';
+import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
+import { deletePhysicalFile } from '#lib/server/downloadClients/import/FileTransfer.js';
+import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
+import { getOwnerStreamingApiKey } from '#lib/server/auth/index.js';
+import { getCinephageSettingsService } from '#lib/server/cinephage/settings/CinephageSettingsService.js';
+import { createChildLogger } from '#lib/logging/index.js';
+import { strmService } from './StrmService.js';
+import { getStreamingBaseUrl, getStreamingIndexerSettings } from './settings.js';
+
+const logger = createChildLogger({ module: 'StreamPlaceholders' });
+
+/** Placeholder quality label: a stream has no intrinsic resolution until played. */
+function placeholderQuality(): {
+	resolution: string;
+	source: string;
+	codec: string;
+} {
+	return { resolution: 'unknown', source: 'Streaming', codec: 'HLS' };
+}
+
+/** The scope of episodes a series placeholder write or removal covers. */
+export interface StreamPlaceholderScope {
+	seasons?: number[];
+	episodes?: Array<{ seasonNumber: number; episodeNumber: number }>;
+	/** Every aired episode of the series. */
+	all?: boolean;
+}
+
+export interface PlaceholderWriteResult {
+	written: boolean;
+	fileId?: string;
+	filePath?: string;
+	/** Number of files written (series) / 1 or 0 (movie). */
+	count: number;
+	reason?: string;
+}
+
+async function streamingBaseUrl(): Promise<string> {
+	return getStreamingBaseUrl('http://localhost:5173');
+}
+
+/** True when a placeholder can actually be written (subsystem + key + streaming module). */
+export async function isStreamPlaceholderAvailable(): Promise<boolean> {
+	try {
+		const [settings, remoteModule, apiKey] = await Promise.all([
+			getStreamingIndexerSettings(),
+			getCinephageSettingsService().getModuleConfig('remote-streaming'),
+			getOwnerStreamingApiKey()
+		]);
+		return Boolean(settings?.baseUrl && remoteModule.enabled && apiKey);
+	} catch {
+		return false;
+	}
+}
+
+function isAired(airDate: string | null | undefined): boolean {
+	if (!airDate) return true;
+	const time = new Date(airDate).getTime();
+	return Number.isNaN(time) || time <= Date.now();
+}
+
+function episodeInScope(
+	ep: { seasonNumber: number; episodeNumber: number },
+	scope: StreamPlaceholderScope
+): boolean {
+	if (scope.all) return true;
+	if ((scope.seasons ?? []).includes(ep.seasonNumber)) return true;
+	return (scope.episodes ?? []).some(
+		(e) => e.seasonNumber === ep.seasonNumber && e.episodeNumber === ep.episodeNumber
+	);
+}
+
+/**
+ * Write a placeholder .strm for a movie. No-op when the movie already has any
+ * file (real or placeholder) or no writable root folder / streaming key.
+ */
+export async function createMoviePlaceholder(movieId: string): Promise<PlaceholderWriteResult> {
+	const movie = await db.query.movies.findFirst({ where: eq(movies.id, movieId) });
+	if (!movie) return { written: false, count: 0, reason: 'Movie not found' };
+	if (!movie.rootFolderId) {
+		return { written: false, count: 0, reason: 'Movie has no root folder configured' };
+	}
+	const rootFolder = await db.query.rootFolders.findFirst({
+		where: eq(rootFolders.id, movie.rootFolderId)
+	});
+	if (!rootFolder) return { written: false, count: 0, reason: 'Root folder not found' };
+
+	const existing = await db
+		.select({ id: movieFiles.id, isPlaceholder: movieFiles.isPlaceholder })
+		.from(movieFiles)
+		.where(eq(movieFiles.movieId, movieId));
+	if (existing.some((file) => file.isPlaceholder)) {
+		return { written: false, count: 0, reason: 'Placeholder already exists' };
+	}
+	if (existing.length > 0) {
+		return { written: false, count: 0, reason: 'Movie already has a file' };
+	}
+
+	const baseUrl = await streamingBaseUrl();
+	const result = await strmService.createStrmFile({
+		mediaType: 'movie',
+		tmdbId: String(movie.tmdbId),
+		movieId,
+		baseUrl
+	});
+	if (!result.success || !result.filePath) {
+		return { written: false, count: 0, reason: result.error ?? 'Could not write .strm file' };
+	}
+
+	const stats = statSync(result.filePath);
+	const relativePath = getLibraryRelativePath(rootFolder.path, movie.path, result.filePath);
+	const fileId = randomUUID();
+	await db.insert(movieFiles).values({
+		id: fileId,
+		movieId,
+		relativePath,
+		size: stats.size,
+		dateAdded: new Date().toISOString(),
+		releaseGroup: 'Streaming',
+		quality: placeholderQuality(),
+		isPlaceholder: true
+	});
+	libraryMediaEvents.emitMovieUpdated(movieId);
+	logger.info(
+		{ movieId, fileId, relativePath },
+		'[StreamPlaceholders] Movie placeholder written'
+	);
+	return { written: true, fileId, filePath: result.filePath, count: 1 };
+}
+
+/**
+ * Write placeholder .strm files for every aired episode in scope that has no
+ * file yet. Returns the number written (0 when everything is already covered).
+ */
+export async function createEpisodePlaceholders(
+	seriesId: string,
+	scope: StreamPlaceholderScope
+): Promise<PlaceholderWriteResult> {
+	const show = await db.query.series.findFirst({ where: eq(series.id, seriesId) });
+	if (!show) return { written: false, count: 0, reason: 'Series not found' };
+	if (!show.rootFolderId) {
+		return { written: false, count: 0, reason: 'Series has no root folder configured' };
+	}
+	const rootFolder = await db.query.rootFolders.findFirst({
+		where: eq(rootFolders.id, show.rootFolderId)
+	});
+	if (!rootFolder) return { written: false, count: 0, reason: 'Root folder not found' };
+
+	const episodeRows = await db
+		.select({
+			id: episodes.id,
+			seasonNumber: episodes.seasonNumber,
+			episodeNumber: episodes.episodeNumber,
+			airDate: episodes.airDate
+		})
+		.from(episodes)
+		.where(eq(episodes.seriesId, seriesId));
+
+	const existingFiles = await db
+		.select({ episodeIds: episodeFiles.episodeIds, isPlaceholder: episodeFiles.isPlaceholder })
+		.from(episodeFiles)
+		.where(eq(episodeFiles.seriesId, seriesId));
+	const covered = new Set<string>();
+	for (const file of existingFiles) {
+		for (const id of (file.episodeIds as string[] | null) ?? []) covered.add(id);
+	}
+
+	const wanted = episodeRows
+		.filter((ep) => episodeInScope(ep, scope) && isAired(ep.airDate) && !covered.has(ep.id))
+		.sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber);
+
+	if (wanted.length === 0) {
+		return { written: false, count: 0, reason: 'Nothing to write' };
+	}
+
+	const baseUrl = await streamingBaseUrl();
+	const written: Array<{ fileId: string; filePath: string }> = [];
+	let lastReason: string | undefined;
+
+	for (const ep of wanted) {
+		const result = await strmService.createStrmFile({
+			mediaType: 'tv',
+			tmdbId: String(show.tmdbId),
+			seriesId,
+			season: ep.seasonNumber,
+			episode: ep.episodeNumber,
+			baseUrl
+		});
+		if (!result.success || !result.filePath) {
+			lastReason = result.error ?? 'Could not write .strm file';
+			logger.warn(
+				{ seriesId, season: ep.seasonNumber, episode: ep.episodeNumber, error: lastReason },
+				'[StreamPlaceholders] Episode placeholder skipped'
+			);
+			continue;
+		}
+		const relativePath = getLibraryRelativePath(rootFolder.path, show.path, result.filePath);
+		const samePath = await db
+			.select({ id: episodeFiles.id })
+			.from(episodeFiles)
+			.where(
+				and(eq(episodeFiles.seriesId, seriesId), eq(episodeFiles.relativePath, relativePath))
+			)
+			.limit(1);
+		if (samePath.length > 0) continue;
+
+		const stats = statSync(result.filePath);
+		const fileId = randomUUID();
+		await db.insert(episodeFiles).values({
+			id: fileId,
+			seriesId,
+			seasonNumber: ep.seasonNumber,
+			episodeIds: [ep.id],
+			relativePath,
+			size: stats.size,
+			dateAdded: new Date().toISOString(),
+			releaseGroup: 'Streaming',
+			releaseType: 'singleEpisode',
+			quality: placeholderQuality(),
+			isPlaceholder: true
+		});
+		written.push({ fileId, filePath: result.filePath });
+	}
+
+	if (written.length > 0) {
+		libraryMediaEvents.emitSeriesUpdated(seriesId);
+		logger.info(
+			{ seriesId, files: written.length, requested: wanted.length },
+			'[StreamPlaceholders] Series placeholders written'
+		);
+	}
+	return {
+		written: written.length > 0,
+		count: written.length,
+		fileId: written[0]?.fileId,
+		filePath: written[0]?.filePath,
+		reason: written.length === 0 ? (lastReason ?? 'Could not write .strm files') : undefined
+	};
+}
+
+/** Remove placeholder rows + files for a movie (never touches real files). */
+export async function removeMoviePlaceholders(movieId: string): Promise<number> {
+	const movie = await db.query.movies.findFirst({ where: eq(movies.id, movieId) });
+	if (!movie || !movie.rootFolderId) return 0;
+	const rootFolder = await db.query.rootFolders.findFirst({
+		where: eq(rootFolders.id, movie.rootFolderId)
+	});
+	if (!rootFolder) return 0;
+	const placeholders = await db
+		.select()
+		.from(movieFiles)
+		.where(and(eq(movieFiles.movieId, movieId), eq(movieFiles.isPlaceholder, true)));
+	if (placeholders.length === 0) return 0;
+
+	const { recycleEnabled } = await getFileManagementSettings();
+	let removed = 0;
+	for (const file of placeholders) {
+		const filePath = join(rootFolder.path, movie.path, file.relativePath);
+		try {
+			await deletePhysicalFile(filePath, recycleEnabled, rootFolder.path);
+		} catch (error) {
+			logger.warn(
+				{ movieId, fileId: file.id, error: error instanceof Error ? error.message : String(error) },
+				'[StreamPlaceholders] Failed to delete placeholder file; keeping row'
+			);
+			continue;
+		}
+		await db.delete(movieFiles).where(eq(movieFiles.id, file.id));
+		removed++;
+	}
+
+	if (removed > 0) {
+		const remaining = await db
+			.select({ id: movieFiles.id })
+			.from(movieFiles)
+			.where(eq(movieFiles.movieId, movieId));
+		await db.update(movies).set({ hasFile: remaining.length > 0 }).where(eq(movies.id, movieId));
+		libraryMediaEvents.emitMovieUpdated(movieId);
+	}
+	return removed;
+}
+
+/** Remove placeholder rows + files for a series scope (never touches real files). */
+export async function removeEpisodePlaceholders(
+	seriesId: string,
+	scope?: StreamPlaceholderScope
+): Promise<number> {
+	const show = await db.query.series.findFirst({ where: eq(series.id, seriesId) });
+	if (!show || !show.rootFolderId) return 0;
+	const rootFolder = await db.query.rootFolders.findFirst({
+		where: eq(rootFolders.id, show.rootFolderId)
+	});
+	if (!rootFolder) return 0;
+
+	const placeholderRows = await db
+		.select()
+		.from(episodeFiles)
+		.where(and(eq(episodeFiles.seriesId, seriesId), eq(episodeFiles.isPlaceholder, true)));
+	if (placeholderRows.length === 0) return 0;
+
+	let scopedEpisodeIds: Set<string> | null = null;
+	if (scope && !scope.all && ((scope.seasons?.length ?? 0) > 0 || (scope.episodes?.length ?? 0) > 0)) {
+		const eps = await db
+			.select({
+				id: episodes.id,
+				seasonNumber: episodes.seasonNumber,
+				episodeNumber: episodes.episodeNumber
+			})
+			.from(episodes)
+			.where(eq(episodes.seriesId, seriesId));
+		scopedEpisodeIds = new Set(eps.filter((ep) => episodeInScope(ep, scope!)).map((ep) => ep.id));
+	}
+
+	const targets = placeholderRows.filter((file) => {
+		if (!scopedEpisodeIds) return true;
+		return ((file.episodeIds as string[] | null) ?? []).some((id) => scopedEpisodeIds!.has(id));
+	});
+	if (targets.length === 0) return 0;
+
+	const { recycleEnabled } = await getFileManagementSettings();
+	const affectedEpisodeIds = new Set<string>();
+	let removed = 0;
+	for (const file of targets) {
+		const filePath = join(rootFolder.path, show.path, file.relativePath);
+		try {
+			await deletePhysicalFile(filePath, recycleEnabled, rootFolder.path);
+		} catch (error) {
+			logger.warn(
+				{ seriesId, fileId: file.id, error: error instanceof Error ? error.message : String(error) },
+				'[StreamPlaceholders] Failed to delete placeholder file; keeping row'
+			);
+			continue;
+		}
+		await db.delete(episodeFiles).where(eq(episodeFiles.id, file.id));
+		for (const id of (file.episodeIds as string[] | null) ?? []) affectedEpisodeIds.add(id);
+		removed++;
+	}
+
+	if (removed > 0) {
+		const remaining = await db
+			.select({ episodeIds: episodeFiles.episodeIds })
+			.from(episodeFiles)
+			.where(eq(episodeFiles.seriesId, seriesId));
+		const stillCovered = new Set<string>();
+		for (const file of remaining) {
+			for (const id of (file.episodeIds as string[] | null) ?? []) stillCovered.add(id);
+		}
+		for (const episodeId of affectedEpisodeIds) {
+			await db
+				.update(episodes)
+				.set({ hasFile: stillCovered.has(episodeId) })
+				.where(eq(episodes.id, episodeId));
+		}
+		libraryMediaEvents.emitSeriesUpdated(seriesId);
+	}
+	return removed;
+}

@@ -68,6 +68,8 @@
 	let mediaStatus = $state<RequestMediaStatus | null>(null);
 	/** '' = no pick: approval uses the library's profile, then the default. */
 	let selectedProfileId = $state('');
+	/** Write a temporary .strm on approval so it plays while downloading (opt-in). */
+	let streamNow = $state(false);
 
 	// Video requests only; empty when the admin offers no choice.
 	let selectableProfiles = $derived(isMusic ? [] : (counts?.selectableProfiles ?? []));
@@ -168,6 +170,7 @@
 			selectedEpisodes.clear();
 			expanded.clear();
 			selectedProfileId = '';
+			streamNow = false;
 		}
 	});
 
@@ -306,7 +309,8 @@
 			tmdbId: tmdbId as number,
 			seasons: undefined as number[] | undefined,
 			episodes: undefined as RequestEpisodeEntry[] | undefined,
-			scoringProfileId: selectedProfile ? selectedProfile.id : undefined
+			scoringProfileId: selectedProfile ? selectedProfile.id : undefined,
+			streamNow: streamNow ? true : undefined
 		};
 		if (isSeries) {
 			if (selectedSeasonCount > 0) {
@@ -556,6 +560,24 @@
 						{/if}
 					</p>
 				</div>
+			{/if}
+
+			{#if !isMusic && counts?.streamAvailable}
+				<label
+					class="flex cursor-pointer items-start gap-3 rounded-xl border border-base-content/10 bg-base-200/40 px-4 py-3"
+				>
+					<input
+						type="checkbox"
+						class="checkbox checkbox-primary checkbox-sm mt-0.5"
+						bind:checked={streamNow}
+					/>
+					<span class="min-w-0">
+						<span class="block text-sm font-semibold">{m.stream_while_download()}</span>
+						<span class="mt-0.5 block text-xs text-base-content/55">
+							{m.stream_while_download_hint()}
+						</span>
+					</span>
+				</label>
 			{/if}
 
 			{#if counts}

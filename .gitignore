@@ -134,6 +134,7 @@ docs/notes/
 
 # Test fixtures that must live outside the path guard's denylist
 .test-tmp/
+.test-tmp-sp/
 
 # ESLint cache (npm run lint)
 .eslintcache

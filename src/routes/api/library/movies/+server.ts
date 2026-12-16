@@ -4,6 +4,7 @@ import { movies, movieFiles, rootFolders } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { addMovieSchema } from '#lib/validation/schemas.js';
 import { addMovieToLibrary } from '#lib/server/library/add/add-movie.js';
+import { createMoviePlaceholder } from '#lib/server/streaming/stream-placeholders.js';
 import { ValidationError, isAppError } from '#lib/errors/index.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -79,7 +80,8 @@ export const GET: RequestHandler = async (event) => {
 					quality: f.quality,
 					mediaInfo: f.mediaInfo,
 					releaseGroup: f.releaseGroup,
-					edition: f.edition
+					edition: f.edition,
+					isPlaceholder: f.isPlaceholder
 				}))
 			};
 		});
@@ -133,6 +135,26 @@ export const POST: RequestHandler = async (event) => {
 				},
 				{ status: 409 }
 			);
+		}
+
+		if (result.data.streamNow) {
+			try {
+				const placeholder = await createMoviePlaceholder(addResult.movieId);
+				if (!placeholder.written && placeholder.reason) {
+					logger.info(
+						{ movieId: addResult.movieId, reason: placeholder.reason },
+						'[API] Stream placeholder not written'
+					);
+				}
+			} catch (placeholderError) {
+				logger.warn(
+					{
+						movieId: addResult.movieId,
+						error: placeholderError instanceof Error ? placeholderError.message : String(placeholderError)
+					},
+					'[API] Stream placeholder failed'
+				);
+			}
 		}
 
 		return Response.json({

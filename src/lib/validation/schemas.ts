@@ -2052,6 +2052,8 @@ export const addMovieSchema = z.object({
 	availabilityDelay: z.number().int().min(0).max(365).default(0),
 	searchOnAdd: z.boolean().default(true),
 	wantsSubtitles: z.boolean().default(true),
+	/** Write a temporary .strm now so the title plays while it downloads. */
+	streamNow: z.boolean().optional(),
 	/** Optional per-item language profile + subtitle requirement override at add time. */
 	languageProfileId: z.string().uuid().nullable().optional(),
 	subtitleRequirementsOverride: subtitleRequirementsOverrideSchema.nullable().optional()
@@ -2085,6 +2087,8 @@ export const addSeriesSchema = z.object({
 	monitoredSeasons: z.array(z.number().int()).optional(),
 	searchOnAdd: z.boolean().default(true),
 	wantsSubtitles: z.boolean().default(true),
+	/** Write temporary .strm files for the monitored scope while it downloads. */
+	streamNow: z.boolean().optional(),
 	/** Optional per-item language profile + subtitle requirement override at add time. */
 	languageProfileId: z.string().uuid().nullable().optional(),
 	subtitleRequirementsOverride: subtitleRequirementsOverrideSchema.nullable().optional(),

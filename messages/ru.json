@@ -3045,6 +3045,8 @@
 	"requests_profileTitle": "Профиль качества",
 	"requests_profileDefault": "По умолчанию",
 	"requests_profileDefaultHint": "Используется профиль библиотеки или профиль по умолчанию.",
+	"stream_while_download": "Смотреть во время загрузки",
+	"stream_while_download_hint": "Начните просмотр через Cinephage Streaming сразу, пока загрузка идёт в фоне.",
 	"requests_profileResolution": "Разрешение: {range}",
 	"requests_profileResolutionAny": "любое",
 	"requests_profileLabel": "Профиль: {name}",

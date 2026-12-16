@@ -683,7 +683,7 @@ export class DiskScanService extends EventEmitter {
 			const fileRows = await db
 				.select({ movieId: movieFiles.movieId })
 				.from(movieFiles)
-				.where(inArray(movieFiles.movieId, idChunk));
+				.where(and(inArray(movieFiles.movieId, idChunk), eq(movieFiles.isPlaceholder, false)));
 
 			for (const row of fileRows) {
 				moviesWithFiles.add(row.movieId);
@@ -765,7 +765,9 @@ export class DiskScanService extends EventEmitter {
 			const fileRows = await db
 				.select({ episodeIds: episodeFiles.episodeIds })
 				.from(episodeFiles)
-				.where(inArray(episodeFiles.seriesId, seriesChunk));
+				.where(
+					and(inArray(episodeFiles.seriesId, seriesChunk), eq(episodeFiles.isPlaceholder, false))
+				);
 
 			for (const file of fileRows) {
 				const ids = file.episodeIds as string[] | null;

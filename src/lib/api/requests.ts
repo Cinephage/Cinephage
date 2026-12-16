@@ -39,6 +39,8 @@ export interface MediaRequest {
 	episodes: RequestEpisodeEntry[] | null;
 	/** Quality profile the requester picked; null = library/default profile. */
 	scoringProfileId: string | null;
+	/** Asked for an instant stream placeholder while the download runs. */
+	streamNow?: boolean;
 	/** Name of that profile (list endpoint only); null when unset or deleted. */
 	scoringProfileName?: string | null;
 	requestedBy: string;
@@ -80,6 +82,8 @@ export interface RequestCountResponse {
 	tvQuotaUnit?: 'episodes' | 'seasons';
 	/** Quality profiles the caller may pick for a movie/series request. */
 	selectableProfiles?: SelectableScoringProfile[];
+	/** True when a stream placeholder can be written (streaming configured). */
+	streamAvailable?: boolean;
 }
 
 export interface SelectableScoringProfile {
@@ -98,6 +102,8 @@ export type CreateRequestInput =
 			seasons?: number[];
 			episodes?: RequestEpisodeEntry[];
 			scoringProfileId?: string;
+			/** Write a temporary .strm on approval so the title plays while it downloads. */
+			streamNow?: boolean;
 	  }
 	| { mediaType: 'music'; mbid: string };
 

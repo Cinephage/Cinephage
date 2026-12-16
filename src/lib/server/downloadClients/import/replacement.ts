@@ -17,6 +17,8 @@ export interface ReplacementFile {
 	episodeIds?: string[] | null;
 	/** .strm placeholders carry their own resolution default; callers resolve. */
 	isStrm?: boolean;
+	/** Stream + Download placeholder: retired by any real import, whatever bucket. */
+	isPlaceholder?: boolean;
 }
 
 export interface MovieReplacementInput {
@@ -52,7 +54,9 @@ export function computeMovieReplacement(input: MovieReplacementInput): string[] 
 		return input.existingFiles
 			.filter(
 				(file) =>
-					!keep.has(file.id) && (file.quality?.resolution ?? undefined) === input.newResolution
+					!keep.has(file.id) &&
+					(file.isPlaceholder === true ||
+						(file.quality?.resolution ?? undefined) === input.newResolution)
 			)
 			.map((file) => file.id);
 	}
@@ -92,7 +96,7 @@ export function computeEpisodeReplacement(input: EpisodeReplacementInput): strin
 			const covered = (file.episodeIds ?? []).filter((episodeId) => incoming.has(episodeId));
 			if (covered.length === 0) return false;
 
-			if (file.isStrm ?? file.relativePath.toLowerCase().endsWith('.strm')) {
+			if (file.isPlaceholder || (file.isStrm ?? file.relativePath.toLowerCase().endsWith('.strm'))) {
 				return input.retireStrmPlaceholders;
 			}
 

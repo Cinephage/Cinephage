@@ -172,7 +172,8 @@ export const GET: RequestHandler = async ({ params }) => {
 					quality: f.quality,
 					mediaInfo: f.mediaInfo,
 					releaseGroup: f.releaseGroup,
-					edition: f.edition
+					edition: f.edition,
+					isPlaceholder: f.isPlaceholder
 				})),
 				subtitles: existingSubtitles.map((s) => ({
 					id: s.id,

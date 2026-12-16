@@ -31,6 +31,7 @@
 	} from '#lib/api/library.js';
 	import { addMusicAlbum, addMusicArtist } from '#lib/api/music.js';
 	import { getTmdb } from '#lib/api/discover.js';
+import { getRequestCounts } from '#lib/api/requests.js';
 
 	interface Props {
 		open: boolean;
@@ -181,6 +182,9 @@
 	let desiredQualities = $state<DesiredQuality[]>([]);
 
 	let monitorType = $state<MonitorType>('all');
+	/** Write temporary .strm files now so a title plays while it downloads (opt-in). */
+	let streamNow = $state(false);
+	let streamAvailable = $state(false);
 	let monitorNewItems = $state<MonitorNewItems>('all');
 	let monitorSpecials = $state(false);
 	let seriesType = $state<SeriesType>('standard');
@@ -279,6 +283,8 @@
 			searchOnAddTouched = false;
 			wantsSubtitlesTouched = false;
 			effectiveSubtitleProfile = null;
+			streamNow = false;
+			streamAvailable = false;
 
 			loadData();
 		}
@@ -421,6 +427,16 @@
 	async function loadData() {
 		isLoading = true;
 		error = null;
+
+		if (mediaType !== 'music') {
+			void getRequestCounts()
+				.then((data) => {
+					streamAvailable = data.streamAvailable === true;
+				})
+				.catch(() => {
+					streamAvailable = false;
+				});
+		}
 
 		try {
 			if (mediaType === 'music') {
@@ -650,6 +666,7 @@
 				scoringProfileId: selectedScoringProfile || undefined,
 				monitored: willBeMonitored,
 				searchOnAdd: manualSearch ? false : willSearchOnAdd,
+				streamNow: streamNow ? true : undefined,
 				wantsSubtitles,
 				languageProfileId: selectedLanguageProfile || null,
 				subtitleRequirementsOverride
@@ -879,6 +896,20 @@
 			/>
 		{/if}
 	</div>
+
+	{#if mediaType !== 'music' && streamAvailable}
+		<label
+			class="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-base-content/10 bg-base-200/40 px-4 py-3"
+		>
+			<input type="checkbox" class="checkbox checkbox-primary checkbox-sm mt-0.5" bind:checked={streamNow} />
+			<span class="min-w-0">
+				<span class="block text-sm font-semibold">{m.stream_while_download()}</span>
+				<span class="mt-0.5 block text-xs text-base-content/55">
+					{m.stream_while_download_hint()}
+				</span>
+			</span>
+		</label>
+	{/if}
 
 	<div class="modal-action mt-6 border-t border-base-300 pt-4">
 		<button class="btn btn-ghost" onclick={handleClose} disabled={isSubmitting}> Cancel </button>
