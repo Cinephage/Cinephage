@@ -5,7 +5,9 @@
  * Resolves the file by database ID, never by raw path and validates the
  * resolved absolute path is within a configured root folder before opening it.
  *
- * Auth: API key (x-api-key header or ?api_key= query param).
+ * Auth: a streaming/main API key (x-api-key header or ?api_key= query param,
+ * validated by hooks) or a signed-in Cinephage session cookie. Keyed requests
+ * stay token-only in hooks; cookie-only GET/HEAD requests use the session path.
  */
 
 import { statSync } from 'node:fs';
@@ -70,8 +72,8 @@ async function resolveEpisodeFile(
 }
 
 export const GET: RequestHandler = async (event) => {
-	// Accept either a streaming API key (validated by hooks) or an admin session
-	if (!event.locals.apiKey && event.locals.user?.role !== 'admin') {
+	// Accept a streaming/main API key (validated by hooks) or an authenticated session
+	if (!event.locals.apiKey && !event.locals.user) {
 		return new Response('Unauthorized', { status: 401 });
 	}
 
@@ -87,7 +89,7 @@ export const GET: RequestHandler = async (event) => {
 };
 
 export const HEAD: RequestHandler = async (event) => {
-	if (!event.locals.apiKey && event.locals.user?.role !== 'admin') {
+	if (!event.locals.apiKey && !event.locals.user) {
 		return new Response(null, { status: 401 });
 	}
 

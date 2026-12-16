@@ -136,10 +136,21 @@ const customHandler: Handle = async ({ event, resolve }) => {
 			path: pathname
 		},
 		async () => {
+			/** Local movie/episode file streams (the player's direct-play routes). */
+			function isLibraryStreamRoute(path: string): boolean {
+				return (
+					path.startsWith('/api/streaming/library/movie/') ||
+					path.startsWith('/api/streaming/library/episode/')
+				);
+			}
+
 			/**
 			 * Routes that use an API key instead of a session.
 			 * The scope decides which key permission is required, so a streaming
 			 * key cannot read a calendar feed and a calendar key cannot stream.
+			 * Library movie/episode paths are also listed so keyed requests keep
+			 * their streaming-key contract; cookie-only playback takes the
+			 * session path via libraryStreamSessionAuth below.
 			 */
 			function tokenRouteScope(path: string): 'streaming' | 'calendar' | null {
 				if (path === '/api/livetv/playlist.m3u' || path.startsWith('/api/livetv/playlist.m3u/')) {
@@ -157,6 +168,9 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path.startsWith('/api/streaming/usenet/')) {
 					return 'streaming';
 				}
+				// Movie/episode files: keyed requests are token-only (verified in
+				// the token branch); cookie-only GET/HEAD takes the session path
+				// via libraryStreamSessionAuth.
 				if (path.startsWith('/api/streaming/library/')) {
 					return 'streaming';
 				}
@@ -180,7 +194,21 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				event.route.id === '/(hdhomerun)/lineup.json' ||
 				(tunerMetadataRoute && tunerAuthorization !== null);
 			const tokenApiScope = isTunerAuth ? 'streaming' : tokenRouteScope(routePath);
-			const isTokenApiRoute = tokenApiScope !== null;
+			// Library movie/episode streams are dual-auth: keyed requests
+			// (x-api-key or ?api_key=) always stay on the token path below, and
+			// keyless requests keep its API_KEY_REQUIRED answer. A cookie-bearing
+			// GET/HEAD request takes normal session resolution so a signed-in
+			// Cinephage account can direct-play. Key validation, scopes, and
+			// banned-key-owner checks are unchanged.
+			const requestMethod = event.request.method.toUpperCase();
+			const hasCookieHeader = Boolean(event.request.headers.get('cookie'));
+			const libraryStreamSessionAuth =
+				isLibraryStreamRoute(routePath) &&
+				(requestMethod === 'GET' || requestMethod === 'HEAD') &&
+				hasCookieHeader &&
+				!event.request.headers.get('x-api-key') &&
+				!event.url.searchParams.get('api_key');
+			const isTokenApiRoute = tokenApiScope !== null && !libraryStreamSessionAuth;
 
 			function isHealthRoute(path: string): boolean {
 				if (path === '/health' || path.startsWith('/health/')) {
@@ -208,6 +236,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 			 * pages offer (auto-search, subtitles, edits) are admin operations.
 			 */
 			function isViewerAllowedApiPath(path: string, method: string): boolean {
+				// Direct playback of the local files behind library metadata the
+				// viewer can already read (same read surface, now playable).
+				if (isLibraryStreamRoute(path)) {
+					return method === 'GET' || method === 'HEAD';
+				}
 				if (path === '/api/user/language') {
 					return method === 'POST' || method === 'PUT';
 				}
@@ -716,9 +749,10 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				}
 
 				// Viewer API gate: once authenticated, non-admin sessions are
-				// confined to the read-only surfaces. Streaming routes never
-				// resolve a session here (locals.user stays null), so they are
-				// unaffected; admins and admin-owned API keys pass through.
+				// confined to the read-only surfaces. Token-only streaming routes
+				// never resolve a session here (locals.user stays null), so they
+				// are unaffected; admins, admin-owned API keys, and viewers
+				// allowlisted for library file streams pass through.
 				// A banned flag also fails closed for every role - banning
 				// deletes sessions, so this only catches races and replays.
 				// Percent-encoded slashes fail closed: no allowlisted prefix

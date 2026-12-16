@@ -107,6 +107,18 @@ beforeEach(async () => {
 });
 
 describe('GET /api/streaming/library/episode/[fileId]', () => {
+	it('returns 401 without an API key or session', async () => {
+		const res = await GET(createRequestEvent(makeRequest('GET'), { fileId: FILE_ID }) as any);
+		expect(res.status).toBe(401);
+	});
+
+	it('returns 200 for a signed-in viewer session (no API key)', async () => {
+		const res = await GET(
+			createRequestEvent(makeRequest('GET'), { fileId: FILE_ID }, { auth: 'user' }) as any
+		);
+		expect(res.status).toBe(200);
+	});
+
 	it('returns 404 for unknown fileId', async () => {
 		const res = await callGet(MISSING_FILE_ID);
 		expect(res.status).toBe(404);
@@ -168,6 +180,18 @@ describe('GET /api/streaming/library/episode/[fileId]', () => {
 });
 
 describe('HEAD /api/streaming/library/episode/[fileId]', () => {
+	it('returns 401 without an API key or session', async () => {
+		const res = await HEAD(createRequestEvent(makeRequest('HEAD'), { fileId: FILE_ID }) as any);
+		expect(res.status).toBe(401);
+	});
+
+	it('returns 200 for a signed-in viewer session (no API key)', async () => {
+		const res = await HEAD(
+			createRequestEvent(makeRequest('HEAD'), { fileId: FILE_ID }, { auth: 'user' }) as any
+		);
+		expect(res.status).toBe(200);
+	});
+
 	it('returns 404 for unknown fileId', async () => {
 		const res = await callHead(MISSING_FILE_ID);
 		expect(res.status).toBe(404);
