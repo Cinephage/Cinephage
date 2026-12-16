@@ -94,10 +94,16 @@ function episodeInScope(
 }
 
 /**
- * Write a placeholder .strm for a movie. No-op when the movie already has any
- * file (real or placeholder) or no writable root folder / streaming key.
+ * Write a stream .strm library row for a movie. Placeholder mode is the
+ * temporary Stream + Download file (never sets has_file); permanent mode is the
+ * Stream / Watch entry, which marks the movie available. No-op when a real file
+ * already covers the movie (or, for a placeholder, any file at all).
  */
-export async function createMoviePlaceholder(movieId: string): Promise<PlaceholderWriteResult> {
+async function writeMovieStrm(
+	movieId: string,
+	mode: 'placeholder' | 'permanent'
+): Promise<PlaceholderWriteResult> {
+	const permanent = mode === 'permanent';
 	const movie = await db.query.movies.findFirst({ where: eq(movies.id, movieId) });
 	if (!movie) return { written: false, count: 0, reason: 'Movie not found' };
 	if (!movie.rootFolderId) {
@@ -112,11 +118,22 @@ export async function createMoviePlaceholder(movieId: string): Promise<Placehold
 		.select({ id: movieFiles.id, isPlaceholder: movieFiles.isPlaceholder })
 		.from(movieFiles)
 		.where(eq(movieFiles.movieId, movieId));
-	if (existing.some((file) => file.isPlaceholder)) {
-		return { written: false, count: 0, reason: 'Placeholder already exists' };
-	}
-	if (existing.length > 0) {
-		return { written: false, count: 0, reason: 'Movie already has a file' };
+	if (permanent) {
+		if (existing.length > 0) {
+			return {
+				written: false,
+				count: 0,
+				fileId: existing[0].id,
+				reason: 'Movie already has a file'
+			};
+		}
+	} else {
+		if (existing.some((file) => file.isPlaceholder)) {
+			return { written: false, count: 0, reason: 'Placeholder already exists' };
+		}
+		if (existing.length > 0) {
+			return { written: false, count: 0, reason: 'Movie already has a file' };
+		}
 	}
 
 	const baseUrl = await streamingBaseUrl();
@@ -141,24 +158,40 @@ export async function createMoviePlaceholder(movieId: string): Promise<Placehold
 		dateAdded: new Date().toISOString(),
 		releaseGroup: 'Streaming',
 		quality: placeholderQuality(),
-		isPlaceholder: true
+		isPlaceholder: !permanent
 	});
+	if (permanent) {
+		await db.update(movies).set({ hasFile: true }).where(eq(movies.id, movieId));
+	}
 	libraryMediaEvents.emitMovieUpdated(movieId);
 	logger.info(
-		{ movieId, fileId, relativePath },
-		'[StreamPlaceholders] Movie placeholder written'
+		{ movieId, fileId, relativePath, mode },
+		'[StreamPlaceholders] Movie stream file written'
 	);
 	return { written: true, fileId, filePath: result.filePath, count: 1 };
 }
 
+/** Temporary Stream + Download placeholder for a movie. */
+export async function createMoviePlaceholder(movieId: string): Promise<PlaceholderWriteResult> {
+	return writeMovieStrm(movieId, 'placeholder');
+}
+
+/** Permanent Stream / Watch `.strm` for a movie; sets the movie's hasFile. */
+export async function createMovieStreamFile(movieId: string): Promise<PlaceholderWriteResult> {
+	return writeMovieStrm(movieId, 'permanent');
+}
+
 /**
- * Write placeholder .strm files for every aired episode in scope that has no
- * file yet. Returns the number written (0 when everything is already covered).
+ * Write stream .strm files for every aired episode in scope that has no file
+ * yet. Placeholder mode marks rows is_placeholder (never sets has_file);
+ * permanent mode marks the covered episodes available.
  */
-export async function createEpisodePlaceholders(
+async function writeEpisodeStrms(
 	seriesId: string,
-	scope: StreamPlaceholderScope
+	scope: StreamPlaceholderScope,
+	mode: 'placeholder' | 'permanent'
 ): Promise<PlaceholderWriteResult> {
+	const permanent = mode === 'permanent';
 	const show = await db.query.series.findFirst({ where: eq(series.id, seriesId) });
 	if (!show) return { written: false, count: 0, reason: 'Series not found' };
 	if (!show.rootFolderId) {
@@ -197,7 +230,7 @@ export async function createEpisodePlaceholders(
 	}
 
 	const baseUrl = await streamingBaseUrl();
-	const written: Array<{ fileId: string; filePath: string }> = [];
+	const written: Array<{ fileId: string; filePath: string; episodeId: string }> = [];
 	let lastReason: string | undefined;
 
 	for (const ep of wanted) {
@@ -213,7 +246,7 @@ export async function createEpisodePlaceholders(
 			lastReason = result.error ?? 'Could not write .strm file';
 			logger.warn(
 				{ seriesId, season: ep.seasonNumber, episode: ep.episodeNumber, error: lastReason },
-				'[StreamPlaceholders] Episode placeholder skipped'
+				'[StreamPlaceholders] Episode stream file skipped'
 			);
 			continue;
 		}
@@ -240,16 +273,21 @@ export async function createEpisodePlaceholders(
 			releaseGroup: 'Streaming',
 			releaseType: 'singleEpisode',
 			quality: placeholderQuality(),
-			isPlaceholder: true
+			isPlaceholder: !permanent
 		});
-		written.push({ fileId, filePath: result.filePath });
+		written.push({ fileId, filePath: result.filePath, episodeId: ep.id });
 	}
 
 	if (written.length > 0) {
+		if (permanent) {
+			for (const entry of written) {
+				await db.update(episodes).set({ hasFile: true }).where(eq(episodes.id, entry.episodeId));
+			}
+		}
 		libraryMediaEvents.emitSeriesUpdated(seriesId);
 		logger.info(
-			{ seriesId, files: written.length, requested: wanted.length },
-			'[StreamPlaceholders] Series placeholders written'
+			{ seriesId, files: written.length, requested: wanted.length, mode },
+			'[StreamPlaceholders] Series stream files written'
 		);
 	}
 	return {
@@ -259,6 +297,22 @@ export async function createEpisodePlaceholders(
 		filePath: written[0]?.filePath,
 		reason: written.length === 0 ? (lastReason ?? 'Could not write .strm files') : undefined
 	};
+}
+
+/** Temporary Stream + Download placeholders for a series scope. */
+export async function createEpisodePlaceholders(
+	seriesId: string,
+	scope: StreamPlaceholderScope
+): Promise<PlaceholderWriteResult> {
+	return writeEpisodeStrms(seriesId, scope, 'placeholder');
+}
+
+/** Permanent Stream / Watch `.strm` files for a series scope; sets episodes' hasFile. */
+export async function createEpisodeStreamFiles(
+	seriesId: string,
+	scope: StreamPlaceholderScope
+): Promise<PlaceholderWriteResult> {
+	return writeEpisodeStrms(seriesId, scope, 'permanent');
 }
 
 /** Remove placeholder rows + files for a movie (never touches real files). */

@@ -19,6 +19,7 @@ import {
 } from '#lib/server/library/LibraryAddService.js';
 import { addMovieToLibrary } from '#lib/server/library/add/add-movie.js';
 import { addSeriesToLibrary } from '#lib/server/library/add/add-series.js';
+import { resolveDefaultRootFolderId } from '#lib/server/library/default-root-folder.js';
 import { blockedMediaService } from '#lib/server/blocked-media/service.js';
 import { addAlbumFromReleaseGroup } from '#lib/server/music/add-album.js';
 import { musicBrainz } from '#lib/server/music/musicbrainz.js';
@@ -1202,38 +1203,7 @@ export class RequestService {
 		mediaType: RequestMediaType,
 		tmdbId: number | null
 	): Promise<string | null> {
-		if (mediaType === 'music') {
-			const musicFolders = await db
-				.select({
-					id: rootFolders.id,
-					isDefault: rootFolders.isDefault,
-					readOnly: rootFolders.readOnly
-				})
-				.from(rootFolders)
-				.where(and(eq(rootFolders.mediaType, 'music'), eq(rootFolders.readOnly, false)));
-			if (musicFolders.length === 0) return null;
-			return (musicFolders.find((c) => c.isDefault) ?? musicFolders[0]).id;
-		}
-
-		const folderMediaType = mediaType === 'movie' ? 'movie' : 'tv';
-		const candidates = await db
-			.select({
-				id: rootFolders.id,
-				mediaSubType: rootFolders.mediaSubType,
-				isDefault: rootFolders.isDefault,
-				readOnly: rootFolders.readOnly
-			})
-			.from(rootFolders)
-			.where(and(eq(rootFolders.mediaType, folderMediaType), eq(rootFolders.readOnly, false)));
-
-		if (candidates.length === 0) return null;
-		if (tmdbId === null) return null;
-
-		const snapshot = await this.fetchSnapshot(mediaType, tmdbId);
-		const wantedSubType = snapshot.isAnime ? 'anime' : 'standard';
-		const subtypeMatch = candidates.filter((c) => c.mediaSubType === wantedSubType);
-		const pool = subtypeMatch.length > 0 ? subtypeMatch : candidates;
-		return (pool.find((c) => c.isDefault) ?? pool[0]).id;
+		return resolveDefaultRootFolderId(mediaType, tmdbId);
 	}
 
 	async decline(requestId: string, admin: RequesterContext, reason: string) {

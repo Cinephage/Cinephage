@@ -2108,6 +2108,12 @@ export const addSeriesSchema = z.object({
 /**
  * Schema for bulk adding movies to the library.
  */
+/** Stream-only add (Watch / Stream): add or reuse a title and write .strm files. */
+export const streamAddSchema = z.object({
+	mediaType: z.enum(['movie', 'series']),
+	tmdbId: z.number().int().positive()
+});
+
 export const bulkAddMoviesSchema = z.object({
 	tmdbIds: z.array(z.number().int().positive()).min(1).max(50),
 	rootFolderId: z.string().min(1),
