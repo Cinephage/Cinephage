@@ -20,6 +20,17 @@ import {
 	heightToResolution
 } from '#lib/server/storage/reconciliation/matchers.js';
 
+/** One row of a ranked list (Most Played, Largest Files). */
+export type RankedMediaItem = {
+	title: string;
+	/** Library detail page, when Cinephage tracks the title. */
+	href: string | null;
+	playCount?: number;
+	fileSize?: number | null;
+	resolution: string | null;
+	videoCodec?: string | null;
+};
+
 export const load: LayoutServerLoad = async ({ parent }) => {
 	await parent();
 
@@ -256,28 +267,77 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 		)
 		.all();
 
-	const topItemRows =
-		enabledServerIds.length === 0
+	// Most Played is split by kind. Rows are grouped by TMDB id (falling back
+	// to the title) so a title synced from several servers, or a show's many
+	// episodes, is one ranked entry. A show's quality is its best episode's.
+	const rankPlayed = (itemType: 'movie' | 'episode') => {
+		if (enabledServerIds.length === 0) return [];
+		const nameColumn =
+			itemType === 'movie' ? mediaServerSyncedItems.title : mediaServerSyncedItems.seriesName;
+		const groupKey = sql`coalesce(cast(${mediaServerSyncedItems.tmdbId} as text), ${nameColumn})`;
+		return db
+			.select({
+				tmdbId: sql<number | null>`max(${mediaServerSyncedItems.tmdbId})`,
+				title: sql<string | null>`max(${nameColumn})`,
+				playCount: sql<number>`sum(${mediaServerSyncedItems.playCount})`,
+				width: sql<number | null>`max(${mediaServerSyncedItems.width})`,
+				height: sql<number | null>`max(${mediaServerSyncedItems.height})`
+			})
+			.from(mediaServerSyncedItems)
+			.where(
+				and(
+					serverFilter,
+					eq(mediaServerSyncedItems.itemType, itemType),
+					sql`${mediaServerSyncedItems.playCount} > 0`
+				)
+			)
+			.groupBy(groupKey)
+			.orderBy(sql`sum(${mediaServerSyncedItems.playCount}) desc`)
+			.limit(5)
+			.all();
+	};
+	const playedMovieRows = rankPlayed('movie');
+	const playedShowRows = rankPlayed('episode');
+
+	// Link ranked titles to their library page when Cinephage tracks them.
+	const tmdbIdsOf = (rows: Array<{ tmdbId: number | null }>) =>
+		rows.map((r) => r.tmdbId).filter((id): id is number => typeof id === 'number');
+	const movieTmdbIds = tmdbIdsOf(playedMovieRows);
+	const showTmdbIds = tmdbIdsOf(playedShowRows);
+	const movieIdByTmdb = new Map(
+		(movieTmdbIds.length === 0
 			? []
 			: db
-					.select({
-						title: mediaServerSyncedItems.title,
-						seriesName: mediaServerSyncedItems.seriesName,
-						playCount: mediaServerSyncedItems.playCount,
-						width: mediaServerSyncedItems.width,
-						height: mediaServerSyncedItems.height,
-						fileSize: mediaServerSyncedItems.fileSize,
-						itemType: mediaServerSyncedItems.itemType
-					})
-					.from(mediaServerSyncedItems)
-					.where(and(sql`${mediaServerSyncedItems.playCount} > 0`, playableFilter))
-					.orderBy(desc(mediaServerSyncedItems.playCount))
-					.limit(5)
-					.all();
-	const topItems = topItemRows.map(({ width, height, ...item }) => ({
-		...item,
-		resolution: heightToResolution(height, width)
-	}));
+					.select({ id: movies.id, tmdbId: movies.tmdbId })
+					.from(movies)
+					.where(inArray(movies.tmdbId, movieTmdbIds))
+					.all()
+		).map((r) => [r.tmdbId, r.id])
+	);
+	const seriesIdByTmdb = new Map(
+		(showTmdbIds.length === 0
+			? []
+			: db
+					.select({ id: series.id, tmdbId: series.tmdbId })
+					.from(series)
+					.where(inArray(series.tmdbId, showTmdbIds))
+					.all()
+		).map((r) => [r.tmdbId, r.id])
+	);
+
+	const toPlayedItem =
+		(kind: 'movie' | 'tv', ids: Map<number, string>) =>
+		(row: (typeof playedMovieRows)[number]): RankedMediaItem => {
+			const localId = row.tmdbId !== null ? ids.get(row.tmdbId) : undefined;
+			return {
+				title: row.title ?? 'Unknown',
+				href: localId ? `/library/${kind}/${localId}` : null,
+				playCount: Number(row.playCount ?? 0),
+				resolution: heightToResolution(row.height, row.width)
+			};
+		};
+	const topMovies = playedMovieRows.map(toPlayedItem('movie', movieIdByTmdb));
+	const topShows = playedShowRows.map(toPlayedItem('tv', seriesIdByTmdb));
 
 	// Unlike Most Played (which only a media server can report), file size is
 	// Cinephage's own data - it has nothing to do with whether a media server
@@ -286,6 +346,7 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 	// Largest Files keeps working with zero media servers configured.
 	const topMovieFiles = db
 		.select({
+			id: movies.id,
 			title: movies.title,
 			fileSize: movieFiles.size,
 			quality: movieFiles.quality,
@@ -299,6 +360,7 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 		.all();
 	const topEpisodeFiles = db
 		.select({
+			id: series.id,
 			seriesName: series.title,
 			fileSize: episodeFiles.size,
 			quality: episodeFiles.quality,
@@ -310,39 +372,28 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 		.orderBy(desc(episodeFiles.size))
 		.limit(5)
 		.all();
+	const describeLargest = (
+		f: (typeof topMovieFiles)[number] | (typeof topEpisodeFiles)[number],
+		title: string,
+		href: string
+	): RankedMediaItem => ({
+		title,
+		href,
+		fileSize: f.fileSize,
+		// The stored parsed resolution wins over raw probed height, which
+		// mislabels cropped widescreen encodes.
+		resolution: extractResolution(
+			f.quality as Parameters<typeof extractResolution>[0],
+			f.mediaInfo as Parameters<typeof extractResolution>[1]
+		),
+		videoCodec: extractVideoCodec(
+			f.quality as Parameters<typeof extractVideoCodec>[0],
+			f.mediaInfo as Parameters<typeof extractVideoCodec>[1]
+		)
+	});
 	const largestItems = [
-		...topMovieFiles.map((f) => ({
-			title: f.title,
-			seriesName: null as string | null,
-			fileSize: f.fileSize,
-			// The stored parsed resolution wins over raw probed height, which
-			// mislabels cropped widescreen encodes.
-			resolution: extractResolution(
-				f.quality as Parameters<typeof extractResolution>[0],
-				f.mediaInfo as Parameters<typeof extractResolution>[1]
-			),
-			videoCodec: extractVideoCodec(
-				f.quality as Parameters<typeof extractVideoCodec>[0],
-				f.mediaInfo as Parameters<typeof extractVideoCodec>[1]
-			),
-			itemType: 'movie'
-		})),
-		...topEpisodeFiles.map((f) => ({
-			title: f.seriesName,
-			seriesName: f.seriesName as string | null,
-			fileSize: f.fileSize,
-			// The stored parsed resolution wins over raw probed height, which
-			// mislabels cropped widescreen encodes.
-			resolution: extractResolution(
-				f.quality as Parameters<typeof extractResolution>[0],
-				f.mediaInfo as Parameters<typeof extractResolution>[1]
-			),
-			videoCodec: extractVideoCodec(
-				f.quality as Parameters<typeof extractVideoCodec>[0],
-				f.mediaInfo as Parameters<typeof extractVideoCodec>[1]
-			),
-			itemType: 'episode'
-		}))
+		...topMovieFiles.map((f) => describeLargest(f, f.title, `/library/movie/${f.id}`)),
+		...topEpisodeFiles.map((f) => describeLargest(f, f.seriesName, `/library/tv/${f.id}`))
 	]
 		.sort((a, b) => (b.fileSize ?? 0) - (a.fileSize ?? 0))
 		.slice(0, 5);
@@ -364,7 +415,8 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 		servers,
 		insights,
 		allInsights,
-		topItems,
+		topMovies,
+		topShows,
 		largestItems
 	};
 };
