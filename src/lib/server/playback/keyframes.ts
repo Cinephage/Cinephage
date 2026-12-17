@@ -12,6 +12,8 @@
 import { spawn } from 'node:child_process';
 
 export const KEYFRAME_PROBE_TIMEOUT_MS = 5000;
+/** Full-file packet scan fallback (used only when container cues are absent). */
+export const KEYFRAME_SCAN_TIMEOUT_MS = 20_000;
 /** Look-back windows (seconds) tried in order before scanning from 0. */
 const LOOKBACK_WINDOWS_SEC = [30, 180, 900];
 /** Probe past the target so a keyframe exactly at the target is included. */
@@ -49,10 +51,10 @@ export function parseKeyframePackets(stdout: string): number[] {
 	return times.sort((a, b) => a - b);
 }
 
-function probeKeyframesInWindow(
+function probeKeyframes(
 	sourcePath: string,
-	startSec: number,
-	endSec: number
+	interval: string | null,
+	timeoutMs: number
 ): Promise<number[] | null> {
 	return new Promise((resolve) => {
 		let stdout = '';
@@ -66,23 +68,19 @@ function probeKeyframesInWindow(
 		let timer: NodeJS.Timeout | null = null;
 		let proc: ReturnType<typeof spawn>;
 		try {
-			proc = spawn(
-				ffprobePath(),
-				[
-					'-v',
-					'error',
-					'-select_streams',
-					'v:0',
-					'-show_entries',
-					'packet=pts_time,flags',
-					'-of',
-					'csv=p=0',
-					'-read_intervals',
-					`${startSec.toFixed(3)}%${endSec.toFixed(3)}`,
-					sourcePath
-				],
-				{ stdio: ['ignore', 'pipe', 'pipe'] }
-			);
+			const args = [
+				'-v',
+				'error',
+				'-select_streams',
+				'v:0',
+				'-show_entries',
+				'packet=pts_time,flags',
+				'-of',
+				'csv=p=0'
+			];
+			if (interval !== null) args.push('-read_intervals', interval);
+			args.push(sourcePath);
+			proc = spawn(ffprobePath(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
 		} catch {
 			resolve(null);
 			return;
@@ -94,7 +92,7 @@ function probeKeyframesInWindow(
 				// already gone
 			}
 			finish(null);
-		}, KEYFRAME_PROBE_TIMEOUT_MS);
+		}, timeoutMs);
 		timer.unref();
 		proc.stdout?.on('data', (chunk: Buffer) => {
 			stdout += chunk.toString();
@@ -108,6 +106,26 @@ function probeKeyframesInWindow(
 			finish(parseKeyframePackets(stdout));
 		});
 	});
+}
+
+function probeKeyframesInWindow(
+	sourcePath: string,
+	startSec: number,
+	endSec: number
+): Promise<number[] | null> {
+	return probeKeyframes(
+		sourcePath,
+		`${startSec.toFixed(3)}%${endSec.toFixed(3)}`,
+		KEYFRAME_PROBE_TIMEOUT_MS
+	);
+}
+
+/**
+ * Every video keyframe timestamp in the file (ascending, seconds). Slow on
+ * long files — only used when container metadata (MKV cues) is unavailable.
+ */
+export function listKeyframes(sourcePath: string): Promise<number[] | null> {
+	return probeKeyframes(sourcePath, null, KEYFRAME_SCAN_TIMEOUT_MS);
 }
 
 /**

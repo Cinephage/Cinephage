@@ -29,6 +29,7 @@ import {
 	PLAYLIST_NAME,
 	subtitleSidecarFileName
 } from './recipe.js';
+import { buildSessionVodPlaylist } from './session-playlist.js';
 import { extractSubtitleToVtt } from './subtitle-extract.js';
 import {
 	countPlaylistSegments,
@@ -84,6 +85,8 @@ interface SessionRecord extends PlaybackSessionInfo {
 	/** Segments below this index were pruned from the work dir. */
 	pruneFloor: number;
 	pausedForThrottle: boolean;
+	/** VOD playlist served to the client (ffmpeg's own EVENT playlist is internal). */
+	vodPlaylist: string | null;
 }
 
 function segmentIndexFor(fileName: string): number | null {
@@ -114,7 +117,11 @@ export interface CreateSessionInput {
 }
 
 export type CreateSessionFailureCode =
-	'PLAYBACK_DISABLED' | 'TRANSCODE_BUSY' | 'TRANSCODE_UNAVAILABLE' | 'TRANSCODE_FAILED';
+	| 'PLAYBACK_DISABLED'
+	| 'TRANSCODE_BUSY'
+	| 'TRANSCODE_UNAVAILABLE'
+	| 'TRANSCODE_FAILED'
+	| 'NO_MEDIA_INFO';
 
 export type CreateSessionResult =
 	| { ok: true; session: PlaybackSessionInfo }
@@ -287,6 +294,29 @@ export class PlaybackManager {
 
 		await this.ensureStartupSweep(settings);
 
+		let vodPlaylist: string | null = null;
+		let exactFps: number | null = null;
+		const sessionStart = method === 'direct' ? 0 : input.startPositionSec;
+		if (method !== 'direct') {
+			const plan = await buildSessionVodPlaylist({
+				sourcePath: input.sourcePath,
+				method,
+				startPositionSec: sessionStart,
+				durationSec: input.durationSec ?? 0,
+				fps: input.fps
+			});
+			if (!plan) {
+				return {
+					ok: false,
+					status: 409,
+					code: 'NO_MEDIA_INFO',
+					error: 'Could not build the playback playlist for this file'
+				};
+			}
+			vodPlaylist = plan.playlist;
+			exactFps = plan.exactFps;
+		}
+
 		const id = `pb_${randomUUID()}`;
 		const workDir = join(resolveTranscodeRoot(settings), id);
 		const createdAt = this.now();
@@ -313,7 +343,8 @@ export class PlaybackManager {
 			segmentDurationSec: method === 'transcode' ? 3 : 6,
 			lastRequestedSegment: 0,
 			pruneFloor: 0,
-			pausedForThrottle: false
+			pausedForThrottle: false,
+			vodPlaylist
 		};
 		this.sessions.set(id, session);
 
@@ -354,7 +385,7 @@ export class PlaybackManager {
 			workDir,
 			segmentDurationSec: method === 'transcode' ? 3 : 6,
 			threads,
-			fps: input.fps
+			fps: exactFps ?? input.fps
 		});
 
 		let child: ChildProcess;
@@ -668,6 +699,42 @@ export class PlaybackManager {
 			}
 			await sleep(FILE_POLL_MS);
 		}
+	}
+
+	/**
+	 * The client-facing VOD playlist for a session. Call `waitForPlaylist` first
+	 * so ffmpeg has started and any early failure is reported; the returned text
+	 * is static for the life of the session.
+	 */
+	getVodPlaylist(
+		id: string
+	): { ok: true; text: string } | { ok: false; error: string; code: string; status: number } {
+		const session = this.sessions.get(id);
+		if (!session) {
+			return {
+				ok: false,
+				error: 'Playback session not found',
+				code: 'SESSION_NOT_FOUND',
+				status: 404
+			};
+		}
+		if (session.method === 'direct') {
+			return {
+				ok: false,
+				error: 'Direct-play sessions have no playlist',
+				code: 'NOT_AN_HLS_SESSION',
+				status: 400
+			};
+		}
+		if (!session.vodPlaylist) {
+			return {
+				ok: false,
+				error: 'Playlist is not ready',
+				code: 'PLAYLIST_NOT_READY',
+				status: 503
+			};
+		}
+		return { ok: true, text: session.vodPlaylist };
 	}
 
 	private playlistListsSegment(text: string, fileName: string): boolean {

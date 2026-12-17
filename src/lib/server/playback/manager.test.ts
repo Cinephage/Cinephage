@@ -199,10 +199,14 @@ describeWithFfmpeg('PlaybackManager', () => {
 
 		const playlist = await manager.waitForPlaylist(created.session.id);
 		expect(playlist.ok).toBe(true);
-		if (playlist.ok) {
-			expect(playlist.text).toContain('#EXTM3U');
-			expect(playlist.text).toContain('#EXT-X-MAP:URI="init.mp4"');
-			expect(playlist.text).toContain('seg_00000.m4s');
+
+		const vod = manager.getVodPlaylist(created.session.id);
+		expect(vod.ok).toBe(true);
+		if (vod.ok) {
+			expect(vod.text).toContain('#EXT-X-PLAYLIST-TYPE:VOD');
+			expect(vod.text).toContain('#EXT-X-MAP:URI="init.mp4"');
+			expect(vod.text).toContain('seg_00000.m4s');
+			expect(vod.text.trimEnd().endsWith('#EXT-X-ENDLIST')).toBe(true);
 		}
 
 		const init = await manager.waitForInitSegment(created.session.id);
@@ -219,6 +223,14 @@ describeWithFfmpeg('PlaybackManager', () => {
 		const ended = manager.get(created.session.id);
 		expect(ended?.status).toBe('ended');
 		expect(ended?.error).toBeNull();
+
+		if (vod.ok) {
+			const produced = readdirSync(join(tempDir, created.session.id)).filter((name) =>
+				/^seg_\d{5}\.m4s$/.test(name)
+			);
+			const planned = (vod.text.match(/#EXTINF/g) ?? []).length;
+			expect(planned).toBe(produced.length);
+		}
 
 		expect(await manager.stop(created.session.id, 'u1')).toBe('stopped');
 		expect(manager.get(created.session.id)).toBeNull();
@@ -641,6 +653,48 @@ describeWithFfmpeg('PlaybackManager', () => {
 		const pruned = await manager.waitForSegment(id, 'seg_00000.m4s', 500);
 		expect(pruned.ok).toBe(false);
 		if (!pruned.ok) expect(pruned.code).toBe('SEGMENT_NOT_FOUND');
+
+		await manager.stop(id, 'u1');
+		await manager.clear();
+	});
+
+	it('serves a VOD playlist whose segment count matches the transcode output', async () => {
+		const tempDir = join(workRoot, 's-vod-transcode');
+		const manager = new PlaybackManager({
+			settingsProvider: async () => settings({ tempDir, maxEncodeAheadSec: 0 }),
+			sweepIntervalMs: 0,
+			throttleIntervalMs: 0
+		});
+		const created = await manager.createSession({
+			userId: 'u1',
+			kind: 'movie',
+			fileId: 'f14',
+			sourcePath: source,
+			decision: transcodeDecision(),
+			videoStreamIndex: 0,
+			fps: 15,
+			subtitleStreamIndexes: [],
+			startPositionSec: 0,
+			durationSec: 5
+		});
+		expect(created.ok).toBe(true);
+		if (!created.ok) return;
+		const id = created.session.id;
+
+		const ready = await manager.waitForPlaylist(id);
+		expect(ready.ok).toBe(true);
+		const vod = manager.getVodPlaylist(id);
+		expect(vod.ok).toBe(true);
+		if (vod.ok) {
+			// 75 frames at 15 fps, gop 45 -> 3 s + 2 s.
+			expect(vod.text).toContain('#EXTINF:3.000000,');
+			expect(vod.text).toContain('#EXTINF:2.000000,');
+			expect((vod.text.match(/#EXTINF/g) ?? []).length).toBe(2);
+		}
+
+		await waitForStatus(manager, id, ['ended']);
+		const produced = readdirSync(join(tempDir, id)).filter((name) => /^seg_\d{5}\.m4s$/.test(name));
+		expect(produced.length).toBe(2);
 
 		await manager.stop(id, 'u1');
 		await manager.clear();

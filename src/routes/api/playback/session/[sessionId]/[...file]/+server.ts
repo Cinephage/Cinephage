@@ -2,7 +2,8 @@
  * GET /api/playback/session/[sessionId]/[...file]
  *
  * Serves one playback session's HLS output and subtitle sidecars:
- *  - main.m3u8          media playlist (waits until ffmpeg wrote it)
+ *  - main.m3u8          VOD media playlist (waits until ffmpeg started so
+ *                       early failures surface, then serves the static plan)
  *  - init.mp4           fMP4 initialization segment
  *  - seg_NNNNN.m4s      media segment (waits until the playlist lists it,
  *                       which proves ffmpeg closed the segment file)
@@ -73,11 +74,18 @@ export const GET: RequestHandler = async (event) => {
 
 	try {
 		if (fileName === PLAYLIST_NAME) {
-			const result = await manager.waitForPlaylist(sessionId);
-			if (!result.ok) {
-				return Response.json({ error: result.error, code: result.code }, { status: result.status });
+			const ready = await manager.waitForPlaylist(sessionId);
+			if (!ready.ok) {
+				return Response.json({ error: ready.error, code: ready.code }, { status: ready.status });
 			}
-			return new Response(result.text, {
+			const playlist = manager.getVodPlaylist(sessionId);
+			if (!playlist.ok) {
+				return Response.json(
+					{ error: playlist.error, code: playlist.code },
+					{ status: playlist.status }
+				);
+			}
+			return new Response(playlist.text, {
 				headers: {
 					'Content-Type': 'application/vnd.apple.mpegurl; charset=utf-8',
 					'Cache-Control': 'no-store'

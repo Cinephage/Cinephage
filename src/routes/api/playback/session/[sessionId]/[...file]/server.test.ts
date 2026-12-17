@@ -21,6 +21,7 @@ const managerMock = vi.hoisted(() => ({
 	get: vi.fn(),
 	touch: vi.fn(),
 	waitForPlaylist: vi.fn(),
+	getVodPlaylist: vi.fn(),
 	waitForInitSegment: vi.fn(),
 	waitForSegment: vi.fn(),
 	getSubtitleVtt: vi.fn()
@@ -73,6 +74,7 @@ beforeEach(() => {
 	managerMock.touch.mockReset();
 	managerMock.get.mockReturnValue(session);
 	managerMock.waitForPlaylist.mockReset();
+	managerMock.getVodPlaylist.mockReset();
 	managerMock.waitForInitSegment.mockReset();
 	managerMock.waitForSegment.mockReset();
 	managerMock.getSubtitleVtt.mockReset();
@@ -95,17 +97,33 @@ describe('GET /api/playback/session/[sessionId]/[...file]', () => {
 		expect(managerMock.touch).not.toHaveBeenCalled();
 	});
 
-	it('serves the media playlist and touches the session', async () => {
-		managerMock.waitForPlaylist.mockResolvedValue({
+	it('serves the VOD media playlist and touches the session', async () => {
+		managerMock.waitForPlaylist.mockResolvedValue({ ok: true, text: '#EXTM3U\n' });
+		managerMock.getVodPlaylist.mockReturnValue({
 			ok: true,
-			text: '#EXTM3U\n#EXTINF:3.0,\nseg_00000.m4s\n'
+			text: '#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:3.000000,\nseg_00000.m4s\n#EXT-X-ENDLIST\n'
 		});
 		const res = await callGet('main.m3u8');
 		expect(res.status).toBe(200);
 		expect(res.headers.get('Content-Type')).toContain('application/vnd.apple.mpegurl');
 		expect(res.headers.get('Cache-Control')).toBe('no-store');
-		expect(await res.text()).toContain('seg_00000.m4s');
+		const body = await res.text();
+		expect(body).toContain('#EXT-X-PLAYLIST-TYPE:VOD');
+		expect(body).toContain('seg_00000.m4s');
 		expect(managerMock.touch).toHaveBeenCalledWith('sess-1');
+	});
+
+	it('passes through getVodPlaylist failures', async () => {
+		managerMock.waitForPlaylist.mockResolvedValue({ ok: true, text: '#EXTM3U\n' });
+		managerMock.getVodPlaylist.mockReturnValue({
+			ok: false,
+			status: 503,
+			code: 'PLAYLIST_NOT_READY',
+			error: 'Playlist is not ready'
+		});
+		const res = await callGet('main.m3u8');
+		expect(res.status).toBe(503);
+		expect((await res.json()).code).toBe('PLAYLIST_NOT_READY');
 	});
 
 	it('passes through manager wait failures with their status and code', async () => {

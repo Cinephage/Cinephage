@@ -5,11 +5,10 @@
  * writes fMP4 HLS into a session directory. No I/O here - golden-args tests
  * pin the exact command lines, and the job manager spawns them.
  *
- * Output shape: init.mp4 + seg_00000.m4s ... + main.m3u8. The playlist is
- * written as an EVENT playlist because ffmpeg only writes a VOD playlist once
- * the encode is finished; EVENT grows segment by segment so the player can
- * start after the first segment and the route can tell a segment is complete
- * by its presence in the playlist.
+ * Output shape: init.mp4 + seg_00000.m4s ... + main.m3u8. ffmpeg writes an
+ * EVENT playlist as an internal progress marker (the route uses it to know a
+ * segment is closed); clients receive the VOD playlist generated up front by
+ * `session-playlist.ts`, so hls.js sees the full duration without live hacks.
  */
 
 import type { PlaybackDecision } from '#lib/types/playback.js';
