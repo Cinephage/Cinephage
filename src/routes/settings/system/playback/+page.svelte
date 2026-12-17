@@ -1,12 +1,16 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { Loader2 } from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { ToggleSetting } from '#lib/components/ui/modal/index.js';
 	import {
+		getActivePlaybackSessions,
 		getPlaybackSettings,
 		savePlaybackSettings,
+		stopPlaybackSession,
+		type PlaybackSessionSummary,
 		type PlaybackSettingsResponse
 	} from '#lib/api/settings.js';
 
@@ -18,10 +22,68 @@
 		void load();
 	});
 
+	let sessions = $state<PlaybackSessionSummary[]>([]);
+	let sessionsLoading = $state(false);
+	let sessionsError = $state<string | null>(null);
+	let stoppingIds = $state<Record<string, boolean>>({});
+	let sessionsTimer: ReturnType<typeof setInterval> | null = null;
+
+	onDestroy(() => {
+		if (sessionsTimer) clearInterval(sessionsTimer);
+	});
+
+	function formatSeconds(value: number | null | undefined): string {
+		if (!value || !Number.isFinite(value)) return '0:00';
+		const total = Math.max(0, Math.floor(value));
+		const h = Math.floor(total / 3600);
+		const mins = Math.floor((total % 3600) / 60);
+		const secs = total % 60;
+		return h > 0
+			? `${h}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+			: `${mins}:${String(secs).padStart(2, '0')}`;
+	}
+
+	function methodLabel(method: PlaybackSessionSummary['method']): string {
+		return method === 'transcode' ? 'Transcode' : method === 'remux' ? 'Remux' : 'Direct';
+	}
+
+	async function loadSessions() {
+		if (sessionsLoading) return;
+		sessionsLoading = true;
+		sessionsError = null;
+		try {
+			sessions = await getActivePlaybackSessions();
+		} catch (error) {
+			sessionsError =
+				error instanceof Error ? error.message : m.settings_playback_sessionsLoadFailed();
+		} finally {
+			sessionsLoading = false;
+		}
+	}
+
+	async function stopSession(id: string) {
+		stoppingIds = { ...stoppingIds, [id]: true };
+		try {
+			await stopPlaybackSession(id);
+			await loadSessions();
+		} catch (error) {
+			sessionsError =
+				error instanceof Error ? error.message : m.settings_playback_sessionStopFailed();
+		} finally {
+			const next = { ...stoppingIds };
+			delete next[id];
+			stoppingIds = next;
+		}
+	}
+
 	async function load() {
 		loading = true;
 		try {
 			settings = await getPlaybackSettings();
+			void loadSessions();
+			if (!sessionsTimer) {
+				sessionsTimer = setInterval(() => void loadSessions(), 5000);
+			}
 		} catch {
 			toasts.error(m.settings_playback_loadFailed());
 		} finally {
@@ -39,6 +101,9 @@
 				threadsPerJob: settings.threadsPerJob,
 				idleTimeoutSec: settings.idleTimeoutSec,
 				maxEncodeAheadSec: settings.maxEncodeAheadSec,
+				transcodeAcceleration: settings.transcodeAcceleration,
+				transcodeGpuIndex: settings.transcodeGpuIndex,
+				adaptiveBitrate: settings.adaptiveBitrate,
 				maxBitrateMbps: settings.maxBitrateMbps,
 				tempDir: settings.tempDir
 			});
@@ -186,6 +251,77 @@
 					<div class="form-control min-w-0">
 						<label
 							class="label flex-wrap items-start gap-2 whitespace-normal"
+							for="playbackAcceleration"
+						>
+							<span class="label-text">{m.settings_playback_transcodeAcceleration()}</span>
+						</label>
+						<select
+							id="playbackAcceleration"
+							bind:value={settings.transcodeAcceleration}
+							disabled={!settings.enabled}
+							class="select-bordered select w-full min-w-0 select-sm"
+						>
+							<option value="auto">{m.settings_playback_transcodeAccelerationAuto()}</option>
+							<option value="off">{m.settings_playback_transcodeAccelerationOff()}</option>
+						</select>
+						<div class="label whitespace-normal">
+							<span class="label-text-alt wrap-break-word text-base-content/50">
+								{m.settings_playback_transcodeAccelerationHint()}
+							</span>
+						</div>
+					</div>
+
+					<div class="form-control min-w-0">
+						<label
+							class="label flex-wrap items-start gap-2 whitespace-normal"
+							for="playbackGpuIndex"
+						>
+							<span class="label-text">{m.settings_playback_transcodeGpuIndex()}</span>
+						</label>
+						<input
+							id="playbackGpuIndex"
+							type="number"
+							min="0"
+							max="7"
+							step="1"
+							bind:value={settings.transcodeGpuIndex}
+							disabled={!settings.enabled || settings.transcodeAcceleration === 'off'}
+							class="input-bordered input w-full min-w-0 input-sm"
+						/>
+						<div class="label whitespace-normal">
+							<span class="label-text-alt wrap-break-word text-base-content/50">
+								{m.settings_playback_transcodeGpuIndexHint()}
+							</span>
+						</div>
+					</div>
+
+					<div class="form-control min-w-0">
+						<label
+							class="label flex-wrap items-start gap-2 whitespace-normal"
+							for="playbackAdaptive"
+						>
+							<span class="label-text">{m.settings_playback_adaptiveBitrate()}</span>
+						</label>
+						<select
+							id="playbackAdaptive"
+							bind:value={settings.adaptiveBitrate}
+							disabled={!settings.enabled}
+							class="select-bordered select w-full min-w-0 select-sm"
+						>
+							<option value="auto">{m.settings_playback_adaptiveBitrateAuto()}</option>
+							<option value="on">{m.settings_playback_adaptiveBitrateOn()}</option>
+							<option value="off">{m.settings_playback_adaptiveBitrateOff()}</option>
+						</select>
+						<div class="label whitespace-normal">
+							<span class="label-text-alt wrap-break-word text-base-content/50">
+								{m.settings_playback_adaptiveBitrateHint()}
+							</span>
+						</div>
+					</div>
+
+					<div class="form-control min-w-0">
+						<label
+							class="label flex-wrap items-start gap-2 whitespace-normal"
 							for="playbackBitrate"
 						>
 							<span class="label-text">{m.settings_playback_maxBitrateMbps()}</span>
@@ -231,6 +367,59 @@
 						</p>
 					{/if}
 				</div>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection
+			title={m.settings_playback_activeSessions()}
+			description={m.settings_playback_activeSessionsHint()}
+		>
+			<div class="space-y-3">
+				<div class="flex justify-end">
+					<button
+						type="button"
+						class="btn btn-ghost btn-sm"
+						disabled={sessionsLoading}
+						onclick={() => void loadSessions()}
+					>
+						{m.settings_playback_sessionsRefresh()}
+					</button>
+				</div>
+				{#if sessionsError}
+					<p class="text-sm text-error" role="alert">{sessionsError}</p>
+				{/if}
+				{#if sessions.length === 0}
+					<p class="text-sm text-base-content/60">{m.settings_playback_sessionsEmpty()}</p>
+				{:else}
+					<ul class="space-y-2">
+						{#each sessions as session (session.id)}
+							<li
+								class="flex items-center justify-between gap-4 rounded-xl bg-base-200/50 px-4 py-3"
+							>
+								<div class="min-w-0">
+									<p class="truncate font-semibold">{session.title}</p>
+									<p class="text-xs text-base-content/60">
+										{#if session.subtitle}{session.subtitle} ·
+										{/if}
+										{methodLabel(session.method)} · {session.status} ·
+										{formatSeconds(session.startPositionSec)} /
+										{formatSeconds(session.durationSec)} · {session.userId.slice(0, 8)}
+									</p>
+								</div>
+								<button
+									type="button"
+									class="btn btn-error btn-sm"
+									disabled={Boolean(stoppingIds[session.id])}
+									onclick={() => void stopSession(session.id)}
+								>
+									{stoppingIds[session.id]
+										? m.settings_playback_sessionStopping()
+										: m.settings_playback_sessionStop()}
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
 			</div>
 		</SettingsSection>
 	{/if}

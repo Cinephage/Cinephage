@@ -2018,6 +2018,12 @@ export const playbackSettingsSchema = z.object({
 	idleTimeoutSec: z.number().int().min(10).max(3600).default(60),
 	/** Encode only this many seconds ahead of the last requested segment; 0 = unlimited. */
 	maxEncodeAheadSec: z.number().int().min(0).max(3600).default(60),
+	/** Video transcode encoder: 'auto' uses NVENC when the GPU probe passes, else libx264. */
+	transcodeAcceleration: z.enum(['auto', 'off']).default('auto'),
+	/** CUDA device index passed to NVENC (`-gpu N`); pick the intended GPU when several are exposed. */
+	transcodeGpuIndex: z.number().int().min(0).max(7).default(0),
+	/** Adaptive 720p ladder for transcode jobs: auto = only with NVENC, on = also software. */
+	adaptiveBitrate: z.enum(['auto', 'on', 'off']).default('auto'),
 	/** Global transcode bitrate cap in Mbps; 0 = use the device profile cap only. */
 	maxBitrateMbps: z.number().min(0).max(1000).default(0),
 	/** Session temp root; empty = `<DATA_DIR>/transcode`. */

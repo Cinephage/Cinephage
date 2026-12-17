@@ -130,26 +130,61 @@ function formatExtinf(durationSec: number): string {
 	return `#EXTINF:${durationSec.toFixed(6)},`;
 }
 
+export interface VodsPlaylistNaming {
+	/** Initialization segment URI (default `init.mp4`). */
+	initName?: string;
+	/** Segment filename prefix (default `seg_`). */
+	segmentPrefix?: string;
+}
+
 /**
  * Render a complete VOD fMP4 HLS playlist for `seg_%05d.m4s` segments and
- * `init.mp4`. Returns null when there are no segments.
+ * `init.mp4` (or a variant's naming). Returns null when there are no segments.
  */
-export function renderVodPlaylist(durationsSec: number[]): string | null {
+export function renderVodPlaylist(
+	durationsSec: number[],
+	naming: VodsPlaylistNaming = {}
+): string | null {
 	const durations = durationsSec.filter((value) => Number.isFinite(value) && value > 0);
 	if (durations.length === 0) return null;
 	const target = Math.max(1, Math.ceil(Math.max(...durations) - 1e-9));
+	const initName = naming.initName ?? 'init.mp4';
+	const prefix = naming.segmentPrefix ?? 'seg_';
 	const lines: string[] = [
 		'#EXTM3U',
 		'#EXT-X-PLAYLIST-TYPE:VOD',
 		'#EXT-X-VERSION:7',
 		`#EXT-X-TARGETDURATION:${target}`,
 		'#EXT-X-MEDIA-SEQUENCE:0',
-		'#EXT-X-MAP:URI="init.mp4"'
+		`#EXT-X-MAP:URI="${initName}"`
 	];
 	for (let index = 0; index < durations.length; index += 1) {
 		lines.push(formatExtinf(durations[index]));
-		lines.push(`seg_${String(index).padStart(5, '0')}.m4s`);
+		lines.push(`${prefix}${String(index).padStart(5, '0')}.m4s`);
 	}
 	lines.push('#EXT-X-ENDLIST');
+	return `${lines.join('\n')}\n`;
+}
+
+export interface MasterPlaylistVariant {
+	/** Playlist URI relative to the master playlist (e.g. `main.m3u8`). */
+	uri: string;
+	bandwidth: number;
+	width?: number;
+	height?: number;
+}
+
+/** Master playlist listing the ladder's media playlists (highest first). */
+export function renderMasterPlaylist(variants: MasterPlaylistVariant[]): string | null {
+	if (variants.length === 0) return null;
+	const lines: string[] = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS'];
+	for (const variant of variants) {
+		const attrs = [`BANDWIDTH=${Math.max(1, Math.round(variant.bandwidth))}`];
+		if (variant.width && variant.height) {
+			attrs.push(`RESOLUTION=${Math.round(variant.width)}x${Math.round(variant.height)}`);
+		}
+		lines.push(`#EXT-X-STREAM-INF:${attrs.join(',')}`);
+		lines.push(variant.uri);
+	}
 	return `${lines.join('\n')}\n`;
 }

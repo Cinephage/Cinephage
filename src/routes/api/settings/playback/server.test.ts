@@ -68,6 +68,9 @@ describe('/api/settings/playback', () => {
 			threadsPerJob: 0,
 			idleTimeoutSec: 60,
 			maxEncodeAheadSec: 60,
+			transcodeAcceleration: 'auto',
+			transcodeGpuIndex: 0,
+			adaptiveBitrate: 'auto',
 			maxBitrateMbps: 0,
 			tempDir: ''
 		});
@@ -82,6 +85,9 @@ describe('/api/settings/playback', () => {
 			threadsPerJob: 3,
 			idleTimeoutSec: 120,
 			maxEncodeAheadSec: 90,
+			transcodeAcceleration: 'off',
+			transcodeGpuIndex: 1,
+			adaptiveBitrate: 'on',
 			maxBitrateMbps: 12,
 			tempDir: '/var/tmp/cinesessions'
 		};

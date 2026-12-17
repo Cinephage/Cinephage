@@ -22,6 +22,9 @@ import { getPlaybackManager } from '#lib/server/playback/manager.js';
 import {
 	INIT_SEGMENT_NAME,
 	isSegmentFileName,
+	LOW_INIT_SEGMENT_NAME,
+	LOW_PLAYLIST_NAME,
+	MASTER_PLAYLIST_NAME,
 	parseSubtitleSidecarFileName,
 	PLAYLIST_NAME
 } from '#lib/server/playback/recipe.js';
@@ -73,12 +76,16 @@ export const GET: RequestHandler = async (event) => {
 	}
 
 	try {
-		if (fileName === PLAYLIST_NAME) {
+		if (
+			fileName === PLAYLIST_NAME ||
+			fileName === LOW_PLAYLIST_NAME ||
+			fileName === MASTER_PLAYLIST_NAME
+		) {
 			const ready = await manager.waitForPlaylist(sessionId);
 			if (!ready.ok) {
 				return Response.json({ error: ready.error, code: ready.code }, { status: ready.status });
 			}
-			const playlist = manager.getVodPlaylist(sessionId);
+			const playlist = manager.getVodPlaylist(sessionId, fileName);
 			if (!playlist.ok) {
 				return Response.json(
 					{ error: playlist.error, code: playlist.code },
@@ -93,8 +100,8 @@ export const GET: RequestHandler = async (event) => {
 			});
 		}
 
-		if (fileName === INIT_SEGMENT_NAME) {
-			const result = await manager.waitForInitSegment(sessionId);
+		if (fileName === INIT_SEGMENT_NAME || fileName === LOW_INIT_SEGMENT_NAME) {
+			const result = await manager.waitForInitSegment(sessionId, undefined, fileName);
 			if (!result.ok) {
 				return Response.json({ error: result.error, code: result.code }, { status: result.status });
 			}

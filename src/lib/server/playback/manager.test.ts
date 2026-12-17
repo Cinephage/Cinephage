@@ -18,6 +18,9 @@ function settings(overrides: Partial<PlaybackSettings> = {}): PlaybackSettings {
 		threadsPerJob: 1,
 		idleTimeoutSec: 60,
 		maxEncodeAheadSec: 0,
+		transcodeAcceleration: 'off',
+		transcodeGpuIndex: 0,
+		adaptiveBitrate: 'off',
 		maxBitrateMbps: 0,
 		tempDir: '',
 		...overrides
@@ -696,6 +699,90 @@ describeWithFfmpeg('PlaybackManager', () => {
 		const produced = readdirSync(join(tempDir, id)).filter((name) => /^seg_\d{5}\.m4s$/.test(name));
 		expect(produced.length).toBe(2);
 
+		await manager.stop(id, 'u1');
+		await manager.clear();
+	});
+
+	it('serves an adaptive 720p ladder behind a master playlist when enabled', async () => {
+		const hdSource = join(workRoot, 'hd.mp4');
+		execFileSync(getFfmpegPath(), [
+			'-nostdin',
+			'-hide_banner',
+			'-loglevel',
+			'error',
+			'-y',
+			'-f',
+			'lavfi',
+			'-i',
+			'testsrc2=size=1920x1080:rate=15:duration=2',
+			'-f',
+			'lavfi',
+			'-i',
+			'sine=frequency=440:sample_rate=48000:duration=2',
+			'-c:v',
+			'libx264',
+			'-preset',
+			'ultrafast',
+			'-pix_fmt',
+			'yuv420p',
+			'-c:a',
+			'aac',
+			'-shortest',
+			hdSource
+		]);
+		const tempDir = join(workRoot, 's-ladder');
+		const manager = new PlaybackManager({
+			settingsProvider: async () =>
+				settings({ tempDir, adaptiveBitrate: 'on', maxEncodeAheadSec: 0 }),
+			sweepIntervalMs: 0,
+			throttleIntervalMs: 0
+		});
+		const created = await manager.createSession({
+			userId: 'u1',
+			kind: 'movie',
+			fileId: 'f15',
+			sourcePath: hdSource,
+			decision: transcodeDecision(),
+			videoStreamIndex: 0,
+			fps: 15,
+			subtitleStreamIndexes: [],
+			startPositionSec: 0,
+			durationSec: 2,
+			videoWidth: 1920,
+			videoHeight: 1080
+		});
+		expect(created.ok).toBe(true);
+		if (!created.ok) return;
+		const id = created.session.id;
+		expect(created.session.playlistName).toBe('master.m3u8');
+
+		const ready = await manager.waitForPlaylist(id);
+		expect(ready.ok).toBe(true);
+		const master = manager.getVodPlaylist(id, 'master.m3u8');
+		expect(master.ok).toBe(true);
+		if (master.ok) {
+			expect(master.text).toContain('main.m3u8');
+			expect(master.text).toContain('low.m3u8');
+			expect(master.text).toContain('RESOLUTION=1920x1080');
+			expect(master.text).toContain('RESOLUTION=1280x720');
+		}
+		const low = manager.getVodPlaylist(id, 'low.m3u8');
+		expect(low.ok).toBe(true);
+		if (low.ok) {
+			expect(low.text).toContain('#EXT-X-MAP:URI="init_low.mp4"');
+			expect(low.text).toContain('seg_low_00000.m4s');
+			expect(low.text.trimEnd().endsWith('#EXT-X-ENDLIST')).toBe(true);
+		}
+		const lowInit = await manager.waitForInitSegment(id, undefined, 'init_low.mp4');
+		expect(lowInit.ok).toBe(true);
+		const lowSeg = await manager.waitForSegment(id, 'seg_low_00000.m4s');
+		expect(lowSeg.ok).toBe(true);
+
+		await waitForStatus(manager, id, ['ended']);
+		const produced = readdirSync(join(tempDir, id));
+		expect(produced).toContain('seg_00000.m4s');
+		expect(produced).toContain('seg_low_00000.m4s');
+		expect(produced).toContain('init_low.mp4');
 		await manager.stop(id, 'u1');
 		await manager.clear();
 	});

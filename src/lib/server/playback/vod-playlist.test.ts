@@ -3,6 +3,7 @@ import {
 	equalSegmentDurations,
 	frameAlignedSegmentDurations,
 	keyframeSegmentDurations,
+	renderMasterPlaylist,
 	renderVodPlaylist
 } from './vod-playlist.js';
 
@@ -11,7 +12,9 @@ describe('frameAlignedSegmentDurations', () => {
 		const rounded = (values: number[]) => values.map((value) => Number(value.toFixed(6)));
 		expect(rounded(frameAlignedSegmentDurations(144, 72, 24000 / 1001))).toEqual([3.003, 3.003]);
 		expect(rounded(frameAlignedSegmentDurations(145, 72, 24000 / 1001))).toEqual([
-			3.003, 3.003, Number((1 / (24000 / 1001)).toFixed(6))
+			3.003,
+			3.003,
+			Number((1 / (24000 / 1001)).toFixed(6))
 		]);
 		expect(frameAlignedSegmentDurations(263, 72, 24000 / 1001)).toHaveLength(4);
 		expect(frameAlignedSegmentDurations(0, 72, 24)).toEqual([]);
@@ -86,5 +89,35 @@ describe('renderVodPlaylist', () => {
 		expect(renderVodPlaylist([3.003])).toContain('#EXT-X-TARGETDURATION:4');
 		expect(renderVodPlaylist([])).toBeNull();
 		expect(renderVodPlaylist([0, -1])).toBeNull();
+	});
+});
+
+describe('ladder playlists', () => {
+	it('names variant init/segment files per rendition', () => {
+		const low = renderVodPlaylist([3, 3], { initName: 'init_low.mp4', segmentPrefix: 'seg_low_' })!;
+		expect(low).toContain('#EXT-X-MAP:URI="init_low.mp4"');
+		expect(low).toContain('seg_low_00000.m4s');
+		expect(low).toContain('seg_low_00001.m4s');
+		expect(low).toContain('#EXT-X-ENDLIST');
+	});
+
+	it('renders a master playlist with bandwidth and resolution attributes', () => {
+		const master = renderMasterPlaylist([
+			{ uri: 'main.m3u8', bandwidth: 8_000_000, width: 1920, height: 1080 },
+			{ uri: 'low.m3u8', bandwidth: 2_500_000, width: 1280, height: 720 }
+		])!;
+		expect(master).toBe(
+			[
+				'#EXTM3U',
+				'#EXT-X-VERSION:7',
+				'#EXT-X-INDEPENDENT-SEGMENTS',
+				'#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080',
+				'main.m3u8',
+				'#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720',
+				'low.m3u8',
+				''
+			].join('\n')
+		);
+		expect(renderMasterPlaylist([])).toBeNull();
 	});
 });

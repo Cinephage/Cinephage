@@ -192,7 +192,9 @@ export const POST: RequestHandler = async (event) => {
 			startPositionSec,
 			seekPositionSec,
 			durationSec,
-			subtitleStreamIndexes: inventory.subtitle.map((track) => track.index)
+			subtitleStreamIndexes: inventory.subtitle.map((track) => track.index),
+			videoWidth: inventory.video.width,
+			videoHeight: inventory.video.height
 		});
 		if (!created.ok) {
 			const headers: Record<string, string> = {};
@@ -216,7 +218,7 @@ export const POST: RequestHandler = async (event) => {
 			reasons: decision.reasons,
 			playable: true,
 			url: isHls
-				? `${sessionBase}/${PLAYLIST_NAME}`
+				? `${sessionBase}/${created.session.playlistName ?? PLAYLIST_NAME}`
 				: `/api/streaming/library/${body.kind}/${encodeURIComponent(body.fileId)}`,
 			protocol: isHls ? 'hls' : 'http',
 			container: inventory.container,

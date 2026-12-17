@@ -296,3 +296,85 @@ describe('subtitle extraction args and names', () => {
 		expect(parseSubtitleSidecarFileName('sub_x.vtt')).toBeNull();
 	});
 });
+
+describe('buildFfmpegArgs NVENC acceleration', () => {
+	it('uses h264_nvenc with the configured GPU, CQ rate control and strict GOP', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			decision: decision({
+				method: 'transcode',
+				reasons: ['video-codec-unsupported'],
+				video: {
+					action: 'transcode',
+					sourceCodec: 'hevc',
+					targetCodec: 'h264',
+					hdrToSdr: false,
+					scale: null
+				}
+			}),
+			fps: 24,
+			threads: 4,
+			acceleration: { encoder: 'nvenc', gpuIndex: 1 }
+		});
+		expect(args[args.indexOf('-c:v') + 1]).toBe('h264_nvenc');
+		expect(args[args.indexOf('-gpu') + 1]).toBe('1');
+		expect(args[args.indexOf('-g') + 1]).toBe('72');
+		expect(args).toContain('-forced-idr');
+		expect(args).toContain('-strict_gop');
+		expect(args).not.toContain('libx264');
+		expect(args).not.toContain('-threads');
+	});
+
+	it('still applies the bitrate cap to NVENC output', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			decision: decision({
+				method: 'transcode',
+				reasons: ['video-codec-unsupported'],
+				video: {
+					action: 'transcode',
+					sourceCodec: 'hevc',
+					targetCodec: 'h264',
+					hdrToSdr: false,
+					scale: null,
+					maxBitrate: 2_000_000
+				}
+			}),
+			fps: 24,
+			acceleration: { encoder: 'nvenc', gpuIndex: 1 }
+		});
+		expect(args[args.indexOf('-maxrate') + 1]).toBe('2000000');
+		expect(args[args.indexOf('-bufsize') + 1]).toBe('4000000');
+	});
+});
+
+describe('buildFfmpegArgs adaptive ladder', () => {
+	it('builds main + 720p outputs in one ffmpeg process', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			decision: decision({
+				method: 'transcode',
+				reasons: ['video-codec-unsupported'],
+				video: {
+					action: 'transcode',
+					sourceCodec: 'hevc',
+					targetCodec: 'h264',
+					hdrToSdr: false,
+					scale: null
+				}
+			}),
+			fps: 24,
+			acceleration: { encoder: 'nvenc', gpuIndex: 1 },
+			ladder: true
+		});
+		expect(args.filter((a) => a === '-hls_fmp4_init_filename')).toHaveLength(2);
+		expect(args).toContain('init.mp4');
+		expect(args).toContain('init_low.mp4');
+		expect(args).toContain('/data/transcode/pb_1/seg_%05d.m4s');
+		expect(args).toContain('/data/transcode/pb_1/seg_low_%05d.m4s');
+		expect(args).toContain('/data/transcode/pb_1/main.m3u8');
+		expect(args).toContain('/data/transcode/pb_1/low.m3u8');
+		expect(args).toContain('scale=-2:720');
+		expect(args.filter((a) => a === 'h264_nvenc')).toHaveLength(2);
+	});
+});

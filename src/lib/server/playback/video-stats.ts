@@ -5,8 +5,12 @@
  * per HLS segment so the served VOD playlist's segment count matches the files
  * ffmpeg actually writes. The library's stored `fps` is a rounded float (and
  * containers can use odd rationals such as 13978/583), so ask ffprobe for the
- * exact `r_frame_rate` plus a packet count (`-count_packets` uses the container
- * index and measures ~0.5 s on a 2 GB MKV) and cache the result per file.
+ * exact `r_frame_rate` and frame count and cache the result per file.
+ *
+ * Fast path: MP4 exposes `nb_frames` in metadata and mkvmerge writes a
+ * `NUMBER_OF_FRAMES` stream tag; both are read from headers in milliseconds.
+ * Only files without either (e.g. ffmpeg-remuxed MKV) fall back to a packet
+ * count, which on a cold multi-gigabyte file can take seconds.
  */
 
 import { spawn } from 'node:child_process';
@@ -19,6 +23,7 @@ export interface VideoStats {
 }
 
 export const VIDEO_STATS_TIMEOUT_MS = 15_000;
+const METADATA_TIMEOUT_MS = 5_000;
 const CACHE_LIMIT = 100;
 
 const cache = new Map<string, VideoStats | null>();
@@ -50,6 +55,17 @@ export function parseFrameRate(value: unknown): number | null {
 	return Number.isFinite(fps) && fps > 0 ? fps : null;
 }
 
+function parseCount(raw: unknown): number | null {
+	const value = Number(typeof raw === 'string' ? raw.replace(',', '') : raw);
+	return Number.isFinite(value) && value > 0 ? Math.trunc(value) : null;
+}
+
+function parseDuration(parsed: { format?: { duration?: string } }): number | null {
+	if (parsed.format?.duration === undefined) return null;
+	const duration = Number(parsed.format.duration);
+	return Number.isFinite(duration) && duration > 0 ? duration : null;
+}
+
 export function parseVideoStatsJson(stdout: string): VideoStats | null {
 	try {
 		const parsed = JSON.parse(stdout) as {
@@ -59,27 +75,46 @@ export function parseVideoStatsJson(stdout: string): VideoStats | null {
 		const stream = parsed.streams?.[0];
 		if (!stream) return null;
 		const fps = parseFrameRate(stream.r_frame_rate);
-		const packetsRaw = stream.nb_read_packets;
-		const frameCount = Number(
-			typeof packetsRaw === 'string' ? packetsRaw.replace(',', '') : packetsRaw
-		);
-		const duration = parsed.format?.duration !== undefined ? Number(parsed.format.duration) : NaN;
-		if (fps === null || !Number.isFinite(frameCount) || frameCount <= 0) return null;
-		return {
-			fps,
-			frameCount: Math.trunc(frameCount),
-			durationSec: Number.isFinite(duration) && duration > 0 ? duration : null
-		};
+		const frameCount = parseCount(stream.nb_read_packets);
+		const durationSec = parseDuration(parsed);
+		if (fps === null || frameCount === null) return null;
+		return { fps, frameCount, durationSec };
 	} catch {
 		return null;
 	}
 }
 
-function probeVideoStats(sourcePath: string): Promise<VideoStats | null> {
+/** Parse the metadata-only probe (no packet scan). */
+export function parseVideoMetadataJson(stdout: string): VideoStats | null {
+	try {
+		const parsed = JSON.parse(stdout) as {
+			streams?: Array<Record<string, unknown>>;
+			format?: { duration?: string };
+		};
+		const stream = parsed.streams?.[0];
+		if (!stream) return null;
+		const fps = parseFrameRate(stream.r_frame_rate);
+		if (fps === null) return null;
+		const tags =
+			stream.tags && typeof stream.tags === 'object'
+				? (stream.tags as Record<string, unknown>)
+				: {};
+		const tagFrames =
+			tags.NUMBER_OF_FRAMES ?? tags.NumberOfFrames ?? tags.number_of_frames ?? undefined;
+		const frameCount = parseCount(stream.nb_frames) ?? parseCount(tagFrames);
+		const durationSec = parseDuration(parsed);
+		if (frameCount === null) return null;
+		return { fps, frameCount, durationSec };
+	} catch {
+		return null;
+	}
+}
+
+function runFfprobe(args: string[], timeoutMs: number): Promise<string | null> {
 	return new Promise((resolve) => {
 		let stdout = '';
 		let settled = false;
-		const finish = (value: VideoStats | null) => {
+		const finish = (value: string | null) => {
 			if (settled) return;
 			settled = true;
 			if (timer) clearTimeout(timer);
@@ -88,22 +123,7 @@ function probeVideoStats(sourcePath: string): Promise<VideoStats | null> {
 		let timer: NodeJS.Timeout | null = null;
 		let proc: ReturnType<typeof spawn>;
 		try {
-			proc = spawn(
-				ffprobePath(),
-				[
-					'-v',
-					'error',
-					'-select_streams',
-					'v:0',
-					'-count_packets',
-					'-show_entries',
-					'stream=r_frame_rate,nb_read_packets:format=duration',
-					'-of',
-					'json',
-					sourcePath
-				],
-				{ stdio: ['ignore', 'pipe', 'pipe'] }
-			);
+			proc = spawn(ffprobePath(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
 		} catch {
 			resolve(null);
 			return;
@@ -115,7 +135,7 @@ function probeVideoStats(sourcePath: string): Promise<VideoStats | null> {
 				// already gone
 			}
 			finish(null);
-		}, VIDEO_STATS_TIMEOUT_MS);
+		}, timeoutMs);
 		timer.unref();
 		proc.stdout?.on('data', (chunk: Buffer) => {
 			stdout += chunk.toString();
@@ -123,13 +143,53 @@ function probeVideoStats(sourcePath: string): Promise<VideoStats | null> {
 		proc.on('error', () => finish(null));
 		proc.on('close', (code) => {
 			if (code !== 0) finish(null);
-			else finish(parseVideoStatsJson(stdout));
+			else finish(stdout);
 		});
 	});
 }
 
+async function probeVideoStats(sourcePath: string): Promise<VideoStats | null> {
+	// Fast metadata-only pass: MP4 nb_frames / MKV NUMBER_OF_FRAMES tag.
+	const metadataOut = await runFfprobe(
+		[
+			'-v',
+			'error',
+			'-select_streams',
+			'v:0',
+			'-show_entries',
+			'stream=r_frame_rate,nb_frames:stream_tags=NUMBER_OF_FRAMES:format=duration',
+			'-of',
+			'json',
+			sourcePath
+		],
+		METADATA_TIMEOUT_MS
+	);
+	if (metadataOut) {
+		const fast = parseVideoMetadataJson(metadataOut);
+		if (fast) return fast;
+	}
+
+	// Fallback: count packets (slower on cold large files, but exact).
+	const countedOut = await runFfprobe(
+		[
+			'-v',
+			'error',
+			'-select_streams',
+			'v:0',
+			'-count_packets',
+			'-show_entries',
+			'stream=r_frame_rate,nb_read_packets:format=duration',
+			'-of',
+			'json',
+			sourcePath
+		],
+		VIDEO_STATS_TIMEOUT_MS
+	);
+	return countedOut ? parseVideoStatsJson(countedOut) : null;
+}
+
 /**
- * Exact fps + packet count for `sourcePath`, cached by path + size + mtime.
+ * Exact fps + frame count for `sourcePath`, cached by path + size + mtime.
  * Returns null when ffprobe is unavailable or the file cannot be read.
  */
 export async function resolveVideoStats(sourcePath: string): Promise<VideoStats | null> {

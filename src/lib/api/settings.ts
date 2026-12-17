@@ -1440,3 +1440,27 @@ export async function savePlaybackSettings(
 ): Promise<PlaybackSettingsResponse> {
 	return apiPut<PlaybackSettingsResponse>('/api/settings/playback', settings);
 }
+
+export interface PlaybackSessionSummary {
+	id: string;
+	userId: string;
+	kind: 'movie' | 'episode';
+	fileId: string;
+	title: string;
+	subtitle: string | null;
+	method: 'direct' | 'remux' | 'transcode';
+	startPositionSec: number;
+	durationSec: number | null;
+	status: string;
+	createdAt: number;
+	lastAccessAt: number;
+}
+
+export async function getActivePlaybackSessions(): Promise<PlaybackSessionSummary[]> {
+	const response = await apiGet<{ sessions: PlaybackSessionSummary[] }>('/api/playback/sessions');
+	return response.sessions ?? [];
+}
+
+export async function stopPlaybackSession(sessionId: string): Promise<void> {
+	await apiPost(`/api/playback/session/${encodeURIComponent(sessionId)}/stop`, {});
+}

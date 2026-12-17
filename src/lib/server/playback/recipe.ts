@@ -5,21 +5,41 @@
  * writes fMP4 HLS into a session directory. No I/O here - golden-args tests
  * pin the exact command lines, and the job manager spawns them.
  *
- * Output shape: init.mp4 + seg_00000.m4s ... + main.m3u8. ffmpeg writes an
- * EVENT playlist as an internal progress marker (the route uses it to know a
- * segment is closed); clients receive the VOD playlist generated up front by
- * `session-playlist.ts`, so hls.js sees the full duration without live hacks.
+ * Output shape (single rendition): init.mp4 + seg_00000.m4s ... + main.m3u8.
+ * Adaptive ladder (transcode only, source above 720p, no burn-in): the same
+ * ffmpeg process writes a 720p second rendition (init_low.mp4 + seg_low_*.m4s
+ * + low.m3u8) next to the main one; the server serves a master.m3u8 listing
+ * both. ffmpeg writes EVENT playlists as internal progress markers; clients
+ * receive the static VOD playlists generated up front by `vod-playlist.ts`.
  */
 
 import type { PlaybackDecision } from '#lib/types/playback.js';
 
 export const PLAYLIST_NAME = 'main.m3u8';
+export const LOW_PLAYLIST_NAME = 'low.m3u8';
+export const MASTER_PLAYLIST_NAME = 'master.m3u8';
 export const INIT_SEGMENT_NAME = 'init.mp4';
+export const LOW_INIT_SEGMENT_NAME = 'init_low.mp4';
+export const LOW_SEGMENT_PREFIX = 'seg_low_';
 export const SUBTITLE_SIDECAR_PREFIX = 'sub_';
 export const SUBTITLE_SIDECAR_SUFFIX = '.vtt';
 
+const SEGMENT_PATTERN = /^seg_(?:low_)?\d{5}\.m4s$/;
+
 export function isSegmentFileName(name: string): boolean {
-	return /^seg_\d{5}\.m4s$/.test(name);
+	return SEGMENT_PATTERN.test(name);
+}
+
+export function isLowSegmentFileName(name: string): boolean {
+	return /^seg_low_\d{5}\.m4s$/.test(name);
+}
+
+/** Segment index encoded in `seg_00012.m4s` or `seg_low_00012.m4s`. */
+export function parseSegmentIndex(name: string): number | null {
+	const match = name.match(/^seg_(?:low_)?(\d{5})\.m4s$/);
+	if (!match) return null;
+	const index = Number.parseInt(match[1], 10);
+	return Number.isFinite(index) ? index : null;
 }
 
 export function subtitleSidecarFileName(streamIndex: number): string {
@@ -39,6 +59,16 @@ const TONEMAP_HDR_TO_SDR =
 
 const AUDIO_BITRATE_STEREO = '192k';
 const AUDIO_BITRATE_MULTICHANNEL = '320k';
+/** Low rendition cap for the adaptive ladder (~2.5 Mbps). */
+export const LOW_VARIANT_MAXRATE = 2_500_000;
+export const LOW_VARIANT_BUFSIZE = 5_000_000;
+export const LOW_VARIANT_HEIGHT = 720;
+
+export interface VideoAcceleration {
+	encoder: 'nvenc';
+	/** CUDA device index passed to the NVENC encoder (`-gpu N`). */
+	gpuIndex: number;
+}
 
 export interface RecipeStreams {
 	/** absolute ffprobe stream index of the video stream */
@@ -60,6 +90,135 @@ export interface RecipeInput {
 	segmentDurationSec?: number;
 	threads?: number;
 	fps?: number;
+	/** Hardware encoder for video transcode; null/undefined = libx264. */
+	acceleration?: VideoAcceleration | null;
+	/** Write a second 720p rendition alongside the main transcode. */
+	ladder?: boolean;
+}
+
+function appendVideoCodecArgs(
+	args: string[],
+	decision: PlaybackDecision,
+	input: RecipeInput,
+	gop: number,
+	variant: 'single' | 'main' | 'low'
+): void {
+	const low = variant === 'low';
+	const cq = low ? '28' : '21';
+	if (input.acceleration?.encoder === 'nvenc') {
+		// Hardware H.264: quality-targeted VBR with forced IDR every gop frames
+		// so HLS segments stay aligned with the VOD plan.
+		args.push(
+			'-c:v',
+			'h264_nvenc',
+			'-gpu',
+			String(Math.max(0, Math.trunc(input.acceleration.gpuIndex))),
+			'-preset',
+			'p4',
+			'-tune',
+			'hq',
+			'-rc',
+			'vbr',
+			'-cq',
+			cq,
+			'-b:v',
+			'0',
+			'-profile:v',
+			'high',
+			'-pix_fmt',
+			'yuv420p',
+			'-g',
+			String(gop),
+			'-forced-idr',
+			'1',
+			'-strict_gop',
+			'1',
+			'-no-scenecut',
+			'1'
+		);
+	} else {
+		args.push(
+			'-c:v',
+			'libx264',
+			'-preset',
+			'veryfast',
+			'-crf',
+			cq,
+			'-profile:v',
+			'high',
+			'-pix_fmt',
+			'yuv420p',
+			'-g',
+			String(gop),
+			'-keyint_min',
+			String(gop),
+			'-sc_threshold',
+			'0'
+		);
+		if (variant === 'single' && input.threads && input.threads > 0) {
+			args.push('-threads', String(input.threads));
+		}
+	}
+	if (low) {
+		args.push('-maxrate', String(LOW_VARIANT_MAXRATE), '-bufsize', String(LOW_VARIANT_BUFSIZE));
+	} else if (decision.video.maxBitrate) {
+		const cap = Math.round(decision.video.maxBitrate);
+		args.push('-maxrate', String(cap), '-bufsize', String(cap * 2));
+	}
+}
+
+function appendAudioMap(args: string[], streams: RecipeStreams): void {
+	if (streams.audioIndex === null) args.push('-an');
+	else args.push('-map', `0:${streams.audioIndex}`);
+}
+
+function appendAudioCodecArgs(
+	args: string[],
+	decision: PlaybackDecision,
+	streams: RecipeStreams
+): void {
+	if (streams.audioIndex === null) return;
+	if (decision.audio.action === 'copy') {
+		args.push('-c:a', 'copy');
+	} else {
+		const codec = decision.audio.targetCodec ?? 'aac';
+		const channels = decision.audio.targetChannels ?? 2;
+		args.push(
+			'-c:a',
+			codec,
+			'-ac',
+			String(channels),
+			'-b:a',
+			channels > 2 ? AUDIO_BITRATE_MULTICHANNEL : AUDIO_BITRATE_STEREO
+		);
+	}
+}
+
+function appendHlsOutput(
+	args: string[],
+	workDir: string,
+	segmentDurationSec: number,
+	initName: string,
+	segmentPattern: string,
+	playlistName: string
+): void {
+	args.push(
+		'-f',
+		'hls',
+		'-hls_time',
+		String(segmentDurationSec),
+		'-hls_segment_type',
+		'fmp4',
+		'-hls_playlist_type',
+		'event',
+		'-hls_list_size',
+		'0',
+		'-hls_fmp4_init_filename',
+		initName,
+		'-hls_segment_filename',
+		`${workDir}/${segmentPattern}`,
+		`${workDir}/${playlistName}`
+	);
 }
 
 export function buildFfmpegArgs(input: RecipeInput): string[] {
@@ -77,6 +236,11 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 	args.push('-i', sourcePath);
 
 	const burnIn = decision.subtitle.delivery === 'burn-in' && streams.burnInSubtitleIndex !== null;
+	const ladder = input.ladder === true;
+	if (ladder) {
+		if (method !== 'transcode') throw new Error('Adaptive ladder requires a transcode decision');
+		if (burnIn) throw new Error('Adaptive ladder does not support burn-in subtitles');
+	}
 
 	const filters: string[] = [];
 	if (decision.video.action === 'transcode') {
@@ -84,6 +248,46 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 			filters.push(`scale=${decision.video.scale.width}:${decision.video.scale.height}`);
 		}
 		if (decision.video.hdrToSdr) filters.push(TONEMAP_HDR_TO_SDR);
+	}
+
+	if (ladder) {
+		const fps = input.fps && input.fps > 0 ? input.fps : 24;
+		const gop = Math.max(1, Math.round(fps * segmentDurationSec));
+		const mainFilter = filters.length > 0 ? filters.join(',') : null;
+		const lowFilter = [...filters, `scale=-2:${LOW_VARIANT_HEIGHT}`].join(',');
+
+		// Main rendition (source resolution / configured scale).
+		args.push('-map', `0:${streams.videoIndex}`);
+		if (mainFilter) args.push('-vf', mainFilter);
+		appendAudioMap(args, streams);
+		args.push('-sn');
+		appendVideoCodecArgs(args, decision, input, gop, 'main');
+		appendAudioCodecArgs(args, decision, streams);
+		appendHlsOutput(
+			args,
+			workDir,
+			segmentDurationSec,
+			INIT_SEGMENT_NAME,
+			'seg_%05d.m4s',
+			PLAYLIST_NAME
+		);
+
+		// Low rendition (720p, capped bitrate).
+		args.push('-map', `0:${streams.videoIndex}`);
+		args.push('-vf', lowFilter);
+		appendAudioMap(args, streams);
+		args.push('-sn');
+		appendVideoCodecArgs(args, decision, input, gop, 'low');
+		appendAudioCodecArgs(args, decision, streams);
+		appendHlsOutput(
+			args,
+			workDir,
+			segmentDurationSec,
+			LOW_INIT_SEGMENT_NAME,
+			`${LOW_SEGMENT_PREFIX}%05d.m4s`,
+			LOW_PLAYLIST_NAME
+		);
+		return args;
 	}
 
 	if (burnIn) {
@@ -95,39 +299,13 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 		if (filters.length > 0) args.push('-vf', filters.join(','));
 	}
 
-	if (streams.audioIndex === null) {
-		args.push('-an');
-	} else {
-		args.push('-map', `0:${streams.audioIndex}`);
-	}
+	appendAudioMap(args, streams);
 	args.push('-sn');
 
 	if (decision.video.action === 'transcode') {
 		const fps = input.fps && input.fps > 0 ? input.fps : 24;
 		const gop = Math.max(1, Math.round(fps * segmentDurationSec));
-		args.push(
-			'-c:v',
-			'libx264',
-			'-preset',
-			'veryfast',
-			'-crf',
-			'21',
-			'-profile:v',
-			'high',
-			'-pix_fmt',
-			'yuv420p',
-			'-g',
-			String(gop),
-			'-keyint_min',
-			String(gop),
-			'-sc_threshold',
-			'0'
-		);
-		if (decision.video.maxBitrate) {
-			const cap = Math.round(decision.video.maxBitrate);
-			args.push('-maxrate', String(cap), '-bufsize', String(cap * 2));
-		}
-		if (input.threads && input.threads > 0) args.push('-threads', String(input.threads));
+		appendVideoCodecArgs(args, decision, input, gop, 'single');
 	} else {
 		args.push('-c:v', 'copy');
 		// fMP4/CMAF expects hvc1 for copied HEVC; ffmpeg's default is hev1, which
@@ -135,39 +313,14 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 		if (decision.video.sourceCodec === 'hevc') args.push('-tag:v', 'hvc1');
 	}
 
-	if (streams.audioIndex !== null) {
-		if (decision.audio.action === 'copy') {
-			args.push('-c:a', 'copy');
-		} else {
-			const codec = decision.audio.targetCodec ?? 'aac';
-			const channels = decision.audio.targetChannels ?? 2;
-			args.push(
-				'-c:a',
-				codec,
-				'-ac',
-				String(channels),
-				'-b:a',
-				channels > 2 ? AUDIO_BITRATE_MULTICHANNEL : AUDIO_BITRATE_STEREO
-			);
-		}
-	}
-
-	args.push(
-		'-f',
-		'hls',
-		'-hls_time',
-		String(segmentDurationSec),
-		'-hls_segment_type',
-		'fmp4',
-		'-hls_playlist_type',
-		'event',
-		'-hls_list_size',
-		'0',
-		'-hls_fmp4_init_filename',
+	appendAudioCodecArgs(args, decision, streams);
+	appendHlsOutput(
+		args,
+		workDir,
+		segmentDurationSec,
 		INIT_SEGMENT_NAME,
-		'-hls_segment_filename',
-		`${workDir}/seg_%05d.m4s`,
-		`${workDir}/${PLAYLIST_NAME}`
+		'seg_%05d.m4s',
+		PLAYLIST_NAME
 	);
 
 	return args;

@@ -7,6 +7,7 @@ import { getFfmpegPath, probeFfmpeg } from './ffmpeg.js';
 import {
 	clearVideoStatsCache,
 	parseFrameRate,
+	parseVideoMetadataJson,
 	parseVideoStatsJson,
 	resolveVideoStats
 } from './video-stats.js';
@@ -79,5 +80,30 @@ describeWithFfmpeg('resolveVideoStats (real ffmpeg)', () => {
 		expect(stats!.frameCount).toBe(288);
 		expect(stats!.durationSec).toBeCloseTo(12.012, 2);
 		expect(await resolveVideoStats(join(dir, 'missing.mkv'))).toBeNull();
+	});
+});
+
+describe('parseVideoMetadataJson', () => {
+	it('reads the MKV NUMBER_OF_FRAMES tag without counting packets', () => {
+		const json = JSON.stringify({
+			streams: [{ r_frame_rate: '25/1', tags: { NUMBER_OF_FRAMES: '166858' } }],
+			format: { duration: '6674.336000' }
+		});
+		expect(parseVideoMetadataJson(json)).toEqual({
+			fps: 25,
+			frameCount: 166858,
+			durationSec: 6674.336
+		});
+	});
+
+	it('reads MP4 nb_frames and rejects metadata without a frame count', () => {
+		const mp4 = JSON.stringify({
+			streams: [{ r_frame_rate: '24000/1001', nb_frames: '3223' }],
+			format: { duration: '134.3' }
+		});
+		expect(parseVideoMetadataJson(mp4)?.frameCount).toBe(3223);
+		expect(
+			parseVideoMetadataJson(JSON.stringify({ streams: [{ r_frame_rate: '25/1' }] }))
+		).toBeNull();
 	});
 });

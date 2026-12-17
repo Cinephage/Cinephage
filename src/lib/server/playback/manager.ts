@@ -22,14 +22,24 @@ import type { PlaybackSettings } from '#lib/validation/schemas.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getPlaybackSettings, resolveTranscodeRoot } from '#lib/server/settings/playback.js';
 import { getFfmpegCapabilities, getFfmpegPath } from './ffmpeg.js';
+import { resolveTranscodeAcceleration } from './hardware-accel.js';
 import {
 	buildFfmpegArgs,
 	INIT_SEGMENT_NAME,
+	isLowSegmentFileName,
 	isSegmentFileName,
+	LOW_INIT_SEGMENT_NAME,
+	LOW_PLAYLIST_NAME,
+	LOW_SEGMENT_PREFIX,
+	LOW_VARIANT_HEIGHT,
+	MASTER_PLAYLIST_NAME,
+	parseSegmentIndex,
 	PLAYLIST_NAME,
-	subtitleSidecarFileName
+	subtitleSidecarFileName,
+	type VideoAcceleration
 } from './recipe.js';
 import { buildSessionVodPlaylist } from './session-playlist.js';
+import { renderMasterPlaylist, renderVodPlaylist } from './vod-playlist.js';
 import { extractSubtitleToVtt } from './subtitle-extract.js';
 import {
 	countPlaylistSegments,
@@ -61,6 +71,8 @@ export interface PlaybackSessionInfo {
 	error: string | null;
 	createdAt: number;
 	lastAccessAt: number;
+	/** HLS playlist the client should load: `main.m3u8` or ladder `master.m3u8`. */
+	playlistName?: string;
 }
 
 interface SidecarState {
@@ -87,16 +99,23 @@ interface SessionRecord extends PlaybackSessionInfo {
 	pausedForThrottle: boolean;
 	/** VOD playlist served to the client (ffmpeg's own EVENT playlist is internal). */
 	vodPlaylist: string | null;
+	/** Adaptive ladder: second 720p rendition + master playlist. */
+	ladder: boolean;
+	vodLowPlaylist: string | null;
+	masterPlaylist: string | null;
 }
 
 function segmentIndexFor(fileName: string): number | null {
 	if (!isSegmentFileName(fileName)) return null;
-	const index = Number.parseInt(fileName.slice(4, 9), 10);
-	return Number.isFinite(index) ? index : null;
+	return parseSegmentIndex(fileName);
 }
 
 function segmentFileNameFor(index: number): string {
 	return `seg_${String(index).padStart(5, '0')}.m4s`;
+}
+
+function lowSegmentFileNameFor(index: number): string {
+	return `${LOW_SEGMENT_PREFIX}${String(index).padStart(5, '0')}.m4s`;
 }
 
 export interface CreateSessionInput {
@@ -114,6 +133,9 @@ export interface CreateSessionInput {
 	durationSec: number | null;
 	/** Absolute subtitle stream indexes declared for this file (sidecar allow-list). */
 	subtitleStreamIndexes: number[];
+	/** Source video dimensions, used for the adaptive ladder decision and master playlist. */
+	videoWidth?: number;
+	videoHeight?: number;
 }
 
 export type CreateSessionFailureCode =
@@ -219,7 +241,8 @@ export class PlaybackManager {
 			status: session.status,
 			error: session.error,
 			createdAt: session.createdAt,
-			lastAccessAt: session.lastAccessAt
+			lastAccessAt: session.lastAccessAt,
+			playlistName: session.playlistName ?? PLAYLIST_NAME
 		};
 	}
 
@@ -245,6 +268,13 @@ export class PlaybackManager {
 	get(id: string): PlaybackSessionInfo | null {
 		const session = this.sessions.get(id);
 		return session ? this.toInfo(session) : null;
+	}
+
+	/** Every tracked session, newest first (admin diagnostics / active list). */
+	listSessions(): PlaybackSessionInfo[] {
+		return [...this.sessions.values()]
+			.map((session) => this.toInfo(session))
+			.sort((a, b) => b.createdAt - a.createdAt);
 	}
 
 	touch(id: string): void {
@@ -294,9 +324,26 @@ export class PlaybackManager {
 
 		await this.ensureStartupSweep(settings);
 
+		const sessionStart = method === 'direct' ? 0 : input.startPositionSec;
+		let acceleration: VideoAcceleration | null = null;
+		if (method === 'transcode') {
+			acceleration = await resolveTranscodeAcceleration(this.ffmpegPath(), {
+				mode: settings.transcodeAcceleration ?? 'auto',
+				gpuIndex: settings.transcodeGpuIndex ?? 0
+			});
+			if (acceleration) {
+				logger.debug(
+					{ gpuIndex: acceleration.gpuIndex, fileId: input.fileId },
+					'Playback job uses NVENC hardware encode'
+				);
+			}
+		}
+
 		let vodPlaylist: string | null = null;
 		let exactFps: number | null = null;
-		const sessionStart = method === 'direct' ? 0 : input.startPositionSec;
+		let vodLowPlaylist: string | null = null;
+		let masterPlaylist: string | null = null;
+		let ladder = false;
 		if (method !== 'direct') {
 			const plan = await buildSessionVodPlaylist({
 				sourcePath: input.sourcePath,
@@ -315,6 +362,48 @@ export class PlaybackManager {
 			}
 			vodPlaylist = plan.playlist;
 			exactFps = plan.exactFps;
+			if (method === 'transcode') {
+				const adaptiveSetting = settings.adaptiveBitrate ?? 'auto';
+				const highHeight = input.decision.video.scale?.height ?? input.videoHeight ?? 0;
+				const highWidth = input.decision.video.scale?.width ?? input.videoWidth ?? 0;
+				const ladderAllowed =
+					adaptiveSetting === 'on' ||
+					(adaptiveSetting === 'auto' && acceleration?.encoder === 'nvenc');
+				ladder =
+					ladderAllowed &&
+					input.decision.subtitle.delivery !== 'burn-in' &&
+					highHeight > LOW_VARIANT_HEIGHT;
+				if (ladder) {
+					vodLowPlaylist = renderVodPlaylist(plan.durationsSec, {
+						initName: LOW_INIT_SEGMENT_NAME,
+						segmentPrefix: LOW_SEGMENT_PREFIX
+					});
+					const lowWidth =
+						highWidth > 0 && highHeight > 0
+							? Math.max(2, Math.round((highWidth * LOW_VARIANT_HEIGHT) / highHeight / 2) * 2)
+							: undefined;
+					// hls.js uses BANDWIDTH as an estimate, not a cap: keep it realistic
+					// (profile max bitrates can be far above the actual stream).
+					const highBandwidth = input.decision.video.maxBitrate
+						? Math.min(8_000_000, Math.max(4_000_000, Math.round(input.decision.video.maxBitrate)))
+						: 8_000_000;
+					masterPlaylist = renderMasterPlaylist([
+						{
+							uri: PLAYLIST_NAME,
+							bandwidth: highBandwidth,
+							width: highWidth > 0 ? highWidth : undefined,
+							height: highHeight > 0 ? highHeight : undefined
+						},
+						{
+							uri: LOW_PLAYLIST_NAME,
+							bandwidth: 2_500_000,
+							width: lowWidth,
+							height: LOW_VARIANT_HEIGHT
+						}
+					]);
+					if (!vodLowPlaylist || !masterPlaylist) ladder = false;
+				}
+			}
 		}
 
 		const id = `pb_${randomUUID()}`;
@@ -344,7 +433,11 @@ export class PlaybackManager {
 			lastRequestedSegment: 0,
 			pruneFloor: 0,
 			pausedForThrottle: false,
-			vodPlaylist
+			vodPlaylist,
+			ladder,
+			vodLowPlaylist,
+			masterPlaylist,
+			playlistName: ladder ? MASTER_PLAYLIST_NAME : PLAYLIST_NAME
 		};
 		this.sessions.set(id, session);
 
@@ -385,7 +478,9 @@ export class PlaybackManager {
 			workDir,
 			segmentDurationSec: method === 'transcode' ? 3 : 6,
 			threads,
-			fps: exactFps ?? input.fps
+			fps: exactFps ?? input.fps,
+			acceleration,
+			ladder
 		});
 
 		let child: ChildProcess;
@@ -660,8 +755,11 @@ export class PlaybackManager {
 		return null;
 	}
 
-	private async readPlaylistText(session: SessionRecord): Promise<string | null> {
-		const playlistPath = join(session.workDir, PLAYLIST_NAME);
+	private async readPlaylistText(
+		session: SessionRecord,
+		playlistName: string = PLAYLIST_NAME
+	): Promise<string | null> {
+		const playlistPath = join(session.workDir, playlistName);
 		let text: string;
 		try {
 			text = await readFile(playlistPath, 'utf8');
@@ -689,8 +787,12 @@ export class PlaybackManager {
 		for (;;) {
 			const text = await this.readPlaylistText(session);
 			if (text !== null) {
-				void this.evaluateThrottle(session);
-				return { ok: true, text };
+				const lowReady =
+					!session.ladder || (await this.readPlaylistText(session, LOW_PLAYLIST_NAME)) !== null;
+				if (lowReady) {
+					void this.evaluateThrottle(session);
+					return { ok: true, text };
+				}
 			}
 			const failed = this.waitFailureFor(session, PLAYLIST_NAME);
 			if (failed !== null) return { ok: false, ...failed };
@@ -704,10 +806,12 @@ export class PlaybackManager {
 	/**
 	 * The client-facing VOD playlist for a session. Call `waitForPlaylist` first
 	 * so ffmpeg has started and any early failure is reported; the returned text
-	 * is static for the life of the session.
+	 * is static for the life of the session. Supports the main rendition, the
+	 * ladder's 720p rendition and the ladder master playlist.
 	 */
 	getVodPlaylist(
-		id: string
+		id: string,
+		fileName: string = PLAYLIST_NAME
 	): { ok: true; text: string } | { ok: false; error: string; code: string; status: number } {
 		const session = this.sessions.get(id);
 		if (!session) {
@@ -724,6 +828,36 @@ export class PlaybackManager {
 				error: 'Direct-play sessions have no playlist',
 				code: 'NOT_AN_HLS_SESSION',
 				status: 400
+			};
+		}
+		if (fileName === MASTER_PLAYLIST_NAME) {
+			if (!session.ladder || !session.masterPlaylist) {
+				return {
+					ok: false,
+					error: 'This session has no adaptive ladder',
+					code: 'PLAYLIST_NOT_FOUND',
+					status: 404
+				};
+			}
+			return { ok: true, text: session.masterPlaylist };
+		}
+		if (fileName === LOW_PLAYLIST_NAME) {
+			if (!session.ladder || !session.vodLowPlaylist) {
+				return {
+					ok: false,
+					error: 'This session has no 720p rendition',
+					code: 'PLAYLIST_NOT_FOUND',
+					status: 404
+				};
+			}
+			return { ok: true, text: session.vodLowPlaylist };
+		}
+		if (fileName !== PLAYLIST_NAME) {
+			return {
+				ok: false,
+				error: 'Unknown playlist',
+				code: 'PLAYLIST_NOT_FOUND',
+				status: 404
 			};
 		}
 		if (!session.vodPlaylist) {
@@ -761,13 +895,20 @@ export class PlaybackManager {
 				...failure('NOT_AN_HLS_SESSION', 'Direct-play sessions have no segments')
 			};
 		}
+		if (isLowSegmentFileName(fileName) && !session.ladder) {
+			return {
+				ok: false,
+				...failure('SEGMENT_NOT_FOUND', `${fileName} is not part of this session`)
+			};
+		}
 		const requestedIndex = segmentIndexFor(fileName);
 		if (requestedIndex !== null && requestedIndex < session.pruneFloor) {
 			return { ok: false, ...failure('SEGMENT_NOT_FOUND', `${fileName} was pruned`) };
 		}
+		const playlistName = isLowSegmentFileName(fileName) ? LOW_PLAYLIST_NAME : PLAYLIST_NAME;
 		const deadline = this.now() + timeoutMs;
 		for (;;) {
-			const text = await this.readPlaylistText(session);
+			const text = await this.readPlaylistText(session, playlistName);
 			if (text !== null && this.playlistListsSegment(text, fileName)) {
 				const filePath = join(session.workDir, fileName);
 				try {
@@ -800,17 +941,27 @@ export class PlaybackManager {
 		);
 		if (stale.length === 0) return;
 		await Promise.all(
-			stale.map((oldIndex) =>
+			stale.flatMap((oldIndex) => [
 				rm(join(session.workDir, segmentFileNameFor(oldIndex)), { force: true }).catch(
 					() => undefined
+				),
+				rm(join(session.workDir, lowSegmentFileNameFor(oldIndex)), { force: true }).catch(
+					() => undefined
 				)
-			)
+			])
 		);
 		session.pruneFloor = Math.max(session.pruneFloor, stale[stale.length - 1] + 1);
 	}
 
 	/** Wait for the fMP4 init segment (written before the first playlist update). */
-	async waitForInitSegment(id: string, timeoutMs = STREAM_WAIT_TIMEOUT_MS): Promise<FileResult> {
+	async waitForInitSegment(
+		id: string,
+		timeoutMs = STREAM_WAIT_TIMEOUT_MS,
+		fileName: string = INIT_SEGMENT_NAME
+	): Promise<FileResult> {
+		if (fileName !== INIT_SEGMENT_NAME && fileName !== LOW_INIT_SEGMENT_NAME) {
+			return { ok: false, ...failure('SEGMENT_NOT_FOUND', 'Unknown init segment') };
+		}
 		const playlist = await this.waitForPlaylist(id, timeoutMs);
 		if (!playlist.ok)
 			return { ok: false, status: playlist.status, code: playlist.code, error: playlist.error };
@@ -818,7 +969,13 @@ export class PlaybackManager {
 		if (!session) {
 			return { ok: false, ...failure('SESSION_NOT_FOUND', 'Session not found') };
 		}
-		const filePath = join(session.workDir, INIT_SEGMENT_NAME);
+		if (fileName === LOW_INIT_SEGMENT_NAME && !session.ladder) {
+			return {
+				ok: false,
+				...failure('SEGMENT_NOT_FOUND', 'This session has no 720p init segment')
+			};
+		}
+		const filePath = join(session.workDir, fileName);
 		const deadline = this.now() + 5000;
 		for (;;) {
 			try {
