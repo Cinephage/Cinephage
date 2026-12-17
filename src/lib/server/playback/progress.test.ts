@@ -1,5 +1,10 @@
 import { afterAll, describe, it, expect, beforeEach, vi } from 'vitest';
-import { createTestDb, destroyTestDb, clearTestDb, type TestDatabase } from '../../../test/db-helper.js';
+import {
+	createTestDb,
+	destroyTestDb,
+	clearTestDb,
+	type TestDatabase
+} from '../../../test/db-helper.js';
 import {
 	episodeFiles,
 	movieFiles,
@@ -9,11 +14,7 @@ import {
 	series,
 	user
 } from '#lib/server/db/schema.js';
-import {
-	getPlaybackProgress,
-	playbackFileExists,
-	savePlaybackProgress
-} from './progress.js';
+import { getPlaybackProgress, playbackFileExists, savePlaybackProgress } from './progress.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -110,6 +111,28 @@ describe('playback progress store', () => {
 			durationSec: 2700
 		});
 		expect((await getPlaybackProgress(USER_ID, 'episode', EPISODE_FILE_ID))?.positionSec).toBe(30);
+	});
+
+	it('keeps the newer sequence when two reports for one session race', async () => {
+		const newer = savePlaybackProgress(USER_ID, {
+			kind: 'movie',
+			fileId: MOVIE_FILE_ID,
+			positionSec: 700,
+			durationSec: 3600,
+			clientSessionId: 'client-race',
+			seq: 7
+		});
+		const older = savePlaybackProgress(USER_ID, {
+			kind: 'movie',
+			fileId: MOVIE_FILE_ID,
+			positionSec: 600,
+			durationSec: 3600,
+			clientSessionId: 'client-race',
+			seq: 6
+		});
+		await Promise.all([newer, older]);
+		const stored = await getPlaybackProgress(USER_ID, 'movie', MOVIE_FILE_ID);
+		expect(stored?.positionSec).toBe(700);
 	});
 
 	it('drops a stale sequence from the same playback session but accepts a new one', async () => {

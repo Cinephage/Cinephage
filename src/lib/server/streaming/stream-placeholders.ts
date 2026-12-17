@@ -118,8 +118,32 @@ async function writeMovieStrm(
 		.select({ id: movieFiles.id, isPlaceholder: movieFiles.isPlaceholder })
 		.from(movieFiles)
 		.where(eq(movieFiles.movieId, movieId));
-	if (permanent) {
-		if (existing.length > 0) {
+	if (existing.length > 0) {
+		const placeholders = existing.filter((file) => file.isPlaceholder);
+		if (permanent) {
+			// A permanent Stream/Watch entry upgrades an existing Stream+Download
+			// placeholder in place: the .strm already points at the play route,
+			// so flipping is_placeholder is all that was missing (has_file never
+			// flipped and the row stayed invisible as a real file).
+			if (placeholders.length > 0) {
+				for (const file of placeholders) {
+					await db
+						.update(movieFiles)
+						.set({ isPlaceholder: false })
+						.where(eq(movieFiles.id, file.id));
+				}
+				await db.update(movies).set({ hasFile: true }).where(eq(movies.id, movieId));
+				libraryMediaEvents.emitMovieUpdated(movieId);
+				logger.info(
+					{ movieId, upgraded: placeholders.length },
+					'[StreamPlaceholders] Movie placeholders upgraded to permanent stream files'
+				);
+				return {
+					written: true,
+					fileId: placeholders[0].id,
+					count: placeholders.length
+				};
+			}
 			return {
 				written: false,
 				count: 0,
@@ -127,13 +151,10 @@ async function writeMovieStrm(
 				reason: 'Movie already has a file'
 			};
 		}
-	} else {
-		if (existing.some((file) => file.isPlaceholder)) {
+		if (placeholders.length > 0) {
 			return { written: false, count: 0, reason: 'Placeholder already exists' };
 		}
-		if (existing.length > 0) {
-			return { written: false, count: 0, reason: 'Movie already has a file' };
-		}
+		return { written: false, count: 0, reason: 'Movie already has a file' };
 	}
 
 	const baseUrl = await streamingBaseUrl();
@@ -213,27 +234,74 @@ async function writeEpisodeStrms(
 		.where(eq(episodes.seriesId, seriesId));
 
 	const existingFiles = await db
-		.select({ episodeIds: episodeFiles.episodeIds, isPlaceholder: episodeFiles.isPlaceholder })
+		.select({
+			id: episodeFiles.id,
+			episodeIds: episodeFiles.episodeIds,
+			isPlaceholder: episodeFiles.isPlaceholder
+		})
 		.from(episodeFiles)
 		.where(eq(episodeFiles.seriesId, seriesId));
 	const covered = new Set<string>();
+	const placeholderByEpisode = new Map<string, string[]>();
 	for (const file of existingFiles) {
-		for (const id of (file.episodeIds as string[] | null) ?? []) covered.add(id);
+		const ids = (file.episodeIds as string[] | null) ?? [];
+		if (file.isPlaceholder) {
+			for (const id of ids) {
+				const list = placeholderByEpisode.get(id) ?? [];
+				list.push(file.id);
+				placeholderByEpisode.set(id, list);
+			}
+		} else {
+			for (const id of ids) covered.add(id);
+		}
 	}
 
 	const wanted = episodeRows
 		.filter((ep) => episodeInScope(ep, scope) && isAired(ep.airDate) && !covered.has(ep.id))
 		.sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber);
 
-	if (wanted.length === 0) {
+	// Permanent mode upgrades an existing Stream+Download placeholder for an
+	// episode instead of skipping it as "covered": the .strm already points at
+	// the play route, only the row's is_placeholder and the episode's hasFile
+	// were never flipped.
+	const upgrades: Array<{ fileIds: string[]; episodeId: string }> = [];
+	const toWrite = permanent
+		? wanted.filter((ep) => {
+				const placeholders = placeholderByEpisode.get(ep.id);
+				if (placeholders && placeholders.length > 0) {
+					upgrades.push({ fileIds: placeholders, episodeId: ep.id });
+					return false;
+				}
+				return true;
+			})
+		: wanted;
+
+	if (toWrite.length === 0 && upgrades.length === 0) {
 		return { written: false, count: 0, reason: 'Nothing to write' };
+	}
+
+	for (const upgrade of upgrades) {
+		for (const fileId of upgrade.fileIds) {
+			await db
+				.update(episodeFiles)
+				.set({ isPlaceholder: false })
+				.where(eq(episodeFiles.id, fileId));
+		}
+		await db.update(episodes).set({ hasFile: true }).where(eq(episodes.id, upgrade.episodeId));
+	}
+	if (upgrades.length > 0) {
+		libraryMediaEvents.emitSeriesUpdated(seriesId);
+		logger.info(
+			{ seriesId, upgraded: upgrades.length },
+			'[StreamPlaceholders] Episode placeholders upgraded to permanent stream files'
+		);
 	}
 
 	const baseUrl = await streamingBaseUrl();
 	const written: Array<{ fileId: string; filePath: string; episodeId: string }> = [];
 	let lastReason: string | undefined;
 
-	for (const ep of wanted) {
+	for (const ep of toWrite) {
 		const result = await strmService.createStrmFile({
 			mediaType: 'tv',
 			tmdbId: String(show.tmdbId),
@@ -254,9 +322,7 @@ async function writeEpisodeStrms(
 		const samePath = await db
 			.select({ id: episodeFiles.id })
 			.from(episodeFiles)
-			.where(
-				and(eq(episodeFiles.seriesId, seriesId), eq(episodeFiles.relativePath, relativePath))
-			)
+			.where(and(eq(episodeFiles.seriesId, seriesId), eq(episodeFiles.relativePath, relativePath)))
 			.limit(1);
 		if (samePath.length > 0) continue;
 
@@ -290,12 +356,16 @@ async function writeEpisodeStrms(
 			'[StreamPlaceholders] Series stream files written'
 		);
 	}
+	const upgradedCount = upgrades.reduce((sum, upgrade) => sum + upgrade.fileIds.length, 0);
 	return {
-		written: written.length > 0,
-		count: written.length,
-		fileId: written[0]?.fileId,
+		written: written.length > 0 || upgradedCount > 0,
+		count: written.length + upgradedCount,
+		fileId: written[0]?.fileId ?? upgrades[0]?.fileIds[0],
 		filePath: written[0]?.filePath,
-		reason: written.length === 0 ? (lastReason ?? 'Could not write .strm files') : undefined
+		reason:
+			written.length === 0 && upgradedCount === 0
+				? (lastReason ?? 'Could not write .strm files')
+				: undefined
 	};
 }
 
@@ -351,7 +421,10 @@ export async function removeMoviePlaceholders(movieId: string): Promise<number> 
 			.select({ id: movieFiles.id })
 			.from(movieFiles)
 			.where(eq(movieFiles.movieId, movieId));
-		await db.update(movies).set({ hasFile: remaining.length > 0 }).where(eq(movies.id, movieId));
+		await db
+			.update(movies)
+			.set({ hasFile: remaining.length > 0 })
+			.where(eq(movies.id, movieId));
 		libraryMediaEvents.emitMovieUpdated(movieId);
 	}
 	return removed;
@@ -376,7 +449,11 @@ export async function removeEpisodePlaceholders(
 	if (placeholderRows.length === 0) return 0;
 
 	let scopedEpisodeIds: Set<string> | null = null;
-	if (scope && !scope.all && ((scope.seasons?.length ?? 0) > 0 || (scope.episodes?.length ?? 0) > 0)) {
+	if (
+		scope &&
+		!scope.all &&
+		((scope.seasons?.length ?? 0) > 0 || (scope.episodes?.length ?? 0) > 0)
+	) {
 		const eps = await db
 			.select({
 				id: episodes.id,
@@ -403,7 +480,11 @@ export async function removeEpisodePlaceholders(
 			await deletePhysicalFile(filePath, recycleEnabled, rootFolder.path);
 		} catch (error) {
 			logger.warn(
-				{ seriesId, fileId: file.id, error: error instanceof Error ? error.message : String(error) },
+				{
+					seriesId,
+					fileId: file.id,
+					error: error instanceof Error ? error.message : String(error)
+				},
 				'[StreamPlaceholders] Failed to delete placeholder file; keeping row'
 			);
 			continue;

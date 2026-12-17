@@ -25,6 +25,23 @@ vi.mock('#lib/server/settings/playback.js', () => ({
 	}))
 }));
 
+const mockAcceleration = vi.hoisted(() =>
+	vi.fn(async (): Promise<{ encoder: 'nvenc'; gpuIndex: number } | null> => null)
+);
+
+vi.mock('#lib/server/playback/hardware-accel.js', () => ({
+	resolveTranscodeAcceleration: mockAcceleration
+}));
+
+vi.mock('#lib/server/playback/ffmpeg.js', () => ({
+	getFfmpegCapabilities: vi.fn(async () => ({
+		available: true,
+		version: '7.1-test',
+		path: 'ffmpeg'
+	})),
+	getFfmpegPath: vi.fn(() => 'ffmpeg')
+}));
+
 const { GET } = await import('./+server');
 
 async function callGet(auth: 'admin' | 'user' | false): Promise<Response> {
@@ -37,13 +54,28 @@ describe('GET /api/playback/capabilities', () => {
 		expect((await callGet(false)).status).toBe(401);
 	});
 
+	it('reports software transcoding when the NVENC probe fails', async () => {
+		const res = await callGet('user');
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.features.hardwareAcceleration).toBe(false);
+		expect(mockAcceleration).toHaveBeenCalled();
+	});
+
+	it('reports hardware acceleration when the probe resolves an encoder', async () => {
+		mockAcceleration.mockResolvedValueOnce({ encoder: 'nvenc', gpuIndex: 1 });
+		const res = await callGet('user');
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.features.hardwareAcceleration).toBe(true);
+	});
+
 	it('reports all modes, ffmpeg availability and the built-in profiles', async () => {
 		const res = await callGet('user');
 		expect(res.status).toBe(200);
 		const body = await res.json();
 		expect(body.protocolVersions).toEqual(['v1']);
 		expect(body.modes).toEqual(['direct', 'remux', 'transcode']);
-		expect(body.features.hardwareAcceleration).toBe(false);
 		expect(typeof body.features.ffmpeg).toBe('boolean');
 		expect(body.features.remux).toBe(body.features.ffmpeg);
 		expect(body.features.transcode).toBe(body.features.ffmpeg);

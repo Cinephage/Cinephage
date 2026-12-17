@@ -44,7 +44,9 @@ describe('migration 214: playback progress', () => {
 			.run();
 		expect(
 			sqlite
-				.prepare("SELECT position_ms FROM playback_progress WHERE user_id = 'u1' AND file_id = 'mf1'")
+				.prepare(
+					"SELECT position_ms FROM playback_progress WHERE user_id = 'u1' AND file_id = 'mf1'"
+				)
 				.pluck()
 				.get()
 		).toBe(120000);

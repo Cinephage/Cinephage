@@ -7,12 +7,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import {
-	createTestDb,
-	destroyTestDb,
-	clearTestDb,
-	type TestDatabase
-} from '../../../test/db-helper';
+import { createTestDb, destroyTestDb, type TestDatabase } from '../../../test/db-helper';
 import {
 	movies,
 	movieFiles,
@@ -77,14 +72,20 @@ vi.mock('./StrmService.js', () => ({
 const { strmService } = await import('./StrmService.js');
 const {
 	createMoviePlaceholder,
+	createMovieStreamFile,
 	createEpisodePlaceholders,
+	createEpisodeStreamFiles,
 	removeMoviePlaceholders,
 	removeEpisodePlaceholders,
 	isStreamPlaceholderAvailable
 } = await import('./stream-placeholders.js');
 
 // Own scratch root: .test-tmp is shared with other suites that rm the whole dir.
-const tmpRoot = join(process.cwd(), '.test-tmp-sp', `stream-placeholders-${randomUUID().slice(0, 8)}`);
+const tmpRoot = join(
+	process.cwd(),
+	'.test-tmp-sp',
+	`stream-placeholders-${randomUUID().slice(0, 8)}`
+);
 const moviesRoot = join(tmpRoot, 'movies');
 const tvRoot = join(tmpRoot, 'tv');
 
@@ -99,7 +100,10 @@ function mockStrmWriter() {
 						`Show - S${String(options.season).padStart(2, '0')}E${String(options.episode).padStart(2, '0')} - Streaming.strm`
 					);
 		mkdirSync(dirname(filePath), { recursive: true });
-		writeFileSync(filePath, `http://host:3000/api/streaming/session/movie/${options.tmdbId}?api_key=k`);
+		writeFileSync(
+			filePath,
+			`http://host:3000/api/streaming/session/movie/${options.tmdbId}?api_key=k`
+		);
 		return { success: true, filePath };
 	});
 }
@@ -209,6 +213,27 @@ describe('movie placeholder', () => {
 		expect(existsSync(filePath!)).toBe(false);
 		expect(testDb.db.select().from(movieFiles).all()).toHaveLength(0);
 	});
+
+	it('upgrades an existing placeholder to a permanent stream file in place', async () => {
+		await seedMovie();
+		const placeholder = await createMoviePlaceholder('m1');
+		expect(placeholder.written).toBe(true);
+
+		const upgraded = await createMovieStreamFile('m1');
+		expect(upgraded.written).toBe(true);
+		expect(upgraded.count).toBe(1);
+		expect(upgraded.fileId).toBe(placeholder.fileId);
+
+		const rows = testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, 'm1')).all();
+		expect(rows).toHaveLength(1);
+		expect(rows[0].isPlaceholder).toBe(false);
+		const [movie] = testDb.db.select().from(movies).where(eq(movies.id, 'm1')).all();
+		expect(movie.hasFile).toBe(true);
+		// A second permanent write is a no-op that reports the existing file.
+		const again = await createMovieStreamFile('m1');
+		expect(again.written).toBe(false);
+		expect(again.fileId).toBe(placeholder.fileId);
+	});
 });
 
 describe('episode placeholders', () => {
@@ -220,7 +245,12 @@ describe('episode placeholders', () => {
 		const files = testDb.db.select().from(episodeFiles).all();
 		expect(files).toHaveLength(2);
 		expect(files.every((f) => f.isPlaceholder)).toBe(true);
-		expect(files.map((f) => f.episodeIds).flat().sort()).toEqual(['e1', 'e2']);
+		expect(
+			files
+				.map((f) => f.episodeIds)
+				.flat()
+				.sort()
+		).toEqual(['e1', 'e2']);
 		const eps = testDb.db.select().from(episodes).all();
 		expect(eps.every((e) => e.hasFile === false)).toBe(true);
 
@@ -236,6 +266,27 @@ describe('episode placeholders', () => {
 		expect(explicit.count).toBe(1);
 		const all = await createEpisodePlaceholders('s1', { all: true });
 		expect(all.count).toBe(2);
+	});
+
+	it('upgrades existing episode placeholders to permanent stream files', async () => {
+		await seedSeries();
+		const placeholders = await createEpisodePlaceholders('s1', { seasons: [1] });
+		expect(placeholders.written).toBe(true);
+		expect(placeholders.count).toBe(2);
+
+		const upgraded = await createEpisodeStreamFiles('s1', { seasons: [1] });
+		expect(upgraded.written).toBe(true);
+		expect(upgraded.count).toBe(2);
+		const files = testDb.db.select().from(episodeFiles).all();
+		expect(files).toHaveLength(2);
+		expect(files.every((f) => !f.isPlaceholder)).toBe(true);
+		const eps = testDb.db.select().from(episodes).all();
+		expect(eps.find((e) => e.id === 'e1')?.hasFile).toBe(true);
+		expect(eps.find((e) => e.id === 'e2')?.hasFile).toBe(true);
+		expect(eps.find((e) => e.id === 'e3')?.hasFile ?? false).toBe(false);
+		// A second permanent pass finds everything covered and is a no-op.
+		const again = await createEpisodeStreamFiles('s1', { seasons: [1] });
+		expect(again.written).toBe(false);
 	});
 
 	it('removes scoped placeholders and leaves others in place', async () => {

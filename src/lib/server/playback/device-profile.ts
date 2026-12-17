@@ -219,11 +219,12 @@ export function resolveProfile(profile: DeviceProfileInput): ResolvedProfile {
 	let transcodeVideo: ResolvedProfile['transcodeVideo'];
 	if (videoTranscode) {
 		const videoCodecs = splitList(videoTranscode.videoCodec, canonicalCodec);
-		const audioCodecs = splitList(videoTranscode.audioCodec, canonicalCodec);
 		if (videoCodecs.length > 0) {
 			transcodeVideo = {
 				videoCodec: videoCodecs.includes('h264') ? 'h264' : videoCodecs[0],
-				audioCodec: audioCodecs.includes('aac') ? 'aac' : (audioCodecs[0] ?? 'aac'),
+				// The server only transcodes to AAC stereo; a client-supplied
+				// codec string must never reach ffmpeg's `-c:a` argv.
+				audioCodec: 'aac',
 				maxAudioChannels: videoTranscode.maxAudioChannels,
 				segmentLength: videoTranscode.segmentLength
 			};
@@ -393,7 +394,7 @@ const builtInProfiles = Object.fromEntries(
 export const BUILT_IN_PROFILES: Readonly<Record<BuiltInProfileId, DeviceProfile>> = builtInProfiles;
 
 export function getBuiltInProfile(id: string): DeviceProfile | undefined {
-	return id in builtInProfiles ? builtInProfiles[id as BuiltInProfileId] : undefined;
+	return Object.hasOwn(builtInProfiles, id) ? builtInProfiles[id as BuiltInProfileId] : undefined;
 }
 
 export function listBuiltInProfiles(): Array<{ id: BuiltInProfileId; name: string }> {

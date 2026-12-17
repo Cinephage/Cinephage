@@ -96,7 +96,10 @@ export function computeEpisodeReplacement(input: EpisodeReplacementInput): strin
 			const covered = (file.episodeIds ?? []).filter((episodeId) => incoming.has(episodeId));
 			if (covered.length === 0) return false;
 
-			if (file.isPlaceholder || (file.isStrm ?? file.relativePath.toLowerCase().endsWith('.strm'))) {
+			if (
+				file.isPlaceholder ||
+				(file.isStrm ?? file.relativePath.toLowerCase().endsWith('.strm'))
+			) {
 				return input.retireStrmPlaceholders;
 			}
 

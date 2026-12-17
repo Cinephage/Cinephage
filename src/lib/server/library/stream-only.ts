@@ -31,7 +31,7 @@ export async function addStreamOnlyTitle(
 ): Promise<StreamOnlyAddResult> {
 	if (mediaType === 'movie') {
 		const [existing] = await db
-			.select({ id: movies.id })
+			.select({ id: movies.id, scoringProfileId: movies.scoringProfileId })
 			.from(movies)
 			.where(eq(movies.tmdbId, tmdbId))
 			.limit(1);
@@ -55,7 +55,12 @@ export async function addStreamOnlyTitle(
 			movieId = added.movieId;
 			created = added.outcome === 'added';
 		}
-		await db.update(movies).set({ scoringProfileId: 'streamer' }).where(eq(movies.id, movieId));
+		// Never re-pin an existing real library movie to the streamer profile
+		// (it disables subtitle auto-sync); only new or already stream-only
+		// entries belong on it.
+		if (!existing || existing.scoringProfileId === 'streamer') {
+			await db.update(movies).set({ scoringProfileId: 'streamer' }).where(eq(movies.id, movieId));
+		}
 		const file = await createMovieStreamFile(movieId);
 		if (!file.written && !file.fileId) {
 			throw new ValidationError(file.reason ?? 'Could not write the stream file');
@@ -71,7 +76,7 @@ export async function addStreamOnlyTitle(
 	}
 
 	const [existingSeries] = await db
-		.select({ id: series.id })
+		.select({ id: series.id, scoringProfileId: series.scoringProfileId })
 		.from(series)
 		.where(eq(series.tmdbId, tmdbId))
 		.limit(1);
@@ -98,7 +103,9 @@ export async function addStreamOnlyTitle(
 		seriesId = added.seriesId;
 		created = added.outcome === 'added';
 	}
-	await db.update(series).set({ scoringProfileId: 'streamer' }).where(eq(series.id, seriesId));
+	if (!existingSeries || existingSeries.scoringProfileId === 'streamer') {
+		await db.update(series).set({ scoringProfileId: 'streamer' }).where(eq(series.id, seriesId));
+	}
 	const files = await createEpisodeStreamFiles(seriesId, { all: true });
 	if (!files.written && !files.fileId) {
 		throw new ValidationError(files.reason ?? 'Could not write stream files');

@@ -6,7 +6,7 @@
  * stored row. Resume ignores completed watches.
  */
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	episodeFiles,
@@ -151,11 +151,33 @@ export async function savePlaybackProgress(
 				clientSessionId: values.clientSessionId,
 				reportSeq: values.reportSeq,
 				updatedAt: values.updatedAt
-			}
+			},
+			// Enforce the sequence guard in SQL as well: two reports for the
+			// same client session that read the row before either wrote must
+			// not let the older one land on top of the newer one.
+			where: sql`NOT (${playbackProgress.clientSessionId} IS NOT NULL AND ${playbackProgress.clientSessionId} = ${values.clientSessionId} AND ${values.reportSeq} < ${playbackProgress.reportSeq})`
 		});
 
+	const stored = await db
+		.select()
+		.from(playbackProgress)
+		.where(
+			and(
+				eq(playbackProgress.userId, userId),
+				eq(playbackProgress.kind, input.kind),
+				eq(playbackProgress.fileId, input.fileId)
+			)
+		)
+		.get();
+	const final = stored ?? (values as PlaybackProgressRecord);
+	const stale =
+		input.seq !== undefined &&
+		input.clientSessionId !== undefined &&
+		final.clientSessionId === input.clientSessionId &&
+		final.reportSeq > input.seq;
+
 	return {
-		progress: toView(values as PlaybackProgressRecord),
-		stale: false
+		progress: toView(final),
+		stale
 	};
 }

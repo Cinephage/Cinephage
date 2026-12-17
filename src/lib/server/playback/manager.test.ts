@@ -131,6 +131,12 @@ describeWithFfmpeg('PlaybackManager', () => {
 				'libx264',
 				'-preset',
 				'ultrafast',
+				// One keyframe per second (15 fps), so a remux can seek to 2 s
+				// and the keyframe-derived VOD playlist is exact.
+				'-g',
+				'15',
+				'-keyint_min',
+				'15',
 				'-pix_fmt',
 				'yuv420p',
 				'-c:a',
@@ -448,6 +454,32 @@ describeWithFfmpeg('PlaybackManager', () => {
 		expect(manager.jobCount()).toBe(1);
 
 		await manager.stop(own.session.id, 'u1');
+		await manager.clear();
+	});
+
+	it('reserves the transcoder slot synchronously so concurrent starts cannot exceed the limit', async () => {
+		const tempDir = join(workRoot, 's-race');
+		const manager = new PlaybackManager({
+			settingsProvider: async () => settings({ tempDir, maxConcurrentJobs: 1 }),
+			sweepIntervalMs: 0
+		});
+		const start = (fileId: string) =>
+			manager.createSession({
+				userId: 'u1',
+				kind: 'movie',
+				fileId,
+				sourcePath: longSource,
+				decision: transcodeDecision(),
+				videoStreamIndex: 0,
+				subtitleStreamIndexes: [],
+				startPositionSec: 0,
+				durationSec: 900
+			});
+		const results = await Promise.all([start('race-1'), start('race-2')]);
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		const busy = results.filter((result) => !result.ok && result.code === 'TRANSCODE_BUSY');
+		expect(busy).toHaveLength(1);
+		expect(manager.jobCount()).toBe(1);
 		await manager.clear();
 	});
 

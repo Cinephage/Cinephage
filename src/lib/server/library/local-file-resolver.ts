@@ -26,6 +26,20 @@ export interface ResolvedLocalLibraryFile {
 	mediaInfo: MediaInfoSummaryLike | null;
 }
 
+/**
+ * True when a library file row is a `.strm` stream shortcut (temporary
+ * placeholder or permanent Stream/Watch file) rather than media bytes. The
+ * shortcut text embeds the owner's streaming API key, so it is never served
+ * through the local-file streaming routes or transcoded.
+ */
+export function isStreamShortcut(
+	file: Pick<ResolvedLocalLibraryFile, 'relativePath' | 'mediaInfo'>
+): boolean {
+	return (
+		file.relativePath.toLowerCase().endsWith('.strm') || file.mediaInfo?.containerFormat === 'strm'
+	);
+}
+
 export async function resolveLocalLibraryFile(
 	kind: 'movie' | 'episode',
 	fileId: string

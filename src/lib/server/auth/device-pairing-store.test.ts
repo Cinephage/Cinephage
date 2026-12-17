@@ -49,6 +49,17 @@ describe('device pairing store', () => {
 		expect(pollDevicePairing(c.pollToken, late)).toEqual({ status: 'expired' });
 	});
 
+	it('keeps the first approval binding until the TV polls and consumes the code', () => {
+		const now = 4_000_000;
+		const started = startDevicePairing(now);
+		expect(approveDevicePairing(started.code, 'user-1', now + 1)).toBe('approved');
+		expect(approveDevicePairing(started.code, 'user-2', now + 2)).toBe('approved');
+		expect(pollDevicePairing(started.pollToken, now + 3)).toEqual({
+			status: 'approved',
+			userId: 'user-1'
+		});
+	});
+
 	it('rejects malformed or unknown poll tokens', () => {
 		expect(pollDevicePairing('short')).toEqual({ status: 'invalid' });
 		expect(pollDevicePairing('x'.repeat(30))).toEqual({ status: 'invalid' });

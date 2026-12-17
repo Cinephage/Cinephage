@@ -111,7 +111,12 @@ export function approveDevicePairing(
 		remove(record);
 		return 'expired';
 	}
-	record.approvedUserId = userId;
+	// The first approval is binding until the TV polls (and consumes the code):
+	// a second signed-in user who sees the shown code must not be able to
+	// re-bind the pending pairing to their own account.
+	if (record.approvedUserId === null) {
+		record.approvedUserId = userId;
+	}
 	return 'approved';
 }
 

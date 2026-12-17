@@ -117,6 +117,26 @@ describe('GET /api/streaming/library/movie/[fileId]', () => {
 		expect(res.status).toBe(404);
 	});
 
+	it('refuses to serve .strm shortcut rows even when the file exists', async () => {
+		// .strm files carry the owner's streaming API key; the session-auth
+		// library route must never hand them to a client as file bytes.
+		writeFileSync(
+			join(TEST_DIR, 'Movie.strm'),
+			'http://127.0.0.1:3000/api/streaming/session/movie/12345?api_key=secret-key'
+		);
+		await testDb.db.insert(movieFiles).values({
+			id: 'mf-strm',
+			movieId: MOVIE_ID,
+			relativePath: 'Movie.strm',
+			size: 80
+		});
+		const res = await callGet('mf-strm');
+		expect(res.status).toBe(404);
+		expect(await res.text()).not.toContain('api_key');
+		const head = await callHead('mf-strm');
+		expect(head.status).toBe(404);
+	});
+
 	it('returns 200 with full content and correct headers', async () => {
 		const res = await callGet(FILE_ID);
 

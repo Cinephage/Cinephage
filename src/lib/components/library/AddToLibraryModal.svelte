@@ -31,7 +31,7 @@
 	} from '#lib/api/library.js';
 	import { addMusicAlbum, addMusicArtist } from '#lib/api/music.js';
 	import { getTmdb } from '#lib/api/discover.js';
-import { getRequestCounts } from '#lib/api/requests.js';
+	import { getRequestCounts } from '#lib/api/requests.js';
 
 	interface Props {
 		open: boolean;
@@ -901,7 +901,11 @@ import { getRequestCounts } from '#lib/api/requests.js';
 		<label
 			class="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-base-content/10 bg-base-200/40 px-4 py-3"
 		>
-			<input type="checkbox" class="checkbox checkbox-primary checkbox-sm mt-0.5" bind:checked={streamNow} />
+			<input
+				type="checkbox"
+				class="checkbox mt-0.5 checkbox-sm checkbox-primary"
+				bind:checked={streamNow}
+			/>
 			<span class="min-w-0">
 				<span class="block text-sm font-semibold">{m.stream_while_download()}</span>
 				<span class="mt-0.5 block text-xs text-base-content/55">

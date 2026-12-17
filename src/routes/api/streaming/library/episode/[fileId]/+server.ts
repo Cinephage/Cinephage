@@ -11,7 +11,10 @@
  */
 
 import type { RequestHandler } from './$types';
-import { resolveLocalLibraryFile } from '#lib/server/library/local-file-resolver.js';
+import {
+	isStreamShortcut,
+	resolveLocalLibraryFile
+} from '#lib/server/library/local-file-resolver.js';
 import { serveLocalFile } from '#lib/server/streaming/local-file.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -29,6 +32,10 @@ async function resolveFile(
 			{ fileId },
 			'[LocalEpisodeStream] File not found or outside managed root - rejecting'
 		);
+		return null;
+	}
+	if (isStreamShortcut(file)) {
+		logger.warn({ fileId }, '[LocalEpisodeStream] Refusing to serve a .strm shortcut file');
 		return null;
 	}
 	return { absolutePath: file.absolutePath, size: file.size, contentType: file.contentType };

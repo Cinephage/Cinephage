@@ -37,8 +37,12 @@ describe('migration 213: stream placeholders', () => {
 		expect(columnExists(sqlite, 'movie_files', 'is_placeholder')).toBe(true);
 		expect(columnExists(sqlite, 'episode_files', 'is_placeholder')).toBe(true);
 		expect(columnExists(sqlite, 'requests', 'stream_now')).toBe(true);
-		expect(sqlite.prepare(`SELECT is_placeholder FROM movie_files WHERE id = 'mf1'`).pluck().get()).toBe(0);
-		expect(sqlite.prepare(`SELECT is_placeholder FROM episode_files WHERE id = 'ef1'`).pluck().get()).toBe(0);
+		expect(
+			sqlite.prepare(`SELECT is_placeholder FROM movie_files WHERE id = 'mf1'`).pluck().get()
+		).toBe(0);
+		expect(
+			sqlite.prepare(`SELECT is_placeholder FROM episode_files WHERE id = 'ef1'`).pluck().get()
+		).toBe(0);
 		expect(sqlite.prepare(`SELECT stream_now FROM requests WHERE id = 'r1'`).pluck().get()).toBe(0);
 	});
 

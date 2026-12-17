@@ -6,7 +6,6 @@ import {
 	seasons,
 	episodes,
 	movieFiles,
-	rootFolders,
 	albums,
 	scoringProfiles
 } from '#lib/server/db/schema.js';
@@ -1066,11 +1065,7 @@ export class RequestService {
 			await this.monitorSeriesScope(existing.id, requestedSeasons, requestedEpisodes);
 			await db.update(requests).set({ seriesId: existing.id }).where(eq(requests.id, request.id));
 			if (request.streamNow) {
-				await this.writeEpisodePlaceholdersSafely(
-					existing.id,
-					requestedSeasons,
-					requestedEpisodes
-				);
+				await this.writeEpisodePlaceholdersSafely(existing.id, requestedSeasons, requestedEpisodes);
 			}
 			await triggerSeriesSearch({
 				seriesId: existing.id,
@@ -1112,7 +1107,10 @@ export class RequestService {
 		try {
 			const result = await createMoviePlaceholder(movieId);
 			if (!result.written && result.reason) {
-				logger.info({ movieId, reason: result.reason }, '[Requests] Stream placeholder not written');
+				logger.info(
+					{ movieId, reason: result.reason },
+					'[Requests] Stream placeholder not written'
+				);
 			}
 		} catch (error) {
 			logger.warn(

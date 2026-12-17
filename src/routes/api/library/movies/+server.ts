@@ -150,7 +150,10 @@ export const POST: RequestHandler = async (event) => {
 				logger.warn(
 					{
 						movieId: addResult.movieId,
-						error: placeholderError instanceof Error ? placeholderError.message : String(placeholderError)
+						error:
+							placeholderError instanceof Error
+								? placeholderError.message
+								: String(placeholderError)
 					},
 					'[API] Stream placeholder failed'
 				);

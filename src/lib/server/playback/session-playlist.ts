@@ -13,7 +13,6 @@ import { listKeyframes } from './keyframes.js';
 import { readMkvCueData, type MkvCueData } from './mkv-cues.js';
 import { resolveVideoStats } from './video-stats.js';
 import {
-	equalSegmentDurations,
 	frameAlignedSegmentDurations,
 	keyframeSegmentDurations,
 	renderVodPlaylist,
@@ -121,9 +120,12 @@ export async function buildSessionVodPlaylist(
 		}
 	}
 	if (!durations) {
-		// No keyframe metadata (non-MKV without a readable index): equal
-		// segments, which gives a playable but boundary-approximate playlist.
-		durations = equalSegmentDurations(Math.max(0, totalDuration - start), segmentSec);
+		// A remux copies the video bitstream, so ffmpeg cuts at source
+		// keyframes. Without keyframe metadata a fabricated equal-segment
+		// playlist would not match the segments ffmpeg writes: fail instead of
+		// shipping a VOD playlist with an unknowable segment count (the caller
+		// reports NO_MEDIA_INFO rather than desynchronising playback).
+		return null;
 	}
 	const playlist = renderVodPlaylist(durations);
 	if (!playlist) return null;

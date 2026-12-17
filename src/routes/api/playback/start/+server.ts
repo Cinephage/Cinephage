@@ -17,7 +17,10 @@
 import type { RequestHandler } from './$types.js';
 import { z } from 'zod';
 import { requireAuth } from '#lib/server/auth/authorization.js';
-import { resolveLocalLibraryFile } from '#lib/server/library/local-file-resolver.js';
+import {
+	isStreamShortcut,
+	resolveLocalLibraryFile
+} from '#lib/server/library/local-file-resolver.js';
 import { inventoryFromMediaInfo } from '#lib/server/library/stream-inventory.js';
 import { deviceProfileSchema, getBuiltInProfile } from '#lib/server/playback/device-profile.js';
 import { decidePlayback } from '#lib/server/playback/decision.js';
@@ -90,10 +93,7 @@ export const POST: RequestHandler = async (event) => {
 		const file = await resolveLocalLibraryFile(body.kind, body.fileId);
 		if (!file) return Response.json({ error: 'File not found' }, { status: 404 });
 
-		const isStrm =
-			file.relativePath.toLowerCase().endsWith('.strm') ||
-			file.mediaInfo?.containerFormat === 'strm';
-		if (isStrm) {
+		if (isStreamShortcut(file)) {
 			return Response.json(
 				{
 					error: 'Stream placeholders are not transcoded; resolve the .strm source on the player',

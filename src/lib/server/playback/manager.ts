@@ -205,7 +205,9 @@ export class PlaybackManager {
 	private readonly ffmpegPath: () => string;
 	private readonly sweepTimer: NodeJS.Timeout | null = null;
 	private readonly throttleTimer: NodeJS.Timeout | null = null;
-	private startupSwept = false;
+	private startupSweepPromise: Promise<void> | null = null;
+	/** Slots reserved by a createSession call that is still doing async setup. */
+	private reservedJobs = 0;
 
 	constructor(options: PlaybackManagerOptions = {}) {
 		this.now = options.now ?? (() => Date.now());
@@ -312,7 +314,12 @@ export class PlaybackManager {
 			// The caller's own previous job (e.g. a seek that did not stop first)
 			// must not count against the limit.
 			await this.evictOwnActiveJobs(input.userId, settings.maxConcurrentJobs);
-			if (this.activeJobCount() >= settings.maxConcurrentJobs) {
+			// Slot admission and reservation are one synchronous step: no await
+			// between the count and the increment, so concurrent starts cannot
+			// both pass the limit while the first is still probing/building its
+			// playlist. The reservation is released the moment the session
+			// enters the map (or on any early return/throw).
+			if (this.activeJobCount() + this.reservedJobs >= settings.maxConcurrentJobs) {
 				return {
 					ok: false,
 					status: 429,
@@ -320,8 +327,29 @@ export class PlaybackManager {
 					error: `All ${settings.maxConcurrentJobs} transcoder slot(s) are in use; try again shortly`
 				};
 			}
+			this.reservedJobs += 1;
+			let reserved = true;
+			const releaseSlot = () => {
+				if (!reserved) return;
+				reserved = false;
+				this.reservedJobs -= 1;
+			};
+			try {
+				return await this.createSessionBody(input, settings, method, releaseSlot);
+			} finally {
+				releaseSlot();
+			}
 		}
 
+		return this.createSessionBody(input, settings, method, () => {});
+	}
+
+	private async createSessionBody(
+		input: CreateSessionInput,
+		settings: PlaybackSettings,
+		method: PlaybackDecision['method'],
+		onSessionAdmitted: () => void
+	): Promise<CreateSessionResult> {
 		await this.ensureStartupSweep(settings);
 
 		const sessionStart = method === 'direct' ? 0 : input.startPositionSec;
@@ -440,6 +468,7 @@ export class PlaybackManager {
 			playlistName: ladder ? MASTER_PLAYLIST_NAME : PLAYLIST_NAME
 		};
 		this.sessions.set(id, session);
+		onSessionAdmitted();
 
 		if (method === 'direct') {
 			return { ok: true, session: this.toInfo(session) };
@@ -555,21 +584,26 @@ export class PlaybackManager {
 		});
 	}
 
-	private async ensureStartupSweep(settings: PlaybackSettings): Promise<void> {
-		if (this.startupSwept) return;
-		this.startupSwept = true;
-		const root = resolveTranscodeRoot(settings);
-		// Only remove directories this manager created (`pb_<uuid>`); the
-		// configured temp root may be shared with other files.
-		try {
-			const entries = await readdir(root);
-			for (const entry of entries) {
-				if (!entry.startsWith('pb_')) continue;
-				await rm(join(root, entry), { recursive: true, force: true });
-			}
-		} catch {
-			// Directory does not exist yet - nothing to sweep.
+	private ensureStartupSweep(settings: PlaybackSettings): Promise<void> {
+		if (!this.startupSweepPromise) {
+			// Share the in-flight sweep: a concurrent createSession must wait for
+			// it instead of racing an rm against its own new session directory.
+			this.startupSweepPromise = (async () => {
+				const root = resolveTranscodeRoot(settings);
+				// Only remove directories this manager created (`pb_<uuid>`); the
+				// configured temp root may be shared with other files.
+				try {
+					const entries = await readdir(root);
+					for (const entry of entries) {
+						if (!entry.startsWith('pb_')) continue;
+						await rm(join(root, entry), { recursive: true, force: true });
+					}
+				} catch {
+					// Directory does not exist yet - nothing to sweep.
+				}
+			})();
 		}
+		return this.startupSweepPromise;
 	}
 
 	private async evictOwnActiveJobs(userId: string, maxConcurrentJobs: number): Promise<void> {
@@ -785,6 +819,9 @@ export class PlaybackManager {
 		}
 		const deadline = this.now() + timeoutMs;
 		for (;;) {
+			// A wait is active use: keep the idle sweep from destroying a
+			// session whose client is blocked waiting for its first segment.
+			session.lastAccessAt = this.now();
 			const text = await this.readPlaylistText(session);
 			if (text !== null) {
 				const lowReady =
@@ -908,6 +945,7 @@ export class PlaybackManager {
 		const playlistName = isLowSegmentFileName(fileName) ? LOW_PLAYLIST_NAME : PLAYLIST_NAME;
 		const deadline = this.now() + timeoutMs;
 		for (;;) {
+			session.lastAccessAt = this.now();
 			const text = await this.readPlaylistText(session, playlistName);
 			if (text !== null && this.playlistListsSegment(text, fileName)) {
 				const filePath = join(session.workDir, fileName);
@@ -978,6 +1016,7 @@ export class PlaybackManager {
 		const filePath = join(session.workDir, fileName);
 		const deadline = this.now() + 5000;
 		for (;;) {
+			session.lastAccessAt = this.now();
 			try {
 				const info = await stat(filePath);
 				if (info.isFile() && info.size > 0) return { ok: true, filePath };
@@ -1016,18 +1055,21 @@ export class PlaybackManager {
 		for (;;) {
 			const state = session.sidecars.get(streamIndex);
 			if (state === undefined) {
-				await mkdir(session.workDir, { recursive: true });
+				// Register the in-flight state before the first await so two
+				// concurrent requests for the same track share one extraction.
 				const next: SidecarState = { status: 'running' };
-				next.promise = extractSubtitleToVtt({
-					sourcePath: session.sourcePath,
-					streamIndex,
-					outPath,
-					ffmpegPath: this.ffmpegPath()
-				}).then((result) => {
+				session.sidecars.set(streamIndex, next);
+				next.promise = (async () => {
+					await mkdir(session.workDir, { recursive: true }).catch(() => undefined);
+					const result = await extractSubtitleToVtt({
+						sourcePath: session.sourcePath,
+						streamIndex,
+						outPath,
+						ffmpegPath: this.ffmpegPath()
+					});
 					next.status = result.ok ? 'done' : 'failed';
 					next.error = result.error;
-				});
-				session.sidecars.set(streamIndex, next);
+				})();
 				await next.promise;
 				continue;
 			}

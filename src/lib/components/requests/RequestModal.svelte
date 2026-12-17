@@ -568,7 +568,7 @@
 				>
 					<input
 						type="checkbox"
-						class="checkbox checkbox-primary checkbox-sm mt-0.5"
+						class="checkbox mt-0.5 checkbox-sm checkbox-primary"
 						bind:checked={streamNow}
 					/>
 					<span class="min-w-0">

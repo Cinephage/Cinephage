@@ -66,7 +66,6 @@ export async function listContinueWatching(
 			)
 		)
 		.orderBy(desc(playbackProgress.updatedAt))
-		.limit(take)
 		.all();
 	if (rows.length === 0) return [];
 
@@ -195,5 +194,5 @@ export async function listContinueWatching(
 			});
 		}
 	}
-	return items;
+	return items.slice(0, take);
 }

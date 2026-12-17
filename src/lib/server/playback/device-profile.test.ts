@@ -129,6 +129,9 @@ describe('built-in profiles', () => {
 			expect(hasHlsVideo).toBe(true);
 		}
 		expect(getBuiltInProfile('nope')).toBeUndefined();
+		expect(getBuiltInProfile('constructor')).toBeUndefined();
+		expect(getBuiltInProfile('__proto__')).toBeUndefined();
+		expect(getBuiltInProfile('toString')).toBeUndefined();
 		expect(getBuiltInProfile('web')?.name).toBe('Web browser (Chrome)');
 	});
 });

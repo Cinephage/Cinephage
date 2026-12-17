@@ -171,7 +171,7 @@ function parseSeekHead(buf: Buffer): Map<number, number> {
 	return positions;
 }
 
-function parseCues(buf: Buffer, videoTrack: number): number[] {
+function parseCues(buf: Buffer, videoTrack: number, timestampScale: number): number[] {
 	const cueTimesUs: number[] = [];
 	for (const point of children(buf)) {
 		if (point.id !== ID_CUE_POINT) continue;
@@ -190,7 +190,7 @@ function parseCues(buf: Buffer, videoTrack: number): number[] {
 				}
 			}
 		}
-		if (cueTime !== null && matchesVideo) cueTimesUs.push(cueTime * 1000);
+		if (cueTime !== null && matchesVideo) cueTimesUs.push((cueTime * timestampScale) / 1000);
 	}
 	cueTimesUs.sort((a, b) => a - b);
 	return cueTimesUs;
@@ -249,7 +249,7 @@ export function parseMkvCues(file: Buffer): MkvCueData | null {
 	}
 
 	if (!info || videoTrack === null || !cuesBuffer) return null;
-	const cueTimesUs = parseCues(cuesBuffer, videoTrack);
+	const cueTimesUs = parseCues(cuesBuffer, videoTrack, info.timestampScale);
 	if (cueTimesUs.length === 0) return null;
 	if (info.durationRaw === null) return null;
 	const scale = info.timestampScale / 1_000_000_000;
@@ -381,7 +381,7 @@ export async function readMkvCueData(filePath: string): Promise<MkvCueData | nul
 		const parsedInfo = parseInfo(infoData);
 		const videoTrack = parseVideoTrackNumber(tracksData);
 		if (videoTrack === null || parsedInfo.durationRaw === null) return null;
-		const cueTimesUs = parseCues(cuesData, videoTrack);
+		const cueTimesUs = parseCues(cuesData, videoTrack, parsedInfo.timestampScale);
 		if (cueTimesUs.length === 0) return null;
 		const scale = parsedInfo.timestampScale / 1_000_000_000;
 		const durationSec = parsedInfo.durationRaw * scale;

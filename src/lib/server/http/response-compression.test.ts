@@ -41,6 +41,21 @@ describe('apiCompression', () => {
 		expect(second.body).toBeNull();
 	});
 
+	it('serves identity when gzip is explicitly refused and uses distinct validators per coding', async () => {
+		const identity = await run('GET', '/api/library/movies', {
+			'accept-encoding': 'gzip;q=0, identity'
+		});
+		expect(identity.headers.get('content-encoding')).toBeNull();
+		const gz = await run('GET', '/api/library/movies', { 'accept-encoding': 'gzip' });
+		expect(gz.headers.get('content-encoding')).toBe('gzip');
+		expect(identity.headers.get('etag')).not.toBe(gz.headers.get('etag'));
+		const cached = await run('GET', '/api/library/movies', {
+			'accept-encoding': 'identity',
+			'if-none-match': identity.headers.get('etag') as string
+		});
+		expect(cached.status).toBe(304);
+	});
+
 	it('leaves small or non-JSON responses alone', async () => {
 		const request = new Request('http://localhost/api/tiny', {
 			headers: { 'accept-encoding': 'gzip' }

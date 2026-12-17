@@ -614,6 +614,23 @@ describe('hooks chain - viewer API gate', () => {
 		expect((await harness.callHandle(sessionDelete.event)).status).toBe(403);
 	});
 
+	it('lets a viewer read the global language settings but not change them', async () => {
+		const read = harness.makeEvent('GET', '/api/subtitles/language-settings', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(read.event)).status).toBe(200);
+
+		const write = harness.makeEvent('PUT', '/api/subtitles/language-settings', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({ region: 'US' })
+		});
+		expect((await harness.callHandle(write.event)).status).toBe(403);
+	});
+
 	it('lets a viewer load cached TMDB images', async () => {
 		// The cache answers with the image, or a redirect to TMDB when it
 		// can't fetch it; either way the viewer gate must not refuse it.

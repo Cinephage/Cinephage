@@ -369,6 +369,12 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/library/search') {
 					return true;
 				}
+				// Global language/region/original-language settings power the
+				// viewer's Discover filters; the singleton holds no secrets and
+				// writes stay admin-only (PUT is not a GET/HEAD).
+				if (path === '/api/subtitles/language-settings') {
+					return true;
+				}
 				// The music pages follow the movies/TV model: viewers browse, writes
 				// stay admin. Only the read surfaces are allowlisted; job control and
 				// imports remain admin territory.
@@ -599,7 +605,8 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							session !== null &&
 							session.userId === verdict.payload.userId &&
 							session.lineupItemId === verdict.payload.lineupItemId &&
-							!owner?.banned;
+							owner !== undefined &&
+							!owner.banned;
 						if (!authorised) {
 							requestLogger.warn(
 								{
