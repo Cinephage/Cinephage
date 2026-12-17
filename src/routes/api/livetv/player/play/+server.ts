@@ -59,8 +59,7 @@ export const POST: RequestHandler = async (event) => {
 			channelId,
 			mode: 'hls',
 			url: url.href,
-			expiresAt: new Date(expiresAtSeconds * 1000).toISOString(),
-			keepaliveSeconds: 120
+			expiresAt: new Date(expiresAtSeconds * 1000).toISOString()
 		});
 	} catch (error) {
 		logger.error(

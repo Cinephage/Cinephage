@@ -79,6 +79,7 @@ interface SidecarState {
 	status: 'running' | 'done' | 'failed';
 	error?: string;
 	promise?: Promise<void>;
+	child?: ChildProcess | null;
 }
 
 interface SessionRecord extends PlaybackSessionInfo {
@@ -282,6 +283,23 @@ export class PlaybackManager {
 	touch(id: string): void {
 		const session = this.sessions.get(id);
 		if (session) session.lastAccessAt = this.now();
+	}
+
+	/**
+	 * Refresh the idle clock for an active direct-play session serving this
+	 * library file. Direct play never polls the HLS session routes, so without
+	 * this the idle sweep removed a playing session's subtitle sidecars.
+	 */
+	touchDirect(kind: 'movie' | 'episode', fileId: string, userId?: string | null): void {
+		let newest: SessionRecord | null = null;
+		for (const session of this.sessions.values()) {
+			if (session.method !== 'direct' || session.kind !== kind || session.fileId !== fileId) {
+				continue;
+			}
+			if (userId && session.userId !== userId) continue;
+			if (!newest || session.lastAccessAt >= newest.lastAccessAt) newest = session;
+		}
+		if (newest) newest.lastAccessAt = this.now();
 	}
 
 	// -------------------------------------------------------------------------
@@ -702,6 +720,14 @@ export class PlaybackManager {
 		this.sessions.delete(session.id);
 		session.status = 'stopped';
 		for (const state of session.sidecars.values()) {
+			if (state.child) {
+				try {
+					state.child.kill('SIGKILL');
+				} catch {
+					// already gone
+				}
+				state.child = null;
+			}
 			state.status = 'failed';
 			state.error = 'session stopped';
 		}
@@ -1065,8 +1091,12 @@ export class PlaybackManager {
 						sourcePath: session.sourcePath,
 						streamIndex,
 						outPath,
-						ffmpegPath: this.ffmpegPath()
+						ffmpegPath: this.ffmpegPath(),
+						onSpawn: (proc) => {
+							next.child = proc;
+						}
 					});
+					next.child = null;
 					next.status = result.ok ? 'done' : 'failed';
 					next.error = result.error;
 				})();

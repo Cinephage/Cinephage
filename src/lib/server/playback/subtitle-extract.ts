@@ -1,6 +1,6 @@
 /** Runs ffmpeg once to convert an embedded text subtitle stream to WebVTT. */
 
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { rm, stat } from 'node:fs/promises';
 import { getFfmpegPath } from './ffmpeg.js';
 import { buildSubtitleExtractArgs } from './recipe.js';
@@ -12,6 +12,8 @@ export interface SubtitleExtractOptions {
 	outPath: string;
 	timeoutMs?: number;
 	ffmpegPath?: string;
+	/** Called with the spawned ffmpeg so the caller can kill it on stop. */
+	onSpawn?: (proc: ChildProcess) => void;
 }
 
 export interface SubtitleExtractResult {
@@ -41,6 +43,7 @@ export function extractSubtitleToVtt(
 		};
 
 		const proc = spawn(ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+		options.onSpawn?.(proc);
 		proc.stderr.on('data', (data: Buffer) => {
 			if (stderr.length < 4000) stderr += data.toString();
 		});

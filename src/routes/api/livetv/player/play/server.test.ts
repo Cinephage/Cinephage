@@ -20,7 +20,6 @@ interface PlayResponse {
 	mode: string;
 	url: string;
 	expiresAt: string;
-	keepaliveSeconds: number;
 }
 
 beforeEach(() => {
@@ -56,7 +55,7 @@ describe('POST /api/livetv/player/play', () => {
 		expect(status).toBe(200);
 		expect(data.channelId).toBe('item-1');
 		expect(data.mode).toBe('hls');
-		expect(data.keepaliveSeconds).toBe(120);
+		expect('keepaliveSeconds' in data).toBe(false);
 		expect(Number.isNaN(Date.parse(data.expiresAt))).toBe(false);
 
 		const url = new URL(data.url);

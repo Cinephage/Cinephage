@@ -16,6 +16,7 @@ import {
 	resolveLocalLibraryFile
 } from '#lib/server/library/local-file-resolver.js';
 import { serveLocalFile } from '#lib/server/streaming/local-file.js';
+import { getPlaybackManager } from '#lib/server/playback/manager.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({
@@ -49,6 +50,7 @@ export const GET: RequestHandler = async (event) => {
 
 	const { params, request } = event;
 	const { fileId } = params;
+	getPlaybackManager().touchDirect('episode', fileId, event.locals.user?.id ?? null);
 
 	const file = await resolveFile(fileId);
 	if (!file) {
@@ -65,6 +67,7 @@ export const HEAD: RequestHandler = async (event) => {
 
 	const { params } = event;
 	const { fileId } = params;
+	getPlaybackManager().touchDirect('episode', fileId, event.locals.user?.id ?? null);
 
 	const file = await resolveFile(fileId);
 	if (!file) {
