@@ -60,6 +60,15 @@ function shouldEnforceApiRateLimit(event: RequestEvent): boolean {
 		return false;
 	}
 
+	// A signed player play token is the streaming credential for that request.
+	// An HLS player pulls a master, a variant and a segment every few seconds,
+	// which the shared per-IP ceiling would cut off mid-stream, exactly like
+	// the streaming API key path above. The token and its live session are
+	// re-verified in hooks on every request.
+	if (isTokenApiKeyRoute(pathname) && event.locals.livePlayToken) {
+		return false;
+	}
+
 	// Authenticated traffic is limited too. It used to be exempt so a shared
 	// LAN IP would not throttle the UI, but that let any viewer hammer
 	// viewer-allowed endpoints (and fan-out routes like /api/calendar) without

@@ -603,6 +603,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 								}
 							);
 						}
+						event.locals.livePlayToken = true;
 					}
 					if (!livePlayToken) {
 						const apiKey = isTunerAuth

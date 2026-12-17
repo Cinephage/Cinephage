@@ -29,6 +29,8 @@ declare global {
 			apiKeyId: string | null;
 			/** Owner of the API key used for authentication (null if not using one) */
 			apiKeyOwnerId: string | null;
+			/** True when a signed player play token authorised a live TV stream request */
+			livePlayToken?: boolean;
 		}
 		// interface PageData {}
 		interface PageState {

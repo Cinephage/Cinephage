@@ -8,6 +8,7 @@ function createEvent(
 	options: {
 		authenticatedUser?: boolean;
 		apiKey?: boolean;
+		livePlayToken?: boolean;
 		userAgent?: string;
 		/** Simulates a peer the adapter cannot attribute (no socket address). */
 		unattributable?: boolean;
@@ -46,6 +47,7 @@ function createEvent(
 				: null,
 			session: null,
 			apiKey: options.apiKey ? 'test-api-key' : null,
+			livePlayToken: options.livePlayToken,
 			apiKeyPermissions: null
 		},
 		getClientAddress: () =>
@@ -127,6 +129,20 @@ describe('checkApiRateLimit', () => {
 			const response = checkApiRateLimit(
 				createEvent('/api/auth/sign-in/email', {
 					authenticatedUser: false,
+					userAgent
+				})
+			);
+			expect(response).toBeNull();
+		}
+	});
+
+	it('bypasses shared limiter for play-token live TV stream traffic', () => {
+		const userAgent = `live-play-token-${Date.now()}`;
+
+		for (let i = 0; i < 80; i++) {
+			const response = checkApiRateLimit(
+				createEvent('/api/livetv/stream/lineup-1/segment.ts', {
+					livePlayToken: true,
 					userAgent
 				})
 			);
