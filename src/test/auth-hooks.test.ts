@@ -569,6 +569,29 @@ describe('hooks chain - viewer API gate', () => {
 		}
 	});
 
+	it('lets a viewer negotiate playback and read playback capabilities', async () => {
+		const caps = harness.makeEvent('GET', '/api/playback/capabilities', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(caps.event)).status).toBe(200);
+
+		const start = harness.makeEvent('POST', '/api/playback/start', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({})
+		});
+		expect((await harness.callHandle(start.event)).status).toBe(200);
+
+		// Only the negotiation POST and the capabilities GET are allowlisted.
+		const wrongMethod = harness.makeEvent('GET', '/api/playback/start', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(wrongMethod.event)).status).toBe(403);
+	});
+
 	it('lets a viewer load cached TMDB images', async () => {
 		// The cache answers with the image, or a redirect to TMDB when it
 		// can't fetch it; either way the viewer gate must not refuse it.

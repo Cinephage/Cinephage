@@ -256,6 +256,14 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (isLibraryStreamRoute(path)) {
 					return method === 'GET' || method === 'HEAD';
 				}
+				// Playback negotiation: viewers ask the server how to play a
+				// library file they can already read (decision only, no job yet).
+				if (path === '/api/playback/start') {
+					return method === 'POST';
+				}
+				if (path === '/api/playback/capabilities') {
+					return method === 'GET' || method === 'HEAD';
+				}
 				if (path === '/api/user/language') {
 					return method === 'POST' || method === 'PUT';
 				}

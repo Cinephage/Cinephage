@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import type { ProtocolSettings } from '#lib/server/indexers/types/index.js';
 import type { NewznabCategory } from '#lib/server/indexers/newznab/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
+import type { StreamInventory } from '#lib/types/playback.js';
 import type { SwarmHealth } from '#lib/types/queue.js';
 import type { AudioPreference, SubtitleRequirement } from '#lib/shared/language-profile.js';
 import type { EpgDvrMetadata, EpgLocalizedText } from '#lib/types/livetv.js';
@@ -853,6 +854,8 @@ export const movieFiles = sqliteTable(
 			audioBitrate?: number;
 			audioLanguages?: string[];
 			subtitleLanguages?: string[];
+			/** Per-track inventory for playback decisions (local files only). */
+			streams?: StreamInventory;
 		}>(),
 		// Edition info (Director's Cut, Extended, etc.)
 		edition: text('edition'),
@@ -1110,6 +1113,8 @@ export const episodeFiles = sqliteTable(
 			audioBitrate?: number;
 			audioLanguages?: string[];
 			subtitleLanguages?: string[];
+			/** Per-track inventory for playback decisions (local files only). */
+			streams?: StreamInventory;
 		}>(),
 		// Languages detected in file
 		languages: text('languages', { mode: 'json' }).$type<string[]>(),

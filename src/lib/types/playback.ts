@@ -1,0 +1,165 @@
+/**
+ * Playback decision types shared by the stream inventory persisted at probe
+ * time, the device profile the client sends, and the `/api/playback/*` routes.
+ *
+ * Everything here is plain data so the schema types, pure decision code and
+ * route handlers can agree on one vocabulary without importing each other's
+ * server modules.
+ */
+
+/** Canonical container families a playback decision reasons about. */
+export type MediaContainer = 'mkv' | 'mp4' | 'webm' | 'ts' | 'avi' | 'mpeg' | 'other';
+
+export interface VideoStreamFacts {
+	/** Absolute ffprobe stream index (`0:<index>` when building ffmpeg args). */
+	index: number;
+	/** Lower-case ffprobe codec_name (`h264`, `hevc`, `av1`, …). */
+	codec: string;
+	profile?: string;
+	level?: number;
+	bitDepth?: number;
+	width?: number;
+	height?: number;
+	fps?: number;
+	bitrate?: number;
+	pixFmt?: string;
+	/** Display name from the media-info HDR detector (`HDR10`, `HLG`, `Dolby Vision HDR10`, …). */
+	hdr?: string;
+	colorTransfer?: string;
+	colorPrimaries?: string;
+}
+
+export interface AudioStreamFacts {
+	index: number;
+	codec: string;
+	profile?: string;
+	channels?: number;
+	channelLayout?: string;
+	sampleRate?: number;
+	bitrate?: number;
+	language?: string;
+	title?: string;
+	default: boolean;
+	forced: boolean;
+}
+
+export interface SubtitleStreamFacts {
+	index: number;
+	codec: string;
+	language?: string;
+	title?: string;
+	default: boolean;
+	forced: boolean;
+}
+
+/**
+ * Per-track stream inventory persisted as `mediaInfo.streams` at probe time.
+ * Only local files get one (`.strm` placeholders have nothing to transcode).
+ */
+export interface StreamInventory {
+	container: MediaContainer;
+	durationSec?: number;
+	/** Container total bit rate when ffprobe reports it. */
+	bitrate?: number;
+	video: VideoStreamFacts | null;
+	audio: AudioStreamFacts[];
+	subtitle: SubtitleStreamFacts[];
+	/** True when derived from a legacy summary and therefore missing tracks. */
+	approximate?: boolean;
+}
+
+export type PlaybackMethod = 'direct' | 'remux' | 'transcode';
+
+/** Stable machine-readable reasons a file cannot direct play on a device. */
+export type PlaybackReason =
+	| 'container-unsupported'
+	| 'video-codec-unsupported'
+	| 'video-bit-depth-unsupported'
+	| 'video-hdr-unsupported'
+	| 'video-resolution-unsupported'
+	| 'video-framerate-unsupported'
+	| 'bitrate-exceeds-cap'
+	| 'audio-codec-unsupported'
+	| 'audio-channels-unsupported'
+	| 'subtitle-burn-in-required';
+
+export type SubtitleDelivery = 'none' | 'sidecar' | 'burn-in';
+
+/** One direct-play capability row; comma lists match Jellyfin's profile shape. */
+export interface DirectPlayProfileInput {
+	type: 'video' | 'audio';
+	container?: string;
+	videoCodec?: string;
+	audioCodec?: string;
+}
+
+export interface TranscodingProfileInput {
+	type: 'video' | 'audio';
+	protocol?: 'hls' | 'http';
+	container?: string;
+	videoCodec?: string;
+	audioCodec?: string;
+	segmentLength?: number;
+	maxAudioChannels?: number;
+}
+
+export interface VideoCodecProfileInput {
+	codec: string;
+	/** Maximum bit depth the device decodes for this codec; defaults to 8 when absent. */
+	maxBitDepth?: number;
+	/** `WIDTHxHEIGHT` cap the device decodes for this codec. */
+	maxResolution?: string;
+	/** Accepted HDR categories (`hdr10`, `hlg`, `hdr10plus`, `dv`); absent = SDR only. */
+	hdr?: string[];
+	maxFramerate?: number;
+}
+
+export interface AudioCodecProfileInput {
+	codec: string;
+	maxChannels?: number;
+}
+
+export interface SubtitleProfileInput {
+	format: string;
+	method: 'embed' | 'external' | 'burnIn';
+}
+
+/** The client-owned, Jellyfin-shaped device profile (small subset). */
+export interface DeviceProfileInput {
+	name?: string;
+	maxStreamingBitrate?: number;
+	maxStaticBitrate?: number;
+	directPlay?: DirectPlayProfileInput[];
+	transcode?: TranscodingProfileInput[];
+	video?: VideoCodecProfileInput[];
+	audio?: AudioCodecProfileInput[];
+	subtitles?: SubtitleProfileInput[];
+}
+
+export interface PlaybackDecision {
+	method: PlaybackMethod;
+	reasons: PlaybackReason[];
+	video: {
+		action: 'copy' | 'transcode';
+		sourceCodec?: string;
+		/** Encoder target when transcoding (v1 software H.264). */
+		targetCodec?: string;
+		hdrToSdr: boolean;
+		/** Output resolution when the source exceeds the profile's decode cap. */
+		scale: { width: number; height: number } | null;
+		maxBitrate?: number;
+	};
+	audio: {
+		trackIndex: number | null;
+		action: 'copy' | 'transcode';
+		sourceCodec?: string;
+		targetCodec?: string;
+		channels?: number;
+		targetChannels?: number;
+	};
+	subtitle: {
+		trackIndex: number | null;
+		delivery: SubtitleDelivery;
+		codec?: string;
+	};
+}

@@ -10,18 +10,20 @@
 
 import { resolutionTier } from '#lib/utils/resolution.js';
 import {
+	buildStreamInventory,
+	detectHdrFormat,
+	extractBitDepth,
+	getCodecDisplayName,
+	getStreamLanguage
+} from './stream-inventory.js';
+import {
 	runFFprobe,
 	runFFprobeExtended,
 	getPrimaryVideoStream,
 	getPrimaryAudioStream,
 	getAudioStreams,
 	getSubtitleStreams,
-	hasDolbyVisionSideData,
-	hasHDR10PlusSideData,
-	hasHDR10MasteringMetadata,
-	getDolbyVisionProfile,
 	parseFrameRate,
-	type FFprobeStream,
 	type FFprobeOutput
 } from './ffprobe.js';
 import { readFile } from 'node:fs/promises';
@@ -36,30 +38,10 @@ const logger = createChildLogger({ logDomain: 'scans' as const });
 // Type for the mediaInfo JSON field in our schema
 type MediaInfo = NonNullable<typeof movieFiles.$inferSelect.mediaInfo>;
 
-/**
- * HDR format detection based on color primaries and transfer characteristics
- * Following Radarr/Sonarr patterns
- */
-const HDR_DETECTION = {
-	// BT.2020 color primaries indicate HDR-capable content
-	hdrColorPrimaries: ['bt2020', 'bt2020nc', 'bt2020c'],
-	// Transfer functions that indicate specific HDR formats
-	hlgTransfer: ['arib-std-b67'],
-	pqTransfer: ['smpte2084', 'smpte-st-2084', 'smpte st 2084']
-} as const;
-
 const EXTRA_VIDEO_EXTENSIONS = ['.ogv', '.3gp', '.strm'] as const;
 
 export function isVideoFile(filePath: string): boolean {
 	return isBaseVideoFile(filePath, EXTRA_VIDEO_EXTENSIONS);
-}
-
-/**
- * Extract language code from stream tags
- */
-function getLanguageFromStream(stream: FFprobeStream): string | undefined {
-	const tags = stream.tags || {};
-	return tags.language || tags.LANGUAGE || undefined;
 }
 
 function parseStrmUrl(content: string): string | null {
@@ -70,186 +52,6 @@ function parseStrmUrl(content: string): string | null {
 		return line;
 	}
 	return null;
-}
-
-/**
- * Detect HDR format from video stream properties and side data
- * Enhanced detection using ffprobe side_data_list for accurate HDR10+/DV detection
- */
-function detectHdrFormat(stream: FFprobeStream): string | undefined {
-	const primaries = stream.color_primaries?.toLowerCase() || '';
-	const transfer = stream.color_transfer?.toLowerCase() || '';
-	const codec = stream.codec_name?.toLowerCase() || '';
-	const profile = stream.profile?.toLowerCase() || '';
-
-	// Check for Dolby Vision via side data (most reliable)
-	if (hasDolbyVisionSideData(stream)) {
-		const dvProfile = getDolbyVisionProfile(stream);
-
-		// DV profile determines compatibility layer
-		// Profile 5: DV with no base layer (DV only)
-		// Profile 7: DV with HDR10 base layer
-		// Profile 8: DV with SDR/HDR10/HLG base layer
-		if (dvProfile === 7 || dvProfile === 8) {
-			// Check for HDR10+ compatibility
-			if (hasHDR10PlusSideData(stream)) {
-				return 'Dolby Vision HDR10+';
-			}
-			return 'Dolby Vision HDR10';
-		}
-		if (dvProfile === 4) {
-			return 'Dolby Vision HLG';
-		}
-		if (dvProfile === 2 || dvProfile === 3) {
-			return 'Dolby Vision SDR';
-		}
-		return 'Dolby Vision';
-	}
-
-	// Check for Dolby Vision via codec name (fallback)
-	const dvCodecPatterns = ['dvhe', 'dvh1', 'dva1', 'dvav'];
-	for (const pattern of dvCodecPatterns) {
-		if (codec.includes(pattern) || profile.includes(pattern)) {
-			return 'Dolby Vision';
-		}
-	}
-
-	// Check if content uses BT.2020 color space (required for HDR)
-	const isBt2020 = HDR_DETECTION.hdrColorPrimaries.some((p) => primaries.includes(p));
-	if (!isBt2020) {
-		return undefined; // Not HDR
-	}
-
-	// Detect specific HDR format based on transfer function
-	if (HDR_DETECTION.hlgTransfer.some((t) => transfer.includes(t))) {
-		return 'HLG';
-	}
-
-	if (HDR_DETECTION.pqTransfer.some((t) => transfer.includes(t))) {
-		// Check for HDR10+ dynamic metadata
-		if (hasHDR10PlusSideData(stream)) {
-			return 'HDR10+';
-		}
-
-		// Check for HDR10 static metadata (mastering display/content light level)
-		if (hasHDR10MasteringMetadata(stream)) {
-			return 'HDR10';
-		}
-
-		// PQ transfer without metadata = generic PQ10
-		return 'PQ10';
-	}
-
-	// BT.2020 without specific transfer = generic HDR
-	return 'HDR';
-}
-
-/**
- * Extract bit depth from pixel format string
- */
-function extractBitDepth(pixelFormat?: string, bitsPerRawSample?: string): number | undefined {
-	// Use bits_per_raw_sample if available
-	if (bitsPerRawSample) {
-		const bits = parseInt(bitsPerRawSample, 10);
-		if (!isNaN(bits) && bits > 0) {
-			return bits;
-		}
-	}
-
-	if (!pixelFormat) return undefined;
-
-	const fmt = pixelFormat.toLowerCase();
-
-	// 10-bit formats
-	if (
-		fmt.includes('10le') ||
-		fmt.includes('10be') ||
-		fmt.includes('p010') ||
-		fmt.includes('yuv420p10') ||
-		fmt.includes('yuv422p10') ||
-		fmt.includes('yuv444p10')
-	) {
-		return 10;
-	}
-
-	// 12-bit formats
-	if (
-		fmt.includes('12le') ||
-		fmt.includes('12be') ||
-		fmt.includes('yuv420p12') ||
-		fmt.includes('yuv422p12') ||
-		fmt.includes('yuv444p12')
-	) {
-		return 12;
-	}
-
-	// 8-bit formats (common default)
-	if (
-		fmt === 'yuv420p' ||
-		fmt === 'yuv422p' ||
-		fmt === 'yuv444p' ||
-		fmt.includes('nv12') ||
-		fmt.includes('nv21')
-	) {
-		return 8;
-	}
-
-	return undefined;
-}
-
-/**
- * Map ffprobe codec names to friendly names
- */
-function getCodecDisplayName(codecName?: string): string | undefined {
-	if (!codecName) return undefined;
-
-	const name = codecName.toLowerCase();
-
-	// Video codecs
-	const videoCodecMap: Record<string, string> = {
-		h264: 'H.264',
-		avc: 'H.264',
-		hevc: 'HEVC',
-		h265: 'HEVC',
-		vp8: 'VP8',
-		vp9: 'VP9',
-		av1: 'AV1',
-		mpeg1video: 'MPEG-1',
-		mpeg2video: 'MPEG-2',
-		mpeg4: 'MPEG-4',
-		xvid: 'Xvid',
-		divx: 'DivX',
-		wmv3: 'WMV3',
-		vc1: 'VC-1',
-		theora: 'Theora',
-		// DV profiles
-		dvhe: 'HEVC (Dolby Vision)',
-		dvh1: 'HEVC (Dolby Vision)',
-		dva1: 'AV1 (Dolby Vision)',
-		dvav: 'AVC (Dolby Vision)'
-	};
-
-	// Audio codecs
-	const audioCodecMap: Record<string, string> = {
-		aac: 'AAC',
-		ac3: 'DD',
-		eac3: 'DD+',
-		truehd: 'TrueHD',
-		dts: 'DTS',
-		'dts-hd': 'DTS-HD',
-		dtshd: 'DTS-HD',
-		flac: 'FLAC',
-		mp3: 'MP3',
-		opus: 'Opus',
-		vorbis: 'Vorbis',
-		pcm_s16le: 'PCM',
-		pcm_s24le: 'PCM',
-		pcm_s32le: 'PCM',
-		alac: 'ALAC',
-		wmav2: 'WMA'
-	};
-
-	return videoCodecMap[name] || audioCodecMap[name] || codecName.toUpperCase();
 }
 
 /**
@@ -385,7 +187,7 @@ export class MediaInfoService {
 				return null;
 			}
 
-			return this.parseFFprobeOutput(output);
+			return this.parseFFprobeOutput(output, filePath);
 		} catch (error) {
 			logger.error(
 				{ err: error instanceof Error ? error : undefined, ...{ filePath } },
@@ -419,7 +221,7 @@ export class MediaInfoService {
 	/**
 	 * Parse FFprobe output into MediaInfo object
 	 */
-	private parseFFprobeOutput(output: FFprobeOutput): MediaInfo {
+	private parseFFprobeOutput(output: FFprobeOutput, filePath?: string): MediaInfo {
 		const videoStream = getPrimaryVideoStream(output);
 		const audioStream = getPrimaryAudioStream(output);
 		const audioStreams = getAudioStreams(output);
@@ -468,15 +270,22 @@ export class MediaInfoService {
 		// Collect all audio languages
 		if (audioStreams.length > 0) {
 			mediaInfo.audioLanguages = audioStreams
-				.map(getLanguageFromStream)
+				.map(getStreamLanguage)
 				.filter((lang): lang is string => lang !== undefined);
 		}
 
 		// Extract subtitle languages
 		if (subtitleStreams.length > 0) {
 			mediaInfo.subtitleLanguages = subtitleStreams
-				.map(getLanguageFromStream)
+				.map(getStreamLanguage)
 				.filter((lang): lang is string => lang !== undefined);
+		}
+
+		// Per-track inventory for playback decisions. Only real local files get
+		// one - `.strm` placeholders point at remote streams the player resolves
+		// on its own and are never transcoded here.
+		if (filePath && !filePath.toLowerCase().endsWith('.strm')) {
+			mediaInfo.streams = buildStreamInventory(output, filePath);
 		}
 
 		return mediaInfo;
