@@ -269,6 +269,10 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/playback/progress') {
 					return method === 'GET' || method === 'HEAD' || method === 'POST';
 				}
+				// Self-scoped Continue Watching shelf (rows come from locals.user.id).
+				if (path === '/api/playback/continue-watching') {
+					return method === 'GET' || method === 'HEAD';
+				}
 				// Session playlist/segments/sidecars (GET) and the stop call (POST).
 				// The session route enforces ownership against locals.user.id.
 				if (path.startsWith('/api/playback/session/')) {
