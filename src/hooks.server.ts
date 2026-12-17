@@ -23,6 +23,7 @@ import { ensureServicesInitialized } from '#lib/server/services/initializer.js';
 import '#lib/server/services/shutdown.js';
 import { handleError } from '#lib/server/hooks/error-handler.js';
 import { isTrustedOrigin } from '#lib/server/utils/origin.js';
+import { apiCompression } from '#lib/server/http/response-compression.js';
 import { tunerAuthErrorHeaders, tunerStreamingKey } from '#lib/server/livetv/hdhomerun.js';
 
 import { stripBase, withBase } from '#lib/paths.js';
@@ -949,4 +950,4 @@ const customHandler: Handle = async ({ event, resolve }) => {
 	);
 };
 
-export const handle = sequence(csrfGuard, localeHandler, customHandler);
+export const handle = sequence(csrfGuard, localeHandler, apiCompression, customHandler);
