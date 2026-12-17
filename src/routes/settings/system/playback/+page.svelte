@@ -38,6 +38,7 @@
 				maxConcurrentJobs: settings.maxConcurrentJobs,
 				threadsPerJob: settings.threadsPerJob,
 				idleTimeoutSec: settings.idleTimeoutSec,
+				maxEncodeAheadSec: settings.maxEncodeAheadSec,
 				maxBitrateMbps: settings.maxBitrateMbps,
 				tempDir: settings.tempDir
 			});
@@ -154,6 +155,30 @@
 						<div class="label whitespace-normal">
 							<span class="label-text-alt wrap-break-word text-base-content/50">
 								{m.settings_playback_idleTimeoutSecHint()}
+							</span>
+						</div>
+					</div>
+
+					<div class="form-control min-w-0">
+						<label
+							class="label flex-wrap items-start gap-2 whitespace-normal"
+							for="playbackEncodeAhead"
+						>
+							<span class="label-text">{m.settings_playback_maxEncodeAheadSec()}</span>
+						</label>
+						<input
+							id="playbackEncodeAhead"
+							type="number"
+							min="0"
+							max="3600"
+							step="1"
+							bind:value={settings.maxEncodeAheadSec}
+							disabled={!settings.enabled}
+							class="input-bordered input w-full min-w-0 input-sm"
+						/>
+						<div class="label whitespace-normal">
+							<span class="label-text-alt wrap-break-word text-base-content/50">
+								{m.settings_playback_maxEncodeAheadSecHint()}
 							</span>
 						</div>
 					</div>

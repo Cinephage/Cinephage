@@ -67,6 +67,7 @@ describe('/api/settings/playback', () => {
 			maxConcurrentJobs: 1,
 			threadsPerJob: 0,
 			idleTimeoutSec: 60,
+			maxEncodeAheadSec: 60,
 			maxBitrateMbps: 0,
 			tempDir: ''
 		});
@@ -80,6 +81,7 @@ describe('/api/settings/playback', () => {
 			maxConcurrentJobs: 2,
 			threadsPerJob: 3,
 			idleTimeoutSec: 120,
+			maxEncodeAheadSec: 90,
 			maxBitrateMbps: 12,
 			tempDir: '/var/tmp/cinesessions'
 		};

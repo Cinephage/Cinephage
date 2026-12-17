@@ -6290,6 +6290,8 @@
 	"settings_playback_maxBitrateMbpsHint": "Ceiling for transcoded video. 0 uses each device profile's own cap only.",
 	"settings_playback_tempDir": "Temporary directory",
 	"settings_playback_tempDirHint": "Where per-session fMP4 HLS files are written. Leave empty to use <DATA_DIR>/transcode.",
+	"settings_playback_maxEncodeAheadSec": "Encode ahead limit (seconds)",
+	"settings_playback_maxEncodeAheadSecHint": "Stop encoding once it is this many seconds ahead of the segment the player is requesting (0 = encode the whole remainder). Old segments are pruned automatically.",
 	"settings_playback_resolvedTempDir": "Active directory: {path}",
 	"settings_playback_saved": "Playback settings saved",
 	"settings_playback_saveFailed": "Could not save playback settings",

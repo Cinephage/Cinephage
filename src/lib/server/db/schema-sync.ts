@@ -276,7 +276,7 @@ import {
  * Version 212: requests.scoring_profile_id - the quality profile a requester picked
  *   (NULL = library/default profile, the pre-existing behavior).
  */
-export const CURRENT_SCHEMA_VERSION = 213;
+export const CURRENT_SCHEMA_VERSION = 214;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -2027,6 +2027,20 @@ const TABLE_DEFINITIONS: string[] = [
 		"url" text NOT NULL,
 		"content_type" text NOT NULL,
 		"expires_at" integer NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "playback_progress" (
+		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"kind" text NOT NULL,
+		"file_id" text NOT NULL,
+		"position_ms" integer NOT NULL DEFAULT 0,
+		"duration_ms" integer NOT NULL DEFAULT 0,
+		"completed" integer NOT NULL DEFAULT 0,
+		"client_session_id" text,
+		"report_seq" integer NOT NULL DEFAULT 0,
+		"updated_at" text NOT NULL,
+		"created_at" text NOT NULL,
+		PRIMARY KEY ("user_id", "kind", "file_id")
 	)`
 ];
 
@@ -2244,7 +2258,8 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_requests_album" ON "requests" ("album_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_requests_requester_created" ON "requests" ("requested_by", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_requests_pending" ON "requests" ("status")`,
-	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`
+	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`
 ];
 
 /**

@@ -17,6 +17,7 @@ function settings(overrides: Partial<PlaybackSettings> = {}): PlaybackSettings {
 		maxConcurrentJobs: 1,
 		threadsPerJob: 1,
 		idleTimeoutSec: 60,
+		maxEncodeAheadSec: 0,
 		maxBitrateMbps: 0,
 		tempDir: '',
 		...overrides
@@ -551,6 +552,97 @@ describeWithFfmpeg('PlaybackManager', () => {
 		}
 
 		await manager.stop(created.session.id, 'u1');
+		await manager.clear();
+	});
+
+	it('pauses the encoder when it runs ahead and resumes on the next segment request', async () => {
+		const tempDir = join(workRoot, 's-throttle');
+		const manager = new PlaybackManager({
+			settingsProvider: async () => settings({ tempDir, maxEncodeAheadSec: 3 }),
+			sweepIntervalMs: 0,
+			throttleIntervalMs: 15
+		});
+		const created = await manager.createSession({
+			userId: 'u1',
+			kind: 'movie',
+			fileId: 'f12',
+			sourcePath: longSource,
+			decision: transcodeDecision(),
+			videoStreamIndex: 0,
+			fps: 15,
+			subtitleStreamIndexes: [],
+			startPositionSec: 0,
+			durationSec: 900
+		});
+		expect(created.ok).toBe(true);
+		if (!created.ok) return;
+		const id = created.session.id;
+
+		for (let i = 0; i < 150; i += 1) {
+			if (manager.isJobPaused(id)) break;
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		expect(manager.isJobPaused(id)).toBe(true);
+
+		const listedSegments = async () => {
+			const playlist = await manager.waitForPlaylist(id, 5000);
+			expect(playlist.ok).toBe(true);
+			if (!playlist.ok) return -1;
+			return playlist.text.split('\n').filter((line) => /^seg_\d{5}\.m4s$/.test(line.trim()))
+				.length;
+		};
+		const pausedAt = await listedSegments();
+		expect(pausedAt).toBeGreaterThanOrEqual(2);
+		expect(pausedAt).toBeLessThan(20);
+
+		// The player finishing the last listed segment wakes the encoder.
+		const lastListed = `seg_${String(pausedAt - 1).padStart(5, '0')}.m4s`;
+		expect((await manager.waitForSegment(id, lastListed, 5000)).ok).toBe(true);
+		const next = await manager.waitForSegment(
+			id,
+			`seg_${String(pausedAt).padStart(5, '0')}.m4s`,
+			15_000
+		);
+		expect(next.ok).toBe(true);
+
+		await manager.stop(id, 'u1');
+		await manager.clear();
+	});
+
+	it('prunes segments behind the play head and refuses pruned segments', async () => {
+		const tempDir = join(workRoot, 's-prune');
+		const manager = new PlaybackManager({
+			settingsProvider: async () => settings({ tempDir, maxEncodeAheadSec: 0 }),
+			sweepIntervalMs: 0,
+			throttleIntervalMs: 0
+		});
+		const created = await manager.createSession({
+			userId: 'u1',
+			kind: 'movie',
+			fileId: 'f13',
+			sourcePath: longSource,
+			decision: transcodeDecision(),
+			videoStreamIndex: 0,
+			fps: 15,
+			subtitleStreamIndexes: [],
+			startPositionSec: 0,
+			durationSec: 900
+		});
+		expect(created.ok).toBe(true);
+		if (!created.ok) return;
+		const id = created.session.id;
+
+		const got20 = await manager.waitForSegment(id, 'seg_00020.m4s', 20_000);
+		expect(got20.ok).toBe(true);
+		const workDir = join(tempDir, id);
+		// Backlog of 15: segments 0–4 are gone, segment 20 is still present.
+		expect(existsSync(join(workDir, 'seg_00000.m4s'))).toBe(false);
+		expect(existsSync(join(workDir, 'seg_00020.m4s'))).toBe(true);
+		const pruned = await manager.waitForSegment(id, 'seg_00000.m4s', 500);
+		expect(pruned.ok).toBe(false);
+		if (!pruned.ok) expect(pruned.code).toBe('SEGMENT_NOT_FOUND');
+
+		await manager.stop(id, 'u1');
 		await manager.clear();
 	});
 

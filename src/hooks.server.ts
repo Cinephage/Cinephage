@@ -264,6 +264,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/playback/capabilities') {
 					return method === 'GET' || method === 'HEAD';
 				}
+				// Self-scoped watch state: a viewer reads and reports its own
+				// playback position (the route keys every row by locals.user.id).
+				if (path === '/api/playback/progress') {
+					return method === 'GET' || method === 'HEAD' || method === 'POST';
+				}
 				// Session playlist/segments/sidecars (GET) and the stop call (POST).
 				// The session route enforces ownership against locals.user.id.
 				if (path.startsWith('/api/playback/session/')) {

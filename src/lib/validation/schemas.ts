@@ -2016,6 +2016,8 @@ export const playbackSettingsSchema = z.object({
 	threadsPerJob: z.number().int().min(0).max(64).default(0),
 	/** Seconds without a playlist/segment request before a session is killed. */
 	idleTimeoutSec: z.number().int().min(10).max(3600).default(60),
+	/** Encode only this many seconds ahead of the last requested segment; 0 = unlimited. */
+	maxEncodeAheadSec: z.number().int().min(0).max(3600).default(60),
 	/** Global transcode bitrate cap in Mbps; 0 = use the device profile cap only. */
 	maxBitrateMbps: z.number().min(0).max(1000).default(0),
 	/** Session temp root; empty = `<DATA_DIR>/transcode`. */

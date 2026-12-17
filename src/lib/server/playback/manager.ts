@@ -25,10 +25,18 @@ import { getFfmpegCapabilities, getFfmpegPath } from './ffmpeg.js';
 import {
 	buildFfmpegArgs,
 	INIT_SEGMENT_NAME,
+	isSegmentFileName,
 	PLAYLIST_NAME,
 	subtitleSidecarFileName
 } from './recipe.js';
 import { extractSubtitleToVtt } from './subtitle-extract.js';
+import {
+	countPlaylistSegments,
+	maxAheadSegments,
+	SEGMENT_BACKLOG,
+	segmentsToPrune,
+	throttleAction
+} from './throttle.js';
 import { shiftWebVtt } from './webvtt.js';
 
 const logger = createChildLogger({ module: 'PlaybackManager', logDomain: 'streams' });
@@ -68,6 +76,24 @@ interface SessionRecord extends PlaybackSessionInfo {
 	stderr: string[];
 	sidecars: Map<number, SidecarState>;
 	subtitleIndexes: Set<number>;
+	/** Encode-ahead budget snapshot (0 = unlimited) and the segment length it is divided by. */
+	maxEncodeAheadSec: number;
+	segmentDurationSec: number;
+	/** Highest segment index the client has requested; drives throttling + pruning. */
+	lastRequestedSegment: number;
+	/** Segments below this index were pruned from the work dir. */
+	pruneFloor: number;
+	pausedForThrottle: boolean;
+}
+
+function segmentIndexFor(fileName: string): number | null {
+	if (!isSegmentFileName(fileName)) return null;
+	const index = Number.parseInt(fileName.slice(4, 9), 10);
+	return Number.isFinite(index) ? index : null;
+}
+
+function segmentFileNameFor(index: number): string {
+	return `seg_${String(index).padStart(5, '0')}.m4s`;
 }
 
 export interface CreateSessionInput {
@@ -119,6 +145,8 @@ export interface PlaybackManagerOptions {
 	now?: () => number;
 	/** ms between idle sweeps; 0 disables the timer (tests) */
 	sweepIntervalMs?: number;
+	/** ms between encode-ahead throttle checks; 0 disables the timer (tests) */
+	throttleIntervalMs?: number;
 	settingsProvider?: () => Promise<PlaybackSettings>;
 	ffmpegPath?: () => string;
 }
@@ -147,6 +175,7 @@ export class PlaybackManager {
 	private readonly settingsProvider: () => Promise<PlaybackSettings>;
 	private readonly ffmpegPath: () => string;
 	private readonly sweepTimer: NodeJS.Timeout | null = null;
+	private readonly throttleTimer: NodeJS.Timeout | null = null;
 	private startupSwept = false;
 
 	constructor(options: PlaybackManagerOptions = {}) {
@@ -159,6 +188,15 @@ export class PlaybackManager {
 				void this.sweep();
 			}, sweepIntervalMs);
 			this.sweepTimer.unref();
+		}
+		const throttleIntervalMs = options.throttleIntervalMs ?? 1000;
+		if (throttleIntervalMs > 0) {
+			this.throttleTimer = setInterval(() => {
+				for (const session of this.sessions.values()) {
+					void this.evaluateThrottle(session);
+				}
+			}, throttleIntervalMs);
+			this.throttleTimer.unref();
 		}
 	}
 
@@ -270,7 +308,12 @@ export class PlaybackManager {
 			child: null,
 			stderr: [],
 			sidecars: new Map(),
-			subtitleIndexes: new Set(input.subtitleStreamIndexes)
+			subtitleIndexes: new Set(input.subtitleStreamIndexes),
+			maxEncodeAheadSec: settings.maxEncodeAheadSec ?? 0,
+			segmentDurationSec: method === 'transcode' ? 3 : 6,
+			lastRequestedSegment: 0,
+			pruneFloor: 0,
+			pausedForThrottle: false
 		};
 		this.sessions.set(id, session);
 
@@ -361,11 +404,13 @@ export class PlaybackManager {
 			session.status = 'failed';
 			session.error = `ffmpeg failed to start: ${error.message}`;
 			session.child = null;
+			session.pausedForThrottle = false;
 			logger.error({ sessionId: session.id, err: error }, 'Playback ffmpeg spawn error');
 		});
 
 		child.on('close', (code, signal) => {
 			if (session.child === child) session.child = null;
+			session.pausedForThrottle = false;
 			if (session.status === 'stopped') return;
 			if (code === 0) {
 				session.status = 'ended';
@@ -437,6 +482,15 @@ export class PlaybackManager {
 		session.child = null;
 		if (!child) return Promise.resolve();
 		if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+		if (session.pausedForThrottle) {
+			// A SIGSTOPped process cannot handle SIGTERM until it runs again.
+			session.pausedForThrottle = false;
+			try {
+				child.kill('SIGCONT');
+			} catch {
+				// already gone
+			}
+		}
 		return new Promise((resolve) => {
 			let settled = false;
 			const timers: NodeJS.Timeout[] = [];
@@ -517,6 +571,45 @@ export class PlaybackManager {
 			await this.destroySession(session);
 		}
 		if (this.sweepTimer) clearInterval(this.sweepTimer);
+		if (this.throttleTimer) clearInterval(this.throttleTimer);
+	}
+
+	// -------------------------------------------------------------------------
+	// Encode-ahead throttling + segment pruning
+	// -------------------------------------------------------------------------
+
+	/** Whether the session's encoder is currently SIGSTOPped by throttling (diagnostics + tests). */
+	isJobPaused(id: string): boolean {
+		return this.sessions.get(id)?.pausedForThrottle === true;
+	}
+
+	private setJobPaused(session: SessionRecord, pause: boolean): void {
+		const child = session.child;
+		if (!child) return;
+		if (pause === session.pausedForThrottle) return;
+		try {
+			child.kill(pause ? 'SIGSTOP' : 'SIGCONT');
+			session.pausedForThrottle = pause;
+		} catch {
+			// process already gone; close handler clears the flag
+		}
+	}
+
+	private async evaluateThrottle(session: SessionRecord): Promise<void> {
+		if (!session.child || session.status !== 'running') return;
+		const limit = maxAheadSegments(session.maxEncodeAheadSec, session.segmentDurationSec);
+		if (limit <= 0) {
+			this.setJobPaused(session, false);
+			return;
+		}
+		const text = await this.readPlaylistText(session);
+		const produced = text ? countPlaylistSegments(text, isSegmentFileName) : 0;
+		const action = throttleAction({
+			producedSegments: produced,
+			lastRequestedSegment: session.lastRequestedSegment,
+			maxAheadSegments: limit
+		});
+		this.setJobPaused(session, action === 'pause');
 	}
 
 	// -------------------------------------------------------------------------
@@ -564,7 +657,10 @@ export class PlaybackManager {
 		const deadline = this.now() + timeoutMs;
 		for (;;) {
 			const text = await this.readPlaylistText(session);
-			if (text !== null) return { ok: true, text };
+			if (text !== null) {
+				void this.evaluateThrottle(session);
+				return { ok: true, text };
+			}
 			const failed = this.waitFailureFor(session, PLAYLIST_NAME);
 			if (failed !== null) return { ok: false, ...failed };
 			if (this.now() > deadline) {
@@ -598,6 +694,10 @@ export class PlaybackManager {
 				...failure('NOT_AN_HLS_SESSION', 'Direct-play sessions have no segments')
 			};
 		}
+		const requestedIndex = segmentIndexFor(fileName);
+		if (requestedIndex !== null && requestedIndex < session.pruneFloor) {
+			return { ok: false, ...failure('SEGMENT_NOT_FOUND', `${fileName} was pruned`) };
+		}
 		const deadline = this.now() + timeoutMs;
 		for (;;) {
 			const text = await this.readPlaylistText(session);
@@ -605,7 +705,10 @@ export class PlaybackManager {
 				const filePath = join(session.workDir, fileName);
 				try {
 					const info = await stat(filePath);
-					if (info.isFile()) return { ok: true, filePath };
+					if (info.isFile()) {
+						if (requestedIndex !== null) await this.recordRequestedSegment(session, requestedIndex);
+						return { ok: true, filePath };
+					}
 				} catch {
 					// listed but not visible yet - poll again
 				}
@@ -617,6 +720,26 @@ export class PlaybackManager {
 			}
 			await sleep(FILE_POLL_MS);
 		}
+	}
+
+	/** Record the segment the client is at, wake the encoder and prune behind it. */
+	private async recordRequestedSegment(session: SessionRecord, index: number): Promise<void> {
+		session.lastRequestedSegment = Math.max(session.lastRequestedSegment, index);
+		void this.evaluateThrottle(session);
+		const stale = segmentsToPrune(
+			session.lastRequestedSegment,
+			session.pruneFloor,
+			SEGMENT_BACKLOG
+		);
+		if (stale.length === 0) return;
+		await Promise.all(
+			stale.map((oldIndex) =>
+				rm(join(session.workDir, segmentFileNameFor(oldIndex)), { force: true }).catch(
+					() => undefined
+				)
+			)
+		);
+		session.pruneFloor = Math.max(session.pruneFloor, stale[stale.length - 1] + 1);
 	}
 
 	/** Wait for the fMP4 init segment (written before the first playlist update). */

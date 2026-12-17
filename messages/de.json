@@ -6275,6 +6275,8 @@
 	"settings_playback_maxBitrateMbpsHint": "Obergrenze für transcodiertes Video. 0 nutzt nur das Limit des Geräteprofils.",
 	"settings_playback_tempDir": "Temporäres Verzeichnis",
 	"settings_playback_tempDirHint": "Wohin die fMP4-HLS-Dateien je Sitzung geschrieben werden. Leer lassen für <DATA_DIR>/transcode.",
+	"settings_playback_maxEncodeAheadSec": "Encoding-Vorlauf (Sekunden)",
+	"settings_playback_maxEncodeAheadSecHint": "Stoppt die Kodierung, sobald sie so viele Sekunden vor dem angeforderten Segment liegt (0 = den gesamten Rest kodieren). Alte Segmente werden automatisch entfernt.",
 	"settings_playback_resolvedTempDir": "Aktives Verzeichnis: {path}",
 	"settings_playback_saved": "Wiedergabeeinstellungen gespeichert",
 	"settings_playback_saveFailed": "Wiedergabeeinstellungen konnten nicht gespeichert werden",

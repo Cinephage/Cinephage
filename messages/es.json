@@ -6275,6 +6275,8 @@
 	"settings_playback_maxBitrateMbpsHint": "Techo para el vídeo transcodificado. 0 usa solo el límite del perfil del dispositivo.",
 	"settings_playback_tempDir": "Directorio temporal",
 	"settings_playback_tempDirHint": "Dónde se escriben los archivos fMP4 HLS por sesión. Déjalo vacío para usar <DATA_DIR>/transcode.",
+	"settings_playback_maxEncodeAheadSec": "Límite de adelanto de codificación (segundos)",
+	"settings_playback_maxEncodeAheadSecHint": "Detiene la codificación cuando va tantos segundos por delante del segmento solicitado (0 = codificar todo el resto). Los segmentos antiguos se eliminan automáticamente.",
 	"settings_playback_resolvedTempDir": "Directorio activo: {path}",
 	"settings_playback_saved": "Ajustes de reproducción guardados",
 	"settings_playback_saveFailed": "No se pudieron guardar los ajustes de reproducción",

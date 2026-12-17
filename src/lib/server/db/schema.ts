@@ -167,6 +167,35 @@ export const settings = sqliteTable('settings', {
 	value: text('value').notNull()
 });
 
+/**
+ * Per-user playback progress (Jellyfin's UserItemData.PlaybackPositionTicks).
+ * One row per user + library file; `report_seq` is the client's playback
+ * session sequence so an out-of-order progress POST cannot rewind the row.
+ */
+export const playbackProgress = sqliteTable(
+	'playback_progress',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		kind: text('kind', { enum: ['movie', 'episode'] }).notNull(),
+		fileId: text('file_id').notNull(),
+		positionMs: integer('position_ms').notNull().default(0),
+		durationMs: integer('duration_ms').notNull().default(0),
+		completed: integer('completed', { mode: 'boolean' }).notNull().default(false),
+		clientSessionId: text('client_session_id'),
+		reportSeq: integer('report_seq').notNull().default(0),
+		updatedAt: text('updated_at').notNull(),
+		createdAt: text('created_at').notNull()
+	},
+	(table) => [
+		primaryKey({ columns: [table.userId, table.kind, table.fileId] }),
+		index('idx_playback_progress_user_updated').on(table.userId, table.updatedAt)
+	]
+);
+
+export type PlaybackProgressRecord = typeof playbackProgress.$inferSelect;
+
 // ============================================================================
 // Indexers - User-configured indexer instances
 // ============================================================================

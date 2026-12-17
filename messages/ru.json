@@ -6275,6 +6275,8 @@
 	"settings_playback_maxBitrateMbpsHint": "Потолок для транскодированного видео. 0 — использовать только лимит профиля устройства.",
 	"settings_playback_tempDir": "Временный каталог",
 	"settings_playback_tempDirHint": "Куда записываются временные файлы fMP4 HLS для сессии. Пусто — <DATA_DIR>/transcode.",
+	"settings_playback_maxEncodeAheadSec": "Предел опережения кодирования (секунды)",
+	"settings_playback_maxEncodeAheadSecHint": "Останавливает кодирование, когда оно опережает запрошенный сегмент на указанное число секунд (0 — кодировать весь остаток). Старые сегменты удаляются автоматически.",
 	"settings_playback_resolvedTempDir": "Активный каталог: {path}",
 	"settings_playback_saved": "Настройки воспроизведения сохранены",
 	"settings_playback_saveFailed": "Не удалось сохранить настройки воспроизведения",
