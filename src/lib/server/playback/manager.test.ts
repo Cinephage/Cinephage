@@ -308,6 +308,43 @@ describeWithFfmpeg('PlaybackManager', () => {
 		await manager.clear();
 	});
 
+	it('rebases a sidecar to the session start so cues line up after a seek', async () => {
+		const tempDir = join(workRoot, 's-sidecar-seek');
+		const manager = new PlaybackManager({
+			settingsProvider: async () => settings({ tempDir }),
+			sweepIntervalMs: 0
+		});
+		const created = await manager.createSession({
+			userId: 'u1',
+			kind: 'movie',
+			fileId: 'f3b',
+			sourcePath: source,
+			decision: remuxDecision({
+				subtitle: { trackIndex: 2, delivery: 'sidecar', codec: 'subrip' }
+			}),
+			videoStreamIndex: 0,
+			subtitleStreamIndexes: [2],
+			startPositionSec: 2,
+			durationSec: 5
+		});
+		expect(created.ok).toBe(true);
+		if (!created.ok) return;
+
+		const sidecar = await manager.getSubtitleVtt(created.session.id, 2);
+		expect(sidecar.ok).toBe(true);
+		if (sidecar.ok) {
+			// The 0–2 s cue is behind the session start; the 2–5 s cue now starts at 0.
+			expect(sidecar.text).not.toContain('Hello world');
+			expect(sidecar.text).toContain('Second line');
+			// File-time 00:02.021–00:05.021 rebased by the 2 s session start
+			// (the ~21 ms suffix is the container's start_time, shared by the media).
+			expect(sidecar.text).toMatch(/00:00:00\.0\d\d --> 00:00:03\.0\d\d/);
+		}
+
+		await manager.stop(created.session.id, 'u1');
+		await manager.clear();
+	});
+
 	it('kills a running encode on stop', async () => {
 		const tempDir = join(workRoot, 's-kill');
 		const manager = new PlaybackManager({

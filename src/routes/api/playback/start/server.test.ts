@@ -47,6 +47,19 @@ vi.mock('#lib/server/playback/manager.js', () => ({
 	getPlaybackManager: () => managerMock
 }));
 
+const probeMock = vi.hoisted(() => ({ resolveStreamInventory: vi.fn() }));
+
+vi.mock('#lib/server/playback/stream-probe.js', () => ({
+	resolveStreamInventory: probeMock.resolveStreamInventory
+}));
+
+const keyframeMock = vi.hoisted(() => ({ findKeyframeAtOrBefore: vi.fn() }));
+
+vi.mock('#lib/server/playback/keyframes.js', () => ({
+	findKeyframeAtOrBefore: keyframeMock.findKeyframeAtOrBefore,
+	REMUX_SEEK_CUSHION_SEC: 0.2
+}));
+
 const { POST } = await import('./+server');
 
 const TEST_DIR = join(tmpdir(), `cinephage-playback-start-test-${process.pid}`);
@@ -109,6 +122,13 @@ afterAll(() => {
 beforeEach(async () => {
 	clearTestDb(testDb);
 	sessionCounter = 0;
+	probeMock.resolveStreamInventory.mockReset();
+	// Simulates an unprobeable legacy row: the summary inventory survives.
+	probeMock.resolveStreamInventory.mockImplementation(
+		async (_path: string, _rel: string, _size: number, fallback: unknown) => fallback
+	);
+	keyframeMock.findKeyframeAtOrBefore.mockReset();
+	keyframeMock.findKeyframeAtOrBefore.mockResolvedValue(null);
 	managerMock.createSession.mockReset();
 	managerMock.createSession.mockImplementation(async (input: any) => {
 		sessionCounter += 1;
@@ -440,6 +460,67 @@ describe('POST /api/playback/start', () => {
 		expect(body.method).toBe('direct');
 		expect(body.approximate).toBe(true);
 		expect(body.playable).toBe(true);
+	});
+
+	it('refuses a remux/transcode for a legacy row that still could not be probed', async () => {
+		// The legacy summary says MKV/H.264/AAC → web would remux, but the
+		// synthetic 0:0 stream indexes must never reach ffmpeg.
+		const res = await callStart({ fileId: LEGACY_FILE_ID, profileId: 'web' });
+		expect(res.status).toBe(409);
+		expect((await res.json()).code).toBe('NO_MEDIA_INFO');
+		expect(managerMock.createSession).not.toHaveBeenCalled();
+	});
+
+	it('probes a legacy row on demand and uses the real stream inventory', async () => {
+		probeMock.resolveStreamInventory.mockResolvedValueOnce({
+			container: 'mkv',
+			durationSec: 3600,
+			video: { index: 0, codec: 'hevc', bitDepth: 10, width: 1920, height: 1080, fps: 24 },
+			audio: [{ index: 2, codec: 'eac3', channels: 6, default: true, forced: false }],
+			subtitle: []
+		});
+		const res = await callStart({ fileId: LEGACY_FILE_ID, profileId: 'web' });
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.method).toBe('transcode');
+		expect(body.approximate).toBe(false);
+		expect(managerMock.createSession).toHaveBeenCalledWith(
+			expect.objectContaining({
+				videoStreamIndex: 0,
+				decision: expect.objectContaining({
+					audio: expect.objectContaining({ trackIndex: 2 })
+				})
+			})
+		);
+	});
+
+	it('snaps a remux seek back to the keyframe the session really starts at', async () => {
+		// FULL_FILE on the web profile copies H.264 and transcodes AC-3 → remux.
+		keyframeMock.findKeyframeAtOrBefore.mockResolvedValueOnce(1190);
+		const res = await callStart({
+			fileId: FULL_FILE_ID,
+			profileId: 'web',
+			positionSec: 1234
+		});
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.method).toBe('remux');
+		expect(body.startPositionSec).toBe(1190);
+		expect(managerMock.createSession.mock.calls[0][0].startPositionSec).toBe(1190);
+		expect(managerMock.createSession.mock.calls[0][0].seekPositionSec).toBeCloseTo(1190.2, 3);
+	});
+
+	it('forces a session on a direct-playable file when the client reports direct play failed', async () => {
+		const res = await callStart({
+			fileId: FULL_FILE_ID,
+			profileId: 'webos',
+			forceTranscode: true
+		});
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.method).toBe('remux');
+		expect(body.reasons).toEqual(['direct-play-error']);
+		expect(body.url).toBe('/api/playback/session/pb_test_1/main.m3u8');
 	});
 
 	it('rejects .strm placeholders as not local files', async () => {

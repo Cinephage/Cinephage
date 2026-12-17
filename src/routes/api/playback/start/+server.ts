@@ -21,8 +21,10 @@ import { resolveLocalLibraryFile } from '#lib/server/library/local-file-resolver
 import { inventoryFromMediaInfo } from '#lib/server/library/stream-inventory.js';
 import { deviceProfileSchema, getBuiltInProfile } from '#lib/server/playback/device-profile.js';
 import { decidePlayback } from '#lib/server/playback/decision.js';
+import { findKeyframeAtOrBefore, REMUX_SEEK_CUSHION_SEC } from '#lib/server/playback/keyframes.js';
 import { getPlaybackManager } from '#lib/server/playback/manager.js';
 import { PLAYLIST_NAME } from '#lib/server/playback/recipe.js';
+import { resolveStreamInventory } from '#lib/server/playback/stream-probe.js';
 import { getPlaybackSettings } from '#lib/server/settings/playback.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -37,7 +39,9 @@ const requestSchema = z.object({
 	audioTrackIndex: z.number().int().min(0).optional(),
 	subtitleTrackIndex: z.number().int().min(0).nullable().optional(),
 	preferredAudioLanguage: z.string().min(1).optional(),
-	maxBitrate: z.number().int().positive().optional()
+	maxBitrate: z.number().int().positive().optional(),
+	/** Client-side direct play failed; retry through a remux/transcode session. */
+	forceTranscode: z.boolean().optional()
 });
 
 export const POST: RequestHandler = async (event) => {
@@ -99,7 +103,17 @@ export const POST: RequestHandler = async (event) => {
 			);
 		}
 
-		const inventory = inventoryFromMediaInfo(file.mediaInfo);
+		let inventory = inventoryFromMediaInfo(file.mediaInfo);
+		if (inventory.approximate) {
+			// Legacy rows carry no stream indexes; probe now so ffmpeg is never
+			// handed the summary's synthetic 0:0 audio/video indexes.
+			inventory = await resolveStreamInventory(
+				file.absolutePath,
+				file.relativePath,
+				file.size,
+				inventory
+			);
+		}
 		if (!inventory.video) {
 			return Response.json(
 				{ error: 'No probed video stream for this file', code: 'NO_MEDIA_INFO' },
@@ -133,14 +147,39 @@ export const POST: RequestHandler = async (event) => {
 			audioTrackIndex: body.audioTrackIndex,
 			subtitleTrackIndex: body.subtitleTrackIndex,
 			preferredAudioLanguage: body.preferredAudioLanguage,
-			maxBitrate: effectiveMaxBitrate
+			maxBitrate: effectiveMaxBitrate,
+			forceTranscode: body.forceTranscode
 		});
+
+		if (inventory.approximate && decision.method !== 'direct') {
+			return Response.json(
+				{
+					error: 'Could not probe this file for remux/transcode playback',
+					code: 'NO_MEDIA_INFO'
+				},
+				{ status: 409 }
+			);
+		}
 
 		const durationSec = inventory.durationSec ?? null;
 		const requestedPosition = body.positionSec ?? 0;
 		const maxPosition = durationSec !== null ? Math.max(0, durationSec - 1) : requestedPosition;
-		const startPositionSec =
-			decision.method === 'direct' ? 0 : Math.min(requestedPosition, maxPosition);
+		const clampedPosition = Math.min(requestedPosition, maxPosition);
+		let startPositionSec = 0;
+		let seekPositionSec: number | undefined;
+		if (decision.method !== 'direct') {
+			startPositionSec = clampedPosition;
+			if (decision.method === 'remux' && clampedPosition > 0) {
+				// A copy cannot start mid-GOP; report the keyframe the session
+				// really starts at so the client maps its timeline honestly, and
+				// seek slightly past it to avoid ffmpeg's exact-boundary fallback.
+				const keyframe = await findKeyframeAtOrBefore(file.absolutePath, clampedPosition);
+				if (keyframe !== null) {
+					startPositionSec = keyframe;
+					seekPositionSec = keyframe + REMUX_SEEK_CUSHION_SEC;
+				}
+			}
+		}
 
 		const created = await getPlaybackManager().createSession({
 			userId: user.id,
@@ -151,6 +190,7 @@ export const POST: RequestHandler = async (event) => {
 			videoStreamIndex: inventory.video.index,
 			fps: inventory.video.fps,
 			startPositionSec,
+			seekPositionSec,
 			durationSec,
 			subtitleStreamIndexes: inventory.subtitle.map((track) => track.index)
 		});

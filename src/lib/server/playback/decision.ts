@@ -37,6 +37,8 @@ export interface DecideOptions {
 	preferredAudioLanguage?: string;
 	/** Client quality cap in bits per second; tightens both bitrate ceilings. */
 	maxBitrate?: number;
+	/** Direct play failed on the client; force remux/transcode for the retry. */
+	forceTranscode?: boolean;
 }
 
 /** Video codecs that can be copied into fMP4 (CMAF) without re-encoding. */
@@ -110,22 +112,65 @@ function pickSubtitleTrack(
 	return tracks.find((track) => track.forced) ?? tracks.find((track) => track.default) ?? null;
 }
 
-function decideSubtitleDelivery(
+/**
+ * Audio track a direct-played file will actually decode: the container default
+ * (falling back to the first audio track). A `<video>` element plays that
+ * track, it cannot select an arbitrary embedded one without a remux.
+ */
+function defaultAudioTrackIndex(tracks: AudioStreamFacts[]): number | null {
+	if (tracks.length === 0) return null;
+	return (tracks.find((track) => track.default) ?? tracks[0]).index;
+}
+
+type SubtitleProfileMethod = 'none' | 'embed' | 'external' | 'burnIn';
+
+function resolveSubtitleMethod(
 	track: SubtitleStreamFacts | null,
 	profile: ResolvedProfile
-): SubtitleDelivery {
+): SubtitleProfileMethod {
 	if (!track) return 'none';
-	if (profile.subtitles.length === 0) return 'burn-in';
+	if (profile.subtitles.length === 0) return 'burnIn';
 
 	const exact = profile.subtitles.find((entry) => entry.format === track.codec);
-	if (exact) return exact.method === 'burnIn' ? 'burn-in' : 'sidecar';
+	if (exact) return exact.method;
 
 	// Text tracks can always be converted to WebVTT when the client renders VTT.
 	if (TEXT_SUBTITLE_CODECS.has(track.codec)) {
 		const vtt = profile.subtitles.find((entry) => entry.format === 'webvtt');
-		if (vtt) return vtt.method === 'burnIn' ? 'burn-in' : 'sidecar';
+		if (vtt) return vtt.method;
 	}
-	return 'burn-in';
+	return 'burnIn';
+}
+
+/** Subtitle delivery on a direct-played file (the original container bytes). */
+function deliveryForDirect(
+	method: SubtitleProfileMethod,
+	track: SubtitleStreamFacts | null
+): SubtitleDelivery {
+	if (method === 'burnIn') return 'burn-in';
+	if (method === 'embed') return 'embed';
+	if (method === 'external') {
+		// Only text tracks can become a WebVTT sidecar; bitmap tracks the
+		// client asked to render itself have to be burned in by the server.
+		return track && TEXT_SUBTITLE_CODECS.has(track.codec) ? 'sidecar' : 'burn-in';
+	}
+	return 'none';
+}
+
+/**
+ * Subtitle delivery inside an HLS session. The fMP4 output carries no
+ * subtitle streams (`-sn`), so an `embed` request falls back to a WebVTT
+ * sidecar for text tracks and burn-in for bitmaps.
+ */
+function deliveryForHls(
+	method: SubtitleProfileMethod,
+	track: SubtitleStreamFacts | null
+): SubtitleDelivery {
+	if (method === 'burnIn') return 'burn-in';
+	if (method === 'embed' || method === 'external') {
+		return track && TEXT_SUBTITLE_CODECS.has(track.codec) ? 'sidecar' : 'burn-in';
+	}
+	return 'none';
 }
 
 interface VideoEvaluation {
@@ -218,7 +263,12 @@ export function decidePlayback(
 
 	const audioTrack = pickAudioTrack(inventory.audio, profile, options);
 	const subtitleTrack = pickSubtitleTrack(inventory.subtitle, options);
-	const subtitleDelivery = decideSubtitleDelivery(subtitleTrack, profile);
+	const subtitleMethod = resolveSubtitleMethod(subtitleTrack, profile);
+	const directSubtitleDelivery = deliveryForDirect(subtitleMethod, subtitleTrack);
+	const defaultAudioIndex = defaultAudioTrackIndex(inventory.audio);
+	// A direct-played `<video>` plays the container's default audio track; a
+	// different selection (preferred language, explicit index) needs a remux.
+	const audioTrackSelectable = audioTrack === null || audioTrack.index === defaultAudioIndex;
 
 	const streamingCap = minDefined(profile.maxStreamingBitrate, options.maxBitrate);
 	const staticCap = minDefined(
@@ -262,10 +312,11 @@ export function decidePlayback(
 			reasons.push('audio-channels-unsupported');
 		}
 	}
+	if (audioTrack && !audioTrackSelectable) reasons.push('audio-track-unsupported');
 	if (!bitrateOk) reasons.push('bitrate-exceeds-cap');
-	if (subtitleDelivery === 'burn-in') reasons.push('subtitle-burn-in-required');
+	if (directSubtitleDelivery === 'burn-in') reasons.push('subtitle-burn-in-required');
 
-	const directOk =
+	const directEligible =
 		directEntry !== undefined &&
 		evaluation.codecSupported &&
 		evaluation.bitDepthOk &&
@@ -273,10 +324,11 @@ export function decidePlayback(
 		evaluation.resolutionOk &&
 		evaluation.framerateOk &&
 		audioAccepted &&
+		audioTrackSelectable &&
 		bitrateOk &&
-		subtitleDelivery !== 'burn-in';
+		directSubtitleDelivery !== 'burn-in';
 
-	if (directOk) {
+	if (directEligible && !options.forceTranscode) {
 		return {
 			method: 'direct',
 			reasons: [],
@@ -289,11 +341,15 @@ export function decidePlayback(
 			},
 			subtitle: {
 				trackIndex: subtitleTrack?.index ?? null,
-				delivery: subtitleDelivery,
+				delivery: directSubtitleDelivery,
 				codec: subtitleTrack?.codec
 			}
 		};
 	}
+
+	// A direct play that failed on the client retries through a session; say
+	// why (Jellyfin's DirectPlayError) instead of inventing a codec reason.
+	if (directEligible && options.forceTranscode) reasons.push('direct-play-error');
 
 	// A failed per-entry combination with no individual reason still needs to
 	// explain itself.
@@ -301,6 +357,10 @@ export function decidePlayback(
 
 	// Remux copies video; transcode re-encodes when the video itself cannot be
 	// played or the stream must fit under the streaming cap / burn in subtitles.
+	const hlsSubtitleDelivery = deliveryForHls(subtitleMethod, subtitleTrack);
+	if (hlsSubtitleDelivery === 'burn-in' && !reasons.includes('subtitle-burn-in-required')) {
+		reasons.push('subtitle-burn-in-required');
+	}
 	const videoTooLarge =
 		fileBitrate !== undefined && streamingCap !== undefined && fileBitrate > streamingCap;
 	const needsVideoTranscode =
@@ -310,7 +370,7 @@ export function decidePlayback(
 		!evaluation.hdrOk ||
 		!evaluation.resolutionOk ||
 		!evaluation.framerateOk ||
-		subtitleDelivery === 'burn-in' ||
+		hlsSubtitleDelivery === 'burn-in' ||
 		videoTooLarge;
 	const method: PlaybackMethod = needsVideoTranscode ? 'transcode' : 'remux';
 
@@ -359,7 +419,7 @@ export function decidePlayback(
 		},
 		subtitle: {
 			trackIndex: subtitleTrack?.index ?? null,
-			delivery: subtitleDelivery,
+			delivery: hlsSubtitleDelivery,
 			codec: subtitleTrack?.codec
 		}
 	};

@@ -102,6 +102,25 @@ describe('buildFfmpegArgs remux', () => {
 		]);
 	});
 
+	it('tags copied HEVC as hvc1 for fMP4 HLS and leaves H.264 untagged', () => {
+		const hevc = buildFfmpegArgs({
+			...baseInput,
+			decision: decision({
+				method: 'remux',
+				video: { action: 'copy', sourceCodec: 'hevc', hdrToSdr: false, scale: null }
+			})
+		});
+		expect(hevc.slice(hevc.indexOf('-tag:v'), hevc.indexOf('-tag:v') + 2)).toEqual([
+			'-tag:v',
+			'hvc1'
+		]);
+		const h264 = buildFfmpegArgs({
+			...baseInput,
+			decision: decision({ method: 'remux' })
+		});
+		expect(h264).not.toContain('-tag:v');
+	});
+
 	it('omits audio flags entirely when the decision selects no audio track', () => {
 		const args = buildFfmpegArgs({
 			...baseInput,

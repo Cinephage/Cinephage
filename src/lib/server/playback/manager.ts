@@ -29,6 +29,7 @@ import {
 	subtitleSidecarFileName
 } from './recipe.js';
 import { extractSubtitleToVtt } from './subtitle-extract.js';
+import { shiftWebVtt } from './webvtt.js';
 
 const logger = createChildLogger({ module: 'PlaybackManager', logDomain: 'streams' });
 
@@ -77,7 +78,10 @@ export interface CreateSessionInput {
 	decision: PlaybackDecision;
 	videoStreamIndex: number;
 	fps?: number;
+	/** File time of the session's first frame (reported to the client, shifts sidecars). */
 	startPositionSec: number;
+	/** ffmpeg `-ss` value when it must differ from `startPositionSec` (remux keyframe cushion). */
+	seekPositionSec?: number;
 	durationSec: number | null;
 	/** Absolute subtitle stream indexes declared for this file (sidecar allow-list). */
 	subtitleStreamIndexes: number[];
@@ -303,7 +307,7 @@ export class PlaybackManager {
 				burnInSubtitleIndex:
 					input.decision.subtitle.delivery === 'burn-in' ? input.decision.subtitle.trackIndex : null
 			},
-			startSec: input.startPositionSec,
+			startSec: input.seekPositionSec ?? input.startPositionSec,
 			workDir,
 			segmentDurationSec: method === 'transcode' ? 3 : 6,
 			threads,
@@ -694,7 +698,9 @@ export class PlaybackManager {
 			}
 			try {
 				const text = await readFile(outPath, 'utf8');
-				return { ok: true, text };
+				// Cue timestamps are file time from 0; the session timeline starts
+				// at startPositionSec and is rebased to 0, so shift the cues.
+				return { ok: true, text: shiftWebVtt(text, session.startPositionSec) };
 			} catch {
 				return {
 					ok: false,

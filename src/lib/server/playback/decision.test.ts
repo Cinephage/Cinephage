@@ -472,7 +472,7 @@ describe('decidePlayback - audio track selection', () => {
 			BUILT_IN_PROFILES.web
 		);
 		expect(decision.method).toBe('remux');
-		expect(decision.reasons).toEqual(['container-unsupported']);
+		expect(decision.reasons).toEqual(['container-unsupported', 'audio-track-unsupported']);
 		expect(decision.audio).toMatchObject({ trackIndex: 2, action: 'copy', sourceCodec: 'aac' });
 	});
 
@@ -492,6 +492,35 @@ describe('decidePlayback - audio track selection', () => {
 		expect(decision.audio.trackIndex).toBe(2);
 	});
 
+	it('remuxes when the selected audio track is not the one a direct video element plays', () => {
+		// The browser plays track 1 (default); track 2 needs the file remapped.
+		const decision = decidePlayback(
+			makeInventory({
+				container: 'mp4',
+				video: { codec: 'h264' },
+				audio: [
+					{ codec: 'aac', language: 'eng', default: true },
+					{ codec: 'aac', language: 'jpn', default: false }
+				]
+			}),
+			BUILT_IN_PROFILES.web,
+			{ preferredAudioLanguage: 'ja' }
+		);
+		expect(decision.method).toBe('remux');
+		expect(decision.reasons).toEqual(['audio-track-unsupported']);
+		expect(decision.audio).toMatchObject({ trackIndex: 2, action: 'copy' });
+	});
+
+	it('retries through a remux when the client reports direct play failed', () => {
+		const decision = decidePlayback(
+			makeInventory({ container: 'mp4', video: { codec: 'h264' }, audio: [{ codec: 'aac' }] }),
+			BUILT_IN_PROFILES.web,
+			{ forceTranscode: true }
+		);
+		expect(decision.method).toBe('remux');
+		expect(decision.reasons).toEqual(['direct-play-error']);
+	});
+
 	it('honours an explicit audioTrackIndex even when the codec needs transcoding', () => {
 		const decision = decidePlayback(
 			makeInventory({
@@ -506,7 +535,7 @@ describe('decidePlayback - audio track selection', () => {
 			{ audioTrackIndex: 2 }
 		);
 		expect(decision.method).toBe('remux');
-		expect(decision.reasons).toEqual(['audio-codec-unsupported']);
+		expect(decision.reasons).toEqual(['audio-codec-unsupported', 'audio-track-unsupported']);
 		expect(decision.audio).toMatchObject({
 			trackIndex: 2,
 			action: 'transcode',
@@ -573,7 +602,7 @@ describe('decidePlayback - subtitles', () => {
 		});
 	});
 
-	it('renders PGS client-side on a Media3 target instead of burning in', () => {
+	it('keeps PGS embedded on a direct-played Media3 file instead of sidecar/burn-in', () => {
 		const decision = decidePlayback(
 			withSubtitles([{ codec: 'hdmv_pgs_subtitle', default: true }]),
 			BUILT_IN_PROFILES.android
@@ -581,9 +610,39 @@ describe('decidePlayback - subtitles', () => {
 		expect(decision.method).toBe('direct');
 		expect(decision.subtitle).toEqual({
 			trackIndex: 2,
-			delivery: 'sidecar',
+			delivery: 'embed',
 			codec: 'hdmv_pgs_subtitle'
 		});
+	});
+
+	it('burns in PGS for an embed-only profile once direct play is impossible', () => {
+		// The Media3 profile embeds MKV subtitles, but an unsupported container
+		// forces an HLS session whose fMP4 output carries no subtitle stream.
+		const decision = decidePlayback(
+			makeInventory({
+				container: 'avi',
+				video: { codec: 'h264' },
+				audio: [{ codec: 'aac' }],
+				subtitle: [{ codec: 'hdmv_pgs_subtitle', default: true }]
+			}),
+			BUILT_IN_PROFILES.android
+		);
+		expect(decision.method).toBe('transcode');
+		expect(decision.reasons).toEqual(['container-unsupported', 'subtitle-burn-in-required']);
+		expect(decision.subtitle.delivery).toBe('burn-in');
+	});
+
+	it('burns in a bitmap track even when a profile lists it as external', () => {
+		// Our sidecar endpoint only produces WebVTT from text tracks.
+		const decision = decidePlayback(
+			withSubtitles([{ codec: 'hdmv_pgs_subtitle', default: true }]),
+			customProfile({
+				subtitles: [{ format: 'hdmv_pgs_subtitle', method: 'external' }]
+			})
+		);
+		expect(decision.method).toBe('transcode');
+		expect(decision.reasons).toEqual(['subtitle-burn-in-required']);
+		expect(decision.subtitle.delivery).toBe('burn-in');
 	});
 
 	it('keeps ASS sidecar on the web profile and honours an explicit subtitle choice', () => {

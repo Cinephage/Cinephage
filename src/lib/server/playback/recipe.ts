@@ -131,6 +131,9 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 		if (input.threads && input.threads > 0) args.push('-threads', String(input.threads));
 	} else {
 		args.push('-c:v', 'copy');
+		// fMP4/CMAF expects hvc1 for copied HEVC; ffmpeg's default is hev1, which
+		// MSE clients (Chromium/WebView) reject. Jellyfin tags it hvc1 too.
+		if (decision.video.sourceCodec === 'hevc') args.push('-tag:v', 'hvc1');
 	}
 
 	if (streams.audioIndex !== null) {
@@ -171,7 +174,11 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 	return args;
 }
 
-/** ffmpeg argv that converts one embedded subtitle stream to a WebVTT sidecar. */
+/**
+ * ffmpeg argv that converts one embedded subtitle stream to a WebVTT sidecar.
+ * Cues keep file-time timestamps; an HLS session that starts mid-file gets them
+ * rebased by `shiftWebVtt` when the sidecar is served.
+ */
 export function buildSubtitleExtractArgs(
 	sourcePath: string,
 	streamIndex: number,

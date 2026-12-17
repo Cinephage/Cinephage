@@ -81,9 +81,17 @@ export type PlaybackReason =
 	| 'bitrate-exceeds-cap'
 	| 'audio-codec-unsupported'
 	| 'audio-channels-unsupported'
-	| 'subtitle-burn-in-required';
+	| 'audio-track-unsupported'
+	| 'subtitle-burn-in-required'
+	| 'direct-play-error';
 
-export type SubtitleDelivery = 'none' | 'sidecar' | 'burn-in';
+/**
+ * How the selected subtitle reaches the client:
+ *  - `embed`: the client renders the track from the container (direct play);
+ *  - `sidecar`: a WebVTT URL next to the session (text tracks only);
+ *  - `burn-in`: rendered into the video by the server.
+ */
+export type SubtitleDelivery = 'none' | 'sidecar' | 'burn-in' | 'embed';
 
 /** One direct-play capability row; comma lists match Jellyfin's profile shape. */
 export interface DirectPlayProfileInput {
