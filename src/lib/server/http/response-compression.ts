@@ -8,7 +8,7 @@
  * are left untouched.
  */
 
-import type { Handle } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
