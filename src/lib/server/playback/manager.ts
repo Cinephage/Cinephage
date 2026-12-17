@@ -423,40 +423,72 @@ export class PlaybackManager {
 		return 'stopped';
 	}
 
-	private killChild(session: SessionRecord): void {
+	/**
+	 * Terminate the ffmpeg job (SIGTERM, then SIGKILL) and wait for it to exit.
+	 * The caller deletes the session directory afterwards, so waiting here is
+	 * what stops a dying encode from recreating files inside a half-removed dir.
+	 */
+	private stopChild(session: SessionRecord): Promise<void> {
 		const child = session.child;
 		session.child = null;
-		if (!child) return;
-		if (child.exitCode !== null) return;
-		try {
-			child.kill('SIGTERM');
-		} catch {
-			// already gone
-		}
-		const timer = setTimeout(() => {
+		if (!child) return Promise.resolve();
+		if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+		return new Promise((resolve) => {
+			let settled = false;
+			const timers: NodeJS.Timeout[] = [];
+			const finish = () => {
+				if (settled) return;
+				settled = true;
+				for (const timer of timers) clearTimeout(timer);
+				resolve();
+			};
+			child.once('exit', finish);
+			child.once('error', finish);
+			const killTimer = setTimeout(() => {
+				try {
+					child.kill('SIGKILL');
+				} catch {
+					// already gone
+				}
+			}, 1000);
+			const giveUpTimer = setTimeout(finish, 2500);
+			killTimer.unref();
+			giveUpTimer.unref();
+			timers.push(killTimer, giveUpTimer);
 			try {
-				child.kill('SIGKILL');
+				child.kill('SIGTERM');
 			} catch {
-				// already gone
+				finish();
 			}
-		}, 1500);
-		timer.unref();
+		});
+	}
+
+	private async removeWorkDir(workDir: string): Promise<void> {
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			try {
+				await rm(workDir, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 });
+			} catch {
+				// retry below if the directory is still there
+			}
+			try {
+				await stat(workDir);
+			} catch {
+				return;
+			}
+			await sleep(50);
+		}
 	}
 
 	private async destroySession(session: SessionRecord): Promise<void> {
 		if (!this.sessions.has(session.id)) return;
 		this.sessions.delete(session.id);
 		session.status = 'stopped';
-		this.killChild(session);
-		try {
-			await rm(session.workDir, { recursive: true, force: true });
-		} catch {
-			// best effort
-		}
 		for (const state of session.sidecars.values()) {
 			state.status = 'failed';
 			state.error = 'session stopped';
 		}
+		await this.stopChild(session);
+		await this.removeWorkDir(session.workDir);
 	}
 
 	private async sweep(): Promise<void> {

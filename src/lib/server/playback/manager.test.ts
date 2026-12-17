@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PlaybackManager } from './manager.js';
@@ -336,6 +336,8 @@ describeWithFfmpeg('PlaybackManager', () => {
 		expect(await manager.stop(created.session.id, 'u1')).toBe('stopped');
 		expect(manager.jobCount()).toBe(0);
 		expect(existsSync(join(tempDir, created.session.id))).toBe(false);
+		// A dying encode must not leave session dirs behind in the temp root.
+		expect(readdirSync(tempDir).filter((name) => name.startsWith('pb_'))).toEqual([]);
 		await manager.clear();
 	});
 
