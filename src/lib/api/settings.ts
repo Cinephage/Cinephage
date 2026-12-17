@@ -22,7 +22,8 @@ import type {
 	NamingPreview,
 	LibraryClassificationUpdate,
 	BackupImport,
-	FileManagementSettings
+	FileManagementSettings,
+	PlaybackSettings
 } from '#lib/validation/schemas.js';
 import type { KindId } from '#lib/media-kinds/registry.js';
 
@@ -1423,4 +1424,19 @@ export async function fixMediaFilePermissions() {
 
 export async function getMediaPermissionRepairStatus() {
 	return apiGet<MediaPermissionRepairStatus>('/api/library/fix-media-permissions');
+}
+
+export interface PlaybackSettingsResponse extends PlaybackSettings {
+	success: boolean;
+	resolvedTempDir: string;
+}
+
+export async function getPlaybackSettings(): Promise<PlaybackSettingsResponse> {
+	return apiGet<PlaybackSettingsResponse>('/api/settings/playback');
+}
+
+export async function savePlaybackSettings(
+	settings: PlaybackSettings
+): Promise<PlaybackSettingsResponse> {
+	return apiPut<PlaybackSettingsResponse>('/api/settings/playback', settings);
 }
