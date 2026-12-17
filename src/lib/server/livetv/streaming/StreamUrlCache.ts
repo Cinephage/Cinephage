@@ -86,6 +86,22 @@ class StreamUrlCache {
 	}
 
 	/**
+	 * Learn every host a provider playlist references (variants, segments,
+	 * key/map URIs). The segment proxy rejects hosts the lineup has never
+	 * been told about, and a master playlist's variants routinely live on a
+	 * different CDN host than the playlist itself.
+	 */
+	allowHostsFromPlaylist(lineupItemId: string, playlist: string): void {
+		for (const match of playlist.matchAll(/https?:\/\/[^\s"'<>]+/g)) {
+			try {
+				this.allowHost(lineupItemId, new URL(match[0]).host.toLowerCase());
+			} catch {
+				// Malformed URL - the rewriter ignores it too.
+			}
+		}
+	}
+
+	/**
 	 * Get or create a cached stream resolution for a lineup item.
 	 * Returns URL metadata only - caller is responsible for HTTP fetch.
 	 *

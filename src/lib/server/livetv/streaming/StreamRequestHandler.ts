@@ -35,6 +35,7 @@ import { createHlsToTsStream } from './HlsToTsConverter.js';
 import { getBaseUrlAsync } from '#lib/server/streaming/url.js';
 import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.js';
 import { mergePlaylistUnwrapHeaders } from './playlist-unwrap.js';
+import { streamAuthQuery } from './stream-auth-query.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'livetv' as const });
@@ -54,7 +55,8 @@ function encodeProviderHeaders(headers?: Record<string, string>): string | undef
 function makeLiveTvProxyUrlBuilder(
 	baseUrl: string,
 	lineupId: string,
-	encodedHeaders?: string
+	encodedHeaders?: string,
+	authSuffix = ''
 ): (absoluteUrl: string, isSegment: boolean) => string {
 	return (absoluteUrl: string, isSegment: boolean): string => {
 		const extension = isSegment ? 'ts' : 'm3u8';
@@ -62,7 +64,7 @@ function makeLiveTvProxyUrlBuilder(
 		if (encodedHeaders) {
 			proxyUrl += `&h=${encodeURIComponent(encodedHeaders)}`;
 		}
-		return proxyUrl;
+		return `${proxyUrl}${authSuffix}`;
 	};
 }
 
@@ -198,6 +200,7 @@ export async function handleStreamGet(
 ): Promise<Response> {
 	// Check for explicit format preference
 	const formatParam = url.searchParams.get('format');
+	const authQuery = streamAuthQuery(url);
 
 	try {
 		const streamService = getLiveTvStreamService();
@@ -270,10 +273,11 @@ export async function handleStreamGet(
 					const encodedHeaders = encodeProviderHeaders(
 						mergePlaylistUnwrapHeaders(refreshed.providerHeaders, playlist)
 					);
+					urlCache.allowHostsFromPlaylist(lineupId, playlist);
 					const rewritten = rewriteHlsPlaylistUrls(
 						playlist,
 						retryFinalUrl,
-						makeLiveTvProxyUrlBuilder(baseUrl, lineupId, encodedHeaders)
+						makeLiveTvProxyUrlBuilder(baseUrl, lineupId, encodedHeaders, authQuery)
 					);
 
 					return new Response(rewritten, { status: 200, headers: HLS_RESPONSE_HEADERS });
@@ -308,13 +312,15 @@ export async function handleStreamGet(
 					});
 				}
 
+				urlCache.allowHostsFromPlaylist(lineupId, playlist);
 				const rewritten = rewriteHlsPlaylistUrls(
 					playlist,
 					finalUrl,
 					makeLiveTvProxyUrlBuilder(
 						baseUrl,
 						lineupId,
-						encodeProviderHeaders(mergePlaylistUnwrapHeaders(resolved.providerHeaders, playlist))
+						encodeProviderHeaders(mergePlaylistUnwrapHeaders(resolved.providerHeaders, playlist)),
+						authQuery
 					)
 				);
 

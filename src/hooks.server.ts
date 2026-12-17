@@ -25,6 +25,11 @@ import { handleError } from '#lib/server/hooks/error-handler.js';
 import { isTrustedOrigin } from '#lib/server/utils/origin.js';
 import { apiCompression } from '#lib/server/http/response-compression.js';
 import { tunerAuthErrorHeaders, tunerStreamingKey } from '#lib/server/livetv/hdhomerun.js';
+import {
+	liveStreamLineupIdFromPath,
+	verifyLivePlayToken
+} from '#lib/server/livetv/player/play-token.js';
+import { getPlaySessionService } from '#lib/server/livetv/player/PlaySessionService.js';
 
 import { stripBase, withBase } from '#lib/paths.js';
 export { handleError };
@@ -237,6 +242,15 @@ const customHandler: Handle = async ({ event, resolve }) => {
 			 * pages offer (auto-search, subtitles, edits) are admin operations.
 			 */
 			function isViewerAllowedApiPath(path: string, method: string): boolean {
+				// Live TV player surface: signed-in viewers may read the lineup and
+				// guide and open/stop their own playback sessions. Every other
+				// /api/livetv route stays admin-only.
+				if (path === '/api/livetv/player/play' || path === '/api/livetv/player/stop') {
+					return method === 'POST';
+				}
+				if (path === '/api/livetv/player' || path.startsWith('/api/livetv/player/')) {
+					return method === 'GET' || method === 'HEAD';
+				}
 				// Direct playback of the local files behind library metadata the
 				// viewer can already read (same read surface, now playable).
 				if (isLibraryStreamRoute(path)) {
@@ -538,68 +552,75 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				}
 
 				if (isTokenApiRoute) {
-					const apiKey = isTunerAuth
-						? tunerStreamingKey(tunerAuthorization)
-						: event.url.searchParams.get('api_key') || event.request.headers.get('x-api-key');
-					const tokenErrorHeaders = {
-						'x-correlation-id': correlationId,
-						'x-support-id': supportId,
-						...BASE_SECURITY_HEADERS,
-						...(isTunerAuth && tunerAuthErrorHeaders)
-					};
-
-					if (!apiKey) {
-						return Response.json(
-							{
-								success: false,
-								error: 'API key required',
-								code: 'API_KEY_REQUIRED'
-							},
-							{
-								status: 401,
-								headers: tokenErrorHeaders
-							}
-						);
-					}
-
-					try {
-						const scope: Record<string, string[]> =
-							tokenApiScope === 'calendar' ? { calendar: ['read'] } : { streaming: ['*'] };
-						let verifyResult = await auth.api.verifyApiKey({
-							body: { key: apiKey, permissions: scope }
-						});
-
-						// Preserve main-key support for existing feeds. Tuner lineups only
-						// embed streaming credentials in playable URLs.
-						if (!verifyResult.valid && !isTunerAuth) {
-							verifyResult = await auth.api.verifyApiKey({
-								body: {
-									key: apiKey,
-									permissions: {
-										default: ['*']
-									}
-								}
-							});
-						}
-
-						if (
-							!verifyResult.valid ||
-							(isTunerAuth && verifyResult.key?.permissions?.default?.includes('*'))
-						) {
+					// A signed player play token is self-contained for its own stream
+					// route: no API key and no session required. Anything else on a
+					// token route still needs the streaming API key below.
+					const livePlayToken = routePath.startsWith('/api/livetv/stream/')
+						? event.url.searchParams.get('token')
+						: null;
+					if (livePlayToken) {
+						const verdict = verifyLivePlayToken(livePlayToken);
+						const requestedLineupId = liveStreamLineupIdFromPath(routePath);
+						const session = verdict.valid
+							? getPlaySessionService().get(verdict.payload.sessionId)
+							: null;
+						const owner = verdict.valid
+							? db
+									.select({ banned: user.banned })
+									.from(user)
+									.where(eq(user.id, verdict.payload.userId))
+									.get()
+							: undefined;
+						const authorised =
+							verdict.valid &&
+							requestedLineupId === verdict.payload.lineupItemId &&
+							session !== null &&
+							session.userId === verdict.payload.userId &&
+							session.lineupItemId === verdict.payload.lineupItemId &&
+							!owner?.banned;
+						if (!authorised) {
 							requestLogger.warn(
 								{
 									logDomain: 'auth',
 									endpoint: pathname,
-									error: verifyResult.error?.message || 'Invalid permissions'
+									reason: verdict.valid ? 'session' : verdict.reason
 								},
-								'[Auth] API key does not hold the permission this route requires'
+								'[Auth] Rejected live TV play token'
 							);
-
 							return Response.json(
 								{
 									success: false,
-									error: 'Unauthorized',
-									code: 'UNAUTHORIZED'
+									error: 'Invalid or expired play token',
+									code: 'INVALID_PLAY_TOKEN'
+								},
+								{
+									status: 401,
+									headers: {
+										'x-correlation-id': correlationId,
+										'x-support-id': supportId,
+										...BASE_SECURITY_HEADERS
+									}
+								}
+							);
+						}
+					}
+					if (!livePlayToken) {
+						const apiKey = isTunerAuth
+							? tunerStreamingKey(tunerAuthorization)
+							: event.url.searchParams.get('api_key') || event.request.headers.get('x-api-key');
+						const tokenErrorHeaders = {
+							'x-correlation-id': correlationId,
+							'x-support-id': supportId,
+							...BASE_SECURITY_HEADERS,
+							...(isTunerAuth && tunerAuthErrorHeaders)
+						};
+
+						if (!apiKey) {
+							return Response.json(
+								{
+									success: false,
+									error: 'API key required',
+									code: 'API_KEY_REQUIRED'
 								},
 								{
 									status: 401,
@@ -608,25 +629,39 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							);
 						}
 
-						// Bans must reach streaming too: verifyApiKey only inspects
-						// the key row, so a banned owner's key would otherwise keep
-						// playing until the key-disable side of the ban flow lands.
-						// (user.update.after in auth.ts is the durable side of this.)
-						const keyOwnerId =
-							typeof verifyResult.key?.referenceId === 'string'
-								? verifyResult.key.referenceId
-								: null;
-						if (keyOwnerId) {
-							const owner = db
-								.select({ banned: user.banned })
-								.from(user)
-								.where(eq(user.id, keyOwnerId))
-								.get();
-							if (owner?.banned) {
+						try {
+							const scope: Record<string, string[]> =
+								tokenApiScope === 'calendar' ? { calendar: ['read'] } : { streaming: ['*'] };
+							let verifyResult = await auth.api.verifyApiKey({
+								body: { key: apiKey, permissions: scope }
+							});
+
+							// Preserve main-key support for existing feeds. Tuner lineups only
+							// embed streaming credentials in playable URLs.
+							if (!verifyResult.valid && !isTunerAuth) {
+								verifyResult = await auth.api.verifyApiKey({
+									body: {
+										key: apiKey,
+										permissions: {
+											default: ['*']
+										}
+									}
+								});
+							}
+
+							if (
+								!verifyResult.valid ||
+								(isTunerAuth && verifyResult.key?.permissions?.default?.includes('*'))
+							) {
 								requestLogger.warn(
-									{ logDomain: 'auth', endpoint: pathname },
-									'[Auth] Rejected streaming key for banned owner'
+									{
+										logDomain: 'auth',
+										endpoint: pathname,
+										error: verifyResult.error?.message || 'Invalid permissions'
+									},
+									'[Auth] API key does not hold the permission this route requires'
 								);
+
 								return Response.json(
 									{
 										success: false,
@@ -639,33 +674,66 @@ const customHandler: Handle = async ({ event, resolve }) => {
 									}
 								);
 							}
-						}
 
-						event.locals.apiKey = apiKey;
-						event.locals.apiKeyPermissions = verifyResult.key?.permissions || null;
-						event.locals.apiKeyId = verifyResult.key?.id ?? null;
-						event.locals.apiKeyOwnerId = keyOwnerId;
-					} catch (error) {
-						requestLogger.error(
-							{
-								err: error,
-								logDomain: 'auth',
-								endpoint: pathname
-							},
-							'[Auth] API key validation error'
-						);
-
-						return Response.json(
-							{
-								success: false,
-								error: 'API key validation failed',
-								code: 'INVALID_API_KEY'
-							},
-							{
-								status: 401,
-								headers: tokenErrorHeaders
+							// Bans must reach streaming too: verifyApiKey only inspects
+							// the key row, so a banned owner's key would otherwise keep
+							// playing until the key-disable side of the ban flow lands.
+							// (user.update.after in auth.ts is the durable side of this.)
+							const keyOwnerId =
+								typeof verifyResult.key?.referenceId === 'string'
+									? verifyResult.key.referenceId
+									: null;
+							if (keyOwnerId) {
+								const owner = db
+									.select({ banned: user.banned })
+									.from(user)
+									.where(eq(user.id, keyOwnerId))
+									.get();
+								if (owner?.banned) {
+									requestLogger.warn(
+										{ logDomain: 'auth', endpoint: pathname },
+										'[Auth] Rejected streaming key for banned owner'
+									);
+									return Response.json(
+										{
+											success: false,
+											error: 'Unauthorized',
+											code: 'UNAUTHORIZED'
+										},
+										{
+											status: 401,
+											headers: tokenErrorHeaders
+										}
+									);
+								}
 							}
-						);
+
+							event.locals.apiKey = apiKey;
+							event.locals.apiKeyPermissions = verifyResult.key?.permissions || null;
+							event.locals.apiKeyId = verifyResult.key?.id ?? null;
+							event.locals.apiKeyOwnerId = keyOwnerId;
+						} catch (error) {
+							requestLogger.error(
+								{
+									err: error,
+									logDomain: 'auth',
+									endpoint: pathname
+								},
+								'[Auth] API key validation error'
+							);
+
+							return Response.json(
+								{
+									success: false,
+									error: 'API key validation failed',
+									code: 'INVALID_API_KEY'
+								},
+								{
+									status: 401,
+									headers: tokenErrorHeaders
+								}
+							);
+						}
 					}
 				} else {
 					if (!setupComplete) {

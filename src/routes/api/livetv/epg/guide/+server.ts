@@ -20,8 +20,7 @@ import {
 } from '#lib/server/livetv/epg/epg-utils.js';
 import { channelLineupService } from '#lib/server/livetv/lineup/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { normalizeLanguageTag } from '#lib/server/languages/normalize.js';
-import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
+import { resolveGuideLanguageTag } from '#lib/server/livetv/epg/guide-language.js';
 import { ValidationError } from '#lib/errors/index.js';
 import { z } from 'zod';
 
@@ -33,29 +32,6 @@ const paramsSchema = z.object({
 	start: z.string().datetime().optional(),
 	end: z.string().datetime().optional()
 });
-
-/**
- * Resolve the display language for localized EPG text.
- *
- * Order: explicit `?lang=` (canonicalized; region/script preserved so
- * `pt-BR` can beat a bare `pt`) → the instance `language_settings`
- * metadata locale → null (plain columns, pre-i18n behavior). Invalid input is
- * ignored, never an error.
- */
-async function resolveLangParam(url: URL): Promise<string | null> {
-	const raw = url.searchParams.get('lang');
-	if (raw && raw.trim()) {
-		const tag = normalizeLanguageTag(raw);
-		return tag === 'und' ? null : tag;
-	}
-	try {
-		const settings = await getLanguageSettingsService().get();
-		const tag = normalizeLanguageTag(settings.metadataLocale);
-		return tag === 'und' ? null : tag;
-	} catch {
-		return null;
-	}
-}
 
 export const GET: RequestHandler = async ({ url }) => {
 	try {
@@ -120,7 +96,7 @@ export const GET: RequestHandler = async ({ url }) => {
 				resolvedPlan.sourceChannelIds,
 				start,
 				end,
-				await resolveLangParam(url)
+				await resolveGuideLanguageTag(url)
 			)
 		);
 
