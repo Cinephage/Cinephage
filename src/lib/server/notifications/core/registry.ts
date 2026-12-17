@@ -9,6 +9,7 @@
 import type { NotificationAgent } from './agent.js';
 import { discordAgent } from '../providers/discord.js';
 import { gotifyAgent } from '../providers/gotify.js';
+import { notiflyAgent } from '../providers/notifly.js';
 import { ntfyAgent } from '../providers/ntfy.js';
 import { pushoverAgent } from '../providers/pushover.js';
 import { telegramAgent } from '../providers/telegram.js';
@@ -22,6 +23,7 @@ export const NOTIFICATION_AGENTS: readonly NotificationAgent[] = [
 	ntfyAgent,
 	telegramAgent,
 	gotifyAgent,
+	notiflyAgent,
 	smtpAgent
 ];
 
