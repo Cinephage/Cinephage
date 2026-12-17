@@ -1,0 +1,688 @@
+/**
+ * Playback session manager.
+ *
+ * Owns every playback session: metadata, the optional ffmpeg job writing fMP4
+ * HLS into `<tempRoot>/<sessionId>/`, playlist/segment waiting for the HLS
+ * routes, subtitle sidecars and idle cleanup. One composition point - routes
+ * stay thin.
+ *
+ * Lifecycle: create -> (spawn ffmpeg) -> playlist/segments served while the
+ * job runs -> playlist ends with #EXT-X-ENDLIST -> session idles out after
+ * `idleTimeoutSec` without a request (or is stopped explicitly), which kills
+ * the process and removes the session directory.
+ */
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import type { PlaybackDecision } from '#lib/types/playback.js';
+import type { PlaybackSettings } from '#lib/validation/schemas.js';
+import { createChildLogger } from '#lib/logging/index.js';
+import { getPlaybackSettings, resolveTranscodeRoot } from '#lib/server/settings/playback.js';
+import { getFfmpegCapabilities, getFfmpegPath } from './ffmpeg.js';
+import {
+	buildFfmpegArgs,
+	INIT_SEGMENT_NAME,
+	PLAYLIST_NAME,
+	subtitleSidecarFileName
+} from './recipe.js';
+import { extractSubtitleToVtt } from './subtitle-extract.js';
+
+const logger = createChildLogger({ module: 'PlaybackManager', logDomain: 'streams' });
+
+export const STREAM_WAIT_TIMEOUT_MS = 30_000;
+const STDERR_LINES = 40;
+const FILE_POLL_MS = 100;
+
+export type PlaybackSessionStatus =
+	'idle' | 'starting' | 'running' | 'ended' | 'failed' | 'stopped';
+
+export interface PlaybackSessionInfo {
+	id: string;
+	userId: string;
+	kind: 'movie' | 'episode';
+	fileId: string;
+	method: 'direct' | 'remux' | 'transcode';
+	startPositionSec: number;
+	durationSec: number | null;
+	status: PlaybackSessionStatus;
+	error: string | null;
+	createdAt: number;
+	lastAccessAt: number;
+}
+
+interface SidecarState {
+	status: 'running' | 'done' | 'failed';
+	error?: string;
+	promise?: Promise<void>;
+}
+
+interface SessionRecord extends PlaybackSessionInfo {
+	sourcePath: string;
+	plan: PlaybackDecision;
+	workDir: string;
+	child: ChildProcess | null;
+	stderr: string[];
+	sidecars: Map<number, SidecarState>;
+	subtitleIndexes: Set<number>;
+}
+
+export interface CreateSessionInput {
+	userId: string;
+	kind: 'movie' | 'episode';
+	fileId: string;
+	sourcePath: string;
+	decision: PlaybackDecision;
+	videoStreamIndex: number;
+	fps?: number;
+	startPositionSec: number;
+	durationSec: number | null;
+	/** Absolute subtitle stream indexes declared for this file (sidecar allow-list). */
+	subtitleStreamIndexes: number[];
+}
+
+export type CreateSessionFailureCode =
+	'PLAYBACK_DISABLED' | 'TRANSCODE_BUSY' | 'TRANSCODE_UNAVAILABLE' | 'TRANSCODE_FAILED';
+
+export type CreateSessionResult =
+	| { ok: true; session: PlaybackSessionInfo }
+	| { ok: false; status: number; code: CreateSessionFailureCode; error: string };
+
+export type StopSessionResult = 'stopped' | 'missing' | 'forbidden';
+
+export type WaitFailureCode =
+	'SESSION_NOT_FOUND' | 'NOT_AN_HLS_SESSION' | 'TRANSCODE_FAILED' | 'SEGMENT_NOT_FOUND' | 'TIMEOUT';
+
+export type PlaylistResult =
+	{ ok: true; text: string } | { ok: false; status: number; code: WaitFailureCode; error: string };
+
+export type FileResult =
+	| { ok: true; filePath: string }
+	| { ok: false; status: number; code: WaitFailureCode; error: string };
+
+export type SubtitleResult =
+	| { ok: true; text: string }
+	| {
+			ok: false;
+			status: number;
+			code: 'SESSION_NOT_FOUND' | 'SUBTITLE_UNAVAILABLE' | 'SUBTITLE_NOT_FOUND';
+			error: string;
+	  };
+
+export interface PlaybackManagerOptions {
+	now?: () => number;
+	/** ms between idle sweeps; 0 disables the timer (tests) */
+	sweepIntervalMs?: number;
+	settingsProvider?: () => Promise<PlaybackSettings>;
+	ffmpegPath?: () => string;
+}
+
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+type WaitFailure = { status: number; code: WaitFailureCode; error: string };
+
+function failure(code: WaitFailureCode, error: string): WaitFailure {
+	const status =
+		code === 'TRANSCODE_FAILED'
+			? 502
+			: code === 'TIMEOUT'
+				? 504
+				: code === 'SESSION_NOT_FOUND' || code === 'SEGMENT_NOT_FOUND'
+					? 404
+					: 409;
+	return { status, code, error };
+}
+
+export class PlaybackManager {
+	private readonly sessions = new Map<string, SessionRecord>();
+	private readonly now: () => number;
+	private readonly settingsProvider: () => Promise<PlaybackSettings>;
+	private readonly ffmpegPath: () => string;
+	private readonly sweepTimer: NodeJS.Timeout | null = null;
+	private startupSwept = false;
+
+	constructor(options: PlaybackManagerOptions = {}) {
+		this.now = options.now ?? (() => Date.now());
+		this.settingsProvider = options.settingsProvider ?? getPlaybackSettings;
+		this.ffmpegPath = options.ffmpegPath ?? getFfmpegPath;
+		const sweepIntervalMs = options.sweepIntervalMs ?? 15_000;
+		if (sweepIntervalMs > 0) {
+			this.sweepTimer = setInterval(() => {
+				void this.sweep();
+			}, sweepIntervalMs);
+			this.sweepTimer.unref();
+		}
+	}
+
+	private toInfo(session: SessionRecord): PlaybackSessionInfo {
+		return {
+			id: session.id,
+			userId: session.userId,
+			kind: session.kind,
+			fileId: session.fileId,
+			method: session.method,
+			startPositionSec: session.startPositionSec,
+			durationSec: session.durationSec,
+			status: session.status,
+			error: session.error,
+			createdAt: session.createdAt,
+			lastAccessAt: session.lastAccessAt
+		};
+	}
+
+	private activeJobCount(): number {
+		let count = 0;
+		for (const session of this.sessions.values()) {
+			if (session.method === 'direct') continue;
+			if (session.status === 'starting' || session.status === 'running') count += 1;
+		}
+		return count;
+	}
+
+	/** Number of sessions with a live encode job (diagnostics + tests). */
+	jobCount(): number {
+		return this.activeJobCount();
+	}
+
+	/** Total tracked sessions including direct ones (diagnostics + tests). */
+	sessionCount(): number {
+		return this.sessions.size;
+	}
+
+	get(id: string): PlaybackSessionInfo | null {
+		const session = this.sessions.get(id);
+		return session ? this.toInfo(session) : null;
+	}
+
+	touch(id: string): void {
+		const session = this.sessions.get(id);
+		if (session) session.lastAccessAt = this.now();
+	}
+
+	// -------------------------------------------------------------------------
+	// Session creation
+	// -------------------------------------------------------------------------
+
+	async createSession(input: CreateSessionInput): Promise<CreateSessionResult> {
+		const settings = await this.settingsProvider();
+		const method = input.decision.method;
+
+		if (method !== 'direct') {
+			if (!settings.enabled) {
+				return {
+					ok: false,
+					status: 503,
+					code: 'PLAYBACK_DISABLED',
+					error: 'Transcoding is disabled in server settings'
+				};
+			}
+			const capabilities = await getFfmpegCapabilities();
+			if (!capabilities.available) {
+				return {
+					ok: false,
+					status: 503,
+					code: 'TRANSCODE_UNAVAILABLE',
+					error: 'ffmpeg is not available on this server'
+				};
+			}
+			await this.ensureStartupSweep(settings);
+			// The caller's own previous job (e.g. a seek that did not stop first)
+			// must not count against the limit.
+			await this.evictOwnActiveJobs(input.userId, settings.maxConcurrentJobs);
+			if (this.activeJobCount() >= settings.maxConcurrentJobs) {
+				return {
+					ok: false,
+					status: 429,
+					code: 'TRANSCODE_BUSY',
+					error: `All ${settings.maxConcurrentJobs} transcoder slot(s) are in use; try again shortly`
+				};
+			}
+		}
+
+		await this.ensureStartupSweep(settings);
+
+		const id = `pb_${randomUUID()}`;
+		const workDir = join(resolveTranscodeRoot(settings), id);
+		const createdAt = this.now();
+		const session: SessionRecord = {
+			id,
+			userId: input.userId,
+			kind: input.kind,
+			fileId: input.fileId,
+			method,
+			startPositionSec: method === 'direct' ? 0 : input.startPositionSec,
+			durationSec: input.durationSec,
+			status: method === 'direct' ? 'idle' : 'starting',
+			error: null,
+			createdAt,
+			lastAccessAt: createdAt,
+			sourcePath: input.sourcePath,
+			plan: input.decision,
+			workDir,
+			child: null,
+			stderr: [],
+			sidecars: new Map(),
+			subtitleIndexes: new Set(input.subtitleStreamIndexes)
+		};
+		this.sessions.set(id, session);
+
+		if (method === 'direct') {
+			return { ok: true, session: this.toInfo(session) };
+		}
+
+		try {
+			await mkdir(workDir, { recursive: true });
+		} catch (error) {
+			this.sessions.delete(id);
+			return {
+				ok: false,
+				status: 503,
+				code: 'TRANSCODE_FAILED',
+				error: error instanceof Error ? error.message : 'failed to create session directory'
+			};
+		}
+
+		const threads =
+			settings.threadsPerJob > 0
+				? settings.threadsPerJob
+				: Math.max(
+						1,
+						Math.floor(os.availableParallelism() / Math.max(1, settings.maxConcurrentJobs))
+					);
+
+		const args = buildFfmpegArgs({
+			sourcePath: input.sourcePath,
+			decision: input.decision,
+			streams: {
+				videoIndex: input.videoStreamIndex,
+				audioIndex: input.decision.audio.trackIndex,
+				burnInSubtitleIndex:
+					input.decision.subtitle.delivery === 'burn-in' ? input.decision.subtitle.trackIndex : null
+			},
+			startSec: input.startPositionSec,
+			workDir,
+			segmentDurationSec: method === 'transcode' ? 3 : 6,
+			threads,
+			fps: input.fps
+		});
+
+		let child: ChildProcess;
+		try {
+			child = spawn(this.ffmpegPath(), args, { stdio: ['ignore', 'ignore', 'pipe'] });
+		} catch (error) {
+			this.sessions.delete(id);
+			await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+			return {
+				ok: false,
+				status: 503,
+				code: 'TRANSCODE_UNAVAILABLE',
+				error: error instanceof Error ? error.message : 'failed to spawn ffmpeg'
+			};
+		}
+
+		session.child = child;
+		session.status = 'running';
+		this.attachJobListeners(session, child);
+		logger.debug(
+			{ sessionId: id, method, startSec: session.startPositionSec, fileId: input.fileId },
+			'Playback job started'
+		);
+
+		return { ok: true, session: this.toInfo(session) };
+	}
+
+	private attachJobListeners(session: SessionRecord, child: ChildProcess): void {
+		let buffer = '';
+		if (child.stderr) {
+			child.stderr.setEncoding('utf8');
+			child.stderr.on('data', (chunk: string) => {
+				buffer += chunk;
+				const lines = buffer.split('\n');
+				buffer = lines.pop() ?? '';
+				for (const raw of lines) {
+					const line = raw.trim();
+					if (!line) continue;
+					session.stderr.push(line.slice(0, 500));
+					if (session.stderr.length > STDERR_LINES) session.stderr.shift();
+				}
+			});
+		}
+
+		child.on('error', (error: Error) => {
+			if (session.status === 'stopped') return;
+			session.status = 'failed';
+			session.error = `ffmpeg failed to start: ${error.message}`;
+			session.child = null;
+			logger.error({ sessionId: session.id, err: error }, 'Playback ffmpeg spawn error');
+		});
+
+		child.on('close', (code, signal) => {
+			if (session.child === child) session.child = null;
+			if (session.status === 'stopped') return;
+			if (code === 0) {
+				session.status = 'ended';
+				session.error = null;
+				logger.debug({ sessionId: session.id, method: session.method }, 'Playback job finished');
+				return;
+			}
+			session.status = 'failed';
+			const last = session.stderr[session.stderr.length - 1];
+			const signalNote = signal ? ` (${signal})` : '';
+			session.error = last || `ffmpeg exited with code ${code ?? 'null'}${signalNote}`;
+			logger.warn(
+				{ sessionId: session.id, code, signal, stderr: session.stderr.slice(-5) },
+				'Playback job failed'
+			);
+		});
+	}
+
+	private async ensureStartupSweep(settings: PlaybackSettings): Promise<void> {
+		if (this.startupSwept) return;
+		this.startupSwept = true;
+		const root = resolveTranscodeRoot(settings);
+		// Only remove directories this manager created (`pb_<uuid>`); the
+		// configured temp root may be shared with other files.
+		try {
+			const entries = await readdir(root);
+			for (const entry of entries) {
+				if (!entry.startsWith('pb_')) continue;
+				await rm(join(root, entry), { recursive: true, force: true });
+			}
+		} catch {
+			// Directory does not exist yet - nothing to sweep.
+		}
+	}
+
+	private async evictOwnActiveJobs(userId: string, maxConcurrentJobs: number): Promise<void> {
+		while (this.activeJobCount() >= maxConcurrentJobs) {
+			let oldest: SessionRecord | null = null;
+			for (const session of this.sessions.values()) {
+				if (session.userId !== userId) continue;
+				if (session.method === 'direct') continue;
+				if (session.status !== 'starting' && session.status !== 'running') continue;
+				if (oldest === null || session.createdAt < oldest.createdAt) oldest = session;
+			}
+			if (oldest === null) return;
+			await this.destroySession(oldest);
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Stop / cleanup
+	// -------------------------------------------------------------------------
+
+	async stop(id: string, userId?: string): Promise<StopSessionResult> {
+		const session = this.sessions.get(id);
+		if (!session) return 'missing';
+		if (userId !== undefined && session.userId !== userId) return 'forbidden';
+		await this.destroySession(session);
+		return 'stopped';
+	}
+
+	private killChild(session: SessionRecord): void {
+		const child = session.child;
+		session.child = null;
+		if (!child) return;
+		if (child.exitCode !== null) return;
+		try {
+			child.kill('SIGTERM');
+		} catch {
+			// already gone
+		}
+		const timer = setTimeout(() => {
+			try {
+				child.kill('SIGKILL');
+			} catch {
+				// already gone
+			}
+		}, 1500);
+		timer.unref();
+	}
+
+	private async destroySession(session: SessionRecord): Promise<void> {
+		if (!this.sessions.has(session.id)) return;
+		this.sessions.delete(session.id);
+		session.status = 'stopped';
+		this.killChild(session);
+		try {
+			await rm(session.workDir, { recursive: true, force: true });
+		} catch {
+			// best effort
+		}
+		for (const state of session.sidecars.values()) {
+			state.status = 'failed';
+			state.error = 'session stopped';
+		}
+	}
+
+	private async sweep(): Promise<void> {
+		let timeoutMs = 60_000;
+		try {
+			const settings = await this.settingsProvider();
+			timeoutMs = settings.idleTimeoutSec * 1000;
+		} catch {
+			// keep default
+		}
+		const now = this.now();
+		for (const session of [...this.sessions.values()]) {
+			if (now - session.lastAccessAt > timeoutMs) {
+				await this.destroySession(session);
+			}
+		}
+	}
+
+	/** Kill every session and clear the registry (tests + shutdown). */
+	async clear(): Promise<void> {
+		for (const session of [...this.sessions.values()]) {
+			await this.destroySession(session);
+		}
+		if (this.sweepTimer) clearInterval(this.sweepTimer);
+	}
+
+	// -------------------------------------------------------------------------
+	// HLS delivery
+	// -------------------------------------------------------------------------
+
+	private waitFailureFor(session: SessionRecord, fileName: string): WaitFailure | null {
+		if (session.status === 'failed') {
+			return failure('TRANSCODE_FAILED', session.error ?? 'Transcode failed');
+		}
+		if (session.status === 'ended') {
+			return failure('SEGMENT_NOT_FOUND', `${fileName} was not produced`);
+		}
+		if (session.status === 'stopped') {
+			return failure('SESSION_NOT_FOUND', 'Session stopped');
+		}
+		return null;
+	}
+
+	private async readPlaylistText(session: SessionRecord): Promise<string | null> {
+		const playlistPath = join(session.workDir, PLAYLIST_NAME);
+		let text: string;
+		try {
+			text = await readFile(playlistPath, 'utf8');
+		} catch {
+			return null;
+		}
+		if (!text.startsWith('#EXTM3U')) return null;
+		if (!text.endsWith('\n')) return null;
+		return text;
+	}
+
+	/** Wait until ffmpeg has written the playlist, then return its text. */
+	async waitForPlaylist(id: string, timeoutMs = STREAM_WAIT_TIMEOUT_MS): Promise<PlaylistResult> {
+		const session = this.sessions.get(id);
+		if (!session) {
+			return { ok: false, ...failure('SESSION_NOT_FOUND', 'Session not found') };
+		}
+		if (session.method === 'direct') {
+			return {
+				ok: false,
+				...failure('NOT_AN_HLS_SESSION', 'Direct-play sessions have no playlist')
+			};
+		}
+		const deadline = this.now() + timeoutMs;
+		for (;;) {
+			const text = await this.readPlaylistText(session);
+			if (text !== null) return { ok: true, text };
+			const failed = this.waitFailureFor(session, PLAYLIST_NAME);
+			if (failed !== null) return { ok: false, ...failed };
+			if (this.now() > deadline) {
+				return { ok: false, ...failure('TIMEOUT', 'Timed out waiting for the playlist') };
+			}
+			await sleep(FILE_POLL_MS);
+		}
+	}
+
+	private playlistListsSegment(text: string, fileName: string): boolean {
+		return text.split('\n').some((line) => line.trim() === fileName);
+	}
+
+	/**
+	 * Wait until ffmpeg has closed `fileName` and listed it in the playlist.
+	 * The playlist only mentions a segment after ffmpeg finished writing it,
+	 * so its presence proves the segment file is complete.
+	 */
+	async waitForSegment(
+		id: string,
+		fileName: string,
+		timeoutMs = STREAM_WAIT_TIMEOUT_MS
+	): Promise<FileResult> {
+		const session = this.sessions.get(id);
+		if (!session) {
+			return { ok: false, ...failure('SESSION_NOT_FOUND', 'Session not found') };
+		}
+		if (session.method === 'direct') {
+			return {
+				ok: false,
+				...failure('NOT_AN_HLS_SESSION', 'Direct-play sessions have no segments')
+			};
+		}
+		const deadline = this.now() + timeoutMs;
+		for (;;) {
+			const text = await this.readPlaylistText(session);
+			if (text !== null && this.playlistListsSegment(text, fileName)) {
+				const filePath = join(session.workDir, fileName);
+				try {
+					const info = await stat(filePath);
+					if (info.isFile()) return { ok: true, filePath };
+				} catch {
+					// listed but not visible yet - poll again
+				}
+			}
+			const failed = this.waitFailureFor(session, fileName);
+			if (failed !== null) return { ok: false, ...failed };
+			if (this.now() > deadline) {
+				return { ok: false, ...failure('TIMEOUT', `Timed out waiting for ${fileName}`) };
+			}
+			await sleep(FILE_POLL_MS);
+		}
+	}
+
+	/** Wait for the fMP4 init segment (written before the first playlist update). */
+	async waitForInitSegment(id: string, timeoutMs = STREAM_WAIT_TIMEOUT_MS): Promise<FileResult> {
+		const playlist = await this.waitForPlaylist(id, timeoutMs);
+		if (!playlist.ok)
+			return { ok: false, status: playlist.status, code: playlist.code, error: playlist.error };
+		const session = this.sessions.get(id);
+		if (!session) {
+			return { ok: false, ...failure('SESSION_NOT_FOUND', 'Session not found') };
+		}
+		const filePath = join(session.workDir, INIT_SEGMENT_NAME);
+		const deadline = this.now() + 5000;
+		for (;;) {
+			try {
+				const info = await stat(filePath);
+				if (info.isFile() && info.size > 0) return { ok: true, filePath };
+			} catch {
+				// not written yet
+			}
+			if (this.now() > deadline) {
+				return { ok: false, ...failure('SEGMENT_NOT_FOUND', 'Init segment missing') };
+			}
+			await sleep(FILE_POLL_MS);
+		}
+	}
+
+	/**
+	 * Convert one embedded subtitle stream to WebVTT on demand (deduplicated
+	 * per session) and return its text. Text streams convert; bitmap streams
+	 * (PGS/VobSub) fail with 422 SUBTITLE_UNAVAILABLE.
+	 */
+	async getSubtitleVtt(id: string, streamIndex: number): Promise<SubtitleResult> {
+		const session = this.sessions.get(id);
+		if (!session) {
+			return { ok: false, status: 404, code: 'SESSION_NOT_FOUND', error: 'Session not found' };
+		}
+		// Only sidecars for subtitle tracks this session was created with; an
+		// arbitrary index would otherwise spawn a doomed ffmpeg per request.
+		if (!session.subtitleIndexes.has(streamIndex)) {
+			return {
+				ok: false,
+				status: 404,
+				code: 'SUBTITLE_NOT_FOUND',
+				error: 'Subtitle track not found'
+			};
+		}
+		const outPath = join(session.workDir, subtitleSidecarFileName(streamIndex));
+
+		for (;;) {
+			const state = session.sidecars.get(streamIndex);
+			if (state === undefined) {
+				await mkdir(session.workDir, { recursive: true });
+				const next: SidecarState = { status: 'running' };
+				next.promise = extractSubtitleToVtt({
+					sourcePath: session.sourcePath,
+					streamIndex,
+					outPath,
+					ffmpegPath: this.ffmpegPath()
+				}).then((result) => {
+					next.status = result.ok ? 'done' : 'failed';
+					next.error = result.error;
+				});
+				session.sidecars.set(streamIndex, next);
+				await next.promise;
+				continue;
+			}
+			if (state.status === 'running') {
+				if (state.promise) await state.promise;
+				continue;
+			}
+			if (state.status === 'failed') {
+				return {
+					ok: false,
+					status: 422,
+					code: 'SUBTITLE_UNAVAILABLE',
+					error: state.error ?? 'Subtitle could not be converted to WebVTT'
+				};
+			}
+			try {
+				const text = await readFile(outPath, 'utf8');
+				return { ok: true, text };
+			} catch {
+				return {
+					ok: false,
+					status: 422,
+					code: 'SUBTITLE_UNAVAILABLE',
+					error: 'Subtitle output missing'
+				};
+			}
+		}
+	}
+}
+
+let singleton: PlaybackManager | null = null;
+
+export function getPlaybackManager(): PlaybackManager {
+	singleton ??= new PlaybackManager();
+	return singleton;
+}
+
+/** Replace the singleton (tests). */
+export function setPlaybackManager(manager: PlaybackManager | undefined): void {
+	singleton = manager ?? null;
+}

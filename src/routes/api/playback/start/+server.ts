@@ -1,24 +1,29 @@
 /**
  * POST /api/playback/start - the one playback negotiation call.
  *
- * Body: `{ kind?: "movie"|"episode", fileId, profileId? | profile?, audioTrackIndex?,
- * subtitleTrackIndex? (null = no subtitles), preferredAudioLanguage?, maxBitrate? }`.
- * The caller sends a Jellyfin-shaped device profile or names a built-in one; the
- * server answers direct | remux | transcode with the reason list, the selected
- * tracks and the direct-play URL. T0 only serves direct play: remux/transcode
- * decisions come back with `playable: false` and `url: null` until the HLS
- * packager lands.
+ * Body: `{ kind?: "movie"|"episode", fileId, profileId? | profile?, positionSec?,
+ * audioTrackIndex?, subtitleTrackIndex? (null = no subtitles), preferredAudioLanguage?,
+ * maxBitrate? }`. The caller sends a Jellyfin-shaped device profile or names a
+ * built-in one; the server answers direct | remux | transcode with the reason
+ * list, the selected tracks and a playback URL:
+ *  - direct: the existing Range route, played straight from disk;
+ *  - remux / transcode: an fMP4 HLS playlist of a freshly started session job
+ *    (`/api/playback/session/<id>/main.m3u8`), seek by starting a new session
+ *    with `positionSec`.
+ * Every response carries a `sessionId` (direct sessions hold the sidecar/stop
+ * state, HLS sessions also own the ffmpeg job).
  */
 
 import type { RequestHandler } from './$types.js';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
 import { requireAuth } from '#lib/server/auth/authorization.js';
-import { db } from '#lib/server/db/index.js';
-import { episodeFiles, movieFiles } from '#lib/server/db/schema.js';
+import { resolveLocalLibraryFile } from '#lib/server/library/local-file-resolver.js';
 import { inventoryFromMediaInfo } from '#lib/server/library/stream-inventory.js';
 import { deviceProfileSchema, getBuiltInProfile } from '#lib/server/playback/device-profile.js';
 import { decidePlayback } from '#lib/server/playback/decision.js';
+import { getPlaybackManager } from '#lib/server/playback/manager.js';
+import { PLAYLIST_NAME } from '#lib/server/playback/recipe.js';
+import { getPlaybackSettings } from '#lib/server/settings/playback.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'PlaybackStart', logDomain: 'streams' });
@@ -28,6 +33,7 @@ const requestSchema = z.object({
 	fileId: z.string().min(1),
 	profileId: z.string().min(1).optional(),
 	profile: deviceProfileSchema.optional(),
+	positionSec: z.number().min(0).max(604800).optional(),
 	audioTrackIndex: z.number().int().min(0).optional(),
 	subtitleTrackIndex: z.number().int().min(0).nullable().optional(),
 	preferredAudioLanguage: z.string().min(1).optional(),
@@ -37,6 +43,7 @@ const requestSchema = z.object({
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
+	const user = event.locals.user!;
 
 	let rawBody: unknown;
 	try {
@@ -76,23 +83,12 @@ export const POST: RequestHandler = async (event) => {
 	}
 
 	try {
-		const row =
-			body.kind === 'movie'
-				? await db
-						.select({ relativePath: movieFiles.relativePath, mediaInfo: movieFiles.mediaInfo })
-						.from(movieFiles)
-						.where(eq(movieFiles.id, body.fileId))
-						.get()
-				: await db
-						.select({ relativePath: episodeFiles.relativePath, mediaInfo: episodeFiles.mediaInfo })
-						.from(episodeFiles)
-						.where(eq(episodeFiles.id, body.fileId))
-						.get();
-
-		if (!row) return Response.json({ error: 'File not found' }, { status: 404 });
+		const file = await resolveLocalLibraryFile(body.kind, body.fileId);
+		if (!file) return Response.json({ error: 'File not found' }, { status: 404 });
 
 		const isStrm =
-			row.relativePath.toLowerCase().endsWith('.strm') || row.mediaInfo?.containerFormat === 'strm';
+			file.relativePath.toLowerCase().endsWith('.strm') ||
+			file.mediaInfo?.containerFormat === 'strm';
 		if (isStrm) {
 			return Response.json(
 				{
@@ -103,7 +99,7 @@ export const POST: RequestHandler = async (event) => {
 			);
 		}
 
-		const inventory = inventoryFromMediaInfo(row.mediaInfo);
+		const inventory = inventoryFromMediaInfo(file.mediaInfo);
 		if (!inventory.video) {
 			return Response.json(
 				{ error: 'No probed video stream for this file', code: 'NO_MEDIA_INFO' },
@@ -125,32 +121,72 @@ export const POST: RequestHandler = async (event) => {
 			return Response.json({ error: 'Unknown subtitleTrackIndex' }, { status: 400 });
 		}
 
+		const settings = await getPlaybackSettings();
+		let effectiveMaxBitrate = body.maxBitrate;
+		if (settings.maxBitrateMbps > 0) {
+			const globalCap = Math.round(settings.maxBitrateMbps * 1_000_000);
+			effectiveMaxBitrate =
+				effectiveMaxBitrate === undefined ? globalCap : Math.min(effectiveMaxBitrate, globalCap);
+		}
+
 		const decision = decidePlayback(inventory, profile, {
 			audioTrackIndex: body.audioTrackIndex,
 			subtitleTrackIndex: body.subtitleTrackIndex,
 			preferredAudioLanguage: body.preferredAudioLanguage,
-			maxBitrate: body.maxBitrate
+			maxBitrate: effectiveMaxBitrate
 		});
 
-		// T0: only direct play has a delivery URL. Remux/transcode decisions are
-		// returned so the player and tests can see why they are needed.
-		const playable = decision.method === 'direct';
+		const durationSec = inventory.durationSec ?? null;
+		const requestedPosition = body.positionSec ?? 0;
+		const maxPosition = durationSec !== null ? Math.max(0, durationSec - 1) : requestedPosition;
+		const startPositionSec =
+			decision.method === 'direct' ? 0 : Math.min(requestedPosition, maxPosition);
+
+		const created = await getPlaybackManager().createSession({
+			userId: user.id,
+			kind: body.kind,
+			fileId: body.fileId,
+			sourcePath: file.absolutePath,
+			decision,
+			videoStreamIndex: inventory.video.index,
+			fps: inventory.video.fps,
+			startPositionSec,
+			durationSec,
+			subtitleStreamIndexes: inventory.subtitle.map((track) => track.index)
+		});
+		if (!created.ok) {
+			const headers: Record<string, string> = {};
+			if (created.code === 'TRANSCODE_BUSY') headers['Retry-After'] = '5';
+			return Response.json(
+				{ error: created.error, code: created.code },
+				{ status: created.status, headers }
+			);
+		}
+
+		const isHls = decision.method !== 'direct';
+		const sessionBase = `/api/playback/session/${created.session.id}`;
+		const sidecarUrl =
+			decision.subtitle.delivery === 'sidecar' && decision.subtitle.trackIndex !== null
+				? `${sessionBase}/sub_${decision.subtitle.trackIndex}.vtt`
+				: null;
 
 		return Response.json({
+			sessionId: created.session.id,
 			method: decision.method,
 			reasons: decision.reasons,
-			playable,
-			url: playable
-				? `/api/streaming/library/${body.kind}/${encodeURIComponent(body.fileId)}`
-				: null,
-			protocol: decision.method === 'direct' ? 'http' : 'hls',
+			playable: true,
+			url: isHls
+				? `${sessionBase}/${PLAYLIST_NAME}`
+				: `/api/streaming/library/${body.kind}/${encodeURIComponent(body.fileId)}`,
+			protocol: isHls ? 'hls' : 'http',
 			container: inventory.container,
-			durationSec: inventory.durationSec ?? null,
+			durationSec,
+			startPositionSec: isHls ? created.session.startPositionSec : 0,
 			approximate: inventory.approximate === true,
 			plan: {
 				video: decision.video,
 				audio: decision.audio,
-				subtitle: decision.subtitle
+				subtitle: { ...decision.subtitle, sidecarUrl }
 			},
 			tracks: {
 				audio: inventory.audio.map((track) => ({

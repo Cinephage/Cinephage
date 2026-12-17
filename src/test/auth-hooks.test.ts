@@ -585,11 +585,33 @@ describe('hooks chain - viewer API gate', () => {
 		});
 		expect((await harness.callHandle(start.event)).status).toBe(200);
 
-		// Only the negotiation POST and the capabilities GET are allowlisted.
+		// Session playlist/segments/sidecars are readable and stop is callable.
+		const sessionFile = harness.makeEvent('GET', '/api/playback/session/pb_1/seg_00000.m4s', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(sessionFile.event)).status).toBe(200);
+
+		const sessionStop = harness.makeEvent('POST', '/api/playback/session/pb_1/stop', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({})
+		});
+		expect((await harness.callHandle(sessionStop.event)).status).toBe(200);
+
+		// Only the negotiation POST and the capabilities GET are allowlisted
+		// outside the session paths (session routes check ownership themselves).
 		const wrongMethod = harness.makeEvent('GET', '/api/playback/start', {
 			headers: { cookie: harness.cookieHeader(viewerCookies) }
 		});
 		expect((await harness.callHandle(wrongMethod.event)).status).toBe(403);
+
+		const sessionDelete = harness.makeEvent('DELETE', '/api/playback/session/pb_1/stop', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(sessionDelete.event)).status).toBe(403);
 	});
 
 	it('lets a viewer load cached TMDB images', async () => {

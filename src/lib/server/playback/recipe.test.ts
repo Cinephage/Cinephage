@@ -1,0 +1,279 @@
+import { describe, it, expect } from 'vitest';
+import {
+	buildFfmpegArgs,
+	buildSubtitleExtractArgs,
+	INIT_SEGMENT_NAME,
+	isSegmentFileName,
+	parseSubtitleSidecarFileName,
+	PLAYLIST_NAME,
+	subtitleSidecarFileName
+} from './recipe.js';
+import type { PlaybackDecision } from '#lib/types/playback.js';
+
+function decision(overrides: Partial<PlaybackDecision>): PlaybackDecision {
+	return {
+		method: 'remux',
+		reasons: [],
+		video: { action: 'copy', sourceCodec: 'h264', hdrToSdr: false, scale: null },
+		audio: { trackIndex: 1, action: 'copy', sourceCodec: 'aac', channels: 2 },
+		subtitle: { trackIndex: null, delivery: 'none' },
+		...overrides
+	};
+}
+
+const baseInput = {
+	sourcePath: '/movies/Film.mkv',
+	startSec: 0,
+	workDir: '/data/transcode/pb_1',
+	streams: { videoIndex: 0, audioIndex: 1, burnInSubtitleIndex: null }
+};
+
+describe('buildFfmpegArgs remux', () => {
+	it('builds the copy-video copy-audio fMP4 HLS command', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			decision: decision({ method: 'remux', reasons: ['container-unsupported'] })
+		});
+		expect(args).toEqual([
+			'-nostdin',
+			'-hide_banner',
+			'-loglevel',
+			'warning',
+			'-y',
+			'-i',
+			'/movies/Film.mkv',
+			'-map',
+			'0:0',
+			'-map',
+			'0:1',
+			'-sn',
+			'-c:v',
+			'copy',
+			'-c:a',
+			'copy',
+			'-f',
+			'hls',
+			'-hls_time',
+			'6',
+			'-hls_segment_type',
+			'fmp4',
+			'-hls_playlist_type',
+			'event',
+			'-hls_list_size',
+			'0',
+			'-hls_fmp4_init_filename',
+			'init.mp4',
+			'-hls_segment_filename',
+			'/data/transcode/pb_1/seg_%05d.m4s',
+			'/data/transcode/pb_1/main.m3u8'
+		]);
+	});
+
+	it('seeks with input -ss and transcodes audio to stereo AAC inside a remux', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			startSec: 12.5,
+			decision: decision({
+				method: 'remux',
+				reasons: ['container-unsupported', 'audio-codec-unsupported'],
+				audio: {
+					trackIndex: 1,
+					action: 'transcode',
+					sourceCodec: 'ac3',
+					targetCodec: 'aac',
+					channels: 6,
+					targetChannels: 2
+				}
+			})
+		});
+		const ssIndex = args.indexOf('-ss');
+		const inputIndex = args.indexOf('-i');
+		expect(ssIndex).toBeGreaterThan(-1);
+		expect(args[ssIndex + 1]).toBe('12.500');
+		expect(ssIndex).toBeLessThan(inputIndex);
+		expect(args).toContain('copy');
+		expect(args.slice(args.indexOf('-c:a'), args.indexOf('-c:a') + 6)).toEqual([
+			'-c:a',
+			'aac',
+			'-ac',
+			'2',
+			'-b:a',
+			'192k'
+		]);
+	});
+
+	it('omits audio flags entirely when the decision selects no audio track', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			streams: { videoIndex: 0, audioIndex: null, burnInSubtitleIndex: null },
+			decision: decision({
+				audio: { trackIndex: null, action: 'copy', channels: undefined }
+			})
+		});
+		expect(args).toContain('-an');
+		expect(args).not.toContain('-c:a');
+		expect(args.filter((arg) => arg === '0:1')).toHaveLength(0);
+	});
+});
+
+describe('buildFfmpegArgs transcode', () => {
+	const transcodeDecision = decision({
+		method: 'transcode',
+		reasons: ['video-codec-unsupported'],
+		video: {
+			action: 'transcode',
+			sourceCodec: 'hevc',
+			targetCodec: 'h264',
+			hdrToSdr: false,
+			scale: { width: 1280, height: 720 },
+			maxBitrate: 8_000_000
+		},
+		audio: {
+			trackIndex: 1,
+			action: 'transcode',
+			sourceCodec: 'ac3',
+			targetCodec: 'aac',
+			channels: 6,
+			targetChannels: 2
+		}
+	});
+
+	it('builds the x264 HLS command with scale, cap, threads, fixed GOP and 3 s segments', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			decision: transcodeDecision,
+			threads: 3,
+			fps: 24
+		});
+		expect(args).toContain('-vf');
+		expect(args[args.indexOf('-vf') + 1]).toBe('scale=1280:720');
+		const enc = args.slice(args.indexOf('-c:v'), args.indexOf('-c:v') + 16);
+		expect(enc).toEqual([
+			'-c:v',
+			'libx264',
+			'-preset',
+			'veryfast',
+			'-crf',
+			'21',
+			'-profile:v',
+			'high',
+			'-pix_fmt',
+			'yuv420p',
+			'-g',
+			'72',
+			'-keyint_min',
+			'72',
+			'-sc_threshold',
+			'0'
+		]);
+		expect(args).toContain('-maxrate');
+		expect(args[args.indexOf('-maxrate') + 1]).toBe('8000000');
+		expect(args[args.indexOf('-bufsize') + 1]).toBe('16000000');
+		expect(args[args.indexOf('-threads') + 1]).toBe('3');
+		expect(args[args.indexOf('-hls_time') + 1]).toBe('3');
+		expect(args).toContain('aac');
+	});
+
+	it('adds the zscale tone-map chain for HDR to SDR', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			decision: {
+				...transcodeDecision,
+				video: {
+					action: 'transcode',
+					sourceCodec: 'hevc',
+					targetCodec: 'h264',
+					hdrToSdr: true,
+					scale: null
+				}
+			}
+		});
+		const vf = args[args.indexOf('-vf') + 1];
+		expect(vf).toMatch(/^zscale=t=linear/);
+		expect(vf).toContain('tonemap=hable');
+		expect(vf).toMatch(/format=yuv420p$/);
+	});
+
+	it('burns the chosen subtitle stream in through filter_complex overlay', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			streams: { videoIndex: 0, audioIndex: 1, burnInSubtitleIndex: 4 },
+			decision: {
+				...transcodeDecision,
+				subtitle: { trackIndex: 4, delivery: 'burn-in', codec: 'hdmv_pgs_subtitle' }
+			}
+		});
+		const fcIndex = args.indexOf('-filter_complex');
+		expect(fcIndex).toBeGreaterThan(-1);
+		expect(args[fcIndex + 1]).toBe(
+			'[0:0]scale=1280:720[v0];[v0][0:4]overlay=format=auto,format=yuv420p[v]'
+		);
+		expect(args.slice(fcIndex + 2, fcIndex + 4)).toEqual(['-map', '[v]']);
+		expect(args).not.toContain('-vf');
+		// The video stream is mapped through the filter graph, not twice.
+		const videoMaps = args.filter((arg) => arg === '0:0');
+		expect(videoMaps).toHaveLength(0);
+	});
+
+	it('chains scale, tone map and overlay in that order when all three apply', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			streams: { videoIndex: 2, audioIndex: 1, burnInSubtitleIndex: 7 },
+			decision: {
+				...transcodeDecision,
+				video: {
+					action: 'transcode',
+					sourceCodec: 'hevc',
+					targetCodec: 'h264',
+					hdrToSdr: true,
+					scale: { width: 1920, height: 1080 }
+				},
+				subtitle: { trackIndex: 7, delivery: 'burn-in', codec: 'subrip' }
+			}
+		});
+		const filter = args[args.indexOf('-filter_complex') + 1];
+		expect(filter.startsWith('[0:2]scale=1920:1080,zscale=t=linear')).toBe(true);
+		expect(filter.endsWith('[v0];[v0][0:7]overlay=format=auto,format=yuv420p[v]')).toBe(true);
+	});
+
+	it('throws for direct-play decisions', () => {
+		expect(() =>
+			buildFfmpegArgs({
+				...baseInput,
+				decision: decision({ method: 'direct', reasons: [] })
+			})
+		).toThrow(/Direct play/);
+	});
+});
+
+describe('subtitle extraction args and names', () => {
+	it('builds the WebVTT conversion command for one stream index', () => {
+		expect(buildSubtitleExtractArgs('/movies/Film.mkv', 3, '/tmp/sub.vtt')).toEqual([
+			'-nostdin',
+			'-hide_banner',
+			'-loglevel',
+			'error',
+			'-y',
+			'-i',
+			'/movies/Film.mkv',
+			'-map',
+			'0:3',
+			'-c:s',
+			'webvtt',
+			'-f',
+			'webvtt',
+			'/tmp/sub.vtt'
+		]);
+	});
+
+	it('names and parses session files', () => {
+		expect(PLAYLIST_NAME).toBe('main.m3u8');
+		expect(INIT_SEGMENT_NAME).toBe('init.mp4');
+		expect(isSegmentFileName('seg_00000.m4s')).toBe(true);
+		expect(isSegmentFileName('seg_12.m4s')).toBe(false);
+		expect(isSegmentFileName('sub_2.vtt')).toBe(false);
+		expect(subtitleSidecarFileName(3)).toBe('sub_3.vtt');
+		expect(parseSubtitleSidecarFileName('sub_3.vtt')).toBe(3);
+		expect(parseSubtitleSidecarFileName('sub_x.vtt')).toBeNull();
+	});
+});

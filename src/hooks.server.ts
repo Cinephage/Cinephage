@@ -264,6 +264,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/playback/capabilities') {
 					return method === 'GET' || method === 'HEAD';
 				}
+				// Session playlist/segments/sidecars (GET) and the stop call (POST).
+				// The session route enforces ownership against locals.user.id.
+				if (path.startsWith('/api/playback/session/')) {
+					return method === 'GET' || method === 'POST';
+				}
 				if (path === '/api/user/language') {
 					return method === 'POST' || method === 'PUT';
 				}

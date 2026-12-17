@@ -1,4 +1,7 @@
-import { describe, it, expect, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import {
 	createTestDb,
 	destroyTestDb,
@@ -29,8 +32,24 @@ vi.mock('#lib/logging/index.js', () => ({
 	createChildLogger: vi.fn(() => mockLogger)
 }));
 
+vi.mock('#lib/server/filesystem/path-guard.js', () => ({
+	isPathInsideManagedRoot: vi.fn().mockResolvedValue(true)
+}));
+
+const managerMock = vi.hoisted(() => ({
+	createSession: vi.fn(),
+	stop: vi.fn(),
+	get: vi.fn(),
+	touch: vi.fn()
+}));
+
+vi.mock('#lib/server/playback/manager.js', () => ({
+	getPlaybackManager: () => managerMock
+}));
+
 const { POST } = await import('./+server');
 
+const TEST_DIR = join(tmpdir(), `cinephage-playback-start-test-${process.pid}`);
 const ROOT_FOLDER_ID = 'rf-playback-1';
 const MOVIE_ID = 'movie-playback-1';
 const SERIES_ID = 'series-playback-1';
@@ -66,13 +85,55 @@ async function callStart(
 	return POST(createRequestEvent(request, {}, { auth }) as any);
 }
 
+let sessionCounter = 0;
+
+beforeAll(() => {
+	mkdirSync(TEST_DIR, { recursive: true });
+	for (const name of [
+		'Full.mkv',
+		'Pgs.mkv',
+		'Hevc.mkv',
+		'Legacy.mkv',
+		'Remote.strm',
+		'S01E01.mp4'
+	]) {
+		writeFileSync(join(TEST_DIR, name), 'x');
+	}
+});
+
+afterAll(() => {
+	rmSync(TEST_DIR, { recursive: true, force: true });
+	destroyTestDb(testDb);
+});
+
 beforeEach(async () => {
 	clearTestDb(testDb);
+	sessionCounter = 0;
+	managerMock.createSession.mockReset();
+	managerMock.createSession.mockImplementation(async (input: any) => {
+		sessionCounter += 1;
+		return {
+			ok: true,
+			session: {
+				id: `pb_test_${sessionCounter}`,
+				userId: input.userId,
+				kind: input.kind,
+				fileId: input.fileId,
+				method: input.decision.method,
+				startPositionSec: input.decision.method === 'direct' ? 0 : input.startPositionSec,
+				durationSec: input.durationSec,
+				status: input.decision.method === 'direct' ? 'idle' : 'running',
+				error: null,
+				createdAt: Date.now(),
+				lastAccessAt: Date.now()
+			}
+		};
+	});
 
 	await testDb.db.insert(rootFolders).values({
 		id: ROOT_FOLDER_ID,
 		name: 'Movies',
-		path: '/movies',
+		path: TEST_DIR,
 		mediaType: 'movie'
 	});
 	await testDb.db.insert(movies).values({
@@ -86,7 +147,8 @@ beforeEach(async () => {
 		id: SERIES_ID,
 		tmdbId: 200,
 		title: 'Playback Show',
-		path: ''
+		path: '',
+		rootFolderId: ROOT_FOLDER_ID
 	});
 
 	await testDb.db.insert(movieFiles).values([
@@ -180,10 +242,6 @@ beforeEach(async () => {
 	});
 });
 
-afterAll(() => {
-	destroyTestDb(testDb);
-});
-
 describe('POST /api/playback/start', () => {
 	it('requires a signed-in user', async () => {
 		const res = await callStart({ fileId: FULL_FILE_ID, profileId: 'webos' }, false);
@@ -221,10 +279,11 @@ describe('POST /api/playback/start', () => {
 		expect(res.status).toBe(404);
 	});
 
-	it('direct plays a compatible MKV on webOS and wires the Range route', async () => {
+	it('direct plays a compatible MKV on webOS, mints a session and wires the Range route', async () => {
 		const res = await callStart({ fileId: FULL_FILE_ID, profileId: 'webos' });
 		expect(res.status).toBe(200);
 		const body = await res.json();
+		expect(body.sessionId).toBe('pb_test_1');
 		expect(body.method).toBe('direct');
 		expect(body.reasons).toEqual([]);
 		expect(body.playable).toBe(true);
@@ -232,9 +291,15 @@ describe('POST /api/playback/start', () => {
 		expect(body.protocol).toBe('http');
 		expect(body.container).toBe('mkv');
 		expect(body.approximate).toBe(false);
+		expect(body.startPositionSec).toBe(0);
 		expect(body.plan.video.action).toBe('copy');
 		expect(body.plan.audio).toMatchObject({ trackIndex: 1, action: 'copy', sourceCodec: 'eac3' });
-		expect(body.plan.subtitle).toEqual({ trackIndex: 2, delivery: 'sidecar', codec: 'subrip' });
+		expect(body.plan.subtitle).toEqual({
+			trackIndex: 2,
+			delivery: 'sidecar',
+			codec: 'subrip',
+			sidecarUrl: '/api/playback/session/pb_test_1/sub_2.vtt'
+		});
 		expect(body.tracks.audio).toHaveLength(1);
 		expect(body.tracks.subtitle).toEqual([
 			{
@@ -246,22 +311,73 @@ describe('POST /api/playback/start', () => {
 				forced: false
 			}
 		]);
+		// Direct play passes no source path to the job manager's ffmpeg path.
+		expect(managerMock.createSession).toHaveBeenCalledWith(
+			expect.objectContaining({
+				fileId: FULL_FILE_ID,
+				sourcePath: join(TEST_DIR, 'Full.mkv'),
+				videoStreamIndex: 0,
+				subtitleStreamIndexes: [2],
+				startPositionSec: 0
+			})
+		);
 	});
 
-	it('returns a transcode decision without a URL on the web profile', async () => {
+	it('starts a transcode session and returns the session playlist URL on the web profile', async () => {
 		const res = await callStart({ fileId: HEVC_FILE_ID, profileId: 'web' });
 		expect(res.status).toBe(200);
 		const body = await res.json();
+		expect(body.sessionId).toBe('pb_test_1');
 		expect(body.method).toBe('transcode');
-		expect(body.playable).toBe(false);
-		expect(body.url).toBeNull();
+		expect(body.playable).toBe(true);
+		expect(body.url).toBe('/api/playback/session/pb_test_1/main.m3u8');
 		expect(body.protocol).toBe('hls');
+		expect(body.startPositionSec).toBe(0);
 		expect(body.reasons).toEqual([
 			'container-unsupported',
 			'video-codec-unsupported',
 			'audio-codec-unsupported'
 		]);
 		expect(body.plan.video).toMatchObject({ action: 'transcode', targetCodec: 'h264' });
+		expect(body.plan.subtitle.sidecarUrl).toBeNull();
+		expect(managerMock.createSession.mock.calls[0][0].subtitleStreamIndexes).toEqual([]);
+	});
+
+	it('forwards positionSec as the HLS job seek offset and clamps it to the duration', async () => {
+		const mid = await callStart({ fileId: HEVC_FILE_ID, profileId: 'web', positionSec: 1234 });
+		expect((await mid.json()).startPositionSec).toBe(1234);
+		expect(managerMock.createSession.mock.calls[0][0].startPositionSec).toBe(1234);
+
+		const far = await callStart({ fileId: HEVC_FILE_ID, profileId: 'web', positionSec: 99_999 });
+		expect((await far.json()).startPositionSec).toBe(3599);
+		expect(managerMock.createSession.mock.calls[1][0].startPositionSec).toBe(3599);
+
+		// Direct play never starts a job, so the position is not forwarded.
+		const direct = await callStart({ fileId: FULL_FILE_ID, profileId: 'webos', positionSec: 500 });
+		expect((await direct.json()).startPositionSec).toBe(0);
+	});
+
+	it('surfaces transcode capacity and disabled errors from the session manager', async () => {
+		managerMock.createSession.mockResolvedValueOnce({
+			ok: false,
+			status: 429,
+			code: 'TRANSCODE_BUSY',
+			error: 'All 1 transcoder slot(s) are in use'
+		});
+		const busy = await callStart({ fileId: HEVC_FILE_ID, profileId: 'web' });
+		expect(busy.status).toBe(429);
+		expect(busy.headers.get('Retry-After')).toBe('5');
+		expect((await busy.json()).code).toBe('TRANSCODE_BUSY');
+
+		managerMock.createSession.mockResolvedValueOnce({
+			ok: false,
+			status: 503,
+			code: 'PLAYBACK_DISABLED',
+			error: 'Transcoding is disabled in server settings'
+		});
+		const disabled = await callStart({ fileId: HEVC_FILE_ID, profileId: 'web' });
+		expect(disabled.status).toBe(503);
+		expect((await disabled.json()).code).toBe('PLAYBACK_DISABLED');
 	});
 
 	it('accepts a client-built profile object and lets it change the answer to direct play', async () => {
@@ -286,6 +402,8 @@ describe('POST /api/playback/start', () => {
 		expect(burnedBody.method).toBe('transcode');
 		expect(burnedBody.reasons).toEqual(['subtitle-burn-in-required']);
 		expect(burnedBody.plan.subtitle.delivery).toBe('burn-in');
+		expect(burnedBody.url).toBe('/api/playback/session/pb_test_1/main.m3u8');
+		expect(burnedBody.plan.subtitle.sidecarUrl).toBeNull();
 
 		const skipped = await callStart({
 			fileId: PGS_FILE_ID,
@@ -295,11 +413,7 @@ describe('POST /api/playback/start', () => {
 		const skippedBody = await skipped.json();
 		expect(skippedBody.method).toBe('direct');
 		expect(skippedBody.playable).toBe(true);
-		expect(skippedBody.plan.subtitle).toEqual({
-			trackIndex: null,
-			delivery: 'none',
-			codec: undefined
-		});
+		expect(skippedBody.plan.subtitle).toMatchObject({ trackIndex: null, delivery: 'none' });
 	});
 
 	it('rejects unknown explicit track indexes', async () => {

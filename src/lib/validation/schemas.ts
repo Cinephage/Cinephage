@@ -2003,6 +2003,38 @@ export const fileManagementSchema = z.object({
 });
 export type FileManagementSettings = z.infer<typeof fileManagementSchema>;
 
+/**
+ * Player playback / transcoding limits. Defaults are safe for a live box:
+ * one software transcode job at a time, auto thread split, 60 s idle kill.
+ */
+export const playbackSettingsSchema = z.object({
+	/** Allow remux/transcode jobs; direct play is unaffected when disabled. */
+	enabled: z.boolean().default(true),
+	/** Concurrent remux/transcode jobs allowed (1..8). */
+	maxConcurrentJobs: z.number().int().min(1).max(8).default(1),
+	/** Threads per encode; 0 = split the box automatically across the job limit. */
+	threadsPerJob: z.number().int().min(0).max(64).default(0),
+	/** Seconds without a playlist/segment request before a session is killed. */
+	idleTimeoutSec: z.number().int().min(10).max(3600).default(60),
+	/** Global transcode bitrate cap in Mbps; 0 = use the device profile cap only. */
+	maxBitrateMbps: z.number().min(0).max(1000).default(0),
+	/** Session temp root; empty = `<DATA_DIR>/transcode`. */
+	tempDir: z
+		.string()
+		.max(500)
+		.default('')
+		.refine(
+			(value) => {
+				const trimmed = value.trim();
+				if (trimmed === '') return true;
+				if (trimmed === '/' || trimmed === '//') return false;
+				return trimmed.startsWith('/') || /^[A-Za-z]:[\\/]/.test(trimmed);
+			},
+			{ message: 'tempDir must be empty or an absolute path other than /' }
+		)
+});
+export type PlaybackSettings = z.infer<typeof playbackSettingsSchema>;
+
 export const manualImportSchema = z
 	.object({
 		sourcePath: z.string().min(1).optional(),

@@ -14,6 +14,17 @@ vi.mock('#lib/logging/index.js', () => ({
 	createChildLogger: vi.fn(() => mockLogger)
 }));
 
+vi.mock('#lib/server/settings/playback.js', () => ({
+	getPlaybackSettings: vi.fn(async () => ({
+		enabled: true,
+		maxConcurrentJobs: 2,
+		threadsPerJob: 0,
+		idleTimeoutSec: 60,
+		maxBitrateMbps: 0,
+		tempDir: ''
+	}))
+}));
+
 const { GET } = await import('./+server');
 
 async function callGet(auth: 'admin' | 'user' | false): Promise<Response> {
@@ -26,13 +37,18 @@ describe('GET /api/playback/capabilities', () => {
 		expect((await callGet(false)).status).toBe(401);
 	});
 
-	it('reports direct-only modes and the built-in profiles', async () => {
+	it('reports all modes, ffmpeg availability and the built-in profiles', async () => {
 		const res = await callGet('user');
 		expect(res.status).toBe(200);
 		const body = await res.json();
 		expect(body.protocolVersions).toEqual(['v1']);
-		expect(body.modes).toEqual(['direct']);
-		expect(body.features).toEqual({ remux: false, transcode: false, hardwareAcceleration: false });
+		expect(body.modes).toEqual(['direct', 'remux', 'transcode']);
+		expect(body.features.hardwareAcceleration).toBe(false);
+		expect(typeof body.features.ffmpeg).toBe('boolean');
+		expect(body.features.remux).toBe(body.features.ffmpeg);
+		expect(body.features.transcode).toBe(body.features.ffmpeg);
+		expect(body.features.enabled).toBe(true);
+		expect(body.features.maxConcurrentJobs).toBe(2);
 		expect(body.profiles.map((profile: { id: string }) => profile.id)).toEqual([
 			'web',
 			'webos',
