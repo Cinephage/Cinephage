@@ -29,7 +29,6 @@ import { findKeyframeAtOrBefore, REMUX_SEEK_CUSHION_SEC } from '#lib/server/play
 import { getPlaybackManager } from '#lib/server/playback/manager.js';
 import { PLAYLIST_NAME } from '#lib/server/playback/recipe.js';
 import { resolveStreamInventory } from '#lib/server/playback/stream-probe.js';
-import { readStrmStreamUrl } from '#lib/server/streaming/strm-target.js';
 import { getPlaybackSettings } from '#lib/server/settings/playback.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -96,16 +95,10 @@ export const POST: RequestHandler = async (event) => {
 		if (!file) return Response.json({ error: 'File not found' }, { status: 404 });
 
 		if (isStreamShortcut(file)) {
-			// The .strm text embeds the owner's streaming API key, so the client
-			// never reads it. Hand the player the sanitised launch target: a
-			// same-origin Cinephage session URL (cookie-authenticated) or the
-			// external URL the player must resolve itself.
-			const streamUrl = await readStrmStreamUrl(file.absolutePath);
 			return Response.json(
 				{
 					error: 'Stream placeholders are not transcoded; resolve the .strm source on the player',
-					code: 'NOT_LOCAL_FILE',
-					...(streamUrl ? { streamUrl } : {})
+					code: 'NOT_LOCAL_FILE'
 				},
 				{ status: 409 }
 			);

@@ -9,7 +9,7 @@ function normalizeSubtitleId(subtitle: string): string {
 	return subtitle.replace(/\.(m3u8|vtt)$/i, '');
 }
 
-export const GET: RequestHandler = async ({ params, request, url, locals }) => {
+export const GET: RequestHandler = async ({ params, request, url }) => {
 	const session = getPlaybackSessionStore().getSession(params.token);
 	if (!session) {
 		return new Response(JSON.stringify({ error: 'Streaming session not found' }), {
@@ -22,13 +22,11 @@ export const GET: RequestHandler = async ({ params, request, url, locals }) => {
 	const apiKey = url.searchParams.get('api_key') || request.headers.get('x-api-key') || undefined;
 	if (params.subtitle.endsWith('.m3u8')) {
 		const baseUrl = await getBaseUrlAsync(request);
-		const relativeUrls = !apiKey && Boolean(locals.user);
 		return await getSessionProxyService().renderSubtitlePlaylist(
 			session,
 			subtitleId,
 			baseUrl,
-			apiKey,
-			relativeUrls
+			apiKey
 		);
 	}
 

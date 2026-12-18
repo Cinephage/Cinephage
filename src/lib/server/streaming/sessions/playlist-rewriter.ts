@@ -62,8 +62,6 @@ interface RewritePlaylistOptions {
 	baseUrl: string;
 	session: PlaybackSession;
 	apiKey?: string;
-	/** Emit root-relative /api/streaming URLs (cookie-authenticated player). */
-	relativeUrls?: boolean;
 	registerResource: (
 		url: string,
 		kind: SessionResourceKind,
@@ -147,23 +145,13 @@ function resolveAgainstBase(baseUrl: string, path: string): URL {
 	return new URL(path.replace(/^\/+/, ''), normalizedBase);
 }
 
-function formatSessionUrl(url: URL, apiKey?: string, relativeUrls?: boolean): string {
-	if (apiKey) {
-		url.searchParams.set('api_key', apiKey);
-		return url.toString();
-	}
-	if (relativeUrls) return `${url.pathname}${url.search}`;
-	return url.toString();
-}
-
 function buildSessionUrl(
 	baseUrl: string,
 	token: string,
 	resourceId: string,
 	kind: SessionResourceKind,
 	extension: string,
-	apiKey?: string,
-	relativeUrls?: boolean
+	apiKey?: string
 ): string {
 	let path: string;
 	if (kind === 'playlist') {
@@ -174,29 +162,34 @@ function buildSessionUrl(
 		path = `/api/streaming/session/${token}/asset/${resourceId}`;
 	}
 
-	return formatSessionUrl(resolveAgainstBase(baseUrl, path), apiKey, relativeUrls);
+	const url = resolveAgainstBase(baseUrl, path);
+	if (apiKey) {
+		url.searchParams.set('api_key', apiKey);
+	}
+	return url.toString();
 }
 
 function buildSubtitlePlaylistUrl(
 	baseUrl: string,
 	token: string,
 	subtitleId: string,
-	apiKey?: string,
-	relativeUrls?: boolean
+	apiKey?: string
 ): string {
-	return formatSessionUrl(
-		resolveAgainstBase(baseUrl, `/api/streaming/session/${token}/subtitle/${subtitleId}.m3u8`),
-		apiKey,
-		relativeUrls
+	const url = resolveAgainstBase(
+		baseUrl,
+		`/api/streaming/session/${token}/subtitle/${subtitleId}.m3u8`
 	);
+	if (apiKey) {
+		url.searchParams.set('api_key', apiKey);
+	}
+	return url.toString();
 }
 
 function injectSubtitleTracks(
 	playlist: string,
 	baseUrl: string,
 	session: PlaybackSession,
-	apiKey?: string,
-	relativeUrls?: boolean
+	apiKey?: string
 ): string {
 	if (!session.subtitles.length || !playlist.includes('#EXT-X-STREAM-INF')) {
 		return playlist;
@@ -209,13 +202,7 @@ function injectSubtitleTracks(
 		session.preferredSubtitleRequirements
 	);
 	const mediaTags = session.subtitles.map((subtitle, index) => {
-		const playlistUrl = buildSubtitlePlaylistUrl(
-			baseUrl,
-			session.token,
-			subtitle.id,
-			apiKey,
-			relativeUrls
-		);
+		const playlistUrl = buildSubtitlePlaylistUrl(baseUrl, session.token, subtitle.id, apiKey);
 		const isDefault =
 			defaultIndex !== null ? index === defaultIndex : subtitle.isDefault || index === 0;
 		// Strip CR/LF and escape backslashes/quotes so provider metadata cannot
@@ -296,8 +283,7 @@ export function rewriteSessionPlaylist(options: RewritePlaylistOptions): string 
 					resourceId,
 					kind,
 					extension,
-					options.apiKey,
-					options.relativeUrls
+					options.apiKey
 				);
 				result.push(line.replace(`URI="${originalUri}"`, `URI="${sessionUrl}"`));
 				previousWasExtinf = false;
@@ -352,8 +338,7 @@ export function rewriteSessionPlaylist(options: RewritePlaylistOptions): string 
 				resourceId,
 				kind,
 				extension,
-				options.apiKey,
-				options.relativeUrls
+				options.apiKey
 			)
 		);
 		previousWasExtinf = false;
@@ -363,13 +348,7 @@ export function rewriteSessionPlaylist(options: RewritePlaylistOptions): string 
 	const rewritten = result.join('\n');
 
 	if (options.injectSubtitles) {
-		return injectSubtitleTracks(
-			rewritten,
-			options.baseUrl,
-			options.session,
-			options.apiKey,
-			options.relativeUrls
-		);
+		return injectSubtitleTracks(rewritten, options.baseUrl, options.session, options.apiKey);
 	}
 
 	return rewritten;

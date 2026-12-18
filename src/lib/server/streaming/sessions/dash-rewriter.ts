@@ -23,8 +23,6 @@ interface RewriteDashOptions {
 	baseUrl: string;
 	session: PlaybackSession;
 	apiKey?: string;
-	/** Emit root-relative /api/streaming URLs (cookie-authenticated player). */
-	relativeUrls?: boolean;
 	registerResource: (url: string, kind: SessionResourceKind, extension: string) => string;
 }
 
@@ -52,21 +50,14 @@ export function rewriteDashManifest(options: RewriteDashOptions): string {
 		return new URL(path.replace(/^\/+/, ''), normalizedBase);
 	}
 
-	function formatUrl(url: URL): string {
+	function buildDashProxyUrl(relativePath: string): string {
+		const url = resolveAgainstBase(
+			`api/streaming/session/${options.session.token}/dash/${relativePath}`
+		);
 		if (options.apiKey) {
 			url.searchParams.set('api_key', options.apiKey);
-			return url.toString();
-		}
-		if (options.relativeUrls) {
-			return `${url.pathname}${url.search}`;
 		}
 		return url.toString();
-	}
-
-	function buildDashProxyUrl(relativePath: string): string {
-		return formatUrl(
-			resolveAgainstBase(`api/streaming/session/${options.session.token}/dash/${relativePath}`)
-		);
 	}
 
 	function buildRegisteredUrl(absoluteUrl: string): string {
@@ -74,11 +65,13 @@ export function rewriteDashManifest(options: RewriteDashOptions): string {
 			? inferExtension(absoluteUrl)
 			: 'bin';
 		const resourceId = options.registerResource(absoluteUrl, 'segment', extension);
-		let output = formatUrl(
-			resolveAgainstBase(
-				`api/streaming/session/${options.session.token}/segment/${resourceId}.${extension}`
-			)
+		const url = resolveAgainstBase(
+			`api/streaming/session/${options.session.token}/segment/${resourceId}.${extension}`
 		);
+		if (options.apiKey) {
+			url.searchParams.set('api_key', options.apiKey);
+		}
+		let output = url.toString();
 		const templateParameters = new Map<string, string>();
 		for (const match of absoluteUrl.matchAll(/\$([A-Za-z][A-Za-z0-9]*)(?:%0\d+d)?\$/g)) {
 			templateParameters.set(match[1], match[0]);

@@ -349,8 +349,7 @@ export class SessionProxyService {
 		session: PlaybackSession,
 		baseUrl: string,
 		apiKey: string | undefined,
-		request: Request,
-		relativeUrls = false
+		request: Request
 	): Promise<Response> {
 		// Last line of defence: a session must never be served from an entry URL
 		// the upstream fetch cannot parse or that SSRF policy rejects. Without
@@ -375,22 +374,14 @@ export class SessionProxyService {
 		}
 
 		if (session.sourceType === 'dash') {
-			return this.renderDashManifestResponse(session, baseUrl, apiKey, relativeUrls);
+			return this.renderDashManifestResponse(session, baseUrl, apiKey);
 		}
 
 		if (session.sourceType === 'mp4' || session.sourceType === 'file') {
 			return this.renderDirectResponse(session, request);
 		}
 
-		return this.renderPlaylistResponse(
-			session,
-			session.entryUrl,
-			baseUrl,
-			apiKey,
-			true,
-			undefined,
-			relativeUrls
-		);
+		return this.renderPlaylistResponse(session, session.entryUrl, baseUrl, apiKey, true);
 	}
 
 	/**
@@ -402,8 +393,7 @@ export class SessionProxyService {
 	private async renderDashManifestResponse(
 		session: PlaybackSession,
 		baseUrl: string,
-		apiKey: string | undefined,
-		relativeUrls = false
+		apiKey: string | undefined
 	): Promise<Response> {
 		const response = await fetchUpstream(session.entryUrl, buildUpstreamHeaders(session));
 		if (!response.ok) {
@@ -420,7 +410,6 @@ export class SessionProxyService {
 			baseUrl,
 			session,
 			apiKey,
-			relativeUrls,
 			registerResource: (url, kind, extension) => {
 				const resource = this.store.registerResource(session.token, url, kind, extension);
 				if (!resource) {
@@ -477,8 +466,7 @@ export class SessionProxyService {
 				baseUrl,
 				apiKey,
 				false,
-				resource.segmentFallbackExtension,
-				!apiKey
+				resource.segmentFallbackExtension
 			);
 		}
 
@@ -603,8 +591,7 @@ export class SessionProxyService {
 		session: PlaybackSession,
 		subtitleId: string,
 		baseUrl: string,
-		apiKey?: string,
-		relativeUrls = false
+		apiKey?: string
 	): Promise<Response> {
 		const subtitle = session.subtitles.find((entry) => entry.id === subtitleId);
 		if (!subtitle) {
@@ -617,12 +604,8 @@ export class SessionProxyService {
 		const fileUrl = new URL(
 			joinUrlPath(baseUrl, `/api/streaming/session/${session.token}/subtitle/${subtitle.id}.vtt`)
 		);
-		let fileLocation = fileUrl.toString();
 		if (apiKey) {
 			fileUrl.searchParams.set('api_key', apiKey);
-			fileLocation = fileUrl.toString();
-		} else if (relativeUrls) {
-			fileLocation = `${fileUrl.pathname}${fileUrl.search}`;
 		}
 
 		const playlist = `#EXTM3U
@@ -630,7 +613,7 @@ export class SessionProxyService {
 #EXT-X-TARGETDURATION:99999
 #EXT-X-PLAYLIST-TYPE:VOD
 #EXTINF:99999.0,
-${fileLocation}
+${fileUrl.toString()}
 #EXT-X-ENDLIST
 `;
 
@@ -711,8 +694,7 @@ ${fileLocation}
 		baseUrl: string,
 		apiKey: string | undefined,
 		injectSubtitles: boolean,
-		segmentFallbackExtension?: string,
-		relativeUrls = false
+		segmentFallbackExtension?: string
 	): Promise<Response> {
 		const response = await fetchUpstream(playlistUrl, buildUpstreamHeaders(session));
 		if (!response.ok) {
@@ -741,7 +723,6 @@ ${fileLocation}
 			baseUrl,
 			session,
 			apiKey,
-			relativeUrls,
 			injectSubtitles,
 			segmentFallbackExtension,
 			registerResource: (url, kind, extension, childSegmentFallbackExtension) => {

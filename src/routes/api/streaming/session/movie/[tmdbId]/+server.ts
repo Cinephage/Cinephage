@@ -41,7 +41,7 @@ async function resolveMovieSession(
  * Each source keeps its real format: manifests are only rewritten to retain
  * authenticated proxy URLs, while direct containers are streamed unchanged.
  */
-export const GET: RequestHandler = async ({ params, request, url, locals }) => {
+export const GET: RequestHandler = async ({ params, request, url }) => {
 	const { session, error, invalid } = await resolveMovieSession(params.tmdbId, wantsRefresh(url));
 	if (invalid) {
 		return errorResponse('Invalid TMDB ID', 'INVALID_PARAM', 400);
@@ -52,15 +52,8 @@ export const GET: RequestHandler = async ({ params, request, url, locals }) => {
 
 	const baseUrl = await getBaseUrlAsync(request);
 	const apiKey = url.searchParams.get('api_key') || request.headers.get('x-api-key') || undefined;
-	const relativeUrls = !apiKey && Boolean(locals.user);
 
-	return await getSessionProxyService().renderLaunchMedia(
-		session,
-		baseUrl,
-		apiKey,
-		request,
-		relativeUrls
-	);
+	return await getSessionProxyService().renderLaunchMedia(session, baseUrl, apiKey, request);
 };
 
 export const HEAD: RequestHandler = async ({ params, request, url }) => {

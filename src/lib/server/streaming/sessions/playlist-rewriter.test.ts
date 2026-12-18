@@ -564,21 +564,3 @@ describe('pickDefaultSubtitleIndex', () => {
 		).toBe(1);
 	});
 });
-
-describe('rewriteSessionPlaylist relativeUrls', () => {
-	it('emits root-relative segment URLs with no api key for cookie-authenticated players', () => {
-		const out = rewriteSessionPlaylist({
-			playlist: '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.0,\nseg-0.ts\n#EXT-X-ENDLIST',
-			playlistUrl: 'https://cdn.example.com/live/index.m3u8',
-			baseUrl: 'http://192.168.1.1:3000',
-			session: createMockSession(),
-			relativeUrls: true,
-			registerResource,
-			injectSubtitles: false
-		});
-		expect(out).toMatch(/^\#EXTM3U/);
-		expect(out).toContain('/api/streaming/session/');
-		expect(out).not.toContain('api_key');
-		expect(out).not.toContain('http://192.168.1.1:3000');
-	});
-});
