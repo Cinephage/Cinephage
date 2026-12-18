@@ -150,6 +150,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				);
 			}
 
+			/** Source-aware playback-session launch/manifest/segment routes. */
+			function isStreamSessionRoute(path: string): boolean {
+				return path.startsWith('/api/streaming/session/');
+			}
+
 			/**
 			 * Routes that use an API key instead of a session.
 			 * The scope decides which key permission is required, so a streaming
@@ -214,7 +219,18 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				hasCookieHeader &&
 				!event.request.headers.get('x-api-key') &&
 				!event.url.searchParams.get('api_key');
-			const isTokenApiRoute = tokenApiScope !== null && !libraryStreamSessionAuth;
+			// Streaming-session launch/manifests/segments are dual-auth too: a
+			// signed-in player session may resolve a .strm placeholder without
+			// ever seeing the owner's streaming API key; keyed media-server
+			// requests keep the token contract above.
+			const streamSessionAuth =
+				isStreamSessionRoute(routePath) &&
+				(requestMethod === 'GET' || requestMethod === 'HEAD') &&
+				hasCookieHeader &&
+				!event.request.headers.get('x-api-key') &&
+				!event.url.searchParams.get('api_key');
+			const isTokenApiRoute =
+				tokenApiScope !== null && !libraryStreamSessionAuth && !streamSessionAuth;
 
 			function isHealthRoute(path: string): boolean {
 				if (path === '/health' || path.startsWith('/health/')) {
@@ -254,6 +270,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				// Direct playback of the local files behind library metadata the
 				// viewer can already read (same read surface, now playable).
 				if (isLibraryStreamRoute(path)) {
+					return method === 'GET' || method === 'HEAD';
+				}
+				// Signed-in players fetch .strm source-aware session launches,
+				// manifests and segments with their own session cookie.
+				if (isStreamSessionRoute(path)) {
 					return method === 'GET' || method === 'HEAD';
 				}
 				// Playback negotiation: viewers ask the server how to play a

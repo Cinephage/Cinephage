@@ -118,6 +118,11 @@ beforeAll(() => {
 	]) {
 		writeFileSync(join(TEST_DIR, name), 'x');
 	}
+	writeFileSync(
+		join(TEST_DIR, 'Remote.strm'),
+		'http://localhost:3000/api/streaming/session/movie/1239193?api_key=owner-key\n',
+		'utf8'
+	);
 });
 
 afterAll(() => {
@@ -543,10 +548,13 @@ describe('POST /api/playback/start', () => {
 		expect(body.url).toBe('/api/playback/session/pb_test_1/main.m3u8');
 	});
 
-	it('rejects .strm placeholders as not local files', async () => {
+	it('rejects .strm placeholders as not local files, returning a keyless launch target', async () => {
 		const res = await callStart({ fileId: STRM_FILE_ID, profileId: 'webos' });
 		expect(res.status).toBe(409);
-		expect((await res.json()).code).toBe('NOT_LOCAL_FILE');
+		const body = await res.json();
+		expect(body.code).toBe('NOT_LOCAL_FILE');
+		expect(body.streamUrl).toBe('/api/streaming/session/movie/1239193');
+		expect(JSON.stringify(body)).not.toContain('owner-key');
 	});
 
 	it('resolves episode files with the episode stream URL', async () => {
