@@ -8,7 +8,7 @@ export interface TasksResponse {
 		id: string;
 		name: string;
 		description: string;
-		category: 'scheduled' | 'maintenance';
+		category: 'scheduled' | 'maintenance' | 'player';
 		runEndpoint: string;
 		intervalKey?: string;
 		defaultIntervalHours?: number;

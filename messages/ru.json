@@ -5174,6 +5174,7 @@
 	"task_table_colTask": "Задача",
 	"task_table_colType": "Тип",
 	"task_table_maintenanceTasks": "Задачи обслуживания",
+	"task_table_mediaPlayerTasks": "Медиаплеер",
 	"task_table_noTasks": "Нет доступных задач",
 	"task_table_noTasksConfigured": "Сейчас задачи не настроены.",
 	"task_table_runNow": "Запустить сейчас",
@@ -6310,5 +6311,5 @@
 	"settings_playback_trickplayWidth": "Ширина миниатюры (пкс)",
 	"settings_playback_trickplayWidthHint": "Ширина каждой миниатюры (160-640); высота следует соотношению сторон видео.",
 	"settings_playback_trickplayResolvedDir": "Кеш превью: {path}",
-	"settings_playback_trickplayTaskHint": "Превью создаются при первом запросе или для всей библиотеки в Настройки → Задачи → Generate Trickplay Previews."
+	"settings_playback_trickplayTaskHint": "Превью создаются при первом запросе или для всей библиотеки в Настройки → Задачи → Медиаплеер → Generate Trickplay Previews."
 }

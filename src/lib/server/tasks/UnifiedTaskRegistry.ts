@@ -1,9 +1,13 @@
 /**
  * Unified Task Registry
  *
- * Central registry for ALL tasks in Cinephage - both scheduled (monitoring) tasks
- * and manual maintenance tasks. Provides a single source of truth for task metadata.
+ * Central registry for ALL tasks in Cinephage - scheduled (monitoring) tasks
+ * and manual tasks grouped into sections (maintenance, media player). Provides
+ * a single source of truth for task metadata.
  */
+
+/** Task sections the registry can place a definition in. */
+export type TaskCategory = 'scheduled' | 'maintenance' | 'player';
 
 /**
  * Unified task definition covering both scheduled and manual tasks
@@ -12,7 +16,7 @@ export interface UnifiedTaskDefinition {
 	id: string;
 	name: string;
 	description: string;
-	category: 'scheduled' | 'maintenance';
+	category: TaskCategory;
 	/** API endpoint to POST to run this task */
 	runEndpoint: string;
 	/** For scheduled tasks: key in monitoringSettings for interval */
@@ -241,14 +245,6 @@ const MAINTENANCE_TASKS: UnifiedTaskDefinition[] = [
 		runEndpoint: '/api/library/regenerate-sidecars'
 	},
 	{
-		id: 'generate-trickplay',
-		name: 'Generate Trickplay Previews',
-		description:
-			'Build scrub-preview sprite sheets for every local library movie and episode file that is missing or has stale previews. Safe to re-run; up-to-date files are skipped.',
-		category: 'maintenance',
-		runEndpoint: '/api/playback/trickplay/generate'
-	},
-	{
 		id: 'fix-media-permissions',
 		name: 'Fix Media File Permissions',
 		description:
@@ -291,11 +287,26 @@ const MAINTENANCE_TASKS: UnifiedTaskDefinition[] = [
 ];
 
 /**
+ * Media player tasks (manual): library work that feeds the player surface.
+ */
+const PLAYER_TASKS: UnifiedTaskDefinition[] = [
+	{
+		id: 'generate-trickplay',
+		name: 'Generate Trickplay Previews',
+		description:
+			'Build scrub-preview sprite sheets for every local library movie and episode file that is missing or has stale previews. Safe to re-run; up-to-date files are skipped.',
+		category: 'player',
+		runEndpoint: '/api/playback/trickplay/generate'
+	}
+];
+
+/**
  * All task definitions combined
  */
 export const UNIFIED_TASK_DEFINITIONS: UnifiedTaskDefinition[] = [
 	...SCHEDULED_TASKS,
-	...MAINTENANCE_TASKS
+	...MAINTENANCE_TASKS,
+	...PLAYER_TASKS
 ];
 
 /**
@@ -308,9 +319,7 @@ export function getUnifiedTaskById(id: string): UnifiedTaskDefinition | undefine
 /**
  * Get all tasks in a category
  */
-export function getUnifiedTasksByCategory(
-	category: 'scheduled' | 'maintenance'
-): UnifiedTaskDefinition[] {
+export function getUnifiedTasksByCategory(category: TaskCategory): UnifiedTaskDefinition[] {
 	return UNIFIED_TASK_DEFINITIONS.filter((t) => t.category === category);
 }
 
@@ -326,6 +335,13 @@ export function getScheduledTasks(): UnifiedTaskDefinition[] {
  */
 export function getMaintenanceTasks(): UnifiedTaskDefinition[] {
 	return MAINTENANCE_TASKS;
+}
+
+/**
+ * Get all media player tasks (convenience function)
+ */
+export function getPlayerTasks(): UnifiedTaskDefinition[] {
+	return PLAYER_TASKS;
 }
 
 /**

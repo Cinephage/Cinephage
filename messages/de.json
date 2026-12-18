@@ -5174,6 +5174,7 @@
 	"task_table_colTask": "Aufgabe",
 	"task_table_colType": "Typ",
 	"task_table_maintenanceTasks": "Wartungsaufgaben",
+	"task_table_mediaPlayerTasks": "Mediaplayer",
 	"task_table_noTasks": "Keine Aufgaben verfügbar",
 	"task_table_noTasksConfigured": "Derzeit sind keine Aufgaben konfiguriert.",
 	"task_table_runNow": "Jetzt ausführen",
@@ -6310,5 +6311,5 @@
 	"settings_playback_trickplayWidth": "Vorschaubreite (px)",
 	"settings_playback_trickplayWidthHint": "Breite jedes Vorschaubilds (160-640); die Höhe folgt dem Seitenverhältnis des Videos.",
 	"settings_playback_trickplayResolvedDir": "Vorschau-Cache: {path}",
-	"settings_playback_trickplayTaskHint": "Vorschauen werden beim ersten Abruf erzeugt oder für die gesamte Bibliothek unter Einstellungen → Aufgaben → Generate Trickplay Previews."
+	"settings_playback_trickplayTaskHint": "Vorschauen werden beim ersten Abruf erzeugt oder für die gesamte Bibliothek unter Einstellungen → Aufgaben → Mediaplayer → Generate Trickplay Previews."
 }

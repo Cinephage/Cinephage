@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
 	getUnifiedTaskById,
 	getMaintenanceTasks,
+	getPlayerTasks,
 	UNIFIED_TASK_DEFINITIONS
 } from './UnifiedTaskRegistry.js';
 
@@ -25,11 +26,12 @@ describe('UnifiedTaskRegistry', () => {
 		expect(metadataRefresh!.runEndpoint).toBe('/api/monitoring/search/metadata-refresh');
 	});
 
-	it('registers the trickplay preview backfill as a maintenance task', () => {
+	it('registers the trickplay preview backfill under media player tasks', () => {
 		const task = getUnifiedTaskById('generate-trickplay');
 		expect(task).toBeDefined();
-		expect(task!.category).toBe('maintenance');
+		expect(task!.category).toBe('player');
 		expect(task!.runEndpoint).toBe('/api/playback/trickplay/generate');
-		expect(getMaintenanceTasks().some((t) => t.id === 'generate-trickplay')).toBe(true);
+		expect(getPlayerTasks().some((t) => t.id === 'generate-trickplay')).toBe(true);
+		expect(getMaintenanceTasks().some((t) => t.id === 'generate-trickplay')).toBe(false);
 	});
 });

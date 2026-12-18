@@ -5174,6 +5174,7 @@
 	"task_table_colTask": "Tarea",
 	"task_table_colType": "Tipo",
 	"task_table_maintenanceTasks": "Tareas de mantenimiento",
+	"task_table_mediaPlayerTasks": "Reproductor multimedia",
 	"task_table_noTasks": "Sin tareas disponibles",
 	"task_table_noTasksConfigured": "No hay tareas configuradas actualmente.",
 	"task_table_runNow": "Ejecutar ahora",
@@ -6310,5 +6311,5 @@
 	"settings_playback_trickplayWidth": "Ancho de miniatura (px)",
 	"settings_playback_trickplayWidthHint": "Ancho de cada miniatura (160-640); la altura sigue la relación de aspecto del video.",
 	"settings_playback_trickplayResolvedDir": "Caché de vistas previas: {path}",
-	"settings_playback_trickplayTaskHint": "Las vistas previas se generan en la primera solicitud o para toda la biblioteca desde Ajustes → Tareas → Generate Trickplay Previews."
+	"settings_playback_trickplayTaskHint": "Las vistas previas se generan en la primera solicitud o para toda la biblioteca desde Ajustes → Tareas → Reproductor multimedia → Generate Trickplay Previews."
 }

@@ -5340,6 +5340,7 @@
 	"task_table_colTask": "Task",
 	"task_table_colType": "Type",
 	"task_table_maintenanceTasks": "Maintenance Tasks",
+	"task_table_mediaPlayerTasks": "Media Player",
 	"task_table_noTasks": "No Tasks Available",
 	"task_table_noTasksConfigured": "No tasks are currently configured.",
 	"task_table_runNow": "Run Now",
@@ -6325,5 +6326,5 @@
 	"settings_playback_trickplayWidth": "Thumbnail width (px)",
 	"settings_playback_trickplayWidthHint": "Width of each thumbnail (160-640); height follows the video's aspect ratio.",
 	"settings_playback_trickplayResolvedDir": "Preview cache: {path}",
-	"settings_playback_trickplayTaskHint": "Previews build on first request, or for the whole library from Settings → Tasks → Generate Trickplay Previews."
+	"settings_playback_trickplayTaskHint": "Previews build on first request, or for the whole library from Settings → Tasks → Media Player → Generate Trickplay Previews."
 }
