@@ -13,6 +13,8 @@ export const TRICKPLAY_TILES_PER_SHEET = TRICKPLAY_COLUMNS * TRICKPLAY_ROWS;
 export const TRICKPLAY_MANIFEST_VERSION = 1;
 export const TRICKPLAY_RETRY_AFTER_SEC = 2;
 export const TRICKPLAY_SHEET_PATTERN = /^sprite_(\d{3})\.jpg$/;
+/** Intermediate per-frame tiles written by the sampling pass before tiling. */
+export const TRICKPLAY_TILE_PATTERN = /^tile_(\d{5})\.jpg$/;
 
 export interface TrickplayLayoutSettings {
 	trickplayEnabled: boolean;
@@ -83,31 +85,44 @@ export function computeTileHeight(
 	return Math.max(2, Math.round(raw / 2) * 2);
 }
 
-export function buildTrickplayLayout(durationSec: number, intervalSec: number): TrickplayLayout {
+/**
+ * Plan sprite sheets for an exact known number of sampled tiles. Generation
+ * uses the tile count ffmpeg actually produced; duration-derived counts are
+ * only an estimate because keyframe-only sampling stops at the last keyframe.
+ */
+export function buildTrickplaySheetLayout(tileCount: number): TrickplayLayout {
 	const columns = TRICKPLAY_COLUMNS;
 	const rows = TRICKPLAY_ROWS;
+	if (!Number.isFinite(tileCount) || tileCount <= 0) {
+		return { columns, rows, tileCount: 0, sheets: [] };
+	}
+	const total = Math.max(1, Math.floor(tileCount));
+	const sheets: TrickplaySheetPlan[] = [];
+	for (
+		let firstTile = 0, index = 0;
+		firstTile < total;
+		firstTile += TRICKPLAY_TILES_PER_SHEET, index += 1
+	) {
+		sheets.push({
+			index,
+			firstTile,
+			tileCount: Math.min(TRICKPLAY_TILES_PER_SHEET, total - firstTile)
+		});
+	}
+	return { columns, rows, tileCount: total, sheets };
+}
+
+/** Duration estimate used for pending/placeholder metadata before generation. */
+export function buildTrickplayLayout(durationSec: number, intervalSec: number): TrickplayLayout {
 	if (
 		!Number.isFinite(durationSec) ||
 		durationSec <= 0 ||
 		!Number.isFinite(intervalSec) ||
 		intervalSec <= 0
 	) {
-		return { columns, rows, tileCount: 0, sheets: [] };
+		return { columns: TRICKPLAY_COLUMNS, rows: TRICKPLAY_ROWS, tileCount: 0, sheets: [] };
 	}
-	const tileCount = Math.max(1, Math.ceil(durationSec / intervalSec));
-	const sheets: TrickplaySheetPlan[] = [];
-	for (
-		let firstTile = 0, index = 0;
-		firstTile < tileCount;
-		firstTile += TRICKPLAY_TILES_PER_SHEET, index += 1
-	) {
-		sheets.push({
-			index,
-			firstTile,
-			tileCount: Math.min(TRICKPLAY_TILES_PER_SHEET, tileCount - firstTile)
-		});
-	}
-	return { columns, rows, tileCount, sheets };
+	return buildTrickplaySheetLayout(Math.ceil(durationSec / intervalSec));
 }
 
 export function trickplayFrameFileName(index: number): string {
@@ -120,31 +135,38 @@ export function parseTrickplaySheetName(name: string): number | null {
 	return Number.parseInt(match[1], 10);
 }
 
-export interface TrickplayFfmpegInput {
+export function parseTrickplayTileIndex(name: string): number | null {
+	const match = TRICKPLAY_TILE_PATTERN.exec(name);
+	if (!match) return null;
+	return Number.parseInt(match[1], 10);
+}
+
+export interface TrickplayExtractFfmpegInput {
 	sourcePath: string;
-	outDir: string;
+	/** Directory the numbered `tile_NNNNN.jpg` frames are written into. */
+	tilesDir: string;
 	videoStreamIndex?: number;
 	intervalSec: number;
 	tileWidth: number;
 	tileHeight: number;
-	sheetCount: number;
 }
 
-/** ffmpeg argv that samples one frame per interval and tiles them into JPEG sheets. */
-export function buildTrickplayFfmpegArgs(input: TrickplayFfmpegInput): string[] {
+/**
+ * Pass 1 ffmpeg argv: sample one frame per interval and scale it into a
+ * numbered JPEG per tile. Only keyframes are decoded, so a full-length
+ * sampling run takes seconds; the count is read from the files afterwards.
+ */
+export function buildTrickplayExtractFfmpegArgs(input: TrickplayExtractFfmpegInput): string[] {
 	const videoFilter = [
 		`fps=1/${input.intervalSec}`,
-		`scale=${input.tileWidth}:${input.tileHeight}:flags=bicubic`,
-		`tile=${TRICKPLAY_COLUMNS}x${TRICKPLAY_ROWS}`
+		`scale=${input.tileWidth}:${input.tileHeight}:flags=bicubic`
 	].join(',');
-	const args = [
+	return [
 		'-nostdin',
 		'-hide_banner',
 		'-loglevel',
 		'error',
 		'-y',
-		// Only keyframes are needed for 1/N-second thumbnails; skipping the rest
-		// makes a full-length preview build take seconds instead of minutes.
 		'-skip_frame:v',
 		'nokey',
 		'-i',
@@ -156,6 +178,39 @@ export function buildTrickplayFfmpegArgs(input: TrickplayFfmpegInput): string[] 
 		'-vf',
 		videoFilter,
 		'-q:v',
+		'2',
+		'-start_number',
+		'0',
+		join(input.tilesDir, 'tile_%05d.jpg')
+	];
+}
+
+export interface TrickplayTileFfmpegInput {
+	tilesDir: string;
+	outDir: string;
+	sheetCount: number;
+}
+
+/**
+ * Pass 2 ffmpeg argv: pack the sampled tile JPEGs into 10x10 sprite sheets.
+ * The tile filter flushes a partial final sheet at EOF.
+ */
+export function buildTrickplayTileFfmpegArgs(input: TrickplayTileFfmpegInput): string[] {
+	return [
+		'-nostdin',
+		'-hide_banner',
+		'-loglevel',
+		'error',
+		'-y',
+		'-framerate',
+		'1',
+		'-start_number',
+		'0',
+		'-i',
+		join(input.tilesDir, 'tile_%05d.jpg'),
+		'-vf',
+		`tile=${TRICKPLAY_COLUMNS}x${TRICKPLAY_ROWS}`,
+		'-q:v',
 		'5',
 		'-frames:v',
 		String(Math.max(1, input.sheetCount)),
@@ -163,7 +218,6 @@ export function buildTrickplayFfmpegArgs(input: TrickplayFfmpegInput): string[] 
 		'0',
 		join(input.outDir, 'sprite_%03d.jpg')
 	];
-	return args;
 }
 
 export function manifestMatchesSource(

@@ -1,13 +1,15 @@
 /**
  * Trickplay (scrub preview) service.
  *
- * Generates one sprite sheet grid per `intervalSec` with a single ffmpeg pass
- * (`fps` + `scale` + `tile`), writes the sheets and an `index.json` manifest
- * into `<trickplayRoot>/<kind>/<fileId>/`, and serves the metadata + sheets
- * from cache. Generation is lazy on the first metadata request (the response
- * is `state: 'pending'` until the job finishes) and can be awaited by the
- * library maintenance task. One encoder process at a time keeps a preview
- * build from starving active playback sessions.
+ * Generates sprite sheets in two ffmpeg passes: sample one frame per
+ * `intervalSec` into numbered tile JPEGs (keyframe-only decode), then pack the
+ * actual sampled tiles into 10x10 sheets. The sheet count comes from the tiles
+ * ffmpeg produced, never from container duration alone. Writes the sheets and
+ * an `index.json` manifest into `<trickplayRoot>/<kind>/<fileId>/` and serves
+ * the metadata + sheets from cache. Generation is lazy on the first metadata
+ * request (the response is `state: 'pending'` until the job finishes) and can
+ * be awaited by the media player task section. One encoder process at a time
+ * keeps a preview build from starving active playback sessions.
  */
 
 import { spawn } from 'node:child_process';
@@ -25,17 +27,18 @@ import type { TrickplayInfo } from '#lib/types/playback.js';
 import {
 	buildBaseTrickplayInfo,
 	buildReadyTrickplayInfo,
-	buildTrickplayFfmpegArgs,
-	buildTrickplayLayout,
+	buildTrickplayExtractFfmpegArgs,
+	buildTrickplaySheetLayout,
+	buildTrickplayTileFfmpegArgs,
 	computeTileHeight,
 	manifestMatchesSource,
 	normalizeTileWidth,
 	parseTrickplaySheetName,
+	parseTrickplayTileIndex,
 	TRICKPLAY_COLUMNS,
 	TRICKPLAY_MANIFEST_VERSION,
 	TRICKPLAY_ROWS,
 	trickplayFrameFileName,
-	type TrickplayFfmpegInput,
 	type TrickplayManifest,
 	type TrickplayManifestSheet
 } from './trickplay-layout.js';
@@ -408,41 +411,70 @@ export class TrickplayService {
 
 		const tileWidth = normalizeTileWidth(settings.trickplayWidth);
 		const tileHeight = computeTileHeight(tileWidth, facts.videoWidth, facts.videoHeight);
-		const layout = buildTrickplayLayout(durationSec, settings.trickplayIntervalSec);
-		if (layout.sheets.length === 0) {
-			return { status: 'failed', error: 'No preview tiles fit this duration' };
-		}
-
 		const finalDir = this.dirFor(file.kind, file.fileId);
 		const parentDir = dirname(finalDir);
 		const tmpDir = `${finalDir}.tmp-${randomUUID()}`;
+		const tilesDir = `${tmpDir}.tiles`;
 		try {
 			await mkdir(parentDir, { recursive: true });
 			await mkdir(tmpDir, { recursive: true });
+			await mkdir(tilesDir, { recursive: true });
 
-			const ffmpegInput: TrickplayFfmpegInput = {
-				sourcePath: file.absolutePath,
-				outDir: tmpDir,
-				videoStreamIndex: facts.videoStreamIndex,
-				intervalSec: settings.trickplayIntervalSec,
-				tileWidth,
-				tileHeight,
-				sheetCount: layout.sheets.length
-			};
-			const outcome = await this.runFfmpeg(
-				buildTrickplayFfmpegArgs(ffmpegInput),
+			// Pass 1: one frame per interval into numbered tiles. The container
+			// duration cannot predict how many tiles come out: keyframe-only
+			// decoding ends the fps filter at the last decoded keyframe, which
+			// can stop a tile short of `ceil(duration / interval)`.
+			const extractOutcome = await this.runFfmpeg(
+				buildTrickplayExtractFfmpegArgs({
+					sourcePath: file.absolutePath,
+					tilesDir,
+					videoStreamIndex: facts.videoStreamIndex,
+					intervalSec: settings.trickplayIntervalSec,
+					tileWidth,
+					tileHeight
+				}),
 				this.ffmpegPath()
 			);
-			if (!outcome.ok) {
-				throw new Error(outcome.error || 'ffmpeg trickplay generation failed');
+			if (!extractOutcome.ok) {
+				throw new Error(extractOutcome.error || 'ffmpeg trickplay sampling failed');
 			}
 
-			const entries = await readdir(tmpDir);
-			const actualIndexes = entries
+			const tileIndexes = (await readdir(tilesDir))
+				.map((name) => parseTrickplayTileIndex(name))
+				.filter((index): index is number => index !== null)
+				.sort((a, b) => a - b);
+			if (tileIndexes.length === 0) {
+				throw new Error('ffmpeg produced no preview frames');
+			}
+			const gapAt = tileIndexes.findIndex((index, position) => index !== position);
+			if (gapAt >= 0) {
+				throw new Error(`ffmpeg tile sequence has a gap at position ${gapAt}`);
+			}
+
+			const layout = buildTrickplaySheetLayout(tileIndexes.length);
+
+			// Pass 2: tile the sampled frames into sprite sheets. The tile filter
+			// flushes a partial final sheet at EOF, so the count is exact.
+			const tileOutcome = await this.runFfmpeg(
+				buildTrickplayTileFfmpegArgs({
+					tilesDir,
+					outDir: tmpDir,
+					sheetCount: layout.sheets.length
+				}),
+				this.ffmpegPath()
+			);
+			if (!tileOutcome.ok) {
+				throw new Error(tileOutcome.error || 'ffmpeg trickplay sheet tiling failed');
+			}
+
+			const actualIndexes = (await readdir(tmpDir))
 				.map((name) => parseTrickplaySheetName(name))
 				.filter((index): index is number => index !== null)
 				.sort((a, b) => a - b);
-			if (actualIndexes.length !== layout.sheets.length) {
+			if (
+				actualIndexes.length !== layout.sheets.length ||
+				actualIndexes.some((index, position) => index !== position)
+			) {
 				throw new Error(
 					`ffmpeg wrote ${actualIndexes.length} sprite sheet(s), expected ${layout.sheets.length}`
 				);
@@ -469,6 +501,7 @@ export class TrickplayService {
 				sheets,
 				generatedAt: new Date(this.now()).toISOString()
 			};
+			await rm(tilesDir, { recursive: true, force: true });
 			await writeFile(join(tmpDir, MANIFEST_NAME), JSON.stringify(manifest));
 			await rm(finalDir, { recursive: true, force: true });
 			await rename(tmpDir, finalDir);
@@ -485,7 +518,10 @@ export class TrickplayService {
 			);
 			return { status: 'ready' };
 		} catch (error) {
-			await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+			await Promise.all([
+				rm(tilesDir, { recursive: true, force: true }).catch(() => undefined),
+				rm(tmpDir, { recursive: true, force: true }).catch(() => undefined)
+			]);
 			const message = error instanceof Error ? error.message : String(error);
 			this.failures.set(key, { at: this.now(), error: message });
 			logger.error(

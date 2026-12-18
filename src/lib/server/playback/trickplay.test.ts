@@ -63,14 +63,26 @@ function source(overrides: Partial<TrickplaySourceFile> = {}): TrickplaySourceFi
 	};
 }
 
-function fakeRunner() {
-	return vi.fn(async (args: string[]) => {
-		const output = args[args.length - 1];
-		const outDir = join(output, '..');
-		const sheetCount = Number(args[args.indexOf('-frames:v') + 1]);
-		for (let index = 0; index < sheetCount; index += 1) {
-			writeFileSync(join(outDir, `sprite_${String(index).padStart(3, '0')}.jpg`), `sheet-${index}`);
+/** Emulate either ffmpeg pass of the trickplay pipeline on disk. */
+function writeFakeFfmpegOutput(args: string[], tileCount: number): void {
+	const output = args[args.length - 1];
+	if (output.endsWith('tile_%05d.jpg')) {
+		const tilesDir = join(output, '..');
+		for (let index = 0; index < tileCount; index += 1) {
+			writeFileSync(join(tilesDir, `tile_${String(index).padStart(5, '0')}.jpg`), `tile-${index}`);
 		}
+		return;
+	}
+	const outDir = join(output, '..');
+	const sheetCount = Number(args[args.indexOf('-frames:v') + 1]);
+	for (let index = 0; index < sheetCount; index += 1) {
+		writeFileSync(join(outDir, `sprite_${String(index).padStart(3, '0')}.jpg`), `sheet-${index}`);
+	}
+}
+
+function fakeRunner(tileCount = 101) {
+	return vi.fn(async (args: string[]) => {
+		writeFakeFfmpegOutput(args, tileCount);
 		return { ok: true };
 	});
 }
@@ -94,11 +106,11 @@ afterEach(() => {
 	workRoot = '';
 });
 
-function setup(overrides: Partial<PlaybackSettings> = {}) {
+function setup(overrides: Partial<PlaybackSettings> = {}, tileCount = 101) {
 	workRoot = mkdtempSync(join(PARENT, 'trickplay-'));
 	sourcePath = join(workRoot, 'Film.mkv');
 	writeFileSync(sourcePath, '1234567890');
-	const runner = fakeRunner();
+	const runner = fakeRunner(tileCount);
 	const service = new TrickplayService({
 		root: join(workRoot, 'cache'),
 		settingsProvider: async () => settings(overrides),
@@ -133,10 +145,14 @@ describe('TrickplayService', () => {
 			url: '/api/playback/trickplay/movie/file-1/sprite_000.jpg'
 		});
 		expect(ready.sheets[1]).toMatchObject({ index: 1, firstTile: 100, tileCount: 1 });
-		expect(runner).toHaveBeenCalledTimes(1);
-		const args = runner.mock.calls[0][0];
-		expect(args).toContain('fps=1/10,scale=320:180:flags=bicubic,tile=10x10');
-		expect(args[args.length - 1]).toContain('sprite_%03d.jpg');
+		expect(runner).toHaveBeenCalledTimes(2);
+		const extractArgs = runner.mock.calls[0][0];
+		expect(extractArgs).toContain('fps=1/10,scale=320:180:flags=bicubic');
+		expect(extractArgs).not.toContain('tile=10x10');
+		expect(extractArgs[extractArgs.length - 1]).toContain('tile_%05d.jpg');
+		const tileArgs = runner.mock.calls[1][0];
+		expect(tileArgs).toContain('tile=10x10');
+		expect(tileArgs[tileArgs.length - 1]).toContain('sprite_%03d.jpg');
 
 		const sheet = await service.readSheet('movie', 'file-1', 'sprite_000.jpg');
 		expect(sheet?.toString()).toBe('sheet-0');
@@ -149,18 +165,18 @@ describe('TrickplayService', () => {
 		const { service, runner } = setup();
 		const file = source();
 		expect((await service.generate(file)).status).toBe('ready');
-		expect(runner).toHaveBeenCalledTimes(1);
+		expect(runner).toHaveBeenCalledTimes(2);
 		expect((await service.generate(file)).status).toBe('skipped');
-		expect(runner).toHaveBeenCalledTimes(1);
+		expect(runner).toHaveBeenCalledTimes(2);
 
 		expect((await service.generate(file, { force: true })).status).toBe('ready');
-		expect(runner).toHaveBeenCalledTimes(2);
+		expect(runner).toHaveBeenCalledTimes(4);
 
 		appendFileSync(sourcePath, 'changed-size');
 		const pending = await service.getTrickplay(file);
 		expect(pending.state).toBe('pending');
 		await waitForReady(service, file);
-		expect(runner).toHaveBeenCalledTimes(3);
+		expect(runner).toHaveBeenCalledTimes(6);
 	});
 
 	it('returns disabled without spawning ffmpeg when previews are turned off', async () => {
@@ -177,19 +193,15 @@ describe('TrickplayService', () => {
 		sourcePath = join(workRoot, 'Film.mkv');
 		writeFileSync(sourcePath, '1234567890');
 		let clock = 1_000;
-		const runner = vi
-			.fn()
-			.mockResolvedValueOnce({ ok: false, error: 'ffmpeg exploded' })
-			.mockImplementationOnce(async (args: string[]) => {
-				const outDir = join(args[args.length - 1], '..');
-				for (let index = 0; index < 2; index += 1) {
-					writeFileSync(
-						join(outDir, `sprite_${String(index).padStart(3, '0')}.jpg`),
-						`sheet-${index}`
-					);
-				}
-				return { ok: true };
-			});
+		let failExtraction = true;
+		const runner = vi.fn(async (args: string[]) => {
+			if (failExtraction) {
+				failExtraction = false;
+				return { ok: false, error: 'ffmpeg exploded' };
+			}
+			writeFakeFfmpegOutput(args, 2);
+			return { ok: true };
+		});
 		const service = new TrickplayService({
 			root: join(workRoot, 'cache'),
 			settingsProvider: async () => settings(),
@@ -207,7 +219,46 @@ describe('TrickplayService', () => {
 		clock += 61_000;
 		expect((await service.getTrickplay(file)).state).toBe('pending');
 		await waitForReady(service, file);
+		expect(runner).toHaveBeenCalledTimes(3);
+	});
+
+	it('uses the sampled tile count when sampling stops a tile short of the container duration', async () => {
+		const { service, runner } = setup({}, 700);
+		const file = source({
+			mediaInfo: {
+				runtime: 7005.991,
+				width: 1920,
+				height: 1080,
+				streams: {
+					container: 'mkv',
+					durationSec: 7005.991,
+					video: { index: 0, codec: 'av1', width: 1920, height: 1080 },
+					audio: [],
+					subtitle: []
+				}
+			}
+		});
+		// Container duration implies 701 tiles, but keyframe sampling produced 700.
+		expect((await service.generate(file)).status).toBe('ready');
 		expect(runner).toHaveBeenCalledTimes(2);
+		const manifest = JSON.parse(
+			readFileSync(join(workRoot, 'cache', 'movie', 'file-1', 'index.json'), 'utf8')
+		) as TrickplayManifest;
+		expect(manifest.tileCount).toBe(700);
+		expect(manifest.sheets).toHaveLength(7);
+		expect(manifest.sheets[6]).toMatchObject({ index: 6, firstTile: 600, tileCount: 100 });
+		const info = await service.getTrickplay(file);
+		expect(info.state).toBe('ready');
+		expect(info.tileCount).toBe(700);
+	});
+
+	it('fails cleanly when ffmpeg produces no frames', async () => {
+		const { service } = setup({}, 0);
+		expect(await service.generate(source())).toMatchObject({
+			status: 'failed',
+			error: 'ffmpeg produced no preview frames'
+		});
+		expect((await service.getTrickplay(source())).state).toBe('unavailable');
 	});
 
 	it('probes legacy rows for duration/dimensions and refuses unknown durations', async () => {
@@ -221,7 +272,7 @@ describe('TrickplayService', () => {
 			],
 			format: { format_name: 'matroska,webm', duration: '30' }
 		}));
-		const runner = fakeRunner();
+		const runner = fakeRunner(3);
 		const service = new TrickplayService({
 			root: join(workRoot, 'cache'),
 			settingsProvider: async () => settings(),
@@ -237,7 +288,8 @@ describe('TrickplayService', () => {
 		const args = runner.mock.calls[0][0];
 		expect(args).toContain('-map');
 		expect(args).toContain('0:2');
-		expect(args).toContain('fps=1/10,scale=320:134:flags=bicubic,tile=10x10');
+		expect(args).toContain('fps=1/10,scale=320:134:flags=bicubic');
+		expect(args[args.length - 1]).toContain('tile_%05d.jpg');
 
 		const unknown = new TrickplayService({
 			root: join(workRoot, 'cache2'),

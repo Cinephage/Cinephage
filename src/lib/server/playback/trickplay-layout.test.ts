@@ -2,12 +2,15 @@ import { describe, it, expect } from 'vitest';
 import {
 	buildBaseTrickplayInfo,
 	buildReadyTrickplayInfo,
-	buildTrickplayFfmpegArgs,
+	buildTrickplayExtractFfmpegArgs,
 	buildTrickplayLayout,
+	buildTrickplaySheetLayout,
+	buildTrickplayTileFfmpegArgs,
 	computeTileHeight,
 	manifestMatchesSource,
 	normalizeTileWidth,
 	parseTrickplaySheetName,
+	parseTrickplayTileIndex,
 	trickplayFrameFileName,
 	type TrickplayManifest
 } from './trickplay-layout.js';
@@ -44,17 +47,40 @@ describe('trickplay-layout', () => {
 		expect(buildTrickplayLayout(25, 10).tileCount).toBe(3);
 	});
 
-	it('builds the ffmpeg sampling + tiling command', () => {
-		const args = buildTrickplayFfmpegArgs({
+	it('lays out sheets from the exact sampled tile count', () => {
+		expect(buildTrickplaySheetLayout(700)).toEqual({
+			columns: 10,
+			rows: 10,
+			tileCount: 700,
+			sheets: Array.from({ length: 7 }, (_, index) => ({
+				index,
+				firstTile: index * 100,
+				tileCount: 100
+			}))
+		});
+		expect(buildTrickplaySheetLayout(668).sheets.at(-1)).toEqual({
+			index: 6,
+			firstTile: 600,
+			tileCount: 68
+		});
+		expect(buildTrickplaySheetLayout(0)).toEqual({
+			columns: 10,
+			rows: 10,
+			tileCount: 0,
+			sheets: []
+		});
+	});
+
+	it('builds the ffmpeg sampling and tiling commands', () => {
+		const extract = buildTrickplayExtractFfmpegArgs({
 			sourcePath: '/movies/Film.mkv',
-			outDir: '/cache/trickplay/movie/m1',
+			tilesDir: '/cache/tiles',
 			videoStreamIndex: 2,
 			intervalSec: 10,
 			tileWidth: 320,
-			tileHeight: 180,
-			sheetCount: 8
+			tileHeight: 180
 		});
-		expect(args).toEqual([
+		expect(extract).toEqual([
 			'-nostdin',
 			'-hide_banner',
 			'-loglevel',
@@ -70,11 +96,37 @@ describe('trickplay-layout', () => {
 			'-sn',
 			'-dn',
 			'-vf',
-			'fps=1/10,scale=320:180:flags=bicubic,tile=10x10',
+			'fps=1/10,scale=320:180:flags=bicubic',
+			'-q:v',
+			'2',
+			'-start_number',
+			'0',
+			'/cache/tiles/tile_%05d.jpg'
+		]);
+
+		const tile = buildTrickplayTileFfmpegArgs({
+			tilesDir: '/cache/tiles',
+			outDir: '/cache/trickplay/movie/m1',
+			sheetCount: 7
+		});
+		expect(tile).toEqual([
+			'-nostdin',
+			'-hide_banner',
+			'-loglevel',
+			'error',
+			'-y',
+			'-framerate',
+			'1',
+			'-start_number',
+			'0',
+			'-i',
+			'/cache/tiles/tile_%05d.jpg',
+			'-vf',
+			'tile=10x10',
 			'-q:v',
 			'5',
 			'-frames:v',
-			'8',
+			'7',
 			'-start_number',
 			'0',
 			'/cache/trickplay/movie/m1/sprite_%03d.jpg'
@@ -86,6 +138,9 @@ describe('trickplay-layout', () => {
 		expect(parseTrickplaySheetName(trickplayFrameFileName(12))).toBe(12);
 		expect(parseTrickplaySheetName('../sprite_000.jpg')).toBeNull();
 		expect(parseTrickplaySheetName('sprite_1000.jpg')).toBeNull();
+		expect(parseTrickplayTileIndex('tile_00042.jpg')).toBe(42);
+		expect(parseTrickplayTileIndex('sprite_00042.jpg')).toBeNull();
+		expect(parseTrickplayTileIndex('../tile_00042.jpg')).toBeNull();
 	});
 
 	it('matches a manifest only when source, layout settings and version agree', () => {
