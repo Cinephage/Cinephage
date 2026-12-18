@@ -5113,6 +5113,7 @@
 	"task_createModal_title": "Crear tarea personalizada",
 	"task_desc_cutoffUnmet": "Buscar lanzamientos de contenido por debajo del límite del perfil de calidad",
 	"task_desc_dbBackup": "Crear una copia de seguridad diaria de la base de datos SQLite en la carpeta backups/scheduled",
+	"task_desc_generateTrickplay": "Crea hojas de sprites para las vistas previas de la barra de progreso de cada película y episodio local que no tenga vistas previas o las tenga desactualizadas. Se puede volver a ejecutar sin riesgo; los archivos actualizados se omiten.",
 	"task_desc_historyCleanup": "Purgar automáticamente entradas de historial antiguas según el período de retención configurado",
 	"task_desc_libraryReconcile": "Reconciliar las asignaciones de biblioteca <-> carpeta raíz y corregir desviaciones por cambios externos",
 	"task_desc_libraryScan": "Escanear carpetas raíz en busca de archivos de medios. Ejecuta esto después de añadir carpetas o si falta contenido.",
@@ -5150,6 +5151,7 @@
 	"task_history_loadingActivity": "Cargando actividad...",
 	"task_name_cutoffUnmet": "Búsqueda de corte no cumplido",
 	"task_name_dbBackup": "Copia de seguridad de la base de datos",
+	"task_name_generateTrickplay": "Generar vistas previas de trickplay",
 	"task_name_historyCleanup": "Limpieza de historial",
 	"task_name_libraryReconcile": "Reconciliación de biblioteca",
 	"task_name_libraryScan": "Escaneo de biblioteca",
@@ -6311,5 +6313,5 @@
 	"settings_playback_trickplayWidth": "Ancho de miniatura (px)",
 	"settings_playback_trickplayWidthHint": "Ancho de cada miniatura (160-640); la altura sigue la relación de aspecto del video.",
 	"settings_playback_trickplayResolvedDir": "Caché de vistas previas: {path}",
-	"settings_playback_trickplayTaskHint": "Las vistas previas se generan en la primera solicitud o para toda la biblioteca desde Ajustes → Tareas → Reproductor multimedia → Generate Trickplay Previews."
+	"settings_playback_trickplayTaskHint": "Las vistas previas se generan en la primera solicitud; el repaso de toda la biblioteca se ejecuta según su propio programa (o con Ejecutar ahora) en Ajustes → Tareas → Reproductor multimedia → Generate Trickplay Previews."
 }

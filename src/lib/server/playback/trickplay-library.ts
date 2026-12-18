@@ -1,5 +1,5 @@
 /**
- * Library-wide trickplay backfill for the maintenance task. Resumable by
+ * Library-wide trickplay backfill for the scheduled task. Resumable by
  * design: `TrickplayService.generate` skips a file whose manifest already
  * matches the current source and settings, so a rerun only builds what is
  * missing or stale.
@@ -24,7 +24,13 @@ export interface TrickplayLibraryResult {
 }
 
 export async function generateLibraryTrickplay(
-	options: { force?: boolean; limit?: number; service?: TrickplayService } = {}
+	options: {
+		force?: boolean;
+		limit?: number;
+		service?: TrickplayService;
+		/** Called before each file so a scheduled run can honour cancellation. */
+		checkCancelled?: () => void;
+	} = {}
 ): Promise<TrickplayLibraryResult> {
 	const service = options.service ?? getTrickplayService();
 	const result: TrickplayLibraryResult = {
@@ -59,6 +65,7 @@ export async function generateLibraryTrickplay(
 	const limited = options.limit && options.limit > 0 ? targets.slice(0, options.limit) : targets;
 
 	for (const target of limited) {
+		options.checkCancelled?.();
 		result.total += 1;
 		const file = await resolveLocalLibraryFile(target.kind, target.fileId);
 		if (!file || isStreamShortcut(file)) {

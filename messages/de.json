@@ -5113,6 +5113,7 @@
 	"task_createModal_title": "Benutzerdefinierte Aufgabe erstellen",
 	"task_desc_cutoffUnmet": "Suche nach Releases für Inhalte unterhalb des Qualitätsprofil-Cutoffs",
 	"task_desc_dbBackup": "Erstellt täglich ein Backup der SQLite-Datenbank im Ordner backups/scheduled",
+	"task_desc_generateTrickplay": "Erstellt Sprite-Sheets für Bildlauf-Vorschauen für alle lokalen Film- und Episodendateien, denen Vorschauen fehlen oder die veraltet sind. Gefahrlos erneut ausführbar; aktuelle Dateien werden übersprungen.",
 	"task_desc_historyCleanup": "Lösche automatisch alte Verlaufseinträge basierend auf der Aufbewahrungsfrist-Einstellung",
 	"task_desc_libraryReconcile": "Gleicht Bibliotheks- <-> Stammordner-Zuordnungen ab und behebt Abweichungen durch externe Änderungen",
 	"task_desc_libraryScan": "Scanne Stammordner nach Mediendateien. Führen Sie dies nach dem Hinzufügen von Ordnern oder wenn Medien fehlen aus.",
@@ -5150,6 +5151,7 @@
 	"task_history_loadingActivity": "Aktivität wird geladen...",
 	"task_name_cutoffUnmet": "Cutoff-nicht-erfüllt-Suche",
 	"task_name_dbBackup": "Datenbank-Backup",
+	"task_name_generateTrickplay": "Trickplay-Vorschauen erzeugen",
 	"task_name_historyCleanup": "Verlaufsbereinigung",
 	"task_name_libraryReconcile": "Bibliotheksabgleich",
 	"task_name_libraryScan": "Bibliotheksscan",
@@ -6311,5 +6313,5 @@
 	"settings_playback_trickplayWidth": "Vorschaubreite (px)",
 	"settings_playback_trickplayWidthHint": "Breite jedes Vorschaubilds (160-640); die Höhe folgt dem Seitenverhältnis des Videos.",
 	"settings_playback_trickplayResolvedDir": "Vorschau-Cache: {path}",
-	"settings_playback_trickplayTaskHint": "Vorschauen werden beim ersten Abruf erzeugt oder für die gesamte Bibliothek unter Einstellungen → Aufgaben → Mediaplayer → Generate Trickplay Previews."
+	"settings_playback_trickplayTaskHint": "Vorschauen werden beim ersten Abruf erzeugt; der bibliotheksweite Durchlauf läuft nach eigenem Zeitplan (oder über Jetzt ausführen) unter Einstellungen → Aufgaben → Mediaplayer → Generate Trickplay Previews."
 }

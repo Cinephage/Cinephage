@@ -46,6 +46,7 @@ const DEFAULT_INTERVALS = {
 	libraryReconcile: 6, // Every 6 hours
 	requestSweep: 1, // Hourly (request TTL expiry + availability re-check)
 	musicStreamMatch: 24, // Daily (match streamed tracks to an upload)
+	trickplayGenerate: 24, // Daily (build missing/stale scrub previews)
 	dbBackup: 24, // Daily
 	metadataRefresh: 24 // Daily
 } as const;
@@ -152,6 +153,7 @@ export interface MonitoringStatus {
 		'metadata-refresh': TaskStatus;
 		'request-sweep': TaskStatus;
 		'music-stream-match': TaskStatus;
+		'generate-trickplay': TaskStatus;
 	};
 }
 
@@ -236,7 +238,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'library-reconcile',
 			'metadata-refresh',
 			'request-sweep',
-			'music-stream-match'
+			'music-stream-match',
+			'generate-trickplay'
 		];
 		for (const taskType of taskTypes) {
 			// First try to load from task_settings (new system)
@@ -600,6 +603,9 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		const metadataRefreshInterval =
 			(await taskSettingsService.getTaskInterval('metadata-refresh')) ??
 			DEFAULT_INTERVALS.metadataRefresh;
+		const trickplayGenerateInterval =
+			(await taskSettingsService.getTaskInterval('generate-trickplay')) ??
+			DEFAULT_INTERVALS.trickplayGenerate;
 
 		this.taskIntervals.set('missing', Math.max(missingInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('upgrade', Math.max(upgradeInterval, MIN_INTERVAL_HOURS));
@@ -632,6 +638,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		this.taskIntervals.set(
 			'metadata-refresh',
 			Math.max(metadataRefreshInterval, MIN_INTERVAL_HOURS)
+		);
+		this.taskIntervals.set(
+			'generate-trickplay',
+			Math.max(trickplayGenerateInterval, MIN_INTERVAL_HOURS)
 		);
 
 		// Log scheduled intervals
@@ -769,6 +779,16 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		await this.shutdown();
 		this.isInitialized = false;
 		await this.initialize();
+	}
+
+	/**
+	 * Keep the live poll schedule in step when a task's interval is edited in
+	 * the UI. Without this the in-memory interval map keeps the value cached
+	 * at startup and the task would keep its old cadence until the next restart.
+	 */
+	syncTaskInterval(taskType: string, intervalHours: number): void {
+		if (!this.taskIntervals.has(taskType)) return;
+		this.taskIntervals.set(taskType, Math.max(intervalHours, MIN_INTERVAL_HOURS));
 	}
 
 	/**
@@ -956,6 +976,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				const { executeMusicStreamMatchTask } = await import('./tasks/MusicStreamMatchTask.js');
 				return await executeMusicStreamMatchTask(ctx);
 			}
+			case 'generate-trickplay': {
+				const { executeTrickplayGenerateTask } = await import('./tasks/TrickplayTask.js');
+				return await executeTrickplayGenerateTask(ctx);
+			}
 			case 'original-language-backfill': {
 				const { executeOriginalLanguageBackfillTask } =
 					await import('./tasks/OriginalLanguageBackfillTask.js');
@@ -1033,6 +1057,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 
 	async runMusicStreamMatch(): Promise<TaskResult> {
 		return await this.executeTaskManually('music-stream-match');
+	}
+
+	async runTrickplayGenerate(): Promise<TaskResult> {
+		return await this.executeTaskManually('generate-trickplay');
 	}
 
 	async runOriginalLanguageBackfill(): Promise<TaskResult> {
@@ -1224,6 +1252,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				'music-stream-match': await getTaskStatus(
 					'music-stream-match',
 					DEFAULT_INTERVALS.musicStreamMatch
+				),
+				'generate-trickplay': await getTaskStatus(
+					'generate-trickplay',
+					DEFAULT_INTERVALS.trickplayGenerate
 				)
 			}
 		};

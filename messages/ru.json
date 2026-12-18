@@ -5113,6 +5113,7 @@
 	"task_createModal_title": "Создать пользовательскую задачу",
 	"task_desc_cutoffUnmet": "Искать релизы для контента ниже порога качества профиля",
 	"task_desc_dbBackup": "Создавать ежедневную резервную копию базы данных SQLite в папку backups/scheduled",
+	"task_desc_generateTrickplay": "Создаёт наборы спрайтов для превью перемотки для каждого локального фильма и эпизода, у которого превью отсутствуют или устарели. Безопасно запускать повторно; актуальные файлы пропускаются.",
 	"task_desc_historyCleanup": "Автоматически удалять старые записи истории на основе настройки периода хранения",
 	"task_desc_libraryReconcile": "Сверять привязки библиотеки к корневым папкам и устранять расхождения из-за внешних изменений",
 	"task_desc_libraryScan": "Сканировать корневые папки в поисках медиафайлов. Запускайте после добавления папок или если медиа отсутствует.",
@@ -5150,6 +5151,7 @@
 	"task_history_loadingActivity": "Загрузка активности...",
 	"task_name_cutoffUnmet": "Поиск ниже порога качества",
 	"task_name_dbBackup": "Резервное копирование базы данных",
+	"task_name_generateTrickplay": "Создание превью Trickplay",
 	"task_name_historyCleanup": "Очистка истории",
 	"task_name_libraryReconcile": "Сверка библиотеки",
 	"task_name_libraryScan": "Сканирование библиотеки",
@@ -6311,5 +6313,5 @@
 	"settings_playback_trickplayWidth": "Ширина миниатюры (пкс)",
 	"settings_playback_trickplayWidthHint": "Ширина каждой миниатюры (160-640); высота следует соотношению сторон видео.",
 	"settings_playback_trickplayResolvedDir": "Кеш превью: {path}",
-	"settings_playback_trickplayTaskHint": "Превью создаются при первом запросе или для всей библиотеки в Настройки → Задачи → Медиаплеер → Generate Trickplay Previews."
+	"settings_playback_trickplayTaskHint": "Превью создаются при первом запросе; общий проход по библиотеке выполняется по своему расписанию (или через Запустить сейчас) в Настройки → Задачи → Медиаплеер → Generate Trickplay Previews."
 }

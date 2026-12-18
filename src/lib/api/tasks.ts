@@ -14,6 +14,7 @@ export interface TasksResponse {
 		defaultIntervalHours?: number;
 		minIntervalHours?: number;
 		intervalEditable?: boolean;
+		scheduled: boolean;
 		lastRunTime: string | null;
 		nextRunTime: string | null;
 		intervalHours: number | null;

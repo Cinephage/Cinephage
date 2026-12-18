@@ -1,9 +1,9 @@
 /**
  * Unified Task Registry
  *
- * Central registry for ALL tasks in Cinephage - scheduled (monitoring) tasks
- * and manual tasks grouped into sections (maintenance, media player). Provides
- * a single source of truth for task metadata.
+ * Central registry for ALL tasks in Cinephage - scheduled tasks (interval
+ * scheduled, grouped into sections) and manual tasks (maintenance, media
+ * player). Provides a single source of truth for task metadata.
  */
 
 /** Task sections the registry can place a definition in. */
@@ -19,7 +19,10 @@ export interface UnifiedTaskDefinition {
 	category: TaskCategory;
 	/** API endpoint to POST to run this task */
 	runEndpoint: string;
-	/** For scheduled tasks: key in monitoringSettings for interval */
+	/**
+	 * Marks the task as scheduled (auto-run on an interval). The key names its
+	 * entry in the legacy monitoringSettings interval map.
+	 */
 	intervalKey?: string;
 	/** For scheduled tasks: default interval in hours */
 	defaultIntervalHours?: number;
@@ -35,6 +38,8 @@ export interface UnifiedTaskDefinition {
  * Unified task with runtime status
  */
 export interface UnifiedTask extends UnifiedTaskDefinition {
+	/** True when the task is interval-scheduled (see isScheduledTaskDefinition). */
+	scheduled: boolean;
 	lastRunTime: string | null;
 	nextRunTime: string | null;
 	intervalHours: number | null;
@@ -287,7 +292,7 @@ const MAINTENANCE_TASKS: UnifiedTaskDefinition[] = [
 ];
 
 /**
- * Media player tasks (manual): library work that feeds the player surface.
+ * Media player tasks (scheduled): library work that feeds the player surface.
  */
 const PLAYER_TASKS: UnifiedTaskDefinition[] = [
 	{
@@ -296,7 +301,11 @@ const PLAYER_TASKS: UnifiedTaskDefinition[] = [
 		description:
 			'Build scrub-preview sprite sheets for every local library movie and episode file that is missing or has stale previews. Safe to re-run; up-to-date files are skipped.',
 		category: 'player',
-		runEndpoint: '/api/playback/trickplay/generate'
+		runEndpoint: '/api/monitoring/search/generate-trickplay',
+		intervalKey: 'trickplay_generate_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
 	}
 ];
 
@@ -324,10 +333,21 @@ export function getUnifiedTasksByCategory(category: TaskCategory): UnifiedTaskDe
 }
 
 /**
+ * True when the definition is scheduled (interval based) rather than manual.
+ * Section (`category`) and schedule are independent: a scheduled task can live
+ * in any section (for example the Media Player section).
+ */
+export function isScheduledTaskDefinition(
+	task: Pick<UnifiedTaskDefinition, 'intervalKey'>
+): boolean {
+	return task.intervalKey !== undefined;
+}
+
+/**
  * Get all scheduled tasks (convenience function)
  */
 export function getScheduledTasks(): UnifiedTaskDefinition[] {
-	return SCHEDULED_TASKS;
+	return UNIFIED_TASK_DEFINITIONS.filter(isScheduledTaskDefinition);
 }
 
 /**
@@ -348,7 +368,8 @@ export function getPlayerTasks(): UnifiedTaskDefinition[] {
  * Check if a task is a scheduled task
  */
 export function isScheduledTask(taskId: string): boolean {
-	return SCHEDULED_TASKS.some((t) => t.id === taskId);
+	const task = getUnifiedTaskById(taskId);
+	return task !== undefined && isScheduledTaskDefinition(task);
 }
 
 /**

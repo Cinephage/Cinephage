@@ -5279,6 +5279,7 @@
 	"task_createModal_title": "Create Custom Task",
 	"task_desc_cutoffUnmet": "Search for releases for content below the quality profile cutoff",
 	"task_desc_dbBackup": "Create a daily backup of the SQLite database to the backups/scheduled folder",
+	"task_desc_generateTrickplay": "Build scrub-preview sprite sheets for every local library movie and episode file that is missing or has stale previews. Safe to re-run; up-to-date files are skipped.",
 	"task_desc_historyCleanup": "Automatically purge old history entries based on the retention period setting",
 	"task_desc_libraryReconcile": "Reconcile library <-> root folder assignments and heal drift from external changes",
 	"task_desc_libraryScan": "Scan root folders for media files. Run this after adding folders or if media is missing.",
@@ -5316,6 +5317,7 @@
 	"task_history_loadingActivity": "Loading activity...",
 	"task_name_cutoffUnmet": "Cutoff Unmet Search",
 	"task_name_dbBackup": "Database Backup",
+	"task_name_generateTrickplay": "Generate Trickplay Previews",
 	"task_name_historyCleanup": "History Cleanup",
 	"task_name_libraryReconcile": "Library Reconciliation",
 	"task_name_libraryScan": "Library Scan",
@@ -6326,5 +6328,5 @@
 	"settings_playback_trickplayWidth": "Thumbnail width (px)",
 	"settings_playback_trickplayWidthHint": "Width of each thumbnail (160-640); height follows the video's aspect ratio.",
 	"settings_playback_trickplayResolvedDir": "Preview cache: {path}",
-	"settings_playback_trickplayTaskHint": "Previews build on first request, or for the whole library from Settings → Tasks → Media Player → Generate Trickplay Previews."
+	"settings_playback_trickplayTaskHint": "Previews build on first request; the library-wide pass runs on its own schedule (or Run Now) under Settings → Tasks → Media Player → Generate Trickplay Previews."
 }

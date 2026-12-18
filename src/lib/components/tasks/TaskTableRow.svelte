@@ -122,7 +122,7 @@
 		</div>
 	</td>
 
-	{#if task.category === 'scheduled'}
+	{#if task.scheduled}
 		<!-- Interval -->
 		<td>
 			<TaskIntervalCell {task} />

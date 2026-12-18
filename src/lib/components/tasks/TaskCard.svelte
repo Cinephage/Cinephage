@@ -109,7 +109,7 @@
 	</div>
 
 	<div class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-		{#if task.category === 'scheduled'}
+		{#if task.scheduled}
 			<div class="text-base-content/60">{m.task_card_interval()}</div>
 			<div class="justify-self-end">
 				<TaskIntervalCell {task} />

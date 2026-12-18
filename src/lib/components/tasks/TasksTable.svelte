@@ -45,7 +45,7 @@
 			tasks: tasks.filter((t) => t.category === 'player'),
 			icon: Clapperboard,
 			accent: 'text-accent',
-			scheduledColumns: false
+			scheduledColumns: true
 		},
 		{
 			key: 'maintenance',

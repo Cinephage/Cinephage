@@ -144,9 +144,28 @@ describe('MonitoringScheduler.getStatus', () => {
 		// even though the task is actually running on schedule.
 		expect(status.tasks['library-reconcile']).toBeDefined();
 		expect(status.tasks['metadata-refresh']).toBeDefined();
+		expect(status.tasks['generate-trickplay']).toBeDefined();
 		for (const [taskType, taskStatus] of Object.entries(status.tasks)) {
 			expect(taskStatus, `status.tasks['${taskType}'] should be defined`).toBeDefined();
 			expect(typeof taskStatus.intervalHours).toBe('number');
 		}
+	});
+});
+
+describe('MonitoringScheduler.syncTaskInterval', () => {
+	it('updates the live interval map for scheduled tasks and clamps to the floor', () => {
+		const scheduler = getMonitoringScheduler();
+		const intervals = (scheduler as unknown as { taskIntervals: Map<string, number> })
+			.taskIntervals;
+		intervals.set('generate-trickplay', 24);
+
+		scheduler.syncTaskInterval('generate-trickplay', 6);
+		expect(intervals.get('generate-trickplay')).toBe(6);
+
+		scheduler.syncTaskInterval('generate-trickplay', 0.1);
+		expect(intervals.get('generate-trickplay')).toBe(0.25);
+
+		scheduler.syncTaskInterval('not-a-task', 5);
+		expect(intervals.has('not-a-task')).toBe(false);
 	});
 });
