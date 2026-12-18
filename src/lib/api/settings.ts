@@ -1429,6 +1429,7 @@ export async function getMediaPermissionRepairStatus() {
 export interface PlaybackSettingsResponse extends PlaybackSettings {
 	success: boolean;
 	resolvedTempDir: string;
+	resolvedTrickplayDir: string;
 }
 
 export async function getPlaybackSettings(): Promise<PlaybackSettingsResponse> {

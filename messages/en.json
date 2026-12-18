@@ -6315,5 +6315,15 @@
 	"settings_playback_adaptiveBitrateAuto": "Auto (with NVENC transcodes)",
 	"settings_playback_adaptiveBitrateOn": "Always on",
 	"settings_playback_adaptiveBitrateOff": "Off",
-	"settings_playback_adaptiveBitrateHint": "Transcodes above 720p also emit a 720p rendition behind a master playlist; auto enables it when NVENC is used, on also allows CPU-only ladders."
+	"settings_playback_adaptiveBitrateHint": "Transcodes above 720p also emit a 720p rendition behind a master playlist; auto enables it when NVENC is used, on also allows CPU-only ladders.",
+	"settings_playback_trickplaySection": "Scrub previews",
+	"settings_playback_trickplayHint": "Seek-bar thumbnails and chapter markers for the player. Preview sprite sheets are cached on disk under the data directory.",
+	"settings_playback_trickplayEnabled": "Enable scrub previews",
+	"settings_playback_trickplayEnabledHint": "Generate and serve preview thumbnails for local library files. Existing playback keeps working when this is off.",
+	"settings_playback_trickplayIntervalSec": "Preview interval (seconds)",
+	"settings_playback_trickplayIntervalSecHint": "Seconds between thumbnails (2-60). Shorter intervals give finer scrubbing at a larger cache size.",
+	"settings_playback_trickplayWidth": "Thumbnail width (px)",
+	"settings_playback_trickplayWidthHint": "Width of each thumbnail (160-640); height follows the video's aspect ratio.",
+	"settings_playback_trickplayResolvedDir": "Preview cache: {path}",
+	"settings_playback_trickplayTaskHint": "Previews build on first request, or for the whole library from Settings → Tasks → Generate Trickplay Previews."
 }

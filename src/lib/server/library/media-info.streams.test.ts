@@ -61,6 +61,25 @@ const probeOutput = {
 			tags: { language: 'eng' }
 		}
 	],
+	chapters: [
+		{
+			id: 1,
+			time_base: '1/1000000000',
+			start: 0,
+			start_time: '0.000000',
+			end: 3600000000000,
+			end_time: '3600.000000',
+			tags: { title: 'Opening' }
+		},
+		{
+			id: 2,
+			time_base: '1/1000000000',
+			start: 3600000000000,
+			start_time: '3600.000000',
+			end: 5400000000000,
+			end_time: '5400.000000'
+		}
+	],
 	format: {
 		filename: '/movies/Film.mkv',
 		nb_streams: 4,
@@ -96,6 +115,10 @@ describe('MediaInfoService stream inventory persistence', () => {
 		expect(info?.audioChannels).toBe(6);
 		expect(info?.audioLanguages).toEqual(['eng', 'jpn']);
 		expect(info?.subtitleLanguages).toEqual(['eng']);
+		expect(info?.chapters).toEqual([
+			{ index: 0, title: 'Opening', startSec: 0, endSec: 3600 },
+			{ index: 1, title: null, startSec: 3600, endSec: 5400 }
+		]);
 
 		// New additive per-track inventory.
 		expect(info?.streams?.container).toBe('mkv');

@@ -104,6 +104,9 @@
 				transcodeAcceleration: settings.transcodeAcceleration,
 				transcodeGpuIndex: settings.transcodeGpuIndex,
 				adaptiveBitrate: settings.adaptiveBitrate,
+				trickplayEnabled: settings.trickplayEnabled,
+				trickplayIntervalSec: settings.trickplayIntervalSec,
+				trickplayWidth: settings.trickplayWidth,
 				maxBitrateMbps: settings.maxBitrateMbps,
 				tempDir: settings.tempDir
 			});
@@ -367,6 +370,79 @@
 						</p>
 					{/if}
 				</div>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection
+			title={m.settings_playback_trickplaySection()}
+			description={m.settings_playback_trickplayHint()}
+		>
+			<div class="space-y-4">
+				<ToggleSetting
+					checked={settings.trickplayEnabled}
+					label={m.settings_playback_trickplayEnabled()}
+					description={m.settings_playback_trickplayEnabledHint()}
+					onchange={() => {
+						settings!.trickplayEnabled = !settings!.trickplayEnabled;
+					}}
+				/>
+
+				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+					<div class="form-control min-w-0">
+						<label
+							class="label flex-wrap items-start gap-2 whitespace-normal"
+							for="playbackTrickplayInterval"
+						>
+							<span class="label-text">{m.settings_playback_trickplayIntervalSec()}</span>
+						</label>
+						<input
+							id="playbackTrickplayInterval"
+							type="number"
+							min="2"
+							max="60"
+							step="1"
+							bind:value={settings.trickplayIntervalSec}
+							disabled={!settings.trickplayEnabled}
+							class="input-bordered input w-full min-w-0 input-sm"
+						/>
+						<div class="label whitespace-normal">
+							<span class="label-text-alt wrap-break-word text-base-content/50">
+								{m.settings_playback_trickplayIntervalSecHint()}
+							</span>
+						</div>
+					</div>
+
+					<div class="form-control min-w-0">
+						<label
+							class="label flex-wrap items-start gap-2 whitespace-normal"
+							for="playbackTrickplayWidth"
+						>
+							<span class="label-text">{m.settings_playback_trickplayWidth()}</span>
+						</label>
+						<input
+							id="playbackTrickplayWidth"
+							type="number"
+							min="160"
+							max="640"
+							step="2"
+							bind:value={settings.trickplayWidth}
+							disabled={!settings.trickplayEnabled}
+							class="input-bordered input w-full min-w-0 input-sm"
+						/>
+						<div class="label whitespace-normal">
+							<span class="label-text-alt wrap-break-word text-base-content/50">
+								{m.settings_playback_trickplayWidthHint()}
+							</span>
+						</div>
+					</div>
+				</div>
+
+				{#if settings.resolvedTrickplayDir}
+					<p class="text-xs break-all text-base-content/60">
+						{m.settings_playback_trickplayResolvedDir({ path: settings.resolvedTrickplayDir })}
+					</p>
+				{/if}
+				<p class="text-xs text-base-content/60">{m.settings_playback_trickplayTaskHint()}</p>
 			</div>
 		</SettingsSection>
 

@@ -5,7 +5,7 @@
  * audioTrackIndex?, subtitleTrackIndex? (null = no subtitles), preferredAudioLanguage?,
  * maxBitrate? }`. The caller sends a Jellyfin-shaped device profile or names a
  * built-in one; the server answers direct | remux | transcode with the reason
- * list, the selected tracks and a playback URL:
+ * list, the selected tracks, container chapters and a playback URL:
  *  - direct: the existing Range route, played straight from disk;
  *  - remux / transcode: an fMP4 HLS playlist of a freshly started session job
  *    (`/api/playback/session/<id>/main.m3u8`), seek by starting a new session
@@ -22,6 +22,7 @@ import {
 	resolveLocalLibraryFile
 } from '#lib/server/library/local-file-resolver.js';
 import { inventoryFromMediaInfo } from '#lib/server/library/stream-inventory.js';
+import { resolveMediaChapters } from '#lib/server/library/chapters.js';
 import { deviceProfileSchema, getBuiltInProfile } from '#lib/server/playback/device-profile.js';
 import { decidePlayback } from '#lib/server/playback/decision.js';
 import { findKeyframeAtOrBefore, REMUX_SEEK_CUSHION_SEC } from '#lib/server/playback/keyframes.js';
@@ -181,6 +182,9 @@ export const POST: RequestHandler = async (event) => {
 			}
 		}
 
+		// Container chapters ride along with the negotiation so the player can
+		// draw markers immediately; legacy rows are probed once and cached.
+		const chapters = await resolveMediaChapters(file.absolutePath, file.size, file.mediaInfo);
 		const created = await getPlaybackManager().createSession({
 			userId: user.id,
 			kind: body.kind,
@@ -225,6 +229,7 @@ export const POST: RequestHandler = async (event) => {
 			durationSec,
 			startPositionSec: isHls ? created.session.startPositionSec : 0,
 			approximate: inventory.approximate === true,
+			chapters,
 			plan: {
 				video: decision.video,
 				audio: decision.audio,

@@ -68,6 +68,51 @@ export interface StreamInventory {
 	approximate?: boolean;
 }
 
+/**
+ * One chapter marker from the file's container, in file time seconds.
+ * Persisted as `mediaInfo.chapters` at probe time and returned by
+ * `POST /api/playback/start` so the player can draw markers and a chapter list.
+ */
+export interface MediaChapter {
+	/** Zero-based position in the file's chapter list. */
+	index: number;
+	/** Container title, or null for an unnamed chapter. */
+	title: string | null;
+	startSec: number;
+	endSec: number;
+}
+
+export type TrickplayState = 'ready' | 'pending' | 'unavailable' | 'disabled';
+
+/** One sprite sheet of scrub thumbnails served by the trickplay image route. */
+export interface TrickplaySheet {
+	index: number;
+	url: string;
+	firstTile: number;
+	tileCount: number;
+}
+
+/**
+ * Scrub-preview metadata for one library file. Tiles are laid out in `columns`
+ * by `rows` cells per sheet in row-major order; tile index is
+ * `Math.floor(positionSec / intervalSec)` clamped to `tileCount - 1`, then
+ * `sheet = Math.floor(tile / (columns * rows))`.
+ */
+export interface TrickplayInfo {
+	available: boolean;
+	state: TrickplayState;
+	intervalSec: number;
+	tileWidth: number;
+	tileHeight: number;
+	columns: number;
+	rows: number;
+	tileCount: number;
+	durationSec: number | null;
+	sheets: TrickplaySheet[];
+	/** Suggested poll delay while `state` is `pending`. */
+	retryAfterSec?: number;
+}
+
 export type PlaybackMethod = 'direct' | 'remux' | 'transcode';
 
 /** Stable machine-readable reasons a file cannot direct play on a device. */

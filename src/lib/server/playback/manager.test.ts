@@ -21,6 +21,9 @@ function settings(overrides: Partial<PlaybackSettings> = {}): PlaybackSettings {
 		transcodeAcceleration: 'off',
 		transcodeGpuIndex: 0,
 		adaptiveBitrate: 'off',
+		trickplayEnabled: true,
+		trickplayIntervalSec: 10,
+		trickplayWidth: 320,
 		maxBitrateMbps: 0,
 		tempDir: '',
 		...overrides

@@ -31,7 +31,9 @@ export const GET: RequestHandler = async (event) => {
 			ffmpeg: ffmpeg.available,
 			ffmpegVersion: ffmpeg.version,
 			enabled: settings.enabled,
-			maxConcurrentJobs: settings.maxConcurrentJobs
+			maxConcurrentJobs: settings.maxConcurrentJobs,
+			chapters: true,
+			trickplay: settings.trickplayEnabled
 		},
 		profiles: listBuiltInProfiles(),
 		serverTime: new Date().toISOString()

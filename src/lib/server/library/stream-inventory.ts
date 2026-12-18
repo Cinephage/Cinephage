@@ -20,6 +20,7 @@ import {
 } from './ffprobe.js';
 import type {
 	AudioStreamFacts,
+	MediaChapter,
 	MediaContainer,
 	StreamInventory,
 	SubtitleStreamFacts,
@@ -402,6 +403,8 @@ export interface MediaInfoSummaryLike {
 	audioLanguages?: string[];
 	subtitleLanguages?: string[];
 	streams?: StreamInventory;
+	/** Container chapter markers persisted at probe time (local files only). */
+	chapters?: MediaChapter[];
 }
 
 /**

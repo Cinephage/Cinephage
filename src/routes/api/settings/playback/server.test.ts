@@ -71,11 +71,16 @@ describe('/api/settings/playback', () => {
 			transcodeAcceleration: 'auto',
 			transcodeGpuIndex: 0,
 			adaptiveBitrate: 'auto',
+			trickplayEnabled: true,
+			trickplayIntervalSec: 10,
+			trickplayWidth: 320,
 			maxBitrateMbps: 0,
 			tempDir: ''
 		});
 		expect(typeof body.resolvedTempDir).toBe('string');
 		expect(body.resolvedTempDir.endsWith('transcode')).toBe(true);
+		expect(typeof body.resolvedTrickplayDir).toBe('string');
+		expect(body.resolvedTrickplayDir.endsWith('trickplay')).toBe(true);
 	});
 
 	it('persists a full settings update and serves it back', async () => {
@@ -88,6 +93,9 @@ describe('/api/settings/playback', () => {
 			transcodeAcceleration: 'off',
 			transcodeGpuIndex: 1,
 			adaptiveBitrate: 'on',
+			trickplayEnabled: false,
+			trickplayIntervalSec: 15,
+			trickplayWidth: 480,
 			maxBitrateMbps: 12,
 			tempDir: '/var/tmp/cinesessions'
 		};
@@ -103,5 +111,10 @@ describe('/api/settings/playback', () => {
 		invalidatePlaybackSettingsCache();
 		const reread = await (await callGet()).json();
 		expect(reread).toMatchObject(update);
+	});
+
+	it('refuses trickplay values outside the schema bounds', async () => {
+		await expect(callPut({ trickplayIntervalSec: 1 })).rejects.toThrow('Validation failed');
+		await expect(callPut({ trickplayWidth: 1000 })).rejects.toThrow('Validation failed');
 	});
 });

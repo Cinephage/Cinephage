@@ -2024,6 +2024,12 @@ export const playbackSettingsSchema = z.object({
 	transcodeGpuIndex: z.number().int().min(0).max(7).default(0),
 	/** Adaptive 720p ladder for transcode jobs: auto = only with NVENC, on = also software. */
 	adaptiveBitrate: z.enum(['auto', 'on', 'off']).default('auto'),
+	/** Generate scrub-preview sprite sheets for the player (on demand or via maintenance task). */
+	trickplayEnabled: z.boolean().default(true),
+	/** Seconds between scrub-preview thumbnails. */
+	trickplayIntervalSec: z.number().int().min(2).max(60).default(10),
+	/** Width in pixels of each scrub-preview thumbnail; height follows the video aspect ratio. */
+	trickplayWidth: z.number().int().min(160).max(640).default(320),
 	/** Global transcode bitrate cap in Mbps; 0 = use the device profile cap only. */
 	maxBitrateMbps: z.number().min(0).max(1000).default(0),
 	/** Session temp root; empty = `<DATA_DIR>/transcode`. */

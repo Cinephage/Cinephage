@@ -6300,5 +6300,15 @@
 	"settings_playback_adaptiveBitrateAuto": "Auto (bei NVENC-Transcodes)",
 	"settings_playback_adaptiveBitrateOn": "Immer an",
 	"settings_playback_adaptiveBitrateOff": "Aus",
-	"settings_playback_adaptiveBitrateHint": "Transcodes über 720p erzeugen zusätzlich eine 720p-Variante hinter einer Master-Playlist; Auto aktiviert sie bei NVENC, An erlaubt auch reine CPU-Leitern."
+	"settings_playback_adaptiveBitrateHint": "Transcodes über 720p erzeugen zusätzlich eine 720p-Variante hinter einer Master-Playlist; Auto aktiviert sie bei NVENC, An erlaubt auch reine CPU-Leitern.",
+	"settings_playback_trickplaySection": "Scrub-Vorschauen",
+	"settings_playback_trickplayHint": "Vorschaubilder für die Suchleiste und Kapitelmarkierungen für den Player. Vorschauraster werden im Datenverzeichnis zwischengespeichert.",
+	"settings_playback_trickplayEnabled": "Scrub-Vorschauen aktivieren",
+	"settings_playback_trickplayEnabledHint": "Vorschaubilder für lokale Bibliotheksdateien erzeugen und bereitstellen. Die Wiedergabe funktioniert weiterhin, wenn dies aus ist.",
+	"settings_playback_trickplayIntervalSec": "Vorschauintervall (Sekunden)",
+	"settings_playback_trickplayIntervalSecHint": "Sekunden zwischen Vorschaubildern (2-60). Kürzere Intervalle ermöglichen feineres Spulen bei größerem Cache.",
+	"settings_playback_trickplayWidth": "Vorschaubreite (px)",
+	"settings_playback_trickplayWidthHint": "Breite jedes Vorschaubilds (160-640); die Höhe folgt dem Seitenverhältnis des Videos.",
+	"settings_playback_trickplayResolvedDir": "Vorschau-Cache: {path}",
+	"settings_playback_trickplayTaskHint": "Vorschauen werden beim ersten Abruf erzeugt oder für die gesamte Bibliothek unter Einstellungen → Aufgaben → Generate Trickplay Previews."
 }

@@ -241,6 +241,14 @@ const MAINTENANCE_TASKS: UnifiedTaskDefinition[] = [
 		runEndpoint: '/api/library/regenerate-sidecars'
 	},
 	{
+		id: 'generate-trickplay',
+		name: 'Generate Trickplay Previews',
+		description:
+			'Build scrub-preview sprite sheets for every local library movie and episode file that is missing or has stale previews. Safe to re-run; up-to-date files are skipped.',
+		category: 'maintenance',
+		runEndpoint: '/api/playback/trickplay/generate'
+	},
+	{
 		id: 'fix-media-permissions',
 		name: 'Fix Media File Permissions',
 		description:

@@ -273,6 +273,14 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/playback/continue-watching') {
 					return method === 'GET' || method === 'HEAD';
 				}
+				// Scrub previews: metadata and sprite sheets are read-only for
+				// viewers; the generate task stays admin-only (POST falls through).
+				if (path === '/api/playback/trickplay') {
+					return method === 'GET' || method === 'HEAD';
+				}
+				if (path.startsWith('/api/playback/trickplay/')) {
+					return method === 'GET' || method === 'HEAD';
+				}
 				// Session playlist/segments/sidecars (GET) and the stop call (POST).
 				// The session route enforces ownership against locals.user.id.
 				if (path.startsWith('/api/playback/session/')) {

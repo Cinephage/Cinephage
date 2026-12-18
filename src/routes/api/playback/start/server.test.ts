@@ -60,6 +60,12 @@ vi.mock('#lib/server/playback/keyframes.js', () => ({
 	REMUX_SEEK_CUSHION_SEC: 0.2
 }));
 
+const chaptersMock = vi.hoisted(() => ({ resolveMediaChapters: vi.fn() }));
+
+vi.mock('#lib/server/library/chapters.js', () => ({
+	resolveMediaChapters: chaptersMock.resolveMediaChapters
+}));
+
 const { POST } = await import('./+server');
 
 const TEST_DIR = join(tmpdir(), `cinephage-playback-start-test-${process.pid}`);
@@ -129,6 +135,11 @@ beforeEach(async () => {
 	);
 	keyframeMock.findKeyframeAtOrBefore.mockReset();
 	keyframeMock.findKeyframeAtOrBefore.mockResolvedValue(null);
+	chaptersMock.resolveMediaChapters.mockReset();
+	chaptersMock.resolveMediaChapters.mockImplementation(
+		async (_path: string, _size: number, mediaInfo: { chapters?: unknown } | null) =>
+			Array.isArray(mediaInfo?.chapters) ? mediaInfo.chapters : []
+	);
 	managerMock.createSession.mockReset();
 	managerMock.createSession.mockImplementation(async (input: any) => {
 		sessionCounter += 1;
@@ -178,6 +189,10 @@ beforeEach(async () => {
 			relativePath: 'Full.mkv',
 			size: 1000,
 			mediaInfo: summary({
+				chapters: [
+					{ index: 0, title: 'Opening', startSec: 0, endSec: 120 },
+					{ index: 1, title: 'Credits', startSec: 120, endSec: 3600 }
+				],
 				streams: {
 					container: 'mkv',
 					durationSec: 3600,
@@ -312,6 +327,10 @@ describe('POST /api/playback/start', () => {
 		expect(body.container).toBe('mkv');
 		expect(body.approximate).toBe(false);
 		expect(body.startPositionSec).toBe(0);
+		expect(body.chapters).toEqual([
+			{ index: 0, title: 'Opening', startSec: 0, endSec: 120 },
+			{ index: 1, title: 'Credits', startSec: 120, endSec: 3600 }
+		]);
 		expect(body.plan.video.action).toBe('copy');
 		expect(body.plan.audio).toMatchObject({ trackIndex: 1, action: 'copy', sourceCodec: 'eac3' });
 		expect(body.plan.subtitle).toEqual({
@@ -460,6 +479,7 @@ describe('POST /api/playback/start', () => {
 		expect(body.method).toBe('direct');
 		expect(body.approximate).toBe(true);
 		expect(body.playable).toBe(true);
+		expect(body.chapters).toEqual([]);
 	});
 
 	it('refuses a remux/transcode for a legacy row that still could not be probed', async () => {

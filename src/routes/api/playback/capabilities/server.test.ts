@@ -21,7 +21,10 @@ vi.mock('#lib/server/settings/playback.js', () => ({
 		threadsPerJob: 0,
 		idleTimeoutSec: 60,
 		maxBitrateMbps: 0,
-		tempDir: ''
+		tempDir: '',
+		trickplayEnabled: true,
+		trickplayIntervalSec: 10,
+		trickplayWidth: 320
 	}))
 }));
 
@@ -81,6 +84,8 @@ describe('GET /api/playback/capabilities', () => {
 		expect(body.features.transcode).toBe(body.features.ffmpeg);
 		expect(body.features.enabled).toBe(true);
 		expect(body.features.maxConcurrentJobs).toBe(2);
+		expect(body.features.chapters).toBe(true);
+		expect(body.features.trickplay).toBe(true);
 		expect(body.profiles.map((profile: { id: string }) => profile.id)).toEqual([
 			'web',
 			'webos',

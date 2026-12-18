@@ -6,7 +6,8 @@ import {
 	getPlaybackSettings,
 	setPlaybackSettings,
 	invalidatePlaybackSettingsCache,
-	resolveTranscodeRoot
+	resolveTranscodeRoot,
+	resolveTrickplayRoot
 } from '#lib/server/settings/playback.js';
 
 export const GET: RequestHandler = async (event) => {
@@ -17,7 +18,8 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({
 		success: true,
 		...data,
-		resolvedTempDir: resolveTranscodeRoot(data)
+		resolvedTempDir: resolveTranscodeRoot(data),
+		resolvedTrickplayDir: resolveTrickplayRoot()
 	});
 };
 
@@ -32,6 +34,7 @@ export const PUT: RequestHandler = async (event) => {
 	return Response.json({
 		success: true,
 		...saved,
-		resolvedTempDir: resolveTranscodeRoot(saved)
+		resolvedTempDir: resolveTranscodeRoot(saved),
+		resolvedTrickplayDir: resolveTrickplayRoot()
 	});
 };

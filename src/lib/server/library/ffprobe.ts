@@ -131,6 +131,21 @@ export interface FFprobeStream {
 }
 
 /**
+ * FFprobe chapter entry (`-show_chapters`). Times come both as microsecond
+ * ticks (`start`/`end` scaled by `time_base`) and decimal seconds
+ * (`start_time`/`end_time`); the latter is preferred when present.
+ */
+export interface FFprobeChapter {
+	id?: number;
+	time_base?: string;
+	start?: number;
+	start_time?: string;
+	end?: number;
+	end_time?: string;
+	tags?: FFprobeTags;
+}
+
+/**
  * FFprobe format information
  */
 export interface FFprobeFormat {
@@ -153,6 +168,7 @@ export interface FFprobeFormat {
 export interface FFprobeOutput {
 	streams: FFprobeStream[];
 	format: FFprobeFormat;
+	chapters?: FFprobeChapter[];
 }
 
 /**
@@ -329,6 +345,7 @@ export async function runFFprobe(
 		'json', // Output as JSON
 		'-show_format', // Include format/container info
 		'-show_streams', // Include stream info
+		'-show_chapters', // Include chapter markers
 		'-probesize',
 		probeSize.toString()
 	];

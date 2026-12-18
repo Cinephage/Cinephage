@@ -24,4 +24,12 @@ describe('UnifiedTaskRegistry', () => {
 		const metadataRefresh = getUnifiedTaskById('metadata-refresh');
 		expect(metadataRefresh!.runEndpoint).toBe('/api/monitoring/search/metadata-refresh');
 	});
+
+	it('registers the trickplay preview backfill as a maintenance task', () => {
+		const task = getUnifiedTaskById('generate-trickplay');
+		expect(task).toBeDefined();
+		expect(task!.category).toBe('maintenance');
+		expect(task!.runEndpoint).toBe('/api/playback/trickplay/generate');
+		expect(getMaintenanceTasks().some((t) => t.id === 'generate-trickplay')).toBe(true);
+	});
 });

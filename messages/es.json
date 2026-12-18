@@ -6300,5 +6300,15 @@
 	"settings_playback_adaptiveBitrateAuto": "Auto (con transcodificaciones NVENC)",
 	"settings_playback_adaptiveBitrateOn": "Siempre activado",
 	"settings_playback_adaptiveBitrateOff": "Desactivado",
-	"settings_playback_adaptiveBitrateHint": "Las transcodificaciones superiores a 720p también generan una versión 720p tras una lista maestra; Auto la activa con NVENC y Activado permite escaleras solo con CPU."
+	"settings_playback_adaptiveBitrateHint": "Las transcodificaciones superiores a 720p también generan una versión 720p tras una lista maestra; Auto la activa con NVENC y Activado permite escaleras solo con CPU.",
+	"settings_playback_trickplaySection": "Vistas previas al desplazar",
+	"settings_playback_trickplayHint": "Miniaturas de la barra de avance y marcadores de capítulos para el reproductor. Las hojas de vista previa se guardan en caché en el directorio de datos.",
+	"settings_playback_trickplayEnabled": "Activar vistas previas al desplazar",
+	"settings_playback_trickplayEnabledHint": "Genera y sirve miniaturas para los archivos locales de la biblioteca. La reproducción existente sigue funcionando si está desactivado.",
+	"settings_playback_trickplayIntervalSec": "Intervalo de vista previa (segundos)",
+	"settings_playback_trickplayIntervalSecHint": "Segundos entre miniaturas (2-60). Un intervalo más corto permite desplazarse con más precisión a costa de una caché mayor.",
+	"settings_playback_trickplayWidth": "Ancho de miniatura (px)",
+	"settings_playback_trickplayWidthHint": "Ancho de cada miniatura (160-640); la altura sigue la relación de aspecto del video.",
+	"settings_playback_trickplayResolvedDir": "Caché de vistas previas: {path}",
+	"settings_playback_trickplayTaskHint": "Las vistas previas se generan en la primera solicitud o para toda la biblioteca desde Ajustes → Tareas → Generate Trickplay Previews."
 }

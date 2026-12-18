@@ -26,6 +26,7 @@ import {
 	parseFrameRate,
 	type FFprobeOutput
 } from './ffprobe.js';
+import { parseChapters } from './chapters.js';
 import { readFile } from 'node:fs/promises';
 import type { movieFiles } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -286,6 +287,9 @@ export class MediaInfoService {
 		// on its own and are never transcoded here.
 		if (filePath && !filePath.toLowerCase().endsWith('.strm')) {
 			mediaInfo.streams = buildStreamInventory(output, filePath);
+			// Chapter markers are persisted for the same local files; an empty
+			// array is meaningful ("probed, none") and stops on-demand reprobes.
+			mediaInfo.chapters = parseChapters(output.chapters, mediaInfo.runtime);
 		}
 
 		return mediaInfo;

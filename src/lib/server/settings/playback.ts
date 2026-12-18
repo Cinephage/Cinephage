@@ -50,3 +50,8 @@ export function resolveTranscodeRoot(playbackSettings: Pick<PlaybackSettings, 't
 	if (configured) return configured;
 	return join(process.env.DATA_DIR || 'data', 'transcode');
 }
+
+/** Resolve the persistent trickplay sprite/manifest cache directory. */
+export function resolveTrickplayRoot(): string {
+	return join(process.env.DATA_DIR || 'data', 'trickplay');
+}

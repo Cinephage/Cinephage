@@ -6300,5 +6300,15 @@
 	"settings_playback_adaptiveBitrateAuto": "Авто (с NVENC-транскодами)",
 	"settings_playback_adaptiveBitrateOn": "Всегда включено",
 	"settings_playback_adaptiveBitrateOff": "Выключено",
-	"settings_playback_adaptiveBitrateHint": "Транскоды выше 720p дополнительно создают версию 720p за главным плейлистом; Авто включает её при NVENC, Вкл разрешает лестницу и на CPU."
+	"settings_playback_adaptiveBitrateHint": "Транскоды выше 720p дополнительно создают версию 720p за главным плейлистом; Авто включает её при NVENC, Вкл разрешает лестницу и на CPU.",
+	"settings_playback_trickplaySection": "Превью при перемотке",
+	"settings_playback_trickplayHint": "Миниатюры для полосы прокрутки и метки глав для плеера. Листы превью кешируются в каталоге данных.",
+	"settings_playback_trickplayEnabled": "Включить превью при перемотке",
+	"settings_playback_trickplayEnabledHint": "Создавать и отдавать миниатюры для локальных файлов библиотеки. Воспроизведение продолжает работать, если это выключено.",
+	"settings_playback_trickplayIntervalSec": "Интервал превью (секунды)",
+	"settings_playback_trickplayIntervalSecHint": "Секунды между миниатюрами (2-60). Меньший интервал даёт более точную перемотку, но увеличивает кеш.",
+	"settings_playback_trickplayWidth": "Ширина миниатюры (пкс)",
+	"settings_playback_trickplayWidthHint": "Ширина каждой миниатюры (160-640); высота следует соотношению сторон видео.",
+	"settings_playback_trickplayResolvedDir": "Кеш превью: {path}",
+	"settings_playback_trickplayTaskHint": "Превью создаются при первом запросе или для всей библиотеки в Настройки → Задачи → Generate Trickplay Previews."
 }
