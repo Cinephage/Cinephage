@@ -218,7 +218,15 @@ export const mediaSegments = sqliteTable(
 		createdAt: text('created_at').notNull(),
 		updatedAt: text('updated_at').notNull()
 	},
-	(table) => [index('idx_media_segments_file').on(table.kind, table.fileId)]
+	(table) => [
+		index('idx_media_segments_file').on(table.kind, table.fileId),
+		uniqueIndex('idx_media_segments_unique').on(
+			table.kind,
+			table.fileId,
+			table.type,
+			table.startSec
+		)
+	]
 );
 
 export type MediaSegmentRow = typeof mediaSegments.$inferSelect;

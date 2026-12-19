@@ -164,18 +164,21 @@ export async function ensureSegmentsForFile(
 	if (detected.length === 0) return [];
 
 	const now = new Date().toISOString();
-	await db.insert(mediaSegments).values(
-		detected.map((segment) => ({
-			id: randomUUID(),
-			kind,
-			fileId,
-			type: segment.type,
-			startSec: segment.startSec,
-			endSec: segment.endSec,
-			source: 'chapters' as const,
-			createdAt: now,
-			updatedAt: now
-		}))
-	);
+	await db
+		.insert(mediaSegments)
+		.values(
+			detected.map((segment) => ({
+				id: randomUUID(),
+				kind,
+				fileId,
+				type: segment.type,
+				startSec: segment.startSec,
+				endSec: segment.endSec,
+				source: 'chapters' as const,
+				createdAt: now,
+				updatedAt: now
+			}))
+		)
+		.onConflictDoNothing();
 	return getSegmentsForFile(kind, fileId);
 }

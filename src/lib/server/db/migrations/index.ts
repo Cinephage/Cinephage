@@ -213,6 +213,7 @@ import { migration_v212 } from './212-requests-scoring-profile.js';
 import { migration_v213 } from './213-stream-placeholders.js';
 import { migration_v214 } from './214-playback-progress.js';
 import { migration_v215 } from './215-media-segments.js';
+import { migration_v216 } from './216-media-segments-unique.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -426,5 +427,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v212,
 	migration_v213,
 	migration_v214,
-	migration_v215
+	migration_v215,
+	migration_v216
 ];

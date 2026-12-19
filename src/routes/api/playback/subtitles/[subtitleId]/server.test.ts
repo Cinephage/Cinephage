@@ -95,4 +95,18 @@ describe('GET /api/playback/subtitles/[subtitleId]', () => {
 		const res = await callGet('does-not-exist');
 		expect(res.status).toBe(404);
 	});
+
+	it('rejects a subtitle over the 4 MB cap', async () => {
+		const bigPath = join(TEST_DIR, 'movie.big.en.srt');
+		writeFileSync(bigPath, '1\n00:00:01,000 --> 00:00:02,000\n' + 'a'.repeat(4 * 1024 * 1024));
+		await testDb.db.insert(subtitles).values({
+			id: 'sub-big',
+			movieId: MOVIE_ID,
+			relativePath: 'movie.big.en.srt',
+			language: 'en',
+			format: 'srt'
+		});
+		const res = await callGet('sub-big');
+		expect(res.status).toBe(413);
+	});
 });

@@ -9,7 +9,7 @@
  */
 
 import type { RequestHandler } from './$types.js';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { db } from '#lib/server/db/index.js';
 import { subtitles } from '#lib/server/db/schema.js';
@@ -32,6 +32,16 @@ export const GET: RequestHandler = async (event) => {
 
 	const fullPath = await resolveStoredSubtitlePath(row);
 	if (!fullPath) return new Response('Not found', { status: 404 });
+
+	let fileInfo;
+	try {
+		fileInfo = await stat(fullPath);
+	} catch {
+		return new Response('Not found', { status: 404 });
+	}
+	if (fileInfo.size > MAX_SUBTITLE_BYTES) {
+		return new Response('Subtitle too large', { status: 413 });
+	}
 
 	let bytes: Buffer;
 	try {

@@ -112,4 +112,19 @@ describe('segment storage', () => {
 		expect(await getSegmentsForFile('movie', 'shared-id')).toHaveLength(1);
 		expect(await getSegmentsForFile('movie', 'other-id')).toEqual([]);
 	});
+
+	it('stores one row per segment when first negotiation runs concurrently', async () => {
+		const chapters = [
+			chapter(0, 'Recap', 0, 40),
+			chapter(1, 'Intro', 40, 100),
+			chapter(2, 'End Credits', 1700, 1790)
+		];
+		const results = await Promise.all([
+			ensureSegmentsForFile('episode', 'ef-race', chapters, DURATION),
+			ensureSegmentsForFile('episode', 'ef-race', chapters, DURATION)
+		]);
+		expect(results[0]).toHaveLength(3);
+		expect(results[1]).toHaveLength(3);
+		expect(await getSegmentsForFile('episode', 'ef-race')).toHaveLength(3);
+	});
 });

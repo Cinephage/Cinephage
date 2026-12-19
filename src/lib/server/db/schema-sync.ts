@@ -277,8 +277,10 @@ import {
  *   (NULL = library/default profile, the pre-existing behavior).
  * Version 215: media_segments - typed intro/recap/credits/preview ranges per library
  *   file, derived from container chapters (Skip Intro / Credits).
+ * Version 216: media_segments unique (kind, file_id, type, start_sec) - first-play
+ *   derivation must not insert the same range twice under concurrent negotiation.
  */
-export const CURRENT_SCHEMA_VERSION = 215;
+export const CURRENT_SCHEMA_VERSION = 216;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -2274,7 +2276,8 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_requests_pending" ON "requests" ("status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`,
-	`CREATE INDEX IF NOT EXISTS "idx_media_segments_file" ON "media_segments" ("kind", "file_id")`
+	`CREATE INDEX IF NOT EXISTS "idx_media_segments_file" ON "media_segments" ("kind", "file_id")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_media_segments_unique" ON "media_segments" ("kind", "file_id", "type", "start_sec")`
 ];
 
 /**
