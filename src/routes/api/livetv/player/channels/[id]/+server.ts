@@ -7,6 +7,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'LiveTvPlayerChannel', logDomain: 'livetv' });
 
+/** One channel and its current programme for the native player */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

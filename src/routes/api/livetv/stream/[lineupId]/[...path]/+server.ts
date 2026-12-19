@@ -395,6 +395,7 @@ function segmentResponseContentType(upstreamContentType: string): string {
 	return 'video/mp2t';
 }
 
+/** Proxy a Live TV HLS manifest or segment */
 export const GET: RequestHandler = async ({ params, url, request }) => {
 	const { lineupId } = params;
 	const authQuery = streamAuthQuery(url);
@@ -660,6 +661,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 	}
 };
 
+/** Probe a Live TV stream resource (HEAD) */
 export const HEAD: RequestHandler = async ({ params, url, request }) => {
 	const segmentUrl = url.searchParams.get('url');
 

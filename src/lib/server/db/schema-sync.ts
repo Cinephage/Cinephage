@@ -275,8 +275,10 @@ import {
  *   Stream + Download placeholder marker and the request flag that asks for one.
  * Version 212: requests.scoring_profile_id - the quality profile a requester picked
  *   (NULL = library/default profile, the pre-existing behavior).
+ * Version 215: media_segments - typed intro/recap/credits/preview ranges per library
+ *   file, derived from container chapters (Skip Intro / Credits).
  */
-export const CURRENT_SCHEMA_VERSION = 214;
+export const CURRENT_SCHEMA_VERSION = 215;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -2041,6 +2043,18 @@ const TABLE_DEFINITIONS: string[] = [
 		"updated_at" text NOT NULL,
 		"created_at" text NOT NULL,
 		PRIMARY KEY ("user_id", "kind", "file_id")
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "media_segments" (
+		"id" text PRIMARY KEY NOT NULL,
+		"kind" text NOT NULL,
+		"file_id" text NOT NULL,
+		"type" text NOT NULL,
+		"start_sec" real NOT NULL,
+		"end_sec" real NOT NULL,
+		"source" text NOT NULL DEFAULT 'chapters',
+		"created_at" text NOT NULL,
+		"updated_at" text NOT NULL
 	)`
 ];
 
@@ -2259,7 +2273,8 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_requests_requester_created" ON "requests" ("requested_by", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_requests_pending" ON "requests" ("status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`,
-	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`
+	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_segments_file" ON "media_segments" ("kind", "file_id")`
 ];
 
 /**

@@ -130,6 +130,23 @@ describe('GET /api/streaming/library/episode/[fileId]', () => {
 		expect(res.status).toBe(404);
 	});
 
+	it('serves .strm shortcut text so a signed-in player can resolve its target', async () => {
+		const shortcut = 'http://127.0.0.1:3000/api/streaming/session/tv/67890/1/1?api_key=secret-key';
+		writeFileSync(join(TEST_DIR, 'Episode.strm'), shortcut);
+		await testDb.db.insert(episodeFiles).values({
+			id: 'ef-strm',
+			seriesId: SERIES_ID,
+			seasonNumber: 1,
+			relativePath: 'Episode.strm',
+			size: shortcut.length
+		});
+		const res = await callGet('ef-strm');
+		expect(res.status).toBe(200);
+		expect(await res.text()).toBe(shortcut);
+		const head = await callHead('ef-strm');
+		expect(head.status).toBe(200);
+	});
+
 	it('returns 200 with full content and correct headers', async () => {
 		const res = await callGet(FILE_ID);
 

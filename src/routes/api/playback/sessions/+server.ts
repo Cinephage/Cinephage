@@ -8,6 +8,7 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { getPlaybackManager } from '#lib/server/playback/manager.js';
 import { summarizeSessions } from '#lib/server/playback/session-listing.js';
 
+/** List the signed-in user's active playback sessions */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

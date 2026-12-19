@@ -8,6 +8,7 @@ import type { RequestHandler } from './$types.js';
 import { isAdmin, requireAuth } from '#lib/server/auth/authorization.js';
 import { getPlaybackManager } from '#lib/server/playback/manager.js';
 
+/** Stop a playback session */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

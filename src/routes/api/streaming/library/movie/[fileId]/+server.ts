@@ -11,10 +11,7 @@
  */
 
 import type { RequestHandler } from './$types';
-import {
-	isStreamShortcut,
-	resolveLocalLibraryFile
-} from '#lib/server/library/local-file-resolver.js';
+import { resolveLocalLibraryFile } from '#lib/server/library/local-file-resolver.js';
 import { serveLocalFile } from '#lib/server/streaming/local-file.js';
 import { getPlaybackManager } from '#lib/server/playback/manager.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -35,13 +32,15 @@ async function resolveFile(
 		);
 		return null;
 	}
-	if (isStreamShortcut(file)) {
-		logger.warn({ fileId }, '[LocalMovieStream] Refusing to serve a .strm shortcut file');
-		return null;
-	}
+	// `.strm` shortcut rows are served as their URL text on purpose: the
+	// streaming API key inside the shortcut is the streaming credential (the
+	// same one Jellyfin uses), and the signed-in player reads the shortcut to
+	// resolve its target. They are never transcoded (playback/start refuses
+	// them), so both authenticated clients and media servers may fetch them.
 	return { absolutePath: file.absolutePath, size: file.size, contentType: file.contentType };
 }
 
+/** Stream a movie file, or serve .strm shortcut text for the player */
 export const GET: RequestHandler = async (event) => {
 	// Accept a streaming/main API key (validated by hooks) or an authenticated session
 	if (!event.locals.apiKey && !event.locals.user) {
@@ -60,6 +59,7 @@ export const GET: RequestHandler = async (event) => {
 	return serveLocalFile(request, file);
 };
 
+/** Probe a movie library file (HEAD) */
 export const HEAD: RequestHandler = async (event) => {
 	if (!event.locals.apiKey && !event.locals.user) {
 		return new Response(null, { status: 401 });

@@ -18,6 +18,7 @@ function parseDate(value: string | null): Date | null | 'invalid' {
 	return Number.isNaN(date.getTime()) ? 'invalid' : date;
 }
 
+/** Programme guide for the native Live TV player */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

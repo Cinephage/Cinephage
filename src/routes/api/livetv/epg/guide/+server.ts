@@ -33,6 +33,7 @@ const paramsSchema = z.object({
 	end: z.string().datetime().optional()
 });
 
+/** Grid EPG guide data for the Live TV guide page */
 export const GET: RequestHandler = async ({ url }) => {
 	try {
 		const epgService = getEpgService();

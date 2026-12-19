@@ -11,6 +11,7 @@ import { listContinueWatching } from '#lib/server/playback/continue-watching.js'
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 
+/** Continue-watching entries for the signed-in user */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

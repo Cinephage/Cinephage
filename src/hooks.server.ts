@@ -275,6 +275,14 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				}
 				// Scrub previews: metadata and sprite sheets are read-only for
 				// viewers; the generate task stays admin-only (POST falls through).
+				if (path === '/api/playback/subtitles' || path.startsWith('/api/playback/subtitles/')) {
+					return method === 'GET' || method === 'HEAD';
+				}
+				// A signed-in player fetches a sidecar subtitle as WebVTT and may
+				// search/download subtitles for a title it can already play.
+				if (path === '/api/subtitles/search' || path === '/api/subtitles/download') {
+					return method === 'POST';
+				}
 				if (path === '/api/playback/trickplay') {
 					return method === 'GET' || method === 'HEAD';
 				}

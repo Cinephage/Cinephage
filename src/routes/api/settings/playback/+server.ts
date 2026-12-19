@@ -10,6 +10,7 @@ import {
 	resolveTrickplayRoot
 } from '#lib/server/settings/playback.js';
 
+/** Read global playback settings */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -23,6 +24,7 @@ export const GET: RequestHandler = async (event) => {
 	});
 };
 
+/** Update global playback settings */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

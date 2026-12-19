@@ -20,6 +20,7 @@ interface NowNextEntry {
 	next: EpgProgram | null;
 }
 
+/** Now-playing programmes across Live TV channels */
 export const GET: RequestHandler = async () => {
 	try {
 		// Get full lineup to access EPG source overrides

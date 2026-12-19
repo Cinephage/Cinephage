@@ -23,6 +23,11 @@ import {
 } from '#lib/server/library/local-file-resolver.js';
 import { inventoryFromMediaInfo } from '#lib/server/library/stream-inventory.js';
 import { resolveMediaChapters } from '#lib/server/library/chapters.js';
+import { ensureSegmentsForFile } from '#lib/server/playback/segments.js';
+import {
+	listPlayableSidecarSubtitles,
+	resolvePlaybackOwner
+} from '#lib/server/playback/sidecar-subtitles.js';
 import { deviceProfileSchema, getBuiltInProfile } from '#lib/server/playback/device-profile.js';
 import { decidePlayback } from '#lib/server/playback/decision.js';
 import { findKeyframeAtOrBefore, REMUX_SEEK_CUSHION_SEC } from '#lib/server/playback/keyframes.js';
@@ -48,6 +53,7 @@ const requestSchema = z.object({
 	forceTranscode: z.boolean().optional()
 });
 
+/** Negotiate and start playback for a library file, returning the plan, tracks, chapters, segments and subtitle owners */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
@@ -185,6 +191,13 @@ export const POST: RequestHandler = async (event) => {
 		// Container chapters ride along with the negotiation so the player can
 		// draw markers immediately; legacy rows are probed once and cached.
 		const chapters = await resolveMediaChapters(file.absolutePath, file.size, file.mediaInfo);
+		// Typed skip ranges (intro/recap/credits) derived from those chapter
+		// names on first negotiation and stored, Jellyfin media-segments style.
+		const segments = await ensureSegmentsForFile(body.kind, body.fileId, chapters, durationSec);
+		// The player searches/downloads subtitles by media owner (movie or
+		// episode id) and attaches the stored sidecars via their playback URL.
+		const media = await resolvePlaybackOwner(body.kind, body.fileId);
+		const sidecarSubtitles = await listPlayableSidecarSubtitles(body.kind, body.fileId);
 		const created = await getPlaybackManager().createSession({
 			userId: user.id,
 			kind: body.kind,
@@ -230,6 +243,9 @@ export const POST: RequestHandler = async (event) => {
 			startPositionSec: isHls ? created.session.startPositionSec : 0,
 			approximate: inventory.approximate === true,
 			chapters,
+			segments,
+			media,
+			sidecarSubtitles,
 			plan: {
 				video: decision.video,
 				audio: decision.audio,

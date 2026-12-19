@@ -11,6 +11,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'LiveTvPlayerChannels', logDomain: 'livetv' });
 
+/** Channel list for the native Live TV player */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

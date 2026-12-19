@@ -33,6 +33,7 @@ const reportSchema = z.object({
 	seq: z.number().int().min(0).optional()
 });
 
+/** Read playback progress for the signed-in user */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
@@ -46,6 +47,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ progress });
 };
 
+/** Report playback progress for the signed-in user */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

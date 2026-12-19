@@ -196,6 +196,33 @@ export const playbackProgress = sqliteTable(
 
 export type PlaybackProgressRecord = typeof playbackProgress.$inferSelect;
 
+/**
+ * Typed time ranges per library file (Jellyfin media segments): the Skip
+ * Intro / Recap / Credits primitive. Rows are derived from container chapters
+ * by `playback/segments.ts`; the player reads them from `/api/playback/start`.
+ */
+export const mediaSegments = sqliteTable(
+	'media_segments',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		kind: text('kind', { enum: ['movie', 'episode'] }).notNull(),
+		fileId: text('file_id').notNull(),
+		type: text('type', { enum: ['intro', 'recap', 'credits', 'preview'] }).notNull(),
+		startSec: real('start_sec').notNull(),
+		endSec: real('end_sec').notNull(),
+		source: text('source', { enum: ['chapters', 'manual', 'chromaprint'] })
+			.notNull()
+			.default('chapters'),
+		createdAt: text('created_at').notNull(),
+		updatedAt: text('updated_at').notNull()
+	},
+	(table) => [index('idx_media_segments_file').on(table.kind, table.fileId)]
+);
+
+export type MediaSegmentRow = typeof mediaSegments.$inferSelect;
+
 // ============================================================================
 // Indexers - User-configured indexer instances
 // ============================================================================

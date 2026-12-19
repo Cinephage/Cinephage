@@ -48,6 +48,7 @@ async function fileResponse(filePath: string, contentType: string): Promise<Resp
 	}
 }
 
+/** Serve a playback session's stream, subtitle or trickplay resource */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

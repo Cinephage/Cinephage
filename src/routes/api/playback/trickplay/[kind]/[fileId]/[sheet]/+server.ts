@@ -13,6 +13,7 @@ import { parseTrickplaySheetName } from '#lib/server/playback/trickplay-layout.j
 
 const kindSchema = z.enum(['movie', 'episode']);
 
+/** Fetch a trickplay scrub-preview sprite sheet */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

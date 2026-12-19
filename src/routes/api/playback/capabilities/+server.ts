@@ -7,6 +7,7 @@ import { getFfmpegCapabilities, getFfmpegPath } from '#lib/server/playback/ffmpe
 import { resolveTranscodeAcceleration } from '#lib/server/playback/hardware-accel.js';
 import { getPlaybackSettings } from '#lib/server/settings/playback.js';
 
+/** Playback capabilities available to the signed-in client */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

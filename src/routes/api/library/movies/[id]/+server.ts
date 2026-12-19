@@ -682,6 +682,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 };
 
 // Alias PUT to PATCH for convenience
+/** Update a movie's library item settings */
 export const PUT: RequestHandler = PATCH;
 
 /**

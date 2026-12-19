@@ -20,6 +20,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 const logger = createChildLogger({ module: 'TrickplayApi', logDomain: 'streams' });
 const kindSchema = z.enum(['movie', 'episode']);
 
+/** Trickplay capability and metadata status */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;

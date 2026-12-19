@@ -16,6 +16,7 @@ import { getRequestSettingsService } from '#lib/server/requests/RequestSettingsS
 import { requesterFromLocals } from '#lib/server/requests/http.js';
 import { isStreamPlaceholderAvailable } from '#lib/server/streaming/stream-placeholders.js';
 
+/** Count the signed-in user's open media requests */
 export const GET: RequestHandler = async (event) => {
 	const requester = requesterFromLocals(event.locals);
 	if (!requester) {

@@ -7,6 +7,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'LiveTvPlayerStop', logDomain: 'livetv' });
 
+/** Stop the native Live TV playback session */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
