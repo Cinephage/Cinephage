@@ -1876,7 +1876,7 @@ export class ImportService extends EventEmitter {
 		// Tell any arr-compat clients (Pulsarr, Notifiarr, ...) that registered
 		// a webhook - never let a slow/unreachable third-party endpoint delay
 		// the import response.
-		notifyMovieDownload({ title: movie.title, tmdbId: movie.tmdbId }).catch((err) => {
+		notifyMovieDownload({ title: movie.title, tmdbId: movie.tmdbId }, wasUpgrade).catch((err) => {
 			logger.warn(
 				{ movieId: movie.id, err: err instanceof Error ? err.message : String(err) },
 				'Failed to notify arr-compat webhooks'
@@ -2836,7 +2836,8 @@ export class ImportService extends EventEmitter {
 					[fileData.quality?.resolution, fileData.quality?.source].filter(Boolean).join(' ') ||
 					'Unknown',
 				size: transferResult.sizeBytes ?? 0
-			}
+			},
+			filesToReplace.length > 0
 		).catch((err) => {
 			logger.warn(
 				{ seriesId: seriesData.id, err: err instanceof Error ? err.message : String(err) },
