@@ -36,6 +36,19 @@ export function selectCoveredEpisodeIds(
 
 	if (episodeInfo.seasons && episodeInfo.seasons.length > 0) {
 		const seasons = new Set(episodeInfo.seasons);
+		// A multi-season entry is normally a pack covering every episode in
+		// those seasons. If a specific episode list is also present and this
+		// isn't flagged as a pack, it's a multi-episode release spanning more
+		// than one season - claim only those episodes, not the whole seasons.
+		if (!episodeInfo.isSeasonPack && episodeInfo.episodes && episodeInfo.episodes.length > 0) {
+			const episodeNumbers = new Set(episodeInfo.episodes);
+			return missingEpisodes
+				.filter(
+					(episode) =>
+						seasons.has(episode.seasonNumber) && episodeNumbers.has(episode.episodeNumber)
+				)
+				.map((episode) => episode.id);
+		}
 		return missingEpisodes
 			.filter((episode) => seasons.has(episode.seasonNumber))
 			.map((episode) => episode.id);

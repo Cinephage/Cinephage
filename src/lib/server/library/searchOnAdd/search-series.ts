@@ -134,12 +134,25 @@ export async function searchForSeries(
 		for (const release of searchResult.releases) {
 			// Claim only what the release holds: an S01 pack found by a
 			// series-wide query must not mark S02+ as downloading.
-			const episodeIds = selectCoveredEpisodeIds(getEpisodeInfo(release), missingEpisodes);
+			const episodeInfo = getEpisodeInfo(release);
+			const episodeIds = selectCoveredEpisodeIds(episodeInfo, missingEpisodes);
 			if (episodeIds.length === 0) {
-				logger.debug(
-					{ seriesId, release: release.title },
-					'[SearchOnAdd] Release covers no missing episode, skipping'
-				);
+				if (!episodeInfo) {
+					// Not just "covers nothing" - we couldn't tell what this
+					// release contains at all, so it's skipped rather than
+					// grabbed. Louder than debug: an operator seeing a show
+					// stall should be able to tell this apart from every
+					// release being rejected by scoring.
+					logger.warn(
+						{ seriesId, release: release.title },
+						'[SearchOnAdd] Could not determine episode coverage for release, skipping'
+					);
+				} else {
+					logger.debug(
+						{ seriesId, release: release.title },
+						'[SearchOnAdd] Release covers no missing episode, skipping'
+					);
+				}
 				continue;
 			}
 

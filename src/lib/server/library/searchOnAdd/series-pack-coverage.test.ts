@@ -52,6 +52,15 @@ describe('selectCoveredEpisodeIds', () => {
 		expect(covered).toEqual(['s2e3', 's2e4']);
 	});
 
+	it('claims only the named episodes of a multi-season release that is not a pack', () => {
+		const covered = selectCoveredEpisodeIds(
+			info({ seasons: [2, 3], episodes: [1, 2], isSeasonPack: false }),
+			missing
+		);
+
+		expect(covered).toEqual(['s2e1', 's2e2', 's3e1', 's3e2']);
+	});
+
 	it('claims nothing when the pack season has no missing episode', () => {
 		const covered = selectCoveredEpisodeIds(info({ season: 5, isSeasonPack: true }), missing);
 
