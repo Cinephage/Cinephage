@@ -277,10 +277,12 @@ import {
  *   (NULL = library/default profile, the pre-existing behavior).
  * Version 215: media_segments - typed intro/recap/credits/preview ranges per library
  *   file, derived from container chapters (Skip Intro / Credits).
- * Version 216: media_segments unique (kind, file_id, type, start_sec) - first-play
+ * Version 216: livetv_accounts.allow_local_network - opt-in per account to allow its
+ *   streams to resolve to an RFC1918 LAN address at stream time (default off).
+ * Version 217: media_segments unique (kind, file_id, type, start_sec) - first-play
  *   derivation must not insert the same range twice under concurrent negotiation.
  */
-export const CURRENT_SCHEMA_VERSION = 216;
+export const CURRENT_SCHEMA_VERSION = 217;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

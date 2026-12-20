@@ -30,6 +30,7 @@ function createTestAccount(epgUrl?: string): LiveTvAccount {
 		providerType: 'm3u',
 		enabled: true,
 		plexStreamLimit: 2,
+		allowLocalNetwork: false,
 		m3uConfig: {
 			fileContent: TEST_PLAYLIST,
 			epgUrl

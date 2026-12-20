@@ -37,6 +37,7 @@ interface CachedStream {
 	createdAt: number;
 	lineupItemId: string;
 	format?: 'ts' | 'hls';
+	allowPrivateLan: boolean;
 }
 
 /**
@@ -251,7 +252,8 @@ class StreamUrlCache {
 				providerType: result.providerType,
 				createdAt: Date.now(),
 				lineupItemId,
-				format
+				format,
+				allowPrivateLan: result.allowPrivateLan
 			});
 
 			logger.info(
@@ -283,7 +285,8 @@ class StreamUrlCache {
 			channelId: cached.channelId,
 			lineupItemId: cached.lineupItemId,
 			providerType: cached.providerType as LiveTvProviderType,
-			providerHeaders: cached.providerHeaders
+			providerHeaders: cached.providerHeaders,
+			allowPrivateLan: cached.allowPrivateLan
 		};
 	}
 }

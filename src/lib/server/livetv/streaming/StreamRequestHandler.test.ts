@@ -69,6 +69,7 @@ describe('Live TV stream request handler', () => {
 			'https://provider.test/live/channel',
 			'm3u',
 			{},
+			undefined,
 			undefined
 		);
 	});
@@ -360,7 +361,8 @@ describe('Live TV stream request handler', () => {
 				'https://provider.test/live/channel',
 				'm3u',
 				{},
-				expect.anything()
+				expect.anything(),
+				undefined
 			);
 		}
 	});

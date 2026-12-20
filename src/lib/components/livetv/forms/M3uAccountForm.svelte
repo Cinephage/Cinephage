@@ -12,6 +12,7 @@
 		epgUrl: string;
 		autoRefresh: boolean;
 		plexStreamLimit: number | null;
+		allowLocalNetwork: boolean;
 		mode: 'add' | 'edit';
 		onNameChange: (value: string) => void;
 		onInputModeChange: (mode: 'url' | 'file') => void;
@@ -20,6 +21,7 @@
 		onEpgUrlChange: (value: string) => void;
 		onAutoRefreshChange: (value: boolean) => void;
 		onPlexStreamLimitChange: (value: number | null) => void;
+		onAllowLocalNetworkChange: (value: boolean) => void;
 	}
 
 	let {
@@ -31,6 +33,7 @@
 		epgUrl,
 		autoRefresh,
 		plexStreamLimit,
+		allowLocalNetwork,
 		mode,
 		onNameChange,
 		onInputModeChange,
@@ -38,7 +41,8 @@
 		onFileUpload,
 		onEpgUrlChange,
 		onAutoRefreshChange,
-		onPlexStreamLimitChange
+		onPlexStreamLimitChange,
+		onAllowLocalNetworkChange
 	}: Props = $props();
 
 	const isUrlValid = $derived(() => {
@@ -277,6 +281,23 @@
 				<div class="label py-1">
 					<span class="label-text-alt text-xs">
 						{m.livetv_form_account_simultaneousStreamsHint()}
+					</span>
+				</div>
+			</div>
+
+			<div class="form-control">
+				<label class="label cursor-pointer justify-start gap-2 py-1">
+					<input
+						type="checkbox"
+						class="checkbox checkbox-sm"
+						checked={allowLocalNetwork}
+						onchange={(e) => onAllowLocalNetworkChange(e.currentTarget.checked)}
+					/>
+					<span class="label-text">{m.livetv_form_account_allowLocalNetwork()}</span>
+				</label>
+				<div class="label py-1">
+					<span class="label-text-alt text-xs">
+						{m.livetv_form_account_allowLocalNetworkHint()}
 					</span>
 				</div>
 			</div>

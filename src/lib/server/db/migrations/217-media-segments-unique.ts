@@ -2,8 +2,8 @@
 
 import type { MigrationDefinition } from '../migration-helpers.js';
 
-export const migration_v216: MigrationDefinition = {
-	version: 216,
+export const migration_v217: MigrationDefinition = {
+	version: 217,
 	name: 'media_segments_unique',
 	apply(sqlite) {
 		sqlite.exec(`

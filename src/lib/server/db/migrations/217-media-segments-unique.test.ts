@@ -18,23 +18,23 @@ function insertSegment(sqlite: Database.Database, id: string): void {
 		.run(id);
 }
 
-describe('migration 216: unique media segments', () => {
+describe('migration 217: unique media segments', () => {
 	it('is registered in schema versioning', () => {
-		expect(MIGRATIONS.find(({ version }) => version === 216)?.name).toBe('media_segments_unique');
-		expect(CURRENT_SCHEMA_VERSION).toBeGreaterThanOrEqual(216);
+		expect(MIGRATIONS.find(({ version }) => version === 217)?.name).toBe('media_segments_unique');
+		expect(CURRENT_SCHEMA_VERSION).toBeGreaterThanOrEqual(217);
 	});
 
 	it('dedupes existing ranges and rejects a second identical range', () => {
 		const sqlite = new Database(':memory:');
 		databases.push(sqlite);
 		const migration215 = MIGRATIONS.find(({ version }) => version === 215)!;
-		const migration216 = MIGRATIONS.find(({ version }) => version === 216)!;
+		const migration217 = MIGRATIONS.find(({ version }) => version === 217)!;
 		migration215.apply(sqlite);
 		insertSegment(sqlite, 's1');
 		insertSegment(sqlite, 's2');
 
-		expect(() => migration216.apply(sqlite)).not.toThrow();
-		expect(() => migration216.apply(sqlite)).not.toThrow();
+		expect(() => migration217.apply(sqlite)).not.toThrow();
+		expect(() => migration217.apply(sqlite)).not.toThrow();
 
 		expect(sqlite.prepare('SELECT count(*) FROM media_segments').pluck().get()).toBe(1);
 		const index = sqlite

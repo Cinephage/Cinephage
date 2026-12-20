@@ -197,6 +197,7 @@ export const POST: RequestHandler = async (event) => {
 			providerType: parsed.data.providerType,
 			enabled: true,
 			plexStreamLimit: 2,
+			allowLocalNetwork: false,
 			stalkerConfig: parsed.data.stalkerConfig,
 			xstreamConfig: parsed.data.xstreamConfig,
 			m3uConfig: parsed.data.m3uConfig,

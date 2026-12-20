@@ -19,6 +19,7 @@ export function buildAccountRequestBody(
 		providerType: data.providerType,
 		testFirst: false,
 		enabled: data.enabled,
+		allowLocalNetwork: data.allowLocalNetwork,
 		// Omitted when the user leaves it empty so the server falls back to the
 		// provider's own reported limit instead of pinning a default.
 		...(data.plexStreamLimit === null || data.plexStreamLimit === undefined
