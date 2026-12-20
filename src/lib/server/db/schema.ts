@@ -4200,6 +4200,9 @@ export const livetvAccounts = sqliteTable(
 		categoryCount: integer('category_count'),
 		expiresAt: text('expires_at'),
 		serverTimezone: text('server_timezone'),
+		// Opt-in: allow this account's streams to resolve to an RFC1918 LAN
+		// address at stream time (playlist/EPG sync already isn't restricted).
+		allowLocalNetwork: integer('allow_local_network', { mode: 'boolean' }).default(false),
 
 		// Health tracking
 		lastTestedAt: text('last_tested_at'),

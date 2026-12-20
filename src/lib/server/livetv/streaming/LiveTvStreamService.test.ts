@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const resolveAndValidateUrlMock = vi.hoisted(() => vi.fn());
 
 vi.mock('#lib/server/http/ssrf-protection.js', () => ({
-	resolveAndValidateUrl: resolveAndValidateUrlMock
+	resolveAndValidateUrl: resolveAndValidateUrlMock,
+	isPrivateLanIpv4: () => false
 }));
 
 vi.mock('#lib/logging/index.js', () => ({
@@ -25,7 +26,9 @@ describe('LiveTvStreamService.fetchFromUrl', () => {
 		await expect(
 			new LiveTvStreamService().fetchFromUrl('http://127.0.0.1/private.ts', 'm3u')
 		).rejects.toThrow('Stream URL blocked');
-		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith('http://127.0.0.1/private.ts');
+		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith('http://127.0.0.1/private.ts', {
+			allowPrivateLan: false
+		});
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
@@ -44,7 +47,11 @@ describe('LiveTvStreamService.fetchFromUrl', () => {
 		await expect(
 			new LiveTvStreamService().fetchFromUrl('https://provider.test/live.ts', 'm3u')
 		).rejects.toThrow('Stream redirect blocked');
-		expect(resolveAndValidateUrlMock).toHaveBeenNthCalledWith(1, 'https://provider.test/live.ts');
-		expect(resolveAndValidateUrlMock).toHaveBeenNthCalledWith(2, 'https://cdn.test/live.ts');
+		expect(resolveAndValidateUrlMock).toHaveBeenNthCalledWith(1, 'https://provider.test/live.ts', {
+			allowPrivateLan: false
+		});
+		expect(resolveAndValidateUrlMock).toHaveBeenNthCalledWith(2, 'https://cdn.test/live.ts', {
+			allowPrivateLan: false
+		});
 	});
 });

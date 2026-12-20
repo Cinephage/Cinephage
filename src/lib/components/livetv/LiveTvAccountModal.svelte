@@ -44,6 +44,7 @@
 		autoRefresh: boolean;
 		enabled: boolean;
 		plexStreamLimit: number | null;
+		allowLocalNetwork: boolean;
 		/** Stalker portal UI language (2-letter code); defaults to 'en'. */
 		language?: string;
 		cinephageIptvConfig?: { countries: string[] };
@@ -85,6 +86,7 @@
 	let name = $state('');
 	let enabled = $state(true);
 	let plexStreamLimit = $state<number | null>(null);
+	let allowLocalNetwork = $state(false);
 	let epgUrl = $state('');
 
 	// Stalker form state
@@ -132,6 +134,7 @@
 			name = account?.name ?? '';
 			enabled = account?.enabled ?? true;
 			plexStreamLimit = account?.plexStreamLimit ?? null;
+			allowLocalNetwork = account?.allowLocalNetwork ?? false;
 			epgUrl = account?.m3uConfig?.epgUrl ?? account?.xstreamConfig?.epgUrl ?? '';
 
 			// Stalker fields
@@ -207,7 +210,8 @@
 			epgUrl: epgUrl.trim(),
 			autoRefresh,
 			enabled,
-			plexStreamLimit
+			plexStreamLimit,
+			allowLocalNetwork
 		};
 
 		switch (selectedProvider) {
@@ -432,6 +436,7 @@
 				{macAddress}
 				{epgUrl}
 				{plexStreamLimit}
+				{allowLocalNetwork}
 				{language}
 				{mode}
 				onNameChange={(v) => (name = v)}
@@ -439,6 +444,7 @@
 				onMacAddressChange={(v) => (macAddress = v)}
 				onEpgUrlChange={(v) => (epgUrl = v)}
 				onPlexStreamLimitChange={(v) => (plexStreamLimit = v)}
+				onAllowLocalNetworkChange={(v) => (allowLocalNetwork = v)}
 				onLanguageChange={(v) => (language = v)}
 			/>
 		{:else if selectedProvider === 'xstream'}
@@ -449,6 +455,7 @@
 				{password}
 				{epgUrl}
 				{plexStreamLimit}
+				{allowLocalNetwork}
 				{mode}
 				hasPassword={!!account?.xstreamConfig?.password}
 				onNameChange={(v) => (name = v)}
@@ -457,6 +464,7 @@
 				onPasswordChange={(v) => (password = v)}
 				onEpgUrlChange={(v) => (epgUrl = v)}
 				onPlexStreamLimitChange={(v) => (plexStreamLimit = v)}
+				onAllowLocalNetworkChange={(v) => (allowLocalNetwork = v)}
 			/>
 		{:else if selectedProvider === 'm3u'}
 			<M3uAccountForm
@@ -468,6 +476,7 @@
 				{epgUrl}
 				{autoRefresh}
 				{plexStreamLimit}
+				{allowLocalNetwork}
 				{mode}
 				onNameChange={(v) => (name = v)}
 				onInputModeChange={(m) => {
@@ -482,16 +491,19 @@
 				onEpgUrlChange={(v) => (epgUrl = v)}
 				onAutoRefreshChange={(v) => (autoRefresh = v)}
 				onPlexStreamLimitChange={(v) => (plexStreamLimit = v)}
+				onAllowLocalNetworkChange={(v) => (allowLocalNetwork = v)}
 			/>
 		{:else if selectedProvider === 'cinephage-iptv'}
 			<CinephageIptvAccountForm
 				{name}
 				{selectedCountries}
 				{plexStreamLimit}
+				{allowLocalNetwork}
 				{mode}
 				onNameChange={(v) => (name = v)}
 				onCountriesChange={(v) => (selectedCountries = v)}
 				onPlexStreamLimitChange={(v) => (plexStreamLimit = v)}
+				onAllowLocalNetworkChange={(v) => (allowLocalNetwork = v)}
 			/>
 		{:else if selectedProvider === 'cinephage-live'}
 			<CinephageLiveAccountForm

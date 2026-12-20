@@ -13,7 +13,7 @@ import { recordToAccount } from '#lib/server/livetv/LiveTvAccountManager.js';
 import { db } from '#lib/server/db/index.js';
 import { livetvAccounts, livetvChannels } from '#lib/server/db/schema.js';
 import { and, eq, ne } from 'drizzle-orm';
-import { resolveAndValidateUrl } from '#lib/server/http/ssrf-protection.js';
+import { resolveAndValidateUrl, isPrivateLanIpv4 } from '#lib/server/http/ssrf-protection.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import { ValidationError, ExternalServiceError } from '#lib/errors/index.js';
 import { STB_USER_AGENT } from '#lib/server/livetv/stalker/StalkerPortalClient.js';
@@ -37,6 +37,8 @@ export interface StreamUrlResolution {
 	lineupItemId: string;
 	providerType: LiveTvProviderType;
 	providerHeaders?: Record<string, string>;
+	/** The owning account's opt-in to allow this stream to resolve to an RFC1918 LAN address. */
+	allowPrivateLan: boolean;
 }
 
 /**
@@ -248,7 +250,9 @@ export class LiveTvStreamService implements BackgroundService {
 		const { response } = await this.fetchFromUrl(
 			resolved.url,
 			resolved.providerType,
-			resolved.providerHeaders
+			resolved.providerHeaders,
+			undefined,
+			resolved.allowPrivateLan
 		);
 
 		return {
@@ -284,6 +288,7 @@ export class LiveTvStreamService implements BackgroundService {
 		}
 
 		const account = recordToAccount(accountRecord);
+		const allowPrivateLan = account.allowLocalNetwork;
 
 		// Get the appropriate provider and resolve stream URL
 		const provider = getProvider(providerType);
@@ -300,7 +305,7 @@ export class LiveTvStreamService implements BackgroundService {
 		const streamUrl = resolutionResult.url;
 
 		// SSRF protection: validate resolved URL (with DNS resolution)
-		const safetyCheck = await resolveAndValidateUrl(streamUrl);
+		const safetyCheck = await resolveAndValidateUrl(streamUrl, { allowPrivateLan });
 		if (!safetyCheck.safe) {
 			logger.warn(
 				{
@@ -308,7 +313,9 @@ export class LiveTvStreamService implements BackgroundService {
 				},
 				'Blocked unsafe stream URL'
 			);
-			throw new ValidationError(`Stream URL blocked: ${safetyCheck.reason}`);
+			throw new ValidationError(
+				`Stream blocked: ${safetyCheck.reason}.${localNetworkHint(streamUrl, safetyCheck.reason, allowPrivateLan)}`
+			);
 		}
 
 		logger.info(
@@ -327,7 +334,8 @@ export class LiveTvStreamService implements BackgroundService {
 			channelId,
 			lineupItemId,
 			providerType,
-			providerHeaders: resolutionResult.headers
+			providerHeaders: resolutionResult.headers,
+			allowPrivateLan
 		};
 	}
 
@@ -340,13 +348,16 @@ export class LiveTvStreamService implements BackgroundService {
 		streamUrl: string,
 		providerType: string,
 		providerHeaders?: Record<string, string>,
-		signal?: AbortSignal
+		signal?: AbortSignal,
+		allowPrivateLan = false
 	): Promise<FetchFromUrlResult> {
 		throwIfAborted(signal);
-		const initialSafetyCheck = await resolveAndValidateUrl(streamUrl);
+		const initialSafetyCheck = await resolveAndValidateUrl(streamUrl, { allowPrivateLan });
 		throwIfAborted(signal);
 		if (!initialSafetyCheck.safe) {
-			throw new ValidationError(`Stream URL blocked: ${initialSafetyCheck.reason}`);
+			throw new ValidationError(
+				`Stream URL blocked: ${initialSafetyCheck.reason}${localNetworkHint(streamUrl, initialSafetyCheck.reason, allowPrivateLan)}`
+			);
 		}
 
 		const requestHeaders: Record<string, string> = {
@@ -383,7 +394,9 @@ export class LiveTvStreamService implements BackgroundService {
 				if (location) {
 					await response.body?.cancel();
 					const redirectUrl = new URL(location, currentStreamUrl).toString();
-					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl);
+					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, {
+						allowPrivateLan
+					});
 					if (!redirectSafetyCheck.safe) {
 						logger.warn(
 							{
@@ -463,6 +476,32 @@ export class LiveTvStreamService implements BackgroundService {
 
 function throwIfAborted(signal?: AbortSignal): void {
 	if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+}
+
+/**
+ * Only points at the toggle when the block is specifically an RFC1918
+ * address - loopback, link-local/cloud-metadata, multicast, and other
+ * reserved ranges stay blocked regardless, so the hint would be misleading
+ * there.
+ */
+function localNetworkHint(
+	url: string,
+	reason: string | undefined,
+	allowPrivateLan: boolean
+): string {
+	if (allowPrivateLan || !reason) return '';
+	const resolvedMatch = reason.match(/private IP: ([\d.]+)/i);
+	let address = resolvedMatch?.[1];
+	if (!address) {
+		try {
+			address = new URL(url).hostname;
+		} catch {
+			return '';
+		}
+	}
+	return isPrivateLanIpv4(address)
+		? ' Enable "Allow local network streams" on this account to allow this.'
+		: '';
 }
 
 // Singleton instance

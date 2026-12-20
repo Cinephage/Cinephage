@@ -71,6 +71,7 @@ export function recordToAccount(record: LivetvAccountRecord): LiveTvAccount {
 		providerType: record.providerType as LiveTvProviderType,
 		enabled: record.enabled ?? true,
 		plexStreamLimit: getPlexStreamLimit(record.id, record.playbackLimit ?? null),
+		allowLocalNetwork: record.allowLocalNetwork ?? false,
 		// Provider configs (credential fields are enveloped at rest; decrypted
 		// here for the API/service layer)
 		stalkerConfig: record.stalkerConfig
@@ -377,6 +378,7 @@ export class LiveTvAccountManager implements BackgroundService {
 				providerType: input.providerType,
 				enabled: input.enabled ?? true,
 				plexStreamLimit: input.plexStreamLimit ?? DEFAULT_PLEX_STREAM_LIMIT,
+				allowLocalNetwork: input.allowLocalNetwork ?? false,
 				stalkerConfig,
 				xstreamConfig,
 				m3uConfig,
@@ -420,6 +422,7 @@ export class LiveTvAccountManager implements BackgroundService {
 			name: input.name,
 			providerType: input.providerType,
 			enabled: input.enabled ?? true,
+			allowLocalNetwork: input.allowLocalNetwork ?? false,
 			stalkerConfig: stalkerConfig
 				? (encryptLivetvConfig(
 						accountId,
@@ -497,6 +500,10 @@ export class LiveTvAccountManager implements BackgroundService {
 		// Update enabled status
 		if (updates.enabled !== undefined) {
 			updateData.enabled = updates.enabled;
+		}
+
+		if (updates.allowLocalNetwork !== undefined) {
+			updateData.allowLocalNetwork = updates.allowLocalNetwork;
 		}
 
 		// Update provider configs

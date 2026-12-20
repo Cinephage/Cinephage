@@ -8,7 +8,8 @@ const baseFormData: FormData = {
 	epgUrl: '',
 	autoRefresh: false,
 	enabled: true,
-	plexStreamLimit: 2
+	plexStreamLimit: 2,
+	allowLocalNetwork: false
 };
 
 describe('buildAccountRequestBody stalker language', () => {
@@ -105,6 +106,7 @@ describe('buildAccountRequestBody cinephage-live', () => {
 			providerType: 'cinephage-live',
 			testFirst: false,
 			enabled: true,
+			allowLocalNetwork: false,
 			plexStreamLimit: 2
 		});
 	});
@@ -130,5 +132,17 @@ describe('buildAccountRequestBody plexStreamLimit', () => {
 		const body = buildAccountRequestBody({ ...baseFormData, plexStreamLimit: 4 }, 'add');
 
 		expect(body.plexStreamLimit).toBe(4);
+	});
+});
+
+describe('buildAccountRequestBody allowLocalNetwork', () => {
+	it('sends the toggle state through to the request body', () => {
+		expect(
+			buildAccountRequestBody({ ...baseFormData, allowLocalNetwork: true }, 'add').allowLocalNetwork
+		).toBe(true);
+		expect(
+			buildAccountRequestBody({ ...baseFormData, allowLocalNetwork: false }, 'add')
+				.allowLocalNetwork
+		).toBe(false);
 	});
 });

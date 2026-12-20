@@ -183,6 +183,7 @@ export const liveTvAccountCreateSchema = z.object({
 	providerType: z.enum(['stalker', 'xstream', 'm3u', 'cinephage-iptv', 'cinephage-live']),
 	enabled: z.boolean().optional(),
 	plexStreamLimit: z.number().int().min(1).max(255).optional(),
+	allowLocalNetwork: z.boolean().optional(),
 	stalkerConfig: z
 		.object({
 			portalUrl: z.string().url(),

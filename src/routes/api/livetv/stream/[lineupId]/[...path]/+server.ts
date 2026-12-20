@@ -136,14 +136,19 @@ async function fetchWithRetry(
 	options: RequestInit,
 	lineupId: string,
 	maxRetries: number = LIVETV_MAX_RETRIES,
-	allowUrlRefresh: boolean = true
+	allowUrlRefresh: boolean = true,
+	allowPrivateLan: boolean = false
 ): Promise<Response> {
 	let lastError: Error | null = null;
 	const urlCache = getStreamUrlCache();
 
 	for (let attempt = 0; attempt <= maxRetries; attempt++) {
 		try {
-			const response = await fetchWithTimeout(url, options, LIVETV_SEGMENT_FETCH_TIMEOUT_MS);
+			const response = await fetchWithTimeout(
+				url,
+				{ ...options, allowPrivateLan },
+				LIVETV_SEGMENT_FETCH_TIMEOUT_MS
+			);
 
 			// Handle 403 Forbidden - likely expired token
 			if (response.status === 403 && allowUrlRefresh && attempt < maxRetries) {
@@ -158,7 +163,9 @@ async function fetchWithRetry(
 
 				// Refresh the URL and retry
 				const refreshed = await urlCache.refreshStream(lineupId);
-				const refreshedSafetyCheck = await resolveAndValidateUrl(refreshed.url);
+				const refreshedSafetyCheck = await resolveAndValidateUrl(refreshed.url, {
+					allowPrivateLan
+				});
 				if (!refreshedSafetyCheck.safe) {
 					const error = new Error(`Refreshed stream URL blocked: ${refreshedSafetyCheck.reason}`);
 					Object.assign(error, { status: 403 });
@@ -460,8 +467,13 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		);
 	}
 
+	// Cache entry already exists by the time this route is hit (the initial
+	// playlist/manifest resolution populated it), so this is the owning
+	// account's opt-in without a second DB lookup.
+	const allowPrivateLan = urlCache.getCached(lineupId)?.allowPrivateLan ?? false;
+
 	// SSRF protection (with DNS resolution)
-	const safetyCheck = await resolveAndValidateUrl(decodedUrl);
+	const safetyCheck = await resolveAndValidateUrl(decodedUrl, { allowPrivateLan });
 	if (!safetyCheck.safe) {
 		logger.warn(
 			{
@@ -508,7 +520,10 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 					redirect: 'manual',
 					signal: request.signal
 				},
-				lineupId
+				lineupId,
+				LIVETV_MAX_RETRIES,
+				true,
+				allowPrivateLan
 			);
 
 			// Handle redirects with SSRF validation
@@ -517,7 +532,9 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 				if (location) {
 					await response.body?.cancel();
 					const redirectUrl = new URL(location, currentUrl).toString();
-					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl);
+					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, {
+						allowPrivateLan
+					});
 					if (!redirectSafetyCheck.safe) {
 						logger.warn(
 							{
@@ -689,7 +706,8 @@ export const HEAD: RequestHandler = async ({ params, url, request }) => {
 			{ status: 403, headers: { 'Content-Type': 'application/json' } }
 		);
 	}
-	const safetyCheck = await resolveAndValidateUrl(segmentUrl);
+	const allowPrivateLan = getStreamUrlCache().getCached(lineupId)?.allowPrivateLan ?? false;
+	const safetyCheck = await resolveAndValidateUrl(segmentUrl, { allowPrivateLan });
 	if (!safetyCheck.safe) {
 		return new Response(JSON.stringify({ error: 'URL blocked', reason: safetyCheck.reason }), {
 			status: 403,
@@ -720,14 +738,15 @@ export const HEAD: RequestHandler = async ({ params, url, request }) => {
 				},
 				lineupId,
 				0,
-				false
+				false,
+				allowPrivateLan
 			);
 			if (response.status < 300 || response.status >= 400) break;
 			const location = response.headers.get('location');
 			if (!location) break;
 			await response.body?.cancel();
 			const redirectUrl = new URL(location, currentUrl).toString();
-			const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl);
+			const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, { allowPrivateLan });
 			if (!redirectSafetyCheck.safe) {
 				return new Response(
 					JSON.stringify({

@@ -173,6 +173,8 @@ export interface LiveTvAccount {
 	providerType: LiveTvProviderType;
 	enabled: boolean;
 	plexStreamLimit: number;
+	/** Opt-in: allow this account's streams to resolve to an RFC1918 LAN address at stream time. Default off. */
+	allowLocalNetwork: boolean;
 
 	// Provider-specific configs (only one will be populated based on providerType)
 	stalkerConfig?: StalkerConfig;
@@ -215,6 +217,7 @@ export interface LiveTvAccountInput {
 	providerType: LiveTvProviderType;
 	enabled?: boolean;
 	plexStreamLimit?: number;
+	allowLocalNetwork?: boolean;
 
 	// Provider configs
 	stalkerConfig?: StalkerConfig;
@@ -230,6 +233,7 @@ export interface LiveTvAccountUpdate {
 	name?: string;
 	enabled?: boolean;
 	plexStreamLimit?: number;
+	allowLocalNetwork?: boolean;
 
 	// Provider configs (can update individual fields)
 	stalkerConfig?: Partial<StalkerConfig>;
