@@ -2,6 +2,7 @@
 	import { withBase } from '#lib/paths.js';
 	import { Check, LoaderCircle, Plus } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { invalidateAll } from '$app/navigation';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import LibraryMediaCard from '#lib/components/library/LibraryMediaCard.svelte';
@@ -95,6 +96,11 @@
 				)
 	);
 
+	/** Thrown instead of returning null, so a MusicBrainz hiccup reads
+	 *  differently from "no match found" - the add button otherwise fails
+	 *  silently whenever the shared MusicBrainz API is busy or throttled. */
+	class ResolveError extends Error {}
+
 	async function resolveTarget(): Promise<string | null> {
 		// An artist row resolves as an artist; albums and songs resolve through
 		// the album - a song's own title is not a release group.
@@ -105,7 +111,9 @@
 			if (item.subtitle) params.set('artist', item.subtitle);
 			if (albumLabel) params.set('album', albumLabel);
 		}
-		const search = await fetch(withBase(`/api/music/search?${params}`)).then((r) => r.json());
+		const response = await fetch(withBase(`/api/music/search?${params}`));
+		const search = await response.json();
+		if (!response.ok) throw new ResolveError(search.error ?? m.music_searchFailed());
 		const hit = (search.results ?? [])[0] as { mbid?: string } | undefined;
 		return hit?.mbid ?? null;
 	}
@@ -125,12 +133,14 @@
 			const mbid = await resolveTarget();
 			if (!mbid) {
 				addState = 'missing';
+				toasts.error(m.music_noAlbumForSong());
 				return;
 			}
 			addMbid = mbid;
 			confirmOpen = true;
-		} catch {
+		} catch (err) {
 			addState = 'failed';
+			toasts.error(err instanceof Error ? err.message : m.music_searchFailed());
 		} finally {
 			busy = false;
 		}
