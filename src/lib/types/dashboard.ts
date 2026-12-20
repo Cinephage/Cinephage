@@ -56,6 +56,7 @@ export interface RecentlyAddedAlbum {
 	hasFile: boolean | null;
 	monitored: boolean | null;
 	trackCount: number | null;
+	missingTrackCount: number;
 	/** True when a local cover or a MusicBrainz edition can serve the art. */
 	hasCover: boolean;
 	added: string | null;

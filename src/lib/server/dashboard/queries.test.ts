@@ -8,6 +8,7 @@ import {
 	albums,
 	artists,
 	mediaItems,
+	tracks,
 	trackFiles
 } from '#lib/server/db/schema.js';
 
@@ -154,8 +155,24 @@ describe('music on the dashboard', () => {
 			year: 2024,
 			hasFile: true,
 			monitored: true,
-			hasCover: true
+			hasCover: true,
+			missingTrackCount: 0
 		});
+	});
+
+	it('counts an album track with no file toward its missing count', async () => {
+		seedAlbum();
+		testDb.db
+			.insert(tracks)
+			.values([
+				{ id: 'tr-1', albumId: 'al-1', title: 'One', hasFile: true },
+				{ id: 'tr-2', albumId: 'al-1', title: 'Two', hasFile: false }
+			])
+			.run();
+
+		const recent = await getRecentlyAdded();
+
+		expect(recent.albums[0]).toMatchObject({ trackCount: 2, missingTrackCount: 1 });
 	});
 });
 

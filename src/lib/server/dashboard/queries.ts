@@ -10,6 +10,7 @@ import {
 	episodes,
 	episodeFiles,
 	movieFiles,
+	tracks,
 	trackFiles,
 	downloadQueue,
 	downloadHistory,
@@ -446,9 +447,21 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 				.orderBy(desc(albums.added))
 				.limit(6);
 
+			const albumIds = rows.map((row) => row.id);
+			const missingTrackCounts =
+				albumIds.length === 0
+					? []
+					: await db
+							.select({ albumId: tracks.albumId, count: count() })
+							.from(tracks)
+							.where(and(inArray(tracks.albumId, albumIds), eq(tracks.hasFile, false)))
+							.groupBy(tracks.albumId);
+			const missingTrackMap = new Map(missingTrackCounts.map((row) => [row.albumId, row.count]));
+
 			return rows.map(({ coverPath, releaseMbid, ...row }) => ({
 				...row,
-				hasCover: Boolean(coverPath ?? releaseMbid)
+				hasCover: Boolean(coverPath ?? releaseMbid),
+				missingTrackCount: missingTrackMap.get(row.id) ?? 0
 			}));
 		})()
 	]);

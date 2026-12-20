@@ -41,6 +41,7 @@ vite.config.ts.timestamp-*
 # Runtime logs and local app data
 /logs/
 /data/logs/
+/data/tools/
 /data/avatars/
 /data/channel-logos/
 /data/music-covers/
