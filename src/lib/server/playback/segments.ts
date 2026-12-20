@@ -1,6 +1,6 @@
 /**
  * Media segments: typed time ranges (intro, recap, credits, preview) for a
- * library file — the server primitive behind Skip Intro / Skip Recap / Skip
+ * library file - the server primitive behind Skip Intro / Skip Recap / Skip
  * Credits, mirroring Jellyfin's media segments.
  *
  * v1 detector reads container chapter names (the same source as Jellyfin's

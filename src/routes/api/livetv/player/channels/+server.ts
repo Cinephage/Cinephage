@@ -1,4 +1,4 @@
-/** GET /api/livetv/player/channels — the player's surf list with now/next attached. */
+/** GET /api/livetv/player/channels - the player's surf list with now/next attached. */
 
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';

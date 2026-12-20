@@ -104,7 +104,7 @@ export function stripBase(pathname: string): string {
 
 /**
  * Append an app path to an absolute URL, keeping whatever path the URL already
- * carries — a proxy prefix, this build's BASE_PATH, an External URL's subpath —
+ * carries - a proxy prefix, this build's BASE_PATH, an External URL's subpath -
  * so callers never have to know which of them is already present. The path's
  * own query and fragment replace the URL's.
  *

@@ -1,4 +1,4 @@
-/** POST /api/livetv/player/play — open a playback session for one lineup channel. */
+/** POST /api/livetv/player/play - open a playback session for one lineup channel. */
 
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';

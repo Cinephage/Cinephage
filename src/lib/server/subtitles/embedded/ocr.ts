@@ -140,7 +140,7 @@ export function splitPages(stdout: string, expected: number): string[] {
 }
 
 const FRENCH_WORD_I_FIXES: Array<[RegExp, string]> = [
-	// "II y a", "IIs", "IIe" — a capital L-less "Il" read as two capital i.
+	// "II y a", "IIs", "IIe" - a capital L-less "Il" read as two capital i.
 	[/\bII(s?)\b/g, 'Il$1'],
 	[/\bIIe(s?)\b/g, 'Ile$1'],
 	// French has no "I'": it is "l'" ("I'homme" -> "l'homme").

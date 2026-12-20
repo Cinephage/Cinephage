@@ -2,7 +2,7 @@
  * Video keyframe lookups for seek-by-restart.
  *
  * A remux copies the video bitstream, so ffmpeg can only start a session at a
- * keyframe at or before the requested position — not at the exact timestamp.
+ * keyframe at or before the requested position - not at the exact timestamp.
  * The client maps the session's local timeline onto file time with
  * `startPositionSec`, so that value has to be the keyframe the session really
  * starts at (otherwise timeline, overlays and subtitle sidecars drift by up to
@@ -122,7 +122,7 @@ function probeKeyframesInWindow(
 
 /**
  * Every video keyframe timestamp in the file (ascending, seconds). Slow on
- * long files — only used when container metadata (MKV cues) is unavailable.
+ * long files - only used when container metadata (MKV cues) is unavailable.
  */
 export function listKeyframes(sourcePath: string): Promise<number[] | null> {
 	return probeKeyframes(sourcePath, null, KEYFRAME_SCAN_TIMEOUT_MS);

@@ -5813,7 +5813,7 @@
 	"users_ssoSaveFailed": "Couldn't save the single sign-on settings.",
 	"users_ssoIssuerInsecure": "This issuer is plain HTTP, so the client secret and tokens travel unencrypted. Use it only on a network you trust.",
 	"users_ssoIncomplete": "Add the issuer URL and client ID before enabling single sign-on.",
-	"users_ssoNoAdminPassword": "Give an administrator account a password first — with the password form hidden, an outage at the provider would lock everyone out.",
+	"users_ssoNoAdminPassword": "Give an administrator account a password first - with the password form hidden, an outage at the provider would lock everyone out.",
 	"users_ssoTestConnection": "Test connection",
 	"users_ssoTestOk": "Connected to {issuer}.",
 	"users_ssoTestFailed": "Couldn't reach the provider: {error}",

@@ -1,4 +1,4 @@
-/** GET /api/livetv/player/channels/[id] — one lineup channel with now/next. */
+/** GET /api/livetv/player/channels/[id] - one lineup channel with now/next. */
 
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';

@@ -5,7 +5,7 @@
  *
  * The same file-id space as playback negotiation (`movie_files` / `episode_files`
  * rows). Rows whose format is not WebVTT-convertible (ASS/SSA/binary) are left
- * out — the serving route rejects them instead of relabelling garbage as VTT.
+ * out - the serving route rejects them instead of relabelling garbage as VTT.
  */
 
 import { eq, inArray } from 'drizzle-orm';
