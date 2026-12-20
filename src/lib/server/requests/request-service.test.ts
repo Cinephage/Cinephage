@@ -78,6 +78,10 @@ const seriesDetails = {
 	]
 };
 
+const placeholderMovie = vi.hoisted(() => vi.fn());
+const placeholderSeries = vi.hoisted(() => vi.fn());
+const placeholderRemoveMovie = vi.hoisted(() => vi.fn());
+const placeholderRemoveSeries = vi.hoisted(() => vi.fn());
 const addMovieToLibrary = vi.hoisted(() => vi.fn());
 const addSeriesToLibrary = vi.hoisted(() => vi.fn());
 const triggerMovieSearch = vi.hoisted(() => vi.fn(async () => ({ triggered: true })));
@@ -96,6 +100,13 @@ vi.mock('#lib/server/library/LibraryAddService.js', () => ({
 }));
 
 vi.mock('#lib/server/library/add/add-movie.js', () => ({ addMovieToLibrary }));
+vi.mock('#lib/server/streaming/stream-placeholders.js', () => ({
+	createMoviePlaceholder: placeholderMovie,
+	createEpisodePlaceholders: placeholderSeries,
+	removeMoviePlaceholders: placeholderRemoveMovie,
+	removeEpisodePlaceholders: placeholderRemoveSeries,
+	isStreamPlaceholderAvailable: vi.fn(async () => true)
+}));
 vi.mock('#lib/server/library/add/add-series.js', () => ({ addSeriesToLibrary }));
 vi.mock('#lib/server/blocked-media/service.js', () => ({
 	blockedMediaService: { isBlocked: vi.fn(async () => false) }
@@ -686,6 +697,91 @@ describe('approve', () => {
 
 		const cancelled = await svc.cancel(created.id, viewer());
 		expect(cancelled.status).toBe('cancelled');
+	});
+});
+
+describe('stream while downloading', () => {
+	const admin = () => ({ id: adminId, role: 'admin' as const });
+
+	beforeEach(async () => {
+		// An earlier case leaves fetchSeriesDetails overridden with a single season.
+		const { fetchSeriesDetails } = await import('#lib/server/library/LibraryAddService.js');
+		vi.mocked(fetchSeriesDetails).mockResolvedValue(seriesDetails as never);
+		placeholderMovie.mockReset().mockResolvedValue({ written: true, count: 1, fileId: 'ph-1' });
+		placeholderSeries.mockReset().mockResolvedValue({ written: true, count: 1, fileIds: [] });
+		placeholderRemoveMovie.mockReset().mockResolvedValue(1);
+		placeholderRemoveSeries.mockReset().mockResolvedValue(1);
+	});
+
+	it('stores streamNow and writes a movie placeholder on approval without fulfilling the request', async () => {
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, streamNow: true });
+		expect(created.streamNow).toBe(true);
+		expect(placeholderMovie).not.toHaveBeenCalled();
+
+		const approved = await svc.approve(created.id, admin());
+		expect(approved.status).toBe('approved');
+		expect(placeholderMovie).toHaveBeenCalledWith('movie-added-42');
+	});
+
+	it('leaves download-only requests without a placeholder', async () => {
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
+		expect(created.streamNow).toBe(false);
+
+		await svc.approve(created.id, admin());
+		expect(placeholderMovie).not.toHaveBeenCalled();
+	});
+
+	it('writes series placeholders for the requested scope', async () => {
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), {
+			mediaType: 'series',
+			tmdbId: 77,
+			seasons: [1],
+			streamNow: true
+		});
+		await svc.approve(created.id, admin());
+		expect(placeholderSeries).toHaveBeenCalledWith('series-added-77', {
+			seasons: [1],
+			episodes: []
+		});
+	});
+
+	it('removes placeholders when an approved streamNow request is declined', async () => {
+		testDb.db
+			.insert(movies)
+			.values({
+				id: 'm-existing',
+				tmdbId: 42,
+				title: 'Test Movie',
+				path: 'folder-m-existing',
+				hasFile: false,
+				monitored: false
+			})
+			.run();
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, streamNow: true });
+		const approved = await svc.approve(created.id, admin());
+		expect(approved.movieId).toBe('m-existing');
+
+		await svc.decline(created.id, admin(), 'no');
+		expect(placeholderRemoveMovie).toHaveBeenCalledWith('m-existing');
+	});
+
+	it('does not remove placeholders when a pending streamNow request is declined', async () => {
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, streamNow: true });
+		await svc.decline(created.id, admin(), 'no');
+		expect(placeholderRemoveMovie).not.toHaveBeenCalled();
+	});
+
+	it('keeps the approval alive when the placeholder write throws', async () => {
+		placeholderMovie.mockRejectedValueOnce(new Error('disk full'));
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, streamNow: true });
+		const approved = await svc.approve(created.id, admin());
+		expect(approved.status).toBe('approved');
 	});
 });
 

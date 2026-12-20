@@ -14,7 +14,9 @@ import { eq, sql } from 'drizzle-orm';
 import { getRequestService } from '#lib/server/requests/RequestService.js';
 import { getRequestSettingsService } from '#lib/server/requests/RequestSettingsService.js';
 import { requesterFromLocals } from '#lib/server/requests/http.js';
+import { isStreamPlaceholderAvailable } from '#lib/server/streaming/stream-placeholders.js';
 
+/** Count the signed-in user's open media requests */
 export const GET: RequestHandler = async (event) => {
 	const requester = requesterFromLocals(event.locals);
 	if (!requester) {
@@ -67,6 +69,7 @@ export const GET: RequestHandler = async (event) => {
 		quota,
 		autoApprove,
 		tvQuotaUnit: globalSettings.tvQuotaUnit,
-		selectableProfiles
+		selectableProfiles,
+		streamAvailable: await isStreamPlaceholderAvailable()
 	});
 };

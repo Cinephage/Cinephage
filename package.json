@@ -29,6 +29,8 @@
 		"fix:episode-file-links": "node scripts/repair-episode-file-links.js",
 		"library:backfill-release-metadata": "npx tsx scripts/backfill-release-metadata.ts",
 		"library:export-release-metadata-audit": "npx tsx scripts/export-release-metadata-audit.ts",
+		"library:backfill-media-streams": "npx tsx scripts/backfill-media-streams.ts",
+		"playback:decision-report": "npx tsx scripts/playback-decision-report.ts",
 		"generate:language-data": "npx tsx scripts/generate-language-data.ts",
 		"db:reset": "node -e \"require('fs').rmSync('data/cinephage.db',{force:true});console.log('Database deleted. Will be recreated on next startup.')\"",
 		"db:info": "sqlite3 data/cinephage.db \"SELECT value FROM settings WHERE key='schema_version'\" 2>/dev/null || echo 'No database found'",

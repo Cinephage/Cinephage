@@ -18,6 +18,7 @@ vi.mock('#lib/server/livetv/streaming/StreamUrlCache.js', () => ({
 		// These tests exercise proxy mechanics against provider.test; the
 		// host-binding rule has its own coverage in livetv-host-binding.test.ts.
 		allowHost: vi.fn(),
+		allowHostsFromPlaylist: vi.fn(),
 		hasAllowedHosts: vi.fn().mockReturnValue(true),
 		isHostAllowed: vi.fn().mockReturnValue(true)
 	})

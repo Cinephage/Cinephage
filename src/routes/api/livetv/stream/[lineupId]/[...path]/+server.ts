@@ -23,6 +23,7 @@ import {
 } from '#lib/server/livetv/streaming/StreamUrlCache.js';
 import { createCamoUnwrapTransform } from '#lib/server/livetv/streaming/camo-unwrap.js';
 import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.js';
+import { streamAuthQuery } from '#lib/server/livetv/streaming/stream-auth-query.js';
 import { STB_USER_AGENT } from '#lib/server/livetv/stalker/StalkerPortalClient.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -306,7 +307,8 @@ function encodeProviderHeaders(headers?: Record<string, string>): string | undef
 function makeLiveTvProxyUrlBuilder(
 	baseUrl: string,
 	lineupId: string,
-	encodedHeaders?: string
+	encodedHeaders?: string,
+	authSuffix = ''
 ): (absoluteUrl: string, isSegment: boolean) => string {
 	return (absoluteUrl: string, isSegment: boolean): string => {
 		const extension = isSegment ? 'ts' : 'm3u8';
@@ -314,7 +316,7 @@ function makeLiveTvProxyUrlBuilder(
 		if (encodedHeaders) {
 			proxyUrl += `&h=${encodeURIComponent(encodedHeaders)}`;
 		}
-		return proxyUrl;
+		return `${proxyUrl}${authSuffix}`;
 	};
 }
 
@@ -393,8 +395,10 @@ function segmentResponseContentType(upstreamContentType: string): string {
 	return 'video/mp2t';
 }
 
+/** Proxy a Live TV HLS manifest or segment */
 export const GET: RequestHandler = async ({ params, url, request }) => {
 	const { lineupId } = params;
+	const authQuery = streamAuthQuery(url);
 
 	// Get segment URL from query parameter
 	const segmentUrl = url.searchParams.get('url');
@@ -582,19 +586,18 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 				const rewritten = rewriteHlsPlaylistUrls(
 					playlist,
 					decodedUrl,
-					makeLiveTvProxyUrlBuilder(baseUrl, lineupId, encodeProviderHeaders(providerHeaders))
+					makeLiveTvProxyUrlBuilder(
+						baseUrl,
+						lineupId,
+						encodeProviderHeaders(providerHeaders),
+						authQuery
+					)
 				);
 
 				// A playlist's segment URLs frequently live on a different host
 				// (CDN) than the playlist itself. Learn those hosts here, otherwise
 				// the binding check would reject every segment the playlist points at.
-				for (const match of playlist.matchAll(/^\s*(https?:\/\/[^\s#]+)\s*$/gm)) {
-					try {
-						urlCache.allowHost(lineupId, new URL(match[1]).host.toLowerCase());
-					} catch {
-						// Malformed line - rewriteHlsPlaylistUrls already ignored it.
-					}
-				}
+				urlCache.allowHostsFromPlaylist(lineupId, playlist);
 
 				return new Response(rewritten, {
 					status: 200,
@@ -658,6 +661,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 	}
 };
 
+/** Probe a Live TV stream resource (HEAD) */
 export const HEAD: RequestHandler = async ({ params, url, request }) => {
 	const segmentUrl = url.searchParams.get('url');
 

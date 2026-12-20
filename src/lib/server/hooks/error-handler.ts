@@ -42,6 +42,7 @@ const handleError: HandleServerError = ({ error, event }) => {
 
 	if (isAppError(error)) {
 		return {
+			status: error.statusCode,
 			message: error.message,
 			code: error.code,
 			supportId

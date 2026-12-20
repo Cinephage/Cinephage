@@ -64,9 +64,26 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			);
 		}
 
-		const body: AutoSearchRequest = await request.json();
-		const { type, episodeId, seasonNumber, episodeIds } = body;
-
+		let parsed: Partial<AutoSearchRequest>;
+		try {
+			const raw = await request.text();
+			parsed = raw.trim() ? (JSON.parse(raw) as Partial<AutoSearchRequest>) : {};
+		} catch {
+			return new Response(JSON.stringify({ success: false, error: 'Invalid JSON body' }), {
+				status: 400,
+				headers: { 'Content-Type': 'application/json' }
+			});
+		}
+		const { type, episodeId, seasonNumber, episodeIds } = parsed;
+		if (type !== 'episode' && type !== 'season' && type !== 'missing' && type !== 'bulk') {
+			return new Response(
+				JSON.stringify({
+					success: false,
+					error: 'type is required (episode, season, missing or bulk)'
+				}),
+				{ status: 400, headers: { 'Content-Type': 'application/json' } }
+			);
+		}
 		return createSSEOperationStream(
 			request,
 			async ({ send, close, isAborted }) => {

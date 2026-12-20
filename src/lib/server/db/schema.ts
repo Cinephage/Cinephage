@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import type { ProtocolSettings } from '#lib/server/indexers/types/index.js';
 import type { NewznabCategory } from '#lib/server/indexers/newznab/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
+import type { MediaChapter, StreamInventory } from '#lib/types/playback.js';
 import type { SwarmHealth } from '#lib/types/queue.js';
 import type { AudioPreference, SubtitleRequirement } from '#lib/shared/language-profile.js';
 import type { EpgDvrMetadata, EpgLocalizedText } from '#lib/types/livetv.js';
@@ -165,6 +166,62 @@ export const settings = sqliteTable('settings', {
 	key: text('key').primaryKey(),
 	value: text('value').notNull()
 });
+
+/**
+ * Per-user playback progress (Jellyfin's UserItemData.PlaybackPositionTicks).
+ * One row per user + library file; `report_seq` is the client's playback
+ * session sequence so an out-of-order progress POST cannot rewind the row.
+ */
+export const playbackProgress = sqliteTable(
+	'playback_progress',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		kind: text('kind', { enum: ['movie', 'episode'] }).notNull(),
+		fileId: text('file_id').notNull(),
+		positionMs: integer('position_ms').notNull().default(0),
+		durationMs: integer('duration_ms').notNull().default(0),
+		completed: integer('completed', { mode: 'boolean' }).notNull().default(false),
+		clientSessionId: text('client_session_id'),
+		reportSeq: integer('report_seq').notNull().default(0),
+		updatedAt: text('updated_at').notNull(),
+		createdAt: text('created_at').notNull()
+	},
+	(table) => [
+		primaryKey({ columns: [table.userId, table.kind, table.fileId] }),
+		index('idx_playback_progress_user_updated').on(table.userId, table.updatedAt)
+	]
+);
+
+export type PlaybackProgressRecord = typeof playbackProgress.$inferSelect;
+
+/**
+ * Typed time ranges per library file (Jellyfin media segments): the Skip
+ * Intro / Recap / Credits primitive. Rows are derived from container chapters
+ * by `playback/segments.ts`; the player reads them from `/api/playback/start`.
+ */
+export const mediaSegments = sqliteTable(
+	'media_segments',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		kind: text('kind', { enum: ['movie', 'episode'] }).notNull(),
+		fileId: text('file_id').notNull(),
+		type: text('type', { enum: ['intro', 'recap', 'credits', 'preview'] }).notNull(),
+		startSec: real('start_sec').notNull(),
+		endSec: real('end_sec').notNull(),
+		source: text('source', { enum: ['chapters', 'manual', 'chromaprint'] })
+			.notNull()
+			.default('chapters'),
+		createdAt: text('created_at').notNull(),
+		updatedAt: text('updated_at').notNull()
+	},
+	(table) => [index('idx_media_segments_file').on(table.kind, table.fileId)]
+);
+
+export type MediaSegmentRow = typeof mediaSegments.$inferSelect;
 
 // ============================================================================
 // Indexers - User-configured indexer instances
@@ -853,6 +910,10 @@ export const movieFiles = sqliteTable(
 			audioBitrate?: number;
 			audioLanguages?: string[];
 			subtitleLanguages?: string[];
+			/** Per-track inventory for playback decisions (local files only). */
+			streams?: StreamInventory;
+			/** Container chapter markers (local files only). */
+			chapters?: MediaChapter[];
 		}>(),
 		// Edition info (Director's Cut, Extended, etc.)
 		edition: text('edition'),
@@ -865,7 +926,9 @@ export const movieFiles = sqliteTable(
 		contentCategory: text('content_category').notNull().default('main'),
 		filenameSignature: text('filename_signature'),
 		contentHash: text('content_hash'),
-		contentHashAlgorithm: text('content_hash_algorithm')
+		contentHashAlgorithm: text('content_hash_algorithm'),
+		// Temporary .strm written for Stream + Download; retired by the real import.
+		isPlaceholder: integer('is_placeholder', { mode: 'boolean' }).notNull().default(false)
 	},
 	(table) => [
 		// One row per movie+path: re-grabs and streaming re-imports update the
@@ -1108,6 +1171,10 @@ export const episodeFiles = sqliteTable(
 			audioBitrate?: number;
 			audioLanguages?: string[];
 			subtitleLanguages?: string[];
+			/** Per-track inventory for playback decisions (local files only). */
+			streams?: StreamInventory;
+			/** Container chapter markers (local files only). */
+			chapters?: MediaChapter[];
 		}>(),
 		// Languages detected in file
 		languages: text('languages', { mode: 'json' }).$type<string[]>(),
@@ -1118,7 +1185,9 @@ export const episodeFiles = sqliteTable(
 		contentCategory: text('content_category').notNull().default('main'),
 		filenameSignature: text('filename_signature'),
 		contentHash: text('content_hash'),
-		contentHashAlgorithm: text('content_hash_algorithm')
+		contentHashAlgorithm: text('content_hash_algorithm'),
+		// Temporary .strm written for Stream + Download; retired by the real import.
+		isPlaceholder: integer('is_placeholder', { mode: 'boolean' }).notNull().default(false)
 	},
 	(table) => [uniqueIndex('idx_episode_files_unique_path').on(table.seriesId, table.relativePath)]
 );
@@ -4697,6 +4766,8 @@ export const requests = sqliteTable(
 		// Null = library profile, then the default one. No FK: a deleted profile
 		// degrades to that fallback at approval time.
 		scoringProfileId: text('scoring_profile_id'),
+		// Viewer asked for an instant stream placeholder while the download runs.
+		streamNow: integer('stream_now', { mode: 'boolean' }).notNull().default(false),
 		expiresAt: text('expires_at'),
 		decidedAt: text('decided_at'),
 		fulfilledAt: text('fulfilled_at'),

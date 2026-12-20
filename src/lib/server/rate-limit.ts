@@ -60,6 +60,15 @@ function shouldEnforceApiRateLimit(event: RequestEvent): boolean {
 		return false;
 	}
 
+	// A signed player play token is the streaming credential for that request.
+	// An HLS player pulls a master, a variant and a segment every few seconds,
+	// which the shared per-IP ceiling would cut off mid-stream, exactly like
+	// the streaming API key path above. The token and its live session are
+	// re-verified in hooks on every request.
+	if (isTokenApiKeyRoute(pathname) && event.locals.livePlayToken) {
+		return false;
+	}
+
 	// Authenticated traffic is limited too. It used to be exempt so a shared
 	// LAN IP would not throttle the UI, but that let any viewer hammer
 	// viewer-allowed endpoints (and fan-out routes like /api/calendar) without
@@ -97,6 +106,17 @@ const AUTHENTICATED_API_LIMIT: RateLimitConfig = {
 const ACTIVITY_STREAM_LIMIT: RateLimitConfig = {
 	windowMs: 15 * 60 * 1000, // 15 minutes
 	maxRequests: 300
+};
+
+/**
+ * Per-session ceiling for signed live TV play-token traffic. HLS pulls a
+ * manifest and a segment every few seconds, so the shared anonymous bucket is
+ * wrong - but a token must not mean uncapped traffic either: a viewer who
+ * mints a token cannot loop the stream route without bound.
+ */
+const LIVE_PLAY_TOKEN_LIMIT: RateLimitConfig = {
+	windowMs: 60 * 1000, // 1 minute
+	maxRequests: 240
 };
 
 /**
@@ -260,11 +280,23 @@ function getRateLimitInfo(
  * Returns null if allowed, or a Response if rate limited
  */
 export function checkApiRateLimit(event: RequestEvent): Response | null {
-	if (!shouldEnforceApiRateLimit(event)) {
+	const pathname = stripBase(event.url.pathname);
+
+	// Live TV play-token streams skip the shared per-IP bucket (an HLS client
+	// would cut itself off mid-stream), but each playback session gets its own
+	// bounded ceiling instead of being unlimited.
+	if (event.locals.livePlayToken && isTokenApiKeyRoute(pathname)) {
+		const sessionId = event.locals.livePlayTokenSessionId ?? 'unknown';
+		const key = `live-play:${sessionId}`;
+		if (!isWithinLimit(key, LIVE_PLAY_TOKEN_LIMIT)) {
+			return rateLimitResponse(LIVE_PLAY_TOKEN_LIMIT, key);
+		}
 		return null;
 	}
 
-	const pathname = stripBase(event.url.pathname);
+	if (!shouldEnforceApiRateLimit(event)) {
+		return null;
+	}
 
 	// Determine rate limit config based on route
 	let config: RateLimitConfig;
@@ -293,28 +325,31 @@ export function checkApiRateLimit(event: RequestEvent): Response | null {
 	const key = getRateLimitKey(event, keyPrefix);
 
 	if (!isWithinLimit(key, config)) {
-		const info = getRateLimitInfo(key, config);
-
-		return new Response(
-			JSON.stringify({
-				success: false,
-				error: 'Rate limit exceeded. Please try again later.',
-				code: 'RATE_LIMITED'
-			}),
-			{
-				status: 429,
-				headers: {
-					'Content-Type': 'application/json',
-					'X-RateLimit-Limit': String(config.maxRequests),
-					'X-RateLimit-Remaining': '0',
-					'X-RateLimit-Reset': String(Math.ceil(info.resetTime / 1000)),
-					'Retry-After': String(Math.ceil((info.resetTime - Date.now()) / 1000))
-				}
-			}
-		);
+		return rateLimitResponse(config, key);
 	}
 
 	return null;
+}
+
+function rateLimitResponse(config: RateLimitConfig, key: string): Response {
+	const info = getRateLimitInfo(key, config);
+	return new Response(
+		JSON.stringify({
+			success: false,
+			error: 'Rate limit exceeded. Please try again later.',
+			code: 'RATE_LIMITED'
+		}),
+		{
+			status: 429,
+			headers: {
+				'Content-Type': 'application/json',
+				'X-RateLimit-Limit': String(config.maxRequests),
+				'X-RateLimit-Remaining': '0',
+				'X-RateLimit-Reset': String(Math.ceil(info.resetTime / 1000)),
+				'Retry-After': String(Math.ceil((info.resetTime - Date.now()) / 1000))
+			}
+		}
+	);
 }
 
 /**

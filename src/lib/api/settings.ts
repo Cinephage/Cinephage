@@ -22,7 +22,8 @@ import type {
 	NamingPreview,
 	LibraryClassificationUpdate,
 	BackupImport,
-	FileManagementSettings
+	FileManagementSettings,
+	PlaybackSettings
 } from '#lib/validation/schemas.js';
 import type { KindId } from '#lib/media-kinds/registry.js';
 
@@ -1423,4 +1424,44 @@ export async function fixMediaFilePermissions() {
 
 export async function getMediaPermissionRepairStatus() {
 	return apiGet<MediaPermissionRepairStatus>('/api/library/fix-media-permissions');
+}
+
+export interface PlaybackSettingsResponse extends PlaybackSettings {
+	success: boolean;
+	resolvedTempDir: string;
+	resolvedTrickplayDir: string;
+}
+
+export async function getPlaybackSettings(): Promise<PlaybackSettingsResponse> {
+	return apiGet<PlaybackSettingsResponse>('/api/settings/playback');
+}
+
+export async function savePlaybackSettings(
+	settings: PlaybackSettings
+): Promise<PlaybackSettingsResponse> {
+	return apiPut<PlaybackSettingsResponse>('/api/settings/playback', settings);
+}
+
+export interface PlaybackSessionSummary {
+	id: string;
+	userId: string;
+	kind: 'movie' | 'episode';
+	fileId: string;
+	title: string;
+	subtitle: string | null;
+	method: 'direct' | 'remux' | 'transcode';
+	startPositionSec: number;
+	durationSec: number | null;
+	status: string;
+	createdAt: number;
+	lastAccessAt: number;
+}
+
+export async function getActivePlaybackSessions(): Promise<PlaybackSessionSummary[]> {
+	const response = await apiGet<{ sessions: PlaybackSessionSummary[] }>('/api/playback/sessions');
+	return response.sessions ?? [];
+}
+
+export async function stopPlaybackSession(sessionId: string): Promise<void> {
+	await apiPost(`/api/playback/session/${encodeURIComponent(sessionId)}/stop`, {});
 }

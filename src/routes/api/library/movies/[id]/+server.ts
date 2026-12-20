@@ -172,7 +172,8 @@ export const GET: RequestHandler = async ({ params }) => {
 					quality: f.quality,
 					mediaInfo: f.mediaInfo,
 					releaseGroup: f.releaseGroup,
-					edition: f.edition
+					edition: f.edition,
+					isPlaceholder: f.isPlaceholder
 				})),
 				subtitles: existingSubtitles.map((s) => ({
 					id: s.id,
@@ -681,6 +682,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 };
 
 // Alias PUT to PATCH for convenience
+/** Update a movie's library item settings */
 export const PUT: RequestHandler = PATCH;
 
 /**

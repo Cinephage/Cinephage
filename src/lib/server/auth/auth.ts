@@ -23,6 +23,7 @@ import { plexAuth } from './plex-plugin.js';
 import { oidcAuth } from './oidc-plugin.js';
 import { jellyfinAuth } from './jellyfin-plugin.js';
 import { embyAuth } from './emby-plugin.js';
+import { devicePairingAuth } from './device-pairing-plugin.js';
 import { getTrustedProvisioningSource } from './provisioning.js';
 import { RESET_TOKEN_TTL_SECONDS, sendPasswordResetEmail } from './password-reset.js';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '#lib/auth/password-policy.js';
@@ -263,6 +264,7 @@ export const auth = betterAuth({
 		oidcAuth(),
 		jellyfinAuth(),
 		embyAuth(),
+		devicePairingAuth(),
 		sveltekitCookies(getRequestEvent) // Must be last plugin for proper cookie handling
 	],
 

@@ -50,6 +50,8 @@ const { ensureDefaultApiKeysForUser, regenerateRecoverableApiKey } =
 const { getSystemSettingsService } = await import('#lib/server/settings/SystemSettingsService.js');
 const { channelLineupService } = await import('#lib/server/livetv/lineup/ChannelLineupService.js');
 const { GET: playlist } = await import('../routes/api/livetv/playlist.m3u/+server');
+const { getPlaySessionService } = await import('#lib/server/livetv/player/PlaySessionService.js');
+const { mintLivePlayToken } = await import('#lib/server/livetv/player/play-token.js');
 const tunerHandlers = {
 	'/discover.json': (await import('../routes/(hdhomerun)/discover.json/+server')).GET,
 	'/lineup_status.json': (await import('../routes/(hdhomerun)/lineup_status.json/+server')).GET,
@@ -567,6 +569,68 @@ describe('hooks chain - viewer API gate', () => {
 		}
 	});
 
+	it('lets a viewer negotiate playback and read playback capabilities', async () => {
+		const caps = harness.makeEvent('GET', '/api/playback/capabilities', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(caps.event)).status).toBe(200);
+
+		const start = harness.makeEvent('POST', '/api/playback/start', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({})
+		});
+		expect((await harness.callHandle(start.event)).status).toBe(200);
+
+		// Session playlist/segments/sidecars are readable and stop is callable.
+		const sessionFile = harness.makeEvent('GET', '/api/playback/session/pb_1/seg_00000.m4s', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(sessionFile.event)).status).toBe(200);
+
+		const sessionStop = harness.makeEvent('POST', '/api/playback/session/pb_1/stop', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({})
+		});
+		expect((await harness.callHandle(sessionStop.event)).status).toBe(200);
+
+		// Only the negotiation POST and the capabilities GET are allowlisted
+		// outside the session paths (session routes check ownership themselves).
+		const wrongMethod = harness.makeEvent('GET', '/api/playback/start', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(wrongMethod.event)).status).toBe(403);
+
+		const sessionDelete = harness.makeEvent('DELETE', '/api/playback/session/pb_1/stop', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(sessionDelete.event)).status).toBe(403);
+	});
+
+	it('lets a viewer read the global language settings but not change them', async () => {
+		const read = harness.makeEvent('GET', '/api/subtitles/language-settings', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(read.event)).status).toBe(200);
+
+		const write = harness.makeEvent('PUT', '/api/subtitles/language-settings', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({ region: 'US' })
+		});
+		expect((await harness.callHandle(write.event)).status).toBe(403);
+	});
+
 	it('lets a viewer load cached TMDB images', async () => {
 		// The cache answers with the image, or a redirect to TMDB when it
 		// can't fetch it; either way the viewer gate must not refuse it.
@@ -903,6 +967,130 @@ describe('hooks chain - viewer gate hardening', () => {
 		});
 		const allowedResponse = await harness.callHandle(allowed.event);
 		expect(allowedResponse.status).toBe(200);
+	});
+
+	it('lets a viewer read the live TV player surface and open/stop playback, but not admin live routes', async () => {
+		for (const [method, path] of [
+			['GET', '/api/livetv/player/info'],
+			['GET', '/api/livetv/player/channels'],
+			['GET', '/api/livetv/player/channels/item-1'],
+			['GET', '/api/livetv/player/guide'],
+			['POST', '/api/livetv/player/play'],
+			['POST', '/api/livetv/player/stop']
+		] as const) {
+			const { event } = harness.makeEvent(method, path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json'
+				},
+				body: method === 'POST' ? JSON.stringify({}) : undefined
+			});
+			const response = await harness.callHandle(event);
+			expect(response.status, `${method} ${path}`).toBe(200);
+		}
+
+		const accounts = harness.makeEvent('GET', '/api/livetv/accounts', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(accounts.event)).status).toBe(403);
+
+		const listPost = harness.makeEvent('POST', '/api/livetv/player/channels', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json'
+			},
+			body: JSON.stringify({})
+		});
+		expect((await harness.callHandle(listPost.event)).status).toBe(403);
+	});
+
+	it('accepts a signed play token on its own stream route only', async () => {
+		const viewerRow = db
+			.select()
+			.from(user)
+			.all()
+			.find((row) => row.username === 'hookviewer')!;
+		const accountId = 'play-token-account';
+		db.insert(livetvAccounts)
+			.values({ id: accountId, name: 'Play token test', providerType: 'm3u' })
+			.run();
+		db.insert(livetvChannels)
+			.values([
+				{
+					id: 'play-chan-1',
+					accountId,
+					providerType: 'm3u',
+					externalId: 'pc1',
+					name: 'Play One'
+				},
+				{
+					id: 'play-chan-2',
+					accountId,
+					providerType: 'm3u',
+					externalId: 'pc2',
+					name: 'Play Two'
+				}
+			])
+			.run();
+		db.insert(channelLineupItems)
+			.values([
+				{
+					id: 'play-item-1',
+					accountId,
+					channelId: 'play-chan-1',
+					position: 101,
+					channelNumber: 99
+				},
+				{
+					id: 'play-item-2',
+					accountId,
+					channelId: 'play-chan-2',
+					position: 102,
+					channelNumber: 100
+				}
+			])
+			.run();
+
+		const service = getPlaySessionService();
+		const session = service.create({
+			userId: viewerRow.id,
+			lineupItemId: 'play-item-1',
+			ttlMs: 60 * 60 * 1000
+		});
+		const { token } = mintLivePlayToken({
+			userId: viewerRow.id,
+			lineupItemId: 'play-item-1',
+			sessionId: session.id
+		});
+		const encoded = encodeURIComponent(token);
+
+		const ok = harness.makeEvent('GET', `/api/livetv/stream/play-item-1?token=${encoded}`);
+		expect((await harness.callHandle(ok.event)).status).toBe(200);
+
+		const okExt = harness.makeEvent('GET', `/api/livetv/stream/play-item-1.ts?token=${encoded}`);
+		expect((await harness.callHandle(okExt.event)).status).toBe(200);
+
+		const okSegment = harness.makeEvent(
+			'GET',
+			`/api/livetv/stream/play-item-1/segment.ts?url=https%3A%2F%2Fcdn.test%2Fseg.ts&token=${encoded}`
+		);
+		expect((await harness.callHandle(okSegment.event)).status).toBe(200);
+
+		const noCredential = harness.makeEvent('GET', '/api/livetv/stream/play-item-1');
+		expect((await harness.callHandle(noCredential.event)).status).toBe(401);
+
+		const wrongChannel = harness.makeEvent(
+			'GET',
+			`/api/livetv/stream/play-item-2?token=${encoded}`
+		);
+		expect((await harness.callHandle(wrongChannel.event)).status).toBe(401);
+
+		const bogus = harness.makeEvent('GET', '/api/livetv/stream/play-item-1?token=bogus');
+		expect((await harness.callHandle(bogus.event)).status).toBe(401);
+
+		service.stop(session.id, viewerRow.id);
+		const afterStop = harness.makeEvent('GET', `/api/livetv/stream/play-item-1?token=${encoded}`);
+		expect((await harness.callHandle(afterStop.event)).status).toBe(401);
 	});
 
 	it('a banned viewer loses their live session immediately', async () => {

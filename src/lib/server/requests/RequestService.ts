@@ -6,7 +6,6 @@ import {
 	seasons,
 	episodes,
 	movieFiles,
-	rootFolders,
 	albums,
 	scoringProfiles
 } from '#lib/server/db/schema.js';
@@ -19,6 +18,7 @@ import {
 } from '#lib/server/library/LibraryAddService.js';
 import { addMovieToLibrary } from '#lib/server/library/add/add-movie.js';
 import { addSeriesToLibrary } from '#lib/server/library/add/add-series.js';
+import { resolveDefaultRootFolderId } from '#lib/server/library/default-root-folder.js';
 import { blockedMediaService } from '#lib/server/blocked-media/service.js';
 import { addAlbumFromReleaseGroup } from '#lib/server/music/add-album.js';
 import { musicBrainz } from '#lib/server/music/musicbrainz.js';
@@ -28,6 +28,12 @@ import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 import { getRequestSettingsService, type RequestSettings } from './RequestSettingsService.js';
 import { getUserRequestSettingsService } from './UserRequestSettingsService.js';
 import { getRequestNotificationService } from './RequestNotificationService.js';
+import {
+	createEpisodePlaceholders,
+	createMoviePlaceholder,
+	removeEpisodePlaceholders,
+	removeMoviePlaceholders
+} from '#lib/server/streaming/stream-placeholders.js';
 import { requestStreamEvents } from './RequestStreamEvents.js';
 import {
 	ACTIVE_REQUEST_STATUSES,
@@ -52,6 +58,8 @@ export type CreateRequestInput =
 			episodes?: RequestEpisodeEntry[];
 			/** Quality profile to add with; omitted = library/default profile. */
 			scoringProfileId?: string;
+			/** Write a temporary .strm on approval so the title plays while it downloads. */
+			streamNow?: boolean;
 	  }
 	| { mediaType: 'music'; mbid: string };
 
@@ -409,6 +417,7 @@ export class RequestService {
 				requestedBy: requester.id,
 				actingUserId: requester.actingUserId ?? null,
 				scoringProfileId,
+				streamNow: input.streamNow === true,
 				expiresAt
 			})
 			.returning();
@@ -944,7 +953,13 @@ export class RequestService {
 	}
 
 	private async approveMovie(
-		request: { id: string; tmdbId: number; title: string; scoringProfileId: string | null },
+		request: {
+			id: string;
+			tmdbId: number;
+			title: string;
+			scoringProfileId: string | null;
+			streamNow: boolean;
+		},
 		targetFolderId: string
 	) {
 		const [existing] = await db
@@ -966,6 +981,7 @@ export class RequestService {
 				await db.update(movies).set({ monitored: true }).where(eq(movies.id, existing.id));
 			}
 			await db.update(requests).set({ movieId: existing.id }).where(eq(requests.id, request.id));
+			if (request.streamNow) await this.writeMoviePlaceholderSafely(existing.id);
 			await triggerMovieSearch({
 				movieId: existing.id,
 				tmdbId: existing.tmdbId,
@@ -988,6 +1004,7 @@ export class RequestService {
 			wantsSubtitles: true
 		});
 		await db.update(requests).set({ movieId: result.movieId }).where(eq(requests.id, request.id));
+		if (request.streamNow) await this.writeMoviePlaceholderSafely(result.movieId);
 	}
 
 	private async approveSeries(
@@ -997,6 +1014,7 @@ export class RequestService {
 			seasons: number[] | null;
 			episodes: RequestEpisodeEntry[] | null;
 			scoringProfileId: string | null;
+			streamNow: boolean;
 		},
 		targetFolderId: string
 	) {
@@ -1046,6 +1064,9 @@ export class RequestService {
 			}
 			await this.monitorSeriesScope(existing.id, requestedSeasons, requestedEpisodes);
 			await db.update(requests).set({ seriesId: existing.id }).where(eq(requests.id, request.id));
+			if (request.streamNow) {
+				await this.writeEpisodePlaceholdersSafely(existing.id, requestedSeasons, requestedEpisodes);
+			}
 			await triggerSeriesSearch({
 				seriesId: existing.id,
 				tmdbId: existing.tmdbId,
@@ -1075,7 +1096,49 @@ export class RequestService {
 
 		const seriesId = result.seriesId;
 		await db.update(requests).set({ seriesId }).where(eq(requests.id, request.id));
+		if (request.streamNow) {
+			await this.writeEpisodePlaceholdersSafely(seriesId, requestedSeasons, requestedEpisodes);
+		}
 		await this.snapshotEpisodeCounts(request.id, seriesId, requestedSeasons);
+	}
+
+	/** Best-effort placeholder writes: never fail the approval that triggered them. */
+	private async writeMoviePlaceholderSafely(movieId: string): Promise<void> {
+		try {
+			const result = await createMoviePlaceholder(movieId);
+			if (!result.written && result.reason) {
+				logger.info(
+					{ movieId, reason: result.reason },
+					'[Requests] Stream placeholder not written'
+				);
+			}
+		} catch (error) {
+			logger.warn(
+				{ movieId, error: error instanceof Error ? error.message : String(error) },
+				'[Requests] Stream placeholder failed'
+			);
+		}
+	}
+
+	private async writeEpisodePlaceholdersSafely(
+		seriesId: string,
+		seasons: number[],
+		episodes: RequestEpisodeEntry[]
+	): Promise<void> {
+		try {
+			const result = await createEpisodePlaceholders(seriesId, { seasons, episodes });
+			if (!result.written && result.reason) {
+				logger.info(
+					{ seriesId, reason: result.reason },
+					'[Requests] Stream placeholders not written'
+				);
+			}
+		} catch (error) {
+			logger.warn(
+				{ seriesId, error: error instanceof Error ? error.message : String(error) },
+				'[Requests] Stream placeholders failed'
+			);
+		}
 	}
 
 	/** Re-monitor path for series that already exist: exact requested scope. */
@@ -1138,38 +1201,7 @@ export class RequestService {
 		mediaType: RequestMediaType,
 		tmdbId: number | null
 	): Promise<string | null> {
-		if (mediaType === 'music') {
-			const musicFolders = await db
-				.select({
-					id: rootFolders.id,
-					isDefault: rootFolders.isDefault,
-					readOnly: rootFolders.readOnly
-				})
-				.from(rootFolders)
-				.where(and(eq(rootFolders.mediaType, 'music'), eq(rootFolders.readOnly, false)));
-			if (musicFolders.length === 0) return null;
-			return (musicFolders.find((c) => c.isDefault) ?? musicFolders[0]).id;
-		}
-
-		const folderMediaType = mediaType === 'movie' ? 'movie' : 'tv';
-		const candidates = await db
-			.select({
-				id: rootFolders.id,
-				mediaSubType: rootFolders.mediaSubType,
-				isDefault: rootFolders.isDefault,
-				readOnly: rootFolders.readOnly
-			})
-			.from(rootFolders)
-			.where(and(eq(rootFolders.mediaType, folderMediaType), eq(rootFolders.readOnly, false)));
-
-		if (candidates.length === 0) return null;
-		if (tmdbId === null) return null;
-
-		const snapshot = await this.fetchSnapshot(mediaType, tmdbId);
-		const wantedSubType = snapshot.isAnime ? 'anime' : 'standard';
-		const subtypeMatch = candidates.filter((c) => c.mediaSubType === wantedSubType);
-		const pool = subtypeMatch.length > 0 ? subtypeMatch : candidates;
-		return (pool.find((c) => c.isDefault) ?? pool[0]).id;
+		return resolveDefaultRootFolderId(mediaType, tmdbId);
 	}
 
 	async decline(requestId: string, admin: RequesterContext, reason: string) {
@@ -1206,6 +1238,29 @@ export class RequestService {
 				409
 			);
 		}
+		// An approved request already wrote its stream placeholders; declining it
+		// takes them back out so a denied title does not stay watchable.
+		if (request.streamNow && (request.status === 'approved' || request.status === 'failed')) {
+			try {
+				if (request.mediaType === 'movie' && request.movieId) {
+					await removeMoviePlaceholders(request.movieId);
+				} else if (request.mediaType === 'series' && request.seriesId) {
+					await removeEpisodePlaceholders(request.seriesId, {
+						seasons: request.seasons ?? [],
+						episodes: request.episodes ?? []
+					});
+				}
+			} catch (error) {
+				logger.warn(
+					{
+						requestId: request.id,
+						error: error instanceof Error ? error.message : String(error)
+					},
+					'[Requests] Failed to remove stream placeholders on decline'
+				);
+			}
+		}
+
 		await getRequestNotificationService().notifyUser(
 			request.requestedBy,
 			'request_declined',

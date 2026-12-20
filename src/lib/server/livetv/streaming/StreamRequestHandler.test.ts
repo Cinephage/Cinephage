@@ -2,13 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getStreamMock = vi.fn();
 const invalidateMock = vi.fn();
+const allowHostsFromPlaylistMock = vi.fn();
 const fetchFromUrlMock = vi.fn();
 const createHlsToTsStreamMock = vi.fn();
 
 vi.mock('./StreamUrlCache.js', () => ({
 	getStreamUrlCache: () => ({
 		getStream: getStreamMock,
-		invalidate: invalidateMock
+		invalidate: invalidateMock,
+		allowHostsFromPlaylist: allowHostsFromPlaylistMock
 	})
 }));
 
@@ -413,6 +415,36 @@ describe('Live TV stream request handler', () => {
 		const encodedHeaders = new URL(segmentUrl!).searchParams.get('h');
 		expect(encodedHeaders).toBeTruthy();
 		expect(JSON.parse(atob(encodedHeaders!))).toEqual({ Referer: 'https://zlive.st/' });
+	});
+
+	it('keeps the play token on rewritten HLS URLs and learns the playlist hosts', async () => {
+		const playlist = [
+			'#EXTM3U',
+			'#EXT-X-STREAM-INF:BANDWIDTH=1000000',
+			'https://cdn.test/variant.m3u8'
+		].join('\n');
+		fetchFromUrlMock.mockResolvedValue({
+			response: new Response(playlist, {
+				status: 200,
+				headers: { 'Content-Type': 'application/vnd.apple.mpegurl' }
+			}),
+			finalUrl: 'https://provider.test/live/master.m3u8'
+		});
+
+		const { handleStreamGet } = await import('./StreamRequestHandler');
+		const url = new URL(
+			'http://cinephage.test/api/livetv/stream/lineup-1?format=hls&token=signed-token'
+		);
+		const response = await handleStreamGet('lineup-1', new Request(url), url);
+
+		expect(response.status).toBe(200);
+		expect(allowHostsFromPlaylistMock).toHaveBeenCalledWith('lineup-1', playlist);
+		const variantUrl = (await response.text())
+			.split('\n')
+			.map((line) => line.trim())
+			.find((line) => line.startsWith('http'));
+		expect(variantUrl).toContain('/api/livetv/stream/lineup-1/segment.m3u8?url=');
+		expect(variantUrl).toContain('&token=signed-token');
 	});
 });
 

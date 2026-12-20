@@ -2003,6 +2003,52 @@ export const fileManagementSchema = z.object({
 });
 export type FileManagementSettings = z.infer<typeof fileManagementSchema>;
 
+/**
+ * Player playback / transcoding limits. Defaults are safe for a live box:
+ * one software transcode job at a time, auto thread split, 60 s idle kill.
+ */
+export const playbackSettingsSchema = z.object({
+	/** Allow remux/transcode jobs; direct play is unaffected when disabled. */
+	enabled: z.boolean().default(true),
+	/** Concurrent remux/transcode jobs allowed (1..8). */
+	maxConcurrentJobs: z.number().int().min(1).max(8).default(1),
+	/** Threads per encode; 0 = split the box automatically across the job limit. */
+	threadsPerJob: z.number().int().min(0).max(64).default(0),
+	/** Seconds without a playlist/segment request before a session is killed. */
+	idleTimeoutSec: z.number().int().min(10).max(3600).default(60),
+	/** Encode only this many seconds ahead of the last requested segment; 0 = unlimited. */
+	maxEncodeAheadSec: z.number().int().min(0).max(3600).default(60),
+	/** Video transcode encoder: 'auto' uses NVENC when the GPU probe passes, else libx264. */
+	transcodeAcceleration: z.enum(['auto', 'off']).default('auto'),
+	/** CUDA device index passed to NVENC (`-gpu N`); pick the intended GPU when several are exposed. */
+	transcodeGpuIndex: z.number().int().min(0).max(7).default(0),
+	/** Adaptive 720p ladder for transcode jobs: auto = only with NVENC, on = also software. */
+	adaptiveBitrate: z.enum(['auto', 'on', 'off']).default('auto'),
+	/** Generate scrub-preview sprite sheets for the player (on demand or via maintenance task). */
+	trickplayEnabled: z.boolean().default(true),
+	/** Seconds between scrub-preview thumbnails. */
+	trickplayIntervalSec: z.number().int().min(2).max(60).default(10),
+	/** Width in pixels of each scrub-preview thumbnail; height follows the video aspect ratio. */
+	trickplayWidth: z.number().int().min(160).max(640).default(320),
+	/** Global transcode bitrate cap in Mbps; 0 = use the device profile cap only. */
+	maxBitrateMbps: z.number().min(0).max(1000).default(0),
+	/** Session temp root; empty = `<DATA_DIR>/transcode`. */
+	tempDir: z
+		.string()
+		.max(500)
+		.default('')
+		.refine(
+			(value) => {
+				const trimmed = value.trim();
+				if (trimmed === '') return true;
+				if (trimmed === '/' || trimmed === '//') return false;
+				return trimmed.startsWith('/') || /^[A-Za-z]:[\\/]/.test(trimmed);
+			},
+			{ message: 'tempDir must be empty or an absolute path other than /' }
+		)
+});
+export type PlaybackSettings = z.infer<typeof playbackSettingsSchema>;
+
 export const manualImportSchema = z
 	.object({
 		sourcePath: z.string().min(1).optional(),
@@ -2052,6 +2098,8 @@ export const addMovieSchema = z.object({
 	availabilityDelay: z.number().int().min(0).max(365).default(0),
 	searchOnAdd: z.boolean().default(true),
 	wantsSubtitles: z.boolean().default(true),
+	/** Write a temporary .strm now so the title plays while it downloads. */
+	streamNow: z.boolean().optional(),
 	/** Optional per-item language profile + subtitle requirement override at add time. */
 	languageProfileId: z.string().uuid().nullable().optional(),
 	subtitleRequirementsOverride: subtitleRequirementsOverrideSchema.nullable().optional()
@@ -2085,6 +2133,8 @@ export const addSeriesSchema = z.object({
 	monitoredSeasons: z.array(z.number().int()).optional(),
 	searchOnAdd: z.boolean().default(true),
 	wantsSubtitles: z.boolean().default(true),
+	/** Write temporary .strm files for the monitored scope while it downloads. */
+	streamNow: z.boolean().optional(),
 	/** Optional per-item language profile + subtitle requirement override at add time. */
 	languageProfileId: z.string().uuid().nullable().optional(),
 	subtitleRequirementsOverride: subtitleRequirementsOverrideSchema.nullable().optional(),
@@ -2104,6 +2154,12 @@ export const addSeriesSchema = z.object({
 /**
  * Schema for bulk adding movies to the library.
  */
+/** Stream-only add (Watch / Stream): add or reuse a title and write .strm files. */
+export const streamAddSchema = z.object({
+	mediaType: z.enum(['movie', 'series']),
+	tmdbId: z.number().int().positive()
+});
+
 export const bulkAddMoviesSchema = z.object({
 	tmdbIds: z.array(z.number().int().positive()).min(1).max(50),
 	rootFolderId: z.string().min(1),

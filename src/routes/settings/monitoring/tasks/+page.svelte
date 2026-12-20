@@ -196,19 +196,18 @@
 		// Optimistically mark as running
 		updateTask(taskId, { isRunning: true });
 
-		// Determine the endpoint: maintenance tasks go through the generic runner
-		// (which emits SSE events), scheduled tasks call their endpoint directly
-		// (MonitoringScheduler emits SSE events). The generic runner proxies the
-		// underlying task endpoint's own result payload, so only the fields this
-		// page reads are declared.
+		// Scheduled tasks (including the Media Player section's scheduled tasks)
+		// run through the scheduler's manual trigger on their own endpoint;
+		// manual tasks go through the generic runner.
 		type TaskFireResult = ApiResponse<{
 			result?: { itemsProcessed?: number; itemsGrabbed?: number };
 			updatedFiles?: number;
 			totalFiles?: number;
 			[key: string]: unknown;
 		}>;
-		const fireRequest: Promise<TaskFireResult> =
-			task.category === 'maintenance' ? runTask(taskId) : apiPost(task.runEndpoint);
+		const fireRequest: Promise<TaskFireResult> = task.scheduled
+			? apiPost(task.runEndpoint)
+			: runTask(taskId);
 
 		if (sse.isConnected) {
 			// Fire-and-forget: SSE will push state updates.

@@ -8,6 +8,8 @@ function createEvent(
 	options: {
 		authenticatedUser?: boolean;
 		apiKey?: boolean;
+		livePlayToken?: boolean;
+		livePlayTokenSessionId?: string;
 		userAgent?: string;
 		/** Simulates a peer the adapter cannot attribute (no socket address). */
 		unattributable?: boolean;
@@ -46,6 +48,10 @@ function createEvent(
 				: null,
 			session: null,
 			apiKey: options.apiKey ? 'test-api-key' : null,
+			livePlayToken: options.livePlayToken,
+			livePlayTokenSessionId: options.livePlayToken
+				? (options.livePlayTokenSessionId ?? 'live-session-default')
+				: undefined,
 			apiKeyPermissions: null
 		},
 		getClientAddress: () =>
@@ -127,6 +133,38 @@ describe('checkApiRateLimit', () => {
 			const response = checkApiRateLimit(
 				createEvent('/api/auth/sign-in/email', {
 					authenticatedUser: false,
+					userAgent
+				})
+			);
+			expect(response).toBeNull();
+		}
+	});
+
+	it('caps play-token live TV stream traffic per playback session', () => {
+		const userAgent = `live-play-token-cap-${Date.now()}`;
+		const sessionId = `live-session-${Date.now()}`;
+		let blocked: Response | null = null;
+		for (let i = 0; i < 241; i++) {
+			blocked = checkApiRateLimit(
+				createEvent('/api/livetv/stream/lineup-1/segment.ts', {
+					livePlayToken: true,
+					livePlayTokenSessionId: sessionId,
+					userAgent
+				})
+			);
+			if (blocked) break;
+		}
+		expect(blocked).not.toBeNull();
+		expect(blocked?.status).toBe(429);
+	});
+
+	it('bypasses shared limiter for play-token live TV stream traffic', () => {
+		const userAgent = `live-play-token-${Date.now()}`;
+
+		for (let i = 0; i < 80; i++) {
+			const response = checkApiRateLimit(
+				createEvent('/api/livetv/stream/lineup-1/segment.ts', {
+					livePlayToken: true,
 					userAgent
 				})
 			);

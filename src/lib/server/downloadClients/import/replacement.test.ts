@@ -8,6 +8,33 @@ const file = (id: string, resolution: string, extra: Record<string, unknown> = {
 	...extra
 });
 
+describe('stream placeholders', () => {
+	it('multi-quality retires a placeholder whatever bucket it carries', () => {
+		const ids = computeMovieReplacement({
+			existingFiles: [
+				file('uhd', '2160p'),
+				file('ph', 'unknown', { relativePath: 'ph.strm', isPlaceholder: true })
+			],
+			newResolution: '1080p',
+			multiQuality: true,
+			retire: true
+		});
+		expect(ids).toEqual(['ph']);
+	});
+
+	it('episode replacement retires a flagged placeholder like any .strm', () => {
+		const ids = computeEpisodeReplacement({
+			existingFiles: [
+				{ id: 'ph', relativePath: 'ep.mkv', episodeIds: ['e1'], isPlaceholder: true },
+				{ id: 'real', relativePath: 'real.mkv', episodeIds: ['e1'] }
+			],
+			incomingEpisodeIds: ['e1'],
+			retireStrmPlaceholders: true
+		});
+		expect(ids).toEqual(['ph', 'real']);
+	});
+});
+
 describe('computeMovieReplacement', () => {
 	it('single-quality: retires every existing file', () => {
 		const ids = computeMovieReplacement({

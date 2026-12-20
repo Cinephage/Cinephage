@@ -28,6 +28,9 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, hasApiKey: Boolean(row?.value) });
 };
 
+/**
+ * Store (or replace) the OMDb API key, encrypted at rest.
+ */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
