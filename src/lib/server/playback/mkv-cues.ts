@@ -10,7 +10,7 @@
  * Only the layout ffmpeg/mkvmerge write is handled: EBML header, Segment,
  * Info (TimestampScale, Duration), Tracks (first video TrackType=1), and the
  * Cues table at the end of the file. When anything does not parse the caller
- * falls back to a full keyframe probe — a null here never becomes a guess.
+ * falls back to a full keyframe probe - a null here never becomes a guess.
  */
 
 import { open } from 'node:fs/promises';

@@ -1,4 +1,4 @@
-/** GET /api/livetv/player/guide — guide programmes keyed by lineup item id. */
+/** GET /api/livetv/player/guide - guide programmes keyed by lineup item id. */
 
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';

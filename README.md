@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="screenshots/banner.webp" alt="Cinephage — your whole media stack. One self-hosted app." width="100%">
+  <img src="screenshots/banner.webp" alt="Cinephage - your whole media stack. One self-hosted app." width="100%">
 </p>
 
 <p align="center">
@@ -21,12 +21,12 @@
 
 The usual setup is five apps that each own a slice of the same problem, wired together by hand. Cinephage does all of it in one app, with one database and one interface:
 
-- **Radarr and Sonarr** — movies and TV: monitoring, quality profiles, cutoff searches, calendar, plus their API endpoints
-- **Prowlarr** — indexer management on Cardigann definitions, with a bundled browser for Cloudflare challenges
-- **Bazarr** — subtitles from 13 providers
-- **Lidarr** — artists, album completeness, missing-album search
-- **Overseerr and Jellyseerr** — discovery and a household request queue
-- **Live TV add-ons** — IPTV, channel lineups, EPG, M3U/XMLTV export, HDHomeRun emulation for Plex
+- **Radarr and Sonarr** - movies and TV: monitoring, quality profiles, cutoff searches, calendar, plus their API endpoints
+- **Prowlarr** - indexer management on Cardigann definitions, with a bundled browser for Cloudflare challenges
+- **Bazarr** - subtitles from 13 providers
+- **Lidarr** - artists, album completeness, missing-album search
+- **Overseerr and Jellyseerr** - discovery and a household request queue
+- **Live TV add-ons** - IPTV, channel lineups, EPG, M3U/XMLTV export, HDHomeRun emulation for Plex
 
 If those apps already work for you, keep them. Cinephage is for the setup where keeping them in agreement is the part that costs you weekends.
 
@@ -49,16 +49,16 @@ docker compose up -d
 
 Open `http://localhost:3000` and follow the setup wizard.
 
-- **Image tags** — `latest`, or `X.Y.Z` / `X.Y` / `X` to pin a version. Images are built for `amd64` and `arm64`; `dev` and `dev-YYYYMMDD-RUN` are previews from the `dev` branch.
-- **Data** — `./config` holds the database and generated files; logs go to container stdout. Never mount `/app`.
-- **Behind a proxy** — set `BETTER_AUTH_URL` and `ORIGIN` to the public URL, or the External URL under **Settings → System**.
+- **Image tags** - `latest`, or `X.Y.Z` / `X.Y` / `X` to pin a version. Images are built for `amd64` and `arm64`; `dev` and `dev-YYYYMMDD-RUN` are previews from the `dev` branch.
+- **Data** - `./config` holds the database and generated files; logs go to container stdout. Never mount `/app`.
+- **Behind a proxy** - set `BETTER_AUTH_URL` and `ORIGIN` to the public URL, or the External URL under **Settings → System**.
 
 Bare metal, systemd and the full environment reference are in the docs: [Docker](https://docs.cinephage.net/getting-started/installation/docker), [Bare metal](https://docs.cinephage.net/getting-started/installation/bare-metal), [Environment variables](https://docs.cinephage.net/reference/environment-variables/).
 
 ## What you need
 
-- **A TMDB API key** — free from [themoviedb.org](https://www.themoviedb.org/settings/api), and required before the setup wizard will finish. Music metadata also uses MusicBrainz.
-- **A source of media** — either Cinephage Streaming or a stack of your own.
+- **A TMDB API key** - free from [themoviedb.org](https://www.themoviedb.org/settings/api), and required before the setup wizard will finish. Music metadata also uses MusicBrainz.
+- **A source of media** - either Cinephage Streaming or a stack of your own.
 
 Cinephage Streaming is a hosted service (closed source) at `api.cinephage.net`. Register the install from Settings with an email address and playback works with nothing to configure. Bring your own indexers and download clients instead and the streaming layer stays out of the way.
 
@@ -78,14 +78,14 @@ Cinephage Streaming is a hosted service (closed source) at `api.cinephage.net`. 
 
 ### Streaming without downloading
 
-- `.strm` files let Jellyfin, Emby and Kodi play a source directly — no disk space, no waiting
+- `.strm` files let Jellyfin, Emby and Kodi play a source directly - no disk space, no waiting
 - NZB playback starts while segments are still arriving, seekable and backed by a segment cache
 - HLS sources go through a session proxy, so the player sees an ordinary stream
 
 ### Indexers and download clients
 
 - Multi-indexer search with de-duplication on Cardigann-compatible definitions
-- A bundled browser for Cloudflare challenges — no FlareSolverr container
+- A bundled browser for Cloudflare challenges - no FlareSolverr container
 - qBittorrent, Transmission, Deluge, rTorrent, aria2, SABnzbd, NZBGet and slskd
 - Debrid imports from Real-Debrid, TorBox, Debrid-Link, AllDebrid and Premiumize
 
@@ -116,25 +116,25 @@ Cinephage Streaming is a hosted service (closed source) at `api.cinephage.net`. 
 <p align="center">
   <img src="screenshots/dashboard.webp" alt="Dashboard with library totals, quick actions, recently added movies and TV, and recent history" width="100%">
   <br>
-  <sub><b>Dashboard</b> — library totals, quick actions and recent history</sub>
+  <sub><b>Dashboard</b> - library totals, quick actions and recent history</sub>
 </p>
 
 <p align="center">
   <img src="screenshots/discover.webp" alt="Discover with a poster grid across movies and TV" width="100%">
   <br>
-  <sub><b>Discover</b> — catalogue search with filters and smart lists</sub>
+  <sub><b>Discover</b> - catalogue search with filters and smart lists</sub>
 </p>
 
 <p align="center">
   <img src="screenshots/movie-detail.webp" alt="Movie detail page with monitoring status, quality, cast and where to watch" width="100%">
   <br>
-  <sub><b>Movie details</b> — monitoring, quality, cast, availability and files in one place</sub>
+  <sub><b>Movie details</b> - monitoring, quality, cast, availability and files in one place</sub>
 </p>
 
 <p align="center">
   <img src="screenshots/music.webp" alt="Music library with album artwork and monitored status" width="100%">
   <br>
-  <sub><b>Music</b> — artist and album library built on MusicBrainz</sub>
+  <sub><b>Music</b> - artist and album library built on MusicBrainz</sub>
 </p>
 
 ## What it is not
@@ -149,10 +149,10 @@ Cinephage Streaming is a hosted service (closed source) at `api.cinephage.net`. 
 
 ## Community
 
-- **[Discord](https://discord.gg/scGCBTSWEt)** — chat and support
-- **[GitHub Issues](https://github.com/Cinephage/Cinephage/issues)** — bugs and feature requests
-- **[Contributing](CONTRIBUTING.md)** — development guidelines
-- **[Security policy](SECURITY.md)** — how to report a vulnerability
+- **[Discord](https://discord.gg/scGCBTSWEt)** - chat and support
+- **[GitHub Issues](https://github.com/Cinephage/Cinephage/issues)** - bugs and feature requests
+- **[Contributing](CONTRIBUTING.md)** - development guidelines
+- **[Security policy](SECURITY.md)** - how to report a vulnerability
 
 ## Acknowledgments
 

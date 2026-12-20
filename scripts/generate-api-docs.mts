@@ -65,7 +65,7 @@ const STATUS_TEXT: Record<number, string> = {
 	202: 'Accepted',
 	204: 'No content',
 	304: 'Not modified',
-	400: 'Bad request — validation failed',
+	400: 'Bad request - validation failed',
 	401: 'Not authenticated',
 	403: 'Authenticated but not allowed',
 	404: 'Not found',
