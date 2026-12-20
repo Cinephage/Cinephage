@@ -1,4 +1,4 @@
-/** POST /api/livetv/player/stop — end a player playback session and revoke its token. */
+/** POST /api/livetv/player/stop - end a player playback session and revoke its token. */
 
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';

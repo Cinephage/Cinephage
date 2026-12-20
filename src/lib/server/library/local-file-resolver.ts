@@ -29,9 +29,9 @@ export interface ResolvedLocalLibraryFile {
 /**
  * True when a library file row is a `.strm` stream shortcut (temporary
  * placeholder or permanent Stream/Watch file) rather than media bytes. The
- * shortcut text carries the streaming API key that authenticates playback —
+ * shortcut text carries the streaming API key that authenticates playback -
  * the player reads the shortcut and resolves its target, exactly as a media
- * server would — but it must never be handed to the transcoder as if it were
+ * server would - but it must never be handed to the transcoder as if it were
  * a video file (playback negotiation refuses it).
  */
 export function isStreamShortcut(

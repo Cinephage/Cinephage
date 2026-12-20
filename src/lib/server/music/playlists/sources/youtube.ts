@@ -40,7 +40,7 @@ const TRAILING_NOISE = new RegExp(`\\s+(?:${NOISE.join('|')})\\s*$`, 'i');
 /** `Artist - Track` and `Track - Artist` both exist; the channel decides which. */
 const SEPARATORS = /\s+[-–—]\s+/;
 
-/** Lowercase, diacritics stripped, punctuation collapsed — for comparisons only. */
+/** Lowercase, diacritics stripped, punctuation collapsed - for comparisons only. */
 function fold(text: string): string {
 	return text
 		.normalize('NFKD')
@@ -52,7 +52,7 @@ function fold(text: string): string {
 
 /**
  * Drop the parenthesised upload noise: a segment is removed only when the whole
- * bracket is noise, so "(Remastered 2015)" and "(Live at Wembley)" survive — a
+ * bracket is noise, so "(Remastered 2015)" and "(Live at Wembley)" survive - a
  * remaster is the same recording, a live cut is not.
  */
 export function stripUploadNoise(raw: string): string {
@@ -96,8 +96,8 @@ function overlapFraction(a: string, b: string): number {
 /**
  * Turn a YouTube entry into a track query.
  *
- * Two orders are common — `Artist - Title` (official uploads) and
- * `Title - Artist` (label compilations) — and guessing wrong sends MusicBrainz
+ * Two orders are common - `Artist - Title` (official uploads) and
+ * `Title - Artist` (label compilations) - and guessing wrong sends MusicBrainz
  * a query that matches nothing. The channel name breaks the tie: the side that
  * looks like the channel is the artist. With no channel match the conventional
  * `Artist - Title` order wins, and the channel becomes the artist.

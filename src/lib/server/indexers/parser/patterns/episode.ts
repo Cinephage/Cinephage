@@ -331,7 +331,7 @@ const EPISODE_PATTERNS: EpisodePattern[] = [
 	},
 
 	// Russian season + episode range: "Сезон: 3 / Серии: 1-8 из 8",
-	// "Сезон: 1 Серии: 1-12 из 12" — plus the season-less RuTracker default
+	// "Сезон: 1 Серии: 1-12 из 12" - plus the season-less RuTracker default
 	// "Серии: 1-10 из 16" (single-season shows omit the Сезон block; this is
 	// the official rules example). Season marker variants: "Сезон: N" (before)
 	// and the word style "N сезон /" (number precedes the word). Must come
@@ -365,7 +365,7 @@ const EPISODE_PATTERNS: EpisodePattern[] = [
 	},
 
 	// Total-only list: "Любовь моя 1-34 (120) (Виталий Бабенко...) [2005, ...]"
-	// — a bare range whose episode count appears in parens with no Сери token
+	// - a bare range whose episode count appears in parens with no Сери token
 	// at all. Anchored on the following "[" (the genre/year bracket), skipping
 	// any intermediate parenthesised credits, so ordinary "(...)" groups in
 	// release names never trigger it.

@@ -1,4 +1,4 @@
-/** GET /api/livetv/player/info — Live TV availability and capability probe. */
+/** GET /api/livetv/player/info - Live TV availability and capability probe. */
 
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
