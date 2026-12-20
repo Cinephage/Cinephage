@@ -71,7 +71,8 @@
 						href,
 						hideState: true,
 						hideMonitored: true,
-						tag: popularityTag
+						tag: popularityTag,
+						unknownAlbumCount: item.albumCount == null
 					}
 				)
 			: albumCardView(

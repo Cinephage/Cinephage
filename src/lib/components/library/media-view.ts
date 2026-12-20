@@ -174,6 +174,13 @@ export function artistCardView(
 		hideMonitored?: boolean;
 		/** Hover-overlay chip (Discover's fan count - there is no library equivalent). */
 		tag?: string | null;
+		/**
+		 * Discover's chart artist rows carry no album count at all (Deezer's
+		 * chart endpoint omits `nb_album`); `artist.albumCount` arrives as a
+		 * dummy 0 rather than true zero, so this suppresses the "0 albums"
+		 * subtitle that would otherwise read as a real, wrong count.
+		 */
+		unknownAlbumCount?: boolean;
 	} = {}
 ): MediaCardView {
 	const art: MediaArt | null =
@@ -207,7 +214,7 @@ export function artistCardView(
 		detail: null,
 		progress:
 			artist.albumCount > 0 ? Math.round((artist.inLibraryCount / artist.albumCount) * 100) : 0,
-		subtitle: m.music_albumsCount({ count: artist.albumCount }),
+		subtitle: options.unknownAlbumCount ? null : m.music_albumsCount({ count: artist.albumCount }),
 		tag: options.tag ?? null
 	};
 }
