@@ -1073,13 +1073,19 @@
 							</p>
 						{/if}
 					</div>
+					{#if kind === 'music'}
+						<button class="btn gap-2 btn-outline btn-sm" onclick={() => (importOpen = true)}>
+							<ListMusic class="h-4 w-4" />
+							{m.music_importPlaylist()}
+						</button>
+					{/if}
 				</div>
 
 				<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
 					{#each allResults as item (`${item.id}-${item.media_type ?? ''}`)}
 						{#if isMusicRow(item)}
 							<!-- Rows arrive as loose fetch JSON; the card owns the typed shape. -->
-							<MusicRowCard item={item as unknown as MusicRowItem} />
+							<MusicRowCard item={item as unknown as MusicRowItem} onAdded={() => refreshAll()} />
 						{:else}
 							<MediaCard
 								{item}

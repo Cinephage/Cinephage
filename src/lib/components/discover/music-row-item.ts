@@ -15,4 +15,10 @@ export type MusicRowItem = {
 	deezerId?: number | null;
 	/** For a song row, the Deezer album id its page opens. */
 	deezerAlbumId?: number | null;
+	/** Album release year, when the provider carries a release date. */
+	year?: number | null;
+	/** Artist only: how many albums they have out. */
+	albumCount?: number | null;
+	/** Deezer's fan/listener count - the closest thing music has to a rating. */
+	popularity?: number | null;
 };

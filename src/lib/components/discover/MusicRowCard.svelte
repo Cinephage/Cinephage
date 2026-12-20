@@ -7,6 +7,8 @@
 	import LibraryMediaCard from '#lib/components/library/LibraryMediaCard.svelte';
 	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
 	import { albumCardView, artistCardView } from '#lib/components/library/media-view.js';
+	import { POSTER_ICON, POSTER_TONE } from '#lib/components/ui/poster-tags.js';
+	import { formatCompactNumber } from '#lib/utils/format.js';
 	import type { MusicRowItem } from './music-row-item.js';
 
 	let { item, onAdded }: { item: MusicRowItem; onAdded?: () => void } = $props();
@@ -47,13 +49,18 @@
 	/** The same tile the library uses - music's grid is a grid, not a row list. */
 	const href = $derived(target ?? '/discover?type=music');
 
+	/** Fan count is the closest thing Deezer has to a rating - the movie/TV cards' corner fact. */
+	const popularityTag = $derived(
+		item.popularity ? m.music_fansCount({ count: formatCompactNumber(item.popularity) }) : null
+	);
+
 	const view = $derived(
 		isArtist
 			? artistCardView(
 					{
 						id: item.id,
 						name: title,
-						albumCount: 0,
+						albumCount: item.albumCount ?? 0,
 						inLibraryCount: 0,
 						monitored: null,
 						mbid: item.mbid ?? null
@@ -62,7 +69,8 @@
 						artUrl: item.image_url ?? null,
 						href,
 						hideState: true,
-						hideMonitored: true
+						hideMonitored: true,
+						tag: popularityTag
 					}
 				)
 			: albumCardView(
@@ -70,7 +78,7 @@
 						id: item.id,
 						title,
 						artistName: item.subtitle ?? '',
-						year: null,
+						year: item.year ?? null,
 						primaryType: null,
 						hasFile: false,
 						monitored: null,
@@ -81,7 +89,8 @@
 						href,
 						hideState: true,
 						hideMonitored: true,
-						label: isSong ? m.music_tabSong() : undefined
+						label: isSong ? m.music_tabSong() : undefined,
+						tag: popularityTag
 					}
 				)
 	);
@@ -134,38 +143,39 @@
 	}
 </script>
 
-<div class="relative">
-	<LibraryMediaCard {view} />
+<LibraryMediaCard {view} quickAdd={isArtist ? undefined : quickAdd} />
 
-	{#if !isArtist}
+{#snippet quickAdd()}
+	{#if done}
+		<div class="{POSTER_ICON} {POSTER_TONE.success}" title={m.music_inLibrary()}>
+			<Check class="size-3" strokeWidth={3} />
+		</div>
+	{:else}
 		<button
-			class="btn absolute right-2 bottom-2 z-20 btn-circle shadow-lg btn-xs {done
-				? 'btn-success'
-				: 'btn-primary'}"
+			type="button"
+			class="pointer-events-none hidden h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-content opacity-0 shadow-lg transition-all group-hover:pointer-events-auto group-hover:opacity-100 hover:scale-110 focus-visible:pointer-events-auto focus-visible:opacity-100 active:scale-95 md:flex"
+			title={m.music_addAlbum()}
+			aria-label={m.music_addAlbum()}
 			onclick={openConfirm}
-			disabled={busy || done}
-			title={done ? m.music_inLibrary() : m.music_addAlbum()}
-			aria-label={done ? m.music_inLibrary() : m.music_addAlbum()}
+			disabled={busy}
 		>
 			{#if busy}
-				<LoaderCircle class="h-3.5 w-3.5 animate-spin" />
-			{:else if done}
-				<Check class="h-3.5 w-3.5" />
+				<LoaderCircle class="h-4 w-4 animate-spin" />
 			{:else}
-				<Plus class="h-3.5 w-3.5" />
+				<Plus class="h-5 w-5 cursor-pointer" strokeWidth={2.5} />
 			{/if}
 		</button>
 	{/if}
+{/snippet}
 
-	<AddToLibraryModal
-		open={confirmOpen}
-		mediaType="music"
-		musicKind="album"
-		musicReleaseGroupMbid={addMbid}
-		title={albumLabel}
-		subtitle={item.subtitle ?? null}
-		coverUrl={item.image_url ?? null}
-		onClose={() => (confirmOpen = false)}
-		onSuccess={handleAdded}
-	/>
-</div>
+<AddToLibraryModal
+	open={confirmOpen}
+	mediaType="music"
+	musicKind="album"
+	musicReleaseGroupMbid={addMbid}
+	title={albumLabel}
+	subtitle={item.subtitle ?? null}
+	coverUrl={item.image_url ?? null}
+	onClose={() => (confirmOpen = false)}
+	onSuccess={handleAdded}
+/>

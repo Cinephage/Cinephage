@@ -359,23 +359,25 @@
 		</button>
 	</div>
 
-	<div class="mt-3 flex flex-wrap items-center gap-2">
-		<span class="text-xs font-medium text-base-content/70">{m.music_importScope()}</span>
-		<select class="select-bordered select select-xs" bind:value={scope}>
-			<option value="album">{m.music_importScopeAlbum()}</option>
-			<option value="artist">{m.music_importScopeArtist()}</option>
-			<option value="features">{m.music_importScopeFeatures()}</option>
-			<option value="songs">{m.music_importScopeSongs()}</option>
-		</select>
-		<span class="text-xs text-base-content/50">
-			{scope === 'artist'
-				? m.music_importScopeHint()
-				: scope === 'features'
-					? m.music_importScopeFeaturesHint()
-					: scope === 'songs'
-						? m.music_importScopeSongsHint()
-						: ''}
-		</span>
+	<div class="mt-3">
+		<label class="form-control w-full sm:w-64">
+			<span class="mb-1 text-xs font-medium">{m.music_importScope()}</span>
+			<select class="select-bordered select select-sm" bind:value={scope}>
+				<option value="album">{m.music_importScopeAlbum()}</option>
+				<option value="artist">{m.music_importScopeArtist()}</option>
+				<option value="features">{m.music_importScopeFeatures()}</option>
+				<option value="songs">{m.music_importScopeSongs()}</option>
+			</select>
+		</label>
+		{#if scope !== 'album'}
+			<p class="mt-1 text-xs text-base-content/50">
+				{scope === 'artist'
+					? m.music_importScopeHint()
+					: scope === 'features'
+						? m.music_importScopeFeaturesHint()
+						: m.music_importScopeSongsHint()}
+			</p>
+		{/if}
 	</div>
 
 	{#if (scope === 'artist' || scope === 'features') && (expanding || expansion)}

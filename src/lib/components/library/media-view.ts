@@ -126,6 +126,8 @@ export function albumCardView(
 		hideMonitored?: boolean;
 		/** Overrides the kind badge (Discover's song rows read "Song"). */
 		label?: string;
+		/** Hover-overlay chip (Discover's fan count - there is no library equivalent). */
+		tag?: string | null;
 	} = {}
 ): MediaCardView {
 	const art: MediaArt | null =
@@ -159,7 +161,7 @@ export function albumCardView(
 		detail: album.trackCount ? m.music_tracksShort({ count: album.trackCount }) : null,
 		progress: null,
 		subtitle: album.artistName,
-		tag: null
+		tag: options.tag ?? null
 	};
 }
 
@@ -170,6 +172,8 @@ export function artistCardView(
 		href?: string;
 		hideState?: boolean;
 		hideMonitored?: boolean;
+		/** Hover-overlay chip (Discover's fan count - there is no library equivalent). */
+		tag?: string | null;
 	} = {}
 ): MediaCardView {
 	const art: MediaArt | null =
@@ -204,7 +208,7 @@ export function artistCardView(
 		progress:
 			artist.albumCount > 0 ? Math.round((artist.inLibraryCount / artist.albumCount) * 100) : 0,
 		subtitle: m.music_albumsCount({ count: artist.albumCount }),
-		tag: null
+		tag: options.tag ?? null
 	};
 }
 

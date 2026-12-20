@@ -35,6 +35,10 @@ interface MusicRow {
 	/** Deezer's own ids: the tile links straight to a page Deezer can answer. */
 	deezerId?: number | null;
 	deezerAlbumId?: number | null;
+	/** Artist only: how many albums they have out. */
+	albumCount?: number | null;
+	/** Deezer's fan/listener count - the closest thing music has to a rating. */
+	popularity?: number | null;
 }
 
 /**
@@ -62,7 +66,9 @@ async function musicRows(query: string): Promise<MusicRow[]> {
 				album_title: row.albumTitle,
 				mbid: null,
 				deezerId: row.deezerId,
-				deezerAlbumId: row.deezerAlbumId
+				deezerAlbumId: row.deezerAlbumId,
+				albumCount: row.albumCount,
+				popularity: row.popularity
 			}));
 		}
 	} catch (err) {
