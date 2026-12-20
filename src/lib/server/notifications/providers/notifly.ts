@@ -59,7 +59,13 @@ async function post(config: AgentConfig, message: RenderedNotification): Promise
 		};
 	}
 
-	// Notifly answers 201 even when the workflow did not run (unknown workflow ID).
+	// Notifly's trigger endpoint still answers 201 for several reasons the
+	// workflow never actually ran - acknowledged:false with status
+	// 'trigger_not_active', 'no_workflow_steps_defined', 'no_tenant_found', or
+	// 'invalid_recipients'. (An unknown workflow id is a separate 422, already
+	// caught by the !response.ok branch above.) 'processed'/acknowledged:true
+	// only means Notifly queued the run - delivery itself is async and can
+	// still fail later; that is out of scope here.
 	const data = (await response.json().catch(() => ({})))?.data;
 	if (data?.acknowledged !== true || data?.status !== 'processed') {
 		return {
