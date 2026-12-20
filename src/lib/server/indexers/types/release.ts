@@ -227,6 +227,8 @@ export interface EpisodeInfo {
 	isSeasonPack: boolean;
 	/** Whether this is a complete series release */
 	isCompleteSeries: boolean;
+	/** Whether this is a daily show (uses date instead of episode). Only parsed.episode carries this - episodeMatch has no daily-show concept. */
+	isDaily?: boolean;
 }
 
 /**
@@ -256,7 +258,8 @@ export function getEpisodeInfo(release: EnhancedReleaseResult): EpisodeInfo | un
 		seasons: parsedEp?.seasons ?? matchedEp?.seasons,
 		episodes: parsedEp?.episodes ?? matchedEp?.episodes,
 		isSeasonPack: parsedEp?.isSeasonPack ?? matchedEp?.isSeasonPack ?? false,
-		isCompleteSeries: parsedEp?.isCompleteSeries ?? matchedEp?.isCompleteSeries ?? false
+		isCompleteSeries: parsedEp?.isCompleteSeries ?? matchedEp?.isCompleteSeries ?? false,
+		isDaily: parsedEp?.isDaily ?? false
 	};
 }
 

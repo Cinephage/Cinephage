@@ -475,7 +475,19 @@ describe('SearchOnAddService.searchForSeries pack targets', () => {
 				createSearchRelease({
 					title: 'The.Wire.2002.Complete.Series.S01-S05.720p.WEB.x264-GROUP',
 					infoHash: 'abc123',
-					downloadUrl: 'https://example.test/download/series'
+					downloadUrl: 'https://example.test/download/series',
+					parsed: {
+						resolution: '720p',
+						source: 'webdl',
+						codec: 'h264',
+						hdr: null,
+						episode: {
+							seasons: [1, 2, 3, 4, 5],
+							isSeasonPack: true,
+							isCompleteSeries: true,
+							isDaily: false
+						}
+					}
 				})
 			],
 			rejectedCount: 0
@@ -523,6 +535,95 @@ describe('SearchOnAddService.searchForSeries pack targets', () => {
 			})
 		);
 		expect(result.success).toBe(true);
+	});
+
+	it('claims only the pack season when the series search returns a single-season pack', async () => {
+		mocks.searchEnhanced.mockResolvedValue({
+			releases: [
+				createSearchRelease({
+					title: 'The.Wire.S01.720p.WEB.x264-GROUP',
+					infoHash: 'def456',
+					downloadUrl: 'https://example.test/download/s01',
+					parsed: {
+						resolution: '720p',
+						source: 'webdl',
+						codec: 'h264',
+						hdr: null,
+						episode: { season: 1, isSeasonPack: true, isCompleteSeries: false, isDaily: false }
+					}
+				})
+			],
+			rejectedCount: 0
+		});
+		mocks.episodesFindMany.mockResolvedValue([
+			createEpisode({
+				id: 'wire-s01e01',
+				seriesId: 'series-wire',
+				seasonNumber: 1,
+				episodeNumber: 1,
+				hasFile: false,
+				monitored: true
+			}),
+			createEpisode({
+				id: 'wire-s05e10',
+				seriesId: 'series-wire',
+				seasonNumber: 5,
+				episodeNumber: 10,
+				hasFile: false,
+				monitored: true
+			})
+		]);
+
+		await searchOnAdd.searchForSeries({
+			seriesId: 'series-wire',
+			tmdbId: 1438,
+			title: 'The Wire',
+			monitorType: 'all'
+		});
+
+		expect(mocks.grab).toHaveBeenCalledWith(
+			expect.objectContaining({
+				target: { type: 'series', seriesId: 'series-wire', episodeIds: ['wire-s01e01'] }
+			})
+		);
+	});
+
+	it('skips releases that hold no missing episode', async () => {
+		mocks.searchEnhanced.mockResolvedValue({
+			releases: [
+				createSearchRelease({
+					title: 'The.Wire.S03.720p.WEB.x264-GROUP',
+					parsed: {
+						resolution: '720p',
+						source: 'webdl',
+						codec: 'h264',
+						hdr: null,
+						episode: { season: 3, isSeasonPack: true, isCompleteSeries: false, isDaily: false }
+					}
+				})
+			],
+			rejectedCount: 0
+		});
+		mocks.episodesFindMany.mockResolvedValue([
+			createEpisode({
+				id: 'wire-s01e01',
+				seriesId: 'series-wire',
+				seasonNumber: 1,
+				episodeNumber: 1,
+				hasFile: false,
+				monitored: true
+			})
+		]);
+
+		const result = await searchOnAdd.searchForSeries({
+			seriesId: 'series-wire',
+			tmdbId: 1438,
+			title: 'The Wire',
+			monitorType: 'all'
+		});
+
+		expect(mocks.grab).not.toHaveBeenCalled();
+		expect(result.success).toBe(false);
 	});
 });
 
