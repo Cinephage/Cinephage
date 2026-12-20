@@ -358,3 +358,170 @@ export async function monitorEpisodesFromArr(
 
 	return { ok: true, status: 200, body: {} };
 }
+
+/**
+ * PUT /movie/editor - bulk-apply the same fields to every movie id, via the
+ * real `/api/library/movies/batch` PATCH (one call for the whole set,
+ * rather than looping per id). Only forwards monitored/qualityProfileId -
+ * the batch route doesn't support minimumAvailability, so unlike the
+ * single-item PUT above that field is silently dropped here too.
+ */
+export async function bulkUpdateMoviesFromArr(
+	fetchFn: FetchFn,
+	arrIds: number[],
+	rawBody: Record<string, unknown>
+): Promise<WriteResult> {
+	const movieIds = (
+		await Promise.all(arrIds.map((arrId) => getEntityIdForArrId('movie', arrId)))
+	).filter((id): id is string => !!id);
+	if (movieIds.length === 0) {
+		return { ok: false, status: 404, body: { message: 'No matching movies found' } };
+	}
+
+	const updates: Record<string, unknown> = {};
+	if (typeof rawBody.monitored === 'boolean') updates.monitored = rawBody.monitored;
+	const scoringProfileId = await resolveScoringProfileId(rawBody.qualityProfileId);
+	if (scoringProfileId) updates.scoringProfileId = scoringProfileId;
+
+	if (Object.keys(updates).length === 0) {
+		return { ok: false, status: 400, body: { message: 'No valid fields to update' } };
+	}
+
+	const response = await fetchFn('/api/library/movies/batch', {
+		method: 'PATCH',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ movieIds, updates })
+	});
+	const responseBody = await response.json().catch(() => ({}));
+	if (!response.ok) {
+		return {
+			ok: false,
+			status: response.status,
+			body: { message: responseBody.error ?? 'Failed to update movies' }
+		};
+	}
+
+	const updatedMovies = await Promise.all(arrIds.map((arrId) => buildMovieByArrId(arrId)));
+	return { ok: true, status: 200, body: updatedMovies.filter(Boolean) };
+}
+
+/**
+ * DELETE /movie/editor - bulk delete, via `/api/library/movies/batch`
+ * DELETE with removeFromLibrary=true (same real semantics as the
+ * single-item DELETE above - `deleteFiles` only controls whether files on
+ * disk are also removed).
+ */
+export async function bulkDeleteMoviesFromArr(
+	fetchFn: FetchFn,
+	arrIds: number[],
+	options: { deleteFiles?: boolean }
+): Promise<WriteResult> {
+	const movieIds = (
+		await Promise.all(arrIds.map((arrId) => getEntityIdForArrId('movie', arrId)))
+	).filter((id): id is string => !!id);
+	if (movieIds.length === 0) {
+		return { ok: false, status: 404, body: { message: 'No matching movies found' } };
+	}
+
+	const response = await fetchFn('/api/library/movies/batch', {
+		method: 'DELETE',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({
+			movieIds,
+			removeFromLibrary: true,
+			deleteFiles: !!options.deleteFiles
+		})
+	});
+	const responseBody = await response.json().catch(() => ({}));
+	if (!response.ok) {
+		return {
+			ok: false,
+			status: response.status,
+			body: { message: responseBody.error ?? 'Failed to delete movies' }
+		};
+	}
+
+	return { ok: true, status: 200, body: {} };
+}
+
+/**
+ * PUT /series/editor - same shape as bulkUpdateMoviesFromArr above, via
+ * `/api/library/series/batch` PATCH. seriesType/seasonFolder aren't
+ * supported by that batch route (only monitored/scoringProfileId are), so
+ * unlike the single-item PUT above those fields are silently dropped here.
+ */
+export async function bulkUpdateSeriesFromArr(
+	fetchFn: FetchFn,
+	arrIds: number[],
+	rawBody: Record<string, unknown>
+): Promise<WriteResult> {
+	const seriesIds = (
+		await Promise.all(arrIds.map((arrId) => getEntityIdForArrId('series', arrId)))
+	).filter((id): id is string => !!id);
+	if (seriesIds.length === 0) {
+		return { ok: false, status: 404, body: { message: 'No matching series found' } };
+	}
+
+	const updates: Record<string, unknown> = {};
+	if (typeof rawBody.monitored === 'boolean') updates.monitored = rawBody.monitored;
+	const scoringProfileId = await resolveScoringProfileId(rawBody.qualityProfileId);
+	if (scoringProfileId) updates.scoringProfileId = scoringProfileId;
+
+	if (Object.keys(updates).length === 0) {
+		return { ok: false, status: 400, body: { message: 'No valid fields to update' } };
+	}
+
+	const response = await fetchFn('/api/library/series/batch', {
+		method: 'PATCH',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ seriesIds, updates })
+	});
+	const responseBody = await response.json().catch(() => ({}));
+	if (!response.ok) {
+		return {
+			ok: false,
+			status: response.status,
+			body: { message: responseBody.error ?? 'Failed to update series' }
+		};
+	}
+
+	const updatedSeries = await Promise.all(arrIds.map((arrId) => buildSeriesByArrId(arrId)));
+	return { ok: true, status: 200, body: updatedSeries.filter(Boolean) };
+}
+
+/**
+ * DELETE /series/editor - same shape as bulkDeleteMoviesFromArr above, via
+ * `/api/library/series/batch` DELETE with removeFromLibrary=true.
+ */
+export async function bulkDeleteSeriesFromArr(
+	fetchFn: FetchFn,
+	arrIds: number[],
+	options: { deleteFiles?: boolean }
+): Promise<WriteResult> {
+	const seriesIds = (
+		await Promise.all(arrIds.map((arrId) => getEntityIdForArrId('series', arrId)))
+	).filter((id): id is string => !!id);
+	if (seriesIds.length === 0) {
+		return { ok: false, status: 404, body: { message: 'No matching series found' } };
+	}
+
+	const response = await fetchFn('/api/library/series/batch', {
+		method: 'DELETE',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({
+			seriesIds,
+			removeFromLibrary: true,
+			deleteFiles: !!options.deleteFiles
+		})
+	});
+	const responseBody = await response.json().catch(() => ({}));
+	if (!response.ok) {
+		return {
+			ok: false,
+			status: response.status,
+			body: { message: responseBody.error ?? 'Failed to delete series' }
+		};
+	}
+
+	return { ok: true, status: 200, body: {} };
+}
