@@ -230,6 +230,7 @@ export interface HlsToTsConverterOptions {
 		body: ReadableStream<Uint8Array>;
 		finalUrl: string;
 		providerHeaders?: Record<string, string>;
+		allowPrivateLan?: boolean;
 	};
 	/** Timeout for individual segment fetches (ms) */
 	segmentFetchTimeoutMs?: number;
@@ -403,6 +404,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 				let response: Response;
 				let finalUrl: string;
 				let providerHeaders: Record<string, string> | undefined;
+				let allowPrivateLan = false;
 
 				if (pendingInitialPlaylist) {
 					const initial = pendingInitialPlaylist;
@@ -410,6 +412,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					response = new Response(initial.body, { status: 200 });
 					finalUrl = initial.finalUrl;
 					providerHeaders = initial.providerHeaders;
+					allowPrivateLan = initial.allowPrivateLan ?? false;
 				} else {
 					// 1. Resolve a fresh stream URL (new play_token via createLink)
 					const resolved = await urlCache.getStream(lineupItemId, tsFallbackActive ? 'ts' : 'hls');
@@ -422,11 +425,13 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						resolved.url,
 						resolved.providerType,
 						resolved.providerHeaders,
-						conversionSignal
+						conversionSignal,
+						resolved.allowPrivateLan
 					);
 					response = fetched.response;
 					finalUrl = fetched.finalUrl;
 					providerHeaders = resolved.providerHeaders;
+					allowPrivateLan = resolved.allowPrivateLan;
 				}
 
 				if (!response.ok) {
@@ -493,15 +498,20 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					}
 
 					// Fetch the media playlist from the variant URL
-					const variantResponse = await fetchHlsUrl(bestVariantUrl, {
-						headers: {
-							'User-Agent':
-								'Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 4 rev: 2116 Mobile Safari/533.3',
-							Accept: '*/*',
-							...providerHeaders
+					const variantResponse = await fetchHlsUrl(
+						bestVariantUrl,
+						{
+							headers: {
+								'User-Agent':
+									'Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 4 rev: 2116 Mobile Safari/533.3',
+								Accept: '*/*',
+								...providerHeaders
+							},
+							signal: conversionSignal
 						},
-						signal: conversionSignal
-					});
+						conversionSignal,
+						allowPrivateLan
+					);
 
 					if (!variantResponse.ok) {
 						await variantResponse.body?.cancel();
@@ -556,7 +566,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							segment.url,
 							providerHeaders,
 							segmentFetchTimeoutMs,
-							conversionSignal
+							conversionSignal,
+							allowPrivateLan
 						);
 
 						if (cancelled) break;
@@ -704,10 +715,11 @@ export async function fetchSegment(
 	url: string,
 	providerHeaders?: Record<string, string>,
 	timeoutMs: number = DEFAULT_SEGMENT_FETCH_TIMEOUT_MS,
-	externalSignal?: AbortSignal
+	externalSignal?: AbortSignal,
+	allowPrivateLan = false
 ): Promise<Uint8Array> {
 	throwIfAborted(externalSignal);
-	await validateHlsUrl(url);
+	await validateHlsUrl(url, allowPrivateLan);
 	throwIfAborted(externalSignal);
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -725,7 +737,8 @@ export async function fetchSegment(
 					...providerHeaders
 				}
 			},
-			controller.signal
+			controller.signal,
+			allowPrivateLan
 		);
 
 		if (!response.ok) {
@@ -770,8 +783,8 @@ export async function fetchSegment(
 	}
 }
 
-async function validateHlsUrl(url: string): Promise<void> {
-	const result = await resolveAndValidateUrl(url);
+async function validateHlsUrl(url: string, allowPrivateLan = false): Promise<void> {
+	const result = await resolveAndValidateUrl(url, { allowPrivateLan });
 	if (!result.safe) {
 		throw new Error(`HLS URL blocked: ${result.reason || 'unsafe URL'}`);
 	}
@@ -784,14 +797,15 @@ function throwIfAborted(signal?: AbortSignal): void {
 async function fetchHlsUrl(
 	url: string,
 	init: RequestInit,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	allowPrivateLan = false
 ): Promise<Response> {
 	let currentUrl = url;
 	const visitedUrls = new Set<string>();
 	for (let redirectCount = 0; redirectCount <= MAX_HLS_REDIRECTS; redirectCount++) {
 		if (visitedUrls.has(currentUrl)) throw new Error('HLS redirect loop detected');
 		visitedUrls.add(currentUrl);
-		await validateHlsUrl(currentUrl);
+		await validateHlsUrl(currentUrl, allowPrivateLan);
 		const response = await fetch(currentUrl, { ...init, redirect: 'manual', signal });
 		if (response.status < 300 || response.status >= 400) return response;
 		const location = response.headers.get('location');
@@ -799,7 +813,7 @@ async function fetchHlsUrl(
 		await response.body?.cancel();
 		const redirectUrl = new URL(location, currentUrl).toString();
 		if (redirectCount === MAX_HLS_REDIRECTS) throw new Error('Too many HLS redirects');
-		await validateHlsUrl(redirectUrl);
+		await validateHlsUrl(redirectUrl, allowPrivateLan);
 		currentUrl = redirectUrl;
 	}
 	throw new Error('Too many HLS redirects');

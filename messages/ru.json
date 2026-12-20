@@ -2172,6 +2172,8 @@
 	"livetv_form_m3u_enabled": "Включено",
 	"livetv_form_account_simultaneousStreams": "Одновременные потоки",
 	"livetv_form_account_simultaneousStreamsHint": "Максимальное количество одновременных потоков для этой учётной записи провайдера. Оставьте пустым, чтобы использовать лимит провайдера.",
+	"livetv_form_account_allowLocalNetwork": "Разрешить потоки из локальной сети",
+	"livetv_form_account_allowLocalNetworkHint": "Позволяет Cinephage получать потоки этой учётной записи с адреса в вашей локальной сети (например, с тюнера, размещённого у вас дома).",
 	"livetv_form_m3u_epgUrlHint": "URL данных электронной программы передач (необязательно)",
 	"livetv_form_m3u_epgUrlLabel": "URL EPG",
 	"livetv_form_m3u_epgUrlPlaceholder": "https://example.com/epg.xml",

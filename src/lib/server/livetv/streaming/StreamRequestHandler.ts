@@ -231,7 +231,8 @@ export async function handleStreamGet(
 					resolved.url,
 					resolved.providerType,
 					resolved.providerHeaders,
-					request.signal
+					request.signal,
+					resolved.allowPrivateLan
 				);
 
 				if (!response.ok) {
@@ -252,7 +253,8 @@ export async function handleStreamGet(
 							refreshed.url,
 							refreshed.providerType,
 							refreshed.providerHeaders,
-							request.signal
+							request.signal,
+							refreshed.allowPrivateLan
 						);
 
 					if (!retryResponse.ok) {
@@ -346,7 +348,8 @@ export async function handleStreamGet(
 				resolved.url,
 				resolved.providerType,
 				resolved.providerHeaders,
-				request.signal
+				request.signal,
+				resolved.allowPrivateLan
 			);
 
 			if (!response.body) {
@@ -380,7 +383,8 @@ export async function handleStreamGet(
 				resolved.url,
 				resolved.providerType,
 				resolved.providerHeaders,
-				request.signal
+				request.signal,
+				resolved.allowPrivateLan
 			);
 
 			const inspected = await inspectHlsResponse(response, false);
@@ -394,7 +398,8 @@ export async function handleStreamGet(
 					initialPlaylist: {
 						body: inspected.body,
 						finalUrl,
-						providerHeaders: resolved.providerHeaders
+						providerHeaders: resolved.providerHeaders,
+						allowPrivateLan: resolved.allowPrivateLan
 					}
 				});
 
@@ -463,7 +468,8 @@ export async function handleStreamHead(
 			resolved.url,
 			resolved.providerType,
 			resolved.providerHeaders,
-			signal
+			signal,
+			resolved.allowPrivateLan
 		);
 		if (!response.ok) {
 			await response.body?.cancel();

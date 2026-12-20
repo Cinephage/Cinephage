@@ -277,8 +277,10 @@ import {
  *   (NULL = library/default profile, the pre-existing behavior).
  * Version 215: media_segments - typed intro/recap/credits/preview ranges per library
  *   file, derived from container chapters (Skip Intro / Credits).
+ * Version 216: livetv_accounts.allow_local_network - opt-in per account to allow its
+ *   streams to resolve to an RFC1918 LAN address at stream time (default off).
  */
-export const CURRENT_SCHEMA_VERSION = 215;
+export const CURRENT_SCHEMA_VERSION = 216;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

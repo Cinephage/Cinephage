@@ -2172,6 +2172,8 @@
 	"livetv_form_m3u_enabled": "Aktiviert",
 	"livetv_form_account_simultaneousStreams": "Gleichzeitige Streams",
 	"livetv_form_account_simultaneousStreamsHint": "Maximal gleichzeitig mögliche Streams dieses Anbieterkontos. Leer lassen, um das Limit des Anbieters zu verwenden.",
+	"livetv_form_account_allowLocalNetwork": "Lokale Netzwerk-Streams zulassen",
+	"livetv_form_account_allowLocalNetworkHint": "Erlaubt Cinephage, die Streams dieses Kontos von einer Adresse in deinem lokalen Netzwerk abzurufen (z. B. einem selbst gehosteten Tuner). Aktiviere dies nur für eine vertrauenswürdige Quelle - dieses Konto kann dann andere Geräte in deinem Netzwerk erreichen.",
 	"livetv_form_m3u_epgUrlHint": "URL für Electronic Program Guide-Daten (optional)",
 	"livetv_form_m3u_epgUrlLabel": "EPG-URL",
 	"livetv_form_m3u_epgUrlPlaceholder": "https://example.com/epg.xml",

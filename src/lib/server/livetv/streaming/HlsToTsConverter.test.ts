@@ -188,7 +188,9 @@ describe('HlsToTsConverter URL safety', () => {
 		});
 		await stream.getReader().read();
 
-		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateVariant);
+		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateVariant, {
+			allowPrivateLan: false
+		});
 		expect(fetchFromUrlMock).toHaveBeenCalledTimes(1);
 	});
 
@@ -223,7 +225,9 @@ describe('HlsToTsConverter URL safety', () => {
 			.getReader()
 			.read();
 
-		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateRedirect);
+		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateRedirect, {
+			allowPrivateLan: false
+		});
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
@@ -250,13 +254,16 @@ describe('HlsToTsConverter URL safety', () => {
 		const stream = createHlsToTsStream({ lineupItemId: 'lineup-1', signal: controller.signal });
 		await stream.getReader().read();
 
-		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateSegment);
+		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateSegment, {
+			allowPrivateLan: false
+		});
 		expect(fetchMock).not.toHaveBeenCalled();
 		expect(fetchFromUrlMock).toHaveBeenCalledWith(
 			'https://provider.test/live/master',
 			'm3u',
 			{},
-			expect.any(AbortSignal)
+			expect.any(AbortSignal),
+			undefined
 		);
 	});
 
