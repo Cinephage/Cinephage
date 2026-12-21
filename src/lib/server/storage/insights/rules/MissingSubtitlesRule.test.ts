@@ -58,19 +58,17 @@ describe('MissingSubtitlesRule', () => {
 	});
 
 	it('lists movies with a file that miss required subtitles, skipping the rest', async () => {
-		await testDb.db
-			.insert(movies)
-			.values([
-				createMovie({ id: 'm-1', tmdbId: 1, title: 'Missing FR', hasFile: true }),
-				createMovie({ id: 'm-2', tmdbId: 2, title: 'No file', hasFile: false }),
-				createMovie({
-					id: 'm-3',
-					tmdbId: 3,
-					title: 'Opted out',
-					hasFile: true,
-					wantsSubtitles: false
-				})
-			]);
+		await testDb.db.insert(movies).values([
+			createMovie({ id: 'm-1', tmdbId: 1, title: 'Missing FR', hasFile: true }),
+			createMovie({ id: 'm-2', tmdbId: 2, title: 'No file', hasFile: false }),
+			createMovie({
+				id: 'm-3',
+				tmdbId: 3,
+				title: 'Opted out',
+				hasFile: true,
+				wantsSubtitles: false
+			})
+		]);
 		profiles.getMovieSubtitleStatus.mockResolvedValue(missing('fr', 'fr', 'en'));
 
 		const [finding] = await rule.evaluate(ctx());
