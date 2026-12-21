@@ -134,11 +134,14 @@ export default defineConfig({
 				'src/lib/**/types.ts',
 				'src/lib/paraglide/**'
 			],
+			// About 3 points under the merged CI coverage on dev (2026-12-21:
+			// 55.3 statements, 48.9 branches, 56.7 functions, 56.0 lines), so a
+			// real drop fails CI while normal churn does not.
 			thresholds: {
-				statements: 23,
-				branches: 16,
-				functions: 23,
-				lines: 23
+				statements: 52,
+				branches: 45,
+				functions: 53,
+				lines: 53
 			}
 		},
 		projects: [
