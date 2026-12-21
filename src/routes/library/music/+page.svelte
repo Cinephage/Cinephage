@@ -64,6 +64,7 @@
 		sizeBytes: number;
 		hasCover: boolean;
 		effectiveProfileId: string;
+		fileTrackCount: number;
 	};
 
 	const initial = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);

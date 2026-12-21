@@ -138,6 +138,17 @@ export function albumCardView(
 			: options.artUrl
 				? { source: 'url', url: options.artUrl }
 				: null;
+	// An album is a group of tracks the way a season is a group of episodes,
+	// not a single acquired thing like a movie - so once the track-file count
+	// is known (a real library row, not a Discover tile with no library
+	// tracklist to count), the card reads the same "n/n" way a series does
+	// instead of one binary file/missing icon. A stream-backed album has no
+	// per-track files of its own, but `fileTrackCount` already counts it as
+	// fully present the same way the file-status filters do, so it needs no
+	// special case here either.
+	const trackCount = album.trackCount ?? 0;
+	const fileTrackCount = album.fileTrackCount ?? null;
+	const showTrackProgress = fileTrackCount !== null && trackCount > 0;
 	return {
 		id: album.id,
 		kind: 'album',
@@ -153,13 +164,20 @@ export function albumCardView(
 		partiallyMonitored: false,
 		state: options.hideState
 			? null
-			: album.streamSource
-				? { icon: 'stream', label: m.library_fileCard_streaming(), tone: 'neutral' }
-				: album.hasFile
-					? { icon: 'file', label: m.library_mediaCard_fileAvailable(), tone: 'success' }
-					: { icon: 'cross', label: m.library_mediaCard_missingFile(), tone: 'error' },
+			: showTrackProgress
+				? {
+						icon: 'count',
+						label: m.music_trackProgress({ fileTrackCount: fileTrackCount ?? 0, trackCount }),
+						short: `${fileTrackCount}/${trackCount}`,
+						tone: 'neutral'
+					}
+				: album.streamSource
+					? { icon: 'stream', label: m.library_fileCard_streaming(), tone: 'neutral' }
+					: album.hasFile
+						? { icon: 'file', label: m.library_mediaCard_fileAvailable(), tone: 'success' }
+						: { icon: 'cross', label: m.library_mediaCard_missingFile(), tone: 'error' },
 		detail: album.trackCount ? m.music_tracksShort({ count: album.trackCount }) : null,
-		progress: null,
+		progress: showTrackProgress ? Math.round(((fileTrackCount ?? 0) / trackCount) * 100) : null,
 		subtitle: album.artistName,
 		tag: options.tag ?? null
 	};
@@ -271,7 +289,10 @@ export function albumRowView(album: AlbumCardData): MediaRowView {
 		qualityBadges: album.primaryType ? [{ label: album.primaryType, type: 'type' }] : [],
 		profileLabel: null,
 		sizeLabel: album.trackCount ? m.music_tracksShort({ count: album.trackCount }) : null,
-		progressLabel: null,
+		progressLabel:
+			album.fileTrackCount != null && album.trackCount
+				? `${album.fileTrackCount}/${album.trackCount}`
+				: null,
 		added: null
 	};
 }

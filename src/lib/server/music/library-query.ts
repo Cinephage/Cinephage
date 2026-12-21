@@ -1,4 +1,17 @@
-import { and, asc, count, desc, eq, exists, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	exists,
+	isNotNull,
+	isNull,
+	like,
+	or,
+	sql,
+	type SQL
+} from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, libraries, trackFiles } from '#lib/server/db/schema.js';
 
@@ -72,10 +85,11 @@ export function albumFilter(
 			: options.monitor === 'unmonitored'
 				? eq(albums.monitored, false)
 				: undefined,
-		// "Missing" is the same set the header counts: no file and no stream.
-		// A stream-backed album is playable, so it must not fail this filter.
+		// A stream-backed album is playable with no local file, so it counts as
+		// "downloaded" and must not fail "missing" either - the same rule the
+		// header's own counts and `artistHaving` below use.
 		options.file === 'downloaded'
-			? eq(albums.hasFile, true)
+			? or(eq(albums.hasFile, true), isNotNull(albums.streamSource))
 			: options.file === 'missing'
 				? and(eq(albums.hasFile, false), isNull(albums.streamSource))
 				: undefined,
@@ -127,7 +141,7 @@ export function artistFilter(
 /** HAVING for the artist list: file state is a property of the artist's albums. */
 export function artistHaving(options: MusicLibraryFilter): SQL | undefined {
 	if (options.file === 'downloaded') {
-		return sql`sum(case when ${albums.hasFile} = 1 then 1 else 0 end) > 0`;
+		return sql`sum(case when ${albums.hasFile} = 1 or ${albums.streamSource} is not null then 1 else 0 end) > 0`;
 	}
 	if (options.file === 'missing') {
 		return sql`sum(case when ${albums.hasFile} = 0 and ${albums.streamSource} is null then 1 else 0 end) > 0`;

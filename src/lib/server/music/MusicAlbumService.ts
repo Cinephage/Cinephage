@@ -123,9 +123,13 @@ export interface AlbumSummary {
 	hasCover: boolean;
 }
 
-/** A list row also knows the profile a grab would inherit, so the filter is exact. */
+/** A list row also knows the profile a grab would inherit, so the filter is
+ *  exact, and how many of its tracks actually have a file - the way a series
+ *  row knows its episode file count. `hasFile` alone only means "a folder was
+ *  imported", not "every track matched". */
 export interface AlbumListRow extends AlbumSummary {
 	effectiveProfileId: string;
+	fileTrackCount: number;
 }
 
 /** One page of the album list plus the unfiltered-by-window total. */
@@ -1092,7 +1096,16 @@ export class MusicAlbumService {
 				qualityProfileId: albums.qualityProfileId,
 				effectiveProfileId: effectiveProfileSql(defaultProfileId),
 				providerRefs: mediaItems.providerRefs,
-				sizeBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`
+				sizeBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`,
+				// A correlated subquery, not another join: a second 1:many join
+				// here (alongside trackFiles) would multiply rows and corrupt the
+				// size sum above. An album is a group of tracks the way a season
+				// is a group of episodes, so the card needs this count the same
+				// way a series needs `episodeFileCount`. A stream-backed album has
+				// no per-track files of its own - it is served as a whole unit, the
+				// same "downloaded" and "missing" already treat it as - so every
+				// track counts as present rather than reading as 0 of n.
+				fileTrackCount: sql<number>`case when ${albums.streamSource} is not null then COALESCE(${albums.trackCount}, 0) else (select count(*) from ${tracks} where ${tracks.albumId} = ${albums.id} and ${tracks.hasFile} = 1) end`
 			})
 			.from(albums)
 			.innerJoin(artists, eq(albums.artistId, artists.id))
@@ -1110,6 +1123,7 @@ export class MusicAlbumService {
 			rows: rows.map(({ releaseMbid, providerRefs, ...row }) => ({
 				...row,
 				sizeBytes: Number(row.sizeBytes),
+				fileTrackCount: Number(row.fileTrackCount),
 				hasCover: Boolean(row.coverPath ?? releaseMbid ?? providerRefs?.deezer)
 			})),
 			total

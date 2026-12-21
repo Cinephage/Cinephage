@@ -188,7 +188,7 @@ describe('MusicArtistService.listArtistsPage', () => {
 		).toEqual(['Alpha', 'Beta']);
 	});
 
-	it('treats "missing" as no file and no stream', () => {
+	it('treats "missing" as no file and no stream, and "downloaded" as either', () => {
 		seedArtist('artist-alpha', 'Alpha');
 		seedArtist('artist-beta', 'Beta');
 		seedArtist('artist-gamma', 'Gamma');
@@ -199,9 +199,11 @@ describe('MusicArtistService.listArtistsPage', () => {
 		expect(
 			musicArtistService.listArtistsPage({ file: 'missing' }).rows.map((row) => row.name)
 		).toEqual(['Gamma']);
+		// A stream-backed album is playable with no local file, so it counts
+		// as "downloaded" the same way the header's own counts do.
 		expect(
 			musicArtistService.listArtistsPage({ file: 'downloaded' }).rows.map((row) => row.name)
-		).toEqual(['Alpha']);
+		).toEqual(['Alpha', 'Beta']);
 	});
 
 	it('sorts by album count and by missing albums', () => {

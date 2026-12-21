@@ -2874,6 +2874,7 @@
 	"music_sortTracksDesc": "Most tracks",
 	"music_tracksOne": "1 track",
 	"music_tracksShort": "{count} tracks",
+	"music_trackProgress": "{fileTrackCount} of {trackCount} tracks",
 	"music_discsShort": "{count} discs",
 	"music_catalogNumber": "Catalog #",
 	"music_barcode": "Barcode",

@@ -2568,6 +2568,7 @@
 	"music_sortTracksDesc": "Больше треков",
 	"music_tracksOne": "1 трек",
 	"music_tracksShort": "{count} треков",
+	"music_trackProgress": "{fileTrackCount} из {trackCount} треков",
 	"music_discsShort": "{count} дисков",
 	"music_catalogNumber": "Номер по каталогу",
 	"music_barcode": "Штрихкод",

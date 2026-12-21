@@ -17,8 +17,13 @@
 	import { ConfirmationModal, ModalWrapper } from '#lib/components/ui/modal/index.js';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import FactRow from '#lib/components/ui/FactRow.svelte';
+	import { getLibraryDetailBackHref } from '#lib/utils/libraryReturnNavigation.js';
 
 	let { data }: { data: PageData } = $props();
+
+	// The exact filtered/tabbed list URL the user left, not a hardcoded
+	// `/library/music` - the same pattern movies/TV detail pages use.
+	const musicBackHref = $derived(getLibraryDetailBackHref('music', '/library/music'));
 
 	const artist = $derived(data.artist);
 	const albums = $derived<AlbumWithTracks[]>(
@@ -406,7 +411,7 @@
 		inLibraryCount={data.counts.inLibrary}
 		songCount={data.counts.songs}
 		featured={data.featured}
-		backHref="/library/music"
+		backHref={musicBackHref ?? '/library/music'}
 		backLabel={m.nav_music()}
 		sourceUrl={artist.mbid ? `https://musicbrainz.org/artist/${artist.mbid}` : null}
 		onMonitorToggle={toggleMonitor}

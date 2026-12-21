@@ -1,13 +1,14 @@
-export type LibrarySection = 'movies' | 'tv';
+export type LibrarySection = 'movies' | 'tv' | 'music';
 
 export interface LibraryNavigationContext {
 	section: LibrarySection;
 	kind: 'list' | 'detail';
-	listPath: '/library/movies' | '/library/tv';
+	listPath: '/library/movies' | '/library/tv' | '/library/music';
 }
 
 const MOVIES_LIST = '/library/movies' as const;
 const TV_LIST = '/library/tv' as const;
+const MUSIC_LIST = '/library/music' as const;
 
 export function getLibraryNavigationContext(pathname: string): LibraryNavigationContext | null {
 	if (pathname === MOVIES_LIST) {
@@ -21,6 +22,17 @@ export function getLibraryNavigationContext(pathname: string): LibraryNavigation
 	}
 	if (/^\/library\/tv\/[^/]+$/.test(pathname)) {
 		return { section: 'tv', kind: 'detail', listPath: TV_LIST };
+	}
+	if (pathname === MUSIC_LIST) {
+		return { section: 'music', kind: 'list', listPath: MUSIC_LIST };
+	}
+	// An album and an artist detail page share one "back to the filtered list"
+	// target - whichever tab the list was last left on.
+	if (
+		/^\/library\/music\/[^/]+$/.test(pathname) ||
+		/^\/library\/music\/artist\/[^/]+$/.test(pathname)
+	) {
+		return { section: 'music', kind: 'detail', listPath: MUSIC_LIST };
 	}
 	return null;
 }
@@ -91,7 +103,7 @@ export function getSafeLibraryReturnTo(
  */
 export function getLibraryDetailBackHref(
 	section: LibrarySection,
-	expectedListPath: '/library/movies' | '/library/tv'
+	expectedListPath: '/library/movies' | '/library/tv' | '/library/music'
 ): string | null {
 	if (typeof sessionStorage === 'undefined') return null;
 	return getSafeLibraryReturnTo(

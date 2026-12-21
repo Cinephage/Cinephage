@@ -2568,6 +2568,7 @@
 	"music_sortTracksDesc": "Más pistas",
 	"music_tracksOne": "1 pista",
 	"music_tracksShort": "{count} pistas",
+	"music_trackProgress": "{fileTrackCount} de {trackCount} pistas",
 	"music_discsShort": "{count} discos",
 	"music_catalogNumber": "N.º de catálogo",
 	"music_barcode": "Código de barras",

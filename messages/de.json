@@ -2568,6 +2568,7 @@
 	"music_sortTracksDesc": "Meiste Titel",
 	"music_tracksOne": "1 Titel",
 	"music_tracksShort": "{count} Titel",
+	"music_trackProgress": "{fileTrackCount} von {trackCount} Titeln",
 	"music_discsShort": "{count} Discs",
 	"music_catalogNumber": "Katalognr.",
 	"music_barcode": "Barcode",

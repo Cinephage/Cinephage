@@ -26,6 +26,9 @@ export interface AlbumCardData {
 	hasCover?: boolean;
 	/** Release-group MBID - the key the discover album route takes. */
 	mbid?: string | null;
+	/** Tracks that actually have a file, the way a series counts episode files.
+	 *  Undefined where the caller has no library tracklist to count (Discover). */
+	fileTrackCount?: number | null;
 }
 
 export interface ArtistCardData {

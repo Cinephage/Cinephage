@@ -30,10 +30,14 @@
 	import { albumCardView } from '#lib/components/library/media-view.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { getLibraryDetailBackHref } from '#lib/utils/libraryReturnNavigation.js';
 
 	let { data }: { data: PageData } = $props();
 
 	let reportOpen = $state(false);
+	// The exact filtered/tabbed list URL the user left, not a hardcoded
+	// `/library/music` - the same pattern movies/TV detail pages use.
+	const musicBackHref = $derived(getLibraryDetailBackHref('music', '/library/music'));
 
 	type Candidate = {
 		guid: string | null;
@@ -350,7 +354,7 @@
 		album={{ ...album, monitored }}
 		coverUrl={album.hasCover ? `/api/music/albums/${album.id}/cover` : null}
 		artistHref={`/library/music/artist/${album.artistId}`}
-		backHref="/library/music"
+		backHref={musicBackHref ?? '/library/music'}
 		backLabel={m.nav_music()}
 		featured={data.featured}
 		onMonitorToggle={toggleMonitor}

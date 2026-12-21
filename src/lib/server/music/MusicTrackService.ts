@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNull, like, or } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, tracks } from '#lib/server/db/schema.js';
 
@@ -57,7 +57,10 @@ export class MusicTrackService {
 			options.libraryId ? eq(albums.libraryId, options.libraryId) : undefined,
 			options.artistId ? eq(albums.artistId, options.artistId) : undefined,
 			options.file === 'downloaded'
-				? eq(tracks.hasFile, true)
+				? // A streaming album's tracks have no file of their own but are
+					// playable, so they count as downloaded the same way the album
+					// itself does.
+					or(eq(tracks.hasFile, true), isNotNull(albums.streamSource))
 				: options.file === 'missing'
 					? // A streaming album has no files but is not missing its music.
 						and(eq(tracks.hasFile, false), isNull(albums.streamSource))
