@@ -298,6 +298,8 @@ export interface LiveTvAccountRow {
 	lastSyncAt: string | null;
 	lastSyncError: string | null;
 	syncStatus: string | null;
+	lastEpgSyncAt: string | null;
+	lastEpgSyncError: string | null;
 }
 
 export function normalizeLiveTvAccount(row: LiveTvAccountRow): IntegrationHealth {
@@ -310,6 +312,13 @@ export function normalizeLiveTvAccount(row: LiveTvAccountRow): IntegrationHealth
 		// The account answers but its channel list did not sync.
 		status = 'warning';
 		lastError = row.lastSyncError;
+	} else if (row.lastEpgSyncError !== null) {
+		// Channels still play, but the guide is going stale. The guide often comes
+		// from its own URL, so say which part failed.
+		status = 'warning';
+		lastError = row.lastEpgSyncError
+			? `EPG sync failed: ${row.lastEpgSyncError}`
+			: 'EPG sync failed';
 	} else if (row.lastTestSuccess === true || row.syncStatus === 'success') {
 		status = 'healthy';
 	} else {
@@ -326,7 +335,7 @@ export function normalizeLiveTvAccount(row: LiveTvAccountRow): IntegrationHealth
 		type: row.providerType,
 		enabled: row.enabled !== false,
 		lastKnownStatus: status,
-		lastCheckedAt: latest(row.lastTestedAt, row.lastSyncAt),
+		lastCheckedAt: latest(row.lastTestedAt, row.lastSyncAt, row.lastEpgSyncAt),
 		lastSuccessAt,
 		lastError,
 		consecutiveFailures: null
@@ -426,7 +435,9 @@ export async function listIntegrationHealth(now = Date.now()): Promise<Integrati
 					lastTestError: livetvAccounts.lastTestError,
 					lastSyncAt: livetvAccounts.lastSyncAt,
 					lastSyncError: livetvAccounts.lastSyncError,
-					syncStatus: livetvAccounts.syncStatus
+					syncStatus: livetvAccounts.syncStatus,
+					lastEpgSyncAt: livetvAccounts.lastEpgSyncAt,
+					lastEpgSyncError: livetvAccounts.lastEpgSyncError
 				})
 				.from(livetvAccounts)
 		]);
