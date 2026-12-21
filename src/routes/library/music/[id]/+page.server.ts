@@ -3,14 +3,32 @@ import type { PageServerLoad } from './$types.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
+import { fetchDeezerAlbumSupplement, findDeezerAlbumId } from '#lib/server/music/detail.js';
 
 /** One album with its tracklist, and the collaborators its credits name. */
 export const load: PageServerLoad = async ({ params }) => {
 	const album = musicAlbumService.getAlbum(params.id);
 	if (!album) error(404, 'Album not found');
 
+	// A chart-matched album carries its own Deezer id; a MusicBrainz-matched
+	// one doesn't, so one is found by searching Deezer for its artist+title
+	// instead. Either way, its live facts (fans, related artists, and
+	// anything Deezer tracks that the one-time MusicBrainz import doesn't)
+	// take over the equivalent MusicBrainz fields.
+	const deezerAlbumId =
+		album.deezerAlbumId ?? (await findDeezerAlbumId(album.artistName, album.title));
+	const deezerSupplement = deezerAlbumId ? await fetchDeezerAlbumSupplement(deezerAlbumId) : null;
+
 	return {
-		album,
+		album: {
+			...album,
+			deezerAlbumId: deezerAlbumId ? String(deezerAlbumId) : null,
+			fans: deezerSupplement?.fans ?? null,
+			similarArtists: deezerSupplement?.similarArtists ?? [],
+			labelName: deezerSupplement?.labelName ?? album.labelName,
+			firstReleaseDate: deezerSupplement?.firstReleaseDate ?? album.firstReleaseDate,
+			barcode: deezerSupplement?.barcode ?? album.barcode
+		},
 		qualityProfiles: musicProfileService.list().map((profile) => ({
 			id: profile.id,
 			name: profile.name,

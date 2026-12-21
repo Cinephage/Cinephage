@@ -4,9 +4,9 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types.js';
 	import {
-		Download,
 		FileAudio,
 		Flag,
+		FileEdit,
 		HardDriveDownload,
 		LoaderCircle,
 		Search,
@@ -19,11 +19,14 @@
 	import type { AlbumEditData } from '#lib/components/music/music-card.js';
 	import { formatBytes } from '#lib/utils/format.js';
 	import TrackList from '#lib/components/music/TrackList.svelte';
-	import TrackSearchModal from '#lib/components/music/TrackSearchModal.svelte';
-	import ReleaseTable from '#lib/components/music/ReleaseTable.svelte';
+	import MusicSearchModal from '#lib/components/music/MusicSearchModal.svelte';
 	import MusicMatchModal from '#lib/components/music/MusicMatchModal.svelte';
 	import RenamePreviewModal from '#lib/components/library/RenamePreviewModal.svelte';
-	import { ConfirmationModal, ModalWrapper } from '#lib/components/ui/modal/index.js';
+	import {
+		ConfirmationModal,
+		DeleteConfirmationModal,
+		ModalWrapper
+	} from '#lib/components/ui/modal/index.js';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import FactRow from '#lib/components/ui/FactRow.svelte';
 	import LibraryMediaCard from '#lib/components/library/LibraryMediaCard.svelte';
@@ -38,24 +41,6 @@
 	// The exact filtered/tabbed list URL the user left, not a hardcoded
 	// `/library/music` - the same pattern movies/TV detail pages use.
 	const musicBackHref = $derived(getLibraryDetailBackHref('music', '/library/music'));
-
-	type Candidate = {
-		guid: string | null;
-		title: string;
-		indexerName: string | null;
-		size: number | null;
-		seeders: number | null;
-		protocol: string | null;
-		isAudioCategory: boolean;
-		format?: string;
-		bitDepth?: number | null;
-		bitrateKbps?: number | null;
-		sampleRateKhz?: number | null;
-		score?: number;
-		accepted?: boolean;
-		tierLabel?: string | null;
-		reasons?: string[];
-	};
 
 	const album = $derived(data.album);
 	// The toggle is optimistic: null means "whatever the server sent", and a
@@ -75,22 +60,17 @@
 		profileOverride !== undefined ? profileOverride : album.qualityProfileId
 	);
 
-	let searchingReleases = $state(false);
-	let grabError = $state<string | null>(null);
-	let grabbed = $state<string | null>(null);
-	let grabbingGuid = $state<string | 'best' | null>(null);
-	let candidates = $state<Candidate[]>([]);
-	let releaseError = $state<string | null>(null);
-	let searched = $state(false);
+	/** `null` = closed, `{}` = album-level search, `{trackId, trackTitle}` = track-level. */
+	let searchModalTarget = $state<{ trackId?: string; trackTitle?: string } | null>(null);
 
-	// The library list's manual-search button lands here with ?search=1: run the
-	// interactive release search once, the way the movie row's manual action does.
+	// The library list's manual-search button lands here with ?search=1: open the
+	// search modal once, the way the movie row's manual action does.
 	let autoSearchHandled = false;
 	$effect(() => {
 		if (autoSearchHandled) return;
 		if (new URLSearchParams(window.location.search).get('search') !== '1') return;
 		autoSearchHandled = true;
-		void findReleases();
+		searchModalTarget = {};
 	});
 
 	let trackFilter = $state('');
@@ -221,58 +201,6 @@
 		}
 	}
 
-	async function findReleases() {
-		if (searchingReleases) return;
-		searchingReleases = true;
-		searched = true;
-		releaseError = null;
-		try {
-			const response = await fetch(withBase(`/api/music/albums/${album.id}/search`), {
-				method: 'POST'
-			});
-			const body = await response.json();
-			if (!response.ok) {
-				releaseError = body.details ?? body.error ?? m.music_searchFailed();
-				return;
-			}
-			candidates = body.candidates ?? [];
-			if (candidates.length === 0) releaseError = m.music_noReleases();
-		} catch (err) {
-			releaseError = err instanceof Error ? err.message : m.music_searchFailed();
-		} finally {
-			searchingReleases = false;
-		}
-	}
-
-	async function grab(candidate: Candidate | null) {
-		if (grabbingGuid) return;
-		grabbingGuid = candidate?.guid ?? 'best';
-		grabError = null;
-		grabbed = null;
-		try {
-			const response = await fetch(withBase(`/api/music/albums/${album.id}/grab`), {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(candidate?.guid ? { releaseGuid: candidate.guid } : {})
-			});
-			const body = await response.json();
-			if (!response.ok) {
-				grabError = body.details ?? body.error ?? m.music_grabFailed();
-				return;
-			}
-			grabbed = body.title ?? candidate?.title ?? '';
-			candidates = candidates.map((entry) =>
-				entry.guid === (candidate?.guid ?? null)
-					? { ...entry, accepted: false, reasons: [m.music_grabInFlight()] }
-					: entry
-			);
-		} catch (err) {
-			grabError = err instanceof Error ? err.message : m.music_grabFailed();
-		} finally {
-			grabbingGuid = null;
-		}
-	}
-
 	async function importFolder() {
 		if (importing || !importPath.trim()) return;
 		importing = true;
@@ -298,20 +226,38 @@
 		}
 	}
 
-	async function removeAlbum() {
+	async function performAlbumDelete(deleteFiles: boolean, removeFromLibrary: boolean) {
 		if (deleting) return;
+		// Neither box checked has nothing to do - music has no "unmatch" concept
+		// of its own to fall back to, unlike a movie/series's provider match.
+		if (!deleteFiles && !removeFromLibrary) {
+			deleteOpen = false;
+			return;
+		}
 		deleting = true;
 		try {
-			const response = await fetch(withBase(`/api/music/albums/${album.id}`), { method: 'DELETE' });
+			const params = new URLSearchParams({
+				deleteFiles: String(deleteFiles),
+				removeFromLibrary: String(removeFromLibrary)
+			});
+			const response = await fetch(withBase(`/api/music/albums/${album.id}?${params}`), {
+				method: 'DELETE'
+			});
 			if (!response.ok) {
 				const body = await response.json().catch(() => ({}));
-				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				toasts.error(body.details ?? body.error ?? m.music_failedToDeleteAlbum());
 				return;
 			}
-			toasts.success(m.music_removedAlbum({ title: album.title }));
-			await goto(resolvePath('/library/music'));
+			if (removeFromLibrary) {
+				toasts.success(m.music_removedAlbum({ title: album.title }));
+				await goto(resolvePath('/library/music'));
+			} else {
+				toasts.success(m.music_albumFilesDeleted());
+				deleteOpen = false;
+				await invalidateAll();
+			}
 		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
+			toasts.error(err instanceof Error ? err.message : m.music_failedToDeleteAlbum());
 		} finally {
 			deleting = false;
 		}
@@ -319,7 +265,6 @@
 
 	/** Per-track row action: the album is what gets searched, from any of its songs. */
 	const busyTrackIds = new SvelteSet<string>();
-	let searchTrack = $state<{ id: string; title: string } | null>(null);
 
 	async function autoSearchFromTrack(track: { id: string }) {
 		if (busyTrackIds.has(track.id)) return;
@@ -342,8 +287,51 @@
 		}
 	}
 
-	const releaseCount = $derived(candidates.length);
-	const hasAccepted = $derived(candidates.some((candidate) => candidate.accepted));
+	async function toggleTrackMonitor(track: { id: string }, next: boolean) {
+		if (busyTrackIds.has(track.id)) return;
+		busyTrackIds.add(track.id);
+		try {
+			const response = await fetch(withBase(`/api/music/tracks/${track.id}`), {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ monitored: next })
+			});
+			if (!response.ok) {
+				const body = await response.json().catch(() => ({}));
+				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				return;
+			}
+			await invalidateAll();
+		} catch (err) {
+			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
+		} finally {
+			busyTrackIds.delete(track.id);
+		}
+	}
+
+	/** Tracks header's lightning bolt - the album-wide counterpart of a
+	 *  season's "auto-grab season pack", same endpoint as the per-track one. */
+	let albumAutoSearching = $state(false);
+	async function autoSearchAlbum() {
+		if (albumAutoSearching) return;
+		albumAutoSearching = true;
+		try {
+			const response = await fetch(withBase(`/api/music/albums/${album.id}/auto-search`), {
+				method: 'POST'
+			});
+			const body = await response.json().catch(() => ({}));
+			if (body.grabbed) {
+				toasts.success(m.music_grabbed({ title: body.release ?? album.title }));
+				await invalidateAll();
+			} else {
+				toasts.info(body.error ?? m.music_noReleases());
+			}
+		} catch (err) {
+			toasts.error(err instanceof Error ? err.message : m.music_searchFailed());
+		} finally {
+			albumAutoSearching = false;
+		}
+	}
 </script>
 
 <svelte:head><title>{album.title} · {m.nav_music()} · Cinephage</title></svelte:head>
@@ -359,16 +347,14 @@
 		featured={data.featured}
 		onMonitorToggle={toggleMonitor}
 		{monitorBusy}
-		onFindReleases={findReleases}
-		findBusy={searchingReleases}
-		onGrabBest={hasAccepted ? () => grab(null) : null}
-		grabBusy={grabbingGuid !== null}
+		onAutoSearch={autoSearchAlbum}
+		autoSearching={albumAutoSearching}
+		onFindReleases={() => (searchModalTarget = {})}
 		onImport={() => (importOpen = true)}
 		onEdit={() => (editOpen = true)}
 		onRemove={() => (deleteOpen = true)}
 		onRefresh={refreshAlbum}
 		{refreshing}
-		onRename={() => (renameOpen = true)}
 		onChangeMatch={() => (matchOpen = true)}
 		extraActions={album.hasFile
 			? [
@@ -393,109 +379,50 @@
 	<!-- Main content: the movie detail page's grid, with tracks for files. -->
 	<div class="grid gap-4 lg:grid-cols-2 lg:gap-6 xl:grid-cols-3">
 		<div class="min-w-0 md:col-span-2 lg:col-span-2">
-			<div class="min-w-0 overflow-hidden rounded-xl bg-base-200 p-4 md:p-6">
-				<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-					<h2 class="text-lg font-semibold">
-						{m.music_tracksLabel()}
-						<span class="ml-1 badge badge-ghost badge-sm">{album.tracks.length}</span>
-					</h2>
-					{#if album.tracks.length > 0}
-						<label class="input w-full max-w-xs input-sm">
-							<Search class="h-4 w-4 opacity-40" />
-							<input
-								class="grow"
-								placeholder={m.music_filterTracks()}
-								bind:value={trackFilter}
-								aria-label={m.music_filterTracks()}
-							/>
-						</label>
-					{/if}
-				</div>
-
-				{#if album.tracks.length === 0}
-					<div
-						class="rounded-lg bg-base-300/40 px-6 py-12 text-center text-sm text-base-content/55"
-					>
-						{m.music_noTracks()}
-					</div>
-				{:else}
-					<TrackList
-						tracks={visibleTracks}
-						artistName={album.artistName}
-						onAutoSearch={autoSearchFromTrack}
-						onOpenSearch={(track) => (searchTrack = { id: track.id, title: track.title })}
-						{busyTrackIds}
-					/>
-				{/if}
-			</div>
-
-			<!-- Releases: the second panel under Files, on the same card grammar. -->
-			<div class="mt-4 rounded-xl bg-base-200 md:mt-6">
-				<div class="flex flex-wrap items-center justify-between gap-3 p-4 pb-3 md:p-6">
-					<div class="flex items-center gap-2">
-						<Download class="h-4 w-4 shrink-0 text-primary" />
-						<h2 class="text-lg font-semibold">
-							{m.music_releasesTab()}
-							{#if releaseCount > 0}
-								<span class="badge badge-ghost badge-sm">{releaseCount}</span>
-							{/if}
-						</h2>
-					</div>
-					<div class="flex items-center gap-1">
-						{#if hasAccepted}
-							<button
-								class="btn gap-1.5 btn-primary btn-sm"
-								disabled={grabbingGuid !== null}
-								onclick={() => grab(null)}
-							>
-								{#if grabbingGuid === 'best'}
-									<LoaderCircle class="h-3.5 w-3.5 animate-spin" />
-								{:else}
-									<Download class="h-3.5 w-3.5" />
-								{/if}
-								{m.music_grabBest()}
-							</button>
-						{/if}
-						<button
-							class="btn gap-1.5 btn-ghost btn-sm"
-							disabled={searchingReleases}
-							onclick={findReleases}
-						>
-							{#if searchingReleases}
-								<LoaderCircle class="h-3.5 w-3.5 animate-spin" />
-							{:else}
-								<Search class="h-3.5 w-3.5" />
-							{/if}
-							{m.music_findReleases()}
+			{#if album.tracks.length > 0}
+				<div class="mb-3 flex flex-wrap items-center justify-end gap-2">
+					{#if album.hasFile}
+						<button class="btn gap-1 btn-ghost btn-sm" onclick={() => (renameOpen = true)}>
+							<FileEdit class="h-4 w-4" />
+							{m.music_renameFiles()}
 						</button>
-					</div>
-				</div>
-
-				<div class="px-4 pb-4 md:px-6">
-					{#if grabError}
-						<p class="pb-3 text-sm text-error">{grabError}</p>
 					{/if}
-					{#if grabbed}
-						<p class="pb-3 text-sm text-success">{m.music_grabbed({ title: grabbed })}</p>
-					{/if}
-					{#if releaseError}
-						<p class="py-4 text-sm text-base-content/55">{releaseError}</p>
-					{:else if searchingReleases && candidates.length === 0}
-						<p class="py-4 text-sm text-base-content/55">{m.common_searching()}</p>
-					{:else if candidates.length === 0}
-						<p class="py-4 text-sm text-base-content/55">
-							{searched ? m.common_noResults() : m.music_releasesTitle()}
-						</p>
-					{:else}
-						<ReleaseTable
-							rows={candidates}
-							grabbing={grabbingGuid}
-							onGrab={grab}
-							containerClass="bg-base-100"
+					<label class="input w-full max-w-xs input-sm">
+						<Search class="h-4 w-4 opacity-40" />
+						<input
+							class="grow"
+							placeholder={m.music_filterTracks()}
+							bind:value={trackFilter}
+							aria-label={m.music_filterTracks()}
 						/>
-					{/if}
+					</label>
 				</div>
-			</div>
+			{/if}
+
+			{#if album.tracks.length === 0}
+				<div class="rounded-lg bg-base-300/40 px-6 py-12 text-center text-sm text-base-content/55">
+					{m.music_noTracks()}
+				</div>
+			{:else}
+				<TrackList
+					tracks={visibleTracks}
+					artistName={album.artistName}
+					{monitored}
+					onMonitorToggle={toggleMonitor}
+					{monitorBusy}
+					onAutoSearchAlbum={autoSearchAlbum}
+					autoSearchingAlbum={albumAutoSearching}
+					onSearchAlbum={() => (searchModalTarget = {})}
+					onTrackMonitorToggle={toggleTrackMonitor}
+					onAutoSearch={autoSearchFromTrack}
+					onOpenSearch={(track) =>
+						(searchModalTarget = { trackId: track.id, trackTitle: track.title })}
+					onDeleteFile={(track) =>
+						track.file && (fileToDelete = { id: track.file.id, name: track.file.relativePath })}
+					{busyTrackIds}
+				/>
+			{/if}
+
 			<!-- Files: the audio half of the movie page's file management block. -->
 			{#if album.files.length > 0}
 				<div class="mt-4 rounded-xl bg-base-200 md:mt-6">
@@ -657,12 +584,14 @@
 	onRenamed={() => invalidateAll()}
 />
 
-<TrackSearchModal
-	open={searchTrack !== null}
-	track={searchTrack}
+<MusicSearchModal
+	open={searchModalTarget !== null}
 	albumId={album.id}
 	albumTitle={album.title}
-	onClose={() => (searchTrack = null)}
+	artistName={album.artistName}
+	trackId={searchModalTarget?.trackId}
+	trackTitle={searchModalTarget?.trackTitle}
+	onClose={() => (searchModalTarget = null)}
 />
 
 <ModalWrapper open={importOpen} onClose={() => (importOpen = false)} maxWidth="lg">
@@ -729,13 +658,12 @@
 	onCancel={() => (fileToDelete = null)}
 />
 
-<ConfirmationModal
+<DeleteConfirmationModal
 	open={deleteOpen}
-	title={m.music_removeAlbum()}
-	message={m.music_removeAlbumConfirm({ title: album.title })}
-	confirmLabel={m.common_delete()}
-	confirmVariant="error"
+	title={m.music_deleteAlbumTitle()}
+	itemName={album.title}
+	hasFiles={Boolean(album.hasFile)}
 	loading={deleting}
-	onConfirm={removeAlbum}
+	onConfirm={performAlbumDelete}
 	onCancel={() => (deleteOpen = false)}
 />

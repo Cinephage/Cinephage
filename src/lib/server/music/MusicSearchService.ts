@@ -2,7 +2,11 @@ import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, tracks } from '#lib/server/db/schema.js';
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
-import { getCategoriesForSearchType } from '#lib/server/indexers/types/index.js';
+import {
+	getCategoriesForSearchType,
+	type RejectedIndexer,
+	type SearchResult
+} from '#lib/server/indexers/types/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { NotFoundError } from '#lib/errors/index.js';
 import {
@@ -33,6 +37,7 @@ export interface MusicReleaseCandidate {
 	downloadUrl: string | null;
 	magnetUrl: string | null;
 	infoHash: string | null;
+	publishDate: Date;
 	/** True when the release is filed under an audio category (3000-3999). */
 	isAudioCategory: boolean;
 	/** 0-1 similarity between the release title and the album being searched for. */
@@ -57,6 +62,67 @@ export interface MusicReleaseCandidate {
 /** Audio categories are the only ones worth offering for an album. */
 export function isAudioCategory(category: number): boolean {
 	return category >= 3000 && category < 4000;
+}
+
+/** One indexer's (or Soulseek's) contribution - the same shape the movie/TV
+ *  interactive search reports per indexer, so SearchStats can show both. */
+export interface MusicSearchIndexerResult {
+	name: string;
+	count: number;
+	durationMs: number;
+	error?: string;
+}
+
+/**
+ * Search metadata for the interactive-search UI: result/rejection counts,
+ * timing, and a per-indexer (+ Soulseek) breakdown. Music search runs its own
+ * grading (`gradeMusicRelease`) instead of the quality-filter enrichment
+ * pipeline, so there is no dedup/filter-step breakdown to report - only what
+ * this pipeline actually has.
+ */
+export interface MusicSearchMeta {
+	totalResults: number;
+	rejectedCount: number;
+	searchTimeMs: number;
+	indexerCount: number;
+	indexerResults: Record<string, MusicSearchIndexerResult>;
+	rejectedIndexers?: RejectedIndexer[];
+}
+
+/** Builds the reportable search meta from an indexer-manager result, the
+ *  candidates actually shown (post relevance/blocklist filtering), and an
+ *  optional Soulseek pass run alongside it. */
+function buildSearchMeta(
+	result: SearchResult,
+	totalCandidateCount: number,
+	shown: MusicReleaseCandidate[],
+	soulseek: { count: number; durationMs: number; error?: string } | null
+): MusicSearchMeta {
+	const indexerResults: Record<string, MusicSearchIndexerResult> = {};
+	for (const ir of result.indexerResults) {
+		indexerResults[ir.indexerId] = {
+			name: ir.indexerName,
+			count: ir.results.length,
+			durationMs: ir.searchTimeMs,
+			error: ir.error
+		};
+	}
+	if (soulseek) {
+		indexerResults['soulseek'] = {
+			name: 'Soulseek (slskd)',
+			count: soulseek.count,
+			durationMs: soulseek.durationMs,
+			error: soulseek.error
+		};
+	}
+	return {
+		totalResults: totalCandidateCount,
+		rejectedCount: shown.filter((candidate) => candidate.accepted === false).length,
+		searchTimeMs: Math.max(result.searchTimeMs, soulseek?.durationMs ?? 0),
+		indexerCount: Object.keys(indexerResults).length,
+		indexerResults,
+		rejectedIndexers: result.rejectedIndexers
+	};
 }
 
 /** Below this a title is a different record, not a sloppy match. */
@@ -168,6 +234,7 @@ export class MusicSearchService {
 		artist: string;
 		profile: { id: string; name: string };
 		candidates: MusicReleaseCandidate[];
+		meta: MusicSearchMeta;
 	}> {
 		const row = db
 			.select({
@@ -194,12 +261,12 @@ export class MusicSearchService {
 		// It runs beside the indexer search rather than after it: the network
 		// takes tens of seconds to answer, and a person waiting for a search
 		// should not pay both waits in sequence.
+		const soulseekStart = Date.now();
+		let soulseekError: string | undefined;
 		const soulseek = options.soulseek
 			? soulseekSearchService.searchForAlbum(albumId, profile).catch((error) => {
-					logger.warn(
-						{ albumId, error: error instanceof Error ? error.message : String(error) },
-						'[MusicSearch] Soulseek search failed'
-					);
+					soulseekError = error instanceof Error ? error.message : String(error);
+					logger.warn({ albumId, error: soulseekError }, '[MusicSearch] Soulseek search failed');
 					return { candidates: [], requests: new Map() };
 				})
 			: null;
@@ -220,7 +287,16 @@ export class MusicSearchService {
 		const candidates = toCandidates(result.releases ?? [], profile, (release) =>
 			albumRelevance(release.title, row.title)
 		);
-		if (soulseek) candidates.push(...(await soulseek).candidates);
+		let soulseekMeta: { count: number; durationMs: number; error?: string } | null = null;
+		if (soulseek) {
+			const soulseekResult = await soulseek;
+			candidates.push(...soulseekResult.candidates);
+			soulseekMeta = {
+				count: soulseekResult.candidates.length,
+				durationMs: Date.now() - soulseekStart,
+				error: soulseekError
+			};
+		}
 
 		const relevant = relevantAlbumCandidates(candidates);
 		// A release this album already rejected must not come back on the next
@@ -247,12 +323,14 @@ export class MusicSearchService {
 			'[MusicSearch] album release search'
 		);
 
+		const ranked = rankCandidates(allowed);
 		return {
 			albumId,
 			title: row.title,
 			artist: row.artist,
 			profile: { id: profile.id, name: profile.name },
-			candidates: rankCandidates(allowed)
+			candidates: ranked,
+			meta: buildSearchMeta(result, candidates.length, ranked, soulseekMeta)
 		};
 	}
 
@@ -271,6 +349,7 @@ export class MusicSearchService {
 		artist: string;
 		profile: { id: string; name: string };
 		candidates: MusicReleaseCandidate[];
+		meta: MusicSearchMeta;
 	}> {
 		const row = db
 			.select({
@@ -292,10 +371,13 @@ export class MusicSearchService {
 		const manager = await getIndexerManager();
 		// Same rule as the album search: the network is asked beside the
 		// indexers, never instead of them, and only when the caller wants it.
+		const soulseekStart = Date.now();
+		let soulseekError: string | undefined;
 		const soulseek = options.soulseek
 			? soulseekSearchService.searchForTrack(trackId, profile).catch((error) => {
+					soulseekError = error instanceof Error ? error.message : String(error);
 					logger.warn(
-						{ trackId, error: error instanceof Error ? error.message : String(error) },
+						{ trackId, error: soulseekError },
 						'[MusicSearch] Soulseek track search failed'
 					);
 					return { candidates: [], requests: new Map() };
@@ -318,7 +400,16 @@ export class MusicSearchService {
 		const candidates = toCandidates(result.releases ?? [], profile, (release) =>
 			trackRelevance(release.title, row.title, row.albumTitle)
 		);
-		if (soulseek) candidates.push(...(await soulseek).candidates);
+		let soulseekMeta: { count: number; durationMs: number; error?: string } | null = null;
+		if (soulseek) {
+			const soulseekResult = await soulseek;
+			candidates.push(...soulseekResult.candidates);
+			soulseekMeta = {
+				count: soulseekResult.candidates.length,
+				durationMs: Date.now() - soulseekStart,
+				error: soulseekError
+			};
+		}
 		const relevant = relevantAlbumCandidates(candidates);
 
 		logger.info(
@@ -333,13 +424,15 @@ export class MusicSearchService {
 			'[MusicSearch] track release search'
 		);
 
+		const ranked = rankCandidates(relevant);
 		return {
 			trackId,
 			title: row.title,
 			albumTitle: row.albumTitle,
 			artist: row.artist,
 			profile: { id: profile.id, name: profile.name },
-			candidates: rankCandidates(relevant)
+			candidates: ranked,
+			meta: buildSearchMeta(result, candidates.length, ranked, soulseekMeta)
 		};
 	}
 
@@ -440,6 +533,7 @@ function toCandidates(
 		downloadUrl?: string | null;
 		magnetUrl?: string | null;
 		infoHash?: string | null;
+		publishDate?: Date | null;
 	}>,
 	profile: MusicQualityProfile,
 	relevanceOf: (release: { title: string }) => number
@@ -464,6 +558,7 @@ function toCandidates(
 			downloadUrl: release.downloadUrl ?? null,
 			magnetUrl: release.magnetUrl ?? null,
 			infoHash: release.infoHash ?? null,
+			publishDate: release.publishDate ?? new Date(0),
 			isAudioCategory: categories.some(isAudioCategory),
 			relevance: relevanceOf(release),
 			format: grade.parsed.format,

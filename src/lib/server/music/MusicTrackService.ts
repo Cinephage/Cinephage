@@ -1,6 +1,18 @@
 import { and, asc, count, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { albums, artists, tracks } from '#lib/server/db/schema.js';
+import { albums, artists, tracks, trackFiles } from '#lib/server/db/schema.js';
+import { NotFoundError } from '#lib/errors/index.js';
+
+/** The track's own file, the way an episode row reads its file record. */
+export interface TrackFileInfo {
+	id: string;
+	relativePath: string;
+	sizeBytes: number | null;
+	format: string | null;
+	bitrateKbps: number | null;
+	bitDepth: number | null;
+	sampleRateHz: number | null;
+}
 
 /** One song row: the track plus the album and artist it belongs to. */
 export interface TrackRow {
@@ -17,8 +29,11 @@ export interface TrackRow {
 	duration: number | null;
 	explicit: boolean | null;
 	hasFile: boolean | null;
+	monitored: boolean | null;
 	/** Non-null when the album is served by shortcuts, not local files. */
 	streamSource: string | null;
+	/** Null when the track has no file of its own (missing, or stream-backed). */
+	file: TrackFileInfo | null;
 }
 
 /**
@@ -108,18 +123,27 @@ export class MusicTrackService {
 				duration: tracks.duration,
 				explicit: tracks.explicit,
 				hasFile: tracks.hasFile,
-				streamSource: albums.streamSource
+				monitored: tracks.monitored,
+				streamSource: albums.streamSource,
+				fileId: trackFiles.id,
+				fileRelativePath: trackFiles.relativePath,
+				fileSizeBytes: trackFiles.sizeBytes,
+				fileFormat: trackFiles.format,
+				fileBitrateKbps: trackFiles.bitrateKbps,
+				fileBitDepth: trackFiles.bitDepth,
+				fileSampleRateHz: trackFiles.sampleRateHz
 			})
 			.from(tracks)
 			.innerJoin(albums, eq(tracks.albumId, albums.id))
 			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.leftJoin(trackFiles, eq(trackFiles.trackId, tracks.id))
 			.where(where)
 			.orderBy(...order)
 			.limit(options.limit ?? 90)
 			.offset(options.offset ?? 0)
 			.all();
 
-		return { rows, total };
+		return { rows: rows.map(toTrackRow), total };
 	}
 
 	listTracks(options: { libraryId?: string | null; artistId?: string | null } = {}): TrackRow[] {
@@ -138,11 +162,20 @@ export class MusicTrackService {
 				duration: tracks.duration,
 				explicit: tracks.explicit,
 				hasFile: tracks.hasFile,
-				streamSource: albums.streamSource
+				monitored: tracks.monitored,
+				streamSource: albums.streamSource,
+				fileId: trackFiles.id,
+				fileRelativePath: trackFiles.relativePath,
+				fileSizeBytes: trackFiles.sizeBytes,
+				fileFormat: trackFiles.format,
+				fileBitrateKbps: trackFiles.bitrateKbps,
+				fileBitDepth: trackFiles.bitDepth,
+				fileSampleRateHz: trackFiles.sampleRateHz
 			})
 			.from(tracks)
 			.innerJoin(albums, eq(tracks.albumId, albums.id))
-			.innerJoin(artists, eq(albums.artistId, artists.id));
+			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.leftJoin(trackFiles, eq(trackFiles.trackId, tracks.id));
 
 		const conditions = [
 			options.libraryId ? eq(albums.libraryId, options.libraryId) : undefined,
@@ -158,8 +191,71 @@ export class MusicTrackService {
 				asc(tracks.discNumber),
 				asc(tracks.position)
 			)
-			.all();
+			.all()
+			.map(toTrackRow);
+	}
+
+	/**
+	 * Flip one track's own monitored flag - whether a playlist-imported extra
+	 * or an unwanted bonus track should be searched/grabbed for, independent
+	 * of the album's own monitor state.
+	 */
+	setMonitored(trackId: string, monitored: boolean): void {
+		const result = db.update(tracks).set({ monitored }).where(eq(tracks.id, trackId)).run();
+		if (result.changes === 0) throw new NotFoundError('Track', trackId);
 	}
 }
 
 export const musicTrackService = new MusicTrackService();
+
+/** Flattened join columns -> the nested `file` shape callers actually want. */
+function toTrackRow(row: {
+	id: string;
+	albumId: string;
+	albumTitle: string;
+	artistId: string;
+	artistName: string;
+	title: string;
+	artistCredit: string | null;
+	discNumber: number | null;
+	trackNumber: number | null;
+	position: number | null;
+	duration: number | null;
+	explicit: boolean | null;
+	hasFile: boolean | null;
+	monitored: boolean | null;
+	streamSource: string | null;
+	fileId: string | null;
+	fileRelativePath: string | null;
+	fileSizeBytes: number | null;
+	fileFormat: string | null;
+	fileBitrateKbps: number | null;
+	fileBitDepth: number | null;
+	fileSampleRateHz: number | null;
+}): TrackRow {
+	const {
+		fileId,
+		fileRelativePath,
+		fileSizeBytes,
+		fileFormat,
+		fileBitrateKbps,
+		fileBitDepth,
+		fileSampleRateHz,
+		...rest
+	} = row;
+	return {
+		...rest,
+		file:
+			fileId && fileRelativePath
+				? {
+						id: fileId,
+						relativePath: fileRelativePath,
+						sizeBytes: fileSizeBytes,
+						format: fileFormat,
+						bitrateKbps: fileBitrateKbps,
+						bitDepth: fileBitDepth,
+						sampleRateHz: fileSampleRateHz
+					}
+				: null
+	};
+}

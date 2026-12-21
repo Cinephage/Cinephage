@@ -12,7 +12,7 @@
 	import AlbumCover from './AlbumCover.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolvePath } from '#lib/utils/routing.js';
-	import { trackAvailability, type AlbumWithTracks } from './music-card.js';
+	import { trackProgress, type AlbumWithTracks } from './music-card.js';
 	import TrackList from './TrackList.svelte';
 
 	type Props = {
@@ -30,6 +30,12 @@
 		onAutoSearchTrack?: (track: AlbumWithTracks['tracks'][number], album: AlbumWithTracks) => void;
 		/** Per-track action: open the interactive search for the track. */
 		onOpenSearchTrack?: (track: AlbumWithTracks['tracks'][number], album: AlbumWithTracks) => void;
+		/** Per-track action: toggle whether this one song is wanted. */
+		onTrackMonitorToggle?: (
+			track: AlbumWithTracks['tracks'][number],
+			album: AlbumWithTracks,
+			next: boolean
+		) => void;
 	};
 
 	let {
@@ -41,7 +47,8 @@
 		onRemove,
 		busyAlbumIds = new Set(),
 		onAutoSearchTrack,
-		onOpenSearchTrack
+		onOpenSearchTrack,
+		onTrackMonitorToggle
 	}: Props = $props();
 </script>
 
@@ -49,7 +56,7 @@
 	{#each albums as album (album.id)}
 		{@const open = openAlbumId === album.id}
 		{@const busy = busyAlbumIds.has(album.id)}
-		{@const availability = trackAvailability(album)}
+		{@const progress = trackProgress(album)}
 		<li class="overflow-hidden rounded-xl border border-base-content/10 bg-base-100">
 			<div class="flex items-center gap-2 p-3">
 				<button
@@ -70,19 +77,22 @@
 						</p>
 					</div>
 
+					<!-- An album is a group of tracks, the way a season is a group of
+					     episodes - so this reads the same Complete/percent/Missing way
+					     a season row does, instead of one binary file badge. -->
 					<div class="hidden shrink-0 items-center gap-2 sm:flex">
-						{#if availability === 'downloaded'}
-							<span class="badge border-none bg-success/15 badge-sm text-success">
-								{m.common_downloaded()}
-							</span>
-						{:else if availability === 'streaming'}
-							<span class="badge border-none bg-info/15 badge-sm text-info">
-								{m.library_fileCard_streaming()}
-							</span>
-						{:else}
-							<span class="badge border-none bg-warning/15 badge-sm text-warning">
-								{m.common_missing()}
-							</span>
+						{#if progress}
+							{#if progress.percent === 100}
+								<span class="badge badge-sm badge-success">
+									{m.library_seasonAccordion_completeBadge()}
+								</span>
+							{:else if progress.percent > 0}
+								<span class="badge badge-sm badge-primary">{progress.percent}%</span>
+							{:else}
+								<span class="badge border-none bg-warning/15 badge-sm text-warning">
+									{m.common_missing()}
+								</span>
+							{/if}
 						{/if}
 					</div>
 
@@ -161,11 +171,15 @@
 						<TrackList
 							tracks={album.tracks}
 							artistName={album.artistName}
+							embedded
 							onAutoSearch={onAutoSearchTrack
 								? (track) => onAutoSearchTrack(track, album)
 								: undefined}
 							onOpenSearch={onOpenSearchTrack
 								? (track) => onOpenSearchTrack(track, album)
+								: undefined}
+							onTrackMonitorToggle={onTrackMonitorToggle
+								? (track, next) => onTrackMonitorToggle(track, album, next)
 								: undefined}
 						/>
 					{/if}

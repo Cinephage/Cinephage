@@ -17,6 +17,11 @@ export interface RemovedMusicFile {
 	path: string | null;
 }
 
+export interface RemovedAlbumFiles {
+	removed: number;
+	failed: number;
+}
+
 /**
  * Deleting one audio file, the way a movie page deletes one file.
  *
@@ -104,6 +109,37 @@ export class MusicFileService {
 		logger.info({ fileId, albumId: row.albumId, fullPath }, '[MusicFile] File removed');
 
 		return { albumId: row.albumId, trackId: row.trackId, path: fullPath };
+	}
+
+	/**
+	 * Delete every file on disk for an album, keeping its library row - the
+	 * "delete files from disk" half of the shared delete modal, done one file
+	 * at a time so a read-only or already-missing file doesn't block the rest.
+	 */
+	async removeAlbumFiles(albumId: string): Promise<RemovedAlbumFiles> {
+		const fileIds = db
+			.select({ id: trackFiles.id })
+			.from(trackFiles)
+			.where(eq(trackFiles.albumId, albumId))
+			.all()
+			.map((row) => row.id);
+
+		let removed = 0;
+		let failed = 0;
+		for (const fileId of fileIds) {
+			try {
+				const result = await this.removeFile(fileId);
+				if (result) removed++;
+				else failed++;
+			} catch (error) {
+				failed++;
+				logger.warn(
+					{ fileId, albumId, err: error instanceof Error ? error.message : String(error) },
+					'[MusicFile] Could not remove one of the album files'
+				);
+			}
+		}
+		return { removed, failed };
 	}
 }
 

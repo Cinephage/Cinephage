@@ -75,10 +75,15 @@ export interface AlbumHeroAlbum {
 	deezerAlbumId?: string | null;
 	/** MusicBrainz first-release date (YYYY-MM-DD, or a partial prefix of it). */
 	firstReleaseDate?: string | null;
-	/** Deezer's fan count; undefined/null on a MusicBrainz or library page. */
+	/** Deezer's fan count; null when the album has no Deezer match to ask. */
 	fans?: number | null;
-	/** The album artist's Deezer "related artists"; empty on a MusicBrainz or library page. */
+	/** The album artist's Deezer "related artists"; empty when the album has
+	 *  no Deezer match to ask. */
 	similarArtists?: AlbumHeroSimilarArtist[];
+	/** The album's own tracklist, for the hero's track-progress badge. Absent on Discover. */
+	tracks?: { hasFile: boolean | null }[];
+	/** Sum of its files' bytes; absent on Discover, which has no files of its own. */
+	sizeBytes?: number | null;
 }
 
 /** One circular-avatar row entry in {@link AlbumHeroAlbum.similarArtists}. */
@@ -86,6 +91,17 @@ export interface AlbumHeroSimilarArtist {
 	deezerId: number;
 	name: string;
 	imageUrl: string | null;
+}
+
+/** The track's own file, the way an episode row reads its file record. */
+export interface TrackFile {
+	id: string;
+	relativePath: string;
+	sizeBytes: number | null;
+	format: string | null;
+	bitrateKbps: number | null;
+	bitDepth: number | null;
+	sampleRateHz: number | null;
 }
 
 /** One track row, as every tracklist surface renders it. */
@@ -107,6 +123,8 @@ export interface TrackListTrack {
 	previewUrl?: string | null;
 	/** Deezer's own explicit-lyrics flag; null/undefined on a MusicBrainz-sourced track. */
 	explicit?: boolean | null;
+	/** Null when the track has no file of its own (missing, or stream-backed). */
+	file?: TrackFile | null;
 }
 
 /**
@@ -130,6 +148,38 @@ export function trackAvailability(track: {
 	return track.streamUnavailable ? 'unavailable' : 'streaming';
 }
 
+/** An album's track-file completion, the way a season reports its episode files. */
+export interface TrackProgress {
+	fileTrackCount: number;
+	trackCount: number;
+	percent: number;
+}
+
+/**
+ * An album is a group of tracks the way a season is a group of episodes, so
+ * its row/hero needs the same "n/n" + percent reading a season gets instead
+ * of one binary file/missing badge. A stream-backed album has no per-track
+ * files of its own but is playable as a whole unit, so every track counts as
+ * present - the same rule the file-status filters and `fileTrackCount` on
+ * `listAlbumsPage` already use.
+ */
+export function trackProgress(album: {
+	trackCount?: number | null;
+	streamSource?: string | null;
+	tracks?: { hasFile: boolean | null }[];
+}): TrackProgress | null {
+	const trackCount = album.trackCount ?? album.tracks?.length ?? 0;
+	if (trackCount <= 0) return null;
+	const fileTrackCount = album.streamSource
+		? trackCount
+		: (album.tracks?.filter((track) => track.hasFile).length ?? 0);
+	return {
+		fileTrackCount,
+		trackCount,
+		percent: Math.round((fileTrackCount / trackCount) * 100)
+	};
+}
+
 /** "2h 14m" / "47m" - the same shape the movie runtime line uses. */
 export function formatRuntime(seconds: number | null | undefined): string | null {
 	if (!seconds || seconds <= 0) return null;
@@ -145,7 +195,7 @@ export type AlbumWithTracks = AlbumCardData & { tracks: TrackListTrack[] };
 /** One row of the songs table, across the whole library. */
 export interface TrackTableRow {
 	/** False when the album came along for other songs (a playlist import). */
-	monitored?: boolean;
+	monitored?: boolean | null;
 	id: string;
 	albumId: string;
 	albumTitle: string;
@@ -159,6 +209,8 @@ export interface TrackTableRow {
 	hasFile: boolean | null;
 	/** Copied from the album, for the same reason as TrackListTrack. */
 	streamSource?: string | null;
+	/** Null when the track has no file of its own (missing, or stream-backed). */
+	file?: TrackFile | null;
 }
 
 /**

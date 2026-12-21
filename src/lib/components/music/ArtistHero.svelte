@@ -132,6 +132,13 @@
 		].filter(Boolean) as string[]
 	);
 
+	// An artist's discography is a group of albums the way a series is a group
+	// of seasons - so this reads the same Complete/percent way a series header
+	// does, instead of a plain "N in library" fact.
+	const albumProgressPercent = $derived(
+		albumCount > 0 ? Math.round((inLibraryCount / albumCount) * 100) : null
+	);
+
 	/** The page's controls, described once and rendered by the shared bars. */
 	const actions = $derived<DetailAction[]>([
 		...(readOnly
@@ -278,11 +285,17 @@
 								{#if index > 0}<span class="hidden sm:inline">•</span>{/if}
 								<span>{fact}</span>
 							{/each}
-							{#if inLibraryCount > 0}
+							{#if albumProgressPercent !== null}
 								<span>•</span>
-								<span class="text-success">
-									{m.music_inLibraryCount({ count: inLibraryCount })}
-								</span>
+								{#if albumProgressPercent === 100}
+									<span class="badge badge-sm badge-success">
+										{m.library_seasonAccordion_completeBadge()}
+									</span>
+								{:else if albumProgressPercent > 0}
+									<span class="badge badge-sm badge-primary">{albumProgressPercent}%</span>
+								{:else}
+									<span class="text-base-content/50">{m.music_inLibraryCount({ count: 0 })}</span>
+								{/if}
 							{/if}
 						</div>
 					</div>

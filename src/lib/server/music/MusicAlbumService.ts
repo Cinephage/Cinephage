@@ -208,7 +208,20 @@ export interface AlbumDetail extends AlbumSummary {
 		 * that cannot play looks exactly like one nobody has tried yet.
 		 */
 		streamUnavailable: boolean;
+		/** Null when the track has no file of its own (missing, or stream-backed). */
+		file: AlbumTrackFile | null;
 	}>;
+}
+
+/** The track's own file, the way an episode row reads its file record. */
+export interface AlbumTrackFile {
+	id: string;
+	relativePath: string;
+	sizeBytes: number | null;
+	format: string | null;
+	bitrateKbps: number | null;
+	bitDepth: number | null;
+	sampleRateHz: number | null;
 }
 
 export interface AddArtistPolicy {
@@ -1278,20 +1291,38 @@ export class MusicAlbumService {
 			.where(eq(trackFiles.albumId, albumId))
 			.all();
 
+		const fileByTrackId = new Map(
+			fileRows.filter((file) => file.trackId !== null).map((file) => [file.trackId as string, file])
+		);
+
 		const { providerRefs, ...albumRow } = row;
 		return {
 			...albumRow,
 			deezerAlbumId: providerRefs?.deezer ?? null,
 			sizeBytes: fileRows.reduce((sum, file) => sum + (file.sizeBytes ?? 0), 0),
 			hasCover: Boolean(row.coverPath ?? row.releaseMbid ?? providerRefs?.deezer),
-			tracks: trackRows.map(({ streamMissAt, ...track }) => ({
-				...track,
-				streamSource: row.streamSource,
-				streamUnavailable:
-					row.streamSource !== null &&
-					streamMissAt !== null &&
-					streamMissAt > Date.now() - STREAM_MISS_RETRY_MS
-			})),
+			tracks: trackRows.map(({ streamMissAt, ...track }) => {
+				const file = fileByTrackId.get(track.id) ?? null;
+				return {
+					...track,
+					streamSource: row.streamSource,
+					streamUnavailable:
+						row.streamSource !== null &&
+						streamMissAt !== null &&
+						streamMissAt > Date.now() - STREAM_MISS_RETRY_MS,
+					file: file
+						? {
+								id: file.id,
+								relativePath: file.relativePath,
+								sizeBytes: file.sizeBytes,
+								format: file.format,
+								bitrateKbps: file.bitrateKbps,
+								bitDepth: file.bitDepth,
+								sampleRateHz: file.sampleRateHz
+							}
+						: null
+				};
+			}),
 			files: fileRows
 		};
 	}

@@ -1045,6 +1045,7 @@ export async function addToBlocklist(payload: {
 	indexerId?: string;
 	movieId?: string | null;
 	seriesId?: string | null;
+	albumId?: string | null;
 	size?: number;
 	protocol?: 'torrent' | 'usenet' | 'streaming';
 	reason?: 'manual';

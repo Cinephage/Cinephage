@@ -27,7 +27,7 @@
 		artistRowView
 	} from '#lib/components/library/media-view.js';
 	import TrackTable from '#lib/components/music/TrackTable.svelte';
-	import TrackSearchModal from '#lib/components/music/TrackSearchModal.svelte';
+	import MusicSearchModal from '#lib/components/music/MusicSearchModal.svelte';
 	import MusicAddModal from '#lib/components/music/MusicAddModal.svelte';
 	import { viewPreferences } from '#lib/stores/view-preferences.svelte.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -623,9 +623,11 @@
 	/** Song rows search their album - the unit acquisition actually acts on. */
 	const busySongIds = new SvelteSet<string>();
 	let songSearch = $state<{
-		track: { id: string; title: string };
+		trackId: string;
+		trackTitle: string;
 		albumId: string;
 		albumTitle: string;
+		artistName: string;
 	} | null>(null);
 
 	async function autoSearchSong(track: TrackTableRow) {
@@ -1103,9 +1105,11 @@
 						onAutoSearch={autoSearchSong}
 						onOpenSearch={(track) =>
 							(songSearch = {
-								track: { id: track.id, title: track.title },
+								trackId: track.id,
+								trackTitle: track.title,
 								albumId: track.albumId,
-								albumTitle: track.albumTitle
+								albumTitle: track.albumTitle,
+								artistName: track.artistName
 							})}
 						busyTrackIds={busySongIds}
 					/>
@@ -1148,9 +1152,11 @@
 						onAutoSearch={autoSearchSong}
 						onOpenSearch={(track) =>
 							(songSearch = {
-								track: { id: track.id, title: track.title },
+								trackId: track.id,
+								trackTitle: track.title,
 								albumId: track.albumId,
-								albumTitle: track.albumTitle
+								albumTitle: track.albumTitle,
+								artistName: track.artistName
 							})}
 						busyTrackIds={busySongIds}
 					/>
@@ -1309,11 +1315,13 @@
 </div>
 
 {#if songSearch}
-	<TrackSearchModal
+	<MusicSearchModal
 		open={songSearch !== null}
-		track={songSearch.track}
 		albumId={songSearch.albumId}
 		albumTitle={songSearch.albumTitle}
+		artistName={songSearch.artistName}
+		trackId={songSearch.trackId}
+		trackTitle={songSearch.trackTitle}
 		onClose={() => (songSearch = null)}
 	/>
 {/if}

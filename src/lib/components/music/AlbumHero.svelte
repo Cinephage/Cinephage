@@ -7,7 +7,6 @@
 		ExternalLink,
 		Eye,
 		EyeOff,
-		FilePenLine,
 		Plus,
 		RefreshCw,
 		Replace,
@@ -19,12 +18,11 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { imageError } from '#lib/actions/image-error.js';
-	import { formatDisplayDateShort } from '#lib/utils/format.js';
-	import StatusIndicator from '#lib/components/library/StatusIndicator.svelte';
+	import { formatBytes, formatDisplayDateShort } from '#lib/utils/format.js';
 	import DetailActionBar from '#lib/components/library/DetailActionBar.svelte';
 	import DetailMobileBar from '#lib/components/library/DetailMobileBar.svelte';
 	import type { DetailAction } from '#lib/components/library/detail-actions.js';
-	import { formatRuntime, trackAvailability } from './music-card.js';
+	import { formatRuntime, trackProgress } from './music-card.js';
 	import type { AlbumHeroAlbum } from './music-card.js';
 
 	type Props = {
@@ -44,16 +42,14 @@
 		readOnly?: boolean;
 		onMonitorToggle?: (next: boolean) => void;
 		monitorBusy?: boolean;
+		onAutoSearch?: () => void;
+		autoSearching?: boolean;
 		onFindReleases?: () => void;
 		findBusy?: boolean;
-		/** "Grab best" appears once a release passed the profile. */
-		onGrabBest?: (() => void) | null;
-		grabBusy?: boolean;
 		onImport?: (() => void) | null;
 		onEdit?: (() => void) | null;
 		onRemove?: (() => void) | null;
 		onRefresh?: (() => void) | null;
-		onRename?: (() => void) | null;
 		refreshing?: boolean;
 		onChangeMatch?: (() => void) | null;
 		/** Page-level controls that ride in the same bars (Discover's add button). */
@@ -77,15 +73,14 @@
 		readOnly = false,
 		onMonitorToggle,
 		monitorBusy = false,
+		onAutoSearch,
+		autoSearching = false,
 		onFindReleases,
 		findBusy = false,
-		onGrabBest = null,
-		grabBusy = false,
 		onImport = null,
 		onEdit = null,
 		onRemove = null,
 		onRefresh = null,
-		onRename = null,
 		refreshing = false,
 		onChangeMatch = null,
 		extraActions = [],
@@ -100,6 +95,13 @@
 	// the fallback instead of every caller repeating a probe image.
 	let coverFailed = $state(false);
 	const artUrl = $derived(coverUrl && !coverFailed ? coverUrl : null);
+	// An album is a group of tracks, the way a season is a group of episodes -
+	// so its hero reads the same Complete/percent way a series header does.
+	// Null `hasFile` means "not in the library" (a Discover tile), which has
+	// no file state to report at all - not the same as 0%.
+	const progress = $derived(
+		album.hasFile !== null && album.hasFile !== undefined ? trackProgress(album) : null
+	);
 	const stats = $derived(
 		[
 			album.trackCount ? m.music_tracksShort({ count: album.trackCount }) : null,
@@ -142,28 +144,28 @@
 						onSelect: () => onMonitorToggle?.(!album.monitored)
 					}
 				]),
+		...(onAutoSearch
+			? [
+					{
+						key: 'auto-grab',
+						icon: Zap,
+						label: m.music_autoGrab(),
+						emphasis: 'primary' as const,
+						busy: autoSearching,
+						disabled: readOnly,
+						onSelect: onAutoSearch
+					}
+				]
+			: []),
 		...(onFindReleases
 			? [
 					{
 						key: 'find',
 						icon: Search,
 						label: m.music_findReleases(),
-						emphasis: 'primary' as const,
 						busy: findBusy,
 						disabled: readOnly,
 						onSelect: onFindReleases
-					}
-				]
-			: []),
-		...(onGrabBest
-			? [
-					{
-						key: 'grab',
-						icon: Zap,
-						label: m.music_grabBest(),
-						busy: grabBusy,
-						disabled: readOnly,
-						onSelect: onGrabBest
 					}
 				]
 			: []),
@@ -203,23 +205,13 @@
 					}
 				]
 			: []),
-		...(onRename
-			? [
-					{
-						key: 'rename',
-						icon: FilePenLine,
-						label: m.library_renamePreview_title(),
-						onSelect: onRename
-					}
-				]
-			: []),
 		...(onEdit ? [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }] : []),
 		...(onRemove
 			? [
 					{
 						key: 'remove',
 						icon: Trash2,
-						label: m.music_removeAlbum(),
+						label: m.action_delete(),
 						tone: 'error' as const,
 						onSelect: onRemove
 					}
@@ -240,7 +232,7 @@
 					src={withBase(artUrl)}
 					alt=""
 					aria-hidden="true"
-					class="h-full w-full scale-110 object-cover opacity-55 blur-sm"
+					class="h-full w-full scale-110 object-cover opacity-55"
 					use:imageError={() => (coverFailed = true)}
 				/>
 			{/if}
@@ -362,15 +354,26 @@
 						class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
 					>
 						<div class="flex flex-wrap items-center gap-2">
-							<!-- Null means "not in the library", which is not "missing": a
-							     catalog album was never added, so it carries no file state. -->
-							{#if album.hasFile !== null && album.hasFile !== undefined}
-								<StatusIndicator
-									status={trackAvailability(album)}
-									qualityText={album.primaryType}
-								/>
-							{/if}
-							{#if album.hasFile && album.trackCount}
+							{#if progress}
+								<span class="text-sm text-base-content/70">
+									{progress.fileTrackCount} / {progress.trackCount}
+									{m.music_tracksLabel().toLowerCase()}
+								</span>
+								{#if progress.percent === 100}
+									<span class="badge badge-sm badge-success"
+										>{m.library_seasonAccordion_completeBadge()}</span
+									>
+								{:else if progress.percent > 0}
+									<span class="badge badge-sm badge-primary">{progress.percent}%</span>
+								{:else}
+									<span class="badge border-none bg-warning/15 badge-sm text-warning"
+										>{m.common_missing()}</span
+									>
+								{/if}
+								{#if album.sizeBytes}
+									<span class="badge badge-sm badge-info">{formatBytes(album.sizeBytes)}</span>
+								{/if}
+							{:else if album.hasFile && album.trackCount}
 								<span class="badge badge-outline badge-sm">
 									{m.music_tracksShort({ count: album.trackCount })}
 								</span>
@@ -439,12 +442,6 @@
 					class="hidden w-56 shrink-0 rounded-lg bg-base-100/30 p-4 backdrop-blur-sm md:block lg:w-64 lg:p-5"
 				>
 					<div class="grid grid-cols-2 gap-x-4 gap-y-3">
-						{#if album.status}
-							<div class="col-span-2">
-								<div class="text-xs text-base-content/50">{m.common_status()}</div>
-								<div class="font-medium capitalize">{album.status.toLowerCase()}</div>
-							</div>
-						{/if}
 						{#if album.trackCount}
 							<div>
 								<div class="text-xs text-base-content/50">{m.music_tracksLabel()}</div>
@@ -497,14 +494,6 @@
 							<div>
 								<div class="text-xs text-base-content/50">{m.music_discsLabel()}</div>
 								<div class="font-medium">{album.mediaCount}</div>
-							</div>
-						{/if}
-						{#if album.path}
-							<div class="col-span-2">
-								<div class="text-xs text-base-content/50">{m.common_path()}</div>
-								<div class="truncate font-mono text-[11px] text-base-content/60" title={album.path}>
-									{album.path}
-								</div>
 							</div>
 						{/if}
 					</div>

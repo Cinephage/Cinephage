@@ -22,6 +22,7 @@ import { musicAlbumService } from './MusicAlbumService.js';
 import { deezer, pickImage, type DeezerAlbum } from '#lib/server/catalog/deezerApi.js';
 import { cachedByKey } from './pageCache.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
+import { coreTitle, normalizeForMatch } from './track-matching.js';
 import type { MusicRelease } from './types.js';
 
 export const MBID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -295,6 +296,81 @@ async function loadAlbumFromDeezer(id: number, rawId: string): Promise<MusicAlbu
 			imageUrl: pickImage(rel.picture_big, rel.picture_xl, rel.picture_medium)
 		}));
 		return mapDeezerAlbum(album, stored?.id ?? null, stored?.hasFile ?? null, similarArtists);
+	});
+}
+
+export interface DeezerAlbumSupplement {
+	/** Deezer's fan count; the one fact MusicBrainz has no equivalent of. */
+	fans: number | null;
+	/** Deezer's own "related artists", top few. */
+	similarArtists: MusicSimilarArtist[];
+	labelName: string | null;
+	firstReleaseDate: string | null;
+	/** Deezer's UPC - the same fact a MusicBrainz release calls its barcode. */
+	barcode: string | null;
+}
+
+/**
+ * Deezer's own album id for a MusicBrainz-sourced album, found by searching
+ * Deezer for the artist+title and keeping the first hit whose normalized
+ * title and artist both agree. A MusicBrainz-matched album never stored a
+ * Deezer id at add-time, so supplementing it has to find one first instead
+ * of reading it back like a chart match can.
+ */
+export async function findDeezerAlbumId(
+	artistName: string,
+	albumTitle: string
+): Promise<number | null> {
+	return cachedByKey(
+		`album-match:${normalizeForMatch(artistName)}:${normalizeForMatch(albumTitle)}`,
+		async () => {
+			try {
+				const wantedArtist = normalizeForMatch(artistName);
+				const wantedTitle = coreTitle(albumTitle);
+				const hits = await deezer.search<DeezerAlbum>('album', `${artistName} ${albumTitle}`, 10);
+				const match = hits.find(
+					(hit) =>
+						coreTitle(hit.title ?? '') === wantedTitle &&
+						normalizeForMatch(hit.artist?.name ?? '') === wantedArtist
+				);
+				return match?.id ?? null;
+			} catch {
+				return null;
+			}
+		}
+	);
+}
+
+/**
+ * Live Deezer facts for a library album - fetched by the id a chart match
+ * stored, or by one {@link findDeezerAlbumId} found for a MusicBrainz match.
+ * The same release date/label/barcode/fans/related-artist data the
+ * Deezer-sourced Discover page already shows. None of it is persisted
+ * locally beyond that id, so a library page asks for it live, same as
+ * Discover's own Deezer branch does.
+ */
+export async function fetchDeezerAlbumSupplement(
+	deezerAlbumId: string | number
+): Promise<DeezerAlbumSupplement | null> {
+	return cachedByKey(`album-supplement:${deezerAlbumId}`, async () => {
+		try {
+			const album = await deezer.album(deezerAlbumId);
+			if (!album) return null;
+			const related = album.artist?.id ? await deezer.artistRelated(album.artist.id, 5) : [];
+			return {
+				fans: album.fans ?? null,
+				similarArtists: related.map((rel) => ({
+					deezerId: rel.id,
+					name: rel.name,
+					imageUrl: pickImage(rel.picture_big, rel.picture_xl, rel.picture_medium)
+				})),
+				labelName: album.label ?? null,
+				firstReleaseDate: album.release_date ?? null,
+				barcode: album.upc ?? null
+			};
+		} catch {
+			return null;
+		}
 	});
 }
 

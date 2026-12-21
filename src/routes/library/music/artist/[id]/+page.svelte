@@ -8,7 +8,7 @@
 	import ArtistHero from '#lib/components/music/ArtistHero.svelte';
 	import AlbumAccordion from '#lib/components/music/AlbumAccordion.svelte';
 	import TrackTable from '#lib/components/music/TrackTable.svelte';
-	import TrackSearchModal from '#lib/components/music/TrackSearchModal.svelte';
+	import MusicSearchModal from '#lib/components/music/MusicSearchModal.svelte';
 	import ArtistReleasesModal from '#lib/components/music/ArtistReleasesModal.svelte';
 	import MusicMatchModal from '#lib/components/music/MusicMatchModal.svelte';
 	import type { AlbumWithTracks } from '#lib/components/music/music-card.js';
@@ -327,10 +327,12 @@
 
 	/** Per-album row actions: the same monitor / search / remove set a season row has. */
 	const busyAlbumIds = new SvelteSet<string>();
-	let searchTrack = $state<{
-		track: { id: string; title: string };
+	/** `null` = closed, otherwise scopes the search to that album/track. */
+	let searchModalTarget = $state<{
 		albumId: string;
 		albumTitle: string;
+		trackId?: string;
+		trackTitle?: string;
 	} | null>(null);
 	let removeAlbumTarget = $state<AlbumWithTracks | null>(null);
 	let removingAlbum = $state(false);
@@ -354,6 +356,24 @@
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
 			busyAlbumIds.delete(album.id);
+		}
+	}
+
+	async function toggleTrackMonitorRow(track: { id: string }, next: boolean) {
+		try {
+			const response = await fetch(withBase(`/api/music/tracks/${track.id}`), {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ monitored: next })
+			});
+			if (!response.ok) {
+				const body = await response.json().catch(() => ({}));
+				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				return;
+			}
+			await invalidateAll();
+		} catch (err) {
+			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		}
 	}
 
@@ -485,11 +505,13 @@
 							{busyAlbumIds}
 							onAutoSearchTrack={(_track, album) => autoSearchAlbumRow(album)}
 							onOpenSearchTrack={(track, album) =>
-								(searchTrack = {
-									track: { id: track.id, title: track.title },
+								(searchModalTarget = {
 									albumId: album.id,
-									albumTitle: album.title
+									albumTitle: album.title,
+									trackId: track.id,
+									trackTitle: track.title
 								})}
+							onTrackMonitorToggle={(track, _album, next) => toggleTrackMonitorRow(track, next)}
 						/>
 					</section>
 				{/each}
@@ -599,13 +621,15 @@
 	</form>
 </ModalWrapper>
 
-{#if searchTrack}
-	<TrackSearchModal
-		open={searchTrack !== null}
-		track={searchTrack.track}
-		albumId={searchTrack.albumId}
-		albumTitle={searchTrack.albumTitle}
-		onClose={() => (searchTrack = null)}
+{#if searchModalTarget}
+	<MusicSearchModal
+		open={searchModalTarget !== null}
+		albumId={searchModalTarget.albumId}
+		albumTitle={searchModalTarget.albumTitle}
+		artistName={artist.name}
+		trackId={searchModalTarget.trackId}
+		trackTitle={searchModalTarget.trackTitle}
+		onClose={() => (searchModalTarget = null)}
 	/>
 {/if}
 

@@ -4,6 +4,7 @@ import { requireAdmin, requireAuth } from '#lib/server/auth/authorization.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { isAppError } from '#lib/errors/index.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
+import { musicFileService } from '#lib/server/music/MusicFileService.js';
 import { invalidatePageCache } from '#lib/server/music/pageCache.js';
 
 const patchAlbumSchema = z
@@ -70,14 +71,32 @@ export const PATCH: RequestHandler = async (event) => {
 	}
 };
 
-/** DELETE /api/music/albums/[id] - remove the album from the library. */
+/**
+ * DELETE /api/music/albums/[id] - delete the album's files, remove it from
+ * the library, or both, the same pair of independent choices a movie/series
+ * delete gives.
+ */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 
+	const deleteFiles = event.url.searchParams.get('deleteFiles') === 'true';
+	const removeFromLibrary = event.url.searchParams.get('removeFromLibrary') === 'true';
+
+	if (!musicAlbumService.getAlbum(event.params.id)) {
+		return Response.json({ error: 'Album not found' }, { status: 404 });
+	}
+
 	await musicAlbumService.cancelDownloadsForAlbum(event.params.id);
-	const removed = musicAlbumService.deleteAlbum(event.params.id);
-	if (!removed) return Response.json({ error: 'Album not found' }, { status: 404 });
+
+	if (deleteFiles) {
+		await musicFileService.removeAlbumFiles(event.params.id);
+	}
+
+	if (removeFromLibrary) {
+		const removed = musicAlbumService.deleteAlbum(event.params.id);
+		if (!removed) return Response.json({ error: 'Album not found' }, { status: 404 });
+	}
 
 	invalidatePageCache();
 	return Response.json({ success: true });

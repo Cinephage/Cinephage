@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { X } from '@lucide/svelte';
-	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
+	import { ModalWrapper, ModalFooter } from '#lib/components/ui/modal/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { AlbumEditData } from './music-card.js';
 
@@ -15,6 +15,7 @@
 			barcode: string | null;
 			country: string | null;
 			qualityProfileId: string | null;
+			path?: string | null;
 		};
 		qualityProfiles: Array<{ id: string; name: string }>;
 		/** What "inherit" resolves to, shown on the empty option. */
@@ -72,86 +73,175 @@
 </script>
 
 <ModalWrapper {open} {onClose} maxWidth="lg" labelledBy="album-edit-modal-title">
-	<div class="flex items-center justify-between border-b border-base-300 px-6 py-4">
-		<h3 id="album-edit-modal-title" class="text-lg font-semibold">{m.music_editAlbumTitle()}</h3>
-		<button class="btn btn-square btn-ghost btn-sm" onclick={onClose} aria-label={m.action_close()}>
+	<!-- Header -->
+	<div class="mb-4 flex items-center justify-between">
+		<h3 id="album-edit-modal-title" class="text-lg font-bold">{m.music_editAlbumTitle()}</h3>
+		<button class="btn btn-circle btn-ghost btn-sm" onclick={onClose} aria-label={m.action_close()}>
 			<X class="h-4 w-4" />
 		</button>
 	</div>
 
-	<div class="grid gap-4 px-6 py-5 sm:grid-cols-2">
-		<label class="form-control sm:col-span-2">
-			<span class="mb-1 text-sm font-medium">{m.common_title()}</span>
-			<input class="input-bordered input w-full" bind:value={title} disabled={saving} />
-		</label>
-
-		<label class="form-control">
-			<span class="mb-1 text-sm font-medium">{m.common_year()}</span>
-			<input
-				class="input-bordered input w-full"
-				bind:value={year}
-				disabled={saving}
-				inputmode="numeric"
-				placeholder="2009"
-			/>
-			{#if !yearValid}
-				<span class="mt-1 text-xs text-error">{m.music_yearInvalid()}</span>
-			{/if}
-		</label>
-
-		<label class="form-control">
-			<span class="mb-1 text-sm font-medium">{m.music_typeLabel()}</span>
-			<select class="select-bordered select w-full" bind:value={primaryType} disabled={saving}>
-				<option value="">-</option>
-				<option value="Album">Album</option>
-				<option value="EP">EP</option>
-				<option value="Single">Single</option>
-				<option value="Broadcast">Broadcast</option>
-				<option value="Other">Other</option>
-			</select>
-		</label>
-
-		<label class="form-control">
-			<span class="mb-1 text-sm font-medium">{m.music_labelLabel()}</span>
-			<input class="input-bordered input w-full" bind:value={labelName} disabled={saving} />
-		</label>
-
-		<label class="form-control">
-			<span class="mb-1 text-sm font-medium">{m.music_catalogNumber()}</span>
-			<input class="input-bordered input w-full" bind:value={catalogNumber} disabled={saving} />
-		</label>
-
-		<label class="form-control">
-			<span class="mb-1 text-sm font-medium">{m.music_barcode()}</span>
-			<input class="input-bordered input w-full" bind:value={barcode} disabled={saving} />
-		</label>
-
-		<label class="form-control">
-			<span class="mb-1 text-sm font-medium">{m.music_country()}</span>
-			<input class="input-bordered input w-full" bind:value={country} disabled={saving} />
-		</label>
-
-		<label class="form-control">
-			<span class="mb-1 text-sm font-medium">{m.common_qualityProfile()}</span>
-			<select class="select-bordered select w-full" bind:value={qualityProfileId} disabled={saving}>
-				<option value="">
-					{inheritedProfileName
-						? m.music_inheritDefault({ name: inheritedProfileName })
-						: m.music_inheritProfile()}
-				</option>
-				{#each qualityProfiles as profile (profile.id)}
-					<option value={profile.id}>{profile.name}</option>
-				{/each}
-			</select>
-		</label>
+	<!-- Album info -->
+	<div class="mb-6 rounded-lg bg-base-200 p-3">
+		<div class="font-medium">{album.title}</div>
+		{#if album.year}
+			<div class="text-sm text-base-content/60">{album.year}</div>
+		{/if}
 	</div>
 
-	<div class="flex justify-end gap-2 border-t border-base-300 px-6 py-4">
-		<button class="btn btn-ghost btn-sm" onclick={onClose} disabled={saving}>
-			{m.action_cancel()}
-		</button>
-		<button class="btn btn-primary btn-sm" onclick={save} disabled={!canSave}>
-			{saving ? m.common_saving() : m.action_save()}
-		</button>
+	<!-- Form -->
+	<div class="space-y-6">
+		<section>
+			<h4
+				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
+			>
+				{m.library_metadata_section()}
+			</h4>
+			<div class="grid grid-cols-2 gap-3">
+				<div class="form-control col-span-2 w-full">
+					<label class="label py-0.5" for="album-title">
+						<span class="label-text text-xs text-base-content/80">{m.common_title()}</span>
+					</label>
+					<input
+						id="album-title"
+						class="input-bordered input w-full input-sm"
+						bind:value={title}
+						disabled={saving}
+					/>
+				</div>
+
+				<div class="form-control w-full">
+					<label class="label py-0.5" for="album-year">
+						<span class="label-text text-xs text-base-content/80">{m.common_year()}</span>
+					</label>
+					<input
+						id="album-year"
+						class="input-bordered input w-full input-sm"
+						bind:value={year}
+						disabled={saving}
+						inputmode="numeric"
+						placeholder="2009"
+					/>
+					{#if !yearValid}
+						<span class="mt-1 text-xs text-error">{m.music_yearInvalid()}</span>
+					{/if}
+				</div>
+
+				<div class="form-control w-full">
+					<label class="label py-0.5" for="album-type">
+						<span class="label-text text-xs text-base-content/80">{m.music_typeLabel()}</span>
+					</label>
+					<select
+						id="album-type"
+						class="select-bordered select w-full select-sm"
+						bind:value={primaryType}
+						disabled={saving}
+					>
+						<option value="">-</option>
+						<option value="Album">Album</option>
+						<option value="EP">EP</option>
+						<option value="Single">Single</option>
+						<option value="Broadcast">Broadcast</option>
+						<option value="Other">Other</option>
+					</select>
+				</div>
+
+				<div class="form-control w-full">
+					<label class="label py-0.5" for="album-label">
+						<span class="label-text text-xs text-base-content/80">{m.music_labelLabel()}</span>
+					</label>
+					<input
+						id="album-label"
+						class="input-bordered input w-full input-sm"
+						bind:value={labelName}
+						disabled={saving}
+					/>
+				</div>
+
+				<div class="form-control w-full">
+					<label class="label py-0.5" for="album-catalog">
+						<span class="label-text text-xs text-base-content/80">{m.music_catalogNumber()}</span>
+					</label>
+					<input
+						id="album-catalog"
+						class="input-bordered input w-full input-sm"
+						bind:value={catalogNumber}
+						disabled={saving}
+					/>
+				</div>
+
+				<div class="form-control w-full">
+					<label class="label py-0.5" for="album-barcode">
+						<span class="label-text text-xs text-base-content/80">{m.music_barcode()}</span>
+					</label>
+					<input
+						id="album-barcode"
+						class="input-bordered input w-full input-sm"
+						bind:value={barcode}
+						disabled={saving}
+					/>
+				</div>
+
+				<div class="form-control w-full">
+					<label class="label py-0.5" for="album-country">
+						<span class="label-text text-xs text-base-content/80">{m.music_country()}</span>
+					</label>
+					<input
+						id="album-country"
+						class="input-bordered input w-full input-sm"
+						bind:value={country}
+						disabled={saving}
+					/>
+				</div>
+			</div>
+		</section>
+
+		<section>
+			<h4
+				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
+			>
+				{m.common_qualityProfile()}
+			</h4>
+			<div class="form-control w-full">
+				<select
+					class="select-bordered select w-full select-sm"
+					bind:value={qualityProfileId}
+					disabled={saving}
+				>
+					<option value="">
+						{inheritedProfileName
+							? m.music_inheritDefault({ name: inheritedProfileName })
+							: m.music_inheritProfile()}
+					</option>
+					{#each qualityProfiles as profile (profile.id)}
+						<option value={profile.id}>{profile.name}</option>
+					{/each}
+				</select>
+			</div>
+		</section>
+
+		{#if album.path}
+			<section>
+				<h4
+					class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
+				>
+					{m.common_files()}
+				</h4>
+				<div class="form-control w-full">
+					<span class="label-text text-xs text-base-content/80">{m.common_path()}</span>
+					<p class="mt-1 truncate font-mono text-xs text-base-content/60" title={album.path}>
+						{album.path}
+					</p>
+				</div>
+			</section>
+		{/if}
 	</div>
+
+	<ModalFooter
+		onCancel={onClose}
+		onSave={save}
+		{saving}
+		saveDisabled={!canSave}
+		saveLabel={saving ? m.common_saving() : m.action_save()}
+	/>
 </ModalWrapper>
