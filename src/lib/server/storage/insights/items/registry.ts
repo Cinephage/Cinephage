@@ -10,6 +10,8 @@ import { untrackedByCinephageResolver } from './untracked-by-cinephage.js';
 import { missingFromMediaServerResolver } from './missing-from-media-server.js';
 import { filenameDuplicatesResolver } from './filename-duplicates.js';
 import { redundantQualityTiersResolver } from './redundant-quality-tiers.js';
+import { missingSubtitlesResolver } from './missing-subtitles.js';
+import { namingMismatchResolver } from './naming-mismatch.js';
 
 /**
  * Registry of per-type item resolvers.
@@ -42,3 +44,5 @@ registerInsightItemResolver('untracked-by-cinephage', untrackedByCinephageResolv
 registerInsightItemResolver('missing-from-media-server', missingFromMediaServerResolver);
 registerInsightItemResolver('filename-duplicates', filenameDuplicatesResolver);
 registerInsightItemResolver('redundant-quality-tiers', redundantQualityTiersResolver);
+registerInsightItemResolver('missing-subtitles', missingSubtitlesResolver);
+registerInsightItemResolver('naming-mismatch', namingMismatchResolver);
