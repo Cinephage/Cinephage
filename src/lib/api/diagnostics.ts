@@ -27,3 +27,14 @@ export function buildBugReportLogsUrl(query: BugReportDiagnosticsQuery): string 
 	if (query.keyword) params.set('keyword', query.keyword);
 	return `/api/system/diagnostics/report/logs?${params.toString()}`;
 }
+
+/**
+ * Run one integration's own connection test from the integration health
+ * page. A failed test resolves with `success: false`; only a missing
+ * integration or a bad kind rejects.
+ */
+export async function testIntegrationHealth(kind: string, id: string) {
+	return apiPost<{ durationMs: number }>(
+		`/api/system/diagnostics/integrations/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/test`
+	);
+}
