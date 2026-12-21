@@ -86,6 +86,7 @@ export enum RejectionReason {
 	ALREADY_AT_CUTOFF = 'already_at_cutoff',
 	UPGRADES_NOT_ALLOWED = 'upgrades_not_allowed',
 	RESOLUTION_DOWNGRADE = 'resolution_downgrade',
+	EXISTING_FILE_UNIDENTIFIED = 'existing_file_unidentified',
 
 	// Availability
 	ALREADY_HAS_FILE = 'already_has_file',
@@ -112,6 +113,8 @@ const REJECTION_REASON_LABELS: Partial<Record<RejectionReason, string>> = {
 	[RejectionReason.ALREADY_AT_CUTOFF]: 'Already at quality cutoff - no upgrade needed',
 	[RejectionReason.UPGRADES_NOT_ALLOWED]: 'Upgrades are disabled for this quality profile',
 	[RejectionReason.RESOLUTION_DOWNGRADE]: 'Best candidate would downgrade resolution',
+	[RejectionReason.EXISTING_FILE_UNIDENTIFIED]:
+		'Existing file name does not identify a release - only a higher resolution counts as an upgrade',
 	[RejectionReason.ALREADY_HAS_FILE]: 'Already has a file',
 	[RejectionReason.NOT_YET_AIRED]: 'Not yet aired',
 	[RejectionReason.READ_ONLY_FOLDER]: 'Target folder is read-only',
