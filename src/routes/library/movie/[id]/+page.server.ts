@@ -19,6 +19,7 @@ import { tmdb } from '#lib/server/tmdb.js';
 import { isMovieSearching } from '#lib/server/library/ActiveSearchTracker.js';
 import { ACTIVE_DOWNLOAD_STATUSES } from '#lib/types/queue.js';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
+import { recalculateMovieShortfall } from '#lib/server/languages/language-shortfall.js';
 import { getLanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import type { SubtitleStatus } from '#lib/server/subtitles/types.js';
@@ -154,8 +155,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 			metadataLanguageMode: movies.metadataLanguageMode,
 			metadataLanguageValue: movies.metadataLanguageValue,
 			metadataLanguage: movies.metadataLanguage,
-			preferOriginalTitle: movies.preferOriginalTitle,
-			languageShortfall: movies.languageShortfall
+			preferOriginalTitle: movies.preferOriginalTitle
 		})
 		.from(movies)
 		.leftJoin(rootFolders, eq(movies.rootFolderId, rootFolders.id))
@@ -176,7 +176,8 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 		tmdbDetails,
 		subtitleStatus,
 		effectiveLanguageProfile,
-		effectiveSubtitleRequirements
+		effectiveSubtitleRequirements,
+		languageShortfall
 	] = await Promise.all([
 		db.select().from(movieFiles).where(eq(movieFiles.movieId, id)),
 		db
@@ -220,13 +221,15 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 		// directly instead of self-fetching the API.
 		profileService.getMovieSubtitleStatus(id),
 		profileService.getEffectiveProfileForMovie(id),
-		profileService.getEffectiveSubtitleRequirements({ movieId: id })
+		profileService.getEffectiveSubtitleRequirements({ movieId: id }),
+		recalculateMovieShortfall(id)
 	]);
 	const languageSettings = await getLanguageSettingsService().get();
 	const preferOriginalTitleDefault = languageSettings.preferOriginalTitle;
 
 	const movieWithFiles: LibraryMovie = {
 		...movie,
+		languageShortfall,
 		metadataLanguageMode: movie.metadataLanguageMode as 'inherit' | 'original' | 'explicit',
 		tmdbStatus: releaseInfo?.status ?? null,
 		releaseDate: releaseInfo?.release_date ?? movie.releaseDate,

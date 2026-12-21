@@ -20,6 +20,7 @@ import type { QualityProfileSummary } from '#lib/types/library.js';
 import type { TVShowDetails } from '#lib/types/tmdb.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
+import { recalculateSeriesShortfall } from '#lib/server/languages/language-shortfall.js';
 import { getLanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import type {
@@ -220,7 +221,6 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 			rootFolderPath: rootFolders.path,
 			scoringProfileId: series.scoringProfileId,
 			monitored: series.monitored,
-			languageShortfall: series.languageShortfall,
 			seasonFolder: series.seasonFolder,
 			seriesType: series.seriesType,
 			wantsSubtitles: series.wantsSubtitles,
@@ -319,12 +319,17 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 	// ONE batched pass over the already-fetched rows + the series' effective
 	// profile (constant query count - safe for very large libraries).
 	const profileService = getLanguageProfileService();
-	const [effectiveLanguageProfile, effectiveSubtitleRequirements, episodeSubtitleCounts] =
-		await Promise.all([
-			profileService.getEffectiveProfileForSeries(id),
-			profileService.getEffectiveSubtitleRequirements({ seriesId: id }),
-			profileService.getSeriesEpisodeSubtitleCounts(id, subtitlesByEpisode)
-		]);
+	const [
+		effectiveLanguageProfile,
+		effectiveSubtitleRequirements,
+		episodeSubtitleCounts,
+		languageShortfall
+	] = await Promise.all([
+		profileService.getEffectiveProfileForSeries(id),
+		profileService.getEffectiveSubtitleRequirements({ seriesId: id }),
+		profileService.getSeriesEpisodeSubtitleCounts(id, subtitlesByEpisode),
+		recalculateSeriesShortfall(id)
+	]);
 	const languageSettings = await getLanguageSettingsService().get();
 	const preferOriginalTitleDefault = languageSettings.preferOriginalTitle;
 
@@ -487,6 +492,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 	return {
 		series: {
 			...seriesData,
+			languageShortfall,
 			providerRefs: existingProviderRefs ?? {},
 			added: seriesData.added ?? new Date().toISOString(),
 			percentComplete

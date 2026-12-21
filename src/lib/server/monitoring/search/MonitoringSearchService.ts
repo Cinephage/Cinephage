@@ -37,6 +37,7 @@ import {
 } from '#lib/server/downloads/episode-pointer.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { recalculateMovieShortfall } from '#lib/server/languages/language-shortfall.js';
 import type { SearchCriteria, EnhancedReleaseResult } from '#lib/server/indexers/types/index.js';
 import { scoreRelease, isUpgrade } from '#lib/server/scoring/scorer.js';
 import { buildExistingAttrs } from '#lib/server/scoring/utils.js';
@@ -1992,7 +1993,7 @@ export class MonitoringSearchService {
 				// A language shortfall keeps the movie upgrade-searchable even
 				// with quality cutoff met: the audio preference (phase B
 				// ranking) can still find a better-language release.
-				if (cutoffUnmetOnly && !movie.languageShortfall) {
+				if (cutoffUnmetOnly && !(await recalculateMovieShortfall(movie.id))) {
 					const cutoffResult = await cutoffSpec.isSatisfied(context);
 					if (!cutoffResult.accepted) {
 						results.push({
