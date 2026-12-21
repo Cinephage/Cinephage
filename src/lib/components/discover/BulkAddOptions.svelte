@@ -1,10 +1,21 @@
 <script lang="ts">
-	import { FolderOpen, BarChart3, Search, Captions, Eye, Calendar, Tv } from '@lucide/svelte';
+	import {
+		FolderOpen,
+		BarChart3,
+		Search,
+		Captions,
+		Eye,
+		Calendar,
+		Tv,
+		EighthNotes
+	} from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { getWritableRootFoldersForMediaType } from '#lib/utils/root-folders.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { formatBytes } from '#lib/utils/format.js';
 	import type { RootFolderWithSpaceAndDefault as RootFolder } from '#lib/types/downloadClient.js';
+	import CommonOptions from '#lib/components/library/add/CommonOptions.svelte';
+	import MonitoredToggle from '#lib/components/library/add/MonitoredToggle.svelte';
 
 	interface ScoringProfile {
 		id: string;
@@ -31,12 +42,17 @@
 	interface Props {
 		movieCount: number;
 		tvCount: number;
+		musicCount: number;
 		rootFolders: RootFolder[];
 		scoringProfiles: ScoringProfile[];
+		musicScoringProfiles: ScoringProfile[];
 		movieRootFolder: string;
 		tvRootFolder: string;
+		musicRootFolder: string;
 		selectedScoringProfile: string;
+		selectedMusicScoringProfile: string;
 		searchOnAdd: boolean;
+		musicSearchOnAdd: boolean;
 		wantsSubtitles: boolean;
 		movieMonitored: boolean;
 		minimumAvailability: MinimumAvailability;
@@ -47,17 +63,23 @@
 		monitorSpecials: boolean;
 		seriesType: SeriesType;
 		seasonFolder: boolean;
+		musicMonitored: boolean;
 	}
 
 	let {
 		movieCount,
 		tvCount,
+		musicCount,
 		rootFolders,
 		scoringProfiles,
+		musicScoringProfiles,
 		movieRootFolder = $bindable(),
 		tvRootFolder = $bindable(),
+		musicRootFolder = $bindable(),
 		selectedScoringProfile = $bindable(),
+		selectedMusicScoringProfile = $bindable(),
 		searchOnAdd = $bindable(),
+		musicSearchOnAdd = $bindable(),
 		wantsSubtitles = $bindable(),
 		movieMonitored = $bindable(),
 		minimumAvailability = $bindable(),
@@ -67,7 +89,8 @@
 		monitorNewItems = $bindable(),
 		monitorSpecials = $bindable(),
 		seriesType = $bindable(),
-		seasonFolder = $bindable()
+		seasonFolder = $bindable(),
+		musicMonitored = $bindable()
 	}: Props = $props();
 
 	const movieRootFolders = $derived(getWritableRootFoldersForMediaType(rootFolders, 'movie'));
@@ -436,72 +459,106 @@
 		</section>
 	{/if}
 
-	<!-- Shared settings -->
-	<section class="space-y-4 border-t border-base-300 pt-4">
-		<h4 class="text-sm font-bold tracking-wide text-base-content/70 uppercase">
-			{m.discover_bulkAdd_allItemsHeading()}
-		</h4>
+	{#if movieCount > 0 || tvCount > 0}
+		<!-- Shared movie/tv settings - a separate quality-profile list from music's own,
+		     so the heading spells out its scope whenever an album is also selected
+		     rather than reading as if it covers everything. -->
+		<section class="space-y-4 border-t border-base-300 pt-4">
+			<h4 class="text-sm font-bold tracking-wide text-base-content/70 uppercase">
+				{musicCount > 0
+					? m.discover_bulkAdd_videoItemsHeading()
+					: m.discover_bulkAdd_allItemsHeading()}
+			</h4>
 
-		<!-- Quality Profile -->
-		<div class="form-control min-w-0">
-			<label class="label" for="bulk-scoring-profile">
-				<span class="label-text flex items-center gap-2 font-medium">
-					<BarChart3 class="h-4 w-4 shrink-0" />
-					{m.common_qualityProfile()}
-				</span>
+			<!-- Quality Profile -->
+			<div class="form-control min-w-0">
+				<label class="label" for="bulk-scoring-profile">
+					<span class="label-text flex items-center gap-2 font-medium">
+						<BarChart3 class="h-4 w-4 shrink-0" />
+						{m.common_qualityProfile()}
+					</span>
+				</label>
+				<select
+					id="bulk-scoring-profile"
+					class="select-bordered select w-full max-w-full"
+					bind:value={selectedScoringProfile}
+				>
+					{#each scoringProfiles as profile (profile.id)}
+						<option value={profile.id}>{profile.name}</option>
+					{/each}
+				</select>
+				{#if selectedProfileObj?.description}
+					<p class="mt-1 text-xs text-base-content/60">{selectedProfileObj.description}</p>
+				{/if}
+			</div>
+
+			<!-- Search on Add -->
+			<label class="flex cursor-pointer items-start gap-4 py-1">
+				<input
+					type="checkbox"
+					class="toggle mt-0.5 shrink-0 toggle-success"
+					bind:checked={searchOnAdd}
+				/>
+				<div class="min-w-0">
+					<span class="flex items-center gap-2 text-sm font-medium">
+						<Search class="h-4 w-4 shrink-0" />
+						{m.library_add_searchImmediately()}
+					</span>
+					<p class="text-xs text-base-content/60">
+						{searchOnAdd
+							? m.discover_bulkAdd_searchImmediatelyDescYes()
+							: m.discover_bulkAdd_searchImmediatelyDescNo()}
+					</p>
+				</div>
 			</label>
-			<select
-				id="bulk-scoring-profile"
-				class="select-bordered select w-full max-w-full"
-				bind:value={selectedScoringProfile}
+
+			<!-- Auto-Download Subtitles -->
+			<label class="flex cursor-pointer items-start gap-4 py-1">
+				<input
+					type="checkbox"
+					class="toggle mt-0.5 shrink-0 toggle-primary"
+					bind:checked={wantsSubtitles}
+				/>
+				<div class="min-w-0">
+					<span class="flex items-center gap-2 text-sm font-medium">
+						<Captions class="h-4 w-4 shrink-0" />
+						{m.library_add_autoDownloadSubtitles()}
+					</span>
+					<p class="text-xs text-base-content/60">
+						{wantsSubtitles
+							? m.library_editMovie_autoDownloadSubtitlesDesc()
+							: m.discover_bulkAdd_subtitlesDescNo()}
+					</p>
+				</div>
+			</label>
+		</section>
+	{/if}
+
+	{#if musicCount > 0}
+		<section
+			class="space-y-4 {movieCount > 0 || tvCount > 0 ? 'border-t border-base-300 pt-4' : ''}"
+		>
+			<h4
+				class="flex items-center gap-2 text-sm font-bold tracking-wide text-base-content/70 uppercase"
 			>
-				{#each scoringProfiles as profile (profile.id)}
-					<option value={profile.id}>{profile.name}</option>
-				{/each}
-			</select>
-			{#if selectedProfileObj?.description}
-				<p class="mt-1 text-xs text-base-content/60">{selectedProfileObj.description}</p>
-			{/if}
-		</div>
+				<EighthNotes class="h-4 w-4" />
+				{m.discover_bulkAdd_albumsHeading({ count: musicCount })}
+			</h4>
 
-		<!-- Search on Add -->
-		<label class="flex cursor-pointer items-start gap-4 py-1">
-			<input
-				type="checkbox"
-				class="toggle mt-0.5 shrink-0 toggle-success"
-				bind:checked={searchOnAdd}
+			<CommonOptions
+				mediaType="music"
+				{rootFolders}
+				scoringProfiles={musicScoringProfiles}
+				bind:selectedRootFolder={musicRootFolder}
+				bind:selectedScoringProfile={selectedMusicScoringProfile}
+				bind:searchOnAdd={musicSearchOnAdd}
 			/>
-			<div class="min-w-0">
-				<span class="flex items-center gap-2 text-sm font-medium">
-					<Search class="h-4 w-4 shrink-0" />
-					{m.library_add_searchImmediately()}
-				</span>
-				<p class="text-xs text-base-content/60">
-					{searchOnAdd
-						? m.discover_bulkAdd_searchImmediatelyDescYes()
-						: m.discover_bulkAdd_searchImmediatelyDescNo()}
-				</p>
-			</div>
-		</label>
 
-		<!-- Auto-Download Subtitles -->
-		<label class="flex cursor-pointer items-start gap-4 py-1">
-			<input
-				type="checkbox"
-				class="toggle mt-0.5 shrink-0 toggle-primary"
-				bind:checked={wantsSubtitles}
+			<MonitoredToggle
+				bind:monitored={musicMonitored}
+				descYes={m.music_add_monitoredDescYes()}
+				descNo={m.music_add_monitoredDescNo()}
 			/>
-			<div class="min-w-0">
-				<span class="flex items-center gap-2 text-sm font-medium">
-					<Captions class="h-4 w-4 shrink-0" />
-					{m.library_add_autoDownloadSubtitles()}
-				</span>
-				<p class="text-xs text-base-content/60">
-					{wantsSubtitles
-						? m.library_editMovie_autoDownloadSubtitlesDesc()
-						: m.discover_bulkAdd_subtitlesDescNo()}
-				</p>
-			</div>
-		</label>
-	</section>
+		</section>
+	{/if}
 </div>

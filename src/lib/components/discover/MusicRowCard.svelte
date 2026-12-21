@@ -13,7 +13,19 @@
 	import { formatCompactNumber } from '#lib/utils/format.js';
 	import type { MusicRowItem } from './music-row-item.js';
 
-	let { item, onAdded }: { item: MusicRowItem; onAdded?: () => void } = $props();
+	let {
+		item,
+		onAdded,
+		selectable = false,
+		selected = false,
+		onToggleSelect
+	}: {
+		item: MusicRowItem;
+		onAdded?: () => void;
+		selectable?: boolean;
+		selected?: boolean;
+		onToggleSelect?: () => void;
+	} = $props();
 
 	type AddState = 'idle' | 'added' | 'exists' | 'missing' | 'failed';
 
@@ -31,6 +43,8 @@
 	const title = $derived(item.title ?? '');
 	const done = $derived(addState === 'added' || addState === 'exists');
 	const isArtist = $derived(item.musicKind === 'artist');
+	/** Artists and already-added albums have no album ref to select, mirroring discoverSelectionKey. */
+	const canSelect = $derived(!isArtist && !item.inLibrary);
 	const isSong = $derived(item.musicKind === 'song');
 	/** A song opens and adds its album - that is the unit acquisition acts on. */
 	const albumLabel = $derived(isSong ? (item.album_title ?? item.title ?? '') : title);
@@ -203,8 +217,11 @@
 
 <LibraryMediaCard
 	{view}
-	quickAdd={isArtist || done ? undefined : quickAdd}
+	quickAdd={selectable || isArtist || done ? undefined : quickAdd}
 	topLeftBadge={done ? inLibraryBadge : undefined}
+	selectable={selectable && canSelect}
+	{selected}
+	onSelectChange={() => onToggleSelect?.()}
 />
 
 {#snippet inLibraryBadge()}

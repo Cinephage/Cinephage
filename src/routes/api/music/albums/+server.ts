@@ -4,13 +4,15 @@ import { requireAdmin, requireAuth } from '#lib/server/auth/authorization.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
-import { searchAddedAlbums } from '#lib/server/music/MusicAutoSearch.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
-import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
-import { musicBrainz, MusicBrainzError } from '#lib/server/music/musicbrainz.js';
-import { getCachedRelease, setCachedRelease } from '#lib/server/music/playlists/cache.js';
-import { catalogAlbum, CatalogAlbumError } from '#lib/server/music/deezerCatalogAlbum.js';
-import type { MusicRelease, MusicReleaseGroup } from '#lib/server/music/types.js';
+import { MusicBrainzError } from '#lib/server/music/musicbrainz.js';
+import { CatalogAlbumError } from '#lib/server/music/deezerCatalogAlbum.js';
+import {
+	addOneMusicAlbum,
+	resolveMusicLibraryTarget,
+	AddAlbumValidationError,
+	UnknownMusicLibraryError
+} from '#lib/server/music/addAlbum.js';
 
 const logger = createChildLogger({ module: 'MusicAlbumsApi', logDomain: 'system' });
 
@@ -124,96 +126,37 @@ export const POST: RequestHandler = async (event) => {
 			);
 		}
 
-		// An album added without a library goes to the default music library, with
-		// that library's default root folder - otherwise it is stored with no home
-		// and never shows up in a library view.
-		let libraryId = input.libraryId ?? null;
-		let rootFolderId = input.rootFolderId ?? null;
-		if (!libraryId) {
-			const musicLibraries = await getLibraryEntityService().listLibraries({ mediaType: 'music' });
-			const target =
-				musicLibraries.find((library) => library.isDefault) ?? musicLibraries[0] ?? null;
-			libraryId = target?.id ?? null;
-			rootFolderId = rootFolderId ?? target?.defaultRootFolderId ?? null;
-		}
+		const { libraryId, rootFolderId } = await resolveMusicLibraryTarget(
+			input.libraryId ?? null,
+			input.rootFolderId ?? null
+		);
 
-		if (input.libraryId) {
-			const musicLibraries = await getLibraryEntityService().listLibraries({ mediaType: 'music' });
-			if (!musicLibraries.some((library) => library.id === input.libraryId)) {
-				return Response.json({ error: 'That library does not hold music' }, { status: 400 });
-			}
-		}
-
-		let result;
-		if (input.deezerAlbumId) {
-			// The id is already known - there is nothing to resolve, so this skips
-			// MusicBrainz entirely rather than searching by title to find an id it
-			// already has. MusicBrainz is a metadata provider, not the only one: a
-			// later metadata refresh can still attach a release group to this row.
-			const catalog = await catalogAlbum(input.deezerAlbumId);
-			result = musicAlbumService.addCatalogAlbum({
-				album: catalog.album,
-				artist: catalog.artist,
-				tracks: catalog.tracks,
+		const result = await addOneMusicAlbum(
+			{
+				releaseGroupMbid: input.releaseGroupMbid,
+				releaseMbid: input.releaseMbid,
+				deezerAlbumId: input.deezerAlbumId
+			},
+			{
 				libraryId,
 				rootFolderId,
 				monitored: input.monitored,
+				searchOnAdd: input.searchOnAdd,
 				qualityProfileId: input.qualityProfileId ?? null
-			});
-		} else {
-			let releaseGroup: MusicReleaseGroup;
-			let release: MusicRelease;
-			if (input.releaseMbid) {
-				// A specific edition was picked (manual search) - the primary-release
-				// shortcut below does not support choosing one, so this path still pays
-				// the full three round trips: group, every edition (to validate the
-				// pick belongs to it), then that edition itself.
-				releaseGroup = await musicBrainz.getReleaseGroup(input.releaseGroupMbid!);
-				const editions = await musicBrainz.getReleaseGroupReleases(releaseGroup.mbid);
-				if (!editions.some((edition) => edition.mbid === input.releaseMbid)) {
-					return Response.json(
-						{ error: 'That edition does not belong to the release group' },
-						{ status: 400 }
-					);
-				}
-				release = await musicBrainz.getRelease(input.releaseMbid);
-			} else {
-				// The common path - the group, its primary official edition and that
-				// edition's tracklist in one request, same cache the playlist importer
-				// warms: a quick-add that already prefetched this pays nothing here.
-				const cached = getCachedRelease(input.releaseGroupMbid!)?.value ?? null;
-				if (cached) {
-					({ group: releaseGroup, release } = cached);
-				} else {
-					const fetched = await musicBrainz.getReleaseGroupWithTracklist(input.releaseGroupMbid!);
-					setCachedRelease(input.releaseGroupMbid!, fetched);
-					({ group: releaseGroup, release } = fetched);
-				}
 			}
-
-			result = musicAlbumService.addAlbum({
-				releaseGroup,
-				release,
-				libraryId,
-				rootFolderId,
-				monitored: input.monitored,
-				qualityProfileId: input.qualityProfileId ?? null
-			});
-		}
-
-		const album = musicAlbumService.getAlbum(result.albumId);
-
-		// The add answers now; the search runs behind it, the same way a movie's
-		// search-on-add does. Only a new album is searched.
-		if (input.searchOnAdd && result.created && album) {
-			void searchAddedAlbums([{ id: album.id, title: album.title, artistName: album.artistName }]);
-		}
+		);
 
 		return Response.json(
-			{ success: true, ...result, album },
+			{ success: true, created: result.created, albumId: result.albumId, album: result.album },
 			{ status: result.created ? 201 : 200 }
 		);
 	} catch (err) {
+		if (err instanceof UnknownMusicLibraryError) {
+			return Response.json({ error: err.message }, { status: err.status });
+		}
+		if (err instanceof AddAlbumValidationError) {
+			return Response.json({ error: err.message }, { status: err.status });
+		}
 		if (err instanceof MusicBrainzError) {
 			logger.warn(
 				{ err: err.message, status: err.status, retryable: err.retryable },

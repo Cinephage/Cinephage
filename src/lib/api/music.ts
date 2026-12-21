@@ -24,6 +24,26 @@ export async function addMusicAlbum(payload: AddMusicAlbumRequest) {
 	return apiPost<AddMusicAlbumResponse>('/api/music/albums', payload);
 }
 
+export interface BulkAddMusicAlbumsRequest {
+	items: Array<{ releaseGroupMbid?: string; deezerAlbumId?: string }>;
+	libraryId?: string | null;
+	rootFolderId?: string | null;
+	monitored?: boolean;
+	searchOnAdd?: boolean;
+	qualityProfileId?: string | null;
+}
+
+export interface BulkAddMusicAlbumsResponse {
+	success: boolean;
+	added: number;
+	skipped: number;
+	errors: Array<{ ref: { releaseGroupMbid?: string; deezerAlbumId?: string }; error: string }>;
+}
+
+export async function bulkAddMusicAlbums(payload: BulkAddMusicAlbumsRequest) {
+	return apiPost<BulkAddMusicAlbumsResponse>('/api/music/albums/bulk', payload);
+}
+
 export interface AddMusicArtistRequest {
 	artist: { mbid: string; name: string };
 	limit?: number;
