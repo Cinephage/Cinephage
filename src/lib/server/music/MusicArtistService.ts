@@ -406,7 +406,7 @@ export class MusicArtistService {
 				inLibraryCount: sql<number>`sum(case when ${albums.hasFile} = 1 or ${albums.streamSource} is not null then 1 else 0 end)`,
 				coverAlbumId: sql<
 					string | null
-				>`(select a2.id from albums a2 where a2.artist_id = ${artists.id} and (a2.cover_path is not null or a2.release_mbid is not null) order by a2.year, a2.title limit 1)`
+				>`(select a2.id from albums a2 left join media_items mi2 on mi2.id = a2.media_item_id where a2.artist_id = ${artists.id} and (a2.cover_path is not null or a2.release_mbid is not null or json_extract(mi2.provider_refs, '$.deezer') is not null) order by a2.year, a2.title limit 1)`
 			})
 			.from(artists)
 			.innerJoin(albums, eq(albums.artistId, artists.id))

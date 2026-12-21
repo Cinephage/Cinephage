@@ -18,7 +18,8 @@ import {
 	rootFolders,
 	indexers,
 	downloadClients,
-	settings
+	settings,
+	mediaItems
 } from '#lib/server/db/schema.js';
 import { count, eq, desc, and, inArray, isNull, sql, gte, ne, asc } from 'drizzle-orm';
 import {
@@ -426,8 +427,8 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 			}));
 		})(),
 		// Albums: the music shelf. Cover art is served by the album endpoint when
-		// a local file or a MusicBrainz edition exists, so `hasCover` is the
-		// same rule the library card uses.
+		// a local file, a MusicBrainz edition, or a Deezer release exists, so
+		// `hasCover` is the same rule the library card uses.
 		(async () => {
 			const rows = await db
 				.select({
@@ -440,10 +441,12 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 					trackCount: albums.trackCount,
 					coverPath: albums.coverPath,
 					releaseMbid: albums.releaseMbid,
-					added: albums.added
+					added: albums.added,
+					providerRefs: mediaItems.providerRefs
 				})
 				.from(albums)
 				.innerJoin(artists, eq(albums.artistId, artists.id))
+				.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 				.orderBy(desc(albums.added))
 				.limit(6);
 
@@ -458,9 +461,9 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 							.groupBy(tracks.albumId);
 			const missingTrackMap = new Map(missingTrackCounts.map((row) => [row.albumId, row.count]));
 
-			return rows.map(({ coverPath, releaseMbid, ...row }) => ({
+			return rows.map(({ coverPath, releaseMbid, providerRefs, ...row }) => ({
 				...row,
-				hasCover: Boolean(coverPath ?? releaseMbid),
+				hasCover: Boolean(coverPath ?? releaseMbid ?? providerRefs?.deezer),
 				missingTrackCount: missingTrackMap.get(row.id) ?? 0
 			}));
 		})()
@@ -488,10 +491,12 @@ export async function getMissingAlbums(): Promise<MissingAlbum[]> {
 			year: albums.year,
 			trackCount: albums.trackCount,
 			coverPath: albums.coverPath,
-			releaseMbid: albums.releaseMbid
+			releaseMbid: albums.releaseMbid,
+			providerRefs: mediaItems.providerRefs
 		})
 		.from(albums)
 		.innerJoin(artists, eq(albums.artistId, artists.id))
+		.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 		.where(
 			and(
 				eq(albums.monitored, true),
@@ -504,9 +509,9 @@ export async function getMissingAlbums(): Promise<MissingAlbum[]> {
 		.orderBy(desc(albums.year), asc(artists.name))
 		.limit(10)
 		.all()
-		.map(({ coverPath, releaseMbid, ...row }) => ({
+		.map(({ coverPath, releaseMbid, providerRefs, ...row }) => ({
 			...row,
-			hasCover: Boolean(coverPath ?? releaseMbid)
+			hasCover: Boolean(coverPath ?? releaseMbid ?? providerRefs?.deezer)
 		}));
 }
 
