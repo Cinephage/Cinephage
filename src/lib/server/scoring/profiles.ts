@@ -88,7 +88,9 @@ export const QUALITY_PROFILE: ScoringProfile = {
 	icon: 'Star',
 	color: 'text-yellow-500',
 	category: 'quality',
-	upgradesAllowed: true,
+	// Off by default: a fresh install should not start replacing the library
+	// it just scanned. Users opt in per profile (see issue #681).
+	upgradesAllowed: false,
 	preventDowngrades: true,
 	minScore: 0,
 	upgradeUntilScore: 100000,
@@ -280,7 +282,9 @@ export const BALANCED_PROFILE: ScoringProfile = {
 	icon: 'Zap',
 	color: 'text-green-500',
 	category: 'efficient',
-	upgradesAllowed: true,
+	// Off by default: a fresh install should not start replacing the library
+	// it just scanned. Users opt in per profile (see issue #681).
+	upgradesAllowed: false,
 	preventDowngrades: true,
 	minScore: 0,
 	upgradeUntilScore: 30000,
@@ -468,7 +472,9 @@ export const COMPACT_PROFILE: ScoringProfile = {
 	icon: 'Minimize2',
 	color: 'text-purple-500',
 	category: 'micro',
-	upgradesAllowed: true,
+	// Off by default: a fresh install should not start replacing the library
+	// it just scanned. Users opt in per profile (see issue #681).
+	upgradesAllowed: false,
 	preventDowngrades: true,
 	minScore: -5000,
 	upgradeUntilScore: 15000,
@@ -660,7 +666,9 @@ export const ANIME_PROFILE: ScoringProfile = {
 	icon: 'Sparkles',
 	color: 'text-pink-500',
 	category: 'anime',
-	upgradesAllowed: true,
+	// Off by default: a fresh install should not start replacing the library
+	// it just scanned. Users opt in per profile (see issue #681).
+	upgradesAllowed: false,
 	preventDowngrades: true,
 	minScore: 0,
 	upgradeUntilScore: 50000,

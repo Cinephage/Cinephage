@@ -96,6 +96,9 @@ export class MovieUpgradeableSpecification implements IMonitoringSpecification<M
 		});
 
 		if (!comparison.isUpgrade) {
+			if (comparison.existingUnidentified) {
+				return reject(RejectionReason.EXISTING_FILE_UNIDENTIFIED);
+			}
 			// Determine specific reason
 			if (context.profile.preventDowngrades) {
 				// Check if score improved but resolution downgraded
@@ -188,6 +191,9 @@ export class EpisodeUpgradeableSpecification implements IMonitoringSpecification
 		});
 
 		if (!comparisonE.isUpgrade) {
+			if (comparisonE.existingUnidentified) {
+				return reject(RejectionReason.EXISTING_FILE_UNIDENTIFIED);
+			}
 			// Determine specific reason
 			if (context.profile.preventDowngrades) {
 				// Check if score improved but resolution downgraded

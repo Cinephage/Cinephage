@@ -401,8 +401,31 @@ export function filterQualityReleases(
 		.filter((r) => r.meetsMinimum && !r.isBanned && !r.sizeRejected && !r.protocolRejected);
 }
 
+const VIDEO_EXTENSION = /\.(mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpg|mpeg|strm)$/i;
+
 /**
- * Check if a release is an upgrade over an existing one
+ * Whether an existing file's name says which release it is.
+ *
+ * A file imported by Cinephage keeps its release title, but one found by a
+ * library scan often carries a clean name like `The Mummy (1999).mkv`. Such a
+ * name has no source and no release group, so every format score that hangs on
+ * them (group tiers, WEB/BluRay, repacks...) scores zero for the existing file
+ * while any real release scores them: a score comparison would then call
+ * almost every release an upgrade.
+ */
+export function isIdentifiableRelease(name: string): boolean {
+	const baseName = name.split(/[\\/]/).pop() ?? name;
+	const attrs = parseRelease(baseName.replace(VIDEO_EXTENSION, ''));
+	return attrs.source !== 'unknown' || Boolean(attrs.releaseGroup);
+}
+
+/**
+ * Check if a release is an upgrade over an existing one.
+ *
+ * When the existing file's name does not identify a release (see
+ * {@link isIdentifiableRelease}), scores are not comparable, so only a strictly
+ * higher resolution than the file's known resolution counts as an upgrade;
+ * `existingUnidentified` is set on the result.
  */
 export function isUpgrade(
 	existingRelease: string,
@@ -423,6 +446,8 @@ export function isUpgrade(
 	improvement: number;
 	existing: ScoringResult;
 	candidate: ScoringResult;
+	/** True when the existing name did not identify a release (resolution-only comparison). */
+	existingUnidentified?: boolean;
 } {
 	const { minimumImprovement = 0, allowSidegrade = false } = options;
 
@@ -468,6 +493,23 @@ export function isUpgrade(
 	}
 
 	const improvement = candidate.totalScore - existing.totalScore;
+
+	// Streaming placeholders (.strm) keep their own comparison rules.
+	const existingIsStreaming =
+		options.existingProtocol === 'streaming' || /\.strm$/i.test(existingRelease);
+	if (!existingIsStreaming && !isIdentifiableRelease(existingRelease)) {
+		const existingRank = RESOLUTION_ORDER[existing.resolution] ?? 0;
+		const candidateRank = RESOLUTION_ORDER[candidate.resolution] ?? 0;
+		return {
+			// An unknown existing resolution gives nothing to compare against:
+			// grabbing on that would re-download the file on every search.
+			isUpgrade: existingRank > 0 && candidateRank > existingRank,
+			improvement,
+			existing,
+			candidate,
+			existingUnidentified: true
+		};
+	}
 
 	let isUpgradeResult: boolean;
 	if (allowSidegrade) {
