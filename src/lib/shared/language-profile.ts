@@ -90,6 +90,8 @@ export interface EpisodeSubtitleCounts {
 	totalRequirements: number;
 	/** True when the cutoff-rank requirement itself is satisfied. */
 	satisfiedViaCutoff: boolean;
+	/** Unmet requirements the video's own tracks would meet; absent when none. */
+	embeddedOnlyCount?: number;
 }
 
 export const DEFAULT_MINIMUM_SCORE = 70;

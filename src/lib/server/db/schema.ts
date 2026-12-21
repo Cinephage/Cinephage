@@ -2258,6 +2258,10 @@ export const languageSettings = sqliteTable('language_settings', {
 	extractEmbeddedImageSubtitles: integer('extract_embedded_image_subtitles', { mode: 'boolean' })
 		.notNull()
 		.default(false),
+	// Let the video's own subtitle tracks satisfy subtitle requirements
+	countEmbeddedSubtitles: integer('count_embedded_subtitles', { mode: 'boolean' })
+		.notNull()
+		.default(false),
 	// How many subtitle candidates one requirement may try before the search
 	// gives up: a failed download falls through to the next candidate, and each
 	// attempt costs a provider download. Defaults mirror download-attempts.ts.

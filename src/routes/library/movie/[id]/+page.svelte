@@ -450,6 +450,9 @@
 	const missingRequirementKeys = $derived(
 		(data.subtitleStatus?.missing ?? []).map((requirement) => requirementKey(requirement))
 	);
+	const embeddedOnlyRequirementKeys = $derived(
+		(data.subtitleStatus?.embeddedOnly ?? []).map((requirement) => requirementKey(requirement))
+	);
 
 	async function handleRequirementsSave(requirements: SubtitleRequirement[] | null) {
 		savingRequirements = true;
@@ -922,6 +925,7 @@
 	<SubtitleRequirementsSection
 		requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
 		missingKeys={missingRequirementKeys}
+		embeddedOnlyKeys={embeddedOnlyRequirementKeys}
 		source={data.effectiveSubtitleRequirements?.source ?? null}
 		profileName={data.effectiveLanguageProfile?.profile.name ?? null}
 		audioShortfall={data.movie.languageShortfall ?? false}

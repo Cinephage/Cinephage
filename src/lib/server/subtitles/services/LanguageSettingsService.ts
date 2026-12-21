@@ -59,6 +59,8 @@ export interface LanguageSettingsData {
 	extractEmbeddedTextSubtitles: boolean;
 	/** Same for image tracks (PGS, VobSub), read with OCR */
 	extractEmbeddedImageSubtitles: boolean;
+	/** Embedded subtitle tracks satisfy requirements without an external file */
+	countEmbeddedSubtitles: boolean;
 	/** How many subtitle candidates one requirement may try after a failed download */
 	maxDownloadAttempts: number;
 }
@@ -75,6 +77,7 @@ export const DEFAULT_LANGUAGE_SETTINGS: LanguageSettingsData = {
 	preferOriginalTitle: false,
 	extractEmbeddedTextSubtitles: false,
 	extractEmbeddedImageSubtitles: false,
+	countEmbeddedSubtitles: false,
 	maxDownloadAttempts: DEFAULT_DOWNLOAD_ATTEMPTS
 };
 
@@ -217,6 +220,7 @@ export class LanguageSettingsService {
 			preferOriginalTitle: row.preferOriginalTitle === true,
 			extractEmbeddedTextSubtitles: row.extractEmbeddedTextSubtitles === true,
 			extractEmbeddedImageSubtitles: row.extractEmbeddedImageSubtitles === true,
+			countEmbeddedSubtitles: row.countEmbeddedSubtitles === true,
 			maxDownloadAttempts: clampDownloadAttempts(row.maxDownloadAttempts)
 		};
 	}

@@ -20,6 +20,8 @@ export interface SubtitleStatusSummary {
 	 * requirement is either satisfied or listed here.
 	 */
 	missing: Array<{ tag: string; variant: string; accessibility: string }>;
+	/** The missing ones the video's own tracks meet, but that need an external file. */
+	embeddedOnly?: Array<{ tag: string; variant: string; accessibility: string }>;
 }
 
 /** How many of the counted requirements are met, plus the display state. */
@@ -40,6 +42,8 @@ export interface SubtitleRequirementProgress {
 	satisfiedViaCutoff: boolean;
 	/** 'missing' (0 met), 'partial' (some), 'satisfied' (all counted met). */
 	state: 'missing' | 'partial' | 'satisfied';
+	/** Unmet requirements the video's own tracks would meet; absent when none. */
+	embeddedOnlyCount?: number;
 }
 
 /**
@@ -70,7 +74,15 @@ export function deriveSubtitleProgress(
 	const state =
 		satisfiedCount === 0 ? 'missing' : satisfiedCount < totalCount ? 'partial' : 'satisfied';
 
-	return { satisfiedCount, totalCount, satisfiedViaCutoff, state };
+	const embeddedOnlyCount = status.embeddedOnly?.length ?? 0;
+
+	return {
+		satisfiedCount,
+		totalCount,
+		satisfiedViaCutoff,
+		state,
+		...(embeddedOnlyCount > 0 ? { embeddedOnlyCount } : {})
+	};
 }
 
 /**
@@ -83,11 +95,16 @@ export function deriveSubtitleProgress(
  */
 export function deriveSeriesSubtitleProgress(
 	episodes: Array<{
-		subtitleCounts?: { satisfiedCount: number; totalRequirements: number } | null;
+		subtitleCounts?: {
+			satisfiedCount: number;
+			totalRequirements: number;
+			embeddedOnlyCount?: number;
+		} | null;
 	}>
 ): SubtitleRequirementProgress | null {
 	let satisfiedCount = 0;
 	let totalCount = 0;
+	let embeddedOnlyCount = 0;
 	let counted = false;
 
 	for (const episode of episodes) {
@@ -96,6 +113,7 @@ export function deriveSeriesSubtitleProgress(
 		counted = true;
 		satisfiedCount += counts.satisfiedCount;
 		totalCount += counts.totalRequirements;
+		embeddedOnlyCount += counts.embeddedOnlyCount ?? 0;
 	}
 
 	if (!counted || totalCount === 0) return null;
@@ -103,5 +121,11 @@ export function deriveSeriesSubtitleProgress(
 	const state =
 		satisfiedCount === 0 ? 'missing' : satisfiedCount < totalCount ? 'partial' : 'satisfied';
 
-	return { satisfiedCount, totalCount, satisfiedViaCutoff: false, state };
+	return {
+		satisfiedCount,
+		totalCount,
+		satisfiedViaCutoff: false,
+		state,
+		...(embeddedOnlyCount > 0 ? { embeddedOnlyCount } : {})
+	};
 }

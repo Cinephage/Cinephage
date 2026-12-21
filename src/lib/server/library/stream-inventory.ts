@@ -342,7 +342,9 @@ function toSubtitleFacts(stream: FFprobeStream): SubtitleStreamFacts {
 		language: getStreamLanguage(stream),
 		title: stream.tags?.title || undefined,
 		default: isFlagged(stream.disposition?.default),
-		forced: isFlagged(stream.disposition?.forced)
+		forced: isFlagged(stream.disposition?.forced),
+		hearingImpaired: isFlagged(stream.disposition?.hearing_impaired) || undefined,
+		commentary: isFlagged(stream.disposition?.comment) || undefined
 	};
 }
 

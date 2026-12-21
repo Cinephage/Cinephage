@@ -6,6 +6,7 @@ import {
 	episodeFiles,
 	languageProfiles,
 	libraries,
+	movieFiles,
 	movies,
 	rootFolders,
 	series,
@@ -212,6 +213,7 @@ async function calculate(
 		profile.subtitles,
 		rows,
 		{ rank: profile.cutoffRank, applies: true },
+		{ files: [], counts: false },
 		exists
 	);
 }
@@ -1115,6 +1117,7 @@ describe('LanguageProfileService', () => {
 			const status: SubtitleStatus = {
 				satisfied: true,
 				missing: [],
+				embeddedOnly: [],
 				existing: []
 			};
 
@@ -1127,6 +1130,7 @@ describe('LanguageProfileService', () => {
 			const status: SubtitleStatus = {
 				satisfied: false,
 				missing: [{ tag: 'en', variant: 'regular', accessibility: 'any' }],
+				embeddedOnly: [],
 				existing: []
 			};
 
@@ -1139,6 +1143,7 @@ describe('LanguageProfileService', () => {
 			const status: SubtitleStatus = {
 				satisfied: true,
 				missing: [],
+				embeddedOnly: [],
 				existing: [
 					{
 						language: 'en',
@@ -1412,5 +1417,79 @@ describe('countProfileUsage (delete impact preview)', () => {
 
 		const usage = await profileService.countProfileUsage(PROFILE_DEFAULT);
 		expect(usage.isInstanceDefault).toBe(true);
+	});
+});
+
+describe('embedded subtitle tracks', () => {
+	const profileService = LanguageProfileService.getInstance();
+	const settingsService = LanguageSettingsService.getInstance();
+	const mediaInfo = {
+		subtitleLanguages: ['eng'],
+		streams: {
+			container: 'mkv' as const,
+			video: null,
+			audio: [],
+			subtitle: [{ index: 2, codec: 'subrip', language: 'eng', default: false, forced: false }]
+		}
+	};
+
+	beforeEach(async () => {
+		for (const table of TABLES_TO_CLEAR) {
+			testDb.sqlite.prepare(`DELETE FROM ${table}`).run();
+		}
+		await seedProfile(PROFILE_EMBEDDED, 'Embedded');
+		await settingsService.update({ defaultProfileId: PROFILE_EMBEDDED });
+	});
+
+	it('stay missing but are reported for a movie, until the setting counts them', async () => {
+		const movieId = seedMovieFixture('movie-embedded');
+		await testDb.db
+			.insert(movieFiles)
+			.values({ id: 'file-embedded', movieId, relativePath: 'Status Movie.mkv', mediaInfo });
+
+		const off = await profileService.getMovieSubtitleStatus(movieId);
+		expect(off.satisfied).toBe(false);
+		expect(off.missing.map((r) => r.tag)).toEqual(['en']);
+		expect(off.embeddedOnly.map((r) => r.tag)).toEqual(['en']);
+
+		await settingsService.update({ countEmbeddedSubtitles: true });
+		expect(await profileService.getMovieSubtitleStatus(movieId)).toMatchObject({
+			satisfied: true,
+			missing: [],
+			embeddedOnly: []
+		});
+	});
+
+	it('are judged per episode, the same way in every series check', async () => {
+		const seriesId = await seedSeries('series-embedded');
+		await seedEpisode('ep-with', seriesId, 1);
+		await seedEpisode('ep-without', seriesId, 2);
+		await testDb.db
+			.update(episodeFiles)
+			.set({ mediaInfo })
+			.where(eq(episodeFiles.id, 'file-ep-with'));
+		const rows = () =>
+			new Map<string, Array<typeof subtitles.$inferSelect>>([
+				['ep-with', []],
+				['ep-without', []]
+			]);
+
+		const offCounts = await profileService.getSeriesEpisodeSubtitleCounts(seriesId, rows());
+		expect(offCounts.get('ep-with')).toMatchObject({ satisfiedCount: 0, embeddedOnlyCount: 1 });
+		expect(offCounts.get('ep-without')?.embeddedOnlyCount).toBeUndefined();
+		expect(await profileService.getSeriesEpisodesMissingSubtitles(seriesId)).toHaveLength(2);
+
+		await settingsService.update({ countEmbeddedSubtitles: true });
+		const onCounts = await profileService.getSeriesEpisodeSubtitleCounts(seriesId, rows());
+		expect(onCounts.get('ep-with')).toEqual({
+			satisfiedCount: 1,
+			totalRequirements: 1,
+			satisfiedViaCutoff: false
+		});
+		expect(await profileService.getSeriesEpisodesMissingSubtitles(seriesId)).toEqual([
+			'ep-without'
+		]);
+		expect((await profileService.getEpisodeSubtitleStatus('ep-with')).satisfied).toBe(true);
+		expect((await profileService.getEpisodeSubtitleStatus('ep-without')).satisfied).toBe(false);
 	});
 });
