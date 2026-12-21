@@ -191,7 +191,11 @@
 			'broken-paths':
 				'The file path no longer exists on disk. Either fix the path in library settings or remove the broken reference.',
 			'health-issues':
-				'Review the item details to identify what needs attention. This could be a path issue, missing media, or configuration problem.'
+				'Review the item details to identify what needs attention. This could be a path issue, missing media, or configuration problem.',
+			'missing-subtitles':
+				'This item lacks subtitles its language profile requires. Search for them from the item page, or check that your subtitle providers are enabled and healthy.',
+			'naming-mismatch':
+				'This file does not match your naming format. Preview and apply the rename in Settings → Naming → Rename.'
 		};
 		return remediations[insightType] ?? 'Review this item and resolve the issue accordingly.';
 	}

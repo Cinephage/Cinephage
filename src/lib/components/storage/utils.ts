@@ -65,7 +65,10 @@ export function insightTypeLabel(type: string): string {
 		'filename-duplicates': 'Filename Dupes',
 		'quality-below-cutoff': 'Quality',
 		'broken-paths': 'Broken Paths',
-		'health-issues': 'Health'
+		'health-issues': 'Health',
+		'redundant-quality-tiers': 'Extra Tiers',
+		'missing-subtitles': 'Subtitles',
+		'naming-mismatch': 'Naming'
 	};
 	return labels[type] ?? type;
 }
@@ -97,7 +100,8 @@ const FILTERABLE_INSIGHT_LINKS: Record<string, string> = {
 	'duplicate-items': '/library/movies',
 	'filename-duplicates': '/library/movies',
 	'quality-below-cutoff': '/library/movies',
-	'redundant-quality-tiers': '/library/movies'
+	'redundant-quality-tiers': '/library/movies',
+	'missing-subtitles': '/library/movies'
 };
 
 // Insight types whose items don't correspond to filterable rows on an
@@ -107,7 +111,8 @@ const FILTERABLE_INSIGHT_LINKS: Record<string, string> = {
 const STATIC_INSIGHT_LINKS: Record<string, string> = {
 	'orphaned-files': '/library/unmatched',
 	'broken-paths': '/settings/monitoring/status/folders',
-	'health-issues': '/settings/monitoring/status/folders'
+	'health-issues': '/settings/monitoring/status/folders',
+	'naming-mismatch': '/settings/library/naming/rename'
 };
 
 // untracked-by-cinephage has no destination at all: its items aren't in
