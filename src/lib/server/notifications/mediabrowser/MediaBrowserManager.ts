@@ -17,6 +17,8 @@ import {
 } from '#lib/server/db/schema.js';
 import { eq, and, asc } from 'drizzle-orm';
 import { createChildLogger } from '#lib/logging/index.js';
+import { publishHealthIssue } from '#lib/server/notifications/core/app-events.js';
+import { TransitionLatch, checkResultSignal } from '#lib/server/notifications/core/transitions.js';
 
 const logger = createChildLogger({ logDomain: 'system' as const });
 import { randomUUID } from 'node:crypto';
@@ -25,6 +27,24 @@ import { MediaBrowserClient } from './MediaBrowserClient';
 // Delay before retrying a failed pre-delete (transient Jellyfin 500s during
 // scanner races clear within a couple of seconds).
 const PRE_DELETE_RETRY_DELAY_MS = 2000;
+
+/**
+ * Edge detector for the `health_issue` notification, keyed by server id. Fed by
+ * persisted connection tests (the stats sync tests every enabled server before
+ * each run), seeded from the stored test result so a restart does not re-alert.
+ */
+const mediaServerHealthLatch = new TransitionLatch();
+
+/** Test hook: forget every server's alert state. */
+export function resetMediaServerHealthLatch(): void {
+	mediaServerHealthLatch.clear();
+}
+
+function storedTestSuccess(testResult: string | null | undefined): boolean | null {
+	if (testResult === 'success') return true;
+	if (testResult === 'failed') return false;
+	return null;
+}
 import type {
 	MediaBrowserServerInput,
 	MediaBrowserTestConfig,
@@ -318,6 +338,7 @@ class MediaBrowserManager {
 
 		await db.delete(mediaBrowserServers).where(eq(mediaBrowserServers.id, id));
 		this.clearClientCache(id);
+		mediaServerHealthLatch.forget(id);
 
 		logger.info({ id, name: existing.name }, '[MediaBrowserManager] Deleted server');
 		return true;
@@ -429,6 +450,23 @@ class MediaBrowserManager {
 
 		await db.update(mediaBrowserServers).set(updates).where(eq(mediaBrowserServers.id, id));
 
+		// Only a test of the saved settings says anything about the saved
+		// server; a disabled server is the admin's choice, not an issue.
+		if (!hasOverrides && record.enabled) {
+			const alert = mediaServerHealthLatch.observe(
+				id,
+				checkResultSignal(result.success),
+				checkResultSignal(storedTestSuccess(record.testResult))
+			);
+			if (alert) {
+				publishHealthIssue({
+					source: 'media_server',
+					name: record.name,
+					message: result.error ?? null
+				});
+			}
+		}
+
 		return result;
 	}
 
@@ -450,6 +488,10 @@ class MediaBrowserManager {
 		}
 
 		await db.update(mediaBrowserServers).set(updates).where(eq(mediaBrowserServers.id, id));
+
+		// A save that tested fine re-arms the alert; a failed save-time test is
+		// already in front of the admin, so it does not notify.
+		if (result.success) mediaServerHealthLatch.observe(id, 'recovered');
 	}
 
 	// ========================================================================

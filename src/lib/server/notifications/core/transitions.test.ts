@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+	FAILURE_STREAK_THRESHOLD,
 	TransitionLatch,
+	checkResultSignal,
 	downloadClientHealthSignal,
+	failureStreakSignal,
 	indexerHealthSignal,
 	lowDiskSignal
 } from './transitions.js';
@@ -124,5 +127,25 @@ describe('lowDiskSignal', () => {
 			latch.observe('/media', lowDiskSignal(gb * GiB, 100 * GiB, threshold))
 		);
 		expect(alerts).toEqual([false, true, false, false, false, false, false, true]);
+	});
+});
+
+describe('checkResultSignal', () => {
+	it('maps a failed check to unhealthy, a passed one to recovered, none to neutral', () => {
+		expect(checkResultSignal(false)).toBe('unhealthy');
+		expect(checkResultSignal(true)).toBe('recovered');
+		expect(checkResultSignal(null)).toBe('neutral');
+		expect(checkResultSignal(undefined)).toBe('neutral');
+	});
+});
+
+describe('failureStreakSignal', () => {
+	it('is unhealthy from the threshold, recovered at zero, neutral in between', () => {
+		expect(failureStreakSignal(0)).toBe('recovered');
+		expect(failureStreakSignal(null)).toBe('recovered');
+		expect(failureStreakSignal(1)).toBe('neutral');
+		expect(failureStreakSignal(FAILURE_STREAK_THRESHOLD - 1)).toBe('neutral');
+		expect(failureStreakSignal(FAILURE_STREAK_THRESHOLD)).toBe('unhealthy');
+		expect(failureStreakSignal(1, 1)).toBe('unhealthy');
 	});
 });

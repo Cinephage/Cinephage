@@ -7,7 +7,11 @@
  * UI); the in-app feed keeps its own localised copy.
  */
 
-import type { NotificationEvent, NotificationPayload } from './events.js';
+import {
+	NOTIFICATION_HEALTH_SOURCE_LABELS,
+	type NotificationEvent,
+	type NotificationPayload
+} from './events.js';
 import type { RenderedNotification } from './agent.js';
 
 const EVENT_TITLE: Record<NotificationEvent, string> = {
@@ -133,7 +137,7 @@ export function renderNotification(payload: NotificationPayload): RenderedNotifi
 	if (payload.download?.error) fields.push({ name: 'Error', value: payload.download.error });
 	if (payload.health) {
 		fields.push({
-			name: payload.health.source === 'indexer' ? 'Indexer' : 'Download client',
+			name: NOTIFICATION_HEALTH_SOURCE_LABELS[payload.health.source] ?? 'Integration',
 			value: payload.health.name
 		});
 		if (payload.health.message) fields.push({ name: 'Error', value: payload.health.message });
