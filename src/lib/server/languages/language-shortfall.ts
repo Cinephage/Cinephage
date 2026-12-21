@@ -14,12 +14,17 @@
  *                                            → 'satisfied'
  *  - probed audio known, matches neither     → 'shortfall'
  *
+ * The stored flag depends on the files AND on the profile chain (item, library,
+ * instance default), so it goes stale whenever a file is removed or a profile
+ * changes. Readers therefore call the recalculation instead of trusting the
+ * column; it only writes when the value actually changed.
+ *
  * Never throws; a failed recalculation leaves the flag untouched.
  */
 
 import { db } from '#lib/server/db/index.js';
 import { episodeFiles, episodes, movieFiles, movies, series } from '#lib/server/db/schema.js';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, ne, or } from 'drizzle-orm';
 import {
 	languageMatches,
 	originalLanguageCounts,
@@ -86,7 +91,15 @@ export async function recalculateMovieShortfall(movieId: string): Promise<boolea
 				(file) =>
 					evaluateShortfall(preference, file.audioLanguages?.audioLanguages ?? []) === 'shortfall'
 			);
-		await db.update(movies).set({ languageShortfall: short }).where(eq(movies.id, movieId));
+		await db
+			.update(movies)
+			.set({ languageShortfall: short })
+			.where(
+				and(
+					eq(movies.id, movieId),
+					or(isNull(movies.languageShortfall), ne(movies.languageShortfall, short))
+				)
+			);
 		return short;
 	} catch (error) {
 		logger.warn(
@@ -113,7 +126,15 @@ export async function recalculateSeriesShortfall(seriesId: string): Promise<bool
 				(file) =>
 					evaluateShortfall(preference, file.audioLanguages?.audioLanguages ?? []) === 'shortfall'
 			);
-		await db.update(series).set({ languageShortfall: short }).where(eq(series.id, seriesId));
+		await db
+			.update(series)
+			.set({ languageShortfall: short })
+			.where(
+				and(
+					eq(series.id, seriesId),
+					or(isNull(series.languageShortfall), ne(series.languageShortfall, short))
+				)
+			);
 		return short;
 	} catch (error) {
 		logger.warn(
