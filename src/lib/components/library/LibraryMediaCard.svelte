@@ -50,6 +50,13 @@
 		 * behavior as Discover's movie/TV quick-add (`MediaCard.svelte`).
 		 */
 		quickAdd?: Snippet;
+		/**
+		 * Top-left corner, beside `view.state` - Discover's "already in library"
+		 * badge, the same spot `MediaCard.svelte` uses for movies/TV. Separate
+		 * from `view.state` because that badge means "has a file", which a
+		 * freshly-added catalog-only album does not yet have.
+		 */
+		topLeftBadge?: Snippet;
 	}
 
 	let {
@@ -59,7 +66,8 @@
 		onSelectChange,
 		missingRootFolder = false,
 		onActivate,
-		quickAdd
+		quickAdd,
+		topLeftBadge
 	}: Props = $props();
 
 	const FALLBACK_ICON: Record<LibraryKind, typeof Clapperboard> = {
@@ -196,6 +204,9 @@
 
 	<!-- Top-left: state badge (file, child count) + detail -->
 	<div class="{selectable ? POSTER_CORNER_BELOW_CHECKBOX : POSTER_CORNER.topLeft} max-w-[48%]">
+		{#if topLeftBadge}
+			{@render topLeftBadge()}
+		{/if}
 		{#if view.state}
 			<div
 				class="{view.state.icon === 'count' ? POSTER_TAG : POSTER_ICON} {STATE_TONE[

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { withBase } from '#lib/paths.js';
 	import { Check, LoaderCircle, Plus } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -18,10 +19,14 @@
 
 	let busy = $state(false);
 	let confirmOpen = $state(false);
+	let resolving = $state(false);
 	let addMbid = $state<string | null>(null);
+	let addDeezerAlbumId = $state<string | null>(null);
 	// Not named `state`: it collides with svelte-check's generated component
 	// scope and breaks the TS transform for the whole file.
-	let addState = $state<AddState>('idle');
+	// Seeded from the server: a page load/reload otherwise has no way to know
+	// an album was already added, since the rest of this state is purely local.
+	let addState = $state<AddState>(untrack(() => item.inLibrary) ? 'exists' : 'idle');
 
 	const title = $derived(item.title ?? '');
 	const done = $derived(addState === 'added' || addState === 'exists');
@@ -121,8 +126,17 @@
 
 	/**
 	 * Quick add without leaving the grid: the plus opens the same profile
-	 * choice every other add surface has, then resolves the release group and
-	 * adds the top hit.
+	 * choice every other add surface has, then adds the album.
+	 *
+	 * Most rows already carry an id - the chart's own Deezer id, or a
+	 * MusicBrainz id when the row came from there - so there is nothing to
+	 * resolve and the modal opens with it immediately. MusicBrainz is a
+	 * metadata provider, not the only source of truth: a Deezer-only add skips
+	 * it entirely rather than spending a rate-gated search to learn an id the
+	 * card already has (it can still gain a release group later, via a
+	 * metadata refresh). Only a row with neither id falls back to searching
+	 * MusicBrainz by title, and only then does the modal wait on a network
+	 * round trip before it can open.
 	 */
 	async function openConfirm(event: MouseEvent) {
 		event.preventDefault();
@@ -130,20 +144,53 @@
 		if (busy || done || isArtist) return;
 		busy = true;
 		addState = 'idle';
+		addMbid = null;
+		addDeezerAlbumId = null;
+
+		if (item.mbid) {
+			addMbid = item.mbid;
+			confirmOpen = true;
+			// Warm the add endpoint's own release cache while the person is still
+			// looking at the modal's root folder/quality profile fields, so the
+			// "Adding..." step that follows a click often finds it already done.
+			// Best-effort: a failure here is silent, the add endpoint fetches it
+			// again if this didn't land.
+			void fetch(
+				withBase(`/api/music/albums/prefetch?releaseGroupMbid=${encodeURIComponent(item.mbid)}`)
+			).catch(() => {});
+			busy = false;
+			return;
+		}
+
+		const deezerId = isSong ? item.deezerAlbumId : item.deezerId;
+		if (typeof deezerId === 'number') {
+			addDeezerAlbumId = String(deezerId);
+			confirmOpen = true;
+			busy = false;
+			return;
+		}
+
+		resolving = true;
+		confirmOpen = true;
 		try {
 			const mbid = await resolveTarget();
 			if (!mbid) {
 				addState = 'missing';
 				toasts.error(m.music_noAlbumForSong());
+				confirmOpen = false;
 				return;
 			}
 			addMbid = mbid;
-			confirmOpen = true;
+			void fetch(
+				withBase(`/api/music/albums/prefetch?releaseGroupMbid=${encodeURIComponent(mbid)}`)
+			).catch(() => {});
 		} catch (err) {
 			addState = 'failed';
 			toasts.error(err instanceof Error ? err.message : m.music_searchFailed());
+			confirmOpen = false;
 		} finally {
 			busy = false;
+			resolving = false;
 		}
 	}
 
@@ -154,29 +201,33 @@
 	}
 </script>
 
-<LibraryMediaCard {view} quickAdd={isArtist ? undefined : quickAdd} />
+<LibraryMediaCard
+	{view}
+	quickAdd={isArtist || done ? undefined : quickAdd}
+	topLeftBadge={done ? inLibraryBadge : undefined}
+/>
+
+{#snippet inLibraryBadge()}
+	<div class="{POSTER_ICON} {POSTER_TONE.success}" title={m.music_inLibrary()}>
+		<Check class="size-3" strokeWidth={3} />
+	</div>
+{/snippet}
 
 {#snippet quickAdd()}
-	{#if done}
-		<div class="{POSTER_ICON} {POSTER_TONE.success}" title={m.music_inLibrary()}>
-			<Check class="size-3" strokeWidth={3} />
-		</div>
-	{:else}
-		<button
-			type="button"
-			class="pointer-events-none hidden h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-content opacity-0 shadow-lg transition-all group-hover:pointer-events-auto group-hover:opacity-100 hover:scale-110 focus-visible:pointer-events-auto focus-visible:opacity-100 active:scale-95 md:flex"
-			title={m.music_addAlbum()}
-			aria-label={m.music_addAlbum()}
-			onclick={openConfirm}
-			disabled={busy}
-		>
-			{#if busy}
-				<LoaderCircle class="h-4 w-4 animate-spin" />
-			{:else}
-				<Plus class="h-5 w-5 cursor-pointer" strokeWidth={2.5} />
-			{/if}
-		</button>
-	{/if}
+	<button
+		type="button"
+		class="pointer-events-none hidden h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-content opacity-0 shadow-lg transition-all group-hover:pointer-events-auto group-hover:opacity-100 hover:scale-110 focus-visible:pointer-events-auto focus-visible:opacity-100 active:scale-95 md:flex"
+		title={m.music_addAlbum()}
+		aria-label={m.music_addAlbum()}
+		onclick={openConfirm}
+		disabled={busy}
+	>
+		{#if busy}
+			<LoaderCircle class="h-4 w-4 animate-spin" />
+		{:else}
+			<Plus class="h-5 w-5 cursor-pointer" strokeWidth={2.5} />
+		{/if}
+	</button>
 {/snippet}
 
 <AddToLibraryModal
@@ -184,6 +235,8 @@
 	mediaType="music"
 	musicKind="album"
 	musicReleaseGroupMbid={addMbid}
+	musicDeezerAlbumId={addDeezerAlbumId}
+	musicResolving={resolving}
 	title={albumLabel}
 	subtitle={item.subtitle ?? null}
 	coverUrl={item.image_url ?? null}

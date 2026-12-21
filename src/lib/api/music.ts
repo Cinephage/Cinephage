@@ -1,8 +1,11 @@
 import { apiPost } from './client.js';
 
 export interface AddMusicAlbumRequest {
-	releaseGroupMbid: string;
+	/** Exactly one of releaseGroupMbid or deezerAlbumId. */
+	releaseGroupMbid?: string;
 	releaseMbid?: string | null;
+	/** A Deezer album id, when the caller already knows it - skips MusicBrainz entirely. */
+	deezerAlbumId?: string;
 	libraryId?: string | null;
 	rootFolderId?: string | null;
 	monitored?: boolean;

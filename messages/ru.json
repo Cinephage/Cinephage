@@ -5917,6 +5917,7 @@
 	"music_removedSelected": "Удалено {count} элементов",
 	"music_search": "Поиск",
 	"music_searchFailed": "Поиск в MusicBrainz не удался.",
+	"music_matchingAlbum": "Сопоставление альбома…",
 	"music_seeders": "Сиды",
 	"music_size": "Размер",
 	"music_songLabel": "Песня",

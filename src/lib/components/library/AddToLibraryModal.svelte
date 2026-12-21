@@ -43,8 +43,12 @@
 		posterPath?: string | null;
 		/** Music kind - required when mediaType is 'music'. */
 		musicKind?: 'album' | 'artist';
-		/** Album identity - required for a music album add. */
+		/** Album identity - exactly one of this or musicDeezerAlbumId, for a music album add. */
 		musicReleaseGroupMbid?: string | null;
+		/** A Deezer album id in hand already - skips MusicBrainz entirely, same as a catalog-only playlist row. */
+		musicDeezerAlbumId?: string | null;
+		/** True while the caller is still resolving musicReleaseGroupMbid - the modal opens before the match is known so the wait is spent inside it instead of before it. */
+		musicResolving?: boolean;
 		/** Artist identity - required for a music artist (discography) add. */
 		musicArtistMbid?: string | null;
 		musicArtistName?: string | null;
@@ -65,6 +69,8 @@
 		posterPath,
 		musicKind,
 		musicReleaseGroupMbid,
+		musicDeezerAlbumId,
+		musicResolving = false,
 		musicArtistMbid,
 		musicArtistName,
 		subtitle,
@@ -599,12 +605,13 @@
 				description: searchOnAdd ? 'Searching for releases...' : undefined
 			});
 		} else {
-			if (!musicReleaseGroupMbid) {
+			if (!musicReleaseGroupMbid && !musicDeezerAlbumId) {
 				error = 'Could not resolve this album';
 				return;
 			}
 			const result = await addMusicAlbum({
-				releaseGroupMbid: musicReleaseGroupMbid,
+				releaseGroupMbid: musicReleaseGroupMbid ?? undefined,
+				deezerAlbumId: musicDeezerAlbumId ?? undefined,
 				libraryId,
 				rootFolderId: selectedRootFolder,
 				monitored,
@@ -934,11 +941,14 @@
 		<button
 			class="btn btn-primary"
 			onclick={() => handleSubmit()}
-			disabled={isLoading || isSubmitting || filteredRootFolders.length === 0}
+			disabled={isLoading || isSubmitting || musicResolving || filteredRootFolders.length === 0}
 		>
 			{#if isSubmitting}
 				<Loader2 class="mr-2 h-4 w-4 animate-spin" />
 				Adding...
+			{:else if musicResolving}
+				<Loader2 class="mr-2 h-4 w-4 animate-spin" />
+				{m.music_matchingAlbum()}
 			{:else if willSearchOnAdd}
 				<Search class="mr-2 h-4 w-4" />
 				Add + Search

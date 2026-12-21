@@ -2,6 +2,7 @@ import type { RequestHandler } from './$types';
 import { tmdb } from '#lib/server/tmdb.js';
 import { searchMusic } from '#lib/server/catalog/deezerSearch.js';
 import { musicBrainz } from '#lib/server/music/musicbrainz.js';
+import { markMusicRowsInLibrary } from '#lib/server/music/markInLibrary.js';
 import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
 import { contentFilterPipeline } from '#lib/server/filters/ContentFilterPipeline.js';
 import { enrichWithReleaseDates } from '#lib/server/release-enrichment.js';
@@ -39,6 +40,8 @@ interface MusicRow {
 	albumCount?: number | null;
 	/** Deezer's fan/listener count - the closest thing music has to a rating. */
 	popularity?: number | null;
+	/** Set server-side: the album this row adds is already in the library. */
+	inLibrary?: boolean;
 }
 
 /**
@@ -54,22 +57,24 @@ async function musicRows(query: string): Promise<MusicRow[]> {
 	try {
 		const rows = await searchMusic(query);
 		if (rows.length > 0) {
-			return rows.map((row) => ({
-				id: row.id,
-				media_type: 'music' as const,
-				musicKind: row.musicKind,
-				title: row.title,
-				subtitle: row.subtitle,
-				image_url: row.imageUrl,
-				year: row.year,
-				primary_type: null,
-				album_title: row.albumTitle,
-				mbid: null,
-				deezerId: row.deezerId,
-				deezerAlbumId: row.deezerAlbumId,
-				albumCount: row.albumCount,
-				popularity: row.popularity
-			}));
+			return markMusicRowsInLibrary(
+				rows.map((row) => ({
+					id: row.id,
+					media_type: 'music' as const,
+					musicKind: row.musicKind,
+					title: row.title,
+					subtitle: row.subtitle,
+					image_url: row.imageUrl,
+					year: row.year,
+					primary_type: null,
+					album_title: row.albumTitle,
+					mbid: null,
+					deezerId: row.deezerId,
+					deezerAlbumId: row.deezerAlbumId,
+					albumCount: row.albumCount,
+					popularity: row.popularity
+				}))
+			);
 		}
 	} catch (err) {
 		logger.warn(
@@ -108,7 +113,7 @@ async function musicBrainzRows(query: string): Promise<MusicRow[]> {
 			mbid: group.mbid
 		});
 	}
-	return rows;
+	return markMusicRowsInLibrary(rows);
 }
 
 /**

@@ -21,6 +21,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { autoSearchAlbum } from '../MusicAutoSearch.js';
 import { musicAlbumService } from '../MusicAlbumService.js';
+import { catalogAlbum } from '../deezerCatalogAlbum.js';
 import { COMPILATION_SECONDARY, musicBrainz } from '../musicbrainz.js';
 import type { MusicReleaseGroup } from '../types.js';
 import {
@@ -467,63 +468,6 @@ export function startResolveJob(input: string, scope: ImportScope = 'album'): Pl
  * `filterReleaseGroups` keeps albums and EPs and drops compilations, so a
  * "whole artist" import is a discography, not every single and karaoke disc.
  */
-/** MusicBrainz and the catalog spell a record type differently. */
-function catalogPrimaryType(recordType: string | undefined): string | null {
-	if (!recordType) return null;
-	if (recordType === 'compile') return 'Compilation';
-	if (recordType === 'ep') return 'EP';
-	return recordType.charAt(0).toUpperCase() + recordType.slice(1);
-}
-
-function yearOfDate(value: string | null | undefined): number | null {
-	const match = /^(\d{4})/.exec(value ?? '');
-	return match ? Number(match[1]) : null;
-}
-
-/**
- * The album a catalog-sourced row points at, with its tracklist.
- *
- * Two calls, both unmetered: the album carries the title, date, type and cover
- * id; the tracklist is what an album row needs to exist.
- */
-async function catalogAlbum(sourceId: string): Promise<{
-	album: {
-		sourceId: string;
-		title: string;
-		releaseDate: string | null;
-		year: number | null;
-		primaryType: string | null;
-	};
-	tracks: Array<{
-		title: string;
-		duration: number | null;
-		discNumber: number | null;
-		trackNumber: number | null;
-	}>;
-}> {
-	const album = await deezer.album(sourceId);
-	if (!album) throw new PlaylistError(`The catalog no longer has album ${sourceId}`, 404);
-	const tracks = await deezer.albumTracks(sourceId);
-	if (tracks.length === 0) {
-		throw new PlaylistError(`The catalog returned no tracks for album ${sourceId}`, 502);
-	}
-	return {
-		album: {
-			sourceId,
-			title: album.title,
-			releaseDate: album.release_date ?? null,
-			year: yearOfDate(album.release_date),
-			primaryType: catalogPrimaryType(album.record_type)
-		},
-		tracks: tracks.map((track) => ({
-			title: track.title,
-			duration: track.duration ?? null,
-			discNumber: track.disk_number ?? 1,
-			trackNumber: track.track_position ?? null
-		}))
-	};
-}
-
 /** One artist's albums as an expansion would add them, cached per scope. */
 async function artistGroups(
 	artist: { mbid: string; name: string },

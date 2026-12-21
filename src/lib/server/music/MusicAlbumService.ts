@@ -952,24 +952,30 @@ export class MusicAlbumService {
 			.map((row) => row.id);
 	}
 
-	/** The two fields the cover route needs, without the tracklist. */
+	/** The fields the cover route needs, without the tracklist. */
 	getAlbumCoverInfo(albumId: string): {
 		coverPath: string | null;
 		releaseMbid: string | null;
 		releaseGroupMbid: string | null;
 		albumPath: string | null;
+		/** Set when MusicBrainz has no release group for this album at all. */
+		deezerAlbumId: string | null;
 	} | null {
 		const row = db
 			.select({
 				coverPath: albums.coverPath,
 				releaseMbid: albums.releaseMbid,
 				releaseGroupMbid: albums.mbid,
-				albumPath: albums.path
+				albumPath: albums.path,
+				providerRefs: mediaItems.providerRefs
 			})
 			.from(albums)
+			.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 			.where(eq(albums.id, albumId))
 			.get();
-		return row ?? null;
+		if (!row) return null;
+		const { providerRefs, ...rest } = row;
+		return { ...rest, deezerAlbumId: providerRefs?.deezer ?? null };
 	}
 
 	deleteAlbum(albumId: string): boolean {
@@ -1014,10 +1020,12 @@ export class MusicAlbumService {
 				releaseMbid: albums.releaseMbid,
 				libraryId: albums.libraryId,
 				qualityProfileId: albums.qualityProfileId,
+				providerRefs: mediaItems.providerRefs,
 				sizeBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`
 			})
 			.from(albums)
 			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 			.leftJoin(trackFiles, eq(trackFiles.albumId, albums.id));
 
 		const rows = (
@@ -1034,10 +1042,10 @@ export class MusicAlbumService {
 			.orderBy(asc(artists.name), asc(albums.year), asc(albums.title))
 			.all();
 
-		return rows.map(({ releaseMbid, ...row }) => ({
+		return rows.map(({ releaseMbid, providerRefs, ...row }) => ({
 			...row,
 			sizeBytes: Number(row.sizeBytes),
-			hasCover: Boolean(row.coverPath ?? releaseMbid)
+			hasCover: Boolean(row.coverPath ?? releaseMbid ?? providerRefs?.deezer)
 		}));
 	}
 
@@ -1079,10 +1087,12 @@ export class MusicAlbumService {
 				libraryId: albums.libraryId,
 				qualityProfileId: albums.qualityProfileId,
 				effectiveProfileId: effectiveProfileSql(defaultProfileId),
+				providerRefs: mediaItems.providerRefs,
 				sizeBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`
 			})
 			.from(albums)
 			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 			.leftJoin(libraries, musicLibraryJoin)
 			.leftJoin(trackFiles, eq(trackFiles.albumId, albums.id))
 			.where(where)
@@ -1093,10 +1103,10 @@ export class MusicAlbumService {
 			.all();
 
 		return {
-			rows: rows.map(({ releaseMbid, ...row }) => ({
+			rows: rows.map(({ releaseMbid, providerRefs, ...row }) => ({
 				...row,
 				sizeBytes: Number(row.sizeBytes),
-				hasCover: Boolean(row.coverPath ?? releaseMbid)
+				hasCover: Boolean(row.coverPath ?? releaseMbid ?? providerRefs?.deezer)
 			})),
 			total
 		};
@@ -1117,6 +1127,44 @@ export class MusicAlbumService {
 			.orderBy(asc(artists.name), asc(albums.year), asc(albums.title))
 			.all()
 			.map((row) => row.id);
+	}
+
+	/**
+	 * Which of these MusicBrainz/Deezer ids already have an album in the
+	 * library - Discover's quick-add cards use this to stop offering "+" on
+	 * something already added. Not indexed for scale: a personal library's
+	 * album count is small enough that a full scan of `providerRefs` beats
+	 * building a dedicated index for one card-state check.
+	 */
+	libraryAlbumPresence(
+		mbids: string[],
+		deezerIds: string[]
+	): { mbids: Set<string>; deezerIds: Set<string> } {
+		const foundMbids = new Set<string>();
+		if (mbids.length > 0) {
+			for (const row of db
+				.select({ mbid: albums.mbid })
+				.from(albums)
+				.where(inArray(albums.mbid, mbids))
+				.all()) {
+				if (row.mbid) foundMbids.add(row.mbid);
+			}
+		}
+
+		const foundDeezerIds = new Set<string>();
+		if (deezerIds.length > 0) {
+			const wanted = new Set(deezerIds);
+			for (const row of db
+				.select({ providerRefs: mediaItems.providerRefs })
+				.from(mediaItems)
+				.where(eq(mediaItems.kind, 'album'))
+				.all()) {
+				const deezerId = row.providerRefs?.deezer;
+				if (deezerId && wanted.has(deezerId)) foundDeezerIds.add(deezerId);
+			}
+		}
+
+		return { mbids: foundMbids, deezerIds: foundDeezerIds };
 	}
 
 	/** The header counts, without loading a row. */
@@ -1165,10 +1213,12 @@ export class MusicAlbumService {
 				barcode: albums.barcode,
 				country: albums.country,
 				mediaCount: albums.mediaCount,
-				duration: albums.duration
+				duration: albums.duration,
+				providerRefs: mediaItems.providerRefs
 			})
 			.from(albums)
 			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 			.where(eq(albums.id, albumId))
 			.get();
 		if (!row) return null;
@@ -1209,10 +1259,11 @@ export class MusicAlbumService {
 			.where(eq(trackFiles.albumId, albumId))
 			.all();
 
+		const { providerRefs, ...albumRow } = row;
 		return {
-			...row,
+			...albumRow,
 			sizeBytes: fileRows.reduce((sum, file) => sum + (file.sizeBytes ?? 0), 0),
-			hasCover: Boolean(row.coverPath ?? row.releaseMbid),
+			hasCover: Boolean(row.coverPath ?? row.releaseMbid ?? providerRefs?.deezer),
 			tracks: trackRows.map(({ streamMissAt, ...track }) => ({
 				...track,
 				streamSource: row.streamSource,

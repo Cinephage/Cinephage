@@ -110,14 +110,16 @@
 	let busy = $state(false);
 	let addOpen = $state(false);
 	let addMbid = $state<string | null>(null);
+	let addDeezerAlbumId = $state<string | null>(null);
 
 	/**
-	 * A Deezer page carries no MusicBrainz id, and adding is the one action that
-	 * needs it. Resolve here, behind the spinner - never in the page load, which
-	 * is what made every click wait on the rate gate.
+	 * A Deezer page with no MusicBrainz id still knows its own Deezer id - add
+	 * through that directly rather than spending a rate-gated MusicBrainz text
+	 * search to re-derive an id already in hand. Only a page with neither
+	 * (should not happen: every page here came from one provider or the other)
+	 * falls back to searching MusicBrainz by title.
 	 */
 	async function resolveMbid(): Promise<string | null> {
-		if (group.mbid) return group.mbid;
 		const params = new SvelteURLSearchParams({ type: 'album', album: group.title });
 		if (group.artist.name) params.set('artist', group.artist.name);
 		const body = await fetch(withBase(`/api/music/search?${params}`)).then((r) => r.json());
@@ -125,11 +127,24 @@
 		return hit?.mbid ?? null;
 	}
 
-	/** AddToLibraryModal needs the mbid synchronously, so resolve before opening. */
+	/** AddToLibraryModal needs an id synchronously, so resolve before opening. */
 	async function openAdd() {
 		if (busy) return;
 		busy = true;
+		addMbid = null;
+		addDeezerAlbumId = null;
 		try {
+			if (group.mbid) {
+				addMbid = group.mbid;
+				addOpen = true;
+				return;
+			}
+			if (typeof group.deezerId === 'number') {
+				addDeezerAlbumId = String(group.deezerId);
+				addOpen = true;
+				return;
+			}
+
 			const mbid = await resolveMbid();
 			if (!mbid) {
 				toasts.error(m.music_addFailed());
@@ -220,6 +235,7 @@
 		mediaType="music"
 		musicKind="album"
 		musicReleaseGroupMbid={addMbid}
+		musicDeezerAlbumId={addDeezerAlbumId}
 		title={group.title}
 		subtitle={group.artist.name}
 		{coverUrl}

@@ -529,6 +529,69 @@ describe('MusicAlbumService.listAlbums', () => {
 		expect(row?.qualityProfileId).toBeNull();
 		expect(row?.sizeBytes).toBe(350);
 	});
+
+	it('still reports a cover for a catalog-only album with neither a cover path nor an mbid', () => {
+		const added = musicAlbumService.addCatalogAlbum({
+			album: {
+				sourceId: '987654',
+				title: 'HIGH HONEY DRIP',
+				releaseDate: '2024-06-14',
+				year: 2024,
+				primaryType: 'Single'
+			},
+			artist: { name: 'Deadfolk Prophet', mbid: null },
+			tracks: [{ title: 'HIGH HONEY DRIP', duration: 187, discNumber: 1, trackNumber: 1 }]
+		});
+
+		const listRow = musicAlbumService.listAlbums().find((album) => album.id === added.albumId);
+		expect(listRow?.hasCover).toBe(true);
+
+		const pageRow = musicAlbumService
+			.listAlbumsPage()
+			.rows.find((album) => album.id === added.albumId);
+		expect(pageRow?.hasCover).toBe(true);
+
+		expect(musicAlbumService.getAlbum(added.albumId)?.hasCover).toBe(true);
+	});
+});
+
+describe('MusicAlbumService.libraryAlbumPresence', () => {
+	it('matches a MusicBrainz-sourced album by mbid and a catalog-only album by its Deezer id', () => {
+		const matched = musicAlbumService.addAlbum({
+			releaseGroup: RELEASE_GROUP,
+			release: RELEASE,
+			libraryId: null,
+			rootFolderId: null,
+			monitored: true,
+			qualityProfileId: null
+		});
+		musicAlbumService.addCatalogAlbum({
+			album: {
+				sourceId: '987654',
+				title: 'HIGH HONEY DRIP',
+				releaseDate: '2024-06-14',
+				year: 2024,
+				primaryType: 'Single'
+			},
+			artist: { name: 'Deadfolk Prophet', mbid: null },
+			tracks: [{ title: 'HIGH HONEY DRIP', duration: 187, discNumber: 1, trackNumber: 1 }]
+		});
+
+		const presence = musicAlbumService.libraryAlbumPresence(
+			[RELEASE_GROUP.mbid, 'rg-not-in-library'],
+			['987654', '111111']
+		);
+
+		expect(matched.albumId).toBeTruthy();
+		expect(presence.mbids).toEqual(new Set([RELEASE_GROUP.mbid]));
+		expect(presence.deezerIds).toEqual(new Set(['987654']));
+	});
+
+	it('returns empty sets without querying when given no ids', () => {
+		const presence = musicAlbumService.libraryAlbumPresence([], []);
+		expect(presence.mbids.size).toBe(0);
+		expect(presence.deezerIds.size).toBe(0);
+	});
 });
 
 describe('MusicAlbumService genres', () => {

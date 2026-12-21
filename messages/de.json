@@ -5917,6 +5917,7 @@
 	"music_removedSelected": "{count} Einträge entfernt",
 	"music_search": "Suchen",
 	"music_searchFailed": "Die MusicBrainz-Suche ist fehlgeschlagen.",
+	"music_matchingAlbum": "Album wird zugeordnet…",
 	"music_seeders": "Seeder",
 	"music_size": "Größe",
 	"music_songLabel": "Song",

@@ -2833,6 +2833,7 @@
 	"music_emptyHint": "Search MusicBrainz above and add an album to start building this library.",
 	"music_noResults": "Nothing matched that search.",
 	"music_searchFailed": "The MusicBrainz search failed.",
+	"music_matchingAlbum": "Matching album…",
 	"music_addFailed": "Could not add that album.",
 	"music_addedAlbum": "Added {title}.",
 	"music_alreadyInLibrary": "{title} is already in the library.",

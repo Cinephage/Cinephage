@@ -5917,6 +5917,7 @@
 	"music_removedSelected": "{count} elementos eliminados",
 	"music_search": "Buscar",
 	"music_searchFailed": "La búsqueda en MusicBrainz falló.",
+	"music_matchingAlbum": "Buscando coincidencia de álbum…",
 	"music_seeders": "Seeders",
 	"music_size": "Tamaño",
 	"music_songLabel": "Canción",

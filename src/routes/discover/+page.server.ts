@@ -3,6 +3,7 @@ import { getDiscoverResults, resolveWithOriginalLanguage } from '#lib/server/dis
 import { catalogSourceForKind } from '#lib/server/catalog/registry.js';
 import { musicLegacyRows } from '#lib/server/catalog/deezer.js';
 import { musicGenreOptions, musicLanding } from '#lib/server/catalog/musicLanding.js';
+import { markMusicRowsInLibrary } from '#lib/server/music/markInLibrary.js';
 import { contentFilterPipeline } from '#lib/server/filters/ContentFilterPipeline.js';
 import type { WatchProvider } from '#lib/types/tmdb.js';
 import type { TmdbCertificationsResponse } from '#lib/server/tmdb.js';
@@ -464,7 +465,7 @@ async function loadDiscover(url: URL) {
 					enrichWithReleaseDates(filteredNowPlaying.results, systemRegion)
 				]);
 
-			const topAlbums = await musicShelfPromise;
+			const topAlbums = markMusicRowsInLibrary(await musicShelfPromise);
 
 			return {
 				viewType: 'dashboard',
@@ -517,7 +518,7 @@ async function loadDiscover(url: URL) {
 							withRecordType: recordTypes.join(',')
 						});
 						if (music) {
-							musicRows = musicLegacyRows(music.items);
+							musicRows = markMusicRowsInLibrary(musicLegacyRows(music.items));
 							musicPagination = music.pagination;
 						}
 					}
@@ -530,10 +531,15 @@ async function loadDiscover(url: URL) {
 					facetDefaults
 				);
 
+				const shelves = (landing?.shelves ?? []).map((shelf) => ({
+					...shelf,
+					rows: markMusicRowsInLibrary(shelf.rows)
+				}));
+
 				return {
 					viewType: landing ? ('music' as const) : ('grid' as const),
 					tmdbConfigured: true,
-					shelves: landing?.shelves ?? [],
+					shelves,
 					activeGenreName: landing?.activeGenreName ?? null,
 					musicGenres,
 					results: musicRows,
