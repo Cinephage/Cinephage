@@ -47,6 +47,19 @@ export interface AlbumShortcutResult {
 	error?: string;
 }
 
+/**
+ * What the grabbed release is, known from the search candidate rather than a
+ * local decode - there is no audio on disk for a `.strm` to probe. A repair
+ * pass that has no candidate of its own carries these fields forward from
+ * whatever a previous write already recorded, instead of blanking them.
+ */
+export interface StrmQuality {
+	format?: string | null;
+	bitrateKbps?: number | null;
+	bitDepth?: number | null;
+	sampleRateHz?: number | null;
+}
+
 interface AlbumRow {
 	id: string;
 	title: string;
@@ -94,7 +107,7 @@ export function buildShortcutUrl(
 }
 
 export class MusicStrmService {
-	async writeAlbumShortcuts(albumId: string): Promise<AlbumShortcutResult> {
+	async writeAlbumShortcuts(albumId: string, quality?: StrmQuality): Promise<AlbumShortcutResult> {
 		const album = db
 			.select({
 				id: albums.id,
@@ -177,15 +190,27 @@ export class MusicStrmService {
 
 			const relativePath = discFolder ? join(discFolder, fileName) : fileName;
 			const { size } = await stat(filePath);
+			const previous = quality
+				? null
+				: db
+						.select({
+							format: trackFiles.format,
+							bitrateKbps: trackFiles.bitrateKbps,
+							bitDepth: trackFiles.bitDepth,
+							sampleRateHz: trackFiles.sampleRateHz
+						})
+						.from(trackFiles)
+						.where(and(eq(trackFiles.albumId, albumId), eq(trackFiles.relativePath, relativePath)))
+						.get();
 			const values = {
 				albumId,
 				trackId: track.id,
 				relativePath,
 				sizeBytes: size,
-				format: null,
-				bitrateKbps: null,
-				bitDepth: null,
-				sampleRateHz: null,
+				format: quality?.format ?? previous?.format ?? null,
+				bitrateKbps: quality?.bitrateKbps ?? previous?.bitrateKbps ?? null,
+				bitDepth: quality?.bitDepth ?? previous?.bitDepth ?? null,
+				sampleRateHz: quality?.sampleRateHz ?? previous?.sampleRateHz ?? null,
 				channels: null,
 				duration: track.duration ?? null
 			};

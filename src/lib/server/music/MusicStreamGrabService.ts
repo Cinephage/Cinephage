@@ -58,7 +58,12 @@ export class MusicStreamGrabService {
 			);
 		}
 
-		const shortcuts = await musicStrmService.writeAlbumShortcuts(album.id);
+		const shortcuts = await musicStrmService.writeAlbumShortcuts(album.id, {
+			format: candidate.format ?? null,
+			bitrateKbps: candidate.bitrateKbps ?? null,
+			bitDepth: candidate.bitDepth ?? null,
+			sampleRateHz: candidate.sampleRateKhz ? Math.round(candidate.sampleRateKhz * 1000) : null
+		});
 		if (shortcuts.error || shortcuts.written === 0) {
 			throw new ValidationError(
 				`No media-server shortcuts were written: ${shortcuts.error ?? 'album has no tracks'}`
