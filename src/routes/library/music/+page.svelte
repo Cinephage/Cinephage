@@ -109,16 +109,31 @@
 	];
 	const SONG_SORTS = ['title-asc', 'artist-asc', 'album-asc', 'duration-desc'];
 
-	let artists = $state<ArtistCardData[]>([]);
-	let artistsTotal = $state(0);
-	let artistsHasMore = $state(false);
+	// The initial window for whichever tab the URL opened on arrives with the
+	// page itself - the same first fetch the effects below would otherwise
+	// make on mount, paid for already. `skipFirst*Fetch` swallows just that one
+	// redundant mount-time run; every later run (a real filter/search/sort
+	// change) goes through the window fetch as usual.
+	// svelte-ignore state_referenced_locally
+	const initialRows = data.initialRows;
+	let skipFirstArtistsFetch = initialRows?.tab === 'artists';
+	let skipFirstAlbumsFetch = initialRows?.tab === 'albums';
+	let skipFirstSongsFetch = initialRows?.tab === 'songs';
+
+	let artists = $state<ArtistCardData[]>(
+		initialRows?.tab === 'artists' ? (initialRows.rows as ArtistCardData[]) : []
+	);
+	let artistsTotal = $state(initialRows?.tab === 'artists' ? initialRows.total : 0);
+	let artistsHasMore = $state(initialRows?.tab === 'artists' ? initialRows.hasMore : false);
 	let artistsLoading = $state(false);
 	let artistTimer: ReturnType<typeof setTimeout> | null = null;
 	let artistRequest = 0;
 
-	let albums = $state<AlbumRow[]>([]);
-	let albumsTotal = $state(0);
-	let albumsHasMore = $state(false);
+	let albums = $state<AlbumRow[]>(
+		initialRows?.tab === 'albums' ? (initialRows.rows as AlbumRow[]) : []
+	);
+	let albumsTotal = $state(initialRows?.tab === 'albums' ? initialRows.total : 0);
+	let albumsHasMore = $state(initialRows?.tab === 'albums' ? initialRows.hasMore : false);
 	let albumsLoading = $state(false);
 	let albumTimer: ReturnType<typeof setTimeout> | null = null;
 	let albumRequest = 0;
@@ -198,11 +213,14 @@
 		}
 	}
 
-	// Songs use the same windowed contract: the first page is fetched after
-	// hydration and the sentinel asks for the next one.
-	let songs = $state<TrackTableRow[]>([]);
-	let songsTotal = $state(0);
-	let songsHasMore = $state(false);
+	// Songs use the same windowed contract: the first page arrives with the
+	// page when the URL opens on this tab, and the sentinel asks for the next
+	// one from here on.
+	let songs = $state<TrackTableRow[]>(
+		initialRows?.tab === 'songs' ? (initialRows.rows as TrackTableRow[]) : []
+	);
+	let songsTotal = $state(initialRows?.tab === 'songs' ? initialRows.total : 0);
+	let songsHasMore = $state(initialRows?.tab === 'songs' ? initialRows.hasMore : false);
 	let songsLoading = $state(false);
 	let songTimer: ReturnType<typeof setTimeout> | null = null;
 	let songRequest = 0;
@@ -250,6 +268,10 @@
 		void qualityFilter;
 		if (typeof window === 'undefined') return;
 		if (browse !== 'songs' && !searchQuery.trim()) return;
+		if (skipFirstSongsFetch) {
+			skipFirstSongsFetch = false;
+			return;
+		}
 		if (songTimer) clearTimeout(songTimer);
 		songTimer = setTimeout(() => void loadSongs(true), 250);
 		return () => {
@@ -271,6 +293,10 @@
 		void sortField;
 		if (typeof window === 'undefined') return;
 		if (browse !== 'artists' && !searching) return;
+		if (skipFirstArtistsFetch) {
+			skipFirstArtistsFetch = false;
+			return;
+		}
 		if (artistTimer) clearTimeout(artistTimer);
 		artistTimer = setTimeout(() => void loadArtists(true), 250);
 		return () => {
@@ -288,6 +314,10 @@
 		void sortField;
 		if (typeof window === 'undefined') return;
 		if (browse !== 'albums' && !searching) return;
+		if (skipFirstAlbumsFetch) {
+			skipFirstAlbumsFetch = false;
+			return;
+		}
 		if (albumTimer) clearTimeout(albumTimer);
 		albumTimer = setTimeout(() => void loadAlbums(true), 250);
 		return () => {
