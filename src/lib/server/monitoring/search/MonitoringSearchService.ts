@@ -39,6 +39,7 @@ import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { SearchCriteria, EnhancedReleaseResult } from '#lib/server/indexers/types/index.js';
 import { scoreRelease, isUpgrade } from '#lib/server/scoring/scorer.js';
+import { buildExistingAttrs } from '#lib/server/scoring/utils.js';
 import type { ScoringProfile } from '#lib/server/scoring/types.js';
 import { qualityFilter } from '#lib/server/quality/index.js';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
@@ -75,6 +76,7 @@ import {
 	MovieReadOnlyFolderSpecification,
 	EpisodeReadOnlyFolderSpecification,
 	describeRejectionReason,
+	RejectionReason,
 	DEFAULT_COOLDOWN_HOURS,
 	type MovieContext,
 	type EpisodeContext,
@@ -2393,6 +2395,9 @@ export class MonitoringSearchService {
 				// Get comparison details for dry-run
 				if (dryRun && profile) {
 					const comparison = isUpgrade(existingFileName, release.title, profile, {
+						existingAttrs: context.existingFile
+							? buildExistingAttrs(context.existingFile)
+							: undefined,
 						minimumImprovement: movie.scoringProfile?.minScoreIncrement || 0,
 						allowSidegrade: false,
 						candidateSizeBytes: release.size
@@ -2427,6 +2432,10 @@ export class MonitoringSearchService {
 						};
 						if (comparison.isUpgrade) {
 							wouldGrabReason = 'Upgrade accepted';
+						} else if (comparison.existingUnidentified) {
+							wouldGrabReason =
+								describeRejectionReason(RejectionReason.EXISTING_FILE_UNIDENTIFIED) ??
+								wouldGrabReason;
 						} else if (comparison.improvement <= 0) {
 							wouldGrabReason = `Score not better (improvement: ${comparison.improvement})`;
 						} else {
@@ -2750,6 +2759,9 @@ export class MonitoringSearchService {
 				// Get comparison details for dry-run
 				if (dryRun && profile) {
 					const comparison = isUpgrade(existingFileName, release.title, profile, {
+						existingAttrs: context.existingFile
+							? buildExistingAttrs(context.existingFile)
+							: undefined,
 						minimumImprovement: seriesData.scoringProfile?.minScoreIncrement || 0,
 						allowSidegrade: false,
 						candidateSizeBytes: release.size
@@ -2784,6 +2796,10 @@ export class MonitoringSearchService {
 						};
 						if (comparison.isUpgrade) {
 							wouldGrabReason = 'Upgrade accepted';
+						} else if (comparison.existingUnidentified) {
+							wouldGrabReason =
+								describeRejectionReason(RejectionReason.EXISTING_FILE_UNIDENTIFIED) ??
+								wouldGrabReason;
 						} else if (comparison.improvement <= 0) {
 							wouldGrabReason = `Score not better (improvement: ${comparison.improvement})`;
 						} else {

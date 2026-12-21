@@ -207,11 +207,15 @@ describe('Monitoring Decisions - Real-World Scenarios', () => {
 	});
 
 	describe('Scenario: Upgrade Decision', () => {
+		// Built-in profiles ship with upgrades off; these scenarios test the
+		// upgrade comparison itself, so they opt in explicitly.
+		const UPGRADING_QUALITY_PROFILE: ScoringProfile = { ...QUALITY_PROFILE, upgradesAllowed: true };
+
 		it('should grab 2160p Remux as upgrade over 1080p WebDL', () => {
 			const decision = simulateMovieGrabDecision(
 				'Movie.2024.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-GROUP',
 				45 * 1024 * 1024 * 1024, // 45GB
-				QUALITY_PROFILE,
+				UPGRADING_QUALITY_PROFILE,
 				'Movie.2024.1080p.WEB-DL.DDP5.1.H.264-GROUP',
 				4 * 1024 * 1024 * 1024 // 4GB
 			);
@@ -225,7 +229,7 @@ describe('Monitoring Decisions - Real-World Scenarios', () => {
 			const decision = simulateMovieGrabDecision(
 				'Movie.2024.1080p.WEB-DL.DDP5.1.H.264-GROUP',
 				4 * 1024 * 1024 * 1024, // 4GB
-				QUALITY_PROFILE,
+				UPGRADING_QUALITY_PROFILE,
 				'Movie.2024.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-GROUP',
 				45 * 1024 * 1024 * 1024 // 45GB
 			);
@@ -236,7 +240,7 @@ describe('Monitoring Decisions - Real-World Scenarios', () => {
 
 		it('should NOT upgrade when already at cutoff', () => {
 			const lowCutoffProfile: ScoringProfile = {
-				...QUALITY_PROFILE,
+				...UPGRADING_QUALITY_PROFILE,
 				id: 'low-cutoff',
 				name: 'Low Cutoff',
 				upgradeUntilScore: 500 // Stop at 500
@@ -258,7 +262,7 @@ describe('Monitoring Decisions - Real-World Scenarios', () => {
 
 		it('should reject upgrade with insufficient improvement', () => {
 			const highIncrementProfile: ScoringProfile = {
-				...QUALITY_PROFILE,
+				...UPGRADING_QUALITY_PROFILE,
 				id: 'high-increment',
 				name: 'High Increment',
 				minScoreIncrement: 10000 // Require huge improvement

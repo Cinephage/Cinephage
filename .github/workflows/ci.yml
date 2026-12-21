@@ -115,7 +115,13 @@ jobs:
       - name: Run tests with coverage
         # The blob report carries this shard's results and coverage; the
         # test-report job merges the shards and checks the coverage thresholds.
-        run: npx vitest run --coverage --shard=${{ matrix.shard }}/3 --reporter=blob
+        # One shard only covers part of the code, so its own threshold check
+        # is turned off here: the thresholds in vite.config.ts are for the
+        # merged report.
+        run: >-
+          npx vitest run --coverage --shard=${{ matrix.shard }}/3 --reporter=blob
+          --coverage.thresholds.statements=0 --coverage.thresholds.branches=0
+          --coverage.thresholds.functions=0 --coverage.thresholds.lines=0
 
       - name: Upload blob report
         if: ${{ !cancelled() }}

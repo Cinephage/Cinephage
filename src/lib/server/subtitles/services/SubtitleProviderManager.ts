@@ -10,6 +10,11 @@ import { subtitleProviders } from '#lib/server/db/schema.js';
 import { eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { createChildLogger } from '#lib/logging/index.js';
+import { publishHealthIssue } from '#lib/server/notifications/core/app-events.js';
+import {
+	TransitionLatch,
+	failureStreakSignal
+} from '#lib/server/notifications/core/transitions.js';
 import {
 	decryptCredential,
 	encryptCredential,
@@ -92,6 +97,23 @@ const HARD_THROTTLE_ERROR_NAMES = new Set([
 	'ConfigurationError',
 	'IPAddressBlocked'
 ]);
+
+/**
+ * Quota errors are the provider working as designed (a daily cap), not a fault
+ * to alert on: they neither raise nor clear a health issue.
+ */
+const QUOTA_ERROR_NAMES = new Set(['DownloadLimitExceeded', 'SearchLimitReached']);
+
+/**
+ * Edge-detects failure streaks so `health_issue` fires once per streak, not on
+ * every failed request. Keyed by provider id.
+ */
+const subtitleProviderHealthLatch = new TransitionLatch();
+
+/** Test hook: forget every provider's alert state. */
+export function resetSubtitleProviderHealthLatch(): void {
+	subtitleProviderHealthLatch.clear();
+}
 
 /** Number of transient errors within the window before throttling */
 const TRANSIENT_THROTTLE_COUNT = 5;
@@ -279,6 +301,7 @@ export class SubtitleProviderManager {
 	 */
 	async deleteProvider(id: string): Promise<void> {
 		await db.delete(subtitleProviders).where(eq(subtitleProviders.id, id));
+		subtitleProviderHealthLatch.forget(id);
 		this.providerInstances.delete(id);
 		this.dropRateLimiter(id);
 		logger.info({ id }, 'Deleted subtitle provider');
@@ -568,6 +591,21 @@ export class SubtitleProviderManager {
 			}
 		}
 
+		const signal = QUOTA_ERROR_NAMES.has(errorType) ? 'neutral' : failureStreakSignal(failures);
+		if (
+			subtitleProviderHealthLatch.observe(
+				id,
+				signal,
+				failureStreakSignal(config.consecutiveFailures)
+			)
+		) {
+			publishHealthIssue({
+				source: 'subtitle_provider',
+				name: config.name,
+				message: `${errorType}: ${errorMessage}`
+			});
+		}
+
 		await db
 			.update(subtitleProviders)
 			.set({
@@ -626,6 +664,7 @@ export class SubtitleProviderManager {
 
 		// Clear transient error sliding window on success
 		this.clearTransientErrors(id);
+		subtitleProviderHealthLatch.observe(id, 'recovered');
 
 		await db
 			.update(subtitleProviders)

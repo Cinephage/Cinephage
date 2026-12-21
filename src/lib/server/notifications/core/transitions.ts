@@ -116,3 +116,33 @@ export function lowDiskSignal(
 	if (freeBytes >= thresholdBytes * (1 + LOW_DISK_HYSTERESIS_RATIO)) return 'recovered';
 	return 'neutral';
 }
+
+/**
+ * Pass/fail check result → signal, for integrations whose background check
+ * only records the last outcome (media server tests, EPG syncs). A failure is
+ * unhealthy, a success re-arms, and "never checked" says nothing.
+ */
+export function checkResultSignal(success: boolean | null | undefined): TransitionSignal {
+	if (success === true) return 'recovered';
+	if (success === false) return 'unhealthy';
+	return 'neutral';
+}
+
+/** Consecutive failures needed before a failure streak counts as an issue. */
+export const FAILURE_STREAK_THRESHOLD = 3;
+
+/**
+ * Consecutive failure count → signal, for integrations that fail one request at
+ * a time (subtitle providers). One or two misses are routine; a streak of
+ * {@link FAILURE_STREAK_THRESHOLD} is unhealthy, and only a clean success
+ * (count back to zero) re-arms.
+ */
+export function failureStreakSignal(
+	consecutiveFailures: number | null | undefined,
+	threshold = FAILURE_STREAK_THRESHOLD
+): TransitionSignal {
+	const failures = consecutiveFailures ?? 0;
+	if (failures >= threshold) return 'unhealthy';
+	if (failures <= 0) return 'recovered';
+	return 'neutral';
+}

@@ -18,6 +18,8 @@ import {
 	type NewEpgProgramRecord
 } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { publishHealthIssue } from '#lib/server/notifications/core/app-events.js';
+import { TransitionLatch, checkResultSignal } from '#lib/server/notifications/core/transitions.js';
 import { normalizeLanguageTag } from '#lib/server/languages/normalize.js';
 import { getProvider } from '../providers';
 import { liveTvEvents } from '../LiveTvEvents';
@@ -45,6 +47,42 @@ const DEFAULT_RETENTION_HOURS = 48;
 const DEFAULT_LOOKAHEAD_HOURS = 72;
 const DEFAULT_LOOKBACK_HOURS = DEFAULT_RETENTION_HOURS;
 export const EPG_SYNC_CANCELLED_MESSAGE = 'Sync cancelled by user';
+
+/**
+ * Edge detector for the `health_issue` notification, keyed by account id. The
+ * scheduled EPG sync is the one background check a Live TV account gets, so a
+ * failing sync is what raises the issue and a successful one re-arms it.
+ */
+const liveTvAccountHealthLatch = new TransitionLatch();
+
+/** Test hook: forget every account's alert state. */
+export function resetLiveTvAccountHealthLatch(): void {
+	liveTvAccountHealthLatch.clear();
+}
+
+/**
+ * Feeds one EPG sync outcome to the latch, seeded from the outcome stored
+ * before it (no sync yet → nothing to seed), and notifies on a new failure.
+ */
+export function trackLiveTvAccountEpgHealth(
+	account: {
+		id: string;
+		name: string;
+		lastEpgSyncAt?: string | null;
+		lastEpgSyncError?: string | null;
+	},
+	success: boolean,
+	error?: string | null
+): void {
+	const previous = account.lastEpgSyncAt ? checkResultSignal(!account.lastEpgSyncError) : 'neutral';
+	if (liveTvAccountHealthLatch.observe(account.id, checkResultSignal(success), previous)) {
+		publishHealthIssue({
+			source: 'livetv_account',
+			name: account.name,
+			message: error ? `EPG sync failed: ${error}` : 'EPG sync failed'
+		});
+	}
+}
 
 interface EpgSyncAccountOptions {
 	shouldCancel?: () => boolean;
@@ -311,6 +349,7 @@ export class EpgService {
 				);
 
 				// Update account status based on what is currently cached.
+				trackLiveTvAccountEpgHealth(account, true);
 				await this.updateAccountEpgStatus(accountId, {
 					success: true,
 					programCount: accountStats.programCount,
@@ -369,6 +408,7 @@ export class EpgService {
 			);
 
 			// Update account status - successful sync with EPG data
+			trackLiveTvAccountEpgHealth(account, true);
 			await this.updateAccountEpgStatus(accountId, {
 				success: true,
 				programCount: accountStats.programCount,
@@ -399,6 +439,7 @@ export class EpgService {
 
 			// Keep account status intact for user-initiated cancellations.
 			if (!cancelled) {
+				trackLiveTvAccountEpgHealth(account, false, message);
 				await this.updateAccountEpgStatus(accountId, {
 					success: false,
 					error: message
