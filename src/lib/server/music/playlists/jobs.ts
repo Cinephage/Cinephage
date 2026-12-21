@@ -877,3 +877,17 @@ export function cancelPlaylistJob(id: string): PlaylistJob | null {
 	}
 	return job;
 }
+
+/**
+ * Drop a job from the recent list. Only a finished one: a running job has to
+ * be cancelled first, or deleting it here would orphan whatever request it is
+ * mid-flight on - cancelPlaylistJob already checks between requests to end it
+ * cleanly.
+ */
+export function deletePlaylistJob(id: string): boolean {
+	const job = getPlaylistJob(id);
+	if (!job || !isFinished(job)) return false;
+	jobs.delete(id);
+	db.delete(musicImportJobs).where(eq(musicImportJobs.id, id)).run();
+	return true;
+}
