@@ -5,6 +5,7 @@ import { parseBody } from '#lib/server/api/validate.js';
 import { musicArtistService } from '#lib/server/music/MusicArtistService.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
+import { invalidatePageCache } from '#lib/server/music/pageCache.js';
 
 const patchArtistSchema = z
 	.object({
@@ -72,5 +73,6 @@ export const DELETE: RequestHandler = async (event) => {
 	const removed = musicArtistService.deleteArtist(event.params.id);
 	if (!removed) return Response.json({ error: 'Artist not found' }, { status: 404 });
 
+	invalidatePageCache();
 	return Response.json({ success: true });
 };

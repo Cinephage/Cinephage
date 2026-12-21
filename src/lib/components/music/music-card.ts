@@ -66,6 +66,23 @@ export interface AlbumHeroAlbum {
 	path?: string | null;
 	releaseMbid?: string | null;
 	mbid?: string | null;
+	/** MusicBrainz release-group genres, cached with the metadata. */
+	genres?: string[] | null;
+	/** Set when the album also has a Deezer edition, for a second source link. */
+	deezerAlbumId?: string | null;
+	/** MusicBrainz first-release date (YYYY-MM-DD, or a partial prefix of it). */
+	firstReleaseDate?: string | null;
+	/** Deezer's fan count; undefined/null on a MusicBrainz or library page. */
+	fans?: number | null;
+	/** The album artist's Deezer "related artists"; empty on a MusicBrainz or library page. */
+	similarArtists?: AlbumHeroSimilarArtist[];
+}
+
+/** One circular-avatar row entry in {@link AlbumHeroAlbum.similarArtists}. */
+export interface AlbumHeroSimilarArtist {
+	deezerId: number;
+	name: string;
+	imageUrl: string | null;
 }
 
 /** One track row, as every tracklist surface renders it. */
@@ -83,6 +100,10 @@ export interface TrackListTrack {
 	streamUnavailable?: boolean;
 	/** False when the album came along for other songs (a playlist import). */
 	monitored?: boolean | null;
+	/** Deezer's 30s preview clip; null/undefined on a MusicBrainz-sourced track. */
+	previewUrl?: string | null;
+	/** Deezer's own explicit-lyrics flag; null/undefined on a MusicBrainz-sourced track. */
+	explicit?: boolean | null;
 }
 
 /**

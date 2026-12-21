@@ -10,6 +10,7 @@ function fakeApi(album: DeezerAlbum | null, tracks: DeezerTrack[]): DeezerApi {
 		artist: async () => null,
 		artistAlbums: async () => [],
 		artistTop: async () => [],
+		artistRelated: async () => [],
 		chart: async () => ({}),
 		chartAlbums: async () => ({ rows: [], total: 0 }),
 		genres: async () => []

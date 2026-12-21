@@ -6,6 +6,8 @@
 		CircleDashed,
 		Clock,
 		LoaderCircle,
+		Pause,
+		Play,
 		Radio,
 		Search,
 		Zap
@@ -57,6 +59,22 @@
 		const secs = seconds % 60;
 		return `${mins}:${String(secs).padStart(2, '0')}`;
 	}
+
+	// One shared clip, not one <audio> per row: only ever one preview plays at a time.
+	let audioEl: HTMLAudioElement | undefined = $state();
+	let previewingId = $state<string | null>(null);
+
+	function togglePreview(track: TrackListTrack) {
+		if (!track.previewUrl || !audioEl) return;
+		if (previewingId === track.id) {
+			audioEl.pause();
+			previewingId = null;
+			return;
+		}
+		audioEl.src = track.previewUrl;
+		void audioEl.play();
+		previewingId = track.id;
+	}
 </script>
 
 <div class="overflow-hidden rounded-xl border border-base-content/10 bg-base-100">
@@ -101,9 +119,9 @@
 		<table class="table table-sm">
 			<thead>
 				<tr class="border-none bg-base-200/30 text-[11px] text-base-content/45">
-					<th class="w-12 text-right font-medium">#</th>
+					<th class="w-10 text-right font-medium">#</th>
 					<th class="font-medium">{m.common_title()}</th>
-					<th class="w-20 text-right font-medium">{m.music_durationLabel()}</th>
+					<th class="w-16 text-right font-medium">{m.music_durationLabel()}</th>
 					{#if onAutoSearch || onOpenSearch}
 						<th class="w-10"></th>
 					{/if}
@@ -117,14 +135,44 @@
 						class:opacity-45={track.monitored === false}
 						title={track.monitored === false ? m.music_trackNotMonitored() : undefined}
 					>
-						<td class="w-12 text-right font-mono text-xs text-base-content/40">
+						<td class="w-10 py-1.5 text-right font-mono text-xs text-base-content/40 tabular-nums">
 							{track.trackNumber ?? '–'}
 						</td>
-						<td class="min-w-0 py-2">
-							<p class="truncate font-medium">{track.title}</p>
-							{#if track.artistCredit && track.artistCredit !== artistName}
-								<p class="truncate text-xs text-base-content/50">{track.artistCredit}</p>
-							{/if}
+						<td class="min-w-0 py-1.5">
+							<div class="flex items-center gap-2">
+								{#if track.previewUrl}
+									<button
+										type="button"
+										class="btn btn-circle shrink-0 btn-ghost btn-xs"
+										onclick={() => togglePreview(track)}
+										aria-label={previewingId === track.id
+											? m.music_pausePreview()
+											: m.music_playPreview()}
+									>
+										{#if previewingId === track.id}
+											<Pause class="h-3.5 w-3.5" />
+										{:else}
+											<Play class="h-3.5 w-3.5" />
+										{/if}
+									</button>
+								{/if}
+								<div class="min-w-0">
+									<p class="truncate font-medium">
+										{track.title}
+										{#if track.explicit}
+											<span
+												class="ml-1 badge badge-ghost align-middle badge-xs"
+												title={m.music_explicit()}
+											>
+												{m.music_explicit()}
+											</span>
+										{/if}
+									</p>
+									{#if track.artistCredit && track.artistCredit !== artistName}
+										<p class="truncate text-xs text-base-content/50">{track.artistCredit}</p>
+									{/if}
+								</div>
+							</div>
 							{#if showFileState}
 								{@const availability = trackAvailability(track)}
 								<span
@@ -149,7 +197,7 @@
 								</span>
 							{/if}
 						</td>
-						<td class="w-20 text-right font-mono text-xs text-base-content/50 tabular-nums">
+						<td class="w-16 py-1.5 text-right font-mono text-xs text-base-content/50 tabular-nums">
 							{clock(track.duration)}
 						</td>
 						{#if onAutoSearch || onOpenSearch}
@@ -203,3 +251,5 @@
 		</table>
 	{/each}
 </div>
+
+<audio bind:this={audioEl} onended={() => (previewingId = null)} class="hidden"></audio>

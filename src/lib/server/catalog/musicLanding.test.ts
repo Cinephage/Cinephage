@@ -24,6 +24,7 @@ function fakeApi(albums: DeezerAlbum[]): DeezerApi {
 		artist: async () => null,
 		artistAlbums: async () => [],
 		artistTop: async () => [],
+		artistRelated: async () => [],
 		chart: async () => chart,
 		chartAlbums: async () => ({ rows: [], total: 0 }),
 		genres: async () => [

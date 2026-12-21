@@ -4,6 +4,7 @@ import { requireAdmin, requireAuth } from '#lib/server/auth/authorization.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { isAppError } from '#lib/errors/index.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
+import { invalidatePageCache } from '#lib/server/music/pageCache.js';
 
 const patchAlbumSchema = z
 	.object({
@@ -78,5 +79,6 @@ export const DELETE: RequestHandler = async (event) => {
 	const removed = musicAlbumService.deleteAlbum(event.params.id);
 	if (!removed) return Response.json({ error: 'Album not found' }, { status: 404 });
 
+	invalidatePageCache();
 	return Response.json({ success: true });
 };

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
-	import { Check, Plus } from '@lucide/svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as m from '#lib/paraglide/messages.js';
 	import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
@@ -18,6 +17,8 @@
 		discNumber: number;
 		trackNumber: number | null;
 		duration?: number | null;
+		previewUrl?: string | null;
+		explicit?: boolean | null;
 	};
 
 	type Release = {
@@ -47,11 +48,15 @@
 				firstReleaseDate?: string | null;
 				year?: number | null;
 				artist: { mbid: string | null; deezerId: number | null; name: string };
+				genres: string[];
 			};
 			release: Release;
 			libraryAlbumId: string | null;
 			libraryAlbumHasFile: boolean | null;
 			featured: string[];
+			featuredRoles: Record<string, string>;
+			fans: number | null;
+			similarArtists: { deezerId: number; name: string; imageUrl: string | null }[];
 			/** Deezer cover; null on a MusicBrainz page, which uses the archive. */
 			artworkUrl: string | null;
 			isAdmin: boolean;
@@ -80,7 +85,12 @@
 		duration: release?.duration ?? null,
 		// Null on a catalog page: no library row means no file state to report.
 		hasFile: data.libraryAlbumHasFile,
-		mbid: group.mbid
+		mbid: group.mbid,
+		genres: group.genres,
+		deezerAlbumId: typeof group.deezerId === 'number' ? String(group.deezerId) : null,
+		firstReleaseDate: group.firstReleaseDate ?? null,
+		fans: data.fans,
+		similarArtists: data.similarArtists
 	});
 
 	/** The provider that answered this page owns the art and the artist link. */
@@ -103,7 +113,9 @@
 			discNumber: track.discNumber,
 			trackNumber: track.trackNumber,
 			duration: track.duration ?? null,
-			hasFile: null
+			hasFile: null,
+			previewUrl: track.previewUrl ?? null,
+			explicit: track.explicit ?? null
 		}))
 	);
 
@@ -182,28 +194,10 @@
 		onBack={goBack}
 		readOnly
 		featured={data.featured}
-		extraActions={data.libraryAlbumId
-			? [
-					{
-						key: 'in-library',
-						icon: Check,
-						label: m.music_inLibrary(),
-						href: `/library/music/${data.libraryAlbumId}`,
-						tone: 'success'
-					}
-				]
-			: data.isAdmin
-				? [
-						{
-							key: 'add',
-							icon: Plus,
-							label: m.music_addAlbum(),
-							emphasis: 'primary',
-							busy,
-							onSelect: openAdd
-						}
-					]
-				: []}
+		featuredRoles={data.featuredRoles}
+		libraryHref={data.libraryAlbumId ? `/library/music/${data.libraryAlbumId}` : null}
+		onAddToLibrary={!data.libraryAlbumId && data.isAdmin ? openAdd : null}
+		addToLibraryBusy={busy}
 	/>
 
 	{#if !data.libraryAlbumId && !data.isAdmin && group.mbid}

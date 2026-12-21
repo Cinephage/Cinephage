@@ -6,6 +6,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { MusicBrainzError } from '#lib/server/music/musicbrainz.js';
 import { CatalogAlbumError } from '#lib/server/music/deezerCatalogAlbum.js';
+import { invalidatePageCache } from '#lib/server/music/pageCache.js';
 import {
 	addOneMusicAlbum,
 	resolveMusicLibraryTarget,
@@ -106,6 +107,8 @@ export const POST: RequestHandler = async (event) => {
 			errors.push({ ref, error: message });
 		}
 	}
+
+	if (added > 0) invalidatePageCache();
 
 	return Response.json({ success: true, added, skipped, errors });
 };

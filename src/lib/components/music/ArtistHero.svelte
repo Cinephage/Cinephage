@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import {
+		Check,
 		EighthNotes,
 		ExternalLink,
 		Eye,
@@ -15,9 +16,17 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
 	import { imageError } from '#lib/actions/image-error.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import DetailActionBar from '#lib/components/library/DetailActionBar.svelte';
 	import DetailMobileBar from '#lib/components/library/DetailMobileBar.svelte';
 	import type { DetailAction } from '#lib/components/library/detail-actions.js';
+	/** One circular-avatar row entry in {@link Props.similarArtists}. */
+	interface ArtistHeroSimilarArtist {
+		deezerId: number;
+		name: string;
+		imageUrl: string | null;
+	}
+
 	/** The artist row plus the counters the page already has; no card view-model. */
 	interface ArtistHeroArtist {
 		name: string;
@@ -30,6 +39,8 @@
 		disambiguation?: string | null;
 		added?: string | null;
 		monitored?: boolean | null;
+		/** Deezer's fan count; null/undefined on a MusicBrainz-sourced page. */
+		fans?: number | null;
 	}
 
 	type Props = {
@@ -62,6 +73,12 @@
 		onChangeMatch?: (() => void) | null;
 		/** Page-level controls that ride in the same bars (Discover's add button). */
 		extraActions?: DetailAction[];
+		/** Set on a catalog page whose artist is already in the library. */
+		libraryHref?: string | null;
+		/** Set on a catalog page whose artist is not yet in the library. */
+		onAddToLibrary?: (() => void) | null;
+		addToLibraryBusy?: boolean;
+		similarArtists?: ArtistHeroSimilarArtist[];
 	};
 
 	let {
@@ -89,23 +106,31 @@
 		onRefresh = null,
 		refreshing = false,
 		onChangeMatch = null,
-		extraActions = []
+		extraActions = [],
+		libraryHref = null,
+		onAddToLibrary = null,
+		addToLibraryBusy = false,
+		similarArtists = []
 	}: Props = $props();
 
 	let artFailed = $state(false);
 	const artUrl = $derived(backdropUrl && !artFailed ? backdropUrl : null);
+	const genres = $derived((artist.genres ?? []).filter(Boolean));
+	const searchQuery = $derived(encodeURIComponent(artist.name));
+	const spotifySearchUrl = $derived(`https://open.spotify.com/search/${searchQuery}`);
+	const ytMusicSearchUrl = $derived(`https://music.youtube.com/search?q=${searchQuery}`);
+
 	const stats = $derived(
 		[
 			// The MusicBrainz entity type (Person / Group) reads as a fact about
 			// the artist, not a field to confuse with genre.
 			artist.artistType,
+			genres.length > 0 ? genres.slice(0, 3).join(', ') : null,
 			m.music_albumsCount({ count: albumCount }),
 			// A catalog page has no songs of its own; only a library artist does.
 			artist.added ? m.music_songsCount({ count: songCount }) : null
 		].filter(Boolean) as string[]
 	);
-
-	const genres = $derived((artist.genres ?? []).filter(Boolean));
 
 	/** The page's controls, described once and rendered by the shared bars. */
 	const actions = $derived<DetailAction[]>([
@@ -164,9 +189,6 @@
 
 	const menu = $derived<DetailAction[]>([
 		...(onEdit ? [{ key: 'edit', icon: Pencil, label: m.action_edit(), onSelect: onEdit }] : []),
-		...(sourceUrl
-			? [{ key: 'musicbrainz', icon: ExternalLink, label: 'MusicBrainz', href: sourceUrl }]
-			: []),
 		...(onRefresh
 			? [
 					{
@@ -213,15 +235,15 @@
 					src={withBase(artUrl)}
 					alt=""
 					aria-hidden="true"
-					class="h-full w-full object-cover opacity-40"
+					class="h-full w-full scale-110 object-cover opacity-55 blur-sm"
 					use:imageError={() => (artFailed = true)}
 				/>
 			{/if}
 			<div
-				class="absolute inset-0 bg-linear-to-t from-base-200 via-base-200/60 to-transparent"
+				class="absolute inset-0 bg-linear-to-t from-base-200 via-base-200/50 to-transparent"
 			></div>
 			<div
-				class="absolute inset-0 bg-linear-to-r from-base-200 via-base-200/60 to-transparent"
+				class="absolute inset-0 bg-linear-to-r from-base-200 via-base-200/40 to-transparent"
 			></div>
 		</div>
 
@@ -249,9 +271,6 @@
 				<div class="flex min-w-0 flex-1 flex-col gap-4">
 					<div class="min-w-0">
 						<h1 class="text-2xl font-bold md:text-3xl">{artist.name}</h1>
-						{#if artist.disambiguation}
-							<p class="mt-1 text-sm text-base-content/50">{artist.disambiguation}</p>
-						{/if}
 						<div
 							class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70"
 						>
@@ -294,6 +313,39 @@
 						</div>
 					{/if}
 
+					{#if similarArtists.length > 0}
+						<div>
+							<div class="mb-2 text-sm text-base-content/60">{m.music_similarArtists()}</div>
+							<div class="flex gap-3 overflow-x-auto pb-1">
+								{#each similarArtists.slice(0, 5) as similar (similar.deezerId)}
+									<a
+										href={resolvePath(`/discover/music/artist/deezer-artist-${similar.deezerId}`)}
+										class="flex w-16 shrink-0 flex-col items-center gap-1.5"
+									>
+										<div class="h-14 w-14 overflow-hidden rounded-full bg-base-300">
+											{#if similar.imageUrl}
+												<img
+													src={similar.imageUrl}
+													alt={similar.name}
+													class="h-full w-full object-cover"
+												/>
+											{:else}
+												<div
+													class="flex h-full w-full items-center justify-center text-lg text-base-content/40"
+												>
+													{similar.name.charAt(0)}
+												</div>
+											{/if}
+										</div>
+										<div class="line-clamp-2 text-center text-xs leading-tight font-medium">
+											{similar.name}
+										</div>
+									</a>
+								{/each}
+							</div>
+						</div>
+					{/if}
+
 					<div
 						class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
 					>
@@ -316,6 +368,21 @@
 									</span>
 								{/if}
 							{/if}
+							{#if libraryHref}
+								<a href={resolvePath(libraryHref)} class="btn gap-1 btn-outline btn-primary btn-sm">
+									<Check class="h-4 w-4" />
+									{m.hero_viewInLibrary()}
+								</a>
+							{:else if onAddToLibrary}
+								<button
+									class="btn gap-1 btn-primary btn-sm"
+									disabled={addToLibraryBusy}
+									onclick={onAddToLibrary}
+								>
+									<Plus class="h-4 w-4" />
+									{m.music_addArtist()}
+								</button>
+							{/if}
 						</div>
 						<div
 							class="flex w-full items-center gap-1 overflow-x-auto border-t border-base-content/10 pt-2 pb-0.5 sm:w-auto sm:shrink-0 sm:overflow-x-visible sm:border-0 sm:pt-0 sm:pb-0"
@@ -330,6 +397,22 @@
 									{sourceLabel}<ExternalLink size={12} />
 								</a>
 							{/if}
+							<a
+								href={spotifySearchUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="btn shrink-0 gap-1 btn-ghost btn-xs"
+							>
+								Spotify<ExternalLink size={12} />
+							</a>
+							<a
+								href={ytMusicSearchUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="btn shrink-0 gap-1 btn-ghost btn-xs"
+							>
+								YouTube Music<ExternalLink size={12} />
+							</a>
 						</div>
 					</div>
 				</div>
@@ -350,13 +433,23 @@
 							<div class="font-medium">{albumCount}</div>
 						</div>
 						<div>
-							<div class="text-xs text-base-content/50">{m.music_inLibrary()}</div>
+							<div class="text-xs text-base-content/50">
+								{readOnly ? m.music_inLibraryLabel() : m.music_inLibrary()}
+							</div>
 							<div class="font-medium">{inLibraryCount}</div>
 						</div>
-						<div>
-							<div class="text-xs text-base-content/50">{m.music_tabSongs()}</div>
-							<div class="font-medium">{songCount}</div>
-						</div>
+						{#if artist.added}
+							<div>
+								<div class="text-xs text-base-content/50">{m.music_tabSongs()}</div>
+								<div class="font-medium">{songCount}</div>
+							</div>
+						{/if}
+						{#if artist.fans}
+							<div>
+								<div class="text-xs text-base-content/50">{m.music_fansLabel()}</div>
+								<div class="font-medium">{artist.fans.toLocaleString()}</div>
+							</div>
+						{/if}
 						{#if genres.length > 0}
 							<div class="col-span-2">
 								<div class="text-xs text-base-content/50">{m.music_genreLabel()}</div>

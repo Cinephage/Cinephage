@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import {
+		Check,
 		EighthNotes,
 		Download,
 		ExternalLink,
 		Eye,
 		EyeOff,
 		FilePenLine,
+		Plus,
 		RefreshCw,
 		Replace,
 		Search,
@@ -17,6 +19,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { imageError } from '#lib/actions/image-error.js';
+	import { formatDisplayDateShort } from '#lib/utils/format.js';
 	import StatusIndicator from '#lib/components/library/StatusIndicator.svelte';
 	import DetailActionBar from '#lib/components/library/DetailActionBar.svelte';
 	import DetailMobileBar from '#lib/components/library/DetailMobileBar.svelte';
@@ -35,6 +38,8 @@
 		onBack?: (event: MouseEvent) => void;
 		/** Collaborators parsed from track credits - the cast row's music form. */
 		featured?: string[];
+		/** Deezer's own credited role per featured name, keyed by that same name. */
+		featuredRoles?: Record<string, string>;
 		/** Hides the monitor toggle and every mutating control. */
 		readOnly?: boolean;
 		onMonitorToggle?: (next: boolean) => void;
@@ -53,6 +58,13 @@
 		onChangeMatch?: (() => void) | null;
 		/** Page-level controls that ride in the same bars (Discover's add button). */
 		extraActions?: DetailAction[];
+		/** Set on a discover page when the album is already in the library - a
+		 *  "View in Library" pill next to status, the same pairing movie/TV use. */
+		libraryHref?: string | null;
+		/** Set on a discover page when the album is not in the library and the
+		 *  viewer can add it - an "Add to Library" button next to status. */
+		onAddToLibrary?: (() => void) | null;
+		addToLibraryBusy?: boolean;
 	};
 
 	let {
@@ -62,7 +74,6 @@
 		backHref = null,
 		backLabel = m.nav_music(),
 		onBack,
-		featured = [],
 		readOnly = false,
 		onMonitorToggle,
 		monitorBusy = false,
@@ -77,7 +88,10 @@
 		onRename = null,
 		refreshing = false,
 		onChangeMatch = null,
-		extraActions = []
+		extraActions = [],
+		libraryHref = null,
+		onAddToLibrary = null,
+		addToLibraryBusy = false
 	}: Props = $props();
 
 	const runtime = $derived(formatRuntime(album.duration));
@@ -93,12 +107,22 @@
 			album.mediaCount && album.mediaCount > 1
 				? m.music_discsShort({ count: album.mediaCount })
 				: null,
-			album.primaryType
+			album.primaryType,
+			album.genres?.length ? album.genres.slice(0, 3).join(', ') : null
 		].filter(Boolean) as string[]
 	);
 	const sourceUrl = $derived(
 		album.mbid ? `https://musicbrainz.org/release-group/${album.mbid}` : null
 	);
+	const deezerUrl = $derived(
+		album.deezerAlbumId ? `https://www.deezer.com/album/${album.deezerAlbumId}` : null
+	);
+	// Neither service is integrated (no stored Spotify/YouTube Music ids), so
+	// these open a search instead of the exact album - the closest honest link
+	// without inventing data we don't have.
+	const searchQuery = $derived(encodeURIComponent(`${album.artistName} ${album.title}`));
+	const spotifySearchUrl = $derived(`https://open.spotify.com/search/${searchQuery}`);
+	const ytMusicSearchUrl = $derived(`https://music.youtube.com/search?q=${searchQuery}`);
 
 	/** The page's controls, described once and rendered by the shared bars. */
 	const actions = $derived<DetailAction[]>([
@@ -158,9 +182,6 @@
 	]);
 
 	const menu = $derived<DetailAction[]>([
-		...(sourceUrl
-			? [{ key: 'musicbrainz', icon: ExternalLink, label: 'MusicBrainz', href: sourceUrl }]
-			: []),
 		...(onRefresh
 			? [
 					{
@@ -219,15 +240,15 @@
 					src={withBase(artUrl)}
 					alt=""
 					aria-hidden="true"
-					class="h-full w-full object-cover opacity-40"
+					class="h-full w-full scale-110 object-cover opacity-55 blur-sm"
 					use:imageError={() => (coverFailed = true)}
 				/>
 			{/if}
 			<div
-				class="absolute inset-0 bg-linear-to-t from-base-200 via-base-200/60 to-transparent"
+				class="absolute inset-0 bg-linear-to-t from-base-200 via-base-200/50 to-transparent"
 			></div>
 			<div
-				class="absolute inset-0 bg-linear-to-r from-base-200 via-base-200/60 to-transparent"
+				class="absolute inset-0 bg-linear-to-r from-base-200 via-base-200/40 to-transparent"
 			></div>
 		</div>
 
@@ -287,38 +308,50 @@
 						</div>
 					</div>
 
-					{#if artistHref}
-						<a
-							class="w-fit text-lg font-medium text-base-content/75 underline-offset-4 transition-colors hover:text-primary hover:underline"
-							href={resolvePath(artistHref)}
-						>
-							{album.artistName}
-						</a>
-					{:else}
-						<p class="text-lg font-medium text-base-content/75">{album.artistName}</p>
-					{/if}
+					<div class="flex flex-wrap items-baseline gap-x-2">
+						<span class="text-xs font-medium tracking-wide text-base-content/45 uppercase">
+							{m.music_tabArtist()}
+						</span>
+						{#if artistHref}
+							<a
+								class="w-fit text-lg font-medium text-base-content/75 underline-offset-4 transition-colors hover:text-primary hover:underline"
+								href={resolvePath(artistHref)}
+							>
+								{album.artistName}
+							</a>
+						{:else}
+							<p class="text-lg font-medium text-base-content/75">{album.artistName}</p>
+						{/if}
+					</div>
 
-					{#if album.labelName || album.country}
-						<p class="text-sm text-base-content/50">
-							{[album.labelName, album.country].filter(Boolean).join(' · ')}
-						</p>
-					{/if}
-
-					{#if featured.length > 0}
+					{#if (album.similarArtists?.length ?? 0) > 0}
 						<div>
-							<div class="mb-2 text-sm text-base-content/60">{m.music_featuredArtists()}</div>
+							<div class="mb-2 text-sm text-base-content/60">{m.music_similarArtists()}</div>
 							<div class="flex gap-3 overflow-x-auto pb-1">
-								{#each featured as name (name)}
-									<div class="flex w-16 shrink-0 flex-col items-center gap-1.5">
-										<div
-											class="flex h-14 w-14 items-center justify-center rounded-full bg-base-300 text-lg text-base-content/40"
-										>
-											{name.charAt(0)}
+								{#each (album.similarArtists ?? []).slice(0, 5) as similar (similar.deezerId)}
+									<a
+										href={resolvePath(`/discover/music/artist/deezer-artist-${similar.deezerId}`)}
+										class="flex w-16 shrink-0 flex-col items-center gap-1.5"
+									>
+										<div class="h-14 w-14 overflow-hidden rounded-full bg-base-300">
+											{#if similar.imageUrl}
+												<img
+													src={similar.imageUrl}
+													alt={similar.name}
+													class="h-full w-full object-cover"
+												/>
+											{:else}
+												<div
+													class="flex h-full w-full items-center justify-center text-lg text-base-content/40"
+												>
+													{similar.name.charAt(0)}
+												</div>
+											{/if}
 										</div>
 										<div class="line-clamp-2 text-center text-xs leading-tight font-medium">
-											{name}
+											{similar.name}
 										</div>
-									</div>
+									</a>
 								{/each}
 							</div>
 						</div>
@@ -342,6 +375,21 @@
 									{m.music_tracksShort({ count: album.trackCount })}
 								</span>
 							{/if}
+							{#if libraryHref}
+								<a href={resolvePath(libraryHref)} class="btn gap-1 btn-outline btn-primary btn-sm">
+									<Check class="h-4 w-4" />
+									{m.hero_viewInLibrary()}
+								</a>
+							{:else if onAddToLibrary}
+								<button
+									class="btn gap-1 btn-primary btn-sm"
+									disabled={addToLibraryBusy}
+									onclick={onAddToLibrary}
+								>
+									<Plus class="h-4 w-4" />
+									{m.hero_addToLibrary()}
+								</button>
+							{/if}
 						</div>
 						<div
 							class="flex w-full items-center gap-1 overflow-x-auto border-t border-base-content/10 pt-2 pb-0.5 sm:w-auto sm:shrink-0 sm:overflow-x-visible sm:border-0 sm:pt-0 sm:pb-0"
@@ -356,6 +404,32 @@
 									MusicBrainz<ExternalLink size={12} />
 								</a>
 							{/if}
+							{#if deezerUrl}
+								<a
+									href={deezerUrl}
+									target="_blank"
+									rel="noopener noreferrer"
+									class="btn shrink-0 gap-1 btn-ghost btn-xs"
+								>
+									Deezer<ExternalLink size={12} />
+								</a>
+							{/if}
+							<a
+								href={spotifySearchUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="btn shrink-0 gap-1 btn-ghost btn-xs"
+							>
+								Spotify<ExternalLink size={12} />
+							</a>
+							<a
+								href={ytMusicSearchUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="btn shrink-0 gap-1 btn-ghost btn-xs"
+							>
+								YouTube Music<ExternalLink size={12} />
+							</a>
 						</div>
 					</div>
 				</div>
@@ -381,6 +455,18 @@
 							<div>
 								<div class="text-xs text-base-content/50">{m.music_durationLabel()}</div>
 								<div class="font-medium">{runtime}</div>
+							</div>
+						{/if}
+						{#if album.firstReleaseDate}
+							<div>
+								<div class="text-xs text-base-content/50">{m.music_releaseDateLabel()}</div>
+								<div class="font-medium">{formatDisplayDateShort(album.firstReleaseDate)}</div>
+							</div>
+						{/if}
+						{#if album.fans}
+							<div>
+								<div class="text-xs text-base-content/50">{m.music_fansLabel()}</div>
+								<div class="font-medium">{album.fans.toLocaleString()}</div>
 							</div>
 						{/if}
 						{#if album.labelName}

@@ -167,6 +167,10 @@ export interface AlbumMetadataUpdate {
 export interface AlbumDetail extends AlbumSummary {
 	releaseMbid: string | null;
 	mbid: string | null;
+	/** Set when the album also has a Deezer edition, for a second source link. */
+	deezerAlbumId: string | null;
+	/** MusicBrainz first-release date (YYYY-MM-DD, or a partial prefix of it). */
+	firstReleaseDate: string | null;
 	/** Non-null when the album is served by a streaming source, not files. */
 	streamSource: string | null;
 	/** The album's actual audio files, the way a movie page lists its files. */
@@ -1205,6 +1209,7 @@ export class MusicAlbumService {
 				path: albums.path,
 				releaseMbid: albums.releaseMbid,
 				mbid: albums.mbid,
+				firstReleaseDate: albums.releaseDate,
 				primaryType: albums.primaryType,
 				secondaryTypes: albums.secondaryTypes,
 				status: albums.status,
@@ -1262,6 +1267,7 @@ export class MusicAlbumService {
 		const { providerRefs, ...albumRow } = row;
 		return {
 			...albumRow,
+			deezerAlbumId: providerRefs?.deezer ?? null,
 			sizeBytes: fileRows.reduce((sum, file) => sum + (file.sizeBytes ?? 0), 0),
 			hasCover: Boolean(row.coverPath ?? row.releaseMbid ?? providerRefs?.deezer),
 			tracks: trackRows.map(({ streamMissAt, ...track }) => ({

@@ -7,6 +7,7 @@ import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { MusicBrainzError } from '#lib/server/music/musicbrainz.js';
 import { CatalogAlbumError } from '#lib/server/music/deezerCatalogAlbum.js';
+import { invalidatePageCache } from '#lib/server/music/pageCache.js';
 import {
 	addOneMusicAlbum,
 	resolveMusicLibraryTarget,
@@ -145,6 +146,8 @@ export const POST: RequestHandler = async (event) => {
 				qualityProfileId: input.qualityProfileId ?? null
 			}
 		);
+
+		if (result.created) invalidatePageCache();
 
 		return Response.json(
 			{ success: true, created: result.created, albumId: result.albumId, album: result.album },
