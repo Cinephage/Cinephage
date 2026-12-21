@@ -8,17 +8,21 @@
  *
  * The status/cutoff matching is v2-native: it iterates the ordered
  * `subtitles` requirements through the shared requirement matcher and only
- * counts a requirement satisfied when a matching row's file exists on disk.
+ * counts a requirement satisfied when a matching row's file exists on disk, or,
+ * when language_settings.count_embedded_subtitles is on, when the video itself
+ * carries a matching track.
  * There is no legacy (v1) preference adapter anymore - consumers read the v2
  * `audio` / `subtitles` objects directly.
  */
 
 import { db } from '#lib/server/db/index.js';
 import {
+	episodeFiles,
 	episodes,
 	languageProfiles,
 	languageSettings,
 	libraries,
+	movieFiles,
 	movies,
 	series,
 	smartLists,
@@ -67,6 +71,7 @@ import type {
 import { DEFAULT_MINIMUM_SCORE, requirementKey } from '#lib/shared/language-profile.js';
 import { matchesRequirement } from '../requirement-matcher.js';
 import { resolveStoredSubtitlePaths } from '../subtitle-paths.js';
+import { embeddedFlags, type FileWithMediaInfo } from '../embedded/presence.js';
 import { LanguageSettingsService } from './LanguageSettingsService.js';
 import {
 	languageProfileV2CreateSchema,
@@ -626,7 +631,7 @@ export class LanguageProfileService {
 	async getMovieSubtitleStatus(movieId: string): Promise<SubtitleStatus> {
 		const effective = await this.getEffectiveSubtitleRequirements({ movieId });
 		if (!effective) {
-			return { satisfied: true, missing: [], existing: [] };
+			return { satisfied: true, missing: [], embeddedOnly: [], existing: [] };
 		}
 
 		// Get external subtitles
@@ -634,8 +639,15 @@ export class LanguageProfileService {
 			.select()
 			.from(subtitles)
 			.where(eq(subtitles.movieId, movieId));
+		const files = await db
+			.select({ mediaInfo: movieFiles.mediaInfo, isPlaceholder: movieFiles.isPlaceholder })
+			.from(movieFiles)
+			.where(eq(movieFiles.movieId, movieId));
 
-		return this.calculateStatus(effective.requirements, existingSubtitles, cutoffOf(effective));
+		return this.calculateStatus(effective.requirements, existingSubtitles, cutoffOf(effective), {
+			files,
+			counts: await this.countsEmbedded()
+		});
 	}
 
 	/**
@@ -644,7 +656,7 @@ export class LanguageProfileService {
 	async getEpisodeSubtitleStatus(episodeId: string): Promise<SubtitleStatus> {
 		const effective = await this.getEffectiveSubtitleRequirements({ episodeId });
 		if (!effective) {
-			return { satisfied: true, missing: [], existing: [] };
+			return { satisfied: true, missing: [], embeddedOnly: [], existing: [] };
 		}
 
 		// Get external subtitles
@@ -652,8 +664,19 @@ export class LanguageProfileService {
 			.select()
 			.from(subtitles)
 			.where(eq(subtitles.episodeId, episodeId));
+		const [episode] = await db
+			.select({ seriesId: episodes.seriesId, seasonNumber: episodes.seasonNumber })
+			.from(episodes)
+			.where(eq(episodes.id, episodeId))
+			.limit(1);
+		const filesByEpisode = episode
+			? await this.getFilesByEpisode(episode.seriesId, episode.seasonNumber)
+			: new Map<string, FileWithMediaInfo[]>();
 
-		return this.calculateStatus(effective.requirements, existingSubtitles, cutoffOf(effective));
+		return this.calculateStatus(effective.requirements, existingSubtitles, cutoffOf(effective), {
+			files: filesByEpisode.get(episodeId) ?? [],
+			counts: await this.countsEmbedded()
+		});
 	}
 
 	/**
@@ -704,6 +727,13 @@ export class LanguageProfileService {
 			rowsByEpisode.set(row.episodeId ?? '', list);
 		}
 
+		// This list only says what is missing, so the files matter only when
+		// their tracks count.
+		const counts = await this.countsEmbedded();
+		const filesByEpisode = counts
+			? await this.getFilesByEpisode(seriesId)
+			: new Map<string, FileWithMediaInfo[]>();
+
 		const missing: string[] = [];
 
 		for (const episode of seriesEpisodes) {
@@ -721,7 +751,8 @@ export class LanguageProfileService {
 			const status = await this.calculateStatus(
 				requirements,
 				rowsByEpisode.get(episode.id) ?? [],
-				cutoff
+				cutoff,
+				{ files: filesByEpisode.get(episode.id) ?? [], counts }
 			);
 			if (!status.satisfied && status.missing.length > 0) {
 				missing.push(episode.id);
@@ -735,12 +766,48 @@ export class LanguageProfileService {
 	// Helpers
 	// =========================================================================
 
+	/** Whether embedded subtitle tracks satisfy requirements on this instance. */
+	private async countsEmbedded(): Promise<boolean> {
+		return (await LanguageSettingsService.getInstance().get()).countEmbeddedSubtitles;
+	}
+
+	/** A series' media files (or one season's) grouped by the episodes they hold. */
+	private async getFilesByEpisode(
+		seriesId: string,
+		seasonNumber?: number
+	): Promise<Map<string, FileWithMediaInfo[]>> {
+		const rows = await db
+			.select({
+				episodeIds: episodeFiles.episodeIds,
+				mediaInfo: episodeFiles.mediaInfo,
+				isPlaceholder: episodeFiles.isPlaceholder
+			})
+			.from(episodeFiles)
+			.where(
+				seasonNumber === undefined
+					? eq(episodeFiles.seriesId, seriesId)
+					: and(eq(episodeFiles.seriesId, seriesId), eq(episodeFiles.seasonNumber, seasonNumber))
+			);
+		const byEpisode = new Map<string, FileWithMediaInfo[]>();
+		for (const row of rows) {
+			for (const episodeId of row.episodeIds ?? []) {
+				const list = byEpisode.get(episodeId) ?? [];
+				list.push(row);
+				byEpisode.set(episodeId, list);
+			}
+		}
+		return byEpisode;
+	}
+
 	/**
 	 * Calculate subtitle status against a requirement list.
 	 *
-	 * A v2 requirement counts as satisfied only when an external subtitle row
+	 * A v2 requirement counts as satisfied when an external subtitle row
 	 * matches its full tuple (language, variant, accessibility via the shared
-	 * matcher) AND that row's resolved file exists on disk. `exists` is
+	 * matcher) AND that row's resolved file exists on disk, or when
+	 * `embedded.counts` is on and the video carries a matching track. With it
+	 * off, such a requirement stays missing and is listed in `embeddedOnly` so
+	 * the UI can say why. `exists` is
 	 * injectable so tests can simulate the filesystem; each distinct resolved
 	 * path is stat'ed at most once per call.
 	 *
@@ -752,27 +819,33 @@ export class LanguageProfileService {
 	 * @param requirements - The effective requirement list to check against
 	 * @param existingSubtitles - External subtitle files from the subtitles table
 	 * @param cutoff - Whether profile cutoff semantics apply, and at which rank
+	 * @param embedded - The item's media files, and whether their tracks count
 	 * @param exists - File-existence predicate (defaults to fs.existsSync)
 	 */
 	private async calculateStatus(
 		requirements: SubtitleRequirement[],
 		existingSubtitles: Array<typeof subtitles.$inferSelect>,
 		cutoff: { rank: number | null; applies: boolean },
+		embedded: { files: FileWithMediaInfo[]; counts: boolean },
 		exists: (path: string) => boolean = existsSync
 	): Promise<SubtitleStatus> {
 		const external = existingSubtitles.filter((sub) => this.isExternalSubtitleRecord(sub));
 		const resolvedPaths = await resolveStoredSubtitlePaths(external);
 		const existsByPath = this.buildExistsByPath(external, resolvedPaths, exists);
 
+		const inVideo = embeddedFlags(requirements, embedded.files);
 		const satisfiedFlags = this.computeSatisfiedFlags(
 			requirements,
 			external,
 			resolvedPaths,
 			existsByPath
-		);
+		).map((satisfied, index) => satisfied || (embedded.counts && inVideo[index]));
 
 		const limit = requirementLimit(requirements, cutoff);
 		const missing = requirements.slice(0, limit).filter((_, index) => !satisfiedFlags[index]);
+		const embeddedOnly = requirements
+			.slice(0, limit)
+			.filter((_, index) => !satisfiedFlags[index] && inVideo[index]);
 		const satisfied =
 			cutoff.applies && cutoff.rank !== null && cutoff.rank < requirements.length
 				? satisfiedFlags[cutoff.rank]
@@ -800,7 +873,7 @@ export class LanguageProfileService {
 			};
 		});
 
-		return { satisfied, missing, existing };
+		return { satisfied, missing, embeddedOnly, existing };
 	}
 
 	/**
@@ -862,6 +935,8 @@ export class LanguageProfileService {
 			.filter((sub) => this.isExternalSubtitleRecord(sub));
 		const resolvedPaths = await resolveStoredSubtitlePaths(allExternal);
 		const existsByPath = this.buildExistsByPath(allExternal, resolvedPaths, exists);
+		const filesByEpisode = await this.getFilesByEpisode(seriesId);
+		const countsEmbedded = await this.countsEmbedded();
 
 		for (const [episodeId, rows] of subtitlesByEpisode) {
 			const episodeInfo = overrideById.get(episodeId);
@@ -880,13 +955,17 @@ export class LanguageProfileService {
 					: { rank: null, applies: false };
 
 			const external = rows.filter((sub) => this.isExternalSubtitleRecord(sub));
+			const inVideo = embeddedFlags(requirements, filesByEpisode.get(episodeId) ?? []);
 			const satisfiedFlags = this.computeSatisfiedFlags(
 				requirements,
 				external,
 				resolvedPaths,
 				existsByPath
-			);
+			).map((satisfied, index) => satisfied || (countsEmbedded && inVideo[index]));
 			const limit = requirementLimit(requirements, cutoff);
+			const embeddedOnlyCount = satisfiedFlags
+				.slice(0, limit)
+				.filter((satisfied, index) => !satisfied && inVideo[index]).length;
 			const satisfiedViaCutoff =
 				cutoff.applies && cutoff.rank !== null && cutoff.rank < requirements.length
 					? (satisfiedFlags[cutoff.rank] ?? false)
@@ -895,7 +974,8 @@ export class LanguageProfileService {
 			result.set(episodeId, {
 				satisfiedCount: satisfiedFlags.slice(0, limit).filter(Boolean).length,
 				totalRequirements: limit,
-				satisfiedViaCutoff
+				satisfiedViaCutoff,
+				...(embeddedOnlyCount > 0 ? { embeddedOnlyCount } : {})
 			});
 		}
 

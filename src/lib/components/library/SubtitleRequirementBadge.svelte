@@ -44,6 +44,11 @@
 			total: progress.totalCount
 		})}
 	</span>
+	{#if progress.embeddedOnlyCount}
+		<span title={m.library_subtitleRequirements_embeddedOnlyTitle()}>
+			{m.library_badges_subtitleEmbeddedOnlyCount({ count: progress.embeddedOnlyCount })}
+		</span>
+	{/if}
 	{#if showCutoff && progress.satisfiedViaCutoff}
 		<span class="badge badge-outline badge-xs badge-warning">
 			{m.library_badges_cutoffMet()}

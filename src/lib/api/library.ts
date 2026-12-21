@@ -292,6 +292,7 @@ export interface MovieSubtitleSummary {
 export interface MovieSubtitleStatus {
 	satisfied: boolean;
 	missing: SubtitleRequirement[];
+	embeddedOnly: SubtitleRequirement[];
 	existing: Array<{
 		language: string;
 		subtitleId: string;

@@ -19,6 +19,8 @@
 		requirements: SubtitleRequirement[];
 		/** requirementKeys of requirements NOT currently satisfied on disk. */
 		missingKeys?: string[];
+		/** The missing ones the video's own tracks meet (they need an external file). */
+		embeddedOnlyKeys?: string[];
 		/** Where the effective list came from ('movie'|'series'|'episode'|'library'|'default'). */
 		source?: string | null;
 		/** Name of the governing profile (for the inherited label). */
@@ -37,6 +39,7 @@
 	let {
 		requirements,
 		missingKeys = [],
+		embeddedOnlyKeys = [],
 		source = null,
 		profileName = null,
 		audioShortfall = false,
@@ -102,6 +105,19 @@
 	function isMissing(requirement: SubtitleRequirement): boolean {
 		return missingKeys.includes(requirementKey(requirement));
 	}
+
+	function statusLabel(requirement: SubtitleRequirement): string {
+		if (!isMissing(requirement)) return m.library_subtitleRequirements_met();
+		return embeddedOnlyKeys.includes(requirementKey(requirement))
+			? m.library_subtitleRequirements_embeddedOnly()
+			: m.library_subtitleRequirements_missing();
+	}
+
+	function statusTitle(requirement: SubtitleRequirement): string {
+		return isMissing(requirement) && embeddedOnlyKeys.includes(requirementKey(requirement))
+			? m.library_subtitleRequirements_embeddedOnlyTitle()
+			: statusLabel(requirement);
+	}
 </script>
 
 <section class="rounded-box border border-base-300 bg-base-100 p-4">
@@ -129,13 +145,9 @@
 			<li class="flex flex-wrap items-center gap-2 rounded-lg bg-base-200/50 px-2.5 py-1.5">
 				<span
 					class="badge badge-sm {isMissing(requirement) ? 'badge-warning' : 'badge-success'}"
-					title={isMissing(requirement)
-						? m.library_subtitleRequirements_missing()
-						: m.library_subtitleRequirements_met()}
+					title={statusTitle(requirement)}
 				>
-					{isMissing(requirement)
-						? m.library_subtitleRequirements_missing()
-						: m.library_subtitleRequirements_met()}
+					{statusLabel(requirement)}
 				</span>
 
 				{#if editable}

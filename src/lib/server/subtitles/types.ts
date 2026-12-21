@@ -241,6 +241,8 @@ export interface SubtitleDownloadResult {
 export interface SubtitleStatus {
 	satisfied: boolean;
 	missing: SubtitleRequirement[];
+	/** Missing requirements the video's own tracks meet, but that need an external file. */
+	embeddedOnly: SubtitleRequirement[];
 	existing: Array<{
 		language: LanguageCode;
 		subtitleId: string;

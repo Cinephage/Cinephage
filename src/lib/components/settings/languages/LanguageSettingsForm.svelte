@@ -30,6 +30,7 @@
 		preferOriginalTitle: boolean;
 		extractEmbeddedTextSubtitles: boolean;
 		extractEmbeddedImageSubtitles: boolean;
+		countEmbeddedSubtitles: boolean;
 		maxDownloadAttempts: number;
 	}
 
@@ -70,6 +71,7 @@
 	let autoSyncSubtitles = $state(true);
 	let extractEmbeddedTextSubtitles = $state(false);
 	let extractEmbeddedImageSubtitles = $state(false);
+	let countEmbeddedSubtitles = $state(false);
 	/** How many subtitle candidates one requirement may try after a failed download. */
 	let maxDownloadAttempts = $state(3);
 
@@ -84,6 +86,7 @@
 		preferOriginalTitle: false,
 		extractEmbeddedTextSubtitles: false,
 		extractEmbeddedImageSubtitles: false,
+		countEmbeddedSubtitles: false,
 		maxDownloadAttempts: 3
 	});
 
@@ -98,6 +101,7 @@
 			autoSyncSubtitles !== savedSnapshot.autoSyncSubtitles ||
 			extractEmbeddedTextSubtitles !== savedSnapshot.extractEmbeddedTextSubtitles ||
 			extractEmbeddedImageSubtitles !== savedSnapshot.extractEmbeddedImageSubtitles ||
+			countEmbeddedSubtitles !== savedSnapshot.countEmbeddedSubtitles ||
 			maxDownloadAttempts !== savedSnapshot.maxDownloadAttempts
 	);
 
@@ -124,6 +128,7 @@
 		autoSyncSubtitles = settings.autoSyncSubtitles;
 		extractEmbeddedTextSubtitles = settings.extractEmbeddedTextSubtitles ?? false;
 		extractEmbeddedImageSubtitles = settings.extractEmbeddedImageSubtitles ?? false;
+		countEmbeddedSubtitles = settings.countEmbeddedSubtitles ?? false;
 		maxDownloadAttempts = settings.maxDownloadAttempts ?? 3;
 	});
 
@@ -213,6 +218,9 @@
 		if (extractEmbeddedImageSubtitles !== savedSnapshot.extractEmbeddedImageSubtitles) {
 			patch.extractEmbeddedImageSubtitles = extractEmbeddedImageSubtitles;
 		}
+		if (countEmbeddedSubtitles !== savedSnapshot.countEmbeddedSubtitles) {
+			patch.countEmbeddedSubtitles = countEmbeddedSubtitles;
+		}
 		// A cleared number input reports 0 (Number('')), which is below the
 		// smallest allowed count: that can only mean "not set", so send nothing
 		// rather than a value the server has to refuse.
@@ -241,6 +249,7 @@
 			autoSyncSubtitles = updated.autoSyncSubtitles;
 			extractEmbeddedTextSubtitles = updated.extractEmbeddedTextSubtitles;
 			extractEmbeddedImageSubtitles = updated.extractEmbeddedImageSubtitles;
+			countEmbeddedSubtitles = updated.countEmbeddedSubtitles;
 			maxDownloadAttempts = updated.maxDownloadAttempts;
 			toasts.success(m.settings_languages_saved());
 			saved = true;
@@ -340,6 +349,12 @@
 			label={m.settings_languages_extractEmbeddedImage()}
 			description={m.settings_languages_extractEmbeddedImageHint()}
 			bind:checked={extractEmbeddedImageSubtitles}
+			size="md"
+		/>
+		<FormCheckbox
+			label={m.settings_languages_countEmbedded()}
+			description={m.settings_languages_countEmbeddedHint()}
+			bind:checked={countEmbeddedSubtitles}
 			size="md"
 		/>
 		<FormInput

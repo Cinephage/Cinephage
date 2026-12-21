@@ -121,6 +121,8 @@ export const languageSettingsSchema = z.object({
 	extractEmbeddedTextSubtitles: z.boolean().default(false),
 	/** Same for image tracks (PGS, VobSub), read with OCR */
 	extractEmbeddedImageSubtitles: z.boolean().default(false),
+	/** Let embedded subtitle tracks satisfy subtitle requirements */
+	countEmbeddedSubtitles: z.boolean().default(false),
 	/** Subtitle candidates one requirement may try after a failed download */
 	maxDownloadAttempts: z
 		.number()
@@ -150,6 +152,7 @@ export const languageSettingsUpdateSchema = z.object({
 	preferOriginalTitle: z.boolean().optional(),
 	extractEmbeddedTextSubtitles: z.boolean().optional(),
 	extractEmbeddedImageSubtitles: z.boolean().optional(),
+	countEmbeddedSubtitles: z.boolean().optional(),
 	maxDownloadAttempts: z
 		.number()
 		.int()

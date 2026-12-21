@@ -32,6 +32,7 @@ interface FormSettings {
 	preferOriginalTitle: boolean;
 	extractEmbeddedTextSubtitles: boolean;
 	extractEmbeddedImageSubtitles: boolean;
+	countEmbeddedSubtitles: boolean;
 	maxDownloadAttempts: number;
 }
 
@@ -46,6 +47,7 @@ const baseSettings: FormSettings = {
 	preferOriginalTitle: false,
 	extractEmbeddedTextSubtitles: false,
 	extractEmbeddedImageSubtitles: false,
+	countEmbeddedSubtitles: false,
 	maxDownloadAttempts: 3
 };
 
@@ -123,6 +125,17 @@ describe('language settings form', () => {
 
 		expect(updateLanguageSettings).toHaveBeenCalledTimes(1);
 		expect(updateLanguageSettings).toHaveBeenCalledWith({ region: 'DE' });
+	});
+
+	it('saves the embedded-subtitles-count setting', async () => {
+		const { component } = renderForm();
+
+		await fireEvent.click(
+			screen.getByRole('checkbox', { name: /count embedded subtitles as present/i })
+		);
+		await component.save();
+
+		expect(updateLanguageSettings).toHaveBeenCalledWith({ countEmbeddedSubtitles: true });
 	});
 
 	it('sends an empty patch when nothing changed', async () => {

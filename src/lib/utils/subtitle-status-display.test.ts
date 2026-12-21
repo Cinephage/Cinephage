@@ -106,6 +106,22 @@ describe('deriveSeriesSubtitleProgress', () => {
 		});
 	});
 
+	it('carries how many unmet requirements the videos hold themselves', () => {
+		const missing = [{ tag: 'pl', variant: 'regular', accessibility: 'any' }];
+		expect(
+			deriveSubtitleProgress(
+				{ satisfied: false, missing, embeddedOnly: missing },
+				{ subtitles: [{ tag: 'pl', variant: 'regular', accessibility: 'any' }], cutoffRank: null }
+			)
+		).toMatchObject({ satisfiedCount: 0, totalCount: 1, embeddedOnlyCount: 1 });
+		expect(
+			deriveSeriesSubtitleProgress([
+				{ subtitleCounts: { satisfiedCount: 0, totalRequirements: 1, embeddedOnlyCount: 1 } },
+				{ subtitleCounts: { satisfiedCount: 0, totalRequirements: 1 } }
+			])
+		).toMatchObject({ totalCount: 2, embeddedOnlyCount: 1 });
+	});
+
 	it('returns satisfied only when every counted requirement is met', () => {
 		const progress = deriveSeriesSubtitleProgress([
 			{ subtitleCounts: { satisfiedCount: 2, totalRequirements: 2 } },

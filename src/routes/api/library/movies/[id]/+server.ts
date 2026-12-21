@@ -191,6 +191,7 @@ export const GET: RequestHandler = async ({ params }) => {
 				subtitleStatus: {
 					satisfied: subtitleStatus.satisfied,
 					missing: subtitleStatus.missing,
+					embeddedOnly: subtitleStatus.embeddedOnly,
 					existing: subtitleStatus.existing
 				},
 				// The profile governing this movie plus where it was resolved

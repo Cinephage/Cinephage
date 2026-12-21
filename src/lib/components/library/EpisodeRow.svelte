@@ -191,7 +191,8 @@
 	);
 	const subtitleProgress = $derived.by<SubtitleRequirementProgress | null>(() => {
 		if (!hasRequirementCounts || !requirementCounts) return null;
-		const { satisfiedCount, totalRequirements, satisfiedViaCutoff } = requirementCounts;
+		const { satisfiedCount, totalRequirements, satisfiedViaCutoff, embeddedOnlyCount } =
+			requirementCounts;
 		return {
 			satisfiedCount,
 			totalCount: totalRequirements,
@@ -201,7 +202,8 @@
 					? 'missing'
 					: satisfiedCount < totalRequirements
 						? 'partial'
-						: 'satisfied'
+						: 'satisfied',
+			embeddedOnlyCount
 		};
 	});
 	const subtitleProgressTooltip = $derived.by(() => {

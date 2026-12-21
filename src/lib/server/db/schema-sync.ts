@@ -281,8 +281,10 @@ import {
  *   streams to resolve to an RFC1918 LAN address at stream time (default off).
  * Version 217: media_segments unique (kind, file_id, type, start_sec) - first-play
  *   derivation must not insert the same range twice under concurrent negotiation.
+ * Version 218: language_settings.count_embedded_subtitles - embedded subtitle tracks
+ *   satisfy subtitle requirements (off by default).
  */
-export const CURRENT_SCHEMA_VERSION = 217;
+export const CURRENT_SCHEMA_VERSION = 218;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -538,6 +540,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"prefer_original_title" integer DEFAULT 0 NOT NULL,
 		"extract_embedded_text_subtitles" integer DEFAULT 0 NOT NULL,
 		"extract_embedded_image_subtitles" integer DEFAULT 0 NOT NULL,
+		"count_embedded_subtitles" integer DEFAULT 0 NOT NULL,
 		"updated_at" text
 	)`,
 

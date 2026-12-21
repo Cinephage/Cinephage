@@ -21,6 +21,7 @@ import {
 	type FFprobeOutput,
 	type FFprobeStream
 } from '#lib/server/library/ffprobe.js';
+import { classifySubtitleTrack } from '../embedded/track-flags.js';
 import { videoReadTimeoutMs, withVideoRead } from '../video-reads.js';
 import { parseSubtitleToSpans } from './parsers.js';
 import { createTimeSpan, type TimeSpan } from './types.js';
@@ -79,16 +80,17 @@ function toTrack(stream: FFprobeStream): EmbeddedSubtitleTrack | null {
 	const kind = TEXT_CODECS.has(codec) ? 'text' : IMAGE_CODECS.has(codec) ? 'image' : null;
 	if (!kind) return null;
 	const title = stream.tags?.title;
-	const titleText = title?.toLowerCase() ?? '';
 	return {
 		index: stream.index,
 		codec,
 		kind,
 		language: normalizeLanguageTag(stream.tags?.language),
-		forced: stream.disposition?.forced === 1 || /forced|forcé/.test(titleText),
-		hearingImpaired:
-			stream.disposition?.hearing_impaired === 1 || /\b(sdh|cc|hi)\b/.test(titleText),
-		commentary: stream.disposition?.comment === 1 || /comment/.test(titleText),
+		...classifySubtitleTrack({
+			title,
+			forced: stream.disposition?.forced === 1,
+			hearingImpaired: stream.disposition?.hearing_impaired === 1,
+			commentary: stream.disposition?.comment === 1
+		}),
 		title
 	};
 }

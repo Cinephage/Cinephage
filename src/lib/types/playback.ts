@@ -50,6 +50,9 @@ export interface SubtitleStreamFacts {
 	title?: string;
 	default: boolean;
 	forced: boolean;
+	/** Set only when flagged; absent on files probed before it was recorded. */
+	hearingImpaired?: boolean;
+	commentary?: boolean;
 }
 
 /**
