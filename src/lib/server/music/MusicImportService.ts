@@ -574,7 +574,7 @@ export class MusicImportService {
 
 		// The album is owned now: stream shortcuts left beside the real files
 		// would make the media server show every track twice.
-		await musicStrmService.removeShortcutsInFolder(folder);
+		await musicStrmService.removeShortcutsInFolder(folder, albumId);
 		if (mediaItemId) {
 			db.update(mediaItems).set({ path: folder }).where(eq(mediaItems.id, mediaItemId)).run();
 		}

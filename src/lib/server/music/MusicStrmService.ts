@@ -1,7 +1,7 @@
-import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
-import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { join, relative } from 'node:path';
+import { and, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	albums,
@@ -10,6 +10,7 @@ import {
 	libraryRootFolders,
 	mediaItems,
 	rootFolders,
+	trackFiles,
 	tracks
 } from '#lib/server/db/schema.js';
 import { getOwnerStreamingApiKey } from '#lib/server/auth/index.js';
@@ -170,8 +171,28 @@ export class MusicStrmService {
 
 			const fileName = shortcutFileName(track, index);
 			const url = buildShortcutUrl(baseUrl, track.id, apiKey, track.duration ?? null);
-			await writeFile(join(targetFolder, fileName), `${url}\n`, 'utf8');
+			const filePath = join(targetFolder, fileName);
+			await writeFile(filePath, `${url}\n`, 'utf8');
 			written += 1;
+
+			const relativePath = discFolder ? join(discFolder, fileName) : fileName;
+			const { size } = await stat(filePath);
+			const values = {
+				albumId,
+				trackId: track.id,
+				relativePath,
+				sizeBytes: size,
+				format: null,
+				bitrateKbps: null,
+				bitDepth: null,
+				sampleRateHz: null,
+				channels: null,
+				duration: track.duration ?? null
+			};
+			db.insert(trackFiles)
+				.values(values)
+				.onConflictDoUpdate({ target: [trackFiles.albumId, trackFiles.relativePath], set: values })
+				.run();
 		}
 
 		// Art and album artist travel as files: a shortcut carries no tags, and an
@@ -245,13 +266,22 @@ export class MusicStrmService {
 		const album = db.select({ path: albums.path }).from(albums).where(eq(albums.id, albumId)).get();
 
 		if (!album?.path) return 0;
-		const removed = await this.removeShortcutsInFolder(album.path);
+		const removed = await this.removeShortcutsInFolder(album.path, albumId);
 		await removeAlbumAssets(album.path);
 		return removed;
 	}
 
-	/** Remove every `.strm` in a folder (including Disc N subfolders). */
-	async removeShortcutsInFolder(folder: string): Promise<number> {
+	/**
+	 * Remove every `.strm` in a folder (including Disc N subfolders), and the
+	 * `trackFiles` row {@link writeAlbumShortcuts} recorded for each - otherwise
+	 * a stale placeholder row would keep counting towards the album's size
+	 * after the real import replaces it under a different file name.
+	 */
+	async removeShortcutsInFolder(
+		folder: string,
+		albumId?: string,
+		rootFolder: string = folder
+	): Promise<number> {
 		let entries: Dirent[];
 		try {
 			entries = await readdir(folder, { withFileTypes: true });
@@ -263,13 +293,23 @@ export class MusicStrmService {
 		for (const entry of entries) {
 			const name = entry.name;
 			if (entry.isDirectory() && /^(cd|disc|disk)[\s._-]*\d+$/i.test(name)) {
-				removed += await this.removeShortcutsInFolder(join(folder, name));
+				removed += await this.removeShortcutsInFolder(join(folder, name), albumId, rootFolder);
 				continue;
 			}
 			if (!entry.isFile() || !name.toLowerCase().endsWith('.strm')) continue;
 			try {
 				await unlink(join(folder, name));
 				removed += 1;
+				if (albumId) {
+					db.delete(trackFiles)
+						.where(
+							and(
+								eq(trackFiles.albumId, albumId),
+								eq(trackFiles.relativePath, relative(rootFolder, join(folder, name)))
+							)
+						)
+						.run();
+				}
 			} catch (error) {
 				logger.warn(
 					{ folder, name, err: error instanceof Error ? error.message : String(error) },
