@@ -926,4 +926,140 @@ describe('SessionProxyService.renderSubtitleFile', () => {
 
 		expect(response.status).toBe(404);
 	});
+
+	it('follows an HLS subtitle rendition playlist to its WebVTT segment', async () => {
+		const playlist = [
+			'#EXTM3U',
+			'#EXT-X-TARGETDURATION:99999',
+			'#EXTINF:99999.0,',
+			'https://cdn.example.com/subs/eng/subs-0000.vtt?token=abc',
+			'#EXT-X-ENDLIST'
+		].join('\n');
+		fetchWithTimeoutMock
+			.mockResolvedValueOnce(new Response(playlist, { status: 200 }))
+			.mockResolvedValueOnce(
+				new Response('WEBVTT\n\n00:00.000 --> 00:01.000\nhello\n', { status: 200 })
+			);
+		const { getPlaybackSessionStore } = await import('./session-store');
+		const { getSessionProxyService } = await import('./SessionProxyService');
+		const session = getPlaybackSessionStore().createSession({
+			mediaType: 'movie',
+			tmdbId: 550,
+			entryUrl: 'https://cdn.example.com/master.m3u8',
+			sourceType: 'hls',
+			requestHeaders: { Referer: 'https://vixsrc.to/' },
+			attempts: [],
+			subtitles: [
+				{
+					id: 'sub-0',
+					url: 'https://vixsrc.to/playlist/1?type=subtitle&rendition=eng',
+					label: 'English',
+					language: 'en'
+				}
+			]
+		});
+
+		const response = await getSessionProxyService().renderSubtitleFile(session, 'sub-0');
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get('Content-Type')).toContain('text/vtt');
+		expect(await response.text()).toContain('00:00.000 --> 00:01.000');
+		expect(fetchWithTimeoutMock).toHaveBeenCalledTimes(2);
+		const [firstUrl] = fetchWithTimeoutMock.mock.calls[0];
+		const [secondUrl, secondInit] = fetchWithTimeoutMock.mock.calls[1];
+		expect(firstUrl).toBe('https://vixsrc.to/playlist/1?type=subtitle&rendition=eng');
+		expect(secondUrl).toBe('https://cdn.example.com/subs/eng/subs-0000.vtt?token=abc');
+		expect(secondInit.headers.Referer).toBe('https://vixsrc.to/');
+	});
+});
+
+describe('SessionProxyService.renderSessionTracks', () => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
+	});
+
+	it('lists subtitle tracks with session VTT urls, labels, flags and the chosen default', async () => {
+		const { getPlaybackSessionStore } = await import('./session-store');
+		const { getSessionProxyService } = await import('./SessionProxyService');
+		const session = getPlaybackSessionStore().createSession({
+			mediaType: 'movie',
+			tmdbId: 550,
+			entryUrl: 'https://cdn.example.com/master.mpd',
+			sourceType: 'dash',
+			requestHeaders: {},
+			attempts: [],
+			subtitles: [
+				{
+					id: 'sub-0',
+					url: 'https://cdn.example.com/ar.srt',
+					label: 'Arabic',
+					language: 'ar'
+				},
+				{
+					id: 'sub-1',
+					url: 'https://cdn.example.com/en.srt',
+					label: 'English',
+					language: 'en',
+					isForced: true
+				}
+			],
+			preferredSubtitleRequirements: [{ tag: 'en', variant: 'forced', accessibility: 'any' }]
+		});
+
+		const response = await getSessionProxyService().renderSessionTracks(
+			session,
+			'https://media.example.com',
+			'api-key'
+		);
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get('Cache-Control')).toBe('no-store');
+		const body = (await response.json()) as {
+			subtitles: Array<{
+				id: string;
+				url: string;
+				label: string;
+				language: string;
+				isDefault: boolean;
+				isForced: boolean;
+			}>;
+		};
+		expect(body.subtitles).toHaveLength(2);
+		expect(body.subtitles[0]).toMatchObject({
+			id: 'sub-0',
+			label: 'Arabic',
+			language: 'ar',
+			isDefault: false,
+			isForced: false,
+			url: `https://media.example.com/api/streaming/session/${session.token}/subtitle/sub-0.vtt?api_key=api-key`
+		});
+		expect(body.subtitles[1]).toMatchObject({
+			id: 'sub-1',
+			label: 'English',
+			language: 'en',
+			isDefault: true,
+			isForced: true,
+			url: `https://media.example.com/api/streaming/session/${session.token}/subtitle/sub-1.vtt?api_key=api-key`
+		});
+	});
+
+	it('returns an empty list when the session has no subtitles', async () => {
+		const { getPlaybackSessionStore } = await import('./session-store');
+		const { getSessionProxyService } = await import('./SessionProxyService');
+		const session = getPlaybackSessionStore().createSession({
+			mediaType: 'movie',
+			tmdbId: 551,
+			entryUrl: 'https://cdn.example.com/master.mpd',
+			sourceType: 'dash',
+			requestHeaders: {},
+			attempts: []
+		});
+
+		const response = await getSessionProxyService().renderSessionTracks(
+			session,
+			'https://media.example.com'
+		);
+
+		expect(await response.json()).toEqual({ subtitles: [] });
+	});
 });

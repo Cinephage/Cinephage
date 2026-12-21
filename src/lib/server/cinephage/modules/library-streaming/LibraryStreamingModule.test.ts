@@ -272,6 +272,50 @@ describe('LibraryStreamingModule', () => {
 			]);
 		});
 
+		it('keeps language and label metadata from subtitle objects', async () => {
+			const httpGet = vi.fn().mockResolvedValue({
+				status: 200,
+				body: JSON.stringify({
+					url: 'https://cdn.example.com/master.m3u8',
+					provider: 'Vidlink',
+					quality: '1080p',
+					protocol: 'dash',
+					subtitles: [
+						{
+							url: 'https://cdn.example.com/sub/en.srt?signed',
+							language: 'en',
+							label: 'English',
+							isForced: true
+						},
+						{ url: 'https://cdn.example.com/sub/ar.srt?signed', language: 'ar', label: 'Arabic' }
+					]
+				})
+			});
+
+			const mod = new LibraryStreamingModule(settings, createFakeCore(httpGet) as never);
+			const result = await mod.getStreams({ tmdbId: 550, type: 'movie' });
+
+			expect(result.success).toBe(true);
+			expect(result.sources[0]?.subtitles).toEqual([
+				{
+					url: 'https://cdn.example.com/sub/en.srt?signed',
+					label: 'English',
+					language: 'en',
+					isDefault: false,
+					isForced: true,
+					isHearingImpaired: false
+				},
+				{
+					url: 'https://cdn.example.com/sub/ar.srt?signed',
+					label: 'Arabic',
+					language: 'ar',
+					isDefault: false,
+					isForced: false,
+					isHearingImpaired: false
+				}
+			]);
+		});
+
 		it('keeps an obfuscated direct source as a file instead of assuming HLS', async () => {
 			const httpGet = vi.fn().mockResolvedValue({
 				status: 200,
