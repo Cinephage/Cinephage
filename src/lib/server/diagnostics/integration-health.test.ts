@@ -253,7 +253,9 @@ describe('normalizeLiveTvAccount', () => {
 		lastTestError: null,
 		lastSyncAt: null,
 		lastSyncError: null,
-		syncStatus: 'never'
+		syncStatus: 'never',
+		lastEpgSyncAt: null,
+		lastEpgSyncError: null
 	};
 
 	it('is untested with no test and no sync', () => {
@@ -290,6 +292,45 @@ describe('normalizeLiveTvAccount', () => {
 			lastSuccessAt: EARLIER,
 			settingsHref: '/livetv/accounts'
 		});
+	});
+
+	it('reports a failed EPG sync on an otherwise healthy account as a warning', () => {
+		expect(
+			normalizeLiveTvAccount({
+				...base,
+				lastTestedAt: EARLIER,
+				lastTestSuccess: true,
+				lastSyncAt: EARLIER,
+				syncStatus: 'success',
+				lastEpgSyncAt: PAST,
+				lastEpgSyncError: 'HTTP 503'
+			})
+		).toMatchObject({
+			status: 'warning',
+			lastError: 'EPG sync failed: HTTP 503',
+			lastCheckedAt: PAST,
+			lastSuccessAt: EARLIER
+		});
+	});
+
+	it('puts a failed test and a failed channel sync above a failed EPG sync', () => {
+		const epgFailed = { ...base, lastEpgSyncAt: PAST, lastEpgSyncError: 'HTTP 503' };
+		expect(
+			normalizeLiveTvAccount({
+				...epgFailed,
+				lastTestSuccess: false,
+				lastTestError: 'Account expired'
+			})
+		).toMatchObject({ status: 'failing', lastError: 'Account expired' });
+		expect(
+			normalizeLiveTvAccount({ ...epgFailed, syncStatus: 'failed', lastSyncError: 'HTTP 500' })
+		).toMatchObject({ status: 'warning', lastError: 'HTTP 500' });
+	});
+
+	it('is healthy again once the EPG sync succeeds', () => {
+		expect(
+			normalizeLiveTvAccount({ ...base, lastTestSuccess: true, lastEpgSyncAt: PAST })
+		).toMatchObject({ status: 'healthy', lastError: null });
 	});
 
 	it('is healthy after a successful sync even without a test', () => {
