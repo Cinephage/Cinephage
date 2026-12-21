@@ -491,7 +491,7 @@
 					/>
 					{#if searchQuery}
 						<button
-							class="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+							class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
 							onclick={onClearSearch}
 							aria-label={m.library_import_clearTmdbSearch()}
 						>

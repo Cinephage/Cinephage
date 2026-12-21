@@ -935,7 +935,7 @@
 		{:else if view.viewType === 'music'}
 			<!-- Music View: one chart request per selected genre feeds three shelves.
 			     Genres are a facet in the drawer, not a control row on the page. -->
-			<div class="animate-in fade-in space-y-10 duration-500">
+			<div class="animate-in fade-in space-y-5 duration-500">
 				<div class="flex items-center justify-end">
 					<button class="btn gap-2 btn-outline btn-sm" onclick={() => (importOpen = true)}>
 						<ListMusic class="h-4 w-4" />
