@@ -125,6 +125,18 @@ describe('health and disk event rendering', () => {
 		);
 	});
 
+	it.each([
+		['media_server', 'Media server'],
+		['subtitle_provider', 'Subtitle provider'],
+		['livetv_account', 'Live TV account']
+	] as const)('labels a %s health issue as "%s"', (source, label) => {
+		const message = renderNotification({
+			event: 'health_issue',
+			health: { source, name: 'Thing', message: null }
+		});
+		expect(message.fields).toEqual(expect.arrayContaining([{ name: label, value: 'Thing' }]));
+	});
+
 	it('renders low disk space with readable sizes', () => {
 		const GiB = 1024 ** 3;
 		const message = renderNotification({

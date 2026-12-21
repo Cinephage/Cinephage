@@ -22,7 +22,13 @@ import type { RequestNotificationEvent } from '#lib/server/requests/RequestNotif
 import { createChildLogger } from '#lib/logging/index.js';
 import { getNotificationDeliveryService } from './delivery.js';
 import { buildLink, libraryPath, tmdbPosterUrl } from './links.js';
-import type { NotificationEvent, NotificationEpisodeRef, NotificationMediaRef } from './events.js';
+import {
+	NOTIFICATION_HEALTH_SOURCE_LABELS,
+	type NotificationEvent,
+	type NotificationEpisodeRef,
+	type NotificationHealthSource,
+	type NotificationMediaRef
+} from './events.js';
 
 const logger = createChildLogger({ module: 'NotificationEvents', logDomain: 'system' });
 
@@ -390,25 +396,29 @@ export function publishDownloadFailed(params: {
 	);
 }
 
-/** An indexer or download client crossed into an unhealthy state. */
+/** Where each health source is configured, for the notification's deep link. */
+const HEALTH_SOURCE_PATHS: Record<NotificationHealthSource, string> = {
+	indexer: '/settings/integrations/indexers',
+	download_client: '/settings/integrations/download-clients',
+	media_server: '/settings/integrations/media-browsers',
+	subtitle_provider: '/settings/integrations/subtitle-providers',
+	livetv_account: '/livetv/accounts'
+};
+
+/** An integration crossed into an unhealthy state. */
 export function publishHealthIssue(params: {
-	source: 'indexer' | 'download_client';
+	source: NotificationHealthSource;
 	name: string;
 	message?: string | null;
 }): void {
 	swallow(
 		'health_issue',
 		(async () => {
-			const isIndexer = params.source === 'indexer';
 			await getNotificationDeliveryService().publish('health_issue', {
 				event: 'health_issue',
 				health: { source: params.source, name: params.name, message: params.message ?? null },
-				link: await buildLink(
-					isIndexer ? '/settings/integrations/indexers' : '/settings/integrations/download-clients'
-				),
-				summary: isIndexer
-					? `Indexer ${params.name} is failing`
-					: `Download client ${params.name} is failing`
+				link: await buildLink(HEALTH_SOURCE_PATHS[params.source]),
+				summary: `${NOTIFICATION_HEALTH_SOURCE_LABELS[params.source]} ${params.name} is failing`
 			});
 		})()
 	);

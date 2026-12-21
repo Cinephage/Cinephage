@@ -75,10 +75,30 @@ export interface NotificationDownloadRef {
 	error?: string | null;
 }
 
-/** Context for an indexer or download client that became unhealthy. */
+/** The kinds of integration a `health_issue` can be about. */
+export const NOTIFICATION_HEALTH_SOURCES = [
+	'indexer',
+	'download_client',
+	'media_server',
+	'subtitle_provider',
+	'livetv_account'
+] as const;
+
+export type NotificationHealthSource = (typeof NOTIFICATION_HEALTH_SOURCES)[number];
+
+/** Human label per health source, as used in notification titles and fields. */
+export const NOTIFICATION_HEALTH_SOURCE_LABELS: Record<NotificationHealthSource, string> = {
+	indexer: 'Indexer',
+	download_client: 'Download client',
+	media_server: 'Media server',
+	subtitle_provider: 'Subtitle provider',
+	livetv_account: 'Live TV account'
+};
+
+/** Context for an integration that became unhealthy. */
 export interface NotificationHealthRef {
-	source: 'indexer' | 'download_client';
-	/** Display name of the indexer / download client. */
+	source: NotificationHealthSource;
+	/** Display name of the integration. */
 	name: string;
 	message?: string | null;
 }
