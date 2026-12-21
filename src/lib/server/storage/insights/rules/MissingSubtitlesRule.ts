@@ -1,6 +1,7 @@
 import { and, eq, exists, inArray, or } from 'drizzle-orm';
-import { episodes, movies, series } from '#lib/server/db/schema.js';
+import { episodes, movies, rootFolders, series } from '#lib/server/db/schema.js';
 import type { StorageInsightRule, RuleContext, InsightFinding } from '../types.js';
+import { pathExists } from '../path-exists.js';
 
 /** One movie or series that lacks subtitles its language profile requires. */
 export interface MissingSubtitlesItem {
@@ -22,6 +23,10 @@ export interface MissingSubtitlesItem {
  * only items with a file: an episode without a file is missing content, not
  * subtitles. Monitoring is ignored on purpose: an unmonitored movie missing
  * subtitles is still worth seeing, even if no automatic search will run.
+ *
+ * Media under an unreachable root folder is skipped. The status check stats
+ * every subtitle file, so an unmounted drive would otherwise report the whole
+ * library as missing subtitles; health-issues already reports that folder.
  */
 export class MissingSubtitlesRule implements StorageInsightRule {
 	readonly type = 'missing-subtitles' as const;
@@ -31,17 +36,28 @@ export class MissingSubtitlesRule implements StorageInsightRule {
 			await import('#lib/server/subtitles/services/LanguageProfileService.js');
 		const profiles = LanguageProfileService.getInstance();
 
+		const unreachableRoots = new Set<string>();
+		for (const folder of ctx.db
+			.select({ id: rootFolders.id, path: rootFolders.path })
+			.from(rootFolders)
+			.all()) {
+			if (!(await pathExists(folder.path))) unreachableRoots.add(folder.id);
+		}
+		const isReachable = (rootFolderId: string | null): boolean =>
+			!rootFolderId || !unreachableRoots.has(rootFolderId);
+
 		const items: MissingSubtitlesItem[] = [];
 		let missingMovies = 0;
 		let missingEpisodes = 0;
 
 		const movieRows = ctx.db
-			.select({ id: movies.id, title: movies.title })
+			.select({ id: movies.id, title: movies.title, rootFolderId: movies.rootFolderId })
 			.from(movies)
 			.where(and(eq(movies.hasFile, true), eq(movies.wantsSubtitles, true)))
 			.all();
 
 		for (const movie of movieRows) {
+			if (!isReachable(movie.rootFolderId)) continue;
 			const status = await profiles.getMovieSubtitleStatus(movie.id);
 			if (status.satisfied || status.missing.length === 0) continue;
 			missingMovies++;
@@ -54,7 +70,12 @@ export class MissingSubtitlesRule implements StorageInsightRule {
 		}
 
 		const seriesRows = ctx.db
-			.select({ id: series.id, title: series.title, wantsSubtitles: series.wantsSubtitles })
+			.select({
+				id: series.id,
+				title: series.title,
+				wantsSubtitles: series.wantsSubtitles,
+				rootFolderId: series.rootFolderId
+			})
 			.from(series)
 			.where(
 				or(
@@ -72,6 +93,7 @@ export class MissingSubtitlesRule implements StorageInsightRule {
 			.all();
 
 		for (const show of seriesRows) {
+			if (!isReachable(show.rootFolderId)) continue;
 			const missingIds = await profiles.getSeriesEpisodesMissingSubtitles(show.id);
 			if (missingIds.length === 0) continue;
 

@@ -5,7 +5,7 @@ import {
 	clearTestDb,
 	type TestDatabase
 } from '../../../../../test/db-helper.js';
-import { episodes, movies, series } from '#lib/server/db/schema.js';
+import { episodes, movies, rootFolders, series } from '#lib/server/db/schema.js';
 import { createEpisode, createMovie, createSeries } from '../../../../../test/fixtures/index.js';
 
 const testDb: TestDatabase = createTestDb();
@@ -80,6 +80,29 @@ describe('MissingSubtitlesRule', () => {
 		expect((finding.details as { items: MissingSubtitlesItem[] }).items).toEqual([
 			{ itemType: 'movie', id: 'm-1', title: 'Missing FR', missingLanguages: ['fr', 'en'] }
 		]);
+	});
+
+	it('skips media under an unreachable root folder instead of flagging all of it', async () => {
+		await testDb.db.insert(rootFolders).values([
+			{ id: 'rf-gone', name: 'Gone', path: '/nonexistent/cinephage-path', mediaType: 'movie' },
+			{ id: 'rf-ok', name: 'OK', path: process.cwd(), mediaType: 'movie' }
+		]);
+		await testDb.db
+			.insert(movies)
+			.values([
+				createMovie({ id: 'm-gone', tmdbId: 1, hasFile: true, rootFolderId: 'rf-gone' }),
+				createMovie({ id: 'm-ok', tmdbId: 2, hasFile: true, rootFolderId: 'rf-ok' })
+			]);
+		await testDb.db.insert(series).values(createSeries({ id: 's-gone', rootFolderId: 'rf-gone' }));
+		profiles.getMovieSubtitleStatus.mockResolvedValue(missing('fr'));
+		profiles.getSeriesEpisodesMissingSubtitles.mockResolvedValue(['e-1']);
+
+		const [finding] = await rule.evaluate(ctx());
+
+		expect(finding.itemCount).toBe(1);
+		expect(profiles.getMovieSubtitleStatus).toHaveBeenCalledTimes(1);
+		expect(profiles.getMovieSubtitleStatus).toHaveBeenCalledWith('m-ok');
+		expect(profiles.getSeriesEpisodesMissingSubtitles).not.toHaveBeenCalled();
 	});
 
 	it('counts series episodes, honouring per-episode opt-outs', async () => {
