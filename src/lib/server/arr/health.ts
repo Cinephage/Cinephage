@@ -1,51 +1,65 @@
 /**
- * Radarr/Sonarr-compatible `health` response - real health checks backed by
- * Cinephage's own download-client health tracking (`download_clients.health`
- * /`consecutiveFailures`, already updated by real connectivity checks), not
- * a reproduction of Radarr's much larger health-check catalog (indexer RSS
- * failures, update checks, etc. have no Cinephage equivalent).
+ * Radarr/Sonarr-compatible `health` response, built from the integration health
+ * Cinephage already tracks (see `diagnostics/integration-health.ts`): one entry
+ * per enabled integration that is failing (`error`) or degraded (`warning`).
+ * Healthy, disabled and never-tested integrations are left out, as Radarr only
+ * lists problems.
+ *
+ * Indexer, download client and notification entries use Radarr's own check
+ * names, so clients that group or filter by `source` recognise them; the other
+ * integrations have no Radarr equivalent and get a Cinephage-specific name.
  *
  * Field set confirmed against HealthResource in Radarr/Sonarr's actual
  * openapi.json.
  */
 
-import { db } from '#lib/server/db/index.js';
-import { downloadClients } from '#lib/server/db/schema.js';
+import {
+	listIntegrationHealth,
+	type IntegrationHealth,
+	type IntegrationKind
+} from '#lib/server/diagnostics/integration-health.js';
 
-export async function buildHealth(): Promise<Record<string, unknown>[]> {
-	const clients = await db
-		.select({
-			id: downloadClients.id,
-			name: downloadClients.name,
-			health: downloadClients.health,
-			enabled: downloadClients.enabled,
-			lastFailureMessage: downloadClients.lastFailureMessage
-		})
-		.from(downloadClients);
+const SOURCE: Record<IntegrationKind, string> = {
+	indexer: 'IndexerStatusCheck',
+	'download-client': 'DownloadClientCheck',
+	notification: 'NotificationStatusCheck',
+	'media-server': 'MediaServerCheck',
+	'usenet-server': 'UsenetServerCheck',
+	'subtitle-provider': 'SubtitleProviderCheck',
+	'livetv-account': 'LiveTvAccountCheck'
+};
 
+const NOUN: Record<IntegrationKind, string> = {
+	indexer: 'Indexer',
+	'download-client': 'Download client',
+	notification: 'Notification connection',
+	'media-server': 'Media server',
+	'usenet-server': 'Usenet server',
+	'subtitle-provider': 'Subtitle provider',
+	'livetv-account': 'Live TV account'
+};
+
+export function toHealthEntries(integrations: IntegrationHealth[]): Record<string, unknown>[] {
 	const issues: Record<string, unknown>[] = [];
 	let nextId = 1;
 
-	for (const client of clients) {
-		if (!client.enabled) continue;
-		if (client.health === 'failing') {
-			issues.push({
-				id: nextId++,
-				source: 'DownloadClientCheck',
-				type: 'error',
-				message: client.lastFailureMessage ?? `${client.name} is failing`,
-				wikiUrl: null
-			});
-		} else if (client.health === 'warning') {
-			issues.push({
-				id: nextId++,
-				source: 'DownloadClientCheck',
-				type: 'warning',
-				message: client.lastFailureMessage ?? `${client.name} has connection issues`,
-				wikiUrl: null
-			});
-		}
+	for (const integration of integrations) {
+		if (integration.status !== 'failing' && integration.status !== 'warning') continue;
+		const what = `${NOUN[integration.kind]} ${integration.name}`;
+		const fallback =
+			integration.status === 'failing' ? `${what} is failing` : `${what} has connection issues`;
+		issues.push({
+			id: nextId++,
+			source: SOURCE[integration.kind],
+			type: integration.status === 'failing' ? 'error' : 'warning',
+			message: integration.lastError ? `${what}: ${integration.lastError}` : fallback,
+			wikiUrl: null
+		});
 	}
 
 	return issues;
+}
+
+export async function buildHealth(): Promise<Record<string, unknown>[]> {
+	return toHealthEntries(await listIntegrationHealth());
 }
