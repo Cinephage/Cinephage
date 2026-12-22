@@ -4,8 +4,20 @@ import {
 	frameAlignedSegmentDurations,
 	keyframeSegmentDurations,
 	renderMasterPlaylist,
-	renderVodPlaylist
+	renderVodPlaylist,
+	segmentDurationSecFor
 } from './vod-playlist.js';
+
+describe('segmentDurationSecFor', () => {
+	it('shortens remux segments so a heavy file still fits in a browser buffer', () => {
+		expect(segmentDurationSecFor('remux')).toBe(6);
+		expect(segmentDurationSecFor('remux', 20_000_000)).toBe(6);
+		expect(segmentDurationSecFor('remux', 45_000_000)).toBe(4);
+		expect(segmentDurationSecFor('remux', 80_000_000)).toBe(2);
+		expect(segmentDurationSecFor('remux', 150_000_000)).toBe(2);
+		expect(segmentDurationSecFor('transcode', 80_000_000)).toBe(3);
+	});
+});
 
 describe('frameAlignedSegmentDurations', () => {
 	it('splits whole frames into exact GOP segments and a partial tail', () => {
