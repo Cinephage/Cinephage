@@ -9,8 +9,9 @@
  *
  * Fast path: MP4 exposes `nb_frames` in metadata and mkvmerge writes a
  * `NUMBER_OF_FRAMES` stream tag; both are read from headers in milliseconds.
- * Only files without either (e.g. ffmpeg-remuxed MKV) fall back to a packet
- * count, which on a cold multi-gigabyte file can take seconds.
+ * Files without either (e.g. ffmpeg-remuxed MKV) are read near their end: the
+ * last frame's time gives the count. Counting every packet of a multi-gigabyte
+ * file can take longer than the timeout, so it only comes last.
  */
 
 import { spawn } from 'node:child_process';
@@ -25,6 +26,8 @@ export interface VideoStats {
 export const VIDEO_STATS_TIMEOUT_MS = 15_000;
 const METADATA_TIMEOUT_MS = 5_000;
 const CACHE_LIMIT = 100;
+/** Read this much of the end: audio may go on after the last frame. */
+const TAIL_SEC = 30;
 
 const cache = new Map<string, VideoStats | null>();
 
@@ -99,8 +102,10 @@ export function parseVideoMetadataJson(stdout: string): VideoStats | null {
 			stream.tags && typeof stream.tags === 'object'
 				? (stream.tags as Record<string, unknown>)
 				: {};
-		const tagFrames =
-			tags.NUMBER_OF_FRAMES ?? tags.NumberOfFrames ?? tags.number_of_frames ?? undefined;
+		// Older mkvmerge versions add the language: NUMBER_OF_FRAMES-eng.
+		const tagFrames = Object.entries(tags).find(([name]) =>
+			/^number_?of_?frames(-\w+)?$/i.test(name)
+		)?.[1];
 		const frameCount = parseCount(stream.nb_frames) ?? parseCount(tagFrames);
 		const durationSec = parseDuration(parsed);
 		if (frameCount === null) return null;
@@ -148,6 +153,32 @@ function runFfprobe(args: string[], timeoutMs: number): Promise<string | null> {
 	});
 }
 
+/** Frame count from the time of the last frame, for files that do not state it. */
+export function frameCountFromTail(packetTimes: string, fps: number): number | null {
+	let last = -1;
+	for (const line of packetTimes.split('\n')) {
+		const time = Number.parseFloat(line);
+		if (time > last) last = time;
+	}
+	return last < 0 ? null : Math.round(last * fps) + 1;
+}
+
+async function probeTail(sourcePath: string, metadata: string): Promise<VideoStats | null> {
+	const parsed = JSON.parse(metadata) as {
+		streams?: Array<Record<string, unknown>>;
+		format?: { duration?: string };
+	};
+	const fps = parseFrameRate(parsed.streams?.[0]?.r_frame_rate);
+	const durationSec = parseDuration(parsed);
+	if (fps === null || durationSec === null) return null;
+	const args = ['-v', 'error', '-select_streams', 'v:0', '-read_intervals'];
+	args.push(`${Math.max(0, durationSec - TAIL_SEC).toFixed(3)}%`);
+	args.push('-show_entries', 'packet=pts_time', '-of', 'csv=p=0', sourcePath);
+	const times = await runFfprobe(args, METADATA_TIMEOUT_MS);
+	const frameCount = times ? frameCountFromTail(times, fps) : null;
+	return frameCount === null ? null : { fps, frameCount, durationSec };
+}
+
 async function probeVideoStats(sourcePath: string): Promise<VideoStats | null> {
 	// Fast metadata-only pass: MP4 nb_frames / MKV NUMBER_OF_FRAMES tag.
 	const metadataOut = await runFfprobe(
@@ -157,7 +188,7 @@ async function probeVideoStats(sourcePath: string): Promise<VideoStats | null> {
 			'-select_streams',
 			'v:0',
 			'-show_entries',
-			'stream=r_frame_rate,nb_frames:stream_tags=NUMBER_OF_FRAMES:format=duration',
+			'stream=r_frame_rate,nb_frames:stream_tags:format=duration',
 			'-of',
 			'json',
 			sourcePath
@@ -167,6 +198,8 @@ async function probeVideoStats(sourcePath: string): Promise<VideoStats | null> {
 	if (metadataOut) {
 		const fast = parseVideoMetadataJson(metadataOut);
 		if (fast) return fast;
+		const tail = await probeTail(sourcePath, metadataOut);
+		if (tail) return tail;
 	}
 
 	// Fallback: count packets (slower on cold large files, but exact).
