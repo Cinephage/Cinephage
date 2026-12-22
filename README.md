@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Cinephage/Cinephage/releases"><img src="https://img.shields.io/github/v/release/Cinephage/Cinephage?style=flat-square&labelColor=334155&color=0ea5e9" alt="Latest release"></a>&nbsp;
-  <a href="https://github.com/Cinephage/Cinephage/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Cinephage/Cinephage/ci.yml?style=flat-square&labelColor=334155" alt="CI status"></a>&nbsp;
+  <a href="https://github.com/Cinephage/Cinephage/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Cinephage/Cinephage/ci.yml?branch=dev&style=flat-square&labelColor=334155" alt="CI status"></a>&nbsp;
   <a href="https://github.com/Cinephage/Cinephage/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-0ea5e9?style=flat-square&labelColor=334155" alt="GPL-3.0 license"></a>&nbsp;
   <a href="https://discord.gg/scGCBTSWEt"><img src="https://img.shields.io/discord/1449917989561303165?style=flat-square&labelColor=334155&color=5865F2&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
