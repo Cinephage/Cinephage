@@ -13,7 +13,7 @@
  * falls back to a full keyframe probe - a null here never becomes a guess.
  */
 
-import { open } from 'node:fs/promises';
+import { open, type FileHandle } from 'node:fs/promises';
 
 const ID_EBML = 0x1a45dfa3;
 const ID_SEEK_HEAD = 0x114d9b74;
@@ -51,7 +51,7 @@ interface ElementHeader {
 	headerLen: number;
 }
 
-function elementHeader(buf: Buffer, pos: number): ElementHeader | null {
+export function elementHeader(buf: Buffer, pos: number): ElementHeader | null {
 	if (pos < 0 || pos >= buf.length) return null;
 	const first = buf[pos];
 	if (first === 0) return null;
@@ -85,7 +85,7 @@ function elementHeader(buf: Buffer, pos: number): ElementHeader | null {
 	return { id, size: allOnes ? null : size, headerLen: idLen + sizeLen };
 }
 
-function readUint(buf: Buffer, start: number, len: number): number {
+export function readUint(buf: Buffer, start: number, len: number): number {
 	let value = 0;
 	for (let i = 0; i < len; i += 1) value = value * 256 + buf[start + i];
 	return value;
@@ -103,7 +103,7 @@ interface Child {
 }
 
 /** Iterate direct children of an EBML master element buffer. */
-function* children(buf: Buffer): Generator<Child> {
+export function* children(buf: Buffer): Generator<Child> {
 	let pos = 0;
 	while (pos < buf.length) {
 		const header = elementHeader(buf, pos);
@@ -121,7 +121,7 @@ interface InfoResult {
 	durationRaw: number | null;
 }
 
-function parseInfo(buf: Buffer): InfoResult {
+export function parseInfo(buf: Buffer): InfoResult {
 	let timestampScale: number | null = null;
 	let durationRaw: number | null = null;
 	for (const child of children(buf)) {
@@ -261,127 +261,149 @@ export function parseMkvCues(file: Buffer): MkvCueData | null {
 	};
 }
 
+export interface MkvSections {
+	/** File offset cluster positions in the Cues are relative to. */
+	segmentStart: number;
+	info: Buffer;
+	tracks: Buffer;
+	cues: Buffer;
+}
+
+/** Read exactly `size` bytes at `offset`; null when the file ends before. */
+export async function readFully(
+	handle: FileHandle,
+	offset: number,
+	size: number
+): Promise<Buffer | null> {
+	const buf = Buffer.alloc(size);
+	let filled = 0;
+	while (filled < size) {
+		const { bytesRead } = await handle.read(buf, filled, size - filled, offset + filled);
+		if (bytesRead === 0) break;
+		filled += bytesRead;
+	}
+	return filled === size ? buf : null;
+}
+
 /** Read just the metadata elements of an MKV file through the fd. */
-export async function readMkvCueData(filePath: string): Promise<MkvCueData | null> {
-	if (!filePath.toLowerCase().endsWith('.mkv')) return null;
-	let handle: Awaited<ReturnType<typeof open>> | null = null;
+export async function readMkvSections(handle: FileHandle): Promise<MkvSections | null> {
+	const info = await handle.stat();
+	if (info.size < 16) return null;
+
+	const readHeaderAt = async (offset: number) => {
+		const buf = Buffer.alloc(16);
+		const { bytesRead } = await handle.read(buf, 0, 16, offset);
+		return elementHeader(buf.subarray(0, bytesRead), 0);
+	};
+	const readData = (offset: number, size: number) => readFully(handle, offset, size);
+
+	const ebml = await readHeaderAt(0);
+	if (!ebml || ebml.id !== ID_EBML || ebml.size === null) return null;
+	let pos = ebml.headerLen + ebml.size;
+	let segmentStart = -1;
+	let segmentEnd = info.size;
+	while (pos + 8 <= info.size) {
+		const header = await readHeaderAt(pos);
+		if (!header) return null;
+		if (header.id === ID_SEGMENT) {
+			segmentStart = pos + header.headerLen;
+			segmentEnd =
+				header.size === null ? info.size : Math.min(info.size, segmentStart + header.size);
+			break;
+		}
+		if (header.size === null) return null;
+		pos = pos + header.headerLen + header.size;
+	}
+	if (segmentStart < 0) return null;
+
+	let infoData: Buffer | null = null;
+	let tracksData: Buffer | null = null;
+	let cuesData: Buffer | null = null;
+
+	const readElementAt = async (
+		absoluteOffset: number,
+		expectedId: number
+	): Promise<Buffer | null> => {
+		const header = await readHeaderAt(absoluteOffset);
+		if (!header || header.id !== expectedId || header.size === null) return null;
+		if (header.size > CUE_MAX_BYTES) return null;
+		const dataStart = absoluteOffset + header.headerLen;
+		if (dataStart + header.size > info.size) return null;
+		return await readData(dataStart, header.size);
+	};
+
+	// Fast path: SeekHead points straight at Info/Tracks/Cues (a handful of
+	// seeks instead of walking every Cluster, which matters on HDD storage).
 	try {
-		handle = await open(filePath, 'r');
-		const info = await handle.stat();
-		if (info.size < 16) return null;
-
-		const readHeaderAt = async (offset: number) => {
-			const buf = Buffer.alloc(16);
-			const { bytesRead } = await handle!.read(buf, 0, 16, offset);
-			return elementHeader(buf.subarray(0, bytesRead), 0);
-		};
-		const readData = async (offset: number, size: number) => {
-			const buf = Buffer.alloc(size);
-			let filled = 0;
-			while (filled < size) {
-				const { bytesRead } = await handle!.read(buf, filled, size - filled, offset + filled);
-				if (bytesRead === 0) break;
-				filled += bytesRead;
+		const seekHeadHeader = await readHeaderAt(segmentStart);
+		if (seekHeadHeader && seekHeadHeader.id === ID_SEEK_HEAD && seekHeadHeader.size !== null) {
+			const seekStart = segmentStart + seekHeadHeader.headerLen;
+			const seekData = await readData(seekStart, Math.min(seekHeadHeader.size, CUE_MAX_BYTES));
+			if (seekData) {
+				const positions = parseSeekHead(seekData);
+				const infoPos = positions.get(ID_INFO);
+				const tracksPos = positions.get(ID_TRACKS);
+				const cuesPos = positions.get(ID_CUES);
+				if (infoPos !== undefined && tracksPos !== undefined && cuesPos !== undefined) {
+					infoData = await readElementAt(segmentStart + infoPos, ID_INFO);
+					tracksData = await readElementAt(segmentStart + tracksPos, ID_TRACKS);
+					cuesData = await readElementAt(segmentStart + cuesPos, ID_CUES);
+				}
 			}
-			return filled === size ? buf : null;
-		};
+		}
+	} catch {
+		infoData = null;
+		tracksData = null;
+		cuesData = null;
+	}
 
-		const ebml = await readHeaderAt(0);
-		if (!ebml || ebml.id !== ID_EBML || ebml.size === null) return null;
-		let pos = ebml.headerLen + ebml.size;
-		let segmentStart = -1;
-		let segmentEnd = info.size;
-		while (pos + 8 <= info.size) {
+	if (!infoData || !tracksData || !cuesData) {
+		infoData = null;
+		tracksData = null;
+		cuesData = null;
+		pos = segmentStart;
+		while (pos + 8 <= segmentEnd) {
 			const header = await readHeaderAt(pos);
 			if (!header) return null;
-			if (header.id === ID_SEGMENT) {
-				segmentStart = pos + header.headerLen;
-				segmentEnd =
-					header.size === null ? info.size : Math.min(info.size, segmentStart + header.size);
-				break;
+			const dataStart = pos + header.headerLen;
+			if (header.id === ID_INFO || header.id === ID_TRACKS || header.id === ID_CUES) {
+				if (
+					header.size === null ||
+					header.size > CUE_MAX_BYTES ||
+					dataStart + header.size > info.size
+				) {
+					return null;
+				}
+				const data = await readData(dataStart, header.size);
+				if (!data) return null;
+				if (header.id === ID_INFO) infoData = data;
+				else if (header.id === ID_TRACKS) tracksData = data;
+				else cuesData = data;
+				pos = dataStart + header.size;
+				if (infoData && tracksData && cuesData) break;
+				continue;
 			}
 			if (header.size === null) return null;
-			pos = pos + header.headerLen + header.size;
+			pos = dataStart + header.size;
 		}
-		if (segmentStart < 0) return null;
+	}
 
-		let infoData: Buffer | null = null;
-		let tracksData: Buffer | null = null;
-		let cuesData: Buffer | null = null;
+	if (!infoData || !tracksData || !cuesData) return null;
+	return { segmentStart, info: infoData, tracks: tracksData, cues: cuesData };
+}
 
-		const readElementAt = async (
-			absoluteOffset: number,
-			expectedId: number
-		): Promise<Buffer | null> => {
-			const header = await readHeaderAt(absoluteOffset);
-			if (!header || header.id !== expectedId || header.size === null) return null;
-			if (header.size > CUE_MAX_BYTES) return null;
-			const dataStart = absoluteOffset + header.headerLen;
-			if (dataStart + header.size > info.size) return null;
-			return await readData(dataStart, header.size);
-		};
-
-		// Fast path: SeekHead points straight at Info/Tracks/Cues (a handful of
-		// seeks instead of walking every Cluster, which matters on HDD storage).
-		try {
-			const seekHeadHeader = await readHeaderAt(segmentStart);
-			if (seekHeadHeader && seekHeadHeader.id === ID_SEEK_HEAD && seekHeadHeader.size !== null) {
-				const seekStart = segmentStart + seekHeadHeader.headerLen;
-				const seekData = await readData(seekStart, Math.min(seekHeadHeader.size, CUE_MAX_BYTES));
-				if (seekData) {
-					const positions = parseSeekHead(seekData);
-					const infoPos = positions.get(ID_INFO);
-					const tracksPos = positions.get(ID_TRACKS);
-					const cuesPos = positions.get(ID_CUES);
-					if (infoPos !== undefined && tracksPos !== undefined && cuesPos !== undefined) {
-						infoData = await readElementAt(segmentStart + infoPos, ID_INFO);
-						tracksData = await readElementAt(segmentStart + tracksPos, ID_TRACKS);
-						cuesData = await readElementAt(segmentStart + cuesPos, ID_CUES);
-					}
-				}
-			}
-		} catch {
-			infoData = null;
-			tracksData = null;
-			cuesData = null;
-		}
-
-		if (!infoData || !tracksData || !cuesData) {
-			infoData = null;
-			tracksData = null;
-			cuesData = null;
-			pos = segmentStart;
-			while (pos + 8 <= segmentEnd) {
-				const header = await readHeaderAt(pos);
-				if (!header) return null;
-				const dataStart = pos + header.headerLen;
-				if (header.id === ID_INFO || header.id === ID_TRACKS || header.id === ID_CUES) {
-					if (
-						header.size === null ||
-						header.size > CUE_MAX_BYTES ||
-						dataStart + header.size > info.size
-					) {
-						return null;
-					}
-					const data = await readData(dataStart, header.size);
-					if (!data) return null;
-					if (header.id === ID_INFO) infoData = data;
-					else if (header.id === ID_TRACKS) tracksData = data;
-					else cuesData = data;
-					pos = dataStart + header.size;
-					if (infoData && tracksData && cuesData) break;
-					continue;
-				}
-				if (header.size === null) return null;
-				pos = dataStart + header.size;
-			}
-		}
-
-		if (!infoData || !tracksData || !cuesData) return null;
-		const parsedInfo = parseInfo(infoData);
-		const videoTrack = parseVideoTrackNumber(tracksData);
+/** Video keyframe times of an MKV file; null when its index cannot be used. */
+export async function readMkvCueData(filePath: string): Promise<MkvCueData | null> {
+	if (!filePath.toLowerCase().endsWith('.mkv')) return null;
+	let handle: FileHandle | null = null;
+	try {
+		handle = await open(filePath, 'r');
+		const sections = await readMkvSections(handle);
+		if (!sections) return null;
+		const parsedInfo = parseInfo(sections.info);
+		const videoTrack = parseVideoTrackNumber(sections.tracks);
 		if (videoTrack === null || parsedInfo.durationRaw === null) return null;
-		const cueTimesUs = parseCues(cuesData, videoTrack, parsedInfo.timestampScale);
+		const cueTimesUs = parseCues(sections.cues, videoTrack, parsedInfo.timestampScale);
 		if (cueTimesUs.length === 0) return null;
 		const scale = parsedInfo.timestampScale / 1_000_000_000;
 		const durationSec = parsedInfo.durationRaw * scale;

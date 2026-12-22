@@ -41,6 +41,11 @@ vi.mock('./subtitle-extract.js', () => ({
 		})
 }));
 
+const indexed = vi.hoisted(() => ({
+	read: vi.fn<() => Promise<{ format: 'srt' | 'ass'; content: string } | null>>()
+}));
+vi.mock('./mkv-subtitles.js', () => ({ readIndexedSubtitle: indexed.read }));
+
 const { EmbeddedSubtitleStore } = await import('./embedded-subtitle-store.js');
 
 describe('EmbeddedSubtitleStore', () => {
@@ -60,6 +65,7 @@ describe('EmbeddedSubtitleStore', () => {
 
 	beforeEach(async () => {
 		runs.length = 0;
+		indexed.read.mockReset().mockResolvedValue(null);
 		base = await mkdtemp(join(tmpdir(), 'subtitle-store-'));
 		film = join(base, 'film.mkv');
 		await writeFile(film, 'video');
@@ -82,6 +88,18 @@ describe('EmbeddedSubtitleStore', () => {
 		expect(await ask('s2', 6)).toEqual({ ok: true, text: 'WEBVTT\n\ntrack 6\n' });
 		expect(runs).toHaveLength(1);
 		expect((await readdir(join(base, 'cache'))).some((name) => name.endsWith('.tmp'))).toBe(false);
+	});
+
+	it('reads only the wanted track when the file indexes its subtitles', async () => {
+		indexed.read.mockResolvedValue({ format: 'srt', content: 'subtitle text' });
+		const result = ask('s1', 6);
+		await nextRun(1);
+		expect(runs[0].options.sourcePath).toMatch(/source\.srt$/);
+		expect(runs[0].options.outputs.map((output) => output.streamIndex)).toEqual([0]);
+		await runs[0].finish();
+		expect((await result).ok).toBe(true);
+		expect((await ask('s2', 6)).ok).toBe(true);
+		expect(runs).toHaveLength(1);
 	});
 
 	it('keeps extracting after the session ends and shares it with the next one', async () => {
