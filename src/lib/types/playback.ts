@@ -201,6 +201,8 @@ export interface PlaybackDecision {
 		/** Encoder target when transcoding (v1 software H.264). */
 		targetCodec?: string;
 		hdrToSdr: boolean;
+		/** Copied Dolby Vision without an HDR10/HLG picture underneath: has to stay signalled. */
+		dolbyVisionOnly?: boolean;
 		/** Output resolution when the source exceeds the profile's decode cap. */
 		scale: { width: number; height: number } | null;
 		maxBitrate?: number;

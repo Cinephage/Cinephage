@@ -398,6 +398,13 @@ export function decidePlayback(
 		scale = evaluation.scale;
 	}
 
+	const categories = evaluation.hdrCategories;
+	const dolbyVisionOnly =
+		method === 'remux' &&
+		categories.length === 1 &&
+		categories[0] === 'dv' &&
+		video.codec === 'hevc';
+
 	return {
 		method,
 		reasons,
@@ -406,6 +413,7 @@ export function decidePlayback(
 			sourceCodec: video.codec,
 			targetCodec: videoTargetCodec,
 			hdrToSdr,
+			...(dolbyVisionOnly && { dolbyVisionOnly }),
 			scale,
 			maxBitrate: method === 'transcode' ? streamingCap : undefined
 		},

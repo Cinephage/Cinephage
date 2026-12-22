@@ -257,6 +257,22 @@ describe('decidePlayback - remux', () => {
 		});
 	});
 
+	it('flags copied Dolby Vision only when it has no HDR10 picture underneath', () => {
+		const profile = customProfile({
+			video: [{ codec: 'hevc', maxBitDepth: 10, maxResolution: '3840x2160', hdr: ['dv', 'hdr10'] }]
+		});
+		const remux = (hdr: string) =>
+			decidePlayback(
+				makeInventory({ container: 'mkv', video: { codec: 'hevc', bitDepth: 10, hdr } }),
+				profile,
+				{ forceTranscode: true }
+			);
+		expect(remux('Dolby Vision').method).toBe('remux');
+		expect(remux('Dolby Vision').video.dolbyVisionOnly).toBe(true);
+		expect(remux('Dolby Vision HDR10').method).toBe('remux');
+		expect(remux('Dolby Vision HDR10').video.dolbyVisionOnly).toBeUndefined();
+	});
+
 	it('remuxes when the source exceeds the static bitrate but fits the streaming cap', () => {
 		const profile = customProfile({ maxStaticBitrate: 5_000_000, maxStreamingBitrate: 20_000_000 });
 		const decision = decidePlayback(

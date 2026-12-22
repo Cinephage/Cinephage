@@ -102,6 +102,24 @@ describe('buildFfmpegArgs remux', () => {
 		]);
 	});
 
+	it('keeps Dolby Vision signalled when nothing else can be shown', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			decision: decision({
+				method: 'remux',
+				video: {
+					action: 'copy',
+					sourceCodec: 'hevc',
+					hdrToSdr: false,
+					dolbyVisionOnly: true,
+					scale: null
+				}
+			})
+		});
+		const tag = args.indexOf('-tag:v');
+		expect(args.slice(tag, tag + 4)).toEqual(['-tag:v', 'dvh1', '-strict', 'unofficial']);
+	});
+
 	it('tags copied HEVC as hvc1 for fMP4 HLS and leaves H.264 untagged', () => {
 		const hevc = buildFfmpegArgs({
 			...baseInput,
