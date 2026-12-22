@@ -196,6 +196,18 @@ describe('POST /api/music/albums', () => {
 		expect(data.error).toMatch(/does not belong/i);
 	});
 
+	it('rejects a release with no tracks instead of adding a dead album', async () => {
+		mocked.getReleaseGroupWithTracklist.mockResolvedValue({
+			group: RELEASE_GROUP,
+			release: { ...RELEASE, trackCount: 0, tracks: [] }
+		});
+
+		const { status, data } = await api.post<any>(POST, { releaseGroupMbid: RELEASE_GROUP_MBID });
+
+		expect(status).toBe(400);
+		expect(data.error).toMatch(/no tracks/i);
+	});
+
 	it('searches the album it just created when search-on-add is set', async () => {
 		const { status } = await api.post<any>(POST, {
 			releaseGroupMbid: RELEASE_GROUP_MBID,

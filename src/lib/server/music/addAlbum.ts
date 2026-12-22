@@ -122,6 +122,15 @@ export async function addOneMusicAlbum(
 			}
 		}
 
+		// A release with no tracklist is nothing to monitor, match files against,
+		// or search for - usually a bootleg/video-only entry MusicBrainz still
+		// lists as a release. Reject it rather than add a dead album row.
+		if (release.trackCount === 0) {
+			throw new AddAlbumValidationError(
+				`"${releaseGroup.title}" has no tracks in MusicBrainz and cannot be added`
+			);
+		}
+
 		result = musicAlbumService.addAlbum({
 			releaseGroup,
 			release,
