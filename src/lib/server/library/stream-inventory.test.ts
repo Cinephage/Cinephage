@@ -37,6 +37,22 @@ function output(
 }
 
 describe('buildStreamInventory', () => {
+	it('keeps the Dolby Vision profile, which the HDR name does not tell', () => {
+		const video = (dv_profile: number) =>
+			buildStreamInventory(
+				output([
+					stream({
+						index: 0,
+						codec_type: 'video',
+						codec_name: 'hevc',
+						side_data_list: [{ side_data_type: 'DOVI configuration record', dv_profile }]
+					})
+				])
+			).video;
+		expect(video(7)).toMatchObject({ hdr: 'Dolby Vision HDR10', dolbyVisionProfile: 7 });
+		expect(video(8)).toMatchObject({ hdr: 'Dolby Vision HDR10', dolbyVisionProfile: 8 });
+	});
+
 	it('keeps every audio and subtitle track with index, codec, language and dispositions', () => {
 		const inv = buildStreamInventory(
 			output(

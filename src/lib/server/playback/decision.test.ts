@@ -257,20 +257,25 @@ describe('decidePlayback - remux', () => {
 		});
 	});
 
-	it('flags copied Dolby Vision only when it has no HDR10 picture underneath', () => {
+	it('flags copied Dolby Vision, except profile 7 and files of unknown profile', () => {
 		const profile = customProfile({
 			video: [{ codec: 'hevc', maxBitDepth: 10, maxResolution: '3840x2160', hdr: ['dv', 'hdr10'] }]
 		});
-		const remux = (hdr: string) =>
-			decidePlayback(
-				makeInventory({ container: 'mkv', video: { codec: 'hevc', bitDepth: 10, hdr } }),
-				profile,
-				{ forceTranscode: true }
-			);
-		expect(remux('Dolby Vision').method).toBe('remux');
-		expect(remux('Dolby Vision').video.dolbyVisionOnly).toBe(true);
-		expect(remux('Dolby Vision HDR10').method).toBe('remux');
-		expect(remux('Dolby Vision HDR10').video.dolbyVisionOnly).toBeUndefined();
+		const flagged = (hdr: string, dolbyVisionProfile?: number) => {
+			const inventory = makeInventory({
+				container: 'mkv',
+				video: { codec: 'hevc', bitDepth: 10, hdr }
+			});
+			inventory.video!.dolbyVisionProfile = dolbyVisionProfile;
+			const decision = decidePlayback(inventory, profile, { forceTranscode: true });
+			expect(decision.method).toBe('remux');
+			return decision.video.dolbyVision === true;
+		};
+		expect(flagged('Dolby Vision')).toBe(true);
+		expect(flagged('Dolby Vision HDR10', 8)).toBe(true);
+		expect(flagged('Dolby Vision HDR10', 7)).toBe(false);
+		expect(flagged('Dolby Vision HDR10')).toBe(false);
+		expect(flagged('HDR10')).toBe(false);
 	});
 
 	it('remuxes when the source exceeds the static bitrate but fits the streaming cap', () => {

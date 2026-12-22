@@ -25,6 +25,8 @@ export interface VideoStreamFacts {
 	pixFmt?: string;
 	/** Display name from the media-info HDR detector (`HDR10`, `HLG`, `Dolby Vision HDR10`, …). */
 	hdr?: string;
+	/** Dolby Vision profile (5, 7, 8…); absent on files scanned before it was kept. */
+	dolbyVisionProfile?: number;
 	colorTransfer?: string;
 	colorPrimaries?: string;
 }
@@ -201,8 +203,8 @@ export interface PlaybackDecision {
 		/** Encoder target when transcoding (v1 software H.264). */
 		targetCodec?: string;
 		hdrToSdr: boolean;
-		/** Copied Dolby Vision without an HDR10/HLG picture underneath: has to stay signalled. */
-		dolbyVisionOnly?: boolean;
+		/** The copied stream is Dolby Vision and has to be announced as such. */
+		dolbyVision?: boolean;
 		/** Output resolution when the source exceeds the profile's decode cap. */
 		scale: { width: number; height: number } | null;
 		maxBitrate?: number;

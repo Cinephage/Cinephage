@@ -310,10 +310,10 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 		args.push('-c:v', 'copy');
 		// fMP4/CMAF expects hvc1 for copied HEVC; ffmpeg's default is hev1, which
 		// MSE clients (Chromium/WebView) reject. Jellyfin tags it hvc1 too.
-		// Dolby Vision without a base layer is green and purple when decoded as
-		// plain HEVC: dvh1 and its configuration box (which ffmpeg only writes in
-		// unofficial mode) tell the client to process it.
-		if (decision.video.dolbyVisionOnly) {
+		// Clients decode hvc1 as plain HEVC, which drops Dolby Vision and turns the
+		// picture green and purple when there is no HDR10 one underneath. dvh1 and
+		// its configuration box, which ffmpeg only writes in unofficial mode, keep it.
+		if (decision.video.dolbyVision) {
 			args.push('-tag:v', 'dvh1', '-strict', 'unofficial');
 		} else if (decision.video.sourceCodec === 'hevc') {
 			args.push('-tag:v', 'hvc1');

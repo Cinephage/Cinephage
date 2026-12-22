@@ -102,7 +102,7 @@ describe('buildFfmpegArgs remux', () => {
 		]);
 	});
 
-	it('keeps Dolby Vision signalled when nothing else can be shown', () => {
+	it('keeps Dolby Vision signalled', () => {
 		const args = buildFfmpegArgs({
 			...baseInput,
 			decision: decision({
@@ -111,7 +111,7 @@ describe('buildFfmpegArgs remux', () => {
 					action: 'copy',
 					sourceCodec: 'hevc',
 					hdrToSdr: false,
-					dolbyVisionOnly: true,
+					dolbyVision: true,
 					scale: null
 				}
 			})

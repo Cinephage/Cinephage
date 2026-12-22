@@ -398,12 +398,14 @@ export function decidePlayback(
 		scale = evaluation.scale;
 	}
 
+	// Profile 5 has no other picture and profile 8 is a single layer. Profile 7
+	// carries a second layer that clients do not take in this form: it stays HDR10.
 	const categories = evaluation.hdrCategories;
-	const dolbyVisionOnly =
+	const dolbyVision =
 		method === 'remux' &&
-		categories.length === 1 &&
-		categories[0] === 'dv' &&
-		video.codec === 'hevc';
+		video.codec === 'hevc' &&
+		categories.includes('dv') &&
+		(categories.length === 1 || video.dolbyVisionProfile === 8);
 
 	return {
 		method,
@@ -413,7 +415,7 @@ export function decidePlayback(
 			sourceCodec: video.codec,
 			targetCodec: videoTargetCodec,
 			hdrToSdr,
-			...(dolbyVisionOnly && { dolbyVisionOnly }),
+			...(dolbyVision && { dolbyVision }),
 			scale,
 			maxBitrate: method === 'transcode' ? streamingCap : undefined
 		},
