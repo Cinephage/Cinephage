@@ -18,15 +18,14 @@
 			path?: string | null;
 		};
 		qualityProfiles: Array<{ id: string; name: string }>;
-		/** What "inherit" resolves to, shown on the empty option. */
-		inheritedProfileName: string | null;
+		/** What "inherit" resolves to - artist, then library, then the install default. */
+		inheritedProfile: { id: string; name: string };
 		saving: boolean;
 		onClose: () => void;
 		onSave: (data: AlbumEditData) => void;
 	}
 
-	let { open, album, qualityProfiles, inheritedProfileName, saving, onClose, onSave }: Props =
-		$props();
+	let { open, album, qualityProfiles, inheritedProfile, saving, onClose, onSave }: Props = $props();
 
 	let title = $state('');
 	let year = $state('');
@@ -208,12 +207,9 @@
 					bind:value={qualityProfileId}
 					disabled={saving}
 				>
-					<option value="">
-						{inheritedProfileName
-							? m.music_inheritDefault({ name: inheritedProfileName })
-							: m.music_inheritProfile()}
-					</option>
-					{#each qualityProfiles as profile (profile.id)}
+					<option value="" hidden>{inheritedProfile.name}</option>
+					<option value={inheritedProfile.id}>{inheritedProfile.name}</option>
+					{#each qualityProfiles.filter((profile) => profile.id !== inheritedProfile.id) as profile (profile.id)}
 						<option value={profile.id}>{profile.name}</option>
 					{/each}
 				</select>

@@ -5777,8 +5777,6 @@
 	"music_tierLabel": "Bezeichnung",
 	"music_tierFormats": "Formate",
 	"music_tierMinBitrate": "Min. kbps",
-	"music_inheritProfile": "Vom Künstler erben",
-	"music_inheritDefault": "Erben ({name})",
 	"music_tierLossless": "Lossless",
 	"music_tierLossy": "Lossy",
 	"music_tierStreaming": "Streaming",

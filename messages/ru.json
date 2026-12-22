@@ -5777,8 +5777,6 @@
 	"music_tierLabel": "Метка",
 	"music_tierFormats": "Форматы",
 	"music_tierMinBitrate": "Мин. kbps",
-	"music_inheritProfile": "Наследовать от исполнителя",
-	"music_inheritDefault": "Наследовать ({name})",
 	"music_tierLossless": "Без потерь",
 	"music_tierLossy": "С потерями",
 	"music_tierStreaming": "Стриминг",

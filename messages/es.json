@@ -5777,8 +5777,6 @@
 	"music_tierLabel": "Etiqueta",
 	"music_tierFormats": "Formatos",
 	"music_tierMinBitrate": "kbps mín.",
-	"music_inheritProfile": "Heredar del artista",
-	"music_inheritDefault": "Heredar ({name})",
 	"music_tierLossless": "Sin pérdida",
 	"music_tierLossy": "Con pérdida",
 	"music_tierStreaming": "Streaming",

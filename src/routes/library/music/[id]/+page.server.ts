@@ -30,6 +30,10 @@ export const load: PageServerLoad = async ({ params }) => {
 		? deezerSupplement.similarArtists
 		: await fetchDeezerSimilarArtists(album.artistName);
 
+	// What "inherit" resolves to for this album: the artist's profile, then
+	// the library's, then the install default.
+	const inherited = musicProfileService.resolveForArtist(album.artistId);
+
 	return {
 		album: {
 			...album,
@@ -45,9 +49,7 @@ export const load: PageServerLoad = async ({ params }) => {
 			name: profile.name,
 			isDefault: profile.isDefault
 		})),
-		// What "inherit" resolves to for this album: the artist's profile, or
-		// the install default when the artist has none.
-		inheritedProfileName: musicProfileService.resolveForArtist(album.artistId).name,
+		inheritedProfile: { id: inherited.id, name: inherited.name },
 		// The album's related row: the rest of this artist's discography. Music
 		// has no TMDB-style "similar" endpoint, and the artist's own catalogue is
 		// the honest neighbour set.

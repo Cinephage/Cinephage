@@ -614,12 +614,9 @@
 							disabled={profileBusy}
 							onchange={(event) => saveProfile(event.currentTarget.value || null)}
 						>
-							<option value="">
-								{data.defaultProfileName
-									? m.music_inheritDefault({ name: data.defaultProfileName })
-									: m.music_inheritProfile()}
-							</option>
-							{#each data.qualityProfiles as profile (profile.id)}
+							<option value="" hidden>{data.inheritedProfile.name}</option>
+							<option value={data.inheritedProfile.id}>{data.inheritedProfile.name}</option>
+							{#each data.qualityProfiles.filter((profile) => profile.id !== data.inheritedProfile.id) as profile (profile.id)}
 								<option value={profile.id}>{profile.name}</option>
 							{/each}
 						</select>
@@ -656,12 +653,9 @@
 		<label class="form-control">
 			<span class="mb-1 text-xs text-base-content/50 uppercase">{m.common_qualityProfile()}</span>
 			<select class="select-bordered select w-full select-sm" bind:value={editQualityProfileId}>
-				<option value="">
-					{data.defaultProfileName
-						? m.music_inheritDefault({ name: data.defaultProfileName })
-						: m.music_inheritProfile()}
-				</option>
-				{#each data.qualityProfiles as profile (profile.id)}
+				<option value="" hidden>{data.inheritedProfile.name}</option>
+				<option value={data.inheritedProfile.id}>{data.inheritedProfile.name}</option>
+				{#each data.qualityProfiles.filter((profile) => profile.id !== data.inheritedProfile.id) as profile (profile.id)}
 					<option value={profile.id}>{profile.name}</option>
 				{/each}
 			</select>

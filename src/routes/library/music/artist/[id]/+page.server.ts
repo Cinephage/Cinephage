@@ -36,13 +36,15 @@ export const load: PageServerLoad = async ({ params }) => {
 		byAlbum.set(song.albumId, [...(byAlbum.get(song.albumId) ?? []), song]);
 	}
 
+	const inheritedProfile = musicProfileService.resolveLibraryDefault(artist.libraryId);
+
 	return {
 		artist,
 		qualityProfiles: musicProfileService.list().map((profile) => ({
 			id: profile.id,
 			name: profile.name
 		})),
-		defaultProfileName: musicProfileService.getDefault()?.name ?? null,
+		inheritedProfile: { id: inheritedProfile.id, name: inheritedProfile.name },
 		albums: albums.map((album) => ({ ...album, tracks: byAlbum.get(album.id) ?? [] })),
 		songs,
 		featured: deriveFeaturedArtists(

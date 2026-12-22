@@ -31,12 +31,12 @@
 	const musicBackHref = $derived(getLibraryDetailBackHref('music', '/library/music'));
 
 	const album = $derived(data.album);
-	
+
 	const qualityProfileName = $derived(
 		album.qualityProfileId
 			? (data.qualityProfiles.find((profile) => profile.id === album.qualityProfileId)?.name ??
 					null)
-			: (data.inheritedProfileName ?? null)
+			: data.inheritedProfile.name
 	);
 	// The toggle is optimistic: null means "whatever the server sent", and a
 	// failure puts the override back rather than leaving the UI lying.
@@ -424,7 +424,7 @@
 						<FactRow label={m.common_genres()} variant="block">
 							<div class="flex flex-wrap gap-1">
 								{#each album.genres.slice(0, 8) as genre (genre)}
-									<span class="badge badge-accent badge-xs">{genre}</span>
+									<span class="badge badge-xs badge-accent">{genre}</span>
 								{/each}
 								{#if album.genres.length > 8}
 									<span class="badge badge-ghost badge-xs" title={album.genres.slice(8).join(', ')}>
@@ -555,7 +555,7 @@
 	open={editOpen}
 	{album}
 	qualityProfiles={data.qualityProfiles}
-	inheritedProfileName={data.inheritedProfileName}
+	inheritedProfile={data.inheritedProfile}
 	saving={editSaving}
 	onClose={() => (editOpen = false)}
 	onSave={saveAlbumEdit}

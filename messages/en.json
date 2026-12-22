@@ -6223,8 +6223,6 @@
 	"music_tierMinBitDepth": "Min bit depth",
 	"music_profileSizeFloor": "Minimum album size (MB, blank = no floor)",
 	"music_profileSizeCeiling": "Maximum album size (MB, blank = no ceiling)",
-	"music_inheritProfile": "Inherit from artist",
-	"music_inheritDefault": "Inherit ({name})",
 	"music_useDefaultProfile": "Default ({name})",
 	"music_addProfileHint": "Blank follows the library then the instance default. Albums added through an artist inherit the artist's profile.",
 	"music_add_monitoredDescYes": "Monitored - will be downloaded when available",

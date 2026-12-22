@@ -68,6 +68,7 @@ export interface ArtistRecord {
 	monitored: boolean | null;
 	/** Null = inherit the default music quality profile. */
 	qualityProfileId: string | null;
+	libraryId: string | null;
 	added: string | null;
 }
 
@@ -339,6 +340,7 @@ export class MusicArtistService {
 					imagePath: artists.imagePath,
 					monitored: artists.monitored,
 					qualityProfileId: artists.qualityProfileId,
+					libraryId: artists.libraryId,
 					added: artists.added
 				})
 				.from(artists)
@@ -368,6 +370,7 @@ export class MusicArtistService {
 				imagePath: artists.imagePath,
 				monitored: artists.monitored,
 				qualityProfileId: artists.qualityProfileId,
+				libraryId: artists.libraryId,
 				added: artists.added
 			})
 			.from(artists)
