@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { getFfmpegPath, probeFfmpeg } from './ffmpeg.js';
 import {
 	clearVideoStatsCache,
+	frameCountFromTail,
 	parseFrameRate,
 	parseVideoMetadataJson,
 	parseVideoStatsJson,
@@ -83,6 +84,13 @@ describeWithFfmpeg('resolveVideoStats (real ffmpeg)', () => {
 	});
 });
 
+describe('frameCountFromTail', () => {
+	it('counts up to the last frame, whatever the packet order', () => {
+		expect(frameCountFromTail('11.8\n11.958\n11.917\n', 24)).toBe(288);
+		expect(frameCountFromTail('N/A\n', 24)).toBeNull();
+	});
+});
+
 describe('parseVideoMetadataJson', () => {
 	it('reads the MKV NUMBER_OF_FRAMES tag without counting packets', () => {
 		const json = JSON.stringify({
@@ -94,6 +102,13 @@ describe('parseVideoMetadataJson', () => {
 			frameCount: 166858,
 			durationSec: 6674.336
 		});
+	});
+
+	it('reads the tag with a language suffix', () => {
+		const json = JSON.stringify({
+			streams: [{ r_frame_rate: '24/1', tags: { 'NUMBER_OF_FRAMES-eng': '139296' } }]
+		});
+		expect(parseVideoMetadataJson(json)?.frameCount).toBe(139296);
 	});
 
 	it('reads MP4 nb_frames and rejects metadata without a frame count', () => {
