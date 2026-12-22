@@ -165,7 +165,7 @@
 
 	async function removeArtist(deleteFiles: boolean, removeFromLibrary: boolean) {
 		if (deleting) return;
-		
+
 		if (!deleteFiles && !removeFromLibrary) {
 			deleteOpen = false;
 			return;
@@ -572,7 +572,7 @@
 					/>
 					<FactRow label={m.music_tabAlbums()} value={data.counts.albums} />
 					<FactRow label={m.music_tabSongs()} value={data.counts.songs} />
-					<FactRow label={m.music_inLibrary()} value={data.counts.inLibrary} />
+					<FactRow label={m.music_tracksPresentLabel()} value={data.fileStats.count} />
 					{#if artist.mbid}
 						<FactRow
 							label="MusicBrainz"

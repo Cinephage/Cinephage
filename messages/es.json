@@ -5911,6 +5911,7 @@
 	"music_grabbed": "{title} tomado",
 	"music_bulkGrabbed": "{count} de {total} descargados",
 	"music_inLibrary": "Archivos presentes",
+	"music_tracksPresentLabel": "Pistas presentes",
 	"music_inLibraryLabel": "En la biblioteca",
 	"music_indexer": "Indexador",
 	"music_labelLabel": "Sello",

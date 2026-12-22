@@ -233,7 +233,7 @@
 			? [
 					{
 						key: 'discover',
-						icon: Compass,
+						icon: Plus,
 						label: m.music_browseDiscover(),
 						dropdown: discoverSourceOptions
 					}
@@ -513,7 +513,7 @@
 
 						{#if fileStats}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_inLibrary()}</div>
+								<div class="text-xs text-base-content/50">{m.music_tracksPresentLabel()}</div>
 								<div class="font-medium">{fileStats.count}</div>
 							</div>
 							<div>
