@@ -15,8 +15,7 @@ import { resolveVideoStats } from './video-stats.js';
 import {
 	frameAlignedSegmentDurations,
 	keyframeSegmentDurations,
-	renderVodPlaylist,
-	segmentDurationSecFor
+	renderVodPlaylist
 } from './vod-playlist.js';
 
 export interface SessionVodPlaylistInput {
@@ -25,6 +24,8 @@ export interface SessionVodPlaylistInput {
 	startPositionSec: number;
 	durationSec: number;
 	fps?: number | null;
+	/** Segment length to cut at, the same as ffmpeg's `-hls_time`. */
+	segmentDurationSec: number;
 }
 
 export interface SessionVodPlaylist {
@@ -80,7 +81,7 @@ async function cachedKeyframeScan(sourcePath: string): Promise<number[] | null> 
 export async function buildSessionVodPlaylist(
 	input: SessionVodPlaylistInput
 ): Promise<SessionVodPlaylist | null> {
-	const segmentSec = segmentDurationSecFor(input.method);
+	const segmentSec = input.segmentDurationSec;
 	const start = Math.max(0, input.startPositionSec);
 
 	if (input.method === 'transcode') {

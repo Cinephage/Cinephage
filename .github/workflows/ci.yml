@@ -1,6 +1,7 @@
 # Continuous Integration - Code quality checks
 #
-# Runs on pushes to dev/main and pull requests targeting dev
+# Runs on pushes to dev and pull requests targeting dev. On main, the Release
+# workflow calls it and only releases once it has passed.
 # Validates: formatting, linting, type checking, tests, and the BASE_PATH build.
 # The default build is validated by the Docker Build workflow, which compiles
 # the app inside the image and health-checks the running container.
@@ -17,9 +18,10 @@ concurrency:
 
 on:
   push:
-    branches: [dev, main]
+    branches: [dev]
   pull_request:
     branches: [dev]
+  workflow_call:
 
 jobs:
   format:
