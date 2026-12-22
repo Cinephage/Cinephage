@@ -72,7 +72,12 @@
 					aria-expanded={open}
 				>
 					<div class="h-12 w-12 shrink-0 overflow-hidden rounded bg-base-300">
-						<AlbumCover albumId={album.id} hasCover={album.hasCover} />
+						<AlbumCover
+							albumId={album.id}
+							hasCover={album.hasCover}
+							alt={album.title}
+							placeholderTextClass="text-[0.5rem]"
+						/>
 					</div>
 
 					<div class="min-w-0 flex-1">

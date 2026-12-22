@@ -25,6 +25,7 @@
 		POSTER_TONE
 	} from '#lib/components/ui/poster-tags.js';
 	import { imageError } from '#lib/actions/image-error.js';
+	import AlbumCoverPlaceholder from '#lib/components/music/AlbumCoverPlaceholder.svelte';
 	import type { MediaCardView, LibraryKind } from './media-view.js';
 	import type { Snippet } from 'svelte';
 
@@ -139,6 +140,8 @@
 			loading="lazy"
 			use:imageError={() => (artFailed = true)}
 		/>
+	{:else if view.kind === 'album'}
+		<AlbumCoverPlaceholder title={view.title} textClass="text-sm" />
 	{:else}
 		<div class="flex h-full w-full items-center justify-center bg-base-300">
 			<FallbackIcon class="h-10 w-10 text-base-content/25" />

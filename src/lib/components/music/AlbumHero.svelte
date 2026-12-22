@@ -2,7 +2,6 @@
 	import { withBase } from '#lib/paths.js';
 	import {
 		Check,
-		EighthNotes,
 		Download,
 		ExternalLink,
 		Eye,
@@ -22,6 +21,7 @@
 	import DetailActionBar from '#lib/components/library/DetailActionBar.svelte';
 	import DetailMobileBar from '#lib/components/library/DetailMobileBar.svelte';
 	import type { DetailAction } from '#lib/components/library/detail-actions.js';
+	import AlbumCoverPlaceholder from './AlbumCoverPlaceholder.svelte';
 	import { formatRuntime, trackProgress } from './music-card.js';
 	import type { AlbumHeroAlbum } from './music-card.js';
 
@@ -257,8 +257,8 @@
 								use:imageError={() => (coverFailed = true)}
 							/>
 						{:else}
-							<div class="flex aspect-square w-full items-center justify-center bg-base-300">
-								<EighthNotes class="h-12 w-12 text-base-content/25" />
+							<div class="aspect-square w-full">
+								<AlbumCoverPlaceholder title={album.title} textClass="text-lg" />
 							</div>
 						{/if}
 					</div>

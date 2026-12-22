@@ -1087,7 +1087,7 @@
 										albumId={album.albumId}
 										hasCover={album.hasCover}
 										alt={album.title}
-										iconClass="h-6 w-6 text-base-content/30"
+										placeholderTextClass="text-[0.5rem]"
 									/>
 								</div>
 								<div class="min-w-0 flex-1">

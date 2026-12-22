@@ -13,6 +13,8 @@
 		Search,
 		Download
 	} from '@lucide/svelte';
+	import { imageError } from '#lib/actions/image-error.js';
+	import AlbumCoverPlaceholder from '#lib/components/music/AlbumCoverPlaceholder.svelte';
 	import type { LibraryKind, MediaRowView } from './media-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -51,6 +53,9 @@
 		artist: Mic2
 	};
 	const FallbackIcon = $derived(FALLBACK_ICON[row.kind]);
+	// A cover URL can 404 (an album whose release has no Cover Art Archive
+	// image) - without this the card shows the browser's broken-image glyph.
+	let artFailed = $state(false);
 	const downloading = $derived(downloadingIds.has(row.id));
 </script>
 
@@ -174,13 +179,16 @@
 					class="h-full w-full object-cover"
 					loading="lazy"
 				/>
-			{:else if row.art?.source === 'url'}
+			{:else if row.art?.source === 'url' && !artFailed}
 				<img
 					src={withBase(row.art.url)}
 					alt={row.title}
 					class="h-full w-full object-cover"
 					loading="lazy"
+					use:imageError={() => (artFailed = true)}
 				/>
+			{:else if row.kind === 'album'}
+				<AlbumCoverPlaceholder title={row.title} textClass="text-[0.5rem]" />
 			{:else}
 				<div class="flex h-full w-full items-center justify-center">
 					<FallbackIcon class="h-5 w-5 opacity-40" />

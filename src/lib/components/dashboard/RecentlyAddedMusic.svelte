@@ -58,12 +58,7 @@
 						href={resolve(`library/music/${album.id}`)}
 						class="group relative aspect-square overflow-hidden rounded-lg"
 					>
-						<AlbumCover
-							albumId={album.id}
-							hasCover={album.hasCover}
-							alt={album.title}
-							iconClass="h-10 w-10 text-base-content/25"
-						/>
+						<AlbumCover albumId={album.id} hasCover={album.hasCover} alt={album.title} />
 						<div
 							class="absolute inset-0 bg-linear-to-t from-black/80 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100"
 						>
