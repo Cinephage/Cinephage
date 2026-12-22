@@ -372,6 +372,7 @@ export function buildStreamInventory(output: FFprobeOutput, filePath?: string): 
 			bitrate: parseBitRate(videoStream.bit_rate),
 			pixFmt: videoStream.pix_fmt || undefined,
 			hdr: detectHdrFormat(videoStream),
+			dolbyVisionProfile: getDolbyVisionProfile(videoStream),
 			colorTransfer: videoStream.color_transfer || undefined,
 			colorPrimaries: videoStream.color_primaries || undefined
 		};

@@ -257,6 +257,27 @@ describe('decidePlayback - remux', () => {
 		});
 	});
 
+	it('flags copied Dolby Vision, except profile 7 and files of unknown profile', () => {
+		const profile = customProfile({
+			video: [{ codec: 'hevc', maxBitDepth: 10, maxResolution: '3840x2160', hdr: ['dv', 'hdr10'] }]
+		});
+		const flagged = (hdr: string, dolbyVisionProfile?: number) => {
+			const inventory = makeInventory({
+				container: 'mkv',
+				video: { codec: 'hevc', bitDepth: 10, hdr }
+			});
+			inventory.video!.dolbyVisionProfile = dolbyVisionProfile;
+			const decision = decidePlayback(inventory, profile, { forceTranscode: true });
+			expect(decision.method).toBe('remux');
+			return decision.video.dolbyVision === true;
+		};
+		expect(flagged('Dolby Vision')).toBe(true);
+		expect(flagged('Dolby Vision HDR10', 8)).toBe(true);
+		expect(flagged('Dolby Vision HDR10', 7)).toBe(false);
+		expect(flagged('Dolby Vision HDR10')).toBe(false);
+		expect(flagged('HDR10')).toBe(false);
+	});
+
 	it('remuxes when the source exceeds the static bitrate but fits the streaming cap', () => {
 		const profile = customProfile({ maxStaticBitrate: 5_000_000, maxStreamingBitrate: 20_000_000 });
 		const decision = decidePlayback(
