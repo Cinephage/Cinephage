@@ -295,6 +295,7 @@ describeWithFfmpeg('PlaybackManager', () => {
 	it('converts an embedded subtitle to a WebVTT sidecar once and caches it (direct sessions too)', async () => {
 		const tempDir = join(workRoot, 's-sidecar');
 		const manager = new PlaybackManager({
+			subtitleRoot: () => join(tempDir, 'subtitles'),
 			settingsProvider: async () => settings({ tempDir }),
 			sweepIntervalMs: 0
 		});
@@ -336,6 +337,7 @@ describeWithFfmpeg('PlaybackManager', () => {
 	it('rebases a sidecar to the session start so cues line up after a seek', async () => {
 		const tempDir = join(workRoot, 's-sidecar-seek');
 		const manager = new PlaybackManager({
+			subtitleRoot: () => join(tempDir, 'subtitles'),
 			settingsProvider: async () => settings({ tempDir }),
 			sweepIntervalMs: 0
 		});

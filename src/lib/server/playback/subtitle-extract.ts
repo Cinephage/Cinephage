@@ -1,16 +1,15 @@
-/** Runs ffmpeg once to convert an embedded text subtitle stream to WebVTT. */
+/** Runs ffmpeg once to convert embedded text subtitle streams to WebVTT. */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { rm, stat } from 'node:fs/promises';
 import { getFfmpegPath } from './ffmpeg.js';
-import { buildSubtitleExtractArgs } from './recipe.js';
+import { buildSubtitleExtractArgs, type SubtitleExtractOutput } from './recipe.js';
 
 export interface SubtitleExtractOptions {
 	sourcePath: string;
-	/** absolute ffprobe stream index */
-	streamIndex: number;
-	outPath: string;
-	timeoutMs?: number;
+	/** Every stream to write out: one read of the file serves them all. */
+	outputs: SubtitleExtractOutput[];
+	/** ffmpeg reads the whole file, so this has to follow its size. */
+	timeoutMs: number;
 	ffmpegPath?: string;
 	/** Called with the spawned ffmpeg so the caller can kill it on stop. */
 	onSpawn?: (proc: ChildProcess) => void;
@@ -21,62 +20,46 @@ export interface SubtitleExtractResult {
 	error?: string;
 }
 
-export function extractSubtitleToVtt(
+export function extractSubtitlesToVtt(
 	options: SubtitleExtractOptions
 ): Promise<SubtitleExtractResult> {
 	const ffmpegPath = options.ffmpegPath ?? getFfmpegPath();
-	const args = buildSubtitleExtractArgs(options.sourcePath, options.streamIndex, options.outPath);
+	const args = buildSubtitleExtractArgs(options.sourcePath, options.outputs);
 
 	return new Promise((resolve) => {
 		let stderr = '';
-		let settled = false;
-		const timerHolder: { id?: NodeJS.Timeout } = {};
-
-		const finish = (result: SubtitleExtractResult) => {
-			if (settled) return;
-			settled = true;
-			if (timerHolder.id) clearTimeout(timerHolder.id);
-			if (!result.ok) {
-				void rm(options.outPath, { force: true }).catch(() => undefined);
-			}
-			resolve(result);
-		};
+		let timedOut = false;
 
 		const proc = spawn(ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
 		options.onSpawn?.(proc);
 		proc.stderr.on('data', (data: Buffer) => {
 			if (stderr.length < 4000) stderr += data.toString();
 		});
-		timerHolder.id = setTimeout(() => {
+		const timer = setTimeout(() => {
+			timedOut = true;
 			proc.kill('SIGKILL');
-			finish({ ok: false, error: 'subtitle extraction timed out' });
-		}, options.timeoutMs ?? 30_000);
+		}, options.timeoutMs);
 		proc.on('error', (error) => {
-			finish({ ok: false, error: error.message });
+			clearTimeout(timer);
+			resolve({ ok: false, error: error.message });
 		});
+		// Resolves once ffmpeg is gone, so the caller can move or delete its files.
 		proc.on('close', (code) => {
-			if (code !== 0) {
-				const lines = stderr
-					.trim()
-					.split('\n')
-					.filter((line) => line.trim().length > 0);
-				finish({
-					ok: false,
-					error: lines[lines.length - 1] || `ffmpeg exited with code ${code}`
-				});
+			clearTimeout(timer);
+			if (code === 0) {
+				resolve({ ok: true });
 				return;
 			}
-			void stat(options.outPath)
-				.then((info) => {
-					if (info.size === 0) {
-						finish({ ok: false, error: 'empty subtitle output' });
-						return;
-					}
-					finish({ ok: true });
-				})
-				.catch(() => {
-					finish({ ok: false, error: 'subtitle output missing' });
-				});
+			const lines = stderr
+				.trim()
+				.split('\n')
+				.filter((line) => line.trim().length > 0);
+			resolve({
+				ok: false,
+				error: timedOut
+					? 'subtitle extraction timed out'
+					: lines[lines.length - 1] || `ffmpeg exited with code ${code}`
+			});
 		});
 	});
 }

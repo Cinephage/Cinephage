@@ -51,6 +51,11 @@ export function resolveTranscodeRoot(playbackSettings: Pick<PlaybackSettings, 't
 	return join(process.env.DATA_DIR || 'data', 'transcode');
 }
 
+/** Resolve the directory embedded subtitles converted for playback are kept in. */
+export function resolveEmbeddedSubtitleRoot(): string {
+	return join(process.env.DATA_DIR || 'data', 'cache', 'embedded-subtitles');
+}
+
 /** Resolve the persistent trickplay sprite/manifest cache directory. */
 export function resolveTrickplayRoot(): string {
 	return join(process.env.DATA_DIR || 'data', 'trickplay');
