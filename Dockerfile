@@ -30,8 +30,6 @@ COPY project.inlang ./project.inlang
 COPY scripts/fix-tv-subtitle-paths.js scripts/reset-admin-password.js ./scripts/
 COPY server.js tsconfig.json vite.config.ts ./
 
-ARG APP_VERSION=dev
-
 # URL prefix to serve the app under, e.g. /cinephage (empty = served at /).
 # SvelteKit fixes it at build time; see src/lib/paths.ts.
 ARG BASE_PATH=
@@ -87,26 +85,11 @@ RUN VERSION="$(tr -d '[:space:]' < VERSION)" \
 FROM node:26-trixie-slim AS runner
 WORKDIR /app
 
-ARG APP_VERSION=dev
-ARG APP_SOURCE=https://github.com/Cinephage/Cinephage
-ARG VCS_REF=unknown
-ARG BUILD_CREATED=unknown
-ENV APP_VERSION=${APP_VERSION}
-ENV APP_COMMIT=${VCS_REF}
-# Informational copy of the build-time BASE_PATH (changing it at runtime has no
-# effect on routing); the healthcheck below uses it to find /api/health.
-ARG BASE_PATH=
-ENV CINEPHAGE_BASE_PATH=${BASE_PATH}
-RUN printf '%s\n' "$APP_VERSION" > /app/version.txt
-
-LABEL org.opencontainers.image.title='Cinephage' \
-	org.opencontainers.image.description='Self-hosted media management application' \
-	org.opencontainers.image.source="${APP_SOURCE}" \
-	org.opencontainers.image.revision="${VCS_REF}" \
-	org.opencontainers.image.created="${BUILD_CREATED}" \
-	org.opencontainers.image.version="${APP_VERSION}"
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Changes once a week in CI (docker-build.yml), so the package layer below is
+# cached between builds but still picks up Debian security updates.
+ARG APT_REFRESH=
+RUN echo "APT_REFRESH=${APT_REFRESH}" \
+	&& apt-get update && apt-get install -y --no-install-recommends \
 	ffmpeg \
 	tesseract-ocr \
 	tesseract-ocr-eng \
@@ -155,6 +138,27 @@ COPY --from=builder /app/src/lib/server/captcha/browser/addon ./camoufox-addon
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/cinephage-entrypoint
 COPY --chmod=755 docker-script-runner.sh /usr/local/bin/cinephage-script
 RUN ln -sf /usr/local/bin/cinephage-script /usr/local/bin/cine-run
+
+# Build metadata stays below every slow layer: it changes on each build, and
+# anything after it is rebuilt here and downloaded again by users.
+ARG APP_VERSION=dev
+ARG APP_SOURCE=https://github.com/Cinephage/Cinephage
+ARG VCS_REF=unknown
+ARG BUILD_CREATED=unknown
+ENV APP_VERSION=${APP_VERSION}
+ENV APP_COMMIT=${VCS_REF}
+# Informational copy of the build-time BASE_PATH (changing it at runtime has no
+# effect on routing); the healthcheck below uses it to find /api/health.
+ARG BASE_PATH=
+ENV CINEPHAGE_BASE_PATH=${BASE_PATH}
+RUN printf '%s\n' "$APP_VERSION" > /app/version.txt
+
+LABEL org.opencontainers.image.title='Cinephage' \
+	org.opencontainers.image.description='Self-hosted media management application' \
+	org.opencontainers.image.source="${APP_SOURCE}" \
+	org.opencontainers.image.revision="${VCS_REF}" \
+	org.opencontainers.image.created="${BUILD_CREATED}" \
+	org.opencontainers.image.version="${APP_VERSION}"
 
 ENV NODE_ENV=production \
     NODE_OPTIONS="--max-old-space-size=2048" \
