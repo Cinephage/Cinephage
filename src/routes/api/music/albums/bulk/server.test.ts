@@ -107,7 +107,8 @@ const CATALOG_RESULT = {
 		title: 'HIGH HONEY DRIP',
 		releaseDate: '2024-06-14',
 		year: 2024,
-		primaryType: 'Single'
+		primaryType: 'Single',
+		barcode: null
 	},
 	artist: { name: 'Deadfolk Prophet' },
 	tracks: [{ title: 'HIGH HONEY DRIP', duration: 187, discNumber: 1, trackNumber: 1 }]

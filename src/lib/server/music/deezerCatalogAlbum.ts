@@ -28,6 +28,7 @@ export interface CatalogAlbumResult {
 		releaseDate: string | null;
 		year: number | null;
 		primaryType: string | null;
+		barcode: string | null;
 	};
 	artist: { name: string };
 	tracks: Array<{
@@ -69,7 +70,8 @@ export async function catalogAlbum(
 			title: album.title,
 			releaseDate: album.release_date ?? null,
 			year: yearOfDate(album.release_date),
-			primaryType: catalogPrimaryType(album.record_type)
+			primaryType: catalogPrimaryType(album.record_type),
+			barcode: album.upc ?? null
 		},
 		artist: { name: album.artist.name },
 		tracks: tracks.map((track) => ({

@@ -45,7 +45,8 @@ export function musicLegacyRows(items: CatalogItem[]): Record<string, unknown>[]
 				(item.meta?.deezerId as number | undefined) ??
 				(Number.isFinite(numericId) ? numericId : null),
 			year: item.year ?? null,
-			popularity: (item.meta?.popularity as number | undefined) ?? null
+			popularity: (item.meta?.popularity as number | undefined) ?? null,
+			barcode: (item.meta?.barcode as string | undefined) ?? null
 		};
 	});
 }
@@ -65,7 +66,8 @@ export function chartAlbumItem(album: DeezerAlbum): CatalogItem {
 			artistName: album.artist?.name ?? null,
 			musicKind: 'album',
 			popularity: album.fans ?? null,
-			recordType: album.record_type ?? null
+			recordType: album.record_type ?? null,
+			barcode: album.upc ?? null
 		}
 	};
 }

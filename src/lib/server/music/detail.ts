@@ -22,7 +22,7 @@ import { musicAlbumService } from './MusicAlbumService.js';
 import { deezer, pickImage, type DeezerAlbum } from '#lib/server/catalog/deezerApi.js';
 import { cachedByKey } from './pageCache.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
-import { coreTitle, normalizeForMatch } from './track-matching.js';
+import { coreTitle, normalizeBarcode, normalizeForMatch } from './track-matching.js';
 import type { MusicRelease } from './types.js';
 
 export const MBID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -146,52 +146,91 @@ export function deezerPrimaryType(album: DeezerAlbum): string {
 }
 
 /**
- * A library album already in the collection, found without an MBID.
- *
- * Deezer ids and MusicBrainz ids have no relation, so the only bridge is the
- * pair a person sees: the album's title and its credited artist. Exact
- * (case-insensitive) on both, so a deluxe edition is not mistaken for the
- * album it extends.
+ * A library album with this same barcode, regardless of title/artist text -
+ * the one exact identifier Deezer and MusicBrainz both carry for the same
+ * physical/digital release. Scans every stored barcode because SQLite has no
+ * regex to normalize one in the query itself; the title/artist match below
+ * is the one with an index, so this is only ever the fallback.
  */
-async function findStoredAlbum(
-	title: string,
-	artistName: string
+async function findStoredAlbumByBarcode(
+	barcode: string
 ): Promise<{ id: string; hasFile: boolean | null } | null> {
-	if (!title.trim() || !artistName.trim()) return null;
 	try {
 		const rows = await db
-			.select({ id: albums.id, hasFile: albums.hasFile })
+			.select({ id: albums.id, hasFile: albums.hasFile, barcode: albums.barcode })
 			.from(albums)
-			.innerJoin(artists, eq(albums.artistId, artists.id))
-			.where(
-				and(
-					sql`lower(${albums.title}) = ${title.trim().toLowerCase()}`,
-					sql`lower(${artists.name}) = ${artistName.trim().toLowerCase()}`
-				)
-			)
-			.limit(1);
-		return rows[0] ?? null;
+			.where(sql`${albums.barcode} is not null`);
+		const match = rows.find((row) => normalizeBarcode(row.barcode) === barcode);
+		return match ? { id: match.id, hasFile: match.hasFile } : null;
 	} catch {
 		return null;
 	}
 }
 
 /**
- * Every stored album title for one artist, lowercased - the bridge a Deezer
- * discography needs to know "already in the library" without an MBID of its
- * own, one query for the whole page rather than one per row.
+ * A library album already in the collection, found without an MBID.
+ *
+ * Deezer ids and MusicBrainz ids have no relation, so the primary bridge is
+ * the pair a person sees: the album's title and its credited artist. Exact
+ * (case-insensitive) on both, so a deluxe edition is not mistaken for the
+ * album it extends. A barcode match is a safe fallback when that text
+ * comparison misses - punctuation/quote-style drift between the two
+ * providers' titles ("Taylor's Version" vs "Taylor's Version") - but not a
+ * replacement for it: not every stored album has one.
  */
-async function findStoredAlbumTitles(artistName: string): Promise<Set<string>> {
-	if (!artistName.trim()) return new Set();
+async function findStoredAlbum(
+	title: string,
+	artistName: string,
+	barcode?: string | null
+): Promise<{ id: string; hasFile: boolean | null } | null> {
+	if (title.trim() && artistName.trim()) {
+		try {
+			const rows = await db
+				.select({ id: albums.id, hasFile: albums.hasFile })
+				.from(albums)
+				.innerJoin(artists, eq(albums.artistId, artists.id))
+				.where(
+					and(
+						sql`lower(${albums.title}) = ${title.trim().toLowerCase()}`,
+						sql`lower(${artists.name}) = ${artistName.trim().toLowerCase()}`
+					)
+				)
+				.limit(1);
+			if (rows[0]) return rows[0];
+		} catch {
+			// Fall through to the barcode match below.
+		}
+	}
+	const normalizedBarcode = normalizeBarcode(barcode);
+	return normalizedBarcode ? findStoredAlbumByBarcode(normalizedBarcode) : null;
+}
+
+/**
+ * Every stored album's title (lowercased) and barcode for one artist - the
+ * bridge a Deezer discography needs to know "already in the library" without
+ * an MBID of its own, one query for the whole page rather than one per row.
+ * Barcode is the fallback for a title that drifted between providers
+ * (punctuation, subtitle, quote style), same as the single-album page's own
+ * reconciliation.
+ */
+async function findStoredAlbumIdentifiers(
+	artistName: string
+): Promise<{ titles: Set<string>; barcodes: Set<string> }> {
+	if (!artistName.trim()) return { titles: new Set(), barcodes: new Set() };
 	try {
 		const rows = await db
-			.select({ title: albums.title })
+			.select({ title: albums.title, barcode: albums.barcode })
 			.from(albums)
 			.innerJoin(artists, eq(albums.artistId, artists.id))
 			.where(sql`lower(${artists.name}) = ${artistName.trim().toLowerCase()}`);
-		return new Set(rows.map((row) => row.title.trim().toLowerCase()));
+		return {
+			titles: new Set(rows.map((row) => row.title.trim().toLowerCase())),
+			barcodes: new Set(
+				rows.map((row) => normalizeBarcode(row.barcode)).filter((b): b is string => b !== null)
+			)
+		};
 	} catch {
-		return new Set();
+		return { titles: new Set(), barcodes: new Set() };
 	}
 }
 
@@ -287,7 +326,7 @@ async function loadAlbumFromDeezer(id: number, rawId: string): Promise<MusicAlbu
 		const album = await deezer.album(id);
 		if (!album) throw error(404, 'Album not found on Deezer');
 		const [stored, related] = await Promise.all([
-			findStoredAlbum(album.title, album.artist?.name ?? ''),
+			findStoredAlbum(album.title, album.artist?.name ?? '', album.upc ?? null),
 			album.artist?.id ? deezer.artistRelated(album.artist.id, 5) : Promise.resolve([])
 		]);
 		const similarArtists = related.map((rel) => ({
@@ -461,15 +500,20 @@ async function loadArtistFromDeezer(id: number, rawId: string): Promise<MusicArt
 		// Discography, related artists, genre names and the header arrive from
 		// four independent endpoints - fetched together, not one after another.
 		// `genres()` is cached a day at a time and shared across every artist
-		// page, so this rarely costs a real request. The stored-titles lookup
+		// page, so this rarely costs a real request. The stored-album lookup
 		// is one local query, not a per-row one.
-		const [albums, related, genreList, storedTitles, libraryArtistId] = await Promise.all([
+		const [albums, related, genreList, storedAlbums, libraryArtistId] = await Promise.all([
 			deezer.artistAlbums(id, 100),
 			deezer.artistRelated(id, 20),
 			deezer.genres(),
-			findStoredAlbumTitles(artist.name),
+			findStoredAlbumIdentifiers(artist.name),
 			findStoredArtistId(null, artist.name)
 		]);
+		const albumInLibrary = (album: (typeof albums)[number]) => {
+			if (storedAlbums.titles.has(album.title.trim().toLowerCase())) return true;
+			const barcode = normalizeBarcode(album.upc);
+			return barcode !== null && storedAlbums.barcodes.has(barcode);
+		};
 		const genreNameById = new Map(genreList.map((genre) => [genre.id, genre.name]));
 		// Deezer's artist object carries no genre of its own; the closest honest
 		// substitute is what its own discography is tagged with.
@@ -498,7 +542,7 @@ async function loadArtistFromDeezer(id: number, rawId: string): Promise<MusicArt
 				secondaryTypes: [],
 				year: yearOf(album.release_date),
 				artworkUrl: pickImage(album.cover_big, album.cover_medium),
-				inLibrary: storedTitles.has(album.title.trim().toLowerCase())
+				inLibrary: albumInLibrary(album)
 			})),
 			artworkUrl: pickImage(artist.picture_big, artist.picture_xl, artist.picture_medium),
 			similarArtists: related.map((rel) => ({

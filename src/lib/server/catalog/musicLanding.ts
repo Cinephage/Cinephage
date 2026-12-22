@@ -74,7 +74,10 @@ function albumRows(albums: DeezerAlbum[], filters: AlbumRowFilters = {}): MusicR
 			deezerId: album.id,
 			deezerAlbumId: album.id,
 			year: album.release_date ? Number(album.release_date.slice(0, 4)) || null : null,
-			popularity: album.fans ?? null
+			popularity: album.fans ?? null,
+			// The chart endpoint's album objects are a reduced shape (no release
+			// date either, confirmed above) - carried through for when it has one.
+			barcode: album.upc ?? null
 		}));
 }
 

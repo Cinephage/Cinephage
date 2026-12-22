@@ -25,6 +25,7 @@ describe('catalogAlbum', () => {
 				title: 'Random Access Memories',
 				release_date: '2013-05-17',
 				record_type: 'album',
+				upc: '886443927087',
 				artist: { id: 27, name: 'Daft Punk' }
 			},
 			[
@@ -45,7 +46,8 @@ describe('catalogAlbum', () => {
 			sourceId: '6575789',
 			title: 'Random Access Memories',
 			year: 2013,
-			primaryType: 'Album'
+			primaryType: 'Album',
+			barcode: '886443927087'
 		});
 		expect(result.artist).toEqual({ name: 'Daft Punk' });
 		expect(result.tracks).toEqual([

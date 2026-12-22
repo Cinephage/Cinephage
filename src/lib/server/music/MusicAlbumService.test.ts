@@ -152,6 +152,60 @@ describe('MusicAlbumService.addCatalogAlbum', () => {
 			{ title: 'WHISTLE WHILE THE WORLD BURNS', monitored: false }
 		]);
 	});
+
+	it('reuses an artist and album already added through MusicBrainz, instead of duplicating both', () => {
+		const viaMusicBrainz = musicAlbumService.addAlbum({
+			releaseGroup: RELEASE_GROUP,
+			release: RELEASE
+		});
+
+		// Same artist and title as the MusicBrainz add, reached from a Deezer
+		// catalog id that carries no mbid of its own - this is the "add from
+		// Discover, already in the library" path.
+		const viaCatalog = musicAlbumService.addCatalogAlbum({
+			album: {
+				sourceId: '6575789',
+				title: 'Discovery',
+				releaseDate: '2001-03-10',
+				year: 2001,
+				primaryType: 'Album',
+				barcode: null
+			},
+			artist: { name: 'Daft Punk', mbid: null },
+			tracks: [{ title: 'One More Time', duration: 321, discNumber: 1, trackNumber: 1 }]
+		});
+
+		expect(viaCatalog.created).toBe(false);
+		expect(viaCatalog.albumId).toBe(viaMusicBrainz.albumId);
+
+		const artists = testDb.db.select().from(schema.artists).all();
+		expect(artists).toHaveLength(1);
+		expect(artists[0]).toMatchObject({ name: 'Daft Punk', mbid: 'artist-daft-punk' });
+	});
+
+	it('reuses an existing album by barcode when the catalog title text has drifted', () => {
+		const viaMusicBrainz = musicAlbumService.addAlbum({
+			releaseGroup: RELEASE_GROUP,
+			release: RELEASE
+		});
+
+		const viaCatalog = musicAlbumService.addCatalogAlbum({
+			album: {
+				sourceId: '6575789',
+				// Curly apostrophe/decoration drift a text match alone would miss.
+				title: 'Discovery (Remastered)',
+				releaseDate: '2001-03-10',
+				year: 2001,
+				primaryType: 'Album',
+				barcode: '04988006788367'
+			},
+			artist: { name: 'Daft Punk', mbid: null },
+			tracks: [{ title: 'One More Time', duration: 321, discNumber: 1, trackNumber: 1 }]
+		});
+
+		expect(viaCatalog.created).toBe(false);
+		expect(viaCatalog.albumId).toBe(viaMusicBrainz.albumId);
+	});
 });
 
 describe('MusicAlbumService.addAlbum', () => {
@@ -591,6 +645,24 @@ describe('MusicAlbumService.libraryAlbumPresence', () => {
 		const presence = musicAlbumService.libraryAlbumPresence([], []);
 		expect(presence.mbids.size).toBe(0);
 		expect(presence.deezerIds.size).toBe(0);
+	});
+
+	it('matches a Deezer row to a MusicBrainz-sourced album by barcode, when it has neither id', () => {
+		musicAlbumService.addAlbum({
+			releaseGroup: RELEASE_GROUP,
+			release: RELEASE,
+			libraryId: null,
+			rootFolderId: null,
+			monitored: true,
+			qualityProfileId: null
+		});
+
+		// A Deezer search row for the same release never carries the library
+		// album's mbid, nor any stored Deezer id - the barcode is the only
+		// identifier both providers agree on. UPC-12 here, EAN-13 in the library.
+		const presence = musicAlbumService.libraryAlbumPresence([], [], ['4988006788367']);
+
+		expect(presence.barcodes).toEqual(new Set(['4988006788367']));
 	});
 });
 

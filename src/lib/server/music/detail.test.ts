@@ -1,6 +1,42 @@
-import { describe, expect, it } from 'vitest';
-import { albumPageHref, artistPageHref, deezerPrimaryType, mapDeezerAlbum } from './detail.js';
-import type { DeezerAlbum } from '#lib/server/catalog/deezerApi.js';
+import { describe, expect, it, vi, beforeEach, afterAll } from 'vitest';
+import type { DeezerAlbum, DeezerArtist } from '#lib/server/catalog/deezerApi.js';
+import {
+	createTestDb,
+	destroyTestDb,
+	clearTestDb,
+	type TestDatabase
+} from '../../../test/db-helper.js';
+
+const testDb: TestDatabase = createTestDb();
+
+vi.mock('#lib/server/db/index.js', () => ({
+	get db() {
+		return testDb.db;
+	},
+	get sqlite() {
+		return testDb.sqlite;
+	}
+}));
+
+const deezerArtistAlbums = vi.fn<(id: number | string, limit?: number) => Promise<DeezerAlbum[]>>();
+vi.mock('#lib/server/catalog/deezerApi.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/server/catalog/deezerApi.js')>();
+	return {
+		...actual,
+		deezer: {
+			...actual.deezer,
+			artist: vi.fn<(id: number | string) => Promise<DeezerArtist | null>>(),
+			artistAlbums: deezerArtistAlbums,
+			artistRelated: vi.fn().mockResolvedValue([]),
+			genres: vi.fn().mockResolvedValue([])
+		}
+	};
+});
+
+const { albumPageHref, artistPageHref, deezerPrimaryType, mapDeezerAlbum, loadArtistPage } =
+	await import('./detail.js');
+const { deezer } = await import('#lib/server/catalog/deezerApi.js');
+const { musicAlbumService } = await import('./MusicAlbumService.js');
 
 const album: DeezerAlbum = {
 	id: 6575789,
@@ -37,6 +73,9 @@ const album: DeezerAlbum = {
 		]
 	}
 };
+
+beforeEach(() => clearTestDb(testDb));
+afterAll(() => destroyTestDb(testDb));
 
 describe('music detail pages', () => {
 	it('maps a Deezer album onto the album page shape', () => {
@@ -86,5 +125,55 @@ describe('music detail pages', () => {
 			'/discover/music/artist/deezer-artist-42'
 		);
 		expect(artistPageHref({})).toBeNull();
+	});
+
+	it('marks a Deezer discography album in library by barcode, when its title has drifted', async () => {
+		musicAlbumService.addAlbum({
+			releaseGroup: {
+				mbid: 'rg-1989-tv',
+				title: "1989 (Taylor's Version)",
+				primaryType: 'Album',
+				secondaryTypes: [],
+				firstReleaseDate: '2023-10-27',
+				year: 2023,
+				artist: { mbid: 'artist-taylor-swift', name: 'Taylor Swift', sortName: 'Swift, Taylor' }
+			},
+			release: {
+				mbid: 'rel-1989-tv',
+				title: "1989 (Taylor's Version)",
+				status: 'Official',
+				country: 'US',
+				barcode: '602458396768',
+				mediaCount: 1,
+				trackCount: 1,
+				duration: 200,
+				tracks: [
+					{
+						recordingMbid: 'rec-1',
+						title: 'Welcome to New York (Taylor’s Version)',
+						artistCredit: 'Taylor Swift',
+						discNumber: 1,
+						trackNumber: 1,
+						position: 1,
+						duration: 200
+					}
+				]
+			}
+		});
+
+		vi.mocked(deezer.artist).mockResolvedValue({ id: 1, name: 'Taylor Swift', nb_album: 1 });
+		deezerArtistAlbums.mockResolvedValue([
+			{
+				id: 999,
+				title: '1989 (Taylor’s Version)',
+				upc: '0602458396768',
+				record_type: 'album'
+			}
+		]);
+
+		const page = await loadArtistPage('deezer-artist-1');
+
+		expect(page.releaseGroups).toHaveLength(1);
+		expect(page.releaseGroups[0].inLibrary).toBe(true);
 	});
 });

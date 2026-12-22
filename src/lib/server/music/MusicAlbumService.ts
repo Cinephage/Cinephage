@@ -1,6 +1,6 @@
-import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { coreTitle } from './track-matching.js';
+import { coreTitle, normalizeBarcode } from './track-matching.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	albums,
@@ -55,6 +55,7 @@ export interface AddCatalogAlbumInput {
 		releaseDate?: string | null;
 		year?: number | null;
 		primaryType?: string | null;
+		barcode?: string | null;
 	};
 	artist: { name: string; mbid?: string | null };
 	tracks: Array<{
@@ -421,25 +422,39 @@ export class MusicAlbumService {
 	 * with no release group could not exist here at all - so a playlist of
 	 * underground or brand-new music came back "could not be matched" while the
 	 * catalog held the album, its tracklist and its date. The row is stored with
-	 * `mbid` null and the catalog's id in `media_items.provider_refs`, and it is
-	 * matched on (artist, title) among the MBID-less rows so re-importing the
-	 * same playlist is still idempotent.
+	 * `mbid` null and the catalog's id in `media_items.provider_refs`.
+	 *
+	 * Matched against every album this (already-reconciled) artist has, not
+	 * only the MBID-less ones: the same album added earlier through
+	 * MusicBrainz is a real row here, title and barcode included, and a
+	 * catalog add that only checked its own MBID-less rows duplicated it
+	 * instead of finding it. Title match is exact after trimming/casing, since
+	 * that is what re-importing the same playlist relies on; barcode is a
+	 * fallback for a title that drifted between providers (punctuation, quote
+	 * style), same as Discover's own reconciliation.
 	 */
 	addCatalogAlbum(input: AddCatalogAlbumInput): AddAlbumResult {
 		const artistId = this.ensureArtistByName(input.artist, input.libraryId);
 
 		const result = db.transaction((tx) => {
-			const existing = tx
-				.select({ id: albums.id, mediaItemId: albums.mediaItemId })
+			const candidates = tx
+				.select({
+					id: albums.id,
+					mediaItemId: albums.mediaItemId,
+					title: albums.title,
+					barcode: albums.barcode
+				})
 				.from(albums)
-				.where(
-					and(
-						eq(albums.artistId, artistId),
-						isNull(albums.mbid),
-						eq(albums.title, input.album.title)
-					)
-				)
-				.get();
+				.where(eq(albums.artistId, artistId))
+				.all();
+
+			const wantedTitle = input.album.title.trim().toLowerCase();
+			const wantedBarcode = normalizeBarcode(input.album.barcode);
+			const existing = candidates.find(
+				(row) =>
+					row.title.trim().toLowerCase() === wantedTitle ||
+					(wantedBarcode !== null && normalizeBarcode(row.barcode) === wantedBarcode)
+			);
 
 			if (existing) {
 				const chosen: Partial<typeof albums.$inferInsert> = {};
@@ -484,6 +499,7 @@ export class MusicAlbumService {
 					year: input.album.year ?? null,
 					releaseDate: input.album.releaseDate ?? null,
 					primaryType: input.album.primaryType ?? null,
+					barcode: input.album.barcode ?? null,
 					secondaryTypes: [],
 					trackCount: input.tracks.length,
 					duration: input.tracks.reduce((total, track) => total + (track.duration ?? 0), 0),
@@ -537,7 +553,12 @@ export class MusicAlbumService {
 	 * An artist with no MusicBrainz identity, matched by name.
 	 *
 	 * ensureArtist() keys on the mbid, and a null mbid would create a new artist
-	 * row on every import of the same playlist.
+	 * row on every import of the same playlist. Matched by name regardless of
+	 * whether the stored row already has an mbid of its own - a catalog add
+	 * never knows one, but the same artist added earlier through MusicBrainz
+	 * might, and reusing that row (without touching its mbid) is the only way
+	 * a catalog-sourced album lands under the same artist instead of a
+	 * duplicate "no mbid" one.
 	 */
 	private ensureArtistByName(
 		artist: { name: string; mbid?: string | null },
@@ -548,7 +569,7 @@ export class MusicAlbumService {
 		const existing = db
 			.select({ id: artists.id, libraryId: artists.libraryId })
 			.from(artists)
-			.where(and(isNull(artists.mbid), eq(artists.name, artist.name)))
+			.where(sql`lower(${artists.name}) = ${artist.name.trim().toLowerCase()}`)
 			.get();
 		if (existing) {
 			if (libraryId && !existing.libraryId) {
@@ -1169,8 +1190,12 @@ export class MusicAlbumService {
 	 */
 	libraryAlbumPresence(
 		mbids: string[],
-		deezerIds: string[]
-	): { mbids: Set<string>; deezerIds: Set<string> } {
+		deezerIds: string[],
+		/** Already normalized (see {@link normalizeBarcode}) - a Deezer row with
+		 *  no mbid or stored Deezer id of its own still matches the library album
+		 *  a MusicBrainz add created for the same release. */
+		barcodes: string[] = []
+	): { mbids: Set<string>; deezerIds: Set<string>; barcodes: Set<string> } {
 		const foundMbids = new Set<string>();
 		if (mbids.length > 0) {
 			for (const row of db
@@ -1195,7 +1220,20 @@ export class MusicAlbumService {
 			}
 		}
 
-		return { mbids: foundMbids, deezerIds: foundDeezerIds };
+		const foundBarcodes = new Set<string>();
+		if (barcodes.length > 0) {
+			const wanted = new Set(barcodes);
+			for (const row of db
+				.select({ barcode: albums.barcode })
+				.from(albums)
+				.where(sql`${albums.barcode} is not null`)
+				.all()) {
+				const normalized = normalizeBarcode(row.barcode);
+				if (normalized && wanted.has(normalized)) foundBarcodes.add(normalized);
+			}
+		}
+
+		return { mbids: foundMbids, deezerIds: foundDeezerIds, barcodes: foundBarcodes };
 	}
 
 	/** The header counts, without loading a row. */
