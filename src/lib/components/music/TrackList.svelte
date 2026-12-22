@@ -19,8 +19,14 @@
 		Zap
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { trackAvailability, trackProgress, type TrackListTrack } from './music-card.js';
+	import {
+		trackAvailability,
+		trackProgress,
+		type TrackAvailability,
+		type TrackListTrack
+	} from './music-card.js';
 	import { formatBytes, getFileName } from '#lib/utils/format.js';
+	import { withBase } from '#lib/paths.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { viewportDropdown } from '#lib/actions/viewport-dropdown.js';
 
@@ -165,22 +171,66 @@
 		return `${(hz / 1000).toFixed(1).replace(/\.0$/, '')} kHz`;
 	}
 
-	// One shared clip, not one <audio> per row: only ever one preview plays at a time.
+	// One shared clip, not one <audio> per row: only ever one track plays at a time.
 	let audioEl: HTMLAudioElement | undefined = $state();
-	let previewingId = $state<string | null>(null);
+	let playingId = $state<string | null>(null);
+	let currentTime = $state(0);
+	let playingDuration = $state(0);
 
-	function togglePreview(track: TrackListTrack) {
-		if (!track.previewUrl || !audioEl) return;
-		if (previewingId === track.id) {
+	/** The library's own file/stream when the track has one to play in full,
+	 *  else Deezer's 30s preview clip (the only option on Discover, or a
+	 *  library track with no file yet). */
+	function trackSrc(track: TrackListTrack): string | null {
+		const availability = trackAvailability(track);
+		if (showFileState && (availability === 'downloaded' || availability === 'streaming')) {
+			return withBase(`/api/streaming/music/track/${track.id}/stream`);
+		}
+		return track.previewUrl ?? null;
+	}
+
+	function togglePlay(track: TrackListTrack) {
+		const src = trackSrc(track);
+		if (!src || !audioEl) return;
+		if (playingId === track.id) {
 			audioEl.pause();
-			previewingId = null;
+			playingId = null;
 			return;
 		}
-		audioEl.src = track.previewUrl;
+		audioEl.src = src;
+		currentTime = 0;
+		playingDuration = track.duration ?? 0;
 		void audioEl.play();
-		previewingId = track.id;
+		playingId = track.id;
+	}
+
+	function seek(track: TrackListTrack, seconds: number) {
+		if (!audioEl || playingId !== track.id) return;
+		audioEl.currentTime = seconds;
 	}
 </script>
+
+{#snippet playButton(track: TrackListTrack, availability: TrackAvailability)}
+	{@const isFullTrack =
+		showFileState && (availability === 'downloaded' || availability === 'streaming')}
+	<button
+		type="button"
+		class="btn btn-circle shrink-0 btn-ghost btn-xs"
+		onclick={() => togglePlay(track)}
+		aria-label={playingId === track.id
+			? isFullTrack
+				? m.music_pause()
+				: m.music_pausePreview()
+			: isFullTrack
+				? m.music_play()
+				: m.music_playPreview()}
+	>
+		{#if playingId === track.id}
+			<Pause class="h-3.5 w-3.5" />
+		{:else}
+			<Play class="h-3.5 w-3.5" />
+		{/if}
+	</button>
+{/snippet}
 
 {#snippet rowActions(track: TrackListTrack, busy: boolean)}
 	{#if onTrackMonitorToggle}
@@ -349,6 +399,7 @@
 					{#each discTracks as track (track.id)}
 						{@const busy = busyTrackIds.has(track.id)}
 						{@const availability = trackAvailability(track)}
+						{@const src = trackSrc(track)}
 						<tr
 							class="group border-none hover:bg-base-200/50"
 							class:opacity-45={track.monitored === false}
@@ -361,21 +412,12 @@
 							</td>
 							<td class="min-w-0 py-1.5">
 								<div class="flex items-center gap-2">
-									{#if track.previewUrl}
-										<button
-											type="button"
-											class="btn btn-circle shrink-0 btn-ghost btn-xs"
-											onclick={() => togglePreview(track)}
-											aria-label={previewingId === track.id
-												? m.music_pausePreview()
-												: m.music_playPreview()}
-										>
-											{#if previewingId === track.id}
-												<Pause class="h-3.5 w-3.5" />
-											{:else}
-												<Play class="h-3.5 w-3.5" />
-											{/if}
-										</button>
+									{#if src}
+										<!-- Desktop only: mobile gets this in the compact action row
+										     below instead, so it doesn't push the title over. -->
+										<div class="hidden shrink-0 sm:block">
+											{@render playButton(track, availability)}
+										</div>
 									{/if}
 									<div class="min-w-0 flex-1">
 										<p class="wrap-break-words font-medium">
@@ -400,13 +442,37 @@
 												{getFileName(track.file.relativePath)}
 											</p>
 										{/if}
+										{#if playingId === track.id}
+											<div class="mt-1 flex items-center gap-2">
+												<input
+													type="range"
+													min="0"
+													max={playingDuration || 0}
+													value={currentTime}
+													oninput={(event) => seek(track, Number(event.currentTarget.value))}
+													class="range w-full max-w-48 range-primary range-xs"
+													aria-label={m.music_seek()}
+												/>
+												<span
+													class="shrink-0 font-mono text-[11px] text-base-content/50 tabular-nums"
+												>
+													{clock(Math.floor(currentTime))} / {clock(playingDuration)}
+												</span>
+											</div>
+										{/if}
 									</div>
-									{#if hasActionsColumn}
+									{#if src || hasActionsColumn}
 										<!-- Actions column is desktop-only (hidden sm:table-cell) - mobile
 										     gets this compact row instead, the same way EpisodeRow folds its
-										     actions into the title cell below sm. -->
+										     actions into the title cell below sm. Play goes here too, instead
+										     of its usual spot before the title, so it doesn't push it over. -->
 										<div class="ml-auto flex shrink-0 items-center gap-1 sm:hidden">
-											{@render rowActions(track, busyTrackIds.has(track.id))}
+											{#if src}
+												{@render playButton(track, availability)}
+											{/if}
+											{#if hasActionsColumn}
+												{@render rowActions(track, busyTrackIds.has(track.id))}
+											{/if}
 										</div>
 									{/if}
 								</div>
@@ -622,4 +688,12 @@
 	</div>
 {/if}
 
-<audio bind:this={audioEl} onended={() => (previewingId = null)} class="hidden"></audio>
+<audio
+	bind:this={audioEl}
+	ontimeupdate={() => (currentTime = audioEl?.currentTime ?? 0)}
+	onloadedmetadata={() => {
+		if (audioEl?.duration) playingDuration = audioEl.duration;
+	}}
+	onended={() => (playingId = null)}
+	class="hidden"
+></audio>
