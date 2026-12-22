@@ -3,6 +3,7 @@ import type { PageServerLoad } from './$types.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
+import { shuffle } from '#lib/utils/array.js';
 import {
 	fetchDeezerAlbumSupplement,
 	fetchDeezerSimilarArtists,
@@ -52,11 +53,13 @@ export const load: PageServerLoad = async ({ params }) => {
 		inheritedProfile: { id: inherited.id, name: inherited.name },
 		// The album's related row: the rest of this artist's discography. Music
 		// has no TMDB-style "similar" endpoint, and the artist's own catalogue is
-		// the honest neighbour set.
-		moreFromArtist: musicAlbumService
-			.listAlbums({ artistId: album.artistId })
-			.filter((entry) => entry.id !== album.id)
-			.slice(0, 6),
+		// the honest neighbour set. Shuffled so a prolific artist's catalogue
+		// isn't the same 12 albums on every visit.
+		moreFromArtist: shuffle(
+			musicAlbumService
+				.listAlbums({ artistId: album.artistId })
+				.filter((entry) => entry.id !== album.id)
+		).slice(0, 12),
 		featured: deriveFeaturedArtists(
 			album.tracks.map((track) => track.artistCredit),
 			album.artistName

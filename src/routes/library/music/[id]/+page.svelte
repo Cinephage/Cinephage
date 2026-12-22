@@ -3,7 +3,7 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types.js';
-	import { Flag, FileEdit, HardDriveDownload, LoaderCircle, Search, X } from '@lucide/svelte';
+	import { Flag, FileEdit, HardDriveDownload, LoaderCircle, Search, X, EighthNotes } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import AlbumHero from '#lib/components/music/AlbumHero.svelte';
 	import AlbumEditModal from '#lib/components/music/AlbumEditModal.svelte';
@@ -406,6 +406,40 @@
 					{busyTrackIds}
 				/>
 			{/if}
+
+			{#if data.moreFromArtist.length > 0}
+				{@const moreFromArtistText = m.music_moreFromArtist({ artist: album.artistName })}
+				{@const [moreFromArtistBefore, moreFromArtistAfter] = moreFromArtistText.split(
+					album.artistName
+				)}
+				<div class="mt-8 rounded-xl bg-base-200">
+					<div class="flex items-center gap-2 p-4 pb-3 md:p-6">
+						<EighthNotes class="h-4 w-4 shrink-0 text-primary" />
+						<h2 class="text-lg font-semibold">
+							{moreFromArtistBefore}<span class="text-primary">
+								{album.artistName}
+							</span>{moreFromArtistAfter}
+						</h2>
+					</div>
+					<div
+						class="grid grid-cols-3 gap-3 px-4 pb-4 sm:grid-cols-4 md:px-6 lg:grid-cols-5 xl:grid-cols-6"
+					>
+						{#each data.moreFromArtist as entry, index (entry.id)}
+							<div
+								class={index >= 10
+									? 'hidden xl:block'
+									: index >= 8
+										? 'hidden lg:block'
+										: index >= 6
+											? 'hidden sm:block'
+											: ''}
+							>
+								<LibraryMediaCard view={albumCardView(entry)} />
+							</div>
+						{/each}
+					</div>
+				</div>
+			{/if}
 		</div>
 
 		<!-- Sidebar: the same details grammar as the movie and series pages. -->
@@ -474,19 +508,6 @@
 			</Panel>
 		</div>
 	</div>
-
-	{#if data.moreFromArtist.length > 0}
-		<section class="mt-8">
-			<h2 class="mb-3 text-lg font-semibold">
-				{m.music_moreFromArtist({ artist: album.artistName })}
-			</h2>
-			<div class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
-				{#each data.moreFromArtist as entry (entry.id)}
-					<LibraryMediaCard view={albumCardView(entry)} />
-				{/each}
-			</div>
-		</section>
-	{/if}
 </div>
 
 <RenamePreviewModal
