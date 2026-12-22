@@ -285,7 +285,12 @@ describe('buildFfmpegArgs transcode', () => {
 
 describe('subtitle extraction args and names', () => {
 	it('builds the WebVTT conversion command for one stream index', () => {
-		expect(buildSubtitleExtractArgs('/movies/Film.mkv', 3, '/tmp/sub.vtt')).toEqual([
+		expect(
+			buildSubtitleExtractArgs('/movies/Film.mkv', [
+				{ streamIndex: 3, outPath: '/tmp/sub.vtt' },
+				{ streamIndex: 4, outPath: '/tmp/sub4.vtt' }
+			])
+		).toEqual([
 			'-nostdin',
 			'-hide_banner',
 			'-loglevel',
@@ -299,7 +304,14 @@ describe('subtitle extraction args and names', () => {
 			'webvtt',
 			'-f',
 			'webvtt',
-			'/tmp/sub.vtt'
+			'/tmp/sub.vtt',
+			'-map',
+			'0:4',
+			'-c:s',
+			'webvtt',
+			'-f',
+			'webvtt',
+			'/tmp/sub4.vtt'
 		]);
 	});
 

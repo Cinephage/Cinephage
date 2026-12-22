@@ -29,7 +29,7 @@ import {
 	resolvePlaybackOwner
 } from '#lib/server/playback/sidecar-subtitles.js';
 import { deviceProfileSchema, getBuiltInProfile } from '#lib/server/playback/device-profile.js';
-import { decidePlayback } from '#lib/server/playback/decision.js';
+import { decidePlayback, isTextSubtitleCodec } from '#lib/server/playback/decision.js';
 import { findKeyframeAtOrBefore, REMUX_SEEK_CUSHION_SEC } from '#lib/server/playback/keyframes.js';
 import { getPlaybackManager } from '#lib/server/playback/manager.js';
 import { PLAYLIST_NAME } from '#lib/server/playback/recipe.js';
@@ -210,6 +210,9 @@ export const POST: RequestHandler = async (event) => {
 			seekPositionSec,
 			durationSec,
 			subtitleStreamIndexes: inventory.subtitle.map((track) => track.index),
+			textSubtitleStreamIndexes: inventory.subtitle
+				.filter((track) => isTextSubtitleCodec(track.codec))
+				.map((track) => track.index),
 			videoWidth: inventory.video.width,
 			videoHeight: inventory.video.height
 		});

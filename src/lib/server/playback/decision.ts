@@ -48,6 +48,11 @@ const FMP4_COPY_AUDIO = new Set(['aac', 'ac3', 'eac3', 'opus']);
 
 const TEXT_SUBTITLE_CODECS = new Set(['subrip', 'ass', 'ssa', 'webvtt', 'mov_text', 'text']);
 
+/** Whether a subtitle track can be converted to WebVTT (as opposed to a bitmap track). */
+export function isTextSubtitleCodec(codec: string): boolean {
+	return TEXT_SUBTITLE_CODECS.has(codec);
+}
+
 /** Map the stored HDR display name to the canonical categories a profile lists. */
 export function hdrCategories(hdr?: string): string[] {
 	if (!hdr) return [];

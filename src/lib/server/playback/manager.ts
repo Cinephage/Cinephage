@@ -20,7 +20,12 @@ import os from 'node:os';
 import type { PlaybackDecision } from '#lib/types/playback.js';
 import type { PlaybackSettings } from '#lib/validation/schemas.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { getPlaybackSettings, resolveTranscodeRoot } from '#lib/server/settings/playback.js';
+import {
+	getPlaybackSettings,
+	resolveEmbeddedSubtitleRoot,
+	resolveTranscodeRoot
+} from '#lib/server/settings/playback.js';
+import { EmbeddedSubtitleStore } from './embedded-subtitle-store.js';
 import { getFfmpegCapabilities, getFfmpegPath } from './ffmpeg.js';
 import { resolveTranscodeAcceleration } from './hardware-accel.js';
 import {
@@ -35,12 +40,10 @@ import {
 	MASTER_PLAYLIST_NAME,
 	parseSegmentIndex,
 	PLAYLIST_NAME,
-	subtitleSidecarFileName,
 	type VideoAcceleration
 } from './recipe.js';
 import { buildSessionVodPlaylist } from './session-playlist.js';
 import { renderMasterPlaylist, renderVodPlaylist } from './vod-playlist.js';
-import { extractSubtitleToVtt } from './subtitle-extract.js';
 import {
 	countPlaylistSegments,
 	maxAheadSegments,
@@ -75,21 +78,16 @@ export interface PlaybackSessionInfo {
 	playlistName?: string;
 }
 
-interface SidecarState {
-	status: 'running' | 'done' | 'failed';
-	error?: string;
-	promise?: Promise<void>;
-	child?: ChildProcess | null;
-}
-
 interface SessionRecord extends PlaybackSessionInfo {
 	sourcePath: string;
 	plan: PlaybackDecision;
 	workDir: string;
 	child: ChildProcess | null;
 	stderr: string[];
-	sidecars: Map<number, SidecarState>;
 	subtitleIndexes: Set<number>;
+	textSubtitleIndexes: number[];
+	/** Tracks that could not be converted, with the reason: not tried twice in a session. */
+	failedSubtitles: Map<number, string>;
 	/** Encode-ahead budget snapshot (0 = unlimited) and the segment length it is divided by. */
 	maxEncodeAheadSec: number;
 	segmentDurationSec: number;
@@ -134,6 +132,8 @@ export interface CreateSessionInput {
 	durationSec: number | null;
 	/** Absolute subtitle stream indexes declared for this file (sidecar allow-list). */
 	subtitleStreamIndexes: number[];
+	/** The text ones among them, converted together when one is requested. */
+	textSubtitleStreamIndexes?: number[];
 	/** Source video dimensions, used for the adaptive ladder decision and master playlist. */
 	videoWidth?: number;
 	videoHeight?: number;
@@ -179,6 +179,8 @@ export interface PlaybackManagerOptions {
 	throttleIntervalMs?: number;
 	settingsProvider?: () => Promise<PlaybackSettings>;
 	ffmpegPath?: () => string;
+	/** Where converted embedded subtitles are kept (tests) */
+	subtitleRoot?: () => string;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -204,6 +206,7 @@ export class PlaybackManager {
 	private readonly now: () => number;
 	private readonly settingsProvider: () => Promise<PlaybackSettings>;
 	private readonly ffmpegPath: () => string;
+	private readonly subtitles: EmbeddedSubtitleStore;
 	private readonly sweepTimer: NodeJS.Timeout | null = null;
 	private readonly throttleTimer: NodeJS.Timeout | null = null;
 	private startupSweepPromise: Promise<void> | null = null;
@@ -214,6 +217,7 @@ export class PlaybackManager {
 		this.now = options.now ?? (() => Date.now());
 		this.settingsProvider = options.settingsProvider ?? getPlaybackSettings;
 		this.ffmpegPath = options.ffmpegPath ?? getFfmpegPath;
+		this.subtitles = new EmbeddedSubtitleStore(options.subtitleRoot ?? resolveEmbeddedSubtitleRoot);
 		const sweepIntervalMs = options.sweepIntervalMs ?? 15_000;
 		if (sweepIntervalMs > 0) {
 			this.sweepTimer = setInterval(() => {
@@ -472,8 +476,9 @@ export class PlaybackManager {
 			workDir,
 			child: null,
 			stderr: [],
-			sidecars: new Map(),
 			subtitleIndexes: new Set(input.subtitleStreamIndexes),
+			textSubtitleIndexes: input.textSubtitleStreamIndexes ?? [],
+			failedSubtitles: new Map(),
 			maxEncodeAheadSec: settings.maxEncodeAheadSec ?? 0,
 			segmentDurationSec: method === 'transcode' ? 3 : 6,
 			lastRequestedSegment: 0,
@@ -719,18 +724,7 @@ export class PlaybackManager {
 		if (!this.sessions.has(session.id)) return;
 		this.sessions.delete(session.id);
 		session.status = 'stopped';
-		for (const state of session.sidecars.values()) {
-			if (state.child) {
-				try {
-					state.child.kill('SIGKILL');
-				} catch {
-					// already gone
-				}
-				state.child = null;
-			}
-			state.status = 'failed';
-			state.error = 'session stopped';
-		}
+		this.subtitles.release(session.id);
 		await this.stopChild(session);
 		await this.removeWorkDir(session.workDir);
 	}
@@ -756,6 +750,7 @@ export class PlaybackManager {
 		for (const session of [...this.sessions.values()]) {
 			await this.destroySession(session);
 		}
+		await this.subtitles.clear();
 		if (this.sweepTimer) clearInterval(this.sweepTimer);
 		if (this.throttleTimer) clearInterval(this.throttleTimer);
 	}
@@ -1057,11 +1052,14 @@ export class PlaybackManager {
 	}
 
 	/**
-	 * Convert one embedded subtitle stream to WebVTT on demand (deduplicated
-	 * per session) and return its text. Text streams convert; bitmap streams
-	 * (PGS/VobSub) fail with 422 SUBTITLE_UNAVAILABLE.
+	 * Convert one embedded subtitle stream to WebVTT on demand and return its
+	 * text; the result is kept for later sessions of the same file. Text streams
+	 * convert; bitmap streams (PGS/VobSub) fail with 422 SUBTITLE_UNAVAILABLE.
+	 *
+	 * With `atSec`, a position in the session's timeline, only the lines around it
+	 * are returned unless the whole track is already there.
 	 */
-	async getSubtitleVtt(id: string, streamIndex: number): Promise<SubtitleResult> {
+	async getSubtitleVtt(id: string, streamIndex: number, atSec?: number): Promise<SubtitleResult> {
 		const session = this.sessions.get(id);
 		if (!session) {
 			return { ok: false, status: 404, code: 'SESSION_NOT_FOUND', error: 'Session not found' };
@@ -1076,59 +1074,33 @@ export class PlaybackManager {
 				error: 'Subtitle track not found'
 			};
 		}
-		const outPath = join(session.workDir, subtitleSidecarFileName(streamIndex));
-
-		for (;;) {
-			const state = session.sidecars.get(streamIndex);
-			if (state === undefined) {
-				// Register the in-flight state before the first await so two
-				// concurrent requests for the same track share one extraction.
-				const next: SidecarState = { status: 'running' };
-				session.sidecars.set(streamIndex, next);
-				next.promise = (async () => {
-					await mkdir(session.workDir, { recursive: true }).catch(() => undefined);
-					const result = await extractSubtitleToVtt({
-						sourcePath: session.sourcePath,
-						streamIndex,
-						outPath,
-						ffmpegPath: this.ffmpegPath(),
-						onSpawn: (proc) => {
-							next.child = proc;
-						}
-					});
-					next.child = null;
-					next.status = result.ok ? 'done' : 'failed';
-					next.error = result.error;
-				})();
-				await next.promise;
-				continue;
+		const request = {
+			sessionId: session.id,
+			sourcePath: session.sourcePath,
+			streamIndex,
+			textStreamIndexes: session.textSubtitleIndexes,
+			ffmpegPath: this.ffmpegPath()
+		};
+		let error = session.failedSubtitles.get(streamIndex);
+		if (error === undefined && atSec !== undefined) {
+			const early = await this.subtitles.getWindow(request, session.startPositionSec + atSec);
+			// Not a verdict on the track: the full extraction may still succeed.
+			if (!early.ok) {
+				return { ok: false, status: 422, code: 'SUBTITLE_UNAVAILABLE', error: early.error };
 			}
-			if (state.status === 'running') {
-				if (state.promise) await state.promise;
-				continue;
-			}
-			if (state.status === 'failed') {
-				return {
-					ok: false,
-					status: 422,
-					code: 'SUBTITLE_UNAVAILABLE',
-					error: state.error ?? 'Subtitle could not be converted to WebVTT'
-				};
-			}
-			try {
-				const text = await readFile(outPath, 'utf8');
+			return { ok: true, text: shiftWebVtt(early.text, session.startPositionSec) };
+		}
+		if (error === undefined) {
+			const result = await this.subtitles.get(request);
+			if (result.ok) {
 				// Cue timestamps are file time from 0; the session timeline starts
 				// at startPositionSec and is rebased to 0, so shift the cues.
-				return { ok: true, text: shiftWebVtt(text, session.startPositionSec) };
-			} catch {
-				return {
-					ok: false,
-					status: 422,
-					code: 'SUBTITLE_UNAVAILABLE',
-					error: 'Subtitle output missing'
-				};
+				return { ok: true, text: shiftWebVtt(result.text, session.startPositionSec) };
 			}
+			error = result.error;
+			session.failedSubtitles.set(streamIndex, error);
 		}
+		return { ok: false, status: 422, code: 'SUBTITLE_UNAVAILABLE', error };
 	}
 }
 

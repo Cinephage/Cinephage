@@ -333,15 +333,20 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 	return args;
 }
 
+export interface SubtitleExtractOutput {
+	/** absolute ffprobe stream index */
+	streamIndex: number;
+	outPath: string;
+}
+
 /**
- * ffmpeg argv that converts one embedded subtitle stream to a WebVTT sidecar.
+ * ffmpeg argv that converts embedded subtitle streams to WebVTT, one file each.
  * Cues keep file-time timestamps; an HLS session that starts mid-file gets them
  * rebased by `shiftWebVtt` when the sidecar is served.
  */
 export function buildSubtitleExtractArgs(
 	sourcePath: string,
-	streamIndex: number,
-	outPath: string
+	outputs: SubtitleExtractOutput[]
 ): string[] {
 	return [
 		'-nostdin',
@@ -351,12 +356,14 @@ export function buildSubtitleExtractArgs(
 		'-y',
 		'-i',
 		sourcePath,
-		'-map',
-		`0:${streamIndex}`,
-		'-c:s',
-		'webvtt',
-		'-f',
-		'webvtt',
-		outPath
+		...outputs.flatMap(({ streamIndex, outPath }) => [
+			'-map',
+			`0:${streamIndex}`,
+			'-c:s',
+			'webvtt',
+			'-f',
+			'webvtt',
+			outPath
+		])
 	];
 }
