@@ -68,6 +68,9 @@ vi.mock('#lib/server/playback/audio-start.js', () => ({
 
 const chaptersMock = vi.hoisted(() => ({ resolveMediaChapters: vi.fn() }));
 
+const h264Mock = vi.hoisted(() => ({ h264RestartPoint: vi.fn() }));
+vi.mock('#lib/server/playback/h264-start.js', () => h264Mock);
+
 vi.mock('#lib/server/library/chapters.js', () => ({
 	resolveMediaChapters: chaptersMock.resolveMediaChapters
 }));
@@ -143,6 +146,8 @@ beforeEach(async () => {
 	audioMock.audioStartsLate.mockResolvedValue(false);
 	keyframeMock.findKeyframeAtOrBefore.mockReset();
 	keyframeMock.findKeyframeAtOrBefore.mockResolvedValue(null);
+	h264Mock.h264RestartPoint.mockReset();
+	h264Mock.h264RestartPoint.mockImplementation(async (_path: string, at: number) => at);
 	chaptersMock.resolveMediaChapters.mockReset();
 	chaptersMock.resolveMediaChapters.mockImplementation(
 		async (_path: string, _size: number, mediaInfo: { chapters?: unknown } | null) =>
@@ -536,6 +541,15 @@ describe('POST /api/playback/start', () => {
 		expect(body.startPositionSec).toBe(1190);
 		expect(managerMock.createSession.mock.calls[0][0].startPositionSec).toBe(1190);
 		expect(managerMock.createSession.mock.calls[0][0].seekPositionSec).toBeCloseTo(1190.2, 3);
+	});
+
+	it('starts an H.264 remux where a browser can, or re-encodes it', async () => {
+		keyframeMock.findKeyframeAtOrBefore.mockResolvedValue(1190);
+		h264Mock.h264RestartPoint.mockResolvedValueOnce(1184).mockResolvedValueOnce('none');
+		const start = async () =>
+			(await callStart({ fileId: FULL_FILE_ID, profileId: 'web', positionSec: 1234 })).json();
+		expect(await start()).toMatchObject({ method: 'remux', startPositionSec: 1184 });
+		expect(await start()).toMatchObject({ method: 'transcode', startPositionSec: 1234 });
 	});
 
 	it('forces a session on a direct-playable file when the client reports direct play failed', async () => {
