@@ -60,6 +60,12 @@ vi.mock('#lib/server/playback/keyframes.js', () => ({
 	REMUX_SEEK_CUSHION_SEC: 0.2
 }));
 
+const audioMock = vi.hoisted(() => ({ audioStartsLate: vi.fn() }));
+
+vi.mock('#lib/server/playback/audio-start.js', () => ({
+	audioStartsLate: audioMock.audioStartsLate
+}));
+
 const chaptersMock = vi.hoisted(() => ({ resolveMediaChapters: vi.fn() }));
 
 vi.mock('#lib/server/library/chapters.js', () => ({
@@ -133,6 +139,8 @@ beforeEach(async () => {
 	probeMock.resolveStreamInventory.mockImplementation(
 		async (_path: string, _rel: string, _size: number, fallback: unknown) => fallback
 	);
+	audioMock.audioStartsLate.mockReset();
+	audioMock.audioStartsLate.mockResolvedValue(false);
 	keyframeMock.findKeyframeAtOrBefore.mockReset();
 	keyframeMock.findKeyframeAtOrBefore.mockResolvedValue(null);
 	chaptersMock.resolveMediaChapters.mockReset();
@@ -541,6 +549,23 @@ describe('POST /api/playback/start', () => {
 		expect(body.method).toBe('remux');
 		expect(body.reasons).toEqual(['direct-play-error']);
 		expect(body.url).toBe('/api/playback/session/pb_test_1/main.m3u8');
+	});
+
+	it('converts a track that starts after the picture instead of copying it', async () => {
+		const start = async () => {
+			const res = await callStart({
+				fileId: FULL_FILE_ID,
+				profileId: 'webos',
+				forceTranscode: true
+			});
+			return (await res.json()).plan;
+		};
+		expect((await start()).audio.action).toBe('copy');
+		audioMock.audioStartsLate.mockResolvedValue(true);
+		const plan = await start();
+		expect(plan.audio.action).toBe('transcode');
+		expect(plan.video.action).toBe('copy');
+		expect(managerMock.createSession.mock.lastCall?.[0].decision.audio.action).toBe('transcode');
 	});
 
 	it('rejects .strm placeholders as not local files', async () => {

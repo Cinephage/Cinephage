@@ -29,6 +29,7 @@ import {
 	resolvePlaybackOwner
 } from '#lib/server/playback/sidecar-subtitles.js';
 import { deviceProfileSchema, getBuiltInProfile } from '#lib/server/playback/device-profile.js';
+import { audioStartsLate } from '#lib/server/playback/audio-start.js';
 import { decidePlayback, isTextSubtitleCodec } from '#lib/server/playback/decision.js';
 import { findKeyframeAtOrBefore, REMUX_SEEK_CUSHION_SEC } from '#lib/server/playback/keyframes.js';
 import { getPlaybackManager } from '#lib/server/playback/manager.js';
@@ -152,14 +153,15 @@ export const POST: RequestHandler = async (event) => {
 				effectiveMaxBitrate === undefined ? globalCap : Math.min(effectiveMaxBitrate, globalCap);
 		}
 
-		const decision = decidePlayback(inventory, profile, {
+		const decideOptions = {
 			audioTrackIndex: body.audioTrackIndex,
 			subtitleTrackIndex: body.subtitleTrackIndex,
 			preferredAudioLanguage: body.preferredAudioLanguage,
 			subtitleBurnIn: body.subtitleBurnIn,
 			maxBitrate: effectiveMaxBitrate,
 			forceTranscode: body.forceTranscode
-		});
+		};
+		let decision = decidePlayback(inventory, profile, decideOptions);
 
 		if (inventory.approximate && decision.method !== 'direct') {
 			return Response.json(
@@ -189,6 +191,20 @@ export const POST: RequestHandler = async (event) => {
 					seekPositionSec = keyframe + REMUX_SEEK_CUSHION_SEC;
 				}
 			}
+		}
+
+		if (
+			decision.method !== 'direct' &&
+			decision.audio.action === 'copy' &&
+			decision.audio.trackIndex !== null &&
+			(await audioStartsLate(
+				file.absolutePath,
+				file.size,
+				decision.audio.trackIndex,
+				startPositionSec
+			))
+		) {
+			decision = decidePlayback(inventory, profile, { ...decideOptions, convertAudio: true });
 		}
 
 		// Container chapters ride along with the negotiation so the player can

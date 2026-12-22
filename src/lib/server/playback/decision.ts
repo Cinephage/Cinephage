@@ -41,6 +41,8 @@ export interface DecideOptions {
 	maxBitrate?: number;
 	/** Direct play failed on the client; force remux/transcode for the retry. */
 	forceTranscode?: boolean;
+	/** Convert the audio of a session even when it could be copied. */
+	convertAudio?: boolean;
 }
 
 /** Video codecs that can be copied into fMP4 (CMAF) without re-encoding. */
@@ -399,7 +401,10 @@ export function decidePlayback(
 	let audioTargetCodec: string | undefined;
 	let targetChannels: number | undefined;
 	if (audioTrack) {
-		const copyable = isAudioDecodable(audioTrack, profile) && FMP4_COPY_AUDIO.has(audioTrack.codec);
+		const copyable =
+			!options.convertAudio &&
+			isAudioDecodable(audioTrack, profile) &&
+			FMP4_COPY_AUDIO.has(audioTrack.codec);
 		if (!copyable) {
 			audioAction = 'transcode';
 			audioTargetCodec = profile.transcodeVideo?.audioCodec;
