@@ -15,8 +15,16 @@ permissions:
   packages: write
 
 jobs:
+  ci:
+    name: CI
+    # The tests run third-party code, so they do not get this workflow's write access.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   release:
     name: Release
+    needs: [ci]
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.release-tag.outputs.release_tag }}
