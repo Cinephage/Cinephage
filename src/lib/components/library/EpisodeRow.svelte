@@ -374,9 +374,6 @@
 								tabindex="0"
 								class="dropdown-content menu z-50 w-52 rounded-box bg-base-200 p-2 shadow-lg"
 							>
-								<li class="menu-title">
-									<span>{m.library_episodeRow_mediaMenuTitle()}</span>
-								</li>
 								<li>
 									<button onclick={handleAutoSearchClick} disabled={autoSearching}>
 										<Zap size={14} />
@@ -707,9 +704,6 @@
 						tabindex="0"
 						class="dropdown-content menu z-50 w-52 rounded-box bg-base-200 p-2 shadow-lg"
 					>
-						<li class="menu-title">
-							<span>{m.library_episodeRow_mediaMenuTitle()}</span>
-						</li>
 						<li>
 							<button onclick={handleAutoSearchClick} disabled={autoSearching}>
 								<Zap size={14} />

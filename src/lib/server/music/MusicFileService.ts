@@ -115,6 +115,11 @@ export class MusicFileService {
 	 * Delete every file on disk for an album, keeping its library row - the
 	 * "delete files from disk" half of the shared delete modal, done one file
 	 * at a time so a read-only or already-missing file doesn't block the rest.
+	 *
+	 * A stream-backed album's `.strm` shortcuts are trackFiles rows too, so
+	 * this is also how "delete files" clears a streaming match: once they're
+	 * gone, `streamSource` is cleared alongside them so the album goes back to
+	 * missing/monitored rather than claiming a stream it no longer has shortcuts for.
 	 */
 	async removeAlbumFiles(albumId: string): Promise<RemovedAlbumFiles> {
 		const fileIds = db
@@ -139,6 +144,9 @@ export class MusicFileService {
 				);
 			}
 		}
+
+		db.update(albums).set({ streamSource: null }).where(eq(albums.id, albumId)).run();
+
 		return { removed, failed };
 	}
 }

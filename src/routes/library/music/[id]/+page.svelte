@@ -3,30 +3,17 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types.js';
-	import {
-		FileAudio,
-		Flag,
-		FileEdit,
-		HardDriveDownload,
-		LoaderCircle,
-		Search,
-		Trash2
-	} from '@lucide/svelte';
+	import { Flag, FileEdit, HardDriveDownload, LoaderCircle, Search, X } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import AlbumHero from '#lib/components/music/AlbumHero.svelte';
 	import AlbumEditModal from '#lib/components/music/AlbumEditModal.svelte';
 	import ReportProblemModal from '#lib/components/problem-reports/ReportProblemModal.svelte';
 	import type { AlbumEditData } from '#lib/components/music/music-card.js';
-	import { formatBytes } from '#lib/utils/format.js';
 	import TrackList from '#lib/components/music/TrackList.svelte';
 	import MusicSearchModal from '#lib/components/music/MusicSearchModal.svelte';
 	import MusicMatchModal from '#lib/components/music/MusicMatchModal.svelte';
 	import RenamePreviewModal from '#lib/components/library/RenamePreviewModal.svelte';
-	import {
-		ConfirmationModal,
-		DeleteConfirmationModal,
-		ModalWrapper
-	} from '#lib/components/ui/modal/index.js';
+	import { DeleteConfirmationModal, ModalWrapper } from '#lib/components/ui/modal/index.js';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import FactRow from '#lib/components/ui/FactRow.svelte';
 	import LibraryMediaCard from '#lib/components/library/LibraryMediaCard.svelte';
@@ -84,6 +71,7 @@
 	let importPath = $state('');
 	let importing = $state(false);
 	let deleteOpen = $state(false);
+	let tracksDeleteOpen = $state(false);
 	let deleting = $state(false);
 	let refreshing = $state(false);
 	let renameOpen = $state(false);
@@ -180,8 +168,11 @@
 		}
 	}
 
-	async function removeFile() {
-		if (!fileToDelete || deletingFile) return;
+	async function removeFile(deleteFiles: boolean) {
+		if (!fileToDelete || deletingFile || !deleteFiles) {
+			if (!deleteFiles) fileToDelete = null;
+			return;
+		}
 		deletingFile = true;
 		try {
 			const response = await fetch(withBase(`/api/music/files/${fileToDelete.id}`), {
@@ -232,6 +223,7 @@
 		// of its own to fall back to, unlike a movie/series's provider match.
 		if (!deleteFiles && !removeFromLibrary) {
 			deleteOpen = false;
+			tracksDeleteOpen = false;
 			return;
 		}
 		deleting = true;
@@ -254,6 +246,7 @@
 			} else {
 				toasts.success(m.music_albumFilesDeleted());
 				deleteOpen = false;
+				tracksDeleteOpen = false;
 				await invalidateAll();
 			}
 		} catch (err) {
@@ -387,15 +380,27 @@
 							{m.music_renameFiles()}
 						</button>
 					{/if}
-					<label class="input w-full max-w-xs input-sm">
-						<Search class="h-4 w-4 opacity-40" />
+					<div class="group relative w-full max-w-xs">
+						<Search
+							class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+						/>
 						<input
-							class="grow"
+							type="text"
+							class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 							placeholder={m.music_filterTracks()}
 							bind:value={trackFilter}
 							aria-label={m.music_filterTracks()}
 						/>
-					</label>
+						{#if trackFilter}
+							<button
+								class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+								onclick={() => (trackFilter = '')}
+								aria-label={m.action_clear()}
+							>
+								<X class="h-3.5 w-3.5" />
+							</button>
+						{/if}
+					</div>
 				</div>
 			{/if}
 
@@ -413,69 +418,16 @@
 					onAutoSearchAlbum={autoSearchAlbum}
 					autoSearchingAlbum={albumAutoSearching}
 					onSearchAlbum={() => (searchModalTarget = {})}
+					onDeleteFiles={() => (tracksDeleteOpen = true)}
+					deletingFiles={deleting}
 					onTrackMonitorToggle={toggleTrackMonitor}
 					onAutoSearch={autoSearchFromTrack}
 					onOpenSearch={(track) =>
 						(searchModalTarget = { trackId: track.id, trackTitle: track.title })}
 					onDeleteFile={(track) =>
-						track.file && (fileToDelete = { id: track.file.id, name: track.file.relativePath })}
+						track.file && (fileToDelete = { id: track.file.id, name: track.title })}
 					{busyTrackIds}
 				/>
-			{/if}
-
-			<!-- Files: the audio half of the movie page's file management block. -->
-			{#if album.files.length > 0}
-				<div class="mt-4 rounded-xl bg-base-200 md:mt-6">
-					<div class="flex flex-wrap items-center justify-between gap-3 p-4 pb-3 md:p-6">
-						<div class="flex items-center gap-2">
-							<FileAudio class="h-4 w-4 shrink-0 text-primary" />
-							<h2 class="text-lg font-semibold">
-								{m.common_files()}
-								<span class="ml-1 badge badge-ghost badge-sm">{album.files.length}</span>
-							</h2>
-						</div>
-					</div>
-					<div class="px-4 pb-4 md:px-6">
-						<div class="overflow-hidden rounded-lg bg-base-100">
-							{#each album.files as file (file.id)}
-								<div
-									class="flex items-center gap-3 border-b border-base-300/60 px-3 py-2 last:border-b-0"
-								>
-									<div class="min-w-0 flex-1">
-										<p class="truncate text-sm font-medium">
-											{file.trackTitle ?? file.relativePath}
-										</p>
-										<p class="truncate text-xs text-base-content/55">{file.relativePath}</p>
-									</div>
-									<span class="badge badge-ghost badge-sm whitespace-nowrap">
-										{[
-											file.format?.toUpperCase(),
-											file.bitDepth ? `${file.bitDepth}-bit` : null,
-											file.bitrateKbps ? `${file.bitrateKbps} kbps` : null
-										]
-											.filter(Boolean)
-											.join(' · ') || '-'}
-									</span>
-									<span class="text-xs text-base-content/60 tabular-nums">
-										{formatBytes(file.sizeBytes)}
-									</span>
-									<button
-										class="btn btn-square btn-ghost text-error btn-xs"
-										title={m.common_delete()}
-										aria-label={m.common_delete()}
-										onclick={() =>
-											(fileToDelete = {
-												id: file.id,
-												name: file.trackTitle ?? file.relativePath
-											})}
-									>
-										<Trash2 class="h-3.5 w-3.5" />
-									</button>
-								</div>
-							{/each}
-						</div>
-					</div>
-				</div>
 			{/if}
 		</div>
 
@@ -647,12 +599,12 @@
 	onSave={saveAlbumEdit}
 />
 
-<ConfirmationModal
+<DeleteConfirmationModal
 	open={fileToDelete !== null}
 	title={m.music_deleteFileTitle()}
-	message={m.music_deleteFileMessage({ file: fileToDelete?.name ?? '' })}
-	confirmLabel={m.common_delete()}
-	confirmVariant="error"
+	itemName={fileToDelete?.name ?? ''}
+	allowRemoveFromLibrary={false}
+	hasFiles={true}
 	loading={deletingFile}
 	onConfirm={removeFile}
 	onCancel={() => (fileToDelete = null)}
@@ -662,8 +614,21 @@
 	open={deleteOpen}
 	title={m.music_deleteAlbumTitle()}
 	itemName={album.title}
-	hasFiles={Boolean(album.hasFile)}
+	hasFiles={Boolean(album.hasFile) || Boolean(album.streamSource)}
 	loading={deleting}
 	onConfirm={performAlbumDelete}
 	onCancel={() => (deleteOpen = false)}
+/>
+
+<!-- Bulk "delete track files" from the Tracks header - the season row's
+     quick delete, scoped to files only (no "remove from library" here). -->
+<DeleteConfirmationModal
+	open={tracksDeleteOpen}
+	title={m.music_deleteTracksTitle()}
+	itemName={album.title}
+	allowRemoveFromLibrary={false}
+	hasFiles={Boolean(album.hasFile) || Boolean(album.streamSource)}
+	loading={deleting}
+	onConfirm={(deleteFiles) => performAlbumDelete(deleteFiles, false)}
+	onCancel={() => (tracksDeleteOpen = false)}
 />

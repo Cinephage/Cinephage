@@ -1,6 +1,7 @@
 import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { join, relative } from 'node:path';
+import { parseWebStream } from 'music-metadata';
 import { and, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
@@ -32,6 +33,9 @@ const logger = createChildLogger({ module: 'MusicStrmService', logDomain: 'syste
 
 /** Waits between metadata-stamp attempts, from the notifier firing onwards. */
 const STAMP_RETRY_DELAYS_MS = [15_000, 60_000, 180_000];
+/** A probe that hasn't found the container header by then is reading a slow
+ *  or dead provider - better to fall back than hang a background pass on it. */
+const PROBE_TIMEOUT_MS = 8_000;
 
 /** A pending timer must not keep the process alive at shutdown. */
 function delay(ms: number): Promise<void> {
@@ -106,6 +110,54 @@ export function buildShortcutUrl(
 	return `${baseUrl}/api/streaming/music/track/${trackId}/stream?${params.join('&')}`;
 }
 
+/** The release-title guess (parse-release.ts) answers 'unknown' rather than
+ *  nothing when it can't tell - treat that the same as absent so it falls
+ *  through to a probe/hint instead of being stored and shown as a fact. */
+function normalizeFormat(format: string | null | undefined): string | null {
+	return format && format !== 'unknown' ? format : null;
+}
+
+/**
+ * The Jellyfin-plugin seek hint already baked into a track's own shortcut URL
+ * (`cp_container=m4a&cp_codec=aac`) - the weakest signal, used only once a
+ * real probe has also come back empty.
+ */
+function fallbackFormatFromShortcutHint(duration: number | null): string | null {
+	return duration && duration > 0 ? 'AAC' : null;
+}
+
+/**
+ * A real decode of the track's own shortcut URL - the strongest signal
+ * available for a stream-backed track, since there is no local file to read
+ * tags from. Stops reading as soon as the container/codec header is parsed;
+ * `parseWebStream` never pulls the rest of the body.
+ */
+async function probeStreamQuality(url: string): Promise<StrmQuality | null> {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+	try {
+		const response = await fetch(url, { signal: controller.signal });
+		if (!response.ok || !response.body) return null;
+		const { format } = await parseWebStream(response.body, undefined, {
+			duration: false,
+			skipCovers: true
+		});
+		const probedFormat = normalizeFormat(format.container ?? format.codec ?? null);
+		if (!probedFormat) return null;
+		return {
+			format: probedFormat,
+			bitrateKbps: format.bitrate ? Math.round(format.bitrate / 1000) : null,
+			bitDepth: format.bitsPerSample ?? null,
+			sampleRateHz: format.sampleRate ?? null
+		};
+	} catch {
+		return null;
+	} finally {
+		clearTimeout(timer);
+		controller.abort();
+	}
+}
+
 export class MusicStrmService {
 	async writeAlbumShortcuts(albumId: string, quality?: StrmQuality): Promise<AlbumShortcutResult> {
 		const album = db
@@ -175,6 +227,7 @@ export class MusicStrmService {
 
 		const multiDisc = albumTracks.some((track) => (track.discNumber ?? 1) > 1);
 		let written = 0;
+		const needsProbe: { id: string; relativePath: string; duration: number | null }[] = [];
 
 		for (const [index, track] of albumTracks.entries()) {
 			const discFolder = multiDisc ? shortcutDiscFolder(track) : null;
@@ -202,12 +255,13 @@ export class MusicStrmService {
 						.from(trackFiles)
 						.where(and(eq(trackFiles.albumId, albumId), eq(trackFiles.relativePath, relativePath)))
 						.get();
+			const resolvedFormat = normalizeFormat(quality?.format) ?? normalizeFormat(previous?.format);
 			const values = {
 				albumId,
 				trackId: track.id,
 				relativePath,
 				sizeBytes: size,
-				format: quality?.format ?? previous?.format ?? null,
+				format: resolvedFormat,
 				bitrateKbps: quality?.bitrateKbps ?? previous?.bitrateKbps ?? null,
 				bitDepth: quality?.bitDepth ?? previous?.bitDepth ?? null,
 				sampleRateHz: quality?.sampleRateHz ?? previous?.sampleRateHz ?? null,
@@ -218,6 +272,10 @@ export class MusicStrmService {
 				.values(values)
 				.onConflictDoUpdate({ target: [trackFiles.albumId, trackFiles.relativePath], set: values })
 				.run();
+
+			if (!resolvedFormat) {
+				needsProbe.push({ id: track.id, relativePath, duration: track.duration ?? null });
+			}
 		}
 
 		// Art and album artist travel as files: a shortcut carries no tags, and an
@@ -246,6 +304,7 @@ export class MusicStrmService {
 
 		getMediaBrowserNotifier().queueUpdate(folder, 'Created', 'import');
 		this.scheduleMetadataStamp(albumId);
+		if (needsProbe.length > 0) this.scheduleQualityProbe(albumId, baseUrl, apiKey, needsProbe);
 
 		logger.info({ albumId, folder, written, multiDisc }, '[MusicStrm] Album shortcuts written');
 
@@ -371,6 +430,42 @@ export class MusicStrmService {
 						'[MusicStrm] Media server metadata stamp failed'
 					);
 				}
+			}
+		})();
+	}
+
+	/**
+	 * Fills in the tracks `writeAlbumShortcuts` had no confident format for, by
+	 * decoding each one's own shortcut URL live - run after the grab returns so
+	 * a slow or dead provider never holds up the response. Falls back to the
+	 * Jellyfin-plugin seek hint only once the probe itself comes back empty.
+	 */
+	private scheduleQualityProbe(
+		albumId: string,
+		baseUrl: string,
+		apiKey: string,
+		tracks: { id: string; relativePath: string; duration: number | null }[]
+	): void {
+		if (process.env.VITEST || process.env.NODE_ENV === 'test') return;
+
+		void (async () => {
+			for (const track of tracks) {
+				const url = buildShortcutUrl(baseUrl, track.id, apiKey, track.duration);
+				const probed = await probeStreamQuality(url);
+				const format = probed?.format ?? fallbackFormatFromShortcutHint(track.duration);
+				if (!format) continue;
+
+				db.update(trackFiles)
+					.set({
+						format,
+						bitrateKbps: probed?.bitrateKbps ?? null,
+						bitDepth: probed?.bitDepth ?? null,
+						sampleRateHz: probed?.sampleRateHz ?? null
+					})
+					.where(
+						and(eq(trackFiles.albumId, albumId), eq(trackFiles.relativePath, track.relativePath))
+					)
+					.run();
 			}
 		})();
 	}

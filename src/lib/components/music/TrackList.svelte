@@ -10,6 +10,7 @@
 		Info,
 		Loader2,
 		LoaderCircle,
+		Lock,
 		Pause,
 		Play,
 		Search,
@@ -48,6 +49,10 @@
 		autoSearchingAlbum?: boolean;
 		/** Header's interactive-search action - opens the album-level search. */
 		onSearchAlbum?: () => void;
+		/** Header's bulk-delete action - the season row's "delete season" trash
+		 *  icon, scoped to every track file this group has. */
+		onDeleteFiles?: () => void;
+		deletingFiles?: boolean;
 		/** Row action: whether this one song is wanted - independent of the
 		 *  album's own monitor state, the same as an episode's own toggle. */
 		onTrackMonitorToggle?: (track: TrackListTrack, next: boolean) => void;
@@ -74,6 +79,8 @@
 		onAutoSearchAlbum,
 		autoSearchingAlbum = false,
 		onSearchAlbum,
+		onDeleteFiles,
+		deletingFiles = false,
 		onTrackMonitorToggle,
 		onAutoSearch,
 		onOpenSearch,
@@ -91,7 +98,12 @@
 	const hasActionsColumn = $derived(
 		Boolean(onAutoSearch || onOpenSearch || onDeleteFile || onTrackMonitorToggle)
 	);
-	const progress = $derived(showFileState ? trackProgress({ tracks }) : null);
+	// Every track of one album carries the same streamSource - trackProgress
+	// needs it to count a streamed album's shortcuts as present, the same way
+	// AlbumAccordion's own trackProgress(album) call already does.
+	const progress = $derived(
+		showFileState ? trackProgress({ tracks, streamSource: tracks[0]?.streamSource ?? null }) : null
+	);
 
 	const discs = $derived.by(() => {
 		const groups = new SvelteMap<number, TrackListTrack[]>();
@@ -106,6 +118,14 @@
 	const totalRuntime = $derived(
 		Math.round(tracks.reduce((sum, track) => sum + (track.duration ?? 0), 0))
 	);
+	// Cumulative file size, the same stat a season header gives its episodes.
+	const totalSize = $derived(
+		showFileState ? tracks.reduce((sum, track) => sum + (track.file?.sizeBytes ?? 0), 0) : 0
+	);
+	// An unmonitored album locks every track's own toggle, the same way an
+	// unmonitored series locks each of its episodes' - `monitored` is null on
+	// pages with no album-level flag to gate by (Discover), which must not lock.
+	const trackMonitorLocked = $derived(monitored === false);
 
 	function clock(seconds: number | null | undefined): string {
 		if (!seconds) return '–';
@@ -161,6 +181,137 @@
 		previewingId = track.id;
 	}
 </script>
+
+{#snippet rowActions(track: TrackListTrack, busy: boolean)}
+	{#if onTrackMonitorToggle}
+		<button
+			class="btn btn-ghost btn-xs {track.monitored === false
+				? 'text-base-content/40'
+				: 'text-success'} {trackMonitorLocked ? 'opacity-40' : ''}"
+			onclick={() => onTrackMonitorToggle(track, track.monitored === false)}
+			disabled={trackMonitorLocked}
+			title={trackMonitorLocked
+				? m.music_trackRow_albumUnmonitoredTooltip()
+				: track.monitored === false
+					? m.library_monitorToggle_notMonitored()
+					: m.library_monitorToggle_monitored()}
+		>
+			{#if trackMonitorLocked}
+				<Lock class="h-3.5 w-3.5" />
+			{:else if track.monitored === false}
+				<EyeOff class="h-3.5 w-3.5" />
+			{:else}
+				<Eye class="h-3.5 w-3.5" />
+			{/if}
+		</button>
+	{/if}
+	{#if onAutoSearch || onOpenSearch}
+		<!-- The episode row's search control: auto-grab or pick a release. -->
+		<div class="dropdown dropdown-end" use:viewportDropdown>
+			<div
+				tabindex={busy ? -1 : 0}
+				role="button"
+				class="btn btn-ghost btn-xs"
+				class:btn-disabled={busy}
+				title={m.music_searchTrack()}
+				aria-label={m.music_searchTrack()}
+				aria-haspopup="menu"
+			>
+				{#if busy}
+					<LoaderCircle class="h-3.5 w-3.5 animate-spin" />
+				{:else}
+					<Search class="h-3.5 w-3.5" />
+				{/if}
+				<ChevronDown class="h-2.5 w-2.5" />
+			</div>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<ul
+				tabindex="0"
+				class="dropdown-content menu z-50 w-56 rounded-box bg-base-200 p-2 shadow-lg"
+			>
+				{#if onAutoSearch}
+					<li>
+						<button disabled={busy} onclick={() => onAutoSearch(track)}>
+							<Zap class="h-4 w-4" />
+							{m.music_grabBest()}
+						</button>
+					</li>
+				{/if}
+				{#if onOpenSearch}
+					<li>
+						<button onclick={() => onOpenSearch(track)}>
+							<Search class="h-4 w-4" />
+							{m.music_interactiveSearch()}
+						</button>
+					</li>
+				{/if}
+			</ul>
+		</div>
+	{/if}
+
+	<!-- File info - placeholder until post-import/download audio probing
+	     lands; shows whatever format/bitrate fields the file row already has. -->
+	{#if track.file}
+		<div class="dropdown dropdown-end" use:viewportDropdown>
+			<div
+				tabindex="0"
+				role="button"
+				class="btn btn-ghost btn-xs"
+				aria-label={m.music_trackInfo_title()}
+			>
+				<Info class="h-3.5 w-3.5" />
+			</div>
+			<div
+				tabindex="0"
+				role="dialog"
+				class="dropdown-content z-50 w-64 rounded-lg bg-base-200 p-3 text-xs shadow-xl"
+			>
+				<div class="space-y-1">
+					{#if track.file.format}
+						<div>
+							{m.music_trackInfo_formatLabel({ format: track.file.format })}
+						</div>
+					{/if}
+					{#if track.file.bitrateKbps}
+						<div>
+							{m.music_trackInfo_bitrateLabel({
+								bitrate: track.file.bitrateKbps
+							})}
+						</div>
+					{/if}
+					{#if track.file.bitDepth}
+						<div>
+							{m.music_trackInfo_bitDepthLabel({ bitDepth: track.file.bitDepth })}
+						</div>
+					{/if}
+					{#if track.file.sampleRateHz}
+						<div>
+							{m.music_trackInfo_sampleRateLabel({
+								sampleRate: sampleRateLabel(track.file.sampleRateHz)
+							})}
+						</div>
+					{/if}
+					{#if !track.file.format && !track.file.bitrateKbps && !track.file.bitDepth && !track.file.sampleRateHz}
+						<div class="text-base-content/50">
+							{m.music_trackInfo_notYetProbed()}
+						</div>
+					{/if}
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	{#if onDeleteFile}
+		<button
+			class="btn btn-ghost btn-xs {track.file ? 'text-error' : 'text-base-content/30'}"
+			disabled={!track.file}
+			onclick={() => onDeleteFile(track)}
+			title={track.file ? m.common_delete() : m.library_episodeRow_noFilesToDelete()}
+		>
+			<Trash2 class="h-3.5 w-3.5" />
+		</button>
+	{/if}
+{/snippet}
 
 {#snippet tracksTable()}
 	{#each discs as [disc, discTracks] (disc)}
@@ -226,7 +377,7 @@
 											{/if}
 										</button>
 									{/if}
-									<div class="min-w-0">
+									<div class="min-w-0 flex-1">
 										<p class="wrap-break-words font-medium">
 											{track.title}
 											{#if track.explicit}
@@ -250,6 +401,14 @@
 											</p>
 										{/if}
 									</div>
+									{#if hasActionsColumn}
+										<!-- Actions column is desktop-only (hidden sm:table-cell) - mobile
+										     gets this compact row instead, the same way EpisodeRow folds its
+										     actions into the title cell below sm. -->
+										<div class="ml-auto flex shrink-0 items-center gap-1 sm:hidden">
+											{@render rowActions(track, busyTrackIds.has(track.id))}
+										</div>
+									{/if}
 								</div>
 								{#if showFileState}
 									<!-- Mobile: status/duration/size collapse into this one line. -->
@@ -334,134 +493,8 @@
 							{/if}
 							{#if hasActionsColumn}
 								<td class="hidden sm:table-cell">
-									<div class="flex flex-wrap items-center justify-end gap-1">
-										{#if onTrackMonitorToggle}
-											<button
-												class="btn btn-ghost btn-xs {track.monitored === false
-													? 'text-base-content/40'
-													: 'text-success'}"
-												onclick={() => onTrackMonitorToggle(track, track.monitored === false)}
-												title={track.monitored === false
-													? m.library_monitorToggle_notMonitored()
-													: m.library_monitorToggle_monitored()}
-											>
-												{#if track.monitored === false}
-													<EyeOff class="h-3.5 w-3.5" />
-												{:else}
-													<Eye class="h-3.5 w-3.5" />
-												{/if}
-											</button>
-										{/if}
-										{#if onAutoSearch || onOpenSearch}
-											<!-- The episode row's search control: auto-grab or pick a release. -->
-											<div class="dropdown dropdown-end" use:viewportDropdown>
-												<div
-													tabindex={busy ? -1 : 0}
-													role="button"
-													class="btn btn-ghost btn-xs"
-													class:btn-disabled={busy}
-													title={m.music_searchTrack()}
-													aria-label={m.music_searchTrack()}
-													aria-haspopup="menu"
-												>
-													{#if busy}
-														<LoaderCircle class="h-3.5 w-3.5 animate-spin" />
-													{:else}
-														<Search class="h-3.5 w-3.5" />
-													{/if}
-													<ChevronDown class="h-2.5 w-2.5" />
-												</div>
-												<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-												<ul
-													tabindex="0"
-													class="dropdown-content menu z-50 w-56 rounded-box bg-base-200 p-2 shadow-lg"
-												>
-													{#if onAutoSearch}
-														<li>
-															<button disabled={busy} onclick={() => onAutoSearch(track)}>
-																<Zap class="h-4 w-4" />
-																{m.music_grabBest()}
-															</button>
-														</li>
-													{/if}
-													{#if onOpenSearch}
-														<li>
-															<button onclick={() => onOpenSearch(track)}>
-																<Search class="h-4 w-4" />
-																{m.music_interactiveSearch()}
-															</button>
-														</li>
-													{/if}
-												</ul>
-											</div>
-										{/if}
-
-										<!-- File info - placeholder until post-import/download audio probing
-										     lands; shows whatever format/bitrate fields the file row already has. -->
-										{#if track.file}
-											<div class="dropdown dropdown-end" use:viewportDropdown>
-												<div
-													tabindex="0"
-													role="button"
-													class="btn btn-ghost btn-xs"
-													aria-label={m.music_trackInfo_title()}
-												>
-													<Info class="h-3.5 w-3.5" />
-												</div>
-												<div
-													tabindex="0"
-													role="dialog"
-													class="dropdown-content z-50 w-64 rounded-lg bg-base-200 p-3 text-xs shadow-xl"
-												>
-													<div class="space-y-1">
-														{#if track.file.format}
-															<div>
-																{m.music_trackInfo_formatLabel({ format: track.file.format })}
-															</div>
-														{/if}
-														{#if track.file.bitrateKbps}
-															<div>
-																{m.music_trackInfo_bitrateLabel({
-																	bitrate: track.file.bitrateKbps
-																})}
-															</div>
-														{/if}
-														{#if track.file.bitDepth}
-															<div>
-																{m.music_trackInfo_bitDepthLabel({ bitDepth: track.file.bitDepth })}
-															</div>
-														{/if}
-														{#if track.file.sampleRateHz}
-															<div>
-																{m.music_trackInfo_sampleRateLabel({
-																	sampleRate: sampleRateLabel(track.file.sampleRateHz)
-																})}
-															</div>
-														{/if}
-														{#if !track.file.format && !track.file.bitrateKbps && !track.file.bitDepth && !track.file.sampleRateHz}
-															<div class="text-base-content/50">
-																{m.music_trackInfo_notYetProbed()}
-															</div>
-														{/if}
-													</div>
-												</div>
-											</div>
-										{/if}
-
-										{#if onDeleteFile}
-											<button
-												class="btn btn-ghost btn-xs {track.file
-													? 'text-error'
-													: 'text-base-content/30'}"
-												disabled={!track.file}
-												onclick={() => onDeleteFile(track)}
-												title={track.file
-													? m.common_delete()
-													: m.library_episodeRow_noFilesToDelete()}
-											>
-												<Trash2 class="h-3.5 w-3.5" />
-											</button>
-										{/if}
+									<div class="flex flex-wrap items-center gap-1">
+										{@render rowActions(track, busy)}
 									</div>
 								</td>
 							{/if}
@@ -500,25 +533,25 @@
 								<span class="text-base-content/40">·</span>
 								{clock(totalRuntime)}
 							{/if}
+							{#if totalSize > 0}
+								<span class="text-base-content/40">·</span>
+								{formatBytes(totalSize)}
+							{/if}
 						</span>
 						{#if progress}
 							{#if progress.percent === 100}
 								<span class="badge badge-xs badge-success">
 									{m.library_seasonAccordion_completeBadge()}
 								</span>
-							{:else if progress.percent > 0}
+							{:else if progress.percent >= 0}
 								<span class="badge badge-xs badge-primary">{progress.percent}%</span>
-							{:else}
-								<span class="badge border-none bg-warning/15 badge-xs text-warning">
-									{m.common_missing()}
-								</span>
 							{/if}
 						{/if}
 					</div>
 				</div>
 			</button>
 
-			{#if onMonitorToggle || onAutoSearchAlbum || onSearchAlbum}
+			{#if onMonitorToggle || onAutoSearchAlbum || onSearchAlbum || onDeleteFiles}
 				<div class="mx-auto flex shrink-0 items-center gap-2 sm:mx-0 sm:ml-auto">
 					{#if onMonitorToggle}
 						<button
@@ -557,6 +590,24 @@
 							title={m.music_interactiveSearch()}
 						>
 							<Search size={16} />
+						</button>
+					{/if}
+					{#if onDeleteFiles}
+						<button
+							class="btn btn-ghost btn-sm {(progress?.fileTrackCount ?? 0) === 0
+								? 'text-base-content/30'
+								: 'text-error'}"
+							onclick={onDeleteFiles}
+							disabled={deletingFiles || (progress?.fileTrackCount ?? 0) === 0}
+							title={(progress?.fileTrackCount ?? 0) === 0
+								? m.library_seasonAccordion_noFilesToDelete()
+								: m.music_deleteTracksTitle()}
+						>
+							{#if deletingFiles}
+								<Loader2 size={16} class="animate-spin" />
+							{:else}
+								<Trash2 size={16} />
+							{/if}
 						</button>
 					{/if}
 				</div>

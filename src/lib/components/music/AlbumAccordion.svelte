@@ -14,6 +14,7 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { trackProgress, type AlbumWithTracks } from './music-card.js';
 	import TrackList from './TrackList.svelte';
+	import { viewportDropdown } from '#lib/actions/viewport-dropdown.js';
 
 	type Props = {
 		/** Albums in display order; each expands to its own tracklist. */
@@ -36,6 +37,8 @@
 			album: AlbumWithTracks,
 			next: boolean
 		) => void;
+		/** Per-track action: delete this one song's own file - the tracklist's trash icon. */
+		onDeleteTrack?: (track: AlbumWithTracks['tracks'][number], album: AlbumWithTracks) => void;
 	};
 
 	let {
@@ -48,7 +51,8 @@
 		busyAlbumIds = new Set(),
 		onAutoSearchTrack,
 		onOpenSearchTrack,
-		onTrackMonitorToggle
+		onTrackMonitorToggle,
+		onDeleteTrack
 	}: Props = $props();
 </script>
 
@@ -86,12 +90,8 @@
 								<span class="badge badge-sm badge-success">
 									{m.library_seasonAccordion_completeBadge()}
 								</span>
-							{:else if progress.percent > 0}
+							{:else if progress.percent >= 0}
 								<span class="badge badge-sm badge-primary">{progress.percent}%</span>
-							{:else}
-								<span class="badge border-none bg-warning/15 badge-sm text-warning">
-									{m.common_missing()}
-								</span>
 							{/if}
 						{/if}
 					</div>
@@ -135,7 +135,7 @@
 				{/if}
 
 				{#if onRemove || album.id}
-					<div class="dropdown dropdown-end">
+					<div class="dropdown dropdown-end" use:viewportDropdown>
 						<div tabindex="0" role="button" class="btn btn-ghost btn-xs">
 							<MoreVertical class="h-4 w-4" />
 						</div>
@@ -172,6 +172,7 @@
 							tracks={album.tracks}
 							artistName={album.artistName}
 							embedded
+							monitored={album.monitored}
 							onAutoSearch={onAutoSearchTrack
 								? (track) => onAutoSearchTrack(track, album)
 								: undefined}
@@ -181,6 +182,7 @@
 							onTrackMonitorToggle={onTrackMonitorToggle
 								? (track, next) => onTrackMonitorToggle(track, album, next)
 								: undefined}
+							onDeleteFile={onDeleteTrack ? (track) => onDeleteTrack(track, album) : undefined}
 						/>
 					{/if}
 				</div>

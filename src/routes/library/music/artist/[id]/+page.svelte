@@ -3,7 +3,7 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { invalidateAll, goto } from '$app/navigation';
 	import type { PageData } from './$types.js';
-	import { LoaderCircle, Search } from '@lucide/svelte';
+	import { LoaderCircle, Search, X } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import ArtistHero from '#lib/components/music/ArtistHero.svelte';
 	import AlbumAccordion from '#lib/components/music/AlbumAccordion.svelte';
@@ -14,7 +14,11 @@
 	import type { AlbumWithTracks } from '#lib/components/music/music-card.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { ConfirmationModal, ModalWrapper } from '#lib/components/ui/modal/index.js';
+	import {
+		ConfirmationModal,
+		DeleteConfirmationModal,
+		ModalWrapper
+	} from '#lib/components/ui/modal/index.js';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import FactRow from '#lib/components/ui/FactRow.svelte';
 	import { getLibraryDetailBackHref } from '#lib/utils/libraryReturnNavigation.js';
@@ -398,24 +402,67 @@
 		}
 	}
 
-	async function removeAlbumRow() {
+	async function removeAlbumRow(deleteFiles: boolean, removeFromLibrary: boolean) {
 		const album = removeAlbumTarget;
 		if (!album || removingAlbum) return;
+		// Neither box checked has nothing to do - matches the album detail
+		// page's own "both unchecked" no-op.
+		if (!deleteFiles && !removeFromLibrary) {
+			removeAlbumTarget = null;
+			return;
+		}
 		removingAlbum = true;
 		try {
-			const response = await fetch(withBase(`/api/music/albums/${album.id}`), { method: 'DELETE' });
+			const params = new URLSearchParams({
+				deleteFiles: String(deleteFiles),
+				removeFromLibrary: String(removeFromLibrary)
+			});
+			const response = await fetch(withBase(`/api/music/albums/${album.id}?${params}`), {
+				method: 'DELETE'
+			});
 			if (!response.ok) {
 				const body = await response.json().catch(() => ({}));
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
-			toasts.success(m.music_removedAlbum({ title: album.title }));
+			if (removeFromLibrary) {
+				toasts.success(m.music_removedAlbum({ title: album.title }));
+			} else {
+				toasts.success(m.music_albumFilesDeleted());
+			}
 			removeAlbumTarget = null;
 			await invalidateAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
 			removingAlbum = false;
+		}
+	}
+
+	let fileToDelete = $state<{ id: string; name: string } | null>(null);
+	let deletingFile = $state(false);
+
+	async function removeTrackFile(deleteFiles: boolean) {
+		if (!fileToDelete || deletingFile || !deleteFiles) {
+			if (!deleteFiles) fileToDelete = null;
+			return;
+		}
+		deletingFile = true;
+		try {
+			const response = await fetch(withBase(`/api/music/files/${fileToDelete.id}`), {
+				method: 'DELETE'
+			});
+			const body = await response.json().catch(() => ({}));
+			if (!response.ok) {
+				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				return;
+			}
+			fileToDelete = null;
+			await invalidateAll();
+		} catch (err) {
+			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
+		} finally {
+			deletingFile = false;
 		}
 	}
 </script>
@@ -466,15 +513,27 @@
 					<h2 class="text-lg font-semibold">{m.music_discography()}</h2>
 					<span class="badge badge-ghost badge-sm">{visibleAlbums.length}</span>
 				</div>
-				<label class="input w-full max-w-xs input-sm">
-					<Search class="h-4 w-4 opacity-40" />
+				<div class="group relative w-full max-w-xs">
+					<Search
+						class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+					/>
 					<input
-						class="grow"
+						type="text"
+						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 						placeholder={m.music_filterDiscography()}
 						bind:value={filter}
 						aria-label={m.music_filterDiscography()}
 					/>
-				</label>
+					{#if filter}
+						<button
+							class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+							onclick={() => (filter = '')}
+							aria-label={m.action_clear()}
+						>
+							<X class="h-3.5 w-3.5" />
+						</button>
+					{/if}
+				</div>
 			</div>
 
 			{#if albums.length === 0}
@@ -512,6 +571,8 @@
 									trackTitle: track.title
 								})}
 							onTrackMonitorToggle={(track, _album, next) => toggleTrackMonitorRow(track, next)}
+							onDeleteTrack={(track) =>
+								track.file && (fileToDelete = { id: track.file.id, name: track.title })}
 						/>
 					</section>
 				{/each}
@@ -640,15 +701,25 @@
 	onClose={() => (releasesOpen = false)}
 />
 
-<ConfirmationModal
+<DeleteConfirmationModal
 	open={removeAlbumTarget !== null}
 	title={m.music_removeAlbum()}
-	message={m.music_removeAlbumConfirm({ title: removeAlbumTarget?.title ?? '' })}
-	confirmLabel={m.common_delete()}
-	confirmVariant="error"
+	itemName={removeAlbumTarget?.title ?? ''}
+	hasFiles={Boolean(removeAlbumTarget?.hasFile) || Boolean(removeAlbumTarget?.streamSource)}
 	loading={removingAlbum}
 	onConfirm={removeAlbumRow}
 	onCancel={() => (removeAlbumTarget = null)}
+/>
+
+<DeleteConfirmationModal
+	open={fileToDelete !== null}
+	title={m.music_deleteFileTitle()}
+	itemName={fileToDelete?.name ?? ''}
+	allowRemoveFromLibrary={false}
+	hasFiles={true}
+	loading={deletingFile}
+	onConfirm={removeTrackFile}
+	onCancel={() => (fileToDelete = null)}
 />
 
 <MusicMatchModal
