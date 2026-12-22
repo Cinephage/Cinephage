@@ -3,7 +3,7 @@
  *
  * Body: `{ kind?: "movie"|"episode", fileId, profileId? | profile?, positionSec?,
  * audioTrackIndex?, subtitleTrackIndex? (null = no subtitles), preferredAudioLanguage?,
- * maxBitrate? }`. The caller sends a Jellyfin-shaped device profile or names a
+ * subtitleBurnIn?, maxBitrate? }`. The caller sends a Jellyfin-shaped device profile or names a
  * built-in one; the server answers direct | remux | transcode with the reason
  * list, the selected tracks, container chapters and a playback URL:
  *  - direct: the existing Range route, played straight from disk;
@@ -48,6 +48,8 @@ const requestSchema = z.object({
 	audioTrackIndex: z.number().int().min(0).optional(),
 	subtitleTrackIndex: z.number().int().min(0).nullable().optional(),
 	preferredAudioLanguage: z.string().min(1).optional(),
+	/** False keeps the server from picking image subtitles, which it burns into the picture. */
+	subtitleBurnIn: z.boolean().optional(),
 	maxBitrate: z.number().int().positive().optional(),
 	/** Client-side direct play failed; retry through a remux/transcode session. */
 	forceTranscode: z.boolean().optional()
@@ -154,6 +156,7 @@ export const POST: RequestHandler = async (event) => {
 			audioTrackIndex: body.audioTrackIndex,
 			subtitleTrackIndex: body.subtitleTrackIndex,
 			preferredAudioLanguage: body.preferredAudioLanguage,
+			subtitleBurnIn: body.subtitleBurnIn,
 			maxBitrate: effectiveMaxBitrate,
 			forceTranscode: body.forceTranscode
 		});
@@ -209,6 +212,8 @@ export const POST: RequestHandler = async (event) => {
 			startPositionSec,
 			seekPositionSec,
 			durationSec,
+			bitrate:
+				inventory.bitrate ?? (durationSec ? Math.round((file.size * 8) / durationSec) : undefined),
 			subtitleStreamIndexes: inventory.subtitle.map((track) => track.index),
 			textSubtitleStreamIndexes: inventory.subtitle
 				.filter((track) => isTextSubtitleCodec(track.codec))

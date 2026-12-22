@@ -598,6 +598,25 @@ describe('decidePlayback - subtitles', () => {
 		expect(decision.video.action).toBe('transcode');
 	});
 
+	it('does not pick a burned-in subtitle for a client that refuses them', () => {
+		const pick = (tracks: SubtitleSeed[], subtitleTrackIndex?: number) =>
+			decidePlayback(withSubtitles(tracks), BUILT_IN_PROFILES.webos, {
+				subtitleBurnIn: false,
+				subtitleTrackIndex
+			});
+		const pgs: SubtitleSeed = { codec: 'hdmv_pgs_subtitle', language: 'fre', forced: true };
+		const full: SubtitleSeed = { codec: 'subrip', language: 'fre' };
+
+		// Full dialogue is no stand-in for the forced lines.
+		expect(pick([pgs, full])).toMatchObject({ method: 'direct', subtitle: { trackIndex: null } });
+		expect(pick([pgs, full, { ...full, forced: true }])).toMatchObject({
+			method: 'direct',
+			subtitle: { trackIndex: 4, delivery: 'sidecar' }
+		});
+		// Asking for the track by name still works.
+		expect(pick([pgs, full], 2).subtitle.delivery).toBe('burn-in');
+	});
+
 	it('skips subtitles entirely when subtitleTrackIndex is null', () => {
 		const decision = decidePlayback(
 			withSubtitles([{ codec: 'hdmv_pgs_subtitle', default: true }]),

@@ -18,7 +18,8 @@ describe('buildSessionVodPlaylist', () => {
 			sourcePath: '/tmp/cinephage-no-such-remux-source.mkv',
 			method: 'remux',
 			startPositionSec: 0,
-			durationSec: 120
+			durationSec: 120,
+			segmentDurationSec: 6
 		});
 		expect(plan).toBeNull();
 	});
@@ -29,7 +30,8 @@ describe('buildSessionVodPlaylist', () => {
 			method: 'transcode',
 			startPositionSec: 0,
 			durationSec: 12,
-			fps: 24
+			fps: 24,
+			segmentDurationSec: 3
 		});
 		expect(plan).not.toBeNull();
 		expect(plan!.exactFps).toBe(24);
