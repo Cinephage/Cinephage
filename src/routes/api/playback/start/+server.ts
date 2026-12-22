@@ -209,6 +209,8 @@ export const POST: RequestHandler = async (event) => {
 			startPositionSec,
 			seekPositionSec,
 			durationSec,
+			bitrate:
+				inventory.bitrate ?? (durationSec ? Math.round((file.size * 8) / durationSec) : undefined),
 			subtitleStreamIndexes: inventory.subtitle.map((track) => track.index),
 			textSubtitleStreamIndexes: inventory.subtitle
 				.filter((track) => isTextSubtitleCodec(track.codec))

@@ -19,8 +19,23 @@ export const REMUX_SEGMENT_DURATION_SEC = 6;
 
 const MICROS = 1_000_000;
 
-export function segmentDurationSecFor(method: 'remux' | 'transcode'): number {
-	return method === 'transcode' ? TRANSCODE_SEGMENT_DURATION_SEC : REMUX_SEGMENT_DURATION_SEC;
+/**
+ * Largest remux segment to aim for. A TV browser holds about 100 MB of video:
+ * it refused the second 60 MB segment of a 90 Mbps film, downloaded it again
+ * until enough had played, and stalled.
+ */
+const REMUX_SEGMENT_TARGET_BYTES = 24_000_000;
+const REMUX_SEGMENT_MIN_SEC = 2;
+
+/** `bitrate` is the source file's, in bits per second; a remux keeps it. */
+export function segmentDurationSecFor(
+	method: 'remux' | 'transcode',
+	bitrate?: number | null
+): number {
+	if (method === 'transcode') return TRANSCODE_SEGMENT_DURATION_SEC;
+	if (!bitrate || !(bitrate > 0)) return REMUX_SEGMENT_DURATION_SEC;
+	const seconds = Math.floor((REMUX_SEGMENT_TARGET_BYTES * 8) / bitrate);
+	return Math.min(REMUX_SEGMENT_DURATION_SEC, Math.max(REMUX_SEGMENT_MIN_SEC, seconds));
 }
 
 function toMicros(seconds: number): number {

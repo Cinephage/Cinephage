@@ -43,7 +43,12 @@ import {
 	type VideoAcceleration
 } from './recipe.js';
 import { buildSessionVodPlaylist } from './session-playlist.js';
-import { renderMasterPlaylist, renderVodPlaylist } from './vod-playlist.js';
+import {
+	REMUX_SEGMENT_DURATION_SEC,
+	renderMasterPlaylist,
+	renderVodPlaylist,
+	segmentDurationSecFor
+} from './vod-playlist.js';
 import {
 	countPlaylistSegments,
 	maxAheadSegments,
@@ -130,6 +135,8 @@ export interface CreateSessionInput {
 	/** ffmpeg `-ss` value when it must differ from `startPositionSec` (remux keyframe cushion). */
 	seekPositionSec?: number;
 	durationSec: number | null;
+	/** Bits per second of the whole source file, which sizes remux segments. */
+	bitrate?: number;
 	/** Absolute subtitle stream indexes declared for this file (sidecar allow-list). */
 	subtitleStreamIndexes: number[];
 	/** The text ones among them, converted together when one is requested. */
@@ -389,6 +396,10 @@ export class PlaybackManager {
 			}
 		}
 
+		const segmentDurationSec = segmentDurationSecFor(
+			method === 'transcode' ? 'transcode' : 'remux',
+			input.bitrate
+		);
 		let vodPlaylist: string | null = null;
 		let exactFps: number | null = null;
 		let vodLowPlaylist: string | null = null;
@@ -400,7 +411,8 @@ export class PlaybackManager {
 				method,
 				startPositionSec: sessionStart,
 				durationSec: input.durationSec ?? 0,
-				fps: input.fps
+				fps: input.fps,
+				segmentDurationSec
 			});
 			if (!plan) {
 				return {
@@ -480,7 +492,7 @@ export class PlaybackManager {
 			textSubtitleIndexes: input.textSubtitleStreamIndexes ?? [],
 			failedSubtitles: new Map(),
 			maxEncodeAheadSec: settings.maxEncodeAheadSec ?? 0,
-			segmentDurationSec: method === 'transcode' ? 3 : 6,
+			segmentDurationSec,
 			lastRequestedSegment: 0,
 			pruneFloor: 0,
 			pausedForThrottle: false,
@@ -528,7 +540,7 @@ export class PlaybackManager {
 			},
 			startSec: input.seekPositionSec ?? input.startPositionSec,
 			workDir,
-			segmentDurationSec: method === 'transcode' ? 3 : 6,
+			segmentDurationSec,
 			threads,
 			fps: exactFps ?? input.fps,
 			acceleration,
@@ -989,6 +1001,12 @@ export class PlaybackManager {
 		}
 	}
 
+	/** Shortened remux segments keep the same playing time behind the client. */
+	private segmentBacklog(session: SessionRecord): number {
+		if (session.method !== 'remux') return SEGMENT_BACKLOG;
+		return Math.ceil((SEGMENT_BACKLOG * REMUX_SEGMENT_DURATION_SEC) / session.segmentDurationSec);
+	}
+
 	/** Record the segment the client is at, wake the encoder and prune behind it. */
 	private async recordRequestedSegment(session: SessionRecord, index: number): Promise<void> {
 		session.lastRequestedSegment = Math.max(session.lastRequestedSegment, index);
@@ -996,7 +1014,7 @@ export class PlaybackManager {
 		const stale = segmentsToPrune(
 			session.lastRequestedSegment,
 			session.pruneFloor,
-			SEGMENT_BACKLOG
+			this.segmentBacklog(session)
 		);
 		if (stale.length === 0) return;
 		await Promise.all(
