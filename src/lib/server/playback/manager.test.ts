@@ -468,6 +468,32 @@ describeWithFfmpeg('PlaybackManager', () => {
 			settingsProvider: async () => settings({ tempDir, maxConcurrentJobs: 1 }),
 			sweepIntervalMs: 0
 		});
+		const start = (userId: string, fileId: string) =>
+			manager.createSession({
+				userId,
+				kind: 'movie',
+				fileId,
+				sourcePath: longSource,
+				decision: transcodeDecision(),
+				videoStreamIndex: 0,
+				subtitleStreamIndexes: [],
+				startPositionSec: 0,
+				durationSec: 900
+			});
+		const results = await Promise.all([start('u1', 'race-1'), start('u2', 'race-2')]);
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		const busy = results.filter((result) => !result.ok && result.code === 'TRANSCODE_BUSY');
+		expect(busy).toHaveLength(1);
+		expect(manager.jobCount()).toBe(1);
+		await manager.clear();
+	});
+
+	it('lets a user replace their own start while it is still being prepared', async () => {
+		const tempDir = join(workRoot, 's-own-race');
+		const manager = new PlaybackManager({
+			settingsProvider: async () => settings({ tempDir, maxConcurrentJobs: 1 }),
+			sweepIntervalMs: 0
+		});
 		const start = (fileId: string) =>
 			manager.createSession({
 				userId: 'u1',
@@ -480,10 +506,14 @@ describeWithFfmpeg('PlaybackManager', () => {
 				startPositionSec: 0,
 				durationSec: 900
 			});
-		const results = await Promise.all([start('race-1'), start('race-2')]);
-		expect(results.filter((result) => result.ok)).toHaveLength(1);
-		const busy = results.filter((result) => !result.ok && result.code === 'TRANSCODE_BUSY');
-		expect(busy).toHaveLength(1);
+		const [first, skipped, last] = await Promise.all([start('a'), start('b'), start('c')]);
+		expect(first.ok).toBe(true);
+		// Overtaken while it waited: starting it would only delay the last one.
+		expect(skipped.ok).toBe(false);
+		expect(last.ok).toBe(true);
+		if (!first.ok || !last.ok) return;
+		expect(manager.get(first.session.id)).toBeNull();
+		expect(manager.get(last.session.id)?.fileId).toBe('c');
 		expect(manager.jobCount()).toBe(1);
 		await manager.clear();
 	});

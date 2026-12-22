@@ -218,7 +218,10 @@ export class PlaybackManager {
 	private readonly throttleTimer: NodeJS.Timeout | null = null;
 	private startupSweepPromise: Promise<void> | null = null;
 	/** Slots reserved by a createSession call that is still doing async setup. */
-	private reservedJobs = 0;
+	/** Slots taken by starts that are still preparing their session. */
+	private readonly reservations = new Set<{ userId: string; released: Promise<void> }>();
+	/** Each user's most recent start, which makes the ones still waiting obsolete. */
+	private readonly latestStart = new Map<string, symbol>();
 
 	constructor(options: PlaybackManagerOptions = {}) {
 		this.now = options.now ?? (() => Date.now());
@@ -258,6 +261,10 @@ export class PlaybackManager {
 			lastAccessAt: session.lastAccessAt,
 			playlistName: session.playlistName ?? PLAYLIST_NAME
 		};
+	}
+
+	private takenSlots(): number {
+		return this.activeJobCount() + this.reservations.size;
 	}
 
 	private activeJobCount(): number {
@@ -342,13 +349,24 @@ export class PlaybackManager {
 			await this.ensureStartupSweep(settings);
 			// The caller's own previous job (e.g. a seek that did not stop first)
 			// must not count against the limit.
+			const start = Symbol();
+			this.latestStart.set(input.userId, start);
 			await this.evictOwnActiveJobs(input.userId, settings.maxConcurrentJobs);
+			// Neither must one that is still being prepared: it cannot be ended yet,
+			// so wait until it can. Only the latest start goes on from there.
+			while (this.takenSlots() >= settings.maxConcurrentJobs) {
+				const own = [...this.reservations].find((entry) => entry.userId === input.userId);
+				if (!own) break;
+				await own.released;
+				if (this.latestStart.get(input.userId) !== start) break;
+				await this.evictOwnActiveJobs(input.userId, settings.maxConcurrentJobs);
+			}
 			// Slot admission and reservation are one synchronous step: no await
 			// between the count and the increment, so concurrent starts cannot
 			// both pass the limit while the first is still probing/building its
 			// playlist. The reservation is released the moment the session
 			// enters the map (or on any early return/throw).
-			if (this.activeJobCount() + this.reservedJobs >= settings.maxConcurrentJobs) {
+			if (this.takenSlots() >= settings.maxConcurrentJobs) {
 				return {
 					ok: false,
 					status: 429,
@@ -356,12 +374,12 @@ export class PlaybackManager {
 					error: `All ${settings.maxConcurrentJobs} transcoder slot(s) are in use; try again shortly`
 				};
 			}
-			this.reservedJobs += 1;
-			let reserved = true;
+			const { promise: released, resolve: release } = Promise.withResolvers<void>();
+			const reservation = { userId: input.userId, released };
+			this.reservations.add(reservation);
 			const releaseSlot = () => {
-				if (!reserved) return;
-				reserved = false;
-				this.reservedJobs -= 1;
+				this.reservations.delete(reservation);
+				release();
 			};
 			try {
 				return await this.createSessionBody(input, settings, method, releaseSlot);
@@ -642,7 +660,7 @@ export class PlaybackManager {
 	}
 
 	private async evictOwnActiveJobs(userId: string, maxConcurrentJobs: number): Promise<void> {
-		while (this.activeJobCount() >= maxConcurrentJobs) {
+		while (this.takenSlots() >= maxConcurrentJobs) {
 			let oldest: SessionRecord | null = null;
 			for (const session of this.sessions.values()) {
 				if (session.userId !== userId) continue;
