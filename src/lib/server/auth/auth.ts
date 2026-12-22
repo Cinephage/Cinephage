@@ -292,7 +292,11 @@ export const auth = betterAuth({
 			// Sign-out is not a credential-guessing target - rate-limiting it
 			// like a login attempt only risks locking someone out of logging
 			// out (e.g. several tabs/devices signing out in quick succession).
-			'/sign-out': false
+			'/sign-out': false,
+			// Reading the current session guesses nothing either: it needs a
+			// signed cookie. Clients ask at every start, so five of them behind
+			// one address were enough to show the login screen to the next.
+			'/get-session': false
 		}
 	},
 
