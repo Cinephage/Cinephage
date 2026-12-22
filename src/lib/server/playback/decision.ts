@@ -35,6 +35,8 @@ export interface DecideOptions {
 	subtitleTrackIndex?: number | null;
 	/** Preferred audio language (e.g. `en`, `eng`); used before the default flag. */
 	preferredAudioLanguage?: string;
+	/** False: never pick image subtitles by itself, as showing them re-encodes the video. */
+	subtitleBurnIn?: boolean;
 	/** Client quality cap in bits per second; tightens both bitrate ceilings. */
 	maxBitrate?: number;
 	/** Direct play failed on the client; force remux/transcode for the retry. */
@@ -114,7 +116,21 @@ function pickSubtitleTrack(
 	if (options.subtitleTrackIndex !== undefined) {
 		return tracks.find((track) => track.index === options.subtitleTrackIndex) ?? null;
 	}
-	return tracks.find((track) => track.forced) ?? tracks.find((track) => track.default) ?? null;
+	const picked =
+		tracks.find((track) => track.forced) ?? tracks.find((track) => track.default) ?? null;
+	if (!picked || options.subtitleBurnIn !== false || TEXT_SUBTITLE_CODECS.has(picked.codec)) {
+		return picked;
+	}
+	// A text track of the same language and kind says the same thing.
+	return (
+		tracks.find(
+			(track) =>
+				TEXT_SUBTITLE_CODECS.has(track.codec) &&
+				picked.language !== undefined &&
+				track.language === picked.language &&
+				track.forced === picked.forced
+		) ?? null
+	);
 }
 
 /**
