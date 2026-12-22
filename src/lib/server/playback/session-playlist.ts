@@ -9,7 +9,7 @@
  */
 
 import { stat } from 'node:fs/promises';
-import { listKeyframes } from './keyframes.js';
+import { findKeyframeAtOrBefore, listKeyframes } from './keyframes.js';
 import { readMkvCueData, type MkvCueData } from './mkv-cues.js';
 import { resolveVideoStats } from './video-stats.js';
 import {
@@ -36,8 +36,8 @@ export interface SessionVodPlaylist {
 }
 
 const CACHE_LIMIT = 100;
-const cueCache = new Map<string, MkvCueData | null>();
-const scanCache = new Map<string, number[] | null>();
+const cueCache = new Map<string, MkvCueData>();
+const scanCache = new Map<string, number[]>();
 
 function remember<T>(cache: Map<string, T>, key: string, value: T): void {
 	if (cache.size >= CACHE_LIMIT) {
@@ -66,7 +66,7 @@ async function cachedCues(sourcePath: string): Promise<MkvCueData | null> {
 	const key = await fileKey(sourcePath);
 	if (cueCache.has(key)) return cueCache.get(key) ?? null;
 	const data = await readMkvCueData(sourcePath);
-	remember(cueCache, key, data);
+	if (data) remember(cueCache, key, data);
 	return data;
 }
 
@@ -74,8 +74,29 @@ async function cachedKeyframeScan(sourcePath: string): Promise<number[] | null> 
 	const key = await fileKey(sourcePath);
 	if (scanCache.has(key)) return scanCache.get(key) ?? null;
 	const data = await listKeyframes(sourcePath);
-	remember(scanCache, key, data);
+	// A failed scan is mostly a busy disk: the next start must be able to retry.
+	if (data) remember(scanCache, key, data);
 	return data;
+}
+
+/** A longer gap before the target means the index is incomplete there. */
+const MAX_INDEX_GAP_SEC = 60;
+
+/**
+ * Keyframe a remux starts at for `targetSec`. The file's index already lists
+ * them and is needed for the playlist anyway; without one, ffprobe reads the
+ * film around that position, which takes seconds on a large file and fails when
+ * the disk is busy.
+ */
+export async function remuxStartKeyframe(
+	sourcePath: string,
+	targetSec: number
+): Promise<number | null> {
+	if (!(targetSec > 0)) return 0;
+	const cues = await cachedCues(sourcePath);
+	const indexed = cues?.keyframesSec.findLast((time) => time <= targetSec);
+	if (indexed !== undefined && targetSec - indexed <= MAX_INDEX_GAP_SEC) return indexed;
+	return findKeyframeAtOrBefore(sourcePath, targetSec);
 }
 
 export async function buildSessionVodPlaylist(
