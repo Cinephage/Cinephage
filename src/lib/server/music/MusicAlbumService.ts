@@ -191,6 +191,7 @@ export interface AlbumDetail extends AlbumSummary {
 	country: string | null;
 	mediaCount: number | null;
 	duration: number | null;
+	added: string | null;
 	tracks: Array<{
 		id: string;
 		title: string;
@@ -1284,6 +1285,7 @@ export class MusicAlbumService {
 				country: albums.country,
 				mediaCount: albums.mediaCount,
 				duration: albums.duration,
+				added: albums.added,
 				providerRefs: mediaItems.providerRefs
 			})
 			.from(albums)

@@ -21,6 +21,7 @@
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { getLibraryDetailBackHref } from '#lib/utils/libraryReturnNavigation.js';
+	import { formatDisplayDateShort } from '#lib/utils/format.js';
 
 	let { data }: { data: PageData } = $props();
 
@@ -30,22 +31,22 @@
 	const musicBackHref = $derived(getLibraryDetailBackHref('music', '/library/music'));
 
 	const album = $derived(data.album);
+	
+	const qualityProfileName = $derived(
+		album.qualityProfileId
+			? (data.qualityProfiles.find((profile) => profile.id === album.qualityProfileId)?.name ??
+					null)
+			: (data.inheritedProfileName ?? null)
+	);
 	// The toggle is optimistic: null means "whatever the server sent", and a
 	// failure puts the override back rather than leaving the UI lying.
 	let monitoredOverride = $state<boolean | null>(null);
 	const monitored = $derived(monitoredOverride ?? Boolean(data.album.monitored));
 	let monitorBusy = $state(false);
-	// The profile select is optimistic like the monitor toggle: undefined means
-	// "whatever the server sent", and a failure restores it.
-	let profileOverride = $state<string | null | undefined>(undefined);
-	let profileBusy = $state(false);
 	let editOpen = $state(false);
 	let editSaving = $state(false);
 	let fileToDelete = $state<{ id: string; name: string } | null>(null);
 	let deletingFile = $state(false);
-	const activeProfile = $derived(
-		profileOverride !== undefined ? profileOverride : album.qualityProfileId
-	);
 
 	/** `null` = closed, `{}` = album-level search, `{trackId, trackTitle}` = track-level. */
 	let searchModalTarget = $state<{ trackId?: string; trackTitle?: string } | null>(null);
@@ -98,30 +99,6 @@
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
 			monitorBusy = false;
-		}
-	}
-
-	async function saveQualityProfile(next: string | null) {
-		if (profileBusy || next === activeProfile) return;
-		profileBusy = true;
-		const previous = profileOverride;
-		profileOverride = next;
-		try {
-			const response = await fetch(withBase(`/api/music/albums/${album.id}`), {
-				method: 'PATCH',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ qualityProfileId: next })
-			});
-			if (!response.ok) {
-				const body = await response.json().catch(() => ({}));
-				profileOverride = previous;
-				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
-			}
-		} catch (err) {
-			profileOverride = previous;
-			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
-		} finally {
-			profileBusy = false;
 		}
 	}
 
@@ -447,7 +424,7 @@
 						<FactRow label={m.common_genres()} variant="block">
 							<div class="flex flex-wrap gap-1">
 								{#each album.genres.slice(0, 8) as genre (genre)}
-									<span class="badge badge-ghost badge-xs">{genre}</span>
+									<span class="badge badge-accent badge-xs">{genre}</span>
 								{/each}
 								{#if album.genres.length > 8}
 									<span class="badge badge-ghost badge-xs" title={album.genres.slice(8).join(', ')}>
@@ -457,33 +434,18 @@
 							</div>
 						</FactRow>
 					{/if}
-					<FactRow label={m.music_qualityProfile()}>
-						<select
-							class="select-bordered select select-xs"
-							value={activeProfile ?? ''}
-							disabled={profileBusy}
-							onchange={(event) => saveQualityProfile(event.currentTarget.value || null)}
-						>
-							<option value="">
-								{data.inheritedProfileName
-									? m.music_inheritDefault({ name: data.inheritedProfileName })
-									: m.music_inheritProfile()}
-							</option>
-							{#each data.qualityProfiles as profile (profile.id)}
-								<option value={profile.id}>{profile.name}</option>
-							{/each}
-						</select>
-					</FactRow>
+					<FactRow
+						label={m.music_qualityProfile()}
+						value={qualityProfileName ?? m.common_default()}
+					/>
 					{#if album.primaryType}
 						<FactRow
 							label={m.music_typeLabel()}
 							value={[album.primaryType, ...(album.secondaryTypes ?? [])].join(', ')}
 						/>
 					{/if}
-					{#if album.status}
-						<FactRow label={m.common_status()}>
-							<span class="capitalize">{album.status.toLowerCase()}</span>
-						</FactRow>
+					{#if album.added}
+						<FactRow label={m.common_added()} value={formatDisplayDateShort(album.added)} />
 					{/if}
 					{#if album.labelName}
 						<FactRow label={m.music_labelLabel()} value={album.labelName} />
@@ -591,7 +553,7 @@
 
 <AlbumEditModal
 	open={editOpen}
-	album={{ ...album, qualityProfileId: activeProfile ?? null }}
+	{album}
 	qualityProfiles={data.qualityProfiles}
 	inheritedProfileName={data.inheritedProfileName}
 	saving={editSaving}
