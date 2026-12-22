@@ -100,6 +100,8 @@ describe('buildFfmpegArgs remux', () => {
 			'-b:a',
 			'192k'
 		]);
+		// Silence up to the first sound, so a late track keeps its place.
+		expect(args[args.indexOf('-af') + 1]).toBe('aresample=async=1:first_pts=0');
 	});
 
 	it('keeps Dolby Vision signalled', () => {

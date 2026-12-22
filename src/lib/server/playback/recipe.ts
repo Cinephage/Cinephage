@@ -189,7 +189,11 @@ function appendAudioCodecArgs(
 			'-ac',
 			String(channels),
 			'-b:a',
-			channels > 2 ? AUDIO_BITRATE_MULTICHANNEL : AUDIO_BITRATE_STEREO
+			channels > 2 ? AUDIO_BITRATE_MULTICHANNEL : AUDIO_BITRATE_STEREO,
+			// A track that starts after the picture would be moved to its start:
+			// fill the gap with silence instead.
+			'-af',
+			'aresample=async=1:first_pts=0'
 		);
 	}
 }
