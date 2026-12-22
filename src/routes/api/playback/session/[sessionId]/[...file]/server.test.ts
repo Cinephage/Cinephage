@@ -56,7 +56,8 @@ async function callGet(
 	sessionId = 'sess-1'
 ): Promise<Response> {
 	const request = new Request(`http://localhost/api/playback/session/${sessionId}/${file}`);
-	return GET(createRequestEvent(request, { sessionId, file }, { auth }) as any);
+	const params = { sessionId, file: file.split('?')[0] };
+	return GET(createRequestEvent(request, params, { auth }) as any);
 }
 
 beforeAll(() => {
@@ -176,7 +177,11 @@ describe('GET /api/playback/session/[sessionId]/[...file]', () => {
 		expect(ok.status).toBe(200);
 		expect(ok.headers.get('Content-Type')).toContain('text/vtt');
 		expect(await ok.text()).toContain('WEBVTT');
-		expect(managerMock.getSubtitleVtt).toHaveBeenCalledWith('sess-1', 2);
+		expect(managerMock.getSubtitleVtt).toHaveBeenLastCalledWith('sess-1', 2, undefined);
+		await callGet('sub_2.vtt?at=61.5');
+		expect(managerMock.getSubtitleVtt).toHaveBeenLastCalledWith('sess-1', 2, 61.5);
+		await callGet('sub_2.vtt?at=soon');
+		expect(managerMock.getSubtitleVtt).toHaveBeenLastCalledWith('sess-1', 2, undefined);
 
 		managerMock.getSubtitleVtt.mockResolvedValueOnce({
 			ok: false,

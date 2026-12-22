@@ -41,10 +41,27 @@ vi.mock('./subtitle-extract.js', () => ({
 		})
 }));
 
-const indexed = vi.hoisted(() => ({
-	read: vi.fn<() => Promise<{ format: 'srt' | 'ass'; content: string } | null>>()
-}));
-vi.mock('./mkv-subtitles.js', () => ({ readIndexedSubtitle: indexed.read }));
+type Text = { format: 'srt' | 'ass'; content: string } | null;
+const indexed = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock('./mkv-subtitles.js', () => ({ IndexedSubtitleReader: { open: indexed.open } }));
+
+/** A file with an index, whose full read ends when the test says so. */
+function indexedFile() {
+	let finish: (text: Text) => void = () => {};
+	const reader = {
+		readAll: vi.fn(
+			(signal: AbortSignal) =>
+				new Promise<Text>((resolve) => {
+					finish = resolve;
+					signal.addEventListener('abort', () => resolve(null));
+				})
+		),
+		readWindow: vi.fn(async (): Promise<Text> => ({ format: 'srt', content: 'passage' })),
+		close: vi.fn(async () => {})
+	};
+	indexed.open.mockResolvedValue(reader);
+	return { reader, finish: () => finish({ format: 'srt', content: 'subtitle text' }) };
+}
 
 const { EmbeddedSubtitleStore } = await import('./embedded-subtitle-store.js');
 
@@ -61,11 +78,16 @@ describe('EmbeddedSubtitleStore', () => {
 			textStreamIndexes: [5, 6],
 			ffmpegPath: 'ffmpeg'
 		});
+	const askAround = (sessionId: string, streamIndex: number, atSec: number) =>
+		store.getWindow(
+			{ sessionId, sourcePath: film, streamIndex, textStreamIndexes: [5, 6], ffmpegPath: 'ffmpeg' },
+			atSec
+		);
 	const nextRun = (count: number) => vi.waitFor(() => expect(runs).toHaveLength(count));
 
 	beforeEach(async () => {
 		runs.length = 0;
-		indexed.read.mockReset().mockResolvedValue(null);
+		indexed.open.mockReset().mockResolvedValue(null);
 		base = await mkdtemp(join(tmpdir(), 'subtitle-store-'));
 		film = join(base, 'film.mkv');
 		await writeFile(film, 'video');
@@ -91,14 +113,62 @@ describe('EmbeddedSubtitleStore', () => {
 	});
 
 	it('reads only the wanted track when the file indexes its subtitles', async () => {
-		indexed.read.mockResolvedValue({ format: 'srt', content: 'subtitle text' });
+		const file = indexedFile();
 		const result = ask('s1', 6);
+		await vi.waitFor(() => expect(file.reader.readAll).toHaveBeenCalled());
+		file.finish();
 		await nextRun(1);
 		expect(runs[0].options.sourcePath).toMatch(/source\.srt$/);
 		expect(runs[0].options.outputs.map((output) => output.streamIndex)).toEqual([0]);
 		await runs[0].finish();
 		expect((await result).ok).toBe(true);
 		expect((await ask('s2', 6)).ok).toBe(true);
+		expect(runs).toHaveLength(1);
+		expect(file.reader.close).toHaveBeenCalled();
+	});
+
+	it('serves the passage around a position while the track is being read', async () => {
+		const file = indexedFile();
+		const passage = askAround('s1', 6, 1000);
+		await nextRun(1);
+		await runs[0].finish();
+		expect(await passage).toEqual({ ok: true, text: 'WEBVTT\n\ntrack 0\n' });
+		expect(file.reader.readWindow).toHaveBeenCalledWith(970_000, 1_300_000);
+		expect(file.reader.readAll).toHaveBeenCalledTimes(1);
+
+		// The whole track joins the read already under way.
+		const full = ask('s1', 6);
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		file.finish();
+		await nextRun(2);
+		await runs[1].finish();
+		expect((await full).ok).toBe(true);
+		expect(indexed.open).toHaveBeenCalledTimes(1);
+		expect((await askAround('s2', 6, 0)).ok).toBe(true);
+		expect(runs).toHaveLength(2);
+	});
+
+	it('has no passage to offer without an index, and does not read the file for it', async () => {
+		expect((await askAround('s1', 6, 0)).ok).toBe(false);
+		expect(runs).toHaveLength(0);
+	});
+
+	it('does not fall back to the whole file for a film that was left', async () => {
+		indexedFile();
+		const left = ask('s1', 5);
+		await vi.waitFor(() => expect(indexed.open).toHaveBeenCalledTimes(1));
+		store.release('s1');
+
+		const other = join(base, 'other.mkv');
+		await writeFile(other, 'other video');
+		const file = indexedFile();
+		const next = ask('s2', 5, other);
+		expect((await left).ok).toBe(false);
+		await vi.waitFor(() => expect(file.reader.readAll).toHaveBeenCalled());
+		file.finish();
+		await nextRun(1);
+		await runs[0].finish();
+		expect((await next).ok).toBe(true);
 		expect(runs).toHaveLength(1);
 	});
 

@@ -258,60 +258,137 @@ function toAss(header: string, lines: SubtitleLine[]): string | null {
 	return `${header.trimEnd()}\n${events.join('\n')}\n`;
 }
 
-export async function readIndexedSubtitle(
-	filePath: string,
-	streamIndex: number,
-	signal?: AbortSignal
-): Promise<IndexedSubtitle | null> {
-	if (!filePath.toLowerCase().endsWith('.mkv')) return null;
-	let handle: FileHandle | null = null;
-	try {
-		handle = await open(filePath, 'r');
-		const file = handle;
-		const sections = await readMkvSections(file);
-		if (!sections) return null;
-		const track = findTrack(sections.tracks, streamIndex);
-		if (!track) return null;
-		const msPerTick = parseInfo(sections.info).timestampScale / 1_000_000;
-		const cues = findCues(sections.cues, track.number, msPerTick);
-		// No entry can also mean the muxer did not index subtitles.
-		if (!cues || cues.length === 0) return null;
+/**
+ * One subtitle track being read line by line. `readWindow` moves a passage to
+ * the front of the queue, so what is on screen does not wait for the rest.
+ */
+export class IndexedSubtitleReader {
+	private readonly lines: Array<SubtitleLine | undefined>;
+	private readonly claimed: boolean[];
+	private next = 0;
+	private urgent: number[] = [];
+	private readonly waiting = new Set<() => void>();
+	private stopped = false;
 
-		const lines = new Array<SubtitleLine>(cues.length);
-		let next = 0;
-		let failed = false;
-		const worker = async () => {
-			while (!failed && !signal?.aborted) {
-				const index = next++;
-				if (index >= cues.length) return;
-				const cue = cues[index];
+	private constructor(
+		private readonly handle: FileHandle,
+		private readonly segmentStart: number,
+		private readonly msPerTick: number,
+		private readonly track: SubtitleTrack,
+		private readonly cues: CuePosition[]
+	) {
+		this.lines = new Array(cues.length);
+		this.claimed = new Array(cues.length).fill(false);
+	}
+
+	/** Null when the file has no usable index for this track. */
+	static async open(filePath: string, streamIndex: number): Promise<IndexedSubtitleReader | null> {
+		if (!filePath.toLowerCase().endsWith('.mkv')) return null;
+		let handle: FileHandle | null = null;
+		let reader: IndexedSubtitleReader | null = null;
+		try {
+			handle = await open(filePath, 'r');
+			const sections = await readMkvSections(handle);
+			const track = sections && findTrack(sections.tracks, streamIndex);
+			if (!sections || !track) return null;
+			const msPerTick = parseInfo(sections.info).timestampScale / 1_000_000;
+			const cues = findCues(sections.cues, track.number, msPerTick);
+			// No entry can also mean the muxer did not index subtitles.
+			if (!cues || cues.length === 0) return null;
+			reader = new IndexedSubtitleReader(handle, sections.segmentStart, msPerTick, track, cues);
+			return reader;
+		} catch {
+			return null;
+		} finally {
+			if (!reader) await handle?.close().catch(() => undefined);
+		}
+	}
+
+	/** Read every line. Null when one of them cannot be read. */
+	async readAll(signal?: AbortSignal): Promise<IndexedSubtitle | null> {
+		await Promise.all(Array.from({ length: PARALLEL_READS }, () => this.work(signal)));
+		return this.stopped ? null : this.format(this.lines as SubtitleLine[]);
+	}
+
+	/** To call once `readAll` is over: passages still missing are given up. */
+	async close(): Promise<void> {
+		this.stopped = true;
+		this.wake();
+		await this.handle.close().catch(() => undefined);
+	}
+
+	/**
+	 * The lines starting between two file times, read before all others (empty
+	 * content when nobody speaks). `readAll` does the reading: null when it stops
+	 * first.
+	 */
+	async readWindow(fromMs: number, toMs: number): Promise<IndexedSubtitle | null> {
+		const wanted: number[] = [];
+		this.cues.forEach(({ timeMs }, index) => {
+			if (timeMs >= fromMs && timeMs <= toMs) wanted.push(index);
+		});
+		this.urgent = wanted.filter((index) => !this.claimed[index]);
+		while (!wanted.every((index) => this.lines[index])) {
+			if (this.stopped) return null;
+			await new Promise<void>((resolve) => this.waiting.add(resolve));
+		}
+		if (wanted.length === 0) return { format: this.track.format, content: '' };
+		return this.format(wanted.map((index) => this.lines[index] as SubtitleLine));
+	}
+
+	private wake(): void {
+		for (const resolve of this.waiting) resolve();
+		this.waiting.clear();
+	}
+
+	private take(): number | null {
+		let index = this.urgent.shift();
+		while (index !== undefined && this.claimed[index]) index = this.urgent.shift();
+		if (index === undefined) {
+			while (this.next < this.cues.length && this.claimed[this.next]) this.next += 1;
+			if (this.next >= this.cues.length) return null;
+			index = this.next;
+		}
+		this.claimed[index] = true;
+		return index;
+	}
+
+	private async work(signal?: AbortSignal): Promise<void> {
+		while (!this.stopped) {
+			const index = signal?.aborted ? null : this.take();
+			if (index === null) {
+				if (signal?.aborted) this.stopped = true;
+				return;
+			}
+			try {
+				const cue = this.cues[index];
 				const block = await readBlock(
-					file,
-					sections.segmentStart + cue.cluster,
+					this.handle,
+					this.segmentStart + cue.cluster,
 					cue.relative,
-					track.number
+					this.track.number
 				);
 				if (!block) {
-					failed = true;
+					this.stopped = true;
 					return;
 				}
-				lines[index] = {
+				this.lines[index] = {
 					startMs: cue.timeMs,
-					endMs: cue.timeMs + block.ticks * msPerTick,
-					text: track.decode(block.payload).toString('utf8').replace(/\0+$/, '')
+					endMs: cue.timeMs + block.ticks * this.msPerTick,
+					text: this.track.decode(block.payload).toString('utf8').replace(/\0+$/, '')
 				};
+				this.wake();
+			} catch {
+				// Not rethrown: the other reads have to end before the file is closed.
+				this.stopped = true;
 			}
-		};
-		const results = await Promise.allSettled(Array.from({ length: PARALLEL_READS }, worker));
-		if (failed || signal?.aborted || results.some((result) => result.status === 'rejected')) {
-			return null;
 		}
+		this.wake();
+	}
 
-		const content = track.format === 'srt' ? toSrt(lines) : toAss(track.header, lines);
-		return content === null ? null : { format: track.format, content };
-	} catch {
-		return null;
-	} finally {
-		await handle?.close().catch(() => undefined);
+	private format(lines: SubtitleLine[]): IndexedSubtitle | null {
+		const { format, header } = this.track;
+		const content = format === 'srt' ? toSrt(lines) : toAss(header, lines);
+		return content === null ? null : { format, content };
 	}
 }

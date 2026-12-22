@@ -1055,8 +1055,11 @@ export class PlaybackManager {
 	 * Convert one embedded subtitle stream to WebVTT on demand and return its
 	 * text; the result is kept for later sessions of the same file. Text streams
 	 * convert; bitmap streams (PGS/VobSub) fail with 422 SUBTITLE_UNAVAILABLE.
+	 *
+	 * With `atSec`, a position in the session's timeline, only the lines around it
+	 * are returned unless the whole track is already there.
 	 */
-	async getSubtitleVtt(id: string, streamIndex: number): Promise<SubtitleResult> {
+	async getSubtitleVtt(id: string, streamIndex: number, atSec?: number): Promise<SubtitleResult> {
 		const session = this.sessions.get(id);
 		if (!session) {
 			return { ok: false, status: 404, code: 'SESSION_NOT_FOUND', error: 'Session not found' };
@@ -1071,15 +1074,24 @@ export class PlaybackManager {
 				error: 'Subtitle track not found'
 			};
 		}
+		const request = {
+			sessionId: session.id,
+			sourcePath: session.sourcePath,
+			streamIndex,
+			textStreamIndexes: session.textSubtitleIndexes,
+			ffmpegPath: this.ffmpegPath()
+		};
 		let error = session.failedSubtitles.get(streamIndex);
+		if (error === undefined && atSec !== undefined) {
+			const early = await this.subtitles.getWindow(request, session.startPositionSec + atSec);
+			// Not a verdict on the track: the full extraction may still succeed.
+			if (!early.ok) {
+				return { ok: false, status: 422, code: 'SUBTITLE_UNAVAILABLE', error: early.error };
+			}
+			return { ok: true, text: shiftWebVtt(early.text, session.startPositionSec) };
+		}
 		if (error === undefined) {
-			const result = await this.subtitles.get({
-				sessionId: session.id,
-				sourcePath: session.sourcePath,
-				streamIndex,
-				textStreamIndexes: session.textSubtitleIndexes,
-				ffmpegPath: this.ffmpegPath()
-			});
+			const result = await this.subtitles.get(request);
 			if (result.ok) {
 				// Cue timestamps are file time from 0; the session timeline starts
 				// at startPositionSec and is rebased to 0, so shift the cues.

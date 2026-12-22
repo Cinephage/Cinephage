@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readIndexedSubtitle } from './mkv-subtitles.js';
+import { IndexedSubtitleReader } from './mkv-subtitles.js';
 
 function bytes(value: number, width = 0): Buffer {
 	const hex = value.toString(16);
@@ -83,12 +83,15 @@ function film(lines: Line[], options: FilmOptions = {}): Buffer {
 	return Buffer.concat([el(0x1a45dfa3, [el(0x4282, 'matroska')]), segment]);
 }
 
-describe('readIndexedSubtitle', () => {
+describe('IndexedSubtitleReader', () => {
 	let dir: string;
 	const read = async (content: Buffer, streamIndex = 1) => {
 		const path = join(dir, 'film.mkv');
 		await writeFile(path, content);
-		return readIndexedSubtitle(path, streamIndex);
+		const reader = await IndexedSubtitleReader.open(path, streamIndex);
+		const result = (await reader?.readAll()) ?? null;
+		await reader?.close();
+		return result;
 	};
 
 	beforeEach(async () => {
@@ -141,6 +144,46 @@ describe('readIndexedSubtitle', () => {
 			film([{ at: 0, lasts: 1000, text: deflateSync('packed') }], { encodings })
 		);
 		expect(result?.content).toContain('packed');
+	});
+
+	it('serves a passage from anywhere without waiting for the rest', async () => {
+		const path = join(dir, 'film.mkv');
+		const lines = Array.from({ length: 400 }, (_, i) => ({
+			at: i * 1000,
+			lasts: 500,
+			text: `line ${i}`
+		}));
+		await writeFile(path, film(lines));
+		const reader = await IndexedSubtitleReader.open(path, 1);
+		const order: string[] = [];
+		const passage = reader!.readWindow(390_000, 392_000).then((result) => {
+			order.push('passage');
+			return result;
+		});
+		const silence = reader!.readWindow(900_000, 910_000);
+		const all = reader!.readAll().then((result) => {
+			order.push('all');
+			return result;
+		});
+		expect((await passage)?.content.match(/line \d+/g)).toEqual([
+			'line 390',
+			'line 391',
+			'line 392'
+		]);
+		expect((await silence)?.content).toBe('');
+		expect((await all)?.content.match(/line \d+/g)).toHaveLength(400);
+		expect(order).toEqual(['passage', 'all']);
+		await reader!.close();
+	});
+
+	it('gives up a passage when the reading stops', async () => {
+		const path = join(dir, 'film.mkv');
+		await writeFile(path, film([{ at: 0, lasts: 500, text: 'x' }]));
+		const reader = await IndexedSubtitleReader.open(path, 1);
+		const passage = reader!.readWindow(0, 1000);
+		expect(await reader!.readAll(AbortSignal.abort())).toBeNull();
+		expect(await passage).toBeNull();
+		await reader!.close();
 	});
 
 	it('gives up when the index or the track cannot be relied on', async () => {

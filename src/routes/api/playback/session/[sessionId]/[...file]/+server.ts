@@ -7,7 +7,9 @@
  *  - init.mp4           fMP4 initialization segment
  *  - seg_NNNNN.m4s      media segment (waits until the playlist lists it,
  *                       which proves ffmpeg closed the segment file)
- *  - sub_<index>.vtt    WebVTT sidecar converted from an embedded text track
+ *  - sub_<index>.vtt    WebVTT sidecar converted from an embedded text track;
+ *                       with ?at=<seconds>, just the lines around that
+ *                       position, ready before the whole track is
  *
  * Auth: signed-in session cookie and the session must belong to that user.
  * Every request also refreshes the session's idle timer.
@@ -31,6 +33,12 @@ import {
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'PlaybackSessionStream', logDomain: 'streams' });
+
+/** A time in seconds, or undefined when absent or not one. */
+function parsePosition(value: string | null): number | undefined {
+	const seconds = value ? Number(value) : NaN;
+	return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
+}
 
 async function fileResponse(filePath: string, contentType: string): Promise<Response> {
 	try {
@@ -119,7 +127,11 @@ export const GET: RequestHandler = async (event) => {
 
 		const subtitleIndex = parseSubtitleSidecarFileName(fileName);
 		if (subtitleIndex !== null) {
-			const result = await manager.getSubtitleVtt(sessionId, subtitleIndex);
+			const result = await manager.getSubtitleVtt(
+				sessionId,
+				subtitleIndex,
+				parsePosition(event.url.searchParams.get('at'))
+			);
 			if (!result.ok) {
 				return Response.json({ error: result.error, code: result.code }, { status: result.status });
 			}

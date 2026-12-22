@@ -13,7 +13,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'n
 import { join } from 'node:path';
 import { createChildLogger } from '#lib/logging/index.js';
 import { videoReadTimeoutMs } from '#lib/server/subtitles/video-reads.js';
-import { readIndexedSubtitle } from './mkv-subtitles.js';
+import { IndexedSubtitleReader, type IndexedSubtitle } from './mkv-subtitles.js';
 import { subtitleSidecarFileName } from './recipe.js';
 import {
 	extractSubtitlesToVtt,
@@ -27,6 +27,9 @@ const logger = createChildLogger({ module: 'EmbeddedSubtitleStore', logDomain: '
 const EXTRACTION_TIMEOUT_MS = 10 * 60 * 1000;
 /** Time limit for converting one subtitle file, which is small. */
 const CONVERSION_TIMEOUT_MS = 60 * 1000;
+/** Passage served early: a little before the position, for lines still on screen. */
+const WINDOW_BEFORE_SEC = 30;
+const WINDOW_AFTER_SEC = 5 * 60;
 /** Subtitles nobody played for this long are deleted. */
 const UNUSED_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -49,6 +52,8 @@ interface ExtractionJob {
 	sessions: Set<string>;
 	child: ChildProcess | null;
 	abort: AbortController;
+	/** The indexed read behind this job, null when the file has no usable index. */
+	reader: Promise<IndexedSubtitleReader | null> | null;
 }
 
 export class EmbeddedSubtitleStore {
@@ -58,36 +63,62 @@ export class EmbeddedSubtitleStore {
 
 	/** WebVTT text of one stream, in file time. */
 	async get(request: EmbeddedSubtitleRequest): Promise<EmbeddedSubtitleResult> {
-		let dir: string;
-		try {
-			// Size and time are part of the key: a replaced file is a new entry.
-			const { size, mtimeMs } = await stat(request.sourcePath);
-			const key = createHash('sha256')
-				.update(`${request.sourcePath}\0${size}\0${mtimeMs}`)
-				.digest('hex')
-				.slice(0, 32);
-			dir = join(this.root(), key);
-		} catch (error) {
-			return { ok: false, error: error instanceof Error ? error.message : String(error) };
-		}
-
+		const dir = await this.directoryOf(request.sourcePath);
+		if (!dir) return { ok: false, error: 'video file not readable' };
 		const stored = await this.read(dir, request.streamIndex);
 		if (stored !== null) return { ok: true, text: stored };
 
-		let result = await this.runJob(`${dir}:index:${request.streamIndex}`, dir, request, (job) =>
-			this.extractIndexed(job, request)
-		);
-		if (!result.ok) {
+		const indexed = this.indexedJob(dir, request);
+		let result = await indexed.promise;
+		// Cancelled means nobody waits any more: no reason to read the whole file.
+		if (!result.ok && !indexed.abort.signal.aborted) {
 			const streams = request.textStreamIndexes.includes(request.streamIndex)
 				? request.textStreamIndexes
 				: [request.streamIndex];
 			result = await this.runJob(`${dir}:${streams.join(',')}`, dir, request, (job) =>
 				this.extractAll(job, streams, request)
-			);
+			).promise;
 		}
 		if (!result.ok) return { ok: false, error: result.error ?? 'subtitle extraction failed' };
 		const text = await this.read(dir, request.streamIndex);
 		return text === null ? { ok: false, error: 'subtitle output missing' } : { ok: true, text };
+	}
+
+	/**
+	 * The lines around a file time, ready long before the whole track, whose
+	 * extraction this starts too. Fails at once when the file is not indexed.
+	 */
+	async getWindow(
+		request: EmbeddedSubtitleRequest,
+		atSec: number
+	): Promise<EmbeddedSubtitleResult> {
+		const dir = await this.directoryOf(request.sourcePath);
+		if (!dir) return { ok: false, error: 'video file not readable' };
+		const stored = await this.read(dir, request.streamIndex);
+		if (stored !== null) return { ok: true, text: stored };
+
+		const reader = await this.indexedJob(dir, request).reader;
+		const subtitle = await reader?.readWindow(
+			(atSec - WINDOW_BEFORE_SEC) * 1000,
+			(atSec + WINDOW_AFTER_SEC) * 1000
+		);
+		if (!subtitle) return { ok: false, error: 'subtitles not indexed' };
+		if (!subtitle.content) return { ok: true, text: 'WEBVTT\n\n' };
+
+		const tempDir = `${dir}.${randomUUID()}.tmp`;
+		try {
+			await mkdir(tempDir, { recursive: true });
+			const result = await extractSubtitlesToVtt(
+				await this.conversionOf(subtitle, tempDir, request)
+			);
+			if (!result.ok) return { ok: false, error: result.error ?? 'subtitle conversion failed' };
+			const text = await readFile(this.outputIn(tempDir, request.streamIndex), 'utf8');
+			return { ok: true, text };
+		} catch (error) {
+			return { ok: false, error: error instanceof Error ? error.message : String(error) };
+		} finally {
+			await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+		}
 	}
 
 	/**
@@ -105,6 +136,30 @@ export class EmbeddedSubtitleStore {
 		await Promise.all(pending);
 	}
 
+	/** Where the subtitles of a video are kept; null when it cannot be read. */
+	private async directoryOf(sourcePath: string): Promise<string | null> {
+		try {
+			// Size and time are part of the key: a replaced file is a new entry.
+			const { size, mtimeMs } = await stat(sourcePath);
+			const key = createHash('sha256')
+				.update(`${sourcePath}\0${size}\0${mtimeMs}`)
+				.digest('hex')
+				.slice(0, 32);
+			return join(this.root(), key);
+		} catch {
+			return null;
+		}
+	}
+
+	private indexedJob(dir: string, request: EmbeddedSubtitleRequest): ExtractionJob {
+		return this.runJob(`${dir}:index:${request.streamIndex}`, dir, request, (job) => {
+			job.reader = IndexedSubtitleReader.open(request.sourcePath, request.streamIndex);
+			return this.extractIndexed(job, job.reader, request).finally(async () =>
+				(await job.reader)?.close()
+			);
+		});
+	}
+
 	private cancelJobs(matches: (job: ExtractionJob) => boolean): void {
 		for (const [key, job] of this.jobs) {
 			if (!matches(job)) continue;
@@ -120,11 +175,11 @@ export class EmbeddedSubtitleStore {
 		dir: string,
 		request: EmbeddedSubtitleRequest,
 		extract: (job: ExtractionJob) => Promise<SubtitleExtractResult>
-	): Promise<SubtitleExtractResult> {
+	): ExtractionJob {
 		const running = this.jobs.get(jobKey);
 		if (running) {
 			running.sessions.add(request.sessionId);
-			return running.promise;
+			return running;
 		}
 		// The disk goes to what someone is waiting for. An abandoned read of this
 		// same file is kept: it may be about to deliver this very track.
@@ -134,7 +189,8 @@ export class EmbeddedSubtitleStore {
 			promise: Promise.resolve({ ok: false }),
 			sessions: new Set([request.sessionId]),
 			child: null,
-			abort: new AbortController()
+			abort: new AbortController(),
+			reader: null
 		};
 		job.promise = extract(job)
 			.catch((error: unknown) => ({
@@ -145,29 +201,19 @@ export class EmbeddedSubtitleStore {
 				if (this.jobs.get(jobKey) === job) this.jobs.delete(jobKey);
 			});
 		this.jobs.set(jobKey, job);
-		return job.promise;
+		return job;
 	}
 
 	/** Fetch one track through the MKV index. */
 	private extractIndexed(
 		job: ExtractionJob,
+		opening: Promise<IndexedSubtitleReader | null>,
 		request: EmbeddedSubtitleRequest
 	): Promise<SubtitleExtractResult> {
 		return this.publish(job, request, async (tempDir) => {
-			const subtitle = await readIndexedSubtitle(
-				request.sourcePath,
-				request.streamIndex,
-				job.abort.signal
-			);
+			const subtitle = await (await opening)?.readAll(job.abort.signal);
 			if (!subtitle) return { ok: false, error: 'subtitles not indexed' };
-			const sourcePath = join(tempDir, `source.${subtitle.format}`);
-			await writeFile(sourcePath, subtitle.content);
-			const result = await this.convert(job, {
-				sourcePath,
-				outputs: [{ streamIndex: 0, outPath: this.outputIn(tempDir, request.streamIndex) }],
-				timeoutMs: CONVERSION_TIMEOUT_MS,
-				ffmpegPath: request.ffmpegPath
-			});
+			const result = await this.convert(job, await this.conversionOf(subtitle, tempDir, request));
 			return { ...result, written: [request.streamIndex] };
 		});
 	}
@@ -208,6 +254,22 @@ export class EmbeddedSubtitleStore {
 			}
 			return { ...result, written };
 		});
+	}
+
+	/** Save the text read from the index and describe its conversion to WebVTT. */
+	private async conversionOf(
+		subtitle: IndexedSubtitle,
+		tempDir: string,
+		request: EmbeddedSubtitleRequest
+	): Promise<SubtitleExtractOptions> {
+		const sourcePath = join(tempDir, `source.${subtitle.format}`);
+		await writeFile(sourcePath, subtitle.content);
+		return {
+			sourcePath,
+			outputs: [{ streamIndex: 0, outPath: this.outputIn(tempDir, request.streamIndex) }],
+			timeoutMs: CONVERSION_TIMEOUT_MS,
+			ffmpegPath: request.ffmpegPath
+		};
 	}
 
 	private outputIn(tempDir: string, streamIndex: number): string {
