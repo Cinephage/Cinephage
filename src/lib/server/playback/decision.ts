@@ -43,6 +43,8 @@ export interface DecideOptions {
 	forceTranscode?: boolean;
 	/** Convert the audio of a session even when it could be copied. */
 	convertAudio?: boolean;
+	/** Re-encode the video of a session even when it could be copied. */
+	convertVideo?: boolean;
 }
 
 /** Video codecs that can be copied into fMP4 (CMAF) without re-encoding. */
@@ -387,6 +389,7 @@ export function decidePlayback(
 	const videoTooLarge =
 		fileBitrate !== undefined && streamingCap !== undefined && fileBitrate > streamingCap;
 	const needsVideoTranscode =
+		options.convertVideo ||
 		!evaluation.codecSupported ||
 		!evaluation.copyable ||
 		!evaluation.bitDepthOk ||
