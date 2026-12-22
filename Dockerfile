@@ -88,7 +88,8 @@ WORKDIR /app
 # Changes once a week in CI (docker-build.yml), so the package layer below is
 # cached between builds but still picks up Debian security updates.
 ARG APT_REFRESH=
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN echo "APT_REFRESH=${APT_REFRESH}" \
+	&& apt-get update && apt-get install -y --no-install-recommends \
 	ffmpeg \
 	tesseract-ocr \
 	tesseract-ocr-eng \
