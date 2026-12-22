@@ -600,7 +600,9 @@
 
 	async function removeAlbum(id: string) {
 		const album = albums.find((entry) => entry.id === id);
-		const response = await fetch(withBase(`/api/music/albums/${id}`), { method: 'DELETE' });
+		const response = await fetch(withBase(`/api/music/albums/${id}?removeFromLibrary=true`), {
+			method: 'DELETE'
+		});
 		if (!response.ok) {
 			toasts.error(m.common_failedToSave());
 			return;
@@ -611,7 +613,9 @@
 
 	async function removeArtist(id: string) {
 		const artist = artists.find((entry) => entry.id === id);
-		const response = await fetch(withBase(`/api/music/artists/${id}`), { method: 'DELETE' });
+		const response = await fetch(withBase(`/api/music/artists/${id}?removeFromLibrary=true`), {
+			method: 'DELETE'
+		});
 		if (!response.ok) {
 			toasts.error(m.common_failedToSave());
 			return;
@@ -855,7 +859,9 @@
 			let removed = 0;
 			for (const id of ids) {
 				const endpoint =
-					browse === 'artists' ? `/api/music/artists/${id}` : `/api/music/albums/${id}`;
+					browse === 'artists'
+						? `/api/music/artists/${id}?removeFromLibrary=true`
+						: `/api/music/albums/${id}?removeFromLibrary=true`;
 				const response = await fetch(withBase(endpoint), { method: 'DELETE' });
 				if (response.ok) removed += 1;
 			}

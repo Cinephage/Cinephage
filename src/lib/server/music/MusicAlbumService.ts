@@ -1093,6 +1093,30 @@ export class MusicAlbumService {
 	}
 
 	/**
+	 * The album whose cover an artist tile falls back to when it has no photo
+	 * of its own - same ordering (year, then title) and "has art worth
+	 * showing" condition as the subquery `listArtistsPage` embeds per row, as
+	 * a standalone lookup for the single-artist image route.
+	 */
+	firstAlbumWithCover(artistId: string): string | null {
+		return (
+			db
+				.select({ id: albums.id })
+				.from(albums)
+				.leftJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
+				.where(
+					and(
+						eq(albums.artistId, artistId),
+						sql`(${albums.coverPath} is not null or ${albums.releaseMbid} is not null or json_extract(${mediaItems.providerRefs}, '$.deezer') is not null)`
+					)
+				)
+				.orderBy(asc(albums.year), asc(albums.title))
+				.limit(1)
+				.get()?.id ?? null
+		);
+	}
+
+	/**
 	 * One page of the album list, filtered and sorted in SQL. The page used to
 	 * receive every album and narrow in the browser; this is the query behind the
 	 * window it shows instead, so a large library costs one page, not all rows.

@@ -3,7 +3,7 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { invalidateAll, goto } from '$app/navigation';
 	import type { PageData } from './$types.js';
-	import { LoaderCircle, Search, X } from '@lucide/svelte';
+	import { Search, X } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import ArtistHero from '#lib/components/music/ArtistHero.svelte';
 	import AlbumAccordion from '#lib/components/music/AlbumAccordion.svelte';
@@ -15,9 +15,11 @@
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import {
-		ConfirmationModal,
 		DeleteConfirmationModal,
-		ModalWrapper
+		ModalWrapper,
+		ModalHeader,
+		ModalFooter,
+		SectionHeader
 	} from '#lib/components/ui/modal/index.js';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import FactRow from '#lib/components/ui/FactRow.svelte';
@@ -161,11 +163,20 @@
 		}
 	}
 
-	async function removeArtist() {
+	async function removeArtist(deleteFiles: boolean, removeFromLibrary: boolean) {
 		if (deleting) return;
+		
+		if (!deleteFiles && !removeFromLibrary) {
+			deleteOpen = false;
+			return;
+		}
 		deleting = true;
 		try {
-			const response = await fetch(withBase(`/api/music/artists/${artist.id}`), {
+			const params = new URLSearchParams({
+				deleteFiles: String(deleteFiles),
+				removeFromLibrary: String(removeFromLibrary)
+			});
+			const response = await fetch(withBase(`/api/music/artists/${artist.id}?${params}`), {
 				method: 'DELETE'
 			});
 			if (!response.ok) {
@@ -173,8 +184,14 @@
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
-			toasts.success(m.music_removedArtist({ name: artist.name }));
-			await goto(resolvePath('/library/music'));
+			if (removeFromLibrary) {
+				toasts.success(m.music_removedArtist({ name: artist.name }));
+				await goto(resolvePath('/library/music'));
+			} else {
+				toasts.success(m.music_artistFilesDeleted());
+				deleteOpen = false;
+				await invalidateAll();
+			}
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -227,38 +244,12 @@
 	let monitoredOverride = $state<boolean | null>(null);
 	const monitored = $derived(monitoredOverride ?? Boolean(data.artist.monitored));
 	let monitorBusy = $state(false);
-	let addingMissing = $state(false);
-	// Profile assignment: null = inherit the default; override follows the same
-	// optimistic pattern as the monitor toggle.
-	let profileOverride = $state<string | null | undefined>(undefined);
-	let profileBusy = $state(false);
-	const activeProfile = $derived(
-		profileOverride !== undefined ? profileOverride : artist.qualityProfileId
+	const activeProfile = $derived(artist.qualityProfileId);
+	const qualityProfileName = $derived(
+		activeProfile
+			? (data.qualityProfiles.find((profile) => profile.id === activeProfile)?.name ?? null)
+			: data.inheritedProfile.name
 	);
-
-	async function saveProfile(next: string | null) {
-		if (profileBusy || next === activeProfile) return;
-		profileBusy = true;
-		const previous = profileOverride;
-		profileOverride = next;
-		try {
-			const response = await fetch(withBase(`/api/music/artists/${artist.id}`), {
-				method: 'PATCH',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ qualityProfileId: next })
-			});
-			if (!response.ok) {
-				const body = await response.json().catch(() => ({}));
-				profileOverride = previous;
-				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
-			}
-		} catch (err) {
-			profileOverride = previous;
-			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
-		} finally {
-			profileBusy = false;
-		}
-	}
 
 	async function toggleMonitor(next: boolean) {
 		if (monitorBusy) return;
@@ -281,47 +272,6 @@
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
 			monitorBusy = false;
-		}
-	}
-
-	/**
-	 * Pull the rest of the discography. The server writes a bounded batch and
-	 * reports what is left, so the loop keeps going until the discography is
-	 * complete or the batch cap is hit - the same shape the add-modal uses.
-	 */
-	async function addMissing() {
-		if (addingMissing || !artist.mbid) return;
-		addingMissing = true;
-		let added = 0;
-		let batches = 0;
-		try {
-			for (;;) {
-				const response = await fetch(withBase('/api/music/artists'), {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({
-						artist: { mbid: artist.mbid, name: artist.name, sortName: artist.sortName ?? null },
-						limit: 25,
-						searchOnAdd: true
-					})
-				});
-				const body = await response.json();
-				if (!response.ok) {
-					toasts.error(body.details ?? body.error ?? m.music_addFailed());
-					return;
-				}
-				batches += 1;
-				added += body.added ?? 0;
-				toasts.info(
-					m.music_addingArtist({ artist: artist.name, added, remaining: body.remaining ?? 0 })
-				);
-				await invalidateAll();
-				if (!body.remaining || batches >= 12) break;
-			}
-		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : m.music_addFailed());
-		} finally {
-			addingMissing = false;
 		}
 	}
 
@@ -473,14 +423,18 @@
 	<!-- Header -->
 	<ArtistHero
 		artist={{ ...artist, monitored }}
-		backdropUrl={coverAlbum ? `/api/music/albums/${coverAlbum.id}/cover` : null}
+		imageUrl={`/api/music/artists/${artist.id}/image`}
+		fallbackImageUrl={coverAlbum ? `/api/music/albums/${coverAlbum.id}/cover` : null}
 		albumCount={data.counts.albums}
 		inLibraryCount={data.counts.inLibrary}
 		songCount={data.counts.songs}
-		featured={data.featured}
+		similarArtists={data.similarArtists}
+		fileStats={data.fileStats}
 		backHref={musicBackHref ?? '/library/music'}
 		backLabel={m.nav_music()}
 		sourceUrl={artist.mbid ? `https://musicbrainz.org/artist/${artist.mbid}` : null}
+		deezerUrl={data.deezerUrl}
+		deezerArtistId={data.deezerArtistId}
 		onMonitorToggle={toggleMonitor}
 		{monitorBusy}
 		extraActions={[
@@ -496,8 +450,6 @@
 		searchProgressText={searchProgress
 			? m.music_searchProgress({ done: searchProgress.done, total: searchProgress.total })
 			: null}
-		onAddMissing={artist.mbid ? addMissing : null}
-		{addingMissing}
 		onEdit={openEdit}
 		onRemove={() => (deleteOpen = true)}
 		onRefresh={refreshArtist}
@@ -563,6 +515,8 @@
 							onRemove={(album) => (removeAlbumTarget = album)}
 							{busyAlbumIds}
 							onAutoSearchTrack={(_track, album) => autoSearchAlbumRow(album)}
+							onOpenSearch={(album) =>
+								(searchModalTarget = { albumId: album.id, albumTitle: album.title })}
 							onOpenSearchTrack={(track, album) =>
 								(searchModalTarget = {
 									albumId: album.id,
@@ -596,36 +550,36 @@
 			<Panel title={m.common_details()}>
 				<dl class="space-y-2 text-sm">
 					{#if artist.genres && artist.genres.length > 0}
-						<FactRow label={m.music_genreLabel()}>
-							<span class="flex flex-wrap gap-1 sm:justify-end">
-								{#each artist.genres as genre (genre)}
-									<span class="badge badge-ghost badge-sm">{genre}</span>
+						<FactRow label={m.music_genreLabel()} variant="block">
+							<div class="flex flex-wrap gap-1">
+								{#each artist.genres.slice(0, 8) as genre (genre)}
+									<span class="badge badge-xs badge-accent">{genre}</span>
 								{/each}
-							</span>
+								{#if artist.genres.length > 8}
+									<span class="badge badge-ghost badge-xs" title={artist.genres.slice(8).join(', ')}
+										>+{artist.genres.length - 8}</span
+									>
+								{/if}
+							</div>
 						</FactRow>
 					{/if}
 					{#if artist.country}
 						<FactRow label={m.music_country()} value={artist.country} />
 					{/if}
-					<FactRow label={m.music_qualityProfile()}>
-						<select
-							class="select-bordered select select-xs"
-							value={activeProfile ?? ''}
-							disabled={profileBusy}
-							onchange={(event) => saveProfile(event.currentTarget.value || null)}
-						>
-							<option value="" hidden>{data.inheritedProfile.name}</option>
-							<option value={data.inheritedProfile.id}>{data.inheritedProfile.name}</option>
-							{#each data.qualityProfiles.filter((profile) => profile.id !== data.inheritedProfile.id) as profile (profile.id)}
-								<option value={profile.id}>{profile.name}</option>
-							{/each}
-						</select>
-					</FactRow>
+					<FactRow
+						label={m.music_qualityProfile()}
+						value={qualityProfileName ?? m.common_default()}
+					/>
 					<FactRow label={m.music_tabAlbums()} value={data.counts.albums} />
-					<FactRow label={m.music_inLibrary()} value={data.counts.inLibrary} />
 					<FactRow label={m.music_tabSongs()} value={data.counts.songs} />
+					<FactRow label={m.music_inLibrary()} value={data.counts.inLibrary} />
 					{#if artist.mbid}
-						<FactRow label="MusicBrainz" value={artist.mbid} mono title={artist.mbid} />
+						<FactRow
+							label="MusicBrainz"
+							value={artist.mbid}
+							href={`https://musicbrainz.org/artist/${artist.mbid}`}
+							mono
+						/>
 					{/if}
 				</dl>
 			</Panel>
@@ -633,46 +587,78 @@
 	</div>
 </div>
 
-<ModalWrapper open={editOpen} onClose={() => (editOpen = false)} maxWidth="lg">
-	<h2 class="text-lg font-bold">{m.music_editArtist()}</h2>
+<ModalWrapper
+	open={editOpen}
+	onClose={() => (editOpen = false)}
+	maxWidth="lg"
+	labelledBy="artist-edit-modal-title"
+>
+	<ModalHeader title={m.music_editArtist()} onClose={() => (editOpen = false)} />
+
+	<div class="mb-6 rounded-lg bg-base-200 p-3">
+		<div class="font-medium">{artist.name}</div>
+	</div>
+
 	<form
-		class="mt-4 space-y-3"
+		class="space-y-6"
 		onsubmit={(event) => {
 			event.preventDefault();
 			saveEdit();
 		}}
 	>
-		<label class="form-control">
-			<span class="mb-1 text-xs text-base-content/50 uppercase">{m.common_name()}</span>
-			<input class="input w-full input-sm" bind:value={editName} />
-		</label>
-		<label class="form-control">
-			<span class="mb-1 text-xs text-base-content/50 uppercase">{m.music_sortName()}</span>
-			<input class="input w-full input-sm" bind:value={editSortName} placeholder={artist.name} />
-		</label>
-		<label class="form-control">
-			<span class="mb-1 text-xs text-base-content/50 uppercase">{m.common_qualityProfile()}</span>
-			<select class="select-bordered select w-full select-sm" bind:value={editQualityProfileId}>
-				<option value="" hidden>{data.inheritedProfile.name}</option>
-				<option value={data.inheritedProfile.id}>{data.inheritedProfile.name}</option>
-				{#each data.qualityProfiles.filter((profile) => profile.id !== data.inheritedProfile.id) as profile (profile.id)}
-					<option value={profile.id}>{profile.name}</option>
-				{/each}
-			</select>
-		</label>
-		<div class="flex justify-end gap-2 pt-1">
-			<button type="button" class="btn btn-ghost btn-sm" onclick={() => (editOpen = false)}>
-				{m.action_cancel()}
-			</button>
-			<button
-				type="submit"
-				class="btn btn-primary btn-sm"
-				disabled={savingEdit || !editName.trim()}
-			>
-				{#if savingEdit}<LoaderCircle class="h-4 w-4 animate-spin" />{/if}
-				{m.action_save()}
-			</button>
-		</div>
+		<section class="space-y-3">
+			<SectionHeader title={m.library_metadata_section()} />
+			<div class="grid grid-cols-2 gap-3">
+				<div class="form-control col-span-2 w-full">
+					<label class="label py-0.5" for="artist-name">
+						<span class="label-text text-xs text-base-content/80">{m.common_name()}</span>
+					</label>
+					<input
+						id="artist-name"
+						class="input-bordered input w-full input-sm"
+						bind:value={editName}
+						disabled={savingEdit}
+					/>
+				</div>
+				<div class="form-control col-span-2 w-full">
+					<label class="label py-0.5" for="artist-sort-name">
+						<span class="label-text text-xs text-base-content/80">{m.music_sortName()}</span>
+					</label>
+					<input
+						id="artist-sort-name"
+						class="input-bordered input w-full input-sm"
+						bind:value={editSortName}
+						placeholder={artist.name}
+						disabled={savingEdit}
+					/>
+				</div>
+			</div>
+		</section>
+
+		<section class="space-y-3">
+			<SectionHeader title={m.common_qualityProfile()} />
+			<div class="form-control w-full">
+				<select
+					class="select-bordered select w-full select-sm"
+					bind:value={editQualityProfileId}
+					disabled={savingEdit}
+				>
+					<option value="" hidden>{data.inheritedProfile.name}</option>
+					<option value={data.inheritedProfile.id}>{data.inheritedProfile.name}</option>
+					{#each data.qualityProfiles.filter((profile) => profile.id !== data.inheritedProfile.id) as profile (profile.id)}
+						<option value={profile.id}>{profile.name}</option>
+					{/each}
+				</select>
+			</div>
+		</section>
+
+		<ModalFooter
+			onCancel={() => (editOpen = false)}
+			onSave={saveEdit}
+			saving={savingEdit}
+			saveDisabled={!editName.trim()}
+			saveLabel={savingEdit ? m.common_saving() : m.action_save()}
+		/>
 	</form>
 </ModalWrapper>
 
@@ -727,12 +713,11 @@
 	}}
 />
 
-<ConfirmationModal
+<DeleteConfirmationModal
 	open={deleteOpen}
 	title={m.music_removeArtist({ name: artist.name })}
-	message={m.music_removeArtistConfirm({ name: artist.name })}
-	confirmLabel={m.common_delete()}
-	confirmVariant="error"
+	itemName={artist.name}
+	hasFiles={data.fileStats.count > 0}
 	loading={deleting}
 	onConfirm={removeArtist}
 	onCancel={() => (deleteOpen = false)}

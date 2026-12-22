@@ -1016,6 +1016,20 @@ export class MusicBrainzClient {
 		};
 	}
 
+	/**
+	 * The artist's own Wikipedia article, if MusicBrainz has one linked - the
+	 * one external relation that gets both a bio and a usable photo for free
+	 * (Wikipedia's summary API returns both from one fetch), with none of the
+	 * guesswork a name-based image search carries.
+	 */
+	async getArtistWikipediaUrl(artistMbid: string): Promise<string | null> {
+		const body = await this.request<{
+			relations?: Array<{ type?: string; url?: { resource?: string } }>;
+		}>(`/artist/${artistMbid}`, { inc: 'url-rels' });
+		const relation = (body.relations ?? []).find((rel) => rel.type === 'wikipedia');
+		return relation?.url?.resource ?? null;
+	}
+
 	async getArtist(artistMbid: string): Promise<MusicArtistDetail> {
 		const body = await this.request<{
 			id?: string;

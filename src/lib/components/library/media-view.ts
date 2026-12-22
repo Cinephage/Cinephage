@@ -201,11 +201,14 @@ export function artistCardView(
 		unknownAlbumCount?: boolean;
 	} = {}
 ): MediaCardView {
+	// The artist's own photo first (Deezer, then a cached MusicBrainz/Wikipedia
+	// photo), falling back to the first album's cover - the same chain the
+	// artist hero uses, folded into one URL here since a tile only renders one
+	// `<img src>` (the route itself 302s to the album cover when it has no
+	// photo; see /api/music/artists/[id]/image).
 	const art: MediaArt | null =
 		options.artUrl === undefined
-			? artist.coverAlbumId
-				? { source: 'url', url: `/api/music/albums/${artist.coverAlbumId}/cover` }
-				: null
+			? { source: 'url', url: `/api/music/artists/${artist.id}/image` }
 			: options.artUrl
 				? { source: 'url', url: options.artUrl }
 				: null;

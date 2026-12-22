@@ -4,6 +4,7 @@ import { requireAdmin, requireAuth } from '#lib/server/auth/authorization.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { musicArtistService } from '#lib/server/music/MusicArtistService.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
+import { musicFileService } from '#lib/server/music/MusicFileService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { invalidatePageCache } from '#lib/server/music/pageCache.js';
 
@@ -64,14 +65,35 @@ export const PATCH: RequestHandler = async (event) => {
 	});
 };
 
-/** DELETE /api/music/artists/[id] - remove the artist and every album under it. */
+/**
+ * DELETE /api/music/artists/[id] - delete every file under the artist, remove
+ * it (and its albums) from the library, or both, the same pair of independent
+ * choices an album delete gives.
+ */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 
+	const deleteFiles = event.url.searchParams.get('deleteFiles') === 'true';
+	const removeFromLibrary = event.url.searchParams.get('removeFromLibrary') === 'true';
+
+	if (!musicArtistService.getArtist(event.params.id)) {
+		return Response.json({ error: 'Artist not found' }, { status: 404 });
+	}
+
 	await musicAlbumService.cancelDownloadsForArtist(event.params.id);
-	const removed = musicArtistService.deleteArtist(event.params.id);
-	if (!removed) return Response.json({ error: 'Artist not found' }, { status: 404 });
+
+	if (deleteFiles) {
+		const albums = musicAlbumService.listAlbums({ artistId: event.params.id });
+		for (const album of albums) {
+			await musicFileService.removeAlbumFiles(album.id);
+		}
+	}
+
+	if (removeFromLibrary) {
+		const removed = musicArtistService.deleteArtist(event.params.id);
+		if (!removed) return Response.json({ error: 'Artist not found' }, { status: 404 });
+	}
 
 	invalidatePageCache();
 	return Response.json({ success: true });

@@ -207,7 +207,7 @@
 			monitored: null,
 			fans: data.fans
 		}}
-		backdropUrl={heroArt}
+		imageUrl={heroArt}
 		albumCount={discography.length}
 		inLibraryCount={discography.filter((group) => group.inLibrary).length}
 		backHref="/discover?type=music"

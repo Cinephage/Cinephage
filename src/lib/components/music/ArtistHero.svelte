@@ -1,12 +1,14 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { withBase } from '#lib/paths.js';
 	import {
 		Check,
+		Compass,
 		EighthNotes,
 		ExternalLink,
 		Eye,
 		EyeOff,
-		Pencil,
+		Settings,
 		Plus,
 		RefreshCw,
 		Replace,
@@ -14,7 +16,7 @@
 		Zap
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { formatDisplayDateShort } from '#lib/utils/format.js';
+	import { formatBytes, formatDisplayDateShort, formatDuration } from '#lib/utils/format.js';
 	import { imageError } from '#lib/actions/image-error.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import DetailActionBar from '#lib/components/library/DetailActionBar.svelte';
@@ -35,7 +37,6 @@
 		/** MusicBrainz genres - an array; artists drift between them. */
 		genres?: string[] | null;
 		country?: string | null;
-		overview?: string | null;
 		disambiguation?: string | null;
 		added?: string | null;
 		monitored?: boolean | null;
@@ -45,12 +46,15 @@
 
 	type Props = {
 		artist: ArtistHeroArtist;
-		/** Album art doubling as the artist's backdrop, the way a series uses a still. */
-		backdropUrl?: string | null;
+		/** The artist's own photo - Deezer's picture or a MusicBrainz-linked
+		 *  Wikipedia one, both served through the local image cache. */
+		imageUrl?: string | null;
+		/** Album art, used only once `imageUrl` 404s - the way a series falls
+		 *  back to a still when it has no poster of its own. */
+		fallbackImageUrl?: string | null;
 		albumCount: number;
 		inLibraryCount: number;
 		songCount?: number;
-		featured?: string[];
 		backHref?: string | null;
 		backLabel?: string;
 		/** Real browser back instead of always landing on backHref - see DetailActionBar. */
@@ -58,14 +62,18 @@
 		sourceUrl?: string | null;
 		/** The provider behind `sourceUrl`: the link says where it goes. */
 		sourceLabel?: string;
+		/** Deezer's own artist page, or a search when no confident match exists. */
+		deezerUrl?: string | null;
+		/** Deezer's id for this artist, when a confident match exists - the
+		 *  "browse Deezer" option in the discover-source dropdown needs the raw
+		 *  id, not the external deezerUrl above. */
+		deezerArtistId?: number | null;
 		readOnly?: boolean;
 		onMonitorToggle?: (next: boolean) => void;
 		monitorBusy?: boolean;
 		onSearchDiscography?: () => void;
 		searching?: boolean;
 		searchProgressText?: string | null;
-		onAddMissing?: (() => void) | null;
-		addingMissing?: boolean;
 		onEdit?: (() => void) | null;
 		onRemove?: (() => void) | null;
 		onRefresh?: (() => void) | null;
@@ -79,28 +87,31 @@
 		onAddToLibrary?: (() => void) | null;
 		addToLibraryBusy?: boolean;
 		similarArtists?: ArtistHeroSimilarArtist[];
+		/** Scoped to songs actually present (file or stream-shortcut), not the
+		 *  whole discography - "how much is here", not "how much exists". */
+		fileStats?: { count: number; sizeBytes: number; durationSeconds: number } | null;
 	};
 
 	let {
 		artist,
-		backdropUrl = null,
+		imageUrl = null,
+		fallbackImageUrl = null,
 		albumCount,
 		inLibraryCount,
 		songCount = 0,
-		featured = [],
 		backHref = null,
 		backLabel = m.nav_music(),
 		onBack,
 		sourceUrl = null,
 		sourceLabel = 'MusicBrainz',
+		deezerUrl = null,
+		deezerArtistId = null,
 		readOnly = false,
 		onMonitorToggle,
 		monitorBusy = false,
 		onSearchDiscography,
 		searching = false,
 		searchProgressText = null,
-		onAddMissing = null,
-		addingMissing = false,
 		onEdit = null,
 		onRemove = null,
 		onRefresh = null,
@@ -110,11 +121,27 @@
 		libraryHref = null,
 		onAddToLibrary = null,
 		addToLibraryBusy = false,
-		similarArtists = []
+		similarArtists = [],
+		fileStats = null
 	}: Props = $props();
 
-	let artFailed = $state(false);
-	const artUrl = $derived(backdropUrl && !artFailed ? backdropUrl : null);
+	// The artist's own photo is tried first; a 404 there (no confident Deezer
+	// match and no MusicBrainz/Wikipedia photo either) drops to the first
+	// album's cover, the same two-step a series page falls back from a
+	// missing still.
+	let primaryFailed = $state(false);
+	let fallbackFailed = $state(false);
+	const artUrl = $derived(
+		imageUrl && !primaryFailed
+			? imageUrl
+			: fallbackImageUrl && !fallbackFailed
+				? fallbackImageUrl
+				: null
+	);
+	function onArtError() {
+		if (artUrl === imageUrl) primaryFailed = true;
+		else fallbackFailed = true;
+	}
 	const genres = $derived((artist.genres ?? []).filter(Boolean));
 	const searchQuery = $derived(encodeURIComponent(artist.name));
 	const spotifySearchUrl = $derived(`https://open.spotify.com/search/${searchQuery}`);
@@ -138,6 +165,37 @@
 	const albumProgressPercent = $derived(
 		albumCount > 0 ? Math.round((inLibraryCount / albumCount) * 100) : null
 	);
+
+	/**
+	 * Picking an album to add now goes through Discover, not a blanket add -
+	 * each provider has its own catalog quirks (Deezer: official releases,
+	 * fast covers; MusicBrainz: every edition, slower but complete), so the
+	 * choice is the user's rather than always picking one for them. Either
+	 * entry is left out when there is nowhere for it to go.
+	 */
+	const discoverSourceOptions = $derived<DetailAction[]>([
+		...(deezerArtistId
+			? [
+					{
+						key: 'discover-deezer',
+						icon: Compass,
+						label: 'Deezer',
+						onSelect: () =>
+							goto(resolvePath(`/discover/music/artist/deezer-artist-${deezerArtistId}`))
+					}
+				]
+			: []),
+		...(artist.mbid
+			? [
+					{
+						key: 'discover-musicbrainz',
+						icon: Compass,
+						label: 'MusicBrainz',
+						onSelect: () => goto(resolvePath(`/discover/music/artist/${artist.mbid}`))
+					}
+				]
+			: [])
+	]);
 
 	/** The page's controls, described once and rendered by the shared bars. */
 	const actions = $derived<DetailAction[]>([
@@ -171,31 +229,21 @@
 					}
 				]
 			: []),
-		...(onAddMissing
+		...(discoverSourceOptions.length > 0 && !readOnly
 			? [
 					{
-						key: 'add-missing',
-						icon: Plus,
-						label: m.music_addMissing(),
-						busy: addingMissing,
-						disabled: readOnly,
-						onSelect: onAddMissing
+						key: 'discover',
+						icon: Compass,
+						label: m.music_browseDiscover(),
+						dropdown: discoverSourceOptions
 					}
 				]
 			: []),
 		...extraActions
 	]);
 
-	/** The phone bar carries Edit as its own slot, like the series bar. */
-	const mobileActions = $derived<DetailAction[]>([
-		...actions,
-		...(readOnly || !onEdit
-			? []
-			: [{ key: 'edit', icon: Pencil, label: m.action_edit(), onSelect: onEdit }])
-	]);
-
 	const menu = $derived<DetailAction[]>([
-		...(onEdit ? [{ key: 'edit', icon: Pencil, label: m.action_edit(), onSelect: onEdit }] : []),
+		...(onEdit ? [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }] : []),
 		...(onRefresh
 			? [
 					{
@@ -243,7 +291,7 @@
 					alt=""
 					aria-hidden="true"
 					class="h-full w-full scale-110 object-cover opacity-55 blur-sm"
-					use:imageError={() => (artFailed = true)}
+					use:imageError={onArtError}
 				/>
 			{/if}
 			<div
@@ -264,7 +312,7 @@
 								src={withBase(artUrl)}
 								alt={artist.name}
 								class="aspect-square h-auto w-full object-cover"
-								use:imageError={() => (artFailed = true)}
+								use:imageError={onArtError}
 							/>
 						{:else}
 							<div class="flex aspect-square w-full items-center justify-center bg-base-300">
@@ -272,6 +320,24 @@
 							</div>
 						{/if}
 					</div>
+					<!-- Only a library artist has a monitored state; a catalog page does not. -->
+					{#if artist.added && !readOnly}
+						<button
+							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors {artist.monitored
+								? 'bg-success/10 text-success hover:bg-success/20'
+								: 'bg-base-content/5 text-base-content/40 hover:bg-base-content/10'}"
+							disabled={monitorBusy}
+							onclick={() => onMonitorToggle?.(!artist.monitored)}
+						>
+							{#if artist.monitored}
+								<Eye size={13} />
+								{m.common_monitored()}
+							{:else}
+								<EyeOff size={13} />
+								{m.common_unmonitored()}
+							{/if}
+						</button>
+					{/if}
 				</div>
 
 				<!-- Main info -->
@@ -294,37 +360,13 @@
 								{:else if albumProgressPercent > 0}
 									<span class="badge badge-sm badge-primary">{albumProgressPercent}%</span>
 								{:else}
-									<span class="text-base-content/50">{m.music_inLibraryCount({ count: 0 })}</span>
+									<span class="text-base-content/50"
+										>{m.music_inLibraryCount({ count: inLibraryCount })}</span
+									>
 								{/if}
 							{/if}
 						</div>
 					</div>
-
-					{#if artist.overview}
-						<p class="line-clamp-3 text-sm leading-relaxed text-base-content/80 sm:line-clamp-none">
-							{artist.overview}
-						</p>
-					{/if}
-
-					{#if featured.length > 0}
-						<div>
-							<div class="mb-2 text-sm text-base-content/60">{m.music_featuredArtists()}</div>
-							<div class="flex gap-3 overflow-x-auto pb-1">
-								{#each featured as name (name)}
-									<div class="flex w-16 shrink-0 flex-col items-center gap-1.5">
-										<div
-											class="flex h-14 w-14 items-center justify-center rounded-full bg-base-300 text-lg text-base-content/40"
-										>
-											{name.charAt(0)}
-										</div>
-										<div class="line-clamp-2 text-center text-xs leading-tight font-medium">
-											{name}
-										</div>
-									</div>
-								{/each}
-							</div>
-						</div>
-					{/if}
 
 					{#if similarArtists.length > 0}
 						<div>
@@ -363,22 +405,28 @@
 						class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
 					>
 						<div class="flex flex-wrap items-center gap-2">
-							<!-- Only a library artist has a monitored state; a catalog page does not. -->
-							{#if artist.added}
-								{#if artist.monitored}
-									<span
-										class="inline-flex items-center gap-2 rounded-lg bg-success/10 px-3 py-1.5 text-sm text-success"
+							<!-- The monitored toggle moved under the artist photo, matching the
+							     album hero; "Browse Discover" now rides the "Add missing
+							     albums" split button in the bar above instead of its own spot
+							     here. -->
+							{#if albumProgressPercent !== null}
+								<span class="text-sm text-base-content/70">
+									{inLibraryCount} / {albumCount}
+									{m.music_tabAlbums().toLowerCase()}
+								</span>
+								{#if albumProgressPercent === 100}
+									<span class="badge badge-sm badge-success"
+										>{m.library_seasonAccordion_completeBadge()}</span
 									>
-										<Eye size={16} />
-										{m.common_monitored()}
-									</span>
+								{:else if albumProgressPercent > 0}
+									<span class="badge badge-sm badge-primary">{albumProgressPercent}%</span>
 								{:else}
-									<span
-										class="inline-flex items-center gap-2 rounded-lg bg-base-content/5 px-3 py-1.5 text-sm text-base-content/50"
+									<span class="badge border-none bg-warning/15 badge-sm text-warning"
+										>{m.common_missing()}</span
 									>
-										<EyeOff size={16} />
-										{m.common_unmonitored()}
-									</span>
+								{/if}
+								{#if fileStats?.sizeBytes}
+									<span class="badge badge-sm badge-info">{formatBytes(fileStats.sizeBytes)}</span>
 								{/if}
 							{/if}
 							{#if libraryHref}
@@ -426,6 +474,16 @@
 							>
 								YouTube Music<ExternalLink size={12} />
 							</a>
+							{#if deezerUrl}
+								<a
+									href={deezerUrl}
+									target="_blank"
+									rel="noopener noreferrer"
+									class="btn shrink-0 gap-1 btn-ghost btn-xs"
+								>
+									Deezer<ExternalLink size={12} />
+								</a>
+							{/if}
 						</div>
 					</div>
 				</div>
@@ -445,50 +503,36 @@
 							<div class="text-xs text-base-content/50">{m.music_tabAlbums()}</div>
 							<div class="font-medium">{albumCount}</div>
 						</div>
-						<div>
-							<div class="text-xs text-base-content/50">
-								{readOnly ? m.music_inLibraryLabel() : m.music_inLibrary()}
-							</div>
-							<div class="font-medium">{inLibraryCount}</div>
-						</div>
+
 						{#if artist.added}
 							<div>
 								<div class="text-xs text-base-content/50">{m.music_tabSongs()}</div>
 								<div class="font-medium">{songCount}</div>
 							</div>
 						{/if}
-						{#if artist.fans}
+
+						{#if fileStats}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_fansLabel()}</div>
-								<div class="font-medium">{artist.fans.toLocaleString()}</div>
+								<div class="text-xs text-base-content/50">{m.music_inLibrary()}</div>
+								<div class="font-medium">{fileStats.count}</div>
 							</div>
-						{/if}
-						{#if genres.length > 0}
-							<div class="col-span-2">
-								<div class="text-xs text-base-content/50">{m.music_genreLabel()}</div>
-								<div class="mt-1 flex flex-wrap gap-1">
-									{#each genres as genre (genre)}
-										<span class="badge badge-ghost badge-sm">{genre}</span>
-									{/each}
-								</div>
-							</div>
-						{/if}
-						{#if artist.country}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_country()}</div>
-								<div class="font-medium">{artist.country}</div>
+								<div class="text-xs text-base-content/50">{m.common_size()}</div>
+								<div class="font-medium">{formatBytes(fileStats.sizeBytes)}</div>
 							</div>
-						{/if}
-						{#if artist.mbid}
-							<div class="col-span-2">
-								<div class="text-xs text-base-content/50">MusicBrainz</div>
-								<div
-									class="truncate font-mono text-[11px] text-base-content/60"
-									title={artist.mbid}
-								>
-									{artist.mbid}
+							{#if fileStats.durationSeconds > 0}
+								<div>
+									<div class="text-xs text-base-content/50">{m.music_totalDurationLabel()}</div>
+									<div class="font-medium">{formatDuration(fileStats.durationSeconds * 1000)}</div>
 								</div>
-							</div>
+							{/if}
+
+							{#if artist.fans}
+								<div>
+									<div class="text-xs text-base-content/50">{m.music_fansLabel()}</div>
+									<div class="font-medium">{artist.fans.toLocaleString()}</div>
+								</div>
+							{/if}
 						{/if}
 					</div>
 				</div>
@@ -497,4 +541,4 @@
 	</div>
 </div>
 
-<DetailMobileBar actions={mobileActions} {menu} />
+<DetailMobileBar {actions} {menu} />

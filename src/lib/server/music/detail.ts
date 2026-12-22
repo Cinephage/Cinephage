@@ -3,11 +3,18 @@
  *
  * A tile can come from two places: MusicBrainz (the library's identity - an
  * MBID, a tracklist, a person's discography) or Deezer (everything Discover
- * browses). They are not interchangeable: MusicBrainz allows one request per
- * second, so a Deezer tile that resolved through it cost 2.8–3.4 s per click,
- * measured. So the loader answers with the provider the tile came from, and
- * maps both onto one page shape - the pages render a view model, not a
- * provider's payload.
+ * browses). They are not interchangeable the other direction either:
+ * MusicBrainz allows one request per second, so resolving a tile *through*
+ * MusicBrainz first costs whatever its shared rate gate is already queued up
+ * to, measured at 2.8-3.4 s per click for two sequential gated calls. So the
+ * loader never swaps providers - the page a tile opens always keeps asking
+ * the one it came from - but a MusicBrainz page does ask Deezer, once, for
+ * facts MusicBrainz has none of (fan counts, related artists, cover art) and,
+ * where a confident same-title match exists, a whole second gated MusicBrainz
+ * call it can skip entirely (the album tracklist). That side request never
+ * waits on the gate, so it is free in the way the reverse direction is not.
+ * Both providers still map onto one page shape - the pages render a view
+ * model, not a provider's payload.
  *
  * Identity stays lazy: a Deezer page carries no MBID, and the one action that
  * needs it (adding to the library) resolves it then, behind a spinner.
@@ -142,6 +149,21 @@ function yearOf(date: string | undefined | null): number | null {
 	return Number.isFinite(year) && year > 0 ? year : null;
 }
 
+/** How long a MusicBrainz page waits on a Deezer side-lookup before giving up
+ *  on it and rendering without it - well under Deezer's own ~8s per-request
+ *  timeout, since this is an enrichment the page can live without, not data
+ *  it depends on (unlike the MusicBrainz calls the page cannot answer at all
+ *  without). The dangling request still finishes in the background and warms
+ *  the cache for next time; this only stops the page from waiting on it. */
+const DEEZER_ENRICHMENT_TIMEOUT_MS = 2500;
+
+function withEnrichmentTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
+	return Promise.race([
+		promise,
+		new Promise<T>((resolve) => setTimeout(() => resolve(fallback), DEEZER_ENRICHMENT_TIMEOUT_MS))
+	]);
+}
+
 /** Deezer's own type vocabulary, mapped onto the MusicBrainz one the cards read. */
 export function deezerPrimaryType(album: DeezerAlbum): string {
 	const type = album.record_type;
@@ -260,29 +282,58 @@ async function findStoredArtistId(mbid: string | null, name: string): Promise<st
 	}
 }
 
-export function mapDeezerAlbum(
-	album: DeezerAlbum,
-	libraryAlbumId: string | null,
-	libraryAlbumHasFile: boolean | null = null,
-	similarArtists: MusicSimilarArtist[] = []
-): MusicAlbumPageData {
+type MusicAlbumTrack = NonNullable<MusicAlbumPageData['release']>['tracks'][number];
+
+/** A Deezer album's tracklist, mapped onto the shared page shape. */
+function deezerTracks(album: DeezerAlbum): MusicAlbumTrack[] {
 	const tracks = album.tracks?.data ?? [];
-	const artistName = album.artist?.name ?? '';
+	return tracks.map((track, index) => ({
+		title: track.title,
+		artistCredit: track.artist?.name ?? null,
+		discNumber: track.disk_number ?? 1,
+		trackNumber: track.track_position ?? index + 1,
+		duration: track.duration ?? null,
+		previewUrl: track.preview ?? null,
+		explicit: track.explicit_lyrics ?? null
+	}));
+}
+
+/**
+ * Deezer's own credited role per contributor - real, not the track-credit
+ * guess the MusicBrainz path falls back to when it has no Deezer match. First
+ * role seen wins; a contributor rarely appears twice with two different ones.
+ */
+function deezerContributors(
+	album: DeezerAlbum,
+	artistName: string
+): { featured: string[]; featuredRoles: Record<string, string> } {
 	const contributors = (album.contributors ?? [])
 		.map((contributor) => ({
 			name: contributor.name?.trim() ?? '',
 			role: contributor.role ?? null
 		}))
 		.filter((contributor) => contributor.name !== '' && contributor.name !== artistName);
-	// Deezer's own credited role per contributor - real, not the track-credit
-	// guess the MusicBrainz path falls back to. First role seen wins; a
-	// contributor rarely appears twice with two different ones.
 	const featuredRoles: Record<string, string> = {};
 	for (const contributor of contributors) {
 		if (contributor.role && !featuredRoles[contributor.name]) {
 			featuredRoles[contributor.name] = contributor.role;
 		}
 	}
+	return {
+		featured: [...new Set(contributors.map((contributor) => contributor.name))],
+		featuredRoles
+	};
+}
+
+export function mapDeezerAlbum(
+	album: DeezerAlbum,
+	libraryAlbumId: string | null,
+	libraryAlbumHasFile: boolean | null = null,
+	similarArtists: MusicSimilarArtist[] = []
+): MusicAlbumPageData {
+	const tracks = deezerTracks(album);
+	const artistName = album.artist?.name ?? '';
+	const { featured, featuredRoles } = deezerContributors(album, artistName);
 	return {
 		provider: 'deezer',
 		group: {
@@ -306,19 +357,11 @@ export function mapDeezerAlbum(
 			mediaCount: 1,
 			trackCount: album.nb_tracks ?? tracks.length,
 			duration: album.duration ?? tracks.reduce((sum, track) => sum + (track.duration ?? 0), 0),
-			tracks: tracks.map((track, index) => ({
-				title: track.title,
-				artistCredit: track.artist?.name ?? null,
-				discNumber: track.disk_number ?? 1,
-				trackNumber: track.track_position ?? index + 1,
-				duration: track.duration ?? null,
-				previewUrl: track.preview ?? null,
-				explicit: track.explicit_lyrics ?? null
-			}))
+			tracks
 		},
 		libraryAlbumId,
 		libraryAlbumHasFile,
-		featured: [...new Set(contributors.map((contributor) => contributor.name))],
+		featured,
 		featuredRoles,
 		fans: album.fans ?? null,
 		artworkUrl: pickImage(album.cover_big, album.cover_xl, album.cover_medium),
@@ -391,7 +434,7 @@ export async function findDeezerAlbumId(
  * artist to search for but no matching edition on Deezer at all (a demo, a
  * bootleg, anything MusicBrainz lists that Deezer never carried).
  */
-async function findDeezerArtistId(artistName: string): Promise<number | null> {
+export async function findDeezerArtistId(artistName: string): Promise<number | null> {
 	return cachedByKey(`artist-match:${normalizeForMatch(artistName)}`, async () => {
 		try {
 			const wanted = normalizeForMatch(artistName);
@@ -423,6 +466,50 @@ export async function fetchDeezerSimilarArtists(artistName: string): Promise<Mus
 			}));
 		} catch {
 			return [];
+		}
+	});
+}
+
+export interface MusicArtistSupplement {
+	deezerId: number | null;
+	fans: number | null;
+	imageUrl: string | null;
+	similarArtists: MusicSimilarArtist[];
+}
+
+/**
+ * Everything the artist hero pulls from Deezer in one place: the id (for the
+ * external link and the artist image route to reuse without searching
+ * twice), the fan count, the artist's own picture, and related artists. One
+ * cached entry per artist name instead of {@link fetchDeezerSimilarArtists}'s
+ * separate cache plus a second search just for fans/picture.
+ */
+export async function fetchDeezerArtistSupplement(
+	artistName: string
+): Promise<MusicArtistSupplement> {
+	return cachedByKey(`artist-supplement:${normalizeForMatch(artistName)}`, async () => {
+		const deezerId = await findDeezerArtistId(artistName);
+		if (!deezerId) return { deezerId: null, fans: null, imageUrl: null, similarArtists: [] };
+		try {
+			// A wider pool than the five actually shown - the hero picks a fresh
+			// random five out of this list on every page load (see the artist
+			// page load) rather than always surfacing the same five names.
+			const [profile, related] = await Promise.all([
+				deezer.artist(deezerId),
+				deezer.artistRelated(deezerId, 20)
+			]);
+			return {
+				deezerId,
+				fans: profile?.nb_fan ?? null,
+				imageUrl: pickImage(profile?.picture_xl, profile?.picture_big, profile?.picture_medium),
+				similarArtists: related.map((rel) => ({
+					deezerId: rel.id,
+					name: rel.name,
+					imageUrl: pickImage(rel.picture_big, rel.picture_xl, rel.picture_medium)
+				}))
+			};
+		} catch {
+			return { deezerId, fans: null, imageUrl: null, similarArtists: [] };
 		}
 	});
 }
@@ -460,71 +547,138 @@ export async function fetchDeezerAlbumSupplement(
 	});
 }
 
+/**
+ * Deezer's own edition of a MusicBrainz album, when a confident match exists -
+ * resolved the moment the title/artist are known, which is well before
+ * MusicBrainz's shared rate gate would let a second request through. See
+ * {@link loadAlbumFromMusicBrainz} for why that matters.
+ */
+async function fetchDeezerAlbumMatch(
+	artistName: string,
+	title: string
+): Promise<DeezerAlbum | null> {
+	const deezerAlbumId = await findDeezerAlbumId(artistName, title);
+	return deezerAlbumId ? deezer.album(deezerAlbumId) : null;
+}
+
 async function loadAlbumFromMusicBrainz(mbid: string): Promise<MusicAlbumPageData> {
 	return cachedByKey(`album:${mbid}`, async () => {
-		// Group and editions arrive together, so the page costs two gated lookups
-		// instead of three: the primary edition, then its tracklist.
 		let group: Awaited<ReturnType<typeof musicBrainz.getReleaseGroupWithReleases>>['group'];
-		let release: MusicRelease | null = null;
+		let releases: Awaited<ReturnType<typeof musicBrainz.getReleaseGroupWithReleases>>['releases'];
 		try {
-			const found = await musicBrainz.getReleaseGroupWithReleases(mbid);
-			group = found.group;
-			const primary = pickPrimaryRelease(found.releases);
-			if (primary) release = await musicBrainz.getRelease(primary.mbid);
+			({ group, releases } = await musicBrainz.getReleaseGroupWithReleases(mbid));
 		} catch {
 			throw error(404, 'Album not found on MusicBrainz');
 		}
 
-		const stored = await db.query.albums.findFirst({ where: eq(albums.mbid, mbid) });
+		const [deezerAlbum, stored] = await Promise.all([
+			withEnrichmentTimeout(fetchDeezerAlbumMatch(group.artist.name, group.title), null),
+			db.query.albums.findFirst({ where: eq(albums.mbid, mbid) })
+		]);
+
+		const primary = pickPrimaryRelease(releases);
+
+		let release: MusicAlbumPageData['release'] = null;
+		let featured: string[] = [];
+		let featuredRoles: Record<string, string> = {};
+		let fans: number | null = null;
+		let artworkUrl: string | null = null;
+		let similarArtists: MusicSimilarArtist[] = [];
+
+		if (deezerAlbum) {
+			// A match exists: build the release from Deezer's tracks, fan count
+			// and true contributor roles - all from one ungated request - instead
+			// of paying for a second MusicBrainz round trip through the same rate
+			// gate the first request just cleared. Country/status have no Deezer
+			// equivalent, so those two still come from the edition list the first
+			// request already returned, at no extra cost.
+			const tracks = deezerTracks(deezerAlbum);
+			({ featured, featuredRoles } = deezerContributors(deezerAlbum, group.artist.name));
+			fans = deezerAlbum.fans ?? null;
+			artworkUrl = pickImage(deezerAlbum.cover_big, deezerAlbum.cover_xl, deezerAlbum.cover_medium);
+			release = {
+				labelName: deezerAlbum.label || null,
+				catalogNumber: null,
+				barcode: deezerAlbum.upc || null,
+				country: primary?.country ?? null,
+				status: primary?.status ?? null,
+				year: yearOf(deezerAlbum.release_date) ?? primary?.year ?? null,
+				mediaCount: 1,
+				trackCount: deezerAlbum.nb_tracks ?? tracks.length,
+				duration:
+					deezerAlbum.duration ?? tracks.reduce((sum, track) => sum + (track.duration ?? 0), 0),
+				tracks
+			};
+			similarArtists = deezerAlbum.artist?.id
+				? (await withEnrichmentTimeout(deezer.artistRelated(deezerAlbum.artist.id, 5), [])).map(
+						(rel) => ({
+							deezerId: rel.id,
+							name: rel.name,
+							imageUrl: pickImage(rel.picture_big, rel.picture_xl, rel.picture_medium)
+						})
+					)
+				: [];
+		} else if (primary) {
+			// No Deezer match: fall back to MusicBrainz's own tracklist, the one
+			// request this page cannot avoid paying the rate gate for.
+			let mbRelease: MusicRelease;
+			try {
+				mbRelease = await musicBrainz.getRelease(primary.mbid);
+			} catch {
+				throw error(404, 'Album not found on MusicBrainz');
+			}
+			release = {
+				labelName: mbRelease.labelName ?? null,
+				catalogNumber: mbRelease.catalogNumber ?? null,
+				barcode: mbRelease.barcode ?? null,
+				country: mbRelease.country ?? null,
+				status: mbRelease.status ?? null,
+				year: mbRelease.year ?? null,
+				mediaCount: mbRelease.mediaCount,
+				trackCount: mbRelease.trackCount,
+				duration: mbRelease.duration,
+				tracks: mbRelease.tracks.map((track) => ({
+					title: track.title,
+					artistCredit: track.artistCredit ?? null,
+					discNumber: track.discNumber,
+					trackNumber: track.trackNumber,
+					duration: track.duration ?? null,
+					// MusicBrainz has no preview clip or explicit-lyrics flag.
+					previewUrl: null,
+					explicit: null
+				}))
+			};
+			featured = deriveFeaturedArtists(
+				mbRelease.tracks.map((track) => track.artistCredit ?? null),
+				group.artist.name
+			);
+		}
 
 		return {
 			provider: 'musicbrainz',
 			group: {
 				mbid: group.mbid,
-				deezerId: null,
+				deezerId: deezerAlbum?.id ?? null,
 				title: group.title,
 				primaryType: group.primaryType ?? null,
 				secondaryTypes: group.secondaryTypes ?? [],
 				firstReleaseDate: group.firstReleaseDate ?? null,
 				year: group.year ?? null,
-				artist: { mbid: group.artist.mbid, deezerId: null, name: group.artist.name },
+				artist: {
+					mbid: group.artist.mbid,
+					deezerId: deezerAlbum?.artist?.id ?? null,
+					name: group.artist.name
+				},
 				genres: group.genres ?? []
 			},
-			release: release
-				? {
-						labelName: release.labelName ?? null,
-						catalogNumber: release.catalogNumber ?? null,
-						barcode: release.barcode ?? null,
-						country: release.country ?? null,
-						status: release.status ?? null,
-						year: release.year ?? null,
-						mediaCount: release.mediaCount,
-						trackCount: release.trackCount,
-						duration: release.duration,
-						tracks: release.tracks.map((track) => ({
-							title: track.title,
-							artistCredit: track.artistCredit ?? null,
-							discNumber: track.discNumber,
-							trackNumber: track.trackNumber,
-							duration: track.duration ?? null,
-							// MusicBrainz has no preview clip or explicit-lyrics flag.
-							previewUrl: null,
-							explicit: null
-						}))
-					}
-				: null,
+			release,
 			libraryAlbumId: stored?.id ?? null,
 			libraryAlbumHasFile: stored?.hasFile ?? null,
-			featured: deriveFeaturedArtists(
-				(release?.tracks ?? []).map((track) => track.artistCredit ?? null),
-				group.artist.name
-			),
-			// MusicBrainz has no contributor-role or fan-count data.
-			featuredRoles: {},
-			fans: null,
-			artworkUrl: null,
-			// No MusicBrainz equivalent of Deezer's related-artist relation.
-			similarArtists: []
+			featured,
+			featuredRoles,
+			fans,
+			artworkUrl,
+			similarArtists
 		} satisfies MusicAlbumPageData;
 	});
 }
@@ -612,20 +766,45 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 			throw error(404, 'Artist not found on MusicBrainz');
 		}
 
-		// One page of 100 release groups covers any realistic discography the page
-		// needs; deeper browsing belongs to the add-artist flow, not this page.
-		let releaseGroups: Awaited<
-			ReturnType<typeof musicBrainz.getArtistReleaseGroups>
-		>['releaseGroups'] = [];
-		try {
-			({ releaseGroups } = await musicBrainz.getArtistReleaseGroups(
-				mbid,
-				{ mbid, name: artist.name },
-				{ limit: 100 }
-			));
-		} catch {
-			// The page still shows the artist header.
-		}
+		// The release-group browse (gated) and the Deezer side-lookup (not
+		// gated) run together - fans/similar artists/cover art MusicBrainz has
+		// no equivalent for, filled in from a provider that costs nothing extra
+		// to ask since it was never waiting on the gate in the first place. Both
+		// sides of that side-lookup are capped (see withEnrichmentTimeout) so a
+		// slow or unresponsive Deezer degrades this page gracefully instead of
+		// adding its own several-second wait on top of MusicBrainz's.
+		const [releaseGroupsResult, supplement] = await Promise.all([
+			// One page of 100 release groups covers any realistic discography the
+			// page needs; deeper browsing belongs to the add-artist flow, not this
+			// page.
+			musicBrainz
+				.getArtistReleaseGroups(mbid, { mbid, name: artist.name }, { limit: 100 })
+				.catch(() => ({
+					releaseGroups: [] as Awaited<
+						ReturnType<typeof musicBrainz.getArtistReleaseGroups>
+					>['releaseGroups']
+				})),
+			withEnrichmentTimeout(fetchDeezerArtistSupplement(artist.name), {
+				deezerId: null,
+				fans: null,
+				imageUrl: null,
+				similarArtists: []
+			})
+		]);
+		const { releaseGroups } = releaseGroupsResult;
+
+		// A title match against the artist's own Deezer discography, so the grid
+		// paints with real covers instead of waiting on a Cover Art Archive
+		// lookup per tile - the matching is local (no extra Deezer call per
+		// release group), so a mismatch only risks a wrong cover, not a wrong
+		// click: every tile still links by its own MusicBrainz id.
+		const deezerAlbumsByTitle = supplement.deezerId
+			? new Map(
+					(await withEnrichmentTimeout(deezer.artistAlbums(supplement.deezerId, 100), [])).map(
+						(album) => [coreTitle(album.title ?? ''), album]
+					)
+				)
+			: new Map<string, DeezerAlbum>();
 
 		const storedMbids = musicAlbumService.existingReleaseGroupMbids();
 		const libraryArtistId = await findStoredArtistId(mbid, artist.name);
@@ -634,30 +813,31 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 			provider: 'musicbrainz',
 			artist: {
 				mbid,
-				deezerId: null,
+				deezerId: supplement.deezerId,
 				name: artist.name,
 				disambiguation: artist.disambiguation ?? null,
 				type: artist.type ?? null,
 				country: artist.country ?? null,
 				genres: artist.genres ?? []
 			},
-			releaseGroups: releaseGroups.map((group) => ({
-				mbid: group.mbid,
-				deezerId: null,
-				title: group.title,
-				primaryType: group.primaryType ?? null,
-				secondaryTypes: group.secondaryTypes ?? [],
-				year: group.year ?? null,
-				artworkUrl: null,
-				inLibrary: storedMbids.has(group.mbid)
-			})),
-			artworkUrl: null,
-			// MusicBrainz has no "similar artist" relation, and matching one by
-			// name alone would carry the same mismatch risk already ruled out
-			// for the bio idea - an honest gap, not a bug.
-			similarArtists: [],
-			// MusicBrainz has no fan-count data.
-			fans: null,
+			releaseGroups: releaseGroups.map((group) => {
+				const deezerMatch = deezerAlbumsByTitle.get(coreTitle(group.title));
+				return {
+					mbid: group.mbid,
+					deezerId: deezerMatch?.id ?? null,
+					title: group.title,
+					primaryType: group.primaryType ?? null,
+					secondaryTypes: group.secondaryTypes ?? [],
+					year: group.year ?? null,
+					artworkUrl: deezerMatch
+						? pickImage(deezerMatch.cover_big, deezerMatch.cover_xl, deezerMatch.cover_medium)
+						: null,
+					inLibrary: storedMbids.has(group.mbid)
+				};
+			}),
+			artworkUrl: supplement.imageUrl,
+			similarArtists: supplement.similarArtists,
+			fans: supplement.fans,
 			libraryArtistId
 		} satisfies MusicArtistPageData;
 	});

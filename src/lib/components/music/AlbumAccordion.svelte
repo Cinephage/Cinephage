@@ -24,6 +24,8 @@
 		/** Row actions: the album is the unit that searches and grabs, like a season. */
 		onMonitorToggle?: (album: AlbumWithTracks) => void;
 		onAutoSearch?: (album: AlbumWithTracks) => void;
+		/** Opens the interactive search for the whole album, not just the best match. */
+		onOpenSearch?: (album: AlbumWithTracks) => void;
 		onRemove?: (album: AlbumWithTracks) => void;
 		/** Albums with a request in flight (search, monitor, delete). */
 		busyAlbumIds?: Set<string>;
@@ -47,6 +49,7 @@
 		onToggle,
 		onMonitorToggle,
 		onAutoSearch,
+		onOpenSearch,
 		onRemove,
 		busyAlbumIds = new Set(),
 		onAutoSearchTrack,
@@ -131,6 +134,16 @@
 						{:else}
 							<Zap class="h-4 w-4" />
 						{/if}
+					</button>
+				{/if}
+
+				{#if onOpenSearch}
+					<button
+						class="btn btn-ghost btn-xs"
+						title={m.music_interactiveSearch()}
+						onclick={() => onOpenSearch(album)}
+					>
+						<Search class="h-4 w-4" />
 					</button>
 				{/if}
 
