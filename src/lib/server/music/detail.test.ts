@@ -28,13 +28,20 @@ vi.mock('#lib/server/catalog/deezerApi.js', async (importOriginal) => {
 			artist: vi.fn<(id: number | string) => Promise<DeezerArtist | null>>(),
 			artistAlbums: deezerArtistAlbums,
 			artistRelated: vi.fn().mockResolvedValue([]),
-			genres: vi.fn().mockResolvedValue([])
+			genres: vi.fn().mockResolvedValue([]),
+			search: vi.fn<(kind: string, query: string, limit: number) => Promise<unknown[]>>()
 		}
 	};
 });
 
-const { albumPageHref, artistPageHref, deezerPrimaryType, mapDeezerAlbum, loadArtistPage } =
-	await import('./detail.js');
+const {
+	albumPageHref,
+	artistPageHref,
+	deezerPrimaryType,
+	mapDeezerAlbum,
+	loadArtistPage,
+	fetchDeezerSimilarArtists
+} = await import('./detail.js');
 const { deezer } = await import('#lib/server/catalog/deezerApi.js');
 const { musicAlbumService } = await import('./MusicAlbumService.js');
 
@@ -175,5 +182,23 @@ describe('music detail pages', () => {
 
 		expect(page.releaseGroups).toHaveLength(1);
 		expect(page.releaseGroups[0].inLibrary).toBe(true);
+	});
+
+	it('finds similar artists by name, with no album to anchor the search on', async () => {
+		vi.mocked(deezer.search).mockResolvedValue([
+			{ id: 42, name: 'Taylor Swift' } satisfies Partial<DeezerArtist> as DeezerArtist
+		]);
+		const related = vi.mocked(deezer.artistRelated);
+		related.mockResolvedValueOnce([
+			{ id: 7, name: 'Sabrina Carpenter', picture_big: 'https://x/sc.jpg' }
+		]);
+
+		const similar = await fetchDeezerSimilarArtists('Taylor Swift');
+
+		expect(deezer.search).toHaveBeenCalledWith('artist', 'Taylor Swift', 5);
+		expect(related).toHaveBeenCalledWith(42, 5);
+		expect(similar).toEqual([
+			{ deezerId: 7, name: 'Sabrina Carpenter', imageUrl: 'https://x/sc.jpg' }
+		]);
 	});
 });

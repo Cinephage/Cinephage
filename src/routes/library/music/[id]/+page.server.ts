@@ -3,7 +3,11 @@ import type { PageServerLoad } from './$types.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
-import { fetchDeezerAlbumSupplement, findDeezerAlbumId } from '#lib/server/music/detail.js';
+import {
+	fetchDeezerAlbumSupplement,
+	fetchDeezerSimilarArtists,
+	findDeezerAlbumId
+} from '#lib/server/music/detail.js';
 
 /** One album with its tracklist, and the collaborators its credits name. */
 export const load: PageServerLoad = async ({ params }) => {
@@ -19,12 +23,19 @@ export const load: PageServerLoad = async ({ params }) => {
 		album.deezerAlbumId ?? (await findDeezerAlbumId(album.artistName, album.title));
 	const deezerSupplement = deezerAlbumId ? await fetchDeezerAlbumSupplement(deezerAlbumId) : null;
 
+	// Similar artists only need the artist, not this particular edition - a
+	// demo or bootleg that never made it to Deezer still has an artist Deezer
+	// knows, so a missing album match is no reason to show none.
+	const similarArtists = deezerSupplement?.similarArtists?.length
+		? deezerSupplement.similarArtists
+		: await fetchDeezerSimilarArtists(album.artistName);
+
 	return {
 		album: {
 			...album,
 			deezerAlbumId: deezerAlbumId ? String(deezerAlbumId) : null,
 			fans: deezerSupplement?.fans ?? null,
-			similarArtists: deezerSupplement?.similarArtists ?? [],
+			similarArtists,
 			labelName: deezerSupplement?.labelName ?? album.labelName,
 			firstReleaseDate: deezerSupplement?.firstReleaseDate ?? album.firstReleaseDate,
 			barcode: deezerSupplement?.barcode ?? album.barcode

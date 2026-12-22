@@ -19,7 +19,12 @@ import { db } from '#lib/server/db/index.js';
 import { albums, artists } from '#lib/server/db/schema.js';
 import { musicBrainz, pickPrimaryRelease } from './musicbrainz.js';
 import { musicAlbumService } from './MusicAlbumService.js';
-import { deezer, pickImage, type DeezerAlbum } from '#lib/server/catalog/deezerApi.js';
+import {
+	deezer,
+	pickImage,
+	type DeezerAlbum,
+	type DeezerArtist
+} from '#lib/server/catalog/deezerApi.js';
 import { cachedByKey } from './pageCache.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
 import { coreTitle, normalizeBarcode, normalizeForMatch } from './track-matching.js';
@@ -378,6 +383,48 @@ export async function findDeezerAlbumId(
 			}
 		}
 	);
+}
+
+/**
+ * Deezer's own artist id for a library artist, found by name - the same
+ * fallback {@link findDeezerAlbumId} is to an album, for when there is an
+ * artist to search for but no matching edition on Deezer at all (a demo, a
+ * bootleg, anything MusicBrainz lists that Deezer never carried).
+ */
+async function findDeezerArtistId(artistName: string): Promise<number | null> {
+	return cachedByKey(`artist-match:${normalizeForMatch(artistName)}`, async () => {
+		try {
+			const wanted = normalizeForMatch(artistName);
+			const hits = await deezer.search<DeezerArtist>('artist', artistName, 5);
+			const match = hits.find((hit) => normalizeForMatch(hit.name ?? '') === wanted);
+			return match?.id ?? null;
+		} catch {
+			return null;
+		}
+	});
+}
+
+/**
+ * Deezer's "related artists" for a library artist, found by name rather than
+ * through one of their albums - an album detail page knows the artist
+ * regardless of whether that particular release exists on Deezer, so this
+ * never needs to wait on an album match to have something to show.
+ */
+export async function fetchDeezerSimilarArtists(artistName: string): Promise<MusicSimilarArtist[]> {
+	return cachedByKey(`artist-similar:${normalizeForMatch(artistName)}`, async () => {
+		const artistId = await findDeezerArtistId(artistName);
+		if (!artistId) return [];
+		try {
+			const related = await deezer.artistRelated(artistId, 5);
+			return related.map((rel) => ({
+				deezerId: rel.id,
+				name: rel.name,
+				imageUrl: pickImage(rel.picture_big, rel.picture_xl, rel.picture_medium)
+			}));
+		} catch {
+			return [];
+		}
+	});
 }
 
 /**
