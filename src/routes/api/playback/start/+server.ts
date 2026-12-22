@@ -31,9 +31,10 @@ import {
 import { deviceProfileSchema, getBuiltInProfile } from '#lib/server/playback/device-profile.js';
 import { audioStartsLate } from '#lib/server/playback/audio-start.js';
 import { decidePlayback, isTextSubtitleCodec } from '#lib/server/playback/decision.js';
-import { findKeyframeAtOrBefore, REMUX_SEEK_CUSHION_SEC } from '#lib/server/playback/keyframes.js';
+import { REMUX_SEEK_CUSHION_SEC } from '#lib/server/playback/keyframes.js';
 import { getPlaybackManager } from '#lib/server/playback/manager.js';
 import { PLAYLIST_NAME } from '#lib/server/playback/recipe.js';
+import { remuxStartKeyframe } from '#lib/server/playback/session-playlist.js';
 import { resolveStreamInventory } from '#lib/server/playback/stream-probe.js';
 import { getPlaybackSettings } from '#lib/server/settings/playback.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -185,7 +186,7 @@ export const POST: RequestHandler = async (event) => {
 				// A copy cannot start mid-GOP; report the keyframe the session
 				// really starts at so the client maps its timeline honestly, and
 				// seek slightly past it to avoid ffmpeg's exact-boundary fallback.
-				const keyframe = await findKeyframeAtOrBefore(file.absolutePath, clampedPosition);
+				const keyframe = await remuxStartKeyframe(file.absolutePath, clampedPosition);
 				if (keyframe !== null) {
 					startPositionSec = keyframe;
 					seekPositionSec = keyframe + REMUX_SEEK_CUSHION_SEC;
