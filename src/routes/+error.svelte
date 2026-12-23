@@ -1,10 +1,5 @@
-<script lang="ts" module>
-	import * as m from '#lib/paraglide/messages.js';
-
-	const fallbackMessage = m.error_fallbackMessage();
-</script>
-
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { page } from '$app/state';
 	import { ClipboardCopy } from '@lucide/svelte';
@@ -17,7 +12,9 @@
 	/** The request cannot be answered; nothing broke, so there is nothing to report. */
 	const expected = $derived(status >= 400 && status < 500);
 	const message = $derived(
-		error?.code === 'NOT_FOUND' ? m.error_pageNotFound() : error?.message || fallbackMessage
+		error?.code === 'NOT_FOUND'
+			? m.error_pageNotFound()
+			: error?.message || m.error_fallbackMessage()
 	);
 	const supportId = $derived(error?.supportId ?? null);
 	const errorId = $derived(supportId ?? m.error_supportIdUnavailable());
@@ -42,7 +39,7 @@
 			<div class="alert w-fit rounded-full px-4 py-2 alert-error">
 				<span class="h-2 w-2 rounded-full bg-error"></span>
 				<span class="text-sm font-medium tracking-[0.18em] uppercase">
-					{fallbackMessage}
+					{m.error_fallbackMessage()}
 				</span>
 			</div>
 		{/if}
