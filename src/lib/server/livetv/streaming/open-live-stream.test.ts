@@ -224,8 +224,45 @@ describe('openLiveStream', () => {
 		try {
 			const pending = opened();
 			await vi.waitFor(() => expect(requests).toEqual(['/main']), { interval: 1 });
-			await vi.advanceTimersByTimeAsync(15_000);
+			await vi.advanceTimersByTimeAsync(6_000);
 			await expect(pending).resolves.toBe('backup');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('gives a slow source the time it needs when its backup is dead', async () => {
+		addChannel('backup', 'TF1', 'acc-2');
+		addBackup('backup', 1);
+		answers.set('/main', 'silent');
+		answers.set('/backup', 404);
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const pending = opened();
+			await vi.waitFor(() => expect(requests).toEqual(['/main']), { interval: 1 });
+			await vi.advanceTimersByTimeAsync(6_000);
+			await vi.waitFor(() => expect(requests).toEqual(['/main', '/backup', '/main']), {
+				interval: 1
+			});
+			await vi.advanceTimersByTimeAsync(14_000);
+			expect(requests).toHaveLength(3);
+			const failure = expect(pending).rejects.toThrow('No answer within 6 seconds');
+			await vi.advanceTimersByTimeAsync(1_000);
+			await failure;
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('waits longer for the only source', async () => {
+		answers.set('/main', 'silent');
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const pending = opened();
+			const failure = expect(pending).rejects.toThrow('No answer within 15 seconds');
+			await vi.waitFor(() => expect(requests).toEqual(['/main']), { interval: 1 });
+			await vi.advanceTimersByTimeAsync(15_000);
+			await failure;
 		} finally {
 			vi.useRealTimers();
 		}

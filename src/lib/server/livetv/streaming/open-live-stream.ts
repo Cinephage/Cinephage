@@ -8,6 +8,7 @@
 
 import { createChildLogger } from '#lib/logging/index.js';
 import { ExternalServiceError } from '#lib/errors/index.js';
+import { channelLineupService } from '../lineup/ChannelLineupService.js';
 import { getStreamUrlCache } from './StreamUrlCache.js';
 import { getLiveTvStreamService } from './LiveTvStreamService.js';
 import type { FetchFromUrlResult, StreamUrlResolution } from './LiveTvStreamService.js';
@@ -16,6 +17,8 @@ const logger = createChildLogger({ logDomain: 'livetv' as const });
 
 /** A source that sends nothing for this long is given up for the next one. */
 const ANSWER_TIMEOUT_MS = 15_000;
+/** The same while a backup waits: the viewer sees nothing in the meantime. */
+const ANSWER_TIMEOUT_WITH_BACKUP_MS = 6_000;
 
 export interface OpenedLiveStream extends FetchFromUrlResult {
 	resolved: StreamUrlResolution;
@@ -35,6 +38,12 @@ export async function openLiveStream(
 	const streamService = getLiveTvStreamService();
 	const failedChannels = new Set<string>(stuckChannelId ? [stuckChannelId] : []);
 	const retriedChannels = new Set<string>();
+	/** Given up early for a backup: they may only be slow. */
+	const silentChannels = new Set<string>();
+	let answerTimeoutMs =
+		(await channelLineupService.getBackupCount(lineupItemId)) > 0
+			? ANSWER_TIMEOUT_WITH_BACKUP_MS
+			: ANSWER_TIMEOUT_MS;
 	let firstError: unknown;
 
 	while (true) {
@@ -47,6 +56,12 @@ export async function openLiveStream(
 				stuckChannelId = undefined;
 				continue;
 			}
+			if (silentChannels.size > 0) {
+				for (const channelId of silentChannels) failedChannels.delete(channelId);
+				silentChannels.clear();
+				answerTimeoutMs = ANSWER_TIMEOUT_MS;
+				continue;
+			}
 			// No source is left. What the first one answered says more.
 			throw firstError ?? error;
 		}
@@ -56,7 +71,7 @@ export async function openLiveStream(
 		urlCache.invalidate(lineupItemId);
 
 		try {
-			const opened = await fetchInTime(resolved, signal);
+			const opened = await fetchInTime(resolved, answerTimeoutMs, signal);
 			streamService.keepSource(lineupItemId, resolved.channelId);
 			return { ...opened, resolved };
 		} catch (error) {
@@ -68,6 +83,9 @@ export async function openLiveStream(
 			const retry = isWorthRetrying(error, resolved) && !retriedChannels.has(resolved.channelId);
 			if (retry) retriedChannels.add(resolved.channelId);
 			else failedChannels.add(resolved.channelId);
+			if (error instanceof NoAnswerError && answerTimeoutMs < ANSWER_TIMEOUT_MS) {
+				silentChannels.add(resolved.channelId);
+			}
 
 			logger.warn(
 				{
@@ -103,16 +121,20 @@ function isWorthRetrying(error: unknown, resolved: StreamUrlResolution): boolean
 	return resolved.providerType === 'stalker' || ![404, 410].includes(error.statusCode);
 }
 
+class NoAnswerError extends Error {
+	constructor(timeoutMs: number) {
+		super(`No answer within ${timeoutMs / 1000} seconds`);
+	}
+}
+
 /** Fetch the stream, with a limit on the wait for the answer but none on its length. */
 async function fetchInTime(
 	resolved: StreamUrlResolution,
+	timeoutMs: number,
 	signal?: AbortSignal
 ): Promise<FetchFromUrlResult> {
 	const wait = new AbortController();
-	const timer = setTimeout(
-		() => wait.abort(new Error(`No answer within ${ANSWER_TIMEOUT_MS / 1000} seconds`)),
-		ANSWER_TIMEOUT_MS
-	);
+	const timer = setTimeout(() => wait.abort(new NoAnswerError(timeoutMs)), timeoutMs);
 
 	try {
 		return await getLiveTvStreamService().fetchFromUrl(
