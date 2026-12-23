@@ -390,11 +390,14 @@ describe('MonitoringSearchService - searchEpisodeUpgrades', () => {
 			expect(searchEnhancedMock).toHaveBeenCalledTimes(1);
 		});
 
-		it('goes on to the next release when too few episodes gain from it', async () => {
+		it.each([
+			['too few episodes gain from it', 'not_upgrade'],
+			['another of its episodes is being downloaded', 'media_occupied']
+		])('goes on to the next release when %s', async (_name, rejectionType) => {
 			findManyEpisodesMock.mockResolvedValueOnce([episodeS01E01]);
 			const grab = vi
 				.spyOn(asTestable(service), 'grabRelease')
-				.mockResolvedValueOnce({ success: false, rejectionType: 'not_upgrade' })
+				.mockResolvedValueOnce({ success: false, rejectionType })
 				.mockResolvedValue({ success: true, releaseName: single.title });
 
 			const { items } = await run();

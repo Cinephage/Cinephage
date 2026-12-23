@@ -2905,9 +2905,14 @@ export class MonitoringSearchService {
 						isUpgrade: true
 					});
 
-					// A pack that is worth it for this episode only: a release further down
-					// may be the episode by itself.
-					if (episodeIds.length > 1 && grabResult.rejectionType === 'not_upgrade') {
+					// What is wrong with a pack may concern its other episodes, one of
+					// them being downloaded for instance: a release further down may be
+					// the episode by itself.
+					if (
+						episodeIds.length > 1 &&
+						grabResult.rejectionType &&
+						grabResult.rejectionType !== 'pending_delay'
+					) {
 						lastRejectionReason = grabResult.error;
 						continue;
 					}
