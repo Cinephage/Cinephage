@@ -58,7 +58,7 @@ describe('POST /api/livetv/player/play', () => {
 		// No host: a TV may not know the name set for exports.
 		expect(data.url).toMatch(/^\/api\//);
 		const url = new URL(data.url, 'http://tv.test');
-		expect(url.pathname).toBe('/api/livetv/stream/item-1');
+		expect(url.pathname).toBe('/api/livetv/stream/item-1/index.m3u8');
 		expect(url.searchParams.get('format')).toBe('hls');
 
 		const token = url.searchParams.get('token');

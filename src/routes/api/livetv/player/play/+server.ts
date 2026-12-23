@@ -50,7 +50,7 @@ export const POST: RequestHandler = async (event) => {
 		// Without a host: the player reaches this server where it asked, which need not
 		// be the address set for exports.
 		const query = new URLSearchParams({ format: 'hls', token });
-		const url = withBase(`/api/livetv/stream/${encodeURIComponent(channelId)}?${query}`);
+		const url = withBase(`/api/livetv/stream/${encodeURIComponent(channelId)}/index.m3u8?${query}`);
 
 		return Response.json({
 			sessionId: session.id,

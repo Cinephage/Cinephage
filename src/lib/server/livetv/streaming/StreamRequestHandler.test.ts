@@ -449,6 +449,16 @@ describe('Live TV stream request handler', () => {
 		// Relative: the player goes on where it got the playlist.
 		expect(variantUrl).toMatch(/^lineup-1\/segment\.m3u8\?url=/);
 		expect(variantUrl).toContain('&token=signed-token');
+
+		fetchFromUrlMock.mockResolvedValue({
+			response: new Response(playlist),
+			finalUrl: 'https://provider.test/live/master.m3u8'
+		});
+		const inFolder = new URL(
+			'http://cinephage.test/api/livetv/stream/lineup-1/index.m3u8?format=hls'
+		);
+		const again = await handleStreamGet('lineup-1', new Request(inFolder), inFolder);
+		expect(await again.text()).toMatch(/^segment\.m3u8\?url=/m);
 	});
 });
 
