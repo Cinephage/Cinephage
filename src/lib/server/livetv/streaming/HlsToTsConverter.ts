@@ -54,6 +54,7 @@ import { unwrapCamoSegment, CamoUnwrapError } from './camo-unwrap.js';
 import { mergePlaylistUnwrapHeaders } from './playlist-unwrap.js';
 import { resolveHlsUrl } from '#lib/server/streaming/utils/hls-rewrite.js';
 import { resolveAndValidateUrl } from '#lib/server/http/ssrf-protection.js';
+import { streamHost } from './stream-host.js';
 
 const logger = createChildLogger({ module: 'HlsToTsConverter' });
 
@@ -483,7 +484,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 				// 4. Check if this is a master playlist and fetch the best variant
 				let playlistUrl = finalUrl;
 				if (isMasterPlaylist(playlistText)) {
-					logger.info(
+					logger.debug(
 						{
 							lineupItemId
 						},
@@ -524,7 +525,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					logger.debug(
 						{
 							lineupItemId,
-							variantUrl: bestVariantUrl.substring(0, 80)
+							host: streamHost(bestVariantUrl)
 						},
 						'[HlsToTsConverter] Fetched variant playlist'
 					);
@@ -614,7 +615,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 								{
 									lineupItemId,
 									sequence: segment.sequence,
-									url: segment.url.substring(0, 80),
+									host: streamHost(segment.url),
 									byteLength: error.byteLength,
 									prefixHex: error.prefixHex
 								},
@@ -625,7 +626,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							{
 								lineupItemId,
 								sequence: segment.sequence,
-								url: segment.url.substring(0, 80),
+								host: streamHost(segment.url),
 								error: msg
 							},
 							'[HlsToTsConverter] Segment fetch failed, skipping'
