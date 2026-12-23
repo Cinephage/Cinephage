@@ -25,6 +25,7 @@ import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { getFeaturesByIndexerId, NO_INDEXER_FEATURES } from '#lib/server/indexers/features.js';
 import { AUTO_GRAB_MIN_SCORE } from '#lib/server/library/searchOnAdd/search-utils.js';
 import { summarizeRejections } from '#lib/server/downloads/rejection-summary.js';
+import { toGrabRelease } from '#lib/server/downloads/grab-release.js';
 import {
 	countAiredSeasonEpisodes,
 	getAiredSeasonEpisodeIds,
@@ -3613,18 +3614,7 @@ export class MonitoringSearchService {
 		}
 
 		const result = await grabService.grab({
-			release: {
-				title: release.title,
-				infoHash: release.infoHash,
-				magnetUrl: release.magnetUrl,
-				downloadUrl: release.downloadUrl,
-				indexerId: release.indexerId,
-				indexerName: release.indexerName,
-				size: release.size,
-				protocol: release.protocol as 'torrent' | 'usenet' | 'streaming' | undefined,
-				minimumRatio: release.torrent?.minimumRatio,
-				minimumSeedTime: release.torrent?.minimumSeedTime
-			},
+			release: toGrabRelease(release),
 			target,
 			options: {
 				force: false,
