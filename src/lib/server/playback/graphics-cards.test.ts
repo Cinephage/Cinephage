@@ -6,7 +6,7 @@ const probes = vi.hoisted(() => ({
 	probeVaapi: vi.fn(),
 	renderNodes: vi.fn(async (): Promise<string[]> => [])
 }));
-const execFile = vi.hoisted(() => vi.fn());
+const execFile = vi.hoisted(() => vi.fn<() => [Error | null, { stdout: string }?]>());
 
 vi.mock('./hardware-accel.js', () => probes);
 vi.mock('node:child_process', async (importOriginal) => ({
