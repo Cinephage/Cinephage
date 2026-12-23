@@ -136,6 +136,7 @@ describe('MediaSearchModal', () => {
 					indexerId: 'indexer-1',
 					indexerName: 'Test Indexer',
 					protocol: 'torrent',
+					torrent: { minimumRatio: 1.1, minimumSeedTime: 4320 },
 					episodeMatch: { season: 1, episodes: [2] }
 				}
 			],
@@ -163,7 +164,10 @@ describe('MediaSearchModal', () => {
 				seriesId: SERIES_ID,
 				mediaType: 'tv',
 				seasonNumber: 1,
-				episodeIds: ['ep-1-2']
+				episodeIds: ['ep-1-2'],
+				// The tracker's own seeding requirement goes with the grab.
+				minimumRatio: 1.1,
+				minimumSeedTime: 4320
 			})
 		);
 	});
