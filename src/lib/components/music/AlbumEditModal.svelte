@@ -3,6 +3,9 @@
 	import { ModalWrapper, ModalFooter } from '#lib/components/ui/modal/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { AlbumEditData } from './music-card.js';
+	import MusicLocationFields from './MusicLocationFields.svelte';
+	import type { MusicLocation } from '#lib/types/music-location.js';
+	import type { RootFolderWithSpace as RootFolder } from '#lib/types/downloadClient.js';
 
 	interface Props {
 		open: boolean;
@@ -15,8 +18,9 @@
 			barcode: string | null;
 			country: string | null;
 			qualityProfileId: string | null;
-			path?: string | null;
 		};
+		location: MusicLocation;
+		rootFolders: RootFolder[];
 		qualityProfiles: Array<{ id: string; name: string }>;
 		/** What "inherit" resolves to - artist, then library, then the install default. */
 		inheritedProfile: { id: string; name: string };
@@ -25,7 +29,19 @@
 		onSave: (data: AlbumEditData) => void;
 	}
 
-	let { open, album, qualityProfiles, inheritedProfile, saving, onClose, onSave }: Props = $props();
+	let {
+		open,
+		album,
+		location,
+		rootFolders,
+		qualityProfiles,
+		inheritedProfile,
+		saving,
+		onClose,
+		onSave
+	}: Props = $props();
+
+	let locationFields = $state<ReturnType<typeof MusicLocationFields>>();
 
 	let title = $state('');
 	let year = $state('');
@@ -66,7 +82,8 @@
 			catalogNumber: catalogNumber.trim() || null,
 			barcode: barcode.trim() || null,
 			country: country.trim() || null,
-			qualityProfileId: qualityProfileId || null
+			qualityProfileId: qualityProfileId || null,
+			...locationFields?.getChanges()
 		});
 	}
 </script>
@@ -216,21 +233,21 @@
 			</div>
 		</section>
 
-		{#if album.path}
-			<section>
-				<h4
-					class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-				>
-					{m.common_files()}
-				</h4>
-				<div class="form-control w-full">
-					<span class="label-text text-xs text-base-content/80">{m.common_path()}</span>
-					<p class="mt-1 truncate font-mono text-xs text-base-content/60" title={album.path}>
-						{album.path}
-					</p>
-				</div>
-			</section>
-		{/if}
+		<section>
+			<h4
+				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
+			>
+				{m.common_files()}
+			</h4>
+			<MusicLocationFields
+				bind:this={locationFields}
+				{open}
+				idPrefix="album"
+				{location}
+				{rootFolders}
+				disabled={saving}
+			/>
+		</section>
 	</div>
 
 	<ModalFooter

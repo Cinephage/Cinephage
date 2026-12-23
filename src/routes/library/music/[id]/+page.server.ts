@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
+import { describeMusicLocation, listMusicRootFolders } from '#lib/server/music/music-relocate.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
 import { shuffle } from '#lib/utils/array.js';
 import {
@@ -45,6 +46,8 @@ export const load: PageServerLoad = async ({ params }) => {
 			firstReleaseDate: deezerSupplement?.firstReleaseDate ?? album.firstReleaseDate,
 			barcode: deezerSupplement?.barcode ?? album.barcode
 		},
+		location: describeMusicLocation('album', album.id),
+		rootFolders: listMusicRootFolders(),
 		qualityProfiles: musicProfileService.list().map((profile) => ({
 			id: profile.id,
 			name: profile.name,

@@ -4,6 +4,7 @@ import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicArtistService } from '#lib/server/music/MusicArtistService.js';
 import { musicTrackService } from '#lib/server/music/MusicTrackService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
+import { describeMusicLocation, listMusicRootFolders } from '#lib/server/music/music-relocate.js';
 import { fetchDeezerArtistSupplement } from '#lib/server/music/detail.js';
 import { shuffle } from '#lib/utils/array.js';
 
@@ -69,6 +70,8 @@ export const load: PageServerLoad = async ({ params }) => {
 		 *  via Deezer" option only shows up when there is somewhere for it to go. */
 		deezerArtistId: supplement.deezerId,
 		similarArtists,
+		location: describeMusicLocation('artist', artist.id),
+		rootFolders: listMusicRootFolders(),
 		qualityProfiles: musicProfileService.list().map((profile) => ({
 			id: profile.id,
 			name: profile.name

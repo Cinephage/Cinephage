@@ -6,6 +6,8 @@ import { isAppError } from '#lib/errors/index.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicFileService } from '#lib/server/music/MusicFileService.js';
 import { invalidatePageCache } from '#lib/server/music/pageCache.js';
+import { updateMusicLocation } from '#lib/server/music/music-relocate.js';
+import { mediaMoveService } from '#lib/server/library/MediaMoveService.js';
 
 const patchAlbumSchema = z
 	.object({
@@ -17,7 +19,10 @@ const patchAlbumSchema = z
 		labelName: z.string().trim().max(200).nullable().optional(),
 		catalogNumber: z.string().trim().max(100).nullable().optional(),
 		barcode: z.string().trim().max(64).nullable().optional(),
-		country: z.string().trim().max(100).nullable().optional()
+		country: z.string().trim().max(100).nullable().optional(),
+		rootFolderId: z.string().trim().min(1).optional(),
+		moveFilesOnRootChange: z.boolean().optional(),
+		folderPath: z.string().trim().min(1).max(1000).optional()
 	})
 	.refine((value) => Object.keys(value).length > 0, {
 		message: 'Nothing to update'
@@ -55,11 +60,25 @@ export const PATCH: RequestHandler = async (event) => {
 		);
 	}
 
-	try {
-		const updated = musicAlbumService.patchAlbum(event.params.id, input);
-		if (!updated) return Response.json({ error: 'Album not found' }, { status: 404 });
+	const { rootFolderId, moveFilesOnRootChange, folderPath, ...fields } = input;
 
-		return Response.json({ success: true, album: musicAlbumService.getAlbum(event.params.id) });
+	try {
+		// First, so a refused folder change leaves the rest of the edit unapplied too.
+		const move = await updateMusicLocation('album', event.params.id, {
+			rootFolderId,
+			moveFilesOnRootChange,
+			folderPath
+		});
+		if (Object.keys(fields).length > 0 && !musicAlbumService.patchAlbum(event.params.id, fields)) {
+			return Response.json({ error: 'Album not found' }, { status: 404 });
+		}
+		if (move) await mediaMoveService.enqueueMove(move);
+
+		return Response.json({
+			success: true,
+			moveQueued: Boolean(move),
+			album: musicAlbumService.getAlbum(event.params.id)
+		});
 	} catch (error) {
 		if (isAppError(error)) {
 			return Response.json(

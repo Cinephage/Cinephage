@@ -168,7 +168,7 @@
 						<Loader2 class="h-4 w-4 animate-spin" />
 					{:else if tracks.length > 0}
 						<select
-							class="select-bordered select w-full select-sm sm:w-64 cursor-pointer"
+							class="select-bordered select w-full cursor-pointer select-sm sm:w-64"
 							aria-label={getFileName(file.path)}
 							bind:value={picks[file.id]}
 						>
@@ -207,7 +207,7 @@
 				{#each results as match (JSON.stringify(match.musicId))}
 					<li>
 						<button
-							class="flex w-full items-center gap-3 cursor-pointer rounded-lg p-2 text-left hover:bg-base-200"
+							class="flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-left hover:bg-base-200"
 							onclick={() => pick(match)}
 						>
 							<div

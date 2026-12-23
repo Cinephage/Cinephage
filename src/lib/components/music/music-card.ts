@@ -253,4 +253,7 @@ export interface AlbumEditData {
 	country: string | null;
 	/** null clears the album's own choice and inherits the artist/library. */
 	qualityProfileId: string | null;
+	rootFolderId?: string;
+	moveFilesOnRootChange?: boolean;
+	folderPath?: string;
 }

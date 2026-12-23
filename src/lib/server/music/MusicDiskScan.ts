@@ -307,7 +307,7 @@ export function isDuplicateAdoption(
  * tracked file, not a dependence on the walk, so a file the walker skipped
  * for its own reasons is never treated as deleted.
  */
-function reconcileRemovedFiles(rootFolderId: string): { files: number; albums: number } {
+export function reconcileRemovedFiles(rootFolderId: string): { files: number; albums: number } {
 	const rows = db
 		.select({
 			id: trackFiles.id,

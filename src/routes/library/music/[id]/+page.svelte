@@ -114,6 +114,7 @@
 				return;
 			}
 			editOpen = false;
+			if (body.moveQueued) toasts.success(m.music_location_moveQueued());
 			await invalidateAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
@@ -522,6 +523,8 @@
 <AlbumEditModal
 	open={editOpen}
 	{album}
+	location={data.location}
+	rootFolders={data.rootFolders}
 	qualityProfiles={data.qualityProfiles}
 	inheritedProfile={data.inheritedProfile}
 	saving={editSaving}

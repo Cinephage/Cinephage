@@ -19,7 +19,8 @@ import { diskScanService } from './disk-scan.js';
 
 const logger = createChildLogger({ module: 'MediaMoveService' });
 
-type MoveMediaKind = 'movie' | 'series';
+type MoveMediaKind = 'movie' | 'series' | 'album' | 'artist';
+const MOVE_KINDS: MoveMediaKind[] = ['movie', 'series', 'album', 'artist'];
 
 export interface EnqueueMediaMoveInput {
 	mediaType: MoveMediaKind;
@@ -45,8 +46,8 @@ export function parseMoveTaskId(taskId: string): ParsedMoveTaskId | null {
 	if (parts.length !== 3) return null;
 	const mediaType = parts[1];
 	const mediaId = parts[2];
-	if ((mediaType !== 'movie' && mediaType !== 'series') || !mediaId) return null;
-	return { mediaType, mediaId };
+	if (!MOVE_KINDS.includes(mediaType as MoveMediaKind) || !mediaId) return null;
+	return { mediaType: mediaType as MoveMediaKind, mediaId };
 }
 
 class MediaMoveService {
@@ -155,6 +156,20 @@ class MediaMoveService {
 				throw new Error(
 					'A library scan is in progress; the move was not started. Retry after the scan completes.'
 				);
+			}
+
+			if (input.mediaType === 'album' || input.mediaType === 'artist') {
+				// Loaded on demand: it brings the whole music import pipeline with it.
+				const { moveMusicFolders } = await import('#lib/server/music/music-relocate.js');
+				const moved = await moveMusicFolders({ ...input, mediaType: input.mediaType });
+				await taskHistoryService.completeTask(historyId, {
+					kind: 'media_move',
+					...input,
+					mode: moved.mode,
+					sourcePath: moved.sourcePath,
+					destPath: moved.destPath
+				});
+				return;
 			}
 
 			const folders = await db

@@ -24,9 +24,15 @@
 	} from '#lib/components/ui/modal/index.js';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import FactRow from '#lib/components/ui/FactRow.svelte';
+	import MusicLocationFields from '#lib/components/music/MusicLocationFields.svelte';
 	import { getLibraryDetailBackHref } from '#lib/utils/libraryReturnNavigation.js';
 
 	let { data }: { data: PageData } = $props();
+	// Artists store no path; it is their root folder plus the folder their albums share.
+	const artistPath = $derived.by(() => {
+		const root = data.rootFolders.find((folder) => folder.id === data.location.rootFolderId);
+		return root && data.location.folderName ? `${root.path}/${data.location.folderName}` : null;
+	});
 
 	// The exact filtered/tabbed list URL the user left, not a hardcoded
 	// `/library/music` - the same pattern movies/TV detail pages use.
@@ -106,6 +112,7 @@
 	let editName = $state('');
 	let editSortName = $state('');
 	let editQualityProfileId = $state('');
+	let locationFields = $state<ReturnType<typeof MusicLocationFields>>();
 	let savingEdit = $state(false);
 	let deleteOpen = $state(false);
 	let deleting = $state(false);
@@ -127,16 +134,17 @@
 				body: JSON.stringify({
 					name: editName.trim(),
 					sortName: editSortName.trim() || null,
-					qualityProfileId: editQualityProfileId || null
+					qualityProfileId: editQualityProfileId || null,
+					...locationFields?.getChanges()
 				})
 			});
+			const body = await response.json().catch(() => ({}));
 			if (!response.ok) {
-				const body = await response.json().catch(() => ({}));
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
 			editOpen = false;
-			toasts.success(m.music_artistSaved());
+			toasts.success(body.moveQueued ? m.music_location_moveQueued() : m.music_artistSaved());
 			await invalidateAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
@@ -594,6 +602,9 @@
 							mono
 						/>
 					{/if}
+					{#if artistPath}
+						<FactRow label={m.common_path()} variant="block" mono>{artistPath}</FactRow>
+					{/if}
 				</dl>
 			</Panel>
 		</div>
@@ -663,6 +674,18 @@
 					{/each}
 				</select>
 			</div>
+		</section>
+
+		<section class="space-y-3">
+			<SectionHeader title={m.common_files()} />
+			<MusicLocationFields
+				bind:this={locationFields}
+				open={editOpen}
+				idPrefix="artist"
+				location={data.location}
+				rootFolders={data.rootFolders}
+				disabled={savingEdit}
+			/>
 		</section>
 
 		<ModalFooter

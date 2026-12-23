@@ -8,13 +8,18 @@ import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicFileService } from '#lib/server/music/MusicFileService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { invalidatePageCache } from '#lib/server/music/pageCache.js';
+import { updateMusicLocation } from '#lib/server/music/music-relocate.js';
+import { mediaMoveService } from '#lib/server/library/MediaMoveService.js';
 
 const patchArtistSchema = z
 	.object({
 		name: z.string().trim().min(1).max(300).optional(),
 		sortName: z.string().trim().max(300).nullable().optional(),
 		monitored: z.boolean().optional(),
-		qualityProfileId: z.string().trim().min(1).nullable().optional()
+		qualityProfileId: z.string().trim().min(1).nullable().optional(),
+		rootFolderId: z.string().trim().min(1).optional(),
+		moveFilesOnRootChange: z.boolean().optional(),
+		folderPath: z.string().trim().min(1).max(1000).optional()
 	})
 	.refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update' });
 
@@ -57,13 +62,37 @@ export const PATCH: RequestHandler = async (event) => {
 		);
 	}
 
-	const updated = musicArtistService.updateArtist(event.params.id, input);
-	if (!updated) return Response.json({ error: 'Artist not found' }, { status: 404 });
+	const { rootFolderId, moveFilesOnRootChange, folderPath, ...fields } = input;
 
-	return Response.json({
-		success: true,
-		artist: musicArtistService.getArtist(event.params.id)
-	});
+	try {
+		// First, so a refused folder change leaves the rest of the edit unapplied too.
+		const move = await updateMusicLocation('artist', event.params.id, {
+			rootFolderId,
+			moveFilesOnRootChange,
+			folderPath
+		});
+		if (
+			Object.keys(fields).length > 0 &&
+			!musicArtistService.updateArtist(event.params.id, fields)
+		) {
+			return Response.json({ error: 'Artist not found' }, { status: 404 });
+		}
+		if (move) await mediaMoveService.enqueueMove(move);
+
+		return Response.json({
+			success: true,
+			moveQueued: Boolean(move),
+			artist: musicArtistService.getArtist(event.params.id)
+		});
+	} catch (error) {
+		if (isAppError(error)) {
+			return Response.json(
+				{ error: error.message, errorCode: error.code },
+				{ status: error.statusCode }
+			);
+		}
+		throw error;
+	}
 };
 
 /**
