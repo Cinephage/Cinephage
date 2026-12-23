@@ -89,7 +89,8 @@ export const POST: RequestHandler = async (event) => {
 			const importIdentity = payload.tmdbId ?? musicIdKey(payload.musicId);
 			const job = libraryJobService.enqueueJob({
 				type: 'manual_import',
-				dedupeKey: `manual_import:${importPath}:${importIdentity}:${payload.libraryId ?? 'new'}`,
+				// Sibling tracks share an album folder; the file tells them apart.
+				dedupeKey: `manual_import:${payload.selectedFilePath ?? importPath}:${importIdentity}:${payload.libraryId ?? 'new'}`,
 				metadata: { request: payload }
 			});
 			return Response.json(

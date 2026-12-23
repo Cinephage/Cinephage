@@ -3041,7 +3041,7 @@
 	/** Mark a group imported from its finished job row. */
 	function applyBulkJobResult(row: BulkImportJobRow, groupIdMap: Record<string, string>) {
 		if (row.status !== 'completed') return;
-		const groupId = groupIdMap[row.metadata?.groupName ?? ''];
+		const groupId = groupIdMap[row.id];
 		if (!groupId) return;
 		markGroupImported(groupId);
 		void trackUnmatchedGroup(groupId, {
@@ -3275,7 +3275,9 @@
 		persistActiveGroupState();
 
 		const jobs: BulkImportJob[] = [];
-		const groupIdMap: Record<string, string> = {};
+		// Index-aligned with `jobs`; tracks of one album share a group name, so
+		// finished rows are mapped back by job id instead.
+		const jobGroupIds: string[] = [];
 		let directDone = 0;
 		const directErrors: string[] = [];
 
@@ -3296,7 +3298,7 @@
 					request: { ...payload, importMode: bulkImportMode, preferHardlink: bulkPreferHardlink },
 					groupName: group.displayName
 				});
-				groupIdMap[group.displayName] = group.id;
+				jobGroupIds.push(group.id);
 			} catch (error) {
 				toasts.error(
 					`${group.displayName}: ${error instanceof Error ? error.message : 'Invalid payload'}`
@@ -3331,7 +3333,12 @@
 
 		try {
 			const response = await bulkImport(jobs);
-			const data = response.data as { parentJobId: string; totalGroups: number };
+			const data = response.data as {
+				parentJobId: string;
+				totalGroups: number;
+				jobIds: string[];
+			};
+			const groupIdMap = Object.fromEntries(data.jobIds.map((id, i) => [id, jobGroupIds[i]]));
 			pendingDirectDone = directDone;
 			pendingDirectErrors = directErrors;
 
@@ -3604,6 +3611,8 @@
 				getSectionDestinations={getSectionDestinationOptions}
 				getSectionEligibleCount={(section) => getSectionDestinationEligibleGroups(section).length}
 				canApplyDestination={canApplySelectedDestinationToMedia}
+				getRecommendedMediaTypeDestination={(mediaType) =>
+					getRecommendedDestinationLibraryId(getMediaTypeDestinationOptions(mediaType)) ?? ''}
 				{getMediaTypeDestinationOptions}
 				onBulkImport={executeBulkImportFlow}
 				onUpdateSectionDestination={updateSectionDestination}

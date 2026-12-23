@@ -48,6 +48,7 @@
 		getSectionEligibleCount = (_section: DetectionSection) => 0,
 		canApplyDestination = (_section: DetectionSection) => false,
 		getMediaTypeDestinationOptions = (_mediaType: MediaType): DestinationLibrary[] => [],
+		getRecommendedMediaTypeDestination = (_mediaType: MediaType) => '',
 		onBulkImport = () => {},
 		onUpdateSectionDestination = (_sectionId: string, _value: string) => {},
 		onApplyDestination = (_section: DetectionSection) => {},
@@ -82,6 +83,7 @@
 		getSectionEligibleCount: (section: DetectionSection) => number;
 		canApplyDestination: (section: DetectionSection) => boolean;
 		getMediaTypeDestinationOptions?: (mediaType: MediaType) => DestinationLibrary[];
+		getRecommendedMediaTypeDestination?: (mediaType: MediaType) => string;
 		onBulkImport: () => void;
 		onUpdateSectionDestination: (sectionId: string, value: string) => void;
 		onApplyDestination: (section: DetectionSection) => void;
@@ -112,9 +114,9 @@
 	const tvBulkOptions = $derived(getMediaTypeDestinationOptions('tv'));
 	const musicBulkOptions = $derived(getMediaTypeDestinationOptions('music'));
 
-	let movieBulkDestination = $state('');
-	let tvBulkDestination = $state('');
-	let musicBulkDestination = $state('');
+	let movieBulkDestination = $derived(getRecommendedMediaTypeDestination('movie'));
+	let tvBulkDestination = $derived(getRecommendedMediaTypeDestination('tv'));
+	let musicBulkDestination = $derived(getRecommendedMediaTypeDestination('music'));
 	let moviePerItemExpanded = $state(false);
 	let tvPerItemExpanded = $state(false);
 	let musicPerItemExpanded = $state(false);

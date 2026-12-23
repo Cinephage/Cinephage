@@ -91,10 +91,13 @@ export const POST: RequestHandler = async (event) => {
 		for (const job of parsed.data.jobs) {
 			const importPath = job.request.sourcePath ?? job.request.selectedFilePath;
 			const importIdentity = job.request.tmdbId ?? musicIdKey(job.request.musicId);
+			// A picked track shares its album folder with its siblings, so the file
+			// is what tells their jobs apart.
+			const dedupeSource = job.request.selectedFilePath ?? importPath;
 			const enqueued = libraryJobService.enqueueJob({
 				type: 'manual_import',
 				parentJobId,
-				dedupeKey: `manual_import:${importPath}:${importIdentity}:${job.request.libraryId ?? 'new'}`,
+				dedupeKey: `manual_import:${dedupeSource}:${importIdentity}:${job.request.libraryId ?? 'new'}`,
 				metadata: { request: job.request, groupName: job.groupName }
 			});
 			jobIds.push(enqueued.id);
