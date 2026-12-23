@@ -54,7 +54,12 @@ export class RequestNotificationService {
 		});
 
 		// Mirror to external agents: same event, same moment as the feed row.
-		publishRequestEvent(event, payload, requestId);
+		publishRequestEvent(
+			event,
+			payload,
+			requestId,
+			admins.map((admin) => admin.id)
+		);
 	}
 
 	async notifyUser(
@@ -77,7 +82,7 @@ export class RequestNotificationService {
 			timestamp: new Date().toISOString()
 		});
 
-		publishRequestEvent(event, payload, requestId);
+		publishRequestEvent(event, payload, requestId, [userId]);
 	}
 
 	async getFeed(userId: string, options: { unreadOnly?: boolean; take?: number } = {}) {

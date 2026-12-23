@@ -6,7 +6,9 @@
  */
 
 import {
+	agentFetch,
 	type AgentConfig,
+	type AgentNetworkPolicy,
 	type AgentResult,
 	type NotificationAgent,
 	type RenderedNotification,
@@ -23,7 +25,11 @@ function isAscii(value: string): boolean {
 	return /^[\x20-\x7e]*$/.test(value);
 }
 
-async function post(config: AgentConfig, message: RenderedNotification): Promise<AgentResult> {
+async function post(
+	config: AgentConfig,
+	message: RenderedNotification,
+	policy?: AgentNetworkPolicy
+): Promise<AgentResult> {
 	const topic = stringField(config, 'topic');
 	if (!topic) return { ok: false, error: 'ntfy topic is not configured' };
 
@@ -49,7 +55,11 @@ async function post(config: AgentConfig, message: RenderedNotification): Promise
 	if (message.imageUrl) headers.icon = message.imageUrl;
 
 	const attempt = await withTimeout((signal) =>
-		fetch(`${base}/${encodeURIComponent(topic)}`, { method: 'POST', headers, body, signal })
+		agentFetch(
+			`${base}/${encodeURIComponent(topic)}`,
+			{ method: 'POST', headers, body, signal },
+			policy
+		)
 	);
 	if (!attempt.ok || !attempt.value) {
 		return { ok: false, status: attempt.status, error: attempt.error ?? 'Request failed' };
@@ -60,6 +70,7 @@ async function post(config: AgentConfig, message: RenderedNotification): Promise
 export const ntfyAgent: NotificationAgent = {
 	id: 'ntfy',
 	label: 'ntfy',
+	personal: true,
 	fields: [
 		{
 			key: 'serverUrl',
@@ -96,6 +107,6 @@ export const ntfyAgent: NotificationAgent = {
 			]
 		}
 	],
-	send: (config, message) => post(config, message),
-	test: (config, message) => post(config, message)
+	send: (config, message, _payload, policy) => post(config, message, policy),
+	test: post
 };

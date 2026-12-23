@@ -33,6 +33,23 @@ export const SUBSCRIBABLE_EVENTS = NOTIFICATION_EVENTS.filter(
 	(event): event is Exclude<NotificationEvent, 'test'> => event !== 'test'
 );
 
+/**
+ * Events about one person's own things, which a personal connection can carry.
+ * The rest describe the instance and stay with the admin's connections.
+ */
+export const PERSONAL_EVENTS = [
+	'request_approved',
+	'request_declined',
+	'request_available',
+	'request_expired'
+] as const satisfies readonly NotificationEvent[];
+
+/** What an admin is told about on top: requests that need someone to act. */
+export const PERSONAL_ADMIN_EVENTS = [
+	'request_pending',
+	'request_failed'
+] as const satisfies readonly NotificationEvent[];
+
 export type NotificationEventKey = (typeof NOTIFICATION_EVENTS)[number];
 
 export interface NotificationMediaRef {
