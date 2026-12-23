@@ -36,6 +36,7 @@ let provider: Server;
 let base = '';
 /** What each path answers: a status, or nothing at all. */
 const answers = new Map<string, number | 'silent' | 'reset'>();
+let retryAfter = '';
 const requests: string[] = [];
 
 beforeAll(async () => {
@@ -48,7 +49,10 @@ beforeAll(async () => {
 			request.socket.destroy();
 			return;
 		}
-		response.writeHead(answer, { 'Content-Type': 'application/vnd.apple.mpegurl' });
+		response.writeHead(answer, {
+			'Content-Type': 'application/vnd.apple.mpegurl',
+			...(answer === 429 && retryAfter ? { 'Retry-After': retryAfter } : {})
+		});
 		response.end(`#EXTM3U\n# ${path}\n`);
 	});
 	await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
@@ -100,6 +104,7 @@ beforeEach(() => {
 	getStreamUrlCache().clear();
 	requests.length = 0;
 	answers.clear();
+	retryAfter = '';
 });
 
 afterEach(() => {
@@ -252,6 +257,45 @@ describe('openLiveStream', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('comes back to a busy provider when it said to', async () => {
+		answers.set('/main', 429);
+		retryAfter = '12';
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const pending = opened();
+			await vi.waitFor(() => expect(requests).toEqual(['/main']), { interval: 1 });
+			await vi.advanceTimersByTimeAsync(11_000);
+			expect(requests).toEqual(['/main']);
+			answers.delete('/main');
+			await vi.advanceTimersByTimeAsync(1_000);
+			await expect(pending).resolves.toBe('main');
+			expect(requests).toEqual(['/main', '/main']);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('plays the backup of a busy provider at once', async () => {
+		addChannel('backup', 'TF1', 'acc-2');
+		addBackup('backup', 1);
+		answers.set('/main', 429);
+		retryAfter = '12';
+
+		await expect(opened()).resolves.toBe('backup');
+		expect(requests).toEqual(['/main', '/backup']);
+	});
+
+	it('does not wait for a provider that is busy for long', async () => {
+		answers.set('/main', 429);
+		retryAfter = '45';
+
+		await expect(openLiveStream('item', 'hls')).rejects.toMatchObject({
+			statusCode: 429,
+			retryAfterMs: 45_000
+		});
+		expect(requests).toEqual(['/main']);
 	});
 
 	it('waits longer for the only source', async () => {

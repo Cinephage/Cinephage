@@ -31,6 +31,7 @@
 
 import { getStreamUrlCache } from './StreamUrlCache.js';
 import { openLiveStream, portalRefusesHls, type OpenedLiveStream } from './open-live-stream.js';
+import { ProviderBusyError } from './provider-busy.js';
 import { createHlsToTsStream } from './HlsToTsConverter.js';
 import { getBaseUrlAsync } from '#lib/server/streaming/url.js';
 import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.js';
@@ -424,10 +425,13 @@ export async function handleStreamGet(
 			status = 403;
 		}
 
-		return new Response(JSON.stringify({ error: message }), {
-			status,
-			headers: { 'Content-Type': 'application/json' }
-		});
+		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+		if (error instanceof ProviderBusyError) {
+			status = 429;
+			headers['Retry-After'] = String(Math.ceil(error.retryAfterMs / 1000));
+		}
+
+		return new Response(JSON.stringify({ error: message }), { status, headers });
 	}
 }
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProviderBusyError } from './provider-busy';
 import { ExternalServiceError } from '#lib/errors/index.js';
 
 const getStreamMock = vi.fn();
@@ -139,6 +140,26 @@ describe('Live TV stream request handler', () => {
 
 		expect(response.status).toBe(502);
 		await expect(response.json()).resolves.toEqual({ error: 'm3u: Upstream error: 404' });
+	});
+
+	it('tells the player when a busy provider takes requests again', async () => {
+		getStreamMock
+			.mockResolvedValueOnce({
+				url: 'https://provider.test/live/channel',
+				type: 'hls',
+				channelId: 'channel-1',
+				providerType: 'm3u'
+			})
+			.mockRejectedValueOnce(new Error('All 1 sources failed: '));
+		fetchFromUrlMock.mockRejectedValueOnce(new ProviderBusyError('m3u', 44_200));
+
+		const response = await handleStreamGetForTest(
+			new AbortController().signal,
+			'http://cinephage.test/stream?format=hls'
+		);
+
+		expect(response.status).toBe(429);
+		expect(response.headers.get('Retry-After')).toBe('45');
 	});
 
 	it('starts with raw TS when a portal refuses playlists', async () => {

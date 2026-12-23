@@ -9,6 +9,7 @@
 import { createChildLogger } from '#lib/logging/index.js';
 import { ExternalServiceError } from '#lib/errors/index.js';
 import { channelLineupService } from '../lineup/ChannelLineupService.js';
+import { ProviderBusyError } from './provider-busy.js';
 import { getStreamUrlCache } from './StreamUrlCache.js';
 import { getLiveTvStreamService } from './LiveTvStreamService.js';
 import type { FetchFromUrlResult, StreamUrlResolution } from './LiveTvStreamService.js';
@@ -19,6 +20,8 @@ const logger = createChildLogger({ logDomain: 'livetv' as const });
 const ANSWER_TIMEOUT_MS = 15_000;
 /** The same while a backup waits: the viewer sees nothing in the meantime. */
 const ANSWER_TIMEOUT_WITH_BACKUP_MS = 6_000;
+/** Longer than this for a busy provider, and players give up before the stream comes. */
+const MAX_BUSY_WAIT_MS = 20_000;
 
 export interface OpenedLiveStream extends FetchFromUrlResult {
 	resolved: StreamUrlResolution;
@@ -44,6 +47,8 @@ export async function openLiveStream(
 		(await channelLineupService.getBackupCount(lineupItemId)) > 0
 			? ANSWER_TIMEOUT_WITH_BACKUP_MS
 			: ANSWER_TIMEOUT_MS;
+	/** The first source whose provider asked to come back later. */
+	let busy: { channelId: string; until: number } | undefined;
 	let firstError: unknown;
 
 	while (true) {
@@ -62,6 +67,12 @@ export async function openLiveStream(
 				answerTimeoutMs = ANSWER_TIMEOUT_MS;
 				continue;
 			}
+			if (busy && busy.until - Date.now() <= MAX_BUSY_WAIT_MS) {
+				await pause(busy.until - Date.now(), signal);
+				failedChannels.delete(busy.channelId);
+				busy.until = Infinity;
+				continue;
+			}
 			// No source is left. What the first one answered says more.
 			throw firstError ?? error;
 		}
@@ -77,6 +88,10 @@ export async function openLiveStream(
 		} catch (error) {
 			if (signal?.aborted) throw error;
 			firstError ??= error;
+
+			if (error instanceof ProviderBusyError) {
+				busy ??= { channelId: resolved.channelId, until: Date.now() + error.retryAfterMs };
+			}
 
 			// The cached address may have been used up, and a provider that counts
 			// connections may still see the channel the viewer just left.
@@ -117,7 +132,7 @@ export function portalRefusesHls(error: unknown): boolean {
 }
 
 function isWorthRetrying(error: unknown, resolved: StreamUrlResolution): boolean {
-	if (!(error instanceof ExternalServiceError)) return false;
+	if (!(error instanceof ExternalServiceError) || error instanceof ProviderBusyError) return false;
 	return resolved.providerType === 'stalker' || ![404, 410].includes(error.statusCode);
 }
 
@@ -125,6 +140,20 @@ class NoAnswerError extends Error {
 	constructor(timeoutMs: number) {
 		super(`No answer within ${timeoutMs / 1000} seconds`);
 	}
+}
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const abort = () => {
+			clearTimeout(timer);
+			reject(signal?.reason);
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener('abort', abort);
+			resolve();
+		}, ms);
+		signal?.addEventListener('abort', abort, { once: true });
+	});
 }
 
 /** Fetch the stream, with a limit on the wait for the answer but none on its length. */
