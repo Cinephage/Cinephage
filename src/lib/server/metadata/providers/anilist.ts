@@ -5,9 +5,7 @@ import type {
 	MetadataSearchResult,
 	MetadataTitleVariant
 } from './types.js';
-import { createChildLogger } from '#lib/logging/index.js';
-
-const logger = createChildLogger({ module: 'AniListProvider', logDomain: 'system' });
+import { readSearchAnswer } from './unavailable.js';
 
 interface AniListTitle {
 	romaji?: string | null;
@@ -99,11 +97,13 @@ export class AniListProvider implements MetadataProvider {
 	async searchTitle(query: string, type: MetadataMediaType): Promise<MetadataSearchResult[]> {
 		if (!this.enabled || !query.trim()) return [];
 
-		const res = await fetch('https://graphql.anilist.co', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json', accept: 'application/json' },
-			body: JSON.stringify({
-				query: `
+		const data = await readSearchAnswer<{ data?: { Page?: { media?: AniListMedia[] } } }>(
+			this.name,
+			fetch('https://graphql.anilist.co', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', accept: 'application/json' },
+				body: JSON.stringify({
+					query: `
           query ($search: String, $type: MediaType) {
             Page(page: 1, perPage: 10) {
               media(search: $search, type: $type) {
@@ -119,37 +119,12 @@ export class AniListProvider implements MetadataProvider {
             }
           }
         `,
-				variables: { search: query.trim(), type: mediaTypeToAniListType(type) }
-			}),
-			// Without this, a stalled AniList response blocks the caller
-			// indefinitely, resolveAnimeProviderRef awaits this per query variant
-			// directly on the series page's SSR critical path (see
-			// resolveMissingAnimeProviderRefs), so an unresponsive upstream here
-			// previously meant an unbounded page-load stall.
-			signal: AbortSignal.timeout(5000)
-		}).catch((err) => {
-			logger.warn(
-				{ query, error: err instanceof Error ? err.message : String(err) },
-				'[AniList] Search request failed'
-			);
-			return null;
-		});
-
-		if (!res) return [];
-		if (!res.ok) {
-			logger.warn(
-				{ query, status: res.status, statusText: res.statusText },
-				res.status === 429 ? '[AniList] Search rate-limited' : '[AniList] Search request not ok'
-			);
-			return [];
-		}
-		const data = (await res.json().catch((err) => {
-			logger.warn(
-				{ query, error: err instanceof Error ? err.message : String(err) },
-				'[AniList] Failed to parse search response'
-			);
-			return { data: undefined };
-		})) as { data?: { Page?: { media?: AniListMedia[] } } };
+					variables: { search: query.trim(), type: mediaTypeToAniListType(type) }
+				}),
+				// Someone may be waiting for the page of the series.
+				signal: AbortSignal.timeout(5000)
+			})
+		);
 		const media = data.data?.Page?.media ?? [];
 
 		return media.map((item) => ({

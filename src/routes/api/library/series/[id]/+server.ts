@@ -50,8 +50,6 @@ import {
 	type EpisodeOrdering
 } from '#lib/server/metadata/ordering/types.js';
 import { tmdb } from '#lib/server/tmdb.js';
-import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
-import { resolveMissingAnimeProviderRefs } from '#lib/server/metadata/provider-ref-resolver.js';
 import { persistLinkedProviderTitleVariants } from '#lib/server/metadata/provider-resolution.js';
 import {
 	refreshSeriesMetadata,
@@ -158,21 +156,6 @@ export const GET: RequestHandler = async ({ params }) => {
 		}
 
 		// Build structured response
-		const providerConfig = await getMetadataProviderConfig();
-		const enrichedProviderRefs = await resolveMissingAnimeProviderRefs({
-			title: seriesItem.title,
-			aliases: [seriesItem.originalTitle ?? ''],
-			year: seriesItem.year,
-			isAnime: (seriesItem.seriesType ?? '').toLowerCase() === 'anime',
-			configured: {
-				anilist: providerConfig.animeEnrichmentEnabled,
-				mal: providerConfig.animeEnrichmentEnabled
-			},
-			existingRefs:
-				(seriesItem.providerRefs as Partial<Record<'tmdb' | 'anilist' | 'mal', string>> | null) ??
-				undefined
-		});
-
 		const seasonsWithEpisodes = allSeasons.map((season) => ({
 			...season,
 			episodes: allEpisodes
@@ -218,7 +201,8 @@ export const GET: RequestHandler = async ({ params }) => {
 					seriesItem.metadataLanguageMode,
 					seriesItem.metadataLanguageValue
 				),
-				providerRefs: enrichedProviderRefs,
+				// Missing ones are looked up by `anime-refs`: that takes seconds.
+				providerRefs: seriesItem.providerRefs ?? {},
 				percentComplete:
 					seriesItem.episodeCount && seriesItem.episodeCount > 0
 						? Math.round(((seriesItem.episodeFileCount || 0) / seriesItem.episodeCount) * 100)

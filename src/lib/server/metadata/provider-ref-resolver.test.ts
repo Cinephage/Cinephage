@@ -8,7 +8,9 @@ vi.mock('./provider-registry.js', () => ({
 
 // Imported after the mock is registered so resolveMissingAnimeProviderRefs
 // picks up the mocked provider registry.
-const { resolveMissingAnimeProviderRefs } = await import('./provider-ref-resolver.js');
+const { forgetProviderAnswers, resolveMissingAnimeProviderRefs } =
+	await import('./provider-ref-resolver.js');
+const { ProviderUnavailableError } = await import('./providers/unavailable.js');
 
 function makeProvider(searchTitle: () => Promise<{ id: string; title: string }[]>) {
 	return { isConfigured: () => true, searchTitle };
@@ -17,6 +19,7 @@ function makeProvider(searchTitle: () => Promise<{ id: string; title: string }[]
 describe('resolveMissingAnimeProviderRefs', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
+		forgetProviderAnswers();
 	});
 
 	afterEach(() => {
@@ -127,5 +130,58 @@ describe('resolveMissingAnimeProviderRefs', () => {
 		});
 
 		expect(result.mal).toBeUndefined();
+	});
+
+	it('does not ask again for what the site does not know, for a day', async () => {
+		const searchTitle = vi.fn(async () => []);
+		buildMetadataProviderRegistryMock.mockResolvedValue({
+			providers: new Map([['mal', makeProvider(searchTitle)]])
+		});
+		const look = (title: string) =>
+			resolveMissingAnimeProviderRefs({
+				title,
+				year: 2006,
+				isAnime: true,
+				configured: { anilist: false, mal: true }
+			});
+
+		await look('Monster House');
+		await look('Monster House');
+		expect(searchTitle).toHaveBeenCalledTimes(1);
+		await look('Zootopia 2');
+		expect(searchTitle).toHaveBeenCalledTimes(2);
+
+		vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+		await look('Monster House');
+		expect(searchTitle).toHaveBeenCalledTimes(3);
+	});
+
+	it('leaves a site alone that gives no answer, and asks later', async () => {
+		const down = vi.fn(async () => {
+			throw new ProviderUnavailableError('fetch failed', 600_000);
+		});
+		buildMetadataProviderRegistryMock.mockResolvedValue({
+			providers: new Map([
+				['anilist', makeProvider(async () => [{ id: '42', title: 'Some Anime' }])],
+				['mal', makeProvider(down)]
+			])
+		});
+		const look = () =>
+			resolveMissingAnimeProviderRefs({
+				title: 'Some Anime',
+				aliases: ['Its other title'],
+				isAnime: true,
+				configured: { anilist: true, mal: true }
+			});
+
+		// The other site is asked all the same, and the second title is not tried.
+		expect(await look()).toEqual({ anilist: '42' });
+		expect(await look()).toEqual({ anilist: '42' });
+		expect(down).toHaveBeenCalledTimes(1);
+
+		// An outage says nothing about the title: it is asked for again.
+		vi.advanceTimersByTime(600_000);
+		await look();
+		expect(down).toHaveBeenCalledTimes(2);
 	});
 });
