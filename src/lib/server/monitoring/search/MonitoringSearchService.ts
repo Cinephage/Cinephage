@@ -121,6 +121,29 @@ export interface ItemSearchResult {
 }
 
 /**
+ * What a search that grabbed nothing reports. A release that a delay profile
+ * holds back was found and will be taken later: that is no error.
+ */
+function whyNotGrabbed(
+	result: { success: boolean; error?: string; rejectionType?: string } | null,
+	heldReason?: string,
+	rejections: readonly string[] = []
+): Pick<ItemSearchResult, 'error' | 'notGrabbedReason' | 'rejectionType'> {
+	if (!result || result.success) return {};
+	if (heldReason !== undefined) {
+		return { notGrabbedReason: heldReason, rejectionType: 'pending_delay' };
+	}
+	return {
+		error: summarizeRejections(rejections, result.error),
+		rejectionType: result.rejectionType
+	};
+}
+
+function heldBack(result: { error?: string; rejectionType?: string }): string | undefined {
+	return result.rejectionType === 'pending_delay' ? (result.error ?? '') : undefined;
+}
+
+/**
  * Aggregated search results
  */
 export interface SearchResults {
@@ -1604,6 +1627,7 @@ export class MonitoringSearchService {
 			} | null = null;
 			let grabbedIndexerId: string | undefined;
 			let grabbedIndexerName: string | undefined;
+			let heldReason: string | undefined;
 
 			// Load scoring profile for explicit validation
 			let profile: ScoringProfile | undefined;
@@ -1675,6 +1699,7 @@ export class MonitoringSearchService {
 					grabbedIndexerName = release.indexerName;
 					break; // Successfully grabbed
 				}
+				heldReason ??= heldBack(grabResult);
 			}
 
 			return {
@@ -1686,8 +1711,7 @@ export class MonitoringSearchService {
 				grabbed: grabResult?.success ?? false,
 				grabbedRelease: grabResult?.releaseName,
 				queueItemId: grabResult?.queueItemId,
-				error: grabResult?.error,
-				rejectionType: grabResult?.rejectionType,
+				...whyNotGrabbed(grabResult, heldReason),
 				seasonNumber,
 				indexerId: grabbedIndexerId,
 				indexerName: grabbedIndexerName,
@@ -2519,8 +2543,7 @@ export class MonitoringSearchService {
 							grabbed: grabResult.success,
 							grabbedRelease: grabResult.releaseName,
 							queueItemId: grabResult.queueItemId,
-							error: grabResult.error,
-							rejectionType: grabResult.rejectionType,
+							...whyNotGrabbed(grabResult, heldBack(grabResult)),
 							indexerId: grabResult.success ? release.indexerId : undefined,
 							indexerName: grabResult.success ? release.indexerName : undefined,
 							indexersQueried
@@ -2903,8 +2926,7 @@ export class MonitoringSearchService {
 							grabbed: grabResult.success,
 							grabbedRelease: grabResult.releaseName,
 							queueItemId: grabResult.queueItemId,
-							error: grabResult.error,
-							rejectionType: grabResult.rejectionType,
+							...whyNotGrabbed(grabResult, heldBack(grabResult)),
 							indexerId: grabResult.success ? release.indexerId : undefined,
 							indexerName: grabResult.success ? release.indexerName : undefined,
 							indexersQueried
@@ -3229,6 +3251,7 @@ export class MonitoringSearchService {
 			} | null = null;
 			let grabbedIndexerId: string | undefined;
 			let grabbedIndexerName: string | undefined;
+			let heldReason: string | undefined;
 
 			// Load scoring profile for explicit validation
 			let _profile: ScoringProfile | undefined;
@@ -3287,6 +3310,7 @@ export class MonitoringSearchService {
 					break; // Successfully grabbed
 				}
 				rejections.push(grabResult.rejectionType ?? 'rejected');
+				heldReason ??= heldBack(grabResult);
 			}
 
 			return {
@@ -3298,8 +3322,7 @@ export class MonitoringSearchService {
 				grabbed: (grabResult?.success ?? false) && grabResult?.addedToQueue !== false,
 				grabbedRelease: grabResult?.releaseName,
 				queueItemId: grabResult?.queueItemId,
-				error: grabResult?.success ? undefined : summarizeRejections(rejections, grabResult?.error),
-				rejectionType: grabResult?.rejectionType,
+				...whyNotGrabbed(grabResult, heldReason, rejections),
 				indexerId: grabbedIndexerId,
 				indexerName: grabbedIndexerName,
 				indexersQueried
@@ -3419,6 +3442,7 @@ export class MonitoringSearchService {
 			} | null = null;
 			let grabbedIndexerId: string | undefined;
 			let grabbedIndexerName: string | undefined;
+			let heldReason: string | undefined;
 
 			// Load scoring profile for explicit validation
 			let profile: ScoringProfile | undefined;
@@ -3496,6 +3520,7 @@ export class MonitoringSearchService {
 					break; // Successfully grabbed
 				}
 				rejections.push(grabResult.rejectionType ?? 'rejected');
+				heldReason ??= heldBack(grabResult);
 			}
 
 			return {
@@ -3507,8 +3532,7 @@ export class MonitoringSearchService {
 				grabbed: (grabResult?.success ?? false) && grabResult?.addedToQueue !== false,
 				grabbedRelease: grabResult?.releaseName,
 				queueItemId: grabResult?.queueItemId,
-				error: grabResult?.success ? undefined : summarizeRejections(rejections, grabResult?.error),
-				rejectionType: grabResult?.rejectionType,
+				...whyNotGrabbed(grabResult, heldReason, rejections),
 				indexerId: grabbedIndexerId,
 				indexerName: grabbedIndexerName,
 				indexersQueried
