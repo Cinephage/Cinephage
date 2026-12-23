@@ -13,6 +13,7 @@ import {
 	livetvCategories,
 	type LivetvChannelRecord
 } from '#lib/server/db/schema.js';
+import { escapeLikePattern } from '#lib/server/library/quick-search.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getProvider } from './providers';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
@@ -203,9 +204,8 @@ export class LiveTvChannelService implements BackgroundService {
 			);
 		}
 		if (search) {
-			// Sanitize search input to escape SQL LIKE special characters
-			const sanitizedSearch = search.replace(/[%_\\]/g, '\\$&');
-			conditions.push(like(livetvChannels.name, `%${sanitizedSearch}%`));
+			const pattern = `%${escapeLikePattern(search)}%`;
+			conditions.push(sql`${livetvChannels.name} like ${pattern} escape '\\'`);
 		}
 
 		// Get total count with same conditions (using inner join with accounts)
