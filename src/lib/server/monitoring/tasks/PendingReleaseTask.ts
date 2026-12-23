@@ -9,6 +9,7 @@
  * 2. Take the best release that waits for the same movie or episodes, whether
  *    its own wait is over or not: the delay is there to let it come
  * 3. Settle the others: they are not needed any more, which is not a failure
+ *    (what cannot be downloaded yet goes on waiting)
  * 4. Clean up expired/superseded entries
  */
 
@@ -23,6 +24,8 @@ import {
 } from '../specifications/DelaySpecification.js';
 import { blocklistService } from '../specifications/BlocklistSpecification.js';
 import { computeMovieQualitySlot } from '#lib/server/acquisition/slot-keys.js';
+import { mediaOccupancyService } from '#lib/server/acquisition/MediaOccupancyService.js';
+import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { grabService } from '#lib/server/downloads/GrabService.js';
 import type { GrabTarget } from '#lib/server/downloads/grab-types.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
@@ -73,14 +76,15 @@ export async function executePendingReleaseTask(
 		// Process releases with cancellation support
 		const releases = ctx ? ctx.iterate(readyReleases) : readyReleases;
 		const failed: PendingRelease[] = [];
+		const unavailable: UnavailableProtocols = new Set();
 		for await (const release of releases) {
-			// The next best one has its turn in the next run. With the download client
-			// away, trying them all now would put every one of them on the blocklist.
+			// The next best one has its turn in the next run: an indexer that is away
+			// would otherwise put every one of them on the blocklist now.
 			if (failed.some((other) => sharesTarget(other, release))) continue;
 			stats.processed++;
 
 			try {
-				if (!(await processRelease(release, stats))) failed.push(release);
+				if (!(await processRelease(release, stats, unavailable))) failed.push(release);
 			} catch (error) {
 				stats.failed++;
 				logger.error(
@@ -131,12 +135,46 @@ interface TargetState {
 	slotOf(resolution: string | undefined): Promise<string>;
 }
 
+/** Protocols whose client did not answer in this run: asking again takes a while. */
+type UnavailableProtocols = Set<string>;
+
+async function isUnavailable(
+	protocol: string,
+	unavailable: UnavailableProtocols
+): Promise<boolean> {
+	if (protocol !== 'torrent' && protocol !== 'usenet') return false;
+	if (unavailable.has(protocol)) return true;
+	if (!(await getDownloadClientManager().isProtocolUnavailable(protocol))) return false;
+	unavailable.add(protocol);
+	return true;
+}
+
+/**
+ * Whether a release has to wait longer, for a reason that is not its own: its
+ * download client is away, or one of the episodes of a pack is being downloaded
+ * while others still have nothing.
+ */
+async function mustWait(
+	{ protocol }: PendingRelease,
+	{ target }: TargetState,
+	unavailable: UnavailableProtocols
+): Promise<string | undefined> {
+	if (await isUnavailable(protocol, unavailable)) return 'No download client answers';
+	if (target.type !== 'series') return undefined;
+	const { occupied } = await mediaOccupancyService.check(target, { isUpgrade: true });
+	return occupied ? 'Some of its episodes are being downloaded' : undefined;
+}
+
 /**
  * Process a pending release whose wait is over: grabs the best one that waits for
  * the same thing, and settles those that are not needed any more. Returns false
  * when a download could not be started.
  */
-async function processRelease(ready: PendingRelease, stats: ProcessingStats): Promise<boolean> {
+async function processRelease(
+	ready: PendingRelease,
+	stats: ProcessingStats,
+	unavailable: UnavailableProtocols
+): Promise<boolean> {
 	const waiting = await delayProfileService.getPendingForTarget(ready);
 	// Settled earlier in this run, along with a better one.
 	if (!waiting.some((release) => release.id === ready.id)) return true;
@@ -155,12 +193,23 @@ async function processRelease(ready: PendingRelease, stats: ProcessingStats): Pr
 	const slot = await state.slotOf(ready.quality?.resolution);
 	const candidates: PendingRelease[] = [];
 	for (const release of waiting) {
-		if (release.id !== ready.id && release.score <= ready.score) continue;
+		// A better one takes its place only if nothing is lost with it.
+		const better = release.score > ready.score && coversTarget(release, ready);
+		if (release.id !== ready.id && !better) continue;
 		if ((await state.slotOf(release.quality?.resolution)) === slot) candidates.push(release);
 	}
 
 	for (const release of candidates) {
 		const current = release.id === ready.id ? state : await readTarget(release);
+		const obstacle = 'gone' in current ? undefined : await mustWait(release, current, unavailable);
+		if (obstacle) {
+			logger.debug(
+				{ releaseId: release.id, title: release.title, reason: obstacle },
+				'[PendingReleaseTask] Pending release goes on waiting'
+			);
+			continue;
+		}
+
 		const result =
 			'gone' in current
 				? { outcome: 'rejected' as const, reason: current.gone }
@@ -182,6 +231,15 @@ async function processRelease(ready: PendingRelease, stats: ProcessingStats): Pr
 				'[PendingReleaseTask] Successfully grabbed pending release'
 			);
 			return true;
+		}
+
+		if (result.outcome === 'failed' && (await isUnavailable(release.protocol, unavailable))) {
+			// The client went away: the release did nothing wrong.
+			logger.warn(
+				{ releaseId: release.id, title: release.title, error: result.reason },
+				'[PendingReleaseTask] Download client unavailable, trying again later'
+			);
+			return false;
 		}
 
 		await delayProfileService.markAsExpired(release.id);

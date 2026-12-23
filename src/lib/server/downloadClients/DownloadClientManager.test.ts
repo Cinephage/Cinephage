@@ -165,3 +165,35 @@ describe('DownloadClientManager health_issue notification', () => {
 		expect(afterSuccess?.consecutiveFailures).toBe(0);
 	});
 });
+
+describe('DownloadClientManager.isProtocolUnavailable', () => {
+	beforeEach(() => {
+		testDb.db.delete(downloadClientsTable).run();
+	});
+
+	it('is about the client in charge of the protocol, tested when it failed lately', async () => {
+		const manager = new DownloadClientManager();
+		const test = vi.spyOn(manager, 'testClientById').mockResolvedValue({ success: true });
+
+		const id = seedClient({ priority: 1 });
+		seedClient({ priority: 2, health: 'failing' });
+		expect(await manager.isProtocolUnavailable('torrent')).toBe(false);
+		expect(test).not.toHaveBeenCalled();
+
+		await (manager as unknown as ManagerPrivate).recordHealthFailure(id, 'connect ECONNREFUSED');
+		expect(await manager.isProtocolUnavailable('torrent')).toBe(false);
+		test.mockResolvedValue({ success: false, error: 'connect ECONNREFUSED' });
+		expect(await manager.isProtocolUnavailable('torrent')).toBe(true);
+		expect(test).toHaveBeenLastCalledWith(id);
+	});
+
+	it('counts a debrid service as a client for torrents', async () => {
+		const manager = new DownloadClientManager();
+		seedClient({ enabled: false });
+		expect(await manager.isProtocolUnavailable('torrent')).toBe(true);
+
+		seedClient({ implementation: 'realdebrid' });
+		expect(await manager.isProtocolUnavailable('torrent')).toBe(false);
+		expect(await manager.isProtocolUnavailable('usenet')).toBe(true);
+	});
+});

@@ -25,6 +25,15 @@ vi.mock('#lib/server/db/index.js', () => ({
 const grab = vi.fn();
 vi.mock('#lib/server/downloads/GrabService.js', () => ({ grabService: { grab } }));
 
+const isProtocolUnavailable = vi.fn();
+vi.mock('#lib/server/downloadClients/DownloadClientManager.js', () => ({
+	getDownloadClientManager: () => ({ isProtocolUnavailable })
+}));
+const checkOccupancy = vi.fn();
+vi.mock('#lib/server/acquisition/MediaOccupancyService.js', () => ({
+	mediaOccupancyService: { check: checkOccupancy }
+}));
+
 const { executePendingReleaseTask } = await import('./PendingReleaseTask.js');
 
 const HOUR = 3_600_000;
@@ -96,6 +105,8 @@ describe('PendingReleaseTask', () => {
 			.run();
 		testDb.db.insert(series).values({ id: 'show', tmdbId: 2, title: 'Show', path: 'Show' }).run();
 		grab.mockReset().mockResolvedValue(accepted);
+		isProtocolUnavailable.mockReset().mockResolvedValue(false);
+		checkOccupancy.mockReset().mockResolvedValue({ occupied: false });
 	});
 
 	it('takes the best release and blames none of the others', async () => {
@@ -150,18 +161,51 @@ describe('PendingReleaseTask', () => {
 		grab.mockResolvedValue({
 			success: false,
 			decision: { accepted: true, reason: 'Accepted' },
-			error: 'connect ECONNREFUSED'
+			error: 'Invalid torrent file'
 		});
 		hold('best', 30, { movieId: 'film' });
 		hold('good', 20, { movieId: 'film' });
 
 		await executePendingReleaseTask(null);
-		expect(blocked()).toEqual([['best', 'connect ECONNREFUSED']]);
+		expect(blocked()).toEqual([['best', 'Invalid torrent file']]);
 		expect(statuses()).toEqual({ best: 'expired', good: 'pending' });
 
 		grab.mockResolvedValue(accepted);
 		await executePendingReleaseTask(null);
 		expect(statuses()).toEqual({ best: 'expired', good: 'grabbed' });
+	});
+
+	it('goes on waiting while the download client is away', async () => {
+		grab.mockResolvedValue({
+			success: false,
+			decision: { accepted: true, reason: 'Accepted' },
+			error: 'connect ECONNREFUSED'
+		});
+		isProtocolUnavailable.mockResolvedValueOnce(false).mockResolvedValue(true);
+		hold('best', 30, { movieId: 'film' });
+		hold('good', 20, { movieId: 'film' });
+
+		await executePendingReleaseTask(null);
+		await executePendingReleaseTask(null);
+		expect(asked()).toEqual(['best']);
+		expect(blocked()).toEqual([]);
+		expect(statuses()).toEqual({ best: 'pending', good: 'pending' });
+
+		grab.mockResolvedValue(accepted);
+		isProtocolUnavailable.mockResolvedValue(false);
+		await executePendingReleaseTask(null);
+		expect(statuses()).toEqual({ best: 'grabbed', good: 'superseded' });
+	});
+
+	it('takes the next best one when only the client of the best is away', async () => {
+		isProtocolUnavailable.mockImplementation(async (protocol) => protocol === 'usenet');
+		hold('best', 30, { movieId: 'film', protocol: 'usenet' });
+		hold('good', 20, { movieId: 'film' });
+
+		await executePendingReleaseTask(null);
+
+		expect(asked()).toEqual(['good']);
+		expect(blocked()).toEqual([]);
 	});
 
 	it('lets a release replace a file that was there before the wait', async () => {
@@ -248,6 +292,28 @@ describe('PendingReleaseTask', () => {
 
 		expect(asked()).toEqual(['pack']);
 		expect(statuses()).toEqual({ one: 'superseded', two: 'superseded', pack: 'grabbed' });
+	});
+
+	it('does not take a single episode in the place of the pack that is due', async () => {
+		hold('pack', 10, { seriesId: 'show', episodeIds: ['e1', 'e2'] });
+		hold('one', 40, { seriesId: 'show', episodeIds: ['e1'], processAt: at(1) });
+
+		await executePendingReleaseTask(null);
+
+		expect(asked()).toEqual(['pack']);
+	});
+
+	it('keeps a pack while one of its episodes is being downloaded', async () => {
+		checkOccupancy.mockResolvedValue({ occupied: true });
+		hold('pack', 10, { seriesId: 'show', episodeIds: ['e1', 'e2'] });
+
+		await executePendingReleaseTask(null);
+		expect(grab).not.toHaveBeenCalled();
+		expect(statuses()).toEqual({ pack: 'pending' });
+
+		checkOccupancy.mockResolvedValue({ occupied: false });
+		await executePendingReleaseTask(null);
+		expect(statuses()).toEqual({ pack: 'grabbed' });
 	});
 
 	it('gives up on episodes that all got a file during the wait', async () => {
