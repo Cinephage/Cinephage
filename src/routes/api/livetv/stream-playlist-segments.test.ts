@@ -14,7 +14,8 @@ vi.mock('#lib/server/http/ssrf-protection.js', () => ({
 vi.mock('#lib/server/livetv/streaming/LiveTvStreamService.js', () => ({
 	getLiveTvStreamService: () => ({
 		resolveStream: resolveStreamMock,
-		fetchFromUrl: fetchFromUrlMock
+		fetchFromUrl: fetchFromUrlMock,
+		keepSource: vi.fn()
 	})
 }));
 

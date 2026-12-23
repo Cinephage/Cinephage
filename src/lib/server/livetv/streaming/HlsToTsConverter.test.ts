@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExternalServiceError } from '#lib/errors/index.js';
 
 const getStreamMock = vi.fn();
 const invalidateMock = vi.fn();
@@ -20,7 +21,7 @@ vi.mock('./StreamUrlCache.js', () => ({
 }));
 
 vi.mock('./LiveTvStreamService.js', () => ({
-	getLiveTvStreamService: () => ({ fetchFromUrl: fetchFromUrlMock })
+	getLiveTvStreamService: () => ({ fetchFromUrl: fetchFromUrlMock, keepSource: vi.fn() })
 }));
 
 vi.mock('#lib/server/http/ssrf-protection.js', () => ({
@@ -33,6 +34,7 @@ describe('HlsToTsConverter URL safety', () => {
 		getStreamMock.mockResolvedValue({
 			url: 'https://provider.test/live/master',
 			type: 'hls',
+			channelId: 'channel-1',
 			providerType: 'm3u',
 			providerHeaders: {}
 		});
@@ -71,6 +73,7 @@ describe('HlsToTsConverter URL safety', () => {
 			initialPlaylist: {
 				body: playlistBody,
 				finalUrl: 'https://provider.test/live/channel/index',
+				channelId: 'channel-1',
 				providerHeaders: {}
 			}
 		});
@@ -110,6 +113,7 @@ describe('HlsToTsConverter URL safety', () => {
 			initialPlaylist: {
 				body: playlistBody,
 				finalUrl: 'https://provider.test/live/channel/index',
+				channelId: 'channel-1',
 				providerHeaders: {}
 			}
 		});
@@ -145,6 +149,7 @@ describe('HlsToTsConverter URL safety', () => {
 			initialPlaylist: {
 				body: playlistBody,
 				finalUrl: 'https://provider.test/live/channel/index',
+				channelId: 'channel-1',
 				providerHeaders: {}
 			}
 		});
@@ -433,6 +438,7 @@ describe('HlsToTsConverter URL safety', () => {
 			initialPlaylist: {
 				body: playlistBody,
 				finalUrl: 'https://provider.test/live/channel/index',
+				channelId: 'channel-1',
 				providerHeaders: {}
 			}
 		});
@@ -444,6 +450,90 @@ describe('HlsToTsConverter URL safety', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 		expect(fetchMock.mock.calls[0][1].headers).toMatchObject({
 			Referer: 'https://zlive.st/'
+		});
+	});
+
+	describe('over several playlists', () => {
+		beforeEach(() => {
+			vi.useFakeTimers();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		const playlist = (first: number, names: string[]) =>
+			`#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:${first}\n` +
+			names.map((name) => `#EXTINF:4,\nhttps://cdn.test/${name}.ts\n`).join('');
+
+		const source = (channelId: string, url = `https://provider.test/${channelId}`) => ({
+			url,
+			type: 'hls',
+			channelId,
+			providerType: 'm3u',
+			providerHeaders: {}
+		});
+
+		/** Reads the stream for a while and tells which segments were fetched. */
+		async function segmentsWithin(
+			ms: number,
+			options: Partial<Parameters<typeof import('./HlsToTsConverter').createHlsToTsStream>[0]> = {}
+		) {
+			const segments: string[] = [];
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (url: string) => {
+					segments.push(url.replace('https://cdn.test/', ''));
+					return new Response(tsSegment(), { status: 200 });
+				})
+			);
+			const { createHlsToTsStream } = await import('./HlsToTsConverter');
+			const controller = new AbortController();
+			createHlsToTsStream({ lineupItemId: 'lineup-1', signal: controller.signal, ...options });
+			await vi.advanceTimersByTimeAsync(ms);
+			controller.abort();
+			await vi.advanceTimersByTimeAsync(0);
+			return segments;
+		}
+
+		it('goes on with a backup that numbers its segments from the start', async () => {
+			getStreamMock.mockResolvedValueOnce(source('main')).mockResolvedValue(source('backup'));
+			fetchFromUrlMock.mockImplementation(async (url: string) => ({
+				response: new Response(
+					url.endsWith('/main') ? playlist(900, ['m900', 'm901']) : playlist(3, ['b3', 'b4'])
+				),
+				finalUrl: url
+			}));
+
+			await expect(segmentsWithin(5_000)).resolves.toEqual([
+				'm900.ts',
+				'm901.ts',
+				'b3.ts',
+				'b4.ts'
+			]);
+		});
+
+		it('streams raw TS when the portal refuses playlists', async () => {
+			getStreamMock.mockImplementation(async (_id: string, format: string) => ({
+				...source('main', `https://portal.test/${format}`),
+				providerType: 'stalker'
+			}));
+			const chunk = tsSegment();
+			fetchFromUrlMock.mockImplementation(async (url: string) => {
+				if (url.endsWith('/hls')) {
+					throw new ExternalServiceError('stalker', 'Upstream error: 406', 406);
+				}
+				return { response: new Response(chunk), finalUrl: url };
+			});
+
+			const { createHlsToTsStream } = await import('./HlsToTsConverter');
+			const controller = new AbortController();
+			const reader = createHlsToTsStream({
+				lineupItemId: 'lineup-1',
+				signal: controller.signal
+			}).getReader();
+			await expect(reader.read()).resolves.toEqual({ done: false, value: chunk });
+			controller.abort();
 		});
 	});
 });

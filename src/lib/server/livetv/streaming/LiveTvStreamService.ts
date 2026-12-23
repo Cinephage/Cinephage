@@ -11,8 +11,8 @@ import { channelLineupService } from '#lib/server/livetv/lineup/ChannelLineupSer
 import { getProvider } from '#lib/server/livetv/providers/index.js';
 import { recordToAccount } from '#lib/server/livetv/LiveTvAccountManager.js';
 import { db } from '#lib/server/db/index.js';
-import { livetvAccounts, livetvChannels } from '#lib/server/db/schema.js';
-import { and, eq, ne } from 'drizzle-orm';
+import { livetvAccounts } from '#lib/server/db/schema.js';
+import { eq } from 'drizzle-orm';
 import { resolveAndValidateUrl, isPrivateLanIpv4 } from '#lib/server/http/ssrf-protection.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import { ValidationError, ExternalServiceError } from '#lib/errors/index.js';
@@ -60,8 +60,13 @@ interface StreamSource {
 	channelId: string;
 	channel: CachedChannel;
 	providerType: LiveTvProviderType;
-	priority: number;
 }
+
+/** How many other listings of a channel are tried once its own sources failed. */
+const MAX_OTHER_LISTINGS = 2;
+
+/** How long a source stays the first choice after the last request for it. */
+const KEEP_SOURCE_MS = 60_000;
 
 export class LiveTvStreamService implements BackgroundService {
 	readonly name = 'LiveTvStreamService';
@@ -71,6 +76,9 @@ export class LiveTvStreamService implements BackgroundService {
 	// Metrics
 	private totalResolutions = 0;
 	private failovers = 0;
+
+	/** The channel each lineup item was last streamed from. */
+	private currentChannels = new Map<string, { channelId: string; at: number }>();
 
 	get status(): ServiceStatus {
 		return this._status;
@@ -121,12 +129,18 @@ export class LiveTvStreamService implements BackgroundService {
 	 * Used by StreamUrlCache to cache URL resolution results, and by the
 	 * route handler to determine stream type before deciding how to proxy.
 	 *
+	 * Sources are tried in this order: the one the viewers are on, the channel
+	 * itself, the backups the user picked, then the same channel in another
+	 * listing of its account.
+	 *
 	 * @param lineupItemId - The lineup item ID
 	 * @param format - Preferred format: 'ts' for direct MPEG-TS, 'hls' for HLS playlist (default)
+	 * @param failedChannels - Channels whose stream did not open, to leave out
 	 */
 	async resolveStream(
 		lineupItemId: string,
-		format: 'ts' | 'hls' = 'hls'
+		format: 'ts' | 'hls' = 'hls',
+		failedChannels: ReadonlySet<string> = new Set()
 	): Promise<StreamUrlResolution> {
 		this.totalResolutions++;
 
@@ -136,79 +150,59 @@ export class LiveTvStreamService implements BackgroundService {
 			throw this.createError('LINEUP_ITEM_NOT_FOUND', `Lineup item not found: ${lineupItemId}`);
 		}
 
-		// Build source list: primary first, then backups in priority order
-		const sources: StreamSource[] = [
-			{
-				accountId: item.accountId,
-				channelId: item.channelId,
-				channel: item.channel,
-				providerType: item.providerType,
-				priority: 0
+		const sources: StreamSource[] = [item, ...item.backups].map((source) => ({
+			accountId: source.accountId,
+			channelId: source.channelId,
+			channel: source.channel,
+			providerType: source.providerType
+		}));
+
+		// Looked up only once the sources the user chose are used up.
+		let addedOtherListings = false;
+		const addOtherListings = async () => {
+			if (addedOtherListings) return;
+			addedOtherListings = true;
+			const known = new Set(sources.map((source) => source.channelId));
+			for (const channel of await channelLineupService.getOtherListings(
+				item.channel,
+				MAX_OTHER_LISTINGS
+			)) {
+				if (known.has(channel.id)) continue;
+				sources.push({
+					accountId: channel.accountId,
+					channelId: channel.id,
+					channel,
+					providerType: channel.providerType
+				});
 			}
-		];
+		};
 
-		// Add internal channel-level fallback from the same account.
-		// When the primary channel fails (dead stream, unreachable redirect),
-		// try 2 other channels from the same working account before failing
-		// over to cross-account backups.
-		const internalFallbackCount = 2;
-		const fallbackRows = await db
-			.select()
-			.from(livetvChannels)
-			.where(
-				and(eq(livetvChannels.accountId, item.accountId), ne(livetvChannels.id, item.channelId))
-			)
-			.limit(internalFallbackCount);
-
-		for (let i = 0; i < fallbackRows.length; i++) {
-			const row = fallbackRows[i];
-			const stalkerData = (row.stalkerData ?? undefined) as
-				import('#lib/types/livetv.js').StalkerChannelData | undefined;
-			sources.push({
-				accountId: row.accountId,
-				channelId: row.id,
-				channel: {
-					id: row.id,
-					accountId: row.accountId,
-					providerType: row.providerType as import('#lib/types/livetv.js').LiveTvProviderType,
-					externalId: row.externalId,
-					name: row.name,
-					number: row.number,
-					logo: row.logo,
-					categoryId: row.categoryId,
-					categoryTitle: null,
-					providerCategoryId: row.providerCategoryId,
-					stalker: stalkerData,
-					createdAt: row.createdAt ?? new Date().toISOString(),
-					updatedAt: row.updatedAt ?? new Date().toISOString()
-				},
-				providerType: row.providerType as import('#lib/types/livetv.js').LiveTvProviderType,
-				priority: 0.1 + i * 0.1
-			});
-		}
-
-		for (const backup of item.backups) {
-			sources.push({
-				accountId: backup.accountId,
-				channelId: backup.channelId,
-				channel: backup.channel,
-				providerType: backup.providerType,
-				priority: backup.priority
-			});
+		const current = this.currentChannel(lineupItemId);
+		if (current && !failedChannels.has(current)) {
+			if (!sources.some((source) => source.channelId === current)) await addOtherListings();
+			const index = sources.findIndex((source) => source.channelId === current);
+			if (index > 0) sources.unshift(...sources.splice(index, 1));
 		}
 
 		// Try each source
 		const errors: Array<{ source: StreamSource; error: Error }> = [];
 
-		for (const source of sources) {
+		for (let i = 0; ; i++) {
+			if (i >= sources.length) await addOtherListings();
+			const source = sources[i];
+			if (!source) break;
+			if (failedChannels.has(source.channelId)) continue;
+
 			try {
 				const result = await this.resolveFromSource(source, lineupItemId, format);
 
-				if (source.priority > 0) {
+				if (source.channelId !== item.channelId && source.channelId !== current) {
 					this.failovers++;
 					logger.info(
 						{
+							lineupItemId,
 							backupAccountId: source.accountId,
+							backupChannel: source.channel.name,
 							failoverCount: this.failovers
 						},
 						'Used backup source'
@@ -232,14 +226,33 @@ export class LiveTvStreamService implements BackgroundService {
 		}
 
 		// All sources failed
-		const errorMessages = errors.map((e) => `[${e.source.priority}] ${e.error.message}`).join('; ');
+		const errorMessages = errors
+			.map((e) => `[${sources.indexOf(e.source)}] ${e.error.message}`)
+			.join('; ');
 		throw this.createError(
 			'ALL_SOURCES_FAILED',
 			`All ${sources.length} sources failed: ${errorMessages}`,
-			sources[0].accountId,
-			sources[0].channelId,
+			item.accountId,
+			item.channelId,
 			sources.length
 		);
+	}
+
+	/**
+	 * Note the source a lineup item streams from. The next playlist requests stay
+	 * on it: going back to a source that failed would interrupt the picture each
+	 * time.
+	 */
+	keepSource(lineupItemId: string, channelId: string): void {
+		this.currentChannels.set(lineupItemId, { channelId, at: Date.now() });
+	}
+
+	private currentChannel(lineupItemId: string): string | null {
+		const current = this.currentChannels.get(lineupItemId);
+		if (!current) return null;
+		if (Date.now() - current.at < KEEP_SOURCE_MS) return current.channelId;
+		this.currentChannels.delete(lineupItemId);
+		return null;
 	}
 
 	/**
