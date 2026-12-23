@@ -40,6 +40,27 @@ function createStalkerInput(language?: string): LiveTvAccountInput {
 	};
 }
 
+describe('LiveTvAccountManager stream limit', () => {
+	const playlist: LiveTvAccountInput = {
+		name: 'My playlist',
+		providerType: 'm3u',
+		m3uConfig: { fileContent: '#EXTM3U\n#EXTINF:-1,One\nhttp://example.com/1.m3u8\n' }
+	};
+
+	it('adds a tested playlist, which has no limit of its own', async () => {
+		const account = await new LiveTvAccountManager().createAccount(playlist);
+		expect(account.plexStreamLimit).toBe(2);
+	});
+
+	it('keeps the limit that was given', async () => {
+		const account = await new LiveTvAccountManager().createAccount({
+			...playlist,
+			plexStreamLimit: 5
+		});
+		expect(account.plexStreamLimit).toBe(5);
+	});
+});
+
 describe('LiveTvAccountManager stalker language threading', () => {
 	it('defaults the language to English when not provided', async () => {
 		// probeStalkerEndpoint probes the portal; offline portals fall back to

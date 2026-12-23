@@ -459,10 +459,10 @@ export class LiveTvAccountManager implements BackgroundService {
 		}
 
 		const [record] = await db.insert(livetvAccounts).values(insertData).returning();
-		savePlexStreamLimit(
-			accountId,
-			input.plexStreamLimit ?? insertData.playbackLimit ?? DEFAULT_PLEX_STREAM_LIMIT
-		);
+		// Without one, `getPlexStreamLimit` goes by the provider's, where 0 means none.
+		if (input.plexStreamLimit !== undefined) {
+			savePlexStreamLimit(accountId, input.plexStreamLimit);
+		}
 
 		logger.info(
 			{
