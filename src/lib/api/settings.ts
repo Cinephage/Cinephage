@@ -47,6 +47,8 @@ import type {
 } from '#lib/library/naming/types.js';
 import type { CapturedLogEntry, CapturedLogLevel } from '#lib/logging/log-capture.js';
 
+import type { GraphicsCardsResponse } from '#lib/types/playback.js';
+
 import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
 
 // ---------------------------------------------------------------------------
@@ -1440,6 +1442,11 @@ export async function savePlaybackSettings(
 	settings: PlaybackSettings
 ): Promise<PlaybackSettingsResponse> {
 	return apiPut<PlaybackSettingsResponse>('/api/settings/playback', settings);
+}
+
+/** The graphics cards of the server, each after a test encode. */
+export async function getGraphicsCards(): Promise<GraphicsCardsResponse> {
+	return apiGet<GraphicsCardsResponse>('/api/settings/playback/graphics-cards');
 }
 
 export interface PlaybackSessionSummary {

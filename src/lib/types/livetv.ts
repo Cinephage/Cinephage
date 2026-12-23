@@ -307,6 +307,8 @@ export interface M3uChannelData {
 	groupTitle?: string;
 	url: string;
 	tvgLogo?: string;
+	/** Request headers the playlist sets for this channel */
+	headers?: Record<string, string>;
 	attributes?: Record<string, string>;
 	/** Backup stream URLs for automatic failover */
 	backupUrls?: string[];

@@ -32,11 +32,11 @@
 import { getStreamUrlCache } from './StreamUrlCache.js';
 import { getLiveTvStreamService } from './LiveTvStreamService.js';
 import { createHlsToTsStream } from './HlsToTsConverter.js';
-import { getBaseUrlAsync } from '#lib/server/streaming/url.js';
 import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.js';
 import { mergePlaylistUnwrapHeaders } from './playlist-unwrap.js';
 import { streamAuthQuery } from './stream-auth-query.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { streamHost } from './stream-host.js';
 
 const logger = createChildLogger({ logDomain: 'livetv' as const });
 
@@ -51,16 +51,22 @@ function encodeProviderHeaders(headers?: Record<string, string>): string | undef
 
 /**
  * Build a LiveTV segment proxy URL builder for the shared HLS rewriter.
+ *
+ * The URLs are relative to the playlist (`requestUrl`), so a player asks for
+ * the rest where it got the playlist. The address set for exports may be one that
+ * this player cannot reach, such as a local name a TV does not resolve.
  */
 function makeLiveTvProxyUrlBuilder(
-	baseUrl: string,
+	requestUrl: URL,
 	lineupId: string,
 	encodedHeaders?: string,
 	authSuffix = ''
 ): (absoluteUrl: string, isSegment: boolean) => string {
+	// Asked for as `<id>/index.m3u8`, or as `<id>`.
+	const folder = requestUrl.pathname.endsWith('.m3u8') ? '' : `${encodeURIComponent(lineupId)}/`;
 	return (absoluteUrl: string, isSegment: boolean): string => {
 		const extension = isSegment ? 'ts' : 'm3u8';
-		let proxyUrl = `${baseUrl}/api/livetv/stream/${lineupId}/segment.${extension}?url=${encodeURIComponent(absoluteUrl)}`;
+		let proxyUrl = `${folder}segment.${extension}?url=${encodeURIComponent(absoluteUrl)}`;
 		if (encodedHeaders) {
 			proxyUrl += `&h=${encodeURIComponent(encodedHeaders)}`;
 		}
@@ -216,14 +222,12 @@ export async function handleStreamGet(
 				{
 					lineupId,
 					type: resolved.type,
-					url: resolved.url.substring(0, 50)
+					host: streamHost(resolved.url)
 				},
 				'[LiveTV Stream] HLS playlist mode'
 			);
 
 			{
-				const baseUrl = await getBaseUrlAsync(request);
-
 				// Invalidate cache BEFORE fetching - the token is consumed by the fetch
 				urlCache.invalidate(lineupId);
 
@@ -275,11 +279,11 @@ export async function handleStreamGet(
 					const encodedHeaders = encodeProviderHeaders(
 						mergePlaylistUnwrapHeaders(refreshed.providerHeaders, playlist)
 					);
-					urlCache.allowHostsFromPlaylist(lineupId, playlist);
+					urlCache.allowHostsFromPlaylist(lineupId, playlist, retryFinalUrl);
 					const rewritten = rewriteHlsPlaylistUrls(
 						playlist,
 						retryFinalUrl,
-						makeLiveTvProxyUrlBuilder(baseUrl, lineupId, encodedHeaders, authQuery)
+						makeLiveTvProxyUrlBuilder(url, lineupId, encodedHeaders, authQuery)
 					);
 
 					return new Response(rewritten, { status: 200, headers: HLS_RESPONSE_HEADERS });
@@ -314,12 +318,12 @@ export async function handleStreamGet(
 					});
 				}
 
-				urlCache.allowHostsFromPlaylist(lineupId, playlist);
+				urlCache.allowHostsFromPlaylist(lineupId, playlist, finalUrl);
 				const rewritten = rewriteHlsPlaylistUrls(
 					playlist,
 					finalUrl,
 					makeLiveTvProxyUrlBuilder(
-						baseUrl,
+						url,
 						lineupId,
 						encodeProviderHeaders(mergePlaylistUnwrapHeaders(resolved.providerHeaders, playlist)),
 						authQuery
@@ -339,7 +343,7 @@ export async function handleStreamGet(
 			logger.info(
 				{
 					lineupId,
-					url: resolved.url.substring(0, 60)
+					host: streamHost(resolved.url)
 				},
 				'[LiveTV Stream] Direct TS pipe'
 			);
@@ -374,7 +378,7 @@ export async function handleStreamGet(
 					lineupId,
 					type: resolved.type,
 					providerType: resolved.providerType,
-					url: resolved.url.substring(0, 50)
+					host: streamHost(resolved.url)
 				},
 				'[LiveTV Stream] HLS-to-TS conversion mode'
 			);
@@ -414,7 +418,7 @@ export async function handleStreamGet(
 				{
 					lineupId,
 					type: resolved.type,
-					url: resolved.url.substring(0, 60)
+					host: streamHost(resolved.url)
 				},
 				'[LiveTV Stream] Non-HLS stream, direct pipe'
 			);
@@ -429,6 +433,12 @@ export async function handleStreamGet(
 			});
 		}
 	} catch (error) {
+		// Zapping away before the answer is there ends the request: nothing failed.
+		if (request.signal.aborted) {
+			logger.debug({ lineupId }, '[LiveTV Stream] The viewer left before the stream started');
+			return new Response(null, { status: 499 });
+		}
+
 		const message = error instanceof Error ? error.message : 'Stream failed';
 		logger.error({ err: error, ...{ lineupId } }, '[LiveTV Stream] Stream failed');
 

@@ -3,8 +3,8 @@
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { listBuiltInProfiles } from '#lib/server/playback/device-profile.js';
-import { getFfmpegCapabilities, getFfmpegPath } from '#lib/server/playback/ffmpeg.js';
-import { resolveTranscodeAcceleration } from '#lib/server/playback/hardware-accel.js';
+import { getFfmpegCapabilities } from '#lib/server/playback/ffmpeg.js';
+import { resolveConfiguredAcceleration } from '#lib/server/playback/hardware-accel.js';
 import { getPlaybackSettings } from '#lib/server/settings/playback.js';
 
 /** Playback capabilities available to the signed-in client */
@@ -13,15 +13,10 @@ export const GET: RequestHandler = async (event) => {
 	if (authError) return authError;
 
 	const [ffmpeg, settings] = await Promise.all([getFfmpegCapabilities(), getPlaybackSettings()]);
-	// Report what transcodes will really use: the same live NVENC probe the
-	// manager runs, cached for five minutes by resolveTranscodeAcceleration.
+	// Report what transcodes will really use: the same live encode probe the
+	// manager runs, cached for five minutes.
 	// A hardcoded false told players hardware acceleration was unavailable.
-	const acceleration = ffmpeg.available
-		? await resolveTranscodeAcceleration(getFfmpegPath(), {
-				mode: settings.transcodeAcceleration ?? 'auto',
-				gpuIndex: settings.transcodeGpuIndex ?? 0
-			})
-		: null;
+	const acceleration = ffmpeg.available ? await resolveConfiguredAcceleration(settings) : null;
 	return Response.json({
 		protocolVersions: ['v1'],
 		modes: ['direct', 'remux', 'transcode'],

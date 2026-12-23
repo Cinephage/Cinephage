@@ -11,6 +11,7 @@
  * Known schemes:
  * - `daddylive-camo-1`: no request headers; segments are camouflaged containers
  *   unwrapped by the camo sniff chain.
+ * - `iptv-direct-1`: no request headers; segments are plain MPEG-TS.
  * - `zlive-referer-1`: every playlist and segment request needs
  *   `Referer: https://zlive.st/`; segments are plain MPEG-TS.
  */

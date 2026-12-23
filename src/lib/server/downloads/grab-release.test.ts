@@ -15,6 +15,8 @@ function release(overrides: Record<string, unknown> = {}): EnhancedReleaseResult
 		tmdbId: 348,
 		imdbId: 'tt0078748',
 		tvdbId: 1234,
+		publishDate: new Date('2026-01-02T03:04:05Z'),
+		torrent: { seeders: 12, minimumRatio: 1.1, minimumSeedTime: 4320 },
 		...overrides
 	} as unknown as EnhancedReleaseResult;
 }
@@ -32,8 +34,18 @@ describe('toGrabRelease', () => {
 			protocol: 'torrent',
 			tmdbId: 348,
 			imdbId: 'tt0078748',
-			tvdbId: 1234
+			tvdbId: 1234,
+			publishDate: new Date('2026-01-02T03:04:05Z'),
+			minimumRatio: 1.1,
+			minimumSeedTime: 4320
 		});
+	});
+
+	it('maps a release without torrent details', () => {
+		const mapped = toGrabRelease(release({ protocol: 'usenet', torrent: undefined }));
+
+		expect(mapped.protocol).toBe('usenet');
+		expect(mapped.minimumRatio).toBeUndefined();
 	});
 
 	it('leaves absent fields undefined instead of inventing values', () => {

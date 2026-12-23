@@ -408,3 +408,47 @@ describe('M3uProvider Unicode channel matching', () => {
 		expect(punct).toHaveLength(0);
 	});
 });
+
+describe('M3uProvider channel sync', () => {
+	it('keeps the number and the headers the playlist gives a channel', async () => {
+		const account = {
+			id: 'sync-account',
+			name: 'Sync M3U',
+			providerType: 'm3u' as const,
+			m3uConfig: {
+				userAgent: 'Account/1.0',
+				headers: { 'X-Key': 'k' },
+				fileContent: [
+					'#EXTM3U',
+					'#EXTINF:-1 tvg-id="arte" tvg-chno="7" group-title="Culture, Arts",Arte',
+					'#EXTVLCOPT:http-user-agent=Channel/2.0',
+					'http://example.com/arte.m3u8'
+				].join('\n')
+			}
+		};
+		testDb.db.insert(livetvAccounts).values(account).run();
+
+		const provider = new M3uProvider();
+		expect(await provider.syncChannels('sync-account')).toMatchObject({
+			success: true,
+			channelsAdded: 1
+		});
+
+		const row = testDb.db
+			.select()
+			.from(livetvChannels)
+			.all()
+			.find((channel) => channel.accountId === 'sync-account');
+		expect(row).toMatchObject({
+			externalId: 'arte',
+			name: 'Arte',
+			number: '7',
+			providerCategoryId: 'Culture, Arts'
+		});
+
+		const resolved = await provider.resolveStreamUrl({ ...createTestAccount(), ...account }, {
+			m3u: row?.m3uData
+		} as Parameters<M3uProvider['resolveStreamUrl']>[1]);
+		expect(resolved.headers).toEqual({ 'User-Agent': 'Channel/2.0', 'X-Key': 'k' });
+	});
+});

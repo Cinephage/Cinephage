@@ -22,10 +22,6 @@ vi.mock('./HlsToTsConverter.js', () => ({
 	createHlsToTsStream: createHlsToTsStreamMock
 }));
 
-vi.mock('#lib/server/streaming/url.js', () => ({
-	getBaseUrlAsync: vi.fn().mockResolvedValue('http://cinephage.test')
-}));
-
 describe('Live TV stream request handler', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -387,7 +383,8 @@ describe('Live TV stream request handler', () => {
 		controller.abort();
 
 		const response = await pending;
-		expect(response.status).toBe(502);
+		// The viewer left: that is no failure of the channel.
+		expect(response.status).toBe(499);
 	});
 	it('applies the playlist unwrap hint to segment proxy URLs', async () => {
 		const playlist =
@@ -414,7 +411,7 @@ describe('Live TV stream request handler', () => {
 			.find((line) => line.includes('segment.ts'));
 		expect(segmentUrl).toBeTruthy();
 
-		const encodedHeaders = new URL(segmentUrl!).searchParams.get('h');
+		const encodedHeaders = new URL(segmentUrl!, 'http://cinephage.test').searchParams.get('h');
 		expect(encodedHeaders).toBeTruthy();
 		expect(JSON.parse(atob(encodedHeaders!))).toEqual({ Referer: 'https://zlive.st/' });
 	});
@@ -440,13 +437,28 @@ describe('Live TV stream request handler', () => {
 		const response = await handleStreamGet('lineup-1', new Request(url), url);
 
 		expect(response.status).toBe(200);
-		expect(allowHostsFromPlaylistMock).toHaveBeenCalledWith('lineup-1', playlist);
+		expect(allowHostsFromPlaylistMock).toHaveBeenCalledWith(
+			'lineup-1',
+			playlist,
+			'https://provider.test/live/master.m3u8'
+		);
 		const variantUrl = (await response.text())
 			.split('\n')
 			.map((line) => line.trim())
-			.find((line) => line.startsWith('http'));
-		expect(variantUrl).toContain('/api/livetv/stream/lineup-1/segment.m3u8?url=');
+			.find((line) => line && !line.startsWith('#'));
+		// Relative: the player goes on where it got the playlist.
+		expect(variantUrl).toMatch(/^lineup-1\/segment\.m3u8\?url=/);
 		expect(variantUrl).toContain('&token=signed-token');
+
+		fetchFromUrlMock.mockResolvedValue({
+			response: new Response(playlist),
+			finalUrl: 'https://provider.test/live/master.m3u8'
+		});
+		const inFolder = new URL(
+			'http://cinephage.test/api/livetv/stream/lineup-1/index.m3u8?format=hls'
+		);
+		const again = await handleStreamGet('lineup-1', new Request(inFolder), inFolder);
+		expect(await again.text()).toMatch(/^segment\.m3u8\?url=/m);
 	});
 });
 

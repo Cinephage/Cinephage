@@ -10,7 +10,7 @@ import { and, eq, ne } from 'drizzle-orm';
 import type { SearchForSeriesParams, GrabResult } from './types.js';
 import type { AltTitleRefresher } from './alt-titles.js';
 import { preflightIndexerSearch, buildSearchCriteria, searchReleases } from './search-request.js';
-import { toGrabRelease } from './grab-release.js';
+import { toGrabRelease } from '#lib/server/downloads/grab-release.js';
 import { selectCoveredEpisodeIds } from './series-pack-coverage.js';
 import { getEpisodeInfo } from '#lib/server/indexers/types/release.js';
 import { createChildLogger } from '#lib/logging/index.js';
