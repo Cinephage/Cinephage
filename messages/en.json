@@ -6398,5 +6398,17 @@
 	"settings_integrationHealth_test": "Test",
 	"settings_integrationHealth_testOk": "OK in {ms} ms",
 	"settings_integrationHealth_testFailed": "Test failed",
-	"settings_integrationHealth_footnote": "Test runs the same check as the integration's own settings page, and its result is saved the same way. Testing a notification connection sends a real test message."
+	"settings_integrationHealth_footnote": "Test runs the same check as the integration's own settings page, and its result is saved the same way. Testing a notification connection sends a real test message.",
+	"task_name_recycleBinCleanup": "Recycle Bin Cleanup",
+	"task_desc_recycleBinCleanup": "Delete files that have been in the recycle bin for longer than the retention set in File Management. Does nothing while the retention is 0 days.",
+	"settings_fileManagement_recycleRetentionLabel": "Delete after (days)",
+	"settings_fileManagement_recycleRetentionHint": "Files that have been in the recycle bin for longer are deleted once a day. 0 keeps them until you empty the bin.",
+	"settings_fileManagement_recycleUsage": "{count} files, {size}",
+	"settings_fileManagement_recycleIsEmpty": "The recycle bin is empty",
+	"settings_fileManagement_recycleEmptyNow": "Empty now",
+	"settings_fileManagement_recycleEmptyTitle": "Empty the recycle bin",
+	"settings_fileManagement_recycleEmptyMessage": "Every file in the recycle bin of your root folders is deleted for good.",
+	"settings_fileManagement_recycleEmptied": "Recycle bin emptied, {size} freed",
+	"settings_fileManagement_recycleEmptyErrors": "{count} files could not be deleted. See the logs for details.",
+	"settings_fileManagement_recycleEmptyFailed": "The recycle bin could not be emptied"
 }
