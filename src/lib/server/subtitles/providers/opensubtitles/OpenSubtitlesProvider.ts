@@ -319,13 +319,19 @@ export class OpenSubtitlesProvider extends BaseSubtitleProvider {
 	}
 
 	/**
-	 * Make an API request
+	 * Make an API request.
+	 *
+	 * The service ends a session whenever it likes (a sign-in elsewhere, a
+	 * maintenance), long before the day we keep the token for. So a refused token
+	 * is dropped and the request made once more with a new one; only credentials
+	 * that are refused as well make it an authentication failure.
 	 */
 	private async makeRequest<T>(
 		endpoint: string,
 		params: Record<string, unknown>,
 		timeout: number = 30000,
-		method: 'GET' | 'POST' = 'GET'
+		method: 'GET' | 'POST' = 'GET',
+		isRetry = false
 	): Promise<T> {
 		const apiKey = this.config.apiKey;
 		if (!apiKey) {
@@ -342,8 +348,9 @@ export class OpenSubtitlesProvider extends BaseSubtitleProvider {
 		};
 
 		// Add auth token if available (set by authenticate() when username+password provided)
-		if (this.token) {
-			headers['Authorization'] = `Bearer ${this.token}`;
+		const usedToken = this.token;
+		if (usedToken) {
+			headers['Authorization'] = `Bearer ${usedToken}`;
 		}
 
 		let url: string;
@@ -379,6 +386,16 @@ export class OpenSubtitlesProvider extends BaseSubtitleProvider {
 
 		if (!response.ok) {
 			const errorText = await response.text();
+
+			if (response.status === 401 && usedToken && !isRetry) {
+				logger.debug('[OpenSubtitles] The session has ended, signing in again');
+				// Another request may have signed in again already.
+				if (this.token === usedToken) {
+					this.token = null;
+					this.tokenExpiry = null;
+				}
+				return this.makeRequest<T>(endpoint, params, timeout, method, true);
+			}
 
 			// Throw typed errors based on HTTP status
 			switch (response.status) {
