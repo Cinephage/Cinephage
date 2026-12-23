@@ -2564,7 +2564,8 @@ export const scoringProfileCreateSchema = z.object({
 	/** Music's own fallback switch; see MusicProfileService for why it is not upgradesAllowed. */
 	musicAllowFallback: z.boolean().optional(),
 	musicMinSizeMb: z.number().min(0).nullable().optional(),
-	musicMaxSizeMb: z.number().min(0).nullable().optional()
+	musicMaxSizeMb: z.number().min(0).nullable().optional(),
+	musicUpgradeUntil: z.number().int().min(0).nullable().optional()
 });
 
 export const scoringProfileUpdateSchema = scoringProfileCreateSchema.required().partial();

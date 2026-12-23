@@ -73,6 +73,8 @@ export interface ScoringProfile {
 	allowFallback?: boolean;
 	musicMinSizeMb?: number | null;
 	musicMaxSizeMb?: number | null;
+	/** Ladder rung up to which existing album files are replaced; null = never. */
+	musicUpgradeUntil?: number | null;
 }
 
 /** One rung of a music quality ladder, as the shared profile UI edits it. */
@@ -123,4 +125,5 @@ export interface ScoringProfileFormData {
 	musicAllowFallback?: boolean;
 	musicMinSizeMb?: number | null;
 	musicMaxSizeMb?: number | null;
+	musicUpgradeUntil?: number | null;
 }

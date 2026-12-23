@@ -137,6 +137,19 @@ export async function executeUpgradeMonitorTask(
 			}
 		}
 
+		// Albums have a ladder of their own and only take part when their profile
+		// names a rung to upgrade to, so this is usually an empty pass.
+		ctx?.checkCancelled();
+		const { searchMusicUpgrades } = await import('#lib/server/music/MusicUpgradeSearch.js');
+		const music = await searchMusicUpgrades(ctx?.abortSignal, {
+			ignoreCooldown,
+			cooldownHours,
+			taskHistoryId
+		});
+		itemsProcessed += music.searched;
+		itemsGrabbed += music.grabbed;
+		errors += music.errors;
+
 		logger.info(
 			{
 				totalProcessed: itemsProcessed,

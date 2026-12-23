@@ -749,6 +749,7 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'pending_releases', column: 'minimum_ratio' },
 		{ table: 'pending_releases', column: 'minimum_seed_time' }
 	],
+	220: [{ table: 'scoring_profiles', column: 'music_upgrade_until' }],
 	212: [{ table: 'requests', column: 'scoring_profile_id' }],
 	213: [
 		{ table: 'movie_files', column: 'is_placeholder' },

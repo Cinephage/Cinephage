@@ -28,6 +28,8 @@ export interface MusicProfile {
 	/** MB of audio; null on either side means no bound. */
 	minSizeMb: number | null;
 	maxSizeMb: number | null;
+	/** Rung up to which existing files are replaced; null = never. */
+	upgradeUntilTier: number | null;
 	isDefault: boolean;
 	isBuiltIn: boolean;
 	sortOrder: number;
@@ -40,6 +42,7 @@ export interface MusicProfileInput {
 	allowFallback?: boolean;
 	minSizeMb?: number | null;
 	maxSizeMb?: number | null;
+	upgradeUntilTier?: number | null;
 }
 
 function toPublic(
@@ -54,6 +57,7 @@ function toPublic(
 		allowFallback: row.musicAllowFallback ?? true,
 		minSizeMb: row.musicMinSizeMb ?? null,
 		maxSizeMb: row.musicMaxSizeMb ?? null,
+		upgradeUntilTier: row.musicUpgradeUntil ?? null,
 		isDefault: row.id === defaultId,
 		isBuiltIn: row.isBuiltIn ?? false,
 		sortOrder: 0
@@ -79,7 +83,8 @@ function toQualityProfile(row: MusicProfile): MusicQualityProfile {
 		allowFallback: row.allowFallback,
 		formatScores: DEFAULT_MUSIC_PROFILE.formatScores,
 		minSizeMb: row.minSizeMb,
-		maxSizeMb: row.maxSizeMb
+		maxSizeMb: row.maxSizeMb,
+		upgradeUntilTier: row.upgradeUntilTier
 	};
 }
 
@@ -118,6 +123,14 @@ function validateSizeBounds(minSizeMb?: number | null, maxSizeMb?: number | null
 	}
 	if (minSizeMb && maxSizeMb && minSizeMb > maxSizeMb) {
 		throw new ValidationError('The size floor cannot be above the ceiling');
+	}
+}
+
+/** Streaming holds no file, so an upgrade can only aim at a rung made of files. */
+function validateUpgradeTier(tier: number | null | undefined, tiers: MusicProfileTierRow[]): void {
+	if (tier === undefined || tier === null) return;
+	if (!Number.isInteger(tier) || !tiers[tier] || tiers[tier].kind === 'streaming') {
+		throw new ValidationError('The upgrade target is not a quality tier of this profile');
 	}
 }
 
@@ -246,6 +259,7 @@ export class MusicProfileService {
 		const name = input.name?.trim();
 		if (!name) throw new ValidationError('A music profile needs a name');
 		validateSizeBounds(input.minSizeMb, input.maxSizeMb);
+		validateUpgradeTier(input.upgradeUntilTier, tiers);
 
 		const row = db
 			.insert(scoringProfiles)
@@ -257,6 +271,7 @@ export class MusicProfileService {
 				musicAllowFallback: input.allowFallback ?? true,
 				musicMinSizeMb: input.minSizeMb ?? null,
 				musicMaxSizeMb: input.maxSizeMb ?? null,
+				musicUpgradeUntil: input.upgradeUntilTier ?? null,
 				isBuiltIn: false,
 				isDefault: false
 			})
@@ -286,6 +301,10 @@ export class MusicProfileService {
 			validateSizeBounds(minSizeMb, maxSizeMb);
 			if (input.minSizeMb !== undefined) values.musicMinSizeMb = input.minSizeMb;
 			if (input.maxSizeMb !== undefined) values.musicMaxSizeMb = input.maxSizeMb;
+		}
+		if (input.upgradeUntilTier !== undefined) {
+			validateUpgradeTier(input.upgradeUntilTier, values.musicTiers ?? existing.tiers);
+			values.musicUpgradeUntil = input.upgradeUntilTier;
 		}
 
 		const row = db

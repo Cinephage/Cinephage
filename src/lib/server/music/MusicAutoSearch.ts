@@ -12,6 +12,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import type { AlbumSummary } from '#lib/server/music/MusicAlbumService.js';
 import { musicGrabService } from '#lib/server/music/MusicGrabService.js';
 import { musicSearchService } from '#lib/server/music/MusicSearchService.js';
+import { isMusicUpgrade } from '#lib/server/music/album-quality.js';
 import type { MusicReleaseCandidate } from '#lib/server/music/MusicSearchService.js';
 
 const logger = createChildLogger({ module: 'MusicAutoSearch', logDomain: 'system' });
@@ -65,22 +66,28 @@ export function releaseMatchesAlbum(
  * rather than a release, it spends the network's scarcest resource to ask, and
  * a tracker release is still the better copy when one exists. Only when the
  * trackers leave nothing worth taking is the network worth asking.
+ *
+ * `betterThanTier` looks for an upgrade: only a release above that rung will do,
+ * and Soulseek is not asked, since the album already plays.
  */
 export async function autoSearchAlbum(
-	album: Pick<AlbumSummary, 'id' | 'title' | 'artistName'>
+	album: Pick<AlbumSummary, 'id' | 'title' | 'artistName'>,
+	options: { betterThanTier?: number } = {}
 ): Promise<AlbumAutoSearchResult> {
+	const { betterThanTier } = options;
 	try {
 		const choose = (search: { candidates: MusicReleaseCandidate[] }) =>
 			search.candidates.find(
 				(candidate) =>
 					candidate.accepted !== false &&
 					Boolean(candidate.guid) &&
+					(betterThanTier === undefined || isMusicUpgrade(candidate, betterThanTier)) &&
 					releaseMatchesAlbum(album.title, candidate.title, album.artistName)
 			);
 
 		let search = await musicSearchService.searchForAlbum(album.id);
 		let best = choose(search);
-		if (!best) {
+		if (!best && betterThanTier === undefined) {
 			search = await musicSearchService.searchForAlbum(album.id, { soulseek: true });
 			best = choose(search);
 		}
@@ -90,7 +97,7 @@ export async function autoSearchAlbum(
 				title: album.title,
 				grabbed: false,
 				releasesFound: search.candidates.length,
-				error: 'no accepted release',
+				error: betterThanTier === undefined ? 'no accepted release' : 'no better release',
 				errorKind: 'no-results'
 			};
 		}

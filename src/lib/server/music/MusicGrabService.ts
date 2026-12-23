@@ -13,6 +13,8 @@ import { musicStreamGrabService } from './MusicStreamGrabService.js';
 import { parseMusicStreamUrl } from './stream-url.js';
 import { publishGrab } from '#lib/server/notifications/core/app-events.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
+import { currentAlbumTier, isMusicUpgrade } from './album-quality.js';
+import { musicProfileService } from './MusicProfileService.js';
 
 const logger = createChildLogger({ module: 'MusicGrabService', logDomain: 'system' });
 
@@ -132,6 +134,13 @@ export class MusicGrabService {
 			throw new ValidationError('The chosen release has no magnet, torrent URL or info hash');
 		}
 
+		// A better copy of an album that already has files replaces them on import,
+		// whoever asked for it; otherwise every track would end up there twice.
+		const tier = album.hasFile
+			? currentAlbumTier(musicProfileService.resolveForAlbum(album.id), album.id)
+			: null;
+		const isUpgrade = tier !== null && isMusicUpgrade(chosen, tier);
+
 		// Soulseek: a peer and its exact files, requested as one batch so the
 		// album stays one queue row.
 		if (chosen.protocol === 'soulseek') {
@@ -183,7 +192,8 @@ export class MusicGrabService {
 				indexerName: chosen.indexerName ?? undefined,
 				protocol: 'soulseek',
 				size: chosen.size ?? undefined,
-				mediaItemId: album.mediaItemId
+				mediaItemId: album.mediaItemId,
+				isUpgrade
 			});
 
 			publishGrab({
@@ -255,7 +265,8 @@ export class MusicGrabService {
 				downloadUrl: chosen.downloadUrl ?? undefined,
 				protocol: 'usenet',
 				size: chosen.size ?? undefined,
-				mediaItemId: album.mediaItemId
+				mediaItemId: album.mediaItemId,
+				isUpgrade
 			});
 			publishGrab({
 				albumId: album.id,
@@ -328,7 +339,8 @@ export class MusicGrabService {
 			magnetUrl: chosen.magnetUrl ?? undefined,
 			protocol: chosen.protocol ?? 'torrent',
 			size: chosen.size ?? undefined,
-			mediaItemId: album.mediaItemId
+			mediaItemId: album.mediaItemId,
+			isUpgrade
 		});
 
 		publishGrab({
