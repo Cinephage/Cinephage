@@ -134,7 +134,7 @@ export class Addic7edProvider extends BaseSubtitleProvider {
 			const html = await this.fetchPage(`/search.php?search=${query}&Submit=Search`, timeout);
 			const page = parseEpisodePage(html);
 			if (page) {
-				if (isWanted(page) && findShowByName([page.show], criteria) === 0) return page;
+				if (isWanted(page) && (await findShowByName([page.show], criteria)) === 0) return page;
 				continue;
 			}
 
@@ -143,7 +143,7 @@ export class Addic7edProvider extends BaseSubtitleProvider {
 				if (isWanted(link)) links.set(link.show, link);
 			}
 			const shows = [...links.keys()];
-			const link = links.get(shows[findShowByName(shows, criteria)]);
+			const link = links.get(shows[await findShowByName(shows, criteria)]);
 			if (link) return parseEpisodePage(await this.fetchPage(link.path, timeout));
 		}
 		return null;

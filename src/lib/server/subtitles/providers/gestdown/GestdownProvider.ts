@@ -250,7 +250,7 @@ export class GestdownProvider extends BaseSubtitleProvider {
 					(criteria.tmdbId && show.tmdbId === criteria.tmdbId)
 			);
 			const names = candidates.map((show) => show.name);
-			const show = known ?? candidates[findShowByName(names, criteria)];
+			const show = known ?? candidates[await findShowByName(names, criteria)];
 			if (show) {
 				logger.debug(
 					{ searchTitle: title, matchedShow: show.name, showId: show.id },
