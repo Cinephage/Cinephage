@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { join } from 'node:path';
 import {
 	buildBaseTrickplayInfo,
 	buildReadyTrickplayInfo,
@@ -101,7 +102,7 @@ describe('trickplay-layout', () => {
 			'2',
 			'-start_number',
 			'0',
-			'/cache/tiles/tile_%05d.jpg'
+			join('/cache/tiles', 'tile_%05d.jpg')
 		]);
 
 		const tile = buildTrickplayTileFfmpegArgs({
@@ -120,7 +121,7 @@ describe('trickplay-layout', () => {
 			'-start_number',
 			'0',
 			'-i',
-			'/cache/tiles/tile_%05d.jpg',
+			join('/cache/tiles', 'tile_%05d.jpg'),
 			'-vf',
 			'tile=10x10',
 			'-q:v',
@@ -129,7 +130,7 @@ describe('trickplay-layout', () => {
 			'7',
 			'-start_number',
 			'0',
-			'/cache/trickplay/movie/m1/sprite_%03d.jpg'
+			join('/cache/trickplay/movie/m1', 'sprite_%03d.jpg')
 		]);
 	});
 
