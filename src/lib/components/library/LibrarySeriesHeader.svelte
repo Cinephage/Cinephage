@@ -273,20 +273,29 @@
 						icon: Package,
 						label: m.library_seriesHeader_seasonPacks(),
 						onSelect: onSearch
+					},
+					{
+						key: 'import',
+						icon: Download,
+						label: m.action_import(),
+						onSelect: onImport
 					}
 				]
 	);
 
-	const mobileActions = $derived<DetailAction[]>([
-		...desktopActions,
-		...(readOnly || !onEdit
-			? []
-			: [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }])
-	]);
+	const mobileActions = $derived<DetailAction[]>([...desktopActions]);
 
 	const adminMenu = $derived<DetailAction[]>([
-		...(onImport
-			? [{ key: 'import', icon: Download, label: m.action_import(), onSelect: onImport }]
+		...(onSubtitleAutoSearch
+			? [
+					{
+						key: 'auto-subs',
+						icon: Captions,
+						label: m.library_seriesHeader_autoDownloadSubs(),
+						busy: subtitleAutoSearching,
+						onSelect: onSubtitleAutoSearch
+					}
+				]
 			: []),
 		...(onRefresh
 			? [
@@ -296,17 +305,6 @@
 						label: refreshing ? m.common_loading() : m.library_seriesHeader_refreshTooltip(),
 						busy: refreshing,
 						onSelect: onRefresh
-					}
-				]
-			: []),
-		...(onSubtitleAutoSearch
-			? [
-					{
-						key: 'auto-subs',
-						icon: Captions,
-						label: m.library_seriesHeader_autoDownloadSubs(),
-						busy: subtitleAutoSearching,
-						onSelect: onSubtitleAutoSearch
 					}
 				]
 			: []),
@@ -345,7 +343,7 @@
 	// Every entry changes the library, which a viewer cannot do.
 	const menu = $derived(readOnly ? [] : adminMenu);
 
-	const mobileMenu = $derived(menu.filter((entry) => entry.key !== 'edit'));
+	const mobileMenu = $derived(menu.filter((entry) => entry.key));
 </script>
 
 <div class="flex flex-col gap-4">
