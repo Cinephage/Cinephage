@@ -203,12 +203,12 @@
 									</span>
 								{/if}
 								<span class="min-w-0 flex-1 leading-snug">
-									<span class={isTop ? 'font-medium text-base-content/80' : 'text-base-content/50'}
-										>{candidate.title}</span
-									>
+									<span class={isTop ? 'font-medium text-base-content/80' : 'text-base-content/50'}>
+										{candidate.title}
+									</span>
 									{#if candidate.year}<span class="text-base-content/50">
-											({candidate.year})</span
-										>{/if}
+											({candidate.year})
+										</span>{/if}
 									<span class="ml-1 text-base-content/40">· tmdb:{candidate.tmdbId}</span>
 								</span>
 								<span
@@ -250,8 +250,8 @@
 									: 'text-base-content/50'}"
 							>
 								{candidate.title}{#if candidate.year}<span class="font-normal text-base-content/50">
-										({candidate.year})</span
-									>{/if}
+										({candidate.year})
+									</span>{/if}
 								<span class="ml-1 text-base-content/40">· tmdb:{candidate.tmdbId}</span>
 							</span>
 							<progress
@@ -304,8 +304,9 @@
 							{#if allCandidates.length > 1}
 								<span
 									class="flex h-4 w-4 items-center justify-center rounded-full bg-white/25 text-[10px] font-bold"
-									>1</span
 								>
+									1
+								</span>
 							{/if}
 							{m.unmatched_file_forceMatchScore({ score: topScore })}
 						{/if}
@@ -359,8 +360,9 @@
 						{#if allCandidates.length > 1}
 							<span
 								class="flex h-4 w-4 items-center justify-center rounded-full bg-white/25 text-[10px] font-bold"
-								>1</span
 							>
+								1
+							</span>
 						{/if}
 						{m.unmatched_file_forceMatchScore({ score: topScore })}
 					{/if}

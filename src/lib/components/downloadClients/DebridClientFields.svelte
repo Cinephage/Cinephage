@@ -60,9 +60,9 @@
 					{name.length}/{maxNameLength}
 				</span>
 				{#if nameTooLong}
-					<span class="label-text-alt text-xs text-error"
-						>{m.validation_maxChars({ max: maxNameLength })}</span
-					>
+					<span class="label-text-alt text-xs text-error">
+						{m.validation_maxChars({ max: maxNameLength })}
+					</span>
 				{/if}
 			</div>
 		</div>
@@ -109,9 +109,9 @@
 					max="99"
 				/>
 				<div class="label py-1">
-					<span class="label-text-alt text-xs whitespace-normal"
-						>{m.downloadClient_priorityHelp()}</span
-					>
+					<span class="label-text-alt text-xs whitespace-normal">
+						{m.downloadClient_priorityHelp()}
+					</span>
 				</div>
 			</div>
 		{/if}
@@ -137,9 +137,9 @@
 				</label>
 			</div>
 			<div class="label py-1">
-				<span class="label-text-alt text-xs whitespace-normal"
-					>{m.downloadClient_contentTypesHelp()}</span
-				>
+				<span class="label-text-alt text-xs whitespace-normal">
+					{m.downloadClient_contentTypesHelp()}
+				</span>
 			</div>
 		</div>
 

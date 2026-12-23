@@ -3281,10 +3281,10 @@
 						max={bulkProgress.total}
 					></progress>
 					<div class="mt-1 flex justify-between text-xs text-base-content/50">
-						<span
-							>{bulkProgress.completed} completed{#if bulkProgress.failed > 0}, {bulkProgress.failed}
-								failed{/if}</span
-						>
+						<span>
+							{bulkProgress.completed} completed{#if bulkProgress.failed > 0}, {bulkProgress.failed}
+								failed{/if}
+						</span>
 						<span>{progressRemaining} remaining</span>
 					</div>
 				</div>
@@ -3329,9 +3329,9 @@
 								{m.activity_unmatched_noDestination({
 									type: selectedMediaType === 'tv' ? 'TV' : 'Movie'
 								})}
-								<a class="link" href={resolvePath('/settings/library/root-folders')}
-									>{m.activity_unmatched_noDestinationLink()}</a
-								>
+								<a class="link" href={resolvePath('/settings/library/root-folders')}>
+									{m.activity_unmatched_noDestinationLink()}
+								</a>
 							</span>
 						</div>
 					{:else}

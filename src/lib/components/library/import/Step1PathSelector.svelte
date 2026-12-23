@@ -133,8 +133,8 @@
 					{m.library_import_sourcePathHintFile()}
 				{:else}
 					{m.library_import_sourcePathHintGeneral()}
-				{/if}</span
-			>
+				{/if}
+			</span>
 			<input
 				class="input-bordered input w-full"
 				placeholder={m.library_import_sourcePathPlaceholder()}
@@ -143,9 +143,9 @@
 		</label>
 
 		<div class="md:self-end">
-			<span class="label-text invisible hidden text-sm font-medium md:block"
-				>{m.library_import_detectMedia()}</span
-			>
+			<span class="label-text invisible hidden text-sm font-medium md:block">
+				{m.library_import_detectMedia()}
+			</span>
 			<button
 				type="button"
 				class="btn w-full btn-primary md:w-auto"

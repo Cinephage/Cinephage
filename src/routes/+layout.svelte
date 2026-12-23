@@ -681,9 +681,9 @@
 				<div class="mx-2 flex min-w-0 flex-1 items-center gap-2 px-2">
 					<img src={withBase('/logo.png')} alt="" class="h-8 w-8 rounded" />
 					<div class="relative min-w-0">
-						<span class="block truncate pr-10 text-xl leading-tight font-bold"
-							>{m.common_appName()}</span
-						>
+						<span class="block truncate pr-10 text-xl leading-tight font-bold">
+							{m.common_appName()}
+						</span>
 
 						<span
 							class="absolute -top-1 right-0 badge h-4 min-h-4 px-1 badge-xs font-semibold badge-warning"
@@ -752,9 +752,9 @@
 						<div class="flex min-w-0 items-center gap-2">
 							<img src={withBase('/logo.png')} alt="" class="h-7 w-7 rounded" />
 							<div class="relative min-w-0">
-								<span class="block truncate pr-10 text-xl leading-tight font-bold"
-									>{m.common_appName()}</span
-								>
+								<span class="block truncate pr-10 text-xl leading-tight font-bold">
+									{m.common_appName()}
+								</span>
 
 								<span
 									class="absolute -top-1 right-0 badge h-4 min-h-4 px-1 badge-xs font-semibold badge-warning"
@@ -930,8 +930,10 @@
 													class="absolute -top-2 -right-2.5 badge h-4 min-h-4 px-1 badge-xs font-semibold {badge.tone ===
 													'error'
 														? 'badge-error'
-														: 'badge-primary'}">{badge.count}</span
+														: 'badge-primary'}"
 												>
+													{badge.count}
+												</span>
 											{/if}
 										</span>
 										{#if layoutState.isSidebarExpanded}
@@ -940,8 +942,10 @@
 												<span
 													class="ml-auto badge badge-sm font-semibold {badge.tone === 'error'
 														? 'badge-error'
-														: 'badge-primary'}">{badge.count}</span
+														: 'badge-primary'}"
 												>
+													{badge.count}
+												</span>
 											{/if}
 										{/if}
 									</a>

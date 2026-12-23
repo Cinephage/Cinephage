@@ -814,8 +814,8 @@
 						</div>
 					</div>
 				</div>
-			</div></SettingsSection
-		>
+			</div>
+		</SettingsSection>
 	{/if}
 
 	<!-- Danger zone: hidden when the target is the sole admin -->

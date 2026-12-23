@@ -54,9 +54,9 @@
 						? ''
 						: '-rotate-90'}"
 				/>
-				<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase"
-					>{m.common_movies()}</span
-				>
+				<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+					{m.common_movies()}
+				</span>
 			</span>
 			<span class="badge text-xs font-medium text-base-content/90 badge-info">{movieCount}</span>
 		</button>
@@ -88,24 +88,24 @@
 									{/if}
 								</div>
 								{#if suggestsTvFromMovie(group)}
-									<span class="mt-1 badge badge-outline badge-xs text-info"
-										>{m.library_import_looksLikeTvBadge()}</span
-									>
+									<span class="mt-1 badge badge-outline badge-xs text-info">
+										{m.library_import_looksLikeTvBadge()}
+									</span>
 								{/if}
 							</div>
 							<div class="flex shrink-0 items-center gap-2">
 								{#if importedGroupIds.includes(group.id)}
-									<span class="badge badge-sm badge-success"
-										>{m.library_import_badgeImported()}</span
-									>
+									<span class="badge badge-sm badge-success">
+										{m.library_import_badgeImported()}
+									</span>
 								{:else if skippedGroupIds.includes(group.id)}
 									<span class="badge badge-ghost badge-sm">{m.library_import_badgeSkipped()}</span>
 								{:else if getGroupActionLabel(group) === 'link'}
 									<span class="badge badge-sm badge-info">{m.activity_unmatched_linkNow()}</span>
 								{:else if getGroupActionLabel(group) === 'enroll'}
-									<span class="badge badge-outline badge-sm"
-										>{m.activity_unmatched_enrollAction()}</span
-									>
+									<span class="badge badge-outline badge-sm">
+										{m.activity_unmatched_enrollAction()}
+									</span>
 								{:else if canImportGroup(group)}
 									<span class="badge badge-sm badge-success">{m.library_import_ready()}</span>
 								{:else}
@@ -133,13 +133,13 @@
 						? ''
 						: '-rotate-90'}"
 				/>
-				<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase"
-					>{m.common_tvShows()}</span
-				>
+				<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+					{m.common_tvShows()}
+				</span>
 			</span>
-			<span class="badge text-xs font-medium text-base-content/90 badge-info"
-				>{tvSections.length}</span
-			>
+			<span class="badge text-xs font-medium text-base-content/90 badge-info">
+				{tvSections.length}
+			</span>
 		</button>
 	{/if}
 	{#if tvSections.length > 0 && tvExpanded}
@@ -158,22 +158,22 @@
 						<div class="min-w-0 flex-1">
 							<div class="truncate text-sm font-medium sm:text-base">{section.label}</div>
 							<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/70">
-								<span
-									>{section.items.length === 1
+								<span>
+									{section.items.length === 1
 										? m.library_import_episodeCountSingular({ count: section.items.length })
-										: m.library_import_episodeCount({ count: section.items.length })}</span
-								>
+										: m.library_import_episodeCount({ count: section.items.length })}
+								</span>
 								{#if section.seasonSections && section.seasonSections.length > 0}
 									<span>•</span>
-									<span
-										>{section.seasonSections.length === 1
+									<span>
+										{section.seasonSections.length === 1
 											? m.library_import_seasonNumber({
 													number: section.seasonSections[0].seasonNumber ?? 0
 												})
 											: m.library_import_seasonCount({
 													count: section.seasonSections.length
-												})}</span
-									>
+												})}
+									</span>
 								{/if}
 								<!-- Divider -->
 								<div class="border-t border-base-300"></div>

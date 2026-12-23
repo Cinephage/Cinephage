@@ -191,11 +191,11 @@
 					class="mt-2 flex w-full items-center justify-between rounded-md border border-base-content/10 bg-base-content/5 px-2.5 py-1.5 text-xs text-base-content/60 transition-colors hover:bg-base-content/10 sm:hidden"
 					onclick={() => (showAllCandidates = !showAllCandidates)}
 				>
-					<span
-						>{aggregatedCandidates.length === 1
+					<span>
+						{aggregatedCandidates.length === 1
 							? m.unmatched_candidates_count({ count: 1 })
-							: m.unmatched_candidates_count({ count: aggregatedCandidates.length })}</span
-					>
+							: m.unmatched_candidates_count({ count: aggregatedCandidates.length })}
+					</span>
 					{#if showAllCandidates}
 						<ChevronUp class="h-3.5 w-3.5" />
 					{:else}
@@ -234,8 +234,8 @@
 									{candidate.title}{#if candidate.year}<span
 											class="font-normal text-base-content/50"
 										>
-											({candidate.year})</span
-										>{/if}
+											({candidate.year})
+										</span>{/if}
 									<span class="ml-1 text-base-content/40">· tmdb:{candidate.tmdbId}</span>
 								</span>
 								<span
@@ -281,8 +281,8 @@
 									: 'text-base-content/50'}"
 							>
 								{candidate.title}{#if candidate.year}<span class="font-normal text-base-content/50">
-										({candidate.year})</span
-									>{/if}
+										({candidate.year})
+									</span>{/if}
 								<span class="ml-1 text-base-content/40">· tmdb:{candidate.tmdbId}</span>
 							</span>
 							<progress
@@ -332,8 +332,9 @@
 							{#if aggregatedCandidates.length > 1}
 								<span
 									class="flex h-4 w-4 items-center justify-center rounded-full bg-white/25 text-[10px] font-bold"
-									>1</span
 								>
+									1
+								</span>
 							{/if}
 							{m.unmatched_file_forceMatchScore({ score: topScore })}
 						{/if}
@@ -389,8 +390,9 @@
 					{#if aggregatedCandidates.length > 1}
 						<span
 							class="flex h-4 w-4 items-center justify-center rounded-full bg-white/25 text-[10px] font-bold"
-							>1</span
 						>
+							1
+						</span>
 					{/if}
 					{m.unmatched_file_forceMatchScore({ score: topScore })}
 				{/if}
@@ -441,8 +443,9 @@
 				{#each folder.files as file (file.id)}
 					<div class="rounded-md bg-base-content/5 px-3 py-2 text-xs">
 						<div class="flex items-center justify-between gap-2">
-							<span class="truncate font-medium text-base-content/80">{getFileName(file.path)}</span
-							>
+							<span class="truncate font-medium text-base-content/80">
+								{getFileName(file.path)}
+							</span>
 							<div class="flex shrink-0 items-center gap-1.5">
 								{#if file.parsedSeason !== null && file.parsedEpisode !== null}
 									<span class="badge badge-xs badge-secondary">

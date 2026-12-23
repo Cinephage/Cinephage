@@ -122,9 +122,9 @@
 		{#if channel.epgSourceChannelId && channel.epgSourceChannel}
 			<div class="mb-4 flex items-center gap-2 rounded-lg bg-info/10 px-3 py-2 text-sm text-info">
 				<Calendar class="h-4 w-4" />
-				<span
-					>{m.livetv_channelScheduleModal_epgFrom({ source: channel.epgSourceChannel.name })}</span
-				>
+				<span>
+					{m.livetv_channelScheduleModal_epgFrom({ source: channel.epgSourceChannel.name })}
+				</span>
 			</div>
 		{/if}
 
@@ -169,9 +169,9 @@
 									<div class="flex items-center gap-2">
 										<span class="font-medium">{program.title}</span>
 										{#if isCurrent}
-											<span class="badge badge-sm badge-primary"
-												>{m.livetv_channelScheduleModal_liveBadge()}</span
-											>
+											<span class="badge badge-sm badge-primary">
+												{m.livetv_channelScheduleModal_liveBadge()}
+											</span>
 										{/if}
 										{#if program.category}
 											<span class="badge badge-ghost badge-sm">{program.category}</span>

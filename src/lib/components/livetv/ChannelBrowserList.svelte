@@ -271,9 +271,9 @@
 							<td>
 								{#if isBackupMode}
 									{#if excluded}
-										<span class="badge badge-ghost badge-sm"
-											>{m.livetv_channelBrowserModal_primary()}</span
-										>
+										<span class="badge badge-ghost badge-sm">
+											{m.livetv_channelBrowserModal_primary()}
+										</span>
 									{:else}
 										<button
 											class="btn btn-ghost btn-xs"

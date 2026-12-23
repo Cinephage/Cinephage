@@ -596,8 +596,10 @@ result and timestamp (one line per media server). -->
 			<p class="text-xs text-base-content/40">
 				Play counts come from your media server - <a
 					href={resolvePath('/settings/integrations/media-browsers')}
-					class="link">connect and enable one</a
-				> to see your most played titles here.
+					class="link"
+				>
+					connect and enable one
+				</a> to see your most played titles here.
 			</p>
 		</div>
 	{:else}

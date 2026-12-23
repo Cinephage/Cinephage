@@ -261,8 +261,9 @@
 							{/each}
 							{#if inLibraryCount > 0}
 								<span>•</span>
-								<span class="text-success">{m.music_inLibraryCount({ count: inLibraryCount })}</span
-								>
+								<span class="text-success">
+									{m.music_inLibraryCount({ count: inLibraryCount })}
+								</span>
 							{/if}
 						</div>
 					</div>

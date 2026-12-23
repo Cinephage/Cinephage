@@ -37,19 +37,19 @@
 			</p>
 		</div>
 		<div class="flex flex-wrap items-center gap-2 text-xs">
-			<span class="badge badge-outline"
-				>{m.library_import_needsInputCount({ count: pendingCount })}</span
-			>
-			<span class="badge badge-primary"
-				>{m.library_import_selectedCount({ count: remainingCount })}</span
-			>
-			<span class="badge badge-success"
-				>{m.library_import_importedCount({ count: importedCount })}</span
-			>
+			<span class="badge badge-outline">
+				{m.library_import_needsInputCount({ count: pendingCount })}
+			</span>
+			<span class="badge badge-primary">
+				{m.library_import_selectedCount({ count: remainingCount })}
+			</span>
+			<span class="badge badge-success">
+				{m.library_import_importedCount({ count: importedCount })}
+			</span>
 			{#if skippedCount > 0}
-				<span class="badge badge-ghost"
-					>{m.library_import_skippedCount({ count: skippedCount })}</span
-				>
+				<span class="badge badge-ghost">
+					{m.library_import_skippedCount({ count: skippedCount })}
+				</span>
 			{/if}
 		</div>
 	</div>

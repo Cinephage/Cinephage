@@ -507,14 +507,15 @@
 										{/if}
 									</td>
 									<td>
-										<span class="badge badge-ghost badge-sm"
-											>{providerLabel(connection.provider)}</span
-										>
+										<span class="badge badge-ghost badge-sm">
+											{providerLabel(connection.provider)}
+										</span>
 									</td>
 									<td class="hidden md:table-cell">
 										{#if connection.events.includes('*')}
-											<span class="badge badge-outline badge-sm">{m.notifications_allEvents()}</span
-											>
+											<span class="badge badge-outline badge-sm">
+												{m.notifications_allEvents()}
+											</span>
 										{:else}
 											<div class="flex flex-wrap gap-1">
 												{#each connection.events as event (event)}
@@ -640,14 +641,14 @@
 						<tbody>
 							{#each data.deliveries as delivery (delivery.id)}
 								<tr>
-									<td class="whitespace-nowrap text-base-content/70"
-										>{formatTime(delivery.createdAt)}</td
-									>
+									<td class="whitespace-nowrap text-base-content/70">
+										{formatTime(delivery.createdAt)}
+									</td>
 									<td>
 										{delivery.connectionName ?? '-'}
-										<span class="text-xs text-base-content/50"
-											>{delivery.connectionProvider ?? ''}</span
-										>
+										<span class="text-xs text-base-content/50">
+											{delivery.connectionProvider ?? ''}
+										</span>
 									</td>
 									<td>{eventLabel(delivery.event)}</td>
 									<td>

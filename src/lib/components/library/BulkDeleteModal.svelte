@@ -124,28 +124,28 @@
 	{#if hasActiveDownloads && (actionMode === 'remove_only' || actionMode === 'remove_and_delete')}
 		<div class="mt-3 alert alert-warning">
 			<Download class="h-4 w-4" />
-			<span class="text-sm"
-				>{m.library_bulkDelete_activeDownloadsWarning({ count: activeDownloadCount })}</span
-			>
+			<span class="text-sm">
+				{m.library_bulkDelete_activeDownloadsWarning({ count: activeDownloadCount })}
+			</span>
 		</div>
 	{/if}
 
 	{#if actionMode === 'remove_and_delete'}
 		<div class="mt-3 alert alert-error">
 			<Trash2 class="h-4 w-4" />
-			<span class="text-sm"
-				>{m.library_bulkDelete_alertRemoveAndDelete({
+			<span class="text-sm">
+				{m.library_bulkDelete_alertRemoveAndDelete({
 					count: selectedCount,
 					items: itemLabel
-				})}</span
-			>
+				})}
+			</span>
 		</div>
 	{:else if actionMode === 'remove_only'}
 		<div class="mt-3 alert alert-error">
 			<Trash2 class="h-4 w-4" />
-			<span class="text-sm"
-				>{m.library_bulkDelete_alertRemoveOnly({ count: selectedCount, items: itemLabel })}</span
-			>
+			<span class="text-sm">
+				{m.library_bulkDelete_alertRemoveOnly({ count: selectedCount, items: itemLabel })}
+			</span>
 		</div>
 	{:else if actionMode === 'delete_files'}
 		<div class="mt-3 alert alert-warning">

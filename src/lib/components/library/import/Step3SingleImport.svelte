@@ -144,12 +144,12 @@
 				>
 					<option disabled value="">{m.library_import_selectRootFolder()}</option>
 					{#each destinationLibrariesForType as library (library.id)}
-						<option value={library.id}
-							>{library.name}
+						<option value={library.id}>
+							{library.name}
 							{#if library.defaultRootFolderPath}
 								- {library.defaultRootFolderPath}
-							{/if}</option
-						>
+							{/if}
+						</option>
 					{/each}
 				</select>
 			{/if}
@@ -249,18 +249,18 @@
 			<div class="mt-3 alert text-sm alert-warning">
 				<span>
 					{m.library_import_importOpenedFor()}
-					<strong
-						>{routeImportContext.title || `TMDB ${routeImportContext.tmdbId}`}
+					<strong>
+						{routeImportContext.title || `TMDB ${routeImportContext.tmdbId}`}
 						{#if routeImportContext.year}
 							({routeImportContext.year})
-						{/if}</strong
-					>, {m.library_import_butSelectedMatchIs()}
-					<strong
-						>{selectedMatch.title}
+						{/if}
+					</strong>, {m.library_import_butSelectedMatchIs()}
+					<strong>
+						{selectedMatch.title}
 						{#if selectedMatch.year}
 							({selectedMatch.year})
-						{/if}</strong
-					>.
+						{/if}
+					</strong>.
 				</span>
 			</div>
 		{/if}
@@ -291,9 +291,9 @@
 							})})
 						{/if}
 						{#if batchSeasonOverride !== null}
-							<span class="ml-2 text-base-content/70"
-								>{m.library_import_summaryOverrideSeason({ season: batchSeasonOverride })}</span
-							>
+							<span class="ml-2 text-base-content/70">
+								{m.library_import_summaryOverrideSeason({ season: batchSeasonOverride })}
+							</span>
 						{/if}
 					{:else}
 						<span class="text-base-content/60">{m.library_import_summaryEpisode()}</span>
@@ -325,9 +325,9 @@
 			</span>
 			<span>
 				<span class="block font-medium">{m.library_import_runInBackground()}</span>
-				<span class="block text-sm text-base-content/70"
-					>{m.library_import_runInBackgroundHint()}</span
-				>
+				<span class="block text-sm text-base-content/70">
+					{m.library_import_runInBackgroundHint()}
+				</span>
 			</span>
 		</span>
 		<input

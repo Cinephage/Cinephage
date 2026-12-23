@@ -220,9 +220,9 @@
 			<h2 class="text-lg font-bold">{m.music_addMusic()}</h2>
 			<p class="mt-0.5 text-sm text-base-content/55">{m.music_addMusicHint()}</p>
 		</div>
-		<button class="btn btn-circle btn-ghost btn-sm" onclick={onClose} aria-label={m.action_close()}
-			>✕</button
-		>
+		<button class="btn btn-circle btn-ghost btn-sm" onclick={onClose} aria-label={m.action_close()}>
+			✕
+		</button>
 	</div>
 
 	<div class="tabs-box mt-3 tabs w-fit tabs-sm">

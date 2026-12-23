@@ -300,9 +300,9 @@
 							{/if}
 						</span>
 						{#if percentComplete === 100}
-							<span class="badge badge-xs badge-success"
-								>{m.library_seasonAccordion_completeBadge()}</span
-							>
+							<span class="badge badge-xs badge-success">
+								{m.library_seasonAccordion_completeBadge()}
+							</span>
 						{:else if percentComplete > 0}
 							<span class="badge badge-xs badge-primary">{percentComplete}%</span>
 						{/if}
@@ -442,15 +442,16 @@
 								{/if}
 								<th class="w-12 text-center">{m.library_seasonAccordion_episodeNumberColumn()}</th>
 								<th>{m.library_seasonAccordion_titleColumn()}</th>
-								<th class="hidden w-36 sm:table-cell"
-									>{m.library_seasonAccordion_airDateColumn()}</th
-								>
-								<th class="hidden w-32 sm:table-cell">{m.library_seasonAccordion_statusColumn()}</th
-								>
+								<th class="hidden w-36 sm:table-cell">
+									{m.library_seasonAccordion_airDateColumn()}
+								</th>
+								<th class="hidden w-32 sm:table-cell">
+									{m.library_seasonAccordion_statusColumn()}
+								</th>
 								<th class="hidden w-20 sm:table-cell">{m.library_seasonAccordion_sizeColumn()}</th>
-								<th class="hidden w-28 sm:table-cell"
-									>{m.library_seasonAccordion_actionsColumn()}</th
-								>
+								<th class="hidden w-28 sm:table-cell">
+									{m.library_seasonAccordion_actionsColumn()}
+								</th>
 							</tr>
 						</thead>
 						<tbody>

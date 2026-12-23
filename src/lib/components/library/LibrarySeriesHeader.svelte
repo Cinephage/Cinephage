@@ -495,9 +495,9 @@
 									{m.common_episodes()}
 								</span>
 								{#if percentComplete === 100}
-									<span class="badge badge-sm badge-success"
-										>{m.library_seriesHeader_complete()}</span
-									>
+									<span class="badge badge-sm badge-success">
+										{m.library_seriesHeader_complete()}
+									</span>
 								{:else if percentComplete > 0}
 									<span class="badge badge-sm badge-primary">{percentComplete}%</span>
 								{/if}

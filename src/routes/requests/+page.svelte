@@ -416,8 +416,9 @@
 												{/if}
 											</a>
 											{#if row.autoApproved}
-												<span class="badge badge-outline badge-xs">{m.requests_autoApproved()}</span
-												>
+												<span class="badge badge-outline badge-xs">
+													{m.requests_autoApproved()}
+												</span>
 											{/if}
 										</div>
 										{#if scopeSummary(row)}

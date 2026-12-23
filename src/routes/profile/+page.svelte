@@ -673,9 +673,9 @@
 							{m.action_save()}
 						</button>
 
-						<button class="btn btn-ghost btn-sm" onclick={() => (editingName = false)}
-							>{m.action_cancel()}</button
-						>
+						<button class="btn btn-ghost btn-sm" onclick={() => (editingName = false)}>
+							{m.action_cancel()}
+						</button>
 					</div>
 				{:else}
 					<div class="flex items-center gap-2">

@@ -193,9 +193,9 @@
 							{m.library_add_noRootFoldersConfigured({
 								mediaType: m.common_movies().toLowerCase()
 							})}
-							<a href={resolve('settings/library/libraries')} class="link"
-								>{m.library_add_addOneInSettings()}</a
-							>
+							<a href={resolve('settings/library/libraries')} class="link">
+								{m.library_add_addOneInSettings()}
+							</a>
 						</span>
 					</div>
 				{:else}
@@ -304,9 +304,9 @@
 							{m.library_add_noRootFoldersConfigured({
 								mediaType: m.common_tvShows().toLowerCase()
 							})}
-							<a href={resolve('settings/library/libraries')} class="link"
-								>{m.library_add_addOneInSettings()}</a
-							>
+							<a href={resolve('settings/library/libraries')} class="link">
+								{m.library_add_addOneInSettings()}
+							</a>
 						</span>
 					</div>
 				{:else}
@@ -400,11 +400,9 @@
 					bind:checked={monitorSpecials}
 					disabled={!tvMonitored}
 				/>
-				<span
-					>{monitorSpecials
-						? m.library_add_monitorSpecialsYes()
-						: m.library_add_monitorSpecialsNo()}</span
-				>
+				<span>
+					{monitorSpecials ? m.library_add_monitorSpecialsYes() : m.library_add_monitorSpecialsNo()}
+				</span>
 			</label>
 
 			<!-- Series Type -->
@@ -431,9 +429,9 @@
 					class="toggle shrink-0 toggle-primary toggle-sm"
 					bind:checked={seasonFolder}
 				/>
-				<span
-					>{seasonFolder ? m.library_add_seasonFoldersYes() : m.library_add_seasonFoldersNo()}</span
-				>
+				<span>
+					{seasonFolder ? m.library_add_seasonFoldersYes() : m.library_add_seasonFoldersNo()}
+				</span>
 			</label>
 		</section>
 	{/if}

@@ -563,9 +563,9 @@
 						{formatTime(new Date(selectedProgram.program.endTime))}
 					</span>
 					{#if isCurrentlyAiring(selectedProgram.program)}
-						<span class="badge badge-sm badge-primary"
-							>{m.livetv_channelScheduleModal_liveBadge()}</span
-						>
+						<span class="badge badge-sm badge-primary">
+							{m.livetv_channelScheduleModal_liveBadge()}
+						</span>
 					{/if}
 				</div>
 

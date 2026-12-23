@@ -823,9 +823,9 @@
 						<X class="h-3 w-3" />
 					</button>
 				{/each}
-				<button class="btn btn-ghost text-error btn-xs" onclick={resetFilters}
-					>{m.action_clear()}</button
-				>
+				<button class="btn btn-ghost text-error btn-xs" onclick={resetFilters}>
+					{m.action_clear()}
+				</button>
 			</div>
 		{/if}
 
@@ -870,7 +870,8 @@
 					class="h-6 w-6 shrink-0 stroke-current"
 					fill="none"
 					viewBox="0 0 24 24"
-					><path
+				>
+					<path
 						stroke-linecap="round"
 						stroke-linejoin="round"
 						stroke-width="2"
@@ -925,9 +926,9 @@
 					{#if isSearching}
 						<span class="loading loading-lg loading-dots text-primary"></span>
 					{:else if searchPagination && searchPagination.page >= searchPagination.total_pages && searchResults.length > 0}
-						<span class="text-sm tracking-widest text-base-content/30 uppercase"
-							>{m.common_endOfResults()}</span
-						>
+						<span class="text-sm tracking-widest text-base-content/30 uppercase">
+							{m.common_endOfResults()}
+						</span>
 					{/if}
 				</div>
 			</div>
@@ -1109,9 +1110,9 @@
 						</svg>
 						<p class="text-2xl font-bold">{m.discover_noResultsFound()}</p>
 						<p class="mt-2">{m.discover_noGridResultsHint()}</p>
-						<button class="btn mt-6 btn-primary" onclick={resetFilters}
-							>{m.discover_clearFilters()}</button
-						>
+						<button class="btn mt-6 btn-primary" onclick={resetFilters}>
+							{m.discover_clearFilters()}
+						</button>
 					</div>
 				{/if}
 
@@ -1120,9 +1121,9 @@
 					{#if isLoadingMore}
 						<span class="loading loading-lg loading-dots text-primary"></span>
 					{:else if currentPage >= view.pagination.total_pages && allResults.length > 0}
-						<span class="text-sm tracking-widest text-base-content/30 uppercase"
-							>{m.common_endOfResults()}</span
-						>
+						<span class="text-sm tracking-widest text-base-content/30 uppercase">
+							{m.common_endOfResults()}
+						</span>
 					{/if}
 				</div>
 			</div>

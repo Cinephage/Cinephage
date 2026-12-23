@@ -521,9 +521,9 @@
 								</span>
 							{:else if !hasRequirementCounts}
 								<CaptionsOff size={12} aria-hidden="true" class="text-warning" />
-								<span class="text-xs text-warning"
-									>{m.library_episodeRow_subtitlesMissingLabel()}</span
-								>
+								<span class="text-xs text-warning">
+									{m.library_episodeRow_subtitlesMissingLabel()}
+								</span>
 							{/if}
 							{#if subtitleProgress}
 								<SubtitleRequirementBadge progress={subtitleProgress} size="xs" />
@@ -600,14 +600,14 @@
 						{:else if !hasRequirementCounts}
 							{#if missingSubtitles}
 								<Captions size={12} aria-hidden="true" />
-								<span class="text-xs text-warning"
-									>{m.library_episodeRow_subtitlesMissingLabel()}</span
-								>
+								<span class="text-xs text-warning">
+									{m.library_episodeRow_subtitlesMissingLabel()}
+								</span>
 							{:else}
 								<CaptionsOff size={12} aria-hidden="true" class="text-base-content/50" />
-								<span class="text-xs text-base-content/40"
-									>{m.library_episodeRow_subtitlesNoneLabel()}</span
-								>
+								<span class="text-xs text-base-content/40">
+									{m.library_episodeRow_subtitlesNoneLabel()}
+								</span>
 							{/if}
 						{/if}
 						{#if subtitleProgress}

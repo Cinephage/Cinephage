@@ -191,10 +191,10 @@
 							{#if progress !== null}
 								<div class="mt-1.5">
 									<div class="flex items-center gap-2 text-xs text-base-content/60">
-										<span
-											>{item.episodeFileCount ?? 0}/{item.episodeCount ?? 0}
-											{m.mediaExplorer_episodes()}</span
-										>
+										<span>
+											{item.episodeFileCount ?? 0}/{item.episodeCount ?? 0}
+											{m.mediaExplorer_episodes()}
+										</span>
 										{#if progress === 100}
 											<span class="badge badge-xs badge-success">{m.mediaExplorer_complete()}</span>
 										{:else if progress > 0}
@@ -429,9 +429,9 @@
 											value={Math.min(100, Math.round(item.playedPercentage))}
 											max="100"
 										></progress>
-										<span class="text-xs text-base-content/50"
-											>{Math.min(100, Math.round(item.playedPercentage))}%</span
-										>
+										<span class="text-xs text-base-content/50">
+											{Math.min(100, Math.round(item.playedPercentage))}%
+										</span>
 									</div>
 								{/if}
 								{#if lastPlayedRel}

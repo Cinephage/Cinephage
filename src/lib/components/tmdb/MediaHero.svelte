@@ -397,12 +397,12 @@
 					{/if}
 					{#if item.genres && item.genres.length > 0}
 						<span class="hidden sm:inline" aria-hidden="true">•</span>
-						<span
-							>{item.genres
+						<span>
+							{item.genres
 								.slice(0, 3)
 								.map((g) => g.name)
-								.join(', ')}</span
-						>
+								.join(', ')}
+						</span>
 					{/if}
 				</div>
 
@@ -579,8 +579,9 @@
 								/>
 								<span
 									class="text-center text-xs leading-tight text-base-content/40 transition-colors group-hover:text-base-content/70"
-									>{m.hero_trailer()}</span
 								>
+									{m.hero_trailer()}
+								</span>
 								<ExternalLink size={10} class="text-base-content/30" />
 							</div>
 						</a>

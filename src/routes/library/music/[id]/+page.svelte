@@ -545,9 +545,9 @@
 									<span class="badge badge-ghost badge-xs">{genre}</span>
 								{/each}
 								{#if album.genres.length > 8}
-									<span class="badge badge-ghost badge-xs" title={album.genres.slice(8).join(', ')}
-										>+{album.genres.length - 8}</span
-									>
+									<span class="badge badge-ghost badge-xs" title={album.genres.slice(8).join(', ')}>
+										+{album.genres.length - 8}
+									</span>
 								{/if}
 							</div>
 						</FactRow>

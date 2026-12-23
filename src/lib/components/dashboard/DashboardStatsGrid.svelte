@@ -168,8 +168,9 @@
 				<span
 					bind:this={movieSummaryEl}
 					class="text-xs text-base-content/50 {movieExpanded ? 'wrap-break-word' : 'truncate'}"
-					>{movieSummary}{movieDetails ? ` · ${movieDetails}` : ''}</span
 				>
+					{movieSummary}{movieDetails ? ` · ${movieDetails}` : ''}
+				</span>
 				{#if movieTruncated && !movieExpanded}
 					<button
 						class="relative z-10 ml-0.5 shrink-0 p-1 text-base-content/30 hover:text-base-content/60 sm:p-0"
@@ -177,8 +178,10 @@
 							e.preventDefault();
 							movieExpanded = true;
 						}}
-						aria-label="Show full stats"><ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
+						aria-label="Show full stats"
 					>
+						<ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{:else if movieExpanded}
 					<button
 						class="relative z-10 ml-0.5 shrink-0 p-1 text-base-content/30 hover:text-base-content/60 sm:p-0"
@@ -186,8 +189,10 @@
 							e.preventDefault();
 							movieExpanded = false;
 						}}
-						aria-label="Collapse stats"><ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
+						aria-label="Collapse stats"
 					>
+						<ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{/if}
 			</div>
 			{#if stats.movies.total > 0}
@@ -220,8 +225,9 @@
 				<span
 					bind:this={episodeSummaryEl}
 					class="text-xs text-base-content/50 {episodeExpanded ? 'wrap-break-word' : 'truncate'}"
-					>{episodeSummary}{episodeDetails ? ` · ${episodeDetails}` : ''}</span
 				>
+					{episodeSummary}{episodeDetails ? ` · ${episodeDetails}` : ''}
+				</span>
 				{#if episodeTruncated && !episodeExpanded}
 					<button
 						class="relative z-10 ml-0.5 shrink-0 p-1 text-base-content/30 hover:text-base-content/60 sm:p-0"
@@ -229,8 +235,10 @@
 							e.preventDefault();
 							episodeExpanded = true;
 						}}
-						aria-label="Show full stats"><ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
+						aria-label="Show full stats"
 					>
+						<ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{:else if episodeExpanded}
 					<button
 						class="relative z-10 ml-0.5 shrink-0 p-1 text-base-content/30 hover:text-base-content/60 sm:p-0"
@@ -238,8 +246,10 @@
 							e.preventDefault();
 							episodeExpanded = false;
 						}}
-						aria-label="Collapse stats"><ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
+						aria-label="Collapse stats"
 					>
+						<ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{/if}
 			</div>
 			{#if stats.episodes.total > 0}
@@ -293,9 +303,9 @@
 					{m.dashboard_stats_downloads()}
 				</span>
 				{#if stats.activeDownloads > 0 && stats.downloadSpeedBytes > 0}
-					<span class="ml-auto text-xs whitespace-nowrap text-accent"
-						>{formatBytes(stats.downloadSpeedBytes)}/s</span
-					>
+					<span class="ml-auto text-xs whitespace-nowrap text-accent">
+						{formatBytes(stats.downloadSpeedBytes)}/s
+					</span>
 				{/if}
 			</div>
 			<div class="truncate text-xs text-base-content/50" title={downloadSummary}>
@@ -400,9 +410,9 @@
 				<div class="shrink-0 rounded-lg bg-info/10 p-1.5">
 					<HardDrive class="h-5 w-5 text-info" />
 				</div>
-				<span class="text-xl font-bold whitespace-nowrap"
-					>{formatBytes(stats.storage.totalBytes)}</span
-				>
+				<span class="text-xl font-bold whitespace-nowrap">
+					{formatBytes(stats.storage.totalBytes)}
+				</span>
 				<span class="text-sm text-base-content/60">Storage</span>
 			</div>
 			<div class="relative flex min-w-0 items-start">
@@ -415,8 +425,10 @@
 					{#if storageMovieBytes}
 						<span class="flex shrink-0 items-center gap-0.5 {!storageExpanded ? 'min-w-0' : ''}">
 							<Clapperboard class="h-3 w-3 shrink-0" /><span
-								class={!storageExpanded ? 'truncate' : ''}>{storageMovieBytes}</span
+								class={!storageExpanded ? 'truncate' : ''}
 							>
+								{storageMovieBytes}
+							</span>
 						</span>
 					{/if}
 					{#if storageTvBytes}
@@ -426,17 +438,19 @@
 						</span>
 					{/if}
 					{#if storageMusicBytes}
-						{#if storageMovieBytes || storageTvBytes}<span class="shrink-0 text-base-content/30"
-								>·</span
-							>{/if}
+						{#if storageMovieBytes || storageTvBytes}<span class="shrink-0 text-base-content/30">
+								·
+							</span>{/if}
 						<span class="flex shrink-0 items-center gap-0.5">
 							<EighthNotes class="h-3 w-3 shrink-0" /><span>{storageMusicBytes}</span>
 						</span>
 					{/if}
 					{#if storageFreeSpace}
 						{#if storageMovieBytes || storageTvBytes || storageMusicBytes}<span
-								class="shrink-0 text-base-content/30">·</span
-							>{/if}
+								class="shrink-0 text-base-content/30"
+							>
+								·
+							</span>{/if}
 						<span class="shrink-0">{storageFreeSpace}</span>
 					{/if}
 					{#if !storageMovieBytes && !storageTvBytes && !storageMusicBytes}
@@ -451,8 +465,9 @@
 							storageExpanded = true;
 						}}
 						aria-label="Show full storage breakdown"
-						><ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
 					>
+						<ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{:else if storageExpanded}
 					<button
 						class="relative z-10 ml-0.5 shrink-0 p-1 text-base-content/30 hover:text-base-content/60 sm:p-0"
@@ -461,8 +476,9 @@
 							storageExpanded = false;
 						}}
 						aria-label="Collapse storage breakdown"
-						><ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
 					>
+						<ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{/if}
 			</div>
 			{#if storageCapacity > 0}

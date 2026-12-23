@@ -1083,11 +1083,12 @@
 												</span>
 											{/if}
 										</div>
-										<span class="line-clamp-2 text-center text-xs leading-tight font-medium"
-											>{part.title}</span
-										>
-										{#if part.year}<span class="text-[10px] text-base-content/50">{part.year}</span
-											>{/if}
+										<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
+											{part.title}
+										</span>
+										{#if part.year}<span class="text-[10px] text-base-content/50">
+												{part.year}
+											</span>{/if}
 									</a>
 								{:else}
 									<div
@@ -1139,10 +1140,12 @@
 										</div>
 										<span
 											class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
-											>{part.title}</span
 										>
-										{#if part.year}<span class="text-[10px] text-base-content/40">{part.year}</span
-											>{/if}
+											{part.title}
+										</span>
+										{#if part.year}<span class="text-[10px] text-base-content/40">
+												{part.year}
+											</span>{/if}
 									</div>
 								{/if}
 							{/each}
@@ -1159,9 +1162,9 @@
 										<p class="text-sm font-medium">
 											Add <span class="text-primary">{addingPart.title}</span>
 										</p>
-										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}
-											>✕</button
-										>
+										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}>
+											✕
+										</button>
 									</div>
 									<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
 										{#each [{ value: 'monitor-search', Icon: Zap, label: 'Monitor & Search', desc: 'Add and start searching for releases immediately' }, { value: 'monitor', Icon: Eye, label: 'Monitor Only', desc: 'Add and monitor for releases automatically' }, { value: 'add', Icon: EyeOff, label: 'Add Unmonitored', desc: 'Add without automatic searching or monitoring' }] as opt (opt)}
@@ -1198,9 +1201,9 @@
 												/>{:else}<Plus class="h-3.5 w-3.5" />{/if}
 											Confirm
 										</button>
-										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}
-											>Cancel</button
-										>
+										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}>
+											Cancel
+										</button>
 									</div>
 								</div>
 							{:else if !trackPanelOpen}
@@ -1210,9 +1213,9 @@
 								>
 									<Plus class="h-4 w-4" />
 									Add collection
-									<span class="badge-primary-content badge badge-sm"
-										>{missingParts.length} missing</span
-									>
+									<span class="badge-primary-content badge badge-sm">
+										{missingParts.length} missing
+									</span>
 								</button>
 							{:else}
 								<div class="space-y-4">
@@ -1358,11 +1361,12 @@
 											</span>
 										{/if}
 									</div>
-									<span class="line-clamp-2 text-center text-xs leading-tight font-medium"
-										>{part.title}</span
-									>
-									{#if part.year}<span class="text-[10px] text-base-content/50">{part.year}</span
-										>{/if}
+									<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
+										{part.title}
+									</span>
+									{#if part.year}<span class="text-[10px] text-base-content/50">
+											{part.year}
+										</span>{/if}
 								</a>
 							{:else}
 								<div
@@ -1414,10 +1418,12 @@
 									</div>
 									<span
 										class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
-										>{part.title}</span
 									>
-									{#if part.year}<span class="text-[10px] text-base-content/40">{part.year}</span
-										>{/if}
+										{part.title}
+									</span>
+									{#if part.year}<span class="text-[10px] text-base-content/40">
+											{part.year}
+										</span>{/if}
 								</div>
 							{/if}
 						{/each}
@@ -1432,9 +1438,9 @@
 										<p class="text-sm font-medium">
 											Add <span class="text-primary">{addingPart.title}</span>
 										</p>
-										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}
-											>✕</button
-										>
+										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}>
+											✕
+										</button>
 									</div>
 									<div class="flex flex-col gap-2">
 										{#each [{ value: 'monitor-search', Icon: Zap, label: 'Monitor & search', desc: 'Add and start searching for releases immediately' }, { value: 'monitor', Icon: Eye, label: 'Monitor only', desc: 'Add and wait for future releases automatically' }, { value: 'add', Icon: EyeOff, label: 'Add unmonitored', desc: 'Add without automatic searching or monitoring' }] as opt (opt)}
@@ -1471,9 +1477,9 @@
 												/>{:else}<Plus class="h-3.5 w-3.5" />{/if}
 											Confirm
 										</button>
-										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}
-											>Cancel</button
-										>
+										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}>
+											Cancel
+										</button>
 									</div>
 								</div>
 							{:else if !trackPanelOpen}
@@ -1483,9 +1489,9 @@
 								>
 									<Plus class="h-4 w-4" />
 									Add collection
-									<span class="badge-primary-content badge badge-sm"
-										>{missingParts.length} missing</span
-									>
+									<span class="badge-primary-content badge badge-sm">
+										{missingParts.length} missing
+									</span>
 								</button>
 							{:else}
 								<div class="space-y-4">
@@ -1529,9 +1535,9 @@
 												/>{/if}
 											Confirm
 										</button>
-										<button class="btn btn-ghost btn-sm" onclick={() => (trackPanelOpen = false)}
-											>Cancel</button
-										>
+										<button class="btn btn-ghost btn-sm" onclick={() => (trackPanelOpen = false)}>
+											Cancel
+										</button>
 									</div>
 								</div>
 							{/if}
