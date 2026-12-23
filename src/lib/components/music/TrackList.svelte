@@ -199,8 +199,12 @@
 		audioEl.src = src;
 		currentTime = 0;
 		playingDuration = track.duration ?? 0;
-		void audioEl.play();
 		playingId = track.id;
+		// A failed load must not leave the row showing "playing". The id check
+		// ignores the abort of an earlier track's play() when switching rows.
+		audioEl.play().catch(() => {
+			if (playingId === track.id) playingId = null;
+		});
 	}
 
 	function seek(track: TrackListTrack, seconds: number) {
@@ -695,5 +699,6 @@
 		if (audioEl?.duration) playingDuration = audioEl.duration;
 	}}
 	onended={() => (playingId = null)}
+	onerror={() => (playingId = null)}
 	class="hidden"
 ></audio>
