@@ -231,6 +231,18 @@ describe('openLiveStream', () => {
 		}
 	});
 
+	it('leaves a stuck channel for another source, if there is one', async () => {
+		const { resolved, response } = await openLiveStream('item', 'hls', undefined, 'main');
+		await response.body?.cancel();
+		expect(resolved.channelId).toBe('main');
+
+		addChannel('backup', 'TF1', 'acc-2');
+		addBackup('backup', 1);
+		const other = await openLiveStream('item', 'hls', undefined, 'main');
+		await other.response.body?.cancel();
+		expect(other.resolved.channelId).toBe('backup');
+	});
+
 	it('counts the changes to another source', async () => {
 		addChannel('backup', 'TF1', 'acc-2');
 		addBackup('backup', 1);

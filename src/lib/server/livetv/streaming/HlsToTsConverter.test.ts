@@ -72,8 +72,10 @@ describe('HlsToTsConverter URL safety', () => {
 			signal: controller.signal,
 			initialPlaylist: {
 				body: playlistBody,
+				url: 'https://provider.test/live/channel',
 				finalUrl: 'https://provider.test/live/channel/index',
 				channelId: 'channel-1',
+				providerType: 'm3u',
 				providerHeaders: {}
 			}
 		});
@@ -112,8 +114,10 @@ describe('HlsToTsConverter URL safety', () => {
 			signal: controller.signal,
 			initialPlaylist: {
 				body: playlistBody,
+				url: 'https://provider.test/live/channel',
 				finalUrl: 'https://provider.test/live/channel/index',
 				channelId: 'channel-1',
+				providerType: 'm3u',
 				providerHeaders: {}
 			}
 		});
@@ -148,8 +152,10 @@ describe('HlsToTsConverter URL safety', () => {
 			signal: controller.signal,
 			initialPlaylist: {
 				body: playlistBody,
+				url: 'https://provider.test/live/channel',
 				finalUrl: 'https://provider.test/live/channel/index',
 				channelId: 'channel-1',
+				providerType: 'm3u',
 				providerHeaders: {}
 			}
 		});
@@ -437,8 +443,10 @@ describe('HlsToTsConverter URL safety', () => {
 			signal: controller.signal,
 			initialPlaylist: {
 				body: playlistBody,
+				url: 'https://provider.test/live/channel',
 				finalUrl: 'https://provider.test/live/channel/index',
 				channelId: 'channel-1',
+				providerType: 'm3u',
 				providerHeaders: {}
 			}
 		});
@@ -474,27 +482,152 @@ describe('HlsToTsConverter URL safety', () => {
 			providerHeaders: {}
 		});
 
-		/** Reads the stream for a while and tells which segments were fetched. */
+		/**
+		 * Converts for a while and tells which segments were fetched.
+		 *
+		 * @param playlists - What the addresses that are not segments answer
+		 */
 		async function segmentsWithin(
 			ms: number,
-			options: Partial<Parameters<typeof import('./HlsToTsConverter').createHlsToTsStream>[0]> = {}
-		) {
+			playlists: Record<string, () => Response> = {}
+		): Promise<string[]> {
 			const segments: string[] = [];
 			vi.stubGlobal(
 				'fetch',
 				vi.fn(async (url: string) => {
+					if (playlists[url]) return playlists[url]();
 					segments.push(url.replace('https://cdn.test/', ''));
 					return new Response(tsSegment(), { status: 200 });
 				})
 			);
 			const { createHlsToTsStream } = await import('./HlsToTsConverter');
 			const controller = new AbortController();
-			createHlsToTsStream({ lineupItemId: 'lineup-1', signal: controller.signal, ...options });
+			createHlsToTsStream({ lineupItemId: 'lineup-1', signal: controller.signal });
 			await vi.advanceTimersByTimeAsync(ms);
 			controller.abort();
 			await vi.advanceTimersByTimeAsync(0);
 			return segments;
 		}
+
+		it('asks for the media playlist again, not for a new address', async () => {
+			getStreamMock.mockResolvedValue(source('main'));
+			fetchFromUrlMock.mockResolvedValue({
+				response: new Response(
+					'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nhttps://edge.test/video.m3u8\n'
+				),
+				finalUrl: 'https://provider.test/main'
+			});
+			let next = 10;
+
+			const segments = await segmentsWithin(7_000, {
+				'https://edge.test/video.m3u8': () => new Response(playlist(next, [`s${next++}`]))
+			});
+
+			expect(segments).toEqual(['s10.ts', 's11.ts', 's12.ts', 's13.ts']);
+			expect(getStreamMock).toHaveBeenCalledTimes(1);
+			expect(fetchFromUrlMock).toHaveBeenCalledTimes(1);
+		});
+
+		it('asks a portal for a new address each time, as its tokens work once', async () => {
+			getStreamMock.mockResolvedValue({ ...source('main'), providerType: 'stalker' });
+			let next = 10;
+			fetchFromUrlMock.mockImplementation(async (url: string) => ({
+				response: new Response(playlist(next, [`s${next++}`])),
+				finalUrl: url
+			}));
+
+			await expect(segmentsWithin(5_000)).resolves.toEqual(['s10.ts', 's11.ts', 's12.ts']);
+			expect(getStreamMock).toHaveBeenCalledTimes(3);
+		});
+
+		it('finds the segments of a playlist that was moved', async () => {
+			getStreamMock.mockResolvedValue(source('main'));
+			fetchFromUrlMock.mockResolvedValue({
+				response: new Response(
+					'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nhttps://edge.test/video.m3u8\n'
+				),
+				finalUrl: 'https://provider.test/main'
+			});
+
+			await expect(
+				segmentsWithin(1_000, {
+					'https://edge.test/video.m3u8': () =>
+						new Response(null, {
+							status: 302,
+							headers: { Location: 'https://node7.test/live/video.m3u8' }
+						}),
+					'https://node7.test/live/video.m3u8': () =>
+						new Response('#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg-1.ts\n')
+				})
+			).resolves.toEqual(['https://node7.test/live/seg-1.ts']);
+		});
+
+		it('opens the stream again when its playlist is gone', async () => {
+			getStreamMock.mockResolvedValue(source('main'));
+			let opened = 0;
+			fetchFromUrlMock.mockImplementation(async (url: string) => {
+				opened++;
+				return {
+					response: new Response(playlist(opened * 10, [`s${opened * 10}`])),
+					finalUrl: url
+				};
+			});
+
+			await expect(
+				segmentsWithin(3_000, {
+					'https://provider.test/main': () => new Response(null, { status: 403 })
+				})
+			).resolves.toEqual(['s10.ts', 's20.ts']);
+			expect(loggingMocks.warn).not.toHaveBeenCalled();
+		});
+
+		it('goes on when the encoder starts counting anew', async () => {
+			getStreamMock.mockResolvedValue(source('main'));
+			fetchFromUrlMock.mockResolvedValue({
+				response: new Response(playlist(900, ['m900', 'm901'])),
+				finalUrl: 'https://provider.test/main'
+			});
+
+			const segments = await segmentsWithin(9_000, {
+				'https://provider.test/main': () => new Response(playlist(3, ['r3', 'r4']))
+			});
+
+			expect(segments).toEqual(['m900.ts', 'm901.ts', 'r3.ts', 'r4.ts']);
+		});
+
+		it('does not repeat segments when a server lags behind another', async () => {
+			getStreamMock.mockResolvedValue(source('main'));
+			fetchFromUrlMock.mockResolvedValue({
+				response: new Response(playlist(10, ['s10', 's11', 's12'])),
+				finalUrl: 'https://provider.test/main'
+			});
+
+			await expect(
+				segmentsWithin(9_000, {
+					'https://provider.test/main': () => new Response(playlist(8, ['s8', 's9', 's10']))
+				})
+			).resolves.toEqual(['s10.ts', 's11.ts', 's12.ts']);
+		});
+
+		it('takes another source when the playlist gets stuck', async () => {
+			getStreamMock.mockImplementation(
+				async (_id: string, _format: string, failed: ReadonlySet<string>) =>
+					source(failed.has('main') ? 'backup' : 'main')
+			);
+			fetchFromUrlMock.mockImplementation(async (url: string) => ({
+				response: new Response(
+					url.endsWith('/main') ? playlist(10, ['m10']) : playlist(10, ['b10'])
+				),
+				finalUrl: url
+			}));
+
+			const segments = await segmentsWithin(17_000, {
+				'https://provider.test/main': () => new Response(playlist(10, ['m10'])),
+				'https://provider.test/backup': () => new Response(playlist(11, ['b11']))
+			});
+
+			expect(segments).toEqual(['m10.ts', 'b10.ts', 'b11.ts']);
+		});
 
 		it('goes on with a backup that numbers its segments from the start', async () => {
 			getStreamMock.mockResolvedValueOnce(source('main')).mockResolvedValue(source('backup'));
@@ -505,12 +638,11 @@ describe('HlsToTsConverter URL safety', () => {
 				finalUrl: url
 			}));
 
-			await expect(segmentsWithin(5_000)).resolves.toEqual([
-				'm900.ts',
-				'm901.ts',
-				'b3.ts',
-				'b4.ts'
-			]);
+			await expect(
+				segmentsWithin(3_000, {
+					'https://provider.test/main': () => new Response(null, { status: 502 })
+				})
+			).resolves.toEqual(['m900.ts', 'm901.ts', 'b3.ts', 'b4.ts']);
 		});
 
 		it('streams raw TS when the portal refuses playlists', async () => {

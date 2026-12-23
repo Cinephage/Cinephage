@@ -21,14 +21,19 @@ export interface OpenedLiveStream extends FetchFromUrlResult {
 	resolved: StreamUrlResolution;
 }
 
+/**
+ * @param stuckChannelId - A channel that answers but sends nothing new: it is
+ * taken again only when no other source opens
+ */
 export async function openLiveStream(
 	lineupItemId: string,
 	format: 'ts' | 'hls',
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	stuckChannelId?: string
 ): Promise<OpenedLiveStream> {
 	const urlCache = getStreamUrlCache();
 	const streamService = getLiveTvStreamService();
-	const failedChannels = new Set<string>();
+	const failedChannels = new Set<string>(stuckChannelId ? [stuckChannelId] : []);
 	const retriedChannels = new Set<string>();
 	let firstError: unknown;
 
@@ -37,6 +42,11 @@ export async function openLiveStream(
 		try {
 			resolved = await urlCache.getStream(lineupItemId, format, failedChannels);
 		} catch (error) {
+			if (stuckChannelId) {
+				failedChannels.delete(stuckChannelId);
+				stuckChannelId = undefined;
+				continue;
+			}
 			// No source is left. What the first one answered says more.
 			throw firstError ?? error;
 		}

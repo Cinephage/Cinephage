@@ -335,8 +335,10 @@ export async function handleStreamGet(
 					signal: request.signal,
 					initialPlaylist: {
 						body: inspected.body,
+						url: resolved.url,
 						finalUrl,
 						channelId: resolved.channelId,
+						providerType: resolved.providerType,
 						providerHeaders: resolved.providerHeaders,
 						allowPrivateLan: resolved.allowPrivateLan
 					}
