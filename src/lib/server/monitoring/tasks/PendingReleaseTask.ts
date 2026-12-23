@@ -320,6 +320,8 @@ async function grabPendingRelease(
 				size: release.size ?? undefined,
 				protocol: (release.protocol as 'torrent' | 'usenet' | 'streaming') ?? 'torrent',
 				publishDate: release.publishDate ? new Date(release.publishDate) : undefined,
+				minimumRatio: release.minimumRatio ?? undefined,
+				minimumSeedTime: release.minimumSeedTime ?? undefined,
 				// The release was matched to this item before it was held, maybe by
 				// an ID that is not kept: a localized title alone could fail here.
 				tmdbId

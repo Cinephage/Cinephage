@@ -283,8 +283,10 @@ import {
  *   derivation must not insert the same range twice under concurrent negotiation.
  * Version 218: language_settings.count_embedded_subtitles - embedded subtitle tracks
  *   satisfy subtitle requirements (off by default).
+ * Version 219: pending_releases.minimum_ratio, .minimum_seed_time - the tracker's own
+ *   seeding rule, kept while a delay profile holds the release back.
  */
-export const CURRENT_SCHEMA_VERSION = 218;
+export const CURRENT_SCHEMA_VERSION = 219;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

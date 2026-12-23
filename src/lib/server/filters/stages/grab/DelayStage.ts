@@ -63,6 +63,8 @@ export class DelayStage implements DecisionStage<GrabDecisionContext> {
 				indexerId: release.indexerId,
 				protocol: release.protocol ?? 'torrent',
 				publishDate: release.publishDate,
+				minimumRatio: release.minimumRatio,
+				minimumSeedTime: release.minimumSeedTime,
 				quality
 			},
 			{

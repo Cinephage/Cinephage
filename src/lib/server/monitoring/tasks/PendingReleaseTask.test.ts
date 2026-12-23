@@ -178,6 +178,20 @@ describe('PendingReleaseTask', () => {
 		expect(statuses()).toEqual({ upgrade: 'grabbed' });
 	});
 
+	it("passes the tracker's seeding rule on", async () => {
+		hold('private', 10, { movieId: 'film', minimumRatio: 1.5, minimumSeedTime: 4320 });
+		hold('public', 10, { movieId: 'other' });
+
+		await executePendingReleaseTask(null);
+
+		const releases = grab.mock.calls.map(([request]) => (request as GrabRequest).release);
+		expect(releases.find(({ title }) => title === 'private')).toMatchObject({
+			minimumRatio: 1.5,
+			minimumSeedTime: 4320
+		});
+		expect(releases.find(({ title }) => title === 'public')?.minimumRatio).toBeUndefined();
+	});
+
 	it('gives up when the movie got its file during the wait', async () => {
 		testDb.db
 			.insert(movieFiles)

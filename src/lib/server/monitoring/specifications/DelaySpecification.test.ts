@@ -83,6 +83,19 @@ describe('pending releases', () => {
 		});
 	});
 
+	it("keeps the tracker's seeding rule, also when a later search does not repeat it", async () => {
+		const release = { title: 'Film.1080p', score: 10, protocol: 'torrent' as const };
+		const options = { movieId: 'film', processAt: inMinutes(5) };
+		await delayProfileService.addToPending(
+			{ ...release, minimumRatio: 1.5, minimumSeedTime: 4320 },
+			options
+		);
+		await delayProfileService.addToPending(release, options);
+
+		expect(rows()).toHaveLength(1);
+		expect(rows()[0]).toMatchObject({ minimumRatio: 1.5, minimumSeedTime: 4320 });
+	});
+
 	it('lets every release wait, whatever its score', async () => {
 		for (const [title, score] of [
 			['Show.S01E01', 10],

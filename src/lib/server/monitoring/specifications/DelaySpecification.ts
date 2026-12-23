@@ -217,6 +217,8 @@ class DelayProfileService {
 			magnetUrl?: string;
 			indexerId?: string;
 			publishDate?: Date;
+			minimumRatio?: number;
+			minimumSeedTime?: number;
 		},
 		options: {
 			movieId?: string;
@@ -246,7 +248,9 @@ class DelayProfileService {
 					score: release.score,
 					// Download links may carry a token that runs out.
 					downloadUrl: release.downloadUrl ?? waiting.downloadUrl,
-					magnetUrl: release.magnetUrl ?? waiting.magnetUrl
+					magnetUrl: release.magnetUrl ?? waiting.magnetUrl,
+					minimumRatio: release.minimumRatio ?? waiting.minimumRatio,
+					minimumSeedTime: release.minimumSeedTime ?? waiting.minimumSeedTime
 				})
 				.where(eq(pendingReleases.id, waiting.id));
 			return waiting.id;
@@ -269,6 +273,8 @@ class DelayProfileService {
 				quality: release.quality ?? null,
 				delayProfileId: options.delayProfileId ?? null,
 				publishDate: release.publishDate?.toISOString() ?? null,
+				minimumRatio: release.minimumRatio ?? null,
+				minimumSeedTime: release.minimumSeedTime ?? null,
 				processAt: options.processAt.toISOString(),
 				status: 'pending'
 			})
