@@ -58,6 +58,7 @@ import {
 	getIndexerFeatures,
 	type ResolvedIndexerFeatures
 } from '../features.js';
+import { TitleSearches } from './title-searches.js';
 import { parseRelease } from '../parser';
 import { extractAudioLanguages, extractLanguages } from '../parser/patterns/language';
 import {
@@ -295,6 +296,7 @@ export class SearchOrchestrator {
 	> = new Map();
 	/** In-flight dedupe for identical RuTracker automatic season searches. */
 	private automaticSeasonSearchInFlight: Map<string, Promise<ReleaseResult[]>> = new Map();
+	private readonly titleSearches = new TitleSearches();
 	/** Single-lane queue for RuTracker automatic season searches to avoid bursty host traffic. */
 	private automaticSearchLane: Promise<void> = Promise.resolve();
 	private rateLimitRegistry: RateLimitRegistry;
@@ -1548,7 +1550,7 @@ export class SearchOrchestrator {
 				: null;
 			const { settled } = await this.settleVariantBatch(
 				batch.map(async (vc) => {
-					const releases = await indexer.search(vc);
+					const releases = await this.titleSearches.search(indexer, vc);
 					found.add(releases, 'text');
 					return releases;
 				}),
