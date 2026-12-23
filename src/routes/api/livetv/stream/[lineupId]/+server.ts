@@ -37,6 +37,7 @@
  * ENDPOINTS:
  *    GET  /api/livetv/stream/:lineupId              (HLS-to-TS conversion)
  *    GET  /api/livetv/stream/:lineupId?format=hls   (HLS playlist passthrough)
+ *    GET  /api/livetv/stream/:lineupId/index.m3u8   (the same playlist, for players that go by the address)
  *    GET  /api/livetv/stream/:lineupId?format=ts    (direct TS pipe)
  *    HEAD /api/livetv/stream/:lineupId               (content-type probe)
  */

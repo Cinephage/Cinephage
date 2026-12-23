@@ -11,7 +11,6 @@
  */
 
 import type { RequestHandler } from './$types';
-import { getBaseUrlAsync } from '#lib/server/streaming/url.js';
 import {
 	resolveAndValidateUrl,
 	fetchWithTimeout,
@@ -334,16 +333,17 @@ function encodeProviderHeaders(headers?: Record<string, string>): string | undef
 
 /**
  * Build a LiveTV segment proxy URL builder for the shared HLS rewriter.
+ *
+ * The URLs are relative to the playlist (`/api/livetv/stream/<id>/segment.m3u8`), so
+ * a player asks for the rest where it got the playlist.
  */
 function makeLiveTvProxyUrlBuilder(
-	baseUrl: string,
-	lineupId: string,
 	encodedHeaders?: string,
 	authSuffix = ''
 ): (absoluteUrl: string, isSegment: boolean) => string {
 	return (absoluteUrl: string, isSegment: boolean): string => {
 		const extension = isSegment ? 'ts' : 'm3u8';
-		let proxyUrl = `${baseUrl}/api/livetv/stream/${lineupId}/segment.${extension}?url=${encodeURIComponent(absoluteUrl)}`;
+		let proxyUrl = `segment.${extension}?url=${encodeURIComponent(absoluteUrl)}`;
 		if (encodedHeaders) {
 			proxyUrl += `&h=${encodeURIComponent(encodedHeaders)}`;
 		}
@@ -621,16 +621,10 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 			const playlist = await readBoundedText(inspected.body, MAX_HLS_PLAYLIST_BYTES);
 
 			if (playlist.includes('#EXTM3U')) {
-				const baseUrl = await getBaseUrlAsync(request);
 				const rewritten = rewriteHlsPlaylistUrls(
 					playlist,
 					currentUrl,
-					makeLiveTvProxyUrlBuilder(
-						baseUrl,
-						lineupId,
-						encodeProviderHeaders(providerHeaders),
-						authQuery
-					)
+					makeLiveTvProxyUrlBuilder(encodeProviderHeaders(providerHeaders), authQuery)
 				);
 
 				// A playlist's segment URLs frequently live on a different host
