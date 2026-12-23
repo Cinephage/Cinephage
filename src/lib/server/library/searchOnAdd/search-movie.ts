@@ -12,7 +12,7 @@ import {
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import type { EnhancedReleaseResult } from '#lib/server/indexers/types/index.js';
 import { preflightIndexerSearch, buildSearchCriteria, searchReleases } from './search-request.js';
-import { toGrabRelease } from './grab-release.js';
+import { toGrabRelease } from '#lib/server/downloads/grab-release.js';
 import { summarizeRejections } from '#lib/server/downloads/rejection-summary.js';
 import type { AltTitleRefresher } from './alt-titles.js';
 import type { SearchForMovieParams, GrabResult } from './types.js';
