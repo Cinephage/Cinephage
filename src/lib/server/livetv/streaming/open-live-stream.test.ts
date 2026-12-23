@@ -11,7 +11,8 @@ import {
 	livetvChannels
 } from '#lib/server/db/schema.js';
 import { ExternalServiceError } from '#lib/errors/index.js';
-import { openLiveStream, portalRefusesHls } from './open-live-stream';
+import { isWorthRetrying, openLiveStream, portalRefusesHls } from './open-live-stream';
+import { ProviderBusyError } from './provider-busy';
 import { getLiveTvStreamService } from './LiveTvStreamService';
 import { getStreamUrlCache } from './StreamUrlCache';
 
@@ -335,10 +336,26 @@ describe('openLiveStream', () => {
 	});
 });
 
-describe('portalRefusesHls', () => {
-	const answer = (service: string, status: number) =>
-		new ExternalServiceError(service, `Upstream error: ${status}`, status);
+const answer = (service: string, status: number) =>
+	new ExternalServiceError(service, `Upstream error: ${status}`, status);
 
+describe('isWorthRetrying', () => {
+	it.each([
+		['m3u', 503, true],
+		['m3u', 404, false],
+		['stalker', 404, true],
+		['cinephage-live', 403, true],
+		['cinephage-live', 502, false]
+	])('%s answering %i: %s', (service, status, worth) => {
+		expect(isWorthRetrying(answer(service, status), service)).toBe(worth);
+	});
+
+	it('is not about a provider that asked to wait', () => {
+		expect(isWorthRetrying(new ProviderBusyError('m3u', 5_000), 'm3u')).toBe(false);
+	});
+});
+
+describe('portalRefusesHls', () => {
 	it('is about portals that reject the playlist itself', () => {
 		expect(portalRefusesHls(answer('stalker', 406))).toBe(true);
 		expect(portalRefusesHls(answer('stalker', 404))).toBe(false);

@@ -95,7 +95,8 @@ export async function openLiveStream(
 
 			// The cached address may have been used up, and a provider that counts
 			// connections may still see the channel the viewer just left.
-			const retry = isWorthRetrying(error, resolved) && !retriedChannels.has(resolved.channelId);
+			const retry =
+				isWorthRetrying(error, resolved.providerType) && !retriedChannels.has(resolved.channelId);
 			if (retry) retriedChannels.add(resolved.channelId);
 			else failedChannels.add(resolved.channelId);
 			if (error instanceof NoAnswerError && answerTimeoutMs < ANSWER_TIMEOUT_MS) {
@@ -131,9 +132,13 @@ export function portalRefusesHls(error: unknown): boolean {
 	);
 }
 
-function isWorthRetrying(error: unknown, resolved: StreamUrlResolution): boolean {
+/** True when a source that refused the stream may still give it to a second request. */
+export function isWorthRetrying(error: unknown, providerType: string): boolean {
 	if (!(error instanceof ExternalServiceError) || error instanceof ProviderBusyError) return false;
-	return resolved.providerType === 'stalker' || ![404, 410].includes(error.statusCode);
+	// Cinephage has gone through the feeds of the channel by then, and it counts
+	// the requests of a server.
+	if (providerType.startsWith('cinephage-') && error.statusCode >= 500) return false;
+	return providerType === 'stalker' || ![404, 410].includes(error.statusCode);
 }
 
 class NoAnswerError extends Error {
