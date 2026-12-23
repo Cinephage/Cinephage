@@ -2,11 +2,14 @@ import { setImmediate } from 'node:timers';
 import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
 import { movies, rootFolders, series, taskHistory } from '#lib/server/db/schema.js';
-import { inArray, eq } from 'drizzle-orm';
+import { and, inArray, eq, like } from 'drizzle-orm';
 import { getTaskHistoryService } from '#lib/server/tasks/TaskHistoryService.js';
 import { activityStreamEvents } from '#lib/server/activity/ActivityStreamEvents.js';
 import { libraryMediaEvents } from './LibraryMediaEvents.js';
-import { moveDirectoryWithinRoots } from '#lib/server/filesystem/move-helpers.js';
+import {
+	moveDirectoryWithinRoots,
+	removeUnfinishedCopy
+} from '#lib/server/filesystem/move-helpers.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/index.js';
 import { getLibraryEntityService } from './LibraryEntityService.js';
 import { libraryOperationLock } from './library-operation-lock.js';
@@ -67,6 +70,7 @@ class MediaMoveService {
 					mediaType: input.mediaType,
 					mediaId: input.mediaId,
 					mediaTitle: input.mediaTitle,
+					relativePath: input.relativePath,
 					sourceRootFolderId: input.sourceRootFolderId,
 					destinationRootFolderId: input.destinationRootFolderId
 				}
@@ -79,6 +83,43 @@ class MediaMoveService {
 		});
 
 		return { taskId, historyId };
+	}
+
+	/**
+	 * Called once at startup, before the interrupted runs are closed: a move that
+	 * was copying to another disk leaves its unfinished copy there. The removal
+	 * itself is not waited for, a slow disk must not hold the startup back.
+	 */
+	async cleanUpInterruptedMoves(): Promise<void> {
+		const interrupted = await db
+			.select({ taskId: taskHistory.taskId, results: taskHistory.results })
+			.from(taskHistory)
+			.where(and(eq(taskHistory.status, 'running'), like(taskHistory.taskId, 'media-move:%')));
+
+		for (const { taskId, results } of interrupted) {
+			const { relativePath, destinationRootFolderId } = results ?? {};
+			if (typeof relativePath !== 'string' || typeof destinationRootFolderId !== 'string') continue;
+
+			const [destination] = await db
+				.select({ path: rootFolders.path })
+				.from(rootFolders)
+				.where(eq(rootFolders.id, destinationRootFolderId));
+			if (!destination) continue;
+
+			// Under the lock of the moves: a new try writes to the same folder.
+			void libraryOperationLock
+				.withLock('move', () => removeUnfinishedCopy(destination.path, relativePath))
+				.then((removed) => {
+					if (!removed) return;
+					logger.info({ taskId, relativePath }, '[MediaMoveService] Removed an unfinished copy');
+				})
+				.catch((error) =>
+					logger.warn(
+						{ taskId, relativePath, err: error },
+						'[MediaMoveService] Could not remove an unfinished copy'
+					)
+				);
+		}
 	}
 
 	private async executeMoveTask(

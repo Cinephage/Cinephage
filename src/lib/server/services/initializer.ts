@@ -6,6 +6,8 @@ import { isFFprobeAvailable, getFFprobeVersion } from '#lib/server/library/ffpro
 import { getDownloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
 import { getImportService } from '#lib/server/downloadClients/import/ImportService.js';
 import { getMonitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
+import { mediaMoveService } from '#lib/server/library/MediaMoveService.js';
+import { getTaskHistoryService } from '#lib/server/tasks/TaskHistoryService.js';
 import { getUnifiedTaskById } from '#lib/server/tasks/UnifiedTaskRegistry.js';
 import { publishTaskFailed } from '#lib/server/notifications/core/app-events.js';
 import { getExternalIdService } from '#lib/server/services/ExternalIdService.js';
@@ -59,6 +61,11 @@ async function initializeServices(): Promise<void> {
 			});
 
 			await initializeDatabase();
+
+			// Before anything can start a task or a move of this run.
+			await mediaMoveService.cleanUpInterruptedMoves();
+			await getTaskHistoryService().cleanupStaleRunning();
+
 			const updatedStreamingKeys = await ensureStreamingApiKeyRateLimit();
 			if (updatedStreamingKeys > 0) {
 				logger.info(

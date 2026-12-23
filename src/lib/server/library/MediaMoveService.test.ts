@@ -17,10 +17,14 @@ vi.mock('#lib/server/db/index.js', () => ({
 }));
 
 const mockedMoveDirectoryWithinRoots = vi.fn();
+const mockedRemoveUnfinishedCopy = vi.fn();
 
 vi.mock('#lib/server/filesystem/move-helpers.js', () => ({
 	get moveDirectoryWithinRoots() {
 		return mockedMoveDirectoryWithinRoots;
+	},
+	get removeUnfinishedCopy() {
+		return mockedRemoveUnfinishedCopy;
 	}
 }));
 
@@ -145,6 +149,40 @@ describe('MediaMoveService move notifications', () => {
 		await db
 			.delete(schema.rootFolders)
 			.where(inArray(schema.rootFolders.id, [sourceRootId, destinationRootId]));
+	});
+});
+
+describe('MediaMoveService moves that a restart interrupted', () => {
+	it('removes the unfinished copy of a move that was running, and of no other', async () => {
+		const destinationId = crypto.randomUUID();
+		await testDb.db.insert(schema.rootFolders).values({
+			id: destinationId,
+			path: '/other-root',
+			mediaType: 'movie',
+			name: 'other-root'
+		});
+		const run = (taskId: string, status: string, relativePath: string) => ({
+			taskId,
+			status,
+			results: { relativePath, destinationRootFolderId: destinationId }
+		});
+		await testDb.db
+			.insert(schema.taskHistory)
+			.values([
+				run('media-move:movie:cut', 'running', 'Cut (2020)'),
+				run('media-move:movie:done', 'completed', 'Done (2020)'),
+				{ taskId: 'cutoffUnmet', status: 'running' }
+			]);
+		mockedRemoveUnfinishedCopy.mockResolvedValue(true);
+
+		await mediaMoveService.cleanUpInterruptedMoves();
+		await vi.waitFor(() => expect(mockedRemoveUnfinishedCopy).toHaveBeenCalled());
+
+		expect(mockedRemoveUnfinishedCopy.mock.calls).toEqual([['/other-root', 'Cut (2020)']]);
+		await testDb.db.delete(schema.taskHistory);
+		await testDb.db
+			.delete(schema.rootFolders)
+			.where(inArray(schema.rootFolders.id, [destinationId]));
 	});
 });
 
