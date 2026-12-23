@@ -468,10 +468,8 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		);
 	}
 
-	// Cache entry already exists by the time this route is hit (the initial
-	// playlist/manifest resolution populated it), so this is the owning
-	// account's opt-in without a second DB lookup.
-	const allowPrivateLan = urlCache.getCached(lineupId)?.allowPrivateLan ?? false;
+	// The owning account's opt-in, learned when the playlist was resolved.
+	const allowPrivateLan = urlCache.allowsPrivateLan(lineupId);
 
 	// SSRF protection (with DNS resolution)
 	const safetyCheck = await resolveAndValidateUrl(decodedUrl, { allowPrivateLan });
@@ -603,7 +601,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 				const baseUrl = await getBaseUrlAsync(request);
 				const rewritten = rewriteHlsPlaylistUrls(
 					playlist,
-					decodedUrl,
+					currentUrl,
 					makeLiveTvProxyUrlBuilder(
 						baseUrl,
 						lineupId,
@@ -615,7 +613,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 				// A playlist's segment URLs frequently live on a different host
 				// (CDN) than the playlist itself. Learn those hosts here, otherwise
 				// the binding check would reject every segment the playlist points at.
-				urlCache.allowHostsFromPlaylist(lineupId, playlist);
+				urlCache.allowHostsFromPlaylist(lineupId, playlist, currentUrl);
 
 				return new Response(rewritten, {
 					status: 200,
@@ -712,7 +710,7 @@ export const HEAD: RequestHandler = async ({ params, url, request }) => {
 			{ status: 403, headers: { 'Content-Type': 'application/json' } }
 		);
 	}
-	const allowPrivateLan = getStreamUrlCache().getCached(lineupId)?.allowPrivateLan ?? false;
+	const allowPrivateLan = getStreamUrlCache().allowsPrivateLan(lineupId);
 	const safetyCheck = await resolveAndValidateUrl(segmentUrl, { allowPrivateLan });
 	if (!safetyCheck.safe) {
 		return new Response(JSON.stringify({ error: 'URL blocked', reason: safetyCheck.reason }), {
