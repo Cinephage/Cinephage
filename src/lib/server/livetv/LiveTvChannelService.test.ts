@@ -19,13 +19,17 @@ import { getLiveTvChannelService } from './LiveTvChannelService';
 
 const ACCOUNT_ID = 'country-test-account';
 
-async function insertChannel(externalId: string, countryCode: string | null): Promise<void> {
+async function insertChannel(
+	externalId: string,
+	countryCode: string | null,
+	name = `Channel ${externalId}`
+): Promise<void> {
 	const now = new Date().toISOString();
 	await testDb.db.insert(livetvChannels).values({
 		accountId: ACCOUNT_ID,
 		providerType: 'cinephage-live',
 		externalId,
-		name: `Channel ${externalId}`,
+		name,
 		cinephageData: countryCode ? { countryCode } : undefined,
 		createdAt: now,
 		updatedAt: now
@@ -48,6 +52,21 @@ beforeEach(async () => {
 
 afterAll(() => {
 	destroyTestDb(testDb);
+});
+
+describe('LiveTvChannelService search', () => {
+	it('takes the signs of a name as they are', async () => {
+		await insertChannel('1', null, '100% NL');
+		await insertChannel('2', null, '100 NL');
+		await insertChannel('3', null, 'BFM_TV');
+		await insertChannel('4', null, 'BFM TV');
+
+		const found = async (search: string) =>
+			(await getLiveTvChannelService().getChannels({ search })).items.map(({ name }) => name);
+		expect(await found('100%')).toEqual(['100% NL']);
+		expect(await found('m_t')).toEqual(['BFM_TV']);
+		expect(await found('bfm')).toEqual(['BFM TV', 'BFM_TV']);
+	});
 });
 
 describe('LiveTvChannelService country filtering', () => {
