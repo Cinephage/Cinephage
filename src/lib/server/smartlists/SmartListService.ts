@@ -398,6 +398,10 @@ export class SmartListService {
 			}
 		}
 
+		if (providerType === 'trakt-list' && !String(providerConfig.listId ?? '').trim()) {
+			throw new ValidationError('The address of the Trakt list is required');
+		}
+
 		const provider = providerRegistry.get(providerType);
 		if (!provider) {
 			throw new ValidationError(`External provider '${providerType}' is not available`, {
@@ -415,6 +419,12 @@ export class SmartListService {
 			if (providerType === 'tmdb-list') {
 				throw new ValidationError(
 					"TMDb list ID must be a numeric ID, slug (e.g. '12345-my-list'), or a TMDb list URL"
+				);
+			}
+
+			if (providerType === 'trakt-list') {
+				throw new ValidationError(
+					"Trakt list must be its address on trakt.tv, or look like 'username/list-name'"
 				);
 			}
 
@@ -2081,7 +2091,7 @@ export class SmartListService {
 
 			// Resolve external items to TMDB items
 			const resolvedItems = await this.resolveExternalItems(
-				externalResult.items,
+				externalResult.items.filter((item) => !item.mediaType || item.mediaType === list.mediaType),
 				list.mediaType as SmartListMediaType,
 				id
 			);

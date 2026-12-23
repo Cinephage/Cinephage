@@ -291,8 +291,10 @@ import {
  *   their own notifications. NULL = instance-wide, as every one was before.
  * Version 222: media_reports - problems users report on a movie, series or album,
  *   and the admin's answer.
+ * Version 223: watchlist_accounts / watchlist_items - the Trakt and Plex watchlists users
+ * follow, and which of their titles were already turned into requests.
  */
-export const CURRENT_SCHEMA_VERSION = 222;
+export const CURRENT_SCHEMA_VERSION = 223;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1871,6 +1873,29 @@ const TABLE_DEFINITIONS: string[] = [
 		"read_at" text,
 		"created_at" text NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS "watchlist_accounts" (
+		"id" text PRIMARY KEY NOT NULL,
+		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"provider" text NOT NULL,
+		"username" text,
+		"access_token" text NOT NULL,
+		"refresh_token" text,
+		"token_expires_at" text,
+		"enabled" integer NOT NULL DEFAULT 1,
+		"request_movies" integer NOT NULL DEFAULT 1,
+		"request_series" integer NOT NULL DEFAULT 1,
+		"last_synced_at" text,
+		"last_issue" text,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "watchlist_items" (
+		"account_id" text NOT NULL REFERENCES "watchlist_accounts"("id") ON DELETE CASCADE,
+		"external_key" text NOT NULL,
+		"title" text NOT NULL,
+		"outcome" text NOT NULL,
+		"handled_at" text NOT NULL,
+		PRIMARY KEY ("account_id", "external_key")
+	)`,
 	`CREATE TABLE IF NOT EXISTS "media_reports" (
 		"id" text PRIMARY KEY NOT NULL,
 		"movie_id" text REFERENCES "movies"("id") ON DELETE CASCADE,
@@ -2306,6 +2331,7 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_requests_requester_created" ON "requests" ("requested_by", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_requests_pending" ON "requests" ("status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_watchlist_accounts_user" ON "watchlist_accounts" ("user_id", "provider")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_reports_status" ON "media_reports" ("status", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_reports_reporter" ON "media_reports" ("reported_by", "status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`,

@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
 import { isArrCompatEnabled } from '#lib/server/arr/arrCompatSettings.js';
 import { getMailServerPublic } from '#lib/server/settings/mail-server.js';
+import { getTraktApp } from '#lib/server/trakt/TraktClient.js';
 import { getResetBaseUrl } from '#lib/server/auth/password-reset.js';
 
 const logger = createChildLogger({ module: 'SystemSettingsLayout', logDomain: 'system' });
@@ -43,6 +44,8 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 			where: eq(settings.key, 'omdb_api_key')
 		});
 
+		const traktApp = await getTraktApp();
+
 		const metadataConfig = await getMetadataProviderConfig();
 		const mailServer = await getMailServerPublic();
 		// Reset links need a configured address; the mail section says when it is missing.
@@ -68,6 +71,10 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 			},
 			omdb: {
 				hasApiKey: Boolean(omdbApiKeySetting?.value)
+			},
+			trakt: {
+				clientId: traktApp?.clientId ?? '',
+				hasClientSecret: Boolean(traktApp?.clientSecret)
 			}
 		};
 	} catch (err) {
@@ -86,6 +93,7 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 			},
 			tvdb: { hasApiKey: false },
 			omdb: { hasApiKey: false },
+			trakt: { clientId: '', hasClientSecret: false },
 			error: 'Failed to load system settings'
 		};
 	}
