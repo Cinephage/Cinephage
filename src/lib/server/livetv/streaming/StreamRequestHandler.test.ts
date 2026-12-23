@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExternalServiceError } from '#lib/errors/index.js';
 
 const getStreamMock = vi.fn();
 const invalidateMock = vi.fn();
 const allowHostsFromPlaylistMock = vi.fn();
 const fetchFromUrlMock = vi.fn();
+const keepSourceMock = vi.fn();
 const createHlsToTsStreamMock = vi.fn();
 
 vi.mock('./StreamUrlCache.js', () => ({
@@ -15,7 +17,7 @@ vi.mock('./StreamUrlCache.js', () => ({
 }));
 
 vi.mock('./LiveTvStreamService.js', () => ({
-	getLiveTvStreamService: () => ({ fetchFromUrl: fetchFromUrlMock })
+	getLiveTvStreamService: () => ({ fetchFromUrl: fetchFromUrlMock, keepSource: keepSourceMock })
 }));
 
 vi.mock('./HlsToTsConverter.js', () => ({
@@ -32,6 +34,7 @@ describe('Live TV stream request handler', () => {
 		getStreamMock.mockResolvedValue({
 			url: 'https://provider.test/live/channel',
 			type: 'unknown',
+			channelId: 'channel-1',
 			providerType: 'm3u',
 			providerHeaders: {}
 		});
@@ -64,12 +67,12 @@ describe('Live TV stream request handler', () => {
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get('Content-Type')).toBe('video/mp2t');
-		expect(getStreamMock).toHaveBeenCalledWith('lineup-1', 'hls');
+		expect(getStreamMock).toHaveBeenCalledWith('lineup-1', 'hls', new Set());
 		expect(fetchFromUrlMock).toHaveBeenCalledWith(
 			'https://provider.test/live/channel',
 			'm3u',
 			{},
-			undefined,
+			expect.any(AbortSignal),
 			undefined
 		);
 	});
@@ -113,26 +116,59 @@ describe('Live TV stream request handler', () => {
 			controller.signal
 		);
 		await vi.waitFor(() => expect(fetchFromUrlMock).toHaveBeenCalled());
-		expect(fetchFromUrlMock.mock.calls[0][3]).toBe(controller.signal);
 		controller.abort();
+		expect(fetchFromUrlMock.mock.calls[0][3].aborted).toBe(true);
 		await expect(pending).resolves.toMatchObject({ status: 502 });
 	});
 
-	it('returns an error and closes the upstream body when HEAD validation is non-2xx', async () => {
-		const { body, cancelMock } = createTrackedBody([new Uint8Array([1, 2, 3])]);
-		fetchFromUrlMock.mockResolvedValue({
-			response: new Response(body, {
-				status: 503,
-				headers: { 'Content-Type': 'text/plain' }
-			}),
-			finalUrl: 'https://provider.test/live/channel'
-		});
+	it('returns an error when no source answers the HEAD request', async () => {
+		getStreamMock
+			.mockResolvedValueOnce({
+				url: 'https://provider.test/live/channel',
+				type: 'unknown',
+				channelId: 'channel-1',
+				providerType: 'm3u'
+			})
+			.mockRejectedValueOnce(new Error('All 1 sources failed: '));
+		fetchFromUrlMock.mockRejectedValueOnce(
+			new ExternalServiceError('m3u', 'Upstream error: 404', 404)
+		);
 
 		const { handleStreamHead } = await import('./StreamRequestHandler');
 		const response = await handleStreamHead('lineup-1', new URL('http://cinephage.test/stream'));
 
-		expect(response.status).not.toBe(200);
-		expect(cancelMock).toHaveBeenCalled();
+		expect(response.status).toBe(502);
+		await expect(response.json()).resolves.toEqual({ error: 'm3u: Upstream error: 404' });
+	});
+
+	it('starts with raw TS when a portal refuses playlists', async () => {
+		getStreamMock
+			.mockResolvedValueOnce({
+				url: 'https://portal.test/play',
+				type: 'hls',
+				channelId: 'channel-1',
+				providerType: 'stalker'
+			})
+			.mockResolvedValueOnce({
+				url: 'https://portal.test/play',
+				type: 'hls',
+				channelId: 'channel-1',
+				providerType: 'stalker'
+			})
+			.mockRejectedValueOnce(new Error('All 1 sources failed: '));
+		fetchFromUrlMock
+			.mockRejectedValueOnce(new ExternalServiceError('stalker', 'Upstream error: 406', 406))
+			.mockRejectedValueOnce(new ExternalServiceError('stalker', 'Upstream error: 406', 406));
+
+		const response = await handleStreamGetForTest(
+			new AbortController().signal,
+			'http://cinephage.test/stream'
+		);
+
+		expect(response.status).toBe(200);
+		expect(createHlsToTsStreamMock).toHaveBeenCalledWith(
+			expect.objectContaining({ lineupItemId: 'lineup-1', rawTs: true })
+		);
 	});
 
 	it('uses the upstream response to select HLS-to-TS for extensionless HLS sources', async () => {
@@ -199,29 +235,6 @@ describe('Live TV stream request handler', () => {
 		);
 
 		expect(response.status).toBe(502);
-	});
-
-	it('closes a non-HLS retry body before rejecting explicit HLS mode', async () => {
-		const { body, cancelMock } = createTrackedBody([new Uint8Array([0x47])], false);
-		fetchFromUrlMock
-			.mockResolvedValueOnce({
-				response: new Response(null, { status: 503 }),
-				finalUrl: 'https://provider.test/live/channel'
-			})
-			.mockResolvedValueOnce({
-				response: new Response(body, { status: 200, headers: { 'Content-Type': 'video/mp2t' } }),
-				finalUrl: 'https://provider.test/live/channel'
-			});
-
-		const { handleStreamGet } = await import('./StreamRequestHandler');
-		const response = await handleStreamGet(
-			'lineup-1',
-			new Request('http://cinephage.test/stream?format=hls'),
-			new URL('http://cinephage.test/stream?format=hls')
-		);
-
-		expect(response.status).toBe(502);
-		expect(cancelMock).toHaveBeenCalled();
 	});
 
 	it.each([
@@ -331,7 +344,7 @@ describe('Live TV stream request handler', () => {
 			new URL('http://cinephage.test/stream?format=ts')
 		);
 
-		expect(getStreamMock).toHaveBeenCalledWith('lineup-1', 'ts');
+		expect(getStreamMock).toHaveBeenCalledWith('lineup-1', 'ts', new Set());
 		expect(response.headers.get('Content-Type')).toBe('video/mp2t');
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(segment);
 		expect(cancelMock).not.toHaveBeenCalled();

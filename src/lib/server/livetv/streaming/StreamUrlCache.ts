@@ -109,17 +109,19 @@ class StreamUrlCache {
 	 *
 	 * @param lineupItemId - The lineup item ID
 	 * @param format - Preferred format: 'ts' for direct MPEG-TS, 'hls' for HLS playlist (default)
+	 * @param failedChannels - Channels whose stream did not open, to leave out
 	 */
 	async getStream(
 		lineupItemId: string,
-		format: 'ts' | 'hls' = 'hls'
+		format: 'ts' | 'hls' = 'hls',
+		failedChannels: ReadonlySet<string> = new Set()
 	): Promise<StreamUrlResolution> {
 		// Include format in cache key to prevent collisions between TS and HLS requests
 		const cacheKey = `${lineupItemId}:${format}`;
 
 		// Try to use cached stream first
 		const cached = this.cache.get(cacheKey);
-		if (cached && this.isValid(cached)) {
+		if (cached && this.isValid(cached) && !failedChannels.has(cached.channelId)) {
 			logger.debug(
 				{
 					lineupItemId,
@@ -133,7 +135,7 @@ class StreamUrlCache {
 		}
 
 		// Need to resolve fresh URL - use lock to prevent concurrent resolutions
-		return this.resolveWithLock(lineupItemId, format);
+		return this.resolveWithLock(lineupItemId, format, failedChannels);
 	}
 
 	/**
@@ -198,7 +200,8 @@ class StreamUrlCache {
 	 */
 	private async resolveWithLock(
 		lineupItemId: string,
-		format: 'ts' | 'hls' = 'hls'
+		format: 'ts' | 'hls' = 'hls',
+		failedChannels: ReadonlySet<string> = new Set()
 	): Promise<StreamUrlResolution> {
 		// Use lineupId only for lock key (format doesn't need separate locks)
 		const lockKey = lineupItemId;
@@ -211,7 +214,7 @@ class StreamUrlCache {
 			await existingLock;
 			// After waiting, check cache again (another request may have resolved it)
 			const cached = this.cache.get(cacheKey);
-			if (cached && this.isValid(cached)) {
+			if (cached && this.isValid(cached) && !failedChannels.has(cached.channelId)) {
 				return this.toResolution(cached);
 			}
 		}
@@ -226,14 +229,14 @@ class StreamUrlCache {
 		try {
 			// Double-check cache after acquiring lock
 			const cached = this.cache.get(cacheKey);
-			if (cached && this.isValid(cached)) {
+			if (cached && this.isValid(cached) && !failedChannels.has(cached.channelId)) {
 				return this.toResolution(cached);
 			}
 
 			// Resolve URL only (no HTTP connection opened)
 			logger.debug({ lineupItemId, format }, '[StreamUrlCache] Resolving fresh stream URL');
 			const streamService = getLiveTvStreamService();
-			const result = await streamService.resolveStream(lineupItemId, format);
+			const result = await streamService.resolveStream(lineupItemId, format, failedChannels);
 
 			// Learn the host this lineup actually streams from so the segment
 			// proxy can refuse anything else.

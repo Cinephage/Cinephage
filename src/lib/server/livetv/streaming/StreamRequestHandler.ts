@@ -30,7 +30,7 @@
  */
 
 import { getStreamUrlCache } from './StreamUrlCache.js';
-import { getLiveTvStreamService } from './LiveTvStreamService.js';
+import { openLiveStream, portalRefusesHls, type OpenedLiveStream } from './open-live-stream.js';
 import { createHlsToTsStream } from './HlsToTsConverter.js';
 import { getBaseUrlAsync } from '#lib/server/streaming/url.js';
 import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.js';
@@ -204,14 +204,17 @@ export async function handleStreamGet(
 	const authQuery = streamAuthQuery(url);
 
 	try {
-		const streamService = getLiveTvStreamService();
 		const urlCache = getStreamUrlCache();
 
 		// =====================================================================
 		// EXPLICIT HLS MODE (format=hls): Return HLS playlist with rewritten URLs
 		// =====================================================================
 		if (formatParam === 'hls') {
-			const resolved = await urlCache.getStream(lineupId, 'hls');
+			const { response, finalUrl, resolved } = await openLiveStream(
+				lineupId,
+				'hls',
+				request.signal
+			);
 
 			logger.debug(
 				{
@@ -224,67 +227,6 @@ export async function handleStreamGet(
 
 			{
 				const baseUrl = await getBaseUrlAsync(request);
-
-				// Invalidate cache BEFORE fetching - the token is consumed by the fetch
-				urlCache.invalidate(lineupId);
-
-				const { response, finalUrl } = await streamService.fetchFromUrl(
-					resolved.url,
-					resolved.providerType,
-					resolved.providerHeaders,
-					request.signal,
-					resolved.allowPrivateLan
-				);
-
-				if (!response.ok) {
-					await response.body?.cancel();
-					// Retry once with a completely fresh URL
-					logger.warn(
-						{
-							lineupId,
-							status: response.status
-						},
-						'[LiveTV Stream] Playlist fetch failed, refreshing URL'
-					);
-					const refreshed = await urlCache.getStream(lineupId);
-					urlCache.invalidate(lineupId);
-
-					const { response: retryResponse, finalUrl: retryFinalUrl } =
-						await streamService.fetchFromUrl(
-							refreshed.url,
-							refreshed.providerType,
-							refreshed.providerHeaders,
-							request.signal,
-							refreshed.allowPrivateLan
-						);
-
-					if (!retryResponse.ok) {
-						await retryResponse.body?.cancel();
-						throw new Error(`Failed to fetch playlist: ${retryResponse.status}`);
-					}
-
-					const inspectedRetry = await inspectHlsResponse(retryResponse, false);
-					if (!inspectedRetry.isHls || !inspectedRetry.body) {
-						await inspectedRetry.body?.cancel();
-						throw new Error('Invalid HLS playlist received');
-					}
-					const playlist = await readBoundedText(inspectedRetry.body, MAX_HLS_PLAYLIST_BYTES);
-					if (!playlist.includes('#EXTM3U')) {
-						throw new Error('Invalid HLS playlist received');
-					}
-
-					const encodedHeaders = encodeProviderHeaders(
-						mergePlaylistUnwrapHeaders(refreshed.providerHeaders, playlist)
-					);
-					urlCache.allowHostsFromPlaylist(lineupId, playlist);
-					const rewritten = rewriteHlsPlaylistUrls(
-						playlist,
-						retryFinalUrl,
-						makeLiveTvProxyUrlBuilder(baseUrl, lineupId, encodedHeaders, authQuery)
-					);
-
-					return new Response(rewritten, { status: 200, headers: HLS_RESPONSE_HEADERS });
-				}
 
 				const inspected = await inspectHlsResponse(response, false);
 				if (!inspected.isHls) {
@@ -335,7 +277,7 @@ export async function handleStreamGet(
 		// EXPLICIT TS MODE (format=ts): Direct TS pipe
 		// =====================================================================
 		if (formatParam === 'ts') {
-			const resolved = await urlCache.getStream(lineupId, 'ts');
+			const { response, resolved } = await openLiveStream(lineupId, 'ts', request.signal);
 
 			logger.info(
 				{
@@ -343,14 +285,6 @@ export async function handleStreamGet(
 					host: streamHost(resolved.url)
 				},
 				'[LiveTV Stream] Direct TS pipe'
-			);
-
-			const { response } = await streamService.fetchFromUrl(
-				resolved.url,
-				resolved.providerType,
-				resolved.providerHeaders,
-				request.signal,
-				resolved.allowPrivateLan
 			);
 
 			if (!response.body) {
@@ -368,7 +302,18 @@ export async function handleStreamGet(
 		// =====================================================================
 		{
 			// Probe the stream type first to determine if HLS-to-TS is appropriate
-			const resolved = await urlCache.getStream(lineupId, 'hls');
+			let opened: OpenedLiveStream;
+			try {
+				opened = await openLiveStream(lineupId, 'hls', request.signal);
+			} catch (error) {
+				if (!portalRefusesHls(error)) throw error;
+				logger.info({ lineupId }, '[LiveTV Stream] The portal refuses HLS, asking for raw TS');
+				return new Response(
+					createHlsToTsStream({ lineupItemId: lineupId, signal: request.signal, rawTs: true }),
+					{ status: 200, headers: DIRECT_TS_RESPONSE_HEADERS }
+				);
+			}
+			const { response, finalUrl, resolved } = opened;
 
 			logger.info(
 				{
@@ -378,14 +323,6 @@ export async function handleStreamGet(
 					host: streamHost(resolved.url)
 				},
 				'[LiveTV Stream] HLS-to-TS conversion mode'
-			);
-
-			const { response, finalUrl } = await streamService.fetchFromUrl(
-				resolved.url,
-				resolved.providerType,
-				resolved.providerHeaders,
-				request.signal,
-				resolved.allowPrivateLan
 			);
 
 			const inspected = await inspectHlsResponse(response, false);
@@ -399,6 +336,7 @@ export async function handleStreamGet(
 					initialPlaylist: {
 						body: inspected.body,
 						finalUrl,
+						channelId: resolved.channelId,
 						providerHeaders: resolved.providerHeaders,
 						allowPrivateLan: resolved.allowPrivateLan
 					}
@@ -469,19 +407,7 @@ export async function handleStreamHead(
 	try {
 		const formatParam = url.searchParams.get('format');
 		const format = formatParam === 'ts' ? 'ts' : 'hls';
-		const resolved = await getStreamUrlCache().getStream(lineupId, format);
-		const streamService = getLiveTvStreamService();
-		const { response } = await streamService.fetchFromUrl(
-			resolved.url,
-			resolved.providerType,
-			resolved.providerHeaders,
-			signal,
-			resolved.allowPrivateLan
-		);
-		if (!response.ok) {
-			await response.body?.cancel();
-			throw new Error(`Upstream stream validation failed: ${response.status}`);
-		}
+		const { response } = await openLiveStream(lineupId, format, signal);
 		await response.body?.cancel();
 
 		return new Response(null, {

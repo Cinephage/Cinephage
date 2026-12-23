@@ -16,7 +16,7 @@ import {
 	type ChannelCategoryRecord,
 	type LivetvChannelRecord
 } from '#lib/server/db/schema.js';
-import { eq, asc, inArray, sql, and } from 'drizzle-orm';
+import { eq, ne, like, asc, inArray, sql, and } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -89,6 +89,19 @@ function toChannelResponse(
 	}
 
 	return providerData;
+}
+
+/**
+ * What two listings of one channel have in common: the words of the name without
+ * its quality. A country prefix stays, `FR| RTL` and `DE| RTL` are two channels.
+ * The name cleaner leaves prefixes alone for playlist channels.
+ */
+function channelNameWords(name: string): string[] {
+	return (
+		normalizeLiveTvChannelName(name, 'm3u')
+			.toLowerCase()
+			.match(/[\p{L}\p{N}+]+/gu) ?? []
+	);
 }
 
 /**
@@ -863,6 +876,35 @@ class ChannelLineupService {
 			...item,
 			backups
 		};
+	}
+
+	/**
+	 * Other listings of the same channel in its account. Providers often carry a
+	 * channel several times, once for each quality.
+	 */
+	async getOtherListings(channel: CachedChannel, limit: number): Promise<CachedChannel[]> {
+		const words = channelNameWords(channel.name);
+		if (words.length === 0) return [];
+		const wanted = words.join('');
+
+		// An account may hold tens of thousands of channels: the longest word of
+		// the name leaves few of them to compare. SQLite ignores the case of
+		// plain letters only.
+		const word = words.filter((w) => /^[a-z0-9]+$/.test(w)).sort((a, b) => b.length - a.length)[0];
+		const rows = await db
+			.select()
+			.from(livetvChannels)
+			.where(
+				and(
+					eq(livetvChannels.accountId, channel.accountId),
+					ne(livetvChannels.id, channel.id),
+					word ? like(livetvChannels.name, `%${word}%`) : undefined
+				)
+			);
+		return rows
+			.filter((row) => channelNameWords(row.name).join('') === wanted)
+			.slice(0, limit)
+			.map((row) => toChannelResponse(row, null));
 	}
 
 	/**
