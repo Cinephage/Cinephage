@@ -351,6 +351,65 @@ describe('MonitoringSearchService - searchEpisodeUpgrades', () => {
 		}
 	});
 
+	describe('with a season pack', () => {
+		const PACK = 'Test Series S01 1080p WEB-DL-GROUP';
+		const pack = createSearchRelease({
+			title: PACK,
+			guid: 'pack',
+			parsed: { episode: { isSeasonPack: true, season: 1, seasons: [1] } }
+		});
+		const single = createSearchRelease({
+			title: 'Test Series S01E01 1080p WEB-DL-GROUP',
+			guid: 'single',
+			parsed: { episode: { isSeasonPack: false, season: 1, episodes: [1] } }
+		});
+		const run = () => service.searchForUpgrades({ seriesIds: [SERIES_ID], ignoreCooldown: true });
+		const scopes = (spy: { mock: { calls: unknown[][] } }) =>
+			spy.mock.calls.map(([release, options]) => [
+				(release as { guid: string }).guid,
+				(options as { episodeIds: string[] }).episodeIds
+			]);
+
+		beforeEach(() => {
+			findManyEpisodesMock.mockResolvedValue(
+				[episodeS01E01, episodeS01E02].map((ep) => ({ ...ep, airDate: '2026-01-01' }))
+			);
+			findManyEpisodeFilesMock.mockResolvedValue([fileForEp1, fileForEp2]);
+			searchEnhancedMock.mockResolvedValue({ releases: [pack, single], rejections: [] });
+		});
+
+		it.each([
+			['grabbed', { success: true, releaseName: PACK, queueItemId: 'queue-1' }],
+			['held back by the delay profile', { success: false, rejectionType: 'pending_delay' }]
+		])('takes it once for the whole season when it is %s', async (_name, outcome) => {
+			const grab = vi.spyOn(asTestable(service), 'grabRelease').mockResolvedValue(outcome);
+
+			await run();
+
+			expect(scopes(grab)).toEqual([['pack', ['ep-1', 'ep-2']]]);
+			expect(searchEnhancedMock).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			['too few episodes gain from it', 'not_upgrade'],
+			['another of its episodes is being downloaded', 'media_occupied']
+		])('goes on to the next release when %s', async (_name, rejectionType) => {
+			findManyEpisodesMock.mockResolvedValueOnce([episodeS01E01]);
+			const grab = vi
+				.spyOn(asTestable(service), 'grabRelease')
+				.mockResolvedValueOnce({ success: false, rejectionType })
+				.mockResolvedValue({ success: true, releaseName: single.title });
+
+			const { items } = await run();
+
+			expect(scopes(grab)).toEqual([
+				['pack', ['ep-1', 'ep-2']],
+				['single', ['ep-1']]
+			]);
+			expect(items[0]).toMatchObject({ grabbed: true, grabbedRelease: single.title });
+		});
+	});
+
 	it('should skip episodes that have no matching file in episodeIds', async () => {
 		const episodeWithNoFile = {
 			...createEpisode({ id: 'ep-3', episodeNumber: 3 }),
@@ -800,6 +859,55 @@ describe('MonitoringSearchService - episode-targeted season pack grabs', () => {
 
 		expect(result).toEqual(expect.objectContaining({ grabbed: false, indexersQueried: 2 }));
 	});
+
+	it('reports an episode whose release a delay profile holds back as waiting, not as failed', async () => {
+		findManyEpisodesMock.mockResolvedValue([{ id: 'ep-1', airDate: '2026-01-01' }]);
+		const release = (guid: string) =>
+			createSearchRelease({
+				title: `Test Series S01E01 1080p WEB-DL-${guid}`,
+				guid,
+				parsed: { episode: { isSeasonPack: false } },
+				episodeMatch: { isSeasonPack: false }
+			});
+		searchEnhancedMock.mockResolvedValue({
+			releases: [release('held'), release('refused')],
+			rejections: []
+		});
+		const grab = vi.spyOn(testable, 'grabRelease');
+		const search = () =>
+			testable.searchAndGrabEpisode(
+				createSeries({ id: SERIES_ID, tmdbId: 1, tvdbId: 2, imdbId: null, scoringProfileId: null }),
+				createEpisode({ id: 'ep-1' })
+			);
+
+		grab
+			.mockResolvedValueOnce({
+				success: false,
+				error: 'waiting 120 more minutes',
+				rejectionType: 'pending_delay'
+			})
+			.mockResolvedValueOnce({
+				success: false,
+				error: 'Too small',
+				rejectionType: 'size_rejected'
+			});
+		const waiting = await search();
+		expect(waiting).toMatchObject({
+			grabbed: false,
+			notGrabbedReason: 'waiting 120 more minutes',
+			rejectionType: 'pending_delay'
+		});
+		expect(waiting).not.toHaveProperty('error');
+
+		grab.mockResolvedValue({
+			success: false,
+			error: 'Too small',
+			rejectionType: 'size_rejected'
+		});
+		expect(await search()).toMatchObject({
+			error: 'No acceptable release: 2 rejected (2 x size_rejected)'
+		});
+	});
 });
 
 describe('MonitoringSearchService - null scoring profile upgrade context (issue #492)', () => {
@@ -994,5 +1102,36 @@ describe('MonitoringSearchService - notGrabbedReason on found-but-not-grabbed re
 		// (enum code -> human sentence) is covered by types.test.ts.
 		expect(results.items[0].notGrabbedReason).toBe('quality_not_better');
 		expect(results.items[0].error).toBeUndefined();
+	});
+
+	it('does not count an upgrade that a delay profile holds back as an error', async () => {
+		findManyMoviesMock.mockResolvedValue([
+			createMovie({ id: 'movie-1', tmdbId: 111, title: 'Example Movie', hasFile: true })
+		]);
+		findManyMovieFilesMock.mockResolvedValue([
+			createMovieFile({
+				id: 'movie-file-1',
+				movieId: 'movie-1',
+				relativePath: 'Example.Movie.2016.720p.WEB-DL.mkv',
+				quality: { resolution: '720p', source: 'webdl' }
+			})
+		]);
+		mockIsSatisfied.mockResolvedValue({ accepted: true });
+		vi.spyOn(asTestable(service), 'grabRelease').mockResolvedValue({
+			success: false,
+			error: 'waiting 120 more minutes',
+			rejectionType: 'pending_delay'
+		});
+
+		const { items, summary } = await service.searchForUpgrades({
+			movieIds: ['movie-1'],
+			ignoreCooldown: true
+		});
+
+		expect(items[0]).toMatchObject({
+			grabbed: false,
+			notGrabbedReason: 'waiting 120 more minutes'
+		});
+		expect(summary).toMatchObject({ errors: 0, rejectionBreakdown: { pending_delay: 1 } });
 	});
 });

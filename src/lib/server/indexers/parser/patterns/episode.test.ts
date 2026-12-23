@@ -61,6 +61,33 @@ describe('episode patterns (#513 regressions)', () => {
 		expect(match?.info.seasons).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
 	});
 
+	it('reads SxxxNNN, the 1x05 form with the season S kept', () => {
+		const name =
+			'Dragon Quest - Dai no Daibouken (2020) - S01x001 (E001) - WEBrip 1080p - X265_AC3 - MULTI';
+		const match = extractEpisode(name);
+		expect(match?.info.season).toBe(1);
+		expect(match?.info.episodes).toEqual([1]);
+		expect(match?.info.isSeasonPack).toBe(false);
+		expect(extractTitleBeforeEpisode(name)).toBe('Dragon Quest - Dai no Daibouken (2020)');
+
+		for (const [title, season, episode] of [
+			['Show S01x100 (E100) 1080p', 1, 100],
+			['Show.s02x05.720p', 2, 5],
+			['Show [S03x13]', 3, 13],
+			['Show - S01x07v2 - Title', 1, 7]
+		] as const) {
+			const info = extractEpisode(title)?.info;
+			expect(info?.season, title).toBe(season);
+			expect(info?.episodes, title).toEqual([episode]);
+		}
+	});
+
+	it('does not read a codec glued to a season as an episode', () => {
+		for (const title of ['Show.S01x264-GRP', 'Show.S01x265.1080p']) {
+			expect(extractEpisode(title)?.info.episodes, title).toBeUndefined();
+		}
+	});
+
 	it('recovers the title when it is preceded by a leading episode marker', () => {
 		// Some trackers front-load episode info ("Season 2 Episode 4 - Show
 		// Name - S02E04"), leaving nothing before the marker for the normal

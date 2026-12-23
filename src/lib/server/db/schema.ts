@@ -2113,6 +2113,9 @@ export const pendingReleases = sqliteTable('pending_releases', {
 	}),
 	// When the release was originally published on the indexer
 	publishDate: text('publish_date'),
+	// The tracker's own seeding rule for this torrent (minutes for the time)
+	minimumRatio: real('minimum_ratio'),
+	minimumSeedTime: integer('minimum_seed_time'),
 	addedAt: text('added_at').$defaultFn(() => new Date().toISOString()),
 	processAt: text('process_at').notNull(), // When to process this release
 	// Status

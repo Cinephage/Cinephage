@@ -216,6 +216,7 @@ import { migration_v215 } from './215-media-segments.js';
 import { migration_v216 } from './216-livetv-allow-local-network.js';
 import { migration_v217 } from './217-media-segments-unique.js';
 import { migration_v218 } from './218-language-settings-count-embedded.js';
+import { migration_v219 } from './219-pending-release-seeding-rule.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -432,5 +433,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v215,
 	migration_v216,
 	migration_v217,
-	migration_v218
+	migration_v218,
+	migration_v219
 ];
