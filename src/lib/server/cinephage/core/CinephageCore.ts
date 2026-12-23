@@ -1,5 +1,6 @@
 import { createIndexerHttp } from '#lib/server/indexers/http/index.js';
 import type { IndexerHttp } from '#lib/server/indexers/http/index.js';
+import { getHostRateLimiter, type RateLimitConfig } from '#lib/server/indexers/ratelimit/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { CinephageSettingsService } from '../settings/CinephageSettingsService.js';
 import { getCinephageSettingsService } from '../settings/CinephageSettingsService.js';
@@ -101,11 +102,14 @@ export class CinephageCore {
 		this.githubApiBase = options.githubApiBase ?? 'https://api.github.com';
 		// Synthetic indexerId for rate-limit keying - this client is shared
 		// across all modules and doesn't correspond to a real indexer row.
+		const rateLimit: RateLimitConfig = { requests: 60, periodMs: 60_000 };
+		// The default limit of a host is lower than this client's own.
+		getHostRateLimiter().setHostConfig('api.cinephage.net', rateLimit);
 		this.http = createIndexerHttp({
 			indexerId: 'cinephage-api',
 			indexerName: 'Cinephage API',
 			baseUrl: 'https://api.cinephage.net',
-			rateLimit: { requests: 60, periodMs: 60_000 },
+			rateLimit,
 			defaultTimeout: 30_000,
 			retry: { maxRetries: 2, initialDelayMs: 500 }
 		});

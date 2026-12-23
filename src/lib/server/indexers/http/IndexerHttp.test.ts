@@ -55,6 +55,34 @@ describe('IndexerHttp', () => {
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 
+	it('counts every attempt once, and spaces them as configured', async () => {
+		const client = new IndexerHttp({
+			indexerId: 'counted',
+			indexerName: 'Counted',
+			baseUrl: 'https://counted.example',
+			rateLimit: { requests: 1, periodMs: 4000 },
+			retry: { maxRetries: 1, initialDelayMs: 100 }
+		});
+		const start = Date.now();
+		const sentAt: number[] = [];
+		const answers = [200, 503, 200];
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+			sentAt.push(Date.now() - start);
+			return new Response('ok', { status: answers.shift() });
+		});
+
+		const requests = Promise.all([
+			client.get('https://counted.example/1'),
+			client.get('https://counted.example/2')
+		]);
+		await vi.advanceTimersByTimeAsync(20_000);
+		await requests;
+
+		// The second request fails once: its retry waits for a turn as well.
+		expect(sentAt).toEqual([0, 4000, 8000]);
+		fetchSpy.mockRestore();
+	});
+
 	it('presents the User-Agent a browser solve used for that host', async () => {
 		clearSolvedSessions();
 		rememberSolvedUserAgent('solved.example', SOLVED_USER_AGENT);
