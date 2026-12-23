@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const disk = vi.hoisted(() => ({ twoDisks: false, copyFails: false }));
+const disk = vi.hoisted(() => ({ twoDisks: false, copyFails: false, deletionFails: false }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
 	const real = await importOriginal<typeof import('node:fs/promises')>();
@@ -22,19 +22,29 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 				throw errno('ENOSPC');
 			}
 			return real.cp(from, to, options);
+		},
+		rm: async (path: string, options: object) => {
+			if (disk.deletionFails && path.includes('moved')) throw errno('ENOTEMPTY');
+			return real.rm(path, options);
 		}
 	};
 });
 
-const { moveDirectoryWithinRoots, removeUnfinishedCopy, unfinishedCopyPath } =
-	await import('./move-helpers.js');
+const {
+	movedSourcePath,
+	moveDirectoryWithinRoots,
+	removeMovedSource,
+	removeMovedSourceRest,
+	removeUnfinishedCopy,
+	unfinishedCopyPath
+} = await import('./move-helpers.js');
 
 let base: string;
 let source: string;
 let destination: string;
 
 beforeEach(async () => {
-	Object.assign(disk, { twoDisks: false, copyFails: false });
+	Object.assign(disk, { twoDisks: false, copyFails: false, deletionFails: false });
 	base = await mkdtemp(join(tmpdir(), 'move-'));
 	source = join(base, 'source');
 	destination = join(base, 'dest');
@@ -60,7 +70,8 @@ describe('moveDirectoryWithinRoots', () => {
 		expect((await move()).mode).toBe('copy-delete');
 		expect(await readdir(destination)).toEqual(['Film (2020)']);
 		expect(await readFile(join(destination, 'Film (2020)', 'film.mkv'), 'utf8')).toBe('film');
-		expect(await readdir(source)).toEqual([]);
+		// The caller deletes it, once the library points to the copy.
+		expect(await readdir(source)).toEqual(['Film (2020)']);
 	});
 
 	it('leaves nothing behind when the disk fills up, so a later try works', async () => {
@@ -107,5 +118,25 @@ describe('removeUnfinishedCopy', () => {
 		await mkdir(unfinishedCopyPath(join(destination, 'Film (2020)')));
 		expect(await removeUnfinishedCopy(destination, 'Film (2020)')).toBe(true);
 		expect(await readdir(destination)).toEqual(['Film (2020)']);
+	});
+});
+
+describe('removeMovedSource', () => {
+	it('deletes the source', async () => {
+		await removeMovedSource(source, 'Film (2020)');
+		expect(await readdir(source)).toEqual([]);
+	});
+
+	it('leaves nothing under the name of the source when the deletion is cut', async () => {
+		disk.deletionFails = true;
+		await expect(removeMovedSource(source, 'Film (2020)')).rejects.toThrow('ENOTEMPTY');
+		const rest = basename(movedSourcePath(join(source, 'Film (2020)')));
+		expect(await readdir(source)).toEqual([rest]);
+		expect(rest).toMatch(/^\./);
+
+		disk.deletionFails = false;
+		expect(await removeMovedSourceRest(source, 'Film (2020)')).toBe(true);
+		expect(await readdir(source)).toEqual([]);
+		expect(await removeMovedSourceRest(source, 'Film (2020)')).toBe(false);
 	});
 });

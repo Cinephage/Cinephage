@@ -8,6 +8,8 @@ import { activityStreamEvents } from '#lib/server/activity/ActivityStreamEvents.
 import { libraryMediaEvents } from './LibraryMediaEvents.js';
 import {
 	moveDirectoryWithinRoots,
+	removeMovedSource,
+	removeMovedSourceRest,
 	removeUnfinishedCopy
 } from '#lib/server/filesystem/move-helpers.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/index.js';
@@ -87,8 +89,9 @@ class MediaMoveService {
 
 	/**
 	 * Called once at startup, before the interrupted runs are closed: a move that
-	 * was copying to another disk leaves its unfinished copy there. The removal
-	 * itself is not waited for, a slow disk must not hold the startup back.
+	 * was copying to another disk leaves its unfinished copy there, or a source
+	 * that it was deleting. The removal itself is not waited for, a slow disk must
+	 * not hold the startup back.
 	 */
 	async cleanUpInterruptedMoves(): Promise<void> {
 		const interrupted = await db
@@ -97,28 +100,37 @@ class MediaMoveService {
 			.where(and(eq(taskHistory.status, 'running'), like(taskHistory.taskId, 'media-move:%')));
 
 		for (const { taskId, results } of interrupted) {
-			const { relativePath, destinationRootFolderId } = results ?? {};
-			if (typeof relativePath !== 'string' || typeof destinationRootFolderId !== 'string') continue;
+			const { relativePath, sourceRootFolderId, destinationRootFolderId } = results ?? {};
+			if (typeof relativePath !== 'string') continue;
 
-			const [destination] = await db
-				.select({ path: rootFolders.path })
-				.from(rootFolders)
-				.where(eq(rootFolders.id, destinationRootFolderId));
-			if (!destination) continue;
+			for (const [rootFolderId, remove] of [
+				[destinationRootFolderId, removeUnfinishedCopy],
+				[sourceRootFolderId, removeMovedSourceRest]
+			] as const) {
+				if (typeof rootFolderId !== 'string') continue;
+				const [root] = await db
+					.select({ path: rootFolders.path })
+					.from(rootFolders)
+					.where(eq(rootFolders.id, rootFolderId));
+				if (!root) continue;
 
-			// Under the lock of the moves: a new try writes to the same folder.
-			void libraryOperationLock
-				.withLock('move', () => removeUnfinishedCopy(destination.path, relativePath))
-				.then((removed) => {
-					if (!removed) return;
-					logger.info({ taskId, relativePath }, '[MediaMoveService] Removed an unfinished copy');
-				})
-				.catch((error) =>
-					logger.warn(
-						{ taskId, relativePath, err: error },
-						'[MediaMoveService] Could not remove an unfinished copy'
-					)
-				);
+				// Under the lock of the moves: a new try writes to the same folder.
+				void libraryOperationLock
+					.withLock('move', () => remove(root.path, relativePath))
+					.then((removed) => {
+						if (!removed) return;
+						logger.info(
+							{ taskId, root: root.path, relativePath },
+							'[MediaMoveService] Removed what an interrupted move left'
+						);
+					})
+					.catch((error) =>
+						logger.warn(
+							{ taskId, root: root.path, relativePath, err: error },
+							'[MediaMoveService] Could not remove what an interrupted move left'
+						)
+					);
+			}
 		}
 	}
 
@@ -192,6 +204,17 @@ class MediaMoveService {
 					})
 					.where(eq(series.id, input.mediaId));
 				libraryMediaEvents.emitSeriesUpdated(input.mediaId);
+			}
+
+			// Only now: cut before, the library would point to a folder that is half
+			// deleted, and the finished copy would refuse every later try.
+			if (moved.mode === 'copy-delete') {
+				await removeMovedSource(sourceRoot.path, input.relativePath).catch((error) =>
+					logger.warn(
+						{ taskId, sourcePath: moved.sourcePath, err: error },
+						'[MediaMoveService] Moved, but the old folder could not be deleted'
+					)
+				);
 			}
 
 			// The media physically moved roots, which no scan of either root will
