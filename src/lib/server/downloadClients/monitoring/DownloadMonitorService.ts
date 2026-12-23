@@ -41,7 +41,7 @@ import {
 import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
 import { isVideoFile } from '#lib/config/constants.js';
 import { publishDownloadFailed, publishGrab } from '#lib/server/notifications/core/app-events.js';
-import type { ImportFailureReason } from '../import/ImportService.js';
+import { recordImportFailure, type ImportFailureReason } from '../import/import-failures.js';
 import {
 	cleanupExpiredQueueTombstones,
 	extendQueueTombstonesFromDownloads,
@@ -5484,10 +5484,6 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		stage: 'unmatched_attach' | 'unmatched_accept'
 	): Promise<void> {
 		if (skipped.length === 0) return;
-		// Lazy-loaded for the same reason the add-movie/add-series imports
-		// elsewhere in this file are: ImportService pulls a heavy graph that
-		// must not weigh down this module's own import.
-		const { recordImportFailure } = await import('../import/ImportService.js');
 		for (const skip of skipped) {
 			if (skip.reason === 'already_tracked') continue;
 			await recordImportFailure({
