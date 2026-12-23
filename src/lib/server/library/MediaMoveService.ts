@@ -2,11 +2,16 @@ import { setImmediate } from 'node:timers';
 import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
 import { movies, rootFolders, series, taskHistory } from '#lib/server/db/schema.js';
-import { inArray, eq } from 'drizzle-orm';
+import { and, inArray, eq, like } from 'drizzle-orm';
 import { getTaskHistoryService } from '#lib/server/tasks/TaskHistoryService.js';
 import { activityStreamEvents } from '#lib/server/activity/ActivityStreamEvents.js';
 import { libraryMediaEvents } from './LibraryMediaEvents.js';
-import { moveDirectoryWithinRoots } from '#lib/server/filesystem/move-helpers.js';
+import {
+	moveDirectoryWithinRoots,
+	removeMovedSource,
+	removeMovedSourceRest,
+	removeUnfinishedCopy
+} from '#lib/server/filesystem/move-helpers.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/index.js';
 import { getLibraryEntityService } from './LibraryEntityService.js';
 import { libraryOperationLock } from './library-operation-lock.js';
@@ -67,6 +72,7 @@ class MediaMoveService {
 					mediaType: input.mediaType,
 					mediaId: input.mediaId,
 					mediaTitle: input.mediaTitle,
+					relativePath: input.relativePath,
 					sourceRootFolderId: input.sourceRootFolderId,
 					destinationRootFolderId: input.destinationRootFolderId
 				}
@@ -79,6 +85,53 @@ class MediaMoveService {
 		});
 
 		return { taskId, historyId };
+	}
+
+	/**
+	 * Called once at startup, before the interrupted runs are closed: a move that
+	 * was copying to another disk leaves its unfinished copy there, or a source
+	 * that it was deleting. The removal itself is not waited for, a slow disk must
+	 * not hold the startup back.
+	 */
+	async cleanUpInterruptedMoves(): Promise<void> {
+		const interrupted = await db
+			.select({ taskId: taskHistory.taskId, results: taskHistory.results })
+			.from(taskHistory)
+			.where(and(eq(taskHistory.status, 'running'), like(taskHistory.taskId, 'media-move:%')));
+
+		for (const { taskId, results } of interrupted) {
+			const { relativePath, sourceRootFolderId, destinationRootFolderId } = results ?? {};
+			if (typeof relativePath !== 'string') continue;
+
+			for (const [rootFolderId, remove] of [
+				[destinationRootFolderId, removeUnfinishedCopy],
+				[sourceRootFolderId, removeMovedSourceRest]
+			] as const) {
+				if (typeof rootFolderId !== 'string') continue;
+				const [root] = await db
+					.select({ path: rootFolders.path })
+					.from(rootFolders)
+					.where(eq(rootFolders.id, rootFolderId));
+				if (!root) continue;
+
+				// Under the lock of the moves: a new try writes to the same folder.
+				void libraryOperationLock
+					.withLock('move', () => remove(root.path, relativePath))
+					.then((removed) => {
+						if (!removed) return;
+						logger.info(
+							{ taskId, root: root.path, relativePath },
+							'[MediaMoveService] Removed what an interrupted move left'
+						);
+					})
+					.catch((error) =>
+						logger.warn(
+							{ taskId, root: root.path, relativePath, err: error },
+							'[MediaMoveService] Could not remove what an interrupted move left'
+						)
+					);
+			}
+		}
 	}
 
 	private async executeMoveTask(
@@ -151,6 +204,17 @@ class MediaMoveService {
 					})
 					.where(eq(series.id, input.mediaId));
 				libraryMediaEvents.emitSeriesUpdated(input.mediaId);
+			}
+
+			// Only now: cut before, the library would point to a folder that is half
+			// deleted, and the finished copy would refuse every later try.
+			if (moved.mode === 'copy-delete') {
+				await removeMovedSource(sourceRoot.path, input.relativePath).catch((error) =>
+					logger.warn(
+						{ taskId, sourcePath: moved.sourcePath, err: error },
+						'[MediaMoveService] Moved, but the old folder could not be deleted'
+					)
+				);
 			}
 
 			// The media physically moved roots, which no scan of either root will
