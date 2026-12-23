@@ -86,17 +86,15 @@ const TRANSIENT_ERROR_NAMES = new Set([
  * Hard error types (DownloadLimitExceeded, SearchLimitReached, AuthenticationError,
  * IPAddressBlocked, ConfigurationError) are NOT in the transient set and therefore
  * throttle immediately on first occurrence.
- *
- * A success call must never clear one of these still-active throttles - they
- * only clear at their reset time (quota) or after reconfiguration (auth/config).
  */
-const HARD_THROTTLE_ERROR_NAMES = new Set([
-	'DownloadLimitExceeded',
-	'SearchLimitReached',
-	'AuthenticationError',
-	'ConfigurationError',
-	'IPAddressBlocked'
-]);
+
+/** Errors that new credentials or settings may have solved. */
+const CONFIGURATION_ERROR_NAMES = new Set(['AuthenticationError', 'ConfigurationError']);
+
+/** `lastError` is stored as `${errorType}: ${message}`. */
+function storedErrorType(config: SubtitleProviderConfig | undefined): string {
+	return (config?.lastError ?? '').split(':')[0]?.trim() ?? '';
+}
 
 /**
  * Quota errors are the provider working as designed (a daily cap), not a fault
@@ -114,6 +112,14 @@ const subtitleProviderHealthLatch = new TransitionLatch();
 export function resetSubtitleProviderHealthLatch(): void {
 	subtitleProviderHealthLatch.clear();
 }
+
+/** Columns of a provider without a recorded error. */
+const NO_ERROR_STATE = {
+	consecutiveFailures: 0,
+	throttledUntil: null,
+	lastError: null,
+	lastErrorAt: null
+} as const;
 
 /** Number of transient errors within the window before throttling */
 const TRANSIENT_THROTTLE_COUNT = 5;
@@ -280,6 +286,17 @@ export class SubtitleProviderManager {
 		if (updates.settings !== undefined) updateData.settings = updates.settings;
 		if (updates.requestsPerMinute !== undefined)
 			updateData.requestsPerMinute = updates.requestsPerMinute;
+
+		// A refused key throttles for hours: the corrected one is tried at once.
+		const reconfigured = [
+			updates.apiKey,
+			updates.username,
+			updates.password,
+			updates.settings
+		].some((value) => value !== undefined);
+		if (reconfigured && CONFIGURATION_ERROR_NAMES.has(storedErrorType(existing))) {
+			Object.assign(updateData, NO_ERROR_STATE);
+		}
 
 		await db.update(subtitleProviders).set(updateData).where(eq(subtitleProviders.id, id));
 
@@ -480,13 +497,6 @@ export class SubtitleProviderManager {
 	}
 
 	/**
-	 * Clear transient error tracking for a provider (called on success)
-	 */
-	private clearTransientErrors(providerId: string): void {
-		this.transientErrorTimestamps.delete(providerId);
-	}
-
-	/**
 	 * Record a provider error with exception-specific throttling
 	 *
 	 * Hard errors (DownloadLimitExceeded, AuthenticationError, etc.) throttle immediately.
@@ -647,55 +657,43 @@ export class SubtitleProviderManager {
 	}
 
 	/**
-	 * Record a successful operation (resets failure count and clears error state)
+	 * Record a successful operation (resets failure count and clears error state).
+	 *
+	 * The recent transient errors still count: a provider that answers every search
+	 * but refuses every download, or every second request, is over its limit all the
+	 * same. For the same reason an active throttle stays - no request is sent to a
+	 * throttled provider, so this success is one that was already on its way.
 	 */
 	async recordSuccess(id: string): Promise<void> {
 		const config = await this.getProvider(id);
 		const wasThrottled = config && this.isThrottled(config);
 		const hadErrors = config && config.consecutiveFailures > 0;
 
-		// A success must not clear a quota/auth throttle that is still active:
-		// those clear at their reset time, not on the next successful call.
-		// (`lastError` stores `${errorType}: ${message}`.)
-		const activeErrorType = (config?.lastError ?? '').split(':')[0]?.trim() ?? '';
-		const preserveHardThrottle = Boolean(
-			wasThrottled && HARD_THROTTLE_ERROR_NAMES.has(activeErrorType)
-		);
-
-		// Clear transient error sliding window on success
-		this.clearTransientErrors(id);
 		subtitleProviderHealthLatch.observe(id, 'recovered');
 
 		await db
 			.update(subtitleProviders)
 			.set({
-				consecutiveFailures: 0,
-				...(preserveHardThrottle
-					? {}
-					: { throttledUntil: null, lastError: null, lastErrorAt: null }),
+				...(wasThrottled ? { consecutiveFailures: 0 } : NO_ERROR_STATE),
 				updatedAt: new Date().toISOString()
 			})
 			.where(eq(subtitleProviders.id, id));
 
-		if (preserveHardThrottle) {
+		if (wasThrottled) {
 			logger.debug(
 				{
 					providerId: id,
 					providerName: config?.name,
-					errorType: activeErrorType,
+					errorType: storedErrorType(config),
 					throttledUntil: config?.throttledUntil
 				},
-				'Provider succeeded but a quota/auth throttle remains active'
+				'Provider succeeded but its throttle remains active'
 			);
-		}
-
-		// Log recovery from error state
-		if (wasThrottled || hadErrors) {
+		} else if (hadErrors) {
 			logger.info(
 				{
 					providerId: id,
 					providerName: config?.name,
-					wasThrottled,
 					previousFailures: config?.consecutiveFailures
 				},
 				'Provider recovered from error state'
@@ -750,16 +748,14 @@ export class SubtitleProviderManager {
 	}
 
 	/**
-	 * Reset throttle for a provider
+	 * Reset throttle for a provider, and forget the errors that led to it
 	 */
 	async resetThrottle(id: string): Promise<void> {
+		this.transientErrorTimestamps.delete(id);
+		subtitleProviderHealthLatch.observe(id, 'recovered');
 		await db
 			.update(subtitleProviders)
-			.set({
-				consecutiveFailures: 0,
-				throttledUntil: null,
-				updatedAt: new Date().toISOString()
-			})
+			.set({ ...NO_ERROR_STATE, updatedAt: new Date().toISOString() })
 			.where(eq(subtitleProviders.id, id));
 
 		logger.info({ providerId: id }, 'Reset provider throttle');
