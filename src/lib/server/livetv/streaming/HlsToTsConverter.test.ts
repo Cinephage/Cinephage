@@ -17,6 +17,10 @@ vi.mock('#lib/logging/index.js', () => ({
 	createChildLogger: () => loggingMocks
 }));
 
+vi.mock('../lineup/ChannelLineupService.js', () => ({
+	channelLineupService: { getBackupCount: async () => 0 }
+}));
+
 vi.mock('./StreamUrlCache.js', () => ({
 	getStreamUrlCache: () => ({ getStream: getStreamMock, invalidate: invalidateMock })
 }));

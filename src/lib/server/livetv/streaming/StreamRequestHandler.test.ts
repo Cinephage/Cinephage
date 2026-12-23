@@ -9,6 +9,10 @@ const fetchFromUrlMock = vi.fn();
 const keepSourceMock = vi.fn();
 const createHlsToTsStreamMock = vi.fn();
 
+vi.mock('../lineup/ChannelLineupService.js', () => ({
+	channelLineupService: { getBackupCount: async () => 0 }
+}));
+
 vi.mock('./StreamUrlCache.js', () => ({
 	getStreamUrlCache: () => ({
 		getStream: getStreamMock,
