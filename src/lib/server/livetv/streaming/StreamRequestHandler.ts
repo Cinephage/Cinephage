@@ -96,6 +96,27 @@ const DIRECT_TS_RESPONSE_HEADERS = {
 	'X-Content-Type-Options': 'nosniff'
 } as const;
 
+/** A player that asked for no playlist for this long starts the channel anew. */
+const PLAYLIST_VIEWER_MS = 60_000;
+
+/** The source each playlist viewer is on, by channel and credential. */
+const playlistViewers = new Map<string, { channelId: string; at: number }>();
+
+/**
+ * Note that a viewer gets the playlist of a source; true when they were on
+ * another one until now.
+ */
+function movedToAnotherSource(lineupId: string, authQuery: string, channelId: string): boolean {
+	const now = Date.now();
+	for (const [key, viewer] of playlistViewers) {
+		if (now - viewer.at >= PLAYLIST_VIEWER_MS) playlistViewers.delete(key);
+	}
+	const key = lineupId + authQuery;
+	const before = playlistViewers.get(key);
+	playlistViewers.set(key, { channelId, at: now });
+	return before !== undefined && before.channelId !== channelId;
+}
+
 const HLS_PROBE_MAX_BYTES = 8192;
 const MAX_HLS_PLAYLIST_BYTES = 5 * 1024 * 1024;
 
@@ -224,6 +245,22 @@ export async function handleStreamGet(
 				},
 				'[LiveTV Stream] HLS playlist mode'
 			);
+
+			// The segments of another source have their own numbers and clock, so its
+			// playlist cannot go on where the last one stopped. A player that is told
+			// so opens the channel again, and then gets the new source.
+			if (movedToAnotherSource(lineupId, authQuery, resolved.channelId)) {
+				await response.body?.cancel();
+				logger.info({ lineupId }, '[LiveTV Stream] The channel goes on with another source');
+				return new Response(JSON.stringify({ error: 'The channel moved to another source' }), {
+					status: 410,
+					headers: {
+						'Content-Type': 'application/json',
+						'Access-Control-Allow-Origin': '*',
+						'Cache-Control': 'no-store'
+					}
+				});
+			}
 
 			{
 				const baseUrl = await getBaseUrlAsync(request);
