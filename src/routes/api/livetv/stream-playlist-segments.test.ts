@@ -18,10 +18,6 @@ vi.mock('#lib/server/livetv/streaming/LiveTvStreamService.js', () => ({
 	})
 }));
 
-vi.mock('#lib/server/streaming/url.js', () => ({
-	getBaseUrlAsync: vi.fn().mockResolvedValue('http://cinephage.test')
-}));
-
 const { handleStreamGet } = await import('#lib/server/livetv/streaming/StreamRequestHandler.js');
 const { getStreamUrlCache } = await import('#lib/server/livetv/streaming/StreamUrlCache.js');
 const { GET, HEAD } = await import('./stream/[lineupId]/[...path]/+server');
@@ -29,15 +25,18 @@ const { GET, HEAD } = await import('./stream/[lineupId]/[...path]/+server');
 const playlistOf = (text: string) =>
 	new Response(text, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } });
 
-/** The entries of a playlist, as the player is told to fetch them. */
-const entries = (playlist: string) =>
-	playlist.split('\n').filter((line) => line && !line.startsWith('#'));
+/** The entries of a playlist, as the player that got it from `url` fetches them. */
+const entries = (playlist: string, url: string | URL) =>
+	playlist
+		.split('\n')
+		.filter((line) => line && !line.startsWith('#'))
+		.map((line) => new URL(line, url).href);
 
 async function openPlaylist(lineupId: string): Promise<string[]> {
 	const url = new URL(`http://cinephage.test/api/livetv/stream/${lineupId}?format=hls`);
 	const response = await handleStreamGet(lineupId, new Request(url), url);
 	expect(response.status).toBe(200);
-	return entries(await response.text());
+	return entries(await response.text(), url);
 }
 
 function event(lineupId: string, href: string, method = 'GET') {
@@ -138,7 +137,7 @@ describe('segments of a Live TV playlist', () => {
 			}
 			return new Response(new Uint8Array([0x47]));
 		});
-		const [segment] = entries(await (await GET(event('variant', variant))).text());
+		const [segment] = entries(await (await GET(event('variant', variant))).text(), variant);
 
 		expect((await GET(event('variant', segment))).status).toBe(200);
 		expect(fetchWithTimeoutMock).toHaveBeenLastCalledWith(

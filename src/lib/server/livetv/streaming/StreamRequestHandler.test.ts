@@ -22,10 +22,6 @@ vi.mock('./HlsToTsConverter.js', () => ({
 	createHlsToTsStream: createHlsToTsStreamMock
 }));
 
-vi.mock('#lib/server/streaming/url.js', () => ({
-	getBaseUrlAsync: vi.fn().mockResolvedValue('http://cinephage.test')
-}));
-
 describe('Live TV stream request handler', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -415,7 +411,7 @@ describe('Live TV stream request handler', () => {
 			.find((line) => line.includes('segment.ts'));
 		expect(segmentUrl).toBeTruthy();
 
-		const encodedHeaders = new URL(segmentUrl!).searchParams.get('h');
+		const encodedHeaders = new URL(segmentUrl!, 'http://cinephage.test').searchParams.get('h');
 		expect(encodedHeaders).toBeTruthy();
 		expect(JSON.parse(atob(encodedHeaders!))).toEqual({ Referer: 'https://zlive.st/' });
 	});
@@ -449,8 +445,9 @@ describe('Live TV stream request handler', () => {
 		const variantUrl = (await response.text())
 			.split('\n')
 			.map((line) => line.trim())
-			.find((line) => line.startsWith('http'));
-		expect(variantUrl).toContain('/api/livetv/stream/lineup-1/segment.m3u8?url=');
+			.find((line) => line && !line.startsWith('#'));
+		// Relative: the player goes on where it got the playlist.
+		expect(variantUrl).toMatch(/^lineup-1\/segment\.m3u8\?url=/);
 		expect(variantUrl).toContain('&token=signed-token');
 	});
 });

@@ -25,10 +25,6 @@ vi.mock('#lib/server/livetv/streaming/StreamUrlCache.js', () => ({
 	})
 }));
 
-vi.mock('#lib/server/streaming/url.js', () => ({
-	getBaseUrlAsync: vi.fn().mockResolvedValue('http://cinephage.test')
-}));
-
 describe('Live TV segment proxy', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -439,6 +435,32 @@ describe('Live TV segment proxy', () => {
 
 		expect(response.status).toBe(403);
 		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateUrl, { allowPrivateLan: false });
+	});
+
+	it('writes a nested playlist with addresses relative to itself', async () => {
+		fetchWithTimeoutMock.mockResolvedValue(
+			new Response('#EXTM3U\n#EXTINF:4,\nseg1.ts\n', {
+				status: 200,
+				headers: { 'Content-Type': 'application/vnd.apple.mpegurl' }
+			})
+		);
+		const { GET } = await import('./stream/[lineupId]/[...path]/+server');
+		const url = new URL(
+			'http://tv.test/cinephage/api/livetv/stream/lineup-1/segment.m3u8?url=https%3A%2F%2Fprovider.test%2Fv%2Fa.m3u8&token=t'
+		);
+		const response = await GET({
+			params: { lineupId: 'lineup-1', path: 'segment.m3u8' },
+			url,
+			request: new Request(url)
+		} as Parameters<typeof GET>[0]);
+
+		const segment = (await response.text()).split('\n')[2];
+		const next = new URL(segment, url);
+		expect(next.origin + next.pathname).toBe(
+			'http://tv.test/cinephage/api/livetv/stream/lineup-1/segment.ts'
+		);
+		expect(next.searchParams.get('url')).toBe('https://provider.test/v/seg1.ts');
+		expect(next.searchParams.get('token')).toBe('t');
 	});
 
 	it('fails safely when a sniffed HLS playlist exceeds the response limit', async () => {

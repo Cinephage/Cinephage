@@ -6,9 +6,6 @@ const getChannelById = vi.hoisted(() => vi.fn());
 vi.mock('#lib/server/livetv/lineup/index.js', () => ({
 	channelLineupService: { getChannelById }
 }));
-vi.mock('#lib/server/livetv/export-urls.js', () => ({
-	getLiveTvExportBaseUrl: vi.fn().mockResolvedValue('https://cinephage.test')
-}));
 
 const { getPlaySessionService } = await import('#lib/server/livetv/player/PlaySessionService.js');
 const { verifyLivePlayToken } = await import('#lib/server/livetv/player/play-token.js');
@@ -58,8 +55,9 @@ describe('POST /api/livetv/player/play', () => {
 		expect('keepaliveSeconds' in data).toBe(false);
 		expect(Number.isNaN(Date.parse(data.expiresAt))).toBe(false);
 
-		const url = new URL(data.url);
-		expect(url.origin).toBe('https://cinephage.test');
+		// No host: a TV may not know the name set for exports.
+		expect(data.url).toMatch(/^\/api\//);
+		const url = new URL(data.url, 'http://tv.test');
 		expect(url.pathname).toBe('/api/livetv/stream/item-1');
 		expect(url.searchParams.get('format')).toBe('hls');
 
