@@ -217,6 +217,39 @@ describe('Live TV stream request handler', () => {
 		}
 	);
 
+	it('ends the playlist when the channel moves to another source', async () => {
+		const from = (channelId: string) => ({
+			url: `https://provider.test/${channelId}`,
+			type: 'hls',
+			channelId,
+			providerType: 'm3u',
+			providerHeaders: {}
+		});
+		fetchFromUrlMock.mockImplementation(async (url: string) => ({
+			response: new Response('#EXTM3U\n#EXTINF:6,\nsegment.ts\n', {
+				headers: { 'Content-Type': 'application/vnd.apple.mpegurl' }
+			}),
+			finalUrl: url
+		}));
+		const ask = async (token: string) =>
+			(
+				await handleStreamGetForTest(
+					new AbortController().signal,
+					`http://cinephage.test/stream?format=hls&token=${token}`
+				)
+			).status;
+
+		getStreamMock.mockResolvedValue(from('main'));
+		expect(await ask('viewer')).toBe(200);
+		expect(await ask('viewer')).toBe(200);
+
+		getStreamMock.mockResolvedValue(from('backup'));
+		expect(await ask('viewer')).toBe(410);
+		// Opened again, the channel plays from there; another viewer was never on the first source.
+		expect(await ask('viewer')).toBe(200);
+		expect(await ask('someone-else')).toBe(200);
+	});
+
 	it('fails safely when an explicit HLS playlist exceeds the response limit', async () => {
 		const oversizedPlaylist = '#EXTM3U\n' + 'x'.repeat(5 * 1024 * 1024 + 1);
 		fetchFromUrlMock.mockResolvedValue({
@@ -356,6 +389,7 @@ describe('Live TV stream request handler', () => {
 			getStreamMock.mockResolvedValue({
 				url: 'https://provider.test/live/channel',
 				type: 'unknown',
+				channelId: 'channel-1',
 				providerType: 'm3u',
 				providerHeaders: {}
 			});
