@@ -31,6 +31,8 @@ const logger = createChildLogger({ module: 'LiveTvStreamProxy', logDomain: 'live
 
 // Streaming constants
 const LIVETV_SEGMENT_FETCH_TIMEOUT_MS = 15000; // Fail faster for quicker retry/failover
+/** A source that sends nothing for this long, half way through, does not go on. */
+const LIVETV_SILENCE_TIMEOUT_MS = 5000;
 const LIVETV_SEGMENT_MAX_SIZE = 50 * 1024 * 1024; // 50MB
 const LIVETV_SEGMENT_CACHE_MAX_AGE = 60; // Segments are immutable once created
 const LIVETV_MAX_RETRIES = 3;
@@ -38,6 +40,26 @@ const LIVETV_RETRY_BASE_DELAY_MS = 1000;
 const LIVETV_MAX_REDIRECTS = 5;
 const HLS_SNIFF_MAX_BYTES = 8192;
 const MAX_HLS_PLAYLIST_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Reads the next piece of an upstream body. Connections often go dead without
+ * being closed: the player would wait for minutes, while asking again works.
+ */
+async function readNext(reader: ReadableStreamDefaultReader<Uint8Array>) {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const silence = new Promise<never>((_resolve, reject) => {
+		timer = setTimeout(() => {
+			const error = new Error('The source stopped sending');
+			reject(error);
+			void reader.cancel(error).catch(() => {});
+		}, LIVETV_SILENCE_TIMEOUT_MS);
+	});
+	try {
+		return await Promise.race([reader.read(), silence]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
 
 async function readBoundedText(
 	body: ReadableStream<Uint8Array>,
@@ -49,7 +71,7 @@ async function readBoundedText(
 	let text = '';
 	try {
 		while (true) {
-			const { done, value } = await reader.read();
+			const { done, value } = await readNext(reader);
 			if (done) return text + decoder.decode();
 			bytesRead += value.byteLength;
 			if (bytesRead > maxBytes) {
@@ -63,6 +85,7 @@ async function readBoundedText(
 	}
 }
 
+/** Passes a body on until it gets too large or its source goes silent. */
 function limitStream(
 	body: ReadableStream<Uint8Array>,
 	maxBytes: number
@@ -71,7 +94,7 @@ function limitStream(
 	let bytesRead = 0;
 	return new ReadableStream<Uint8Array>({
 		async pull(controller) {
-			const { done, value } = await reader.read();
+			const { done, value } = await readNext(reader);
 			if (done) {
 				controller.close();
 				return;
