@@ -7,8 +7,9 @@
  */
 
 import { createChildLogger } from '#lib/logging/index.js';
-import { ExternalServiceError } from '#lib/errors/index.js';
+import { ExternalServiceError, ValidationError } from '#lib/errors/index.js';
 import { channelLineupService } from '../lineup/ChannelLineupService.js';
+import { hasEntries, inspectStream, readPlaylist } from './inspect-stream.js';
 import { ProviderBusyError } from './provider-busy.js';
 import { getStreamUrlCache } from './StreamUrlCache.js';
 import { getLiveTvStreamService } from './LiveTvStreamService.js';
@@ -22,24 +23,90 @@ const ANSWER_TIMEOUT_MS = 15_000;
 const ANSWER_TIMEOUT_WITH_BACKUP_MS = 6_000;
 /** Longer than this for a busy provider, and players give up before the stream comes. */
 const MAX_BUSY_WAIT_MS = 20_000;
+/** A source may need a moment to get its first segment ready. */
+const FIRST_SEGMENT_WAIT_MS = 1_000;
 
 export interface OpenedLiveStream extends FetchFromUrlResult {
 	resolved: StreamUrlResolution;
 }
 
+/** What a source sends: a playlist, already read, or a stream. */
+export type LiveStreamContent = Omit<OpenedLiveStream, 'response'> &
+	(
+		| { playlist: string; stream?: undefined }
+		| { playlist?: undefined; stream: ReadableStream<Uint8Array> }
+	);
+
 /**
- * @param stuckChannelId - A channel that answers but sends nothing new: it is
+ * Opens a lineup item and looks at what comes. Some sources answer as if all was
+ * well and then send a web page, or a playlist without a segment: another source
+ * takes over from them too.
+ */
+export async function openLiveContent(
+	lineupItemId: string,
+	signal?: AbortSignal
+): Promise<LiveStreamContent> {
+	const uselessChannels = new Set<string>();
+	const waitedFor = new Set<string>();
+
+	while (true) {
+		const { response, ...opened } = await openLiveStream(
+			lineupItemId,
+			'hls',
+			signal,
+			uselessChannels
+		);
+		const { channelId } = opened.resolved;
+
+		const timeout = AbortSignal.timeout(ANSWER_TIMEOUT_MS);
+		const readSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+		const { kind, body } = await inspectStream(response, readSignal);
+		if (kind === 'stream' && body) return { ...opened, stream: body };
+
+		let playlist: string | undefined;
+		if (kind === 'playlist' && body) playlist = await readPlaylist(body, readSignal);
+		else await body?.cancel();
+		if (playlist && hasEntries(playlist)) return { ...opened, playlist };
+
+		if (signal?.aborted) throw signal.reason;
+
+		// Taken again, so no other source opened.
+		if (uselessChannels.has(channelId)) {
+			if (playlist?.includes('#EXTM3U')) return { ...opened, playlist };
+			throw new ExternalServiceError(
+				opened.resolved.providerType,
+				'The source answered without a stream',
+				502
+			);
+		}
+
+		if (playlist && !waitedFor.has(channelId)) {
+			waitedFor.add(channelId);
+			await pause(FIRST_SEGMENT_WAIT_MS, signal);
+			continue;
+		}
+		uselessChannels.add(channelId);
+		logger.warn(
+			{ lineupItemId, accountId: opened.resolved.accountId, channelId },
+			'[LiveTV Stream] The source answered without a stream, trying the next one'
+		);
+	}
+}
+
+/**
+ * @param stuckChannels - Channels that answer but send nothing of use: they are
  * taken again only when no other source opens
  */
 export async function openLiveStream(
 	lineupItemId: string,
 	format: 'ts' | 'hls',
 	signal?: AbortSignal,
-	stuckChannelId?: string
+	stuckChannels: ReadonlySet<string> = new Set()
 ): Promise<OpenedLiveStream> {
 	const urlCache = getStreamUrlCache();
 	const streamService = getLiveTvStreamService();
-	const failedChannels = new Set<string>(stuckChannelId ? [stuckChannelId] : []);
+	const lastResort = new Set(stuckChannels);
+	const failedChannels = new Set(stuckChannels);
 	const retriedChannels = new Set<string>();
 	/** Given up early for a backup: they may only be slow. */
 	const silentChannels = new Set<string>();
@@ -56,9 +123,9 @@ export async function openLiveStream(
 		try {
 			resolved = await urlCache.getStream(lineupItemId, format, failedChannels);
 		} catch (error) {
-			if (stuckChannelId) {
-				failedChannels.delete(stuckChannelId);
-				stuckChannelId = undefined;
+			if (lastResort.size > 0) {
+				for (const channelId of lastResort) failedChannels.delete(channelId);
+				lastResort.clear();
 				continue;
 			}
 			if (silentChannels.size > 0) {
@@ -128,13 +195,21 @@ export function portalRefusesHls(error: unknown): boolean {
 		error.context?.service === 'stalker' &&
 		error.statusCode >= 400 &&
 		error.statusCode < 500 &&
-		![401, 403, 404].includes(error.statusCode)
+		![401, 403, 404, 408, 429].includes(error.statusCode)
 	);
 }
 
 /** True when a source that refused the stream may still give it to a second request. */
 export function isWorthRetrying(error: unknown, providerType: string): boolean {
-	if (!(error instanceof ExternalServiceError) || error instanceof ProviderBusyError) return false;
+	if (
+		error instanceof ProviderBusyError ||
+		error instanceof NoAnswerError ||
+		error instanceof ValidationError
+	) {
+		return false;
+	}
+	// The connection broke, which says little about the source.
+	if (!(error instanceof ExternalServiceError)) return true;
 	// Cinephage has gone through the feeds of the channel by then, and it counts
 	// the requests of a server.
 	if (providerType.startsWith('cinephage-') && error.statusCode >= 500) return false;

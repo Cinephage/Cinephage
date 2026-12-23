@@ -194,7 +194,7 @@ describe('Live TV stream request handler', () => {
 
 	it('uses the upstream response to select HLS-to-TS for extensionless HLS sources', async () => {
 		fetchFromUrlMock.mockResolvedValue({
-			response: new Response('#EXTM3U\n#EXT-X-TARGETDURATION:6\n', {
+			response: new Response('#EXTM3U\n#EXTINF:6,\nsegment.ts\n', {
 				status: 200,
 				headers: { 'Content-Type': 'application/vnd.apple.mpegurl' }
 			}),
@@ -271,6 +271,36 @@ describe('Live TV stream request handler', () => {
 		expect(await ask('someone-else')).toBe(200);
 	});
 
+	it('tells players that share an API key apart', async () => {
+		const from = (channelId: string) => ({
+			url: `https://provider.test/${channelId}`,
+			type: 'hls',
+			channelId,
+			providerType: 'm3u',
+			providerHeaders: {}
+		});
+		fetchFromUrlMock.mockImplementation(async (url: string) => ({
+			response: new Response('#EXTM3U\n#EXTINF:6,\nsegment.ts\n'),
+			finalUrl: url
+		}));
+		const { handleStreamGet } = await import('./StreamRequestHandler');
+		const url = new URL('http://cinephage.test/stream?format=hls&api_key=shared');
+		const ask = async (player: string) =>
+			(
+				await handleStreamGet(
+					'shared-1',
+					new Request(url, { headers: { 'User-Agent': player } }),
+					url
+				)
+			).status;
+
+		getStreamMock.mockResolvedValue(from('main'));
+		expect(await ask('vlc')).toBe(200);
+		getStreamMock.mockResolvedValue(from('backup'));
+		expect(await ask('kodi')).toBe(200);
+		expect(await ask('vlc')).toBe(410);
+	});
+
 	it('fails safely when an explicit HLS playlist exceeds the response limit', async () => {
 		const oversizedPlaylist = '#EXTM3U\n' + 'x'.repeat(5 * 1024 * 1024 + 1);
 		fetchFromUrlMock.mockResolvedValue({
@@ -295,12 +325,9 @@ describe('Live TV stream request handler', () => {
 		['application/octet-stream', 'octet-stream'],
 		[null, 'missing content type']
 	])('detects an HLS playlist from a bounded body prefix with %s', async (contentType, _label) => {
-		const { body, cancelMock } = createTrackedBody(
-			[new TextEncoder().encode('#EXTM3U\n#EXT-X-TARGETDURATION:6\n')],
-			false
-		);
+		const playlist = '#EXTM3U\n#EXTINF:6,\nsegment.ts\n';
 		fetchFromUrlMock.mockResolvedValue({
-			response: new Response(body, {
+			response: new Response(new TextEncoder().encode(playlist), {
 				status: 200,
 				headers: contentType ? { 'Content-Type': contentType } : undefined
 			}),
@@ -318,20 +345,15 @@ describe('Live TV stream request handler', () => {
 			expect.objectContaining({
 				lineupItemId: 'lineup-1',
 				signal: expect.any(AbortSignal),
-				initialPlaylist: expect.objectContaining({ body: expect.any(ReadableStream) })
+				initialPlaylist: expect.objectContaining({ text: playlist })
 			})
 		);
-		expect(createHlsToTsStreamMock.mock.calls[0][0].initialPlaylist.body).not.toBe(body);
-		expect(cancelMock).not.toHaveBeenCalled();
 	});
 
-	it('fetches the default HLS playlist once and hands its body to the converter', async () => {
-		const { body, cancelMock } = createTrackedBody(
-			[new TextEncoder().encode('#EXTM3U\n#EXTINF:6,Channel\nsegment.ts\n')],
-			false
-		);
+	it('fetches the default HLS playlist once and hands it to the converter', async () => {
+		const playlist = '#EXTM3U\n#EXTINF:6,Channel\nsegment.ts\n';
 		fetchFromUrlMock.mockResolvedValue({
-			response: new Response(body, {
+			response: new Response(new TextEncoder().encode(playlist), {
 				status: 200,
 				headers: { 'Content-Type': 'application/octet-stream' }
 			}),
@@ -348,13 +370,11 @@ describe('Live TV stream request handler', () => {
 		expect(fetchFromUrlMock).toHaveBeenCalledTimes(1);
 		expect(createHlsToTsStreamMock.mock.calls[0][0].initialPlaylist).toEqual(
 			expect.objectContaining({
-				body: expect.any(ReadableStream),
+				text: playlist,
 				finalUrl: 'https://provider.test/live/channel/index',
 				providerHeaders: {}
 			})
 		);
-		expect(createHlsToTsStreamMock.mock.calls[0][0].initialPlaylist.body).not.toBe(body);
-		expect(cancelMock).not.toHaveBeenCalled();
 	});
 
 	it('preserves a direct MPEG-TS response body without probing it', async () => {

@@ -11,7 +11,12 @@ import {
 	livetvChannels
 } from '#lib/server/db/schema.js';
 import { ExternalServiceError } from '#lib/errors/index.js';
-import { isWorthRetrying, openLiveStream, portalRefusesHls } from './open-live-stream';
+import {
+	isWorthRetrying,
+	openLiveContent,
+	openLiveStream,
+	portalRefusesHls
+} from './open-live-stream';
 import { ProviderBusyError } from './provider-busy';
 import { getLiveTvStreamService } from './LiveTvStreamService';
 import { getStreamUrlCache } from './StreamUrlCache';
@@ -37,6 +42,8 @@ let provider: Server;
 let base = '';
 /** What each path answers: a status, or nothing at all. */
 const answers = new Map<string, number | 'silent' | 'reset'>();
+/** What each path sends, a playlist without a segment unless said otherwise. */
+const bodies = new Map<string, string>();
 let retryAfter = '';
 const requests: string[] = [];
 
@@ -51,10 +58,12 @@ beforeAll(async () => {
 			return;
 		}
 		response.writeHead(answer, {
-			'Content-Type': 'application/vnd.apple.mpegurl',
+			'Content-Type': bodies.get(path)?.startsWith('<')
+				? 'text/html'
+				: 'application/vnd.apple.mpegurl',
 			...(answer === 429 && retryAfter ? { 'Retry-After': retryAfter } : {})
 		});
-		response.end(`#EXTM3U\n# ${path}\n`);
+		response.end(bodies.get(path) ?? `#EXTM3U\n# ${path}\n`);
 	});
 	await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
 	base = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
@@ -105,6 +114,7 @@ beforeEach(() => {
 	getStreamUrlCache().clear();
 	requests.length = 0;
 	answers.clear();
+	bodies.clear();
 	retryAfter = '';
 });
 
@@ -134,10 +144,19 @@ describe('openLiveStream', () => {
 		addBackup('second', 2);
 		addBackup('first', 1);
 		answers.set('/main', 404);
-		answers.set('/first', 'reset');
+		answers.set('/first', 410);
 
 		await expect(opened()).resolves.toBe('second');
 		expect(requests).toEqual(['/main', '/first', '/second']);
+	});
+
+	it('asks once more when the connection breaks', async () => {
+		addChannel('backup', 'TF1', 'acc-2');
+		addBackup('backup', 1);
+		answers.set('/main', 'reset');
+
+		await expect(opened()).resolves.toBe('backup');
+		expect(requests).toEqual(['/main', '/main', '/backup']);
 	});
 
 	it('asks once more before it gives up a source that is busy', async () => {
@@ -314,13 +333,18 @@ describe('openLiveStream', () => {
 	});
 
 	it('leaves a stuck channel for another source, if there is one', async () => {
-		const { resolved, response } = await openLiveStream('item', 'hls', undefined, 'main');
+		const { resolved, response } = await openLiveStream(
+			'item',
+			'hls',
+			undefined,
+			new Set(['main'])
+		);
 		await response.body?.cancel();
 		expect(resolved.channelId).toBe('main');
 
 		addChannel('backup', 'TF1', 'acc-2');
 		addBackup('backup', 1);
-		const other = await openLiveStream('item', 'hls', undefined, 'main');
+		const other = await openLiveStream('item', 'hls', undefined, new Set(['main']));
 		await other.response.body?.cancel();
 		expect(other.resolved.channelId).toBe('backup');
 	});
@@ -333,6 +357,39 @@ describe('openLiveStream', () => {
 		await opened();
 		await opened();
 		expect(getLiveTvStreamService().getMetrics().failovers).toBe(before + 1);
+	});
+});
+
+describe('openLiveContent', () => {
+	const segments = '#EXTM3U\n#EXTINF:4,\nseg-1.ts\n';
+
+	it.each([
+		['a page', '<html>No such channel</html>', ['/main', '/backup']],
+		['an empty body', '', ['/main', '/backup']],
+		['a playlist without a segment', '#EXTM3U\n', ['/main', '/main', '/backup']]
+	])('goes to the backup when the source sends %s', async (_what, body, asked) => {
+		addChannel('backup', 'TF1', 'acc-2');
+		addBackup('backup', 1);
+		bodies.set('/main', body);
+		bodies.set('/backup', segments);
+
+		const content = await openLiveContent('item');
+		expect(content.resolved.channelId).toBe('backup');
+		expect(content.playlist).toBe(segments);
+		expect(requests).toEqual(asked);
+	});
+
+	it('waits for the first segment of a source that just starts', async () => {
+		bodies.set('/main', '#EXTM3U\n');
+		const pending = openLiveContent('item');
+		await vi.waitFor(() => expect(requests).toEqual(['/main']));
+		bodies.set('/main', segments);
+		await expect(pending).resolves.toMatchObject({ playlist: segments });
+	});
+
+	it('says so when the only source sends a page', async () => {
+		bodies.set('/main', '<html>No such channel</html>');
+		await expect(openLiveContent('item')).rejects.toThrow('answered without a stream');
 	});
 });
 
