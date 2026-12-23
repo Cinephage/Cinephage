@@ -2132,6 +2132,7 @@
 	"livetv_channelEditModal_searchLogosPlaceholder": "Search logos...",
 	"livetv_channelEditModal_selectEpgSource": "Select EPG Source",
 	"livetv_channelEditModal_streamCommand": "Stream Command",
+	"livetv_channelEditModal_suggestedBackups": "Suggestions: channels with the same name",
 	"livetv_channelEditModal_technicalDetails": "Technical Details",
 	"livetv_channelEditModal_title": "Edit Channel",
 	"livetv_channelEditModal_uncategorized": "Uncategorized",

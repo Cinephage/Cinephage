@@ -3,13 +3,12 @@
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { channelLineupService } from '#lib/server/livetv/lineup/index.js';
-import { getLiveTvExportBaseUrl } from '#lib/server/livetv/export-urls.js';
 import { getPlaySessionService } from '#lib/server/livetv/player/PlaySessionService.js';
 import {
 	LIVE_PLAY_TOKEN_TTL_SECONDS,
 	mintLivePlayToken
 } from '#lib/server/livetv/player/play-token.js';
-import { joinUrlPath } from '#lib/paths.js';
+import { withBase } from '#lib/paths.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'LiveTvPlayerPlay', logDomain: 'livetv' });
@@ -48,18 +47,16 @@ export const POST: RequestHandler = async (event) => {
 			expiresAt: expiresAtSeconds
 		});
 
-		const baseUrl = await getLiveTvExportBaseUrl(event.request);
-		const url = new URL(
-			joinUrlPath(baseUrl, `/api/livetv/stream/${encodeURIComponent(channelId)}`)
-		);
-		url.searchParams.set('format', 'hls');
-		url.searchParams.set('token', token);
+		// Without a host: the player reaches this server where it asked, which need not
+		// be the address set for exports.
+		const query = new URLSearchParams({ format: 'hls', token });
+		const url = withBase(`/api/livetv/stream/${encodeURIComponent(channelId)}/index.m3u8?${query}`);
 
 		return Response.json({
 			sessionId: session.id,
 			channelId,
 			mode: 'hls',
-			url: url.href,
+			url,
 			expiresAt: new Date(expiresAtSeconds * 1000).toISOString()
 		});
 	} catch (error) {

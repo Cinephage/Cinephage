@@ -48,11 +48,12 @@ const LIVE_API_BASE = '/api/v1/live';
 /** Canonical ("spine") view: deduped channels, feeds grouped, overflow slots hidden. */
 const CANONICAL_VIEW = 'canonical';
 
-/** zlive streams reject requests without this Referer, on playlist and segments. */
 /** daddylive feeds need no request headers (segments are camo containers). */
 const DADDYLIVE_UNWRAP = 'daddylive-camo-1';
+/** Plain streams of the broadcasters: no headers, nothing to unwrap. */
+const DIRECT_UNWRAP = 'iptv-direct-1';
 /** Unwrap schemes this client knows how to serve. */
-const KNOWN_UNWRAPS = new Set([DADDYLIVE_UNWRAP, ZLIVE_UNWRAP_SCHEME]);
+const KNOWN_UNWRAPS = new Set([DADDYLIVE_UNWRAP, DIRECT_UNWRAP, ZLIVE_UNWRAP_SCHEME]);
 
 /** How long a resolved play payload is reused before re-minting. The signed
  * playlist URL is valid for ~1h, but the converter re-resolves every playlist

@@ -9,13 +9,20 @@
 	import { copyToClipboard as copyTextToClipboard } from '#lib/utils/clipboard.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import type {
+		CachedChannel,
 		ChannelBackupLink,
 		ChannelCategory,
 		ChannelLineupItemWithDetails,
 		UpdateChannelRequest
 	} from '#lib/types/livetv.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { getLineupBackups, deleteLineupBackup, reorderLineupBackups } from '#lib/api/livetv.js';
+	import {
+		addLineupBackup,
+		deleteLineupBackup,
+		getLineupBackups,
+		getLineupBackupSuggestions,
+		reorderLineupBackups
+	} from '#lib/api/livetv.js';
 	import LogoLibraryPicker from './LogoLibraryPicker.svelte';
 	import ChannelTechnicalDetails from './ChannelTechnicalDetails.svelte';
 	import BackupSourceList from './BackupSourceList.svelte';
@@ -58,6 +65,7 @@
 	let loadingBackups = $state(false);
 	let backupError = $state<string | null>(null);
 	let backupSaving = $state(false);
+	let suggestedBackups = $state<CachedChannel[]>([]);
 
 	let technicalDetailsOpen = $state(false);
 	let backupsOpen = $state(false);
@@ -137,6 +145,38 @@
 		} finally {
 			loadingBackups = false;
 		}
+		await loadSuggestedBackups();
+	}
+
+	async function loadSuggestedBackups() {
+		const id = channel?.id;
+		if (!id) return;
+		suggestedBackups = [];
+		try {
+			const { suggestions } = await getLineupBackupSuggestions(id);
+			if (channel?.id === id) suggestedBackups = suggestions;
+		} catch {
+			// The channel browser still finds them.
+		}
+	}
+
+	async function addSuggestedBackup(suggestion: CachedChannel) {
+		if (!channel || backupSaving) return;
+		backupSaving = true;
+		backupError = null;
+		try {
+			const { backup } = await addLineupBackup(channel.id, {
+				accountId: suggestion.accountId,
+				channelId: suggestion.id
+			});
+			backups = [...backups, backup];
+			suggestedBackups = suggestedBackups.filter(({ id }) => id !== suggestion.id);
+		} catch (e) {
+			backupError =
+				e instanceof Error ? e.message : m.livetv_channelBrowserModal_failedToAddBackup();
+		} finally {
+			backupSaving = false;
+		}
 	}
 
 	async function removeBackup(backupId: string) {
@@ -147,6 +187,7 @@
 
 		try {
 			await deleteLineupBackup(channel.id, backupId);
+			await loadSuggestedBackups();
 		} catch {
 			backups = previousBackups;
 			backupError = m.livetv_channelEditModal_failedToRemoveBackup();
@@ -501,12 +542,14 @@
 			open={backupsOpen}
 			onToggle={() => (backupsOpen = !backupsOpen)}
 			{backups}
+			suggestions={suggestedBackups}
 			loading={loadingBackups}
 			saving={backupSaving}
 			error={backupError}
 			onMoveUp={moveBackupUp}
 			onMoveDown={moveBackupDown}
 			onRemove={removeBackup}
+			onAddSuggestion={addSuggestedBackup}
 			onAddBackup={onOpenBackupBrowser
 				? () => onOpenBackupBrowser(channel.id, channel.channelId)
 				: undefined}

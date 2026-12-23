@@ -98,6 +98,8 @@ export const POST: RequestHandler = async (event) => {
 			indexerName: data.indexerName,
 			size: data.size,
 			publishDate: data.publishDate ? new Date(data.publishDate) : undefined,
+			minimumRatio: data.minimumRatio,
+			minimumSeedTime: data.minimumSeedTime,
 			protocol: data.protocol,
 			guid: data.guid,
 			commentsUrl: data.commentsUrl,

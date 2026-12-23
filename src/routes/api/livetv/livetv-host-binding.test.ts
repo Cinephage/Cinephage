@@ -23,10 +23,6 @@ vi.mock('#lib/server/livetv/streaming/StreamUrlCache.js', () => ({
 	})
 }));
 
-vi.mock('#lib/server/streaming/url.js', () => ({
-	getBaseUrlAsync: vi.fn().mockResolvedValue('http://cinephage.test')
-}));
-
 /**
  * The segment proxy accepts the upstream URL as a query parameter, and every
  * streaming API key is deliberately embedded in .m3u/.strm files. Without

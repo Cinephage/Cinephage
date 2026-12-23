@@ -15,6 +15,7 @@ import { eq } from 'drizzle-orm';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import { getEpgService } from './EpgService';
 import { getEpgSyncState } from './EpgSyncState';
+import { EPG_RETENTION_HOURS_KEY, getEpgRetentionHours } from './epg-settings.js';
 import { liveTvEvents } from '../LiveTvEvents';
 
 /**
@@ -22,7 +23,6 @@ import { liveTvEvents } from '../LiveTvEvents';
  */
 const DEFAULT_SYNC_INTERVAL_HOURS = 6;
 const DEFAULT_CLEANUP_INTERVAL_HOURS = 1;
-const DEFAULT_RETENTION_HOURS = 48;
 
 /**
  * Scheduler poll interval in milliseconds
@@ -43,7 +43,7 @@ const SETTINGS_KEYS = {
 	lastSyncAt: 'epg_last_sync_at',
 	lastCleanupAt: 'epg_last_cleanup_at',
 	syncIntervalHours: 'epg_sync_interval_hours',
-	retentionHours: 'epg_retention_hours'
+	retentionHours: EPG_RETENTION_HOURS_KEY
 };
 
 export class EpgScheduler extends EventEmitter implements BackgroundService {
@@ -202,6 +202,8 @@ export class EpgScheduler extends EventEmitter implements BackgroundService {
 		this.isSyncing = true;
 		const syncState = getEpgSyncState();
 		let syncStateStarted = false;
+		// Told once the sync state is cleared, which is what pages then read.
+		let announceEnd = () => {};
 
 		try {
 			if (!syncState.tryStartAll()) {
@@ -234,17 +236,16 @@ export class EpgScheduler extends EventEmitter implements BackgroundService {
 				},
 				'Scheduled EPG sync complete'
 			);
-			liveTvEvents.emitEpgSyncCompleted();
-
-			this.emit('sync-complete', { results });
+			announceEnd = () => {
+				liveTvEvents.emitEpgSyncCompleted();
+				this.emit('sync-complete', { results });
+			};
 		} catch (error) {
-			liveTvEvents.emitEpgSyncFailed(
-				undefined,
-				error instanceof Error ? error.message : 'Unknown error'
-			);
+			const message = error instanceof Error ? error.message : 'Unknown error';
+			announceEnd = () => liveTvEvents.emitEpgSyncFailed(undefined, message);
 			logger.error(
 				{
-					error: error instanceof Error ? error.message : 'Unknown error'
+					error: message
 				},
 				'Scheduled EPG sync failed'
 			);
@@ -253,6 +254,7 @@ export class EpgScheduler extends EventEmitter implements BackgroundService {
 			if (syncStateStarted) {
 				syncState.finishAll();
 			}
+			announceEnd();
 		}
 	}
 
@@ -264,7 +266,7 @@ export class EpgScheduler extends EventEmitter implements BackgroundService {
 
 		try {
 			const epgService = getEpgService();
-			const retentionHours = this.getRetentionHours();
+			const retentionHours = getEpgRetentionHours();
 			const deleted = epgService.cleanup(retentionHours);
 
 			// Update last cleanup time
@@ -291,14 +293,6 @@ export class EpgScheduler extends EventEmitter implements BackgroundService {
 	private getIntervalHours(): number {
 		const value = this.getSetting(SETTINGS_KEYS.syncIntervalHours);
 		return value ? parseInt(value, 10) : DEFAULT_SYNC_INTERVAL_HOURS;
-	}
-
-	/**
-	 * Get retention period in hours
-	 */
-	private getRetentionHours(): number {
-		const value = this.getSetting(SETTINGS_KEYS.retentionHours);
-		return value ? parseInt(value, 10) : DEFAULT_RETENTION_HOURS;
 	}
 
 	/**
@@ -359,7 +353,7 @@ export class EpgScheduler extends EventEmitter implements BackgroundService {
 			lastSyncAt,
 			nextSyncAt,
 			syncIntervalHours: intervalHours,
-			retentionHours: this.getRetentionHours()
+			retentionHours: getEpgRetentionHours()
 		};
 	}
 

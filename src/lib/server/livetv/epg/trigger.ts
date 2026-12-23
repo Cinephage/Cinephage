@@ -38,6 +38,8 @@ export function queueAccountEpgSync(accountId: string, reason: string): void {
 	}
 
 	setImmediate(async () => {
+		// Told once the sync state is cleared, which is what pages then read.
+		let announceEnd = () => {};
 		try {
 			const epgService = getEpgService();
 			liveTvEvents.emitEpgSyncStarted(accountId);
@@ -46,11 +48,11 @@ export function queueAccountEpgSync(accountId: string, reason: string): void {
 			});
 
 			if (result.success) {
-				liveTvEvents.emitEpgSyncCompleted(accountId);
+				announceEnd = () => liveTvEvents.emitEpgSyncCompleted(accountId);
 				logger.info({ accountId, reason }, '[EPG] Background account EPG sync complete');
 			} else {
 				const errorMessage = result.error ?? 'EPG sync failed';
-				liveTvEvents.emitEpgSyncFailed(accountId, errorMessage);
+				announceEnd = () => liveTvEvents.emitEpgSyncFailed(accountId, errorMessage);
 				logger.warn(
 					{ accountId, reason, error: errorMessage },
 					'[EPG] Background account EPG sync failed'
@@ -58,13 +60,14 @@ export function queueAccountEpgSync(accountId: string, reason: string): void {
 			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : 'Unknown error';
-			liveTvEvents.emitEpgSyncFailed(accountId, message);
+			announceEnd = () => liveTvEvents.emitEpgSyncFailed(accountId, message);
 			logger.error(
 				{ accountId, reason, error: message },
 				'[EPG] Background account EPG sync errored'
 			);
 		} finally {
 			syncState.finishAccount(accountId);
+			announceEnd();
 		}
 	});
 }

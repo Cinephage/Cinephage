@@ -1,9 +1,9 @@
 /**
- * One mapping from a scored release to the payload the grab service takes.
- *
- * Movie, series, season and episode each spelled these eleven fields out, so a
- * new identity field had to be added in four places. The grab side is the same
- * request for every kind; only the target differs.
+ * One mapping from a scored release to the payload the grab service takes, for
+ * every search: the request is the same for all of them, only the target
+ * differs. A field left out here is a rule that silently does not apply: a
+ * delay counted from the search instead of the publish date, a torrent removed
+ * before the tracker's own seeding requirement.
  */
 
 import type { EnhancedReleaseResult } from '#lib/server/indexers/types/index.js';
@@ -21,6 +21,9 @@ export function toGrabRelease(release: EnhancedReleaseResult): ReleaseInfo {
 		protocol: release.protocol as 'torrent' | 'usenet' | 'streaming' | undefined,
 		tmdbId: release.tmdbId,
 		imdbId: release.imdbId,
-		tvdbId: release.tvdbId
+		tvdbId: release.tvdbId,
+		publishDate: release.publishDate,
+		minimumRatio: release.torrent?.minimumRatio,
+		minimumSeedTime: release.torrent?.minimumSeedTime
 	};
 }
