@@ -293,8 +293,10 @@ import {
  *   and the admin's answer.
  * Version 223: watchlist_accounts / watchlist_items - the Trakt and Plex watchlists users
  * follow, and which of their titles were already turned into requests.
+ * Version 224: cleanup_rules / cleanup_items / cleanup_keeps - rules that delete what was
+ * watched or never played, what they are about to delete, and what they must leave alone.
  */
-export const CURRENT_SCHEMA_VERSION = 223;
+export const CURRENT_SCHEMA_VERSION = 224;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1873,6 +1875,36 @@ const TABLE_DEFINITIONS: string[] = [
 		"read_at" text,
 		"created_at" text NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS "cleanup_rules" (
+		"id" text PRIMARY KEY NOT NULL,
+		"name" text NOT NULL,
+		"enabled" integer NOT NULL DEFAULT 0,
+		"scope" text NOT NULL,
+		"condition" text NOT NULL,
+		"days" integer NOT NULL,
+		"grace_days" integer NOT NULL DEFAULT 7,
+		"action" text NOT NULL DEFAULT 'files',
+		"library_id" text REFERENCES "libraries"("id") ON DELETE CASCADE,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "cleanup_items" (
+		"id" text PRIMARY KEY NOT NULL,
+		"rule_id" text REFERENCES "cleanup_rules"("id") ON DELETE SET NULL,
+		"kind" text NOT NULL,
+		"target_id" text NOT NULL,
+		"media_id" text NOT NULL,
+		"title" text NOT NULL,
+		"size" integer NOT NULL DEFAULT 0,
+		"due_at" text NOT NULL,
+		"deleted_at" text,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "cleanup_keeps" (
+		"kind" text NOT NULL,
+		"media_id" text NOT NULL,
+		"created_at" text NOT NULL,
+		PRIMARY KEY ("kind", "media_id")
+	)`,
 	`CREATE TABLE IF NOT EXISTS "watchlist_accounts" (
 		"id" text PRIMARY KEY NOT NULL,
 		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
@@ -2331,6 +2363,7 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_requests_requester_created" ON "requests" ("requested_by", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_requests_pending" ON "requests" ("status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_cleanup_items_target" ON "cleanup_items" ("kind", "target_id")`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_watchlist_accounts_user" ON "watchlist_accounts" ("user_id", "provider")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_reports_status" ON "media_reports" ("status", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_reports_reporter" ON "media_reports" ("reported_by", "status")`,

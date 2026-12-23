@@ -10,6 +10,7 @@
 	import DetailActionBar from './DetailActionBar.svelte';
 	import DetailMobileBar from './DetailMobileBar.svelte';
 	import ReportProblemModal from '#lib/components/problem-reports/ReportProblemModal.svelte';
+	import { createKeepAction } from '#lib/components/cleanup/keep-action.svelte.js';
 	import type { DetailAction } from './detail-actions.js';
 	import StatusIndicator from './StatusIndicator.svelte';
 	import QualityBadge from './QualityBadge.svelte';
@@ -103,6 +104,8 @@
 		onDelete?: () => void;
 		onChangeMatch?: () => void;
 		onScoreClick?: () => void;
+		/** Whether the cleanup rules must leave it alone; null when there is no rule. */
+		cleanupKept?: boolean | null;
 		/** Viewer mode: hide acquisition/edit controls, keep the informational header. */
 		readOnly?: boolean;
 	}
@@ -130,8 +133,11 @@
 		onDelete,
 		onChangeMatch,
 		onScoreClick,
+		cleanupKept = null,
 		readOnly = false
 	}: Props = $props();
+
+	const keepAction = createKeepAction('movie', () => ({ id: movie.id, kept: cleanupKept }));
 
 	let showBlockConfirm = $state(false);
 	let overviewExpanded = $state(false);
@@ -295,6 +301,7 @@
 					}
 				]
 			: []),
+		...keepAction.entries,
 		...reportAction,
 		{
 			key: 'block',

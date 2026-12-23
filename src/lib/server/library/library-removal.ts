@@ -12,7 +12,7 @@
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { downloadQueue } from '#lib/server/db/schema.js';
+import { downloadHistory, downloadQueue, movies, series } from '#lib/server/db/schema.js';
 import {
 	deleteDirectoryWithinRoot,
 	deleteFilesWithinRoot,
@@ -20,6 +20,8 @@ import {
 } from '#lib/server/filesystem/delete-helpers.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
+import { deleteAllAlternateTitles } from '#lib/server/services/index.js';
+import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'LibraryRemoval', logDomain: 'scans' });
@@ -69,6 +71,27 @@ export async function removeEntityFromDisk(
 		'[API] Removed library entity folder and all contents'
 	);
 	return 'folder';
+}
+
+/**
+ * Drop the entity's row and what the database does not drop with it. Its files
+ * and its downloads are the caller's business.
+ */
+export async function forgetEntity(entity: LibraryEntityRef): Promise<void> {
+	const isMovie = entity.kind === 'movie';
+	// The activity trail outlives the title: its link becomes null with the row.
+	await db
+		.update(downloadHistory)
+		.set({ status: 'removed', statusReason: null })
+		.where(eq(isMovie ? downloadHistory.movieId : downloadHistory.seriesId, entity.id));
+	await deleteAllAlternateTitles(entity.kind, entity.id);
+	if (isMovie) {
+		await db.delete(movies).where(eq(movies.id, entity.id));
+		libraryMediaEvents.emitMovieUpdated(entity.id);
+	} else {
+		await db.delete(series).where(eq(series.id, entity.id));
+		libraryMediaEvents.emitSeriesUpdated(entity.id);
+	}
 }
 
 export interface QueuedDownload {

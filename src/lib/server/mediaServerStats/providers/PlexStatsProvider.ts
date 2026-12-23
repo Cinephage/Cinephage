@@ -2,7 +2,8 @@ import type {
 	MediaServerStatsProvider,
 	MediaServerStatsProviderConfig,
 	SyncedMediaItem,
-	SyncResult
+	SyncResult,
+	WatchRecord
 } from '../types.js';
 import { buildPlexHdrLabel } from '../hdr-normalize.js';
 import {
@@ -65,6 +66,36 @@ export class PlexStatsProvider implements MediaServerStatsProvider {
 			serverItemIds: new Set(items.map((item) => item.serverItemId)),
 			totalOnServer: items.length
 		};
+	}
+
+	/**
+	 * Plex keeps one play history for everybody who uses the server. It has no
+	 * favorites, and only lists what was played to the end.
+	 */
+	async fetchWatchRecords(): Promise<WatchRecord[]> {
+		const records: WatchRecord[] = [];
+		let start = 0;
+		while (true) {
+			const data = await this.request(
+				`/status/sessions/history/all?sort=viewedAt:desc&X-Plex-Container-Start=${start}&X-Plex-Container-Size=${PAGE_SIZE}`
+			);
+			const views = this.asArray(data?.MediaContainer?.Metadata);
+			for (const view of views) {
+				// A title deleted since has a history, but no id any more.
+				if (!view.ratingKey) continue;
+				records.push({
+					serverItemId: String(view.ratingKey),
+					watched: true,
+					lastPlayedDate: view.viewedAt
+						? new Date(Number(view.viewedAt) * 1000).toISOString()
+						: null,
+					favorite: false
+				});
+			}
+			start += views.length;
+			if (views.length === 0 || start >= Number(data?.MediaContainer?.totalSize ?? 0)) break;
+		}
+		return records;
 	}
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any

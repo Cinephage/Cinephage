@@ -30,6 +30,8 @@ const EVENT_TITLE: Record<NotificationEvent, string> = {
 	download_failed: 'Download failed',
 	health_issue: 'Health issue',
 	low_disk_space: 'Low disk space',
+	cleanup_scheduled: 'Library cleanup announced',
+	cleanup_deleted: 'Library cleanup done',
 	test: 'Test notification'
 };
 
@@ -50,6 +52,8 @@ const EVENT_COLOR: Record<NotificationEvent, number> = {
 	download_failed: 0xed4245,
 	health_issue: 0xe67e22,
 	low_disk_space: 0xf1c40f,
+	cleanup_scheduled: 0xf1c40f,
+	cleanup_deleted: 0x95a5a6,
 	test: 0x3498db
 };
 

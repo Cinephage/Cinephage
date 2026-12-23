@@ -2,22 +2,16 @@ import type { RequestHandler } from './$types.js';
 import { stat } from 'node:fs/promises';
 import { join, resolve, normalize } from 'node:path';
 import { db } from '#lib/server/db/index.js';
-import {
-	downloadHistory,
-	movies,
-	movieFiles,
-	rootFolders,
-	subtitles
-} from '#lib/server/db/schema.js';
+import { movies, movieFiles, rootFolders, subtitles } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { mediaInfoService } from '#lib/server/library/index.js';
 import { getLanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
 import { monitoringSearchService } from '#lib/server/monitoring/search/MonitoringSearchService.js';
-import { deleteAllAlternateTitles } from '#lib/server/services/index.js';
 import {
 	cancelEntityDownloads,
+	forgetEntity,
 	releaseUnmatchedTracking,
 	removeEntityFromDisk
 } from '#lib/server/library/library-removal.js';
@@ -732,19 +726,7 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 			// Cancel active downloads from client before removing
 			await cancelEntityDownloads({ kind: 'movie', id: params.id });
 
-			// Preserve activity audit trail after media row is deleted (FKs become null on delete)
-			await db
-				.update(downloadHistory)
-				.set({ status: 'removed', statusReason: null })
-				.where(eq(downloadHistory.movieId, params.id));
-
-			// Delete alternate titles (not cascaded automatically)
-			await deleteAllAlternateTitles('movie', params.id);
-
-			// Delete the movie from database - CASCADE will handle:
-			// - subtitles, downloadQueue, pendingReleases, blocklist, etc.
-			await db.delete(movies).where(eq(movies.id, params.id));
-			libraryMediaEvents.emitMovieUpdated(params.id);
+			await forgetEntity({ kind: 'movie', id: params.id });
 
 			logger.info({ movieId: params.id }, '[API] Removed movie from library');
 			return Response.json({ success: true, removed: true });

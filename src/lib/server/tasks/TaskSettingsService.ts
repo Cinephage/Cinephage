@@ -43,6 +43,7 @@ const DEFAULT_TASK_SETTINGS: Record<
 	'metadata-refresh': { intervalHours: 24, minIntervalHours: 24, enabled: true },
 	'recycle-bin-cleanup': { intervalHours: 24, minIntervalHours: 1, enabled: true },
 	'watchlist-sync': { intervalHours: 1, minIntervalHours: 1, enabled: true },
+	'library-cleanup': { intervalHours: 24, minIntervalHours: 1, enabled: true },
 	'series-airtime-backfill': { intervalHours: 24, minIntervalHours: 1, enabled: true },
 	dbBackup: { intervalHours: 24, minIntervalHours: 1, enabled: true }
 };

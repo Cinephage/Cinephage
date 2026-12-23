@@ -1,4 +1,5 @@
 import { db } from '#lib/server/db/index.js';
+import { getCleanupService } from '#lib/server/cleanup/CleanupService.js';
 import { delayProfileService } from '#lib/server/monitoring/specifications/DelaySpecification.js';
 import {
 	movies,
@@ -98,6 +99,8 @@ export interface LibraryMoviePageData {
 	languageProfiles: Array<{ id: string; name: string }>;
 	/** Instance default for original-title display (language_settings.prefer_original_title). */
 	preferOriginalTitleDefault: boolean;
+	/** Whether the cleanup rules must leave it alone; null when there is no rule. */
+	cleanupKept: boolean | null;
 	/** Why recent automatic searches refused the candidates they found (last 7 days). */
 	searchRejections: {
 		total: number;
@@ -465,6 +468,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 		effectiveLanguageProfile,
 		effectiveSubtitleRequirements,
 		languageProfiles,
-		preferOriginalTitleDefault
+		preferOriginalTitleDefault,
+		cleanupKept: getCleanupService().keepState('movie', id)
 	};
 };

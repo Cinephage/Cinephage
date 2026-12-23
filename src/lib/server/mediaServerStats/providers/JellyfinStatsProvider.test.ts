@@ -695,3 +695,54 @@ describe('JellyfinStatsProvider music', () => {
 		expect(item.containerFormat).toBe('flac');
 	});
 });
+
+describe('who watched what', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('asks for the plays and favorites of every user, not only the administrator', async () => {
+		const items: Record<string, any[]> = {
+			'u1 IsPlayed': [
+				{
+					Id: 'm1',
+					Type: 'Movie',
+					UserData: { Played: true, LastPlayedDate: '2026-01-01T00:00:00Z' }
+				}
+			],
+			'u2 IsResumable': [
+				{
+					Id: 'm2',
+					Type: 'Movie',
+					UserData: { Played: false, LastPlayedDate: '2026-02-01T00:00:00Z' }
+				}
+			],
+			'u2 IsFavorite': [
+				{ Id: 'se1', Type: 'Season', SeriesId: 's1', UserData: { Played: true, IsFavorite: true } }
+			]
+		};
+		vi.stubGlobal('fetch', async (input: string) => {
+			const url = new URL(input);
+			if (url.pathname === '/Users') return mockFetchResponse([{ Id: 'u1' }, { Id: 'u2' }]);
+			const user = url.pathname.split('/')[2];
+			const found = items[`${user} ${url.searchParams.get('Filters')}`] ?? [];
+			return mockFetchResponse({ TotalRecordCount: found.length, Items: found });
+		});
+
+		expect(await new JellyfinStatsProvider(mockConfig).fetchWatchRecords()).toEqual([
+			{
+				serverItemId: 'm1',
+				watched: true,
+				lastPlayedDate: '2026-01-01T00:00:00Z',
+				favorite: false
+			},
+			{
+				serverItemId: 'm2',
+				watched: false,
+				lastPlayedDate: '2026-02-01T00:00:00Z',
+				favorite: false
+			},
+			{ serverItemId: 's1', watched: false, lastPlayedDate: null, favorite: true }
+		]);
+	});
+});

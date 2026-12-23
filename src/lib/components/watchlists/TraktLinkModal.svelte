@@ -64,7 +64,7 @@
 </script>
 
 <ModalWrapper {open} {onClose} maxWidth="sm" labelledBy="trakt-link-title">
-	<ModalHeader title={m.watchlists_linkTrakt()} {onClose} />
+	<ModalHeader id="trakt-link-title" title={m.watchlists_linkTrakt()} {onClose} />
 	<div class="space-y-4 p-4 text-center" aria-live="polite">
 		{#if error}
 			<p class="text-sm text-error">{error}</p>

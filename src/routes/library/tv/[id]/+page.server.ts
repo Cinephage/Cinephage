@@ -1,4 +1,5 @@
 import { db } from '#lib/server/db/index.js';
+import { getCleanupService } from '#lib/server/cleanup/CleanupService.js';
 import { delayProfileService } from '#lib/server/monitoring/specifications/DelaySpecification.js';
 import {
 	series,
@@ -192,6 +193,8 @@ export interface LibrarySeriesPageData {
 	languageProfiles: Array<{ id: string; name: string }>;
 	/** Instance default for original-title display (language_settings.prefer_original_title). */
 	preferOriginalTitleDefault: boolean;
+	/** Whether the cleanup rules must leave it alone; null when there is no rule. */
+	cleanupKept: boolean | null;
 }
 
 export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPageData> => {
@@ -510,6 +513,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 		effectiveLanguageProfile,
 		effectiveSubtitleRequirements,
 		languageProfiles,
-		preferOriginalTitleDefault
+		preferOriginalTitleDefault,
+		cleanupKept: getCleanupService().keepState('series', id)
 	};
 };

@@ -23,6 +23,7 @@ import type { MediaReport, MediaReportKind } from '#lib/shared/media-reports.js'
 import { createChildLogger } from '#lib/logging/index.js';
 import { getNotificationDeliveryService } from './delivery.js';
 import { buildLink, libraryPath, tmdbPosterUrl } from './links.js';
+import { formatBytes } from './render.js';
 import {
 	NOTIFICATION_HEALTH_SOURCE_LABELS,
 	type NotificationEvent,
@@ -389,6 +390,34 @@ export function publishReportEvent(
 				},
 				recipientIds
 			);
+		})()
+	);
+}
+
+/** Titles the cleanup rules are about to delete, or just deleted. */
+export function publishCleanupEvent(
+	event: 'cleanup_scheduled' | 'cleanup_deleted',
+	titles: { title: string; size: number; dueAt?: string }[]
+): void {
+	const LISTED = 10;
+	swallow(
+		event,
+		(async () => {
+			const names = titles.slice(0, LISTED).map(({ title }) => title);
+			if (titles.length > LISTED) names.push(`and ${titles.length - LISTED} more`);
+			const freed = formatBytes(titles.reduce((total, { size }) => total + size, 0));
+			const first = titles
+				.flatMap(({ dueAt }) => dueAt ?? [])
+				.sort()
+				.at(0);
+			await getNotificationDeliveryService().publish(event, {
+				event,
+				link: await buildLink('/settings/library/cleanup'),
+				summary:
+					event === 'cleanup_scheduled'
+						? `Deleted from ${first?.slice(0, 10)} on, unless somebody plays or keeps them (${freed}): ${names.join(', ')}`
+						: `Deleted (${freed}): ${names.join(', ')}`
+			});
 		})()
 	);
 }

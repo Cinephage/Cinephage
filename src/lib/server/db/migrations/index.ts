@@ -221,6 +221,7 @@ import { migration_v220 } from './220-music-profile-upgrades.js';
 import { migration_v221 } from './221-personal-notification-connections.js';
 import { migration_v222 } from './222-media-reports.js';
 import { migration_v223 } from './223-watchlists.js';
+import { migration_v224 } from './224-library-cleanup.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -442,5 +443,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v220,
 	migration_v221,
 	migration_v222,
-	migration_v223
+	migration_v223,
+	migration_v224
 ];
