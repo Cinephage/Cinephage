@@ -257,7 +257,7 @@ export async function handleStreamGet(
 					});
 				}
 
-				urlCache.allowHostsFromPlaylist(lineupId, playlist);
+				urlCache.allowHostsFromPlaylist(lineupId, playlist, finalUrl);
 				const rewritten = rewriteHlsPlaylistUrls(
 					playlist,
 					finalUrl,

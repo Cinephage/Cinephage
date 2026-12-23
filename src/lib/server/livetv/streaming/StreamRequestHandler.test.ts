@@ -454,7 +454,11 @@ describe('Live TV stream request handler', () => {
 		const response = await handleStreamGet('lineup-1', new Request(url), url);
 
 		expect(response.status).toBe(200);
-		expect(allowHostsFromPlaylistMock).toHaveBeenCalledWith('lineup-1', playlist);
+		expect(allowHostsFromPlaylistMock).toHaveBeenCalledWith(
+			'lineup-1',
+			playlist,
+			'https://provider.test/live/master.m3u8'
+		);
 		const variantUrl = (await response.text())
 			.split('\n')
 			.map((line) => line.trim())
