@@ -1,6 +1,6 @@
 import { isHttpError } from '@sveltejs/kit';
 import type { HandleServerError } from '@sveltejs/kit/hooks';
-import { isAppError } from '#lib/errors/index.js';
+import { isAppError, ValidationError } from '#lib/errors/index.js';
 import { logger } from '#lib/logging/index.js';
 import { createSupportId } from '#lib/server/auth/session-helpers.js';
 
@@ -45,7 +45,12 @@ const handleError: HandleServerError = ({ error, event }) => {
 			status: error.statusCode,
 			message: error.message,
 			code: error.code,
-			supportId
+			supportId,
+			// Which field was refused, and why. The rest of the context is for the logs.
+			...(error instanceof ValidationError &&
+				error.context?.details !== undefined && {
+					context: { details: error.context.details }
+				})
 		};
 	}
 

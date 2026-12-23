@@ -7,6 +7,8 @@ declare global {
 			message: string;
 			code?: string;
 			supportId?: string;
+			/** What is wrong with refused input, as flattened Zod errors. */
+			context?: { details: unknown };
 		}
 		interface Locals {
 			/** Unique identifier for request tracing */
