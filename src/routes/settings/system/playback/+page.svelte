@@ -7,19 +7,23 @@
 	import { ToggleSetting } from '#lib/components/ui/modal/index.js';
 	import {
 		getActivePlaybackSessions,
+		getGraphicsCards,
 		getPlaybackSettings,
-		getPlaybackVideoEncoder,
 		savePlaybackSettings,
 		stopPlaybackSession,
 		type PlaybackSessionSummary,
-		type PlaybackSettingsResponse,
-		type PlaybackVideoEncoder
+		type PlaybackSettingsResponse
 	} from '#lib/api/settings.js';
+	import type { GraphicsCard, GraphicsCardsResponse } from '#lib/types/playback.js';
 
 	let loading = $state(true);
 	let saving = $state(false);
 	let settings = $state<PlaybackSettingsResponse | null>(null);
-	let videoEncoder = $state<PlaybackVideoEncoder | null>(null);
+	let graphics = $state<GraphicsCardsResponse | null>(null);
+	let graphicsLoading = $state(false);
+	const nvidiaCards = $derived(graphics?.cards.filter((card) => card.encoder === 'nvenc') ?? []);
+	const vaapiCards = $derived(graphics?.cards.filter((card) => card.encoder === 'vaapi') ?? []);
+	const hardwareOff = $derived(!settings?.enabled || settings.transcodeAcceleration === 'off');
 
 	$effect(() => {
 		void load();
@@ -64,19 +68,29 @@
 		}
 	}
 
-	async function loadVideoEncoder() {
-		videoEncoder = null;
+	async function loadGraphicsCards() {
+		graphicsLoading = true;
 		try {
-			videoEncoder = await getPlaybackVideoEncoder();
+			graphics = await getGraphicsCards();
 		} catch {
 			// The settings work without it.
+			graphics = null;
+		} finally {
+			graphicsLoading = false;
 		}
 	}
 
-	function encoderLabel(encoder: PlaybackVideoEncoder): string {
-		if (encoder === 'nvenc') return m.settings_playback_transcodeAccelerationNvenc();
-		if (encoder === 'vaapi') return m.settings_playback_transcodeAccelerationVaapi();
-		return m.settings_playback_transcodeAccelerationOff();
+	function cardLabel(card: GraphicsCard): string {
+		return `${card.name} (${card.encoder === 'nvenc' ? 'NVENC' : card.id.replace('/dev/dri/', '')})`;
+	}
+
+	function cardStatus(card: GraphicsCard): string {
+		if (card.problem === 'access') {
+			return m.settings_playback_graphicsCardNoAccess({ device: card.id });
+		}
+		if (!card.works) return m.settings_playback_graphicsCardFailed({ error: card.error ?? '-' });
+		if (card.encoder === 'vaapi' && !card.tonemap) return m.settings_playback_graphicsCardNoHdr();
+		return m.settings_playback_graphicsCardWorks();
 	}
 
 	async function stopSession(id: string) {
@@ -99,7 +113,7 @@
 		try {
 			settings = await getPlaybackSettings();
 			void loadSessions();
-			void loadVideoEncoder();
+			void loadGraphicsCards();
 			if (!sessionsTimer) {
 				sessionsTimer = setInterval(() => void loadSessions(), 5000);
 			}
@@ -123,6 +137,9 @@
 				transcodeAcceleration: settings.transcodeAcceleration,
 				transcodeGpuIndex: settings.transcodeGpuIndex,
 				transcodeVaapiDevice: settings.transcodeVaapiDevice,
+				transcodeHardwareDecode: settings.transcodeHardwareDecode,
+				transcodeHardwareTonemap: settings.transcodeHardwareTonemap,
+				transcodeQuality: settings.transcodeQuality,
 				adaptiveBitrate: settings.adaptiveBitrate,
 				trickplayEnabled: settings.trickplayEnabled,
 				trickplayIntervalSec: settings.trickplayIntervalSec,
@@ -131,7 +148,7 @@
 				tempDir: settings.tempDir
 			});
 			toasts.success(m.settings_playback_saved());
-			void loadVideoEncoder();
+			void loadGraphicsCards();
 		} catch (error) {
 			toasts.error(error instanceof Error ? error.message : m.settings_playback_saveFailed());
 		} finally {
@@ -275,80 +292,23 @@
 					<div class="form-control min-w-0">
 						<label
 							class="label flex-wrap items-start gap-2 whitespace-normal"
-							for="playbackAcceleration"
+							for="playbackQuality"
 						>
-							<span class="label-text">{m.settings_playback_transcodeAcceleration()}</span>
+							<span class="label-text">{m.settings_playback_transcodeQuality()}</span>
 						</label>
 						<select
-							id="playbackAcceleration"
-							bind:value={settings.transcodeAcceleration}
+							id="playbackQuality"
+							bind:value={settings.transcodeQuality}
 							disabled={!settings.enabled}
 							class="select-bordered select w-full min-w-0 select-sm"
 						>
-							<option value="auto">{m.settings_playback_transcodeAccelerationAuto()}</option>
-							<option value="nvenc">{m.settings_playback_transcodeAccelerationNvenc()}</option>
-							<option value="vaapi">{m.settings_playback_transcodeAccelerationVaapi()}</option>
-							<option value="off">{m.settings_playback_transcodeAccelerationOff()}</option>
+							<option value="low">{m.settings_playback_transcodeQualityLow()}</option>
+							<option value="balanced">{m.settings_playback_transcodeQualityBalanced()}</option>
+							<option value="high">{m.settings_playback_transcodeQualityHigh()}</option>
 						</select>
 						<div class="label whitespace-normal">
 							<span class="label-text-alt wrap-break-word text-base-content/50">
-								{m.settings_playback_transcodeAccelerationHint()}
-								{#if videoEncoder}
-									<span class="block font-medium text-base-content/70">
-										{m.settings_playback_transcodeAccelerationActive({
-											encoder: encoderLabel(videoEncoder)
-										})}
-									</span>
-								{/if}
-							</span>
-						</div>
-					</div>
-
-					<div class="form-control min-w-0">
-						<label
-							class="label flex-wrap items-start gap-2 whitespace-normal"
-							for="playbackGpuIndex"
-						>
-							<span class="label-text">{m.settings_playback_transcodeGpuIndex()}</span>
-						</label>
-						<input
-							id="playbackGpuIndex"
-							type="number"
-							min="0"
-							max="7"
-							step="1"
-							bind:value={settings.transcodeGpuIndex}
-							disabled={!settings.enabled ||
-								!['auto', 'nvenc'].includes(settings.transcodeAcceleration)}
-							class="input-bordered input w-full min-w-0 input-sm"
-						/>
-						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
-								{m.settings_playback_transcodeGpuIndexHint()}
-							</span>
-						</div>
-					</div>
-
-					<div class="form-control min-w-0">
-						<label
-							class="label flex-wrap items-start gap-2 whitespace-normal"
-							for="playbackVaapiDevice"
-						>
-							<span class="label-text">{m.settings_playback_transcodeVaapiDevice()}</span>
-						</label>
-						<input
-							id="playbackVaapiDevice"
-							type="text"
-							placeholder="/dev/dri/renderD128"
-							spellcheck="false"
-							bind:value={settings.transcodeVaapiDevice}
-							disabled={!settings.enabled ||
-								!['auto', 'vaapi'].includes(settings.transcodeAcceleration)}
-							class="input-bordered input w-full min-w-0 input-sm"
-						/>
-						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
-								{m.settings_playback_transcodeVaapiDeviceHint()}
+								{m.settings_playback_transcodeQualityHint()}
 							</span>
 						</div>
 					</div>
@@ -424,6 +384,137 @@
 							{m.settings_playback_resolvedTempDir({ path: settings.resolvedTempDir })}
 						</p>
 					{/if}
+				</div>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection
+			title={m.settings_playback_hardwareSection()}
+			description={m.settings_playback_transcodeAccelerationHint()}
+		>
+			<div class="space-y-4">
+				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+					<div class="form-control min-w-0">
+						<label
+							class="label flex-wrap items-start gap-2 whitespace-normal"
+							for="playbackAcceleration"
+						>
+							<span class="label-text">{m.settings_playback_transcodeAcceleration()}</span>
+						</label>
+						<select
+							id="playbackAcceleration"
+							bind:value={settings.transcodeAcceleration}
+							disabled={!settings.enabled}
+							class="select-bordered select w-full min-w-0 select-sm"
+						>
+							<option value="auto">{m.settings_playback_transcodeAccelerationAuto()}</option>
+							<option value="nvenc">{m.settings_playback_transcodeAccelerationNvenc()}</option>
+							<option value="vaapi">{m.settings_playback_transcodeAccelerationVaapi()}</option>
+							<option value="off">{m.settings_playback_transcodeAccelerationOff()}</option>
+						</select>
+					</div>
+
+					{#if nvidiaCards.length > 0 && ['auto', 'nvenc'].includes(settings.transcodeAcceleration)}
+						<div class="form-control min-w-0">
+							<label
+								class="label flex-wrap items-start gap-2 whitespace-normal"
+								for="playbackGpuIndex"
+							>
+								<span class="label-text">{m.settings_playback_transcodeGpuIndex()}</span>
+							</label>
+							<select
+								id="playbackGpuIndex"
+								bind:value={settings.transcodeGpuIndex}
+								disabled={!settings.enabled}
+								class="select-bordered select w-full min-w-0 select-sm"
+							>
+								{#each nvidiaCards as card (card.id)}
+									<option value={Number(card.id)}>{card.id}: {card.name}</option>
+								{/each}
+								{#if !nvidiaCards.some((card) => Number(card.id) === settings?.transcodeGpuIndex)}
+									<option value={settings.transcodeGpuIndex}>{settings.transcodeGpuIndex}</option>
+								{/if}
+							</select>
+						</div>
+					{/if}
+
+					{#if (vaapiCards.length > 0 || settings.transcodeVaapiDevice) && ['auto', 'vaapi'].includes(settings.transcodeAcceleration)}
+						<div class="form-control min-w-0">
+							<label
+								class="label flex-wrap items-start gap-2 whitespace-normal"
+								for="playbackVaapiDevice"
+							>
+								<span class="label-text">{m.settings_playback_transcodeVaapiDevice()}</span>
+							</label>
+							<select
+								id="playbackVaapiDevice"
+								bind:value={settings.transcodeVaapiDevice}
+								disabled={!settings.enabled}
+								class="select-bordered select w-full min-w-0 select-sm"
+							>
+								<option value="">{m.settings_playback_graphicsCardFirst()}</option>
+								{#each vaapiCards as card (card.id)}
+									<option value={card.id}>{cardLabel(card)}</option>
+								{/each}
+								{#if settings.transcodeVaapiDevice && !vaapiCards.some((card) => card.id === settings?.transcodeVaapiDevice)}
+									<option value={settings.transcodeVaapiDevice}
+										>{settings.transcodeVaapiDevice}</option
+									>
+								{/if}
+							</select>
+						</div>
+					{/if}
+				</div>
+
+				{#if graphicsLoading}
+					<p class="flex items-center gap-2 text-sm text-base-content/60">
+						<Loader2 class="h-4 w-4 animate-spin" />
+						{m.settings_playback_graphicsCardsTesting()}
+					</p>
+				{:else if graphics && graphics.cards.length === 0}
+					<p class="text-sm text-base-content/60">{m.settings_playback_graphicsCardsNone()}</p>
+				{:else if graphics}
+					<ul class="space-y-2">
+						{#each graphics.cards as card (card.encoder + card.id)}
+							{@const inUse =
+								graphics.active?.encoder === card.encoder && graphics.active.id === card.id}
+							<li class="rounded-lg bg-base-300/50 px-3 py-2 text-sm">
+								<div class="flex flex-wrap items-center gap-2">
+									<span
+										class="h-2 w-2 shrink-0 rounded-full {card.works ? 'bg-success' : 'bg-error'}"
+									></span>
+									<span class="font-medium wrap-break-word">{cardLabel(card)}</span>
+									{#if inUse}
+										<span class="badge badge-sm badge-success">
+											{m.settings_playback_graphicsCardInUse()}
+										</span>
+									{/if}
+								</div>
+								<p class="mt-1 text-xs wrap-break-word text-base-content/60">{cardStatus(card)}</p>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+
+				<div>
+					<ToggleSetting
+						checked={settings.transcodeHardwareDecode}
+						label={m.settings_playback_transcodeHardwareDecode()}
+						description={m.settings_playback_transcodeHardwareDecodeHint()}
+						disabled={hardwareOff}
+						onchange={() => {
+							settings!.transcodeHardwareDecode = !settings!.transcodeHardwareDecode;
+						}}
+					/>
+					<ToggleSetting
+						checked={settings.transcodeHardwareTonemap}
+						label={m.settings_playback_transcodeHardwareTonemap()}
+						description={m.settings_playback_transcodeHardwareTonemapHint()}
+						disabled={hardwareOff || settings.transcodeAcceleration === 'nvenc'}
+						onchange={() => {
+							settings!.transcodeHardwareTonemap = !settings!.transcodeHardwareTonemap;
+						}}
+					/>
 				</div>
 			</div>
 		</SettingsSection>

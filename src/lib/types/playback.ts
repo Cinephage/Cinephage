@@ -194,6 +194,32 @@ export interface DeviceProfileInput {
 	subtitles?: SubtitleProfileInput[];
 }
 
+/** How good a transcoded picture has to be, against its speed and size. */
+export type TranscodeQuality = 'low' | 'balanced' | 'high';
+
+/** A graphics card of the server, as the playback settings show it. */
+export interface GraphicsCard {
+	encoder: 'nvenc' | 'vaapi';
+	/** NVENC: its index. VA-API: its render node. */
+	id: string;
+	/** Model or make. */
+	name: string;
+	works: boolean;
+	/** Its driver converts HDR to SDR. */
+	tonemap: boolean;
+	/** `access`: Cinephage may not open it. `encode`: the test encode failed. */
+	problem: 'access' | 'encode' | null;
+	/** What ffmpeg said. */
+	error: string | null;
+}
+
+export interface GraphicsCardsResponse {
+	success: boolean;
+	cards: GraphicsCard[];
+	/** The one that converts video with the saved settings; null = the processor. */
+	active: Pick<GraphicsCard, 'encoder' | 'id'> | null;
+}
+
 export interface PlaybackDecision {
 	method: PlaybackMethod;
 	reasons: PlaybackReason[];

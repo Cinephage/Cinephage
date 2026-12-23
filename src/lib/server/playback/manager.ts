@@ -27,7 +27,7 @@ import {
 } from '#lib/server/settings/playback.js';
 import { EmbeddedSubtitleStore } from './embedded-subtitle-store.js';
 import { getFfmpegCapabilities, getFfmpegPath } from './ffmpeg.js';
-import { nextAcceleration, resolveTranscodeAcceleration } from './hardware-accel.js';
+import { nextAcceleration, resolveConfiguredAcceleration } from './hardware-accel.js';
 import { isHdr10 } from './vaapi.js';
 import {
 	buildFfmpegArgs,
@@ -405,11 +405,7 @@ export class PlaybackManager {
 		const sessionStart = method === 'direct' ? 0 : input.startPositionSec;
 		let acceleration: VideoAcceleration | null = null;
 		if (method === 'transcode') {
-			acceleration = await resolveTranscodeAcceleration(this.ffmpegPath(), {
-				mode: settings.transcodeAcceleration ?? 'auto',
-				gpuIndex: settings.transcodeGpuIndex ?? 0,
-				vaapiDevice: settings.transcodeVaapiDevice
-			});
+			acceleration = await resolveConfiguredAcceleration(settings, this.ffmpegPath());
 			if (acceleration?.encoder === 'vaapi') {
 				const tonemap =
 					acceleration.tonemap && input.decision.video.hdrToSdr && isHdr10(input.videoHdr);
@@ -581,6 +577,7 @@ export class PlaybackManager {
 				videoWidth: input.videoWidth,
 				videoHeight: input.videoHeight,
 				acceleration: using,
+				quality: settings.transcodeQuality,
 				ladder
 			});
 			const child = spawn(this.ffmpegPath(), args, { stdio: ['ignore', 'ignore', 'pipe'] });

@@ -13,7 +13,7 @@
  * receive the static VOD playlists generated up front by `vod-playlist.ts`.
  */
 
-import type { PlaybackDecision } from '#lib/types/playback.js';
+import type { PlaybackDecision, TranscodeQuality } from '#lib/types/playback.js';
 import {
 	vaapiBitrate,
 	vaapiDecodeArgs,
@@ -76,9 +76,18 @@ export interface NvencAcceleration {
 	encoder: 'nvenc';
 	/** CUDA device index passed to the NVENC encoder (`-gpu N`). */
 	gpuIndex: number;
+	/** Decode on the card too, whatever it knows. */
+	decode: boolean;
 }
 
 export type VideoAcceleration = NvencAcceleration | VaapiAcceleration;
+
+/** What each quality means to the encoders that aim for one. */
+const ENCODER_QUALITY: Record<TranscodeQuality, { cq: string; x264: string; nvenc: string }> = {
+	low: { cq: '25', x264: 'superfast', nvenc: 'p2' },
+	balanced: { cq: '21', x264: 'veryfast', nvenc: 'p4' },
+	high: { cq: '18', x264: 'fast', nvenc: 'p6' }
+};
 
 export interface RecipeStreams {
 	/** absolute ffprobe stream index of the video stream */
@@ -105,6 +114,8 @@ export interface RecipeInput {
 	videoHeight?: number;
 	/** Hardware encoder for video transcode; null/undefined = libx264. */
 	acceleration?: VideoAcceleration | null;
+	/** Picture quality against speed and size; balanced when absent. */
+	quality?: TranscodeQuality;
 	/** Write a second 720p rendition alongside the main transcode. */
 	ladder?: boolean;
 }
@@ -139,7 +150,9 @@ function appendVideoCodecArgs(
 	variant: 'single' | 'main' | 'low'
 ): void {
 	const low = variant === 'low';
-	const cq = low ? '28' : '21';
+	const quality = input.quality ?? 'balanced';
+	const encoder = ENCODER_QUALITY[quality];
+	const cq = low ? '28' : encoder.cq;
 	if (input.acceleration?.encoder === 'vaapi') {
 		const { width, height } = decision.video.scale ?? {
 			width: input.videoWidth,
@@ -147,7 +160,7 @@ function appendVideoCodecArgs(
 		};
 		const bitrate = low
 			? { target: LOW_VARIANT_MAXRATE, max: LOW_VARIANT_MAXRATE }
-			: vaapiBitrate({ width, height }, frameRate(input), decision.video.maxBitrate);
+			: vaapiBitrate({ width, height }, frameRate(input), quality, decision.video.maxBitrate);
 		args.push(...vaapiEncoderArgs(input.acceleration, gop, bitrate));
 		return;
 	}
@@ -160,7 +173,7 @@ function appendVideoCodecArgs(
 			'-gpu',
 			String(Math.max(0, Math.trunc(input.acceleration.gpuIndex))),
 			'-preset',
-			'p4',
+			encoder.nvenc,
 			'-tune',
 			'hq',
 			'-rc',
@@ -187,7 +200,7 @@ function appendVideoCodecArgs(
 			'-c:v',
 			'libx264',
 			'-preset',
-			'veryfast',
+			encoder.x264,
 			'-crf',
 			cq,
 			'-profile:v',
@@ -281,12 +294,18 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 	const segmentDurationSec = input.segmentDurationSec ?? (method === 'transcode' ? 3 : 6);
 	const startSec = Math.max(0, input.startSec);
 	const args: string[] = ['-nostdin', '-hide_banner', '-loglevel', 'warning', '-y'];
-	const vaapi =
-		decision.video.action === 'transcode' && input.acceleration?.encoder === 'vaapi'
-			? input.acceleration
-			: null;
+	const card = decision.video.action === 'transcode' ? input.acceleration : null;
+	const vaapi = card?.encoder === 'vaapi';
 
-	if (vaapi) args.push(...vaapiDeviceArgs(vaapi.device), ...vaapiDecodeArgs());
+	if (vaapi) args.push(...vaapiDeviceArgs(card.device));
+	if (card?.decode) {
+		// NVENC jobs take the decoded pictures back for the filters.
+		args.push(
+			...(vaapi
+				? vaapiDecodeArgs()
+				: ['-hwaccel', 'cuda', '-hwaccel_device', String(card.gpuIndex)])
+		);
+	}
 	if (startSec > 0) args.push('-ss', startSec.toFixed(3));
 	args.push('-i', sourcePath);
 

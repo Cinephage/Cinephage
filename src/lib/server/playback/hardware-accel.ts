@@ -12,13 +12,10 @@
 
 import { spawn } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
+import type { PlaybackSettings } from '#lib/validation/schemas.js';
+import { getFfmpegPath } from './ffmpeg.js';
 import type { VideoAcceleration } from './recipe.js';
-import {
-	vaapiBitrate,
-	vaapiDeviceArgs,
-	vaapiEncoderArgs,
-	type VaapiAcceleration
-} from './vaapi.js';
+import { VAAPI_TONEMAP, vaapiBitrate, vaapiDeviceArgs, vaapiEncoderArgs } from './vaapi.js';
 
 export const PROBE_TIMEOUT_MS = 10_000;
 const PROBE_TTL_MS = 5 * 60 * 1000;
@@ -30,6 +27,20 @@ export interface TranscodeAccelerationSettings {
 	gpuIndex: number;
 	/** Render node for VA-API; empty = the first one that works. */
 	vaapiDevice?: string;
+	/** Let the card decode, and convert HDR when it can; both on by default. */
+	decode?: boolean;
+	tonemap?: boolean;
+}
+
+/** What a test encode says about a card. */
+export interface CardProbe {
+	works: boolean;
+	/** VA-API: only the low-power encoder works. */
+	lowPower: boolean;
+	/** VA-API: the driver converts HDR10 to SDR. */
+	tonemap: boolean;
+	/** What ffmpeg said last when it does not work. */
+	error: string | null;
 }
 
 const probeCache = new Map<string, { result: Promise<unknown>; checkedAt: number }>();
@@ -75,7 +86,10 @@ export function nvencProbeArgs(gpuIndex: number): string[] {
 	];
 }
 
-function vaapiSourceArgs(device: string, filters: string): string[] {
+const PROBE_SIZE = { width: 320, height: 240 };
+
+/** The same small encode through VA-API. */
+export function vaapiProbeArgs(device: string, lowPower: boolean): string[] {
 	return [
 		'-nostdin',
 		'-hide_banner',
@@ -85,59 +99,83 @@ function vaapiSourceArgs(device: string, filters: string): string[] {
 		'-f',
 		'lavfi',
 		'-i',
-		'color=c=black:s=320x240:r=24:d=0.4',
+		`color=c=black:s=${PROBE_SIZE.width}x${PROBE_SIZE.height}:r=24:d=0.4`,
 		'-vf',
-		filters,
+		'format=nv12,hwupload,scale_vaapi=format=nv12',
 		'-frames:v',
-		'5'
-	];
-}
-
-/** The same small encode through VA-API. */
-export function vaapiProbeArgs(device: string, lowPower: boolean): string[] {
-	return [
-		...vaapiSourceArgs(device, 'format=nv12,hwupload,scale_vaapi=format=nv12'),
-		...vaapiEncoderArgs({ lowPower }, 24, vaapiBitrate({ width: 320, height: 240 }, 24)),
+		'5',
+		...vaapiEncoderArgs({ lowPower }, 24, vaapiBitrate(PROBE_SIZE, 24, 'balanced')),
 		'-f',
 		'null',
 		'-'
 	];
 }
 
-/** Whether the driver converts HDR10 to SDR. */
+/**
+ * One light grey HEVC picture that says it is HDR10 and how it was mastered,
+ * without which the driver refuses to convert. No ffmpeg filter can make one.
+ */
+const HDR10_PICTURE =
+	'AAAAAUABDAH//wIgAAADAJAAAAMAAAMAPJWYCQAAAAFCAQECIAAAAwCQAAADAAADADygCggPE2WVmkkyvAWoSIBIIAAAAwAgAAADAwEAAAABRAHBcrRiQAAAAU4BkAQD6AGQgAAAAU4BiRgzwobEHUwLuITQPoA9E0BCAJiWgAAAAwAygAAAASgBrx0hXoNA9wFbqmY/scAH9EylBWj6gKlxygUYgSe6oJMNlCAAB7yHAAADAAADAFZA';
+
+/** Converts that picture to SDR on the card and writes it out as raw NV12. */
 export function vaapiTonemapProbeArgs(device: string): string[] {
 	return [
-		...vaapiSourceArgs(
-			device,
-			'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,format=p010le,hwupload,tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709'
-		),
+		'-nostdin',
+		'-hide_banner',
+		'-loglevel',
+		'error',
+		...vaapiDeviceArgs(device),
 		'-f',
-		'null',
+		'hevc',
+		'-i',
+		`data:application/octet-stream;base64,${HDR10_PICTURE}`,
+		'-vf',
+		`format=p010le,hwupload,${VAAPI_TONEMAP},hwdownload,format=nv12`,
+		'-frames:v',
+		'1',
+		'-f',
+		'rawvideo',
 		'-'
 	];
 }
 
-function runProbe(
-	ffmpegPath: string,
-	args: string[]
-): Promise<{ available: boolean; stderr: string }> {
+/**
+ * Intel's free driver (Debian's intel-media-va-driver) says it converts HDR but
+ * hands back a black picture; only the complete one does it.
+ */
+function showsPicture(nv12: Buffer): boolean {
+	const luma = nv12.subarray(0, PROBE_SIZE.width * PROBE_SIZE.height);
+	if (luma.length < PROBE_SIZE.width * PROBE_SIZE.height) return false;
+	return luma.reduce((sum, value) => sum + value, 0) / luma.length > 64;
+}
+
+interface ProbeRun {
+	available: boolean;
+	stdout: Buffer;
+	stderr: string;
+}
+
+function runProbe(ffmpegPath: string, args: string[]): Promise<ProbeRun> {
 	return new Promise((resolve) => {
 		let settled = false;
 		let timer: NodeJS.Timeout | null = null;
+		const stdout: Buffer[] = [];
 		let stderr = '';
 		const finish = (available: boolean) => {
 			if (settled) return;
 			settled = true;
 			if (timer) clearTimeout(timer);
-			resolve({ available, stderr });
+			resolve({ available, stdout: Buffer.concat(stdout), stderr });
 		};
 		let proc: ReturnType<typeof spawn>;
 		try {
-			proc = spawn(ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+			proc = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
 		} catch {
 			finish(false);
 			return;
 		}
+		proc.stdout?.on('data', (chunk: Buffer) => stdout.push(chunk));
 		proc.stderr?.on('data', (chunk: Buffer) => {
 			if (stderr.length < 4096) stderr += chunk.toString();
 		});
@@ -155,20 +193,47 @@ function runProbe(
 	});
 }
 
-async function probeVaapi(ffmpegPath: string, device: string): Promise<VaapiAcceleration | null> {
-	for (const lowPower of [false, true]) {
-		const { available } = await runProbe(ffmpegPath, vaapiProbeArgs(device, lowPower));
-		if (!available) continue;
-		// A driver that can do it gets as far as asking for the description of the
-		// mastering display, which a generated picture does not have.
-		const hdr = await runProbe(ffmpegPath, vaapiTonemapProbeArgs(device));
-		const tonemap = hdr.available || /mastering display/i.test(hdr.stderr);
-		return { encoder: 'vaapi', device, lowPower, tonemap };
-	}
-	return null;
+function lastLine(text: string): string | null {
+	return text.trim().split('\n').at(-1) || null;
 }
 
-async function renderNodes(): Promise<string[]> {
+/** Try the NVENC encoder of a card, at most once in five minutes. */
+export function probeNvenc(
+	ffmpegPath: string,
+	gpuIndex: number,
+	now: () => number = Date.now
+): Promise<CardProbe> {
+	return cachedProbe(`${ffmpegPath}|nvenc|${gpuIndex}`, now, async () => {
+		const { available, stderr } = await runProbe(ffmpegPath, nvencProbeArgs(gpuIndex));
+		const error = available ? null : lastLine(stderr);
+		return { works: available, lowPower: false, tonemap: false, error };
+	});
+}
+
+/** Try the VA-API encoders of a card and its HDR conversion, at most once in five minutes. */
+export function probeVaapi(
+	ffmpegPath: string,
+	device: string,
+	now: () => number = Date.now
+): Promise<CardProbe> {
+	return cachedProbe(`${ffmpegPath}|vaapi|${device}`, now, async () => {
+		let error: string | null = null;
+		for (const lowPower of [false, true]) {
+			const encode = await runProbe(ffmpegPath, vaapiProbeArgs(device, lowPower));
+			if (!encode.available) {
+				error ??= lastLine(encode.stderr);
+				continue;
+			}
+			const hdr = await runProbe(ffmpegPath, vaapiTonemapProbeArgs(device));
+			const tonemap = hdr.available && showsPicture(hdr.stdout);
+			return { works: true, lowPower, tonemap, error: null };
+		}
+		return { works: false, lowPower: false, tonemap: false, error };
+	});
+}
+
+/** The graphics cards of Linux, whatever their make. */
+export async function renderNodes(): Promise<string[]> {
 	try {
 		const names = await readdir(RENDER_NODE_DIR);
 		return names
@@ -189,25 +254,37 @@ export async function resolveTranscodeAcceleration(
 	settings: TranscodeAccelerationSettings,
 	now: () => number = () => Date.now()
 ): Promise<VideoAcceleration | null> {
-	const { mode, vaapiDevice } = settings;
+	const { mode, vaapiDevice, decode = true } = settings;
 	if (mode === 'auto' || mode === 'nvenc') {
 		const gpuIndex = Number.isFinite(settings.gpuIndex)
 			? Math.max(0, Math.trunc(settings.gpuIndex))
 			: 0;
-		const { available } = await cachedProbe(`${ffmpegPath}|nvenc|${gpuIndex}`, now, () =>
-			runProbe(ffmpegPath, nvencProbeArgs(gpuIndex))
-		);
-		if (available) return { encoder: 'nvenc', gpuIndex };
+		const { works } = await probeNvenc(ffmpegPath, gpuIndex, now);
+		if (works) return { encoder: 'nvenc', gpuIndex, decode };
 	}
 	if (mode === 'auto' || mode === 'vaapi') {
 		for (const device of vaapiDevice ? [vaapiDevice] : await renderNodes()) {
-			const found = await cachedProbe(`${ffmpegPath}|vaapi|${device}`, now, () =>
-				probeVaapi(ffmpegPath, device)
-			);
-			if (found) return found;
+			const { works, lowPower, tonemap } = await probeVaapi(ffmpegPath, device, now);
+			if (!works) continue;
+			const convertsHdr = tonemap && (settings.tonemap ?? true);
+			return { encoder: 'vaapi', device, lowPower, decode, tonemap: convertsHdr };
 		}
 	}
 	return null;
+}
+
+/** The card that the playback settings lead to; null = the processor. */
+export function resolveConfiguredAcceleration(
+	settings: PlaybackSettings,
+	ffmpegPath = getFfmpegPath()
+): Promise<VideoAcceleration | null> {
+	return resolveTranscodeAcceleration(ffmpegPath, {
+		mode: settings.transcodeAcceleration ?? 'auto',
+		gpuIndex: settings.transcodeGpuIndex ?? 0,
+		vaapiDevice: settings.transcodeVaapiDevice,
+		decode: settings.transcodeHardwareDecode,
+		tonemap: settings.transcodeHardwareTonemap
+	});
 }
 
 /**
@@ -221,5 +298,6 @@ export function nextAcceleration(
 	if (failed === null) return undefined;
 	// The driver only converts HDR for films that describe their mastering display.
 	if (failed.encoder === 'vaapi' && failed.tonemap) return { ...failed, tonemap: false };
+	if (failed.decode) return { ...failed, decode: false };
 	return null;
 }

@@ -47,6 +47,8 @@ import type {
 } from '#lib/library/naming/types.js';
 import type { CapturedLogEntry, CapturedLogLevel } from '#lib/logging/log-capture.js';
 
+import type { GraphicsCardsResponse } from '#lib/types/playback.js';
+
 import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
 
 // ---------------------------------------------------------------------------
@@ -1442,14 +1444,9 @@ export async function savePlaybackSettings(
 	return apiPut<PlaybackSettingsResponse>('/api/settings/playback', settings);
 }
 
-export type PlaybackVideoEncoder = 'nvenc' | 'vaapi' | 'software';
-
-/** What converts video at the moment, after a test encode on the graphics card. */
-export async function getPlaybackVideoEncoder(): Promise<PlaybackVideoEncoder> {
-	const response = await apiGet<{ features: { videoEncoder: PlaybackVideoEncoder } }>(
-		'/api/playback/capabilities'
-	);
-	return response.features.videoEncoder;
+/** The graphics cards of the server, each after a test encode. */
+export async function getGraphicsCards(): Promise<GraphicsCardsResponse> {
+	return apiGet<GraphicsCardsResponse>('/api/settings/playback/graphics-cards');
 }
 
 export interface PlaybackSessionSummary {

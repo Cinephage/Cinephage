@@ -29,11 +29,11 @@ vi.mock('#lib/server/settings/playback.js', () => ({
 }));
 
 const mockAcceleration = vi.hoisted(() =>
-	vi.fn(async (): Promise<{ encoder: 'nvenc'; gpuIndex: number } | null> => null)
+	vi.fn(async (): Promise<{ encoder: 'nvenc'; gpuIndex: number; decode: boolean } | null> => null)
 );
 
 vi.mock('#lib/server/playback/hardware-accel.js', () => ({
-	resolveTranscodeAcceleration: mockAcceleration
+	resolveConfiguredAcceleration: mockAcceleration
 }));
 
 vi.mock('#lib/server/playback/ffmpeg.js', () => ({
@@ -62,17 +62,15 @@ describe('GET /api/playback/capabilities', () => {
 		expect(res.status).toBe(200);
 		const body = await res.json();
 		expect(body.features.hardwareAcceleration).toBe(false);
-		expect(body.features.videoEncoder).toBe('software');
 		expect(mockAcceleration).toHaveBeenCalled();
 	});
 
 	it('reports hardware acceleration when the probe resolves an encoder', async () => {
-		mockAcceleration.mockResolvedValueOnce({ encoder: 'nvenc', gpuIndex: 1 });
+		mockAcceleration.mockResolvedValueOnce({ encoder: 'nvenc', gpuIndex: 1, decode: true });
 		const res = await callGet('user');
 		expect(res.status).toBe(200);
 		const body = await res.json();
 		expect(body.features.hardwareAcceleration).toBe(true);
-		expect(body.features.videoEncoder).toBe('nvenc');
 	});
 
 	it('reports all modes, ffmpeg availability and the built-in profiles', async () => {

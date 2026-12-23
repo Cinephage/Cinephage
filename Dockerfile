@@ -89,10 +89,11 @@ WORKDIR /app
 # cached between builds but still picks up Debian security updates.
 ARG APT_REFRESH=
 RUN echo "APT_REFRESH=${APT_REFRESH}" \
+	&& sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
 	&& apt-get update && apt-get install -y --no-install-recommends \
 	ffmpeg \
 	mesa-va-drivers \
-	$([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver) \
+	$([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver-non-free) \
 	tesseract-ocr \
 	tesseract-ocr-eng \
 	tesseract-ocr-fra \

@@ -346,7 +346,7 @@ describe('buildFfmpegArgs NVENC acceleration', () => {
 			}),
 			fps: 24,
 			threads: 4,
-			acceleration: { encoder: 'nvenc', gpuIndex: 1 }
+			acceleration: { encoder: 'nvenc', gpuIndex: 1, decode: false }
 		});
 		expect(args[args.indexOf('-c:v') + 1]).toBe('h264_nvenc');
 		expect(args[args.indexOf('-gpu') + 1]).toBe('1');
@@ -373,10 +373,60 @@ describe('buildFfmpegArgs NVENC acceleration', () => {
 				}
 			}),
 			fps: 24,
-			acceleration: { encoder: 'nvenc', gpuIndex: 1 }
+			acceleration: { encoder: 'nvenc', gpuIndex: 1, decode: false }
 		});
 		expect(args[args.indexOf('-maxrate') + 1]).toBe('2000000');
 		expect(args[args.indexOf('-bufsize') + 1]).toBe('4000000');
+	});
+});
+
+describe('buildFfmpegArgs quality', () => {
+	const args = (overrides: Partial<Parameters<typeof buildFfmpegArgs>[0]>) =>
+		buildFfmpegArgs({
+			...baseInput,
+			decision: decision({
+				method: 'transcode',
+				video: {
+					action: 'transcode',
+					sourceCodec: 'hevc',
+					targetCodec: 'h264',
+					hdrToSdr: false,
+					scale: { width: 1920, height: 1080 }
+				}
+			}),
+			...overrides
+		});
+	const after = (list: string[], flag: string) => list[list.indexOf(flag) + 1];
+
+	it('sets the preset and the quality of each encoder', () => {
+		expect(after(args({}), '-crf')).toBe('21');
+		expect(after(args({ quality: 'low' }), '-preset')).toBe('superfast');
+		expect(after(args({ quality: 'high' }), '-crf')).toBe('18');
+		const nvenc = { encoder: 'nvenc', gpuIndex: 0, decode: false } as const;
+		expect(after(args({ quality: 'high', acceleration: nvenc }), '-cq')).toBe('18');
+		const vaapi = {
+			encoder: 'vaapi',
+			device: '/dev/dri/renderD128',
+			lowPower: false,
+			decode: true,
+			tonemap: false
+		} as const;
+		const bitrates = (['low', 'balanced', 'high'] as const).map((quality) =>
+			Number(after(args({ quality, acceleration: vaapi }), '-b:v'))
+		);
+		expect(bitrates).toEqual([...bitrates].sort((a, b) => a - b));
+		expect(new Set(bitrates).size).toBe(3);
+	});
+
+	it('decodes on an NVIDIA card before the file is opened', () => {
+		const list = args({ acceleration: { encoder: 'nvenc', gpuIndex: 2, decode: true } });
+		expect(list.slice(list.indexOf('-hwaccel'), list.indexOf('-hwaccel') + 4)).toEqual([
+			'-hwaccel',
+			'cuda',
+			'-hwaccel_device',
+			'2'
+		]);
+		expect(list.indexOf('-hwaccel')).toBeLessThan(list.indexOf('-i'));
 	});
 });
 
@@ -385,6 +435,7 @@ describe('buildFfmpegArgs VA-API acceleration', () => {
 		encoder: 'vaapi',
 		device: '/dev/dri/renderD129',
 		lowPower: false,
+		decode: true,
 		tonemap: false
 	} as const;
 	const video = {
@@ -475,6 +526,16 @@ describe('buildFfmpegArgs VA-API acceleration', () => {
 		expect(bitrates).toEqual([39_813_120, 2_500_000]);
 	});
 
+	it('decodes on the processor when asked to', () => {
+		const args = buildFfmpegArgs({
+			...baseInput,
+			decision: transcode(),
+			acceleration: { ...acceleration, decode: false }
+		});
+		expect(args).not.toContain('-hwaccel');
+		expect(args).toContain('h264_vaapi');
+	});
+
 	it('leaves a remux without the card', () => {
 		const args = buildFfmpegArgs({ ...baseInput, decision: decision({}), acceleration });
 		expect(args.join(' ')).not.toContain('vaapi');
@@ -497,7 +558,7 @@ describe('buildFfmpegArgs adaptive ladder', () => {
 				}
 			}),
 			fps: 24,
-			acceleration: { encoder: 'nvenc', gpuIndex: 1 },
+			acceleration: { encoder: 'nvenc', gpuIndex: 1, decode: false },
 			ladder: true
 		});
 		expect(args.filter((a) => a === '-hls_fmp4_init_filename')).toHaveLength(2);

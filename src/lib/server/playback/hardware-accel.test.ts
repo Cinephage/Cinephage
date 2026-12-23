@@ -6,6 +6,7 @@ import {
 	clearAccelerationProbeCache,
 	nextAcceleration,
 	nvencProbeArgs,
+	probeVaapi,
 	resolveTranscodeAcceleration
 } from './hardware-accel.js';
 
@@ -65,7 +66,13 @@ describe.skipIf(process.platform === 'win32')('resolveTranscodeAcceleration with
 		const ffmpeg = fakeFfmpeg('amd', '*h264_vaapi*) exit 0;;');
 		const settings = { mode: 'auto', gpuIndex: 0, vaapiDevice: device } as const;
 		const found = await resolveTranscodeAcceleration(ffmpeg, settings);
-		expect(found).toEqual({ encoder: 'vaapi', device, lowPower: false, tonemap: false });
+		expect(found).toEqual({
+			encoder: 'vaapi',
+			device,
+			lowPower: false,
+			decode: true,
+			tonemap: false
+		});
 		expect(called()).toHaveLength(3);
 		expect(called()[1]).toContain(`vaapi=gpu:${device}`);
 		expect(await resolveTranscodeAcceleration(ffmpeg, settings)).toEqual(found);
@@ -73,9 +80,29 @@ describe.skipIf(process.platform === 'win32')('resolveTranscodeAcceleration with
 	});
 
 	it('uses the low-power encoder and the HDR conversion of an Intel driver', async () => {
+		const picture = "head -c 115200 /dev/zero | tr '\\0' '\\315'";
 		const ffmpeg = fakeFfmpeg(
 			'intel',
-			`*-low_power*) exit 0;;\n*tonemap_vaapi*) echo 'No mastering display data from input' >&2;;`
+			`*-low_power*) exit 0;;\n*tonemap_vaapi*) ${picture}; exit 0;;`
+		);
+		const settings = { mode: 'vaapi', gpuIndex: 0, vaapiDevice: device } as const;
+		const found = { encoder: 'vaapi', device, lowPower: true, decode: true, tonemap: true };
+		expect(await resolveTranscodeAcceleration(ffmpeg, settings)).toEqual(found);
+		expect(called().join('\n')).not.toContain('h264_nvenc');
+
+		const options = { ...settings, decode: false, tonemap: false };
+		expect(await resolveTranscodeAcceleration(ffmpeg, options)).toEqual({
+			...found,
+			decode: false,
+			tonemap: false
+		});
+	});
+
+	it('does not trust a driver that converts HDR into a black picture', async () => {
+		const black = "head -c 115200 /dev/zero | tr '\\0' '\\020'";
+		const ffmpeg = fakeFfmpeg(
+			'free-intel',
+			`*h264_vaapi*) exit 0;;\n*tonemap_vaapi*) ${black}; exit 0;;`
 		);
 		expect(
 			await resolveTranscodeAcceleration(ffmpeg, {
@@ -83,8 +110,15 @@ describe.skipIf(process.platform === 'win32')('resolveTranscodeAcceleration with
 				gpuIndex: 0,
 				vaapiDevice: device
 			})
-		).toEqual({ encoder: 'vaapi', device, lowPower: true, tonemap: true });
-		expect(called().join('\n')).not.toContain('h264_nvenc');
+		).toMatchObject({ encoder: 'vaapi', tonemap: false });
+	});
+
+	it('keeps what ffmpeg said about a card that does not work', async () => {
+		const ffmpeg = fakeFfmpeg('broken', "*) echo 'first' >&2; echo 'no such driver' >&2;;");
+		expect(await probeVaapi(ffmpeg, device)).toMatchObject({
+			works: false,
+			error: 'no such driver'
+		});
 	});
 
 	it('leaves VA-API alone when NVENC is asked for', async () => {
@@ -101,12 +135,20 @@ describe.skipIf(process.platform === 'win32')('resolveTranscodeAcceleration with
 });
 
 describe('nextAcceleration', () => {
-	it('gives up the HDR conversion of the driver, then the card, then nothing', () => {
-		const card = { encoder: 'vaapi', device: 'd', lowPower: false, tonemap: true } as const;
-		const second = nextAcceleration(card);
-		expect(second).toEqual({ ...card, tonemap: false });
-		expect(nextAcceleration(second!)).toBeNull();
-		expect(nextAcceleration({ encoder: 'nvenc', gpuIndex: 0 })).toBeNull();
+	it('gives up the HDR conversion, the decoder, the card, then has nothing left', () => {
+		const card = {
+			encoder: 'vaapi',
+			device: 'd',
+			lowPower: false,
+			decode: true,
+			tonemap: true
+		} as const;
+		expect(nextAcceleration(card)).toEqual({ ...card, tonemap: false });
+		const nvenc = { encoder: 'nvenc', gpuIndex: 0, decode: true } as const;
+		for (const decoding of [{ ...card, tonemap: false }, nvenc]) {
+			expect(nextAcceleration(decoding)).toEqual({ ...decoding, decode: false });
+			expect(nextAcceleration({ ...decoding, decode: false })).toBeNull();
+		}
 		expect(nextAcceleration(null)).toBeUndefined();
 	});
 });

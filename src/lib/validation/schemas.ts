@@ -2031,6 +2031,12 @@ export const playbackSettingsSchema = z.object({
 		.trim()
 		.regex(/^(\/dev\/dri\/renderD\d{3})?$/, 'Expected a render node such as /dev/dri/renderD128')
 		.default(''),
+	/** Decode on the graphics card too, not only encode. */
+	transcodeHardwareDecode: z.boolean().default(true),
+	/** Convert HDR to SDR on the graphics card when its driver can (VA-API). */
+	transcodeHardwareTonemap: z.boolean().default(true),
+	/** Picture quality of transcodes, against their speed and size. */
+	transcodeQuality: z.enum(['low', 'balanced', 'high']).default('balanced'),
 	/** Adaptive 720p ladder for transcode jobs: auto = only with a graphics card, on = also software. */
 	adaptiveBitrate: z.enum(['auto', 'on', 'off']).default('auto'),
 	/** Generate scrub-preview sprite sheets for the player (on demand or via maintenance task). */
