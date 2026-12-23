@@ -1995,6 +1995,7 @@
 	"livetv_channelEditModal_searchLogosPlaceholder": "Поиск логотипов...",
 	"livetv_channelEditModal_selectEpgSource": "Выбрать источник EPG",
 	"livetv_channelEditModal_streamCommand": "Команда потока",
+	"livetv_channelEditModal_suggestedBackups": "Предложения: каналы с таким же названием",
 	"livetv_channelEditModal_technicalDetails": "Технические детали",
 	"livetv_channelEditModal_title": "Изменить канал",
 	"livetv_channelEditModal_uncategorized": "Без категории",

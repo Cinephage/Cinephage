@@ -1995,6 +1995,7 @@
 	"livetv_channelEditModal_searchLogosPlaceholder": "Buscar logotipos...",
 	"livetv_channelEditModal_selectEpgSource": "Seleccionar fuente de EPG",
 	"livetv_channelEditModal_streamCommand": "Comando de stream",
+	"livetv_channelEditModal_suggestedBackups": "Sugerencias: canales con el mismo nombre",
 	"livetv_channelEditModal_technicalDetails": "Detalles técnicos",
 	"livetv_channelEditModal_title": "Editar canal",
 	"livetv_channelEditModal_uncategorized": "Sin categoría",
