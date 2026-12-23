@@ -202,6 +202,8 @@ export class EpgScheduler extends EventEmitter implements BackgroundService {
 		this.isSyncing = true;
 		const syncState = getEpgSyncState();
 		let syncStateStarted = false;
+		// Told once the sync state is cleared, which is what pages then read.
+		let announceEnd = () => {};
 
 		try {
 			if (!syncState.tryStartAll()) {
@@ -234,17 +236,16 @@ export class EpgScheduler extends EventEmitter implements BackgroundService {
 				},
 				'Scheduled EPG sync complete'
 			);
-			liveTvEvents.emitEpgSyncCompleted();
-
-			this.emit('sync-complete', { results });
+			announceEnd = () => {
+				liveTvEvents.emitEpgSyncCompleted();
+				this.emit('sync-complete', { results });
+			};
 		} catch (error) {
-			liveTvEvents.emitEpgSyncFailed(
-				undefined,
-				error instanceof Error ? error.message : 'Unknown error'
-			);
+			const message = error instanceof Error ? error.message : 'Unknown error';
+			announceEnd = () => liveTvEvents.emitEpgSyncFailed(undefined, message);
 			logger.error(
 				{
-					error: error instanceof Error ? error.message : 'Unknown error'
+					error: message
 				},
 				'Scheduled EPG sync failed'
 			);
@@ -253,6 +254,7 @@ export class EpgScheduler extends EventEmitter implements BackgroundService {
 			if (syncStateStarted) {
 				syncState.finishAll();
 			}
+			announceEnd();
 		}
 	}
 
