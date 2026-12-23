@@ -91,6 +91,8 @@ ARG APT_REFRESH=
 RUN echo "APT_REFRESH=${APT_REFRESH}" \
 	&& apt-get update && apt-get install -y --no-install-recommends \
 	ffmpeg \
+	mesa-va-drivers \
+	$([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver) \
 	tesseract-ocr \
 	tesseract-ocr-eng \
 	tesseract-ocr-fra \

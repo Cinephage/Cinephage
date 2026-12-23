@@ -26,6 +26,10 @@ services:
     ports:
       - '3000:3000'
     env_file: .env
+    # Video conversion on an Intel or AMD graphics card. If you run the container
+    # with `user:`, also add the group of /dev/dri/renderD128 under `group_add:`.
+    # devices:
+    #   - /dev/dri:/dev/dri
     volumes:
       - ./config:/config
       - /path/to/media:/media

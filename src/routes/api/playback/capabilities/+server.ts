@@ -13,13 +13,14 @@ export const GET: RequestHandler = async (event) => {
 	if (authError) return authError;
 
 	const [ffmpeg, settings] = await Promise.all([getFfmpegCapabilities(), getPlaybackSettings()]);
-	// Report what transcodes will really use: the same live NVENC probe the
+	// Report what transcodes will really use: the same live encode probe the
 	// manager runs, cached for five minutes by resolveTranscodeAcceleration.
 	// A hardcoded false told players hardware acceleration was unavailable.
 	const acceleration = ffmpeg.available
 		? await resolveTranscodeAcceleration(getFfmpegPath(), {
 				mode: settings.transcodeAcceleration ?? 'auto',
-				gpuIndex: settings.transcodeGpuIndex ?? 0
+				gpuIndex: settings.transcodeGpuIndex ?? 0,
+				vaapiDevice: settings.transcodeVaapiDevice
 			})
 		: null;
 	return Response.json({
@@ -29,6 +30,7 @@ export const GET: RequestHandler = async (event) => {
 			remux: ffmpeg.available,
 			transcode: ffmpeg.available,
 			hardwareAcceleration: acceleration !== null,
+			videoEncoder: acceleration?.encoder ?? 'software',
 			ffmpeg: ffmpeg.available,
 			ffmpegVersion: ffmpeg.version,
 			enabled: settings.enabled,

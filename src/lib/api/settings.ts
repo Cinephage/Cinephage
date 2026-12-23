@@ -1442,6 +1442,16 @@ export async function savePlaybackSettings(
 	return apiPut<PlaybackSettingsResponse>('/api/settings/playback', settings);
 }
 
+export type PlaybackVideoEncoder = 'nvenc' | 'vaapi' | 'software';
+
+/** What converts video at the moment, after a test encode on the graphics card. */
+export async function getPlaybackVideoEncoder(): Promise<PlaybackVideoEncoder> {
+	const response = await apiGet<{ features: { videoEncoder: PlaybackVideoEncoder } }>(
+		'/api/playback/capabilities'
+	);
+	return response.features.videoEncoder;
+}
+
 export interface PlaybackSessionSummary {
 	id: string;
 	userId: string;

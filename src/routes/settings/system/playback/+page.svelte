@@ -8,15 +8,18 @@
 	import {
 		getActivePlaybackSessions,
 		getPlaybackSettings,
+		getPlaybackVideoEncoder,
 		savePlaybackSettings,
 		stopPlaybackSession,
 		type PlaybackSessionSummary,
-		type PlaybackSettingsResponse
+		type PlaybackSettingsResponse,
+		type PlaybackVideoEncoder
 	} from '#lib/api/settings.js';
 
 	let loading = $state(true);
 	let saving = $state(false);
 	let settings = $state<PlaybackSettingsResponse | null>(null);
+	let videoEncoder = $state<PlaybackVideoEncoder | null>(null);
 
 	$effect(() => {
 		void load();
@@ -61,6 +64,21 @@
 		}
 	}
 
+	async function loadVideoEncoder() {
+		videoEncoder = null;
+		try {
+			videoEncoder = await getPlaybackVideoEncoder();
+		} catch {
+			// The settings work without it.
+		}
+	}
+
+	function encoderLabel(encoder: PlaybackVideoEncoder): string {
+		if (encoder === 'nvenc') return m.settings_playback_transcodeAccelerationNvenc();
+		if (encoder === 'vaapi') return m.settings_playback_transcodeAccelerationVaapi();
+		return m.settings_playback_transcodeAccelerationOff();
+	}
+
 	async function stopSession(id: string) {
 		stoppingIds = { ...stoppingIds, [id]: true };
 		try {
@@ -81,6 +99,7 @@
 		try {
 			settings = await getPlaybackSettings();
 			void loadSessions();
+			void loadVideoEncoder();
 			if (!sessionsTimer) {
 				sessionsTimer = setInterval(() => void loadSessions(), 5000);
 			}
@@ -103,6 +122,7 @@
 				maxEncodeAheadSec: settings.maxEncodeAheadSec,
 				transcodeAcceleration: settings.transcodeAcceleration,
 				transcodeGpuIndex: settings.transcodeGpuIndex,
+				transcodeVaapiDevice: settings.transcodeVaapiDevice,
 				adaptiveBitrate: settings.adaptiveBitrate,
 				trickplayEnabled: settings.trickplayEnabled,
 				trickplayIntervalSec: settings.trickplayIntervalSec,
@@ -111,6 +131,7 @@
 				tempDir: settings.tempDir
 			});
 			toasts.success(m.settings_playback_saved());
+			void loadVideoEncoder();
 		} catch (error) {
 			toasts.error(error instanceof Error ? error.message : m.settings_playback_saveFailed());
 		} finally {
@@ -265,11 +286,20 @@
 							class="select-bordered select w-full min-w-0 select-sm"
 						>
 							<option value="auto">{m.settings_playback_transcodeAccelerationAuto()}</option>
+							<option value="nvenc">{m.settings_playback_transcodeAccelerationNvenc()}</option>
+							<option value="vaapi">{m.settings_playback_transcodeAccelerationVaapi()}</option>
 							<option value="off">{m.settings_playback_transcodeAccelerationOff()}</option>
 						</select>
 						<div class="label whitespace-normal">
 							<span class="label-text-alt wrap-break-word text-base-content/50">
 								{m.settings_playback_transcodeAccelerationHint()}
+								{#if videoEncoder}
+									<span class="block font-medium text-base-content/70">
+										{m.settings_playback_transcodeAccelerationActive({
+											encoder: encoderLabel(videoEncoder)
+										})}
+									</span>
+								{/if}
 							</span>
 						</div>
 					</div>
@@ -288,12 +318,37 @@
 							max="7"
 							step="1"
 							bind:value={settings.transcodeGpuIndex}
-							disabled={!settings.enabled || settings.transcodeAcceleration === 'off'}
+							disabled={!settings.enabled ||
+								!['auto', 'nvenc'].includes(settings.transcodeAcceleration)}
 							class="input-bordered input w-full min-w-0 input-sm"
 						/>
 						<div class="label whitespace-normal">
 							<span class="label-text-alt wrap-break-word text-base-content/50">
 								{m.settings_playback_transcodeGpuIndexHint()}
+							</span>
+						</div>
+					</div>
+
+					<div class="form-control min-w-0">
+						<label
+							class="label flex-wrap items-start gap-2 whitespace-normal"
+							for="playbackVaapiDevice"
+						>
+							<span class="label-text">{m.settings_playback_transcodeVaapiDevice()}</span>
+						</label>
+						<input
+							id="playbackVaapiDevice"
+							type="text"
+							placeholder="/dev/dri/renderD128"
+							spellcheck="false"
+							bind:value={settings.transcodeVaapiDevice}
+							disabled={!settings.enabled ||
+								!['auto', 'vaapi'].includes(settings.transcodeAcceleration)}
+							class="input-bordered input w-full min-w-0 input-sm"
+						/>
+						<div class="label whitespace-normal">
+							<span class="label-text-alt wrap-break-word text-base-content/50">
+								{m.settings_playback_transcodeVaapiDeviceHint()}
 							</span>
 						</div>
 					</div>

@@ -27,7 +27,8 @@ import {
 } from '#lib/server/settings/playback.js';
 import { EmbeddedSubtitleStore } from './embedded-subtitle-store.js';
 import { getFfmpegCapabilities, getFfmpegPath } from './ffmpeg.js';
-import { resolveTranscodeAcceleration } from './hardware-accel.js';
+import { nextAcceleration, resolveTranscodeAcceleration } from './hardware-accel.js';
+import { isHdr10 } from './vaapi.js';
 import {
 	buildFfmpegArgs,
 	INIT_SEGMENT_NAME,
@@ -144,6 +145,8 @@ export interface CreateSessionInput {
 	/** Source video dimensions, used for the adaptive ladder decision and master playlist. */
 	videoWidth?: number;
 	videoHeight?: number;
+	/** Source HDR format, such as `HDR10`; absent = SDR. */
+	videoHdr?: string;
 }
 
 export type CreateSessionFailureCode =
@@ -404,12 +407,18 @@ export class PlaybackManager {
 		if (method === 'transcode') {
 			acceleration = await resolveTranscodeAcceleration(this.ffmpegPath(), {
 				mode: settings.transcodeAcceleration ?? 'auto',
-				gpuIndex: settings.transcodeGpuIndex ?? 0
+				gpuIndex: settings.transcodeGpuIndex ?? 0,
+				vaapiDevice: settings.transcodeVaapiDevice
 			});
+			if (acceleration?.encoder === 'vaapi') {
+				const tonemap =
+					acceleration.tonemap && input.decision.video.hdrToSdr && isHdr10(input.videoHdr);
+				acceleration = { ...acceleration, tonemap };
+			}
 			if (acceleration) {
 				logger.debug(
-					{ gpuIndex: acceleration.gpuIndex, fileId: input.fileId },
-					'Playback job uses NVENC hardware encode'
+					{ acceleration, fileId: input.fileId },
+					'Playback job uses a hardware encoder'
 				);
 			}
 		}
@@ -446,9 +455,14 @@ export class PlaybackManager {
 				const adaptiveSetting = settings.adaptiveBitrate ?? 'auto';
 				const highHeight = input.decision.video.scale?.height ?? input.videoHeight ?? 0;
 				const highWidth = input.decision.video.scale?.width ?? input.videoWidth ?? 0;
+				// Two sizes would convert the HDR twice, on the processor.
+				const slowHdr =
+					acceleration?.encoder === 'vaapi' &&
+					input.decision.video.hdrToSdr &&
+					!acceleration.tonemap;
 				const ladderAllowed =
 					adaptiveSetting === 'on' ||
-					(adaptiveSetting === 'auto' && acceleration?.encoder === 'nvenc');
+					(adaptiveSetting === 'auto' && acceleration !== null && !slowHdr);
 				ladder =
 					ladderAllowed &&
 					input.decision.subtitle.delivery !== 'burn-in' &&
@@ -547,27 +561,50 @@ export class PlaybackManager {
 						Math.floor(os.availableParallelism() / Math.max(1, settings.maxConcurrentJobs))
 					);
 
-		const args = buildFfmpegArgs({
-			sourcePath: input.sourcePath,
-			decision: input.decision,
-			streams: {
-				videoIndex: input.videoStreamIndex,
-				audioIndex: input.decision.audio.trackIndex,
-				burnInSubtitleIndex:
-					input.decision.subtitle.delivery === 'burn-in' ? input.decision.subtitle.trackIndex : null
-			},
-			startSec: input.seekPositionSec ?? input.startPositionSec,
-			workDir,
-			segmentDurationSec,
-			threads,
-			fps: exactFps ?? input.fps,
-			acceleration,
-			ladder
-		});
+		const startJob = (using: VideoAcceleration | null): void => {
+			const args = buildFfmpegArgs({
+				sourcePath: input.sourcePath,
+				decision: input.decision,
+				streams: {
+					videoIndex: input.videoStreamIndex,
+					audioIndex: input.decision.audio.trackIndex,
+					burnInSubtitleIndex:
+						input.decision.subtitle.delivery === 'burn-in'
+							? input.decision.subtitle.trackIndex
+							: null
+				},
+				startSec: input.seekPositionSec ?? input.startPositionSec,
+				workDir,
+				segmentDurationSec,
+				threads,
+				fps: exactFps ?? input.fps,
+				videoWidth: input.videoWidth,
+				videoHeight: input.videoHeight,
+				acceleration: using,
+				ladder
+			});
+			const child = spawn(this.ffmpegPath(), args, { stdio: ['ignore', 'ignore', 'pipe'] });
+			session.child = child;
+			session.status = 'running';
+			this.attachJobListeners(session, child, () => {
+				const next = nextAcceleration(using);
+				if (next === undefined) return false;
+				logger.warn(
+					{ sessionId: id, failed: using, next, stderr: session.stderr.slice(-5) },
+					'The graphics card could not convert this file; trying without it'
+				);
+				session.stderr = [];
+				try {
+					startJob(next);
+				} catch {
+					return false;
+				}
+				return true;
+			});
+		};
 
-		let child: ChildProcess;
 		try {
-			child = spawn(this.ffmpegPath(), args, { stdio: ['ignore', 'ignore', 'pipe'] });
+			startJob(acceleration);
 		} catch (error) {
 			this.sessions.delete(id);
 			await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
@@ -579,9 +616,6 @@ export class PlaybackManager {
 			};
 		}
 
-		session.child = child;
-		session.status = 'running';
-		this.attachJobListeners(session, child);
 		logger.debug(
 			{ sessionId: id, method, startSec: session.startPositionSec, fileId: input.fileId },
 			'Playback job started'
@@ -590,7 +624,12 @@ export class PlaybackManager {
 		return { ok: true, session: this.toInfo(session) };
 	}
 
-	private attachJobListeners(session: SessionRecord, child: ChildProcess): void {
+	/** `retry` starts another job for the session, or returns false when none is left to try. */
+	private attachJobListeners(
+		session: SessionRecord,
+		child: ChildProcess,
+		retry: () => boolean
+	): void {
 		let buffer = '';
 		if (child.stderr) {
 			child.stderr.setEncoding('utf8');
@@ -626,14 +665,21 @@ export class PlaybackManager {
 				logger.debug({ sessionId: session.id, method: session.method }, 'Playback job finished');
 				return;
 			}
-			session.status = 'failed';
-			const last = session.stderr[session.stderr.length - 1];
-			const signalNote = signal ? ` (${signal})` : '';
-			session.error = last || `ffmpeg exited with code ${code ?? 'null'}${signalNote}`;
-			logger.warn(
-				{ sessionId: session.id, code, signal, stderr: session.stderr.slice(-5) },
-				'Playback job failed'
-			);
+			void this.readPlaylistText(session).then((playlist) => {
+				if (session.status === 'stopped') return;
+				// Nothing has reached the client yet, so another way can take over. A job
+				// that was killed says nothing about the film.
+				const killed = signal === 'SIGTERM' || signal === 'SIGKILL' || signal === 'SIGINT';
+				if (!killed && playlist === null && retry()) return;
+				session.status = 'failed';
+				const last = session.stderr[session.stderr.length - 1];
+				const signalNote = signal ? ` (${signal})` : '';
+				session.error = last || `ffmpeg exited with code ${code ?? 'null'}${signalNote}`;
+				logger.warn(
+					{ sessionId: session.id, code, signal, stderr: session.stderr.slice(-5) },
+					'Playback job failed'
+				);
+			});
 		});
 	}
 

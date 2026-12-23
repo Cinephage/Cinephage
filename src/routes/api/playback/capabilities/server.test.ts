@@ -57,11 +57,12 @@ describe('GET /api/playback/capabilities', () => {
 		expect((await callGet(false)).status).toBe(401);
 	});
 
-	it('reports software transcoding when the NVENC probe fails', async () => {
+	it('reports software transcoding when no graphics card works', async () => {
 		const res = await callGet('user');
 		expect(res.status).toBe(200);
 		const body = await res.json();
 		expect(body.features.hardwareAcceleration).toBe(false);
+		expect(body.features.videoEncoder).toBe('software');
 		expect(mockAcceleration).toHaveBeenCalled();
 	});
 
@@ -71,6 +72,7 @@ describe('GET /api/playback/capabilities', () => {
 		expect(res.status).toBe(200);
 		const body = await res.json();
 		expect(body.features.hardwareAcceleration).toBe(true);
+		expect(body.features.videoEncoder).toBe('nvenc');
 	});
 
 	it('reports all modes, ffmpeg availability and the built-in profiles', async () => {

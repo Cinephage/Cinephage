@@ -70,6 +70,7 @@ describe('/api/settings/playback', () => {
 			maxEncodeAheadSec: 60,
 			transcodeAcceleration: 'auto',
 			transcodeGpuIndex: 0,
+			transcodeVaapiDevice: '',
 			adaptiveBitrate: 'auto',
 			trickplayEnabled: true,
 			trickplayIntervalSec: 10,
@@ -90,8 +91,9 @@ describe('/api/settings/playback', () => {
 			threadsPerJob: 3,
 			idleTimeoutSec: 120,
 			maxEncodeAheadSec: 90,
-			transcodeAcceleration: 'off',
+			transcodeAcceleration: 'vaapi',
 			transcodeGpuIndex: 1,
+			transcodeVaapiDevice: '/dev/dri/renderD129',
 			adaptiveBitrate: 'on',
 			trickplayEnabled: false,
 			trickplayIntervalSec: 15,
@@ -111,6 +113,12 @@ describe('/api/settings/playback', () => {
 		invalidatePlaybackSettingsCache();
 		const reread = await (await callGet()).json();
 		expect(reread).toMatchObject(update);
+	});
+
+	it('refuses anything but a render node for VA-API', async () => {
+		for (const transcodeVaapiDevice of ['/dev/dri/card0', '/etc/passwd', 'renderD128,x']) {
+			await expect(callPut({ transcodeVaapiDevice })).rejects.toThrow('Validation failed');
+		}
 	});
 
 	it('refuses trickplay values outside the schema bounds', async () => {

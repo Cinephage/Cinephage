@@ -30,6 +30,7 @@ function settings(overrides: Partial<PlaybackSettings> = {}): PlaybackSettings {
 		maxEncodeAheadSec: 60,
 		transcodeAcceleration: 'off',
 		transcodeGpuIndex: 0,
+		transcodeVaapiDevice: '',
 		adaptiveBitrate: 'off',
 		trickplayEnabled: true,
 		trickplayIntervalSec: 10,
