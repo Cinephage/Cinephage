@@ -28,6 +28,7 @@ import type {
 	UnmatchedFile,
 	UnmatchedFolder
 } from '#lib/types/unmatched.js';
+import type { MusicMatchId } from '#lib/components/library/import/types.js';
 
 // ---------------------------------------------------------------------------
 // Shared response payload types (client mirrors of the JSON the server emits)
@@ -626,6 +627,17 @@ export async function executeImport(payload: ManualImportRequest) {
 	return apiPost<ImportExecuteResponse>('/api/library/import/execute', payload);
 }
 
+/** The manual importer's music search leg: library + MusicBrainz, mbid-shaped
+ *  results (not the Discover/Deezer catalog browser). Results are already
+ *  `MatchResult`-shaped; the caller imports that type itself. */
+export interface ImportSearchMusicResponse {
+	results: unknown[];
+}
+
+export async function searchMusicMatches(query: string) {
+	return apiGet<ImportSearchMusicResponse>('/api/library/import/search-music', { query });
+}
+
 export interface BulkImportJob {
 	request: ManualImportRequest;
 	groupName?: string;
@@ -722,8 +734,15 @@ export async function matchUnmatched(id: string, payload: UnmatchedSingleMatch) 
 	});
 }
 
-export async function forceMatchUnmatched(id: string, tmdbId: number, mediaType: 'movie' | 'tv') {
-	return apiPatch<UnmatchedMatchResponse>(`/api/library/unmatched/${id}`, { tmdbId, mediaType });
+export async function forceMatchUnmatched(
+	id: string,
+	matchId: number | MusicMatchId,
+	mediaType: 'movie' | 'tv' | 'music'
+) {
+	return apiPatch<UnmatchedMatchResponse>(`/api/library/unmatched/${id}`, {
+		...(mediaType === 'music' ? { musicId: matchId } : { tmdbId: matchId }),
+		mediaType
+	});
 }
 
 export async function reprocessUnmatched() {

@@ -27,6 +27,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 vi.mock('./musicbrainz.js', () => ({
 	musicBrainz: {
 		searchReleaseGroups: vi.fn(async () => []),
+		searchArtists: vi.fn(async () => []),
 		getReleaseGroupReleases: vi.fn(async () => []),
 		getRelease: vi.fn(async () => {
 			throw new Error('offline');
@@ -34,6 +35,19 @@ vi.mock('./musicbrainz.js', () => ({
 	},
 	pickPrimaryRelease: vi.fn(() => null)
 }));
+
+// The unmatched-folder suggestion builder's catalog fallback is Deezer-backed
+// (`searchCatalogAlbum` in `library-match.js`), not MusicBrainz - stub it the
+// same no-network way.
+vi.mock('#lib/server/catalog/deezerSearch.js', async () => {
+	const actual = await vi.importActual<typeof import('#lib/server/catalog/deezerSearch.js')>(
+		'#lib/server/catalog/deezerSearch.js'
+	);
+	return {
+		...actual,
+		searchMusic: vi.fn(async () => [])
+	};
+});
 
 const { scanMusicRootFolder, isDuplicateAdoption } = await import('./MusicDiskScan.js');
 

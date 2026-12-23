@@ -14,6 +14,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
 import { mediaMatcherService } from './media-matcher.js';
+import { acceptMusicMatch } from '#lib/server/music/unmatched-music-linker.js';
 import { parseRelease } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { getMediaParseStem } from './media-utils.js';
 import { resolveTvEpisodeIdentifier } from './tv-episode-resolver.js';
@@ -28,6 +29,7 @@ import type {
 	ProcessResult,
 	UnmatchedReason
 } from '#lib/types/unmatched.js';
+import type { MusicMatchId } from '#lib/components/library/import/types.js';
 
 interface ListOptions {
 	filters?: UnmatchedFilters;
@@ -102,6 +104,7 @@ export class UnmatchedFileService {
 				parsedYear: unmatchedFiles.parsedYear,
 				parsedSeason: unmatchedFiles.parsedSeason,
 				parsedEpisode: unmatchedFiles.parsedEpisode,
+				parsedArtist: unmatchedFiles.parsedArtist,
 				suggestedMatches: unmatchedFiles.suggestedMatches,
 				reason: unmatchedFiles.reason,
 				discoveredAt: unmatchedFiles.discoveredAt
@@ -187,6 +190,7 @@ export class UnmatchedFileService {
 				parsedYear: unmatchedFiles.parsedYear,
 				parsedSeason: unmatchedFiles.parsedSeason,
 				parsedEpisode: unmatchedFiles.parsedEpisode,
+				parsedArtist: unmatchedFiles.parsedArtist,
 				suggestedMatches: unmatchedFiles.suggestedMatches,
 				reason: unmatchedFiles.reason,
 				discoveredAt: unmatchedFiles.discoveredAt,
@@ -318,7 +322,7 @@ export class UnmatchedFileService {
 	 * Match files to TMDB entry
 	 */
 	async matchFiles(request: MatchRequest): Promise<BatchMatchResult> {
-		const { fileIds, tmdbId, mediaType, season, episode, episodeMapping } = request;
+		const { fileIds, tmdbId, musicId, mediaType, season, episode, episodeMapping } = request;
 		const errors: string[] = [];
 		let matched = 0;
 		let failed = 0;
@@ -333,7 +337,29 @@ export class UnmatchedFileService {
 					continue;
 				}
 
+				if (mediaType === 'music') {
+					if (!musicId) {
+						errors.push(`No musicId provided for ${fileId}`);
+						failed++;
+						continue;
+					}
+					const result = await this.matchMusicFile(file, musicId);
+					if (result.success) {
+						matched++;
+						mediaId = result.mediaId;
+					} else {
+						errors.push(result.error || `Failed to match ${fileId}`);
+						failed++;
+					}
+					continue;
+				}
+
 				if (mediaType === 'movie') {
+					if (tmdbId === undefined) {
+						errors.push(`No tmdbId provided for ${fileId}`);
+						failed++;
+						continue;
+					}
 					const result = await this.matchMovieFile(file, tmdbId);
 					if (result.success) {
 						matched++;
@@ -343,6 +369,11 @@ export class UnmatchedFileService {
 						failed++;
 					}
 				} else {
+					if (tmdbId === undefined) {
+						errors.push(`No tmdbId provided for ${fileId}`);
+						failed++;
+						continue;
+					}
 					// TV show - determine season/episode
 					let fileSeason = season;
 					let fileEpisode: number | undefined;
@@ -439,6 +470,38 @@ export class UnmatchedFileService {
 			return {
 				success: false,
 				error: err instanceof Error ? err.message : 'Failed to match movie'
+			};
+		}
+	}
+
+	/**
+	 * Match a single unmatched music folder to an artist/album
+	 */
+	private async matchMusicFile(
+		file: UnmatchedFile,
+		musicId: MusicMatchId
+	): Promise<{ success: boolean; mediaId?: string; error?: string }> {
+		const correlationId = file.correlationId ?? randomUUID();
+		const matchLogger = createChildLogger({ logDomain: 'scans' as const, correlationId });
+		try {
+			matchLogger.info(
+				{ fileId: file.id, filePath: file.path, musicId },
+				'[UnmatchedFileService] Manual music match started'
+			);
+			const result = await acceptMusicMatch(file.id, musicId, { rootFolderId: file.rootFolderId });
+			matchLogger.info(
+				{ fileId: file.id, libraryId: result.libraryId },
+				'[UnmatchedFileService] Manual music match successful'
+			);
+			return { success: true, mediaId: result.libraryId };
+		} catch (err) {
+			matchLogger.error(
+				{ fileId: file.id, filePath: file.path, musicId, err },
+				'[UnmatchedFileService] Music match failed'
+			);
+			return {
+				success: false,
+				error: err instanceof Error ? err.message : 'Failed to match music folder'
 			};
 		}
 	}
@@ -688,6 +751,7 @@ export class UnmatchedFileService {
 		parsedYear: number | null;
 		parsedSeason: number | null;
 		parsedEpisode: number | null;
+		parsedArtist?: string | null;
 		suggestedMatches: unknown;
 		reason: string | null;
 		discoveredAt: string | null;
@@ -698,12 +762,13 @@ export class UnmatchedFileService {
 			path: record.path,
 			rootFolderId: record.rootFolderId,
 			rootFolderPath: record.rootFolderPath,
-			mediaType: record.mediaType as 'movie' | 'tv',
+			mediaType: record.mediaType as 'movie' | 'tv' | 'music',
 			size: record.size,
 			parsedTitle: record.parsedTitle,
 			parsedYear: record.parsedYear,
 			parsedSeason: record.parsedSeason,
 			parsedEpisode: record.parsedEpisode,
+			parsedArtist: record.parsedArtist ?? null,
 			suggestedMatches: record.suggestedMatches as UnmatchedFile['suggestedMatches'],
 			reason: record.reason as UnmatchedReason,
 			discoveredAt: record.discoveredAt || new Date().toISOString(),

@@ -161,6 +161,15 @@
 						>
 							{m.common_tvShows()}
 						</button>
+						<button
+							type="button"
+							class="btn join-item whitespace-nowrap btn-sm {mediaFilter === 'music'
+								? 'btn-primary'
+								: 'btn-ghost'}"
+							onclick={() => (mediaFilter = 'music')}
+						>
+							{m.nav_music()}
+						</button>
 					</div>
 				</div>
 			{/if}

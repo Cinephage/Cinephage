@@ -134,6 +134,75 @@ describe('MusicImportService.importFolder', () => {
 		expect(files.every((file) => file.trackId !== null)).toBe(true);
 	});
 
+	it('forces a file onto the overridden track id instead of its auto-match', async () => {
+		const nested = path.join(release, 'Import Me');
+		await fs.mkdir(nested);
+		await fs.writeFile(path.join(nested, '01 - One.wav'), wavBytes());
+
+		const result = await musicImportService.importFolder('al-imp', release, {
+			onlyFilePath: path.join(nested, '01 - One.wav'),
+			trackIdOverride: 'ti-2'
+		});
+
+		expect(result.importedFiles).toHaveLength(1);
+		const file = testDb.db
+			.select()
+			.from(schema.trackFiles)
+			.where(eq(schema.trackFiles.albumId, 'al-imp'))
+			.get();
+		expect(file?.trackId).toBe('ti-2');
+
+		const track2 = testDb.db
+			.select({ hasFile: schema.tracks.hasFile })
+			.from(schema.tracks)
+			.where(eq(schema.tracks.id, 'ti-2'))
+			.get();
+		expect(track2?.hasFile).toBe(true);
+	});
+
+	it('unlinks a file from any track when trackIdOverride is explicitly null', async () => {
+		const nested = path.join(release, 'Import Me');
+		await fs.mkdir(nested);
+		await fs.writeFile(path.join(nested, '01 - One.wav'), wavBytes());
+
+		await musicImportService.importFolder('al-imp', release, {
+			onlyFilePath: path.join(nested, '01 - One.wav'),
+			trackIdOverride: null
+		});
+
+		const file = testDb.db
+			.select()
+			.from(schema.trackFiles)
+			.where(eq(schema.trackFiles.albumId, 'al-imp'))
+			.get();
+		expect(file?.trackId).toBeNull();
+	});
+
+	it('imports only the named file when onlyFilePath is given, leaving the rest of the folder untouched', async () => {
+		const nested = path.join(release, 'Import Me');
+		await fs.mkdir(nested);
+		await fs.writeFile(path.join(nested, '01 - One.wav'), wavBytes());
+		await fs.writeFile(path.join(nested, '02 - Two.wav'), wavBytes());
+
+		const result = await musicImportService.importFolder('al-imp', release, {
+			onlyFilePath: path.join(nested, '02 - Two.wav')
+		});
+
+		const albumFolder = path.join(root, 'Test Artist', 'Import Me (2020)');
+		expect(result.filesImported).toBe(1);
+		expect(result.tracksMatched).toBe(1);
+		expect(result.importedFiles).toHaveLength(1);
+		expect(result.importedFiles[0].relativePath).toBe('02 - Two.wav');
+		expect(await fs.readdir(albumFolder)).toEqual(['02 - Two.wav']);
+
+		const files = testDb.db
+			.select()
+			.from(schema.trackFiles)
+			.where(eq(schema.trackFiles.albumId, 'al-imp'))
+			.all();
+		expect(files.map((file) => file.relativePath)).toEqual(['02 - Two.wav']);
+	});
+
 	it('keeps a disc folder while dropping the release folder above it', async () => {
 		const disc = path.join(release, 'Import Me', 'Disc 2');
 		await fs.mkdir(disc, { recursive: true });

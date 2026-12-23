@@ -22,8 +22,10 @@ import {
 	AUDIO_EXTENSIONS,
 	albumFolderFor,
 	collectAudioFiles,
+	groupAudioFiles,
 	type TaggedAudioFile
 } from './audio-folder.js';
+import { normalizeForMatch } from './track-matching.js';
 import { musicStrmService } from './MusicStrmService.js';
 import { sanitizeMusicSegment } from './paths.js';
 import { publishImport } from '#lib/server/notifications/core/app-events.js';
@@ -37,6 +39,16 @@ import { musicFileTier } from './album-quality.js';
 
 const logger = createChildLogger({ module: 'MusicImportService', logDomain: 'imports' });
 
+export interface MusicImportedFile {
+	relativePath: string;
+	trackId: string | null;
+	sizeBytes: number;
+	format: string | null;
+	bitrateKbps: number | null;
+	bitDepth: number | null;
+	sampleRateHz: number | null;
+}
+
 export interface MusicImportResult {
 	albumId: string;
 	status: 'imported' | 'failed';
@@ -44,12 +56,21 @@ export interface MusicImportResult {
 	filesImported: number;
 	tracksMatched: number;
 	unmatchedFiles: string[];
+	/** Per-file detail for exactly what this call imported - history/Activity sizing and quality come from here, not a filename guess. */
+	importedFiles: MusicImportedFile[];
 	reason?: string;
 }
 
 interface PlannedFile {
 	file: TaggedAudioFile;
 	relativePath: string;
+}
+
+export interface MusicArtistImportResult {
+	artistId: string;
+	importedAlbums: MusicImportResult[];
+	/** Subfolders whose album isn't already in the library, or that failed to import. */
+	skippedFolders: string[];
 }
 
 /**
@@ -84,6 +105,7 @@ export class MusicImportService {
 				filesImported: 0,
 				tracksMatched: 0,
 				unmatchedFiles: [],
+				importedFiles: [],
 				reason: 'already imported'
 			};
 		}
@@ -207,7 +229,18 @@ export class MusicImportService {
 	async importFolder(
 		albumId: string,
 		sourceFolder: string,
-		options: { queueId?: string; dryRun?: boolean; force?: boolean } = {}
+		options: {
+			queueId?: string;
+			dryRun?: boolean;
+			force?: boolean;
+			onlyFilePath?: string;
+			/** Forces the one file onlyFilePath scopes to onto this track id instead
+			 *  of whatever matchFilesToTracks auto-matched; null links it to no
+			 *  track (still imported, just not tracklist-linked). Undefined leaves
+			 *  the auto-match alone. Only meaningful alongside onlyFilePath - the
+			 *  review UI that sets this always operates on exactly one file. */
+			trackIdOverride?: string | null;
+		} = {}
 	): Promise<MusicImportResult> {
 		// The monitor can ask twice in one cycle, and a person can click import on
 		// something already imported. Both are checked here as well as at the queue
@@ -231,6 +264,7 @@ export class MusicImportService {
 				filesImported: 0,
 				tracksMatched: 0,
 				unmatchedFiles: [],
+				importedFiles: [],
 				reason: 'already imported'
 			};
 		}
@@ -279,12 +313,31 @@ export class MusicImportService {
 		// artist of its own - and stops the files matching their tracklist, because
 		// the matcher works on the path it is given.
 		const albumSourceFolder = albumFolderFor(files);
-		const anchored = files.map((file) => ({
+		let anchored = files.map((file) => ({
 			...file,
 			relativePath: path.relative(albumSourceFolder, file.absolutePath)
 		}));
 
+		// A single picked track (the wizard's "import this one file" path, same
+		// as a single TV episode file) scopes the whole import down to it - the
+		// folder is still walked above because that's what finds the tracklist
+		// to match against, but only this one file ever gets copied/indexed.
+		if (options.onlyFilePath) {
+			const onlyPath = path.resolve(options.onlyFilePath);
+			anchored = anchored.filter((file) => file.absolutePath === onlyPath);
+			if (anchored.length === 0) {
+				throw new ValidationError(`Selected file not found under ${sourceFolder}`);
+			}
+		}
+
 		const { matches, unmatched, trackIdByPath } = this.matchFiles(albumId, anchored);
+
+		// The review UI's "fix a mismatch" control: always targets the one file
+		// onlyFilePath already scoped this call to, so there's exactly one key
+		// to replace in the auto-match map.
+		if (options.trackIdOverride !== undefined && anchored.length === 1) {
+			trackIdByPath.set(anchored[0].relativePath, options.trackIdOverride);
+		}
 
 		const planned = anchored
 			.map((file) => ({ file, relativePath: this.sanitizeRelativePath(file.relativePath) }))
@@ -310,7 +363,8 @@ export class MusicImportService {
 				albumPath: destinationFolder,
 				filesImported: planned.length,
 				tracksMatched: matches.length,
-				unmatchedFiles: unmatched.map((file) => file.fileName)
+				unmatchedFiles: unmatched.map((file) => file.fileName),
+				importedFiles: this.toImportedFiles(planned, trackIdByPath)
 			};
 		}
 
@@ -368,7 +422,8 @@ export class MusicImportService {
 			albumPath: destinationFolder,
 			filesImported: imported,
 			tracksMatched: matches.length,
-			unmatchedFiles: unmatched.map((file) => file.fileName)
+			unmatchedFiles: unmatched.map((file) => file.fileName),
+			importedFiles: this.toImportedFiles(planned, trackIdByPath)
 		};
 	}
 
@@ -387,7 +442,7 @@ export class MusicImportService {
 		albumId: string,
 		folder: string,
 		planned: PlannedFile[],
-		trackIdByPath: Map<string, string>,
+		trackIdByPath: Map<string, string | null>,
 		mediaItemId: string | null
 	): Promise<number> {
 		const profile = musicProfileService.resolveForAlbum(albumId);
@@ -494,8 +549,102 @@ export class MusicImportService {
 			albumPath: source,
 			filesImported: files.length,
 			tracksMatched: matches.length,
-			unmatchedFiles: unmatched.map((file) => file.fileName)
+			unmatchedFiles: unmatched.map((file) => file.fileName),
+			importedFiles: this.toImportedFiles(
+				files.map((file) => ({ file, relativePath: file.relativePath })),
+				trackIdByPath
+			)
 		};
+	}
+
+	/**
+	 * Import every album under an artist's folder in one pass - the manual
+	 * importer's artist-level entry point.
+	 *
+	 * Deliberately a loop over `importFolder`, not a second copy of its logic:
+	 * grouping decides which subfolder is which album, `importFolder` still
+	 * does the actual copy/match/index for each one. A subfolder whose album
+	 * isn't already in the library is reported, not created - adding an album
+	 * is its own flow (MusicBrainz search, monitoring choices), not something
+	 * a folder-picker should do on the importer's behalf.
+	 */
+	async importFolderForArtist(
+		artistId: string,
+		sourceFolder: string
+	): Promise<MusicArtistImportResult> {
+		const artist = db
+			.select({ id: artists.id })
+			.from(artists)
+			.where(eq(artists.id, artistId))
+			.get();
+		if (!artist) throw new NotFoundError('Artist', artistId);
+
+		const source = path.resolve(sourceFolder);
+		const stats = await fs.stat(source).catch(() => null);
+		if (!stats?.isDirectory()) throw new ValidationError(`Not a folder: ${sourceFolder}`);
+
+		const files = await collectAudioFiles(source);
+		if (files.length === 0) throw new ValidationError(`No audio files found under ${sourceFolder}`);
+
+		const artistAlbums = db
+			.select({ id: albums.id, title: albums.title })
+			.from(albums)
+			.where(eq(albums.artistId, artistId))
+			.all();
+
+		const imported: MusicImportResult[] = [];
+		const skippedFolders: string[] = [];
+
+		for (const folder of groupAudioFiles(files)) {
+			const albumName = folder.album ?? path.basename(folder.folder);
+			const albumKey = normalizeForMatch(albumName);
+			const matchedAlbum = artistAlbums.find(
+				(album) => normalizeForMatch(album.title) === albumKey
+			);
+
+			if (!matchedAlbum) {
+				skippedFolders.push(folder.folder);
+				continue;
+			}
+
+			try {
+				imported.push(await this.importFolder(matchedAlbum.id, folder.folder));
+			} catch (error) {
+				logger.warn(
+					{
+						artistId,
+						albumId: matchedAlbum.id,
+						folder: folder.folder,
+						error: error instanceof Error ? error.message : String(error)
+					},
+					'[MusicImport] Skipping album folder that failed to import'
+				);
+				skippedFolders.push(folder.folder);
+			}
+		}
+
+		logger.info(
+			{ artistId, imported: imported.length, skipped: skippedFolders.length, folder: source },
+			'[MusicImport] artist folder imported'
+		);
+
+		return { artistId, importedAlbums: imported, skippedFolders };
+	}
+
+	/** The same per-file detail `indexFiles` writes to `trackFiles`, shaped for callers (history/Activity) that need it without a round trip to the DB. */
+	private toImportedFiles(
+		files: Array<{ file: TaggedAudioFile; relativePath: string }>,
+		trackIdByPath: Map<string, string | null>
+	): MusicImportedFile[] {
+		return files.map(({ file, relativePath }) => ({
+			relativePath,
+			trackId: trackIdByPath.get(file.relativePath) ?? null,
+			sizeBytes: file.sizeBytes,
+			format: file.format,
+			bitrateKbps: file.bitrateKbps,
+			bitDepth: file.bitDepth,
+			sampleRateHz: file.sampleRateHz
+		}));
 	}
 
 	/** Match a folder's files to the album's tracklist, once for both entry paths. */
@@ -522,7 +671,9 @@ export class MusicImportService {
 			})),
 			albumTracks
 		);
-		const trackIdByPath = new Map(matches.map((match) => [match.file.fileName, match.trackId]));
+		const trackIdByPath = new Map<string, string | null>(
+			matches.map((match) => [match.file.fileName, match.trackId])
+		);
 		return { matches, unmatched, trackIdByPath };
 	}
 
@@ -534,7 +685,7 @@ export class MusicImportService {
 		albumId: string,
 		folder: string,
 		files: PlannedFile[],
-		trackIdByPath: Map<string, string>,
+		trackIdByPath: Map<string, string | null>,
 		mediaItemId: string | null
 	): Promise<void> {
 		for (const { file, relativePath } of files) {
@@ -559,7 +710,9 @@ export class MusicImportService {
 		// Only tracks a file actually matched are owned. Marking the whole
 		// album made an 8-of-12 folder look complete, kept stale rows alive in
 		// reconcileTracklist and stopped the missing search from retrying.
-		const matchedIds = [...new Set(trackIdByPath.values())];
+		const matchedIds = [...new Set(trackIdByPath.values())].filter(
+			(id): id is string => id !== null
+		);
 		if (matchedIds.length > 0) {
 			db.update(tracks).set({ hasFile: true }).where(inArray(tracks.id, matchedIds)).run();
 		}

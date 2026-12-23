@@ -5068,7 +5068,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			if (!top) continue;
 
 			suggestions.set(hashLower, {
-				mediaType: top.mediaType,
+				// findSuggestedMatches is typed for the wider MediaType (music included
+				// elsewhere); this call site only ever passes 'movie' | 'tv' in.
+				mediaType: top.mediaType as 'movie' | 'tv',
 				tmdbId: top.tmdbId,
 				title: top.title,
 				year: top.year,

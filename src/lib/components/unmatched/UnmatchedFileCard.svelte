@@ -3,6 +3,7 @@
 	import {
 		Clapperboard,
 		Tv,
+		Music,
 		HardDrive,
 		Calendar,
 		AlertCircle,
@@ -10,6 +11,7 @@
 		Trash2
 	} from '@lucide/svelte';
 	import type { UnmatchedFile } from '#lib/types/unmatched.js';
+	import type { MusicMatchId } from '#lib/components/library/import/types.js';
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
 
 	interface Props {
@@ -18,7 +20,7 @@
 		showCheckboxes?: boolean;
 		onSelect?: () => void;
 		onMatch?: () => void;
-		onForceMatch?: (tmdbId: number, mediaType: 'movie' | 'tv') => void;
+		onForceMatch?: (matchId: number | MusicMatchId, mediaType: 'movie' | 'tv' | 'music') => void;
 		onDelete?: () => void;
 		forceMatchLoading?: boolean;
 	}
@@ -80,6 +82,14 @@
 	// Score display: 0.91 → 91
 	const topScore = $derived(topCandidate ? Math.round(topCandidate.confidence * 100) : 0);
 
+	function candidateKey(candidate: NonNullable<typeof topCandidate>, index: number): string {
+		return 'tmdbId' in candidate ? `tmdb:${candidate.tmdbId}` : `music:${index}`;
+	}
+
+	function candidateMatchId(candidate: NonNullable<typeof topCandidate>): number | MusicMatchId {
+		return 'tmdbId' in candidate ? candidate.tmdbId : candidate.musicId;
+	}
+
 	// Button variant: warning (amber) when ambiguous/low-confidence, primary otherwise
 	// Use 0.75 as the visual threshold - below that, amber; at/above, primary
 	const useCaution = $derived(
@@ -132,6 +142,8 @@
 		<div class="mt-0.5 shrink-0 rounded-lg bg-base-300 p-2">
 			{#if file.mediaType === 'movie'}
 				<Clapperboard class="h-5 w-5 text-primary" />
+			{:else if file.mediaType === 'music'}
+				<Music class="h-5 w-5 text-accent" />
 			{:else}
 				<Tv class="h-5 w-5 text-secondary" />
 			{/if}
@@ -147,6 +159,9 @@
 					.includes(file.parsedTitle.toLowerCase())}
 				<p class="mt-0.5 text-xs text-base-content/40">
 					{m.unmatched_file_parsedAs({ title: file.parsedTitle ?? '' })}
+					{#if file.mediaType === 'music' && file.parsedArtist}
+						&middot; {file.parsedArtist}
+					{/if}
 				</p>
 			{/if}
 
@@ -167,7 +182,11 @@
 					</span>
 				{/if}
 				<span class="badge badge-outline badge-sm">
-					{file.mediaType === 'movie' ? m.unmatched_file_movie() : m.unmatched_file_tv()}
+					{file.mediaType === 'movie'
+						? m.unmatched_file_movie()
+						: file.mediaType === 'music'
+							? m.nav_music()
+							: m.unmatched_file_tv()}
 				</span>
 			</div>
 
@@ -184,9 +203,12 @@
 				<div
 					class="mt-2 w-full space-y-1.5 rounded-md border border-base-content/10 bg-base-content/5 px-2.5 py-2"
 				>
-					{#each visibleCandidates as candidate, i (candidate.tmdbId)}
+					{#each visibleCandidates as candidate, i (candidateKey(candidate, i))}
 						{@const isTop = i === 0}
 						{@const showIndex = allCandidates.length > 1}
+						{@const candidateYear = 'year' in candidate ? candidate.year : undefined}
+						{@const candidateSubtitle =
+							'tmdbId' in candidate ? `tmdb:${candidate.tmdbId}` : candidate.artistName}
 						<!-- Mobile: wrap layout -->
 						<div class="text-xs sm:hidden">
 							<div class="flex items-start gap-x-2">
@@ -206,10 +228,10 @@
 									<span class={isTop ? 'font-medium text-base-content/80' : 'text-base-content/50'}>
 										{candidate.title}
 									</span>
-									{#if candidate.year}<span class="text-base-content/50">
-											({candidate.year})
+									{#if candidateYear}<span class="text-base-content/50">
+											({candidateYear})
 										</span>{/if}
-									<span class="ml-1 text-base-content/40">· tmdb:{candidate.tmdbId}</span>
+									<span class="ml-1 text-base-content/40">· {candidateSubtitle}</span>
 								</span>
 								<span
 									class="shrink-0 tabular-nums {isTop
@@ -249,10 +271,10 @@
 									? 'font-medium text-base-content/80'
 									: 'text-base-content/50'}"
 							>
-								{candidate.title}{#if candidate.year}<span class="font-normal text-base-content/50">
-										({candidate.year})
+								{candidate.title}{#if candidateYear}<span class="font-normal text-base-content/50">
+										({candidateYear})
 									</span>{/if}
-								<span class="ml-1 text-base-content/40">· tmdb:{candidate.tmdbId}</span>
+								<span class="ml-1 text-base-content/40">· {candidateSubtitle}</span>
 							</span>
 							<progress
 								class="progress h-1 w-full {scoreBarClass(i)}"
@@ -296,7 +318,11 @@
 						class="btn btn-sm {useCaution ? 'btn-warning' : 'btn-primary'}"
 						disabled={forceMatchLoading}
 						onclick={() =>
-							topCandidate && onForceMatch?.(topCandidate.tmdbId, file.mediaType as 'movie' | 'tv')}
+							topCandidate &&
+							onForceMatch?.(
+								candidateMatchId(topCandidate),
+								file.mediaType as 'movie' | 'tv' | 'music'
+							)}
 					>
 						{#if forceMatchLoading}
 							<span class="loading loading-xs loading-spinner"></span>
@@ -352,7 +378,11 @@
 					class="btn w-full btn-sm {useCaution ? 'btn-warning' : 'btn-primary'}"
 					disabled={forceMatchLoading}
 					onclick={() =>
-						topCandidate && onForceMatch?.(topCandidate.tmdbId, file.mediaType as 'movie' | 'tv')}
+						topCandidate &&
+						onForceMatch?.(
+							candidateMatchId(topCandidate),
+							file.mediaType as 'movie' | 'tv' | 'music'
+						)}
 				>
 					{#if forceMatchLoading}
 						<span class="loading loading-xs loading-spinner"></span>

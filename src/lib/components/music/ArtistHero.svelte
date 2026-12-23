@@ -4,6 +4,7 @@
 	import {
 		Check,
 		Compass,
+		Download,
 		EighthNotes,
 		ExternalLink,
 		Eye,
@@ -77,6 +78,7 @@
 		onEdit?: (() => void) | null;
 		onRemove?: (() => void) | null;
 		onRefresh?: (() => void) | null;
+		onImport?: (() => void) | null;
 		refreshing?: boolean;
 		onChangeMatch?: (() => void) | null;
 		/** Page-level controls that ride in the same bars (Discover's add button). */
@@ -115,6 +117,7 @@
 		onEdit = null,
 		onRemove = null,
 		onRefresh = null,
+		onImport = null,
 		refreshing = false,
 		onChangeMatch = null,
 		extraActions = [],
@@ -243,7 +246,16 @@
 	]);
 
 	const menu = $derived<DetailAction[]>([
-		...(onEdit ? [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }] : []),
+		...(onImport
+			? [
+					{
+						key: 'import',
+						icon: Download,
+						label: m.music_importFromDisk(),
+						onSelect: onImport
+					}
+				]
+			: []),
 		...(onRefresh
 			? [
 					{
@@ -265,6 +277,7 @@
 					}
 				]
 			: []),
+		...(onEdit ? [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }] : []),
 		...(onRemove
 			? [
 					{

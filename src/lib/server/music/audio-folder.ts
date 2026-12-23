@@ -202,6 +202,16 @@ function commonFolder(files: TaggedAudioFile[]): string {
  */
 export function albumFolderFor(files: TaggedAudioFile[]): string {
 	const folder = commonFolder(files);
+	return stepOutOfDiscFolder(folder);
+}
+
+/**
+ * A disc folder names one disc of a multi-disc album, not the album - a scan
+ * rooted there would only ever see that disc's own tracks, never a sibling
+ * disc folder next to it. Used before a scan even starts, so the walk begins
+ * at the album, not get stuck one disc short of it.
+ */
+export function stepOutOfDiscFolder(folder: string): string {
 	return DISC_FOLDER.test(path.basename(folder)) ? path.dirname(folder) : folder;
 }
 

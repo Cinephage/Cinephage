@@ -17,6 +17,7 @@
 	import BatchMatchModal from '#lib/components/library/BatchMatchModal.svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import type { UnmatchedFile, UnmatchedFolder } from '#lib/types/unmatched.js';
+	import type { MusicMatchId } from '#lib/components/library/import/types.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getFileName } from '#lib/utils/format.js';
 	import { forceMatchUnmatched, forceMatchAllUnmatched } from '#lib/api/library.js';
@@ -164,14 +165,14 @@
 	// Handle force match on a folder (all files matched to same TMDB entry using parsed S/E)
 	async function handleFolderForceMatch(
 		folder: UnmatchedFolder,
-		tmdbId: number,
-		mediaType: 'movie' | 'tv'
+		matchId: number | MusicMatchId,
+		mediaType: 'movie' | 'tv' | 'music'
 	) {
 		forceMatchFolderLoadingPaths.add(folder.folderPath);
 		try {
 			// Force-match each file in the folder individually
 			const results = await Promise.allSettled(
-				folder.files.map((f) => forceMatchUnmatched(f.id, tmdbId, mediaType))
+				folder.files.map((f) => forceMatchUnmatched(f.id, matchId, mediaType))
 			);
 			const succeeded = results.filter(
 				(r) => r.status === 'fulfilled' && (r.value as { success: boolean }).success
@@ -195,10 +196,14 @@
 	}
 
 	// Handle force match on a single file
-	async function handleForceMatch(file: UnmatchedFile, tmdbId: number, mediaType: 'movie' | 'tv') {
+	async function handleForceMatch(
+		file: UnmatchedFile,
+		matchId: number | MusicMatchId,
+		mediaType: 'movie' | 'tv' | 'music'
+	) {
 		forceMatchLoadingIds.add(file.id);
 		try {
-			const res = await forceMatchUnmatched(file.id, tmdbId, mediaType);
+			const res = await forceMatchUnmatched(file.id, matchId, mediaType);
 			if (res.success) {
 				toasts.success(m.toast_library_unmatched_forceMatched());
 				unmatchedFilesStore.loadFiles();

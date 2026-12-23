@@ -215,12 +215,15 @@ export class LibraryJobWorker extends EventEmitter implements BackgroundService 
 					}
 				});
 				// Mirror the sync import endpoint: downstream caches (rename preview,
-				// library views) key off this event.
-				libraryMediaEvents.emitLibraryDataChanged({
-					source: request.mediaType === 'movie' ? 'movie' : 'series',
-					reason: 'manual-import',
-					tmdbId: result.tmdbId ?? undefined
-				});
+				// library views) key off this event. Music has no equivalent event
+				// source; the music UI refreshes via its own invalidateAll().
+				if (request.mediaType !== 'music') {
+					libraryMediaEvents.emitLibraryDataChanged({
+						source: request.mediaType === 'movie' ? 'movie' : 'series',
+						reason: 'manual-import',
+						tmdbId: result.tmdbId ?? undefined
+					});
+				}
 			} else if (queuedJob.type === 'scan_all_root_folders') {
 				const results = await this.scanAll();
 				const failed = results.filter((r) => !r.success);

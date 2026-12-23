@@ -9,14 +9,13 @@ const logger = createChildLogger({ module: 'LibraryUnmatchedMatchApi', logDomain
 
 export const POST: RequestHandler = async ({ request }: { request: Request }) => {
 	try {
-		const { fileIds, tmdbId, mediaType, season, episode, episodeMapping } = await parseBody(
-			request,
-			unmatchedMatchSchema
-		);
+		const { fileIds, tmdbId, musicId, mediaType, season, episode, episodeMapping } =
+			await parseBody(request, unmatchedMatchSchema);
 
 		const result = await unmatchedFileService.matchFiles({
 			fileIds,
 			tmdbId,
+			musicId,
 			mediaType,
 			season,
 			episode,
@@ -25,7 +24,11 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
 
 		const firstError = result.errors.length > 0 ? result.errors[0] : undefined;
 
-		if (result.matched > 0) {
+		// Music has no equivalent LibraryDataChangedEvent source at this time - the
+		// manual-import wizard's own execute route skips this emission for
+		// music too (#import/execute), relying on the music pages' own
+		// refresh path instead.
+		if (result.matched > 0 && mediaType !== 'music') {
 			libraryMediaEvents.emitLibraryDataChanged({
 				source: mediaType === 'tv' ? 'series' : 'movie',
 				reason: 'unmatched-matched',

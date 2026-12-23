@@ -1,4 +1,4 @@
-import { apiPost } from './client.js';
+import { apiGet, apiPost } from './client.js';
 
 export interface AddMusicAlbumRequest {
 	/** Exactly one of releaseGroupMbid or deezerAlbumId. */
@@ -63,4 +63,22 @@ export interface AddMusicArtistResponse {
 
 export async function addMusicArtist(payload: AddMusicArtistRequest) {
 	return apiPost<AddMusicArtistResponse>('/api/music/artists', payload);
+}
+
+export interface MusicAlbumTrackSummary {
+	id: string;
+	title: string;
+	trackNumber: number | null;
+	discNumber: number | null;
+	position: number | null;
+}
+
+export interface GetMusicAlbumResponse {
+	album: { id: string; tracks: MusicAlbumTrackSummary[] };
+}
+
+/** Just enough of an album for the manual importer's tracklist override - not
+ *  the full AlbumDetail the album page renders. */
+export async function getMusicAlbum(albumId: string) {
+	return apiGet<GetMusicAlbumResponse>(`/api/music/albums/${albumId}`);
 }

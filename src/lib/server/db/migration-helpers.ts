@@ -803,7 +803,8 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'movie_files', column: 'is_placeholder' },
 		{ table: 'episode_files', column: 'is_placeholder' },
 		{ table: 'requests', column: 'stream_now' }
-	]
+	],
+	217: [{ table: 'unmatched_files', column: 'parsed_artist' }]
 };
 
 /**

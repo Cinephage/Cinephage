@@ -114,6 +114,19 @@ export class MusicArtistService {
 		return { groups, total };
 	}
 
+	/**
+	 * Public entry point for a caller that only wants the artist row, not a
+	 * discography - the manual importer needs a real artist id to import a
+	 * folder's albums into, nothing else `addArtist` does.
+	 */
+	ensureArtist(
+		artist: MusicArtistRef,
+		libraryId?: string | null,
+		qualityProfileId?: string | null
+	): string {
+		return this.ensureArtistRow(artist, libraryId, qualityProfileId);
+	}
+
 	/** Reuse the artist row if it exists, otherwise create it without albums. */
 	private ensureArtistRow(
 		artist: MusicArtistRef,

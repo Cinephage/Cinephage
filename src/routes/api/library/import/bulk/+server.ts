@@ -7,6 +7,7 @@ import { isPathAllowed, isPathInsideManagedRoot } from '#lib/server/filesystem/p
 import { MAX_BULK_IMPORT_JOBS } from '#lib/shared/bulk-import.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { musicIdKey } from '#lib/server/library/manual-import-service.js';
 
 const logger = createChildLogger({ module: 'LibraryImportBulkApi', logDomain: 'scans' });
 
@@ -89,10 +90,11 @@ export const POST: RequestHandler = async (event) => {
 		const jobIds: string[] = [];
 		for (const job of parsed.data.jobs) {
 			const importPath = job.request.sourcePath ?? job.request.selectedFilePath;
+			const importIdentity = job.request.tmdbId ?? musicIdKey(job.request.musicId);
 			const enqueued = libraryJobService.enqueueJob({
 				type: 'manual_import',
 				parentJobId,
-				dedupeKey: `manual_import:${importPath}:${job.request.tmdbId}:${job.request.libraryId ?? 'new'}`,
+				dedupeKey: `manual_import:${importPath}:${importIdentity}:${job.request.libraryId ?? 'new'}`,
 				metadata: { request: job.request, groupName: job.groupName }
 			});
 			jobIds.push(enqueued.id);

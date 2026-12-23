@@ -1,30 +1,42 @@
 /**
  * Types for unmatched files feature
  */
+import type { MusicMatchId } from '#lib/components/library/import/types.js';
 
 export interface UnmatchedFile {
 	id: string;
 	path: string;
 	rootFolderId: string | null;
 	rootFolderPath: string | null;
-	mediaType: 'movie' | 'tv';
+	mediaType: 'movie' | 'tv' | 'music';
 	size: number | null;
 	parsedTitle: string | null;
 	parsedYear: number | null;
 	parsedSeason: number | null;
 	parsedEpisode: number | null;
+	/** Music files only: parsed artist name for the folder. */
+	parsedArtist: string | null;
 	suggestedMatches: SuggestedMatch[] | null;
 	reason: UnmatchedReason | null;
 	discoveredAt: string;
 	correlationId: string | null;
 }
 
-export interface SuggestedMatch {
-	tmdbId: number;
-	title: string;
-	year?: number;
-	confidence: number;
-}
+export type SuggestedMatch =
+	| {
+			tmdbId: number;
+			title: string;
+			year?: number;
+			confidence: number;
+	  }
+	| {
+			musicId: MusicMatchId;
+			title: string;
+			artistName: string;
+			trackCount?: number;
+			coverUrl?: string;
+			confidence: number;
+	  };
 
 export type UnmatchedReason =
 	| 'no_match'
@@ -40,7 +52,7 @@ export type UnmatchedReason =
 export interface UnmatchedFolder {
 	folderPath: string;
 	folderName: string;
-	mediaType: 'movie' | 'tv';
+	mediaType: 'movie' | 'tv' | 'music';
 	fileCount: number;
 	files: UnmatchedFile[];
 	reasons: UnmatchedReason[];
@@ -58,7 +70,7 @@ interface SeasonFolderInfo {
 }
 
 export interface UnmatchedFilters {
-	mediaType?: 'movie' | 'tv';
+	mediaType?: 'movie' | 'tv' | 'music';
 	groupBy?: 'immediate' | 'show';
 	search?: string;
 }
@@ -72,8 +84,11 @@ export interface PaginationState {
 
 export interface MatchRequest {
 	fileIds: string[];
-	tmdbId: number;
-	mediaType: 'movie' | 'tv';
+	/** Movie/tv matches only. */
+	tmdbId?: number;
+	/** Music matches only. */
+	musicId?: MusicMatchId;
+	mediaType: 'movie' | 'tv' | 'music';
 	season?: number;
 	episode?: number;
 	episodeMapping?: Record<string, { season: number; episode: number }>;
@@ -84,6 +99,7 @@ export interface MatchResult {
 	filePath: string;
 	matched: boolean;
 	tmdbId?: number;
+	musicId?: MusicMatchId;
 	title?: string;
 	confidence: number;
 	reason?: string;

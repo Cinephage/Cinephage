@@ -7,6 +7,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { getDownloadResolutionService } from '#lib/server/downloads/DownloadResolutionService.js';
 import { musicSearchService, type MusicReleaseCandidate } from './MusicSearchService.js';
+import { musicQualityTags } from './music-quality.js';
 import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
 import { sanitizeMusicSegment } from './paths.js';
 import { musicStreamGrabService } from './MusicStreamGrabService.js';
@@ -44,6 +45,15 @@ export interface MusicGrabResult {
  * so this takes the best **accepted** candidate and never re-ranks on seeders.
  */
 export class MusicGrabService {
+	private qualityFromCandidate(candidate: MusicReleaseCandidate) {
+		return musicQualityTags({
+			format: candidate.format,
+			bitDepth: candidate.bitDepth,
+			bitrateKbps: candidate.bitrateKbps,
+			sampleRateHz: candidate.sampleRateKhz ? Math.round(candidate.sampleRateKhz * 1000) : null
+		});
+	}
+
 	/** A queue row already in flight for this album, if any. */
 	private activeQueueForMediaItem(mediaItemId: string): string | null {
 		const row = db
@@ -193,7 +203,8 @@ export class MusicGrabService {
 				protocol: 'soulseek',
 				size: chosen.size ?? undefined,
 				mediaItemId: album.mediaItemId,
-				isUpgrade
+				isUpgrade,
+				quality: this.qualityFromCandidate(chosen)
 			});
 
 			publishGrab({
@@ -266,7 +277,8 @@ export class MusicGrabService {
 				protocol: 'usenet',
 				size: chosen.size ?? undefined,
 				mediaItemId: album.mediaItemId,
-				isUpgrade
+				isUpgrade,
+				quality: this.qualityFromCandidate(chosen)
 			});
 			publishGrab({
 				albumId: album.id,
@@ -340,7 +352,8 @@ export class MusicGrabService {
 			protocol: chosen.protocol ?? 'torrent',
 			size: chosen.size ?? undefined,
 			mediaItemId: album.mediaItemId,
-			isUpgrade
+			isUpgrade,
+			quality: this.qualityFromCandidate(chosen)
 		});
 
 		publishGrab({

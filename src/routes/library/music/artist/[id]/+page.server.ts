@@ -49,7 +49,7 @@ export const load: PageServerLoad = async ({ params }) => {
 	// from it is picked fresh per request, so reloading the page surfaces a
 	// different slice instead of always the same five names.
 	const similarArtists = shuffle(supplement.similarArtists).slice(0, 5);
-	
+
 	const presentSongs = songs.filter((song) => song.hasFile || song.streamSource);
 	const fileStats = {
 		count: presentSongs.length,

@@ -143,6 +143,17 @@
 		}
 	}
 
+	function handleImport() {
+		const query = [
+			`mediaType=music`,
+			`musicKind=artist`,
+			`musicId=${encodeURIComponent(artist.id)}`,
+			`libraryId=${encodeURIComponent(artist.id)}`,
+			`title=${encodeURIComponent(artist.name)}`
+		].join('&');
+		void goto(resolvePath(`/library/import?${query}`));
+	}
+
 	async function refreshArtist() {
 		if (refreshing) return;
 		refreshing = true;
@@ -455,6 +466,7 @@
 		onRefresh={refreshArtist}
 		{refreshing}
 		onChangeMatch={() => (matchOpen = true)}
+		onImport={handleImport}
 	/>
 
 	<!-- Main content: the series page's Seasons panel plus its sidebar. -->

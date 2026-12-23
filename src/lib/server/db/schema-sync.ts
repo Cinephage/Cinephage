@@ -301,8 +301,10 @@ import {
  * and those of which every airing is.
  * Version 228: per-user quality choices on user_request_settings, and max_resolution on requests,
  * movies and series - the resolution ceiling of a requester and of a title
+ * Version 229: unmatched_files.parsed_artist - parsed artist name for unmatched music
+ *   folders, alongside the existing parsedTitle/parsedYear columns.
  */
-export const CURRENT_SCHEMA_VERSION = 228;
+export const CURRENT_SCHEMA_VERSION = 229;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

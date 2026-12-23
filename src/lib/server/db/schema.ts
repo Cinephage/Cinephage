@@ -31,6 +31,7 @@ import type { DesiredQuality } from '#lib/types/library.js';
 import type { MediaChapter, StreamInventory } from '#lib/types/playback.js';
 import type { SwarmHealth } from '#lib/types/queue.js';
 import type { AudioPreference, SubtitleRequirement } from '#lib/shared/language-profile.js';
+import type { MusicMatchId } from '#lib/components/library/import/types.js';
 import type { EpgDvrMetadata, EpgLocalizedText } from '#lib/types/livetv.js';
 import type { CsvImportSnapshot } from '#lib/server/smartlists/import/types.js';
 
@@ -1302,20 +1303,32 @@ export const unmatchedFiles = sqliteTable('unmatched_files', {
 	parsedYear: integer('parsed_year'),
 	parsedSeason: integer('parsed_season'),
 	parsedEpisode: integer('parsed_episode'),
-	// Best guess TMDB matches as JSON array
+	// Parsed artist name, for unmatched music folders (mediaType === 'music')
+	parsedArtist: text('parsed_artist'),
+	// Best guess matches as JSON array - TMDB shape for movie/tv, MusicBrainz/library shape for music
 	suggestedMatches: text('suggested_matches', { mode: 'json' }).$type<
-		Array<{
-			tmdbId: number;
-			title: string;
-			year?: number;
-			confidence: number;
-			scoreBreakdown?: {
-				titleMatch: number;
-				yearMatch: number;
-				typeMatch: number;
-				popularity: number;
-			};
-		}>
+		Array<
+			| {
+					tmdbId: number;
+					title: string;
+					year?: number;
+					confidence: number;
+					scoreBreakdown?: {
+						titleMatch: number;
+						yearMatch: number;
+						typeMatch: number;
+						popularity: number;
+					};
+			  }
+			| {
+					musicId: MusicMatchId;
+					title: string;
+					artistName: string;
+					trackCount?: number;
+					coverUrl?: string;
+					confidence: number;
+			  }
+		>
 	>(),
 	// Why it wasn't matched
 	reason: text('reason'), // 'no_match' | 'low_confidence' | 'multiple_matches' | 'ambiguous' | 'parse_failed'

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
+	import type { MusicMatchId } from '#lib/components/library/import/types.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -396,7 +397,13 @@
 		return t === 'episode' ? m.reports_type_tv() : m.reports_type_movie();
 	}
 	function mediaTypeLabel(t: string | null | undefined) {
-		return t === 'tv' ? m.reports_type_tv() : t === 'movie' ? m.reports_type_movie() : (t ?? '-');
+		return t === 'tv'
+			? m.reports_type_tv()
+			: t === 'movie'
+				? m.reports_type_movie()
+				: t === 'music'
+					? m.reports_type_music()
+					: (t ?? '-');
 	}
 
 	async function copyRenamingBundle(record: Record<string, unknown>) {
@@ -689,16 +696,18 @@
 	}
 
 	async function forceMatch(record: AnyRecord) {
-		type Candidate = { tmdbId: number; title: string; year?: number; confidence: number };
+		type Candidate =
+			| { tmdbId: number; title: string; year?: number; confidence: number }
+			| { musicId: MusicMatchId; title: string; artistName: string; confidence: number };
 		const top = (record.suggestedMatches as Candidate[] | null)?.[0];
-		if (!top?.tmdbId) return;
+		if (!top || (!('tmdbId' in top) && !('musicId' in top))) return;
 		try {
 			const res = await fetch(withBase('/api/library/unmatched/match'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					fileIds: [record.id],
-					tmdbId: top.tmdbId,
+					...('tmdbId' in top ? { tmdbId: top.tmdbId } : { musicId: top.musicId }),
 					mediaType: record.mediaType ?? 'movie'
 				})
 			});
@@ -916,6 +925,7 @@
 	function parsedTokens(r: AnyRecord) {
 		const parts: string[] = [];
 		if (r.parsedTitle) parts.push(`title="${r.parsedTitle}"`);
+		if (r.parsedArtist) parts.push(`artist="${r.parsedArtist}"`);
 		if (r.parsedYear) parts.push(`year=${r.parsedYear}`);
 		if (r.parsedSeason != null) parts.push(`season=${r.parsedSeason}`);
 		if (r.parsedEpisode != null) parts.push(`episode=${r.parsedEpisode}`);
@@ -1105,7 +1115,7 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<!-- Media type pills -->
 				<div class="flex items-center gap-1">
-					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }] as opt (opt)}
+					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }, { value: 'music', label: m.reports_type_music() }] as opt (opt)}
 						<button
 							class="btn font-medium btn-sm {mediaTypeFilter === opt.value
 								? 'btn-primary'

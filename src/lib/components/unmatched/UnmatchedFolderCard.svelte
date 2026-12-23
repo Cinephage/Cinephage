@@ -8,18 +8,17 @@
 		AlertCircle,
 		HardDrive,
 		Clapperboard,
+		Music,
 		Tv
 	} from '@lucide/svelte';
-	import type { UnmatchedFolder } from '#lib/types/unmatched.js';
+	import type { UnmatchedFolder, SuggestedMatch } from '#lib/types/unmatched.js';
+	import type { MusicMatchId } from '#lib/components/library/import/types.js';
 	import { getFileName } from '#lib/utils/format.js';
 	import { SvelteMap } from 'svelte/reactivity';
 
-	interface AggregatedCandidate {
-		tmdbId: number;
-		title: string;
-		year?: number;
-		confidence: number;
-	}
+	type AggregatedCandidate =
+		| { tmdbId: number; title: string; year?: number; confidence: number }
+		| { musicId: MusicMatchId; title: string; artistName: string; confidence: number };
 
 	interface Props {
 		folder: UnmatchedFolder;
@@ -27,7 +26,7 @@
 		onToggle?: () => void;
 		onMatch?: () => void;
 		onDelete?: () => void;
-		onForceMatch?: (tmdbId: number, mediaType: 'movie' | 'tv') => void;
+		onForceMatch?: (matchId: number | MusicMatchId, mediaType: 'movie' | 'tv' | 'music') => void;
 		forceMatchLoading?: boolean;
 	}
 
@@ -69,31 +68,37 @@
 
 	const totalSize = $derived(folder.files.reduce((sum, f) => sum + (f.size ?? 0), 0));
 
-	// Aggregate candidates from all files: deduplicate by tmdbId, average confidence
+	function candidateKey(c: SuggestedMatch): string {
+		return 'tmdbId' in c
+			? `tmdb:${c.tmdbId}`
+			: `music:${c.musicId.kind}:${JSON.stringify(c.musicId)}`;
+	}
+
+	function candidateMatchId(c: AggregatedCandidate): number | MusicMatchId {
+		return 'tmdbId' in c ? c.tmdbId : c.musicId;
+	}
+
+	// Aggregate candidates from all files: deduplicate by identity, average confidence
 	const aggregatedCandidates = $derived<AggregatedCandidate[]>(
 		(() => {
 			const map = new SvelteMap<
-				number,
-				{ title: string; year?: number; total: number; count: number }
+				string,
+				{ base: AggregatedCandidate; total: number; count: number }
 			>();
 			for (const file of folder.files) {
 				for (const c of file.suggestedMatches ?? []) {
-					const existing = map.get(c.tmdbId);
+					const key = candidateKey(c);
+					const existing = map.get(key);
 					if (existing) {
 						existing.total += c.confidence;
 						existing.count += 1;
 					} else {
-						map.set(c.tmdbId, { title: c.title, year: c.year, total: c.confidence, count: 1 });
+						map.set(key, { base: c, total: c.confidence, count: 1 });
 					}
 				}
 			}
-			return Array.from(map.entries())
-				.map(([tmdbId, v]) => ({
-					tmdbId,
-					title: v.title,
-					year: v.year,
-					confidence: v.total / v.count
-				}))
+			return Array.from(map.values())
+				.map(({ base, total, count }) => ({ ...base, confidence: total / count }))
 				.sort((a, b) => b.confidence - a.confidence);
 		})()
 	);
@@ -122,6 +127,8 @@
 		<div class="mt-0.5 shrink-0 rounded-lg bg-base-300 p-2">
 			{#if folder.mediaType === 'movie'}
 				<Clapperboard class="h-5 w-5 text-primary" />
+			{:else if folder.mediaType === 'music'}
+				<Music class="h-5 w-5 text-accent" />
 			{:else}
 				<Tv class="h-5 w-5 text-secondary" />
 			{/if}
@@ -149,7 +156,11 @@
 					{folder.fileCount === 1 ? m.common_file() : m.common_files()}
 				</span>
 				<span class="badge badge-outline badge-sm">
-					{folder.mediaType === 'movie' ? m.unmatched_folder_movie() : m.unmatched_folder_tv()}
+					{folder.mediaType === 'movie'
+						? m.unmatched_folder_movie()
+						: folder.mediaType === 'music'
+							? m.nav_music()
+							: m.unmatched_folder_tv()}
 				</span>
 				{#if folder.seasonFolders && folder.seasonFolders.length > 0}
 					<span class="badge badge-sm badge-secondary">
@@ -208,9 +219,12 @@
 						? 'block'
 						: 'hidden'} mt-2 w-full space-y-1.5 rounded-md border border-base-content/10 bg-base-content/5 px-2.5 py-2 sm:block"
 				>
-					{#each visibleCandidates as candidate, i (candidate.tmdbId)}
+					{#each visibleCandidates as candidate, i (candidateKey(candidate))}
 						{@const isTop = i === 0}
 						{@const showIndex = aggregatedCandidates.length > 1}
+						{@const candidateYear = 'year' in candidate ? candidate.year : undefined}
+						{@const candidateSubtitle =
+							'tmdbId' in candidate ? `tmdb:${candidate.tmdbId}` : candidate.artistName}
 						<!-- Mobile wrap layout -->
 						<div class="text-xs sm:hidden">
 							<div class="flex items-start gap-x-2">
@@ -231,12 +245,12 @@
 										? 'font-medium text-base-content/80'
 										: 'text-base-content/50'}"
 								>
-									{candidate.title}{#if candidate.year}<span
+									{candidate.title}{#if candidateYear}<span
 											class="font-normal text-base-content/50"
 										>
-											({candidate.year})
+											({candidateYear})
 										</span>{/if}
-									<span class="ml-1 text-base-content/40">· tmdb:{candidate.tmdbId}</span>
+									<span class="ml-1 text-base-content/40">· {candidateSubtitle}</span>
 								</span>
 								<span
 									class="shrink-0 tabular-nums {isTop
@@ -280,10 +294,10 @@
 									? 'font-medium text-base-content/80'
 									: 'text-base-content/50'}"
 							>
-								{candidate.title}{#if candidate.year}<span class="font-normal text-base-content/50">
-										({candidate.year})
+								{candidate.title}{#if candidateYear}<span class="font-normal text-base-content/50">
+										({candidateYear})
 									</span>{/if}
-								<span class="ml-1 text-base-content/40">· tmdb:{candidate.tmdbId}</span>
+								<span class="ml-1 text-base-content/40">· {candidateSubtitle}</span>
 							</span>
 							<progress
 								class="progress h-1 w-full {isTop
@@ -324,7 +338,8 @@
 					<button
 						class="btn btn-sm {useCaution ? 'btn-warning' : 'btn-primary'}"
 						disabled={forceMatchLoading}
-						onclick={() => topCandidate && onForceMatch?.(topCandidate.tmdbId, folder.mediaType)}
+						onclick={() =>
+							topCandidate && onForceMatch?.(candidateMatchId(topCandidate), folder.mediaType)}
 					>
 						{#if forceMatchLoading}
 							<span class="loading loading-xs loading-spinner"></span>
@@ -382,7 +397,8 @@
 			<button
 				class="btn flex-1 btn-sm {useCaution ? 'btn-warning' : 'btn-primary'}"
 				disabled={forceMatchLoading}
-				onclick={() => topCandidate && onForceMatch?.(topCandidate.tmdbId, folder.mediaType)}
+				onclick={() =>
+					topCandidate && onForceMatch?.(candidateMatchId(topCandidate), folder.mediaType)}
 			>
 				{#if forceMatchLoading}
 					<span class="loading loading-xs loading-spinner"></span>

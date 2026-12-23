@@ -3,7 +3,7 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types.js';
-	import { Flag, FileEdit, HardDriveDownload, LoaderCircle, Search, X, EighthNotes } from '@lucide/svelte';
+	import { Flag, FileEdit, Search, X, EighthNotes } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import AlbumHero from '#lib/components/music/AlbumHero.svelte';
 	import AlbumEditModal from '#lib/components/music/AlbumEditModal.svelte';
@@ -13,7 +13,7 @@
 	import MusicSearchModal from '#lib/components/music/MusicSearchModal.svelte';
 	import MusicMatchModal from '#lib/components/music/MusicMatchModal.svelte';
 	import RenamePreviewModal from '#lib/components/library/RenamePreviewModal.svelte';
-	import { DeleteConfirmationModal, ModalWrapper } from '#lib/components/ui/modal/index.js';
+	import { DeleteConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import FactRow from '#lib/components/ui/FactRow.svelte';
 	import LibraryMediaCard from '#lib/components/library/LibraryMediaCard.svelte';
@@ -68,9 +68,6 @@
 		return album.tracks.filter((track) => track.title.toLowerCase().includes(needle));
 	});
 
-	let importOpen = $state(false);
-	let importPath = $state('');
-	let importing = $state(false);
 	let deleteOpen = $state(false);
 	let tracksDeleteOpen = $state(false);
 	let deleting = $state(false);
@@ -169,29 +166,16 @@
 		}
 	}
 
-	async function importFolder() {
-		if (importing || !importPath.trim()) return;
-		importing = true;
-		try {
-			const response = await fetch(withBase(`/api/music/albums/${album.id}/import`), {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ path: importPath.trim() })
-			});
-			const body = await response.json();
-			if (!response.ok) {
-				toasts.error(body.details ?? body.error ?? m.music_importFailed());
-				return;
-			}
-			toasts.success(m.music_importedAlbum({ title: album.title }));
-			importOpen = false;
-			importPath = '';
-			await invalidateAll();
-		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : m.music_importFailed());
-		} finally {
-			importing = false;
-		}
+	function handleImport() {
+		const query = [
+			`mediaType=music`,
+			`musicKind=album`,
+			`musicId=${encodeURIComponent(album.id)}`,
+			`libraryId=${encodeURIComponent(album.id)}`,
+			`title=${encodeURIComponent(album.title)}`,
+			...(album.year ? [`year=${encodeURIComponent(String(album.year))}`] : [])
+		].join('&');
+		void goto(resolvePath(`/library/import?${query}`));
 	}
 
 	async function performAlbumDelete(deleteFiles: boolean, removeFromLibrary: boolean) {
@@ -320,7 +304,7 @@
 		onAutoSearch={autoSearchAlbum}
 		autoSearching={albumAutoSearching}
 		onFindReleases={() => (searchModalTarget = {})}
-		onImport={() => (importOpen = true)}
+		onImport={handleImport}
 		onEdit={() => (editOpen = true)}
 		onRemove={() => (deleteOpen = true)}
 		onRefresh={refreshAlbum}
@@ -528,37 +512,6 @@
 	trackTitle={searchModalTarget?.trackTitle}
 	onClose={() => (searchModalTarget = null)}
 />
-
-<ModalWrapper open={importOpen} onClose={() => (importOpen = false)} maxWidth="lg">
-	<h2 class="text-lg font-bold">{m.music_importFromDisk()}</h2>
-	<p class="mt-1 text-sm text-base-content/55">{m.music_importHint()}</p>
-	<form
-		class="mt-4 flex gap-2"
-		onsubmit={(event) => {
-			event.preventDefault();
-			importFolder();
-		}}
-	>
-		<input
-			class="input w-full font-mono input-sm"
-			bind:value={importPath}
-			placeholder="/media/Music/Artist/Album"
-			aria-label={m.common_path()}
-		/>
-		<button
-			class="btn gap-1.5 btn-primary btn-sm"
-			type="submit"
-			disabled={importing || !importPath.trim()}
-		>
-			{#if importing}
-				<LoaderCircle class="h-4 w-4 animate-spin" />
-			{:else}
-				<HardDriveDownload class="h-4 w-4" />
-			{/if}
-			{m.music_importAction()}
-		</button>
-	</form>
-</ModalWrapper>
 
 <MusicMatchModal
 	open={matchOpen}

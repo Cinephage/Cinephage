@@ -18,7 +18,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { albums, trackFiles, tracks } from '#lib/server/db/schema.js';
+import { albums, trackFiles, tracks, unmatchedFiles } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { collectAudioFiles, groupAudioFiles, type AudioAlbumFolder } from './audio-folder.js';
 import { pickReleaseGroup, type AlbumCandidate } from './release-match.js';
@@ -26,6 +26,8 @@ import { musicBrainz, pickPrimaryRelease } from './musicbrainz.js';
 import { musicAlbumService } from './MusicAlbumService.js';
 import { musicImportService } from './MusicImportService.js';
 import { musicScanIssueService } from './MusicScanIssueService.js';
+import { matchLibraryAlbum, matchLibraryArtist, searchCatalogAlbum } from './library-match.js';
+import type { MusicMatchId } from '#lib/server/library/manual-import-service.js';
 
 const logger = createChildLogger({ module: 'MusicDiskScan', logDomain: 'scans' });
 
@@ -130,6 +132,113 @@ async function adoptFolder(
 
 	const imported = await musicImportService.adoptFolder(added.albumId, group.folder);
 	return { albumId: added.albumId, filesImported: imported.filesImported };
+}
+
+interface MusicSuggestedMatch {
+	musicId: MusicMatchId;
+	title: string;
+	artistName: string;
+	trackCount?: number;
+	coverUrl?: string;
+	confidence: number;
+}
+
+/**
+ * The same library-first, catalog-fallback suggestion order the manual
+ * importer's detect step already uses, resolved here instead so an unmatched
+ * folder's Library Reconciliation row carries real candidates from the
+ * moment it is written, with no separate lazy "process" step the way TMDB's
+ * `MediaMatcherService.processUnmatchedFile` works - the folder's parsed
+ * artist/album is already in hand right where the no-match is detected.
+ */
+async function buildMusicSuggestedMatches(
+	artist: string | null,
+	album: string | null
+): Promise<MusicSuggestedMatch[]> {
+	const suggestions: MusicSuggestedMatch[] = [];
+
+	const libraryAlbums = matchLibraryAlbum(artist, album);
+	if (libraryAlbums.length > 0) {
+		for (const match of libraryAlbums) {
+			suggestions.push({
+				musicId: { kind: 'album', id: match.albumId },
+				title: match.albumTitle,
+				artistName: match.artistName,
+				trackCount: match.trackCount ?? undefined,
+				confidence: match.confidence
+			});
+		}
+	} else if (album) {
+		const catalogAlbums = await searchCatalogAlbum(artist, album);
+		for (const match of catalogAlbums) {
+			suggestions.push({
+				musicId: {
+					kind: 'newAlbum',
+					deezerAlbumId: match.deezerAlbumId,
+					artistName: match.artistName
+				},
+				title: match.albumTitle,
+				artistName: match.artistName,
+				coverUrl: match.coverUrl,
+				confidence: match.confidence
+			});
+		}
+	}
+
+	// No MusicBrainz catalog-artist fallback here: a bare "new artist" deep
+	// link is an edge case the manual importer no longer offers either (see
+	// library-match.ts) - the user can add an unrecognised artist via the
+	// artist page's own MusicBrainz-backed search instead.
+	if (suggestions.length === 0 && artist) {
+		const libraryArtists = matchLibraryArtist(artist);
+		for (const match of libraryArtists) {
+			suggestions.push({
+				musicId: { kind: 'artist', id: match.artistId },
+				title: match.artistName,
+				artistName: match.artistName,
+				confidence: match.confidence
+			});
+		}
+	}
+
+	return suggestions.slice(0, 5);
+}
+
+/**
+ * Write (or refresh) the Library Reconciliation row for an album folder a
+ * scan could not identify - the same `unmatched_files` table movie/tv scans
+ * already write to via `disk-scan.ts`'s `addUnmatchedFile`, so Settings >
+ * Monitoring > Reports needs no separate music-only data source.
+ */
+async function recordUnmatchedMusicFolder(
+	group: AudioAlbumFolder,
+	options: MusicScanOptions
+): Promise<void> {
+	const suggestedMatches = await buildMusicSuggestedMatches(group.artist, group.album);
+	const now = new Date().toISOString();
+	await db
+		.insert(unmatchedFiles)
+		.values({
+			path: group.folder,
+			rootFolderId: options.rootFolderId,
+			mediaType: 'music',
+			parsedTitle: group.album,
+			parsedArtist: group.artist,
+			suggestedMatches,
+			reason: 'no_match',
+			discoveredAt: now
+		})
+		.onConflictDoUpdate({
+			target: unmatchedFiles.path,
+			set: {
+				rootFolderId: options.rootFolderId,
+				parsedTitle: group.album,
+				parsedArtist: group.artist,
+				suggestedMatches,
+				reason: 'no_match',
+				discoveredAt: now
+			}
+		});
 }
 
 class UnmatchedAlbumError extends Error {}
@@ -282,6 +391,7 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 				status: 'unmatched',
 				reason: 'no album tag and the folder name has no album title'
 			});
+			await recordUnmatchedMusicFolder(group, options);
 			// One audit line per unmatched folder: this is the only record of
 			// what a scan could not identify, and it must be actionable.
 			logger.warn(
@@ -302,6 +412,11 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 				status: 'imported',
 				albumId: adopted.albumId
 			});
+			// A folder that previously failed to match can succeed on a later
+			// scan (e.g. once MusicBrainz's catalog catches up) - drop any
+			// stale Library Reconciliation row for it, same as a TV file that
+			// re-links after being unmatched.
+			await db.delete(unmatchedFiles).where(eq(unmatchedFiles.path, group.folder));
 			logger.info(
 				{ folder: group.folder, albumId: adopted.albumId, files: adopted.filesImported },
 				'[MusicDiskScan] album adopted'
@@ -332,6 +447,7 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 					status: 'unmatched',
 					reason: error.message
 				});
+				await recordUnmatchedMusicFolder(group, options);
 				logger.warn(
 					{ folder: group.folder, album: group.album, artist: group.artist, reason: error.message },
 					'[MusicDiskScan] album not identified'

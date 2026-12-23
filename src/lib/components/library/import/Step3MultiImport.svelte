@@ -23,8 +23,10 @@
 	let {
 		importMovieSections = [],
 		importTvSections = [],
+		importMusicSections = [],
 		hasSelectedImportMovies = false,
 		hasSelectedImportTv = false,
+		hasSelectedImportMusic = false,
 		importMediaFilter = $bindable('all' as QueueMediaFilter),
 		importMode = $bindable('move' as 'move' | 'copy' | 'symlink'),
 		preferHardlink = $bindable(true),
@@ -56,8 +58,10 @@
 	}: {
 		importMovieSections: DetectionSection[];
 		importTvSections: DetectionSection[];
+		importMusicSections?: DetectionSection[];
 		hasSelectedImportMovies?: boolean;
 		hasSelectedImportTv?: boolean;
+		hasSelectedImportMusic?: boolean;
 		importMediaFilter: QueueMediaFilter;
 		importMode: 'move' | 'copy' | 'symlink';
 		preferHardlink: boolean;
@@ -87,23 +91,33 @@
 		onGoToStep: (step: number) => void;
 	} = $props();
 
-	const destinationSections = $derived([...importMovieSections, ...importTvSections]);
+	const destinationSections = $derived([
+		...importMovieSections,
+		...importTvSections,
+		...importMusicSections
+	]);
 	const movieDestinationSections = $derived(
 		importMovieSections.filter((section) => getSectionDestinations(section).length > 0)
 	);
 	const tvDestinationSections = $derived(
 		importTvSections.filter((section) => getSectionDestinations(section).length > 0)
 	);
+	const musicDestinationSections = $derived(
+		importMusicSections.filter((section) => getSectionDestinations(section).length > 0)
+	);
 	const alreadyMatchedCount = $derived(
 		destinationSections.filter((section) => getSectionEligibleCount(section) === 0).length
 	);
 	const movieBulkOptions = $derived(getMediaTypeDestinationOptions('movie'));
 	const tvBulkOptions = $derived(getMediaTypeDestinationOptions('tv'));
+	const musicBulkOptions = $derived(getMediaTypeDestinationOptions('music'));
 
 	let movieBulkDestination = $state('');
 	let tvBulkDestination = $state('');
+	let musicBulkDestination = $state('');
 	let moviePerItemExpanded = $state(false);
 	let tvPerItemExpanded = $state(false);
+	let musicPerItemExpanded = $state(false);
 
 	function getSectionDisplayLabel(section: DetectionSection): string {
 		if (section.mediaType === 'movie' && section.items.length === 1) {
@@ -179,6 +193,16 @@
 						>
 							{m.common_tvShows()}
 						</button>
+						<button
+							type="button"
+							class="btn join-item whitespace-nowrap btn-sm {importMediaFilter === 'music'
+								? 'btn-primary'
+								: 'btn-ghost'}"
+							disabled={!hasSelectedImportMusic}
+							onclick={() => (importMediaFilter = 'music')}
+						>
+							{m.nav_music()}
+						</button>
 					</div>
 				</div>
 			</div>
@@ -189,7 +213,7 @@
 			>
 				{m.library_import_noItemsSelected()}
 			</div>
-		{:else if importMovieSections.length === 0 && importTvSections.length === 0}
+		{:else if importMovieSections.length === 0 && importTvSections.length === 0 && importMusicSections.length === 0}
 			<div
 				class="mt-3 rounded-lg border border-dashed border-base-300 p-4 text-sm text-base-content/90"
 			>
@@ -200,13 +224,14 @@
 				<ReviewItemList
 					movieSections={importMovieSections}
 					tvSections={importTvSections}
+					musicSections={importMusicSections}
 					canImportGroup={canImport}
 					{suggestsTvFromMovie}
 					{getSeriesSectionStatus}
 					{getGroupSelectedMatch}
 					{getGroupActionLabel}
 					onSelectGroup={onReviewGroup}
-					onSelectSeries={onReviewSeries}
+					onSelectGroupedSection={onReviewSeries}
 				/>
 			</div>
 
@@ -247,7 +272,7 @@
 				</div>
 			{/snippet}
 
-			{#if movieDestinationSections.length > 0 || tvDestinationSections.length > 0 || alreadyMatchedCount > 0}
+			{#if movieDestinationSections.length > 0 || tvDestinationSections.length > 0 || musicDestinationSections.length > 0 || alreadyMatchedCount > 0}
 				<div class="mt-3 space-y-3">
 					<h4 class="text-xs font-medium text-base-content/90 uppercase">
 						{m.library_import_destinationRootFolder()}
@@ -321,6 +346,40 @@
 						</div>
 					{/if}
 
+					{#if musicBulkOptions.length > 0 && musicDestinationSections.length > 0}
+						<div
+							class="flex flex-wrap items-end gap-2 rounded-md border border-primary/30 bg-primary/5 p-2"
+						>
+							<div class="min-w-0 flex-1 text-xs font-medium text-base-content/90">
+								{m.library_import_bulkAssignMusicDestination()}
+							</div>
+							<div class="min-w-64 flex-1">
+								<select
+									class="select-bordered select w-full select-xs"
+									bind:value={musicBulkDestination}
+								>
+									<option disabled value="">{m.library_import_selectRootFolder()}</option>
+									{#each musicBulkOptions as folder (folder.id)}
+										<option value={folder.id}
+											>{folder.name}
+											{#if folder.defaultRootFolderPath}
+												- {folder.defaultRootFolderPath}
+											{/if}</option
+										>
+									{/each}
+								</select>
+							</div>
+							<button
+								type="button"
+								class="btn btn-primary btn-xs"
+								disabled={!musicBulkDestination}
+								onclick={() => onBulkAssignMediaDestination('music', musicBulkDestination)}
+							>
+								{m.library_import_applyToAllMusic()}
+							</button>
+						</div>
+					{/if}
+
 					{#if movieDestinationSections.length > 0}
 						<button
 							type="button"
@@ -375,6 +434,36 @@
 						{#if tvPerItemExpanded}
 							<div class="space-y-2">
 								{#each tvDestinationSections as section (section.id)}
+									{@render destinationRow(section)}
+								{/each}
+							</div>
+						{/if}
+					{/if}
+
+					{#if musicDestinationSections.length > 0}
+						<button
+							type="button"
+							class="flex w-full items-center justify-between rounded-md bg-base-200/60 px-2 py-1"
+							onclick={() => (musicPerItemExpanded = !musicPerItemExpanded)}
+						>
+							<span class="flex items-center gap-1.5">
+								<ChevronDown
+									class="h-3.5 w-3.5 text-base-content/60 transition-transform {musicPerItemExpanded
+										? ''
+										: '-rotate-90'}"
+								/>
+								<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase"
+									>{m.nav_music()}</span
+								>
+								<span class="text-[11px] font-normal text-base-content/60 normal-case"
+									>({m.library_import_perItemOverrideHint()})</span
+								>
+							</span>
+							<span class="text-xs text-base-content/80">{musicDestinationSections.length}</span>
+						</button>
+						{#if musicPerItemExpanded}
+							<div class="space-y-2">
+								{#each musicDestinationSections as section (section.id)}
 									{@render destinationRow(section)}
 								{/each}
 							</div>
