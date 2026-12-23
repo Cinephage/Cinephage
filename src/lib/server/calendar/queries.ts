@@ -350,9 +350,15 @@ export async function getUpcomingItems(
 			.from(episodes)
 			.innerJoin(series, eq(episodes.seriesId, series.id))
 			.where(
-				and(eq(episodes.monitored, true), eq(series.monitored, true), gte(episodes.airDate, today))
+				and(
+					eq(episodes.monitored, true),
+					eq(series.monitored, true),
+					gte(episodes.airDate, today),
+					// A season that came out at once is here before its air dates.
+					eq(episodes.hasFile, false)
+				)
 			)
-			.orderBy(episodes.airDate)
+			.orderBy(episodes.airDate, episodes.seasonNumber, episodes.episodeNumber)
 			.limit(limit),
 		fetchTmdbUpcoming(certifications),
 		fetchTmdbAiringTv()
@@ -379,7 +385,7 @@ export async function getUpcomingItems(
 		const [libraryMovies, librarySeries] = await Promise.all([
 			movieTmdbIds.length > 0
 				? db
-						.select({ tmdbId: movies.tmdbId, id: movies.id })
+						.select({ tmdbId: movies.tmdbId, id: movies.id, hasFile: movies.hasFile })
 						.from(movies)
 						.where(inArray(movies.tmdbId, movieTmdbIds))
 				: Promise.resolve([]),
@@ -389,6 +395,9 @@ export async function getUpcomingItems(
 		]);
 		const libraryMovieMap = new Map(libraryMovies.map((m) => [m.tmdbId, m.id]));
 		const libraryMovieTmdbIds = new Set(libraryMovieMap.keys());
+		const availableMovieTmdbIds = new Set(
+			libraryMovies.filter((m) => m.hasFile).map((m) => m.tmdbId)
+		);
 		const librarySeriesTmdbIds = new Set(
 			librarySeries.map((s) => s.tmdbId).filter(Boolean) as number[]
 		);
@@ -397,6 +406,7 @@ export async function getUpcomingItems(
 			if (items.length >= limit) break;
 			const releaseDate = item.release_date;
 			if (!releaseDate || releaseDate < today) continue;
+			if (availableMovieTmdbIds.has(item.id)) continue;
 			const inLibrary = libraryMovieTmdbIds.has(item.id);
 			if (!showNonLibraryMovies && !inLibrary) continue;
 			if (!inLibrary && excludeAdult && item.adult === true) continue;
