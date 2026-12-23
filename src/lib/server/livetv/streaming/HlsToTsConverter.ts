@@ -277,6 +277,9 @@ const RESTARTED_PLAYLISTS = 3;
 const MAX_HLS_PLAYLIST_BYTES = 5 * 1024 * 1024;
 const MAX_HLS_REDIRECTS = 5;
 const MAX_HLS_SEGMENT_BYTES = 50 * 1024 * 1024;
+// What may wait in memory for a player that stopped reading, such as a paused one
+const MAX_WAITING_BYTES = 32 * 1024 * 1024;
+const WAITING_CHECK_MS = 500;
 
 async function readBoundedText(response: Response, signal?: AbortSignal): Promise<string> {
 	if (!response.body) throw new Error('HLS response has no body');
@@ -354,6 +357,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 		let received = false;
 		try {
 			while (!cancelled) {
+				await waitForReader(controller);
 				const { done, value } = await reader.read();
 				if (done) break;
 				if (value && value.length > 0) {
@@ -382,63 +386,77 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 		return received;
 	}
 
-	return new ReadableStream<Uint8Array>({
-		async start(controller) {
-			if (signal?.aborted) {
-				abortConversion();
-				controller.close();
-				return;
-			}
-			// Listen for abort signal
-			if (signal) {
-				signal.addEventListener(
-					'abort',
-					() => {
-						abortConversion();
-						try {
-							controller.close();
-						} catch {
-							// Already closed
-						}
-					},
-					{ once: true }
-				);
-			}
+	/** Wait until the player has taken enough of what it was sent. */
+	async function waitForReader(controller: ReadableStreamDefaultController<Uint8Array>) {
+		if ((controller.desiredSize ?? 1) > 0) return;
+		while (!cancelled && (controller.desiredSize ?? 1) <= 0) {
+			await sleep(WAITING_CHECK_MS, conversionSignal);
+		}
+		// Nothing was fetched meanwhile: that is no fault of the source.
+		lastNewSegmentAt = Date.now();
+	}
 
-			try {
-				await runConversionLoop(controller);
-			} catch (error) {
-				if (!cancelled) {
-					const msg = error instanceof Error ? error.message : String(error);
-					logger.error(
-						{
-							err: error,
-							...{
-								lineupItemId,
-								lastDeliveredSequence
+	return new ReadableStream<Uint8Array>(
+		{
+			async start(controller) {
+				if (signal?.aborted) {
+					abortConversion();
+					controller.close();
+					return;
+				}
+				// Listen for abort signal
+				if (signal) {
+					signal.addEventListener(
+						'abort',
+						() => {
+							abortConversion();
+							try {
+								controller.close();
+							} catch {
+								// Already closed
 							}
 						},
-						'[HlsToTsConverter] Fatal error in conversion loop'
+						{ once: true }
 					);
-					try {
-						controller.error(new Error(`HLS-to-TS conversion failed: ${msg}`));
-					} catch {
-						// Already errored/closed
+				}
+
+				try {
+					await runConversionLoop(controller);
+				} catch (error) {
+					if (!cancelled) {
+						const msg = error instanceof Error ? error.message : String(error);
+						logger.error(
+							{
+								err: error,
+								...{
+									lineupItemId,
+									lastDeliveredSequence
+								}
+							},
+							'[HlsToTsConverter] Fatal error in conversion loop'
+						);
+						try {
+							controller.error(new Error(`HLS-to-TS conversion failed: ${msg}`));
+						} catch {
+							// Already errored/closed
+						}
 					}
 				}
+			},
+
+			cancel() {
+				abortConversion();
+				logger.debug({ lineupItemId }, '[HlsToTsConverter] Stream cancelled by consumer');
 			}
 		},
-
-		cancel() {
-			abortConversion();
-			logger.debug({ lineupItemId }, '[HlsToTsConverter] Stream cancelled by consumer');
-		}
-	});
+		new ByteLengthQueuingStrategy({ highWaterMark: MAX_WAITING_BYTES })
+	);
 
 	async function runConversionLoop(controller: ReadableStreamDefaultController<Uint8Array>) {
 		logger.info({ lineupItemId }, '[HlsToTsConverter] Starting HLS-to-TS conversion');
 
 		while (!cancelled) {
+			await waitForReader(controller);
 			try {
 				if (current) {
 					current = await refreshPlaylist(current);

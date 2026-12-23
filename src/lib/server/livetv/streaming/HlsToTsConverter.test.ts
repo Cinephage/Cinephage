@@ -629,6 +629,42 @@ describe('HlsToTsConverter URL safety', () => {
 			expect(segments).toEqual(['m10.ts', 'b10.ts', 'b11.ts']);
 		});
 
+		it('stops fetching for a paused player and goes on once it reads again', async () => {
+			getStreamMock.mockResolvedValue(source('main'));
+			let next = 10;
+			const answer = () => new Response(playlist(next, [`s${next++}`]));
+			fetchFromUrlMock.mockImplementation(async (url: string) => ({
+				response: answer(),
+				finalUrl: url
+			}));
+			const segment = new Uint8Array(188 * 60_000); // 11 MB
+			for (let at = 0; at < segment.length; at += 188) segment[at] = 0x47;
+			let segments = 0;
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (url: string) => {
+					if (url === 'https://provider.test/main') return answer();
+					segments++;
+					return new Response(segment);
+				})
+			);
+
+			const { createHlsToTsStream } = await import('./HlsToTsConverter');
+			const controller = new AbortController();
+			const reader = createHlsToTsStream({
+				lineupItemId: 'lineup-1',
+				signal: controller.signal
+			}).getReader();
+			await vi.advanceTimersByTimeAsync(10 * 60_000);
+			expect(segments).toBe(3);
+
+			await reader.read();
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(segments).toBe(4);
+			expect(getStreamMock).toHaveBeenCalledTimes(1);
+			controller.abort();
+		});
+
 		it('goes on with a backup that numbers its segments from the start', async () => {
 			getStreamMock.mockResolvedValueOnce(source('main')).mockResolvedValue(source('backup'));
 			fetchFromUrlMock.mockImplementation(async (url: string) => ({
