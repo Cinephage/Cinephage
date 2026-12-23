@@ -335,7 +335,8 @@
 		<div class="min-w-0 md:col-span-2 lg:col-span-2">
 			{#if album.tracks.length > 0}
 				<div class="mb-3 flex flex-wrap items-center justify-end gap-2">
-					{#if album.hasFile}
+					<!-- A streamed album owns no audio, but its shortcuts rename too. -->
+					{#if album.tracks.some((track) => track.file)}
 						<button class="btn gap-1 btn-ghost btn-sm" onclick={() => (renameOpen = true)}>
 							<FileEdit class="h-4 w-4" />
 							{m.music_renameFiles()}

@@ -30,6 +30,7 @@ import {
 } from '#lib/server/notifications/mediabrowser/index.js';
 import type { MediaBrowserPathMapping } from '#lib/server/notifications/mediabrowser/types.js';
 import { ALBUM_ART_FILE, shortcutDiscFolder, shortcutFileName } from './album-assets.js';
+import { storedShortcutPaths } from './shortcut-paths.js';
 
 const logger = createChildLogger({ module: 'MusicMediaServerItems', logDomain: 'system' });
 
@@ -248,6 +249,7 @@ export class MediaServerMusicIndex {
 
 		const appFolder = normalizePath(album.path);
 		const multiDisc = albumTracks.some((track) => (track.discNumber ?? 1) > 1);
+		const stored = storedShortcutPaths(albumId, album.path);
 		const artOnDisk = existsSync(join(album.path, ALBUM_ART_FILE));
 
 		for (const server of this.servers) {
@@ -264,11 +266,10 @@ export class MediaServerMusicIndex {
 			};
 
 			for (const [index, track] of albumTracks.entries()) {
-				const fileName = shortcutFileName(track, index);
-				const discFolder = multiDisc ? shortcutDiscFolder(track) : null;
-				const serverPath = normalizePath(
-					discFolder ? join(serverFolder, discFolder, fileName) : join(serverFolder, fileName)
-				);
+				const relativePath =
+					stored.get(track.id) ??
+					join((multiDisc && shortcutDiscFolder(track)) || '', shortcutFileName(track, index));
+				const serverPath = normalizePath(join(serverFolder, relativePath));
 				const item = server.audioByPath.get(serverPath);
 
 				if (!item) {

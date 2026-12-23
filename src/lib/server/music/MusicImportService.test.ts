@@ -203,6 +203,31 @@ describe('MusicImportService.importFolder', () => {
 		expect(files.map((file) => file.relativePath)).toEqual(['02 - Two.wav']);
 	});
 
+	it.each(['copy', 'move'] as const)(
+		'renames a picked file from the track format (%s)',
+		async (importMode) => {
+			const picked = path.join(release, '01 one [scene].wav');
+			const sibling = path.join(release, '02 two [scene].wav');
+			await fs.writeFile(picked, wavBytes());
+			await fs.writeFile(sibling, wavBytes());
+
+			const result = await musicImportService.importFolder('al-imp', release, {
+				onlyFilePath: picked,
+				importMode
+			});
+
+			expect(result.importedFiles.map((file) => file.relativePath)).toEqual(['01 - One.wav']);
+			expect(await fs.readdir(path.join(root, 'Test Artist', 'Import Me (2020)'))).toEqual([
+				'01 - One.wav'
+			]);
+			expect((await fs.readdir(release)).sort()).toEqual(
+				importMode === 'move'
+					? ['02 two [scene].wav']
+					: ['01 one [scene].wav', '02 two [scene].wav']
+			);
+		}
+	);
+
 	it('keeps a disc folder while dropping the release folder above it', async () => {
 		const disc = path.join(release, 'Import Me', 'Disc 2');
 		await fs.mkdir(disc, { recursive: true });

@@ -1,6 +1,7 @@
 import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { parseWebStream } from 'music-metadata';
 import { and, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
@@ -19,7 +20,10 @@ import { getStreamingBaseUrl } from '#lib/server/streaming/index.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/MediaBrowserNotifier.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { ValidationError } from '#lib/errors/index.js';
-import { albumFolderName, sanitizeMusicSegment } from './paths.js';
+import { musicAlbumFolder, musicTrackFileName } from './naming.js';
+import { storedShortcutPaths } from './presentation/shortcut-paths.js';
+import { musicNamingInfo } from './naming-info.js';
+import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
 import {
 	missingShortcutFiles,
 	removeAlbumAssets,
@@ -159,6 +163,69 @@ async function probeStreamQuality(url: string): Promise<StrmQuality | null> {
 }
 
 export class MusicStrmService {
+	/**
+	 * A track keeps the shortcut it already has, under whatever name. A new one
+	 * is named from the track format, like a downloaded file.
+	 */
+	private shortcutPaths(
+		albumId: string,
+		folder: string,
+		albumTracks: { id: string }[],
+		multiDisc: boolean
+	): Map<string, string> {
+		const stored = storedShortcutPaths(albumId, folder);
+		const rows = db
+			.select({ album: albums, artist: artists, track: tracks })
+			.from(tracks)
+			.innerJoin(albums, eq(tracks.albumId, albums.id))
+			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.where(eq(tracks.albumId, albumId))
+			.all();
+		const rowById = new Map(rows.map((row) => [row.track.id, row]));
+		const config = namingSettingsService.getConfigSync();
+		const claimed = new Set(stored.values());
+		const paths = new Map<string, string>();
+
+		for (const [index, { id }] of albumTracks.entries()) {
+			const existing = stored.get(id);
+			if (existing) {
+				paths.set(id, existing);
+				continue;
+			}
+
+			const { album, artist, track } = rowById.get(id)!;
+			const discFolder = (multiDisc && shortcutDiscFolder(track)) || '';
+			const fixed = join(discFolder, shortcutFileName(track, index));
+			const name = musicTrackFileName(
+				musicNamingInfo(album, artist, track, { multiDisc }),
+				'.strm',
+				config
+			);
+			const templated = name ? join(discFolder, name) : fixed;
+			// An unindexed shortcut already on disk is reused, not duplicated, and
+			// a format that names two tracks alike must not overwrite one.
+			const relativePath =
+				existsSync(join(folder, fixed)) || claimed.has(templated) ? fixed : templated;
+			claimed.add(relativePath);
+			paths.set(id, relativePath);
+		}
+		return paths;
+	}
+
+	/** The folder a download of this album would use, so both share one. */
+	private defaultAlbumFolder(albumId: string): string {
+		const row = db
+			.select({ album: albums, artist: artists })
+			.from(albums)
+			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.where(eq(albums.id, albumId))
+			.get()!;
+		return musicAlbumFolder(
+			musicNamingInfo(row.album, row.artist),
+			namingSettingsService.getConfigSync()
+		);
+	}
+
 	async writeAlbumShortcuts(albumId: string, quality?: StrmQuality): Promise<AlbumShortcutResult> {
 		const album = db
 			.select({
@@ -199,11 +266,7 @@ export class MusicStrmService {
 		const folder =
 			album.path && album.path.length > 0
 				? album.path
-				: join(
-						rootPath,
-						sanitizeMusicSegment(album.artist),
-						albumFolderName(album.title, album.year)
-					);
+				: join(rootPath, this.defaultAlbumFolder(albumId));
 
 		await mkdir(folder, { recursive: true });
 
@@ -229,19 +292,17 @@ export class MusicStrmService {
 		let written = 0;
 		const needsProbe: { id: string; relativePath: string; duration: number | null }[] = [];
 
-		for (const [index, track] of albumTracks.entries()) {
-			const discFolder = multiDisc ? shortcutDiscFolder(track) : null;
-			const targetFolder = discFolder ? join(folder, discFolder) : folder;
+		const paths = this.shortcutPaths(albumId, folder, albumTracks, multiDisc);
 
-			await mkdir(targetFolder, { recursive: true });
+		for (const track of albumTracks) {
+			const relativePath = paths.get(track.id)!;
+			const filePath = join(folder, relativePath);
+			await mkdir(dirname(filePath), { recursive: true });
 
-			const fileName = shortcutFileName(track, index);
 			const url = buildShortcutUrl(baseUrl, track.id, apiKey, track.duration ?? null);
-			const filePath = join(targetFolder, fileName);
 			await writeFile(filePath, `${url}\n`, 'utf8');
 			written += 1;
 
-			const relativePath = discFolder ? join(discFolder, fileName) : fileName;
 			const { size } = await stat(filePath);
 			const previous = quality
 				? null
@@ -325,6 +386,7 @@ export class MusicStrmService {
 
 		const albumTracks = db
 			.select({
+				id: tracks.id,
 				title: tracks.title,
 				trackNumber: tracks.trackNumber,
 				discNumber: tracks.discNumber
@@ -334,7 +396,11 @@ export class MusicStrmService {
 			.orderBy(tracks.position)
 			.all();
 
-		const missing = await missingShortcutFiles(album.path, albumTracks);
+		const stored = storedShortcutPaths(albumId, album.path);
+		const missing = await missingShortcutFiles(
+			album.path,
+			albumTracks.map((track) => ({ ...track, shortcutPath: stored.get(track.id) }))
+		);
 		if (missing.length === 0) return 0;
 
 		const result = await this.writeAlbumShortcuts(albumId);

@@ -1209,6 +1209,16 @@ export const namingConfigUpdateSchema = z.object({
 	animeEpisodeFormat: z.string().min(1).max(500).optional(),
 	multiEpisodeStyle: multiEpisodeStyleSchema.optional(),
 
+	// Music formats. A track is a file, so its format may not add folders.
+	musicArtistFolderFormat: z.string().min(1).max(200).optional(),
+	musicAlbumFolderFormat: z.string().min(1).max(500).optional(),
+	musicTrackFileFormat: z
+		.string()
+		.min(1)
+		.max(500)
+		.refine((value) => !value.includes('/'), 'The track file format cannot contain "/"')
+		.optional(),
+
 	// Options
 	replaceSpacesWith: z.string().max(10).optional(),
 	colonReplacement: colonReplacementSchema.optional(),

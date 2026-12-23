@@ -1899,14 +1899,16 @@
 						</button>
 					{/if}
 					{#if isAdminUser}
-						<button
-							class="btn gap-1 btn-ghost btn-sm"
-							onclick={() => (isRenameModalOpen = true)}
-							title={m.library_tvDetail_renameFilesTitle()}
-						>
-							<FileEdit class="h-4 w-4" />
-							{m.library_tvDetail_rename()}
-						</button>
+						{#if seriesForDisplay.episodeFileCount > 0}
+							<button
+								class="btn gap-1 btn-ghost btn-sm"
+								onclick={() => (isRenameModalOpen = true)}
+								title={m.library_tvDetail_renameFilesTitle()}
+							>
+								<FileEdit class="h-4 w-4" />
+								{m.library_tvDetail_rename()}
+							</button>
+						{/if}
 					{/if}
 					{#if isAdminUser}
 						<button

@@ -23,11 +23,21 @@ import {
 	albumFolderFor,
 	collectAudioFiles,
 	groupAudioFiles,
+	readAudioTags,
 	type TaggedAudioFile
 } from './audio-folder.js';
 import { normalizeForMatch } from './track-matching.js';
 import { musicStrmService } from './MusicStrmService.js';
 import { sanitizeMusicSegment } from './paths.js';
+import { musicAlbumFolder, musicTrackFileName } from './naming.js';
+import { musicNamingInfo } from './naming-info.js';
+import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
+import type { NamingConfig } from '#lib/server/library/naming/NamingService.js';
+import {
+	createSymlinkImport,
+	moveFile,
+	transferFile
+} from '#lib/server/downloadClients/import/FileTransfer.js';
 import { publishImport } from '#lib/server/notifications/core/app-events.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/MediaBrowserNotifier.js';
 import { invalidateTrackStream } from './playback/resolver.js';
@@ -240,6 +250,10 @@ export class MusicImportService {
 			 *  the auto-match alone. Only meaningful alongside onlyFilePath - the
 			 *  review UI that sets this always operates on exactly one file. */
 			trackIdOverride?: string | null;
+			/** How files reach the library. Unset copies, which keeps a download
+			 *  seeding; only the manual importer asks for anything else. */
+			importMode?: 'move' | 'copy' | 'symlink';
+			preferHardlink?: boolean;
 		} = {}
 	): Promise<MusicImportResult> {
 		// The monitor can ask twice in one cycle, and a person can click import on
@@ -268,22 +282,14 @@ export class MusicImportService {
 				reason: 'already imported'
 			};
 		}
-		const album = db
-			.select({
-				id: albums.id,
-				title: albums.title,
-				year: albums.year,
-				rootFolderId: albums.rootFolderId,
-				mediaItemId: albums.mediaItemId,
-				path: albums.path,
-				hasFile: albums.hasFile,
-				artistName: artists.name
-			})
+		const row = db
+			.select({ album: albums, artist: artists })
 			.from(albums)
 			.innerJoin(artists, eq(albums.artistId, artists.id))
 			.where(eq(albums.id, albumId))
 			.get();
-		if (!album) throw new NotFoundError('Album', albumId);
+		const album = row?.album;
+		if (!row || !album) throw new NotFoundError('Album', albumId);
 
 		if (!album.rootFolderId) {
 			throw new ValidationError('The album has no root folder to import into');
@@ -303,7 +309,12 @@ export class MusicImportService {
 		const stats = await fs.stat(source).catch(() => null);
 		if (!stats?.isDirectory()) throw new ValidationError(`Not a folder: ${sourceFolder}`);
 
-		const files = await collectAudioFiles(source);
+		// A single picked track (the wizard's "import this one file" path, same
+		// as a single TV episode file) reads only that file. Sibling tracks import
+		// as their own jobs and may be moving out of this folder right now.
+		const files = options.onlyFilePath
+			? await this.readPickedFile(source, path.resolve(options.onlyFilePath))
+			: await collectAudioFiles(source);
 		if (files.length === 0) throw new ValidationError(`No audio files found under ${sourceFolder}`);
 
 		// Anchor the album at its own folder, never at the root the caller walked in
@@ -313,22 +324,10 @@ export class MusicImportService {
 		// artist of its own - and stops the files matching their tracklist, because
 		// the matcher works on the path it is given.
 		const albumSourceFolder = albumFolderFor(files);
-		let anchored = files.map((file) => ({
+		const anchored = files.map((file) => ({
 			...file,
 			relativePath: path.relative(albumSourceFolder, file.absolutePath)
 		}));
-
-		// A single picked track (the wizard's "import this one file" path, same
-		// as a single TV episode file) scopes the whole import down to it - the
-		// folder is still walked above because that's what finds the tracklist
-		// to match against, but only this one file ever gets copied/indexed.
-		if (options.onlyFilePath) {
-			const onlyPath = path.resolve(options.onlyFilePath);
-			anchored = anchored.filter((file) => file.absolutePath === onlyPath);
-			if (anchored.length === 0) {
-				throw new ValidationError(`Selected file not found under ${sourceFolder}`);
-			}
-		}
 
 		const { matches, unmatched, trackIdByPath } = this.matchFiles(albumId, anchored);
 
@@ -345,16 +344,19 @@ export class MusicImportService {
 			// else in the release, and copying it in would nest it under a `..`.
 			.filter(({ relativePath }) => relativePath !== '' && !relativePath.startsWith('..'));
 
-		// An upgrade goes where the album already lives: a library adopted from
-		// disk names its folders its own way, and two folders would be two albums.
-		const destinationFolder =
-			replaces && album.path
+		const config = namingSettingsService.getConfigSync();
+		// An album that already has a folder in this root keeps it, so a format
+		// change never splits one album across two folders. An upgrade goes where
+		// the album already lives, wherever that is.
+		const existingFolder =
+			album.path && (replaces || !path.relative(rootFolder.path, album.path).startsWith('..'))
 				? album.path
-				: path.join(
-						rootFolder.path,
-						this.sanitize(album.artistName),
-						this.sanitize(`${album.title}${album.year ? ` (${album.year})` : ''}`)
-					);
+				: null;
+		const destinationFolder =
+			existingFolder ??
+			path.join(rootFolder.path, musicAlbumFolder(musicNamingInfo(album, row.artist), config));
+
+		await this.applyTrackNames(row, planned, trackIdByPath, destinationFolder, config, replaces);
 
 		if (options.dryRun) {
 			return {
@@ -383,12 +385,7 @@ export class MusicImportService {
 			for (const { file, relativePath } of planned) {
 				const target = path.join(destinationFolder, relativePath);
 				await fs.mkdir(path.dirname(target), { recursive: true });
-				try {
-					await fs.copyFile(file.absolutePath, target, constants.COPYFILE_EXCL);
-				} catch (error) {
-					// EEXIST: an earlier import already placed it. Anything else is real.
-					if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-				}
+				await this.placeFile(file.absolutePath, target, options);
 				imported += 1;
 			}
 			await this.indexFiles(albumId, destinationFolder, planned, trackIdByPath, album.mediaItemId);
@@ -425,6 +422,87 @@ export class MusicImportService {
 			unmatchedFiles: unmatched.map((file) => file.fileName),
 			importedFiles: this.toImportedFiles(planned, trackIdByPath)
 		};
+	}
+
+	private async readPickedFile(source: string, picked: string): Promise<TaggedAudioFile[]> {
+		const stats = await fs.stat(picked).catch(() => null);
+		if (path.relative(source, picked).startsWith('..') || !stats?.isFile()) {
+			throw new ValidationError(`Selected file not found under ${source}`);
+		}
+		const name = path.basename(picked);
+		return [await readAudioTags(picked, path.relative(source, picked), name, stats.size)];
+	}
+
+	/**
+	 * Point each planned file at its templated name. A file keeps its source name
+	 * when it has no track to be named after, when another file in this import
+	 * already claimed the name, or when the library holds it under either name
+	 * with a different size (never treat a different file as already imported).
+	 */
+	private async applyTrackNames(
+		row: { album: typeof albums.$inferSelect; artist: typeof artists.$inferSelect },
+		planned: Array<{ file: TaggedAudioFile; relativePath: string }>,
+		trackIdByPath: Map<string, string | null>,
+		destinationFolder: string,
+		config: NamingConfig,
+		/** An upgrade removes the old file first and numbers any clash itself. */
+		replacing = false
+	): Promise<void> {
+		const albumTracks = db.select().from(tracks).where(eq(tracks.albumId, row.album.id)).all();
+		const trackById = new Map(albumTracks.map((track) => [track.id, track]));
+		const multiDisc = albumTracks.some((track) => (track.discNumber ?? 1) > 1);
+		const sizeAt = async (relativePath: string) =>
+			(await fs.stat(path.join(destinationFolder, relativePath)).catch(() => null))?.size;
+		const claimed = new Set<string>();
+
+		for (const item of planned) {
+			const track = trackById.get(trackIdByPath.get(item.file.relativePath) ?? '');
+			if (!track) continue;
+			const name = musicTrackFileName(
+				musicNamingInfo(row.album, row.artist, track, { multiDisc, file: item.file }),
+				path.extname(item.relativePath),
+				config
+			);
+			if (!name) continue;
+			const renamed = path.join(path.dirname(item.relativePath), name);
+			if (claimed.has(renamed)) continue;
+			if (!replacing) {
+				// Imported before under its source name: leave it, don't add a copy.
+				if ((await sizeAt(item.relativePath)) === item.file.sizeBytes) continue;
+				const taken = await sizeAt(renamed);
+				if (taken !== undefined && taken !== item.file.sizeBytes) continue;
+			}
+			claimed.add(renamed);
+			item.relativePath = renamed;
+		}
+	}
+
+	/** An existing target means an earlier import placed it; it is left alone. */
+	private async placeFile(
+		source: string,
+		target: string,
+		options: { importMode?: 'move' | 'copy' | 'symlink'; preferHardlink?: boolean }
+	): Promise<void> {
+		if (await fs.lstat(target).catch(() => null)) return;
+
+		const result =
+			options.importMode === 'move'
+				? await moveFile(source, target)
+				: options.importMode === 'symlink'
+					? await createSymlinkImport(source, target)
+					: options.preferHardlink
+						? await transferFile(source, target, true)
+						: null;
+		if (result) {
+			if (!result.success) throw new ValidationError(result.error ?? `Could not place ${target}`);
+			return;
+		}
+
+		try {
+			await fs.copyFile(source, target, constants.COPYFILE_EXCL);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+		}
 	}
 
 	/**
@@ -570,7 +648,8 @@ export class MusicImportService {
 	 */
 	async importFolderForArtist(
 		artistId: string,
-		sourceFolder: string
+		sourceFolder: string,
+		options: { importMode?: 'move' | 'copy' | 'symlink'; preferHardlink?: boolean } = {}
 	): Promise<MusicArtistImportResult> {
 		const artist = db
 			.select({ id: artists.id })
@@ -608,7 +687,7 @@ export class MusicImportService {
 			}
 
 			try {
-				imported.push(await this.importFolder(matchedAlbum.id, folder.folder));
+				imported.push(await this.importFolder(matchedAlbum.id, folder.folder, options));
 			} catch (error) {
 				logger.warn(
 					{

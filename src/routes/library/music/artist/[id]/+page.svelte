@@ -3,7 +3,8 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { invalidateAll, goto } from '$app/navigation';
 	import type { PageData } from './$types.js';
-	import { Search, X } from '@lucide/svelte';
+	import { FileEdit, Search, X } from '@lucide/svelte';
+	import RenamePreviewModal from '#lib/components/library/RenamePreviewModal.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import ArtistHero from '#lib/components/music/ArtistHero.svelte';
 	import AlbumAccordion from '#lib/components/music/AlbumAccordion.svelte';
@@ -41,6 +42,7 @@
 	let releasesOpen = $state(false);
 	let refreshing = $state(false);
 	let matchOpen = $state(false);
+	let renameOpen = $state(false);
 
 	/**
 	 * Discography grouped the way a series page groups seasons: the primary type
@@ -477,27 +479,37 @@
 					<h2 class="text-lg font-semibold">{m.music_discography()}</h2>
 					<span class="badge badge-ghost badge-sm">{visibleAlbums.length}</span>
 				</div>
-				<div class="group relative w-full max-w-xs">
-					<Search
-						class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
-					/>
-					<input
-						type="text"
-						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
-						placeholder={m.music_filterDiscography()}
-						bind:value={filter}
-						aria-label={m.music_filterDiscography()}
-					/>
-					{#if filter}
-						<button
-							class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
-							onclick={() => (filter = '')}
-							aria-label={m.action_clear()}
-						>
-							<X class="h-3.5 w-3.5" />
-						</button>
-					{/if}
-				</div>
+				{#if data.songs.length > 0}
+					<div class="flex items-center justify-end gap-2 sm:flex-1">
+						{#if data.songs.some((song) => song.file)}
+							<button class="btn gap-1 btn-ghost btn-sm" onclick={() => (renameOpen = true)}>
+								<FileEdit class="h-4 w-4" />
+								{m.music_renameFiles()}
+							</button>
+						{/if}
+						<div class="group relative w-full max-w-xs">
+							<Search
+								class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+							/>
+							<input
+								type="text"
+								class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+								placeholder={m.music_filterDiscography()}
+								bind:value={filter}
+								aria-label={m.music_filterDiscography()}
+							/>
+							{#if filter}
+								<button
+									class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+									onclick={() => (filter = '')}
+									aria-label={m.action_clear()}
+								>
+									<X class="h-3.5 w-3.5" />
+								</button>
+							{/if}
+						</div>
+					</div>
+				{/if}
 			</div>
 
 			{#if albums.length === 0}
@@ -712,6 +724,16 @@
 	loading={deletingFile}
 	onConfirm={removeTrackFile}
 	onCancel={() => (fileToDelete = null)}
+/>
+
+<RenamePreviewModal
+	open={renameOpen}
+	mediaType="music"
+	mediaId={artist.id}
+	wholeArtist
+	mediaTitle={artist.name}
+	onClose={() => (renameOpen = false)}
+	onRenamed={() => invalidateAll()}
 />
 
 <MusicMatchModal

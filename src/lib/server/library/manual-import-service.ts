@@ -1231,7 +1231,9 @@ export class ManualImportService {
 				request.selectedFilePath && request.sourcePath ? request.selectedFilePath : undefined;
 			const result = await musicImportService.importFolder(musicId.id, sourcePath, {
 				onlyFilePath,
-				trackIdOverride: onlyFilePath ? request.trackIdOverride : undefined
+				trackIdOverride: onlyFilePath ? request.trackIdOverride : undefined,
+				importMode: request.importMode,
+				preferHardlink: request.preferHardlink
 			});
 			if (!result.albumPath) {
 				throw new Error(result.reason || 'Album import did not produce a destination path');
@@ -1246,11 +1248,14 @@ export class ManualImportService {
 				importedPath: result.albumPath,
 				importedPaths: [result.albumPath],
 				importedCount: result.filesImported,
-				transferMode: 'copy'
+				transferMode: request.importMode ?? 'copy'
 			};
 		}
 
-		const result = await musicImportService.importFolderForArtist(musicId.id, sourcePath);
+		const result = await musicImportService.importFolderForArtist(musicId.id, sourcePath, {
+			importMode: request.importMode,
+			preferHardlink: request.preferHardlink
+		});
 		if (result.importedAlbums.length === 0) {
 			throw new Error(
 				result.skippedFolders.length > 0
@@ -1274,7 +1279,7 @@ export class ManualImportService {
 			importedPath: importedPaths[0],
 			importedPaths,
 			importedCount: result.importedAlbums.reduce((total, album) => total + album.filesImported, 0),
-			transferMode: 'copy'
+			transferMode: request.importMode ?? 'copy'
 		};
 	}
 
