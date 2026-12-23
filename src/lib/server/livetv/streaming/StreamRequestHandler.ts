@@ -275,7 +275,7 @@ export async function handleStreamGet(
 					const encodedHeaders = encodeProviderHeaders(
 						mergePlaylistUnwrapHeaders(refreshed.providerHeaders, playlist)
 					);
-					urlCache.allowHostsFromPlaylist(lineupId, playlist);
+					urlCache.allowHostsFromPlaylist(lineupId, playlist, retryFinalUrl);
 					const rewritten = rewriteHlsPlaylistUrls(
 						playlist,
 						retryFinalUrl,
@@ -314,7 +314,7 @@ export async function handleStreamGet(
 					});
 				}
 
-				urlCache.allowHostsFromPlaylist(lineupId, playlist);
+				urlCache.allowHostsFromPlaylist(lineupId, playlist, finalUrl);
 				const rewritten = rewriteHlsPlaylistUrls(
 					playlist,
 					finalUrl,
