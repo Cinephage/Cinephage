@@ -30,6 +30,7 @@ const GROUP_BLACKLIST = [
 	// Languages
 	/^(english|german|french|spanish|russian|ukrainian|hungarian|multi|dual|audio)$/i,
 	/^(eng|rus|ukr|hun|ita|spa|fre|ger|dub|sub|subs|esub|mvo|dvo|avo)$/i,
+	/^(truefrench|subfrench|vf[fqbi2]?|vo[fq]|vfstfr|vost(?:fr|a)?)$/i,
 	// File sizes
 	/^\d+(\.\d+)?\s*(gb|mb|tb)$/i,
 	// Dates
