@@ -10,39 +10,34 @@ const handleError: HandleServerError = ({ kind, error, event }) => {
 	const correlationId = event.locals.requestId ?? event.locals.correlationId ?? 'unknown';
 	const supportId = event.locals.supportId ?? createSupportId();
 	const requestLogger = event.locals.logger ?? logger;
+	const context = {
+		requestId: correlationId,
+		correlationId,
+		supportId,
+		logDomain: 'http',
+		method: event.request.method,
+		path: event.url.pathname
+	} as const;
 
 	// `error(...)` thrown by a route, an unknown address and refused input all
 	// come through here too, as `{ status, message }`. They are routine request
 	// outcomes, not failures - log at info and keep the message; only >=500
 	// stays on the uncaught-exception path.
 	if (kind !== 'unknown' && error.status < 500) {
-		requestLogger.info(
-			{
-				requestId: correlationId,
-				correlationId,
-				status: error.status,
-				logDomain: 'http',
-				method: event.request.method,
-				path: event.url.pathname
-			},
-			'Expected HTTP error'
-		);
+		requestLogger.info({ ...context, status: error.status }, 'Expected HTTP error');
 		const code = kind === 'framework' && error.status === 404 ? NOT_FOUND : 'HTTP_ERROR';
 		return { message: error.message, code: (kind === 'app' && error.code) || code, supportId };
 	}
 
-	requestLogger.error(
-		{
-			err: error,
-			requestId: correlationId,
-			correlationId,
-			supportId,
-			logDomain: 'http',
-			method: event.request.method,
-			path: event.url.pathname
-		},
-		'Uncaught exception'
-	);
+	// Refused input and what does not exist: our own classes, thrown on purpose.
+	if (isAppError(error) && error.statusCode < 500) {
+		requestLogger.info(
+			{ ...context, status: error.statusCode, error: error.message },
+			'Request refused'
+		);
+	} else {
+		requestLogger.error({ err: error, ...context }, 'Uncaught exception');
+	}
 
 	if (isAppError(error)) {
 		return {

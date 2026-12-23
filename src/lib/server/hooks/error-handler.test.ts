@@ -68,5 +68,7 @@ describe('handleError', () => {
 			status: error.statusCode,
 			message: 'Bad name'
 		});
+		expect(log.error).not.toHaveBeenCalled();
+		expect(log.info).toHaveBeenCalledOnce();
 	});
 });
