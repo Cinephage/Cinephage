@@ -28,6 +28,18 @@ vi.mock('#lib/server/cinephage/core/CinephageCore.js', () => ({
 	getCinephageCore: () => coreMocks
 }));
 
+const logMocks = vi.hoisted(() => ({
+	info: vi.fn(),
+	debug: vi.fn(),
+	warn: vi.fn(),
+	error: vi.fn()
+}));
+
+vi.mock('#lib/logging/index.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/logging/index.js')>()),
+	createChildLogger: () => logMocks
+}));
+
 import { CinephageLiveProvider } from './CinephageLiveProvider';
 
 const ACCOUNT_ID = 'account-1';
@@ -242,6 +254,29 @@ describe('CinephageLiveProvider.resolveStreamUrl', () => {
 
 		expect(result.success).toBe(true);
 		expect(result.headers).toEqual({ Referer: 'https://zlive.st/' });
+	});
+
+	it.each([
+		['iptv-direct-1', 0],
+		['something-new', 1]
+	])('plays a %s feed without headers', async (unwrap, reports) => {
+		coreMocks.get.mockImplementation(async (path: string) => {
+			if (path === '/api/v1/live/channel/x/France24.fr') {
+				return httpResponse(detailPayload('France24.fr', { unwrap }));
+			}
+			throw new Error(`unexpected path: ${path}`);
+		});
+
+		const result = await new CinephageLiveProvider().resolveStreamUrl(makeAccount(), {
+			externalId: 'France24.fr'
+		});
+
+		expect(result.success).toBe(true);
+		expect(result.headers).toBeUndefined();
+		const unknown = logMocks.info.mock.calls.filter(([, message]) =>
+			String(message).includes('unknown unwrap scheme')
+		);
+		expect(unknown).toHaveLength(reports);
 	});
 
 	it('keeps pre-migration numeric rows on the legacy route', async () => {
