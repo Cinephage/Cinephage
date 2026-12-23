@@ -23,6 +23,7 @@ import type {
 	CachedChannel,
 	LiveTvProviderType
 } from '#lib/types/livetv.js';
+import { streamHost } from './stream-host.js';
 
 const logger = createChildLogger({ module: 'LiveTvStreamService' });
 
@@ -309,7 +310,7 @@ export class LiveTvStreamService implements BackgroundService {
 		if (!safetyCheck.safe) {
 			logger.warn(
 				{
-					url: streamUrl.substring(0, 100)
+					host: streamHost(streamUrl)
 				},
 				'Blocked unsafe stream URL'
 			);
@@ -318,9 +319,9 @@ export class LiveTvStreamService implements BackgroundService {
 			);
 		}
 
-		logger.info(
+		logger.debug(
 			{
-				url: streamUrl.substring(0, 100),
+				host: streamHost(streamUrl),
 				type: resolutionResult.type,
 				providerType
 			},
@@ -400,7 +401,7 @@ export class LiveTvStreamService implements BackgroundService {
 					if (!redirectSafetyCheck.safe) {
 						logger.warn(
 							{
-								url: redirectUrl.substring(0, 100),
+								host: streamHost(redirectUrl),
 								reason: redirectSafetyCheck.reason
 							},
 							'Blocked unsafe stream redirect'

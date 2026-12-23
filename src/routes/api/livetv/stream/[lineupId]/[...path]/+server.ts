@@ -26,6 +26,7 @@ import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.
 import { streamAuthQuery } from '#lib/server/livetv/streaming/stream-auth-query.js';
 import { STB_USER_AGENT } from '#lib/server/livetv/stalker/StalkerPortalClient.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { streamHost } from '#lib/server/livetv/streaming/stream-host.js';
 
 const logger = createChildLogger({ module: 'LiveTvStreamProxy', logDomain: 'livetv' });
 
@@ -665,7 +666,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 			createCamoUnwrapTransform({
 				onFormat: (format) => {
 					if (format !== 'plain-ts') {
-						logger.info({ lineupId, format }, '[LiveTV Segment] Unwrapped camouflaged segment');
+						logger.debug({ lineupId, format }, '[LiveTV Segment] Unwrapped camouflaged segment');
 					}
 				}
 			})
@@ -676,12 +677,17 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 			headers: segmentHeaders(segmentResponseContentType(contentType), LIVETV_SEGMENT_CACHE_MAX_AGE)
 		});
 	} catch (error) {
+		// A player drops the segments under way when its viewer seeks or leaves.
+		if (request.signal.aborted) {
+			logger.debug({ lineupId }, '[LiveTV Segment] The viewer left before the segment came');
+			return new Response(null, { status: 499 });
+		}
 		logger.error(
 			{
 				err: error,
 				...{
 					lineupId,
-					url: decodedUrl.substring(0, 100)
+					host: streamHost(decodedUrl)
 				}
 			},
 			'[LiveTV Segment] Segment proxy failed'

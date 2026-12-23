@@ -15,6 +15,7 @@ import { getLiveTvStreamService } from './LiveTvStreamService.js';
 import type { StreamUrlResolution } from './LiveTvStreamService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { LiveTvProviderType } from '#lib/types/livetv.js';
+import { streamHost } from './stream-host.js';
 
 const logger = createChildLogger({ logDomain: 'livetv' as const });
 
@@ -136,7 +137,7 @@ class StreamUrlCache {
 				{
 					lineupItemId,
 					format,
-					url: cached.url.substring(0, 50),
+					host: streamHost(cached.url),
 					age: Date.now() - cached.createdAt
 				},
 				'[StreamUrlCache] Using cached URL'
@@ -243,7 +244,7 @@ class StreamUrlCache {
 			}
 
 			// Resolve URL only (no HTTP connection opened)
-			logger.info({ lineupItemId, format }, '[StreamUrlCache] Resolving fresh stream URL');
+			logger.debug({ lineupItemId, format }, '[StreamUrlCache] Resolving fresh stream URL');
 			const streamService = getLiveTvStreamService();
 			const result = await streamService.resolveStream(lineupItemId, format);
 
@@ -272,11 +273,11 @@ class StreamUrlCache {
 				allowPrivateLan: result.allowPrivateLan
 			});
 
-			logger.info(
+			logger.debug(
 				{
 					lineupItemId,
 					format,
-					url: result.url.substring(0, 50),
+					host: streamHost(result.url),
 					type: result.type
 				},
 				'[StreamUrlCache] URL resolved and cached'

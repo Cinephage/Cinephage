@@ -227,6 +227,12 @@ function redactString(input: string): string {
 	// Debrid/portal links carry the credential as a path segment (`/d/<token>`).
 	redacted = redacted.replace(/(\/d\/)[A-Za-z0-9_-]{8,}/g, `$1${REDACTED}`);
 
+	// IPTV panels take the account in the path: `/live/<user>/<password>/12.ts`.
+	redacted = redacted.replace(
+		/(https?:\/\/[^/\s"']+\/(?:live|timeshift)\/)[^/\s"'?]+(?:\/[^/\s"'?]*)?/gi,
+		(_match, prefix: string) => `${prefix}${REDACTED}/${REDACTED}`
+	);
+
 	// camelCase compounds: `sessionToken=...`, `apiToken: ...`. The `\b` below
 	// never matches inside a camelCase word, so a token logged as part of a
 	// prefixed identifier slipped through. Values stop at the characters that

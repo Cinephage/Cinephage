@@ -387,7 +387,8 @@ describe('Live TV stream request handler', () => {
 		controller.abort();
 
 		const response = await pending;
-		expect(response.status).toBe(502);
+		// The viewer left: that is no failure of the channel.
+		expect(response.status).toBe(499);
 	});
 	it('applies the playlist unwrap hint to segment proxy URLs', async () => {
 		const playlist =

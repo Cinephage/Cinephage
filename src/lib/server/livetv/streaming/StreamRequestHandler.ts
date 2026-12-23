@@ -37,6 +37,7 @@ import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.
 import { mergePlaylistUnwrapHeaders } from './playlist-unwrap.js';
 import { streamAuthQuery } from './stream-auth-query.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { streamHost } from './stream-host.js';
 
 const logger = createChildLogger({ logDomain: 'livetv' as const });
 
@@ -216,7 +217,7 @@ export async function handleStreamGet(
 				{
 					lineupId,
 					type: resolved.type,
-					url: resolved.url.substring(0, 50)
+					host: streamHost(resolved.url)
 				},
 				'[LiveTV Stream] HLS playlist mode'
 			);
@@ -339,7 +340,7 @@ export async function handleStreamGet(
 			logger.info(
 				{
 					lineupId,
-					url: resolved.url.substring(0, 60)
+					host: streamHost(resolved.url)
 				},
 				'[LiveTV Stream] Direct TS pipe'
 			);
@@ -374,7 +375,7 @@ export async function handleStreamGet(
 					lineupId,
 					type: resolved.type,
 					providerType: resolved.providerType,
-					url: resolved.url.substring(0, 50)
+					host: streamHost(resolved.url)
 				},
 				'[LiveTV Stream] HLS-to-TS conversion mode'
 			);
@@ -414,7 +415,7 @@ export async function handleStreamGet(
 				{
 					lineupId,
 					type: resolved.type,
-					url: resolved.url.substring(0, 60)
+					host: streamHost(resolved.url)
 				},
 				'[LiveTV Stream] Non-HLS stream, direct pipe'
 			);
@@ -429,6 +430,12 @@ export async function handleStreamGet(
 			});
 		}
 	} catch (error) {
+		// Zapping away before the answer is there ends the request: nothing failed.
+		if (request.signal.aborted) {
+			logger.debug({ lineupId }, '[LiveTV Stream] The viewer left before the stream started');
+			return new Response(null, { status: 499 });
+		}
+
 		const message = error instanceof Error ? error.message : 'Stream failed';
 		logger.error({ err: error, ...{ lineupId } }, '[LiveTV Stream] Stream failed');
 
