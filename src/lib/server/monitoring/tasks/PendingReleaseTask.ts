@@ -6,17 +6,29 @@
  *
  * Runs periodically to:
  * 1. Check for pending releases past their processAt time
- * 2. Verify the release is still the best option
- * 3. Grab the release if appropriate
+ * 2. Take the best release that waits for the same movie or episodes, whether
+ *    its own wait is over or not: the delay is there to let it come
+ * 3. Settle the others: they are not needed any more, which is not a failure
+ *    (what cannot be downloaded yet goes on waiting)
  * 4. Clean up expired/superseded entries
  */
 
 import { db } from '#lib/server/db/index.js';
-import { pendingReleases, movies, series, episodes } from '#lib/server/db/schema.js';
-import { eq, inArray } from 'drizzle-orm';
-import { delayProfileService } from '../specifications/DelaySpecification.js';
+import { episodeFiles, indexers, movieFiles, movies, series } from '#lib/server/db/schema.js';
+import { eq } from 'drizzle-orm';
+import {
+	coversTarget,
+	delayProfileService,
+	sharesTarget,
+	type PendingRelease
+} from '../specifications/DelaySpecification.js';
 import { blocklistService } from '../specifications/BlocklistSpecification.js';
+import { computeMovieQualitySlot } from '#lib/server/acquisition/slot-keys.js';
+import { mediaOccupancyService } from '#lib/server/acquisition/MediaOccupancyService.js';
+import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { grabService } from '#lib/server/downloads/GrabService.js';
+import type { GrabTarget } from '#lib/server/downloads/grab-types.js';
+import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
@@ -63,18 +75,16 @@ export async function executePendingReleaseTask(
 
 		// Process releases with cancellation support
 		const releases = ctx ? ctx.iterate(readyReleases) : readyReleases;
+		const failed: PendingRelease[] = [];
+		const unavailable: UnavailableProtocols = new Set();
 		for await (const release of releases) {
+			// The next best one has its turn in the next run: an indexer that is away
+			// would otherwise put every one of them on the blocklist now.
+			if (failed.some((other) => sharesTarget(other, release))) continue;
 			stats.processed++;
 
 			try {
-				const result = await processRelease(release);
-				if (result.grabbed) {
-					stats.grabbed++;
-				} else if (result.expired) {
-					stats.expired++;
-				} else if (result.superseded) {
-					stats.superseded++;
-				}
+				if (!(await processRelease(release, stats, unavailable))) failed.push(release);
 			} catch (error) {
 				stats.failed++;
 				logger.error(
@@ -115,140 +125,136 @@ export async function executePendingReleaseTask(
 	}
 }
 
+/** What the wait was for, as it is now. */
+interface TargetState {
+	target: GrabTarget;
+	/** The item has a file already: only a better release may replace it. */
+	hasFile: boolean;
+	tmdbId: number;
+	/** Movies wanted in several qualities have one place for each of them. */
+	slotOf(resolution: string | undefined): Promise<string>;
+}
+
+/** Protocols whose client did not answer in this run: asking again takes a while. */
+type UnavailableProtocols = Set<string>;
+
+async function isUnavailable(
+	protocol: string,
+	unavailable: UnavailableProtocols
+): Promise<boolean> {
+	if (protocol !== 'torrent' && protocol !== 'usenet') return false;
+	if (unavailable.has(protocol)) return true;
+	if (!(await getDownloadClientManager().isProtocolUnavailable(protocol))) return false;
+	unavailable.add(protocol);
+	return true;
+}
+
 /**
- * Process a single pending release
+ * Whether a release has to wait longer, for a reason that is not its own: its
+ * download client is away, or one of the episodes of a pack is being downloaded
+ * while others still have nothing.
+ */
+async function mustWait(
+	{ protocol }: PendingRelease,
+	{ target }: TargetState,
+	unavailable: UnavailableProtocols
+): Promise<string | undefined> {
+	if (await isUnavailable(protocol, unavailable)) return 'No download client answers';
+	if (target.type !== 'series') return undefined;
+	const { occupied } = await mediaOccupancyService.check(target, { isUpgrade: true });
+	return occupied ? 'Some of its episodes are being downloaded' : undefined;
+}
+
+/**
+ * Process a pending release whose wait is over: grabs the best one that waits for
+ * the same thing, and settles those that are not needed any more. Returns false
+ * when a download could not be started.
  */
 async function processRelease(
-	release: typeof pendingReleases.$inferSelect
-): Promise<{ grabbed: boolean; expired: boolean; superseded: boolean }> {
-	const result = { grabbed: false, expired: false, superseded: false };
+	ready: PendingRelease,
+	stats: ProcessingStats,
+	unavailable: UnavailableProtocols
+): Promise<boolean> {
+	const waiting = await delayProfileService.getPendingForTarget(ready);
+	// Settled earlier in this run, along with a better one.
+	if (!waiting.some((release) => release.id === ready.id)) return true;
 
-	// Check if content still exists and needs the file
-	if (release.movieId) {
-		const movie = await db.query.movies.findFirst({
-			where: eq(movies.id, release.movieId)
-		});
-
-		if (!movie) {
-			logger.debug(
-				{
-					releaseId: release.id
-				},
-				'[PendingReleaseTask] Movie no longer exists, expiring release'
-			);
-			await delayProfileService.markAsExpired(release.id);
-			result.expired = true;
-			return result;
-		}
-
-		// Check if movie already has a file
-		if (movie.hasFile) {
-			logger.debug(
-				{
-					releaseId: release.id,
-					movieId: movie.id
-				},
-				'[PendingReleaseTask] Movie already has file, expiring release'
-			);
-			await delayProfileService.markAsExpired(release.id);
-			result.expired = true;
-			return result;
-		}
-
-		// Check if not monitored anymore
-		if (!movie.monitored) {
-			logger.debug(
-				{
-					releaseId: release.id
-				},
-				'[PendingReleaseTask] Movie no longer monitored, expiring release'
-			);
-			await delayProfileService.markAsExpired(release.id);
-			result.expired = true;
-			return result;
-		}
-	}
-
-	if (release.seriesId) {
-		const seriesData = await db.query.series.findFirst({
-			where: eq(series.id, release.seriesId)
-		});
-
-		if (!seriesData) {
-			logger.debug(
-				{
-					releaseId: release.id
-				},
-				'[PendingReleaseTask] Series no longer exists, expiring release'
-			);
-			await delayProfileService.markAsExpired(release.id);
-			result.expired = true;
-			return result;
-		}
-
-		// Check episode status if episode IDs provided
-		if (release.episodeIds && release.episodeIds.length > 0) {
-			const episodeData = await db.query.episodes.findMany({
-				where: inArray(episodes.id, release.episodeIds)
-			});
-
-			// Check if all episodes already have files
-			const allHaveFiles = episodeData.every((e) => e.hasFile);
-			if (allHaveFiles) {
-				logger.debug(
-					{
-						releaseId: release.id
-					},
-					'[PendingReleaseTask] All episodes already have files, expiring release'
-				);
-				await delayProfileService.markAsExpired(release.id);
-				result.expired = true;
-				return result;
-			}
-		}
-	}
-
-	// Check blocklist
-	const blocklistResult = await blocklistService.isBlocklisted(
-		{
-			title: release.title,
-			score: release.score,
-			infoHash: release.infoHash ?? undefined
-		},
-		{
-			movieId: release.movieId ?? undefined,
-			seriesId: release.seriesId ?? undefined
-		}
-	);
-
-	if (blocklistResult.blocked) {
+	const state = await readTarget(ready);
+	if ('gone' in state) {
 		logger.debug(
-			{
-				releaseId: release.id,
-				reason: blocklistResult.reason
-			},
-			'[PendingReleaseTask] Release is now blocklisted, expiring'
+			{ releaseId: ready.id, reason: state.gone },
+			'[PendingReleaseTask] Release not needed any more, expiring'
 		);
-		await delayProfileService.markAsExpired(release.id);
-		result.expired = true;
-		return result;
+		await delayProfileService.markAsExpired(ready.id);
+		stats.expired++;
+		return true;
 	}
 
-	// Try to grab the release
-	const grabResult = await grabPendingRelease(release);
+	const slot = await state.slotOf(ready.quality?.resolution);
+	const candidates: PendingRelease[] = [];
+	for (const release of waiting) {
+		// A better one takes its place only if nothing is lost with it.
+		const better = release.score > ready.score && coversTarget(release, ready);
+		if (release.id !== ready.id && !better) continue;
+		if ((await state.slotOf(release.quality?.resolution)) === slot) candidates.push(release);
+	}
 
-	if (grabResult.success) {
-		await delayProfileService.markAsGrabbed(release.id);
-		result.grabbed = true;
-		logger.info(
-			{
-				releaseId: release.id,
-				title: release.title
-			},
-			'[PendingReleaseTask] Successfully grabbed pending release'
-		);
-	} else {
-		// If grab failed, add to blocklist and expire
+	for (const release of candidates) {
+		const current = release.id === ready.id ? state : await readTarget(release);
+		const obstacle = 'gone' in current ? undefined : await mustWait(release, current, unavailable);
+		if (obstacle) {
+			logger.debug(
+				{ releaseId: release.id, title: release.title, reason: obstacle },
+				'[PendingReleaseTask] Pending release goes on waiting'
+			);
+			continue;
+		}
+
+		const result =
+			'gone' in current
+				? { outcome: 'rejected' as const, reason: current.gone }
+				: await grabPendingRelease(release, current);
+
+		if (result.outcome === 'grabbed') {
+			await delayProfileService.markAsGrabbed(release.id);
+			stats.grabbed++;
+
+			const others: string[] = [];
+			for (const other of await delayProfileService.getPendingForTarget(release)) {
+				if (!coversTarget(release, other)) continue;
+				if ((await state.slotOf(other.quality?.resolution)) === slot) others.push(other.id);
+			}
+			await delayProfileService.markAsSuperseded(others, release.title);
+			stats.superseded += others.length;
+			logger.info(
+				{ releaseId: release.id, title: release.title, superseded: others.length },
+				'[PendingReleaseTask] Successfully grabbed pending release'
+			);
+			return true;
+		}
+
+		if (result.outcome === 'failed' && (await isUnavailable(release.protocol, unavailable))) {
+			// The client went away: the release did nothing wrong.
+			logger.warn(
+				{ releaseId: release.id, title: release.title, error: result.reason },
+				'[PendingReleaseTask] Download client unavailable, trying again later'
+			);
+			return false;
+		}
+
+		await delayProfileService.markAsExpired(release.id);
+		stats.expired++;
+
+		if (result.outcome === 'rejected') {
+			// Not wanted now, for instance because the item is downloading: there is
+			// nothing wrong with the release, which a later search may want again.
+			logger.debug(
+				{ releaseId: release.id, title: release.title, reason: result.reason },
+				'[PendingReleaseTask] Pending release rejected, expiring'
+			);
+			continue;
+		}
+
 		await blocklistService.addToBlocklist(
 			{
 				title: release.title,
@@ -263,53 +269,103 @@ async function processRelease(
 				seriesId: release.seriesId ?? undefined,
 				episodeIds: release.episodeIds ?? undefined,
 				reason: 'download_failed',
-				message: grabResult.error,
+				message: result.reason,
 				expiresInHours: 24 // Short expiry for transient errors
 			}
 		);
-
-		await delayProfileService.markAsExpired(release.id);
-		result.expired = true;
 		logger.warn(
-			{
-				releaseId: release.id,
-				error: grabResult.error
-			},
+			{ releaseId: release.id, title: release.title, error: result.reason },
 			'[PendingReleaseTask] Failed to grab pending release, blocklisted'
 		);
+		return false;
+	}
+	return true;
+}
+
+/**
+ * Look the target of a release up, or tell why nothing is to be grabbed for it.
+ */
+async function readTarget(release: PendingRelease): Promise<TargetState | { gone: string }> {
+	const heldAt = Date.parse(release.addedAt ?? '') || 0;
+	const cameSince = (file: { dateAdded: string | null }) =>
+		(Date.parse(file.dateAdded ?? '') || 0) > heldAt;
+
+	if (release.movieId) {
+		const movie = await db.query.movies.findFirst({ where: eq(movies.id, release.movieId) });
+		if (!movie) return { gone: 'Movie no longer exists' };
+		if (!movie.monitored) return { gone: 'Movie no longer monitored' };
+
+		const slotOf = (resolution: string | undefined) =>
+			computeMovieQualitySlot(
+				movie.desiredQualities,
+				movie.scoringProfileId,
+				resolution as Resolution | undefined
+			);
+		const files = await db.query.movieFiles.findMany({
+			where: eq(movieFiles.movieId, movie.id),
+			columns: { dateAdded: true, quality: true }
+		});
+		const slot = await slotOf(release.quality?.resolution);
+		for (const file of files) {
+			if (cameSince(file) && (await slotOf(file.quality?.resolution)) === slot) {
+				return { gone: 'Movie got a file during the wait' };
+			}
+		}
+
+		return {
+			target: { type: 'movie', movieId: movie.id },
+			hasFile: files.length > 0,
+			tmdbId: movie.tmdbId,
+			slotOf
+		};
 	}
 
-	return result;
+	if (!release.seriesId) return { gone: 'No media target for pending release' };
+	const show = await db.query.series.findFirst({ where: eq(series.id, release.seriesId) });
+	if (!show) return { gone: 'Series no longer exists' };
+
+	const wanted = release.episodeIds ?? [];
+	const files = await db.query.episodeFiles.findMany({
+		where: eq(episodeFiles.seriesId, show.id),
+		columns: { dateAdded: true, episodeIds: true }
+	});
+	const covering = (id: string) => files.filter((file) => file.episodeIds?.includes(id));
+	if (wanted.length > 0 && wanted.every((id) => covering(id).some(cameSince))) {
+		return { gone: 'All episodes got a file during the wait' };
+	}
+
+	return {
+		// Preserve the FULL delayed scope: collapsing a season/multi-episode
+		// pack to its first episode weakens identity checks and lets sibling
+		// episodes be grabbed concurrently for what is one acquisition.
+		target:
+			wanted.length === 1
+				? { type: 'episode', episodeId: wanted[0], seriesId: show.id }
+				: { type: 'series', seriesId: show.id, episodeIds: wanted },
+		hasFile: wanted.some((id) => covering(id).length > 0),
+		tmdbId: show.tmdbId,
+		slotOf: async () => 'episodes'
+	};
 }
 
 /**
  * Attempt to grab a pending release via the full GrabService pipeline (with delay skipped).
  */
 async function grabPendingRelease(
-	release: typeof pendingReleases.$inferSelect
-): Promise<{ success: boolean; error?: string }> {
+	release: PendingRelease,
+	{ target, hasFile, tmdbId }: TargetState
+): Promise<{ outcome: 'grabbed' } | { outcome: 'rejected' | 'failed'; reason: string }> {
 	try {
 		if (!release.downloadUrl && !release.magnetUrl) {
-			return { success: false, error: 'No download URL or magnet for release' };
+			return { outcome: 'rejected', reason: 'No download URL or magnet for release' };
 		}
 
-		// Build the grab target from stored IDs
-		let target: import('#lib/server/downloads/grab-types.js').GrabTarget;
-		if (release.movieId) {
-			target = { type: 'movie', movieId: release.movieId };
-		} else if (release.seriesId && release.episodeIds && release.episodeIds.length > 0) {
-			// Preserve the FULL delayed scope: collapsing a season/multi-episode
-			// pack to its first episode weakens identity checks and lets sibling
-			// episodes be grabbed concurrently for what is one acquisition.
-			target =
-				release.episodeIds.length === 1
-					? { type: 'episode', episodeId: release.episodeIds[0], seriesId: release.seriesId }
-					: { type: 'series', seriesId: release.seriesId, episodeIds: release.episodeIds };
-		} else if (release.seriesId) {
-			target = { type: 'series', seriesId: release.seriesId, episodeIds: [] };
-		} else {
-			return { success: false, error: 'No media target for pending release' };
-		}
+		const indexer = release.indexerId
+			? await db.query.indexers.findFirst({
+					where: eq(indexers.id, release.indexerId),
+					columns: { name: true }
+				})
+			: undefined;
 
 		const result = await grabService.grab({
 			release: {
@@ -318,9 +374,15 @@ async function grabPendingRelease(
 				downloadUrl: release.downloadUrl ?? undefined,
 				magnetUrl: release.magnetUrl ?? undefined,
 				indexerId: release.indexerId ?? undefined,
+				indexerName: indexer?.name,
 				size: release.size ?? undefined,
 				protocol: (release.protocol as 'torrent' | 'usenet' | 'streaming') ?? 'torrent',
-				publishDate: release.publishDate ? new Date(release.publishDate) : undefined
+				publishDate: release.publishDate ? new Date(release.publishDate) : undefined,
+				minimumRatio: release.minimumRatio ?? undefined,
+				minimumSeedTime: release.minimumSeedTime ?? undefined,
+				// The release was matched to this item before it was held, maybe by
+				// an ID that is not kept: a localized title alone could fail here.
+				tmdbId
 			},
 			target,
 			options: {
@@ -328,21 +390,17 @@ async function grabPendingRelease(
 				skipBlocklist: false,
 				allowSidegrade: false,
 				isAutomatic: true,
+				isUpgrade: hasFile,
 				skipDelay: true
 			}
 		});
 
-		if (result.success) {
-			logger.info(
-				{ title: release.title },
-				'[PendingReleaseTask] Successfully grabbed pending release'
-			);
-			return { success: true };
+		if (result.success) return { outcome: 'grabbed' };
+		if (!result.decision.accepted) {
+			return { outcome: 'rejected', reason: result.decision.reason };
 		}
-
-		return { success: false, error: result.decision?.reason ?? result.error ?? 'Grab rejected' };
+		return { outcome: 'failed', reason: result.error ?? 'Grab failed' };
 	} catch (error) {
-		const message = error instanceof Error ? error.message : 'Unknown error';
-		return { success: false, error: message };
+		return { outcome: 'failed', reason: error instanceof Error ? error.message : 'Unknown error' };
 	}
 }
