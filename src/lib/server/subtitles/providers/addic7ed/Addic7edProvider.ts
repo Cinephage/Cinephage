@@ -19,52 +19,25 @@ import type {
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
-import * as cheerio from 'cheerio';
 import {
 	TooManyRequests,
 	DownloadLimitExceeded,
 	ServiceUnavailable,
 	AuthenticationError
 } from '../../errors/ProviderErrors';
+import { languageSatisfies } from '../../requirement-matcher';
+import { findShowByName, showTitles } from '../show-name';
+import {
+	ADDIC7ED_LANGUAGES,
+	parseEpisodeLinks,
+	parseEpisodePage,
+	type EpisodeLink,
+	type EpisodeName,
+	type EpisodePage,
+	type EpisodeSubtitle
+} from './pages';
 
 const BASE_URL = 'https://www.addic7ed.com';
-
-/** Addic7ed language codes */
-const ADDIC7ED_LANGUAGES: Record<string, number> = {
-	en: 1, // English
-	es: 4, // Spanish
-	fr: 8, // French
-	de: 7, // German
-	it: 9, // Italian
-	pt: 10, // Portuguese
-	'pt-br': 48, // Brazilian Portuguese
-	nl: 11, // Dutch
-	pl: 12, // Polish
-	ru: 19, // Russian
-	ar: 38, // Arabic
-	he: 23, // Hebrew
-	tr: 16, // Turkish
-	el: 27, // Greek
-	hu: 24, // Hungarian
-	ro: 13, // Romanian
-	cs: 14, // Czech
-	sv: 18, // Swedish
-	da: 29, // Danish
-	fi: 17, // Finnish
-	no: 30, // Norwegian
-	ja: 37, // Japanese
-	ko: 45, // Korean
-	zh: 21, // Chinese
-	vi: 25, // Vietnamese
-	bg: 35, // Bulgarian
-	hr: 31, // Croatian
-	sr: 32, // Serbian
-	sk: 26, // Slovak
-	sl: 41, // Slovenian
-	uk: 46, // Ukrainian
-	ca: 49, // Catalan
-	eu: 47 // Basque
-};
 
 export class Addic7edProvider extends BaseSubtitleProvider {
 	// Parses isHi per search result.
@@ -79,7 +52,7 @@ export class Addic7edProvider extends BaseSubtitleProvider {
 	}
 
 	get supportedLanguages(): LanguageCode[] {
-		return Object.keys(ADDIC7ED_LANGUAGES);
+		return [...new Set(Object.values(ADDIC7ED_LANGUAGES))];
 	}
 
 	get supportsHashSearch(): boolean {
@@ -90,8 +63,8 @@ export class Addic7edProvider extends BaseSubtitleProvider {
 	 * Check if this is a TV show search (Addic7ed is TV-only)
 	 */
 	canSearch(criteria: SubtitleSearchCriteria): boolean {
-		// Addic7ed only supports TV shows
-		if (criteria.season === undefined) {
+		// Addic7ed only supports TV shows, and has no packs of a season
+		if (criteria.season === undefined || criteria.episode === undefined) {
 			return false;
 		}
 		return super.canSearch(criteria);
@@ -104,75 +77,29 @@ export class Addic7edProvider extends BaseSubtitleProvider {
 		criteria: SubtitleSearchCriteria,
 		options?: ProviderSearchOptions
 	): Promise<SubtitleSearchResult[]> {
-		// Only TV shows supported
-		if (criteria.season === undefined) {
+		if (criteria.season === undefined || criteria.episode === undefined) {
 			return [];
 		}
 
 		try {
-			const results: SubtitleSearchResult[] = [];
+			const page = await this.findEpisode(criteria, options?.timeout);
+			const label = `S${String(criteria.season).padStart(2, '0')}E${String(criteria.episode).padStart(2, '0')}`;
 
-			// Search for the show
-			const showName = criteria.seriesTitle || criteria.title;
-			const searchUrl = `${BASE_URL}/search.php?search=${encodeURIComponent(showName)}&Submit=Search`;
-
-			const searchResponse = await this.makeRequest(searchUrl, options?.timeout);
-			if (!searchResponse.ok) {
-				logger.warn({ status: searchResponse.status }, '[Addic7ed] Search request failed');
-				return results;
-			}
-
-			const searchHtml = await searchResponse.text();
-
-			// Check if we got redirected to a show page directly
-			const finalUrl = searchResponse.url;
-			let showPageHtml = searchHtml;
-
-			if (!finalUrl.includes('/show/')) {
-				// Parse search results and find the best match
-				const showUrl = this.findShowUrl(searchHtml, showName);
-				if (!showUrl) {
-					return results;
-				}
-
-				const showResponse = await this.makeRequest(`${BASE_URL}${showUrl}`, options?.timeout);
-				if (!showResponse.ok) {
-					return results;
-				}
-				showPageHtml = await showResponse.text();
-			}
-
-			// Get episode page URL
-			const episodeUrl = this.findEpisodeUrl(showPageHtml, criteria.season, criteria.episode || 1);
-
-			if (!episodeUrl) {
-				return results;
-			}
-
-			// Fetch episode page
-			const episodeResponse = await this.makeRequest(`${BASE_URL}${episodeUrl}`, options?.timeout);
-			if (!episodeResponse.ok) {
-				return results;
-			}
-
-			const episodeHtml = await episodeResponse.text();
-
-			// Parse subtitles from episode page
-			const subtitleItems = this.parseEpisodeSubtitles(episodeHtml, criteria.languages);
-
-			// Transform to our format
-			for (const item of subtitleItems) {
-				results.push({
+			const results = (page?.subtitles ?? [])
+				.filter(({ language }) =>
+					criteria.languages.some((wanted) => languageSatisfies(language, wanted))
+				)
+				.map((item): SubtitleSearchResult => ({
 					providerId: this.id,
 					providerName: this.name,
-					providerSubtitleId: item.downloadUrl,
+					providerSubtitleId: item.downloadPath,
 
 					language: item.language,
-					title: `${showName} S${criteria.season?.toString().padStart(2, '0')}E${(criteria.episode || 1).toString().padStart(2, '0')}`,
+					title: `${criteria.seriesTitle || criteria.title} ${label}`,
 					releaseName: item.version,
 
 					isForced: false,
-					isHearingImpaired: item.isHi,
+					isHearingImpaired: item.isHearingImpaired,
 					format: 'srt',
 
 					isHashMatch: false,
@@ -180,8 +107,7 @@ export class Addic7edProvider extends BaseSubtitleProvider {
 
 					downloadCount: item.downloads,
 					uploader: item.uploader
-				});
-			}
+				}));
 
 			this.logSearch(criteria, results.length);
 			return results;
@@ -189,6 +115,44 @@ export class Addic7edProvider extends BaseSubtitleProvider {
 			this.logError('search', error);
 			throw error;
 		}
+	}
+
+	/**
+	 * The page of the episode. A search for "Fallout 02x08" leads straight to it when
+	 * nothing else answers to that, else to a list of the episodes that do.
+	 */
+	private async findEpisode(
+		criteria: SubtitleSearchCriteria,
+		timeout?: number
+	): Promise<EpisodePage | null> {
+		const { season, episode } = criteria;
+		const isWanted = (found: EpisodeName) => found.season === season && found.episode === episode;
+		const number = `${String(season).padStart(2, '0')}x${String(episode).padStart(2, '0')}`;
+
+		for (const title of showTitles(criteria)) {
+			const query = encodeURIComponent(`${title} ${number}`);
+			const html = await this.fetchPage(`/search.php?search=${query}&Submit=Search`, timeout);
+			const page = parseEpisodePage(html);
+			if (page) {
+				if (isWanted(page) && findShowByName([page.show], criteria) === 0) return page;
+				continue;
+			}
+
+			const links = new Map<string, EpisodeLink>();
+			for (const link of parseEpisodeLinks(html)) {
+				if (isWanted(link)) links.set(link.show, link);
+			}
+			const shows = [...links.keys()];
+			const link = links.get(shows[findShowByName(shows, criteria)]);
+			if (link) return parseEpisodePage(await this.fetchPage(link.path, timeout));
+		}
+		return null;
+	}
+
+	private async fetchPage(path: string, timeout?: number): Promise<string> {
+		const response = await this.makeRequest(`${BASE_URL}${path}`, timeout);
+		if (!response.ok) throw new Error(`Addic7ed returned ${response.status}`);
+		return response.text();
 	}
 
 	/**
@@ -332,140 +296,9 @@ export class Addic7edProvider extends BaseSubtitleProvider {
 	}
 
 	/**
-	 * Find show URL from search results
-	 */
-	private findShowUrl(html: string, showName: string): string | null {
-		const $ = cheerio.load(html);
-		const searchLower = showName.toLowerCase();
-
-		let bestUrl: string | null = null;
-		let bestScore = 0;
-
-		$('table.tabel tbody tr td a').each((_, el) => {
-			const href = $(el).attr('href');
-			const text = $(el).text().toLowerCase();
-
-			if (href?.includes('/show/')) {
-				// Calculate simple match score
-				let score = 0;
-				const searchWords = searchLower.split(/\s+/);
-				for (const word of searchWords) {
-					if (text.includes(word)) {
-						score += 1;
-					}
-				}
-
-				if (score > 0 && score > bestScore) {
-					bestUrl = href;
-					bestScore = score;
-				}
-			}
-		});
-
-		return bestUrl;
-	}
-
-	/**
-	 * Find episode URL on show page
-	 */
-	private findEpisodeUrl(html: string, season: number, episode: number): string | null {
-		const $ = cheerio.load(html);
-
-		let episodeUrl: string | null = null;
-
-		$('a').each((_, el) => {
-			const href = $(el).attr('href') || '';
-			// Pattern: /serie/ShowName/Season/Episode/EpisodeName
-			const match = href.match(/\/serie\/[^/]+\/(\d+)\/(\d+)\//);
-
-			if (match) {
-				const urlSeason = parseInt(match[1], 10);
-				const urlEpisode = parseInt(match[2], 10);
-
-				if (urlSeason === season && urlEpisode === episode) {
-					episodeUrl = href;
-					return false; // Break loop
-				}
-			}
-		});
-
-		return episodeUrl;
-	}
-
-	/**
-	 * Parse subtitles from episode page
-	 */
-	private parseEpisodeSubtitles(
-		html: string,
-		requestedLanguages: LanguageCode[]
-	): Array<{
-		language: string;
-		version: string;
-		downloadUrl: string;
-		isHi: boolean;
-		downloads?: number;
-		uploader?: string;
-	}> {
-		const $ = cheerio.load(html);
-		const items: Array<{
-			language: string;
-			version: string;
-			downloadUrl: string;
-			isHi: boolean;
-			downloads?: number;
-			uploader?: string;
-		}> = [];
-
-		// Find subtitle tables
-		$('.tabel95').each((_, table) => {
-			const $table = $(table);
-
-			// Get language from header
-			const langHeader = $table.find('.language').text().toLowerCase().trim();
-			const langEntry = Object.entries(ADDIC7ED_LANGUAGES).find(([, name]) =>
-				langHeader.includes(name.toString())
-			);
-
-			if (!langEntry) return;
-
-			const isoLang = langEntry[0];
-			if (!requestedLanguages.includes(isoLang)) return;
-
-			// Get version/release info
-			const version = $table.find('.NewsTitle').text().trim();
-
-			// Get download link
-			const downloadLink = $table.find('a.buttonDownload').attr('href');
-			if (!downloadLink) return;
-
-			// Check for HI
-			const isHi = $table.find('img[src*="icon-cc"]').length > 0;
-
-			// Get uploader
-			const uploader = $table.find('.newsDate a').first().text().trim();
-
-			// Get download count
-			const statsText = $table.find('.newsDate').text();
-			const downloadsMatch = statsText.match(/(\d+)\s+Downloads/);
-			const downloads = downloadsMatch ? parseInt(downloadsMatch[1], 10) : undefined;
-
-			items.push({
-				language: isoLang,
-				version,
-				downloadUrl: downloadLink,
-				isHi,
-				downloads,
-				uploader
-			});
-		});
-
-		return items;
-	}
-
-	/**
 	 * Calculate match score
 	 */
-	private calculateScore(item: { downloads?: number; version?: string }): number {
+	private calculateScore(item: EpisodeSubtitle): number {
 		let score = 50; // Base score for title/episode match
 
 		// Version/release info bonus
