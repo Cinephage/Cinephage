@@ -2106,6 +2106,8 @@ export class MonitoringSearchService {
 			const readOnlySpec = new EpisodeReadOnlyFolderSpecification();
 			const cooldownSpec = new EpisodeSearchCooldownSpecification(cooldownHours);
 			const autoSearchPausedSpec = new EpisodeAutoSearchPausedSpecification();
+			// Episodes that a release taken during this run brings along.
+			const settled = new Set<string>();
 
 			for (const episode of episodesWithFiles) {
 				// Check for cancellation before each episode
@@ -2114,6 +2116,7 @@ export class MonitoringSearchService {
 				}
 
 				if (!episode.series) continue;
+				if (settled.has(episode.id)) continue;
 
 				// Get existing files for this specific episode and pick the best one
 				const allSeriesFiles = await db.query.episodeFiles.findMany({
@@ -2171,6 +2174,9 @@ export class MonitoringSearchService {
 				}
 
 				if (!dryRun) {
+					// Nothing can be grabbed for an episode that is on its way already
+					if (await this.areEpisodesAlreadyDownloading([episode.id])) continue;
+
 					await db
 						.update(episodes)
 						.set({ lastSearchTime: new Date().toISOString() })
@@ -2178,12 +2184,12 @@ export class MonitoringSearchService {
 				}
 
 				// Search for better releases
-				const { result: searchResult, detail } = await this.searchAndUpgradeEpisode(
-					episode.series,
-					episode,
-					existingFile,
-					dryRun
-				);
+				const {
+					result: searchResult,
+					detail,
+					settledEpisodeIds
+				} = await this.searchAndUpgradeEpisode(episode.series, episode, existingFile, dryRun);
+				for (const id of settledEpisodeIds ?? []) settled.add(id);
 				results.push(searchResult);
 				if (detail) {
 					details.push(detail);
@@ -2593,7 +2599,12 @@ export class MonitoringSearchService {
 		episode: typeof episodes.$inferSelect,
 		existingFile: typeof episodeFiles.$inferSelect,
 		dryRun: boolean = false
-	): Promise<{ result: ItemSearchResult; detail?: UpgradeDecisionDetail }> {
+	): Promise<{
+		result: ItemSearchResult;
+		detail?: UpgradeDecisionDetail;
+		/** Episodes of the release that was grabbed or put on hold: they need no search now. */
+		settledEpisodeIds?: string[];
+	}> {
 		const title = `${seriesData.title} S${episode.seasonNumber.toString().padStart(2, '0')}E${episode.episodeNumber.toString().padStart(2, '0')}`;
 
 		// Get existing file name for scoring
@@ -2859,17 +2870,30 @@ export class MonitoringSearchService {
 						return { result, detail };
 					}
 
-					// This is an upgrade! Grab it
+					// This is an upgrade! Grab it, with a pack for all of its episodes: the
+					// grab then checks that most of them gain from it.
+					const episodeIds = await this.getEpisodesOfRelease(release, seriesData.id, episode);
 					const grabResult = await this.grabRelease(release, {
 						mediaType: 'tv',
 						seriesId: seriesData.id,
-						episodeIds: [episode.id],
+						episodeIds,
 						seasonNumber: episode.seasonNumber,
 						isAutomatic: true,
 						isUpgrade: true
 					});
 
+					// A pack that is worth it for this episode only: a release further down
+					// may be the episode by itself.
+					if (episodeIds.length > 1 && grabResult.rejectionType === 'not_upgrade') {
+						lastRejectionReason = grabResult.error;
+						continue;
+					}
+
 					return {
+						settledEpisodeIds:
+							grabResult.success || grabResult.rejectionType === 'pending_delay'
+								? episodeIds
+								: undefined,
 						result: {
 							itemId: episode.id,
 							itemType: 'episode',
@@ -3501,6 +3525,24 @@ export class MonitoringSearchService {
 				error: message
 			};
 		}
+	}
+
+	/** The episodes a release brings when it is taken for `episode`. */
+	private async getEpisodesOfRelease(
+		release: EnhancedReleaseResult,
+		seriesId: string,
+		episode: Pick<typeof episodes.$inferSelect, 'id' | 'seasonNumber'>
+	): Promise<string[]> {
+		const parsed = release.parsed.episode ?? release.episodeMatch;
+		// A pointer into a living pack selects the files of one episode.
+		if (!parsed?.isSeasonPack || this.isEpisodePointerRelease(release)) return [episode.id];
+
+		const seasons = new Set([episode.seasonNumber, ...(parsed.seasons ?? [])]);
+		const ids = new Set([episode.id]);
+		for (const season of seasons) {
+			for (const id of await getAiredSeasonEpisodeIds(seriesId, season)) ids.add(id);
+		}
+		return [...ids];
 	}
 
 	private isEpisodePointerRelease(release: Pick<EnhancedReleaseResult, 'guid' | 'title'>): boolean {

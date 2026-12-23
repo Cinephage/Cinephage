@@ -351,6 +351,62 @@ describe('MonitoringSearchService - searchEpisodeUpgrades', () => {
 		}
 	});
 
+	describe('with a season pack', () => {
+		const PACK = 'Test Series S01 1080p WEB-DL-GROUP';
+		const pack = createSearchRelease({
+			title: PACK,
+			guid: 'pack',
+			parsed: { episode: { isSeasonPack: true, season: 1, seasons: [1] } }
+		});
+		const single = createSearchRelease({
+			title: 'Test Series S01E01 1080p WEB-DL-GROUP',
+			guid: 'single',
+			parsed: { episode: { isSeasonPack: false, season: 1, episodes: [1] } }
+		});
+		const run = () => service.searchForUpgrades({ seriesIds: [SERIES_ID], ignoreCooldown: true });
+		const scopes = (spy: { mock: { calls: unknown[][] } }) =>
+			spy.mock.calls.map(([release, options]) => [
+				(release as { guid: string }).guid,
+				(options as { episodeIds: string[] }).episodeIds
+			]);
+
+		beforeEach(() => {
+			findManyEpisodesMock.mockResolvedValue(
+				[episodeS01E01, episodeS01E02].map((ep) => ({ ...ep, airDate: '2026-01-01' }))
+			);
+			findManyEpisodeFilesMock.mockResolvedValue([fileForEp1, fileForEp2]);
+			searchEnhancedMock.mockResolvedValue({ releases: [pack, single], rejections: [] });
+		});
+
+		it.each([
+			['grabbed', { success: true, releaseName: PACK, queueItemId: 'queue-1' }],
+			['held back by the delay profile', { success: false, rejectionType: 'pending_delay' }]
+		])('takes it once for the whole season when it is %s', async (_name, outcome) => {
+			const grab = vi.spyOn(asTestable(service), 'grabRelease').mockResolvedValue(outcome);
+
+			await run();
+
+			expect(scopes(grab)).toEqual([['pack', ['ep-1', 'ep-2']]]);
+			expect(searchEnhancedMock).toHaveBeenCalledTimes(1);
+		});
+
+		it('goes on to the next release when too few episodes gain from it', async () => {
+			findManyEpisodesMock.mockResolvedValueOnce([episodeS01E01]);
+			const grab = vi
+				.spyOn(asTestable(service), 'grabRelease')
+				.mockResolvedValueOnce({ success: false, rejectionType: 'not_upgrade' })
+				.mockResolvedValue({ success: true, releaseName: single.title });
+
+			const { items } = await run();
+
+			expect(scopes(grab)).toEqual([
+				['pack', ['ep-1', 'ep-2']],
+				['single', ['ep-1']]
+			]);
+			expect(items[0]).toMatchObject({ grabbed: true, grabbedRelease: single.title });
+		});
+	});
+
 	it('should skip episodes that have no matching file in episodeIds', async () => {
 		const episodeWithNoFile = {
 			...createEpisode({ id: 'ep-3', episodeNumber: 3 }),
