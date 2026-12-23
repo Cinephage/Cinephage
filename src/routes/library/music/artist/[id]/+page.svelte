@@ -178,11 +178,6 @@
 
 	async function removeArtist(deleteFiles: boolean, removeFromLibrary: boolean) {
 		if (deleting) return;
-
-		if (!deleteFiles && !removeFromLibrary) {
-			deleteOpen = false;
-			return;
-		}
 		deleting = true;
 		try {
 			const params = new URLSearchParams({
@@ -201,7 +196,7 @@
 				toasts.success(m.music_removedArtist({ name: artist.name }));
 				await goto(resolvePath('/library/music'));
 			} else {
-				toasts.success(m.music_artistFilesDeleted());
+				toasts.success(deleteFiles ? m.music_artistFilesDeleted() : m.library_filesUnmatched());
 				deleteOpen = false;
 				await invalidateAll();
 			}
@@ -368,12 +363,6 @@
 	async function removeAlbumRow(deleteFiles: boolean, removeFromLibrary: boolean) {
 		const album = removeAlbumTarget;
 		if (!album || removingAlbum) return;
-		// Neither box checked has nothing to do - matches the album detail
-		// page's own "both unchecked" no-op.
-		if (!deleteFiles && !removeFromLibrary) {
-			removeAlbumTarget = null;
-			return;
-		}
 		removingAlbum = true;
 		try {
 			const params = new URLSearchParams({
@@ -391,7 +380,7 @@
 			if (removeFromLibrary) {
 				toasts.success(m.music_removedAlbum({ title: album.title }));
 			} else {
-				toasts.success(m.music_albumFilesDeleted());
+				toasts.success(deleteFiles ? m.music_albumFilesDeleted() : m.library_filesUnmatched());
 			}
 			removeAlbumTarget = null;
 			await invalidateAll();
@@ -406,15 +395,15 @@
 	let deletingFile = $state(false);
 
 	async function removeTrackFile(deleteFiles: boolean) {
-		if (!fileToDelete || deletingFile || !deleteFiles) {
-			if (!deleteFiles) fileToDelete = null;
-			return;
-		}
+		if (!fileToDelete || deletingFile) return;
 		deletingFile = true;
 		try {
-			const response = await fetch(withBase(`/api/music/files/${fileToDelete.id}`), {
-				method: 'DELETE'
-			});
+			const response = await fetch(
+				withBase(`/api/music/files/${fileToDelete.id}${deleteFiles ? '' : '?unmatch=true'}`),
+				{
+					method: 'DELETE'
+				}
+			);
 			const body = await response.json().catch(() => ({}));
 			if (!response.ok) {
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());

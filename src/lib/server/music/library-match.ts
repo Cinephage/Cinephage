@@ -14,12 +14,16 @@ import { normalizeForMatch } from './track-matching.js';
 import { searchMusic, titleRelevance } from '#lib/server/catalog/deezerSearch.js';
 import { deezer } from '#lib/server/catalog/deezerApi.js';
 import { musicArtistService } from './MusicArtistService.js';
+import { musicBrainz } from './musicbrainz.js';
+import { createChildLogger } from '#lib/logging/index.js';
 import { addOneMusicAlbum, resolveMusicLibraryTarget } from './addAlbum.js';
 import type {
 	MusicMatchId,
 	MusicLibraryId,
 	ManualImportMatch
 } from '#lib/server/library/manual-import-service.js';
+
+const logger = createChildLogger({ module: 'MusicLibraryMatch', logDomain: 'scans' });
 
 export interface LibraryAlbumMatch {
 	albumId: string;
@@ -153,6 +157,41 @@ export async function searchCatalogAlbum(
 }
 
 /**
+ * Second catalog, asked only when Deezer has nothing. Scored below the
+ * force-match threshold: a MusicBrainz title search is a suggestion for a
+ * person to confirm, not evidence on its own.
+ */
+async function searchMusicBrainzAlbum(
+	artistName: string | null,
+	albumName: string | null
+): Promise<ManualImportMatch[]> {
+	if (!albumName) return [];
+	try {
+		const groups = await musicBrainz.searchReleaseGroups({
+			artist: artistName ?? undefined,
+			album: albumName,
+			limit: 5
+		});
+		const wanted = normalizeForMatch(albumName);
+		return groups.map((group) => ({
+			musicId: { kind: 'newAlbum', releaseGroupMbid: group.mbid, artistName: group.artist.name },
+			title: group.title,
+			artistName: group.artist.name,
+			year: group.year ?? undefined,
+			mediaType: 'music',
+			confidence: normalizeForMatch(group.title) === wanted ? 0.7 : 0.5,
+			inLibrary: false
+		}));
+	} catch (error) {
+		logger.warn(
+			{ artistName, albumName, err: error instanceof Error ? error.message : String(error) },
+			'[MusicLibraryMatch] MusicBrainz search failed'
+		);
+		return [];
+	}
+}
+
+/**
  * A chosen match may point at a catalog identity nobody has added yet
  * (`newArtist`/`newAlbum`, from the MusicBrainz search fallback) - create
  * that row first so callers see the same `artist`/`album` shape they already
@@ -194,7 +233,7 @@ export async function resolveMusicMatchId(
  * Build a ranked list of music match candidates for an artist/album name
  * pair: the library pass first (`matchLibraryAlbum`/`matchLibraryArtist`),
  * then a Deezer catalog fallback (`searchCatalogAlbum`) for a release
- * nobody has added yet - the same combining logic the manual importer's
+ * nobody has added yet, then MusicBrainz when Deezer has nothing - the same combining logic the manual importer's
  * folder-based auto-detect uses, so a manual title search and automatic
  * folder detection produce identically shaped, identically prioritized
  * results. Sorted by confidence descending: callers (the wizard in
@@ -211,13 +250,17 @@ export async function buildMusicMatches(
 	// the library already knows about.
 	const catalogAlbumMatches =
 		albumMatches.length === 0 ? await searchCatalogAlbum(artistName, albumName) : [];
+	const musicBrainzMatches =
+		albumMatches.length === 0 && catalogAlbumMatches.length === 0
+			? await searchMusicBrainzAlbum(artistName, albumName)
+			: [];
 	// An artist-only match is only useful when nothing already matched the
 	// album by name AND no catalog album was found either - otherwise it is
 	// just noise next to a real album candidate (the artist row having a
 	// library album with the same artist name, e.g. a self-titled album,
 	// does not mean *this* folder is that album).
 	const artistMatches =
-		albumMatches.length === 0 && catalogAlbumMatches.length === 0
+		albumMatches.length === 0 && catalogAlbumMatches.length === 0 && musicBrainzMatches.length === 0
 			? matchLibraryArtist(artistName)
 			: [];
 
@@ -245,6 +288,7 @@ export async function buildMusicMatches(
 			confidence: match.confidence * 0.5,
 			inLibrary: true
 		})),
+		...musicBrainzMatches,
 		...catalogAlbumMatches.map((match): ManualImportMatch => ({
 			musicId: {
 				kind: 'newAlbum',

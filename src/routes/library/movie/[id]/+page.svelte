@@ -16,12 +16,7 @@
 	import SubtitleSyncModal from '#lib/components/subtitles/SubtitleSyncModal.svelte';
 	import SubtitleRequirementsSection from '#lib/components/subtitles/SubtitleRequirementsSection.svelte';
 	import DeleteConfirmationModal from '#lib/components/ui/modal/DeleteConfirmationModal.svelte';
-	import {
-		ConfirmationModal,
-		ModalWrapper,
-		ModalHeader,
-		ModalFooter
-	} from '#lib/components/ui/modal/index.js';
+	import { ModalWrapper, ModalHeader, ModalFooter } from '#lib/components/ui/modal/index.js';
 	import MovieDetailsPanel from '#lib/components/library/MovieDetailsPanel.svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { autoSearchSubtitles, syncSubtitle } from '#lib/api/subtitles.js';
@@ -658,7 +653,7 @@
 		deletingFileName = null;
 	}
 
-	async function confirmDeleteFile() {
+	async function confirmDeleteFile(deleteFiles: boolean) {
 		if (!deletingFileId) {
 			closeDeleteFileModal();
 			return;
@@ -666,10 +661,12 @@
 
 		isDeletingFile = true;
 		try {
-			const result = await deleteMovieFile(movie.id, deletingFileId);
+			const result = await deleteMovieFile(movie.id, deletingFileId, !deleteFiles);
 
 			if (result.success) {
-				toasts.success(m.toast_library_movieDetail_fileDeleted());
+				toasts.success(
+					deleteFiles ? m.toast_library_movieDetail_fileDeleted() : m.library_filesUnmatched()
+				);
 				const updatedFiles = movie.files.filter((f) => f.id !== deletingFileId);
 				movie.files = updatedFiles;
 				movie.hasFile = updatedFiles.length > 0;
@@ -1630,14 +1627,11 @@
 />
 
 <!-- File Delete Confirmation Modal -->
-<ConfirmationModal
+<DeleteConfirmationModal
 	open={isDeleteFileModalOpen}
 	title={m.library_movieDetail_deleteFileTitle()}
-	message={m.library_movieDetail_deleteFileMessage({
-		fileName: deletingFileName ?? m.library_movieDetail_thisFile()
-	})}
-	confirmLabel={m.common_delete()}
-	confirmVariant="error"
+	itemName={deletingFileName ?? m.library_movieDetail_thisFile()}
+	allowRemoveFromLibrary={false}
 	loading={isDeletingFile}
 	onConfirm={confirmDeleteFile}
 	onCancel={closeDeleteFileModal}

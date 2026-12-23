@@ -1,13 +1,21 @@
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { albums, rootFolders, trackFiles, tracks } from '#lib/server/db/schema.js';
+import {
+	albums,
+	artists,
+	rootFolders,
+	trackFiles,
+	tracks,
+	unmatchedFiles
+} from '#lib/server/db/schema.js';
 import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
 import { deletePhysicalFile } from '#lib/server/downloadClients/import/FileTransfer.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/MediaBrowserNotifier.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { ValidationError } from '#lib/errors/index.js';
+import { invalidateTrackStream } from './playback/resolver.js';
 
 const logger = createChildLogger({ module: 'MusicFileService', logDomain: 'scans' });
 
@@ -20,6 +28,81 @@ export interface RemovedMusicFile {
 export interface RemovedAlbumFiles {
 	removed: number;
 	failed: number;
+}
+
+/** Shortcuts stream from a catalog; there is no audio of the user's to hand back. */
+const isShortcut = (relativePath: string) => relativePath.toLowerCase().endsWith('.strm');
+
+/** The album a released file came from, kept as its ready-made candidate. */
+function releasedRow(albumId: string) {
+	const row = db
+		.select({ album: albums, artistName: artists.name })
+		.from(albums)
+		.innerJoin(artists, eq(albums.artistId, artists.id))
+		.where(eq(albums.id, albumId))
+		.get();
+	if (!row?.album.path || !row.album.rootFolderId) {
+		throw new ValidationError('The album has no folder to release files from');
+	}
+	return {
+		albumPath: row.album.path,
+		values: {
+			rootFolderId: row.album.rootFolderId,
+			mediaType: 'music',
+			parsedTitle: row.album.title,
+			parsedArtist: row.artistName,
+			suggestedMatches: [
+				{
+					musicId: { kind: 'album' as const, id: albumId },
+					title: row.album.title,
+					artistName: row.artistName,
+					confidence: 1
+				}
+			],
+			reason: 'released',
+			discoveredAt: new Date().toISOString()
+		}
+	};
+}
+
+function writeUnmatched(
+	path: string,
+	values: ReturnType<typeof releasedRow>['values'],
+	size?: number
+) {
+	db.insert(unmatchedFiles)
+		.values({ ...values, path, size })
+		.onConflictDoUpdate({ target: unmatchedFiles.path, set: { ...values, size } })
+		.run();
+}
+
+/** Drop the file rows and re-derive the `has_file` flags from what is left. */
+function forgetFiles(albumId: string, files: Array<{ id: string; trackId: string | null }>) {
+	for (const file of files) {
+		db.delete(trackFiles).where(eq(trackFiles.id, file.id)).run();
+	}
+	for (const { trackId } of files) {
+		if (!trackId) continue;
+		const left = db
+			.select({ id: trackFiles.id })
+			.from(trackFiles)
+			.where(eq(trackFiles.trackId, trackId))
+			.get();
+		db.update(tracks)
+			.set({ hasFile: Boolean(left) })
+			.where(eq(tracks.id, trackId))
+			.run();
+		invalidateTrackStream(trackId);
+	}
+	const left = db
+		.select({ id: trackFiles.id })
+		.from(trackFiles)
+		.where(eq(trackFiles.albumId, albumId))
+		.get();
+	db.update(albums)
+		.set({ hasFile: Boolean(left) })
+		.where(eq(albums.id, albumId))
+		.run();
 }
 
 /**
@@ -109,6 +192,67 @@ export class MusicFileService {
 		logger.info({ fileId, albumId: row.albumId, fullPath }, '[MusicFile] File removed');
 
 		return { albumId: row.albumId, trackId: row.trackId, path: fullPath };
+	}
+
+	/**
+	 * Unmatch one file: it stays on disk, leaves the album and waits on the
+	 * Unmatched page until it is matched there or a library scan relinks it.
+	 */
+	releaseFile(fileId: string): { albumId: string } | null {
+		const file = db.select().from(trackFiles).where(eq(trackFiles.id, fileId)).get();
+		if (!file) return null;
+		if (isShortcut(file.relativePath)) {
+			throw new ValidationError('Streaming shortcuts cannot be unmatched; delete them instead');
+		}
+
+		const { albumPath, values } = releasedRow(file.albumId);
+		writeUnmatched(join(albumPath, file.relativePath), values, file.sizeBytes ?? undefined);
+		forgetFiles(file.albumId, [file]);
+		logger.info({ fileId, albumId: file.albumId }, '[MusicFile] File unmatched');
+		return { albumId: file.albumId };
+	}
+
+	/** Unmatch an album's files, one entry per file so each can be matched again. */
+	releaseAlbumFiles(albumId: string): { released: number } {
+		const files = db
+			.select()
+			.from(trackFiles)
+			.where(eq(trackFiles.albumId, albumId))
+			.all()
+			.filter((file) => !isShortcut(file.relativePath));
+		if (files.length === 0) {
+			throw new ValidationError('The album has no audio files to unmatch');
+		}
+
+		const { albumPath, values } = releasedRow(albumId);
+		for (const file of files) {
+			writeUnmatched(join(albumPath, file.relativePath), values, file.sizeBytes ?? undefined);
+		}
+		forgetFiles(albumId, files);
+		logger.info({ albumId, files: files.length }, '[MusicFile] Album files unmatched');
+		return { released: files.length };
+	}
+
+	/** Unmatch every album of an artist; albums with no audio of their own are left alone. */
+	releaseArtistFiles(artistId: string): { released: number } {
+		const rows = db
+			.select({ albumId: trackFiles.albumId, relativePath: trackFiles.relativePath })
+			.from(trackFiles)
+			.innerJoin(albums, eq(trackFiles.albumId, albums.id))
+			.where(eq(albums.artistId, artistId))
+			.all();
+		const albumIds = new Set(
+			rows.filter((row) => !isShortcut(row.relativePath)).map((row) => row.albumId)
+		);
+		if (albumIds.size === 0) {
+			throw new ValidationError('The artist has no audio files to unmatch');
+		}
+
+		let released = 0;
+		for (const albumId of albumIds) {
+			released += this.releaseAlbumFiles(albumId).released;
+		}
+		return { released };
 	}
 
 	/**

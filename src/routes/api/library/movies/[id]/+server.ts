@@ -1,3 +1,4 @@
+import { releaseMovieFiles } from '#lib/server/library/release-files.js';
 import type { RequestHandler } from './$types.js';
 import { stat } from 'node:fs/promises';
 import { join, resolve, normalize } from 'node:path';
@@ -721,6 +722,9 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 				relativePaths: files.map((file) => file.relativePath)
 			});
 		}
+
+		// Neither option is "unmatch": hand the files to the Unmatched page.
+		if (!deleteFiles && !removeFromLibrary) releaseMovieFiles(params.id);
 
 		// Delete movie file records from database
 		if (files.length > 0) {

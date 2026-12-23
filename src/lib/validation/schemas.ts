@@ -2495,6 +2495,9 @@ export const unmatchedMatchSchema = z
 		mediaType: z.enum(['movie', 'tv', 'music']),
 		season: z.number().int().optional(),
 		episode: z.number().int().optional(),
+		trackMapping: z
+			.record(z.string(), z.object({ discNumber: z.number().int(), trackNumber: z.number().int() }))
+			.optional(),
 		episodeMapping: z
 			.record(
 				z.string(),

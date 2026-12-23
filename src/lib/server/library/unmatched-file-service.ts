@@ -9,7 +9,8 @@ import { randomUUID } from 'node:crypto';
 import { db } from '#lib/server/db/index.js';
 import { unmatchedFiles, rootFolders } from '#lib/server/db/schema.js';
 import { eq, and, sql, desc, asc } from 'drizzle-orm';
-import { dirname, basename } from 'path';
+import { dirname, basename, extname } from 'node:path';
+import { AUDIO_EXTENSIONS, stepOutOfDiscFolder } from '#lib/server/music/audio-folder.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
@@ -41,6 +42,13 @@ interface ListOptions {
 interface FolderGroupOptions {
 	filters?: UnmatchedFilters;
 	groupBy?: 'immediate' | 'show';
+}
+
+/** The album folder of a music row: discs belong to one album. */
+function musicFolderOf(path: string): string {
+	// Rows from older scans are the folder itself.
+	if (!AUDIO_EXTENSIONS.has(extname(path).toLowerCase())) return path;
+	return stepOutOfDiscFolder(dirname(path));
 }
 
 /**
@@ -322,11 +330,15 @@ export class UnmatchedFileService {
 	 * Match files to TMDB entry
 	 */
 	async matchFiles(request: MatchRequest): Promise<BatchMatchResult> {
-		const { fileIds, tmdbId, musicId, mediaType, season, episode, episodeMapping } = request;
+		const { fileIds, tmdbId, musicId, mediaType, season, episode, episodeMapping, trackMapping } =
+			request;
+		const allowMove = request.allowMove ?? true;
 		const errors: string[] = [];
 		let matched = 0;
 		let failed = 0;
 		let mediaId: string | undefined;
+		// A catalog album is added for the first file and reused for the rest.
+		let musicTarget = musicId;
 
 		for (const fileId of fileIds) {
 			try {
@@ -338,15 +350,21 @@ export class UnmatchedFileService {
 				}
 
 				if (mediaType === 'music') {
-					if (!musicId) {
+					if (!musicTarget) {
 						errors.push(`No musicId provided for ${fileId}`);
 						failed++;
 						continue;
 					}
-					const result = await this.matchMusicFile(file, musicId);
+					const result = await this.matchMusicFile(file, musicTarget, {
+						track: trackMapping?.[fileId],
+						allowMove
+					});
 					if (result.success) {
 						matched++;
 						mediaId = result.mediaId;
+						if (musicTarget.kind === 'newAlbum' && mediaId) {
+							musicTarget = { kind: 'album', id: mediaId };
+						}
 					} else {
 						errors.push(result.error || `Failed to match ${fileId}`);
 						failed++;
@@ -479,7 +497,8 @@ export class UnmatchedFileService {
 	 */
 	private async matchMusicFile(
 		file: UnmatchedFile,
-		musicId: MusicMatchId
+		musicId: MusicMatchId,
+		options: { track?: { discNumber: number; trackNumber: number }; allowMove?: boolean } = {}
 	): Promise<{ success: boolean; mediaId?: string; error?: string }> {
 		const correlationId = file.correlationId ?? randomUUID();
 		const matchLogger = createChildLogger({ logDomain: 'scans' as const, correlationId });
@@ -488,7 +507,10 @@ export class UnmatchedFileService {
 				{ fileId: file.id, filePath: file.path, musicId },
 				'[UnmatchedFileService] Manual music match started'
 			);
-			const result = await acceptMusicMatch(file.id, musicId, { rootFolderId: file.rootFolderId });
+			const result = await acceptMusicMatch(file.id, musicId, {
+				rootFolderId: file.rootFolderId,
+				...options
+			});
 			matchLogger.info(
 				{ fileId: file.id, libraryId: result.libraryId },
 				'[UnmatchedFileService] Manual music match successful'
@@ -563,7 +585,7 @@ export class UnmatchedFileService {
 		const folderMap = new Map<string, UnmatchedFolder>();
 
 		for (const file of files) {
-			const parentPath = dirname(file.path);
+			const parentPath = file.mediaType === 'music' ? musicFolderOf(file.path) : dirname(file.path);
 			const folderName = basename(parentPath);
 
 			if (!folderMap.has(parentPath)) {
@@ -627,7 +649,13 @@ export class UnmatchedFileService {
 		}
 
 		// Second pass: group files
-		for (const file of files) {
+		// Music folders are albums already; there is no season level above them.
+		const music = files.filter((file) => file.mediaType === 'music');
+		for (const folder of this.groupByImmediateFolder(music)) {
+			folderMap.set(folder.folderPath, folder);
+		}
+
+		for (const file of files.filter((file) => file.mediaType !== 'music')) {
 			const parentPath = dirname(file.path);
 			const parentFolder = fileParentFolders.get(parentPath)!;
 

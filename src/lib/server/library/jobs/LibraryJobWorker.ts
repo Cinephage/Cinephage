@@ -23,6 +23,7 @@ export interface ScanResultLike {
 	filesRemoved?: number;
 	unmatchedFiles?: number;
 	error?: string;
+	matchedDuringScan?: boolean;
 }
 
 export interface WorkerDeps {
@@ -155,12 +156,16 @@ export class LibraryJobWorker extends EventEmitter implements BackgroundService 
 					unmatchedCount: result.unmatchedFiles,
 					phase: 'done'
 				});
-				await this.jobService.enqueueJob({
-					type: 'match_unmatched',
-					rootFolderId: queuedJob.rootFolderId,
-					dedupeKey: `match_unmatched:${queuedJob.rootFolderId}`,
-					metadata: { rootFolderId: queuedJob.rootFolderId }
-				});
+				// A music scan has just identified every folder it could; a second
+				// pass would only repeat the same catalog lookups.
+				if (!result.matchedDuringScan) {
+					await this.jobService.enqueueJob({
+						type: 'match_unmatched',
+						rootFolderId: queuedJob.rootFolderId,
+						dedupeKey: `match_unmatched:${queuedJob.rootFolderId}`,
+						metadata: { rootFolderId: queuedJob.rootFolderId }
+					});
+				}
 			} else if (queuedJob.type === 'match_unmatched') {
 				if (!queuedJob.rootFolderId) throw new Error('match_unmatched job missing rootFolderId');
 				// Keyset cursor: immune to rows disappearing mid-pass (matches delete

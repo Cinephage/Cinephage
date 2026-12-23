@@ -16,18 +16,24 @@
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, trackFiles, tracks, unmatchedFiles } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { collectAudioFiles, groupAudioFiles, type AudioAlbumFolder } from './audio-folder.js';
-import { pickReleaseGroup, type AlbumCandidate } from './release-match.js';
+import {
+	collectAudioFiles,
+	groupAudioFiles,
+	stepOutOfDiscFolder,
+	type AudioAlbumFolder
+} from './audio-folder.js';
+import { pickCatalogAlbum, pickReleaseGroup, type AlbumCandidate } from './release-match.js';
+import { addOneMusicAlbum } from './addAlbum.js';
+import { catalogAlbum } from './deezerCatalogAlbum.js';
 import { musicBrainz, pickPrimaryRelease } from './musicbrainz.js';
 import { musicAlbumService } from './MusicAlbumService.js';
 import { musicImportService } from './MusicImportService.js';
 import { musicScanIssueService } from './MusicScanIssueService.js';
-import { matchLibraryAlbum, matchLibraryArtist, searchCatalogAlbum } from './library-match.js';
-import type { MusicMatchId } from '#lib/server/library/manual-import-service.js';
+import { buildMusicMatches, searchCatalogAlbum } from './library-match.js';
 
 const logger = createChildLogger({ module: 'MusicDiskScan', logDomain: 'scans' });
 
@@ -86,11 +92,98 @@ function trackedPaths(rootFolderId: string): Set<string> {
 	);
 }
 
-/** Add the album from MusicBrainz, then adopt the folder's files. */
-async function adoptFolder(
-	group: AudioAlbumFolder,
-	options: MusicScanOptions
-): Promise<{ albumId: string; filesImported: number }> {
+/** Drop music rows whose file has since gone or been renamed. */
+function dropMissingRows(rootFolderId: string): void {
+	const rows = db
+		.select({ id: unmatchedFiles.id, path: unmatchedFiles.path })
+		.from(unmatchedFiles)
+		.where(
+			and(eq(unmatchedFiles.rootFolderId, rootFolderId), eq(unmatchedFiles.mediaType, 'music'))
+		)
+		.all();
+	for (const row of rows) {
+		if (!existsSync(row.path)) {
+			db.delete(unmatchedFiles).where(eq(unmatchedFiles.id, row.id)).run();
+		}
+	}
+}
+
+/**
+ * Put an unmatched file back on the album it came from, as a TV rescan does
+ * with an episode under its series. False leaves the row for the normal flow.
+ */
+export async function relinkReleasedFile(
+	row: typeof unmatchedFiles.$inferSelect
+): Promise<boolean> {
+	const previous = row.suggestedMatches?.[0];
+	if (row.reason !== 'released' || !previous || !('musicId' in previous)) return false;
+	if (previous.musicId.kind !== 'album') return false;
+	try {
+		await musicImportService.adoptFile(previous.musicId.id, row.path, {
+			rootFolderId: row.rootFolderId
+		});
+		return true;
+	} catch (error) {
+		logger.warn(
+			{ path: row.path, err: error instanceof Error ? error.message : String(error) },
+			'[MusicDiskScan] could not relink an unmatched file'
+		);
+		return false;
+	}
+}
+
+async function relinkReleasedFiles(rootFolderId: string): Promise<void> {
+	const rows = db
+		.select()
+		.from(unmatchedFiles)
+		.where(
+			and(eq(unmatchedFiles.rootFolderId, rootFolderId), eq(unmatchedFiles.reason, 'released'))
+		)
+		.all();
+	for (const row of rows) await relinkReleasedFile(row);
+}
+
+/** A folder's files that a scan may still act on: not released, not yet tracked. */
+function pendingFiles(group: AudioAlbumFolder, tracked: Set<string>): AudioAlbumFolder {
+	return { ...group, files: group.files.filter((file) => !tracked.has(file.absolutePath)) };
+}
+
+/**
+ * Add the album from Deezer when its search identifies the folder outright.
+ * Null means "ask MusicBrainz": no single exact match, fewer catalog tracks
+ * than the folder holds (the wrong edition), or Deezer unreachable.
+ */
+async function addFromDeezer(group: AudioAlbumFolder, options: MusicScanOptions) {
+	try {
+		const match = pickCatalogAlbum(
+			{ album: group.album, artist: group.artist, year: group.year },
+			await searchCatalogAlbum(group.artist, group.album)
+		);
+		if (!match) return null;
+
+		const catalog = await catalogAlbum(match.deezerAlbumId);
+		if (catalog.tracks.length < group.files.length) return null;
+
+		return await addOneMusicAlbum(
+			{ deezerAlbumId: match.deezerAlbumId },
+			{
+				libraryId: options.libraryId,
+				rootFolderId: options.rootFolderId,
+				monitored: true,
+				searchOnAdd: false,
+				qualityProfileId: null
+			}
+		);
+	} catch (error) {
+		logger.warn(
+			{ folder: group.folder, err: error instanceof Error ? error.message : String(error) },
+			'[MusicDiskScan] Deezer match failed, trying MusicBrainz'
+		);
+		return null;
+	}
+}
+
+async function addFromMusicBrainz(group: AudioAlbumFolder, options: MusicScanOptions) {
 	const candidate: AlbumCandidate = {
 		album: group.album,
 		artist: group.artist,
@@ -112,7 +205,7 @@ async function adoptFolder(
 	if (!primary) throw new UnmatchedAlbumError('release group has no editions');
 
 	const release = await musicBrainz.getRelease(primary.mbid);
-	const added = musicAlbumService.addAlbum({
+	return musicAlbumService.addAlbum({
 		releaseGroup,
 		release,
 		libraryId: options.libraryId,
@@ -120,6 +213,15 @@ async function adoptFolder(
 		monitored: true,
 		qualityProfileId: null
 	});
+}
+
+/** Identify the album (Deezer, then MusicBrainz), then adopt the folder's files. */
+async function adoptFolder(
+	group: AudioAlbumFolder,
+	pending: AudioAlbumFolder,
+	options: MusicScanOptions
+): Promise<{ albumId: string; filesImported: number }> {
+	const added = (await addFromDeezer(group, options)) ?? (await addFromMusicBrainz(group, options));
 
 	const existing = db
 		.select({ path: albums.path, hasFile: albums.hasFile })
@@ -130,115 +232,51 @@ async function adoptFolder(
 		throw new DuplicateAlbumError(`already in the library at ${existing?.path}`);
 	}
 
-	const imported = await musicImportService.adoptFolder(added.albumId, group.folder);
+	// Only the files still waiting: the folder may also hold ones the user
+	// released, or linked to another album.
+	const imported = await musicImportService.adoptFolder(added.albumId, group.folder, {
+		rootFolderId: options.rootFolderId,
+		only: new Set(pending.files.map((file) => file.absolutePath))
+	});
 	return { albumId: added.albumId, filesImported: imported.filesImported };
 }
 
-interface MusicSuggestedMatch {
-	musicId: MusicMatchId;
-	title: string;
-	artistName: string;
-	trackCount?: number;
-	coverUrl?: string;
-	confidence: number;
-}
-
 /**
- * The same library-first, catalog-fallback suggestion order the manual
- * importer's detect step already uses, resolved here instead so an unmatched
- * folder's Library Reconciliation row carries real candidates from the
- * moment it is written, with no separate lazy "process" step the way TMDB's
- * `MediaMatcherService.processUnmatchedFile` works - the folder's parsed
- * artist/album is already in hand right where the no-match is detected.
- */
-async function buildMusicSuggestedMatches(
-	artist: string | null,
-	album: string | null
-): Promise<MusicSuggestedMatch[]> {
-	const suggestions: MusicSuggestedMatch[] = [];
-
-	const libraryAlbums = matchLibraryAlbum(artist, album);
-	if (libraryAlbums.length > 0) {
-		for (const match of libraryAlbums) {
-			suggestions.push({
-				musicId: { kind: 'album', id: match.albumId },
-				title: match.albumTitle,
-				artistName: match.artistName,
-				trackCount: match.trackCount ?? undefined,
-				confidence: match.confidence
-			});
-		}
-	} else if (album) {
-		const catalogAlbums = await searchCatalogAlbum(artist, album);
-		for (const match of catalogAlbums) {
-			suggestions.push({
-				musicId: {
-					kind: 'newAlbum',
-					deezerAlbumId: match.deezerAlbumId,
-					artistName: match.artistName
-				},
-				title: match.albumTitle,
-				artistName: match.artistName,
-				coverUrl: match.coverUrl,
-				confidence: match.confidence
-			});
-		}
-	}
-
-	// No MusicBrainz catalog-artist fallback here: a bare "new artist" deep
-	// link is an edge case the manual importer no longer offers either (see
-	// library-match.ts) - the user can add an unrecognised artist via the
-	// artist page's own MusicBrainz-backed search instead.
-	if (suggestions.length === 0 && artist) {
-		const libraryArtists = matchLibraryArtist(artist);
-		for (const match of libraryArtists) {
-			suggestions.push({
-				musicId: { kind: 'artist', id: match.artistId },
-				title: match.artistName,
-				artistName: match.artistName,
-				confidence: match.confidence
-			});
-		}
-	}
-
-	return suggestions.slice(0, 5);
-}
-
-/**
- * Write (or refresh) the Library Reconciliation row for an album folder a
- * scan could not identify - the same `unmatched_files` table movie/tv scans
- * already write to via `disk-scan.ts`'s `addUnmatchedFile`, so Settings >
- * Monitoring > Reports needs no separate music-only data source.
+ * Write (or refresh) the Unmatched rows for an album folder a scan could not
+ * identify: one per file, like episodes, so a person can send a single track
+ * somewhere else. The candidates are per album, so they are looked up once.
  */
 async function recordUnmatchedMusicFolder(
 	group: AudioAlbumFolder,
 	options: MusicScanOptions
 ): Promise<void> {
-	const suggestedMatches = await buildMusicSuggestedMatches(group.artist, group.album);
-	const now = new Date().toISOString();
-	await db
-		.insert(unmatchedFiles)
-		.values({
-			path: group.folder,
-			rootFolderId: options.rootFolderId,
-			mediaType: 'music',
-			parsedTitle: group.album,
-			parsedArtist: group.artist,
-			suggestedMatches,
-			reason: 'no_match',
-			discoveredAt: now
-		})
-		.onConflictDoUpdate({
-			target: unmatchedFiles.path,
-			set: {
-				rootFolderId: options.rootFolderId,
-				parsedTitle: group.album,
-				parsedArtist: group.artist,
-				suggestedMatches,
-				reason: 'no_match',
-				discoveredAt: now
-			}
-		});
+	// The same candidates a manual search would return, minus bare artists:
+	// a single file can only be linked to an album.
+	const suggestedMatches = (await buildMusicMatches(group.artist, group.album))
+		.flatMap(({ musicId, artistName = '', title, trackCount, coverUrl, confidence }) =>
+			musicId && musicId.kind !== 'artist' && musicId.kind !== 'newArtist'
+				? [{ musicId, title, artistName, trackCount, coverUrl, confidence }]
+				: []
+		)
+		.slice(0, 5);
+	const values = {
+		rootFolderId: options.rootFolderId,
+		mediaType: 'music',
+		parsedTitle: group.album,
+		parsedArtist: group.artist,
+		suggestedMatches,
+		reason: 'no_match',
+		discoveredAt: new Date().toISOString()
+	};
+	// Older scans wrote one row for the whole folder.
+	db.delete(unmatchedFiles).where(eq(unmatchedFiles.path, group.folder)).run();
+	for (const file of group.files) {
+		const row = { ...values, size: file.sizeBytes };
+		db.insert(unmatchedFiles)
+			.values({ ...row, path: file.absolutePath })
+			.onConflictDoUpdate({ target: unmatchedFiles.path, set: row })
+			.run();
+	}
 }
 
 class UnmatchedAlbumError extends Error {}
@@ -356,6 +394,8 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 	summary.filesRemoved = reconciled.files;
 	summary.albumsCleared = reconciled.albums;
 
+	dropMissingRows(options.rootFolderId);
+	await relinkReleasedFiles(options.rootFolderId);
 	const groups = groupAudioFiles(files);
 	summary.folders = groups.length;
 	const tracked = trackedPaths(options.rootFolderId);
@@ -369,8 +409,8 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 			currentFolder: group.folder
 		});
 
-		const alreadyTracked = group.files.every((file) => tracked.has(file.absolutePath));
-		if (alreadyTracked) {
+		const pending = pendingFiles(group, tracked);
+		if (pending.files.length === 0) {
 			summary.skipped += 1;
 			summary.results.push({
 				folder: group.folder,
@@ -391,7 +431,7 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 				status: 'unmatched',
 				reason: 'no album tag and the folder name has no album title'
 			});
-			await recordUnmatchedMusicFolder(group, options);
+			await recordUnmatchedMusicFolder(pending, options);
 			// One audit line per unmatched folder: this is the only record of
 			// what a scan could not identify, and it must be actionable.
 			logger.warn(
@@ -402,7 +442,7 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 		}
 
 		try {
-			const adopted = await adoptFolder(group, options);
+			const adopted = await adoptFolder(group, pending, options);
 			summary.imported += 1;
 			summary.filesImported += adopted.filesImported;
 			summary.results.push({
@@ -412,10 +452,7 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 				status: 'imported',
 				albumId: adopted.albumId
 			});
-			// A folder that previously failed to match can succeed on a later
-			// scan (e.g. once MusicBrainz's catalog catches up) - drop any
-			// stale Library Reconciliation row for it, same as a TV file that
-			// re-links after being unmatched.
+			// Adoption cleared the file rows; this clears an older whole-folder row.
 			await db.delete(unmatchedFiles).where(eq(unmatchedFiles.path, group.folder));
 			logger.info(
 				{ folder: group.folder, albumId: adopted.albumId, files: adopted.filesImported },
@@ -447,7 +484,7 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 					status: 'unmatched',
 					reason: error.message
 				});
-				await recordUnmatchedMusicFolder(group, options);
+				await recordUnmatchedMusicFolder(pending, options);
 				logger.warn(
 					{ folder: group.folder, album: group.album, artist: group.artist, reason: error.message },
 					'[MusicDiskScan] album not identified'
@@ -472,4 +509,36 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 
 	musicScanIssueService.record(options.rootFolderId, summary.results);
 	return summary;
+}
+
+/**
+ * "Re-process" for one unmatched music file: try to identify its album again.
+ * Every file of an album is retried together, so only the first one does the
+ * lookup; the rest are settled by it.
+ */
+export async function retryUnmatchedMusicFile(
+	filePath: string,
+	options: Omit<MusicScanOptions, 'rootPath'>
+): Promise<{ albumId: string } | { reason: string }> {
+	const folder = stepOutOfDiscFolder(path.dirname(filePath));
+	const files = await collectAudioFiles(folder);
+	const group = groupAudioFiles(files).find((candidate) =>
+		candidate.files.some((file) => file.absolutePath === filePath)
+	);
+	if (!group) return { reason: 'no audio file found' };
+	const pending = pendingFiles(group, trackedPaths(options.rootFolderId));
+	if (pending.files[0]?.absolutePath !== filePath) return { reason: 'handled with its album' };
+
+	const scan = { ...options, rootPath: folder };
+	if (!group.album) {
+		await recordUnmatchedMusicFolder(pending, scan);
+		return { reason: 'no album tag and the folder name has no album title' };
+	}
+	try {
+		const { albumId } = await adoptFolder(group, pending, scan);
+		return { albumId };
+	} catch (error) {
+		if (error instanceof UnmatchedAlbumError) await recordUnmatchedMusicFolder(pending, scan);
+		return { reason: error instanceof Error ? error.message : String(error) };
+	}
 }

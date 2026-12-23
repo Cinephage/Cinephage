@@ -106,6 +106,8 @@
 				return m.unmatched_file_ambiguous();
 			case 'low_confidence':
 				return m.unmatched_file_lowConfidence({ threshold: 75 });
+			case 'released':
+				return m.unmatched_reason_released();
 			case 'no_match':
 				return m.unmatched_file_noMatch();
 			case 'parse_error':

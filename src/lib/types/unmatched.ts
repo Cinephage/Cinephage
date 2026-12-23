@@ -39,6 +39,7 @@ export type SuggestedMatch =
 	  };
 
 export type UnmatchedReason =
+	| 'released'
 	| 'no_match'
 	| 'low_confidence'
 	| 'multiple_matches'
@@ -92,6 +93,10 @@ export interface MatchRequest {
 	season?: number;
 	episode?: number;
 	episodeMapping?: Record<string, { season: number; episode: number }>;
+	/** Music matches only: false for bulk actions, which must not move files. */
+	allowMove?: boolean;
+	/** Music matches only: the track picked per file id. */
+	trackMapping?: Record<string, { discNumber: number; trackNumber: number }>;
 }
 
 export interface MatchResult {

@@ -749,8 +749,14 @@ export async function reprocessUnmatched() {
 	return apiPost<ReprocessUnmatchedResponse>('/api/library/unmatched');
 }
 
-export async function forceMatchAllUnmatched(minScore: number) {
-	return apiPost<ForceMatchAllResponse>('/api/library/unmatched/force-match-all', { minScore });
+export async function forceMatchAllUnmatched(
+	minScore: number,
+	mediaType?: 'movie' | 'tv' | 'music'
+) {
+	return apiPost<ForceMatchAllResponse>('/api/library/unmatched/force-match-all', {
+		minScore,
+		mediaType
+	});
 }
 
 export async function autoSearchMovie(movieId: string) {
@@ -798,8 +804,11 @@ export async function deleteMovie(
 	);
 }
 
-export async function deleteMovieFile(movieId: string, fileId: string) {
-	return apiDelete(`/api/library/movies/${movieId}/files/${fileId}`);
+/** `unmatch` keeps the file on disk and moves it to the Unmatched page. */
+export async function deleteMovieFile(movieId: string, fileId: string, unmatch = false) {
+	return apiDelete(
+		`/api/library/movies/${movieId}/files/${fileId}${unmatch ? '?unmatch=true' : ''}`
+	);
 }
 
 export async function getMovieScore(movieId: string) {
@@ -859,6 +868,25 @@ export async function bulkAddSeries(payload: BulkAddSeriesRequest) {
 
 export async function getUnmatchedIssues() {
 	return apiGet<UnmatchedIssuesResponse>('/api/library/unmatched/issues');
+}
+
+export interface CandidateTrack {
+	discNumber: number;
+	trackNumber: number;
+	title: string;
+}
+
+/** The tracklist of a music match candidate, for the track picker. */
+export async function listUnmatchedMusicTracks(musicId: MusicMatchId) {
+	const query: Record<string, string> =
+		musicId.kind === 'album'
+			? { albumId: musicId.id }
+			: musicId.kind === 'newAlbum' && musicId.deezerAlbumId
+				? { deezerAlbumId: musicId.deezerAlbumId }
+				: musicId.kind === 'newAlbum' && musicId.releaseGroupMbid
+					? { releaseGroupMbid: musicId.releaseGroupMbid }
+					: {};
+	return apiGet<{ tracks: CandidateTrack[] }>('/api/library/unmatched/music-tracks', query);
 }
 
 export async function batchUnmatchedMatch(payload: UnmatchedMatch) {

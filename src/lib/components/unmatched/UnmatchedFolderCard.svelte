@@ -56,6 +56,8 @@
 				return m.unmatched_folder_reason_ambiguous();
 			case 'low_confidence':
 				return m.unmatched_folder_reason_lowConfidence();
+			case 'released':
+				return m.unmatched_reason_released();
 			case 'no_match':
 				return m.unmatched_folder_reason_noMatch();
 			case 'parse_error':

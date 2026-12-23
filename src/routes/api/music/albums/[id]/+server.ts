@@ -87,6 +87,18 @@ export const DELETE: RequestHandler = async (event) => {
 		return Response.json({ error: 'Album not found' }, { status: 404 });
 	}
 
+	// Neither option is "unmatch": downloads and files stay as they are.
+	if (!deleteFiles && !removeFromLibrary) {
+		try {
+			musicFileService.releaseAlbumFiles(event.params.id);
+		} catch (error) {
+			if (!isAppError(error)) throw error;
+			return Response.json({ error: error.message }, { status: error.statusCode });
+		}
+		invalidatePageCache();
+		return Response.json({ success: true });
+	}
+
 	await musicAlbumService.cancelDownloadsForAlbum(event.params.id);
 
 	if (deleteFiles) {

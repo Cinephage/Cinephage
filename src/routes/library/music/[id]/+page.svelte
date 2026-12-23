@@ -143,15 +143,15 @@
 	}
 
 	async function removeFile(deleteFiles: boolean) {
-		if (!fileToDelete || deletingFile || !deleteFiles) {
-			if (!deleteFiles) fileToDelete = null;
-			return;
-		}
+		if (!fileToDelete || deletingFile) return;
 		deletingFile = true;
 		try {
-			const response = await fetch(withBase(`/api/music/files/${fileToDelete.id}`), {
-				method: 'DELETE'
-			});
+			const response = await fetch(
+				withBase(`/api/music/files/${fileToDelete.id}${deleteFiles ? '' : '?unmatch=true'}`),
+				{
+					method: 'DELETE'
+				}
+			);
 			const body = await response.json().catch(() => ({}));
 			if (!response.ok) {
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
@@ -180,13 +180,6 @@
 
 	async function performAlbumDelete(deleteFiles: boolean, removeFromLibrary: boolean) {
 		if (deleting) return;
-		// Neither box checked has nothing to do - music has no "unmatch" concept
-		// of its own to fall back to, unlike a movie/series's provider match.
-		if (!deleteFiles && !removeFromLibrary) {
-			deleteOpen = false;
-			tracksDeleteOpen = false;
-			return;
-		}
 		deleting = true;
 		try {
 			const params = new URLSearchParams({
@@ -205,7 +198,7 @@
 				toasts.success(m.music_removedAlbum({ title: album.title }));
 				await goto(resolvePath('/library/music'));
 			} else {
-				toasts.success(m.music_albumFilesDeleted());
+				toasts.success(deleteFiles ? m.music_albumFilesDeleted() : m.library_filesUnmatched());
 				deleteOpen = false;
 				tracksDeleteOpen = false;
 				await invalidateAll();

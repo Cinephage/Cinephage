@@ -25,6 +25,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import MatchFileModal from '#lib/components/library/MatchFileModal.svelte';
+	import MatchMusicModal from '#lib/components/library/MatchMusicModal.svelte';
+	import type { UnmatchedFile } from '#lib/types/unmatched.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import ScrollToTopButton from '#lib/components/ui/ScrollToTopButton.svelte';
 	import { copyToClipboard } from '#lib/utils/clipboard.js';
@@ -732,6 +734,7 @@
 			file: record.path,
 			mediaType: record.mediaType,
 			parsedTitle: record.parsedTitle,
+			parsedArtist: record.parsedArtist,
 			parsedYear: record.parsedYear,
 			reason: record.reason,
 			correlationId: record.correlationId,
@@ -773,7 +776,7 @@
 				? new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' })
 				: new Blob(
 						[
-							'id,path,mediaType,parsedTitle,parsedYear,reason,discoveredAt\n' +
+							'id,path,mediaType,parsedTitle,parsedArtist,parsedYear,reason,discoveredAt\n' +
 								records
 									.map((r) =>
 										[
@@ -781,6 +784,7 @@
 											r.path,
 											r.mediaType,
 											r.parsedTitle,
+											r.parsedArtist,
 											r.parsedYear,
 											r.reason,
 											r.discoveredAt
@@ -867,7 +871,8 @@
 			ambiguous: m.reports_reason_ambiguous(),
 			parse_failed: m.reports_reason_parse_failed(),
 			root_folder_conflict: m.reports_reason_root_folder_conflict(),
-			collision: m.reports_reason_collision()
+			collision: m.reports_reason_collision(),
+			released: m.unmatched_reason_released()
 		};
 		return reason ? (map[reason] ?? reason) : '-';
 	}
@@ -1237,7 +1242,8 @@
 						{#each records as record (record.id)}
 							{@const expanded = expandedId === record.id}
 							{@const candidates = record.suggestedMatches as Array<{
-								tmdbId: number;
+								tmdbId?: number;
+								artistName?: string;
 								title: string;
 								year?: number;
 								confidence: number;
@@ -1359,7 +1365,7 @@
 																					({c.year})
 																				</span>{/if}
 																			<span class="text-xs text-base-content/40">
-																				· tmdb:{c.tmdbId}
+																				· {c.tmdbId ? `tmdb:${c.tmdbId}` : c.artistName}
 																			</span>
 																			{#if i === 0}
 																				<span class="badge badge-xs badge-primary">top</span>
@@ -1573,7 +1579,23 @@
 		{/if}
 
 		<!-- Match file modal (Set title manually) -->
-		{#if matchModalRecord}
+		{#if matchModalRecord?.mediaType === 'music'}
+			<MatchMusicModal
+				files={[matchModalRecord as unknown as UnmatchedFile]}
+				onClose={() => {
+					matchModalRecord = null;
+				}}
+				onSuccess={() => {
+					const fileId = matchModalRecord?.id;
+					records = records.filter((r) => r.id !== fileId);
+					total = Math.max(0, total - 1);
+					expandedId = null;
+					matchModalRecord = null;
+					refreshCounts();
+					loadUnmatchedStats();
+				}}
+			/>
+		{:else if matchModalRecord}
 			<MatchFileModal
 				open={!!matchModalRecord}
 				file={matchModalRecord as {

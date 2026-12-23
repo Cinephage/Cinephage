@@ -875,7 +875,9 @@
 			const result = await deleteSeason(deletingSeasonId, deleteFiles);
 
 			if (result.success) {
-				toasts.success(m.toast_library_tvDetail_seasonFilesDeleted());
+				toasts.success(
+					deleteFiles ? m.toast_library_tvDetail_seasonFilesDeleted() : m.library_filesUnmatched()
+				);
 				// Mark all episodes in this season as missing
 				const updatedSeasons = seasons.map((s) =>
 					s.id === deletingSeasonId
@@ -932,7 +934,9 @@
 			const result = await deleteEpisode(deletingEpisodeId, deleteFiles);
 
 			if (result.success) {
-				toasts.success(m.toast_library_tvDetail_episodeFilesDeleted());
+				toasts.success(
+					deleteFiles ? m.toast_library_tvDetail_episodeFilesDeleted() : m.library_filesUnmatched()
+				);
 				// Mark episode as missing (hasFile: false) instead of removing it
 				const updatedSeasons = seasons.map((season) => {
 					const hasEpisode = season.episodes.some((e) => e.id === deletingEpisodeId);

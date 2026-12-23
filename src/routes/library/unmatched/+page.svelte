@@ -15,18 +15,24 @@
 	import MatchFileModal from '#lib/components/library/MatchFileModal.svelte';
 	import MatchFolderModal from '#lib/components/library/MatchFolderModal.svelte';
 	import BatchMatchModal from '#lib/components/library/BatchMatchModal.svelte';
+	import MatchMusicModal from '#lib/components/library/MatchMusicModal.svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import type { UnmatchedFile, UnmatchedFolder } from '#lib/types/unmatched.js';
 	import type { MusicMatchId } from '#lib/components/library/import/types.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getFileName } from '#lib/utils/format.js';
-	import { forceMatchUnmatched, forceMatchAllUnmatched } from '#lib/api/library.js';
+	import {
+		forceMatchUnmatched,
+		forceMatchAllUnmatched,
+		batchUnmatchedMatch
+	} from '#lib/api/library.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 
 	// Modal states
 	let showMatchModal = $state(false);
 	let showFolderMatchModal = $state(false);
 	let showBatchMatchModal = $state(false);
+	let musicBatch = $state<UnmatchedFile[] | null>(null);
 	let showDeleteModal = $state(false);
 
 	// Selected items for modals
@@ -73,6 +79,17 @@
 	function handleBatchMatch() {
 		if (unmatchedFilesStore.selectedCount === 0) {
 			toasts.info(m.toast_library_unmatched_selectFirst());
+			return;
+		}
+		const selected = files.filter((f) => unmatchedFilesStore.selectedFiles.has(f.id));
+		const music = selected.filter((f) => f.mediaType === 'music');
+		if (music.length > 0) {
+			// An album and a video title cannot be picked in one dialog.
+			if (music.length < selected.length) {
+				toasts.info(m.unmatched_music_separately());
+				return;
+			}
+			musicBatch = music;
 			return;
 		}
 		showBatchMatchModal = true;
@@ -170,6 +187,18 @@
 	) {
 		forceMatchFolderLoadingPaths.add(folder.folderPath);
 		try {
+			// Music goes as one request, so a new album is added once, not per track.
+			if (mediaType === 'music') {
+				const res = await batchUnmatchedMatch({
+					fileIds: folder.files.map((f) => f.id),
+					mediaType,
+					musicId: matchId as MusicMatchId
+				});
+				if (!res.success) throw new Error();
+				toasts.success(m.toast_library_unmatched_folderMatched());
+				unmatchedFilesStore.loadFiles();
+				return;
+			}
 			// Force-match each file in the folder individually
 			const results = await Promise.allSettled(
 				folder.files.map((f) => forceMatchUnmatched(f.id, matchId, mediaType))
@@ -221,7 +250,7 @@
 	async function handleForceMatchAll() {
 		forceMatchAllLoading = true;
 		try {
-			const res = await forceMatchAllUnmatched(0.9);
+			const res = await forceMatchAllUnmatched(0.9, unmatchedFilesStore.filters.mediaType);
 			if (res.success && res.data) {
 				const { matched, failed, eligible } = res.data as {
 					matched: number;
@@ -420,8 +449,41 @@
 	{/if}
 </div>
 
+<!-- Music Match Modal (single row or folder) -->
+{#if selectedFile?.mediaType === 'music' && showMatchModal}
+	<MatchMusicModal
+		files={[selectedFile]}
+		onClose={() => {
+			showMatchModal = false;
+			selectedFile = null;
+		}}
+		onSuccess={handleMatchSuccess}
+	/>
+{/if}
+{#if selectedFolder?.mediaType === 'music' && showFolderMatchModal}
+	<MatchMusicModal
+		files={selectedFolder.files}
+		onClose={() => {
+			showFolderMatchModal = false;
+			selectedFolder = null;
+		}}
+		onSuccess={handleFolderMatchSuccess}
+	/>
+{/if}
+
+{#if musicBatch}
+	<MatchMusicModal
+		files={musicBatch}
+		onClose={() => (musicBatch = null)}
+		onSuccess={() => {
+			musicBatch = null;
+			handleBatchMatchSuccess();
+		}}
+	/>
+{/if}
+
 <!-- Match File Modal -->
-{#if selectedFile && showMatchModal}
+{#if selectedFile && selectedFile.mediaType !== 'music' && showMatchModal}
 	<MatchFileModal
 		open={showMatchModal}
 		file={selectedFile}
@@ -434,7 +496,7 @@
 {/if}
 
 <!-- Match Folder Modal -->
-{#if selectedFolder && showFolderMatchModal}
+{#if selectedFolder && selectedFolder.mediaType !== 'music' && showFolderMatchModal}
 	<MatchFolderModal
 		open={showFolderMatchModal}
 		folder={selectedFolder}

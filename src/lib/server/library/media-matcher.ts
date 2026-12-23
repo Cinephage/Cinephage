@@ -588,6 +588,12 @@ export class MediaMatcherService {
 			};
 		}
 
+		// Music is identified by artist/album against Deezer and MusicBrainz;
+		// a TMDB title search on an album folder would only mislabel it.
+		if (file.mediaType === 'music') {
+			return this.processUnmatchedMusicFile(file);
+		}
+
 		const correlationId = randomUUID();
 		const matchLogger = createChildLogger({ logDomain: 'scans' as const, correlationId });
 		const threshold = await this.getMatchThreshold();
@@ -787,6 +793,35 @@ export class MediaMatcherService {
 		}
 
 		return results;
+	}
+
+	private async processUnmatchedMusicFile(
+		file: typeof unmatchedFiles.$inferSelect
+	): Promise<MatchResult> {
+		const result = { fileId: file.id, filePath: file.path, matched: false, confidence: 0 };
+		const rootFolderId = file.rootFolderId;
+		if (!rootFolderId) return { ...result, reason: 'No root folder' };
+
+		// Loaded on demand: the music modules are only needed for music rows.
+		const [{ getLibraryEntityService }, music] = await Promise.all([
+			import('#lib/server/library/LibraryEntityService.js'),
+			import('#lib/server/music/MusicDiskScan.js')
+		]);
+		if (await music.relinkReleasedFile(file)) {
+			return { ...result, matched: true, confidence: 1 };
+		}
+		const library = await getLibraryEntityService().resolveOwningLibraryForRootFolder(
+			rootFolderId,
+			'music'
+		);
+		const outcome = await music.retryUnmatchedMusicFile(file.path, {
+			rootFolderId,
+			libraryId: library.id
+		});
+
+		return 'albumId' in outcome
+			? { ...result, matched: true, confidence: 1 }
+			: { ...result, reason: outcome.reason };
 	}
 
 	/**

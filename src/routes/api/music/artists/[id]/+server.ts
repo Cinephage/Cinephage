@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { RequestHandler } from './$types.js';
 import { requireAdmin, requireAuth } from '#lib/server/auth/authorization.js';
+import { isAppError } from '#lib/errors/index.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { musicArtistService } from '#lib/server/music/MusicArtistService.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
@@ -79,6 +80,18 @@ export const DELETE: RequestHandler = async (event) => {
 
 	if (!musicArtistService.getArtist(event.params.id)) {
 		return Response.json({ error: 'Artist not found' }, { status: 404 });
+	}
+
+	// Neither option is "unmatch": downloads and files stay as they are.
+	if (!deleteFiles && !removeFromLibrary) {
+		try {
+			musicFileService.releaseArtistFiles(event.params.id);
+		} catch (error) {
+			if (!isAppError(error)) throw error;
+			return Response.json({ error: error.message }, { status: error.statusCode });
+		}
+		invalidatePageCache();
+		return Response.json({ success: true });
 	}
 
 	await musicAlbumService.cancelDownloadsForArtist(event.params.id);
