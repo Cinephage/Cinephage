@@ -634,6 +634,24 @@ describe('hooks chain - viewer API gate', () => {
 		}
 	});
 
+	it('lets a viewer report a problem and withdraw it, but not close it', async () => {
+		for (const [method, path, status] of [
+			['POST', '/api/problem-reports', 200],
+			['DELETE', '/api/problem-reports/r1', 200],
+			['PATCH', '/api/problem-reports/r1', 403]
+		] as const) {
+			const { event } = harness.makeEvent(method, path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, method).toBe(status);
+		}
+	});
+
 	it('lets a viewer read the global language settings but not change them', async () => {
 		const read = harness.makeEvent('GET', '/api/subtitles/language-settings', {
 			headers: { cookie: harness.cookieHeader(viewerCookies) }

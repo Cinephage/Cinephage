@@ -10,6 +10,7 @@
 	import WatchProviders from '#lib/components/tmdb/WatchProviders.svelte';
 	import DetailActionBar from './DetailActionBar.svelte';
 	import DetailMobileBar from './DetailMobileBar.svelte';
+	import ReportProblemModal from '#lib/components/problem-reports/ReportProblemModal.svelte';
 	import type { DetailAction } from './detail-actions.js';
 	import {
 		Settings,
@@ -24,6 +25,7 @@
 		Play,
 		Eye,
 		EyeOff,
+		Flag,
 		Replace
 	} from '@lucide/svelte';
 	import {
@@ -39,6 +41,7 @@
 	import { TMDB } from '#lib/config/constants.js';
 
 	interface SeriesData {
+		id: string;
 		tmdbId: number;
 		tvdbId: number | null;
 		imdbId: string | null;
@@ -217,10 +220,24 @@
 		return rating?.rating || null;
 	});
 
+	let showReport = $state(false);
+	const reportAction = $derived<DetailAction[]>(
+		(episodeFileCount ?? 0) > 0
+			? [
+					{
+						key: 'report',
+						icon: Flag,
+						label: m.problems_action(),
+						onSelect: () => (showReport = true)
+					}
+				]
+			: []
+	);
+
 	/** The page's controls, described once and rendered by the shared bars. */
 	const desktopActions = $derived<DetailAction[]>(
 		readOnly
-			? []
+			? reportAction
 			: [
 					{
 						key: 'monitor',
@@ -261,7 +278,7 @@
 			: [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }])
 	]);
 
-	const menu = $derived<DetailAction[]>([
+	const adminMenu = $derived<DetailAction[]>([
 		...(onImport
 			? [{ key: 'import', icon: Download, label: m.action_import(), onSelect: onImport }]
 			: []),
@@ -309,6 +326,7 @@
 					}
 				]
 			: []),
+		...reportAction,
 		{
 			key: 'block',
 			icon: Ban,
@@ -317,6 +335,8 @@
 			onSelect: () => (showBlockConfirm = true)
 		}
 	]);
+	// Every entry changes the library, which a viewer cannot do.
+	const menu = $derived(readOnly ? [] : adminMenu);
 
 	const mobileMenu = $derived(menu.filter((entry) => entry.key !== 'edit'));
 </script>
@@ -690,6 +710,12 @@
 	confirmVariant="error"
 />
 
-{#if !readOnly}
-	<DetailMobileBar actions={mobileActions} menu={mobileMenu} />
-{/if}
+<ReportProblemModal
+	open={showReport}
+	mediaType="series"
+	mediaId={series.id}
+	title={series.title}
+	onClose={() => (showReport = false)}
+/>
+
+<DetailMobileBar actions={mobileActions} menu={mobileMenu} />

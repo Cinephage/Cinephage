@@ -16,6 +16,8 @@ export const NOTIFICATION_EVENTS = [
 	'request_available',
 	'request_failed',
 	'request_expired',
+	'report_opened',
+	'report_closed',
 	'task_failed',
 	'download_failed',
 	'health_issue',
@@ -41,13 +43,15 @@ export const PERSONAL_EVENTS = [
 	'request_approved',
 	'request_declined',
 	'request_available',
-	'request_expired'
+	'request_expired',
+	'report_closed'
 ] as const satisfies readonly NotificationEvent[];
 
-/** What an admin is told about on top: requests that need someone to act. */
+/** What an admin is told about on top: things that need someone to act. */
 export const PERSONAL_ADMIN_EVENTS = [
 	'request_pending',
-	'request_failed'
+	'request_failed',
+	'report_opened'
 ] as const satisfies readonly NotificationEvent[];
 
 export type NotificationEventKey = (typeof NOTIFICATION_EVENTS)[number];
@@ -76,6 +80,15 @@ export interface NotificationRequestRef {
 	requestedBy?: string | null;
 	status?: string | null;
 	reason?: string | null;
+}
+
+/** Context for a problem reported on a title. */
+export interface NotificationReportRef {
+	/** Human label of the kind of problem, e.g. "Subtitles". */
+	problem: string;
+	reportedBy?: string | null;
+	/** What the reporter wrote, or the admin's answer once closed. */
+	message?: string | null;
 }
 
 /** Context for a scheduled task that failed. */
@@ -142,6 +155,8 @@ export interface NotificationPayload {
 	quality?: string | null;
 	indexer?: string | null;
 	request?: NotificationRequestRef;
+	/** Present for `report_opened` and `report_closed`. */
+	report?: NotificationReportRef;
 	/** Present for `task_failed`. */
 	task?: NotificationTaskRef;
 	/** Present for `download_failed`. */

@@ -219,6 +219,7 @@ import { migration_v218 } from './218-language-settings-count-embedded.js';
 import { migration_v219 } from './219-pending-release-seeding-rule.js';
 import { migration_v220 } from './220-music-profile-upgrades.js';
 import { migration_v221 } from './221-personal-notification-connections.js';
+import { migration_v222 } from './222-media-reports.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -438,5 +439,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v218,
 	migration_v219,
 	migration_v220,
-	migration_v221
+	migration_v221,
+	migration_v222
 ];

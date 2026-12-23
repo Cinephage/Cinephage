@@ -19,6 +19,7 @@ import {
 	user
 } from '#lib/server/db/schema.js';
 import type { RequestNotificationEvent } from '#lib/server/requests/RequestNotificationService.js';
+import type { MediaReport, MediaReportKind } from '#lib/shared/media-reports.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getNotificationDeliveryService } from './delivery.js';
 import { buildLink, libraryPath, tmdbPosterUrl } from './links.js';
@@ -334,6 +335,57 @@ export function publishRequestEvent(
 						: undefined,
 					link: await buildLink('/requests'),
 					summary: REQUEST_SUMMARY[event]
+				},
+				recipientIds
+			);
+		})()
+	);
+}
+
+const REPORT_PROBLEM: Record<MediaReportKind, string> = {
+	audio: 'Audio',
+	subtitles: 'Subtitles',
+	video: 'Video',
+	wrong_content: 'Wrong content',
+	playback: 'Playback',
+	other: 'Other'
+};
+
+/** A problem was reported on a title, or an admin answered one. */
+export function publishReportEvent(
+	event: 'report_opened' | 'report_closed',
+	report: MediaReport,
+	recipientIds: string[]
+): void {
+	swallow(
+		event,
+		(async () => {
+			await getNotificationDeliveryService().publish(
+				event,
+				{
+					event,
+					media: {
+						type: report.mediaType,
+						title: report.title,
+						year: report.year,
+						posterUrl: tmdbPosterUrl(report.posterPath)
+					},
+					episodes:
+						report.seasonNumber !== null && report.episodeNumber !== null
+							? [{ seasonNumber: report.seasonNumber, episodeNumber: report.episodeNumber }]
+							: undefined,
+					report: {
+						problem: REPORT_PROBLEM[report.kind],
+						reportedBy: report.reportedByName,
+						message: event === 'report_opened' ? report.message : report.answer
+					},
+					link: await buildLink('/requests?view=reports'),
+					summary:
+						event === 'report_opened'
+							? 'Someone reported a problem with a title'
+							: report.status === 'resolved'
+								? 'The problem you reported was fixed'
+								: 'The problem you reported was closed without a change'
 				},
 				recipientIds
 			);

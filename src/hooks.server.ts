@@ -340,6 +340,14 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path.startsWith('/api/requests/')) {
 					return method === 'GET' || method === 'DELETE';
 				}
+				// Problem reports: file one, read and withdraw one's own (self-scoped
+				// server-side). Closing is a PATCH and stays with the admin.
+				if (path === '/api/problem-reports') {
+					return method === 'GET' || method === 'POST';
+				}
+				if (path.startsWith('/api/problem-reports/')) {
+					return method === 'DELETE';
+				}
 				// Own in-app notification feed (GET) + mark-read (POST on /read).
 				if (path === '/api/user/notifications') {
 					return method === 'GET';

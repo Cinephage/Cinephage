@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import { relations, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import type { MediaReportKind, MediaReportStatus } from '#lib/shared/media-reports.js';
 import type { ProtocolSettings } from '#lib/server/indexers/types/index.js';
 import type { NewznabCategory } from '#lib/server/indexers/newznab/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
@@ -4857,6 +4858,41 @@ export const requestNotifications = sqliteTable(
 			.$defaultFn(() => new Date().toISOString())
 	},
 	(table) => [index('idx_request_notifications_user_read').on(table.userId, table.readAt)]
+);
+
+/**
+ * A problem someone reports on a title they have in the library. Exactly one of
+ * `movieId`, `seriesId` and `albumId` is set. See `src/lib/server/problem-reports/`.
+ */
+export const mediaReports = sqliteTable(
+	'media_reports',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		movieId: text('movie_id').references(() => movies.id, { onDelete: 'cascade' }),
+		seriesId: text('series_id').references(() => series.id, { onDelete: 'cascade' }),
+		albumId: text('album_id').references(() => albums.id, { onDelete: 'cascade' }),
+		seasonNumber: integer('season_number'),
+		episodeNumber: integer('episode_number'),
+		kind: text('kind').$type<MediaReportKind>().notNull(),
+		message: text('message'),
+		status: text('status').$type<MediaReportStatus>().notNull().default('open'),
+		/** What the admin wrote back when closing it. */
+		answer: text('answer'),
+		reportedBy: text('reported_by')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		closedBy: text('closed_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString()),
+		closedAt: text('closed_at')
+	},
+	(table) => [
+		index('idx_media_reports_status').on(table.status, table.createdAt),
+		index('idx_media_reports_reporter').on(table.reportedBy, table.status)
+	]
 );
 
 export type RequestRecord = typeof requests.$inferSelect;
