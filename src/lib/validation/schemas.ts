@@ -2018,11 +2018,26 @@ export const playbackSettingsSchema = z.object({
 	idleTimeoutSec: z.number().int().min(10).max(3600).default(60),
 	/** Encode only this many seconds ahead of the last requested segment; 0 = unlimited. */
 	maxEncodeAheadSec: z.number().int().min(0).max(3600).default(60),
-	/** Video transcode encoder: 'auto' uses NVENC when the GPU probe passes, else libx264. */
-	transcodeAcceleration: z.enum(['auto', 'off']).default('auto'),
+	/**
+	 * Video transcode encoder: 'auto' uses the first graphics card whose probe passes,
+	 * NVENC (NVIDIA) then VA-API (Intel, AMD), else libx264.
+	 */
+	transcodeAcceleration: z.enum(['auto', 'nvenc', 'vaapi', 'off']).default('auto'),
 	/** CUDA device index passed to NVENC (`-gpu N`); pick the intended GPU when several are exposed. */
 	transcodeGpuIndex: z.number().int().min(0).max(7).default(0),
-	/** Adaptive 720p ladder for transcode jobs: auto = only with NVENC, on = also software. */
+	/** Render node used for VA-API; empty = the first one that works. */
+	transcodeVaapiDevice: z
+		.string()
+		.trim()
+		.regex(/^(\/dev\/dri\/renderD\d{3})?$/, 'Expected a render node such as /dev/dri/renderD128')
+		.default(''),
+	/** Decode on the graphics card too, not only encode. */
+	transcodeHardwareDecode: z.boolean().default(true),
+	/** Convert HDR to SDR on the graphics card when its driver can (VA-API). */
+	transcodeHardwareTonemap: z.boolean().default(true),
+	/** Picture quality of transcodes, against their speed and size. */
+	transcodeQuality: z.enum(['low', 'balanced', 'high']).default('balanced'),
+	/** Adaptive 720p ladder for transcode jobs: auto = only with a graphics card, on = also software. */
 	adaptiveBitrate: z.enum(['auto', 'on', 'off']).default('auto'),
 	/** Generate scrub-preview sprite sheets for the player (on demand or via maintenance task). */
 	trickplayEnabled: z.boolean().default(true),

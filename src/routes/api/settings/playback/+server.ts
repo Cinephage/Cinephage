@@ -2,6 +2,7 @@ import type { RequestHandler } from './$types';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { playbackSettingsSchema } from '#lib/validation/schemas.js';
 import { parseBody } from '#lib/server/api/validate.js';
+import { clearAccelerationProbeCache } from '#lib/server/playback/hardware-accel.js';
 import {
 	getPlaybackSettings,
 	setPlaybackSettings,
@@ -32,6 +33,8 @@ export const PUT: RequestHandler = async (event) => {
 	const parsed = await parseBody(event.request, playbackSettingsSchema);
 	const saved = await setPlaybackSettings(parsed);
 	invalidatePlaybackSettingsCache();
+	// Saving is also how an admin has the graphics card looked for again.
+	clearAccelerationProbeCache();
 
 	return Response.json({
 		success: true,

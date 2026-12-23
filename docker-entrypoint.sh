@@ -200,6 +200,13 @@ if [ "$(id -u)" = "0" ] && [ -z "${CINEPHAGE_REEXEC:-}" ]; then
   rm -rf "${CAMOUFOX_TMP_DIR:?}"/camoufox-* 2>/dev/null || true
 
   export CINEPHAGE_REEXEC=1
+  # Graphics cards passed to the container belong to a group of the host
+  # (render, video), whose number has no name here. The group of root is not given away.
+  GPU_GROUPS="$(stat -c '%g' /dev/dri/renderD* 2>/dev/null | grep -vx 0 | sort -u | paste -sd, -)"
+  if [ -n "$GPU_GROUPS" ]; then
+    echo "Graphics card found; adding group(s) ${GPU_GROUPS}"
+    exec setpriv --reuid "$TARGET_UID" --regid "$TARGET_GID" --groups "$GPU_GROUPS" "$0" "$@"
+  fi
   exec gosu "${TARGET_UID}:${TARGET_GID}" "$0" "$@"
 fi
 

@@ -248,7 +248,8 @@ export const POST: RequestHandler = async (event) => {
 				.filter((track) => isTextSubtitleCodec(track.codec))
 				.map((track) => track.index),
 			videoWidth: inventory.video.width,
-			videoHeight: inventory.video.height
+			videoHeight: inventory.video.height,
+			videoHdr: inventory.video.hdr
 		});
 		if (!created.ok) {
 			const headers: Record<string, string> = {};
