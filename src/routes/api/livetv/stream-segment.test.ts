@@ -152,6 +152,54 @@ describe('Live TV segment proxy', () => {
 		expect(cancelMock).toHaveBeenCalled();
 	});
 
+	it('ends a segment whose source goes silent half way', async () => {
+		vi.useFakeTimers();
+		try {
+			const cancelMock = vi.fn();
+			const piece = new Uint8Array(188 * 4).fill(0x47);
+			let pieces = 0;
+			const body = new ReadableStream<Uint8Array>({
+				async pull(controller) {
+					// Slow is fine: only silence is not.
+					if (pieces++ >= 3) return new Promise(() => {});
+					await new Promise((resolve) => setTimeout(resolve, 4000));
+					controller.enqueue(piece);
+				},
+				cancel: cancelMock
+			});
+			fetchWithTimeoutMock.mockResolvedValue(
+				new Response(body, { status: 200, headers: { 'Content-Type': 'video/mp2t' } })
+			);
+
+			const { GET } = await import('./stream/[lineupId]/[...path]/+server');
+			const response = await GET({
+				params: { lineupId: 'lineup-1', path: 'segment.ts' },
+				url: new URL(
+					'http://cinephage.test/api/livetv/stream/lineup-1/segment.ts?url=https%3A%2F%2Fprovider.test%2Fsegment'
+				),
+				request: new Request('http://cinephage.test/api/livetv/stream/lineup-1/segment.ts')
+			} as Parameters<typeof GET>[0]);
+
+			const reader = response.body!.getReader();
+			let received = 0;
+			const ended = (async () => {
+				for (;;) {
+					const { done, value } = await reader.read();
+					if (done) return;
+					received += value.byteLength;
+				}
+			})().catch((error: Error) => error.message);
+
+			await vi.advanceTimersByTimeAsync(12_000);
+			expect(received).toBe(3 * piece.byteLength);
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(await ended).toBe('The source stopped sending');
+			expect(cancelMock).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('rejects a redirect loop after cancelling each redirect response', async () => {
 		const cancelMock = vi.fn();
 		fetchWithTimeoutMock.mockResolvedValue(
