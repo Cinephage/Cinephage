@@ -56,8 +56,9 @@ let testDir: string;
  * Fixtures live under the checkout, not os.tmpdir(): `/tmp` is on the path
  * guard's denylist (a browse request may not open system directories), so a
  * tmpdir fixture is refused before the route ever reads it.
+ * A folder of its own: other suites write in .test-tmp at the same time.
  */
-const SCRATCH_ROOT = join(process.cwd(), '.test-tmp');
+const SCRATCH_ROOT = join(process.cwd(), '.test-tmp', 'browse');
 
 describe('Filesystem Browse API', () => {
 	beforeAll(async () => {
