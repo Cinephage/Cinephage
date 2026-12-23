@@ -16,6 +16,7 @@ import {
 	episodeFiles,
 	downloadHistory
 } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
@@ -288,6 +289,7 @@ export class NzbStreamingHandler {
 			}
 
 			if (createdFiles.length > 0) {
+				await refreshEpisodeCounts(seriesId);
 				await db.insert(downloadHistory).values({
 					title: release.title,
 					indexerId: release.indexerId,

@@ -11,13 +11,12 @@ import {
 } from '#lib/server/languages/language-shortfall.js';
 import { join, dirname, relative, basename } from 'path';
 import { db } from '#lib/server/db/index.js';
-import { todayDateString } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from './episode-counts.js';
 import {
 	rootFolders,
 	movies,
 	movieFiles,
 	series,
-	seasons,
 	episodes,
 	episodeFiles,
 	unmatchedFiles,
@@ -812,7 +811,7 @@ export class DiskScanService extends EventEmitter {
 		}
 
 		for (const seriesId of seriesIds) {
-			await this.updateSeriesAndSeasonStats(seriesId);
+			await refreshEpisodeCounts(seriesId);
 			await new Promise<void>((resolve) => setImmediate(resolve));
 		}
 
@@ -1277,7 +1276,7 @@ export class DiskScanService extends EventEmitter {
 					}
 				});
 
-				await this.updateSeriesAndSeasonStats(s.id);
+				await refreshEpisodeCounts(s.id);
 
 				if (titleMatch) {
 					logger.info(
@@ -1307,54 +1306,6 @@ export class DiskScanService extends EventEmitter {
 		}
 
 		return false;
-	}
-
-	private async updateSeriesAndSeasonStats(seriesId: string): Promise<void> {
-		const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, seriesId));
-
-		const [seriesData] = await db
-			.select({ monitorSpecials: series.monitorSpecials })
-			.from(series)
-			.where(eq(series.id, seriesId));
-		const monitorSpecials = seriesData?.monitorSpecials ?? false;
-
-		const today = todayDateString();
-		const isAired = (episode: typeof episodes.$inferSelect) =>
-			episode.airDate && episode.airDate !== '' && episode.airDate <= today;
-
-		const episodesForStats = allEpisodes.filter(
-			(episode) => isAired(episode) && (monitorSpecials || episode.seasonNumber !== 0)
-		);
-		const episodesWithFiles = episodesForStats.filter((episode) => episode.hasFile);
-
-		const seasonMap = new Map<number, { total: number; withFiles: number }>();
-		for (const episode of allEpisodes) {
-			if (!isAired(episode)) continue;
-			const stats = seasonMap.get(episode.seasonNumber) || { total: 0, withFiles: 0 };
-			stats.total++;
-			if (episode.hasFile) stats.withFiles++;
-			seasonMap.set(episode.seasonNumber, stats);
-		}
-
-		await db.transaction((tx) => {
-			tx.update(series)
-				.set({
-					episodeFileCount: episodesWithFiles.length,
-					episodeCount: episodesForStats.length
-				})
-				.where(eq(series.id, seriesId))
-				.run();
-
-			for (const [seasonNumber, stats] of seasonMap) {
-				tx.update(seasons)
-					.set({
-						episodeFileCount: stats.withFiles,
-						episodeCount: stats.total
-					})
-					.where(and(eq(seasons.seriesId, seriesId), eq(seasons.seasonNumber, seasonNumber)))
-					.run();
-			}
-		});
 	}
 
 	private async addUnmatchedFile(

@@ -1,6 +1,7 @@
 import { stat, statfs } from 'node:fs/promises';
 import { db } from '#lib/server/db/index.js';
 import { toDateString, todayDateString } from '#lib/utils/format.js';
+import { countsAsEpisode } from '#lib/server/library/episode-counts.js';
 import {
 	albums,
 	artists,
@@ -355,7 +356,8 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 					.select({
 						id: episodes.id,
 						seriesId: episodes.seriesId,
-						airDate: episodes.airDate
+						airDate: episodes.airDate,
+						hasFile: episodes.hasFile
 					})
 					.from(episodes)
 					.where(
@@ -388,14 +390,10 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 					.groupBy(episodes.seriesId)
 			]);
 
-			const isAired = (ep: { airDate: string | null }) =>
-				Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-			const recentEpisodeIdToSeries = new Map(
-				recentRegularEpisodes.filter(isAired).map((ep) => [ep.id, ep.seriesId])
-			);
+			const countedEpisodes = recentRegularEpisodes.filter((ep) => countsAsEpisode(ep, today));
+			const recentEpisodeIdToSeries = new Map(countedEpisodes.map((ep) => [ep.id, ep.seriesId]));
 			const recentEpisodeTotals = new Map<string, number>();
-			for (const episode of recentRegularEpisodes.filter(isAired)) {
+			for (const episode of countedEpisodes) {
 				recentEpisodeTotals.set(
 					episode.seriesId,
 					(recentEpisodeTotals.get(episode.seriesId) ?? 0) + 1

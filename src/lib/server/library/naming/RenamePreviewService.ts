@@ -17,10 +17,10 @@ import {
 	renameHistory,
 	renamingFailures
 } from '#lib/server/db/schema.js';
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { extname, join, dirname, basename, resolve } from 'path';
 import { createChildLogger, getRequestId } from '#lib/logging/index.js';
-import { todayDateString } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { randomUUID } from 'node:crypto';
 
 import { NamingService, type MediaNamingInfo } from './NamingService';
@@ -2202,47 +2202,7 @@ export class RenamePreviewService {
 				.run();
 		}
 
-		await this.recalculateSeriesEpisodeCounts(seriesId);
-	}
-
-	private async recalculateSeriesEpisodeCounts(seriesId: string): Promise<void> {
-		const allEpisodes = db.select().from(episodes).where(eq(episodes.seriesId, seriesId)).all();
-
-		const today = todayDateString();
-		const isAired = (ep: typeof episodes.$inferSelect) =>
-			Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-		const regularEpisodes = allEpisodes.filter((e) => e.seasonNumber !== 0 && isAired(e));
-		const regularEpisodesWithFiles = regularEpisodes.filter((episode) => episode.hasFile);
-
-		db.update(series)
-			.set({
-				episodeFileCount: regularEpisodesWithFiles.length,
-				episodeCount: regularEpisodes.length
-			})
-			.where(eq(series.id, seriesId))
-			.run();
-
-		const seasonCounts = new Map<number, { total: number; withFiles: number }>();
-		for (const episode of allEpisodes) {
-			if (!isAired(episode)) continue;
-			const existing = seasonCounts.get(episode.seasonNumber) ?? { total: 0, withFiles: 0 };
-			existing.total += 1;
-			if (episode.hasFile) {
-				existing.withFiles += 1;
-			}
-			seasonCounts.set(episode.seasonNumber, existing);
-		}
-
-		for (const [seasonNumber, counts] of seasonCounts) {
-			db.update(seasons)
-				.set({
-					episodeCount: counts.total,
-					episodeFileCount: counts.withFiles
-				})
-				.where(and(eq(seasons.seriesId, seriesId), eq(seasons.seasonNumber, seasonNumber)))
-				.run();
-		}
+		await refreshEpisodeCounts(seriesId);
 	}
 
 	/**

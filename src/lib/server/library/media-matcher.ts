@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { applyMediaFileMode } from '#lib/server/filesystem/mkdir-helpers.js';
 import { db } from '#lib/server/db/index.js';
-import { todayDateString } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from './episode-counts.js';
 import {
 	unmatchedFiles,
 	movies,
@@ -1887,7 +1887,7 @@ export class MediaMatcherService {
 		}
 
 		// Update series stats
-		await this.updateSeriesStats(seriesId);
+		await refreshEpisodeCounts(seriesId);
 
 		// Trigger subtitle search for the primary episode if enabled
 		if (episode) {
@@ -2026,22 +2026,6 @@ export class MediaMatcherService {
 			},
 			'[MediaMatcher] Populated all episodes from TMDB for series'
 		);
-	}
-
-	/**
-	 * Update episode counts for a series (excluding specials/season 0 and unaired episodes)
-	 */
-	private async updateSeriesStats(seriesId: string): Promise<void> {
-		const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, seriesId));
-		const today = todayDateString();
-		const isAired = (ep: typeof episodes.$inferSelect) =>
-			Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-		const regularEpisodes = allEpisodes.filter((e) => e.seasonNumber !== 0 && isAired(e));
-		const episodeCount = regularEpisodes.length;
-		const episodeFileCount = regularEpisodes.filter((e) => e.hasFile).length;
-
-		await db.update(series).set({ episodeCount, episodeFileCount }).where(eq(series.id, seriesId));
 	}
 
 	/**
@@ -2388,7 +2372,7 @@ export class MediaMatcherService {
 			}
 		}
 
-		await this.updateSeriesStats(seriesId);
+		await refreshEpisodeCounts(seriesId);
 
 		await db.update(requests).set({ tmdbId: newTmdbId }).where(eq(requests.seriesId, seriesId));
 

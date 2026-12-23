@@ -76,7 +76,8 @@ import { namingSettingsService } from '#lib/server/library/naming/NamingSettings
 import { resolveAudioLanguages } from '#lib/server/library/naming/preview-metadata.js';
 import { resolveLocalizedTitlesForFormats } from '#lib/server/library/naming/localization.js';
 import { createChildLogger, runWithLogContext } from '#lib/logging/index.js';
-import { todayDateString, formatBytes } from '#lib/utils/format.js';
+import { formatBytes } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { classifyImportCandidate } from './import-candidate.js';
 import { DANGEROUS_EXTENSIONS, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
 import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
@@ -3851,48 +3852,7 @@ export class ImportService extends EventEmitter {
 	 * Public so it can be called after library scans to refresh cached counts.
 	 */
 	async updateSeriesStats(seriesId: string): Promise<void> {
-		// Get all episodes for this series
-		const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, seriesId));
-
-		const today = todayDateString();
-		const isAired = (ep: typeof episodes.$inferSelect) =>
-			Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-		// Exclude specials (season 0) and unaired episodes from series-level counts
-		const regularEpisodes = allEpisodes.filter((ep) => ep.seasonNumber !== 0 && isAired(ep));
-		const regularEpisodesWithFiles = regularEpisodes.filter((ep) => ep.hasFile);
-
-		// Update series counts
-		await db
-			.update(series)
-			.set({
-				episodeFileCount: regularEpisodesWithFiles.length,
-				episodeCount: regularEpisodes.length
-			})
-			.where(eq(series.id, seriesId));
-
-		// Group by season and update each season's counts (only aired episodes)
-		const seasonMap = new Map<number, { total: number; withFiles: number }>();
-		for (const ep of allEpisodes) {
-			if (!isAired(ep)) continue;
-			const stats = seasonMap.get(ep.seasonNumber) || { total: 0, withFiles: 0 };
-			stats.total++;
-			if (ep.hasFile) {
-				stats.withFiles++;
-			}
-			seasonMap.set(ep.seasonNumber, stats);
-		}
-
-		// Update each season
-		for (const [seasonNumber, stats] of seasonMap) {
-			await db
-				.update(seasons)
-				.set({
-					episodeFileCount: stats.withFiles,
-					episodeCount: stats.total
-				})
-				.where(and(eq(seasons.seriesId, seriesId), eq(seasons.seasonNumber, seasonNumber)));
-		}
+		await refreshEpisodeCounts(seriesId);
 	}
 
 	/**

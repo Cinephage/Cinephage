@@ -11,8 +11,8 @@ import {
 	rootFolders,
 	subtitles
 } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { and, eq, inArray } from 'drizzle-orm';
-import { todayDateString } from '#lib/utils/format.js';
 import { getLanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { searchSubtitlesForMediaBatch } from '#lib/server/subtitles/services/SubtitleImportService.js';
 import { searchOnAdd } from '#lib/server/library/searchOnAdd.js';
@@ -679,22 +679,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 					});
 				});
 
-				// Update series stats after rebuild
-				const allEpisodes = await db
-					.select()
-					.from(episodes)
-					.where(eq(episodes.seriesId, params.id));
-				const today = todayDateString();
-				const isAired = (ep: typeof episodes.$inferSelect) =>
-					ep.airDate && ep.airDate !== '' && ep.airDate <= today;
-				const airedEpisodes = allEpisodes.filter(isAired);
-				const episodeCount = airedEpisodes.length;
-				const episodeFileCount = airedEpisodes.filter((e) => e.hasFile).length;
-
-				await db
-					.update(series)
-					.set({ episodeCount, episodeFileCount })
-					.where(eq(series.id, params.id));
+				await refreshEpisodeCounts(params.id);
 
 				// Pick up files that were never linked under the new numbering;
 				// links that already exist follow their episode across the rebuild.
@@ -959,11 +944,7 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 				.set({ hasFile: false, lastSearchTime: null })
 				.where(eq(episodes.seriesId, params.id));
 
-			// Update all seasons' episode file count to 0
-			await db.update(seasons).set({ episodeFileCount: 0 }).where(eq(seasons.seriesId, params.id));
-
-			// Update series episode file count
-			await db.update(series).set({ episodeFileCount: 0 }).where(eq(series.id, params.id));
+			await refreshEpisodeCounts(params.id);
 
 			// Unmatched-flow queue rows were already released above.
 			libraryMediaEvents.emitSeriesUpdated(params.id);

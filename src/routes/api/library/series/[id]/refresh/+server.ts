@@ -13,9 +13,9 @@ import type { RequestHandler } from './$types';
 import { createSSEOperationStream } from '#lib/server/sse.js';
 import { db } from '#lib/server/db/index.js';
 import { series, seasons, episodes, episodeFiles } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { eq } from 'drizzle-orm';
 import { tmdb } from '#lib/server/tmdb.js';
-import { todayDateString } from '#lib/utils/format.js';
 import {
 	enrichAnimeMetadata,
 	persistEnrichmentTitleVariants
@@ -378,41 +378,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				// episode's row (and therefore its UUID) and prunes only the links
 				// to episodes the new scheme dropped.
 
-				// Update series episode counts (include specials if monitorSpecials is enabled)
-				const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, id));
-				const today = todayDateString();
-				const isAired = (episode: typeof episodes.$inferSelect) =>
-					episode.airDate && episode.airDate !== '' && episode.airDate <= today;
-
-				const episodesForStats = allEpisodes.filter(
-					(e) => isAired(e) && (monitorSpecials || e.seasonNumber !== 0)
-				);
-				const episodeCount = episodesForStats.length;
-				const episodeFileCount = episodesForStats.filter((e) => e.hasFile).length;
-
-				await db.update(series).set({ episodeCount, episodeFileCount }).where(eq(series.id, id));
-
-				// Update each season's episode counts (only aired episodes)
-				const seasonEpisodeCounts = new Map<string, { total: number; withFiles: number }>();
-				for (const ep of allEpisodes) {
-					if (!isAired(ep)) continue;
-					if (ep.seasonId) {
-						const current = seasonEpisodeCounts.get(ep.seasonId) || { total: 0, withFiles: 0 };
-						current.total++;
-						if (ep.hasFile) current.withFiles++;
-						seasonEpisodeCounts.set(ep.seasonId, current);
-					}
-				}
-
-				for (const [seasonId, counts] of seasonEpisodeCounts) {
-					await db
-						.update(seasons)
-						.set({
-							episodeCount: counts.total,
-							episodeFileCount: counts.withFiles
-						})
-						.where(eq(seasons.id, seasonId));
-				}
+				const { episodeCount, episodeFileCount } = await refreshEpisodeCounts(id);
 
 				libraryMediaEvents.emitSeriesUpdated(id);
 
