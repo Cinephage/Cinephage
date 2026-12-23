@@ -13,6 +13,7 @@ vi.mock('#lib/server/livetv/streaming/StreamUrlCache.js', () => ({
 	HLS_STREAM_TIMEOUT_MS: 20_000,
 	getStreamUrlCache: () => ({
 		getCached: vi.fn(),
+		allowsPrivateLan: vi.fn().mockReturnValue(false),
 		isValid: vi.fn().mockReturnValue(true),
 		refreshStream: refreshStreamMock,
 		// These tests exercise proxy mechanics against provider.test; the

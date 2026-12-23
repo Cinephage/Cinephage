@@ -64,6 +64,12 @@ class StreamUrlCache {
 	 * provider host cannot be re-used to reach a different service on it.
 	 */
 	private allowedHosts: Map<string, Set<string>> = new Map();
+	/**
+	 * Lineup items whose account may stream from the local network. Kept apart
+	 * from the cached URL, which is dropped as soon as its token is used while
+	 * the segments are still to come.
+	 */
+	private privateLanLineups: Set<string> = new Set();
 
 	/** Record that `hostname` serves content for this lineup item. */
 	allowHost(lineupItemId: string, hostname: string): void {
@@ -86,13 +92,20 @@ class StreamUrlCache {
 		return this.allowedHosts.get(lineupItemId)?.has(hostname.toLowerCase()) ?? false;
 	}
 
+	/** True when the account behind the last resolution may stream from the local network. */
+	allowsPrivateLan(lineupItemId: string): boolean {
+		return this.privateLanLineups.has(lineupItemId);
+	}
+
 	/**
 	 * Learn every host a provider playlist references (variants, segments,
 	 * key/map URIs). The segment proxy rejects hosts the lineup has never
 	 * been told about, and a master playlist's variants routinely live on a
-	 * different CDN host than the playlist itself.
+	 * different CDN host than the playlist itself. Relative entries are on the
+	 * host that served the playlist, which a redirect may have chosen.
 	 */
-	allowHostsFromPlaylist(lineupItemId: string, playlist: string): void {
+	allowHostsFromPlaylist(lineupItemId: string, playlist: string, playlistUrl: string): void {
+		this.allowHost(lineupItemId, new URL(playlistUrl).host);
 		for (const match of playlist.matchAll(/https?:\/\/[^\s"'<>]+/g)) {
 			try {
 				this.allowHost(lineupItemId, new URL(match[0]).host.toLowerCase());
@@ -241,6 +254,9 @@ class StreamUrlCache {
 			} catch {
 				// Non-URL resolution (should not happen): no host to bind.
 			}
+
+			if (result.allowPrivateLan) this.privateLanLineups.add(lineupItemId);
+			else this.privateLanLineups.delete(lineupItemId);
 
 			// Cache the result
 			this.cache.set(cacheKey, {
