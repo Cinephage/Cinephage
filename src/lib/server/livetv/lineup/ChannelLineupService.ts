@@ -87,6 +87,9 @@ function toChannelResponse(
 	if (record.m3uData) {
 		providerData.m3u = record.m3uData;
 	}
+	if (record.cinephageData) {
+		providerData.cinephageLive = record.cinephageData;
+	}
 
 	return providerData;
 }

@@ -14,6 +14,7 @@
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { todayDateString } from '#lib/utils/format.js';
 import { grabService } from './GrabService.js';
+import { toGrabRelease } from './grab-release.js';
 import {
 	ReleaseBlocklistSpecification,
 	type ReleaseCandidate
@@ -523,19 +524,7 @@ class CascadingSearchStrategy {
 
 				// Found a valid season pack, grab it
 				const grabResult = await grabService.grab({
-					release: {
-						title: release.title,
-						infoHash: release.infoHash,
-						magnetUrl: release.magnetUrl,
-						downloadUrl: release.downloadUrl,
-						indexerId: release.indexerId,
-						indexerName: release.indexerName,
-						size: release.size,
-						protocol: release.protocol as 'torrent' | 'usenet' | 'streaming' | undefined,
-						tmdbId: release.tmdbId,
-						imdbId: release.imdbId,
-						tvdbId: release.tvdbId
-					},
+					release: toGrabRelease(release),
 					target: {
 						type: 'season' as const,
 						seriesId: seriesData.id,
@@ -721,19 +710,7 @@ class CascadingSearchStrategy {
 						};
 
 				const grabResult = await grabService.grab({
-					release: {
-						title: release.title,
-						infoHash: release.infoHash,
-						magnetUrl: release.magnetUrl,
-						downloadUrl: release.downloadUrl,
-						indexerId: release.indexerId,
-						indexerName: release.indexerName,
-						size: release.size,
-						protocol: release.protocol as 'torrent' | 'usenet' | 'streaming' | undefined,
-						tmdbId: release.tmdbId,
-						imdbId: release.imdbId,
-						tvdbId: release.tvdbId
-					},
+					release: toGrabRelease(release),
 					target: grabTarget,
 					options: {
 						force: false,

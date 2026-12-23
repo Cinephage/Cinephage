@@ -24,6 +24,8 @@ import { normalizeLanguageTag } from '#lib/server/languages/normalize.js';
 import { getProvider } from '../providers';
 import { liveTvEvents } from '../LiveTvEvents';
 import { recordToAccount } from '../LiveTvAccountManager.js';
+import { DEFAULT_EPG_RETENTION_HOURS, getEpgRetentionHours } from './epg-settings.js';
+import { findSupersededPrograms } from './superseded-programs.js';
 import {
 	matchLocalizedText,
 	selectAutoAttachEpgSource,
@@ -43,9 +45,8 @@ import type {
 const logger = createChildLogger({ module: 'EpgService' });
 
 const BATCH_SIZE = 1000;
-const DEFAULT_RETENTION_HOURS = 48;
 const DEFAULT_LOOKAHEAD_HOURS = 72;
-const DEFAULT_LOOKBACK_HOURS = DEFAULT_RETENTION_HOURS;
+const DEFAULT_LOOKBACK_HOURS = DEFAULT_EPG_RETENTION_HOURS;
 export const EPG_SYNC_CANCELLED_MESSAGE = 'Sync cancelled by user';
 
 /**
@@ -579,6 +580,7 @@ export class EpgService {
 		}
 
 		const allPrograms = [...uniquePrograms.values()];
+		let supersededIds: string[] = [];
 
 		if (unmatchedExternalChannelIds.size > 0) {
 			logger.warn(
@@ -594,11 +596,14 @@ export class EpgService {
 		if (allPrograms.length > 0) {
 			const existingRows = await db
 				.select({
+					id: epgPrograms.id,
 					externalChannelId: epgPrograms.externalChannelId,
-					startTime: epgPrograms.startTime
+					startTime: epgPrograms.startTime,
+					endTime: epgPrograms.endTime
 				})
 				.from(epgPrograms)
 				.where(eq(epgPrograms.accountId, accountId));
+			supersededIds = findSupersededPrograms(existingRows, allPrograms).map((row) => row.id);
 
 			const existingKeys = new Set(
 				existingRows.map((row) => makeProgramKey(row.externalChannelId, row.startTime))
@@ -655,10 +660,15 @@ export class EpgService {
 			}
 		}
 
+		// Remove the slots of programs that moved or were replaced
+		for (let i = 0; i < supersededIds.length; i += BATCH_SIZE) {
+			await db
+				.delete(epgPrograms)
+				.where(inArray(epgPrograms.id, supersededIds.slice(i, i + BATCH_SIZE)));
+		}
+
 		// Remove old programs (past retention period)
-		const cutoffTime = new Date(
-			Date.now() - DEFAULT_RETENTION_HOURS * 60 * 60 * 1000
-		).toISOString();
+		const cutoffTime = new Date(Date.now() - getEpgRetentionHours() * 60 * 60 * 1000).toISOString();
 		const deleted = await db
 			.delete(epgPrograms)
 			.where(and(eq(epgPrograms.accountId, accountId), lte(epgPrograms.endTime, cutoffTime)));
@@ -666,7 +676,7 @@ export class EpgService {
 		return {
 			programsAdded,
 			programsUpdated,
-			programsRemoved: deleted.changes ?? 0
+			programsRemoved: supersededIds.length + (deleted.changes ?? 0)
 		};
 	}
 
@@ -828,7 +838,7 @@ export class EpgService {
 	 * @param retentionHours - Number of hours to keep past programs
 	 * @returns Number of deleted programs
 	 */
-	cleanup(retentionHours: number = DEFAULT_RETENTION_HOURS): number {
+	cleanup(retentionHours: number = DEFAULT_EPG_RETENTION_HOURS): number {
 		const cutoffTime = new Date(Date.now() - retentionHours * 60 * 60 * 1000).toISOString();
 
 		const deleted = db.delete(epgPrograms).where(lte(epgPrograms.endTime, cutoffTime)).run();

@@ -15,6 +15,7 @@
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { todayDateString } from '#lib/utils/format.js';
 import { grabService } from './GrabService.js';
+import { toGrabRelease } from './grab-release.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
 import { episodes } from '#lib/server/db/schema.js';
@@ -673,19 +674,7 @@ export class MultiSeasonSearchStrategy {
 				});
 
 				const grabResult = await grabService.grab({
-					release: {
-						title: release.title,
-						infoHash: release.infoHash,
-						magnetUrl: release.magnetUrl,
-						downloadUrl: release.downloadUrl,
-						indexerId: release.indexerId,
-						indexerName: release.indexerName,
-						size: release.size,
-						protocol: release.protocol as 'torrent' | 'usenet' | 'streaming' | undefined,
-						tmdbId: release.tmdbId,
-						imdbId: release.imdbId,
-						tvdbId: release.tvdbId
-					},
+					release: toGrabRelease(release),
 					target: {
 						type: 'series' as const,
 						seriesId: seriesData.id,
@@ -826,19 +815,7 @@ export class MultiSeasonSearchStrategy {
 				});
 
 				const grabResult = await grabService.grab({
-					release: {
-						title: release.title,
-						infoHash: release.infoHash,
-						magnetUrl: release.magnetUrl,
-						downloadUrl: release.downloadUrl,
-						indexerId: release.indexerId,
-						indexerName: release.indexerName,
-						size: release.size,
-						protocol: release.protocol as 'torrent' | 'usenet' | 'streaming' | undefined,
-						tmdbId: release.tmdbId,
-						imdbId: release.imdbId,
-						tvdbId: release.tvdbId
-					},
+					release: toGrabRelease(release),
 					target: {
 						type: 'series' as const,
 						seriesId: seriesData.id,
@@ -953,19 +930,7 @@ export class MultiSeasonSearchStrategy {
 			// Evaluate each pack
 			for (const release of singleSeasonPacks) {
 				const grabResult = await grabService.grab({
-					release: {
-						title: release.title,
-						infoHash: release.infoHash,
-						magnetUrl: release.magnetUrl,
-						downloadUrl: release.downloadUrl,
-						indexerId: release.indexerId,
-						indexerName: release.indexerName,
-						size: release.size,
-						protocol: release.protocol as 'torrent' | 'usenet' | 'streaming' | undefined,
-						tmdbId: release.tmdbId,
-						imdbId: release.imdbId,
-						tvdbId: release.tvdbId
-					},
+					release: toGrabRelease(release),
 					target: {
 						type: 'season' as const,
 						seriesId: seriesData.id,

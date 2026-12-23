@@ -2282,6 +2282,9 @@ export const grabRequestSchema = z
 		categories: z.array(z.number()).optional(),
 		size: z.number().optional(),
 		publishDate: z.string().datetime().optional(),
+		/** What the tracker asks of this release: a ratio, and minutes of seeding. */
+		minimumRatio: z.number().positive().optional(),
+		minimumSeedTime: z.number().positive().optional(),
 		commentsUrl: z.string().optional(),
 		/** External IDs asserted by the search result, when available. */
 		tmdbId: z.number().int().optional(),

@@ -1,6 +1,6 @@
 import { beforeEach, afterAll, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper';
-import { epgPrograms, livetvAccounts, livetvChannels } from '#lib/server/db/schema.js';
+import { epgPrograms, livetvAccounts, livetvChannels, settings } from '#lib/server/db/schema.js';
 import type { EpgProgram } from '#lib/types/livetv.js';
 
 /**
@@ -96,6 +96,7 @@ beforeEach(() => {
 	testDb.db.delete(epgPrograms).run();
 	testDb.db.delete(livetvChannels).run();
 	testDb.db.delete(livetvAccounts).run();
+	testDb.db.delete(settings).run();
 
 	testDb.db
 		.insert(livetvAccounts)
@@ -179,6 +180,43 @@ describe('EpgService storeEpgData - i18n columns', () => {
 		]);
 		// A cleared list must not survive the conflict update.
 		expect(row.category_i18n).toBeNull();
+	});
+});
+
+describe('EpgService guide changes', () => {
+	const at = (hours: number) => new Date(Date.now() + hours * HOUR_MS).toISOString();
+	const titles = () =>
+		testDb.sqlite.prepare('SELECT title FROM epg_programs ORDER BY start_time').pluck().all();
+
+	it('does not leave a program at its former time when it moves', async () => {
+		await syncWithPrograms([makeProgram({ title: 'Film', startTime: at(2), endTime: at(4) })]);
+		await syncWithPrograms([
+			makeProgram({ title: 'Match', startTime: at(1.5), endTime: at(2.5) }),
+			makeProgram({ title: 'Film', startTime: at(2.5), endTime: at(4.5) })
+		]);
+
+		expect(titles()).toEqual(['Match', 'Film']);
+	});
+
+	it('keeps the programs a provider no longer lists because they are over', async () => {
+		await syncWithPrograms([
+			makeProgram({ title: 'Past', startTime: at(-2), endTime: at(-1) }),
+			makeProgram({ title: 'Next', startTime: at(1), endTime: at(2) })
+		]);
+		await syncWithPrograms([makeProgram({ title: 'Next', startTime: at(1), endTime: at(2) })]);
+
+		expect(titles()).toHaveLength(2);
+	});
+
+	it('keeps past programs as long as the settings ask for', async () => {
+		testDb.db.insert(settings).values({ key: 'epg_retention_hours', value: '120' }).run();
+		await syncWithPrograms([
+			makeProgram({ title: 'Too old', startTime: at(-122), endTime: at(-121) }),
+			makeProgram({ title: 'Four days ago', startTime: at(-97), endTime: at(-96) }),
+			makeProgram({ title: 'Next', startTime: at(1), endTime: at(2) })
+		]);
+
+		expect(titles()).toEqual(['Four days ago', 'Next']);
 	});
 });
 
