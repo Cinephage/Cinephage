@@ -106,6 +106,7 @@ async function post(config: AgentConfig, message: RenderedNotification): Promise
 export const telegramAgent: NotificationAgent = {
 	id: 'telegram',
 	label: 'Telegram',
+	personal: true,
 	fields: [
 		{
 			key: 'botToken',

@@ -33,6 +33,7 @@
 	import { ApiError, apiGet, apiPost, apiPut, apiDelete } from '#lib/api/client.js';
 	import { getRequestCounts, type RequestCountResponse } from '#lib/api/requests.js';
 	import QuotaSummary from '#lib/components/requests/QuotaSummary.svelte';
+	import PersonalNotifications from '#lib/components/notifications/PersonalNotifications.svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { AUTH_BASE_PATH } from '#lib/auth/config.js';
 	import { formatDisplayDate } from '#lib/utils/format.js';
@@ -964,6 +965,8 @@
 			</div>
 		</SettingsSection>
 	{/if}
+
+	<PersonalNotifications />
 
 	<!-- Password -->
 	<SettingsSection

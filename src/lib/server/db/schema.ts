@@ -4877,6 +4877,8 @@ export const notificationConnections = sqliteTable('notification_connections', {
 	id: text('id')
 		.primaryKey()
 		.$defaultFn(() => randomUUID()),
+	/** The user it notifies about their own things; NULL = instance-wide. */
+	userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
 	name: text('name').notNull(),
 	provider: text('provider').notNull(),
 	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),

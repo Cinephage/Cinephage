@@ -347,6 +347,16 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/user/notifications/read') {
 					return method === 'POST';
 				}
+				// Own notification connections (self-scoped server-side).
+				if (path === '/api/user/notifications/test') {
+					return method === 'POST';
+				}
+				if (
+					path === '/api/user/notifications/connections' ||
+					path.startsWith('/api/user/notifications/connections/')
+				) {
+					return ['GET', 'POST', 'PATCH', 'DELETE'].includes(method);
+				}
 				// Client crash reports are public (they fire from /login before a
 				// session exists) and same-origin gated in the endpoint itself, so
 				// a signed-in viewer must be able to file one too.

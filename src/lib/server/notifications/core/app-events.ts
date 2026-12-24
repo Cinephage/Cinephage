@@ -300,7 +300,8 @@ async function requestContext(requestId: string | undefined): Promise<RequestCon
 export function publishRequestEvent(
 	event: RequestNotificationEvent,
 	payload: Record<string, unknown>,
-	requestId?: string
+	requestId: string | undefined,
+	recipientIds: string[]
 ): void {
 	const externalEvent = REQUEST_EVENT_MAP[event];
 	swallow(
@@ -316,20 +317,26 @@ export function publishRequestEvent(
 					: context.mediaType === mediaType
 						? context.tmdbId
 						: null;
-			await getNotificationDeliveryService().publish(externalEvent, {
-				event: externalEvent,
-				media: title ? { type: mediaType, title, tmdbId, posterUrl: context.posterUrl } : undefined,
-				request: requestId
-					? {
-							id: requestId,
-							requestedBy: context.requestedBy,
-							status: typeof payload.status === 'string' ? payload.status : null,
-							reason
-						}
-					: undefined,
-				link: await buildLink('/requests'),
-				summary: REQUEST_SUMMARY[event]
-			});
+			await getNotificationDeliveryService().publish(
+				externalEvent,
+				{
+					event: externalEvent,
+					media: title
+						? { type: mediaType, title, tmdbId, posterUrl: context.posterUrl }
+						: undefined,
+					request: requestId
+						? {
+								id: requestId,
+								requestedBy: context.requestedBy,
+								status: typeof payload.status === 'string' ? payload.status : null,
+								reason
+							}
+						: undefined,
+					link: await buildLink('/requests'),
+					summary: REQUEST_SUMMARY[event]
+				},
+				recipientIds
+			);
 		})()
 	);
 }

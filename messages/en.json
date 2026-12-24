@@ -6414,5 +6414,10 @@
 	"music_upgradeUntil": "Replace albums you already have",
 	"music_upgradeNever": "Never",
 	"music_upgradeUntilTier": "Until they reach {tier}",
-	"music_upgradeHint": "The upgrade search looks for a better release of albums below this quality, and replaces their files once it is imported."
+	"music_upgradeHint": "The upgrade search looks for a better release of albums below this quality, and replaces their files once it is imported.",
+	"profile_notificationsTitle": "My notifications",
+	"profile_notificationsIntro": "Get told about your own requests where you want: Discord, Telegram, Pushover, ntfy or Gotify.",
+	"profile_notificationsEmpty": "You only see your notifications here in the app for now.",
+	"profile_notificationsEventsHelp": "Only about your own requests.",
+	"profile_notificationsDeleteMessage": "{name} will no longer receive your notifications."
 }

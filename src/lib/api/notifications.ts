@@ -30,6 +30,8 @@ export interface NotificationProviderField {
 	options?: Array<{ value: string; labelKey: string }>;
 	default?: string | number | boolean;
 	secret?: boolean;
+	/** Only shown while this other field has a value. */
+	showWhenSet?: string;
 }
 
 export interface NotificationProvider {
@@ -59,42 +61,42 @@ export interface NotificationTestResult {
 	error?: string;
 }
 
-export async function listNotificationConnections() {
-	return apiGet<{ connections: NotificationConnection[] }>('/api/notifications/connections');
-}
-
-export async function createNotificationConnection(body: {
+interface NotificationConnectionBody {
 	name: string;
 	provider: string;
 	enabled?: boolean;
 	events?: string[];
 	config?: NotificationConnectionConfig;
-}) {
-	return apiPost<{ connection: NotificationConnection }>('/api/notifications/connections', body);
 }
 
-export async function updateNotificationConnection(
-	id: string,
-	body: Partial<{
-		name: string;
-		provider: string;
-		enabled: boolean;
+/** The same calls exist for the instance's connections and for one's own. */
+function notificationConnectionApi(base: string) {
+	return {
+		create: (body: NotificationConnectionBody) =>
+			apiPost<{ connection: NotificationConnection }>(`${base}/connections`, body),
+		update: (id: string, body: Partial<NotificationConnectionBody>) =>
+			apiPatch<{ connection: NotificationConnection }>(`${base}/connections/${id}`, body),
+		remove: (id: string) => apiDelete<{ success: boolean }>(`${base}/connections/${id}`),
+		test: (id: string) => apiPost<NotificationTestResult>(`${base}/connections/${id}/test`),
+		/** Tests a draft config (optionally an existing connection, for its stored secrets). */
+		testDraft: (body: {
+			provider: string;
+			connectionId?: string;
+			config?: NotificationConnectionConfig;
+		}) => apiPost<NotificationTestResult>(`${base}/test`, body)
+	};
+}
+export type NotificationConnectionApi = ReturnType<typeof notificationConnectionApi>;
+
+export const instanceNotifications = notificationConnectionApi('/api/notifications');
+export const personalNotifications = notificationConnectionApi('/api/user/notifications');
+
+export async function listPersonalNotifications() {
+	return apiGet<{
+		connections: NotificationConnection[];
+		providers: NotificationProvider[];
 		events: string[];
-		config: NotificationConnectionConfig;
-	}>
-) {
-	return apiPatch<{ connection: NotificationConnection }>(
-		`/api/notifications/connections/${id}`,
-		body
-	);
-}
-
-export async function deleteNotificationConnection(id: string) {
-	return apiDelete<{ success: boolean }>(`/api/notifications/connections/${id}`);
-}
-
-export async function testNotificationConnection(id: string) {
-	return apiPost<NotificationTestResult>(`/api/notifications/connections/${id}/test`);
+	}>('/api/user/notifications/connections');
 }
 
 export async function listNotificationDeliveries(limit = 25, connectionId?: string) {
@@ -102,15 +104,6 @@ export async function listNotificationDeliveries(limit = 25, connectionId?: stri
 		limit: String(limit),
 		...(connectionId ? { connectionId } : {})
 	});
-}
-
-/** Tests a draft config (optionally an existing connection, for its stored secrets). */
-export async function testDraftNotification(body: {
-	provider: string;
-	connectionId?: string;
-	config?: NotificationConnectionConfig;
-}) {
-	return apiPost<NotificationTestResult>('/api/notifications/test', body);
 }
 
 export async function retryNotificationDelivery(id: string) {

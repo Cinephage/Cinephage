@@ -287,8 +287,10 @@ import {
  *   seeding rule, kept while a delay profile holds the release back.
  * Version 220: scoring_profiles.music_upgrade_until - the rung up to which a music profile
  *   replaces files an album already has (NULL = never, the behaviour before it).
+ * Version 221: notification_connections.user_id - a connection one user set up for
+ *   their own notifications. NULL = instance-wide, as every one was before.
  */
-export const CURRENT_SCHEMA_VERSION = 220;
+export const CURRENT_SCHEMA_VERSION = 221;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1869,6 +1871,7 @@ const TABLE_DEFINITIONS: string[] = [
 	)`,
 	`CREATE TABLE IF NOT EXISTS "notification_connections" (
 		"id" text PRIMARY KEY NOT NULL,
+		"user_id" text REFERENCES "user"("id") ON DELETE CASCADE,
 		"name" text NOT NULL,
 		"provider" text NOT NULL,
 		"enabled" integer NOT NULL DEFAULT 1,
