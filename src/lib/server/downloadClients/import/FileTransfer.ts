@@ -901,11 +901,18 @@ export async function resolvePermissionMode(
 /**
  * Applies an already-resolved mode to `destPath` after a transfer.
  * Never throws - logs a warning on failure so a permission error never blocks an import.
+ * A hard link keeps the owner of the original, so its mode often cannot be
+ * changed: that only matters when it lacks some of the access asked for.
  */
 export async function applyFileMode(destPath: string, mode: number): Promise<void> {
 	try {
 		await chmod(destPath, mode);
 	} catch (err) {
+		const current = await stat(destPath).then(
+			(file) => file.mode,
+			() => 0
+		);
+		if ((current & mode) === mode) return;
 		logger.warn(
 			{ destPath, mode: mode.toString(8), error: (err as Error).message },
 			'[FileTransfer] Failed to apply file permissions'
