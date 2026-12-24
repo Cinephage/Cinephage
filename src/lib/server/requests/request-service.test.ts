@@ -866,7 +866,8 @@ describe('quality profile choice', () => {
 		});
 		await svc.approve(created.id, admin());
 		expect(addSeriesToLibrary).toHaveBeenCalledWith(
-			expect.objectContaining({ tmdbId: 77, scoringProfileId: 'hd' })
+			expect.objectContaining({ tmdbId: 77, scoringProfileId: 'hd' }),
+			{ selectionNumbering: 'tmdb' }
 		);
 	});
 
@@ -928,7 +929,8 @@ describe('quality profile choice', () => {
 		});
 		await svc.approve(show.id, admin());
 		expect(addSeriesToLibrary).toHaveBeenCalledWith(
-			expect.objectContaining({ tmdbId: 77, desiredResolution: '720p' })
+			expect.objectContaining({ tmdbId: 77, desiredResolution: '720p' }),
+			{ selectionNumbering: 'tmdb' }
 		);
 	});
 
@@ -958,7 +960,8 @@ describe('quality profile choice', () => {
 		const show = await svc.create(viewer(), { mediaType: 'series', tmdbId: 77, seasons: [1] });
 		await svc.approve(show.id, admin());
 		expect(addSeriesToLibrary).toHaveBeenLastCalledWith(
-			expect.objectContaining({ tmdbId: 77, maxResolution: '720p' })
+			expect.objectContaining({ tmdbId: 77, maxResolution: '720p' }),
+			{ selectionNumbering: 'tmdb' }
 		);
 
 		await svc.create(admin(), { mediaType: 'movie', tmdbId: 43 });
