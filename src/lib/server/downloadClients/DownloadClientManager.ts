@@ -60,12 +60,6 @@ function decryptStoredDebridToken(
 	return decryptDebridToken(stored);
 }
 
-/** Providers with no API-side way to find a magnet/transfer by info-hash
- * (see DebridCapability.findStoredProviderItemId's doc comment) - lookups
- * for these are served from Cinephage's own download_queue history instead.
- */
-const HASH_LOOKUP_LESS_DEBRID_IMPLEMENTATIONS = new Set(['alldebrid', 'premiumize']);
-
 /**
  * The most recent debrid row for this client+hash that actually completed
  * submission (downloadId holds the real provider item id once set by
@@ -112,6 +106,7 @@ import { NZBGetClient } from './nzbget';
 import { SlskdClient } from './slskd/SlskdClient';
 import {
 	createDebridAdapter,
+	HASH_LOOKUP_LESS_DEBRID_PROVIDERS,
 	isDebridError,
 	type DebridAdapter,
 	type DebridProvider
@@ -846,7 +841,7 @@ export class DownloadClientManager {
 					const token = await this.loadStoredDebridToken(client.id);
 					return token.success ? token.apiToken : null;
 				},
-				...(HASH_LOOKUP_LESS_DEBRID_IMPLEMENTATIONS.has(implementation)
+				...(HASH_LOOKUP_LESS_DEBRID_PROVIDERS.has(implementation)
 					? {
 							findStoredProviderItemId: (infoHash) =>
 								findStoredDebridProviderItemId(client.id, infoHash)
