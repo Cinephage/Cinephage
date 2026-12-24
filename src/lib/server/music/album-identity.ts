@@ -41,7 +41,10 @@ export interface StoredAlbum {
 	hasFile: boolean | null;
 }
 
-const isSingle = (type: string) => type.toLowerCase() === 'single';
+/** A title track's single shares its album's name and is not that album. */
+export function sameReleaseKind(a?: string | null, b?: string | null): boolean {
+	return !a || !b || (a.toLowerCase() === 'single') === (b.toLowerCase() === 'single');
+}
 
 /** Ids first, then the barcode, then artist and title. */
 export function matchStoredAlbum<T extends StoredAlbum>(rows: T[], ref: AlbumRef): T | null {
@@ -63,12 +66,7 @@ export function matchStoredAlbum<T extends StoredAlbum>(rows: T[], ref: AlbumRef
 				identityKey(row.artist) === artist &&
 				// Two MusicBrainz ids that differ are two releases, whatever the names.
 				!(ref.mbid && row.mbid) &&
-				// A title track's single is not the album.
-				!(
-					ref.primaryType &&
-					row.primaryType &&
-					isSingle(ref.primaryType) !== isSingle(row.primaryType)
-				)
+				sameReleaseKind(ref.primaryType, row.primaryType)
 		) ?? null
 	);
 }

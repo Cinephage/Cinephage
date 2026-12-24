@@ -40,6 +40,7 @@ const {
 	deezerPrimaryType,
 	mapDeezerAlbum,
 	loadArtistPage,
+	findDeezerAlbumId,
 	fetchDeezerSimilarArtists
 } = await import('./detail.js');
 const { deezer } = await import('#lib/server/catalog/deezerApi.js');
@@ -182,6 +183,15 @@ describe('music detail pages', () => {
 
 		expect(page.releaseGroups).toHaveLength(1);
 		expect(page.releaseGroups[0].inLibrary).toBe(true);
+	});
+
+	it('never lends an album to the single that shares its title', async () => {
+		vi.mocked(deezer.search).mockResolvedValue([
+			{ id: 7, title: 'Red', record_type: 'album', artist: { name: 'Taylor Swift' } }
+		]);
+
+		await expect(findDeezerAlbumId('Taylor Swift', 'Red', 'Single')).resolves.toBeNull();
+		await expect(findDeezerAlbumId('Taylor Swift', 'Red', 'Album')).resolves.toBe(7);
 	});
 
 	it('finds similar artists by name, with no album to anchor the search on', async () => {

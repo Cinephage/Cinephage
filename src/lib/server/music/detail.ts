@@ -31,7 +31,13 @@ import {
 import { cachedByKey } from './pageCache.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
 import { coreTitle, normalizeForMatch } from './track-matching.js';
-import { findStoredArtist, identityKey, matchStoredAlbum, storedAlbums } from './album-identity.js';
+import {
+	findStoredArtist,
+	identityKey,
+	matchStoredAlbum,
+	sameReleaseKind,
+	storedAlbums
+} from './album-identity.js';
 import type { MusicRelease } from './types.js';
 import { matchPlayableTracks } from './library-overlay.js';
 
@@ -291,17 +297,20 @@ export interface DeezerAlbumSupplement {
  */
 export async function findDeezerAlbumId(
 	artistName: string,
-	albumTitle: string
+	albumTitle: string,
+	primaryType?: string | null
 ): Promise<number | null> {
 	return cachedByKey(
-		`album-match:${normalizeForMatch(artistName)}:${normalizeForMatch(albumTitle)}`,
+		`album-match:${normalizeForMatch(artistName)}:${normalizeForMatch(albumTitle)}:${primaryType ?? ''}`,
 		async () => {
 			try {
 				const wantedArtist = normalizeForMatch(artistName);
 				const wantedTitle = coreTitle(albumTitle);
 				const hits = await deezer.search<DeezerAlbum>('album', `${artistName} ${albumTitle}`, 10);
 				const byArtist = hits.filter(
-					(hit) => normalizeForMatch(hit.artist?.name ?? '') === wantedArtist
+					(hit) =>
+						normalizeForMatch(hit.artist?.name ?? '') === wantedArtist &&
+						sameReleaseKind(primaryType, deezerPrimaryType(hit))
 				);
 				// The same edition first: the core title alone would let "Red" take
 				// "Red (Taylor's Version)" and show its tracks.
@@ -443,9 +452,10 @@ export async function fetchDeezerAlbumSupplement(
  */
 async function fetchDeezerAlbumMatch(
 	artistName: string,
-	title: string
+	title: string,
+	primaryType?: string | null
 ): Promise<DeezerAlbum | null> {
-	const deezerAlbumId = await findDeezerAlbumId(artistName, title);
+	const deezerAlbumId = await findDeezerAlbumId(artistName, title, primaryType);
 	return deezerAlbumId ? deezer.album(deezerAlbumId) : null;
 }
 
@@ -460,7 +470,7 @@ async function loadAlbumFromMusicBrainz(mbid: string): Promise<MusicAlbumPageDat
 		}
 
 		const deezerAlbum = await withEnrichmentTimeout(
-			fetchDeezerAlbumMatch(group.artist.name, group.title),
+			fetchDeezerAlbumMatch(group.artist.name, group.title, group.primaryType),
 			null
 		);
 
@@ -718,9 +728,16 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 		const deezerAlbums = supplement.deezerId
 			? await withEnrichmentTimeout(deezer.artistAlbums(supplement.deezerId, 100), [])
 			: [];
-		// The same edition first, then any edition of the work.
-		const byEdition = new Map(deezerAlbums.map((album) => [identityKey(album.title ?? ''), album]));
-		const byWork = new Map(deezerAlbums.map((album) => [coreTitle(album.title ?? ''), album]));
+		// The same edition first, then any edition of the work, of the same kind.
+		const deezerAlbumFor = (title: string, primaryType?: string | null) => {
+			const sameKind = deezerAlbums.filter((album) =>
+				sameReleaseKind(primaryType, deezerPrimaryType(album))
+			);
+			return (
+				sameKind.find((album) => identityKey(album.title ?? '') === identityKey(title)) ??
+				sameKind.find((album) => coreTitle(album.title ?? '') === coreTitle(title))
+			);
+		};
 
 		return {
 			provider: 'musicbrainz',
@@ -734,8 +751,7 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 				genres: artist.genres ?? []
 			},
 			releaseGroups: releaseGroups.map((group) => {
-				const deezerMatch =
-					byEdition.get(identityKey(group.title)) ?? byWork.get(coreTitle(group.title));
+				const deezerMatch = deezerAlbumFor(group.title, group.primaryType);
 				return {
 					mbid: group.mbid,
 					deezerId: deezerMatch?.id ?? null,
