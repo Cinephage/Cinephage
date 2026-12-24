@@ -19,6 +19,7 @@ const dbGet = vi.fn().mockResolvedValue({ rootFolderId: 'root-1' });
 const searchForMovie = vi.fn().mockResolvedValue(undefined);
 const searchForSeries = vi.fn().mockResolvedValue(undefined);
 const searchForEpisode = vi.fn().mockResolvedValue(undefined);
+const searchForMissingEpisodes = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('#lib/logging/index.js', () => ({
 	createChildLogger: () => ({ warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() })
@@ -54,7 +55,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 }));
 vi.mock('./ArrIdMappingService.js', () => ({ getEntityIdForArrId }));
 vi.mock('#lib/server/library/searchOnAdd/index.js', () => ({
-	searchOnAdd: { searchForMovie, searchForSeries, searchForEpisode }
+	searchOnAdd: { searchForMovie, searchForSeries, searchForEpisode, searchForMissingEpisodes }
 }));
 
 const { handleCommand, listCommands, getCommand } = await import('./command.js');
@@ -145,6 +146,45 @@ describe('handleCommand', () => {
 		await flush();
 		expect(searchMissingMovies).not.toHaveBeenCalled();
 		expect(dbDelete).not.toHaveBeenCalled();
+	});
+
+	describe('MissingEpisodeSearch for one series', () => {
+		it('searches the monitored missing episodes of that series only', async () => {
+			handleCommand('Sonarr', { name: 'MissingEpisodeSearch', seriesId: 7 });
+			await flush();
+
+			expect(getEntityIdForArrId).toHaveBeenCalledWith('series', 7);
+			// Called without options: monitoring is not bypassed.
+			expect(searchForMissingEpisodes.mock.calls).toEqual([['uuid-7']]);
+			// Not the series-wide search, which goes after every missing episode
+			// whether it is monitored or not, and not the library-wide sweep.
+			expect(searchForSeries).not.toHaveBeenCalled();
+			expect(searchMissingEpisodes).not.toHaveBeenCalled();
+		});
+
+		it('covers every series of a seriesIds list', async () => {
+			handleCommand('Sonarr', { name: 'MissingEpisodeSearch', seriesIds: [7, '8'] });
+			await flush();
+
+			expect(searchForMissingEpisodes.mock.calls).toEqual([['uuid-7'], ['uuid-8']]);
+		});
+
+		it('does nothing for a series id that does not resolve', async () => {
+			handleCommand('Sonarr', { name: 'MissingEpisodeSearch', seriesId: 999999 });
+			await flush();
+
+			expect(searchForMissingEpisodes).not.toHaveBeenCalled();
+			expect(searchForSeries).not.toHaveBeenCalled();
+			expect(searchMissingEpisodes).not.toHaveBeenCalled();
+		});
+
+		it('leaves SeriesSearch on the series-wide search', async () => {
+			handleCommand('Sonarr', { name: 'SeriesSearch', seriesId: 7 });
+			await flush();
+
+			expect(searchForSeries).toHaveBeenCalledTimes(1);
+			expect(searchForMissingEpisodes).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('numeric-string ids (a client that serializes ids as strings)', () => {
