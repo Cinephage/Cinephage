@@ -75,6 +75,7 @@ export const createRequestSchema = z.discriminatedUnion('mediaType', [
 		episodes: r.episodes,
 		scoringProfileId: r.scoringProfileId,
 		desiredResolution: r.desiredResolution,
+		maxResolution: r.maxResolution,
 		streamNow: r.streamNow,
 		scoringProfileName: r.scoringProfileId ? (profilesById?.get(r.scoringProfileId) ?? null) : null,
 		requestedBy: r.requestedBy,

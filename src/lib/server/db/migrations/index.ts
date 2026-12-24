@@ -225,6 +225,7 @@ import { migration_v224 } from './224-library-cleanup.js';
 import { migration_v225 } from './225-desired-resolution.js';
 import { migration_v226 } from './226-two-factor.js';
 import { migration_v227 } from './227-livetv-recordings.js';
+import { migration_v228 } from './228-request-quality-limits.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -450,5 +451,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v224,
 	migration_v225,
 	migration_v226,
-	migration_v227
+	migration_v227,
+	migration_v228
 ];

@@ -85,6 +85,7 @@ export const GET: RequestHandler = async ({ params }) => {
 				rootFolderPath: rootFolders.path,
 				scoringProfileId: series.scoringProfileId,
 				desiredResolution: series.desiredResolution,
+				maxResolution: series.maxResolution,
 				languageProfileId: series.languageProfileId,
 				monitored: series.monitored,
 				seasonFolder: series.seasonFolder,
@@ -250,6 +251,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			monitored,
 			scoringProfileId,
 			desiredResolution,
+			maxResolution,
 			seasonFolder,
 			seriesType,
 			providerRefs,
@@ -426,6 +428,9 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		}
 		if (desiredResolution !== undefined) {
 			updateData.desiredResolution = desiredResolution;
+		}
+		if (maxResolution !== undefined) {
+			updateData.maxResolution = maxResolution;
 		}
 		if (wantsSubtitles !== undefined) {
 			updateData.wantsSubtitles = wantsSubtitles;

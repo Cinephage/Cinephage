@@ -42,6 +42,8 @@ export interface MediaRequest {
 	scoringProfileId: string | null;
 	/** Resolution the requester picked; null = whatever the profile allows. */
 	desiredResolution: DesiredQuality | null;
+	/** Ceiling the requester had when asking; null = none. */
+	maxResolution?: DesiredQuality | null;
 	/** Asked for an instant stream placeholder while the download runs. */
 	streamNow?: boolean;
 	/** Name of that profile (list endpoint only); null when unset or deleted. */
@@ -87,6 +89,8 @@ export interface RequestCountResponse {
 	selectableProfiles?: SelectableScoringProfile[];
 	/** Resolutions the caller may limit a movie/series request to. */
 	selectableResolutions?: DesiredQuality[];
+	/** Nothing above it is downloaded for the caller; null = no ceiling. */
+	maxResolution?: DesiredQuality | null;
 	/** True when a stream placeholder can be written (streaming configured). */
 	streamAvailable?: boolean;
 }
@@ -284,6 +288,8 @@ export interface RequestSettings {
 	selectableScoringProfileIds: string[];
 	/** Resolutions non-admins may pick; empty = no choice offered. */
 	selectableResolutions: DesiredQuality[];
+	/** Nothing above it is downloaded for non-admins; null = no ceiling. */
+	maxResolution: DesiredQuality | null;
 }
 
 export async function getRequestSettings(): Promise<{ settings: RequestSettings }> {
@@ -311,6 +317,11 @@ export interface UserRequestSettings {
 	tvQuotaDays: number | null;
 	musicQuotaLimit: number | null;
 	musicQuotaDays: number | null;
+	/** Own lists of this user; null inherits the global one, [] offers no choice. */
+	selectableScoringProfileIds: string[] | null;
+	selectableResolutions: DesiredQuality[] | null;
+	/** 'none' lifts the global ceiling; null inherits it. */
+	maxResolution: DesiredQuality | 'none' | null;
 }
 
 export async function getUserRequestSettings(

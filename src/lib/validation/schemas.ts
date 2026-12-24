@@ -1855,6 +1855,8 @@ export const movieUpdateSchema = z
 	.object({
 		monitored: z.boolean().optional(),
 		scoringProfileId: z.string().nullable().optional(),
+		/** Nothing above it is downloaded; null = no ceiling. */
+		maxResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
 		/** Desired qualities for multi-quality mode (null/empty = single-quality). */
 		desiredQualities: z
 			.array(z.enum(['2160p', '1080p', '720p', '480p']))
@@ -1903,6 +1905,8 @@ export const seriesUpdateSchema = z
 		scoringProfileId: z.string().nullable().optional(),
 		/** The only resolution to download; null = whatever the profile allows. */
 		desiredResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
+		/** Nothing above it is downloaded; null = no ceiling. */
+		maxResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
 		seasonFolder: z.boolean().optional(),
 		seriesType: z.enum(['standard', 'anime', 'daily']).optional(),
 		providerRefs: z.partialRecord(z.enum(['tmdb', 'anilist', 'mal']), z.string().min(1)).optional(),
@@ -2108,6 +2112,8 @@ export const addMovieSchema = z.object({
 	tmdbId: z.number().int().positive(),
 	rootFolderId: z.string().min(1),
 	scoringProfileId: z.string().optional(),
+	/** Nothing above it is downloaded; null = no ceiling. */
+	maxResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
 	/** Desired qualities for multi-quality mode (null/empty = single-quality). */
 	desiredQualities: z
 		.array(z.enum(['2160p', '1080p', '720p', '480p']))
@@ -2134,6 +2140,8 @@ export const addSeriesSchema = z.object({
 	scoringProfileId: z.string().optional(),
 	/** The only resolution to download; null = whatever the profile allows. */
 	desiredResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
+	/** Nothing above it is downloaded; null = no ceiling. */
+	maxResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
 	monitored: z.boolean().default(true),
 	seasonFolder: z.boolean().default(true),
 	seriesType: z.enum(['standard', 'anime', 'daily']).default('standard'),

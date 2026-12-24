@@ -477,6 +477,11 @@
 													{m.requests_profileResolution({ range: row.desiredResolution })}
 												</div>
 											{/if}
+											{#if row.maxResolution}
+												<div class="mt-0.5 text-xs text-base-content/50">
+													{m.requests_maxResolution({ resolution: row.maxResolution })}
+												</div>
+											{/if}
 											{#if (row.status === 'declined' || row.status === 'expired') && row.declineReason}
 												<div class="mt-0.5 text-xs text-base-content/45">
 													{m.requests_reason({ reason: row.declineReason })}

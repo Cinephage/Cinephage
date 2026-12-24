@@ -299,8 +299,10 @@ import {
  * Version 226: twoFactor table and user.twoFactorEnabled for two-factor sign-in
  * Version 227: livetv_recordings / livetv_recording_rules - Live TV programmes that are recorded,
  * and those of which every airing is.
+ * Version 228: per-user quality choices on user_request_settings, and max_resolution on requests,
+ * movies and series - the resolution ceiling of a requester and of a title
  */
-export const CURRENT_SCHEMA_VERSION = 227;
+export const CURRENT_SCHEMA_VERSION = 228;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -754,6 +756,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
 		"scoring_profile_id" text REFERENCES "scoring_profiles"("id") ON DELETE SET NULL,
 		"desired_qualities" text,
+		"max_resolution" text,
 		"language_profile_id" text,
 		"subtitle_requirements_override" text,
 		"monitored" integer DEFAULT true,
@@ -815,6 +818,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
 		"scoring_profile_id" text REFERENCES "scoring_profiles"("id") ON DELETE SET NULL,
 		"desired_resolution" text,
+		"max_resolution" text,
 		"language_profile_id" text,
 		"subtitle_requirements_override" text,
 		"monitored" integer DEFAULT true,
@@ -1851,6 +1855,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"ignore_quota" integer NOT NULL DEFAULT 0,
 		"scoring_profile_id" text,
 		"desired_resolution" text,
+		"max_resolution" text,
 		"stream_now" integer NOT NULL DEFAULT 0,
 		"expires_at" text,
 		"decided_at" text,
@@ -1869,6 +1874,9 @@ const TABLE_DEFINITIONS: string[] = [
 		"tv_quota_days" integer,
 		"music_quota_limit" integer,
 		"music_quota_days" integer,
+		"selectable_scoring_profile_ids" text,
+		"selectable_resolutions" text,
+		"max_resolution" text,
 		"updated_at" text NOT NULL
 	)`,
 

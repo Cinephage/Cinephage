@@ -322,6 +322,7 @@ export interface MovieDetail {
 	rootFolderPath: string | null;
 	scoringProfileId: string | null;
 	desiredQualities: DesiredQuality[] | null;
+	maxResolution: DesiredQuality | null;
 	languageProfileId: string | null;
 	monitored: boolean | null;
 	minimumAvailability: string | null;
@@ -492,6 +493,7 @@ export interface SeriesDetail {
 	rootFolderPath: string | null;
 	scoringProfileId: string | null;
 	desiredResolution: DesiredQuality | null;
+	maxResolution: DesiredQuality | null;
 	languageProfileId: string | null;
 	monitored: boolean | null;
 	seasonFolder: boolean | null;

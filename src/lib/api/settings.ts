@@ -257,6 +257,7 @@ export type ScoringProfileSummary = {
 	movieMaxSizeGb: number | null;
 	episodeMinSizeMb: number | null;
 	episodeMaxSizeMb: number | null;
+	minResolution: string | null;
 	isDefault: boolean;
 	isBuiltIn: boolean;
 };

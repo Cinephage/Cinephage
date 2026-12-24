@@ -4,6 +4,7 @@
 	import { FolderBrowser } from '#lib/components/library/index.js';
 	import type { LibraryMovie, DesiredQuality } from '#lib/types/library.js';
 	import { ModalWrapper, ModalFooter } from '#lib/components/ui/modal/index.js';
+	import MaxResolutionSelect from '#lib/components/library/MaxResolutionSelect.svelte';
 	import EditMetadataSection from '#lib/components/library/edit/EditMetadataSection.svelte';
 	import EditMonitoringToggles from '#lib/components/library/edit/EditMonitoringToggles.svelte';
 	import { sortRootFoldersForMediaType } from '#lib/utils/root-folders.js';
@@ -72,6 +73,7 @@
 		monitored: boolean;
 		scoringProfileId: string | null;
 		desiredQualities: DesiredQuality[] | null;
+		maxResolution: DesiredQuality | null;
 		delayProfileId: string | null;
 		rootFolderId: string | null;
 		moveFilesOnRootChange: boolean;
@@ -111,6 +113,7 @@
 	let availabilityDelay = $state(0);
 	let wantsSubtitles = $state(true);
 	let desiredQualities = $state<DesiredQuality[]>([]);
+	let maxResolution = $state<DesiredQuality | null>(null);
 	let moveFilesOnRootChange = $state(false);
 	let moveOptionTouched = $state(false);
 	let removeUnwantedFiles = $state(false);
@@ -231,6 +234,7 @@
 			availabilityDelay = movie.availabilityDelay ?? 0;
 			wantsSubtitles = movie.wantsSubtitles ?? true;
 			desiredQualities = [...(movie.desiredQualities ?? [])];
+			maxResolution = movie.maxResolution ?? null;
 			moveFilesOnRootChange = false;
 			moveOptionTouched = false;
 			animeRootWarningShown = false;
@@ -399,6 +403,7 @@
 			monitored,
 			scoringProfileId: qualityProfileId || null,
 			desiredQualities: desiredQualities.length > 0 ? desiredQualities : null,
+			maxResolution,
 			delayProfileId,
 			rootFolderId: rootFolderId || null,
 			moveFilesOnRootChange,
@@ -517,6 +522,7 @@
 							{/each}
 						</div>
 					</div>
+					<MaxResolutionSelect id="movie-max-resolution" bind:value={maxResolution} />
 				</div>
 				{#if showRemoveUnwantedFiles}
 					<label class="label cursor-pointer">

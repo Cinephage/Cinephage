@@ -202,7 +202,7 @@ describe('GrabService multi-quality two-bucket grab (integration)', () => {
 		expect(allQueued).toHaveLength(2);
 	});
 
-	it('only takes the resolution a show is limited to', async () => {
+	it('only takes the resolution a show is limited to, and nothing above its ceiling', async () => {
 		testDb.db.delete(series).run();
 		testDb.db
 			.insert(series)
@@ -229,6 +229,8 @@ describe('GrabService multi-quality two-bucket grab (integration)', () => {
 				}
 			});
 
+		expect((await grab('2160p')).decision.rejectionType).toBe('desired_quality');
+		testDb.db.update(series).set({ desiredResolution: null, maxResolution: '1080p' }).run();
 		expect((await grab('2160p')).decision.rejectionType).toBe('desired_quality');
 		expect((await grab('1080p')).success).toBe(true);
 	});
