@@ -307,7 +307,7 @@ import {
  *   of MusicBrainz for library artists.
  * Version 219: artists.link_state - why an artist has no MusicBrainz id.
  */
-export const CURRENT_SCHEMA_VERSION = 231;
+export const CURRENT_SCHEMA_VERSION = 232;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

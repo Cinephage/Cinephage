@@ -395,6 +395,7 @@
 	}
 
 	function fileTypeLabel(t: string) {
+		if (t === 'track') return m.reports_type_music();
 		return t === 'episode' ? m.reports_type_tv() : m.reports_type_movie();
 	}
 	function mediaTypeLabel(t: string | null | undefined) {
@@ -1727,7 +1728,7 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<!-- Media type pills -->
 				<div class="flex items-center gap-1">
-					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }] as opt (opt)}
+					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }, { value: 'music', label: m.reports_type_music() }] as opt (opt)}
 						<button
 							class="btn font-medium btn-sm {mediaTypeFilter === opt.value
 								? 'btn-primary'
@@ -2950,7 +2951,7 @@
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
 				<div class="flex items-center gap-1">
-					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'episode', label: m.reports_type_tv() }] as opt (opt.value)}
+					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'episode', label: m.reports_type_tv() }, { value: 'track', label: m.reports_type_music() }] as opt (opt.value)}
 						<button
 							class="btn font-medium btn-sm {renamingFileTypeFilter === opt.value
 								? 'btn-primary'

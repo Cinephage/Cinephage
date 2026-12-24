@@ -47,6 +47,7 @@ import { musicScanIssueService } from './MusicScanIssueService.js';
 import { musicFileService } from './MusicFileService.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { musicFileTier } from './album-quality.js';
+import { recordMusicImportFailure, resolveMusicImportFailures } from './music-reports.js';
 
 const logger = createChildLogger({ module: 'MusicImportService', logDomain: 'imports' });
 
@@ -132,11 +133,20 @@ export class MusicImportService {
 
 		this.inFlight.add(queueId);
 		try {
-			return await this.importFolder(albumRow.id, this.resolveLocalPath(queueRow), { queueId });
+			const result = await this.importFolder(albumRow.id, this.resolveLocalPath(queueRow), {
+				queueId
+			});
+			resolveMusicImportFailures(queueRow);
+			return result;
 		} catch (error) {
+			recordMusicImportFailure(
+				queueRow,
+				queueRow.outputPath ?? queueRow.clientDownloadPath ?? undefined,
+				error
+			);
 			// Every real failure terminates the queue row; only content failures
 			// blocklist. A precondition (no path yet) never reaches here.
-			if (!isAppError(error)) this.recordImportFailure(albumRow.id, queueRow, error);
+			if (!isAppError(error)) this.blocklistFailedRelease(albumRow.id, queueRow, error);
 			await downloadMonitor.markFailed(
 				queueRow.id,
 				error instanceof Error ? error.message : String(error),
@@ -153,7 +163,7 @@ export class MusicImportService {
 	 * video importer records the same way; without it a mislabelled torrent
 	 * would be retried every search cycle.
 	 */
-	private recordImportFailure(
+	private blocklistFailedRelease(
 		albumId: string,
 		queueRow: typeof downloadQueue.$inferSelect,
 		error: unknown
@@ -215,12 +225,17 @@ export class MusicImportService {
 		}
 
 		try {
-			return await this.importFolder(albumId, this.resolveLocalPath(row), {
+			const result = await this.importFolder(albumId, this.resolveLocalPath(row), {
 				queueId: queueRow.id,
 				dryRun: options.dryRun
 			});
+			if (!options.dryRun) resolveMusicImportFailures(row);
+			return result;
 		} catch (error) {
-			if (!isAppError(error)) this.recordImportFailure(albumId, row, error);
+			if (!options.dryRun) {
+				recordMusicImportFailure(row, row.outputPath ?? row.clientDownloadPath ?? undefined, error);
+			}
+			if (!isAppError(error)) this.blocklistFailedRelease(albumId, row, error);
 			await downloadMonitor.markFailed(
 				row.id,
 				error instanceof Error ? error.message : String(error),

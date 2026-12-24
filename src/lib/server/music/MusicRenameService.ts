@@ -27,6 +27,7 @@ import { musicNamingInfo } from './naming-info.js';
 import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/MediaBrowserNotifier.js';
 import { invalidateTrackStream } from './playback/resolver.js';
+import { recordMusicRenameFailure } from './music-reports.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
 
@@ -149,8 +150,23 @@ export class MusicRenameService {
 	}
 
 	/** Move the chosen files and record their new relative paths. */
-	async executeRenames(fileIds: string[]): Promise<RenameExecuteResult> {
-		return libraryOperationLock.withLock('rename', () => this.executeLocked(fileIds));
+	async executeRenames(
+		fileIds: string[],
+		options: { report?: boolean } = {}
+	): Promise<RenameExecuteResult> {
+		const result = await libraryOperationLock.withLock('rename', () => this.executeLocked(fileIds));
+		if (options.report !== false) {
+			for (const failed of result.results) {
+				if (failed.success || !failed.oldPath) continue;
+				recordMusicRenameFailure({
+					fileId: failed.fileId,
+					sourcePath: failed.oldPath,
+					intendedPath: failed.newPath,
+					error: failed.error ?? 'Rename failed'
+				});
+			}
+		}
+		return result;
 	}
 
 	private async executeLocked(fileIds: string[]): Promise<RenameExecuteResult> {

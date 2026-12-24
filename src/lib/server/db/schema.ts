@@ -4624,7 +4624,9 @@ export const rejectedReleases = sqliteTable(
 		indexerName: text('indexer_name'),
 		protocol: text('protocol'), // 'torrent' | 'usenet' | 'debrid'
 		tmdbId: integer('tmdb_id'),
-		mediaType: text('media_type'), // 'movie' | 'tv'
+		// Set for music, which has no TMDB id to find the album by
+		albumId: text('album_id'),
+		mediaType: text('media_type'), // 'movie' | 'tv' | 'music'
 		mediaTitle: text('media_title'),
 		rejectionReasons: text('rejection_reasons', { mode: 'json' }).$type<
 			Array<{ type: string; rule: string; passed: boolean; detail?: string }>
@@ -4699,7 +4701,7 @@ export const renamingFailures = sqliteTable(
 			.$defaultFn(() => randomUUID()),
 		correlationId: text('correlation_id'),
 		fileId: text('file_id').notNull(),
-		fileType: text('file_type').notNull(), // 'movie' | 'episode'
+		fileType: text('file_type').notNull(), // 'movie' | 'episode' | 'track'
 		sourcePath: text('source_path').notNull(),
 		intendedPath: text('intended_path').notNull(),
 		namingTemplate: text('naming_template'),
