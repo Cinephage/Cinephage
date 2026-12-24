@@ -296,8 +296,9 @@ import {
  * Version 224: cleanup_rules / cleanup_items / cleanup_keeps - rules that delete what was
  * watched or never played, what they are about to delete, and what they must leave alone.
  * Version 225: desired_resolution on requests and series - the resolution a requester picked, and the one a show is limited to
+ * Version 226: twoFactor table and user.twoFactorEnabled for two-factor sign-in
  */
-export const CURRENT_SCHEMA_VERSION = 225;
+export const CURRENT_SCHEMA_VERSION = 226;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
