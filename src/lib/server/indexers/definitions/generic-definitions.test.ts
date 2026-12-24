@@ -268,6 +268,31 @@ describe('generic definitions: music', () => {
 		]);
 	});
 
+	it('sends a mixed selection of categories as a whole with every search type', async () => {
+		// A selection is not narrowed to the type that is searched for.
+		const selection = [2000, 2040, 3000, 3010, 5000, 5040];
+
+		expect(await sentUrls('newznab', album, selection)).toEqual([
+			`/api?t=search&${cat(selection)}&q=Some%20Artist%20Some%20Album&apikey=key&limit=100`
+		]);
+		expect(await sentUrls('newznab', movie, selection)).toEqual([
+			`/api?t=movie&${cat(selection)}&q=Some%20Movie%202020&apikey=key&limit=100`
+		]);
+		expect(await sentUrls('newznab', episode, selection)).toEqual([
+			`/api?t=tvsearch&${cat(selection)}&season=1&ep=5&q=Some%20Show%20S01E05&apikey=key&limit=100`
+		]);
+	});
+
+	it.each<DefinitionId>(['newznab', 'torznab'])(
+		'%s sends no category when the stored selection is empty',
+		async (id) => {
+			// The settings dialog stores [] when an indexer is edited without a selection.
+			expect(await sentUrls(id, album, [])).toEqual([
+				'/api?t=search&q=Some%20Artist%20Some%20Album&apikey=key&limit=100'
+			]);
+		}
+	);
+
 	it('leaves out an indexer that is restricted to movies and TV', async () => {
 		const indexer = await createIndexer('newznab', [2000, 5000]);
 
