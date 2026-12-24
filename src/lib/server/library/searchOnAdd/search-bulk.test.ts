@@ -10,6 +10,7 @@
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
 import { episodes, series } from '#lib/server/db/schema.js';
 import { createSearchRelease, createGrabResponse } from '../../../../test/fixtures/releases.js';
@@ -167,6 +168,62 @@ describe('searchBulkEpisodes - how the grab is flagged', () => {
 			expect.objectContaining({
 				target: expect.objectContaining({ type: 'episode', episodeId }),
 				options: expect.objectContaining({ isAutomatic: true })
+			})
+		);
+	});
+
+	it('marks the grab as an upgrade only for an episode that has a file', async () => {
+		const missingId = await insertSeriesWithOneMissingEpisode();
+		const [present] = await testDb.db.select().from(episodes).where(eq(episodes.hasFile, true));
+		const upgradeFlags = async (episodeId: string) => {
+			mocks.grab.mockClear();
+			await searchOnAdd.searchBulkEpisodes([episodeId], undefined, { searchSource: 'automatic' });
+			return mocks.grab.mock.calls.map(([request]) => request.options.isUpgrade);
+		};
+
+		expect(await upgradeFlags(missingId)).toEqual([false]);
+		expect(await upgradeFlags(present.id)).toEqual([true]);
+	});
+
+	it.each([
+		['one episode has a file', [true, false, false], true],
+		['no episode has a file', [false, false, false], false]
+	])('season pack of the cascading search: %s', async (_label, hasFile, isUpgrade) => {
+		const seriesId = randomUUID();
+		await testDb.db
+			.insert(series)
+			.values({ id: seriesId, tmdbId: 4713, title: 'Test Series', path: 'Test Series' });
+		const rows = hasFile.map((present, index) => ({
+			id: randomUUID(),
+			seriesId,
+			seasonNumber: 1,
+			episodeNumber: index + 1,
+			monitored: true,
+			hasFile: present
+		}));
+		await testDb.db.insert(episodes).values(rows);
+		mocks.searchEnhanced.mockResolvedValue({
+			releases: [
+				createSearchRelease({
+					title: 'Test.Series.S01.1080p.WEB-DL.H264-GROUP',
+					protocol: 'usenet',
+					parsed: { resolution: '1080p', episode: { isSeasonPack: true, season: 1, seasons: [1] } }
+				})
+			],
+			rejectedCount: 0
+		});
+
+		await getCascadingSearchStrategy().searchEpisodes({
+			seriesData: { id: seriesId, title: 'Test Series', tmdbId: 4713 },
+			episodes: rows,
+			searchSource: 'automatic'
+		});
+
+		expect(mocks.grab).toHaveBeenCalledTimes(1);
+		expect(mocks.grab).toHaveBeenCalledWith(
+			expect.objectContaining({
+				target: expect.objectContaining({ type: 'season' }),
+				options: expect.objectContaining({ isAutomatic: true, isUpgrade })
 			})
 		);
 	});

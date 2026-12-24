@@ -535,7 +535,8 @@ class CascadingSearchStrategy {
 						force: false,
 						skipBlocklist: false,
 						allowSidegrade: false,
-						isAutomatic: searchSource === 'automatic'
+						isAutomatic: searchSource === 'automatic',
+						isUpgrade: seasonEpisodes.some((episode) => episode.hasFile === true)
 					}
 				});
 
@@ -716,7 +717,10 @@ class CascadingSearchStrategy {
 						force: false,
 						skipBlocklist: false,
 						allowSidegrade: false,
-						isAutomatic: searchSource === 'automatic'
+						isAutomatic: searchSource === 'automatic',
+						// Without this the occupancy stage refuses an episode that has a
+						// file. The upgrade stage decides whether the release is better.
+						isUpgrade: episode.hasFile === true
 					}
 				});
 
