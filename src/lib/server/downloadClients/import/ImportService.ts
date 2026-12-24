@@ -340,7 +340,9 @@ export class ImportService extends EventEmitter {
 	 * Deterministic recovery for interrupted imports:
 	 *  - 'registered' with pending old files: retirement never completed -
 	 *    retry each once; rows whose physical deletion fails stay (kept on
-	 *    purpose) and the operation is flagged recovery_required.
+	 *    purpose) and the operation is flagged recovery_required. A row added
+	 *    after the operation was journalled has been taken over by a later
+	 *    import: it is left alone and the operation notes why.
 	 *  - 'staged' (file transferred, never registered): nothing to
 	 *    compensate deterministically - flagged for reports; the unregistered
 	 *    destination file is left for DiskScan to reconcile.
@@ -377,25 +379,48 @@ export class ImportService extends EventEmitter {
 
 					const isEpisode = op.mediaType === 'episode';
 					const stillPending: string[] = [];
+					const replacedSince: string[] = [];
+					// A later import of the same path reuses the row and renews
+					// dateAdded. Without a readable date on both sides the row is
+					// retired as planned.
+					const journalledAt = Date.parse(op.createdAt);
+					const isReplacedSince = (dateAdded: string | null) =>
+						Date.parse(dateAdded ?? '') > journalledAt;
 					for (const fileId of op.pendingOldFileIds ?? []) {
 						if (isEpisode) {
 							const row = db
-								.select({ id: episodeFiles.id, seriesId: episodeFiles.seriesId })
+								.select({
+									id: episodeFiles.id,
+									seriesId: episodeFiles.seriesId,
+									dateAdded: episodeFiles.dateAdded
+								})
 								.from(episodeFiles)
 								.where(eq(episodeFiles.id, fileId))
 								.limit(1)
 								.all()[0];
 							if (!row) continue; // already retired
+							if (isReplacedSince(row.dateAdded)) {
+								replacedSince.push(fileId);
+								continue;
+							}
 							const retired = this.retireEpisodeFileNow(fileId, row.seriesId);
 							if (!retired) stillPending.push(fileId);
 						} else {
 							const row = db
-								.select({ id: movieFiles.id, movieId: movieFiles.movieId })
+								.select({
+									id: movieFiles.id,
+									movieId: movieFiles.movieId,
+									dateAdded: movieFiles.dateAdded
+								})
 								.from(movieFiles)
 								.where(eq(movieFiles.id, fileId))
 								.limit(1)
 								.all()[0];
 							if (!row) continue; // already retired
+							if (isReplacedSince(row.dateAdded)) {
+								replacedSince.push(fileId);
+								continue;
+							}
 							const retired = this.retireMovieFileNow(fileId, row.movieId);
 							if (!retired) stillPending.push(fileId);
 						}
@@ -405,16 +430,28 @@ export class ImportService extends EventEmitter {
 						.set({
 							status: stillPending.length > 0 ? 'recovery_required' : 'completed',
 							failedOldFileIds: stillPending.length > 0 ? stillPending : null,
+							error:
+								replacedSince.length > 0
+									? `retirement skipped, row replaced since: ${replacedSince.join(', ')}`
+									: null,
 							completedAt: new Date().toISOString(),
 							updatedAt: new Date().toISOString()
 						})
 						.where(eq(importOperations.id, op.id))
 						.run();
 
+					if (replacedSince.length > 0) {
+						logger.warn(
+							{ operationId: op.id, fileIds: replacedSince },
+							'[ImportService] Import journal retirement skipped - file replaced since'
+						);
+					}
+
 					logger.info(
 						{
 							operationId: op.id,
-							resolved: (op.pendingOldFileIds ?? []).length - stillPending.length
+							resolved:
+								(op.pendingOldFileIds ?? []).length - stillPending.length - replacedSince.length
 						},
 						'[ImportService] Completed interrupted retirement from journal'
 					);
