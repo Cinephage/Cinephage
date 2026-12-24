@@ -19,8 +19,8 @@ export interface ExistingFileIdentity {
  *
  * `infoHash` match is authoritative (both sides are hashes of the same
  * torrent/nzb content) and decides it on its own. Otherwise falls back to
- * size plus full `mediaInfo` field equality - good enough to tell a
- * genuine re-grab of the same release apart from a real upgrade, without
+ * size plus full `mediaInfo` field equality, by value - good enough to tell
+ * a genuine re-grab of the same release apart from a real upgrade, without
  * needing a file-content hash.
  *
  * The fallback is skipped entirely for `.strm` files. Mount-backed `.strm`
@@ -67,21 +67,38 @@ function mediaInfoEqual(a: MediaInfo, b: MediaInfo): boolean {
 		...(Object.keys(b) as (keyof MediaInfo)[])
 	]);
 	for (const key of keys) {
-		const aValue = a[key];
-		const bValue = b[key];
-		if (Array.isArray(aValue) || Array.isArray(bValue)) {
-			if (!arraysEqual(aValue as unknown[] | undefined, bValue as unknown[] | undefined)) {
-				return false;
-			}
-			continue;
-		}
-		if (aValue !== bValue) return false;
+		if (!valuesEqual(a[key], b[key])) return false;
 	}
 	return true;
 }
 
-function arraysEqual(a: unknown[] | undefined, b: unknown[] | undefined): boolean {
-	if (!a || !b) return a === b;
-	if (a.length !== b.length) return false;
-	return a.every((value, index) => value === b[index]);
+/**
+ * Equality by value, the way media info is stored. One side is a fresh probe,
+ * the other a row read back from the database, so the two never share an
+ * object: nested values (the per-track inventory, chapters) have to be walked.
+ * Object keys may come in any order and an `undefined` property counts as
+ * absent, because JSON drops it on the way into the database. Arrays are
+ * compared element by element, in order.
+ */
+function valuesEqual(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	if (Array.isArray(a) || Array.isArray(b)) {
+		return (
+			Array.isArray(a) &&
+			Array.isArray(b) &&
+			a.length === b.length &&
+			a.every((value, index) => valuesEqual(value, b[index]))
+		);
+	}
+	if (isRecord(a) && isRecord(b)) {
+		for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+			if (!valuesEqual(a[key], b[key])) return false;
+		}
+		return true;
+	}
+	return false;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null;
 }
