@@ -5,7 +5,7 @@
  * are not kept.
  */
 
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { customFormats, movies, scoringProfiles, series } from '#lib/server/db/schema.js';
@@ -20,6 +20,7 @@ import { libraryJobService } from '#lib/server/library/jobs/LibraryJobService.js
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { qualityFilter } from '#lib/server/quality/index.js';
 import { invalidateFormatCache } from '#lib/server/scoring/formats/registry.js';
+import { pathExists } from '#lib/server/storage/insights/path-exists.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { addMovieSchema, addSeriesSchema } from '#lib/validation/schemas.js';
 import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
@@ -40,6 +41,7 @@ import {
 } from './ArrClient.js';
 import { convertClient, needsSecret } from './clients.js';
 import { convertFormat, type ConvertedFormat, type FormatContext } from './formats.js';
+import { importedFiles } from './imported-files.js';
 import { convertProfile } from './profiles.js';
 
 const logger = createChildLogger({ module: 'ArrImport', logDomain: 'system' });
@@ -87,9 +89,15 @@ export function monitoringOf(episodes: ArrEpisode[]) {
 	};
 }
 
+const hasFiles = (title: ArrMovie | ArrSeries) =>
+	('hasFile' in title && title.hasFile === true) ||
+	('statistics' in title && (title.statistics?.episodeFileCount ?? 0) > 0);
+
 interface TargetFolder {
 	/** Where the app has it. */
 	path: string;
+	/** Where Cinephage has it. */
+	target: string;
 	id: string;
 	wantsSubtitles: boolean;
 }
@@ -195,10 +203,17 @@ export class ArrImportService {
 			await this.importProfiles(app, profiles, request.profiles, report);
 			await this.importClients(app, request.clients, report);
 			const { folders, added } = await this.importFolders(app, request.folders, report);
-			if (request.titles) await this.importTitles(app, profiles, folders, report);
-			// Only now: the files are matched to the titles that were just added.
-			const scanned = request.titles ? folders.map(({ id }) => id) : added;
-			for (const id of new Set(scanned)) libraryJobService.enqueueRootFolderScan(id);
+			if (request.titles) {
+				await importedFiles.expect(folders.map(({ id }) => id));
+				try {
+					await this.importTitles(app, profiles, folders, report);
+				} finally {
+					// Only now: the files are matched to the titles that were just added.
+					await importedFiles.match();
+				}
+			} else {
+				for (const id of added) libraryJobService.enqueueRootFolderScan(id);
+			}
 		} catch (cause) {
 			logger.error({ err: cause }, '[ArrImport] The import stopped');
 			error = messageOf(cause);
@@ -339,6 +354,7 @@ export class ArrImportService {
 		const service = getRootFolderService();
 		const mediaType = app.app === 'radarr' ? 'movie' : 'tv';
 		const titles = await this.titlesOf(app);
+		const known = this.knownIds(app);
 		const folders: TargetFolder[] = [];
 		const added: string[] = [];
 
@@ -353,8 +369,15 @@ export class ArrImportService {
 				if (existing && existing.mediaType !== mediaType) {
 					throw new ValidationError('This folder is already used for another kind of media');
 				}
+				const here = existing?.path ?? target!;
+				const inside = titles.filter((title) => pathWithin(path, title.path) !== null);
+				const expected = inside.filter((title) => hasFiles(title) && !known.has(this.idOf(title)));
+				if (!(await holdsTitles(here, path, expected))) {
+					throw new ValidationError(
+						`None of its titles are in ${here}: check the path, and that the disk is mounted`
+					);
+				}
 				if (!id) {
-					const inside = titles.filter((title) => pathWithin(path, title.path) !== null);
 					const isAnime =
 						inside.length > 0 &&
 						inside.every((title) => 'seriesType' in title && title.seriesType === 'anime');
@@ -376,7 +399,7 @@ export class ArrImportService {
 					id,
 					mediaType
 				);
-				folders.push({ path, id, wantsSubtitles: library.defaultWantsSubtitles });
+				folders.push({ path, target: here, id, wantsSubtitles: library.defaultWantsSubtitles });
 			} catch (error) {
 				report.problems.push({ name: target ?? path, reason: messageOf(error) });
 			}
@@ -437,8 +460,13 @@ export class ArrImportService {
 			for (let item = queue.shift(); item; item = queue.shift()) {
 				const { title, folder, path } = item;
 				try {
+					const isKnown = known.has(this.idOf(title));
+					// Added without its files, it would be downloaded a second time.
+					if (!isKnown && hasFiles(title) && !(await pathExists(join(folder.target, path)))) {
+						throw new Error(`Its folder is not at ${join(folder.target, path)}`);
+					}
 					const added =
-						!known.has(this.idOf(title)) &&
+						!isKnown &&
 						(await this.addTitle(app, title, folder, path, profileIds.get(title.qualityProfileId)));
 					if (added) report.titles += 1;
 					else report.existingTitles += 1;
@@ -516,6 +544,18 @@ const isConverted = (
 	format: ConvertedFormat | undefined
 ): format is Extract<ConvertedFormat, { conditions: unknown }> =>
 	format !== undefined && 'conditions' in format;
+
+/** Whether the folder of at least one of these titles is there. True without any title. */
+async function holdsTitles(
+	target: string,
+	path: string,
+	titles: (ArrMovie | ArrSeries)[]
+): Promise<boolean> {
+	for (const title of titles) {
+		if (await pathExists(join(target, pathWithin(path, title.path)!))) return true;
+	}
+	return titles.length === 0;
+}
 
 const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, '') === b.replace(/[\\/]+$/, '');
 

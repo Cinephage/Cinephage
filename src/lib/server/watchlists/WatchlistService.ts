@@ -50,6 +50,8 @@ const TOKEN_PURPOSE = 'watchlist-token';
 const MAX_REQUESTS_PER_SYNC = 25;
 /** Renewed this long before it ends. */
 const TOKEN_MARGIN_MS = 60 * 60 * 1000;
+/** How long the scheduled sync leaves an account alone after its token was refused. */
+const REFUSED_PAUSE_MS = 24 * 60 * 60 * 1000;
 
 export type WatchlistLinkStart = {
 	handle: string;
@@ -87,6 +89,8 @@ function openToken(accountId: string, value: string | null): string {
 export class WatchlistService {
 	/** Syncs that are running: a second one of the same account joins the first. */
 	private readonly running = new Map<string, Promise<WatchlistSyncResult>>();
+	/** When the token of an account was last refused. */
+	private readonly refused = new Map<string, number>();
 
 	async overview(userId: string): Promise<WatchlistOverview> {
 		const accounts = await db
@@ -287,6 +291,9 @@ export class WatchlistService {
 		const result = { requested: 0, errors: 0 };
 		for (const { id } of accounts) {
 			checkCancelled();
+			// Tried again once a day and not given up for good: a service that refuses
+			// everybody for an hour must not end every link. A sync by hand always tries.
+			if (Date.now() - (this.refused.get(id) ?? -Infinity) < REFUSED_PAUSE_MS) continue;
 			const { requested, issue } = await this.sync(id);
 			result.requested += requested;
 			if (issue === 'unavailable') result.errors += 1;
@@ -297,17 +304,23 @@ export class WatchlistService {
 	sync(accountId: string): Promise<WatchlistSyncResult> {
 		const current = this.running.get(accountId);
 		if (current) return current;
-		const run = this.syncAccount(accountId).finally(() => this.running.delete(accountId));
+		const run = this.syncAccount(accountId)
+			.then((result) => {
+				if (result.issue === 'auth') this.refused.set(accountId, Date.now());
+				else this.refused.delete(accountId);
+				return result;
+			})
+			.finally(() => this.running.delete(accountId));
 		this.running.set(accountId, run);
 		return run;
 	}
 
+	private async getAccount(accountId: string): Promise<WatchlistAccountRecord | undefined> {
+		return db.select().from(watchlistAccounts).where(eq(watchlistAccounts.id, accountId)).get();
+	}
+
 	private async syncAccount(accountId: string): Promise<WatchlistSyncResult> {
-		const account = await db
-			.select()
-			.from(watchlistAccounts)
-			.where(eq(watchlistAccounts.id, accountId))
-			.get();
+		const account = await this.getAccount(accountId);
 		if (!account) return { requested: 0, issue: null };
 
 		let token: string;
@@ -334,13 +347,7 @@ export class WatchlistService {
 			return { requested: 0, issue: null };
 		}
 
-		const result = await this.requestTitles(
-			account,
-			token,
-			waiting.filter(({ mediaType }) =>
-				mediaType === 'movie' ? account.requestMovies : account.requestSeries
-			)
-		);
+		const result = await this.requestTitles(account, token, waiting);
 		await this.finish(accountId, {
 			lastSyncedAt: new Date().toISOString(),
 			lastIssue: result.issue
@@ -354,17 +361,22 @@ export class WatchlistService {
 		entries: WatchlistEntry[]
 	): Promise<WatchlistSyncResult> {
 		const result: WatchlistSyncResult = { requested: 0, issue: null };
-		const requester = await this.requesterOf(account.userId);
 		let moviesPaused = false;
 
 		for (const entry of entries) {
 			if (result.requested >= MAX_REQUESTS_PER_SYNC) break;
 			if (moviesPaused && entry.mediaType === 'movie') continue;
+			// Read again for each title: the account may be unlinked or switched off, and
+			// its owner banned, while a long list is being requested.
+			const now = await this.getAccount(account.id);
+			if (!now || (account.enabled && !now.enabled)) break;
+			if (!(entry.mediaType === 'movie' ? now.requestMovies : now.requestSeries)) continue;
+			const requester = await this.requesterOf(account.userId);
 			try {
 				const outcome = await this.requestTitle(requester, account.provider, token, entry);
 				if (!outcome) continue;
-				await this.remember(account.id, [entry], outcome);
 				if (outcome === 'requested') result.requested += 1;
+				await this.remember(account.id, [entry], outcome);
 			} catch (error) {
 				const code = error instanceof RequestError ? error.code : null;
 				if (code === 'requests_disabled' || code === 'requesting_disabled' || code === 'banned') {
@@ -382,7 +394,12 @@ export class WatchlistService {
 					{ err: error, accountId: account.id, title: entry.title },
 					'[Watchlist] Could not request a title'
 				);
-				result.issue ??= issueOf(error);
+				const issue = issueOf(error);
+				if (issue === 'auth') {
+					result.issue = issue;
+					break;
+				}
+				result.issue ??= issue;
 			}
 		}
 		return result;

@@ -6596,7 +6596,7 @@
 	"arrImport_issueQuality": "a quality Cinephage does not know",
 	"arrImport_issueCondition": "a kind of condition Cinephage does not have",
 	"arrImport_clients": "Download clients",
-	"arrImport_clientsHelp": "{app} does not give their passwords away: type them again.",
+	"arrImport_clientsHelp": "Pick them once {app} has nothing left to download. Cinephage uses the same category and takes finished downloads it did not start off the list of the client, also those {app} still has to import. {app} does not give their passwords away: type them again.",
 	"arrImport_clientSecret": "Password or API key",
 	"arrImport_clientUnsupported": "{kind} is not supported.",
 	"arrImport_titles": "Add {count} titles ({existing} are in Cinephage already)",
