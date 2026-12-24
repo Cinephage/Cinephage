@@ -104,6 +104,57 @@ export const createRequestSchema = z.discriminatedUnion('mediaType', [
 	};
 }
 
+/**
+ * A request of somebody else, as a non-admin may read it. An allowlist on
+ * purpose: decisions, reasons, errors, the chosen profile and account ids
+ * stay with the requester and admins, and so does any field added later
+ * until it is listed here.
+ */
+export function toSharedRequestDto(
+	r: RequestRecord,
+	usersById: Map<string, string>,
+	progressById?: Map<string, RequestProgress>
+) {
+	const name = usersById.get(r.requestedBy);
+	return {
+		id: r.id,
+		mediaType: r.mediaType,
+		tmdbId: r.tmdbId,
+		mbid: r.mbid,
+		deezerAlbumId: r.deezerAlbumId,
+		albumId: r.albumId,
+		title: r.title,
+		posterPath: r.posterPath,
+		coverUrl: r.coverUrl,
+		year: r.year,
+		movieId: r.movieId,
+		seriesId: r.seriesId,
+		status: r.status,
+		// The state and the coarse number only; nothing else from the queue.
+		derivedStatus: progressById?.get(r.id)?.derivedStatus ?? null,
+		downloadProgress: progressById?.get(r.id)?.downloadProgress ?? null,
+		seasons: r.seasons,
+		episodes: r.episodes,
+		scoringProfileId: null,
+		desiredResolution: null,
+		streamNow: false,
+		scoringProfileName: null,
+		requestedBy: null,
+		decidedBy: null,
+		autoApproved: false,
+		declineReason: null,
+		failureReason: null,
+		expiresAt: null,
+		decidedAt: r.decidedAt,
+		fulfilledAt: r.fulfilledAt,
+		createdAt: r.createdAt,
+		updatedAt: r.updatedAt,
+		// The id stands in where an account has no name; do not hand it out.
+		requestedByName: name && name !== r.requestedBy ? name : null,
+		decidedByName: null
+	};
+}
+
 export const declineRequestSchema = z.object({
 	reason: z.string().min(1).max(500)
 });

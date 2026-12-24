@@ -93,6 +93,9 @@ const { GET: GET_COUNT } = await import('./count/+server.js');
 const { GET: GET_MEDIA_STATUS } = await import('./media-status/+server.js');
 const { DELETE } = await import('./[id]/+server.js');
 const { GET: GET_REQUESTERS } = await import('./requesters/+server.js');
+const { POST: POST_RETRY } = await import('./[id]/retry/+server.js');
+const { GET: GET_STREAM } = await import('./stream/+server.js');
+const { requestStreamEvents } = await import('#lib/server/requests/RequestStreamEvents.js');
 const { POST: POST_APPROVE } = await import('./[id]/approve/+server.js');
 const { POST: POST_DECLINE } = await import('./[id]/decline/+server.js');
 const { POST: POST_FULFILL } = await import('./[id]/fulfill/+server.js');
@@ -895,5 +898,371 @@ describe('GET /api/requests - a derived filter and paging together', () => {
 
 		expect(data.requests.map((r: { id: string }) => r.id)).toEqual(['r1']);
 		expect(data).toMatchObject({ total: 3, hasMore: false });
+	});
+});
+
+describe('requests visibility setting', () => {
+	const list = (query: string, auth: 'user' | 'admin') =>
+		callJson(GET, 'GET', undefined, { auth, url: `http://localhost/api/requests${query}` });
+	const share = (on: boolean) =>
+		getRequestSettingsService().saveRequestSettings({ viewersSeeAllRequests: on });
+
+	/** The viewer's own request and a declined one of the admin, full of detail. */
+	function seed() {
+		const detail = {
+			mediaType: 'movie',
+			decidedBy: ADMIN_ID,
+			declineReason: 'private reason',
+			failureReason: '/private/path',
+			scoringProfileId: null,
+			desiredResolution: '1080p' as const,
+			autoApproved: true,
+			createdAt: '2026-01-01T00:00:00.000Z'
+		};
+		testDb.db
+			.insert(requests)
+			.values([
+				{ ...detail, id: 'mine', tmdbId: 1, title: 'Mine', requestedBy: VIEWER_ID },
+				{
+					...detail,
+					id: 'theirs',
+					tmdbId: 2,
+					title: 'Theirs',
+					status: 'declined',
+					requestedBy: ADMIN_ID
+				}
+			])
+			.run();
+	}
+
+	const byId = (data: { requests: Array<Record<string, unknown>> }) =>
+		Object.fromEntries(data.requests.map((r) => [r.id as string, r]));
+
+	it('is off by default', async () => {
+		expect((await getRequestSettingsService().getRequestSettings()).viewersSeeAllRequests).toBe(
+			false
+		);
+	});
+
+	it.each(['user', 'admin'] as const)(
+		'setting off: scope=all changes nothing for a %s',
+		async (role) => {
+			seed();
+
+			const plain = await list('', role);
+			const asked = await list('?scope=all', role);
+
+			expect(asked.data).toEqual(plain.data);
+			expect(Object.keys(byId(plain.data)).sort()).toEqual(
+				role === 'admin' ? ['mine', 'theirs'] : ['mine']
+			);
+			expect(plain.data.requests[0]).not.toHaveProperty('own');
+		}
+	);
+
+	it('setting on: an admin gets the same answer as with it off', async () => {
+		seed();
+		const off = await list('?scope=all', 'admin');
+		await share(true);
+
+		expect((await list('?scope=all', 'admin')).data).toEqual(off.data);
+	});
+
+	it('setting on: a viewer who does not ask for all gets the same answer as with it off', async () => {
+		seed();
+		const off = await list('', 'user');
+		await share(true);
+
+		expect((await list('', 'user')).data).toEqual(off.data);
+	});
+
+	it('setting on: a viewer reads all, without the private fields of others', async () => {
+		seed();
+		// The ceiling a requester had when asking is theirs, not everybody's.
+		testDb.db.update(requests).set({ maxResolution: '720p' }).run();
+		// What an album request carries: only its catalogue id is for everybody.
+		testDb.db
+			.update(requests)
+			.set({ deezerAlbumId: '9', artistName: 'Test Artist', primaryType: 'album' })
+			.run();
+		await share(true);
+
+		const { data } = await list('?scope=all', 'user');
+		const rows = byId(data);
+
+		expect(data.total).toBe(2);
+		expect(rows.theirs).toMatchObject({
+			own: false,
+			title: 'Theirs',
+			status: 'declined',
+			requestedByName: expect.any(String),
+			requestedBy: null,
+			decidedBy: null,
+			decidedByName: null,
+			declineReason: null,
+			failureReason: null,
+			autoApproved: false,
+			desiredResolution: null
+		});
+		expect(JSON.stringify(rows.theirs)).not.toMatch(/private|test-admin-user/);
+		expect(rows.theirs).not.toHaveProperty('maxResolution');
+		expect(rows.theirs).toHaveProperty('deezerAlbumId', '9');
+		expect(rows.theirs).not.toHaveProperty('artistName');
+		expect(rows.theirs).not.toHaveProperty('primaryType');
+		// Every key that goes out: a field added to the shared row has to be listed here.
+		expect(Object.keys(rows.theirs).sort()).toEqual([
+			'albumId',
+			'autoApproved',
+			'coverUrl',
+			'createdAt',
+			'decidedAt',
+			'decidedBy',
+			'decidedByName',
+			'declineReason',
+			'deezerAlbumId',
+			'derivedStatus',
+			'desiredResolution',
+			'downloadProgress',
+			'episodes',
+			'expiresAt',
+			'failureReason',
+			'fulfilledAt',
+			'id',
+			'mbid',
+			'mediaType',
+			'movieId',
+			'own',
+			'posterPath',
+			'requestedBy',
+			'requestedByName',
+			'scoringProfileId',
+			'scoringProfileName',
+			'seasons',
+			'seriesId',
+			'status',
+			'streamNow',
+			'title',
+			'tmdbId',
+			'updatedAt',
+			'year'
+		]);
+		expect(rows.mine).toMatchObject({
+			own: true,
+			declineReason: 'private reason',
+			maxResolution: '720p'
+		});
+	});
+
+	it('setting on: a viewer sees the derived state of other people, and no more', async () => {
+		seed();
+		testDb.db
+			.insert(downloadClients)
+			.values({
+				id: 'client',
+				name: 'Secret Client',
+				implementation: 'qbittorrent',
+				host: 'localhost',
+				port: 8080
+			})
+			.run();
+		testDb.db
+			.insert(movies)
+			.values({
+				id: 'movie-5',
+				tmdbId: 5,
+				title: 'Coming',
+				path: 'Coming',
+				libraryId: 'lib',
+				rootFolderId: 'rf'
+			})
+			.run();
+		testDb.db
+			.insert(series)
+			.values({
+				id: 'show-6',
+				tmdbId: 6,
+				title: 'Show',
+				path: 'Show',
+				libraryId: 'lib',
+				rootFolderId: 'rf'
+			})
+			.run();
+		testDb.db
+			.insert(episodes)
+			.values(
+				[1, 2].map((n) => ({
+					seriesId: 'show-6',
+					seasonNumber: 1,
+					episodeNumber: n,
+					hasFile: n === 1
+				}))
+			)
+			.run();
+		testDb.db
+			.insert(downloadQueue)
+			.values({
+				downloadClientId: 'client',
+				downloadId: 'secret-hash',
+				movieId: 'movie-5',
+				title: 'Secret.Release',
+				indexerName: 'Secret Indexer',
+				outputPath: '/secret/path',
+				errorMessage: 'secret error',
+				status: 'downloading',
+				progress: '0.37'
+			})
+			.run();
+		const detail = {
+			status: 'approved',
+			requestedBy: ADMIN_ID,
+			decidedBy: ADMIN_ID,
+			failureReason: '/private/path',
+			declineReason: 'private reason',
+			autoApproved: true,
+			streamNow: true
+		};
+		testDb.db
+			.insert(requests)
+			.values([
+				{
+					...detail,
+					id: 'coming',
+					mediaType: 'movie',
+					tmdbId: 5,
+					movieId: 'movie-5',
+					title: 'Coming'
+				},
+				{
+					...detail,
+					id: 'show',
+					mediaType: 'series',
+					tmdbId: 6,
+					seriesId: 'show-6',
+					seasons: [1],
+					title: 'Show'
+				}
+			])
+			.run();
+		await share(true);
+		const hidden = {
+			own: false,
+			requestedBy: null,
+			decidedBy: null,
+			decidedByName: null,
+			declineReason: null,
+			failureReason: null,
+			scoringProfileId: null,
+			desiredResolution: null,
+			scoringProfileName: null,
+			streamNow: false,
+			autoApproved: false,
+			expiresAt: null
+		};
+
+		const { data } = await list('?scope=all', 'user');
+		const rows = byId(data);
+
+		expect(rows.coming).toMatchObject({
+			...hidden,
+			derivedStatus: 'downloading',
+			downloadProgress: 30
+		});
+		expect(rows.show).toMatchObject({
+			...hidden,
+			derivedStatus: 'partially_available',
+			downloadProgress: null
+		});
+		expect(JSON.stringify([rows.coming, rows.show])).not.toMatch(/secret|private|test-admin/i);
+
+		const filtered = await list('?scope=all&filter=downloading', 'user');
+		expect(Object.keys(byId(filtered.data))).toEqual(['coming']);
+		expect(filtered.data.total).toBe(1);
+	});
+
+	it('setting on: every action keeps its rule', async () => {
+		seed();
+		testDb.db
+			.insert(requests)
+			.values({
+				id: 'open',
+				mediaType: 'movie',
+				tmdbId: 3,
+				title: 'Open',
+				requestedBy: ADMIN_ID
+			})
+			.run();
+		await share(true);
+		const before = testDb.db.select().from(requests).all();
+		const act = (handler: (event: never) => Response | Promise<Response>, body?: unknown) =>
+			callJson(handler, 'POST', body, { auth: 'user', params: { id: 'open' } });
+
+		for (const id of ['open', 'theirs']) {
+			const removed = await callJson(DELETE, 'DELETE', undefined, {
+				auth: 'user',
+				params: { id }
+			});
+			expect(removed.status).toBe(404);
+		}
+		expect((await act(POST_APPROVE)).status).toBe(403);
+		expect((await act(POST_DECLINE, { reason: 'no' })).status).toBe(403);
+		expect((await act(POST_RETRY)).status).toBe(403);
+		expect((await act(POST_FULFILL)).status).toBe(403);
+		expect((await act(POST_BULK, { ids: ['open'], action: 'approve' })).status).toBe(403);
+		expect(testDb.db.select().from(requests).all()).toEqual(before);
+	});
+
+	it.each([false, true])('counts stay the viewer own with the setting %s', async (on) => {
+		seed();
+		await share(on);
+
+		const { data } = await callJson(GET_COUNT, 'GET', undefined, { auth: 'user' });
+
+		expect(data.counts.total).toBe(1);
+	});
+
+	/** The request ids a stream delivers for the events `emit` fires. */
+	async function heard(query: string, auth: 'user' | 'admin') {
+		const { createRequest, createRequestEvent } = await import('../../../test/api-helper.js');
+		const url = `http://localhost/api/requests/stream${query}`;
+		const response = await GET_STREAM(
+			createRequestEvent(createRequest('GET', undefined, { url, auth }), {}, { url, auth }) as never
+		);
+		const reader = response.body!.getReader();
+		const timestamp = new Date().toISOString();
+		requestStreamEvents.emitRefresh({ requesterId: ADMIN_ID, requestId: 'theirs', timestamp });
+		requestStreamEvents.emitRefresh({
+			requesterId: ADMIN_ID,
+			requestId: 'their-notification',
+			notificationForUserIds: [ADMIN_ID],
+			timestamp
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		// Own events are forwarded at once, so this one closes the sequence.
+		requestStreamEvents.emitRefresh({
+			requesterId: auth === 'admin' ? ADMIN_ID : VIEWER_ID,
+			requestId: 'last',
+			timestamp
+		});
+		let text = '';
+		while (!text.includes('"last"')) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			text += typeof value === 'string' ? value : new TextDecoder().decode(value);
+		}
+		await reader.cancel();
+		return [...text.matchAll(/"requestId":"([^"]+)"/g)].map((match) => match[1]);
+	}
+
+	it.each([
+		[false, '', 'user', ['last']],
+		[false, '?scope=all', 'user', ['last']],
+		[true, '', 'user', ['last']],
+		[true, '?scope=all', 'user', ['theirs', 'last']],
+		[false, '', 'admin', ['theirs', 'their-notification', 'last']],
+		[true, '?scope=all', 'admin', ['theirs', 'their-notification', 'last']]
+	] as const)('stream: setting %s, query "%s", %s', async (on, query, auth, expected) => {
+		await share(on);
+
+		expect(await heard(query, auth)).toEqual(expected);
 	});
 });

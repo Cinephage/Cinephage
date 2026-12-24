@@ -48,6 +48,10 @@
 
 	let { data }: { data: PageData } = $props();
 	const isAdmin = $derived(data.role === 'admin');
+	/** Non-admin choice, offered when the instance shares requests. */
+	let scope = $state<'mine' | 'all'>('mine');
+	const showAll = $derived(data.canSeeAll && scope === 'all');
+	const showRequester = $derived(isAdmin || showAll);
 
 	// In the URL, so a notification can point at the reports.
 	const view = $derived(page.url.searchParams.get('view') === 'reports' ? 'reports' : 'requests');
@@ -104,15 +108,17 @@
 		{ key: 'declined', label: m.requests_filterDeclined() }
 	] as const);
 
-	async function load() {
+	/** `background` keeps the table on screen while its rows are fetched again. */
+	async function load({ background = false } = {}) {
 		const sequence = ++loadSequence;
-		loading = true;
+		if (!background) loading = true;
 		try {
 			const [list, countData] = await Promise.all([
 				listRequestPage({
 					filter,
 					mediaType: mediaFilter === 'all' ? undefined : mediaFilter,
 					requestedBy: requesterFilter || undefined,
+					scope: showAll ? 'all' : undefined,
 					take: PAGE_SIZE,
 					skip: (currentPage - 1) * PAGE_SIZE
 				}),
@@ -156,7 +162,7 @@
 		if (isAdmin && requestId && !rows.some((row) => row.id === requestId)) {
 			void loadRequesters();
 		}
-		void load();
+		void load({ background: true });
 	}
 
 	$effect(() => {
@@ -172,8 +178,13 @@
 			.then((result) => (openReports = result.openCount))
 			.catch(() => {});
 		if (isAdmin) void loadRequesters();
-		// Live refresh: the stream carries a nudge only, so re-fetch on event.
-		const source = new EventSource(withBase('/api/requests/stream'));
+	});
+
+	// Live refresh: the stream carries a nudge only, so re-fetch on event. Other
+	// people's changes are asked for only while their rows are on screen.
+	$effect(() => {
+		const url = showAll ? '/api/requests/stream?scope=all' : '/api/requests/stream';
+		const source = new EventSource(withBase(url));
 		source.addEventListener('requests:refresh', onStreamEvent);
 		return () => source.close();
 	});
@@ -302,7 +313,7 @@
 
 <svelte:head>
 	<title
-		>{isAdmin ? m.requests_allRequests() : m.requests_myRequests()} - {m.common_appName()}</title
+		>{showRequester ? m.requests_allRequests() : m.requests_myRequests()} - {m.common_appName()}</title
 	>
 </svelte:head>
 
@@ -312,7 +323,7 @@
 		<div>
 			<h1 class="flex items-center gap-2 text-2xl font-bold">
 				<Inbox class="h-8 w-8" />
-				{isAdmin ? m.requests_allRequests() : m.requests_myRequests()}
+				{showRequester ? m.requests_allRequests() : m.requests_myRequests()}
 			</h1>
 			<p class="text-base-content/70">{m.requests_pageSubtitle()}</p>
 		</div>
@@ -379,6 +390,23 @@
 
 		<!-- Toolbar -->
 		<div class="flex flex-wrap items-center gap-3">
+			{#if data.canSeeAll}
+				<div class="join" role="group">
+					{#each [{ key: 'mine', label: m.requests_scopeMine() }, { key: 'all', label: m.requests_filterAll() }] as const as choice (choice.key)}
+						<button
+							type="button"
+							class="btn join-item btn-sm {scope === choice.key ? 'btn-primary' : 'btn-ghost'}"
+							aria-pressed={scope === choice.key}
+							onclick={() => {
+								scope = choice.key;
+								currentPage = 1;
+							}}
+						>
+							{choice.label}
+						</button>
+					{/each}
+				</div>
+			{/if}
 			<div class="tabs-boxed tabs w-fit">
 				{#each filters as f (f.key)}
 					<button
@@ -471,7 +499,7 @@
 							{/if}
 							<th>{m.requests_colTitle()}</th>
 							<th>{m.requests_colStatus()}</th>
-							{#if isAdmin}
+							{#if showRequester}
 								<th>{m.requests_colRequestedBy()}</th>
 							{/if}
 							<th>{m.requests_colRequested()}</th>
@@ -585,7 +613,7 @@
 										size="xs"
 									/>
 								</td>
-								{#if isAdmin}
+								{#if showRequester}
 									<td class="text-sm">{row.requestedByName ?? '-'}</td>
 								{/if}
 								<td class="text-sm whitespace-nowrap text-base-content/60">
@@ -653,6 +681,8 @@
 													<Trash2 class="h-3.5 w-3.5" />
 												</button>
 											{/if}
+										{:else if row.own === false}
+											<!-- Somebody else's request is read-only. -->
 										{:else if row.status === 'pending'}
 											<button
 												type="button"

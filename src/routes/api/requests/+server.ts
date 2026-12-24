@@ -7,6 +7,9 @@
  *                      The answer carries total and hasMore for paging.
  *                      The filters downloading and partially_available are
  *                      derived at read time.
+ *                      With the setting viewersSeeAllRequests on, a viewer
+ *                      may ask for scope=all: every row, others' rows
+ *                      reduced and marked own=false.
  * POST /api/requests - create a request (any non-banned account; further
  *                      gating lives in RequestService with machine codes).
  *
@@ -23,9 +26,11 @@ import { getRequestService, type RequestListFilter } from '#lib/server/requests/
 import {
 	createRequestSchema,
 	toRequestDto,
+	toSharedRequestDto,
 	toRequestErrorResponse,
 	requesterFromLocals
 } from '#lib/server/requests/http.js';
+import { getRequestSettingsService } from '#lib/server/requests/RequestSettingsService.js';
 import { loadRequestProgress } from '#lib/server/requests/request-progress.js';
 import type { RequestDerivedStatus, RequestStatus } from '#lib/server/requests/types.js';
 
@@ -63,12 +68,18 @@ export const GET: RequestHandler = async (event) => {
 	const derived = DERIVED_FILTERS.includes(filter);
 	const offset = Number.isFinite(skip) ? Math.floor(Math.max(skip, 0)) : 0;
 	const limit = Number.isFinite(take) ? Math.floor(Math.min(Math.max(take, 1), 100)) : 50;
+	const isAdmin = requester.role === 'admin';
+	const shared =
+		!isAdmin &&
+		event.url.searchParams.get('scope') === 'all' &&
+		(await getRequestSettingsService().getRequestSettings()).viewersSeeAllRequests;
 	const where: RequestListFilter = {
-		// Viewers are hard-scoped to their own rows; admins see everything
-		// and may narrow it to one requester.
-		requesterId:
-			requester.role === 'admin'
-				? event.url.searchParams.get('requestedBy') || undefined
+		// Viewers are scoped to their own rows unless sharing is on and they
+		// ask for all; admins see everything and may narrow it to one person.
+		requesterId: isAdmin
+			? event.url.searchParams.get('requestedBy') || undefined
+			: shared
+				? undefined
 				: requester.id,
 		statuses: statuses.length > 0 ? statuses : undefined,
 		mediaType:
@@ -123,7 +134,12 @@ export const GET: RequestHandler = async (event) => {
 
 	return Response.json({
 		success: true,
-		requests: results.map((r) => toRequestDto(r, usersById, profilesById, progress)),
+		requests: results.map((r) => {
+			if (!shared) return toRequestDto(r, usersById, profilesById, progress);
+			return r.requestedBy === requester.id
+				? { ...toRequestDto(r, usersById, profilesById, progress), own: true }
+				: { ...toSharedRequestDto(r, usersById, progress), own: false };
+		}),
 		total,
 		hasMore: offset + results.length < total
 	});

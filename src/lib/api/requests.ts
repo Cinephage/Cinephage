@@ -55,7 +55,10 @@ export interface MediaRequest {
 	streamNow?: boolean;
 	/** Name of that profile (list endpoint only); null when unset or deleted. */
 	scoringProfileName?: string | null;
-	requestedBy: string;
+	/** Null on somebody else's request as a non-admin reads it. */
+	requestedBy: string | null;
+	/** Only in the shared view (scope=all): whether this is the caller's row. */
+	own?: boolean;
 	decidedBy: string | null;
 	autoApproved: boolean;
 	declineReason: string | null;
@@ -146,6 +149,8 @@ export interface ListRequestsOptions {
 	sort?: 'added' | 'modified';
 	/** One requester's rows; admins only. */
 	requestedBy?: string;
+	/** Everybody's rows, for non-admins when the instance shares requests. */
+	scope?: 'all';
 }
 
 export interface RequestPage {
@@ -167,6 +172,7 @@ export async function listRequestPage(options: ListRequestsOptions = {}): Promis
 	if (options.skip !== undefined) params.set('skip', String(options.skip));
 	if (options.sort) params.set('sort', options.sort);
 	if (options.requestedBy) params.set('requestedBy', options.requestedBy);
+	if (options.scope) params.set('scope', options.scope);
 	const qs = params.toString();
 	const response = await apiGet<Partial<RequestPage>>(`/api/requests${qs ? `?${qs}` : ''}`);
 	return {
@@ -326,6 +332,8 @@ export interface RequestSettings {
 	tvQuotaUnit: 'episodes' | 'seasons';
 	pendingTtlDays: number;
 	reRequestCooldownDays: number;
+	/** Non-admins may read everybody's requests. */
+	viewersSeeAllRequests: boolean;
 	/** Quality profiles non-admins may pick; empty = no choice offered. */
 	selectableScoringProfileIds: string[];
 	/** Resolutions non-admins may pick; empty = no choice offered. */
