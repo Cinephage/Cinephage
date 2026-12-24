@@ -72,6 +72,36 @@ describe('LanguageStage (require-mode gate)', () => {
 		expect(result.accepted).toBe(true);
 	});
 
+	it('rejects a VOSTFR release when French audio is required', async () => {
+		resolveMock.mockResolvedValue(
+			preference({ mode: 'require', languages: ['fr'], originalLanguage: 'en' })
+		);
+		const result = await stage.evaluate(ctx('Movie.2026.VOSTFR.1080p.WEB.x264-GROUP'));
+		expect(result.accepted).toBe(false);
+	});
+
+	it.each(['TRUEFRENCH', 'VFQ', 'MULTi.VF2'])(
+		'accepts a %s release when French audio is required',
+		async (tag) => {
+			resolveMock.mockResolvedValue(preference({ mode: 'require', languages: ['fr'] }));
+			const result = await stage.evaluate(ctx(`Movie.2026.${tag}.1080p.WEB.x264-GROUP`));
+			expect(result.accepted).toBe(true);
+		}
+	);
+
+	it('accepts a VOSTFR release when the original audio is wanted', async () => {
+		resolveMock.mockResolvedValue(
+			preference({
+				mode: 'require',
+				preferOriginal: true,
+				originalLanguage: 'ja',
+				languages: []
+			})
+		);
+		const result = await stage.evaluate(ctx('Show.2026.S01E01.VOSTFR.1080p.WEB.x264-GROUP'));
+		expect(result.accepted).toBe(true);
+	});
+
 	it('accepts an original-audio match when preferOriginal is on', async () => {
 		resolveMock.mockResolvedValue(
 			preference({
