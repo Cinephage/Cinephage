@@ -48,7 +48,8 @@ const DEFAULT_INTERVALS = {
 	musicStreamMatch: 24, // Daily (match streamed tracks to an upload)
 	trickplayGenerate: 24, // Daily (build missing/stale scrub previews)
 	dbBackup: 24, // Daily
-	metadataRefresh: 24 // Daily
+	metadataRefresh: 24, // Daily
+	seriesAirtime: 24 // Daily (broadcast times of the series that have none)
 } as const;
 
 /**
@@ -154,6 +155,7 @@ export interface MonitoringStatus {
 		'request-sweep': TaskStatus;
 		'music-stream-match': TaskStatus;
 		'generate-trickplay': TaskStatus;
+		'series-airtime-backfill': TaskStatus;
 	};
 }
 
@@ -239,7 +241,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'metadata-refresh',
 			'request-sweep',
 			'music-stream-match',
-			'generate-trickplay'
+			'generate-trickplay',
+			'series-airtime-backfill'
 		];
 		for (const taskType of taskTypes) {
 			// First try to load from task_settings (new system)
@@ -606,6 +609,9 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		const trickplayGenerateInterval =
 			(await taskSettingsService.getTaskInterval('generate-trickplay')) ??
 			DEFAULT_INTERVALS.trickplayGenerate;
+		const seriesAirtimeInterval =
+			(await taskSettingsService.getTaskInterval('series-airtime-backfill')) ??
+			DEFAULT_INTERVALS.seriesAirtime;
 
 		this.taskIntervals.set('missing', Math.max(missingInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('upgrade', Math.max(upgradeInterval, MIN_INTERVAL_HOURS));
@@ -642,6 +648,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		this.taskIntervals.set(
 			'generate-trickplay',
 			Math.max(trickplayGenerateInterval, MIN_INTERVAL_HOURS)
+		);
+		this.taskIntervals.set(
+			'series-airtime-backfill',
+			Math.max(seriesAirtimeInterval, MIN_INTERVAL_HOURS)
 		);
 
 		// Log scheduled intervals
@@ -1256,6 +1266,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				'generate-trickplay': await getTaskStatus(
 					'generate-trickplay',
 					DEFAULT_INTERVALS.trickplayGenerate
+				),
+				'series-airtime-backfill': await getTaskStatus(
+					'series-airtime-backfill',
+					DEFAULT_INTERVALS.seriesAirtime
 				)
 			}
 		};

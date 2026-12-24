@@ -35,6 +35,8 @@ vi.mock('./tasks/CutoffUnmetTask.js', () => ({
 
 const { getMonitoringScheduler, resetMonitoringScheduler } =
 	await import('./MonitoringScheduler.js');
+const { getScheduledTasks } = await import('#lib/server/tasks/UnifiedTaskRegistry.js');
+const { taskSettingsService } = await import('#lib/server/tasks/TaskSettingsService.js');
 
 const settings: MonitoringSettings = {
 	missingSearchIntervalHours: 6,
@@ -148,6 +150,45 @@ describe('MonitoringScheduler.getStatus', () => {
 		for (const [taskType, taskStatus] of Object.entries(status.tasks)) {
 			expect(taskStatus, `status.tasks['${taskType}'] should be defined`).toBeDefined();
 			expect(typeof taskStatus.intervalHours).toBe('number');
+		}
+	});
+});
+
+describe('MonitoringScheduler and the task registry', () => {
+	it('runs every task the registry lists as scheduled, at the interval it gives', async () => {
+		const scheduler = getMonitoringScheduler();
+		vi.spyOn(scheduler, 'getSettings').mockResolvedValue(settings);
+
+		const { tasks } = await scheduler.getStatus();
+		const planned = Object.fromEntries(
+			Object.entries(tasks).map(([id, status]) => [id, status.intervalHours])
+		);
+		expect(Object.keys(planned).sort()).toEqual(
+			getScheduledTasks()
+				.map((task) => task.id)
+				.sort()
+		);
+		expect(planned['series-airtime-backfill']).toBe(24);
+	});
+
+	it('plans them all when it starts, and remembers when each one last ran', async () => {
+		const ids = getScheduledTasks()
+			.map((task) => task.id)
+			.sort();
+		for (const id of ids) await taskSettingsService.recordTaskRun(id);
+
+		const scheduler = getMonitoringScheduler();
+		await scheduler.initialize();
+		try {
+			const { taskIntervals, lastRunTimes } = scheduler as unknown as {
+				taskIntervals: Map<string, number>;
+				lastRunTimes: Map<string, Date>;
+			};
+			expect([...taskIntervals.keys()].sort()).toEqual(ids);
+			// A task missing here would run again after every restart.
+			expect([...lastRunTimes.keys()].sort()).toEqual(ids);
+		} finally {
+			await scheduler.stop();
 		}
 	});
 });

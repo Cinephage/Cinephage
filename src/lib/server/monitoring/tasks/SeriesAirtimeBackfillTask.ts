@@ -21,7 +21,8 @@ export interface SeriesAirtimeBackfillOptions {
  * Selection is "series with a tvdb id and no air_time yet", which makes the task
  * resumable and safe to re-run; a series TVDB has no schedule for simply stays
  * null and gets retried on a later run. The order is random, or enough of those
- * would fill every run and keep the other series out.
+ * would fill every run and keep the other series out. They still take a share of
+ * each run, as nothing records that they were tried: `limit` bounds that cost.
  */
 export async function executeSeriesAirtimeBackfillTask(
 	ctx: TaskExecutionContext | null,
@@ -42,7 +43,7 @@ export async function executeSeriesAirtimeBackfillTask(
 		ctx?.checkCancelled();
 
 		if (!(await tvdbClient.isConfigured())) {
-			logger.warn('[SeriesAirtimeBackfill] TVDB API key not configured - nothing to do');
+			logger.debug('[SeriesAirtimeBackfill] TVDB API key not configured - nothing to do');
 			return {
 				taskType: 'series-airtime-backfill',
 				itemsProcessed: 0,
