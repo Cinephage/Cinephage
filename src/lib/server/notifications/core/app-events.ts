@@ -203,7 +203,10 @@ export function publishImport(params: {
 	releaseName?: string | null;
 	quality?: QualityLike | null;
 	wasUpgrade?: boolean;
+	/** What the user should know about this import, as in its history entry. */
+	note?: string;
 }): void {
+	const withNote = (summary: string) => (params.note ? `${summary}\n${params.note}` : summary);
 	swallow(
 		params.wasUpgrade ? 'upgrade' : 'import',
 		(async () => {
@@ -222,7 +225,7 @@ export function publishImport(params: {
 				releaseName: params.releaseName ?? null,
 				quality: formatQuality(params.quality),
 				link: media ? await buildLink(libraryPath(params.mediaType, params.mediaId)) : null,
-				summary:
+				summary: withNote(
 					params.mediaType === 'movie'
 						? params.wasUpgrade
 							? 'Movie upgraded in the library'
@@ -234,6 +237,7 @@ export function publishImport(params: {
 							: params.wasUpgrade
 								? 'Episodes upgraded in the library'
 								: 'Episodes imported into the library'
+				)
 			});
 		})()
 	);

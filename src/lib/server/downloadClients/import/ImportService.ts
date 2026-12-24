@@ -230,12 +230,29 @@ export interface ImportResult {
 }
 
 type ProbedMediaInfo = (typeof movieFiles.$inferSelect)['mediaInfo'];
+type ImportNotification = Parameters<typeof publishImport>[0];
+
+/** Notifications about the files of one download, sent when it is done. */
+interface ImportNotifications {
+	files: ImportNotification[];
+	/** The history reason of the download. */
+	note?: string;
+}
 
 /** A release whose title claims an audio language that its files lack. */
 interface MislabelVerdict {
 	/** The text for the history entry. */
 	message: string;
-	blocklisted: boolean;
+	/** Search for another release right away. */
+	searchAgain: boolean;
+}
+
+/** What became of the search for another release. */
+interface Retry {
+	/** The text for the history entry. */
+	message: string;
+	/** Call it when the queue item has reached its final state. */
+	start?: () => void;
 }
 
 /**
@@ -1856,8 +1873,10 @@ export class ImportService extends EventEmitter {
 		// the effective preference and maintain the shortfall flag.
 		await recalculateMovieShortfall(movie.id);
 		const mislabelled = await this.blocklistMislabelledRelease(queueItem, worker, [mediaInfo]);
+		const retry = await this.planRetry(queueItem, mislabelled, { countsAsFailure: false });
 		const statusReason = this.joinReasons(
 			mislabelled?.message,
+			retry?.message,
 			audioLoss ? this.reportManualLoss(worker, [audioLoss]) : undefined
 		);
 
@@ -2046,8 +2065,13 @@ export class ImportService extends EventEmitter {
 			mediaId: movie.id,
 			releaseName: fileData.sceneName ?? relativePath,
 			quality: fileData.quality,
-			wasUpgrade
+			wasUpgrade,
+			note: statusReason
 		});
+
+		// The old files are gone and the slot is free: the search compares with
+		// the file that was just imported.
+		retry?.start?.();
 
 		// Optional sidecar files (.nfo + poster/fanart) - see NfoGenerator.ts /
 		// SidecarImageService.ts for why this exists (Jellyfin never probes
@@ -2206,7 +2230,43 @@ export class ImportService extends EventEmitter {
 			message,
 			ImportService.MISLABELLED_AUDIO_BLOCKLIST_HOURS
 		);
-		return { message, blocklisted };
+		// Without the blocklist entry the search would find this release again.
+		return { message, searchAgain: blocklisted && mislabelled.listed };
+	}
+
+	/**
+	 * Look for another release after a proven mislabel, through the same gates
+	 * and limits as after a download that the client failed.
+	 */
+	private async planRetry(
+		queueItem: typeof downloadQueue.$inferSelect,
+		mislabelled: MislabelVerdict | undefined,
+		options: { countsAsFailure: boolean; episodeIds?: string[] }
+	): Promise<Retry | undefined> {
+		if (!mislabelled?.searchAgain) return undefined;
+		try {
+			const plan = await downloadMonitor.planResearchAfterMislabel(
+				{
+					title: queueItem.title,
+					movieId: queueItem.movieId,
+					seriesId: queueItem.seriesId,
+					episodeIds: queueItem.episodeIds?.length
+						? queueItem.episodeIds
+						: (options.episodeIds ?? null)
+				},
+				{ countsAsFailure: options.countsAsFailure }
+			);
+			return 'start' in plan
+				? { message: 'a new search was started', start: plan.start }
+				: { message: `no new search: ${plan.blockedBy}` };
+		} catch (error) {
+			// The scheduled searches still look for the language.
+			logger.warn(
+				{ queueId: queueItem.id, title: queueItem.title, err: error },
+				'Could not search again after a mislabelled release'
+			);
+			return undefined;
+		}
 	}
 
 	/** Blocklist an automatic grab because of its audio. Returns whether it is. */
@@ -2298,11 +2358,12 @@ export class ImportService extends EventEmitter {
 		result: ImportJobResult
 	): Promise<void> {
 		const losses = result.failedFiles.flatMap((file) => file.audioLoss ?? []);
+		const episodeIds = result.failedFiles.flatMap((file) => file.episodeIds ?? []);
 		const mislabelled = await this.blocklistMislabelledRelease(
 			queueItem,
 			worker,
 			result.failedFiles.map((file) => file.refusedMediaInfo ?? null),
-			result.failedFiles.flatMap((file) => file.episodeIds ?? []),
+			episodeIds,
 			losses
 		);
 		let message = mislabelled?.message;
@@ -2329,10 +2390,15 @@ export class ImportService extends EventEmitter {
 			'Refused an import that would cost a wanted audio language'
 		);
 
-		result.error = message;
+		const retry = await this.planRetry(queueItem, mislabelled, {
+			countsAsFailure: true,
+			episodeIds
+		});
+		result.error = this.joinReasons(message, retry?.message) ?? message;
 		result.failureStage = 'transfer';
 		result.failureReason = 'audio_language_loss';
-		await downloadMonitor.markFailed(queueItem.id, message, { terminalImport: true });
+		await downloadMonitor.markFailed(queueItem.id, result.error, { terminalImport: true });
+		retry?.start?.();
 	}
 
 	/**
@@ -2348,6 +2414,32 @@ export class ImportService extends EventEmitter {
 		worker: ImportWorker,
 		importOptions: ImportableFileOptions,
 		canMoveFiles: boolean
+	): Promise<ImportJobResult> {
+		// Sent after the verdict on the whole download, which belongs in them,
+		// but also if a later step throws: the files are in the library by then.
+		const notifications: ImportNotifications = { files: [] };
+		try {
+			return await this.importSeriesFiles(
+				queueItem,
+				worker,
+				importOptions,
+				canMoveFiles,
+				notifications
+			);
+		} finally {
+			for (const [index, file] of notifications.files.entries()) {
+				// One notification per file; saying it once is enough.
+				publishImport(index === 0 ? { ...file, note: notifications.note } : file);
+			}
+		}
+	}
+
+	private async importSeriesFiles(
+		queueItem: typeof downloadQueue.$inferSelect,
+		worker: ImportWorker,
+		importOptions: ImportableFileOptions,
+		canMoveFiles: boolean,
+		notifications: ImportNotifications
 	): Promise<ImportJobResult> {
 		const result: ImportJobResult = {
 			success: false,
@@ -2510,7 +2602,8 @@ export class ImportService extends EventEmitter {
 					canMoveFiles,
 					worker,
 					importOptions,
-					deferRetirement
+					deferRetirement,
+					notifications.files
 				);
 
 				if (importResult.success) {
@@ -2713,12 +2806,18 @@ export class ImportService extends EventEmitter {
 					ImportService.IMPORT_FAILURE_BLOCKLIST_HOURS
 				);
 			}
+			const retry = await this.planRetry(queueItem, mislabelled, {
+				countsAsFailure: false,
+				episodeIds: [...deferredEpisodeIds, ...refusedEpisodeIds]
+			});
 			const manualLosses = result.importedFiles.flatMap((file) => file.audioLoss ?? []);
 			const statusReason = this.joinReasons(
 				undeliveredScopeMessage ?? mislabelled?.message,
 				refusedMessage,
+				retry?.message,
 				manualLosses.length > 0 ? this.reportManualLoss(worker, manualLosses) : undefined
 			);
+			notifications.note = statusReason;
 
 			// Mark as imported (protocol determines if it shows as 'seeding-imported' or 'imported').
 			// A single imported file is referenced directly; a multi-file batch
@@ -2786,6 +2885,8 @@ export class ImportService extends EventEmitter {
 				// names a folder on the server.
 				statusReason: this.joinReasons(statusReason, partialImportMessage)
 			});
+
+			retry?.start?.();
 
 			logger.info(
 				{
@@ -2880,7 +2981,9 @@ export class ImportService extends EventEmitter {
 		 * retiring a pack on the first file of a multi-file acquisition could
 		 * destroy episodes the later files have not delivered yet.
 		 */
-		deferRetirement = false
+		deferRetirement = false,
+		/** Receives the notification about the import, for the caller to send. */
+		notifications: ImportNotification[] = []
 	): Promise<ImportResult> {
 		const normalizedSeriesType =
 			seriesData.seriesType === 'anime' || seriesData.seriesType === 'daily'
@@ -3351,7 +3454,7 @@ export class ImportService extends EventEmitter {
 			);
 		});
 
-		publishImport({
+		notifications.push({
 			mediaType: 'series',
 			mediaId: seriesData.id,
 			episodeIds,

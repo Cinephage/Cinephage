@@ -404,7 +404,9 @@ async function loadItemNames(
 }
 
 /**
- * `findDisprovedAudioClaim` for the files just imported for a library item.
+ * `findDisprovedAudioClaim` for the files of a release for a library item.
+ * `listed` tells whether the profile lists audio languages, as opposed to the
+ * original language that is also preferred without any profile.
  * Never throws: a failed lookup must not fail an import.
  */
 export async function findMislabelledAudio(input: {
@@ -414,13 +416,14 @@ export async function findMislabelledAudio(input: {
 	episodeIds?: string[];
 	releaseTitle: string;
 	files: ProbedMediaInfo[];
-}): Promise<DisprovedAudioClaim | null> {
+}): Promise<(DisprovedAudioClaim & { listed: boolean }) | null> {
 	const { mediaType, itemId, episodeIds = [], releaseTitle, files } = input;
 	try {
 		const preference = await resolveAudioPreferenceForItem(mediaType, itemId);
 		if (!findDisprovedAudioClaim(preference, releaseTitle, [], files)) return null;
 		const itemNames = await loadItemNames(mediaType, itemId, episodeIds);
-		return findDisprovedAudioClaim(preference, releaseTitle, itemNames, files);
+		const claim = findDisprovedAudioClaim(preference, releaseTitle, itemNames, files);
+		return claim && { ...claim, listed: preference.languages.length > 0 };
 	} catch (error) {
 		logger.warn(
 			{ mediaType, itemId, error: error instanceof Error ? error.message : String(error) },
