@@ -824,6 +824,8 @@ export class MonitoringSearchService {
 
 		if (candidates.length === 0) return results;
 
+		const readOnlySpec = new MovieReadOnlyFolderSpecification();
+
 		for (const movie of candidates) {
 			if (signal?.aborted) {
 				throw new TaskCancelledException('search');
@@ -836,6 +838,13 @@ export class MonitoringSearchService {
 			if (!multiQuality) continue;
 
 			if (movie.autoSearchPaused) continue;
+
+			// Skip movies in read-only folders (imports would fail anyway)
+			const readOnlyResult = await readOnlySpec.isSatisfied({
+				movie,
+				profile: movie.scoringProfile ?? undefined
+			});
+			if (!readOnlyResult.accepted) continue;
 
 			// Respect cooldown (per movie), backing off further with consecutive failures.
 			if (!ignoreCooldown) {
@@ -1928,26 +1937,6 @@ export class MonitoringSearchService {
 
 				if (existingFiles.length === 0) continue;
 
-				// Multi-quality movies: evaluate each filled bucket for within-tier
-				// upgrades instead of a single best-file baseline. The dry-run preview
-				// still uses the best-file path below for simplicity.
-				if (!dryRun) {
-					const multiCtx = await resolveMovieMultiQuality(
-						movie.desiredQualities,
-						movie.scoringProfileId
-					);
-					if (multiCtx.multiQuality) {
-						const bucketResults = await this.searchMovieQualityBucketUpgrades(
-							movie,
-							existingFiles,
-							multiCtx.effective,
-							{ signal, ignoreCooldown, cooldownHours }
-						);
-						results.push(...bucketResults);
-						continue;
-					}
-				}
-
 				const existingFile = this.selectBestExistingFile(existingFiles);
 
 				const context: MovieContext = {
@@ -2006,6 +1995,28 @@ export class MonitoringSearchService {
 						skipReason: pausedResult.reason
 					});
 					continue;
+				}
+
+				// Multi-quality movies: evaluate each filled bucket for within-tier
+				// upgrades instead of a single best-file baseline. The dry-run preview
+				// still uses the best-file path below for simplicity. Runs after the
+				// checks above so that a paused movie or a read-only folder is
+				// respected here too.
+				if (!dryRun) {
+					const multiCtx = await resolveMovieMultiQuality(
+						movie.desiredQualities,
+						movie.scoringProfileId
+					);
+					if (multiCtx.multiQuality) {
+						const bucketResults = await this.searchMovieQualityBucketUpgrades(
+							movie,
+							existingFiles,
+							multiCtx.effective,
+							{ signal, ignoreCooldown, cooldownHours }
+						);
+						results.push(...bucketResults);
+						continue;
+					}
 				}
 
 				// Check search cooldown (prevent hammering indexers) - skip in dry-run mode
