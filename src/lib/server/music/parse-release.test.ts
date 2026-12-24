@@ -188,3 +188,210 @@ describe('gradeMusicRelease - streaming is a tier, not a free pass', () => {
 		expect(grade.accepted).toBe(false);
 	});
 });
+
+describe('gradeMusicRelease - the indexer category, when the name states no format', () => {
+	const title = 'Some_Artist-Some_Album-WEB-2023-GRP';
+	const grade = (categories: number[], name = title, profile = DEFAULT_MUSIC_PROFILE) =>
+		gradeMusicRelease(profile, { title: name, categories });
+	const only = (tier: MusicQualityProfile['tiers'][number]): MusicQualityProfile => ({
+		...DEFAULT_MUSIC_PROFILE,
+		tiers: [tier]
+	});
+
+	it.each([[[3040]], [[3000, 3040, 103000, 103040]]])(
+		'grades %j as lossless of unknown codec and bit depth',
+		(categories) => {
+			const result = grade(categories);
+
+			expect(result).toMatchObject({ accepted: true, tierLabel: 'Lossless' });
+			// Still what the name says: the list must not show a codec nobody stated.
+			expect(result.parsed).toMatchObject({ format: 'unknown', bitDepth: null });
+		}
+	);
+
+	it.each([[[3010]], [[3000, 3010, 103000, 103010]]])(
+		'grades %j as MP3 of unknown bitrate',
+		(categories) => {
+			const result = grade(categories);
+
+			expect(result).toMatchObject({ accepted: true, tierLabel: 'Lossy' });
+			expect(result.parsed).toMatchObject({ format: 'unknown', bitrateKbps: null });
+		}
+	);
+
+	it.each([[[]], [[3000]], [[3000, 103000]], [[3020]], [[3030]], [[3050]], [[103010]], [[103040]]])(
+		'takes %j as no evidence',
+		(categories) => {
+			expect(grade(categories)).toMatchObject({ accepted: false, tierIndex: -1 });
+		}
+	);
+
+	it('takes a release filed as both MP3 and lossless as no evidence', () => {
+		expect(grade([3010, 3040]).accepted).toBe(false);
+	});
+
+	it('never satisfies a format list, a bit depth or a bitrate with a lossless category', () => {
+		expect(grade([3040], title, only({ label: 'FLAC', formats: ['flac'] })).accepted).toBe(false);
+		expect(
+			grade([3040], title, only({ label: 'Hi-res', lossless: true, minBitDepth: 24 })).accepted
+		).toBe(false);
+	});
+
+	it('never satisfies a minimum bitrate with the MP3 category', () => {
+		const profile = only({ label: '256+', formats: ['mp3'], minBitrateKbps: 256 });
+
+		expect(grade([3010], title, profile).accepted).toBe(false);
+	});
+
+	it('lets a format in the name win over the category', () => {
+		expect(grade([3010], 'Some_Album-FLAC-2023').tierLabel).toBe('Lossless');
+		expect(grade([3040], 'Some Album 2023 MP3').tierLabel).toBe('Lossy');
+	});
+
+	it.each(['Some Album 2023 320kbps', 'Some Album 2023 V0'])(
+		'does not call "%s" lossless because of its category',
+		(name) => {
+			expect(grade([3040], name).accepted).toBe(false);
+		}
+	);
+
+	it('keeps a bit depth the name states beside the lossless category', () => {
+		expect(grade([3040], 'Some Album 2023 24bit').tierLabel).toBe('Lossless 24-bit');
+		expect(grade([3040], 'Some Album 2023 [24-192]').tierLabel).toBe('Lossless 24-bit');
+	});
+
+	it('does not call a release MP3 whose name states a bit depth', () => {
+		expect(grade([3010], 'Some Album 2023 24bit').accepted).toBe(false);
+	});
+
+	it('uses a bitrate the name states beside the MP3 category', () => {
+		expect(grade([3010], 'Some Album 2023 320kbps').tierLabel).toBe('High-bitrate lossy');
+	});
+
+	it('ranks a release that names its format above one only filed as it', () => {
+		expect(grade([3040], 'Some Album 2023 FLAC').score).toBeGreaterThan(
+			grade([3040], 'Some Album 2023').score
+		);
+	});
+});
+
+describe('gradeMusicRelease - the category only fills what the name leaves open', () => {
+	const base = 'Some Artist - Some Album (2020)';
+	const grade = (name: string, categories: number[], profile = DEFAULT_MUSIC_PROFILE) =>
+		gradeMusicRelease(profile, { title: name, categories });
+	/** The result the name alone gives. */
+	const unchanged = (name: string, categories: number[]) =>
+		expect(grade(name, categories)).toEqual(
+			gradeMusicRelease(DEFAULT_MUSIC_PROFILE, { title: name })
+		);
+
+	it.each([
+		...['VBR', 'CBR', 'V1', 'VBR 245kbps', '320k', '[320K]', '245kbps', '96kbps', '64 kbps'],
+		...['320MP3', 'WEBMP3', 'CDMP3', '_MP3_', 'AAC256', 'WMA', 'AC3', 'EAC3 Atmos', 'DTS'],
+		...['Vorbis', 'lossy', '24bit 320kbps']
+	])('does not call a release marked "%s" lossless', (mark) => {
+		unchanged(`${base} ${mark}`, [3000, 3040]);
+	});
+
+	it.each([
+		...['APE', 'WV', 'WavPack', 'AIFF', 'DSD64', 'SACD', 'Lossless', 'Hi-Res', 'HiRes', 'MQA'],
+		...['96kHz', '44.1 KHZ', '24bits', '_24bit_', '24_96', 'CDFLAC', 'WMA', 'AC3', 'DTS', 'AAC256']
+	])('does not call a release marked "%s" MP3', (mark) => {
+		unchanged(`${base} ${mark}`, [3000, 3010]);
+	});
+
+	it.each(['The Example Shires - Some Album (2020)', 'Flaco Example - Some Album (2020)'])(
+		'does not find a lossless mark inside a word of "%s"',
+		(name) => {
+			expect(grade(name, [3010]).tierLabel).toBe('Lossy');
+		}
+	);
+
+	it.each([
+		`Some Artist - 24K Example (2020)`,
+		`Some Composer - Symphony No 40 K 550`,
+		`Some Artist - Example K-Pop Hits 2020 K-Pop`,
+		`Some_Artist-Some_Album-2020-K2`
+	])('does not take the K in "%s" for a bitrate', (name) => {
+		expect(grade(name, [3040]).tierLabel).toBe('Lossless');
+	});
+
+	it.each(['320kbs', '320kbit', '320kb', '320kb/s'])(
+		'does not call a release marked "%s" lossless',
+		(mark) => {
+			unchanged(`${base} ${mark}`, [3040]);
+		}
+	);
+
+	it.each(['Some Artist - Route 256 (2020)', 'Some Artist-Some Album-(CAT-320)-WEB-2020-GRP'])(
+		'does not take the number in "%s" for a bitrate',
+		(name) => {
+			const result = grade(name, [3010]);
+
+			expect(result.tierLabel).toBe('Lossy');
+			expect(result.parsed.bitrateKbps).toBeNull();
+		}
+	);
+
+	it.each([[[3020, 3010]], [[3030, 3010]], [[3000, 3020, 3040]], [[3000, 3030, 3040]]])(
+		'takes %j as no evidence, being video or audiobook too',
+		(categories) => {
+			unchanged(base, categories);
+		}
+	);
+
+	it.each([`${base} 24-192`, `${base} 24bit 192 kHz`])(
+		'shows no bitrate for "%s" filed as lossless',
+		(name) => {
+			const result = grade(name, [3040]);
+
+			expect(result.tierLabel).toBe('Lossless 24-bit');
+			expect(result.parsed.bitrateKbps).toBeNull();
+		}
+	);
+
+	// "Add tier" in the profile editor creates a lossy rung without formats.
+	const anyLossy: MusicQualityProfile = {
+		...DEFAULT_MUSIC_PROFILE,
+		tiers: [
+			{ label: 'FLAC', formats: ['flac'] },
+			{ label: 'Any lossy', lossless: false }
+		]
+	};
+
+	it.each([base, `${base} 24bit`])(
+		'keeps accepting "%s" when no rung takes it as lossless',
+		(name) => {
+			expect(grade(name, [3040], anyLossy)).toMatchObject({
+				accepted: true,
+				tierLabel: 'Any lossy'
+			});
+		}
+	);
+
+	it('does not move a release to a lower rung because of its category', () => {
+		const lossyFirst: MusicQualityProfile = {
+			...anyLossy,
+			allowFallback: false,
+			tiers: [
+				{ label: 'Any lossy', lossless: false },
+				{ label: 'Lossless', lossless: true }
+			]
+		};
+
+		expect(grade(base, [3040], lossyFirst)).toMatchObject({
+			accepted: true,
+			tierLabel: 'Any lossy'
+		});
+	});
+
+	it('leaves a streaming release on the streaming rung', () => {
+		const result = gradeMusicRelease(DEFAULT_MUSIC_PROFILE, {
+			title: base,
+			protocol: 'streaming',
+			categories: [3040]
+		});
+
+		expect(result.tierLabel).toBe('Streaming');
+	});
+});
