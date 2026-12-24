@@ -180,6 +180,7 @@ export class ActivityService {
 		const hasJsOnlyFilters =
 			!!filters.search ||
 			!!filters.resolution ||
+			!!filters.audioCodec ||
 			!!filters.releaseGroup ||
 			filters.isUpgrade !== undefined;
 
@@ -2086,10 +2087,14 @@ export class ActivityService {
 			releaseTitle: 'Move media files to new root folder',
 			quality: null,
 			releaseGroup: null,
-			size: null,
+			size: typeof results.size === 'number' ? results.size : null,
 			indexerId: null,
 			indexerName: null,
 			protocol: null,
+			importedPath:
+				task.status === 'completed' && typeof results.destPath === 'string'
+					? results.destPath
+					: undefined,
 			status: mappedStatus,
 			statusReason,
 			isUpgrade: false,

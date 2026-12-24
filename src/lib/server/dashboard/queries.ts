@@ -39,6 +39,9 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 	const oneDayAgoIso = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
 
 	// Run ALL independent DB queries in a single parallel batch
+	const hasTrackFile = sql`EXISTS (SELECT 1 FROM ${trackFiles} WHERE ${trackFiles.trackId} = ${tracks.id})`;
+	const isWanted = sql`(COALESCE(${tracks.monitored}, 0) = 1 AND COALESCE(${albums.monitored}, 0) = 1 AND COALESCE(${artists.monitored}, 0) = 1)`;
+
 	const [
 		[movieStats],
 		[seriesStats],
@@ -58,6 +61,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 		[episodeSizeResult],
 		[trackSizeResult],
 		[albumStats],
+		[trackStats],
 		missingMovieRoots,
 		missingSeriesRoots,
 		rootFolderPathsResult,
@@ -180,6 +184,19 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 				monitored: count(sql`CASE WHEN ${albums.monitored} = 1 THEN 1 END`)
 			})
 			.from(albums),
+		// Track counts, the music equivalent of episodes. A track has a file when
+		// a row points at it, .strm included. One without is missing only if the
+		// track, its album and its artist are all monitored.
+		db
+			.select({
+				total: count(),
+				withFile: count(sql`CASE WHEN ${hasTrackFile} THEN 1 END`),
+				missing: count(sql`CASE WHEN NOT ${hasTrackFile} AND ${isWanted} THEN 1 END`),
+				unmonitoredMissing: count(sql`CASE WHEN NOT ${hasTrackFile} AND NOT ${isWanted} THEN 1 END`)
+			})
+			.from(tracks)
+			.innerJoin(albums, eq(tracks.albumId, albums.id))
+			.innerJoin(artists, eq(albums.artistId, artists.id)),
 		// Missing root folders (2 queries)
 		db.select({ count: count() }).from(movies).where(sql`
 			${movies.rootFolderId} IS NULL
@@ -263,6 +280,12 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 			withFile: albumStats?.withFile || 0,
 			missing: albumStats?.missing || 0,
 			monitored: albumStats?.monitored || 0
+		},
+		tracks: {
+			total: trackStats?.total || 0,
+			withFile: trackStats?.withFile || 0,
+			missing: trackStats?.missing || 0,
+			unmonitoredMissing: trackStats?.unmonitoredMissing || 0
 		},
 		episodes: {
 			total: episodeStats?.total || 0,

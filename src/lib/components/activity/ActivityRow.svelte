@@ -242,6 +242,8 @@
 			<div class="text-sm">
 				<span class="text-base-content/70">{taskLabel ?? activity.taskType}</span>
 			</div>
+		{:else if activity.activitySource === 'task'}
+			<span class="text-sm text-base-content/70">{m.activity_source_manual()}</span>
 		{:else if activity.indexerName}
 			<div class="text-sm">
 				<span>{activity.indexerName}</span>
@@ -461,7 +463,9 @@
 					<div class="flex items-center justify-between px-3 py-2 text-sm">
 						<span class="font-medium text-base-content/55">{m.activity_table_source()}</span>
 						<span class="text-base-content/70">
-							{activity.indexerName || '-'}{#if activity.protocol}
+							{activity.activitySource === 'task'
+								? m.activity_source_manual()
+								: activity.indexerName || '-'}{#if activity.protocol}
 								<span class="text-base-content/40">
 									({protocolLabels[activity.protocol] || activity.protocol})
 								</span>

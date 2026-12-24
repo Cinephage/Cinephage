@@ -104,6 +104,13 @@ export interface DashboardStats {
 		missing: number;
 		monitored: number;
 	};
+	/** The files under those albums, counted the way episodes are for TV. */
+	tracks: {
+		total: number;
+		withFile: number;
+		missing: number;
+		unmonitoredMissing: number;
+	};
 	activeDownloads: number;
 	queuedDownloads: number;
 	stalledDownloads: number;
