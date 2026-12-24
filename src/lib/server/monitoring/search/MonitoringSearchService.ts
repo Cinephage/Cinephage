@@ -38,7 +38,10 @@ import {
 } from '#lib/server/downloads/episode-pointer.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { recalculateMovieShortfall } from '#lib/server/languages/language-shortfall.js';
+import {
+	recalculateMovieShortfall,
+	markMislabelledFiles
+} from '#lib/server/languages/language-shortfall.js';
 import type { SearchCriteria, EnhancedReleaseResult } from '#lib/server/indexers/types/index.js';
 import { scoreRelease, isUpgrade } from '#lib/server/scoring/scorer.js';
 import { buildExistingAttrs } from '#lib/server/scoring/utils.js';
@@ -2267,13 +2270,20 @@ export class MonitoringSearchService {
 			profile = await qualityFilter.getDefaultScoringProfile();
 		}
 
-		// Score the existing file upfront for dry-run reporting
+		const [judgedFile] = await markMislabelledFiles('movie', movie.id, [existingFile]);
+
+		// Score the existing file upfront for dry-run reporting, with the
+		// attributes that the upgrade decision uses
 		let existingScore = 0;
 		let existingBreakdown: Record<string, number> = {};
-		if (profile) {
-			const existingScoreResult = scoreRelease(existingFileName, profile, undefined, undefined, {
-				mediaType: 'movie'
-			});
+		if (dryRun && profile) {
+			const existingScoreResult = scoreRelease(
+				existingFileName,
+				profile,
+				buildExistingAttrs(judgedFile),
+				undefined,
+				{ mediaType: 'movie' }
+			);
 			existingScore = existingScoreResult.totalScore;
 			existingBreakdown = Object.fromEntries(
 				Object.entries(existingScoreResult.breakdown).map(([k, v]) => [k, v.score])
@@ -2346,7 +2356,7 @@ export class MonitoringSearchService {
 			const blocklistSpec = new ReleaseBlocklistSpecification({ movieId: movie.id });
 			const context: MovieContext = {
 				movie,
-				existingFile,
+				existingFile: judgedFile,
 				profile: (profile ?? movie.scoringProfile ?? undefined) as MovieContext['profile']
 			};
 
@@ -2654,13 +2664,20 @@ export class MonitoringSearchService {
 			profile = await qualityFilter.getDefaultScoringProfile();
 		}
 
-		// Score the existing file upfront for dry-run reporting
+		const [judgedFile] = await markMislabelledFiles('series', seriesData.id, [existingFile]);
+
+		// Score the existing file upfront for dry-run reporting, with the
+		// attributes that the upgrade decision uses
 		let existingScore = 0;
 		let existingBreakdown: Record<string, number> = {};
-		if (profile) {
-			const existingScoreResult = scoreRelease(existingFileName, profile, undefined, undefined, {
-				mediaType: 'tv'
-			});
+		if (dryRun && profile) {
+			const existingScoreResult = scoreRelease(
+				existingFileName,
+				profile,
+				buildExistingAttrs(judgedFile),
+				undefined,
+				{ mediaType: 'tv' }
+			);
 			existingScore = existingScoreResult.totalScore;
 			existingBreakdown = Object.fromEntries(
 				Object.entries(existingScoreResult.breakdown).map(([k, v]) => [k, v.score])
@@ -2745,7 +2762,7 @@ export class MonitoringSearchService {
 			const context: EpisodeContext = {
 				series: seriesData,
 				episode,
-				existingFile,
+				existingFile: judgedFile,
 				profile: (profile ?? seriesData.scoringProfile ?? undefined) as EpisodeContext['profile']
 			};
 

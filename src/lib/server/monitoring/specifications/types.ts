@@ -25,7 +25,7 @@ export interface SpecificationResult {
  */
 export interface MovieContext {
 	movie: typeof movies.$inferSelect;
-	existingFile?: typeof movieFiles.$inferSelect | null;
+	existingFile?: (typeof movieFiles.$inferSelect & { probedAudioLanguages?: string[] }) | null;
 	profile?: typeof scoringProfiles.$inferSelect | null;
 }
 
@@ -35,7 +35,7 @@ export interface MovieContext {
 export interface EpisodeContext {
 	series: typeof series.$inferSelect;
 	episode: typeof episodes.$inferSelect;
-	existingFile?: typeof episodeFiles.$inferSelect | null;
+	existingFile?: (typeof episodeFiles.$inferSelect & { probedAudioLanguages?: string[] }) | null;
 	profile?: typeof scoringProfiles.$inferSelect | null;
 }
 
