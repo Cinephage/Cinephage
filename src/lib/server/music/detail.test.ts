@@ -45,6 +45,7 @@ const {
 } = await import('./detail.js');
 const { deezer } = await import('#lib/server/catalog/deezerApi.js');
 const { musicAlbumService } = await import('./MusicAlbumService.js');
+const { musicBrainz } = await import('./musicbrainz.js');
 
 const album: DeezerAlbum = {
 	id: 6575789,
@@ -192,6 +193,34 @@ describe('music detail pages', () => {
 
 		await expect(findDeezerAlbumId('Taylor Swift', 'Red', 'Single')).resolves.toBeNull();
 		await expect(findDeezerAlbumId('Taylor Swift', 'Red', 'Album')).resolves.toBe(7);
+	});
+
+	it('reads every MusicBrainz release group, not only the first hundred', async () => {
+		const group = (index: number) => ({
+			mbid: `rg-${index}`,
+			title: `Release ${index}`,
+			primaryType: 'Single',
+			secondaryTypes: [],
+			firstReleaseDate: null,
+			year: null,
+			artist: { mbid: 'x', name: 'Prolific' }
+		});
+		vi.spyOn(musicBrainz, 'getArtist').mockResolvedValue({
+			mbid: 'x',
+			name: 'Prolific'
+		} as Awaited<ReturnType<typeof musicBrainz.getArtist>>);
+		const browse = vi
+			.spyOn(musicBrainz, 'getArtistReleaseGroups')
+			.mockImplementation(async (_mbid, _artist, options) => ({
+				releaseGroups: [group(options?.offset ?? 0)],
+				total: 150
+			}));
+		vi.mocked(deezer.search).mockResolvedValue([]);
+
+		const page = await loadArtistPage('5b11f4ce-a62d-471e-81fc-a69a8278c7da');
+
+		expect(browse).toHaveBeenCalledTimes(2);
+		expect(page.releaseGroups).toHaveLength(2);
 	});
 
 	it('finds similar artists by name, with no album to anchor the search on', async () => {

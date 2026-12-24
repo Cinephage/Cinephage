@@ -2812,6 +2812,8 @@
 	"nav_tasks": "Tasks",
 	"nav_tvShows": "TV Shows",
 	"nav_music": "Music",
+	"music_sectionEpsSingles": "EPs and singles",
+	"music_sectionOther": "Other releases",
 	"music_releases": "Releases",
 	"music_releasesCount": "{count} releases",
 	"music_albumsCount": "{count} albums",

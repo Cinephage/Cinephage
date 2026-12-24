@@ -637,7 +637,7 @@ async function loadArtistFromDeezer(id: number, rawId: string): Promise<MusicArt
 		// `genres()` is cached a day at a time and shared across every artist
 		// page, so this rarely costs a real request.
 		const [albums, related, genreList] = await Promise.all([
-			deezer.artistAlbums(id, 100),
+			deezer.artistAlbums(id, 500),
 			deezer.artistRelated(id, 20),
 			deezer.genres()
 		]);
@@ -684,6 +684,24 @@ async function loadArtistFromDeezer(id: number, rawId: string): Promise<MusicArt
 	});
 }
 
+/**
+ * Every release group, a hundred to a request. A page that fails ends the list
+ * there: a partial discography beats none.
+ */
+async function allReleaseGroups(artist: { mbid: string; name: string }) {
+	const found: Awaited<ReturnType<typeof musicBrainz.getArtistReleaseGroups>>['releaseGroups'] = [];
+	// Bounds what one artist can cost everyone else waiting on the rate gate.
+	for (let page = 0; page < 10; page += 1) {
+		const result = await musicBrainz
+			.getArtistReleaseGroups(artist.mbid, artist, { limit: 100, offset: page * 100 })
+			.catch(() => null);
+		if (!result) break;
+		found.push(...result.releaseGroups);
+		if ((page + 1) * 100 >= result.total) break;
+	}
+	return found;
+}
+
 async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageData> {
 	return cachedByKey(`artist:${mbid}`, async () => {
 		let artist;
@@ -700,17 +718,8 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 		// sides of that side-lookup are capped (see withEnrichmentTimeout) so a
 		// slow or unresponsive Deezer degrades this page gracefully instead of
 		// adding its own several-second wait on top of MusicBrainz's.
-		const [releaseGroupsResult, supplement] = await Promise.all([
-			// One page of 100 release groups covers any realistic discography the
-			// page needs; deeper browsing belongs to the add-artist flow, not this
-			// page.
-			musicBrainz
-				.getArtistReleaseGroups(mbid, { mbid, name: artist.name }, { limit: 100 })
-				.catch(() => ({
-					releaseGroups: [] as Awaited<
-						ReturnType<typeof musicBrainz.getArtistReleaseGroups>
-					>['releaseGroups']
-				})),
+		const [releaseGroups, supplement] = await Promise.all([
+			allReleaseGroups({ mbid, name: artist.name }),
 			withEnrichmentTimeout(fetchDeezerArtistSupplement(artist.name), {
 				deezerId: null,
 				fans: null,
@@ -718,7 +727,6 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 				similarArtists: []
 			})
 		]);
-		const { releaseGroups } = releaseGroupsResult;
 
 		// A title match against the artist's own Deezer discography, so the grid
 		// paints with real covers instead of waiting on a Cover Art Archive
@@ -726,7 +734,7 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 		// release group), so a mismatch only risks a wrong cover, not a wrong
 		// click: every tile still links by its own MusicBrainz id.
 		const deezerAlbums = supplement.deezerId
-			? await withEnrichmentTimeout(deezer.artistAlbums(supplement.deezerId, 100), [])
+			? await withEnrichmentTimeout(deezer.artistAlbums(supplement.deezerId, 500), [])
 			: [];
 		// The same edition first, then any edition of the work, of the same kind.
 		const deezerAlbumFor = (title: string, primaryType?: string | null) => {

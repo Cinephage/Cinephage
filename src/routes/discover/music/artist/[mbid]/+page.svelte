@@ -2,7 +2,7 @@
 	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
 	import { SvelteMap } from 'svelte/reactivity';
-	import { CheckSquare, Search, X, XSquare } from '@lucide/svelte';
+	import { CheckSquare, ChevronRight, Search, X, XSquare } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
 	import ArtistHero from '#lib/components/music/ArtistHero.svelte';
@@ -74,6 +74,15 @@
 		[...data.releaseGroups].sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999))
 	);
 
+	function sectionOf(group: ReleaseGroupRow): 'albums' | 'short' | 'other' {
+		// A secondary type marks a live set, compilation, remix and so on.
+		if (group.secondaryTypes.length > 0) return 'other';
+		if (group.primaryType === 'Album') return 'albums';
+		return group.primaryType === 'EP' || group.primaryType === 'Single' ? 'short' : 'other';
+	}
+	const studioAlbums = $derived(discography.filter((group) => sectionOf(group) === 'albums'));
+	let otherOpen = $state(false);
+
 	// Only worth a search bar once there's enough to scroll past.
 	let filter = $state('');
 	const filteredDiscography = $derived(
@@ -82,6 +91,27 @@
 					group.title.toLowerCase().includes(filter.trim().toLowerCase())
 				)
 			: discography
+	);
+
+	const sections = $derived(
+		(
+			[
+				{ key: 'albums', label: m.music_tabAlbums() },
+				{ key: 'short', label: m.music_sectionEpsSingles() },
+				{ key: 'other', label: m.music_sectionOther() }
+			] as const
+		)
+			.map((section) => ({
+				...section,
+				groups: filteredDiscography.filter((group) => sectionOf(group) === section.key)
+			}))
+			.filter((section) => section.groups.length > 0)
+	);
+	// A search reaches into the collapsed section, and so does an artist with nothing else.
+	const showOther = $derived(otherOpen || filter.trim() !== '' || sections.length === 1);
+	// What "select all" covers: never tiles the reader cannot see.
+	const visibleDiscography = $derived(
+		sections.flatMap((section) => (section.key === 'other' && !showOther ? [] : section.groups))
 	);
 
 	let addModalOpen = $state(false);
@@ -114,7 +144,7 @@
 	}
 
 	const allSelectableSelected = $derived.by(() => {
-		const keys = discography
+		const keys = visibleDiscography
 			.map((group) => rowItem(group))
 			.filter((item) => !item.inLibrary)
 			.map((item) => discoverSelectionKey(item))
@@ -127,7 +157,7 @@
 			selection.clear();
 			return;
 		}
-		for (const group of discography) {
+		for (const group of visibleDiscography) {
 			const item = rowItem(group);
 			if (item.inLibrary) continue;
 			const key = discoverSelectionKey(item);
@@ -174,18 +204,17 @@
 
 	const heroArt = $derived(data.artworkUrl ?? (discography[0] ? rowCover(discography[0]) : null));
 
-	// Once every release this page shows is already in the library, there is
-	// nothing left to add or select - the hero links to the library artist
-	// instead, and the select-mode toggle has no purpose to serve.
+	// "Add discography" means the studio albums. Once they are all in the library
+	// the hero links to the library artist instead.
 	const allInLibrary = $derived(
-		discography.length > 0 && discography.every((group) => group.inLibrary)
+		studioAlbums.length > 0 && studioAlbums.every((group) => group.inLibrary)
 	);
+	// Select mode outlives that: singles and the rest may still be missing.
+	const nothingToAdd = $derived(discography.every((group) => group.inLibrary));
 
-	// "Add discography" adds exactly the albums this page shows, the same
-	// Deezer-or-MBID ref each row's own quick-add uses - not a second,
-	// independent MusicBrainz browse of the artist's release groups.
+	// Each album uses the same Deezer-or-MBID ref as its own quick-add.
 	const fullDiscographyItems = $derived(
-		discography
+		studioAlbums
 			.map((group) => toDiscoverSelectionEntry(rowItem(group)))
 			.filter((entry): entry is DiscoverSelectionEntry => entry !== null)
 	);
@@ -239,7 +268,7 @@
 		libraryHref={allInLibrary && data.libraryArtistId
 			? `/library/music/artist/${data.libraryArtistId}`
 			: null}
-		onAddToLibrary={allInLibrary ? null : openFullDiscographyAdd}
+		onAddToLibrary={allInLibrary || studioAlbums.length === 0 ? null : openFullDiscographyAdd}
 		similarArtists={data.similarArtists}
 	/>
 
@@ -274,7 +303,7 @@
 						{/if}
 					</div>
 				{/if}
-				{#if !allInLibrary}
+				{#if !nothingToAdd}
 					<button
 						class="btn btn-circle btn-sm {selectMode
 							? 'btn-primary'
@@ -298,18 +327,40 @@
 		{:else if filteredDiscography.length === 0}
 			<p class="text-sm text-base-content/55">{m.music_noResults()}</p>
 		{:else}
-			<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
-				{#each filteredDiscography as group (rowKey(group))}
-					{@const item = rowItem(group)}
-					<MusicRowCard
-						{item}
-						onAdded={() => invalidateAll()}
-						selectable={selectMode}
-						selected={isItemSelected(item)}
-						onToggleSelect={() => toggleItemSelect(item)}
-					/>
-				{/each}
-			</div>
+			{#each sections as section (section.key)}
+				{@const collapsible = section.key === 'other' && sections.length > 1}
+				{@const open = section.key !== 'other' || showOther}
+				<section class="mb-6">
+					<h3 class="mb-2 text-xs font-semibold tracking-wide text-base-content/50 uppercase">
+						{#if collapsible}
+							<button
+								class="flex cursor-pointer items-center gap-1 uppercase hover:text-base-content"
+								onclick={() => (otherOpen = !otherOpen)}
+								aria-expanded={open}
+							>
+								<ChevronRight class="h-3.5 w-3.5 transition-transform {open ? 'rotate-90' : ''}" />
+								{section.label} ({section.groups.length})
+							</button>
+						{:else}
+							{section.label} ({section.groups.length})
+						{/if}
+					</h3>
+					{#if open}
+						<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
+							{#each section.groups as group (rowKey(group))}
+								{@const item = rowItem(group)}
+								<MusicRowCard
+									{item}
+									onAdded={() => invalidateAll()}
+									selectable={selectMode}
+									selected={isItemSelected(item)}
+									onToggleSelect={() => toggleItemSelect(item)}
+								/>
+							{/each}
+						</div>
+					{/if}
+				</section>
+			{/each}
 		{/if}
 	</div>
 

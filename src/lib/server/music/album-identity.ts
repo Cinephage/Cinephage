@@ -46,6 +46,17 @@ export function sameReleaseKind(a?: string | null, b?: string | null): boolean {
 	return !a || !b || (a.toLowerCase() === 'single') === (b.toLowerCase() === 'single');
 }
 
+const storedKeys = new WeakMap<StoredAlbum, { title: string; artist: string }>();
+
+function keysOf(row: StoredAlbum) {
+	let keys = storedKeys.get(row);
+	if (!keys) {
+		keys = { title: identityKey(row.title), artist: identityKey(row.artist) };
+		storedKeys.set(row, keys);
+	}
+	return keys;
+}
+
 /** Ids first, then the barcode, then artist and title. */
 export function matchStoredAlbum<T extends StoredAlbum>(rows: T[], ref: AlbumRef): T | null {
 	const barcode = normalizeBarcode(ref.barcode);
@@ -62,8 +73,8 @@ export function matchStoredAlbum<T extends StoredAlbum>(rows: T[], ref: AlbumRef
 	return (
 		rows.find(
 			(row) =>
-				identityKey(row.title) === title &&
-				identityKey(row.artist) === artist &&
+				keysOf(row).title === title &&
+				keysOf(row).artist === artist &&
 				// Two MusicBrainz ids that differ are two releases, whatever the names.
 				!(ref.mbid && row.mbid) &&
 				sameReleaseKind(ref.primaryType, row.primaryType)

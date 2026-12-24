@@ -5887,6 +5887,8 @@
 	"music_addedAlbum": "{title} hinzugefügt.",
 	"music_addingArtist": "Füge {artist} hinzu: bisher {added} Album(e), {remaining} in diesem Durchgang übrig.",
 	"music_albumPlaceholder": "z. B. Discovery",
+	"music_sectionEpsSingles": "EPs und Singles",
+	"music_sectionOther": "Weitere Veröffentlichungen",
 	"music_releases": "Veröffentlichungen",
 	"music_releasesCount": "{count} Veröffentlichungen",
 	"music_albumsCount": "{count} Alben",
