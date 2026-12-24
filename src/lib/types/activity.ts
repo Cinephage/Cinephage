@@ -127,7 +127,8 @@ export const IMPORT_ERROR_PATTERNS: readonly string[] = [
 	'no linked series', // "No linked movie or series" (alternate wording)
 	AUDIO_KEPT_PHRASE, // "Release title claims German audio, but the file has only English audio; …"
 	AUDIO_KEPT_PHRASE_PLURAL,
-	'removed from client' // "Download removed from client unexpectedly"
+	'removed from client', // "Download removed from client unexpectedly"
+	'release fault' // "Release fault: no video file in the download"
 ];
 
 /**
