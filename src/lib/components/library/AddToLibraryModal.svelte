@@ -469,7 +469,7 @@
 				// Non-critical: powers the effective-profile line + warning on the add form.
 				getEffectiveSubtitleProfile(mediaType === 'tv' ? 'series' : 'movie').catch(() => undefined),
 				// Non-critical: powers the add-time language profile picker.
-				getLanguageProfiles().catch(() => ({ profiles: [] })),
+				getLanguageProfiles().catch(() => []),
 				tmdbPromise
 			])) as unknown as [
 				{ folders?: RootFolder[] } | RootFolder[],
@@ -477,14 +477,14 @@
 				{ profiles?: ScoringProfile[]; defaultProfileId?: string },
 				{ enforceAnimeSubtype?: boolean },
 				EffectiveSubtitleProfileInfo | null | undefined,
-				{ profiles?: Array<{ id: string; name: string }> },
+				Array<{ id: string; name: string }>,
 				unknown
 			];
 
 			rootFolders = Array.isArray(foldersData) ? foldersData : (foldersData.folders ?? []);
 			libraries = librariesData.libraries ?? [];
 			scoringProfiles = profilesData.profiles ?? [];
-			languageProfiles = languageProfilesData?.profiles ?? [];
+			languageProfiles = languageProfilesData ?? [];
 			effectiveSubtitleProfile = subtitleProfileData ?? null;
 			enforceAnimeSubtype = classificationData?.enforceAnimeSubtype === true;
 
@@ -745,8 +745,11 @@
 				monitored: willBeMonitored,
 				minimumAvailability,
 				availabilityDelay,
+				desiredQualities: desiredQualities.length > 0 ? desiredQualities : null,
 				searchOnAdd: willSearchOnAdd,
-				wantsSubtitles
+				wantsSubtitles,
+				languageProfileId: selectedLanguageProfile || null,
+				subtitleRequirementsOverride
 			};
 
 			const result = (await bulkAddMovies(payload)) as unknown as {
