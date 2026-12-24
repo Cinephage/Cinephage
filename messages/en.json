@@ -6410,5 +6410,9 @@
 	"settings_fileManagement_recycleEmptyMessage": "Every file in the recycle bin of your root folders is deleted for good.",
 	"settings_fileManagement_recycleEmptied": "Recycle bin emptied, {size} freed",
 	"settings_fileManagement_recycleEmptyErrors": "{count} files could not be deleted. See the logs for details.",
-	"settings_fileManagement_recycleEmptyFailed": "The recycle bin could not be emptied"
+	"settings_fileManagement_recycleEmptyFailed": "The recycle bin could not be emptied",
+	"music_upgradeUntil": "Replace albums you already have",
+	"music_upgradeNever": "Never",
+	"music_upgradeUntilTier": "Until they reach {tier}",
+	"music_upgradeHint": "The upgrade search looks for a better release of albums below this quality, and replaces their files once it is imported."
 }

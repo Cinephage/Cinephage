@@ -6,7 +6,9 @@ const grabAlbum = vi.hoisted(() => vi.fn());
 vi.mock('./MusicSearchService.js', () => ({ musicSearchService: { searchForAlbum } }));
 vi.mock('./MusicGrabService.js', () => ({ musicGrabService: { grabAlbum } }));
 
-const { searchAddedAlbums } = await import('./MusicAutoSearch.js');
+vi.mock('#lib/server/db/index.js', () => ({ db: {} }));
+
+const { autoSearchAlbum, searchAddedAlbums } = await import('./MusicAutoSearch.js');
 
 const ALBUM = { id: 'album-1', title: 'Discovery', artistName: 'Daft Punk' };
 
@@ -18,6 +20,28 @@ beforeEach(() => {
 	searchForAlbum.mockReset();
 	grabAlbum.mockReset();
 	grabAlbum.mockResolvedValue({ title: 'grabbed', size: 1 });
+});
+
+describe('autoSearchAlbum looking for an upgrade', () => {
+	it('takes the best release above the rung the album is on, and never asks Soulseek', async () => {
+		searchForAlbum.mockResolvedValue({
+			candidates: [
+				{ ...candidate('Daft Punk - Discovery stream'), protocol: 'streaming', tierIndex: 0 },
+				{ ...candidate('Daft Punk - Discovery FLAC'), tierIndex: 1 },
+				{ ...candidate('Daft Punk - Discovery MP3 320'), tierIndex: 2 }
+			]
+		});
+
+		expect((await autoSearchAlbum(ALBUM, { betterThanTier: 2 })).grabbed).toBe(true);
+		expect(grabAlbum.mock.calls[0][1].candidate.title).toBe('Daft Punk - Discovery FLAC');
+
+		expect(await autoSearchAlbum(ALBUM, { betterThanTier: 1 })).toMatchObject({
+			grabbed: false,
+			errorKind: 'no-results'
+		});
+		expect(grabAlbum).toHaveBeenCalledTimes(1);
+		expect(searchForAlbum).not.toHaveBeenCalledWith(ALBUM.id, { soulseek: true });
+	});
 });
 
 describe('searchAddedAlbums', () => {

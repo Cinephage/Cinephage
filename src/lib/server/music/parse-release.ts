@@ -123,6 +123,8 @@ export interface MusicQualityProfile {
 	formatScores: Record<string, number>;
 	minSizeMb?: number | null;
 	maxSizeMb?: number | null;
+	/** Rung up to which existing files are replaced; null = never. */
+	upgradeUntilTier?: number | null;
 }
 
 export interface MusicGrade {
@@ -184,7 +186,7 @@ export function releaseSizeMb(sizeBytes: number | null | undefined): number | nu
 	return sizeBytes / (1024 * 1024);
 }
 
-function matchesTier(tier: MusicTier, parsed: ParsedMusicRelease): boolean {
+export function matchesTier(tier: MusicTier, parsed: ParsedMusicRelease): boolean {
 	// A streaming rung never matches a torrent/usenet release: it is selected by
 	// protocol, not by a codec in the name.
 	if (tier.kind === 'streaming') return false;

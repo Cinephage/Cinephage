@@ -465,6 +465,11 @@ export const scoringProfiles = sqliteTable('scoring_profiles', {
 	/** Music size bounds in MB of audio; null on either side means no bound. */
 	musicMinSizeMb: real('music_min_size_mb'),
 	musicMaxSizeMb: real('music_max_size_mb'),
+	/**
+	 * Ladder rung (0 = best) up to which albums that already have files are
+	 * searched again and their files replaced. NULL = never.
+	 */
+	musicUpgradeUntil: integer('music_upgrade_until'),
 	createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
 	updatedAt: text('updated_at').$defaultFn(() => new Date().toISOString())
 });

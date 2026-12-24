@@ -285,8 +285,10 @@ import {
  *   satisfy subtitle requirements (off by default).
  * Version 219: pending_releases.minimum_ratio, .minimum_seed_time - the tracker's own
  *   seeding rule, kept while a delay profile holds the release back.
+ * Version 220: scoring_profiles.music_upgrade_until - the rung up to which a music profile
+ *   replaces files an album already has (NULL = never, the behaviour before it).
  */
-export const CURRENT_SCHEMA_VERSION = 219;
+export const CURRENT_SCHEMA_VERSION = 220;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -400,6 +402,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"music_allow_fallback" integer DEFAULT true,
 		"music_min_size_mb" real,
 		"music_max_size_mb" real,
+		"music_upgrade_until" integer,
 		"created_at" text,
 		"updated_at" text
 	)`,

@@ -22,13 +22,17 @@ vi.mock('#lib/server/db/index.js', () => ({
 	}
 }));
 
+// The guard compares POSIX paths, which a temp folder on Windows does not have.
+vi.mock('#lib/server/filesystem/path-guard.js', () => ({
+	isPathInsideManagedRoot: async () => true
+}));
+
 import { musicImportService } from './MusicImportService.js';
 
 /** One second of silence with a valid WAV header: big enough to count as audio. */
-function wavBytes(): Buffer {
+function wavBytes(bitsPerSample = 16): Buffer {
 	const sampleRate = 44100;
 	const channels = 1;
-	const bitsPerSample = 16;
 	const dataSize = sampleRate * channels * (bitsPerSample / 8);
 	const buffer = Buffer.alloc(44 + dataSize);
 	buffer.write('RIFF', 0);
@@ -161,6 +165,108 @@ describe('MusicImportService.importFolder', () => {
 			.where(eq(schema.trackFiles.albumId, 'al-imp'))
 			.all();
 		expect(files.map((file) => file.relativePath)).toEqual(['01 - One.wav']);
+	});
+
+	describe('for an upgrade', () => {
+		let albumFolder: string;
+
+		beforeEach(async () => {
+			// The album lives in a folder Cinephage did not name.
+			albumFolder = path.join(root, 'test artist', 'import-me');
+			await fs.mkdir(albumFolder, { recursive: true });
+			await fs.writeFile(path.join(albumFolder, '01 - One.wav'), wavBytes());
+			await fs.writeFile(path.join(albumFolder, '02 - Two.wav'), wavBytes(24));
+			await musicImportService.adoptFolder('al-imp', albumFolder);
+			testDb.db
+				.insert(schema.scoringProfiles)
+				.values({
+					id: 'music-hires',
+					name: 'Hi-res',
+					mediaKind: 'music',
+					musicTiers: [
+						{ kind: 'lossless', label: '24-bit', minBitDepth: 24 },
+						{ kind: 'lossless', label: 'Lossless' }
+					],
+					musicUpgradeUntil: 0
+				})
+				.run();
+			testDb.db.update(schema.albums).set({ qualityProfileId: 'music-hires' }).run();
+			testDb.db
+				.insert(schema.downloadClients)
+				.values({
+					id: 'dc-imp',
+					name: 'Client',
+					implementation: 'qbittorrent',
+					host: 'localhost',
+					port: 8080
+				})
+				.run();
+			testDb.db
+				.insert(schema.downloadQueue)
+				.values({
+					id: 'dq-imp',
+					downloadClientId: 'dc-imp',
+					downloadId: 'imp',
+					mediaItemId: 'mi-imp',
+					title: 'Import Me 24-bit',
+					protocol: 'torrent',
+					status: 'completed',
+					isUpgrade: true
+				})
+				.run();
+		});
+
+		const rows = () =>
+			testDb.db.select().from(schema.trackFiles).orderBy(schema.trackFiles.relativePath).all();
+
+		it('replaces only the tracks it improves, in the folder the album already has', async () => {
+			await fs.writeFile(path.join(release, '01 - One.wav'), wavBytes(24));
+			await fs.writeFile(path.join(release, '02 - Two.wav'), wavBytes(24));
+			const untouched = rows()[1].id;
+
+			const result = await musicImportService.importFolder('al-imp', release, {
+				queueId: 'dq-imp'
+			});
+
+			expect(result).toMatchObject({ albumPath: albumFolder, filesImported: 1 });
+			expect(rows().map((row) => [row.relativePath, row.bitDepth, row.trackId])).toEqual([
+				['01 - One.wav', 24, 'ti-1'],
+				['02 - Two.wav', 24, 'ti-2']
+			]);
+			expect(rows()[1].id).toBe(untouched);
+			expect((await fs.readdir(albumFolder)).sort()).toEqual(['01 - One.wav', '02 - Two.wav']);
+			expect(await fs.readFile(path.join(albumFolder, '01 - One.wav'))).toEqual(wavBytes(24));
+			// The download goes on seeding.
+			expect((await fs.readdir(release)).sort()).toEqual(['01 - One.wav', '02 - Two.wav']);
+			expect(testDb.db.select().from(schema.albums).get()?.hasFile).toBe(true);
+			expect(
+				testDb.db
+					.select()
+					.from(schema.tracks)
+					.all()
+					.every((track) => track.hasFile)
+			).toBe(true);
+		});
+
+		it('removes the old file when the new one has another name', async () => {
+			await fs.writeFile(path.join(release, '1-01 One.wav'), wavBytes(24));
+
+			await musicImportService.importFolder('al-imp', release, { queueId: 'dq-imp' });
+
+			expect((await fs.readdir(albumFolder)).sort()).toEqual(['02 - Two.wav', '1-01 One.wav']);
+			expect(rows().map((row) => row.relativePath)).toEqual(['02 - Two.wav', '1-01 One.wav']);
+		});
+
+		it('refuses a release that improves nothing and leaves the album alone', async () => {
+			await fs.writeFile(path.join(release, '01 - One.wav'), wavBytes());
+
+			await expect(
+				musicImportService.importFolder('al-imp', release, { queueId: 'dq-imp' })
+			).rejects.toThrow(/not better/);
+
+			expect((await fs.readdir(albumFolder)).sort()).toEqual(['01 - One.wav', '02 - Two.wav']);
+			expect(rows()).toHaveLength(2);
+		});
 	});
 });
 
