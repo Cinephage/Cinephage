@@ -237,6 +237,11 @@ function markerMatches(marker: EpisodeMarker, wanted: EpisodeMarker): boolean {
 	);
 }
 
+/** The archive holds no entry that is known to be the wanted episode's. */
+export class EpisodeNotInArchiveError extends Error {
+	override readonly name = 'EpisodeNotInArchiveError';
+}
+
 export interface ZipSelectionResult {
 	entry: ZipEntryLike;
 	/** Candidate entry names in deterministic order (for logging). */
@@ -302,7 +307,7 @@ export function selectSubtitleZipEntry(
 	if (wanted && !identified && winners.length > 1) {
 		const identities = new Set(winners.map((item) => variantKey(item.entry.entryName)));
 		if (identities.size > 1) {
-			throw new Error(
+			throw new EpisodeNotInArchiveError(
 				`Subtitle zip archive does not identify an entry for ${episodeLabel(wanted)}`
 			);
 		}
@@ -360,7 +365,9 @@ function filterByEpisode<T extends ZipEntryLike>(
 	}
 
 	if (matching.length === 0) {
-		throw new Error(`Subtitle zip archive has no entry for ${episodeLabel(wanted)}`);
+		throw new EpisodeNotInArchiveError(
+			`Subtitle zip archive has no entry for ${episodeLabel(wanted)}`
+		);
 	}
 	return { entries: matching, identified: true };
 }

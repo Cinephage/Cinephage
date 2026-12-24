@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	releaseNamesOtherEpisode,
 	CandidateDownloadError,
+	CandidateRefusedError,
 	downloadFirstAvailable,
 	selectBestCandidate,
 	selectCandidates,
@@ -176,6 +177,37 @@ describe('downloadFirstAvailable', () => {
 
 		await expect(attempt).rejects.toBeInstanceOf(CandidateDownloadError);
 		expect(tried).toEqual([1]);
+	});
+
+	it('spends no attempt on a candidate that is refused without a download', async () => {
+		const outcome = await downloadFirstAvailable(
+			[1, 2, 3, 4],
+			async (n) => {
+				if (n < 4) throw new CandidateRefusedError('Known to lack the episode');
+				return `file ${n}`;
+			},
+			1
+		);
+		expect(outcome.candidate).toBe(4);
+		expect(outcome.failures).toHaveLength(3);
+	});
+
+	it('tells an item that nothing fits from one whose downloads failed', async () => {
+		const refuse = async () => {
+			throw new CandidateRefusedError('Known to lack the episode');
+		};
+		await expect(downloadFirstAvailable([1, 2], refuse)).rejects.toMatchObject({
+			allRefused: true
+		});
+		await expect(
+			downloadFirstAvailable([1, 2], async (n) => {
+				if (n === 1) return refuse();
+				throw new Error('Too many requests');
+			})
+		).rejects.toMatchObject({
+			allRefused: false,
+			message: 'Too many requests (and 1 more candidate failed)'
+		});
 	});
 
 	it('keeps the original message when only one candidate was tried', async () => {

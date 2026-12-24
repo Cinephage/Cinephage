@@ -115,22 +115,36 @@ export function selectBestCandidate<T extends SearchResultLike>(
 	return best ? { best } : bestRejected ? { bestRejected } : {};
 }
 
+/**
+ * A candidate that is known not to fit before anything is asked of its provider:
+ * it costs nothing, so it uses up no download attempt and is not an error.
+ */
+export class CandidateRefusedError extends Error {
+	override readonly name = 'CandidateRefusedError';
+}
+
 /** A candidate whose download failed, with the reason. */
 export interface FailedDownload<T> {
 	candidate: T;
 	error: string;
+	/** Refused without a download (see `CandidateRefusedError`). */
+	refused?: true;
 }
 
 /** Thrown when every attempted candidate failed; `failures` lists them in order. */
 export class CandidateDownloadError<T> extends Error {
+	/** Nothing was downloaded: no candidate fits, which is not a failure. */
+	readonly allRefused: boolean;
+
 	constructor(readonly failures: FailedDownload<T>[]) {
-		const [first] = failures;
+		const first = failures.find((failure) => !failure.refused) ?? failures[0];
 		super(
 			failures.length > 1
 				? `${first.error} (and ${failures.length - 1} more candidate${failures.length > 2 ? 's' : ''} failed)`
 				: (first?.error ?? 'No candidate to download')
 		);
 		this.name = 'CandidateDownloadError';
+		this.allRefused = failures.length > 0 && failures.every((failure) => failure.refused);
 	}
 }
 
@@ -138,7 +152,7 @@ export class CandidateDownloadError<T> extends Error {
  * Download the first candidate that works, in the given (best-first) order.
  *
  * A failed download falls through to the next candidate, up to
- * `maxAttempts`, so a season pack refused for lacking the episode no longer
+ * `maxAttempts` downloads, so a season pack refused for lacking the episode no longer
  * leaves the episode without a subtitle when another result would do. The
  * callers resolve `maxAttempts` from the language settings; this module only
  * enforces the bound.
@@ -153,11 +167,19 @@ export async function downloadFirstAvailable<T, R>(
 	maxAttempts: number = DEFAULT_DOWNLOAD_ATTEMPTS
 ): Promise<{ candidate: T; result: R; failures: FailedDownload<T>[] }> {
 	const failures: FailedDownload<T>[] = [];
-	for (const candidate of candidates.slice(0, Math.max(1, maxAttempts))) {
+	let attempts = 0;
+	for (const candidate of candidates) {
+		if (attempts >= Math.max(1, maxAttempts)) break;
 		try {
 			return { candidate, result: await download(candidate), failures };
 		} catch (error) {
-			failures.push({ candidate, error: error instanceof Error ? error.message : String(error) });
+			const refused = error instanceof CandidateRefusedError;
+			if (!refused) attempts++;
+			failures.push({
+				candidate,
+				error: error instanceof Error ? error.message : String(error),
+				...(refused ? { refused } : {})
+			});
 		}
 	}
 	throw new CandidateDownloadError(failures);
