@@ -132,7 +132,7 @@ describe('Bulk movie additions', () => {
 		expect(inserted.languageProfileId).toBeNull();
 	});
 
-	it('applies the chosen language profile and subtitle override to every movie', async () => {
+	it('applies the chosen qualities, language profile and subtitle override to every movie', async () => {
 		const { fetchMovieDetails } = await import('#lib/server/library/LibraryAddService.js');
 		vi.mocked(fetchMovieDetails).mockImplementation(
 			async (id: number) =>
@@ -167,6 +167,7 @@ describe('Bulk movie additions', () => {
 			rootFolderId: 'writable-movie-root',
 			monitored: false,
 			searchOnAdd: false,
+			desiredQualities: ['2160p', '1080p'],
 			languageProfileId: PROFILE_ID,
 			subtitleRequirementsOverride
 		});
@@ -174,6 +175,10 @@ describe('Bulk movie additions', () => {
 		expect(status).toBe(200);
 		expect(data).toEqual(expect.objectContaining({ success: true, added: 2 }));
 		const inserted = testDb.db.select().from(movies).all();
+		expect(inserted.map((movie) => movie.desiredQualities)).toEqual([
+			['2160p', '1080p'],
+			['2160p', '1080p']
+		]);
 		expect(inserted.map((movie) => movie.languageProfileId)).toEqual([PROFILE_ID, PROFILE_ID]);
 		expect(inserted.map((movie) => movie.subtitleRequirementsOverride)).toEqual([
 			subtitleRequirementsOverride,

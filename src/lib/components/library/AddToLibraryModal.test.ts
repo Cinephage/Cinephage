@@ -111,13 +111,19 @@ describe('AddToLibraryModal language profile', () => {
 		);
 	});
 
-	it('sends the chosen profile when adding the entire collection', async () => {
+	it('sends the chosen profile and qualities when adding the entire collection', async () => {
 		await openAndPickFrench('movie');
 		await fireEvent.click(await screen.findByRole('checkbox', { name: /collection/i }));
+		await fireEvent.click(screen.getByRole('button', { name: /^2160p/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /^1080p/ }));
 		await submit();
 		await waitFor(() =>
 			expect(api.bulkAddMovies).toHaveBeenCalledWith(
-				expect.objectContaining({ tmdbIds: [10, 11], languageProfileId: 'lp-fr' })
+				expect.objectContaining({
+					tmdbIds: [10, 11],
+					languageProfileId: 'lp-fr',
+					desiredQualities: ['2160p', '1080p']
+				})
 			)
 		);
 	});

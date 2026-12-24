@@ -745,6 +745,7 @@
 				monitored: willBeMonitored,
 				minimumAvailability,
 				availabilityDelay,
+				desiredQualities: desiredQualities.length > 0 ? desiredQualities : null,
 				searchOnAdd: willSearchOnAdd,
 				wantsSubtitles,
 				languageProfileId: selectedLanguageProfile || null,
