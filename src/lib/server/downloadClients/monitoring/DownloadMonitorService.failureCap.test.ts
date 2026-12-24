@@ -98,6 +98,24 @@ describe('DownloadMonitorService.markFailed - consecutive failure count', () => 
 		expect(movie.consecutiveFailureCount).toBe(3);
 	});
 
+	it('still counts a failure outside the import, whatever the attempt counter says', async () => {
+		const movieId = randomUUID();
+		await testDb.db
+			.insert(movies)
+			.values({ id: movieId, tmdbId: 3, title: 'Test Movie 3', path: '/movies/test3' });
+
+		// importAttempts is not only written by imports (the recovery of a
+		// vanished download and a manual retry use it too), so on its own it
+		// does not make a stalled or dead download a repeated failure.
+		const queueId = await insertTorrentRow({ movieId, status: 'stalled', importAttempts: 4 });
+
+		const monitor = getDownloadMonitor();
+		await monitor.markFailed(queueId, 'Download stalled - no seeds or peers available');
+
+		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
+		expect(movie.consecutiveFailureCount).toBe(1);
+	});
+
 	it('increments every episode in a season-pack failure', async () => {
 		const seriesId = randomUUID();
 		await testDb.db

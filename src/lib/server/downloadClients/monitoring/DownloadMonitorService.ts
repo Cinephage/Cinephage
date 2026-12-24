@@ -3192,7 +3192,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				'Max import attempts exceeded, marking as failed'
 			);
 			await this.markFailed(id, maxAttemptsMessage(newAttempts, current.errorMessage), {
-				terminalImport: true
+				terminalImport: true,
+				importBudgetSpent: true
 			});
 			return 'max_attempts';
 		}
@@ -4214,7 +4215,11 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	async markFailed(
 		id: string,
 		errorMessage: string,
-		options?: { terminalImport?: boolean }
+		options?: {
+			terminalImport?: boolean;
+			/** Set by markImporting() once every import attempt has been used up. */
+			importBudgetSpent?: boolean;
+		}
 	): Promise<void> {
 		// The acquisition failed terminally: release its slot reservations.
 		acquisitionService.failByQueueId(id, errorMessage);
@@ -4222,10 +4227,21 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		// Some paths re-mark an item that is already failed (e.g. debrid history
 		// reconciliation); only the transition into failed notifies.
 		const [prior] = await db
-			.select({ status: downloadQueue.status })
+			.select({ status: downloadQueue.status, importAttempts: downloadQueue.importAttempts })
 			.from(downloadQueue)
 			.where(eq(downloadQueue.id, id))
 			.limit(1);
+
+		// The import attempts of one download are one failure. While the client
+		// keeps reporting a job as finished, the poll revives its failed row and
+		// the import runs again, up to MAX_IMPORT_ATTEMPTS times before
+		// markImporting() fails it for good. Only the first of those failures is
+		// news about the movie or episodes: counting every attempt put a single
+		// release past the failure cap (#658), and every attempt sent its own
+		// notification.
+		const isImportRetry =
+			options?.importBudgetSpent === true ||
+			(prior?.status === 'importing' && (prior.importAttempts ?? 0) > 1);
 
 		await db
 			.update(downloadQueue)
@@ -4239,11 +4255,16 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 		const updatedItem = await this.getQueueItem(id);
 		if (updatedItem) {
-			await this.incrementConsecutiveFailureCount(updatedItem);
+			if (!isImportRetry) {
+				await this.incrementConsecutiveFailureCount(updatedItem);
+			}
 			await this.createFailedHistoryRecord(updatedItem, errorMessage);
 			this.emit('queue:failed', updatedItem);
 			this.emitSSE('queue:failed', updatedItem);
-			if (prior && prior.status !== 'failed') {
+			// A retry that fails again says nothing new; the failure that ends the
+			// retries does.
+			const isNews = !isImportRetry || options?.terminalImport === true;
+			if (prior && prior.status !== 'failed' && isNews) {
 				void this.notifyDownloadFailed(updatedItem, errorMessage);
 			}
 		}
