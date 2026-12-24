@@ -237,7 +237,7 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		id: 'metadata-refresh',
 		name: 'Metadata Refresh',
 		description:
-			'Refresh metadata for all movies and series from TMDB. Updates titles, overviews, posters, air dates, and other metadata that may be missing or outdated.',
+			'Refresh metadata for all movies and series from TMDB. Updates titles, overviews, posters, air dates, and other metadata that may be missing or outdated, and adds new seasons and episodes of continuing series.',
 		category: 'scheduled',
 		runEndpoint: '/api/monitoring/search/metadata-refresh',
 		intervalKey: 'metadata_refresh_interval_hours',

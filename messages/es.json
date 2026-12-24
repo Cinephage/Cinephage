@@ -5124,7 +5124,7 @@
 	"task_desc_historyCleanup": "Purgar automáticamente entradas de historial antiguas según el período de retención configurado",
 	"task_desc_libraryReconcile": "Reconciliar las asignaciones de biblioteca <-> carpeta raíz y corregir desviaciones por cambios externos",
 	"task_desc_libraryScan": "Escanear carpetas raíz en busca de archivos de medios. Ejecuta esto después de añadir carpetas o si falta contenido.",
-	"task_desc_metadataRefresh": "Actualiza los metadatos de todas las películas y series desde TMDB. Actualiza títulos, sinopsis, pósteres, datos de colección y otros metadatos que puedan faltar o estar desactualizados.",
+	"task_desc_metadataRefresh": "Actualiza los metadatos de todas las películas y series desde TMDB. Actualiza títulos, sinopsis, pósteres, datos de colección y otros metadatos que puedan faltar o estar desactualizados, y añade las nuevas temporadas y episodios de las series en emisión.",
 	"task_desc_missing": "Buscar lanzamientos de películas y episodios monitoreados que carecen de archivos",
 	"task_desc_missingSubtitles": "Descargar subtítulos para archivos de medios que carecen de idiomas requeridos",
 	"task_desc_newEpisode": "Buscar episodios récemment emitidos de series monitoreadas",
