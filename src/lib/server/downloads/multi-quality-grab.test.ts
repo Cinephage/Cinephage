@@ -4,8 +4,10 @@ import {
 	downloadClients,
 	downloadHistory,
 	downloadQueue,
+	episodes,
 	movieFiles,
-	movies
+	movies,
+	series
 } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 
@@ -198,6 +200,37 @@ describe('GrabService multi-quality two-bucket grab (integration)', () => {
 			.from(downloadQueue)
 			.where(eq(downloadQueue.movieId, 'movie-1'));
 		expect(allQueued).toHaveLength(2);
+	});
+
+	it('only takes the resolution a show is limited to', async () => {
+		testDb.db.delete(series).run();
+		testDb.db
+			.insert(series)
+			.values({ id: 'show', tmdbId: 7, title: 'Show', path: 'Show', desiredResolution: '1080p' })
+			.run();
+		testDb.db
+			.insert(episodes)
+			.values({ id: 'ep', seriesId: 'show', tmdbId: 8, seasonNumber: 1, episodeNumber: 1 })
+			.run();
+		const grab = (resolution: string) =>
+			grabService.grab({
+				release: {
+					title: `Show.S01E01.${resolution}.WEB-DL.DDP5.1.H.264-GROUP`,
+					protocol: 'torrent',
+					size: 2_000_000_000
+				},
+				target: { type: 'episode', episodeId: 'ep', seriesId: 'show' },
+				options: {
+					force: false,
+					skipBlocklist: true,
+					isAutomatic: true,
+					allowSidegrade: false,
+					skipDelay: true
+				}
+			});
+
+		expect((await grab('2160p')).decision.rejectionType).toBe('desired_quality');
+		expect((await grab('1080p')).success).toBe(true);
 	});
 
 	it('serializes the same hash across different media targets', async () => {

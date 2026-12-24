@@ -198,6 +198,42 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: false
 	},
 	{
+		id: 'recycle-bin-cleanup',
+		name: 'Recycle Bin Cleanup',
+		description:
+			'Delete files that have been in the recycle bin for longer than the retention set in File Management. Does nothing while the retention is 0 days.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/recycle-bin-cleanup',
+		intervalKey: 'recycle_bin_cleanup_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
+		id: 'watchlist-sync',
+		name: 'Watchlist Sync',
+		description:
+			'Request the titles users add to their linked Trakt and Plex watchlists. Does nothing until someone links one in their profile.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/watchlist-sync',
+		intervalKey: 'watchlist_sync_interval_hours',
+		defaultIntervalHours: 1,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
+		id: 'library-cleanup',
+		name: 'Library Cleanup',
+		description:
+			'Announce and delete the titles your cleanup rules match. Does nothing until you create a rule and turn it on.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/library-cleanup',
+		intervalKey: 'library_cleanup_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'metadata-refresh',
 		name: 'Metadata Refresh',
 		description:

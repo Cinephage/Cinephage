@@ -108,7 +108,8 @@ function stubProviderResult(result: SyncResult) {
 	managerMocks.getEnabledServers.mockResolvedValue([SERVER]);
 	managerMocks.testServer.mockResolvedValue({ success: true });
 	providerMocks.createStatsProvider.mockReturnValue({
-		fetchAllItems: () => Promise.resolve(result)
+		fetchAllItems: () => Promise.resolve(result),
+		fetchWatchRecords: () => Promise.resolve([])
 	});
 }
 

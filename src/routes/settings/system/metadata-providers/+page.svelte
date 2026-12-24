@@ -7,6 +7,7 @@
 	import { page } from '$app/state';
 	import { ModalWrapper, ModalHeader, ModalFooter } from '#lib/components/ui/modal/index.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
+	import TraktSettings from './TraktSettings.svelte';
 	import {
 		updateMetadataProviderSettings,
 		updateOmdbSettings,
@@ -326,6 +327,8 @@
 			</div>
 		{/if}
 	</SettingsSection>
+
+	<TraktSettings clientId={data.trakt.clientId} hasClientSecret={data.trakt.hasClientSecret} />
 
 	<SettingsSection
 		title="Anime Metadata Enrichment"

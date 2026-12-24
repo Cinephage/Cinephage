@@ -49,6 +49,7 @@ import { getFilledResolutions } from '#lib/server/quality/buckets.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 import { isAutoSearchGloballyPaused } from '../global-search-pause.js';
+import { importedFiles } from '#lib/server/arr-import/imported-files.js';
 import {
 	getMovieSearchTitles,
 	getSeriesSearchTitles
@@ -579,6 +580,15 @@ export class MonitoringSearchService {
 		return { items: [], summary: { searched: 0, found: 0, grabbed: 0, skipped: 0, errors: 0 } };
 	}
 
+	/** Titles of a Radarr or Sonarr import look missing until their files are matched. */
+	private async waitsForImport(search: string): Promise<boolean> {
+		if (!(await importedFiles.areWaiting())) return false;
+		logger.info(
+			`[MonitoringSearch] Skipping ${search} search - imported titles still wait for their files`
+		);
+		return true;
+	}
+
 	async searchMissingMovies(
 		signal?: AbortSignal,
 		options: MissingSearchOptions = {}
@@ -591,6 +601,7 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
+		if (await this.waitsForImport('missing movies')) return this.emptySearchResults();
 
 		const results: ItemSearchResult[] = [];
 		const ignoreCooldown = options.ignoreCooldown ?? false;
@@ -1054,6 +1065,7 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
+		if (await this.waitsForImport('missing episodes')) return this.emptySearchResults();
 
 		const results: ItemSearchResult[] = [];
 		const ignoreCooldown = options.ignoreCooldown ?? false;
@@ -3013,6 +3025,7 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
+		if (await this.waitsForImport('new episode')) return this.emptySearchResults();
 
 		const results: ItemSearchResult[] = [];
 

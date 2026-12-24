@@ -137,6 +137,12 @@ describe('addMovieToLibrary', () => {
 		expect(libraryAddMock.triggerMovieSearch).toHaveBeenCalledTimes(1);
 	});
 
+	it('keeps the folder the movie already has', async () => {
+		await addMovieToLibrary({ ...baseInput }, { folder: 'T/Test.Movie.2023' });
+
+		expect(testDb.db.select().from(movies).get()!.path).toBe('T/Test.Movie.2023');
+	});
+
 	it('skips the search when searchOnAdd is false', async () => {
 		await addMovieToLibrary({ ...baseInput, searchOnAdd: false });
 		expect(libraryAddMock.triggerMovieSearch).not.toHaveBeenCalled();

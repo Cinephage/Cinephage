@@ -766,3 +766,33 @@ describe('PlexStatsProvider music', () => {
 		expect(item.audioCodec).toBe('flac');
 	});
 });
+
+describe('who watched what', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('reads the whole play history of the server, page by page', async () => {
+		const history = [
+			{ ratingKey: '100', viewedAt: 1704067200, accountID: 1 },
+			{ viewedAt: 1704067200, accountID: 2 },
+			{ ratingKey: '200', accountID: 2 }
+		];
+		vi.stubGlobal('fetch', async (input: string) => {
+			const start = Number(new URL(input).searchParams.get('X-Plex-Container-Start'));
+			return mockFetchResponse({
+				MediaContainer: { totalSize: history.length, Metadata: history.slice(start, start + 2) }
+			});
+		});
+
+		expect(await new PlexStatsProvider(mockConfig).fetchWatchRecords()).toEqual([
+			{
+				serverItemId: '100',
+				watched: true,
+				lastPlayedDate: '2024-01-01T00:00:00.000Z',
+				favorite: false
+			},
+			{ serverItemId: '200', watched: true, lastPlayedDate: null, favorite: false }
+		]);
+	});
+});

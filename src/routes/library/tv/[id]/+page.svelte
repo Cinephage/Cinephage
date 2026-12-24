@@ -773,6 +773,7 @@
 
 			series.monitored = editData.monitored;
 			series.scoringProfileId = editData.scoringProfileId;
+			series.desiredResolution = editData.desiredResolution;
 			series.seasonFolder = editData.seasonFolder;
 			series.seriesType = editData.seriesType;
 			series.wantsSubtitles = editData.wantsSubtitles;
@@ -1865,6 +1866,7 @@
 		onDelete={handleDelete}
 		onRefresh={handleRefresh}
 		onChangeMatch={handleChangeMatch}
+		cleanupKept={data.cleanupKept}
 		readOnly={!isAdminUser}
 	/>
 

@@ -125,6 +125,7 @@ export const SECRET_FIELD_SPECS: SecretFieldSpec[] = [
 			'tvdb_api_key',
 			'tvdb_api_pin',
 			'omdb_api_key',
+			'trakt_client_secret',
 			'jackett_connection',
 			'prowlarr_connection',
 			'mail_server'
@@ -155,6 +156,12 @@ export const SECRET_FIELD_SPECS: SecretFieldSpec[] = [
 		table: 'notification_connections',
 		idColumn: 'id',
 		scalarFields: ['config']
+	},
+	{
+		purpose: 'watchlist-token',
+		table: 'watchlist_accounts',
+		idColumn: 'id',
+		scalarFields: ['access_token', 'refresh_token']
 	}
 ];
 

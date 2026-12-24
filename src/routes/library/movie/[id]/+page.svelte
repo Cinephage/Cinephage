@@ -918,6 +918,7 @@
 		{scoreLoading}
 		subtitleProgress={subtitleRequirementProgress}
 		preferOriginalTitleDefault={data.preferOriginalTitleDefault}
+		cleanupKept={data.cleanupKept}
 		readOnly={!isAdminUser}
 	/>
 

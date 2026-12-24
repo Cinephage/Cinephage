@@ -52,4 +52,30 @@ describe('extractAudioLanguages', () => {
 			extractAudioLanguages('The Shadow\u2019s Edge 2025 iTA-CHi Bluray 2160p').languages
 		).toEqual(['it', 'zh']);
 	});
+
+	it.each([
+		['Film.2024.TRUEFRENCH.1080p.BluRay.x264-GROUP', ['fr']],
+		['Film.2024.FRENCH.1080p.WEB.x264-GROUP', ['fr']],
+		['Film.2024.VF.1080p.WEB.x264-GROUP', ['fr']],
+		['Film.2024.VFQ.1080p.WEB.x264-GROUP', ['fr']],
+		['Film.2024.VFI.1080p.WEB.x264-GROUP', ['fr']],
+		['Film.2024.VOF.1080p.WEB.x264-GROUP', ['fr']],
+		['Film.2024.MULTi.VFF.1080p.WEB.x264-GROUP', ['multi', 'fr']],
+		['Film.2024.MULTi.VF2.1080p.WEB.x264-GROUP', ['multi', 'fr']]
+	])('reads the French dub of %s', (title, expected) => {
+		expect(extractAudioLanguages(title).languages).toEqual(expected);
+	});
+
+	it.each([
+		'Film.2024.VOSTFR.1080p.WEB.x264-GROUP',
+		'Film 2024 VOST FR 1080p WEB x264-GROUP',
+		'Film.2024.VOSTA.1080p.WEB.x264-GROUP',
+		'Film.2024.SUBFRENCH.1080p.WEB.x264-GROUP'
+	])('reads %s as the original audio, not as a French dub', (title) => {
+		expect(extractAudioLanguages(title).languages).toEqual(['orig']);
+	});
+
+	it('does not find a French dub inside other words', () => {
+		expect(extractAudioLanguages('VFW.2019.1080p.BluRay.x264-GROUP').languages).toEqual([]);
+	});
 });

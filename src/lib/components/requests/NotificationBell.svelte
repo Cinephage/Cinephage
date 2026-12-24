@@ -8,7 +8,9 @@
 		XCircle,
 		TimerOff,
 		PackageCheck,
-		Inbox
+		Inbox,
+		Flag,
+		Trash2
 	} from '@lucide/svelte';
 	import type { RequestNotification } from '#lib/api/requests.js';
 	import { notifications } from '#lib/stores/notifications.svelte.js';
@@ -35,6 +37,14 @@
 				return { icon: XCircle, cls: 'bg-error/15 text-error' };
 			case 'request_fulfilled':
 				return { icon: PackageCheck, cls: 'bg-success/15 text-success' };
+			case 'report_opened':
+				return { icon: Flag, cls: 'bg-warning/15 text-warning' };
+			case 'report_resolved':
+				return { icon: CheckCircle2, cls: 'bg-success/15 text-success' };
+			case 'report_dismissed':
+				return { icon: XCircle, cls: 'bg-base-content/5 text-base-content/50' };
+			case 'cleanup_scheduled':
+				return { icon: Trash2, cls: 'bg-warning/15 text-warning' };
 			default:
 				return { icon: Bell, cls: 'bg-base-content/5 text-base-content/50' };
 		}
@@ -56,6 +66,14 @@
 				return m.requests_notifFailed();
 			case 'request_fulfilled':
 				return m.requests_notifFulfilled();
+			case 'report_opened':
+				return m.problems_notifOpened();
+			case 'report_resolved':
+				return m.problems_notifResolved();
+			case 'report_dismissed':
+				return m.problems_notifDismissed();
+			case 'cleanup_scheduled':
+				return m.cleanup_notifScheduled();
 			default:
 				return notification.event;
 		}

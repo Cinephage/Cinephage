@@ -23,8 +23,10 @@ import { blockedMediaService } from '#lib/server/blocked-media/service.js';
 import { addAlbumFromReleaseGroup } from '#lib/server/music/add-album.js';
 import { musicBrainz } from '#lib/server/music/musicbrainz.js';
 import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
+import { effectiveBuckets } from '#lib/server/quality/buckets.js';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
+import { DESIRED_QUALITIES, type DesiredQuality } from '#lib/types/library.js';
 import { getRequestSettingsService, type RequestSettings } from './RequestSettingsService.js';
 import { getUserRequestSettingsService } from './UserRequestSettingsService.js';
 import { getRequestNotificationService } from './RequestNotificationService.js';
@@ -58,6 +60,8 @@ export type CreateRequestInput =
 			episodes?: RequestEpisodeEntry[];
 			/** Quality profile to add with; omitted = library/default profile. */
 			scoringProfileId?: string;
+			/** The only resolution to download; omitted = whatever the profile allows. */
+			desiredResolution?: DesiredQuality;
 			/** Write a temporary .strm on approval so the title plays while it downloads. */
 			streamNow?: boolean;
 	  }
@@ -285,6 +289,12 @@ export class RequestService {
 			input.scoringProfileId,
 			settings
 		);
+		const desiredResolution = await this.validateRequestedResolution(
+			requester,
+			input.desiredResolution,
+			scoringProfileId,
+			settings
+		);
 
 		// --- TMDB snapshot ---
 		const snapshot = await this.fetchSnapshot(input.mediaType, input.tmdbId);
@@ -417,6 +427,7 @@ export class RequestService {
 				requestedBy: requester.id,
 				actingUserId: requester.actingUserId ?? null,
 				scoringProfileId,
+				desiredResolution,
 				streamNow: input.streamNow === true,
 				expiresAt
 			})
@@ -958,6 +969,7 @@ export class RequestService {
 			tmdbId: number;
 			title: string;
 			scoringProfileId: string | null;
+			desiredResolution: DesiredQuality | null;
 			streamNow: boolean;
 		},
 		targetFolderId: string
@@ -997,6 +1009,7 @@ export class RequestService {
 			tmdbId: request.tmdbId,
 			rootFolderId: targetFolderId,
 			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
+			desiredQualities: request.desiredResolution ? [request.desiredResolution] : null,
 			monitored: true,
 			minimumAvailability: 'released',
 			availabilityDelay: 0,
@@ -1014,6 +1027,7 @@ export class RequestService {
 			seasons: number[] | null;
 			episodes: RequestEpisodeEntry[] | null;
 			scoringProfileId: string | null;
+			desiredResolution: DesiredQuality | null;
 			streamNow: boolean;
 		},
 		targetFolderId: string
@@ -1080,6 +1094,7 @@ export class RequestService {
 			tmdbId: request.tmdbId,
 			rootFolderId: targetFolderId,
 			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
+			desiredResolution: request.desiredResolution,
 			monitored: true,
 			seasonFolder: true,
 			seriesType: snapshot.isAnime ? 'anime' : 'standard',
@@ -1839,6 +1854,52 @@ export class RequestService {
 			);
 		}
 		throw new RequestError('invalid_profile', 'Unknown quality profile', 400);
+	}
+
+	/** Resolutions the requester may pick, highest first: all of them for an admin. */
+	getSelectableResolutions(
+		requester: Pick<RequesterContext, 'role'>,
+		settings: RequestSettings
+	): DesiredQuality[] {
+		if (requester.role === 'admin') return [...DESIRED_QUALITIES];
+		return DESIRED_QUALITIES.filter((resolution) =>
+			settings.selectableResolutions.includes(resolution)
+		);
+	}
+
+	/**
+	 * Create-time gate for a requested resolution. The picked profile must allow
+	 * it: outside of its range, the limit would silently do nothing.
+	 */
+	private async validateRequestedResolution(
+		requester: RequesterContext,
+		resolution: DesiredQuality | undefined,
+		profileId: string | null,
+		settings: RequestSettings
+	): Promise<DesiredQuality | null> {
+		if (!resolution) return null;
+		if (!this.getSelectableResolutions(requester, settings).includes(resolution)) {
+			throw new RequestError(
+				'resolution_not_allowed',
+				'This resolution is not available for requests',
+				403
+			);
+		}
+		if (profileId) {
+			const [profile] = await db
+				.select({ min: scoringProfiles.minResolution, max: scoringProfiles.maxResolution })
+				.from(scoringProfiles)
+				.where(eq(scoringProfiles.id, profileId))
+				.limit(1);
+			if (effectiveBuckets([resolution], profile?.min, profile?.max).length === 0) {
+				throw new RequestError(
+					'invalid_resolution',
+					'The quality profile does not allow this resolution',
+					400
+				);
+			}
+		}
+		return resolution;
 	}
 
 	/**

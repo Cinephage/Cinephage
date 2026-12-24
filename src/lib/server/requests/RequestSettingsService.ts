@@ -2,6 +2,7 @@ import { db } from '#lib/server/db/index.js';
 import { settings } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { DESIRED_QUALITIES } from '#lib/types/library.js';
 
 export const REQUEST_SETTINGS_KEY = 'request_settings';
 
@@ -46,7 +47,12 @@ export const requestSettingsSchema = z.object({
 	 * series request. Empty keeps the old behavior: no choice, approval uses
 	 * the library's profile, then the default one. Admins may pick any profile.
 	 */
-	selectableScoringProfileIds: z.array(z.string().trim().min(1)).max(200).default([])
+	selectableScoringProfileIds: z.array(z.string().trim().min(1)).max(200).default([]),
+	/**
+	 * Resolutions non-admin requesters may limit a movie or series request to.
+	 * Empty: no choice, the quality profile decides. Admins may pick any.
+	 */
+	selectableResolutions: z.array(z.enum(DESIRED_QUALITIES)).default([])
 });
 
 export type RequestSettings = z.infer<typeof requestSettingsSchema>;

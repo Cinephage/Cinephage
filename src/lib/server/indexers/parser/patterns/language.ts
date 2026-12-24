@@ -54,8 +54,14 @@ const LANGUAGE_PATTERNS: Array<{ pattern: RegExp; code: string }> = [
 	{ pattern: /\bfrench\b/i, code: 'fr' },
 	{ pattern: /\bfrancais\b/i, code: 'fr' },
 	{ pattern: /\bfre\b/i, code: 'fr' },
-	{ pattern: /\bvff\b/i, code: 'fr' }, // Version Francaise
-	{ pattern: /\bvostfr\b/i, code: 'fr' }, // French subtitles
+	{ pattern: /\btruefrench\b/i, code: 'fr' },
+	// French dubs by origin: VFF (France), VFQ (Quebec), VFB (Belgium), VFI
+	// (international), VF2 (both dubs), plain VF; VOF and VOQ are French
+	// originals, VFSTFR a French dub with French subtitles.
+	{ pattern: /\b(?:vf[fqbi2]?|vo[fq]|vfstfr)\b/i, code: 'fr' },
+	// VOST ("version originale sous-titree") is the original audio with
+	// subtitles: VOSTFR and SUBFRENCH name a French subtitle, never a dub.
+	{ pattern: /\b(?:vost(?:[\s._-]?(?:fr|a))?|subfrench)\b/i, code: 'orig' },
 
 	// Spanish variants
 	{ pattern: /\bspanish\b/i, code: 'es' },

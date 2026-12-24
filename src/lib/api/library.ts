@@ -491,6 +491,7 @@ export interface SeriesDetail {
 	rootFolderId: string | null;
 	rootFolderPath: string | null;
 	scoringProfileId: string | null;
+	desiredResolution: DesiredQuality | null;
 	languageProfileId: string | null;
 	monitored: boolean | null;
 	seasonFolder: boolean | null;

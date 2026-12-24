@@ -7,6 +7,7 @@
 	import {
 		ArrowLeft,
 		ShieldCheck,
+		ShieldOff,
 		User,
 		Ban,
 		KeyRound,
@@ -227,6 +228,26 @@
 	}
 
 	// =====================
+	// Two-factor sign-in
+	// =====================
+	let twoFactorModalOpen = $state(false);
+	let removingTwoFactor = $state(false);
+
+	async function handleRemoveTwoFactor() {
+		removingTwoFactor = true;
+		try {
+			await apiDelete(`/api/settings/users/${data.profile.id}/two-factor`);
+			twoFactorModalOpen = false;
+			toasts.success(m.twoFactor_disabled());
+			await refreshAll();
+		} catch (error) {
+			toasts.error(error instanceof Error ? error.message : m.users_actionFailed());
+		} finally {
+			removingTwoFactor = false;
+		}
+	}
+
+	// =====================
 	// Sessions
 	// =====================
 	let revokingSessionId = $state<string | null>(null);
@@ -436,6 +457,9 @@
 								{m.users_activeStatus()}
 							</span>
 						{/if}
+						{#if data.profile.twoFactorEnabled}
+							<span class="badge badge-ghost badge-sm">{m.twoFactor_title()}</span>
+						{/if}
 						{#if isSelf}
 							<span class="badge badge-ghost badge-xs">{m.users_youBadge()}</span>
 						{/if}
@@ -518,6 +542,12 @@
 					<KeyRound class="h-4 w-4" />
 					{m.users_setPasswordAction()}
 				</button>
+				{#if data.profile.twoFactorEnabled && !isSelf}
+					<button class="btn btn-outline btn-sm" onclick={() => (twoFactorModalOpen = true)}>
+						<ShieldOff class="h-4 w-4" />
+						{m.twoFactor_disable()}
+					</button>
+				{/if}
 			</div>
 			{#if !data.hasPassword}
 				<p class="text-xs text-base-content/60">{m.users_plexOnlyNote()}</p>
@@ -915,4 +945,15 @@
 	message={m.users_deleteMessage({ username: data.profile.username ?? '' })}
 	confirmLabel={m.action_delete()}
 	confirmVariant="error"
+/>
+
+<ConfirmationModal
+	open={twoFactorModalOpen}
+	title={m.twoFactor_disable()}
+	message={m.twoFactor_adminDisableHelp()}
+	confirmLabel={m.twoFactor_disable()}
+	confirmVariant="error"
+	loading={removingTwoFactor}
+	onConfirm={handleRemoveTwoFactor}
+	onCancel={() => (twoFactorModalOpen = false)}
 />

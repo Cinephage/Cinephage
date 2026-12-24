@@ -15,6 +15,7 @@ import {
 	clearTestDb,
 	type TestDatabase
 } from '../../../../test/db-helper';
+import { createTestUser } from '../../../../test/fixtures/auth.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -39,7 +40,7 @@ vi.mock('#lib/logging/index.js', () => {
 
 const { NotificationDeliveryService } = await import('./delivery.js');
 const { NotificationConnectionStore } = await import('./connections.js');
-const { notificationDeliveries } = await import('#lib/server/db/schema.js');
+const { notificationDeliveries, user } = await import('#lib/server/db/schema.js');
 
 const store = new NotificationConnectionStore();
 const received: Array<{ path: string; body: Record<string, unknown> }> = [];
@@ -53,7 +54,8 @@ beforeAll(async () => {
 		let body = '';
 		request.on('data', (chunk) => (body += chunk));
 		request.on('end', () => {
-			received.push({ path: request.url ?? '', body: body ? JSON.parse(body) : {} });
+			const json = request.headers['content-type'] === 'application/json';
+			received.push({ path: request.url ?? '', body: json && body ? JSON.parse(body) : {} });
 			response.statusCode = 200;
 			response.end('ok');
 		});
@@ -202,6 +204,77 @@ describe('NotificationDeliveryService.publish', () => {
 		const healed = await store.get(connection.id);
 		expect(healed?.consecutiveFailures).toBe(0);
 		expect(healed?.disabledUntil).toBeNull();
+	});
+});
+
+describe('personal connections', () => {
+	const ntfy = (topic: string) => ({
+		name: topic,
+		provider: 'ntfy',
+		events: ['*'],
+		config: { serverUrl: baseUrl, topic }
+	});
+
+	beforeEach(() => {
+		testDb.db.delete(user).run();
+		testDb.db
+			.insert(user)
+			.values([
+				createTestUser({ id: 'asker', username: 'asker', email: 'a@test.local', role: 'user' }),
+				createTestUser({ id: 'other', username: 'other', email: 'o@test.local', role: 'user' })
+			])
+			.run();
+	});
+
+	it('get what concerns their owner, and never reach a private address', async () => {
+		const instance = await store.create({ ...ntfy('instance') });
+		const asker = await new NotificationConnectionStore('asker').create(ntfy('asker'));
+		const other = await new NotificationConnectionStore('other').create(ntfy('other'));
+
+		await new NotificationDeliveryService().publish(
+			'request_approved',
+			{ event: 'request_approved', media: { type: 'movie', title: 'Arrival' } },
+			['asker']
+		);
+
+		expect(received.map(({ path }) => path)).toEqual(['/instance']);
+		expect(await deliveriesFor(instance.id)).toMatchObject([{ ok: true }]);
+		expect(await deliveriesFor(asker.id)).toMatchObject([
+			{ ok: false, error: expect.stringMatching(/private|internal/i) }
+		]);
+		expect(await deliveriesFor(other.id)).toEqual([]);
+	});
+
+	it('are out of reach of the admin, of other users, and of admin-only providers', async () => {
+		const own = new NotificationConnectionStore('asker');
+		const { id } = await own.create(ntfy('asker'));
+
+		for (const elsewhere of [store, new NotificationConnectionStore('other')]) {
+			expect(await elsewhere.list()).toEqual([]);
+			expect(await elsewhere.get(id)).toBeNull();
+			expect(await elsewhere.update(id, { name: 'taken' })).toBeNull();
+			expect(await elsewhere.delete(id)).toBe(false);
+		}
+		expect(await new NotificationDeliveryService().test(id, 'other')).toMatchObject({
+			error: 'Connection not found'
+		});
+		await expect(
+			own.create({ name: 'x', provider: 'webhook', events: [], config: { url: baseUrl } })
+		).rejects.toThrow(/admin/);
+		await expect(own.update(id, { provider: 'smtp' })).rejects.toThrow(/admin/);
+		expect((await own.update(id, { events: ['grab', 'request_declined'] }))?.events).toEqual([
+			'request_declined'
+		]);
+	});
+
+	it('may use a server on the local network once the instance does', async () => {
+		await store.create({
+			...ntfy('instance'),
+			config: { serverUrl: 'http://192.168.1.5:8090/ntfy/', topic: 'x' }
+		});
+		expect(await new NotificationConnectionStore('asker').personalNetworkPolicy()).toEqual({
+			allowedOrigins: ['http://192.168.1.5:8090']
+		});
 	});
 });
 

@@ -614,6 +614,64 @@ describe('hooks chain - viewer API gate', () => {
 		expect((await harness.callHandle(sessionDelete.event)).status).toBe(403);
 	});
 
+	it('lets a viewer manage their own notification connections, not the instance ones', async () => {
+		for (const [path, status] of [
+			['/api/user/notifications/connections', 200],
+			['/api/user/notifications/connections/nc_1/test', 200],
+			['/api/user/notifications/test', 200],
+			['/api/notifications/connections', 403],
+			['/api/notifications/connections/nc_1/test', 403]
+		] as const) {
+			const { event } = harness.makeEvent('POST', path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, path).toBe(status);
+		}
+	});
+
+	it('lets a viewer link and manage their own watchlists', async () => {
+		for (const [method, path] of [
+			['POST', '/api/user/watchlists/link'],
+			['PUT', '/api/user/watchlists/link'],
+			['PATCH', '/api/user/watchlists/w1'],
+			['DELETE', '/api/user/watchlists/w1'],
+			['POST', '/api/user/watchlists/w1/sync']
+		] as const) {
+			const { event } = harness.makeEvent(method, path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, `${method} ${path}`).toBe(200);
+		}
+	});
+
+	it('lets a viewer report a problem and withdraw it, but not close it', async () => {
+		for (const [method, path, status] of [
+			['POST', '/api/problem-reports', 200],
+			['DELETE', '/api/problem-reports/r1', 200],
+			['PATCH', '/api/problem-reports/r1', 403]
+		] as const) {
+			const { event } = harness.makeEvent(method, path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, method).toBe(status);
+		}
+	});
+
 	it('lets a viewer read the global language settings but not change them', async () => {
 		const read = harness.makeEvent('GET', '/api/subtitles/language-settings', {
 			headers: { cookie: harness.cookieHeader(viewerCookies) }

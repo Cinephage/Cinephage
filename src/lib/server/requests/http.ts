@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isAppError } from '#lib/errors/index.js';
+import { DESIRED_QUALITIES } from '#lib/types/library.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { RequestRecord } from '#lib/server/db/schema.js';
 import { RequestError, type RequesterContext } from './types.js';
@@ -34,6 +35,8 @@ const videoRequestSchema = z.object({
 		.optional(),
 	/** Quality profile to add the media with; omitted = library/default profile. */
 	scoringProfileId: z.string().trim().min(1).max(100).optional(),
+	/** The only resolution to download; omitted = whatever the profile allows. */
+	desiredResolution: z.enum(DESIRED_QUALITIES).optional(),
 	/** Write a temporary .strm on approval so the title plays while it downloads. */
 	streamNow: z.boolean().optional()
 });
@@ -71,6 +74,7 @@ export const createRequestSchema = z.discriminatedUnion('mediaType', [
 		seasons: r.seasons,
 		episodes: r.episodes,
 		scoringProfileId: r.scoringProfileId,
+		desiredResolution: r.desiredResolution,
 		streamNow: r.streamNow,
 		scoringProfileName: r.scoringProfileId ? (profilesById?.get(r.scoringProfileId) ?? null) : null,
 		requestedBy: r.requestedBy,

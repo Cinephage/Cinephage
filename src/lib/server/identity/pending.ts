@@ -16,7 +16,11 @@ import { randomBytes } from 'node:crypto';
 
 const MAX_PENDING = 500;
 
-export type PendingOwner = { kind: 'sign-in' } | { kind: 'link'; userId: string };
+export type PendingOwner =
+	| { kind: 'sign-in' }
+	| { kind: 'link'; userId: string }
+	/** Linking a watchlist, whose token is kept: never the same as signing in. */
+	| { kind: 'watchlist'; userId: string };
 
 export type PendingPoll<T> =
 	{ status: 'pending' } | { status: 'expired' } | { status: 'ready'; value: T };

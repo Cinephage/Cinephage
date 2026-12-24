@@ -285,8 +285,22 @@ import {
  *   satisfy subtitle requirements (off by default).
  * Version 219: pending_releases.minimum_ratio, .minimum_seed_time - the tracker's own
  *   seeding rule, kept while a delay profile holds the release back.
+ * Version 220: scoring_profiles.music_upgrade_until - the rung up to which a music profile
+ *   replaces files an album already has (NULL = never, the behaviour before it).
+ * Version 221: notification_connections.user_id - a connection one user set up for
+ *   their own notifications. NULL = instance-wide, as every one was before.
+ * Version 222: media_reports - problems users report on a movie, series or album,
+ *   and the admin's answer.
+ * Version 223: watchlist_accounts / watchlist_items - the Trakt and Plex watchlists users
+ * follow, and which of their titles were already turned into requests.
+ * Version 224: cleanup_rules / cleanup_items / cleanup_keeps - rules that delete what was
+ * watched or never played, what they are about to delete, and what they must leave alone.
+ * Version 225: desired_resolution on requests and series - the resolution a requester picked, and the one a show is limited to
+ * Version 226: twoFactor table and user.twoFactorEnabled for two-factor sign-in
+ * Version 227: livetv_recordings / livetv_recording_rules - Live TV programmes that are recorded,
+ * and those of which every airing is.
  */
-export const CURRENT_SCHEMA_VERSION = 219;
+export const CURRENT_SCHEMA_VERSION = 227;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -400,6 +414,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"music_allow_fallback" integer DEFAULT true,
 		"music_min_size_mb" real,
 		"music_max_size_mb" real,
+		"music_upgrade_until" integer,
 		"created_at" text,
 		"updated_at" text
 	)`,
@@ -799,6 +814,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"library_id" text REFERENCES "libraries"("id") ON DELETE SET NULL,
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
 		"scoring_profile_id" text REFERENCES "scoring_profiles"("id") ON DELETE SET NULL,
+		"desired_resolution" text,
 		"language_profile_id" text,
 		"subtitle_requirements_override" text,
 		"monitored" integer DEFAULT true,
@@ -1834,6 +1850,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"failure_reason" text,
 		"ignore_quota" integer NOT NULL DEFAULT 0,
 		"scoring_profile_id" text,
+		"desired_resolution" text,
 		"stream_now" integer NOT NULL DEFAULT 0,
 		"expires_at" text,
 		"decided_at" text,
@@ -1864,8 +1881,103 @@ const TABLE_DEFINITIONS: string[] = [
 		"read_at" text,
 		"created_at" text NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS "livetv_recording_rules" (
+		"id" text PRIMARY KEY NOT NULL,
+		"lineup_item_id" text NOT NULL REFERENCES "channel_lineup_items"("id") ON DELETE CASCADE,
+		"title" text NOT NULL,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "livetv_recordings" (
+		"id" text PRIMARY KEY NOT NULL,
+		"lineup_item_id" text REFERENCES "channel_lineup_items"("id") ON DELETE SET NULL,
+		"rule_id" text REFERENCES "livetv_recording_rules"("id") ON DELETE SET NULL,
+		"program_id" text,
+		"channel_name" text NOT NULL,
+		"title" text NOT NULL,
+		"episode" text,
+		"episode_title" text,
+		"description" text,
+		"start_time" text NOT NULL,
+		"end_time" text NOT NULL,
+		"status" text NOT NULL DEFAULT 'scheduled',
+		"file_path" text,
+		"size" integer NOT NULL DEFAULT 0,
+		"cuts" integer NOT NULL DEFAULT 0,
+		"error" text,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "cleanup_rules" (
+		"id" text PRIMARY KEY NOT NULL,
+		"name" text NOT NULL,
+		"enabled" integer NOT NULL DEFAULT 0,
+		"scope" text NOT NULL,
+		"condition" text NOT NULL,
+		"days" integer NOT NULL,
+		"grace_days" integer NOT NULL DEFAULT 7,
+		"action" text NOT NULL DEFAULT 'files',
+		"library_id" text REFERENCES "libraries"("id") ON DELETE CASCADE,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "cleanup_items" (
+		"id" text PRIMARY KEY NOT NULL,
+		"rule_id" text REFERENCES "cleanup_rules"("id") ON DELETE SET NULL,
+		"kind" text NOT NULL,
+		"target_id" text NOT NULL,
+		"media_id" text NOT NULL,
+		"title" text NOT NULL,
+		"size" integer NOT NULL DEFAULT 0,
+		"due_at" text NOT NULL,
+		"deleted_at" text,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "cleanup_keeps" (
+		"kind" text NOT NULL,
+		"media_id" text NOT NULL,
+		"created_at" text NOT NULL,
+		PRIMARY KEY ("kind", "media_id")
+	)`,
+	`CREATE TABLE IF NOT EXISTS "watchlist_accounts" (
+		"id" text PRIMARY KEY NOT NULL,
+		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"provider" text NOT NULL,
+		"username" text,
+		"access_token" text NOT NULL,
+		"refresh_token" text,
+		"token_expires_at" text,
+		"enabled" integer NOT NULL DEFAULT 1,
+		"request_movies" integer NOT NULL DEFAULT 1,
+		"request_series" integer NOT NULL DEFAULT 1,
+		"last_synced_at" text,
+		"last_issue" text,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "watchlist_items" (
+		"account_id" text NOT NULL REFERENCES "watchlist_accounts"("id") ON DELETE CASCADE,
+		"external_key" text NOT NULL,
+		"title" text NOT NULL,
+		"outcome" text NOT NULL,
+		"handled_at" text NOT NULL,
+		PRIMARY KEY ("account_id", "external_key")
+	)`,
+	`CREATE TABLE IF NOT EXISTS "media_reports" (
+		"id" text PRIMARY KEY NOT NULL,
+		"movie_id" text REFERENCES "movies"("id") ON DELETE CASCADE,
+		"series_id" text REFERENCES "series"("id") ON DELETE CASCADE,
+		"album_id" text REFERENCES "albums"("id") ON DELETE CASCADE,
+		"season_number" integer,
+		"episode_number" integer,
+		"kind" text NOT NULL,
+		"message" text,
+		"status" text NOT NULL DEFAULT 'open',
+		"answer" text,
+		"reported_by" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"closed_by" text REFERENCES "user"("id") ON DELETE SET NULL,
+		"created_at" text NOT NULL,
+		"closed_at" text
+	)`,
 	`CREATE TABLE IF NOT EXISTS "notification_connections" (
 		"id" text PRIMARY KEY NOT NULL,
+		"user_id" text REFERENCES "user"("id") ON DELETE CASCADE,
 		"name" text NOT NULL,
 		"provider" text NOT NULL,
 		"enabled" integer NOT NULL DEFAULT 1,
@@ -2282,6 +2394,12 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_requests_requester_created" ON "requests" ("requested_by", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_requests_pending" ON "requests" ("status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_livetv_recordings_airing" ON "livetv_recordings" ("lineup_item_id", "start_time")`,
+	`CREATE INDEX IF NOT EXISTS "idx_livetv_recordings_status" ON "livetv_recordings" ("status", "start_time")`,
+	`CREATE INDEX IF NOT EXISTS "idx_cleanup_items_target" ON "cleanup_items" ("kind", "target_id")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_watchlist_accounts_user" ON "watchlist_accounts" ("user_id", "provider")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_reports_status" ON "media_reports" ("status", "created_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_reports_reporter" ON "media_reports" ("reported_by", "status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_segments_file" ON "media_segments" ("kind", "file_id")`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_media_segments_unique" ON "media_segments" ("kind", "file_id", "type", "start_sec")`

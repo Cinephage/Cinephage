@@ -2,7 +2,8 @@ import type {
 	MediaServerStatsProvider,
 	MediaServerStatsProviderConfig,
 	SyncedMediaItem,
-	SyncResult
+	SyncResult,
+	WatchRecord
 } from '../types.js';
 import {
 	dedupeStreamsByLanguage,
@@ -100,6 +101,37 @@ export abstract class EmbyCompatibleProvider implements MediaServerStatsProvider
 			serverItemIds,
 			totalOnServer: totalRecordCount
 		};
+	}
+
+	async fetchWatchRecords(): Promise<WatchRecord[]> {
+		const users: { Id: string }[] = await this.request('/Users');
+		const records: WatchRecord[] = [];
+		for (const { Id } of users) {
+			// The server combines filters with "and", so each needs its own request.
+			for (const filter of ['IsPlayed', 'IsResumable', 'IsFavorite']) {
+				let offset = 0;
+				let total: number;
+				do {
+					const page = await this.request(
+						`/Users/${Id}/Items?Recursive=true&IncludeItemTypes=Movie,Episode,Series,Season` +
+							`&Filters=${filter}&EnableUserData=true&Limit=${PAGE_SIZE}&StartIndex=${offset}`
+					);
+					total = page.TotalRecordCount ?? 0;
+					for (const item of page.Items ?? []) {
+						const favorite = item.UserData?.IsFavorite === true;
+						records.push({
+							// A favorite season speaks for its series: seasons are not synced.
+							serverItemId: String(item.Type === 'Season' ? item.SeriesId : item.Id),
+							watched: item.Type !== 'Season' && item.UserData?.Played === true,
+							lastPlayedDate: item.UserData?.LastPlayedDate ?? null,
+							favorite
+						});
+					}
+					offset += PAGE_SIZE;
+				} while (offset < total);
+			}
+		}
+		return records;
 	}
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -6,7 +6,8 @@
 		Shield,
 		Filter,
 		FolderSync,
-		Languages
+		Languages,
+		Trash2
 	} from '@lucide/svelte';
 	import { SettingsTabNav } from '#lib/components/settings/index.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -28,6 +29,11 @@
 			href: '/settings/library/file-management',
 			label: m.settings_library_tabFileManagement(),
 			icon: FolderSync
+		},
+		{
+			href: '/settings/library/cleanup',
+			label: m.settings_library_tabCleanup(),
+			icon: Trash2
 		},
 		{
 			href: '/settings/library/naming',

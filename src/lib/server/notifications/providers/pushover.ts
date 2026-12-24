@@ -65,6 +65,7 @@ async function post(config: AgentConfig, message: RenderedNotification): Promise
 export const pushoverAgent: NotificationAgent = {
 	id: 'pushover',
 	label: 'Pushover',
+	personal: true,
 	fields: [
 		{
 			key: 'token',

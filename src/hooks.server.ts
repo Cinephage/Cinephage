@@ -317,6 +317,16 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/user/preferences' || path.startsWith('/api/user/preferences/')) {
 					return method === 'GET' || method === 'PUT';
 				}
+				// Self-scoped Trakt and Plex watchlists (own rows only, server-side).
+				if (path === '/api/user/watchlists') {
+					return method === 'GET';
+				}
+				if (path === '/api/user/watchlists/link') {
+					return method === 'POST' || method === 'PUT';
+				}
+				if (path.startsWith('/api/user/watchlists/')) {
+					return method === 'PATCH' || method === 'DELETE' || method === 'POST';
+				}
 				// Own linked media-server avatar (image proxy, self only).
 				if (path.startsWith('/api/user/media-server/avatar/')) {
 					return method === 'GET';
@@ -340,12 +350,30 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path.startsWith('/api/requests/')) {
 					return method === 'GET' || method === 'DELETE';
 				}
+				// Problem reports: file one, read and withdraw one's own (self-scoped
+				// server-side). Closing is a PATCH and stays with the admin.
+				if (path === '/api/problem-reports') {
+					return method === 'GET' || method === 'POST';
+				}
+				if (path.startsWith('/api/problem-reports/')) {
+					return method === 'DELETE';
+				}
 				// Own in-app notification feed (GET) + mark-read (POST on /read).
 				if (path === '/api/user/notifications') {
 					return method === 'GET';
 				}
 				if (path === '/api/user/notifications/read') {
 					return method === 'POST';
+				}
+				// Own notification connections (self-scoped server-side).
+				if (path === '/api/user/notifications/test') {
+					return method === 'POST';
+				}
+				if (
+					path === '/api/user/notifications/connections' ||
+					path.startsWith('/api/user/notifications/connections/')
+				) {
+					return ['GET', 'POST', 'PATCH', 'DELETE'].includes(method);
 				}
 				// Client crash reports are public (they fire from /login before a
 				// session exists) and same-origin gated in the endpoint itself, so

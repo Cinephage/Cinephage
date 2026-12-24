@@ -1,5 +1,6 @@
 /**
- * Connection store - the admin-configured agents.
+ * Connection store - the agents an admin configured for the instance, and the
+ * ones each user set up for themselves.
  *
  * Responsibilities kept here (and nowhere else): persistence, encryption of
  * the provider config at rest, redaction for the API, and the rule that a
@@ -7,7 +8,7 @@
  * know nothing about any of it.
  */
 
-import { and, asc, desc, eq, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '#lib/server/db/index.js';
 import { notificationConnections, notificationDeliveries } from '#lib/server/db/schema.js';
@@ -16,11 +17,19 @@ import {
 	encryptCredential,
 	isEncryptedCredential
 } from '#lib/server/crypto/credentialsCrypto.js';
-import { ALL_EVENTS, SUBSCRIBABLE_EVENTS } from './events.js';
+import {
+	ALL_EVENTS,
+	PERSONAL_ADMIN_EVENTS,
+	PERSONAL_EVENTS,
+	SUBSCRIBABLE_EVENTS
+} from './events.js';
 import { getNotificationAgent } from './registry.js';
-import type { AgentConfig, RenderedNotification } from './agent.js';
+import type { AgentConfig, AgentNetworkPolicy, RenderedNotification } from './agent.js';
 
 const CONFIG_PURPOSE = 'notification-config';
+
+/** Enough for every device someone owns, not enough to turn one event into a flood. */
+export const MAX_PERSONAL_CONNECTIONS = 10;
 
 export interface NotificationConnectionInput {
 	name: string;
@@ -51,6 +60,8 @@ export interface NotificationConnectionPublic {
 export interface NotificationConnectionRecord extends NotificationConnectionPublic {
 	/** Decrypted config, including secrets - server-side use only. */
 	config: AgentConfig;
+	/** The user it belongs to; null = instance-wide. */
+	userId: string | null;
 }
 
 export interface NotificationDeliveryRecord {
@@ -90,12 +101,11 @@ function decryptConfig(connectionId: string, stored: string): AgentConfig {
 	}
 }
 
-function sanitizeEvents(events: string[] | undefined): string[] {
-	if (!events || events.length === 0) return [...SUBSCRIBABLE_EVENTS];
+function sanitizeEvents(events: string[] | undefined, allowed: readonly string[]): string[] {
+	if (!events || events.length === 0) return [...allowed];
 	if (events.includes(ALL_EVENTS)) return [ALL_EVENTS];
-	const allowed = new Set<string>(SUBSCRIBABLE_EVENTS);
-	const unique = [...new Set(events)].filter((event) => allowed.has(event));
-	return unique.length > 0 ? unique : [...SUBSCRIBABLE_EVENTS];
+	const unique = [...new Set(events)].filter((event) => allowed.includes(event));
+	return unique.length > 0 ? unique : [...allowed];
 }
 
 /** Drops unknown keys and coerces booleans/numbers, keeping the shape stable. */
@@ -204,32 +214,85 @@ function toPublic(
 	};
 }
 
+/**
+ * Every read and write is confined to one owner: the instance by default, or
+ * the user whose id is given. The two never see each other's connections.
+ */
 export class NotificationConnectionStore {
+	constructor(private readonly userId: string | null = null) {}
+
+	private get owned() {
+		return this.userId === null
+			? isNull(notificationConnections.userId)
+			: eq(notificationConnections.userId, this.userId);
+	}
+
+	private get allowedEvents(): readonly string[] {
+		return this.userId === null
+			? SUBSCRIBABLE_EVENTS
+			: [...PERSONAL_EVENTS, ...PERSONAL_ADMIN_EVENTS];
+	}
+
+	private assertProviderAllowed(providerId: string): void {
+		if (this.userId !== null && !getNotificationAgent(providerId)?.personal) {
+			throw new NotificationConnectionError('That provider can only be set up by an admin');
+		}
+	}
+
 	async list(): Promise<NotificationConnectionPublic[]> {
 		const rows = await db
 			.select()
 			.from(notificationConnections)
+			.where(this.owned)
 			.orderBy(asc(notificationConnections.name));
 		return rows.map((row) => toPublic(row, decryptConfig(row.id, row.config)));
 	}
 
 	async listEnabledRecords(): Promise<NotificationConnectionRecord[]> {
+		return this.enabledRecords(this.owned);
+	}
+
+	/** Personal connections of the people an event concerns. */
+	async listEnabledRecordsOf(userIds: string[]): Promise<NotificationConnectionRecord[]> {
+		if (userIds.length === 0) return [];
+		return this.enabledRecords(inArray(notificationConnections.userId, userIds));
+	}
+
+	private async enabledRecords(
+		where: ReturnType<typeof eq>
+	): Promise<NotificationConnectionRecord[]> {
 		const rows = await db
 			.select()
 			.from(notificationConnections)
-			.where(eq(notificationConnections.enabled, true))
+			.where(and(eq(notificationConnections.enabled, true), where))
 			.orderBy(asc(notificationConnections.name));
-		return rows.map((row) => {
-			const config = decryptConfig(row.id, row.config);
-			return { ...toPublic(row, config), config };
-		});
+		return rows.map(toRecord);
+	}
+
+	/**
+	 * What a personal connection may reach: public addresses, plus the servers
+	 * the instance itself notifies. A self-hosted ntfy is on the local network,
+	 * and an admin using it is what tells it apart from any other host there.
+	 */
+	async personalNetworkPolicy(): Promise<AgentNetworkPolicy> {
+		const instance = await new NotificationConnectionStore().allRecords();
+		const allowedOrigins = instance.flatMap(({ provider, config }) =>
+			(getNotificationAgent(provider)?.fields ?? [])
+				.filter((field) => field.type === 'url')
+				.flatMap((field) => URL.parse(String(config[field.key] ?? ''))?.origin ?? [])
+		);
+		return { allowedOrigins };
+	}
+
+	private async allRecords(): Promise<NotificationConnectionRecord[]> {
+		return (await db.select().from(notificationConnections).where(this.owned)).map(toRecord);
 	}
 
 	async get(id: string): Promise<NotificationConnectionPublic | null> {
 		const [row] = await db
 			.select()
 			.from(notificationConnections)
-			.where(eq(notificationConnections.id, id))
+			.where(and(eq(notificationConnections.id, id), this.owned))
 			.limit(1);
 		return row ? toPublic(row, decryptConfig(row.id, row.config)) : null;
 	}
@@ -238,26 +301,31 @@ export class NotificationConnectionStore {
 		const [row] = await db
 			.select()
 			.from(notificationConnections)
-			.where(eq(notificationConnections.id, id))
+			.where(and(eq(notificationConnections.id, id), this.owned))
 			.limit(1);
-		if (!row) return null;
-		const config = decryptConfig(row.id, row.config);
-		return { ...toPublic(row, config), config };
+		return row ? toRecord(row) : null;
 	}
 
 	async create(input: NotificationConnectionInput): Promise<NotificationConnectionPublic> {
+		this.assertProviderAllowed(input.provider);
 		const id = randomUUID();
 		const now = new Date().toISOString();
 		const config = sanitizeConfig(input.provider, input.config);
 		assertValidConfig(input.provider, config);
+		if (this.userId !== null && (await this.list()).length >= MAX_PERSONAL_CONNECTIONS) {
+			throw new NotificationConnectionError(
+				`You can have at most ${MAX_PERSONAL_CONNECTIONS} connections`
+			);
+		}
 		const [row] = await db
 			.insert(notificationConnections)
 			.values({
 				id,
+				userId: this.userId,
 				name: input.name.trim() || defaultName(input.provider),
 				provider: input.provider,
 				enabled: input.enabled ?? true,
-				events: sanitizeEvents(input.events),
+				events: sanitizeEvents(input.events, this.allowedEvents),
 				config: encryptConfig(id, config),
 				createdAt: now,
 				updatedAt: now
@@ -273,11 +341,12 @@ export class NotificationConnectionStore {
 		const [existing] = await db
 			.select()
 			.from(notificationConnections)
-			.where(eq(notificationConnections.id, id))
+			.where(and(eq(notificationConnections.id, id), this.owned))
 			.limit(1);
 		if (!existing) return null;
 
 		const provider = input.provider ?? existing.provider;
+		this.assertProviderAllowed(provider);
 		const existingConfig = decryptConfig(existing.id, existing.config);
 		const incoming = sanitizeConfig(provider, { ...existingConfig, ...(input.config ?? {}) });
 		const config = preserveSecrets(provider, incoming, existingConfig);
@@ -289,7 +358,9 @@ export class NotificationConnectionStore {
 				name: input.name?.trim() || existing.name,
 				provider,
 				enabled: input.enabled ?? existing.enabled,
-				events: input.events ? sanitizeEvents(input.events) : (existing.events as string[]),
+				events: input.events
+					? sanitizeEvents(input.events, this.allowedEvents)
+					: (existing.events as string[]),
 				config: encryptConfig(id, config),
 				updatedAt: new Date().toISOString()
 			})
@@ -308,6 +379,7 @@ export class NotificationConnectionStore {
 		config: AgentConfig,
 		connectionId?: string
 	): Promise<AgentConfig> {
+		this.assertProviderAllowed(providerId);
 		const existing = connectionId ? await this.getRecord(connectionId) : null;
 		const existingConfig = existing?.config ?? {};
 		const merged = sanitizeConfig(providerId, { ...existingConfig, ...config });
@@ -319,7 +391,7 @@ export class NotificationConnectionStore {
 	async delete(id: string): Promise<boolean> {
 		const result = await db
 			.delete(notificationConnections)
-			.where(eq(notificationConnections.id, id));
+			.where(and(eq(notificationConnections.id, id), this.owned));
 		return result.changes > 0;
 	}
 
@@ -359,6 +431,11 @@ export class NotificationConnectionStore {
 
 export class NotificationConnectionError extends Error {}
 
+function toRecord(row: typeof notificationConnections.$inferSelect): NotificationConnectionRecord {
+	const config = decryptConfig(row.id, row.config);
+	return { ...toPublic(row, config), config, userId: row.userId };
+}
+
 function defaultName(providerId: string): string {
 	return getNotificationAgent(providerId)?.label ?? providerId;
 }
@@ -388,6 +465,7 @@ function parseMessage(raw: string | null): RenderedNotification | null {
 	}
 }
 
+/** The admin's log: what users send themselves is not listed there. */
 export async function listRecentDeliveries(
 	limit = 50,
 	connectionId?: string
@@ -399,7 +477,12 @@ export async function listRecentDeliveries(
 			notificationConnections,
 			eq(notificationDeliveries.connectionId, notificationConnections.id)
 		)
-		.where(connectionId ? eq(notificationDeliveries.connectionId, connectionId) : undefined)
+		.where(
+			and(
+				isNull(notificationConnections.userId),
+				connectionId ? eq(notificationDeliveries.connectionId, connectionId) : undefined
+			)
+		)
 		.orderBy(desc(notificationDeliveries.createdAt))
 		.limit(Math.min(Math.max(limit, 1), 200));
 	return rows.map((row) => ({ ...row, message: parseMessage(row.message) }));

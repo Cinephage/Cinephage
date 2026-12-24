@@ -1,0 +1,17 @@
+---
+provider: trakt-list
+name: Trakt List
+description: Import movies or shows from a public Trakt list or watchlist
+icon: list
+baseUrl: https://api.trakt.tv
+
+# No presets - user provides their own list
+presets: []
+
+# Settings schema for this provider
+settings:
+  - name: listId
+    label: List
+    type: string
+    required: true
+    helpText: "Address of a public list or watchlist on trakt.tv (e.g., 'https://trakt.tv/users/username/lists/my-list'), or 'username/my-list'. Needs the Trakt client ID set in Settings > System > Metadata Providers."

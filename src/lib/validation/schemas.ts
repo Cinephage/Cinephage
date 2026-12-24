@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { TMDB } from '#lib/config/constants.js';
 import { LIBRARY_KIND_IDS, MEDIA_KINDS } from '#lib/media-kinds/registry.js';
 import type { KindId } from '#lib/media-kinds/types.js';
+import { DESIRED_QUALITIES } from '#lib/types/library.js';
 import { BUG_REPORT_AREAS, BUG_REPORT_LOG_SCOPES } from '#lib/shared/bug-report.js';
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -1900,6 +1901,8 @@ export const seriesUpdateSchema = z
 	.object({
 		monitored: z.boolean().optional(),
 		scoringProfileId: z.string().nullable().optional(),
+		/** The only resolution to download; null = whatever the profile allows. */
+		desiredResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
 		seasonFolder: z.boolean().optional(),
 		seriesType: z.enum(['standard', 'anime', 'daily']).optional(),
 		providerRefs: z.partialRecord(z.enum(['tmdb', 'anilist', 'mal']), z.string().min(1)).optional(),
@@ -1995,6 +1998,8 @@ export const fileManagementSchema = z.object({
 	importGraceMinutes: z.number().int().min(0).max(1440).default(60),
 	deleteEmptyFolders: z.boolean().default(false),
 	recycleEnabled: z.boolean().default(false),
+	/** Days a file stays in the recycle bin before the daily cleanup deletes it; 0 = for ever. */
+	recycleRetentionDays: z.number().int().min(0).max(3650).default(0),
 	extraFileExtensions: z.array(z.string()).default([]),
 	preservePermissions: z.boolean().default(false),
 	chmodFile: z.union([z.string().regex(/^[0-7]{3,4}$/), z.literal('')]).default(''),
@@ -2127,6 +2132,8 @@ export const addSeriesSchema = z.object({
 	tmdbId: z.number().int().positive(),
 	rootFolderId: z.string().min(1),
 	scoringProfileId: z.string().optional(),
+	/** The only resolution to download; null = whatever the profile allows. */
+	desiredResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
 	monitored: z.boolean().default(true),
 	seasonFolder: z.boolean().default(true),
 	seriesType: z.enum(['standard', 'anime', 'daily']).default('standard'),
@@ -2570,7 +2577,8 @@ export const scoringProfileCreateSchema = z.object({
 	/** Music's own fallback switch; see MusicProfileService for why it is not upgradesAllowed. */
 	musicAllowFallback: z.boolean().optional(),
 	musicMinSizeMb: z.number().min(0).nullable().optional(),
-	musicMaxSizeMb: z.number().min(0).nullable().optional()
+	musicMaxSizeMb: z.number().min(0).nullable().optional(),
+	musicUpgradeUntil: z.number().int().min(0).nullable().optional()
 });
 
 export const scoringProfileUpdateSchema = scoringProfileCreateSchema.required().partial();
