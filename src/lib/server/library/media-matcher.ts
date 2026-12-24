@@ -206,7 +206,8 @@ export class MediaMatcherService {
 	 * 1. TMDB ID embedded in path (100% confidence)
 	 * 2. TVDB ID embedded in path → cross-reference via TMDB (100% confidence)
 	 * 3. IMDB ID embedded in path → cross-reference via TMDB (100% confidence)
-	 * 4. Title search with fuzzy matching (variable confidence)
+	 * 4. The folder is the one of a title in the library (100% confidence)
+	 * 5. Title search with fuzzy matching (variable confidence)
 	 */
 	/**
 	 * Derive candidate series names from the file's path segments relative to
@@ -241,12 +242,44 @@ export class MediaMatcherService {
 		return candidates;
 	}
 
+	/**
+	 * The title whose folder the file is in. A movie that already has a file does
+	 * not count: its folder may hold other movies.
+	 */
+	private async findTitleOfFolder(
+		file: typeof unmatchedFiles.$inferSelect
+	): Promise<SuggestedMatch | null> {
+		if (!file.rootFolderId) return null;
+		const [root] = await db.select().from(rootFolders).where(eq(rootFolders.id, file.rootFolderId));
+		if (!root) return null;
+
+		const folders = relative(root.path, dirname(file.path)).split(/[\\/]/);
+		const paths = folders.map((_, index) => folders.slice(0, index + 1).join('/')).filter(Boolean);
+		if (paths.length === 0) return null;
+
+		const table = file.mediaType === 'movie' ? movies : series;
+		const titles = await db
+			.select({ tmdbId: table.tmdbId, title: table.title, year: table.year })
+			.from(table)
+			.where(
+				and(
+					eq(table.rootFolderId, root.id),
+					inArray(table.path, paths),
+					file.mediaType === 'movie' ? eq(movies.hasFile, false) : undefined
+				)
+			);
+		if (titles.length !== 1) return null;
+		const [{ tmdbId, title, year }] = titles;
+		return { tmdbId, title, year: year ?? undefined, confidence: 1 };
+	}
+
 	private async findMatches(
 		title: string,
 		year: number | undefined,
 		mediaType: 'movie' | 'tv',
 		filePath: string,
-		seriesCandidates: string[] = []
+		seriesCandidates: string[] = [],
+		titleOfFolder: SuggestedMatch | null = null
 	): Promise<SuggestedMatch[]> {
 		try {
 			// Extract external IDs from folder/file path
@@ -310,10 +343,13 @@ export class MediaMatcherService {
 				}
 			}
 
+			// Priority 4: the folder says it, whatever the file is called
+			if (titleOfFolder) return [titleOfFolder];
+
 			// Search result shared by the remaining priorities
 			let results: SearchResult;
 
-			// Priority 4 (TV): series-directory context. For files organized as
+			// Priority 5 (TV): series-directory context. For files organized as
 			// <root>/<Series>/Season NN/<file>, the folder name is the series
 			// title - far more reliable than the filename, which is often
 			// dominated by episode identifiers TMDB cannot match (#513).
@@ -353,7 +389,7 @@ export class MediaMatcherService {
 				}
 			}
 
-			// Priority 5: Fall back to filename-title search
+			// Priority 6: Fall back to filename-title search
 			// Use skipFilters=true to bypass global filters (min rating, vote count)
 			// so that all TMDB results are visible for matching
 			// Canonicalize inverted-article titles ("Lion King, The" → "The Lion
@@ -576,7 +612,8 @@ export class MediaMatcherService {
 			searchYear,
 			file.mediaType as 'movie' | 'tv',
 			file.path,
-			seriesCandidates
+			seriesCandidates,
+			await this.findTitleOfFolder(file)
 		);
 
 		if (matches.length === 0) {
