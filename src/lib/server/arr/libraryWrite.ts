@@ -47,6 +47,40 @@ const VALID_MONITOR_TYPES = new Set([
 	'none'
 ]);
 const VALID_SERIES_TYPES = new Set(['standard', 'anime', 'daily']);
+// MonitorTypes values with no rule of their own. With these, and with no
+// `addOptions.monitor` at all (what Seerr sends), real Sonarr applies the
+// `seasons[].monitored` flags of the request
+// (EpisodeMonitoredService.SetEpisodeMonitoredStatus). Any other value is
+// mapped to a monitor type as before and the flags are not read.
+const SEASON_FLAG_MONITOR_TYPES = new Set(['unknown', 'skip']);
+
+interface SeasonSelection {
+	seasonNumber: number;
+	monitored: boolean;
+}
+
+/**
+ * Per-season monitoring flags of a SeriesResource body, one entry per
+ * season number (the last one wins when a number is listed twice). Entries
+ * that are not a season number with a flag are dropped, so a malformed list
+ * degrades to "no selection" instead of failing the request or
+ * unmonitoring seasons by accident.
+ */
+function readSeasonSelection(rawSeasons: unknown): SeasonSelection[] {
+	if (!Array.isArray(rawSeasons)) return [];
+
+	const selection = new Map<number, boolean>();
+	for (const entry of rawSeasons) {
+		if (!entry || typeof entry !== 'object') continue;
+		const { seasonNumber, monitored } = entry as Record<string, unknown>;
+		if (typeof seasonNumber !== 'number' || !Number.isInteger(seasonNumber) || seasonNumber < 0) {
+			continue;
+		}
+		if (typeof monitored !== 'boolean') continue;
+		selection.set(seasonNumber, monitored);
+	}
+	return [...selection].map(([seasonNumber, monitored]) => ({ seasonNumber, monitored }));
+}
 
 async function resolveRootFolderId(rootFolderPath: unknown): Promise<string | undefined> {
 	if (typeof rootFolderPath !== 'string' || !rootFolderPath) return undefined;
@@ -169,6 +203,36 @@ export async function addSeriesFromArr(fetchFn: FetchFn, rawBody: Record<string,
 	if (monitorType) payload.monitorType = monitorType;
 	if (seriesType) payload.seriesType = seriesType;
 	if (rawBody.monitorNewItems === 'none') payload.monitorNewItems = 'none';
+
+	// A request for some seasons of a series arrives as the full season list
+	// with only the wanted seasons flagged (Seerr builds it from the lookup
+	// result). The search on add works on what is monitored, so the flags
+	// also decide what gets searched. No usable entry means no selection.
+	//
+	// Not as in real Sonarr: a season that is missing from the list ends
+	// unmonitored here, like one that is listed with `monitored: false`.
+	// Sonarr monitors a regular season it was not told about when
+	// `monitorNewItems` is `all` (RefreshSeriesService.UpdateSeasons). For
+	// a request that names the seasons it wants, "only those" is the
+	// reading that does not download more than was asked for.
+	const usesSeasonFlags =
+		addOptions.monitor == null || SEASON_FLAG_MONITOR_TYPES.has(addOptions.monitor);
+	const seasonSelection = usesSeasonFlags ? readSeasonSelection(rawBody.seasons) : [];
+	if (seasonSelection.length > 0) {
+		const monitoredSeasons = seasonSelection
+			.filter((season) => season.monitored)
+			.map((season) => season.seasonNumber);
+		if (monitoredSeasons.length > 0) {
+			payload.monitoredSeasons = monitoredSeasons;
+			if (monitoredSeasons.includes(0)) payload.monitorSpecials = true;
+		} else {
+			// The add route reads an empty list as "no selection" and would
+			// monitor everything, and its search on add falls back to a
+			// series-wide search when it finds nothing monitored.
+			payload.monitorType = 'none';
+			payload.searchOnAdd = false;
+		}
+	}
 
 	const response = await fetchFn('/api/library/series', {
 		method: 'POST',
