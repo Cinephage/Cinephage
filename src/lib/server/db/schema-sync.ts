@@ -297,8 +297,10 @@ import {
  * watched or never played, what they are about to delete, and what they must leave alone.
  * Version 225: desired_resolution on requests and series - the resolution a requester picked, and the one a show is limited to
  * Version 226: twoFactor table and user.twoFactorEnabled for two-factor sign-in
+ * Version 227: livetv_recordings / livetv_recording_rules - Live TV programmes that are recorded,
+ * and those of which every airing is.
  */
-export const CURRENT_SCHEMA_VERSION = 226;
+export const CURRENT_SCHEMA_VERSION = 227;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1879,6 +1881,31 @@ const TABLE_DEFINITIONS: string[] = [
 		"read_at" text,
 		"created_at" text NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS "livetv_recording_rules" (
+		"id" text PRIMARY KEY NOT NULL,
+		"lineup_item_id" text NOT NULL REFERENCES "channel_lineup_items"("id") ON DELETE CASCADE,
+		"title" text NOT NULL,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "livetv_recordings" (
+		"id" text PRIMARY KEY NOT NULL,
+		"lineup_item_id" text REFERENCES "channel_lineup_items"("id") ON DELETE SET NULL,
+		"rule_id" text REFERENCES "livetv_recording_rules"("id") ON DELETE SET NULL,
+		"program_id" text,
+		"channel_name" text NOT NULL,
+		"title" text NOT NULL,
+		"episode" text,
+		"episode_title" text,
+		"description" text,
+		"start_time" text NOT NULL,
+		"end_time" text NOT NULL,
+		"status" text NOT NULL DEFAULT 'scheduled',
+		"file_path" text,
+		"size" integer NOT NULL DEFAULT 0,
+		"cuts" integer NOT NULL DEFAULT 0,
+		"error" text,
+		"created_at" text NOT NULL
+	)`,
 	`CREATE TABLE IF NOT EXISTS "cleanup_rules" (
 		"id" text PRIMARY KEY NOT NULL,
 		"name" text NOT NULL,
@@ -2367,6 +2394,8 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_requests_requester_created" ON "requests" ("requested_by", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_requests_pending" ON "requests" ("status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_livetv_recordings_airing" ON "livetv_recordings" ("lineup_item_id", "start_time")`,
+	`CREATE INDEX IF NOT EXISTS "idx_livetv_recordings_status" ON "livetv_recordings" ("status", "start_time")`,
 	`CREATE INDEX IF NOT EXISTS "idx_cleanup_items_target" ON "cleanup_items" ("kind", "target_id")`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_watchlist_accounts_user" ON "watchlist_accounts" ("user_id", "provider")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_reports_status" ON "media_reports" ("status", "created_at")`,

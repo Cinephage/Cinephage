@@ -224,6 +224,7 @@ import { migration_v223 } from './223-watchlists.js';
 import { migration_v224 } from './224-library-cleanup.js';
 import { migration_v225 } from './225-desired-resolution.js';
 import { migration_v226 } from './226-two-factor.js';
+import { migration_v227 } from './227-livetv-recordings.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -448,5 +449,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v223,
 	migration_v224,
 	migration_v225,
-	migration_v226
+	migration_v226,
+	migration_v227
 ];

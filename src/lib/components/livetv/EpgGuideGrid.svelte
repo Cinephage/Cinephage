@@ -7,6 +7,7 @@
 		ChevronRight,
 		Clock,
 		Calendar,
+		CircleDot,
 		Loader2,
 		X,
 		Search
@@ -21,6 +22,8 @@
 	} from '#lib/api/livetv.js';
 	import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
 	import { getEpgConfig } from './epgConfig';
+	import RecordProgram from './RecordProgram.svelte';
+	import { recordings } from '#lib/stores/recordings.svelte.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { formatDisplayDate, toDateString } from '#lib/utils/format.js';
 
@@ -152,6 +155,9 @@
 	});
 
 	onMount(() => {
+		// The guide is of use without them.
+		recordings.load().catch(() => {});
+
 		timeInterval = setInterval(() => {
 			nowTime = Date.now();
 		}, 60000); // Update every minute
@@ -515,6 +521,12 @@
 											{#if isCurrent}
 												<span class="mr-1 inline-block h-2 w-2 rounded-full bg-primary"></span>
 											{/if}
+											{#if recordings.pending(channel.id, program.startTime)}
+												<CircleDot
+													class="mr-0.5 inline h-3.5 w-3.5 text-error"
+													aria-label={m.recordings_planned()}
+												/>
+											{/if}
 											{program.title}
 										</span>
 									</button>
@@ -592,8 +604,14 @@
 				{/if}
 			</div>
 
-			<div class="modal-action">
-				<button class="btn btn-ghost" onclick={closeProgramDetails}>{m.action_close()}</button>
+			<div class="modal-action flex-wrap">
+				<RecordProgram
+					lineupItemId={selectedProgram.channel.id}
+					program={selectedProgram.program}
+				/>
+				<button class="btn btn-ghost btn-sm" onclick={closeProgramDetails}>
+					{m.action_close()}
+				</button>
 			</div>
 		</div>
 		<button

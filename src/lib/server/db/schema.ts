@@ -19,6 +19,7 @@ import type {
 	CleanupScope
 } from '#lib/shared/cleanup.js';
 import type { MediaReportKind, MediaReportStatus } from '#lib/shared/media-reports.js';
+import type { RecordingStatus } from '#lib/shared/recordings.js';
 import type {
 	WatchlistIssue,
 	WatchlistOutcome,
@@ -4926,6 +4927,59 @@ export const mediaReports = sqliteTable(
 	(table) => [
 		index('idx_media_reports_status').on(table.status, table.createdAt),
 		index('idx_media_reports_reporter').on(table.reportedBy, table.status)
+	]
+);
+
+/** Programmes of which every airing on one channel is recorded. */
+export const livetvRecordingRules = sqliteTable('livetv_recording_rules', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => randomUUID()),
+	lineupItemId: text('lineup_item_id')
+		.notNull()
+		.references(() => channelLineupItems.id, { onDelete: 'cascade' }),
+	title: text('title').notNull(),
+	createdAt: text('created_at')
+		.notNull()
+		.$defaultFn(() => new Date().toISOString())
+});
+
+/** Live TV programmes to record, being recorded, and recorded. */
+export const livetvRecordings = sqliteTable(
+	'livetv_recordings',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		lineupItemId: text('lineup_item_id').references(() => channelLineupItems.id, {
+			onDelete: 'set null'
+		}),
+		ruleId: text('rule_id').references(() => livetvRecordingRules.id, { onDelete: 'set null' }),
+		/** The guide entry it follows. Not a reference: the guide forgets what is over. */
+		programId: text('program_id'),
+		channelName: text('channel_name').notNull(),
+		title: text('title').notNull(),
+		/** `S01E02`, when the guide says so. */
+		episode: text('episode'),
+		episodeTitle: text('episode_title'),
+		description: text('description'),
+		/** When the programme airs, without the minutes added before and after. */
+		startTime: text('start_time').notNull(),
+		endTime: text('end_time').notNull(),
+		status: text('status').$type<RecordingStatus>().notNull().default('scheduled'),
+		filePath: text('file_path'),
+		size: integer('size').notNull().default(0),
+		/** Times the stream was lost and picked up again: a bit is missing at each. */
+		cuts: integer('cuts').notNull().default(0),
+		/** A `RecordingProblem`, or what the provider answered. */
+		error: text('error'),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [
+		uniqueIndex('idx_livetv_recordings_airing').on(table.lineupItemId, table.startTime),
+		index('idx_livetv_recordings_status').on(table.status, table.startTime)
 	]
 );
 
