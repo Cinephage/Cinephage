@@ -1,0 +1,179 @@
+/**
+ * Requests of the generic definitions: newznab, torznab, jackett, prowlarr and
+ * the usenet-crawler preset.
+ *
+ * These definitions serve servers whose content is not known in advance, so one
+ * `caps` block decides what every search type sends. The URLs are compared
+ * whole, as the indexer sends them: a change meant for one search type that
+ * reaches another one shows up here.
+ */
+
+import { dirname, resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import type { IndexerRecord } from '#lib/server/db/schema.js';
+import { YamlDefinitionLoader } from '../loader/YamlDefinitionLoader.js';
+import type { SearchCriteria } from '../types';
+
+const getMock = vi.hoisted(() => vi.fn());
+
+vi.mock('../http/IndexerHttp', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../http/IndexerHttp')>()),
+	createIndexerHttp: () => ({ get: getMock, setCookies: vi.fn(), parseAndStoreCookies: vi.fn() })
+}));
+vi.mock('../status', () => ({
+	getPersistentStatusTracker: () => ({ initialize: vi.fn() })
+}));
+
+const { UnifiedIndexer } = await import('../runtime/UnifiedIndexer.js');
+
+const BASE_URL = 'http://indexer.test/';
+
+const EMPTY_FEED = '<rss version="2.0"><channel></channel></rss>';
+const EMPTY_RESPONSES = {
+	newznab: EMPTY_FEED,
+	torznab: EMPTY_FEED,
+	jackett: '{"Results":[]}',
+	prowlarr: '[]',
+	'usenet-crawler': EMPTY_FEED
+};
+type DefinitionId = keyof typeof EMPTY_RESPONSES;
+
+const MOVIE_IDS = [2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060, 2070];
+const TV_IDS = [5000, 5010, 5020, 5030, 5040, 5045, 5050, 5060, 5070, 5080];
+
+const cat = (ids: number[]) => `cat=${ids.join('%2C')}`;
+const jackettCategories = (ids: number[]) => ids.map((id) => `Category%5B%5D=${id}`).join('&');
+
+const movie: SearchCriteria = { searchType: 'movie', query: 'Some Movie', year: 2020 };
+const episode: SearchCriteria = { searchType: 'tv', query: 'Some Show', season: 1, episode: 5 };
+const text: SearchCriteria = { searchType: 'basic', query: 'Some Text' };
+
+async function createIndexer(definitionId: DefinitionId) {
+	const path = resolve(`data/indexers/definitions/${definitionId}.yaml`);
+	const loaded = await new YamlDefinitionLoader(dirname(path)).loadOne(path);
+	expect(loaded).not.toBeNull();
+
+	const record: IndexerRecord = {
+		id: crypto.randomUUID(),
+		name: definitionId,
+		definitionId,
+		baseUrl: BASE_URL,
+		isBuiltIn: false,
+		enabled: true,
+		upstreamEnabled: null,
+		orphaned: false,
+		alternateUrls: null,
+		priority: 25,
+		enableAutomaticSearch: true,
+		enableInteractiveSearch: true,
+		settings: null,
+		protocolSettings: null,
+		cachedCategories: null,
+		additionalCategories: null,
+		rateLimitPerMinute: null,
+		createdAt: null,
+		updatedAt: null
+	};
+	return new UnifiedIndexer({
+		record,
+		definition: loaded!.definition,
+		settings: { apikey: 'key', trackerId: 'demo', indexerId: '5' }
+	});
+}
+
+/** Run a search and return the URLs it requested, in order and without the host. */
+async function sentUrls(definitionId: DefinitionId, criteria: SearchCriteria): Promise<string[]> {
+	const indexer = await createIndexer(definitionId);
+	getMock.mockReset().mockImplementation(async (url: string) => ({
+		url,
+		status: 200,
+		headers: new Headers(),
+		body: EMPTY_RESPONSES[definitionId]
+	}));
+	await indexer.search(criteria);
+	return getMock.mock.calls.map(([url]) => url.replace(BASE_URL, '/'));
+}
+
+describe('generic definitions: movie, TV and text requests', () => {
+	it.each<{ id: DefinitionId; movie: string[]; episode: string[]; text: string[] }>([
+		{
+			id: 'newznab',
+			movie: [`/api?t=movie&${cat(MOVIE_IDS)}&q=Some%20Movie%202020&apikey=key&limit=100`],
+			episode: [
+				`/api?t=tvsearch&${cat(TV_IDS)}&season=1&ep=5&q=Some%20Show%20S01E05&apikey=key&limit=100`
+			],
+			text: ['/api?t=search&q=Some%20Text&apikey=key&limit=100']
+		},
+		{
+			id: 'torznab',
+			movie: [
+				`/api?t=movie&q=Some%20Movie%202020&${cat(MOVIE_IDS)}&apikey=key&limit=100`,
+				`/api?t=search&q=Some%20Movie%202020&${cat(MOVIE_IDS)}&apikey=key&limit=100`
+			],
+			episode: [
+				`/api?t=tvsearch&season=1&ep=5&q=Some%20Show%20S01E05&${cat(TV_IDS)}&apikey=key&limit=100`,
+				`/api?t=search&q=Some%20Show%20S01E05&${cat(TV_IDS)}&apikey=key&limit=100`
+			],
+			text: ['/api?t=search&q=Some%20Text&apikey=key&limit=100']
+		},
+		{
+			id: 'jackett',
+			movie: [
+				`/api/v2.0/indexers/all/results?Query=Some%20Movie%202020&apikey=key&Tracker%5B%5D=demo&${jackettCategories(MOVIE_IDS)}`
+			],
+			episode: [
+				`/api/v2.0/indexers/all/results?Query=Some%20Show%20S01E05&apikey=key&Tracker%5B%5D=demo&${jackettCategories(TV_IDS)}`
+			],
+			text: ['/api/v2.0/indexers/all/results?Query=Some%20Text&apikey=key&Tracker%5B%5D=demo']
+		},
+		{
+			// Prowlarr reads categories= as a choice of trackers, so an indexer
+			// without a category restriction sends none.
+			id: 'prowlarr',
+			movie: ['/api/v1/search?query=Some%20Movie%202020&type=movie&apikey=key&indexerIds=5'],
+			episode: ['/api/v1/search?query=Some%20Show%20S01E05&type=search&apikey=key&indexerIds=5'],
+			text: ['/api/v1/search?query=Some%20Text&type=search&apikey=key&indexerIds=5']
+		},
+		{
+			// The preset declares fewer movie and TV categories than the others.
+			id: 'usenet-crawler',
+			movie: [0, 100].map(
+				(offset) =>
+					`/api?t=search&apikey=key&q=Some%20Movie%202020&cat=2000,2010,2020,2030,2040,2045,2050,2060&extended=1&o=xml&limit=100&offset=${offset}`
+			),
+			episode: [0, 100].map(
+				(offset) =>
+					`/api?t=search&apikey=key&q=Some%20Show%20S01E05&cat=5000,5020,5030,5040,5045,5060,5070,5080&extended=1&o=xml&limit=100&offset=${offset}&season=1&ep=5`
+			),
+			text: [0, 100].map(
+				(offset) =>
+					`/api?t=search&apikey=key&q=Some%20Text&extended=1&o=xml&limit=100&offset=${offset}`
+			)
+		}
+	])('$id', async ({ id, ...expected }) => {
+		expect(await sentUrls(id, movie)).toEqual(expected.movie);
+		expect(await sentUrls(id, episode)).toEqual(expected.episode);
+		expect(await sentUrls(id, text)).toEqual(expected.text);
+	});
+
+	it.each<{ id: DefinitionId; imdbPrefix: string }>([
+		{ id: 'newznab', imdbPrefix: '' },
+		{ id: 'torznab', imdbPrefix: 'tt' }
+	])('$id sends the IDs of a movie and an episode', async ({ id, imdbPrefix }) => {
+		const [movieUrl] = await sentUrls(id, { ...movie, imdbId: 'tt1234567', tmdbId: 4321 });
+		const movieParams = new URL(movieUrl, BASE_URL).searchParams;
+		expect(movieParams.get('t')).toBe('movie');
+		expect(movieParams.get('cat')).toBe(MOVIE_IDS.join(','));
+		expect(movieParams.get('imdbid')).toBe(`${imdbPrefix}1234567`);
+		expect(movieParams.get('tmdbid')).toBe('4321');
+
+		const [episodeUrl] = await sentUrls(id, { ...episode, imdbId: 'tt7654321', tvdbId: 8765 });
+		const episodeParams = new URL(episodeUrl, BASE_URL).searchParams;
+		expect(episodeParams.get('t')).toBe('tvsearch');
+		expect(episodeParams.get('cat')).toBe(TV_IDS.join(','));
+		expect(episodeParams.get('imdbid')).toBe(`${imdbPrefix}7654321`);
+		expect(episodeParams.get('tvdbid')).toBe('8765');
+		expect(episodeParams.get('season')).toBe('1');
+		expect(episodeParams.get('ep')).toBe('5');
+	});
+});
