@@ -117,7 +117,12 @@
 				? 'border border-warning/25'
 				: ''}"
 		>
-			<RequestStatusBadge status={activeRequest.status} size="xs" />
+			<RequestStatusBadge
+				status={activeRequest.status}
+				derivedStatus={activeRequest.derivedStatus}
+				progress={activeRequest.downloadProgress}
+				size="xs"
+			/>
 			{#if activeRequest.status === 'pending'}
 				<button
 					type="button"

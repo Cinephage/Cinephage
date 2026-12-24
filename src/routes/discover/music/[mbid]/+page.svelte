@@ -209,7 +209,8 @@
 		<PendingRequestActions requestId={data.pendingRequestId} />
 	{/if}
 
-	{#if !data.libraryAlbumId && !data.isAdmin}
+	<!-- With the album in the library only an own request shows, with its state. -->
+	{#if !data.isAdmin}
 		<div class="mt-3 flex justify-end">
 			<RequestButton
 				mediaType="music"
@@ -219,6 +220,7 @@
 				title={group.title}
 				year={album.year}
 				{coverUrl}
+				requestable={data.libraryAlbumId ? false : undefined}
 			/>
 		</div>
 	{/if}

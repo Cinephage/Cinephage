@@ -2069,6 +2069,8 @@ export class RequestService {
 		take?: number;
 		skip?: number;
 		sort?: 'added' | 'modified';
+		/** Every matching row, for filters that can only run after the read. */
+		unpaged?: boolean;
 	}) {
 		const conditions = [];
 		if (options.requesterId) {
@@ -2084,13 +2086,12 @@ export class RequestService {
 		// values can never become an unlimited/negative SQLite LIMIT-OFFSET.
 		const take = Math.floor(Math.min(Math.max(options.take ?? 50, 1), 100));
 		const skip = Math.floor(Math.max(options.skip ?? 0, 0));
-		return db
+		const query = db
 			.select()
 			.from(requests)
 			.where(conditions.length > 0 ? and(...conditions) : undefined)
-			.orderBy(options.sort === 'modified' ? desc(requests.updatedAt) : desc(requests.createdAt))
-			.limit(take)
-			.offset(skip);
+			.orderBy(options.sort === 'modified' ? desc(requests.updatedAt) : desc(requests.createdAt));
+		return options.unpaged ? query : query.limit(take).offset(skip);
 	}
 
 	/**

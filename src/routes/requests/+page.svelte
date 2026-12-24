@@ -61,9 +61,16 @@
 	// Admins land on the pending queue; viewers on everything they filed.
 	// Initial value only - the filter is user-editable afterwards.
 	// svelte-ignore state_referenced_locally
-	let filter = $state<'all' | 'pending' | 'approved' | 'fulfilled' | 'failed' | 'declined'>(
-		data.role === 'admin' ? 'pending' : 'all'
-	);
+	let filter = $state<
+		| 'all'
+		| 'pending'
+		| 'approved'
+		| 'downloading'
+		| 'partially_available'
+		| 'fulfilled'
+		| 'failed'
+		| 'declined'
+	>(data.role === 'admin' ? 'pending' : 'all');
 	let mediaFilter = $state<'all' | 'movie' | 'series' | 'music'>('all');
 	let selected = new SvelteSet<string>();
 	let showDeclineModal = $state(false);
@@ -76,6 +83,8 @@
 		{ key: 'all', label: m.requests_filterAll() },
 		{ key: 'pending', label: m.requests_status_pending() },
 		{ key: 'approved', label: m.requests_status_approved() },
+		{ key: 'downloading', label: m.requests_status_downloading() },
+		{ key: 'partially_available', label: m.requests_status_partially_available() },
 		{ key: 'fulfilled', label: m.requests_status_fulfilled() },
 		{ key: 'failed', label: m.requests_status_failed() },
 		{ key: 'declined', label: m.requests_filterDeclined() }
@@ -499,7 +508,14 @@
 										</div>
 									</div>
 								</td>
-								<td><RequestStatusBadge status={row.status} size="xs" /></td>
+								<td>
+									<RequestStatusBadge
+										status={row.status}
+										derivedStatus={row.derivedStatus}
+										progress={row.downloadProgress}
+										size="xs"
+									/>
+								</td>
 								{#if isAdmin}
 									<td class="text-sm">{row.requestedByName ?? '-'}</td>
 								{/if}

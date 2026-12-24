@@ -15,6 +15,8 @@ export type RequestStatus =
 	| 'cancelled'
 	| 'fulfilled';
 
+export type RequestDerivedStatus = 'downloading' | 'partially_available';
+
 export type RequestMediaType = 'movie' | 'series' | 'music';
 
 export interface RequestEpisodeEntry {
@@ -37,6 +39,10 @@ export interface MediaRequest {
 	movieId: string | null;
 	seriesId: string | null;
 	status: RequestStatus;
+	/** What is happening to an approved request right now (list endpoint only). */
+	derivedStatus?: RequestDerivedStatus | null;
+	/** Coarse percent while downloading (list endpoint only). */
+	downloadProgress?: number | null;
 	seasons: number[] | null;
 	episodes: RequestEpisodeEntry[] | null;
 	/** Quality profile the requester picked; null = library/default profile. */
