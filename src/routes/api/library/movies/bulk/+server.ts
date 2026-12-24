@@ -19,6 +19,7 @@ import {
 } from '#lib/server/library/LibraryAddService.js';
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
+import { getLanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { ValidationError } from '#lib/errors/index.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -55,8 +56,18 @@ export const POST: RequestHandler = async ({ request }) => {
 			minimumAvailability,
 			availabilityDelay,
 			searchOnAdd: shouldSearch,
-			wantsSubtitles
+			wantsSubtitles,
+			languageProfileId,
+			subtitleRequirementsOverride
 		} = result.data;
+
+		// A client-provided language profile must exist.
+		if (languageProfileId) {
+			const languageProfile = await getLanguageProfileService().getProfile(languageProfileId);
+			if (!languageProfile) {
+				throw new ValidationError(`Language profile not found: ${languageProfileId}`);
+			}
+		}
 
 		// Verify root folder exists and is for movies
 		await validateRootFolder(rootFolderId, 'movie', { requireWritable: true });
@@ -160,6 +171,8 @@ export const POST: RequestHandler = async ({ request }) => {
 						availabilityDelay,
 						hasFile: false,
 						wantsSubtitles,
+						languageProfileId: languageProfileId ?? null,
+						subtitleRequirementsOverride: subtitleRequirementsOverride ?? null,
 						tmdbCollectionId: collectionData?.id ?? null,
 						collectionName: collectionData?.name ?? null,
 						releaseDate: movieDetails.release_date ?? null

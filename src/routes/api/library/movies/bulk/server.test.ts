@@ -6,7 +6,7 @@ import {
 	type TestDatabase
 } from '../../../../../test/db-helper';
 import { api } from '../../../../../test/api-helper';
-import { movies, rootFolders } from '#lib/server/db/schema.js';
+import { languageProfiles, movies, rootFolders } from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -58,6 +58,9 @@ vi.mock('#lib/server/library/naming/localization.js', () => ({
 }));
 
 const { POST } = await import('./+server');
+
+const PROFILE_ID = '3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f';
+const UNKNOWN_PROFILE_ID = '8a1d6c40-2b7e-4c19-8f35-6e0d9b7a4c21';
 
 describe('Bulk movie additions', () => {
 	beforeEach(() => clearTestDb(testDb));
@@ -127,5 +130,70 @@ describe('Bulk movie additions', () => {
 		expect(inserted.wantsSubtitles).toBe(true);
 		// Per-item override stays NULL so library/instance inheritance applies.
 		expect(inserted.languageProfileId).toBeNull();
+	});
+
+	it('applies the chosen language profile and subtitle override to every movie', async () => {
+		const { fetchMovieDetails } = await import('#lib/server/library/LibraryAddService.js');
+		vi.mocked(fetchMovieDetails).mockImplementation(
+			async (id: number) =>
+				({
+					id,
+					title: `Collection Movie ${id}`,
+					original_title: `Collection Movie ${id}`,
+					release_date: '2024-01-05',
+					genres: [],
+					original_language: 'en',
+					production_countries: [],
+					belongs_to_collection: { id: 1, name: 'Collection' }
+				}) as never
+		);
+		await testDb.db.insert(rootFolders).values({
+			id: 'writable-movie-root',
+			name: 'Movies root',
+			path: '/tmp/movies-root',
+			mediaType: 'movie',
+			readOnly: false
+		});
+		await testDb.db.insert(languageProfiles).values({
+			id: PROFILE_ID,
+			name: 'French',
+			audio: { preferOriginal: true, languages: [] } as never,
+			subtitles: [{ tag: 'fr', variant: 'regular', accessibility: 'any' }]
+		});
+		const subtitleRequirementsOverride = [{ tag: 'de', variant: 'regular', accessibility: 'any' }];
+
+		const { status, data } = await api.post(POST, {
+			tmdbIds: [9003, 9004],
+			rootFolderId: 'writable-movie-root',
+			monitored: false,
+			searchOnAdd: false,
+			languageProfileId: PROFILE_ID,
+			subtitleRequirementsOverride
+		});
+
+		expect(status).toBe(200);
+		expect(data).toEqual(expect.objectContaining({ success: true, added: 2 }));
+		const inserted = testDb.db.select().from(movies).all();
+		expect(inserted.map((movie) => movie.languageProfileId)).toEqual([PROFILE_ID, PROFILE_ID]);
+		expect(inserted.map((movie) => movie.subtitleRequirementsOverride)).toEqual([
+			subtitleRequirementsOverride,
+			subtitleRequirementsOverride
+		]);
+	});
+
+	it('rejects an unknown language profile before inserting movies', async () => {
+		const { data } = await api.post(POST, {
+			tmdbIds: [9005],
+			rootFolderId: 'writable-movie-root',
+			languageProfileId: UNKNOWN_PROFILE_ID
+		});
+
+		expect(data).toEqual(
+			expect.objectContaining({
+				success: false,
+				error: `Language profile not found: ${UNKNOWN_PROFILE_ID}`
+			})
+		);
+		expect(testDb.db.select().from(movies).all()).toHaveLength(0);
 	});
 });

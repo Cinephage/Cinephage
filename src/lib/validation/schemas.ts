@@ -2183,7 +2183,10 @@ export const bulkAddMoviesSchema = z.object({
 	minimumAvailability: z.enum(['announced', 'inCinemas', 'released']).default('released'),
 	availabilityDelay: z.number().int().min(0).max(365).default(0),
 	searchOnAdd: z.boolean().default(true),
-	wantsSubtitles: z.boolean().default(true)
+	wantsSubtitles: z.boolean().default(true),
+	/** Optional language profile + subtitle requirement override, applied to every added movie. */
+	languageProfileId: z.string().uuid().nullable().optional(),
+	subtitleRequirementsOverride: subtitleRequirementsOverrideSchema.nullable().optional()
 });
 
 /**
