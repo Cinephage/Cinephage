@@ -69,22 +69,22 @@
 		</p>
 		{#if showFileState}
 			<p class="flex items-center gap-3 text-xs text-base-content/45">
-				<span class="flex items-center gap-1"
-					><CircleCheck class="h-3.5 w-3.5 text-success" />{m.common_downloaded()}</span
-				>
+				<span class="flex items-center gap-1">
+					<CircleCheck class="h-3.5 w-3.5 text-success" />{m.common_downloaded()}
+				</span>
 				{#if tracks.some((track) => trackAvailability(track) === 'streaming')}
-					<span class="flex items-center gap-1"
-						><Radio class="h-3.5 w-3.5 text-info" />{m.library_fileCard_streaming()}</span
-					>
+					<span class="flex items-center gap-1">
+						<Radio class="h-3.5 w-3.5 text-info" />{m.library_fileCard_streaming()}
+					</span>
 				{/if}
 				{#if tracks.some((track) => trackAvailability(track) === 'unavailable')}
-					<span class="flex items-center gap-1"
-						><Ban class="h-3.5 w-3.5 text-error" />{m.common_unavailable()}</span
-					>
+					<span class="flex items-center gap-1">
+						<Ban class="h-3.5 w-3.5 text-error" />{m.common_unavailable()}
+					</span>
 				{/if}
-				<span class="flex items-center gap-1"
-					><CircleDashed class="h-3.5 w-3.5" />{m.common_missing()}</span
-				>
+				<span class="flex items-center gap-1">
+					<CircleDashed class="h-3.5 w-3.5" />{m.common_missing()}
+				</span>
 			</p>
 		{/if}
 	</div>

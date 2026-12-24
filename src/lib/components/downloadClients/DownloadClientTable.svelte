@@ -144,9 +144,9 @@
 					/>
 					{m.action_selectAll()}
 				</label>
-				<span class="text-xs text-base-content/60"
-					>{m.common_selected({ count: selectedIds.size })}</span
-				>
+				<span class="text-xs text-base-content/60">
+					{m.common_selected({ count: selectedIds.size })}
+				</span>
 			</div>
 		</div>
 
@@ -193,17 +193,17 @@
 					<span class="badge badge-outline badge-sm">
 						{getProtocolLabel(client.implementation)}
 					</span>
-					{#if isDebrid(client)}<span class="badge badge-ghost badge-sm"
-							>{m.common_movies()}: {client.allowMovies === false ? '✗' : '✓'}</span
-						>
-						<span class="badge badge-ghost badge-sm"
-							>{m.common_tvShows()}: {client.allowTv === false ? '✗' : '✓'}</span
-						>{:else}<span class="badge badge-ghost badge-sm"
-							>{m.common_movies()}: {client.movieCategory ?? '-'}</span
-						>
-						<span class="badge badge-ghost badge-sm"
-							>{m.common_tvShows()}: {client.tvCategory ?? '-'}</span
-						>{/if}
+					{#if isDebrid(client)}<span class="badge badge-ghost badge-sm">
+							{m.common_movies()}: {client.allowMovies === false ? '✗' : '✓'}
+						</span>
+						<span class="badge badge-ghost badge-sm">
+							{m.common_tvShows()}: {client.allowTv === false ? '✗' : '✓'}
+						</span>{:else}<span class="badge badge-ghost badge-sm">
+							{m.common_movies()}: {client.movieCategory ?? '-'}
+						</span>
+						<span class="badge badge-ghost badge-sm">
+							{m.common_tvShows()}: {client.tvCategory ?? '-'}
+						</span>{/if}
 				</div>
 
 				<div
@@ -352,9 +352,9 @@
 						</td>
 						<td>{getDownloaderTypeLabel(client.implementation)}</td>
 						<td>
-							<span class="badge badge-outline badge-sm"
-								>{getProtocolLabel(client.implementation)}</span
-							>
+							<span class="badge badge-outline badge-sm">
+								{getProtocolLabel(client.implementation)}
+							</span>
 						</td>
 						<td>
 							<div class="font-mono text-sm">
@@ -364,19 +364,19 @@
 						<td>
 							<div class="flex flex-col gap-1">
 								{#if isDebrid(client)}
-									<span class="badge badge-ghost badge-sm"
-										>{m.common_movies()}: {client.allowMovies === false ? '✗' : '✓'}</span
-									>
-									<span class="badge badge-ghost badge-sm"
-										>{m.common_tvShows()}: {client.allowTv === false ? '✗' : '✓'}</span
-									>
+									<span class="badge badge-ghost badge-sm">
+										{m.common_movies()}: {client.allowMovies === false ? '✗' : '✓'}
+									</span>
+									<span class="badge badge-ghost badge-sm">
+										{m.common_tvShows()}: {client.allowTv === false ? '✗' : '✓'}
+									</span>
 								{:else}
-									<span class="badge badge-ghost badge-sm"
-										>{m.common_movies()}: {client.movieCategory ?? '-'}</span
-									>
-									<span class="badge badge-ghost badge-sm"
-										>{m.common_tvShows()}: {client.tvCategory ?? '-'}</span
-									>
+									<span class="badge badge-ghost badge-sm">
+										{m.common_movies()}: {client.movieCategory ?? '-'}
+									</span>
+									<span class="badge badge-ghost badge-sm">
+										{m.common_tvShows()}: {client.tvCategory ?? '-'}
+									</span>
 								{/if}
 							</div>
 						</td>

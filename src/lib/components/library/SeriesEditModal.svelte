@@ -510,9 +510,9 @@
 				/>
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="series-quality-profile">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_seriesEdit_qualityProfile()}</span
-						>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_seriesEdit_qualityProfile()}
+						</span>
 					</label>
 					<select
 						id="series-quality-profile"
@@ -520,13 +520,13 @@
 						class="select-bordered select w-full select-sm"
 					>
 						{#if defaultProfile}
-							<option value="" hidden
-								>{defaultProfile?.name ?? m.common_default()} ({m.common_default()})</option
-							>
+							<option value="" hidden>
+								{defaultProfile?.name ?? m.common_default()} ({m.common_default()})
+							</option>
 						{/if}
-						<option value={defaultProfile?.id ?? ''}
-							>{defaultProfile?.name ?? m.common_default()} ({m.common_default()})</option
-						>
+						<option value={defaultProfile?.id ?? ''}>
+							{defaultProfile?.name ?? m.common_default()} ({m.common_default()})
+						</option>
 						{#each nonDefaultProfiles as profile (profile.id)}
 							<option value={profile.id}>{profile.name}</option>
 						{/each}
@@ -552,9 +552,9 @@
 				</div>
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="series-language-profile">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_subtitleProfile_label()}</span
-						>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_subtitleProfile_label()}
+						</span>
 					</label>
 					<select
 						id="series-language-profile"
@@ -574,9 +574,9 @@
 				<div class="grid grid-cols-2 gap-3">
 					<div class="form-control w-full">
 						<label class="label py-0.5" for="series-type">
-							<span class="label-text text-xs text-base-content/80"
-								>{m.library_seriesEdit_seriesType()}</span
-							>
+							<span class="label-text text-xs text-base-content/80">
+								{m.library_seriesEdit_seriesType()}
+							</span>
 						</label>
 						<select
 							id="series-type"
@@ -661,9 +661,9 @@
 			</h4>
 			<div class="space-y-3">
 				<label class="label cursor-pointer">
-					<span class="label-text text-xs text-base-content/80"
-						>{m.library_seriesEdit_seasonFolders()}</span
-					>
+					<span class="label-text text-xs text-base-content/80">
+						{m.library_seriesEdit_seasonFolders()}
+					</span>
 					<input
 						type="checkbox"
 						class="toggle toggle-primary toggle-sm"
@@ -673,9 +673,9 @@
 
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="series-root-folder">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_seriesEdit_rootFolder()}</span
-						>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_seriesEdit_rootFolder()}
+						</span>
 					</label>
 					<select
 						id="series-root-folder"
@@ -686,9 +686,9 @@
 							<option value="" disabled>{m.common_notSet()}</option>
 						{/if}
 						{#if selectedRootFolderOutOfPolicy && selectedRootFolderObj}
-							<option value={selectedRootFolderObj.id}
-								>{selectedRootFolderObj.path} (current)</option
-							>
+							<option value={selectedRootFolderObj.id}>
+								{selectedRootFolderObj.path} (current)
+							</option>
 						{/if}
 						{#each eligibleRootFolders as folder (folder.id)}
 							<option value={folder.id}>
@@ -709,9 +709,9 @@
 
 				{#if canMoveExistingFiles}
 					<label class="label cursor-pointer">
-						<span class="label-text text-xs text-warning"
-							>Move existing files to new root folder</span
-						>
+						<span class="label-text text-xs text-warning">
+							Move existing files to new root folder
+						</span>
 						<input
 							type="checkbox"
 							class="toggle toggle-primary toggle-sm"

@@ -98,19 +98,19 @@
 <div class="rounded-lg bg-base-200/50 p-3">
 	<div class="mb-2 flex items-center gap-1.5">
 		<Clock class="h-3.5 w-3.5 text-base-content/50" />
-		<span class="text-xs font-semibold text-base-content/70"
-			>{m.downloadClientModal_stalledDownloads()}</span
-		>
-		<span class="badge badge-ghost badge-xs text-[10px]"
-			>{m.downloadClientModal_stalledGlobal()}</span
-		>
+		<span class="text-xs font-semibold text-base-content/70">
+			{m.downloadClientModal_stalledDownloads()}
+		</span>
+		<span class="badge badge-ghost badge-xs text-[10px]">
+			{m.downloadClientModal_stalledGlobal()}
+		</span>
 	</div>
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 		<div class="form-control min-w-0">
 			<label class="label px-0 py-1" for="stalled-timeout-modal">
-				<span class="label-text text-xs whitespace-nowrap"
-					>{m.downloadClientModal_stalledTimeout({ threshold: stalledThreshold })}</span
-				>
+				<span class="label-text text-xs whitespace-nowrap">
+					{m.downloadClientModal_stalledTimeout({ threshold: stalledThreshold })}
+				</span>
 			</label>
 			<input
 				id="stalled-timeout-modal"
@@ -123,9 +123,9 @@
 		</div>
 		<div class="form-control min-w-0">
 			<label class="label px-0 py-1" for="stalled-progress-timeout-modal">
-				<span class="label-text text-xs whitespace-nowrap"
-					>{m.downloadClientModal_stalledProgressTimeout({ threshold: stalledThreshold })}</span
-				>
+				<span class="label-text text-xs whitespace-nowrap">
+					{m.downloadClientModal_stalledProgressTimeout({ threshold: stalledThreshold })}
+				</span>
 			</label>
 			<input
 				id="stalled-progress-timeout-modal"
@@ -138,9 +138,9 @@
 		</div>
 		<div class="form-control min-w-0">
 			<label class="label px-0 py-1" for="stalled-threshold-modal">
-				<span class="label-text text-xs whitespace-nowrap"
-					>{m.downloadClientModal_stalledProgress()}</span
-				>
+				<span class="label-text text-xs whitespace-nowrap">
+					{m.downloadClientModal_stalledProgress()}
+				</span>
 			</label>
 			<input
 				id="stalled-threshold-modal"
@@ -154,9 +154,9 @@
 		</div>
 		<div class="form-control min-w-0">
 			<label class="label px-0 py-1" for="stalled-blocklist-modal">
-				<span class="label-text text-xs whitespace-nowrap"
-					>{m.downloadClientModal_stalledBlocklist()}</span
-				>
+				<span class="label-text text-xs whitespace-nowrap">
+					{m.downloadClientModal_stalledBlocklist()}
+				</span>
 			</label>
 			<input
 				id="stalled-blocklist-modal"
@@ -207,12 +207,12 @@
 	<div class="rounded-lg bg-base-200/50 p-3">
 		<div class="mb-2 flex items-center gap-1.5">
 			<Skull class="h-3.5 w-3.5 text-base-content/50" />
-			<span class="text-xs font-semibold text-base-content/70"
-				>{m.downloadClientModal_deadTorrents()}</span
-			>
-			<span class="badge badge-ghost badge-xs text-[10px]"
-				>{m.downloadClientModal_stalledGlobal()}</span
-			>
+			<span class="text-xs font-semibold text-base-content/70">
+				{m.downloadClientModal_deadTorrents()}
+			</span>
+			<span class="badge badge-ghost badge-xs text-[10px]">
+				{m.downloadClientModal_stalledGlobal()}
+			</span>
 			<input
 				type="checkbox"
 				class="toggle ml-auto toggle-sm"
@@ -224,9 +224,9 @@
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				<div class="form-control min-w-0">
 					<label class="label px-0 py-1" for="dead-no-progress-modal">
-						<span class="label-text text-xs whitespace-nowrap"
-							>{m.downloadClientModal_deadNoProgress()}</span
-						>
+						<span class="label-text text-xs whitespace-nowrap">
+							{m.downloadClientModal_deadNoProgress()}
+						</span>
 					</label>
 					<input
 						id="dead-no-progress-modal"
@@ -239,9 +239,9 @@
 				</div>
 				<div class="form-control min-w-0">
 					<label class="label px-0 py-1" for="dead-metadata-modal">
-						<span class="label-text text-xs whitespace-nowrap"
-							>{m.downloadClientModal_deadMetadata()}</span
-						>
+						<span class="label-text text-xs whitespace-nowrap">
+							{m.downloadClientModal_deadMetadata()}
+						</span>
 					</label>
 					<input
 						id="dead-metadata-modal"
@@ -254,9 +254,9 @@
 				</div>
 				<div class="form-control min-w-0">
 					<label class="label px-0 py-1" for="dead-grace-modal">
-						<span class="label-text text-xs whitespace-nowrap"
-							>{m.downloadClientModal_deadGrace()}</span
-						>
+						<span class="label-text text-xs whitespace-nowrap">
+							{m.downloadClientModal_deadGrace()}
+						</span>
 					</label>
 					<input
 						id="dead-grace-modal"
@@ -269,9 +269,9 @@
 				</div>
 				<div class="form-control min-w-0">
 					<label class="label px-0 py-1" for="dead-strikes-modal">
-						<span class="label-text text-xs whitespace-nowrap"
-							>{m.downloadClientModal_deadStrikes()}</span
-						>
+						<span class="label-text text-xs whitespace-nowrap">
+							{m.downloadClientModal_deadStrikes()}
+						</span>
 					</label>
 					<input
 						id="dead-strikes-modal"
@@ -285,9 +285,9 @@
 				</div>
 				<div class="form-control min-w-0 sm:col-span-2">
 					<label class="label px-0 py-1" for="dead-private-modal">
-						<span class="label-text text-xs whitespace-nowrap"
-							>{m.downloadClientModal_deadPrivate()}</span
-						>
+						<span class="label-text text-xs whitespace-nowrap">
+							{m.downloadClientModal_deadPrivate()}
+						</span>
 					</label>
 					<select
 						id="dead-private-modal"

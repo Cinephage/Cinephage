@@ -79,9 +79,9 @@
 													</span>
 												{/if}
 												{#if (folder.mediaSubType ?? 'standard') === 'anime'}
-													<span class="badge badge-sm badge-accent"
-														>{m.settings_general_badgeAnime()}</span
-													>
+													<span class="badge badge-sm badge-accent">
+														{m.settings_general_badgeAnime()}
+													</span>
 												{/if}
 												{#if folder.readOnly}
 													<span

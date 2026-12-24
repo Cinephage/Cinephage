@@ -96,9 +96,9 @@
 						{m.library_import_tryAgain()}
 					</button>
 					{#if originLibraryLink}
-						<a class="btn btn-outline btn-sm" href={originLibraryLink}
-							>{m.library_import_backToLibraryItem()}</a
-						>
+						<a class="btn btn-outline btn-sm" href={originLibraryLink}>
+							{m.library_import_backToLibraryItem()}
+						</a>
 					{/if}
 				</div>
 			</div>
@@ -202,9 +202,9 @@
 						</button>
 					{/if}
 					{#if !hideImportAnother}
-						<button class="btn btn-ghost btn-sm" onclick={onReset}
-							>{m.library_import_importAnother()}</button
-						>
+						<button class="btn btn-ghost btn-sm" onclick={onReset}>
+							{m.library_import_importAnother()}
+						</button>
 					{/if}
 				</div>
 			</div>

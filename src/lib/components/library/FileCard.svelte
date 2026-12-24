@@ -128,9 +128,9 @@
 	<div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 md:gap-x-4">
 		<!-- Streaming tag before size for streamer profiles -->
 		{#if isStreamerProfile}
-			<span class="badge max-w-full truncate badge-sm badge-secondary"
-				>{m.library_fileCard_streaming()}</span
-			>
+			<span class="badge max-w-full truncate badge-sm badge-secondary">
+				{m.library_fileCard_streaming()}
+			</span>
 		{/if}
 
 		<!-- Quality badges -->
@@ -147,11 +147,9 @@
 		<!-- Date added -->
 		<div class="flex items-center gap-1 text-sm text-base-content/70">
 			<Calendar size={14} />
-			<span
-				>{file.dateAdded
-					? formatDisplayDateShort(file.dateAdded)
-					: m.library_fileCard_unknownDate()}</span
-			>
+			<span>
+				{file.dateAdded ? formatDisplayDateShort(file.dateAdded) : m.library_fileCard_unknownDate()}
+			</span>
 		</div>
 
 		<!-- Release group -->
@@ -198,16 +196,14 @@
 				</span>
 			{/if}
 			{#if file.mediaInfo.audioLanguages && file.mediaInfo.audioLanguages.length > 0}
-				<span
-					>{m.library_fileCard_languagesLabel()}: {file.mediaInfo.audioLanguages.join(', ')}</span
-				>
+				<span>
+					{m.library_fileCard_languagesLabel()}: {file.mediaInfo.audioLanguages.join(', ')}
+				</span>
 			{/if}
 			{#if file.mediaInfo.subtitleLanguages && file.mediaInfo.subtitleLanguages.length > 0}
-				<span
-					>{m.library_fileCard_subtitlesLabel()}: {file.mediaInfo.subtitleLanguages.join(
-						', '
-					)}</span
-				>
+				<span>
+					{m.library_fileCard_subtitlesLabel()}: {file.mediaInfo.subtitleLanguages.join(', ')}
+				</span>
 			{/if}
 		</div>
 	{/if}

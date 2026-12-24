@@ -489,8 +489,9 @@
 									<span class="badge badge-sm">{group.count}</span>
 								{/if}
 								{#if flatItem?.sizeBytes}
-									<span class="text-xs text-base-content/50">{formatBytes(flatItem.sizeBytes)}</span
-									>
+									<span class="text-xs text-base-content/50">
+										{formatBytes(flatItem.sizeBytes)}
+									</span>
 								{/if}
 								{#if flatItem?.href}
 									<a
@@ -652,9 +653,9 @@
 												{/each}
 											{/if}
 											{#if item.sizeBytes}
-												<span class="text-xs text-base-content/50"
-													>{formatBytes(item.sizeBytes)}</span
-												>
+												<span class="text-xs text-base-content/50">
+													{formatBytes(item.sizeBytes)}
+												</span>
 											{/if}
 											{#if item.href}
 												<a

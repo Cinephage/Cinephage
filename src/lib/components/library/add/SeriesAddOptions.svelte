@@ -302,9 +302,9 @@
 		bind:checked={monitorSpecials}
 	/>
 	<div class="min-w-0">
-		<span class="flex items-center gap-2 text-sm font-medium"
-			>{m.library_add_monitorSpecials()}</span
-		>
+		<span class="flex items-center gap-2 text-sm font-medium">
+			{m.library_add_monitorSpecials()}
+		</span>
 		<p class="text-xs text-base-content/60">
 			{monitorSpecials ? m.library_add_monitorSpecialsYes() : m.library_add_monitorSpecialsNo()}
 		</p>

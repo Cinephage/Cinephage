@@ -136,9 +136,9 @@
 							autocomplete="new-password"
 						/>
 						{#if mismatch}
-							<span class="label-text-alt mt-1 text-error"
-								>{m.passwordReset_passwordMismatch()}</span
-							>
+							<span class="label-text-alt mt-1 text-error">
+								{m.passwordReset_passwordMismatch()}
+							</span>
 						{/if}
 					</div>
 

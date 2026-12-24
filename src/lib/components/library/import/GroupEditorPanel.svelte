@@ -210,11 +210,11 @@
 						{m.library_import_filesDetected()}
 						<span class="font-medium">{activeGroup.detectedFileCount}</span>
 						{#if activeGroup.detectedSeasons && activeGroup.detectedSeasons.length > 1}
-							<span class="ml-2"
-								>{m.library_import_seasonsDetectedInline({
+							<span class="ml-2">
+								{m.library_import_seasonsDetectedInline({
 									seasons: activeGroup.detectedSeasons.join(', ')
-								})}</span
-							>
+								})}
+							</span>
 						{/if}
 					</div>
 				{/if}
@@ -407,16 +407,16 @@
 			<div class="alert text-sm alert-warning">
 				<span>
 					{m.library_import_parsedFileSuggests()}
-					<strong
-						>{activeGroup.parsedTitle}{#if activeGroup.parsedYear}
-							({activeGroup.parsedYear}){/if}</strong
-					>,
+					<strong>
+						{activeGroup.parsedTitle}{#if activeGroup.parsedYear}
+							({activeGroup.parsedYear}){/if}
+					</strong>,
 					{m.library_import_butImportOpenedFor()}
-					<strong
-						>{routeImportContext.title ||
+					<strong>
+						{routeImportContext.title ||
 							`TMDB ${routeImportContext.tmdbId}`}{#if routeImportContext.year}
-							({routeImportContext.year}){/if}</strong
-					>.
+							({routeImportContext.year}){/if}
+					</strong>.
 				</span>
 			</div>
 		{/if}
@@ -424,16 +424,16 @@
 			<div class="alert text-sm alert-warning">
 				<span>
 					{m.library_import_importOpenedFor()}
-					<strong
-						>{routeImportContext.title ||
+					<strong>
+						{routeImportContext.title ||
 							`TMDB ${routeImportContext.tmdbId}`}{#if routeImportContext.year}
-							({routeImportContext.year}){/if}</strong
-					>,
+							({routeImportContext.year}){/if}
+					</strong>,
 					{m.library_import_butSelectedMatchIs()}
-					<strong
-						>{selectedMatch.title}{#if selectedMatch.year}
-							({selectedMatch.year}){/if}</strong
-					>".
+					<strong>
+						{selectedMatch.title}{#if selectedMatch.year}
+							({selectedMatch.year}){/if}
+					</strong>".
 				</span>
 			</div>
 		{/if}
@@ -449,9 +449,9 @@
 							{selectedMatch.title}{#if selectedMatch.year}
 								<span class="text-base-content/60">({selectedMatch.year})</span>{/if}
 						</span>
-						<span class="badge badge-outline badge-xs"
-							>{selectedMatch.mediaType === 'movie' ? m.common_movie() : m.ui_mediaType_tv()}</span
-						>
+						<span class="badge badge-outline badge-xs">
+							{selectedMatch.mediaType === 'movie' ? m.common_movie() : m.ui_mediaType_tv()}
+						</span>
 						{#if selectedMatch.inLibrary}
 							<span class="badge badge-xs badge-success">{m.library_import_inLibrary()}</span>
 						{/if}
@@ -562,15 +562,15 @@
 									{#if match.year}<span class="text-base-content/60">({match.year})</span>{/if}
 								</div>
 								<div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
-									<span class="badge badge-outline badge-sm"
-										>{match.mediaType === 'movie' ? m.common_movie() : m.ui_mediaType_tv()}</span
-									>
+									<span class="badge badge-outline badge-sm">
+										{match.mediaType === 'movie' ? m.common_movie() : m.ui_mediaType_tv()}
+									</span>
 									{#if match.confidence > 0}
-										<span class="badge badge-ghost badge-sm"
-											>{m.library_import_confidenceMatch({
+										<span class="badge badge-ghost badge-sm">
+											{m.library_import_confidenceMatch({
 												percent: Math.round(match.confidence * 100)
-											})}</span
-										>
+											})}
+										</span>
 									{/if}
 									{#if match.inLibrary}
 										<span class="badge badge-sm badge-success">{m.library_import_inLibrary()}</span>
@@ -807,21 +807,21 @@
 											<div class="truncate">{group.displayName}</div>
 											<div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
 												{#if getGroupStatus(group) === 'imported'}
-													<span class="badge badge-sm badge-success"
-														>{m.library_import_badgeImported()}</span
-													>
+													<span class="badge badge-sm badge-success">
+														{m.library_import_badgeImported()}
+													</span>
 												{:else if getGroupStatus(group) === 'skipped'}
-													<span class="badge badge-ghost badge-sm"
-														>{m.library_import_badgeSkipped()}</span
-													>
+													<span class="badge badge-ghost badge-sm">
+														{m.library_import_badgeSkipped()}
+													</span>
 												{:else if getGroupStatus(group) === 'ready'}
-													<span class="badge badge-sm badge-success"
-														>{m.library_import_badgeReady()}</span
-													>
+													<span class="badge badge-sm badge-success">
+														{m.library_import_badgeReady()}
+													</span>
 												{:else}
-													<span class="badge badge-sm badge-warning"
-														>{m.library_import_badgeNeedsInput()}</span
-													>
+													<span class="badge badge-sm badge-warning">
+														{m.library_import_badgeNeedsInput()}
+													</span>
 												{/if}
 												{#if episodeInfo}
 													<span
@@ -830,9 +830,9 @@
 														{formatEpisodePill(episodeInfo)}
 													</span>
 													{#if episodeInfo.title}
-														<span class="truncate text-base-content/70 italic"
-															>{episodeInfo.title}</span
-														>
+														<span class="truncate text-base-content/70 italic">
+															{episodeInfo.title}
+														</span>
 													{/if}
 												{/if}
 											</div>

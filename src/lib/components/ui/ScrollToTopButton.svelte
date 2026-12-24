@@ -23,8 +23,8 @@
 		onclick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
 		aria-label="Scroll to top"
 	>
-		<svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"
-			><path d="M8 12V4M4 8l4-4 4 4" /></svg
-		>
+		<svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
+			<path d="M8 12V4M4 8l4-4 4 4" />
+		</svg>
 	</button>
 {/if}

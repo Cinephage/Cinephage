@@ -866,9 +866,9 @@
 				<span class="hidden text-xs text-warning sm:inline">{m.music_noRootFolder()}</span>
 			{/if}
 			{#if data.scanIssueCount > 0}
-				<a class="text-xs text-warning hover:underline" href={resolve('library/music/scan-issues')}
-					>{m.music_scanIssuesBanner({ count: data.scanIssueCount })}</a
-				>
+				<a class="text-xs text-warning hover:underline" href={resolve('library/music/scan-issues')}>
+					{m.music_scanIssuesBanner({ count: data.scanIssueCount })}
+				</a>
 			{/if}
 		{/snippet}
 

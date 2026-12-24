@@ -124,21 +124,21 @@
 		</p>
 
 		<div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
-			<span class="badge badge-primary"
-				>{m.library_import_selectedCount({ count: selectedImportGroupCount })}</span
-			>
-			<span class="badge badge-success"
-				>{m.library_import_readyCount({ count: readyGroupCount })}</span
-			>
+			<span class="badge badge-primary">
+				{m.library_import_selectedCount({ count: selectedImportGroupCount })}
+			</span>
+			<span class="badge badge-success">
+				{m.library_import_readyCount({ count: readyGroupCount })}
+			</span>
 			{#if selectedNeedsInputCount > 0}
-				<span class="badge badge-warning"
-					>{m.library_import_needInputCount({ count: selectedNeedsInputCount })}</span
-				>
+				<span class="badge badge-warning">
+					{m.library_import_needInputCount({ count: selectedNeedsInputCount })}
+				</span>
 			{/if}
 			{#if skippedGroupCount > 0}
-				<span class="badge badge-ghost"
-					>{m.library_import_skippedCount({ count: skippedGroupCount })}</span
-				>
+				<span class="badge badge-ghost">
+					{m.library_import_skippedCount({ count: skippedGroupCount })}
+				</span>
 			{/if}
 		</div>
 	</div>
@@ -227,12 +227,12 @@
 						>
 							<option disabled value="">{m.library_import_selectRootFolder()}</option>
 							{#each destinationOptions as folder (folder.id)}
-								<option value={folder.id}
-									>{folder.name}
+								<option value={folder.id}>
+									{folder.name}
 									{#if folder.defaultRootFolderPath}
 										- {folder.defaultRootFolderPath}
-									{/if}</option
-								>
+									{/if}
+								</option>
 							{/each}
 						</select>
 					</div>
@@ -267,12 +267,12 @@
 								>
 									<option disabled value="">{m.library_import_selectRootFolder()}</option>
 									{#each movieBulkOptions as folder (folder.id)}
-										<option value={folder.id}
-											>{folder.name}
+										<option value={folder.id}>
+											{folder.name}
 											{#if folder.defaultRootFolderPath}
 												- {folder.defaultRootFolderPath}
-											{/if}</option
-										>
+											{/if}
+										</option>
 									{/each}
 								</select>
 							</div>
@@ -301,12 +301,12 @@
 								>
 									<option disabled value="">{m.library_import_selectRootFolder()}</option>
 									{#each tvBulkOptions as folder (folder.id)}
-										<option value={folder.id}
-											>{folder.name}
+										<option value={folder.id}>
+											{folder.name}
 											{#if folder.defaultRootFolderPath}
 												- {folder.defaultRootFolderPath}
-											{/if}</option
-										>
+											{/if}
+										</option>
 									{/each}
 								</select>
 							</div>
@@ -333,12 +333,12 @@
 										? ''
 										: '-rotate-90'}"
 								/>
-								<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase"
-									>{m.common_movies()}</span
-								>
-								<span class="text-[11px] font-normal text-base-content/60 normal-case"
-									>({m.library_import_perItemOverrideHint()})</span
-								>
+								<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+									{m.common_movies()}
+								</span>
+								<span class="text-[11px] font-normal text-base-content/60 normal-case">
+									({m.library_import_perItemOverrideHint()})
+								</span>
 							</span>
 							<span class="text-xs text-base-content/80">{movieDestinationSections.length}</span>
 						</button>
@@ -363,12 +363,12 @@
 										? ''
 										: '-rotate-90'}"
 								/>
-								<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase"
-									>{m.common_tvShows()}</span
-								>
-								<span class="text-[11px] font-normal text-base-content/60 normal-case"
-									>({m.library_import_perItemOverrideHint()})</span
-								>
+								<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+									{m.common_tvShows()}
+								</span>
+								<span class="text-[11px] font-normal text-base-content/60 normal-case">
+									({m.library_import_perItemOverrideHint()})
+								</span>
 							</span>
 							<span class="text-xs text-base-content/80">{tvDestinationSections.length}</span>
 						</button>
@@ -495,9 +495,9 @@
 			</span>
 			<span>
 				<span class="block font-medium">{m.library_import_runInBackground()}</span>
-				<span class="block text-sm text-base-content/70"
-					>{m.library_import_runInBackgroundHint()}</span
-				>
+				<span class="block text-sm text-base-content/70">
+					{m.library_import_runInBackgroundHint()}
+				</span>
 			</span>
 		</span>
 		<input
@@ -509,9 +509,9 @@
 	</label>
 
 	<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-		<button class="btn btn-ghost" onclick={() => onGoToStep(2)}
-			>{m.library_import_backToReview()}</button
-		>
+		<button class="btn btn-ghost" onclick={() => onGoToStep(2)}>
+			{m.library_import_backToReview()}
+		</button>
 		<button
 			class="btn btn-primary"
 			onclick={onBulkImport}

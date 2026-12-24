@@ -199,8 +199,9 @@
 	</div>
 
 	<div class="mt-4 flex justify-end gap-2">
-		<button type="button" class="btn btn-ghost btn-sm" onclick={onClose}>{m.action_cancel()}</button
-		>
+		<button type="button" class="btn btn-ghost btn-sm" onclick={onClose}>
+			{m.action_cancel()}
+		</button>
 		<button
 			type="button"
 			class="btn btn-primary btn-sm"

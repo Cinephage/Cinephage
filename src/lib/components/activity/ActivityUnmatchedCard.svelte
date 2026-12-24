@@ -659,9 +659,9 @@
 				class="mt-3 grid gap-4 border-t border-base-content/10 pt-4 md:grid-cols-2 lg:grid-cols-3"
 			>
 				<div class="space-y-2">
-					<label class="text-sm font-medium" for="unmatched-status-filter"
-						>{m.common_status()}</label
-					>
+					<label class="text-sm font-medium" for="unmatched-status-filter">
+						{m.common_status()}
+					</label>
 					<select
 						id="unmatched-status-filter"
 						class="select-bordered select w-full select-sm"
@@ -680,9 +680,9 @@
 					</select>
 				</div>
 				<div class="space-y-2">
-					<label class="text-sm font-medium" for="unmatched-protocol-filter"
-						>{m.activity_detail_protocol()}</label
-					>
+					<label class="text-sm font-medium" for="unmatched-protocol-filter">
+						{m.activity_detail_protocol()}
+					</label>
 					<select
 						id="unmatched-protocol-filter"
 						class="select-bordered select w-full select-sm"
@@ -701,9 +701,9 @@
 					</select>
 				</div>
 				<div class="space-y-2">
-					<label class="text-sm font-medium" for="unmatched-resolution-filter"
-						>{m.activity_filters_resolution()}</label
-					>
+					<label class="text-sm font-medium" for="unmatched-resolution-filter">
+						{m.activity_filters_resolution()}
+					</label>
 					<select
 						id="unmatched-resolution-filter"
 						class="select-bordered select w-full select-sm"
@@ -720,9 +720,9 @@
 					</select>
 				</div>
 				<div class="space-y-2 md:col-span-2">
-					<label class="text-sm font-medium" for="unmatched-start-date"
-						>{m.activity_filters_dateRange()}</label
-					>
+					<label class="text-sm font-medium" for="unmatched-start-date">
+						{m.activity_filters_dateRange()}
+					</label>
 					<div class="flex flex-wrap items-center gap-2">
 						<input
 							id="unmatched-start-date"
@@ -757,9 +757,9 @@
 				onClearAll={clearAllUnmatchedFilters}
 			/>
 			<div class="flex flex-wrap items-center gap-2">
-				<span class="text-sm font-bold tracking-wide text-base-content/70"
-					>{m.activity_queue_bulkActionsHeading()}</span
-				>
+				<span class="text-sm font-bold tracking-wide text-base-content/70">
+					{m.activity_queue_bulkActionsHeading()}
+				</span>
 				<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 
 				{#if selected.size > 0}
@@ -996,13 +996,13 @@
 								{#if item.attachable}
 									<span class="text-sm">{item.attachable.title}</span>
 								{:else if item.suggestion}
-									<span class="text-sm"
-										>{item.suggestion.title}{#if item.suggestion.year}
+									<span class="text-sm">
+										{item.suggestion.title}{#if item.suggestion.year}
 											({item.suggestion.year}){/if}
-										<span class="text-base-content/50"
-											>· {Math.round(item.suggestion.confidence * 100)}%</span
-										></span
-									>
+										<span class="text-base-content/50">
+											· {Math.round(item.suggestion.confidence * 100)}%
+										</span>
+									</span>
 								{:else}
 									<span class="text-base-content/40">{m.activity_unmatched_noMatch()}</span>
 								{/if}
@@ -1021,18 +1021,20 @@
 											<div class="flex flex-wrap items-center gap-1.5 text-sm">
 												<span
 													class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>{idLabel(item.protocol)}</span
 												>
-												<span class="rounded bg-base-100 px-2 py-1 font-mono text-xs"
-													>{item.hash}</span
-												>
+													{idLabel(item.protocol)}
+												</span>
+												<span class="rounded bg-base-100 px-2 py-1 font-mono text-xs">
+													{item.hash}
+												</span>
 											</div>
 											{#if item.category}
 												<div class="text-sm">
 													<span
 														class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-														>{m.activity_unmatched_detailCategory()}</span
 													>
+														{m.activity_unmatched_detailCategory()}
+													</span>
 													<span class="rounded bg-base-100 px-2 py-1">{item.category}</span>
 												</div>
 											{/if}
@@ -1040,11 +1042,12 @@
 												<div class="text-sm">
 													<span
 														class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-														>{m.common_added()}</span
 													>
-													<span class="rounded bg-base-100 px-2 py-1" title={item.date}
-														>{formatRelativeTime(item.date)}</span
-													>
+														{m.common_added()}
+													</span>
+													<span class="rounded bg-base-100 px-2 py-1" title={item.date}>
+														{formatRelativeTime(item.date)}
+													</span>
 												</div>
 											{/if}
 
@@ -1097,9 +1100,9 @@
 										<div
 											class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 										>
-											<span class="mr-2 font-semibold text-base-content/50"
-												>{m.activity_unmatched_detailRelease()}</span
-											>
+											<span class="mr-2 font-semibold text-base-content/50">
+												{m.activity_unmatched_detailRelease()}
+											</span>
 											<span class="text-base-content/80">{item.name}</span>
 										</div>
 
@@ -1112,9 +1115,9 @@
 												<div
 													class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 												>
-													<span class="font-medium text-base-content/55"
-														>{m.activity_table_quality()}</span
-													>
+													<span class="font-medium text-base-content/55">
+														{m.activity_table_quality()}
+													</span>
 													<div class="flex flex-wrap justify-end gap-1">
 														{#each qualityBadges(item) as badge (badge)}
 															<span class="badge badge-outline badge-xs">{badge}</span>
@@ -1125,9 +1128,9 @@
 											<div
 												class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 											>
-												<span class="font-medium text-base-content/55"
-													>{m.activity_table_group()}</span
-												>
+												<span class="font-medium text-base-content/55">
+													{m.activity_table_group()}
+												</span>
 												<span class="text-base-content/70">{item.releaseGroup || '-'}</span>
 											</div>
 											<div
@@ -1137,14 +1140,15 @@
 												<span class="font-semibold">{formatBytes(item.size)}</span>
 											</div>
 											<div class="flex items-center justify-between px-3 py-2 text-sm">
-												<span class="font-medium text-base-content/55"
-													>{m.activity_unmatched_colClient()}</span
-												>
-												<span class="text-base-content/70"
-													>{item.clientName}
-													<span class="text-base-content/40">({protocolLabels[item.protocol]})</span
-													></span
-												>
+												<span class="font-medium text-base-content/55">
+													{m.activity_unmatched_colClient()}
+												</span>
+												<span class="text-base-content/70">
+													{item.clientName}
+													<span class="text-base-content/40">
+														({protocolLabels[item.protocol]})
+													</span>
+												</span>
 											</div>
 										</div>
 
@@ -1152,9 +1156,9 @@
 											<div
 												class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50"
-													>{m.activity_unmatched_detailSavePath()}</span
-												>
+												<span class="mr-2 font-semibold text-base-content/50">
+													{m.activity_unmatched_detailSavePath()}
+												</span>
 												<span class="text-base-content/80">{item.savePath}</span>
 											</div>
 										{/if}
@@ -1163,30 +1167,30 @@
 											<div
 												class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 text-sm"
 											>
-												<span class="mr-2 font-semibold text-base-content/50"
-													>{m.activity_unmatched_detailLibraryMatch()}</span
-												>
-												<span class="text-base-content/80"
-													>{item.attachable.title} · {item.attachable.mediaType === 'movie'
+												<span class="mr-2 font-semibold text-base-content/50">
+													{m.activity_unmatched_detailLibraryMatch()}
+												</span>
+												<span class="text-base-content/80">
+													{item.attachable.title} · {item.attachable.mediaType === 'movie'
 														? m.common_movies()
-														: m.common_tvShows()} · tmdb:{item.attachable.tmdbId}</span
-												>
+														: m.common_tvShows()} · tmdb:{item.attachable.tmdbId}
+												</span>
 											</div>
 										{:else if item.suggestion}
 											<div
 												class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 text-sm"
 											>
-												<span class="mr-2 font-semibold text-base-content/50"
-													>{m.activity_unmatched_detailSuggestedMatch()}</span
-												>
-												<span class="text-base-content/80"
-													>{item.suggestion.title}
+												<span class="mr-2 font-semibold text-base-content/50">
+													{m.activity_unmatched_detailSuggestedMatch()}
+												</span>
+												<span class="text-base-content/80">
+													{item.suggestion.title}
 													{#if item.suggestion.year}({item.suggestion.year}){/if} · {item.suggestion
 														.mediaType === 'movie'
 														? m.common_movies()
 														: m.common_tvShows()} · {Math.round(item.suggestion.confidence * 100)}%
-													· tmdb:{item.suggestion.tmdbId}</span
-												>
+													· tmdb:{item.suggestion.tmdbId}
+												</span>
 											</div>
 										{/if}
 									</div>

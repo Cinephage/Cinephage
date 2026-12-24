@@ -72,17 +72,17 @@
 
 					<div class="hidden shrink-0 items-center gap-2 sm:flex">
 						{#if availability === 'downloaded'}
-							<span class="badge border-none bg-success/15 badge-sm text-success"
-								>{m.common_downloaded()}</span
-							>
+							<span class="badge border-none bg-success/15 badge-sm text-success">
+								{m.common_downloaded()}
+							</span>
 						{:else if availability === 'streaming'}
-							<span class="badge border-none bg-info/15 badge-sm text-info"
-								>{m.library_fileCard_streaming()}</span
-							>
+							<span class="badge border-none bg-info/15 badge-sm text-info">
+								{m.library_fileCard_streaming()}
+							</span>
 						{:else}
-							<span class="badge border-none bg-warning/15 badge-sm text-warning"
-								>{m.common_missing()}</span
-							>
+							<span class="badge border-none bg-warning/15 badge-sm text-warning">
+								{m.common_missing()}
+							</span>
 						{/if}
 					</div>
 
