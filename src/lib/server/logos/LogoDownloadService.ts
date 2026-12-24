@@ -1,5 +1,5 @@
 import { writeFile, mkdir, readdir, stat, rm } from 'fs/promises';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'system' as const });
@@ -27,6 +27,7 @@ export class LogoDownloadService extends EventEmitter {
 	};
 
 	private _abortController: AbortController | null = null;
+	private _running: Promise<void> | null = null;
 
 	constructor() {
 		super();
@@ -89,7 +90,11 @@ export class LogoDownloadService extends EventEmitter {
 		if (this._progress.status === 'downloading') {
 			throw new Error('Download already in progress');
 		}
+		this._running = this.downloadAll(onProgress);
+		return this._running;
+	}
 
+	private async downloadAll(onProgress?: (progress: LogoDownloadProgress) => void): Promise<void> {
 		this._abortController = new AbortController();
 		this._progress = { total: 0, downloaded: 0, current: '', status: 'downloading' };
 		invalidateLogoLibraryCache();
@@ -147,8 +152,7 @@ export class LogoDownloadService extends EventEmitter {
 
 				try {
 					// Ensure subdirectory exists
-					const dir = localPath.substring(0, localPath.lastIndexOf('/'));
-					await mkdir(dir, { recursive: true });
+					await mkdir(dirname(localPath), { recursive: true });
 
 					// Download the file
 					const fileRes = await fetch(rawUrl, {
@@ -204,7 +208,8 @@ export class LogoDownloadService extends EventEmitter {
 		} catch (error) {
 			this._progress.status = 'error';
 			this._progress.error = error instanceof Error ? error.message : 'Unknown error';
-			this.emit('error', { ...this._progress });
+			// Without a listener, an 'error' event throws in place of the cause.
+			if (this.listenerCount('error') > 0) this.emit('error', { ...this._progress });
 			onProgress?.({ ...this._progress });
 			throw error;
 		}
@@ -220,9 +225,11 @@ export class LogoDownloadService extends EventEmitter {
 	}
 
 	/**
-	 * Remove all downloaded logos
+	 * Remove all downloaded logos, and stop a download that is still running
 	 */
 	async remove(): Promise<void> {
+		this.cancel();
+		await this._running?.catch(() => {});
 		try {
 			await rm(LOGOS_DIR, { recursive: true, force: true });
 			this._progress = { total: 0, downloaded: 0, current: '', status: 'idle' };
