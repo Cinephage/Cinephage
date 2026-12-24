@@ -134,6 +134,12 @@ export interface TrackListTrack {
 	explicit?: boolean | null;
 	/** Null when the track has no file of its own (missing, or stream-backed). */
 	file?: TrackFile | null;
+	/** Set on lists that span albums, which name these on each row. */
+	artistId?: string;
+	artistName?: string;
+	albumId?: string;
+	albumTitle?: string;
+	albumMonitored?: boolean | null;
 }
 
 /**
@@ -203,6 +209,8 @@ export type AlbumWithTracks = AlbumCardData & { tracks: TrackListTrack[] };
 
 /** One row of the songs table, across the whole library. */
 export interface TrackTableRow {
+	albumMonitored?: boolean | null;
+	explicit?: boolean | null;
 	/** False when the album came along for other songs (a playlist import). */
 	monitored?: boolean | null;
 	id: string;

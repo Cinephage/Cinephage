@@ -2581,6 +2581,8 @@
 	"music_selectedFilesDeleted": "Файлы удалены, элементов: {count}.",
 	"music_releaseTypeEp": "EP",
 	"music_releaseTypeSingle": "Сингл",
+	"music_songFileDeleted": "Файл удалён.",
+	"music_goToAlbum": "Перейти к альбому",
 	"music_addMusicHint": "Поиск исполнителя, альбома или песни.",
 	"music_filters": "Фильтры",
 	"music_filterFile": "Статус файлов",

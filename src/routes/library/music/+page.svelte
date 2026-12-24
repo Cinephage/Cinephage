@@ -16,7 +16,7 @@
 		artistCardView,
 		artistRowView
 	} from '#lib/components/library/media-view.js';
-	import TrackTable from '#lib/components/music/TrackTable.svelte';
+	import TrackList from '#lib/components/music/TrackList.svelte';
 	import MusicSearchModal from '#lib/components/music/MusicSearchModal.svelte';
 	import MusicAddModal from '#lib/components/music/MusicAddModal.svelte';
 	import { viewPreferences } from '#lib/stores/view-preferences.svelte.js';
@@ -333,7 +333,6 @@
 
 	// Each list pages at the source; one sentinel asks every visible list for
 	// its next window.
-	const visibleSongs = $derived(songs);
 	const hasMoreRows = $derived(
 		searching
 			? songsHasMore || artistsHasMore || albumsHasMore
@@ -700,6 +699,76 @@
 		artistName: string;
 	} | null>(null);
 
+	const songRow = (id: string) => songs.find((entry) => entry.id === id)!;
+
+	function openSongSearch(track: TrackTableRow) {
+		songSearch = {
+			trackId: track.id,
+			trackTitle: track.title,
+			albumId: track.albumId,
+			albumTitle: track.albumTitle,
+			artistName: track.artistName
+		};
+	}
+
+	// Row changes are applied in place: reloading would drop the scroll position.
+	async function toggleSongMonitored(track: { id: string }, monitored: boolean) {
+		if (busySongIds.has(track.id)) return;
+		busySongIds.add(track.id);
+		try {
+			const response = await fetch(withBase(`/api/music/tracks/${track.id}`), {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ monitored })
+			});
+			if (!response.ok) {
+				const body = await response.json().catch(() => ({}));
+				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				return;
+			}
+			songs = songs.map((entry) => (entry.id === track.id ? { ...entry, monitored } : entry));
+			toastMonitored(songRow(track.id).title, monitored);
+		} catch (err) {
+			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
+		} finally {
+			busySongIds.delete(track.id);
+		}
+	}
+
+	let songFileTarget = $state<{ trackId: string; fileId: string; name: string } | null>(null);
+	let deletingSongFile = $state(false);
+
+	function askDeleteSongFile(track: { id: string }) {
+		const song = songRow(track.id);
+		if (song.file) songFileTarget = { trackId: song.id, fileId: song.file.id, name: song.title };
+	}
+
+	async function deleteSongFile(deleteFiles: boolean) {
+		const target = songFileTarget;
+		if (!target || deletingSongFile) return;
+		deletingSongFile = true;
+		try {
+			const response = await fetch(
+				withBase(`/api/music/files/${target.fileId}${deleteFiles ? '' : '?unmatch=true'}`),
+				{ method: 'DELETE' }
+			);
+			if (!response.ok) {
+				const body = await response.json().catch(() => ({}));
+				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				return;
+			}
+			songs = songs.map((entry) =>
+				entry.id === target.trackId ? { ...entry, hasFile: false, file: null } : entry
+			);
+			toasts.success(deleteFiles ? m.music_songFileDeleted() : m.library_filesUnmatched());
+			songFileTarget = null;
+		} catch (err) {
+			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
+		} finally {
+			deletingSongFile = false;
+		}
+	}
+
 	async function autoSearchSong(track: TrackTableRow) {
 		if (busySongIds.has(track.id)) return;
 		busySongIds.add(track.id);
@@ -948,6 +1017,21 @@
 <svelte:head><title>{m.nav_music()} · Cinephage</title></svelte:head>
 <svelte:window onkeydown={selection.handleKeydown} />
 
+{#snippet songList()}
+	<div class="overflow-hidden rounded-lg border border-base-300 bg-base-100">
+		<TrackList
+			tracks={songs}
+			embedded
+			acrossAlbums
+			onTrackMonitorToggle={isAdminUser ? toggleSongMonitored : undefined}
+			onAutoSearch={isAdminUser ? (track) => void autoSearchSong(songRow(track.id)) : undefined}
+			onOpenSearch={isAdminUser ? (track) => openSongSearch(songRow(track.id)) : undefined}
+			onDeleteFile={isAdminUser ? askDeleteSongFile : undefined}
+			busyTrackIds={busySongIds}
+		/>
+	</div>
+{/snippet}
+
 <div class="min-h-screen bg-base-100 pb-20">
 	<LibraryListHeader
 		title={m.nav_music()}
@@ -1159,19 +1243,7 @@
 						<h2 class="font-semibold">{m.music_tabSongs()}</h2>
 						<span class="badge badge-ghost badge-sm">{songsTotal}</span>
 					</div>
-					<TrackTable
-						tracks={visibleSongs as TrackTableRow[]}
-						onAutoSearch={autoSearchSong}
-						onOpenSearch={(track) =>
-							(songSearch = {
-								trackId: track.id,
-								trackTitle: track.title,
-								albumId: track.albumId,
-								albumTitle: track.albumTitle,
-								artistName: track.artistName
-							})}
-						busyTrackIds={busySongIds}
-					/>
+					{@render songList()}
 				</section>
 			{/if}
 
@@ -1206,19 +1278,7 @@
 				</div>
 			{:else}
 				<div class="animate-in fade-in slide-in-from-bottom-4 duration-500">
-					<TrackTable
-						tracks={visibleSongs as TrackTableRow[]}
-						onAutoSearch={autoSearchSong}
-						onOpenSearch={(track) =>
-							(songSearch = {
-								trackId: track.id,
-								trackTitle: track.title,
-								albumId: track.albumId,
-								albumTitle: track.albumTitle,
-								artistName: track.artistName
-							})}
-						busyTrackIds={busySongIds}
-					/>
+					{@render songList()}
 				</div>
 			{/if}
 		{:else if browse === 'albums'}
@@ -1354,6 +1414,17 @@
 		loading={deleting}
 		onConfirm={confirmRemove}
 		onCancel={() => (deleteTarget = null)}
+	/>
+
+	<DeleteConfirmationModal
+		open={songFileTarget !== null}
+		title={m.music_deleteFileTitle()}
+		itemName={songFileTarget?.name ?? ''}
+		allowRemoveFromLibrary={false}
+		hasFiles={true}
+		loading={deletingSongFile}
+		onConfirm={deleteSongFile}
+		onCancel={() => (songFileTarget = null)}
 	/>
 
 	<LibraryDrawer

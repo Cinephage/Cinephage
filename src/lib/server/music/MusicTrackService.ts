@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, tracks, trackFiles } from '#lib/server/db/schema.js';
 import { NotFoundError } from '#lib/errors/index.js';
@@ -34,6 +34,7 @@ export interface TrackRow {
 	streamSource: string | null;
 	/** Null when the track has no file of its own (missing, or stream-backed). */
 	file: TrackFileInfo | null;
+	albumMonitored?: boolean | null;
 }
 
 /**
@@ -105,7 +106,7 @@ export class MusicTrackService {
 				: options.sort === 'album-asc'
 					? [asc(albums.title), asc(tracks.position)]
 					: options.sort === 'duration-desc'
-						? [asc(albums.title), asc(tracks.position)]
+						? [desc(tracks.duration), asc(tracks.title)]
 						: [asc(tracks.title), asc(artists.name)];
 
 		const rows = db
@@ -124,6 +125,7 @@ export class MusicTrackService {
 				explicit: tracks.explicit,
 				hasFile: tracks.hasFile,
 				monitored: tracks.monitored,
+				albumMonitored: albums.monitored,
 				streamSource: albums.streamSource,
 				fileId: trackFiles.id,
 				fileRelativePath: trackFiles.relativePath,
@@ -224,6 +226,8 @@ function toTrackRow(row: {
 	explicit: boolean | null;
 	hasFile: boolean | null;
 	monitored: boolean | null;
+	/** Only the paged list reads it, to lock the toggle of an unmonitored album. */
+	albumMonitored?: boolean | null;
 	streamSource: string | null;
 	fileId: string | null;
 	fileRelativePath: string | null;

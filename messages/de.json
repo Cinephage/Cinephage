@@ -2581,6 +2581,8 @@
 	"music_selectedFilesDeleted": "Dateien von {count} Element(en) gelöscht.",
 	"music_releaseTypeEp": "EP",
 	"music_releaseTypeSingle": "Single",
+	"music_songFileDeleted": "Datei gelöscht.",
+	"music_goToAlbum": "Zum Album",
 	"music_addMusicHint": "Nach Künstler, Album oder Titel suchen.",
 	"music_filters": "Filter",
 	"music_filterFile": "Dateistatus",

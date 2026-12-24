@@ -5,6 +5,7 @@
 		ChevronDown,
 		ChevronRight,
 		Clock,
+		Disc3,
 		Eye,
 		EyeOff,
 		Info,
@@ -22,6 +23,7 @@
 	import { trackAvailability, trackProgress, type TrackListTrack } from './music-card.js';
 	import { formatBytes, getFileName } from '#lib/utils/format.js';
 	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { viewportDropdown } from '#lib/actions/viewport-dropdown.js';
 
@@ -65,6 +67,9 @@
 		onDeleteFile?: (track: TrackListTrack) => void;
 		/** Track ids with a request in flight. */
 		busyTrackIds?: Set<string>;
+		/** The rows come from many albums (the Songs view): name the artist and
+		 *  album on each, and do not group by disc. */
+		acrossAlbums?: boolean;
 	};
 
 	let {
@@ -86,7 +91,8 @@
 		onAutoSearch,
 		onOpenSearch,
 		onDeleteFile,
-		busyTrackIds = new Set()
+		busyTrackIds = new Set(),
+		acrossAlbums = false
 	}: Props = $props();
 
 	// Starts collapsed/expanded from the prop, then owns its own state - the
@@ -97,7 +103,7 @@
 	});
 
 	const hasActionsColumn = $derived(
-		Boolean(onAutoSearch || onOpenSearch || onDeleteFile || onTrackMonitorToggle)
+		acrossAlbums || Boolean(onAutoSearch || onOpenSearch || onDeleteFile || onTrackMonitorToggle)
 	);
 	// Every track of one album carries the same streamSource - trackProgress
 	// needs it to count a streamed album's shortcuts as present, the same way
@@ -106,7 +112,9 @@
 		showFileState ? trackProgress({ tracks, streamSource: tracks[0]?.streamSource ?? null }) : null
 	);
 
-	const discs = $derived.by(() => {
+	const discs = $derived.by((): [number, TrackListTrack[]][] => {
+		// Disc numbers of different albums mean nothing next to each other.
+		if (acrossAlbums) return [[1, tracks]];
 		const groups = new SvelteMap<number, TrackListTrack[]>();
 		for (const track of tracks) {
 			const disc = track.discNumber ?? 1;
@@ -126,7 +134,16 @@
 	// An unmonitored album locks every track's own toggle, the same way an
 	// unmonitored series locks each of its episodes' - `monitored` is null on
 	// pages with no album-level flag to gate by (Discover), which must not lock.
-	const trackMonitorLocked = $derived(monitored === false);
+	const isMonitorLocked = (track: TrackListTrack) =>
+		monitored === false || track.albumMonitored === false;
+
+	/** "2.6" across albums, where there are no disc headings to carry the disc. */
+	const numberLabel = (track: TrackListTrack) => {
+		if (track.trackNumber === null) return '–';
+		return acrossAlbums && (track.discNumber ?? 1) > 1
+			? `${track.discNumber}.${track.trackNumber}`
+			: String(track.trackNumber);
+	};
 
 	function clock(seconds: number | null | undefined): string {
 		if (!seconds) return '–';
@@ -237,6 +254,17 @@
 {/snippet}
 
 {#snippet rowActions(track: TrackListTrack, busy: boolean)}
+	{@const trackMonitorLocked = isMonitorLocked(track)}
+	{#if acrossAlbums}
+		<a
+			href={resolvePath(`/library/music/${track.albumId}`)}
+			class="btn btn-ghost btn-xs"
+			title={m.music_goToAlbum()}
+			aria-label={m.music_goToAlbum()}
+		>
+			<Disc3 class="h-3.5 w-3.5" />
+		</a>
+	{/if}
 	{#if onTrackMonitorToggle}
 		<button
 			class="btn btn-ghost btn-xs {track.monitored === false
@@ -378,11 +406,15 @@
 			</div>
 		{/if}
 		<div class="w-full overflow-x-auto">
-			<table class="table w-full table-sm sm:min-w-160 sm:table-auto">
+			<table class="table w-full table-fixed table-sm sm:min-w-160 sm:table-auto">
 				<thead>
 					<tr class="text-xs text-base-content/60">
-						<th class="w-12 text-center">#</th>
+						<th class="w-10 px-1 text-center sm:w-12 sm:px-3">#</th>
 						<th>{m.common_title()}</th>
+						{#if acrossAlbums}
+							<th class="hidden w-48 md:table-cell">{m.music_tabArtist()}</th>
+							<th class="hidden w-56 lg:table-cell">{m.music_albumColumn()}</th>
+						{/if}
 						<th class="hidden w-36 sm:table-cell">{m.music_durationLabel()}</th>
 						{#if showFileState}
 							<th class="hidden w-32 sm:table-cell">{m.common_status()}</th>
@@ -399,8 +431,8 @@
 						{@const availability = trackAvailability(track)}
 						{@const src = trackSrc(track)}
 						<tr class="hover">
-							<td class="w-12 text-center font-mono text-sm">
-								{track.trackNumber ?? '–'}
+							<td class="px-1 text-center font-mono text-xs sm:w-12 sm:px-3 sm:text-sm">
+								{numberLabel(track)}
 							</td>
 							<td class="min-w-0">
 								<div class="flex items-center gap-2">
@@ -412,7 +444,7 @@
 										</div>
 									{/if}
 									<div class="min-w-0 flex-1">
-										<p class="wrap-break-words font-medium">
+										<p class="font-medium wrap-break-word">
 											{track.title}
 											{#if track.explicit}
 												<span
@@ -423,15 +455,23 @@
 												</span>
 											{/if}
 										</p>
-										{#if track.artistCredit && track.artistCredit !== artistName}
+										{#if track.artistCredit && track.artistCredit !== (track.artistName ?? artistName)}
 											<p class="truncate text-xs text-base-content/50">{track.artistCredit}</p>
 										{/if}
 										{#if track.file}
 											<p
-												class="wrap-break-words text-xs text-base-content/50"
+												class="text-xs wrap-break-word text-base-content/50 {acrossAlbums
+													? 'hidden sm:block'
+													: ''}"
 												title={track.file.relativePath}
 											>
 												{getFileName(track.file.relativePath)}
+											</p>
+										{/if}
+										{#if acrossAlbums}
+											<!-- Narrow screens have no artist/album columns. -->
+											<p class="truncate text-xs text-base-content/50 lg:hidden">
+												<span class="md:hidden">{track.artistName} · </span>{track.albumTitle}
 											</p>
 										{/if}
 										{#if playingId === track.id}
@@ -453,20 +493,6 @@
 											</div>
 										{/if}
 									</div>
-									{#if src || hasActionsColumn}
-										<!-- Actions column is desktop-only (hidden sm:table-cell) - mobile
-										     gets this compact row instead, the same way EpisodeRow folds its
-										     actions into the title cell below sm. Play goes here too, instead
-										     of its usual spot before the title, so it doesn't push it over. -->
-										<div class="ml-auto flex shrink-0 items-center gap-1 sm:hidden">
-											{#if src}
-												{@render playButton(track)}
-											{/if}
-											{#if hasActionsColumn}
-												{@render rowActions(track, busyTrackIds.has(track.id))}
-											{/if}
-										</div>
-									{/if}
 								</div>
 								{#if showFileState}
 									<!-- Mobile: status/duration/size collapse into this one line. -->
@@ -501,7 +527,37 @@
 										{/if}
 									</div>
 								{/if}
+								{#if src || hasActionsColumn}
+									<!-- The actions column is desktop-only; phones get this line. -->
+									<div class="mt-1 flex items-center justify-end gap-1 sm:hidden">
+										{#if src}
+											{@render playButton(track)}
+										{/if}
+										{#if hasActionsColumn}
+											{@render rowActions(track, busy)}
+										{/if}
+									</div>
+								{/if}
 							</td>
+							{#if acrossAlbums}
+								<td class="hidden max-w-48 truncate text-sm md:table-cell">
+									<a
+										href={resolvePath(`/library/music/artist/${track.artistId}`)}
+										class="text-base-content/70 hover:text-primary"
+									>
+										{track.artistName}
+									</a>
+								</td>
+								<td class="hidden max-w-56 truncate text-sm lg:table-cell">
+									<a
+										href={resolvePath(`/library/music/${track.albumId}`)}
+										class="text-base-content/70 hover:text-primary"
+										title={track.albumTitle}
+									>
+										{track.albumTitle}
+									</a>
+								</td>
+							{/if}
 							<td class="hidden text-sm text-base-content/70 tabular-nums sm:table-cell">
 								{clock(track.duration)}
 							</td>

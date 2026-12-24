@@ -7,6 +7,7 @@
 		MoreVertical,
 		Search,
 		Trash2,
+		Info,
 		Zap
 	} from '@lucide/svelte';
 	import AlbumCover from './AlbumCover.svelte';
@@ -164,7 +165,7 @@
 						>
 							<li>
 								<a href={resolvePath(`/library/music/${album.id}`)}>
-									<Search class="h-4 w-4" />
+									<Info class="h-4 w-4" />
 									{m.common_details()}
 								</a>
 							</li>
