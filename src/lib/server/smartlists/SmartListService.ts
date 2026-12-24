@@ -22,7 +22,7 @@ import {
 import { eq, and, desc, asc, sql, lt, inArray } from 'drizzle-orm';
 import { tmdb, type DiscoverParams, type DiscoverItem } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { todayDateString } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { appendUniqueById } from './discover-pages.js';
 
 const logger = createChildLogger({ logDomain: 'monitoring' as const });
@@ -1949,18 +1949,6 @@ export class SmartListService {
 
 						if (episodesToInsert.length > 0) {
 							await db.insert(episodes).values(episodesToInsert).onConflictDoNothing();
-							// Only count aired episodes (exclude specials and unaired)
-							const today = todayDateString();
-							const airedCount = episodesToInsert.filter(
-								(ep) =>
-									ep.seasonNumber !== 0 && ep.airDate && ep.airDate !== '' && ep.airDate <= today
-							).length;
-
-							// Update season episodeCount to only aired episodes
-							await db
-								.update(seasons)
-								.set({ episodeCount: airedCount })
-								.where(eq(seasons.id, newSeason.id));
 						}
 					}
 				} catch (_err) {
@@ -1974,23 +1962,7 @@ export class SmartListService {
 				}
 			}
 
-			// Update series episode count (only count aired episodes)
-			const today = todayDateString();
-			const isAired = (ep: typeof episodes.$inferSelect) =>
-				Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-			const allSeriesEpisodes = await db
-				.select()
-				.from(episodes)
-				.where(eq(episodes.seriesId, seriesId));
-			const airedEpisodes = allSeriesEpisodes.filter((e) => e.seasonNumber !== 0 && isAired(e));
-
-			await db
-				.update(series)
-				.set({
-					episodeCount: airedEpisodes.length
-				})
-				.where(eq(series.id, seriesId));
+			await refreshEpisodeCounts(seriesId);
 		} catch (error) {
 			logger.error(
 				{
