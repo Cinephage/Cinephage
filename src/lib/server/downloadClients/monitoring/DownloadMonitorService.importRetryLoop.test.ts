@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
 import {
+	blocklist,
 	downloadClients,
 	downloadHistory,
 	downloadQueue,
@@ -315,6 +316,28 @@ describe('import retry loop of one completed download', () => {
 		expect(errors[0]).toBe(NO_VIDEO_ERROR);
 		expect(errors[1]).toMatch(/^Import failed after 11 attempts/);
 	});
+
+	it('names the reason of the last attempt in the terminal failure (#784)', async () => {
+		const movieId = await insertMovie();
+		const queueId = await insertCompletedRow({ movieId });
+		useClientReporting((await getRow(queueId)).downloadId);
+
+		await pollUntilTerminal(queueId);
+
+		// "Import failed after 11 attempts" alone tells the user nothing about
+		// what to fix; every attempt failed for the same, known reason.
+		const terminalMessage = `Import failed after 11 attempts: ${NO_VIDEO_ERROR}`;
+		expect((await getRow(queueId)).errorMessage).toBe(terminalMessage);
+
+		const notifications = await sentNotifications();
+		expect(notifications.at(-1)?.error).toBe(terminalMessage);
+
+		// The loop guard for automatic grabs (#653) reads the same reason.
+		const entries = await testDb.db.select().from(blocklist).where(eq(blocklist.movieId, movieId));
+		expect(entries).toHaveLength(1);
+		expect(entries[0].reason).toBe('import_failed');
+		expect(entries[0].message).toContain(NO_VIDEO_ERROR);
+	});
 });
 
 describe('markFailed during an import attempt', () => {
@@ -416,6 +439,25 @@ describe('import retry loop of a download the client had lost', () => {
 		await pollUntilTerminal(queueId);
 
 		await expectOneCountedFailure(queueId, movieId);
+	});
+
+	it('names the reason when the job is gone but its folder is still there (#784)', async () => {
+		const movieId = await insertMovie();
+		// The client has dropped the job, for example from a purged history,
+		// and the folder is still on disk. Here it is handleMissingDownload()
+		// that revives the row before every attempt, not updateQueueItem().
+		const queueId = await insertCompletedRow({ movieId, status: 'downloading', progress: '0.9' });
+		useClientWithoutTheJob();
+
+		await pollUntilTerminal(queueId);
+
+		await expectOneCountedFailure(queueId, movieId);
+		const terminalMessage = `Import failed after 11 attempts: ${NO_VIDEO_ERROR}`;
+		expect((await getRow(queueId)).errorMessage).toBe(terminalMessage);
+		expect((await sentNotifications()).at(-1)?.error).toBe(terminalMessage);
+		const entries = await testDb.db.select().from(blocklist).where(eq(blocklist.movieId, movieId));
+		expect(entries).toHaveLength(1);
+		expect(entries[0].message).toContain(NO_VIDEO_ERROR);
 	});
 
 	it('still runs every import attempt after many rounds in recovery', async () => {

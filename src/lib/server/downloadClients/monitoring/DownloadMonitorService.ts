@@ -138,6 +138,15 @@ const QUEUE_TOMBSTONE_CLEANUP_INTERVAL_MS = getQueueTombstoneCleanupIntervalMs()
 const MAX_IMPORT_ATTEMPTS = 10;
 
 /**
+ * Whether the next import request for a row will be refused. Mirrors the
+ * check in markImporting(), which fails a row for good once its counter
+ * would pass MAX_IMPORT_ATTEMPTS.
+ */
+function isImportBudgetSpent(row: { importAttempts: number | null }): boolean {
+	return (row.importAttempts ?? 0) >= MAX_IMPORT_ATTEMPTS;
+}
+
+/**
  * Grace period for completed items during queue-to-history transition.
  * SABnzbd needs extra time for post-processing (extracting large archives,
  * moving files, running scripts) before items appear in history.
@@ -2127,7 +2136,10 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		// Clear error state when a previously-failed download recovers
 		// (e.g. tracker HTTP 5xx resolved and qBittorrent resumes the torrent)
 		if (queueItem.status === 'failed' && newStatus !== 'failed') {
-			updates.errorMessage = null;
+			// A row whose import budget is spent is revived only for the next
+			// import request to fail it for good, and that message is built from
+			// the reason still on the row (#784). It has to survive this step.
+			updates.errorMessage = isImportBudgetSpent(queueItem) ? queueItem.errorMessage : null;
 			updates.lastAttemptAt = null;
 			// A recovery means a NEW download attempt was started (the previous one
 			// was removed by the stalled-timeout). The stalled clock belongs to the
@@ -2478,7 +2490,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					.set({
 						status: 'completed',
 						completedAt: queueItem.completedAt ?? now,
-						errorMessage: null
+						// Kept for the terminal message, as in updateQueueItem() (#784).
+						errorMessage: isImportBudgetSpent(queueItem) ? queueItem.errorMessage : null
 					})
 					.where(eq(downloadQueue.id, queueItem.id));
 
