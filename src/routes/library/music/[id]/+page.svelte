@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isAlbumPartiallyMonitored } from '#lib/components/music/music-card.js';
 	import { page } from '$app/state';
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -385,6 +386,8 @@
 					tracks={visibleTracks}
 					artistName={album.artistName}
 					{monitored}
+					partiallyMonitored={isAlbumPartiallyMonitored({ monitored, tracks: album.tracks })}
+					artistMonitored={album.artistMonitored}
 					onMonitorToggle={toggleMonitor}
 					{monitorBusy}
 					onAutoSearchAlbum={autoSearchAlbum}

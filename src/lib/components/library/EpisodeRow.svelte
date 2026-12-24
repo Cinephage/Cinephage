@@ -1,4 +1,6 @@
 <script lang="ts">
+	import LockedEye from '#lib/components/ui/LockedEye.svelte';
+	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { getContext } from 'svelte';
 	import { localAirTimeLabel } from '#lib/utils/airTime.js';
@@ -9,7 +11,6 @@
 		Search,
 		Eye,
 		EyeOff,
-		Lock,
 		Info,
 		Zap,
 		ChevronDown,
@@ -330,15 +331,19 @@
 				<div class="ml-auto flex shrink-0 items-center gap-1.5 sm:hidden">
 					{#if !readOnly}
 						<button
-							class="btn btn-square btn-ghost btn-sm {episode.monitored
-								? 'text-success'
-								: 'text-base-content/40'} {monitorDisabled ? 'opacity-40' : ''}"
+							class="btn btn-square btn-ghost btn-sm disabled:pointer-events-auto disabled:cursor-not-allowed {episode.monitored
+								? monitorDisabled
+									? 'text-success/60'
+									: 'text-success'
+								: 'text-base-content/40'}"
 							onclick={handleMonitorClick}
 							disabled={monitorDisabled}
 							title={monitorTooltip}
 						>
-							{#if monitorDisabled}
-								<Lock size={14} />
+							{#if monitorDisabled && episode.monitored}
+								<LockedEye size={14} />
+							{:else if monitorDisabled}
+								<LockedEyeOff size={14} />
 							{:else if episode.monitored}
 								<Eye size={14} />
 							{:else}
@@ -657,15 +662,19 @@
 			{#if !readOnly}
 				<!-- Monitor toggle -->
 				<button
-					class="btn btn-ghost btn-xs {episode.monitored
-						? 'text-success'
-						: 'text-base-content/40'} {monitorDisabled ? 'opacity-40' : ''}"
+					class="btn btn-ghost btn-xs disabled:pointer-events-auto disabled:cursor-not-allowed {episode.monitored
+						? monitorDisabled
+							? 'text-success/60'
+							: 'text-success'
+						: 'text-base-content/40'}"
 					onclick={handleMonitorClick}
 					disabled={monitorDisabled}
 					title={monitorTooltip}
 				>
-					{#if monitorDisabled}
-						<Lock size={14} />
+					{#if monitorDisabled && episode.monitored}
+						<LockedEye size={14} />
+					{:else if monitorDisabled}
+						<LockedEyeOff size={14} />
 					{:else if episode.monitored}
 						<Eye size={14} />
 					{:else}

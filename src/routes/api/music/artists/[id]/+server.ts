@@ -16,6 +16,7 @@ const patchArtistSchema = z
 		name: z.string().trim().min(1).max(300).optional(),
 		sortName: z.string().trim().max(300).nullable().optional(),
 		monitored: z.boolean().optional(),
+		monitorAll: z.boolean().optional(),
 		qualityProfileId: z.string().trim().min(1).nullable().optional(),
 		rootFolderId: z.string().trim().min(1).optional(),
 		moveFilesOnRootChange: z.boolean().optional(),
@@ -37,9 +38,9 @@ export const GET: RequestHandler = async (event) => {
 /**
  * PATCH /api/music/artists/[id] - the artist flag.
  *
- * An artist's monitoring is about future discovery, not current acquisition:
- * albums carry their own flag and are what actually searches and grabs. This
- * one decides whether a discography refresh treats unowned albums as wanted.
+ * Albums and tracks carry their own flags, but an unmonitored artist gates them
+ * all: nothing is searched until the artist is monitored again. `monitorAll`
+ * switches everything under the artist on as well.
  */
 export const PATCH: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);

@@ -1,7 +1,14 @@
 import { asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '#lib/server/db/index.js';
-import { albums, artists, libraries, mediaItems, trackFiles } from '#lib/server/db/schema.js';
+import {
+	albums,
+	artists,
+	libraries,
+	mediaItems,
+	trackFiles,
+	tracks
+} from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { musicBrainz, MusicBrainzError, pickPrimaryRelease } from './musicbrainz.js';
@@ -15,6 +22,7 @@ import {
 	artistFilter,
 	artistHaving,
 	artistOrder,
+	artistPartiallyMonitoredSql,
 	pageLimit,
 	pageOffset,
 	type ArtistListSort,
@@ -177,6 +185,8 @@ export class MusicArtistService {
 			name?: string;
 			sortName?: string | null;
 			monitored?: boolean;
+			/** With `monitored: true`, also monitor every album and track under the artist. */
+			monitorAll?: boolean;
 			qualityProfileId?: string | null;
 		}
 	): boolean {
@@ -187,7 +197,14 @@ export class MusicArtistService {
 		if (patch.qualityProfileId !== undefined) values.qualityProfileId = patch.qualityProfileId;
 		if (Object.keys(values).length === 0) return false;
 		const result = db.update(artists).set(values).where(eq(artists.id, artistId)).run();
+		if (result.changes > 0 && patch.monitored && patch.monitorAll) this.monitorAllUnder(artistId);
 		return result.changes > 0;
+	}
+
+	private monitorAllUnder(artistId: string): void {
+		const owned = db.select({ id: albums.id }).from(albums).where(eq(albums.artistId, artistId));
+		db.update(tracks).set({ monitored: true }).where(inArray(tracks.albumId, owned)).run();
+		db.update(albums).set({ monitored: true }).where(eq(albums.artistId, artistId)).run();
 	}
 
 	/**
@@ -424,6 +441,7 @@ export class MusicArtistService {
 				// A subquery, not a join: joining files would multiply the album counts.
 				sizeBytes: sql<number>`(select coalesce(sum(tf.size_bytes), 0) from ${trackFiles} tf join ${albums} a3 on a3.id = tf.album_id where a3.artist_id = ${artists.id}${options.libraryId ? sql` and a3.library_id = ${options.libraryId}` : sql``})`,
 				albumCount: count(albums.id),
+				partiallyMonitored: artistPartiallyMonitoredSql(options.libraryId),
 				inLibraryCount: sql<number>`sum(case when ${albums.hasFile} = 1 or ${albums.streamSource} is not null then 1 else 0 end)`,
 				coverAlbumId: sql<
 					string | null
@@ -443,7 +461,8 @@ export class MusicArtistService {
 			rows: rows.map((row) => ({
 				...row,
 				inLibraryCount: Number(row.inLibraryCount),
-				sizeBytes: Number(row.sizeBytes)
+				sizeBytes: Number(row.sizeBytes),
+				partiallyMonitored: Boolean(row.partiallyMonitored)
 			})),
 			total
 		};

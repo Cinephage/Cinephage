@@ -1,4 +1,6 @@
 <script lang="ts">
+	import LockedEye from '#lib/components/ui/LockedEye.svelte';
+	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { withBase } from '#lib/paths.js';
 	import {
 		CheckCircle2,
@@ -125,11 +127,18 @@
 				{#if onMonitorToggle}
 					<button
 						class="btn btn-square btn-ghost btn-sm"
-						disabled={isLoading}
+						disabled={isLoading || Boolean(row.monitorLockedReason)}
+						title={row.monitorLockedReason}
 						onclick={() => onMonitorToggle(row.id, row.monitored)}
 						aria-label={row.monitored ? m.common_unmonitored() : m.common_monitored()}
 					>
-						{#if row.monitored}
+						{#if row.monitorLockedReason}
+							{#if row.monitored}
+								<LockedEye size={16} />
+							{:else}
+								<LockedEyeOff size={16} />
+							{/if}
+						{:else if row.monitored}
 							<EyeOff class="h-4 w-4" />
 						{:else}
 							<Eye class="h-4 w-4" />

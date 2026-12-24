@@ -1,4 +1,6 @@
 <script lang="ts">
+	import LockedEye from '#lib/components/ui/LockedEye.svelte';
+	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import {
 		Ban,
 		CheckCircle,
@@ -11,7 +13,6 @@
 		Info,
 		Loader2,
 		LoaderCircle,
-		Lock,
 		Pause,
 		Play,
 		Search,
@@ -46,6 +47,10 @@
 		monitored?: boolean | null;
 		onMonitorToggle?: (next: boolean) => void;
 		monitorBusy?: boolean;
+		/** The header toggle shows a warning when only some tracks are monitored. */
+		partiallyMonitored?: boolean;
+		/** False locks every monitor toggle here. */
+		artistMonitored?: boolean | null;
 		/** Header's auto-grab action - the album-wide counterpart of a season's
 		 *  "auto-grab season pack" lightning bolt. */
 		onAutoSearchAlbum?: () => void;
@@ -82,6 +87,8 @@
 		monitored = null,
 		onMonitorToggle,
 		monitorBusy = false,
+		partiallyMonitored = false,
+		artistMonitored = null,
 		onAutoSearchAlbum,
 		autoSearchingAlbum = false,
 		onSearchAlbum,
@@ -134,8 +141,10 @@
 	// An unmonitored album locks every track's own toggle, the same way an
 	// unmonitored series locks each of its episodes' - `monitored` is null on
 	// pages with no album-level flag to gate by (Discover), which must not lock.
+	const isArtistLocked = (track?: TrackListTrack) =>
+		artistMonitored === false || track?.artistMonitored === false;
 	const isMonitorLocked = (track: TrackListTrack) =>
-		monitored === false || track.albumMonitored === false;
+		isArtistLocked(track) || monitored === false || track.albumMonitored === false;
 
 	/** "2.6" across albums, where there are no disc headings to carry the disc. */
 	const numberLabel = (track: TrackListTrack) => {
@@ -267,19 +276,26 @@
 	{/if}
 	{#if onTrackMonitorToggle}
 		<button
-			class="btn btn-ghost btn-xs {track.monitored === false
+			class="btn btn-ghost btn-xs disabled:pointer-events-auto disabled:cursor-not-allowed {track.monitored ===
+			false
 				? 'text-base-content/40'
-				: 'text-success'} {trackMonitorLocked ? 'opacity-40' : ''}"
+				: trackMonitorLocked
+					? 'text-success/60'
+					: 'text-success'}"
 			onclick={() => onTrackMonitorToggle(track, track.monitored === false)}
 			disabled={trackMonitorLocked}
-			title={trackMonitorLocked
-				? m.music_trackRow_albumUnmonitoredTooltip()
-				: track.monitored === false
-					? m.library_monitorToggle_notMonitored()
-					: m.library_monitorToggle_monitored()}
+			title={isArtistLocked(track)
+				? m.music_artistUnmonitoredTooltip()
+				: trackMonitorLocked
+					? m.music_trackRow_albumUnmonitoredTooltip()
+					: track.monitored === false
+						? m.library_monitorToggle_notMonitored()
+						: m.library_monitorToggle_monitored()}
 		>
-			{#if trackMonitorLocked}
-				<Lock class="h-3.5 w-3.5" />
+			{#if trackMonitorLocked && track.monitored !== false}
+				<LockedEye size={14} />
+			{:else if trackMonitorLocked}
+				<LockedEyeOff size={14} />
 			{:else if track.monitored === false}
 				<EyeOff class="h-3.5 w-3.5" />
 			{:else}
@@ -667,14 +683,32 @@
 				<div class="mx-auto flex shrink-0 items-center gap-2 sm:mx-0 sm:ml-auto">
 					{#if onMonitorToggle}
 						<button
-							class="btn btn-ghost btn-sm {monitored ? 'text-success' : 'text-base-content/40'}"
+							class="btn btn-ghost btn-sm disabled:pointer-events-auto disabled:cursor-not-allowed {isArtistLocked()
+								? monitored
+									? partiallyMonitored
+										? 'text-warning/60'
+										: 'text-success/60'
+									: 'text-base-content/40'
+								: monitored
+									? partiallyMonitored
+										? 'text-warning'
+										: 'text-success'
+									: 'text-base-content/40'}"
 							onclick={() => onMonitorToggle(!monitored)}
-							disabled={monitorBusy}
-							title={monitored
-								? m.library_monitorToggle_monitored()
-								: m.library_monitorToggle_notMonitored()}
+							disabled={monitorBusy || isArtistLocked()}
+							title={isArtistLocked()
+								? m.music_artistUnmonitoredTooltip()
+								: monitored
+									? partiallyMonitored
+										? m.library_monitorToggle_partiallyMonitored()
+										: m.library_monitorToggle_monitored()
+									: m.library_monitorToggle_notMonitored()}
 						>
-							{#if monitored}
+							{#if isArtistLocked() && monitored}
+								<LockedEye />
+							{:else if isArtistLocked()}
+								<LockedEyeOff />
+							{:else if monitored}
 								<Eye size={16} />
 							{:else}
 								<EyeOff size={16} />

@@ -293,7 +293,16 @@
 			: data.inheritedProfile.name
 	);
 
-	async function toggleMonitor(next: boolean) {
+	/** Asks, as the series page does, whether monitoring should reach everything below. */
+	let monitorPromptOpen = $state(false);
+
+	function toggleMonitor(next: boolean) {
+		if (next && data.albums.length > 0) monitorPromptOpen = true;
+		else void saveMonitored(next);
+	}
+
+	async function saveMonitored(next: boolean, monitorAll = false) {
+		monitorPromptOpen = false;
 		if (monitorBusy) return;
 		monitorBusy = true;
 		const previous = monitoredOverride;
@@ -302,13 +311,15 @@
 			const response = await fetch(withBase(`/api/music/artists/${artist.id}`), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ monitored: next })
+				body: JSON.stringify({ monitored: next, monitorAll })
 			});
 			if (!response.ok) {
 				const body = await response.json().catch(() => ({}));
 				monitoredOverride = previous;
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				return;
 			}
+			if (monitorAll) await refreshAll();
 		} catch (err) {
 			monitoredOverride = previous;
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
@@ -561,6 +572,7 @@
 							{openAlbumId}
 							onToggle={toggleAlbum}
 							onMonitorToggle={toggleAlbumMonitorRow}
+							artistMonitored={monitored}
 							onAutoSearch={autoSearchAlbumRow}
 							onRemove={(album) => (removeAlbumTarget = album)}
 							{busyAlbumIds}
@@ -797,3 +809,16 @@
 	onConfirm={removeArtist}
 	onCancel={() => (deleteOpen = false)}
 />
+
+<ModalWrapper open={monitorPromptOpen} onClose={() => (monitorPromptOpen = false)} maxWidth="sm">
+	<h3 class="mb-4 text-lg font-bold">{m.music_monitorPromptTitle()}</h3>
+	<p class="py-2 text-base-content/80">{m.music_monitorPromptBody()}</p>
+	<div class="modal-action">
+		<button type="button" class="btn btn-ghost" onclick={() => saveMonitored(true)}>
+			{m.music_monitorArtistOnly()}
+		</button>
+		<button type="button" class="btn btn-primary" onclick={() => saveMonitored(true, true)}>
+			{m.music_monitorEverything()}
+		</button>
+	</div>
+</ModalWrapper>

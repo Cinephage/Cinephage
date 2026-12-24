@@ -58,7 +58,9 @@
 				</a>
 			{:else if action.iconOnly}
 				<button
-					class="btn hidden btn-sm sm:flex {buttonTone(action)}"
+					class="btn hidden btn-sm disabled:pointer-events-auto disabled:cursor-not-allowed sm:flex {buttonTone(
+						action
+					)}"
 					title={action.label}
 					aria-label={action.label}
 					disabled={action.disabled || action.busy}

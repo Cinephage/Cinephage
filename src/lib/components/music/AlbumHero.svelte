@@ -1,4 +1,6 @@
 <script lang="ts">
+	import LockedEye from '#lib/components/ui/LockedEye.svelte';
+	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { withBase } from '#lib/paths.js';
 	import {
 		Check,
@@ -137,13 +139,26 @@
 			: [
 					{
 						key: 'monitor',
-						icon: album.monitored ? Eye : EyeOff,
+						icon:
+							album.artistMonitored === false
+								? album.monitored
+									? LockedEye
+									: LockedEyeOff
+								: album.monitored
+									? Eye
+									: EyeOff,
 						iconOnly: true,
 						active: Boolean(album.monitored),
 						tone: 'success' as const,
-						label: album.monitored
-							? m.library_monitorToggle_monitored()
-							: m.library_monitorToggle_notMonitored(),
+						label:
+							album.artistMonitored === false
+								? m.music_artistUnmonitoredTooltip()
+								: album.monitored
+									? m.library_monitorToggle_monitored()
+									: m.library_monitorToggle_notMonitored(),
+						// The full reason does not fit under a mobile bar icon
+						compactLabel: album.artistMonitored === false ? m.common_locked() : undefined,
+						disabled: album.artistMonitored === false,
 						busy: monitorBusy,
 						onSelect: () => onMonitorToggle?.(!album.monitored)
 					}
@@ -271,8 +286,18 @@
 							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium {album.monitored
 								? 'bg-success/10 text-success'
 								: 'bg-base-content/5 text-base-content/40'}"
+							title={album.artistMonitored === false
+								? m.music_artistUnmonitoredTooltip()
+								: undefined}
 						>
-							{#if album.monitored}
+							{#if album.artistMonitored === false}
+								{#if album.monitored}
+									<LockedEye size={13} />
+								{:else}
+									<LockedEyeOff size={13} />
+								{/if}
+								{album.monitored ? m.common_monitored() : m.common_unmonitored()}
+							{:else if album.monitored}
 								<Eye size={13} />
 								{m.common_monitored()}
 							{:else}

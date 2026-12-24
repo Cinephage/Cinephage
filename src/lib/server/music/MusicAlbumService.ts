@@ -20,6 +20,7 @@ import { STREAM_MISS_RETRY_MS } from './playback/resolver.js';
 import {
 	albumFilter,
 	albumOrder,
+	albumPartiallyMonitoredSql,
 	effectiveProfileSql,
 	musicLibraryJoin,
 	pageLimit,
@@ -98,6 +99,9 @@ export interface AddAlbumInput {
 
 /** One row of the music library list: enough for a card, no tracklist. */
 export interface AlbumSummary {
+	/** False locks monitoring below the artist: nothing under it is searched. */
+	artistMonitored?: boolean | null;
+	partiallyMonitored?: boolean;
 	id: string;
 	title: string;
 	artistId: string;
@@ -1192,6 +1196,7 @@ export class MusicAlbumService {
 				libraryId: albums.libraryId,
 				qualityProfileId: albums.qualityProfileId,
 				providerRefs: mediaItems.providerRefs,
+				partiallyMonitored: albumPartiallyMonitoredSql,
 				sizeBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`
 			})
 			.from(albums)
@@ -1216,6 +1221,7 @@ export class MusicAlbumService {
 		return rows.map(({ releaseMbid, providerRefs, ...row }) => ({
 			...row,
 			sizeBytes: Number(row.sizeBytes),
+			partiallyMonitored: Boolean(row.partiallyMonitored),
 			hasCover: Boolean(row.coverPath ?? releaseMbid ?? providerRefs?.deezer)
 		}));
 	}
@@ -1284,6 +1290,8 @@ export class MusicAlbumService {
 				libraryId: albums.libraryId,
 				qualityProfileId: albums.qualityProfileId,
 				effectiveProfileId: effectiveProfileSql(defaultProfileId),
+				artistMonitored: artists.monitored,
+				partiallyMonitored: albumPartiallyMonitoredSql,
 				providerRefs: mediaItems.providerRefs,
 				sizeBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`,
 				// A correlated subquery, not another join: a second 1:many join
@@ -1313,6 +1321,7 @@ export class MusicAlbumService {
 				...row,
 				sizeBytes: Number(row.sizeBytes),
 				fileTrackCount: Number(row.fileTrackCount),
+				partiallyMonitored: Boolean(row.partiallyMonitored),
 				hasCover: Boolean(row.coverPath ?? releaseMbid ?? providerRefs?.deezer)
 			})),
 			total
@@ -1368,6 +1377,7 @@ export class MusicAlbumService {
 				streamSource: albums.streamSource,
 				qualityProfileId: albums.qualityProfileId,
 				libraryId: albums.libraryId,
+				artistMonitored: artists.monitored,
 				monitored: albums.monitored,
 				coverPath: albums.coverPath,
 				genres: albums.genres,

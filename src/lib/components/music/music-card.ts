@@ -8,6 +8,10 @@
 
 /** Everything a music card needs - a subset of AlbumSummary, plus display text. */
 export interface AlbumCardData {
+	/** False locks monitoring below the artist: nothing under it is searched. */
+	artistMonitored?: boolean | null;
+	/** Monitored, with only some of its tracks monitored. */
+	partiallyMonitored?: boolean;
 	id: string;
 	title: string;
 	artistName: string;
@@ -35,6 +39,8 @@ export interface AlbumCardData {
 }
 
 export interface ArtistCardData {
+	/** Monitored, with only some of its tracks monitored. */
+	partiallyMonitored?: boolean;
 	id: string;
 	name: string;
 	/** Album that supplies the tile art (the artist has no portrait cache yet). */
@@ -54,6 +60,8 @@ export interface ArtistCardData {
 
 /** Everything the album hero renders: the album row plus its edition facts. */
 export interface AlbumHeroAlbum {
+	/** False locks the monitor action. */
+	artistMonitored?: boolean | null;
 	id: string;
 	title: string;
 	artistName: string;
@@ -140,6 +148,7 @@ export interface TrackListTrack {
 	albumId?: string;
 	albumTitle?: string;
 	albumMonitored?: boolean | null;
+	artistMonitored?: boolean | null;
 }
 
 /**
@@ -210,6 +219,7 @@ export type AlbumWithTracks = AlbumCardData & { tracks: TrackListTrack[] };
 /** One row of the songs table, across the whole library. */
 export interface TrackTableRow {
 	albumMonitored?: boolean | null;
+	artistMonitored?: boolean | null;
 	explicit?: boolean | null;
 	/** False when the album came along for other songs (a playlist import). */
 	monitored?: boolean | null;
@@ -273,4 +283,14 @@ export interface AlbumEditData {
 	rootFolderId?: string;
 	moveFilesOnRootChange?: boolean;
 	folderPath?: string;
+}
+
+/** An album that is monitored while only some of its tracks are, as a TV season can be. */
+export function isAlbumPartiallyMonitored(album: {
+	monitored?: boolean | null;
+	tracks: { monitored?: boolean | null }[];
+}): boolean {
+	if (!album.monitored) return false;
+	const wanted = album.tracks.filter((track) => track.monitored !== false).length;
+	return wanted > 0 && wanted < album.tracks.length;
 }

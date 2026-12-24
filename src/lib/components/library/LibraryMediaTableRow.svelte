@@ -1,4 +1,6 @@
 <script lang="ts">
+	import LockedEye from '#lib/components/ui/LockedEye.svelte';
+	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { withBase } from '#lib/paths.js';
 	import {
 		CheckCircle2,
@@ -252,8 +254,20 @@
 				>
 					{#if onMonitorToggle}
 						<li>
-							<button onclick={() => onMonitorToggle(row.id, row.monitored)}>
-								{#if row.monitored}
+							<button
+								class:opacity-40={row.monitorLockedReason}
+								disabled={Boolean(row.monitorLockedReason)}
+								title={row.monitorLockedReason}
+								onclick={() => onMonitorToggle(row.id, row.monitored)}
+							>
+								{#if row.monitorLockedReason}
+									{#if row.monitored}
+										<LockedEye size={16} class="mr-2" />
+									{:else}
+										<LockedEyeOff size={16} class="mr-2" />
+									{/if}
+									{row.monitorLockedReason}
+								{:else if row.monitored}
 									<EyeOff class="mr-2 h-4 w-4" />
 									{m.library_libraryMediaTable_unmonitorButton()}
 								{:else}

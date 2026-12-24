@@ -36,6 +36,7 @@ export interface TrackRow {
 	/** Null when the track has no file of its own (missing, or stream-backed). */
 	file: TrackFileInfo | null;
 	albumMonitored?: boolean | null;
+	artistMonitored?: boolean | null;
 }
 
 /**
@@ -127,6 +128,7 @@ export class MusicTrackService {
 				hasFile: tracks.hasFile,
 				monitored: tracks.monitored,
 				albumMonitored: albums.monitored,
+				artistMonitored: artists.monitored,
 				streamSource: albums.streamSource,
 				fileId: trackFiles.id,
 				fileRelativePath: trackFiles.relativePath,
@@ -229,6 +231,7 @@ function toTrackRow(row: {
 	monitored: boolean | null;
 	/** Only the paged list reads it, to lock the toggle of an unmonitored album. */
 	albumMonitored?: boolean | null;
+	artistMonitored?: boolean | null;
 	streamSource: string | null;
 	fileId: string | null;
 	fileRelativePath: string | null;

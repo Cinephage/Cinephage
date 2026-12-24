@@ -72,7 +72,9 @@
 					</div>
 				{:else}
 					<button
-						class="flex flex-1 flex-col items-center gap-1 py-3 transition-colors {tone(action)}"
+						class="flex flex-1 flex-col items-center gap-1 py-3 transition-colors disabled:cursor-not-allowed disabled:opacity-60 {tone(
+							action
+						)}"
 						disabled={action.disabled || action.busy}
 						onclick={() => action.onSelect?.()}
 					>

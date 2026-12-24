@@ -161,7 +161,7 @@ export function albumCardView(
 		typeTone: 'accent',
 		monitored: options.hideMonitored ? false : Boolean(album.monitored),
 		hideMonitored: options.hideMonitored ?? false,
-		partiallyMonitored: false,
+		partiallyMonitored: !options.hideMonitored && Boolean(album.partiallyMonitored),
 		state: options.hideState
 			? null
 			: showTrackProgress
@@ -224,7 +224,7 @@ export function artistCardView(
 		typeTone: 'accent',
 		monitored: options.hideMonitored ? false : Boolean(artist.monitored),
 		hideMonitored: options.hideMonitored ?? false,
-		partiallyMonitored: false,
+		partiallyMonitored: !options.hideMonitored && Boolean(artist.partiallyMonitored),
 		state: options.hideState
 			? null
 			: {
@@ -242,6 +242,8 @@ export function artistCardView(
 
 /** The row columns a table needs on top of the card's identity. */
 export interface MediaRowView extends MediaCardView {
+	/** Why the monitor action is unavailable, when it is. */
+	monitorLockedReason?: string;
 	qualityBadges: Array<{ label: string; type: string }>;
 	profileLabel: string | null;
 	/** Pre-formatted sixth column: a byte size, a track count, an album count. */
@@ -289,6 +291,8 @@ export function seriesRowView(
 export function albumRowView(album: AlbumCardData): MediaRowView {
 	return {
 		...albumCardView(album),
+		monitorLockedReason:
+			album.artistMonitored === false ? m.music_artistUnmonitoredTooltip() : undefined,
 		qualityBadges: album.primaryType ? [{ label: album.primaryType, type: 'type' }] : [],
 		profileLabel: null,
 		sizeLabel: formatBytesOrNull(album.sizeBytes ?? 0),

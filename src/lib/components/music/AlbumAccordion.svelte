@@ -1,4 +1,6 @@
 <script lang="ts">
+	import LockedEye from '#lib/components/ui/LockedEye.svelte';
+	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import {
 		ChevronDown,
 		Eye,
@@ -13,7 +15,7 @@
 	import AlbumCover from './AlbumCover.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolvePath } from '#lib/utils/routing.js';
-	import { trackProgress, type AlbumWithTracks } from './music-card.js';
+	import { isAlbumPartiallyMonitored, trackProgress, type AlbumWithTracks } from './music-card.js';
 	import TrackList from './TrackList.svelte';
 	import { viewportDropdown } from '#lib/actions/viewport-dropdown.js';
 
@@ -24,6 +26,8 @@
 		onToggle: (albumId: string) => void;
 		/** Row actions: the album is the unit that searches and grabs, like a season. */
 		onMonitorToggle?: (album: AlbumWithTracks) => void;
+		/** False locks the album and track toggles. */
+		artistMonitored?: boolean;
 		onAutoSearch?: (album: AlbumWithTracks) => void;
 		/** Opens the interactive search for the whole album, not just the best match. */
 		onOpenSearch?: (album: AlbumWithTracks) => void;
@@ -49,6 +53,7 @@
 		openAlbumId,
 		onToggle,
 		onMonitorToggle,
+		artistMonitored = true,
 		onAutoSearch,
 		onOpenSearch,
 		onRemove,
@@ -65,6 +70,7 @@
 		{@const open = openAlbumId === album.id}
 		{@const busy = busyAlbumIds.has(album.id)}
 		{@const progress = trackProgress(album)}
+		{@const partiallyMonitored = isAlbumPartiallyMonitored(album)}
 		<li class="overflow-hidden rounded-xl border border-base-content/10 bg-base-100">
 			<div class="flex items-center gap-2 p-3">
 				<button
@@ -115,12 +121,32 @@
 				<!-- Row actions: monitor, search, more - the season row's set. -->
 				{#if onMonitorToggle}
 					<button
-						class="btn btn-ghost btn-xs {album.monitored ? 'text-success' : 'text-base-content/40'}"
-						title={album.monitored ? m.common_monitored() : m.common_unmonitored()}
-						disabled={busy}
+						class="btn btn-ghost btn-xs disabled:pointer-events-auto disabled:cursor-not-allowed {!artistMonitored
+							? album.monitored
+								? partiallyMonitored
+									? 'text-warning/60'
+									: 'text-success/60'
+								: 'text-base-content/40'
+							: album.monitored
+								? partiallyMonitored
+									? 'text-warning'
+									: 'text-success'
+								: 'text-base-content/40'}"
+						title={!artistMonitored
+							? m.music_artistUnmonitoredTooltip()
+							: album.monitored
+								? partiallyMonitored
+									? m.library_monitorToggle_partiallyMonitored()
+									: m.common_monitored()
+								: m.common_unmonitored()}
+						disabled={busy || !artistMonitored}
 						onclick={() => onMonitorToggle(album)}
 					>
-						{#if album.monitored}
+						{#if !artistMonitored && album.monitored}
+							<LockedEye />
+						{:else if !artistMonitored}
+							<LockedEyeOff />
+						{:else if album.monitored}
 							<Eye class="h-4 w-4" />
 						{:else}
 							<EyeOff class="h-4 w-4" />
@@ -192,6 +218,7 @@
 							artistName={album.artistName}
 							embedded
 							monitored={album.monitored}
+							{artistMonitored}
 							onAutoSearch={onAutoSearchTrack
 								? (track) => onAutoSearchTrack(track, album)
 								: undefined}

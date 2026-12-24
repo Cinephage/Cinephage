@@ -13,7 +13,7 @@ import {
 	type SQL
 } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { albums, artists, libraries, trackFiles } from '#lib/server/db/schema.js';
+import { albums, artists, libraries, trackFiles, tracks } from '#lib/server/db/schema.js';
 
 /**
  * The query vocabulary shared by the music library's lists.
@@ -219,4 +219,16 @@ export function pageLimit(value?: number): number {
 
 export function pageOffset(value?: number): number {
 	return Math.max(value ?? 0, 0);
+}
+
+/*
+ * Partly monitored, as TV means it: monitored itself, with only some of what is
+ * under it monitored. A track counts only if its album is monitored too.
+ */
+export const albumPartiallyMonitoredSql = sql<number>`(${albums.monitored} = 1 and (select sum(coalesce(pt.monitored, 1)) > 0 and sum(coalesce(pt.monitored, 1)) < count(*) from ${tracks} pt where pt.album_id = ${albums.id}))`;
+
+export function artistPartiallyMonitoredSql(libraryId?: string | null) {
+	const effective = sql`(coalesce(pt.monitored, 1) and coalesce(pa.monitored, 1))`;
+	const scope = libraryId ? sql` and pa.library_id = ${libraryId}` : sql``;
+	return sql<number>`(${artists.monitored} = 1 and (select sum(${effective}) > 0 and sum(${effective}) < count(*) from ${tracks} pt join ${albums} pa on pa.id = pt.album_id where pa.artist_id = ${artists.id}${scope}))`;
 }

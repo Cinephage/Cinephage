@@ -268,3 +268,39 @@ describe('MusicArtistService.listArtistsPage with streaming albums', () => {
 		expect(page.rows[0]).toMatchObject({ albumCount: 2, inLibraryCount: 1 });
 	});
 });
+
+describe('partly monitored artists', () => {
+	it('flags a monitored artist with only some tracks wanted', () => {
+		seedArtist('a', 'Alpha');
+		const albumId = seedAlbum({ artistId: 'a', title: 'One' });
+		const addTrack = (id: string, monitored: boolean) =>
+			testDb.db.insert(schema.tracks).values({ id, albumId, title: id, monitored }).run();
+		const flag = () => musicArtistService.listArtistsPage().rows[0]?.partiallyMonitored;
+
+		addTrack('t1', true);
+		expect(flag()).toBe(false);
+		addTrack('t2', false);
+		expect(flag()).toBe(true);
+	});
+});
+
+describe('monitoring an artist with everything under it', () => {
+	it('switches albums and tracks on only when asked', () => {
+		seedArtist('a', 'Alpha', { monitored: false });
+		const albumId = seedAlbum({ artistId: 'a', title: 'One' });
+		testDb.db.update(schema.albums).set({ monitored: false }).run();
+		testDb.db
+			.insert(schema.tracks)
+			.values({ id: 't1', albumId, title: 't1', monitored: false })
+			.run();
+		const flags = () => [
+			testDb.db.select().from(schema.albums).get()?.monitored,
+			testDb.db.select().from(schema.tracks).get()?.monitored
+		];
+
+		musicArtistService.updateArtist('a', { monitored: true });
+		expect(flags()).toEqual([false, false]);
+		musicArtistService.updateArtist('a', { monitored: true, monitorAll: true });
+		expect(flags()).toEqual([true, true]);
+	});
+});
