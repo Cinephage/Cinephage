@@ -3,9 +3,10 @@
  *
  * Runs as a step of the scheduled metadata refresh, which has the TMDB details
  * of every series in hand anyway. Unlike a manual refresh this never rebuilds:
- * it only inserts rows that do not exist yet. Stored rows keep their numbering,
- * monitored flag and file links, and episodes TMDB dropped or renumbered stay
- * as they are until the user refreshes the series.
+ * it only inserts rows that do not exist yet and keeps the air date of episodes
+ * that have not aired current, since the searches go by that date. Stored rows
+ * keep their numbering, monitored flag and file links, and episodes TMDB
+ * dropped or renumbered stay as they are until the user refreshes the series.
  */
 
 import { eq } from 'drizzle-orm';
@@ -58,24 +59,46 @@ export interface NewEpisodesResult {
 	episodesAdded: number;
 	/** How many of these are unmonitored only because of CATCH_UP_AGE_DAYS. */
 	catchUpEpisodes: number;
+	airDatesUpdated: number;
 }
 
 const NOTHING_ADDED: NewEpisodesResult = {
 	seasonsAdded: 0,
 	episodesAdded: 0,
-	catchUpEpisodes: 0
+	catchUpEpisodes: 0,
+	airDatesUpdated: 0
 };
 
 const storedEpisodeColumns = {
+	id: episodes.id,
 	tmdbId: episodes.tmdbId,
 	seasonNumber: episodes.seasonNumber,
 	episodeNumber: episodes.episodeNumber,
-	monitored: episodes.monitored
+	airDate: episodes.airDate,
+	monitored: episodes.monitored,
+	hasFile: episodes.hasFile
 };
 type StoredEpisode = Pick<typeof episodes.$inferSelect, keyof typeof storedEpisodeColumns>;
 
 function isContinuing(status: string | null | undefined): boolean {
 	return Boolean(status) && !FINISHED_STATUSES.has(status!.toLowerCase());
+}
+
+/** Wanted, but not searched yet because its stored date is missing or ahead. */
+function isAwaited(ep: StoredEpisode): boolean {
+	return Boolean(ep.monitored) && !ep.hasFile && !isAiredEpisode(ep.airDate);
+}
+
+/**
+ * Regular episodes keep TMDB's order under an external numbering, so one that
+ * comes before the last aired episode has aired itself, whatever we stored.
+ */
+function comesBefore(a: StoredEpisode, b: StoredEpisode): boolean {
+	return (
+		a.seasonNumber > 0 &&
+		(a.seasonNumber < b.seasonNumber ||
+			(a.seasonNumber === b.seasonNumber && a.episodeNumber < b.episodeNumber))
+	);
 }
 
 /**
@@ -89,27 +112,29 @@ function indexStoredEpisodes(rows: StoredEpisode[]) {
 	const numbers = new Set(rows.map((row) => `${row.seasonNumber}:${row.episodeNumber}`));
 	return {
 		has: (tmdbId: number | null | undefined, seasonNumber: number, episodeNumber: number) =>
-			(tmdbId != null && tmdbIds.has(tmdbId)) || numbers.has(`${seasonNumber}:${episodeNumber}`),
-		hasTmdbId: (tmdbId: number) => tmdbIds.has(tmdbId)
+			(tmdbId != null && tmdbIds.has(tmdbId)) || numbers.has(`${seasonNumber}:${episodeNumber}`)
 	};
 }
 
-/** Seasons (TMDB numbering) the details response says we do not have completely. */
-function findIncompleteSeasons(
+/**
+ * Seasons (TMDB numbering) worth a request: those the details response says we
+ * do not have completely, and those with an episode we wait for, whose air date
+ * may have been set or moved.
+ */
+function findSeasonsToFetch(
 	tmdbSeries: TVShowDetails,
 	storedSeasonNumbers: Set<number>,
 	storedEpisodes: StoredEpisode[]
 ): Set<number> {
-	const incomplete = new Set<number>();
+	const wanted = new Set<number>();
 	for (const summary of tmdbSeries.seasons ?? []) {
-		const storedCount = storedEpisodes.filter(
-			(row) => row.seasonNumber === summary.season_number
-		).length;
+		const rows = storedEpisodes.filter((row) => row.seasonNumber === summary.season_number);
 		if (
 			!storedSeasonNumbers.has(summary.season_number) ||
-			(summary.episode_count ?? 0) > storedCount
+			(summary.episode_count ?? 0) > rows.length ||
+			rows.some(isAwaited)
 		) {
-			incomplete.add(summary.season_number);
+			wanted.add(summary.season_number);
 		}
 	}
 
@@ -118,10 +143,10 @@ function findIncompleteSeasons(
 	const stored = indexStoredEpisodes(storedEpisodes);
 	for (const ep of [tmdbSeries.last_episode_to_air, tmdbSeries.next_episode_to_air]) {
 		if (ep && !stored.has(ep.id, ep.season_number, ep.episode_number)) {
-			incomplete.add(ep.season_number);
+			wanted.add(ep.season_number);
 		}
 	}
-	return incomplete;
+	return wanted;
 }
 
 /**
@@ -139,9 +164,18 @@ async function buildAlternatePlan(
 	const external = isExternalOrderingSource(ordering.source);
 	if (external) {
 		// An external plan costs one request per season, so ask for it only
-		// once an episode we do not have has aired (see the filter below).
+		// once an episode has aired that we do not have, or have as upcoming
+		// (see the filter below).
 		const last = tmdbSeries.last_episode_to_air;
-		if (!last || indexStoredEpisodes(storedEpisodes).hasTmdbId(last.id)) return null;
+		if (!last) return null;
+		const storedLast = storedEpisodes.find((ep) => ep.tmdbId === last.id);
+		if (
+			storedLast &&
+			isAiredEpisode(storedLast.airDate) &&
+			!storedEpisodes.some((ep) => isAwaited(ep) && comesBefore(ep, storedLast))
+		) {
+			return null;
+		}
 	}
 
 	// Same clock as the mapping behind the plan, read before it is built.
@@ -178,11 +212,36 @@ async function buildAlternatePlan(
 }
 
 /**
- * Insert what the plan has and the series does not. Everything the decision
+ * Take over the air date of stored episodes that have not aired. The new
+ * episode and missing content searches only see episodes with a date in the
+ * past, so one stored before its date was known would never be searched.
+ * Returns the number of changed episodes.
+ */
+function updateAirDatesIn(tx: TxLike, stored: StoredEpisode[], plan: SeriesEpisodePlan): number {
+	let changed = 0;
+	for (const row of stored) {
+		if (isAiredEpisode(row.airDate)) continue;
+		// Same number and, where we know it, same episode: a renumbered one is
+		// left alone altogether.
+		const planned = plan.episodes.find(
+			(ep) =>
+				ep.seasonNumber === row.seasonNumber &&
+				ep.episodeNumber === row.episodeNumber &&
+				(row.tmdbId === null || ep.tmdbId === row.tmdbId)
+		);
+		if (!planned?.airDate || planned.airDate === row.airDate) continue;
+		tx.update(episodes).set({ airDate: planned.airDate }).where(eq(episodes.id, row.id)).run();
+		changed++;
+	}
+	return changed;
+}
+
+/**
+ * Write what the plan has and the series does not. Everything the decision
  * depends on is read inside the transaction: the plan took network time, and
  * the user may have changed a flag or the ordering meanwhile.
  */
-function insertNewRowsIn(
+function applyPlanIn(
 	tx: TxLike,
 	seriesId: string,
 	ordering: EpisodeOrdering,
@@ -270,7 +329,11 @@ function insertNewRowsIn(
 				monitored: followed.get(season.seasonNumber) === true && !onlyCatchUp
 			};
 		});
-	if (newSeasons.length === 0 && newEpisodes.length === 0) return NOTHING_ADDED;
+
+	const airDatesUpdated = updateAirDatesIn(tx, storedEpisodes, plan);
+	if (newSeasons.length === 0 && newEpisodes.length === 0 && airDatesUpdated === 0) {
+		return NOTHING_ADDED;
+	}
 
 	// Without `wipe` existing rows win every conflict, so the stored seasons can
 	// be passed along; an empty season list would skip the episodes.
@@ -289,7 +352,8 @@ function insertNewRowsIn(
 		episodesAdded: newEpisodes.length,
 		catchUpEpisodes: newEpisodes.filter(
 			(ep) => followed.get(ep.seasonNumber) === true && isCatchUp(ep)
-		).length
+		).length,
+		airDatesUpdated
 	};
 }
 
@@ -300,9 +364,10 @@ function insertNewRowsIn(
  * one last pass, because its final episodes may be listed together with the
  * status change.
  *
- * TMDB requests: none when the details show nothing new, otherwise one per
- * incomplete season. A TMDB episode group costs one request, an external
- * ordering one per season plus the source's own, only after a new episode aired.
+ * TMDB requests: one per season that is incomplete or has a monitored episode
+ * still to air, none for the others. A TMDB episode group costs one request, an
+ * external ordering one per season plus the source's own, but only when an
+ * episode has aired that is not stored as aired.
  */
 export async function addNewEpisodes(
 	seriesId: string,
@@ -329,11 +394,11 @@ export async function addNewEpisodes(
 	const ordering = orderingFromColumns(row.episodeOrdering, row.episodeGroupId);
 	let plan: SeriesEpisodePlan | null;
 	if (ordering.source === 'tmdb') {
-		const incomplete = findIncompleteSeasons(tmdbSeries, storedSeasonNumbers, storedEpisodes);
-		if (incomplete.size === 0) return NOTHING_ADDED;
+		const wanted = findSeasonsToFetch(tmdbSeries, storedSeasonNumbers, storedEpisodes);
+		if (wanted.size === 0) return NOTHING_ADDED;
 		const built = await buildDefaultOrderingPlan({
 			seriesId,
-			seasonsSummary: (tmdbSeries.seasons ?? []).filter((s) => incomplete.has(s.season_number)),
+			seasonsSummary: (tmdbSeries.seasons ?? []).filter((s) => wanted.has(s.season_number)),
 			fetchSeason: async (seasonNumber) => {
 				try {
 					return await tmdb.getSeason(row.tmdbId, seasonNumber, language);
@@ -368,10 +433,10 @@ export async function addNewEpisodes(
 	if (isSeriesRefreshing(seriesId)) return NOTHING_ADDED;
 
 	const newRows = plan;
-	const result = db.transaction((tx) => insertNewRowsIn(tx, seriesId, ordering, newRows));
-	if (result.seasonsAdded > 0 || result.episodesAdded > 0) {
+	const result = db.transaction((tx) => applyPlanIn(tx, seriesId, ordering, newRows));
+	if (Object.values(result).some((count) => count > 0)) {
 		await refreshEpisodeCounts(seriesId);
-		logger.info({ seriesId, title: row.title, ...result }, '[NewEpisodes] Added new episodes');
+		logger.info({ seriesId, title: row.title, ...result }, '[NewEpisodes] Updated episode list');
 		libraryMediaEvents.emitSeriesUpdated(seriesId);
 	}
 	return result;

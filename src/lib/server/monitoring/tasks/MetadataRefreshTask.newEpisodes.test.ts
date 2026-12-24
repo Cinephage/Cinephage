@@ -453,6 +453,48 @@ describe('MetadataRefreshTask: episodes listed after a series was added', () => 
 		expect(Object.keys(episodeFlags())).toEqual(['S1E1', 'S1E2', 'S1E3']);
 	});
 
+	it('dates an episode that was stored before its air date was known', async () => {
+		seed({ 1: { monitored: true, episodes: [{}, { airDate: null }, { airDate: UPCOMING }] } });
+		sourceLists({ 1: [ep(1, 1, { air_date: '2020-02-02' }), ep(1, 2), ep(1, 3)] });
+		const before = storedEpisodes();
+
+		await executeMetadataRefreshTask(null);
+
+		// Only the date changes, and only where the stored one is not in the past.
+		expect(storedEpisodes()).toEqual([
+			before[0],
+			{ ...before[1], airDate: AIRED },
+			{ ...before[2], airDate: AIRED }
+		]);
+		expect(storedSeries().episodeCount).toBe(3);
+	});
+
+	it('keeps a stored air date the source dropped or gives to another episode', async () => {
+		seed({ 1: { monitored: true, episodes: [{ airDate: UPCOMING }, { airDate: null }] } });
+		sourceLists({ 1: [ep(1, 1, { air_date: null }), ep(1, 2, { id: 999 })] });
+
+		await executeMetadataRefreshTask(null);
+
+		expect(storedEpisodes().map((e) => e.airDate)).toEqual([UPCOMING, null]);
+	});
+
+	it.each([
+		{ monitored: true, hasFile: false, requests: 1 },
+		{ monitored: false, hasFile: false, requests: 0 },
+		{ monitored: true, hasFile: true, requests: 0 }
+	])(
+		'an upcoming episode with monitored=$monitored, hasFile=$hasFile costs $requests requests',
+		async ({ requests, ...flags }) => {
+			const next = ep(1, 2, { air_date: UPCOMING });
+			seed({ 1: { monitored: true, episodes: [{}, { airDate: UPCOMING, ...flags }] } });
+			sourceLists({ 1: [ep(1, 1), next] }, { next_episode_to_air: next });
+
+			await executeMetadataRefreshTask(null);
+
+			expect(tmdbMock.getSeason).toHaveBeenCalledTimes(requests);
+		}
+	);
+
 	it.each([
 		{ stored: 'Ended', source: 'Ended', adds: false },
 		{ stored: 'Canceled', source: 'Canceled', adds: false },
@@ -786,6 +828,53 @@ describe('MetadataRefreshTask: new episodes under an alternate ordering', () => 
 		expect(tmdbMock.getSeason).not.toHaveBeenCalled();
 		expect(storedEpisodes()).toHaveLength(3);
 	});
+
+	it('dates an upcoming episode of an external ordering once it has aired', async () => {
+		const seasonsOf = splitSeason({ 1: true, 2: true });
+		seed(
+			{ ...seasonsOf, 2: { monitored: true, episodes: [{ tmdbId: 103, airDate: null }] } },
+			{ episodeOrdering: 'tvmaze', tvmazeId: 7 }
+		);
+		sourceLists({ 1: [ep(1, 1), ep(1, 2), ep(1, 3)] });
+		tvmazeMock.getTvmazeEpisodes.mockResolvedValue([
+			external(1, 1),
+			external(1, 2),
+			external(2, 1)
+		]);
+
+		await executeMetadataRefreshTask(null);
+
+		expect(storedEpisodes().map((e) => e.airDate)).toEqual([AIRED, AIRED, AIRED]);
+		expect(Object.keys(episodeFlags())).toEqual(['S1E1', 'S1E2', 'S2E1']);
+	});
+
+	it.each([
+		{ monitored: true, expected: AIRED },
+		{ monitored: false, expected: null }
+	])(
+		'dates a stored episode that precedes the last aired one (monitored=$monitored)',
+		async ({ monitored, expected }) => {
+			const stored = splitSeason({ 1: true, 2: true });
+			seed(
+				{
+					...stored,
+					1: { monitored: true, episodes: [{ tmdbId: 101 }, { airDate: null, monitored }] }
+				},
+				{ episodeOrdering: 'tvmaze', tvmazeId: 7 }
+			);
+			sourceLists({ 1: [ep(1, 1), ep(1, 2), ep(1, 3)] });
+			tvmazeMock.getTvmazeEpisodes.mockResolvedValue([
+				external(1, 1),
+				external(1, 2),
+				external(2, 1)
+			]);
+
+			await executeMetadataRefreshTask(null);
+
+			expect(storedEpisodes().map((e) => e.airDate)).toEqual([AIRED, expected, AIRED]);
+			expect(tvmazeMock.getTvmazeEpisodes).toHaveBeenCalledTimes(monitored ? 1 : 0);
+		}
+	);
 
 	it('adds nothing while the external numbering does not line up', async () => {
 		seed(splitSeason({ 1: true, 2: true }), { episodeOrdering: 'tvmaze', tvmazeId: 7 });
