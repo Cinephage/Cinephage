@@ -60,7 +60,8 @@ export const user = sqliteTable(
 		// in session-helpers.ts), but on the user row so it survives a session
 		// being revoked/deleted - the admin users list needs this to still mean
 		// something for an account with zero current sessions.
-		lastActiveAt: text('lastActiveAt')
+		lastActiveAt: text('lastActiveAt'),
+		twoFactorEnabled: integer('twoFactorEnabled').default(0)
 	},
 	(table) => [
 		uniqueIndex('idx_user_email').on(table.email),
@@ -125,6 +126,24 @@ export const verification = sqliteTable('verification', {
 	createdAt: text('createdAt'),
 	updatedAt: text('updatedAt')
 });
+
+/** Authenticator secret and recovery codes, both encrypted by better-auth. */
+export const twoFactor = sqliteTable(
+	'twoFactor',
+	{
+		id: text('id').primaryKey(),
+		userId: text('userId')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		secret: text('secret').notNull(),
+		backupCodes: text('backupCodes').notNull(),
+		// False until the first code from the app was accepted.
+		verified: integer('verified').default(1),
+		failedVerificationCount: integer('failedVerificationCount').default(0),
+		lockedUntil: text('lockedUntil')
+	},
+	(table) => [uniqueIndex('idx_twoFactor_user').on(table.userId)]
+);
 
 export type SessionRecord = typeof session.$inferSelect;
 export type NewSessionRecord = typeof session.$inferInsert;

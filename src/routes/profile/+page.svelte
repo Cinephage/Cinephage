@@ -35,6 +35,7 @@
 	import QuotaSummary from '#lib/components/requests/QuotaSummary.svelte';
 	import PersonalNotifications from '#lib/components/notifications/PersonalNotifications.svelte';
 	import Watchlists from '#lib/components/watchlists/Watchlists.svelte';
+	import TwoFactorSection from '#lib/components/auth/TwoFactorSection.svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { AUTH_BASE_PATH } from '#lib/auth/config.js';
 	import { formatDisplayDate } from '#lib/utils/format.js';
@@ -1069,6 +1070,16 @@
 			</form>
 		{/if}
 	</SettingsSection>
+
+	<TwoFactorSection
+		enabled={data.twoFactorEnabled}
+		hasPassword={data.hasPassword}
+		username={data.user?.username ?? ''}
+		onChange={async () => {
+			await refreshAll();
+			await refreshSessions();
+		}}
+	/>
 
 	<!-- Sessions -->
 	<SettingsSection title={m.profile_sessionsTitle()} description={m.profile_sessionsDescription()}>
