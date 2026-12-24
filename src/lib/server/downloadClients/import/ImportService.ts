@@ -2243,12 +2243,15 @@ export class ImportService extends EventEmitter {
 		// Consider success if at least one file imported
 		result.success = result.importedFiles.length > 0;
 
-		// Per-acquisition retirement (multi-file imports): retire old files only
-		// after the WHOLE acquisition imported successfully, computed against
-		// the union of episode ids the imported files cover. A pack replaced by
-		// two single-episode files retires here; any failed file retires nothing
-		// (never trade a stale duplicate for missing episodes).
-		if (deferRetirement && result.failedFiles.length === 0 && deferredEpisodeIds.size > 0) {
+		// Per-acquisition retirement (multi-file imports): retire old files once
+		// every file was tried, computed against the union of episode ids the
+		// IMPORTED files cover. A pack replaced by two single-episode files
+		// retires here. A failed file adds no episode to that union, so what the
+		// library holds for its episode stays, and it must not hold back the
+		// others: a pack often has files the library has no episode for (a season
+		// counted differently, creditless openings), and keeping every old file
+		// for them left the whole season twice in the library.
+		if (deferRetirement && deferredEpisodeIds.size > 0) {
 			await this.retireFullyCoveredEpisodeFiles(
 				seriesData,
 				[...deferredEpisodeIds],
@@ -3071,8 +3074,8 @@ export class ImportService extends EventEmitter {
 	 * Retires existing episode files whose ENTIRE episode coverage is preserved
 	 * by the union of episodes the just-imported files deliver (the shared
 	 * `computeEpisodeReplacement` coverage rule, state-based and recomputed
-	 * against files reloaded at this moment). Called only when every file of
-	 * the acquisition imported successfully.
+	 * against files reloaded at this moment). Files that failed to import are
+	 * not part of that union: the old files of their episodes are kept.
 	 */
 	private async retireFullyCoveredEpisodeFiles(
 		seriesData: typeof series.$inferSelect,
