@@ -135,6 +135,14 @@ function getStartupSyncTimeoutMs(): number {
 const STARTUP_SYNC_TIMEOUT_MS = getStartupSyncTimeoutMs();
 const QUEUE_TOMBSTONE_CLEANUP_INTERVAL_MS = getQueueTombstoneCleanupIntervalMs();
 
+/** A movie or an episode to search again after its download failed. */
+interface ResearchTarget {
+	/** Its key in dead_download_searches: `movie:<id>` or `episode:<id>`. */
+	key: string;
+	movie?: typeof movies.$inferSelect;
+	episodeId?: string;
+}
+
 /**
  * Max import attempts before marking as failed
  */
@@ -180,6 +188,12 @@ type ResearchItem = Pick<
 	typeof downloadQueue.$inferSelect,
 	'title' | 'movieId' | 'seriesId' | 'episodeIds'
 >;
+
+interface ResearchOptions {
+	manual: boolean;
+	replaceFile?: boolean;
+	pendingFailures?: number;
+}
 
 /** Search again for the items of a download, or the gate that forbids it. */
 type ResearchPlan = { blockedBy: string } | { search: () => Promise<void> };
@@ -3615,6 +3629,47 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	}
 
 	/**
+	 * Remove a download from its client. Returns false when the client could not
+	 * be reached; a client that is no longer configured has nothing to remove.
+	 */
+	private async removeFromClient(
+		item: typeof downloadQueue.$inferSelect,
+		deleteFiles: boolean
+	): Promise<boolean> {
+		let instance: IDownloadClient | undefined;
+		try {
+			instance = await getDownloadClientManager().getClientInstance(item.downloadClientId);
+		} catch (error) {
+			logger.warn(
+				{
+					title: item.title,
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'Error accessing download client for dead download removal; will retry next cycle'
+			);
+			return false;
+		}
+
+		if (instance) {
+			try {
+				const clientDownloadId = this.resolveClientDownloadId(item, 'remove');
+				await instance.removeDownload(clientDownloadId, deleteFiles);
+			} catch (clientError) {
+				logger.warn(
+					{
+						title: item.title,
+						error: clientError instanceof Error ? clientError.message : String(clientError)
+					},
+					'Failed to remove dead download from client; will retry next cycle'
+				);
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
 	 * Remove a dead download from its client, mark it failed (history record,
 	 * consecutive-failure count, queue:failed) and blocklist the release, then
 	 * reset the search cooldown of its movie/episodes.
@@ -3634,35 +3689,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		errorMessage: string,
 		blocklistHours: number
 	): Promise<boolean> {
-		let instance: IDownloadClient | undefined;
-		try {
-			instance = await getDownloadClientManager().getClientInstance(item.downloadClientId);
-		} catch (error) {
-			logger.warn(
-				{
-					title: item.title,
-					error: error instanceof Error ? error.message : String(error)
-				},
-				'Error accessing download client for dead download removal; will retry next cycle'
-			);
-			return false;
-		}
-
-		if (instance) {
-			try {
-				const clientDownloadId = this.resolveClientDownloadId(item, 'remove');
-				await instance.removeDownload(clientDownloadId, true);
-			} catch (clientError) {
-				logger.warn(
-					{
-						title: item.title,
-						error: clientError instanceof Error ? clientError.message : String(clientError)
-					},
-					'Failed to remove dead download from client; will retry next cycle'
-				);
-				return false;
-			}
-		}
+		if (!(await this.removeFromClient(item, true))) return false;
 
 		// Mark as failed (creates history record, emits queue:failed event)
 		await this.markFailed(item.id, errorMessage);
@@ -3805,17 +3832,32 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 * Decide whether to search again for the items of a download. A plan with a
 	 * search has already used up the search window of those items.
 	 */
-	private async planResearch(
-		item: ResearchItem,
-		options: { manual: boolean; replaceFile?: boolean; pendingFailures?: number }
-	): Promise<ResearchPlan> {
-		const { searchOnAdd } = await import('#lib/server/library/searchOnAdd/index.js');
-		const now = Date.now();
-		const windowStart = new Date(
-			now - DEAD_TORRENT_RESEARCH_WINDOW_HOURS * 60 * 60 * 1000
-		).toISOString();
-		const failureCap = DEFAULT_MAX_CONSECUTIVE_FAILURES - (options.pendingFailures ?? 0);
+	private async planResearch(item: ResearchItem, options: ResearchOptions): Promise<ResearchPlan> {
+		const selection = await this.selectResearchTargets(item, options);
+		if ('blockedBy' in selection) return selection;
+		let { targets } = selection;
+		if (!options.manual) {
+			const recent = await this.recentlySearched(targets.map((target) => target.key));
+			targets = targets.filter((target) => !recent.has(target.key));
+			if (targets.length === 0) return { blockedBy: RECENTLY_SEARCHED };
+		}
+		await this.rememberSearches(targets.map((target) => target.key));
+		return { search: () => this.searchTargets(item.title, targets, options) };
+	}
 
+	/**
+	 * The movie or episodes of a download that may be searched again, or the
+	 * gate that leaves none of them. The search window is not looked at here,
+	 * planResearch() applies it.
+	 *
+	 * @param options.replaceFile - also items that have a file
+	 * @param options.pendingFailures - failures of this download that are not in
+	 *   the counter yet
+	 */
+	private async selectResearchTargets(
+		item: ResearchItem,
+		options: ResearchOptions
+	): Promise<{ blockedBy: string } | { targets: ResearchTarget[] }> {
 		if (!options.manual) {
 			const { isAutoSearchGloballyPaused } =
 				await import('#lib/server/monitoring/global-search-pause.js');
@@ -3823,80 +3865,30 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				return { blockedBy: 'automatic search is paused' };
 			}
 		}
-
-		const recentlySearched = async (keys: string[]) => {
-			if (keys.length === 0) return new Set<string>();
-			const rows = await db
-				.select({ key: deadDownloadSearches.targetKey })
-				.from(deadDownloadSearches)
-				.where(
-					and(
-						inArray(deadDownloadSearches.targetKey, keys),
-						sql`${deadDownloadSearches.searchedAt} > ${windowStart}`
-					)
-				);
-			return new Set(rows.map((r) => r.key));
-		};
-		const remember = async (keys: string[]) => {
-			const searchedAt = new Date(now).toISOString();
-			for (const targetKey of keys) {
-				await db.insert(deadDownloadSearches).values({ targetKey, searchedAt }).onConflictDoUpdate({
-					target: deadDownloadSearches.targetKey,
-					set: { searchedAt }
-				});
-			}
-			// Keep the table bounded: rows older than the search window are
-			// never read again.
-			await db
-				.delete(deadDownloadSearches)
-				.where(sql`${deadDownloadSearches.searchedAt} < ${windowStart}`);
-		};
+		// The failure cap (#658) parks an item after too many failed downloads in
+		// a row, this one included. Searching here anyway would grab one more
+		// release per failure, without end. The queue button is the manual retry
+		// the cap asks for.
+		const isParked = (consecutiveFailureCount: number) =>
+			consecutiveFailureCount + (options.pendingFailures ?? 0) >= DEFAULT_MAX_CONSECUTIVE_FAILURES;
 
 		if (item.movieId) {
-			const key = `movie:${item.movieId}`;
-			if (!options.manual && (await recentlySearched([key])).has(key)) {
-				return { blockedBy: RECENTLY_SEARCHED };
-			}
 			const movie = await db.query.movies.findFirst({ where: eq(movies.id, item.movieId) });
 			if (!movie) return { blockedBy: 'the movie is not in the library' };
 			if (movie.hasFile && !options.replaceFile) {
 				return { blockedBy: 'the movie already has a file' };
 			}
-			if (!options.manual && !movie.monitored) {
-				return { blockedBy: 'the movie is not monitored' };
-			}
-			if (!options.manual && movie.autoSearchPaused) {
-				return { blockedBy: 'automatic search is paused for the movie' };
-			}
-			// The failure cap (#658) parks an item after too many failed
-			// downloads in a row, this one included. Searching here anyway
-			// would grab one more release per failure, without end. The
-			// queue button is the manual retry the cap asks for.
-			if (!options.manual && movie.consecutiveFailureCount >= failureCap) {
-				return { blockedBy: AT_FAILURE_CAP };
-			}
-			await remember([key]);
-			return {
-				search: async () => {
-					const result = await searchOnAdd.searchForMovie({
-						movieId: movie.id,
-						tmdbId: movie.tmdbId,
-						imdbId: movie.imdbId,
-						title: movie.title,
-						year: movie.year ?? undefined,
-						scoringProfileId: movie.scoringProfileId ?? undefined,
-						bypassMonitoring: options.manual
-					});
-					logger.info(
-						{ title: item.title, movieId: movie.id, grabbed: result.releaseName ?? null },
-						'Searched for another release'
-					);
+			if (!options.manual) {
+				if (!movie.monitored) return { blockedBy: 'the movie is not monitored' };
+				if (movie.autoSearchPaused) {
+					return { blockedBy: 'automatic search is paused for the movie' };
 				}
-			};
+				if (isParked(movie.consecutiveFailureCount)) return { blockedBy: AT_FAILURE_CAP };
+			}
+			return { targets: [{ key: `movie:${movie.id}`, movie }] };
 		}
 
 		if (!item.episodeIds?.length) return { blockedBy: 'the download names no episodes' };
-
 		const rows = await db.query.episodes.findMany({
 			where: inArray(episodes.id, item.episodeIds)
 		});
@@ -3907,11 +3899,10 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			if (wanted.length === 0) {
 				return { blockedBy: 'automatic search is paused for the episodes' };
 			}
-			// Monitored as the scheduled searches understand it: the series,
-			// the season and the episode. Unmonitoring a series or a season
-			// leaves the flag of its episodes alone, so the flag of the
-			// episode alone would keep replacing downloads of a show the
-			// user has turned off.
+			// Monitored as the scheduled searches understand it: the series, the
+			// season and the episode. Unmonitoring a series or a season leaves the
+			// flag of its episodes alone, so the flag of the episode alone would
+			// keep replacing downloads of a show the user has turned off.
 			const shows = await db.query.series.findMany({
 				where: inArray(series.id, [...new Set(wanted.map((e) => e.seriesId))])
 			});
@@ -3922,34 +3913,87 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					monitored.push(episode);
 				}
 			}
-			wanted = monitored;
-			if (wanted.length === 0) return { blockedBy: 'the episodes are not monitored' };
-			// Parked by the failure cap, as for a movie above.
-			wanted = wanted.filter((e) => e.consecutiveFailureCount < failureCap);
+			if (monitored.length === 0) return { blockedBy: 'the episodes are not monitored' };
+			wanted = monitored.filter((e) => !isParked(e.consecutiveFailureCount));
 			if (wanted.length === 0) return { blockedBy: AT_FAILURE_CAP };
-			const recent = await recentlySearched(wanted.map((e) => `episode:${e.id}`));
-			wanted = wanted.filter((e) => !recent.has(`episode:${e.id}`));
-			if (wanted.length === 0) return { blockedBy: RECENTLY_SEARCHED };
 		}
-		await remember(wanted.map((e) => `episode:${e.id}`));
-		return {
-			search: async () => {
-				// Nobody picks the release here, not even when the queue button
-				// started the search, so it has to grab as automatic like
-				// searchForMovie above. A manual grab skips the blocklist stage,
-				// and the pack phases of this search would take the very release
-				// that was just blocklisted and store it as a manual grab.
-				const result = await searchOnAdd.searchBulkEpisodes(
-					wanted.map((e) => e.id),
-					undefined,
-					{ searchSource: 'automatic' }
-				);
-				logger.info(
-					{ title: item.title, episodes: wanted.length, grabbed: result.summary.grabbed },
-					'Searched for another release'
-				);
-			}
-		};
+		return { targets: wanted.map((e) => ({ key: `episode:${e.id}`, episodeId: e.id })) };
+	}
+
+	private researchWindowStart(): string {
+		return new Date(Date.now() - DEAD_TORRENT_RESEARCH_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
+	}
+
+	/** Which of the keys were searched within the search window. */
+	private async recentlySearched(keys: string[]): Promise<Set<string>> {
+		if (keys.length === 0) return new Set();
+		const rows = await db
+			.select({ key: deadDownloadSearches.targetKey })
+			.from(deadDownloadSearches)
+			.where(
+				and(
+					inArray(deadDownloadSearches.targetKey, keys),
+					sql`${deadDownloadSearches.searchedAt} > ${this.researchWindowStart()}`
+				)
+			);
+		return new Set(rows.map((r) => r.key));
+	}
+
+	private async rememberSearches(keys: string[]): Promise<void> {
+		const searchedAt = new Date().toISOString();
+		for (const targetKey of keys) {
+			await db.insert(deadDownloadSearches).values({ targetKey, searchedAt }).onConflictDoUpdate({
+				target: deadDownloadSearches.targetKey,
+				set: { searchedAt }
+			});
+		}
+		// Keep the table bounded: rows older than the search window are never
+		// read again.
+		await db
+			.delete(deadDownloadSearches)
+			.where(sql`${deadDownloadSearches.searchedAt} < ${this.researchWindowStart()}`);
+	}
+
+	/** Search for the targets of one download: its movie, or its episodes. */
+	private async searchTargets(
+		title: string,
+		targets: ResearchTarget[],
+		options: { manual: boolean }
+	): Promise<void> {
+		const { searchOnAdd } = await import('#lib/server/library/searchOnAdd/index.js');
+
+		const movie = targets[0]?.movie;
+		if (movie) {
+			const result = await searchOnAdd.searchForMovie({
+				movieId: movie.id,
+				tmdbId: movie.tmdbId,
+				imdbId: movie.imdbId,
+				title: movie.title,
+				year: movie.year ?? undefined,
+				scoringProfileId: movie.scoringProfileId ?? undefined,
+				bypassMonitoring: options.manual
+			});
+			logger.info(
+				{ title, movieId: movie.id, grabbed: result.releaseName ?? null },
+				'Searched for another release'
+			);
+			return;
+		}
+
+		const episodeIds = targets.flatMap((target) => target.episodeId ?? []);
+		if (episodeIds.length === 0) return;
+		// Nobody picks the release here, not even when the queue button started
+		// the search, so it has to grab as automatic like searchForMovie above. A
+		// manual grab skips the blocklist stage, and the pack phases of this
+		// search would take the very release that was just blocklisted and store
+		// it as a manual grab.
+		const result = await searchOnAdd.searchBulkEpisodes(episodeIds, undefined, {
+			searchSource: 'automatic'
+		});
+		logger.info(
+			{ title, episodes: episodeIds.length, grabbed: result.summary.grabbed },
+			'Searched for another release'
+		);
 	}
 
 	/** Read the dead-torrent settings from monitoring settings. */
