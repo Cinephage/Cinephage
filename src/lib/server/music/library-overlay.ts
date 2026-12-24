@@ -75,13 +75,16 @@ export function artistLibraryFacts(artistId: string) {
 	if (!artist) return null;
 	const songs = musicTrackService.listTracks({ artistId });
 	const present = songs.filter((song) => song.hasFile || song.streamSource);
+	const owned = musicAlbumService.listAlbums({ artistId });
 	return {
 		added: artist.added,
 		artistType: artist.artistType,
 		country: artist.country,
 		genres: artist.genres,
 		mbid: artist.mbid,
-		albumCount: musicAlbumService.listAlbums({ artistId }).length,
+		albumCount: owned.length,
+		// The same test the library artist page applies.
+		inLibraryCount: owned.filter((album) => album.hasFile || album.streamSource).length,
 		songCount: songs.length,
 		fileStats: {
 			count: present.length,

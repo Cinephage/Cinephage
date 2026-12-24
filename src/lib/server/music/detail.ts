@@ -21,11 +21,7 @@
  */
 
 import { error } from '@sveltejs/kit';
-import { and, eq, sql } from 'drizzle-orm';
-import { db } from '#lib/server/db/index.js';
-import { albums, artists } from '#lib/server/db/schema.js';
 import { musicBrainz, pickPrimaryRelease } from './musicbrainz.js';
-import { musicAlbumService } from './MusicAlbumService.js';
 import {
 	deezer,
 	pickImage,
@@ -34,7 +30,8 @@ import {
 } from '#lib/server/catalog/deezerApi.js';
 import { cachedByKey } from './pageCache.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
-import { coreTitle, normalizeBarcode, normalizeForMatch } from './track-matching.js';
+import { coreTitle, normalizeForMatch } from './track-matching.js';
+import { findStoredArtist, identityKey, matchStoredAlbum, storedAlbums } from './album-identity.js';
 import type { MusicRelease } from './types.js';
 import { matchPlayableTracks } from './library-overlay.js';
 
@@ -110,8 +107,9 @@ export interface MusicArtistReleaseGroup {
 	secondaryTypes: string[];
 	year: number | null;
 	artworkUrl: string | null;
-	/** Already in the library - matched by MBID on a MusicBrainz row, by title
-	 *  on a Deezer row (which carries no MBID of its own until added). */
+	/** Deezer's UPC, when its list carries one. */
+	barcode?: string | null;
+	/** Already in the library, under either provider's identity. */
 	inLibrary: boolean;
 }
 
@@ -139,10 +137,7 @@ export interface MusicArtistPageData {
 	similarArtists: MusicSimilarArtist[];
 	/** Deezer's fan count; null on a MusicBrainz page, which has no such number. */
 	fans: number | null;
-	/** The stored artist row, when every release this page shows is already in
-	 *  the library - matched by MBID on a MusicBrainz page, by name on a Deezer
-	 *  one (which carries no MBID until it is added). Null otherwise, even if
-	 *  some releases are already there: "Add discography" still has work to do. */
+	/** The stored artist row, matched by MBID, else by name. */
 	libraryArtistId: string | null;
 }
 
@@ -173,116 +168,6 @@ export function deezerPrimaryType(album: DeezerAlbum): string {
 	if (type === 'single' || type === 'ep') return type === 'ep' ? 'EP' : 'Single';
 	if (type === 'compile') return 'Compilation';
 	return 'Album';
-}
-
-/**
- * A library album with this same barcode, regardless of title/artist text -
- * the one exact identifier Deezer and MusicBrainz both carry for the same
- * physical/digital release. Scans every stored barcode because SQLite has no
- * regex to normalize one in the query itself; the title/artist match below
- * is the one with an index, so this is only ever the fallback.
- */
-async function findStoredAlbumByBarcode(
-	barcode: string
-): Promise<{ id: string; hasFile: boolean | null } | null> {
-	try {
-		const rows = await db
-			.select({ id: albums.id, hasFile: albums.hasFile, barcode: albums.barcode })
-			.from(albums)
-			.where(sql`${albums.barcode} is not null`);
-		const match = rows.find((row) => normalizeBarcode(row.barcode) === barcode);
-		return match ? { id: match.id, hasFile: match.hasFile } : null;
-	} catch {
-		return null;
-	}
-}
-
-/**
- * A library album already in the collection, found without an MBID.
- *
- * Deezer ids and MusicBrainz ids have no relation, so the primary bridge is
- * the pair a person sees: the album's title and its credited artist. Exact
- * (case-insensitive) on both, so a deluxe edition is not mistaken for the
- * album it extends. A barcode match is a safe fallback when that text
- * comparison misses - punctuation/quote-style drift between the two
- * providers' titles ("Taylor's Version" vs "Taylor's Version") - but not a
- * replacement for it: not every stored album has one.
- */
-async function findStoredAlbum(
-	title: string,
-	artistName: string,
-	barcode?: string | null
-): Promise<{ id: string; hasFile: boolean | null } | null> {
-	if (title.trim() && artistName.trim()) {
-		try {
-			const rows = await db
-				.select({ id: albums.id, hasFile: albums.hasFile })
-				.from(albums)
-				.innerJoin(artists, eq(albums.artistId, artists.id))
-				.where(
-					and(
-						sql`lower(${albums.title}) = ${title.trim().toLowerCase()}`,
-						sql`lower(${artists.name}) = ${artistName.trim().toLowerCase()}`
-					)
-				)
-				.limit(1);
-			if (rows[0]) return rows[0];
-		} catch {
-			// Fall through to the barcode match below.
-		}
-	}
-	const normalizedBarcode = normalizeBarcode(barcode);
-	return normalizedBarcode ? findStoredAlbumByBarcode(normalizedBarcode) : null;
-}
-
-/**
- * Every stored album's title (lowercased) and barcode for one artist - the
- * bridge a Deezer discography needs to know "already in the library" without
- * an MBID of its own, one query for the whole page rather than one per row.
- * Barcode is the fallback for a title that drifted between providers
- * (punctuation, subtitle, quote style), same as the single-album page's own
- * reconciliation.
- */
-async function findStoredAlbumIdentifiers(
-	artistName: string
-): Promise<{ titles: Set<string>; barcodes: Set<string> }> {
-	if (!artistName.trim()) return { titles: new Set(), barcodes: new Set() };
-	try {
-		const rows = await db
-			.select({ title: albums.title, barcode: albums.barcode })
-			.from(albums)
-			.innerJoin(artists, eq(albums.artistId, artists.id))
-			.where(sql`lower(${artists.name}) = ${artistName.trim().toLowerCase()}`);
-		return {
-			titles: new Set(rows.map((row) => row.title.trim().toLowerCase())),
-			barcodes: new Set(
-				rows.map((row) => normalizeBarcode(row.barcode)).filter((b): b is string => b !== null)
-			)
-		};
-	} catch {
-		return { titles: new Set(), barcodes: new Set() };
-	}
-}
-
-/**
- * The stored artist row for this page, found by MBID when there is one, or by
- * name for a Deezer artist (which carries no MBID of its own until added).
- */
-async function findStoredArtistId(mbid: string | null, name: string): Promise<string | null> {
-	try {
-		const row = mbid
-			? db.select({ id: artists.id }).from(artists).where(eq(artists.mbid, mbid)).get()
-			: name.trim()
-				? db
-						.select({ id: artists.id })
-						.from(artists)
-						.where(sql`lower(${artists.name}) = ${name.trim().toLowerCase()}`)
-						.get()
-				: null;
-		return row?.id ?? null;
-	} catch {
-		return null;
-	}
 }
 
 type MusicAlbumTrack = NonNullable<MusicAlbumPageData['release']>['tracks'][number];
@@ -376,16 +261,13 @@ async function loadAlbumFromDeezer(id: number, rawId: string): Promise<MusicAlbu
 	return cachedByKey(`album:${rawId}`, async () => {
 		const album = await deezer.album(id);
 		if (!album) throw error(404, 'Album not found on Deezer');
-		const [stored, related] = await Promise.all([
-			findStoredAlbum(album.title, album.artist?.name ?? '', album.upc ?? null),
-			album.artist?.id ? deezer.artistRelated(album.artist.id, 5) : Promise.resolve([])
-		]);
+		const related = album.artist?.id ? await deezer.artistRelated(album.artist.id, 5) : [];
 		const similarArtists = related.map((rel) => ({
 			deezerId: rel.id,
 			name: rel.name,
 			imageUrl: pickImage(rel.picture_big, rel.picture_xl, rel.picture_medium)
 		}));
-		return mapDeezerAlbum(album, stored?.id ?? null, stored?.hasFile ?? null, similarArtists);
+		return mapDeezerAlbum(album, null, null, similarArtists);
 	});
 }
 
@@ -418,11 +300,14 @@ export async function findDeezerAlbumId(
 				const wantedArtist = normalizeForMatch(artistName);
 				const wantedTitle = coreTitle(albumTitle);
 				const hits = await deezer.search<DeezerAlbum>('album', `${artistName} ${albumTitle}`, 10);
-				const match = hits.find(
-					(hit) =>
-						coreTitle(hit.title ?? '') === wantedTitle &&
-						normalizeForMatch(hit.artist?.name ?? '') === wantedArtist
+				const byArtist = hits.filter(
+					(hit) => normalizeForMatch(hit.artist?.name ?? '') === wantedArtist
 				);
+				// The same edition first: the core title alone would let "Red" take
+				// "Red (Taylor's Version)" and show its tracks.
+				const match =
+					byArtist.find((hit) => identityKey(hit.title ?? '') === identityKey(albumTitle)) ??
+					byArtist.find((hit) => coreTitle(hit.title ?? '') === wantedTitle);
 				return match?.id ?? null;
 			} catch {
 				return null;
@@ -574,10 +459,10 @@ async function loadAlbumFromMusicBrainz(mbid: string): Promise<MusicAlbumPageDat
 			throw error(404, 'Album not found on MusicBrainz');
 		}
 
-		const [deezerAlbum, stored] = await Promise.all([
-			withEnrichmentTimeout(fetchDeezerAlbumMatch(group.artist.name, group.title), null),
-			db.query.albums.findFirst({ where: eq(albums.mbid, mbid) })
-		]);
+		const deezerAlbum = await withEnrichmentTimeout(
+			fetchDeezerAlbumMatch(group.artist.name, group.title),
+			null
+		);
 
 		const primary = pickPrimaryRelease(releases);
 
@@ -675,8 +560,8 @@ async function loadAlbumFromMusicBrainz(mbid: string): Promise<MusicAlbumPageDat
 				genres: group.genres ?? []
 			},
 			release,
-			libraryAlbumId: stored?.id ?? null,
-			libraryAlbumHasFile: stored?.hasFile ?? null,
+			libraryAlbumId: null,
+			libraryAlbumHasFile: null,
 			featured,
 			featuredRoles,
 			fans,
@@ -688,16 +573,30 @@ async function loadAlbumFromMusicBrainz(mbid: string): Promise<MusicAlbumPageDat
 
 /** `/discover/music/<id>`: an MBID, or `deezer-album-<id>` from a browse row. */
 export async function loadAlbumPage(id: string): Promise<MusicAlbumPageData> {
-	return withLibraryTracks(await loadCatalogAlbumPage(id));
+	return withLibraryState(await loadCatalogAlbumPage(id));
 }
 
-/** Applied after the page cache, so a finished download shows on the next load. */
-function withLibraryTracks(page: MusicAlbumPageData): MusicAlbumPageData {
-	const { libraryAlbumId, release } = page;
-	if (!libraryAlbumId || !release) return page;
-	const matched = matchPlayableTracks(libraryAlbumId, release.tracks);
+/** Applied after the page cache, so an add or a finished download shows on the next load. */
+function withLibraryState(page: MusicAlbumPageData): MusicAlbumPageData {
+	const { group, release, provider } = page;
+	// A MusicBrainz page borrows Deezer's barcode, possibly from another edition.
+	const fromDeezer = provider === 'deezer';
+	const stored = matchStoredAlbum(storedAlbums(), {
+		mbid: group.mbid,
+		deezerId: fromDeezer ? group.deezerId : null,
+		barcode: fromDeezer ? release?.barcode : null,
+		title: group.title,
+		artist: group.artist.name,
+		primaryType: group.primaryType
+	});
+	if (!stored) return page;
+	if (!release) {
+		return { ...page, libraryAlbumId: stored.id, libraryAlbumHasFile: stored.hasFile };
+	}
+	const matched = matchPlayableTracks(stored.id, release.tracks);
 	return {
 		...page,
+		libraryAlbumId: stored.id,
 		libraryAlbumHasFile: matched.some(Boolean),
 		release: {
 			...release,
@@ -726,20 +625,12 @@ async function loadArtistFromDeezer(id: number, rawId: string): Promise<MusicArt
 		// Discography, related artists, genre names and the header arrive from
 		// four independent endpoints - fetched together, not one after another.
 		// `genres()` is cached a day at a time and shared across every artist
-		// page, so this rarely costs a real request. The stored-album lookup
-		// is one local query, not a per-row one.
-		const [albums, related, genreList, storedAlbums, libraryArtistId] = await Promise.all([
+		// page, so this rarely costs a real request.
+		const [albums, related, genreList] = await Promise.all([
 			deezer.artistAlbums(id, 100),
 			deezer.artistRelated(id, 20),
-			deezer.genres(),
-			findStoredAlbumIdentifiers(artist.name),
-			findStoredArtistId(null, artist.name)
+			deezer.genres()
 		]);
-		const albumInLibrary = (album: (typeof albums)[number]) => {
-			if (storedAlbums.titles.has(album.title.trim().toLowerCase())) return true;
-			const barcode = normalizeBarcode(album.upc);
-			return barcode !== null && storedAlbums.barcodes.has(barcode);
-		};
 		const genreNameById = new Map(genreList.map((genre) => [genre.id, genre.name]));
 		// Deezer's artist object carries no genre of its own; the closest honest
 		// substitute is what its own discography is tagged with.
@@ -768,7 +659,8 @@ async function loadArtistFromDeezer(id: number, rawId: string): Promise<MusicArt
 				secondaryTypes: [],
 				year: yearOf(album.release_date),
 				artworkUrl: pickImage(album.cover_big, album.cover_medium),
-				inLibrary: albumInLibrary(album)
+				barcode: album.upc ?? null,
+				inLibrary: false
 			})),
 			artworkUrl: pickImage(artist.picture_big, artist.picture_xl, artist.picture_medium),
 			similarArtists: related.map((rel) => ({
@@ -777,7 +669,7 @@ async function loadArtistFromDeezer(id: number, rawId: string): Promise<MusicArt
 				imageUrl: pickImage(rel.picture_big, rel.picture_xl, rel.picture_medium)
 			})),
 			fans: artist.nb_fan ?? null,
-			libraryArtistId
+			libraryArtistId: null
 		} satisfies MusicArtistPageData;
 	});
 }
@@ -823,16 +715,12 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 		// lookup per tile - the matching is local (no extra Deezer call per
 		// release group), so a mismatch only risks a wrong cover, not a wrong
 		// click: every tile still links by its own MusicBrainz id.
-		const deezerAlbumsByTitle = supplement.deezerId
-			? new Map(
-					(await withEnrichmentTimeout(deezer.artistAlbums(supplement.deezerId, 100), [])).map(
-						(album) => [coreTitle(album.title ?? ''), album]
-					)
-				)
-			: new Map<string, DeezerAlbum>();
-
-		const storedMbids = musicAlbumService.existingReleaseGroupMbids();
-		const libraryArtistId = await findStoredArtistId(mbid, artist.name);
+		const deezerAlbums = supplement.deezerId
+			? await withEnrichmentTimeout(deezer.artistAlbums(supplement.deezerId, 100), [])
+			: [];
+		// The same edition first, then any edition of the work.
+		const byEdition = new Map(deezerAlbums.map((album) => [identityKey(album.title ?? ''), album]));
+		const byWork = new Map(deezerAlbums.map((album) => [coreTitle(album.title ?? ''), album]));
 
 		return {
 			provider: 'musicbrainz',
@@ -846,7 +734,8 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 				genres: artist.genres ?? []
 			},
 			releaseGroups: releaseGroups.map((group) => {
-				const deezerMatch = deezerAlbumsByTitle.get(coreTitle(group.title));
+				const deezerMatch =
+					byEdition.get(identityKey(group.title)) ?? byWork.get(coreTitle(group.title));
 				return {
 					mbid: group.mbid,
 					deezerId: deezerMatch?.id ?? null,
@@ -857,19 +746,46 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 					artworkUrl: deezerMatch
 						? pickImage(deezerMatch.cover_big, deezerMatch.cover_xl, deezerMatch.cover_medium)
 						: null,
-					inLibrary: storedMbids.has(group.mbid)
+					inLibrary: false
 				};
 			}),
 			artworkUrl: supplement.imageUrl,
 			similarArtists: supplement.similarArtists,
 			fans: supplement.fans,
-			libraryArtistId
+			libraryArtistId: null
 		} satisfies MusicArtistPageData;
 	});
 }
 
 /** `/discover/music/artist/<id>`: an MBID, or `deezer-artist-<id>`. */
 export async function loadArtistPage(id: string): Promise<MusicArtistPageData> {
+	return withArtistLibraryState(await loadCatalogArtistPage(id));
+}
+
+/** Outside the page cache, for the same reason as the album page's. */
+function withArtistLibraryState(page: MusicArtistPageData): MusicArtistPageData {
+	const stored = storedAlbums();
+	const { mbid, name } = page.artist;
+	return {
+		...page,
+		libraryArtistId: findStoredArtist(name, mbid)?.id ?? null,
+		releaseGroups: page.releaseGroups.map((group) => ({
+			...group,
+			inLibrary:
+				matchStoredAlbum(stored, {
+					mbid: group.mbid,
+					// A MusicBrainz row's Deezer id is a title guess, for artwork.
+					deezerId: page.provider === 'deezer' ? group.deezerId : null,
+					barcode: group.barcode,
+					title: group.title,
+					artist: name,
+					primaryType: group.primaryType
+				}) !== null
+		}))
+	};
+}
+
+async function loadCatalogArtistPage(id: string): Promise<MusicArtistPageData> {
 	const deezerId = DEEZER_ID_RE.exec(id);
 	if (deezerId) {
 		if (deezerId[1] !== 'artist') throw error(404, 'Not an artist id');

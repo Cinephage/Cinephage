@@ -57,6 +57,8 @@
 		albumCount: number;
 		inLibraryCount: number;
 		songCount?: number;
+		/** The counts are a provider's listed releases (singles and all), not library albums. */
+		listedReleases?: boolean;
 		backHref?: string | null;
 		backLabel?: string;
 		/** Real browser back instead of always landing on backHref - see DetailActionBar. */
@@ -104,6 +106,7 @@
 		albumCount,
 		inLibraryCount,
 		songCount = 0,
+		listedReleases = false,
 		backHref = null,
 		backLabel = m.nav_music(),
 		onBack,
@@ -160,7 +163,9 @@
 			// the artist, not a field to confuse with genre.
 			artist.artistType,
 			genres.length > 0 ? genres.slice(0, 3).join(', ') : null,
-			m.music_albumsCount({ count: albumCount }),
+			listedReleases
+				? m.music_releasesCount({ count: albumCount })
+				: m.music_albumsCount({ count: albumCount }),
 			// A catalog page has no songs of its own; only a library artist does.
 			artist.added ? m.music_songsCount({ count: songCount }) : null
 		].filter(Boolean) as string[]
@@ -429,7 +434,7 @@
 							{#if albumProgressPercent !== null}
 								<span class="text-sm text-base-content/70">
 									{inLibraryCount} / {albumCount}
-									{m.music_tabAlbums().toLowerCase()}
+									{(listedReleases ? m.music_releases() : m.music_tabAlbums()).toLowerCase()}
 								</span>
 								{#if albumProgressPercent === 100}
 									<span class="badge badge-sm badge-success"
@@ -516,7 +521,9 @@
 							</div>
 						{/if}
 						<div>
-							<div class="text-xs text-base-content/50">{m.music_tabAlbums()}</div>
+							<div class="text-xs text-base-content/50">
+								{listedReleases ? m.music_releases() : m.music_tabAlbums()}
+							</div>
 							<div class="font-medium">{albumCount}</div>
 						</div>
 

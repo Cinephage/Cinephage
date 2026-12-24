@@ -1,6 +1,7 @@
 import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { coreTitle, normalizeBarcode } from './track-matching.js';
+import { findStoredArtist, matchStoredAlbum, storedAlbums } from './album-identity.js';
+import { coreTitle } from './track-matching.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	albums,
@@ -271,6 +272,15 @@ export class MusicAlbumService {
 			return existing.id;
 		}
 
+		const byName = findStoredArtist(artist.name, artist.mbid);
+		if (byName) {
+			db.update(artists)
+				.set({ mbid: artist.mbid, libraryId: byName.libraryId ?? libraryId ?? null })
+				.where(eq(artists.id, byName.id))
+				.run();
+			return byName.id;
+		}
+
 		const id = randomUUID();
 		db.insert(artists)
 			.values({
@@ -295,11 +305,34 @@ export class MusicAlbumService {
 		const result = db.transaction((tx) => {
 			const artistId = this.ensureArtist(releaseGroup.artist, input.libraryId);
 
-			const existing = tx
+			let existing = tx
 				.select({ id: albums.id, mediaItemId: albums.mediaItemId })
 				.from(albums)
 				.where(and(eq(albums.mbid, releaseGroup.mbid), eq(albums.artistId, artistId)))
 				.get();
+			if (!existing) {
+				// Added from Deezer earlier: the same row, which now learns its MusicBrainz id.
+				const match = matchStoredAlbum(
+					storedAlbums().filter((row) => !row.mbid),
+					{
+						barcode: release.barcode,
+						title: releaseGroup.title,
+						artist: releaseGroup.artist.name,
+						primaryType: releaseGroup.primaryType
+					}
+				);
+				if (match) {
+					tx.update(albums)
+						.set({ mbid: releaseGroup.mbid, releaseMbid: release.mbid })
+						.where(eq(albums.id, match.id))
+						.run();
+					existing = tx
+						.select({ id: albums.id, mediaItemId: albums.mediaItemId })
+						.from(albums)
+						.where(eq(albums.id, match.id))
+						.get();
+				}
+			}
 			if (existing) {
 				const chosen: Partial<typeof albums.$inferInsert> = {};
 				if (input.monitored !== undefined) chosen.monitored = input.monitored;
@@ -425,37 +458,27 @@ export class MusicAlbumService {
 	 * catalog held the album, its tracklist and its date. The row is stored with
 	 * `mbid` null and the catalog's id in `media_items.provider_refs`.
 	 *
-	 * Matched against every album this (already-reconciled) artist has, not
-	 * only the MBID-less ones: the same album added earlier through
-	 * MusicBrainz is a real row here, title and barcode included, and a
-	 * catalog add that only checked its own MBID-less rows duplicated it
-	 * instead of finding it. Title match is exact after trimming/casing, since
-	 * that is what re-importing the same playlist relies on; barcode is a
-	 * fallback for a title that drifted between providers (punctuation, quote
-	 * style), same as Discover's own reconciliation.
+	 * Matched against the whole library, not only the MBID-less rows: the same
+	 * album added earlier through MusicBrainz is found, not duplicated.
 	 */
 	addCatalogAlbum(input: AddCatalogAlbumInput): AddAlbumResult {
 		const artistId = this.ensureArtistByName(input.artist, input.libraryId);
 
 		const result = db.transaction((tx) => {
-			const candidates = tx
-				.select({
-					id: albums.id,
-					mediaItemId: albums.mediaItemId,
-					title: albums.title,
-					barcode: albums.barcode
-				})
-				.from(albums)
-				.where(eq(albums.artistId, artistId))
-				.all();
-
-			const wantedTitle = input.album.title.trim().toLowerCase();
-			const wantedBarcode = normalizeBarcode(input.album.barcode);
-			const existing = candidates.find(
-				(row) =>
-					row.title.trim().toLowerCase() === wantedTitle ||
-					(wantedBarcode !== null && normalizeBarcode(row.barcode) === wantedBarcode)
-			);
+			const match = matchStoredAlbum(storedAlbums(), {
+				deezerId: input.album.sourceId,
+				barcode: input.album.barcode,
+				title: input.album.title,
+				artist: input.artist.name,
+				primaryType: input.album.primaryType
+			});
+			const existing = match
+				? tx
+						.select({ id: albums.id, mediaItemId: albums.mediaItemId })
+						.from(albums)
+						.where(eq(albums.id, match.id))
+						.get()
+				: undefined;
 
 			if (existing) {
 				const chosen: Partial<typeof albums.$inferInsert> = {};
@@ -567,11 +590,7 @@ export class MusicAlbumService {
 	): string {
 		if (artist.mbid) return this.ensureArtist({ mbid: artist.mbid, name: artist.name }, libraryId);
 
-		const existing = db
-			.select({ id: artists.id, libraryId: artists.libraryId })
-			.from(artists)
-			.where(sql`lower(${artists.name}) = ${artist.name.trim().toLowerCase()}`)
-			.get();
+		const existing = findStoredArtist(artist.name);
 		if (existing) {
 			if (libraryId && !existing.libraryId) {
 				db.update(artists).set({ libraryId }).where(eq(artists.id, existing.id)).run();
@@ -1204,61 +1223,6 @@ export class MusicAlbumService {
 			.orderBy(asc(artists.name), asc(albums.year), asc(albums.title))
 			.all()
 			.map((row) => row.id);
-	}
-
-	/**
-	 * Which of these MusicBrainz/Deezer ids already have an album in the
-	 * library - Discover's quick-add cards use this to stop offering "+" on
-	 * something already added. Not indexed for scale: a personal library's
-	 * album count is small enough that a full scan of `providerRefs` beats
-	 * building a dedicated index for one card-state check.
-	 */
-	libraryAlbumPresence(
-		mbids: string[],
-		deezerIds: string[],
-		/** Already normalized (see {@link normalizeBarcode}) - a Deezer row with
-		 *  no mbid or stored Deezer id of its own still matches the library album
-		 *  a MusicBrainz add created for the same release. */
-		barcodes: string[] = []
-	): { mbids: Set<string>; deezerIds: Set<string>; barcodes: Set<string> } {
-		const foundMbids = new Set<string>();
-		if (mbids.length > 0) {
-			for (const row of db
-				.select({ mbid: albums.mbid })
-				.from(albums)
-				.where(inArray(albums.mbid, mbids))
-				.all()) {
-				if (row.mbid) foundMbids.add(row.mbid);
-			}
-		}
-
-		const foundDeezerIds = new Set<string>();
-		if (deezerIds.length > 0) {
-			const wanted = new Set(deezerIds);
-			for (const row of db
-				.select({ providerRefs: mediaItems.providerRefs })
-				.from(mediaItems)
-				.where(eq(mediaItems.kind, 'album'))
-				.all()) {
-				const deezerId = row.providerRefs?.deezer;
-				if (deezerId && wanted.has(deezerId)) foundDeezerIds.add(deezerId);
-			}
-		}
-
-		const foundBarcodes = new Set<string>();
-		if (barcodes.length > 0) {
-			const wanted = new Set(barcodes);
-			for (const row of db
-				.select({ barcode: albums.barcode })
-				.from(albums)
-				.where(sql`${albums.barcode} is not null`)
-				.all()) {
-				const normalized = normalizeBarcode(row.barcode);
-				if (normalized && wanted.has(normalized)) foundBarcodes.add(normalized);
-			}
-		}
-
-		return { mbids: foundMbids, deezerIds: foundDeezerIds, barcodes: foundBarcodes };
 	}
 
 	/** The header counts, without loading a row. */

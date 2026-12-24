@@ -59,6 +59,8 @@
 				country: string | null;
 				genres: string[] | null;
 				mbid: string | null;
+				albumCount: number;
+				inLibraryCount: number;
 				songCount: number;
 				fileStats: { count: number; sizeBytes: number; durationSeconds: number };
 			} | null;
@@ -222,8 +224,10 @@
 			fans: data.fans
 		}}
 		imageUrl={heroArt}
-		albumCount={discography.length}
-		inLibraryCount={discography.filter((group) => group.inLibrary).length}
+		albumCount={data.library?.albumCount ?? discography.length}
+		inLibraryCount={data.library?.inLibraryCount ??
+			discography.filter((group) => group.inLibrary).length}
+		listedReleases={!data.library}
 		backHref="/discover?type=music"
 		backLabel={m.nav_music()}
 		onBack={goBack}

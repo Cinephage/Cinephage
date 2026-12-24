@@ -5887,6 +5887,8 @@
 	"music_addedAlbum": "{title} añadido.",
 	"music_addingArtist": "Añadiendo {artist}: {added} álbum(es) hasta ahora, quedan {remaining} en esta pasada.",
 	"music_albumPlaceholder": "p. ej. Discovery",
+	"music_releases": "Lanzamientos",
+	"music_releasesCount": "{count} lanzamientos",
 	"music_albumsCount": "{count} álbumes",
 	"music_fansCount": "{count} fans",
 	"music_recordType_album": "Álbum",

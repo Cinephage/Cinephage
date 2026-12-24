@@ -609,63 +609,6 @@ describe('MusicAlbumService.listAlbums', () => {
 	});
 });
 
-describe('MusicAlbumService.libraryAlbumPresence', () => {
-	it('matches a MusicBrainz-sourced album by mbid and a catalog-only album by its Deezer id', () => {
-		const matched = musicAlbumService.addAlbum({
-			releaseGroup: RELEASE_GROUP,
-			release: RELEASE,
-			libraryId: null,
-			rootFolderId: null,
-			monitored: true,
-			qualityProfileId: null
-		});
-		musicAlbumService.addCatalogAlbum({
-			album: {
-				sourceId: '987654',
-				title: 'HIGH HONEY DRIP',
-				releaseDate: '2024-06-14',
-				year: 2024,
-				primaryType: 'Single'
-			},
-			artist: { name: 'Deadfolk Prophet', mbid: null },
-			tracks: [{ title: 'HIGH HONEY DRIP', duration: 187, discNumber: 1, trackNumber: 1 }]
-		});
-
-		const presence = musicAlbumService.libraryAlbumPresence(
-			[RELEASE_GROUP.mbid, 'rg-not-in-library'],
-			['987654', '111111']
-		);
-
-		expect(matched.albumId).toBeTruthy();
-		expect(presence.mbids).toEqual(new Set([RELEASE_GROUP.mbid]));
-		expect(presence.deezerIds).toEqual(new Set(['987654']));
-	});
-
-	it('returns empty sets without querying when given no ids', () => {
-		const presence = musicAlbumService.libraryAlbumPresence([], []);
-		expect(presence.mbids.size).toBe(0);
-		expect(presence.deezerIds.size).toBe(0);
-	});
-
-	it('matches a Deezer row to a MusicBrainz-sourced album by barcode, when it has neither id', () => {
-		musicAlbumService.addAlbum({
-			releaseGroup: RELEASE_GROUP,
-			release: RELEASE,
-			libraryId: null,
-			rootFolderId: null,
-			monitored: true,
-			qualityProfileId: null
-		});
-
-		// A Deezer search row for the same release never carries the library
-		// album's mbid, nor any stored Deezer id - the barcode is the only
-		// identifier both providers agree on. UPC-12 here, EAN-13 in the library.
-		const presence = musicAlbumService.libraryAlbumPresence([], [], ['4988006788367']);
-
-		expect(presence.barcodes).toEqual(new Set(['4988006788367']));
-	});
-});
-
 describe('MusicAlbumService genres', () => {
 	it('caches the release group genres on the album', () => {
 		const added = musicAlbumService.addAlbum({

@@ -5887,6 +5887,8 @@
 	"music_addedAlbum": "{title} добавлен.",
 	"music_addingArtist": "Добавление {artist}: добавлено {added} альбом(ов), осталось {remaining} в этом проходе.",
 	"music_albumPlaceholder": "напр. Discovery",
+	"music_releases": "Релизы",
+	"music_releasesCount": "Релизов: {count}",
 	"music_albumsCount": "{count} альбомов",
 	"music_fansCount": "{count} фанатов",
 	"music_recordType_album": "Альбом",
