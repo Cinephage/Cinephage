@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, afterAll, beforeEach, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import {
 	createTestDb,
 	destroyTestDb,
@@ -34,6 +35,16 @@ vi.mock('#lib/server/db/index.js', () => ({
 const isBlocked = vi.hoisted(() => vi.fn(async () => false));
 vi.mock('#lib/server/blocked-media/service.js', () => ({
 	blockedMediaService: { isBlocked }
+}));
+
+vi.mock('#lib/server/tmdb.js', () => ({
+	tmdb: {
+		getTVShow: vi.fn(async () => ({ seasons: [{ season_number: 1 }, { season_number: 2 }] })),
+		// One episode per season, with the id the season rows carry.
+		getSeason: vi.fn(async (_tmdbId: number, season: number) => ({
+			episodes: season <= 2 ? [{ id: season, episode_number: 1 }] : []
+		}))
+	}
 }));
 
 const { canRequestFromLibrary, getSeriesLibraryState } = await import('./requestable.js');
@@ -136,6 +147,42 @@ describe('getSeriesLibraryState', () => {
 	});
 });
 
+describe('a series stored in another episode order', () => {
+	/** Stored as one season; TMDB calls the second episode S2E1. */
+	function insertRenumbered() {
+		insertSeries({ seasonMonitored: false, episodeMonitored: false });
+		testDb.db
+			.update(series)
+			.set({ episodeOrdering: 'tmdb_group', episodeGroupId: 'group-1' })
+			.run();
+		testDb.db
+			.update(episodes)
+			.set({ seasonNumber: 1, episodeNumber: 2 })
+			.where(eq(episodes.tmdbId, 2))
+			.run();
+	}
+
+	it('is described in the numbering requests use', async () => {
+		insertRenumbered();
+		const state = await getSeriesLibraryState(77);
+		expect([...state.availableEpisodes]).toEqual(['1x1']);
+		expect([...state.completeSeasons]).toEqual([1]);
+		expect([...state.listedSeasons].sort()).toEqual([1, 2]);
+		expect(state.defaultOrdering).toBe(false);
+	});
+
+	it('does not offer a season nothing is matched to', async () => {
+		insertRenumbered();
+		expect(await canRequestFromLibrary(viewer, show)).toBe(true);
+
+		const unmatched = {
+			...show,
+			seasons: [1, 3].map((season_number) => ({ season_number, episode_count: 2 }))
+		};
+		expect(await canRequestFromLibrary(viewer, unmatched)).toBe(false);
+	});
+});
+
 describe('canRequestFromLibrary', () => {
 	it('offers an unmonitored movie without a file, and no other movie', async () => {
 		const movie = { mediaType: 'movie' as const, tmdbId: 42 };
@@ -163,6 +210,36 @@ describe('canRequestFromLibrary', () => {
 
 		// Season 2 requested: only the complete season 1 and the specials remain.
 		insertRequest({ seasons: [2], episodes: [] });
+		expect(await canRequestFromLibrary(viewer, show)).toBe(false);
+	});
+
+	it('does not offer a series whose remaining episodes are all asked for', async () => {
+		insertSeries({ seasonMonitored: false, episodeMonitored: false });
+		insertRequest({
+			seasons: [],
+			episodes: [{ seasonNumber: 2, episodeNumber: 1 }]
+		});
+
+		// Season 2 counts two episodes; one is still open.
+		expect(await canRequestFromLibrary(viewer, show)).toBe(true);
+
+		insertRequest({ seasons: [], episodes: [{ seasonNumber: 2, episodeNumber: 2 }] });
+		expect(await canRequestFromLibrary(viewer, show)).toBe(false);
+	});
+
+	it('offers a season the library has no rows for yet', async () => {
+		insertSeries({ seasonMonitored: true, episodeMonitored: true });
+		const longer = { ...show, seasons: [...show.seasons, { season_number: 3, episode_count: 2 }] };
+		expect(await canRequestFromLibrary(viewer, longer)).toBe(true);
+
+		// Without an episode the source counts, the request would be refused.
+		longer.seasons.at(-1)!.episode_count = 0;
+		expect(await canRequestFromLibrary(viewer, longer)).toBe(false);
+	});
+
+	it('hides the action instead of failing the page when the check fails', async () => {
+		insertSeries({ seasonMonitored: false, episodeMonitored: false });
+		isBlocked.mockRejectedValueOnce(new Error('database is locked'));
 		expect(await canRequestFromLibrary(viewer, show)).toBe(false);
 	});
 
