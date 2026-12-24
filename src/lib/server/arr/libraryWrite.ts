@@ -16,7 +16,7 @@
 
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { rootFolders } from '#lib/server/db/schema.js';
+import { rootFolders, seasons } from '#lib/server/db/schema.js';
 import { getEntityIdForArrId, getOrAssignArrId } from './ArrIdMappingService.js';
 import { buildMovieByArrId } from './movies.js';
 import { buildSeriesByArrId } from './series.js';
@@ -290,13 +290,58 @@ export async function updateMovieFromArr(
 }
 
 /**
- * PUT /series/{id} - update monitored state/quality profile/type.
+ * Apply the `seasons[].monitored` flags of a PUT /series body through the
+ * season route the Cinephage UI's own season toggle uses.
  *
- * Note: real Seerr's addSeries() also sends a per-season `seasons` array
- * when a series already exists, but doesn't rely on this endpoint to apply
- * it - it separately calls PUT /episode/monitor with the specific episode
- * IDs for the newly-requested seasons (see monitorEpisodesFromArr below),
- * which is the actual mechanism that ends up monitoring them.
+ * Same rule as real Sonarr's SeriesService.UpdateSeries: only a season
+ * whose flag actually changes is touched, and its episodes move with it. A
+ * season that keeps its flag keeps the monitoring of its single episodes.
+ * Returns the failure to answer with, or null when every flag is applied.
+ */
+async function applySeasonSelection(
+	fetchFn: FetchFn,
+	seriesId: string,
+	selection: SeasonSelection[]
+): Promise<WriteResult | null> {
+	if (selection.length === 0) return null;
+
+	const seasonRows = await db
+		.select({ id: seasons.id, seasonNumber: seasons.seasonNumber, monitored: seasons.monitored })
+		.from(seasons)
+		.where(eq(seasons.seriesId, seriesId));
+
+	for (const requested of selection) {
+		const stored = seasonRows.find((row) => row.seasonNumber === requested.seasonNumber);
+		if (!stored || !!stored.monitored === requested.monitored) continue;
+
+		const response = await fetchFn(`/api/library/seasons/${stored.id}`, {
+			method: 'PATCH',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ monitored: requested.monitored, updateEpisodes: true })
+		});
+		if (!response.ok) {
+			const responseBody = await response.json().catch(() => ({}));
+			return {
+				ok: false,
+				status: response.status,
+				body: { message: responseBody.error ?? 'Failed to update season' }
+			};
+		}
+	}
+	return null;
+}
+
+/**
+ * PUT /series/{id} - update monitored state/quality profile/type and the
+ * per-season monitoring.
+ *
+ * Seerr's addSeries() requests further seasons of a series that already
+ * exists this way: it PUTs the series with the requested seasons flagged in
+ * `seasons`, then calls PUT /episode/monitor for the episodes of those
+ * seasons that are still unmonitored (see monitorEpisodesFromArr below).
+ * The episode call alone is not enough: an episode only counts as monitored
+ * while its season is monitored too, so without the season flag the
+ * scheduled searches skip exactly the episodes that were just requested.
  */
 export async function updateSeriesFromArr(
 	fetchFn: FetchFn,
@@ -306,6 +351,15 @@ export async function updateSeriesFromArr(
 	const seriesId = await getEntityIdForArrId('series', arrId);
 	if (!seriesId) return { ok: false, status: 404, body: { message: 'Series not found' } };
 
+	// Seasons first: turning the series itself monitored can start a search
+	// for its missing episodes, and that search has to see the new flags.
+	// The internal routes offer no transaction: when the series update
+	// fails afterwards, the season flags stay applied and the client gets
+	// the error. Sending the same request again converges.
+	const seasonSelection = readSeasonSelection(rawBody.seasons);
+	const seasonFailure = await applySeasonSelection(fetchFn, seriesId, seasonSelection);
+	if (seasonFailure) return seasonFailure;
+
 	const payload: Record<string, unknown> = {};
 	if (typeof rawBody.monitored === 'boolean') payload.monitored = rawBody.monitored;
 	const scoringProfileId = await resolveScoringProfileId(rawBody.qualityProfileId);
@@ -314,6 +368,12 @@ export async function updateSeriesFromArr(
 		payload.seriesType = rawBody.seriesType;
 	}
 	if (typeof rawBody.seasonFolder === 'boolean') payload.seasonFolder = rawBody.seasonFolder;
+
+	// The series route rejects an update without a field of its own, which
+	// would turn a seasons-only update into an error after it was applied.
+	if (Object.keys(payload).length === 0 && seasonSelection.length > 0) {
+		return { ok: true, status: 200, body: await buildSeriesByArrId(arrId) };
+	}
 
 	const response = await fetchFn(`/api/library/series/${seriesId}`, {
 		method: 'PATCH',
@@ -389,10 +449,10 @@ export async function deleteSeriesFromArr(
 /**
  * PUT /episode/monitor - real Sonarr's bulk episode-monitoring endpoint.
  * Seerr calls this right after updating an already-existing series, to
- * re-monitor specific episodes in the newly-requested seasons (the PUT
- * /series call above only carries a season-level `monitored` summary, not
- * per-episode state - this is the actual mechanism Seerr relies on for
- * that, so it isn't a gap after all once this is wired up).
+ * re-monitor specific episodes in the newly-requested seasons: the PUT
+ * /series call above carries the season-level `monitored` flags, this one
+ * covers single episodes that were unmonitored inside a season that
+ * already was monitored.
  */
 export async function monitorEpisodesFromArr(
 	fetchFn: FetchFn,
