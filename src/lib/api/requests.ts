@@ -168,6 +168,12 @@ export interface RequestMediaStatus {
 	monitored: boolean;
 	/** "SxEy" keys of episodes that already have files. */
 	availableEpisodes: string[];
+	/** Series: "SxEy" keys of missing episodes that are already monitored. */
+	monitoredEpisodes?: string[];
+	/** Series: seasons with a file for every episode. */
+	completeSeasons?: number[];
+	/** Series: seasons whose missing episodes are all monitored already. */
+	monitoredSeasons?: number[];
 }
 
 export async function getRequestMediaStatus(
