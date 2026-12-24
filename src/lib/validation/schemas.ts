@@ -518,15 +518,16 @@ const debridDownloadClientCreateSchema = z
 		apiToken: z.string().optional().nullable(),
 		removeAfterImport: z.boolean().default(false),
 		allowMovies: z.boolean().default(true),
-		allowTv: z.boolean().default(true)
+		allowTv: z.boolean().default(true),
+		allowMusic: z.boolean().default(true)
 	})
 	.strict()
 	.superRefine((data, context) => {
-		if (!data.allowMovies && !data.allowTv) {
+		if (!data.allowMovies && !data.allowTv && !data.allowMusic) {
 			context.addIssue({
 				code: 'custom',
 				path: ['allowMovies'],
-				message: 'At least one content type (Movies or TV Shows) must be enabled'
+				message: 'At least one content type (Movies, TV Shows or Music) must be enabled'
 			});
 		}
 	});
@@ -541,7 +542,8 @@ const nonDebridDownloadClientCreateSchema = z
 		// are met (debrid clients use the same flag for provider-side removal).
 		removeAfterImport: z.boolean().optional(),
 		allowMovies: z.never().optional(),
-		allowTv: z.never().optional()
+		allowTv: z.never().optional(),
+		allowMusic: z.never().optional()
 	})
 	.strict()
 	.superRefine((data, context) => {
@@ -582,15 +584,16 @@ const debridDownloadClientUpdateSchema = z
 		apiToken: z.string().optional().nullable(),
 		removeAfterImport: z.boolean().optional(),
 		allowMovies: z.boolean().optional(),
-		allowTv: z.boolean().optional()
+		allowTv: z.boolean().optional(),
+		allowMusic: z.boolean().optional()
 	})
 	.strict()
 	.superRefine((data, context) => {
-		if (data.allowMovies === false && data.allowTv === false) {
+		if (data.allowMovies === false && data.allowTv === false && data.allowMusic === false) {
 			context.addIssue({
 				code: 'custom',
 				path: ['allowMovies'],
-				message: 'At least one content type (Movies or TV Shows) must be enabled'
+				message: 'At least one content type (Movies, TV Shows or Music) must be enabled'
 			});
 		}
 	});
@@ -636,7 +639,8 @@ const nonDebridDownloadClientUpdateSchema = z
 		apiToken: z.never().optional(),
 		removeAfterImport: z.boolean().optional(),
 		allowMovies: z.never().optional(),
-		allowTv: z.never().optional()
+		allowTv: z.never().optional(),
+		allowMusic: z.never().optional()
 	})
 	.strict();
 export const downloadClientUpdateSchema = z.union([
@@ -644,7 +648,7 @@ export const downloadClientUpdateSchema = z.union([
 	nonDebridDownloadClientUpdateSchema
 ]);
 
-const DEBRID_ONLY_UPDATE_FIELDS = ['apiToken', 'allowMovies', 'allowTv'] as const;
+const DEBRID_ONLY_UPDATE_FIELDS = ['apiToken', 'allowMovies', 'allowTv', 'allowMusic'] as const;
 const NON_DEBRID_ONLY_UPDATE_FIELDS = [
 	'host',
 	'port',

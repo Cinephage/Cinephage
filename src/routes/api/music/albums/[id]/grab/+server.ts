@@ -18,14 +18,23 @@ export const POST: RequestHandler = async (event) => {
 	if (authError) return authError;
 
 	// An empty body is the common case ("grab the best").
-	const body = (await event.request.json().catch(() => ({}))) as { releaseGuid?: unknown };
+	const body = (await event.request.json().catch(() => ({}))) as {
+		releaseGuid?: unknown;
+		acquisitionProtocol?: unknown;
+	};
 	if (body.releaseGuid !== undefined && typeof body.releaseGuid !== 'string') {
 		return Response.json({ error: 'releaseGuid must be a string' }, { status: 400 });
 	}
 
+	const via = body.acquisitionProtocol;
+	if (via !== undefined && via !== 'default' && via !== 'torrent' && via !== 'debrid') {
+		return Response.json({ error: 'Unknown acquisitionProtocol' }, { status: 400 });
+	}
+
 	try {
 		const result = await musicGrabService.grabAlbum(event.params.id, {
-			releaseGuid: body.releaseGuid as string | undefined
+			releaseGuid: body.releaseGuid as string | undefined,
+			acquisitionProtocol: via
 		});
 		return Response.json({ success: true, ...result }, { status: 201 });
 	} catch (error) {

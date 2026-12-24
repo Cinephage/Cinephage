@@ -398,6 +398,7 @@ export class DownloadClientManager {
 			removeAfterImport: input.removeAfterImport ?? false,
 			allowMovies: isDebrid ? (input.allowMovies ?? true) : true,
 			allowTv: isDebrid ? (input.allowTv ?? true) : true,
+			allowMusic: isDebrid ? (input.allowMusic ?? true) : true,
 			movieCategory: isDebrid ? 'movies' : (input.movieCategory ?? 'movies'),
 			tvCategory: isDebrid ? 'tv' : (input.tvCategory ?? 'tv'),
 			categoryMap: !isDebrid && input.musicCategory ? { music: input.musicCategory } : null,
@@ -441,8 +442,9 @@ export class DownloadClientManager {
 		// in the DB would otherwise slip past the schema's same-request check.
 		const nextAllowMovies = updates.allowMovies ?? existing.allowMovies;
 		const nextAllowTv = updates.allowTv ?? existing.allowTv;
-		if (nextAllowMovies === false && nextAllowTv === false) {
-			throw new Error('At least one content type (Movies or TV Shows) must be enabled');
+		const nextAllowMusic = updates.allowMusic ?? existing.allowMusic;
+		if (nextAllowMovies === false && nextAllowTv === false && nextAllowMusic === false) {
+			throw new Error('At least one content type (Movies, TV Shows or Music) must be enabled');
 		}
 
 		const updateData: Record<string, unknown> = {
@@ -478,6 +480,7 @@ export class DownloadClientManager {
 		}
 		if (updates.allowMovies !== undefined) updateData.allowMovies = updates.allowMovies;
 		if (updates.allowTv !== undefined) updateData.allowTv = updates.allowTv;
+		if (updates.allowMusic !== undefined) updateData.allowMusic = updates.allowMusic;
 		if (updates.movieCategory !== undefined) updateData.movieCategory = updates.movieCategory;
 		if (updates.tvCategory !== undefined) updateData.tvCategory = updates.tvCategory;
 		if (updates.musicCategory !== undefined) {
@@ -831,7 +834,7 @@ export class DownloadClientManager {
 	 */
 	async getDebridClientForAcquisition(
 		preferredClientId?: string,
-		mediaType?: 'movie' | 'tv'
+		mediaType?: 'movie' | 'tv' | 'music'
 	): Promise<{ client: DownloadClient; adapter: DebridAdapter } | undefined> {
 		const clients = (await this.getClients())
 			.filter(
@@ -839,7 +842,10 @@ export class DownloadClientManager {
 					client.enabled &&
 					DEBRID_IMPLEMENTATIONS.has(client.implementation) &&
 					(!preferredClientId || client.id === preferredClientId) &&
-					(!mediaType || (mediaType === 'movie' ? client.allowMovies : client.allowTv) !== false)
+					(!mediaType ||
+						{ movie: client.allowMovies, tv: client.allowTv, music: client.allowMusic }[
+							mediaType
+						] !== false)
 			)
 			.sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
 
@@ -1119,6 +1125,7 @@ export class DownloadClientManager {
 			removeAfterImport: !!row.removeAfterImport,
 			allowMovies: row.allowMovies ?? true,
 			allowTv: row.allowTv ?? true,
+			allowMusic: row.allowMusic ?? true,
 			movieCategory: row.movieCategory ?? 'movies',
 			tvCategory: row.tvCategory ?? 'tv',
 			categoryMap: (row.categoryMap as Record<string, string> | null) ?? null,

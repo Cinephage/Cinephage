@@ -112,7 +112,10 @@ export async function autoSearchAlbum(
 				errorKind: 'no-results'
 			};
 		}
-		const grab = await musicGrabService.grabAlbum(album.id, { candidate: best });
+		const grab = await musicGrabService.grabAlbum(album.id, {
+			candidate: best,
+			isAutomatic: true
+		});
 		return {
 			albumId: album.id,
 			title: album.title,

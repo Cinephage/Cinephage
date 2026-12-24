@@ -50,6 +50,7 @@ export interface DownloadClientFormState {
 	removeAfterImport?: boolean;
 	allowMovies: boolean;
 	allowTv: boolean;
+	allowMusic: boolean;
 }
 
 export function serializeDownloadClientForm(
@@ -94,7 +95,8 @@ export function serializeDownloadClientForm(
 			priority: formState.priority,
 			removeAfterImport: formState.removeAfterImport ?? false,
 			allowMovies: formState.allowMovies,
-			allowTv: formState.allowTv
+			allowTv: formState.allowTv,
+			allowMusic: formState.allowMusic
 		};
 		const apiToken = formState.apiToken?.trim();
 		if (!(mode === 'edit' && (isBlankOrRedacted(apiToken) || apiToken === '********')) && apiToken)

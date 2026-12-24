@@ -662,6 +662,7 @@ export const downloadClients = sqliteTable('download_clients', {
 	// by non-debrid clients, which use movieCategory/tvCategory instead.
 	allowMovies: integer('allow_movies', { mode: 'boolean' }).default(true),
 	allowTv: integer('allow_tv', { mode: 'boolean' }).default(true),
+	allowMusic: integer('allow_music', { mode: 'boolean' }).default(true),
 
 	// Category settings (separate for movie/tv)
 	movieCategory: text('movie_category').default('movies'),

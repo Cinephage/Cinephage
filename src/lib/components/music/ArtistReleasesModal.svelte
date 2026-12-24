@@ -11,6 +11,7 @@
 	import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
 	import SearchHeader from '#lib/components/search/SearchHeader.svelte';
+	import AcquireViaSelect from './AcquireViaSelect.svelte';
 	import SearchStats from '#lib/components/search/SearchStats.svelte';
 	import { downloadDebugJson as downloadJsonFile } from '#lib/components/search/debug-export.js';
 	import SearchFilters from '#lib/components/search/SearchFilters.svelte';
@@ -260,6 +261,8 @@
 		return result;
 	});
 
+	let acquisitionProtocol = $state<'torrent' | 'debrid'>('torrent');
+
 	async function handleGrab(release: Release): Promise<void> {
 		const key = releaseKey(release);
 		const albumId = albumIdByKey.get(key);
@@ -270,7 +273,10 @@
 			const response = await fetch(withBase(`/api/music/albums/${albumId}/grab`), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(release.guid ? { releaseGuid: release.guid } : {})
+				body: JSON.stringify({
+					...(release.guid ? { releaseGuid: release.guid } : {}),
+					acquisitionProtocol
+				})
 			});
 			const body = await response.json().catch(() => ({}));
 			if (response.ok) {
@@ -332,6 +338,7 @@
 			onRefresh={performSearch}
 			{onClose}
 		/>
+		<AcquireViaSelect {open} bind:value={acquisitionProtocol} />
 		{#if meta}
 			<SearchStats
 				{meta}

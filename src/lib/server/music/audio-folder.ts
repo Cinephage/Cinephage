@@ -27,6 +27,9 @@ export const AUDIO_EXTENSIONS = new Set([
 	'.ape'
 ]);
 
+/** Where debrid downloads land before import; hidden, so scans pass it by. */
+export const DEBRID_STAGING_DIR = '.cinephage-debrid';
+
 /** Directories and files that are never album content. */
 export const SKIP_NAMES = /^(samples?|scans|covers?|artwork)$|^\./i;
 /** A file this small is a cue stub or a failed download, not audio. */

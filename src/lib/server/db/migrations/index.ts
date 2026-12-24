@@ -230,6 +230,7 @@ import { migration_v229 } from './229-add-unmatched-files-parsed-artist.js';
 import { migration_v230 } from './230-add-music-catalog-cache.js';
 import { migration_v231 } from './231-add-artist-link-state.js';
 import { migration_v232 } from './232-add-rejected-releases-album.js';
+import { migration_v233 } from './233-add-download-client-allow-music.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -460,5 +461,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v229,
 	migration_v230,
 	migration_v231,
-	migration_v232
+	migration_v232,
+	migration_v233
 ];

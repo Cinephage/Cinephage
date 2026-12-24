@@ -51,6 +51,7 @@ export const POST: RequestHandler = async (event) => {
 		}
 		try {
 			await musicGrabService.grabAlbum(record.albumId, {
+				acquisitionProtocol: 'default',
 				candidate: {
 					title: record.releaseTitle,
 					guid: record.indexerGuid,

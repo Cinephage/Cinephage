@@ -16,6 +16,8 @@ import { publishGrab } from '#lib/server/notifications/core/app-events.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { currentAlbumTier, isMusicUpgrade } from './album-quality.js';
 import { musicProfileService } from './MusicProfileService.js';
+import { DebridHandler } from '#lib/server/downloads/handlers/DebridHandler.js';
+import { getDefaultAcquisitionProtocol } from '#lib/server/settings/acquisition.js';
 
 const logger = createChildLogger({ module: 'MusicGrabService', logDomain: 'system' });
 
@@ -54,6 +56,51 @@ export class MusicGrabService {
 		});
 	}
 
+	/** Hand a torrent release to the debrid provider; DebridPoll imports it. */
+	private async grabViaDebrid(
+		album: { id: string; mediaItemId: string },
+		chosen: MusicReleaseCandidate,
+		isAutomatic: boolean
+	): Promise<MusicGrabResult> {
+		const result = await new DebridHandler().handle(
+			{
+				release: {
+					title: chosen.title,
+					protocol: 'torrent',
+					downloadUrl: chosen.downloadUrl ?? undefined,
+					magnetUrl: chosen.magnetUrl ?? undefined,
+					infoHash: chosen.infoHash ?? undefined,
+					indexerId: chosen.indexerId ?? undefined,
+					indexerName: chosen.indexerName ?? undefined,
+					size: chosen.size ?? undefined
+				},
+				options: { isAutomatic }
+			},
+			{ mediaItemId: album.mediaItemId, quality: this.qualityFromCandidate(chosen) ?? {} }
+		);
+		if (!result.success || !result.queueId) {
+			throw new ValidationError(result.error ?? 'The debrid provider did not accept the release');
+		}
+
+		publishGrab({
+			albumId: album.id,
+			releaseName: chosen.title,
+			indexerName: chosen.indexerName ?? null
+		});
+		logger.info(
+			{ albumId: album.id, queueId: result.queueId, title: chosen.title },
+			'[MusicGrab] album grabbed (debrid)'
+		);
+		return {
+			queueId: result.queueId,
+			downloadId: result.hash ?? null,
+			title: chosen.title,
+			indexerName: chosen.indexerName,
+			size: chosen.size,
+			tierLabel: chosen.tierLabel ?? null
+		};
+	}
+
 	/** A queue row already in flight for this album, if any. */
 	private activeQueueForMediaItem(mediaItemId: string): string | null {
 		const row = db
@@ -71,7 +118,12 @@ export class MusicGrabService {
 
 	async grabAlbum(
 		albumId: string,
-		options: { releaseGuid?: string; candidate?: MusicReleaseCandidate } = {}
+		options: {
+			releaseGuid?: string;
+			candidate?: MusicReleaseCandidate;
+			acquisitionProtocol?: 'default' | 'torrent' | 'debrid';
+			isAutomatic?: boolean;
+		} = {}
 	): Promise<MusicGrabResult> {
 		const album = db
 			.select({
@@ -237,6 +289,14 @@ export class MusicGrabService {
 		}
 
 		const protocol = chosen.protocol === 'usenet' ? 'usenet' : 'torrent';
+
+		// The same rule as movies and TV: a manual grab takes the torrent client
+		// unless debrid is picked, an automatic one follows the default setting.
+		const requested = options.acquisitionProtocol ?? (options.isAutomatic ? 'default' : 'torrent');
+		const via = requested === 'default' ? getDefaultAcquisitionProtocol() : requested;
+		if (protocol === 'torrent' && via === 'debrid') {
+			return this.grabViaDebrid(album, chosen, Boolean(options.isAutomatic));
+		}
 		const clientResult = await getDownloadClientManager().getClientForProtocol(protocol);
 		if (!clientResult) {
 			throw new ValidationError(

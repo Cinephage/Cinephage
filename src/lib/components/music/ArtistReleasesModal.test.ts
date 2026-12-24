@@ -32,6 +32,18 @@ function candidate(overrides: Record<string, unknown> = {}) {
 	};
 }
 
+/** Answer by address: the modal and its "Acquire via" choice fetch side by side. */
+function respond(search: unknown, grab: unknown = {}) {
+	fetchMock.mockImplementation(async (url: string) => {
+		if (url.endsWith('/api/download-clients')) return new Response('[]');
+		if (url.endsWith('/api/settings/acquisition')) {
+			return new Response(JSON.stringify({ defaultAcquisitionProtocol: 'torrent' }));
+		}
+		if (url.endsWith('/grab')) return new Response(JSON.stringify(grab), { status: 201 });
+		return new Response(JSON.stringify(search), { status: 200 });
+	});
+}
+
 beforeEach(() => {
 	fetchMock.mockReset();
 	cleanup();
@@ -39,27 +51,21 @@ beforeEach(() => {
 
 describe('ArtistReleasesModal', () => {
 	it('lists releases from every album and grabs through the album each one names', async () => {
-		fetchMock
-			.mockResolvedValueOnce(
-				new Response(
-					JSON.stringify({
-						candidates: [
-							candidate(),
-							candidate({
-								title: 'Chris Webby - The White Noise LP (2026) FLAC',
-								guid: '/post/white-noise',
-								albumId: 'album-white-noise',
-								albumTitle: 'The White Noise LP',
-								format: 'flac'
-							})
-						]
-					}),
-					{ status: 200 }
-				)
-			)
-			.mockResolvedValueOnce(
-				new Response(JSON.stringify({ success: true, title: 'Asylum' }), { status: 201 })
-			);
+		respond(
+			{
+				candidates: [
+					candidate(),
+					candidate({
+						title: 'Chris Webby - The White Noise LP (2026) FLAC',
+						guid: '/post/white-noise',
+						albumId: 'album-white-noise',
+						albumTitle: 'The White Noise LP',
+						format: 'flac'
+					})
+				]
+			},
+			{ success: true, title: 'Asylum' }
+		);
 
 		const { container } = render(ArtistReleasesModal, {
 			props: { open: true, artistId: 'artist-1', artistName: 'Chris Webby', onClose: vi.fn() }
@@ -77,15 +83,13 @@ describe('ArtistReleasesModal', () => {
 			expect(fetchMock).toHaveBeenCalledWith('/api/music/albums/album-asylum/grab', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ releaseGuid: '/post/asylum' })
+				body: JSON.stringify({ releaseGuid: '/post/asylum', acquisitionProtocol: 'torrent' })
 			})
 		);
 	});
 
 	it('says there are no results when the search returns none', async () => {
-		fetchMock.mockResolvedValueOnce(
-			new Response(JSON.stringify({ candidates: [] }), { status: 200 })
-		);
+		respond({ candidates: [] });
 
 		render(ArtistReleasesModal, {
 			props: { open: true, artistId: 'artist-1', artistName: 'Chris Webby', onClose: vi.fn() }

@@ -12,6 +12,7 @@
 	import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
 	import SearchHeader from '#lib/components/search/SearchHeader.svelte';
+	import AcquireViaSelect from './AcquireViaSelect.svelte';
 	import SearchStats from '#lib/components/search/SearchStats.svelte';
 	import SearchFilters from '#lib/components/search/SearchFilters.svelte';
 	import SearchResultsList from '#lib/components/search/SearchResultsList.svelte';
@@ -263,6 +264,8 @@
 
 	// A track search still grabs at album granularity - that is already how
 	// music acquisition works (TrackSearchModal did the same).
+	let acquisitionProtocol = $state<'torrent' | 'debrid'>('torrent');
+
 	async function handleGrab(release: Release): Promise<void> {
 		const key = releaseKey(release);
 		grabbingIds.add(key);
@@ -271,7 +274,10 @@
 			const response = await fetch(withBase(`/api/music/albums/${albumId}/grab`), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(release.guid ? { releaseGuid: release.guid } : {})
+				body: JSON.stringify({
+					...(release.guid ? { releaseGuid: release.guid } : {}),
+					acquisitionProtocol
+				})
 			});
 			const body = await response.json().catch(() => ({}));
 			if (response.ok) {
@@ -332,6 +338,7 @@
 			onRefresh={performSearch}
 			{onClose}
 		/>
+		<AcquireViaSelect {open} bind:value={acquisitionProtocol} />
 		{#if meta}
 			<SearchStats
 				{meta}

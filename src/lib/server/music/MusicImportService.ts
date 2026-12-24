@@ -21,6 +21,7 @@ import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js
 import { matchFilesToTracks } from './track-matching.js';
 import {
 	AUDIO_EXTENSIONS,
+	DEBRID_STAGING_DIR,
 	albumFolderFor,
 	collectAudioFiles,
 	groupAudioFiles,
@@ -133,9 +134,16 @@ export class MusicImportService {
 
 		this.inFlight.add(queueId);
 		try {
-			const result = await this.importFolder(albumRow.id, this.resolveLocalPath(queueRow), {
-				queueId
+			const source = this.resolveLocalPath(queueRow);
+			// A debrid staging folder is a throwaway copy: move out of it, then drop it
+			const staged = queueRow.protocol === 'debrid';
+			const result = await this.importFolder(albumRow.id, source, {
+				queueId,
+				...(staged ? { importMode: 'move' as const } : {})
 			});
+			if (staged && source.includes(DEBRID_STAGING_DIR)) {
+				await fs.rm(source, { recursive: true, force: true }).catch(() => undefined);
+			}
 			resolveMusicImportFailures(queueRow);
 			return result;
 		} catch (error) {

@@ -107,6 +107,7 @@
 	let removeAfterImport = $state(false);
 	let allowMovies = $state(true);
 	let allowTv = $state(true);
+	let allowMusic = $state(true);
 
 	let movieCategory = $state('movies');
 	let tvCategory = $state('tv');
@@ -302,6 +303,7 @@
 			seedTimeLimit = dcClient?.seedTimeLimit != null ? String(dcClient.seedTimeLimit) : '';
 			allowMovies = dcClient?.allowMovies ?? true;
 			allowTv = dcClient?.allowTv ?? true;
+			allowMusic = dcClient?.allowMusic ?? true;
 			downloadPathLocal = dcClient?.downloadPathLocal ?? '';
 			downloadPathRemote = dcClient?.downloadPathRemote ?? '';
 			tempPathLocal = dcClient?.tempPathLocal ?? '';
@@ -385,7 +387,8 @@
 			apiToken,
 			removeAfterImport,
 			allowMovies,
-			allowTv
+			allowTv,
+			allowMusic
 		};
 		return serializeDownloadClientForm(formState, isNntpServer, mode);
 	}
@@ -575,6 +578,7 @@
 					bind:removeAfterImport
 					bind:allowMovies
 					bind:allowTv
+					bind:allowMusic
 					{mode}
 					{hasApiToken}
 					selectedDefinitionName={selectedDefinition?.name ?? ''}

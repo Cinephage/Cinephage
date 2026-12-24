@@ -62,6 +62,7 @@ function makeClient(): DownloadClient {
 		removeAfterImport: false,
 		allowMovies: true,
 		allowTv: true,
+		allowMusic: true,
 		movieCategory: 'movies',
 		tvCategory: 'tv',
 		recentPriority: 'normal',

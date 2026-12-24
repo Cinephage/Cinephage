@@ -17,6 +17,7 @@
 		showPriority: boolean;
 		allowMovies: boolean;
 		allowTv: boolean;
+		allowMusic: boolean;
 	}
 
 	let {
@@ -32,7 +33,8 @@
 		nameTooLong,
 		showPriority,
 		allowMovies = $bindable(),
-		allowTv = $bindable()
+		allowTv = $bindable(),
+		allowMusic = $bindable()
 	}: Props = $props();
 </script>
 
@@ -134,6 +136,14 @@
 						bind:checked={allowTv}
 					/>
 					<span class="label-text">{m.common_tvShows()}</span>
+				</label>
+				<label class="label cursor-pointer gap-2">
+					<input
+						type="checkbox"
+						class="checkbox checkbox-sm checkbox-primary"
+						bind:checked={allowMusic}
+					/>
+					<span class="label-text">{m.nav_music()}</span>
 				</label>
 			</div>
 			<div class="label py-1">
