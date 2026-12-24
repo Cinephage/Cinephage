@@ -36,7 +36,8 @@ export const GET: RequestHandler = async (event) => {
 				deadTorrentMetadataMinutes: fullSettings.deadTorrentMetadataMinutes,
 				deadTorrentNoProgressMinutes: fullSettings.deadTorrentNoProgressMinutes,
 				deadTorrentStrikes: fullSettings.deadTorrentStrikes,
-				deadTorrentPrivateAction: fullSettings.deadTorrentPrivateAction
+				deadTorrentPrivateAction: fullSettings.deadTorrentPrivateAction,
+				importRecoveryEnabled: fullSettings.importRecoveryEnabled
 			},
 			status: {
 				tasks: status.tasks
@@ -109,7 +110,8 @@ export const PUT: RequestHandler = async (event) => {
 				deadTorrentMetadataMinutes: fullUpdatedSettings.deadTorrentMetadataMinutes,
 				deadTorrentNoProgressMinutes: fullUpdatedSettings.deadTorrentNoProgressMinutes,
 				deadTorrentStrikes: fullUpdatedSettings.deadTorrentStrikes,
-				deadTorrentPrivateAction: fullUpdatedSettings.deadTorrentPrivateAction
+				deadTorrentPrivateAction: fullUpdatedSettings.deadTorrentPrivateAction,
+				importRecoveryEnabled: fullUpdatedSettings.importRecoveryEnabled
 			},
 			status: {
 				tasks: status.tasks

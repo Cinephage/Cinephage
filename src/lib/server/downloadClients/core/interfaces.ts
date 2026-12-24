@@ -226,6 +226,9 @@ export interface IDownloadClient {
 	 */
 	removeDownload(id: string, deleteFiles?: boolean): Promise<void>;
 
+	/** Set by torrent clients whose removeDownload() ignores deleteFiles. */
+	readonly keepsFilesOnRemoval?: boolean;
+
 	/**
 	 * Extend the file selection of an existing torrent without clearing files
 	 * that are already wanted. Used when a later episode is grabbed from the

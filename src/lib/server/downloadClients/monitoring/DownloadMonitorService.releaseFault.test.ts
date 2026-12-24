@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
 import {
+	albums,
+	artists,
 	blocklist,
 	deadDownloadSearches,
 	downloadClients,
@@ -19,12 +21,15 @@ import {
 	downloadQueue,
 	episodes,
 	importFailures,
+	mediaItems,
 	monitoringSettings,
 	movies,
 	rootFolders,
 	seasons,
-	series
+	series,
+	settings
 } from '#lib/server/db/schema.js';
+import { fileManagementSchema } from '#lib/validation/schemas.js';
 import type { DownloadClient } from '#lib/types/downloadClient.js';
 import type { DownloadInfo, IDownloadClient } from '../core/interfaces';
 
@@ -75,8 +80,11 @@ vi.mock('#lib/server/library/media-info.js', async (importOriginal) => ({
 }));
 
 const { getDownloadMonitor } = await import('./DownloadMonitorService');
-const { importService } = await import('../import');
+const { invalidateFileManagementCache, setFileManagementSettings } =
+	await import('#lib/server/settings/file-management.js');
 const { blocklistService } = await import('#lib/server/blocklist/BlocklistService.js');
+const { importService } = await import('../import');
+const { musicImportService } = await import('#lib/server/music/MusicImportService.js');
 const { ImportWorker } = await import('#lib/server/workers/index.js');
 
 const CLIENT_ID = randomUUID();
@@ -101,10 +109,14 @@ beforeEach(async () => {
 		deadDownloadSearches,
 		downloadHistory,
 		importFailures,
-		monitoringSettings
+		monitoringSettings,
+		settings
 	]) {
 		testDb.db.delete(table).run();
 	}
+	invalidateFileManagementCache();
+	(getDownloadMonitor() as unknown as { deadTorrentSettingsCache: null }).deadTorrentSettingsCache =
+		null;
 	vi.clearAllMocks();
 	removeDownload.mockResolvedValue(undefined);
 	searchForMovie.mockResolvedValue({ success: true, releaseName: 'Other.Release' });
@@ -587,5 +599,607 @@ describe('a failure that is not proven to be the fault of the release', () => {
 
 		expect((await poll(id)).status).toBe('imported');
 		expect(await exists(dir)).toBe(true);
+	});
+});
+
+describe('recovery (import_recovery_enabled)', () => {
+	const HOUR = 3_600_000;
+	const SEARCHING = 'removed from the download client, searching for another release';
+	const ONLY_SEARCHING = 'blocklisted, searching for another release';
+
+	async function setMonitoring(key: string, value: string) {
+		await testDb.db.insert(monitoringSettings).values({ key, value });
+	}
+
+	beforeEach(() => setMonitoring('import_recovery_enabled', 'true'));
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	/** An automatic movie grab that contains no video. */
+	const insertBadMovieDownload = (
+		movieId: string,
+		row: Partial<typeof downloadQueue.$inferInsert> = {}
+	) => insertFinishedDownload({ files: { 'readme.txt': 1 }, row: { movieId, ...row } });
+
+	async function expectUntouched(id: string, dir: string, reason: string) {
+		const row = await poll(id);
+		expect(row).toMatchObject({ status: 'failed', importFailed: true });
+		expect(row.errorMessage).toContain(`no other release searched: ${reason}`);
+		expect(searchForMovie).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+		expect(await testDb.db.select().from(deadDownloadSearches)).toHaveLength(0);
+	}
+
+	it('removes the job and its data, then searches for another release', async () => {
+		const movieId = await insertMovie();
+		const { id, dir } = await insertBadMovieDownload(movieId);
+		let atSearch: { status: string; blocklisted: number } | undefined;
+		searchForMovie.mockImplementation(async () => {
+			atSearch = {
+				status: (await getRow(id)).status,
+				blocklisted: (await testDb.db.select().from(blocklist)).length
+			};
+			return { success: true };
+		});
+
+		const row = await poll(id);
+
+		expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, true);
+		expect(await exists(dir)).toBe(false);
+		expect(searchForMovie).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ movieId, bypassMonitoring: false })
+		);
+		// The release is banned and its slot released before the search starts.
+		expect(atSearch).toEqual({ status: 'failed', blocklisted: 1 });
+
+		const message = `${NO_VIDEO} - blocklisted, ${SEARCHING}`;
+		expect(row).toMatchObject({ status: 'failed', importFailed: true, errorMessage: message });
+		const history = await testDb.db.select().from(downloadHistory);
+		expect(history.map((entry) => entry.statusReason)).toEqual([message]);
+		expect(publishDownloadFailed.mock.calls.map(([event]) => event.error)).toEqual([message]);
+	});
+
+	it.each([
+		['says that the files are kept when the client only drops the job', true],
+		['does not say so when the client deletes them', undefined]
+	])('%s', async (_name, keepsFilesOnRemoval) => {
+		Object.assign(instance, { keepsFilesOnRemoval });
+		try {
+			const { id, dir } = await insertBadMovieDownload(await insertMovie(), {
+				protocol: 'torrent'
+			});
+
+			const row = await poll(id);
+
+			// The fake client never deletes, like one that is still busy with it.
+			expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, true);
+			expect(row.errorMessage).toBe(
+				`${NO_VIDEO} - blocklisted, ${SEARCHING}` +
+					(keepsFilesOnRemoval ? ` - files kept: ${dir}` : '')
+			);
+		} finally {
+			Object.assign(instance, { keepsFilesOnRemoval: undefined });
+		}
+	});
+
+	it('leaves a video that is too small and its job alone, and searches', async () => {
+		const { id, dir } = await insertFinishedDownload({
+			files: { 'short.film.mkv': 40 },
+			row: { movieId: await insertMovie() }
+		});
+
+		const row = await poll(id);
+
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+		expect(await exists(join(dir, 'short.film.mkv'))).toBe(true);
+		expect(row.errorMessage).toBe(`${TOO_SMALL} - ${ONLY_SEARCHING} - files kept: ${dir}`);
+	});
+
+	it('does not touch an episode with the word sample in its title', async () => {
+		const { seriesId, episodeIds } = await insertShow([1, 2]);
+		const { id, dir } = await insertFinishedDownload({
+			files: { 'Example.Show.S01E02.The.Sample.720p.mkv': 200 },
+			row: { seriesId, episodeIds: [episodeIds[1]], seasonNumber: 1, title: EPISODE_RELEASE }
+		});
+
+		expect(await poll(id)).toMatchObject({ status: 'failed', importFailed: false });
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(searchBulkEpisodes).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+	});
+
+	it('leaves other episodes and their job alone, and searches', async () => {
+		const { seriesId, episodeIds } = await insertShow([1, 2]);
+		const { id, dir } = await insertFinishedDownload({
+			files: { 'Other.Series.S05E03.1080p.WEB-DL-GROUP.mkv': 70 },
+			row: { seriesId, episodeIds: [episodeIds[1]], seasonNumber: 1, title: EPISODE_RELEASE }
+		});
+
+		const row = await poll(id);
+
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(await exists(join(dir, 'Other.Series.S05E03.1080p.WEB-DL-GROUP.mkv'))).toBe(true);
+		expect(row.errorMessage).toBe(`${WRONG_EPISODES} - ${ONLY_SEARCHING} - files kept: ${dir}`);
+		expect(searchBulkEpisodes).toHaveBeenCalledExactlyOnceWith([episodeIds[1]], undefined, {
+			searchSource: 'automatic'
+		});
+	});
+
+	it('keeps the usenet folder in copy mode', async () => {
+		await setFileManagementSettings(fileManagementSchema.parse({ importMode: 'copy' }));
+		const { id, dir } = await insertBadMovieDownload(await insertMovie());
+
+		const row = await poll(id);
+
+		expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, false);
+		expect(await exists(dir)).toBe(true);
+		expect(row.errorMessage).toContain(`files kept: ${dir}`);
+	});
+
+	it('only reports a manual grab (#653)', async () => {
+		const { id, dir } = await insertBadMovieDownload(await insertMovie(), { isAutomatic: false });
+
+		expect((await poll(id)).errorMessage).toBe(NO_VIDEO);
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(searchForMovie).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+		expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+	});
+
+	it.each([
+		['is not monitored', { monitored: false }],
+		['has its automatic search paused', { autoSearchPaused: true }],
+		['has a file already', { hasFile: true }],
+		['reaches the failure cap with this download (#658)', { consecutiveFailureCount: 4 }]
+	])('does not touch the download of a movie that %s', async (_name, values) => {
+		const { id, dir } = await insertBadMovieDownload(await insertMovie(values));
+		await expectUntouched(id, dir, 'no automatic search for this item');
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('does not touch the download while automatic search is paused globally', async () => {
+		await setMonitoring('auto_search_globally_paused', 'true');
+		const { id, dir } = await insertBadMovieDownload(await insertMovie());
+		await expectUntouched(id, dir, 'no automatic search for this item');
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('changes nothing when the client cannot remove the job', async () => {
+		removeDownload.mockRejectedValue(new Error('connection refused'));
+		const { id, dir } = await insertBadMovieDownload(await insertMovie());
+		await expectUntouched(id, dir, 'the download client did not confirm the removal');
+	});
+
+	it('changes nothing when the release could not be blocklisted', async () => {
+		vi.spyOn(blocklistService, 'addToBlocklist').mockImplementation(() => {
+			throw new Error('database is locked');
+		});
+		const { id, dir } = await insertBadMovieDownload(await insertMovie());
+
+		expect((await poll(id)).errorMessage).toBe(NO_VIDEO);
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(searchForMovie).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+	});
+
+	it('leaves a torrent of a private tracker in the client by default', async () => {
+		const swarmHealth = { isPrivate: true } as typeof downloadQueue.$inferInsert.swarmHealth;
+		const { id, dir } = await insertBadMovieDownload(await insertMovie(), {
+			protocol: 'torrent',
+			swarmHealth
+		});
+		await expectUntouched(id, dir, 'the torrent is from a private tracker');
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('leaves a job that another queue item still uses', async () => {
+		const movieId = await insertMovie();
+		const { id, dir } = await insertBadMovieDownload(movieId);
+		const { downloadId } = await getRow(id);
+		await testDb.db.insert(downloadQueue).values({
+			id: randomUUID(),
+			downloadClientId: CLIENT_ID,
+			downloadId,
+			title: 'Same job',
+			protocol: 'usenet',
+			status: 'downloading',
+			movieId
+		});
+		await expectUntouched(id, dir, 'another queue item uses the same download');
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('does not replace a download that only contains archives', async () => {
+		const { id, dir } = await insertFinishedDownload({
+			files: { 'example.part01.rar': 50, 'example.part02.rar': 50 },
+			row: { movieId: await insertMovie() }
+		});
+
+		expect((await poll(id)).errorMessage).toMatch(/^The release only contains archives/);
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(searchForMovie).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+	});
+
+	describe('when it is interrupted', () => {
+		const INTERRUPTED =
+			`${NO_VIDEO} - blocklisted, replacement interrupted: the download client may still have ` +
+			'the job, the next search looks for another release';
+
+		it('has stored what happens before the job is removed', async () => {
+			const { id } = await insertBadMovieDownload(await insertMovie());
+			let atRemoval: typeof downloadQueue.$inferSelect | undefined;
+			removeDownload.mockImplementation(async () => {
+				atRemoval = await getRow(id);
+			});
+
+			await poll(id);
+
+			expect(atRemoval).toMatchObject({
+				status: 'importing',
+				importFailed: true,
+				errorMessage: INTERRUPTED
+			});
+		});
+
+		it.each([
+			['the job still in the list', true],
+			['the job gone from the list', false]
+		])('survives a poll during the removal, %s', async (_name, stillListed) => {
+			const { id } = await insertBadMovieDownload(await insertMovie());
+			const monitor = getDownloadMonitor() as unknown as {
+				pollClient(
+					client: DownloadClient,
+					instance: IDownloadClient,
+					rows: (typeof downloadQueue.$inferSelect)[]
+				): Promise<number>;
+				performStartupSync(): Promise<void>;
+				lastResearch: Promise<void>;
+			};
+			// Rows as a poll that began before the import has read them.
+			const stale = [await getRow(id), { ...(await getRow(id)), status: 'importing' }];
+			let removing!: () => void;
+			const removalStarted = new Promise<void>((resolve) => (removing = resolve));
+			// The process is gone as far as this test is concerned: the client only
+			// answers at the end, so that the import does not outlive the test.
+			let endImport!: (error: Error) => void;
+			removeDownload.mockImplementation(() => {
+				removing();
+				return new Promise((_, reject) => (endImport = reject));
+			});
+			const processed = vi.spyOn(importService, 'processImport');
+			void importService.requestImport(id);
+			await removalStarted;
+
+			if (!stillListed) reported = [];
+			for (const row of stale) await monitor.pollClient(clientConfig, instance, [row]);
+			expect(await getRow(id)).toMatchObject({ status: 'importing', errorMessage: INTERRUPTED });
+
+			reported = [];
+			await monitor.performStartupSync();
+			await monitor.lastResearch;
+
+			expect(await getRow(id)).toMatchObject({ status: 'failed', errorMessage: INTERRUPTED });
+			expect(searchForMovie).toHaveBeenCalledTimes(1);
+			await monitor.pollClient(clientConfig, instance, [await getRow(id)]);
+			expect(await getRow(id)).toMatchObject({ status: 'failed', errorMessage: INTERRUPTED });
+			expect(searchForMovie).toHaveBeenCalledTimes(1);
+
+			endImport(new Error('end of test'));
+			await Promise.all(processed.mock.results.map((result) => result.value));
+		});
+
+		it('keeps the final message when a poll still has the old row', async () => {
+			const { id } = await insertBadMovieDownload(await insertMovie());
+			const stale = await getRow(id);
+			const final = await poll(id);
+
+			const monitor = getDownloadMonitor() as unknown as {
+				updateQueueItem(
+					row: typeof downloadQueue.$inferSelect,
+					download: DownloadInfo,
+					client: DownloadClient
+				): Promise<void>;
+			};
+			await monitor.updateQueueItem({ ...stale, status: 'importing' }, reported[0], clientConfig);
+
+			expect(await getRow(id)).toMatchObject({
+				status: 'failed',
+				errorMessage: final.errorMessage
+			});
+			expect(publishDownloadFailed).toHaveBeenCalledTimes(1);
+		});
+
+		it('is finished by the next start, with a search', async () => {
+			const movieId = await insertMovie();
+			const { id } = await insertBadMovieDownload(movieId, {
+				status: 'importing',
+				importAttempts: 1,
+				importFailed: true,
+				errorMessage: INTERRUPTED
+			});
+			reported = [];
+			const monitor = getDownloadMonitor() as unknown as {
+				performStartupSync(): Promise<void>;
+				lastResearch: Promise<void>;
+			};
+
+			await monitor.performStartupSync();
+			await monitor.lastResearch;
+
+			expect(await getRow(id)).toMatchObject({
+				status: 'failed',
+				importFailed: true,
+				errorMessage: INTERRUPTED
+			});
+			expect(searchForMovie).toHaveBeenCalledTimes(1);
+			const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
+			expect(movie.consecutiveFailureCount).toBe(1);
+		});
+
+		it('says so when the final message cannot be stored', async () => {
+			const { id } = await insertBadMovieDownload(await insertMovie());
+			vi.spyOn(getDownloadMonitor(), 'markFailed').mockRejectedValueOnce(
+				new Error('database is locked')
+			);
+
+			expect(await poll(id)).toMatchObject({
+				status: 'failed',
+				importFailed: true,
+				errorMessage: INTERRUPTED
+			});
+			expect(searchForMovie).not.toHaveBeenCalled();
+		});
+
+		it('does not remove the job when the recovery cannot be recorded', async () => {
+			const monitor = getDownloadMonitor() as unknown as { rememberSearches(): Promise<void> };
+			vi.spyOn(monitor, 'rememberSearches').mockRejectedValueOnce(new Error('database is locked'));
+			const { id, dir } = await insertBadMovieDownload(await insertMovie());
+
+			await expectUntouched(id, dir, 'an internal error, see the log');
+			expect(removeDownload).not.toHaveBeenCalled();
+		});
+	});
+
+	it('does not search a second time when the import is retried by hand', async () => {
+		const { id } = await insertFinishedDownload({
+			files: { 'short.film.mkv': 40 },
+			row: { movieId: await insertMovie() }
+		});
+		await poll(id);
+		await testDb.db
+			.update(downloadQueue)
+			.set({ status: 'completed', errorMessage: null })
+			.where(eq(downloadQueue.id, id));
+
+		await importService.requestImport(id);
+		await vi.waitFor(async () => expect((await getRow(id)).status).toBe('failed'));
+
+		expect((await getRow(id)).errorMessage).toBe(
+			`${TOO_SMALL} - blocklisted, no other release searched: a replacement was already started for this download`
+		);
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	describe('limits', () => {
+		it('replaces the same movie three times in 24 hours, then stops', async () => {
+			const movieId = await insertMovie();
+			for (let recovery = 1; recovery <= 3; recovery++) {
+				const { id } = await insertBadMovieDownload(movieId, { title: `Bad.Release.${recovery}` });
+				expect((await poll(id)).errorMessage).toContain(SEARCHING);
+				expect(searchForMovie).toHaveBeenCalledTimes(recovery);
+			}
+
+			const { id, dir } = await insertBadMovieDownload(movieId, { title: 'Bad.Release.4' });
+			expect((await poll(id)).errorMessage).toContain(
+				'no other release searched: already replaced 3 times in 24 hours'
+			);
+			expect(searchForMovie).toHaveBeenCalledTimes(3);
+			expect(removeDownload).toHaveBeenCalledTimes(3);
+			expect(await exists(dir)).toBe(true);
+		});
+
+		it('replaces again once the recoveries are older than 24 hours', async () => {
+			const movieId = await insertMovie();
+			const searchedAt = new Date(Date.now() - 25 * HOUR).toISOString();
+			await testDb.db
+				.insert(deadDownloadSearches)
+				.values([1, 2, 3].map((n) => ({ targetKey: `movie:${movieId}#old-${n}`, searchedAt })));
+
+			const { id } = await insertBadMovieDownload(movieId);
+			expect((await poll(id)).errorMessage).toContain(SEARCHING);
+			expect(searchForMovie).toHaveBeenCalledTimes(1);
+		});
+
+		it('leaves the episodes at the limit out of the search for a pack', async () => {
+			const { seriesId, episodeIds } = await insertShow([1, 2]);
+			const searchedAt = new Date(Date.now() - 2 * HOUR).toISOString();
+			await testDb.db
+				.insert(deadDownloadSearches)
+				.values(
+					[1, 2, 3].map((n) => ({ targetKey: `episode:${episodeIds[0]}#old-${n}`, searchedAt }))
+				);
+			const { id } = await insertFinishedDownload({
+				files: { 'readme.txt': 1 },
+				row: { seriesId, episodeIds, title: 'Example.Show.S01.1080p.WEB-DL-GROUP' }
+			});
+
+			await poll(id);
+
+			expect(searchBulkEpisodes.mock.calls.map(([ids]) => ids)).toEqual([[episodeIds[1]]]);
+		});
+
+		it('replaces at most five downloads in an hour', async () => {
+			for (let n = 1; n <= 5; n++) {
+				const { id } = await insertBadMovieDownload(await insertMovie());
+				expect((await poll(id)).errorMessage).toContain(SEARCHING);
+			}
+
+			const { id } = await insertBadMovieDownload(await insertMovie());
+			expect((await poll(id)).errorMessage).toContain(
+				'no other release searched: 5 downloads were already replaced in the last hour'
+			);
+			expect(searchForMovie).toHaveBeenCalledTimes(5);
+		});
+
+		it('keeps the hourly limit when imports fail at the same time', async () => {
+			const rows: (typeof downloadQueue.$inferSelect)[] = [];
+			for (let n = 1; n <= 7; n++) {
+				rows.push(await getRow((await insertBadMovieDownload(await insertMovie())).id));
+			}
+
+			const outcomes = await Promise.all(
+				rows.map((row) =>
+					getDownloadMonitor().startImportRecovery(row, { removeJob: true, deleteFiles: false })
+				)
+			);
+
+			expect(outcomes.filter((outcome) => outcome.started)).toHaveLength(5);
+			expect(removeDownload).toHaveBeenCalledTimes(5);
+		});
+
+		it('keeps apart from the daily search after a download the client failed', async () => {
+			const movieId = await insertMovie();
+			const failInClient = async () => {
+				const { id } = await insertFinishedDownload({
+					files: {},
+					sizeMb: 1,
+					row: { movieId, title: `Aborted.${randomUUID()}`, status: 'downloading' }
+				});
+				Object.assign(reported.at(-1)!, { status: 'error', errorMessage: 'Aborted' });
+				await poll(id);
+			};
+
+			await poll((await insertBadMovieDownload(movieId)).id);
+			expect(searchForMovie).toHaveBeenCalledTimes(1);
+			// The recovery did not use up the one search of the other path ...
+			await failInClient();
+			expect(searchForMovie).toHaveBeenCalledTimes(2);
+			// ... which still allows exactly one ...
+			await failInClient();
+			expect(searchForMovie).toHaveBeenCalledTimes(2);
+			// ... and did not use up a recovery either.
+			await poll((await insertBadMovieDownload(movieId, { title: 'Bad.Release.2' })).id);
+			expect(searchForMovie).toHaveBeenCalledTimes(3);
+		});
+	});
+
+	describe('music', () => {
+		/** An automatic album grab without any audio or video in it. */
+		async function insertAlbumDownload(row: Partial<typeof downloadQueue.$inferInsert> = {}) {
+			const mediaItemId = randomUUID();
+			const artistId = randomUUID();
+			await testDb.db.insert(mediaItems).values({ id: mediaItemId, kind: 'album', title: 'Album' });
+			await testDb.db.insert(artists).values({ id: artistId, name: 'Artist' });
+			const rootFolderId = randomUUID();
+			await testDb.db.insert(rootFolders).values({
+				id: rootFolderId,
+				name: 'Music',
+				path: join(baseDir, 'library/music'),
+				mediaType: 'music'
+			});
+			await testDb.db
+				.insert(albums)
+				.values({ mediaItemId, artistId, rootFolderId, title: 'Album' });
+			return insertFinishedDownload({
+				files: { 'readme.txt': 1 },
+				row: { mediaItemId, title: 'Artist-Album-2024-GROUP', ...row }
+			});
+		}
+
+		/** Nothing is searched, removed or recorded, and no other blocklist entry is made. */
+		async function expectNoRecovery(dir: string, blocklistReasons: string[]) {
+			expect(searchForMovie).not.toHaveBeenCalled();
+			expect(searchBulkEpisodes).not.toHaveBeenCalled();
+			expect(removeDownload).not.toHaveBeenCalled();
+			expect(await exists(dir)).toBe(true);
+			expect(await testDb.db.select().from(deadDownloadSearches)).toHaveLength(0);
+			const banned = await testDb.db.select().from(blocklist);
+			expect(banned.map((entry) => entry.reason)).toEqual(blocklistReasons);
+		}
+
+		it('leaves a finished album to the music importer', async () => {
+			const importAlbum = vi.spyOn(musicImportService, 'importFromQueue');
+			const importVideo = vi.spyOn(importService, 'processImport');
+			const { id, dir } = await insertAlbumDownload();
+
+			await poll(id);
+			await Promise.allSettled(importAlbum.mock.results.map((result) => result.value));
+
+			expect(importAlbum).toHaveBeenCalledExactlyOnceWith(id);
+			expect(importVideo).not.toHaveBeenCalled();
+			const row = await getRow(id);
+			expect(row).toMatchObject({ status: 'failed', importFailed: true });
+			expect(row.errorMessage).toMatch(/^No audio files found/);
+			await expectNoRecovery(dir, []);
+		});
+
+		it('starts nothing for an album that the client reports as failed', async () => {
+			const selectTargets = vi.spyOn(
+				getDownloadMonitor() as unknown as { selectResearchTargets(): Promise<unknown> },
+				'selectResearchTargets'
+			);
+			const { id, dir } = await insertAlbumDownload({ status: 'downloading', progress: '0.5' });
+			Object.assign(reported[0], { status: 'error', errorMessage: 'Aborted' });
+
+			expect(await poll(id)).toMatchObject({ status: 'failed', errorMessage: 'Aborted' });
+
+			expect(await selectTargets.mock.results[0].value).toEqual({
+				blockedBy: 'the download names no episodes'
+			});
+			// Every download the client fails is blocklisted like this.
+			await expectNoRecovery(dir, ['download_failed']);
+		});
+
+		it('does not judge an album that is handed to the video importer', async () => {
+			const { id, dir } = await insertAlbumDownload();
+
+			await importService.processImport(id);
+
+			expect(await getRow(id)).toMatchObject({
+				status: 'failed',
+				importFailed: false,
+				errorMessage: 'No linked movie or series'
+			});
+			await expectNoRecovery(dir, []);
+		});
+	});
+
+	describe('a release that delivered none of the wanted episodes (#653)', () => {
+		async function importWrongEpisode() {
+			const { seriesId, episodeIds } = await insertShow([1, 2]);
+			const { id } = await insertFinishedDownload({
+				files: { 'Example.Show.S01E01.1080p.WEB-DL-GROUP.mkv': 70 },
+				row: { seriesId, episodeIds: [episodeIds[1]], seasonNumber: 1, title: EPISODE_RELEASE }
+			});
+			const row = await poll(id);
+			const [history] = await testDb.db.select().from(downloadHistory);
+			return { row, history, wanted: episodeIds[1] };
+		}
+
+		it('searches for the wanted episodes again and leaves the job alone', async () => {
+			const { row, history, wanted } = await importWrongEpisode();
+
+			expect(row.status).toBe('imported');
+			expect(removeDownload).not.toHaveBeenCalled();
+			expect(searchBulkEpisodes).toHaveBeenCalledExactlyOnceWith([wanted], undefined, {
+				searchSource: 'automatic'
+			});
+			expect(history.statusReason).toMatch(/, searching for another release$/);
+		});
+
+		it('does not search when recovery is off', async () => {
+			testDb.db.delete(monitoringSettings).run();
+			const { row, history } = await importWrongEpisode();
+
+			expect(row.status).toBe('imported');
+			expect(searchBulkEpisodes).not.toHaveBeenCalled();
+			expect(history.statusReason).toMatch(/automatic searches will skip this release$/);
+		});
 	});
 });

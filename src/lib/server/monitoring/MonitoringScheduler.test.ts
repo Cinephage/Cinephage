@@ -60,7 +60,8 @@ const settings: MonitoringSettings = {
 	deadTorrentMetadataMinutes: 60,
 	deadTorrentNoProgressMinutes: 360,
 	deadTorrentStrikes: 3,
-	deadTorrentPrivateAction: 'warn'
+	deadTorrentPrivateAction: 'warn',
+	importRecoveryEnabled: false
 };
 
 const baseResult = {

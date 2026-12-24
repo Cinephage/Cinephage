@@ -20,6 +20,9 @@ import { isVideoFile, isVideoFileByMagic } from './FileTransfer.js';
 
 export type ReleaseFault = 'no_video' | 'video_too_small' | 'wrong_episodes';
 
+/** Every reason starts with this; the activity page and the startup recovery rely on it. */
+export const RELEASE_FAULT_PREFIX = 'Release fault:';
+
 /** User-facing reason stored on the queue row, the history record and the blocklist. */
 export const RELEASE_FAULT_MESSAGES: Record<ReleaseFault, string> = {
 	no_video: 'Release fault: no video file in the download',

@@ -2882,7 +2882,8 @@ export const monitoringSettingsUpdateSchema = z.object({
 	deadTorrentMetadataMinutes: z.number().min(0).optional(),
 	deadTorrentNoProgressMinutes: z.number().min(0).optional(),
 	deadTorrentStrikes: z.number().int().min(1).max(20).optional(),
-	deadTorrentPrivateAction: z.enum(['warn', 'remove']).optional()
+	deadTorrentPrivateAction: z.enum(['warn', 'remove']).optional(),
+	importRecoveryEnabled: z.boolean().optional()
 });
 
 // ============================================================================
