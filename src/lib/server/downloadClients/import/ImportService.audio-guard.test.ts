@@ -1,0 +1,819 @@
+/**
+ * An automatic import never replaces a library file that has a wanted audio
+ * language with a file that is proven to lack it.
+ *
+ * Real files, database, blocklist and download monitor; the probe is a stub.
+ */
+
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+	type MockInstance
+} from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { access, mkdir, mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { createTestDb, clearTestDb, type TestDatabase } from '../../../../test/db-helper';
+import {
+	blocklist,
+	downloadClients,
+	downloadHistory,
+	downloadQueue,
+	episodeFiles,
+	episodes,
+	importOperations,
+	indexers,
+	languageProfiles,
+	languageSettings,
+	movieFiles,
+	movies,
+	rootFolders,
+	seasons,
+	series
+} from '#lib/server/db/schema.js';
+
+import { matchesImportError } from '#lib/types/activity.js';
+
+const testDb: TestDatabase = createTestDb();
+
+vi.mock('#lib/server/db/index.js', () => ({
+	get db() {
+		return testDb.db;
+	},
+	get sqlite() {
+		return testDb.sqlite;
+	},
+	initializeDatabase: vi.fn().mockResolvedValue(undefined)
+}));
+
+const removeDownload = vi.fn();
+vi.mock('../DownloadClientManager', () => ({
+	getDownloadClientManager: () => ({
+		getClientInstance: vi.fn().mockResolvedValue({ removeDownload }),
+		getEnabledClients: vi.fn().mockResolvedValue([])
+	})
+}));
+
+const extractMediaInfo = vi.fn();
+vi.mock('#lib/server/library/media-info.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/server/library/media-info.js')>();
+	return {
+		...actual,
+		mediaInfoService: { extractMediaInfo: (...args: unknown[]) => extractMediaInfo(...args) }
+	};
+});
+
+const { ImportService } = await import('./ImportService');
+const { ImportWorker } = await import('#lib/server/workers/ImportWorker.js');
+
+const CLIENT_ID = 'dc-guard';
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CLAIMING_MOVIE = 'Test.Movie.2026.German.DL.2160p.WEB.h265-NEW';
+const HONEST_MOVIE = 'Test.Movie.2026.2160p.WEB.h265-NEW';
+const CLAIMING_PACK = 'Test.Show.S01.German.DL.2160p.WEB.h265-NEW';
+const KEPT = 'the file has only English audio; the existing file with German audio was kept';
+const SKIP = ' - automatic searches will skip this release';
+
+type Audio = Array<string | undefined>;
+type QueueOverrides = Partial<typeof downloadQueue.$inferInsert>;
+interface ImportOutcome {
+	success: boolean;
+	failureReason?: string;
+	importedFiles: Array<{ destPath?: string }>;
+	failedFiles: unknown[];
+}
+
+/** Media info as the probe stores it for a local file. */
+function probed(...languages: Audio) {
+	return {
+		videoCodec: 'hevc',
+		width: 1920,
+		height: 1080,
+		audioLanguages: languages.filter((language) => language !== undefined),
+		streams: {
+			container: 'mkv',
+			video: null,
+			audio: languages.map((language, position) => ({
+				index: position + 1,
+				codec: 'ac3',
+				language,
+				default: position === 0,
+				forced: false
+			})),
+			subtitle: []
+		}
+	};
+}
+
+/** What a file probed before the per-track inventory existed has. */
+function probedLegacy(...languages: string[]) {
+	return { videoCodec: 'hevc', width: 1920, height: 1080, audioLanguages: languages };
+}
+
+async function exists(path: string) {
+	return access(path).then(
+		() => true,
+		() => false
+	);
+}
+
+describe('ImportService audio guard', () => {
+	let rootDir: string;
+	let workDir: string;
+	let downloadDir: string;
+	let cleanupUsenetSource: MockInstance<(sourcePath: string) => Promise<void>>;
+
+	beforeAll(async () => {
+		await testDb.db.insert(indexers).values({
+			id: 'indexer-1',
+			name: 'Indexer',
+			definitionId: 'newznab',
+			baseUrl: 'http://indexer.example'
+		});
+		await testDb.db.insert(languageProfiles).values({
+			id: 'profile',
+			name: 'Profile',
+			audio: { preferOriginal: false, languages: ['de'], mode: 'prefer' },
+			subtitles: [],
+			cutoffRank: null,
+			minimumScore: 70,
+			upgradesAllowed: true
+		});
+	});
+
+	beforeEach(async () => {
+		clearTestDb(testDb);
+		await testDb.db.delete(downloadHistory);
+		await testDb.db.delete(importOperations);
+		await useAudioPreference({ languages: ['de'] });
+		await testDb.db
+			.insert(languageSettings)
+			.values({ id: 'singleton', defaultProfileId: 'profile' })
+			.onConflictDoUpdate({ target: languageSettings.id, set: { defaultProfileId: 'profile' } });
+		extractMediaInfo.mockReset();
+		removeDownload.mockReset();
+		rootDir = await mkdtemp(join(tmpdir(), 'cinephage-guard-root-'));
+		workDir = await mkdtemp(join(tmpdir(), 'cinephage-guard-dl-'));
+		// As deep as a real one: the cleanup refuses to delete anything shorter.
+		downloadDir = join(workDir, 'downloads', 'complete', 'release');
+		cleanupUsenetSource = vi.spyOn(
+			ImportService.prototype as unknown as {
+				cleanupUsenetSource: (sourcePath: string) => Promise<void>;
+			},
+			'cleanupUsenetSource'
+		);
+		await testDb.db.insert(rootFolders).values([
+			{ id: 'rf-movies', name: 'Movies', path: join(rootDir, 'movies'), mediaType: 'movie' },
+			{ id: 'rf-tv', name: 'TV', path: join(rootDir, 'tv'), mediaType: 'tv' }
+		]);
+		await testDb.db.insert(downloadClients).values({
+			id: CLIENT_ID,
+			name: 'client',
+			implementation: 'sabnzbd',
+			enabled: true,
+			host: 'localhost',
+			port: 8080,
+			useSsl: false
+		});
+		ImportService.resetInstance();
+	});
+
+	afterEach(async () => {
+		await rm(rootDir, { recursive: true, force: true });
+		await cleanupDone();
+		cleanupUsenetSource.mockRestore();
+		await rm(workDir, { recursive: true, force: true });
+	});
+
+	async function useAudioPreference(audio: {
+		languages: string[];
+		preferOriginal?: boolean;
+		requireAll?: boolean;
+	}) {
+		await testDb.db
+			.update(languageProfiles)
+			.set({ audio: { preferOriginal: false, mode: 'prefer', ...audio } })
+			.where(eq(languageProfiles.id, 'profile'));
+	}
+
+	/** The import does not wait for the cleanup of the download folder. */
+	async function cleanupDone() {
+		await Promise.all(cleanupUsenetSource.mock.results.map((call) => call.value));
+	}
+
+	async function addVideo(name: string) {
+		// A test may import twice, and a complete import deletes the folder.
+		await mkdir(downloadDir, { recursive: true });
+		const path = join(downloadDir, name);
+		await writeFile(path, 'new');
+		await truncate(path, 60 * 1024 * 1024);
+		return path;
+	}
+
+	async function addLibraryFile(path: string) {
+		await mkdir(dirname(path), { recursive: true });
+		await writeFile(path, 'old');
+	}
+
+	async function runImport(method: 'importMovie' | 'importSeries', overrides: QueueOverrides) {
+		const id = randomUUID();
+		await testDb.db.insert(downloadQueue).values({
+			id,
+			downloadClientId: CLIENT_ID,
+			downloadId: 'dl-1',
+			indexerId: 'indexer-1',
+			protocol: 'usenet',
+			status: 'importing',
+			isAutomatic: true,
+			outputPath: downloadDir,
+			...overrides
+		} as typeof downloadQueue.$inferInsert);
+		const load = async () =>
+			(await testDb.db.select().from(downloadQueue).where(eq(downloadQueue.id, id)))[0];
+		const worker = new ImportWorker({ queueItemId: id, mediaType: 'movie', title: 'Test' });
+		const service = ImportService.getInstance() as unknown as Record<
+			typeof method,
+			(
+				queueItem: typeof downloadQueue.$inferSelect,
+				worker: InstanceType<typeof ImportWorker>,
+				importOptions: Record<string, unknown>,
+				canMoveFiles: boolean
+			) => Promise<ImportOutcome>
+		>;
+		const result = await service[method](await load(), worker, {}, true);
+		await cleanupDone();
+		return {
+			result,
+			row: await load(),
+			history: await testDb.db.select().from(downloadHistory),
+			entries: await testDb.db.select().from(blocklist)
+		};
+	}
+
+	interface ExistingMovieFile {
+		name?: string;
+		mediaInfo: ReturnType<typeof probedLegacy>;
+		resolution?: string;
+		infoHash?: string;
+		isPlaceholder?: boolean;
+	}
+
+	async function upgradeMovie(
+		existing: ExistingMovieFile[],
+		incoming: Audio | null,
+		queue: QueueOverrides = {},
+		movie: Partial<typeof movies.$inferInsert> = {}
+	) {
+		const movieId = randomUUID();
+		await testDb.db.insert(movies).values({
+			id: movieId,
+			tmdbId: 42,
+			title: 'Test Movie',
+			year: 2026,
+			path: 'Test Movie (2026)',
+			rootFolderId: 'rf-movies',
+			originalLanguage: 'en',
+			hasFile: true,
+			...movie
+		});
+		const paths: string[] = [];
+		for (const [index, file] of existing.entries()) {
+			const relativePath = file.name ?? `Old ${index}.mkv`;
+			await testDb.db.insert(movieFiles).values({
+				movieId,
+				relativePath,
+				size: 3,
+				quality: { resolution: file.resolution ?? '1080p' },
+				mediaInfo: file.mediaInfo as typeof movieFiles.$inferInsert.mediaInfo,
+				infoHash: file.infoHash,
+				isPlaceholder: file.isPlaceholder
+			});
+			const path = join(rootDir, 'movies', 'Test Movie (2026)', relativePath);
+			await addLibraryFile(path);
+			paths.push(path);
+		}
+		const before = await testDb.db.select().from(movieFiles);
+		const source = await addVideo('Test.Movie.2026.mkv');
+		extractMediaInfo.mockResolvedValue(incoming && probed(...incoming));
+		const outcome = await runImport('importMovie', { title: CLAIMING_MOVIE, movieId, ...queue });
+		const files = await testDb.db.select().from(movieFiles);
+		const [movieRow] = await testDb.db.select().from(movies);
+		return { ...outcome, movie: movieRow, paths, source, before, files };
+	}
+
+	/** Existing file and download per episode; `null` for no existing file. */
+	async function upgradeShow(
+		plan: Array<{
+			old: ReturnType<typeof probedLegacy> | null;
+			new: Audio | null;
+			strm?: boolean;
+		}>,
+		queue: QueueOverrides = {}
+	) {
+		const seriesId = randomUUID();
+		await testDb.db.insert(series).values({
+			id: seriesId,
+			tmdbId: 43,
+			title: 'Test Show',
+			year: 2026,
+			path: 'Test Show (2026)',
+			rootFolderId: 'rf-tv',
+			seasonFolder: true
+		});
+		await testDb.db.insert(seasons).values({ seriesId, seasonNumber: 1 });
+		const episodeIds: string[] = [];
+		const paths: string[] = [];
+		for (const [index, episode] of plan.entries()) {
+			const [row] = await testDb.db
+				.insert(episodes)
+				.values({
+					seriesId,
+					seasonNumber: 1,
+					episodeNumber: index + 1,
+					title: 'Episode',
+					hasFile: episode.old !== null
+				})
+				.returning();
+			episodeIds.push(row.id);
+			const relativePath = `Season 01/Old E0${index + 1}.${episode.strm ? 'strm' : 'mkv'}`;
+			paths.push(join(rootDir, 'tv', 'Test Show (2026)', relativePath));
+			if (episode.old) {
+				await testDb.db.insert(episodeFiles).values({
+					seriesId,
+					seasonNumber: 1,
+					episodeIds: [row.id],
+					relativePath,
+					size: 3,
+					mediaInfo: episode.old as typeof episodeFiles.$inferInsert.mediaInfo
+				});
+				await addLibraryFile(paths[index]);
+			}
+			await addVideo(`Test.Show.S01E0${index + 1}.mkv`);
+		}
+		extractMediaInfo.mockImplementation(async (path: string) => {
+			const incoming = plan[Number(/S01E0(\d)/.exec(path)![1]) - 1].new;
+			return incoming && probed(...incoming);
+		});
+		const outcome = await runImport('importSeries', {
+			title: CLAIMING_PACK,
+			seriesId,
+			seasonNumber: 1,
+			episodeIds,
+			...queue
+		});
+		const files = await testDb.db.select().from(episodeFiles);
+		/** Relative paths of the files that cover an episode. */
+		const filesOf = (index: number) =>
+			files
+				.filter((file) => file.episodeIds?.includes(episodeIds[index]))
+				.map((file) => file.relativePath);
+		return { ...outcome, seriesId, episodeIds, paths, files, filesOf };
+	}
+
+	const german = () => probed('ger');
+	const english = () => probed('eng');
+
+	describe('movie', () => {
+		it('refuses a mislabelled upgrade and leaves library and download untouched', async () => {
+			const outcome = await upgradeMovie([{ mediaInfo: german() }], ['eng']);
+
+			expect(outcome.result).toMatchObject({
+				success: false,
+				failureReason: 'audio_language_loss',
+				importedFiles: []
+			});
+			expect(await readFile(outcome.paths[0], 'utf8')).toBe('old');
+			expect(outcome.files).toEqual(outcome.before);
+			expect(outcome.movie.hasFile).toBe(true);
+			expect(await testDb.db.select().from(importOperations)).toHaveLength(0);
+
+			expect(await exists(outcome.source)).toBe(true);
+			expect(removeDownload).not.toHaveBeenCalled();
+
+			const reason = `Release title claims German audio, but ${KEPT}${SKIP}`;
+			expect(outcome.row).toMatchObject({
+				status: 'failed',
+				importFailed: true,
+				errorMessage: reason
+			});
+			expect(outcome.history).toHaveLength(1);
+			expect(outcome.history[0]).toMatchObject({ status: 'failed', statusReason: reason });
+			expect(outcome.movie.consecutiveFailureCount).toBe(1);
+			expect(outcome.entries).toHaveLength(1);
+			expect(outcome.entries[0]).toMatchObject({ reason: 'bad_release', title: CLAIMING_MOVIE });
+		});
+
+		it.each([CLAIMING_MOVIE, HONEST_MOVIE])(
+			'is an import failure for the activity page: %s',
+			async (title) => {
+				const { row } = await upgradeMovie([{ mediaInfo: german() }], ['eng'], { title });
+				expect(matchesImportError(row.errorMessage!.toLowerCase())).toBe(true);
+			}
+		);
+
+		it('is logged as a routine outcome, not as an error', async () => {
+			const worker = new ImportWorker({ queueItemId: 'q', mediaType: 'movie', title: 'Test' });
+			const running = worker.run();
+			worker.fail(KEPT, { expected: true });
+			await running;
+			expect(worker.status).toBe('failed');
+			expect(worker.logs.map((entry) => entry.level)).not.toContain('error');
+
+			const broken = new ImportWorker({ queueItemId: 'q', mediaType: 'movie', title: 'Test' });
+			const failing = broken.run();
+			broken.fail('Failed to transfer file');
+			await failing;
+			expect(broken.logs.filter((entry) => entry.level === 'error')).toHaveLength(2);
+		});
+
+		it('gives an honest release the entry of a failed import, for a week', async () => {
+			const { row, entries } = await upgradeMovie([{ mediaInfo: german() }], ['eng'], {
+				title: HONEST_MOVIE
+			});
+
+			expect(row.errorMessage).toBe(`Not imported: ${KEPT}${SKIP}`);
+			expect(entries).toHaveLength(1);
+			expect(entries[0]).toMatchObject({ reason: 'import_failed', message: row.errorMessage });
+			const days = (new Date(entries[0].expiresAt!).getTime() - Date.now()) / DAY_MS;
+			expect(days).toBeGreaterThan(6);
+			expect(days).toBeLessThanOrEqual(7);
+		});
+
+		it('refuses before the transfer when the new file would get the same path', async () => {
+			// Import once to learn the name, then offer a file that maps to it.
+			const first = await upgradeMovie([], ['ger']);
+			const path = first.result.importedFiles[0].destPath!;
+			await writeFile(path, 'old');
+			await testDb.db.delete(downloadQueue);
+			await addVideo('Test.Movie.2026.mkv');
+			extractMediaInfo.mockResolvedValue(probed('eng'));
+
+			const { result } = await runImport('importMovie', {
+				title: CLAIMING_MOVIE,
+				movieId: first.movie.id
+			});
+
+			expect(result.success).toBe(false);
+			expect(await readFile(path, 'utf8')).toBe('old');
+		});
+
+		it('protects a file that was probed before the per-track inventory existed', async () => {
+			const { result } = await upgradeMovie([{ mediaInfo: probedLegacy('de') }], ['eng']);
+			expect(result.success).toBe(false);
+		});
+
+		describe('with German before English in the profile', () => {
+			const run = (existing: Audio, incoming: Audio) =>
+				upgradeMovie([{ mediaInfo: probed(...existing) }], incoming, { title: HONEST_MOVIE });
+
+			it('refuses English for German, but not German for English', async () => {
+				await useAudioPreference({ languages: ['de', 'en'] });
+				const refused = await run(['ger'], ['eng']);
+				expect(refused.result.success).toBe(false);
+				expect(refused.row.errorMessage).toContain(KEPT);
+				expect(await exists(refused.paths[0])).toBe(true);
+
+				await testDb.db.delete(movies);
+				await testDb.db.delete(downloadQueue);
+				const imported = await run(['eng'], ['ger']);
+				expect(imported.result.success).toBe(true);
+			});
+
+			it('ranks the original language first when it is preferred', async () => {
+				await useAudioPreference({ languages: ['de', 'en'], preferOriginal: true });
+				expect((await run(['eng'], ['ger'])).result.success).toBe(false);
+
+				await testDb.db.delete(movies);
+				await testDb.db.delete(downloadQueue);
+				expect((await run(['ger'], ['eng'])).result.success).toBe(true);
+			});
+
+			it('protects each of them when all are required, whatever else the file has', async () => {
+				await useAudioPreference({ languages: ['de', 'en'], requireAll: true });
+				expect((await run(['ger', undefined], ['eng'])).result.success).toBe(false);
+			});
+		});
+
+		it.each([
+			['a .strm file', { name: 'Old.strm' }],
+			['a file marked as placeholder', { isPlaceholder: true }]
+		])('lets a real file replace %s', async (_label, placeholder) => {
+			const { result, paths } = await upgradeMovie(
+				[{ mediaInfo: german(), ...placeholder }],
+				['eng']
+			);
+			expect(result.success).toBe(true);
+			expect(await exists(paths[0])).toBe(false);
+		});
+
+		it('leaves a torrent in the client', async () => {
+			const { row, source } = await upgradeMovie([{ mediaInfo: german() }], ['eng'], {
+				protocol: 'torrent',
+				infoHash: 'a'.repeat(40)
+			});
+			expect(row.status).toBe('failed');
+			expect(await exists(source)).toBe(true);
+			expect(removeDownload).not.toHaveBeenCalled();
+		});
+
+		it.each<[string, ReturnType<typeof probedLegacy>, Audio]>([
+			['the new file has the language', probed('ger'), ['ger', 'eng']],
+			['the audio of the existing file is unknown', probed(undefined), ['eng']],
+			[
+				'the existing file has an unknown track besides another language',
+				probed('eng', undefined),
+				['eng']
+			],
+			['a track of the new file is untagged', probed('ger'), ['eng', undefined]],
+			['a track of the new file names no language', probed('ger'), ['mul']],
+			['neither file has the language', probed('eng'), ['fre']]
+		])('imports the upgrade when %s', async (_label, existing, incoming) => {
+			const { result, paths, files } = await upgradeMovie([{ mediaInfo: existing }], incoming);
+			expect(result.success).toBe(true);
+			expect(files).toHaveLength(1);
+			expect(await exists(paths[0])).toBe(false);
+		});
+
+		it('does not take a file that cannot be probed for a mislabelled one', async () => {
+			const { row, entries, paths } = await upgradeMovie([{ mediaInfo: german() }], null);
+			expect(row).toMatchObject({ status: 'failed', importFailed: false });
+			expect(row.errorMessage).toContain('ffprobe');
+			expect(entries).toHaveLength(0);
+			expect(await exists(paths[0])).toBe(true);
+		});
+
+		it('imports a manual grab and reports what it cost', async () => {
+			const { result, history, entries, files } = await upgradeMovie(
+				[{ mediaInfo: german() }],
+				['eng'],
+				{ isAutomatic: false }
+			);
+			expect(result.success).toBe(true);
+			expect(files).toHaveLength(1);
+			expect(entries).toHaveLength(0);
+			expect(history[0].statusReason).toBe(
+				'Release title claims German audio, but the imported audio is English; ' +
+					'Imported with only English audio although the library had German audio'
+			);
+		});
+
+		it.each([
+			['the profile lists no language', { languages: [], preferOriginal: false }],
+			['the profile only prefers the original', { languages: [], preferOriginal: true }]
+		])('stays out of the way when %s', async (_label, audio) => {
+			await useAudioPreference(audio);
+			const { result, history } = await upgradeMovie(
+				[{ mediaInfo: german() }],
+				['eng'],
+				{ title: HONEST_MOVIE },
+				{ originalLanguage: 'de' }
+			);
+			expect(result.success).toBe(true);
+			expect(history[0].statusReason).toBeNull();
+		});
+
+		it('stays out of the way when there is no language profile', async () => {
+			await testDb.db.delete(languageSettings);
+			const { result, history } = await upgradeMovie(
+				[{ mediaInfo: german() }],
+				['eng'],
+				{ title: HONEST_MOVIE },
+				{ originalLanguage: 'de' }
+			);
+			expect(result.success).toBe(true);
+			expect(history[0].statusReason).toBeNull();
+		});
+
+		it('compares with the files of the same resolution only when several are wanted', async () => {
+			const wanted = { desiredQualities: ['1080p', '2160p'] } as Partial<
+				typeof movies.$inferInsert
+			>;
+			const existing = { mediaInfo: german(), resolution: '1080p' };
+
+			const fills = await upgradeMovie([existing], ['eng'], {}, wanted);
+			expect(fills.result.success).toBe(true);
+			expect(await exists(fills.paths[0])).toBe(true);
+
+			await testDb.db.delete(movies);
+			const replaces = await upgradeMovie(
+				[{ ...existing, resolution: '2160p' }],
+				['eng'],
+				{},
+				wanted
+			);
+			expect(replaces.result.success).toBe(false);
+			expect(await exists(replaces.paths[0])).toBe(true);
+		});
+
+		it('protects a second file when the download is identical to the first', async () => {
+			const infoHash = 'b'.repeat(40);
+			const { result, paths } = await upgradeMovie(
+				[{ mediaInfo: english(), infoHash }, { mediaInfo: german() }],
+				['eng'],
+				{ protocol: 'torrent', infoHash }
+			);
+			expect(result.success).toBe(false);
+			expect(await exists(paths[0])).toBe(true);
+			expect(await exists(paths[1])).toBe(true);
+		});
+	});
+
+	describe('series', () => {
+		it('refuses a single episode', async () => {
+			const { result, row, paths, filesOf, entries } = await upgradeShow(
+				[{ old: german(), new: ['eng'] }],
+				{ title: 'Test.Show.S01E01.German.DL.2160p.WEB.h265-NEW' }
+			);
+
+			expect(result.success).toBe(false);
+			expect(row).toMatchObject({ status: 'failed', importFailed: true });
+			expect(row.errorMessage).toBe(`Release title claims German audio, but ${KEPT}${SKIP}`);
+			expect(filesOf(0)).toEqual(['Season 01/Old E01.mkv']);
+			expect(await readFile(paths[0], 'utf8')).toBe('old');
+			expect(entries).toHaveLength(1);
+			expect(entries[0].reason).toBe('bad_release');
+		});
+
+		it('lets a real file replace a streaming placeholder', async () => {
+			const { result, paths } = await upgradeShow([{ old: german(), new: ['eng'], strm: true }]);
+			expect(result.success).toBe(true);
+			expect(await exists(paths[0])).toBe(false);
+		});
+
+		it('decides a pack file by file and replaces only what may be replaced', async () => {
+			const { result, row, history, entries, paths, filesOf } = await upgradeShow([
+				{ old: german(), new: ['eng'] },
+				{ old: german(), new: ['ger', 'eng'] },
+				{ old: null, new: ['eng'] }
+			]);
+
+			expect(result.importedFiles).toHaveLength(2);
+			expect(filesOf(0)).toEqual(['Season 01/Old E01.mkv']);
+			expect(await readFile(paths[0], 'utf8')).toBe('old');
+			// The refusal does not leave a duplicate of the upgraded episode behind.
+			expect(filesOf(1)).toHaveLength(1);
+			expect(await exists(paths[1])).toBe(false);
+			expect(filesOf(2)).toHaveLength(1);
+
+			expect(row.status).toBe('imported');
+			const reason = `1 of 3 files not imported: ${KEPT}${SKIP}`;
+			// The refused file exists nowhere else, so the download folder stays.
+			expect(history[0].statusReason).toBe(`${reason}; download folder kept: ${downloadDir}`);
+			expect(await exists(join(downloadDir, 'Test.Show.S01E01.mkv'))).toBe(true);
+			// Or the next upgrade search would download the pack for episode 1 again.
+			expect(entries).toHaveLength(1);
+			expect(entries[0]).toMatchObject({ reason: 'import_failed', message: reason });
+			const days = (new Date(entries[0].expiresAt!).getTime() - Date.now()) / DAY_MS;
+			expect(days).toBeLessThanOrEqual(7);
+		});
+
+		it('counts refused files as evidence for the verdict on a pack', async () => {
+			const { result, history, entries } = await upgradeShow([
+				{ old: german(), new: ['eng'] },
+				{ old: null, new: ['eng'] }
+			]);
+
+			expect(result.importedFiles).toHaveLength(1);
+			expect(entries).toHaveLength(1);
+			expect(entries[0].reason).toBe('bad_release');
+			expect(history[0].statusReason).toContain('Release title claims German audio');
+			expect(history[0].statusReason).toContain(`1 of 2 files not imported: ${KEPT}`);
+		});
+
+		it('replaces only the file of the imported episode when others are refused or fail', async () => {
+			const { result, paths, filesOf, entries, history } = await upgradeShow([
+				{ old: german(), new: ['eng'] },
+				{ old: german(), new: ['ger', 'eng'] },
+				{ old: german(), new: null }
+			]);
+
+			expect(result.importedFiles).toHaveLength(1);
+			expect(result.failedFiles).toHaveLength(2);
+			expect(filesOf(0)).toEqual(['Season 01/Old E01.mkv']);
+			expect(await exists(paths[0])).toBe(true);
+			expect(filesOf(1)).toHaveLength(1);
+			expect(await exists(paths[1])).toBe(false);
+			expect(filesOf(2)).toEqual(['Season 01/Old E03.mkv']);
+			expect(await exists(paths[2])).toBe(true);
+			expect(entries.map((entry) => entry.reason)).toEqual(['import_failed']);
+			expect(history[0].statusReason).toBe(
+				`1 of 3 files not imported: ${KEPT}${SKIP}; Imported 1 of 3 video files;` +
+					` 1 could not be imported - download folder kept: ${downloadDir}`
+			);
+		});
+
+		it('keeps a protected file when the import is recovered from its journal', async () => {
+			const { paths, files, filesOf, episodeIds } = await upgradeShow([
+				{ old: german(), new: ['eng'] },
+				{ old: german(), new: ['ger', 'eng'] }
+			]);
+			const kept = files.find((file) => file.episodeIds?.includes(episodeIds[0]))!;
+			const [operation, ...others] = await testDb.db.select().from(importOperations);
+			expect(others).toEqual([]);
+			expect(operation.pendingOldFileIds).toHaveLength(1);
+			expect(operation.pendingOldFileIds).not.toContain(kept.id);
+
+			// As if the process had died before it could close the operation.
+			await testDb.db.update(importOperations).set({ status: 'registered' });
+			ImportService.resetInstance();
+			ImportService.getInstance().start();
+			ImportService.resetInstance();
+
+			expect((await testDb.db.select().from(importOperations))[0].status).toBe('completed');
+			expect(await exists(paths[0])).toBe(true);
+			expect(filesOf(0)).toEqual(['Season 01/Old E01.mkv']);
+			expect(await testDb.db.select().from(episodeFiles)).toHaveLength(files.length);
+		});
+
+		it('fails a pack of which every file is refused', async () => {
+			const { row, entries } = await upgradeShow([
+				{ old: german(), new: ['eng'] },
+				{ old: german(), new: ['eng'] }
+			]);
+
+			expect(row).toMatchObject({ status: 'failed', importFailed: true });
+			expect(row.errorMessage).toContain('the files have only English audio');
+			expect(matchesImportError(row.errorMessage!.toLowerCase())).toBe(true);
+			expect(entries).toHaveLength(1);
+		});
+
+		it('keeps every old file and retries when another file failed for a technical reason', async () => {
+			const { row, entries, paths } = await upgradeShow([
+				{ old: german(), new: ['eng'] },
+				{ old: german(), new: null }
+			]);
+
+			expect(row).toMatchObject({ status: 'failed', importFailed: false });
+			expect(row.errorMessage).toBe(
+				`Failed to import any episodes; 1 of 2 files not imported: ${KEPT}`
+			);
+			expect(entries).toHaveLength(0);
+			expect(await exists(paths[0])).toBe(true);
+			expect(await exists(paths[1])).toBe(true);
+		});
+
+		it('protects a multi-episode file from the files of a pack', async () => {
+			const show = await upgradeShow([
+				{ old: null, new: ['ger'] },
+				{ old: null, new: ['eng'] }
+			]);
+			// Same show again, now with one German file for both episodes.
+			await testDb.db.delete(episodeFiles);
+			await testDb.db.delete(downloadQueue);
+			const relativePath = 'Season 01/Old E01-E02.mkv';
+			const path = join(rootDir, 'tv', 'Test Show (2026)', relativePath);
+			await addLibraryFile(path);
+			await testDb.db.insert(episodeFiles).values({
+				seriesId: show.seriesId,
+				seasonNumber: 1,
+				episodeIds: show.episodeIds,
+				relativePath,
+				size: 3,
+				mediaInfo: german() as typeof episodeFiles.$inferInsert.mediaInfo
+			});
+			await addVideo('Test.Show.S01E01.mkv');
+			await addVideo('Test.Show.S01E02.mkv');
+
+			const { result } = await runImport('importSeries', {
+				title: CLAIMING_PACK,
+				seriesId: show.seriesId,
+				seasonNumber: 1,
+				episodeIds: show.episodeIds
+			});
+
+			expect(result.importedFiles).toHaveLength(1);
+			expect(await exists(path)).toBe(true);
+		});
+
+		it('still notices that a pack has none of the requested episodes (#653)', async () => {
+			const plan = [
+				{ old: german(), new: ['eng'] },
+				{ old: german(), new: ['ger'] }
+			];
+			const { history, entries } = await upgradeShow(plan, { episodeIds: ['another-episode'] });
+			expect(entries).toHaveLength(1);
+			expect(history[0].statusReason).toContain('did not contain any of the 1 requested episodes');
+			expect(history[0].statusReason).toContain('(2 file(s) mapped');
+		});
+
+		it('imports a manual pack and reports what it cost', async () => {
+			const { result, history, entries } = await upgradeShow(
+				[
+					{ old: german(), new: ['eng'] },
+					{ old: german(), new: ['eng'] }
+				],
+				{ isAutomatic: false }
+			);
+			expect(result.importedFiles).toHaveLength(2);
+			expect(entries).toHaveLength(0);
+			expect(history[0].statusReason).toContain('although the library had German audio');
+		});
+	});
+});

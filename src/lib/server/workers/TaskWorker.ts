@@ -163,6 +163,9 @@ export abstract class TaskWorker<
 		};
 	}
 
+	/** Log level of a failure. A subclass lowers it for an expected outcome. */
+	protected failureLevel: 'info' | 'error' = 'error';
+
 	/**
 	 * Start the worker execution.
 	 * Called by WorkerManager - do not call directly.
@@ -195,7 +198,7 @@ export abstract class TaskWorker<
 			} else {
 				this._status = 'failed';
 				this._error = error instanceof Error ? error : new Error(String(error));
-				this.log('error', `Worker failed: ${this._error.message}`, {
+				this.log(this.failureLevel, `Worker failed: ${this._error.message}`, {
 					error: this._error.message,
 					stack: this._error.stack
 				});

@@ -4670,7 +4670,7 @@ export const importFailures = sqliteTable(
 		destinationPath: text('destination_path'),
 		// 'path_resolution' | 'dangerous_files' | 'disk_space' | 'root_folder' | 'library_entity' | 'transfer' | 'max_retries'
 		failureStage: text('failure_stage').notNull(),
-		// 'path_unavailable' | 'library_entity_missing' | 'root_folder_unavailable' | 'insufficient_disk_space' | 'dangerous_files_detected' | 'transfer_failed' | 'max_retries_exceeded' | 'archive_only'
+		// 'path_unavailable' | 'library_entity_missing' | 'root_folder_unavailable' | 'insufficient_disk_space' | 'dangerous_files_detected' | 'transfer_failed' | 'max_retries_exceeded' | 'archive_only' | 'audio_language_loss'
 		reason: text('reason').notNull(),
 		reasonDetail: text('reason_detail'),
 		dangerousFiles: text('dangerous_files', { mode: 'json' }).$type<

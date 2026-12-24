@@ -17,6 +17,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 
 const {
 	evaluateShortfall,
+	findAudioLoss,
 	findDisprovedAudioClaim,
 	probedAudioTrackLanguages,
 	recalculateMovieShortfall,
@@ -841,5 +842,98 @@ describe('findDisprovedAudioClaim', () => {
 		expect(
 			findDisprovedAudioClaim(original, 'Test.Movie.2026.Japanese.1080p-GRP', [], [file('eng')])
 		).toEqual({ claimed: ['ja'], probed: ['eng'] });
+	});
+});
+
+describe('findAudioLoss', () => {
+	type Tracks = Array<string | undefined>;
+
+	/** Media info with a complete per-track inventory. */
+	const file = (...languages: Tracks) => ({
+		audioLanguages: languages.filter((language) => language !== undefined),
+		streams: {
+			container: 'mkv',
+			video: null,
+			audio: languages.map((language, index) => ({
+				index,
+				codec: 'ac3',
+				language,
+				default: index === 0,
+				forced: false
+			})),
+			subtitle: []
+		} as StreamInventory
+	});
+	const german = preference({ preferOriginal: false, languages: ['de'] });
+	const originalListed = preference({
+		preferOriginal: true,
+		originalLanguage: 'en',
+		languages: ['de', 'en']
+	});
+	const ordered = preference({
+		preferOriginal: false,
+		originalLanguage: 'en',
+		languages: ['de', 'en']
+	});
+	const foreign = preference({
+		preferOriginal: true,
+		originalLanguage: 'ja',
+		languages: ['de', 'en']
+	});
+	const all = preference({ preferOriginal: false, languages: ['de', 'en'], requireAll: true });
+
+	it.each<[string, typeof german, Tracks, Tracks, string[] | null]>([
+		['satisfied -> shortfall', german, ['ger'], ['eng'], ['de']],
+		['satisfied by one of two tracks -> shortfall', german, ['ger', undefined], ['eng'], ['de']],
+		['regional tag -> shortfall', german, ['de-AT'], ['eng', 'fre'], ['de']],
+		['satisfied -> satisfied', german, ['ger'], ['ger', 'eng'], null],
+		['satisfied -> untagged', german, ['ger'], [undefined], null],
+		['satisfied -> one track untagged', german, ['ger'], ['eng', undefined], null],
+		['satisfied -> special code', german, ['ger'], ['eng', 'mis'], null],
+		['satisfied -> code the table lacks', german, ['ger'], ['qaa'], null],
+		['satisfied -> no audio track', german, ['ger'], [], null],
+		['shortfall -> shortfall', german, ['eng'], ['fre'], null],
+		['unknown -> shortfall', german, ['eng', undefined], ['eng'], null],
+		['nothing probed -> shortfall', german, [], ['eng'], null],
+		['two listed: first -> second', ordered, ['ger'], ['eng'], ['de']],
+		['two listed: second -> first', ordered, ['eng'], ['ger'], null],
+		['two listed: both -> second', ordered, ['ger', 'eng'], ['eng'], ['de']],
+		['two listed: both -> first', ordered, ['ger', 'eng'], ['ger'], null],
+		['two listed: first and untagged -> second', ordered, ['ger', undefined], ['eng'], ['de']],
+		['two listed: first -> second and untagged', ordered, ['ger'], ['eng', undefined], null],
+		['original listed second: it ranks first', originalListed, ['ger'], ['eng'], null],
+		['original listed second: it is what is lost', originalListed, ['eng'], ['ger'], ['en']],
+		['original not listed: does not count, first -> second', foreign, ['ger'], ['eng'], ['de']],
+		['original not listed: does not count, second -> first', foreign, ['eng'], ['ger'], null],
+		['original not listed: listed -> original', foreign, ['eng'], ['jpn'], ['en']],
+		['original not listed: original -> listed', foreign, ['jpn'], ['eng'], null],
+		['original among the listed: none left', originalListed, ['ger', 'eng'], ['fre'], ['de', 'en']],
+		['all required: one of two lost', all, ['ger', 'eng'], ['eng'], ['de']],
+		['all required: traded for the other', all, ['ger'], ['eng'], ['de']],
+		['all required: neither before nor after', all, ['fre'], ['eng'], null],
+		['all required: extra untagged track', all, ['ger', undefined], ['eng'], ['de']],
+		['all required: all there', all, ['ger'], ['ger', 'eng'], null]
+	])('%s', (_label, wanted, existing, incoming, lost) => {
+		expect(findAudioLoss(wanted, file(...existing), file(...incoming))?.lost ?? null).toEqual(lost);
+	});
+
+	it('names what the new file has instead, once per language', () => {
+		expect(findAudioLoss(german, file('ger'), file('eng', 'eng', 'fre'))).toEqual({
+			lost: ['de'],
+			incoming: ['eng', 'fre']
+		});
+	});
+
+	it('needs the inventory of the new file, not of the existing one', () => {
+		expect(findAudioLoss(german, { audioLanguages: ['de'] }, file('eng'))).not.toBeNull();
+		expect(findAudioLoss(german, file('ger'), { audioLanguages: ['en'] })).toBeNull();
+		expect(findAudioLoss(german, null, file('eng'))).toBeNull();
+		expect(findAudioLoss(german, file('ger'), null)).toBeNull();
+	});
+
+	it('ignores a preference without a list, which is also the default without a profile', () => {
+		const original = preference({ preferOriginal: true, originalLanguage: 'de' });
+		expect(evaluateShortfall(original, ['eng'])).toBe('shortfall');
+		expect(findAudioLoss(original, file('ger'), file('eng'))).toBeNull();
 	});
 });

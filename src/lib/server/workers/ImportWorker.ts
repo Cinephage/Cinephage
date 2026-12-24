@@ -131,11 +131,18 @@ export class ImportWorker extends TaskWorker<ImportWorkerMetadata> {
 
 	/**
 	 * Mark the import as failed.
+	 *
+	 * @param options.expected - the import was refused on purpose, which is a
+	 *   routine outcome and not logged as an error
 	 */
-	fail(error: string): void {
+	fail(error: string, options: { expected?: boolean } = {}): void {
 		if (!this.isActive) return;
 
-		this.log('error', `Import failed: ${error}`);
+		if (options.expected) this.failureLevel = 'info';
+		this.log(
+			this.failureLevel,
+			options.expected ? `Import refused: ${error}` : `Import failed: ${error}`
+		);
 		this.resolveReject?.(new Error(error));
 	}
 
