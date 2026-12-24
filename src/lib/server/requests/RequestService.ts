@@ -38,6 +38,7 @@ import {
 	removeMoviePlaceholders
 } from '#lib/server/streaming/stream-placeholders.js';
 import { requestStreamEvents } from './RequestStreamEvents.js';
+import { getSeriesLibraryState } from './requestable.js';
 import {
 	episodesInScope,
 	findLibrarySeries,
@@ -357,7 +358,12 @@ export class RequestService {
 		}
 
 		// --- In-library rules + duplicate scope ---
-		const effectiveScope = await this.computeEffectiveScope(input.mediaType, input.tmdbId, scope);
+		const effectiveScope = await this.computeEffectiveScope(
+			requester.role,
+			input.mediaType,
+			input.tmdbId,
+			scope
+		);
 
 		const activeRequests = await db
 			.select({ seasons: requests.seasons, episodes: requests.episodes })
@@ -781,9 +787,11 @@ export class RequestService {
 	/**
 	 * Applies the in-library rules (spec §11): movie available -> hard error;
 	 * movie wanted-already -> hard error unless unmonitored; series scope is
-	 * filtered down to episodes that do not yet have files.
+	 * filtered down to what has no files yet and, for viewers, is not already
+	 * monitored (see requestable.ts).
 	 */
 	private async computeEffectiveScope(
+		role: RequesterContext['role'],
 		mediaType: 'movie' | 'series',
 		tmdbId: number,
 		scope: { seasons: number[]; episodes: RequestEpisodeEntry[] }
@@ -809,27 +817,37 @@ export class RequestService {
 			return scope;
 		}
 
-		const show = await findLibrarySeries({ tmdbId });
-		if (!show) return scope;
+		const state = await getSeriesLibraryState(tmdbId, scopeSeasonNumbers(scope));
+		if (!state.inLibrary) return scope;
 
-		const episodeRows = await loadLibraryEpisodes(show, scopeSeasonNumbers(scope));
-		const availableEpisodes = new Set(
-			episodeRows.filter((e) => e.hasFile).map((e) => `${e.seasonNumber}x${e.episodeNumber}`)
+		// Admins may re-request what monitoring already covers, to have it
+		// searched again; the request action is not offered to them.
+		const viewer = role !== 'admin';
+		const seasonWanted = (s: number) => viewer && state.monitoredSeasons.has(s);
+		const episodeWanted = (key: string) => viewer && state.monitoredEpisodes.has(key);
+		const keyOf = (e: RequestEpisodeEntry) => `${e.seasonNumber}x${e.episodeNumber}`;
+
+		const keptSeasons = scope.seasons.filter(
+			(s) => !(viewer && state.completeSeasons.has(s)) && !seasonWanted(s)
 		);
-
-		// Whole-season entries stay (their unaired/missing episodes still
-		// matter); episode entries that already have files are dropped.
 		const keptEpisodes = scope.episodes.filter(
-			(ep) => !availableEpisodes.has(`${ep.seasonNumber}x${ep.episodeNumber}`)
+			(e) => !state.availableEpisodes.has(keyOf(e)) && !episodeWanted(keyOf(e))
 		);
-		if (scope.seasons.length === 0 && keptEpisodes.length === 0) {
+		if (keptSeasons.length === 0 && keptEpisodes.length === 0) {
+			if (scope.seasons.some(seasonWanted) || scope.episodes.some((e) => episodeWanted(keyOf(e)))) {
+				throw new RequestError(
+					'already_in_library',
+					'The selection is already in the library and monitored',
+					409
+				);
+			}
 			throw new RequestError(
 				'already_available',
 				'All selected episodes are already in the library',
 				409
 			);
 		}
-		return { seasons: scope.seasons, episodes: keptEpisodes };
+		return { seasons: keptSeasons, episodes: keptEpisodes };
 	}
 
 	/**

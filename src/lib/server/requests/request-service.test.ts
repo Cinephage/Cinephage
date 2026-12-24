@@ -381,7 +381,7 @@ describe('create validation order', () => {
 		const svc = getRequestService();
 		insertSeriesWithEpisodes('s-1', 77, [
 			{ season: 1, episode: 1, hasFile: true },
-			{ season: 1, episode: 2, hasFile: false }
+			{ season: 1, episode: 2, hasFile: false, monitored: false }
 		]);
 
 		const created = await svc.create(viewer(), {
@@ -1273,7 +1273,7 @@ function insertMovieFile(id: string, movieId: string, resolution: string) {
 function insertSeriesWithEpisodes(
 	seriesId: string,
 	tmdbId: number,
-	eps: Array<{ season: number; episode: number; hasFile: boolean }>
+	eps: Array<{ season: number; episode: number; hasFile: boolean; monitored?: boolean }>
 ) {
 	testDb.db
 		.insert(series)
@@ -1308,7 +1308,7 @@ function insertSeriesWithEpisodes(
 				seasonNumber: ep.season,
 				episodeNumber: ep.episode,
 				title: `Episode ${ep.episode}`,
-				monitored: true,
+				monitored: ep.monitored ?? true,
 				hasFile: ep.hasFile
 			})
 			.run();

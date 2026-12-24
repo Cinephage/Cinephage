@@ -21,6 +21,7 @@ import {
 	libraries,
 	movies,
 	series,
+	seasons,
 	episodes
 } from '#lib/server/db/schema.js';
 import { createTestUser } from '../../../test/fixtures/auth.js';
@@ -84,6 +85,7 @@ vi.mock('#lib/server/blocked-media/service.js', () => ({
 	blockedMediaService: { isBlocked: vi.fn(async () => false) }
 }));
 
+const { fetchSeriesDetails } = await import('#lib/server/library/LibraryAddService.js');
 const { GET, POST } = await import('./+server.js');
 const { GET: GET_COUNT } = await import('./count/+server.js');
 const { GET: GET_MEDIA_STATUS } = await import('./media-status/+server.js');
@@ -569,5 +571,103 @@ describe('GET /api/requests/media-status', () => {
 			url: 'http://localhost/api/requests/media-status?mediaType=series&tmdbId=77'
 		});
 		expect(onDisk.data.availableEpisodes).toEqual(['1x1']);
+	});
+});
+
+describe('requests for a series that is in the library', () => {
+	/**
+	 * Season 1 is complete, season 2 is monitored and wanted, season 3 is
+	 * not monitored.
+	 */
+	beforeEach(() => {
+		testDb.db
+			.insert(series)
+			.values({
+				id: 's-77',
+				tmdbId: 77,
+				title: 'Show',
+				path: 'Show',
+				libraryId: 'lib',
+				rootFolderId: 'rf',
+				monitored: true
+			})
+			.run();
+		for (const season of [1, 2, 3]) {
+			testDb.db
+				.insert(seasons)
+				.values({
+					id: `season-${season}`,
+					seriesId: 's-77',
+					seasonNumber: season,
+					monitored: season < 3
+				})
+				.run();
+			testDb.db
+				.insert(episodes)
+				.values({
+					seriesId: 's-77',
+					seasonId: `season-${season}`,
+					tmdbId: season,
+					seasonNumber: season,
+					episodeNumber: 1,
+					title: 'Episode',
+					monitored: season < 3,
+					hasFile: season === 1
+				})
+				.run();
+		}
+	});
+
+	function requestSeries(scope: object, auth: 'user' | 'admin' = 'user') {
+		vi.mocked(fetchSeriesDetails).mockResolvedValueOnce({
+			name: 'Endpoint Show',
+			seasons: [1, 2, 3].map((season_number) => ({ season_number, episode_count: 1 }))
+		} as never);
+		return callJson(POST, 'POST', { mediaType: 'series', tmdbId: 77, ...scope }, { auth });
+	}
+
+	it('refuses a complete season and a monitored season', async () => {
+		const complete = await requestSeries({ seasons: [1] });
+		expect(complete.status).toBe(409);
+		expect(complete.data.code).toBe('already_available');
+
+		const monitored = await requestSeries({ seasons: [2] });
+		expect(monitored.status).toBe(409);
+		expect(monitored.data.code).toBe('already_in_library');
+
+		const episode = await requestSeries({ episodes: [{ seasonNumber: 2, episodeNumber: 1 }] });
+		expect(episode.status).toBe(409);
+		expect(episode.data.code).toBe('already_in_library');
+
+		expect(testDb.db.select().from(requests).all()).toEqual([]);
+	});
+
+	it('takes only what is requestable out of a wider selection, and only once', async () => {
+		const first = await requestSeries({ seasons: [1, 2, 3] });
+		expect(first.status).toBe(201);
+		expect(testDb.db.select().from(requests).all()).toMatchObject([{ seasons: [3] }]);
+
+		const again = await requestSeries({ seasons: [3] });
+		expect(again.status).toBe(409);
+		expect(again.data.code).toBe('duplicate_request');
+	});
+
+	it('still lets an admin request a monitored season', async () => {
+		const result = await requestSeries({ seasons: [2] }, 'admin');
+		expect(result.status).toBe(201);
+	});
+
+	it('reports complete and monitored seasons in the media status', async () => {
+		const status = await callJson(GET_MEDIA_STATUS, 'GET', undefined, {
+			auth: 'user',
+			url: 'http://localhost/api/requests/media-status?mediaType=series&tmdbId=77'
+		});
+		expect(status.data).toMatchObject({
+			inLibrary: true,
+			availableEpisodes: ['1x1'],
+			monitoredEpisodes: ['2x1'],
+			completeSeasons: [1],
+			monitoredSeasons: [2]
+		});
 	});
 });
