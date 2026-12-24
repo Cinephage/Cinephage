@@ -30,6 +30,7 @@
 
 {#if actions.length > 0 || menu.length > 0}
 	<div
+		data-bottom-bar
 		class="fixed right-0 bottom-0 left-0 z-40 border-t border-base-content/6 bg-base-100/75 backdrop-blur-xl sm:hidden"
 		style="padding-bottom: env(safe-area-inset-bottom)"
 	>

@@ -6,6 +6,7 @@
 	import type { ReadonlyURL } from '$app/state';
 	import { ThemeSelector, LanguageSelector, UserAvatar } from '#lib/components/ui/index.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
+	import ScrollToTopButton from '#lib/components/ui/ScrollToTopButton.svelte';
 	import Toasts from '#lib/components/ui/Toasts.svelte';
 	import { layoutState, type ScanProgressPayload } from '#lib/layout.svelte.js';
 	import { notifications } from '#lib/stores/notifications.svelte.js';
@@ -767,6 +768,7 @@
 			<!-- Page Content -->
 			<main class="w-full grow p-4">
 				{@render children()}
+				<ScrollToTopButton />
 			</main>
 		</div>
 

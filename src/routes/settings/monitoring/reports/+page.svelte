@@ -28,7 +28,6 @@
 	import MatchMusicModal from '#lib/components/library/MatchMusicModal.svelte';
 	import type { UnmatchedFile } from '#lib/types/unmatched.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
-	import ScrollToTopButton from '#lib/components/ui/ScrollToTopButton.svelte';
 	import { copyToClipboard } from '#lib/utils/clipboard.js';
 
 	let { data } = $props();
@@ -969,8 +968,6 @@
 		if (showExportMenu) showExportMenu = false;
 	}}
 />
-
-<ScrollToTopButton />
 
 <!-- pb-14 lets the last row scroll clear of the floating scroll-to-top button -->
 <div class="space-y-5 pb-14">
