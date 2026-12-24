@@ -4,6 +4,9 @@
  * (FailureCapSpecification) for whichever movie/episode(s) the failed queue
  * item was for, including the season-pack case where one failed queue item
  * covers several episodes.
+ *
+ * A download is counted once: the counter does not move when a row that is
+ * already failed is marked again.
  */
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
@@ -111,6 +114,42 @@ describe('DownloadMonitorService.markFailed - consecutive failure count', () => 
 
 		const monitor = getDownloadMonitor();
 		await monitor.markFailed(queueId, 'Download stalled - no seeds or peers available');
+
+		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
+		expect(movie.consecutiveFailureCount).toBe(1);
+	});
+
+	it('does not count a download again when it is re-marked while already failed', async () => {
+		const movieId = randomUUID();
+		await testDb.db
+			.insert(movies)
+			.values({ id: movieId, tmdbId: 4, title: 'Test Movie 4', path: '/movies/test4' });
+
+		const queueId = await insertTorrentRow({ movieId });
+
+		const monitor = getDownloadMonitor();
+		await monitor.markFailed(queueId, 'Test failure');
+		await monitor.markFailed(queueId, 'Test failure');
+
+		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
+		expect(movie.consecutiveFailureCount).toBe(1);
+	});
+
+	it('does not count a failed debrid download again each time the poller starts', async () => {
+		const movieId = randomUUID();
+		await testDb.db
+			.insert(movies)
+			.values({ id: movieId, tmdbId: 5, title: 'Test Movie 5', path: '/movies/test5' });
+
+		const queueId = await insertTorrentRow({ movieId, protocol: 'debrid' });
+		await getDownloadMonitor().markFailed(queueId, 'Debrid download failed');
+
+		// The poller re-marks every failed debrid row on its first tick to
+		// restore a missing history record. Three starts are three restarts.
+		const { DebridPollService } = await import('../debrid/DebridPollService');
+		for (let start = 0; start < 3; start++) {
+			await new DebridPollService().tickOnce();
+		}
 
 		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
 		expect(movie.consecutiveFailureCount).toBe(1);

@@ -4238,7 +4238,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		acquisitionService.failByQueueId(id, errorMessage);
 
 		// Some paths re-mark an item that is already failed (e.g. debrid history
-		// reconciliation); only the transition into failed notifies.
+		// reconciliation, which runs on every start); only the transition into
+		// failed counts and notifies.
 		const [prior] = await db
 			.select({ status: downloadQueue.status, importAttempts: downloadQueue.importAttempts })
 			.from(downloadQueue)
@@ -4268,7 +4269,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 		const updatedItem = await this.getQueueItem(id);
 		if (updatedItem) {
-			if (!isImportRetry) {
+			if (prior?.status !== 'failed' && !isImportRetry) {
 				await this.incrementConsecutiveFailureCount(updatedItem);
 			}
 			await this.createFailedHistoryRecord(updatedItem, errorMessage);
