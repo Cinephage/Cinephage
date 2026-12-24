@@ -20,7 +20,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
 import { episodes } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
-import type { SearchCriteria } from '#lib/server/indexers/types/index.js';
+import type { EnhancedReleaseResult, SearchCriteria } from '#lib/server/indexers/types/index.js';
 
 const logger = createChildLogger({ module: 'MultiSeasonSearchStrategy', logDomain: 'downloads' });
 import { isSeasonPack } from '#lib/server/indexers/types/release.js';
@@ -116,6 +116,11 @@ export interface MultiSeasonSearchOptions {
 	multiSeasonThreshold?: number;
 	/** Threshold for single season packs (default: 50%) */
 	singleSeasonThreshold?: number;
+	/**
+	 * Seasons the caller wants no episode of. A complete-series or
+	 * multi-season pack that holds one of them is not grabbed.
+	 */
+	unwantedSeasons?: number[];
 }
 
 export interface MultiSeasonSearchResult {
@@ -158,7 +163,8 @@ export class MultiSeasonSearchStrategy {
 			onProgress,
 			completeSeriesThreshold = this.DEFAULT_COMPLETE_SERIES_THRESHOLD,
 			multiSeasonThreshold = this.DEFAULT_MULTI_SEASON_THRESHOLD,
-			singleSeasonThreshold = this.DEFAULT_SINGLE_SEASON_THRESHOLD
+			singleSeasonThreshold = this.DEFAULT_SINGLE_SEASON_THRESHOLD,
+			unwantedSeasons = []
 		} = options;
 
 		logger.info(
@@ -217,6 +223,7 @@ export class MultiSeasonSearchStrategy {
 				allEpisodes: episodesToSearch,
 				totalEpisodesInSeries,
 				seasonNumbers,
+				unwantedSeasons,
 				scoringProfileId,
 				searchSource,
 				minScore,
@@ -317,6 +324,7 @@ export class MultiSeasonSearchStrategy {
 				startSeason: range.startSeason,
 				endSeason: range.endSeason,
 				episodes: rangeEpisodes,
+				unwantedSeasons,
 				scoringProfileId,
 				searchSource,
 				minScore,
@@ -580,6 +588,7 @@ export class MultiSeasonSearchStrategy {
 		allEpisodes: EpisodeToSearch[];
 		totalEpisodesInSeries: number;
 		seasonNumbers: number[];
+		unwantedSeasons: number[];
 		scoringProfileId?: string;
 		searchSource: 'interactive' | 'automatic';
 		minScore: number;
@@ -643,6 +652,7 @@ export class MultiSeasonSearchStrategy {
 			// Use || (not ??) because isCompleteSeries is always a boolean (never undefined),
 			// so ?? would never fall through to the seasons-length fallback.
 			const completeSeriesPacks = searchResult.releases.filter((release) => {
+				if (this.holdsUnwantedSeason(release, options.unwantedSeasons)) return false;
 				return (
 					release.parsed.episode?.isCompleteSeries ||
 					(release.parsed.episode?.isSeasonPack &&
@@ -742,6 +752,7 @@ export class MultiSeasonSearchStrategy {
 		startSeason: number;
 		endSeason: number;
 		episodes: EpisodeToSearch[];
+		unwantedSeasons: number[];
 		scoringProfileId?: string;
 		searchSource: 'interactive' | 'automatic';
 		minScore: number;
@@ -795,6 +806,7 @@ export class MultiSeasonSearchStrategy {
 			const multiSeasonPacks = searchResult.releases.filter((release) => {
 				const seasons = release.parsed.episode?.seasons;
 				if (!seasons || seasons.length < 2) return false;
+				if (this.holdsUnwantedSeason(release, options.unwantedSeasons)) return false;
 
 				// Check if pack covers our target range
 				const packStart = Math.min(...seasons);
@@ -983,6 +995,24 @@ export class MultiSeasonSearchStrategy {
 	// ============================================================================
 	// Helper Methods
 	// ============================================================================
+
+	/**
+	 * Whether a pack would bring along a season the caller wants nothing of.
+	 * A pack that does not name its seasons ("Complete Series") is taken to
+	 * hold every season. So is a complete-series pack that carries a single
+	 * season number ("S01E01-E171 of 171"): only a season list says what is
+	 * inside.
+	 */
+	private holdsUnwantedSeason(release: EnhancedReleaseResult, unwantedSeasons: number[]): boolean {
+		if (unwantedSeasons.length === 0) return false;
+		const episode = release.parsed.episode;
+		const packSeasons =
+			episode?.seasons ??
+			(episode?.season != null && !episode.isCompleteSeries ? [episode.season] : []);
+		return (
+			packSeasons.length === 0 || packSeasons.some((season) => unwantedSeasons.includes(season))
+		);
+	}
 
 	/**
 	 * Group episodes by season number

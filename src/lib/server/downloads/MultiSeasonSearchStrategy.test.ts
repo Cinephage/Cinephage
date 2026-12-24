@@ -72,6 +72,14 @@ const EPISODES_PER_SEASON = 4;
 const COMPLETE_PACK = 'Test.Show.S01-S03.1080p.WEB-DL.H264-GROUP';
 const SEASON_1_PACK = 'Test.Show.S01.1080p.WEB-DL.H264-GROUP';
 const SEASON_2_PACK = 'Test.Show.S02.1080p.WEB-DL.H264-GROUP';
+const SEASONS_1_2_PACK = 'Test.Show.S01-S02.1080p.WEB-DL.H264-GROUP';
+const SEASONS_2_3_PACK = 'Test.Show.S02-S03.1080p.WEB-DL.H264-GROUP';
+const UNNAMED_COMPLETE_PACK = 'Test.Show.Complete.Series.1080p.WEB-DL.H264-GROUP';
+/** Parsed as a complete series that carries season 1 only: the whole series in absolute numbering. */
+const ABSOLUTE_COMPLETE_PACK = 'Test.Show.S01E01-E171.of.171.1080p.WEB-DL.H264-GROUP';
+
+/** What the indexer has to offer; a test can replace it. */
+let catalogue: string[] = [];
 
 /** A search result as the enrichment hands it over: parsed, with the episode match derived from it. */
 function release(title: string) {
@@ -177,7 +185,10 @@ function episodeCountOfCompleteSeriesQuery(): number | undefined {
 	return call?.[1].enrichment.seriesEpisodeCount;
 }
 
-async function search(seasonNumbers: number[], thresholds: Partial<typeof ALL_MISSING_ONLY> = {}) {
+async function search(
+	seasonNumbers: number[],
+	extra: Partial<typeof ALL_MISSING_ONLY> & { unwantedSeasons?: number[] } = {}
+) {
 	const strategy = new MultiSeasonSearchStrategy();
 	// The pauses between indexer queries are irrelevant here.
 	vi.spyOn(
@@ -188,7 +199,7 @@ async function search(seasonNumbers: number[], thresholds: Partial<typeof ALL_MI
 		seriesData: SERIES_DATA,
 		episodes: wantedEpisodes(seasonNumbers),
 		searchSource: 'automatic',
-		...thresholds
+		...extra
 	});
 }
 
@@ -200,15 +211,23 @@ beforeEach(() => {
 	testDb.db.delete(seasons).run();
 	testDb.db.delete(series).run();
 
+	catalogue = [COMPLETE_PACK, SEASON_1_PACK, SEASON_2_PACK];
 	mocks.grab.mockReset().mockResolvedValue({ success: true, download: { queueId: 'queue-1' } });
-	// A query for one season is answered with that season's packs only, a
-	// query without a season with everything the indexer has.
+	// A query for one season is answered with that season's packs only, as
+	// the orchestrator's season filter does: no complete-series and no
+	// multi-season packs. A query without a season is answered with
+	// everything the indexer has.
 	mocks.searchEnhanced.mockReset().mockImplementation(async (criteria: { season?: number }) => {
-		const all = [release(COMPLETE_PACK), release(SEASON_1_PACK), release(SEASON_2_PACK)];
+		const all = catalogue.map(release);
 		const releases =
 			criteria.season === undefined
 				? all
-				: all.filter((item) => item.parsed.episode?.season === criteria.season);
+				: all.filter(({ parsed }) => {
+						const episode = parsed.episode;
+						if (!episode || episode.isCompleteSeries) return false;
+						if (episode.seasons && episode.seasons.length > 1) return false;
+						return episode.season === criteria.season;
+					});
 		return { releases, rejectedCount: 0 };
 	});
 });
@@ -317,6 +336,76 @@ describe('MultiSeasonSearchStrategy pack selection', () => {
 
 			expect(grabbedTitles()).toEqual([COMPLETE_PACK]);
 			expect(result.summary.completeSeriesPacksGrabbed).toBe(1);
+		});
+	});
+	// The monitored-only search names the regular seasons without a single
+	// monitored episode. Seasons 1 and 2 of three are 67% of the series, so
+	// without that a complete-series pack is the first choice.
+	describe('with seasons the caller wants nothing of', () => {
+		it('does not take a pack that holds one of them', async () => {
+			seedSeries();
+
+			const result = await search([1, 2], { unwantedSeasons: [3] });
+
+			expect(grabbedTitles()).toEqual([SEASON_1_PACK, SEASON_2_PACK]);
+			expect(result.summary.completeSeriesPacksGrabbed).toBe(0);
+			expect(result.summary.multiSeasonPacksGrabbed).toBe(0);
+		});
+
+		it('does not go by the single season number a complete-series pack carries', async () => {
+			seedSeries();
+			catalogue = [ABSOLUTE_COMPLETE_PACK, SEASON_1_PACK, SEASON_2_PACK];
+
+			const result = await search([1, 2], { unwantedSeasons: [3] });
+
+			expect(grabbedTitles()).toEqual([SEASON_1_PACK, SEASON_2_PACK]);
+			expect(result.summary.completeSeriesPacksGrabbed).toBe(0);
+		});
+
+		it('takes a pack that holds wanted seasons only', async () => {
+			seedSeries();
+			catalogue = [COMPLETE_PACK, SEASONS_1_2_PACK, SEASON_1_PACK, SEASON_2_PACK];
+
+			await search([1, 2], { unwantedSeasons: [3] });
+
+			expect(grabbedTitles()).toEqual([SEASONS_1_2_PACK]);
+		});
+
+		it('takes a pack of wanted seasons that starts after an unwanted one', async () => {
+			seedSeries();
+			catalogue = [COMPLETE_PACK, SEASONS_2_3_PACK, SEASON_2_PACK];
+
+			await search([2, 3], { unwantedSeasons: [1] });
+
+			expect(grabbedTitles()).toEqual([SEASONS_2_3_PACK]);
+		});
+
+		it('does not take a pack that does not name its seasons', async () => {
+			seedSeries();
+			catalogue = [UNNAMED_COMPLETE_PACK, SEASON_1_PACK, SEASON_2_PACK];
+
+			await search([1, 2], { unwantedSeasons: [3] });
+
+			expect(grabbedTitles()).toEqual([SEASON_1_PACK, SEASON_2_PACK]);
+		});
+
+		it('takes that pack when every season is wanted', async () => {
+			seedSeries();
+			catalogue = [UNNAMED_COMPLETE_PACK, SEASON_1_PACK, SEASON_2_PACK];
+
+			await search([1, 2, 3]);
+
+			expect(grabbedTitles()).toEqual([UNNAMED_COMPLETE_PACK]);
+		});
+
+		it('keeps a wider multi-season pack out of the multi-season phase as well', async () => {
+			seedSeries();
+
+			// A threshold of 100 skips the complete-series phase for 67%.
+			const result = await search([1, 2], { completeSeriesThreshold: 100, unwantedSeasons: [3] });
+
+			expect(grabbedTitles()).toEqual([SEASON_1_PACK, SEASON_2_PACK]);
+			expect(result.summary.multiSeasonPacksGrabbed).toBe(0);
 		});
 	});
 });
