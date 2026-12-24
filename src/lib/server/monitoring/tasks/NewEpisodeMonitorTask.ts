@@ -12,6 +12,7 @@ import { monitoringSearchService } from '../search/MonitoringSearchService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
+import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 
 const logger = createChildLogger({ module: 'NewEpisodeMonitorTask', logDomain: 'monitoring' });
 
@@ -146,7 +147,9 @@ export async function executeNewEpisodeMonitorTask(
 			executedAt
 		};
 	} catch (error) {
-		logger.error({ err: error }, '[NewEpisodeMonitorTask] Task failed');
+		if (!TaskCancelledException.isTaskCancelled(error)) {
+			logger.error({ err: error }, '[NewEpisodeMonitorTask] Task failed');
+		}
 		throw error;
 	}
 }

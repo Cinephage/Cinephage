@@ -15,6 +15,7 @@ import { monitoringSearchService } from '../search/MonitoringSearchService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
+import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 
 const logger = createChildLogger({ module: 'CutoffUnmetTask', logDomain: 'monitoring' });
 
@@ -152,7 +153,9 @@ export async function executeCutoffUnmetTask(
 			executedAt
 		};
 	} catch (error) {
-		logger.error({ err: error }, '[CutoffUnmetTask] Task failed');
+		if (!TaskCancelledException.isTaskCancelled(error)) {
+			logger.error({ err: error }, '[CutoffUnmetTask] Task failed');
+		}
 		throw error;
 	}
 }

@@ -9,6 +9,7 @@ import {
 	series
 } from '#lib/server/db/schema.js';
 import type { GrabRequest } from '#lib/server/downloads/grab-types.js';
+import { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -126,6 +127,23 @@ describe('PendingReleaseTask', () => {
 		});
 		expect(blocked()).toEqual([]);
 		expect(result.itemsGrabbed).toBe(2);
+	});
+
+	it('stops when it is cancelled, and is not reported as done', async () => {
+		hold('one', 20, { movieId: 'film' });
+		hold('two', 10, { movieId: 'other' });
+		const cancel = new AbortController();
+		grab.mockImplementationOnce(async () => {
+			cancel.abort();
+			return accepted;
+		});
+
+		const run = executePendingReleaseTask(
+			new TaskExecutionContext('pendingRelease', 'history-1', cancel.signal)
+		);
+
+		await expect(run).rejects.toMatchObject({ name: 'TaskCancelledException' });
+		expect(grab).toHaveBeenCalledTimes(1);
 	});
 
 	it('takes a better one that came during the wait, not the first that was due', async () => {
