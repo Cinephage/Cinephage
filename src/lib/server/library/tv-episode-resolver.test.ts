@@ -148,6 +148,24 @@ describe('tv-episode-resolver', () => {
 		]);
 	});
 
+	it('reads every file of a pack named SxxxNNN (ENNN)', () => {
+		const resolved = Array.from({ length: 100 }, (_, i) => {
+			const episode = String(i + 1).padStart(3, '0');
+			return resolveTvEpisodeIdentifiers({
+				filePath: `/downloads/Dragon.Quest.La.Quete.de.Dai.S01.MULTI.VFF.1080p.Webrip.x265.AC3-Seiyarmaster/Dragon Quest - Dai no Daibouken (2020) - S01x${episode} (E${episode}) - WEBrip 1080p - X265_AC3 - MULTI.mkv`,
+				seriesType: 'anime'
+			})[0];
+		});
+
+		expect(resolved).toEqual(
+			Array.from({ length: 100 }, (_, i) => ({
+				numbering: 'standard',
+				seasonNumber: 1,
+				episodeNumbers: [i + 1]
+			}))
+		);
+	});
+
 	it('matches split-course and continuous-season libraries from the same file', () => {
 		const identifiers = resolveTvEpisodeIdentifiers({
 			filePath:

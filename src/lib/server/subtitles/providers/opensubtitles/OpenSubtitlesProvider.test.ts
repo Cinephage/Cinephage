@@ -254,4 +254,58 @@ describe('OpenSubtitlesProvider - authentication (Bug #180)', () => {
 		// Login should only be called once - token is cached for 23h
 		expect(loginCount).toBe(1);
 	});
+
+	describe('a session that ended early', () => {
+		/** Every token up to `revoked` is refused; each sign-in hands out the next one. */
+		function sessions(provider: OpenSubtitlesProvider, revoked: number) {
+			const calls = { login: 0, search: 0 };
+			vi.spyOn(provider, 'fetchWithTimeout').mockImplementation(
+				async (url: string, options: RequestInit & { timeout?: number } = {}) => {
+					if (url.includes('/login')) {
+						calls.login++;
+						return {
+							ok: true,
+							json: async () => ({
+								token: `token-${calls.login}`,
+								base_url: 'api.opensubtitles.com',
+								user: { allowed_downloads: 20, vip: false }
+							})
+						} as Response;
+					}
+					calls.search++;
+					const { Authorization } = options.headers as Record<string, string>;
+					if (Number(Authorization.split('-')[1]) <= revoked) {
+						return {
+							ok: false,
+							status: 401,
+							text: async () => '{"error_code":"invalid_token"}'
+						} as Response;
+					}
+					return { ok: true, json: async () => SEARCH_RESPONSE } as Response;
+				}
+			);
+			return calls;
+		}
+		const search = { title: 'Inception', year: 2010, languages: ['en'] };
+
+		it('signs in again and makes the request once more', async () => {
+			const provider = new OpenSubtitlesProvider(
+				makeConfig({ username: 'user', password: 'pass' })
+			);
+			const calls = sessions(provider, 1);
+
+			await expect(provider.search(search)).resolves.toHaveLength(1);
+			expect(calls).toEqual({ login: 2, search: 2 });
+		});
+
+		it('fails when the new token is refused as well', async () => {
+			const provider = new OpenSubtitlesProvider(
+				makeConfig({ username: 'user', password: 'pass' })
+			);
+			const calls = sessions(provider, 99);
+
+			await expect(provider.search(search)).rejects.toThrow('invalid_token');
+			expect(calls).toEqual({ login: 2, search: 2 });
+		});
+	});
 });

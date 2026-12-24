@@ -205,6 +205,8 @@
 					release.publishDate instanceof Date
 						? release.publishDate.toISOString()
 						: release.publishDate,
+				minimumRatio: release.torrent?.minimumRatio,
+				minimumSeedTime: release.torrent?.minimumSeedTime,
 				...(movieId
 					? { movieId, mediaType: 'movie' as const }
 					: (() => {

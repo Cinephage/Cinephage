@@ -54,55 +54,38 @@ export interface GestdownSubtitle {
 	discovered?: string;
 }
 
-/** Gestdown language mapping - ISO 639-1 to Gestdown language path names */
-export const GESTDOWN_LANGUAGES: Record<string, string> = {
-	en: 'english',
-	es: 'spanish',
-	fr: 'french',
-	de: 'german',
-	it: 'italian',
-	pt: 'portuguese',
-	'pt-br': 'portuguese-br',
-	nl: 'dutch',
-	pl: 'polish',
-	ru: 'russian',
-	ar: 'arabic',
-	he: 'hebrew',
-	tr: 'turkish',
-	el: 'greek',
-	hu: 'hungarian',
-	ro: 'romanian',
-	cs: 'czech',
-	sv: 'swedish',
-	da: 'danish',
-	fi: 'finnish',
-	no: 'norwegian',
-	ja: 'japanese',
-	ko: 'korean',
-	zh: 'chinese',
-	vi: 'vietnamese',
-	th: 'thai',
-	id: 'indonesian',
-	fa: 'farsi',
-	hi: 'hindi',
-	uk: 'ukrainian',
-	bg: 'bulgarian',
-	hr: 'croatian',
-	sr: 'serbian',
-	sk: 'slovak',
-	sl: 'slovenian',
-	et: 'estonian',
-	lv: 'latvian',
-	lt: 'lithuanian'
+/**
+ * The languages of Gestdown (those of Addic7ed), each with the tags that the site
+ * keeps its subtitles under. The first tag that has some answers for the language:
+ * Spanish, for one, is mostly there as such, at times only as that of Spain.
+ */
+export const GESTDOWN_LANGUAGES: Record<string, readonly string[]> = {
+	...Object.fromEntries(
+		(
+			'en de it nl pl ru ar he tr el hu ro cs sv da fi no ja ko vi th id fa hi uk bg hr sk sl et ' +
+			'lv lt az bn bs ca cy eu gl hy is kn mk ml mr ms si sq ta te'
+		)
+			.split(' ')
+			.map((tag) => [tag, [tag]])
+	),
+	es: ['es', 'es-ES', 'es-419'],
+	'es-419': ['es-419', 'es-AR'],
+	fr: ['fr', 'fr-CA'],
+	'fr-CA': ['fr-CA'],
+	pt: ['pt', 'pt-BR'],
+	'pt-BR': ['pt-BR'],
+	sr: ['sr', 'sr-Latn', 'sr-Cyrl'],
+	tl: ['fil'],
+	zh: ['zh-Hans', 'zh-Hant'],
+	'zh-Hans': ['zh-Hans'],
+	'zh-Hant': ['zh-Hant']
 };
 
-/** Reverse mapping for parsing API responses */
-export const GESTDOWN_LANGUAGE_REVERSE: Record<string, string> = Object.entries(
-	GESTDOWN_LANGUAGES
-).reduce(
-	(acc, [iso, name]) => {
-		acc[name.toLowerCase()] = iso;
-		return acc;
-	},
-	{} as Record<string, string>
-);
+/** What the variants that Cinephage does not tell apart are called in it. */
+export const GESTDOWN_VARIANTS: Record<string, string> = {
+	'es-ES': 'es',
+	'es-AR': 'es-419',
+	'sr-Latn': 'sr',
+	'sr-Cyrl': 'sr',
+	fil: 'tl'
+};

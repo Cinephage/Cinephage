@@ -48,12 +48,12 @@
  */
 
 import { createChildLogger } from '#lib/logging/index.js';
-import { getStreamUrlCache } from './StreamUrlCache.js';
-import { getLiveTvStreamService } from './LiveTvStreamService.js';
+import { openLiveStream, portalRefusesHls } from './open-live-stream.js';
 import { unwrapCamoSegment, CamoUnwrapError } from './camo-unwrap.js';
 import { mergePlaylistUnwrapHeaders } from './playlist-unwrap.js';
 import { resolveHlsUrl } from '#lib/server/streaming/utils/hls-rewrite.js';
 import { resolveAndValidateUrl } from '#lib/server/http/ssrf-protection.js';
+import { streamHost } from './stream-host.js';
 
 const logger = createChildLogger({ module: 'HlsToTsConverter' });
 
@@ -229,9 +229,12 @@ export interface HlsToTsConverterOptions {
 	initialPlaylist?: {
 		body: ReadableStream<Uint8Array>;
 		finalUrl: string;
+		channelId: string;
 		providerHeaders?: Record<string, string>;
 		allowPrivateLan?: boolean;
 	};
+	/** The portal refused HLS: start with its raw TS stream */
+	rawTs?: boolean;
 	/** Timeout for individual segment fetches (ms) */
 	segmentFetchTimeoutMs?: number;
 	/** Maximum consecutive errors before giving up */
@@ -292,13 +295,16 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 		segmentFetchTimeoutMs = DEFAULT_SEGMENT_FETCH_TIMEOUT_MS,
 		maxConsecutiveErrors = DEFAULT_MAX_CONSECUTIVE_ERRORS,
 		signal,
-		initialPlaylist
+		initialPlaylist,
+		rawTs = false
 	} = options;
 
 	let lastDeliveredSequence = -1;
 	let consecutiveErrors = 0;
 	let cancelled = false;
-	let tsFallbackActive = false;
+	let tsFallbackActive = rawTs;
+	/** The channel the last playlist came from; another one numbers its segments its own way */
+	let channelId = initialPlaylist?.channelId;
 	let pendingInitialPlaylist = initialPlaylist;
 	const conversionController = new AbortController();
 	const conversionSignal = conversionController.signal;
@@ -310,8 +316,9 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 	async function pipeTsStream(
 		response: Response,
 		controller: ReadableStreamDefaultController<Uint8Array>
-	): Promise<void> {
+	): Promise<boolean> {
 		const reader = response.body!.getReader();
+		let received = false;
 		try {
 			while (!cancelled) {
 				const { done, value } = await reader.read();
@@ -320,6 +327,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					controller.enqueue(value);
 					lastDeliveredSequence++;
 					consecutiveErrors = 0;
+					received = true;
 				}
 			}
 		} catch (error) {
@@ -338,6 +346,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 				// Reader may already be released
 			}
 		}
+		return received;
 	}
 
 	return new ReadableStream<Uint8Array>({
@@ -394,9 +403,6 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 	});
 
 	async function runConversionLoop(controller: ReadableStreamDefaultController<Uint8Array>) {
-		const urlCache = getStreamUrlCache();
-		const streamService = getLiveTvStreamService();
-
 		logger.info({ lineupItemId }, '[HlsToTsConverter] Starting HLS-to-TS conversion');
 
 		while (!cancelled) {
@@ -414,51 +420,24 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					providerHeaders = initial.providerHeaders;
 					allowPrivateLan = initial.allowPrivateLan ?? false;
 				} else {
-					// 1. Resolve a fresh stream URL (new play_token via createLink)
-					const resolved = await urlCache.getStream(lineupItemId, tsFallbackActive ? 'ts' : 'hls');
-
-					// 2. Invalidate cache immediately - the token will be consumed by the fetch
-					urlCache.invalidate(lineupItemId);
-
-					// 3. Fetch the HLS playlist (or TS stream in fallback mode)
-					const fetched = await streamService.fetchFromUrl(
-						resolved.url,
-						resolved.providerType,
-						resolved.providerHeaders,
-						conversionSignal,
-						resolved.allowPrivateLan
+					// 1. Resolve a fresh stream URL (new play_token via createLink) and
+					// 2. fetch the HLS playlist (or TS stream in fallback mode), from the
+					// next source when this one does not answer
+					const opened = await openLiveStream(
+						lineupItemId,
+						tsFallbackActive ? 'ts' : 'hls',
+						conversionSignal
 					);
-					response = fetched.response;
-					finalUrl = fetched.finalUrl;
-					providerHeaders = resolved.providerHeaders;
-					allowPrivateLan = resolved.allowPrivateLan;
-				}
+					response = opened.response;
+					finalUrl = opened.finalUrl;
+					providerHeaders = opened.resolved.providerHeaders;
+					allowPrivateLan = opened.resolved.allowPrivateLan;
 
-				if (!response.ok) {
-					await response.body?.cancel();
-					// If HLS mode is permanently rejected by the portal (4XX, not 404),
-					// switch to direct TS fallback on the first attempt
-					if (
-						!tsFallbackActive &&
-						lastDeliveredSequence === -1 &&
-						response.status >= 400 &&
-						response.status < 500 &&
-						response.status !== 404 &&
-						response.status !== 401 &&
-						response.status !== 403
-					) {
-						logger.info(
-							{
-								lineupItemId,
-								status: response.status
-							},
-							'[HlsToTsConverter] HLS rejected by portal, switching to TS fallback'
-						);
-						tsFallbackActive = true;
-						consecutiveErrors = 0;
-						continue;
+					if (channelId !== undefined && opened.resolved.channelId !== channelId) {
+						logger.info({ lineupItemId }, '[HlsToTsConverter] Going on with another source');
+						lastDeliveredSequence = -1;
 					}
-					throw new Error(`Playlist fetch failed: ${response.status}`);
+					channelId = opened.resolved.channelId;
 				}
 
 				// TS fallback mode - pipe response body directly
@@ -466,7 +445,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					if (!response.body) {
 						throw new Error('TS stream has no body');
 					}
-					await pipeTsStream(response, controller);
+					const received = await pipeTsStream(response, controller);
+					if (!received && !cancelled) throw new Error('TS stream ended without data');
 					continue;
 				}
 
@@ -483,7 +463,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 				// 4. Check if this is a master playlist and fetch the best variant
 				let playlistUrl = finalUrl;
 				if (isMasterPlaylist(playlistText)) {
-					logger.info(
+					logger.debug(
 						{
 							lineupItemId
 						},
@@ -524,7 +504,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					logger.debug(
 						{
 							lineupItemId,
-							variantUrl: bestVariantUrl.substring(0, 80)
+							host: streamHost(bestVariantUrl)
 						},
 						'[HlsToTsConverter] Fetched variant playlist'
 					);
@@ -614,7 +594,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 								{
 									lineupItemId,
 									sequence: segment.sequence,
-									url: segment.url.substring(0, 80),
+									host: streamHost(segment.url),
 									byteLength: error.byteLength,
 									prefixHex: error.prefixHex
 								},
@@ -625,7 +605,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							{
 								lineupItemId,
 								sequence: segment.sequence,
-								url: segment.url.substring(0, 80),
+								host: streamHost(segment.url),
 								error: msg
 							},
 							'[HlsToTsConverter] Segment fetch failed, skipping'
@@ -659,6 +639,14 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 				consecutiveErrors = 0;
 			} catch (error) {
 				if (cancelled) break;
+
+				// A portal that rejects HLS outright (4XX) may still stream raw TS
+				if (!tsFallbackActive && lastDeliveredSequence === -1 && portalRefusesHls(error)) {
+					logger.info({ lineupItemId }, '[HlsToTsConverter] HLS rejected by portal, using raw TS');
+					tsFallbackActive = true;
+					consecutiveErrors = 0;
+					continue;
+				}
 
 				consecutiveErrors++;
 				const msg = error instanceof Error ? error.message : String(error);

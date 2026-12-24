@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
-import { episodes, episodeFiles, series, seasons, rootFolders } from '#lib/server/db/schema.js';
+import { episodes, episodeFiles, series, rootFolders } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { eq } from 'drizzle-orm';
 import { unlink, rmdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -221,31 +222,7 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 			}
 		}
 
-		// Recalculate season episodeFileCount (only if episode has a season)
-		if (episode.seasonId) {
-			const seasonEpisodesWithFiles = await db
-				.select({ hasFile: episodes.hasFile })
-				.from(episodes)
-				.where(eq(episodes.seasonId, episode.seasonId))
-				.then((eps) => eps.filter((e) => e.hasFile).length);
-
-			await db
-				.update(seasons)
-				.set({ episodeFileCount: seasonEpisodesWithFiles })
-				.where(eq(seasons.id, episode.seasonId));
-		}
-
-		// Recalculate series episodeFileCount
-		const seriesEpisodesWithFiles = await db
-			.select({ hasFile: episodes.hasFile })
-			.from(episodes)
-			.where(eq(episodes.seriesId, episode.seriesId))
-			.then((eps) => eps.filter((e) => e.hasFile).length);
-
-		await db
-			.update(series)
-			.set({ episodeFileCount: seriesEpisodesWithFiles })
-			.where(eq(series.id, episode.seriesId));
+		await refreshEpisodeCounts(episode.seriesId);
 
 		libraryMediaEvents.emitSeriesUpdated(episode.seriesId);
 

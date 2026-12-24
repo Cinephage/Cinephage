@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PlaybackManager } from './manager.js';
 import { getFfmpegPath, probeFfmpeg } from './ffmpeg.js';
+import { clearAccelerationProbeCache } from './hardware-accel.js';
 import type { PlaybackDecision } from '#lib/types/playback.js';
 import type { PlaybackSettings } from '#lib/validation/schemas.js';
 
@@ -20,6 +21,10 @@ function settings(overrides: Partial<PlaybackSettings> = {}): PlaybackSettings {
 		maxEncodeAheadSec: 0,
 		transcodeAcceleration: 'off',
 		transcodeGpuIndex: 0,
+		transcodeVaapiDevice: '',
+		transcodeHardwareDecode: true,
+		transcodeHardwareTonemap: true,
+		transcodeQuality: 'balanced',
 		adaptiveBitrate: 'off',
 		trickplayEnabled: true,
 		trickplayIntervalSec: 10,
@@ -291,6 +296,52 @@ describeWithFfmpeg('PlaybackManager', () => {
 		await manager.stop(created.session.id, 'u1');
 		await manager.clear();
 	});
+
+	// The stand-in for ffmpeg is a shell script.
+	it.skipIf(process.platform === 'win32')(
+		'goes on without the graphics card when it refuses the film',
+		async () => {
+			const tempDir = join(workRoot, 's-card');
+			mkdirSync(tempDir, { recursive: true });
+			const picky = join(tempDir, 'ffmpeg');
+			writeFileSync(
+				picky,
+				`#!/bin/sh
+case "$*" in
+	*h264_nvenc*'-f null'*) exit 0;;
+	*h264_nvenc*) echo 'not this film' >&2; exit 1;;
+esac
+exec '${getFfmpegPath()}' "$@"
+`,
+				{ mode: 0o755 }
+			);
+			clearAccelerationProbeCache();
+			const manager = new PlaybackManager({
+				ffmpegPath: () => picky,
+				settingsProvider: async () => settings({ tempDir, transcodeAcceleration: 'auto' }),
+				sweepIntervalMs: 0
+			});
+			const created = await manager.createSession({
+				userId: 'u1',
+				kind: 'movie',
+				fileId: 'f-card',
+				sourcePath: source,
+				decision: transcodeDecision(),
+				videoStreamIndex: 0,
+				fps: 15,
+				subtitleStreamIndexes: [],
+				startPositionSec: 0,
+				durationSec: 5
+			});
+			expect(created.ok).toBe(true);
+			if (!created.ok) return;
+			const first = await manager.waitForSegment(created.session.id, 'seg_00000.m4s');
+			expect(first.ok).toBe(true);
+			await waitForStatus(manager, created.session.id, ['ended', 'failed']);
+			expect(manager.get(created.session.id)).toMatchObject({ status: 'ended', error: null });
+			await manager.clear();
+		}
+	);
 
 	it('converts an embedded subtitle to a WebVTT sidecar once and caches it (direct sessions too)', async () => {
 		const tempDir = join(workRoot, 's-sidecar');

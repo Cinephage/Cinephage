@@ -1,0 +1,150 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const fetchWithTimeoutMock = vi.fn();
+const resolveAndValidateUrlMock = vi.fn();
+const resolveStreamMock = vi.fn();
+const fetchFromUrlMock = vi.fn();
+
+vi.mock('#lib/server/http/ssrf-protection.js', () => ({
+	resolveAndValidateUrl: resolveAndValidateUrlMock,
+	fetchWithTimeout: fetchWithTimeoutMock,
+	UnsafeUrlError: class UnsafeUrlError extends Error {}
+}));
+
+vi.mock('#lib/server/livetv/streaming/LiveTvStreamService.js', () => ({
+	getLiveTvStreamService: () => ({
+		resolveStream: resolveStreamMock,
+		fetchFromUrl: fetchFromUrlMock,
+		keepSource: vi.fn()
+	})
+}));
+
+const { handleStreamGet } = await import('#lib/server/livetv/streaming/StreamRequestHandler.js');
+const { getStreamUrlCache } = await import('#lib/server/livetv/streaming/StreamUrlCache.js');
+const { GET, HEAD } = await import('./stream/[lineupId]/[...path]/+server');
+
+const playlistOf = (text: string) =>
+	new Response(text, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } });
+
+/** The entries of a playlist, as the player that got it from `url` fetches them. */
+const entries = (playlist: string, url: string | URL) =>
+	playlist
+		.split('\n')
+		.filter((line) => line && !line.startsWith('#'))
+		.map((line) => new URL(line, url).href);
+
+async function openPlaylist(lineupId: string): Promise<string[]> {
+	const url = new URL(`http://cinephage.test/api/livetv/stream/${lineupId}?format=hls`);
+	const response = await handleStreamGet(lineupId, new Request(url), url);
+	expect(response.status).toBe(200);
+	return entries(await response.text(), url);
+}
+
+function event(lineupId: string, href: string, method = 'GET') {
+	const url = new URL(href);
+	return {
+		params: { lineupId, path: url.pathname.split('/').pop() },
+		url,
+		request: new Request(url, { method })
+	} as Parameters<typeof GET>[0] & Parameters<typeof HEAD>[0];
+}
+
+/**
+ * The playlist and its segments are two routes that only share the URL cache:
+ * whatever the first may play, the second has to serve.
+ */
+describe('segments of a Live TV playlist', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		getStreamUrlCache().clear();
+		resolveAndValidateUrlMock.mockImplementation(
+			async (url: string, options: { allowPrivateLan?: boolean } = {}) =>
+				new URL(url).hostname.startsWith('192.168.') && !options.allowPrivateLan
+					? { safe: false, reason: 'Private/internal IP address' }
+					: { safe: true }
+		);
+		fetchWithTimeoutMock.mockImplementation(async () => new Response(new Uint8Array([0x47])));
+	});
+
+	function source(url: string, allowPrivateLan = false) {
+		resolveStreamMock.mockResolvedValue({
+			url,
+			type: 'hls',
+			accountId: 'account-1',
+			channelId: 'channel-1',
+			providerType: 'm3u',
+			providerHeaders: {},
+			allowPrivateLan
+		});
+	}
+
+	it('are served from the local network when the account allows it', async () => {
+		source('http://192.168.0.20:9981/live.m3u8', true);
+		fetchFromUrlMock.mockResolvedValue({
+			response: playlistOf('#EXTM3U\n#EXTINF:4,\nlive1.ts\n'),
+			finalUrl: 'http://192.168.0.20:9981/live.m3u8'
+		});
+
+		const [segment] = await openPlaylist('lan');
+
+		expect((await GET(event('lan', segment))).status).toBe(200);
+		expect((await HEAD(event('lan', segment, 'HEAD'))).status).toBe(200);
+		expect(fetchWithTimeoutMock.mock.calls[0][1]).toMatchObject({ allowPrivateLan: true });
+	});
+
+	it('stay off the local network when the account does not allow it', async () => {
+		source('https://provider.test/live.m3u8');
+		fetchFromUrlMock.mockResolvedValue({
+			response: playlistOf('#EXTM3U\n#EXTINF:4,\nhttp://192.168.0.20/live1.ts\n'),
+			finalUrl: 'https://provider.test/live.m3u8'
+		});
+
+		const [segment] = await openPlaylist('public');
+
+		expect((await GET(event('public', segment))).status).toBe(403);
+		expect(fetchWithTimeoutMock).not.toHaveBeenCalled();
+	});
+
+	it('are served from the server the playlist was redirected to', async () => {
+		source('https://provider.test/live.m3u8');
+		fetchFromUrlMock.mockResolvedValue({
+			response: playlistOf('#EXTM3U\n#EXTINF:4,\nlive1.ts\n'),
+			finalUrl: 'https://edge7.test/abc/live.m3u8'
+		});
+
+		const [segment] = await openPlaylist('redirected');
+
+		expect((await GET(event('redirected', segment))).status).toBe(200);
+		expect(fetchWithTimeoutMock.mock.calls[0][0]).toBe('https://edge7.test/abc/live1.ts');
+	});
+
+	it('follow a redirected variant playlist', async () => {
+		source('https://provider.test/master.m3u8');
+		fetchFromUrlMock.mockResolvedValue({
+			response: playlistOf('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhd.m3u8\n'),
+			finalUrl: 'https://provider.test/master.m3u8'
+		});
+		const [variant] = await openPlaylist('variant');
+
+		fetchWithTimeoutMock.mockImplementation(async (url: string) => {
+			if (url === 'https://provider.test/hd.m3u8') {
+				return new Response(null, {
+					status: 302,
+					headers: { Location: 'https://edge7.test/abc/hd.m3u8' }
+				});
+			}
+			if (url === 'https://edge7.test/abc/hd.m3u8') {
+				return playlistOf('#EXTM3U\n#EXTINF:4,\nhd1.ts\n');
+			}
+			return new Response(new Uint8Array([0x47]));
+		});
+		const [segment] = entries(await (await GET(event('variant', variant))).text(), variant);
+
+		expect((await GET(event('variant', segment))).status).toBe(200);
+		expect(fetchWithTimeoutMock).toHaveBeenLastCalledWith(
+			'https://edge7.test/abc/hd1.ts',
+			expect.anything(),
+			expect.any(Number)
+		);
+	});
+});

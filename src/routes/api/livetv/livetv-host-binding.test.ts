@@ -14,16 +14,13 @@ vi.mock('#lib/server/livetv/streaming/StreamUrlCache.js', () => ({
 	HLS_STREAM_TIMEOUT_MS: 20_000,
 	getStreamUrlCache: () => ({
 		getCached: vi.fn(),
+		allowsPrivateLan: vi.fn().mockReturnValue(false),
 		isValid: vi.fn().mockReturnValue(true),
 		refreshStream: vi.fn(),
 		allowHost: vi.fn(),
 		hasAllowedHosts: vi.fn().mockReturnValue(true),
 		isHostAllowed: isHostAllowedMock
 	})
-}));
-
-vi.mock('#lib/server/streaming/url.js', () => ({
-	getBaseUrlAsync: vi.fn().mockResolvedValue('http://cinephage.test')
 }));
 
 /**

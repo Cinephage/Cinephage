@@ -41,6 +41,8 @@
 			freeleech?: boolean;
 			downloadFactor?: number;
 			uploadFactor?: number;
+			minimumRatio?: number;
+			minimumSeedTime?: number;
 		};
 		parsed?: {
 			resolution?: string;

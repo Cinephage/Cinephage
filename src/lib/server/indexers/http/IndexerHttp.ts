@@ -28,8 +28,8 @@ import {
 	parseRetryAfter,
 	type RetryConfig
 } from './RetryPolicy';
-import { getRateLimitRegistry, getHostRateLimiter } from '../ratelimit';
-import { DEFAULT_RATE_LIMIT, type RateLimitConfig } from '../ratelimit/types';
+import { getRateLimitRegistry, waitForRequestSlot } from '../ratelimit';
+import type { RateLimitConfig } from '../ratelimit/types';
 import { captchaSolverSettingsService, getCaptchaSolver } from '#lib/server/captcha/index.js';
 import { CloudflareBypassError } from '#lib/errors/index.js';
 import { CookieStore } from '../auth/CookieStore';
@@ -61,6 +61,7 @@ interface ResolvedHttpOptions {
 	followRedirects: boolean;
 	timeout: number;
 	signal?: AbortSignal;
+	skipRateLimiting: boolean;
 }
 
 /** HTTP response */
@@ -87,7 +88,7 @@ export interface IndexerHttpConfig {
 	alternateUrls?: string[];
 	/** Default User-Agent */
 	userAgent?: string;
-	/** Rate limit configuration */
+	/** Rate limit for `indexerId`, unless one is registered for it already */
 	rateLimit?: RateLimitConfig;
 	/** Retry configuration */
 	retry?: RetryConfig;
@@ -111,7 +112,7 @@ const cookieJars = new Map<string, Map<string, string>>();
  * - Failover to alternate URLs
  */
 export class IndexerHttp {
-	private readonly config: Required<IndexerHttpConfig>;
+	private readonly config: Required<Omit<IndexerHttpConfig, 'rateLimit'>>;
 	private readonly retryPolicy: RetryPolicy;
 	private readonly log: ReturnType<typeof createChildLogger>;
 	private readonly allUrls: string[];
@@ -123,7 +124,6 @@ export class IndexerHttp {
 			baseUrl: config.baseUrl.replace(/\/$/, ''),
 			alternateUrls: config.alternateUrls?.map((u) => u.replace(/\/$/, '')) ?? [],
 			userAgent: config.userAgent ?? INDEXER_USER_AGENT,
-			rateLimit: config.rateLimit ?? DEFAULT_RATE_LIMIT,
 			retry: config.retry ?? { maxRetries: 2, initialDelayMs: 1000 },
 			defaultTimeout: config.defaultTimeout ?? 30000,
 			encoding: config.encoding ?? 'UTF-8'
@@ -134,6 +134,10 @@ export class IndexerHttp {
 			indexer: config.indexerName,
 			indexerId: config.indexerId
 		});
+
+		if (config.rateLimit && !getRateLimitRegistry().has(config.indexerId)) {
+			getRateLimitRegistry().register(config.indexerId, config.rateLimit);
+		}
 
 		this.retryPolicy = new RetryPolicy(this.config.retry);
 
@@ -181,11 +185,6 @@ export class IndexerHttp {
 			skipRateLimiting = false
 		} = options;
 
-		// Apply rate limiting
-		if (!skipRateLimiting) {
-			await this.waitForRateLimit(url, signal);
-		}
-
 		// Try request with failover
 		return this.requestWithFailover(url, {
 			method,
@@ -193,7 +192,8 @@ export class IndexerHttp {
 			body,
 			followRedirects,
 			timeout,
-			signal
+			signal,
+			skipRateLimiting
 		});
 	}
 
@@ -256,7 +256,13 @@ export class IndexerHttp {
 
 		// Try with retry policy
 		const { result } = await this.retryPolicy.execute(
-			async () => this.doFetch(url, options, requestHeaders),
+			async () => {
+				// Every attempt reaches the site, so every attempt takes a slot.
+				if (!options.skipRateLimiting) {
+					await waitForRequestSlot(this.config.indexerId, url, options.signal);
+				}
+				return this.doFetch(url, options, requestHeaders);
+			},
 			(error) => this.shouldRetry(error)
 		);
 		return result;
@@ -444,9 +450,6 @@ export class IndexerHttp {
 				throw new HttpError(response.status, response.statusText, response.headers);
 			}
 
-			// Record successful request for rate limiting
-			this.recordRequest(url);
-
 			return {
 				body,
 				status: response.status,
@@ -499,56 +502,6 @@ export class IndexerHttp {
 		}
 
 		return headers;
-	}
-
-	/**
-	 * Wait for rate limit if needed.
-	 */
-	private async waitForRateLimit(url: string, signal?: AbortSignal): Promise<void> {
-		// Check indexer-level rate limit
-		const indexerLimiter = getRateLimitRegistry().get(this.config.indexerId);
-		const indexerWait = indexerLimiter.getWaitTime();
-		if (indexerWait > 0) {
-			this.log.debug({ waitMs: indexerWait }, 'Rate limited by indexer');
-			await this.delayWithSignal(indexerWait, signal);
-		}
-
-		// Check host-level rate limit
-		const host = new URL(url).hostname;
-		const hostLimiter = getHostRateLimiter().getLimiterForHost(host);
-		const hostWait = hostLimiter.getWaitTime();
-		if (hostWait > 0) {
-			this.log.debug({ host, waitMs: hostWait }, 'Rate limited by host');
-			await this.delayWithSignal(hostWait, signal);
-		}
-	}
-
-	private async delayWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
-		if (signal?.aborted) {
-			throw new Error('Aborted');
-		}
-
-		await new Promise<void>((resolve, reject) => {
-			const onAbort = () => {
-				clearTimeout(timeoutId);
-				reject(new Error('Aborted'));
-			};
-
-			const timeoutId = setTimeout(() => {
-				signal?.removeEventListener('abort', onAbort);
-				resolve();
-			}, ms);
-
-			signal?.addEventListener('abort', onAbort, { once: true });
-		});
-	}
-
-	/**
-	 * Record a successful request for rate limiting.
-	 */
-	private recordRequest(url: string): void {
-		getRateLimitRegistry().get(this.config.indexerId).recordRequest();
-		getHostRateLimiter().recordRequest(url);
 	}
 
 	/**

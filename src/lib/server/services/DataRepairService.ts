@@ -14,7 +14,7 @@ import { settings, series, seasons, episodes, episodeFiles } from '#lib/server/d
 import { eq, like, and } from 'drizzle-orm';
 import { tmdb } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { todayDateString } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 
 const logger = createChildLogger({ module: 'DataRepairService', logDomain: 'system' });
 
@@ -289,41 +289,7 @@ export class DataRepairService implements BackgroundService {
 			// Now link episode_files to the newly created episodes
 			result.episodeFilesLinked = await this.linkEpisodeFiles(seriesId);
 
-			// Update series episode counts
-			const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, seriesId));
-
-			const today = todayDateString();
-			const isAired = (ep: typeof episodes.$inferSelect) =>
-				Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-			// Filter to regular (non-specials) AND aired episodes
-			const regularEpisodes = allEpisodes.filter((e) => e.seasonNumber !== 0 && isAired(e));
-			const episodesWithFiles = regularEpisodes.filter((e) => e.hasFile);
-
-			await db
-				.update(series)
-				.set({
-					episodeCount: regularEpisodes.length,
-					episodeFileCount: episodesWithFiles.length
-				})
-				.where(eq(series.id, seriesId));
-
-			// Update season episode counts (only aired episodes)
-			const allSeasons = await db.select().from(seasons).where(eq(seasons.seriesId, seriesId));
-
-			for (const season of allSeasons) {
-				const seasonAiredEpisodes = allEpisodes.filter(
-					(e) => e.seasonId === season.id && isAired(e)
-				);
-				const seasonEpisodesWithFiles = seasonAiredEpisodes.filter((e) => e.hasFile);
-				await db
-					.update(seasons)
-					.set({
-						episodeCount: seasonAiredEpisodes.length,
-						episodeFileCount: seasonEpisodesWithFiles.length
-					})
-					.where(eq(seasons.id, season.id));
-			}
+			await refreshEpisodeCounts(seriesId);
 
 			result.success = true;
 			logger.info(

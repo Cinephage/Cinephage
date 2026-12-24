@@ -7,7 +7,7 @@
 
 import { db } from '#lib/server/db/index.js';
 import { taskHistory } from '#lib/server/db/schema.js';
-import { eq, desc, inArray, sql, and, ne, lt } from 'drizzle-orm';
+import { eq, desc, inArray, notInArray, sql, and, ne, lt } from 'drizzle-orm';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskHistoryEntry } from '#lib/types/task.js';
 import { TaskExecutionContext } from './TaskExecutionContext.js';
@@ -241,10 +241,11 @@ class TaskHistoryService {
 	}
 
 	/**
-	 * Clean up stale "running" entries on startup.
-	 * This handles cases where the server crashed while a task was running.
+	 * Close the runs that a stop of the server cut short: nothing else ever does,
+	 * and they would show as running for good. Runs of this process are left alone.
 	 */
 	async cleanupStaleRunning(): Promise<void> {
+		const current = [...this.abortControllers.values()].map(({ historyId }) => historyId);
 		const staleEntries = await db
 			.update(taskHistory)
 			.set({
@@ -252,7 +253,7 @@ class TaskHistoryService {
 				errors: ['Server restarted while task was running'],
 				completedAt: new Date().toISOString()
 			})
-			.where(eq(taskHistory.status, 'running'))
+			.where(and(eq(taskHistory.status, 'running'), notInArray(taskHistory.id, current)))
 			.returning({ id: taskHistory.id, taskId: taskHistory.taskId });
 
 		if (staleEntries.length > 0) {
@@ -261,13 +262,9 @@ class TaskHistoryService {
 					count: staleEntries.length,
 					tasks: staleEntries.map((e) => e.taskId)
 				},
-				'[TaskHistoryService] Cleaned up stale running tasks'
+				'[TaskHistoryService] Closed tasks that a restart had interrupted'
 			);
 		}
-
-		// Clear in-memory state
-		this.runningTasks.clear();
-		this.abortControllers.clear();
 	}
 
 	/**

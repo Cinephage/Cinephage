@@ -17,6 +17,11 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	}
 
 	const prefs = await getUserPreference(locals.user.id, 'calendar');
-	const items = await getUpcomingItems(result.data.limit, prefs.upcomingShowNonLibrary);
+	const items = await getUpcomingItems(
+		result.data.limit,
+		prefs.upcomingShowNonLibrary,
+		prefs.excludeAdult,
+		prefs.certifications
+	);
 	return Response.json(items);
 };

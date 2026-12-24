@@ -75,7 +75,8 @@ import { namingSettingsService } from '#lib/server/library/naming/NamingSettings
 import { resolveAudioLanguages } from '#lib/server/library/naming/preview-metadata.js';
 import { resolveLocalizedTitlesForFormats } from '#lib/server/library/naming/localization.js';
 import { createChildLogger, runWithLogContext } from '#lib/logging/index.js';
-import { todayDateString, formatBytes } from '#lib/utils/format.js';
+import { formatBytes } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import {
 	recordImportFailure,
 	resolveImportFailures,
@@ -2188,12 +2189,15 @@ export class ImportService extends EventEmitter {
 		// Consider success if at least one file imported
 		result.success = result.importedFiles.length > 0;
 
-		// Per-acquisition retirement (multi-file imports): retire old files only
-		// after the WHOLE acquisition imported successfully, computed against
-		// the union of episode ids the imported files cover. A pack replaced by
-		// two single-episode files retires here; any failed file retires nothing
-		// (never trade a stale duplicate for missing episodes).
-		if (deferRetirement && result.failedFiles.length === 0 && deferredEpisodeIds.size > 0) {
+		// Per-acquisition retirement (multi-file imports): retire old files once
+		// every file was tried, computed against the union of episode ids the
+		// IMPORTED files cover. A pack replaced by two single-episode files
+		// retires here. A failed file adds no episode to that union, so what the
+		// library holds for its episode stays, and it must not hold back the
+		// others: a pack often has files the library has no episode for (a season
+		// counted differently, creditless openings), and keeping every old file
+		// for them left the whole season twice in the library.
+		if (deferRetirement && deferredEpisodeIds.size > 0) {
 			await this.retireFullyCoveredEpisodeFiles(
 				seriesData,
 				[...deferredEpisodeIds],
@@ -3016,8 +3020,8 @@ export class ImportService extends EventEmitter {
 	 * Retires existing episode files whose ENTIRE episode coverage is preserved
 	 * by the union of episodes the just-imported files deliver (the shared
 	 * `computeEpisodeReplacement` coverage rule, state-based and recomputed
-	 * against files reloaded at this moment). Called only when every file of
-	 * the acquisition imported successfully.
+	 * against files reloaded at this moment). Files that failed to import are
+	 * not part of that union: the old files of their episodes are kept.
 	 */
 	private async retireFullyCoveredEpisodeFiles(
 		seriesData: typeof series.$inferSelect,
@@ -3796,48 +3800,7 @@ export class ImportService extends EventEmitter {
 	 * Public so it can be called after library scans to refresh cached counts.
 	 */
 	async updateSeriesStats(seriesId: string): Promise<void> {
-		// Get all episodes for this series
-		const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, seriesId));
-
-		const today = todayDateString();
-		const isAired = (ep: typeof episodes.$inferSelect) =>
-			Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-		// Exclude specials (season 0) and unaired episodes from series-level counts
-		const regularEpisodes = allEpisodes.filter((ep) => ep.seasonNumber !== 0 && isAired(ep));
-		const regularEpisodesWithFiles = regularEpisodes.filter((ep) => ep.hasFile);
-
-		// Update series counts
-		await db
-			.update(series)
-			.set({
-				episodeFileCount: regularEpisodesWithFiles.length,
-				episodeCount: regularEpisodes.length
-			})
-			.where(eq(series.id, seriesId));
-
-		// Group by season and update each season's counts (only aired episodes)
-		const seasonMap = new Map<number, { total: number; withFiles: number }>();
-		for (const ep of allEpisodes) {
-			if (!isAired(ep)) continue;
-			const stats = seasonMap.get(ep.seasonNumber) || { total: 0, withFiles: 0 };
-			stats.total++;
-			if (ep.hasFile) {
-				stats.withFiles++;
-			}
-			seasonMap.set(ep.seasonNumber, stats);
-		}
-
-		// Update each season
-		for (const [seasonNumber, stats] of seasonMap) {
-			await db
-				.update(seasons)
-				.set({
-					episodeFileCount: stats.withFiles,
-					episodeCount: stats.total
-				})
-				.where(and(eq(seasons.seriesId, seriesId), eq(seasons.seasonNumber, seasonNumber)));
-		}
+		await refreshEpisodeCounts(seriesId);
 	}
 
 	/**

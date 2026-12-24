@@ -565,6 +565,17 @@ const EPISODE_PATTERNS: EpisodePattern[] = [
 		}
 	},
 
+	// Same format with the season's S kept: "S01x001 (E001)", "S01x05".
+	// "S01x264" is a season pack with its codec glued on, not episode 264.
+	{
+		pattern: /\bS(\d{1,2})x(?!26[45]\b)(\d{1,3})(?:v\d+)?(?=[\s._)\]-]|$)/i,
+		extract: (match) => ({
+			season: parseInt(match[1], 10),
+			episodes: [parseInt(match[2], 10)],
+			isSeasonPack: false
+		})
+	},
+
 	// Fansub/anime season+episode with dash notation: "S1 - 08", "S2 - 12v2"
 	// Must appear before the season-pack S\d pattern so "S1 - 08" is not
 	// consumed as a season-1 pack with a leftover " - 08" that can't be parsed.

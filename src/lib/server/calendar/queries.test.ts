@@ -7,7 +7,7 @@ import {
 	clearTestDb,
 	type TestDatabase
 } from '../../../test/db-helper.js';
-import { getCalendarData } from './queries.js';
+import { getCalendarData, getUpcomingItems } from './queries.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -19,6 +19,14 @@ vi.mock('#lib/server/db/index.js', () => ({
 		return testDb.sqlite;
 	}
 }));
+
+const tmdbMock = vi.hoisted(() => ({
+	getNowPlaying: vi.fn(),
+	getUpcoming: vi.fn(),
+	getOnTheAir: vi.fn()
+}));
+
+vi.mock('#lib/server/tmdb.js', () => ({ tmdb: tmdbMock }));
 
 function seedAlbum(releaseDate: string | null, monitored = true) {
 	const mediaItemId = randomUUID();
@@ -48,6 +56,47 @@ beforeEach(() => {
 
 afterAll(() => {
 	destroyTestDb(testDb);
+});
+
+describe('getUpcomingItems', () => {
+	it('leaves out what is in the library already', async () => {
+		testDb.db
+			.insert(schema.series)
+			.values({ id: 'show', tmdbId: 1, title: 'Show', path: 'Show', monitored: true })
+			.run();
+		testDb.db
+			.insert(schema.episodes)
+			.values(
+				[true, false, false].map((hasFile, i) => ({
+					seriesId: 'show',
+					seasonNumber: 2,
+					episodeNumber: i + 1,
+					airDate: '2999-01-01',
+					hasFile
+				}))
+			)
+			.run();
+		testDb.db
+			.insert(schema.movies)
+			.values([
+				{ id: 'here', tmdbId: 10, title: 'Here', path: 'Here', hasFile: true },
+				{ id: 'waited-for', tmdbId: 11, title: 'Waited for', path: 'Waited for' }
+			])
+			.run();
+		const film = (id: number, title: string) => ({ id, title, release_date: '2999-02-01' });
+		const page = (results: unknown[]) => ({ results, total_pages: 1 });
+		tmdbMock.getNowPlaying.mockResolvedValue(page([]));
+		tmdbMock.getUpcoming.mockResolvedValue(page([film(10, 'Here'), film(11, 'Waited for')]));
+		tmdbMock.getOnTheAir.mockResolvedValue(page([]));
+
+		const items = await getUpcomingItems(7, false);
+
+		expect(items.map((item) => item.subtitle ?? item.title)).toEqual([
+			'S02E02',
+			'S02E03',
+			'Waited for'
+		]);
+	});
 });
 
 describe('getCalendarData music', () => {

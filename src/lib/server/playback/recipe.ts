@@ -13,7 +13,15 @@
  * receive the static VOD playlists generated up front by `vod-playlist.ts`.
  */
 
-import type { PlaybackDecision } from '#lib/types/playback.js';
+import type { PlaybackDecision, TranscodeQuality } from '#lib/types/playback.js';
+import {
+	vaapiBitrate,
+	vaapiDecodeArgs,
+	vaapiDeviceArgs,
+	vaapiEncoderArgs,
+	vaapiFilters,
+	type VaapiAcceleration
+} from './vaapi.js';
 
 export const PLAYLIST_NAME = 'main.m3u8';
 export const LOW_PLAYLIST_NAME = 'low.m3u8';
@@ -64,11 +72,22 @@ export const LOW_VARIANT_MAXRATE = 2_500_000;
 export const LOW_VARIANT_BUFSIZE = 5_000_000;
 export const LOW_VARIANT_HEIGHT = 720;
 
-export interface VideoAcceleration {
+export interface NvencAcceleration {
 	encoder: 'nvenc';
 	/** CUDA device index passed to the NVENC encoder (`-gpu N`). */
 	gpuIndex: number;
+	/** Decode on the card too, whatever it knows. */
+	decode: boolean;
 }
+
+export type VideoAcceleration = NvencAcceleration | VaapiAcceleration;
+
+/** What each quality means to the encoders that aim for one. */
+const ENCODER_QUALITY: Record<TranscodeQuality, { cq: string; x264: string; nvenc: string }> = {
+	low: { cq: '25', x264: 'superfast', nvenc: 'p2' },
+	balanced: { cq: '21', x264: 'veryfast', nvenc: 'p4' },
+	high: { cq: '18', x264: 'fast', nvenc: 'p6' }
+};
 
 export interface RecipeStreams {
 	/** absolute ffprobe stream index of the video stream */
@@ -90,10 +109,37 @@ export interface RecipeInput {
 	segmentDurationSec?: number;
 	threads?: number;
 	fps?: number;
+	/** Source picture size, which sizes the bitrate of a VA-API encode. */
+	videoWidth?: number;
+	videoHeight?: number;
 	/** Hardware encoder for video transcode; null/undefined = libx264. */
 	acceleration?: VideoAcceleration | null;
+	/** Picture quality against speed and size; balanced when absent. */
+	quality?: TranscodeQuality;
 	/** Write a second 720p rendition alongside the main transcode. */
 	ladder?: boolean;
+}
+
+function frameRate({ fps }: RecipeInput): number {
+	return fps && fps > 0 ? fps : 24;
+}
+
+/** Filters between the decoder and the encoder, or the subtitles to burn in. */
+function videoFilters(
+	input: RecipeInput,
+	scale: { width: number; height: number } | null,
+	burnIn: boolean
+): string[] {
+	const { video } = input.decision;
+	if (video.action !== 'transcode') return [];
+	if (input.acceleration?.encoder === 'vaapi') {
+		const tonemap = input.acceleration.tonemap ? 'card' : { software: TONEMAP_HDR_TO_SDR };
+		return vaapiFilters({ scale, tonemap: video.hdrToSdr ? tonemap : null, download: burnIn });
+	}
+	const filters: string[] = [];
+	if (scale) filters.push(`scale=${scale.width}:${scale.height}`);
+	if (video.hdrToSdr) filters.push(TONEMAP_HDR_TO_SDR);
+	return filters;
 }
 
 function appendVideoCodecArgs(
@@ -104,7 +150,20 @@ function appendVideoCodecArgs(
 	variant: 'single' | 'main' | 'low'
 ): void {
 	const low = variant === 'low';
-	const cq = low ? '28' : '21';
+	const quality = input.quality ?? 'balanced';
+	const encoder = ENCODER_QUALITY[quality];
+	const cq = low ? '28' : encoder.cq;
+	if (input.acceleration?.encoder === 'vaapi') {
+		const { width, height } = decision.video.scale ?? {
+			width: input.videoWidth,
+			height: input.videoHeight
+		};
+		const bitrate = low
+			? { target: LOW_VARIANT_MAXRATE, max: LOW_VARIANT_MAXRATE }
+			: vaapiBitrate({ width, height }, frameRate(input), quality, decision.video.maxBitrate);
+		args.push(...vaapiEncoderArgs(input.acceleration, gop, bitrate));
+		return;
+	}
 	if (input.acceleration?.encoder === 'nvenc') {
 		// Hardware H.264: quality-targeted VBR with forced IDR every gop frames
 		// so HLS segments stay aligned with the VOD plan.
@@ -114,7 +173,7 @@ function appendVideoCodecArgs(
 			'-gpu',
 			String(Math.max(0, Math.trunc(input.acceleration.gpuIndex))),
 			'-preset',
-			'p4',
+			encoder.nvenc,
 			'-tune',
 			'hq',
 			'-rc',
@@ -141,7 +200,7 @@ function appendVideoCodecArgs(
 			'-c:v',
 			'libx264',
 			'-preset',
-			'veryfast',
+			encoder.x264,
 			'-crf',
 			cq,
 			'-profile:v',
@@ -235,7 +294,18 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 	const segmentDurationSec = input.segmentDurationSec ?? (method === 'transcode' ? 3 : 6);
 	const startSec = Math.max(0, input.startSec);
 	const args: string[] = ['-nostdin', '-hide_banner', '-loglevel', 'warning', '-y'];
+	const card = decision.video.action === 'transcode' ? input.acceleration : null;
+	const vaapi = card?.encoder === 'vaapi';
 
+	if (vaapi) args.push(...vaapiDeviceArgs(card.device));
+	if (card?.decode) {
+		// NVENC jobs take the decoded pictures back for the filters.
+		args.push(
+			...(vaapi
+				? vaapiDecodeArgs()
+				: ['-hwaccel', 'cuda', '-hwaccel_device', String(card.gpuIndex)])
+		);
+	}
 	if (startSec > 0) args.push('-ss', startSec.toFixed(3));
 	args.push('-i', sourcePath);
 
@@ -246,19 +316,17 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 		if (burnIn) throw new Error('Adaptive ladder does not support burn-in subtitles');
 	}
 
-	const filters: string[] = [];
-	if (decision.video.action === 'transcode') {
-		if (decision.video.scale) {
-			filters.push(`scale=${decision.video.scale.width}:${decision.video.scale.height}`);
-		}
-		if (decision.video.hdrToSdr) filters.push(TONEMAP_HDR_TO_SDR);
-	}
+	const filters = videoFilters(input, decision.video.scale, burnIn);
+	const gop = Math.max(1, Math.round(frameRate(input) * segmentDurationSec));
 
 	if (ladder) {
-		const fps = input.fps && input.fps > 0 ? input.fps : 24;
-		const gop = Math.max(1, Math.round(fps * segmentDurationSec));
 		const mainFilter = filters.length > 0 ? filters.join(',') : null;
-		const lowFilter = [...filters, `scale=-2:${LOW_VARIANT_HEIGHT}`].join(',');
+		// The card makes each size from the decoded picture.
+		const lowFilter = (
+			vaapi
+				? videoFilters(input, { width: -2, height: LOW_VARIANT_HEIGHT }, false)
+				: [...filters, `scale=-2:${LOW_VARIANT_HEIGHT}`]
+		).join(',');
 
 		// Main rendition (source resolution / configured scale).
 		args.push('-map', `0:${streams.videoIndex}`);
@@ -296,7 +364,7 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 
 	if (burnIn) {
 		const chain = filters.length > 0 ? filters.join(',') : 'null';
-		const filterComplex = `[0:${streams.videoIndex}]${chain}[v0];[v0][0:${streams.burnInSubtitleIndex}]overlay=format=auto,format=yuv420p[v]`;
+		const filterComplex = `[0:${streams.videoIndex}]${chain}[v0];[v0][0:${streams.burnInSubtitleIndex}]overlay=format=auto,${vaapi ? 'format=nv12,hwupload' : 'format=yuv420p'}[v]`;
 		args.push('-filter_complex', filterComplex, '-map', '[v]');
 	} else {
 		args.push('-map', `0:${streams.videoIndex}`);
@@ -307,8 +375,6 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 	args.push('-sn');
 
 	if (decision.video.action === 'transcode') {
-		const fps = input.fps && input.fps > 0 ? input.fps : 24;
-		const gop = Math.max(1, Math.round(fps * segmentDurationSec));
 		appendVideoCodecArgs(args, decision, input, gop, 'single');
 	} else {
 		args.push('-c:v', 'copy');

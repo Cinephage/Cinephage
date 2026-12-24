@@ -20,6 +20,7 @@ import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageP
 import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import { extractMissingFromEmbeddedTracks } from '#lib/server/subtitles/embedded/acquire.js';
 import {
+	CandidateDownloadError,
 	downloadFirstAvailable,
 	logFallback,
 	selectBestCandidate,
@@ -676,6 +677,15 @@ async function searchMissingEpisodeSubtitles(
 										'[MissingSubtitlesTask] Downloaded subtitle for episode'
 									);
 								} catch (downloadError) {
+									if (downloadError instanceof CandidateDownloadError && downloadError.allRefused) {
+										// Known from an earlier run: nothing was downloaded.
+										await recordSearchFailure('episode', episodeId, key);
+										logger.debug(
+											{ episodeId, language: requirement.tag, reason: downloadError.message },
+											'[MissingSubtitlesTask] No acceptable subtitle for episode requirement'
+										);
+										continue;
+									}
 									errorCount++;
 									episodeError =
 										downloadError instanceof Error ? downloadError.message : String(downloadError);

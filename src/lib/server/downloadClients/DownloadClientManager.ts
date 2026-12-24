@@ -799,6 +799,20 @@ export class DownloadClientManager {
 	}
 
 	/**
+	 * Whether nothing can be grabbed with a protocol for now, whatever the
+	 * release: no client is enabled for it, or the one in charge does not answer.
+	 */
+	async isProtocolUnavailable(protocol: DownloadClientProtocol): Promise<boolean> {
+		const selected = await this.getClientForProtocol(protocol);
+		if (!selected) {
+			const clients = protocol === 'torrent' ? await this.getClients() : [];
+			return !clients.some((c) => c.enabled && DEBRID_IMPLEMENTATIONS.has(c.implementation));
+		}
+		if ((selected.client.status?.health ?? 'healthy') === 'healthy') return false;
+		return !(await this.testClientById(selected.client.id)).success;
+	}
+
+	/**
 	 * Select an enabled debrid client with a usable stored token.
 	 *
 	 * Debrid adapters intentionally do not implement IDownloadClient, so they

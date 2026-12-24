@@ -83,7 +83,10 @@ describe('ScoringStage', () => {
 			expect(ctx.computed.bannedReasons).toEqual(['YIFY', 'CAM']);
 		});
 
-		it('passes correct sizeContext for season targets', async () => {
+		it.each([
+			{ type: 'season', seriesId: 's1', seasonNumber: 1, episodeIds: ['e1', 'e2', 'e3'] },
+			{ type: 'series', seriesId: 's1', episodeIds: ['e1', 'e2', 'e3'] }
+		] as const)('passes correct sizeContext for $type targets', async (target) => {
 			mockParse.mockReturnValue({ originalTitle: 'Show.S01' });
 			const scoringResult = {
 				totalScore: 100,
@@ -96,7 +99,7 @@ describe('ScoringStage', () => {
 			mockCalculateEnhancedScore.mockReturnValue({ scoringResult, score: 100 });
 
 			const ctx = makeGrabDecisionContext({
-				target: { type: 'season', seriesId: 's1', seasonNumber: 1, episodeIds: ['e1', 'e2', 'e3'] }
+				target: { ...target, episodeIds: [...target.episodeIds] }
 			});
 			await stage.evaluate(ctx);
 

@@ -18,14 +18,18 @@ export class ScoringStage implements DecisionStage<GrabDecisionContext> {
 
 		const parsed = parser.parse(release.title);
 
-		const sizeContext: SizeValidationContext | undefined =
-			target.type === 'movie'
-				? { mediaType: 'movie' }
-				: target.type === 'episode'
-					? { mediaType: 'tv' }
-					: target.type === 'season'
-						? { mediaType: 'tv', isSeasonPack: true, episodeCount: target.episodeIds.length }
-						: { mediaType: 'tv' };
+		// The size limits are those of one episode: a release of several is measured
+		// by its average, whether it is asked for as a season or as a series.
+		let sizeContext: SizeValidationContext = { mediaType: 'tv' };
+		if (target.type === 'movie') {
+			sizeContext = { mediaType: 'movie' };
+		} else if (target.type !== 'episode') {
+			sizeContext = {
+				mediaType: 'tv',
+				isSeasonPack: true,
+				episodeCount: target.episodeIds.length
+			};
+		}
 
 		const result = qualityFilter.calculateEnhancedScore(
 			parsed,

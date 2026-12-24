@@ -22,6 +22,7 @@ import { getSubtitleProviderManager } from '#lib/server/subtitles/services/Subti
 import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import {
+	CandidateDownloadError,
 	downloadFirstAvailable,
 	logFallback,
 	selectCandidates
@@ -650,6 +651,11 @@ async function searchEpisodeSubtitleUpgrades(
 									'[SubtitleUpgradeTask] Upgraded episode subtitle'
 								);
 							} catch (downloadError) {
+								if (downloadError instanceof CandidateDownloadError && downloadError.allRefused) {
+									// Known from an earlier run: nothing was downloaded.
+									await recordSearchFailure('episode', episode.id, requirementKey(requirement));
+									continue;
+								}
 								errorCount++;
 								episodeError =
 									downloadError instanceof Error ? downloadError.message : String(downloadError);

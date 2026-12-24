@@ -10,9 +10,6 @@
 
 import { RateLimiter } from './RateLimiter';
 import { type RateLimitConfig } from './types';
-import { createChildLogger } from '#lib/logging/index.js';
-
-const log = createChildLogger({ module: 'HostRateLimiter' });
 
 /** Default host rate limit - more conservative than per-indexer */
 const DEFAULT_HOST_RATE_LIMIT: RateLimitConfig = {
@@ -168,31 +165,6 @@ export class HostRateLimiter {
 	}
 
 	/**
-	 * Check and wait if necessary before proceeding.
-	 * Returns the time waited in ms.
-	 */
-	async waitIfNeeded(url: string): Promise<number> {
-		const limiter = this.getLimiterForUrl(url);
-		const waitTime = limiter.getWaitTime();
-
-		if (waitTime > 0) {
-			const host = extractHost(url);
-			log.debug(
-				{
-					host,
-					waitTimeMs: waitTime,
-					currentCount: limiter.getCurrentCount()
-				},
-				'Host rate limited, waiting'
-			);
-			await new Promise((resolve) => setTimeout(resolve, waitTime));
-		}
-
-		limiter.recordRequest();
-		return waitTime;
-	}
-
-	/**
 	 * Get summary of all host rate limiters.
 	 */
 	getSummary(): Array<{
@@ -241,7 +213,8 @@ export class HostRateLimiter {
 
 	/**
 	 * Combined rate limit check for both indexer and host.
-	 * Returns whether the request can proceed and how long to wait if not.
+	 * Returns whether a request could go out now and how long it would wait if not.
+	 * It counts nothing: a request takes its slot in `waitForRequestSlot`.
 	 */
 	checkRateLimits(
 		indexerId: string,
@@ -277,41 +250,6 @@ export class HostRateLimiter {
 		}
 	}
 
-	/**
-	 * Atomically check both rate limits and record the request if it can proceed.
-	 *
-	 * No await occurs between the check and the record, so concurrent callers in
-	 * the same JS event-loop tick each see the updated count from previous callers.
-	 * This prevents the thundering-herd bug where all parallel callers see count=0
-	 * when recording is deferred to after the response.
-	 *
-	 * When canProceed is false the request has NOT been recorded - the caller must
-	 * wait the returned waitTimeMs and then record manually before dispatching.
-	 */
-	checkAndRecord(
-		indexerId: string,
-		url: string,
-		indexerLimiter: RateLimiter
-	): { canProceed: boolean; waitTimeMs: number; reason: string } {
-		const hostLimiter = this.getLimiterForUrl(url);
-
-		// Synchronous - no await between check and record
-		if (indexerLimiter.canProceed() && hostLimiter.canProceed()) {
-			indexerLimiter.recordRequest();
-			hostLimiter.recordRequest();
-			return { canProceed: true, waitTimeMs: 0, reason: 'none' };
-		}
-
-		const indexerWait = indexerLimiter.getWaitTime();
-		const hostWait = hostLimiter.getWaitTime();
-
-		if (indexerWait >= hostWait) {
-			return { canProceed: false, waitTimeMs: indexerWait, reason: `indexer ${indexerId}` };
-		}
-		const host = extractHost(url);
-		return { canProceed: false, waitTimeMs: hostWait, reason: `host ${host}` };
-	}
-
 	private getHostKey(hostname: string): string {
 		const host = hostname.toLowerCase();
 		return this.groupByBaseDomain ? getBaseDomain(host) : host;
@@ -336,54 +274,4 @@ export function getHostRateLimiter(): HostRateLimiter {
  */
 export function resetHostRateLimiter(): void {
 	hostRateLimiterInstance = null;
-}
-
-/**
- * Combined rate limit check for both indexer and host.
- *
- * Use this when making requests to ensure both limits are respected.
- */
-export async function checkRateLimits(
-	indexerId: string,
-	url: string,
-	indexerLimiter: RateLimiter
-): Promise<{ waitedMs: number; limitedBy: 'none' | 'indexer' | 'host' | 'both' }> {
-	const hostLimiter = getHostRateLimiter();
-
-	const indexerWait = indexerLimiter.getWaitTime();
-	const hostWait = hostLimiter.getWaitTime(url);
-
-	// Determine what's limiting us
-	let limitedBy: 'none' | 'indexer' | 'host' | 'both' = 'none';
-	if (indexerWait > 0 && hostWait > 0) {
-		limitedBy = 'both';
-	} else if (indexerWait > 0) {
-		limitedBy = 'indexer';
-	} else if (hostWait > 0) {
-		limitedBy = 'host';
-	}
-
-	// Wait for the longer of the two
-	const totalWait = Math.max(indexerWait, hostWait);
-
-	if (totalWait > 0) {
-		log.debug(
-			{
-				indexerId,
-				url: extractHost(url),
-				indexerWaitMs: indexerWait,
-				hostWaitMs: hostWait,
-				totalWaitMs: totalWait,
-				limitedBy
-			},
-			'Rate limited'
-		);
-		await new Promise((resolve) => setTimeout(resolve, totalWait));
-	}
-
-	// Record requests on both limiters
-	indexerLimiter.recordRequest();
-	hostLimiter.recordRequest(url);
-
-	return { waitedMs: totalWait, limitedBy };
 }

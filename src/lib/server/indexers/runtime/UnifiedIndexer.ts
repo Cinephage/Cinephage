@@ -38,8 +38,7 @@ import { isCloudflareProtected } from '../http/CloudflareDetection';
 import { DownloadHandler, createDownloadHandler } from './DownloadHandler';
 import { SearchCapabilityChecker } from './SearchCapabilityChecker';
 import { getPersistentStatusTracker } from '../status';
-import { getRateLimitRegistry } from '../ratelimit';
-import { getHostRateLimiter, type HostRateLimiter } from '../ratelimit/HostRateLimiter';
+import { getRateLimitRegistry, waitForRequestSlot } from '../ratelimit';
 import { DEFAULT_RATE_LIMIT, type RateLimitConfig } from '../ratelimit/types';
 import { INDEXER_USER_AGENT } from '../http/userAgent.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -97,7 +96,6 @@ export class UnifiedIndexer implements IIndexer {
 	private readonly capabilityChecker: SearchCapabilityChecker;
 	private readonly log: ReturnType<typeof createChildLogger>;
 	private readonly http: IndexerHttp;
-	private readonly hostRateLimiter: HostRateLimiter;
 	readonly additionalCategories: number[];
 	/** True when the user explicitly configured a category restriction (even an empty/open one). */
 	private readonly categoryRestrictionEnabled: boolean;
@@ -252,11 +250,9 @@ export class UnifiedIndexer implements IIndexer {
 				? record.alternateUrls
 				: definition.links.slice(1),
 			userAgent: INDEXER_USER_AGENT,
-			rateLimit: rateLimit ?? DEFAULT_RATE_LIMIT,
 			encoding: definition.encoding,
 			defaultTimeout: definition.requesttimeout
 		});
-		this.hostRateLimiter = getHostRateLimiter();
 
 		// Create database executor for internal streaming indexers
 		if (this.isInternalStreamingIndexer()) {
@@ -383,16 +379,13 @@ export class UnifiedIndexer implements IIndexer {
 		const statusTracker = getPersistentStatusTracker();
 		statusTracker.initialize(this.id, enabled, priority);
 
-		if (rateLimit) {
-			const registry = getRateLimitRegistry();
-			registry.register(this.id, rateLimit);
-		} else if (this.definition.requestdelay) {
-			const registry = getRateLimitRegistry();
-			registry.register(this.id, {
-				requests: 1,
-				periodMs: this.definition.requestdelay * 1000
-			});
-		}
+		// Kept over a change of settings: what was sent before still counts.
+		const { requestdelay } = this.definition;
+		getRateLimitRegistry().updateConfig(
+			this.id,
+			rateLimit ??
+				(requestdelay ? { requests: 1, periodMs: requestdelay * 1000 } : DEFAULT_RATE_LIMIT)
+		);
 	}
 
 	/**
@@ -496,11 +489,6 @@ export class UnifiedIndexer implements IIndexer {
 			}
 			this.log.debug({ url: request.url, method: request.method }, 'Executing search request');
 			try {
-				// Enforce both indexer and host limits per outbound request
-				// to avoid multi-variant search bursts against tracker hosts.
-				await this.checkRateLimit();
-				await this.hostRateLimiter.waitIfNeeded(request.url);
-
 				const results = await this.executeSearchRequest(request, criteria.signal);
 				allResults.push(...results);
 				successfulRequests += 1;
@@ -1118,7 +1106,6 @@ export class UnifiedIndexer implements IIndexer {
 
 		try {
 			await this.ensureLoggedIn();
-			await this.checkRateLimit();
 
 			if (url.startsWith('magnet:')) {
 				const { extractInfoHashFromMagnet } =
@@ -1140,6 +1127,8 @@ export class UnifiedIndexer implements IIndexer {
 					responseTimeMs: Date.now() - startTime
 				};
 			}
+
+			await waitForRequestSlot(this.id, url);
 
 			// Check if URL needs resolution (e.g., HTML page with selectors to extract magnet/torrent URL)
 			// This handles indexers like Torrent Downloads that return a details page URL instead of
@@ -1489,26 +1478,6 @@ export class UnifiedIndexer implements IIndexer {
 				responseTimeMs: Date.now() - startTime
 			};
 		}
-	}
-
-	/**
-	 * Check rate limit before making request
-	 */
-	private async checkRateLimit(): Promise<void> {
-		const registry = getRateLimitRegistry();
-		const limiter = registry.get(this.id);
-
-		if (!limiter.canProceed()) {
-			const waitTime = limiter.getWaitTime();
-			this.log.debug({ waitTimeMs: waitTime }, 'Rate limited, waiting');
-			await this.delay(waitTime);
-		}
-
-		limiter.recordRequest();
-	}
-
-	private delay(ms: number): Promise<void> {
-		return new Promise((resolve) => setTimeout(resolve, ms));
 	}
 }
 

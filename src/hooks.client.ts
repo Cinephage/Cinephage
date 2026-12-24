@@ -1,4 +1,3 @@
-import { isHttpError } from '@sveltejs/kit';
 import type { HandleClientError } from '@sveltejs/kit/hooks';
 
 import { logger } from '#lib/logging/index.js';
@@ -68,11 +67,12 @@ function reportClientError(payload: ClientErrorReportPayload): void {
 	});
 }
 
-export const handleError: HandleClientError = ({ error, event }) => {
-	// SvelteKit 3 routes expected error(...) throws through handleError too.
-	// Surface the authored message and skip crash reporting for them.
-	if (isHttpError(error) && error.status < 500) {
-		return { message: error.body.message, code: 'HTTP_ERROR' };
+export const handleError: HandleClientError = ({ kind, error, event }) => {
+	// Expected `error(...)` throws and unknown addresses come through here too,
+	// as `{ status, message }`. Surface the message and skip crash reporting.
+	if (kind !== 'unknown' && error.status < 500) {
+		const code = kind === 'framework' && error.status === 404 ? 'NOT_FOUND' : 'HTTP_ERROR';
+		return { message: error.message, code: (kind === 'app' && error.code) || code };
 	}
 
 	const supportId = createClientSupportId();
