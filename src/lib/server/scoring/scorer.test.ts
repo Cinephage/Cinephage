@@ -7,7 +7,13 @@ vi.mock('./formats/registry.js', () => ({
 	invalidateFormatCache: () => {}
 }));
 
-import { scoreRelease, isUpgrade, isIdentifiableRelease, parseRelease } from './scorer';
+import {
+	scoreRelease,
+	isUpgrade,
+	isIdentifiableRelease,
+	isSameReleaseTitle,
+	parseRelease
+} from './scorer';
 import { DEFAULT_PROFILES, BALANCED_PROFILE } from './profiles';
 import { BANNED_SCORE } from './types';
 import type { ScoringProfile } from './types';
@@ -847,5 +853,43 @@ describe('Upgrade Detection - existing file without a release name', () => {
 			const result = isUpgrade(renamed, poor, BALANCED_PROFILE);
 			expect(result.improvement).toBe(result.candidate.totalScore - result.existing.totalScore);
 		});
+	});
+});
+
+describe('isSameReleaseTitle', () => {
+	const title = 'Movie.2024.German.DL.1080p.WEB-DL.DD5.1.H.264-GRP';
+
+	it.each([
+		['other separators', 'Movie 2024 German DL 1080p WEB DL DD5 1 H 264 GRP'],
+		['underscores and case', 'movie_2024_german_dl_1080p_web-dl_dd5.1_h.264-grp'],
+		['brackets around words', 'Movie (2024) German DL [1080p] WEB-DL DD5.1 H.264-GRP'],
+		['a site tag at the end', `${title}[rartv]`],
+		['a site domain at the end', `${title} [eztv.re]`],
+		['a site domain in front', `[ www.example.org ] - ${title}`],
+		['a file extension', `${title}.mkv`],
+		['a path to the file', `Movie (2024)/${title}.mkv`]
+	])('sees through %s', (_label, variant) => {
+		expect(isSameReleaseTitle(title, variant)).toBe(true);
+		expect(isSameReleaseTitle(variant, title)).toBe(true);
+	});
+
+	it.each([
+		['group', title, title.replace('GRP', 'GRP2')],
+		['resolution', title, title.replace('1080p', '2160p')],
+		['language', title, title.replace('German', 'French')],
+		['source', title, title.replace('WEB-DL', 'WEBRip')],
+		['year', title, title.replace('2024', '2023')],
+		['revision', title, title.replace('1080p', 'PROPER.1080p')],
+		['bracketed revision', title, `${title}[REPACK]`],
+		['bracketed language', title, `${title}[Dubbed]`],
+		['missing group', title, title.replace('-GRP', '')],
+		['episode', 'Show.S01E01.1080p.WEB.h264-GRP', 'Show.S01E02.1080p.WEB.h264-GRP'],
+		['episode and its pack', 'Show.S01E01.1080p.WEB.h264-GRP', 'Show.S01.1080p.WEB.h264-GRP'],
+		['fansub group', '[GroupA] Show - 01 [1080p]', '[GroupB] Show - 01 [1080p]'],
+		['bracketed quality', '[Group] Show - 01 [1080p]', '[Group] Show - 01 [720p]'],
+		['bracketed audio', 'Show - 01 [AAC2.0]', 'Show - 01 [DDP5.1]'],
+		['nothing left to compare', '[eztv.re]', '[rartv]']
+	])('keeps releases apart that differ in: %s', (_label, a, b) => {
+		expect(isSameReleaseTitle(a, b)).toBe(false);
 	});
 });

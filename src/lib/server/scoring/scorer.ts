@@ -446,6 +446,29 @@ function parseFileName(name: string): ReleaseAttributes {
 	return parseRelease(fileBaseName(name));
 }
 
+/** Bracketed tags that name the site a title was listed on, not the release. */
+const SITE_TAG =
+	/\[\s*(?:rartv|rarbg|eztvx?|ettv|ethd|tgx|(?:www\.)?[a-z0-9-]+\.(?:com|org|net|to|me|io|re|cc|mx|lol|ch|nz|co|info))\s*\]/gi;
+
+/**
+ * Whether two titles are the same release under different spellings: case,
+ * separators and brackets, a file extension, and the tag of the site that
+ * listed it. Every other word has to match, in order, so a different group,
+ * quality, language or episode is never taken for the same release.
+ */
+export function isSameReleaseTitle(a: string, b: string): boolean {
+	const words = (title: string) =>
+		(VIDEO_EXTENSION.test(title) ? title.split(/[\\/]/).pop()! : title)
+			.replace(VIDEO_EXTENSION, '')
+			.replace(SITE_TAG, ' ')
+			.toLowerCase()
+			.split(/[\s._()[\]{}-]+/)
+			.filter(Boolean)
+			.join(' ');
+	const normalized = words(a);
+	return normalized !== '' && normalized === words(b);
+}
+
 /**
  * Check if a release is an upgrade over an existing one.
  *
@@ -482,10 +505,18 @@ export function isUpgrade(
 } {
 	const { minimumImprovement = 0, allowSidegrade = false } = options;
 
+	// The languages of an existing file can come from its probe instead of its
+	// title. The very release it came from must not win on the claim that the
+	// probe disproved, or it would be downloaded again.
+	const existingAttrs =
+		options.existingAttrs && isSameReleaseTitle(existingRelease, candidateRelease)
+			? { ...options.existingAttrs, languages: parseRelease(existingRelease).languages }
+			: options.existingAttrs;
+
 	const existing = scoreRelease(
 		existingRelease,
 		profile,
-		options.existingAttrs,
+		existingAttrs,
 		options.existingSizeBytes,
 		undefined,
 		options.existingProtocol

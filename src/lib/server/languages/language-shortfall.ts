@@ -291,6 +291,35 @@ export function findDisprovedAudioClaim(
 	return claimed.length > 0 ? { claimed, probed: [...probed] } : null;
 }
 
+/** Every name of an item whose words must not be read as language tags. */
+async function loadItemNames(
+	mediaType: 'movie' | 'series',
+	itemId: string,
+	episodeIds: string[]
+): Promise<string[]> {
+	const table = mediaType === 'movie' ? movies : series;
+	const names = await db
+		.select({ title: table.title, originalTitle: table.originalTitle })
+		.from(table)
+		.where(eq(table.id, itemId));
+	const alternates = await db
+		.select({ title: alternateTitles.title })
+		.from(alternateTitles)
+		.where(and(eq(alternateTitles.mediaType, mediaType), eq(alternateTitles.mediaId, itemId)));
+	const episodeTitles =
+		episodeIds.length > 0
+			? await db
+					.select({ title: episodes.title })
+					.from(episodes)
+					.where(inArray(episodes.id, episodeIds))
+			: [];
+	return [
+		...names.flatMap((row) => [row.title, row.originalTitle]),
+		...alternates.map((row) => row.title),
+		...episodeTitles.map((row) => row.title)
+	].filter((name): name is string => !!name);
+}
+
 /**
  * `findDisprovedAudioClaim` for the files just imported for a library item.
  * Never throws: a failed lookup must not fail an import.
@@ -307,28 +336,7 @@ export async function findMislabelledAudio(input: {
 	try {
 		const preference = await resolveAudioPreferenceForItem(mediaType, itemId);
 		if (!findDisprovedAudioClaim(preference, releaseTitle, [], files)) return null;
-
-		const table = mediaType === 'movie' ? movies : series;
-		const names = await db
-			.select({ title: table.title, originalTitle: table.originalTitle })
-			.from(table)
-			.where(eq(table.id, itemId));
-		const alternates = await db
-			.select({ title: alternateTitles.title })
-			.from(alternateTitles)
-			.where(and(eq(alternateTitles.mediaType, mediaType), eq(alternateTitles.mediaId, itemId)));
-		const episodeTitles =
-			episodeIds.length > 0
-				? await db
-						.select({ title: episodes.title })
-						.from(episodes)
-						.where(inArray(episodes.id, episodeIds))
-				: [];
-		const itemNames = [
-			...names.flatMap((row) => [row.title, row.originalTitle]),
-			...alternates.map((row) => row.title),
-			...episodeTitles.map((row) => row.title)
-		].filter((name): name is string => !!name);
+		const itemNames = await loadItemNames(mediaType, itemId, episodeIds);
 		return findDisprovedAudioClaim(preference, releaseTitle, itemNames, files);
 	} catch (error) {
 		logger.warn(
@@ -336,6 +344,57 @@ export async function findMislabelledAudio(input: {
 			'Could not check the audio claim of an imported release'
 		);
 		return null;
+	}
+}
+
+/**
+ * Mark the library files whose release title makes a disproved audio claim
+ * with what the probe found, for the comparison of an upgrade candidate with
+ * the existing file (`buildExistingAttrs`).
+ *
+ * Same rule as for the blocklist, file by file. A shortfall alone is not
+ * enough: if a title with a doubtful tag were overruled as well, two such
+ * releases, neither of them blocklisted, would replace each other forever.
+ *
+ * Never throws: a failed lookup leaves the files to be judged by their titles.
+ */
+export async function markMislabelledFiles<
+	T extends {
+		sceneName?: string | null;
+		relativePath: string;
+		mediaInfo?: ProbedMediaInfo;
+		episodeIds?: string[] | null;
+	}
+>(
+	mediaType: 'movie' | 'series',
+	itemId: string,
+	files: T[]
+): Promise<Array<T & { probedAudioLanguages?: string[] }>> {
+	try {
+		if (files.length === 0) return files;
+		const preference = await resolveAudioPreferenceForItem(mediaType, itemId);
+		const disprovedClaim = (file: T, itemNames: string[]) =>
+			findDisprovedAudioClaim(preference, file.sceneName || file.relativePath, itemNames, [
+				file.mediaInfo
+			]);
+
+		const suspects = files.filter((file) => disprovedClaim(file, []));
+		if (suspects.length === 0) return files;
+		const itemNames = await loadItemNames(
+			mediaType,
+			itemId,
+			suspects.flatMap((file) => file.episodeIds ?? [])
+		);
+		return files.map((file) => {
+			const claim = disprovedClaim(file, itemNames);
+			return claim ? { ...file, probedAudioLanguages: claim.probed } : file;
+		});
+	} catch (error) {
+		logger.warn(
+			{ mediaType, itemId, error: error instanceof Error ? error.message : String(error) },
+			'Could not check the audio claims of existing files'
+		);
+		return files;
 	}
 }
 

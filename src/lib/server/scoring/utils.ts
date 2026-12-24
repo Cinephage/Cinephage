@@ -1,3 +1,4 @@
+import { normalizeLanguageCode } from '#lib/shared/languages.js';
 import type { ReleaseAttributes } from './types.js';
 import { parseRelease } from './scorer.js';
 import type { Codec, HdrFormat, Source } from '../indexers/parser/types.js';
@@ -23,6 +24,25 @@ export interface ExistingFileRecord {
 	relativePath: string;
 	quality?: StoredQuality | null;
 	releaseGroup?: string | null;
+	/**
+	 * Audio languages the probe found. Set only for a file whose release title
+	 * claims a wanted language that the probe disproves
+	 * (`markMislabelledFiles`).
+	 */
+	probedAudioLanguages?: string[];
+}
+
+/**
+ * The language tokens of a file as the probe knows them. Of the title's
+ * pseudo-codes, 'multi' only stays when the file has several languages;
+ * 'orig' names no language, so there is nothing to disprove it with.
+ */
+function probedLanguageTokens(titleTokens: string[], probed: string[]): string[] {
+	const languages = [...new Set(probed.map(normalizeLanguageCode))];
+	const pseudoCodes = titleTokens.filter(
+		(token) => token === 'orig' || (token === 'multi' && languages.length > 1)
+	);
+	return [...pseudoCodes, ...languages];
 }
 
 function isKnownSource(value: string | undefined): value is Source {
@@ -49,11 +69,18 @@ export function buildExistingAttrs(
 			(quality.hdrFormats && quality.hdrFormats.length > 0) ||
 			(quality.hdr && !UNKNOWN_VALUES.has(quality.hdr)));
 
-	if (!hasStoredQuality) {
+	const probedLanguages = existingFile.probedAudioLanguages;
+	if (!hasStoredQuality && !probedLanguages) {
 		return undefined;
 	}
 
 	const attrs = parseRelease(sceneName);
+	if (probedLanguages) {
+		attrs.languages = probedLanguageTokens(attrs.languages, probedLanguages);
+	}
+	if (!hasStoredQuality) {
+		return attrs;
+	}
 
 	if (quality.resolution && !UNKNOWN_VALUES.has(quality.resolution)) {
 		attrs.resolution = quality.resolution as ReleaseAttributes['resolution'];
