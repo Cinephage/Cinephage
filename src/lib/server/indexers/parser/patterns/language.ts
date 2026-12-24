@@ -314,10 +314,16 @@ const SUBTITLE_MARKER_IN_NAME =
 /** A remainder that opens with a marker would be split into other clauses. */
 const LEADING_SUBTITLE_MARKER = /^\s*(?:subs?|subtitles?)\b/i;
 
+/** TRUEFRENCH and the VF variants name a dub. */
+const DUB_ONLY_TAG = /^(?:truefrench|vf[fqbi2]?|vo[fq])$/i;
+
 /** The language code a single word stands for, if it is a language tag. */
 export function languageCodeOf(word: string | undefined): string | undefined {
 	return word ? LANGUAGE_PATTERNS.find(({ pattern }) => pattern.test(word))?.code : undefined;
 }
+
+/** The words that open a list of subtitle languages. */
+const SUBTITLE_LIST_WORD = '(?:subs?|subtitles?|titles)';
 
 /**
  * True when a title clause announces subtitle languages rather than audio.
@@ -327,10 +333,90 @@ export function languageCodeOf(word: string | undefined): string | undefined {
  * Eng, Zho` carries Russian/Chinese audio and an English subtitle, so those
  * tags must not count as audio evidence.
  */
-const SUBTITLE_CLAUSE = /^\s*(?:subs?|subtitles?|titles)\b/i;
+const SUBTITLE_CLAUSE = new RegExp(`^\\s*${SUBTITLE_LIST_WORD}\\b`, 'i');
 
 /** A mid-title subtitle marker, e.g. `Movie.2026.Sub.Eng.1080p`. */
-const INLINE_SUBTITLE_MARKER = /(?:^|[.\s_-])(?:subs?|subtitles?|titles)\s*[.:\s_-].*$/i;
+const INLINE_SUBTITLE_MARKER = new RegExp(
+	`(?:^|[.\\s_-])${SUBTITLE_LIST_WORD}\\s*[.:\\s_-].*$`,
+	'i'
+);
+
+/**
+ * A word that marks the tags in front of it as subtitle languages; "multi"
+ * may be glued on (`MultiSub`). "Subbed" and "Subtitled" only look back: they
+ * open no list, and a bare SUBBED flags hardcoded subtitles without saying
+ * anything about the tags behind it.
+ */
+const SUBTITLE_MARKER = new RegExp(`^(multi)?(?:(${SUBTITLE_LIST_WORD})|subbed|subtitled)$`, 'i');
+
+/**
+ * What may stand between a marker and the language tag directly in front of it.
+ * Not "&" or "+" ("German & Subs" announces German and subtitles), and not a
+ * dash or slash with spaces around it, which separates two sections.
+ */
+const MARKER_JOINERS = /^(?:[\s._,]+|[/-])$/;
+
+/** What makes two language tags one list: "Ger, Eng", "Ger-Eng", "Ger & Eng". */
+const LIST_JOINERS = /^(?:\s*[,&+]\s*|[/-])$/;
+
+/** What may stand between a marker and the first language of its own list. */
+const LIST_OPENING = /^[\s._:,/&([-]*$/;
+
+/**
+ * Drop the language tags a subtitle marker claims; a list word stays. Only the tag directly in
+ * front of it is certainly a subtitle language: `German.Subbed`, `Eng.Subs`,
+ * `[Eng-Subs]`, and in `KOREAN.ENG.SUBS` the English one. Tags further in front
+ * go with it only as an explicit list (`Ger, Eng Subs`, `Ger-Eng-Sub`), since a
+ * run separated by dots or spaces starts with the audio track as a rule.
+ * `MULTi.SUBS` and `[MultiSub]` announce a choice of subtitles, and what
+ * precedes "multi" stays (`Eng Fre Multi Subs` keeps both).
+ *
+ * A `Sub`/`Subs` marker that goes on to name languages heads its own list
+ * (`JPN AAC SUB ITA ENG`, `JPN SUB ITA`): the tag in front of it is the audio
+ * track, and the list behind it is left to INLINE_SUBTITLE_MARKER.
+ */
+function stripSubtitledLanguages(text: string): string {
+	// Odd entries are words, even entries are what stands between them.
+	const parts = text.split(/([a-z]+)/i);
+	for (let marker = 1; marker < parts.length; marker += 2) {
+		const match = parts[marker].match(SUBTITLE_MARKER);
+		if (!match) continue;
+		const gluedMulti = match[1] !== undefined;
+		const headsList =
+			match[2] !== undefined &&
+			LIST_OPENING.test(parts[marker + 1]) &&
+			languageCodeOf(parts[marker + 2]) !== undefined;
+
+		let first = marker;
+		while (!gluedMulti && first > 1) {
+			const joiner = first === marker ? MARKER_JOINERS : LIST_JOINERS;
+			if (!joiner.test(parts[first - 1])) break;
+			const code = languageCodeOf(parts[first - 2]);
+			// "multi" only belongs to the marker right behind it; any other
+			// tag belongs to it unless the marker heads a list of its own.
+			if (!code || (code === 'multi' ? first !== marker : headsList)) break;
+			// The French dub tags say which audio it is, never which subtitles.
+			if (DUB_ONLY_TAG.test(parts[first - 2])) break;
+			// "Dual" counts by the word behind it: blanking "German" in "Dual
+			// German Subs" would leave "Dual Subs", which reads as multi.
+			if (/^dual$/i.test(parts[first - 4] ?? '')) break;
+			first -= 2;
+			if (code === 'multi') break;
+		}
+		if (first === marker && !gluedMulti) continue;
+
+		// "Sub", "Subs" and their like stay: INLINE_SUBTITLE_MARKER cuts what
+		// follows them, and would not without the word.
+		if (match[2] !== undefined && !gluedMulti) {
+			parts.fill('', first, marker - 1);
+			continue;
+		}
+		parts.fill('', first, marker + 1);
+		// A space stays, so that a list word behind still counts as one.
+		parts[marker + 1] = parts[marker + 1].replace(/^[\s._,/&-]+/, ' ');
+	}
+	return parts.join('');
+}
 
 /**
  * Drop subtitle-language clauses from a release title before audio-language
@@ -345,7 +431,7 @@ export function stripSubtitleClauses(title: string): string {
 		.map((part) => part.trim())
 		.filter((part) => part !== '' && !SUBTITLE_CLAUSE.test(part))
 		.join(' + ');
-	return kept.replace(INLINE_SUBTITLE_MARKER, '').trim();
+	return stripSubtitledLanguages(kept).replace(INLINE_SUBTITLE_MARKER, '').trim();
 }
 
 /**
