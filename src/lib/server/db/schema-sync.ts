@@ -303,8 +303,10 @@ import {
  * movies and series - the resolution ceiling of a requester and of a title
  * Version 229: unmatched_files.parsed_artist - parsed artist name for unmatched music
  *   folders, alongside the existing parsedTitle/parsedYear columns.
+ * Version 218: music_catalog_artists / music_catalog_albums - compressed local copy
+ *   of MusicBrainz for library artists.
  */
-export const CURRENT_SCHEMA_VERSION = 229;
+export const CURRENT_SCHEMA_VERSION = 230;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -2186,6 +2188,19 @@ const TABLE_DEFINITIONS: string[] = [
 		"source" text NOT NULL DEFAULT 'chapters',
 		"created_at" text NOT NULL,
 		"updated_at" text NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_catalog_artists" (
+		"mbid" text PRIMARY KEY NOT NULL,
+		"payload" blob NOT NULL,
+		"fetched_at" text NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_catalog_albums" (
+		"release_group_mbid" text PRIMARY KEY NOT NULL,
+		"artist_mbid" text NOT NULL,
+		"payload" blob NOT NULL,
+		"fetched_at" text NOT NULL
 	)`
 ];
 
@@ -2412,7 +2427,8 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_media_reports_reporter" ON "media_reports" ("reported_by", "status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_segments_file" ON "media_segments" ("kind", "file_id")`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_media_segments_unique" ON "media_segments" ("kind", "file_id", "type", "start_sec")`
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_media_segments_unique" ON "media_segments" ("kind", "file_id", "type", "start_sec")`,
+	`CREATE INDEX IF NOT EXISTS "idx_music_catalog_albums_artist" ON "music_catalog_albums" ("artist_mbid")`
 ];
 
 /**

@@ -5632,3 +5632,21 @@ export type TrackRecord = typeof tracks.$inferSelect;
 export type NewTrackRecord = typeof tracks.$inferInsert;
 export type TrackFileRecord = typeof trackFiles.$inferSelect;
 export type NewTrackFileRecord = typeof trackFiles.$inferInsert;
+
+/** Compressed MusicBrainz copy for library artists; see `music/catalog-cache.ts`. */
+export const musicCatalogArtists = sqliteTable('music_catalog_artists', {
+	mbid: text('mbid').primaryKey(),
+	payload: blob('payload', { mode: 'buffer' }).notNull(),
+	fetchedAt: text('fetched_at').notNull()
+});
+
+export const musicCatalogAlbums = sqliteTable(
+	'music_catalog_albums',
+	{
+		releaseGroupMbid: text('release_group_mbid').primaryKey(),
+		artistMbid: text('artist_mbid').notNull(),
+		payload: blob('payload', { mode: 'buffer' }).notNull(),
+		fetchedAt: text('fetched_at').notNull()
+	},
+	(table) => [index('idx_music_catalog_albums_artist').on(table.artistMbid)]
+);

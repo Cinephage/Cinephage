@@ -164,6 +164,7 @@ interface RawRelease {
 		'primary-type'?: string | null;
 		'secondary-types'?: string[] | null;
 		'first-release-date'?: string | null;
+		genres?: Array<{ name?: string | null }> | null;
 	} | null;
 }
 
@@ -969,7 +970,8 @@ export class MusicBrainzClient {
 			this.request<{ releases?: RawRelease[] }>('/release', {
 				...(status ? { status } : {}),
 				'release-group': releaseGroupMbid,
-				inc: 'recordings+artist-credits+release-groups',
+				// Labels and genres so a cached album page is as full as a live one.
+				inc: 'recordings+artist-credits+release-groups+labels+genres',
 				limit
 			});
 
@@ -1010,6 +1012,7 @@ export class MusicBrainzClient {
 				secondaryTypes: rawGroup['secondary-types'] ?? [],
 				firstReleaseDate: rawGroup['first-release-date'] ?? release.date ?? null,
 				year: yearOf(rawGroup['first-release-date'] ?? release.date),
+				genres: (rawGroup.genres ?? []).flatMap((genre) => (genre.name ? [genre.name] : [])),
 				artist
 			},
 			release

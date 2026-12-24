@@ -39,6 +39,13 @@ import {
 	storedAlbums
 } from './album-identity.js';
 import type { MusicRelease } from './types.js';
+import {
+	allReleaseGroups,
+	cacheAlbum,
+	readAlbum,
+	readArtist,
+	writeArtist
+} from './catalog-cache.js';
 import { matchPlayableTracks } from './library-overlay.js';
 
 export const MBID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -463,10 +470,18 @@ async function loadAlbumFromMusicBrainz(mbid: string): Promise<MusicAlbumPageDat
 	return cachedByKey(`album:${mbid}`, async () => {
 		let group: Awaited<ReturnType<typeof musicBrainz.getReleaseGroupWithReleases>>['group'];
 		let releases: Awaited<ReturnType<typeof musicBrainz.getReleaseGroupWithReleases>>['releases'];
-		try {
-			({ group, releases } = await musicBrainz.getReleaseGroupWithReleases(mbid));
-		} catch {
-			throw error(404, 'Album not found on MusicBrainz');
+		const cached = readAlbum(mbid);
+		if (cached) {
+			({ group } = cached);
+			releases = [cached.release];
+		} else {
+			try {
+				({ group, releases } = await musicBrainz.getReleaseGroupWithReleases(mbid));
+			} catch {
+				throw error(404, 'Album not found on MusicBrainz');
+			}
+			// Kept for next time without holding this page for it.
+			void cacheAlbum(mbid, group.artist.mbid).catch(() => {});
 		}
 
 		const deezerAlbum = await withEnrichmentTimeout(
@@ -521,7 +536,7 @@ async function loadAlbumFromMusicBrainz(mbid: string): Promise<MusicAlbumPageDat
 			// request this page cannot avoid paying the rate gate for.
 			let mbRelease: MusicRelease;
 			try {
-				mbRelease = await musicBrainz.getRelease(primary.mbid);
+				mbRelease = cached?.release ?? (await musicBrainz.getRelease(primary.mbid));
 			} catch {
 				throw error(404, 'Album not found on MusicBrainz');
 			}
@@ -684,29 +699,13 @@ async function loadArtistFromDeezer(id: number, rawId: string): Promise<MusicArt
 	});
 }
 
-/**
- * Every release group, a hundred to a request. A page that fails ends the list
- * there: a partial discography beats none.
- */
-async function allReleaseGroups(artist: { mbid: string; name: string }) {
-	const found: Awaited<ReturnType<typeof musicBrainz.getArtistReleaseGroups>>['releaseGroups'] = [];
-	// Bounds what one artist can cost everyone else waiting on the rate gate.
-	for (let page = 0; page < 10; page += 1) {
-		const result = await musicBrainz
-			.getArtistReleaseGroups(artist.mbid, artist, { limit: 100, offset: page * 100 })
-			.catch(() => null);
-		if (!result) break;
-		found.push(...result.releaseGroups);
-		if ((page + 1) * 100 >= result.total) break;
-	}
-	return found;
-}
-
 async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageData> {
 	return cachedByKey(`artist:${mbid}`, async () => {
+		// Library artists have a local copy, which skips the rate gate entirely.
+		const cached = readArtist(mbid);
 		let artist;
 		try {
-			artist = await musicBrainz.getArtist(mbid);
+			artist = cached?.artist ?? (await musicBrainz.getArtist(mbid));
 		} catch {
 			throw error(404, 'Artist not found on MusicBrainz');
 		}
@@ -719,7 +718,11 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 		// slow or unresponsive Deezer degrades this page gracefully instead of
 		// adding its own several-second wait on top of MusicBrainz's.
 		const [releaseGroups, supplement] = await Promise.all([
-			allReleaseGroups({ mbid, name: artist.name }),
+			cached?.releaseGroups ??
+				allReleaseGroups({ mbid, name: artist.name }).then((found) => {
+					if (found.complete) writeArtist(mbid, { artist, releaseGroups: found.releaseGroups });
+					return found.releaseGroups;
+				}),
 			withEnrichmentTimeout(fetchDeezerArtistSupplement(artist.name), {
 				deezerId: null,
 				fans: null,

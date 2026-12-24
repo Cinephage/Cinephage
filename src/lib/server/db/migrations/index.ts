@@ -227,6 +227,7 @@ import { migration_v226 } from './226-two-factor.js';
 import { migration_v227 } from './227-livetv-recordings.js';
 import { migration_v228 } from './228-request-quality-limits.js';
 import { migration_v229 } from './229-add-unmatched-files-parsed-artist.js';
+import { migration_v230 } from './230-add-music-catalog-cache.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -454,5 +455,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v226,
 	migration_v227,
 	migration_v228,
-	migration_v229
+	migration_v229,
+	migration_v230
 ];

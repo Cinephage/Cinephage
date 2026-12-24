@@ -2,8 +2,9 @@
 	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
 	import { SvelteMap } from 'svelte/reactivity';
-	import { CheckSquare, ChevronRight, Search, X, XSquare } from '@lucide/svelte';
+	import { CheckSquare, ChevronRight, RefreshCw, Search, X, XSquare } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
 	import ArtistHero from '#lib/components/music/ArtistHero.svelte';
 	import MusicRowCard from '#lib/components/discover/MusicRowCard.svelte';
@@ -38,6 +39,7 @@
 		data
 	}: {
 		data: {
+			provider: 'deezer' | 'musicbrainz';
 			artist: {
 				mbid: string | null;
 				deezerId: number | null;
@@ -232,6 +234,31 @@
 		typeof artist.deezerId === 'number' ? `https://www.deezer.com/artist/${artist.deezerId}` : null
 	);
 
+	// Only a library artist's MusicBrainz page is served from a stored copy.
+	const refreshableId = $derived(
+		data.provider === 'musicbrainz' && data.library ? data.libraryArtistId : null
+	);
+	let refreshing = $state(false);
+	async function refresh() {
+		if (refreshing || !refreshableId) return;
+		refreshing = true;
+		try {
+			const response = await fetch(withBase(`/api/music/artists/${refreshableId}/refresh`), {
+				method: 'POST'
+			});
+			const body = (await response.json().catch(() => ({}))) as { error?: string };
+			if (!response.ok) throw new Error(body.error ?? m.music_refreshFailed());
+			toasts.success(m.music_refreshSuccess());
+			await invalidateAll();
+		} catch (error) {
+			toasts.error(m.music_refreshFailed(), {
+				description: error instanceof Error ? error.message : undefined
+			});
+		} finally {
+			refreshing = false;
+		}
+	}
+
 	function goBack(e: MouseEvent) {
 		e.preventDefault();
 		if (window.history.length > 1) window.history.back();
@@ -262,6 +289,9 @@
 		onBack={goBack}
 		{sourceUrl}
 		{deezerUrl}
+		extraActions={refreshableId
+			? [{ key: 'refresh', icon: RefreshCw, label: m.action_refresh(), onSelect: refresh }]
+			: []}
 		songCount={data.library?.songCount ?? 0}
 		fileStats={data.library?.fileStats ?? null}
 		readOnly
