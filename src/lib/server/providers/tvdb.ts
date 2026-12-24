@@ -47,8 +47,6 @@ async function readSetting(key: string): Promise<string | null> {
  * overviews and release windows stay TMDB's job.
  */
 export class TvdbClient {
-	private token: string | null = null;
-
 	async isConfigured(): Promise<boolean> {
 		return Boolean(await readSetting('tvdb_api_key'));
 	}
@@ -90,7 +88,6 @@ export class TvdbClient {
 		}
 
 		cache = { token, apiKeyFingerprint: fingerprint, obtainedAt: Date.now() };
-		this.token = token;
 		return token;
 	}
 
@@ -99,38 +96,17 @@ export class TvdbClient {
 	 * missing schedule is not an error for a backfill that runs over a library.
 	 */
 	async getSeriesSchedule(tvdbId: number): Promise<SeriesSchedule | null> {
-		const token = this.token ?? (await this.authenticate());
-		if (!token) return null;
-
 		try {
-			const response = await fetch(`${BASE}/series/${tvdbId}/extended`, {
-				headers: { Authorization: `Bearer ${token}` },
-				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-			});
-
-			if (response.status === 401) {
-				cache = null;
-				this.token = null;
-				const refreshed = await this.authenticate();
-				if (!refreshed) return null;
-				return this.getSeriesSchedule(tvdbId);
-			}
-
-			if (!response.ok) {
-				logger.debug({ tvdbId, status: response.status }, '[Tvdb] Series lookup failed');
-				return null;
-			}
-
-			const payload = (await response.json()) as {
+			const payload = await this.authorizedGet<{
 				data?: {
 					airsTime?: string | null;
 					airsDays?: Record<string, boolean> | null;
 					originalNetwork?: { name?: string; country?: string } | null;
 					originalCountry?: string | null;
 				};
-			};
+			}>(`/series/${tvdbId}/extended`);
 
-			const data = payload.data;
+			const data = payload?.data;
 			if (!data) return null;
 
 			const airsDays = Object.entries(data.airsDays ?? {})
@@ -144,7 +120,7 @@ export class TvdbClient {
 				network: data.originalNetwork?.name ?? null
 			};
 		} catch (error) {
-			logger.warn({ err: error, tvdbId }, '[Tvdb] Series lookup threw');
+			logger.warn({ err: error, tvdbId }, '[Tvdb] Series lookup failed');
 			return null;
 		}
 	}
@@ -201,11 +177,11 @@ export class TvdbClient {
 
 	/** GET with auth; null on 404, throws TvdbUnavailableError on anything else that failed. */
 	private async authorizedGet<T>(path: string, retried = false): Promise<T | null> {
-		const token = this.token ?? (await this.authenticate());
-		if (!token) throw new TvdbUnavailableError('TVDB is not configured or refused the login');
-
+		let token: string | null;
 		let response: Response;
 		try {
+			token = await this.authenticate();
+			if (!token) throw new Error('not configured, or the login was refused');
 			response = await fetch(`${BASE}${path}`, {
 				headers: { Authorization: `Bearer ${token}` },
 				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
@@ -217,8 +193,8 @@ export class TvdbClient {
 		}
 
 		if (response.status === 401 && !retried) {
-			cache = null;
-			this.token = null;
+			// A login that ran meanwhile has already replaced it.
+			if (cache?.token === token) cache = null;
 			return this.authorizedGet<T>(path, true);
 		}
 		if (response.status === 404) return null;
