@@ -400,6 +400,7 @@ export class DownloadClientManager {
 			allowTv: isDebrid ? (input.allowTv ?? true) : true,
 			movieCategory: isDebrid ? 'movies' : (input.movieCategory ?? 'movies'),
 			tvCategory: isDebrid ? 'tv' : (input.tvCategory ?? 'tv'),
+			categoryMap: !isDebrid && input.musicCategory ? { music: input.musicCategory } : null,
 			recentPriority: isDebrid ? 'normal' : (input.recentPriority ?? 'normal'),
 			olderPriority: isDebrid ? 'normal' : (input.olderPriority ?? 'normal'),
 			initialState: isDebrid ? 'start' : (input.initialState ?? 'start'),
@@ -479,6 +480,13 @@ export class DownloadClientManager {
 		if (updates.allowTv !== undefined) updateData.allowTv = updates.allowTv;
 		if (updates.movieCategory !== undefined) updateData.movieCategory = updates.movieCategory;
 		if (updates.tvCategory !== undefined) updateData.tvCategory = updates.tvCategory;
+		if (updates.musicCategory !== undefined) {
+			// An empty field removes the category; other kinds in the map stay.
+			const categoryMap = { ...existing.categoryMap };
+			if (updates.musicCategory) categoryMap.music = updates.musicCategory;
+			else delete categoryMap.music;
+			updateData.categoryMap = categoryMap;
+		}
 		if (updates.recentPriority !== undefined) updateData.recentPriority = updates.recentPriority;
 		if (updates.olderPriority !== undefined) updateData.olderPriority = updates.olderPriority;
 		if (updates.initialState !== undefined) updateData.initialState = updates.initialState;

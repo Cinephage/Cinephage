@@ -18,6 +18,7 @@ import { musicProfileService } from './MusicProfileService.js';
 import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
 import { parseMusicStreamUrl } from './stream-url.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
+import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 
 const logger = createChildLogger({ module: 'MusicSearchService', logDomain: 'system' });
 
@@ -59,6 +60,12 @@ export interface MusicReleaseCandidate {
 	reasons?: string[];
 }
 
+/** Without a client there is nothing to search with, and no row to report. */
+async function useSoulseek(requested: boolean | undefined): Promise<boolean> {
+	if (!requested) return false;
+	return Boolean(await getDownloadClientManager().getClientForProtocol('soulseek'));
+}
+
 /** Audio categories are the only ones worth offering for an album. */
 export function isAudioCategory(category: number): boolean {
 	return category >= 3000 && category < 4000;
@@ -87,6 +94,10 @@ export interface MusicSearchMeta {
 	indexerCount: number;
 	indexerResults: Record<string, MusicSearchIndexerResult>;
 	rejectedIndexers?: RejectedIndexer[];
+	/** Pipeline stages: deduplicated, matching the title, then actually offered. */
+	afterDedup: number;
+	afterFiltering: number;
+	afterEnrichment: number;
 }
 
 /** Builds the reportable search meta from an indexer-manager result, the
@@ -94,7 +105,7 @@ export interface MusicSearchMeta {
  *  optional Soulseek pass run alongside it. */
 function buildSearchMeta(
 	result: SearchResult,
-	totalCandidateCount: number,
+	matchingCount: number,
 	shown: MusicReleaseCandidate[],
 	soulseek: { count: number; durationMs: number; error?: string } | null
 ): MusicSearchMeta {
@@ -115,14 +126,37 @@ function buildSearchMeta(
 			error: soulseek.error
 		};
 	}
+	const soulseekCount = soulseek?.count ?? 0;
+	const raw = result.indexerResults.reduce((sum, ir) => sum + ir.results.length, soulseekCount);
+	const deduplicated = (result.releases?.length ?? 0) + soulseekCount;
 	return {
-		totalResults: totalCandidateCount,
+		totalResults: raw,
+		afterDedup: deduplicated,
+		afterFiltering: matchingCount,
+		afterEnrichment: shown.length,
 		rejectedCount: shown.filter((candidate) => candidate.accepted === false).length,
 		searchTimeMs: Math.max(result.searchTimeMs, soulseek?.durationMs ?? 0),
 		indexerCount: Object.keys(indexerResults).length,
 		indexerResults,
 		rejectedIndexers: result.rejectedIndexers
 	};
+}
+
+/**
+ * The text sent to indexers. They match words literally and release names drop
+ * punctuation, so "Album: Subtitle" or a curly apostrophe finds nothing.
+ */
+export function musicSearchQuery(...parts: string[]): string {
+	const raw = parts.join(' ');
+	const cleaned = raw
+		.replace(/['\u2018\u2019`]/g, '')
+		.replace(/[:;,"\u201c\u201d()[\]{}/\\|\u2013\u2014\u2026-]+/g, ' ')
+		// Only at the end of a word, so a name like P!nk keeps its spelling.
+		.replace(/[!?.]+(?=\s|$)/g, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+	// A name made only of punctuation is still a name.
+	return cleaned || raw;
 }
 
 /** Below this a title is a different record, not a sloppy match. */
@@ -263,7 +297,7 @@ export class MusicSearchService {
 		// should not pay both waits in sequence.
 		const soulseekStart = Date.now();
 		let soulseekError: string | undefined;
-		const soulseek = options.soulseek
+		const soulseek = (await useSoulseek(options.soulseek))
 			? soulseekSearchService.searchForAlbum(albumId, profile).catch((error) => {
 					soulseekError = error instanceof Error ? error.message : String(error);
 					logger.warn({ albumId, error: soulseekError }, '[MusicSearch] Soulseek search failed');
@@ -274,7 +308,7 @@ export class MusicSearchService {
 		const result = await manager.search(
 			{
 				searchType: 'music',
-				query: `${row.artist} ${row.title}`,
+				query: musicSearchQuery(row.artist, row.title),
 				artist: row.artist,
 				album: row.title,
 				year: row.year ?? undefined,
@@ -330,7 +364,7 @@ export class MusicSearchService {
 			artist: row.artist,
 			profile: { id: profile.id, name: profile.name },
 			candidates: ranked,
-			meta: buildSearchMeta(result, candidates.length, ranked, soulseekMeta)
+			meta: buildSearchMeta(result, relevant.length, ranked, soulseekMeta)
 		};
 	}
 
@@ -373,7 +407,7 @@ export class MusicSearchService {
 		// indexers, never instead of them, and only when the caller wants it.
 		const soulseekStart = Date.now();
 		let soulseekError: string | undefined;
-		const soulseek = options.soulseek
+		const soulseek = (await useSoulseek(options.soulseek))
 			? soulseekSearchService.searchForTrack(trackId, profile).catch((error) => {
 					soulseekError = error instanceof Error ? error.message : String(error);
 					logger.warn(
@@ -387,7 +421,7 @@ export class MusicSearchService {
 		const result = await manager.search(
 			{
 				searchType: 'music',
-				query: `${row.artist} ${row.title}`,
+				query: musicSearchQuery(row.artist, row.title),
 				artist: row.artist,
 				album: row.albumTitle,
 				year: row.year ?? undefined,
@@ -432,7 +466,7 @@ export class MusicSearchService {
 			artist: row.artist,
 			profile: { id: profile.id, name: profile.name },
 			candidates: ranked,
-			meta: buildSearchMeta(result, candidates.length, ranked, soulseekMeta)
+			meta: buildSearchMeta(result, relevant.length, ranked, soulseekMeta)
 		};
 	}
 
@@ -471,7 +505,7 @@ export class MusicSearchService {
 		const result = await manager.search(
 			{
 				searchType: 'music',
-				query: artistRow.name,
+				query: musicSearchQuery(artistRow.name),
 				artist: artistRow.name,
 				categories: getCategoriesForSearchType('music'),
 				limit: options.limit ?? 60

@@ -203,7 +203,12 @@
 						</span>
 						<span class="badge badge-ghost badge-sm">
 							{m.common_tvShows()}: {client.tvCategory ?? '-'}
-						</span>{/if}
+						</span>
+						{#if client.categoryMap?.music}
+							<span class="badge badge-ghost badge-sm">
+								{m.unmatched_filters_music()}: {client.categoryMap.music}
+							</span>
+						{/if}{/if}
 				</div>
 
 				<div
@@ -377,6 +382,11 @@
 									<span class="badge badge-ghost badge-sm">
 										{m.common_tvShows()}: {client.tvCategory ?? '-'}
 									</span>
+									{#if client.categoryMap?.music}
+										<span class="badge badge-ghost badge-sm">
+											{m.unmatched_filters_music()}: {client.categoryMap.music}
+										</span>
+									{/if}
 								{/if}
 							</div>
 						</td>

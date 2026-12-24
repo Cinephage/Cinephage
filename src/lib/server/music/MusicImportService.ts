@@ -296,7 +296,11 @@ export class MusicImportService {
 			throw new ValidationError('The album has no root folder to import into');
 		}
 		const rootFolder = db
-			.select({ path: rootFolders.path, readOnly: rootFolders.readOnly })
+			.select({
+				path: rootFolders.path,
+				readOnly: rootFolders.readOnly,
+				preserveSymlinks: rootFolders.preserveSymlinks
+			})
 			.from(rootFolders)
 			.where(eq(rootFolders.id, album.rootFolderId))
 			.get();
@@ -386,7 +390,10 @@ export class MusicImportService {
 			for (const { file, relativePath } of planned) {
 				const target = path.join(destinationFolder, relativePath);
 				await fs.mkdir(path.dirname(target), { recursive: true });
-				await this.placeFile(file.absolutePath, target, options);
+				await this.placeFile(file.absolutePath, target, {
+					...options,
+					preserveSymlinks: rootFolder.preserveSymlinks ?? false
+				});
 				imported += 1;
 			}
 			await this.indexFiles(albumId, destinationFolder, planned, trackIdByPath, album.mediaItemId);
@@ -482,7 +489,11 @@ export class MusicImportService {
 	private async placeFile(
 		source: string,
 		target: string,
-		options: { importMode?: 'move' | 'copy' | 'symlink'; preferHardlink?: boolean }
+		options: {
+			importMode?: 'move' | 'copy' | 'symlink';
+			preferHardlink?: boolean;
+			preserveSymlinks?: boolean;
+		}
 	): Promise<void> {
 		if (await fs.lstat(target).catch(() => null)) return;
 
@@ -491,8 +502,13 @@ export class MusicImportService {
 				? await moveFile(source, target)
 				: options.importMode === 'symlink'
 					? await createSymlinkImport(source, target)
-					: options.preferHardlink
-						? await transferFile(source, target, true)
+					: options.preferHardlink || options.preserveSymlinks
+						? await transferFile(
+								source,
+								target,
+								Boolean(options.preferHardlink),
+								options.preserveSymlinks
+							)
 						: null;
 		if (result) {
 			if (!result.success) throw new ValidationError(result.error ?? `Could not place ${target}`);

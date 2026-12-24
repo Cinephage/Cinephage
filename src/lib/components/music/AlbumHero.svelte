@@ -15,6 +15,7 @@
 		Zap
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import DownloadingBadge from './DownloadingBadge.svelte';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { imageError } from '#lib/actions/image-error.js';
 	import { formatBytes, formatDisplayDateShort } from '#lib/utils/format.js';
@@ -61,6 +62,8 @@
 		 *  viewer can add it - an "Add to Library" button next to status. */
 		onAddToLibrary?: (() => void) | null;
 		addToLibraryBusy?: boolean;
+		/** The library album whose downloads the header reports. Unset on Discover. */
+		downloadsFor?: string | null;
 	};
 
 	let {
@@ -86,7 +89,8 @@
 		extraActions = [],
 		libraryHref = null,
 		onAddToLibrary = null,
-		addToLibraryBusy = false
+		addToLibraryBusy = false,
+		downloadsFor = null
 	}: Props = $props();
 
 	const runtime = $derived(formatRuntime(album.duration));
@@ -365,10 +369,6 @@
 									>
 								{:else if progress.percent > 0}
 									<span class="badge badge-sm badge-primary">{progress.percent}%</span>
-								{:else}
-									<span class="badge border-none bg-warning/15 badge-sm text-warning"
-										>{m.common_missing()}</span
-									>
 								{/if}
 								{#if album.sizeBytes}
 									<span class="badge badge-sm badge-info">{formatBytes(album.sizeBytes)}</span>
@@ -377,6 +377,9 @@
 								<span class="badge badge-outline badge-sm">
 									{m.music_tracksShort({ count: album.trackCount })}
 								</span>
+							{/if}
+							{#if downloadsFor}
+								<DownloadingBadge albumId={downloadsFor} />
 							{/if}
 							{#if libraryHref}
 								<a href={resolvePath(libraryHref)} class="btn gap-1 btn-outline btn-primary btn-sm">

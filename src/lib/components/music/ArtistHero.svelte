@@ -17,6 +17,7 @@
 		Zap
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import DownloadingBadge from './DownloadingBadge.svelte';
 	import { formatBytes, formatDisplayDateShort, formatDuration } from '#lib/utils/format.js';
 	import { imageError } from '#lib/actions/image-error.js';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -88,6 +89,8 @@
 		/** Set on a catalog page whose artist is not yet in the library. */
 		onAddToLibrary?: (() => void) | null;
 		addToLibraryBusy?: boolean;
+		/** The library artist whose downloads the header reports. Unset on Discover. */
+		downloadsFor?: string | null;
 		similarArtists?: ArtistHeroSimilarArtist[];
 		/** Scoped to songs actually present (file or stream-shortcut), not the
 		 *  whole discography - "how much is here", not "how much exists". */
@@ -124,6 +127,7 @@
 		libraryHref = null,
 		onAddToLibrary = null,
 		addToLibraryBusy = false,
+		downloadsFor = null,
 		similarArtists = [],
 		fileStats = null
 	}: Props = $props();
@@ -433,14 +437,13 @@
 									>
 								{:else if albumProgressPercent > 0}
 									<span class="badge badge-sm badge-primary">{albumProgressPercent}%</span>
-								{:else}
-									<span class="badge border-none bg-warning/15 badge-sm text-warning"
-										>{m.common_missing()}</span
-									>
 								{/if}
 								{#if fileStats?.sizeBytes}
 									<span class="badge badge-sm badge-info">{formatBytes(fileStats.sizeBytes)}</span>
 								{/if}
+							{/if}
+							{#if downloadsFor}
+								<DownloadingBadge artistId={downloadsFor} />
 							{/if}
 							{#if libraryHref}
 								<a href={resolvePath(libraryHref)} class="btn gap-1 btn-outline btn-primary btn-sm">

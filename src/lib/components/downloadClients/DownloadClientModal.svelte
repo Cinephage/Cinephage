@@ -110,6 +110,7 @@
 
 	let movieCategory = $state('movies');
 	let tvCategory = $state('tv');
+	let musicCategory = $state('music');
 
 	let recentPriority = $state<'normal' | 'high' | 'force'>('normal');
 	let olderPriority = $state<'normal' | 'high' | 'force'>('normal');
@@ -290,6 +291,8 @@
 			const dcClient = client as DownloadClient | undefined;
 			movieCategory = dcClient?.movieCategory ?? 'movies';
 			tvCategory = dcClient?.tvCategory ?? 'tv';
+			// A new client starts with one; an existing one shows what it really has.
+			musicCategory = dcClient ? (dcClient.categoryMap?.music ?? '') : 'music';
 			recentPriority = dcClient?.recentPriority ?? 'normal';
 			olderPriority = dcClient?.olderPriority ?? 'normal';
 			initialState = dcClient?.initialState ?? 'start';
@@ -365,6 +368,7 @@
 			password,
 			movieCategory,
 			tvCategory,
+			musicCategory,
 			recentPriority,
 			olderPriority,
 			initialState,
@@ -610,6 +614,7 @@
 							bind:priority
 							bind:movieCategory
 							bind:tvCategory
+							bind:musicCategory
 							bind:recentPriority
 							bind:olderPriority
 							bind:initialState

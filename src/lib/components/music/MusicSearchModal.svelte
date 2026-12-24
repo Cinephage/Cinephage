@@ -277,7 +277,6 @@
 			if (response.ok) {
 				grabbedIds.add(key);
 				toasts.success(m.music_grabbed({ title: body.title ?? release.title }));
-				onClose();
 			} else {
 				grabErrors.set(key, getGrabErrorMessage(body.errorCode, body.details ?? body.error));
 			}

@@ -288,6 +288,7 @@
 	<!-- Header -->
 	<AlbumHero
 		album={{ ...album, monitored }}
+		downloadsFor={album.id}
 		coverUrl={album.hasCover ? `/api/music/albums/${album.id}/cover` : null}
 		artistHref={`/library/music/artist/${album.artistId}`}
 		backHref={musicBackHref ?? '/library/music'}

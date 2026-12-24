@@ -23,6 +23,7 @@ import type {
 	IndexerDownloadResult,
 	DownloadTorrentOptions
 } from '../types';
+import { categoryMatchesSearchType } from '../types/category';
 import type { YamlDefinition } from '../schema/yamlDefinition';
 import { buildCapabilitiesFromYaml } from '../capabilities';
 import type { IndexerRecord } from '#lib/server/db/schema.js';
@@ -831,7 +832,9 @@ export class UnifiedIndexer implements IIndexer {
 	 * Apply the per-indexer category restriction when one is configured.
 	 * - Not configured (null in DB) → return criteria unchanged, RequestBuilder fills defaults.
 	 * - Empty restriction [] → set categories to [] so RequestBuilder sends no cat= param (open search).
-	 * - Non-empty restriction → replace categories with the user-selected set.
+	 * - Non-empty restriction → the user-selected set, minus the other kinds' categories.
+	 *   Sending all of it made a music search go out as movies, TV and audio at once,
+	 *   which NZBHydra reads as a TV search.
 	 *
 	 * For Prowlarr native indexers (definitionId='prowlarr'), unrestricted searches
 	 * send no categories so Prowlarr queries all applicable indexers without filtering.
@@ -845,7 +848,16 @@ export class UnifiedIndexer implements IIndexer {
 			}
 			return criteria;
 		}
-		return { ...criteria, categories: this.additionalCategories };
+		const { searchType } = criteria;
+		const kinds = ['movie', 'tv', 'music', 'book'] as const;
+		const categories = this.additionalCategories.filter(
+			(category) =>
+				searchType === 'basic' ||
+				categoryMatchesSearchType(category, searchType) ||
+				// "Other" and custom ids belong to no kind, so every search keeps them.
+				!kinds.some((kind) => categoryMatchesSearchType(category, kind))
+		);
+		return { ...criteria, categories };
 	}
 
 	/**

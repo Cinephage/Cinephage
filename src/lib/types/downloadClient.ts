@@ -135,6 +135,7 @@ export interface DownloadClientInput {
 	password?: string | null;
 	movieCategory?: string;
 	tvCategory?: string;
+	musicCategory?: string;
 	recentPriority?: DownloadPriority;
 	olderPriority?: DownloadPriority;
 	initialState?: DownloadInitialState;
@@ -163,6 +164,7 @@ export interface DownloadClientFormData {
 	password?: string | null;
 	movieCategory?: string;
 	tvCategory?: string;
+	musicCategory?: string;
 	recentPriority?: DownloadPriority;
 	olderPriority?: DownloadPriority;
 	initialState?: DownloadInitialState;
@@ -346,6 +348,8 @@ export interface UnifiedClientItem {
 	// Download client fields
 	movieCategory?: string;
 	tvCategory?: string;
+	musicCategory?: string;
+	categoryMap?: Record<string, string> | null;
 	allowMovies?: boolean;
 	allowTv?: boolean;
 	recentPriority?: string;

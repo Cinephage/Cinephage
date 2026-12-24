@@ -433,6 +433,7 @@
 	<!-- Header -->
 	<ArtistHero
 		artist={{ ...artist, monitored }}
+		downloadsFor={artist.id}
 		imageUrl={`/api/music/artists/${artist.id}/image`}
 		fallbackImageUrl={coverAlbum ? `/api/music/albums/${coverAlbum.id}/cover` : null}
 		albumCount={data.counts.albums}

@@ -32,6 +32,7 @@ export interface DownloadClientFormState {
 	password: string;
 	movieCategory: string;
 	tvCategory: string;
+	musicCategory?: string;
 	recentPriority: DownloadPriority;
 	olderPriority: DownloadPriority;
 	initialState: DownloadInitialState;
@@ -114,6 +115,9 @@ export function serializeDownloadClientForm(
 		password: formState.password || null,
 		movieCategory: formState.movieCategory,
 		tvCategory: formState.tvCategory,
+		...(formState.musicCategory !== undefined && {
+			musicCategory: formState.musicCategory.trim()
+		}),
 		recentPriority: formState.recentPriority,
 		olderPriority: formState.olderPriority,
 		initialState: formState.initialState,
