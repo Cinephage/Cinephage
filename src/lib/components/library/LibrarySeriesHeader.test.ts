@@ -71,3 +71,17 @@ describe('LibrarySeriesHeader back link', () => {
 		expect(getBackLink().getAttribute('href')).toContain('library=anime');
 	});
 });
+
+describe('LibrarySeriesHeader monitor button', () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	// A plain button keeps the browser's arrow cursor, which Tailwind 4 no longer
+	// changes, so it has to ask for the pointer itself (issue #681).
+	it('shows a pointer cursor on the button under the poster', () => {
+		renderHeader();
+		const button = screen.getByText('Monitored', { selector: 'button' });
+		expect(button.classList.contains('cursor-pointer')).toBe(true);
+	});
+});

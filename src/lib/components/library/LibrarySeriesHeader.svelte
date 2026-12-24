@@ -391,7 +391,7 @@
 					</div>
 					{#if !readOnly}
 						<button
-							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors
+							class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors
 								{series.monitored
 								? 'bg-success/10 text-success hover:bg-success/20'
 								: 'bg-base-content/5 text-base-content/40 hover:bg-base-content/10'}"
