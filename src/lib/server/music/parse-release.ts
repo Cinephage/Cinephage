@@ -30,8 +30,9 @@ export interface ParsedMusicRelease {
 	year: number | null;
 }
 
+// Scene names also write the source and the format as one word ("WEBFLAC").
 const FORMAT_PATTERNS: Array<[MusicFormat, RegExp]> = [
-	['flac', /\bflac\b/i],
+	['flac', /\b(?:web)?flac\b/i],
 	['alac', /\balac\b/i],
 	['wav', /\bwav\b/i],
 	['mp3', /\bmp3\b/i],
@@ -46,7 +47,7 @@ const SOURCE_PATTERNS: Array<[string, RegExp]> = [
 	['vinyl', /\bvinyl\b|\blp\b|\bpbthal\b/i],
 	['sacd', /\bsacd\b/i],
 	['cd', /\bcd\b|\bcdrip\b|\bredbook\b/i],
-	['web', /\bweb\b|\bwebrip\b|\bweb-dl\b|\bitunes\b/i],
+	['web', /\bweb\b|\bwebflac\b|\bwebrip\b|\bweb-dl\b|\bitunes\b/i],
 	['bluray', /\bblu-?ray\b/i],
 	['dvd', /\bdvd\b/i]
 ];

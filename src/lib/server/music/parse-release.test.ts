@@ -53,6 +53,21 @@ describe('parseMusicRelease', () => {
 		expect(parsed).toMatchObject({ source: 'vinyl', bitDepth: 24, sampleRateKhz: 96 });
 	});
 
+	it.each(['16BIT', '24BIT'])('reads a format glued to the source tag (%s-WEBFLAC)', (depth) => {
+		const parsed = parseMusicRelease(`Some_Artist-Some_Album-${depth}-WEBFLAC-2022-GRP`);
+
+		expect(parsed).toMatchObject({
+			format: 'flac',
+			lossless: true,
+			source: 'web',
+			bitDepth: Number.parseInt(depth, 10)
+		});
+	});
+
+	it('does not read a format out of a group name that ends in it', () => {
+		expect(parseMusicRelease('Some_Artist-Some_Album-2022-SomeGrpFlac').format).toBe('unknown');
+	});
+
 	it('recognises a web source and an unknown format', () => {
 		expect(parseMusicRelease('Some Album 2020 WEB FLAC').source).toBe('web');
 		const unknown = parseMusicRelease('Some Album 2020');
