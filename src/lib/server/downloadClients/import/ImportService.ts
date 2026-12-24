@@ -64,9 +64,11 @@ import { unlinkSync } from 'node:fs';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { mediaInfoService, MediaInfoService } from '#lib/server/library/media-info.js';
 import {
+	findMislabelledAudio,
 	recalculateMovieShortfall,
 	recalculateShortfallForEpisode
 } from '#lib/server/languages/language-shortfall.js';
+import { getLanguageName } from '#lib/shared/languages.js';
 import {
 	NamingService,
 	releaseToNamingInfo,
@@ -308,6 +310,15 @@ export class ImportService extends EventEmitter {
 	 * goal is to break the re-grab loop, not to ban the release long-term.
 	 */
 	private static readonly IMPORT_FAILURE_BLOCKLIST_HOURS = 24 * 7;
+
+	/**
+	 * Auto-blocklist duration (hours) for an automatic acquisition whose title
+	 * promised a wanted audio language its files do not have. Same reasoning as
+	 * the undelivered scope: the release cannot deliver, but a bounded TTL
+	 * self-heals when a corrected upload reuses the title.
+	 */
+	private static readonly MISLABELLED_AUDIO_BLOCKLIST_HOURS =
+		ImportService.UNDELIVERED_SCOPE_BLOCKLIST_HOURS;
 	private parser: ReleaseParser;
 	private isProcessing = false;
 	private processingQueue: string[] = [];
@@ -1780,6 +1791,9 @@ export class ImportService extends EventEmitter {
 		// Audio-language verification (phase D): compare probed audio against
 		// the effective preference and maintain the shortfall flag.
 		await recalculateMovieShortfall(movie.id);
+		const mislabelledMessage = await this.blocklistMislabelledRelease(queueItem, worker, [
+			mediaInfo
+		]);
 
 		result.totalSize = transferResult.sizeBytes || 0;
 		result.success = true;
@@ -1914,7 +1928,8 @@ export class ImportService extends EventEmitter {
 			title: fileData.sceneName,
 			releaseGroup: fileData.releaseGroup,
 			quality: fileData.quality,
-			transferMode: transferResult.mode
+			transferMode: transferResult.mode,
+			statusReason: mislabelledMessage
 		});
 
 		logger.info(
@@ -2077,6 +2092,77 @@ export class ImportService extends EventEmitter {
 		}
 
 		return result;
+	}
+
+	/**
+	 * Remember a release whose title promised a wanted audio language that the
+	 * probe of its imported files disproves. The files stay in the library (a
+	 * copy in the wrong language beats none); the blocklist entry keeps
+	 * automatic searches from picking the same release again. As for #653,
+	 * interactive grabs are reported but never blocklisted.
+	 *
+	 * @returns the reason for the history entry, undefined when nothing is wrong
+	 */
+	private async blocklistMislabelledRelease(
+		queueItem: typeof downloadQueue.$inferSelect,
+		worker: ImportWorker,
+		files: Array<(typeof movieFiles.$inferSelect)['mediaInfo']>,
+		episodeIds?: string[]
+	): Promise<string | undefined> {
+		const itemId = queueItem.movieId ?? queueItem.seriesId;
+		if (!itemId) return undefined;
+		const mislabelled = await findMislabelledAudio({
+			mediaType: queueItem.movieId ? 'movie' : 'series',
+			itemId,
+			episodeIds,
+			releaseTitle: queueItem.title,
+			files
+		});
+		if (!mislabelled) return undefined;
+
+		const names = (tags: string[]) => [...new Set(tags.map(getLanguageName))].join(', ');
+		const message =
+			`Release title claims ${names(mislabelled.claimed)} audio,` +
+			` but the imported audio is ${names(mislabelled.probed)}` +
+			(queueItem.isAutomatic ? ' - automatic searches will skip this release' : '');
+		worker.log('warn', message);
+		logger.warn(
+			{
+				queueId: queueItem.id,
+				title: queueItem.title,
+				isAutomatic: queueItem.isAutomatic,
+				...mislabelled
+			},
+			'Imported release does not contain the audio language its title claims'
+		);
+
+		if (queueItem.isAutomatic) {
+			try {
+				blocklistService.addToBlocklist(
+					{
+						title: queueItem.title,
+						infoHash: queueItem.infoHash ?? undefined,
+						indexerId: queueItem.indexerId ?? undefined,
+						size: queueItem.size ?? undefined,
+						protocol: queueItem.protocol
+					},
+					{
+						movieId: queueItem.movieId ?? undefined,
+						seriesId: queueItem.seriesId ?? undefined,
+						episodeIds: queueItem.episodeIds ?? undefined,
+						reason: 'bad_release',
+						message,
+						expiresInHours: ImportService.MISLABELLED_AUDIO_BLOCKLIST_HOURS
+					}
+				);
+			} catch (blocklistError) {
+				logger.warn(
+					{ queueId: queueItem.id, title: queueItem.title, err: blocklistError },
+					'Failed to blocklist release with a disproved audio claim'
+				);
+			}
+		}
+		return message;
 	}
 
 	/**
@@ -2394,6 +2480,30 @@ export class ImportService extends EventEmitter {
 			}
 		}
 
+		// A failed file may hold the promised language, so the verdict needs all
+		// of them. A release blocklisted for its scope needs no second verdict.
+		let mislabelledMessage: string | undefined;
+		if (result.success && result.failedFiles.length === 0 && !undeliveredScopeMessage) {
+			try {
+				const importedFiles = await db
+					.select({ mediaInfo: episodeFiles.mediaInfo })
+					.from(episodeFiles)
+					.where(inArray(episodeFiles.id, importedFileIds));
+				mislabelledMessage = await this.blocklistMislabelledRelease(
+					queueItem,
+					worker,
+					importedFiles.map((file) => file.mediaInfo),
+					[...deferredEpisodeIds]
+				);
+			} catch (error) {
+				// The files are in the library: this check must not fail the import.
+				logger.warn(
+					{ queueId: queueItem.id, title: queueItem.title, err: error },
+					'Failed to check the audio claim of an imported release'
+				);
+			}
+		}
+
 		if (result.success) {
 			// Mark as imported (protocol determines if it shows as 'seeding-imported' or 'imported').
 			// A single imported file is referenced directly; a multi-file batch
@@ -2455,7 +2565,9 @@ export class ImportService extends EventEmitter {
 				releaseGroup: representativeImport?.releaseGroup,
 				quality: representativeImport?.quality,
 				transferMode: representativeImport?.transferMode,
-				statusReason: undeliveredScopeMessage ?? partialImportMessage
+				// At most one is set: the first excludes the verdict on the audio
+				// claim, and both need an import in which no file failed.
+				statusReason: undeliveredScopeMessage ?? partialImportMessage ?? mislabelledMessage
 			});
 
 			logger.info(

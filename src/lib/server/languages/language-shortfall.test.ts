@@ -17,6 +17,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 
 const {
 	evaluateShortfall,
+	findDisprovedAudioClaim,
 	probedAudioTrackLanguages,
 	recalculateMovieShortfall,
 	recalculateSeriesShortfall
@@ -570,5 +571,275 @@ describe('recalculation with untagged audio tracks', () => {
 
 		expect(await recalculateSeriesShortfall('series-untagged')).toBe(true);
 		expect(storedFlag()).toBe(true);
+	});
+});
+
+describe('findDisprovedAudioClaim', () => {
+	const german = preference({ preferOriginal: false, languages: ['de'] });
+
+	/** One local file with the given audio tracks, `undefined` for an untagged one. */
+	function file(...languages: Array<string | undefined>) {
+		return {
+			audioLanguages: languages.filter((language): language is string => language !== undefined),
+			streams: {
+				container: 'mkv',
+				video: null,
+				audio: languages.map((language, position) => ({
+					index: position + 1,
+					codec: 'ac3',
+					language,
+					default: position === 0,
+					forced: false
+				})),
+				subtitle: []
+			} satisfies StreamInventory
+		};
+	}
+
+	it('reports the claimed language and what the file has instead', () => {
+		expect(
+			findDisprovedAudioClaim(
+				german,
+				'Test.Movie.2026.German.DL.1080p.WEB.h264-GRP',
+				['Test Movie'],
+				[file('eng')]
+			)
+		).toEqual({ claimed: ['de'], probed: ['eng'] });
+	});
+
+	it.each([
+		['a title without a language tag', 'Test.Movie.2026.1080p.WEB.h264-GRP'],
+		['multi alone', 'Test.Movie.2026.MULTi.1080p.WEB.h264-GRP'],
+		['a tag for a language nobody asked for', 'Test.Movie.2026.French.1080p.WEB.h264-GRP'],
+		['a subtitled release', 'Test.Movie.2026.German.Subbed.1080p.WEB.h264-GRP'],
+		['a subtitle list', 'Test.Movie.2026.1080p.WEB.h264.Sub.Ger-GRP']
+	])('does not read %s as a claim', (_label, title) => {
+		expect(findDisprovedAudioClaim(german, title, ['Test Movie'], [file('eng')])).toBeNull();
+	});
+
+	it.each([
+		['fr', 'VOSTFR'],
+		['fr', 'VOST.French'],
+		['fr', 'VO.ST.FR.French'],
+		['fr', 'ST.FR.French'],
+		['fr', 'STFR.French'],
+		['fr', 'SUBFRENCH.French'],
+		['fr', 'French.Sous-titres'],
+		['es', 'Subtitulos.Espanol'],
+		['es', 'Subt\u00edtulos.Espanol'],
+		['es', 'Subtitulado.Latino'],
+		['es', 'VOSE.Spanish'],
+		['it', 'Sottotitoli.ITA'],
+		['pt', 'Legendado.POR'],
+		['pt', 'Legendas.POR'],
+		['de', 'Untertitel.Deutsch'],
+		['de', 'German.OmU'],
+		['de', 'German-Subbed'],
+		['de', 'GerSub.German'],
+		['de', 'German.HardSubbed'],
+		['de', 'German.MultiSubs'],
+		['nl', 'Dutch.Ondertiteld'],
+		['pl', 'Polish.Napisy'],
+		['cs', 'Czech.Titulky'],
+		['de', 'German.PGS'],
+		['de', 'Ger.Eng.PGS'],
+		['de', 'ENG.BluRay.Ger.Fre.Spa.PGS'],
+		['de', 'PGS.German'],
+		['de', 'German.SRT'],
+		['de', 'German.SDH'],
+		['de', 'German.CC'],
+		['de', 'German.Forced'],
+		['de', 'GER.HC'],
+		['de', 'HC.German'],
+		['de', 'GERMAN.ST'],
+		['de', 'German.UT'],
+		['de', 'Eng.Audio.Ger.Softcoded'],
+		['de', 'German.Hard-Coded'],
+		['de', 'German.HardCode'],
+		['de', 'German.SoftCode'],
+		['de', 'German.HCRip'],
+		['de', 'German.Closed.Captions'],
+		['de', 'German.Closed.Captioned'],
+		['de', 'German.Captions'],
+		['de', 'German.IDX'],
+		['de', 'German.PGSs'],
+		['de', 'German.SRTs'],
+		['de', 'German.TextST'],
+		// The audio claim is real here. It is given up: a missed claim costs
+		// another download at most, a wrong one bans a correct release.
+		['de', 'German.DL.Forced.Subs'],
+		['ru', 'Russian.\u0421\u0443\u0431\u0442\u0438\u0442\u0440\u044b']
+	])('does not read a subtitle announcement as a claim of %s audio: %s', (language, tags) => {
+		const wanted = preference({ preferOriginal: false, languages: [language] });
+		const title = `Test.Movie.2026.${tags}.1080p.WEB.h264-GRP`;
+		expect(findDisprovedAudioClaim(wanted, title, ['Test Movie'], [file('eng')])).toBeNull();
+	});
+
+	it.each([
+		'Test.Movie.2026.1080p.WEB.h264-DAN',
+		'Test.Movie.2026.1080p.WEB.h264-DAN.mkv',
+		'Test.Movie.2026.1080p.WEB.h264-DAN[rartv]',
+		'Test.Show.S01E01-DAN',
+		'[DAN] Test Show - 01 (1080p)'
+	])('does not read the release group as a claim: %s', (title) => {
+		const danish = preference({ preferOriginal: false, languages: ['da'] });
+		expect(findDisprovedAudioClaim(danish, title, [], [file('eng')])).toBeNull();
+	});
+
+	it.each([
+		'Test.Movie.2026.DAN.1080p.WEB.h264-DAN',
+		'Test.Movie.2026.Danish.1080p.WEB.h264-GRP',
+		'Test.Movie.2026.Danish.1080p.WEB.h264-GRP[rartv]',
+		'[GRP] Test Show - 01 (1080p) Danish'
+	])('still reads the language tag next to a release group: %s', (title) => {
+		const danish = preference({ preferOriginal: false, languages: ['da'] });
+		expect(findDisprovedAudioClaim(danish, title, [], [file('eng')])).toEqual({
+			claimed: ['da'],
+			probed: ['eng']
+		});
+	});
+
+	it.each(['', 'und', 'mul', 'mis', 'zxx', 'qaa', 'qtz', 'xyz'])(
+		'proves nothing with a track tagged "%s", alone or next to a known one',
+		(tag) => {
+			const title = 'Test.Movie.2026.German.1080p.WEB.h264-GRP';
+			expect(findDisprovedAudioClaim(german, title, [], [file(tag)])).toBeNull();
+			expect(findDisprovedAudioClaim(german, title, [], [file('eng', tag)])).toBeNull();
+		}
+	);
+
+	it('does not take Cantonese audio as proof against a Chinese tag', () => {
+		const chinese = preference({ preferOriginal: false, languages: ['zh'] });
+		expect(
+			findDisprovedAudioClaim(chinese, 'Test.Movie.2026.Chinese.1080p-GRP', [], [file('yue')])
+		).toBeNull();
+	});
+
+	it.each(['German.DL', 'German.AC3', 'Hardcore.German', 'German.CCTV', 'STV.German'])(
+		'still reads an audio claim without a subtitle word: %s',
+		(tags) => {
+			const title = `Test.Movie.2026.${tags}.1080p.WEB.h264-GRP`;
+			expect(findDisprovedAudioClaim(german, title, [], [file('eng')])?.claimed).toEqual(['de']);
+		}
+	);
+
+	it('does not take a name like "Kick-Ass" for a subtitle format', () => {
+		const title = 'Kick-Ass.2010.German.DL.1080p.BluRay.x264-GRP';
+		expect(findDisprovedAudioClaim(german, title, ['Kick-Ass'], [file('eng')])?.claimed).toEqual([
+			'de'
+		]);
+	});
+
+	it.each(['sh', 'hbs'])(
+		'does not take Serbo-Croatian audio (%s) as proof against the languages it covers',
+		(tag) => {
+			for (const [language, name] of [
+				['hr', 'Croatian'],
+				['bs', 'Bosnian'],
+				['sr', 'Serbian']
+			]) {
+				const wanted = preference({ preferOriginal: false, languages: [language, 'en'] });
+				const title = `Test.Movie.2026.${name}.1080p.WEB.h264-GRP`;
+				expect(findDisprovedAudioClaim(wanted, title, [], [file(tag)])).toBeNull();
+				expect(findDisprovedAudioClaim(wanted, title, [], [file(tag, 'eng')])).toBeNull();
+			}
+		}
+	);
+
+	it('does not read a word of the item name as a claim', () => {
+		const italian = preference({ preferOriginal: false, languages: ['it'] });
+		expect(
+			findDisprovedAudioClaim(
+				italian,
+				'The.Italian.Job.2003.1080p.BluRay.x264-GRP',
+				['The Italian Job'],
+				[file('eng')]
+			)
+		).toBeNull();
+	});
+
+	const approximate = (info: ReturnType<typeof file>) => ({
+		...info,
+		streams: { ...info.streams, approximate: true as const }
+	});
+	const pack = 'Test.Show.S01.German.DL.1080p.WEB.h264-GRP';
+
+	it.each([
+		['the file has the language', [file('ger', 'eng')]],
+		['the file has an untagged track', [file('eng', undefined)]],
+		['nothing was probed', [null]],
+		['only the summary is known', [{ audioLanguages: ['eng'] }]],
+		['one file of a pack keeps the promise', [file('eng'), file('deu')]],
+		['the inventory is approximate', [approximate(file('eng'))]],
+		['no file was imported', []],
+		['one file of a pack has an untagged track', [file('eng'), file(undefined)]],
+		['one file of a pack was not probed', [file('eng'), null]]
+	])('proves nothing when %s', (_label, files) => {
+		expect(findDisprovedAudioClaim(german, pack, ['Test Show'], files)).toBeNull();
+	});
+
+	it('is disproved by a pack when every file proves it', () => {
+		expect(
+			findDisprovedAudioClaim(german, pack, ['Test Show'], [file('eng'), file('fre', 'eng')])
+		).toEqual({ claimed: ['de'], probed: ['eng', 'fre'] });
+	});
+
+	describe('when the files have another listed language', () => {
+		const list = ['de', 'en'];
+		const byOrder = preference({ preferOriginal: false, languages: list });
+		const originalFirst = (originalLanguage: string, languages = list) =>
+			preference({ preferOriginal: true, languages, originalLanguage });
+		const title = (tags: string) => `Test.Movie.2026.${tags}.1080p.WEB.h264-GRP`;
+		const german = { claimed: ['de'], probed: ['eng'] };
+		const english = { claimed: ['en'], probed: ['ger'] };
+
+		it.each([
+			['a better one was claimed', byOrder, 'German', german],
+			['a better one was claimed next to it', byOrder, 'German.English', german],
+			['the original was claimed and ranks first', originalFirst('en'), 'English', english],
+			['the original ranks first in the list as well', originalFirst('de'), 'German', german],
+			['the original is not in the list', originalFirst('ja'), 'German', german]
+		])('is disproved when %s', (_label, wanted, tags, expected) => {
+			const files = expected.probed.map((language) => file(language));
+			expect(findDisprovedAudioClaim(wanted, title(tags), [], files)).toEqual(expected);
+		});
+
+		it.each([
+			['a worse one was claimed', byOrder, 'English', ['ger']],
+			['the claimed one is there as well', byOrder, 'German', ['ger', 'eng']],
+			['they have the original, which ranks first', originalFirst('en'), 'German', ['eng']],
+			['they have the original, first in the list', originalFirst('de'), 'English', ['ger']],
+			['the audio is not settled', byOrder, 'German', ['eng', undefined]],
+			['nothing is preferred', preference(), 'German', ['eng']]
+		])('proves nothing when %s', (_label, wanted, tags, languages) => {
+			expect(findDisprovedAudioClaim(wanted, title(tags), [], [file(...languages)])).toBeNull();
+		});
+
+		it('is disproved by a pack only when no file is better than the claim', () => {
+			const three = preference({ preferOriginal: false, languages: ['ja', 'de', 'en'] });
+			expect(findDisprovedAudioClaim(three, pack, [], [file('eng'), file('fre')])).toEqual({
+				claimed: ['de'],
+				probed: ['eng', 'fre']
+			});
+			expect(findDisprovedAudioClaim(three, pack, [], [file('eng'), file('jpn')])).toBeNull();
+			expect(findDisprovedAudioClaim(three, pack, [], [file('eng'), file('ger')])).toBeNull();
+		});
+	});
+
+	it('names only the missing language when every listed one is required', () => {
+		const both = preference({ preferOriginal: false, languages: ['de', 'es'], requireAll: true });
+		expect(
+			findDisprovedAudioClaim(both, 'Test.Movie.2026.German.1080p-GRP', [], [file('deu')])
+		).toBeNull();
+		expect(
+			findDisprovedAudioClaim(both, 'Test.Movie.2026.German.Spanish.1080p-GRP', [], [file('deu')])
+		).toEqual({ claimed: ['es'], probed: ['deu'] });
+	});
+
+	it('accepts the original language as the wanted one when no list is set', () => {
+		const original = preference({ preferOriginal: true, languages: [], originalLanguage: 'ja' });
+		expect(
+			findDisprovedAudioClaim(original, 'Test.Movie.2026.Japanese.1080p-GRP', [], [file('eng')])
+		).toEqual({ claimed: ['ja'], probed: ['eng'] });
 	});
 });
