@@ -199,6 +199,17 @@ export class UnifiedIndexer implements IIndexer {
 				this.requestBuilder.setLimitOverride(liveCapabilities.limits.max);
 			}
 
+			// Search the server's own categories beside the standard list. Newznab only:
+			// Torznab trackers and Prowlarr keep the categories of their definition.
+			if (definition.id === 'newznab' && !this.categoryRestrictionEnabled) {
+				this.requestBuilder.setServerCategories(
+					liveCapabilities.categories
+						.flatMap((category) => [category, ...(category.subCategories ?? [])])
+						.map((category) => Number(category.id))
+						.filter((id) => Number.isInteger(id))
+				);
+			}
+
 			// Also override this.capabilities search modes with live caps
 			// so that indexerSupportsSearchIds() uses the same source of truth
 			// as RequestBuilder.filterBySupportedParams()
