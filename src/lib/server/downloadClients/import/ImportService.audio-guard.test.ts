@@ -1,8 +1,10 @@
 /**
  * An automatic import never replaces a library file that has a wanted audio
- * language with a file that is proven to lack it.
+ * language with a file that is proven to lack it. When the title of the
+ * release claimed the language, another release is searched for right away.
  *
- * Real files, database, blocklist and download monitor; the probe is a stub.
+ * Real files, database, blocklist and download monitor; the probe, the search
+ * and the notifications are stubs.
  */
 
 import {
@@ -23,6 +25,7 @@ import { eq } from 'drizzle-orm';
 import { createTestDb, clearTestDb, type TestDatabase } from '../../../../test/db-helper';
 import {
 	blocklist,
+	deadDownloadSearches,
 	downloadClients,
 	downloadHistory,
 	downloadQueue,
@@ -32,6 +35,7 @@ import {
 	indexers,
 	languageProfiles,
 	languageSettings,
+	monitoringSettings,
 	movieFiles,
 	movies,
 	rootFolders,
@@ -70,7 +74,20 @@ vi.mock('#lib/server/library/media-info.js', async (importOriginal) => {
 	};
 });
 
+const searchForMovie = vi.fn();
+const searchBulkEpisodes = vi.fn();
+vi.mock('#lib/server/library/searchOnAdd/index.js', () => ({
+	searchOnAdd: { searchForMovie, searchBulkEpisodes }
+}));
+
+const publishImport = vi.fn();
+vi.mock('#lib/server/notifications/core/app-events.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/server/notifications/core/app-events.js')>()),
+	publishImport
+}));
+
 const { ImportService } = await import('./ImportService');
+const { getDownloadMonitor } = await import('../monitoring/DownloadMonitorService');
 const { ImportWorker } = await import('#lib/server/workers/ImportWorker.js');
 
 const CLIENT_ID = 'dc-guard';
@@ -80,6 +97,7 @@ const HONEST_MOVIE = 'Test.Movie.2026.2160p.WEB.h265-NEW';
 const CLAIMING_PACK = 'Test.Show.S01.German.DL.2160p.WEB.h265-NEW';
 const KEPT = 'the file has only English audio; the existing file with German audio was kept';
 const SKIP = ' - automatic searches will skip this release';
+const SEARCHED = '; a new search was started';
 
 type Audio = Array<string | undefined>;
 type QueueOverrides = Partial<typeof downloadQueue.$inferInsert>;
@@ -152,6 +170,8 @@ describe('ImportService audio guard', () => {
 		clearTestDb(testDb);
 		await testDb.db.delete(downloadHistory);
 		await testDb.db.delete(importOperations);
+		await testDb.db.delete(deadDownloadSearches);
+		await testDb.db.delete(monitoringSettings);
 		await useAudioPreference({ languages: ['de'] });
 		await testDb.db
 			.insert(languageSettings)
@@ -159,6 +179,9 @@ describe('ImportService audio guard', () => {
 			.onConflictDoUpdate({ target: languageSettings.id, set: { defaultProfileId: 'profile' } });
 		extractMediaInfo.mockReset();
 		removeDownload.mockReset();
+		publishImport.mockReset();
+		searchForMovie.mockReset().mockResolvedValue({ success: true });
+		searchBulkEpisodes.mockReset().mockResolvedValue({ results: [], summary: { grabbed: 1 } });
 		rootDir = await mkdtemp(join(tmpdir(), 'cinephage-guard-root-'));
 		workDir = await mkdtemp(join(tmpdir(), 'cinephage-guard-dl-'));
 		// As deep as a real one: the cleanup refuses to delete anything shorter.
@@ -249,6 +272,7 @@ describe('ImportService audio guard', () => {
 		>;
 		const result = await service[method](await load(), worker, {}, true);
 		await cleanupDone();
+		await (getDownloadMonitor() as unknown as { lastResearch: Promise<void> }).lastResearch;
 		return {
 			result,
 			row: await load(),
@@ -280,6 +304,7 @@ describe('ImportService audio guard', () => {
 			path: 'Test Movie (2026)',
 			rootFolderId: 'rf-movies',
 			originalLanguage: 'en',
+			monitored: true,
 			hasFile: true,
 			...movie
 		});
@@ -315,7 +340,8 @@ describe('ImportService audio guard', () => {
 			new: Audio | null;
 			strm?: boolean;
 		}>,
-		queue: QueueOverrides = {}
+		queue: QueueOverrides = {},
+		episodeOverrides: Partial<typeof episodes.$inferInsert> = {}
 	) {
 		const seriesId = randomUUID();
 		await testDb.db.insert(series).values({
@@ -325,9 +351,13 @@ describe('ImportService audio guard', () => {
 			year: 2026,
 			path: 'Test Show (2026)',
 			rootFolderId: 'rf-tv',
+			monitored: true,
 			seasonFolder: true
 		});
-		await testDb.db.insert(seasons).values({ seriesId, seasonNumber: 1 });
+		const seasonId = randomUUID();
+		await testDb.db
+			.insert(seasons)
+			.values({ id: seasonId, seriesId, seasonNumber: 1, monitored: true });
 		const episodeIds: string[] = [];
 		const paths: string[] = [];
 		for (const [index, episode] of plan.entries()) {
@@ -335,10 +365,12 @@ describe('ImportService audio guard', () => {
 				.insert(episodes)
 				.values({
 					seriesId,
+					seasonId,
 					seasonNumber: 1,
 					episodeNumber: index + 1,
 					title: 'Episode',
-					hasFile: episode.old !== null
+					hasFile: episode.old !== null,
+					...episodeOverrides
 				})
 				.returning();
 			episodeIds.push(row.id);
@@ -397,7 +429,7 @@ describe('ImportService audio guard', () => {
 			expect(await exists(outcome.source)).toBe(true);
 			expect(removeDownload).not.toHaveBeenCalled();
 
-			const reason = `Release title claims German audio, but ${KEPT}${SKIP}`;
+			const reason = `Release title claims German audio, but ${KEPT}${SKIP}${SEARCHED}`;
 			expect(outcome.row).toMatchObject({
 				status: 'failed',
 				importFailed: true,
@@ -484,6 +516,16 @@ describe('ImportService audio guard', () => {
 				await testDb.db.delete(downloadQueue);
 				const imported = await run(['eng'], ['ger']);
 				expect(imported.result.success).toBe(true);
+			});
+
+			it('searches again when the refused English file was offered as German', async () => {
+				await useAudioPreference({ languages: ['de', 'en'] });
+				const { row, entries, paths } = await upgradeMovie([{ mediaInfo: german() }], ['eng']);
+				expect(await exists(paths[0])).toBe(true);
+				expect(row.errorMessage).toBe(
+					`Release title claims German audio, but ${KEPT}${SKIP}${SEARCHED}`
+				);
+				expect(entries).toMatchObject([{ reason: 'bad_release', title: CLAIMING_MOVIE }]);
 			});
 
 			it('ranks the original language first when it is preferred', async () => {
@@ -634,7 +676,9 @@ describe('ImportService audio guard', () => {
 
 			expect(result.success).toBe(false);
 			expect(row).toMatchObject({ status: 'failed', importFailed: true });
-			expect(row.errorMessage).toBe(`Release title claims German audio, but ${KEPT}${SKIP}`);
+			expect(row.errorMessage).toBe(
+				`Release title claims German audio, but ${KEPT}${SKIP}${SEARCHED}`
+			);
 			expect(filesOf(0)).toEqual(['Season 01/Old E01.mkv']);
 			expect(await readFile(paths[0], 'utf8')).toBe('old');
 			expect(entries).toHaveLength(1);
@@ -672,6 +716,7 @@ describe('ImportService audio guard', () => {
 			expect(entries[0]).toMatchObject({ reason: 'import_failed', message: reason });
 			const days = (new Date(entries[0].expiresAt!).getTime() - Date.now()) / DAY_MS;
 			expect(days).toBeLessThanOrEqual(7);
+			expect(searchBulkEpisodes).not.toHaveBeenCalled();
 		});
 
 		it('counts refused files as evidence for the verdict on a pack', async () => {
@@ -814,6 +859,168 @@ describe('ImportService audio guard', () => {
 			expect(result.importedFiles).toHaveLength(2);
 			expect(entries).toHaveLength(0);
 			expect(history[0].statusReason).toContain('although the library had German audio');
+		});
+	});
+
+	describe('search for another release', () => {
+		/** What the user is told about a refused movie import. */
+		async function refuseMovie(
+			movie: Partial<typeof movies.$inferInsert> = {},
+			queue: QueueOverrides = {}
+		) {
+			return upgradeMovie([{ mediaInfo: german() }], ['eng'], queue, movie);
+		}
+
+		it('starts after the refusal is recorded', async () => {
+			let statusAtSearch: string | undefined;
+			searchForMovie.mockImplementation(async () => {
+				const [row] = await testDb.db.select().from(downloadQueue);
+				statusAtSearch = row.status;
+				return { success: true };
+			});
+			const { movie, entries } = await refuseMovie();
+
+			expect(searchForMovie).toHaveBeenCalledTimes(1);
+			expect(searchForMovie).toHaveBeenCalledWith(
+				expect.objectContaining({ movieId: movie.id, bypassMonitoring: false })
+			);
+			expect(statusAtSearch).toBe('failed');
+			// The entry outlives the search, so it does not mention it.
+			expect(entries[0].message).not.toContain('search was started');
+		});
+
+		it('starts after a mislabelled import that replaced nothing', async () => {
+			const { result, row, history, movie } = await upgradeMovie(
+				[],
+				['eng'],
+				{},
+				{ hasFile: false }
+			);
+
+			expect(result.success).toBe(true);
+			expect(row.status).toBe('imported');
+			expect(searchForMovie).toHaveBeenCalledWith(expect.objectContaining({ movieId: movie.id }));
+			const reason = `Release title claims German audio, but the imported audio is English${SKIP}${SEARCHED}`;
+			expect(history[0].statusReason).toBe(reason);
+			expect(publishImport).toHaveBeenCalledTimes(1);
+			expect(publishImport.mock.calls[0][0]).toMatchObject({ note: reason });
+		});
+
+		it('searches the episodes of a mislabelled pack once and says so once', async () => {
+			const { episodeIds, history } = await upgradeShow([
+				{ old: german(), new: ['eng'] },
+				{ old: null, new: ['eng'] },
+				{ old: null, new: ['eng'] }
+			]);
+
+			expect(searchBulkEpisodes).toHaveBeenCalledTimes(1);
+			const [ids, , options] = searchBulkEpisodes.mock.calls[0];
+			expect([...ids].sort()).toEqual([...episodeIds].sort());
+			expect(options).toEqual({ searchSource: 'automatic' });
+			expect(history[0].statusReason).toContain('a new search was started');
+			const [note, ...others] = publishImport.mock.calls.map(([params]) => params.note);
+			expect(others).toEqual([undefined]);
+			// The folder on the server is for the history only.
+			expect(history[0].statusReason).toBe(`${note}; download folder kept: ${downloadDir}`);
+		});
+
+		it('still notifies about imported files when a later step fails', async () => {
+			const markImported = vi
+				.spyOn(getDownloadMonitor(), 'markImported')
+				.mockRejectedValueOnce(new Error('database is locked'));
+			await expect(
+				upgradeShow([
+					{ old: null, new: ['ger'] },
+					{ old: null, new: ['ger'] }
+				])
+			).rejects.toThrow('database is locked');
+			markImported.mockRestore();
+			expect(publishImport).toHaveBeenCalledTimes(2);
+		});
+
+		it('searches the refused episode when the queue item names none', async () => {
+			const { episodeIds } = await upgradeShow([{ old: german(), new: ['eng'] }], {
+				episodeIds: null
+			});
+			expect(searchBulkEpisodes.mock.calls[0][0]).toEqual(episodeIds);
+		});
+
+		it('is limited to once per day and item', async () => {
+			const first = await refuseMovie();
+			await testDb.db.delete(downloadQueue);
+			await testDb.db.delete(downloadHistory);
+			await testDb.db.delete(blocklist);
+			await addVideo('Test.Movie.2026.mkv');
+			const { row } = await runImport('importMovie', {
+				title: CLAIMING_MOVIE,
+				movieId: first.movie.id
+			});
+
+			expect(searchForMovie).toHaveBeenCalledTimes(1);
+			expect(row.errorMessage).toMatch(
+				/; no new search: already searched again in the last 24 hours$/
+			);
+		});
+
+		it.each<[string, Partial<typeof movies.$inferInsert>]>([
+			['the movie is not monitored', { monitored: false }],
+			['automatic search is paused for the movie', { autoSearchPaused: true }],
+			// This refusal is the fifth failure in a row.
+			['too many failed downloads in a row', { consecutiveFailureCount: 4 }]
+		])('is stopped: %s', async (gate, movie) => {
+			const { row, history, entries } = await refuseMovie(movie);
+			expect(searchForMovie).not.toHaveBeenCalled();
+			expect(row.errorMessage).toContain(`; no new search: ${gate}`);
+			expect(history[0].statusReason).toBe(row.errorMessage);
+			expect(entries).toHaveLength(1);
+			expect(await testDb.db.select().from(deadDownloadSearches)).toHaveLength(0);
+		});
+
+		it('still runs for the fourth failure in a row', async () => {
+			await refuseMovie({ consecutiveFailureCount: 3 });
+			expect(searchForMovie).toHaveBeenCalledTimes(1);
+		});
+
+		it('is stopped while automatic search is paused globally', async () => {
+			await testDb.db
+				.insert(monitoringSettings)
+				.values({ key: 'auto_search_globally_paused', value: 'true' });
+			const { row } = await refuseMovie();
+			expect(searchForMovie).not.toHaveBeenCalled();
+			expect(row.errorMessage).toMatch(/; no new search: automatic search is paused$/);
+		});
+
+		it.each<[string, Partial<typeof episodes.$inferInsert>]>([
+			['the episodes are not monitored', { monitored: false }],
+			['automatic search is paused for the episodes', { autoSearchPaused: true }],
+			['too many failed downloads in a row', { consecutiveFailureCount: 4 }]
+		])('is stopped for a series: %s', async (gate, episode) => {
+			const { row } = await upgradeShow([{ old: german(), new: ['eng'] }], {}, episode);
+			expect(searchBulkEpisodes).not.toHaveBeenCalled();
+			expect(row.errorMessage).toContain(`; no new search: ${gate}`);
+		});
+
+		it.each<[string, QueueOverrides]>([
+			['the title claimed nothing', { title: HONEST_MOVIE }],
+			['the user picked the release', { isAutomatic: false }]
+		])('does not run when %s', async (_label, queue) => {
+			const { history } = await refuseMovie({}, queue);
+			expect(searchForMovie).not.toHaveBeenCalled();
+			expect(history[0].statusReason).not.toContain('new search');
+		});
+
+		it('does not run without a language profile', async () => {
+			await testDb.db.delete(languageSettings);
+			const { result, history } = await refuseMovie({ originalLanguage: 'de' });
+			expect(result.success).toBe(true);
+			expect(searchForMovie).not.toHaveBeenCalled();
+			expect(history[0].statusReason).not.toContain('new search');
+		});
+
+		it('does not fail the import when the search fails', async () => {
+			searchForMovie.mockRejectedValue(new Error('indexer unreachable'));
+			const { result } = await upgradeMovie([], ['eng'], {}, { hasFile: false });
+			expect(result.success).toBe(true);
 		});
 	});
 });

@@ -166,6 +166,17 @@ const CONTENT_SCAN_EXTRA_EXTENSIONS = ['.strm'] as const;
  */
 const TERMINAL_STATUSES: QueueStatus[] = [...TERMINAL_QUEUE_STATUSES];
 
+type ResearchItem = Pick<
+	typeof downloadQueue.$inferSelect,
+	'title' | 'movieId' | 'seriesId' | 'episodeIds'
+>;
+
+/** Search again for the items of a download, or the gate that forbids it. */
+type ResearchPlan = { blockedBy: string } | { search: () => Promise<void> };
+
+const RECENTLY_SEARCHED = `already searched again in the last ${DEAD_TORRENT_RESEARCH_WINDOW_HOURS} hours`;
+const AT_FAILURE_CAP = 'too many failed downloads in a row';
+
 /**
  * Post-import statuses - items that are imported but still visible in queue (seeding)
  * These should NOT be updated by polling - they're managed by removeCompletedDownloads()
@@ -3699,72 +3710,138 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 * hold up the poll loop. The blocklist entry written before this keeps the
 	 * dead release from being grabbed again.
 	 */
-	researchAfterFailure(
-		item: Pick<typeof downloadQueue.$inferSelect, 'title' | 'movieId' | 'seriesId' | 'episodeIds'>,
-		options: { manual: boolean }
-	): Promise<void> {
+	researchAfterFailure(item: ResearchItem, options: { manual: boolean }): Promise<void> {
 		const run = async () => {
 			try {
-				const { searchOnAdd } = await import('#lib/server/library/searchOnAdd/index.js');
-				const now = Date.now();
-				const windowStart = new Date(
-					now - DEAD_TORRENT_RESEARCH_WINDOW_HOURS * 60 * 60 * 1000
-				).toISOString();
+				const plan = await this.planResearch(item, options);
+				if ('search' in plan) await plan.search();
+			} catch (error) {
+				this.warnResearchFailed(item, error);
+			}
+		};
+		this.lastResearch = run();
+		return this.lastResearch;
+	}
 
-				if (!options.manual) {
-					const { isAutoSearchGloballyPaused } =
-						await import('#lib/server/monitoring/global-search-pause.js');
-					if (await isAutoSearchGloballyPaused()) return;
-				}
+	/**
+	 * The same automatic search for a release that turned out not to have the
+	 * audio its title claims, whether its import was refused or went through.
+	 * Either way the item has a file, so that alone does not stop the search;
+	 * the upgrade check decides what may replace the file.
+	 *
+	 * The gates are decided here and the search is left to the caller. The
+	 * reason belongs in the history entry, and the search must not start before
+	 * the import has released its acquisition slot.
+	 *
+	 * @param options.countsAsFailure - the caller is about to mark the download
+	 *   failed; the failure cap includes that failure already
+	 */
+	async planResearchAfterMislabel(
+		item: ResearchItem,
+		options: { countsAsFailure: boolean }
+	): Promise<{ blockedBy: string } | { start: () => void }> {
+		const plan = await this.planResearch(item, {
+			manual: false,
+			replaceFile: true,
+			pendingFailures: options.countsAsFailure ? 1 : 0
+		});
+		if ('blockedBy' in plan) return plan;
+		return {
+			start: () => {
+				this.lastResearch = plan
+					.search()
+					.catch((error: unknown) => this.warnResearchFailed(item, error));
+			}
+		};
+	}
 
-				const recentlySearched = async (keys: string[]) => {
-					if (keys.length === 0) return new Set<string>();
-					const rows = await db
-						.select({ key: deadDownloadSearches.targetKey })
-						.from(deadDownloadSearches)
-						.where(
-							and(
-								inArray(deadDownloadSearches.targetKey, keys),
-								sql`${deadDownloadSearches.searchedAt} > ${windowStart}`
-							)
-						);
-					return new Set(rows.map((r) => r.key));
-				};
-				const remember = async (keys: string[]) => {
-					const searchedAt = new Date(now).toISOString();
-					for (const targetKey of keys) {
-						await db
-							.insert(deadDownloadSearches)
-							.values({ targetKey, searchedAt })
-							.onConflictDoUpdate({
-								target: deadDownloadSearches.targetKey,
-								set: { searchedAt }
-							});
-					}
-					// Keep the table bounded: rows older than the search window are
-					// never read again.
-					await db
-						.delete(deadDownloadSearches)
-						.where(sql`${deadDownloadSearches.searchedAt} < ${windowStart}`);
-				};
+	private warnResearchFailed(item: ResearchItem, error: unknown): void {
+		logger.warn(
+			{
+				title: item.title,
+				error: error instanceof Error ? error.message : String(error)
+			},
+			'Search for another release failed; the scheduled searches will retry'
+		);
+	}
 
-				if (item.movieId) {
-					const key = `movie:${item.movieId}`;
-					if (!options.manual && (await recentlySearched([key])).has(key)) return;
-					const movie = await db.query.movies.findFirst({ where: eq(movies.id, item.movieId) });
-					if (!movie || movie.hasFile) return;
-					if (!options.manual && (!movie.monitored || movie.autoSearchPaused)) return;
-					// The failure cap (#658) parks an item after too many failed
-					// downloads in a row, this one included. Searching here anyway
-					// would grab one more release per failure, without end. The
-					// queue button is the manual retry the cap asks for.
-					if (
-						!options.manual &&
-						movie.consecutiveFailureCount >= DEFAULT_MAX_CONSECUTIVE_FAILURES
-					) {
-						return;
-					}
-					await remember([key]);
+	/**
+	 * Decide whether to search again for the items of a download. A plan with a
+	 * search has already used up the search window of those items.
+	 */
+	private async planResearch(
+		item: ResearchItem,
+		options: { manual: boolean; replaceFile?: boolean; pendingFailures?: number }
+	): Promise<ResearchPlan> {
+		const { searchOnAdd } = await import('#lib/server/library/searchOnAdd/index.js');
+		const now = Date.now();
+		const windowStart = new Date(
+			now - DEAD_TORRENT_RESEARCH_WINDOW_HOURS * 60 * 60 * 1000
+		).toISOString();
+		const failureCap = DEFAULT_MAX_CONSECUTIVE_FAILURES - (options.pendingFailures ?? 0);
+
+		if (!options.manual) {
+			const { isAutoSearchGloballyPaused } =
+				await import('#lib/server/monitoring/global-search-pause.js');
+			if (await isAutoSearchGloballyPaused()) {
+				return { blockedBy: 'automatic search is paused' };
+			}
+		}
+
+		const recentlySearched = async (keys: string[]) => {
+			if (keys.length === 0) return new Set<string>();
+			const rows = await db
+				.select({ key: deadDownloadSearches.targetKey })
+				.from(deadDownloadSearches)
+				.where(
+					and(
+						inArray(deadDownloadSearches.targetKey, keys),
+						sql`${deadDownloadSearches.searchedAt} > ${windowStart}`
+					)
+				);
+			return new Set(rows.map((r) => r.key));
+		};
+		const remember = async (keys: string[]) => {
+			const searchedAt = new Date(now).toISOString();
+			for (const targetKey of keys) {
+				await db.insert(deadDownloadSearches).values({ targetKey, searchedAt }).onConflictDoUpdate({
+					target: deadDownloadSearches.targetKey,
+					set: { searchedAt }
+				});
+			}
+			// Keep the table bounded: rows older than the search window are
+			// never read again.
+			await db
+				.delete(deadDownloadSearches)
+				.where(sql`${deadDownloadSearches.searchedAt} < ${windowStart}`);
+		};
+
+		if (item.movieId) {
+			const key = `movie:${item.movieId}`;
+			if (!options.manual && (await recentlySearched([key])).has(key)) {
+				return { blockedBy: RECENTLY_SEARCHED };
+			}
+			const movie = await db.query.movies.findFirst({ where: eq(movies.id, item.movieId) });
+			if (!movie) return { blockedBy: 'the movie is not in the library' };
+			if (movie.hasFile && !options.replaceFile) {
+				return { blockedBy: 'the movie already has a file' };
+			}
+			if (!options.manual && !movie.monitored) {
+				return { blockedBy: 'the movie is not monitored' };
+			}
+			if (!options.manual && movie.autoSearchPaused) {
+				return { blockedBy: 'automatic search is paused for the movie' };
+			}
+			// The failure cap (#658) parks an item after too many failed
+			// downloads in a row, this one included. Searching here anyway
+			// would grab one more release per failure, without end. The
+			// queue button is the manual retry the cap asks for.
+			if (!options.manual && movie.consecutiveFailureCount >= failureCap) {
+				return { blockedBy: AT_FAILURE_CAP };
+			}
+			await remember([key]);
+			return {
+				search: async () => {
 					const result = await searchOnAdd.searchForMovie({
 						movieId: movie.id,
 						tmdbId: movie.tmdbId,
@@ -3776,70 +3853,67 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					});
 					logger.info(
 						{ title: item.title, movieId: movie.id, grabbed: result.releaseName ?? null },
-						'Searched again after a dead download'
+						'Searched for another release'
 					);
-					return;
 				}
+			};
+		}
 
-				if (item.episodeIds?.length) {
-					const rows = await db.query.episodes.findMany({
-						where: inArray(episodes.id, item.episodeIds)
-					});
-					let wanted = rows.filter((e) => !e.hasFile);
-					if (!options.manual) {
-						wanted = wanted.filter((e) => !e.autoSearchPaused);
-						// Monitored as the scheduled searches understand it: the series,
-						// the season and the episode. Unmonitoring a series or a season
-						// leaves the flag of its episodes alone, so the flag of the
-						// episode alone would keep replacing downloads of a show the
-						// user has turned off.
-						const shows = await db.query.series.findMany({
-							where: inArray(series.id, [...new Set(wanted.map((e) => e.seriesId))])
-						});
-						const monitored: typeof wanted = [];
-						for (const episode of wanted) {
-							const show = shows.find((s) => s.id === episode.seriesId);
-							if (show && (await isEpisodeMonitored({ series: show, episode }))) {
-								monitored.push(episode);
-							}
-						}
-						wanted = monitored;
-						// Parked by the failure cap, as for a movie above.
-						wanted = wanted.filter(
-							(e) => e.consecutiveFailureCount < DEFAULT_MAX_CONSECUTIVE_FAILURES
-						);
-						const recent = await recentlySearched(wanted.map((e) => `episode:${e.id}`));
-						wanted = wanted.filter((e) => !recent.has(`episode:${e.id}`));
-					}
-					if (wanted.length === 0) return;
-					await remember(wanted.map((e) => `episode:${e.id}`));
-					// Nobody picks the release here, not even when the queue button
-					// started the search, so it has to grab as automatic like
-					// searchForMovie above. A manual grab skips the blocklist stage,
-					// and the pack phases of this search would take the very release
-					// that was just blocklisted and store it as a manual grab.
-					const result = await searchOnAdd.searchBulkEpisodes(
-						wanted.map((e) => e.id),
-						undefined,
-						{ searchSource: 'automatic' }
-					);
-					logger.info(
-						{ title: item.title, episodes: wanted.length, grabbed: result.summary.grabbed },
-						'Searched again after a dead download'
-					);
+		if (!item.episodeIds?.length) return { blockedBy: 'the download names no episodes' };
+
+		const rows = await db.query.episodes.findMany({
+			where: inArray(episodes.id, item.episodeIds)
+		});
+		let wanted = options.replaceFile ? rows : rows.filter((e) => !e.hasFile);
+		if (wanted.length === 0) return { blockedBy: 'no episode of the download lacks a file' };
+		if (!options.manual) {
+			wanted = wanted.filter((e) => !e.autoSearchPaused);
+			if (wanted.length === 0) {
+				return { blockedBy: 'automatic search is paused for the episodes' };
+			}
+			// Monitored as the scheduled searches understand it: the series,
+			// the season and the episode. Unmonitoring a series or a season
+			// leaves the flag of its episodes alone, so the flag of the
+			// episode alone would keep replacing downloads of a show the
+			// user has turned off.
+			const shows = await db.query.series.findMany({
+				where: inArray(series.id, [...new Set(wanted.map((e) => e.seriesId))])
+			});
+			const monitored: typeof wanted = [];
+			for (const episode of wanted) {
+				const show = shows.find((s) => s.id === episode.seriesId);
+				if (show && (await isEpisodeMonitored({ series: show, episode }))) {
+					monitored.push(episode);
 				}
-			} catch (error) {
-				logger.warn(
-					{
-						title: item.title,
-						error: error instanceof Error ? error.message : String(error)
-					},
-					'Search after a dead download failed; the scheduled missing search will retry'
+			}
+			wanted = monitored;
+			if (wanted.length === 0) return { blockedBy: 'the episodes are not monitored' };
+			// Parked by the failure cap, as for a movie above.
+			wanted = wanted.filter((e) => e.consecutiveFailureCount < failureCap);
+			if (wanted.length === 0) return { blockedBy: AT_FAILURE_CAP };
+			const recent = await recentlySearched(wanted.map((e) => `episode:${e.id}`));
+			wanted = wanted.filter((e) => !recent.has(`episode:${e.id}`));
+			if (wanted.length === 0) return { blockedBy: RECENTLY_SEARCHED };
+		}
+		await remember(wanted.map((e) => `episode:${e.id}`));
+		return {
+			search: async () => {
+				// Nobody picks the release here, not even when the queue button
+				// started the search, so it has to grab as automatic like
+				// searchForMovie above. A manual grab skips the blocklist stage,
+				// and the pack phases of this search would take the very release
+				// that was just blocklisted and store it as a manual grab.
+				const result = await searchOnAdd.searchBulkEpisodes(
+					wanted.map((e) => e.id),
+					undefined,
+					{ searchSource: 'automatic' }
+				);
+				logger.info(
+					{ title: item.title, episodes: wanted.length, grabbed: result.summary.grabbed },
+					'Searched for another release'
 				);
 			}
 		};
-		this.lastResearch = run();
-		return this.lastResearch;
 	}
 
 	/** Read the dead-torrent settings from monitoring settings. */
