@@ -3,7 +3,8 @@
  *
  * GET  /api/requests - viewers see only their own (server-enforced);
  *                      admins see all. Query: filter, mediaType, take, skip,
- *                      sort (added|modified).
+ *                      sort (added|modified). The filters downloading and
+ *                      partially_available are derived at read time.
  * POST /api/requests - create a request (any non-banned account; further
  *                      gating lives in RequestService with machine codes).
  *
@@ -23,7 +24,8 @@ import {
 	toRequestErrorResponse,
 	requesterFromLocals
 } from '#lib/server/requests/http.js';
-import type { RequestStatus } from '#lib/server/requests/types.js';
+import { loadRequestProgress } from '#lib/server/requests/request-progress.js';
+import type { RequestDerivedStatus, RequestStatus } from '#lib/server/requests/types.js';
 
 const FILTER_TO_STATUSES: Record<string, RequestStatus[]> = {
 	all: [],
@@ -33,8 +35,15 @@ const FILTER_TO_STATUSES: Record<string, RequestStatus[]> = {
 	processing: ['approved'],
 	failed: ['failed'],
 	declined: ['declined', 'expired'],
-	cancelled: ['cancelled']
+	cancelled: ['cancelled'],
+	downloading: ['approved'],
+	partially_available: ['approved']
 };
+
+const DERIVED_FILTERS: readonly string[] = [
+	'downloading',
+	'partially_available'
+] satisfies RequestDerivedStatus[];
 
 export const GET: RequestHandler = async (event) => {
 	const requester = requesterFromLocals(event.locals);
@@ -49,7 +58,12 @@ export const GET: RequestHandler = async (event) => {
 	const skip = Number(event.url.searchParams.get('skip') ?? 0);
 
 	const statuses = FILTER_TO_STATUSES[filter] ?? [];
-	const results = await getRequestService().listRequests({
+	const derived = DERIVED_FILTERS.includes(filter);
+	const page = {
+		take: Number.isFinite(take) ? take : 50,
+		skip: Number.isFinite(skip) ? skip : 0
+	};
+	const matches = await getRequestService().listRequests({
 		// Viewers are hard-scoped to their own rows; admins see everything.
 		requesterId: requester.role === 'admin' ? undefined : requester.id,
 		statuses: statuses.length > 0 ? statuses : undefined,
@@ -57,10 +71,18 @@ export const GET: RequestHandler = async (event) => {
 			mediaTypeParam === 'movie' || mediaTypeParam === 'series' || mediaTypeParam === 'music'
 				? mediaTypeParam
 				: undefined,
-		take: Number.isFinite(take) ? take : 50,
-		skip: Number.isFinite(skip) ? skip : 0,
-		sort: sortParam === 'modified' ? 'modified' : 'added'
+		...page,
+		sort: sortParam === 'modified' ? 'modified' : 'added',
+		unpaged: derived
 	});
+	const progress = await loadRequestProgress(matches);
+	// A derived state is not a column, so its filter and paging apply here.
+	const start = Math.max(Math.floor(page.skip), 0);
+	const results = derived
+		? matches
+				.filter((r) => progress.get(r.id)?.derivedStatus === filter)
+				.slice(start, start + Math.floor(Math.min(Math.max(page.take, 1), 100)))
+		: matches;
 
 	// Decorate with display names so the admin queue can attribute rows.
 	const userIds = [
@@ -94,7 +116,7 @@ export const GET: RequestHandler = async (event) => {
 
 	return Response.json({
 		success: true,
-		requests: results.map((r) => toRequestDto(r, usersById, profilesById))
+		requests: results.map((r) => toRequestDto(r, usersById, profilesById, progress))
 	});
 };
 

@@ -36,6 +36,9 @@ export const QUOTA_EXCLUDED_STATUSES: readonly RequestStatus[] = [
 	'cancelled'
 ] as const;
 
+/** Read-time states of an approved request; never stored. */
+export type RequestDerivedStatus = 'downloading' | 'partially_available';
+
 export type RequestMediaType = 'movie' | 'series' | 'music';
 
 export interface RequestEpisodeEntry {

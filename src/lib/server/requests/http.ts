@@ -3,6 +3,7 @@ import { isAppError } from '#lib/errors/index.js';
 import { DESIRED_QUALITIES } from '#lib/types/library.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { RequestRecord } from '#lib/server/db/schema.js';
+import type { RequestProgress } from './request-progress.js';
 import { RequestError, type RequesterContext } from './types.js';
 
 const logger = createChildLogger({ module: 'RequestHttp', logDomain: 'system' });
@@ -62,7 +63,8 @@ export const createRequestSchema = z.discriminatedUnion('mediaType', [
  */ export function toRequestDto(
 	r: RequestRecord,
 	usersById: Map<string, string>,
-	profilesById?: Map<string, string>
+	profilesById?: Map<string, string>,
+	progressById?: Map<string, RequestProgress>
 ): Record<string, unknown> & { requestedByName: string | null; decidedByName: string | null } {
 	return {
 		id: r.id,
@@ -78,6 +80,8 @@ export const createRequestSchema = z.discriminatedUnion('mediaType', [
 		movieId: r.movieId,
 		seriesId: r.seriesId,
 		status: r.status,
+		derivedStatus: progressById?.get(r.id)?.derivedStatus ?? null,
+		downloadProgress: progressById?.get(r.id)?.downloadProgress ?? null,
 		seasons: r.seasons,
 		episodes: r.episodes,
 		scoringProfileId: r.scoringProfileId,

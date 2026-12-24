@@ -22,7 +22,9 @@ import {
 	movies,
 	series,
 	seasons,
-	episodes
+	episodes,
+	downloadClients,
+	downloadQueue
 } from '#lib/server/db/schema.js';
 import { createTestUser } from '../../../test/fixtures/auth.js';
 
@@ -112,6 +114,8 @@ beforeEach(() => {
 	testDb.db.delete(libraries).run();
 	testDb.db.delete(movies).run();
 	testDb.db.delete(series).run();
+	testDb.db.delete(downloadQueue).run();
+	testDb.db.delete(downloadClients).run();
 	getRequestSettingsService().invalidateCache();
 	testDb.db
 		.insert(user)
@@ -669,5 +673,88 @@ describe('requests for a series that is in the library', () => {
 			completeSeasons: [1],
 			monitoredSeasons: [2]
 		});
+	});
+});
+
+describe('GET /api/requests - derived download states', () => {
+	/** An approved movie request with a download in the queue, and a pending one. */
+	async function seedDownloading() {
+		testDb.db
+			.insert(downloadClients)
+			.values({
+				id: 'client',
+				name: 'Secret Client',
+				implementation: 'qbittorrent',
+				host: 'localhost',
+				port: 8080
+			})
+			.run();
+		const created = await callJson(POST, 'POST', { mediaType: 'movie', tmdbId: 99 }, {});
+		testDb.db
+			.insert(movies)
+			.values({
+				id: 'movie-99',
+				tmdbId: 99,
+				title: 'Endpoint Movie',
+				path: 'Endpoint Movie (2023)',
+				libraryId: 'lib',
+				rootFolderId: 'rf',
+				hasFile: false
+			})
+			.run();
+		await callJson(POST_APPROVE, 'POST', undefined, {
+			auth: 'admin',
+			params: { id: created.data.request.id }
+		});
+		testDb.db
+			.insert(downloadQueue)
+			.values({
+				downloadClientId: 'client',
+				downloadId: 'abc',
+				movieId: 'movie-99',
+				title: 'Secret.Release.Name',
+				indexerName: 'Secret Indexer',
+				outputPath: '/secret/path',
+				errorMessage: 'secret error',
+				status: 'downloading',
+				progress: '0.63'
+			})
+			.run();
+		await callJson(POST, 'POST', { mediaType: 'movie', tmdbId: 100 }, {});
+		return created.data.request.id as string;
+	}
+
+	const list = (query: string, auth: 'user' | 'admin' = 'user') =>
+		callJson(GET, 'GET', undefined, { auth, url: `http://localhost/api/requests${query}` });
+
+	it('shows a viewer the state and coarse progress and nothing about the download', async () => {
+		const id = await seedDownloading();
+
+		const { data } = await list('');
+
+		const row = data.requests.find((r: { id: string }) => r.id === id);
+		expect(row).toMatchObject({
+			status: 'approved',
+			derivedStatus: 'downloading',
+			downloadProgress: 60
+		});
+		expect(JSON.stringify(data)).not.toMatch(/secret/i);
+	});
+
+	it('filters and pages on the derived state', async () => {
+		const id = await seedDownloading();
+
+		const downloading = await list('?filter=downloading', 'admin');
+		expect(downloading.data.requests.map((r: { id: string }) => r.id)).toEqual([id]);
+
+		const beyond = await list('?filter=downloading&skip=1', 'admin');
+		expect(beyond.data.requests).toEqual([]);
+
+		const partial = await list('?filter=partially_available', 'admin');
+		expect(partial.data.requests).toEqual([]);
+
+		// The stored status is untouched: the row is still an approved one.
+		const approved = await list('?filter=approved', 'admin');
+		expect(approved.data.requests.map((r: { id: string }) => r.id)).toEqual([id]);
 	});
 });
