@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { CinephageSettingsService } from '../settings/CinephageSettingsService.js';
+import { unhandledRejectionsDuring } from '../../../../test/unhandled-rejections';
 
 function createMockSettings(
 	overrides: Partial<{
@@ -503,6 +504,19 @@ describe('CinephageCore', () => {
 			const core = new CinephageCore(settings);
 			const message = await core.toGatewayErrorMessage(new Error('HTTP 401: Unauthorized'));
 			expect(message).toContain('rejected authentication');
+		});
+
+		it('leaves no rejection behind when that refresh fails', async () => {
+			const settings = createMockSettings({ apiKey: 'ck_livekey0000000000000000000' });
+			vi.mocked(settings.getConfig).mockRejectedValue(new Error('database is locked'));
+			const { CinephageCore } = await import('./CinephageCore.js');
+			const core = new CinephageCore(settings);
+
+			const unhandled = await unhandledRejectionsDuring(() =>
+				core.toGatewayErrorMessage(new Error('HTTP 401: Unauthorized'))
+			);
+
+			expect(unhandled).toEqual([]);
 		});
 
 		it('maps 429 to a rate-limit message', async () => {

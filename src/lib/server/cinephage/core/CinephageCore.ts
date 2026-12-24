@@ -325,7 +325,9 @@ export class CinephageCore {
 			}
 			// Registered but still rejected: likely a stale release pair. Kick
 			// off a self-heal refresh so the next request authenticates freshly.
-			void this.refreshLatestIdentity(true);
+			void this.refreshLatestIdentity(true).catch((error) =>
+				logger.warn({ err: error }, 'Cinephage identity refresh failed')
+			);
 			return 'Cinephage API rejected authentication. Verify the configured version and commit.';
 		}
 		if (error instanceof Error && /HTTP 429/.test(error.message)) {

@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
-import { createSSEStream } from '#lib/server/sse.js';
+import { createSSEStream, logFailures } from '#lib/server/sse.js';
 import { libraryJobService } from '#lib/server/library/jobs/LibraryJobService.js';
 
 export const GET: RequestHandler = async (event) => {
@@ -26,8 +26,9 @@ export const GET: RequestHandler = async (event) => {
 			send('jobs', payload);
 		}
 		await publish();
+		const publishAgain = logFailures('jobs', publish);
 		const interval = setInterval(() => {
-			if (!closed) void publish();
+			if (!closed) publishAgain();
 		}, 2000);
 		return () => {
 			closed = true;

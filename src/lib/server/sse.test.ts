@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createSSEStream, createSSEHandler } from './sse';
+import { EventEmitter } from 'node:events';
+import { unhandledRejectionsDuring } from '../../test/unhandled-rejections';
+import { createSSEStream, createSSEHandler, logFailures, type SSESendFunction } from './sse';
 
 describe('createSSEStream', () => {
 	beforeEach(() => {
@@ -184,6 +186,49 @@ describe('createSSEStream', () => {
 		expect(text).toContain('timestamp');
 
 		await reader.cancel();
+	});
+});
+
+describe('createSSEStream when the client leaves during an async setup', () => {
+	async function leaveDuringSetup(afterLeaving: (send: SSESendFunction) => void) {
+		const cleanup = vi.fn();
+		let finishSetup = () => {};
+		const response = createSSEStream(async (send) => {
+			await new Promise<void>((resolve) => (finishSetup = resolve));
+			afterLeaving(send);
+			return cleanup;
+		});
+		await response.body!.cancel();
+		finishSetup();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		return cleanup;
+	}
+
+	it('removes the listeners of the endpoint', async () => {
+		expect(await leaveDuringSetup(() => {})).toHaveBeenCalledTimes(1);
+	});
+
+	it('removes them when the setup still sends its first event', async () => {
+		expect(await leaveDuringSetup((send) => send('initial', {}))).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('logFailures', () => {
+	it('keeps a failing listener from ending the server', async () => {
+		const emitter = new EventEmitter();
+		const seen: number[] = [];
+		emitter.on(
+			'change',
+			logFailures('change', async (value: number) => {
+				seen.push(value);
+				throw new Error('database is locked');
+			})
+		);
+
+		const unhandled = await unhandledRejectionsDuring(() => emitter.emit('change', 7));
+
+		expect(seen).toEqual([7]);
+		expect(unhandled).toEqual([]);
 	});
 });
 

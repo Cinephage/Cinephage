@@ -122,7 +122,9 @@ export class DebridPollService implements BackgroundService {
 	private schedule(delay: number): void {
 		if (!this.running) return;
 		this.timer = setTimeout(() => {
-			void this.tickOnce().finally(() => this.running && this.schedule(POLL_INTERVAL_MS));
+			void this.tickOnce()
+				.catch((error) => logger.error({ err: error }, 'Debrid poll failed; it runs again shortly'))
+				.finally(() => this.running && this.schedule(POLL_INTERVAL_MS));
 		}, delay);
 	}
 

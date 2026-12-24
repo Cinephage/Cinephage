@@ -69,7 +69,7 @@ export async function readPlaylist(
 	const decoder = new TextDecoder();
 	let bytesRead = 0;
 	let text = '';
-	const abort = () => void reader.cancel();
+	const abort = () => void reader.cancel().catch(() => {});
 	signal?.addEventListener('abort', abort, { once: true });
 	try {
 		while (true) {

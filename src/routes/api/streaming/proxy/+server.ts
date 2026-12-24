@@ -57,7 +57,7 @@ async function readBodyWithLimit(response: Response, maxBytes: number): Promise<
 		if (done) break;
 		totalSize += value.byteLength;
 		if (totalSize > maxBytes) {
-			reader.cancel();
+			void reader.cancel().catch(() => {});
 			throw new Error(`Response body exceeds ${maxBytes} bytes`);
 		}
 		chunks.push(value);

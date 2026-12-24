@@ -5,6 +5,7 @@ import {
 	probeStalkerEndpoint,
 	type StalkerPortalConfig
 } from './StalkerPortalClient';
+import { unhandledRejectionsDuring } from '../../../../test/unhandled-rejections';
 
 function createConfig(overrides: Partial<StalkerPortalConfig> = {}): StalkerPortalConfig {
 	return {
@@ -274,5 +275,36 @@ describe('StalkerPortalClient portal language', () => {
 		const { headers } = getHandshakeRequest(spy);
 		expect(headers['Accept-Language']).toBe('en');
 		expect(headers.Cookie).toContain('stb_lang=en');
+	});
+});
+
+describe('StalkerPortalClient stream check', () => {
+	it('reports a stream that breaks before its first bytes, without leaving a rejection behind', async () => {
+		const brokenStream = () =>
+			new ReadableStream({
+				pull(controller) {
+					controller.error(new Error('This operation was aborted'));
+				}
+			});
+		const answers: Record<string, unknown> = {
+			handshake: { token: 'TEST' },
+			get_profile: { id: 1 },
+			get_genres: [],
+			get_all_channels: { data: [{ id: '1', name: 'One', number: '1', cmd: 'ffmpeg http://x/1' }] },
+			create_link: { cmd: 'ffmpeg http://stream.example.com/1.ts' }
+		};
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+			const url = new URL(String(input));
+			if (url.hostname === 'stream.example.com') return new Response(brokenStream());
+			return Response.json({ js: answers[url.searchParams.get('action') ?? ''] ?? {} });
+		});
+
+		let result: Awaited<ReturnType<StalkerPortalClient['testConnection']>> | undefined;
+		const unhandled = await unhandledRejectionsDuring(async () => {
+			result = await new StalkerPortalClient(createConfig()).testConnection();
+		});
+
+		expect(result).toMatchObject({ success: true, profile: { streamVerified: false } });
+		expect(unhandled).toEqual([]);
 	});
 });
