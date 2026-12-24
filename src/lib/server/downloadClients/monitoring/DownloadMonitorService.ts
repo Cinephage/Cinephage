@@ -2137,6 +2137,14 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			updates.stalledSince = null;
 		}
 
+		// While a row is awaiting, its attempt counter counts recovery rounds
+		// (handleMissingDownload), not imports. The client has the job again, so
+		// the import starts with its full budget, as it does on the other ways
+		// out of recovery (completeRecoveredDownload).
+		if (queueItem.status === 'awaiting') {
+			updates.importAttempts = 0;
+		}
+
 		// Only update if something changed
 		if (statusChanged || progressChanged || pathChanged) {
 			await db.update(downloadQueue).set(updates).where(eq(downloadQueue.id, queueItem.id));
