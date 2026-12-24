@@ -357,12 +357,10 @@
 					</div>
 					<!-- Only a library artist has a monitored state; a catalog page does not. -->
 					{#if artist.added && !readOnly}
-						<button
-							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors {artist.monitored
-								? 'bg-success/10 text-success hover:bg-success/20'
-								: 'bg-base-content/5 text-base-content/40 hover:bg-base-content/10'}"
-							disabled={monitorBusy}
-							onclick={() => onMonitorToggle?.(!artist.monitored)}
+						<span
+							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium {artist.monitored
+								? 'bg-success/10 text-success'
+								: 'bg-base-content/5 text-base-content/40'}"
 						>
 							{#if artist.monitored}
 								<Eye size={13} />
@@ -371,7 +369,7 @@
 								<EyeOff size={13} />
 								{m.common_unmonitored()}
 							{/if}
-						</button>
+						</span>
 					{/if}
 				</div>
 

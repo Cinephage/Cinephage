@@ -534,12 +534,9 @@
 						/>
 					</div>
 					{#if !readOnly}
-						<button
-							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors
-								{movie.monitored
-								? 'bg-success/10 text-success hover:bg-success/20'
-								: 'bg-base-content/5 text-base-content/40 hover:bg-base-content/10'}"
-							onclick={() => onMonitorToggle?.(!movie.monitored)}
+						<span
+							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium
+								{movie.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/40'}"
 						>
 							{#if movie.monitored}
 								<Eye size={13} />
@@ -548,7 +545,7 @@
 								<EyeOff size={13} />
 								Unmonitored
 							{/if}
-						</button>
+						</span>
 					{/if}
 				</div>
 
