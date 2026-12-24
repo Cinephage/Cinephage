@@ -178,4 +178,26 @@ describe('MusicProfileService', () => {
 		).toThrow(/floor cannot be above the ceiling/i);
 		expect(() => musicProfileService.remove('music-builtin')).toThrow(/built-in/i);
 	});
+
+	it('never upgrades unless told to, and only to a rung made of files', () => {
+		const tiers = [
+			{ kind: 'streaming' as const, label: 'Streaming' },
+			{ kind: 'lossless' as const, label: 'Lossless' }
+		];
+		const created = musicProfileService.create({ name: 'Upgrades', tiers });
+		expect(created.upgradeUntilTier).toBeNull();
+
+		expect(musicProfileService.update(created.id, { upgradeUntilTier: 1 })).toMatchObject({
+			upgradeUntilTier: 1
+		});
+		expect(() => musicProfileService.update(created.id, { upgradeUntilTier: 0 })).toThrow(
+			/upgrade target/i
+		);
+		expect(() => musicProfileService.update(created.id, { upgradeUntilTier: 5 })).toThrow(
+			/upgrade target/i
+		);
+		expect(
+			musicProfileService.update(created.id, { upgradeUntilTier: null })?.upgradeUntilTier
+		).toBeNull();
+	});
 });

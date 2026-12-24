@@ -16,6 +16,7 @@ import { monitoringSearchService } from '../search/MonitoringSearchService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
+import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 
 const logger = createChildLogger({ module: 'UpgradeMonitorTask', logDomain: 'monitoring' });
 
@@ -136,6 +137,19 @@ export async function executeUpgradeMonitorTask(
 			}
 		}
 
+		// Albums have a ladder of their own and only take part when their profile
+		// names a rung to upgrade to, so this is usually an empty pass.
+		ctx?.checkCancelled();
+		const { searchMusicUpgrades } = await import('#lib/server/music/MusicUpgradeSearch.js');
+		const music = await searchMusicUpgrades(ctx?.abortSignal, {
+			ignoreCooldown,
+			cooldownHours,
+			taskHistoryId
+		});
+		itemsProcessed += music.searched;
+		itemsGrabbed += music.grabbed;
+		errors += music.errors;
+
 		logger.info(
 			{
 				totalProcessed: itemsProcessed,
@@ -153,7 +167,9 @@ export async function executeUpgradeMonitorTask(
 			executedAt
 		};
 	} catch (error) {
-		logger.error({ err: error }, '[UpgradeMonitorTask] Task failed');
+		if (!TaskCancelledException.isTaskCancelled(error)) {
+			logger.error({ err: error }, '[UpgradeMonitorTask] Task failed');
+		}
 		throw error;
 	}
 }

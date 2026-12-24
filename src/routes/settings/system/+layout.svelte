@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Server, Film, Shield, Download, Zap, Inbox, MonitorPlay } from '@lucide/svelte';
+	import { Server, Film, Shield, Download, Zap, Inbox, Import, MonitorPlay } from '@lucide/svelte';
 	import { SettingsTabNav } from '#lib/components/settings/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -25,6 +25,11 @@
 			href: '/settings/system/backup',
 			label: m.nav_backupRestore(),
 			icon: Download
+		},
+		{
+			href: '/settings/system/arr-import',
+			label: m.arrImport_tab(),
+			icon: Import
 		},
 		{
 			href: '/settings/system/cinephage',

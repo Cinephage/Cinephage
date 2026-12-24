@@ -398,6 +398,10 @@
 				}
 			}
 
+			if (presetProvider === 'trakt-list' && !listIdSetting) {
+				return m.smartlists_traktListRequired();
+			}
+
 			return null;
 		}
 

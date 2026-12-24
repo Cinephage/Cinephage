@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, notExists } from 'drizzle-orm';
+import { and, eq, isNotNull, notExists, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { movies, releaseEvents } from '#lib/server/db/schema.js';
 import { getAvailabilityService } from '#lib/server/availability/AvailabilityService.js';
@@ -21,9 +21,13 @@ export interface ReleaseEventBackfillOptions {
  *
  * Selection is "movies with zero events" rather than a cursor, so the task is
  * naturally resumable: every run continues where the previous one stopped, and
- * a cancelled run simply leaves the remainder for next time. Movies added by
- * smartlists or imports never had release dates written at all, so the backfill
- * fetches from TMDB instead of copying the legacy columns.
+ * a cancelled run simply leaves the remainder for next time. The order is
+ * random, or enough movies TMDB has no date for would fill every run and keep
+ * the others out. Those movies still take a share of each run, as nothing
+ * records that they were tried: `limit` bounds that cost.
+ *
+ * Movies added by smartlists or imports never had release dates written at all,
+ * so the backfill fetches from TMDB instead of copying the legacy columns.
  */
 export async function executeReleaseEventBackfillTask(
 	ctx: TaskExecutionContext | null,
@@ -60,7 +64,7 @@ export async function executeReleaseEventBackfillTask(
 					)
 				)
 			)
-			.orderBy(asc(movies.id))
+			.orderBy(sql`random()`)
 			.limit(limit);
 
 		logger.info({ count: pending.length }, '[ReleaseEventBackfill] Movies without events');

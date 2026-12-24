@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { unhandledRejectionsDuring } from '../../../test/unhandled-rejections';
 
 const fetchWithTimeoutMock = vi.fn();
 const resolveAndValidateUrlMock = vi.fn();
@@ -11,10 +12,15 @@ vi.mock('#lib/server/http/ssrf-protection.js', () => ({
 	UnsafeUrlError: class UnsafeUrlError extends Error {}
 }));
 
+vi.mock('#lib/server/livetv/lineup/ChannelLineupService.js', () => ({
+	channelLineupService: { getBackupCount: async () => 0 }
+}));
+
 vi.mock('#lib/server/livetv/streaming/LiveTvStreamService.js', () => ({
 	getLiveTvStreamService: () => ({
 		resolveStream: resolveStreamMock,
-		fetchFromUrl: fetchFromUrlMock
+		fetchFromUrl: fetchFromUrlMock,
+		keepSource: vi.fn()
 	})
 }));
 
@@ -145,5 +151,30 @@ describe('segments of a Live TV playlist', () => {
 			expect.anything(),
 			expect.any(Number)
 		);
+	});
+
+	it('fail without leaving a rejection behind when their source breaks', async () => {
+		source('https://provider.test/live.m3u8');
+		fetchFromUrlMock.mockResolvedValue({
+			response: playlistOf('#EXTM3U\n#EXTINF:4,\nlive1\n'),
+			finalUrl: 'https://provider.test/live.m3u8'
+		});
+		const [segment] = await openPlaylist('broken');
+		fetchWithTimeoutMock.mockImplementation(
+			async () =>
+				new Response(
+					new ReadableStream({
+						pull(controller) {
+							controller.error(new Error('other side closed'));
+						}
+					})
+				)
+		);
+
+		const unhandled = await unhandledRejectionsDuring(async () => {
+			expect((await GET(event('broken', segment))).status).toBeGreaterThanOrEqual(500);
+		});
+
+		expect(unhandled).toEqual([]);
 	});
 });

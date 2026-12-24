@@ -1,4 +1,5 @@
 import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
+import type { DesiredQuality } from '#lib/types/library.js';
 
 // ---------------------------------------------------------------------------
 // Response payload types (client mirrors of the JSON the server emits)
@@ -39,6 +40,8 @@ export interface MediaRequest {
 	episodes: RequestEpisodeEntry[] | null;
 	/** Quality profile the requester picked; null = library/default profile. */
 	scoringProfileId: string | null;
+	/** Resolution the requester picked; null = whatever the profile allows. */
+	desiredResolution: DesiredQuality | null;
 	/** Asked for an instant stream placeholder while the download runs. */
 	streamNow?: boolean;
 	/** Name of that profile (list endpoint only); null when unset or deleted. */
@@ -82,6 +85,8 @@ export interface RequestCountResponse {
 	tvQuotaUnit?: 'episodes' | 'seasons';
 	/** Quality profiles the caller may pick for a movie/series request. */
 	selectableProfiles?: SelectableScoringProfile[];
+	/** Resolutions the caller may limit a movie/series request to. */
+	selectableResolutions?: DesiredQuality[];
 	/** True when a stream placeholder can be written (streaming configured). */
 	streamAvailable?: boolean;
 }
@@ -102,6 +107,7 @@ export type CreateRequestInput =
 			seasons?: number[];
 			episodes?: RequestEpisodeEntry[];
 			scoringProfileId?: string;
+			desiredResolution?: DesiredQuality;
 			/** Write a temporary .strm on approval so the title plays while it downloads. */
 			streamNow?: boolean;
 	  }
@@ -276,6 +282,8 @@ export interface RequestSettings {
 	reRequestCooldownDays: number;
 	/** Quality profiles non-admins may pick; empty = no choice offered. */
 	selectableScoringProfileIds: string[];
+	/** Resolutions non-admins may pick; empty = no choice offered. */
+	selectableResolutions: DesiredQuality[];
 }
 
 export async function getRequestSettings(): Promise<{ settings: RequestSettings }> {

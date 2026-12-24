@@ -427,7 +427,7 @@ class GrabServiceImpl {
 		let episodeIds: string[] | undefined;
 		let seasonNumber: number | undefined;
 		let mediaType: 'movie' | 'tv' = 'movie';
-		let movieDesiredQualities: ResolvedContext['desiredQualities'];
+		let desiredQualities: ResolvedContext['desiredQualities'];
 		let targetInfo: TargetIdentityInfo | undefined;
 
 		if (target.type === 'movie') {
@@ -437,7 +437,7 @@ class GrabServiceImpl {
 			rootFolderId = movie.rootFolderId;
 			mediaPath = movie.path ?? undefined;
 			movieId = movie.id;
-			movieDesiredQualities = movie.desiredQualities ?? undefined;
+			desiredQualities = movie.desiredQualities ?? undefined;
 			targetInfo = {
 				mediaType: 'movie',
 				titles: await this.resolveTargetTitles('movie', movie.id, movie.title, movie.originalTitle),
@@ -455,6 +455,7 @@ class GrabServiceImpl {
 			rootFolderId = show?.rootFolderId ?? null;
 			mediaPath = show?.path ?? undefined;
 			mediaType = 'tv';
+			desiredQualities = show?.desiredResolution ? [show.desiredResolution] : undefined;
 
 			if (target.type === 'episode') {
 				episodeIds = [target.episodeId];
@@ -549,7 +550,7 @@ class GrabServiceImpl {
 			rootFolderPath,
 			mediaPath,
 			seriesPath: mediaType === 'tv' ? mediaPath : undefined,
-			desiredQualities: movieDesiredQualities,
+			desiredQualities,
 			targetInfo
 		};
 	}

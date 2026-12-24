@@ -98,7 +98,7 @@ Cinephage Streaming is a hosted service (closed source) at `api.cinephage.net`. 
 
 - IPTV portals and playlists, a numbered channel lineup with categories and logos, and EPG matched to it
 - Export M3U and XMLTV, or let Plex find Cinephage as a tuner through HDHomeRun emulation
-- Guide data and DVR scheduling included
+- Record from the guide: one programme, or every airing of a show, without recording an episode twice
 
 ### Discover, requests and smart lists
 

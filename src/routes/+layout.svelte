@@ -12,6 +12,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { createSSE } from '#lib/sse/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
+	import { theme } from '#lib/theme.svelte.js';
 
 	import { page, navigating } from '$app/state';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -40,6 +41,7 @@
 		List,
 		Radio,
 		Calendar,
+		CircleDot,
 		Activity,
 		FileQuestion,
 		LogOut,
@@ -324,6 +326,7 @@
 				children: [
 					{ href: '/livetv/channels', label: m.nav_channels, icon: Tv },
 					{ href: '/livetv/epg', label: m.nav_epg, icon: Calendar },
+					{ href: '/livetv/recordings', label: m.nav_recordings, icon: CircleDot },
 					{ href: '/livetv/accounts', label: m.nav_accounts, icon: User }
 				]
 			},
@@ -635,10 +638,25 @@
 			}
 		}
 	);
+
+	// An installed app has no browser bar: its status bar follows the header.
+	let headerColor = $state('');
+	$effect(() => {
+		void theme.current;
+		headerColor = getComputedStyle(document.documentElement)
+			.getPropertyValue('--color-base-200')
+			.trim();
+	});
 </script>
 
 <svelte:head>
 	<link rel="icon" type="image/png" href={withBase('/logo.png')} />
+	<link rel="apple-touch-icon" href={withBase('/apple-touch-icon.png')} />
+	<!-- With cookies, for the instances behind a proxy that asks for a sign-in. -->
+	<link rel="manifest" href={withBase('/manifest.webmanifest')} crossorigin="use-credentials" />
+	{#if headerColor}
+		<meta name="theme-color" content={headerColor} />
+	{/if}
 </svelte:head>
 
 {#if useFocusedLayout}

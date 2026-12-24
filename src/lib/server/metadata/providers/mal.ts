@@ -5,9 +5,7 @@ import type {
 	MetadataSearchResult,
 	MetadataTitleVariant
 } from './types.js';
-import { createChildLogger } from '#lib/logging/index.js';
-
-const logger = createChildLogger({ module: 'MalProvider', logDomain: 'system' });
+import { readSearchAnswer } from './unavailable.js';
 
 // Jikan v4 shapes (unofficial MAL mirror, no auth required)
 interface JikanTitle {
@@ -156,32 +154,8 @@ export class MalProvider implements MetadataProvider {
 		url.searchParams.set('limit', '10');
 		url.searchParams.set('sfw', 'false');
 
-		// Previously a bare `.catch(() => null)` with no logging at all - any
-		// failure (network error, timeout, rate limit) looked identical to a
-		// genuine "no results", with nothing in the logs to tell them apart.
-		const res = await jikanFetch(url.toString()).catch((err) => {
-			logger.warn(
-				{ query, error: err instanceof Error ? err.message : String(err) },
-				'[MAL] Search request failed'
-			);
-			return null;
-		});
-		if (!res) return [];
-		if (!res.ok) {
-			logger.warn(
-				{ query, status: res.status, statusText: res.statusText },
-				res.status === 429 ? '[MAL] Search rate-limited by Jikan' : '[MAL] Search request not ok'
-			);
-			return [];
-		}
-		const body = (await res.json().catch((err) => {
-			logger.warn(
-				{ query, error: err instanceof Error ? err.message : String(err) },
-				'[MAL] Failed to parse search response'
-			);
-			return null;
-		})) as JikanSearchResponse | null;
-		const items = body?.data ?? [];
+		const body = await readSearchAnswer<JikanSearchResponse>(this.name, jikanFetch(url.toString()));
+		const items = body.data ?? [];
 
 		return items.map((item) => ({
 			id: String(item.mal_id),

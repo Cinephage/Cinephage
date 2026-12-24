@@ -38,13 +38,23 @@ export class NotificationDeliveryService {
 	 * Publishes one event. Fire-and-forget by design: callers should still
 	 * `.catch()` (the promise resolves unless the DB itself fails), and no
 	 * caller should ever await this on a request path that can be delayed.
+	 *
+	 * `recipientIds` are the people the event is about: their own connections
+	 * get it too, next to the instance-wide ones.
 	 */
-	async publish(event: NotificationEvent, payload: NotificationPayload): Promise<void> {
+	async publish(
+		event: NotificationEvent,
+		payload: NotificationPayload,
+		recipientIds: string[] = []
+	): Promise<void> {
 		if (event === 'test') return;
 
 		let connections: NotificationConnectionRecord[];
 		try {
-			connections = await this.store.listEnabledRecords();
+			connections = [
+				...(await this.store.listEnabledRecords()),
+				...(await this.store.listEnabledRecordsOf(recipientIds))
+			];
 		} catch (error) {
 			logger.warn(
 				{ event, error: error instanceof Error ? error.message : String(error) },
@@ -93,9 +103,9 @@ export class NotificationDeliveryService {
 		return this.deliver(connection, message, { event: delivery.event as NotificationEvent }, true);
 	}
 
-	/** Sends the canned test message to one connection; used by the admin UI. */
-	async test(connectionId: string): Promise<AgentResult> {
-		const connection = await this.store.getRecord(connectionId);
+	/** Sends the canned test message to one connection of `userId`, or of the instance. */
+	async test(connectionId: string, userId: string | null = null): Promise<AgentResult> {
+		const connection = await new NotificationConnectionStore(userId).getRecord(connectionId);
 		if (!connection) return { ok: false, error: 'Connection not found' };
 		// A manual test deliberately ignores the backoff window: it is how an
 		// operator checks whether the endpoint has recovered.
@@ -140,7 +150,8 @@ export class NotificationDeliveryService {
 		const startedAt = Date.now();
 		let result: AgentResult;
 		try {
-			result = await agent.send(connection.config, message, payload);
+			const policy = connection.userId ? await this.store.personalNetworkPolicy() : undefined;
+			result = await agent.send(connection.config, message, payload, policy);
 		} catch (error) {
 			result = { ok: false, error: error instanceof Error ? error.message : String(error) };
 		}

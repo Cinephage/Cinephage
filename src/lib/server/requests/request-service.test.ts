@@ -893,6 +893,55 @@ describe('quality profile choice', () => {
 		).rejects.toMatchObject({ code: 'invalid_profile', statusCode: 400 });
 	});
 
+	it('limits a request to the resolution picked, among those the admin offers', async () => {
+		const { fetchSeriesDetails } = await import('#lib/server/library/LibraryAddService.js');
+		vi.mocked(fetchSeriesDetails).mockResolvedValue(seriesDetails as never);
+		const svc = getRequestService();
+		const movie = { mediaType: 'movie' as const, tmdbId: 42, desiredResolution: '1080p' as const };
+		await expect(svc.create(viewer(), movie)).rejects.toMatchObject({
+			code: 'resolution_not_allowed',
+			statusCode: 403
+		});
+
+		const settings = await getRequestSettingsService().saveRequestSettings({
+			selectableResolutions: ['720p', '1080p']
+		});
+		expect(svc.getSelectableResolutions(viewer(), settings)).toEqual(['1080p', '720p']);
+		expect(svc.getSelectableResolutions(admin(), settings)).toHaveLength(4);
+		await expect(
+			svc.create(viewer(), { ...movie, desiredResolution: '2160p' })
+		).rejects.toMatchObject({ code: 'resolution_not_allowed' });
+
+		const created = await svc.create(viewer(), movie);
+		expect(created.desiredResolution).toBe('1080p');
+		await svc.approve(created.id, admin());
+		expect(addMovieToLibrary).toHaveBeenCalledWith(
+			expect.objectContaining({ tmdbId: 42, desiredQualities: ['1080p'] })
+		);
+
+		const show = await svc.create(viewer(), {
+			mediaType: 'series',
+			tmdbId: 77,
+			seasons: [1],
+			desiredResolution: '720p'
+		});
+		await svc.approve(show.id, admin());
+		expect(addSeriesToLibrary).toHaveBeenCalledWith(
+			expect.objectContaining({ tmdbId: 77, desiredResolution: '720p' })
+		);
+	});
+
+	it('refuses a resolution the picked profile does not allow', async () => {
+		await expect(
+			getRequestService().create(admin(), {
+				mediaType: 'movie',
+				tmdbId: 42,
+				scoringProfileId: 'hd',
+				desiredResolution: '2160p'
+			})
+		).rejects.toMatchObject({ code: 'invalid_resolution', statusCode: 400 });
+	});
+
 	it('falls back to the default when the picked profile is deleted before approval', async () => {
 		await allow(['uhd']);
 		const svc = getRequestService();

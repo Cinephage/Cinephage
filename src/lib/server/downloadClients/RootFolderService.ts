@@ -127,7 +127,11 @@ export class RootFolderService {
 	/**
 	 * Create a new root folder.
 	 */
-	async createFolder(input: RootFolderInput): Promise<{ folder: RootFolder; scanJobId: string }> {
+	async createFolder(
+		input: RootFolderInput,
+		/** False when the caller has titles to add to it first, and scans it after that. */
+		{ scan = true }: { scan?: boolean } = {}
+	): Promise<{ folder: RootFolder; scanJobId: string | null }> {
 		// Validate path exists (use read-only mode if specified)
 		const validation = await this.validatePath(input.path, input.readOnly ?? false);
 		if (!validation.valid) {
@@ -188,7 +192,7 @@ export class RootFolderService {
 		);
 
 		// Enqueue initial scan for the new folder via job service
-		const scanJob = await libraryJobService.enqueueRootFolderScan(id);
+		const scanJob = scan ? await libraryJobService.enqueueRootFolderScan(id) : null;
 
 		// Start watching this folder for changes
 		libraryWatcherService.watchFolder(id, input.path).catch((error) => {
@@ -214,7 +218,7 @@ export class RootFolderService {
 			throw new Error('Failed to create root folder');
 		}
 
-		return { folder: created, scanJobId: scanJob.id };
+		return { folder: created, scanJobId: scanJob?.id ?? null };
 	}
 
 	/**

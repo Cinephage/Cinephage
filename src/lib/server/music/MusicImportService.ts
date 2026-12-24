@@ -31,6 +31,9 @@ import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/
 import { invalidateTrackStream } from './playback/resolver.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { musicScanIssueService } from './MusicScanIssueService.js';
+import { musicFileService } from './MusicFileService.js';
+import { musicProfileService } from './MusicProfileService.js';
+import { musicFileTier } from './album-quality.js';
 
 const logger = createChildLogger({ module: 'MusicImportService', logDomain: 'imports' });
 
@@ -42,6 +45,11 @@ export interface MusicImportResult {
 	tracksMatched: number;
 	unmatchedFiles: string[];
 	reason?: string;
+}
+
+interface PlannedFile {
+	file: TaggedAudioFile;
+	relativePath: string;
 }
 
 /**
@@ -204,23 +212,27 @@ export class MusicImportService {
 		// The monitor can ask twice in one cycle, and a person can click import on
 		// something already imported. Both are checked here as well as at the queue
 		// entry point, because this is the function that does the copying.
-		if (options.queueId && !options.force) {
-			const existing = db
-				.select({ status: downloadQueue.status, importedPath: downloadQueue.importedPath })
-				.from(downloadQueue)
-				.where(eq(downloadQueue.id, options.queueId))
-				.get();
-			if (existing?.status === 'imported') {
-				return {
-					albumId,
-					status: 'imported',
-					albumPath: existing.importedPath ?? null,
-					filesImported: 0,
-					tracksMatched: 0,
-					unmatchedFiles: [],
-					reason: 'already imported'
-				};
-			}
+		const queueRow = options.queueId
+			? db
+					.select({
+						status: downloadQueue.status,
+						importedPath: downloadQueue.importedPath,
+						isUpgrade: downloadQueue.isUpgrade
+					})
+					.from(downloadQueue)
+					.where(eq(downloadQueue.id, options.queueId))
+					.get()
+			: undefined;
+		if (queueRow?.status === 'imported' && !options.force) {
+			return {
+				albumId,
+				status: 'imported',
+				albumPath: queueRow.importedPath ?? null,
+				filesImported: 0,
+				tracksMatched: 0,
+				unmatchedFiles: [],
+				reason: 'already imported'
+			};
 		}
 		const album = db
 			.select({
@@ -229,6 +241,8 @@ export class MusicImportService {
 				year: albums.year,
 				rootFolderId: albums.rootFolderId,
 				mediaItemId: albums.mediaItemId,
+				path: albums.path,
+				hasFile: albums.hasFile,
 				artistName: artists.name
 			})
 			.from(albums)
@@ -241,11 +255,15 @@ export class MusicImportService {
 			throw new ValidationError('The album has no root folder to import into');
 		}
 		const rootFolder = db
-			.select({ path: rootFolders.path })
+			.select({ path: rootFolders.path, readOnly: rootFolders.readOnly })
 			.from(rootFolders)
 			.where(eq(rootFolders.id, album.rootFolderId))
 			.get();
 		if (!rootFolder) throw new ValidationError('The album root folder no longer exists');
+		const replaces = Boolean(queueRow?.isUpgrade && album.hasFile && album.path);
+		if (replaces && rootFolder.readOnly) {
+			throw new ValidationError('Cannot replace files in a read-only folder');
+		}
 
 		const source = path.resolve(sourceFolder);
 		const stats = await fs.stat(source).catch(() => null);
@@ -274,11 +292,16 @@ export class MusicImportService {
 			// else in the release, and copying it in would nest it under a `..`.
 			.filter(({ relativePath }) => relativePath !== '' && !relativePath.startsWith('..'));
 
-		const destinationFolder = path.join(
-			rootFolder.path,
-			this.sanitize(album.artistName),
-			this.sanitize(`${album.title}${album.year ? ` (${album.year})` : ''}`)
-		);
+		// An upgrade goes where the album already lives: a library adopted from
+		// disk names its folders its own way, and two folders would be two albums.
+		const destinationFolder =
+			replaces && album.path
+				? album.path
+				: path.join(
+						rootFolder.path,
+						this.sanitize(album.artistName),
+						this.sanitize(`${album.title}${album.year ? ` (${album.year})` : ''}`)
+					);
 
 		if (options.dryRun) {
 			return {
@@ -294,19 +317,28 @@ export class MusicImportService {
 		await fs.mkdir(destinationFolder, { recursive: true });
 
 		let imported = 0;
-		for (const { file, relativePath } of planned) {
-			const target = path.join(destinationFolder, relativePath);
-			await fs.mkdir(path.dirname(target), { recursive: true });
-			try {
-				await fs.copyFile(file.absolutePath, target, constants.COPYFILE_EXCL);
-			} catch (error) {
-				// EEXIST: an earlier import already placed it. Anything else is real.
-				if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+		if (replaces) {
+			imported = await this.replaceFiles(
+				albumId,
+				destinationFolder,
+				planned,
+				trackIdByPath,
+				album.mediaItemId
+			);
+		} else {
+			for (const { file, relativePath } of planned) {
+				const target = path.join(destinationFolder, relativePath);
+				await fs.mkdir(path.dirname(target), { recursive: true });
+				try {
+					await fs.copyFile(file.absolutePath, target, constants.COPYFILE_EXCL);
+				} catch (error) {
+					// EEXIST: an earlier import already placed it. Anything else is real.
+					if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+				}
+				imported += 1;
 			}
-			imported += 1;
+			await this.indexFiles(albumId, destinationFolder, planned, trackIdByPath, album.mediaItemId);
 		}
-
-		await this.indexFiles(albumId, destinationFolder, planned, trackIdByPath, album.mediaItemId);
 		if (options.queueId) {
 			db.update(downloadQueue)
 				.set({
@@ -338,6 +370,85 @@ export class MusicImportService {
 			tracksMatched: matches.length,
 			unmatchedFiles: unmatched.map((file) => file.fileName)
 		};
+	}
+
+	/**
+	 * Put the better files of an upgrade in place of the ones they replace.
+	 *
+	 * Decided per track from what the files contain, not from the release name: a
+	 * track is replaced only by a file on a better rung, and one the release does
+	 * not have keeps its file. A release that improves nothing is an import
+	 * failure, so it lands on the blocklist instead of being grabbed again.
+	 *
+	 * Everything is copied beside the album first. A full disk or a lost network
+	 * share then costs the download, never the files that were there.
+	 */
+	private async replaceFiles(
+		albumId: string,
+		folder: string,
+		planned: PlannedFile[],
+		trackIdByPath: Map<string, string>,
+		mediaItemId: string | null
+	): Promise<number> {
+		const profile = musicProfileService.resolveForAlbum(albumId);
+		const present = db.select().from(trackFiles).where(eq(trackFiles.albumId, albumId)).all();
+
+		const replacements = planned.flatMap(({ file, relativePath }) => {
+			const trackId = trackIdByPath.get(file.relativePath);
+			if (!trackId) return [];
+			const replaced = present.filter((row) => row.trackId === trackId);
+			const best = Math.min(...replaced.map((row) => musicFileTier(profile, row)));
+			if (musicFileTier(profile, file) >= best) return [];
+			return [{ file, relativePath, replaced, staged: '' }];
+		});
+		if (replacements.length === 0) {
+			throw new Error('The release is not better than the files the album already has');
+		}
+
+		const placed: PlannedFile[] = [];
+		try {
+			for (const item of replacements) {
+				const target = path.join(folder, item.relativePath);
+				await fs.mkdir(path.dirname(target), { recursive: true });
+				item.staged = `${target}.upgrade`;
+				await fs.copyFile(item.file.absolutePath, item.staged);
+			}
+
+			for (const { file, relativePath, replaced, staged } of replacements) {
+				for (const row of replaced) await musicFileService.removeFile(row.id);
+				const free = await this.freeName(folder, relativePath);
+				await fs.rename(staged, path.join(folder, free));
+				placed.push({ file, relativePath: free });
+			}
+		} finally {
+			for (const { staged } of replacements) if (staged) await fs.rm(staged, { force: true });
+			// Also when a later file failed: these ones are in place of the old ones.
+			if (placed.length > 0) {
+				const placedPaths = new Set(placed.map(({ file }) => file.relativePath));
+				await this.indexFiles(
+					albumId,
+					folder,
+					placed,
+					new Map([...trackIdByPath].filter(([relativePath]) => placedPaths.has(relativePath))),
+					mediaItemId
+				);
+			}
+		}
+		return placed.length;
+	}
+
+	/** `relativePath`, numbered when another track's file already has that name. */
+	private async freeName(folder: string, relativePath: string): Promise<string> {
+		const extension = path.extname(relativePath);
+		const base = relativePath.slice(0, relativePath.length - extension.length);
+		for (let copy = 1; ; copy++) {
+			const candidate = copy === 1 ? relativePath : `${base} (${copy})${extension}`;
+			const taken = await fs.access(path.join(folder, candidate)).then(
+				() => true,
+				() => false
+			);
+			if (!taken) return candidate;
+		}
 	}
 
 	/**
@@ -422,7 +533,7 @@ export class MusicImportService {
 	private async indexFiles(
 		albumId: string,
 		folder: string,
-		files: Array<{ file: TaggedAudioFile; relativePath: string }>,
+		files: PlannedFile[],
 		trackIdByPath: Map<string, string>,
 		mediaItemId: string | null
 	): Promise<void> {

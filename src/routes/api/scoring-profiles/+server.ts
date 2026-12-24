@@ -197,7 +197,8 @@ export const POST: RequestHandler = async (event) => {
 				tiers: data.musicTiers ?? [],
 				allowFallback: data.musicAllowFallback,
 				minSizeMb: data.musicMinSizeMb,
-				maxSizeMb: data.musicMaxSizeMb
+				maxSizeMb: data.musicMaxSizeMb,
+				upgradeUntilTier: data.musicUpgradeUntil
 			});
 			return Response.json(profile, { status: 201 });
 		}
@@ -397,7 +398,8 @@ export const PUT: RequestHandler = async (event) => {
 				tiers: updateData.musicTiers,
 				allowFallback: updateData.musicAllowFallback,
 				minSizeMb: updateData.musicMinSizeMb,
-				maxSizeMb: updateData.musicMaxSizeMb
+				maxSizeMb: updateData.musicMaxSizeMb,
+				upgradeUntilTier: updateData.musicUpgradeUntil
 			});
 			if (!updated) throw new NotFoundError('Profile', id);
 			return Response.json(updated);

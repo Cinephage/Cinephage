@@ -8,6 +8,7 @@
  * touches a provider.
  */
 
+import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
 import type { NotificationEvent, NotificationPayload } from './events.js';
 
 export type AgentFieldType = 'text' | 'password' | 'url' | 'select' | 'number' | 'boolean';
@@ -69,18 +70,58 @@ export interface NotificationAgent {
 	/** Human-readable provider name (product name, not translated). */
 	label: string;
 	fields: AgentField[];
+	/**
+	 * Offered to every user for their own notifications, not only to admins. An
+	 * agent whose URL is typed in must then send through `agentFetch`.
+	 */
+	personal?: boolean;
 	/** Posts `message` using `config`. Never throws - failures come back as `ok: false`. */
 	send(
 		config: AgentConfig,
 		message: RenderedNotification,
-		payload: NotificationPayload
+		payload: NotificationPayload,
+		policy?: AgentNetworkPolicy
 	): Promise<AgentResult>;
 	/** Sends the canned test message. Same contract as `send`. */
-	test(config: AgentConfig, message: RenderedNotification): Promise<AgentResult>;
+	test(
+		config: AgentConfig,
+		message: RenderedNotification,
+		policy?: AgentNetworkPolicy
+	): Promise<AgentResult>;
+}
+
+/**
+ * Where a connection may send to. Absent for an instance-wide connection, whose
+ * address an admin chose. A user's own connection must not turn the server into
+ * a way to reach the network it sits on.
+ */
+export interface AgentNetworkPolicy {
+	/** Origins on a private network that an admin already sends to. */
+	allowedOrigins: readonly string[];
 }
 
 /** Shared timeout for every outbound agent call. */
 export const AGENT_TIMEOUT_MS = 10_000;
+
+/** `fetch` for an address typed into the connection, under its policy. */
+export function agentFetch(
+	url: string,
+	init: RequestInit,
+	policy: AgentNetworkPolicy | undefined
+): Promise<Response> {
+	if (!policy) return fetch(url, init);
+	const origin = URL.parse(url)?.origin;
+	return fetchWithTimeout(
+		url,
+		{
+			...init,
+			// A public address could otherwise redirect to a private one.
+			redirect: 'manual',
+			trustedPrivateOrigin: policy.allowedOrigins.find((allowed) => allowed === origin)
+		},
+		AGENT_TIMEOUT_MS
+	);
+}
 
 /** Reads a string field with trimming, returning '' for anything unusable. */
 export function stringField(config: AgentConfig, key: string): string {

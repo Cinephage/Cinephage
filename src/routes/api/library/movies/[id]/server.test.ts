@@ -229,6 +229,26 @@ describe('GET /api/library/movies/[id] - effectiveLanguageProfile', () => {
 	});
 });
 
+describe('GET /api/library/movies/[id] - providerRefs', () => {
+	it('answers with what is stored, without waiting for the anime sites', async () => {
+		const id = await seedMovie();
+		await testDb.db
+			.update(movies)
+			.set({ genres: ['Animation'], providerRefs: { anilist: '42' } })
+			.where(eq(movies.id, id))
+			.run();
+		const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+		vi.stubGlobal('fetch', fetchMock);
+		try {
+			const { data } = await api.get(GET, { params: { id } });
+			expect(data).toMatchObject({ movie: { providerRefs: { anilist: '42' } } });
+			expect(fetchMock).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+});
+
 describe('PATCH /api/library/movies/[id] - languageProfileId', () => {
 	it('assigns an existing profile via the override column', async () => {
 		await seedLanguageProfile(LANGUAGE_PROFILE_ID, 'Assign Me');

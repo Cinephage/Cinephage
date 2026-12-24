@@ -15,7 +15,7 @@
  * - channels:syncFailed: Channel sync failed
  */
 
-import { createSSEStream } from '#lib/server/sse.js';
+import { createSSEStream, logFailures } from '#lib/server/sse.js';
 import { liveTvEvents } from '#lib/server/livetv/LiveTvEvents.js';
 import { getLiveTvAccountManager } from '#lib/server/livetv/LiveTvAccountManager.js';
 import { redactAccountSecrets } from '#lib/server/livetv/accountRedaction.js';
@@ -48,23 +48,23 @@ export const GET: RequestHandler = async (event) => {
 
 		sendInitialState();
 
-		const onAccountCreated = async (_event: { accountId: string }) => {
+		const onAccountCreated = logFailures('account:created', async () => {
 			const manager = getLiveTvAccountManager();
 			const accounts = (await manager.getAccounts()).map(redactAccountSecrets);
 			send('account:created', { accounts });
-		};
+		});
 
-		const onAccountUpdated = async (_event: { accountId: string }) => {
+		const onAccountUpdated = logFailures('account:updated', async () => {
 			const manager = getLiveTvAccountManager();
 			const accounts = (await manager.getAccounts()).map(redactAccountSecrets);
 			send('account:updated', { accounts });
-		};
+		});
 
-		const onAccountDeleted = async (_event: { accountId: string }) => {
+		const onAccountDeleted = logFailures('account:deleted', async () => {
 			const manager = getLiveTvAccountManager();
 			const accounts = (await manager.getAccounts()).map(redactAccountSecrets);
 			send('account:deleted', { accounts });
-		};
+		});
 
 		const onChannelsSyncStarted = (event: { accountId: string }) => {
 			send('channels:syncStarted', event);

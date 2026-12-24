@@ -50,6 +50,7 @@
 			allowFallback?: boolean;
 			musicMinSizeMb?: number | null;
 			musicMaxSizeMb?: number | null;
+			musicUpgradeUntil?: number | null;
 		}[];
 		/** All available formats for score editing */
 		allFormats?: { id: string; name: string; category: FormatCategory }[];
@@ -131,6 +132,13 @@
 	let allowFallback = $state(true);
 	let musicMinSizeMbInput = $state('');
 	let musicMaxSizeMbInput = $state('');
+	/** Ladder rung to upgrade albums to, as the select's value; '' = never. */
+	let musicUpgradeUntil = $state('');
+	// The rung can be removed or turned into streaming while it is selected.
+	const musicUpgradeTier = $derived.by(() => {
+		const tier = musicUpgradeUntil === '' ? null : Number(musicUpgradeUntil);
+		return tier !== null && musicTiers[tier] && musicTiers[tier].kind !== 'streaming' ? tier : null;
+	});
 
 	function toTierDraft(tier: ProfileMusicTier): TierDraft {
 		return {
@@ -207,6 +215,7 @@
 		allowFallback = source.allowFallback ?? true;
 		musicMinSizeMbInput = source.musicMinSizeMb ? String(source.musicMinSizeMb) : '';
 		musicMaxSizeMbInput = source.musicMaxSizeMb ? String(source.musicMaxSizeMb) : '';
+		musicUpgradeUntil = String(source.musicUpgradeUntil ?? '');
 	}
 
 	function coerceLimit(value: number | string | null | undefined): number | null {
@@ -240,6 +249,7 @@
 					allowFallback = profile.allowFallback ?? true;
 					musicMinSizeMbInput = stringifyLimit(coerceLimit(profile.musicMinSizeMb));
 					musicMaxSizeMbInput = stringifyLimit(coerceLimit(profile.musicMaxSizeMb));
+					musicUpgradeUntil = String(profile.musicUpgradeUntil ?? '');
 					isDefault = profile.isDefault;
 				} else {
 					name = '';
@@ -249,6 +259,7 @@
 					allowFallback = true;
 					musicMinSizeMbInput = '';
 					musicMaxSizeMbInput = '';
+					musicUpgradeUntil = '';
 					isDefault = false;
 					// Same starting point as a video profile: copy the default.
 					if (copyFromId) applyCopyFrom();
@@ -483,6 +494,7 @@
 				musicAllowFallback: allowFallback,
 				musicMinSizeMb: normalizeMbLimit(parseNumberInput(musicMinSizeMbInput)),
 				musicMaxSizeMb: normalizeMbLimit(parseNumberInput(musicMaxSizeMbInput)),
+				musicUpgradeUntil: musicUpgradeTier,
 				isDefault
 			});
 			return;
@@ -737,6 +749,29 @@
 								/>
 								<span class="label-text">{m.profiles_setAsDefault()}</span>
 							</label>
+						</div>
+
+						<div class="form-control">
+							<label class="label py-1" for="music-upgrade-until">
+								<span class="label-text">{m.music_upgradeUntil()}</span>
+							</label>
+							<select
+								id="music-upgrade-until"
+								class="select w-full select-sm"
+								value={String(musicUpgradeTier ?? '')}
+								onchange={(event) => (musicUpgradeUntil = event.currentTarget.value)}
+								disabled={isFullyReadonly}
+							>
+								<option value="">{m.music_upgradeNever()}</option>
+								{#each musicTiers as tier, index (index)}
+									{#if tier.kind !== 'streaming' && tier.label.trim()}
+										<option value={String(index)}>
+											{m.music_upgradeUntilTier({ tier: tier.label.trim() })}
+										</option>
+									{/if}
+								{/each}
+							</select>
+							<p class="mt-1 text-xs text-base-content/60">{m.music_upgradeHint()}</p>
 						</div>
 					</div>
 

@@ -198,6 +198,42 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: false
 	},
 	{
+		id: 'recycle-bin-cleanup',
+		name: 'Recycle Bin Cleanup',
+		description:
+			'Delete files that have been in the recycle bin for longer than the retention set in File Management. Does nothing while the retention is 0 days.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/recycle-bin-cleanup',
+		intervalKey: 'recycle_bin_cleanup_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
+		id: 'watchlist-sync',
+		name: 'Watchlist Sync',
+		description:
+			'Request the titles users add to their linked Trakt and Plex watchlists. Does nothing until someone links one in their profile.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/watchlist-sync',
+		intervalKey: 'watchlist_sync_interval_hours',
+		defaultIntervalHours: 1,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
+		id: 'library-cleanup',
+		name: 'Library Cleanup',
+		description:
+			'Announce and delete the titles your cleanup rules match. Does nothing until you create a rule and turn it on.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/library-cleanup',
+		intervalKey: 'library_cleanup_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'metadata-refresh',
 		name: 'Metadata Refresh',
 		description:
@@ -209,6 +245,18 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		// A full metadata refresh fetches TMDB per-episode across the whole library;
 		// 24h is a floor, not just a default, to keep that load sane.
 		minIntervalHours: 24,
+		intervalEditable: true
+	},
+	{
+		id: 'series-airtime-backfill',
+		name: 'Broadcast Times',
+		description:
+			'Fetch broadcast air times and days from TVDB for series that do not have them yet (TMDB does not provide an air time). Needs a TVDB API key.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/series-airtime-backfill',
+		intervalKey: 'series_airtime_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
 		intervalEditable: true
 	}
 ];
@@ -272,14 +320,6 @@ const MAINTENANCE_TASKS: UnifiedTaskDefinition[] = [
 			'Populate per-region release events (theatrical, digital, physical, TV) for movies that have none, from TMDB. Resumable: each run picks up where the last one stopped, so it is safe to re-run and to cancel mid-way.',
 		category: 'maintenance',
 		runEndpoint: '/api/monitoring/search/release-event-backfill'
-	},
-	{
-		id: 'series-airtime-backfill',
-		name: 'Broadcast Times Backfill',
-		description:
-			'Fetch broadcast air times and days from TVDB for series that do not have them yet (TMDB does not provide an air time). Resumable and safe to re-run.',
-		category: 'maintenance',
-		runEndpoint: '/api/monitoring/search/series-airtime-backfill'
 	},
 	{
 		id: 'rotate-credentials',

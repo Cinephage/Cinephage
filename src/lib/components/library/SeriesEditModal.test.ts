@@ -39,6 +39,7 @@ interface SeriesFixture {
 	episodeGroupId: string | null;
 	id: string;
 	languageProfileId?: string | null;
+	desiredResolution?: '1080p' | '720p' | null;
 	metadataLanguageMode?: 'inherit' | 'original' | 'explicit' | null;
 	metadataLanguageValue?: string | null;
 	metadataLanguage?: string | null;
@@ -267,6 +268,22 @@ describe('SeriesEditModal subtitle profile inheritance', () => {
 		});
 
 		expect(await screen.findByText(/Inherited: English Only \(default\)/)).toBeTruthy();
+	});
+
+	it('limits the show to one resolution, and lifts the limit', async () => {
+		renderModal(onSave, makeSeries({ desiredResolution: '720p' }));
+		const select = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Resolution' });
+		expect(select.value).toBe('720p');
+
+		await fireEvent.change(select, { target: { value: '1080p' } });
+		await fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+		expect(onSave).toHaveBeenLastCalledWith(
+			expect.objectContaining({ desiredResolution: '1080p' })
+		);
+
+		await fireEvent.change(select, { target: { value: '' } });
+		await fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+		expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ desiredResolution: null }));
 	});
 
 	it('saves the selected profile id as the languageProfileId override', async () => {

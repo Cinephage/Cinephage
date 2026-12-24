@@ -26,7 +26,8 @@ import {
 	rootFolders
 } from '#lib/server/db/schema.js';
 import { eq, and, inArray, isNull } from 'drizzle-orm';
-import { releaseNamesOtherEpisode } from '../acquisition.js';
+import { CandidateRefusedError, releaseNamesOtherEpisode } from '../acquisition.js';
+import { SeasonPackCache } from '../season-packs.js';
 import { randomUUID } from 'node:crypto';
 import { writeFile, unlink, rename } from 'node:fs/promises';
 import { applyMediaFileMode, ensureMediaDirectory } from '#lib/server/filesystem/mkdir-helpers.js';
@@ -59,6 +60,7 @@ import { isThrottleableError } from '../errors/ProviderErrors';
 import { resolveDestructivePathWithinBase, resolveStoredSubtitlePath } from '../subtitle-paths';
 import {
 	detectSubtitleFormatFromContent,
+	EpisodeNotInArchiveError,
 	isZipContent,
 	selectSubtitleZipEntry
 } from '../subtitle-content';
@@ -86,6 +88,7 @@ interface SubtitleSource {
  */
 export class SubtitleDownloadService {
 	private static instance: SubtitleDownloadService | null = null;
+	private readonly seasonPacks = new SeasonPackCache();
 
 	private constructor() {}
 
@@ -235,7 +238,9 @@ export class SubtitleDownloadService {
 			absoluteEpisode: episode[0].absoluteEpisodeNumber
 		});
 		if (otherEpisode) {
-			throw new Error(`Subtitle release "${result.releaseName}" is for ${otherEpisode}`);
+			throw new CandidateRefusedError(
+				`Subtitle release "${result.releaseName}" is for ${otherEpisode}`
+			);
 		}
 
 		// Download and save
@@ -483,34 +488,47 @@ export class SubtitleDownloadService {
 		// the provider's error/throttle state.
 		await assertSubtitleDownloadUrlSafe(result);
 
-		// Download subtitle content (rate-limited via the provider's shared limiter)
-		let content: Buffer;
-		try {
-			await providerManager.acquireRateLimit(result.providerId);
-			content = await provider.download(result);
-		} catch (error) {
-			logger.error(
-				{
-					provider: result.providerName,
-					error: error instanceof Error ? error.message : String(error)
-				},
-				'Failed to download subtitle'
+		const archive = `${result.providerId}:${result.providerSubtitleId}`;
+		const episode =
+			options.season === undefined
+				? null
+				: `${options.season}x${(options.episodeNumbers ?? []).join(',')}`;
+		if (episode && this.seasonPacks.lacks(archive, episode)) {
+			throw new CandidateRefusedError(
+				`Subtitle archive from ${result.providerName} does not hold this episode`
 			);
-
-			// Record the error for throttling (like Bazarr's throttle_callback)
-			// This ensures download-phase errors (e.g. DownloadLimitExceeded, TooManyRequests)
-			// trigger provider throttling, not just search-phase errors
-			if (isThrottleableError(error) || error instanceof Error) {
-				await providerManager.recordError(result.providerId, error as Error).catch((e) => {
-					logger.warn(
-						{ error: e instanceof Error ? e.message : String(e) },
-						'Failed to record download error for throttling'
-					);
-				});
-			}
-
-			throw error;
 		}
+
+		// Download subtitle content (rate-limited via the provider's shared limiter)
+		const download = async (): Promise<Buffer> => {
+			try {
+				await providerManager.acquireRateLimit(result.providerId);
+				return await provider.download(result);
+			} catch (error) {
+				logger.error(
+					{
+						provider: result.providerName,
+						error: error instanceof Error ? error.message : String(error)
+					},
+					'Failed to download subtitle'
+				);
+
+				// Record the error for throttling (like Bazarr's throttle_callback)
+				// This ensures download-phase errors (e.g. DownloadLimitExceeded, TooManyRequests)
+				// trigger provider throttling, not just search-phase errors
+				if (isThrottleableError(error) || error instanceof Error) {
+					await providerManager.recordError(result.providerId, error as Error).catch((e) => {
+						logger.warn(
+							{ error: e instanceof Error ? e.message : String(e) },
+							'Failed to record download error for throttling'
+						);
+					});
+				}
+
+				throw error;
+			}
+		};
+		let content = episode ? await this.seasonPacks.load(archive, download) : await download();
 
 		// Size cap before any parsing/extraction.
 		if (content.length > MAX_SUBTITLE_DOWNLOAD_BYTES) {
@@ -523,7 +541,14 @@ export class SubtitleDownloadService {
 
 		// Handle zip files: choose the entry that matches the requirement.
 		if (isZipContent(content)) {
-			content = this.extractSubtitleFromZip(content, result, options);
+			try {
+				content = this.extractSubtitleFromZip(content, result, options);
+			} catch (error) {
+				if (episode && error instanceof EpisodeNotInArchiveError) {
+					this.seasonPacks.markLacking(archive, episode);
+				}
+				throw error;
+			}
 		}
 
 		return this.saveSubtitleContent(

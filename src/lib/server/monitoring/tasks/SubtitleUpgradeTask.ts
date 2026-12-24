@@ -22,6 +22,7 @@ import { getSubtitleProviderManager } from '#lib/server/subtitles/services/Subti
 import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import {
+	CandidateDownloadError,
 	downloadFirstAvailable,
 	logFallback,
 	selectCandidates
@@ -38,6 +39,7 @@ import { requirementKey } from '#lib/shared/language-profile.js';
 import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
+import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 import { isMovieMonitored } from '#lib/server/monitoring/specifications/MonitoredSpecification.js';
 
 const logger = createChildLogger({ module: 'SubtitleUpgradeTask', logDomain: 'monitoring' });
@@ -172,7 +174,9 @@ export async function executeSubtitleUpgradeTask(
 			executedAt
 		};
 	} catch (error) {
-		logger.error({ err: error }, '[SubtitleUpgradeTask] Task failed');
+		if (!TaskCancelledException.isTaskCancelled(error)) {
+			logger.error({ err: error }, '[SubtitleUpgradeTask] Task failed');
+		}
 		throw error;
 	}
 }
@@ -650,6 +654,11 @@ async function searchEpisodeSubtitleUpgrades(
 									'[SubtitleUpgradeTask] Upgraded episode subtitle'
 								);
 							} catch (downloadError) {
+								if (downloadError instanceof CandidateDownloadError && downloadError.allRefused) {
+									// Known from an earlier run: nothing was downloaded.
+									await recordSearchFailure('episode', episode.id, requirementKey(requirement));
+									continue;
+								}
 								errorCount++;
 								episodeError =
 									downloadError instanceof Error ? downloadError.message : String(downloadError);

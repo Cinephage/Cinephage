@@ -16,6 +16,9 @@ export interface ExternalListItem {
 	/** IMDB ID (will be resolved to TMDB ID if tmdbId not provided) */
 	imdbId?: string;
 
+	/** Set by sources that mix movies and shows, whose TMDB ids overlap */
+	mediaType?: SmartListMediaType;
+
 	/** Title for display and TMDB search fallback */
 	title: string;
 
@@ -56,14 +59,8 @@ export interface ExternalJsonConfig {
  * Configuration for Trakt list sources
  */
 export interface TraktListConfig {
-	/** Trakt list ID or slug */
+	/** Address of the list on trakt.tv, `user/list`, or the list's number */
 	listId: string;
-
-	/** Username for user lists */
-	username?: string;
-
-	/** Trakt API key (optional, for private lists) */
-	apiKey?: string;
 }
 
 /**

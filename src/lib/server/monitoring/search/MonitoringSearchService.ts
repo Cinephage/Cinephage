@@ -49,6 +49,7 @@ import { getFilledResolutions } from '#lib/server/quality/buckets.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 import { isAutoSearchGloballyPaused } from '../global-search-pause.js';
+import { importedFiles } from '#lib/server/arr-import/imported-files.js';
 import {
 	getMovieSearchTitles,
 	getSeriesSearchTitles
@@ -118,6 +119,29 @@ export interface ItemSearchResult {
 	indexerName?: string;
 	/** How many distinct indexers answered this search attempt. */
 	indexersQueried?: number;
+}
+
+/**
+ * What a search that grabbed nothing reports. A release that a delay profile
+ * holds back was found and will be taken later: that is no error.
+ */
+function whyNotGrabbed(
+	result: { success: boolean; error?: string; rejectionType?: string } | null,
+	heldReason?: string,
+	rejections: readonly string[] = []
+): Pick<ItemSearchResult, 'error' | 'notGrabbedReason' | 'rejectionType'> {
+	if (!result || result.success) return {};
+	if (heldReason !== undefined) {
+		return { notGrabbedReason: heldReason, rejectionType: 'pending_delay' };
+	}
+	return {
+		error: summarizeRejections(rejections, result.error),
+		rejectionType: result.rejectionType
+	};
+}
+
+function heldBack(result: { error?: string; rejectionType?: string }): string | undefined {
+	return result.rejectionType === 'pending_delay' ? (result.error ?? '') : undefined;
 }
 
 /**
@@ -556,6 +580,15 @@ export class MonitoringSearchService {
 		return { items: [], summary: { searched: 0, found: 0, grabbed: 0, skipped: 0, errors: 0 } };
 	}
 
+	/** Titles of a Radarr or Sonarr import look missing until their files are matched. */
+	private async waitsForImport(search: string): Promise<boolean> {
+		if (!(await importedFiles.areWaiting())) return false;
+		logger.info(
+			`[MonitoringSearch] Skipping ${search} search - imported titles still wait for their files`
+		);
+		return true;
+	}
+
 	async searchMissingMovies(
 		signal?: AbortSignal,
 		options: MissingSearchOptions = {}
@@ -568,6 +601,7 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
+		if (await this.waitsForImport('missing movies')) return this.emptySearchResults();
 
 		const results: ItemSearchResult[] = [];
 		const ignoreCooldown = options.ignoreCooldown ?? false;
@@ -1031,6 +1065,7 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
+		if (await this.waitsForImport('missing episodes')) return this.emptySearchResults();
 
 		const results: ItemSearchResult[] = [];
 		const ignoreCooldown = options.ignoreCooldown ?? false;
@@ -1604,6 +1639,7 @@ export class MonitoringSearchService {
 			} | null = null;
 			let grabbedIndexerId: string | undefined;
 			let grabbedIndexerName: string | undefined;
+			let heldReason: string | undefined;
 
 			// Load scoring profile for explicit validation
 			let profile: ScoringProfile | undefined;
@@ -1675,6 +1711,7 @@ export class MonitoringSearchService {
 					grabbedIndexerName = release.indexerName;
 					break; // Successfully grabbed
 				}
+				heldReason ??= heldBack(grabResult);
 			}
 
 			return {
@@ -1686,8 +1723,7 @@ export class MonitoringSearchService {
 				grabbed: grabResult?.success ?? false,
 				grabbedRelease: grabResult?.releaseName,
 				queueItemId: grabResult?.queueItemId,
-				error: grabResult?.error,
-				rejectionType: grabResult?.rejectionType,
+				...whyNotGrabbed(grabResult, heldReason),
 				seasonNumber,
 				indexerId: grabbedIndexerId,
 				indexerName: grabbedIndexerName,
@@ -2106,6 +2142,8 @@ export class MonitoringSearchService {
 			const readOnlySpec = new EpisodeReadOnlyFolderSpecification();
 			const cooldownSpec = new EpisodeSearchCooldownSpecification(cooldownHours);
 			const autoSearchPausedSpec = new EpisodeAutoSearchPausedSpecification();
+			// Episodes that a release taken during this run brings along.
+			const settled = new Set<string>();
 
 			for (const episode of episodesWithFiles) {
 				// Check for cancellation before each episode
@@ -2114,6 +2152,7 @@ export class MonitoringSearchService {
 				}
 
 				if (!episode.series) continue;
+				if (settled.has(episode.id)) continue;
 
 				// Get existing files for this specific episode and pick the best one
 				const allSeriesFiles = await db.query.episodeFiles.findMany({
@@ -2171,6 +2210,9 @@ export class MonitoringSearchService {
 				}
 
 				if (!dryRun) {
+					// Nothing can be grabbed for an episode that is on its way already
+					if (await this.areEpisodesAlreadyDownloading([episode.id])) continue;
+
 					await db
 						.update(episodes)
 						.set({ lastSearchTime: new Date().toISOString() })
@@ -2178,12 +2220,12 @@ export class MonitoringSearchService {
 				}
 
 				// Search for better releases
-				const { result: searchResult, detail } = await this.searchAndUpgradeEpisode(
-					episode.series,
-					episode,
-					existingFile,
-					dryRun
-				);
+				const {
+					result: searchResult,
+					detail,
+					settledEpisodeIds
+				} = await this.searchAndUpgradeEpisode(episode.series, episode, existingFile, dryRun);
+				for (const id of settledEpisodeIds ?? []) settled.add(id);
 				results.push(searchResult);
 				if (detail) {
 					details.push(detail);
@@ -2513,8 +2555,7 @@ export class MonitoringSearchService {
 							grabbed: grabResult.success,
 							grabbedRelease: grabResult.releaseName,
 							queueItemId: grabResult.queueItemId,
-							error: grabResult.error,
-							rejectionType: grabResult.rejectionType,
+							...whyNotGrabbed(grabResult, heldBack(grabResult)),
 							indexerId: grabResult.success ? release.indexerId : undefined,
 							indexerName: grabResult.success ? release.indexerName : undefined,
 							indexersQueried
@@ -2593,7 +2634,12 @@ export class MonitoringSearchService {
 		episode: typeof episodes.$inferSelect,
 		existingFile: typeof episodeFiles.$inferSelect,
 		dryRun: boolean = false
-	): Promise<{ result: ItemSearchResult; detail?: UpgradeDecisionDetail }> {
+	): Promise<{
+		result: ItemSearchResult;
+		detail?: UpgradeDecisionDetail;
+		/** Episodes of the release that was grabbed or put on hold: they need no search now. */
+		settledEpisodeIds?: string[];
+	}> {
 		const title = `${seriesData.title} S${episode.seasonNumber.toString().padStart(2, '0')}E${episode.episodeNumber.toString().padStart(2, '0')}`;
 
 		// Get existing file name for scoring
@@ -2859,17 +2905,35 @@ export class MonitoringSearchService {
 						return { result, detail };
 					}
 
-					// This is an upgrade! Grab it
+					// This is an upgrade! Grab it, with a pack for all of its episodes: the
+					// grab then checks that most of them gain from it.
+					const episodeIds = await this.getEpisodesOfRelease(release, seriesData.id, episode);
 					const grabResult = await this.grabRelease(release, {
 						mediaType: 'tv',
 						seriesId: seriesData.id,
-						episodeIds: [episode.id],
+						episodeIds,
 						seasonNumber: episode.seasonNumber,
 						isAutomatic: true,
 						isUpgrade: true
 					});
 
+					// What is wrong with a pack may concern its other episodes, one of
+					// them being downloaded for instance: a release further down may be
+					// the episode by itself.
+					if (
+						episodeIds.length > 1 &&
+						grabResult.rejectionType &&
+						grabResult.rejectionType !== 'pending_delay'
+					) {
+						lastRejectionReason = grabResult.error;
+						continue;
+					}
+
 					return {
+						settledEpisodeIds:
+							grabResult.success || grabResult.rejectionType === 'pending_delay'
+								? episodeIds
+								: undefined,
 						result: {
 							itemId: episode.id,
 							itemType: 'episode',
@@ -2879,8 +2943,7 @@ export class MonitoringSearchService {
 							grabbed: grabResult.success,
 							grabbedRelease: grabResult.releaseName,
 							queueItemId: grabResult.queueItemId,
-							error: grabResult.error,
-							rejectionType: grabResult.rejectionType,
+							...whyNotGrabbed(grabResult, heldBack(grabResult)),
 							indexerId: grabResult.success ? release.indexerId : undefined,
 							indexerName: grabResult.success ? release.indexerName : undefined,
 							indexersQueried
@@ -2962,6 +3025,7 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
+		if (await this.waitsForImport('new episode')) return this.emptySearchResults();
 
 		const results: ItemSearchResult[] = [];
 
@@ -3205,6 +3269,7 @@ export class MonitoringSearchService {
 			} | null = null;
 			let grabbedIndexerId: string | undefined;
 			let grabbedIndexerName: string | undefined;
+			let heldReason: string | undefined;
 
 			// Load scoring profile for explicit validation
 			let _profile: ScoringProfile | undefined;
@@ -3263,6 +3328,7 @@ export class MonitoringSearchService {
 					break; // Successfully grabbed
 				}
 				rejections.push(grabResult.rejectionType ?? 'rejected');
+				heldReason ??= heldBack(grabResult);
 			}
 
 			return {
@@ -3274,8 +3340,7 @@ export class MonitoringSearchService {
 				grabbed: (grabResult?.success ?? false) && grabResult?.addedToQueue !== false,
 				grabbedRelease: grabResult?.releaseName,
 				queueItemId: grabResult?.queueItemId,
-				error: grabResult?.success ? undefined : summarizeRejections(rejections, grabResult?.error),
-				rejectionType: grabResult?.rejectionType,
+				...whyNotGrabbed(grabResult, heldReason, rejections),
 				indexerId: grabbedIndexerId,
 				indexerName: grabbedIndexerName,
 				indexersQueried
@@ -3395,6 +3460,7 @@ export class MonitoringSearchService {
 			} | null = null;
 			let grabbedIndexerId: string | undefined;
 			let grabbedIndexerName: string | undefined;
+			let heldReason: string | undefined;
 
 			// Load scoring profile for explicit validation
 			let profile: ScoringProfile | undefined;
@@ -3472,6 +3538,7 @@ export class MonitoringSearchService {
 					break; // Successfully grabbed
 				}
 				rejections.push(grabResult.rejectionType ?? 'rejected');
+				heldReason ??= heldBack(grabResult);
 			}
 
 			return {
@@ -3483,8 +3550,7 @@ export class MonitoringSearchService {
 				grabbed: (grabResult?.success ?? false) && grabResult?.addedToQueue !== false,
 				grabbedRelease: grabResult?.releaseName,
 				queueItemId: grabResult?.queueItemId,
-				error: grabResult?.success ? undefined : summarizeRejections(rejections, grabResult?.error),
-				rejectionType: grabResult?.rejectionType,
+				...whyNotGrabbed(grabResult, heldReason, rejections),
 				indexerId: grabbedIndexerId,
 				indexerName: grabbedIndexerName,
 				indexersQueried
@@ -3501,6 +3567,24 @@ export class MonitoringSearchService {
 				error: message
 			};
 		}
+	}
+
+	/** The episodes a release brings when it is taken for `episode`. */
+	private async getEpisodesOfRelease(
+		release: EnhancedReleaseResult,
+		seriesId: string,
+		episode: Pick<typeof episodes.$inferSelect, 'id' | 'seasonNumber'>
+	): Promise<string[]> {
+		const parsed = release.parsed.episode ?? release.episodeMatch;
+		// A pointer into a living pack selects the files of one episode.
+		if (!parsed?.isSeasonPack || this.isEpisodePointerRelease(release)) return [episode.id];
+
+		const seasons = new Set([episode.seasonNumber, ...(parsed.seasons ?? [])]);
+		const ids = new Set([episode.id]);
+		for (const season of seasons) {
+			for (const id of await getAiredSeasonEpisodeIds(seriesId, season)) ids.add(id);
+		}
+		return [...ids];
 	}
 
 	private isEpisodePointerRelease(release: Pick<EnhancedReleaseResult, 'guid' | 'title'>): boolean {

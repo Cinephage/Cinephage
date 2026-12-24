@@ -992,6 +992,11 @@ export async function updateOmdbSettings(secret: string) {
 	return apiPut<OmdbSettingsUpdateResponse>('/api/settings/omdb', { apiKey: secret });
 }
 
+/** An empty client id removes the application; an empty secret keeps the stored one. */
+export async function updateTraktSettings(clientId: string, clientSecret: string) {
+	return apiPut<{ success: boolean }>('/api/settings/trakt', { clientId, clientSecret });
+}
+
 export async function getMetadataProviderSettings() {
 	return apiGet<MetadataProviderSettingsResponse>('/api/settings/metadata-providers');
 }
@@ -1426,6 +1431,19 @@ export async function fixMediaFilePermissions() {
 
 export async function getMediaPermissionRepairStatus() {
 	return apiGet<MediaPermissionRepairStatus>('/api/library/fix-media-permissions');
+}
+
+export interface RecycleBinUsage {
+	files: number;
+	bytes: number;
+}
+
+export async function getRecycleBinUsage() {
+	return apiGet<RecycleBinUsage>('/api/library/recycle-bin');
+}
+
+export async function emptyRecycleBin() {
+	return apiDelete<RecycleBinUsage & { errors: number }>('/api/library/recycle-bin');
 }
 
 export interface PlaybackSettingsResponse extends PlaybackSettings {

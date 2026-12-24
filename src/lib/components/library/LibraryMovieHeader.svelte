@@ -9,6 +9,8 @@
 	import WatchProviders from '#lib/components/tmdb/WatchProviders.svelte';
 	import DetailActionBar from './DetailActionBar.svelte';
 	import DetailMobileBar from './DetailMobileBar.svelte';
+	import ReportProblemModal from '#lib/components/problem-reports/ReportProblemModal.svelte';
+	import { createKeepAction } from '#lib/components/cleanup/keep-action.svelte.js';
 	import type { DetailAction } from './detail-actions.js';
 	import StatusIndicator from './StatusIndicator.svelte';
 	import QualityBadge from './QualityBadge.svelte';
@@ -28,6 +30,7 @@
 		Play,
 		Eye,
 		EyeOff,
+		Flag,
 		Replace
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -101,6 +104,8 @@
 		onDelete?: () => void;
 		onChangeMatch?: () => void;
 		onScoreClick?: () => void;
+		/** Whether the cleanup rules must leave it alone; null when there is no rule. */
+		cleanupKept?: boolean | null;
 		/** Viewer mode: hide acquisition/edit controls, keep the informational header. */
 		readOnly?: boolean;
 	}
@@ -128,8 +133,11 @@
 		onDelete,
 		onChangeMatch,
 		onScoreClick,
+		cleanupKept = null,
 		readOnly = false
 	}: Props = $props();
+
+	const keepAction = createKeepAction('movie', () => ({ id: movie.id, kept: cleanupKept }));
 
 	let showBlockConfirm = $state(false);
 	let overviewExpanded = $state(false);
@@ -214,10 +222,24 @@
 		return `${bestQuality.quality}${bestQuality.hdr ? ` ${bestQuality.hdr}` : ''}`;
 	});
 
+	let showReport = $state(false);
+	const reportAction = $derived<DetailAction[]>(
+		movie.hasFile
+			? [
+					{
+						key: 'report',
+						icon: Flag,
+						label: m.problems_action(),
+						onSelect: () => (showReport = true)
+					}
+				]
+			: []
+	);
+
 	/** The page's controls, described once and rendered by the shared bars. */
 	const desktopActions = $derived<DetailAction[]>(
 		readOnly
-			? []
+			? reportAction
 			: [
 					{
 						key: 'monitor',
@@ -256,7 +278,7 @@
 			: [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }])
 	]);
 
-	const menu = $derived<DetailAction[]>([
+	const adminMenu = $derived<DetailAction[]>([
 		...(onEdit ? [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }] : []),
 		...(onChangeMatch
 			? [
@@ -279,6 +301,8 @@
 					}
 				]
 			: []),
+		...keepAction.entries,
+		...reportAction,
 		{
 			key: 'block',
 			icon: Ban,
@@ -287,6 +311,8 @@
 			onSelect: () => (showBlockConfirm = true)
 		}
 	]);
+	// Every entry changes the library, which a viewer cannot do.
+	const menu = $derived(readOnly ? [] : adminMenu);
 
 	const mobileMenu = $derived(menu.filter((entry) => entry.key !== 'edit'));
 
@@ -725,6 +751,12 @@
 	confirmVariant="error"
 />
 
-{#if !readOnly}
-	<DetailMobileBar actions={mobileActions} menu={mobileMenu} />
-{/if}
+<ReportProblemModal
+	open={showReport}
+	mediaType="movie"
+	mediaId={movie.id}
+	title={movie.title}
+	onClose={() => (showReport = false)}
+/>
+
+<DetailMobileBar actions={mobileActions} menu={mobileMenu} />

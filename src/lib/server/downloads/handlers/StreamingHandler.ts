@@ -20,6 +20,7 @@ import {
 	episodeFiles,
 	downloadHistory
 } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
@@ -173,7 +174,7 @@ export class StreamingHandler {
 			const quality = buildStreamingQuality(mediaInfo, parsedRelease);
 
 			if (mediaType === 'movie' && movieId) {
-				return this.importStreamingMovie(release, {
+				return await this.importStreamingMovie(release, {
 					movieId,
 					filePath,
 					fileSize,
@@ -188,7 +189,7 @@ export class StreamingHandler {
 				parsedStream.season !== undefined &&
 				parsedStream.episode !== undefined
 			) {
-				return this.importStreamingEpisode(release, {
+				return await this.importStreamingEpisode(release, {
 					seriesId,
 					season: parsedStream.season,
 					episode: parsedStream.episode,
@@ -406,6 +407,8 @@ export class StreamingHandler {
 		await this.retireEpisodeFiles(seriesId, [episodeRow.id], show.rootFolder.path, show.path, {
 			keepFileIds: [fileId]
 		});
+
+		await refreshEpisodeCounts(seriesId);
 
 		await db.insert(downloadHistory).values({
 			title: release.title,
@@ -670,6 +673,7 @@ export class StreamingHandler {
 			}
 
 			if (createdFileIds.length > 0) {
+				await refreshEpisodeCounts(seriesId);
 				await db.insert(downloadHistory).values({
 					title: release.title,
 					indexerId: release.indexerId,

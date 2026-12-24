@@ -53,7 +53,8 @@
 			musicTiers: profile.tiers,
 			allowFallback: profile.allowFallback,
 			musicMinSizeMb: profile.minSizeMb,
-			musicMaxSizeMb: profile.maxSizeMb
+			musicMaxSizeMb: profile.maxSizeMb,
+			musicUpgradeUntil: profile.upgradeUntilTier
 		}))
 	);
 
@@ -98,7 +99,8 @@
 				musicTiers: profile.musicTiers,
 				allowFallback: profile.allowFallback,
 				musicMinSizeMb: profile.musicMinSizeMb,
-				musicMaxSizeMb: profile.musicMaxSizeMb
+				musicMaxSizeMb: profile.musicMaxSizeMb,
+				musicUpgradeUntil: profile.musicUpgradeUntil
 			}));
 		}
 		return data.profiles.map((profile) => ({
@@ -160,7 +162,8 @@
 					musicTiers: formData.musicTiers ?? [],
 					musicAllowFallback: formData.musicAllowFallback ?? true,
 					musicMinSizeMb: formData.musicMinSizeMb ?? null,
-					musicMaxSizeMb: formData.musicMaxSizeMb ?? null
+					musicMaxSizeMb: formData.musicMaxSizeMb ?? null,
+					musicUpgradeUntil: formData.musicUpgradeUntil ?? null
 				};
 				let profileId = selectedProfile?.id ?? null;
 				if (profileModalMode === 'add') {

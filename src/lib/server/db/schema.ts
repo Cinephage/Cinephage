@@ -12,6 +12,19 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import { relations, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import type {
+	CleanupAction,
+	CleanupCondition,
+	CleanupKind,
+	CleanupScope
+} from '#lib/shared/cleanup.js';
+import type { MediaReportKind, MediaReportStatus } from '#lib/shared/media-reports.js';
+import type { RecordingStatus } from '#lib/shared/recordings.js';
+import type {
+	WatchlistIssue,
+	WatchlistOutcome,
+	WatchlistProviderId
+} from '#lib/shared/watchlists.js';
 import type { ProtocolSettings } from '#lib/server/indexers/types/index.js';
 import type { NewznabCategory } from '#lib/server/indexers/newznab/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
@@ -48,7 +61,8 @@ export const user = sqliteTable(
 		// in session-helpers.ts), but on the user row so it survives a session
 		// being revoked/deleted - the admin users list needs this to still mean
 		// something for an account with zero current sessions.
-		lastActiveAt: text('lastActiveAt')
+		lastActiveAt: text('lastActiveAt'),
+		twoFactorEnabled: integer('twoFactorEnabled').default(0)
 	},
 	(table) => [
 		uniqueIndex('idx_user_email').on(table.email),
@@ -113,6 +127,24 @@ export const verification = sqliteTable('verification', {
 	createdAt: text('createdAt'),
 	updatedAt: text('updatedAt')
 });
+
+/** Authenticator secret and recovery codes, both encrypted by better-auth. */
+export const twoFactor = sqliteTable(
+	'twoFactor',
+	{
+		id: text('id').primaryKey(),
+		userId: text('userId')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		secret: text('secret').notNull(),
+		backupCodes: text('backupCodes').notNull(),
+		// False until the first code from the app was accepted.
+		verified: integer('verified').default(1),
+		failedVerificationCount: integer('failedVerificationCount').default(0),
+		lockedUntil: text('lockedUntil')
+	},
+	(table) => [uniqueIndex('idx_twoFactor_user').on(table.userId)]
+);
 
 export type SessionRecord = typeof session.$inferSelect;
 export type NewSessionRecord = typeof session.$inferInsert;
@@ -465,6 +497,11 @@ export const scoringProfiles = sqliteTable('scoring_profiles', {
 	/** Music size bounds in MB of audio; null on either side means no bound. */
 	musicMinSizeMb: real('music_min_size_mb'),
 	musicMaxSizeMb: real('music_max_size_mb'),
+	/**
+	 * Ladder rung (0 = best) up to which albums that already have files are
+	 * searched again and their files replaced. NULL = never.
+	 */
+	musicUpgradeUntil: integer('music_upgrade_until'),
 	createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
 	updatedAt: text('updated_at').$defaultFn(() => new Date().toISOString())
 });
@@ -979,6 +1016,8 @@ export const series = sqliteTable(
 		scoringProfileId: text('scoring_profile_id').references(() => scoringProfiles.id, {
 			onDelete: 'set null'
 		}),
+		// The only resolution to download (null = whatever the profile allows)
+		desiredResolution: text('desired_resolution').$type<DesiredQuality>(),
 		// Language profile for subtitle preferences (deferred reference - languageProfiles defined later)
 		languageProfileId: text('language_profile_id'),
 		// Per-item subtitle requirement override (null = inherit from the
@@ -2113,6 +2152,9 @@ export const pendingReleases = sqliteTable('pending_releases', {
 	}),
 	// When the release was originally published on the indexer
 	publishDate: text('publish_date'),
+	// The tracker's own seeding rule for this torrent (minutes for the time)
+	minimumRatio: real('minimum_ratio'),
+	minimumSeedTime: integer('minimum_seed_time'),
 	addedAt: text('added_at').$defaultFn(() => new Date().toISOString()),
 	processAt: text('process_at').notNull(), // When to process this release
 	// Status
@@ -4781,6 +4823,8 @@ export const requests = sqliteTable(
 		// Null = library profile, then the default one. No FK: a deleted profile
 		// degrades to that fallback at approval time.
 		scoringProfileId: text('scoring_profile_id'),
+		/** Resolution the requester picked; null = whatever the profile allows. */
+		desiredResolution: text('desired_resolution').$type<DesiredQuality>(),
 		// Viewer asked for an instant stream placeholder while the download runs.
 		streamNow: integer('stream_now', { mode: 'boolean' }).notNull().default(false),
 		expiresAt: text('expires_at'),
@@ -4851,6 +4895,205 @@ export const requestNotifications = sqliteTable(
 	(table) => [index('idx_request_notifications_user_read').on(table.userId, table.readAt)]
 );
 
+/**
+ * A problem someone reports on a title they have in the library. Exactly one of
+ * `movieId`, `seriesId` and `albumId` is set. See `src/lib/server/problem-reports/`.
+ */
+export const mediaReports = sqliteTable(
+	'media_reports',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		movieId: text('movie_id').references(() => movies.id, { onDelete: 'cascade' }),
+		seriesId: text('series_id').references(() => series.id, { onDelete: 'cascade' }),
+		albumId: text('album_id').references(() => albums.id, { onDelete: 'cascade' }),
+		seasonNumber: integer('season_number'),
+		episodeNumber: integer('episode_number'),
+		kind: text('kind').$type<MediaReportKind>().notNull(),
+		message: text('message'),
+		status: text('status').$type<MediaReportStatus>().notNull().default('open'),
+		/** What the admin wrote back when closing it. */
+		answer: text('answer'),
+		reportedBy: text('reported_by')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		closedBy: text('closed_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString()),
+		closedAt: text('closed_at')
+	},
+	(table) => [
+		index('idx_media_reports_status').on(table.status, table.createdAt),
+		index('idx_media_reports_reporter').on(table.reportedBy, table.status)
+	]
+);
+
+/** Programmes of which every airing on one channel is recorded. */
+export const livetvRecordingRules = sqliteTable('livetv_recording_rules', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => randomUUID()),
+	lineupItemId: text('lineup_item_id')
+		.notNull()
+		.references(() => channelLineupItems.id, { onDelete: 'cascade' }),
+	title: text('title').notNull(),
+	createdAt: text('created_at')
+		.notNull()
+		.$defaultFn(() => new Date().toISOString())
+});
+
+/** Live TV programmes to record, being recorded, and recorded. */
+export const livetvRecordings = sqliteTable(
+	'livetv_recordings',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		lineupItemId: text('lineup_item_id').references(() => channelLineupItems.id, {
+			onDelete: 'set null'
+		}),
+		ruleId: text('rule_id').references(() => livetvRecordingRules.id, { onDelete: 'set null' }),
+		/** The guide entry it follows. Not a reference: the guide forgets what is over. */
+		programId: text('program_id'),
+		channelName: text('channel_name').notNull(),
+		title: text('title').notNull(),
+		/** `S01E02`, when the guide says so. */
+		episode: text('episode'),
+		episodeTitle: text('episode_title'),
+		description: text('description'),
+		/** When the programme airs, without the minutes added before and after. */
+		startTime: text('start_time').notNull(),
+		endTime: text('end_time').notNull(),
+		status: text('status').$type<RecordingStatus>().notNull().default('scheduled'),
+		filePath: text('file_path'),
+		size: integer('size').notNull().default(0),
+		/** Times the stream was lost and picked up again: a bit is missing at each. */
+		cuts: integer('cuts').notNull().default(0),
+		/** A `RecordingProblem`, or what the provider answered. */
+		error: text('error'),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [
+		uniqueIndex('idx_livetv_recordings_airing').on(table.lineupItemId, table.startTime),
+		index('idx_livetv_recordings_status').on(table.status, table.startTime)
+	]
+);
+
+/** What the daily cleanup deletes from the library. None exists by default. */
+export const cleanupRules = sqliteTable('cleanup_rules', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => randomUUID()),
+	name: text('name').notNull(),
+	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+	scope: text('scope').$type<CleanupScope>().notNull(),
+	condition: text('condition').$type<CleanupCondition>().notNull(),
+	/** Days since it was last played, or since it was added when nobody did. */
+	days: integer('days').notNull(),
+	/** Days a title is announced before it is deleted. */
+	graceDays: integer('grace_days').notNull().default(7),
+	action: text('action').$type<CleanupAction>().notNull().default('files'),
+	/** Only this library; every one of the scope's kind when null. */
+	libraryId: text('library_id').references(() => libraries.id, { onDelete: 'cascade' }),
+	createdAt: text('created_at')
+		.notNull()
+		.$defaultFn(() => new Date().toISOString())
+});
+
+/** Titles waiting to be deleted, and those that were (`deletedAt` set). */
+export const cleanupItems = sqliteTable(
+	'cleanup_items',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		ruleId: text('rule_id').references(() => cleanupRules.id, { onDelete: 'set null' }),
+		kind: text('kind').$type<CleanupKind>().notNull(),
+		/** The movie, the series, or the episode file. */
+		targetId: text('target_id').notNull(),
+		/** The movie or series it belongs to. */
+		mediaId: text('media_id').notNull(),
+		title: text('title').notNull(),
+		size: integer('size').notNull().default(0),
+		dueAt: text('due_at').notNull(),
+		deletedAt: text('deleted_at'),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [index('idx_cleanup_items_target').on(table.kind, table.targetId)]
+);
+
+/** Movies and series no cleanup rule may touch. */
+export const cleanupKeeps = sqliteTable(
+	'cleanup_keeps',
+	{
+		kind: text('kind', { enum: ['movie', 'series'] }).notNull(),
+		mediaId: text('media_id').notNull(),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [primaryKey({ columns: [table.kind, table.mediaId] })]
+);
+
+export type CleanupRuleRecord = typeof cleanupRules.$inferSelect;
+
+/**
+ * A watchlist kept on another service that one user follows. Both tokens are
+ * encrypted (purpose 'watchlist-token', bound to the row id).
+ */
+export const watchlistAccounts = sqliteTable(
+	'watchlist_accounts',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		provider: text('provider').$type<WatchlistProviderId>().notNull(),
+		/** Account name on the other service, to show which one is linked. */
+		username: text('username'),
+		accessToken: text('access_token').notNull(),
+		refreshToken: text('refresh_token'),
+		tokenExpiresAt: text('token_expires_at'),
+		enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+		requestMovies: integer('request_movies', { mode: 'boolean' }).notNull().default(true),
+		requestSeries: integer('request_series', { mode: 'boolean' }).notNull().default(true),
+		lastSyncedAt: text('last_synced_at'),
+		lastIssue: text('last_issue').$type<WatchlistIssue>(),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [uniqueIndex('idx_watchlist_accounts_user').on(table.userId, table.provider)]
+);
+
+/** Watchlist titles that were dealt with, so that none is requested twice. */
+export const watchlistItems = sqliteTable(
+	'watchlist_items',
+	{
+		accountId: text('account_id')
+			.notNull()
+			.references(() => watchlistAccounts.id, { onDelete: 'cascade' }),
+		/** The title's id on the other service. */
+		externalKey: text('external_key').notNull(),
+		title: text('title').notNull(),
+		outcome: text('outcome').$type<WatchlistOutcome>().notNull(),
+		handledAt: text('handled_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [primaryKey({ columns: [table.accountId, table.externalKey] })]
+);
+
+export type WatchlistAccountRecord = typeof watchlistAccounts.$inferSelect;
+
 export type RequestRecord = typeof requests.$inferSelect;
 export type NewRequestRecord = typeof requests.$inferInsert;
 export type UserRequestSettingsRecord = typeof userRequestSettings.$inferSelect;
@@ -4869,6 +5112,8 @@ export const notificationConnections = sqliteTable('notification_connections', {
 	id: text('id')
 		.primaryKey()
 		.$defaultFn(() => randomUUID()),
+	/** The user it notifies about their own things; NULL = instance-wide. */
+	userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
 	name: text('name').notNull(),
 	provider: text('provider').notNull(),
 	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),

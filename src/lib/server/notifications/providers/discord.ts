@@ -6,7 +6,9 @@
  */
 
 import {
+	agentFetch,
 	type AgentConfig,
+	type AgentNetworkPolicy,
 	type AgentResult,
 	type NotificationAgent,
 	type RenderedNotification,
@@ -16,7 +18,11 @@ import {
 } from '../core/agent.js';
 import type { NotificationPayload } from '../core/events.js';
 
-async function post(config: AgentConfig, message: RenderedNotification): Promise<AgentResult> {
+async function post(
+	config: AgentConfig,
+	message: RenderedNotification,
+	policy?: AgentNetworkPolicy
+): Promise<AgentResult> {
 	const webhookUrl = stringField(config, 'webhookUrl');
 	if (!webhookUrl) return { ok: false, error: 'Discord webhook URL is not configured' };
 
@@ -42,12 +48,16 @@ async function post(config: AgentConfig, message: RenderedNotification): Promise
 	if (username) payload.username = username;
 
 	const attempt = await withTimeout((signal) =>
-		fetch(webhookUrl, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify(payload),
-			signal
-		})
+		agentFetch(
+			webhookUrl,
+			{
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(payload),
+				signal
+			},
+			policy
+		)
 	);
 	if (!attempt.ok || !attempt.value) {
 		return { ok: false, status: attempt.status, error: attempt.error ?? 'Request failed' };
@@ -58,6 +68,7 @@ async function post(config: AgentConfig, message: RenderedNotification): Promise
 export const discordAgent: NotificationAgent = {
 	id: 'discord',
 	label: 'Discord',
+	personal: true,
 	fields: [
 		{
 			key: 'webhookUrl',
@@ -75,8 +86,8 @@ export const discordAgent: NotificationAgent = {
 			placeholder: 'Cinephage'
 		}
 	],
-	send: (config, message) => post(config, message),
-	test: (config, message) => post(config, message)
+	send: (config, message, _payload, policy) => post(config, message, policy),
+	test: post
 };
 
 export type { NotificationPayload };

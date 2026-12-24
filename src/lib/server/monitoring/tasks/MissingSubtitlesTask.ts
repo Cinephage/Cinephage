@@ -20,6 +20,7 @@ import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageP
 import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import { extractMissingFromEmbeddedTracks } from '#lib/server/subtitles/embedded/acquire.js';
 import {
+	CandidateDownloadError,
 	downloadFirstAvailable,
 	logFallback,
 	selectBestCandidate,
@@ -36,6 +37,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { normalizeLanguageCode } from '#lib/shared/languages.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
+import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 import { isMovieMonitored } from '#lib/server/monitoring/specifications/MonitoredSpecification.js';
 
 const logger = createChildLogger({ module: 'MissingSubtitlesTask', logDomain: 'monitoring' });
@@ -215,7 +217,9 @@ export async function executeMissingSubtitlesTask(
 			executedAt
 		};
 	} catch (error) {
-		logger.error({ err: error }, '[MissingSubtitlesTask] Task failed');
+		if (!TaskCancelledException.isTaskCancelled(error)) {
+			logger.error({ err: error }, '[MissingSubtitlesTask] Task failed');
+		}
 		throw error;
 	}
 }
@@ -330,7 +334,7 @@ async function searchMissingMovieSubtitles(
 					const activeMissing = await filterSearchEligible('movie', movie.id, embedded.remaining);
 					if (activeMissing.length === 0) return;
 
-					processed++;
+					if (embedded.extracted.length === 0) processed++;
 
 					const languages = requirementLanguages(activeMissing);
 					if (languages.length === 0) return;
@@ -599,6 +603,8 @@ async function searchMissingEpisodeSubtitles(
 							if (embedded.extracted.length > 0) {
 								processed++;
 								downloaded += embedded.extracted.length;
+								episodeDownloaded += embedded.extracted.length;
+								downloadedLanguages.push(...embedded.extracted.map((e) => e.result.language));
 							}
 
 							// Per-requirement backoff.
@@ -609,7 +615,7 @@ async function searchMissingEpisodeSubtitles(
 							);
 							if (activeMissing.length === 0) return;
 
-							processed++;
+							if (embedded.extracted.length === 0) processed++;
 
 							const languages = requirementLanguages(activeMissing);
 							if (languages.length === 0) return;
@@ -676,6 +682,15 @@ async function searchMissingEpisodeSubtitles(
 										'[MissingSubtitlesTask] Downloaded subtitle for episode'
 									);
 								} catch (downloadError) {
+									if (downloadError instanceof CandidateDownloadError && downloadError.allRefused) {
+										// Known from an earlier run: nothing was downloaded.
+										await recordSearchFailure('episode', episodeId, key);
+										logger.debug(
+											{ episodeId, language: requirement.tag, reason: downloadError.message },
+											'[MissingSubtitlesTask] No acceptable subtitle for episode requirement'
+										);
+										continue;
+									}
 									errorCount++;
 									episodeError =
 										downloadError instanceof Error ? downloadError.message : String(downloadError);
@@ -735,6 +750,7 @@ async function searchMissingEpisodeSubtitles(
 				);
 			}
 		} catch (error) {
+			if (TaskCancelledException.isTaskCancelled(error)) throw error;
 			errorCount++;
 			logger.warn(
 				{

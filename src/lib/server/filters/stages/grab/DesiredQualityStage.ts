@@ -6,7 +6,8 @@ import { effectiveBuckets } from '#lib/server/quality/buckets.js';
  * Desired-resolution containment at grab approval.
  *
  * `movies.desired_qualities` is the user's explicit target list, chosen in the
- * add flow. The scoring profile only *ranks* resolutions against each other
+ * add flow; `series.desired_resolution` is the same for a show, which keeps one
+ * file per episode and so takes a single resolution. The scoring profile only *ranks* resolutions against each other
  * (Balanced scores 2160p 250 vs 1080p 200) - it never caps them - so a
  * movie added at 1080p grabbed the 2160p release whenever one existed: the
  * +50 point gap is worth more than the whole audio-language bonus (+25 max).
@@ -29,7 +30,7 @@ export class DesiredQualityStage implements DecisionStage<GrabDecisionContext> {
 	name = 'desiredQuality';
 
 	isEnabled(ctx: GrabDecisionContext): boolean {
-		return ctx.target.type === 'movie' && !ctx.options.force;
+		return !ctx.options.force;
 	}
 
 	async evaluate(ctx: GrabDecisionContext): Promise<StageResult> {
@@ -46,7 +47,7 @@ export class DesiredQualityStage implements DecisionStage<GrabDecisionContext> {
 
 		return {
 			accepted: false,
-			reason: `Resolution ${resolution} is outside the movie's desired qualities [${desired.join(', ')}]`,
+			reason: `Resolution ${resolution} is outside the desired qualities [${desired.join(', ')}]`,
 			details: { rejectionType: 'desired_quality', resolution, desiredQualities: desired }
 		};
 	}

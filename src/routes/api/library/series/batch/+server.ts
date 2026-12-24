@@ -8,6 +8,7 @@ import {
 	episodeFiles,
 	rootFolders
 } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { eq, inArray } from 'drizzle-orm';
 import { deleteAllAlternateTitles } from '#lib/server/services/index.js';
 import { monitoringSearchService } from '#lib/server/monitoring/search/MonitoringSearchService.js';
@@ -236,14 +237,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 						.set({ hasFile: false, lastSearchTime: null })
 						.where(eq(episodes.seriesId, seriesId));
 
-					// Update all seasons' episode file count to 0
-					await db
-						.update(seasons)
-						.set({ episodeFileCount: 0 })
-						.where(eq(seasons.seriesId, seriesId));
-
-					// Update series episode file count
-					await db.update(series).set({ episodeFileCount: 0 }).where(eq(series.id, seriesId));
+					await refreshEpisodeCounts(seriesId);
 
 					deletedCount++;
 				}

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper';
+import { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
 import {
 	movies,
 	series,
@@ -151,6 +152,11 @@ vi.mock('#lib/server/subtitles/services/LanguageProfileService.js', async (impor
 	};
 });
 
+const extractEmbedded = vi.hoisted(() => vi.fn());
+vi.mock('#lib/server/subtitles/embedded/acquire.js', () => ({
+	extractMissingFromEmbeddedTracks: extractEmbedded
+}));
+
 const { executeMissingSubtitlesTask } = await import('./MissingSubtitlesTask.js');
 const { executeSubtitleUpgradeTask } = await import('./SubtitleUpgradeTask.js');
 
@@ -182,6 +188,10 @@ beforeEach(() => {
 	resetDb();
 	vi.clearAllMocks();
 	missingEpisodesBySeries.clear();
+	extractEmbedded.mockImplementation(async (_type, _id, missing) => ({
+		extracted: [],
+		remaining: missing
+	}));
 });
 
 afterAll(() => {
@@ -343,6 +353,70 @@ describe('MissingSubtitlesTask monitored gating', () => {
 		// The resolved profile must NOT be persisted as an item override.
 		const [row] = testDb.db.select().from(movies).all();
 		expect(row.languageProfileId).toBeNull();
+	});
+});
+
+describe('MissingSubtitlesTask over a series', () => {
+	function addSeries(id: string, episodeIds: string[]) {
+		testDb.db
+			.insert(series)
+			.values({
+				id,
+				tmdbId: Number(id.replace(/\D/g, '')),
+				title: id,
+				path: `/series/${id}`,
+				monitored: true,
+				wantsSubtitles: true,
+				languageProfileId: 'profile-1'
+			})
+			.run();
+		testDb.db
+			.insert(episodes)
+			.values(
+				episodeIds.map((episodeId, index) => ({
+					id: episodeId,
+					seriesId: id,
+					seasonNumber: 1,
+					episodeNumber: index + 1,
+					hasFile: true,
+					monitored: true
+				}))
+			)
+			.run();
+		missingEpisodesBySeries.set(id, episodeIds);
+	}
+
+	it('stops when it is cancelled', async () => {
+		addSeries('series-1', ['s1e1']);
+		addSeries('series-2', ['s2e1']);
+		const cancel = new AbortController();
+		searchService.searchForEpisode.mockImplementationOnce(async () => {
+			cancel.abort();
+			return { results: [] };
+		});
+
+		const run = executeMissingSubtitlesTask(
+			new TaskExecutionContext('missingSubtitles', 'history-1', cancel.signal)
+		);
+
+		await expect(run).rejects.toMatchObject({ name: 'TaskCancelledException' });
+		expect(searchService.searchForEpisode).toHaveBeenCalledTimes(1);
+		expect(mockLogger.error).not.toHaveBeenCalled();
+	});
+
+	it('counts a track taken out of the video for the episode', async () => {
+		addSeries('series-1', ['s1e1']);
+		extractEmbedded.mockImplementation(async (_type, _id, missing) => ({
+			extracted: [{ result: { language: 'fr' } }],
+			remaining: missing
+		}));
+
+		const result = await executeMissingSubtitlesTask(null);
+
+		expect(result).toMatchObject({ itemsProcessed: 1, itemsGrabbed: 1 });
+		expect(testDb.db.select().from(monitoringHistory).all()).toMatchObject([
+			{ episodeId: 's1e1', status: 'grabbed', releaseGrabbed: 'subtitles: fr', errorMessage: null }
+		]);
 	});
 });
 

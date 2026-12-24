@@ -11,13 +11,13 @@
  * identity/pending.ts so Plex and Jellyfin Quick Connect share one store.
  */
 
-import { pendingChallenges } from '../pending.js';
+import { pendingChallenges, type PendingOwner } from '../pending.js';
 import { buildPlexAuthUrl, checkPlexPin, createPlexPin } from './plexTv.js';
 
 /** plex.tv PINs live ~15 minutes; give up a little sooner. */
 const PIN_TTL_MS = 10 * 60 * 1000;
 
-export type PlexPinPurpose = { kind: 'sign-in' } | { kind: 'link'; userId: string };
+export type PlexPinPurpose = PendingOwner;
 
 export type PlexPinPollResult =
 	{ outcome: 'pending' } | { outcome: 'expired' } | { outcome: 'authorized'; authToken: string };

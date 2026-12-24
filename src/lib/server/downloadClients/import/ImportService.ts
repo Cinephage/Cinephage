@@ -25,7 +25,6 @@ import {
 	episodeFiles,
 	rootFolders,
 	downloadClients,
-	importFailures,
 	importOperations
 } from '#lib/server/db/schema.js';
 import { eq, and, or, ne, inArray, gte } from 'drizzle-orm';
@@ -76,7 +75,14 @@ import { namingSettingsService } from '#lib/server/library/naming/NamingSettings
 import { resolveAudioLanguages } from '#lib/server/library/naming/preview-metadata.js';
 import { resolveLocalizedTitlesForFormats } from '#lib/server/library/naming/localization.js';
 import { createChildLogger, runWithLogContext } from '#lib/logging/index.js';
-import { todayDateString, formatBytes } from '#lib/utils/format.js';
+import { formatBytes } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
+import {
+	recordImportFailure,
+	resolveImportFailures,
+	type ImportFailureReason,
+	type ImportFailureStage
+} from './import-failures.js';
 import { classifyImportCandidate } from './import-candidate.js';
 import { DANGEROUS_EXTENSIONS, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
 import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
@@ -117,43 +123,6 @@ import { isImportedQueueStatus, type QueueStatus } from '#lib/types/queue.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
 
-export type ImportFailureStage =
-	| 'path_resolution'
-	| 'dangerous_files'
-	| 'disk_space'
-	| 'root_folder'
-	| 'library_entity'
-	| 'transfer'
-	| 'max_retries'
-	// Unmatched tab's one-click Accept/Attach actions (DownloadMonitorService
-	// enrollUnmatchedDownloads/trackUnmatchedDownloads) - distinct stages so
-	// Reports can tell the two apart.
-	| 'unmatched_accept'
-	| 'unmatched_attach';
-
-export type ImportFailureReason =
-	| 'path_unavailable'
-	| 'library_entity_missing'
-	| 'root_folder_unavailable'
-	| 'insufficient_disk_space'
-	| 'dangerous_files_detected'
-	| 'transfer_failed'
-	| 'max_retries_exceeded'
-	| 'archive_only'
-	| 'no_linked_media'
-	// Unmatched tab skip reasons - see DownloadMonitorService's
-	// enrollUnmatchedDownloads/trackUnmatchedDownloads result.skipped reasons.
-	| 'no_default_root_folder'
-	| 'add_failed'
-	| 'not_in_client'
-	| 'client_unreachable'
-	| 'foreign_category'
-	| 'unsupported_filetype'
-	| 'invalid_pair'
-	| 'not_in_library'
-	| 'no_library_file'
-	| 'incomplete';
-
 /**
  * Surface a silent hardlink->copy fallback on the job's Activity log.
  *
@@ -180,39 +149,6 @@ function warnIfHardlinkFellBackToCopy(
 			sizeBytes: transferResult.sizeBytes
 		}
 	);
-}
-
-export async function recordImportFailure(opts: {
-	releaseTitle: string;
-	sourcePath?: string;
-	destinationPath?: string;
-	failureStage: ImportFailureStage;
-	reason: ImportFailureReason;
-	reasonDetail?: string;
-	dangerousFiles?: Array<{ path: string; extension: string }>;
-	attemptCount?: number;
-	downloadClientId?: string | null;
-	correlationId?: string;
-}): Promise<void> {
-	try {
-		await db.insert(importFailures).values({
-			id: randomUUID(),
-			correlationId: opts.correlationId ?? randomUUID(),
-			releaseTitle: opts.releaseTitle,
-			sourcePath: opts.sourcePath ?? null,
-			destinationPath: opts.destinationPath ?? null,
-			failureStage: opts.failureStage,
-			reason: opts.reason,
-			reasonDetail: opts.reasonDetail ?? null,
-			dangerousFiles: opts.dangerousFiles ?? null,
-			attemptCount: opts.attemptCount ?? 1,
-			downloadClientId: opts.downloadClientId ?? null,
-			failedAt: new Date().toISOString(),
-			status: 'failed'
-		});
-	} catch (err) {
-		logger.warn({ err }, '[ImportService] Failed to persist import failure record');
-	}
 }
 
 /**
@@ -256,6 +192,8 @@ export interface ImportJobResult {
 	failureStage?: ImportFailureStage;
 	failureReason?: ImportFailureReason;
 	dangerousFiles?: Array<{ path: string; extension: string }>;
+	/** The files are not there yet: the import comes back, nothing failed. */
+	deferred?: true;
 }
 
 interface ImportableFileOptions {
@@ -388,7 +326,9 @@ export class ImportService extends EventEmitter {
 		}
 
 		// Check for any completed items that weren't imported (from previous runs)
-		this.checkPendingImports();
+		this.checkPendingImports().catch((err) => {
+			logger.error({ err }, 'Failed to look for imports left from the previous run');
+		});
 
 		// Reconcile the import-operations journal (migration 149): finish or
 		// flag interrupted imports so recovery is deterministic, never
@@ -426,7 +366,8 @@ export class ImportService extends EventEmitter {
 								error: 'replacement file no longer exists; retirement skipped to avoid data loss',
 								updatedAt: new Date().toISOString()
 							})
-							.where(eq(importOperations.id, op.id));
+							.where(eq(importOperations.id, op.id))
+							.run();
 						logger.warn(
 							{ operationId: op.id, newFileId: op.newFileId },
 							'[ImportService] Import journal replacement missing - retirement skipped'
@@ -467,7 +408,8 @@ export class ImportService extends EventEmitter {
 							completedAt: new Date().toISOString(),
 							updatedAt: new Date().toISOString()
 						})
-						.where(eq(importOperations.id, op.id));
+						.where(eq(importOperations.id, op.id))
+						.run();
 
 					logger.info(
 						{
@@ -486,7 +428,8 @@ export class ImportService extends EventEmitter {
 						error: 'interrupted before deterministic recovery was possible',
 						updatedAt: new Date().toISOString()
 					})
-					.where(eq(importOperations.id, op.id));
+					.where(eq(importOperations.id, op.id))
+					.run();
 			} catch (err) {
 				logger.warn(
 					{ operationId: op.id, err },
@@ -552,7 +495,7 @@ export class ImportService extends EventEmitter {
 				return false;
 			}
 		}
-		db.delete(episodeFiles).where(eq(episodeFiles.id, fileId));
+		db.delete(episodeFiles).where(eq(episodeFiles.id, fileId)).run();
 		logger.info(
 			{ fileId, path: fullPath },
 			'[ImportService] Journal recovery retired old episode file'
@@ -586,7 +529,7 @@ export class ImportService extends EventEmitter {
 				return false;
 			}
 		}
-		db.delete(movieFiles).where(eq(movieFiles.id, fileId));
+		db.delete(movieFiles).where(eq(movieFiles.id, fileId)).run();
 		logger.info({ fileId, path: fullPath }, '[ImportService] Journal recovery retired old file');
 		return true;
 	}
@@ -966,7 +909,7 @@ export class ImportService extends EventEmitter {
 			);
 			this.pendingImports.delete(queueItemId);
 			// Mark as failed in the database
-			downloadMonitor.markFailed(
+			await downloadMonitor.markFailed(
 				queueItemId,
 				`Import failed after ${attempts} attempts: ${reason}`,
 				{ terminalImport: true }
@@ -1338,6 +1281,12 @@ export class ImportService extends EventEmitter {
 					failed: result.failedFiles.length,
 					totalSize: result.totalSize
 				});
+				void resolveImportFailures({
+					releaseTitle: queueItem.title,
+					downloadClientId: queueItem.downloadClientId
+				});
+			} else if (result.deferred) {
+				worker.fail(result.error || 'Import failed');
 			} else {
 				worker.fail(result.error || 'Import failed');
 				// Persist import failure for diagnostic reports (fire-and-forget)
@@ -1362,10 +1311,11 @@ export class ImportService extends EventEmitter {
 
 			// Persist the exception case
 			recordImportFailure({
-				releaseTitle: queueItemId,
+				releaseTitle: queueItem.title ?? queueItemId,
 				failureStage: 'transfer',
 				reason: 'transfer_failed',
 				reasonDetail: errorMessage,
+				downloadClientId: queueItem.downloadClientId,
 				correlationId
 			});
 
@@ -1484,7 +1434,7 @@ export class ImportService extends EventEmitter {
 			if (await this.stillWaitingForFiles(queueItem)) {
 				await this.deferUntilFilesArrive(queueItem, 'Movie import');
 				result.error = 'Waiting for files to appear in the download folder';
-				result.failureStage = 'path_resolution';
+				result.deferred = true;
 				return result;
 			}
 			if (await this.failIfArchiveOnly(queueItem, downloadPath, result)) {
@@ -2121,6 +2071,7 @@ export class ImportService extends EventEmitter {
 			if (await this.stillWaitingForFiles(queueItem)) {
 				await this.deferUntilFilesArrive(queueItem, 'Series import');
 				result.error = 'Waiting for files to appear in the download folder';
+				result.deferred = true;
 				return result;
 			}
 			if (await this.failIfArchiveOnly(queueItem, downloadPath, result)) {
@@ -2243,12 +2194,15 @@ export class ImportService extends EventEmitter {
 		// Consider success if at least one file imported
 		result.success = result.importedFiles.length > 0;
 
-		// Per-acquisition retirement (multi-file imports): retire old files only
-		// after the WHOLE acquisition imported successfully, computed against
-		// the union of episode ids the imported files cover. A pack replaced by
-		// two single-episode files retires here; any failed file retires nothing
-		// (never trade a stale duplicate for missing episodes).
-		if (deferRetirement && result.failedFiles.length === 0 && deferredEpisodeIds.size > 0) {
+		// Per-acquisition retirement (multi-file imports): retire old files once
+		// every file was tried, computed against the union of episode ids the
+		// IMPORTED files cover. A pack replaced by two single-episode files
+		// retires here. A failed file adds no episode to that union, so what the
+		// library holds for its episode stays, and it must not hold back the
+		// others: a pack often has files the library has no episode for (a season
+		// counted differently, creditless openings), and keeping every old file
+		// for them left the whole season twice in the library.
+		if (deferRetirement && deferredEpisodeIds.size > 0) {
 			await this.retireFullyCoveredEpisodeFiles(
 				seriesData,
 				[...deferredEpisodeIds],
@@ -3071,8 +3025,8 @@ export class ImportService extends EventEmitter {
 	 * Retires existing episode files whose ENTIRE episode coverage is preserved
 	 * by the union of episodes the just-imported files deliver (the shared
 	 * `computeEpisodeReplacement` coverage rule, state-based and recomputed
-	 * against files reloaded at this moment). Called only when every file of
-	 * the acquisition imported successfully.
+	 * against files reloaded at this moment). Files that failed to import are
+	 * not part of that union: the old files of their episodes are kept.
 	 */
 	private async retireFullyCoveredEpisodeFiles(
 		seriesData: typeof series.$inferSelect,
@@ -3851,48 +3805,7 @@ export class ImportService extends EventEmitter {
 	 * Public so it can be called after library scans to refresh cached counts.
 	 */
 	async updateSeriesStats(seriesId: string): Promise<void> {
-		// Get all episodes for this series
-		const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, seriesId));
-
-		const today = todayDateString();
-		const isAired = (ep: typeof episodes.$inferSelect) =>
-			Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-		// Exclude specials (season 0) and unaired episodes from series-level counts
-		const regularEpisodes = allEpisodes.filter((ep) => ep.seasonNumber !== 0 && isAired(ep));
-		const regularEpisodesWithFiles = regularEpisodes.filter((ep) => ep.hasFile);
-
-		// Update series counts
-		await db
-			.update(series)
-			.set({
-				episodeFileCount: regularEpisodesWithFiles.length,
-				episodeCount: regularEpisodes.length
-			})
-			.where(eq(series.id, seriesId));
-
-		// Group by season and update each season's counts (only aired episodes)
-		const seasonMap = new Map<number, { total: number; withFiles: number }>();
-		for (const ep of allEpisodes) {
-			if (!isAired(ep)) continue;
-			const stats = seasonMap.get(ep.seasonNumber) || { total: 0, withFiles: 0 };
-			stats.total++;
-			if (ep.hasFile) {
-				stats.withFiles++;
-			}
-			seasonMap.set(ep.seasonNumber, stats);
-		}
-
-		// Update each season
-		for (const [seasonNumber, stats] of seasonMap) {
-			await db
-				.update(seasons)
-				.set({
-					episodeFileCount: stats.withFiles,
-					episodeCount: stats.total
-				})
-				.where(and(eq(seasons.seriesId, seriesId), eq(seasons.seasonNumber, seasonNumber)));
-		}
+		await refreshEpisodeCounts(seriesId);
 	}
 
 	/**

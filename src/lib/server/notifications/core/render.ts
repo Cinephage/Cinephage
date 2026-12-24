@@ -24,10 +24,14 @@ const EVENT_TITLE: Record<NotificationEvent, string> = {
 	request_available: 'Request available',
 	request_failed: 'Request failed',
 	request_expired: 'Request expired',
+	report_opened: 'Problem reported',
+	report_closed: 'Report answered',
 	task_failed: 'Task failed',
 	download_failed: 'Download failed',
 	health_issue: 'Health issue',
 	low_disk_space: 'Low disk space',
+	cleanup_scheduled: 'Library cleanup announced',
+	cleanup_deleted: 'Library cleanup done',
 	test: 'Test notification'
 };
 
@@ -42,10 +46,14 @@ const EVENT_COLOR: Record<NotificationEvent, number> = {
 	request_available: 0x1abc9c,
 	request_failed: 0xed4245,
 	request_expired: 0x95a5a6,
+	report_opened: 0xe67e22,
+	report_closed: 0x57f287,
 	task_failed: 0xe67e22,
 	download_failed: 0xed4245,
 	health_issue: 0xe67e22,
 	low_disk_space: 0xf1c40f,
+	cleanup_scheduled: 0xf1c40f,
+	cleanup_deleted: 0x95a5a6,
 	test: 0x3498db
 };
 
@@ -130,6 +138,12 @@ export function renderNotification(payload: NotificationPayload): RenderedNotifi
 		fields.push({ name: 'Requested by', value: payload.request.requestedBy });
 	}
 	if (payload.request?.reason) fields.push({ name: 'Reason', value: payload.request.reason });
+	if (payload.report) {
+		fields.push({ name: 'Problem', value: payload.report.problem });
+		if (payload.report.reportedBy) {
+			fields.push({ name: 'Reported by', value: payload.report.reportedBy });
+		}
+	}
 	if (payload.task?.error) fields.push({ name: 'Error', value: payload.task.error });
 	if (payload.download?.client) {
 		fields.push({ name: 'Download client', value: payload.download.client });
@@ -155,6 +169,7 @@ export function renderNotification(payload: NotificationPayload): RenderedNotifi
 
 	const lines: string[] = [];
 	if (payload.summary) lines.push(payload.summary);
+	if (payload.report?.message) lines.push(payload.report.message);
 	if (payload.task?.error) lines.push(payload.task.error);
 	if (payload.download?.error) lines.push(payload.download.error);
 	if (payload.health?.message) lines.push(payload.health.message);

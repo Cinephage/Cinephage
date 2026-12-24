@@ -331,9 +331,13 @@ export class DebridImportFinalizer {
 		} else {
 			libraryMediaEvents.emitSeriesUpdated(input.seriesId!);
 			await imports.updateSeriesStats(input.seriesId!);
-			void imports.triggerSubtitleSearchForEpisodeFiles(
-				registered.flatMap((file) => (file.episodeFileId ? [file.episodeFileId] : []))
-			);
+			void imports
+				.triggerSubtitleSearchForEpisodeFiles(
+					registered.flatMap((file) => (file.episodeFileId ? [file.episodeFileId] : []))
+				)
+				.catch((error) =>
+					logger.warn({ err: error, seriesId: input.seriesId }, 'Subtitle search on import failed')
+				);
 		}
 		return { success: true };
 	}

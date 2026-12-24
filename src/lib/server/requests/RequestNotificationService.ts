@@ -20,7 +20,35 @@ export type RequestNotificationEvent =
  * (self-writable) `notifications` preference key; until that Phase 5
  * registry exists, every event is written default-on.
  */
+/** Reports share the feed with requests: the same bell, the same two sides. */
+export type ReportNotificationEvent = 'report_opened' | 'report_resolved' | 'report_dismissed';
+export type CleanupNotificationEvent = 'cleanup_scheduled';
+
 export class RequestNotificationService {
+	async adminIds(): Promise<string[]> {
+		const admins = await db.select({ id: user.id }).from(user).where(eq(user.role, 'admin'));
+		return admins.map((admin) => admin.id);
+	}
+
+	/** Writes a feed row per user and refreshes their bell. */
+	async addToFeed(
+		userIds: string[],
+		event: RequestNotificationEvent | ReportNotificationEvent | CleanupNotificationEvent,
+		payload: Record<string, unknown>,
+		requestId?: string
+	): Promise<void> {
+		if (userIds.length === 0) return;
+		await db
+			.insert(requestNotifications)
+			.values(userIds.map((userId) => ({ userId, requestId: requestId ?? null, event, payload })));
+		requestStreamEvents.emitRefresh({
+			requesterId: '',
+			requestId,
+			notificationForUserIds: userIds,
+			timestamp: new Date().toISOString()
+		});
+	}
+
 	private enabledFor(userId: string, event: RequestNotificationEvent): boolean {
 		// Deliberately without the preference registry for now: default-on.
 		// The Phase 5 preference hook plugs in here without changing callers.
@@ -54,7 +82,12 @@ export class RequestNotificationService {
 		});
 
 		// Mirror to external agents: same event, same moment as the feed row.
-		publishRequestEvent(event, payload, requestId);
+		publishRequestEvent(
+			event,
+			payload,
+			requestId,
+			admins.map((admin) => admin.id)
+		);
 	}
 
 	async notifyUser(
@@ -77,7 +110,7 @@ export class RequestNotificationService {
 			timestamp: new Date().toISOString()
 		});
 
-		publishRequestEvent(event, payload, requestId);
+		publishRequestEvent(event, payload, requestId, [userId]);
 	}
 
 	async getFeed(userId: string, options: { unreadOnly?: boolean; take?: number } = {}) {

@@ -6,7 +6,9 @@
  */
 
 import {
+	agentFetch,
 	type AgentConfig,
+	type AgentNetworkPolicy,
 	type AgentResult,
 	type NotificationAgent,
 	type RenderedNotification,
@@ -17,7 +19,11 @@ import {
 	withTimeout
 } from '../core/agent.js';
 
-async function post(config: AgentConfig, message: RenderedNotification): Promise<AgentResult> {
+async function post(
+	config: AgentConfig,
+	message: RenderedNotification,
+	policy?: AgentNetworkPolicy
+): Promise<AgentResult> {
 	const serverUrl = stringField(config, 'serverUrl');
 	const token = stringField(config, 'token');
 	if (!serverUrl || !token) {
@@ -39,12 +45,16 @@ async function post(config: AgentConfig, message: RenderedNotification): Promise
 	});
 
 	const attempt = await withTimeout((signal) =>
-		fetch(`${normalizeBaseUrl(serverUrl)}/message`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json', 'x-gotify-key': token },
-			body,
-			signal
-		})
+		agentFetch(
+			`${normalizeBaseUrl(serverUrl)}/message`,
+			{
+				method: 'POST',
+				headers: { 'content-type': 'application/json', 'x-gotify-key': token },
+				body,
+				signal
+			},
+			policy
+		)
 	);
 	if (!attempt.ok || !attempt.value) {
 		return { ok: false, status: attempt.status, error: attempt.error ?? 'Request failed' };
@@ -55,6 +65,7 @@ async function post(config: AgentConfig, message: RenderedNotification): Promise
 export const gotifyAgent: NotificationAgent = {
 	id: 'gotify',
 	label: 'Gotify',
+	personal: true,
 	fields: [
 		{
 			key: 'serverUrl',
@@ -86,6 +97,6 @@ export const gotifyAgent: NotificationAgent = {
 			]
 		}
 	],
-	send: (config, message) => post(config, message),
-	test: (config, message) => post(config, message)
+	send: (config, message, _payload, policy) => post(config, message, policy),
+	test: post
 };

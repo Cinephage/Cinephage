@@ -1,5 +1,6 @@
 import { browser } from '$app/env';
 import { withBase } from '#lib/paths.js';
+import { apiErrorMessage, type ApiErrorBody } from './error-message.js';
 
 export type ApiResponse<T = unknown> = { success: boolean; error?: string } & T;
 
@@ -23,32 +24,14 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<ApiRe
 	const res = await fetch(withBase(url), options);
 
 	if (!res.ok) {
-		let body: ApiResponse & {
-			message?: string;
-			context?: { details?: { fieldErrors?: Record<string, string[]>; formErrors?: string[] } };
-		};
+		let body: ApiResponse & ApiErrorBody;
 		try {
 			body = await res.json();
 		} catch {
 			body = { success: false, error: res.statusText };
 		}
 
-		// Zod validation errors (ValidationError's toJSON()) carry the real
-		// per-field reason in context.details, but the top-level message is
-		// always the generic "Validation failed" - surface the specific
-		// reason instead when it's available.
-		const details = body.context?.details;
-
-		const fieldMessages = Object.entries(details?.fieldErrors ?? {})
-			.filter(([, messages]) => messages?.length)
-			.map(([field, messages]) => `${field}: ${messages[0]}`);
-		const specificMessage = [...fieldMessages, ...(details?.formErrors ?? [])].join('; ');
-
-		throw new ApiError(
-			specificMessage || body.error || body.message || res.statusText,
-			res.status,
-			body
-		);
+		throw new ApiError(apiErrorMessage(body) ?? res.statusText, res.status, body);
 	}
 
 	return res.json() as Promise<ApiResponse<T>>;

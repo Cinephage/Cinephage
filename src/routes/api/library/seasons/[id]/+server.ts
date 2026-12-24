@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
 import { seasons, episodes, episodeFiles, series, rootFolders } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { eq } from 'drizzle-orm';
 import { unlink, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -148,20 +149,7 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 			.set({ hasFile: false, lastSearchTime: null })
 			.where(eq(episodes.seasonId, params.id));
 
-		// Update season episodeFileCount to 0
-		await db.update(seasons).set({ episodeFileCount: 0 }).where(eq(seasons.id, params.id));
-
-		// Recalculate series episodeFileCount
-		const remainingFilesCount = await db
-			.select({ id: episodeFiles.id })
-			.from(episodeFiles)
-			.where(eq(episodeFiles.seriesId, season.seriesId))
-			.then((files) => files.length);
-
-		await db
-			.update(series)
-			.set({ episodeFileCount: remainingFilesCount })
-			.where(eq(series.id, season.seriesId));
+		await refreshEpisodeCounts(season.seriesId);
 
 		libraryMediaEvents.emitSeriesUpdated(season.seriesId);
 

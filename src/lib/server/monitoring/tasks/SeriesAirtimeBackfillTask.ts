@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { series } from '#lib/server/db/schema.js';
 import { timezoneForCountry, tvdbClient } from '#lib/server/providers/tvdb.js';
@@ -20,7 +20,9 @@ export interface SeriesAirtimeBackfillOptions {
  * TMDB has no broadcast time, so this is the only source for "21:00 Wednesdays".
  * Selection is "series with a tvdb id and no air_time yet", which makes the task
  * resumable and safe to re-run; a series TVDB has no schedule for simply stays
- * null and gets retried on a later run.
+ * null and gets retried on a later run. The order is random, or enough of those
+ * would fill every run and keep the other series out. They still take a share of
+ * each run, as nothing records that they were tried: `limit` bounds that cost.
  */
 export async function executeSeriesAirtimeBackfillTask(
 	ctx: TaskExecutionContext | null,
@@ -41,7 +43,7 @@ export async function executeSeriesAirtimeBackfillTask(
 		ctx?.checkCancelled();
 
 		if (!(await tvdbClient.isConfigured())) {
-			logger.warn('[SeriesAirtimeBackfill] TVDB API key not configured - nothing to do');
+			logger.debug('[SeriesAirtimeBackfill] TVDB API key not configured - nothing to do');
 			return {
 				taskType: 'series-airtime-backfill',
 				itemsProcessed: 0,
@@ -55,7 +57,7 @@ export async function executeSeriesAirtimeBackfillTask(
 			.select({ id: series.id, tvdbId: series.tvdbId, title: series.title })
 			.from(series)
 			.where(and(isNotNull(series.tvdbId), isNull(series.airTime)))
-			.orderBy(asc(series.id))
+			.orderBy(sql`random()`)
 			.limit(limit);
 
 		logger.info({ count: pending.length }, '[SeriesAirtimeBackfill] Series without air time');

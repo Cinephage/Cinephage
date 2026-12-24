@@ -6,6 +6,8 @@ import { isFFprobeAvailable, getFFprobeVersion } from '#lib/server/library/ffpro
 import { getDownloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
 import { getImportService } from '#lib/server/downloadClients/import/ImportService.js';
 import { getMonitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
+import { mediaMoveService } from '#lib/server/library/MediaMoveService.js';
+import { getTaskHistoryService } from '#lib/server/tasks/TaskHistoryService.js';
 import { getUnifiedTaskById } from '#lib/server/tasks/UnifiedTaskRegistry.js';
 import { publishTaskFailed } from '#lib/server/notifications/core/app-events.js';
 import { getExternalIdService } from '#lib/server/services/ExternalIdService.js';
@@ -22,6 +24,7 @@ import { getMediaServerStatsSyncService } from '#lib/server/mediaServerStats/Med
 import { getReconciliationService } from '#lib/server/storage/reconciliation/ReconciliationService.js';
 import { getInsightsService } from '#lib/server/storage/insights/InsightsService.js';
 import { getEpgScheduler } from '#lib/server/livetv/epg/index.js';
+import { getRecordingService } from '#lib/server/livetv/recording/RecordingService.js';
 import { getLiveTvAccountManager } from '#lib/server/livetv/LiveTvAccountManager.js';
 import { getProwlarrSyncScheduler } from '#lib/server/indexers/prowlarr/ProwlarrSyncScheduler.js';
 import { getJackettSyncScheduler } from '#lib/server/indexers/jackett/JackettSyncScheduler.js';
@@ -59,6 +62,11 @@ async function initializeServices(): Promise<void> {
 			});
 
 			await initializeDatabase();
+
+			// Before anything can start a task or a move of this run.
+			await mediaMoveService.cleanUpInterruptedMoves();
+			await getTaskHistoryService().cleanupStaleRunning();
+
 			const updatedStreamingKeys = await ensureStreamingApiKeyRateLimit();
 			if (updatedStreamingKeys > 0) {
 				logger.info(
@@ -217,6 +225,7 @@ async function initializeServices(): Promise<void> {
 
 			const epgScheduler = getEpgScheduler();
 			serviceManager.register(epgScheduler);
+			serviceManager.register(getRecordingService());
 
 			const prowlarrSyncScheduler = getProwlarrSyncScheduler();
 			serviceManager.register(prowlarrSyncScheduler);

@@ -19,6 +19,7 @@ import {
 	buildDefaultOrderingPlan,
 	persistEpisodePlanIn,
 	resolveEpisodeOrderingPlan,
+	type DefaultOrderingPlanOptions,
 	type SeriesEpisodePlan
 } from '#lib/server/metadata/series-episode-plan.js';
 import { orderingToColumns, TMDB_ORDERING } from '#lib/server/metadata/ordering/types.js';
@@ -87,8 +88,14 @@ async function generateSeriesFolderName(
  * exactly the listed episodes are monitored, and a season is monitored iff
  * it contains at least one listed episode. Otherwise the historical
  * monitorType / monitoredSeasons / monitorSpecials logic applies unchanged.
+ *
+ * `folder` is the folder the show already has, below its root folder. Without
+ * one, the naming settings give it a name.
  */
-export async function addSeriesToLibrary(input: AddSeriesInput): Promise<AddSeriesResult> {
+export async function addSeriesToLibrary(
+	input: AddSeriesInput,
+	{ folder }: { folder?: string } = {}
+): Promise<AddSeriesResult> {
 	const {
 		tmdbId,
 		rootFolderId,
@@ -196,65 +203,104 @@ export async function addSeriesToLibrary(input: AddSeriesInput): Promise<AddSeri
 			]
 		: providedSelectedSeasons;
 
-	let defaultPlan: SeriesEpisodePlan | null = null;
+	const recentCutoffDate = new Date();
+	recentCutoffDate.setDate(recentCutoffDate.getDate() - 90);
+	const today = new Date();
+	const seasonNumbers =
+		resolution.kind === 'alternate-ordering'
+			? resolution.plan.seasons.map((season) => season.seasonNumber)
+			: (tvDetails.seasons ?? []).map((season) => season.season_number);
+	const maxSeasonNumber = Math.max(...seasonNumbers.filter((number) => number > 0));
+
+	const assignSeasonMonitored = (seasonNumber: number, isSpecials: boolean): boolean => {
+		if (selectedSeasons && selectedSeasons.length > 0) {
+			return selectedSeasons.includes(seasonNumber);
+		}
+		if (isSpecials && !monitorSpecials) return false;
+		switch (monitorType) {
+			case 'all':
+			case 'recent':
+				return seasonNumber > 0 || monitorSpecials;
+			case 'firstSeason':
+				return seasonNumber === 1;
+			case 'lastSeason':
+				return seasonNumber === maxSeasonNumber;
+			case 'none':
+				return false;
+			default:
+				return seasonNumber > 0 || monitorSpecials;
+		}
+	};
+	const assignEpisodeMonitored: DefaultOrderingPlanOptions['assignEpisodeMonitored'] = ({
+		seasonNumber,
+		episodeNumber,
+		airDate,
+		seasonMonitored
+	}) => {
+		if (selectedEpisodes) {
+			return selectedEpisodes.has(episodeKey(seasonNumber, episodeNumber));
+		}
+		if (seasonMonitored && !selectedSeasons?.length) {
+			const airDateValue = airDate ? new Date(airDate) : null;
+			const hasAired = airDateValue ? airDateValue <= today : false;
+			const isRecent = airDateValue ? airDateValue >= recentCutoffDate : false;
+			switch (monitorType) {
+				case 'pilot':
+					return seasonNumber === 1 && episodeNumber === 1;
+				case 'future':
+					return !hasAired;
+				case 'recent':
+					return !hasAired || isRecent;
+				default:
+					return seasonMonitored;
+			}
+		}
+		return seasonMonitored;
+	};
+
+	let plan: SeriesEpisodePlan = { seasons: [], episodes: [] };
 	let failedSeasonNumbers: number[] = [];
 	if (resolution.kind === 'default-ordering') {
 		// Default TMDB ordering (or a rejected group fell back to it).
-		const recentCutoffDate = new Date();
-		recentCutoffDate.setDate(recentCutoffDate.getDate() - 90);
-		const today = new Date();
-		const positiveSeasons = (tvDetails.seasons ?? []).filter((s) => s.season_number > 0);
-		const maxSeasonNumber =
-			positiveSeasons.length > 0 ? Math.max(...positiveSeasons.map((s) => s.season_number)) : null;
-
 		const built = await buildDefaultOrderingPlan({
 			seriesId,
 			seasonsSummary: tvDetails.seasons ?? [],
 			fetchSeason: (seasonNumber) => tmdb.getSeason(tmdbId, seasonNumber),
-			assignSeasonMonitored: (seasonNumber, isSpecials) => {
-				if (selectedSeasons && selectedSeasons.length > 0) {
-					return selectedSeasons.includes(seasonNumber);
-				}
-				if (isSpecials && !monitorSpecials) return false;
-				switch (monitorType) {
-					case 'all':
-					case 'recent':
-						return seasonNumber > 0 || monitorSpecials;
-					case 'firstSeason':
-						return seasonNumber === 1;
-					case 'lastSeason':
-						return maxSeasonNumber !== null && seasonNumber === maxSeasonNumber;
-					case 'none':
-						return false;
-					default:
-						return seasonNumber > 0 || monitorSpecials;
-				}
-			},
-			assignEpisodeMonitored: ({ seasonNumber, episodeNumber, airDate, seasonMonitored }) => {
-				if (selectedEpisodes) {
-					return selectedEpisodes.has(episodeKey(seasonNumber, episodeNumber));
-				}
-				if (seasonMonitored && !selectedSeasons?.length) {
-					const airDateValue = airDate ? new Date(airDate) : null;
-					const hasAired = airDateValue ? airDateValue <= today : false;
-					const isRecent = airDateValue ? airDateValue >= recentCutoffDate : false;
-					switch (monitorType) {
-						case 'pilot':
-							return seasonNumber === 1 && episodeNumber === 1;
-						case 'future':
-							return !hasAired;
-						case 'recent':
-							return !hasAired || isRecent;
-						default:
-							return seasonMonitored;
-					}
-				}
-				return seasonMonitored;
-			},
+			assignSeasonMonitored,
+			assignEpisodeMonitored,
 			paceMs: 50
 		});
-		defaultPlan = built.plan;
+		plan = built.plan;
 		failedSeasonNumbers = built.failedSeasonNumbers;
+	} else if (resolution.kind === 'alternate-ordering') {
+		plan = resolution.plan;
+		// Seasons and episodes are picked by number. When this order has none of those
+		// numbers, everything stays monitored: better than a show nothing is looked for.
+		const isPicked = selectedEpisodes
+			? plan.episodes.some((episode) =>
+					selectedEpisodes.has(episodeKey(episode.seasonNumber, episode.episodeNumber))
+				)
+			: !selectedSeasons?.length || selectedSeasons.some((n) => seasonNumbers.includes(n));
+		if (isPicked) {
+			const monitoredBySeason = new Map(
+				seasonNumbers.map((number) => [number, assignSeasonMonitored(number, number === 0)])
+			);
+			plan = {
+				seasons: plan.seasons.map((season) => ({
+					...season,
+					monitored: monitoredBySeason.get(season.seasonNumber)
+				})),
+				episodes: plan.episodes.map((episode) => ({
+					...episode,
+					monitored: assignEpisodeMonitored({
+						seasonNumber: episode.seasonNumber,
+						episodeNumber: episode.episodeNumber,
+						airDate: episode.airDate ?? null,
+						seasonMonitored: monitoredBySeason.get(episode.seasonNumber) ?? false
+					})
+				}))
+			};
+		}
 	}
 
 	// The series row and its seasons/episodes commit atomically: a failed
@@ -277,10 +323,11 @@ export async function addSeriesToLibrary(input: AddSeriesInput): Promise<AddSeri
 				status: tvDetails.status,
 				network: tvDetails.networks?.[0]?.name ?? null,
 				genres: tvDetails.genres?.map((g) => g.name) ?? [],
-				path: folderName,
+				path: folder ?? folderName,
 				libraryId: owningLibrary.id,
 				rootFolderId,
 				scoringProfileId: effectiveProfileId,
+				desiredResolution: input.desiredResolution ?? null,
 				monitored,
 				monitorNewItems,
 				monitorSpecials,
@@ -296,11 +343,7 @@ export async function addSeriesToLibrary(input: AddSeriesInput): Promise<AddSeri
 			})
 			.returning()
 			.all();
-		if (resolution.kind === 'alternate-ordering') {
-			persistEpisodePlanIn(tx, seriesId, resolution.plan, { wipe: false });
-		} else if (defaultPlan) {
-			persistEpisodePlanIn(tx, seriesId, defaultPlan, { wipe: false });
-		}
+		persistEpisodePlanIn(tx, seriesId, plan, { wipe: false });
 		return inserted;
 	});
 

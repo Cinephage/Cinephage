@@ -58,8 +58,9 @@ import {
 	getIndexerFeatures,
 	type ResolvedIndexerFeatures
 } from '../features.js';
+import { TitleSearches } from './title-searches.js';
 import { parseRelease } from '../parser';
-import { extractAudioLanguages, extractLanguages } from '../parser/patterns/language';
+import { extractAudioLanguages } from '../parser/patterns/language';
 import {
 	rankLanguageEvidenceSet,
 	type EffectiveAudioPreference
@@ -146,6 +147,23 @@ export interface EnhancedSearchResult {
 	rejectedIndexers?: RejectedIndexer[];
 	/** Scoring profile used for quality scoring */
 	scoringProfileId?: string;
+}
+
+/** What a running search has found so far, for when its time runs out. */
+class FoundReleases {
+	private readonly byGuid = new Map<string, ReleaseResult>();
+	searchMethod: 'id' | 'text' = 'text';
+
+	add(releases: ReleaseResult[], searchMethod: 'id' | 'text'): void {
+		this.searchMethod = searchMethod;
+		for (const release of releases) {
+			if (!this.byGuid.has(release.guid)) this.byGuid.set(release.guid, release);
+		}
+	}
+
+	get releases(): ReleaseResult[] {
+		return [...this.byGuid.values()];
+	}
 }
 
 /** Resolved options after merging with defaults */
@@ -278,6 +296,7 @@ export class SearchOrchestrator {
 	> = new Map();
 	/** In-flight dedupe for identical RuTracker automatic season searches. */
 	private automaticSeasonSearchInFlight: Map<string, Promise<ReleaseResult[]>> = new Map();
+	private readonly titleSearches = new TitleSearches();
 	/** Single-lane queue for RuTracker automatic season searches to avoid bursty host traffic. */
 	private automaticSearchLane: Promise<void> = Promise.resolve();
 	private rateLimitRegistry: RateLimitRegistry;
@@ -1084,9 +1103,10 @@ export class SearchOrchestrator {
 		try {
 			const limiter = this.rateLimitRegistry.get(indexer.id);
 
-			// Atomically check and record rate limits - concurrent callers each see
-			// the updated count, preventing all-zero thundering-herd reads.
-			const rateCheck = this.hostRateLimiter.checkAndRecord(indexer.id, indexer.baseUrl, limiter);
+			// Wait here for the indexer to have room, so that the wait is not taken off
+			// the time the search has. Nothing is counted: each request the search
+			// makes takes its own slot (see waitForRequestSlot).
+			const rateCheck = this.hostRateLimiter.checkRateLimits(indexer.id, indexer.baseUrl, limiter);
 
 			if (!rateCheck.canProceed) {
 				logger.debug(
@@ -1105,9 +1125,6 @@ export class SearchOrchestrator {
 				}
 
 				await this.delay(rateCheck.waitTimeMs);
-				// Record after waiting, now that the window has advanced
-				limiter.recordRequest();
-				this.hostRateLimiter.recordRequest(indexer.baseUrl);
 			}
 
 			// Acquire a concurrency slot - limits simultaneous in-flight requests to
@@ -1131,19 +1148,28 @@ export class SearchOrchestrator {
 			const abortController = new AbortController();
 			const searchCriteria: SearchCriteria = { ...criteria, signal: abortController.signal };
 
+			const found = new FoundReleases();
 			const searchPromise = useTieredSearch
-				? this.executeWithTiering(indexer, searchCriteria)
+				? this.executeWithTiering(indexer, searchCriteria, found)
 				: this.executeSimple(indexer, searchCriteria);
 
-			const { releases, searchMethod } = await Promise.race([
+			const { releases, searchMethod, partial } = await this.withinTimeout(
 				searchPromise,
-				this.createTimeoutPromise(timeout)
-			]).finally(() => {
+				timeout,
+				found
+			).finally(() => {
 				abortController.abort();
 				this.hostConcurrencyLimiter.release(indexer.baseUrl);
 			});
 
-			await this.statusTracker.recordSuccess(indexer.id, Date.now() - startTime);
+			if (partial) {
+				logger.info(
+					{ indexer: indexer.name, resultCount: releases.length, timeoutMs: timeout },
+					'Indexer search ran out of time, keeping the results that came in'
+				);
+			} else {
+				await this.statusTracker.recordSuccess(indexer.id, Date.now() - startTime);
+			}
 
 			// Attach indexer priority to each release for Radarr-style deduplication
 			// Lower priority number = higher preference (1 is highest priority)
@@ -1235,7 +1261,8 @@ export class SearchOrchestrator {
 	/** Execute search with tiered strategy: prefer ID search, fall back to text */
 	private async executeWithTiering(
 		indexer: IIndexer,
-		criteria: SearchCriteria
+		criteria: SearchCriteria,
+		found: FoundReleases = new FoundReleases()
 	): Promise<{ releases: ReleaseResult[]; searchMethod: 'id' | 'text' }> {
 		// Check if criteria has IDs AND if the indexer supports those specific IDs
 		const indexerSupportsIds = this.indexerSupportsSearchIds(indexer, criteria);
@@ -1279,6 +1306,8 @@ export class SearchOrchestrator {
 				}
 			}
 
+			found.add(idReleases, 'id');
+
 			// An ID answer ends the search only when it holds a release that actually
 			// matches; otherwise fall through to the title search and keep both.
 			if (
@@ -1299,7 +1328,8 @@ export class SearchOrchestrator {
 					const animeAbsoluteReleases = await this.executeAnimeAbsoluteSearch(
 						indexer,
 						criteria,
-						idReleases
+						idReleases,
+						found
 					);
 					if (animeAbsoluteReleases.length > 0) {
 						return {
@@ -1328,14 +1358,14 @@ export class SearchOrchestrator {
 					: 'ID search returned no results, falling back to text search'
 			);
 
-			const fallbackReleases = await this.executeMultiTitleTextSearch(indexer, criteria);
+			const fallbackReleases = await this.executeMultiTitleTextSearch(indexer, criteria, found);
 			return { releases: [...idReleases, ...fallbackReleases], searchMethod: 'text' };
 		}
 
 		// Tier 2: Fall back to text search with multi-title support
 		// This allows text-only indexers to participate
 		// and searches with multiple titles for better regional tracker coverage
-		const allReleases = await this.executeMultiTitleTextSearch(indexer, criteria);
+		const allReleases = await this.executeMultiTitleTextSearch(indexer, criteria, found);
 
 		if (allReleases.length > 0) {
 			return { releases: allReleases, searchMethod: 'text' };
@@ -1367,7 +1397,8 @@ export class SearchOrchestrator {
 	 */
 	private async executeMultiTitleTextSearch(
 		indexer: IIndexer,
-		criteria: SearchCriteria
+		criteria: SearchCriteria,
+		found: FoundReleases = new FoundReleases()
 	): Promise<ReleaseResult[]> {
 		const rawTitles: string[] =
 			criteria.searchTitles && criteria.searchTitles.length > 0
@@ -1518,7 +1549,11 @@ export class SearchOrchestrator {
 				? (releases: ReleaseResult[]) => this.hasRelevantReleases(releases, criteria)
 				: null;
 			const { settled } = await this.settleVariantBatch(
-				batch.map((vc) => indexer.search(vc)),
+				batch.map(async (vc) => {
+					const releases = await this.titleSearches.search(indexer, vc);
+					found.add(releases, 'text');
+					return releases;
+				}),
 				answersSearch
 			);
 
@@ -1596,7 +1631,8 @@ export class SearchOrchestrator {
 	private async executeAnimeAbsoluteSearch(
 		indexer: IIndexer,
 		criteria: SearchCriteria,
-		seenReleases: ReleaseResult[]
+		seenReleases: ReleaseResult[],
+		found: FoundReleases
 	): Promise<ReleaseResult[]> {
 		const rawTitles =
 			criteria.searchTitles && criteria.searchTitles.length > 0
@@ -1616,6 +1652,7 @@ export class SearchOrchestrator {
 			});
 			try {
 				const releases = await indexer.search(absoluteCriteria);
+				found.add(releases, 'id');
 				for (const r of releases) {
 					if (!seenGuids.has(r.guid)) {
 						seenGuids.add(r.guid);
@@ -1873,11 +1910,37 @@ export class SearchOrchestrator {
 		});
 	}
 
-	/** Create a timeout promise */
-	private createTimeoutPromise(timeout: number): Promise<never> {
-		return new Promise((_, reject) =>
-			setTimeout(() => reject(new Error(`Search timeout after ${timeout}ms`)), timeout)
-		);
+	/**
+	 * The outcome of a search, or after `timeout` what it had found by then. A
+	 * search makes many requests (IDs, then titles times episode formats): one
+	 * that is slow or waits for its turn must not cost the answers of the others.
+	 */
+	private async withinTimeout(
+		search: Promise<{ releases: ReleaseResult[]; searchMethod: 'id' | 'text' }>,
+		timeout: number,
+		found: FoundReleases
+	): Promise<{ releases: ReleaseResult[]; searchMethod: 'id' | 'text'; partial?: true }> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const timedOut = new Promise<{
+			releases: ReleaseResult[];
+			searchMethod: 'id' | 'text';
+			partial: true;
+		}>((resolve, reject) => {
+			timer = setTimeout(() => {
+				const releases = found.releases;
+				if (releases.length > 0) {
+					resolve({ releases, searchMethod: found.searchMethod, partial: true });
+				} else {
+					reject(new Error(`Search timeout after ${timeout}ms`));
+				}
+			}, timeout);
+		});
+
+		try {
+			return await Promise.race([search, timedOut]);
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	/** Delay for given milliseconds */
@@ -2734,7 +2797,7 @@ export class SearchOrchestrator {
 	 * behaves identically regardless of which pipeline scores the release.
 	 */
 	private titleMatchesPreferredLanguage(title: string, preferredBase: string): boolean {
-		const { languages } = extractLanguages(title);
+		const { languages } = extractAudioLanguages(title);
 		return languages.some(
 			(code) => normalizeLanguageCode(code).split('-')[0].toLowerCase() === preferredBase
 		);
@@ -2742,7 +2805,7 @@ export class SearchOrchestrator {
 
 	/**
 	 * Boost releases that match the preferred audio language (rank path).
-	 * Uses extractLanguages() to detect language from release titles.
+	 * Uses extractAudioLanguages() to detect language from release titles.
 	 * Matching releases are returned as new copies with inflated seeders so the
 	 * ReleaseRanker (which weights seeders at 0.4) ranks them above non-matching
 	 * ones. Input objects are never mutated and non-matching releases pass through.

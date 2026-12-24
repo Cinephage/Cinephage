@@ -1,4 +1,5 @@
 import { db } from '#lib/server/db/index.js';
+import { getCleanupService } from '#lib/server/cleanup/CleanupService.js';
 import { delayProfileService } from '#lib/server/monitoring/specifications/DelaySpecification.js';
 import {
 	series,
@@ -16,7 +17,7 @@ import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { isSeriesSearching } from '#lib/server/library/ActiveSearchTracker.js';
 import { ACTIVE_DOWNLOAD_STATUSES } from '#lib/types/queue.js';
-import type { QualityProfileSummary } from '#lib/types/library.js';
+import type { DesiredQuality, QualityProfileSummary } from '#lib/types/library.js';
 import type { TVShowDetails } from '#lib/types/tmdb.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
@@ -142,6 +143,7 @@ export interface LibrarySeriesPageData {
 		rootFolderId: string | null;
 		rootFolderPath: string | null;
 		scoringProfileId: string | null;
+		desiredResolution: DesiredQuality | null;
 		monitored: boolean | null;
 		seasonFolder: boolean | null;
 		seriesType: string | null;
@@ -192,6 +194,8 @@ export interface LibrarySeriesPageData {
 	languageProfiles: Array<{ id: string; name: string }>;
 	/** Instance default for original-title display (language_settings.prefer_original_title). */
 	preferOriginalTitleDefault: boolean;
+	/** Whether the cleanup rules must leave it alone; null when there is no rule. */
+	cleanupKept: boolean | null;
 }
 
 export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPageData> => {
@@ -220,6 +224,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 			rootFolderId: series.rootFolderId,
 			rootFolderPath: rootFolders.path,
 			scoringProfileId: series.scoringProfileId,
+			desiredResolution: series.desiredResolution,
 			monitored: series.monitored,
 			seasonFolder: series.seasonFolder,
 			seriesType: series.seriesType,
@@ -510,6 +515,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 		effectiveLanguageProfile,
 		effectiveSubtitleRequirements,
 		languageProfiles,
-		preferOriginalTitleDefault
+		preferOriginalTitleDefault,
+		cleanupKept: getCleanupService().keepState('series', id)
 	};
 };

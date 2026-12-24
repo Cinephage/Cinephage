@@ -17,10 +17,22 @@ vi.mock('#lib/server/db/index.js', () => ({
 }));
 
 const mockedMoveDirectoryWithinRoots = vi.fn();
+const mockedRemoveUnfinishedCopy = vi.fn();
+const mockedRemoveMovedSource = vi.fn();
+const mockedRemoveMovedSourceRest = vi.fn();
 
 vi.mock('#lib/server/filesystem/move-helpers.js', () => ({
 	get moveDirectoryWithinRoots() {
 		return mockedMoveDirectoryWithinRoots;
+	},
+	get removeUnfinishedCopy() {
+		return mockedRemoveUnfinishedCopy;
+	},
+	get removeMovedSource() {
+		return mockedRemoveMovedSource;
+	},
+	get removeMovedSourceRest() {
+		return mockedRemoveMovedSourceRest;
 	}
 }));
 
@@ -145,6 +157,97 @@ describe('MediaMoveService move notifications', () => {
 		await db
 			.delete(schema.rootFolders)
 			.where(inArray(schema.rootFolders.id, [sourceRootId, destinationRootId]));
+	});
+});
+
+describe('MediaMoveService moves to another disk', () => {
+	it('deletes the source once the library points to the copy, and does not fail without it', async () => {
+		const [sourceId, destinationId, movieId] = [1, 2, 3].map(() => crypto.randomUUID());
+		await testDb.db.insert(schema.rootFolders).values([
+			{ id: sourceId, path: '/movies-root', mediaType: 'movie', name: 'movies-root' },
+			{ id: destinationId, path: '/other-root', mediaType: 'movie', name: 'other-root' }
+		]);
+		await testDb.db.insert(schema.libraries).values({
+			id: 'lib-1',
+			name: 'Films',
+			slug: 'films',
+			mediaType: 'movie'
+		});
+		await testDb.db.insert(schema.movies).values({
+			id: movieId,
+			tmdbId: 1,
+			title: 'Movie',
+			path: 'Movie (2020)',
+			rootFolderId: sourceId
+		});
+		mockedMoveDirectoryWithinRoots.mockResolvedValue({
+			mode: 'copy-delete',
+			sourcePath: '/movies-root/Movie (2020)',
+			destPath: '/other-root/Movie (2020)'
+		});
+		const rootAtDeletion = vi.fn();
+		mockedRemoveMovedSource.mockImplementation(async () => {
+			rootAtDeletion(testDb.db.select().from(schema.movies).get()?.rootFolderId);
+			throw new Error('EACCES');
+		});
+
+		// @ts-expect-error accessing private method for testing
+		await mediaMoveService.executeMoveTaskLocked('move-task', 'move-history', {
+			mediaType: 'movie',
+			mediaId: movieId,
+			mediaTitle: 'Movie',
+			relativePath: 'Movie (2020)',
+			sourceRootFolderId: sourceId,
+			destinationRootFolderId: destinationId
+		});
+
+		expect(mockedRemoveMovedSource).toHaveBeenCalledWith('/movies-root', 'Movie (2020)');
+		expect(rootAtDeletion).toHaveBeenCalledWith(destinationId);
+		expect(mockCompleteTask).toHaveBeenCalled();
+		expect(mockFailTask).not.toHaveBeenCalled();
+
+		await testDb.db.delete(schema.movies);
+		await testDb.db
+			.delete(schema.rootFolders)
+			.where(inArray(schema.rootFolders.id, [sourceId, destinationId]));
+	});
+});
+
+describe('MediaMoveService moves that a restart interrupted', () => {
+	it('removes what a move that was running left, and touches no other', async () => {
+		const sourceId = crypto.randomUUID();
+		const destinationId = crypto.randomUUID();
+		await testDb.db.insert(schema.rootFolders).values([
+			{ id: sourceId, path: '/movies-root', mediaType: 'movie', name: 'movies-root' },
+			{ id: destinationId, path: '/other-root', mediaType: 'movie', name: 'other-root' }
+		]);
+		const run = (taskId: string, status: string, relativePath: string) => ({
+			taskId,
+			status,
+			results: {
+				relativePath,
+				sourceRootFolderId: sourceId,
+				destinationRootFolderId: destinationId
+			}
+		});
+		await testDb.db
+			.insert(schema.taskHistory)
+			.values([
+				run('media-move:movie:cut', 'running', 'Cut (2020)'),
+				run('media-move:movie:done', 'completed', 'Done (2020)'),
+				{ taskId: 'cutoffUnmet', status: 'running' }
+			]);
+		mockedRemoveUnfinishedCopy.mockResolvedValue(true);
+
+		await mediaMoveService.cleanUpInterruptedMoves();
+		await vi.waitFor(() => expect(mockedRemoveMovedSourceRest).toHaveBeenCalled());
+
+		expect(mockedRemoveUnfinishedCopy.mock.calls).toEqual([['/other-root', 'Cut (2020)']]);
+		expect(mockedRemoveMovedSourceRest.mock.calls).toEqual([['/movies-root', 'Cut (2020)']]);
+		await testDb.db.delete(schema.taskHistory);
+		await testDb.db
+			.delete(schema.rootFolders)
+			.where(inArray(schema.rootFolders.id, [sourceId, destinationId]));
 	});
 });
 

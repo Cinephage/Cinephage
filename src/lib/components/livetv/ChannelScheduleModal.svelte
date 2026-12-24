@@ -6,6 +6,8 @@
 	import { getEpgChannel, getStoredEpgDisplayLanguage } from '#lib/api/livetv.js';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { recordings } from '#lib/stores/recordings.svelte.js';
+	import RecordProgram from './RecordProgram.svelte';
 
 	interface Props {
 		open: boolean;
@@ -31,6 +33,8 @@
 		if (justOpened && channel) {
 			error = null;
 			loadSchedule();
+			// The schedule is of use without them.
+			recordings.load().catch(() => {});
 		}
 	});
 
@@ -197,6 +201,7 @@
 										</div>
 									{/if}
 								</div>
+								<RecordProgram lineupItemId={channel.id} {program} compact />
 							</div>
 						</div>
 					{/each}

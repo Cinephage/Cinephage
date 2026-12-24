@@ -6,6 +6,7 @@
 	import {
 		Download,
 		FileAudio,
+		Flag,
 		HardDriveDownload,
 		LoaderCircle,
 		Search,
@@ -14,6 +15,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import AlbumHero from '#lib/components/music/AlbumHero.svelte';
 	import AlbumEditModal from '#lib/components/music/AlbumEditModal.svelte';
+	import ReportProblemModal from '#lib/components/problem-reports/ReportProblemModal.svelte';
 	import type { AlbumEditData } from '#lib/components/music/music-card.js';
 	import { formatBytes } from '#lib/utils/format.js';
 	import TrackList from '#lib/components/music/TrackList.svelte';
@@ -30,6 +32,8 @@
 	import { SvelteSet } from 'svelte/reactivity';
 
 	let { data }: { data: PageData } = $props();
+
+	let reportOpen = $state(false);
 
 	type Candidate = {
 		guid: string | null;
@@ -362,6 +366,24 @@
 		{refreshing}
 		onRename={() => (renameOpen = true)}
 		onChangeMatch={() => (matchOpen = true)}
+		extraActions={album.hasFile
+			? [
+					{
+						key: 'report',
+						icon: Flag,
+						label: m.problems_action(),
+						iconOnly: true,
+						onSelect: () => (reportOpen = true)
+					}
+				]
+			: []}
+	/>
+	<ReportProblemModal
+		open={reportOpen}
+		mediaType="album"
+		mediaId={album.id}
+		title={`${album.artistName} - ${album.title}`}
+		onClose={() => (reportOpen = false)}
 	/>
 
 	<!-- Main content: the movie detail page's grid, with tracks for files. -->

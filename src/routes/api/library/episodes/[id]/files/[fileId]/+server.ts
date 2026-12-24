@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
 import { episodes, episodeFiles, series, rootFolders } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { eq } from 'drizzle-orm';
 import { unlink, rmdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -114,6 +115,8 @@ export const DELETE: RequestHandler = async ({ params }) => {
 				}
 			}
 		}
+
+		await refreshEpisodeCounts(file.seriesId);
 
 		libraryMediaEvents.emitLibraryDataChanged({
 			source: 'episode',

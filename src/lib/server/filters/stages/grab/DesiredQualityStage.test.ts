@@ -25,7 +25,7 @@ function movieCtx(options: MovieCtxOptions = {}): GrabDecisionContext {
 const stage = new DesiredQualityStage();
 
 describe('DesiredQualityStage', () => {
-	it('is enabled for movie targets only, and never under force', () => {
+	it('is enabled for movies and shows, and never under force', () => {
 		expect(stage.isEnabled(movieCtx())).toBe(true);
 		expect(stage.isEnabled(movieCtx({ force: true }))).toBe(false);
 		expect(
@@ -34,7 +34,7 @@ describe('DesiredQualityStage', () => {
 					target: { type: 'episode', episodeId: 'ep-1', seriesId: 'series-1' }
 				})
 			)
-		).toBe(false);
+		).toBe(true);
 	});
 
 	it('accepts when the movie declares no desired qualities', async () => {

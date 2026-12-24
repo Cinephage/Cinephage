@@ -8,6 +8,7 @@ import type { ExternalListProvider } from './types.js';
 import { JsonListProvider } from './JsonListProvider.js';
 import { ImdbListProvider } from './ImdbListProvider.js';
 import { TmdbListProvider } from './TmdbListProvider.js';
+import { TraktListProvider } from './TraktListProvider.js';
 import { CsvImportProvider } from './CsvImportProvider.js';
 
 class ProviderRegistry {
@@ -18,6 +19,7 @@ class ProviderRegistry {
 		this.register(new JsonListProvider());
 		this.register(new ImdbListProvider());
 		this.register(new TmdbListProvider());
+		this.register(new TraktListProvider());
 		this.register(new CsvImportProvider());
 	}
 

@@ -216,6 +216,15 @@ import { migration_v215 } from './215-media-segments.js';
 import { migration_v216 } from './216-livetv-allow-local-network.js';
 import { migration_v217 } from './217-media-segments-unique.js';
 import { migration_v218 } from './218-language-settings-count-embedded.js';
+import { migration_v219 } from './219-pending-release-seeding-rule.js';
+import { migration_v220 } from './220-music-profile-upgrades.js';
+import { migration_v221 } from './221-personal-notification-connections.js';
+import { migration_v222 } from './222-media-reports.js';
+import { migration_v223 } from './223-watchlists.js';
+import { migration_v224 } from './224-library-cleanup.js';
+import { migration_v225 } from './225-desired-resolution.js';
+import { migration_v226 } from './226-two-factor.js';
+import { migration_v227 } from './227-livetv-recordings.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -432,5 +441,14 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v215,
 	migration_v216,
 	migration_v217,
-	migration_v218
+	migration_v218,
+	migration_v219,
+	migration_v220,
+	migration_v221,
+	migration_v222,
+	migration_v223,
+	migration_v224,
+	migration_v225,
+	migration_v226,
+	migration_v227
 ];

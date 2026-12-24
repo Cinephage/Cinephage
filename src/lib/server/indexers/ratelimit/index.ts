@@ -12,9 +12,6 @@ export {
 	resetRateLimitRegistry
 } from './RateLimitRegistry';
 
-export {
-	HostRateLimiter,
-	getHostRateLimiter,
-	resetHostRateLimiter,
-	checkRateLimits
-} from './HostRateLimiter';
+export { HostRateLimiter, getHostRateLimiter, resetHostRateLimiter } from './HostRateLimiter';
+
+export { waitForRequestSlot } from './request-slot';

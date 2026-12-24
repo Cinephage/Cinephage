@@ -22,7 +22,7 @@ import {
 import { eq, and, desc, asc, sql, lt, inArray } from 'drizzle-orm';
 import { tmdb, type DiscoverParams, type DiscoverItem } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { todayDateString } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { appendUniqueById } from './discover-pages.js';
 
 const logger = createChildLogger({ logDomain: 'monitoring' as const });
@@ -398,6 +398,10 @@ export class SmartListService {
 			}
 		}
 
+		if (providerType === 'trakt-list' && !String(providerConfig.listId ?? '').trim()) {
+			throw new ValidationError('The address of the Trakt list is required');
+		}
+
 		const provider = providerRegistry.get(providerType);
 		if (!provider) {
 			throw new ValidationError(`External provider '${providerType}' is not available`, {
@@ -415,6 +419,12 @@ export class SmartListService {
 			if (providerType === 'tmdb-list') {
 				throw new ValidationError(
 					"TMDb list ID must be a numeric ID, slug (e.g. '12345-my-list'), or a TMDb list URL"
+				);
+			}
+
+			if (providerType === 'trakt-list') {
+				throw new ValidationError(
+					"Trakt list must be its address on trakt.tv, or look like 'username/list-name'"
 				);
 			}
 
@@ -1949,18 +1959,6 @@ export class SmartListService {
 
 						if (episodesToInsert.length > 0) {
 							await db.insert(episodes).values(episodesToInsert).onConflictDoNothing();
-							// Only count aired episodes (exclude specials and unaired)
-							const today = todayDateString();
-							const airedCount = episodesToInsert.filter(
-								(ep) =>
-									ep.seasonNumber !== 0 && ep.airDate && ep.airDate !== '' && ep.airDate <= today
-							).length;
-
-							// Update season episodeCount to only aired episodes
-							await db
-								.update(seasons)
-								.set({ episodeCount: airedCount })
-								.where(eq(seasons.id, newSeason.id));
 						}
 					}
 				} catch (_err) {
@@ -1974,23 +1972,7 @@ export class SmartListService {
 				}
 			}
 
-			// Update series episode count (only count aired episodes)
-			const today = todayDateString();
-			const isAired = (ep: typeof episodes.$inferSelect) =>
-				Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-			const allSeriesEpisodes = await db
-				.select()
-				.from(episodes)
-				.where(eq(episodes.seriesId, seriesId));
-			const airedEpisodes = allSeriesEpisodes.filter((e) => e.seasonNumber !== 0 && isAired(e));
-
-			await db
-				.update(series)
-				.set({
-					episodeCount: airedEpisodes.length
-				})
-				.where(eq(series.id, seriesId));
+			await refreshEpisodeCounts(seriesId);
 		} catch (error) {
 			logger.error(
 				{
@@ -2109,7 +2091,7 @@ export class SmartListService {
 
 			// Resolve external items to TMDB items
 			const resolvedItems = await this.resolveExternalItems(
-				externalResult.items,
+				externalResult.items.filter((item) => !item.mediaType || item.mediaType === list.mediaType),
 				list.mediaType as SmartListMediaType,
 				id
 			);
