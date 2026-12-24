@@ -2914,6 +2914,7 @@
 	"music_releaseTypeSingle": "Single",
 	"music_songFileDeleted": "Deleted the file.",
 	"music_goToAlbum": "Go to album",
+	"library_allLibraries": "All libraries",
 	"music_addMusicHint": "Search for an artist, album, or song.",
 	"music_filters": "Filters",
 	"music_filterFile": "File status",

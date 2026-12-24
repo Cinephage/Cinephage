@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
-	import { invalidateAll, replaceState } from '$app/navigation';
+	import { afterNavigate, invalidateAll, replaceState } from '$app/navigation';
+	import {
+		defaultMusicScope,
+		musicScopeFromParam,
+		musicScopeParam
+	} from '#lib/music/library-scope.js';
 	import type { PageData } from './$types.js';
 	import { EighthNotes, Eye, EyeOff, Search, ChevronDown, Plus, Mic2, Disc3 } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -67,7 +72,16 @@
 	let searchQuery = $state(initial.get('q') ?? '');
 	let fileFilter = $state<FileFilter>((initial.get('file') as FileFilter) ?? 'all');
 	let monitorFilter = $state<MonitorFilter>((initial.get('monitor') as MonitorFilter) ?? 'all');
-	let libraryFilter = $state(initial.get('library') ?? 'all');
+	// svelte-ignore state_referenced_locally
+	let libraryFilter = $state(musicScopeFromParam(initial.get('library'), data.libraries));
+	const defaultScope = $derived(defaultMusicScope(data.libraries));
+	const scopedLibrary = $derived(data.libraries.find((entry) => entry.id === libraryFilter));
+	// The sidebar's library links land on this same page, so follow the URL.
+	afterNavigate(({ to, type }) => {
+		if (type === 'enter' || !to?.url.pathname.endsWith('/library/music')) return;
+		libraryFilter = musicScopeFromParam(to.url.searchParams.get('library'), data.libraries);
+		selection.clear();
+	});
 	let qualityFilter = $state(initial.get('quality') ?? 'all');
 	/** Release type (album, EP, single); the albums view only. */
 	let releaseFilter = $state(initial.get('release') ?? 'all');
@@ -418,13 +432,18 @@
 					]
 				});
 			}
-			if (data.libraries.length > 1) {
+			// Only the top-level page widens: a custom library's view stays its own.
+			// The drawer treats 'all' as unfiltered, so that is the default here.
+			if (defaultScope !== 'all' && (scopedLibrary?.isDefault ?? true)) {
 				options.push({
 					key: 'library',
 					label: m.library_movies_filterLibrary(),
 					options: [
-						{ value: 'all', label: m.common_all() },
-						...data.libraries.map((entry) => ({ value: entry.id, label: entry.name }))
+						{
+							value: 'all',
+							label: data.libraries.find((entry) => entry.id === defaultScope)?.name ?? ''
+						},
+						{ value: 'every', label: m.library_allLibraries() }
 					]
 				});
 			}
@@ -460,7 +479,7 @@
 		(browse === 'albums' && releaseFilter !== 'all' ? 1 : 0) +
 			(fileFilter === 'all' ? 0 : 1) +
 			(monitorFilter === 'all' ? 0 : 1) +
-			(libraryFilter === 'all' ? 0 : 1) +
+			(libraryFilter === 'all' && defaultScope !== 'all' ? 1 : 0) +
 			(qualityFilter === 'all' ? 0 : 1)
 	);
 
@@ -484,7 +503,8 @@
 		if (searchQuery.trim()) params.set('q', searchQuery.trim());
 		if (fileFilter !== 'all') params.set('file', fileFilter);
 		if (monitorFilter !== 'all') params.set('monitor', monitorFilter);
-		if (libraryFilter !== 'all') params.set('library', libraryFilter);
+		const libraryParam = musicScopeParam(libraryFilter, data.libraries);
+		if (libraryParam) params.set('library', libraryParam);
 		if (qualityFilter !== 'all') params.set('quality', qualityFilter);
 		if (browse === 'albums' && releaseFilter !== 'all') params.set('release', releaseFilter);
 		if (sortField !== sortOptions[0]?.value) params.set('sort', sortField);
@@ -496,7 +516,8 @@
 	function clearFilters() {
 		fileFilter = 'all';
 		monitorFilter = 'all';
-		libraryFilter = 'all';
+		// A sidebar library stays put; only "All" returns to the default.
+		if (libraryFilter === 'all') libraryFilter = defaultScope;
 		qualityFilter = 'all';
 		releaseFilter = 'all';
 	}
@@ -1034,7 +1055,7 @@
 
 <div class="min-h-screen bg-base-100 pb-20">
 	<LibraryListHeader
-		title={m.nav_music()}
+		title={scopedLibrary && !scopedLibrary.isDefault ? scopedLibrary.name : m.nav_music()}
 		total={browseCount}
 		totalUnfiltered={browseCount}
 		ofTotalLabel=""
@@ -1436,17 +1457,16 @@
 			release: releaseFilter,
 			file: fileFilter,
 			monitor: monitorFilter,
-			library: libraryFilter,
+			library: libraryFilter === 'all' && defaultScope !== 'all' ? 'every' : 'all',
 			quality: qualityFilter
 		}}
-		hiddenActiveFilterKeys={[]}
 		onClose={() => (drawerOpen = false)}
 		onSortChange={(value) => (sortField = value)}
 		onFilterChange={(key, value) => {
 			if (key === 'release') releaseFilter = value;
 			if (key === 'file') fileFilter = value as FileFilter;
 			if (key === 'monitor') monitorFilter = value as MonitorFilter;
-			if (key === 'library') libraryFilter = value;
+			if (key === 'library') libraryFilter = value === 'every' ? 'all' : defaultScope;
 			if (key === 'quality') qualityFilter = value;
 		}}
 		onClearFilters={clearFilters}
@@ -1485,6 +1505,6 @@
 <MusicAddModal
 	open={addOpen}
 	onClose={() => (addOpen = false)}
-	libraryId={data.library?.id ?? null}
-	defaultSearchOnAdd={data.library?.defaultSearchOnAdd ?? true}
+	libraryId={scopedLibrary?.id ?? data.library?.id ?? null}
+	defaultSearchOnAdd={scopedLibrary?.defaultSearchOnAdd ?? data.library?.defaultSearchOnAdd ?? true}
 />

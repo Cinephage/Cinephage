@@ -239,6 +239,12 @@
 			(library: LibraryNavItem) => !library.isDefault
 		);
 		const tvSubLibraries = tvLibraries.filter((library: LibraryNavItem) => !library.isDefault);
+		const musicLibraries = data.libraryNav?.musicLibraries ?? [];
+		const defaultMusicLibrary =
+			musicLibraries.find((library: LibraryNavItem) => library.isDefault) ?? null;
+		const musicSubLibraries = musicLibraries.filter(
+			(library: LibraryNavItem) => !library.isDefault
+		);
 		const isAdmin = data.user?.role === 'admin';
 
 		const libraryChildren: MenuChildItem[] = [
@@ -251,7 +257,9 @@
 					if (url.pathname !== '/library/movies') return false;
 					const currentLibrarySlug = url.searchParams.get('library')?.trim() ?? '';
 					if (!currentLibrarySlug) return true;
-					return currentLibrarySlug === (defaultMovieLibrary?.slug ?? '');
+					return (
+						currentLibrarySlug === (defaultMovieLibrary?.slug ?? '') || currentLibrarySlug === 'all'
+					);
 				}
 			},
 			...movieSubLibraries.map((library: LibraryNavItem) => ({
@@ -271,7 +279,9 @@
 					if (url.pathname !== '/library/tv') return false;
 					const currentLibrarySlug = url.searchParams.get('library')?.trim() ?? '';
 					if (!currentLibrarySlug) return true;
-					return currentLibrarySlug === (defaultTvLibrary?.slug ?? '');
+					return (
+						currentLibrarySlug === (defaultTvLibrary?.slug ?? '') || currentLibrarySlug === 'all'
+					);
 				}
 			},
 			...tvSubLibraries.map((library: LibraryNavItem) => ({
@@ -286,8 +296,23 @@
 				href: '/library/music',
 				label: m.nav_music,
 				icon: EighthNotes,
-				match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/library/music')
+				match: (url: ReadonlyURL) => {
+					const path = stripBase(url.pathname);
+					if (!path.startsWith('/library/music')) return false;
+					if (path !== '/library/music') return true;
+					const currentLibrarySlug = url.searchParams.get('library')?.trim() ?? '';
+					if (!currentLibrarySlug || currentLibrarySlug === 'all') return true;
+					return currentLibrarySlug === (defaultMusicLibrary?.slug ?? '');
+				}
 			},
+			...musicSubLibraries.map((library: LibraryNavItem) => ({
+				href: `/library/music?library=${encodeURIComponent(library.slug)}`,
+				label: () => library.name,
+				isSubtype: true,
+				match: (url: ReadonlyURL) =>
+					stripBase(url.pathname) === '/library/music' &&
+					(url.searchParams.get('library')?.trim() ?? '') === library.slug
+			})),
 			...(isAdmin
 				? [
 						{ href: '/library/import', label: m.nav_import, icon: Download },

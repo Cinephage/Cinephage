@@ -1,3 +1,4 @@
+import { musicScopeFromParam, type ScopedLibrary } from '#lib/music/library-scope.js';
 import type { PageServerLoad } from './$types.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
@@ -29,15 +30,15 @@ const SONG_SORTS = ['title-asc', 'artist-asc', 'album-asc', 'duration-desc'] as 
  * change) still goes through `/api/music/{artists,albums,songs}`, so the list
  * stays windowed rather than serving the whole library here.
  */
-function loadInitialRows(url: URL) {
+function loadInitialRows(url: URL, libraries: ScopedLibrary[]) {
 	const browse = url.searchParams.get('type');
 	const tab = browse === 'albums' || browse === 'songs' ? browse : 'artists';
 
 	const q = url.searchParams.get('q')?.trim() || undefined;
 	const file = url.searchParams.get('file') ?? 'all';
 	const monitor = url.searchParams.get('monitor') ?? 'all';
-	const libraryParam = url.searchParams.get('library') ?? 'all';
-	const libraryId = libraryParam !== 'all' ? libraryParam : undefined;
+	const scope = musicScopeFromParam(url.searchParams.get('library'), libraries);
+	const libraryId = scope !== 'all' ? scope : undefined;
 	const qualityParam = url.searchParams.get('quality') ?? 'all';
 	const quality = qualityParam !== 'all' ? qualityParam : undefined;
 	const rawSort = url.searchParams.get('sort');
@@ -115,7 +116,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	const libraries = await getLibraryEntityService().listLibraries({ mediaType: 'music' });
 	const library = libraries.find((entry) => entry.isDefault) ?? libraries[0] ?? null;
 	const counts = musicAlbumService.countLibrary();
-	const initialRows = loadInitialRows(url);
+	const initialRows = loadInitialRows(url, libraries);
 
 	return {
 		initialRows,
@@ -131,8 +132,10 @@ export const load: PageServerLoad = async ({ url }) => {
 			: null,
 		libraries: libraries.map((entry) => ({
 			id: entry.id,
+			slug: entry.slug,
 			name: entry.name,
-			isDefault: entry.isDefault
+			isDefault: entry.isDefault,
+			defaultSearchOnAdd: entry.defaultSearchOnAdd
 		})),
 		qualityProfiles: musicProfileService.list().map((profile) => ({
 			id: profile.id,

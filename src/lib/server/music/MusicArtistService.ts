@@ -422,7 +422,7 @@ export class MusicArtistService {
 				// What the artist's grabs would use: their own profile, else the library's.
 				effectiveProfileId: sql<string>`coalesce(${artists.qualityProfileId}, (select ${libraries.qualityProfileId} from ${libraries} where ${libraries.id} = ${artists.libraryId}), ${defaultProfileId})`,
 				// A subquery, not a join: joining files would multiply the album counts.
-				sizeBytes: sql<number>`(select coalesce(sum(tf.size_bytes), 0) from ${trackFiles} tf join ${albums} a3 on a3.id = tf.album_id where a3.artist_id = ${artists.id})`,
+				sizeBytes: sql<number>`(select coalesce(sum(tf.size_bytes), 0) from ${trackFiles} tf join ${albums} a3 on a3.id = tf.album_id where a3.artist_id = ${artists.id}${options.libraryId ? sql` and a3.library_id = ${options.libraryId}` : sql``})`,
 				albumCount: count(albums.id),
 				inLibraryCount: sql<number>`sum(case when ${albums.hasFile} = 1 or ${albums.streamSource} is not null then 1 else 0 end)`,
 				coverAlbumId: sql<

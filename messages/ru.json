@@ -2583,6 +2583,7 @@
 	"music_releaseTypeSingle": "Сингл",
 	"music_songFileDeleted": "Файл удалён.",
 	"music_goToAlbum": "Перейти к альбому",
+	"library_allLibraries": "Все библиотеки",
 	"music_addMusicHint": "Поиск исполнителя, альбома или песни.",
 	"music_filters": "Фильтры",
 	"music_filterFile": "Статус файлов",

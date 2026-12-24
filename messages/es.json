@@ -2583,6 +2583,7 @@
 	"music_releaseTypeSingle": "Sencillo",
 	"music_songFileDeleted": "Archivo eliminado.",
 	"music_goToAlbum": "Ir al álbum",
+	"library_allLibraries": "Todas las bibliotecas",
 	"music_addMusicHint": "Busca un artista, álbum o canción.",
 	"music_filters": "Filtros",
 	"music_filterFile": "Estado del archivo",

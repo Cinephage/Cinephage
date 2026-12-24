@@ -75,13 +75,21 @@ function albumSearch(q?: string): SQL | undefined {
 	return parts.length > 0 ? and(...parts) : undefined;
 }
 
+/**
+ * Albums in one library. An album with no library of its own belongs to the
+ * default one, so scoping there must not lose it.
+ */
+export function inMusicLibrary(libraryId: string): SQL {
+	return sql`(${albums.libraryId} = ${libraryId} or (${albums.libraryId} is null and exists (select 1 from ${libraries} where ${libraries.id} = ${libraryId} and ${libraries.isDefault} = 1)))`;
+}
+
 /** WHERE for the album list. Requires `albums`, `artists` and `libraries` joined. */
 export function albumFilter(
 	options: MusicLibraryFilter,
 	defaultProfileId: string
 ): SQL | undefined {
 	const conditions = [
-		options.libraryId ? eq(albums.libraryId, options.libraryId) : undefined,
+		options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
 		options.quality ? eq(effectiveProfileSql(defaultProfileId), options.quality) : undefined,
 		options.monitor === 'monitored'
 			? eq(albums.monitored, true)
@@ -120,7 +128,9 @@ export function artistFilter(
 			? eq(artists.monitored, true)
 			: options.monitor === 'unmonitored'
 				? eq(artists.monitored, false)
-				: undefined
+				: undefined,
+		// On the joined albums, so an artist's counts follow the library shown.
+		options.libraryId ? inMusicLibrary(options.libraryId) : undefined
 	].filter((value): value is SQL => Boolean(value));
 
 	for (const needle of searchNeedles(options.q)) {
@@ -135,7 +145,7 @@ export function artistFilter(
 			.where(
 				and(
 					eq(albums.artistId, artists.id),
-					options.libraryId ? eq(albums.libraryId, options.libraryId) : undefined,
+					options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
 					options.quality ? eq(effectiveProfileSql(defaultProfileId), options.quality) : undefined
 				)
 			);

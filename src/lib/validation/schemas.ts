@@ -822,7 +822,7 @@ export const metadataProviderSelectionSchema = z.enum(['auto', 'tmdb', 'anilist'
 /**
  * Schema for creating a library entity.
  */
-export const libraryCreateSchema = z.object({
+const libraryFields = z.object({
 	name: z.string().min(1, 'Name is required').max(100, 'Name must be 100 characters or less'),
 	mediaType: libraryMediaTypeSchema,
 	mediaSubType: libraryMediaSubTypeSchema.default('standard'),
@@ -852,10 +852,19 @@ export const libraryCreateSchema = z.object({
 		.optional()
 });
 
+export const libraryCreateSchema = libraryFields.superRefine(checkKindSubtype);
+
 /**
- * Schema for updating a library entity.
+ * Schema for updating a library entity. The subtype check only runs when the
+ * request sets both fields.
  */
-export const libraryUpdateSchema = libraryCreateSchema.required().partial();
+export const libraryUpdateSchema = libraryFields
+	.required()
+	.partial()
+	.superRefine((value, ctx) => {
+		if (!value.mediaType || !value.mediaSubType) return;
+		checkKindSubtype({ mediaType: value.mediaType, mediaSubType: value.mediaSubType }, ctx);
+	});
 
 /**
  * Schema for updating library classification settings.

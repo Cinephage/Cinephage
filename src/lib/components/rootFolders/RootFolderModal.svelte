@@ -195,6 +195,7 @@
 					</label>
 					<select
 						id="mediaSubType"
+						disabled={subtypeOptions.length <= 1}
 						class="select-bordered select select-sm"
 						bind:value={mediaSubType}
 					>

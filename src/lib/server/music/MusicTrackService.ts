@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, or } from 
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, tracks, trackFiles } from '#lib/server/db/schema.js';
 import { NotFoundError } from '#lib/errors/index.js';
+import { inMusicLibrary } from './library-query.js';
 
 /** The track's own file, the way an episode row reads its file record. */
 export interface TrackFileInfo {
@@ -70,7 +71,7 @@ export class MusicTrackService {
 	listTracksPage(options: TrackPageOptions = {}): { rows: TrackRow[]; total: number } {
 		const conditions = [
 			options.albumIds ? inArray(tracks.albumId, options.albumIds) : undefined,
-			options.libraryId ? eq(albums.libraryId, options.libraryId) : undefined,
+			options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
 			options.artistId ? eq(albums.artistId, options.artistId) : undefined,
 			options.file === 'downloaded'
 				? // A streaming album's tracks have no file of their own but are
@@ -180,7 +181,7 @@ export class MusicTrackService {
 			.leftJoin(trackFiles, eq(trackFiles.trackId, tracks.id));
 
 		const conditions = [
-			options.libraryId ? eq(albums.libraryId, options.libraryId) : undefined,
+			options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
 			options.artistId ? eq(albums.artistId, options.artistId) : undefined
 		].filter(Boolean);
 
