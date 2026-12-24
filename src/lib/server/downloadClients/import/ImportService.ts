@@ -2293,6 +2293,42 @@ export class ImportService extends EventEmitter {
 				queueItem.protocol as 'torrent' | 'usenet'
 			);
 
+			// For usenet downloads, the source folder is deleted below (no seeding needed)
+			// Skip when symlink mode is active; the library symlinks point at the source, so deleting it would break them
+			// Skip when canMoveFiles=false; user has configured copy mode and wants to keep the source
+			const usenetSource =
+				queueItem.protocol === 'usenet' &&
+				canMoveFiles &&
+				importOptions?.effectiveImportMode !== ImportMode.Symlink
+					? queueItem.outputPath
+					: null;
+
+			// A pack that imported only in part still closes as imported, and the
+			// files that failed exist nowhere but in the download folder. Deleting
+			// it would lose them for good, so it is kept and the history entry
+			// says what was left where.
+			let partialImportMessage: string | undefined;
+			if (result.failedFiles.length > 0) {
+				partialImportMessage =
+					`Imported ${result.importedFiles.length} of ${videoFiles.length} video files;` +
+					` ${result.failedFiles.length} could not be imported` +
+					(usenetSource ? ` - download folder kept: ${usenetSource}` : '');
+				worker.log('warn', partialImportMessage);
+				logger.warn(
+					{
+						queueId: queueItem.id,
+						seriesId: seriesData.id,
+						title: queueItem.title,
+						importedCount: result.importedFiles.length,
+						failedCount: result.failedFiles.length,
+						keptSourcePath: usenetSource ?? undefined
+					},
+					usenetSource
+						? 'Partial import - keeping the usenet source'
+						: 'Partial import - some files could not be imported'
+				);
+			}
+
 			// Create history record
 			await this.createHistoryRecord(queueItem, 'imported', {
 				importedPath,
@@ -2301,7 +2337,7 @@ export class ImportService extends EventEmitter {
 				releaseGroup: representativeImport?.releaseGroup,
 				quality: representativeImport?.quality,
 				transferMode: representativeImport?.transferMode,
-				statusReason: undeliveredScopeMessage
+				statusReason: undeliveredScopeMessage ?? partialImportMessage
 			});
 
 			logger.info(
@@ -2327,15 +2363,9 @@ export class ImportService extends EventEmitter {
 				});
 			}
 
-			// Skip when symlink mode is active; the library symlinks point at the source, so deleting it would break them
-			// Skip when canMoveFiles=false; user has configured copy mode and wants to keep the source
-			if (
-				queueItem.protocol === 'usenet' &&
-				queueItem.outputPath &&
-				canMoveFiles &&
-				importOptions?.effectiveImportMode !== ImportMode.Symlink
-			) {
-				this.cleanupUsenetSource(queueItem.outputPath).catch((err) => {
+			// Only once every candidate file is in the library (see above)
+			if (usenetSource && result.failedFiles.length === 0) {
+				this.cleanupUsenetSource(usenetSource).catch((err) => {
 					logger.warn(
 						{
 							outputPath: queueItem.outputPath,
