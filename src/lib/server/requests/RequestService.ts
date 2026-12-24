@@ -5,7 +5,8 @@ import {
 	series,
 	movieFiles,
 	albums,
-	scoringProfiles
+	scoringProfiles,
+	user
 } from '#lib/server/db/schema.js';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import {
@@ -65,6 +66,13 @@ import {
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'RequestService', logDomain: 'system' });
+
+/** Which requests a list or count covers. */
+export interface RequestListFilter {
+	requesterId?: string;
+	statuses?: RequestStatus[];
+	mediaType?: RequestMediaType;
+}
 
 export type CreateRequestInput =
 	| {
@@ -2062,16 +2070,7 @@ export class RequestService {
 		return row;
 	}
 
-	async listRequests(options: {
-		requesterId?: string;
-		statuses?: RequestStatus[];
-		mediaType?: RequestMediaType;
-		take?: number;
-		skip?: number;
-		sort?: 'added' | 'modified';
-		/** Every matching row, for filters that can only run after the read. */
-		unpaged?: boolean;
-	}) {
+	private listConditions(options: RequestListFilter) {
 		const conditions = [];
 		if (options.requesterId) {
 			conditions.push(eq(requests.requestedBy, options.requesterId));
@@ -2082,6 +2081,38 @@ export class RequestService {
 		if (options.mediaType) {
 			conditions.push(eq(requests.mediaType, options.mediaType));
 		}
+		return conditions.length > 0 ? and(...conditions) : undefined;
+	}
+
+	/** How many rows `listRequests` would page through. */
+	async countRequests(options: RequestListFilter): Promise<number> {
+		const [row] = await db
+			.select({ count: sql<number>`count(*)` })
+			.from(requests)
+			.where(this.listConditions(options));
+		return row?.count ?? 0;
+	}
+
+	/** Everybody who has filed a request, for the admin's requester filter. */
+	async listRequesters(): Promise<Array<{ id: string; name: string }>> {
+		const rows = await db
+			.selectDistinct({ id: user.id, displayUsername: user.displayUsername, name: user.name })
+			.from(requests)
+			.innerJoin(user, eq(requests.requestedBy, user.id));
+		return rows
+			.map((row) => ({ id: row.id, name: row.displayUsername || row.name || row.id }))
+			.sort((a, b) => a.name.localeCompare(b.name));
+	}
+
+	async listRequests(
+		options: RequestListFilter & {
+			take?: number;
+			skip?: number;
+			sort?: 'added' | 'modified';
+			/** Every matching row, for filters that can only run after the read. */
+			unpaged?: boolean;
+		}
+	) {
 		// Sanitized pagination: floor + clamp so negative or fractional
 		// values can never become an unlimited/negative SQLite LIMIT-OFFSET.
 		const take = Math.floor(Math.min(Math.max(options.take ?? 50, 1), 100));
@@ -2089,8 +2120,12 @@ export class RequestService {
 		const query = db
 			.select()
 			.from(requests)
-			.where(conditions.length > 0 ? and(...conditions) : undefined)
-			.orderBy(options.sort === 'modified' ? desc(requests.updatedAt) : desc(requests.createdAt));
+			.where(this.listConditions(options))
+			// The id breaks ties, so that a row cannot show up on two pages.
+			.orderBy(
+				options.sort === 'modified' ? desc(requests.updatedAt) : desc(requests.createdAt),
+				desc(requests.id)
+			);
 		return options.unpaged ? query : query.limit(take).offset(skip);
 	}
 

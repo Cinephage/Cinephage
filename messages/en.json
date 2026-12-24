@@ -6089,6 +6089,7 @@
 	"requests_removeBody": "This permanently removes the request “{title}” from the list. This cannot be undone.",
 	"requests_removeTitle": "Remove request",
 	"requests_removed": "Request removed",
+	"requests_requesterAll": "All requesters",
 	"requests_requestEpisodes": "Request {count} items",
 	"requests_requestSeasons": "Request {count} seasons",
 	"requests_requesting": "Requesting...",

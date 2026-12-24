@@ -17,11 +17,13 @@
 		Trash2
 	} from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
+	import { createChildLogger } from '#lib/logging/index.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
 	import {
-		listRequests,
+		listRequestPage,
+		listRequesters,
 		getRequestCounts,
 		cancelRequest,
 		deleteRequest,
@@ -41,6 +43,8 @@
 	import { goto } from '$app/navigation';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import { ModalHeader, ModalFooter, ConfirmationModal } from '#lib/components/ui/modal/index.js';
+
+	const logger = createChildLogger({ module: 'RequestsPage', logDomain: 'client' });
 
 	let { data }: { data: PageData } = $props();
 	const isAdmin = $derived(data.role === 'admin');
@@ -72,6 +76,16 @@
 		| 'declined'
 	>(data.role === 'admin' ? 'pending' : 'all');
 	let mediaFilter = $state<'all' | 'movie' | 'series' | 'music'>('all');
+	/** User id, or empty for everybody (admins only). */
+	let requesterFilter = $state('');
+	let requesters = $state<Array<{ id: string; name: string }>>([]);
+	// Not above the bulk action's limit, so a fully selected page still works.
+	const PAGE_SIZE = 50;
+	let currentPage = $state(1);
+	let total = $state(0);
+	const totalPages = $derived(Math.max(1, Math.ceil(total / PAGE_SIZE)));
+	/** Drops the answer of a load that a newer one has overtaken. */
+	let loadSequence = 0;
 	let selected = new SvelteSet<string>();
 	let showDeclineModal = $state(false);
 	let declineTarget = $state<string | 'bulk' | null>(null);
@@ -91,29 +105,65 @@
 	] as const);
 
 	async function load() {
+		const sequence = ++loadSequence;
 		loading = true;
 		try {
 			const [list, countData] = await Promise.all([
-				listRequests({
+				listRequestPage({
 					filter,
 					mediaType: mediaFilter === 'all' ? undefined : mediaFilter,
-					take: 100
+					requestedBy: requesterFilter || undefined,
+					take: PAGE_SIZE,
+					skip: (currentPage - 1) * PAGE_SIZE
 				}),
 				getRequestCounts()
 			]);
-			rows = list;
+			if (sequence !== loadSequence) return;
+			rows = list.requests;
+			total = list.total;
 			counts = countData;
 			selected.clear();
+			// The last row of the last page can go away under the reader.
+			if (rows.length === 0 && currentPage > totalPages) currentPage = totalPages;
 		} catch {
 			toasts.error(m.requests_errorLoad());
 		} finally {
-			loading = false;
+			if (sequence === loadSequence) loading = false;
 		}
+	}
+
+	/**
+	 * Names for the requester filter, loaded apart from the list: without
+	 * them the filter is not offered and everything else works.
+	 */
+	async function loadRequesters() {
+		try {
+			requesters = await listRequesters();
+		} catch (error) {
+			logger.warn(
+				{ error: error instanceof Error ? error.message : String(error) },
+				'[Requests] Could not load the requester names'
+			);
+		}
+	}
+
+	/**
+	 * Only a request that was filed since can bring a new name, so changes to
+	 * the rows on screen do not fetch the names again.
+	 */
+	function onStreamEvent(event: MessageEvent<string>) {
+		const { requestId } = JSON.parse(event.data) as { requestId?: string };
+		if (isAdmin && requestId && !rows.some((row) => row.id === requestId)) {
+			void loadRequesters();
+		}
+		void load();
 	}
 
 	$effect(() => {
 		void filter;
 		void mediaFilter;
+		void requesterFilter;
+		void currentPage;
 		void load();
 	});
 
@@ -121,11 +171,10 @@
 		void listReports()
 			.then((result) => (openReports = result.openCount))
 			.catch(() => {});
+		if (isAdmin) void loadRequesters();
 		// Live refresh: the stream carries a nudge only, so re-fetch on event.
 		const source = new EventSource(withBase('/api/requests/stream'));
-		source.addEventListener('requests:refresh', () => {
-			void load();
-		});
+		source.addEventListener('requests:refresh', onStreamEvent);
 		return () => source.close();
 	});
 
@@ -335,18 +384,38 @@
 					<button
 						type="button"
 						class="tab {filter === f.key ? 'tab-active' : ''}"
-						onclick={() => (filter = f.key)}
+						onclick={() => {
+							filter = f.key;
+							currentPage = 1;
+						}}
 					>
 						{f.label}
 					</button>
 				{/each}
 			</div>
-			<select class="select w-34 select-sm" bind:value={mediaFilter}>
+			<select
+				class="select w-34 select-sm"
+				bind:value={mediaFilter}
+				onchange={() => (currentPage = 1)}
+			>
 				<option value="all">{m.requests_mediaAll()}</option>
 				<option value="movie">{m.requests_movies()}</option>
 				<option value="series">{m.requests_series()}</option>
 				<option value="music">{m.nav_music()}</option>
 			</select>
+			{#if isAdmin && requesters.length > 0}
+				<select
+					class="select w-44 select-sm"
+					aria-label={m.requests_colRequestedBy()}
+					bind:value={requesterFilter}
+					onchange={() => (currentPage = 1)}
+				>
+					<option value="">{m.requests_requesterAll()}</option>
+					{#each requesters as person (person.id)}
+						<option value={person.id}>{person.name}</option>
+					{/each}
+				</select>
+			{/if}
 		</div>
 
 		<!-- Selection toolbar (admin, replaces the floating bulk bar) -->
@@ -617,6 +686,28 @@
 						{/each}
 					</tbody>
 				</table>
+			</div>
+		{/if}
+
+		{#if totalPages > 1}
+			<div class="flex items-center justify-center gap-3">
+				<button
+					type="button"
+					class="btn btn-ghost btn-sm"
+					disabled={loading || currentPage <= 1}
+					onclick={() => (currentPage -= 1)}
+				>
+					{m.reports_pagination_prev()}
+				</button>
+				<span class="text-xs text-base-content/60">{currentPage} / {totalPages}</span>
+				<button
+					type="button"
+					class="btn btn-ghost btn-sm"
+					disabled={loading || currentPage >= totalPages}
+					onclick={() => (currentPage += 1)}
+				>
+					{m.reports_pagination_next()}
+				</button>
 			</div>
 		{/if}
 	{/if}

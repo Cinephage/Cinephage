@@ -3,8 +3,10 @@
  *
  * GET  /api/requests - viewers see only their own (server-enforced);
  *                      admins see all. Query: filter, mediaType, take, skip,
- *                      sort (added|modified). The filters downloading and
- *                      partially_available are derived at read time.
+ *                      sort (added|modified), requestedBy (admins only).
+ *                      The answer carries total and hasMore for paging.
+ *                      The filters downloading and partially_available are
+ *                      derived at read time.
  * POST /api/requests - create a request (any non-banned account; further
  *                      gating lives in RequestService with machine codes).
  *
@@ -17,7 +19,7 @@ import { db } from '#lib/server/db/index.js';
 import { scoringProfiles, user } from '#lib/server/db/schema.js';
 import { inArray } from 'drizzle-orm';
 import { parseBody } from '#lib/server/api/validate.js';
-import { getRequestService } from '#lib/server/requests/RequestService.js';
+import { getRequestService, type RequestListFilter } from '#lib/server/requests/RequestService.js';
 import {
 	createRequestSchema,
 	toRequestDto,
@@ -59,30 +61,35 @@ export const GET: RequestHandler = async (event) => {
 
 	const statuses = FILTER_TO_STATUSES[filter] ?? [];
 	const derived = DERIVED_FILTERS.includes(filter);
-	const page = {
-		take: Number.isFinite(take) ? take : 50,
-		skip: Number.isFinite(skip) ? skip : 0
-	};
-	const matches = await getRequestService().listRequests({
-		// Viewers are hard-scoped to their own rows; admins see everything.
-		requesterId: requester.role === 'admin' ? undefined : requester.id,
+	const offset = Number.isFinite(skip) ? Math.floor(Math.max(skip, 0)) : 0;
+	const limit = Number.isFinite(take) ? Math.floor(Math.min(Math.max(take, 1), 100)) : 50;
+	const where: RequestListFilter = {
+		// Viewers are hard-scoped to their own rows; admins see everything
+		// and may narrow it to one requester.
+		requesterId:
+			requester.role === 'admin'
+				? event.url.searchParams.get('requestedBy') || undefined
+				: requester.id,
 		statuses: statuses.length > 0 ? statuses : undefined,
 		mediaType:
 			mediaTypeParam === 'movie' || mediaTypeParam === 'series' || mediaTypeParam === 'music'
 				? mediaTypeParam
-				: undefined,
-		...page,
+				: undefined
+	};
+	const matches = await getRequestService().listRequests({
+		...where,
+		take: limit,
+		skip: offset,
 		sort: sortParam === 'modified' ? 'modified' : 'added',
 		unpaged: derived
 	});
 	const progress = await loadRequestProgress(matches);
-	// A derived state is not a column, so its filter and paging apply here.
-	const start = Math.max(Math.floor(page.skip), 0);
-	const results = derived
-		? matches
-				.filter((r) => progress.get(r.id)?.derivedStatus === filter)
-				.slice(start, start + Math.floor(Math.min(Math.max(page.take, 1), 100)))
+	// A derived state is not a column, so its filter, paging and total apply here.
+	const filtered = derived
+		? matches.filter((r) => progress.get(r.id)?.derivedStatus === filter)
 		: matches;
+	const results = derived ? filtered.slice(offset, offset + limit) : matches;
+	const total = derived ? filtered.length : await getRequestService().countRequests(where);
 
 	// Decorate with display names so the admin queue can attribute rows.
 	const userIds = [
@@ -116,7 +123,9 @@ export const GET: RequestHandler = async (event) => {
 
 	return Response.json({
 		success: true,
-		requests: results.map((r) => toRequestDto(r, usersById, profilesById, progress))
+		requests: results.map((r) => toRequestDto(r, usersById, profilesById, progress)),
+		total,
+		hasMore: offset + results.length < total
 	});
 };
 

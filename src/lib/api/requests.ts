@@ -138,24 +138,49 @@ export interface RequestNotification {
 // API calls
 // ---------------------------------------------------------------------------
 
-export async function listRequests(
-	options: {
-		filter?: string;
-		mediaType?: RequestMediaType;
-		take?: number;
-		skip?: number;
-		sort?: 'added' | 'modified';
-	} = {}
-): Promise<MediaRequest[]> {
+export interface ListRequestsOptions {
+	filter?: string;
+	mediaType?: RequestMediaType;
+	take?: number;
+	skip?: number;
+	sort?: 'added' | 'modified';
+	/** One requester's rows; admins only. */
+	requestedBy?: string;
+}
+
+export interface RequestPage {
+	requests: MediaRequest[];
+	/** Rows matching the filters, across all pages. */
+	total: number;
+	hasMore: boolean;
+}
+
+export async function listRequests(options: ListRequestsOptions = {}): Promise<MediaRequest[]> {
+	return (await listRequestPage(options)).requests;
+}
+
+export async function listRequestPage(options: ListRequestsOptions = {}): Promise<RequestPage> {
 	const params = new URLSearchParams();
 	if (options.filter && options.filter !== 'all') params.set('filter', options.filter);
 	if (options.mediaType) params.set('mediaType', options.mediaType);
 	if (options.take !== undefined) params.set('take', String(options.take));
 	if (options.skip !== undefined) params.set('skip', String(options.skip));
 	if (options.sort) params.set('sort', options.sort);
+	if (options.requestedBy) params.set('requestedBy', options.requestedBy);
 	const qs = params.toString();
-	const response = await apiGet<{ requests: MediaRequest[] }>(`/api/requests${qs ? `?${qs}` : ''}`);
-	return response.requests ?? [];
+	const response = await apiGet<Partial<RequestPage>>(`/api/requests${qs ? `?${qs}` : ''}`);
+	return {
+		requests: response.requests ?? [],
+		total: response.total ?? 0,
+		hasMore: response.hasMore ?? false
+	};
+}
+
+export async function listRequesters(): Promise<Array<{ id: string; name: string }>> {
+	const response = await apiGet<{ requesters: Array<{ id: string; name: string }> }>(
+		'/api/requests/requesters'
+	);
+	return response.requesters ?? [];
 }
 
 export async function getRequestCounts(): Promise<RequestCountResponse> {

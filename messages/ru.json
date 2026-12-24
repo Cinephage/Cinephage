@@ -3188,6 +3188,7 @@
 	"requests_removeBody": "Это навсегда удалит заявку “{title}” из списка. Действие нельзя отменить.",
 	"requests_removeTitle": "Удалить заявку",
 	"requests_removed": "Заявка удалена",
+	"requests_requesterAll": "Все заявители",
 	"requests_requestEpisodes": "Запросить позиций: {count}",
 	"requests_requestMovie": "Запросить фильм",
 	"requests_requestMore": "Запросить ещё сезоны",

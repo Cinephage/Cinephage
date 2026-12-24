@@ -3188,6 +3188,7 @@
 	"requests_removeBody": "Das entfernt die Anfrage „{title}“ endgültig aus der Liste. Das kann nicht rückgängig gemacht werden.",
 	"requests_removeTitle": "Anfrage entfernen",
 	"requests_removed": "Anfrage entfernt",
+	"requests_requesterAll": "Alle Anfragenden",
 	"requests_requestEpisodes": "{count} Elemente anfragen",
 	"requests_requestMovie": "Film anfragen",
 	"requests_requestMore": "Weitere Staffeln anfragen",
