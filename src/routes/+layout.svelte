@@ -41,6 +41,7 @@
 		List,
 		Radio,
 		Calendar,
+		CircleDot,
 		Activity,
 		FileQuestion,
 		LogOut,
@@ -325,6 +326,7 @@
 				children: [
 					{ href: '/livetv/channels', label: m.nav_channels, icon: Tv },
 					{ href: '/livetv/epg', label: m.nav_epg, icon: Calendar },
+					{ href: '/livetv/recordings', label: m.nav_recordings, icon: CircleDot },
 					{ href: '/livetv/accounts', label: m.nav_accounts, icon: User }
 				]
 			},
