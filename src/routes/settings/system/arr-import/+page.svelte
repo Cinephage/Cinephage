@@ -121,6 +121,9 @@
 							{#if report.existingTitles > 0}
 								{m.arrImport_reportExisting({ count: report.existingTitles })}
 							{/if}
+							{#if report.unknownEpisodes}
+								{m.arrImport_reportUnknownEpisodes({ count: report.unknownEpisodes, app })}
+							{/if}
 						</p>
 						{#if report.problems.length > 0}
 							<div>
