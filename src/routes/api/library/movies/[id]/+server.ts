@@ -33,8 +33,6 @@ import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 import { mediaMoveService } from '#lib/server/library/MediaMoveService.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { getLibraryScheduler } from '#lib/server/library/library-scheduler.js';
-import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
-import { resolveMissingAnimeProviderRefs } from '#lib/server/metadata/provider-ref-resolver.js';
 import { persistLinkedProviderTitleVariants } from '#lib/server/metadata/provider-resolution.js';
 import { importService } from '#lib/server/downloadClients/import/index.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
@@ -45,18 +43,6 @@ import {
 	metadataLanguageToLegacy,
 	warnLegacyMetadataLanguage
 } from '#lib/server/metadata/metadata-refresh.js';
-
-function isAnimeMovieSignal(input: {
-	rootFolderPath: string | null;
-	genres: string[] | null;
-	title: string;
-}): boolean {
-	const path = (input.rootFolderPath ?? '').toLowerCase();
-	if (path.includes('/anime/')) return true;
-	const genres = input.genres ?? [];
-	if (genres.some((genre) => genre.toLowerCase() === 'animation')) return true;
-	return /\banime\b/i.test(input.title);
-}
 
 /**
  * GET /api/library/movies/[id]
@@ -131,24 +117,6 @@ export const GET: RequestHandler = async ({ params }) => {
 				return null;
 			})
 		]);
-		const providerConfig = await getMetadataProviderConfig();
-		const enrichedProviderRefs = await resolveMissingAnimeProviderRefs({
-			title: movie.title,
-			aliases: [movie.originalTitle ?? ''],
-			year: movie.year,
-			isAnime: isAnimeMovieSignal({
-				rootFolderPath: movie.rootFolderPath ?? null,
-				genres: (movie.genres as string[] | null) ?? null,
-				title: movie.title
-			}),
-			configured: {
-				anilist: providerConfig.animeEnrichmentEnabled,
-				mal: providerConfig.animeEnrichmentEnabled
-			},
-			existingRefs:
-				(movie.providerRefs as Partial<Record<'tmdb' | 'anilist' | 'mal', string>> | null) ??
-				undefined
-		});
 		return Response.json({
 			success: true,
 			movie: {
@@ -158,7 +126,8 @@ export const GET: RequestHandler = async ({ params }) => {
 					movie.metadataLanguageMode,
 					movie.metadataLanguageValue
 				),
-				providerRefs: enrichedProviderRefs,
+				// Missing ones are looked up by `anime-refs`: that takes seconds.
+				providerRefs: movie.providerRefs ?? {},
 				tmdbStatus: releaseInfo?.status ?? null,
 				releaseDate: releaseInfo?.release_date ?? movie.releaseDate,
 				files: files.map((f) => ({

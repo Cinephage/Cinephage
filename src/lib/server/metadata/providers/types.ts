@@ -50,6 +50,7 @@ export interface MetadataProvider {
 	name: string;
 	description: string;
 	isConfigured(): boolean;
+	/** @throws ProviderUnavailableError when an anime site gives no answer. */
 	searchTitle(query: string, type: MetadataMediaType): Promise<MetadataSearchResult[]>;
 	getDetails(id: string, type: MetadataMediaType): Promise<MetadataDetails | null>;
 }
