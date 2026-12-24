@@ -289,8 +289,10 @@ import {
  *   replaces files an album already has (NULL = never, the behaviour before it).
  * Version 221: notification_connections.user_id - a connection one user set up for
  *   their own notifications. NULL = instance-wide, as every one was before.
+ * Version 222: media_reports - problems users report on a movie, series or album,
+ *   and the admin's answer.
  */
-export const CURRENT_SCHEMA_VERSION = 221;
+export const CURRENT_SCHEMA_VERSION = 222;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1869,6 +1871,22 @@ const TABLE_DEFINITIONS: string[] = [
 		"read_at" text,
 		"created_at" text NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS "media_reports" (
+		"id" text PRIMARY KEY NOT NULL,
+		"movie_id" text REFERENCES "movies"("id") ON DELETE CASCADE,
+		"series_id" text REFERENCES "series"("id") ON DELETE CASCADE,
+		"album_id" text REFERENCES "albums"("id") ON DELETE CASCADE,
+		"season_number" integer,
+		"episode_number" integer,
+		"kind" text NOT NULL,
+		"message" text,
+		"status" text NOT NULL DEFAULT 'open',
+		"answer" text,
+		"reported_by" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"closed_by" text REFERENCES "user"("id") ON DELETE SET NULL,
+		"created_at" text NOT NULL,
+		"closed_at" text
+	)`,
 	`CREATE TABLE IF NOT EXISTS "notification_connections" (
 		"id" text PRIMARY KEY NOT NULL,
 		"user_id" text REFERENCES "user"("id") ON DELETE CASCADE,
@@ -2288,6 +2306,8 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_requests_requester_created" ON "requests" ("requested_by", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_requests_pending" ON "requests" ("status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_reports_status" ON "media_reports" ("status", "created_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_reports_reporter" ON "media_reports" ("reported_by", "status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_segments_file" ON "media_segments" ("kind", "file_id")`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_media_segments_unique" ON "media_segments" ("kind", "file_id", "type", "start_sec")`

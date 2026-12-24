@@ -80,6 +80,8 @@ const MESSAGES: Record<string, () => string> = {
 	notifications_event_request_available: m.notifications_event_request_available,
 	notifications_event_request_failed: m.notifications_event_request_failed,
 	notifications_event_request_expired: m.notifications_event_request_expired,
+	notifications_event_report_opened: m.notifications_event_report_opened,
+	notifications_event_report_closed: m.notifications_event_report_closed,
 	notifications_event_task_failed: m.notifications_event_task_failed,
 	notifications_event_download_failed: m.notifications_event_download_failed,
 	notifications_event_health_issue: m.notifications_event_health_issue,
