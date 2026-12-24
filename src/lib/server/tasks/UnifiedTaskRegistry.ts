@@ -198,6 +198,18 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: false
 	},
 	{
+		id: 'recycle-bin-cleanup',
+		name: 'Recycle Bin Cleanup',
+		description:
+			'Delete files that have been in the recycle bin for longer than the retention set in File Management. Does nothing while the retention is 0 days.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/recycle-bin-cleanup',
+		intervalKey: 'recycle_bin_cleanup_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'metadata-refresh',
 		name: 'Metadata Refresh',
 		description:

@@ -1995,6 +1995,8 @@ export const fileManagementSchema = z.object({
 	importGraceMinutes: z.number().int().min(0).max(1440).default(60),
 	deleteEmptyFolders: z.boolean().default(false),
 	recycleEnabled: z.boolean().default(false),
+	/** Days a file stays in the recycle bin before the daily cleanup deletes it; 0 = for ever. */
+	recycleRetentionDays: z.number().int().min(0).max(3650).default(0),
 	extraFileExtensions: z.array(z.string()).default([]),
 	preservePermissions: z.boolean().default(false),
 	chmodFile: z.union([z.string().regex(/^[0-7]{3,4}$/), z.literal('')]).default(''),

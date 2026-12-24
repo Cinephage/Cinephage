@@ -1428,6 +1428,19 @@ export async function getMediaPermissionRepairStatus() {
 	return apiGet<MediaPermissionRepairStatus>('/api/library/fix-media-permissions');
 }
 
+export interface RecycleBinUsage {
+	files: number;
+	bytes: number;
+}
+
+export async function getRecycleBinUsage() {
+	return apiGet<RecycleBinUsage>('/api/library/recycle-bin');
+}
+
+export async function emptyRecycleBin() {
+	return apiDelete<RecycleBinUsage & { errors: number }>('/api/library/recycle-bin');
+}
+
 export interface PlaybackSettingsResponse extends PlaybackSettings {
 	success: boolean;
 	resolvedTempDir: string;
