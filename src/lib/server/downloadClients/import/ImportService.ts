@@ -57,6 +57,10 @@ import {
 } from './FileTransfer';
 import { getDownloadClientManager } from '../DownloadClientManager';
 import { joinCategoryPath } from '../core/client-utils.js';
+import {
+	interruptedRecoveryMessage,
+	isImportRecoveryEnabled
+} from '../monitoring/import-recovery.js';
 import { mapClientPathToLocalWithResult } from '../monitoring/PathMapping.js';
 import { ARCHIVE_ONLY_IMPORT_ERROR, containsArchives } from './archive-content.js';
 import { unlink, rm, writeFile } from 'fs/promises';
@@ -1053,18 +1057,23 @@ export class ImportService extends EventEmitter {
 	 * Retrying cannot change the content, and the retry loop would only bury
 	 * the reason. The release of an automatic grab is blocklisted, as it is
 	 * when the import attempts are used up, but on every indexer: its content is
-	 * at fault, not the copy of one indexer.
+	 * at fault, not the copy of one indexer. It is replaced if the user turned
+	 * that on. Manual grabs are only reported (#653).
 	 */
 	private async failForReleaseFault(
 		queueItem: typeof downloadQueue.$inferSelect,
 		fault: ReleaseFault,
-		result: ImportJobResult
+		result: ImportJobResult,
+		canMoveFiles: boolean,
+		importOptions: ImportableFileOptions
 	): Promise<void> {
 		const reason = RELEASE_FAULT_MESSAGES[fault];
 		logger.warn(
 			{ queueItemId: queueItem.id, title: queueItem.title, fault },
 			'Import cannot succeed: the release itself is at fault'
 		);
+		// Without the entry a search would find the same release again, so the
+		// blocklist comes first and nothing is replaced when it fails.
 		const blocklisted =
 			queueItem.isAutomatic === true &&
 			this.blocklistAfterImportFailure(queueItem, reason, { everyIndexer: true });
@@ -1072,7 +1081,59 @@ export class ImportService extends EventEmitter {
 		result.error = blocklisted ? `${reason} - blocklisted` : reason;
 		result.failureStage = 'path_resolution';
 		result.failureReason = 'release_fault';
-		await downloadMonitor.markFailed(queueItem.id, result.error, { terminalImport: true });
+
+		let startSearch: (() => void) | undefined;
+		let interruptedMessage: string | undefined;
+		if (blocklisted && (await isImportRecoveryEnabled())) {
+			// Only a job without any video is removed. A video may still be wanted: the
+			// file may be short, or the release numbered in another order.
+			const removeJob = fault === 'no_video';
+			// The usenet folder follows the rules of a finished import.
+			const deleteFiles =
+				removeJob &&
+				(queueItem.protocol !== 'usenet' ||
+					(canMoveFiles && importOptions.effectiveImportMode !== ImportMode.Symlink));
+			interruptedMessage = interruptedRecoveryMessage(result.error, removeJob);
+			const recovery = await downloadMonitor.startImportRecovery(queueItem, {
+				removeJob,
+				deleteFiles,
+				interruptedMessage
+			});
+			if (recovery.started) {
+				startSearch = recovery.search;
+				// Usenet clients delete the entry of a finished job, not its folder.
+				if (deleteFiles && queueItem.protocol === 'usenet' && queueItem.outputPath) {
+					await this.cleanupUsenetSource(queueItem.outputPath);
+				}
+				if (removeJob) result.error += ', removed from the download client';
+				result.error += ', searching for another release';
+				if (
+					queueItem.outputPath &&
+					(!deleteFiles || queueItem.protocol === 'usenet' || recovery.clientKeepsFiles) &&
+					(await fileExists(queueItem.outputPath))
+				) {
+					result.error += ` - files kept: ${queueItem.outputPath}`;
+				}
+			} else {
+				result.error += `, no other release searched: ${recovery.reason}`;
+			}
+		}
+
+		try {
+			await downloadMonitor.markFailed(queueItem.id, result.error, { terminalImport: true });
+		} catch (error) {
+			if (!startSearch || !interruptedMessage) throw error;
+			// The job may be gone, so the caller's own attempt to mark the row must
+			// say that and not name the database error. No search: the row still
+			// holds the slot the new grab needs.
+			logger.error(
+				{ queueItemId: queueItem.id, err: error },
+				'Could not store the outcome of a replaced download'
+			);
+			throw new Error(interruptedMessage, { cause: error });
+		}
+		// Last, because the failed row releases the slot the new grab needs.
+		startSearch?.();
 	}
 
 	/**
@@ -1617,7 +1678,7 @@ export class ImportService extends EventEmitter {
 			}
 			const fault = await this.findEmptyReleaseFault(queueItem, downloadPath);
 			if (fault) {
-				await this.failForReleaseFault(queueItem, fault, result);
+				await this.failForReleaseFault(queueItem, fault, result, canMoveFiles, importOptions);
 				return result;
 			}
 			result.error = 'No video files found in download';
@@ -2558,7 +2619,7 @@ export class ImportService extends EventEmitter {
 			}
 			const fault = await this.findEmptyReleaseFault(queueItem, downloadPath);
 			if (fault) {
-				await this.failForReleaseFault(queueItem, fault, result);
+				await this.failForReleaseFault(queueItem, fault, result, canMoveFiles, importOptions);
 				return result;
 			}
 			result.error = 'No video files found in download';
@@ -2728,6 +2789,7 @@ export class ImportService extends EventEmitter {
 			(id) => deferredEpisodeIds.has(id) || refusedEpisodeIds.includes(id)
 		);
 		let undeliveredScopeMessage: string | undefined;
+		let searchForUndelivered: (() => void) | undefined;
 		if (
 			result.success &&
 			nothingFailed &&
@@ -2770,6 +2832,18 @@ export class ImportService extends EventEmitter {
 							expiresInHours: ImportService.UNDELIVERED_SCOPE_BLOCKLIST_HOURS
 						}
 					);
+					// What it did contain is imported, so there is no job to remove;
+					// the wanted episodes are searched for again.
+					if (await isImportRecoveryEnabled()) {
+						const recovery = await downloadMonitor.startImportRecovery(queueItem, {
+							removeJob: false,
+							deleteFiles: false
+						});
+						if (recovery.started) searchForUndelivered = recovery.search;
+						undeliveredScopeMessage += recovery.started
+							? ', searching for another release'
+							: `, no other release searched: ${recovery.reason}`;
+					}
 				} catch (blocklistError) {
 					logger.warn(
 						{
@@ -2903,6 +2977,7 @@ export class ImportService extends EventEmitter {
 				// names a folder on the server.
 				statusReason: this.joinReasons(statusReason, partialImportMessage)
 			});
+			searchForUndelivered?.();
 
 			retry?.start?.();
 
@@ -2949,7 +3024,7 @@ export class ImportService extends EventEmitter {
 				result.failedFiles
 			);
 			if (fault) {
-				await this.failForReleaseFault(queueItem, fault, result);
+				await this.failForReleaseFault(queueItem, fault, result, canMoveFiles, importOptions);
 				return result;
 			}
 			result.error =

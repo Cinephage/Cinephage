@@ -56,6 +56,7 @@ export interface MonitoringSettings {
 	deadTorrentNoProgressMinutes: number;
 	deadTorrentStrikes: number;
 	deadTorrentPrivateAction: 'warn' | 'remove';
+	importRecoveryEnabled: boolean;
 }
 
 /** The dead-torrent fields of the monitoring settings (download client modal). */
