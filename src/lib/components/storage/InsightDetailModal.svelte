@@ -1,7 +1,18 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import { untrack } from 'svelte';
-	import { AlertTriangle, X, File, Folder, Film, Monitor, Tv, Info, Search } from '@lucide/svelte';
+	import {
+		AlertTriangle,
+		X,
+		File,
+		Folder,
+		EighthNotes,
+		Film,
+		Monitor,
+		Tv,
+		Info,
+		Search
+	} from '@lucide/svelte';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
@@ -469,6 +480,8 @@
 									<Tv class="h-4 w-4 shrink-0 text-base-content/40" />
 								{:else if group.kind === 'episode'}
 									<Monitor class="h-4 w-4 shrink-0 text-base-content/40" />
+								{:else if group.kind === 'album'}
+									<EighthNotes class="h-4 w-4 shrink-0 text-base-content/40" />
 								{:else if group.kind === 'folder'}
 									<Folder class="h-4 w-4 shrink-0 text-base-content/40" />
 								{:else}
@@ -527,7 +540,7 @@
 									<p class="text-xs text-base-content/70">
 										{getRemediation(insight.insightType, flatItem)}
 									</p>
-									<div class="mt-2 flex gap-1">
+									<div class="mt-2 flex gap-1" class:hidden={flatItem.kind === 'album'}>
 										{#if insight.insightType === 'quality-below-cutoff'}
 											<button
 												class="btn btn-ghost btn-xs"
@@ -675,7 +688,7 @@
 												<p class="text-xs text-base-content/70">
 													{getRemediation(insight.insightType, item)}
 												</p>
-												<div class="mt-2 flex gap-1">
+												<div class="mt-2 flex gap-1" class:hidden={item.kind === 'album'}>
 													{#if insight.insightType === 'quality-below-cutoff'}
 														<button
 															class="btn btn-ghost btn-xs"

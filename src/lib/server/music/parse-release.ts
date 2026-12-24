@@ -198,6 +198,23 @@ export function matchesTier(tier: MusicTier, parsed: ParsedMusicRelease): boolea
 	return true;
 }
 
+/** Whether a file already on disk satisfies a profile, by its probed audio. */
+export function fileMeetsProfile(
+	profile: MusicQualityProfile,
+	file: { format: string | null; bitDepth: number | null; bitrateKbps: number | null }
+): boolean {
+	const format = (file.format?.toLowerCase() ?? 'unknown') as ParsedMusicRelease['format'];
+	const tierIndex = profile.tiers.findIndex((tier) =>
+		matchesTier(tier, {
+			format,
+			lossless: format === 'flac' || format === 'alac' || format === 'wav',
+			bitDepth: file.bitDepth,
+			bitrateKbps: file.bitrateKbps
+		} as ParsedMusicRelease)
+	);
+	return tierIndex === 0 || (tierIndex > 0 && profile.allowFallback);
+}
+
 /**
  * Grade one candidate: first matching tier, then a tie-break score inside it.
  *

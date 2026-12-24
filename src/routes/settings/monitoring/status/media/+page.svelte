@@ -1,7 +1,16 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { Search, HardDrive, Film, Tv, X, SlidersHorizontal, ChevronDown } from '@lucide/svelte';
+	import {
+		Search,
+		HardDrive,
+		Film,
+		Tv,
+		EighthNotes,
+		X,
+		SlidersHorizontal,
+		ChevronDown
+	} from '@lucide/svelte';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
 	import { MediaExplorerTable } from '#lib/components/status/index.js';
 	import { createProgressiveRenderer } from '#lib/utils/progressive-render.svelte.ts';
@@ -22,7 +31,9 @@
 
 	const filteredItems = $derived(
 		searchQuery.trim()
-			? data.items.filter((item) => item.title.toLowerCase().includes(searchQuery.toLowerCase()))
+			? data.items.filter((item) =>
+					`${item.artistName ?? ''} ${item.title}`.toLowerCase().includes(searchQuery.toLowerCase())
+				)
 			: data.items
 	);
 
@@ -140,6 +151,10 @@
 			<Tv class="h-3 w-3" />
 			{data.seriesCount} Series
 		</span>
+		<span class="badge badge-ghost badge-sm">
+			<EighthNotes class="h-3 w-3" />
+			{data.albumCount} Album{data.albumCount !== 1 ? 's' : ''}
+		</span>
 		{#if hasActiveFilters}
 			<button class="btn gap-1 btn-ghost text-base-content/50 btn-xs" onclick={handleClearAll}>
 				<X class="h-3 w-3" />
@@ -173,6 +188,13 @@
 				>
 					<Tv class="h-3.5 w-3.5" />
 					TV
+				</button>
+				<button
+					class="btn join-item btn-sm {data.filters.type === 'music' ? 'btn-primary' : 'btn-ghost'}"
+					onclick={() => updateUrlParam('type', 'music')}
+				>
+					<EighthNotes class="h-3.5 w-3.5" />
+					Music
 				</button>
 			</div>
 
