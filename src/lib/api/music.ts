@@ -1,4 +1,10 @@
 import { apiGet, apiPost } from './client.js';
+import type {
+	MusicAddKind,
+	MusicAddProvider,
+	MusicAddReleases,
+	MusicAddRow
+} from '#lib/types/music-add.js';
 
 export interface AddMusicAlbumRequest {
 	/** Exactly one of releaseGroupMbid or deezerAlbumId. */
@@ -45,8 +51,10 @@ export async function bulkAddMusicAlbums(payload: BulkAddMusicAlbumsRequest) {
 }
 
 export interface AddMusicArtistRequest {
-	artist: { mbid: string; name: string };
+	artist: { mbid: string; name: string; sortName?: string | null };
 	limit?: number;
+	/** MusicBrainz release-group types to take; default albums and EPs. */
+	primaryTypes?: string[];
 	libraryId?: string | null;
 	rootFolderId?: string | null;
 	monitored?: boolean;
@@ -63,6 +71,27 @@ export interface AddMusicArtistResponse {
 
 export async function addMusicArtist(payload: AddMusicArtistRequest) {
 	return apiPost<AddMusicArtistResponse>('/api/music/artists', payload);
+}
+
+export interface SearchMusicToAddRequest {
+	provider: MusicAddProvider;
+	kind: MusicAddKind;
+	q: string;
+	artist?: string;
+}
+
+export async function searchMusicToAdd({ artist, ...rest }: SearchMusicToAddRequest) {
+	return apiGet<{ success: boolean; results: MusicAddRow[] }>('/api/music/add-search', {
+		...rest,
+		...(artist ? { artist } : {})
+	});
+}
+
+export async function getDeezerDiscography(deezerArtistId: number, releases: MusicAddReleases) {
+	return apiGet<{ success: boolean; albumIds: string[] }>('/api/music/add-search/discography', {
+		deezerArtistId: String(deezerArtistId),
+		releases
+	});
 }
 
 export interface MusicAlbumTrackSummary {

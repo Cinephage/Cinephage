@@ -135,8 +135,6 @@ export const load: PageServerLoad = async ({ url }) => {
 			isBuiltIn: profile.isBuiltIn,
 			isDefault: profile.isDefault
 		})),
-		/** What an unassigned album inherits here: the library's profile first. */
-		defaultProfileName: musicProfileService.resolve(null, null, library?.qualityProfileId).name,
 		scanIssueCount: musicScanIssueService.countPending(),
 		counts: {
 			albums: counts.albums

@@ -12,7 +12,7 @@
 		ChevronDown,
 		Plus,
 		Mic2,
-		Music
+		Disc3
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
@@ -951,9 +951,9 @@
 					aria-label={m.music_typeLabel()}
 				>
 					{#if browse === 'albums'}
-						<EighthNotes class="h-4 w-4" />
+						<Disc3 class="h-4 w-4" />
 					{:else if browse === 'songs'}
-						<Music class="h-4 w-4" />
+						<EighthNotes class="h-4 w-4" />
 					{:else}
 						<Mic2 class="h-4 w-4" />
 					{/if}
@@ -1145,7 +1145,7 @@
 		{:else if browse === 'songs'}
 			{#if songs.length === 0 && !songsLoading}
 				<div class="flex flex-col items-center justify-center py-20 text-center opacity-50">
-					<Music class="mb-4 h-20 w-20" />
+					<EighthNotes class="mb-4 h-20 w-20" />
 					<p class="text-2xl font-bold">{m.music_noFilterMatch()}</p>
 					<button class="btn mt-6 btn-primary" onclick={clearFilters}>
 						{m.library_movies_clearFilters()}
@@ -1336,6 +1336,5 @@
 	open={addOpen}
 	onClose={() => (addOpen = false)}
 	libraryId={data.library?.id ?? null}
-	defaultProfileName={data.defaultProfileName}
 	defaultSearchOnAdd={data.library?.defaultSearchOnAdd ?? true}
 />
