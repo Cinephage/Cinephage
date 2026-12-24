@@ -2,10 +2,11 @@
  * Audio-language shortfall verification (audio-language acquisition design
  * 2026-09-15, phase D).
  *
- * Compares the ffprobe ground truth stored on media files
- * (`mediaInfo.audioLanguages`, the only definitive audio evidence) against
- * the item's effective audio preference and maintains the
- * `language_shortfall` flag on movies/series.
+ * Compares the ffprobe ground truth stored on media files (the only
+ * definitive audio evidence) against the item's effective audio preference
+ * and maintains the `language_shortfall` flag on movies/series. The evidence
+ * is the per-track inventory `mediaInfo.streams.audio`; a file without one
+ * is judged on the summary `mediaInfo.audioLanguages`.
  *
  * Truth table (`evaluateShortfall`):
  *  - no probed audio languages (unknown)     → 'unknown'  (never punished)
@@ -34,6 +35,7 @@ import {
 } from './audio-preference';
 import { resolveAudioPreferenceForItem } from './audio-preference-resolver';
 import { createChildLogger } from '#lib/logging/index.js';
+import type { StreamInventory } from '#lib/types/playback.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
 
@@ -90,11 +92,33 @@ function neutralPreference(preference: EffectiveAudioPreference): boolean {
 	);
 }
 
+/**
+ * The language tag of every probed audio track of a file, `undefined` for a
+ * track without one.
+ *
+ * `mediaInfo.audioLanguages` lists the tagged tracks only (the probe drops a
+ * track without a language tag), so on its own it cannot tell a fully tagged
+ * file from one with an extra track of unknown language. The per-track
+ * inventory can. Files probed before the inventory existed, and probed
+ * `.strm` targets, only have the summary and are judged on that. So is a
+ * stored inventory that cannot be read: this must not turn into a failed
+ * recalculation.
+ */
+export function probedAudioTrackLanguages(
+	mediaInfo: { audioLanguages?: string[]; streams?: StreamInventory } | null | undefined
+): Array<string | undefined> {
+	const inventory = mediaInfo?.streams;
+	if (inventory && !inventory.approximate && Array.isArray(inventory.audio)) {
+		return inventory.audio.map((track) => track.language);
+	}
+	return mediaInfo?.audioLanguages ?? [];
+}
+
 /** Recalculate and persist the movie's shortfall flag. Returns the flag. */
 export async function recalculateMovieShortfall(movieId: string): Promise<boolean> {
 	try {
 		const files = await db
-			.select({ audioLanguages: movieFiles.mediaInfo })
+			.select({ mediaInfo: movieFiles.mediaInfo })
 			.from(movieFiles)
 			.where(eq(movieFiles.movieId, movieId));
 		const preference = await resolveAudioPreferenceForItem('movie', movieId);
@@ -103,7 +127,7 @@ export async function recalculateMovieShortfall(movieId: string): Promise<boolea
 			!neutralPreference(preference) &&
 			files.some(
 				(file) =>
-					evaluateShortfall(preference, file.audioLanguages?.audioLanguages ?? []) === 'shortfall'
+					evaluateShortfall(preference, probedAudioTrackLanguages(file.mediaInfo)) === 'shortfall'
 			);
 		await db
 			.update(movies)
@@ -128,7 +152,7 @@ export async function recalculateMovieShortfall(movieId: string): Promise<boolea
 export async function recalculateSeriesShortfall(seriesId: string): Promise<boolean> {
 	try {
 		const files = await db
-			.select({ audioLanguages: episodeFiles.mediaInfo })
+			.select({ mediaInfo: episodeFiles.mediaInfo })
 			.from(episodeFiles)
 			.where(eq(episodeFiles.seriesId, seriesId));
 		const preference = await resolveAudioPreferenceForItem('series', seriesId);
@@ -138,7 +162,7 @@ export async function recalculateSeriesShortfall(seriesId: string): Promise<bool
 			!neutralPreference(preference) &&
 			files.some(
 				(file) =>
-					evaluateShortfall(preference, file.audioLanguages?.audioLanguages ?? []) === 'shortfall'
+					evaluateShortfall(preference, probedAudioTrackLanguages(file.mediaInfo)) === 'shortfall'
 			);
 		await db
 			.update(series)
