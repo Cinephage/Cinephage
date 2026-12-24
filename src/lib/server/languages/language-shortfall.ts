@@ -12,7 +12,9 @@
  *  - no expectation (neutral preference)     → 'satisfied'
  *  - audio matches original (preferOriginal) or any preferred language
  *                                            → 'satisfied'
- *  - probed audio known, matches neither     → 'shortfall'
+ *  - no match, but a track has no usable tag → 'unknown'  (never punished)
+ *  - every track tagged, matches neither     → 'shortfall'
+ * With `requireAll` a match means that every listed language is present.
  *
  * The stored flag depends on the files AND on the profile chain (item, library,
  * instance default), so it goes stale whenever a file is removed or a profile
@@ -41,6 +43,10 @@ function usable(tag: unknown): tag is string {
 	return typeof tag === 'string' && tag.trim() !== '' && tag.trim().toLowerCase() !== 'und';
 }
 
+/**
+ * `audioLanguages` holds one entry per audio track. An entry without a usable
+ * tag (missing, empty, `und`) stands for a track whose language is not known.
+ */
 export function evaluateShortfall(
 	preference: EffectiveAudioPreference,
 	audioLanguages: Array<string | undefined | null>
@@ -51,12 +57,20 @@ export function evaluateShortfall(
 	const hasOriginalSignal = originalLanguageCounts(preference);
 	if (preference.languages.length === 0 && !hasOriginalSignal) return 'satisfied';
 
+	// A track without a usable tag may hold any language, the wanted one
+	// included. The tagged tracks can still prove the preference met; they are
+	// no longer taken as proof that it is missed. Deliberately one rule for
+	// every case: untagged tracks are not counted against the number of
+	// languages a requireAll list still misses.
+	const unmet: ShortfallEvaluation =
+		probed.length < audioLanguages.length ? 'unknown' : 'shortfall';
+
 	// requireAll: every listed language must be in the probed audio, not just one.
 	if (preference.requireAll === true && preference.languages.length > 0) {
 		const missing = preference.languages.filter(
 			(pref) => !probed.some((tag) => languageMatches(tag, pref))
 		);
-		return missing.length === 0 ? 'satisfied' : 'shortfall';
+		return missing.length === 0 ? 'satisfied' : unmet;
 	}
 
 	if (
@@ -67,7 +81,7 @@ export function evaluateShortfall(
 	) {
 		return 'satisfied';
 	}
-	return 'shortfall';
+	return unmet;
 }
 
 function neutralPreference(preference: EffectiveAudioPreference): boolean {

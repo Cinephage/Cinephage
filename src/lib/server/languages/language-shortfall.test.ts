@@ -69,6 +69,68 @@ describe('evaluateShortfall (truth table)', () => {
 			)
 		).toBe('shortfall');
 	});
+
+	describe('with a track that has no usable language tag', () => {
+		const german = preference({ preferOriginal: false, languages: ['de'] });
+
+		it('keeps the shortfall when every track is tagged and none matches', () => {
+			expect(evaluateShortfall(german, ['eng'])).toBe('shortfall');
+			expect(evaluateShortfall(german, ['eng', 'fra'])).toBe('shortfall');
+		});
+
+		it('returns unknown when an untagged track sits next to a non-matching one', () => {
+			// The untagged track may well be the wanted language.
+			expect(evaluateShortfall(german, ['eng', undefined])).toBe('unknown');
+			expect(evaluateShortfall(german, ['eng', null])).toBe('unknown');
+			expect(evaluateShortfall(german, ['eng', ''])).toBe('unknown');
+			expect(evaluateShortfall(german, ['eng', ' '])).toBe('unknown');
+			expect(evaluateShortfall(german, ['eng', 'und'])).toBe('unknown');
+			expect(evaluateShortfall(german, [undefined, 'eng', 'fra'])).toBe('unknown');
+			expect(evaluateShortfall(german, ['eng', 'eng', undefined])).toBe('unknown');
+		});
+
+		it('returns unknown when every track is untagged', () => {
+			expect(evaluateShortfall(german, [undefined])).toBe('unknown');
+			expect(evaluateShortfall(german, ['und', undefined])).toBe('unknown');
+		});
+
+		it('stays satisfied when a tagged track matches, whatever else is there', () => {
+			expect(evaluateShortfall(german, ['deu', undefined])).toBe('satisfied');
+			expect(evaluateShortfall(german, ['und', 'eng', 'ger'])).toBe('satisfied');
+		});
+
+		it('applies the same rule to the original-language signal', () => {
+			const original = preference({ preferOriginal: true, originalLanguage: 'ja', languages: [] });
+			expect(evaluateShortfall(original, ['eng'])).toBe('shortfall');
+			expect(evaluateShortfall(original, ['eng', undefined])).toBe('unknown');
+			expect(evaluateShortfall(original, ['jpn', undefined])).toBe('satisfied');
+		});
+
+		it('stays satisfied under a neutral preference', () => {
+			expect(evaluateShortfall(preference(), ['eng', undefined])).toBe('satisfied');
+		});
+
+		describe('under requireAll', () => {
+			const both = preference({ preferOriginal: false, languages: ['en', 'es'], requireAll: true });
+
+			it('returns unknown as soon as one track is untagged and a language is missing', () => {
+				expect(evaluateShortfall(both, ['eng'])).toBe('shortfall');
+				expect(evaluateShortfall(both, ['eng', 'ita'])).toBe('shortfall');
+				expect(evaluateShortfall(both, ['eng', undefined])).toBe('unknown');
+				expect(evaluateShortfall(both, ['eng', 'spa', undefined])).toBe('satisfied');
+			});
+
+			it('does not count untagged tracks against the missing languages', () => {
+				// Both languages are missing and one track cannot hold two, so this
+				// file provably falls short. It is reported as unknown all the same:
+				// the rule stays "a shortfall needs every track tagged", which is
+				// what a file with a single untagged track already got.
+				expect(evaluateShortfall(both, ['ita', undefined])).toBe('unknown');
+				expect(evaluateShortfall(both, ['ita', 'und'])).toBe('unknown');
+				expect(evaluateShortfall(both, [undefined])).toBe('unknown');
+			});
+		});
+	});
 });
 
 describe('recalculateMovieShortfall (persistence)', () => {
