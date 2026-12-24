@@ -26,7 +26,8 @@
  *
  * The same evidence also judges the release a file came from:
  * `findMislabelledAudio` tells when its title promised a wanted language that
- * the probe proves missing.
+ * the probe proves missing. And it guards the library: `findLostAudio` tells
+ * whether replacing a file would cost a wanted language.
  */
 
 import { db } from '#lib/server/db/index.js';
@@ -289,6 +290,88 @@ export function findDisprovedAudioClaim(
 			(preference.requireAll === true || ranksBetter(language, [...probed], preference))
 	);
 	return claimed.length > 0 ? { claimed, probed: [...probed] } : null;
+}
+
+export interface AudioLoss {
+	/** Listed languages of the existing file that the new file does not make up for. */
+	lost: string[];
+	/** What the new file contains instead. */
+	incoming: string[];
+}
+
+/**
+ * Listed languages that would be lost if `incoming` took the place of
+ * `existing`, or null.
+ *
+ * The list is ordered, so a file costs something as soon as the existing one
+ * has a language that ranks better than every listed language of the new one:
+ * with "German, English" an English file does not replace a German one, but a
+ * German file replaces an English one. The ranking is that of the release
+ * search, the original language included. With "require all" each listed
+ * language counts for itself.
+ *
+ * Both sides have to be proven: the new file by the strict rule that can also
+ * ban a release (`provenAudioLanguages`), the existing one by a track whose
+ * tag names the language. Other tracks of the existing file do not matter, a
+ * track without a tag takes nothing away from it.
+ *
+ * Only an explicit list counts. "Prefer original" without one is also what
+ * applies when no language profile was ever set up.
+ */
+export function findAudioLoss(
+	preference: EffectiveAudioPreference,
+	existing: ProbedMediaInfo,
+	incoming: ProbedMediaInfo
+): AudioLoss | null {
+	if (preference.languages.length === 0) return null;
+
+	const incomingLanguages = provenAudioLanguages(incoming);
+	if (!incomingLanguages) return null;
+	const existingLanguages = probedAudioTrackLanguages(existing).filter(
+		(tag): tag is string => usable(tag) && isValidLanguageCode(tag)
+	);
+
+	const has = (tags: string[], language: string) =>
+		tags.some((tag) => languageMatches(tag, language));
+	const lost = preference.languages.filter(
+		(language) =>
+			has(existingLanguages, language) &&
+			!has(incomingLanguages, language) &&
+			(preference.requireAll === true || ranksBetter(language, incomingLanguages, preference))
+	);
+	return lost.length > 0 ? { lost, incoming: [...new Set(incomingLanguages)] } : null;
+}
+
+/**
+ * `findAudioLoss` against every library file that an import would replace.
+ * One file that would be a loss is enough. Never throws: a failed lookup is
+ * no evidence, so the import goes on as if there were no preference.
+ */
+export async function findLostAudio(input: {
+	mediaType: 'movie' | 'series';
+	itemId: string;
+	existing: ProbedMediaInfo[];
+	incoming: ProbedMediaInfo;
+}): Promise<AudioLoss | null> {
+	const { mediaType, itemId, existing, incoming } = input;
+	if (existing.length === 0) return null;
+	try {
+		const preference = await resolveAudioPreferenceForItem(mediaType, itemId);
+		const losses = existing
+			.map((file) => findAudioLoss(preference, file, incoming))
+			.filter((loss): loss is AudioLoss => loss !== null);
+		if (losses.length === 0) return null;
+		return {
+			lost: [...new Set(losses.flatMap((loss) => loss.lost))],
+			incoming: losses[0].incoming
+		};
+	} catch (error) {
+		logger.warn(
+			{ mediaType, itemId, error: error instanceof Error ? error.message : String(error) },
+			'Could not compare the audio of an import with the existing files'
+		);
+		return null;
+	}
 }
 
 /** Every name of an item whose words must not be read as language tags. */

@@ -63,9 +63,11 @@ import { unlinkSync } from 'node:fs';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { mediaInfoService, MediaInfoService } from '#lib/server/library/media-info.js';
 import {
+	findLostAudio,
 	findMislabelledAudio,
 	recalculateMovieShortfall,
-	recalculateShortfallForEpisode
+	recalculateShortfallForEpisode,
+	type AudioLoss
 } from '#lib/server/languages/language-shortfall.js';
 import { getLanguageName } from '#lib/shared/languages.js';
 import {
@@ -87,6 +89,7 @@ import {
 } from './import-failures.js';
 import { classifyImportCandidate } from './import-candidate.js';
 import { DANGEROUS_EXTENSIONS, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
+import { AUDIO_KEPT_PHRASE, AUDIO_KEPT_PHRASE_PLURAL } from '#lib/types/activity.js';
 import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
@@ -179,6 +182,22 @@ export interface ImportResult {
 	};
 	/** How the file reached its destination (hardlink/copy/move/symlink). */
 	transferMode?: TransferMode;
+	/**
+	 * The file lacks a wanted audio language that the library file has. On a
+	 * failed result this is why the file was refused.
+	 */
+	audioLoss?: AudioLoss;
+	/** What the probe found in a refused file, evidence for the pack verdict. */
+	refusedMediaInfo?: ProbedMediaInfo;
+}
+
+type ProbedMediaInfo = (typeof movieFiles.$inferSelect)['mediaInfo'];
+
+/** A release whose title claims an audio language that its files lack. */
+interface MislabelVerdict {
+	/** The text for the history entry. */
+	message: string;
+	blocklisted: boolean;
 }
 
 /**
@@ -1299,7 +1318,9 @@ export class ImportService extends EventEmitter {
 			} else if (result.deferred) {
 				worker.fail(result.error || 'Import failed');
 			} else {
-				worker.fail(result.error || 'Import failed');
+				worker.fail(result.error || 'Import failed', {
+					expected: result.failureReason === 'audio_language_loss'
+				});
 				// Persist import failure for diagnostic reports (fire-and-forget)
 				const downloadPath = queueItem.outputPath || queueItem.clientDownloadPath;
 				recordImportFailure({
@@ -1527,6 +1548,51 @@ export class ImportService extends EventEmitter {
 			destPath = join(movieFolder, duplicateOf.relativePath);
 		}
 
+		const importedMetadata = this.buildImportedMetadata(queueItem, mainFile.path, mediaInfo);
+		const newResolution = importedMetadata.quality?.resolution as Resolution | undefined;
+		const { multiQuality } = await resolveMovieMultiQuality(
+			movie.desiredQualities,
+			movie.scoringProfileId
+		);
+
+		// Audio guard, before anything of an existing file is touched: the
+		// transfer overwrites a file at the destination path, and the files
+		// selected below are deleted after it.
+		const wouldRetire = new Set(
+			computeMovieReplacement({
+				existingFiles,
+				newResolution,
+				multiQuality,
+				retire: true,
+				keepFileIds: duplicateOf ? [duplicateOf.id] : []
+			})
+		);
+		const audioLoss = await findLostAudio({
+			mediaType: 'movie',
+			itemId: movie.id,
+			existing: existingFiles
+				.filter(
+					(file) =>
+						!this.isStreamingPlaceholder(file) &&
+						(wouldRetire.has(file.id) || (!duplicateOf && file.relativePath === destFileName))
+				)
+				.map((file) => file.mediaInfo),
+			incoming: mediaInfo
+		});
+		if (audioLoss && queueItem.isAutomatic) {
+			const error = this.describeRefusedFiles([audioLoss]);
+			result.failedFiles.push({
+				success: false,
+				sourcePath: mainFile.path,
+				error,
+				audioLoss,
+				refusedMediaInfo: mediaInfo
+			});
+			worker.fileProcessed(basename(mainFile.path), false, error);
+			await this.failRefusedImport(queueItem, worker, result);
+			return result;
+		}
+
 		// Grab-time upgrade flag is advisory only; the actual replacement is
 		// recomputed from current state after the transfer (below).
 		const isUpgrade = queueItem.isUpgrade || false;
@@ -1642,8 +1708,6 @@ export class ImportService extends EventEmitter {
 			}
 		}
 
-		const importedMetadata = this.buildImportedMetadata(queueItem, mainFile.path, mediaInfo);
-
 		// Create or update file record (deduplication). A content-identity
 		// match reuses the existing row's path, not the freshly computed name.
 		const relativePath = duplicateOf ? duplicateOf.relativePath : destFileName;
@@ -1704,9 +1768,11 @@ export class ImportService extends EventEmitter {
 		// Audio-language verification (phase D): compare probed audio against
 		// the effective preference and maintain the shortfall flag.
 		await recalculateMovieShortfall(movie.id);
-		const mislabelledMessage = await this.blocklistMislabelledRelease(queueItem, worker, [
-			mediaInfo
-		]);
+		const mislabelled = await this.blocklistMislabelledRelease(queueItem, worker, [mediaInfo]);
+		const statusReason = this.joinReasons(
+			mislabelled?.message,
+			audioLoss ? this.reportManualLoss(worker, [audioLoss]) : undefined
+		);
 
 		result.totalSize = transferResult.sizeBytes || 0;
 		result.success = true;
@@ -1724,11 +1790,6 @@ export class ImportService extends EventEmitter {
 		// movie's files: the pre-transfer snapshot can be outdated (scanner
 		// activity during the transfer window).
 		const currentFiles = await db.select().from(movieFiles).where(eq(movieFiles.movieId, movie.id));
-		const { multiQuality } = await resolveMovieMultiQuality(
-			movie.desiredQualities,
-			movie.scoringProfileId
-		);
-		const newResolution = importedMetadata.quality?.resolution as Resolution | undefined;
 		const replaceIdSet = new Set(
 			computeMovieReplacement({
 				existingFiles: currentFiles,
@@ -1842,7 +1903,7 @@ export class ImportService extends EventEmitter {
 			releaseGroup: fileData.releaseGroup,
 			quality: fileData.quality,
 			transferMode: transferResult.mode,
-			statusReason: mislabelledMessage
+			statusReason
 		});
 
 		logger.info(
@@ -1983,14 +2044,16 @@ export class ImportService extends EventEmitter {
 	 * automatic searches from picking the same release again. As for #653,
 	 * interactive grabs are reported but never blocklisted.
 	 *
-	 * @returns the reason for the history entry, undefined when nothing is wrong
+	 * @param refused - the losses when no file was imported because of them
+	 * @returns undefined when nothing is wrong
 	 */
 	private async blocklistMislabelledRelease(
 		queueItem: typeof downloadQueue.$inferSelect,
 		worker: ImportWorker,
-		files: Array<(typeof movieFiles.$inferSelect)['mediaInfo']>,
-		episodeIds?: string[]
-	): Promise<string | undefined> {
+		files: ProbedMediaInfo[],
+		episodeIds?: string[],
+		refused?: AudioLoss[]
+	): Promise<MislabelVerdict | undefined> {
 		const itemId = queueItem.movieId ?? queueItem.seriesId;
 		if (!itemId) return undefined;
 		const mislabelled = await findMislabelledAudio({
@@ -2002,10 +2065,11 @@ export class ImportService extends EventEmitter {
 		});
 		if (!mislabelled) return undefined;
 
-		const names = (tags: string[]) => [...new Set(tags.map(getLanguageName))].join(', ');
 		const message =
-			`Release title claims ${names(mislabelled.claimed)} audio,` +
-			` but the imported audio is ${names(mislabelled.probed)}` +
+			`Release title claims ${this.languageNames(mislabelled.claimed)} audio, but ` +
+			(refused
+				? this.describeRefusedFiles(refused)
+				: `the imported audio is ${this.languageNames(mislabelled.probed)}`) +
 			(queueItem.isAutomatic ? ' - automatic searches will skip this release' : '');
 		worker.log('warn', message);
 		logger.warn(
@@ -2015,36 +2079,142 @@ export class ImportService extends EventEmitter {
 				isAutomatic: queueItem.isAutomatic,
 				...mislabelled
 			},
-			'Imported release does not contain the audio language its title claims'
+			'Release does not contain the audio language its title claims'
 		);
 
-		if (queueItem.isAutomatic) {
-			try {
-				blocklistService.addToBlocklist(
-					{
-						title: queueItem.title,
-						infoHash: queueItem.infoHash ?? undefined,
-						indexerId: queueItem.indexerId ?? undefined,
-						size: queueItem.size ?? undefined,
-						protocol: queueItem.protocol
-					},
-					{
-						movieId: queueItem.movieId ?? undefined,
-						seriesId: queueItem.seriesId ?? undefined,
-						episodeIds: queueItem.episodeIds ?? undefined,
-						reason: 'bad_release',
-						message,
-						expiresInHours: ImportService.MISLABELLED_AUDIO_BLOCKLIST_HOURS
-					}
-				);
-			} catch (blocklistError) {
-				logger.warn(
-					{ queueId: queueItem.id, title: queueItem.title, err: blocklistError },
-					'Failed to blocklist release with a disproved audio claim'
-				);
-			}
+		const blocklisted = this.blocklistForAudio(
+			queueItem,
+			'bad_release',
+			message,
+			ImportService.MISLABELLED_AUDIO_BLOCKLIST_HOURS
+		);
+		return { message, blocklisted };
+	}
+
+	/** Blocklist an automatic grab because of its audio. Returns whether it is. */
+	private blocklistForAudio(
+		queueItem: typeof downloadQueue.$inferSelect,
+		reason: 'bad_release' | 'import_failed',
+		message: string,
+		expiresInHours: number
+	): boolean {
+		if (!queueItem.isAutomatic) return false;
+		try {
+			blocklistService.addToBlocklist(
+				{
+					title: queueItem.title,
+					infoHash: queueItem.infoHash ?? undefined,
+					indexerId: queueItem.indexerId ?? undefined,
+					size: queueItem.size ?? undefined,
+					protocol: queueItem.protocol
+				},
+				{
+					movieId: queueItem.movieId ?? undefined,
+					seriesId: queueItem.seriesId ?? undefined,
+					episodeIds: queueItem.episodeIds ?? undefined,
+					reason,
+					message,
+					expiresInHours
+				}
+			);
+			return true;
+		} catch (blocklistError) {
+			logger.warn(
+				{ queueId: queueItem.id, title: queueItem.title, reason, err: blocklistError },
+				'Failed to blocklist release because of its audio'
+			);
+			return false;
 		}
+	}
+
+	/**
+	 * A placeholder holds no media of its own, only what a stream offered when
+	 * it was probed. It yields to any real file, so its audio protects nothing.
+	 */
+	private isStreamingPlaceholder(file: { relativePath: string; isPlaceholder: boolean }): boolean {
+		return file.isPlaceholder || extname(file.relativePath).toLowerCase() === '.strm';
+	}
+
+	private languageNames(tags: string[]): string {
+		return [...new Set(tags.map(getLanguageName))].join(', ');
+	}
+
+	private joinReasons(...reasons: Array<string | undefined>): string | undefined {
+		return reasons.filter(Boolean).join('; ') || undefined;
+	}
+
+	/** "the file has only English audio; the existing file with German audio was kept" */
+	private describeRefusedFiles(losses: AudioLoss[]): string {
+		const incoming = this.languageNames(losses.flatMap((loss) => loss.incoming));
+		const lost = this.languageNames(losses.flatMap((loss) => loss.lost));
+		return losses.length === 1
+			? `the file has only ${incoming} audio; the existing file with ${lost} ${AUDIO_KEPT_PHRASE}`
+			: `the files have only ${incoming} audio; the existing files with ${lost} ${AUDIO_KEPT_PHRASE_PLURAL}`;
+	}
+
+	/**
+	 * A grab the user picked is imported even if it costs a wanted language.
+	 * Say so in the activity log and return the text for the history.
+	 */
+	private reportManualLoss(worker: ImportWorker, losses: AudioLoss[]): string {
+		const message =
+			`Imported with only ${this.languageNames(losses.flatMap((loss) => loss.incoming))} audio` +
+			` although the library had ${this.languageNames(losses.flatMap((loss) => loss.lost))} audio`;
+		worker.log('warn', message);
 		return message;
+	}
+
+	/**
+	 * End an automatic import of which every file was refused because it would
+	 * have cost a wanted audio language. Nothing in the library was touched and
+	 * the download is left where it is. Terminal: the same files cannot give a
+	 * different answer.
+	 *
+	 * The release is blocklisted either way, or the next upgrade search, which
+	 * judges by title, would download it again. `bad_release` is for a title
+	 * that lied; an honest one gets the entry of a failed import.
+	 */
+	private async failRefusedImport(
+		queueItem: typeof downloadQueue.$inferSelect,
+		worker: ImportWorker,
+		result: ImportJobResult
+	): Promise<void> {
+		const losses = result.failedFiles.flatMap((file) => file.audioLoss ?? []);
+		const mislabelled = await this.blocklistMislabelledRelease(
+			queueItem,
+			worker,
+			result.failedFiles.map((file) => file.refusedMediaInfo ?? null),
+			result.failedFiles.flatMap((file) => file.episodeIds ?? []),
+			losses
+		);
+		let message = mislabelled?.message;
+		if (!message) {
+			message =
+				`Not imported: ${this.describeRefusedFiles(losses)}` +
+				' - automatic searches will skip this release';
+			worker.log('warn', message);
+			this.blocklistForAudio(
+				queueItem,
+				'import_failed',
+				message,
+				ImportService.IMPORT_FAILURE_BLOCKLIST_HOURS
+			);
+		}
+		logger.info(
+			{
+				queueId: queueItem.id,
+				title: queueItem.title,
+				movieId: queueItem.movieId,
+				seriesId: queueItem.seriesId,
+				losses
+			},
+			'Refused an import that would cost a wanted audio language'
+		);
+
+		result.error = message;
+		result.failureStage = 'transfer';
+		result.failureReason = 'audio_language_loss';
+		await downloadMonitor.markFailed(queueItem.id, message, { terminalImport: true });
 	}
 
 	/**
@@ -2280,6 +2450,25 @@ export class ImportService extends EventEmitter {
 		// Consider success if at least one file imported
 		result.success = result.importedFiles.length > 0;
 
+		// A file refused by the audio guard is a decision, not a failure: its
+		// episodes keep the file they have.
+		const refusedFiles = result.failedFiles.filter((file) => file.audioLoss);
+		const refusedEpisodeIds = refusedFiles.flatMap((file) => file.episodeIds ?? []);
+		const nothingFailed = refusedFiles.length === result.failedFiles.length;
+
+		if (refusedFiles.length > 0 && nothingFailed && !result.success) {
+			await this.failRefusedImport(queueItem, worker, result);
+			return result;
+		}
+
+		let refusedMessage: string | undefined;
+		if (refusedFiles.length > 0) {
+			refusedMessage =
+				`${refusedFiles.length} of ${videoFiles.length} files not imported: ` +
+				this.describeRefusedFiles(refusedFiles.flatMap((file) => file.audioLoss ?? []));
+			worker.log('warn', refusedMessage);
+		}
+
 		// Per-acquisition retirement (multi-file imports): retire old files once
 		// every file was tried, computed against the union of episode ids the
 		// IMPORTED files cover. A pack replaced by two single-episode files
@@ -2287,7 +2476,8 @@ export class ImportService extends EventEmitter {
 		// library holds for its episode stays, and it must not hold back the
 		// others: a pack often has files the library has no episode for (a season
 		// counted differently, creditless openings), and keeping every old file
-		// for them left the whole season twice in the library.
+		// for them left the whole season twice in the library. A file refused by
+		// the audio guard adds none either.
 		if (deferRetirement && deferredEpisodeIds.size > 0) {
 			await this.retireFullyCoveredEpisodeFiles(
 				seriesData,
@@ -2305,17 +2495,19 @@ export class ImportService extends EventEmitter {
 		// item closes as imported, the targeted episodes stay missing, and the
 		// next missing-content search re-grabs the identical release forever.
 		const targetedEpisodeIds = queueItem.episodeIds ?? [];
-		const deliveredAnyTargetEpisode = targetedEpisodeIds.some((id) => deferredEpisodeIds.has(id));
+		const deliveredAnyTargetEpisode = targetedEpisodeIds.some(
+			(id) => deferredEpisodeIds.has(id) || refusedEpisodeIds.includes(id)
+		);
 		let undeliveredScopeMessage: string | undefined;
 		if (
 			result.success &&
-			result.failedFiles.length === 0 &&
+			nothingFailed &&
 			targetedEpisodeIds.length > 0 &&
 			!deliveredAnyTargetEpisode
 		) {
 			undeliveredScopeMessage =
 				`Release did not contain any of the ${targetedEpisodeIds.length} requested episodes` +
-				` (${result.importedFiles.length} file(s) mapped to episodes already in the library)` +
+				` (${result.importedFiles.length + refusedFiles.length} file(s) mapped to episodes already in the library)` +
 				' - automatic searches will skip this release';
 			worker.log('warn', undeliveredScopeMessage);
 			logger.warn(
@@ -2363,19 +2555,23 @@ export class ImportService extends EventEmitter {
 		}
 
 		// A failed file may hold the promised language, so the verdict needs all
-		// of them. A release blocklisted for its scope needs no second verdict.
-		let mislabelledMessage: string | undefined;
-		if (result.success && result.failedFiles.length === 0 && !undeliveredScopeMessage) {
+		// of them. A refused file was probed and counts as evidence.
+		// A release blocklisted for its scope needs no second verdict.
+		let mislabelled: MislabelVerdict | undefined;
+		if (result.success && nothingFailed && !undeliveredScopeMessage) {
 			try {
 				const importedFiles = await db
 					.select({ mediaInfo: episodeFiles.mediaInfo })
 					.from(episodeFiles)
 					.where(inArray(episodeFiles.id, importedFileIds));
-				mislabelledMessage = await this.blocklistMislabelledRelease(
+				mislabelled = await this.blocklistMislabelledRelease(
 					queueItem,
 					worker,
-					importedFiles.map((file) => file.mediaInfo),
-					[...deferredEpisodeIds]
+					[
+						...importedFiles.map((file) => file.mediaInfo),
+						...refusedFiles.map((file) => file.refusedMediaInfo ?? null)
+					],
+					[...deferredEpisodeIds, ...refusedEpisodeIds]
 				);
 			} catch (error) {
 				// The files are in the library: this check must not fail the import.
@@ -2387,6 +2583,25 @@ export class ImportService extends EventEmitter {
 		}
 
 		if (result.success) {
+			// The refused episodes keep the file that made the search pick this
+			// release, so the next upgrade search would download it once more.
+			// Same entry as for a release of which every file was refused.
+			if (refusedMessage && !undeliveredScopeMessage && !mislabelled) {
+				refusedMessage += ' - automatic searches will skip this release';
+				this.blocklistForAudio(
+					queueItem,
+					'import_failed',
+					refusedMessage,
+					ImportService.IMPORT_FAILURE_BLOCKLIST_HOURS
+				);
+			}
+			const manualLosses = result.importedFiles.flatMap((file) => file.audioLoss ?? []);
+			const statusReason = this.joinReasons(
+				undeliveredScopeMessage ?? mislabelled?.message,
+				refusedMessage,
+				manualLosses.length > 0 ? this.reportManualLoss(worker, manualLosses) : undefined
+			);
+
 			// Mark as imported (protocol determines if it shows as 'seeding-imported' or 'imported').
 			// A single imported file is referenced directly; a multi-file batch
 			// (season pack) reports the series folder instead of an arbitrary one
@@ -2419,11 +2634,13 @@ export class ImportService extends EventEmitter {
 			// says what was left where.
 			let partialImportMessage: string | undefined;
 			if (result.failedFiles.length > 0) {
-				partialImportMessage =
-					`Imported ${result.importedFiles.length} of ${videoFiles.length} video files;` +
-					` ${result.failedFiles.length} could not be imported` +
-					(usenetSource ? ` - download folder kept: ${usenetSource}` : '');
-				worker.log('warn', partialImportMessage);
+				const keptFolder = usenetSource ? `download folder kept: ${usenetSource}` : undefined;
+				partialImportMessage = nothingFailed
+					? keptFolder
+					: `Imported ${result.importedFiles.length} of ${videoFiles.length} video files;` +
+						` ${result.failedFiles.length - refusedFiles.length} could not be imported` +
+						(keptFolder ? ` - ${keptFolder}` : '');
+				if (partialImportMessage) worker.log('warn', partialImportMessage);
 				logger.warn(
 					{
 						queueId: queueItem.id,
@@ -2447,9 +2664,9 @@ export class ImportService extends EventEmitter {
 				releaseGroup: representativeImport?.releaseGroup,
 				quality: representativeImport?.quality,
 				transferMode: representativeImport?.transferMode,
-				// At most one is set: the first excludes the verdict on the audio
-				// claim, and both need an import in which no file failed.
-				statusReason: undeliveredScopeMessage ?? partialImportMessage ?? mislabelledMessage
+				// The note about a partial import is not part of the notification: it
+				// names a folder on the server.
+				statusReason: this.joinReasons(statusReason, partialImportMessage)
 			});
 
 			logger.info(
@@ -2488,7 +2705,8 @@ export class ImportService extends EventEmitter {
 				});
 			}
 		} else {
-			result.error = 'Failed to import any episodes';
+			result.error =
+				'Failed to import any episodes' + (refusedMessage ? `; ${refusedMessage}` : '');
 			await downloadMonitor.markFailed(queueItem.id, result.error);
 		}
 
@@ -2724,6 +2942,34 @@ export class ImportService extends EventEmitter {
 		if (duplicateOf) {
 			relativePath = duplicateOf.relativePath;
 			destPath = join(seriesFolder, relativePath);
+		}
+
+		// Audio guard, see importMovie. Compared with every file that covers one
+		// of these episodes: which of them is retired may only be decided after
+		// the last file of a pack.
+		const audioLoss = await findLostAudio({
+			mediaType: 'series',
+			itemId: seriesData.id,
+			existing: existingFiles
+				.filter(
+					(file) =>
+						file.id !== duplicateOf?.id &&
+						!this.isStreamingPlaceholder(file) &&
+						(file.relativePath === relativePath ||
+							file.episodeIds?.some((id) => episodeIds.includes(id)))
+				)
+				.map((file) => file.mediaInfo),
+			incoming: mediaInfo
+		});
+		if (audioLoss && queueItem.isAutomatic) {
+			return {
+				success: false,
+				sourcePath: videoFile.path,
+				episodeIds,
+				error: this.describeRefusedFiles([audioLoss]),
+				audioLoss,
+				refusedMediaInfo: mediaInfo
+			};
 		}
 
 		let transferResult: TransferResult;
@@ -3157,7 +3403,8 @@ export class ImportService extends EventEmitter {
 			sceneName: fileData.sceneName,
 			releaseGroup: fileData.releaseGroup,
 			quality: fileData.quality,
-			transferMode: transferResult.mode
+			transferMode: transferResult.mode,
+			audioLoss: audioLoss ?? undefined
 		};
 	}
 

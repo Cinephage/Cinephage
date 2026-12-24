@@ -35,6 +35,7 @@ export type ImportFailureReason =
 	| 'transfer_failed'
 	| 'max_retries_exceeded'
 	| 'archive_only'
+	| 'audio_language_loss'
 	| 'no_linked_media'
 	// Unmatched tab skip reasons - see DownloadMonitorService's
 	// enrollUnmatchedDownloads/trackUnmatchedDownloads result.skipped reasons.
