@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { OpenSubtitlesProvider } from './OpenSubtitlesProvider';
 import type { SubtitleProviderConfig } from '../../types';
+import { ServiceUnavailable, TooManyRequests } from '../../errors/ProviderErrors';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -66,6 +67,57 @@ const DOWNLOAD_RESPONSE = {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+describe('OpenSubtitlesProvider - sign-in', () => {
+	const credentials = { username: 'user', password: 'pass' };
+	const search = { title: 'Inception', year: 2010, languages: ['en'] };
+
+	function serve(login: () => Response) {
+		const provider = new OpenSubtitlesProvider(makeConfig(credentials));
+		const fetch = vi
+			.spyOn(provider, 'fetchWithTimeout')
+			.mockImplementation(async (url) =>
+				url.includes('/login') ? login() : Response.json(SEARCH_RESPONSE)
+			);
+		const logins = () => fetch.mock.calls.filter(([url]) => url.includes('/login')).length;
+		return { provider, logins };
+	}
+
+	const accepted = () =>
+		Response.json({ token: 'jwt', user: { allowed_downloads: 20, vip: false } });
+
+	it('signs in once for searches that start together', async () => {
+		const { provider, logins } = serve(accepted);
+
+		await Promise.all([provider.search(search), provider.search(search), provider.search(search)]);
+
+		expect(logins()).toBe(1);
+	});
+
+	it('signs in again after a sign-in that failed', async () => {
+		let refused = true;
+		const { provider, logins } = serve(() =>
+			refused ? new Response('busy', { status: 503 }) : accepted()
+		);
+
+		await expect(provider.search(search)).rejects.toThrow(ServiceUnavailable);
+		refused = false;
+
+		await expect(provider.search(search)).resolves.toHaveLength(1);
+		expect(logins()).toBe(2);
+	});
+
+	it('reports a sign-in made too often as a rate limit', async () => {
+		const { provider } = serve(
+			() => new Response('1 req/sec per IP', { status: 429, headers: { 'Retry-After': '7' } })
+		);
+
+		const error = await provider.search(search).catch((e) => e);
+
+		expect(error).toBeInstanceOf(TooManyRequests);
+		expect(error.retryAfter).toBe(7);
+	});
+});
 
 describe('OpenSubtitlesProvider - authentication (Bug #180)', () => {
 	beforeEach(() => {
