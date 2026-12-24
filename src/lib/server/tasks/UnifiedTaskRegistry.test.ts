@@ -46,6 +46,15 @@ describe('UnifiedTaskRegistry', () => {
 		expect(getMaintenanceTasks().some((t) => t.id === 'generate-trickplay')).toBe(false);
 	});
 
+	it('fetches the broadcast times every day', () => {
+		const task = getUnifiedTaskById('series-airtime-backfill');
+		expect(task!.runEndpoint).toBe('/api/monitoring/search/series-airtime-backfill');
+		expect(task!.defaultIntervalHours).toBe(24);
+		expect(task!.intervalEditable).toBe(true);
+		expect(isScheduledTask('series-airtime-backfill')).toBe(true);
+		expect(getMaintenanceTasks().some((t) => t.id === 'series-airtime-backfill')).toBe(false);
+	});
+
 	it('keeps manual tasks unscheduled', () => {
 		expect(isScheduledTask('library-scan')).toBe(false);
 		expect(isScheduledTask('generate-trickplay')).toBe(true);

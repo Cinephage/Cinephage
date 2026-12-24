@@ -42,7 +42,7 @@ export async function executeSeriesAirtimeBackfillTask(
 		ctx?.checkCancelled();
 
 		if (!(await tvdbClient.isConfigured())) {
-			logger.warn('[SeriesAirtimeBackfill] TVDB API key not configured - nothing to do');
+			logger.debug('[SeriesAirtimeBackfill] TVDB API key not configured - nothing to do');
 			return {
 				taskType: 'series-airtime-backfill',
 				itemsProcessed: 0,

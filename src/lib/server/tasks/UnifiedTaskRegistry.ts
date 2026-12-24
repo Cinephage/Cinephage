@@ -210,6 +210,18 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		// 24h is a floor, not just a default, to keep that load sane.
 		minIntervalHours: 24,
 		intervalEditable: true
+	},
+	{
+		id: 'series-airtime-backfill',
+		name: 'Broadcast Times',
+		description:
+			'Fetch broadcast air times and days from TVDB for series that do not have them yet (TMDB does not provide an air time). Needs a TVDB API key.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/series-airtime-backfill',
+		intervalKey: 'series_airtime_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
 	}
 ];
 
@@ -272,14 +284,6 @@ const MAINTENANCE_TASKS: UnifiedTaskDefinition[] = [
 			'Populate per-region release events (theatrical, digital, physical, TV) for movies that have none, from TMDB. Resumable: each run picks up where the last one stopped, so it is safe to re-run and to cancel mid-way.',
 		category: 'maintenance',
 		runEndpoint: '/api/monitoring/search/release-event-backfill'
-	},
-	{
-		id: 'series-airtime-backfill',
-		name: 'Broadcast Times Backfill',
-		description:
-			'Fetch broadcast air times and days from TVDB for series that do not have them yet (TMDB does not provide an air time). Resumable and safe to re-run.',
-		category: 'maintenance',
-		runEndpoint: '/api/monitoring/search/series-airtime-backfill'
 	},
 	{
 		id: 'rotate-credentials',
