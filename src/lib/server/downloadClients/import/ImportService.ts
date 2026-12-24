@@ -326,7 +326,9 @@ export class ImportService extends EventEmitter {
 		}
 
 		// Check for any completed items that weren't imported (from previous runs)
-		this.checkPendingImports();
+		this.checkPendingImports().catch((err) => {
+			logger.error({ err }, 'Failed to look for imports left from the previous run');
+		});
 
 		// Reconcile the import-operations journal (migration 149): finish or
 		// flag interrupted imports so recovery is deterministic, never
@@ -364,7 +366,8 @@ export class ImportService extends EventEmitter {
 								error: 'replacement file no longer exists; retirement skipped to avoid data loss',
 								updatedAt: new Date().toISOString()
 							})
-							.where(eq(importOperations.id, op.id));
+							.where(eq(importOperations.id, op.id))
+							.run();
 						logger.warn(
 							{ operationId: op.id, newFileId: op.newFileId },
 							'[ImportService] Import journal replacement missing - retirement skipped'
@@ -405,7 +408,8 @@ export class ImportService extends EventEmitter {
 							completedAt: new Date().toISOString(),
 							updatedAt: new Date().toISOString()
 						})
-						.where(eq(importOperations.id, op.id));
+						.where(eq(importOperations.id, op.id))
+						.run();
 
 					logger.info(
 						{
@@ -424,7 +428,8 @@ export class ImportService extends EventEmitter {
 						error: 'interrupted before deterministic recovery was possible',
 						updatedAt: new Date().toISOString()
 					})
-					.where(eq(importOperations.id, op.id));
+					.where(eq(importOperations.id, op.id))
+					.run();
 			} catch (err) {
 				logger.warn(
 					{ operationId: op.id, err },
@@ -490,7 +495,7 @@ export class ImportService extends EventEmitter {
 				return false;
 			}
 		}
-		db.delete(episodeFiles).where(eq(episodeFiles.id, fileId));
+		db.delete(episodeFiles).where(eq(episodeFiles.id, fileId)).run();
 		logger.info(
 			{ fileId, path: fullPath },
 			'[ImportService] Journal recovery retired old episode file'
@@ -524,7 +529,7 @@ export class ImportService extends EventEmitter {
 				return false;
 			}
 		}
-		db.delete(movieFiles).where(eq(movieFiles.id, fileId));
+		db.delete(movieFiles).where(eq(movieFiles.id, fileId)).run();
 		logger.info({ fileId, path: fullPath }, '[ImportService] Journal recovery retired old file');
 		return true;
 	}
@@ -904,7 +909,7 @@ export class ImportService extends EventEmitter {
 			);
 			this.pendingImports.delete(queueItemId);
 			// Mark as failed in the database
-			downloadMonitor.markFailed(
+			await downloadMonitor.markFailed(
 				queueItemId,
 				`Import failed after ${attempts} attempts: ${reason}`,
 				{ terminalImport: true }
