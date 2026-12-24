@@ -307,7 +307,7 @@ import {
  *   of MusicBrainz for library artists.
  * Version 219: artists.link_state - why an artist has no MusicBrainz id.
  */
-export const CURRENT_SCHEMA_VERSION = 233;
+export const CURRENT_SCHEMA_VERSION = 235;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1844,6 +1844,9 @@ const TABLE_DEFINITIONS: string[] = [
 		"cover_url" text,
 		"year" integer,
 		"mbid" text,
+		"artist_name" text,
+		"primary_type" text,
+		"deezer_album_id" text,
 		"album_id" text REFERENCES "albums"("id") ON DELETE SET NULL,
 		"movie_id" text REFERENCES "movies"("id") ON DELETE SET NULL,
 		"series_id" text REFERENCES "series"("id") ON DELETE SET NULL,

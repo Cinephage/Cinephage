@@ -4,6 +4,8 @@ import { albums, artists } from '#lib/server/db/schema.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { validateRootFolder } from '#lib/server/library/LibraryAddService.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
+import { addOneMusicAlbum } from '#lib/server/music/addAlbum.js';
+import { matchStoredAlbum, storedAlbums } from '#lib/server/music/album-identity.js';
 import { searchAddedAlbums } from '#lib/server/music/MusicAutoSearch.js';
 import { musicBrainz, pickPrimaryRelease } from '#lib/server/music/musicbrainz.js';
 
@@ -28,6 +30,49 @@ export interface AddAlbumResult {
 	albumId: string;
 	/** False when the album was already stored and only linked. */
 	created: boolean;
+}
+
+/**
+ * The same for an album known only by its Deezer id. An album already stored,
+ * by that id or by name, is monitored and searched instead of added again.
+ */
+export async function addAlbumFromDeezer(input: {
+	deezerAlbumId: string;
+	title: string;
+	artistName: string;
+	primaryType: string | null;
+	rootFolderId: string;
+}): Promise<AddAlbumResult> {
+	await validateRootFolder(input.rootFolderId, 'music', { requireWritable: true });
+	const existing = matchStoredAlbum(storedAlbums(), {
+		deezerId: input.deezerAlbumId,
+		title: input.title,
+		artist: input.artistName,
+		primaryType: input.primaryType
+	});
+	if (existing) {
+		await db.update(albums).set({ monitored: true }).where(eq(albums.id, existing.id));
+		await searchAddedAlbums([
+			{ id: existing.id, title: existing.title, artistName: existing.artist }
+		]);
+		return { albumId: existing.id, created: false };
+	}
+
+	const owningLibrary = await getLibraryEntityService().resolveOwningLibraryForRootFolder(
+		input.rootFolderId,
+		'music'
+	);
+	const { albumId, created } = await addOneMusicAlbum(
+		{ deezerAlbumId: input.deezerAlbumId },
+		{
+			libraryId: owningLibrary.id,
+			rootFolderId: input.rootFolderId,
+			monitored: true,
+			searchOnAdd: true,
+			qualityProfileId: null
+		}
+	);
+	return { albumId, created };
 }
 
 /**

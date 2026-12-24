@@ -955,12 +955,14 @@
 			<!-- Music View: one chart request per selected genre feeds three shelves.
 			     Genres are a facet in the drawer, not a control row on the page. -->
 			<div class="animate-in fade-in space-y-5 duration-500">
-				<div class="flex items-center justify-end">
-					<button class="btn gap-2 btn-outline btn-sm" onclick={() => (importOpen = true)}>
-						<ListMusic class="h-4 w-4" />
-						{m.music_importPlaylist()}
-					</button>
-				</div>
+				{#if isAdminUser}
+					<div class="flex items-center justify-end">
+						<button class="btn gap-2 btn-outline btn-sm" onclick={() => (importOpen = true)}>
+							<ListMusic class="h-4 w-4" />
+							{m.music_importPlaylist()}
+						</button>
+					</div>
+				{/if}
 				{#each musicShelves as shelf (shelf.id)}
 					<section class="space-y-4">
 						<h2 class="text-lg font-bold">
@@ -1104,7 +1106,7 @@
 							</p>
 						{/if}
 					</div>
-					{#if kind === 'music'}
+					{#if isAdminUser && kind === 'music'}
 						<button class="btn gap-2 btn-outline btn-sm" onclick={() => (importOpen = true)}>
 							<ListMusic class="h-4 w-4" />
 							{m.music_importPlaylist()}

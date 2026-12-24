@@ -29,6 +29,8 @@
 	import { getLibraryDetailBackHref } from '#lib/utils/libraryReturnNavigation.js';
 
 	let { data }: { data: PageData } = $props();
+	// Viewers browse; managing the library is admin-only, as for movies and TV.
+	const isAdminUser = $derived(data.user?.role === 'admin');
 	// Set when this page was opened from an artist or album page
 	const backTo = $derived(page.state.backTo);
 	const backLabel = $derived(
@@ -484,28 +486,31 @@
 		sourceUrl={artist.mbid ? `https://musicbrainz.org/artist/${artist.mbid}` : null}
 		deezerUrl={data.deezerUrl}
 		deezerArtistId={data.deezerArtistId}
-		onMonitorToggle={toggleMonitor}
+		readOnly={!isAdminUser}
+		onMonitorToggle={isAdminUser ? toggleMonitor : undefined}
 		{monitorBusy}
-		extraActions={[
-			{
-				key: 'releases',
-				icon: Search,
-				label: m.music_findReleases(),
-				onSelect: () => (releasesOpen = true)
-			}
-		]}
-		onSearchDiscography={searchDiscography}
+		extraActions={isAdminUser
+			? [
+					{
+						key: 'releases',
+						icon: Search,
+						label: m.music_findReleases(),
+						onSelect: () => (releasesOpen = true)
+					}
+				]
+			: []}
+		onSearchDiscography={isAdminUser ? searchDiscography : undefined}
 		searching={searchingDiscography}
 		searchProgressText={searchProgress
 			? m.music_searchProgress({ done: searchProgress.done, total: searchProgress.total })
 			: null}
-		onEdit={openEdit}
-		onRemove={() => (deleteOpen = true)}
-		onRefresh={refreshArtist}
+		onEdit={isAdminUser ? openEdit : undefined}
+		onRemove={isAdminUser ? () => (deleteOpen = true) : undefined}
+		onRefresh={isAdminUser ? refreshArtist : undefined}
 		{refreshing}
-		onLinkMusicBrainz={artist.mbid ? null : () => (matchOpen = true)}
-		onUnlinkMusicBrainz={artist.mbid ? unlinkMusicBrainz : null}
-		onImport={handleImport}
+		onLinkMusicBrainz={isAdminUser && !artist.mbid ? () => (matchOpen = true) : null}
+		onUnlinkMusicBrainz={isAdminUser && artist.mbid ? unlinkMusicBrainz : null}
+		onImport={isAdminUser ? handleImport : undefined}
 	/>
 
 	<!-- Main content: the series page's Seasons panel plus its sidebar. -->
@@ -518,7 +523,7 @@
 				</div>
 				{#if data.songs.length > 0}
 					<div class="flex items-center justify-end gap-2 sm:flex-1">
-						{#if data.songs.some((song) => song.file)}
+						{#if isAdminUser && data.songs.some((song) => song.file)}
 							<button class="btn gap-1 btn-ghost btn-sm" onclick={() => (renameOpen = true)}>
 								<FileEdit class="h-4 w-4" />
 								{m.music_renameFiles()}
@@ -571,24 +576,32 @@
 							albums={groupAlbums}
 							{openAlbumId}
 							onToggle={toggleAlbum}
-							onMonitorToggle={toggleAlbumMonitorRow}
+							onMonitorToggle={isAdminUser ? toggleAlbumMonitorRow : undefined}
 							artistMonitored={monitored}
-							onAutoSearch={autoSearchAlbumRow}
-							onRemove={(album) => (removeAlbumTarget = album)}
+							onAutoSearch={isAdminUser ? autoSearchAlbumRow : undefined}
+							onRemove={isAdminUser ? (album) => (removeAlbumTarget = album) : undefined}
 							{busyAlbumIds}
-							onAutoSearchTrack={(_track, album) => autoSearchAlbumRow(album)}
-							onOpenSearch={(album) =>
-								(searchModalTarget = { albumId: album.id, albumTitle: album.title })}
-							onOpenSearchTrack={(track, album) =>
-								(searchModalTarget = {
-									albumId: album.id,
-									albumTitle: album.title,
-									trackId: track.id,
-									trackTitle: track.title
-								})}
-							onTrackMonitorToggle={(track, _album, next) => toggleTrackMonitorRow(track, next)}
-							onDeleteTrack={(track) =>
-								track.file && (fileToDelete = { id: track.file.id, name: track.title })}
+							onAutoSearchTrack={isAdminUser
+								? (_track, album) => autoSearchAlbumRow(album)
+								: undefined}
+							onOpenSearch={isAdminUser
+								? (album) => (searchModalTarget = { albumId: album.id, albumTitle: album.title })
+								: undefined}
+							onOpenSearchTrack={isAdminUser
+								? (track, album) =>
+										(searchModalTarget = {
+											albumId: album.id,
+											albumTitle: album.title,
+											trackId: track.id,
+											trackTitle: track.title
+										})
+								: undefined}
+							onTrackMonitorToggle={isAdminUser
+								? (track, _album, next) => toggleTrackMonitorRow(track, next)
+								: undefined}
+							onDeleteTrack={isAdminUser
+								? (track) => track.file && (fileToDelete = { id: track.file.id, name: track.title })
+								: undefined}
 						/>
 					</section>
 				{/each}

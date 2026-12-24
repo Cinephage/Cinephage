@@ -26,6 +26,8 @@
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
 
 	let { data }: { data: PageData } = $props();
+	// Viewers browse; managing the library is admin-only, as for movies and TV.
+	const isAdminUser = $derived(data.user?.role === 'admin');
 
 	let reportOpen = $state(false);
 	// The exact filtered/tabbed list URL the user left, not a hardcoded
@@ -310,17 +312,18 @@
 		{backLabel}
 		onBack={backTo ? goBack : undefined}
 		featured={data.featured}
-		onMonitorToggle={toggleMonitor}
+		readOnly={!isAdminUser}
+		onMonitorToggle={isAdminUser ? toggleMonitor : undefined}
 		{monitorBusy}
-		onAutoSearch={autoSearchAlbum}
+		onAutoSearch={isAdminUser ? autoSearchAlbum : undefined}
 		autoSearching={albumAutoSearching}
-		onFindReleases={() => (searchModalTarget = {})}
-		onImport={handleImport}
-		onEdit={() => (editOpen = true)}
-		onRemove={() => (deleteOpen = true)}
-		onRefresh={refreshAlbum}
+		onFindReleases={isAdminUser ? () => (searchModalTarget = {}) : undefined}
+		onImport={isAdminUser ? handleImport : undefined}
+		onEdit={isAdminUser ? () => (editOpen = true) : undefined}
+		onRemove={isAdminUser ? () => (deleteOpen = true) : undefined}
+		onRefresh={isAdminUser ? refreshAlbum : undefined}
 		{refreshing}
-		onChangeMatch={() => (matchOpen = true)}
+		onChangeMatch={isAdminUser ? () => (matchOpen = true) : undefined}
 		extraActions={album.hasFile
 			? [
 					{
@@ -347,7 +350,7 @@
 			{#if album.tracks.length > 0}
 				<div class="mb-3 flex flex-wrap items-center justify-end gap-2">
 					<!-- A streamed album owns no audio, but its shortcuts rename too. -->
-					{#if album.tracks.some((track) => track.file)}
+					{#if isAdminUser && album.tracks.some((track) => track.file)}
 						<button class="btn gap-1 btn-ghost btn-sm" onclick={() => (renameOpen = true)}>
 							<FileEdit class="h-4 w-4" />
 							{m.music_renameFiles()}
@@ -388,19 +391,21 @@
 					{monitored}
 					partiallyMonitored={isAlbumPartiallyMonitored({ monitored, tracks: album.tracks })}
 					artistMonitored={album.artistMonitored}
-					onMonitorToggle={toggleMonitor}
+					onMonitorToggle={isAdminUser ? toggleMonitor : undefined}
 					{monitorBusy}
-					onAutoSearchAlbum={autoSearchAlbum}
+					onAutoSearchAlbum={isAdminUser ? autoSearchAlbum : undefined}
 					autoSearchingAlbum={albumAutoSearching}
-					onSearchAlbum={() => (searchModalTarget = {})}
-					onDeleteFiles={() => (tracksDeleteOpen = true)}
+					onSearchAlbum={isAdminUser ? () => (searchModalTarget = {}) : undefined}
+					onDeleteFiles={isAdminUser ? () => (tracksDeleteOpen = true) : undefined}
 					deletingFiles={deleting}
-					onTrackMonitorToggle={toggleTrackMonitor}
-					onAutoSearch={autoSearchFromTrack}
-					onOpenSearch={(track) =>
-						(searchModalTarget = { trackId: track.id, trackTitle: track.title })}
-					onDeleteFile={(track) =>
-						track.file && (fileToDelete = { id: track.file.id, name: track.title })}
+					onTrackMonitorToggle={isAdminUser ? toggleTrackMonitor : undefined}
+					onAutoSearch={isAdminUser ? autoSearchFromTrack : undefined}
+					onOpenSearch={isAdminUser
+						? (track) => (searchModalTarget = { trackId: track.id, trackTitle: track.title })
+						: undefined}
+					onDeleteFile={isAdminUser
+						? (track) => track.file && (fileToDelete = { id: track.file.id, name: track.title })
+						: undefined}
 					{busyTrackIds}
 				/>
 			{/if}

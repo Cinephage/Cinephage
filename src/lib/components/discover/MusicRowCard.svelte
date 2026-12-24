@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { withBase } from '#lib/paths.js';
-	import { Check, LoaderCircle, Plus } from '@lucide/svelte';
+	import { Check, EighthNotes, LoaderCircle, Plus } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import LibraryMediaCard from '#lib/components/library/LibraryMediaCard.svelte';
 	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
@@ -40,6 +41,7 @@
 	// an album was already added, since the rest of this state is purely local.
 	let addState = $state<AddState>(untrack(() => item.inLibrary) ? 'exists' : 'idle');
 
+	const isAdminUser = $derived(page.data.user?.role === 'admin');
 	const title = $derived(item.title ?? '');
 	const done = $derived(addState === 'added' || addState === 'exists');
 	const isArtist = $derived(item.musicKind === 'artist');
@@ -217,8 +219,8 @@
 
 <LibraryMediaCard
 	{view}
-	quickAdd={selectable || isArtist || done ? undefined : quickAdd}
-	topLeftBadge={done ? inLibraryBadge : undefined}
+	quickAdd={!isAdminUser || selectable || isArtist || done ? undefined : quickAdd}
+	topLeftBadge={done ? inLibraryBadge : item.requested ? requestedBadge : undefined}
 	selectable={selectable && canSelect}
 	{selected}
 	onSelectChange={() => onToggleSelect?.()}
@@ -227,6 +229,12 @@
 {#snippet inLibraryBadge()}
 	<div class="{POSTER_ICON} {POSTER_TONE.success}" title={m.music_inLibrary()}>
 		<Check class="size-3" strokeWidth={3} />
+	</div>
+{/snippet}
+
+{#snippet requestedBadge()}
+	<div class="{POSTER_ICON} {POSTER_TONE.secondary}" title={m.requests_requested()}>
+		<EighthNotes class="size-3" strokeWidth={2.5} />
 	</div>
 {/snippet}
 

@@ -25,4 +25,6 @@ export type MusicRowItem = {
 	barcode?: string | null;
 	/** Set server-side: the album this row adds (itself, or its album for a song) is already in the library. */
 	inLibrary?: boolean;
+	/** Set server-side: an open request covers this album. */
+	requested?: boolean;
 };

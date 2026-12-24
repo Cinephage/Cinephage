@@ -17,6 +17,12 @@ vi.mock('./album-identity.js', async (importOriginal) => ({
 	storedAlbums: () => [stored]
 }));
 
+vi.mock('#lib/server/requests/music-request-match.js', () => ({
+	requestedAlbums: () => [
+		{ ...stored, id: 'r1', mbid: 'rg-2', barcode: null, title: 'Lover', status: 'pending' }
+	]
+}));
+
 const { markMusicRowsInLibrary } = await import('./markInLibrary.js');
 
 const mark = (row: Record<string, unknown>) =>
@@ -36,5 +42,17 @@ describe('markMusicRowsInLibrary', () => {
 		expect(
 			mark({ musicKind: 'song', title: "Red (Taylor's Version)", subtitle: 'Taylor Swift' })
 		).toBeUndefined();
+	});
+
+	it('marks a requested album by id or name, including from one of its songs', () => {
+		const requested = (row: Record<string, unknown>) =>
+			(markMusicRowsInLibrary([row]) as Array<{ requested?: boolean }>)[0].requested;
+		const subtitle = 'Taylor Swift';
+		expect(requested({ musicKind: 'album', mbid: 'rg-2' })).toBe(true);
+		expect(requested({ musicKind: 'album', title: 'Lover', subtitle })).toBe(true);
+		expect(
+			requested({ musicKind: 'song', title: 'Cruel Summer', album_title: 'Lover', subtitle })
+		).toBe(true);
+		expect(requested({ musicKind: 'album', title: 'Folklore', subtitle })).toBeUndefined();
 	});
 });

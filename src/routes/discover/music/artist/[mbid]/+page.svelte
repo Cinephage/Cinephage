@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { CheckSquare, ChevronRight, RefreshCw, Search, X, XSquare } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -27,6 +28,7 @@
 		year?: number | null;
 		artworkUrl: string | null;
 		inLibrary: boolean;
+		requested?: boolean;
 	};
 
 	type SimilarArtistRow = {
@@ -70,6 +72,8 @@
 	} = $props();
 
 	const artist = $derived(data.artist);
+	// Adding and refreshing are admin actions; viewers request from an album page.
+	const isAdminUser = $derived(page.data.user?.role === 'admin');
 
 	// A discography reads oldest-first, like every track listing in the app.
 	const discography = $derived(
@@ -200,7 +204,8 @@
 			mbid: group.mbid,
 			deezerId: group.deezerId,
 			year: group.year ?? null,
-			inLibrary: group.inLibrary
+			inLibrary: group.inLibrary,
+			requested: group.requested
 		};
 	}
 
@@ -289,7 +294,7 @@
 		onBack={goBack}
 		{sourceUrl}
 		{deezerUrl}
-		extraActions={refreshableId
+		extraActions={isAdminUser && refreshableId
 			? [{ key: 'refresh', icon: RefreshCw, label: m.action_refresh(), onSelect: refresh }]
 			: []}
 		songCount={data.library?.songCount ?? 0}
@@ -298,7 +303,9 @@
 		libraryHref={allInLibrary && data.libraryArtistId
 			? `/library/music/artist/${data.libraryArtistId}`
 			: null}
-		onAddToLibrary={allInLibrary || studioAlbums.length === 0 ? null : openFullDiscographyAdd}
+		onAddToLibrary={!isAdminUser || allInLibrary || studioAlbums.length === 0
+			? null
+			: openFullDiscographyAdd}
 		similarArtists={data.similarArtists}
 	/>
 
@@ -333,7 +340,7 @@
 						{/if}
 					</div>
 				{/if}
-				{#if !nothingToAdd}
+				{#if isAdminUser && !nothingToAdd}
 					<button
 						class="btn btn-circle btn-sm {selectMode
 							? 'btn-primary'
@@ -404,10 +411,12 @@
 		/>
 	{/if}
 
-	<BulkAddToLibraryModal
-		open={addModalOpen}
-		items={addModalItems}
-		onClose={() => (addModalOpen = false)}
-		onSuccess={selectMode ? handleSelectionAddSuccess : () => invalidateAll()}
-	/>
+	{#if isAdminUser}
+		<BulkAddToLibraryModal
+			open={addModalOpen}
+			items={addModalItems}
+			onClose={() => (addModalOpen = false)}
+			onSuccess={selectMode ? handleSelectionAddSuccess : () => invalidateAll()}
+		/>
+	{/if}
 </div>

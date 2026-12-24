@@ -4812,6 +4812,11 @@ export const requests = sqliteTable(
 		year: integer('year'),
 		// Music identity: the release group, and the library album once approved.
 		mbid: text('mbid'),
+		// Name and kind of the album, for matching pages that have no MBID.
+		artistName: text('artist_name'),
+		primaryType: text('primary_type'),
+		// Stands in for the MBID on a request made from a Deezer page.
+		deezerAlbumId: text('deezer_album_id'),
 		albumId: text('album_id').references(() => albums.id, { onDelete: 'set null' }),
 		// Linked once approval creates (or re-monitors) the library row.
 		movieId: text('movie_id').references(() => movies.id, { onDelete: 'set null' }),

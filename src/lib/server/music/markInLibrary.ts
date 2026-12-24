@@ -1,3 +1,4 @@
+import { requestedAlbums } from '#lib/server/requests/music-request-match.js';
 import { matchStoredAlbum, storedAlbums } from './album-identity.js';
 
 /** The music-row fields `markMusicRowsInLibrary` needs - shared by Discover's
@@ -11,6 +12,8 @@ export interface MusicRowLike {
 	/** Deezer's UPC, when the row's provider carried one. */
 	barcode?: unknown;
 	title?: unknown;
+	/** A song row's album, which is what a request names. */
+	album_title?: unknown;
 	/** The artist name on an album row. */
 	subtitle?: unknown;
 }
@@ -20,11 +23,13 @@ const text = (value: unknown): string | null => (typeof value === 'string' ? val
 /**
  * Stamp `inLibrary` on music rows so Discover's quick-add "+" doesn't keep
  * offering to add an album already added. Artist rows have no quick-add at all
- * (see MusicRowCard) so they pass through unmarked.
+ * (see MusicRowCard) so they pass through unmarked. Albums still on their way
+ * are stamped `requested` instead.
  */
 export function markMusicRowsInLibrary<T extends MusicRowLike>(rows: T[]): T[] {
 	if (rows.length === 0) return rows;
 	const stored = storedAlbums();
+	const requested = requestedAlbums();
 	return rows.map((row) => {
 		if (row.musicKind === 'artist') return row;
 		const id = row.deezerAlbumId ?? row.deezerId;
@@ -37,6 +42,13 @@ export function markMusicRowsInLibrary<T extends MusicRowLike>(rows: T[]): T[] {
 			title: byName ? text(row.title) : null,
 			artist: byName ? text(row.subtitle) : null
 		});
-		return match ? { ...row, inLibrary: true } : row;
+		if (match) return { ...row, inLibrary: true };
+		const pending = matchStoredAlbum(requested, {
+			mbid: text(row.mbid),
+			deezerId: typeof id === 'number' ? id : null,
+			title: text(byName ? row.title : row.album_title),
+			artist: text(row.subtitle)
+		});
+		return pending ? { ...row, requested: true } : row;
 	});
 }

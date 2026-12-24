@@ -593,6 +593,7 @@
 	"users_calendarFeedNever": "not fetched",
 	"channels": "channels",
 	"collapseAll": "Collapse All",
+	"requests_notifClear": "Clear",
 	"common_locked": "Locked",
 	"common_scrollToTop": "Scroll to top",
 	"common_actions": "Actions",

@@ -359,9 +359,10 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path.startsWith('/api/problem-reports/')) {
 					return method === 'DELETE';
 				}
-				// Own in-app notification feed (GET) + mark-read (POST on /read).
+				// Own in-app notification feed (GET), clearing it (DELETE) and
+				// mark-read (POST on /read).
 				if (path === '/api/user/notifications') {
-					return method === 'GET';
+					return method === 'GET' || method === 'DELETE';
 				}
 				if (path === '/api/user/notifications/read') {
 					return method === 'POST';
@@ -431,6 +432,8 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					path === '/api/music/search' ||
 					path === '/api/music/tracks' ||
 					path === '/api/music/settings' ||
+					// A count only, for the downloading badge.
+					path === '/api/music/downloads' ||
 					path === '/api/music/scan-issues'
 				) {
 					return true;

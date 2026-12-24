@@ -31,6 +31,7 @@ import {
 import { cachedByKey } from './pageCache.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
 import { coreTitle, normalizeForMatch } from './track-matching.js';
+import { requestedAlbums } from '#lib/server/requests/music-request-match.js';
 import {
 	findStoredArtist,
 	identityKey,
@@ -124,6 +125,8 @@ export interface MusicArtistReleaseGroup {
 	barcode?: string | null;
 	/** Already in the library, under either provider's identity. */
 	inLibrary: boolean;
+	/** An open request covers it. */
+	requested?: boolean;
 }
 
 export interface MusicSimilarArtist {
@@ -792,12 +795,20 @@ export async function loadArtistPage(id: string): Promise<MusicArtistPageData> {
 /** Outside the page cache, for the same reason as the album page's. */
 function withArtistLibraryState(page: MusicArtistPageData): MusicArtistPageData {
 	const stored = storedAlbums();
+	const requested = requestedAlbums();
 	const { mbid, name } = page.artist;
 	return {
 		...page,
 		libraryArtistId: findStoredArtist(name, mbid)?.id ?? null,
 		releaseGroups: page.releaseGroups.map((group) => ({
 			...group,
+			requested:
+				matchStoredAlbum(requested, {
+					mbid: group.mbid,
+					title: group.title,
+					artist: name,
+					primaryType: group.primaryType
+				}) !== null,
 			inLibrary:
 				matchStoredAlbum(stored, {
 					mbid: group.mbid,

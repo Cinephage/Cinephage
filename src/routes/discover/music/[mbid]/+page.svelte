@@ -8,6 +8,7 @@
 	import AlbumHero from '#lib/components/music/AlbumHero.svelte';
 	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
 	import RequestButton from '#lib/components/requests/RequestButton.svelte';
+	import PendingRequestActions from '#lib/components/requests/PendingRequestActions.svelte';
 	import TrackList from '#lib/components/music/TrackList.svelte';
 	import type { AlbumHeroAlbum, TrackListTrack } from '#lib/components/music/music-card.js';
 
@@ -61,6 +62,11 @@
 			/** Deezer cover; null on a MusicBrainz page, which uses the archive. */
 			artworkUrl: string | null;
 			isAdmin: boolean;
+			/** An open request for this album, for an admin to decide here. */
+			pendingRequestId: string | null;
+			/** What an open request for this album is filed under, found by name. */
+			requestMbid: string | null;
+			requestDeezerAlbumId: string | null;
 		};
 	} = $props();
 
@@ -203,11 +209,17 @@
 		addToLibraryBusy={busy}
 	/>
 
-	{#if !data.libraryAlbumId && !data.isAdmin && group.mbid}
+	{#if data.pendingRequestId}
+		<PendingRequestActions requestId={data.pendingRequestId} />
+	{/if}
+
+	{#if !data.libraryAlbumId && !data.isAdmin}
 		<div class="mt-3 flex justify-end">
 			<RequestButton
 				mediaType="music"
-				mbid={group.mbid}
+				mbid={group.mbid ?? data.requestMbid ?? undefined}
+				deezerAlbumId={data.requestDeezerAlbumId ??
+					(typeof group.deezerId === 'number' ? String(group.deezerId) : undefined)}
 				title={group.title}
 				year={album.year}
 				{coverUrl}
