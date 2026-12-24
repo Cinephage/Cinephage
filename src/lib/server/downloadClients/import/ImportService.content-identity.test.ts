@@ -15,6 +15,7 @@ import { createTestDb, clearTestDb, type TestDatabase } from '../../../../test/d
 import {
 	blocklist,
 	downloadClients,
+	downloadHistory,
 	downloadQueue,
 	movies,
 	movieFiles,
@@ -1203,6 +1204,60 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 				.from(blocklist)
 				.where(eq(blocklist.seriesId, seriesId));
 			expect(entries).toHaveLength(0);
+		});
+
+		/**
+		 * An earlier import attempt of the same grab that failed, for example
+		 * because the files were not visible yet. The import that follows
+		 * converts this row instead of adding a second one.
+		 */
+		async function seedFailedHistory(queueItem: typeof downloadQueue.$inferSelect) {
+			const [row] = await testDb.db
+				.insert(downloadHistory)
+				.values({
+					downloadClientId: queueItem.downloadClientId,
+					downloadId: queueItem.downloadId,
+					title: queueItem.title,
+					protocol: queueItem.protocol,
+					seriesId: queueItem.seriesId,
+					status: 'failed',
+					statusReason: 'No video files found in download',
+					grabbedAt: queueItem.addedAt
+				})
+				.returning({ id: downloadHistory.id });
+			return row.id;
+		}
+
+		async function historyRow(id: string) {
+			const [row] = await testDb.db
+				.select()
+				.from(downloadHistory)
+				.where(eq(downloadHistory.id, id));
+			return row;
+		}
+
+		it('keeps the undelivered-scope reason when the import converts a failed history row', async () => {
+			const { insertedQueueItem } = await seedCourPackScenario([3, 4]);
+			const historyId = await seedFailedHistory(insertedQueueItem);
+
+			await runImportSeries(insertedQueueItem);
+
+			const history = await historyRow(historyId);
+			expect(history.status).toBe('imported');
+			expect(history.statusReason).toEqual(
+				expect.stringContaining('did not contain any of the 2 requested episodes')
+			);
+		});
+
+		it('drops the failure reason when the converting import has no reason of its own', async () => {
+			const { insertedQueueItem } = await seedCourPackScenario([1, 3]);
+			const historyId = await seedFailedHistory(insertedQueueItem);
+
+			await runImportSeries(insertedQueueItem);
+
+			const history = await historyRow(historyId);
+			expect(history.status).toBe('imported');
+			expect(history.statusReason).toBeNull();
 		});
 	});
 

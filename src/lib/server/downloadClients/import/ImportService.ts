@@ -4362,12 +4362,14 @@ export class ImportService extends EventEmitter {
 			});
 
 			if (failedRecord) {
+				// The failure reason goes. A reason the import itself reports
+				// (such as the undelivered scope, #653) has to survive.
 				await db
 					.update(downloadHistory)
 					.set({
 						...historyValues,
 						status: 'imported',
-						statusReason: null
+						statusReason: extras.statusReason ?? null
 					})
 					.where(eq(downloadHistory.id, failedRecord.id));
 				return;
