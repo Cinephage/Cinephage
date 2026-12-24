@@ -160,3 +160,9 @@ export function getArtistImage(
 	void task.finally(() => inflight.delete(key));
 	return task;
 }
+
+/** Drop the kept photo and any recorded miss, so the next request fetches again. */
+export async function forgetArtistImage(artistId: string): Promise<void> {
+	const key = `artist-${artistId}`;
+	await Promise.all([unlink(join(cacheDir(), key)).catch(() => {}), forgetMissing(key)]);
+}

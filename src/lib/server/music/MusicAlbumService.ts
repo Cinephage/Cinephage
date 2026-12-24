@@ -1,6 +1,7 @@
 import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { findStoredArtist, matchStoredAlbum, storedAlbums } from './album-identity.js';
+import type { CatalogAlbumResult } from './deezerCatalogAlbum.js';
 import { coreTitle } from './track-matching.js';
 import { db } from '#lib/server/db/index.js';
 import {
@@ -802,6 +803,56 @@ export class MusicAlbumService {
 			'[MusicAlbum] album re-matched'
 		);
 		return this.getAlbum(albumId)!;
+	}
+
+	/** Re-read an album with no MusicBrainz id from the catalog it came from. */
+	applyCatalogRefresh(albumId: string, catalog: CatalogAlbumResult): void {
+		const row = db
+			.select({ mediaItemId: albums.mediaItemId })
+			.from(albums)
+			.where(eq(albums.id, albumId))
+			.get();
+		if (!row) throw new NotFoundError('Album', albumId);
+		const { album, artist } = catalog;
+		const next = catalog.tracks.map((track, index) => ({
+			title: track.title,
+			artistCredit: artist.name,
+			discNumber: track.discNumber ?? 1,
+			trackNumber: track.trackNumber ?? index + 1,
+			position: index + 1,
+			duration: track.duration
+		}));
+
+		db.transaction((tx) => {
+			tx.update(albums)
+				.set({
+					title: album.title,
+					year: album.year,
+					releaseDate: album.releaseDate,
+					primaryType: album.primaryType,
+					barcode: album.barcode,
+					trackCount: next.length,
+					duration: next.reduce((total, track) => total + (track.duration ?? 0), 0),
+					refreshedAt: new Date().toISOString()
+				})
+				.where(eq(albums.id, albumId))
+				.run();
+			const identity = tx
+				.select({ providerRefs: mediaItems.providerRefs })
+				.from(mediaItems)
+				.where(eq(mediaItems.id, row.mediaItemId))
+				.get();
+			tx.update(mediaItems)
+				.set({
+					title: album.title,
+					year: album.year,
+					providerRefs: { ...(identity?.providerRefs ?? {}), deezer: album.sourceId }
+				})
+				.where(eq(mediaItems.id, row.mediaItemId))
+				.run();
+		});
+
+		this.reconcileTracklist(albumId, next);
 	}
 
 	/** Another library album that is this release, by the rule Discover applies. */
