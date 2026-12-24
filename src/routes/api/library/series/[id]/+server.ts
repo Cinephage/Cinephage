@@ -7,7 +7,6 @@ import {
 	seasons,
 	episodes,
 	episodeFiles,
-	downloadHistory,
 	rootFolders,
 	subtitles
 } from '#lib/server/db/schema.js';
@@ -18,9 +17,9 @@ import { searchSubtitlesForMediaBatch } from '#lib/server/subtitles/services/Sub
 import { searchOnAdd } from '#lib/server/library/searchOnAdd.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
 import { monitoringSearchService } from '#lib/server/monitoring/search/MonitoringSearchService.js';
-import { deleteAllAlternateTitles } from '#lib/server/services/index.js';
 import {
 	cancelEntityDownloads,
+	forgetEntity,
 	releaseUnmatchedTracking,
 	removeEntityFromDisk
 } from '#lib/server/library/library-removal.js';
@@ -905,19 +904,7 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 			// Cancel active downloads from client before removing
 			await cancelEntityDownloads({ kind: 'series', id: params.id });
 
-			// Preserve activity audit trail after media row is deleted (FKs become null on delete)
-			await db
-				.update(downloadHistory)
-				.set({ status: 'removed', statusReason: null })
-				.where(eq(downloadHistory.seriesId, params.id));
-
-			// Delete alternate titles (not cascaded automatically)
-			await deleteAllAlternateTitles('series', params.id);
-
-			// Delete the series from database - CASCADE will handle:
-			// - seasons, episodes, subtitles, downloadQueue, pendingReleases, blocklist, etc.
-			await db.delete(series).where(eq(series.id, params.id));
-			libraryMediaEvents.emitSeriesUpdated(params.id);
+			await forgetEntity({ kind: 'series', id: params.id });
 
 			logger.info({ seriesId: params.id }, '[API] Removed series from library');
 			return Response.json({ success: true, removed: true });

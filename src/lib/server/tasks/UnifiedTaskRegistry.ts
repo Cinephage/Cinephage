@@ -222,6 +222,18 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: true
 	},
 	{
+		id: 'library-cleanup',
+		name: 'Library Cleanup',
+		description:
+			'Announce and delete the titles your cleanup rules match. Does nothing until you create a rule and turn it on.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/library-cleanup',
+		intervalKey: 'library_cleanup_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'metadata-refresh',
 		name: 'Metadata Refresh',
 		description:

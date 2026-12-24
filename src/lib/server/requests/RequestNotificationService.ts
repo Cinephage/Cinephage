@@ -22,6 +22,7 @@ export type RequestNotificationEvent =
  */
 /** Reports share the feed with requests: the same bell, the same two sides. */
 export type ReportNotificationEvent = 'report_opened' | 'report_resolved' | 'report_dismissed';
+export type CleanupNotificationEvent = 'cleanup_scheduled';
 
 export class RequestNotificationService {
 	async adminIds(): Promise<string[]> {
@@ -32,7 +33,7 @@ export class RequestNotificationService {
 	/** Writes a feed row per user and refreshes their bell. */
 	async addToFeed(
 		userIds: string[],
-		event: RequestNotificationEvent | ReportNotificationEvent,
+		event: RequestNotificationEvent | ReportNotificationEvent | CleanupNotificationEvent,
 		payload: Record<string, unknown>,
 		requestId?: string
 	): Promise<void> {

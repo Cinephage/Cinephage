@@ -54,8 +54,22 @@ export interface SyncResult {
 	totalOnServer: number;
 }
 
+/** What one user of the server did with an item. */
+export interface WatchRecord {
+	serverItemId: string;
+	/** Played to the end. False: started, or only marked as a favorite. */
+	watched: boolean;
+	lastPlayedDate: string | null;
+	favorite: boolean;
+}
+
 export interface MediaServerStatsProvider {
 	fetchAllItems(): Promise<SyncResult>;
+	/**
+	 * What every user of the server watched, started, or marked as a favorite.
+	 * `fetchAllItems` only knows about the account the server is linked with.
+	 */
+	fetchWatchRecords(): Promise<WatchRecord[]>;
 }
 
 export interface AggregatedMediaItem {

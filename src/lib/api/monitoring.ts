@@ -33,6 +33,7 @@ export interface MonitoringStatusResponse {
 		'library-reconcile': MonitoringTaskStatus;
 		dbBackup: MonitoringTaskStatus;
 		'metadata-refresh': MonitoringTaskStatus;
+		'library-cleanup': MonitoringTaskStatus;
 		'watchlist-sync': MonitoringTaskStatus;
 		'recycle-bin-cleanup': MonitoringTaskStatus;
 	};

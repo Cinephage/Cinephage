@@ -12,6 +12,12 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import { relations, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import type {
+	CleanupAction,
+	CleanupCondition,
+	CleanupKind,
+	CleanupScope
+} from '#lib/shared/cleanup.js';
 import type { MediaReportKind, MediaReportStatus } from '#lib/shared/media-reports.js';
 import type {
 	WatchlistIssue,
@@ -4899,6 +4905,66 @@ export const mediaReports = sqliteTable(
 		index('idx_media_reports_reporter').on(table.reportedBy, table.status)
 	]
 );
+
+/** What the daily cleanup deletes from the library. None exists by default. */
+export const cleanupRules = sqliteTable('cleanup_rules', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => randomUUID()),
+	name: text('name').notNull(),
+	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+	scope: text('scope').$type<CleanupScope>().notNull(),
+	condition: text('condition').$type<CleanupCondition>().notNull(),
+	/** Days since it was last played, or since it was added when nobody did. */
+	days: integer('days').notNull(),
+	/** Days a title is announced before it is deleted. */
+	graceDays: integer('grace_days').notNull().default(7),
+	action: text('action').$type<CleanupAction>().notNull().default('files'),
+	/** Only this library; every one of the scope's kind when null. */
+	libraryId: text('library_id').references(() => libraries.id, { onDelete: 'cascade' }),
+	createdAt: text('created_at')
+		.notNull()
+		.$defaultFn(() => new Date().toISOString())
+});
+
+/** Titles waiting to be deleted, and those that were (`deletedAt` set). */
+export const cleanupItems = sqliteTable(
+	'cleanup_items',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		ruleId: text('rule_id').references(() => cleanupRules.id, { onDelete: 'set null' }),
+		kind: text('kind').$type<CleanupKind>().notNull(),
+		/** The movie, the series, or the episode file. */
+		targetId: text('target_id').notNull(),
+		/** The movie or series it belongs to. */
+		mediaId: text('media_id').notNull(),
+		title: text('title').notNull(),
+		size: integer('size').notNull().default(0),
+		dueAt: text('due_at').notNull(),
+		deletedAt: text('deleted_at'),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [index('idx_cleanup_items_target').on(table.kind, table.targetId)]
+);
+
+/** Movies and series no cleanup rule may touch. */
+export const cleanupKeeps = sqliteTable(
+	'cleanup_keeps',
+	{
+		kind: text('kind', { enum: ['movie', 'series'] }).notNull(),
+		mediaId: text('media_id').notNull(),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [primaryKey({ columns: [table.kind, table.mediaId] })]
+);
+
+export type CleanupRuleRecord = typeof cleanupRules.$inferSelect;
 
 /**
  * A watchlist kept on another service that one user follows. Both tokens are

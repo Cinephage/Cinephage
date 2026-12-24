@@ -1865,6 +1865,7 @@
 		onDelete={handleDelete}
 		onRefresh={handleRefresh}
 		onChangeMatch={handleChangeMatch}
+		cleanupKept={data.cleanupKept}
 		readOnly={!isAdminUser}
 	/>
 

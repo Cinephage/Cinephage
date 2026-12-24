@@ -50,6 +50,7 @@ const DEFAULT_INTERVALS = {
 	dbBackup: 24, // Daily
 	recycleBinCleanup: 24, // Daily (delete what outlived the retention)
 	watchlistSync: 1, // Hourly (new titles on linked watchlists)
+	libraryCleanup: 24, // Daily (delete what the cleanup rules match)
 	metadataRefresh: 24, // Daily
 	seriesAirtime: 24 // Daily (broadcast times of the series that have none)
 } as const;
@@ -154,6 +155,7 @@ export interface MonitoringStatus {
 		'library-reconcile': TaskStatus;
 		dbBackup: TaskStatus;
 		'metadata-refresh': TaskStatus;
+		'library-cleanup': TaskStatus;
 		'watchlist-sync': TaskStatus;
 		'recycle-bin-cleanup': TaskStatus;
 		'request-sweep': TaskStatus;
@@ -245,6 +247,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'metadata-refresh',
 			'recycle-bin-cleanup',
 			'watchlist-sync',
+			'library-cleanup',
 			'request-sweep',
 			'music-stream-match',
 			'generate-trickplay',
@@ -632,6 +635,11 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			DEFAULT_INTERVALS.watchlistSync;
 
 		this.taskIntervals.set('watchlist-sync', Math.max(watchlistSyncInterval, MIN_INTERVAL_HOURS));
+		const libraryCleanupInterval =
+			(await taskSettingsService.getTaskInterval('library-cleanup')) ??
+			DEFAULT_INTERVALS.libraryCleanup;
+
+		this.taskIntervals.set('library-cleanup', Math.max(libraryCleanupInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('missing', Math.max(missingInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('upgrade', Math.max(upgradeInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('newEpisode', Math.max(newEpisodeInterval, MIN_INTERVAL_HOURS));
@@ -1005,6 +1013,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				const { executeWatchlistSyncTask } = await import('./tasks/WatchlistSyncTask.js');
 				return await executeWatchlistSyncTask(ctx);
 			}
+			case 'library-cleanup': {
+				const { executeLibraryCleanupTask } = await import('./tasks/LibraryCleanupTask.js');
+				return await executeLibraryCleanupTask(ctx);
+			}
 			case 'request-sweep': {
 				const { executeRequestSweepTask } = await import('./tasks/RequestSweepTask.js');
 				return await executeRequestSweepTask(ctx);
@@ -1094,6 +1106,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 
 	async runWatchlistSync(): Promise<TaskResult> {
 		return await this.executeTaskManually('watchlist-sync');
+	}
+
+	async runLibraryCleanup(): Promise<TaskResult> {
+		return await this.executeTaskManually('library-cleanup');
 	}
 
 	async runRequestSweep(): Promise<TaskResult> {
@@ -1298,6 +1314,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					DEFAULT_INTERVALS.recycleBinCleanup
 				),
 				'watchlist-sync': await getTaskStatus('watchlist-sync', DEFAULT_INTERVALS.watchlistSync),
+				'library-cleanup': await getTaskStatus('library-cleanup', DEFAULT_INTERVALS.libraryCleanup),
 				'request-sweep': await getTaskStatus('request-sweep', DEFAULT_INTERVALS.requestSweep),
 				'music-stream-match': await getTaskStatus(
 					'music-stream-match',

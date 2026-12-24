@@ -22,6 +22,8 @@ export const NOTIFICATION_EVENTS = [
 	'download_failed',
 	'health_issue',
 	'low_disk_space',
+	'cleanup_scheduled',
+	'cleanup_deleted',
 	'test'
 ] as const;
 

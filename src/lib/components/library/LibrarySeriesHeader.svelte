@@ -11,6 +11,7 @@
 	import DetailActionBar from './DetailActionBar.svelte';
 	import DetailMobileBar from './DetailMobileBar.svelte';
 	import ReportProblemModal from '#lib/components/problem-reports/ReportProblemModal.svelte';
+	import { createKeepAction } from '#lib/components/cleanup/keep-action.svelte.js';
 	import type { DetailAction } from './detail-actions.js';
 	import {
 		Settings,
@@ -110,6 +111,8 @@
 		onDelete?: () => void;
 		onRefresh?: () => void;
 		onChangeMatch?: () => void;
+		/** Whether the cleanup rules must leave it alone; null when there is no rule. */
+		cleanupKept?: boolean | null;
 		/** Viewer mode: hide acquisition/edit controls, keep the informational header. */
 		readOnly?: boolean;
 	}
@@ -146,8 +149,11 @@
 		onDelete,
 		onRefresh,
 		onChangeMatch,
+		cleanupKept = null,
 		readOnly = false
 	}: Props = $props();
+
+	const keepAction = createKeepAction('series', () => ({ id: series.id, kept: cleanupKept }));
 
 	let showBlockConfirm = $state(false);
 	let overviewExpanded = $state(false);
@@ -326,6 +332,7 @@
 					}
 				]
 			: []),
+		...keepAction.entries,
 		...reportAction,
 		{
 			key: 'block',

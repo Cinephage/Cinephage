@@ -31,6 +31,9 @@ const STORAGE_TABLES = [
 ] as const;
 
 const CORE_TABLES = [
+	'cleanupItems',
+	'cleanupRules',
+	'cleanupKeeps',
 	'watchlistItems',
 	'watchlistAccounts',
 	'mediaReports',
