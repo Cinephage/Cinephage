@@ -15,6 +15,8 @@
 		type RequestMediaStatus
 	} from '#lib/api/requests.js';
 	import { getTmdb } from '#lib/api/discover.js';
+	import { DESIRED_QUALITY_LABELS, type DesiredQuality } from '#lib/types/library.js';
+	import { effectiveResolutions } from '#lib/shared/best-file.js';
 	import QuotaSummary from './QuotaSummary.svelte';
 
 	interface Props {
@@ -74,6 +76,20 @@
 	// Video requests only; empty when the admin offers no choice.
 	let selectableProfiles = $derived(isMusic ? [] : (counts?.selectableProfiles ?? []));
 	let selectedProfile = $derived(selectableProfiles.find((p) => p.id === selectedProfileId));
+
+	/** '' = no pick: the profile decides. */
+	let selectedResolution = $state<DesiredQuality | ''>('');
+	// Only what the picked profile allows: another one would have no effect.
+	let selectableResolutions = $derived(
+		effectiveResolutions(
+			isMusic ? [] : counts?.selectableResolutions,
+			selectedProfile?.minResolution,
+			selectedProfile?.maxResolution
+		) as DesiredQuality[]
+	);
+	let resolution = $derived(
+		selectableResolutions.find((candidate) => candidate === selectedResolution)
+	);
 
 	function resolutionRange(profile: {
 		minResolution: string | null;
@@ -170,6 +186,7 @@
 			selectedEpisodes.clear();
 			expanded.clear();
 			selectedProfileId = '';
+			selectedResolution = '';
 			streamNow = false;
 		}
 	});
@@ -295,6 +312,10 @@
 				return m.requests_errorProfileNotAllowed();
 			case 'invalid_profile':
 				return m.requests_errorProfileInvalid();
+			case 'resolution_not_allowed':
+				return m.requests_errorResolutionNotAllowed();
+			case 'invalid_resolution':
+				return m.requests_errorResolutionInvalid();
 			default:
 				return fallback;
 		}
@@ -310,6 +331,7 @@
 			seasons: undefined as number[] | undefined,
 			episodes: undefined as RequestEpisodeEntry[] | undefined,
 			scoringProfileId: selectedProfile ? selectedProfile.id : undefined,
+			desiredResolution: resolution,
 			streamNow: streamNow ? true : undefined
 		};
 		if (isSeries) {
@@ -559,6 +581,27 @@
 							{m.requests_profileDefaultHint()}
 						{/if}
 					</p>
+				</div>
+			{/if}
+
+			{#if selectableResolutions.length > 0}
+				<div>
+					<label class="mb-1.5 block text-sm font-semibold" for="request-resolution">
+						{m.library_resolution()}
+					</label>
+					<select
+						id="request-resolution"
+						class="select-bordered select w-full select-sm"
+						bind:value={selectedResolution}
+					>
+						<option value="">{m.library_resolutionAny()}</option>
+						{#each selectableResolutions as option (option)}
+							<option value={option}>{DESIRED_QUALITY_LABELS[option]}</option>
+						{/each}
+					</select>
+					{#if resolution}
+						<p class="mt-1.5 text-xs text-base-content/50">{m.library_resolutionHint()}</p>
+					{/if}
 				</div>
 			{/if}
 

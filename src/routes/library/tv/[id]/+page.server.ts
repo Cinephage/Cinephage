@@ -17,7 +17,7 @@ import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { isSeriesSearching } from '#lib/server/library/ActiveSearchTracker.js';
 import { ACTIVE_DOWNLOAD_STATUSES } from '#lib/types/queue.js';
-import type { QualityProfileSummary } from '#lib/types/library.js';
+import type { DesiredQuality, QualityProfileSummary } from '#lib/types/library.js';
 import type { TVShowDetails } from '#lib/types/tmdb.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
@@ -143,6 +143,7 @@ export interface LibrarySeriesPageData {
 		rootFolderId: string | null;
 		rootFolderPath: string | null;
 		scoringProfileId: string | null;
+		desiredResolution: DesiredQuality | null;
 		monitored: boolean | null;
 		seasonFolder: boolean | null;
 		seriesType: string | null;
@@ -223,6 +224,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 			rootFolderId: series.rootFolderId,
 			rootFolderPath: rootFolders.path,
 			scoringProfileId: series.scoringProfileId,
+			desiredResolution: series.desiredResolution,
 			monitored: series.monitored,
 			seasonFolder: series.seasonFolder,
 			seriesType: series.seriesType,

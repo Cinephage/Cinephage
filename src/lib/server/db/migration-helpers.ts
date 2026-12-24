@@ -751,6 +751,10 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 	],
 	220: [{ table: 'scoring_profiles', column: 'music_upgrade_until' }],
 	221: [{ table: 'notification_connections', column: 'user_id' }],
+	225: [
+		{ table: 'requests', column: 'desired_resolution' },
+		{ table: 'series', column: 'desired_resolution' }
+	],
 	212: [{ table: 'requests', column: 'scoring_profile_id' }],
 	213: [
 		{ table: 'movie_files', column: 'is_placeholder' },

@@ -472,6 +472,11 @@
 													{m.requests_profileLabel({ name: row.scoringProfileName })}
 												</div>
 											{/if}
+											{#if row.desiredResolution}
+												<div class="mt-0.5 text-xs text-base-content/50">
+													{m.requests_profileResolution({ range: row.desiredResolution })}
+												</div>
+											{/if}
 											{#if (row.status === 'declined' || row.status === 'expired') && row.declineReason}
 												<div class="mt-0.5 text-xs text-base-content/45">
 													{m.requests_reason({ reason: row.declineReason })}

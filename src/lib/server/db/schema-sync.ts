@@ -295,8 +295,9 @@ import {
  * follow, and which of their titles were already turned into requests.
  * Version 224: cleanup_rules / cleanup_items / cleanup_keeps - rules that delete what was
  * watched or never played, what they are about to delete, and what they must leave alone.
+ * Version 225: desired_resolution on requests and series - the resolution a requester picked, and the one a show is limited to
  */
-export const CURRENT_SCHEMA_VERSION = 224;
+export const CURRENT_SCHEMA_VERSION = 225;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -810,6 +811,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"library_id" text REFERENCES "libraries"("id") ON DELETE SET NULL,
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
 		"scoring_profile_id" text REFERENCES "scoring_profiles"("id") ON DELETE SET NULL,
+		"desired_resolution" text,
 		"language_profile_id" text,
 		"subtitle_requirements_override" text,
 		"monitored" integer DEFAULT true,
@@ -1845,6 +1847,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"failure_reason" text,
 		"ignore_quota" integer NOT NULL DEFAULT 0,
 		"scoring_profile_id" text,
+		"desired_resolution" text,
 		"stream_now" integer NOT NULL DEFAULT 0,
 		"expires_at" text,
 		"decided_at" text,

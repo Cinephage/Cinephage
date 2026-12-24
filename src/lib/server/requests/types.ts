@@ -58,6 +58,8 @@ export type RequestErrorCode =
 	| 'music_quota'
 	| 'invalid_scope'
 	| 'invalid_profile'
+	| 'resolution_not_allowed'
+	| 'invalid_resolution'
 	| 'profile_not_allowed'
 	| 'not_found'
 	| 'invalid_status'

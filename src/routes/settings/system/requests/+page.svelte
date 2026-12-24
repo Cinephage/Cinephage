@@ -10,6 +10,11 @@
 		type RequestSettings
 	} from '#lib/api/requests.js';
 	import { getScoringProfiles, type ScoringProfileSummary } from '#lib/api/settings.js';
+	import {
+		DESIRED_QUALITIES,
+		DESIRED_QUALITY_LABELS,
+		type DesiredQuality
+	} from '#lib/types/library.js';
 
 	let loading = $state(true);
 	let saving = $state(false);
@@ -61,6 +66,14 @@
 		settings.selectableScoringProfileIds = current.includes(id)
 			? current.filter((existing) => existing !== id)
 			: [...current, id];
+	}
+
+	function toggleSelectableResolution(resolution: DesiredQuality) {
+		if (!settings) return;
+		const current = settings.selectableResolutions;
+		settings.selectableResolutions = current.includes(resolution)
+			? current.filter((existing) => existing !== resolution)
+			: [...current, resolution];
 	}
 
 	function quotaValue(value: number | null): string {
@@ -172,6 +185,25 @@
 					{/each}
 				</div>
 			{/if}
+		</SettingsSection>
+
+		<SettingsSection
+			title={m.requestsSettings_selectableResolutions()}
+			description={m.requestsSettings_selectableResolutionsHint()}
+		>
+			<div class="flex flex-wrap gap-x-6 gap-y-2">
+				{#each DESIRED_QUALITIES as resolution (resolution)}
+					<label class="flex cursor-pointer items-center gap-2.5 text-sm">
+						<input
+							type="checkbox"
+							class="checkbox checkbox-sm checkbox-primary"
+							checked={settings.selectableResolutions.includes(resolution)}
+							onchange={() => toggleSelectableResolution(resolution)}
+						/>
+						{DESIRED_QUALITY_LABELS[resolution]}
+					</label>
+				{/each}
+			</div>
 		</SettingsSection>
 
 		<SettingsSection title={m.requestsSettings_defaultQuotas()}>

@@ -6608,5 +6608,12 @@
 	"arrImport_stopped": "The import stopped: {reason}",
 	"arrImport_reportCounts": "Added: {titles} titles, {folders} root folders, {profiles} quality profiles, {formats} custom formats, {clients} download clients.",
 	"arrImport_reportExisting": "{count} titles were here already and did not change.",
-	"arrImport_problems": "{count} could not be imported"
+	"arrImport_problems": "{count} could not be imported",
+	"library_resolution": "Resolution",
+	"library_resolutionAny": "Any the quality profile allows",
+	"library_resolutionHint": "Only releases in this resolution are downloaded. As long as there is none, nothing is.",
+	"requests_errorResolutionNotAllowed": "This resolution is not available for requests.",
+	"requests_errorResolutionInvalid": "This quality profile does not allow this resolution.",
+	"requestsSettings_selectableResolutions": "Selectable resolutions",
+	"requestsSettings_selectableResolutionsHint": "Resolutions users can limit a movie or series request to. With none selected, the quality profile decides. Admins can always pick any resolution."
 }
