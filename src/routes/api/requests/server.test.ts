@@ -92,6 +92,7 @@ const { GET, POST } = await import('./+server.js');
 const { GET: GET_COUNT } = await import('./count/+server.js');
 const { GET: GET_MEDIA_STATUS } = await import('./media-status/+server.js');
 const { DELETE } = await import('./[id]/+server.js');
+const { GET: GET_REQUESTERS } = await import('./requesters/+server.js');
 const { POST: POST_APPROVE } = await import('./[id]/approve/+server.js');
 const { POST: POST_DECLINE } = await import('./[id]/decline/+server.js');
 const { POST: POST_FULFILL } = await import('./[id]/fulfill/+server.js');
@@ -756,5 +757,143 @@ describe('GET /api/requests - derived download states', () => {
 		// The stored status is untouched: the row is still an approved one.
 		const approved = await list('?filter=approved', 'admin');
 		expect(approved.data.requests.map((r: { id: string }) => r.id)).toEqual([id]);
+	});
+});
+
+describe('GET /api/requests - paging and requester filter', () => {
+	const list = (query: string, auth: 'user' | 'admin') =>
+		callJson(GET, 'GET', undefined, { auth, url: `http://localhost/api/requests${query}` });
+	const titlesOf = (data: { requests: { tmdbId: number }[] }) => data.requests.map((r) => r.tmdbId);
+
+	/** Three viewer requests and one by the admin, all filed in the same instant. */
+	function seed() {
+		testDb.db
+			.insert(requests)
+			.values(
+				[1, 2, 3, 4].map((n) => ({
+					id: `r${n}`,
+					mediaType: 'movie',
+					tmdbId: n,
+					title: `Title ${n}`,
+					requestedBy: n === 4 ? ADMIN_ID : VIEWER_ID,
+					createdAt: '2026-01-01T00:00:00.000Z'
+				}))
+			)
+			.run();
+	}
+
+	it('pages through every row once and reports the total', async () => {
+		seed();
+
+		const first = await list('?take=3', 'admin');
+		const second = await list('?take=3&skip=3', 'admin');
+
+		expect(first.data).toMatchObject({ total: 4, hasMore: true });
+		expect(second.data).toMatchObject({ total: 4, hasMore: false });
+		expect([...titlesOf(first.data), ...titlesOf(second.data)].sort()).toEqual([1, 2, 3, 4]);
+	});
+
+	it('counts only what a viewer may see', async () => {
+		seed();
+
+		const { data } = await list('?take=1', 'user');
+
+		expect(data).toMatchObject({ total: 3, hasMore: true });
+	});
+
+	it('lets an admin narrow the list to one requester', async () => {
+		seed();
+
+		const { data } = await list(`?requestedBy=${ADMIN_ID}`, 'admin');
+
+		expect(titlesOf(data)).toEqual([4]);
+		expect(data.total).toBe(1);
+	});
+
+	it('ignores the requester filter of a viewer', async () => {
+		seed();
+
+		const { data } = await list(`?requestedBy=${ADMIN_ID}`, 'user');
+
+		expect(titlesOf(data).sort()).toEqual([1, 2, 3]);
+		expect(data.total).toBe(3);
+	});
+
+	it('lists the requesters for admins only', async () => {
+		seed();
+		const call = (auth: 'user' | 'admin' | false) =>
+			callJson(GET_REQUESTERS, 'GET', undefined, {
+				auth,
+				url: 'http://localhost/api/requests/requesters'
+			});
+
+		expect((await call(false)).status).toBe(401);
+		expect((await call('user')).status).toBe(403);
+		const { data } = await call('admin');
+		expect(data.requesters.map((r: { id: string }) => r.id).sort()).toEqual(
+			[ADMIN_ID, VIEWER_ID].sort()
+		);
+	});
+});
+
+describe('GET /api/requests - a derived filter and paging together', () => {
+	it('returns the second page of the matching rows and their total', async () => {
+		testDb.db
+			.insert(downloadClients)
+			.values({
+				id: 'client',
+				name: 'Client',
+				implementation: 'qbittorrent',
+				host: 'localhost',
+				port: 8080
+			})
+			.run();
+		// Five approved requests, newest first by number; 1, 3 and 5 are downloading.
+		for (const n of [1, 2, 3, 4, 5]) {
+			testDb.db
+				.insert(movies)
+				.values({
+					id: `movie-${n}`,
+					tmdbId: n,
+					title: `Title ${n}`,
+					path: `Title ${n}`,
+					libraryId: 'lib',
+					rootFolderId: 'rf'
+				})
+				.run();
+			testDb.db
+				.insert(requests)
+				.values({
+					id: `r${n}`,
+					mediaType: 'movie',
+					tmdbId: n,
+					movieId: `movie-${n}`,
+					title: `Title ${n}`,
+					status: 'approved',
+					requestedBy: VIEWER_ID,
+					createdAt: `2026-01-0${n}T00:00:00.000Z`
+				})
+				.run();
+			if (n % 2 === 1) {
+				testDb.db
+					.insert(downloadQueue)
+					.values({
+						downloadClientId: 'client',
+						downloadId: `dl-${n}`,
+						movieId: `movie-${n}`,
+						title: 'Release',
+						status: 'downloading'
+					})
+					.run();
+			}
+		}
+
+		const { data } = await callJson(GET, 'GET', undefined, {
+			auth: 'admin',
+			url: 'http://localhost/api/requests?filter=downloading&take=2&skip=2'
+		});
+
+		expect(data.requests.map((r: { id: string }) => r.id)).toEqual(['r1']);
+		expect(data).toMatchObject({ total: 3, hasMore: false });
 	});
 });

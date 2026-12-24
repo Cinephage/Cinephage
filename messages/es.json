@@ -3191,6 +3191,7 @@
 	"requests_removeBody": "Esto elimina permanentemente la solicitud “{title}” de la lista. No se puede deshacer.",
 	"requests_removeTitle": "Eliminar solicitud",
 	"requests_removed": "Solicitud eliminada",
+	"requests_requesterAll": "Todos los solicitantes",
 	"requests_requestEpisodes": "Solicitar {count} elementos",
 	"requests_requestMovie": "Solicitar película",
 	"requests_requestMore": "Solicitar más temporadas",
