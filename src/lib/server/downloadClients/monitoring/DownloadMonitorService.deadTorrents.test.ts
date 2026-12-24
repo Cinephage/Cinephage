@@ -16,6 +16,7 @@ import {
 	episodes,
 	monitoringSettings,
 	movies,
+	seasons,
 	series
 } from '#lib/server/db/schema.js';
 import type { DownloadInfo } from '../core/interfaces.js';
@@ -97,6 +98,28 @@ async function insertMovie(overrides: Partial<typeof movies.$inferInsert> = {}) 
 		...overrides
 	});
 	return id;
+}
+
+/** A series with its first season, both monitored unless the test says otherwise. */
+async function insertShow(
+	overrides: { seriesMonitored?: boolean; seasonMonitored?: boolean } = {}
+): Promise<{ seriesId: string; seasonId: string }> {
+	const seriesId = randomUUID();
+	await testDb.db.insert(series).values({
+		id: seriesId,
+		tmdbId: Math.floor(Math.random() * 1e6),
+		title: 'A Show',
+		path: `/tv/${seriesId}`,
+		monitored: overrides.seriesMonitored ?? true
+	});
+	const seasonId = randomUUID();
+	await testDb.db.insert(seasons).values({
+		id: seasonId,
+		seriesId,
+		seasonNumber: 1,
+		monitored: overrides.seasonMonitored ?? true
+	});
+	return { seriesId, seasonId };
 }
 
 async function insertRow(overrides: Partial<typeof downloadQueue.$inferInsert> = {}) {
@@ -230,22 +253,13 @@ describe('dead torrents', () => {
 	});
 
 	it('searches only the monitored episodes of a dead season pack that still lack a file', async () => {
-		const seriesId = randomUUID();
-		await testDb.db
-			.insert(series)
-			.values({ id: seriesId, tmdbId: 77, title: 'A Show', path: '/tv/a-show' });
+		const { seriesId, seasonId } = await insertShow();
 		const [missing, unmonitored, present] = [randomUUID(), randomUUID(), randomUUID()];
+		const episode = { seriesId, seasonId, seasonNumber: 1 };
 		await testDb.db.insert(episodes).values([
-			{ id: missing, seriesId, seasonNumber: 1, episodeNumber: 1, monitored: true, hasFile: false },
-			{
-				id: unmonitored,
-				seriesId,
-				seasonNumber: 1,
-				episodeNumber: 2,
-				monitored: false,
-				hasFile: false
-			},
-			{ id: present, seriesId, seasonNumber: 1, episodeNumber: 3, monitored: true, hasFile: true }
+			{ ...episode, id: missing, episodeNumber: 1, monitored: true, hasFile: false },
+			{ ...episode, id: unmonitored, episodeNumber: 2, monitored: false, hasFile: false },
+			{ ...episode, id: present, episodeNumber: 3, monitored: true, hasFile: true }
 		]);
 		await insertRow({
 			seriesId,
@@ -290,22 +304,12 @@ describe('dead torrents', () => {
 	});
 
 	it('leaves the episodes at the failure cap out of the search', async () => {
-		const seriesId = randomUUID();
-		await testDb.db
-			.insert(series)
-			.values({ id: seriesId, tmdbId: 79, title: 'A Show', path: '/tv/a-show' });
+		const { seriesId, seasonId } = await insertShow();
 		const [parked, wanted] = [randomUUID(), randomUUID()];
+		const episode = { seriesId, seasonId, seasonNumber: 1, monitored: true, hasFile: false };
 		await testDb.db.insert(episodes).values([
-			{
-				id: parked,
-				seriesId,
-				seasonNumber: 1,
-				episodeNumber: 1,
-				monitored: true,
-				hasFile: false,
-				consecutiveFailureCount: 4
-			},
-			{ id: wanted, seriesId, seasonNumber: 1, episodeNumber: 2, monitored: true, hasFile: false }
+			{ ...episode, id: parked, episodeNumber: 1, consecutiveFailureCount: 4 },
+			{ ...episode, id: wanted, episodeNumber: 2 }
 		]);
 		await insertRow({
 			seriesId,
@@ -319,6 +323,37 @@ describe('dead torrents', () => {
 
 		expect(searchBulkEpisodes).toHaveBeenCalledTimes(1);
 		expect(searchBulkEpisodes.mock.calls[0][0]).toEqual([wanted]);
+	});
+
+	it.each([
+		['whose series is no longer monitored', { seriesMonitored: false }, true],
+		['whose season is no longer monitored', { seasonMonitored: false }, true],
+		// Upstream treats a missing season link as unmonitored (MonitoredSpecification).
+		['that has no season to ask', {}, false]
+	])('does not search a monitored episode %s', async (_name, show, linked) => {
+		const { seriesId, seasonId } = await insertShow(show);
+		const episodeId = randomUUID();
+		await testDb.db.insert(episodes).values({
+			id: episodeId,
+			seriesId,
+			seasonId: linked ? seasonId : null,
+			seasonNumber: 1,
+			episodeNumber: 1,
+			monitored: true,
+			hasFile: false
+		});
+		await insertRow({
+			seriesId,
+			seasonNumber: 1,
+			episodeIds: [episodeId],
+			swarmHealth: deadHealth()
+		});
+
+		await monitor().handleDeadTorrents();
+		await monitor().lastResearch;
+
+		expect(removeDownload).toHaveBeenCalledTimes(1);
+		expect(searchBulkEpisodes).not.toHaveBeenCalled();
 	});
 
 	it('does not search while automatic search is paused globally', async () => {
@@ -406,14 +441,15 @@ describe('failBlocklistAndSearch (queue button)', () => {
 	});
 
 	it('searches even an unmonitored episode, as an automatic search so that the blocklist applies', async () => {
-		const seriesId = randomUUID();
-		await testDb.db
-			.insert(series)
-			.values({ id: seriesId, tmdbId: 78, title: 'A Show', path: '/tv/a-show' });
+		const { seriesId, seasonId } = await insertShow({
+			seriesMonitored: false,
+			seasonMonitored: false
+		});
 		const episodeId = randomUUID();
 		await testDb.db.insert(episodes).values({
 			id: episodeId,
 			seriesId,
+			seasonId,
 			seasonNumber: 1,
 			episodeNumber: 1,
 			monitored: false,

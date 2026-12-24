@@ -75,6 +75,7 @@ import {
 	parseDeadTorrentSettings
 } from './stalledDownloadDefaults.js';
 import { DEFAULT_MAX_CONSECUTIVE_FAILURES } from '#lib/server/monitoring/specifications/FailureCapSpecification.js';
+import { isEpisodeMonitored } from '#lib/server/monitoring/specifications/MonitoredSpecification.js';
 import {
 	assessSwarmHealth,
 	describeSwarmProblem,
@@ -3773,7 +3774,23 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					});
 					let wanted = rows.filter((e) => !e.hasFile);
 					if (!options.manual) {
-						wanted = wanted.filter((e) => e.monitored && !e.autoSearchPaused);
+						wanted = wanted.filter((e) => !e.autoSearchPaused);
+						// Monitored as the scheduled searches understand it: the series,
+						// the season and the episode. Unmonitoring a series or a season
+						// leaves the flag of its episodes alone, so the flag of the
+						// episode alone would keep replacing downloads of a show the
+						// user has turned off.
+						const shows = await db.query.series.findMany({
+							where: inArray(series.id, [...new Set(wanted.map((e) => e.seriesId))])
+						});
+						const monitored: typeof wanted = [];
+						for (const episode of wanted) {
+							const show = shows.find((s) => s.id === episode.seriesId);
+							if (show && (await isEpisodeMonitored({ series: show, episode }))) {
+								monitored.push(episode);
+							}
+						}
+						wanted = monitored;
 						// Parked by the failure cap, as for a movie above.
 						wanted = wanted.filter(
 							(e) => e.consecutiveFailureCount < DEFAULT_MAX_CONSECUTIVE_FAILURES
