@@ -58,14 +58,22 @@ import { resolveAndValidateUrl } from '#lib/server/http/ssrf-protection.js';
 import { inspectStream, readPlaylist } from './inspect-stream.js';
 import { ProviderBusyError } from './provider-busy.js';
 import { streamHost } from './stream-host.js';
+import {
+	AES_128_KEY_BYTES,
+	decryptAes128,
+	SegmentKeys,
+	type SegmentEncryption
+} from './segment-encryption.js';
 
 const logger = createChildLogger({ module: 'HlsToTsConverter' });
 
 /** Parsed segment from an HLS playlist */
-interface HlsSegment {
+export interface HlsSegment {
 	url: string;
 	duration: number;
 	sequence: number;
+	/** Set when an `EXT-X-KEY` applies; its `uri` is absolute */
+	encryption?: SegmentEncryption;
 }
 
 /** Parsed HLS playlist metadata */
@@ -111,6 +119,7 @@ function parseHlsPlaylist(playlistText: string, playlistUrl: string): ParsedPlay
 	let targetDuration = 10;
 	let currentDuration = 0;
 	let segmentIndex = 0;
+	const keys = new SegmentKeys();
 
 	const base = new URL(playlistUrl);
 	const basePath = base.pathname.substring(0, base.pathname.lastIndexOf('/') + 1);
@@ -126,14 +135,17 @@ function parseHlsPlaylist(playlistText: string, playlistUrl: string): ParsedPlay
 			// Parse duration: #EXTINF:10.243556,
 			const durationStr = trimmed.substring(8).split(',')[0];
 			currentDuration = parseFloat(durationStr) || 0;
+		} else if (trimmed.startsWith('#EXT-X-KEY:')) {
+			keys.add(trimmed);
 		} else if (trimmed && !trimmed.startsWith('#')) {
 			// This is a segment URL line
 			const absoluteUrl = resolveHlsUrl(trimmed, base, basePath);
-			segments.push({
-				url: absoluteUrl,
-				duration: currentDuration,
-				sequence: mediaSequence + segmentIndex
-			});
+			const sequence = mediaSequence + segmentIndex;
+			const encryption = keys.forSegment(sequence);
+			if (encryption && 'uri' in encryption) {
+				encryption.uri = resolveHlsUrl(encryption.uri, base, basePath);
+			}
+			segments.push({ url: absoluteUrl, duration: currentDuration, sequence, encryption });
 			segmentIndex++;
 			currentDuration = 0;
 		}
@@ -307,6 +319,10 @@ const MAX_HLS_SEGMENT_BYTES = 50 * 1024 * 1024;
 // What may wait in memory for a player that stopped reading, such as a paused one
 const MAX_WAITING_BYTES = 32 * 1024 * 1024;
 const WAITING_CHECK_MS = 500;
+// Failed requests for a key, or for the key of one segment, before it is skipped
+const KEY_ATTEMPTS = 3;
+// Keys rotate, so a conversion that runs for days sees many
+const MAX_CACHED_KEYS = 16;
 
 /**
  * Create a ReadableStream that converts an HLS live stream into continuous TS bytes.
@@ -342,6 +358,12 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 	const stuckChannels = new Set<string>();
 	let lastNewSegmentAt = Date.now();
 	let playlistsBehind = 0;
+	const segmentKeys: SegmentKeyCache = new Map();
+	/**
+	 * The last key request that failed, and how many in a row were for the same
+	 * address or the same segment. A tokened address differs every time.
+	 */
+	let keyFailure: { uri: string; sequence: number; attempts: number } | undefined;
 	/** Whether the address stays good after a request */
 	let reusable = false;
 	const conversionController = new AbortController();
@@ -507,6 +529,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							logger.info({ lineupItemId }, '[HlsToTsConverter] Going on with another source');
 							lastDeliveredSequence = -1;
 							lastNewSegmentAt = Date.now();
+							keyFailure = undefined;
 						}
 						channelId = opened.resolved.channelId;
 					}
@@ -580,6 +603,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 
 				// 6. Download and pipe new segments
 				let newSegmentsDelivered = 0;
+				/** A key given up on: not asked for again before the next cycle */
+				let deadKey: string | undefined;
 				const segments = lastDeliveredSequence === -1 ? startOf(playlist) : playlist.segments;
 
 				for (const segment of segments) {
@@ -593,14 +618,20 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					// By the time a paused player goes on, the playlist lists other segments.
 					if (await waitForReader(controller)) break;
 
+					const keyUri =
+						segment.encryption && 'uri' in segment.encryption ? segment.encryption.uri : undefined;
+					if (keyUri !== undefined && keyUri === deadKey) {
+						lastDeliveredSequence = segment.sequence;
+						continue;
+					}
+
 					try {
-						const rawSegment = await fetchSegment(
-							segment.url,
+						const rawSegment = await fetchClearSegment(segment, segmentKeys, {
 							providerHeaders,
-							segmentFetchTimeoutMs,
-							conversionSignal,
+							timeoutMs: segmentFetchTimeoutMs,
+							signal: conversionSignal,
 							allowPrivateLan
-						);
+						});
 
 						if (cancelled) break;
 
@@ -625,6 +656,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						lastDeliveredSequence = segment.sequence;
 						newSegmentsDelivered++;
 						consecutiveErrors = 0;
+						keyFailure = undefined;
+						deadKey = undefined;
 						stuckChannels.clear();
 
 						logger.debug(
@@ -638,7 +671,22 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						);
 					} catch (error) {
 						if (cancelled) break;
+						if (error instanceof ProtectedContentError) throw error;
 						const msg = error instanceof Error ? error.message : String(error);
+						if (error instanceof SegmentKeyError && keyUri !== undefined) {
+							const again = keyFailure?.uri === keyUri || keyFailure?.sequence === segment.sequence;
+							const attempts = again ? keyFailure!.attempts + 1 : 1;
+							keyFailure = { uri: keyUri, sequence: segment.sequence, attempts };
+							// The key may be there on the next cycle: keep the segment's place.
+							if (attempts < KEY_ATTEMPTS) {
+								logger.warn(
+									{ lineupItemId, sequence: segment.sequence, error: msg },
+									'[HlsToTsConverter] Segment key fetch failed, trying again'
+								);
+								break;
+							}
+							deadKey = keyUri;
+						}
 						if (error instanceof CamoUnwrapError) {
 							// Unknown container magic - upstream rotates experiments, so
 							// surface the leading bytes for triage instead of failing
@@ -709,6 +757,16 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					tsFallbackActive = true;
 					consecutiveErrors = 0;
 					continue;
+				}
+
+				// Nothing will change for this source: go on with the next one at once.
+				if (error instanceof ProtectedContentError) {
+					logger.warn(
+						{ lineupItemId, method: error.method, keyFormat: error.keyFormat },
+						'[HlsToTsConverter] The source is protected in a way that cannot be played'
+					);
+					current = null;
+					if (channelId) stuckChannels.add(channelId);
 				}
 
 				consecutiveErrors++;
@@ -844,6 +902,86 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 	}
 }
 
+/** A segment that is protected in a way that is not decrypted here */
+export class ProtectedContentError extends Error {
+	constructor(
+		readonly method: string,
+		readonly keyFormat: string
+	) {
+		super(`Protected content (${method}, key format ${keyFormat}) cannot be played`);
+		this.name = 'ProtectedContentError';
+	}
+}
+
+/** The key of a segment could not be fetched */
+export class SegmentKeyError extends Error {
+	constructor(url: string, reason: string) {
+		// The address of a key can carry a token, and some errors quote it.
+		super(
+			`Segment key from ${streamHost(url)}: ${reason.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<address>')}`
+		);
+		this.name = 'SegmentKeyError';
+	}
+}
+
+/** Keys fetched so far, by their address; one for each conversion */
+export type SegmentKeyCache = Map<string, Uint8Array>;
+
+export interface SegmentRequest {
+	providerHeaders?: Record<string, string>;
+	timeoutMs?: number;
+	signal?: AbortSignal;
+	allowPrivateLan?: boolean;
+}
+
+/**
+ * Fetch one segment of a media playlist and decrypt it if the playlist says so.
+ *
+ * @throws ProtectedContentError, SegmentKeyError, or what went wrong with the
+ * segment itself
+ */
+export async function fetchClearSegment(
+	segment: HlsSegment,
+	keys: SegmentKeyCache,
+	{ providerHeaders, timeoutMs, signal, allowPrivateLan }: SegmentRequest
+): Promise<Uint8Array> {
+	const { url, encryption } = segment;
+	const fetchBytes = (address: string, maxBytes?: number) =>
+		fetchSegment(address, providerHeaders, timeoutMs, signal, allowPrivateLan, maxBytes);
+	if (!encryption) return fetchBytes(url);
+	if ('unsupported' in encryption) {
+		const { method, keyFormat } = encryption.unsupported;
+		throw new ProtectedContentError(method, keyFormat);
+	}
+
+	let key = keys.get(encryption.uri);
+	if (!key) {
+		try {
+			key = await fetchBytes(encryption.uri, AES_128_KEY_BYTES);
+		} catch (error) {
+			throwIfAborted(signal);
+			throw new SegmentKeyError(
+				encryption.uri,
+				error instanceof Error ? error.message : String(error)
+			);
+		}
+		if (key.byteLength !== AES_128_KEY_BYTES) {
+			throw new SegmentKeyError(encryption.uri, `${key.byteLength} bytes instead of a key`);
+		}
+		if (keys.size >= MAX_CACHED_KEYS) keys.delete(keys.keys().next().value!);
+		keys.set(encryption.uri, key);
+	}
+
+	const data = await fetchBytes(url);
+	try {
+		return decryptAes128(data, key, encryption.iv);
+	} catch (error) {
+		// The key may have changed under the same address.
+		keys.delete(encryption.uri);
+		throw new Error('Segment decryption failed', { cause: error });
+	}
+}
+
 /**
  * Fetch a single HLS segment with timeout.
  *
@@ -856,7 +994,8 @@ export async function fetchSegment(
 	providerHeaders?: Record<string, string>,
 	timeoutMs: number = DEFAULT_SEGMENT_FETCH_TIMEOUT_MS,
 	externalSignal?: AbortSignal,
-	allowPrivateLan = false
+	allowPrivateLan = false,
+	maxBytes = MAX_HLS_SEGMENT_BYTES
 ): Promise<Uint8Array> {
 	throwIfAborted(externalSignal);
 	await validateHlsUrl(url, allowPrivateLan);
@@ -880,7 +1019,9 @@ export async function fetchSegment(
 		}
 
 		const declaredLength = Number(response.headers.get('content-length'));
-		if (Number.isFinite(declaredLength) && declaredLength > MAX_HLS_SEGMENT_BYTES) {
+		// The declared length of a compressed body says nothing about what is read.
+		const compressed = response.headers.has('content-encoding');
+		if (!compressed && Number.isFinite(declaredLength) && declaredLength > maxBytes) {
 			await response.body?.cancel();
 			throw new Error('HLS segment exceeds the maximum allowed size');
 		}
@@ -894,7 +1035,7 @@ export async function fetchSegment(
 				const { done, value } = await reader.read();
 				if (done) break;
 				bytesRead += value.byteLength;
-				if (bytesRead > MAX_HLS_SEGMENT_BYTES) {
+				if (bytesRead > maxBytes) {
 					await reader.cancel();
 					throw new Error('HLS segment exceeds the maximum allowed size');
 				}
