@@ -63,6 +63,7 @@ export const GET: RequestHandler = async ({ params }) => {
 				rootFolderPath: rootFolders.path,
 				scoringProfileId: movies.scoringProfileId,
 				desiredQualities: movies.desiredQualities,
+				maxResolution: movies.maxResolution,
 				languageProfileId: movies.languageProfileId,
 				monitored: movies.monitored,
 				minimumAvailability: movies.minimumAvailability,
@@ -187,6 +188,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		monitored,
 		scoringProfileId,
 		desiredQualities,
+		maxResolution,
 		minimumAvailability,
 		availabilityDelay,
 		providerRefs,
@@ -247,6 +249,9 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	}
 	if (desiredQualities !== undefined) {
 		updateData.desiredQualities = desiredQualities;
+	}
+	if (maxResolution !== undefined) {
+		updateData.maxResolution = maxResolution;
 	}
 	if (delayProfileId !== undefined) {
 		updateData.delayProfileId = delayProfileId;

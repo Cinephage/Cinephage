@@ -26,7 +26,7 @@ import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
 import { effectiveBuckets } from '#lib/server/quality/buckets.js';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
-import { DESIRED_QUALITIES, type DesiredQuality } from '#lib/types/library.js';
+import { DESIRED_QUALITIES, isAboveResolution, type DesiredQuality } from '#lib/types/library.js';
 import { getRequestSettingsService, type RequestSettings } from './RequestSettingsService.js';
 import { getUserRequestSettingsService } from './UserRequestSettingsService.js';
 import { getRequestNotificationService } from './RequestNotificationService.js';
@@ -66,6 +66,16 @@ export type CreateRequestInput =
 			streamNow?: boolean;
 	  }
 	| { mediaType: 'music'; mbid: string };
+
+/** What a requester may ask for in a movie or series request. */
+export interface RequestQualityLimits {
+	/** Null: any video profile. */
+	profileIds: string[] | null;
+	/** Highest first. */
+	resolutions: DesiredQuality[];
+	/** Nothing above it is downloaded; null = no ceiling. */
+	maxResolution: DesiredQuality | null;
+}
 
 /** A video quality profile a requester may pick, as the request modal shows it. */
 export interface SelectableScoringProfile {
@@ -284,16 +294,16 @@ export class RequestService {
 		}
 
 		// --- Quality profile choice ---
+		const limits = await this.getQualityLimits(requester, settings);
 		const scoringProfileId = await this.validateRequestedProfile(
 			requester,
 			input.scoringProfileId,
-			settings
+			limits
 		);
 		const desiredResolution = await this.validateRequestedResolution(
-			requester,
 			input.desiredResolution,
 			scoringProfileId,
-			settings
+			limits
 		);
 
 		// --- TMDB snapshot ---
@@ -428,6 +438,7 @@ export class RequestService {
 				actingUserId: requester.actingUserId ?? null,
 				scoringProfileId,
 				desiredResolution,
+				maxResolution: limits.maxResolution,
 				streamNow: input.streamNow === true,
 				expiresAt
 			})
@@ -970,6 +981,7 @@ export class RequestService {
 			title: string;
 			scoringProfileId: string | null;
 			desiredResolution: DesiredQuality | null;
+			maxResolution: DesiredQuality | null;
 			streamNow: boolean;
 		},
 		targetFolderId: string
@@ -1010,6 +1022,7 @@ export class RequestService {
 			rootFolderId: targetFolderId,
 			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
 			desiredQualities: request.desiredResolution ? [request.desiredResolution] : null,
+			maxResolution: request.maxResolution,
 			monitored: true,
 			minimumAvailability: 'released',
 			availabilityDelay: 0,
@@ -1028,6 +1041,7 @@ export class RequestService {
 			episodes: RequestEpisodeEntry[] | null;
 			scoringProfileId: string | null;
 			desiredResolution: DesiredQuality | null;
+			maxResolution: DesiredQuality | null;
 			streamNow: boolean;
 		},
 		targetFolderId: string
@@ -1095,6 +1109,7 @@ export class RequestService {
 			rootFolderId: targetFolderId,
 			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
 			desiredResolution: request.desiredResolution,
+			maxResolution: request.maxResolution,
 			monitored: true,
 			seasonFolder: true,
 			seriesType: snapshot.isAnime ? 'anime' : 'standard',
@@ -1791,18 +1806,39 @@ export class RequestService {
 	// ---------------------------------------------------------------------------
 
 	/**
-	 * Video profiles the requester may pick: every one for an admin, the
-	 * admin-approved list for anyone else (empty = no choice offered).
+	 * What the requester may ask for: everything for an admin; for anyone else
+	 * their own lists and ceiling, or the global ones where they have none.
 	 */
-	async getSelectableProfiles(
-		requester: Pick<RequesterContext, 'role'>,
+	async getQualityLimits(
+		requester: Pick<RequesterContext, 'id' | 'role'>,
 		settings?: RequestSettings
-	): Promise<SelectableScoringProfile[]> {
-		const allowed =
-			requester.role === 'admin'
-				? null
-				: (settings ?? (await getRequestSettingsService().getRequestSettings()))
-						.selectableScoringProfileIds;
+	): Promise<RequestQualityLimits> {
+		if (requester.role === 'admin') {
+			return { profileIds: null, resolutions: [...DESIRED_QUALITIES], maxResolution: null };
+		}
+		const global = settings ?? (await getRequestSettingsService().getRequestSettings());
+		const own = await getUserRequestSettingsService().getUserRequestSettings(requester.id);
+		const ceiling = own.maxResolution ?? global.maxResolution;
+		const maxResolution = ceiling === 'none' ? null : ceiling;
+		const offered = own.selectableResolutions ?? global.selectableResolutions;
+		return {
+			profileIds: own.selectableScoringProfileIds ?? global.selectableScoringProfileIds,
+			resolutions: DESIRED_QUALITIES.filter(
+				(resolution) =>
+					offered.includes(resolution) && !isAboveResolution(resolution, maxResolution)
+			),
+			maxResolution
+		};
+	}
+
+	/**
+	 * Video profiles the requester may pick (empty = no choice offered). One
+	 * that only takes resolutions above the ceiling could never download.
+	 */
+	async getSelectableProfiles({
+		profileIds: allowed,
+		maxResolution
+	}: RequestQualityLimits): Promise<SelectableScoringProfile[]> {
 		if (allowed && allowed.length === 0) return [];
 
 		const rows = await db
@@ -1825,6 +1861,7 @@ export class RequestService {
 		// Admin-chosen order for the allowlist, name order otherwise.
 		const order = new Map((allowed ?? []).map((id, index) => [id, index]));
 		return rows
+			.filter((row) => !isAboveResolution(row.minResolution, maxResolution))
 			.map((row) => ({ ...row, isDefault: row.isDefault ?? false }))
 			.sort((a, b) =>
 				allowed ? (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) : a.name.localeCompare(b.name)
@@ -1839,11 +1876,11 @@ export class RequestService {
 	private async validateRequestedProfile(
 		requester: RequesterContext,
 		profileId: string | undefined,
-		settings: RequestSettings
+		limits: RequestQualityLimits
 	): Promise<string | null> {
 		if (!profileId) return null;
 
-		const selectable = await this.getSelectableProfiles(requester, settings);
+		const selectable = await this.getSelectableProfiles(limits);
 		if (selectable.some((p) => p.id === profileId)) return profileId;
 
 		if (requester.role !== 'admin') {
@@ -1856,29 +1893,17 @@ export class RequestService {
 		throw new RequestError('invalid_profile', 'Unknown quality profile', 400);
 	}
 
-	/** Resolutions the requester may pick, highest first: all of them for an admin. */
-	getSelectableResolutions(
-		requester: Pick<RequesterContext, 'role'>,
-		settings: RequestSettings
-	): DesiredQuality[] {
-		if (requester.role === 'admin') return [...DESIRED_QUALITIES];
-		return DESIRED_QUALITIES.filter((resolution) =>
-			settings.selectableResolutions.includes(resolution)
-		);
-	}
-
 	/**
 	 * Create-time gate for a requested resolution. The picked profile must allow
 	 * it: outside of its range, the limit would silently do nothing.
 	 */
 	private async validateRequestedResolution(
-		requester: RequesterContext,
 		resolution: DesiredQuality | undefined,
 		profileId: string | null,
-		settings: RequestSettings
+		limits: RequestQualityLimits
 	): Promise<DesiredQuality | null> {
 		if (!resolution) return null;
-		if (!this.getSelectableResolutions(requester, settings).includes(resolution)) {
+		if (!limits.resolutions.includes(resolution)) {
 			throw new RequestError(
 				'resolution_not_allowed',
 				'This resolution is not available for requests',

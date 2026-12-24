@@ -580,6 +580,7 @@
 			movie.monitored = editData.monitored;
 			movie.scoringProfileId = editData.scoringProfileId;
 			movie.desiredQualities = editData.desiredQualities;
+			movie.maxResolution = editData.maxResolution;
 			movie.minimumAvailability = editData.minimumAvailability;
 			movie.availabilityDelay = editData.availabilityDelay;
 			movie.wantsSubtitles = editData.wantsSubtitles;

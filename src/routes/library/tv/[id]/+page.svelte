@@ -774,6 +774,7 @@
 			series.monitored = editData.monitored;
 			series.scoringProfileId = editData.scoringProfileId;
 			series.desiredResolution = editData.desiredResolution;
+			series.maxResolution = editData.maxResolution;
 			series.seasonFolder = editData.seasonFolder;
 			series.seriesType = editData.seriesType;
 			series.wantsSubtitles = editData.wantsSubtitles;

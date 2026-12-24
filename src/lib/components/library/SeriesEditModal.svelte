@@ -3,6 +3,7 @@
 	import { X, FolderOpen, Info } from '@lucide/svelte';
 	import { FolderBrowser } from '#lib/components/library/index.js';
 	import { ModalWrapper, ModalFooter } from '#lib/components/ui/modal/index.js';
+	import MaxResolutionSelect from '#lib/components/library/MaxResolutionSelect.svelte';
 	import EditMetadataSection from '#lib/components/library/edit/EditMetadataSection.svelte';
 	import EditMonitoringToggles from '#lib/components/library/edit/EditMonitoringToggles.svelte';
 	import { sortRootFoldersForMediaType } from '#lib/utils/root-folders.js';
@@ -26,6 +27,7 @@
 		monitored: boolean | null;
 		scoringProfileId: string | null;
 		desiredResolution?: DesiredQuality | null;
+		maxResolution?: DesiredQuality | null;
 		rootFolderId: string | null;
 		episodeFileCount?: number | null;
 		seasonFolder: boolean | null;
@@ -99,6 +101,7 @@
 		monitored: boolean;
 		scoringProfileId: string | null;
 		desiredResolution: DesiredQuality | null;
+		maxResolution: DesiredQuality | null;
 		delayProfileId: string | null;
 		rootFolderId: string | null;
 		moveFilesOnRootChange: boolean;
@@ -132,6 +135,7 @@
 	let monitored = $state(true);
 	let qualityProfileId = $state('');
 	let desiredResolution = $state<DesiredQuality | ''>('');
+	let maxResolution = $state<DesiredQuality | null>(null);
 	let delayProfileId = $state<string | null>(null);
 	let rootFolderId = $state('');
 	let seasonFolder = $state(true);
@@ -363,6 +367,7 @@
 			monitored = series.monitored ?? true;
 			qualityProfileId = series.scoringProfileId ?? '';
 			desiredResolution = series.desiredResolution ?? '';
+			maxResolution = series.maxResolution ?? null;
 			delayProfileId = (series as { delayProfileId?: string | null }).delayProfileId ?? null;
 			rootFolderId = series.rootFolderId ?? '';
 			seasonFolder = series.seasonFolder ?? true;
@@ -460,6 +465,7 @@
 			monitored,
 			scoringProfileId: qualityProfileId || null,
 			desiredResolution: desiredResolution || null,
+			maxResolution,
 			delayProfileId,
 			rootFolderId: rootFolderId || null,
 			moveFilesOnRootChange,
@@ -550,6 +556,7 @@
 						<p class="mt-1 text-xs text-base-content/60">{m.library_resolutionHint()}</p>
 					{/if}
 				</div>
+				<MaxResolutionSelect id="series-max-resolution" bind:value={maxResolution} />
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="series-language-profile">
 						<span class="label-text text-xs text-base-content/80">

@@ -6684,5 +6684,13 @@
 	"recordings_folder": "Folder",
 	"recordings_startEarly": "Minutes before the start",
 	"recordings_endLate": "Minutes after the end",
-	"recordings_saved": "Recording settings saved."
+	"recordings_saved": "Recording settings saved.",
+	"library_maxResolution": "Highest resolution",
+	"library_maxResolutionNone": "No ceiling",
+	"library_maxResolutionHint": "Automatic downloads never go above it, whatever the quality profile allows.",
+	"requests_maxResolution": "Up to {resolution}",
+	"requestsSettings_maxResolution": "Highest resolution",
+	"requestsSettings_maxResolutionHint": "Nothing above it is downloaded for a movie or series that a user requests, whatever the quality profile allows. It stays on the title once it is in the library, where its edit dialog can lift it. Requests made by admins have no ceiling.",
+	"requestsSettings_maxResolutionConflict": "The default quality profile “{profile}” starts at {resolution}: requests that use it would never download anything.",
+	"requestsSettings_userOwnList": "Own list for this user"
 }

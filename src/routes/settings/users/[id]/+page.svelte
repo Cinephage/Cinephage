@@ -28,6 +28,7 @@
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { UserAvatar } from '#lib/components/ui/index.js';
 	import { ToggleSetting } from '#lib/components/ui/modal/index.js';
+	import { UserQualityLimits } from '#lib/components/requests/index.js';
 	import {
 		getUserRequestSettings,
 		saveUserRequestSettings,
@@ -844,6 +845,15 @@
 						</div>
 					</div>
 				</div>
+
+				<!-- Admins may always ask for anything -->
+				{#if data.profile.role !== 'admin'}
+					<UserQualityLimits
+						settings={requestSettings}
+						saving={savingRequestSettings}
+						onupdate={(update) => void updateRequestSettings(update)}
+					/>
+				{/if}
 			</div>
 		</SettingsSection>
 	{/if}

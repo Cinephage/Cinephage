@@ -605,6 +605,12 @@
 				</div>
 			{/if}
 
+			{#if !isMusic && counts?.maxResolution}
+				<p class="text-xs text-base-content/50">
+					{m.requests_maxResolution({ resolution: counts.maxResolution })}
+				</p>
+			{/if}
+
 			{#if !isMusic && counts?.streamAvailable}
 				<label
 					class="flex cursor-pointer items-start gap-3 rounded-xl border border-base-content/10 bg-base-200/40 px-4 py-3"

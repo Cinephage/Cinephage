@@ -790,6 +790,14 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'requests', column: 'desired_resolution' },
 		{ table: 'series', column: 'desired_resolution' }
 	],
+	228: [
+		{ table: 'user_request_settings', column: 'selectable_scoring_profile_ids' },
+		{ table: 'user_request_settings', column: 'selectable_resolutions' },
+		{ table: 'user_request_settings', column: 'max_resolution' },
+		{ table: 'requests', column: 'max_resolution' },
+		{ table: 'movies', column: 'max_resolution' },
+		{ table: 'series', column: 'max_resolution' }
+	],
 	212: [{ table: 'requests', column: 'scoring_profile_id' }],
 	213: [
 		{ table: 'movie_files', column: 'is_placeholder' },

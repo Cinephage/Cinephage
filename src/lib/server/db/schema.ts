@@ -844,6 +844,8 @@ export const movies = sqliteTable(
 		// resolution tier; upgrades only replace the same-resolution file.
 		// null/empty/<2 = single-quality mode (current behavior).
 		desiredQualities: text('desired_qualities', { mode: 'json' }).$type<DesiredQuality[]>(),
+		// Nothing above it is downloaded (null = no ceiling)
+		maxResolution: text('max_resolution').$type<DesiredQuality>(),
 		// Language profile for subtitle preferences (deferred reference - languageProfiles defined later)
 		languageProfileId: text('language_profile_id'),
 		// Per-item subtitle requirement override (null = inherit from the
@@ -1018,6 +1020,8 @@ export const series = sqliteTable(
 		}),
 		// The only resolution to download (null = whatever the profile allows)
 		desiredResolution: text('desired_resolution').$type<DesiredQuality>(),
+		// Nothing above it is downloaded (null = no ceiling)
+		maxResolution: text('max_resolution').$type<DesiredQuality>(),
 		// Language profile for subtitle preferences (deferred reference - languageProfiles defined later)
 		languageProfileId: text('language_profile_id'),
 		// Per-item subtitle requirement override (null = inherit from the
@@ -4825,6 +4829,8 @@ export const requests = sqliteTable(
 		scoringProfileId: text('scoring_profile_id'),
 		/** Resolution the requester picked; null = whatever the profile allows. */
 		desiredResolution: text('desired_resolution').$type<DesiredQuality>(),
+		/** Ceiling the requester had when asking; approval puts it on the title. */
+		maxResolution: text('max_resolution').$type<DesiredQuality>(),
 		// Viewer asked for an instant stream placeholder while the download runs.
 		streamNow: integer('stream_now', { mode: 'boolean' }).notNull().default(false),
 		expiresAt: text('expires_at'),
@@ -4849,8 +4855,8 @@ export const requests = sqliteTable(
 /**
  * Admin-managed per-user request settings. Deliberately NOT in
  * user_preferences - that table is self-writable by the account owner, and
- * these values (disable, auto-approve grant, quota overrides) must only
- * change through admin endpoints. Null quota/auto-approve values inherit
+ * these values (disable, auto-approve grant, quota and quality overrides)
+ * must only change through admin endpoints. Null values inherit
  * the global request_settings defaults.
  */
 export const userRequestSettings = sqliteTable('user_request_settings', {
@@ -4865,6 +4871,12 @@ export const userRequestSettings = sqliteTable('user_request_settings', {
 	tvQuotaDays: integer('tv_quota_days'),
 	musicQuotaLimit: integer('music_quota_limit'),
 	musicQuotaDays: integer('music_quota_days'),
+	selectableScoringProfileIds: text('selectable_scoring_profile_ids', { mode: 'json' }).$type<
+		string[]
+	>(),
+	selectableResolutions: text('selectable_resolutions', { mode: 'json' }).$type<DesiredQuality[]>(),
+	/** 'none' lifts the global ceiling for this user; null inherits it. */
+	maxResolution: text('max_resolution').$type<DesiredQuality | 'none'>(),
 	updatedAt: text('updated_at')
 		.notNull()
 		.$defaultFn(() => new Date().toISOString())
