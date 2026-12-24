@@ -90,7 +90,7 @@ vi.mock('#lib/server/library/naming/localization.js', () => ({
 const tmdbMock = vi.hoisted(() => ({
 	tmdb: {
 		getSeason: vi.fn(),
-		getEpisodeGroups: vi.fn(async () => ({ results: [] })),
+		getEpisodeGroups: vi.fn(async (): Promise<{ results: object[] }> => ({ results: [] })),
 		getEpisodeGroup: vi.fn()
 	}
 }));
@@ -230,6 +230,53 @@ describe('addSeriesToLibrary', () => {
 		expect(seasonRow(2)?.monitored).toBe(true);
 		const episodeRows = testDb.db.select().from(episodes).all();
 		expect(episodeRows.filter((e) => e.monitored)).toHaveLength(2);
+	});
+
+	describe('with another episode order', () => {
+		/** The four episodes of the show as three parts. */
+		beforeEach(() => {
+			const [first, second] = [seasonEpisodes(1).episodes, seasonEpisodes(2).episodes];
+			const group = { id: 'parts', name: 'Parts', type: 4, episode_count: 4, group_count: 3 };
+			tmdbMock.tmdb.getEpisodeGroups.mockResolvedValueOnce({ results: [group] });
+			tmdbMock.tmdb.getEpisodeGroup.mockResolvedValueOnce({
+				...group,
+				groups: [
+					{ name: 'Part 1', episodes: first },
+					{ name: 'Part 2', episodes: [second[0]] },
+					{ name: 'Part 3', episodes: [second[1]] }
+				]
+			});
+		});
+		const monitored = () => ({
+			seasons: [1, 2, 3].map((number) => seasonRow(number)?.monitored),
+			episodes: testDb.db
+				.select()
+				.from(episodes)
+				.all()
+				.filter((episode) => episode.monitored)
+				.map(({ seasonNumber, episodeNumber }) => `${seasonNumber}x${episodeNumber}`)
+		});
+
+		it('looks for nothing when nothing is to be monitored', async () => {
+			await addSeriesToLibrary({ ...baseInput, monitorType: 'none' });
+			expect(monitored()).toEqual({ seasons: [false, false, false], episodes: [] });
+		});
+
+		it('looks for the last season of that order', async () => {
+			await addSeriesToLibrary({ ...baseInput, monitorType: 'lastSeason' });
+			expect(monitored()).toEqual({ seasons: [false, false, true], episodes: ['3x1'] });
+		});
+
+		it('looks for the picked episodes', async () => {
+			const monitoredEpisodes = [{ seasonNumber: 1, episodeNumber: 2 }];
+			await addSeriesToLibrary({ ...baseInput, monitoredEpisodes });
+			expect(monitored()).toEqual({ seasons: [true, false, false], episodes: ['1x2'] });
+		});
+
+		it('looks for everything when that order has none of the picked seasons', async () => {
+			await addSeriesToLibrary({ ...baseInput, monitoredSeasons: [7] });
+			expect(monitored().episodes).toHaveLength(4);
+		});
 	});
 
 	it('keeps the folder the show already has', async () => {

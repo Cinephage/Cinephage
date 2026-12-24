@@ -14,6 +14,12 @@ vi.mock('../global-search-pause.js', () => ({
 	isAutoSearchGloballyPaused: isAutoSearchGloballyPausedMock
 }));
 
+const areWaitingMock = vi.fn().mockResolvedValue(false);
+
+vi.mock('#lib/server/arr-import/imported-files.js', () => ({
+	importedFiles: { areWaiting: areWaitingMock }
+}));
+
 const findManyMoviesMock = vi.fn().mockResolvedValue([]);
 const findManyEpisodesMock = vi.fn().mockResolvedValue([]);
 const findManySeriesMock = vi.fn().mockResolvedValue([]);
@@ -45,6 +51,7 @@ beforeEach(() => {
 	findManySeriesMock.mockClear();
 	selectMock.mockClear();
 	isAutoSearchGloballyPausedMock.mockClear().mockResolvedValue(true);
+	areWaitingMock.mockReset().mockResolvedValue(false);
 });
 
 describe('MonitoringSearchService - global auto-search pause', () => {
@@ -80,6 +87,17 @@ describe('MonitoringSearchService - global auto-search pause', () => {
 	it('short-circuits searchNewEpisodes without querying episodes', async () => {
 		const service = new MonitoringSearchService();
 		await service.searchNewEpisodes(48);
+		expect(findManyEpisodesMock).not.toHaveBeenCalled();
+	});
+
+	it('looks for nothing that is missing while imported titles wait for their files', async () => {
+		isAutoSearchGloballyPausedMock.mockResolvedValue(false);
+		areWaitingMock.mockResolvedValue(true);
+		const service = new MonitoringSearchService();
+		await service.searchMissingMovies();
+		await service.searchMissingEpisodes();
+		await service.searchNewEpisodes(48);
+		expect(findManyMoviesMock).not.toHaveBeenCalled();
 		expect(findManyEpisodesMock).not.toHaveBeenCalled();
 	});
 

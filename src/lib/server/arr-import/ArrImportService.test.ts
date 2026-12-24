@@ -12,6 +12,7 @@ import {
 import {
 	customFormats,
 	downloadClients,
+	monitoringSettings,
 	movies,
 	rootFolders,
 	scoringProfiles
@@ -52,11 +53,15 @@ describe('ArrImportService', () => {
 	let service: InstanceType<typeof ArrImportService>;
 	/** What the app answers, by path. */
 	let answers: Record<string, unknown>;
+	/** Where the app sends requests on to. */
+	let redirect: string | null;
+	let asked: string[];
 
 	afterAll(() => destroyTestDb(testDb));
 
 	beforeEach(async () => {
 		clearTestDb(testDb);
+		testDb.db.delete(monitoringSettings).run();
 		add.movie.mockReset().mockResolvedValue({ outcome: 'added' });
 		add.series.mockReset().mockResolvedValue({ outcome: 'added' });
 		enqueueRootFolderScan.mockClear();
@@ -64,6 +69,8 @@ describe('ArrImportService', () => {
 		tmdb.findByExternalId.mockReset();
 		root = await mkdtemp(join(tmpdir(), 'cinephage-arr-'));
 		service = new ArrImportService();
+		redirect = null;
+		asked = [];
 		answers = {
 			'system/status': { appName: 'Radarr', version: '6.0.4' },
 			rootfolder: [{ path: '/movies/' }],
@@ -161,6 +168,12 @@ describe('ArrImportService', () => {
 			]
 		};
 		vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+			asked.push(input);
+			if (redirect) {
+				// What fetch does with a redirect by itself: ask there, with the same headers.
+				if (init.redirect !== 'manual') asked.push(redirect);
+				return new Response('', { status: 302, headers: { Location: redirect } });
+			}
 			const key = new Headers(init.headers).get('X-Api-Key');
 			if (key !== 'key') return new Response('', { status: 401 });
 			const path = input.replace('http://arr:7878/api/v3/', '');
@@ -329,6 +342,48 @@ describe('ArrImportService', () => {
 		expect(error).toBeNull();
 		expect(report).toMatchObject({ folders: 1, titles: 1 });
 		expect(report?.problems.map(({ name }) => name)).toEqual([join(root, 'gone'), 'Alien']);
+	});
+
+	const movie = (id: number, title: string, hasFile: boolean) => ({
+		id,
+		title,
+		path: `/movies/${title}`,
+		tmdbId: id,
+		qualityProfileId: 4,
+		monitored: true,
+		hasFile
+	});
+
+	it('does not add titles whose files are elsewhere', async () => {
+		answers.movie = [movie(1, 'Alien', true), movie(2, 'Dune', true), movie(3, 'Heat', false)];
+		const target = join(root, 'typo');
+		await mkdir(target);
+
+		const { report } = await run({ folders: [{ path: '/movies/', target }], titles: true });
+
+		expect(report).toMatchObject({ folders: 0, titles: 0 });
+		expect(report?.problems).toEqual([
+			{ name: target, reason: expect.stringContaining('check the path') }
+		]);
+		expect(add.movie).not.toHaveBeenCalled();
+		expect(testDb.db.select().from(rootFolders).all()).toEqual([]);
+	});
+
+	it('leaves out a title that lost its folder, but not one that never had a file', async () => {
+		answers.movie = [movie(1, 'Alien', true), movie(2, 'Dune', true), movie(3, 'Heat', false)];
+		const target = join(root, 'films');
+		await mkdir(join(target, 'Alien'), { recursive: true });
+
+		const { report } = await run({ folders: [{ path: '/movies/', target }], titles: true });
+
+		expect(report?.problems.map(({ name }) => name)).toEqual(['Dune']);
+		expect(add.movie.mock.calls.map(([input]) => input.tmdbId).sort()).toEqual([1, 3]);
+	});
+
+	it('does not take the API key along to another address, and says which one it is', async () => {
+		redirect = 'https://elsewhere.test/radarr/api/v3/system/status';
+		await expect(service.preview(request())).rejects.toThrow('https://elsewhere.test/radarr.');
+		expect(asked).toEqual(['http://arr:7878/api/v3/system/status']);
 	});
 
 	it('imports shows with the episodes Sonarr looks for', async () => {
