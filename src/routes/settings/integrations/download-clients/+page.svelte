@@ -36,6 +36,8 @@
 	} from '#lib/validation/schemas.js';
 
 	let { data }: { data: PageData } = $props();
+	// Assigned after a save, so that the modal does not reopen with the old value.
+	let importRecoveryEnabled = $derived(data.importRecoveryEnabled);
 
 	let modalOpen = $state(false);
 	let modalMode = $state<'add' | 'edit'>('add');
@@ -733,6 +735,17 @@
 					: m.common_failedToSave()) as string,
 				{ cause: e }
 			);
+		}
+	}}
+	{importRecoveryEnabled}
+	onSaveImportRecovery={async (enabled) => {
+		try {
+			await updateMonitoringSettings({ importRecoveryEnabled: enabled });
+			importRecoveryEnabled = enabled;
+			toasts.success(m.toast_settings_importRecoveryUpdated());
+		} catch (e) {
+			toasts.error(m.common_failedToSave());
+			throw e;
 		}
 	}}
 	onSaveStalledBehavior={async (timeout, progressTimeout, threshold, blocklistHours) => {
