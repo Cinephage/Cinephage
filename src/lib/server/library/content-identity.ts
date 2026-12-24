@@ -21,7 +21,9 @@ export interface ExistingFileIdentity {
  * torrent/nzb content) and decides it on its own. Otherwise falls back to
  * size plus full `mediaInfo` field equality, by value - good enough to tell
  * a genuine re-grab of the same release apart from a real upgrade, without
- * needing a file-content hash.
+ * needing a file-content hash. A library row probed before the per-track
+ * inventory and the chapters were stored is compared on the summary fields
+ * it has.
  *
  * The fallback is skipped entirely for `.strm` files. Mount-backed `.strm`
  * (e.g. NZBDav) can be genuinely probed and the result is meaningful, but
@@ -61,13 +63,26 @@ export function contentAlreadyPresent(
 	return mediaInfoEqual(candidateMediaInfo, existingFile.mediaInfo);
 }
 
-function mediaInfoEqual(a: MediaInfo, b: MediaInfo): boolean {
+/**
+ * Details the probe only began to store later: the per-track inventory and
+ * the chapters. A library row probed before that has neither, a fresh probe
+ * of a local file always has both.
+ */
+const LATER_PROBE_DETAILS: ReadonlySet<keyof MediaInfo> = new Set(['streams', 'chapters']);
+
+function mediaInfoEqual(candidate: MediaInfo, existing: MediaInfo): boolean {
 	const keys = new Set<keyof MediaInfo>([
-		...(Object.keys(a) as (keyof MediaInfo)[]),
-		...(Object.keys(b) as (keyof MediaInfo)[])
+		...(Object.keys(candidate) as (keyof MediaInfo)[]),
+		...(Object.keys(existing) as (keyof MediaInfo)[])
 	]);
 	for (const key of keys) {
-		if (!valuesEqual(a[key], b[key])) return false;
+		// A row that predates one of these details has nothing to compare it
+		// with. That alone must not make the same file look different, so the
+		// summary fields decide, as they did before the detail existed. Only
+		// the library side can predate it, and every other key still has to be
+		// there on both sides.
+		if (LATER_PROBE_DETAILS.has(key) && existing[key] === undefined) continue;
+		if (!valuesEqual(candidate[key], existing[key])) return false;
 	}
 	return true;
 }

@@ -328,4 +328,49 @@ describe('contentAlreadyPresent with probed media info', () => {
 			expect(present(await storedRow(), await probe({ chapters: false }))).toBe(false);
 		});
 	});
+
+	describe('a library row probed before the inventory and chapters were stored', () => {
+		it('matches a fresh probe of the same file on the summary fields', async () => {
+			expect(present(withoutLaterDetails(await storedRow()), await probe())).toBe(true);
+		});
+
+		it('matches when the row has the inventory but no chapters yet', async () => {
+			const { chapters: _chapters, ...row } = await storedRow();
+			expect(present(row, await probe())).toBe(true);
+		});
+
+		it('does not take a row probed without chapters for one that predates them', async () => {
+			// The probe stores an empty list for a file without chapters, so
+			// only a missing key means that the row is older.
+			const row = await storedRow({ chapters: false });
+			expect(row.chapters).toEqual([]);
+			expect(present(row, await probe())).toBe(false);
+		});
+
+		it('still does not match when a summary field differs', async () => {
+			const row = withoutLaterDetails(await storedRow());
+			expect(present({ ...row, audioChannels: 2 }, await probe())).toBe(false);
+			expect(present({ ...row, audioLanguages: ['eng'] }, await probe())).toBe(false);
+		});
+
+		it('still does not match when a summary field exists on one side only', async () => {
+			const row = withoutLaterDetails(await storedRow());
+			expect(present({ ...row, videoHdrFormat: 'HDR10' }, await probe())).toBe(false);
+			const { videoProfile: _videoProfile, ...withoutProfile } = row;
+			expect(present(withoutProfile, await probe())).toBe(false);
+		});
+
+		it('cannot see a difference that only the per-track details would show', async () => {
+			// Same limit as before the inventory existed: with nothing to compare
+			// it against, size plus summary decide.
+			const row = withoutLaterDetails(await storedRow());
+			expect(present(row, await probe({ secondAudioChannels: 6 }))).toBe(true);
+		});
+
+		it('does not extend this to a candidate without the details', async () => {
+			// Only a library row can predate them; a candidate is probed during
+			// the import and always carries both.
+			expect(present(await storedRow(), withoutLaterDetails(await probe()))).toBe(false);
+		});
+	});
 });
