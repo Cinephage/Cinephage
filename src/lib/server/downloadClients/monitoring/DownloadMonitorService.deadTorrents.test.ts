@@ -257,7 +257,12 @@ describe('dead torrents', () => {
 		await monitor().handleDeadTorrents();
 		await monitor().lastResearch;
 
-		expect(searchBulkEpisodes).toHaveBeenCalledWith([missing]);
+		// An unattended search: its grabs have to be flagged automatic, or the
+		// blocklist stage is off for them and the replacement escapes everything
+		// that only acts on automatic grabs.
+		expect(searchBulkEpisodes).toHaveBeenCalledWith([missing], undefined, {
+			searchSource: 'automatic'
+		});
 	});
 
 	it('does not search while automatic search is paused globally', async () => {
@@ -332,6 +337,36 @@ describe('failBlocklistAndSearch (queue button)', () => {
 		expect(searchForMovie).toHaveBeenCalledWith(
 			expect.objectContaining({ movieId, bypassMonitoring: true })
 		);
+	});
+
+	it('searches even an unmonitored episode, as an automatic search so that the blocklist applies', async () => {
+		const seriesId = randomUUID();
+		await testDb.db
+			.insert(series)
+			.values({ id: seriesId, tmdbId: 78, title: 'A Show', path: '/tv/a-show' });
+		const episodeId = randomUUID();
+		await testDb.db.insert(episodes).values({
+			id: episodeId,
+			seriesId,
+			seasonNumber: 1,
+			episodeNumber: 1,
+			monitored: false,
+			hasFile: false
+		});
+		const id = await insertRow({
+			seriesId,
+			seasonNumber: 1,
+			episodeIds: [episodeId],
+			status: 'downloading',
+			swarmHealth: null
+		});
+
+		expect(await monitor().failBlocklistAndSearch(id)).toBe(true);
+		await monitor().lastResearch;
+
+		expect(searchBulkEpisodes).toHaveBeenCalledWith([episodeId], undefined, {
+			searchSource: 'automatic'
+		});
 	});
 
 	it('returns false for an unknown queue item', async () => {

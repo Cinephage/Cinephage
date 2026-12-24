@@ -3767,7 +3767,16 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					}
 					if (wanted.length === 0) return;
 					await remember(wanted.map((e) => `episode:${e.id}`));
-					const result = await searchOnAdd.searchBulkEpisodes(wanted.map((e) => e.id));
+					// Nobody picks the release here, not even when the queue button
+					// started the search, so it has to grab as automatic like
+					// searchForMovie above. A manual grab skips the blocklist stage,
+					// and the pack phases of this search would take the very release
+					// that was just blocklisted and store it as a manual grab.
+					const result = await searchOnAdd.searchBulkEpisodes(
+						wanted.map((e) => e.id),
+						undefined,
+						{ searchSource: 'automatic' }
+					);
 					logger.info(
 						{ title: item.title, episodes: wanted.length, grabbed: result.summary.grabbed },
 						'Searched again after a dead download'

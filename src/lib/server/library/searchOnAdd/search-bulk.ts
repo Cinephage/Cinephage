@@ -3,7 +3,11 @@ import { db } from '#lib/server/db/index.js';
 import { episodes, series } from '#lib/server/db/schema.js';
 import { eq, inArray } from 'drizzle-orm';
 import type { EpisodeToSearch } from '#lib/server/downloads/index.js';
-import type { AutoSearchItemResult, MultiSearchResult } from './types.js';
+import type {
+	AutoSearchItemResult,
+	MultiSearchResult,
+	SearchBulkEpisodesOptions
+} from './types.js';
 import { AltTitleRefresher } from './alt-titles.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -13,8 +17,11 @@ export async function searchBulkEpisodes(
 	episodeIds: string[],
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	onProgress: ((update: any) => void) | undefined,
-	altTitles: AltTitleRefresher
+	altTitles: AltTitleRefresher,
+	options: SearchBulkEpisodesOptions = {}
 ): Promise<MultiSearchResult> {
+	const { searchSource = 'interactive' } = options;
+
 	logger.info(
 		{
 			count: episodeIds.length
@@ -30,7 +37,7 @@ export async function searchBulkEpisodes(
 	}
 
 	try {
-		const gate = await preflightIndexerSearch({ searchType: 'tv', searchSource: 'interactive' });
+		const gate = await preflightIndexerSearch({ searchType: 'tv', searchSource });
 
 		if (!gate.ok) {
 			logger.info(
@@ -126,7 +133,7 @@ export async function searchBulkEpisodes(
 				},
 				episodes: episodesToSearch,
 				scoringProfileId: seriesData.scoringProfileId ?? undefined,
-				searchSource: 'interactive',
+				searchSource,
 				onProgress
 			});
 
