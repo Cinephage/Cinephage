@@ -68,6 +68,11 @@ export interface BaseSearchCriteria {
 	 * in-flight work - notably closing headless browsers promptly.
 	 */
 	signal?: AbortSignal;
+	/**
+	 * When the search is given up, with only what has come in by then (epoch ms).
+	 * Optional extra requests must not run into it.
+	 */
+	deadline?: number;
 }
 
 // =============================================================================

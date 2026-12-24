@@ -1146,7 +1146,11 @@ export class SearchOrchestrator {
 			// any headless browser it spawned) when the timeout wins the race, instead of
 			// leaving it running while the host slot is handed to the next search.
 			const abortController = new AbortController();
-			const searchCriteria: SearchCriteria = { ...criteria, signal: abortController.signal };
+			const searchCriteria: SearchCriteria = {
+				...criteria,
+				signal: abortController.signal,
+				deadline: Date.now() + timeout
+			};
 
 			const found = new FoundReleases();
 			const searchPromise = useTieredSearch

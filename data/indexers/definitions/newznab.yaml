@@ -72,6 +72,9 @@ search:
     - path: /api
       method: get
       categories: [Movies]
+      # After a full page the next one is requested, up to this many requests.
+      # Two is also what the usenet-crawler definition asks for.
+      pages: 2
       inputs:
         t: movie
         cat: '{{ join .Categories "," }}'
@@ -85,6 +88,7 @@ search:
     - path: /api
       method: get
       categories: [TV]
+      pages: 2
       inputs:
         t: tvsearch
         cat: '{{ join .Categories "," }}'
@@ -100,6 +104,7 @@ search:
     # General search (includes cat for category filtering)
     - path: /api
       method: get
+      pages: 2
       inputs:
         t: search
         cat: '{{ join .Categories "," }}'

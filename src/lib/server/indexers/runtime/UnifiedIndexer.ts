@@ -30,7 +30,12 @@ import type { ProtocolSettings } from '#lib/server/indexers/types/index.js';
 import { TemplateEngine, createTemplateEngine } from '../engine/TemplateEngine';
 import { FilterEngine, createFilterEngine } from '../engine/FilterEngine';
 import { SelectorEngine, createSelectorEngine } from '../engine/SelectorEngine';
-import { RequestBuilder, createRequestBuilder } from './RequestBuilder';
+import {
+	RequestBuilder,
+	buildPageRequest,
+	createRequestBuilder,
+	type HttpRequest
+} from './RequestBuilder';
 import { ResponseParser, createResponseParser } from './ResponseParser';
 import { AuthManager, createAuthManager, type AuthContext } from '../auth/AuthManager';
 import { CookieStore, createCookieStore } from '../auth/CookieStore';
@@ -38,7 +43,7 @@ import { isCloudflareProtected } from '../http/CloudflareDetection';
 import { DownloadHandler, createDownloadHandler } from './DownloadHandler';
 import { SearchCapabilityChecker } from './SearchCapabilityChecker';
 import { getPersistentStatusTracker } from '../status';
-import { getRateLimitRegistry, waitForRequestSlot } from '../ratelimit';
+import { getHostRateLimiter, getRateLimitRegistry, waitForRequestSlot } from '../ratelimit';
 import { DEFAULT_RATE_LIMIT, type RateLimitConfig } from '../ratelimit/types';
 import { INDEXER_USER_AGENT } from '../http/userAgent.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -117,6 +122,21 @@ export class UnifiedIndexer implements IIndexer {
 	private loginInFlight: Promise<void> | null = null;
 
 	private static readonly COOKIE_REFRESH_THROTTLE_MS = 60_000;
+
+	/** Longest time a further result page may take, rate limit waits included. */
+	private static readonly FURTHER_PAGE_TIMEOUT_MS = 10_000;
+
+	/** Kept free before the search deadline when a further page is requested. */
+	private static readonly SEARCH_DEADLINE_MARGIN_MS = 500;
+
+	/** Rounds of parallel requests a title search may take after an ID search. */
+	private static readonly TITLE_SEARCH_ROUNDS = 5;
+
+	/**
+	 * Free places a per-minute limit must have for a further page: the page itself
+	 * and a title search of three titles with four requests each.
+	 */
+	private static readonly FREE_PLACES_FOR_FURTHER_PAGE = 13;
 
 	/** Public getter for protocol-specific settings */
 	get protocolSettings(): ProtocolSettings | undefined {
@@ -489,9 +509,13 @@ export class UnifiedIndexer implements IIndexer {
 			}
 			this.log.debug({ url: request.url, method: request.method }, 'Executing search request');
 			try {
+				const requestStart = Date.now();
 				const results = await this.executeSearchRequest(request, criteria.signal);
 				allResults.push(...results);
 				successfulRequests += 1;
+				allResults.push(
+					...(await this.fetchFurtherPages(request, results, criteria, Date.now() - requestStart))
+				);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				if (criteria.signal?.aborted) {
@@ -527,6 +551,118 @@ export class UnifiedIndexer implements IIndexer {
 	}
 
 	/**
+	 * Fetch the pages after the first one, as long as each page comes back full.
+	 *
+	 * Further pages are a bonus: whatever stops them, the results already
+	 * received stay valid, so this never throws and never waits for long.
+	 */
+	private async fetchFurtherPages(
+		request: HttpRequest,
+		firstPage: ReleaseResult[],
+		criteria: SearchCriteria,
+		requestMs: number
+	): Promise<ReleaseResult[]> {
+		const further: ReleaseResult[] = [];
+		const { paging } = request;
+		if (!paging) return further;
+
+		const seenGuids = new Set(firstPage.map((release) => release.guid));
+		let lastPageSize = firstPage.length;
+
+		for (let pageIndex = 1; pageIndex < paging.maxPages; pageIndex++) {
+			if (lastPageSize < paging.limit || criteria.signal?.aborted) break;
+
+			const budgetMs = this.getFurtherPageBudget(request.url, criteria.deadline, requestMs);
+			if (budgetMs === null) {
+				this.log.debug({ pageIndex }, 'No time or request limit left for a further result page');
+				break;
+			}
+
+			const pageRequest = buildPageRequest(request, paging, pageIndex);
+			try {
+				const page = await this.fetchPageWithin(budgetMs, pageRequest, criteria.signal);
+				const fresh = page.filter((release) => !seenGuids.has(release.guid));
+				// Nothing new: the server ignores the offset and repeats the first page.
+				if (fresh.length === 0) break;
+
+				for (const release of fresh) seenGuids.add(release.guid);
+				further.push(...fresh);
+				lastPageSize = page.length;
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				if (criteria.signal?.aborted) {
+					this.log.debug({ url: pageRequest.url, error: message }, 'Search request cancelled');
+				} else {
+					this.log.warn(
+						{ url: pageRequest.url, error: message },
+						'Further result page failed, keeping the pages before it'
+					);
+				}
+				break;
+			}
+		}
+
+		return further;
+	}
+
+	/**
+	 * How long a further page may take (ms), or null when it should not be requested.
+	 *
+	 * A title search may still have to follow, and a search that runs out of time
+	 * ends with what has come in by then. So a further page has to leave it enough
+	 * time, at the speed seen so far, and enough of a per-minute request limit.
+	 */
+	private getFurtherPageBudget(
+		url: string,
+		deadline: number | undefined,
+		requestMs: number
+	): number | null {
+		const limiters = [
+			getRateLimitRegistry().get(this.id),
+			getHostRateLimiter().getLimiterForUrl(url)
+		];
+		// A shorter window (the request delay of a definition) only costs that delay.
+		const isTight = limiters.some(
+			(limiter) =>
+				limiter.getConfig().periodMs >= 60_000 &&
+				limiter.getRemainingRequests() < UnifiedIndexer.FREE_PLACES_FOR_FURTHER_PAGE
+		);
+		if (isTight) return null;
+
+		const reservedMs =
+			UnifiedIndexer.TITLE_SEARCH_ROUNDS * requestMs + UnifiedIndexer.SEARCH_DEADLINE_MARGIN_MS;
+		const remainingMs = deadline === undefined ? Infinity : deadline - Date.now() - reservedMs;
+		const budgetMs = Math.min(UnifiedIndexer.FURTHER_PAGE_TIMEOUT_MS, remainingMs);
+
+		const waitMs = Math.max(...limiters.map((limiter) => limiter.getWaitTime()));
+		return budgetMs > waitMs + requestMs ? budgetMs : null;
+	}
+
+	/**
+	 * Request a further page, giving up after `budgetMs`. No retries: a server that
+	 * answers 429 or 503 has said that it does not want the extra request.
+	 */
+	private async fetchPageWithin(
+		budgetMs: number,
+		request: HttpRequest,
+		signal?: AbortSignal
+	): Promise<ReleaseResult[]> {
+		const controller = new AbortController();
+		const pageSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+		let timeoutId: NodeJS.Timeout | undefined;
+		// Raced, not only aborted: not everything on the way reacts to the signal.
+		const deadline = new Promise<never>((_, reject) => {
+			timeoutId = setTimeout(() => reject(new Error(`No answer within ${budgetMs}ms`)), budgetMs);
+		});
+		try {
+			return await Promise.race([this.executeSearchRequest(request, pageSignal, false), deadline]);
+		} finally {
+			clearTimeout(timeoutId);
+			controller.abort();
+		}
+	}
+
+	/**
 	 * Execute a single search request
 	 */
 	private async executeSearchRequest(
@@ -537,7 +673,8 @@ export class UnifiedIndexer implements IIndexer {
 			body?: string | URLSearchParams;
 			searchPath: unknown;
 		},
-		signal?: AbortSignal
+		signal?: AbortSignal,
+		retry = true
 	): Promise<ReleaseResult[]> {
 		this.http.setCookies(this.cookies);
 
@@ -555,12 +692,14 @@ export class UnifiedIndexer implements IIndexer {
 				? await this.http.post(request.url, request.body!, {
 						headers: request.headers,
 						followRedirects: this.definition.followredirect ?? true,
-						signal
+						signal,
+						retry
 					})
 				: await this.http.get(request.url, {
 						headers: request.headers,
 						followRedirects: this.definition.followredirect ?? true,
-						signal
+						signal,
+						retry
 					});
 
 		this.log.debug(
@@ -598,12 +737,14 @@ export class UnifiedIndexer implements IIndexer {
 					? await this.http.post(request.url, request.body!, {
 							headers: request.headers,
 							followRedirects: this.definition.followredirect ?? true,
-							signal
+							signal,
+							retry
 						})
 					: await this.http.get(request.url, {
 							headers: request.headers,
 							followRedirects: this.definition.followredirect ?? true,
-							signal
+							signal,
+							retry
 						});
 
 			const retryApiError = this.detectProviderError(retryResponse.body);
