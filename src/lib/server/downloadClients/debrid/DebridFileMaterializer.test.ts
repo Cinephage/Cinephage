@@ -1,9 +1,23 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper';
 import { DebridFileMaterializer } from './DebridFileMaterializer';
+
+/** The guard of the destination looks the root folders up. */
+const testDb: TestDatabase = createTestDb();
+
+vi.mock('#lib/server/db/index.js', () => ({
+	get db() {
+		return testDb.db;
+	},
+	get sqlite() {
+		return testDb.sqlite;
+	},
+	initializeDatabase: vi.fn().mockResolvedValue(undefined)
+}));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -11,6 +25,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 const roots: string[] = [];
+
+afterAll(() => destroyTestDb(testDb));
 
 afterEach(async () => {
 	await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
