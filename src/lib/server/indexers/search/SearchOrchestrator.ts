@@ -1825,6 +1825,8 @@ export class SearchOrchestrator {
 	 * - None of the IDs the definition sends is supported (TMDB and TVMaze IDs
 	 *   are not sent for TV).
 	 * - The server takes no season/episode parameter and needs "S01E05" as text.
+	 * - The search is for specials. Servers differ in what `season=0` means
+	 *   (some read it as "no season"), and the title keeps the answer on topic.
 	 */
 	private canSearchByIdAlone(indexer: IIndexer, criteria: SearchCriteria): boolean {
 		if (indexer.definitionId !== 'newznab') return false;
@@ -1844,6 +1846,7 @@ export class SearchOrchestrator {
 				(!!criteria.tvdbId && supportsParam(caps, 'tv', 'tvdbId'));
 			return (
 				sendsId &&
+				criteria.season !== 0 &&
 				(criteria.season === undefined || supportsParam(caps, 'tv', 'season')) &&
 				(criteria.episode === undefined || supportsParam(caps, 'tv', 'ep'))
 			);

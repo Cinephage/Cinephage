@@ -1068,6 +1068,18 @@ describe('SearchOrchestrator.executeWithTiering on a native Newznab indexer', ()
 		expect(captured[0].query).toBe('My Show');
 	});
 
+	it('keeps the title for specials, because servers differ in what season 0 means', async () => {
+		const { indexer, captured } = newznabIndexer(episodeRelease);
+
+		await privateApi(new SearchOrchestrator()).executeWithTiering(indexer, {
+			...tvCriteria,
+			season: 0
+		});
+
+		expect(captured[0].query).toBe('My Show');
+		expect(captured[0]).toMatchObject({ tvdbId: 123456, season: 0 });
+	});
+
 	it('keeps the title when the only usable TV ID is one the definition does not send', async () => {
 		const { indexer, captured } = newznabIndexer(episodeRelease, ['q', 'tmdbId', 'season', 'ep']);
 
