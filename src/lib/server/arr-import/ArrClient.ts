@@ -79,6 +79,7 @@ interface ArrTitle {
 
 export interface ArrMovie extends ArrTitle {
 	minimumAvailability?: string;
+	hasFile?: boolean;
 }
 
 export interface ArrSeries extends ArrTitle {
@@ -86,6 +87,7 @@ export interface ArrSeries extends ArrTitle {
 	seriesType?: string;
 	seasonFolder?: boolean;
 	monitorNewItems?: string;
+	statistics?: { episodeFileCount?: number };
 }
 
 export interface ArrEpisode {
@@ -134,13 +136,22 @@ export class ArrClient {
 
 async function request<T>(base: string, apiKey: string, path: string): Promise<T> {
 	const fail = (message: string) => new ExternalServiceError('Radarr/Sonarr', message);
-	const response = await fetch(`${base}/api/v3/${path}`, {
+	const url = `${base}/api/v3/${path}`;
+	const response = await fetch(url, {
 		headers: { 'X-Api-Key': apiKey, Accept: 'application/json' },
+		// The key must not follow a redirect to another host.
+		redirect: 'manual',
 		// The list of movies of a large library is slow to build.
 		signal: AbortSignal.timeout(60_000)
 	}).catch(() => {
 		throw fail('The app does not answer. Check its address.');
 	});
+	const location = response.headers.get('Location');
+	if (response.status >= 300 && response.status < 400 && location) {
+		// A missing URL base, or http for https: say what to type instead.
+		const [address] = new URL(location, url).href.split('/api/v3/');
+		throw fail(`This address leads to ${address}. If that is the app, enter that address.`);
+	}
 	if (response.status === 401 || response.status === 403) {
 		throw fail('The app refused the API key.');
 	}
