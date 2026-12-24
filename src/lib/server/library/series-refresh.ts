@@ -42,6 +42,12 @@ export interface SeriesRefreshResult {
 export interface SeriesRefreshOptions {
 	/** Checked before the rebuild; true stops there. */
 	isAborted?: () => boolean;
+	/**
+	 * For a refresh nobody asked to see: new rows become wanted only as the
+	 * existing choices say. A new episode follows a season that is effectively
+	 * monitored, a new season the series' setting for new items.
+	 */
+	newRowsFollowChoices?: boolean;
 }
 
 /** Returns null when aborted before the rebuild. */
@@ -237,6 +243,10 @@ export async function refreshSeries(
 	);
 
 	const monitorSpecials = seriesData.monitorSpecials ?? false;
+	const newSeasonMonitored = (seasonNumber: number) =>
+		seriesData.monitorNewItems === 'all' && (seasonNumber !== 0 || monitorSpecials);
+	const seasonWanted = (seasonNumber: number) =>
+		Boolean(seriesData.monitored && priorSeasonMonitored.get(seasonNumber));
 	const fallbackReason =
 		resolution.kind === 'default-ordering' ? resolution.fallbackReason : undefined;
 	const failedSeasonNumbers: number[] = [];
@@ -251,10 +261,19 @@ export async function refreshSeries(
 		for (const sv of rebuildPlan.seasons) {
 			const prior = priorSeasonMonitored.get(sv.seasonNumber ?? Number.NaN);
 			if (prior !== undefined) sv.monitored = prior;
+			else if (options.newRowsFollowChoices) {
+				sv.monitored = newSeasonMonitored(sv.seasonNumber ?? 0);
+			}
 		}
 		for (const ev of rebuildPlan.episodes) {
 			const prior = priorEpisodeMonitored.get(`${ev.seasonNumber}-${ev.episodeNumber}`);
 			if (prior !== undefined) ev.monitored = prior;
+			else if (options.newRowsFollowChoices) {
+				const season = ev.seasonNumber ?? 0;
+				ev.monitored = priorSeasonMonitored.has(season)
+					? seasonWanted(season)
+					: newSeasonMonitored(season);
+			}
 		}
 		// Respect monitorSpecials setting for season 0 seasons/episodes
 		if (monitorSpecials) {
@@ -282,9 +301,15 @@ export async function refreshSeries(
 			seasonsSummary: tmdbSeries.seasons ?? [],
 			fetchSeason: (seasonNumber) => tmdb.getSeason(seriesData.tmdbId, seasonNumber, fetchLanguage),
 			assignSeasonMonitored: (seasonNumber, isSpecials) =>
-				priorSeasonMonitored.get(seasonNumber) ?? (!isSpecials || monitorSpecials),
+				priorSeasonMonitored.get(seasonNumber) ??
+				(options.newRowsFollowChoices
+					? newSeasonMonitored(seasonNumber)
+					: !isSpecials || monitorSpecials),
 			assignEpisodeMonitored: ({ seasonNumber, episodeNumber, seasonMonitored }) =>
-				priorEpisodeMonitored.get(`${seasonNumber}-${episodeNumber}`) ?? seasonMonitored,
+				priorEpisodeMonitored.get(`${seasonNumber}-${episodeNumber}`) ??
+				(options.newRowsFollowChoices && priorSeasonMonitored.has(seasonNumber)
+					? seasonWanted(seasonNumber)
+					: seasonMonitored),
 			paceMs: 100
 		});
 		rebuildPlan = built.plan;

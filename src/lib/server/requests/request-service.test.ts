@@ -181,6 +181,22 @@ beforeEach(() => {
 			})
 			.onConflictDoNothing()
 			.run();
+		// Like the real add, one row per season and episode the source lists.
+		for (const { season_number: season, episode_count: count } of seriesDetails.seasons) {
+			const seasonId = `${seriesId}-s${season}`;
+			testDb.db
+				.insert(seasons)
+				.values({ id: seasonId, seriesId, seasonNumber: season, monitored: false })
+				.onConflictDoNothing()
+				.run();
+			for (let episode = 1; episode <= count; episode++) {
+				testDb.db
+					.insert(episodes)
+					.values({ seriesId, seasonId, seasonNumber: season, episodeNumber: episode })
+					.onConflictDoNothing()
+					.run();
+			}
+		}
 		return {
 			outcome: 'added',
 			seriesId,

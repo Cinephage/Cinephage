@@ -77,6 +77,11 @@ export interface SearchForSeasonParams {
 }
 
 export interface SearchForMissingEpisodesOptions {
+	/**
+	 * Search only these episodes, for a caller that asked for part of a series.
+	 * A pack is taken only when everything it holds is among them.
+	 */
+	episodeIds?: ReadonlySet<string>;
 	/** Bypass monitoring checks for manual user-triggered searches */
 	bypassMonitoring?: boolean;
 	/**

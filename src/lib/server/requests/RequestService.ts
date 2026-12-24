@@ -3,8 +3,6 @@ import {
 	requests,
 	movies,
 	series,
-	seasons,
-	episodes,
 	movieFiles,
 	albums,
 	scoringProfiles
@@ -41,6 +39,17 @@ import {
 } from '#lib/server/streaming/stream-placeholders.js';
 import { requestStreamEvents } from './RequestStreamEvents.js';
 import {
+	episodesInScope,
+	findLibrarySeries,
+	loadLibraryEpisodes,
+	monitorExactly,
+	requireListedEpisodes,
+	scopeSeasonNumbers,
+	usesDefaultOrdering,
+	type LibraryEpisode,
+	type LibrarySeries
+} from './series-scope.js';
+import {
 	ACTIVE_REQUEST_STATUSES,
 	QUOTA_EXCLUDED_STATUSES,
 	TERMINAL_REQUEST_STATUSES,
@@ -48,6 +57,7 @@ import {
 	type QuotaStatus,
 	type RequestEpisodeEntry,
 	type RequestMediaType,
+	type RequestScope,
 	type RequesterContext,
 	type RequestStatus
 } from './types.js';
@@ -412,6 +422,12 @@ export class RequestService {
 					});
 				}
 			}
+		}
+
+		// Last of the checks: it may refresh the series from the metadata source.
+		if (input.mediaType === 'series') {
+			const show = await findLibrarySeries({ tmdbId: input.tmdbId });
+			if (show) await requireListedEpisodes(show, effectiveScope);
 		}
 
 		const now = new Date().toISOString();
@@ -793,22 +809,10 @@ export class RequestService {
 			return scope;
 		}
 
-		const [existingSeries] = await db
-			.select({ id: series.id })
-			.from(series)
-			.where(eq(series.tmdbId, tmdbId))
-			.limit(1);
-		if (!existingSeries) return scope;
+		const show = await findLibrarySeries({ tmdbId });
+		if (!show) return scope;
 
-		const episodeRows = await db
-			.select({
-				seasonNumber: episodes.seasonNumber,
-				episodeNumber: episodes.episodeNumber,
-				hasFile: episodes.hasFile
-			})
-			.from(episodes)
-			.where(eq(episodes.seriesId, existingSeries.id));
-
+		const episodeRows = await loadLibraryEpisodes(show, scopeSeasonNumbers(scope));
 		const availableEpisodes = new Set(
 			episodeRows.filter((e) => e.hasFile).map((e) => `${e.seasonNumber}x${e.episodeNumber}`)
 		);
@@ -1109,65 +1113,91 @@ export class RequestService {
 				.where(eq(requests.id, request.id));
 		}
 
-		const [existing] = await db
-			.select({
-				id: series.id,
-				tmdbId: series.tmdbId,
-				title: series.title,
-				monitored: series.monitored
-			})
-			.from(series)
-			.where(eq(series.tmdbId, request.tmdbId))
-			.limit(1);
-
-		if (existing) {
-			if (!existing.monitored) {
-				await db.update(series).set({ monitored: true }).where(eq(series.id, existing.id));
-			}
-			await this.monitorSeriesScope(existing.id, requestedSeasons, requestedEpisodes);
-			await db.update(requests).set({ seriesId: existing.id }).where(eq(requests.id, request.id));
-			if (request.streamNow) {
-				await this.writeEpisodePlaceholdersSafely(existing.id, requestedSeasons, requestedEpisodes);
-			}
-			await triggerSeriesSearch({
-				seriesId: existing.id,
-				tmdbId: existing.tmdbId,
-				title: existing.title
-			});
-			await this.snapshotEpisodeCounts(request.id, existing.id, requestedSeasons);
-			return;
+		const requested = { seasons: requestedSeasons, episodes: requestedEpisodes };
+		let show = await findLibrarySeries({ tmdbId: request.tmdbId });
+		let fresh = false;
+		if (!show) {
+			const result = await addSeriesToLibrary(
+				{
+					tmdbId: request.tmdbId,
+					rootFolderId: targetFolderId,
+					scoringProfileId: await this.usableProfileId(request.scoringProfileId),
+					desiredResolution: request.desiredResolution,
+					maxResolution: request.maxResolution,
+					monitored: true,
+					seasonFolder: true,
+					seriesType: snapshot.isAnime ? 'anime' : 'standard',
+					monitorType: 'none',
+					monitorNewItems: 'none',
+					monitorSpecials: false,
+					monitoredSeasons: [
+						...new Set([...requestedSeasons, ...requestedEpisodes.map((e) => e.seasonNumber)])
+					],
+					monitoredEpisodes: requestedEpisodes.length > 0 ? requestedEpisodes : undefined,
+					// Searched below, once exactly the requested episodes are monitored.
+					searchOnAdd: false,
+					wantsSubtitles: true
+				},
+				// Requests name the seasons and episodes of TMDB.
+				{ selectionNumbering: 'tmdb' }
+			);
+			fresh = result.outcome === 'added';
+			show = await findLibrarySeries({ id: result.seriesId });
+			if (!show) throw new RequestError('add_failed', 'The series could not be added', 409);
 		}
+		await db.update(requests).set({ seriesId: show.id }).where(eq(requests.id, request.id));
 
-		const result = await addSeriesToLibrary(
-			{
-				tmdbId: request.tmdbId,
-				rootFolderId: targetFolderId,
-				scoringProfileId: await this.usableProfileId(request.scoringProfileId),
-				desiredResolution: request.desiredResolution,
-				maxResolution: request.maxResolution,
-				monitored: true,
-				seasonFolder: true,
-				seriesType: snapshot.isAnime ? 'anime' : 'standard',
-				monitorType: 'none',
-				monitorNewItems: 'none',
-				monitorSpecials: false,
-				monitoredSeasons: [
-					...new Set([...requestedSeasons, ...requestedEpisodes.map((e) => e.seasonNumber)])
-				],
-				monitoredEpisodes: requestedEpisodes.length > 0 ? requestedEpisodes : undefined,
-				searchOnAdd: true,
-				wantsSubtitles: true
-			},
-			// Requests name the seasons and episodes of TMDB.
-			{ selectionNumbering: 'tmdb' }
-		);
-
-		const seriesId = result.seriesId;
-		await db.update(requests).set({ seriesId }).where(eq(requests.id, request.id));
-		if (request.streamNow) {
-			await this.writeEpisodePlaceholdersSafely(seriesId, requestedSeasons, requestedEpisodes);
+		// Also for a series just added: the fetch of a season can fail during the add.
+		let rows: LibraryEpisode[];
+		try {
+			rows = await requireListedEpisodes(show, requested);
+		} catch (error) {
+			// The request fails, so nothing it added stays wanted.
+			if (fresh) monitorExactly(show, new Set(), { fresh });
+			throw error;
 		}
-		await this.snapshotEpisodeCounts(request.id, seriesId, requestedSeasons);
+		const wanted = episodesInScope(rows, requested);
+		const episodeIds = new Set(wanted.map((e) => e.id));
+		monitorExactly(show, episodeIds, {
+			fresh,
+			seasonNumbers: usesDefaultOrdering(show) ? requestedSeasons : undefined
+		});
+
+		const placeholders = this.placeholderScope(show, requested, wanted);
+		if (request.streamNow && placeholders) {
+			await this.writeEpisodePlaceholdersSafely(
+				show.id,
+				placeholders.seasons,
+				placeholders.episodes
+			);
+		}
+		await triggerSeriesSearch({
+			seriesId: show.id,
+			tmdbId: show.tmdbId,
+			title: show.title,
+			episodeIds
+		});
+		await this.snapshotEpisodeCounts(request.id, wanted, requestedSeasons);
+	}
+
+	/**
+	 * The scope in the numbering the library stores, for stream placeholders.
+	 * Null when nothing matched: an empty scope would mean the whole series.
+	 */
+	private placeholderScope(
+		show: LibrarySeries,
+		requested: RequestScope,
+		wanted: LibraryEpisode[]
+	): RequestScope | null {
+		if (usesDefaultOrdering(show)) return requested;
+		if (wanted.length === 0) return null;
+		return {
+			seasons: [],
+			episodes: wanted.map((e) => ({
+				seasonNumber: e.storedSeason,
+				episodeNumber: e.storedEpisode
+			}))
+		};
 	}
 
 	/** Best-effort placeholder writes: never fail the approval that triggered them. */
@@ -1209,51 +1239,15 @@ export class RequestService {
 		}
 	}
 
-	/** Re-monitor path for series that already exist: exact requested scope. */
-	private async monitorSeriesScope(
-		seriesId: string,
-		requestedSeasons: number[],
-		requestedEpisodes: RequestEpisodeEntry[]
-	): Promise<void> {
-		const seasonRows = await db
-			.select({ id: seasons.id, seasonNumber: seasons.seasonNumber })
-			.from(seasons)
-			.where(eq(seasons.seriesId, seriesId));
-		const seasonsToMonitor = new Set([
-			...requestedSeasons,
-			...requestedEpisodes.map((e) => e.seasonNumber)
-		]);
-		for (const row of seasonRows) {
-			if (seasonsToMonitor.has(row.seasonNumber)) {
-				await db.update(seasons).set({ monitored: true }).where(eq(seasons.id, row.id));
-			}
-		}
-		for (const ep of requestedEpisodes) {
-			await db
-				.update(episodes)
-				.set({ monitored: true })
-				.where(
-					and(
-						eq(episodes.seriesId, seriesId),
-						eq(episodes.seasonNumber, ep.seasonNumber),
-						eq(episodes.episodeNumber, ep.episodeNumber)
-					)
-				);
-		}
-	}
-
 	private async snapshotEpisodeCounts(
 		requestId: string,
-		seriesId: string,
+		wanted: LibraryEpisode[],
 		requestedSeasons: number[]
 	): Promise<void> {
-		if (requestedSeasons.length === 0) return;
-		const rows = await db
-			.select({ seasonNumber: episodes.seasonNumber, count: sql<number>`count(*)` })
-			.from(episodes)
-			.where(and(eq(episodes.seriesId, seriesId), inArray(episodes.seasonNumber, requestedSeasons)))
-			.groupBy(episodes.seasonNumber);
-		const snapshot = rows.map((r) => ({ season: r.seasonNumber, count: r.count }));
+		const snapshot = requestedSeasons
+			.map((season) => ({ season, count: wanted.filter((e) => e.seasonNumber === season).length }))
+			.filter((entry) => entry.count > 0);
+		if (snapshot.length === 0) return;
 		await db
 			.update(requests)
 			.set({ episodeCountSnapshot: snapshot })
@@ -1313,10 +1307,22 @@ export class RequestService {
 				if (request.mediaType === 'movie' && request.movieId) {
 					await removeMoviePlaceholders(request.movieId);
 				} else if (request.mediaType === 'series' && request.seriesId) {
-					await removeEpisodePlaceholders(request.seriesId, {
+					const show = await findLibrarySeries({ id: request.seriesId });
+					const requested = {
 						seasons: request.seasons ?? [],
 						episodes: request.episodes ?? []
-					});
+					};
+					const scope =
+						show &&
+						this.placeholderScope(
+							show,
+							requested,
+							episodesInScope(
+								await loadLibraryEpisodes(show, scopeSeasonNumbers(requested)),
+								requested
+							)
+						);
+					if (scope) await removeEpisodePlaceholders(request.seriesId, scope);
 				}
 			} catch (error) {
 				logger.warn(
@@ -1542,14 +1548,12 @@ export class RequestService {
 		const seriesId = request.seriesId ?? (await this.findSeriesId(request.tmdbId));
 		if (!seriesId) return false;
 
-		const rows = await db
-			.select({
-				seasonNumber: episodes.seasonNumber,
-				episodeNumber: episodes.episodeNumber,
-				hasFile: episodes.hasFile
-			})
-			.from(episodes)
-			.where(eq(episodes.seriesId, seriesId));
+		const show = await findLibrarySeries({ id: seriesId });
+		if (!show) return false;
+		const rows = await loadLibraryEpisodes(
+			show,
+			scopeSeasonNumbers({ seasons: request.seasons ?? [], episodes: request.episodes ?? [] })
+		);
 
 		const byKey = new Map(rows.map((r) => [`${r.seasonNumber}x${r.episodeNumber}`, r.hasFile]));
 
