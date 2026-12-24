@@ -182,7 +182,7 @@
 			</div>
 
 			{#if open}
-				<div class="border-t border-base-content/10 p-3">
+				<div class="border-t border-base-content/10">
 					{#if album.tracks.length === 0}
 						<p class="px-2 py-6 text-center text-sm text-base-content/50">{m.music_noTracks()}</p>
 					{:else}

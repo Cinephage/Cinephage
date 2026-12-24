@@ -5848,7 +5848,6 @@
 	"music_importRemove": "Eliminar",
 	"music_importScopeSongs": "Solo las canciones",
 	"music_importScopeSongsHint": "Añade cada álbum encontrado, pero solo las canciones de la lista cuentan.",
-	"music_trackNotMonitored": "Sin monitorizar",
 	"music_trackRow_albumUnmonitoredTooltip": "El álbum no está monitorizado",
 	"music_importScopeFeatures": "Artista + colaboraciones",
 	"music_importScopeFeaturesHint": "Añade los álbumes de cada artista y los álbumes en los que colabora.",

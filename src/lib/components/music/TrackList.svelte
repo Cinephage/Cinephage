@@ -378,24 +378,18 @@
 			</div>
 		{/if}
 		<div class="w-full overflow-x-auto">
-			<table class="table w-full table-sm sm:min-w-160">
+			<table class="table w-full table-sm sm:min-w-160 sm:table-auto">
 				<thead>
-					<tr class="border-none bg-base-200/30 text-xs text-base-content/60">
-						<th class="w-10 text-right font-bold">#</th>
-						<th class="font-bold">{m.common_title()}</th>
+					<tr class="text-xs text-base-content/60">
+						<th class="w-12 text-center">#</th>
+						<th>{m.common_title()}</th>
+						<th class="hidden w-36 sm:table-cell">{m.music_durationLabel()}</th>
 						{#if showFileState}
-							<th class="hidden w-40 font-medium sm:table-cell">{m.common_status()}</th>
-						{/if}
-						<th class="hidden w-20 text-right font-bold sm:table-cell">
-							{m.music_durationLabel()}
-						</th>
-						{#if showFileState}
-							<th class="hidden w-20 text-right font-bold sm:table-cell">{m.common_size()}</th>
+							<th class="hidden w-32 sm:table-cell">{m.common_status()}</th>
+							<th class="hidden w-20 sm:table-cell">{m.common_size()}</th>
 						{/if}
 						{#if hasActionsColumn}
-							<th class="hidden w-28 font-bold sm:table-cell">
-								{m.library_seasonAccordion_actionsColumn()}
-							</th>
+							<th class="hidden w-28 sm:table-cell">{m.library_seasonAccordion_actionsColumn()}</th>
 						{/if}
 					</tr>
 				</thead>
@@ -404,17 +398,11 @@
 						{@const busy = busyTrackIds.has(track.id)}
 						{@const availability = trackAvailability(track)}
 						{@const src = trackSrc(track)}
-						<tr
-							class="group border-none hover:bg-base-200/50"
-							class:opacity-45={track.monitored === false}
-							title={track.monitored === false ? m.music_trackNotMonitored() : undefined}
-						>
-							<td
-								class="w-10 py-1.5 text-right font-mono text-xs text-base-content/40 tabular-nums"
-							>
+						<tr class="hover">
+							<td class="w-12 text-center font-mono text-sm">
 								{track.trackNumber ?? '–'}
 							</td>
-							<td class="min-w-0 py-1.5">
+							<td class="min-w-0">
 								<div class="flex items-center gap-2">
 									{#if src}
 										<!-- Desktop only: mobile gets this in the compact action row
@@ -514,6 +502,9 @@
 									</div>
 								{/if}
 							</td>
+							<td class="hidden text-sm text-base-content/70 tabular-nums sm:table-cell">
+								{clock(track.duration)}
+							</td>
 							{#if showFileState}
 								<td class="hidden sm:table-cell">
 									{#if availability === 'downloaded'}
@@ -551,13 +542,8 @@
 									{/if}
 								</td>
 							{/if}
-							<td
-								class="hidden py-1.5 text-right font-mono text-xs text-base-content/50 tabular-nums sm:table-cell"
-							>
-								{clock(track.duration)}
-							</td>
 							{#if showFileState}
-								<td class="hidden py-1.5 text-right text-xs text-base-content/60 sm:table-cell">
+								<td class="hidden text-sm text-base-content/70 sm:table-cell">
 									{track.file?.sizeBytes ? formatBytes(track.file.sizeBytes) : '-'}
 								</td>
 							{/if}
