@@ -2170,6 +2170,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 					// Auto-blocklist the failed release so future searches don't
 					// re-grab it (issue #618).
+					let blocklisted = false;
 					try {
 						const blocklistHours = await this.getStalledBlocklistHours();
 						const { blocklistService } =
@@ -2192,6 +2193,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 								expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
 							}
 						);
+						blocklisted = true;
 					} catch (blocklistError) {
 						logger.warn(
 							{
@@ -2206,6 +2208,17 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					this.emit('queue:failed', updatedItem);
 					this.emitSSE('queue:failed', updatedItem);
 					void this.notifyDownloadFailed(updatedItem, failureMessage);
+
+					// The client gave up on the job, so nothing would replace it before
+					// the next scheduled missing search. Search again right away, as for
+					// a stalled or dead download. The job is not removed from the client
+					// here: it no longer runs, and what is left of it is the user's to
+					// retry or delete. A manual grab stays the user's call (#653). And
+					// without the blocklist entry the search would only find the release
+					// that just failed again, so that case is left to the scheduled search.
+					if (queueItem.isAutomatic && blocklisted) {
+						this.researchAfterFailure(queueItem, { manual: false });
+					}
 					return;
 				}
 
