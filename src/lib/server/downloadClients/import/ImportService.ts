@@ -57,6 +57,7 @@ import {
 } from './FileTransfer';
 import { getDownloadClientManager } from '../DownloadClientManager';
 import { joinCategoryPath } from '../core/client-utils.js';
+import { mapClientPathToLocalWithResult } from '../monitoring/PathMapping.js';
 import { ARCHIVE_ONLY_IMPORT_ERROR, containsArchives } from './archive-content.js';
 import { libraryFileProblem } from './library-file-on-disk.js';
 import { unlink, rm, writeFile } from 'fs/promises';
@@ -89,6 +90,15 @@ import {
 	type ImportFailureStage
 } from './import-failures.js';
 import { classifyImportCandidate } from './import-candidate.js';
+import {
+	findFaultWithoutCandidates,
+	hasOnlyOtherEpisodes,
+	isDownloadAllThere,
+	listDownloadedFiles,
+	RELEASE_FAULT_MESSAGES,
+	type DownloadedFile,
+	type ReleaseFault
+} from './release-fault.js';
 import { DANGEROUS_EXTENSIONS, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
 import { AUDIO_KEPT_PHRASE, AUDIO_KEPT_PHRASE_PLURAL } from '#lib/types/activity.js';
 import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
@@ -227,6 +237,8 @@ export interface ImportResult {
 	audioLoss?: AudioLoss;
 	/** What the probe found in a refused file, evidence for the pack verdict. */
 	refusedMediaInfo?: ProbedMediaInfo;
+	/** The file names an episode, but the library has none it could be. */
+	unmatchedEpisode?: boolean;
 }
 
 type ProbedMediaInfo = (typeof movieFiles.$inferSelect)['mediaInfo'];
@@ -1002,6 +1014,143 @@ export class ImportService extends EventEmitter {
 	}
 
 	/**
+	 * Blocklist a release whose import has failed for good, so that automatic
+	 * searches do not grab it again. Returns whether the entry was written.
+	 */
+	private blocklistAfterImportFailure(
+		queueItem: typeof downloadQueue.$inferSelect,
+		reason: string,
+		options?: { everyIndexer?: boolean }
+	): boolean {
+		try {
+			blocklistService.addToBlocklist(
+				{
+					title: queueItem.title,
+					infoHash: queueItem.infoHash ?? undefined,
+					// An entry without an indexer applies to all of them.
+					indexerId: options?.everyIndexer ? undefined : (queueItem.indexerId ?? undefined),
+					size: queueItem.size ?? undefined,
+					protocol: queueItem.protocol
+				},
+				{
+					movieId: queueItem.movieId ?? undefined,
+					seriesId: queueItem.seriesId ?? undefined,
+					episodeIds: queueItem.episodeIds ?? undefined,
+					reason: 'import_failed',
+					message: `${reason} - automatic searches will skip this release`,
+					expiresInHours: ImportService.IMPORT_FAILURE_BLOCKLIST_HOURS
+				}
+			);
+			logger.info(
+				{ queueId: queueItem.id, title: queueItem.title, reason },
+				'Blocklisted release after terminal import failure'
+			);
+			return true;
+		} catch (blocklistError) {
+			logger.warn(
+				{
+					queueId: queueItem.id,
+					title: queueItem.title,
+					err: blocklistError
+				},
+				'Failed to blocklist release after terminal import failure'
+			);
+			return false;
+		}
+	}
+
+	/**
+	 * The files of a download, if they can be used as evidence against its
+	 * release: the folder is certainly this download's, it could be read
+	 * completely, and nothing of the download is missing from it.
+	 */
+	private async getDownloadEvidence(
+		queueItem: typeof downloadQueue.$inferSelect,
+		downloadPath: string
+	): Promise<DownloadedFile[] | null> {
+		if (!queueItem.clientDownloadPath) return null;
+		const [client] = await db
+			.select()
+			.from(downloadClients)
+			.where(eq(downloadClients.id, queueItem.downloadClientId))
+			.limit(1);
+		if (!client || this.isRootLevelImportPath(downloadPath, client)) return null;
+
+		// A guessed mapping may point at a folder that is not this download's.
+		// Without a configured local path nothing is guessed: the path is used
+		// as the client reports it.
+		const mapping = mapClientPathToLocalWithResult(queueItem.clientDownloadPath, {
+			completeLocalPath: client.downloadPathLocal,
+			completeRemotePath: client.downloadPathRemote,
+			tempLocalPath: client.tempPathLocal,
+			tempRemotePath: client.tempPathRemote
+		});
+		if (client.downloadPathLocal && !mapping.exact) return null;
+		if (resolve(mapping.path) !== resolve(downloadPath)) return null;
+
+		const files = await listDownloadedFiles(downloadPath);
+		return files && isDownloadAllThere(files, queueItem.size) ? files : null;
+	}
+
+	/** Whether the download holds nothing importable because of the release itself. */
+	private async findEmptyReleaseFault(
+		queueItem: typeof downloadQueue.$inferSelect,
+		downloadPath: string
+	): Promise<ReleaseFault | null> {
+		const files = await this.getDownloadEvidence(queueItem, downloadPath);
+		if (!files) return null;
+		return findFaultWithoutCandidates(files, {
+			releaseTitle: queueItem.title,
+			isSeries: queueItem.seriesId !== null
+		});
+	}
+
+	/** Whether a series import failed because the release holds other episodes than its title names. */
+	private async findWrongEpisodesFault(
+		queueItem: typeof downloadQueue.$inferSelect,
+		seriesData: typeof series.$inferSelect,
+		downloadPath: string,
+		failedFiles: readonly ImportResult[]
+	): Promise<ReleaseFault | null> {
+		// Anime and daily numbering differs between release groups and metadata.
+		if (seriesData.seriesType === 'anime' || seriesData.seriesType === 'daily') return null;
+		// Any other reason to fail (disk, permissions, ffprobe) says nothing about
+		// the release.
+		if (failedFiles.length === 0 || !failedFiles.every((file) => file.unmatchedEpisode)) {
+			return null;
+		}
+		const files = await this.getDownloadEvidence(queueItem, downloadPath);
+		return files && hasOnlyOtherEpisodes(files, queueItem.title) ? 'wrong_episodes' : null;
+	}
+
+	/**
+	 * Fail a download for good because its release is proven to be at fault.
+	 * Retrying cannot change the content, and the retry loop would only bury
+	 * the reason. The release of an automatic grab is blocklisted, as it is
+	 * when the import attempts are used up, but on every indexer: its content is
+	 * at fault, not the copy of one indexer.
+	 */
+	private async failForReleaseFault(
+		queueItem: typeof downloadQueue.$inferSelect,
+		fault: ReleaseFault,
+		result: ImportJobResult
+	): Promise<void> {
+		const reason = RELEASE_FAULT_MESSAGES[fault];
+		logger.warn(
+			{ queueItemId: queueItem.id, title: queueItem.title, fault },
+			'Import cannot succeed: the release itself is at fault'
+		);
+		const blocklisted =
+			queueItem.isAutomatic === true &&
+			this.blocklistAfterImportFailure(queueItem, reason, { everyIndexer: true });
+
+		result.error = blocklisted ? `${reason} - blocklisted` : reason;
+		result.failureStage = 'path_resolution';
+		result.failureReason = 'release_fault';
+		await downloadMonitor.markFailed(queueItem.id, result.error, { terminalImport: true });
+	}
+
+	/**
 	 * Track a pending import that needs retry (path was invalid)
 	 */
 	private async trackPendingImport(queueItemId: string, reason: string): Promise<void> {
@@ -1259,41 +1408,11 @@ export class ImportService extends EventEmitter {
 			// under the user's control.
 			if (queueItem.isAutomatic) {
 				const attempts = (queueItem.importAttempts ?? 0) + 1;
-				try {
-					blocklistService.addToBlocklist(
-						{
-							title: queueItem.title,
-							infoHash: queueItem.infoHash ?? undefined,
-							indexerId: queueItem.indexerId ?? undefined,
-							size: queueItem.size ?? undefined,
-							protocol: queueItem.protocol
-						},
-						{
-							movieId: queueItem.movieId ?? undefined,
-							seriesId: queueItem.seriesId ?? undefined,
-							episodeIds: queueItem.episodeIds ?? undefined,
-							reason: 'import_failed',
-							message:
-								`Import failed after ${attempts} attempts` +
-								(queueItem.errorMessage ? `: ${queueItem.errorMessage}` : '') +
-								' - automatic searches will skip this release',
-							expiresInHours: ImportService.IMPORT_FAILURE_BLOCKLIST_HOURS
-						}
-					);
-					logger.info(
-						{ queueId: queueItemId, title: queueItem.title, attempts },
-						'Blocklisted release after terminal import failure'
-					);
-				} catch (blocklistError) {
-					logger.warn(
-						{
-							queueId: queueItemId,
-							title: queueItem.title,
-							err: blocklistError
-						},
-						'Failed to blocklist release after terminal import failure'
-					);
-				}
+				this.blocklistAfterImportFailure(
+					queueItem,
+					`Import failed after ${attempts} attempts` +
+						(queueItem.errorMessage ? `: ${queueItem.errorMessage}` : '')
+				);
 			}
 			return {
 				success: false,
@@ -1416,7 +1535,9 @@ export class ImportService extends EventEmitter {
 				worker.defer(result.error || 'Import deferred');
 			} else {
 				worker.fail(result.error || 'Import failed', {
-					expected: result.failureReason === 'audio_language_loss'
+					expected:
+						result.failureReason === 'audio_language_loss' ||
+						result.failureReason === 'release_fault'
 				});
 				// Persist import failure for diagnostic reports (fire-and-forget)
 				const downloadPath = queueItem.outputPath || queueItem.clientDownloadPath;
@@ -1567,6 +1688,11 @@ export class ImportService extends EventEmitter {
 				return result;
 			}
 			if (await this.failIfArchiveOnly(queueItem, downloadPath, result)) {
+				return result;
+			}
+			const fault = await this.findEmptyReleaseFault(queueItem, downloadPath);
+			if (fault) {
+				await this.failForReleaseFault(queueItem, fault, result);
 				return result;
 			}
 			result.error = 'No video files found in download';
@@ -2543,6 +2669,11 @@ export class ImportService extends EventEmitter {
 			if (await this.failIfArchiveOnly(queueItem, downloadPath, result)) {
 				return result;
 			}
+			const fault = await this.findEmptyReleaseFault(queueItem, downloadPath);
+			if (fault) {
+				await this.failForReleaseFault(queueItem, fault, result);
+				return result;
+			}
 			result.error = 'No video files found in download';
 			await downloadMonitor.markFailed(queueItem.id, result.error);
 			return result;
@@ -2924,6 +3055,16 @@ export class ImportService extends EventEmitter {
 				});
 			}
 		} else {
+			const fault = await this.findWrongEpisodesFault(
+				queueItem,
+				seriesData,
+				downloadPath,
+				result.failedFiles
+			);
+			if (fault) {
+				await this.failForReleaseFault(queueItem, fault, result);
+				return result;
+			}
 			result.error =
 				'Failed to import any episodes' + (refusedMessage ? `; ${refusedMessage}` : '');
 			await downloadMonitor.markFailed(queueItem.id, result.error);
@@ -3080,7 +3221,8 @@ export class ImportService extends EventEmitter {
 				sourcePath: videoFile.path,
 				error: resolved
 					? 'Could not match imported file to an episode in the library'
-					: 'Could not parse episode info from filename'
+					: 'Could not parse episode info from filename',
+				unmatchedEpisode: resolved !== null
 			};
 		}
 

@@ -465,6 +465,30 @@ describe('ImportService audio guard', () => {
 			expect(broken.logs.filter((entry) => entry.level === 'error')).toHaveLength(2);
 		});
 
+		it('is logged without a stack trace', async () => {
+			const { row } = await upgradeMovie([{ mediaInfo: german() }], ['eng']);
+			await testDb.db
+				.update(downloadQueue)
+				.set({ status: 'completed', importFailed: false })
+				.where(eq(downloadQueue.id, row.id));
+			const log = vi.spyOn(ImportWorker.prototype, 'log');
+			try {
+				const result = await ImportService.getInstance().processImport(row.id);
+				await vi.waitFor(() =>
+					expect(log.mock.calls.at(-1)?.[1]).toBe(`Worker failed: ${result.error}`)
+				);
+				expect(result.failureReason).toBe('audio_language_loss');
+				expect(
+					log.mock.calls.slice(-2).map(([level, message, data]) => [level, message, data])
+				).toEqual([
+					['info', `Import refused: ${result.error}`, undefined],
+					['info', `Worker failed: ${result.error}`, { error: result.error }]
+				]);
+			} finally {
+				log.mockRestore();
+			}
+		});
+
 		it('gives an honest release the entry of a failed import, for a week', async () => {
 			const { row, entries } = await upgradeMovie([{ mediaInfo: german() }], ['eng'], {
 				title: HONEST_MOVIE

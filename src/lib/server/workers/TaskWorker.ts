@@ -200,7 +200,7 @@ export abstract class TaskWorker<
 				this._error = error instanceof Error ? error : new Error(String(error));
 				this.log(this.failureLevel, `Worker failed: ${this._error.message}`, {
 					error: this._error.message,
-					stack: this._error.stack
+					...(this.failureLevel === 'error' && { stack: this._error.stack })
 				});
 			}
 			this._completedAt = new Date();
