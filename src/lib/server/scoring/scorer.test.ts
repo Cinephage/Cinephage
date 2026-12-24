@@ -750,4 +750,51 @@ describe('Upgrade Detection - existing file without a release name', () => {
 		const result = isUpgrade('The.Mummy.1999.720p.HDTV.x264-GRP', bluray720, BALANCED_PROFILE);
 		expect(result.existingUnidentified).toBeUndefined();
 	});
+
+	describe('when the name gives the source but no release group', () => {
+		const renamed = 'The Mummy (1999) Bluray-1080p.mkv';
+
+		it('does not replace the file for the reputation of the new group alone', () => {
+			const known = 'The.Mummy.1999.1080p.BluRay.x264-DON';
+			const result = isUpgrade(renamed, known, BALANCED_PROFILE, {
+				minimumImprovement: BALANCED_PROFILE.minScoreIncrement
+			});
+			expect(result.candidate.breakdown.releaseGroupTier.score).toBeGreaterThan(20);
+			expect(result.isUpgrade).toBe(false);
+		});
+
+		it('still replaces it for a better source or resolution', () => {
+			const options = { minimumImprovement: BALANCED_PROFILE.minScoreIncrement };
+			expect(
+				isUpgrade(
+					'The Mummy (1999) Bluray-720p.mkv',
+					'The.Mummy.1999.1080p.BluRay.x264-DON',
+					BALANCED_PROFILE,
+					options
+				).isUpgrade
+			).toBe(true);
+			expect(
+				isUpgrade(
+					'The Mummy (1999) HDTV-1080p.mkv',
+					'The.Mummy.1999.1080p.BluRay.x264-DON',
+					BALANCED_PROFILE,
+					options
+				).isUpgrade
+			).toBe(true);
+		});
+
+		it('counts the new group when the file is known to come from another one', () => {
+			const result = isUpgrade(renamed, 'The.Mummy.1999.1080p.BluRay.x264-DON', BALANCED_PROFILE, {
+				minimumImprovement: BALANCED_PROFILE.minScoreIncrement,
+				existingAttrs: { ...parseRelease(renamed), releaseGroup: 'NOBODY' }
+			});
+			expect(result.isUpgrade).toBe(true);
+		});
+
+		it('still holds a poor group against the new release', () => {
+			const poor = 'The.Mummy.1999.1080p.BluRay.x264-YIFY';
+			const result = isUpgrade(renamed, poor, BALANCED_PROFILE);
+			expect(result.improvement).toBe(result.candidate.totalScore - result.existing.totalScore);
+		});
+	});
 });
