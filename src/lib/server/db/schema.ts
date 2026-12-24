@@ -13,6 +13,11 @@ import {
 import { relations, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { MediaReportKind, MediaReportStatus } from '#lib/shared/media-reports.js';
+import type {
+	WatchlistIssue,
+	WatchlistOutcome,
+	WatchlistProviderId
+} from '#lib/shared/watchlists.js';
 import type { ProtocolSettings } from '#lib/server/indexers/types/index.js';
 import type { NewznabCategory } from '#lib/server/indexers/newznab/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
@@ -4894,6 +4899,57 @@ export const mediaReports = sqliteTable(
 		index('idx_media_reports_reporter').on(table.reportedBy, table.status)
 	]
 );
+
+/**
+ * A watchlist kept on another service that one user follows. Both tokens are
+ * encrypted (purpose 'watchlist-token', bound to the row id).
+ */
+export const watchlistAccounts = sqliteTable(
+	'watchlist_accounts',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		provider: text('provider').$type<WatchlistProviderId>().notNull(),
+		/** Account name on the other service, to show which one is linked. */
+		username: text('username'),
+		accessToken: text('access_token').notNull(),
+		refreshToken: text('refresh_token'),
+		tokenExpiresAt: text('token_expires_at'),
+		enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+		requestMovies: integer('request_movies', { mode: 'boolean' }).notNull().default(true),
+		requestSeries: integer('request_series', { mode: 'boolean' }).notNull().default(true),
+		lastSyncedAt: text('last_synced_at'),
+		lastIssue: text('last_issue').$type<WatchlistIssue>(),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [uniqueIndex('idx_watchlist_accounts_user').on(table.userId, table.provider)]
+);
+
+/** Watchlist titles that were dealt with, so that none is requested twice. */
+export const watchlistItems = sqliteTable(
+	'watchlist_items',
+	{
+		accountId: text('account_id')
+			.notNull()
+			.references(() => watchlistAccounts.id, { onDelete: 'cascade' }),
+		/** The title's id on the other service. */
+		externalKey: text('external_key').notNull(),
+		title: text('title').notNull(),
+		outcome: text('outcome').$type<WatchlistOutcome>().notNull(),
+		handledAt: text('handled_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [primaryKey({ columns: [table.accountId, table.externalKey] })]
+);
+
+export type WatchlistAccountRecord = typeof watchlistAccounts.$inferSelect;
 
 export type RequestRecord = typeof requests.$inferSelect;
 export type NewRequestRecord = typeof requests.$inferInsert;

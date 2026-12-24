@@ -203,6 +203,7 @@ export class TmdbListProvider implements ExternalListProvider {
 
 		return {
 			tmdbId: item.id,
+			mediaType: item.media_type,
 			title,
 			year,
 			overview: item.overview,

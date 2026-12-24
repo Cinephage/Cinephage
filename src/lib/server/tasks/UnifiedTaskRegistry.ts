@@ -210,6 +210,18 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: true
 	},
 	{
+		id: 'watchlist-sync',
+		name: 'Watchlist Sync',
+		description:
+			'Request the titles users add to their linked Trakt and Plex watchlists. Does nothing until someone links one in their profile.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/watchlist-sync',
+		intervalKey: 'watchlist_sync_interval_hours',
+		defaultIntervalHours: 1,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'metadata-refresh',
 		name: 'Metadata Refresh',
 		description:

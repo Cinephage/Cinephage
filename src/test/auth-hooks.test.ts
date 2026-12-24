@@ -634,6 +634,26 @@ describe('hooks chain - viewer API gate', () => {
 		}
 	});
 
+	it('lets a viewer link and manage their own watchlists', async () => {
+		for (const [method, path] of [
+			['POST', '/api/user/watchlists/link'],
+			['PUT', '/api/user/watchlists/link'],
+			['PATCH', '/api/user/watchlists/w1'],
+			['DELETE', '/api/user/watchlists/w1'],
+			['POST', '/api/user/watchlists/w1/sync']
+		] as const) {
+			const { event } = harness.makeEvent(method, path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, `${method} ${path}`).toBe(200);
+		}
+	});
+
 	it('lets a viewer report a problem and withdraw it, but not close it', async () => {
 		for (const [method, path, status] of [
 			['POST', '/api/problem-reports', 200],

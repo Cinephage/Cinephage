@@ -317,6 +317,16 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/user/preferences' || path.startsWith('/api/user/preferences/')) {
 					return method === 'GET' || method === 'PUT';
 				}
+				// Self-scoped Trakt and Plex watchlists (own rows only, server-side).
+				if (path === '/api/user/watchlists') {
+					return method === 'GET';
+				}
+				if (path === '/api/user/watchlists/link') {
+					return method === 'POST' || method === 'PUT';
+				}
+				if (path.startsWith('/api/user/watchlists/')) {
+					return method === 'PATCH' || method === 'DELETE' || method === 'POST';
+				}
 				// Own linked media-server avatar (image proxy, self only).
 				if (path.startsWith('/api/user/media-server/avatar/')) {
 					return method === 'GET';
