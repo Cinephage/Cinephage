@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { translatedRefusal } from '#lib/components/requests/failure-reason.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -490,7 +491,9 @@
 											{/if}
 											{#if row.status === 'failed' && row.failureReason}
 												<div class="mt-0.5 text-xs text-error/80">
-													{m.requests_reason({ reason: row.failureReason })}
+													{m.requests_reason({
+														reason: translatedRefusal(row.failureReason) ?? row.failureReason
+													})}
 												</div>
 											{/if}
 										</div>

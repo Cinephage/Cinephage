@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { translatedRefusal } from './failure-reason.js';
 	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { Loader2, ChevronDown, Clapperboard, EighthNotes, Info, X, Check } from '@lucide/svelte';
@@ -311,6 +312,12 @@
 				return m.requests_errorBanned();
 			case 'invalid_scope':
 				return m.requests_errorScope();
+			case 'not_listed':
+				return m.requests_errorNotListed();
+			case 'ordering_unresolved':
+				return m.requests_errorOrdering();
+			case 'refresh_running':
+				return m.requests_errorRefreshing();
 			case 'profile_not_allowed':
 				return m.requests_errorProfileNotAllowed();
 			case 'invalid_profile':
@@ -358,11 +365,17 @@
 			const created = isMusic
 				? await createRequest({ mediaType: 'music', mbid, deezerAlbumId })
 				: await createRequest(buildVideoPayload());
-			toasts.success(
-				created.status === 'fulfilled'
-					? m.requests_successAvailable({ title })
-					: m.requests_success({ title })
-			);
+			// Approved at once, and the approval could not be carried out.
+			const refusal = created.status === 'failed' ? translatedRefusal(created.failureReason) : null;
+			if (refusal) {
+				toasts.error(refusal);
+			} else {
+				toasts.success(
+					created.status === 'fulfilled'
+						? m.requests_successAvailable({ title })
+						: m.requests_success({ title })
+				);
+			}
 			onSuccess?.();
 			onClose();
 		} catch (error) {

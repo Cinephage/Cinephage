@@ -16,6 +16,7 @@ import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { todayDateString } from '#lib/utils/format.js';
 import { grabService } from './GrabService.js';
 import { toGrabRelease } from './grab-release.js';
+import type { ReleaseFilter } from '#lib/server/library/searchOnAdd/scope-release-filter.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
 import { episodes } from '#lib/server/db/schema.js';
@@ -110,6 +111,8 @@ export interface MultiSeasonSearchOptions {
 	searchSource: 'interactive' | 'automatic';
 	minScore?: number;
 	onProgress?: (update: SearchProgressUpdate) => void;
+	/** Releases it returns false for are not considered in any phase. */
+	acceptRelease?: ReleaseFilter;
 	/** Threshold for complete series packs (default: 60%) */
 	completeSeriesThreshold?: number;
 	/** Threshold for multi-season packs (default: 50%) */
@@ -219,6 +222,7 @@ export class MultiSeasonSearchStrategy {
 			});
 
 			const completeSeriesResult = await this.searchAndGrabCompleteSeries({
+				acceptRelease: options.acceptRelease,
 				seriesData,
 				allEpisodes: episodesToSearch,
 				totalEpisodesInSeries,
@@ -320,6 +324,7 @@ export class MultiSeasonSearchStrategy {
 			});
 
 			const rangeResult = await this.searchAndGrabMultiSeasonPack({
+				acceptRelease: options.acceptRelease,
 				seriesData,
 				startSeason: range.startSeason,
 				endSeason: range.endSeason,
@@ -420,6 +425,7 @@ export class MultiSeasonSearchStrategy {
 
 			const remainingEpisodes = seasonEpisodes.filter((ep) => !grabbedEpisodeIds.has(ep.id));
 			const packResult = await this.searchAndGrabSingleSeasonPack({
+				acceptRelease: options.acceptRelease,
 				seriesData,
 				seasonNumber,
 				episodes: remainingEpisodes,
@@ -504,6 +510,7 @@ export class MultiSeasonSearchStrategy {
 
 				const episodeResult = await cascadingStrategy.searchEpisodes({
 					seriesData,
+					acceptRelease: options.acceptRelease,
 					episodes: [episode],
 					scoringProfileId,
 					searchSource,
@@ -585,6 +592,7 @@ export class MultiSeasonSearchStrategy {
 
 	private async searchAndGrabCompleteSeries(options: {
 		seriesData: SeriesData;
+		acceptRelease?: ReleaseFilter;
 		allEpisodes: EpisodeToSearch[];
 		totalEpisodesInSeries: number;
 		seasonNumbers: number[];
@@ -635,6 +643,9 @@ export class MultiSeasonSearchStrategy {
 					seriesEpisodeCount: options.totalEpisodesInSeries
 				}
 			});
+			if (options.acceptRelease) {
+				searchResult.releases = searchResult.releases.filter(options.acceptRelease);
+			}
 
 			if (searchResult.releases.length === 0) {
 				this.reportProgress(onProgress, {
@@ -749,6 +760,7 @@ export class MultiSeasonSearchStrategy {
 
 	private async searchAndGrabMultiSeasonPack(options: {
 		seriesData: SeriesData;
+		acceptRelease?: ReleaseFilter;
 		startSeason: number;
 		endSeason: number;
 		episodes: EpisodeToSearch[];
@@ -795,6 +807,9 @@ export class MultiSeasonSearchStrategy {
 					minScore
 				}
 			});
+			if (options.acceptRelease) {
+				searchResult.releases = searchResult.releases.filter(options.acceptRelease);
+			}
 
 			if (searchResult.releases.length === 0) {
 				return { grabbed: false, episodesCovered: [], indexersQueried: 0 };
@@ -883,6 +898,7 @@ export class MultiSeasonSearchStrategy {
 
 	private async searchAndGrabSingleSeasonPack(options: {
 		seriesData: SeriesData;
+		acceptRelease?: ReleaseFilter;
 		seasonNumber: number;
 		episodes: EpisodeToSearch[];
 		totalEpisodes: number;
@@ -925,6 +941,9 @@ export class MultiSeasonSearchStrategy {
 					seasonEpisodeCount: totalEpisodes
 				}
 			});
+			if (options.acceptRelease) {
+				searchResult.releases = searchResult.releases.filter(options.acceptRelease);
+			}
 
 			if (searchResult.releases.length === 0) {
 				return { grabbed: false, episodesCovered: [], indexersQueried: 0 };

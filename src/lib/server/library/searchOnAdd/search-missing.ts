@@ -19,6 +19,7 @@ import type { SearchProgressUpdate } from '#lib/server/downloads/MultiSeasonSear
 import { resolveAutoMissingSearchStrategy } from './search-utils.js';
 import { searchForEpisode as searchForEpisodeImpl } from './search-episode.js';
 import { searchForSeason as searchForSeasonImpl } from './search-season.js';
+import { releaseFilterForScope } from './scope-release-filter.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'SearchMissing', logDomain: 'scans' });
@@ -36,7 +37,8 @@ export async function searchForMissingEpisodes(
 	const {
 		bypassMonitoring = false,
 		searchStrategy = 'pack-first',
-		searchSource = 'automatic'
+		searchSource = 'automatic',
+		episodeIds
 	} = options;
 
 	logger.info(
@@ -83,8 +85,11 @@ export async function searchForMissingEpisodes(
 
 		const { indexerManager, indexers: indexerConfigs } = gate;
 
+		// A limited search always takes the pack-first route, which filters
+		// every release it considers against the limit.
+		const requestedStrategy = episodeIds ? 'pack-first' : searchStrategy;
 		const effectiveSearchStrategy =
-			searchStrategy === 'auto'
+			requestedStrategy === 'auto'
 				? await resolveAutoMissingSearchStrategy(indexerConfigs, {
 						searchSource,
 						scoringProfileId: seriesData.scoringProfileId,
@@ -93,7 +98,7 @@ export async function searchForMissingEpisodes(
 						getDefinitionFeatures: (definitionId) =>
 							indexerManager.getDefinition(definitionId)?.features
 					})
-				: searchStrategy;
+				: requestedStrategy;
 
 		// Find all missing episodes. Automatic/background searches only include monitored
 		// episodes, while manual user-triggered searches can bypass monitoring.
@@ -116,6 +121,7 @@ export async function searchForMissingEpisodes(
 		// Filter to only aired episodes
 		const airedMissingEpisodes = missingEpisodes.filter((ep) => {
 			if (!ep.airDate) return false;
+			if (episodeIds && !episodeIds.has(ep.id)) return false;
 			return ep.airDate <= now;
 		});
 
@@ -369,6 +375,15 @@ export async function searchForMissingEpisodes(
 		// Manual missing auto-grab should avoid re-downloading existing episodes.
 		// Require 100% missing coverage before attempting any pack type.
 		const packThreshold = bypassMonitoring ? 100 : undefined;
+		const acceptRelease = episodeIds
+			? releaseFilterForScope(
+					await db.query.episodes.findMany({
+						where: eq(episodes.seriesId, seriesId),
+						columns: { id: true, seasonNumber: true, episodeNumber: true, airDate: true }
+					}),
+					episodeIds
+				)
+			: undefined;
 
 		// A pack must not bring along seasons nobody wants: regular seasons
 		// that have aired episodes, none of them monitored. Only aired
@@ -405,6 +420,7 @@ export async function searchForMissingEpisodes(
 			episodes: episodesToSearch,
 			scoringProfileId: seriesData.scoringProfileId ?? undefined,
 			searchSource,
+			acceptRelease,
 			onProgress,
 			completeSeriesThreshold: packThreshold,
 			multiSeasonThreshold: packThreshold,
