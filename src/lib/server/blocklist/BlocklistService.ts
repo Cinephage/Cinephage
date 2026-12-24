@@ -1,6 +1,6 @@
 import { db } from '#lib/server/db/index.js';
 import { blocklist } from '#lib/server/db/schema.js';
-import { eq, or, and, gt, isNull, lte, inArray, count } from 'drizzle-orm';
+import { eq, or, and, gt, isNull, lte, inArray, notInArray, count } from 'drizzle-orm';
 
 export type BlocklistReason =
 	| 'download_failed'
@@ -32,6 +32,8 @@ export interface BlocklistCheckOptions {
 	movieId?: string;
 	seriesId?: string;
 	albumId?: string;
+	/** Entries with one of these reasons do not count. */
+	ignoreReasons?: BlocklistReason[];
 }
 
 export interface BlocklistCheckResult {
@@ -122,6 +124,9 @@ class BlocklistService {
 				options.seriesId ? eq(blocklist.seriesId, options.seriesId) : undefined,
 				options.albumId ? eq(blocklist.albumId, options.albumId) : undefined,
 				or(isNull(blocklist.expiresAt), gt(blocklist.expiresAt, now)),
+				options.ignoreReasons?.length
+					? notInArray(blocklist.reason, options.ignoreReasons)
+					: undefined,
 				release.indexerId
 					? or(isNull(blocklist.indexerId), eq(blocklist.indexerId, release.indexerId))
 					: undefined

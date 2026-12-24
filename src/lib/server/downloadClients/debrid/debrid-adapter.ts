@@ -1,4 +1,15 @@
 export type DebridProvider = 'realdebrid' | 'torbox' | 'debridlink' | 'alldebrid' | 'premiumize';
+
+/**
+ * Providers that cannot be asked for an item by info hash. Their
+ * findByInfoHash() answers from our own download_queue, so an id it returns
+ * may no longer exist at the provider (DebridCapability.findStoredProviderItemId).
+ */
+export const HASH_LOOKUP_LESS_DEBRID_PROVIDERS: ReadonlySet<DebridProvider> = new Set([
+	'alldebrid',
+	'premiumize'
+]);
+
 export type DebridReadiness = 'awaiting_selection' | 'pending' | 'ready' | 'terminal';
 export type SubmissionInput =
 	{ kind: 'magnet'; magnet: string } | { kind: 'torrent'; bytes: Uint8Array; filename: string };
