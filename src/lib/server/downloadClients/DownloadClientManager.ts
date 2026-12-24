@@ -224,6 +224,19 @@ const LEGACY_DOWNLOAD_CLIENT_SELECT = {
 };
 
 /**
+ * The `category_map` value for a client. The movie and TV columns stay the
+ * source of truth for video, so the map repeats them; music has no column and
+ * is left out when it is not set.
+ */
+function buildCategoryMap(
+	movie: string,
+	tv: string,
+	music: string | null | undefined
+): Record<string, string> {
+	return { movie, tv, ...(music ? { music } : {}) };
+}
+
+/**
  * Central service for managing download clients.
  */
 export class DownloadClientManager {
@@ -400,6 +413,13 @@ export class DownloadClientManager {
 			allowTv: isDebrid ? (input.allowTv ?? true) : true,
 			movieCategory: isDebrid ? 'movies' : (input.movieCategory ?? 'movies'),
 			tvCategory: isDebrid ? 'tv' : (input.tvCategory ?? 'tv'),
+			categoryMap: isDebrid
+				? undefined
+				: buildCategoryMap(
+						input.movieCategory ?? 'movies',
+						input.tvCategory ?? 'tv',
+						input.musicCategory
+					),
 			recentPriority: isDebrid ? 'normal' : (input.recentPriority ?? 'normal'),
 			olderPriority: isDebrid ? 'normal' : (input.olderPriority ?? 'normal'),
 			initialState: isDebrid ? 'start' : (input.initialState ?? 'start'),
@@ -479,6 +499,17 @@ export class DownloadClientManager {
 		if (updates.allowTv !== undefined) updateData.allowTv = updates.allowTv;
 		if (updates.movieCategory !== undefined) updateData.movieCategory = updates.movieCategory;
 		if (updates.tvCategory !== undefined) updateData.tvCategory = updates.tvCategory;
+		const categoriesChanged =
+			updates.movieCategory !== undefined ||
+			updates.tvCategory !== undefined ||
+			updates.musicCategory !== undefined;
+		if (categoriesChanged && !DEBRID_IMPLEMENTATIONS.has(existing.implementation)) {
+			updateData.categoryMap = buildCategoryMap(
+				updates.movieCategory ?? existing.movieCategory,
+				updates.tvCategory ?? existing.tvCategory,
+				updates.musicCategory === undefined ? existing.categoryMap?.music : updates.musicCategory
+			);
+		}
 		if (updates.recentPriority !== undefined) updateData.recentPriority = updates.recentPriority;
 		if (updates.olderPriority !== undefined) updateData.olderPriority = updates.olderPriority;
 		if (updates.initialState !== undefined) updateData.initialState = updates.initialState;

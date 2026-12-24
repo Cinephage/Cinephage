@@ -5,7 +5,8 @@
 		DownloadClient,
 		DownloadClientFormData,
 		DownloadClientImplementation,
-		ConnectionTestResult
+		ConnectionTestResult,
+		UnifiedClientItem
 	} from '#lib/types/downloadClient.js';
 	import { FolderBrowser } from '#lib/components/library/index.js';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
@@ -39,7 +40,7 @@
 	interface Props {
 		open: boolean;
 		mode: 'add' | 'edit';
-		client?: DownloadClient | NntpServer | null;
+		client?: DownloadClient | UnifiedClientItem | NntpServer | null;
 		initialImplementation?: DownloadClientImplementation | 'nntp' | null;
 		allowNntp?: boolean;
 		existingClients?: Array<{ id: string; implementation: string }>;
@@ -110,6 +111,7 @@
 
 	let movieCategory = $state('movies');
 	let tvCategory = $state('tv');
+	let musicCategory = $state('');
 
 	let recentPriority = $state<'normal' | 'high' | 'force'>('normal');
 	let olderPriority = $state<'normal' | 'high' | 'force'>('normal');
@@ -290,6 +292,8 @@
 			const dcClient = client as DownloadClient | undefined;
 			movieCategory = dcClient?.movieCategory ?? 'movies';
 			tvCategory = dcClient?.tvCategory ?? 'tv';
+			// Read without a cast: a saved-back empty field clears the stored value.
+			musicCategory = (client && 'categoryMap' in client && client.categoryMap?.music) || '';
 			recentPriority = dcClient?.recentPriority ?? 'normal';
 			olderPriority = dcClient?.olderPriority ?? 'normal';
 			initialState = dcClient?.initialState ?? 'start';
@@ -365,6 +369,7 @@
 			password,
 			movieCategory,
 			tvCategory,
+			musicCategory,
 			recentPriority,
 			olderPriority,
 			initialState,
@@ -610,6 +615,7 @@
 							bind:priority
 							bind:movieCategory
 							bind:tvCategory
+							bind:musicCategory
 							bind:recentPriority
 							bind:olderPriority
 							bind:initialState

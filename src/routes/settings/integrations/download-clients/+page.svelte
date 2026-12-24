@@ -713,7 +713,7 @@
 <DownloadClientModal
 	open={modalOpen}
 	mode={modalMode}
-	client={editingClient as unknown as import('#lib/types/downloadClient.js').DownloadClient | null}
+	client={editingClient}
 	{saving}
 	error={saveError}
 	stalledTimeoutMinutes={data.stalledDownloadTimeoutMinutes}

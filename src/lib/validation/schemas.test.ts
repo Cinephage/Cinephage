@@ -11,7 +11,9 @@ import {
 	mediaBrowserServerUpdateSchema,
 	mediaBrowserServerTestSchema,
 	movieUpdateSchema,
-	addMovieSchema
+	addMovieSchema,
+	downloadClientCreateSchema,
+	downloadClientUpdateSchemaForImplementation
 } from './schemas.js';
 import { subtitleProviderUpdateSchema } from '#lib/server/validation/schemas.js';
 
@@ -269,5 +271,39 @@ describe('root folder schemas', () => {
 		expect(
 			rootFolderUpdateSchema.safeParse({ mediaType: 'music', mediaSubType: 'anime' }).success
 		).toBe(false);
+	});
+});
+
+describe('download client music category', () => {
+	const connection = {
+		name: 'qBit',
+		implementation: 'qbittorrent' as const,
+		host: 'localhost',
+		port: 8080
+	};
+	const debrid = { name: 'TorBox', implementation: 'torbox' as const, apiToken: 'token' };
+
+	it.each(['music', '', null])('accepts %j on create and update', (musicCategory) => {
+		expect(downloadClientCreateSchema.parse({ ...connection, musicCategory })).toMatchObject({
+			musicCategory
+		});
+		expect(
+			downloadClientUpdateSchemaForImplementation('qbittorrent').parse({ musicCategory })
+		).toEqual({ musicCategory });
+	});
+
+	it('adds no default', () => {
+		expect(downloadClientCreateSchema.parse(connection)).not.toHaveProperty('musicCategory');
+	});
+
+	it('rejects a value that is not text', () => {
+		expect(() => downloadClientCreateSchema.parse({ ...connection, musicCategory: 5 })).toThrow();
+	});
+
+	it('rejects the field for a debrid client', () => {
+		expect(() => downloadClientCreateSchema.parse({ ...debrid, musicCategory: 'music' })).toThrow();
+		expect(() =>
+			downloadClientUpdateSchemaForImplementation('torbox').parse({ musicCategory: 'music' })
+		).toThrow();
 	});
 });

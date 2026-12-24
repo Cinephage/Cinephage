@@ -8,6 +8,7 @@
 		definition?: DownloadClientDefinition | null;
 		movieCategory?: string;
 		tvCategory?: string;
+		musicCategory?: string;
 		recentPriority?: 'normal' | 'high' | 'force';
 		olderPriority?: 'normal' | 'high' | 'force';
 		initialState?: 'start' | 'pause' | 'force';
@@ -37,6 +38,7 @@
 		definition = undefined,
 		movieCategory = $bindable(),
 		tvCategory = $bindable(),
+		musicCategory = $bindable(),
 		recentPriority = $bindable(),
 		olderPriority = $bindable(),
 		initialState = $bindable(),
@@ -150,6 +152,24 @@
 						bind:value={tvCategory}
 						placeholder="tv"
 					/>
+				</div>
+
+				<div class="form-control">
+					<label class="label py-1" for="musicCategory">
+						<span class="label-text">{m.common_music()}</span>
+					</label>
+					<input
+						id="musicCategory"
+						type="text"
+						class="input-bordered input input-sm"
+						bind:value={musicCategory}
+						aria-describedby="musicCategory-hint"
+					/>
+					<div class="label py-1">
+						<span id="musicCategory-hint" class="label-text-alt text-xs text-base-content/60">
+							{m.settings_integrations_downloadClients_musicCategoryHint()}
+						</span>
+					</div>
 				</div>
 			</div>
 		{/if}

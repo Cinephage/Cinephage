@@ -32,6 +32,7 @@ export interface DownloadClientFormState {
 	password: string;
 	movieCategory: string;
 	tvCategory: string;
+	musicCategory: string;
 	recentPriority: DownloadPriority;
 	olderPriority: DownloadPriority;
 	initialState: DownloadInitialState;
@@ -131,6 +132,10 @@ export function serializeDownloadClientForm(
 		tempPathRemote: formState.tempPathRemote || null,
 		priority: formState.priority
 	};
+	// A new client has no music category unless one is typed; on edit, null
+	// clears the stored one.
+	const musicCategory = formState.musicCategory?.trim();
+	if (musicCategory || mode === 'edit') data.musicCategory = musicCategory || null;
 	if (mode === 'edit' && isBlankOrRedacted(formState.password?.trim())) {
 		delete (data as unknown as Record<string, unknown>).password;
 	}

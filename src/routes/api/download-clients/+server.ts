@@ -61,6 +61,7 @@ export const POST: RequestHandler = async (event) => {
 			password: validated.password,
 			movieCategory: validated.movieCategory,
 			tvCategory: validated.tvCategory,
+			musicCategory: validated.musicCategory,
 			recentPriority: validated.recentPriority,
 			olderPriority: validated.olderPriority,
 			initialState: validated.initialState,

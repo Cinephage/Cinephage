@@ -197,3 +197,83 @@ describe('DownloadClientManager.isProtocolUnavailable', () => {
 		expect(await manager.isProtocolUnavailable('usenet')).toBe(true);
 	});
 });
+
+describe('DownloadClientManager music category', () => {
+	const manager = new DownloadClientManager();
+	const connection = {
+		name: 'qBit',
+		implementation: 'qbittorrent' as const,
+		host: 'localhost',
+		port: 8080
+	};
+
+	function storedMap(id: string) {
+		return testDb.db
+			.select({ categoryMap: downloadClientsTable.categoryMap })
+			.from(downloadClientsTable)
+			.where(eq(downloadClientsTable.id, id))
+			.get()?.categoryMap;
+	}
+
+	beforeEach(() => {
+		testDb.db.delete(downloadClientsTable).run();
+	});
+
+	it('writes the whole category map for a new client', async () => {
+		const created = await manager.createClient({
+			...connection,
+			movieCategory: 'films',
+			musicCategory: 'tunes'
+		});
+
+		expect(created.categoryMap).toEqual({ movie: 'films', tv: 'tv', music: 'tunes' });
+	});
+
+	it.each([undefined, null, ''])('gives a new client no music category for %j', async (value) => {
+		const created = await manager.createClient({ ...connection, musicCategory: value });
+
+		expect(storedMap(created.id)).toEqual({ movie: 'movies', tv: 'tv' });
+	});
+
+	it('sets, keeps in step, changes and clears the map on update', async () => {
+		// A row as older versions left it: no map at all.
+		const id = seedClient({ movieCategory: 'movies', tvCategory: 'tv' });
+
+		await manager.updateClient(id, { musicCategory: 'tunes' });
+		expect(storedMap(id)).toEqual({ movie: 'movies', tv: 'tv', music: 'tunes' });
+
+		await manager.updateClient(id, { movieCategory: 'films' });
+		expect(storedMap(id)).toEqual({ movie: 'films', tv: 'tv', music: 'tunes' });
+
+		await manager.updateClient(id, { tvCategory: 'shows' });
+		expect(storedMap(id)).toEqual({ movie: 'films', tv: 'shows', music: 'tunes' });
+
+		await manager.updateClient(id, { musicCategory: 'audio' });
+		expect(storedMap(id)).toEqual({ movie: 'films', tv: 'shows', music: 'audio' });
+
+		for (const empty of [null, '']) {
+			await manager.updateClient(id, { musicCategory: 'audio' });
+			await manager.updateClient(id, { musicCategory: empty });
+			expect(storedMap(id)).toEqual({ movie: 'films', tv: 'shows' });
+		}
+	});
+
+	it('leaves the map alone on an update that names no category', async () => {
+		const categoryMap = { movie: 'old', tv: 'tv', music: 'tunes' };
+		const id = seedClient({ categoryMap });
+
+		await manager.updateClient(id, { enabled: false });
+
+		expect(storedMap(id)).toEqual(categoryMap);
+	});
+
+	it('gives a debrid client no category map', async () => {
+		const created = await manager.createClient({
+			name: 'TorBox',
+			implementation: 'torbox',
+			apiToken: 'token'
+		});
+
+		expect(storedMap(created.id)).toBeNull();
+	});
+});
