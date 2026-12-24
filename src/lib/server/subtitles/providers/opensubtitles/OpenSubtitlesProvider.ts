@@ -58,6 +58,11 @@ function normalizeApiBaseUrl(rawBaseUrl: string): string {
 	return url;
 }
 
+function rateLimited(response: Response): TooManyRequests {
+	const retryAfter = response.headers.get('retry-after');
+	return new TooManyRequests('opensubtitles', retryAfter ? parseInt(retryAfter) : undefined);
+}
+
 export class OpenSubtitlesProvider extends BaseSubtitleProvider {
 	// Parses hearing_impaired and moviehash_match per result.
 	protected override _capabilities: ProviderCapabilities = {
@@ -67,6 +72,7 @@ export class OpenSubtitlesProvider extends BaseSubtitleProvider {
 	};
 	private token: string | null = null;
 	private tokenExpiry: Date | null = null;
+	private signingIn: Promise<string> | null = null;
 	private baseUrl: string = API_BASE_URL;
 
 	get implementation(): string {
@@ -273,49 +279,65 @@ export class OpenSubtitlesProvider extends BaseSubtitleProvider {
 			throw new ConfigurationError('opensubtitles', 'API key is required');
 		}
 
-		// Check if we have credentials for user-based auth
-		if (this.config.username && this.config.password) {
-			const response = await this.fetchWithTimeout(`${API_BASE_URL}/login`, {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					'Api-Key': apiKey,
-					'User-Agent': DEFAULT_USER_AGENT
-				},
-				body: JSON.stringify({
-					username: this.config.username,
-					password: this.config.password
-				}),
-				timeout: 15000
-			});
+		// API key only mode - no token needed for search
+		if (!this.config.username || !this.config.password) return apiKey;
 
-			if (!response.ok) {
-				const error = await response.text();
-				if (response.status === 401 || response.status === 403) {
+		// The service allows one sign-in a second per address, so requests that
+		// start together share it.
+		this.signingIn ??= this.signIn(apiKey).finally(() => {
+			this.signingIn = null;
+		});
+		return this.signingIn;
+	}
+
+	private async signIn(apiKey: string): Promise<string> {
+		const response = await this.fetchWithTimeout(`${API_BASE_URL}/login`, {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'Api-Key': apiKey,
+				'User-Agent': DEFAULT_USER_AGENT
+			},
+			body: JSON.stringify({
+				username: this.config.username,
+				password: this.config.password
+			}),
+			timeout: 15000
+		});
+
+		if (!response.ok) {
+			const error = await response.text();
+			switch (response.status) {
+				case 401:
+				case 403:
 					throw new AuthenticationError('opensubtitles', error || 'Invalid credentials');
-				}
-				throw new Error(`Authentication failed: ${response.status} - ${error}`);
+				case 429:
+					throw rateLimited(response);
+				case 500:
+				case 502:
+				case 503:
+				case 504:
+					throw new ServiceUnavailable('opensubtitles');
+				default:
+					throw new Error(`Authentication failed: ${response.status} - ${error}`);
 			}
-
-			const data: OpenSubtitlesAuthResponse = await response.json();
-			this.token = data.token;
-			this.baseUrl = data.base_url ? normalizeApiBaseUrl(data.base_url) : API_BASE_URL;
-			// Token is valid for 24 hours, refresh at 23 hours
-			this.tokenExpiry = new Date(Date.now() + 23 * 60 * 60 * 1000);
-
-			logger.debug(
-				{
-					downloads: data.user.allowed_downloads,
-					vip: data.user.vip
-				},
-				'[OpenSubtitles] Authenticated successfully'
-			);
-
-			return this.token;
 		}
 
-		// API key only mode - no token needed for search
-		return apiKey;
+		const data: OpenSubtitlesAuthResponse = await response.json();
+		this.token = data.token;
+		this.baseUrl = data.base_url ? normalizeApiBaseUrl(data.base_url) : API_BASE_URL;
+		// Token is valid for 24 hours, refresh at 23 hours
+		this.tokenExpiry = new Date(Date.now() + 23 * 60 * 60 * 1000);
+
+		logger.debug(
+			{
+				downloads: data.user.allowed_downloads,
+				vip: data.user.vip
+			},
+			'[OpenSubtitles] Authenticated successfully'
+		);
+
+		return this.token;
 	}
 
 	/**
@@ -408,11 +430,8 @@ export class OpenSubtitlesProvider extends BaseSubtitleProvider {
 				case 406:
 					// OpenSubtitles uses 406 for download limit exceeded
 					throw new DownloadLimitExceeded('opensubtitles');
-				case 429: {
-					// Extract retry-after header if available
-					const retryAfter = response.headers.get('retry-after');
-					throw new TooManyRequests('opensubtitles', retryAfter ? parseInt(retryAfter) : undefined);
-				}
+				case 429:
+					throw rateLimited(response);
 				case 500:
 				case 502:
 				case 503:
