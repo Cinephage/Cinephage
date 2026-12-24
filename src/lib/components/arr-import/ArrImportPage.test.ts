@@ -86,6 +86,9 @@ describe('Radarr and Sonarr import page', () => {
 		await fireEvent.input(await screen.findByLabelText('Path in Cinephage'), {
 			target: { value: '/data/movies' }
 		});
+		// Radarr may still be downloading with it.
+		expect(screen.queryByLabelText('Password or API key')).toBeNull();
+		await fireEvent.click(screen.getByRole('checkbox', { name: /qBit/ }));
 		await fireEvent.input(screen.getByLabelText('Password or API key'), {
 			target: { value: 'secret' }
 		});
