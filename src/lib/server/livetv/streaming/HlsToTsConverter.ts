@@ -67,6 +67,7 @@ import {
 	type SegmentEncryption
 } from './segment-encryption.js';
 import { findAudioPlaylist, SeparateAudio } from './separate-audio.js';
+import { ProgramLayout } from './program-layout.js';
 
 const logger = createChildLogger({ module: 'HlsToTsConverter' });
 
@@ -391,6 +392,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 	let lastNewSegmentAt = Date.now();
 	let playlistsBehind = 0;
 	const segmentKeys: SegmentKeyCache = new Map();
+	/** Segments may differ in their PIDs; the player gets those of the first one */
+	const programLayout = new ProgramLayout(lineupItemId);
 	/**
 	 * The last key request that failed, and how many in a row were for the same
 	 * address or the same segment. A tokened address differs every time.
@@ -570,6 +573,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							lastNewSegmentAt = Date.now();
 							keyFailure = undefined;
 							useAudioOf(null);
+							programLayout.sourceChanged();
 						}
 						channelId = opened.resolved.channelId;
 					}
@@ -703,7 +707,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						if (cancelled) break;
 
 						// Write segment data to the stream
-						controller.enqueue(segmentData);
+						const delivered = programLayout.apply(segmentData);
+						controller.enqueue(delivered);
 						lastDeliveredSequence = segment.sequence;
 						newSegmentsDelivered++;
 						consecutiveErrors = 0;
@@ -715,7 +720,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							{
 								lineupItemId,
 								sequence: segment.sequence,
-								size: segmentData.byteLength,
+								size: delivered.byteLength,
 								duration: segment.duration
 							},
 							'[HlsToTsConverter] Segment delivered'

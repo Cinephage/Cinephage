@@ -205,14 +205,16 @@ function tables(
 	pmtPid: number,
 	pcrPid: number,
 	streams: TsStreamFixture[],
-	counters: PacketCounters
+	counters: PacketCounters,
+	program = 1
 ): Buffer {
-	const pat = table(0, [0, 1, 0xe0 | (pmtPid >> 8), pmtPid & 0xff]);
+	const pat = table(0, [program >> 8, program & 0xff, 0xe0 | (pmtPid >> 8), pmtPid & 0xff]);
 	const entries = streams.flatMap(({ type, pid, descriptors = [] }) => [
 		...[type, 0xe0 | (pid >> 8), pid & 0xff],
 		...[0xf0 | (descriptors.length >> 8), descriptors.length & 0xff, ...descriptors]
 	]);
-	const pmt = table(2, [0xe0 | (pcrPid >> 8), pcrPid & 0xff, 0xf0, 0, ...entries]);
+	const body = [0xe0 | (pcrPid >> 8), pcrPid & 0xff, 0xf0, 0, ...entries];
+	const pmt = table(2, body, program);
 	return Buffer.concat([tablePackets(0, pat, counters), tablePackets(pmtPid, pmt, counters)]);
 }
 
@@ -222,9 +224,11 @@ function tablePackets(pid: number, section: Buffer, counters: PacketCounters): B
 	return packets(pid, padded.subarray(0, bytes), counters);
 }
 
-function table(id: number, body: number[]): Buffer {
+/** @param extension - The program number in a program map */
+function table(id: number, body: number[], extension = 1): Buffer {
 	const length = body.length + 9;
-	const head = [id, 0xb0 | (length >> 8), length & 0xff, 0, 1, 0xc1, 0, 0];
+	const head = [id, 0xb0 | (length >> 8), length & 0xff];
+	head.push(extension >> 8, extension & 0xff, 0xc1, 0, 0);
 	const section = Buffer.from([...head, ...body, 0, 0, 0, 0]);
 	section.writeUInt32BE(crcOf(section.subarray(0, -4)), section.length - 4);
 	return section;
@@ -350,4 +354,89 @@ function readUnit(pid: number, payload: Buffer): ReadUnit {
 		decoded: payload[7] & 0x40 ? timeAt(14) : presented,
 		data: payload.subarray(9 + payload[8])
 	};
+}
+
+/** The stream types of the fixtures that carry pictures */
+const PICTURE_TYPES = [0x01, 0x02, 0x1b, 0x24];
+/** The stream types of the fixtures that carry sound */
+const SOUND_TYPES = [0x03, 0x04, 0x06, 0x0f, 0x81];
+
+export interface ProgramSegmentFixture {
+	/** Decoding time of the first picture */
+	time: number;
+	frames: number;
+	pmtPid: number;
+	/** A stream of its own when no listed stream has this PID; 0x1fff for no clock */
+	pcrPid: number;
+	program: number;
+	/** In the order of the program map table */
+	streams: TsStreamFixture[];
+	/** PIDs with packets that no table names */
+	unlisted: number[];
+	counters: PacketCounters;
+}
+
+/**
+ * A segment of a muxer with a layout of its own: every listed stream has one PES
+ * packet for each picture, whatever it carries.
+ */
+export function createProgramSegment(overrides: Partial<ProgramSegmentFixture> = {}): Uint8Array {
+	const { time, frames, pmtPid, streams, unlisted, counters, program, ...rest } = {
+		program: 1,
+		time: 0,
+		frames: 5,
+		pmtPid: 0x20,
+		streams: [
+			{ type: 0x1b, pid: 0x50 },
+			{ type: 0x0f, pid: 0x101 }
+		],
+		unlisted: [],
+		counters: new Map(),
+		...overrides
+	};
+	const pcrPid =
+		rest.pcrPid ?? streams.find(({ type }) => PICTURE_TYPES.includes(type))?.pid ?? streams[0].pid;
+	const parts = [tables(pmtPid, pcrPid, streams, counters, program)];
+	for (let index = 0; index < frames; index++) {
+		const decoded = time + index * 3600;
+		if (pcrPid !== NULL_PID && !streams.some(({ pid }) => pid === pcrPid)) {
+			parts.push(clockPacket(pcrPid, decoded - 45_000, counters));
+		}
+		for (const { type, pid } of streams) {
+			const clock = pid === pcrPid ? decoded - 45_000 : undefined;
+			let unit: Buffer;
+			if (PICTURE_TYPES.includes(type)) {
+				const picture = Buffer.alloc(300, 0x55);
+				picture.writeUInt32BE(index);
+				unit = pes(0xe0, picture, decoded + 7200, decoded);
+			} else if (SOUND_TYPES.includes(type)) {
+				unit = pes(0xc0, Buffer.concat(aacFrames(index, 1)), decoded);
+			} else {
+				unit = pes(0xfc, Buffer.from(`data ${index}`), decoded);
+			}
+			parts.push(packets(pid, unit, counters, clock));
+		}
+		for (const pid of unlisted) {
+			parts.push(packets(pid, pes(0xfc, Buffer.from('unlisted'), decoded), counters));
+		}
+	}
+	return new Uint8Array(Buffer.concat(parts));
+}
+
+/** A packet with a clock reference and no payload; its counter stands still. */
+export function clockPacket(pid: number, time: number, counters: PacketCounters): Buffer {
+	const packet = Buffer.alloc(PACKET_BYTES, 0xff);
+	packet.set([0x47, pid >> 8, pid & 0xff, 0x20 | (counters.get(pid) ?? 0), 183, 0x10]);
+	clockField(time).copy(packet, 6);
+	return packet;
+}
+
+/** The packets of a table with a right CRC, of whatever kind. */
+export function createTablePackets(
+	pid: number,
+	tableId: number,
+	body: number[],
+	counters: PacketCounters = new Map()
+): Buffer {
+	return tablePackets(pid, table(tableId, body), counters);
 }

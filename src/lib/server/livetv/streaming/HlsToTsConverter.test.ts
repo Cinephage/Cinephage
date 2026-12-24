@@ -1,6 +1,11 @@
 import { createCipheriv } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExternalServiceError } from '#lib/errors/index.js';
+import {
+	createAudioSegment,
+	createProgramSegment,
+	readTransportStream
+} from '../../../../test/fixtures/mpeg-ts.js';
 import { ProviderBusyError } from './provider-busy';
 
 const getStreamMock = vi.fn();
@@ -1310,5 +1315,247 @@ describe('HlsToTsConverter URL safety', () => {
 				})
 			).rejects.toMatchObject({ name: 'AbortError' });
 		});
+	});
+});
+
+describe('HlsToTsConverter program layout', () => {
+	const programme = { pmtPid: 0x1000, streams: [picture(0x100), sound(0x101)] };
+	const advert = { pmtPid: 0x20, streams: [sound(0x101), picture(0x102)] };
+
+	function picture(pid: number) {
+		return { type: 0x1b, pid };
+	}
+
+	function sound(pid: number) {
+		return { type: 0x0f, pid };
+	}
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.clearAllMocks();
+		resolveAndValidateUrlMock.mockResolvedValue({ safe: true });
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	/** A playlist of one-second segments; `|` marks a discontinuity. */
+	function playlist(names: string): string {
+		const lines = names
+			.split(' ')
+			.map((name) => (name === '|' ? '#EXT-X-DISCONTINUITY' : `#EXTINF:1,\n${name}.ts`));
+		return ['#EXTM3U', '#EXT-X-TARGETDURATION:1', ...lines, '#EXT-X-ENDLIST'].join('\n');
+	}
+
+	/** Segments of the programme and of advertisements; each muxer counts on its own. */
+	function segments(layouts: Record<string, Parameters<typeof createProgramSegment>[0]>) {
+		const counters = new Map<number | undefined, Map<number, number>>();
+		return Object.fromEntries(
+			Object.entries(layouts).map(([name, layout], index) => {
+				const own = counters.get(layout?.pmtPid) ?? new Map<number, number>();
+				counters.set(layout?.pmtPid, own);
+				const segment = createProgramSegment({
+					...layout,
+					time: index * 90_000,
+					frames: 25,
+					counters: own
+				});
+				return [`https://cdn.test/${name}.ts`, segment];
+			})
+		);
+	}
+
+	/** What a player gets in a few seconds, one chunk for each segment */
+	async function convert(
+		answers: Record<string, Uint8Array | string>,
+		initial?: string
+	): Promise<Uint8Array[]> {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) => {
+				const answer = answers[url];
+				return answer ? new Response(answer as BodyInit) : new Response(null, { status: 502 });
+			})
+		);
+		const { createHlsToTsStream } = await import('./HlsToTsConverter');
+		const controller = new AbortController();
+		const reader = createHlsToTsStream({
+			lineupItemId: 'lineup-1',
+			signal: controller.signal,
+			initialPlaylist: initial
+				? {
+						text: initial,
+						url: 'https://cdn.test/main.m3u8',
+						finalUrl: 'https://cdn.test/main.m3u8',
+						channelId: 'main',
+						providerType: 'm3u'
+					}
+				: undefined
+		}).getReader();
+		const output: Uint8Array[] = [];
+		const reading = (async () => {
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) return;
+				output.push(value);
+			}
+		})();
+		await vi.advanceTimersByTimeAsync(10_000);
+		controller.abort();
+		await reading;
+		return output;
+	}
+
+	/** A segment with the counters of its packets set to 0 */
+	function uncounted(segment: Uint8Array | string) {
+		const copy = Buffer.from(segment as Uint8Array);
+		for (let at = 3; at < copy.length; at += 188) copy[at] &= 0xf0;
+		return copy;
+	}
+
+	/** One program from start to end, as the first chunk describes it */
+	function expectOneLayout(output: Uint8Array[]) {
+		const { tables, units } = readTransportStream(Buffer.concat(output));
+		const [first] = readTransportStream(output[0]).tables;
+		expect(tables.map(({ pcrPid, streams }) => ({ pcrPid, streams }))).toEqual(
+			tables.map(() => ({ pcrPid: first.pcrPid, streams: first.streams }))
+		);
+		expect(new Set(units.map(({ pid }) => pid))).toEqual(new Set([0x100, 0x101]));
+		return units;
+	}
+
+	it('keeps one layout through advertisements with other PIDs', async () => {
+		// The first advertisement has packets to drop, so it gets shorter.
+		const a0 = { ...advert, unlisted: [0x300] };
+		const answers = segments({ p0: programme, a0, a1: advert, p1: programme });
+
+		const output = await convert(answers, playlist('p0 | a0 a1 | p1'));
+
+		expect(output).toHaveLength(4);
+		const units = expectOneLayout(output.slice(0, 3));
+		expect(units.filter(({ pid }) => pid === 0x100)).toHaveLength(75);
+		// Back in the programme only the counters are not the source's.
+		expect(uncounted(output[3])).toEqual(uncounted(answers['https://cdn.test/p1.ts']));
+		expect(loggingMocks.debug).toHaveBeenCalledWith(
+			expect.objectContaining({ sequence: 1, size: output[1].byteLength }),
+			'[HlsToTsConverter] Segment delivered'
+		);
+		expect(output[1].byteLength).not.toBe(answers['https://cdn.test/a0.ts'].byteLength);
+	});
+
+	it('names the channel when a segment cannot be mapped', async () => {
+		const other = { pmtPid: 0x20, streams: [{ type: 0x24, pid: 0x102 }, sound(0x101)] };
+		const answers = segments({ p0: programme, a0: other });
+
+		const output = await convert(answers, playlist('p0 | a0'));
+
+		expect(output).toEqual(Object.values(answers));
+		expect(loggingMocks.warn).toHaveBeenCalledWith(
+			expect.objectContaining({ lineupItemId: 'lineup-1' }),
+			expect.stringContaining('[ProgramLayout]')
+		);
+	});
+
+	it('keeps one layout when the sound comes apart from the pictures', async () => {
+		const videoOnly = (pmtPid: number, pid: number) => ({ pmtPid, streams: [picture(pid)] });
+		// The advertisement has its picture where the sound was put so far.
+		const answers = segments({
+			p0: videoOnly(0x1000, 0x100),
+			a0: videoOnly(0x20, 0x101),
+			// One that brings its sound along, on PIDs of its own
+			a1: { pmtPid: 0x30, streams: [picture(0x103), sound(0x104)] },
+			p1: videoOnly(0x1000, 0x100)
+		});
+		const sounds = Object.fromEntries(
+			[0, 1, 2, 3].map((index) => [
+				`https://cdn.test/s${index}.ts`,
+				createAudioSegment({ time: index * 90_000, first: index * 100, frames: 47 })
+			])
+		);
+		const master = [
+			'#EXTM3U',
+			'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Main",URI="sound.m3u8"',
+			'#EXT-X-STREAM-INF:BANDWIDTH=1000,AUDIO="a"',
+			'video.m3u8'
+		].join('\n');
+
+		const output = await convert(
+			{
+				...answers,
+				...sounds,
+				'https://cdn.test/video.m3u8': playlist('p0 | a0 a1 | p1'),
+				'https://cdn.test/sound.m3u8': playlist('s0 | s1 s2 | s3')
+			},
+			master
+		);
+
+		expect(output).toHaveLength(4);
+		const units = expectOneLayout(output);
+		expect(units.filter(({ pid }) => pid === 0x101).length).toBeGreaterThan(30);
+	});
+
+	it('keeps the layout when a backup source takes over', async () => {
+		const answers = segments({ m0: programme, b0: advert, b1: advert });
+		const source = (channelId: string) => ({
+			url: `https://provider.test/${channelId}`,
+			type: 'hls',
+			channelId,
+			providerType: 'm3u',
+			providerHeaders: {}
+		});
+		getStreamMock.mockResolvedValueOnce(source('main')).mockResolvedValue(source('backup'));
+		fetchFromUrlMock.mockImplementation(async (url: string) => ({
+			response: new Response(
+				playlist(
+					url.endsWith('/main') ? 'https://cdn.test/m0' : 'https://cdn.test/b0 https://cdn.test/b1'
+				)
+			),
+			finalUrl: url
+		}));
+
+		const output = await convert(answers);
+
+		expect(output).toHaveLength(3);
+		expectOneLayout(output);
+	});
+
+	it('forgets how it rewrote the old source when a backup takes over', async () => {
+		const answers = segments({ m0: programme, m1: advert, b0: advert, b1: advert });
+		// The backup starts in the middle of its stream: no tables yet.
+		const bare = answers['https://cdn.test/b0.ts'].slice(2 * 188);
+		answers['https://cdn.test/b0.ts'] = bare;
+		const source = (channelId: string) => ({
+			url: `https://provider.test/${channelId}`,
+			type: 'hls',
+			channelId,
+			providerType: 'm3u',
+			providerHeaders: {}
+		});
+		getStreamMock.mockResolvedValueOnce(source('main')).mockResolvedValue(source('backup'));
+		fetchFromUrlMock.mockImplementation(async (url: string) => {
+			const names = url.endsWith('/main') ? ['m0', 'm1'] : ['b0', 'b1'];
+			return {
+				response: new Response(playlist(names.map((name) => `https://cdn.test/${name}`).join(' '))),
+				finalUrl: url
+			};
+		});
+
+		const output = await convert(answers);
+
+		expect(output).toHaveLength(4);
+		expectOneLayout(output.slice(0, 2));
+		expect(uncounted(output[2])).toEqual(uncounted(bare));
+		const [table] = readTransportStream(output[3]).tables;
+		expect(table).toEqual(readTransportStream(output[0]).tables[0]);
+	});
+
+	it('sends a stream that never changes its layout byte for byte', async () => {
+		const answers = segments({ p0: programme, p1: programme, p2: programme });
+
+		const output = await convert(answers, playlist('p0 p1 | p2'));
+
+		expect(output).toEqual(Object.values(answers));
 	});
 });

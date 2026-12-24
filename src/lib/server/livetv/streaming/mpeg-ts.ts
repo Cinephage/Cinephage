@@ -22,6 +22,13 @@ const REGISTRATION_DESCRIPTOR = 0x05;
 const AUDIO_REGISTRATIONS = new Set(['AC-3', 'EAC3', 'DTS1', 'DTS2', 'DTS3', 'Opus']);
 // How DVB marks AC-3, E-AC-3, DTS and AAC in private data
 const AUDIO_DESCRIPTORS = new Set([0x6a, 0x7a, 0x7b, 0x7c]);
+/** The same, by the names that registrations use */
+const CODEC_DESCRIPTORS = new Map([
+	[0x6a, 'AC-3'],
+	[0x7a, 'EAC3'],
+	[0x7b, 'DTS'],
+	[0x7c, 'AAC']
+]);
 
 export interface TsPacket {
 	/** Where the packet starts */
@@ -102,6 +109,13 @@ function nextPacket(data: Uint8Array, from: number): number {
 
 /** The table that starts in a packet, its CRC included; null when it is cut or damaged. */
 export function readSection(data: Uint8Array, first: TsPacket): Uint8Array | null {
+	const section = cutSection(data, first);
+	// The CRC over a table with its own CRC is 0.
+	return section && crc32(section) === 0 ? section : null;
+}
+
+/** The same without a look at the CRC: null when the table is cut. */
+export function cutSection(data: Uint8Array, first: TsPacket): Uint8Array | null {
 	const end = first.offset + TS_PACKET_BYTES;
 	let bytes = data.subarray(Math.min(first.payload + 1 + data[first.payload], end), end);
 	const isWhole = () => bytes.length >= 3 && bytes.length >= sectionBytes(bytes);
@@ -114,9 +128,7 @@ export function readSection(data: Uint8Array, first: TsPacket): Uint8Array | nul
 			if (isWhole()) break;
 		}
 	}
-	const section = bytes.subarray(0, sectionBytes(bytes));
-	// The CRC over a table with its own CRC is 0.
-	return isWhole() && crc32(section) === 0 ? section : null;
+	return isWhole() ? bytes.subarray(0, sectionBytes(bytes)) : null;
 }
 
 function sectionBytes(section: Uint8Array): number {
@@ -332,4 +344,137 @@ export function audioPes(time: number, frames: Uint8Array): Uint8Array {
 	]);
 	pes.set(frames, 14);
 	return pes;
+}
+
+export interface ProgramTables {
+	program: Program;
+	/** The program association section that names the program */
+	pat: Uint8Array;
+	/** The program map section of the program */
+	pmt: Uint8Array;
+}
+
+/** The first program that a stream describes, with the two sections that do. */
+export function readProgramTables(data: Uint8Array): ProgramTables | null {
+	const program = readProgram(data);
+	if (!program) return null;
+	for (const [pat, offset] of sectionsOn(data, PAT_PID)) {
+		if (pat[0] !== PAT_TABLE_ID || firstPmtPid(pat) === null) continue;
+		// As `readProgram` does, pass over maps that stand before the association.
+		for (const [pmt] of sectionsOn(data, program.pmtPid, offset)) {
+			if (isProgramMap(pmt)) return { program, pat, pmt };
+		}
+		break;
+	}
+	return null;
+}
+
+/** Tables that differ, on one PID; a stream with more of them is not looked through */
+const MAX_DIFFERENT_SECTIONS = 8;
+
+/**
+ * What the tables of a stream say about a program, each table that differs from
+ * the others once: its program maps on the PID of the given one, that one among
+ * them, and the PIDs on which the program associations put its map.
+ *
+ * null says that this is not all: a later association no longer names the
+ * program, or a PID has too many different tables, whatever they say.
+ */
+export function* programTables(
+	data: Uint8Array,
+	{ number, pmtPid }: Program
+): Generator<Program | Pick<Program, 'pmtPid'> | null> {
+	let isNamed = false;
+	for (const found of differentSections(data, [PAT_PID, pmtPid])) {
+		if (!found) {
+			yield null;
+			return;
+		}
+		const [pid, section] = found;
+		if (pid === pmtPid) {
+			if (!isProgramMap(section) || programNumber(section) !== number) continue;
+			const pcrPid = ((section[8] & 0x1f) << 8) | section[9];
+			yield { number, pmtPid, pcrPid, streams: programStreams(section) };
+			continue;
+		}
+		if (section[0] !== PAT_TABLE_ID) continue;
+		let names = false;
+		for (let at = 8; at + 4 <= section.length - CRC_BYTES; at += 4) {
+			if (((section[at] << 8) | section[at + 1]) !== number) continue;
+			names = isNamed = true;
+			yield { pmtPid: ((section[at + 2] & 0x1f) << 8) | section[at + 3] };
+		}
+		// A table of one section names all the programs that there are.
+		const isWhole = section[7] === 0;
+		if (!names && isNamed && isWhole) yield null;
+	}
+}
+
+/** The tables that start on a PID, but for cut and damaged ones, and where */
+function* sectionsOn(
+	data: Uint8Array,
+	pid: number,
+	from = 0
+): Generator<[section: Uint8Array, offset: number]> {
+	for (const packet of tsPackets(data, from)) {
+		if (packet.pid !== pid || !packet.starts) continue;
+		const section = readSection(data, packet);
+		if (section) yield [section, packet.offset];
+	}
+}
+
+/**
+ * The tables of some PIDs, each once, but for cut and damaged ones. A segment
+ * can be full of tables: one seen before is known by its bytes, without its CRC.
+ * The search ends with null when a PID has more different ones than the limit:
+ * every new one is compared with all before it.
+ */
+function* differentSections(
+	data: Uint8Array,
+	pids: number[]
+): Generator<[pid: number, section: Uint8Array] | null> {
+	const seen = new Map(pids.map((pid) => [pid, [] as Uint8Array[]]));
+	for (const packet of tsPackets(data)) {
+		const before = packet.starts ? seen.get(packet.pid) : undefined;
+		if (!before) continue;
+		const section = cutSection(data, packet);
+		if (!section || before.some((other) => Buffer.compare(section, other) === 0)) continue;
+		if (before.length === MAX_DIFFERENT_SECTIONS) {
+			yield null;
+			return;
+		}
+		before.push(section);
+		if (crc32(section) === 0) yield [packet.pid, section];
+	}
+}
+
+/**
+ * The codec that the descriptors of private data name, DVB's way or by
+ * registration; null for what is not sound.
+ */
+export function privateCodec({ descriptors }: StreamFormat): string | null {
+	let registered: string | null = null;
+	for (let at = 0; at + 2 <= descriptors.length; at += 2 + descriptors[at + 1]) {
+		const named = CODEC_DESCRIPTORS.get(descriptors[at]);
+		if (named) return named;
+		if (descriptors[at] !== REGISTRATION_DESCRIPTOR) continue;
+		const name = String.fromCharCode(...descriptors.subarray(at + 2, at + 6));
+		if (AUDIO_REGISTRATIONS.has(name)) registered = name.startsWith('DTS') ? 'DTS' : name;
+	}
+	return registered;
+}
+
+/** Whether a section is a program association table. */
+export function isProgramAssociation(section: Uint8Array): boolean {
+	return section[0] === PAT_TABLE_ID;
+}
+
+/** The continuity counter of the packet at `offset`. */
+export function continuityCounter(data: Uint8Array, offset: number): number {
+	return data[offset + 3] & 0x0f;
+}
+
+/** Whether the packet at `offset` has a payload: only then does its counter go on. */
+export function hasPayload(data: Uint8Array, offset: number): boolean {
+	return (data[offset + 3] & 0x10) !== 0;
 }
