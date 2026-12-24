@@ -19,7 +19,7 @@ import { toGrabRelease } from './grab-release.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
 import { episodes } from '#lib/server/db/schema.js';
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { SearchCriteria } from '#lib/server/indexers/types/index.js';
 
 const logger = createChildLogger({ module: 'MultiSeasonSearchStrategy', logDomain: 'downloads' });
@@ -175,8 +175,14 @@ export class MultiSeasonSearchStrategy {
 		const seasonNumbers = Array.from(episodesBySeason.keys()).sort((a, b) => a - b);
 
 		// Get total episode counts
-		const seasonTotalCounts = await this.getSeasonTotalCounts(seriesData.id, seasonNumbers);
-		const totalEpisodesInSeries = Array.from(seasonTotalCounts.values()).reduce((a, b) => a + b, 0);
+		const seasonTotalCounts = await this.getSeasonTotalCounts(seriesData.id);
+		// The whole series, not only the seasons being searched: measured
+		// against those alone, one wanted season of a longer series counts as
+		// a series that is missing completely, and the search grabs a complete
+		// series pack for it. Specials count only when they are searched.
+		const totalEpisodesInSeries = Array.from(seasonTotalCounts.entries())
+			.filter(([seasonNumber]) => seasonNumber > 0 || episodesBySeason.has(seasonNumber))
+			.reduce((sum, [, count]) => sum + count, 0);
 		const totalMissingEpisodes = episodesToSearch.length;
 
 		// Calculate series-wide missing percentage
@@ -996,22 +1002,17 @@ export class MultiSeasonSearchStrategy {
 	}
 
 	/**
-	 * Get total episode counts for multiple seasons (aired episodes only)
+	 * Get total episode counts for every season of the series (aired episodes only)
 	 */
-	private async getSeasonTotalCounts(
-		seriesId: string,
-		seasonNumbers: number[]
-	): Promise<Map<number, number>> {
+	private async getSeasonTotalCounts(seriesId: string): Promise<Map<number, number>> {
 		const counts = new Map<number, number>();
-
-		if (seasonNumbers.length === 0) return counts;
 
 		const today = todayDateString();
 		const isAired = (ep: { airDate: string | null }) =>
 			Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
 
 		const allEpisodes = await db.query.episodes.findMany({
-			where: and(eq(episodes.seriesId, seriesId), inArray(episodes.seasonNumber, seasonNumbers)),
+			where: eq(episodes.seriesId, seriesId),
 			columns: { seasonNumber: true, airDate: true }
 		});
 
