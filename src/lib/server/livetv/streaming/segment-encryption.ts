@@ -19,18 +19,24 @@ interface KeyTag {
 	iv?: string;
 }
 
+/** The attributes of a tag line, without the quotes around their values. */
+export function parseHlsAttributes(line: string): Map<string, string> {
+	const attributes = new Map<string, string>();
+	for (const [, name, value] of line
+		.slice(line.indexOf(':') + 1)
+		.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)) {
+		attributes.set(name, value.replace(/^"|"$/g, ''));
+	}
+	return attributes;
+}
+
 /** The `EXT-X-KEY` tags that apply to the segments that follow them. */
 export class SegmentKeys {
 	/** By key format: a playlist may offer the same segments under several */
 	private readonly tags = new Map<string, KeyTag>();
 
 	add(line: string): void {
-		const attributes = new Map<string, string>();
-		for (const [, name, value] of line
-			.slice(line.indexOf(':') + 1)
-			.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)) {
-			attributes.set(name, value.replace(/^"|"$/g, ''));
-		}
+		const attributes = parseHlsAttributes(line);
 		const method = attributes.get('METHOD') ?? '';
 		if (method === 'NONE') {
 			this.tags.clear();
