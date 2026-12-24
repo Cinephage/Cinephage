@@ -271,6 +271,7 @@ describe('SearchOrchestrator language boost semantics', () => {
 
 	it('does not boost a release for its subtitle languages (rank path)', async () => {
 		const releases = [
+			createRelease({ title: 'Example Show S01E02 German Subbed 1080p WEB h264', seeders: 50 }),
 			createRelease({ title: 'Example Show S01E02 1080p WEB h264 Sub Ger', seeders: 50 }),
 			createRelease({ title: 'Example Show S01E02 German DL 1080p WEB h264', seeders: 50 })
 		];
@@ -285,6 +286,7 @@ describe('SearchOrchestrator language boost semantics', () => {
 
 		const byTitle = new Map(result.releases.map((r) => [r.title, r.seeders]));
 		expect(byTitle.get('Example Show S01E02 German DL 1080p WEB h264')).toBe(50 * 30);
+		expect(byTitle.get('Example Show S01E02 German Subbed 1080p WEB h264')).toBe(50);
 		expect(byTitle.get('Example Show S01E02 1080p WEB h264 Sub Ger')).toBe(50);
 	});
 

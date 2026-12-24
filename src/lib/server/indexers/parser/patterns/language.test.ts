@@ -30,6 +30,21 @@ describe('stripSubtitleClauses', () => {
 		const title = 'The Substitute (1996) 1080p BluRay x264';
 		expect(stripSubtitleClauses(title)).toBe(title);
 	});
+
+	it.each([
+		['Show.S01E02.German.Subbed.1080p.WEB', 'Show.S01E02. 1080p.WEB'],
+		['Show.S01E02.Ger.Eng.Sub.AAC.1080p.WEB', 'Show.S01E02.Ger.'],
+		['Show.S01E02.Ger-Eng-Sub.AAC.1080p.WEB', 'Show.S01E02.'],
+		['[Group] Show - 01 [1080p][Eng-Subs]', '[Group] Show - 01 [1080p][-Subs]'],
+		['[Group] Show - 01 [1080p][MultiSub]', '[Group] Show - 01 [1080p][]'],
+		['Show.S01E02.German.DL.Eng.Subs.1080p.WEB', 'Show.S01E02.German.DL.']
+	])('drops the language tags in front of a subtitle marker: %s', (title, expected) => {
+		expect(stripSubtitleClauses(title)).toBe(expected);
+	});
+
+	it('keeps the tag in front of a marker that heads its own list', () => {
+		expect(stripSubtitleClauses('Show S01 1080p JPN SUB ITA ENG x264')).toBe('Show S01 1080p JPN');
+	});
 });
 
 describe('extractAudioLanguages', () => {
@@ -239,7 +254,7 @@ describe('audio-language evidence outside the media title', () => {
 		['[Dual Audio] Il Titolo (2019)', ['multi']],
 		['[DUAL ESP-ENG] El Titulo (2019)', ['multi', 'en', 'es']],
 		['[ITA-ENG 5.1] Il Titolo (2019)', ['en', 'it']],
-		['[ITA Subs] Il Titolo (2019)', ['it']],
+		['[ITA Subs] Il Titolo (2019)', []],
 		// The name carries a language word of its own
 		['The.Italian.Job.German.2003.DVDRip.XviD-GRP', ['de']],
 		// The same shape in every language of the table
@@ -292,6 +307,7 @@ describe('audio-language evidence outside the media title', () => {
 		['The.German.Doctor.2013.LIMITED.DVDRip.x264-GRP', []],
 		['German.Lancers.2019.720p.BluRay.x264-GRP', []],
 		// The run in front of the year is a subtitle tag or list
+		['Der.Titel.German.Subbed.2011.DVDRip.XviD-GRP', []],
 		['Il.Titolo.SUB.ITA.2011.DVDRip.XviD-GRP', []]
 	] as const)('reads no audio language in front of the year: %s', (title, expected) => {
 		expect(evidence(title)).toEqual({ direct: expected, parsed: expected });
@@ -312,6 +328,115 @@ describe('audio-language evidence outside the media title', () => {
 });
 
 /**
+ * A language in front of a subtitle marker names the subtitles, not an audio
+ * track: "German.Subbed" is the original audio with German subtitles. Checked
+ * through the raw-title extractor and the parser, like the table above.
+ */
+describe('audio-language evidence and subtitle markers', () => {
+	const evidence = (title: string) => ({
+		direct: extractAudioLanguages(title).languages,
+		parsed: parseRelease(title).languages
+	});
+
+	it.each([
+		['Some.Show.S01E02.German.Subbed.1080p.WEB.h264-GRP', []],
+		['Some.Show.S01E02.GERMAN.SUBBED.1080p.WEB.h264-GRP', []],
+		['Some.Show.S01E02.German.Subs.1080p.WEB.h264-GRP', []],
+		['Some.Show.S01E02.German.Sub.1080p.WEB.h264-GRP', []],
+		['Some.Show.S01E02.German.Subtitled.1080p.WEB.h264-GRP', []],
+		['Some.Show.S01E02.Eng.Subs.1080p.WEB.h264-GRP', []],
+		['Some.Movie.2019.KOREAN.SUBBED.1080p.BluRay.x264-GRP', []],
+		['Some.Movie.2019.1080p.WEB.h264.Eng.Sub', []],
+		// Several subtitle languages as an explicit list
+		['Some.Show.S01E02.Ger-Eng-Sub.AAC.1080p.WEB.H264-GRP', []],
+		['Some Movie 2019 [German, English, Subs] 1080p', []],
+		['Some Movie 2019 (German-English-Subs) 1080p', []],
+		['Some Movie 2019 Ger & Eng Subs 1080p', []],
+		// What follows a marker is its list, as before
+		['Show.S01E01.1080p.WEB-DL.Multi.Subs.English.French.Spanish', []],
+		['Some.Movie.2019.MULTi.SUBS.ENG.FRE.GER.1080p', []],
+		['Some Movie 2019 [Multi-Subs: English, French]', []],
+		['Some Movie 2019 (Multi Subs - Eng, Fre)', []],
+		['Some Movie 2019 1080p Multi-Sub (Eng/Fre/Ger)', []],
+		['Some.Movie.2019.Eng.Subs.and.Chinese', []],
+		['Some Movie 2019 (MultiSub, Subtitles English)', []],
+		['Some.Movie.2019.Eng.Subs.with.French.1080p', []],
+		['Some.Movie.2019.German.Subs.incl.French.1080p', []],
+		['[Group] Some Show - 01 [1080p][Eng-Subs]', []],
+		// "Multi" in front of a marker is a choice of subtitles, not a multi-audio pack
+		['Some.Show.S01E02.MULTi.SUBS.1080p.WEB.h264-GRP', []],
+		['[Group] Some Show - 01 [1080p][Multi-Subs]', []],
+		['[Group] Some Show - 01 [1080p][MultiSub]', []],
+		// The marker in front of the language: the list it announces (as before)
+		['Some.Movie.2026.Sub.Eng.1080p.WEB-DL', []],
+		// Compounds were never read as a language and still are not
+		['Some.Show.S01E02.GerSub.1080p.WEB.h264-GRP', []]
+	] as const)('reads no audio language from %s', (title, expected) => {
+		expect(evidence(title)).toEqual({ direct: expected, parsed: expected });
+	});
+
+	it.each([
+		// An audio tag next to a subtitle marker for another language
+		['Some.Show.S01E02.German.DL.Eng.Subs.1080p.WEB.h264-GRP', ['de']],
+		['Some.Show.S01E02.German.Dubbed.Eng.Subbed.1080p.WEB.h264-GRP', ['de']],
+		['Some.Show.S01E02.MULTi.Eng.Subs.1080p.WEB.h264-GRP', ['multi']],
+		['Some.Show.S01E02.Multi.Subs.German.DL.1080p.WEB.h264-GRP', []],
+		['Some Show S01 Eng Fre Multi Subs 720p [H264 mp4]', ['en', 'fr']],
+		// Something stands between the tag and the marker: the tag is audio
+		['Some Movie (2019) [BDRemux 1080p] [Castellano DD 5.1 Subs]', ['es']],
+		['Some.Movie.2019.Hindi.1080p.WEB-DL.AAC.ESub-GRP', ['hi']],
+		// "Subbed" only claims what stands in front of it. On its own it flags
+		// hardcoded subtitles and says nothing about the tags behind it.
+		['Some.Movie.2019.SUBBED.German.DL.1080p.WEB.h264-GRP', ['de']],
+		['Some.Movie.2019.Subbed.German.1080p.WEB.h264-GRP', ['de']],
+		['Some.Movie.2019.German.Subbed.English.1080p.WEB.h264-GRP', ['en']],
+		// The marker heads its own list: the tag in front of it is the audio track
+		['Some Show S01 [1080p H265 ITA AAC JPN AC3 SUB ITA ENG] [by someone]', ['it', 'ja']],
+		['Some Show S01 1080p JPN SUB ITA', ['ja']],
+		// The +/| clauses keep working
+		[
+			'Some Movie (Some Director) [2025, BDRip 1080p] Dub + MVO + Sub Rus, Eng + Original Eng',
+			['orig', 'en']
+		],
+		['Some Show S01 (2022) WEB-DLRip Ukr/Eng | Sub Ukr/Eng', ['en', 'uk']],
+		['Some Show S01 [2010, HDTVRip 720p] Original + rus Sub', ['orig']],
+		// No marker at all
+		['Some.Show.S01E02.German.DL.1080p.WEB.h264-GRP', ['de']],
+		// Only the language directly in front of a marker is certainly a
+		// subtitle: a run separated by dots or spaces starts with the audio track
+		['Some.Show.S01E02.Ger.Eng.Sub.AAC.1080p.WEB.H264-GRP', ['de']],
+		['Some.Movie.2019.KOREAN.ENG.SUBS.1080p.WEB.h264-GRP', ['ko']],
+		['Some.Movie.2019.Japanese.Eng.Sub.1080p', ['ja']],
+		['Some.Movie.2019.1080p.BluRay.Rus.Ukr.Eng.Subs', ['ru', 'uk']],
+		['Some Movie (2019) (Spanish English Subs)', ['es']],
+		['Some Movie (2024) (Spanish.Catala.English.Subs) BDRip', ['es']],
+		// "&" or "+" between a language and the marker: that language and subtitles
+		['Some Movie 2019 [German & Subs]', ['de']],
+		// A dash or slash with spaces around it separates, it joins no list
+		['Some.Movie.2019.German - Eng Subs', ['de']],
+		['Some Movie 2019 [Audio German / Eng Subs]', ['de']],
+		['Some.Movie.2019.Dual.German.Subs', ['de']],
+		// The French dub tags are never subtitle languages
+		['Some.Movie.2019.TRUEFRENCH.Subs', ['fr']],
+		['Some.Movie.TRUEFRENCH.SUBBED.2019', ['fr']],
+		['Some.Movie.2019.VFF.SUB', ['fr']],
+		['Some.Movie.2019.MULTi.VFF.Subs', ['multi', 'fr']]
+	] as const)('keeps the audio tags of %s', (title, expected) => {
+		expect(evidence(title)).toEqual({ direct: expected, parsed: expected });
+	});
+
+	it('leaves the tags visible to the raw extractor (subtitle detection)', () => {
+		expect(extractLanguages('Some.Show.S01E02.German.Subbed.1080p.WEB.h264-GRP').languages).toEqual(
+			['de']
+		);
+		expect(extractLanguages('Some.Show.S01E02.MULTi.SUBS.1080p.WEB.h264-GRP').languages).toEqual([
+			'multi'
+		]);
+		expect(extractLanguages('[Group] Some Show - 01 [1080p][Eng-Subs]').languages).toEqual(['en']);
+	});
+});
+
+/**
  * What the rules above knowingly get wrong. Pinned so that a change of any of
  * them is a decision and not an accident.
  */
@@ -325,6 +450,9 @@ describe('audio-language evidence: known limits', () => {
 		['German.DL.2019.1080p.BluRay.x264-GRP', []],
 		// A scene word that no table knows
 		['Der.Titel.German.Gekuerzt.2011.DVDRip', []],
+		// The language directly in front of a marker is read as a subtitle
+		['Some.Movie.2019.German.Sub.DL.1080p.WEB-GRP', []],
+		['Some.Movie.2019.KOREAN.SUBBED.1080p.WEB-GRP', []],
 		// A name is still read as a tag without a year or episode marker, with a
 		// quality token in front of it, and in an episode title
 		['The.Italian.Job.1080p.BluRay.x264-GRP', ['it']],
