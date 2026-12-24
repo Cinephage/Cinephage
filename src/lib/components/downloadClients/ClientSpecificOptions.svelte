@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Clock, Check, Skull } from '@lucide/svelte';
+	import { Clock, Check, RefreshCw, Skull } from '@lucide/svelte';
 	import type { DeadTorrentSettingsForm } from '#lib/api/monitoring.js';
 	import type { DownloadClientDefinition } from '#lib/types/downloadClient.js';
 	import NntpServerSettings from './forms/NntpServerSettings.svelte';
@@ -31,6 +31,8 @@
 		saveStalledBehaviorSuccess: boolean;
 		deadTorrent: DeadTorrentSettingsForm;
 		saveDeadTorrentSuccess: boolean;
+		importRecoveryEnabled: boolean;
+		onSaveImportRecovery: (enabled: boolean) => Promise<void>;
 		isNntpServer: boolean;
 		selectedDefinition: DownloadClientDefinition | null;
 		usesApiKey: boolean;
@@ -62,6 +64,8 @@
 		saveStalledBehaviorSuccess = $bindable(),
 		deadTorrent = $bindable(),
 		saveDeadTorrentSuccess,
+		importRecoveryEnabled,
+		onSaveImportRecovery,
 		isNntpServer,
 		selectedDefinition = null,
 		usesApiKey,
@@ -70,6 +74,21 @@
 	}: Props = $props();
 
 	const minutesLabel = (minutes: number) => formatDuration(minutes * 60_000);
+
+	let savingImportRecovery = $state(false);
+
+	async function toggleImportRecovery(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		savingImportRecovery = true;
+		try {
+			await onSaveImportRecovery(input.checked);
+		} catch {
+			// The page reports the error; show what is still in effect.
+			input.checked = importRecoveryEnabled;
+		} finally {
+			savingImportRecovery = false;
+		}
+	}
 </script>
 
 {#if isNntpServer}
@@ -320,6 +339,29 @@
 			{:else}
 				{m.downloadClientModal_deadDisabled()}
 			{/if}
+		</p>
+	</div>
+
+	<div class="rounded-lg bg-base-200/50 p-3">
+		<div class="mb-2 flex items-center gap-1.5">
+			<RefreshCw class="h-3.5 w-3.5 text-base-content/50" />
+			<span class="text-xs font-semibold text-base-content/70">
+				{m.downloadClientModal_importRecovery()}
+			</span>
+			<span class="badge badge-ghost badge-xs text-[10px]">
+				{m.downloadClientModal_stalledGlobal()}
+			</span>
+			<input
+				type="checkbox"
+				class="toggle ml-auto toggle-sm"
+				aria-label={m.downloadClientModal_importRecoveryEnabled()}
+				checked={importRecoveryEnabled}
+				disabled={savingImportRecovery}
+				onchange={toggleImportRecovery}
+			/>
+		</div>
+		<p class="mt-1 text-xs text-base-content/50">
+			{m.downloadClientModal_importRecoveryDescription()}
 		</p>
 	</div>
 {/if}
