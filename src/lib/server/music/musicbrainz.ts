@@ -525,6 +525,17 @@ export class MusicBrainzClient {
 		});
 	}
 
+	/** The artists credited on whatever carries this barcode (leading zeros stripped). */
+	async findArtistsByBarcode(barcode: string): Promise<MusicArtistRef[]> {
+		// The same number is printed as UPC-12 or EAN-13.
+		const forms = [barcode, barcode.padStart(12, '0'), barcode.padStart(13, '0')];
+		const body = await this.request<{ releases?: RawRelease[] }>('/release', {
+			query: [...new Set(forms)].map((form) => `barcode:${escapeLucene(form)}`).join(' OR '),
+			limit: '5'
+		});
+		return (body.releases ?? []).flatMap((release) => artistOf(release['artist-credit']) ?? []);
+	}
+
 	/**
 	 * Song search. `arid:` in MusicBrainz matches the *artist credit*, so this
 	 * finds a guest appearance as well as the artist's own tracks - measured on

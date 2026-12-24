@@ -12,9 +12,10 @@
 		Settings,
 		Plus,
 		RefreshCw,
-		Replace,
 		Trash2,
-		Zap
+		Zap,
+		Link,
+		Unlink
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import DownloadingBadge from './DownloadingBadge.svelte';
@@ -83,7 +84,9 @@
 		onRefresh?: (() => void) | null;
 		onImport?: (() => void) | null;
 		refreshing?: boolean;
-		onChangeMatch?: (() => void) | null;
+		/** Offered in the add menu while the artist has no MusicBrainz id. */
+		onLinkMusicBrainz?: (() => void) | null;
+		onUnlinkMusicBrainz?: (() => void) | null;
 		/** Page-level controls that ride in the same bars (Discover's add button). */
 		extraActions?: DetailAction[];
 		/** Set on a catalog page whose artist is already in the library. */
@@ -125,7 +128,8 @@
 		onRefresh = null,
 		onImport = null,
 		refreshing = false,
-		onChangeMatch = null,
+		onLinkMusicBrainz = null,
+		onUnlinkMusicBrainz = null,
 		extraActions = [],
 		libraryHref = null,
 		onAddToLibrary = null,
@@ -206,7 +210,16 @@
 						onSelect: () => goto(resolvePath(`/discover/music/artist/${artist.mbid}`))
 					}
 				]
-			: [])
+			: onLinkMusicBrainz
+				? [
+						{
+							key: 'link-musicbrainz',
+							icon: Link,
+							label: m.music_linkMusicBrainz(),
+							onSelect: onLinkMusicBrainz
+						}
+					]
+				: [])
 	]);
 
 	/** The page's controls, described once and rendered by the shared bars. */
@@ -276,13 +289,13 @@
 					}
 				]
 			: []),
-		...(onChangeMatch
+		...(onUnlinkMusicBrainz
 			? [
 					{
-						key: 'change-match',
-						icon: Replace,
-						label: m.library_changeMatch_menuLabel(),
-						onSelect: onChangeMatch
+						key: 'unlink-musicbrainz',
+						icon: Unlink,
+						label: m.music_unlinkMusicBrainz(),
+						onSelect: onUnlinkMusicBrainz
 					}
 				]
 			: []),

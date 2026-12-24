@@ -5304,7 +5304,9 @@ export const artists = sqliteTable(
 			onDelete: 'set null'
 		}),
 		added: text('added').$defaultFn(() => new Date().toISOString()),
-		refreshedAt: text('refreshed_at')
+		refreshedAt: text('refreshed_at'),
+		/** Why there is no MusicBrainz id; see `music/artist-link.ts`. */
+		linkState: text('link_state', { enum: ['unmatched', 'declined'] })
 	},
 	(table) => [
 		uniqueIndex('idx_artists_mbid').on(table.mbid),

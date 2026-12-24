@@ -20,6 +20,7 @@ import { deezer } from '#lib/server/catalog/deezerApi.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { autoSearchAlbum } from '../MusicAutoSearch.js';
+import { queueArtistLink } from '../artist-link.js';
 import { musicAlbumService } from '../MusicAlbumService.js';
 import { catalogAlbum } from '../deezerCatalogAlbum.js';
 import { COMPILATION_SECONDARY, musicBrainz } from '../musicbrainz.js';
@@ -692,6 +693,7 @@ async function runImport(job: PlaylistJob, rowIds: string[], options: JobRecipe)
 					onlyTracks:
 						job.recipe.scope === 'songs' ? row.tracks.map((track) => track.title) : undefined
 				});
+				queueArtistLink(result.albumId);
 			} else {
 				// One request per album: group, official edition and tracklist
 				// together. A release imported before comes back from the cache.

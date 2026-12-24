@@ -7,6 +7,7 @@
  * write a tracklist. Idempotent: re-adding an album returns the existing row
  * with `created: false`.
  */
+import { queueArtistLink } from './artist-link.js';
 import { musicAlbumService } from './MusicAlbumService.js';
 import { musicBrainz } from './musicbrainz.js';
 import { getCachedRelease, setCachedRelease } from './playlists/cache.js';
@@ -90,6 +91,7 @@ export async function addOneMusicAlbum(
 			monitored: options.monitored,
 			qualityProfileId: options.qualityProfileId
 		});
+		queueArtistLink(result.albumId);
 	} else {
 		if (!ref.releaseGroupMbid) {
 			throw new AddAlbumValidationError('Provide exactly one of releaseGroupMbid or deezerAlbumId');

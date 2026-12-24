@@ -305,8 +305,9 @@ import {
  *   folders, alongside the existing parsedTitle/parsedYear columns.
  * Version 218: music_catalog_artists / music_catalog_albums - compressed local copy
  *   of MusicBrainz for library artists.
+ * Version 219: artists.link_state - why an artist has no MusicBrainz id.
  */
-export const CURRENT_SCHEMA_VERSION = 230;
+export const CURRENT_SCHEMA_VERSION = 231;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -2052,7 +2053,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
 		"quality_profile_id" text,
 		"added" text,
-		"refreshed_at" text
+		"refreshed_at" text,
+		"link_state" text
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "albums" (

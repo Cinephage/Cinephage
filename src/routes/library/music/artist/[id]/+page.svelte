@@ -164,6 +164,18 @@
 		void goto(resolvePath(`/library/import?${query}`));
 	}
 
+	async function unlinkMusicBrainz() {
+		const response = await fetch(withBase(`/api/music/artists/${artist.id}/link`), {
+			method: 'DELETE'
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.error(m.music_unlinkFailed());
+			return;
+		}
+		toasts.success(m.music_unlinkSuccess());
+		await invalidateAll();
+	}
+
 	async function refreshArtist() {
 		if (refreshing) return;
 		refreshing = true;
@@ -465,7 +477,8 @@
 		onRemove={() => (deleteOpen = true)}
 		onRefresh={refreshArtist}
 		{refreshing}
-		onChangeMatch={() => (matchOpen = true)}
+		onLinkMusicBrainz={artist.mbid ? null : () => (matchOpen = true)}
+		onUnlinkMusicBrainz={artist.mbid ? unlinkMusicBrainz : null}
 		onImport={handleImport}
 	/>
 

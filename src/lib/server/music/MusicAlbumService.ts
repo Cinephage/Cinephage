@@ -793,12 +793,70 @@ export class MusicAlbumService {
 			throw new ValidationError('Another album in this library already has that match');
 		}
 
+		const owned = this.sameAlbumElsewhere(albumId, group, release);
+		if (owned) throw new ValidationError(`"${owned.title}" in your library is already that album`);
+
 		this.writeReleaseMetadata(albumId, group, release, { resetCover: true });
 		logger.info(
 			{ albumId, mbid: group.mbid, releaseMbid: release.mbid },
 			'[MusicAlbum] album re-matched'
 		);
 		return this.getAlbum(albumId)!;
+	}
+
+	/** Another library album that is this release, by the rule Discover applies. */
+	private sameAlbumElsewhere(albumId: string, group: MusicReleaseGroup, release: MusicRelease) {
+		return matchStoredAlbum(
+			storedAlbums().filter((row) => row.id !== albumId),
+			{
+				mbid: group.mbid,
+				barcode: release.barcode,
+				title: group.title,
+				artist: group.artist.name,
+				primaryType: group.primaryType
+			}
+		);
+	}
+
+	/**
+	 * What re-matching would do, without doing it. Files stay on their disc and
+	 * track position, so one is listed when that position holds another song.
+	 */
+	async previewRematch(albumId: string, releaseGroupMbid: string) {
+		const album = db
+			.select({ streamSource: albums.streamSource })
+			.from(albums)
+			.where(eq(albums.id, albumId))
+			.get();
+		if (!album) throw new NotFoundError('Album', albumId);
+
+		const { group, releases } = await musicBrainz.getReleaseGroupWithReleases(releaseGroupMbid);
+		const chosen = pickPrimaryRelease(releases);
+		if (!chosen) throw new ValidationError('That release group has no editions');
+		const release = await musicBrainz.getRelease(chosen.mbid);
+
+		const current = db.select().from(tracks).where(eq(tracks.albumId, albumId)).all();
+		const next = new Map(
+			release.tracks.map((track) => [
+				`${track.discNumber}:${track.trackNumber ?? 0}`,
+				coreTitle(track.title)
+			])
+		);
+		const playable = current.filter((track) => track.hasFile || album.streamSource);
+		const owned = this.sameAlbumElsewhere(albumId, group, release);
+		return {
+			conflict: owned ? { id: owned.id, title: owned.title } : null,
+			currentTracks: current.length,
+			nextTracks: release.tracks.length,
+			playable: playable.length,
+			mismatched: playable
+				.filter(
+					(track) =>
+						next.get(`${track.discNumber ?? 1}:${track.trackNumber ?? 0}`) !==
+						coreTitle(track.title)
+				)
+				.map((track) => track.title)
+		};
 	}
 
 	/** Write the group/edition facts and reconcile the tracklist in one place. */
