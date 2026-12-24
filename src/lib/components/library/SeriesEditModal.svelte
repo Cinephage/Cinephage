@@ -13,6 +13,11 @@
 	import { getLibraryClassificationSettings } from '#lib/api/settings.js';
 	import { getTmdb } from '#lib/api/discover.js';
 	import { getSeriesEpisodeGroups } from '#lib/api/library.js';
+	import {
+		DESIRED_QUALITIES,
+		DESIRED_QUALITY_LABELS,
+		type DesiredQuality
+	} from '#lib/types/library.js';
 
 	interface SeriesData {
 		tmdbId: number;
@@ -20,6 +25,7 @@
 		year: number | null;
 		monitored: boolean | null;
 		scoringProfileId: string | null;
+		desiredResolution?: DesiredQuality | null;
 		rootFolderId: string | null;
 		episodeFileCount?: number | null;
 		seasonFolder: boolean | null;
@@ -92,6 +98,7 @@
 	export interface SeriesEditData {
 		monitored: boolean;
 		scoringProfileId: string | null;
+		desiredResolution: DesiredQuality | null;
 		delayProfileId: string | null;
 		rootFolderId: string | null;
 		moveFilesOnRootChange: boolean;
@@ -124,6 +131,7 @@
 	// Form state (defaults only, effect syncs from props)
 	let monitored = $state(true);
 	let qualityProfileId = $state('');
+	let desiredResolution = $state<DesiredQuality | ''>('');
 	let delayProfileId = $state<string | null>(null);
 	let rootFolderId = $state('');
 	let seasonFolder = $state(true);
@@ -354,6 +362,7 @@
 		if (open) {
 			monitored = series.monitored ?? true;
 			qualityProfileId = series.scoringProfileId ?? '';
+			desiredResolution = series.desiredResolution ?? '';
 			delayProfileId = (series as { delayProfileId?: string | null }).delayProfileId ?? null;
 			rootFolderId = series.rootFolderId ?? '';
 			seasonFolder = series.seasonFolder ?? true;
@@ -450,6 +459,7 @@
 		onSave({
 			monitored,
 			scoringProfileId: qualityProfileId || null,
+			desiredResolution: desiredResolution || null,
 			delayProfileId,
 			rootFolderId: rootFolderId || null,
 			moveFilesOnRootChange,
@@ -521,6 +531,24 @@
 							<option value={profile.id}>{profile.name}</option>
 						{/each}
 					</select>
+				</div>
+				<div class="form-control w-full">
+					<label class="label py-0.5" for="series-resolution">
+						<span class="label-text text-xs text-base-content/80">{m.library_resolution()}</span>
+					</label>
+					<select
+						id="series-resolution"
+						bind:value={desiredResolution}
+						class="select-bordered select w-full select-sm"
+					>
+						<option value="">{m.library_resolutionAny()}</option>
+						{#each DESIRED_QUALITIES as resolution (resolution)}
+							<option value={resolution}>{DESIRED_QUALITY_LABELS[resolution]}</option>
+						{/each}
+					</select>
+					{#if desiredResolution}
+						<p class="mt-1 text-xs text-base-content/60">{m.library_resolutionHint()}</p>
+					{/if}
 				</div>
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="series-language-profile">

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { DesiredQuality } from '#lib/types/library.js';
+	import { DESIRED_QUALITY_LABELS, type DesiredQuality } from '#lib/types/library.js';
 
 	interface Props {
 		desiredQualities: DesiredQuality[];
@@ -9,11 +9,11 @@
 
 	let { desiredQualities = $bindable(), minResolution, maxResolution }: Props = $props();
 
-	const RESOLUTION_OPTIONS: { value: DesiredQuality; label: string; rank: number }[] = [
-		{ value: '2160p', label: '2160p (4K)', rank: 4 },
-		{ value: '1080p', label: '1080p (Full HD)', rank: 3 },
-		{ value: '720p', label: '720p (HD)', rank: 2 },
-		{ value: '480p', label: '480p (SD)', rank: 1 }
+	const RESOLUTION_OPTIONS: { value: DesiredQuality; rank: number }[] = [
+		{ value: '2160p', rank: 4 },
+		{ value: '1080p', rank: 3 },
+		{ value: '720p', rank: 2 },
+		{ value: '480p', rank: 1 }
 	];
 
 	const allowedResolutions = $derived.by(() => {
@@ -61,7 +61,7 @@
 				title={allowed ? '' : 'Outside the selected quality profile resolution range'}
 				onclick={() => toggleResolution(option.value)}
 			>
-				{option.label}
+				{DESIRED_QUALITY_LABELS[option.value]}
 			</button>
 		{/each}
 	</div>

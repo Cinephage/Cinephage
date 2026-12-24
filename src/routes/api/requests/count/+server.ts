@@ -70,6 +70,7 @@ export const GET: RequestHandler = async (event) => {
 		autoApprove,
 		tvQuotaUnit: globalSettings.tvQuotaUnit,
 		selectableProfiles,
+		selectableResolutions: getRequestService().getSelectableResolutions(requester, globalSettings),
 		streamAvailable: await isStreamPlaceholderAvailable()
 	});
 };

@@ -996,6 +996,8 @@ export const series = sqliteTable(
 		scoringProfileId: text('scoring_profile_id').references(() => scoringProfiles.id, {
 			onDelete: 'set null'
 		}),
+		// The only resolution to download (null = whatever the profile allows)
+		desiredResolution: text('desired_resolution').$type<DesiredQuality>(),
 		// Language profile for subtitle preferences (deferred reference - languageProfiles defined later)
 		languageProfileId: text('language_profile_id'),
 		// Per-item subtitle requirement override (null = inherit from the
@@ -4801,6 +4803,8 @@ export const requests = sqliteTable(
 		// Null = library profile, then the default one. No FK: a deleted profile
 		// degrades to that fallback at approval time.
 		scoringProfileId: text('scoring_profile_id'),
+		/** Resolution the requester picked; null = whatever the profile allows. */
+		desiredResolution: text('desired_resolution').$type<DesiredQuality>(),
 		// Viewer asked for an instant stream placeholder while the download runs.
 		streamNow: integer('stream_now', { mode: 'boolean' }).notNull().default(false),
 		expiresAt: text('expires_at'),
