@@ -30,7 +30,13 @@
  */
 
 import { getStreamUrlCache } from './StreamUrlCache.js';
-import { openLiveStream, portalRefusesHls, type OpenedLiveStream } from './open-live-stream.js';
+import {
+	openLiveContent,
+	openLiveStream,
+	portalRefusesHls,
+	type LiveStreamContent
+} from './open-live-stream.js';
+import { ProviderBusyError } from './provider-busy.js';
 import { createHlsToTsStream } from './HlsToTsConverter.js';
 import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.js';
 import { mergePlaylistUnwrapHeaders } from './playlist-unwrap.js';
@@ -104,112 +110,28 @@ const DIRECT_TS_RESPONSE_HEADERS = {
 /** A player that asked for no playlist for this long starts the channel anew. */
 const PLAYLIST_VIEWER_MS = 60_000;
 
-/** The source each playlist viewer is on, by channel and credential. */
+/** The source each playlist viewer is on, by channel and viewer. */
 const playlistViewers = new Map<string, { channelId: string; at: number }>();
+
+/** Tells viewers apart as well as a request allows: programs often share one API key. */
+function viewerOf(request: Request, authQuery: string): string {
+	const { headers } = request;
+	return [authQuery, headers.get('x-forwarded-for'), headers.get('user-agent')].join(' ');
+}
 
 /**
  * Note that a viewer gets the playlist of a source; true when they were on
  * another one until now.
  */
-function movedToAnotherSource(lineupId: string, authQuery: string, channelId: string): boolean {
+function movedToAnotherSource(lineupId: string, viewer: string, channelId: string): boolean {
 	const now = Date.now();
-	for (const [key, viewer] of playlistViewers) {
-		if (now - viewer.at >= PLAYLIST_VIEWER_MS) playlistViewers.delete(key);
+	for (const [key, { at }] of playlistViewers) {
+		if (now - at >= PLAYLIST_VIEWER_MS) playlistViewers.delete(key);
 	}
-	const key = lineupId + authQuery;
+	const key = `${lineupId} ${viewer}`;
 	const before = playlistViewers.get(key);
 	playlistViewers.set(key, { channelId, at: now });
 	return before !== undefined && before.channelId !== channelId;
-}
-
-const HLS_PROBE_MAX_BYTES = 8192;
-const MAX_HLS_PLAYLIST_BYTES = 5 * 1024 * 1024;
-
-async function readBoundedText(
-	body: ReadableStream<Uint8Array>,
-	maxBytes: number
-): Promise<string> {
-	const reader = body.getReader();
-	const decoder = new TextDecoder();
-	let bytesRead = 0;
-	let text = '';
-	try {
-		while (true) {
-			const { done, value } = await reader.read();
-			if (done) return text + decoder.decode();
-			bytesRead += value.byteLength;
-			if (bytesRead > maxBytes) {
-				await reader.cancel();
-				throw new Error('HLS playlist exceeds the maximum allowed size');
-			}
-			text += decoder.decode(value, { stream: true });
-		}
-	} finally {
-		reader.releaseLock();
-	}
-}
-
-function hasHlsContentType(response: Response): boolean {
-	const contentType = response.headers.get('content-type')?.toLowerCase() || '';
-	return contentType.includes('mpegurl') || contentType.includes('m3u8');
-}
-
-async function inspectHlsResponse(
-	response: Response,
-	closeHlsBody = true
-): Promise<{ isHls: boolean; body: ReadableStream<Uint8Array> | null }> {
-	if (hasHlsContentType(response)) {
-		if (closeHlsBody) await response.body?.cancel();
-		return { isHls: true, body: response.body };
-	}
-
-	const contentType = response.headers.get('content-type')?.toLowerCase() || '';
-	if (
-		contentType &&
-		contentType !== 'application/octet-stream' &&
-		!contentType.startsWith('text/plain')
-	) {
-		return { isHls: false, body: response.body };
-	}
-
-	if (!response.body) {
-		return { isHls: false, body: null };
-	}
-
-	const [probeBody, passthroughBody] = response.body.tee();
-	const reader = probeBody.getReader();
-	const decoder = new TextDecoder();
-	let bytesRead = 0;
-	let prefix = '';
-
-	try {
-		while (bytesRead < HLS_PROBE_MAX_BYTES) {
-			const { done, value } = await reader.read();
-			if (done) break;
-
-			const remaining = HLS_PROBE_MAX_BYTES - bytesRead;
-			const chunk = value.subarray(0, remaining);
-			bytesRead += chunk.byteLength;
-			prefix += decoder.decode(chunk, { stream: bytesRead < HLS_PROBE_MAX_BYTES });
-			if (prefix.includes('#EXTM3U')) break;
-		}
-	} finally {
-		if (prefix.includes('#EXTM3U')) {
-			if (closeHlsBody) {
-				await Promise.all([reader.cancel(), passthroughBody.cancel()]);
-			} else {
-				void reader.cancel();
-			}
-		} else {
-			void reader.cancel();
-		}
-	}
-
-	if (prefix.includes('#EXTM3U')) {
-		return { isHls: true, body: closeHlsBody ? null : passthroughBody };
-	}
-
-	return { isHls: false, body: passthroughBody };
 }
 
 /**
@@ -236,11 +158,8 @@ export async function handleStreamGet(
 		// EXPLICIT HLS MODE (format=hls): Return HLS playlist with rewritten URLs
 		// =====================================================================
 		if (formatParam === 'hls') {
-			const { response, finalUrl, resolved } = await openLiveStream(
-				lineupId,
-				'hls',
-				request.signal
-			);
+			const content = await openLiveContent(lineupId, request.signal);
+			const { finalUrl, resolved } = content;
 
 			logger.debug(
 				{
@@ -254,8 +173,8 @@ export async function handleStreamGet(
 			// The segments of another source have their own numbers and clock, so its
 			// playlist cannot go on where the last one stopped. A player that is told
 			// so opens the channel again, and then gets the new source.
-			if (movedToAnotherSource(lineupId, authQuery, resolved.channelId)) {
-				await response.body?.cancel();
+			if (movedToAnotherSource(lineupId, viewerOf(request, authQuery), resolved.channelId)) {
+				await content.stream?.cancel();
 				logger.info({ lineupId }, '[LiveTV Stream] The channel goes on with another source');
 				return new Response(JSON.stringify({ error: 'The channel moved to another source' }), {
 					status: 410,
@@ -268,34 +187,13 @@ export async function handleStreamGet(
 			}
 
 			{
-				const inspected = await inspectHlsResponse(response, false);
-				if (!inspected.isHls) {
-					if (!inspected.body) throw new Error('Stream has no body');
-					return new Response(inspected.body, {
+				if (content.stream) {
+					return new Response(content.stream, {
 						status: 200,
 						headers: DIRECT_TS_RESPONSE_HEADERS
 					});
 				}
-
-				if (!inspected.body) throw new Error('HLS response has no body');
-				const playlist = await readBoundedText(inspected.body, MAX_HLS_PLAYLIST_BYTES);
-
-				if (!playlist.includes('#EXTM3U')) {
-					logger.warn(
-						{
-							lineupId
-						},
-						'[LiveTV Stream] Expected HLS but got non-playlist content'
-					);
-					return new Response(playlist, {
-						status: 200,
-						headers: {
-							'Content-Type': response.headers.get('content-type') || 'video/mp2t',
-							'Access-Control-Allow-Origin': '*',
-							'Cache-Control': 'no-store'
-						}
-					});
-				}
+				const { playlist } = content;
 
 				urlCache.allowHostsFromPlaylist(lineupId, playlist, finalUrl);
 				const rewritten = rewriteHlsPlaylistUrls(
@@ -342,9 +240,9 @@ export async function handleStreamGet(
 		// =====================================================================
 		{
 			// Probe the stream type first to determine if HLS-to-TS is appropriate
-			let opened: OpenedLiveStream;
+			let opened: LiveStreamContent;
 			try {
-				opened = await openLiveStream(lineupId, 'hls', request.signal);
+				opened = await openLiveContent(lineupId, request.signal);
 			} catch (error) {
 				if (!portalRefusesHls(error)) throw error;
 				logger.info({ lineupId }, '[LiveTV Stream] The portal refuses HLS, asking for raw TS');
@@ -353,7 +251,7 @@ export async function handleStreamGet(
 					{ status: 200, headers: DIRECT_TS_RESPONSE_HEADERS }
 				);
 			}
-			const { response, finalUrl, resolved } = opened;
+			const { finalUrl, resolved } = opened;
 
 			logger.info(
 				{
@@ -365,18 +263,17 @@ export async function handleStreamGet(
 				'[LiveTV Stream] HLS-to-TS conversion mode'
 			);
 
-			const inspected = await inspectHlsResponse(response, false);
-			if (inspected.isHls) {
-				if (!inspected.body) throw new Error('HLS response has no body');
-
+			if (!opened.stream) {
 				// Create the HLS-to-TS conversion stream
 				const tsStream = createHlsToTsStream({
 					lineupItemId: lineupId,
 					signal: request.signal,
 					initialPlaylist: {
-						body: inspected.body,
+						text: opened.playlist,
+						url: resolved.url,
 						finalUrl,
 						channelId: resolved.channelId,
+						providerType: resolved.providerType,
 						providerHeaders: resolved.providerHeaders,
 						allowPrivateLan: resolved.allowPrivateLan
 					}
@@ -398,11 +295,7 @@ export async function handleStreamGet(
 				'[LiveTV Stream] Non-HLS stream, direct pipe'
 			);
 
-			if (!inspected.body) {
-				throw new Error('Stream has no body');
-			}
-
-			return new Response(inspected.body, {
+			return new Response(opened.stream, {
 				status: 200,
 				headers: DIRECT_TS_RESPONSE_HEADERS
 			});
@@ -425,10 +318,13 @@ export async function handleStreamGet(
 			status = 403;
 		}
 
-		return new Response(JSON.stringify({ error: message }), {
-			status,
-			headers: { 'Content-Type': 'application/json' }
-		});
+		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+		if (error instanceof ProviderBusyError) {
+			status = 429;
+			headers['Retry-After'] = String(Math.ceil(error.retryAfterMs / 1000));
+		}
+
+		return new Response(JSON.stringify({ error: message }), { status, headers });
 	}
 }
 

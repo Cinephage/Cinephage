@@ -16,6 +16,7 @@ import { eq } from 'drizzle-orm';
 import { resolveAndValidateUrl, isPrivateLanIpv4 } from '#lib/server/http/ssrf-protection.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import { ValidationError, ExternalServiceError } from '#lib/errors/index.js';
+import { parseRetryAfter } from '#lib/server/indexers/http/RetryPolicy.js';
 import { STB_USER_AGENT } from '#lib/server/livetv/stalker/StalkerPortalClient.js';
 import type {
 	FetchStreamResult,
@@ -23,6 +24,7 @@ import type {
 	CachedChannel,
 	LiveTvProviderType
 } from '#lib/types/livetv.js';
+import { ProviderBusyError } from './provider-busy.js';
 import { streamHost } from './stream-host.js';
 
 const logger = createChildLogger({ module: 'LiveTvStreamService' });
@@ -439,6 +441,8 @@ export class LiveTvStreamService implements BackgroundService {
 				},
 				'Stream fetch failed'
 			);
+			const retryAfterMs = response.status === 429 && parseRetryAfter(response.headers);
+			if (retryAfterMs) throw new ProviderBusyError(providerType, retryAfterMs);
 			throw new ExternalServiceError(
 				providerType,
 				`Upstream error: ${response.status}`,

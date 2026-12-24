@@ -11,7 +11,13 @@ import {
 	livetvChannels
 } from '#lib/server/db/schema.js';
 import { ExternalServiceError } from '#lib/errors/index.js';
-import { openLiveStream, portalRefusesHls } from './open-live-stream';
+import {
+	isWorthRetrying,
+	openLiveContent,
+	openLiveStream,
+	portalRefusesHls
+} from './open-live-stream';
+import { ProviderBusyError } from './provider-busy';
 import { getLiveTvStreamService } from './LiveTvStreamService';
 import { getStreamUrlCache } from './StreamUrlCache';
 
@@ -36,6 +42,9 @@ let provider: Server;
 let base = '';
 /** What each path answers: a status, or nothing at all. */
 const answers = new Map<string, number | 'silent' | 'reset'>();
+/** What each path sends, a playlist without a segment unless said otherwise. */
+const bodies = new Map<string, string>();
+let retryAfter = '';
 const requests: string[] = [];
 
 beforeAll(async () => {
@@ -48,8 +57,13 @@ beforeAll(async () => {
 			request.socket.destroy();
 			return;
 		}
-		response.writeHead(answer, { 'Content-Type': 'application/vnd.apple.mpegurl' });
-		response.end(`#EXTM3U\n# ${path}\n`);
+		response.writeHead(answer, {
+			'Content-Type': bodies.get(path)?.startsWith('<')
+				? 'text/html'
+				: 'application/vnd.apple.mpegurl',
+			...(answer === 429 && retryAfter ? { 'Retry-After': retryAfter } : {})
+		});
+		response.end(bodies.get(path) ?? `#EXTM3U\n# ${path}\n`);
 	});
 	await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
 	base = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
@@ -100,6 +114,8 @@ beforeEach(() => {
 	getStreamUrlCache().clear();
 	requests.length = 0;
 	answers.clear();
+	bodies.clear();
+	retryAfter = '';
 });
 
 afterEach(() => {
@@ -128,10 +144,19 @@ describe('openLiveStream', () => {
 		addBackup('second', 2);
 		addBackup('first', 1);
 		answers.set('/main', 404);
-		answers.set('/first', 'reset');
+		answers.set('/first', 410);
 
 		await expect(opened()).resolves.toBe('second');
 		expect(requests).toEqual(['/main', '/first', '/second']);
+	});
+
+	it('asks once more when the connection breaks', async () => {
+		addChannel('backup', 'TF1', 'acc-2');
+		addBackup('backup', 1);
+		answers.set('/main', 'reset');
+
+		await expect(opened()).resolves.toBe('backup');
+		expect(requests).toEqual(['/main', '/main', '/backup']);
 	});
 
 	it('asks once more before it gives up a source that is busy', async () => {
@@ -224,11 +249,104 @@ describe('openLiveStream', () => {
 		try {
 			const pending = opened();
 			await vi.waitFor(() => expect(requests).toEqual(['/main']), { interval: 1 });
-			await vi.advanceTimersByTimeAsync(15_000);
+			await vi.advanceTimersByTimeAsync(6_000);
 			await expect(pending).resolves.toBe('backup');
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('gives a slow source the time it needs when its backup is dead', async () => {
+		addChannel('backup', 'TF1', 'acc-2');
+		addBackup('backup', 1);
+		answers.set('/main', 'silent');
+		answers.set('/backup', 404);
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const pending = opened();
+			await vi.waitFor(() => expect(requests).toEqual(['/main']), { interval: 1 });
+			await vi.advanceTimersByTimeAsync(6_000);
+			await vi.waitFor(() => expect(requests).toEqual(['/main', '/backup', '/main']), {
+				interval: 1
+			});
+			await vi.advanceTimersByTimeAsync(14_000);
+			expect(requests).toHaveLength(3);
+			const failure = expect(pending).rejects.toThrow('No answer within 6 seconds');
+			await vi.advanceTimersByTimeAsync(1_000);
+			await failure;
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('comes back to a busy provider when it said to', async () => {
+		answers.set('/main', 429);
+		retryAfter = '12';
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const pending = opened();
+			await vi.waitFor(() => expect(requests).toEqual(['/main']), { interval: 1 });
+			await vi.advanceTimersByTimeAsync(11_000);
+			expect(requests).toEqual(['/main']);
+			answers.delete('/main');
+			await vi.advanceTimersByTimeAsync(1_000);
+			await expect(pending).resolves.toBe('main');
+			expect(requests).toEqual(['/main', '/main']);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('plays the backup of a busy provider at once', async () => {
+		addChannel('backup', 'TF1', 'acc-2');
+		addBackup('backup', 1);
+		answers.set('/main', 429);
+		retryAfter = '12';
+
+		await expect(opened()).resolves.toBe('backup');
+		expect(requests).toEqual(['/main', '/backup']);
+	});
+
+	it('does not wait for a provider that is busy for long', async () => {
+		answers.set('/main', 429);
+		retryAfter = '45';
+
+		await expect(openLiveStream('item', 'hls')).rejects.toMatchObject({
+			statusCode: 429,
+			retryAfterMs: 45_000
+		});
+		expect(requests).toEqual(['/main']);
+	});
+
+	it('waits longer for the only source', async () => {
+		answers.set('/main', 'silent');
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const pending = opened();
+			const failure = expect(pending).rejects.toThrow('No answer within 15 seconds');
+			await vi.waitFor(() => expect(requests).toEqual(['/main']), { interval: 1 });
+			await vi.advanceTimersByTimeAsync(15_000);
+			await failure;
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('leaves a stuck channel for another source, if there is one', async () => {
+		const { resolved, response } = await openLiveStream(
+			'item',
+			'hls',
+			undefined,
+			new Set(['main'])
+		);
+		await response.body?.cancel();
+		expect(resolved.channelId).toBe('main');
+
+		addChannel('backup', 'TF1', 'acc-2');
+		addBackup('backup', 1);
+		const other = await openLiveStream('item', 'hls', undefined, new Set(['main']));
+		await other.response.body?.cancel();
+		expect(other.resolved.channelId).toBe('backup');
 	});
 
 	it('counts the changes to another source', async () => {
@@ -242,10 +360,59 @@ describe('openLiveStream', () => {
 	});
 });
 
-describe('portalRefusesHls', () => {
-	const answer = (service: string, status: number) =>
-		new ExternalServiceError(service, `Upstream error: ${status}`, status);
+describe('openLiveContent', () => {
+	const segments = '#EXTM3U\n#EXTINF:4,\nseg-1.ts\n';
 
+	it.each([
+		['a page', '<html>No such channel</html>', ['/main', '/backup']],
+		['an empty body', '', ['/main', '/backup']],
+		['a playlist without a segment', '#EXTM3U\n', ['/main', '/main', '/backup']]
+	])('goes to the backup when the source sends %s', async (_what, body, asked) => {
+		addChannel('backup', 'TF1', 'acc-2');
+		addBackup('backup', 1);
+		bodies.set('/main', body);
+		bodies.set('/backup', segments);
+
+		const content = await openLiveContent('item');
+		expect(content.resolved.channelId).toBe('backup');
+		expect(content.playlist).toBe(segments);
+		expect(requests).toEqual(asked);
+	});
+
+	it('waits for the first segment of a source that just starts', async () => {
+		bodies.set('/main', '#EXTM3U\n');
+		const pending = openLiveContent('item');
+		await vi.waitFor(() => expect(requests).toEqual(['/main']));
+		bodies.set('/main', segments);
+		await expect(pending).resolves.toMatchObject({ playlist: segments });
+	});
+
+	it('says so when the only source sends a page', async () => {
+		bodies.set('/main', '<html>No such channel</html>');
+		await expect(openLiveContent('item')).rejects.toThrow('answered without a stream');
+	});
+});
+
+const answer = (service: string, status: number) =>
+	new ExternalServiceError(service, `Upstream error: ${status}`, status);
+
+describe('isWorthRetrying', () => {
+	it.each([
+		['m3u', 503, true],
+		['m3u', 404, false],
+		['stalker', 404, true],
+		['cinephage-live', 403, true],
+		['cinephage-live', 502, false]
+	])('%s answering %i: %s', (service, status, worth) => {
+		expect(isWorthRetrying(answer(service, status), service)).toBe(worth);
+	});
+
+	it('is not about a provider that asked to wait', () => {
+		expect(isWorthRetrying(new ProviderBusyError('m3u', 5_000), 'm3u')).toBe(false);
+	});
+});
+
+describe('portalRefusesHls', () => {
 	it('is about portals that reject the playlist itself', () => {
 		expect(portalRefusesHls(answer('stalker', 406))).toBe(true);
 		expect(portalRefusesHls(answer('stalker', 404))).toBe(false);

@@ -11,6 +11,10 @@ vi.mock('#lib/server/http/ssrf-protection.js', () => ({
 	UnsafeUrlError: class UnsafeUrlError extends Error {}
 }));
 
+vi.mock('#lib/server/livetv/lineup/ChannelLineupService.js', () => ({
+	channelLineupService: { getBackupCount: async () => 0 }
+}));
+
 vi.mock('#lib/server/livetv/streaming/LiveTvStreamService.js', () => ({
 	getLiveTvStreamService: () => ({
 		resolveStream: resolveStreamMock,
