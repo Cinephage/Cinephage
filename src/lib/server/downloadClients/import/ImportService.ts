@@ -25,7 +25,6 @@ import {
 	episodeFiles,
 	rootFolders,
 	downloadClients,
-	importFailures,
 	importOperations
 } from '#lib/server/db/schema.js';
 import { eq, and, or, ne, inArray, gte } from 'drizzle-orm';
@@ -78,6 +77,12 @@ import { resolveLocalizedTitlesForFormats } from '#lib/server/library/naming/loc
 import { createChildLogger, runWithLogContext } from '#lib/logging/index.js';
 import { formatBytes } from '#lib/utils/format.js';
 import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
+import {
+	recordImportFailure,
+	resolveImportFailures,
+	type ImportFailureReason,
+	type ImportFailureStage
+} from './import-failures.js';
 import { classifyImportCandidate } from './import-candidate.js';
 import { DANGEROUS_EXTENSIONS, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
 import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
@@ -118,43 +123,6 @@ import { isImportedQueueStatus, type QueueStatus } from '#lib/types/queue.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
 
-export type ImportFailureStage =
-	| 'path_resolution'
-	| 'dangerous_files'
-	| 'disk_space'
-	| 'root_folder'
-	| 'library_entity'
-	| 'transfer'
-	| 'max_retries'
-	// Unmatched tab's one-click Accept/Attach actions (DownloadMonitorService
-	// enrollUnmatchedDownloads/trackUnmatchedDownloads) - distinct stages so
-	// Reports can tell the two apart.
-	| 'unmatched_accept'
-	| 'unmatched_attach';
-
-export type ImportFailureReason =
-	| 'path_unavailable'
-	| 'library_entity_missing'
-	| 'root_folder_unavailable'
-	| 'insufficient_disk_space'
-	| 'dangerous_files_detected'
-	| 'transfer_failed'
-	| 'max_retries_exceeded'
-	| 'archive_only'
-	| 'no_linked_media'
-	// Unmatched tab skip reasons - see DownloadMonitorService's
-	// enrollUnmatchedDownloads/trackUnmatchedDownloads result.skipped reasons.
-	| 'no_default_root_folder'
-	| 'add_failed'
-	| 'not_in_client'
-	| 'client_unreachable'
-	| 'foreign_category'
-	| 'unsupported_filetype'
-	| 'invalid_pair'
-	| 'not_in_library'
-	| 'no_library_file'
-	| 'incomplete';
-
 /**
  * Surface a silent hardlink->copy fallback on the job's Activity log.
  *
@@ -181,39 +149,6 @@ function warnIfHardlinkFellBackToCopy(
 			sizeBytes: transferResult.sizeBytes
 		}
 	);
-}
-
-export async function recordImportFailure(opts: {
-	releaseTitle: string;
-	sourcePath?: string;
-	destinationPath?: string;
-	failureStage: ImportFailureStage;
-	reason: ImportFailureReason;
-	reasonDetail?: string;
-	dangerousFiles?: Array<{ path: string; extension: string }>;
-	attemptCount?: number;
-	downloadClientId?: string | null;
-	correlationId?: string;
-}): Promise<void> {
-	try {
-		await db.insert(importFailures).values({
-			id: randomUUID(),
-			correlationId: opts.correlationId ?? randomUUID(),
-			releaseTitle: opts.releaseTitle,
-			sourcePath: opts.sourcePath ?? null,
-			destinationPath: opts.destinationPath ?? null,
-			failureStage: opts.failureStage,
-			reason: opts.reason,
-			reasonDetail: opts.reasonDetail ?? null,
-			dangerousFiles: opts.dangerousFiles ?? null,
-			attemptCount: opts.attemptCount ?? 1,
-			downloadClientId: opts.downloadClientId ?? null,
-			failedAt: new Date().toISOString(),
-			status: 'failed'
-		});
-	} catch (err) {
-		logger.warn({ err }, '[ImportService] Failed to persist import failure record');
-	}
 }
 
 /**
@@ -257,6 +192,8 @@ export interface ImportJobResult {
 	failureStage?: ImportFailureStage;
 	failureReason?: ImportFailureReason;
 	dangerousFiles?: Array<{ path: string; extension: string }>;
+	/** The files are not there yet: the import comes back, nothing failed. */
+	deferred?: true;
 }
 
 interface ImportableFileOptions {
@@ -1339,6 +1276,12 @@ export class ImportService extends EventEmitter {
 					failed: result.failedFiles.length,
 					totalSize: result.totalSize
 				});
+				void resolveImportFailures({
+					releaseTitle: queueItem.title,
+					downloadClientId: queueItem.downloadClientId
+				});
+			} else if (result.deferred) {
+				worker.fail(result.error || 'Import failed');
 			} else {
 				worker.fail(result.error || 'Import failed');
 				// Persist import failure for diagnostic reports (fire-and-forget)
@@ -1363,10 +1306,11 @@ export class ImportService extends EventEmitter {
 
 			// Persist the exception case
 			recordImportFailure({
-				releaseTitle: queueItemId,
+				releaseTitle: queueItem.title ?? queueItemId,
 				failureStage: 'transfer',
 				reason: 'transfer_failed',
 				reasonDetail: errorMessage,
+				downloadClientId: queueItem.downloadClientId,
 				correlationId
 			});
 
@@ -1485,7 +1429,7 @@ export class ImportService extends EventEmitter {
 			if (await this.stillWaitingForFiles(queueItem)) {
 				await this.deferUntilFilesArrive(queueItem, 'Movie import');
 				result.error = 'Waiting for files to appear in the download folder';
-				result.failureStage = 'path_resolution';
+				result.deferred = true;
 				return result;
 			}
 			if (await this.failIfArchiveOnly(queueItem, downloadPath, result)) {
@@ -2122,6 +2066,7 @@ export class ImportService extends EventEmitter {
 			if (await this.stillWaitingForFiles(queueItem)) {
 				await this.deferUntilFilesArrive(queueItem, 'Series import');
 				result.error = 'Waiting for files to appear in the download folder';
+				result.deferred = true;
 				return result;
 			}
 			if (await this.failIfArchiveOnly(queueItem, downloadPath, result)) {

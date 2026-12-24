@@ -10,7 +10,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createTestDb, clearTestDb, type TestDatabase } from '../../../../test/db-helper';
-import { downloadClients, downloadQueue, movies, rootFolders } from '#lib/server/db/schema.js';
+import {
+	downloadClients,
+	downloadQueue,
+	importFailures,
+	movies,
+	rootFolders
+} from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -135,6 +141,8 @@ describe('import grace period (#668)', () => {
 		// markImporting() parked the row at 'importing'; the deferral has to put it
 		// back, or nothing offers it to the importer again until a restart.
 		expect(row?.status).toBe('completed');
+		// Nothing failed: a report line per poll would say otherwise.
+		expect(testDb.db.select().from(importFailures).all()).toEqual([]);
 	});
 
 	it('fails once the grace window has passed', async () => {
@@ -144,6 +152,11 @@ describe('import grace period (#668)', () => {
 
 		expect(result.error).toContain('No video files found in download');
 		expect(markFailed).toHaveBeenCalledWith(id, 'No video files found in download');
+		await vi.waitFor(() =>
+			expect(testDb.db.select().from(importFailures).all()).toMatchObject([
+				{ failureStage: 'path_resolution', attemptCount: 1 }
+			])
+		);
 	});
 
 	it('fails on the first attempt when waiting is disabled', async () => {
