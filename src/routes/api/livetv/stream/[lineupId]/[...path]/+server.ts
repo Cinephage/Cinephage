@@ -144,7 +144,7 @@ async function inspectPlaylistResponse(
 			if (prefix.includes('#EXTM3U')) break;
 		}
 	} finally {
-		void reader.cancel();
+		void reader.cancel().catch(() => {});
 	}
 
 	return { isPlaylist: prefix.includes('#EXTM3U'), body: passthroughBody };

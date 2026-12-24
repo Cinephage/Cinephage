@@ -86,9 +86,10 @@ export class CinephageApiService {
 		// accepts the newest release pair, so sync to the latest at boot.
 		// Best-effort and non-blocking - readiness does not wait on GitHub.
 		if (config.enabled) {
-			void this.core.refreshLatestIdentity().then(() => {
-				logger.debug('Cinephage identity sync completed at boot');
-			});
+			void this.core.refreshLatestIdentity().then(
+				() => logger.debug('Cinephage identity sync completed at boot'),
+				(error) => logger.warn({ err: error }, 'Cinephage identity sync failed at boot')
+			);
 		}
 
 		// Register built-in feature modules (library-streaming, future modules).

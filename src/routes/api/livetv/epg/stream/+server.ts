@@ -12,7 +12,7 @@
  * - epg:syncFailed: EPG sync failed
  */
 
-import { createSSEStream } from '#lib/server/sse.js';
+import { createSSEStream, logFailures } from '#lib/server/sse.js';
 import { liveTvEvents } from '#lib/server/livetv/LiveTvEvents.js';
 import { channelLineupService } from '#lib/server/livetv/lineup/index.js';
 import { getEpgService, getEpgScheduler } from '#lib/server/livetv/epg/index.js';
@@ -120,26 +120,35 @@ export const GET: RequestHandler = async () => {
 
 		sendInitialState();
 
-		const onEpgSyncStarted = async (event: { accountId?: string }) => {
-			const status = await getEpgStatus();
-			send('epg:syncStarted', { ...event, status });
-		};
+		const onEpgSyncStarted = logFailures(
+			'epg:syncStarted',
+			async (event: { accountId?: string }) => {
+				const status = await getEpgStatus();
+				send('epg:syncStarted', { ...event, status });
+			}
+		);
 
-		const onEpgSyncCompleted = async (event: { accountId?: string }) => {
-			const status = await getEpgStatus();
-			const lineup = await channelLineupService.getLineup();
-			send('epg:syncCompleted', { ...event, status, lineup });
-		};
+		const onEpgSyncCompleted = logFailures(
+			'epg:syncCompleted',
+			async (event: { accountId?: string }) => {
+				const status = await getEpgStatus();
+				const lineup = await channelLineupService.getLineup();
+				send('epg:syncCompleted', { ...event, status, lineup });
+			}
+		);
 
-		const onEpgSyncFailed = async (event: { accountId?: string; error: string }) => {
-			const status = await getEpgStatus();
-			send('epg:syncFailed', { ...event, status });
-		};
+		const onEpgSyncFailed = logFailures(
+			'epg:syncFailed',
+			async (event: { accountId?: string; error: string }) => {
+				const status = await getEpgStatus();
+				send('epg:syncFailed', { ...event, status });
+			}
+		);
 
-		const onLineupUpdated = async () => {
+		const onLineupUpdated = logFailures('lineup:updated', async () => {
 			const lineup = await channelLineupService.getLineup();
 			send('lineup:updated', { lineup });
-		};
+		});
 
 		liveTvEvents.onEpgSyncStarted(onEpgSyncStarted);
 		liveTvEvents.onEpgSyncCompleted(onEpgSyncCompleted);

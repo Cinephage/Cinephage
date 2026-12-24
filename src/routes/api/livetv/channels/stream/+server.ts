@@ -15,7 +15,7 @@
  * - epg:nowNext: Periodic EPG now/next updates (every 60s)
  */
 
-import { createSSEStream } from '#lib/server/sse.js';
+import { createSSEStream, logFailures } from '#lib/server/sse.js';
 import { liveTvEvents } from '#lib/server/livetv/LiveTvEvents.js';
 import { channelLineupService } from '#lib/server/livetv/lineup/index.js';
 import { channelCategoryService } from '#lib/server/livetv/categories/index.js';
@@ -110,20 +110,20 @@ export const GET: RequestHandler = async () => {
 
 		epgInterval = setInterval(sendEpgNowNext, 60000);
 
-		const onLineupUpdated = async () => {
+		const onLineupUpdated = logFailures('lineup:updated', async () => {
 			const data = await getInitialData();
 			send('lineup:updated', {
 				lineup: data.lineup,
 				lineupChannelIds: data.lineup.map((item) => item.channelId)
 			});
-		};
+		});
 
-		const onCategoriesUpdated = async () => {
+		const onCategoriesUpdated = logFailures('categories:updated', async () => {
 			const data = await getInitialData();
 			send('categories:updated', {
 				categories: data.categories
 			});
-		};
+		});
 
 		const onChannelsSyncStarted = (event: { accountId: string }) => {
 			send('channels:syncStarted', event);
