@@ -38,10 +38,11 @@
 			.filter(({ exists }) => !exists)
 			.map(({ path }) => ({ path, target: path, picked: true }))
 	);
+	// Not picked by itself: the app may still be downloading with it.
 	const clients = $state(
 		initial.clients
 			.filter(({ status }) => status === 'new')
-			.map(({ id }) => ({ id, secret: '', picked: true }))
+			.map(({ id }) => ({ id, secret: '', picked: false }))
 	);
 	const profiles = $state(
 		initial.profiles
