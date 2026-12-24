@@ -23,18 +23,36 @@
  * column; it only writes when the value actually changed.
  *
  * Never throws; a failed recalculation leaves the flag untouched.
+ *
+ * The same evidence also judges the release a file came from:
+ * `findMislabelledAudio` tells when its title promised a wanted language that
+ * the probe proves missing.
  */
 
 import { db } from '#lib/server/db/index.js';
-import { episodeFiles, episodes, movieFiles, movies, series } from '#lib/server/db/schema.js';
-import { and, eq, isNull, ne, or } from 'drizzle-orm';
+import {
+	alternateTitles,
+	episodeFiles,
+	episodes,
+	movieFiles,
+	movies,
+	series
+} from '#lib/server/db/schema.js';
+import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import {
+	extractAudioLanguages,
+	extractLanguages
+} from '#lib/server/indexers/parser/patterns/language.js';
 import {
 	languageMatches,
 	originalLanguageCounts,
+	rankLanguageEvidenceSet,
 	type EffectiveAudioPreference
 } from './audio-preference';
 import { resolveAudioPreferenceForItem } from './audio-preference-resolver';
 import { createChildLogger } from '#lib/logging/index.js';
+import { extractReleaseGroup } from '#lib/server/indexers/parser/patterns/releaseGroup.js';
+import { isValidLanguageCode } from '#lib/shared/languages.js';
 import type { StreamInventory } from '#lib/types/playback.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
@@ -112,6 +130,213 @@ export function probedAudioTrackLanguages(
 		return inventory.audio.map((track) => track.language);
 	}
 	return mediaInfo?.audioLanguages ?? [];
+}
+
+type ProbedMediaInfo = Parameters<typeof probedAudioTrackLanguages>[0];
+
+export interface DisprovedAudioClaim {
+	/** Wanted languages the release title promises and no file contains. */
+	claimed: string[];
+	/** What the files contain instead. */
+	probed: string[];
+}
+
+/**
+ * Words that announce subtitles. Anywhere in the title they leave open whether
+ * a language tag names audio or subtitles ("German.Subbed", "VOSTFR",
+ * "German.PGS"). A real claim next to one ("German.DL.Forced.Subs"), or a film
+ * whose name contains one ("Submarine"), only means a claim that is missed. The
+ * list is wider than the parser's for ranking, where a missed tag costs more.
+ * ASS is left out because of names like "Kick-Ass", and SSA, SUP and FRC because
+ * they are short enough to mean something else.
+ * Matched against a title without accents and with spaces for dots.
+ */
+const SUBTITLE_WORD = new RegExp(
+	[
+		String.raw`\bsub[a-z]*`, // Subs, Subbed, Subtitulado, SUBFRENCH
+		String.raw`\b[a-z]+sub(?:s|bed)?\b`, // GerSub, MultiSubs, HardSubbed
+		String.raw`\btitles\b`,
+		String.raw`\bvo ?st[a-z]*`, // VOST, VOSTFR, VO.ST.FR
+		String.raw`\bvose\b`, // Spanish: original version with subtitles
+		String.raw`\bst ?(?:fr|fre|french|en|eng|english)\b`, // ST.FR, STFR
+		String.raw`\bsous ?-?titr`,
+		String.raw`\bsottotitol`,
+		String.raw`\blegenda(?:s|d[oa]s?)?\b`,
+		String.raw`\b(?:unter|onder)titel`,
+		String.raw`\bom[ed]?u\b`, // German: original version with subtitles
+		String.raw`\bnapisy\b`,
+		String.raw`\b(?:(?:pgs|srt)s?|idx|textst|sdh|cc|forced|hc(?:rip)?|st|ut)\b`, // formats and kinds of subtitles
+		String.raw`\bcaption(?:s|ed)?\b`,
+		String.raw`\b(?:hard|soft) ?-?coded?\b`,
+		String.raw`\btitulky\b`,
+		'субтитр',
+		'字幕'
+	].join('|'),
+	'i'
+);
+
+/** The title without the release group: "-DAN" is a group, not a Danish tag. */
+function withoutReleaseGroup(title: string): string {
+	// A trailing "[rartv]" would be taken for the group and hide the real one.
+	const groups = [title, title.replace(/(?:\s*\[[^\]]*\])+$/, '')].map(
+		(variant) => extractReleaseGroup(variant)?.group
+	);
+	let result = title;
+	for (const group of new Set(groups)) {
+		const index = group ? result.toLowerCase().lastIndexOf(group.toLowerCase()) : -1;
+		if (group && index >= 0) {
+			result = `${result.slice(0, index)} ${result.slice(index + group.length)}`;
+		}
+	}
+	return result;
+}
+
+/**
+ * Wanted languages that a release title explicitly claims as audio. The
+ * result can get a release blocklisted, so every doubt is resolved in favour
+ * of the release: "multi" and "original" name no language, a title with a
+ * subtitle word claims nothing, and neither the release group nor a word of
+ * the item's own names ("The Italian Job") is read as a tag.
+ */
+function claimedAudioLanguages(
+	preference: EffectiveAudioPreference,
+	releaseTitle: string,
+	itemNames: string[]
+): string[] {
+	const title = releaseTitle.replace(/[._]/g, ' ').replace(/\s+/g, ' ').trim();
+	if (SUBTITLE_WORD.test(title.normalize('NFD').replace(/\p{M}/gu, ''))) return [];
+
+	const wanted =
+		preference.languages.length > 0
+			? preference.languages
+			: originalLanguageCounts(preference)
+				? [preference.originalLanguage!]
+				: [];
+	const tags = extractAudioLanguages(withoutReleaseGroup(title)).languages;
+	const nameWords = itemNames.flatMap((name) => extractLanguages(name).languages);
+	return wanted.filter(
+		(language) =>
+			tags.some((tag) => languageMatches(tag, language)) &&
+			!nameWords.some((word) => languageMatches(word, language))
+	);
+}
+
+/**
+ * The audio languages of a file when the probe settles them for every track,
+ * otherwise null. Stricter than the shortfall flag, because the result can ban
+ * a release: besides an untagged track, a tag that names no specific language
+ * (`mul`, `mis`, `zxx`, `qaa`) or none that the language table knows may stand
+ * for the wanted one. So may a track that only the per-track inventory would
+ * show, which a probed `.strm` target does not have. Serbo-Croatian (`sh`,
+ * `hbs`) can be Serbian, Croatian or Bosnian; the table reads it as Serbian.
+ */
+function provenAudioLanguages(mediaInfo: ProbedMediaInfo): string[] | null {
+	const inventory = mediaInfo?.streams;
+	if (!inventory || inventory.approximate) return null;
+	const tracks = probedAudioTrackLanguages(mediaInfo);
+	const known = tracks.filter(
+		(tag): tag is string =>
+			usable(tag) && isValidLanguageCode(tag) && !/^(?:sh|hbs)\b/i.test(tag.trim())
+	);
+	return known.length > 0 && known.length === tracks.length ? known : null;
+}
+
+/**
+ * Whether the preference puts a language in front of everything in `others`,
+ * by the ranking that also orders search results.
+ */
+function ranksBetter(
+	language: string,
+	others: string[],
+	preference: EffectiveAudioPreference
+): boolean {
+	const rank = rankLanguageEvidenceSet([language], preference);
+	const best = rankLanguageEvidenceSet(others, preference);
+	return (
+		rank.bucket < best.bucket ||
+		(rank.bucket === best.bucket && rank.preferenceIndex < best.preferenceIndex)
+	);
+}
+
+/**
+ * Whether the probed files prove that the release title lied about its audio.
+ *
+ * `files` are the imported files of one release. A claim is disproved when
+ * every one of them is proven to miss the claimed language, and that language
+ * ranks better than anything they have instead: with "German, English" a
+ * release that claims German and brings English was picked for a claim it does
+ * not keep, while one that claims English and brings German is even better than
+ * promised. With "require all" every listed language counts. One file with the
+ * language, or whose audio is not settled, is enough to leave the release alone.
+ */
+export function findDisprovedAudioClaim(
+	preference: EffectiveAudioPreference,
+	releaseTitle: string,
+	itemNames: string[],
+	files: ProbedMediaInfo[]
+): DisprovedAudioClaim | null {
+	const probed = new Set<string>();
+	for (const file of files) {
+		const languages = provenAudioLanguages(file);
+		if (!languages) return null;
+		for (const language of languages) probed.add(language);
+	}
+	if (probed.size === 0) return null;
+
+	const claimed = claimedAudioLanguages(preference, releaseTitle, itemNames).filter(
+		(language) =>
+			![...probed].some((tag) => languageMatches(tag, language)) &&
+			(preference.requireAll === true || ranksBetter(language, [...probed], preference))
+	);
+	return claimed.length > 0 ? { claimed, probed: [...probed] } : null;
+}
+
+/**
+ * `findDisprovedAudioClaim` for the files just imported for a library item.
+ * Never throws: a failed lookup must not fail an import.
+ */
+export async function findMislabelledAudio(input: {
+	mediaType: 'movie' | 'series';
+	itemId: string;
+	/** Episodes the files cover; their titles are not language evidence. */
+	episodeIds?: string[];
+	releaseTitle: string;
+	files: ProbedMediaInfo[];
+}): Promise<DisprovedAudioClaim | null> {
+	const { mediaType, itemId, episodeIds = [], releaseTitle, files } = input;
+	try {
+		const preference = await resolveAudioPreferenceForItem(mediaType, itemId);
+		if (!findDisprovedAudioClaim(preference, releaseTitle, [], files)) return null;
+
+		const table = mediaType === 'movie' ? movies : series;
+		const names = await db
+			.select({ title: table.title, originalTitle: table.originalTitle })
+			.from(table)
+			.where(eq(table.id, itemId));
+		const alternates = await db
+			.select({ title: alternateTitles.title })
+			.from(alternateTitles)
+			.where(and(eq(alternateTitles.mediaType, mediaType), eq(alternateTitles.mediaId, itemId)));
+		const episodeTitles =
+			episodeIds.length > 0
+				? await db
+						.select({ title: episodes.title })
+						.from(episodes)
+						.where(inArray(episodes.id, episodeIds))
+				: [];
+		const itemNames = [
+			...names.flatMap((row) => [row.title, row.originalTitle]),
+			...alternates.map((row) => row.title),
+			...episodeTitles.map((row) => row.title)
+		].filter((name): name is string => !!name);
+		return findDisprovedAudioClaim(preference, releaseTitle, itemNames, files);
+	} catch (error) {
+		logger.warn(
+			{ mediaType, itemId, error: error instanceof Error ? error.message : String(error) },
+			'Could not check the audio claim of an imported release'
+		);
+		return null;
+	}
 }
 
 /** Recalculate and persist the movie's shortfall flag. Returns the flag. */
