@@ -12,7 +12,8 @@ import { dirname, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { IndexerRecord } from '#lib/server/db/schema.js';
 import { YamlDefinitionLoader } from '../loader/YamlDefinitionLoader.js';
-import type { SearchCriteria } from '../types';
+import { evaluateIndexerSearchAvailability } from '../search/availability.js';
+import { getCategoriesForSearchType, type IndexerConfig, type SearchCriteria } from '../types';
 
 const getMock = vi.hoisted(() => vi.fn());
 
@@ -40,6 +41,7 @@ type DefinitionId = keyof typeof EMPTY_RESPONSES;
 
 const MOVIE_IDS = [2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060, 2070];
 const TV_IDS = [5000, 5010, 5020, 5030, 5040, 5045, 5050, 5060, 5070, 5080];
+const AUDIO_IDS = [3000, 3010, 3020, 3030, 3040, 3050, 3060];
 
 const cat = (ids: number[]) => `cat=${ids.join('%2C')}`;
 const jackettCategories = (ids: number[]) => ids.map((id) => `Category%5B%5D=${id}`).join('&');
@@ -47,8 +49,18 @@ const jackettCategories = (ids: number[]) => ids.map((id) => `Category%5B%5D=${i
 const movie: SearchCriteria = { searchType: 'movie', query: 'Some Movie', year: 2020 };
 const episode: SearchCriteria = { searchType: 'tv', query: 'Some Show', season: 1, episode: 5 };
 const text: SearchCriteria = { searchType: 'basic', query: 'Some Text' };
+/** As MusicSearchService builds it for an album. */
+const album: SearchCriteria = {
+	searchType: 'music',
+	query: 'Some Artist Some Album',
+	artist: 'Some Artist',
+	album: 'Some Album',
+	year: 2021,
+	categories: getCategoriesForSearchType('music')
+};
+const book: SearchCriteria = { searchType: 'book', query: 'Some Author Some Book' };
 
-async function createIndexer(definitionId: DefinitionId) {
+async function createIndexer(definitionId: DefinitionId, additionalCategories?: number[]) {
 	const path = resolve(`data/indexers/definitions/${definitionId}.yaml`);
 	const loaded = await new YamlDefinitionLoader(dirname(path)).loadOne(path);
 	expect(loaded).not.toBeNull();
@@ -69,7 +81,7 @@ async function createIndexer(definitionId: DefinitionId) {
 		settings: null,
 		protocolSettings: null,
 		cachedCategories: null,
-		additionalCategories: null,
+		additionalCategories: additionalCategories ?? null,
 		rateLimitPerMinute: null,
 		createdAt: null,
 		updatedAt: null
@@ -77,13 +89,18 @@ async function createIndexer(definitionId: DefinitionId) {
 	return new UnifiedIndexer({
 		record,
 		definition: loaded!.definition,
-		settings: { apikey: 'key', trackerId: 'demo', indexerId: '5' }
+		settings: { apikey: 'key', trackerId: 'demo', indexerId: '5' },
+		additionalCategories
 	});
 }
 
 /** Run a search and return the URLs it requested, in order and without the host. */
-async function sentUrls(definitionId: DefinitionId, criteria: SearchCriteria): Promise<string[]> {
-	const indexer = await createIndexer(definitionId);
+async function sentUrls(
+	definitionId: DefinitionId,
+	criteria: SearchCriteria,
+	additionalCategories?: number[]
+): Promise<string[]> {
+	const indexer = await createIndexer(definitionId, additionalCategories);
 	getMock.mockReset().mockImplementation(async (url: string) => ({
 		url,
 		status: 200,
@@ -175,5 +192,85 @@ describe('generic definitions: movie, TV and text requests', () => {
 		expect(episodeParams.get('tvdbid')).toBe('8765');
 		expect(episodeParams.get('season')).toBe('1');
 		expect(episodeParams.get('ep')).toBe('5');
+	});
+});
+
+describe('generic definitions: music', () => {
+	const ids = Object.keys(EMPTY_RESPONSES) as DefinitionId[];
+
+	it.each(ids)('%s takes a music search beside movies and TV, but no books', async (id) => {
+		const indexer = await createIndexer(id);
+
+		expect(indexer.canSearch(album)).toBe(true);
+		expect(indexer.canSearch(movie)).toBe(true);
+		expect(indexer.canSearch(episode)).toBe(true);
+		expect(indexer.canSearch(book)).toBe(false);
+	});
+
+	it.each(ids)('%s alone is enough for the music search of the search API', async (id) => {
+		const { capabilities } = await createIndexer(id);
+		const config = { id, definitionId: id, enabled: true } as IndexerConfig;
+
+		const availability = evaluateIndexerSearchAvailability([config], {
+			searchType: 'music',
+			searchSource: 'interactive',
+			getDefinitionCapabilities: () => capabilities
+		});
+
+		expect(availability).toEqual({ ok: true, code: 'OK' });
+	});
+
+	// Artist and album go out as the text search of the definition. A dedicated
+	// audio search is not requested: not every server offers one.
+	it.each<{ id: DefinitionId; urls: string[] }>([
+		{
+			id: 'newznab',
+			urls: [`/api?t=search&${cat(AUDIO_IDS)}&q=Some%20Artist%20Some%20Album&apikey=key&limit=100`]
+		},
+		{
+			id: 'torznab',
+			urls: [`/api?t=search&q=Some%20Artist%20Some%20Album&${cat(AUDIO_IDS)}&apikey=key&limit=100`]
+		},
+		{
+			id: 'jackett',
+			urls: [
+				`/api/v2.0/indexers/all/results?Query=Some%20Artist%20Some%20Album&apikey=key&Tracker%5B%5D=demo&${jackettCategories(AUDIO_IDS)}`
+			]
+		},
+		{
+			// No categories without a restriction, as for movies and TV.
+			id: 'prowlarr',
+			urls: [
+				'/api/v1/search?query=Some%20Artist%20Some%20Album&type=search&apikey=key&indexerIds=5'
+			]
+		},
+		{
+			// This server does not list 3060.
+			id: 'usenet-crawler',
+			urls: [0, 100].map(
+				(offset) =>
+					`/api?t=search&apikey=key&q=Some%20Artist%20Some%20Album&cat=3000,3010,3020,3030,3040,3050&extended=1&o=xml&limit=100&offset=${offset}`
+			)
+		}
+	])('$id sends artist and album as a text search', async ({ id, urls }) => {
+		expect(await sentUrls(id, album)).toEqual(urls);
+	});
+
+	it('requests only the audio categories an indexer is restricted to', async () => {
+		const mp3AndLossless = [3010, 3040];
+
+		expect((await createIndexer('newznab', mp3AndLossless)).canSearch(album)).toBe(true);
+		expect(await sentUrls('newznab', album, mp3AndLossless)).toEqual([
+			`/api?t=search&${cat(mp3AndLossless)}&q=Some%20Artist%20Some%20Album&apikey=key&limit=100`
+		]);
+		expect(await sentUrls('prowlarr', album, mp3AndLossless)).toEqual([
+			'/api/v1/search?query=Some%20Artist%20Some%20Album&type=search&apikey=key&indexerIds=5&categories=3010&categories=3040'
+		]);
+	});
+
+	it('leaves out an indexer that is restricted to movies and TV', async () => {
+		const indexer = await createIndexer('newznab', [2000, 5000]);
+
+		expect(indexer.canSearch(album)).toBe(false);
 	});
 });

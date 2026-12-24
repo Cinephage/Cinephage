@@ -4,6 +4,7 @@ import { YamlDefinitionLoader } from '../loader/YamlDefinitionLoader';
 import { YamlIndexerFactory } from '../loader/YamlIndexerFactory';
 import { getNewznabCapabilitiesProvider } from '../newznab/NewznabCapabilitiesProvider';
 import {
+	AUDIO_CATEGORIES,
 	Category,
 	MOVIE_CATEGORIES,
 	TV_CATEGORIES,
@@ -144,10 +145,10 @@ describe('Newznab server categories in searches', () => {
 		expect(await requestedCategories(movie, { config: { additionalCategories: [] } })).toBeNull();
 	});
 
-	it('does not start to filter a music search', async () => {
+	it('asks for the standard audio categories in a music search', async () => {
 		const requested = await requestedCategories({ searchType: 'music', query: 'Artist Album' });
 
-		expect(requested).toBeNull();
+		expect(requested).toEqual([...AUDIO_CATEGORIES]);
 	});
 
 	it('does not change Torznab searches', async () => {

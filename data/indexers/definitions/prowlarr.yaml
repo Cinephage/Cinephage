@@ -32,6 +32,7 @@ caps:
     search: [q]
     movie-search: [q]
     tv-search: [q]
+    music-search: [q]
   categories:
     '2000': Movies
     '2010': Movies/Foreign
@@ -44,6 +45,13 @@ caps:
     '2070': Movies/DVD
     '2080': Movies/WEB-DL
     '2090': Movies/x265
+    '3000': Audio
+    '3010': Audio/MP3
+    '3020': Audio/Video
+    '3030': Audio/Audiobook
+    '3040': Audio/Lossless
+    '3050': Audio/Other
+    '3060': Audio/Foreign
     '5000': TV
     '5010': TV/WEB-DL
     '5020': TV/Foreign
