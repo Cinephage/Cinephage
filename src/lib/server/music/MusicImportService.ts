@@ -101,6 +101,7 @@ export class MusicImportService {
 	 * Imports currently running, by queue id. The monitor can ask for the same
 	 * download from more than one path in a single cycle (a completion event and
 	 * the poll loop both fire), and a second copy of a 1 GB album is real work.
+	 * An import a person starts from the album page counts as well.
 	 */
 	private readonly inFlight = new Set<string>();
 
@@ -231,7 +232,11 @@ export class MusicImportService {
 		) {
 			throw new ValidationError('The download has not finished yet');
 		}
+		if (this.inFlight.has(row.id)) {
+			throw new ValidationError('This download is already being imported');
+		}
 
+		this.inFlight.add(row.id);
 		try {
 			const result = await this.importFolder(albumId, this.resolveLocalPath(row), {
 				queueId: queueRow.id,
@@ -250,6 +255,8 @@ export class MusicImportService {
 				{ terminalImport: true }
 			);
 			throw error;
+		} finally {
+			this.inFlight.delete(row.id);
 		}
 	}
 

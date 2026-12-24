@@ -365,6 +365,57 @@ describe('MusicImportService.importFolder', () => {
 			expect(rows()).toHaveLength(2);
 		});
 	});
+
+	describe('from the download queue', () => {
+		beforeEach(() => {
+			testDb.db
+				.insert(schema.downloadClients)
+				.values({
+					id: 'dc-queue',
+					name: 'Client',
+					implementation: 'sabnzbd',
+					host: 'localhost',
+					port: 8080
+				})
+				.run();
+			testDb.db
+				.insert(schema.downloadQueue)
+				.values({
+					id: 'dq-queue',
+					downloadClientId: 'dc-queue',
+					downloadId: 'queue',
+					mediaItemId: 'mi-imp',
+					title: 'Import.Me-GRP',
+					protocol: 'usenet',
+					status: 'completed',
+					outputPath: release
+				})
+				.run();
+		});
+
+		it('runs once when the album page asks while the monitor is importing', async () => {
+			await fs.writeFile(path.join(release, '01 - One.wav'), wavBytes());
+
+			const running = musicImportService.importFromQueue('dq-queue');
+
+			await expect(musicImportService.importFromQueueForAlbum('al-imp')).rejects.toThrow(
+				/already being imported/
+			);
+			await expect(running).resolves.toMatchObject({ status: 'imported', filesImported: 1 });
+			expect(testDb.db.select().from(schema.downloadQueue).get()?.status).toBe('imported');
+		});
+
+		it('takes a second request again once the first one is over', async () => {
+			await fs.writeFile(path.join(release, '01 - One.wav'), wavBytes());
+
+			await musicImportService.importFromQueueForAlbum('al-imp', { dryRun: true });
+
+			await expect(musicImportService.importFromQueueForAlbum('al-imp')).resolves.toMatchObject({
+				status: 'imported',
+				filesImported: 1
+			});
+		});
+	});
 });
 
 describe('MusicImportService.adoptFolder', () => {
