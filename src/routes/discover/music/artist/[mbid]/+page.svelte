@@ -52,6 +52,16 @@
 			similarArtists: SimilarArtistRow[];
 			fans: number | null;
 			libraryArtistId: string | null;
+			/** What the library holds for this artist; null when not in it. */
+			library: {
+				added: string | null;
+				artistType: string | null;
+				country: string | null;
+				genres: string[] | null;
+				mbid: string | null;
+				songCount: number;
+				fileStats: { count: number; sizeBytes: number; durationSeconds: number };
+			} | null;
 		};
 	} = $props();
 
@@ -183,12 +193,12 @@
 		addModalOpen = true;
 	}
 
-	const sourceUrl = $derived(
-		artist.mbid
-			? `https://musicbrainz.org/artist/${artist.mbid}`
-			: typeof artist.deezerId === 'number'
-				? `https://www.deezer.com/artist/${artist.deezerId}`
-				: undefined
+	// Either provider's page borrows what it lacks from the library row, which
+	// also knows the artist's MusicBrainz id when this page came from Deezer.
+	const mbid = $derived(artist.mbid ?? data.library?.mbid ?? null);
+	const sourceUrl = $derived(mbid ? `https://musicbrainz.org/artist/${mbid}` : null);
+	const deezerUrl = $derived(
+		typeof artist.deezerId === 'number' ? `https://www.deezer.com/artist/${artist.deezerId}` : null
 	);
 
 	function goBack(e: MouseEvent) {
@@ -204,6 +214,10 @@
 	<ArtistHero
 		artist={{
 			...artist,
+			artistType: artist.type ?? data.library?.artistType ?? null,
+			country: artist.country ?? data.library?.country ?? null,
+			genres: artist.genres.length > 0 ? artist.genres : (data.library?.genres ?? []),
+			added: data.library?.added ?? null,
 			monitored: null,
 			fans: data.fans
 		}}
@@ -214,7 +228,9 @@
 		backLabel={m.nav_music()}
 		onBack={goBack}
 		{sourceUrl}
-		sourceLabel={artist.mbid ? 'MusicBrainz' : 'Deezer'}
+		{deezerUrl}
+		songCount={data.library?.songCount ?? 0}
+		fileStats={data.library?.fileStats ?? null}
 		readOnly
 		libraryHref={allInLibrary && data.libraryArtistId
 			? `/library/music/artist/${data.libraryArtistId}`

@@ -121,6 +121,8 @@ export interface TrackListTrack {
 	monitored?: boolean | null;
 	/** Deezer's 30s preview clip; null/undefined on a MusicBrainz-sourced track. */
 	previewUrl?: string | null;
+	/** Set on a catalog page whose track the library can play in full. */
+	libraryTrackId?: string | null;
 	/** Deezer's own explicit-lyrics flag; null/undefined on a MusicBrainz-sourced track. */
 	explicit?: boolean | null;
 	/** Null when the track has no file of its own (missing, or stream-backed). */

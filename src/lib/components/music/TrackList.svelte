@@ -19,12 +19,7 @@
 		Zap
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import {
-		trackAvailability,
-		trackProgress,
-		type TrackAvailability,
-		type TrackListTrack
-	} from './music-card.js';
+	import { trackAvailability, trackProgress, type TrackListTrack } from './music-card.js';
 	import { formatBytes, getFileName } from '#lib/utils/format.js';
 	import { withBase } from '#lib/paths.js';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -135,8 +130,10 @@
 
 	function clock(seconds: number | null | undefined): string {
 		if (!seconds) return '–';
-		const mins = Math.floor(seconds / 60);
-		const secs = seconds % 60;
+		// An audio element reports fractional seconds.
+		const whole = Math.floor(seconds);
+		const mins = Math.floor(whole / 60);
+		const secs = whole % 60;
 		return `${mins}:${String(secs).padStart(2, '0')}`;
 	}
 
@@ -181,11 +178,15 @@
 	 *  else Deezer's 30s preview clip (the only option on Discover, or a
 	 *  library track with no file yet). */
 	function trackSrc(track: TrackListTrack): string | null {
+		const id = fullTrackId(track);
+		return id ? withBase(`/api/streaming/music/track/${id}/stream`) : (track.previewUrl ?? null);
+	}
+
+	/** The library track to play in full: this row's own, or a catalog row's match. */
+	function fullTrackId(track: TrackListTrack): string | null {
+		if (!showFileState) return track.libraryTrackId ?? null;
 		const availability = trackAvailability(track);
-		if (showFileState && (availability === 'downloaded' || availability === 'streaming')) {
-			return withBase(`/api/streaming/music/track/${track.id}/stream`);
-		}
-		return track.previewUrl ?? null;
+		return availability === 'downloaded' || availability === 'streaming' ? track.id : null;
 	}
 
 	function togglePlay(track: TrackListTrack) {
@@ -213,9 +214,8 @@
 	}
 </script>
 
-{#snippet playButton(track: TrackListTrack, availability: TrackAvailability)}
-	{@const isFullTrack =
-		showFileState && (availability === 'downloaded' || availability === 'streaming')}
+{#snippet playButton(track: TrackListTrack)}
+	{@const isFullTrack = fullTrackId(track) !== null}
 	<button
 		type="button"
 		class="btn btn-circle shrink-0 btn-ghost btn-xs"
@@ -420,7 +420,7 @@
 										<!-- Desktop only: mobile gets this in the compact action row
 										     below instead, so it doesn't push the title over. -->
 										<div class="hidden shrink-0 sm:block">
-											{@render playButton(track, availability)}
+											{@render playButton(track)}
 										</div>
 									{/if}
 									<div class="min-w-0 flex-1">
@@ -472,7 +472,7 @@
 										     of its usual spot before the title, so it doesn't push it over. -->
 										<div class="ml-auto flex shrink-0 items-center gap-1 sm:hidden">
 											{#if src}
-												{@render playButton(track, availability)}
+												{@render playButton(track)}
 											{/if}
 											{#if hasActionsColumn}
 												{@render rowActions(track, busyTrackIds.has(track.id))}

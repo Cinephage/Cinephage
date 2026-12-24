@@ -542,13 +542,13 @@
 									<div class="font-medium">{formatDuration(fileStats.durationSeconds * 1000)}</div>
 								</div>
 							{/if}
+						{/if}
 
-							{#if artist.fans}
-								<div>
-									<div class="text-xs text-base-content/50">{m.music_fansLabel()}</div>
-									<div class="font-medium">{artist.fans.toLocaleString()}</div>
-								</div>
-							{/if}
+						{#if artist.fans}
+							<div>
+								<div class="text-xs text-base-content/50">{m.music_fansLabel()}</div>
+								<div class="font-medium">{artist.fans.toLocaleString()}</div>
+							</div>
 						{/if}
 					</div>
 				</div>

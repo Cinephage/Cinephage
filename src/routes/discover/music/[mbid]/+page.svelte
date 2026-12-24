@@ -19,6 +19,7 @@
 		duration?: number | null;
 		previewUrl?: string | null;
 		explicit?: boolean | null;
+		libraryTrackId?: string | null;
 	};
 
 	type Release = {
@@ -85,6 +86,7 @@
 		duration: release?.duration ?? null,
 		// Null on a catalog page: no library row means no file state to report.
 		hasFile: data.libraryAlbumHasFile,
+		tracks: release?.tracks.map((track) => ({ hasFile: Boolean(track.libraryTrackId) })),
 		mbid: group.mbid,
 		genres: group.genres,
 		deezerAlbumId: typeof group.deezerId === 'number' ? String(group.deezerId) : null,
@@ -115,6 +117,7 @@
 			duration: track.duration ?? null,
 			hasFile: null,
 			previewUrl: track.previewUrl ?? null,
+			libraryTrackId: track.libraryTrackId ?? null,
 			explicit: track.explicit ?? null
 		}))
 	);

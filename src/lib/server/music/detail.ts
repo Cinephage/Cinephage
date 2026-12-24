@@ -36,6 +36,7 @@ import { cachedByKey } from './pageCache.js';
 import { deriveFeaturedArtists } from '#lib/components/music/music-card.js';
 import { coreTitle, normalizeBarcode, normalizeForMatch } from './track-matching.js';
 import type { MusicRelease } from './types.js';
+import { matchPlayableTracks } from './library-overlay.js';
 
 export const MBID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEEZER_ID_RE = /^deezer-(album|artist)-(\d+)$/;
@@ -81,6 +82,8 @@ export interface MusicAlbumPageData {
 			previewUrl: string | null;
 			/** Deezer's own explicit-lyrics flag; null on a MusicBrainz page. */
 			explicit: boolean | null;
+			/** The library track that plays this one in full, when there is one. */
+			libraryTrackId?: string | null;
 		}>;
 	} | null;
 	libraryAlbumId: string | null;
@@ -685,6 +688,28 @@ async function loadAlbumFromMusicBrainz(mbid: string): Promise<MusicAlbumPageDat
 
 /** `/discover/music/<id>`: an MBID, or `deezer-album-<id>` from a browse row. */
 export async function loadAlbumPage(id: string): Promise<MusicAlbumPageData> {
+	return withLibraryTracks(await loadCatalogAlbumPage(id));
+}
+
+/** Applied after the page cache, so a finished download shows on the next load. */
+function withLibraryTracks(page: MusicAlbumPageData): MusicAlbumPageData {
+	const { libraryAlbumId, release } = page;
+	if (!libraryAlbumId || !release) return page;
+	const matched = matchPlayableTracks(libraryAlbumId, release.tracks);
+	return {
+		...page,
+		libraryAlbumHasFile: matched.some(Boolean),
+		release: {
+			...release,
+			tracks: release.tracks.map((track, index) => ({
+				...track,
+				libraryTrackId: matched[index]
+			}))
+		}
+	};
+}
+
+async function loadCatalogAlbumPage(id: string): Promise<MusicAlbumPageData> {
 	const deezerId = DEEZER_ID_RE.exec(id);
 	if (deezerId) {
 		if (deezerId[1] !== 'album') throw error(404, 'Not an album id');
