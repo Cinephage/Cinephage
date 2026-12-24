@@ -232,6 +232,12 @@ describe('addSeriesToLibrary', () => {
 		expect(episodeRows.filter((e) => e.monitored)).toHaveLength(2);
 	});
 
+	it('keeps the folder the show already has', async () => {
+		await addSeriesToLibrary({ ...baseInput }, { folder: 'S/Show' });
+
+		expect(testDb.db.select().from(series).get()!.path).toBe('S/Show');
+	});
+
 	it('returns exists for a series already in the library', async () => {
 		testDb.db
 			.insert(series)

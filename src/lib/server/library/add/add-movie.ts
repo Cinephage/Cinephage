@@ -48,8 +48,14 @@ export type AddMovieResult =
  * in new call sites. App-level validation errors (root folder, language
  * profile, anime subtype enforcement) throw ValidationError; TMDB failures
  * surface as fetchMovieDetails rejections, same as the HTTP path.
+ *
+ * `folder` is the folder the movie already has, below its root folder. Without
+ * one, the naming settings give it a name.
  */
-export async function addMovieToLibrary(input: AddMovieInput): Promise<AddMovieResult> {
+export async function addMovieToLibrary(
+	input: AddMovieInput,
+	{ folder }: { folder?: string } = {}
+): Promise<AddMovieResult> {
 	const {
 		tmdbId,
 		rootFolderId,
@@ -142,7 +148,7 @@ export async function addMovieToLibrary(input: AddMovieInput): Promise<AddMovieR
 			backdropPath: movieDetails.backdrop_path,
 			runtime: movieDetails.runtime,
 			genres: movieDetails.genres?.map((g) => g.name) ?? [],
-			path: folderName,
+			path: folder ?? folderName,
 			libraryId: owningLibrary.id,
 			rootFolderId,
 			scoringProfileId: effectiveProfileId,

@@ -87,8 +87,14 @@ async function generateSeriesFolderName(
  * exactly the listed episodes are monitored, and a season is monitored iff
  * it contains at least one listed episode. Otherwise the historical
  * monitorType / monitoredSeasons / monitorSpecials logic applies unchanged.
+ *
+ * `folder` is the folder the show already has, below its root folder. Without
+ * one, the naming settings give it a name.
  */
-export async function addSeriesToLibrary(input: AddSeriesInput): Promise<AddSeriesResult> {
+export async function addSeriesToLibrary(
+	input: AddSeriesInput,
+	{ folder }: { folder?: string } = {}
+): Promise<AddSeriesResult> {
 	const {
 		tmdbId,
 		rootFolderId,
@@ -277,7 +283,7 @@ export async function addSeriesToLibrary(input: AddSeriesInput): Promise<AddSeri
 				status: tvDetails.status,
 				network: tvDetails.networks?.[0]?.name ?? null,
 				genres: tvDetails.genres?.map((g) => g.name) ?? [],
-				path: folderName,
+				path: folder ?? folderName,
 				libraryId: owningLibrary.id,
 				rootFolderId,
 				scoringProfileId: effectiveProfileId,
