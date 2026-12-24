@@ -241,7 +241,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				// Self-scoped watch state: a viewer reads and reports its own
 				// playback position (the route keys every row by locals.user.id).
 				if (path === '/api/playback/progress') {
-					return method === 'GET' || method === 'HEAD' || method === 'POST';
+					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
 				}
 				// Self-scoped Continue Watching shelf (rows come from locals.user.id).
 				if (path === '/api/playback/continue-watching') {
