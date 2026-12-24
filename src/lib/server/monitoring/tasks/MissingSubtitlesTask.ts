@@ -37,6 +37,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { normalizeLanguageCode } from '#lib/shared/languages.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
+import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 import { isMovieMonitored } from '#lib/server/monitoring/specifications/MonitoredSpecification.js';
 
 const logger = createChildLogger({ module: 'MissingSubtitlesTask', logDomain: 'monitoring' });
@@ -216,7 +217,9 @@ export async function executeMissingSubtitlesTask(
 			executedAt
 		};
 	} catch (error) {
-		logger.error({ err: error }, '[MissingSubtitlesTask] Task failed');
+		if (!TaskCancelledException.isTaskCancelled(error)) {
+			logger.error({ err: error }, '[MissingSubtitlesTask] Task failed');
+		}
 		throw error;
 	}
 }
@@ -331,7 +334,7 @@ async function searchMissingMovieSubtitles(
 					const activeMissing = await filterSearchEligible('movie', movie.id, embedded.remaining);
 					if (activeMissing.length === 0) return;
 
-					processed++;
+					if (embedded.extracted.length === 0) processed++;
 
 					const languages = requirementLanguages(activeMissing);
 					if (languages.length === 0) return;
@@ -600,6 +603,8 @@ async function searchMissingEpisodeSubtitles(
 							if (embedded.extracted.length > 0) {
 								processed++;
 								downloaded += embedded.extracted.length;
+								episodeDownloaded += embedded.extracted.length;
+								downloadedLanguages.push(...embedded.extracted.map((e) => e.result.language));
 							}
 
 							// Per-requirement backoff.
@@ -610,7 +615,7 @@ async function searchMissingEpisodeSubtitles(
 							);
 							if (activeMissing.length === 0) return;
 
-							processed++;
+							if (embedded.extracted.length === 0) processed++;
 
 							const languages = requirementLanguages(activeMissing);
 							if (languages.length === 0) return;
@@ -745,6 +750,7 @@ async function searchMissingEpisodeSubtitles(
 				);
 			}
 		} catch (error) {
+			if (TaskCancelledException.isTaskCancelled(error)) throw error;
 			errorCount++;
 			logger.warn(
 				{

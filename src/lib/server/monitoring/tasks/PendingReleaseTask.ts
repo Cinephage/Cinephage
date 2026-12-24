@@ -32,6 +32,7 @@ import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
+import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 
 const logger = createChildLogger({ module: 'PendingReleaseTask', logDomain: 'monitoring' });
 
@@ -112,6 +113,7 @@ export async function executePendingReleaseTask(
 			executedAt: new Date(startTime)
 		};
 	} catch (error) {
+		if (TaskCancelledException.isTaskCancelled(error)) throw error;
 		const duration = Date.now() - startTime;
 		logger.error({ err: error, durationMs: duration }, '[PendingReleaseTask] Task failed');
 
