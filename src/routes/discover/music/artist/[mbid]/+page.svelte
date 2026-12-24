@@ -285,7 +285,7 @@
 			discography.filter((group) => group.inLibrary).length}
 		listedReleases={!data.library}
 		backHref="/discover?type=music"
-		backLabel={m.nav_music()}
+		backLabel={null}
 		onBack={goBack}
 		{sourceUrl}
 		{deezerUrl}

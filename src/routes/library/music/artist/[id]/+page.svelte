@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
-	import { invalidateAll, goto } from '$app/navigation';
+	import { refreshAll, goto } from '$app/navigation';
 	import type { PageData } from './$types.js';
 	import { FileEdit, Search, X } from '@lucide/svelte';
 	import RenamePreviewModal from '#lib/components/library/RenamePreviewModal.svelte';
@@ -28,6 +29,19 @@
 	import { getLibraryDetailBackHref } from '#lib/utils/libraryReturnNavigation.js';
 
 	let { data }: { data: PageData } = $props();
+	// Set when this page was opened from an artist or album page
+	const backTo = $derived(page.state.backTo);
+	const backLabel = $derived(
+		backTo === 'artist'
+			? m.music_artistLabel()
+			: backTo === 'album'
+				? m.music_albumLabel()
+				: (data.back.name ?? m.nav_music())
+	);
+	function goBack(event: MouseEvent) {
+		event.preventDefault();
+		window.history.back();
+	}
 	// Artists store no path; it is their root folder plus the folder their albums share.
 	const artistPath = $derived.by(() => {
 		const root = data.rootFolders.find((folder) => folder.id === data.location.rootFolderId);
@@ -145,7 +159,7 @@
 			}
 			editOpen = false;
 			toasts.success(body.moveQueued ? m.music_location_moveQueued() : m.music_artistSaved());
-			await invalidateAll();
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -173,7 +187,7 @@
 			return;
 		}
 		toasts.success(m.music_unlinkSuccess());
-		await invalidateAll();
+		await refreshAll();
 	}
 
 	async function refreshArtist() {
@@ -186,7 +200,7 @@
 			const body = (await response.json().catch(() => ({}))) as { error?: string };
 			if (!response.ok) throw new Error(body.error ?? m.music_refreshFailed());
 			toasts.success(m.music_refreshSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} catch (error) {
 			toasts.error(m.music_refreshFailed(), {
 				description: error instanceof Error ? error.message : undefined
@@ -218,7 +232,7 @@
 			} else {
 				toasts.success(deleteFiles ? m.music_artistFilesDeleted() : m.library_filesUnmatched());
 				deleteOpen = false;
-				await invalidateAll();
+				await refreshAll();
 			}
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
@@ -255,7 +269,7 @@
 				if (body.grabbed > 0) {
 					toasts.success(m.music_discographyGrabbed({ count: body.grabbed }));
 				}
-				await invalidateAll();
+				await refreshAll();
 				batches += 1;
 				if (!body.remaining || (body.searched ?? 0) === 0 || batches >= 12) break;
 			}
@@ -333,7 +347,7 @@
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
-			await invalidateAll();
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -353,7 +367,7 @@
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
-			await invalidateAll();
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		}
@@ -369,7 +383,7 @@
 			const body = await response.json().catch(() => ({}));
 			if (body.grabbed) {
 				toasts.success(m.music_grabbed({ title: body.release ?? album.title }));
-				await invalidateAll();
+				await refreshAll();
 			} else {
 				toasts.info(body.error ?? m.music_noReleases());
 			}
@@ -403,7 +417,7 @@
 				toasts.success(deleteFiles ? m.music_albumFilesDeleted() : m.library_filesUnmatched());
 			}
 			removeAlbumTarget = null;
-			await invalidateAll();
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -430,7 +444,7 @@
 				return;
 			}
 			fileToDelete = null;
-			await invalidateAll();
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -453,8 +467,9 @@
 		songCount={data.counts.songs}
 		similarArtists={data.similarArtists}
 		fileStats={data.fileStats}
-		backHref={musicBackHref ?? '/library/music'}
-		backLabel={m.nav_music()}
+		backHref={musicBackHref ?? data.back.href}
+		{backLabel}
+		onBack={backTo ? goBack : undefined}
 		sourceUrl={artist.mbid ? `https://musicbrainz.org/artist/${artist.mbid}` : null}
 		deezerUrl={data.deezerUrl}
 		deezerArtistId={data.deezerArtistId}
@@ -759,7 +774,7 @@
 	wholeArtist
 	mediaTitle={artist.name}
 	onClose={() => (renameOpen = false)}
-	onRenamed={() => invalidateAll()}
+	onRenamed={() => refreshAll()}
 />
 
 <MusicMatchModal
@@ -769,7 +784,7 @@
 	currentTitle={artist.name}
 	onClose={() => (matchOpen = false)}
 	onSuccess={async () => {
-		await invalidateAll();
+		await refreshAll();
 	}}
 />
 

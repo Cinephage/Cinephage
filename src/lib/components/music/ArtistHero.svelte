@@ -61,7 +61,7 @@
 		/** The counts are a provider's listed releases (singles and all), not library albums. */
 		listedReleases?: boolean;
 		backHref?: string | null;
-		backLabel?: string;
+		backLabel?: string | null;
 		/** Real browser back instead of always landing on backHref - see DetailActionBar. */
 		onBack?: (event: MouseEvent) => void;
 		sourceUrl?: string | null;

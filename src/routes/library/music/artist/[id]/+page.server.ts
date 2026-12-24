@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types.js';
+import { musicBackTarget } from '#lib/server/music/back-target.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicArtistService } from '#lib/server/music/MusicArtistService.js';
 import { musicTrackService } from '#lib/server/music/MusicTrackService.js';
@@ -59,6 +60,7 @@ export const load: PageServerLoad = async ({ params }) => {
 	};
 
 	return {
+		back: await musicBackTarget(artist.libraryId),
 		artist: {
 			...artist,
 			fans: supplement.fans

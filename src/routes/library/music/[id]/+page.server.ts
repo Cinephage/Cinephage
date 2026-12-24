@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types.js';
+import { musicBackTarget } from '#lib/server/music/back-target.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { describeMusicLocation, listMusicRootFolders } from '#lib/server/music/music-relocate.js';
@@ -37,6 +38,7 @@ export const load: PageServerLoad = async ({ params }) => {
 	const inherited = musicProfileService.resolveForArtist(album.artistId);
 
 	return {
+		back: await musicBackTarget(album.libraryId),
 		album: {
 			...album,
 			deezerAlbumId: deezerAlbumId ? String(deezerAlbumId) : null,

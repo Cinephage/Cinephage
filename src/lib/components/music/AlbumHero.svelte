@@ -32,7 +32,7 @@
 		/** Where the artist name links. Library albums point at the library artist page. */
 		artistHref?: string | null;
 		backHref?: string | null;
-		backLabel?: string;
+		backLabel?: string | null;
 		/** Real browser back instead of always landing on backHref - see DetailActionBar. */
 		onBack?: (event: MouseEvent) => void;
 		/** Collaborators parsed from track credits - the cast row's music form. */

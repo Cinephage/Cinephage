@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import type { PageData } from './$types.js';
 	import { Flag, FileEdit, Search, X, EighthNotes } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -29,6 +30,19 @@
 	// The exact filtered/tabbed list URL the user left, not a hardcoded
 	// `/library/music` - the same pattern movies/TV detail pages use.
 	const musicBackHref = $derived(getLibraryDetailBackHref('music', '/library/music'));
+	// Set when this page was opened from an artist or album page
+	const backTo = $derived(page.state.backTo);
+	const backLabel = $derived(
+		backTo === 'artist'
+			? m.music_artistLabel()
+			: backTo === 'album'
+				? m.music_albumLabel()
+				: (data.back.name ?? m.nav_music())
+	);
+	function goBack(event: MouseEvent) {
+		event.preventDefault();
+		window.history.back();
+	}
 
 	const album = $derived(data.album);
 
@@ -115,7 +129,7 @@
 			}
 			editOpen = false;
 			if (body.moveQueued) toasts.success(m.music_location_moveQueued());
-			await invalidateAll();
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -133,7 +147,7 @@
 			const body = (await response.json().catch(() => ({}))) as { error?: string };
 			if (!response.ok) throw new Error(body.error ?? m.music_refreshFailed());
 			toasts.success(m.music_refreshSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} catch (error) {
 			toasts.error(m.music_refreshFailed(), {
 				description: error instanceof Error ? error.message : undefined
@@ -159,7 +173,7 @@
 				return;
 			}
 			fileToDelete = null;
-			await invalidateAll();
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -202,7 +216,7 @@
 				toasts.success(deleteFiles ? m.music_albumFilesDeleted() : m.library_filesUnmatched());
 				deleteOpen = false;
 				tracksDeleteOpen = false;
-				await invalidateAll();
+				await refreshAll();
 			}
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.music_failedToDeleteAlbum());
@@ -224,7 +238,7 @@
 			const body = await response.json().catch(() => ({}));
 			if (body.grabbed) {
 				toasts.success(m.music_grabbed({ title: body.release ?? album.title }));
-				await invalidateAll();
+				await refreshAll();
 			} else {
 				toasts.info(body.error ?? m.music_noReleases());
 			}
@@ -249,7 +263,7 @@
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
-			await invalidateAll();
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -270,7 +284,7 @@
 			const body = await response.json().catch(() => ({}));
 			if (body.grabbed) {
 				toasts.success(m.music_grabbed({ title: body.release ?? album.title }));
-				await invalidateAll();
+				await refreshAll();
 			} else {
 				toasts.info(body.error ?? m.music_noReleases());
 			}
@@ -291,8 +305,9 @@
 		downloadsFor={album.id}
 		coverUrl={album.hasCover ? `/api/music/albums/${album.id}/cover` : null}
 		artistHref={`/library/music/artist/${album.artistId}`}
-		backHref={musicBackHref ?? '/library/music'}
-		backLabel={m.nav_music()}
+		backHref={musicBackHref ?? data.back.href}
+		{backLabel}
+		onBack={backTo ? goBack : undefined}
 		featured={data.featured}
 		onMonitorToggle={toggleMonitor}
 		{monitorBusy}
@@ -496,7 +511,7 @@
 	mediaId={album.id}
 	mediaTitle={`${album.artistName} - ${album.title}`}
 	onClose={() => (renameOpen = false)}
-	onRenamed={() => invalidateAll()}
+	onRenamed={() => refreshAll()}
 />
 
 <MusicSearchModal
@@ -517,7 +532,7 @@
 	artistName={album.artistName}
 	onClose={() => (matchOpen = false)}
 	onSuccess={async () => {
-		await invalidateAll();
+		await refreshAll();
 	}}
 />
 

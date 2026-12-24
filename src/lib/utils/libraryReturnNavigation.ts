@@ -111,3 +111,16 @@ export function getLibraryDetailBackHref(
 		expectedListPath
 	);
 }
+
+/**
+ * Which music detail page the user is leaving for another one, so its back
+ * button can return there. Null for anything else (the library is the way back).
+ */
+export function getMusicDetailOrigin(fromPathname: string, toPathname: string) {
+	if (fromPathname === toPathname) return null;
+	const to = getLibraryNavigationContext(toPathname);
+	const from = getLibraryNavigationContext(fromPathname);
+	if (to?.section !== 'music' || to.kind !== 'detail') return null;
+	if (from?.section !== 'music' || from.kind !== 'detail') return null;
+	return fromPathname.startsWith('/library/music/artist/') ? 'artist' : 'album';
+}

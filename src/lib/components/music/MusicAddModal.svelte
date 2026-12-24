@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
@@ -296,7 +296,7 @@
 			}
 			// Back to the results, so the next one can be added without searching again.
 			picked = null;
-			await Promise.all([refreshResults(), invalidateAll()]);
+			await Promise.all([refreshResults(), refreshAll()]);
 		} catch (err) {
 			addError = err instanceof Error ? err.message : m.music_addFailed();
 		} finally {

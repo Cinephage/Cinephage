@@ -193,7 +193,7 @@
 		{coverUrl}
 		{artistHref}
 		backHref="/discover?type=music"
-		backLabel={m.nav_music()}
+		backLabel={null}
 		onBack={goBack}
 		readOnly
 		featured={data.featured}
