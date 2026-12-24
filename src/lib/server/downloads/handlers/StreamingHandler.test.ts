@@ -87,6 +87,7 @@ vi.mock('#lib/logging/index.js', () => {
 });
 
 const { StreamingHandler } = await import('./StreamingHandler.js');
+const { strmService } = await import('#lib/server/streaming/index.js');
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -138,5 +139,33 @@ describe('StreamingHandler complete-series routing', () => {
 			createStrmFile: ReturnType<typeof vi.fn>;
 		};
 		expect(strmInstance.createStrmFile).not.toHaveBeenCalled();
+	});
+});
+
+describe('StreamingHandler import', () => {
+	it.each([
+		{ mediaType: 'movie', movieId: 'movie-1', method: 'importStreamingMovie' },
+		{ mediaType: 'tv', seriesId: 'series-1', method: 'importStreamingEpisode' }
+	])('reports a failed $mediaType import instead of throwing', async ({ method, ...resolved }) => {
+		mocks.parseStreamUrl.mockReturnValue({ tmdbId: '1', season: 1, episode: 1 });
+		vi.mocked(strmService.createStrmFile).mockResolvedValue({
+			success: true,
+			// Any file that exists.
+			filePath: import.meta.filename
+		});
+		vi.spyOn(
+			StreamingHandler.prototype as unknown as Record<string, () => Promise<unknown>>,
+			method
+		).mockRejectedValue(new Error('database is locked'));
+
+		const result = await new StreamingHandler().handle(
+			{
+				release: { title: 'Film 2024 1080p', downloadUrl: 'stream://movie/1' },
+				options: {}
+			} as unknown as GrabRequest,
+			resolved as unknown as ResolvedContext
+		);
+
+		expect(result).toEqual({ success: false, error: 'Database error: database is locked' });
 	});
 });

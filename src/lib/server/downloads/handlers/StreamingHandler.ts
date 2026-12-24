@@ -174,7 +174,7 @@ export class StreamingHandler {
 			const quality = buildStreamingQuality(mediaInfo, parsedRelease);
 
 			if (mediaType === 'movie' && movieId) {
-				return this.importStreamingMovie(release, {
+				return await this.importStreamingMovie(release, {
 					movieId,
 					filePath,
 					fileSize,
@@ -189,7 +189,7 @@ export class StreamingHandler {
 				parsedStream.season !== undefined &&
 				parsedStream.episode !== undefined
 			) {
-				return this.importStreamingEpisode(release, {
+				return await this.importStreamingEpisode(release, {
 					seriesId,
 					season: parsedStream.season,
 					episode: parsedStream.episode,
