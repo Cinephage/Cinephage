@@ -28,6 +28,8 @@ async function get(path: string, params: Record<string, string>, token: string) 
 			'X-Plex-Token': token,
 			'X-Plex-Client-Identifier': await getPlexClientIdentifier()
 		},
+		// The token must not follow a redirect to another host.
+		redirect: 'error',
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
 	});
 	if (response.status === 401 || response.status === 403) throw new WatchlistAuthError();
@@ -52,6 +54,11 @@ export async function getPlexWatchlist(token: string): Promise<WatchlistEntry[]>
 			},
 			token
 		);
+		// Without the total, a first page would pass for the whole list, and the rest
+		// for titles that were taken off it.
+		if (typeof container.totalSize !== 'number') {
+			throw new Error('Plex did not say how long the watchlist is');
+		}
 		const titles = container.Metadata ?? [];
 		seen += titles.length;
 		for (const title of titles) {
@@ -64,7 +71,7 @@ export async function getPlexWatchlist(token: string): Promise<WatchlistEntry[]>
 				tmdbId: tmdbIdOf(title)
 			});
 		}
-		if (titles.length === 0 || seen >= (container.totalSize ?? 0)) break;
+		if (titles.length === 0 || seen >= container.totalSize) break;
 	}
 	return entries;
 }

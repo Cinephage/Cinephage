@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	clearTestDb,
@@ -39,6 +40,8 @@ let traktMovies: { trakt: number; tmdb: number; title: string }[];
 let traktTokens: number;
 let refreshed: string[];
 let plexStatus: number;
+let plexTotal: boolean;
+let plexRequests: RequestInit[];
 
 const plexMovie = (key: string, tmdb?: number) => ({
 	ratingKey: key,
@@ -58,10 +61,14 @@ async function fakeFetch(input: string, init: RequestInit = {}): Promise<Respons
 		case 'plex.tv/api/v2/user':
 			return Response.json({ id: 7, username: 'jane' });
 		case 'discover.provider.plex.tv/library/sections/watchlist/all': {
+			plexRequests.push(init);
 			if (plexStatus !== 200) return new Response('', { status: plexStatus });
 			const start = Number(url.searchParams.get('X-Plex-Container-Start'));
 			return Response.json({
-				MediaContainer: { totalSize: plexList.length, Metadata: plexList.slice(start, start + 100) }
+				MediaContainer: {
+					...(plexTotal ? { totalSize: plexList.length } : {}),
+					Metadata: plexList.slice(start, start + 100)
+				}
 			});
 		}
 		case 'discover.provider.plex.tv/library/metadata/late':
@@ -106,7 +113,10 @@ async function fakeFetch(input: string, init: RequestInit = {}): Promise<Respons
 let service: InstanceType<typeof WatchlistService>;
 
 afterAll(() => destroyTestDb(testDb));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
 
 beforeEach(async () => {
 	clearTestDb(testDb);
@@ -123,6 +133,8 @@ beforeEach(async () => {
 	fetchSeriesDetails.mockReset();
 	plexList = [];
 	plexStatus = 200;
+	plexTotal = true;
+	plexRequests = [];
 	traktMovies = [];
 	traktTokens = 0;
 	refreshed = [];
@@ -273,6 +285,61 @@ describe('WatchlistService sync', () => {
 		plexStatus = 401;
 		expect(await service.sync(account.id)).toEqual({ requested: 0, issue: 'auth' });
 		expect((await service.overview('viewer')).accounts[0].lastIssue).toBe('auth');
+	});
+
+	it('stops when the account is unlinked while titles are being requested', async () => {
+		const account = await link('plex');
+		plexList = [plexMovie('a', 1), plexMovie('b', 2), plexMovie('c', 3)];
+		create.mockImplementationOnce(() => service.unlink('viewer', account.id));
+		expect((await service.sync(account.id)).requested).toBe(1);
+		expect(requestedIds()).toEqual([1]);
+	});
+
+	it('follows a switch or a ban that comes while titles are being requested', async () => {
+		const account = await link('plex');
+		plexList = [plexMovie('a', 1), plexMovie('b', 2), plexMovie('c', 3)];
+		create.mockImplementationOnce(() => service.update('viewer', account.id, { enabled: false }));
+		expect((await service.sync(account.id)).requested).toBe(1);
+
+		await service.update('viewer', account.id, { enabled: true });
+		create.mockImplementationOnce(async () => {
+			testDb.db.update(user).set({ banned: 1 }).where(eq(user.id, 'viewer')).run();
+		});
+		await service.sync(account.id);
+		expect(create.mock.calls.map(([requester]) => requester.banned)).toEqual([false, false, true]);
+	});
+
+	it('does not take a list without its length for the whole list', async () => {
+		const account = await link('plex');
+		plexList = [plexMovie('a', 1), plexMovie('b', 2)];
+		await service.sync(account.id);
+		plexTotal = false;
+		plexList = [plexList[0]];
+		expect(await service.sync(account.id)).toEqual({ requested: 0, issue: 'unavailable' });
+		expect(testDb.db.select().from(watchlistItems).all()).toHaveLength(2);
+	});
+
+	it('leaves a refused token alone for a day, except when asked to try', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const account = await link('plex');
+		plexStatus = 401;
+		await service.syncAll();
+		plexRequests = [];
+		await service.syncAll();
+		expect(plexRequests).toHaveLength(0);
+		await service.syncOwned('viewer', account.id);
+		expect(plexRequests).toHaveLength(1);
+
+		vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+		plexStatus = 200;
+		await service.syncAll();
+		await service.syncAll();
+		expect(plexRequests).toHaveLength(3);
+	});
+
+	it('does not take the Plex token along to another address', async () => {
+		await link('plex');
+		expect(plexRequests.map(({ redirect }) => redirect)).toEqual(['error']);
 	});
 
 	it('renews a Trakt token before it ends, and uses each refresh token once', async () => {
