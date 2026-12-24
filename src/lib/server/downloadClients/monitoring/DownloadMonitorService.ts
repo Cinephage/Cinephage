@@ -74,6 +74,7 @@ import {
 	STALLED_DOWNLOAD_DEFAULTS,
 	parseDeadTorrentSettings
 } from './stalledDownloadDefaults.js';
+import { DEFAULT_MAX_CONSECUTIVE_FAILURES } from '#lib/server/monitoring/specifications/FailureCapSpecification.js';
 import {
 	assessSwarmHealth,
 	describeSwarmProblem,
@@ -3676,7 +3677,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 *
 	 * Automatic (manual = false): at most once per movie/episode per
 	 * DEAD_TORRENT_RESEARCH_WINDOW_HOURS, only for monitored items that are not
-	 * auto-search paused, and not while automatic search is paused globally.
+	 * auto-search paused and not at the failure cap, and not while automatic
+	 * search is paused globally.
 	 * Manual (the queue's "Mark failed, blocklist and search"): always searches.
 	 *
 	 * Runs in the background: an indexer search can take a minute and must not
@@ -3738,6 +3740,16 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					const movie = await db.query.movies.findFirst({ where: eq(movies.id, item.movieId) });
 					if (!movie || movie.hasFile) return;
 					if (!options.manual && (!movie.monitored || movie.autoSearchPaused)) return;
+					// The failure cap (#658) parks an item after too many failed
+					// downloads in a row, this one included. Searching here anyway
+					// would grab one more release per failure, without end. The
+					// queue button is the manual retry the cap asks for.
+					if (
+						!options.manual &&
+						movie.consecutiveFailureCount >= DEFAULT_MAX_CONSECUTIVE_FAILURES
+					) {
+						return;
+					}
 					await remember([key]);
 					const result = await searchOnAdd.searchForMovie({
 						movieId: movie.id,
@@ -3762,6 +3774,10 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					let wanted = rows.filter((e) => !e.hasFile);
 					if (!options.manual) {
 						wanted = wanted.filter((e) => e.monitored && !e.autoSearchPaused);
+						// Parked by the failure cap, as for a movie above.
+						wanted = wanted.filter(
+							(e) => e.consecutiveFailureCount < DEFAULT_MAX_CONSECUTIVE_FAILURES
+						);
 						const recent = await recentlySearched(wanted.map((e) => `episode:${e.id}`));
 						wanted = wanted.filter((e) => !recent.has(`episode:${e.id}`));
 					}

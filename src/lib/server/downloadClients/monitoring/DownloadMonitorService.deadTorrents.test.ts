@@ -265,6 +265,62 @@ describe('dead torrents', () => {
 		});
 	});
 
+	it('does not search a movie that this failure brings to the failure cap (#658)', async () => {
+		const movieId = await insertMovie({ consecutiveFailureCount: 4 });
+		await insertRow({ movieId, swarmHealth: deadHealth() });
+
+		await monitor().handleDeadTorrents();
+		await monitor().lastResearch;
+
+		// Removed, failed and counted as before; only the search is left out.
+		expect(removeDownload).toHaveBeenCalledTimes(1);
+		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
+		expect(movie.consecutiveFailureCount).toBe(5);
+		expect(searchForMovie).not.toHaveBeenCalled();
+	});
+
+	it('still searches a movie that stays below the failure cap', async () => {
+		const movieId = await insertMovie({ consecutiveFailureCount: 3 });
+		await insertRow({ movieId, swarmHealth: deadHealth() });
+
+		await monitor().handleDeadTorrents();
+		await monitor().lastResearch;
+
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('leaves the episodes at the failure cap out of the search', async () => {
+		const seriesId = randomUUID();
+		await testDb.db
+			.insert(series)
+			.values({ id: seriesId, tmdbId: 79, title: 'A Show', path: '/tv/a-show' });
+		const [parked, wanted] = [randomUUID(), randomUUID()];
+		await testDb.db.insert(episodes).values([
+			{
+				id: parked,
+				seriesId,
+				seasonNumber: 1,
+				episodeNumber: 1,
+				monitored: true,
+				hasFile: false,
+				consecutiveFailureCount: 4
+			},
+			{ id: wanted, seriesId, seasonNumber: 1, episodeNumber: 2, monitored: true, hasFile: false }
+		]);
+		await insertRow({
+			seriesId,
+			seasonNumber: 1,
+			episodeIds: [parked, wanted],
+			swarmHealth: deadHealth()
+		});
+
+		await monitor().handleDeadTorrents();
+		await monitor().lastResearch;
+
+		expect(searchBulkEpisodes).toHaveBeenCalledTimes(1);
+		expect(searchBulkEpisodes.mock.calls[0][0]).toEqual([wanted]);
+	});
+
 	it('does not search while automatic search is paused globally', async () => {
 		await setSetting('auto_search_globally_paused', 'true');
 		await insertRow({ movieId: await insertMovie(), swarmHealth: deadHealth() });
@@ -337,6 +393,16 @@ describe('failBlocklistAndSearch (queue button)', () => {
 		expect(searchForMovie).toHaveBeenCalledWith(
 			expect.objectContaining({ movieId, bypassMonitoring: true })
 		);
+	});
+
+	it('searches a movie at the failure cap: the button is the manual retry the cap asks for', async () => {
+		const movieId = await insertMovie({ consecutiveFailureCount: 5 });
+		const id = await insertRow({ movieId, status: 'downloading', swarmHealth: null });
+
+		expect(await monitor().failBlocklistAndSearch(id)).toBe(true);
+		await monitor().lastResearch;
+
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
 	});
 
 	it('searches even an unmonitored episode, as an automatic search so that the blocklist applies', async () => {
