@@ -58,6 +58,7 @@ import {
 import { getDownloadClientManager } from '../DownloadClientManager';
 import { joinCategoryPath } from '../core/client-utils.js';
 import { ARCHIVE_ONLY_IMPORT_ERROR, containsArchives } from './archive-content.js';
+import { libraryFileProblem } from './library-file-on-disk.js';
 import { unlink, rm, writeFile } from 'fs/promises';
 import { unlinkSync } from 'node:fs';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
@@ -149,6 +150,43 @@ function warnIfHardlinkFellBackToCopy(
 			sizeBytes: transferResult.sizeBytes
 		}
 	);
+}
+
+/**
+ * Last step of the content-identity guard (#598): of the library rows that
+ * match the download, the first whose file is really on disk.
+ *
+ * The match is made on database rows alone, and a row can outlive its file
+ * (deleted outside the app, not scanned since). A skipped transfer is
+ * reported as an import, after which the download may be removed: the usenet
+ * source folder by this service, a finished torrent by its client. Skipping
+ * for a row without a file would leave nothing in the library and can cost
+ * the only copy. So a match that cannot be confirmed is no duplicate, and the
+ * caller transfers normally.
+ */
+async function firstMatchOnDisk<
+	T extends { id: string; relativePath: string; size: number | null }
+>(
+	matches: T[],
+	libraryFolder: string,
+	worker: ImportWorker,
+	logContext: Record<string, unknown>
+): Promise<T | undefined> {
+	for (const match of matches) {
+		const path = join(libraryFolder, match.relativePath);
+		const problem = await libraryFileProblem(path, match.size);
+		if (!problem) return match;
+
+		logger.warn(
+			{ ...logContext, existingFileId: match.id, path, recordedSize: match.size, problem },
+			'Not skipping transfer - matching library file not confirmed on disk (#598)'
+		);
+		worker.log(
+			'warn',
+			`Library entry ${basename(path)} not confirmed on disk (${problem}) - importing normally`
+		);
+	}
+	return undefined;
 }
 
 /**
@@ -1508,9 +1546,16 @@ export class ImportService extends EventEmitter {
 		// unmatched download enrolled against a title it's already in).
 		// Skip the physical transfer entirely and point the record at the
 		// file that's already there instead of writing a duplicate.
+		// The row only counts while its file is on disk as recorded; a stale
+		// row must not turn a download into a skipped "import".
 		const isStrmFile = extname(mainFile.path).toLowerCase() === '.strm';
-		const duplicateOf = existingFiles.find((file) =>
-			contentAlreadyPresent(file, queueItem.infoHash, mainFile.size, mediaInfo, isStrmFile)
+		const duplicateOf = await firstMatchOnDisk(
+			existingFiles.filter((file) =>
+				contentAlreadyPresent(file, queueItem.infoHash, mainFile.size, mediaInfo, isStrmFile)
+			),
+			movieFolder,
+			worker,
+			{ movieId: movie.id, queueId: queueItem.id }
 		);
 		if (duplicateOf) {
 			destPath = join(movieFolder, duplicateOf.relativePath);
@@ -2573,11 +2618,17 @@ export class ImportService extends EventEmitter {
 		// acquisition, so without this an unrelated episode from the same
 		// batch would be misread as a duplicate and have its row's
 		// episodeIds clobbered onto this file's episode (issue #637).
+		// As in importMovie, the matching row's file has to be on disk.
 		const isStrmFile = extname(videoFile.path).toLowerCase() === '.strm';
-		const duplicateOf = existingFiles.find(
-			(file) =>
-				file.episodeIds?.some((id) => episodeIds.includes(id)) &&
-				contentAlreadyPresent(file, queueItem.infoHash, videoFile.size, mediaInfo, isStrmFile)
+		const duplicateOf = await firstMatchOnDisk(
+			existingFiles.filter(
+				(file) =>
+					file.episodeIds?.some((id) => episodeIds.includes(id)) &&
+					contentAlreadyPresent(file, queueItem.infoHash, videoFile.size, mediaInfo, isStrmFile)
+			),
+			seriesFolder,
+			worker,
+			{ seriesId: seriesData.id, queueId: queueItem.id }
 		);
 		if (duplicateOf) {
 			relativePath = duplicateOf.relativePath;

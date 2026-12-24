@@ -7,9 +7,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, writeFile, rm, access, truncate } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm, access, stat, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createTestDb, clearTestDb, type TestDatabase } from '../../../../test/db-helper';
 import {
@@ -146,6 +146,10 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 			size: 123,
 			infoHash: 'shared-hash-abc'
 		});
+		// The row's file, as recorded: the guard only skips for a file that is
+		// really there.
+		await mkdir(join(rootDir, 'Test Movie (2026)'), { recursive: true });
+		await writeFile(join(rootDir, 'Test Movie (2026)', existingRelativePath), Buffer.alloc(123, 1));
 
 		const sourcePath = join(downloadDir, 'Test.Movie.2026.1080p.WEB-DL-GROUP.mkv');
 		await writeFile(sourcePath, Buffer.alloc(1, 1));
@@ -730,18 +734,24 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 				insertedEpisodes.push(ep);
 			}
 
-			// Library already holds E01 and E02 from this exact pack.
+			// Library already holds E01 and E02 from this exact pack, as rows
+			// and as files: the guard only skips for a file that is really there.
+			await mkdir(join(tvRootDir, 'Solo Leveling (2024)', 'Season 01'), { recursive: true });
 			for (const episodeNumber of [1, 2]) {
 				const ep = insertedEpisodes[episodeNumber - 1]!;
+				const relativePath = `Season 01/Solo Leveling (2024) - S01E${String(episodeNumber).padStart(2, '0')} - Episode ${episodeNumber}.mkv`;
 				await testDb.db.insert(episodeFiles).values({
 					id: randomUUID(),
 					seriesId,
 					seasonNumber: 1,
 					episodeIds: [ep.id],
-					relativePath: `Season 01/Solo Leveling (2024) - S01E${String(episodeNumber).padStart(2, '0')} - Episode ${episodeNumber}.mkv`,
+					relativePath,
 					size: 60 * 1024 * 1024,
 					infoHash: 'cour-pack-hash'
 				});
+				const libraryPath = join(tvRootDir, 'Solo Leveling (2024)', relativePath);
+				await writeFile(libraryPath, Buffer.alloc(1, 1));
+				await truncate(libraryPath, 60 * 1024 * 1024);
 				await testDb.db.update(episodes).set({ hasFile: true }).where(eq(episodes.id, ep.id));
 			}
 
@@ -870,6 +880,281 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 				.from(blocklist)
 				.where(eq(blocklist.seriesId, seriesId));
 			expect(entries).toHaveLength(0);
+		});
+	});
+
+	/**
+	 * The guard decides on database rows. Before it skips a transfer, the file
+	 * of the matching row has to be on disk as a regular file of the recorded
+	 * size: a row can outlive its file, and a skipped import is reported as
+	 * imported, after which the download may be removed.
+	 */
+	describe('the matching library file must be on disk as recorded', () => {
+		const SIZE = 60 * 1024 * 1024;
+		// What the mocked probe reports for every download in this file.
+		const MEDIA_INFO = { videoCodec: 'hevc', width: 1920, height: 1080 };
+
+		const MATCHES = [
+			// The same grab again: the hash decides on its own.
+			{ matchedBy: 'infoHash', protocol: 'torrent', infoHash: 'same-grab-hash', mediaInfo: null },
+			// No hash on either side, as for every usenet download.
+			{
+				matchedBy: 'size and media info',
+				protocol: 'usenet',
+				infoHash: undefined,
+				mediaInfo: MEDIA_INFO
+			}
+		] as const;
+		type Match = (typeof MATCHES)[number];
+		type OnDisk = 'as recorded' | 'missing' | 'of another size';
+
+		interface ImportOutcome {
+			success: boolean;
+			importedFiles: Array<{ transferMode: string; destPath: string }>;
+			failedFiles: unknown[];
+		}
+
+		async function putLibraryFile(path: string, onDisk: OnDisk) {
+			if (onDisk === 'missing') return;
+			await mkdir(dirname(path), { recursive: true });
+			await writeFile(path, Buffer.alloc(1, 1));
+			await truncate(path, onDisk === 'as recorded' ? SIZE : SIZE - 1024);
+		}
+
+		async function putDownload(name: string) {
+			const path = join(downloadDir, name);
+			await writeFile(path, Buffer.alloc(1, 1));
+			await truncate(path, SIZE);
+			return path;
+		}
+
+		async function insertQueueItem(overrides: Partial<typeof downloadQueue.$inferInsert>) {
+			const queueItem = makeQueueItem({ outputPath: downloadDir, ...overrides });
+			await testDb.db.insert(downloadQueue).values(queueItem);
+			const [inserted] = await testDb.db
+				.select()
+				.from(downloadQueue)
+				.where(eq(downloadQueue.id, queueItem.id!));
+			return inserted;
+		}
+
+		async function importMovieWithLibraryFile(
+			match: Match,
+			onDisk: OnDisk,
+			relativePath = 'Test Movie (2026) [Bluray-1080p].mkv'
+		) {
+			const movieId = randomUUID();
+			await testDb.db.insert(movies).values({
+				id: movieId,
+				tmdbId: 46,
+				title: 'Test Movie',
+				year: 2026,
+				path: 'Test Movie (2026)',
+				rootFolderId: ROOT_FOLDER_ID,
+				hasFile: true
+			});
+			const libraryPath = join(rootDir, 'Test Movie (2026)', relativePath);
+			await testDb.db.insert(movieFiles).values({
+				id: randomUUID(),
+				movieId,
+				relativePath,
+				size: SIZE,
+				infoHash: match.infoHash,
+				mediaInfo: match.mediaInfo
+			});
+			await putLibraryFile(libraryPath, onDisk);
+			const sourcePath = await putDownload('Test.Movie.2026.1080p.BluRay.x264-GROUP.mkv');
+			const queueItem = await insertQueueItem({
+				title: 'Test.Movie.2026.1080p.BluRay.x264-GROUP',
+				protocol: match.protocol,
+				infoHash: match.infoHash,
+				movieId
+			});
+
+			const worker = new ImportWorker({
+				queueItemId: queueItem.id,
+				mediaType: 'movie',
+				title: 'Test Movie'
+			});
+			const result = await (
+				service as unknown as {
+					importMovie: (
+						queueItem: typeof downloadQueue.$inferSelect,
+						worker: InstanceType<typeof ImportWorker>,
+						importOptions: Record<string, unknown>,
+						canMoveFiles: boolean
+					) => Promise<ImportOutcome>;
+				}
+			).importMovie(queueItem, worker, {}, false);
+			const rows = await testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, movieId));
+			return {
+				result,
+				worker,
+				libraryPath,
+				sourcePath,
+				rowPaths: rows.map((row) => join(rootDir, 'Test Movie (2026)', row.relativePath))
+			};
+		}
+
+		async function importEpisodeWithLibraryFile(
+			match: Match,
+			onDisk: OnDisk,
+			relativePath = 'Season 01/Test Show (2026) - S01E01 - Pilot.mkv'
+		) {
+			const seriesId = randomUUID();
+			await testDb.db.insert(series).values({
+				id: seriesId,
+				tmdbId: 9300,
+				title: 'Test Show',
+				year: 2026,
+				path: 'Test Show (2026)',
+				rootFolderId: TV_ROOT_FOLDER_ID,
+				seasonFolder: true
+			});
+			await testDb.db.insert(seasons).values({ seriesId, seasonNumber: 1 });
+			const [episode] = await testDb.db
+				.insert(episodes)
+				.values({ seriesId, seasonNumber: 1, episodeNumber: 1, title: 'Pilot', hasFile: true })
+				.returning();
+			const libraryPath = join(tvRootDir, 'Test Show (2026)', relativePath);
+			await testDb.db.insert(episodeFiles).values({
+				id: randomUUID(),
+				seriesId,
+				seasonNumber: 1,
+				episodeIds: [episode.id],
+				relativePath,
+				size: SIZE,
+				infoHash: match.infoHash,
+				mediaInfo: match.mediaInfo
+			});
+			await putLibraryFile(libraryPath, onDisk);
+			const sourcePath = await putDownload('Test.Show.S01E01.1080p.WEB-DL.x264-GROUP.mkv');
+			const queueItem = await insertQueueItem({
+				title: 'Test.Show.S01E01.1080p.WEB-DL.x264-GROUP',
+				protocol: match.protocol,
+				infoHash: match.infoHash,
+				seriesId,
+				seasonNumber: 1,
+				episodeIds: [episode.id]
+			});
+
+			const worker = new ImportWorker({
+				queueItemId: queueItem.id,
+				mediaType: 'episode',
+				title: 'Test Show'
+			});
+			const result = await (
+				service as unknown as {
+					importSeries: (
+						queueItem: typeof downloadQueue.$inferSelect,
+						worker: InstanceType<typeof ImportWorker>,
+						importOptions: Record<string, unknown>,
+						canMoveFiles: boolean
+					) => Promise<ImportOutcome>;
+				}
+			).importSeries(queueItem, worker, {}, false);
+			const rows = await testDb.db
+				.select()
+				.from(episodeFiles)
+				.where(eq(episodeFiles.seriesId, seriesId));
+			return {
+				result,
+				worker,
+				libraryPath,
+				sourcePath,
+				rowPaths: rows.map((row) => join(tvRootDir, 'Test Show (2026)', row.relativePath))
+			};
+		}
+
+		type Outcome = Awaited<ReturnType<typeof importMovieWithLibraryFile>>;
+
+		function warnedAboutLibraryFile({ worker, libraryPath }: Outcome): boolean {
+			return worker.logs.some(
+				(entry) => entry.level === 'warn' && entry.message.includes(basename(libraryPath))
+			);
+		}
+
+		async function expectSkipped(outcome: Outcome) {
+			const { result, libraryPath, sourcePath, rowPaths } = outcome;
+			expect(result.success).toBe(true);
+			expect(result.failedFiles).toHaveLength(0);
+			expect(result.importedFiles.map((file) => file.transferMode)).toEqual(['skip-duplicate']);
+			expect(rowPaths).toEqual([libraryPath]);
+			expect((await stat(libraryPath)).size).toBe(SIZE);
+			await expect(access(sourcePath)).resolves.toBeUndefined();
+			expect(warnedAboutLibraryFile(outcome)).toBe(false);
+		}
+
+		async function expectTransferred(outcome: Outcome) {
+			const { result, sourcePath, rowPaths } = outcome;
+			expect(result.success).toBe(true);
+			expect(result.failedFiles).toHaveLength(0);
+			expect(result.importedFiles).toHaveLength(1);
+			expect(result.importedFiles[0].transferMode).not.toBe('skip-duplicate');
+			// The download really is in the library now, and has a row.
+			const destPath = result.importedFiles[0].destPath;
+			const onDisk = await stat(destPath);
+			expect(onDisk.isFile()).toBe(true);
+			expect(onDisk.size).toBe(SIZE);
+			expect(rowPaths).toContain(destPath);
+			await expect(access(sourcePath)).resolves.toBeUndefined();
+			expect(warnedAboutLibraryFile(outcome)).toBe(true);
+		}
+
+		describe.each(MATCHES)('when the row matches by $matchedBy', (match) => {
+			it('still skips a movie whose file is there', async () => {
+				await expectSkipped(await importMovieWithLibraryFile(match, 'as recorded'));
+			});
+
+			it.each(['missing', 'of another size'] as const)(
+				'transfers a movie whose library file is %s',
+				async (onDisk) => {
+					await expectTransferred(await importMovieWithLibraryFile(match, onDisk));
+				}
+			);
+
+			it('still skips an episode whose file is there', async () => {
+				await expectSkipped(await importEpisodeWithLibraryFile(match, 'as recorded'));
+			});
+
+			it.each(['missing', 'of another size'] as const)(
+				'transfers an episode whose library file is %s',
+				async (onDisk) => {
+					await expectTransferred(await importEpisodeWithLibraryFile(match, onDisk));
+				}
+			);
+		});
+
+		// The usual case of a repeated download: the import writes to the very
+		// path the stale row names.
+		describe('when the leftover sits where the import writes to', () => {
+			const usenet = MATCHES[1];
+
+			async function expectReplacedInPlace(outcome: Outcome) {
+				await expectTransferred(outcome);
+				expect(outcome.result.importedFiles[0].destPath).toBe(outcome.libraryPath);
+				expect(outcome.rowPaths).toEqual([outcome.libraryPath]);
+			}
+
+			it('replaces a movie file of another size and keeps one row', async () => {
+				await expectReplacedInPlace(
+					await importMovieWithLibraryFile(
+						usenet,
+						'of another size',
+						'Test Movie (2026) [Bluray-1080p][x264]-GROUP.mkv'
+					)
+				);
+			});
+
+			it('replaces an episode file of another size and keeps one row', async () => {
+				await expectReplacedInPlace(
+					await importEpisodeWithLibraryFile(
+						usenet,
+						'of another size',
+						'Season 01/Test Show (2026) - S01E01 - Pilot [WEB-DL-1080p][x264]-GROUP.mkv'
+					)
+				);
+			});
 		});
 	});
 });
