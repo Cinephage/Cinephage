@@ -23,9 +23,11 @@ export interface ReleaseEventBackfillOptions {
  * naturally resumable: every run continues where the previous one stopped, and
  * a cancelled run simply leaves the remainder for next time. The order is
  * random, or enough movies TMDB has no date for would fill every run and keep
- * the others out. Movies added by
- * smartlists or imports never had release dates written at all, so the backfill
- * fetches from TMDB instead of copying the legacy columns.
+ * the others out. Those movies still take a share of each run, as nothing
+ * records that they were tried: `limit` bounds that cost.
+ *
+ * Movies added by smartlists or imports never had release dates written at all,
+ * so the backfill fetches from TMDB instead of copying the legacy columns.
  */
 export async function executeReleaseEventBackfillTask(
 	ctx: TaskExecutionContext | null,
