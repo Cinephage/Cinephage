@@ -120,6 +120,7 @@
 					ids={rows.map((row) => row.id)}
 					{selectable}
 					{showProgress}
+					showYear={kind !== 'artist'}
 					{selectedItems}
 					{sortField}
 					{sortDirection}

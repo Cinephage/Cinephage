@@ -29,6 +29,9 @@ export interface AlbumCardData {
 	/** Tracks that actually have a file, the way a series counts episode files.
 	 *  Undefined where the caller has no library tracklist to count (Discover). */
 	fileTrackCount?: number | null;
+	/** Bytes of the album's files, and when it was added; library lists only. */
+	sizeBytes?: number | null;
+	added?: string | null;
 }
 
 export interface ArtistCardData {
@@ -43,6 +46,10 @@ export interface ArtistCardData {
 	mbid?: string | null;
 	type?: string | null;
 	country?: string | null;
+	/** Downloaded bytes, add date and profile in force; library lists only. */
+	sizeBytes?: number | null;
+	added?: string | null;
+	effectiveProfileId?: string | null;
 }
 
 /** Everything the album hero renders: the album row plus its edition facts. */

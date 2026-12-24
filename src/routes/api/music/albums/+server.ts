@@ -47,6 +47,7 @@ const listQuerySchema = z.object({
 	monitor: z.enum(['all', 'monitored', 'unmonitored']).default('all'),
 	libraryId: z.string().trim().min(1).optional(),
 	quality: z.string().trim().min(1).optional(),
+	release: z.enum(['Album', 'EP', 'Single']).optional(),
 	sort: z
 		.enum([
 			'artist-asc',

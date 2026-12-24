@@ -26,6 +26,7 @@ import { albums, artists, libraries, trackFiles } from '#lib/server/db/schema.js
 
 export type LibraryFileFilter = 'all' | 'downloaded' | 'missing';
 export type LibraryMonitorFilter = 'all' | 'monitored' | 'unmonitored';
+export type AlbumReleaseType = 'Album' | 'EP' | 'Single';
 
 export type AlbumListSort =
 	'artist-asc' | 'title-asc' | 'year-desc' | 'year-asc' | 'tracks-desc' | 'size-desc' | 'size-asc';
@@ -39,6 +40,8 @@ export interface MusicLibraryFilter {
 	libraryId?: string | null;
 	/** The effective profile a grab would use, not only an explicit override. */
 	quality?: string | null;
+	/** Release type; narrows the album list only. */
+	release?: AlbumReleaseType;
 }
 
 /**
@@ -93,6 +96,10 @@ export function albumFilter(
 			: options.file === 'missing'
 				? and(eq(albums.hasFile, false), isNull(albums.streamSource))
 				: undefined,
+		// An album stored without a type is an album, as discography adds treat it.
+		options.release
+			? eq(sql`coalesce(${albums.primaryType}, 'Album')`, options.release)
+			: undefined,
 		albumSearch(options.q)
 	].filter((value): value is SQL => Boolean(value));
 

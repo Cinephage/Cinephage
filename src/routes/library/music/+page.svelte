@@ -1,19 +1,9 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
-	import { invalidateAll, replaceState, goto } from '$app/navigation';
+	import { invalidateAll, replaceState } from '$app/navigation';
 	import type { PageData } from './$types.js';
-	import {
-		EighthNotes,
-		Eye,
-		EyeOff,
-		Loader2,
-		Search,
-		ChevronDown,
-		Plus,
-		Mic2,
-		Disc3
-	} from '@lucide/svelte';
+	import { EighthNotes, Eye, EyeOff, Search, ChevronDown, Plus, Mic2, Disc3 } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import LibraryMediaCard from '#lib/components/library/LibraryMediaCard.svelte';
@@ -35,7 +25,9 @@
 	import LibraryBulkActionBar from '#lib/components/library/LibraryBulkActionBar.svelte';
 	import { createListSelection } from '#lib/components/library/list/list-selection.svelte.js';
 	import LibrarySelectControls from '#lib/components/library/list/LibrarySelectControls.svelte';
-	import ConfirmationModal from '#lib/components/ui/modal/ConfirmationModal.svelte';
+	import DeleteConfirmationModal from '#lib/components/ui/modal/DeleteConfirmationModal.svelte';
+	import BulkDeleteModal from '#lib/components/library/BulkDeleteModal.svelte';
+	import ArtistReleasesModal from '#lib/components/music/ArtistReleasesModal.svelte';
 	import BulkQualityProfileModal from '#lib/components/library/BulkQualityProfileModal.svelte';
 	import InfiniteSentinel from '#lib/components/ui/InfiniteSentinel.svelte';
 	import type { ArtistCardData, TrackTableRow } from '#lib/components/music/music-card.js';
@@ -77,6 +69,8 @@
 	let monitorFilter = $state<MonitorFilter>((initial.get('monitor') as MonitorFilter) ?? 'all');
 	let libraryFilter = $state(initial.get('library') ?? 'all');
 	let qualityFilter = $state(initial.get('quality') ?? 'all');
+	/** Release type (album, EP, single); the albums view only. */
+	let releaseFilter = $state(initial.get('release') ?? 'all');
 	let sortField = $state(
 		initial.get('sort') ??
 			(initialBrowse === 'songs'
@@ -192,6 +186,7 @@
 			},
 			ALBUM_SORTS.includes(sortField) ? sortField : 'artist-asc'
 		);
+		if (browse === 'albums' && releaseFilter !== 'all') params.set('release', releaseFilter);
 		albumsLoading = true;
 		if (reset) albums = [];
 		try {
@@ -313,6 +308,7 @@
 		void libraryFilter;
 		void qualityFilter;
 		void sortField;
+		void releaseFilter;
 		if (typeof window === 'undefined') return;
 		if (browse !== 'albums' && !searching) return;
 		if (skipFirstAlbumsFetch) {
@@ -402,15 +398,6 @@
 				options: { value: string; label: string }[];
 			}> = [
 				{
-					key: 'type',
-					label: m.music_typeLabel(),
-					options: [
-						{ value: 'artists', label: m.music_tabArtists() },
-						{ value: 'albums', label: m.music_tabAlbums() },
-						{ value: 'songs', label: m.music_tabSongs() }
-					]
-				},
-				{
 					key: 'file',
 					label: m.music_filterFile(),
 					options: [
@@ -420,6 +407,18 @@
 					]
 				}
 			];
+			if (browse === 'albums') {
+				options.unshift({
+					key: 'release',
+					label: m.music_typeLabel(),
+					options: [
+						{ value: 'all', label: m.common_all() },
+						{ value: 'Album', label: m.music_tabAlbum() },
+						{ value: 'EP', label: m.music_releaseTypeEp() },
+						{ value: 'Single', label: m.music_releaseTypeSingle() }
+					]
+				});
+			}
 			if (data.libraries.length > 1) {
 				options.push({
 					key: 'library',
@@ -459,7 +458,7 @@
 	);
 
 	const activeFilterCount = $derived(
-		(browse === 'artists' ? 0 : 1) +
+		(browse === 'albums' && releaseFilter !== 'all' ? 1 : 0) +
 			(fileFilter === 'all' ? 0 : 1) +
 			(monitorFilter === 'all' ? 0 : 1) +
 			(libraryFilter === 'all' ? 0 : 1) +
@@ -488,6 +487,7 @@
 		if (monitorFilter !== 'all') params.set('monitor', monitorFilter);
 		if (libraryFilter !== 'all') params.set('library', libraryFilter);
 		if (qualityFilter !== 'all') params.set('quality', qualityFilter);
+		if (browse === 'albums' && releaseFilter !== 'all') params.set('release', releaseFilter);
 		if (sortField !== sortOptions[0]?.value) params.set('sort', sortField);
 		const next = params.toString();
 		const current = window.location.search.replace(/^\?/, '');
@@ -499,6 +499,7 @@
 		monitorFilter = 'all';
 		libraryFilter = 'all';
 		qualityFilter = 'all';
+		releaseFilter = 'all';
 	}
 
 	/** The ids behind the current filters, not only the rows on screen. */
@@ -510,6 +511,7 @@
 			{ idsOnly: '1' },
 			sorts.includes(sortField) ? sortField : browse === 'artists' ? 'name-asc' : 'artist-asc'
 		);
+		if (browse === 'albums' && releaseFilter !== 'all') params.set('release', releaseFilter);
 		const response = await fetch(withBase(`${endpoint}?${params}`));
 		const body = await response.json().catch(() => ({}));
 		if (!response.ok) {
@@ -589,39 +591,103 @@
 	async function toggleAlbumMonitored(id: string) {
 		const album = albums.find((entry) => entry.id === id);
 		if (!album) return;
-		if (await setMonitored([id], !album.monitored)) await refreshAfterChange();
+		const monitored = !album.monitored;
+		if (!(await setMonitored([id], monitored))) return;
+		toastMonitored(album.title, monitored);
+		await refreshAfterChange();
 	}
 
 	async function toggleArtistMonitored(id: string) {
 		const artist = artists.find((entry) => entry.id === id);
 		if (!artist) return;
-		if (await setArtistsMonitored([id], !artist.monitored)) await refreshAfterChange();
+		const monitored = !artist.monitored;
+		if (!(await setArtistsMonitored([id], monitored))) return;
+		toastMonitored(artist.name, monitored);
+		await refreshAfterChange();
 	}
 
-	async function removeAlbum(id: string) {
+	function toastMonitored(name: string, monitored: boolean) {
+		toasts.success(monitored ? m.music_nowMonitored({ name }) : m.music_nowUnmonitored({ name }));
+	}
+
+	/** The row being deleted; null while the dialog is closed. */
+	let deleteTarget = $state<{
+		kind: 'artist' | 'album';
+		id: string;
+		name: string;
+		hasFiles: boolean;
+	} | null>(null);
+	let deleting = $state(false);
+
+	function askRemoveAlbum(id: string) {
 		const album = albums.find((entry) => entry.id === id);
-		const response = await fetch(withBase(`/api/music/albums/${id}?removeFromLibrary=true`), {
-			method: 'DELETE'
-		});
-		if (!response.ok) {
-			toasts.error(m.common_failedToSave());
-			return;
-		}
-		toasts.success(m.music_removedAlbum({ title: album?.title ?? '' }));
-		await refreshAfterChange();
+		if (!album) return;
+		deleteTarget = {
+			kind: 'album',
+			id,
+			name: album.title,
+			hasFiles: Boolean(album.hasFile) || Boolean(album.streamSource)
+		};
 	}
 
-	async function removeArtist(id: string) {
+	function askRemoveArtist(id: string) {
 		const artist = artists.find((entry) => entry.id === id);
-		const response = await fetch(withBase(`/api/music/artists/${id}?removeFromLibrary=true`), {
-			method: 'DELETE'
-		});
-		if (!response.ok) {
-			toasts.error(m.common_failedToSave());
-			return;
+		if (!artist) return;
+		deleteTarget = {
+			kind: 'artist',
+			id,
+			name: artist.name,
+			hasFiles: artist.inLibraryCount > 0
+		};
+	}
+
+	async function confirmRemove(deleteFiles: boolean, removeFromLibrary: boolean) {
+		const target = deleteTarget;
+		if (!target || deleting) return;
+		deleting = true;
+		try {
+			const params = new SvelteURLSearchParams({
+				deleteFiles: String(deleteFiles),
+				removeFromLibrary: String(removeFromLibrary)
+			});
+			const path = target.kind === 'artist' ? 'artists' : 'albums';
+			const response = await fetch(withBase(`/api/music/${path}/${target.id}?${params}`), {
+				method: 'DELETE'
+			});
+			if (!response.ok) {
+				const body = await response.json().catch(() => ({}));
+				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				return;
+			}
+			if (removeFromLibrary) {
+				toasts.success(
+					target.kind === 'artist'
+						? m.music_removedArtist({ name: target.name })
+						: m.music_removedAlbum({ title: target.name })
+				);
+			} else if (deleteFiles) {
+				toasts.success(
+					target.kind === 'artist' ? m.music_artistFilesDeleted() : m.music_albumFilesDeleted()
+				);
+			} else {
+				toasts.success(m.library_filesUnmatched());
+			}
+			deleteTarget = null;
+			await refreshAfterChange();
+		} catch (err) {
+			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
+		} finally {
+			deleting = false;
 		}
-		toasts.success(m.music_removedArtist({ name: artist?.name ?? '' }));
-		await refreshAfterChange();
+	}
+
+	/** Manual grab opens over the list; the row's own page is never visited. */
+	let albumSearchTarget = $state<{ id: string; title: string; artistName: string } | null>(null);
+	let artistSearchTarget = $state<{ id: string; name: string } | null>(null);
+
+	function openArtistSearch(id: string) {
+		const artist = artists.find((entry) => entry.id === id);
+		if (artist) artistSearchTarget = { id, name: artist.name };
 	}
 
 	/** Song rows search their album - the unit acquisition actually acts on. */
@@ -677,24 +743,48 @@
 	}
 
 	function openAlbumSearch(id: string) {
-		void goto(resolvePath(`/library/music/${id}?search=1`));
+		const album = albums.find((entry) => entry.id === id);
+		if (album) albumSearchTarget = { id, title: album.title, artistName: album.artistName };
 	}
 
+	/** Auto-grab for an artist: every album without a file, a few per request. */
 	async function searchDiscography(id: string) {
-		for (;;) {
-			const response = await fetch(withBase(`/api/music/artists/${id}/search`), {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ limit: 5 })
-			});
-			const body = await response.json();
-			if (!response.ok) {
-				toasts.error(body.details ?? body.error ?? m.music_searchFailed());
-				return;
-			}
-			if (!body.remaining) break;
+		const artist = artists.find((entry) => entry.id === id);
+		if (artist && artist.inLibraryCount >= artist.albumCount) {
+			toasts.info(m.music_noMissing());
+			return;
 		}
-		await refreshAfterChange();
+		toasts.info(m.music_addSearching());
+		const attempted = new SvelteSet<string>();
+		let grabbed = 0;
+		try {
+			for (let batch = 0; batch < 12; batch += 1) {
+				const response = await fetch(withBase(`/api/music/artists/${id}/search`), {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ limit: 5, excludeIds: [...attempted] })
+				});
+				const body = await response.json().catch(() => ({}));
+				if (!response.ok) {
+					toasts.error(body.details ?? body.error ?? m.music_searchFailed());
+					return;
+				}
+				for (const entry of body.results ?? []) {
+					if (entry?.albumId) attempted.add(entry.albumId);
+				}
+				grabbed += body.grabbed ?? 0;
+				if (!body.remaining || !body.searched) break;
+			}
+			if (grabbed > 0) toasts.success(m.music_discographyGrabbed({ count: grabbed }));
+			else toasts.info(m.music_noArtistReleases());
+			await refreshAfterChange();
+		} catch (err) {
+			toasts.error(err instanceof Error ? err.message : m.music_searchFailed());
+		}
+	}
+
+	function profileName(id: string | null | undefined): string | null {
+		return data.qualityProfiles.find((profile) => profile.id === id)?.name ?? null;
 	}
 
 	const selection = createListSelection();
@@ -790,36 +880,6 @@
 		}
 	}
 
-	/**
-	 * The library's own "search missing": every monitored album with no file,
-	 * whatever the shelf currently shows. This is the music counterpart of the
-	 * series page's missing-episode search - the thing the library had no button
-	 * for at all.
-	 */
-	async function searchMissingAlbums() {
-		bulkLoading = true;
-		bulkAction = 'grab';
-		try {
-			const listing = await fetch(
-				withBase('/api/music/albums?idsOnly=1&file=missing&monitor=monitored')
-			);
-			const body = await listing.json().catch(() => ({}));
-			const ids: string[] = Array.isArray(body.ids) ? body.ids : [];
-			if (ids.length === 0) {
-				toasts.info(m.music_noMissing());
-				return;
-			}
-			const grabbed = await grabAlbums(ids);
-			toasts.success(m.music_bulkGrabbed({ count: grabbed, total: ids.length }));
-			await refreshAfterChange();
-		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : m.music_searchFailed());
-		} finally {
-			bulkLoading = false;
-			bulkAction = null;
-		}
-	}
-
 	async function bulkQuality(profileId: string | null) {
 		const ids = [...selection.ids];
 		if (ids.length === 0) return;
@@ -850,7 +910,7 @@
 		}
 	}
 
-	async function bulkRemoveSelected() {
+	async function bulkRemoveSelected(deleteFiles: boolean, removeFromLibrary: boolean) {
 		const ids = [...selection.ids];
 		if (ids.length === 0) return;
 		bulkLoading = true;
@@ -858,17 +918,22 @@
 		try {
 			let removed = 0;
 			for (const id of ids) {
-				const endpoint =
-					browse === 'artists'
-						? `/api/music/artists/${id}?removeFromLibrary=true`
-						: `/api/music/albums/${id}?removeFromLibrary=true`;
+				const params = `deleteFiles=${deleteFiles}&removeFromLibrary=${removeFromLibrary}`;
+				const path = browse === 'artists' ? 'artists' : 'albums';
+				const endpoint = `/api/music/${path}/${id}?${params}`;
 				const response = await fetch(withBase(endpoint), { method: 'DELETE' });
 				if (response.ok) removed += 1;
 			}
 			removeSelectedOpen = false;
 			selection.clear();
 			if (removed === ids.length) {
-				toasts.success(m.music_removedSelected({ count: removed }));
+				toasts.success(
+					removeFromLibrary
+						? m.music_removedSelected({ count: removed })
+						: deleteFiles
+							? m.music_selectedFilesDeleted({ count: removed })
+							: m.library_filesUnmatched()
+				);
 			} else {
 				toasts.error(m.common_failedToSave());
 			}
@@ -917,21 +982,6 @@
 					<Plus class="h-4 w-4" />
 					<span class="hidden xl:inline">{m.music_addMusic()}</span>
 				</button>
-				{#if browse === 'albums'}
-					<button
-						class="btn gap-1.5 btn-ghost btn-xs sm:btn-sm"
-						onclick={searchMissingAlbums}
-						disabled={bulkLoading}
-						title={m.music_searchMissing()}
-					>
-						{#if bulkLoading && bulkAction === 'grab'}
-							<Loader2 class="h-4 w-4 animate-spin" />
-						{:else}
-							<Search class="h-4 w-4" />
-						{/if}
-						<span class="hidden xl:inline">{m.music_searchMissing()}</span>
-					</button>
-				{/if}
 			{/if}
 
 			{#if selectable}
@@ -1049,14 +1099,17 @@
 						</ul>
 					{:else}
 						<LibraryMediaTable
-							rows={artists.map((artist) => artistRowView(artist))}
+							rows={artists.map((artist) =>
+								artistRowView(artist, profileName(artist.effectiveProfileId))
+							)}
 							kind="artist"
 							selectedItems={selectedIds}
 							selectable={selectable && selection.mode}
 							onSelectChange={selection.toggle}
 							onMonitorToggle={isAdminUser ? toggleArtistMonitored : undefined}
 							onAutoGrab={isAdminUser ? searchDiscography : undefined}
-							onDelete={isAdminUser ? removeArtist : undefined}
+							onManualGrab={isAdminUser ? openArtistSearch : undefined}
+							onDelete={isAdminUser ? askRemoveArtist : undefined}
 						/>
 					{/if}
 				</section>
@@ -1090,11 +1143,11 @@
 							selectedItems={selectedIds}
 							selectable={selectable && selection.mode}
 							onSelectChange={selection.toggle}
-							columnLabels={{ quality: m.music_typeLabel(), size: m.music_tracksLabel() }}
+							columnLabels={{ quality: m.music_typeLabel() }}
 							onMonitorToggle={isAdminUser ? toggleAlbumMonitored : undefined}
 							onAutoGrab={isAdminUser ? searchAlbum : undefined}
 							onManualGrab={isAdminUser ? openAlbumSearch : undefined}
-							onDelete={isAdminUser ? removeAlbum : undefined}
+							onDelete={isAdminUser ? askRemoveAlbum : undefined}
 						/>
 					{/if}
 				</section>
@@ -1202,11 +1255,11 @@
 							selectedItems={selectedIds}
 							selectable={selectable && selection.mode}
 							onSelectChange={selection.toggle}
-							columnLabels={{ quality: m.music_typeLabel(), size: m.music_tracksLabel() }}
+							columnLabels={{ quality: m.music_typeLabel() }}
 							onMonitorToggle={isAdminUser ? toggleAlbumMonitored : undefined}
 							onAutoGrab={isAdminUser ? searchAlbum : undefined}
 							onManualGrab={isAdminUser ? openAlbumSearch : undefined}
-							onDelete={isAdminUser ? removeAlbum : undefined}
+							onDelete={isAdminUser ? askRemoveAlbum : undefined}
 						/>
 					{/if}
 				</div>
@@ -1240,14 +1293,17 @@
 						</ul>
 					{:else}
 						<LibraryMediaTable
-							rows={artists.map((artist) => artistRowView(artist))}
+							rows={artists.map((artist) =>
+								artistRowView(artist, profileName(artist.effectiveProfileId))
+							)}
 							kind="artist"
 							selectedItems={selectedIds}
 							selectable={selectable && selection.mode}
 							onSelectChange={selection.toggle}
 							onMonitorToggle={isAdminUser ? toggleArtistMonitored : undefined}
 							onAutoGrab={isAdminUser ? searchDiscography : undefined}
-							onDelete={isAdminUser ? removeArtist : undefined}
+							onManualGrab={isAdminUser ? openArtistSearch : undefined}
+							onDelete={isAdminUser ? askRemoveArtist : undefined}
 						/>
 					{/if}
 				</div>
@@ -1279,15 +1335,25 @@
 		onCancel={() => (qualityOpen = false)}
 	/>
 
-	<ConfirmationModal
+	<BulkDeleteModal
 		open={removeSelectedOpen}
-		title={m.action_remove()}
-		message={m.music_removeSelectedConfirm({ count: selection.count })}
-		confirmLabel={m.action_remove()}
-		confirmVariant="error"
+		selectedCount={selection.count}
+		itemNoun={bulkItemLabel}
 		loading={bulkLoading}
 		onConfirm={bulkRemoveSelected}
 		onCancel={() => (removeSelectedOpen = false)}
+	/>
+
+	<DeleteConfirmationModal
+		open={deleteTarget !== null}
+		title={deleteTarget?.kind === 'album'
+			? m.music_removeAlbum()
+			: m.music_removeArtist({ name: deleteTarget?.name ?? '' })}
+		itemName={deleteTarget?.name ?? ''}
+		hasFiles={deleteTarget?.hasFiles ?? false}
+		loading={deleting}
+		onConfirm={confirmRemove}
+		onCancel={() => (deleteTarget = null)}
 	/>
 
 	<LibraryDrawer
@@ -1296,7 +1362,7 @@
 		{filterOptions}
 		currentSort={sortField}
 		currentFilters={{
-			type: browse,
+			release: releaseFilter,
 			file: fileFilter,
 			monitor: monitorFilter,
 			library: libraryFilter,
@@ -1306,11 +1372,7 @@
 		onClose={() => (drawerOpen = false)}
 		onSortChange={(value) => (sortField = value)}
 		onFilterChange={(key, value) => {
-			if (key === 'type') {
-				browse = value as Browse;
-				sortField = defaultSort(value as Browse);
-				selection.clear();
-			}
+			if (key === 'release') releaseFilter = value;
 			if (key === 'file') fileFilter = value as FileFilter;
 			if (key === 'monitor') monitorFilter = value as MonitorFilter;
 			if (key === 'library') libraryFilter = value;
@@ -1331,6 +1393,23 @@
 		onClose={() => (songSearch = null)}
 	/>
 {/if}
+
+{#if albumSearchTarget}
+	<MusicSearchModal
+		open
+		albumId={albumSearchTarget.id}
+		albumTitle={albumSearchTarget.title}
+		artistName={albumSearchTarget.artistName}
+		onClose={() => (albumSearchTarget = null)}
+	/>
+{/if}
+
+<ArtistReleasesModal
+	open={artistSearchTarget !== null}
+	artistId={artistSearchTarget?.id ?? ''}
+	artistName={artistSearchTarget?.name ?? ''}
+	onClose={() => (artistSearchTarget = null)}
+/>
 
 <MusicAddModal
 	open={addOpen}

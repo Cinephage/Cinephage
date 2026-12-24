@@ -1,7 +1,7 @@
 import { asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '#lib/server/db/index.js';
-import { albums, artists, mediaItems } from '#lib/server/db/schema.js';
+import { albums, artists, libraries, mediaItems, trackFiles } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { musicBrainz, MusicBrainzError, pickPrimaryRelease } from './musicbrainz.js';
@@ -418,6 +418,11 @@ export class MusicArtistService {
 				name: artists.name,
 				mbid: artists.mbid,
 				monitored: artists.monitored,
+				added: artists.added,
+				// What the artist's grabs would use: their own profile, else the library's.
+				effectiveProfileId: sql<string>`coalesce(${artists.qualityProfileId}, (select ${libraries.qualityProfileId} from ${libraries} where ${libraries.id} = ${artists.libraryId}), ${defaultProfileId})`,
+				// A subquery, not a join: joining files would multiply the album counts.
+				sizeBytes: sql<number>`(select coalesce(sum(tf.size_bytes), 0) from ${trackFiles} tf join ${albums} a3 on a3.id = tf.album_id where a3.artist_id = ${artists.id})`,
 				albumCount: count(albums.id),
 				inLibraryCount: sql<number>`sum(case when ${albums.hasFile} = 1 or ${albums.streamSource} is not null then 1 else 0 end)`,
 				coverAlbumId: sql<
@@ -437,7 +442,8 @@ export class MusicArtistService {
 		return {
 			rows: rows.map((row) => ({
 				...row,
-				inLibraryCount: Number(row.inLibraryCount)
+				inLibraryCount: Number(row.inLibraryCount),
+				sizeBytes: Number(row.sizeBytes)
 			})),
 			total
 		};

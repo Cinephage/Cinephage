@@ -1270,6 +1270,8 @@ export class MusicAlbumService {
 				artistName: artists.name,
 				artistMbid: artists.mbid,
 				year: albums.year,
+				primaryType: albums.primaryType,
+				added: albums.added,
 				trackCount: albums.trackCount,
 				duration: albums.duration,
 				hasFile: albums.hasFile,

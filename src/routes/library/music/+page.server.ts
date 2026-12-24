@@ -41,6 +41,11 @@ function loadInitialRows(url: URL) {
 	const qualityParam = url.searchParams.get('quality') ?? 'all';
 	const quality = qualityParam !== 'all' ? qualityParam : undefined;
 	const rawSort = url.searchParams.get('sort');
+	const releaseParam = url.searchParams.get('release');
+	const release =
+		releaseParam === 'Album' || releaseParam === 'EP' || releaseParam === 'Single'
+			? releaseParam
+			: undefined;
 
 	if (tab === 'artists') {
 		const sort = (
@@ -69,6 +74,7 @@ function loadInitialRows(url: URL) {
 			monitor: monitor as 'all' | 'monitored' | 'unmonitored',
 			libraryId,
 			quality,
+			release,
 			sort,
 			offset: 0,
 			limit: PAGE_SIZE

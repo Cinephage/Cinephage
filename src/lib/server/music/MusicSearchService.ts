@@ -483,6 +483,8 @@ export class MusicSearchService {
 		artistId: string;
 		artist: string;
 		candidates: Array<MusicReleaseCandidate & { albumId: string; albumTitle: string }>;
+		/** Null when the artist has no albums, so nothing was searched. */
+		meta: MusicSearchMeta | null;
 	}> {
 		const profile = options.profile ?? musicProfileService.resolveForArtist(artistId);
 		const artistRow = db
@@ -498,7 +500,7 @@ export class MusicSearchService {
 			.where(eq(albums.artistId, artistId))
 			.all();
 		if (albumRows.length === 0) {
-			return { artistId, artist: artistRow.name, candidates: [] };
+			return { artistId, artist: artistRow.name, candidates: [], meta: null };
 		}
 
 		const manager = await getIndexerManager();
@@ -533,7 +535,13 @@ export class MusicSearchService {
 			'[MusicSearch] artist release search'
 		);
 
-		return { artistId, artist: artistRow.name, candidates: rankCandidates(filed) };
+		const ranked = rankCandidates(filed);
+		return {
+			artistId,
+			artist: artistRow.name,
+			candidates: ranked,
+			meta: buildSearchMeta(result, filed.length, ranked, null)
+		};
 	}
 }
 

@@ -147,9 +147,11 @@
 		{/if}
 	</td>
 
-	<td>
-		<span class="text-base">{row.year ?? '-'}</span>
-	</td>
+	{#if row.kind !== 'artist'}
+		<td>
+			<span class="text-base">{row.year ?? '-'}</span>
+		</td>
+	{/if}
 
 	<td>
 		<div class="flex items-center gap-1.5">

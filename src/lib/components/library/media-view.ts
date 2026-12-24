@@ -291,23 +291,26 @@ export function albumRowView(album: AlbumCardData): MediaRowView {
 		...albumCardView(album),
 		qualityBadges: album.primaryType ? [{ label: album.primaryType, type: 'type' }] : [],
 		profileLabel: null,
-		sizeLabel: album.trackCount ? m.music_tracksShort({ count: album.trackCount }) : null,
+		sizeLabel: formatBytesOrNull(album.sizeBytes ?? 0),
 		progressLabel:
 			album.fileTrackCount != null && album.trackCount
 				? `${album.fileTrackCount}/${album.trackCount}`
 				: null,
-		added: null
+		added: album.added ?? null
 	};
 }
 
-export function artistRowView(artist: ArtistCardData): MediaRowView {
+export function artistRowView(
+	artist: ArtistCardData,
+	profileName: string | null = null
+): MediaRowView {
 	return {
 		...artistCardView(artist),
-		qualityBadges: artist.type ? [{ label: artist.type, type: 'type' }] : [],
-		profileLabel: null,
-		sizeLabel: m.music_albumsCount({ count: artist.albumCount }),
+		qualityBadges: [],
+		profileLabel: profileName,
+		sizeLabel: formatBytesOrNull(artist.sizeBytes ?? 0),
 		progressLabel: `${artist.inLibraryCount}/${artist.albumCount}`,
-		added: null
+		added: artist.added ?? null
 	};
 }
 

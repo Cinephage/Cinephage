@@ -11,6 +11,8 @@
 	import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
 	import SearchHeader from '#lib/components/search/SearchHeader.svelte';
+	import SearchStats from '#lib/components/search/SearchStats.svelte';
+	import { downloadDebugJson as downloadJsonFile } from '#lib/components/search/debug-export.js';
 	import SearchFilters from '#lib/components/search/SearchFilters.svelte';
 	import SearchResultsList from '#lib/components/search/SearchResultsList.svelte';
 	import type { Release } from '#lib/components/search/SearchResultRow.svelte';
@@ -47,6 +49,24 @@
 		albumTitle: string;
 	}
 
+	/** Mirrors MusicSearchService.MusicSearchMeta - the response's `meta` field. */
+	interface SearchMeta {
+		totalResults: number;
+		rejectedCount: number;
+		searchTimeMs: number;
+		indexerCount: number;
+		indexerResults: Record<
+			string,
+			{ name: string; count: number; durationMs: number; error?: string }
+		>;
+		rejectedIndexers?: Array<{
+			indexerId: string;
+			indexerName: string;
+			reason: 'searchType' | 'searchSource' | 'disabled' | 'backoff' | 'indexerFilter' | 'protocol';
+			message: string;
+		}>;
+	}
+
 	type Props = {
 		open: boolean;
 		artistId: string;
@@ -60,6 +80,11 @@
 	/** The album each release was filed under - Release itself has no album field. */
 	const albumIdByKey = new SvelteMap<string, string>();
 	let searching = $state(false);
+	let meta = $state<SearchMeta | null>(null);
+	let showIndexerDetails = $state(false);
+	let showPipelineDetails = $state(false);
+	let showDebugPanel = $state(false);
+	let selectedDebugRelease = $state<Record<string, unknown> | null>(null);
 	let searchError = $state<string | null>(null);
 	const grabbingIds = new SvelteSet<string>();
 	const grabbedIds = new SvelteSet<string>();
@@ -80,6 +105,11 @@
 	$effect(() => {
 		if (!open) {
 			releases = [];
+			meta = null;
+			showIndexerDetails = false;
+			showPipelineDetails = false;
+			showDebugPanel = false;
+			selectedDebugRelease = null;
 			albumIdByKey.clear();
 			searchError = null;
 			showRejected = false;
@@ -143,10 +173,12 @@
 			if (!response.ok) {
 				searchError = body.details ?? body.error ?? m.music_searchFailed();
 				releases = [];
+				meta = null;
 				albumIdByKey.clear();
 				return;
 			}
 			const candidates = (body.candidates ?? []) as ArtistReleaseCandidate[];
+			meta = (body.meta as SearchMeta) ?? null;
 			albumIdByKey.clear();
 			releases = candidates.map((candidate) => {
 				const release = toSearchRelease(candidate);
@@ -156,10 +188,46 @@
 		} catch (err) {
 			searchError = err instanceof Error ? err.message : m.music_searchFailed();
 			releases = [];
+			meta = null;
 			albumIdByKey.clear();
 		} finally {
 			searching = false;
 		}
+	}
+
+	const rejectionBreakdown = $derived.by(() => {
+		const groups: Record<string, number> = {};
+		for (const r of releases) {
+			if (r.rejected && r.rejections?.length) {
+				const reason = r.rejections[0];
+				const key = reason.length > 30 ? reason.substring(0, 30) + '...' : reason;
+				groups[key] = (groups[key] || 0) + 1;
+			}
+		}
+		return groups;
+	});
+
+	const reportedIndexerResults = $derived.by(() => {
+		if (!meta?.indexerResults) return [];
+		return Object.entries(meta.indexerResults).map(([indexerId, result]) => ({
+			indexerId,
+			...result,
+			rawCount: result.count,
+			displayCount: result.count
+		}));
+	});
+
+	function downloadDebugJson() {
+		downloadJsonFile(
+			{
+				timestamp: new Date().toISOString(),
+				searchParams: { artistId, artistName },
+				meta,
+				allReleases: releases,
+				filteredReleases
+			},
+			`search-debug-${artistName.replace(/[^a-z0-9]/gi, '-')}-${Date.now()}.json`
+		);
 	}
 
 	const filteredReleases = $derived.by(() => {
@@ -264,6 +332,27 @@
 			onRefresh={performSearch}
 			{onClose}
 		/>
+		{#if meta}
+			<SearchStats
+				{meta}
+				searchMode="all"
+				{filteredReleases}
+				modeBaseReleases={releases}
+				modeRejectedCount={releases.filter((r) => r.rejected).length}
+				{rejectionBreakdown}
+				{reportedIndexerResults}
+				{showIndexerDetails}
+				{showPipelineDetails}
+				{showDebugPanel}
+				{selectedDebugRelease}
+				{releases}
+				onToggleIndexerDetails={() => (showIndexerDetails = !showIndexerDetails)}
+				onTogglePipelineDetails={() => (showPipelineDetails = !showPipelineDetails)}
+				onToggleDebugPanel={() => (showDebugPanel = !showDebugPanel)}
+				onDownloadDebugJson={downloadDebugJson}
+				onSelectDebugRelease={(release) => (selectedDebugRelease = release)}
+			/>
+		{/if}
 		<SearchFilters
 			{filterQuery}
 			{showRejected}
