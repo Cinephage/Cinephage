@@ -43,6 +43,7 @@ const CAPS_XML = `<?xml version="1.0" encoding="UTF-8"?>
 		<category id="2200" name="Custom Movies"><subcat id="2240" name="HD"/></category>
 		<category id="3000" name="Audio"><subcat id="3110" name="Custom"/></category>
 		<category id="5000" name="TV"><subcat id="5140" name="Custom HD"/></category>
+		<category id="7000" name="Books"/>
 		<category id="custom" name="Not numeric"/>
 	</categories>
 </caps>`;
@@ -94,6 +95,12 @@ async function requestedCategories(
 
 const movie: SearchCriteria = { searchType: 'movie', query: 'The Example' };
 const tv: SearchCriteria = { searchType: 'tv', query: 'My Show', season: 1 };
+/** With the standard list, as MusicSearchService passes it. */
+const music: SearchCriteria = {
+	searchType: 'music',
+	query: 'Artist Album',
+	categories: [...AUDIO_CATEGORIES]
+};
 
 describe('Newznab server categories in searches', () => {
 	beforeEach(() => {
@@ -145,10 +152,33 @@ describe('Newznab server categories in searches', () => {
 		expect(await requestedCategories(movie, { config: { additionalCategories: [] } })).toBeNull();
 	});
 
-	it('asks for the standard audio categories in a music search', async () => {
-		const requested = await requestedCategories({ searchType: 'music', query: 'Artist Album' });
+	it('adds the audio categories of the server to a music search', async () => {
+		expect(await requestedCategories(music)).toEqual([...AUDIO_CATEGORIES, 3110]);
+	});
 
-		expect(requested).toEqual([...AUDIO_CATEGORIES]);
+	it('searches music in the standard categories when the server lists no audio', async () => {
+		const caps = CAPS_XML.replace(/<category id="3000".*<\/category>/, '');
+		expect(caps).not.toContain('Audio');
+
+		expect(await requestedCategories(music, { caps })).toEqual([...AUDIO_CATEGORIES]);
+	});
+
+	it.each([
+		{ stored: [], expected: null },
+		{ stored: [3000, 3040], expected: [3000, 3040] },
+		{ stored: [2000, 3000, 5000], expected: [2000, 3000, 5000] }
+	])('applies the stored selection $stored to a music search', async ({ stored, expected }) => {
+		const requested = await requestedCategories(music, {
+			config: { additionalCategories: stored }
+		});
+
+		expect(requested).toEqual(expected);
+	});
+
+	it('does not start to filter a book search', async () => {
+		const requested = await requestedCategories({ searchType: 'book', query: 'Author Title' });
+
+		expect(requested).toBeNull();
 	});
 
 	it('does not change Torznab searches', async () => {
