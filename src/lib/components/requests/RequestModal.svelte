@@ -77,8 +77,10 @@
 	/** Write a temporary .strm on approval so it plays while downloading (opt-in). */
 	let streamNow = $state(false);
 
+	// Approval leaves the quality settings of a title that is in the library alone.
+	let offersQuality = $derived(!isMusic && !mediaStatus?.inLibrary);
 	// Video requests only; empty when the admin offers no choice.
-	let selectableProfiles = $derived(isMusic ? [] : (counts?.selectableProfiles ?? []));
+	let selectableProfiles = $derived(offersQuality ? (counts?.selectableProfiles ?? []) : []);
 	let selectedProfile = $derived(selectableProfiles.find((p) => p.id === selectedProfileId));
 
 	/** '' = no pick: the profile decides. */
@@ -86,7 +88,7 @@
 	// Only what the picked profile allows: another one would have no effect.
 	let selectableResolutions = $derived(
 		effectiveResolutions(
-			isMusic ? [] : counts?.selectableResolutions,
+			offersQuality ? counts?.selectableResolutions : [],
 			selectedProfile?.minResolution,
 			selectedProfile?.maxResolution
 		) as DesiredQuality[]
@@ -115,8 +117,9 @@
 		isMusic || !isSeries || selectedSeasonCount > 0 || selectedEpisodeCount > 0
 	);
 
-	// Locked rows: covered by an active request (duplicates are cross-user)
-	// or already on disk. Locks are visible reasons, never silent dims.
+	// Locked rows: covered by an active request (duplicates are cross-user),
+	// already on disk or already monitored. Locks are visible reasons, never
+	// silent dims.
 	let requestedSeasons = $derived(
 		new Set(mediaStatus?.activeScopes?.flatMap((s) => s.seasons) ?? [])
 	);
@@ -128,14 +131,28 @@
 		)
 	);
 	let availableEpisodes = $derived(new Set(mediaStatus?.availableEpisodes ?? []));
+	let monitoredEpisodes = $derived(new Set(mediaStatus?.monitoredEpisodes ?? []));
+	let completeSeasons = $derived(new Set(mediaStatus?.completeSeasons ?? []));
+	let monitoredSeasons = $derived(new Set(mediaStatus?.monitoredSeasons ?? []));
+	// A request for one episode already blocks requesting its whole season.
+	let partlyRequestedSeasons = $derived(
+		new Set(mediaStatus?.activeScopes?.flatMap((s) => s.episodes.map((e) => e.seasonNumber)) ?? [])
+	);
 
-	function seasonLocked(seasonNumber: number): boolean {
-		return requestedSeasons.has(seasonNumber);
+	/** Why the whole season cannot be requested, or null when it can. */
+	function seasonLockReason(seasonNumber: number): string | null {
+		if (completeSeasons.has(seasonNumber)) return m.requests_lockedAvailable();
+		if (monitoredSeasons.has(seasonNumber)) return m.requests_lockedMonitored();
+		if (requestedSeasons.has(seasonNumber) || partlyRequestedSeasons.has(seasonNumber)) {
+			return m.requests_lockedRequested();
+		}
+		return null;
 	}
 
 	function episodeLocked(seasonNumber: number, episodeNumber: number): string | null {
 		const key = `${seasonNumber}x${episodeNumber}`;
 		if (availableEpisodes.has(key)) return m.requests_lockedAvailable();
+		if (monitoredEpisodes.has(key)) return m.requests_lockedMonitored();
 		if (requestedSeasons.has(seasonNumber) || requestedEpisodes.has(key)) {
 			return m.requests_lockedRequested();
 		}
@@ -251,7 +268,7 @@
 	}
 
 	function toggleSeason(seasonNumber: number) {
-		if (seasonLocked(seasonNumber)) return;
+		if (seasonLockReason(seasonNumber)) return;
 		if (selectedSeasons.has(seasonNumber)) {
 			selectedSeasons.delete(seasonNumber);
 		} else {
@@ -277,7 +294,7 @@
 	function selectAllSeasons() {
 		selectedSeasons.clear();
 		for (const s of seasons) {
-			if (!seasonLocked(s.seasonNumber)) selectedSeasons.add(s.seasonNumber);
+			if (!seasonLockReason(s.seasonNumber)) selectedSeasons.add(s.seasonNumber);
 		}
 		selectedEpisodes.clear();
 	}
@@ -463,7 +480,7 @@
 						{#each seasons as season (season.seasonNumber)}
 							{@const seasonSelected = selectedSeasons.has(season.seasonNumber)}
 							{@const pickedForSeason = selectedEpisodes.get(season.seasonNumber)?.size ?? 0}
-							{@const locked = seasonLocked(season.seasonNumber)}
+							{@const lockedBecause = seasonLockReason(season.seasonNumber)}
 							{@const unairedCount = seasonUnairedCount(season)}
 							<div
 								class="rounded-xl border transition-colors {seasonSelected
@@ -478,7 +495,7 @@
 											: 'opacity-70'}"
 										checked={seasonSelected}
 										indeterminate={!seasonSelected && pickedForSeason > 0}
-										disabled={locked}
+										disabled={!!lockedBecause}
 										onchange={() => toggleSeason(season.seasonNumber)}
 										aria-label={m.requests_seasonNumber({ number: season.seasonNumber })}
 									/>
@@ -487,17 +504,14 @@
 										class="flex flex-1 items-center justify-between gap-2 text-left"
 										onclick={() => toggleExpanded(season.seasonNumber)}
 									>
-										<span
-											class="text-sm font-medium"
-											title={locked ? m.requests_lockedRequested() : undefined}
-										>
+										<span class="text-sm font-medium" title={lockedBecause ?? undefined}>
 											{m.requests_seasonNumber({ number: season.seasonNumber })}
 											<span class="ml-1.5 font-normal text-base-content/45">
 												{m.requests_episodeCount({ count: seasonEpisodeCount(season) })}
 											</span>
-											{#if locked}
+											{#if lockedBecause}
 												<span class="ml-1.5 text-xs font-normal text-base-content/40">
-													({m.requests_lockedRequested()})
+													({lockedBecause})
 												</span>
 											{/if}
 											{#if unairedCount > 0}
@@ -621,7 +635,7 @@
 				</div>
 			{/if}
 
-			{#if !isMusic && counts?.maxResolution}
+			{#if offersQuality && counts?.maxResolution}
 				<p class="text-xs text-base-content/50">
 					{m.requests_maxResolution({ resolution: counts.maxResolution })}
 				</p>
