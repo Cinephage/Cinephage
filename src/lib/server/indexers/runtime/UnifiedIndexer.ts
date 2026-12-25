@@ -1180,63 +1180,6 @@ export class UnifiedIndexer implements IIndexer {
 	}
 
 	/**
-	 * Reconstruct a download URL that was redacted for security.
-	 * This restores the API key from indexer settings when the URL contains [REDACTED].
-	 * Handles both plain [REDACTED] and URL-encoded %5BREDACTED%5D.
-	 *
-	 * @param redactedUrl - The URL that may contain [REDACTED] placeholders
-	 * @returns The reconstructed URL with proper API key, or the original if not redacted
-	 */
-	reconstructDownloadUrl(redactedUrl: string): string {
-		// Check for both plain [REDACTED] and URL-encoded %5BREDACTED%5D
-		const hasRedacted =
-			redactedUrl && (redactedUrl.includes('[REDACTED]') || redactedUrl.includes('%5BREDACTED%5D'));
-
-		if (!hasRedacted) {
-			return redactedUrl;
-		}
-
-		const apikey = this.settings.apikey;
-		if (!apikey || typeof apikey !== 'string') {
-			this.log.warn('Cannot reconstruct URL: no API key in settings');
-			return redactedUrl;
-		}
-
-		// Prefer in-place token replacement to preserve exact endpoint pathing.
-		const replacedUrl = redactedUrl
-			.replace(/\[REDACTED\]/g, apikey)
-			.replace(/%5BREDACTED%5D/gi, encodeURIComponent(apikey));
-		if (replacedUrl !== redactedUrl) {
-			this.log.debug('Replaced [REDACTED] in URL with API key');
-			return replacedUrl;
-		}
-
-		// Fallback: reconstruct Newznab get URL from ID while preserving configured base path.
-		const idMatch = redactedUrl.match(/[?&]id=([^&]+)/);
-		if (idMatch) {
-			const baseUrl = new URL(this.requestBuilder.getBaseUrl());
-			const normalizedPath = baseUrl.pathname.replace(/\/+$/, '');
-			if (!normalizedPath.endsWith('/api')) {
-				baseUrl.pathname = normalizedPath ? `${normalizedPath}/api` : '/api';
-			}
-			baseUrl.searchParams.set('t', 'get');
-			baseUrl.searchParams.set('id', idMatch[1]);
-			baseUrl.searchParams.set('apikey', apikey);
-			const reconstructed = baseUrl.toString();
-			this.log.debug(
-				{
-					original: redactedUrl.substring(0, 50) + '...',
-					hasApiKey: true
-				},
-				'Reconstructed redacted download URL'
-			);
-			return reconstructed;
-		}
-
-		return redactedUrl;
-	}
-
-	/**
 	 * The operator typed `this.record.baseUrl` into this indexer's own settings,
 	 * so a download URL on that exact origin is trusted even when it resolves
 	 * privately (e.g. a Docker-network hostname like `nzbhydra2`) - the same
@@ -1276,8 +1219,6 @@ export class UnifiedIndexer implements IIndexer {
 		options?: DownloadTorrentOptions
 	): Promise<IndexerDownloadResult> {
 		const startTime = Date.now();
-
-		url = this.reconstructDownloadUrl(url);
 
 		this.log.debug({ url: url.substring(0, 100) }, 'Downloading content');
 

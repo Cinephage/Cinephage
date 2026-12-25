@@ -53,9 +53,8 @@ const { search, addDownload, addToQueue } = vi.hoisted(() => ({
 
 // Has no downloadTorrent, so the handler hands the link to the client itself.
 const indexer = {
-	// Present on the real indexer; nothing may use it to fill in a caller's link.
-	settings: { apikey: 'CONFIGKEY' },
-	reconstructDownloadUrl: (url: string) => url.replace(/\[REDACTED\]|%5BREDACTED%5D/g, 'CONFIGKEY')
+	// Nothing may copy this into a link a caller sent.
+	settings: { apikey: 'CONFIGKEY' }
 };
 
 vi.mock('#lib/server/indexers/IndexerManager.js', () => ({
