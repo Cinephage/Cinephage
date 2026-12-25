@@ -1107,6 +1107,11 @@ export class MusicImportService {
 		return source;
 	}
 
+	/** Whether an import of this queue row is running right now. */
+	isImporting(queueId: string): boolean {
+		return this.inFlight.has(queueId);
+	}
+
 	private mapClientPath(
 		clientPath: string | null,
 		client: typeof downloadClients.$inferSelect | null | undefined
