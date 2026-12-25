@@ -360,6 +360,8 @@ function readUnit(pid: number, payload: Buffer): ReadUnit {
 const PICTURE_TYPES = [0x01, 0x02, 0x1b, 0x24];
 /** The stream types of the fixtures that carry sound */
 const SOUND_TYPES = [0x03, 0x04, 0x06, 0x0f, 0x81];
+/** Sent with the stream id of private data, which subtitles have as well */
+const AC3 = 0x81;
 
 export interface ProgramSegmentFixture {
 	/** Decoding time of the first picture */
@@ -410,7 +412,7 @@ export function createProgramSegment(overrides: Partial<ProgramSegmentFixture> =
 				picture.writeUInt32BE(index);
 				unit = pes(0xe0, picture, decoded + 7200, decoded);
 			} else if (SOUND_TYPES.includes(type)) {
-				unit = pes(0xc0, Buffer.concat(aacFrames(index, 1)), decoded);
+				unit = pes(type === AC3 ? 0xbd : 0xc0, Buffer.concat(aacFrames(index, 1)), decoded);
 			} else {
 				unit = pes(0xfc, Buffer.from(`data ${index}`), decoded);
 			}
@@ -439,4 +441,28 @@ export function createTablePackets(
 	counters: PacketCounters = new Map()
 ): Buffer {
 	return tablePackets(pid, table(tableId, body), counters);
+}
+
+export interface ReadClock {
+	pid: number;
+	/** In ticks of 90 kHz */
+	time: number;
+	/** In parts of a tick: 300 make one */
+	extension: number;
+}
+
+/** The clock references of a transport stream, in order. */
+export function readClocks(data: Uint8Array): ReadClock[] {
+	const clocks: ReadClock[] = [];
+	for (let at = 0; at < data.length; at += PACKET_BYTES) {
+		const packet = Buffer.from(data.subarray(at, at + PACKET_BYTES));
+		if (!(packet[3] & 0x20) || packet[4] < 7 || !(packet[5] & 0x10)) continue;
+		const field = BigInt(`0x${packet.toString('hex', 6, 12)}`);
+		clocks.push({
+			pid: packet.readUInt16BE(1) & 0x1fff,
+			time: Number(field >> 15n),
+			extension: Number(field & 0x1ffn)
+		});
+	}
+	return clocks;
 }

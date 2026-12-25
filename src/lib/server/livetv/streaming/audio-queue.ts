@@ -33,6 +33,8 @@ export interface VideoSpan {
 	end: number;
 	/** Discontinuity sequence number, when the playlist gives one */
 	discontinuity?: number;
+	/** The clock can be another one than that of the pictures before */
+	startsStretch?: boolean;
 }
 
 export interface LoadedAudio extends AudioSegment {
@@ -165,7 +167,8 @@ export class AudioQueue {
 	private goesOn(span: VideoSpan): boolean {
 		if (!this.lastSpan || this.lastSpan.discontinuity !== span.discontinuity) return false;
 		const gap = ticksBetween(this.lastSpan.end, span.start);
-		return gap >= 0 && gap <= FAR_TICKS;
+		// The rest of the sound of another stretch would bring its old times along.
+		return gap >= 0 && gap <= (span.startsStretch ? LATE_TICKS : FAR_TICKS);
 	}
 
 	/** From when on sound may go out with these pictures. */

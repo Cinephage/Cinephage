@@ -32,7 +32,9 @@
  * 4. Parse segment URLs from the media playlist
  * 5. Download segments in order, skipping already-delivered ones
  * 6. Write segment bytes to the output ReadableStream, with the sound put in
- *    when the channel publishes it apart from the pictures (SeparateAudio)
+ *    when the channel publishes it apart from the pictures (SeparateAudio),
+ *    and the times moved onto one timeline where another clock begins
+ *    (ProgramTimeline)
  * 7. Wait for half the target duration, then ask for the media playlist again.
  *    A stalker token is good for one request, so those repeat from step 1. The
  *    others do so only when the playlist fails or gets no new segments.
@@ -68,6 +70,7 @@ import {
 } from './segment-encryption.js';
 import { findAudioPlaylist, SeparateAudio } from './separate-audio.js';
 import { ProgramLayout } from './program-layout.js';
+import { ProgramTimeline } from './program-timeline.js';
 
 const logger = createChildLogger({ module: 'HlsToTsConverter' });
 
@@ -78,6 +81,8 @@ export interface HlsSegment {
 	sequence: number;
 	/** Discontinuity sequence number; only set when the playlist gives one */
 	discontinuity?: number;
+	/** An `EXT-X-DISCONTINUITY` stands before it */
+	startsStretch?: boolean;
 	/** Set when an `EXT-X-KEY` applies; its `uri` is absolute */
 	encryption?: SegmentEncryption;
 }
@@ -130,6 +135,7 @@ function parseHlsPlaylist(playlistText: string, playlistUrl: string): ParsedPlay
 	let currentDuration = 0;
 	let segmentIndex = 0;
 	let discontinuity: number | undefined;
+	let startsStretch = false;
 	const keys = new SegmentKeys();
 
 	const base = new URL(playlistUrl);
@@ -148,8 +154,9 @@ function parseHlsPlaylist(playlistText: string, playlistUrl: string): ParsedPlay
 			currentDuration = parseFloat(durationStr) || 0;
 		} else if (trimmed.startsWith('#EXT-X-DISCONTINUITY-SEQUENCE:')) {
 			discontinuity = parseInt(trimmed.split(':')[1], 10) || 0;
-		} else if (trimmed === '#EXT-X-DISCONTINUITY' && discontinuity !== undefined) {
-			discontinuity++;
+		} else if (trimmed === '#EXT-X-DISCONTINUITY') {
+			startsStretch = true;
+			if (discontinuity !== undefined) discontinuity++;
 		} else if (trimmed.startsWith('#EXT-X-KEY:')) {
 			keys.add(trimmed);
 		} else if (trimmed && !trimmed.startsWith('#')) {
@@ -165,8 +172,10 @@ function parseHlsPlaylist(playlistText: string, playlistUrl: string): ParsedPlay
 				duration: currentDuration,
 				sequence,
 				discontinuity,
+				startsStretch,
 				encryption
 			});
+			startsStretch = false;
 			segmentIndex++;
 			currentDuration = 0;
 		}
@@ -394,6 +403,10 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 	const segmentKeys: SegmentKeyCache = new Map();
 	/** Segments may differ in their PIDs; the player gets those of the first one */
 	const programLayout = new ProgramLayout(lineupItemId);
+	/** Nor do they have to share one clock */
+	const programTimeline = new ProgramTimeline(lineupItemId);
+	/** The discontinuity sequence number of the last segment sent */
+	let lastDiscontinuity: number | undefined;
 	/**
 	 * The last key request that failed, and how many in a row were for the same
 	 * address or the same segment. A tokened address differs every time.
@@ -426,6 +439,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 				if (done) break;
 				if (value && value.length > 0) {
 					controller.enqueue(value);
+					programTimeline.reset();
 					lastDeliveredSequence++;
 					consecutiveErrors = 0;
 					stuckChannels.clear();
@@ -574,6 +588,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							keyFailure = undefined;
 							useAudioOf(null);
 							programLayout.sourceChanged();
+							programTimeline.startStretch();
 						}
 						channelId = opened.resolved.channelId;
 					}
@@ -631,6 +646,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						);
 						lastDeliveredSequence = -1;
 						separateAudio?.restart();
+						// What started to count anew has most likely set its clock anew.
+						programTimeline.startStretch();
 					}
 				} else {
 					playlistsBehind = 0;
@@ -661,6 +678,14 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						continue;
 					}
 
+					// Told also by the number, as a mark can leave the playlist unseen, and
+					// kept until a segment is sent, as this one may be skipped.
+					const isNumberedApart =
+						lastDiscontinuity !== undefined &&
+						segment.discontinuity !== undefined &&
+						segment.discontinuity !== lastDiscontinuity;
+					if (segment.startsStretch || isNumberedApart) programTimeline.startStretch();
+
 					// By the time a paused player goes on, the playlist lists other segments.
 					if (await waitForReader(controller)) break;
 
@@ -673,6 +698,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 
 					const place = {
 						discontinuity: segment.discontinuity,
+						startsStretch: programTimeline.startsStretch,
 						secondsToEnd: secondsFrom(segment, playlist)
 					};
 					separateAudio?.prepare(place);
@@ -707,8 +733,9 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						if (cancelled) break;
 
 						// Write segment data to the stream
-						const delivered = programLayout.apply(segmentData);
+						const delivered = programTimeline.apply(programLayout.apply(segmentData));
 						controller.enqueue(delivered);
+						lastDiscontinuity = segment.discontinuity;
 						lastDeliveredSequence = segment.sequence;
 						newSegmentsDelivered++;
 						consecutiveErrors = 0;
