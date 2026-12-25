@@ -16,6 +16,8 @@ import {
 } from '../../../../../test/db-helper';
 import { callHandler } from '../../../../../test/api-helper';
 import {
+	acquisitionIntents,
+	acquisitionReservations,
 	albums,
 	artists,
 	downloadClients,
@@ -48,9 +50,14 @@ vi.mock('#lib/server/downloadClients/import/index.js', () => ({
 
 let reported: DownloadInfo[] = [];
 const addDownload = vi.fn();
+let nativeRetry: { retryDownload?: () => Promise<string> } = {};
 vi.mock('#lib/server/downloadClients/DownloadClientManager.js', () => ({
 	getDownloadClientManager: () => ({
-		getClientInstance: async () => ({ getDownloads: async () => reported, addDownload }),
+		getClientInstance: async () => ({
+			getDownloads: async () => reported,
+			addDownload,
+			...nativeRetry
+		}),
 		getClient: async (id: string) =>
 			testDb.db.select().from(downloadClients).where(eq(downloadClients.id, id)).get()
 	})
@@ -59,6 +66,7 @@ vi.mock('#lib/server/downloadClients/DownloadClientManager.js', () => ({
 const { POST } = await import('./+server');
 // The route loads it on demand; loaded here, its import time is not a test's.
 const { musicImportService } = await import('#lib/server/music/MusicImportService.js');
+const { acquisitionService } = await import('#lib/server/acquisition/AcquisitionService.js');
 
 const CLIENT_ID = 'client-1';
 const QUEUE_ID = 'queue-1';
@@ -71,12 +79,15 @@ let albumFolder: string;
 
 beforeEach(async () => {
 	clearTestDb(testDb);
+	testDb.db.delete(acquisitionReservations).run();
+	testDb.db.delete(acquisitionIntents).run();
 	testDb.db.delete(downloadHistory).run();
 	testDb.db.delete(importFailures).run();
 	vi.clearAllMocks();
 	requestImport.mockResolvedValue({ status: 'queued' });
 	addDownload.mockResolvedValue('new-id');
 	reported = [];
+	nativeRetry = {};
 	baseDir = await mkdtemp(join(tmpdir(), 'cinephage-queue-retry-'));
 	complete = join(baseDir, 'complete');
 	albumFolder = join(baseDir, 'library', 'Example Artist', 'Example Album (2020)');
@@ -311,5 +322,111 @@ describe('import retry', () => {
 		expect(data).toMatchObject({ success: true, importStatus: 'queued' });
 		expect(requestImport.mock.calls).toEqual([[QUEUE_ID]]);
 		expect(readRow()).toMatchObject({ status: 'completed', outputPath: folder });
+	});
+});
+
+describe('download retry', () => {
+	/** A failure no import retry can fix, so the release has to be downloaded again. */
+	const errorMessage = 'ENOSPC: no space left on device';
+	const magnetUrl = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';
+	const downloadUrl = 'http://indexer.example/release.nzb';
+
+	it('adds a torrent album again under the music category, in the folder of the grab', async () => {
+		insertFailedRow({ ...ALBUM, magnetUrl, errorMessage });
+		const rearm = vi.spyOn(acquisitionService, 'rearmForQueueId');
+
+		const { status, data } = await retry();
+
+		expect(status).toBe(200);
+		expect(data).toMatchObject({ success: true, message: 'Download retry initiated' });
+		expect(addDownload).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				magnetUri: magnetUrl,
+				category: 'music',
+				savePath: '/remote/music',
+				title: RELEASE
+			})
+		);
+		expect(readRow()).toMatchObject({ status: 'queued', downloadId: 'new-id', errorMessage: null });
+		expect(rearm).not.toHaveBeenCalled();
+	});
+
+	it('adds a usenet album again under the music category', async () => {
+		insertFailedRow({ ...ALBUM, protocol: 'usenet', downloadUrl, errorMessage });
+
+		const { status } = await retry();
+
+		expect(status).toBe(200);
+		expect(addDownload).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ downloadUrl, category: 'music' })
+		);
+		expect(addDownload.mock.calls[0][0].savePath).toBeUndefined();
+		expect(readRow()).toMatchObject({ status: 'queued', downloadId: 'new-id' });
+	});
+
+	it("prefers the client's own retry for an album", async () => {
+		nativeRetry = { retryDownload: async () => 'retried-id' };
+		insertFailedRow({ ...ALBUM, protocol: 'usenet', downloadUrl, errorMessage });
+
+		const { status } = await retry();
+
+		expect(status).toBe(200);
+		expect(addDownload).not.toHaveBeenCalled();
+		expect(readRow()).toMatchObject({ status: 'queued', downloadId: 'retried-id' });
+	});
+
+	it("needs no music category for the client's own retry", async () => {
+		testDb.db.update(downloadClients).set({ categoryMap: null }).run();
+		nativeRetry = { retryDownload: async () => 'retried-id' };
+		insertFailedRow({ ...ALBUM, protocol: 'usenet', downloadUrl, errorMessage });
+
+		const { status, data } = await retry();
+
+		expect(status).toBe(200);
+		expect(data).toMatchObject({ success: true, message: 'Download retry initiated' });
+		expect(addDownload).not.toHaveBeenCalled();
+		expect(readRow()).toMatchObject({ status: 'queued', downloadId: 'retried-id' });
+	});
+
+	it('refuses to add an album to a client without a music category', async () => {
+		testDb.db.update(downloadClients).set({ categoryMap: null }).run();
+		insertFailedRow({ ...ALBUM, magnetUrl, errorMessage });
+
+		const { status, data } = await retry();
+
+		expect(status).toBe(400);
+		expect(data).toEqual({
+			success: false,
+			error: 'Download client "Example Client" has no music category configured'
+		});
+		expect(addDownload).not.toHaveBeenCalled();
+		expect(readRow()).toMatchObject({ status: 'failed', errorMessage });
+	});
+
+	it.each([
+		{ kind: 'movie', target: MOVIE, category: 'movies' },
+		{ kind: 'series', target: SHOW, category: 'tv' }
+	])('re-arms the acquisition of a $kind and keeps its category', async ({ target, category }) => {
+		insertFailedRow({ ...target, magnetUrl, errorMessage });
+		const rearm = vi.spyOn(acquisitionService, 'rearmForQueueId');
+
+		const { status } = await retry();
+
+		expect(status).toBe(200);
+		expect(rearm).toHaveBeenCalledExactlyOnceWith(QUEUE_ID);
+		await expect(rearm.mock.results[0].value).resolves.toMatchObject({ ok: true });
+		expect(addDownload).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ category }));
+		expect(addDownload.mock.calls[0][0].savePath).toBeUndefined();
+		expect(readRow()).toMatchObject({ status: 'queued', downloadId: 'new-id' });
+	});
+
+	it('still refuses a row without any media target', async () => {
+		insertFailedRow({ magnetUrl, errorMessage });
+
+		const { status, data } = await retry();
+
+		expect(status).toBe(409);
+		expect(data).toEqual({ success: false, error: 'Queue item has no media target' });
+		expect(addDownload).not.toHaveBeenCalled();
 	});
 });

@@ -524,9 +524,12 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		// Re-arm the acquisition authority before touching the client: the
 		// retried transport must reserve its slot like any other acquisition,
 		// or a concurrent automatic grab can claim it.
-		const rearm = await acquisitionService.rearmForQueueId(id);
-		if (!rearm.ok) {
-			return Response.json({ success: false, error: rearm.reason }, { status: 409 });
+		// Music grabs reserve no acquisition slot, so there is none to re-arm.
+		if (!isAlbum) {
+			const rearm = await acquisitionService.rearmForQueueId(id);
+			if (!rearm.ok) {
+				return Response.json({ success: false, error: rearm.reason }, { status: 409 });
+			}
 		}
 
 		// Try native client retry first (SABnzbd/NZBGet can retry from history cache)
@@ -550,9 +553,27 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		if (!newInfoHash) {
 			// Determine category based on media type
 			const clientConfig = await getDownloadClientManager().getClient(client.id);
-			const category = queueItem.movieId
+			let category = queueItem.movieId
 				? (clientConfig?.movieCategory ?? 'movies')
 				: (clientConfig?.tvCategory ?? 'tv');
+			let savePath: string | undefined;
+			if (isAlbum) {
+				// The same category and torrent folder as the original grab
+				// (MusicGrabService): elsewhere the importer may not find the files.
+				const musicCategory = clientConfig?.categoryMap?.music;
+				if (!musicCategory) {
+					return Response.json(
+						{
+							success: false,
+							error: `Download client "${client.name}" has no music category configured`
+						},
+						{ status: 400 }
+					);
+				}
+				category = musicCategory;
+				const remoteRoot = clientConfig.downloadPathRemote?.replace(/\/+$/, '');
+				if (queueItem.protocol === 'torrent' && remoteRoot) savePath = `${remoteRoot}/${category}`;
+			}
 
 			// A retry re-adds the same release, so it must carry the same seeding
 			// floor the original grab did: re-adding without it silently re-seeds
@@ -567,6 +588,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 				magnetUri: queueItem.magnetUrl || undefined,
 				downloadUrl: queueItem.magnetUrl ? undefined : queueItem.downloadUrl || undefined,
 				category,
+				savePath,
 				title: queueItem.title,
 				seedRatioLimit: seedLimits.ratio,
 				seedTimeLimit: seedLimits.timeMinutes
