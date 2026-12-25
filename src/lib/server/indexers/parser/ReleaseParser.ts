@@ -16,43 +16,13 @@ import { extractBitDepth, extractCodec } from './patterns/codec.js';
 import { extractEnhancedAudio, extractHdrFormats } from './patterns/audio.js';
 import { extractAudioLanguages } from './patterns/language.js';
 import { extractEpisode, extractTitleBeforeEpisode } from './patterns/episode.js';
+import { isPlausibleYear, normalizeReleaseTitle } from './patterns/mediaTitle.js';
 import { extractReleaseGroup } from './patterns/releaseGroup.js';
+import { EDITION_PATTERNS, FLAG_PATTERNS } from './patterns/edition.js';
 
 /**
  * Patterns for extracting year from title
  */
-
-/**
- * Patterns for edition detection
- */
-const EDITION_PATTERNS: Array<{ pattern: RegExp; edition: string }> = [
-	{ pattern: /\bdirector'?s?[\s._-]?cut\b/i, edition: "Director's Cut" },
-	{ pattern: /\bfinal[\s._-]?cut\b/i, edition: 'Final Cut' },
-	{ pattern: /\bextended[\s._-]?(?:cut|edition)?\b/i, edition: 'Extended' },
-	{ pattern: /\bunrated\b/i, edition: 'Unrated' },
-	{ pattern: /\btheatrical\b/i, edition: 'Theatrical' },
-	{ pattern: /\bremastered\b/i, edition: 'Remastered' },
-	{ pattern: /\bimax[\s._-]?enhanced\b/i, edition: 'IMAX Enhanced' },
-	{ pattern: /\bimax\b/i, edition: 'IMAX' },
-	{ pattern: /\bhybrid\b/i, edition: 'Hybrid' },
-	{ pattern: /\bcriterion\b/i, edition: 'Criterion' },
-	{ pattern: /\bspecial[\s._-]?edition\b/i, edition: 'Special Edition' },
-	{ pattern: /\banniversary[\s._-]?edition\b/i, edition: 'Anniversary Edition' },
-	{ pattern: /\bcollector'?s?[\s._-]?edition\b/i, edition: "Collector's Edition" },
-	{ pattern: /\bultimate[\s._-]?edition\b/i, edition: 'Ultimate Edition' },
-	{ pattern: /\bopen[\s._-]?matte\b/i, edition: 'Open Matte' }
-];
-
-/**
- * Special flag patterns
- */
-const FLAG_PATTERNS = {
-	proper: /\bproper\b/i,
-	repack: /\brepack\b/i,
-	remux: /\bremux\b/i,
-	is3d: /\b3d\b/i,
-	hardcodedSubs: /\bhc\b|\bhardcoded\b|\bkorsub\b/i
-};
 
 const STREAMING_SERVICE_PATTERNS: Array<{ service: string; pattern: RegExp }> = [
 	{ service: 'AMZN', pattern: /\b(AMZN|Amazon)\b/i },
@@ -151,7 +121,8 @@ export class ReleaseParser {
 		// Title-detected AUDIO languages only: the indexer definition language is
 		// source metadata (where the release came from), not audio evidence, and
 		// stays available separately via `sourceLanguage`; a title's subtitle
-		// clause ("Sub Eng, Fra") names subtitles, never an audio track.
+		// clause ("Sub Eng, Fra") names subtitles, never an audio track; and a
+		// word of the media title itself ("The Italian Job") is no tag at all.
 		const languages = languageMatch.languages;
 
 		// Extract special flags
@@ -288,15 +259,7 @@ export class ReleaseParser {
 	 * - Trim whitespace
 	 */
 	private normalizeTitle(title: string): string {
-		return (
-			title
-				// Replace common separators with spaces
-				.replace(/[._]/g, ' ')
-				// Normalize multiple spaces
-				.replace(/\s+/g, ' ')
-				// Trim
-				.trim()
-		);
+		return normalizeReleaseTitle(title);
 	}
 
 	/**
@@ -318,7 +281,7 @@ export class ReleaseParser {
 		const last = pool[pool.length - 1];
 		const year = parseInt(last[0].replace(/[()]/g, ''), 10);
 		// Sanity check: year should be reasonable (cinema begins ~1888)
-		if (year >= 1888 && year <= new Date().getFullYear() + 2) {
+		if (isPlausibleYear(year)) {
 			return year;
 		}
 		return undefined;

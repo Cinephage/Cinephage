@@ -5,7 +5,7 @@
  * path keeps working. TMDB boundary mocked; database real.
  */
 
-import { describe, it, expect, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vitest';
 import {
 	createTestDb,
 	destroyTestDb,
@@ -56,9 +56,12 @@ vi.mock('#lib/server/services/AlternateTitleService.js', () => ({
 	fetchAndStoreSeriesAlternateTitles: vi.fn(async () => undefined)
 }));
 
+const libraryMock = vi.hoisted(() => ({
+	owningLibrary: { id: 'lib' } as { id: string; defaultEpisodeOrdering?: string }
+}));
 vi.mock('#lib/server/library/LibraryEntityService.js', () => ({
 	getLibraryEntityService: () => ({
-		resolveOwningLibraryForRootFolder: vi.fn(async () => ({ id: 'lib' }))
+		resolveOwningLibraryForRootFolder: vi.fn(async () => libraryMock.owningLibrary)
 	})
 }));
 
@@ -89,12 +92,19 @@ vi.mock('#lib/server/library/naming/localization.js', () => ({
 // rather than by intent.
 const tmdbMock = vi.hoisted(() => ({
 	tmdb: {
+		getTVShow: vi.fn(),
 		getSeason: vi.fn(),
 		getEpisodeGroups: vi.fn(async (): Promise<{ results: object[] }> => ({ results: [] })),
 		getEpisodeGroup: vi.fn()
 	}
 }));
 vi.mock('#lib/server/tmdb.js', () => tmdbMock);
+
+const tvmazeMock = vi.hoisted(() => ({
+	lookupTvmazeShowId: vi.fn(async () => 555),
+	getTvmazeEpisodes: vi.fn()
+}));
+vi.mock('#lib/server/providers/tvmaze.js', () => tvmazeMock);
 
 const { addSeriesToLibrary } = await import('./add-series.js');
 const { ValidationError } = await import('#lib/errors/index.js');
@@ -312,5 +322,208 @@ describe('addSeriesToLibrary', () => {
 			expect(error).toBeInstanceOf(ValidationError);
 			return true;
 		});
+	});
+});
+
+/**
+ * What the add dialog and requests do: a season or an episode is picked by its
+ * number at TMDB, which has two seasons of two episodes here.
+ */
+describe('addSeriesToLibrary with a selection in the numbers of TMDB', () => {
+	type Numbers = [season: number, episode: number];
+
+	/** An episode group as the order: each part becomes a season. */
+	function orderByGroup(parts: Numbers[][]) {
+		const group = { id: 'parts', name: 'Parts', type: 1, episode_count: 4, group_count: 3 };
+		tmdbMock.tmdb.getEpisodeGroups.mockResolvedValueOnce({ results: [group] });
+		tmdbMock.tmdb.getEpisodeGroup.mockResolvedValueOnce({
+			...group,
+			groups: parts.map((part, index) => ({
+				name: `Part ${index + 1}`,
+				order: index + 1,
+				episodes: part.map(([season_number, episode_number], order) => ({
+					id: season_number * 100 + episode_number,
+					name: `S${season_number}E${episode_number}`,
+					season_number,
+					episode_number,
+					air_date: '2020-06-01',
+					order
+				}))
+			}))
+		});
+	}
+
+	/** The library orders by TVmaze, which gives the four episodes these numbers. */
+	function orderByTvmaze(numbers: Numbers[]) {
+		libraryMock.owningLibrary = { id: 'lib', defaultEpisodeOrdering: 'tvmaze' };
+		tmdbMock.tmdb.getTVShow.mockResolvedValue({ id: 77, seasons: SEASONS });
+		tvmazeMock.getTvmazeEpisodes.mockResolvedValue(
+			numbers.map(([seasonNumber, episodeNumber]) => ({
+				seasonNumber,
+				episodeNumber,
+				airDate: '2020-06-01'
+			}))
+		);
+	}
+
+	const add = (selection: {
+		monitoredSeasons?: number[];
+		monitoredEpisodes?: { seasonNumber: number; episodeNumber: number }[];
+		searchOnAdd?: boolean;
+	}) => addSeriesToLibrary({ ...baseInput, ...selection }, { selectionNumbering: 'tmdb' });
+
+	/** In the numbers of the order the show is stored in. */
+	const monitored = () => ({
+		seasons: testDb.db
+			.select()
+			.from(seasons)
+			.all()
+			.filter((season) => season.monitored)
+			.map((season) => season.seasonNumber)
+			.sort(),
+		episodes: testDb.db
+			.select()
+			.from(episodes)
+			.all()
+			.filter((episode) => episode.monitored)
+			.map(({ seasonNumber, episodeNumber }) => `${seasonNumber}x${episodeNumber}`)
+			.sort()
+	});
+
+	afterEach(() => {
+		libraryMock.owningLibrary = { id: 'lib' };
+		libraryAddMock.triggerSeriesSearch.mockClear();
+	});
+
+	// The second season of TMDB is stored as the seasons 2 and 3.
+	describe.each([
+		{
+			order: 'an episode group',
+			arrange: () =>
+				orderByGroup([
+					[
+						[1, 1],
+						[1, 2]
+					],
+					[[2, 1]],
+					[[2, 2]]
+				])
+		},
+		{
+			order: 'the order of TVmaze',
+			arrange: () =>
+				orderByTvmaze([
+					[1, 1],
+					[1, 2],
+					[2, 1],
+					[3, 1]
+				])
+		}
+	])('and $order', ({ arrange }) => {
+		beforeEach(arrange);
+
+		it('looks for everything when every season is picked', async () => {
+			await add({ monitoredSeasons: [1, 2] });
+			expect(monitored()).toEqual({ seasons: [1, 2, 3], episodes: ['1x1', '1x2', '2x1', '3x1'] });
+		});
+
+		it('looks for the episodes of a picked season, whichever season has them', async () => {
+			await add({ monitoredSeasons: [2] });
+			expect(monitored()).toEqual({ seasons: [2, 3], episodes: ['2x1', '3x1'] });
+		});
+
+		it('looks for the picked episode only', async () => {
+			await add({ monitoredEpisodes: [{ seasonNumber: 2, episodeNumber: 2 }] });
+			expect(monitored()).toEqual({ seasons: [3], episodes: ['3x1'] });
+		});
+
+		it('looks for nothing when only this order has a season of that number', async () => {
+			await add({ monitoredSeasons: [3] });
+			expect(monitored()).toEqual({ seasons: [], episodes: [] });
+		});
+	});
+
+	it('looks for a part of a season that holds more than the picked one', async () => {
+		orderByTvmaze([
+			[1, 1],
+			[1, 2],
+			[1, 3],
+			[1, 4]
+		]);
+		await add({ monitoredSeasons: [2] });
+		expect(monitored()).toEqual({ seasons: [1], episodes: ['1x3', '1x4'] });
+	});
+
+	it('leaves out a special that this order has in a season', async () => {
+		orderByGroup([
+			[
+				[1, 1],
+				[0, 1],
+				[1, 2]
+			],
+			[
+				[2, 1],
+				[2, 2]
+			]
+		]);
+		await add({ monitoredSeasons: [1, 2] });
+		expect(monitored()).toEqual({ seasons: [1, 2], episodes: ['1x1', '1x3', '2x1', '2x2'] });
+	});
+
+	it('looks for an episode that this order has among the specials', async () => {
+		orderByGroup([
+			[
+				[0, 1],
+				[1, 1]
+			],
+			[
+				[1, 2],
+				[2, 1],
+				[2, 2]
+			]
+		]);
+		await add({ monitoredSeasons: [1, 2] });
+		expect(monitored()).toEqual({ seasons: [0, 1], episodes: ['0x2', '1x1', '1x2', '1x3'] });
+	});
+
+	it('does not search the whole show when this order has nothing of the selection', async () => {
+		orderByGroup([[[1, 1]], [[1, 2]]]);
+		const result = await add({ monitoredSeasons: [2], searchOnAdd: true });
+		expect(monitored()).toEqual({ seasons: [], episodes: [] });
+		expect(libraryAddMock.triggerSeriesSearch).not.toHaveBeenCalled();
+		expect(result).toMatchObject({
+			searchTriggered: false,
+			searchWarning: expect.stringContaining('None of the selected episodes')
+		});
+	});
+
+	it('does not search the whole show when the selection is only among the specials', async () => {
+		orderByGroup([
+			[
+				[0, 1],
+				[1, 1]
+			],
+			[
+				[1, 2],
+				[2, 1],
+				[2, 2]
+			]
+		]);
+		const result = await add({
+			monitoredEpisodes: [{ seasonNumber: 1, episodeNumber: 1 }],
+			searchOnAdd: true
+		});
+		expect(monitored()).toEqual({ seasons: [0], episodes: ['0x2'] });
+		expect(libraryAddMock.triggerSeriesSearch).not.toHaveBeenCalled();
+		expect(result).toMatchObject({
+			searchTriggered: false,
+			searchWarning: expect.stringContaining('are specials in the episode order')
+		});
+	});
+
+	it('searches when it has', async () => {
+		orderByGroup([[[1, 1]], [[1, 2]]]);
+		await add({ monitoredSeasons: [1], searchOnAdd: true });
+		expect(libraryAddMock.triggerSeriesSearch).toHaveBeenCalledTimes(1);
 	});
 });
