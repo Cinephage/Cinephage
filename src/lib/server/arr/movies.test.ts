@@ -150,3 +150,90 @@ describe('buildMovies', () => {
 		expect(await buildMovieByArrId(999999)).toBeNull();
 	});
 });
+
+describe('buildMovies alternate titles', () => {
+	function seed(count: number, titlesEach: number) {
+		for (let i = 0; i < count; i++) {
+			testDb.db
+				.insert(movies)
+				.values({ id: `title-${i}`, tmdbId: 5000 + i, title: `Title ${i}`, path: `/movies/${i}` })
+				.run();
+			testDb.db
+				.insert(alternateTitles)
+				.values(
+					Array.from({ length: titlesEach }, (_, n) => ({
+						mediaType: 'movie' as const,
+						mediaId: `title-${i}`,
+						title: `Alternate ${i}-${n}`,
+						cleanTitle: `alternate ${i} ${n}`,
+						source: n === 0 ? ('tmdb' as const) : ('user' as const)
+					}))
+				)
+				.run();
+		}
+	}
+
+	async function alternateTitleSelects(run: () => Promise<unknown>): Promise<string[]> {
+		const prepare = vi.spyOn(testDb.sqlite, 'prepare');
+		try {
+			await run();
+			return prepare.mock.calls
+				.map(([query]) => query)
+				.filter((query) => /from "alternate_titles"/i.test(query));
+		} finally {
+			prepare.mockRestore();
+		}
+	}
+
+	it('gives each film its own titles and an empty list to one without', async () => {
+		seed(1, 2);
+		testDb.db
+			.insert(movies)
+			.values({ id: 'bare', tmdbId: 4999, title: 'No Alternates', path: '/movies/bare' })
+			.run();
+		testDb.db
+			.insert(alternateTitles)
+			.values({
+				mediaType: 'series',
+				mediaId: 'bare',
+				title: 'Other Media Type',
+				cleanTitle: 'other media type',
+				source: 'user'
+			})
+			.run();
+
+		const list = await buildMovies();
+		const byTitle = new Map(list.map((item) => [item.title, item]));
+		const expected = [0, 1].map((n) => ({
+			id: expect.any(Number),
+			sourceType: n === 0 ? 'tmdb' : 'user',
+			movieMetadataId: 0,
+			title: `Alternate 0-${n}`,
+			cleanTitle: `alternate 0 ${n}`
+		}));
+		expect(byTitle.get('Title 0')?.alternateTitles).toStrictEqual(expected);
+		expect(byTitle.get('No Alternates')?.alternateTitles).toStrictEqual([]);
+
+		for (const item of list) {
+			expect(await buildMovieByArrId(item.id as number)).toEqual(item);
+		}
+	});
+
+	it('reads the alternate titles once for the whole list, not once per film', async () => {
+		seed(200, 20);
+
+		const queries = await alternateTitleSelects(buildMovies);
+
+		expect(queries).toHaveLength(1);
+	});
+
+	it("reads only one film's titles for a single lookup", async () => {
+		seed(3, 2);
+		const [first] = await buildMovies();
+
+		const queries = await alternateTitleSelects(() => buildMovieByArrId(first.id as number));
+
+		expect(queries).toHaveLength(1);
+		expect(queries[0]).toContain('"alternate_titles"."media_id" = ?');
+	});
+});

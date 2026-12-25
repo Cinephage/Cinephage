@@ -9,7 +9,7 @@
  * convention as movies.ts.
  */
 
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	series,
@@ -19,7 +19,7 @@ import {
 	alternateTitles,
 	rootFolders
 } from '#lib/server/db/schema.js';
-import { getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
+import { getEntityIdForArrId, getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
 import {
 	cleanTitleFor,
 	titleSlugFor,
@@ -36,19 +36,34 @@ const logger = createChildLogger({ logDomain: 'system' as const });
 type SeriesRow = typeof series.$inferSelect;
 type SeasonRow = typeof seasons.$inferSelect;
 
-async function buildAlternateTitles(seriesId: string) {
+/**
+ * Alternate titles grouped by series id. A single series reads only its own
+ * rows; a list reads all series rows once instead of the whole table per series
+ * (see movies.ts).
+ */
+async function loadAlternateTitles(seriesIds: string[]) {
+	if (seriesIds.length === 0) return new Map<string, Record<string, unknown>[]>();
+
+	const ofSeries = eq(alternateTitles.mediaType, 'series');
 	const rows = await db
 		.select()
 		.from(alternateTitles)
-		.where(eq(alternateTitles.mediaType, 'series'));
-	return rows
-		.filter((row) => row.mediaId === seriesId)
-		.map((row) => ({
+		.where(
+			seriesIds.length === 1 ? and(ofSeries, eq(alternateTitles.mediaId, seriesIds[0])) : ofSeries
+		);
+
+	const bySeries = new Map<string, Record<string, unknown>[]>();
+	for (const row of rows) {
+		const titles = bySeries.get(row.mediaId) ?? [];
+		titles.push({
 			id: row.id,
 			sourceType: row.source === 'tmdb' ? 'tmdb' : 'user',
 			title: row.title,
 			cleanTitle: row.cleanTitle
-		}));
+		});
+		bySeries.set(row.mediaId, titles);
+	}
+	return bySeries;
 }
 
 async function buildSeasonResources(
@@ -110,7 +125,8 @@ async function seriesToResource(
 	row: SeriesRow,
 	seriesArrId: number,
 	qualityProfileArrId: number | null,
-	rootFolderPath: string | null
+	rootFolderPath: string | null,
+	alternates: Record<string, unknown>[]
 ): Promise<Record<string, unknown>> {
 	const seasonRows = await db.select().from(seasons).where(eq(seasons.seriesId, row.id));
 	const seasonResources = await buildSeasonResources(row.id, seasonRows);
@@ -138,7 +154,7 @@ async function seriesToResource(
 	return {
 		id: seriesArrId,
 		title: row.title,
-		alternateTitles: await buildAlternateTitles(row.id),
+		alternateTitles: alternates,
 		sortTitle: cleanTitleFor(row.title),
 		status: deriveSeriesStatus(row.status),
 		ended: row.status === 'Ended',
@@ -192,13 +208,9 @@ async function seriesToResource(
 	};
 }
 
-export async function buildSeries(): Promise<Record<string, unknown>[]> {
-	const rows = await db.select().from(series).orderBy(desc(series.added));
-
-	const seriesArrIds = await getOrAssignArrIds(
-		'series',
-		rows.map((r) => r.id)
-	);
+async function buildSeriesResources(rows: SeriesRow[]): Promise<Record<string, unknown>[]> {
+	const seriesIds = rows.map((r) => r.id);
+	const seriesArrIds = await getOrAssignArrIds('series', seriesIds);
 	const profileIds = [
 		...new Set(rows.map((r) => r.scoringProfileId).filter((id) => !!id))
 	] as string[];
@@ -207,6 +219,7 @@ export async function buildSeries(): Promise<Record<string, unknown>[]> {
 		...new Set(rows.map((r) => r.rootFolderId).filter((id) => !!id))
 	] as string[];
 	const rootFolderPaths = await loadRootFolderPaths(rootFolderIds);
+	const alternates = await loadAlternateTitles(seriesIds);
 
 	return Promise.all(
 		rows.map((row) =>
@@ -214,17 +227,25 @@ export async function buildSeries(): Promise<Record<string, unknown>[]> {
 				row,
 				seriesArrIds.get(row.id)!,
 				row.scoringProfileId ? (profileArrIds.get(row.scoringProfileId) ?? null) : null,
-				row.rootFolderId ? (rootFolderPaths.get(row.rootFolderId) ?? null) : null
+				row.rootFolderId ? (rootFolderPaths.get(row.rootFolderId) ?? null) : null,
+				alternates.get(row.id) ?? []
 			)
 		)
 	);
 }
 
+export async function buildSeries(): Promise<Record<string, unknown>[]> {
+	return buildSeriesResources(await db.select().from(series).orderBy(desc(series.added)));
+}
+
 export async function buildSeriesByArrId(
 	seriesArrId: number
 ): Promise<Record<string, unknown> | null> {
-	const all = await buildSeries();
-	return all.find((s) => s.id === seriesArrId) ?? null;
+	const seriesId = await getEntityIdForArrId('series', seriesArrId);
+	if (!seriesId) return null;
+	const rows = await db.select().from(series).where(eq(series.id, seriesId));
+	const [show] = await buildSeriesResources(rows);
+	return show ?? null;
 }
 
 /**
