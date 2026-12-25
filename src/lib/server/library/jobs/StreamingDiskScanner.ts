@@ -174,7 +174,7 @@ function shouldExcludeFileLegacy(
 	// Only check directory segments - the final part is the filename itself,
 	// not a directory, so shouldExcludeFolderLegacy must not test it (our
 	// video-extension check would otherwise exclude every .mkv/.mp4 file).
-	const pathParts = filePath.split('/');
+	const pathParts = filePath.split(sep);
 	for (let i = 0; i < pathParts.length - 1; i++) {
 		// The first segment is a library entry itself when the root holds entries;
 		// the folder walk already applied the same rule on the way down.

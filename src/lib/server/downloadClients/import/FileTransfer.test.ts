@@ -9,6 +9,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
 	moveFile,
+	moveToRecycleBin,
+	removeEmptyDirectories,
 	fileExists,
 	deletePhysicalFile,
 	applyFileMode,
@@ -367,5 +369,47 @@ describe('file permissions', () => {
 
 		const info = await stat(dst);
 		expect(info.mode & 0o777).toBe(0o640);
+	});
+});
+
+describe('folders around a file', () => {
+	let root: string;
+
+	beforeEach(async () => {
+		root = await mkdtemp(join(tmpdir(), 'cinephage-folders-test-'));
+	});
+
+	afterEach(async () => {
+		await rm(root, { recursive: true, force: true });
+	});
+
+	it('keeps the folders of a file in the recycle bin', async () => {
+		const file = join(root, 'Show', 'Season 1', 'a.mkv');
+		await mkdir(join(root, 'Show', 'Season 1'), { recursive: true });
+		await writeFile(file, 'x');
+
+		await moveToRecycleBin(file, root);
+
+		expect(await fileExists(file)).toBe(false);
+		expect(await fileExists(join(root, '.trash', 'Show', 'Season 1', 'a.mkv'))).toBe(true);
+	});
+
+	it('removes empty folders up to the one it stops at', async () => {
+		const stop = join(root, 'downloads');
+		await mkdir(join(stop, 'a', 'b'), { recursive: true });
+
+		await removeEmptyDirectories(join(stop, 'a', 'b'), stop);
+
+		expect(await fileExists(join(stop, 'a'))).toBe(false);
+		expect(await fileExists(stop)).toBe(true);
+	});
+
+	it('leaves folders outside the one it stops at', async () => {
+		const sibling = join(root, 'downloads-old');
+		await mkdir(sibling);
+
+		await removeEmptyDirectories(sibling, join(root, 'downloads'));
+
+		expect(await fileExists(sibling)).toBe(true);
 	});
 });

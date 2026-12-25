@@ -794,7 +794,7 @@ describe('special episode title fallback (AroTheHawk report)', () => {
 		expect(fileRow.seasonNumber).toBe(0);
 		// "razor2" is contained in normalized "razor2007"; "razor1" is not.
 		expect(fileRow.episodeIds).toEqual(['ep-razor-2']);
-		expect(fileRow.relativePath).toBe('Razor (2007)/Razor (2007).mp4');
+		expect(fileRow.relativePath).toBe(join('Razor (2007)', 'Razor (2007).mp4'));
 		expect(await unmatchedStillExists('uf-razor')).toBe(false);
 	});
 
@@ -1498,7 +1498,7 @@ describe('duplicate-file replacement on deliberate (re-)match (issue #627)', () 
 			.from(episodeFiles)
 			.where(eq(episodeFiles.seriesId, 's627d'));
 		expect(files).toHaveLength(1);
-		expect(files[0].relativePath).toBe('Season 1/Show X - S01E01 - New Name.mkv');
+		expect(files[0].relativePath).toBe(join('Season 1', 'Show X - S01E01 - New Name.mkv'));
 	});
 });
 

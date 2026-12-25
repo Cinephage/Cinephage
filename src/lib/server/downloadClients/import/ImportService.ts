@@ -10,7 +10,7 @@
 
 import { EventEmitter } from 'events';
 import { stat } from 'fs/promises';
-import { join, basename, dirname, extname, relative, resolve, sep } from 'path';
+import { join, basename, dirname, extname, parse, relative, resolve, sep } from 'path';
 import { randomUUID } from 'node:crypto';
 import { db } from '#lib/server/db/index.js';
 import { eventBuffer } from '#lib/server/sse/EventBuffer.js';
@@ -5489,7 +5489,12 @@ export class ImportService extends EventEmitter {
 		try {
 			// Safety check: Don't delete paths that are too short or look like base directories
 			// A valid usenet download path should have the download name as a subfolder
-			const pathParts = sourcePath.split('/').filter((p) => p.length > 0);
+			// A drive letter or share name is no folder level
+			const resolvedSource = resolve(sourcePath);
+			const pathParts = resolvedSource
+				.slice(parse(resolvedSource).root.length)
+				.split(sep)
+				.filter((p) => p.length > 0);
 			if (pathParts.length < 4) {
 				logger.warn(
 					{

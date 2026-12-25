@@ -29,7 +29,7 @@ import {
 import { ensureMediaDirectory } from '#lib/server/filesystem/mkdir-helpers.js';
 import { createReadStream, createWriteStream } from 'fs';
 import { pipeline } from 'stream/promises';
-import { join, dirname, basename, extname, resolve } from 'path';
+import { join, dirname, basename, extname, parse, resolve } from 'path';
 import { createChildLogger } from '#lib/logging/index.js';
 import {
 	VIDEO_EXTENSIONS,
@@ -37,6 +37,7 @@ import {
 	DANGEROUS_EXTENSIONS,
 	EXECUTABLE_EXTENSIONS
 } from '#lib/config/constants.js';
+import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
 
@@ -989,13 +990,9 @@ export async function copyExtraFiles(
  * collide. The original file is removed; the DB record is untouched by this call.
  */
 export async function moveToRecycleBin(filePath: string, rootFolderPath: string): Promise<void> {
-	const normalizedRoot = rootFolderPath.endsWith('/')
-		? rootFolderPath.slice(0, -1)
-		: rootFolderPath;
-	const relativePath = filePath.startsWith(normalizedRoot + '/')
-		? filePath.slice(normalizedRoot.length + 1)
-		: filePath.replace(/^\/+/, '');
-	const trashPath = join(normalizedRoot, '.trash', relativePath);
+	const relativePath =
+		relativeWithin(rootFolderPath, filePath) ?? filePath.slice(parse(filePath).root.length);
+	const trashPath = join(rootFolderPath, '.trash', relativePath);
 	const result = await moveFile(filePath, trashPath);
 	if (!result.success) {
 		throw new Error(`Failed to move file to recycle bin: ${result.error}`);
@@ -1030,10 +1027,9 @@ export async function deletePhysicalFile(
  * itself. Safe to call after a move; silently skips non-empty dirs.
  */
 export async function removeEmptyDirectories(startPath: string, stopAt: string): Promise<void> {
-	const normalizedStop = stopAt.endsWith('/') ? stopAt : stopAt + '/';
 	let current = startPath;
 
-	while (current.startsWith(normalizedStop) && current !== stopAt) {
+	while (relativeWithin(stopAt, current) !== null) {
 		let entries: string[];
 		try {
 			const dirEntries = await readdir(current);
@@ -1051,6 +1047,6 @@ export async function removeEmptyDirectories(startPath: string, stopAt: string):
 			break;
 		}
 
-		current = current.substring(0, current.lastIndexOf('/')) || '/';
+		current = dirname(current);
 	}
 }
