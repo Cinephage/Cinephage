@@ -27,6 +27,13 @@ describe('/api/seerr-import', () => {
 			expect((await call(handler, { file: 'db.sqlite3' }, 'user')).status).toBe(403);
 			expect((await call(handler, { file: 'db.sqlite3' }, false)).status).toBe(401);
 		}
+		const withTokens = {
+			file: 'db.sqlite3',
+			includePlexTokens: true,
+			keepWatchlistSetting: true
+		};
+		expect((await call(APPLY, withTokens, 'user')).status).toBe(403);
+		expect((await call(APPLY, withTokens, false)).status).toBe(401);
 		expect(service.preview).not.toHaveBeenCalled();
 		expect(service.apply).not.toHaveBeenCalled();
 	});
@@ -38,7 +45,20 @@ describe('/api/seerr-import', () => {
 		});
 		expect(service.apply).not.toHaveBeenCalled();
 		expect((await call(APPLY, { file: 'db.sqlite3' })).data.report).toEqual({ applied: true });
-		expect(service.apply).toHaveBeenCalledWith('db.sqlite3');
+		expect(service.apply).toHaveBeenLastCalledWith('db.sqlite3', {
+			includePlexTokens: false,
+			keepWatchlistSetting: false
+		});
+
+		await call(APPLY, { file: 'db.sqlite3', includePlexTokens: true });
+		expect(service.apply).toHaveBeenLastCalledWith('db.sqlite3', {
+			includePlexTokens: true,
+			keepWatchlistSetting: false
+		});
+
+		const keep = { includePlexTokens: true, keepWatchlistSetting: true };
+		await call(APPLY, { file: 'db.sqlite3', ...keep });
+		expect(service.apply).toHaveBeenLastCalledWith('db.sqlite3', keep);
 	});
 
 	it('rejects a body it does not understand', async () => {
@@ -46,6 +66,9 @@ describe('/api/seerr-import', () => {
 			expect((await call(APPLY, body)).status).toBe(400);
 			expect((await call(PREVIEW, body)).status).toBe(400);
 		}
+		expect((await call(APPLY, { file: 'a', includePlexTokens: 'yes' })).status).toBe(400);
+		expect((await call(PREVIEW, { file: 'a', includePlexTokens: true })).status).toBe(400);
+		expect((await call(APPLY, { file: 'a', keepWatchlistSetting: true })).status).toBe(400);
 		expect(service.apply).not.toHaveBeenCalled();
 	});
 

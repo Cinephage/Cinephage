@@ -26,6 +26,14 @@ const report: SeerrImportReport = {
 		named: 0,
 		unnamedBefore: 0,
 		namedBefore: 0
+	},
+	plexTokens: {
+		available: 2,
+		linked: 0,
+		banned: 0,
+		invalid: 0,
+		watchlistOn: { links: 0, movies: 0, series: 0 },
+		results: { adopted: 1, kept_existing: 1 }
 	}
 };
 

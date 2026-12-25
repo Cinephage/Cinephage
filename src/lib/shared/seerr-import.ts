@@ -15,6 +15,16 @@ export type SeerrSkipReason =
 	| 'order_unknown'
 	| 'invalid_date';
 
+/** not_read: the file could not be read again for the tokens. */
+export type AdoptResult = 'adopted' | 'kept_existing' | 'failed' | 'not_read';
+
+/** Watchlist links switched on, and for which media type. */
+export interface WatchlistCounts {
+	links: number;
+	movies: number;
+	series: number;
+}
+
 export interface SeerrImportReport {
 	/** False for a preview, which counts what an import would do. */
 	applied: boolean;
@@ -35,5 +45,22 @@ export interface SeerrImportReport {
 		unnamedBefore: number;
 		/** Of these, how many this run named. Zero for a preview. */
 		namedBefore: number;
+	};
+	/** Of the matched people with a token in the Seerr database. */
+	plexTokens: {
+		/** Accounts that can get a link: not banned, and without one so far. */
+		available: number;
+		/** Accounts that have a link already, which is left as it is. */
+		linked: number;
+		/** People whose account is banned: they get none. */
+		banned: number;
+		/** People whose stored value does not look like a token: they get none. */
+		invalid: number;
+		/** Of `available`, the ones that had watchlist requests on in Seerr. */
+		watchlistOn: WatchlistCounts;
+		/** Only when the import was asked to take them over. */
+		results?: Partial<Record<AdoptResult, number>>;
+		/** Only when the import was asked to keep the watchlist setting. */
+		switchedOn?: WatchlistCounts;
 	};
 }
