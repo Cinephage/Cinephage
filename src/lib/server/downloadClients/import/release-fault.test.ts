@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
 	findFaultWithoutCandidates,
+	hasOnlyJunk,
 	hasOnlyOtherEpisodes,
 	isDownloadAllThere,
 	listDownloadedFiles,
@@ -35,7 +36,9 @@ describe('findFaultWithoutCandidates', () => {
 			'video_too_small'
 		],
 		['a video under the size floor', [video('movie.mkv', 49)], 'video_too_small'],
-		['a tiny extra', [video('Extras/clip.mkv', 5)], 'video_too_small']
+		['a tiny extra', [video('Extras/clip.mkv', 5)], 'video_too_small'],
+		['a program padded to size', [other('Movie.2024.exe', 700), other('a.nfo', 0)], 'only_junk'],
+		['a padded text', [other('Password.txt', 700), other('cover.JPG', 1)], 'only_junk']
 	] as const)('names the fault: %s', (_name, files, fault) => {
 		expect(findFaultWithoutCandidates(files, MOVIE)).toBe(fault);
 	});
@@ -65,6 +68,43 @@ describe('findFaultWithoutCandidates', () => {
 		expect(findFaultWithoutCandidates([video('a1b2c3.mkv', 40)], EPISODE)).toBeNull();
 		expect(findFaultWithoutCandidates([video('a1b2c3.mkv', 10)], EPISODE)).toBeNull();
 		expect(findFaultWithoutCandidates([video('a1b2c3.mkv', 9)], EPISODE)).toBe('video_too_small');
+	});
+});
+
+describe('hasOnlyJunk', () => {
+	it.each(['a.exe', 'a.lnk', 'a.scr', 'a.zipx', 'a.txt', 'a.url', 'a.html', 'Sub/A.JPG'])(
+		'knows %s as a file that cannot hold a video',
+		(name) => {
+			expect(hasOnlyJunk([other(name, 700)])).toBe(true);
+		}
+	);
+
+	it.each([
+		['a video extension, however small', video('movie.mkv', 0.1)],
+		['a video without an extension', video('a1b2c3', 700)],
+		['a .strm stub', video('movie.strm', 0)],
+		['a RAR archive', other('movie.rar', 1)],
+		['a RAR volume', other('movie.r00', 1)],
+		['a split part', other('movie.001', 1)],
+		['a ZIP archive', other('movie.zip', 1)],
+		['a 7z archive', other('movie.7z', 1)],
+		['parity data', other('movie.vol00+01.par2', 1)],
+		['a disc image', other('movie.iso', 1)],
+		['a disc image of another kind', other('movie.img', 1)],
+		['a file of a DVD folder', other('VIDEO_TS/VIDEO_TS.IFO', 0.1)],
+		['a file of a Blu-ray folder', other('BDMV/index.bdmv', 0.1)],
+		['an obfuscated name', other('a1b2c3d4e5', 1)],
+		['an obfuscated name with an extension', other('a1b2c3.bin', 1)],
+		['audio', other('soundtrack.flac', 30)],
+		['a video or unreadable file called junk', { ...other('a.txt', 1), contradictsName: true }]
+	] as const)('is false as soon as there is %s', (_name, file) => {
+		const files = [other('setup.exe', 700), file];
+		expect(hasOnlyJunk(files)).toBe(false);
+		expect(findFaultWithoutCandidates(files, MOVIE)).toBeNull();
+	});
+
+	it('is false for an empty folder', () => {
+		expect(hasOnlyJunk([])).toBe(false);
 	});
 });
 
@@ -220,6 +260,26 @@ describe('listDownloadedFiles', () => {
 				{ relativePath: 'a1b2c3', size: 3 * MB, isVideo: true }
 			])
 		);
+	});
+
+	it('marks a video that is called something else', async () => {
+		await addFile('movie.txt', Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), 3 * MB);
+		await addFile('readme.txt', 'text');
+
+		const files = await listDownloadedFiles(dir);
+
+		expect(files?.find((file) => file.relativePath === 'movie.txt')?.contradictsName).toBe(true);
+		expect(files?.find((file) => file.relativePath === 'readme.txt')).not.toHaveProperty(
+			'contradictsName'
+		);
+	});
+
+	// Root may read everything, whatever the mode says.
+	it.skipIf(process.getuid?.() === 0)('marks a file that cannot be read', async () => {
+		await chmod(await addFile('setup.exe', 'x', 3 * MB), 0o000);
+		expect(await listDownloadedFiles(dir)).toEqual([
+			{ relativePath: 'setup.exe', size: 3 * MB, isVideo: false, contradictsName: true }
+		]);
 	});
 
 	it('accepts a download that is a single file', async () => {

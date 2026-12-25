@@ -96,6 +96,7 @@ import {
 import { classifyImportCandidate } from './import-candidate.js';
 import {
 	findFaultWithoutCandidates,
+	hasOnlyJunk,
 	hasOnlyOtherEpisodes,
 	isDownloadAllThere,
 	listDownloadedFiles,
@@ -1105,10 +1106,27 @@ export class ImportService extends EventEmitter {
 	): Promise<ReleaseFault | null> {
 		const files = await this.getDownloadEvidence(queueItem, downloadPath);
 		if (!files) return null;
-		return findFaultWithoutCandidates(files, {
+		const fault = findFaultWithoutCandidates(files, {
 			releaseTitle: queueItem.title,
 			isSeries: queueItem.seriesId !== null
 		});
+		// Large junk is only judged in order to replace it. Without that the
+		// download keeps its retries and ends as any other failed import.
+		return fault === 'only_junk' && !(await isImportRecoveryEnabled()) ? null : fault;
+	}
+
+	/**
+	 * Whether a download that is refused for dangerous files holds only junk and
+	 * is to be replaced. There is no wait for more files as for an empty folder:
+	 * the refusal is final either way.
+	 */
+	private async findDangerousReleaseFault(
+		queueItem: typeof downloadQueue.$inferSelect,
+		downloadPath: string
+	): Promise<ReleaseFault | null> {
+		if (!(await isImportRecoveryEnabled())) return null;
+		const files = await this.getDownloadEvidence(queueItem, downloadPath);
+		return files && hasOnlyJunk(files) ? 'only_junk' : null;
 	}
 
 	/** Whether a series import failed because the release holds other episodes than its title names. */
@@ -1144,7 +1162,9 @@ export class ImportService extends EventEmitter {
 		canMoveFiles: boolean,
 		importOptions: ImportableFileOptions
 	): Promise<void> {
-		const reason = RELEASE_FAULT_MESSAGES[fault];
+		// A warning about dangerous files is still worth reading.
+		const reason =
+			RELEASE_FAULT_MESSAGES[fault] + (result.dangerousFiles ? `. ${result.error}` : '');
 		logger.warn(
 			{ queueItemId: queueItem.id, title: queueItem.title, fault },
 			'Import cannot succeed: the release itself is at fault'
@@ -1156,7 +1176,7 @@ export class ImportService extends EventEmitter {
 			this.blocklistAfterImportFailure(queueItem, reason, { everyIndexer: true });
 
 		result.error = blocklisted ? `${reason} - blocklisted` : reason;
-		result.failureStage = 'path_resolution';
+		result.failureStage = result.dangerousFiles ? 'dangerous_files' : 'path_resolution';
 		result.failureReason = 'release_fault';
 
 		let startSearch: (() => void) | undefined;
@@ -1732,6 +1752,11 @@ export class ImportService extends EventEmitter {
 				},
 				'Rejecting import due to dangerous files'
 			);
+			const fault = await this.findDangerousReleaseFault(queueItem, downloadPath);
+			if (fault) {
+				await this.failForReleaseFault(queueItem, fault, result, canMoveFiles, importOptions);
+				return result;
+			}
 			await downloadMonitor.markFailed(queueItem.id, result.error, { terminalImport: true });
 			worker.log('error', result.error);
 			return result;
@@ -2698,6 +2723,12 @@ export class ImportService extends EventEmitter {
 				},
 				'Rejecting import due to dangerous files'
 			);
+			const fault = await this.findDangerousReleaseFault(queueItem, downloadPath);
+			if (fault) {
+				result.dangerousFiles = dangerousScan.dangerousFiles;
+				await this.failForReleaseFault(queueItem, fault, result, canMoveFiles, importOptions);
+				return result;
+			}
 			await downloadMonitor.markFailed(queueItem.id, result.error, { terminalImport: true });
 			worker.log('error', result.error);
 			return result;
