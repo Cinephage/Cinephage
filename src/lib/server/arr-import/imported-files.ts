@@ -92,6 +92,7 @@ export class ImportedFiles {
 			const matched =
 				match?.status === 'completed' &&
 				scan.completedAt !== null &&
+				match.createdAt !== null &&
 				match.createdAt >= scan.completedAt;
 			if (!matched) {
 				job = 'match_unmatched';
