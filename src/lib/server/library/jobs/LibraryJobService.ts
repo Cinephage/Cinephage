@@ -36,6 +36,7 @@ export interface ListJobsFilter {
 	type?: LibraryJobType;
 	status?: LibraryJobStatus;
 	parentJobId?: string;
+	rootFolderId?: string;
 	limit?: number;
 }
 
@@ -171,12 +172,13 @@ export class LibraryJobService {
 		return db.select().from(libraryJobs).orderBy(desc(libraryJobs.createdAt)).limit(limit).all();
 	}
 
-	/** Generic filtered listing used by the jobs API (type/status/parentJobId). */
+	/** Generic filtered listing. The jobs API uses type, status and parentJobId. */
 	listJobs(filter: ListJobsFilter = {}) {
 		const conditions = [
 			filter.type ? eq(libraryJobs.type, filter.type) : undefined,
 			filter.status ? eq(libraryJobs.status, filter.status) : undefined,
-			filter.parentJobId ? eq(libraryJobs.parentJobId, filter.parentJobId) : undefined
+			filter.parentJobId ? eq(libraryJobs.parentJobId, filter.parentJobId) : undefined,
+			filter.rootFolderId ? eq(libraryJobs.rootFolderId, filter.rootFolderId) : undefined
 		].filter((c): c is NonNullable<typeof c> => c !== undefined);
 
 		const query = db
