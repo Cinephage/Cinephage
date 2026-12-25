@@ -18,6 +18,10 @@ import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { GrabRequest, GrabResult, ResolvedContext, HandlerResult } from './grab-types.js';
 import type { GrabDecisionContext, ExistingFile } from '#lib/server/filters/stages/grab/types.js';
 import { mediaOccupancyService } from '#lib/server/acquisition/MediaOccupancyService.js';
+import {
+	episodeRequestCeiling,
+	movieRequestCeiling
+} from '#lib/server/requests/request-ceiling.js';
 import { TorrentHandler } from './handlers/TorrentHandler.js';
 import { UsenetHandler } from './handlers/UsenetHandler.js';
 import { StreamingHandler } from './handlers/StreamingHandler.js';
@@ -89,7 +93,8 @@ class GrabServiceImpl {
 		// Known before the pipeline runs: the delay stage stores it with a held release
 		options.grabReason = originGrabReason(options);
 
-		const resolved = await this.resolveTarget(request);
+		// Forced grabs skip the stage that reads the ceiling of open requests.
+		const resolved = await this.resolveTarget(request, !forceOverride && !options.force);
 
 		// When force-overriding, skip policy scoring - but identity is never
 		// skippable and the acquisition still reserves its slot.
@@ -107,6 +112,7 @@ class GrabServiceImpl {
 				options,
 				desiredQualities: resolved.desiredQualities,
 				maxResolution: resolved.maxResolution,
+				requestMaxResolution: resolved.requestMaxResolution,
 				targetInfo: resolved.targetInfo,
 				computed: {}
 			});
@@ -206,6 +212,7 @@ class GrabServiceImpl {
 			options,
 			desiredQualities: resolved.desiredQualities,
 			maxResolution: resolved.maxResolution,
+			requestMaxResolution: resolved.requestMaxResolution,
 			targetInfo: resolved.targetInfo,
 			computed: {}
 		};
@@ -424,7 +431,10 @@ class GrabServiceImpl {
 		};
 	}
 
-	private async resolveTarget(request: GrabRequest): Promise<ResolvedContext> {
+	private async resolveTarget(
+		request: GrabRequest,
+		readsRequestCeiling = true
+	): Promise<ResolvedContext> {
 		const { target } = request;
 		let profileId: string | null;
 		let rootFolderId: string | null;
@@ -436,6 +446,7 @@ class GrabServiceImpl {
 		let mediaType: 'movie' | 'tv' = 'movie';
 		let desiredQualities: ResolvedContext['desiredQualities'];
 		let maxResolution: ResolvedContext['maxResolution'];
+		let requestMaxResolution: ResolvedContext['requestMaxResolution'];
 		let targetInfo: TargetIdentityInfo | undefined;
 
 		if (target.type === 'movie') {
@@ -447,6 +458,7 @@ class GrabServiceImpl {
 			movieId = movie.id;
 			desiredQualities = movie.desiredQualities ?? undefined;
 			maxResolution = movie.maxResolution;
+			if (readsRequestCeiling) requestMaxResolution = await movieRequestCeiling(movie);
 			targetInfo = {
 				mediaType: 'movie',
 				titles: await this.resolveTargetTitles('movie', movie.id, movie.title, movie.originalTitle),
@@ -503,6 +515,9 @@ class GrabServiceImpl {
 
 			let episodeScope: TargetIdentityInfo['episodeScope'];
 			if (episodeIds && episodeIds.length > 0) {
+				if (readsRequestCeiling) {
+					requestMaxResolution = await episodeRequestCeiling(show!, episodeIds);
+				}
 				const scoped = await db.query.episodes.findMany({
 					where: and(eq(episodes.seriesId, seriesId!), inArray(episodes.id, episodeIds))
 				});
@@ -562,6 +577,7 @@ class GrabServiceImpl {
 			seriesPath: mediaType === 'tv' ? mediaPath : undefined,
 			desiredQualities,
 			maxResolution,
+			requestMaxResolution,
 			targetInfo
 		};
 	}

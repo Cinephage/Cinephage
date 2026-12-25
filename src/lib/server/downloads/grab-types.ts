@@ -60,6 +60,8 @@ export interface ResolvedContext {
 	desiredQualities?: Resolution[];
 	/** The title's resolution ceiling. */
 	maxResolution?: DesiredQuality | null;
+	/** Ceiling of the open requests for what is grabbed. */
+	requestMaxResolution?: DesiredQuality | null;
 	/** Identity facts for the hard IdentityStage. */
 	targetInfo?: TargetIdentityInfo;
 }
