@@ -12,8 +12,7 @@
 # CINEPHAGE_CLIENT, CINEPHAGE_SERVER, and CINEPHAGE_YES=1 to skip the summary.
 # CINEPHAGE_MOVIES, CINEPHAGE_TV and CINEPHAGE_DOWNLOADS keep these folders apart.
 # CINEPHAGE_DIR and CINEPHAGE_IMAGE change the install folder and the image, and
-# CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of the system,
-# and asked for when the system has none.
+# CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise asked for once.
 #
 # On a Proxmox server it does the same without Docker, in a container of its own.
 # CINEPHAGE_MEDIA can be "storage:size in GB" there, for a new virtual disk, and
@@ -23,6 +22,7 @@ set -uo pipefail
 
 CLIENT_IDS=(qbittorrent transmission deluge sabnzbd nzbget none)
 SERVER_IDS=(jellyfin plex emby none)
+LANGUAGE_IDS=(en fr de es ru)
 
 # load_messages <language>
 load_messages() {
@@ -36,7 +36,8 @@ load_messages() {
 			M_ASK_SEPARATE_PROMPT="%s (Entrée pour %s)"
 			M_ONE_FOLDER="Un seul dossier pour tout"
 			M_SEPARATE_FOLDERS="Des dossiers séparés pour les films, les séries et les téléchargements"
-			M_SEPARATE_HELP="Utile quand ils sont sur plusieurs disques. En contrepartie, chaque film téléchargé est copié d'un dossier à l'autre : c'est plus long, et il prend deux fois sa place tant que le téléchargement est gardé."
+			M_ONE_FOLDER_HELP="Un film téléchargé ne prend sa place qu'une fois, même pendant son partage (seed)."
+			M_SEPARATE_HELP="Pour des dossiers sur plusieurs disques. Attention : chaque téléchargement est copié vers les films ou les séries. C'est plus long, et il prend deux fois sa place tant qu'il est gardé pour le partage (seed)."
 			M_MOVIES="Films"
 			M_SERIES="Séries"
 			M_DOWNLOADS="Dossier des téléchargements"
@@ -129,7 +130,8 @@ load_messages() {
 			M_ASK_SEPARATE_PROMPT="%s (Enter für %s)"
 			M_ONE_FOLDER="Ein einziger Ordner für alles"
 			M_SEPARATE_FOLDERS="Getrennte Ordner für Filme, Serien und Downloads"
-			M_SEPARATE_HELP="Nützlich, wenn sie auf mehreren Festplatten liegen. Dafür wird jeder geladene Film von einem Ordner in den anderen kopiert: Das dauert länger, und er belegt doppelt Platz, solange der Download bleibt."
+			M_ONE_FOLDER_HELP="Ein geladener Film belegt seinen Platz nur einmal, auch solange er noch geteilt wird (Seeding)."
+			M_SEPARATE_HELP="Für Ordner auf mehreren Festplatten. Achtung: Jeder Download wird zu den Filmen oder Serien kopiert. Das dauert länger, und er belegt doppelt Platz, solange er zum Teilen (Seeding) behalten wird."
 			M_MOVIES="Filme"
 			M_SERIES="Serien"
 			M_DOWNLOADS="Download-Ordner"
@@ -222,7 +224,8 @@ load_messages() {
 			M_ASK_SEPARATE_PROMPT="%s (Intro para %s)"
 			M_ONE_FOLDER="Una sola carpeta para todo"
 			M_SEPARATE_FOLDERS="Carpetas separadas para películas, series y descargas"
-			M_SEPARATE_HELP="Útil cuando están en varios discos. A cambio, cada película descargada se copia de una carpeta a otra: tarda más y ocupa el doble mientras se conserve la descarga."
+			M_ONE_FOLDER_HELP="Una película descargada ocupa su espacio una sola vez, incluso mientras se comparte (seed)."
+			M_SEPARATE_HELP="Para carpetas en varios discos. Atención: cada descarga se copia a las películas o a las series. Tarda más y ocupa el doble mientras se conserve para compartirla (seed)."
 			M_MOVIES="Películas"
 			M_SERIES="Series"
 			M_DOWNLOADS="Carpeta de descargas"
@@ -315,7 +318,8 @@ load_messages() {
 			M_ASK_SEPARATE_PROMPT="%s (Enter — %s)"
 			M_ONE_FOLDER="Одна папка для всего"
 			M_SEPARATE_FOLDERS="Отдельные папки для фильмов, сериалов и загрузок"
-			M_SEPARATE_HELP="Удобно, если они на разных дисках. Но каждый загруженный фильм копируется из одной папки в другую: это дольше, и он занимает вдвое больше места, пока загрузка хранится."
+			M_ONE_FOLDER_HELP="Загруженный фильм занимает место только один раз, даже пока он на раздаче."
+			M_SEPARATE_HELP="Для папок на разных дисках. Внимание: каждая загрузка копируется к фильмам или сериалам. Это дольше, и она занимает вдвое больше места, пока остаётся на раздаче."
 			M_MOVIES="Фильмы"
 			M_SERIES="Сериалы"
 			M_DOWNLOADS="Папка загрузок"
@@ -408,7 +412,8 @@ load_messages() {
 			M_ASK_SEPARATE_PROMPT="%s (Enter for %s)"
 			M_ONE_FOLDER="One folder for everything"
 			M_SEPARATE_FOLDERS="Separate folders for movies, series and downloads"
-			M_SEPARATE_HELP="Useful when they are on several disks. In return, each downloaded movie is copied from one folder to the other: it takes longer, and twice the space for as long as the download is kept."
+			M_ONE_FOLDER_HELP="A downloaded movie takes its space only once, even while it is still seeding."
+			M_SEPARATE_HELP="For folders on several disks. Careful: each download is copied to the movies or the series. It takes longer, and twice the space for as long as it is kept for seeding."
 			M_MOVIES="Movies"
 			M_SERIES="Series"
 			M_DOWNLOADS="Downloads folder"
@@ -555,19 +560,19 @@ banner() {
 	fi
 }
 
-# wrapped <text> [colour]: under the title of a question, without cutting words.
+# wrapped <text> [colour] [indent]: under the title of a question, without cutting words.
 wrapped() {
-	local color="${2-$SOFT}" room word line="" words
-	room=$(($(terminal_width) - 11))
+	local color="${2-$SOFT}" indent="${3-         }" room word line="" words
+	room=$(($(terminal_width) - ${#indent} - 2))
 	IFS=' ' read -r -a words <<<"$1"
 	for word in "${words[@]}"; do
 		if [ -n "$line" ] && [ $((${#line} + 1 + ${#word})) -gt "$room" ]; then
-			printf '         %s%s%s\n' "$color" "$line" "$RESET"
+			printf '%s%s%s%s\n' "$indent" "$color" "$line" "$RESET"
 			line=""
 		fi
 		line="$line${line:+ }$word"
 	done
-	printf '         %s%s%s\n' "$color" "$line" "$RESET"
+	printf '%s%s%s%s\n' "$indent" "$color" "$line" "$RESET"
 }
 
 # question <number> <title>
@@ -656,6 +661,13 @@ name_of() {
 		plex) echo "Plex" ;;
 		emby) echo "Emby" ;;
 		*) echo "$M_NONE_SHORT" ;;
+	esac
+}
+# What to know about an answer before choosing it, under its line in the menu.
+note_of() {
+	case "$1" in
+		one_folder) echo "$M_ONE_FOLDER_HELP" ;;
+		separate_folders) echo "$M_SEPARATE_HELP" ;;
 	esac
 }
 # What a menu says for an answer without a name and a description.
@@ -808,8 +820,6 @@ ask_media_folder() {
 	fi
 	# Still there for what has no folder of its own, such as music.
 	MEDIA="${MEDIA:-$USER_HOME/cinephage/media}"
-	wrapped "$M_SEPARATE_HELP"
-	echo
 	ask_separate_folders check_media_folder "$MEDIA"
 	local index
 	for index in 0 1 2; do
@@ -843,10 +853,10 @@ describe_media() {
 # ask_choice <number> <title> <given answer> <ids...>; the answer lands in CHOICE.
 # The first one is the recommended one. Without a number there is no title.
 ask_choice() {
-	local position="$1" heading="$2" given="$3" id number=0 badge="  $GOOD● $M_RECOMMENDED$RESET"
+	local position="$1" heading="$2" given="$3" id note number=0 badge="  $GOOD● $M_RECOMMENDED$RESET"
 	shift 3
 	# No language is better than another.
-	[ "$1" != en ] || badge=""
+	case " $* " in *" en "*) badge="" ;; esac
 	if [ -n "$given" ]; then
 		for id in "$@"; do
 			[ "$id" = "$given" ] && CHOICE="$id" && return
@@ -866,6 +876,8 @@ ask_choice() {
 				"$STRONG" "$(name_of "$id")" "$RESET" "$SOFT" "$(describe "$id")" "$RESET" "$badge"
 		fi
 		badge=""
+		note="$(note_of "$id")"
+		[ -z "$note" ] || wrapped "$note" "$SOFT" "            "
 	done
 	echo
 	while :; do
@@ -1000,20 +1012,26 @@ remember_install_folder() {
 	[ "$(id -u)" != 0 ] || chown "$RUN_UID:$RUN_GID" "$note"
 }
 
-# Many servers have no language, only the neutral "C": then the person says it once.
+# The language of a server says little: many are in English, or in none, whoever
+# uses them. So the person says it once, that of the system being the first answer.
 LANGUAGE_TO_SAVE=""
 choose_language() {
-	local language="${CINEPHAGE_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}"
-	case "$language" in
-		'' | C | C.* | POSIX) language="$(setting CINEPHAGE_LANG)" ;;
-	esac
-	load_messages "$language"
-	if [ -z "$language" ] && [ "$HAS_TERMINAL" = 1 ] && [ "${CINEPHAGE_YES:-}" != 1 ]; then
-		ask_choice "" "" "" en fr de es ru
-		LANGUAGE_TO_SAVE="$CHOICE"
-		load_messages "$CHOICE"
-		echo
+	local language="${CINEPHAGE_LANG:-$(setting CINEPHAGE_LANG)}" id first=en others=()
+	if [ -n "$language" ]; then
+		load_messages "$language"
+		return
 	fi
+	language="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+	load_messages "$language"
+	[ "$HAS_TERMINAL" = 1 ] && [ "${CINEPHAGE_YES:-}" != 1 ] || return 0
+	for id in "${LANGUAGE_IDS[@]}"; do
+		case "$language" in "$id"*) first="$id" ;; esac
+	done
+	for id in "${LANGUAGE_IDS[@]}"; do [ "$id" = "$first" ] || others+=("$id"); done
+	ask_choice "" "" "" "$first" "${others[@]}"
+	LANGUAGE_TO_SAVE="$CHOICE"
+	load_messages "$CHOICE"
+	echo
 }
 
 # For the next time the command runs.
@@ -1243,8 +1261,6 @@ ask_proxmox_media() {
 		MEDIA="$CHOICE"
 		return
 	elif [ "$CHOICE" = separate_folders ]; then
-		wrapped "$M_SEPARATE_HELP"
-		echo
 		ask_separate_folders check_server_folder "$folder"
 		return
 	fi

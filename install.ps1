@@ -44,7 +44,8 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Summary          = 'Summary'
 			OneFolder        = 'One folder for everything'
 			SeparateFolders  = 'Separate folders for movies, series and downloads'
-			SeparateHelp     = 'Useful when they are on several disks. In return, each downloaded movie is copied from one folder to the other: it takes longer, and twice the space for as long as the download is kept.'
+			OneFolderHelp    = 'A downloaded movie takes its space only once, even while it is still seeding.'
+			SeparateHelp     = 'For folders on several disks. Careful: each download is copied to the movies or the series. It takes longer, and twice the space for as long as it is kept for seeding.'
 			Movies           = 'Movies'
 			Series           = 'Series'
 			Downloads        = 'Downloads folder'
@@ -117,7 +118,8 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Summary          = 'R\u00e9sum\u00e9'
 			OneFolder        = 'Un seul dossier pour tout'
 			SeparateFolders  = 'Des dossiers s\u00e9par\u00e9s pour les films, les s\u00e9ries et les t\u00e9l\u00e9chargements'
-			SeparateHelp     = 'Utile quand ils sont sur plusieurs disques. En contrepartie, chaque film t\u00e9l\u00e9charg\u00e9 est copi\u00e9 d''un dossier \u00e0 l''autre : c''est plus long, et il prend deux fois sa place tant que le t\u00e9l\u00e9chargement est gard\u00e9.'
+			OneFolderHelp    = 'Un film t\u00e9l\u00e9charg\u00e9 ne prend sa place qu''une fois, m\u00eame pendant son partage (seed).'
+			SeparateHelp     = 'Pour des dossiers sur plusieurs disques. Attention : chaque t\u00e9l\u00e9chargement est copi\u00e9 vers les films ou les s\u00e9ries. C''est plus long, et il prend deux fois sa place tant qu''il est gard\u00e9 pour le partage (seed).'
 			Movies           = 'Films'
 			Series           = 'S\u00e9ries'
 			Downloads        = 'Dossier des t\u00e9l\u00e9chargements'
@@ -190,7 +192,8 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Summary          = '\u00dcbersicht'
 			OneFolder        = 'Ein einziger Ordner f\u00fcr alles'
 			SeparateFolders  = 'Getrennte Ordner f\u00fcr Filme, Serien und Downloads'
-			SeparateHelp     = 'N\u00fctzlich, wenn sie auf mehreren Festplatten liegen. Daf\u00fcr wird jeder geladene Film von einem Ordner in den anderen kopiert: Das dauert l\u00e4nger, und er belegt doppelt Platz, solange der Download bleibt.'
+			OneFolderHelp    = 'Ein geladener Film belegt seinen Platz nur einmal, auch solange er noch geteilt wird (Seeding).'
+			SeparateHelp     = 'F\u00fcr Ordner auf mehreren Festplatten. Achtung: Jeder Download wird zu den Filmen oder Serien kopiert. Das dauert l\u00e4nger, und er belegt doppelt Platz, solange er zum Teilen (Seeding) behalten wird.'
 			Movies           = 'Filme'
 			Series           = 'Serien'
 			Downloads        = 'Download-Ordner'
@@ -263,7 +266,8 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Summary          = 'Resumen'
 			OneFolder        = 'Una sola carpeta para todo'
 			SeparateFolders  = 'Carpetas separadas para pel\u00edculas, series y descargas'
-			SeparateHelp     = '\u00datil cuando est\u00e1n en varios discos. A cambio, cada pel\u00edcula descargada se copia de una carpeta a otra: tarda m\u00e1s y ocupa el doble mientras se conserve la descarga.'
+			OneFolderHelp    = 'Una pel\u00edcula descargada ocupa su espacio una sola vez, incluso mientras se comparte (seed).'
+			SeparateHelp     = 'Para carpetas en varios discos. Atenci\u00f3n: cada descarga se copia a las pel\u00edculas o a las series. Tarda m\u00e1s y ocupa el doble mientras se conserve para compartirla (seed).'
 			Movies           = 'Pel\u00edculas'
 			Series           = 'Series'
 			Downloads        = 'Carpeta de descargas'
@@ -336,7 +340,8 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Summary          = '\u0418\u0442\u043e\u0433'
 			OneFolder        = '\u041e\u0434\u043d\u0430 \u043f\u0430\u043f\u043a\u0430 \u0434\u043b\u044f \u0432\u0441\u0435\u0433\u043e'
 			SeparateFolders  = '\u041e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0430\u043f\u043a\u0438 \u0434\u043b\u044f \u0444\u0438\u043b\u044c\u043c\u043e\u0432, \u0441\u0435\u0440\u0438\u0430\u043b\u043e\u0432 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a'
-			SeparateHelp     = '\u0423\u0434\u043e\u0431\u043d\u043e, \u0435\u0441\u043b\u0438 \u043e\u043d\u0438 \u043d\u0430 \u0440\u0430\u0437\u043d\u044b\u0445 \u0434\u0438\u0441\u043a\u0430\u0445. \u041d\u043e \u043a\u0430\u0436\u0434\u044b\u0439 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043d\u044b\u0439 \u0444\u0438\u043b\u044c\u043c \u043a\u043e\u043f\u0438\u0440\u0443\u0435\u0442\u0441\u044f \u0438\u0437 \u043e\u0434\u043d\u043e\u0439 \u043f\u0430\u043f\u043a\u0438 \u0432 \u0434\u0440\u0443\u0433\u0443\u044e: \u044d\u0442\u043e \u0434\u043e\u043b\u044c\u0448\u0435, \u0438 \u043e\u043d \u0437\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u0432\u0434\u0432\u043e\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 \u043c\u0435\u0441\u0442\u0430, \u043f\u043e\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0445\u0440\u0430\u043d\u0438\u0442\u0441\u044f.'
+			OneFolderHelp    = '\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043d\u044b\u0439 \u0444\u0438\u043b\u044c\u043c \u0437\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u043c\u0435\u0441\u0442\u043e \u0442\u043e\u043b\u044c\u043a\u043e \u043e\u0434\u0438\u043d \u0440\u0430\u0437, \u0434\u0430\u0436\u0435 \u043f\u043e\u043a\u0430 \u043e\u043d \u043d\u0430 \u0440\u0430\u0437\u0434\u0430\u0447\u0435.'
+			SeparateHelp     = '\u0414\u043b\u044f \u043f\u0430\u043f\u043e\u043a \u043d\u0430 \u0440\u0430\u0437\u043d\u044b\u0445 \u0434\u0438\u0441\u043a\u0430\u0445. \u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u043a\u0430\u0436\u0434\u0430\u044f \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043a\u043e\u043f\u0438\u0440\u0443\u0435\u0442\u0441\u044f \u043a \u0444\u0438\u043b\u044c\u043c\u0430\u043c \u0438\u043b\u0438 \u0441\u0435\u0440\u0438\u0430\u043b\u0430\u043c. \u042d\u0442\u043e \u0434\u043e\u043b\u044c\u0448\u0435, \u0438 \u043e\u043d\u0430 \u0437\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u0432\u0434\u0432\u043e\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 \u043c\u0435\u0441\u0442\u0430, \u043f\u043e\u043a\u0430 \u043e\u0441\u0442\u0430\u0451\u0442\u0441\u044f \u043d\u0430 \u0440\u0430\u0437\u0434\u0430\u0447\u0435.'
 			Movies           = '\u0424\u0438\u043b\u044c\u043c\u044b'
 			Series           = '\u0421\u0435\u0440\u0438\u0430\u043b\u044b'
 			Downloads        = '\u041f\u0430\u043f\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a'
@@ -436,17 +441,17 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 	}
 
 	# Under the title of a question, without cutting words.
-	function Write-Wrapped([string]$Text, [string]$Color = 'Soft') {
-		$room = (Get-WindowWidth) - 11
+	function Write-Wrapped([string]$Text, [string]$Color = 'Soft', [string]$Indent = (' ' * 9)) {
+		$room = (Get-WindowWidth) - $Indent.Length - 2
 		$line = ''
 		foreach ($word in $Text -split ' ') {
 			if ($line -and $line.Length + 1 + $word.Length -gt $room) {
-				Write-Host "         $(Add-Color $Color $line)"
+				Write-Host "$Indent$(Add-Color $Color $line)"
 				$line = ''
 			}
 			$line = "$line $word".TrimStart()
 		}
-		Write-Host "         $(Add-Color $Color $line)"
+		Write-Host "$Indent$(Add-Color $Color $line)"
 	}
 
 	function Write-Question([int]$Number, [string]$Title) {
@@ -651,7 +656,7 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			if (-not $isSeparate) { return @{ Main = $main; Separate = [ordered]@{} } }
 		}
 		if (-not $isSeparate) {
-			$ways = [ordered]@{ one = @((Get-Text OneFolder), ''); separate = @((Get-Text SeparateFolders), '') }
+			$ways = [ordered]@{ one = @((Get-Text OneFolder), '', (Get-Text OneFolderHelp)); separate = @((Get-Text SeparateFolders), '', (Get-Text SeparateHelp)) }
 			$isSeparate = (Read-Choice 1 (Get-Text AskFolder) $ways '') -eq 'separate'
 			Write-Host ''
 		}
@@ -662,7 +667,6 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 
 		# Still there for what has no folder of its own, such as music.
 		if (-not $main) { $main = Get-DefaultFolder }
-		Write-Wrapped (Get-Text SeparateHelp)
 		$labels = @{ movies = 'Movies'; tv = 'Series'; downloads = 'Downloads' }
 		$script:chosenFolders = @()
 		$separate = [ordered]@{}
@@ -705,10 +709,11 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Write-Host ''
 		}
 		for ($i = 0; $i -lt $ids.Count; $i++) {
-			$name, $description = $Choices[$ids[$i]]
+			$name, $description, $note = $Choices[$ids[$i]]
 			if ($description) { $name = "$(Add-Color Strong $name.PadRight(13)) $(Add-Color Soft $description)" }
 			if ($i -eq 0) { $name = "$name  $(Add-Color Good "$dot $(Get-Text Recommended)")" }
 			Write-Host "         $(Add-Color Accent ($i + 1))  $name"
+			if ($note) { Write-Wrapped $note Soft (' ' * 12) }
 		}
 		Write-Host ''
 		while ($true) {
