@@ -7,7 +7,9 @@ import { createPlaylist, listPlaylists } from '#lib/server/music/playlists.js';
 const createSchema = z.object({
 	name: z.string().min(1).max(200),
 	description: z.string().max(1000).nullable().optional(),
-	trackIds: z.array(z.string().min(1)).max(500).optional()
+	trackIds: z.array(z.string().min(1)).max(500).optional(),
+	/** Smart playlist rule; validated by playlist-rules.ts. */
+	rule: z.unknown().optional()
 });
 
 /** GET /api/music/playlists - the signed-in user's playlists. */

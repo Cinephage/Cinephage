@@ -23,6 +23,7 @@ const {
 	createPlaylist,
 	deletePlaylist,
 	getPlaylist,
+	getPlaylistCards,
 	listPlaylists,
 	removePlaylistItem,
 	reorderPlaylistItems,
@@ -131,6 +132,92 @@ describe('music playlists service', () => {
 			/not in this playlist/i
 		);
 		expect(() => removePlaylistItem(USER, playlist.id, {})).toThrow(/position or trackId/i);
+	});
+
+	it('creates a smart playlist whose items follow its rule', () => {
+		const titled = createPlaylist(USER, {
+			name: 'Titled',
+			rule: {
+				conditions: [{ field: 'title', op: 'contains', value: 'track-t' }],
+				sort: 'title',
+				limit: 10
+			}
+		});
+		expect(titled.smart).toBe(true);
+		expect(titled.rule?.conditions).toHaveLength(1);
+		expect(titled.items.map((item) => item.id)).toEqual(['t1', 't2', 't3', 't4']);
+		expect(titled.items.map((item) => item.position)).toEqual([0, 1, 2, 3]);
+		expect(titled.trackCount).toBe(4);
+		expect(titled.coverUrl).toBe('/api/music/albums/album-t1/cover');
+		expect(listPlaylists(USER).find((row) => row.id === titled.id)?.smart).toBe(true);
+		expect(getPlaylistCards(USER, titled.id).entries.map((card) => card.id)).toEqual([
+			't1',
+			't2',
+			't3',
+			't4'
+		]);
+		const limited = createPlaylist(USER, {
+			name: 'Two',
+			rule: {
+				conditions: [{ field: 'title', op: 'contains', value: 'track-t' }],
+				sort: 'title',
+				limit: 2
+			}
+		});
+		expect(limited.items.map((item) => item.id)).toEqual(['t1', 't2']);
+	});
+
+	it('rejects item writes on smart playlists and re-evaluates edited rules', () => {
+		const playlist = createPlaylist(USER, {
+			name: 'Smart',
+			rule: { conditions: [{ field: 'title', op: 'contains', value: 'track-t1' }] }
+		});
+		expect(playlist.items.map((item) => item.id)).toEqual(['t1']);
+		expect(() => addPlaylistItems(USER, playlist.id, ['t2'])).toThrow(/smart playlists/i);
+		expect(() => reorderPlaylistItems(USER, playlist.id, ['t1'])).toThrow(/smart playlists/i);
+		expect(() => removePlaylistItem(USER, playlist.id, { trackId: 't1' })).toThrow(
+			/smart playlists/i
+		);
+
+		const updated = updatePlaylist(USER, playlist.id, {
+			rule: {
+				conditions: [{ field: 'title', op: 'contains', value: 'track-t' }],
+				sort: 'title',
+				limit: 3
+			}
+		});
+		expect(updated.items.map((item) => item.id)).toEqual(['t1', 't2', 't3']);
+		expect(updated.trackCount).toBe(3);
+
+		// Played state comes from the owner's own listening rows, not anyone else's.
+		const playedAt = new Date().toISOString();
+		testDb.db
+			.insert(schema.musicPlayState)
+			.values({ userId: USER, trackId: 't4', playCount: 2, lastPlayedAt: playedAt })
+			.run();
+		const played = createPlaylist(USER, {
+			name: 'Played',
+			rule: { conditions: [{ field: 'played', op: 'is', value: true }], sort: 'plays' }
+		});
+		expect(played.items.map((item) => item.id)).toEqual(['t4']);
+		const otherUser = createPlaylist(OTHER, {
+			name: 'Played elsewhere',
+			rule: { conditions: [{ field: 'played', op: 'is', value: true }] }
+		});
+		expect(otherUser.items).toEqual([]);
+	});
+
+	it('rejects invalid smart rules before writing a playlist', () => {
+		expect(() => createPlaylist(USER, { name: 'Bad', rule: { conditions: [] } })).toThrow(
+			/at least one condition/i
+		);
+		expect(() =>
+			createPlaylist(USER, {
+				name: 'Bad',
+				rule: { conditions: [{ field: 'genre', op: 'gte', value: 5 }] }
+			})
+		).toThrow(/does not apply/i);
+		expect(listPlaylists(USER)).toEqual([]);
 	});
 
 	it('renames, updates description and deletes with its items', () => {

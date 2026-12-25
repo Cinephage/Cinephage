@@ -2,13 +2,14 @@
  * Server-owned user playlists (owner decision 2026-12-21).
  *
  * The player renders and queues these lists and keeps no playlist store of its
- * own. v1 covers the user-edited shape: create, rename, describe, add, remove,
- * reorder, delete. `ruleJson` / `refreshCadence` are reserved for rule-bearing
- * (smart or mix) playlists; nothing evaluates them yet.
+ * own. Two shapes share one table: a static playlist (items added, removed,
+ * reordered) and a smart playlist (`rule_json` set, items computed from the
+ * rule on every read; see `playlist-rules.ts`). Static lists are writeable;
+ * smart lists reject item writes and change only through their rule.
  *
  * Every read and write is scoped to the owner. A track appears at most once in
- * a playlist (adding an existing track is a no-op), positions are contiguous
- * from zero, and a playlist holds at most MAX_PLAYLIST_ITEMS tracks.
+ * a static playlist (adding an existing track is a no-op), positions are
+ * contiguous from zero, and a playlist holds at most MAX_PLAYLIST_ITEMS tracks.
  */
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -21,6 +22,7 @@ import {
 } from '#lib/server/db/schema.js';
 import { NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { listTrackCardsByIds, type MusicTrackCard } from './track-cards.js';
+import { evaluatePlaylistRule, normalizeRule, type PlaylistRule } from './playlist-rules.js';
 
 export const MAX_PLAYLIST_ITEMS = 500;
 const MAX_NAME_LENGTH = 200;
@@ -33,6 +35,8 @@ export interface MusicPlaylistSummary {
 	name: string;
 	description: string | null;
 	visibility: PlaylistVisibility;
+	/** True when items are computed from `rule` instead of stored. */
+	smart: boolean;
 	trackCount: number;
 	/** Sum of the tracks' durations in seconds. */
 	duration: number;
@@ -47,7 +51,22 @@ export interface MusicPlaylistItemView extends MusicTrackCard {
 
 export interface MusicPlaylistDetail extends MusicPlaylistSummary {
 	createdAt: string;
+	rule: PlaylistRule | null;
 	items: MusicPlaylistItemView[];
+}
+
+/**
+ * A stored rule, parsed back to a validated shape. A row written by this
+ * module always parses; an unreadable rule is treated as no rule rather than
+ * failing the whole playlist read.
+ */
+function storedRule(row: MusicPlaylistRecord): PlaylistRule | null {
+	if (!row.ruleJson) return null;
+	try {
+		return normalizeRule(JSON.parse(row.ruleJson));
+	} catch {
+		return null;
+	}
 }
 
 function trimmedName(name: unknown): string {
@@ -113,23 +132,18 @@ function coverUrlFor(albumId: string | null): string | null {
 	return albumId ? `/api/music/albums/${albumId}/cover` : null;
 }
 
-function toSummary(row: MusicPlaylistRecord): MusicPlaylistSummary {
-	const items = itemRows(row.id);
-	const cards = listTrackCardsByIds(items.map((item) => item.trackId));
-	const albumId = row.coverAlbumId ?? cards[0]?.albumId ?? null;
-	return {
-		id: row.id,
-		name: row.name,
-		description: row.description,
-		visibility: row.visibility,
-		trackCount: items.length,
-		duration: cards.reduce((sum, card) => sum + (card.duration ?? 0), 0),
-		updatedAt: row.updatedAt,
-		coverUrl: albumId ? coverUrlFor(albumId) : null
-	};
-}
-
-function toDetail(row: MusicPlaylistRecord): MusicPlaylistDetail {
+function orderedItemViews(
+	row: MusicPlaylistRecord,
+	userId: string,
+	rule: PlaylistRule | null
+): MusicPlaylistItemView[] {
+	if (rule) {
+		return evaluatePlaylistRule(userId, rule).map((card, index) => ({
+			...card,
+			position: index,
+			addedAt: row.updatedAt
+		}));
+	}
 	const items = itemRows(row.id);
 	const cards = listTrackCardsByIds(items.map((item) => item.trackId));
 	const byId = new Map(cards.map((card) => [card.id, card]));
@@ -139,14 +153,39 @@ function toDetail(row: MusicPlaylistRecord): MusicPlaylistDetail {
 		if (!card) continue;
 		ordered.push({ ...card, position: ordered.length, addedAt: item.addedAt });
 	}
+	return ordered;
+}
+
+function toSummary(row: MusicPlaylistRecord, userId: string): MusicPlaylistSummary {
+	const rule = storedRule(row);
+	const ordered = orderedItemViews(row, userId, rule);
 	const albumId = row.coverAlbumId ?? ordered[0]?.albumId ?? null;
 	return {
 		id: row.id,
 		name: row.name,
 		description: row.description,
 		visibility: row.visibility,
+		smart: rule !== null,
+		trackCount: ordered.length,
+		duration: ordered.reduce((sum, item) => sum + (item.duration ?? 0), 0),
+		updatedAt: row.updatedAt,
+		coverUrl: albumId ? coverUrlFor(albumId) : null
+	};
+}
+
+function toDetail(row: MusicPlaylistRecord, userId: string): MusicPlaylistDetail {
+	const rule = storedRule(row);
+	const ordered = orderedItemViews(row, userId, rule);
+	const albumId = row.coverAlbumId ?? ordered[0]?.albumId ?? null;
+	return {
+		id: row.id,
+		name: row.name,
+		description: row.description,
+		visibility: row.visibility,
+		smart: rule !== null,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
+		rule,
 		trackCount: ordered.length,
 		duration: ordered.reduce((sum, item) => sum + (item.duration ?? 0), 0),
 		coverUrl: albumId ? coverUrlFor(albumId) : null,
@@ -204,6 +243,12 @@ function touch(playlistId: string, coverAlbumId: string | null): void {
 		.run();
 }
 
+function assertStatic(row: MusicPlaylistRecord): void {
+	if (row.ruleJson) {
+		throw new ValidationError('Smart playlists follow their rules; edit the rule instead');
+	}
+}
+
 export function listPlaylists(userId: string): MusicPlaylistSummary[] {
 	return db
 		.select()
@@ -211,26 +256,44 @@ export function listPlaylists(userId: string): MusicPlaylistSummary[] {
 		.where(eq(musicPlaylists.ownerUserId, userId))
 		.orderBy(desc(musicPlaylists.updatedAt))
 		.all()
-		.map(toSummary);
+		.map((row) => toSummary(row, userId));
 }
 
 export function getPlaylist(userId: string, playlistId: string): MusicPlaylistDetail {
-	return toDetail(ownedRow(userId, playlistId));
+	return toDetail(ownedRow(userId, playlistId), userId);
 }
 
 export function createPlaylist(
 	userId: string,
-	input: { name: string; description?: string | null; trackIds?: string[] }
+	input: { name: string; description?: string | null; trackIds?: string[]; rule?: unknown }
 ): MusicPlaylistDetail {
 	const name = trimmedName(input.name);
 	const description = cleanDescription(input.description);
+	const now = new Date().toISOString();
+	const id = randomUUID();
+
+	if (input.rule !== undefined && input.rule !== null) {
+		const rule = normalizeRule(input.rule);
+		db.insert(musicPlaylists)
+			.values({
+				id,
+				ownerUserId: userId,
+				name,
+				description,
+				visibility: 'private',
+				ruleJson: JSON.stringify(rule),
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+		return getPlaylist(userId, id);
+	}
+
 	const requested = Array.isArray(input.trackIds)
 		? input.trackIds.slice(0, MAX_PLAYLIST_ITEMS)
 		: [];
 	const valid = existingTrackIds(requested);
 	const ordered = requested.filter((id) => valid.has(id));
-	const now = new Date().toISOString();
-	const id = randomUUID();
 	const cards = listTrackCardsByIds(ordered);
 
 	db.transaction((tx) => {
@@ -254,14 +317,20 @@ export function createPlaylist(
 export function updatePlaylist(
 	userId: string,
 	playlistId: string,
-	patch: { name?: string; description?: string | null }
+	patch: { name?: string; description?: string | null; rule?: unknown }
 ): MusicPlaylistDetail {
 	ownedRow(userId, playlistId);
-	const update: { name?: string; description?: string | null; updatedAt: string } = {
+	const update: {
+		name?: string;
+		description?: string | null;
+		ruleJson?: string;
+		updatedAt: string;
+	} = {
 		updatedAt: new Date().toISOString()
 	};
 	if (patch.name !== undefined) update.name = trimmedName(patch.name);
 	if (patch.description !== undefined) update.description = cleanDescription(patch.description);
+	if (patch.rule !== undefined) update.ruleJson = JSON.stringify(normalizeRule(patch.rule));
 	db.update(musicPlaylists).set(update).where(eq(musicPlaylists.id, playlistId)).run();
 	return getPlaylist(userId, playlistId);
 }
@@ -271,13 +340,13 @@ export function deletePlaylist(userId: string, playlistId: string): void {
 	db.delete(musicPlaylists).where(eq(musicPlaylists.id, playlistId)).run();
 }
 
-/** Append tracks; existing and unknown ids are skipped. */
+/** Append tracks; existing and unknown ids are skipped. Static playlists only. */
 export function addPlaylistItems(
 	userId: string,
 	playlistId: string,
 	trackIds: string[]
 ): MusicPlaylistDetail {
-	ownedRow(userId, playlistId);
+	assertStatic(ownedRow(userId, playlistId));
 	if (!Array.isArray(trackIds)) throw new ValidationError('trackIds must be an array');
 	const current = itemRows(playlistId);
 	const present = new Set(current.map((row) => row.trackId));
@@ -304,7 +373,7 @@ export function reorderPlaylistItems(
 	playlistId: string,
 	orderedTrackIds: string[]
 ): MusicPlaylistDetail {
-	ownedRow(userId, playlistId);
+	assertStatic(ownedRow(userId, playlistId));
 	if (!Array.isArray(orderedTrackIds)) throw new ValidationError('trackIds must be an array');
 	const current = itemRows(playlistId);
 	const present = new Set(current.map((row) => row.trackId));
@@ -330,7 +399,7 @@ export function removePlaylistItem(
 	playlistId: string,
 	target: { position?: number; trackId?: string }
 ): MusicPlaylistDetail {
-	ownedRow(userId, playlistId);
+	assertStatic(ownedRow(userId, playlistId));
 	const current = itemRows(playlistId);
 	let next: string[];
 	if (typeof target.position === 'number') {
@@ -359,6 +428,9 @@ export function getPlaylistCards(
 	entries: MusicTrackCard[];
 } {
 	const row = ownedRow(userId, playlistId);
-	const entries = listTrackCardsByIds(itemRows(playlistId).map((item) => item.trackId));
+	const rule = storedRule(row);
+	const entries = rule
+		? evaluatePlaylistRule(userId, rule)
+		: listTrackCardsByIds(itemRows(playlistId).map((item) => item.trackId));
 	return { name: row.name, entries };
 }

@@ -7,7 +7,9 @@ import { deletePlaylist, getPlaylist, updatePlaylist } from '#lib/server/music/p
 const patchSchema = z
 	.object({
 		name: z.string().min(1).max(200).optional(),
-		description: z.string().max(1000).nullable().optional()
+		description: z.string().max(1000).nullable().optional(),
+		/** Replace a smart playlist's rule (validated by playlist-rules.ts). */
+		rule: z.unknown().optional()
 	})
 	.refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update' });
 
