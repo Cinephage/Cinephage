@@ -966,11 +966,22 @@ time_zone() {
 }
 
 busy_ports() {
-	if command -v ss >/dev/null 2>&1; then
-		{ ss -ltnH; ss -lunH; } 2>/dev/null | awk '{ sub(/.*:/, "", $4); print $4 }'
-	else
-		netstat -an 2>/dev/null | awk '/LISTEN/ { sub(/.*[.:]/, "", $4); print $4 }'
-	fi | sort -un | paste -sd, -
+	{
+		if command -v ss >/dev/null 2>&1; then
+			{ ss -ltnH; ss -lunH; } 2>/dev/null | awk '{ sub(/.*:/, "", $4); print $4 }'
+		else
+			netstat -an 2>/dev/null | awk '/LISTEN/ { sub(/.*[.:]/, "", $4); print $4 }'
+		fi
+		# In WSL, Docker Desktop opens the ports in Windows, which also keeps some for itself.
+		if command -v netsh.exe >/dev/null 2>&1; then
+			netstat.exe -an </dev/null 2>/dev/null | tr -d '\r' |
+				awk '$1 == "UDP" || /LISTENING/ { sub(/.*:/, "", $2); print $2 }'
+			{
+				netsh.exe interface ipv4 show excludedportrange protocol=tcp </dev/null
+				netsh.exe interface ipv4 show excludedportrange protocol=udp </dev/null
+			} 2>/dev/null | tr -d '\r' | awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { print $1 "-" $2 }'
+		fi
+	} | sort -u | paste -sd, -
 }
 
 network_address() {
