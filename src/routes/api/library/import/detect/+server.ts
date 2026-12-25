@@ -10,7 +10,7 @@ const logger = createChildLogger({ module: 'LibraryImportDetectApi', logDomain: 
 
 const detectSchema = z.object({
 	sourcePath: z.string().min(1),
-	mediaType: z.enum(['movie', 'tv']).optional(),
+	mediaType: z.enum(['movie', 'tv', 'music']).optional(),
 	requireFile: z.boolean().optional()
 });
 

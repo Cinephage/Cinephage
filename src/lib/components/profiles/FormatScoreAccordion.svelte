@@ -100,12 +100,12 @@
 		</div>
 
 		<div class="flex gap-1">
-			<button type="button" class="btn btn-ghost btn-xs" onclick={expandAll}
-				>{m.action_expandAll()}</button
-			>
-			<button type="button" class="btn btn-ghost btn-xs" onclick={collapseAll}
-				>{m.action_collapseAll()}</button
-			>
+			<button type="button" class="btn btn-ghost btn-xs" onclick={expandAll}>
+				{m.action_expandAll()}
+			</button>
+			<button type="button" class="btn btn-ghost btn-xs" onclick={collapseAll}>
+				{m.action_collapseAll()}
+			</button>
 		</div>
 	</div>
 
@@ -159,9 +159,9 @@
 							<span class="badge badge-sm badge-warning">{requiredCount} required</span>
 						{/if}
 						{#if nonZeroCount > 0}
-							<span class="badge badge-sm badge-primary"
-								>{m.profiles_scoredCount({ count: nonZeroCount })}</span
-							>
+							<span class="badge badge-sm badge-primary">
+								{m.profiles_scoredCount({ count: nonZeroCount })}
+							</span>
 						{/if}
 						<span class="badge badge-sm">{m.profiles_formatCount({ count: scores.length })}</span>
 					</button>

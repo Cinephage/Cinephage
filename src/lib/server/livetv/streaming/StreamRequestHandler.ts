@@ -134,6 +134,62 @@ function movedToAnotherSource(lineupId: string, viewer: string, channelId: strin
 	return before !== undefined && before.channelId !== channelId;
 }
 
+/** Open a channel as one continuous MPEG-TS stream, whatever its provider serves. */
+export async function openTsStream(
+	lineupId: string,
+	signal: AbortSignal
+): Promise<ReadableStream<Uint8Array>> {
+	// Probe the stream type first to determine if HLS-to-TS is appropriate
+	let opened: LiveStreamContent;
+	try {
+		opened = await openLiveContent(lineupId, signal);
+	} catch (error) {
+		if (!portalRefusesHls(error)) throw error;
+		logger.info({ lineupId }, '[LiveTV Stream] The portal refuses HLS, asking for raw TS');
+		return createHlsToTsStream({ lineupItemId: lineupId, signal, rawTs: true });
+	}
+	const { finalUrl, resolved } = opened;
+
+	logger.info(
+		{
+			lineupId,
+			type: resolved.type,
+			providerType: resolved.providerType,
+			host: streamHost(resolved.url)
+		},
+		'[LiveTV Stream] HLS-to-TS conversion mode'
+	);
+
+	if (!opened.stream) {
+		// Create the HLS-to-TS conversion stream
+		return createHlsToTsStream({
+			lineupItemId: lineupId,
+			signal,
+			initialPlaylist: {
+				text: opened.playlist,
+				url: resolved.url,
+				finalUrl,
+				channelId: resolved.channelId,
+				providerType: resolved.providerType,
+				providerHeaders: resolved.providerHeaders,
+				allowPrivateLan: resolved.allowPrivateLan
+			}
+		});
+	}
+
+	// Non-HLS stream (e.g., M3U provider with direct TS URL) - pipe directly
+	logger.info(
+		{
+			lineupId,
+			type: resolved.type,
+			host: streamHost(resolved.url)
+		},
+		'[LiveTV Stream] Non-HLS stream, direct pipe'
+	);
+
+	return opened.stream;
+}
+
 /**
  * Handle GET requests for LiveTV streams.
  *
@@ -238,68 +294,10 @@ export async function handleStreamGet(
 		// =====================================================================
 		// DEFAULT MODE: Server-side HLS-to-TS conversion
 		// =====================================================================
-		{
-			// Probe the stream type first to determine if HLS-to-TS is appropriate
-			let opened: LiveStreamContent;
-			try {
-				opened = await openLiveContent(lineupId, request.signal);
-			} catch (error) {
-				if (!portalRefusesHls(error)) throw error;
-				logger.info({ lineupId }, '[LiveTV Stream] The portal refuses HLS, asking for raw TS');
-				return new Response(
-					createHlsToTsStream({ lineupItemId: lineupId, signal: request.signal, rawTs: true }),
-					{ status: 200, headers: DIRECT_TS_RESPONSE_HEADERS }
-				);
-			}
-			const { finalUrl, resolved } = opened;
-
-			logger.info(
-				{
-					lineupId,
-					type: resolved.type,
-					providerType: resolved.providerType,
-					host: streamHost(resolved.url)
-				},
-				'[LiveTV Stream] HLS-to-TS conversion mode'
-			);
-
-			if (!opened.stream) {
-				// Create the HLS-to-TS conversion stream
-				const tsStream = createHlsToTsStream({
-					lineupItemId: lineupId,
-					signal: request.signal,
-					initialPlaylist: {
-						text: opened.playlist,
-						url: resolved.url,
-						finalUrl,
-						channelId: resolved.channelId,
-						providerType: resolved.providerType,
-						providerHeaders: resolved.providerHeaders,
-						allowPrivateLan: resolved.allowPrivateLan
-					}
-				});
-
-				return new Response(tsStream, {
-					status: 200,
-					headers: DIRECT_TS_RESPONSE_HEADERS
-				});
-			}
-
-			// Non-HLS stream (e.g., M3U provider with direct TS URL) - pipe directly
-			logger.info(
-				{
-					lineupId,
-					type: resolved.type,
-					host: streamHost(resolved.url)
-				},
-				'[LiveTV Stream] Non-HLS stream, direct pipe'
-			);
-
-			return new Response(opened.stream, {
-				status: 200,
-				headers: DIRECT_TS_RESPONSE_HEADERS
-			});
-		}
+		return new Response(await openTsStream(lineupId, request.signal), {
+			status: 200,
+			headers: DIRECT_TS_RESPONSE_HEADERS
+		});
 	} catch (error) {
 		// Zapping away before the answer is there ends the request: nothing failed.
 		if (request.signal.aborted) {

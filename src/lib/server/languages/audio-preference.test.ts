@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	AUDIO_PREFERENCE_BUCKETS,
 	audioPreferencesEqual,
+	preferredAudioLanguageOrder,
 	rankLanguageEvidenceSet,
 	type EffectiveAudioPreference
 } from './audio-preference';
@@ -173,5 +174,48 @@ describe('audioPreferencesEqual mode normalization', () => {
 		const a = preference();
 		const b = preference({ mode: 'require' });
 		expect(audioPreferencesEqual(a, b)).toBe(false);
+	});
+});
+
+describe('preferredAudioLanguageOrder', () => {
+	it('asks for the original language first when the default prefers original', () => {
+		expect(
+			preferredAudioLanguageOrder(
+				preference({ preferOriginal: true, originalLanguage: 'en', languages: [] })
+			)
+		).toEqual(['en']);
+	});
+
+	it('orders original before the profile languages and dedupes base tags', () => {
+		expect(
+			preferredAudioLanguageOrder(
+				preference({
+					preferOriginal: true,
+					originalLanguage: 'en',
+					languages: ['en-US', 'es-419', 'en']
+				})
+			)
+		).toEqual(['en', 'es']);
+	});
+
+	it('drops original when the profile asked for dubs it does not include', () => {
+		expect(
+			preferredAudioLanguageOrder(
+				preference({ preferOriginal: true, originalLanguage: 'ja', languages: ['en', 'es'] })
+			)
+		).toEqual(['en', 'es']);
+	});
+
+	it('returns only profile languages when preferOriginal is off, and empty when unknown', () => {
+		expect(
+			preferredAudioLanguageOrder(
+				preference({ preferOriginal: false, originalLanguage: 'en', languages: ['es'] })
+			)
+		).toEqual(['es']);
+		expect(
+			preferredAudioLanguageOrder(
+				preference({ preferOriginal: true, originalLanguage: null, languages: [] })
+			)
+		).toEqual([]);
 	});
 });

@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types';
 import { tokenRegistry } from '#lib/server/library/naming/tokens/index.js';
 import { TemplateEngine } from '#lib/server/library/naming/template/index.js';
+import { musicTemplateEngine } from '#lib/server/music/naming.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -38,7 +39,9 @@ export const POST: RequestHandler = async (event) => {
 		for (const [key, format] of Object.entries(formats)) {
 			if (typeof format !== 'string') continue;
 
-			const parseResult = templateEngine.parse(format);
+			// Music has its own token set.
+			const engine = key.startsWith('music') ? musicTemplateEngine : templateEngine;
+			const parseResult = engine.parse(format);
 			results[key] = {
 				valid: parseResult.valid,
 				errors: parseResult.errors.map((e) => ({
@@ -51,7 +54,7 @@ export const POST: RequestHandler = async (event) => {
 					message: w.message,
 					suggestion: w.suggestion
 				})),
-				tokens: templateEngine.getUsedTokens(format)
+				tokens: engine.getUsedTokens(format)
 			};
 		}
 

@@ -147,8 +147,10 @@
 				type="button"
 				class="btn mt-1 self-start btn-ghost px-0 text-base-content/70 btn-xs"
 				onclick={() => (customizingSubtitles = !customizingSubtitles)}
-				>{customizingSubtitles ? '▾' : '▸'} {m.library_subtitleRequirements_customized()}</button
 			>
+				{customizingSubtitles ? '▾' : '▸'}
+				{m.library_subtitleRequirements_customized()}
+			</button>
 
 			{#if customizingSubtitles}
 				<div class="mt-2">
@@ -173,9 +175,9 @@
 			<span>
 				{m.library_add_noDefaultProfileWarning()}
 
-				<a href={resolve('settings/library/languages')} class="link"
-					>{m.library_add_noDefaultProfileWarningLink()}</a
-				>
+				<a href={resolve('settings/library/languages')} class="link">
+					{m.library_add_noDefaultProfileWarningLink()}
+				</a>
 			</span>
 		</div>
 	{/if}

@@ -42,6 +42,7 @@ function createTestUser(role: 'admin' | 'user'): App.Locals['user'] {
 		banned: false,
 		banReason: null,
 		banExpires: null,
+		twoFactorEnabled: false,
 		createdAt: now,
 		updatedAt: now
 	};

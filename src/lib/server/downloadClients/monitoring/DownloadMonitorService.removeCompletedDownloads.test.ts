@@ -61,6 +61,7 @@ function makeClient(overrides: Partial<DownloadClient> = {}): DownloadClient {
 		removeAfterImport: true,
 		allowMovies: true,
 		allowTv: true,
+		allowMusic: true,
 		movieCategory: 'movies',
 		tvCategory: 'tv',
 		recentPriority: 'normal',

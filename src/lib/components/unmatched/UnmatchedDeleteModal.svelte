@@ -57,10 +57,10 @@
 
 	<p class="py-2 text-sm text-base-content/70">
 		{#if isFolder}
-			<strong class="text-base-content"
-				>{folderFileCount}
-				{folderFileCount === 1 ? m.common_file() : m.common_files()} in {folderName}</strong
-			>
+			<strong class="text-base-content">
+				{folderFileCount}
+				{folderFileCount === 1 ? m.common_file() : m.common_files()} in {folderName}
+			</strong>
 			{m.unmatched_delete_bodyRemovedNote()}
 			{m.unmatched_delete_bodyFilesNote()}
 		{:else if isBulk}
@@ -74,11 +74,11 @@
 
 	<label class="mt-3 flex cursor-pointer items-center gap-3 py-2">
 		<input type="checkbox" class="checkbox shrink-0 checkbox-error" bind:checked={deleteFromDisk} />
-		<span class="text-sm"
-			>{isBulk || isFolder
+		<span class="text-sm">
+			{isBulk || isFolder
 				? m.unmatched_delete_alsoDeleteFiles()
-				: m.unmatched_delete_alsoDeleteFile()}</span
-		>
+				: m.unmatched_delete_alsoDeleteFile()}
+		</span>
 	</label>
 
 	{#if deleteFromDisk}

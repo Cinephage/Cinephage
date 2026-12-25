@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types.js';
 import { unmatchedFileService } from '#lib/server/library/unmatched-file-service.js';
 import type { MatchRequest } from '#lib/types/unmatched.js';
+import type { MusicMatchId } from '#lib/components/library/import/types.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'LibraryUnmatchedByIdApi', logDomain: 'scans' });
@@ -79,11 +80,13 @@ export const POST: RequestHandler = async ({ params }) => {
 
 /**
  * PATCH /api/library/unmatched/[id]
- * Manually match an unmatched file to a TMDB entry
+ * Manually match an unmatched file to a TMDB entry, or a music file to an
+ * artist/album
  *
  * Request body:
- * - tmdbId: number (required)
- * - mediaType: 'movie' | 'tv' (required)
+ * - tmdbId: number (required for movie/tv)
+ * - musicId: MusicMatchId (required for music)
+ * - mediaType: 'movie' | 'tv' | 'music' (required)
  * - season?: number (for TV)
  * - episode?: number (for TV)
  */
@@ -95,16 +98,24 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		}
 
 		const body = await request.json();
-		const { tmdbId, mediaType, season, episode } = body as {
-			tmdbId: number;
-			mediaType: 'movie' | 'tv';
+		const { tmdbId, musicId, mediaType, season, episode } = body as {
+			tmdbId?: number;
+			musicId?: MusicMatchId;
+			mediaType: 'movie' | 'tv' | 'music';
 			season?: number;
 			episode?: number;
 		};
 
-		if (!tmdbId || !mediaType) {
+		if (!mediaType || (mediaType === 'music' ? !musicId : !tmdbId)) {
 			return Response.json(
-				{ success: false, error: 'tmdbId and mediaType are required', data: null },
+				{
+					success: false,
+					error:
+						mediaType === 'music'
+							? 'musicId and mediaType are required'
+							: 'tmdbId and mediaType are required',
+					data: null
+				},
 				{ status: 400 }
 			);
 		}
@@ -118,6 +129,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		const result = await unmatchedFileService.matchFiles({
 			fileIds: [id],
 			tmdbId,
+			musicId,
 			mediaType,
 			...(mediaType === 'tv' && Object.keys(episodeMapping).length > 0 ? { episodeMapping } : {})
 		});

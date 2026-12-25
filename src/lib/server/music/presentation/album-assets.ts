@@ -19,7 +19,7 @@
  */
 
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getCover } from '../cover-cache.js';
 import { sanitizeMusicSegment } from '../paths.js';
@@ -160,28 +160,31 @@ export async function writeAlbumAssets(input: AlbumAssetsInput): Promise<AlbumAs
  */
 export async function missingShortcutFiles(
 	folder: string,
-	tracks: { title: string; trackNumber: number | null; discNumber: number | null }[]
+	tracks: {
+		title: string;
+		trackNumber: number | null;
+		discNumber: number | null;
+		/** The indexed shortcut path; without one the fixed legacy name is expected. */
+		shortcutPath?: string;
+	}[]
 ): Promise<string[]> {
 	const listings = new Map<string, Set<string> | null>();
 	const missing: string[] = [];
 
 	for (const [index, track] of tracks.entries()) {
 		const discFolder = shortcutDiscFolder(track);
-		const key = discFolder ?? '';
+		const expected = track.shortcutPath ?? join(discFolder ?? '', shortcutFileName(track, index));
+		const key = dirname(expected);
 		if (!listings.has(key)) {
 			try {
-				listings.set(key, new Set(await readdir(discFolder ? join(folder, discFolder) : folder)));
+				listings.set(key, new Set(await readdir(join(folder, key))));
 			} catch {
 				// A missing disc folder means every file in it is missing.
 				listings.set(key, null);
 			}
 		}
 
-		const fileName = shortcutFileName(track, index);
-		const listing = listings.get(key);
-		if (!listing || !listing.has(fileName)) {
-			missing.push(discFolder ? `${discFolder}/${fileName}` : fileName);
-		}
+		if (!listings.get(key)?.has(basename(expected))) missing.push(expected);
 	}
 
 	return missing;

@@ -51,6 +51,16 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 				isDefault: library.isDefault
 			}));
 
+		const musicLibraries = libraries
+			.filter((library) => library.mediaType === 'music')
+			.map((library) => ({
+				id: library.id,
+				slug: library.slug,
+				name: library.name,
+				mediaSubType: library.mediaSubType,
+				isDefault: library.isDefault
+			}));
+
 		const hasAnimeMovies = movieLibraries.some(
 			(library) => (library.mediaSubType ?? 'standard') === 'anime'
 		);
@@ -64,6 +74,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 			libraryNav: {
 				movieLibraries,
 				tvLibraries,
+				musicLibraries,
 				hasAnimeMovies,
 				hasAnimeSeries
 			}
@@ -75,6 +86,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 			libraryNav: {
 				movieLibraries: [],
 				tvLibraries: [],
+				musicLibraries: [],
 				hasAnimeMovies: false,
 				hasAnimeSeries: false
 			}

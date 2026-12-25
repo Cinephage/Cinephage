@@ -136,9 +136,9 @@
 								mediaType: mediaLabel
 							})}
 						</span>
-						<span class="badge badge-outline badge-xs"
-							>{m.smartlists_preview_limitedTo({ limit: itemLimit })}</span
-						>
+						<span class="badge badge-outline badge-xs">
+							{m.smartlists_preview_limitedTo({ limit: itemLimit })}
+						</span>
 					{:else}
 						<span class="badge badge-ghost badge-sm">
 							{m.smartlists_preview_count({
@@ -275,9 +275,9 @@
 				</button>
 
 				<div class="flex items-center gap-2 rounded-full bg-base-200 px-4 py-1">
-					<span class="text-sm font-medium text-base-content"
-						>{m.smartlists_preview_pageOf({ page, totalPages })}</span
-					>
+					<span class="text-sm font-medium text-base-content">
+						{m.smartlists_preview_pageOf({ page, totalPages })}
+					</span>
 				</div>
 
 				<button

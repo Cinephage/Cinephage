@@ -181,9 +181,9 @@
 					{m.action_run()}
 				</button>
 			{/if}
-			<button class="btn gap-1 btn-ghost btn-xs" onclick={onShowHistory}
-				>{m.task_card_history()}</button
-			>
+			<button class="btn gap-1 btn-ghost btn-xs" onclick={onShowHistory}>
+				{m.task_card_history()}
+			</button>
 		</div>
 	</div>
 </div>

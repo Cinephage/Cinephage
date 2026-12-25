@@ -18,6 +18,7 @@
 		getMovieRenamePreview,
 		getSeriesRenamePreview,
 		getAlbumRenamePreview,
+		getArtistRenamePreview,
 		executeRename
 	} from '#lib/api/settings.js';
 	import { chunkFileIds } from '#lib/library/naming/batch-rename.js';
@@ -27,12 +28,22 @@
 		open: boolean;
 		mediaType: MediaType | 'music';
 		mediaId: string;
+		/** Music only: `mediaId` is an artist, and every album is previewed. */
+		wholeArtist?: boolean;
 		mediaTitle: string;
 		onClose: () => void;
 		onRenamed: () => void;
 	}
 
-	let { open, mediaType, mediaId, mediaTitle, onClose, onRenamed }: Props = $props();
+	let {
+		open,
+		mediaType,
+		mediaId,
+		wholeArtist = false,
+		mediaTitle,
+		onClose,
+		onRenamed
+	}: Props = $props();
 
 	// State
 	let loading = $state(false);
@@ -68,7 +79,7 @@
 			const previewResult = (mediaType === 'movie'
 				? await getMovieRenamePreview(mediaId)
 				: mediaType === 'music'
-					? await getAlbumRenamePreview(mediaId)
+					? await (wholeArtist ? getArtistRenamePreview : getAlbumRenamePreview)(mediaId)
 					: await getSeriesRenamePreview(mediaId)) as unknown as RenamePreviewResult | null;
 
 			preview = previewResult;
@@ -91,7 +102,7 @@
 		try {
 			const refreshUrl =
 				mediaType === 'music'
-					? `/api/music/albums/${mediaId}/refresh`
+					? `/api/music/${wholeArtist ? 'artists' : 'albums'}/${mediaId}/refresh`
 					: `/api/library/movies/${mediaId}/refresh`;
 			const res = await fetch(refreshUrl, { method: 'POST' });
 			if (!res.ok) throw new Error(await res.text());
@@ -337,21 +348,21 @@
 				{:else if preview}
 					<!-- Summary -->
 					<div class="mb-4 flex gap-4 text-sm">
-						<span class="badge badge-info"
-							>{m.library_renamePreview_willChange({ count: preview.totalWillChange })}</span
-						>
-						<span class="badge badge-success"
-							>{m.library_renamePreview_correct({ count: preview.totalAlreadyCorrect })}</span
-						>
+						<span class="badge badge-info">
+							{m.library_renamePreview_willChange({ count: preview.totalWillChange })}
+						</span>
+						<span class="badge badge-success">
+							{m.library_renamePreview_correct({ count: preview.totalAlreadyCorrect })}
+						</span>
 						{#if preview.totalCollisions > 0}
-							<span class="badge badge-warning"
-								>{m.library_renamePreview_collisions({ count: preview.totalCollisions })}</span
-							>
+							<span class="badge badge-warning">
+								{m.library_renamePreview_collisions({ count: preview.totalCollisions })}
+							</span>
 						{/if}
 						{#if preview.totalErrors > 0}
-							<span class="badge badge-error"
-								>{m.library_renamePreview_errors({ count: preview.totalErrors })}</span
-							>
+							<span class="badge badge-error">
+								{m.library_renamePreview_errors({ count: preview.totalErrors })}
+							</span>
 						{/if}
 					</div>
 
@@ -422,15 +433,17 @@
 														<div class="flex items-center gap-2">
 															<code
 																class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-error"
-																>{item.currentParentPath}/{item.currentRelativePath}</code
 															>
+																{item.currentParentPath}/{item.currentRelativePath}
+															</code>
 														</div>
 														<div class="flex items-center gap-2">
 															<ArrowRight class="h-3 w-3 shrink-0 text-base-content/40" />
 															<code
 																class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-success"
-																>{item.newParentPath}/{item.newRelativePath}</code
 															>
+																{item.newParentPath}/{item.newRelativePath}
+															</code>
 														</div>
 													</div>
 													{#if item.error}
@@ -438,9 +451,9 @@
 													{/if}
 												</div>
 												<div class="shrink-0">
-													<span class="badge badge-sm badge-info"
-														>{m.library_renamePreview_change()}</span
-													>
+													<span class="badge badge-sm badge-info">
+														{m.library_renamePreview_change()}
+													</span>
 												</div>
 											</div>
 										</div>
@@ -458,21 +471,23 @@
 															<div class="flex items-center gap-2">
 																<code
 																	class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-error"
-																	>{item.currentRelativePath}</code
 																>
+																	{item.currentRelativePath}
+																</code>
 															</div>
 															<div class="flex items-center gap-2">
 																<ArrowRight class="h-3 w-3 shrink-0 text-base-content/40" />
 																<code
 																	class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-success"
-																	>{item.newRelativePath}</code
 																>
+																	{item.newRelativePath}
+																</code>
 															</div>
 														</div>
 													{:else}
-														<code class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all"
-															>{item.currentParentPath}/{item.currentRelativePath}</code
-														>
+														<code class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all">
+															{item.currentParentPath}/{item.currentRelativePath}
+														</code>
 													{/if}
 													{#if item.error}
 														<div class="mt-1 text-xs text-error">{item.error}</div>
@@ -480,17 +495,17 @@
 												</div>
 												<div class="shrink-0">
 													{#if item.status === 'already_correct'}
-														<span class="badge badge-sm badge-success"
-															>{m.library_renamePreview_correctBadge()}</span
-														>
+														<span class="badge badge-sm badge-success">
+															{m.library_renamePreview_correctBadge()}
+														</span>
 													{:else if item.status === 'collision'}
-														<span class="badge badge-sm badge-warning"
-															>{m.library_renamePreview_collisionBadge()}</span
-														>
+														<span class="badge badge-sm badge-warning">
+															{m.library_renamePreview_collisionBadge()}
+														</span>
 													{:else if item.status === 'error'}
-														<span class="badge badge-sm badge-error"
-															>{m.library_renamePreview_errorBadge()}</span
-														>
+														<span class="badge badge-sm badge-error">
+															{m.library_renamePreview_errorBadge()}
+														</span>
 													{/if}
 												</div>
 											</div>

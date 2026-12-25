@@ -56,7 +56,12 @@
 						class="flex items-center gap-3 py-2 transition-colors hover:bg-base-300/50"
 					>
 						<div class="h-12 w-12 shrink-0 overflow-hidden rounded bg-base-300">
-							<AlbumCover albumId={album.id} hasCover={album.hasCover} alt={album.title} />
+							<AlbumCover
+								albumId={album.id}
+								hasCover={album.hasCover}
+								alt={album.title}
+								placeholderTextClass="text-[0.5rem]"
+							/>
 						</div>
 						<div class="min-w-0 flex-1">
 							<p class="truncate font-medium">{album.title}</p>

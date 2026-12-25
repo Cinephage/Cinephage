@@ -1,6 +1,10 @@
 import type { RequestHandler } from './$types.js';
 import { manualImportSchema } from '#lib/validation/schemas.js';
-import { manualImportService } from '#lib/server/library/manual-import-service.js';
+import {
+	manualImportService,
+	musicIdKey,
+	type ExecuteManualImportRequest
+} from '#lib/server/library/manual-import-service.js';
 import { libraryJobService } from '#lib/server/library/jobs/LibraryJobService.js';
 import { isPathAllowed, isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
@@ -82,9 +86,11 @@ export const POST: RequestHandler = async (event) => {
 		// immediately; the worker runs the import and reports progress over the
 		// standard library-jobs endpoints.
 		if (payload.background) {
+			const importIdentity = payload.tmdbId ?? musicIdKey(payload.musicId);
 			const job = libraryJobService.enqueueJob({
 				type: 'manual_import',
-				dedupeKey: `manual_import:${importPath}:${payload.tmdbId}:${payload.libraryId ?? 'new'}`,
+				// Sibling tracks share an album folder; the file tells them apart.
+				dedupeKey: `manual_import:${payload.selectedFilePath ?? importPath}:${importIdentity}:${payload.libraryId ?? 'new'}`,
 				metadata: { request: payload }
 			});
 			return Response.json(
@@ -93,11 +99,17 @@ export const POST: RequestHandler = async (event) => {
 			);
 		}
 
-		const result = await manualImportService.executeImport(payload);
-		libraryMediaEvents.emitLibraryDataChanged({
-			source: payload.mediaType === 'tv' ? 'series' : 'movie',
-			reason: 'manual-import'
-		});
+		// zod validates the movie/tv-vs-music invariant (tmdbId xor musicId) at
+		// runtime via superRefine; TS can't see that from the flat inferred type.
+		const result = await manualImportService.executeImport(
+			payload as unknown as ExecuteManualImportRequest
+		);
+		if (payload.mediaType !== 'music') {
+			libraryMediaEvents.emitLibraryDataChanged({
+				source: payload.mediaType === 'tv' ? 'series' : 'movie',
+				reason: 'manual-import'
+			});
+		}
 		return Response.json({ success: true, data: result });
 	} catch (error) {
 		logger.error('[API] Manual import execute failed', error instanceof Error ? error : undefined);
