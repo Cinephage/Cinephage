@@ -75,6 +75,7 @@
 	const mobileCompactLabel = $derived(getMobileCompactStatusLabel(activity, config.label));
 
 	const timelineColspan = 10;
+	const grabReason = $derived(activity.grabReason ? grabReasonConfig[activity.grabReason] : null);
 
 	const swarm = $derived(
 		activity.activitySource === 'queue' && activity.status !== 'failed'
@@ -260,10 +261,9 @@
 	</td>
 
 	<td class="hidden lg:table-cell">
-		{#if activity.grabReason}
-			{@const reason = grabReasonConfig[activity.grabReason]}
-			<span class="badge badge-soft badge-xs whitespace-nowrap {reason.variant}">
-				{reason.label()}
+		{#if grabReason}
+			<span class="badge badge-soft badge-xs whitespace-nowrap {grabReason.variant}">
+				{grabReason.label()}
 			</span>
 		{:else}
 			<span class="text-base-content/40">-</span>
