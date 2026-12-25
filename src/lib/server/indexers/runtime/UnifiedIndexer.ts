@@ -46,6 +46,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { IndexerHttp, createIndexerHttp } from '../http/IndexerHttp';
 import { DatabaseQueryExecutor, createDatabaseQueryExecutor } from './DatabaseQueryExecutor';
 import type { NewznabCapabilities } from '../newznab/types';
+import { DEFAULT_CAPABILITIES } from '../newznab/NewznabCapabilitiesProvider';
 import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
 
 /**
@@ -356,17 +357,21 @@ export class UnifiedIndexer implements IIndexer {
 		};
 
 		const caps = liveCaps.searching;
+		// The provider answers with generic defaults when the server's could not be read.
+		const confirmedByServer = liveCaps !== DEFAULT_CAPABILITIES;
 
 		if (caps.search.available && this.capabilities.search) {
 			this.capabilities.search.supportedParams = toSearchParams(caps.search.supportedParams);
 		}
 		if (caps.tvSearch.available && this.capabilities.tvSearch) {
 			this.capabilities.tvSearch.supportedParams = toSearchParams(caps.tvSearch.supportedParams);
+			this.capabilities.tvSearch.confirmedByServer = confirmedByServer;
 		}
 		if (caps.movieSearch.available && this.capabilities.movieSearch) {
 			this.capabilities.movieSearch.supportedParams = toSearchParams(
 				caps.movieSearch.supportedParams
 			);
+			this.capabilities.movieSearch.confirmedByServer = confirmedByServer;
 		}
 		if (caps.audioSearch.available && this.capabilities.musicSearch) {
 			this.capabilities.musicSearch.supportedParams = toSearchParams(

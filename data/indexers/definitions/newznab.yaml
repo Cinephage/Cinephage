@@ -76,6 +76,11 @@ caps:
       cat: TV
       default: true
 
+# An ID search carries no title (.Query.Q is empty). .Keywords still holds the year
+# or the episode token (S01E05) then, and as q= that would narrow the answer to
+# releases named that way, so the typed paths send q only together with a title.
+# extended=1 makes the server name the IDs of each release. Many leave them out
+# otherwise, and a release with a translated title is only recognised by its ID.
 search:
   paths:
     # Movie ID search
@@ -87,7 +92,8 @@ search:
         cat: '{{ join .Categories "," }}'
         imdbid: '{{ .Query.IMDBIDShort }}'
         tmdbid: '{{ .Query.TMDBID }}'
-        q: '{{ .Keywords }}'
+        q: '{{ if ne .Query.Q .False }}{{ .Keywords }}{{ end }}'
+        extended: '{{ if or .Query.IMDBIDShort .Query.TMDBID }}1{{ end }}'
         apikey: '{{ .Config.apikey }}'
         limit: '100'
 
@@ -102,7 +108,8 @@ search:
         tvdbid: '{{ .Query.TVDBID }}'
         season: '{{ .Query.Season }}'
         ep: '{{ .Query.Ep }}'
-        q: '{{ .Keywords }}'
+        q: '{{ if ne .Query.Q .False }}{{ .Keywords }}{{ end }}'
+        extended: '{{ if or .Query.IMDBIDShort .Query.TVDBID }}1{{ end }}'
         apikey: '{{ .Config.apikey }}'
         limit: '100'
         offset: '{{ .Query.Offset }}'
