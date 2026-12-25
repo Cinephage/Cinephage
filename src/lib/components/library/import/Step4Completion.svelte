@@ -7,8 +7,8 @@
 
 	interface ExecuteResult {
 		success: boolean;
-		mediaType: 'movie' | 'tv';
-		tmdbId: number;
+		mediaType: 'movie' | 'tv' | 'music';
+		tmdbId?: number;
 		libraryId: string;
 		importedPath: string;
 		importedCount?: number;
@@ -18,7 +18,7 @@
 	interface ImportedBulkItem {
 		title: string;
 		year?: number | null;
-		mediaType: 'movie' | 'tv';
+		mediaType: 'movie' | 'tv' | 'music';
 		libraryId?: string | null;
 		href?: string | null;
 	}

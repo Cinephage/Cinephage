@@ -6,6 +6,7 @@
 		HardDrive,
 		Film,
 		Tv,
+		EighthNotes,
 		Play,
 		ArrowUpDown,
 		ArrowUp,
@@ -16,13 +17,16 @@
 	import { formatRelativeDate } from '#lib/utils/format-relative-date.js';
 	import { getPosterUrl } from '#lib/utils/poster-url.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import AlbumCover from '#lib/components/music/AlbumCover.svelte';
 
 	type MediaExplorerItem = {
 		id: string;
 		tmdbId: number;
 		title: string;
 		year: number | null;
-		mediaType: 'movie' | 'tv';
+		mediaType: 'movie' | 'tv' | 'music';
+		artistName?: string;
+		audioQuality?: string | null;
 		mediaSubType: 'standard' | 'anime';
 		libraryName: string;
 		rootFolderName: string | null;
@@ -56,6 +60,9 @@
 		if (item.mediaType === 'movie') {
 			return resolvePath(`/library/movie/${item.id}`);
 		}
+		if (item.mediaType === 'music') {
+			return resolvePath(`/library/music/${item.id}`);
+		}
 		return resolvePath(`/library/tv/${item.id}`);
 	}
 
@@ -68,11 +75,15 @@
 			badges.push({ label: item.hdrFormat, type: 'hdr' });
 		}
 		if (item.containerFormat) badges.push({ label: item.containerFormat, type: 'container' });
+		if (item.mediaType === 'music') {
+			if (item.audioCodec) badges.push({ label: item.audioCodec, type: 'codec' });
+			if (item.audioQuality) badges.push({ label: item.audioQuality, type: 'audio' });
+		}
 		return badges;
 	}
 
 	function getEpisodeProgress(item: MediaExplorerItem): number | null {
-		if (item.mediaType !== 'tv' || !item.episodeCount || item.episodeCount === 0) return null;
+		if (item.mediaType === 'movie' || !item.episodeCount || item.episodeCount === 0) return null;
 		return Math.round(((item.episodeFileCount ?? 0) / item.episodeCount) * 100);
 	}
 
@@ -106,7 +117,11 @@
 			<a href={getDetailUrl(item)} class="block">
 				<div class="rounded-xl bg-base-200 p-3 transition-colors hover:bg-base-300">
 					<div class="flex items-start gap-3">
-						{#if item.posterPath}
+						{#if item.mediaType === 'music'}
+							<div class="h-16 w-16 shrink-0 overflow-hidden rounded">
+								<AlbumCover albumId={item.id} alt={item.title} hasCover />
+							</div>
+						{:else if item.posterPath}
 							<div class="shrink-0">
 								<img
 									src={getPosterUrl(item.posterPath)}
@@ -131,6 +146,9 @@
 									{item.title}
 								</span>
 							</div>
+							{#if item.artistName}
+								<div class="truncate text-xs text-base-content/60">{item.artistName}</div>
+							{/if}
 							<div class="mt-0.5 flex flex-wrap items-center gap-1.5">
 								{#if item.year}
 									<span class="text-xs text-base-content/60">({item.year})</span>
@@ -139,6 +157,9 @@
 									{#if item.mediaType === 'movie'}
 										<Film class="h-3 w-3" />
 										{m.mediaExplorer_typeMovie()}
+									{:else if item.mediaType === 'music'}
+										<EighthNotes class="h-3 w-3" />
+										Album
 									{:else}
 										<Tv class="h-3 w-3" />
 										{m.mediaExplorer_typeTv()}
@@ -193,7 +214,7 @@
 									<div class="flex items-center gap-2 text-xs text-base-content/60">
 										<span>
 											{item.episodeFileCount ?? 0}/{item.episodeCount ?? 0}
-											{m.mediaExplorer_episodes()}
+											{item.mediaType === 'music' ? 'tracks' : m.mediaExplorer_episodes()}
 										</span>
 										{#if progress === 100}
 											<span class="badge badge-xs badge-success">{m.mediaExplorer_complete()}</span>
@@ -331,7 +352,11 @@
 						: null}
 					<tr class="transition-colors hover:bg-base-200/60">
 						<td>
-							{#if item.posterPath}
+							{#if item.mediaType === 'music'}
+								<a href={getDetailUrl(item)} class="block h-10 w-10 overflow-hidden rounded">
+									<AlbumCover albumId={item.id} alt={item.title} hasCover />
+								</a>
+							{:else if item.posterPath}
 								<a href={getDetailUrl(item)}>
 									<img
 										src={getPosterUrl(item.posterPath)}
@@ -368,6 +393,9 @@
 									<span class="badge badge-xs badge-secondary">{m.mediaExplorer_typeAnime()}</span>
 								{/if}
 							</div>
+							{#if item.artistName}
+								<div class="max-w-xs truncate text-xs text-base-content/60">{item.artistName}</div>
+							{/if}
 						</td>
 
 						<td>
@@ -375,6 +403,9 @@
 								{#if item.mediaType === 'movie'}
 									<Film class="h-3 w-3" />
 									{m.mediaExplorer_typeMovie()}
+								{:else if item.mediaType === 'music'}
+									<EighthNotes class="h-3 w-3" />
+									Album
 								{:else}
 									<Tv class="h-3 w-3" />
 									{m.mediaExplorer_typeTv()}

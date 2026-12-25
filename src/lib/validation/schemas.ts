@@ -494,6 +494,7 @@ const nonDebridDownloadClientFields = {
 	password: z.string().optional().nullable(),
 	movieCategory: z.string().min(1).default('movies'),
 	tvCategory: z.string().min(1).default('tv'),
+	musicCategory: z.string().trim().optional(),
 	recentPriority: downloadPrioritySchema.default('normal'),
 	olderPriority: downloadPrioritySchema.default('normal'),
 	initialState: downloadInitialStateSchema.default('start'),
@@ -517,15 +518,16 @@ const debridDownloadClientCreateSchema = z
 		apiToken: z.string().optional().nullable(),
 		removeAfterImport: z.boolean().default(false),
 		allowMovies: z.boolean().default(true),
-		allowTv: z.boolean().default(true)
+		allowTv: z.boolean().default(true),
+		allowMusic: z.boolean().default(true)
 	})
 	.strict()
 	.superRefine((data, context) => {
-		if (!data.allowMovies && !data.allowTv) {
+		if (!data.allowMovies && !data.allowTv && !data.allowMusic) {
 			context.addIssue({
 				code: 'custom',
 				path: ['allowMovies'],
-				message: 'At least one content type (Movies or TV Shows) must be enabled'
+				message: 'At least one content type (Movies, TV Shows or Music) must be enabled'
 			});
 		}
 	});
@@ -540,7 +542,8 @@ const nonDebridDownloadClientCreateSchema = z
 		// are met (debrid clients use the same flag for provider-side removal).
 		removeAfterImport: z.boolean().optional(),
 		allowMovies: z.never().optional(),
-		allowTv: z.never().optional()
+		allowTv: z.never().optional(),
+		allowMusic: z.never().optional()
 	})
 	.strict()
 	.superRefine((data, context) => {
@@ -581,15 +584,16 @@ const debridDownloadClientUpdateSchema = z
 		apiToken: z.string().optional().nullable(),
 		removeAfterImport: z.boolean().optional(),
 		allowMovies: z.boolean().optional(),
-		allowTv: z.boolean().optional()
+		allowTv: z.boolean().optional(),
+		allowMusic: z.boolean().optional()
 	})
 	.strict()
 	.superRefine((data, context) => {
-		if (data.allowMovies === false && data.allowTv === false) {
+		if (data.allowMovies === false && data.allowTv === false && data.allowMusic === false) {
 			context.addIssue({
 				code: 'custom',
 				path: ['allowMovies'],
-				message: 'At least one content type (Movies or TV Shows) must be enabled'
+				message: 'At least one content type (Movies, TV Shows or Music) must be enabled'
 			});
 		}
 	});
@@ -617,6 +621,7 @@ const nonDebridDownloadClientUpdateSchema = z
 		password: z.string().optional().nullable(),
 		movieCategory: z.string().min(1).optional(),
 		tvCategory: z.string().min(1).optional(),
+		musicCategory: z.string().trim().optional(),
 		recentPriority: downloadPrioritySchema.optional(),
 		olderPriority: downloadPrioritySchema.optional(),
 		initialState: downloadInitialStateSchema.optional(),
@@ -634,7 +639,8 @@ const nonDebridDownloadClientUpdateSchema = z
 		apiToken: z.never().optional(),
 		removeAfterImport: z.boolean().optional(),
 		allowMovies: z.never().optional(),
-		allowTv: z.never().optional()
+		allowTv: z.never().optional(),
+		allowMusic: z.never().optional()
 	})
 	.strict();
 export const downloadClientUpdateSchema = z.union([
@@ -642,7 +648,7 @@ export const downloadClientUpdateSchema = z.union([
 	nonDebridDownloadClientUpdateSchema
 ]);
 
-const DEBRID_ONLY_UPDATE_FIELDS = ['apiToken', 'allowMovies', 'allowTv'] as const;
+const DEBRID_ONLY_UPDATE_FIELDS = ['apiToken', 'allowMovies', 'allowTv', 'allowMusic'] as const;
 const NON_DEBRID_ONLY_UPDATE_FIELDS = [
 	'host',
 	'port',
@@ -653,6 +659,7 @@ const NON_DEBRID_ONLY_UPDATE_FIELDS = [
 	'password',
 	'movieCategory',
 	'tvCategory',
+	'musicCategory',
 	'recentPriority',
 	'olderPriority',
 	'initialState',
@@ -819,7 +826,7 @@ export const metadataProviderSelectionSchema = z.enum(['auto', 'tmdb', 'anilist'
 /**
  * Schema for creating a library entity.
  */
-export const libraryCreateSchema = z.object({
+const libraryFields = z.object({
 	name: z.string().min(1, 'Name is required').max(100, 'Name must be 100 characters or less'),
 	mediaType: libraryMediaTypeSchema,
 	mediaSubType: libraryMediaSubTypeSchema.default('standard'),
@@ -849,10 +856,19 @@ export const libraryCreateSchema = z.object({
 		.optional()
 });
 
+export const libraryCreateSchema = libraryFields.superRefine(checkKindSubtype);
+
 /**
- * Schema for updating a library entity.
+ * Schema for updating a library entity. The subtype check only runs when the
+ * request sets both fields.
  */
-export const libraryUpdateSchema = libraryCreateSchema.required().partial();
+export const libraryUpdateSchema = libraryFields
+	.required()
+	.partial()
+	.superRefine((value, ctx) => {
+		if (!value.mediaType || !value.mediaSubType) return;
+		checkKindSubtype({ mediaType: value.mediaType, mediaSubType: value.mediaSubType }, ctx);
+	});
 
 /**
  * Schema for updating library classification settings.
@@ -1208,6 +1224,16 @@ export const namingConfigUpdateSchema = z.object({
 	dailyEpisodeFormat: z.string().min(1).max(500).optional(),
 	animeEpisodeFormat: z.string().min(1).max(500).optional(),
 	multiEpisodeStyle: multiEpisodeStyleSchema.optional(),
+
+	// Music formats. A track is a file, so its format may not add folders.
+	musicArtistFolderFormat: z.string().min(1).max(200).optional(),
+	musicAlbumFolderFormat: z.string().min(1).max(500).optional(),
+	musicTrackFileFormat: z
+		.string()
+		.min(1)
+		.max(500)
+		.refine((value) => !value.includes('/'), 'The track file format cannot contain "/"')
+		.optional(),
 
 	// Options
 	replaceSpacesWith: z.string().max(10).optional(),
@@ -2073,12 +2099,39 @@ export const playbackSettingsSchema = z.object({
 });
 export type PlaybackSettings = z.infer<typeof playbackSettingsSchema>;
 
+export const manualImportMusicIdSchema = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('artist'), id: z.string().min(1) }),
+	z.object({ kind: z.literal('album'), id: z.string().min(1) }),
+	z.object({
+		kind: z.literal('newArtist'),
+		mbid: z.string().min(1),
+		name: z.string().min(1),
+		sortName: z.string().nullish()
+	}),
+	z
+		.object({
+			kind: z.literal('newAlbum'),
+			releaseGroupMbid: z.string().min(1).optional(),
+			deezerAlbumId: z.string().min(1).optional(),
+			artistName: z.string().min(1)
+		})
+		.refine((value) => Boolean(value.releaseGroupMbid) !== Boolean(value.deezerAlbumId), {
+			message: 'Provide exactly one of releaseGroupMbid or deezerAlbumId'
+		})
+]);
+
 export const manualImportSchema = z
 	.object({
 		sourcePath: z.string().min(1).optional(),
 		selectedFilePath: z.string().min(1).optional(),
-		mediaType: z.enum(['movie', 'tv']),
-		tmdbId: z.number().int().positive(),
+		mediaType: z.enum(['movie', 'tv', 'music']),
+		// Movie/tv imports identify the target by TMDB id; music imports by an
+		// existing artist/album row id (no TMDB equivalent exists for music).
+		tmdbId: z.number().int().positive().optional(),
+		musicId: manualImportMusicIdSchema.optional(),
+		// Fixes a single music file's tracklist link when the auto-match guessed
+		// wrong or missed it; null unlinks the file from any track.
+		trackIdOverride: z.string().min(1).nullable().optional(),
 		importTarget: z.enum(['new', 'existing']),
 		rootFolderId: z.string().optional(),
 		libraryId: z.string().optional(),
@@ -2101,6 +2154,20 @@ export const manualImportSchema = z
 				code: z.ZodIssueCode.custom,
 				message: 'sourcePath or selectedFilePath is required',
 				path: ['sourcePath']
+			});
+		}
+		if (value.mediaType === 'music' && !value.musicId) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'musicId is required for music imports',
+				path: ['musicId']
+			});
+		}
+		if (value.mediaType !== 'music' && value.tmdbId === undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'tmdbId is required',
+				path: ['tmdbId']
 			});
 		}
 	});
@@ -2434,22 +2501,45 @@ export const subtitleScanSchema = z
 /**
  * Schema for unmatched match
  */
-export const unmatchedMatchSchema = z.object({
-	fileIds: z.array(z.string()).min(1),
-	tmdbId: z.number().int(),
-	mediaType: z.enum(['movie', 'tv']),
-	season: z.number().int().optional(),
-	episode: z.number().int().optional(),
-	episodeMapping: z
-		.record(
-			z.string(),
-			z.object({
-				season: z.number().int(),
-				episode: z.number().int()
-			})
-		)
-		.optional()
-});
+export const unmatchedMatchSchema = z
+	.object({
+		fileIds: z.array(z.string()).min(1),
+		// Movie/tv matches identify the target by TMDB id; music matches by an
+		// existing artist/album row id, or a not-yet-added catalog identity.
+		tmdbId: z.number().int().optional(),
+		musicId: manualImportMusicIdSchema.optional(),
+		mediaType: z.enum(['movie', 'tv', 'music']),
+		season: z.number().int().optional(),
+		episode: z.number().int().optional(),
+		trackMapping: z
+			.record(z.string(), z.object({ discNumber: z.number().int(), trackNumber: z.number().int() }))
+			.optional(),
+		episodeMapping: z
+			.record(
+				z.string(),
+				z.object({
+					season: z.number().int(),
+					episode: z.number().int()
+				})
+			)
+			.optional()
+	})
+	.superRefine((value, ctx) => {
+		if (value.mediaType === 'music' && !value.musicId) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'musicId is required for music matches',
+				path: ['musicId']
+			});
+		}
+		if (value.mediaType !== 'music' && value.tmdbId === undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'tmdbId is required for movie/tv matches',
+				path: ['tmdbId']
+			});
+		}
+	});
 
 /**
  * Schema for unmatched delete

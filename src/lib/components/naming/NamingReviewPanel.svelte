@@ -18,7 +18,7 @@
 		formatFieldLabels: Record<string, string>;
 		tokens: Record<string, NamingToken[]>;
 		activeFieldId: string;
-		activeContext: 'movie' | 'series' | 'general';
+		activeContext: 'movie' | 'series' | 'music' | 'general';
 		onInsertToken: (token: string) => void;
 	}
 

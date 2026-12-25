@@ -69,7 +69,7 @@
 			/>
 			{#if query}
 				<button
-					class="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
 					onclick={() => (query = '')}
 					aria-label={m.library_import_clearDetectedSearch()}
 				>
@@ -160,6 +160,15 @@
 							onclick={() => (mediaFilter = 'tv')}
 						>
 							{m.common_tvShows()}
+						</button>
+						<button
+							type="button"
+							class="btn join-item whitespace-nowrap btn-sm {mediaFilter === 'music'
+								? 'btn-primary'
+								: 'btn-ghost'}"
+							onclick={() => (mediaFilter = 'music')}
+						>
+							{m.nav_music()}
 						</button>
 					</div>
 				</div>

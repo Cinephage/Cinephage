@@ -7,7 +7,9 @@
 	interface Props {
 		open: boolean;
 		selectedCount: number;
-		mediaType: MediaType;
+		mediaType?: MediaType;
+		/** Names what is selected when it is not a movie or series. */
+		itemNoun?: string;
 		hasActiveDownloads?: boolean;
 		activeDownloadCount?: number;
 		loading: boolean;
@@ -18,7 +20,8 @@
 	let {
 		open,
 		selectedCount,
-		mediaType,
+		mediaType = 'movie',
+		itemNoun,
 		hasActiveDownloads = false,
 		activeDownloadCount = 0,
 		loading,
@@ -39,7 +42,7 @@
 		}
 	});
 
-	const itemLabel = $derived(mediaTypeCountLabel(mediaType, selectedCount));
+	const itemLabel = $derived(itemNoun ?? mediaTypeCountLabel(mediaType, selectedCount));
 	const actionMode = $derived.by<ActionMode>(() => {
 		if (removeFromLibrary && deleteFiles) return 'remove_and_delete';
 		if (removeFromLibrary) return 'remove_only';

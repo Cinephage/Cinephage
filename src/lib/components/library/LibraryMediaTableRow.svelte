@@ -1,4 +1,6 @@
 <script lang="ts">
+	import LockedEye from '#lib/components/ui/LockedEye.svelte';
+	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { withBase } from '#lib/paths.js';
 	import {
 		CheckCircle2,
@@ -17,6 +19,8 @@
 	} from '@lucide/svelte';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { formatRelativeDate } from '#lib/utils/format-relative-date.js';
+	import { imageError } from '#lib/actions/image-error.js';
+	import AlbumCoverPlaceholder from '#lib/components/music/AlbumCoverPlaceholder.svelte';
 	import type { LibraryKind, MediaRowView } from './media-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -59,6 +63,9 @@
 		artist: Mic2
 	};
 	const FallbackIcon = $derived(FALLBACK_ICON[row.kind]);
+	// A cover URL can 404 (an album whose release has no Cover Art Archive
+	// image) - without this the row shows the browser's broken-image glyph.
+	let artFailed = $state(false);
 	const missing = $derived(row.state?.tone === 'error');
 	const relDate = $derived(row.added ? formatRelativeDate(row.added) : null);
 	const isNearBottom = $derived(idx >= 10);
@@ -108,13 +115,16 @@
 					class="h-full w-full object-cover"
 					loading="lazy"
 				/>
-			{:else if row.art?.source === 'url'}
+			{:else if row.art?.source === 'url' && !artFailed}
 				<img
 					src={withBase(row.art.url)}
 					alt={row.title}
 					class="h-full w-full object-cover"
 					loading="lazy"
+					use:imageError={() => (artFailed = true)}
 				/>
+			{:else if row.kind === 'album'}
+				<AlbumCoverPlaceholder title={row.title} textClass="text-[0.45rem]" />
 			{:else}
 				<div class="flex h-full w-full items-center justify-center">
 					<FallbackIcon class="h-4 w-4 opacity-40" />
@@ -139,9 +149,11 @@
 		{/if}
 	</td>
 
-	<td>
-		<span class="text-base">{row.year ?? '-'}</span>
-	</td>
+	{#if row.kind !== 'artist'}
+		<td>
+			<span class="text-base">{row.year ?? '-'}</span>
+		</td>
+	{/if}
 
 	<td>
 		<div class="flex items-center gap-1.5">
@@ -242,8 +254,20 @@
 				>
 					{#if onMonitorToggle}
 						<li>
-							<button onclick={() => onMonitorToggle(row.id, row.monitored)}>
-								{#if row.monitored}
+							<button
+								class:opacity-40={row.monitorLockedReason}
+								disabled={Boolean(row.monitorLockedReason)}
+								title={row.monitorLockedReason}
+								onclick={() => onMonitorToggle(row.id, row.monitored)}
+							>
+								{#if row.monitorLockedReason}
+									{#if row.monitored}
+										<LockedEye size={16} class="mr-2" />
+									{:else}
+										<LockedEyeOff size={16} class="mr-2" />
+									{/if}
+									{row.monitorLockedReason}
+								{:else if row.monitored}
 									<EyeOff class="mr-2 h-4 w-4" />
 									{m.library_libraryMediaTable_unmonitorButton()}
 								{:else}

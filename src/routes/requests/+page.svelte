@@ -216,7 +216,8 @@
 	function detailHref(row: MediaRequest): string {
 		if (row.mediaType === 'music') {
 			if (row.albumId) return resolvePath(`/library/music/${row.albumId}`);
-			return resolvePath(row.mbid ? `/discover/music/${row.mbid}` : '/requests');
+			const albumRef = row.mbid ?? (row.deezerAlbumId && `deezer-album-${row.deezerAlbumId}`);
+			return resolvePath(albumRef ? `/discover/music/${albumRef}` : '/requests');
 		}
 		return resolvePath(
 			row.mediaType === 'movie' ? `/discover/movie/${row.tmdbId}` : `/discover/tv/${row.tmdbId}`

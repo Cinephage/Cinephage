@@ -7,6 +7,7 @@
 		ChevronUp,
 		Clapperboard,
 		Loader2,
+		Music,
 		Search,
 		Tv,
 		X
@@ -16,14 +17,16 @@
 		DetectionGroup,
 		DetectionSection,
 		TvSeasonSection,
-		MatchResult
+		MatchResult,
+		MusicLibraryId
 	} from './types.js';
 
 	type ReviewStatus = 'needsInput' | 'ready' | 'skipped' | 'imported';
 
 	interface ImportRouteContext {
 		mediaType: MediaType;
-		tmdbId: number;
+		tmdbId?: number;
+		musicId?: MusicLibraryId;
 		libraryId: string | null;
 		title: string | null;
 		year: number | null;
@@ -71,6 +74,15 @@
 		canApplySelectedMatchToSeries = (_section: DetectionSection) => false,
 		getGroupEpisodeInfo = (_group: DetectionGroup) =>
 			null as { season: number; episode: number; title?: string } | null,
+		getGroupTrackInfo = (_group: DetectionGroup) =>
+			null as { track?: number; title?: string } | null,
+		activeReviewMusicSection = null as DetectionSection | null,
+		canApplySelectedMatchToAlbum = (_section: DetectionSection) => false,
+		onApplyMatchToAllTracks = (_section: DetectionSection) => {},
+		onToggleAlbumSkipped = (_section: DetectionSection) => {},
+		albumTracks = [] as { id: string; label: string }[],
+		trackIdOverride = $bindable<string | null | undefined>(undefined),
+		onTrackIdOverrideChange = () => {},
 		onSwitchMediaType = (_type: MediaType) => {},
 		onChooseMatch = (_match: MatchResult) => {},
 		onSearchInput = (_event: Event) => {},
@@ -131,6 +143,14 @@
 			episode: number;
 			title?: string;
 		} | null;
+		getGroupTrackInfo: (group: DetectionGroup) => { track?: number; title?: string } | null;
+		activeReviewMusicSection: DetectionSection | null;
+		canApplySelectedMatchToAlbum: (section: DetectionSection) => boolean;
+		onApplyMatchToAllTracks: (section: DetectionSection) => void;
+		onToggleAlbumSkipped: (section: DetectionSection) => void;
+		albumTracks: { id: string; label: string }[];
+		trackIdOverride: string | null | undefined;
+		onTrackIdOverrideChange: () => void;
 		onSwitchMediaType: (type: MediaType) => void;
 		onChooseMatch: (match: MatchResult) => void;
 		onSearchInput: (event: Event) => void;
@@ -154,6 +174,30 @@
 		return `S${String(info.season).padStart(2, '0')}E${String(info.episode).padStart(2, '0')}`;
 	}
 
+	function formatTrackPill(info: { track?: number }): string | null {
+		return info.track !== undefined ? String(info.track).padStart(2, '0') : null;
+	}
+
+	/** A match's identity, as a flat string - TMDB id, an existing library row, or a not-yet-added catalog candidate. */
+	function matchKey(match: MatchResult): string {
+		if (match.tmdbId !== undefined) return `tmdb:${match.tmdbId}`;
+		const musicId = match.musicId;
+		if (!musicId) return 'none';
+		switch (musicId.kind) {
+			case 'artist':
+			case 'album':
+				return `${musicId.kind}:${musicId.id}`;
+			case 'newArtist':
+				return `newArtist:${musicId.mbid}`;
+			case 'newAlbum':
+				return `newAlbum:${musicId.releaseGroupMbid ?? musicId.deezerAlbumId}`;
+		}
+	}
+
+	function isSameMatch(a: MatchResult | null, b: MatchResult): boolean {
+		return Boolean(a) && a!.mediaType === b.mediaType && matchKey(a!) === matchKey(b);
+	}
+
 	let episodeStatusFilter = $state<'all' | ReviewStatus>('all');
 	$effect(() => {
 		// Reset the episode sub-filter whenever the active season changes.
@@ -175,6 +219,39 @@
 			activeGroup && activeReviewTvSection?.items.some((group) => group.id === activeGroup.id)
 		)
 	);
+
+	// A single-track album import stays exactly as it renders for any other
+	// media type - the browser only earns its keep once there's more than one
+	// track to apply a shared match to or switch between.
+	const showMusicAlbumWidget = $derived(
+		Boolean(
+			activeGroup &&
+			activeReviewMusicSection &&
+			activeReviewMusicSection.items.length > 1 &&
+			activeReviewMusicSection.items.some((group) => group.id === activeGroup.id)
+		)
+	);
+
+	let musicStatusFilter = $state<'all' | ReviewStatus>('all');
+	$effect(() => {
+		// Reset the track sub-filter whenever the active album changes.
+		const _key = activeReviewMusicSection?.id;
+		musicStatusFilter = 'all';
+	});
+
+	const filteredMusicTracks = $derived.by(() => {
+		const items = activeReviewMusicSection?.items ?? [];
+		if (musicStatusFilter === 'all') return items;
+		return items.filter((group) => getGroupStatus(group) === musicStatusFilter);
+	});
+
+	const UNLINKED_TRACK_VALUE = '__unlinked__';
+
+	function handleTrackOverrideSelect(event: Event) {
+		const value = (event.target as HTMLSelectElement).value;
+		trackIdOverride = value === '' ? undefined : value === UNLINKED_TRACK_VALUE ? null : value;
+		onTrackIdOverrideChange();
+	}
 
 	// Expand match list only when there's no match and no locked route context
 	let showMatchList = $state(untrack(() => !selectedMatch && !routeImportContext));
@@ -218,6 +295,22 @@
 						{/if}
 					</div>
 				{/if}
+				{#if selectedMediaType === 'music'}
+					{@const headerTrackInfo = getGroupTrackInfo(activeGroup)}
+					{#if headerTrackInfo}
+						{@const headerTrackPill = formatTrackPill(headerTrackInfo)}
+						<div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
+							{#if headerTrackPill}
+								<span class="badge badge-outline border-primary font-mono badge-xs font-bold">
+									{headerTrackPill}
+								</span>
+							{/if}
+							{#if headerTrackInfo.title}
+								<span class="truncate text-base-content/70 italic">{headerTrackInfo.title}</span>
+							{/if}
+						</div>
+					{/if}
+				{/if}
 			</div>
 			<div class="flex shrink-0 items-center gap-2">
 				{#if isGroupImported}
@@ -239,7 +332,33 @@
 
 		<!-- Row 2: media type + season/episode -->
 		<div class="flex flex-wrap items-end gap-3">
-			{#if !isMediaTypeLockedByContext}
+			{#if selectedMediaType === 'music'}
+				<!-- Music is detected from folder content, not user-picked here - a
+				     static indicator, not a toggle, so the review screen never looks
+				     like it silently fell back to the movie/TV pickers. -->
+				<div
+					class="flex items-center gap-1.5 rounded-md bg-base-200/60 px-2.5 py-1.5 text-xs text-base-content/60"
+				>
+					<Music class="h-3.5 w-3.5" />
+					{m.nav_music()}
+				</div>
+				{#if albumTracks.length > 0}
+					<label class="form-control">
+						<span class="label-text text-xs">{m.library_import_trackLabel()}</span>
+						<select
+							class="select-bordered select select-sm"
+							value={trackIdOverride === undefined ? '' : (trackIdOverride ?? UNLINKED_TRACK_VALUE)}
+							onchange={handleTrackOverrideSelect}
+						>
+							<option value="">{m.library_import_trackAutoDetected()}</option>
+							{#each albumTracks as track (track.id)}
+								<option value={track.id}>{track.label}</option>
+							{/each}
+							<option value={UNLINKED_TRACK_VALUE}>{m.library_import_trackUnmatched()}</option>
+						</select>
+					</label>
+				{/if}
+			{:else if !isMediaTypeLockedByContext}
 				<div class="space-y-1">
 					<div class="text-xs text-base-content/60">{m.library_import_mediaTypeHeading()}</div>
 					<div class="flex gap-1">
@@ -414,7 +533,9 @@
 					{m.library_import_butImportOpenedFor()}
 					<strong>
 						{routeImportContext.title ||
-							`TMDB ${routeImportContext.tmdbId}`}{#if routeImportContext.year}
+							(routeImportContext.musicId
+								? `${routeImportContext.musicId.kind}:${routeImportContext.musicId.id}`
+								: `TMDB ${routeImportContext.tmdbId}`)}{#if routeImportContext.year}
 							({routeImportContext.year}){/if}
 					</strong>.
 				</span>
@@ -426,7 +547,9 @@
 					{m.library_import_importOpenedFor()}
 					<strong>
 						{routeImportContext.title ||
-							`TMDB ${routeImportContext.tmdbId}`}{#if routeImportContext.year}
+							(routeImportContext.musicId
+								? `${routeImportContext.musicId.kind}:${routeImportContext.musicId.id}`
+								: `TMDB ${routeImportContext.tmdbId}`)}{#if routeImportContext.year}
 							({routeImportContext.year}){/if}
 					</strong>,
 					{m.library_import_butSelectedMatchIs()}
@@ -450,7 +573,11 @@
 								<span class="text-base-content/60">({selectedMatch.year})</span>{/if}
 						</span>
 						<span class="badge badge-outline badge-xs">
-							{selectedMatch.mediaType === 'movie' ? m.common_movie() : m.ui_mediaType_tv()}
+							{selectedMatch.mediaType === 'movie'
+								? m.common_movie()
+								: selectedMatch.mediaType === 'music'
+									? m.nav_music()
+									: m.ui_mediaType_tv()}
 						</span>
 						{#if selectedMatch.inLibrary}
 							<span class="badge badge-xs badge-success">{m.library_import_inLibrary()}</span>
@@ -491,7 +618,7 @@
 					/>
 					{#if searchQuery}
 						<button
-							class="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+							class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
 							onclick={onClearSearch}
 							aria-label={m.library_import_clearTmdbSearch()}
 						>
@@ -547,38 +674,62 @@
 				</div>
 			{:else}
 				<div class="max-h-72 space-y-2 overflow-y-auto pr-1">
-					{#each matchCandidates as match (match.mediaType + '-' + match.tmdbId)}
+					{#each matchCandidates as match (match.mediaType + '-' + matchKey(match))}
 						<button
 							type="button"
-							class="flex w-full items-center justify-between rounded-lg border p-3 text-left transition-colors hover:border-primary/50 {selectedMatch?.tmdbId ===
-								match.tmdbId && selectedMatch?.mediaType === match.mediaType
+							class="flex w-full cursor-pointer items-center justify-between rounded-lg border p-3 text-left transition-colors hover:border-primary/50 {isSameMatch(
+								selectedMatch,
+								match
+							)
 								? 'border-primary bg-primary/5'
 								: 'border-base-300'}"
 							onclick={() => onChooseMatch(match)}
 						>
-							<div class="min-w-0">
-								<div class="truncate font-medium">
-									{match.title}
-									{#if match.year}<span class="text-base-content/60">({match.year})</span>{/if}
-								</div>
-								<div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
-									<span class="badge badge-outline badge-sm">
-										{match.mediaType === 'movie' ? m.common_movie() : m.ui_mediaType_tv()}
-									</span>
-									{#if match.confidence > 0}
-										<span class="badge badge-ghost badge-sm">
-											{m.library_import_confidenceMatch({
-												percent: Math.round(match.confidence * 100)
-											})}
+							<div class="flex min-w-0 items-center gap-3">
+								{#if match.mediaType === 'music' && match.coverUrl}
+									<img
+										src={match.coverUrl}
+										alt=""
+										class="h-10 w-10 shrink-0 rounded object-cover"
+										loading="lazy"
+									/>
+								{/if}
+								<div class="min-w-0">
+									<div class="truncate font-medium">
+										{match.title}
+										{#if match.mediaType === 'music' && match.artistName && match.artistName !== match.title}
+											<span class="text-base-content/60">- {match.artistName}</span>
+										{/if}
+										{#if match.year}<span class="text-base-content/60">({match.year})</span>{/if}
+									</div>
+									<div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
+										<span class="badge badge-outline badge-sm">
+											{match.mediaType === 'movie'
+												? m.common_movie()
+												: match.mediaType === 'music'
+													? m.nav_music()
+													: m.ui_mediaType_tv()}
 										</span>
-									{/if}
-									{#if match.inLibrary}
-										<span class="badge badge-sm badge-success">{m.library_import_inLibrary()}</span>
-									{/if}
+										{#if match.mediaType === 'music' && match.trackCount}
+											<span class="badge badge-ghost badge-sm">{match.trackCount} tracks</span>
+										{/if}
+										{#if match.confidence > 0}
+											<span class="badge badge-ghost badge-sm">
+												{m.library_import_confidenceMatch({
+													percent: Math.round(match.confidence * 100)
+												})}
+											</span>
+										{/if}
+										{#if match.inLibrary}
+											<span class="badge badge-sm badge-success">
+												{m.library_import_inLibrary()}
+											</span>
+										{/if}
+									</div>
 								</div>
 							</div>
-							{#if selectedMatch?.tmdbId === match.tmdbId && selectedMatch?.mediaType === match.mediaType}
-								<Check class="h-4 w-4 text-primary" />
+							{#if isSameMatch(selectedMatch, match)}
+								<Check class="h-4 w-4 shrink-0 text-primary" />
 							{/if}
 						</button>
 					{/each}
@@ -589,7 +740,7 @@
 		<!-- Divider -->
 		<div class="border-t border-base-300"></div>
 
-		{#if !showTvSeriesWidget}
+		{#if !showTvSeriesWidget && !showMusicAlbumWidget}
 			<div class="space-y-4 rounded-lg border border-base-300 bg-base-100 p-3">
 				{@render activeItemHeader()}
 			</div>
@@ -857,6 +1008,166 @@
 						</div>
 					</div>
 				{/if}
+			</div>
+		{/if}
+		{#if showMusicAlbumWidget && activeReviewMusicSection}
+			{@const albumStatus = getSeriesSectionStatus(activeReviewMusicSection)}
+			<div class="space-y-3 rounded-lg border border-base-300 bg-base-200/30 p-3">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div class="min-w-0">
+						<div class="truncate font-medium">{activeReviewMusicSection.label}</div>
+						<div class="text-xs text-base-content/70">
+							{activeReviewMusicSection.items.length === 1
+								? m.library_import_trackCountSingular({
+										count: activeReviewMusicSection.items.length
+									})
+								: m.library_import_trackCount({
+										count: activeReviewMusicSection.items.length
+									})}
+						</div>
+					</div>
+					<span
+						class="badge badge-sm {albumStatus === 'ready' ? 'badge-success' : 'badge-warning'}"
+					>
+						{albumStatus === 'ready' ? m.library_import_ready() : m.library_import_needsInput()}
+					</span>
+				</div>
+
+				{#if selectedMediaType === 'music'}
+					<div class="flex flex-wrap items-center gap-2">
+						<button
+							type="button"
+							class="btn btn-primary btn-sm"
+							disabled={!canApplySelectedMatchToAlbum(activeReviewMusicSection)}
+							onclick={() => onApplyMatchToAllTracks(activeReviewMusicSection)}
+						>
+							{m.library_import_applyMatchToAllTracks()}
+						</button>
+						<button
+							type="button"
+							class="btn btn-outline btn-sm"
+							onclick={() => onToggleAlbumSkipped(activeReviewMusicSection)}
+						>
+							{isSeriesSectionFullySkipped(activeReviewMusicSection)
+								? m.library_import_selectAlbum()
+								: m.library_import_skipAlbum()}
+						</button>
+					</div>
+				{/if}
+
+				<div class="space-y-4 rounded-lg border border-base-300 bg-base-100 p-3">
+					{@render activeItemHeader()}
+				</div>
+
+				<div>
+					<div class="max-w-full scrollbar-none overflow-x-auto">
+						<div class="join">
+							<button
+								type="button"
+								class="btn join-item whitespace-nowrap btn-xs {musicStatusFilter === 'all'
+									? 'btn-primary'
+									: 'btn-ghost'}"
+								onclick={() => (musicStatusFilter = 'all')}
+							>
+								{m.common_all()}
+								{activeReviewMusicSection.items.length}
+							</button>
+							<button
+								type="button"
+								class="btn join-item whitespace-nowrap btn-xs {musicStatusFilter === 'needsInput'
+									? 'btn-primary'
+									: 'btn-ghost'}"
+								onclick={() => (musicStatusFilter = 'needsInput')}
+							>
+								{m.library_import_filterNeedsInput()}
+								{activeReviewMusicSection.items.filter(
+									(group) => getGroupStatus(group) === 'needsInput'
+								).length}
+							</button>
+							<button
+								type="button"
+								class="btn join-item whitespace-nowrap btn-xs {musicStatusFilter === 'skipped'
+									? 'btn-primary'
+									: 'btn-ghost'}"
+								onclick={() => (musicStatusFilter = 'skipped')}
+							>
+								{m.library_import_filterSkipped()}
+								{activeReviewMusicSection.items.filter(
+									(group) => getGroupStatus(group) === 'skipped'
+								).length}
+							</button>
+						</div>
+					</div>
+
+					<div class="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
+						{#each filteredMusicTracks as group (group.id)}
+							{@const trackInfo = getGroupTrackInfo(group)}
+							<div
+								class="rounded-lg border p-2 text-sm {activeGroup?.id === group.id
+									? 'border-primary bg-primary/5'
+									: 'border-base-300'}"
+							>
+								<div class="flex items-center gap-2">
+									<button
+										type="button"
+										class="min-w-0 flex-1 text-left"
+										onclick={() => onSwitchGroup(group.id)}
+									>
+										<div class="truncate">{group.fileName}</div>
+										<div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
+											{#if getGroupStatus(group) === 'imported'}
+												<span class="badge badge-sm badge-success">
+													{m.library_import_badgeImported()}
+												</span>
+											{:else if getGroupStatus(group) === 'skipped'}
+												<span class="badge badge-ghost badge-sm">
+													{m.library_import_badgeSkipped()}
+												</span>
+											{:else if getGroupStatus(group) === 'ready'}
+												<span class="badge badge-sm badge-success">
+													{m.library_import_badgeReady()}
+												</span>
+											{:else}
+												<span class="badge badge-sm badge-warning">
+													{m.library_import_badgeNeedsInput()}
+												</span>
+											{/if}
+											{#if trackInfo}
+												{@const trackPill = formatTrackPill(trackInfo)}
+												{#if trackPill}
+													<span
+														class="badge badge-outline border-primary font-mono badge-xs font-bold"
+													>
+														{trackPill}
+													</span>
+												{/if}
+												{#if trackInfo.title}
+													<span class="truncate text-base-content/70 italic">
+														{trackInfo.title}
+													</span>
+												{/if}
+											{/if}
+										</div>
+									</button>
+									{#if !isGroupImported && skipActionsEnabled && getGroupStatus(group) !== 'imported'}
+										<button
+											type="button"
+											class="btn btn-ghost btn-xs"
+											onclick={() =>
+												getGroupStatus(group) === 'skipped'
+													? onUnskipGroup(group.id)
+													: onSkipGroup(group.id)}
+										>
+											{getGroupStatus(group) === 'skipped'
+												? m.action_select()
+												: m.library_import_skipItem()}
+										</button>
+									{/if}
+								</div>
+							</div>
+						{/each}
+					</div>
+				</div>
 			</div>
 		{/if}
 	</div>

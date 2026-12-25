@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { Loader2, Plus, X } from '@lucide/svelte';
+	import { Loader2, Plus, Search, X } from '@lucide/svelte';
 	import { getSmartListHelpers } from '#lib/api/smartlists.js';
 
 	interface KeywordResult {
@@ -48,6 +48,12 @@
 		searchTimer = setTimeout(searchKeywords, 300);
 	}
 
+	function clearQuery() {
+		clearTimeout(searchTimer);
+		query = '';
+		results = [];
+	}
+
 	function addKeyword(keyword: KeywordResult, exclude: boolean) {
 		onAddKeyword(keyword, exclude);
 		query = '';
@@ -63,16 +69,30 @@
 			</span>
 		</div>
 	{/if}
-	<div class="relative">
+	<div class="group relative">
+		<Search
+			class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+		/>
 		<input
 			type="text"
 			bind:value={query}
 			oninput={handleInput}
 			placeholder={m.smartlists_filter_keywordsPlaceholder()}
-			class="input-bordered input w-full input-sm"
+			class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 		/>
 		{#if searching}
-			<Loader2 class="absolute top-2 right-3 h-4 w-4 animate-spin" />
+			<Loader2
+				class="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/40"
+			/>
+		{:else if query}
+			<button
+				type="button"
+				class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+				onclick={clearQuery}
+				aria-label={m.action_clear()}
+			>
+				<X class="h-3.5 w-3.5" />
+			</button>
 		{/if}
 	</div>
 	{#if results.length > 0}
@@ -107,7 +127,11 @@
 			{#each selectedKeywords as kw (kw.id + (kw.exclude ? '-ex' : ''))}
 				<span class="badge {kw.exclude ? 'badge-error' : 'badge-success'} gap-1">
 					{kw.name}
-					<button type="button" onclick={() => onRemoveKeyword(kw.id, kw.exclude)}>
+					<button
+						type="button"
+						class="cursor-pointer"
+						onclick={() => onRemoveKeyword(kw.id, kw.exclude)}
+					>
 						<X class="h-3 w-3" />
 					</button>
 				</span>

@@ -14,7 +14,7 @@
 		X
 	} from '@lucide/svelte';
 
-	type MediaType = 'movie' | 'tv';
+	type MediaType = 'movie' | 'tv' | 'music';
 
 	interface BrowseEntry {
 		name: string;
@@ -123,6 +123,7 @@
 				<option value="auto">{m.library_import_autoDetect()}</option>
 				<option value="movie">{m.common_movie()}</option>
 				<option value="tv">{m.ui_mediaType_tv()}</option>
+				<option value="music">{m.nav_music()}</option>
 			</select>
 		</label>
 

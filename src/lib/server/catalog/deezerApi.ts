@@ -121,6 +121,7 @@ export interface DeezerApi {
 	artist(id: number | string): Promise<DeezerArtist | null>;
 	artistAlbums(id: number | string, limit?: number): Promise<DeezerAlbum[]>;
 	artistTop(id: number | string, limit?: number): Promise<DeezerTrack[]>;
+	artistRelated(id: number | string, limit?: number): Promise<DeezerArtist[]>;
 	chart(options?: { genreId?: number; limit?: number }): Promise<DeezerChart | null>;
 	chartAlbums(
 		genreId: number | undefined,
@@ -204,6 +205,13 @@ export function createDeezerApi(options: DeezerApiOptions = {}): DeezerApi {
 			const body = await getJson<DeezerList<DeezerTrack>>(
 				`/artist/${id}/top?limit=${limit}`,
 				CHART_TTL_MS
+			);
+			return Array.isArray(body?.data) ? body.data : [];
+		},
+		async artistRelated(id, limit = 20) {
+			const body = await getJson<DeezerList<DeezerArtist>>(
+				`/artist/${id}/related?limit=${limit}`,
+				ENTITY_TTL_MS
 			);
 			return Array.isArray(body?.data) ? body.data : [];
 		},

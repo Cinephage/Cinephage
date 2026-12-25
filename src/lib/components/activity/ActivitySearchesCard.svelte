@@ -962,7 +962,7 @@
 					class="btn join-item btn-sm {mediaType === 'music' ? 'btn-primary' : 'btn-ghost'}"
 					onclick={() => setMediaType('music')}
 				>
-					<span class="hidden sm:inline">{m.nav_music()}</span>
+					{m.nav_music()}
 				</button>
 			</div>
 			<button

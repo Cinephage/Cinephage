@@ -52,9 +52,11 @@
 	});
 
 	const albumSummary = $derived.by(() => {
-		const parts: string[] = [m.dashboard_stats_filesCount({ count: stats.albums.withFile })];
-		if (stats.albums.missing > 0)
-			parts.push(m.dashboard_stats_missingCount({ count: stats.albums.missing }));
+		const parts: string[] = [m.dashboard_stats_filesCount({ count: stats.tracks.withFile })];
+		if (stats.tracks.missing > 0)
+			parts.push(m.dashboard_stats_missingCount({ count: stats.tracks.missing }));
+		if (stats.tracks.unmonitoredMissing > 0)
+			parts.push(m.dashboard_stats_ignoredCount({ count: stats.tracks.unmonitoredMissing }));
 		return parts.join(' · ');
 	});
 
@@ -272,14 +274,14 @@
 					<EighthNotes class="h-5 w-5 text-accent" />
 				</div>
 				<span class="text-xl font-bold">{stats.albums.total}</span>
-				<span class="text-sm text-base-content/60">{m.nav_music()}</span>
+				<span class="text-sm text-base-content/60">{m.music_tabAlbums()}</span>
 			</div>
 			<div class="truncate text-xs text-base-content/50">{albumSummary}</div>
-			{#if stats.albums.total > 0}
+			{#if stats.tracks.total > 0}
 				<progress
 					class="progress h-1 progress-accent"
-					value={stats.albums.withFile}
-					max={stats.albums.total}
+					value={stats.tracks.withFile}
+					max={stats.tracks.total}
 				></progress>
 			{:else}
 				<div class="h-1"></div>

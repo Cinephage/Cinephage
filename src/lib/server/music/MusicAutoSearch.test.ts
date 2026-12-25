@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const searchForAlbum = vi.hoisted(() => vi.fn());
 const grabAlbum = vi.hoisted(() => vi.fn());
+const recordRejected = vi.hoisted(() => vi.fn());
 
 vi.mock('./MusicSearchService.js', () => ({ musicSearchService: { searchForAlbum } }));
 vi.mock('./MusicGrabService.js', () => ({ musicGrabService: { grabAlbum } }));
+vi.mock('./music-reports.js', () => ({ recordRejectedMusicReleases: recordRejected }));
 
 vi.mock('#lib/server/db/index.js', () => ({ db: {} }));
 
@@ -19,6 +21,7 @@ function candidate(title: string) {
 beforeEach(() => {
 	searchForAlbum.mockReset();
 	grabAlbum.mockReset();
+	recordRejected.mockReset();
 	grabAlbum.mockResolvedValue({ title: 'grabbed', size: 1 });
 });
 
@@ -79,5 +82,16 @@ describe('searchAddedAlbums', () => {
 		await searchAddedAlbums([{ ...ALBUM }]);
 
 		expect(grabAlbum).not.toHaveBeenCalled();
+	});
+
+	it('reports the releases of this album it turned down when nothing is left to grab', async () => {
+		const rejected = { ...candidate('Daft Punk - Discovery MP3'), accepted: false };
+		searchForAlbum
+			.mockResolvedValueOnce({ candidates: [rejected] })
+			.mockResolvedValueOnce({ candidates: [] });
+
+		await searchAddedAlbums([{ ...ALBUM }]);
+
+		expect(recordRejected).toHaveBeenCalledWith('album-1', [rejected]);
 	});
 });

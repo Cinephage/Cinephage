@@ -236,6 +236,16 @@ export class MusicProfileService {
 		return this.resolve(null, row?.artistProfileId, this.libraryProfileId(row?.artistLibraryId));
 	}
 
+	/**
+	 * What an artist with no profile of its own would inherit: the library's
+	 * profile, then the install default - never the artist's own
+	 * {@link resolveForArtist}, since that is the value this one labels an
+	 * "inherit" choice as an alternative to.
+	 */
+	resolveLibraryDefault(libraryId: string | null | undefined): MusicQualityProfile {
+		return this.resolve(null, null, this.libraryProfileId(libraryId));
+	}
+
 	resolve(
 		albumProfileId?: string | null,
 		artistProfileId?: string | null,

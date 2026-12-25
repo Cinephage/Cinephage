@@ -193,17 +193,27 @@
 					<span class="badge badge-outline badge-sm">
 						{getProtocolLabel(client.implementation)}
 					</span>
-					{#if isDebrid(client)}<span class="badge badge-ghost badge-sm">
-							{m.common_movies()}: {client.allowMovies === false ? '✗' : '✓'}
-						</span>
-						<span class="badge badge-ghost badge-sm">
-							{m.common_tvShows()}: {client.allowTv === false ? '✗' : '✓'}
-						</span>{:else}<span class="badge badge-ghost badge-sm">
+					{#if isDebrid(client)}{#if client.allowMovies !== false}<span
+								class="badge badge-ghost badge-sm"
+							>
+								{m.common_movies()}: ✓
+							</span>{/if}
+						{#if client.allowTv !== false}<span class="badge badge-ghost badge-sm">
+								{m.common_tvShows()}: ✓
+							</span>{/if}
+						{#if client.allowMusic !== false}<span class="badge badge-ghost badge-sm">
+								{m.nav_music()}: ✓
+							</span>{/if}{:else}<span class="badge badge-ghost badge-sm">
 							{m.common_movies()}: {client.movieCategory ?? '-'}
 						</span>
 						<span class="badge badge-ghost badge-sm">
 							{m.common_tvShows()}: {client.tvCategory ?? '-'}
-						</span>{/if}
+						</span>
+						{#if client.categoryMap?.music}
+							<span class="badge badge-ghost badge-sm">
+								{m.unmatched_filters_music()}: {client.categoryMap.music}
+							</span>
+						{/if}{/if}
 				</div>
 
 				<div
@@ -364,12 +374,15 @@
 						<td>
 							<div class="flex flex-col gap-1">
 								{#if isDebrid(client)}
-									<span class="badge badge-ghost badge-sm">
-										{m.common_movies()}: {client.allowMovies === false ? '✗' : '✓'}
-									</span>
-									<span class="badge badge-ghost badge-sm">
-										{m.common_tvShows()}: {client.allowTv === false ? '✗' : '✓'}
-									</span>
+									{#if client.allowMovies !== false}<span class="badge badge-ghost badge-sm">
+											{m.common_movies()}: ✓
+										</span>{/if}
+									{#if client.allowTv !== false}<span class="badge badge-ghost badge-sm">
+											{m.common_tvShows()}: ✓
+										</span>{/if}
+									{#if client.allowMusic !== false}<span class="badge badge-ghost badge-sm">
+											{m.nav_music()}: ✓
+										</span>{/if}
 								{:else}
 									<span class="badge badge-ghost badge-sm">
 										{m.common_movies()}: {client.movieCategory ?? '-'}
@@ -377,6 +390,11 @@
 									<span class="badge badge-ghost badge-sm">
 										{m.common_tvShows()}: {client.tvCategory ?? '-'}
 									</span>
+									{#if client.categoryMap?.music}
+										<span class="badge badge-ghost badge-sm">
+											{m.unmatched_filters_music()}: {client.categoryMap.music}
+										</span>
+									{/if}
 								{/if}
 							</div>
 						</td>

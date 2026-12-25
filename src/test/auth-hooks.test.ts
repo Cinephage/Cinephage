@@ -720,6 +720,31 @@ describe('hooks chain - viewer API gate', () => {
 		}
 	});
 
+	it('lets a viewer see music download status but not search or grab', async () => {
+		const read = harness.makeEvent('GET', '/api/music/downloads?albumId=abc', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(read.event)).status).not.toBe(403);
+
+		for (const path of [
+			'/api/music/albums/abc/grab',
+			'/api/music/albums/abc/search',
+			'/api/music/albums/abc/auto-search',
+			'/api/music/tracks/abc/search',
+			'/api/music/artists/abc/releases'
+		]) {
+			const { event } = harness.makeEvent('POST', path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, path).toBe(403);
+		}
+	});
+
 	it('lets a viewer set their own language', async () => {
 		const { event } = harness.makeEvent('POST', '/api/user/language', {
 			headers: {

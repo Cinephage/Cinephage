@@ -15,6 +15,7 @@
  */
 
 import {
+	clearNotifications,
 	listNotifications,
 	markNotificationsRead,
 	type RequestNotification
@@ -47,6 +48,15 @@ class NotificationsStore {
 	async markAll() {
 		try {
 			await markNotificationsRead();
+			await this.refresh();
+		} catch {
+			// non-fatal
+		}
+	}
+
+	async clear() {
+		try {
+			await clearNotifications();
 			await this.refresh();
 		} catch {
 			// non-fatal

@@ -18,6 +18,7 @@
 		getMovieRenamePreview,
 		getSeriesRenamePreview,
 		getAlbumRenamePreview,
+		getArtistRenamePreview,
 		executeRename
 	} from '#lib/api/settings.js';
 	import { chunkFileIds } from '#lib/library/naming/batch-rename.js';
@@ -27,12 +28,22 @@
 		open: boolean;
 		mediaType: MediaType | 'music';
 		mediaId: string;
+		/** Music only: `mediaId` is an artist, and every album is previewed. */
+		wholeArtist?: boolean;
 		mediaTitle: string;
 		onClose: () => void;
 		onRenamed: () => void;
 	}
 
-	let { open, mediaType, mediaId, mediaTitle, onClose, onRenamed }: Props = $props();
+	let {
+		open,
+		mediaType,
+		mediaId,
+		wholeArtist = false,
+		mediaTitle,
+		onClose,
+		onRenamed
+	}: Props = $props();
 
 	// State
 	let loading = $state(false);
@@ -68,7 +79,7 @@
 			const previewResult = (mediaType === 'movie'
 				? await getMovieRenamePreview(mediaId)
 				: mediaType === 'music'
-					? await getAlbumRenamePreview(mediaId)
+					? await (wholeArtist ? getArtistRenamePreview : getAlbumRenamePreview)(mediaId)
 					: await getSeriesRenamePreview(mediaId)) as unknown as RenamePreviewResult | null;
 
 			preview = previewResult;
@@ -91,7 +102,7 @@
 		try {
 			const refreshUrl =
 				mediaType === 'music'
-					? `/api/music/albums/${mediaId}/refresh`
+					? `/api/music/${wholeArtist ? 'artists' : 'albums'}/${mediaId}/refresh`
 					: `/api/library/movies/${mediaId}/refresh`;
 			const res = await fetch(refreshUrl, { method: 'POST' });
 			if (!res.ok) throw new Error(await res.text());

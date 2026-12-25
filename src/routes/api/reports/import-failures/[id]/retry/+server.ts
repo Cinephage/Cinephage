@@ -1,10 +1,11 @@
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '#lib/server/db/index.js';
-import { importFailures, downloadQueue } from '#lib/server/db/schema.js';
+import { importFailures, downloadQueue, albums } from '#lib/server/db/schema.js';
 import { eq, or, and } from 'drizzle-orm';
 import { getImportService } from '#lib/server/downloadClients/import/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { musicImportService } from '#lib/server/music/MusicImportService.js';
 import { requireAdminLocals } from '#lib/server/auth/authorization.js';
 
 const logger = createChildLogger({ module: 'ReportsImportFailuresRetry', logDomain: 'imports' });
@@ -112,7 +113,17 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 	await db.update(importFailures).set({ status: 'retrying' }).where(eq(importFailures.id, id));
 
 	try {
-		const result = await getImportService().requestImport(queueItem.id);
+		// An album download is imported by the music importer, not the video one
+		const album = queueItem.mediaItemId
+			? db
+					.select({ id: albums.id })
+					.from(albums)
+					.where(eq(albums.mediaItemId, queueItem.mediaItemId))
+					.get()
+			: undefined;
+		const result = album
+			? await musicImportService.importFromQueue(queueItem.id)
+			: await getImportService().requestImport(queueItem.id);
 		logger.info(
 			{ importFailureId: id, queueItemId: queueItem.id, result },
 			'[Reports] Import retry requested'

@@ -166,4 +166,24 @@ describe('Bulk Import API', () => {
 			preferHardlink: false
 		});
 	});
+
+	it('gives each track of one album folder its own dedupe key', async () => {
+		const folder = `${process.cwd()}/.test-tmp/nonexistent-album`;
+		const { status } = await api.post(POST, {
+			jobs: [1, 2].map((n) => ({
+				request: {
+					sourcePath: folder,
+					selectedFilePath: `${folder}/0${n}.mp3`,
+					mediaType: 'music' as const,
+					musicId: { kind: 'album' as const, id: 'album-1' },
+					importTarget: 'existing' as const
+				},
+				groupName: 'nonexistent-album'
+			}))
+		});
+
+		expect(status).toBe(200);
+		const keys = enqueueJobMock.mock.calls.map(([job]) => job.dedupeKey);
+		expect(new Set(keys).size).toBe(2);
+	});
 });

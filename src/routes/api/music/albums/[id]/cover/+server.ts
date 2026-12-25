@@ -3,7 +3,7 @@ import { extname, isAbsolute, join } from 'node:path';
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
-import { getCover } from '#lib/server/music/cover-cache.js';
+import { getCover, getDeezerCover } from '#lib/server/music/cover-cache.js';
 import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -51,10 +51,13 @@ export const GET: RequestHandler = async (event) => {
 	}
 
 	// The edition the album was imported from can have no front image while the
-	// release group does: fall back rather than show a blank tile.
+	// release group does: fall back rather than show a blank tile. An album
+	// with neither (MusicBrainz has no release group for it at all) falls back
+	// to Deezer's own art instead of going blank.
 	const cover =
 		(info.releaseMbid ? await getCover('release', info.releaseMbid, 500) : null) ??
-		(info.releaseGroupMbid ? await getCover('release-group', info.releaseGroupMbid, 500) : null);
+		(info.releaseGroupMbid ? await getCover('release-group', info.releaseGroupMbid, 500) : null) ??
+		(info.deezerAlbumId ? await getDeezerCover(info.deezerAlbumId) : null);
 	if (!cover) return new Response('No cover for this album', { status: 404 });
 
 	return new Response(cover.body, {

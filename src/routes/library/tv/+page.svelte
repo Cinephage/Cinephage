@@ -18,6 +18,7 @@
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { viewPreferences } from '#lib/stores/view-preferences.svelte.js';
 	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '$app/forms';
 	import {
 		batchSeries,
 		batchDeleteSeriesFiles,
@@ -215,9 +216,11 @@
 	}
 
 	// Table action handlers
-	async function handleMonitorToggle(seriesId: string, monitored: boolean) {
+	async function handleMonitorToggle(seriesId: string) {
 		const show = data.series.find((s) => s.id === seriesId);
 		if (!show) return;
+		// Rows report their current state, so the new one is its inverse
+		const monitored = !show.monitored;
 
 		try {
 			const result = await updateSeries(seriesId, { monitored });
@@ -354,9 +357,6 @@
 		{ value: 'size-asc', label: m.library_tv_sortSizeAsc() }
 	];
 
-	const defaultLibrarySlug = $derived.by(
-		() => data.libraryScope?.options?.find((library) => library.isDefault)?.slug ?? ''
-	);
 	const showLibraryFilter = $derived.by(
 		() => Boolean(data.libraryScope?.hasSubLibraries) && !data.libraryScope?.isSubLibraryScope
 	);
@@ -367,10 +367,13 @@
 					{
 						key: 'library',
 						label: m.library_tv_filterLibrary(),
-						options: (data.libraryScope?.options ?? []).map((library) => ({
-							value: library.slug,
-							label: library.name
-						}))
+						options: [
+							{
+								value: 'all',
+								label: data.libraryScope?.options?.find((library) => library.isDefault)?.name ?? ''
+							},
+							{ value: 'every', label: m.library_allLibraries() }
+						]
 					}
 				]
 			: []),
@@ -463,11 +466,8 @@
 		if (query) url.searchParams.set('q', query);
 		else url.searchParams.delete('q');
 		if (key === 'library') {
-			if (!value || value === defaultLibrarySlug) {
-				url.searchParams.delete(key);
-			} else {
-				url.searchParams.set(key, value);
-			}
+			if (value === 'every') url.searchParams.set(key, 'all');
+			else url.searchParams.delete(key);
 		} else if (value === 'all' || (key === 'sort' && value === 'title-asc')) {
 			url.searchParams.delete(key);
 		} else {
@@ -486,6 +486,12 @@
 		goto(resolvePath(url.pathname + url.search), { reset: false });
 	}
 
+	// Without this the form lands on the action's URL, which drops ?library= and the filters
+	const stayOnPage: SubmitFunction =
+		() =>
+		({ update }) =>
+			update({ navigate: false });
+
 	function handleMonitorAll() {
 		(document.getElementById('tv-monitor-all') as HTMLFormElement)?.requestSubmit();
 	}
@@ -495,7 +501,7 @@
 	}
 
 	const currentFilters = $derived({
-		library: data.filters.library,
+		library: data.filters.library === 'all' ? 'every' : 'all',
 		monitored: data.filters.monitored,
 		status: data.filters.status,
 		progress: data.filters.progress,
@@ -506,8 +512,7 @@
 		hdrFormat: data.filters.hdrFormat
 	});
 	const activeFilterCount = $derived(
-		Object.entries(currentFilters).filter(([key, value]) => key !== 'library' && value !== 'all')
-			.length
+		Object.values(currentFilters).filter((value) => value !== 'all').length
 	);
 	const downloadingSeriesIdSet = $derived(new Set(data.downloadingSeriesIds));
 	const pendingDeleteSeries = $derived(
@@ -646,7 +651,7 @@
 		id="tv-monitor-all"
 		action="?/toggleAllMonitored"
 		method="POST"
-		use:enhance
+		use:enhance={stayOnPage}
 		class="hidden"
 		aria-hidden="true"
 	>
@@ -657,7 +662,7 @@
 		id="tv-unmonitor-all"
 		action="?/toggleAllMonitored"
 		method="POST"
-		use:enhance
+		use:enhance={stayOnPage}
 		class="hidden"
 		aria-hidden="true"
 	>
@@ -672,7 +677,6 @@
 		{filterOptions}
 		currentSort={data.filters.sort}
 		{currentFilters}
-		hiddenActiveFilterKeys={['library']}
 		onSortChange={(sort) => updateUrlParam('sort', sort)}
 		onFilterChange={(key, value) => updateUrlParam(key, value)}
 		onClearFilters={clearFilters}

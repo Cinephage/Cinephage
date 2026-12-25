@@ -6,6 +6,9 @@ import {
 	scoringProfiles,
 	series
 } from '#lib/server/db/schema.js';
+import { albumCountLabel, loadLocalAlbums } from '../../music-storage.js';
+import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
+import { fileMeetsProfile } from '#lib/server/music/parse-release.js';
 import type { StorageInsightRule, RuleContext, InsightFinding } from '../types.js';
 
 /**
@@ -117,7 +120,19 @@ export class QualityBelowCutoffRule implements StorageInsightRule {
 			return fileOrdinal < cutoffOrdinal;
 		});
 
-		if (belowCutoff.length === 0) return [];
+		// Music has no resolution: an album is below cutoff when its profile
+		// would not accept one of its files on any tier.
+		const albums = loadLocalAlbums(ctx.db).flatMap((album) => {
+			if (album.files.length === 0) return [];
+			const profile = musicProfileService.resolveForAlbum(album.id);
+			const below = album.files.filter((file) => !fileMeetsProfile(profile, file)).length;
+			return below > 0
+				? [{ albumId: album.id, title: `${album.artistName} - ${album.title}`, below }]
+				: [];
+		});
+
+		const total = belowCutoff.length + albums.length;
+		if (total === 0) return [];
 
 		return [
 			{
@@ -125,7 +140,7 @@ export class QualityBelowCutoffRule implements StorageInsightRule {
 				severity: 'info',
 				scope: 'global',
 				title: `Items below quality cutoff`,
-				summary: `${belowCutoff.length} item${belowCutoff.length === 1 ? '' : 's'} ${belowCutoff.length === 1 ? 'has' : 'have'} a resolution below ${belowCutoff.length === 1 ? 'its' : 'their'} profile's minimum. These are candidates for upgrade searches.`,
+				summary: `${total} item${total === 1 ? '' : 's'}${albums.length > 0 ? ` (${albumCountLabel(albums.length)})` : ''} ${total === 1 ? 'is' : 'are'} below ${total === 1 ? 'its' : 'their'} quality profile's minimum. These are candidates for upgrade searches.`,
 				details: {
 					items: belowCutoff.map((r) => ({
 						tmdbId: r.tmdbId,
@@ -133,9 +148,10 @@ export class QualityBelowCutoffRule implements StorageInsightRule {
 						itemType: r.itemType,
 						currentResolution: resolutionOf(r.quality),
 						minResolution: r.minResolution
-					}))
+					})),
+					albums
 				},
-				itemCount: belowCutoff.length
+				itemCount: total
 			}
 		];
 	}

@@ -28,6 +28,7 @@ export interface MediaRequest {
 	/** Null for a music request, which carries `mbid` instead. */
 	tmdbId: number | null;
 	mbid: string | null;
+	deezerAlbumId?: string | null;
 	albumId: string | null;
 	title: string;
 	posterPath: string | null;
@@ -115,7 +116,7 @@ export type CreateRequestInput =
 			/** Write a temporary .strm on approval so the title plays while it downloads. */
 			streamNow?: boolean;
 	  }
-	| { mediaType: 'music'; mbid: string };
+	| { mediaType: 'music'; mbid?: string; deezerAlbumId?: string };
 
 export interface RequestNotification {
 	id: string;
@@ -267,6 +268,10 @@ export async function listNotifications(
 
 export async function markNotificationsRead(ids?: string[]): Promise<void> {
 	await apiPost('/api/user/notifications/read', ids ? { ids } : {});
+}
+
+export async function clearNotifications(): Promise<void> {
+	await apiDelete('/api/user/notifications');
 }
 
 // ---------------------------------------------------------------------------

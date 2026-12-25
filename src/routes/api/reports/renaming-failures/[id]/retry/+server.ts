@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { rename, mkdir, access } from 'fs/promises';
 import { dirname, basename } from 'path';
 import { createChildLogger } from '#lib/logging/index.js';
+import { musicRenameService } from '#lib/server/music/MusicRenameService.js';
 import { requireAdminLocals } from '#lib/server/auth/authorization.js';
 
 const logger = createChildLogger({ module: 'ReportsRenamingFailuresRetry', logDomain: 'scans' });
@@ -58,6 +59,23 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		} catch {
 			// Not accessible = free, proceed
 		}
+	}
+
+	// The music service moves the file, records the new path and tells the media server
+	if (failure.fileType === 'track') {
+		const [outcome] = (await musicRenameService.executeRenames([failure.fileId], { report: false }))
+			.results;
+		if (!outcome?.success) {
+			return Response.json(
+				{ success: false, error: outcome?.error ?? 'Rename failed' },
+				{ status: 500 }
+			);
+		}
+		await db
+			.update(renamingFailures)
+			.set({ status: 'resolved', resolvedAt: new Date().toISOString() })
+			.where(eq(renamingFailures.id, id));
+		return Response.json({ success: true, message: 'File renamed successfully' });
 	}
 
 	// Ensure target directory exists

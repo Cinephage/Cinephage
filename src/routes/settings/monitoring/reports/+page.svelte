@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
+	import type { MusicMatchId } from '#lib/components/library/import/types.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -24,8 +25,9 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import MatchFileModal from '#lib/components/library/MatchFileModal.svelte';
+	import MatchMusicModal from '#lib/components/library/MatchMusicModal.svelte';
+	import type { UnmatchedFile } from '#lib/types/unmatched.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
-	import ScrollToTopButton from '#lib/components/ui/ScrollToTopButton.svelte';
 	import { copyToClipboard } from '#lib/utils/clipboard.js';
 
 	let { data } = $props();
@@ -393,10 +395,17 @@
 	}
 
 	function fileTypeLabel(t: string) {
+		if (t === 'track') return m.reports_type_music();
 		return t === 'episode' ? m.reports_type_tv() : m.reports_type_movie();
 	}
 	function mediaTypeLabel(t: string | null | undefined) {
-		return t === 'tv' ? m.reports_type_tv() : t === 'movie' ? m.reports_type_movie() : (t ?? '-');
+		return t === 'tv'
+			? m.reports_type_tv()
+			: t === 'movie'
+				? m.reports_type_movie()
+				: t === 'music'
+					? m.reports_type_music()
+					: (t ?? '-');
 	}
 
 	async function copyRenamingBundle(record: Record<string, unknown>) {
@@ -689,16 +698,18 @@
 	}
 
 	async function forceMatch(record: AnyRecord) {
-		type Candidate = { tmdbId: number; title: string; year?: number; confidence: number };
+		type Candidate =
+			| { tmdbId: number; title: string; year?: number; confidence: number }
+			| { musicId: MusicMatchId; title: string; artistName: string; confidence: number };
 		const top = (record.suggestedMatches as Candidate[] | null)?.[0];
-		if (!top?.tmdbId) return;
+		if (!top || (!('tmdbId' in top) && !('musicId' in top))) return;
 		try {
 			const res = await fetch(withBase('/api/library/unmatched/match'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					fileIds: [record.id],
-					tmdbId: top.tmdbId,
+					...('tmdbId' in top ? { tmdbId: top.tmdbId } : { musicId: top.musicId }),
 					mediaType: record.mediaType ?? 'movie'
 				})
 			});
@@ -723,6 +734,7 @@
 			file: record.path,
 			mediaType: record.mediaType,
 			parsedTitle: record.parsedTitle,
+			parsedArtist: record.parsedArtist,
 			parsedYear: record.parsedYear,
 			reason: record.reason,
 			correlationId: record.correlationId,
@@ -764,7 +776,7 @@
 				? new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' })
 				: new Blob(
 						[
-							'id,path,mediaType,parsedTitle,parsedYear,reason,discoveredAt\n' +
+							'id,path,mediaType,parsedTitle,parsedArtist,parsedYear,reason,discoveredAt\n' +
 								records
 									.map((r) =>
 										[
@@ -772,6 +784,7 @@
 											r.path,
 											r.mediaType,
 											r.parsedTitle,
+											r.parsedArtist,
 											r.parsedYear,
 											r.reason,
 											r.discoveredAt
@@ -858,7 +871,8 @@
 			ambiguous: m.reports_reason_ambiguous(),
 			parse_failed: m.reports_reason_parse_failed(),
 			root_folder_conflict: m.reports_reason_root_folder_conflict(),
-			collision: m.reports_reason_collision()
+			collision: m.reports_reason_collision(),
+			released: m.unmatched_reason_released()
 		};
 		return reason ? (map[reason] ?? reason) : '-';
 	}
@@ -916,6 +930,7 @@
 	function parsedTokens(r: AnyRecord) {
 		const parts: string[] = [];
 		if (r.parsedTitle) parts.push(`title="${r.parsedTitle}"`);
+		if (r.parsedArtist) parts.push(`artist="${r.parsedArtist}"`);
 		if (r.parsedYear) parts.push(`year=${r.parsedYear}`);
 		if (r.parsedSeason != null) parts.push(`season=${r.parsedSeason}`);
 		if (r.parsedEpisode != null) parts.push(`episode=${r.parsedEpisode}`);
@@ -954,8 +969,6 @@
 		if (showExportMenu) showExportMenu = false;
 	}}
 />
-
-<ScrollToTopButton />
 
 <!-- pb-14 lets the last row scroll clear of the floating scroll-to-top button -->
 <div class="space-y-5 pb-14">
@@ -1105,7 +1118,7 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<!-- Media type pills -->
 				<div class="flex items-center gap-1">
-					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }] as opt (opt)}
+					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }, { value: 'music', label: m.reports_type_music() }] as opt (opt)}
 						<button
 							class="btn font-medium btn-sm {mediaTypeFilter === opt.value
 								? 'btn-primary'
@@ -1227,7 +1240,8 @@
 						{#each records as record (record.id)}
 							{@const expanded = expandedId === record.id}
 							{@const candidates = record.suggestedMatches as Array<{
-								tmdbId: number;
+								tmdbId?: number;
+								artistName?: string;
 								title: string;
 								year?: number;
 								confidence: number;
@@ -1349,7 +1363,7 @@
 																					({c.year})
 																				</span>{/if}
 																			<span class="text-xs text-base-content/40">
-																				· tmdb:{c.tmdbId}
+																				· {c.tmdbId ? `tmdb:${c.tmdbId}` : c.artistName}
 																			</span>
 																			{#if i === 0}
 																				<span class="badge badge-xs badge-primary">top</span>
@@ -1563,7 +1577,23 @@
 		{/if}
 
 		<!-- Match file modal (Set title manually) -->
-		{#if matchModalRecord}
+		{#if matchModalRecord?.mediaType === 'music'}
+			<MatchMusicModal
+				files={[matchModalRecord as unknown as UnmatchedFile]}
+				onClose={() => {
+					matchModalRecord = null;
+				}}
+				onSuccess={() => {
+					const fileId = matchModalRecord?.id;
+					records = records.filter((r) => r.id !== fileId);
+					total = Math.max(0, total - 1);
+					expandedId = null;
+					matchModalRecord = null;
+					refreshCounts();
+					loadUnmatchedStats();
+				}}
+			/>
+		{:else if matchModalRecord}
 			<MatchFileModal
 				open={!!matchModalRecord}
 				file={matchModalRecord as {
@@ -1698,7 +1728,7 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<!-- Media type pills -->
 				<div class="flex items-center gap-1">
-					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }] as opt (opt)}
+					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }, { value: 'music', label: m.reports_type_music() }] as opt (opt)}
 						<button
 							class="btn font-medium btn-sm {mediaTypeFilter === opt.value
 								? 'btn-primary'
@@ -2921,7 +2951,7 @@
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
 				<div class="flex items-center gap-1">
-					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'episode', label: m.reports_type_tv() }] as opt (opt.value)}
+					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'episode', label: m.reports_type_tv() }, { value: 'track', label: m.reports_type_music() }] as opt (opt.value)}
 						<button
 							class="btn font-medium btn-sm {renamingFileTypeFilter === opt.value
 								? 'btn-primary'
