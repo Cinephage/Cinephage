@@ -1997,42 +1997,13 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					queueItem.status === 'stalled';
 
 				if (isReadyForImport && canBeChecked && !queueItem.importedAt) {
-					// This download is ready for import - request import via ImportService
+					// This download is ready for import - hand it to its importer
 					const updatedItem = await this.getQueueItem(queueItem.id);
 					if (updatedItem) {
 						this.emit('queue:completed', updatedItem);
 						this.emitSSE('queue:completed', updatedItem);
 
-						// Request import through ImportService (handles all validation and deduplication).
-						// Music splits off here rather than inside ImportService: an album folder
-						// is one item with a flat file list, while that service resolves a movie
-						// or a series and picks files per episode. This is the single place a
-						// finished download is handed to an importer, so the branch lives here.
-						const isMusic = updatedItem.mediaItemId
-							? await (async () => {
-									const { isMusicMediaItem } =
-										await import('#lib/server/music/MusicImportService.js');
-									return isMusicMediaItem(updatedItem.mediaItemId!);
-								})()
-							: false;
-
-						const importWork = isMusic
-							? (
-									await import('#lib/server/music/MusicImportService.js')
-								).musicImportService.importFromQueue(updatedItem.id)
-							: (await getImportService()).requestImport(updatedItem.id);
-
-						importWork.catch((err) => {
-							logger.error(
-								{
-									queueId: updatedItem.id,
-									title: updatedItem.title,
-									kind: isMusic ? 'music' : 'video',
-									error: err instanceof Error ? err.message : String(err)
-								},
-								'Failed to request import for completed download'
-							);
-						});
+						await this.startImport(updatedItem, 'Failed to request import for completed download');
 					}
 				}
 			} else {
@@ -2386,18 +2357,41 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			this.emit('queue:completed', recoveredItem);
 			this.emitSSE('queue:completed', recoveredItem);
 
-			const importService = await getImportService();
-			importService.requestImport(recoveredItem.id).catch((err) => {
-				logger.error(
-					{
-						queueId: recoveredItem.id,
-						title: recoveredItem.title,
-						error: err instanceof Error ? err.message : String(err)
-					},
-					'Failed to request import for recovered download'
-				);
-			});
+			await this.startImport(recoveredItem, 'Failed to request import for recovered download');
 		}
+	}
+
+	/**
+	 * Hand a finished download to the importer that owns it. Returns once the
+	 * import is requested; a failure is logged with the caller's message.
+	 *
+	 * Music splits off here rather than inside ImportService: an album folder is
+	 * one item with a flat file list, while that service resolves a movie or a
+	 * series and picks files per episode. Every place in this monitor that finds
+	 * a finished download goes through here, so the branch lives here.
+	 */
+	private async startImport(item: QueueItem, failureMessage: string): Promise<void> {
+		const isMusic = item.mediaItemId
+			? (await import('#lib/server/music/MusicImportService.js')).isMusicMediaItem(item.mediaItemId)
+			: false;
+
+		const importWork = isMusic
+			? (
+					await import('#lib/server/music/MusicImportService.js')
+				).musicImportService.importFromQueue(item.id)
+			: (await getImportService()).requestImport(item.id);
+
+		importWork.catch((err) => {
+			logger.error(
+				{
+					queueId: item.id,
+					title: item.title,
+					kind: isMusic ? 'music' : 'video',
+					error: err instanceof Error ? err.message : String(err)
+				},
+				failureMessage
+			);
+		});
 	}
 
 	/**
@@ -2616,17 +2610,10 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					this.emit('queue:completed', updatedItem);
 					this.emitSSE('queue:completed', updatedItem);
 
-					const importService = await getImportService();
-					importService.requestImport(updatedItem.id).catch((err) => {
-						logger.error(
-							{
-								queueId: updatedItem.id,
-								title: updatedItem.title,
-								error: err instanceof Error ? err.message : String(err)
-							},
-							'Failed to request import for missing usenet download'
-						);
-					});
+					await this.startImport(
+						updatedItem,
+						'Failed to request import for missing usenet download'
+					);
 				}
 
 				return;
