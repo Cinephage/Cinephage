@@ -67,4 +67,21 @@ describe('RequestButton', () => {
 		expect(button(m.requests_requestMore())).toBeNull();
 		expect(button(m.requests_requestSeries())).toBeNull();
 	});
+
+	it('finds an album request filed under the other provider of the page', async () => {
+		// Asked for from a Deezer page, then seen on the MusicBrainz one.
+		listRequests.mockResolvedValue([
+			{ id: 'a', mediaType: 'music', mbid: null, deezerAlbumId: '9', status: 'pending' }
+		]);
+		render(RequestButton, {
+			props: {
+				mediaType: 'music',
+				mbid: 'release-group',
+				deezerAlbumId: '9',
+				title: 'Test Album',
+				requestable: false
+			}
+		});
+		await vi.waitFor(() => expect(cancel()).not.toBeNull());
+	});
 });
