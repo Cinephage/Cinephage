@@ -154,6 +154,11 @@ interface ImportRecoveryOptions {
 	/** Whether the client may delete the data along with the job. */
 	deleteFiles: boolean;
 	/**
+	 * Search even if the job cannot be removed. Without it a download is either
+	 * replaced or not touched.
+	 */
+	searchIfKept?: boolean;
+	/**
 	 * What the row says if the process ends before its final message. Absent when
 	 * the row does not fail (it was imported, but without the wanted episodes).
 	 */
@@ -166,6 +171,8 @@ export type ImportRecovery =
 			started: true;
 			/** The job was to be removed with its data, but the client leaves the data. */
 			clientKeepsFiles: boolean;
+			/** Why the job is still in the client although it was to be removed. */
+			keptBecause?: string;
 			/** Start the search, in the background. Call it once the failed row is settled. */
 			search: () => void;
 	  }
@@ -3924,10 +3931,11 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 * Replace a finished download whose release is proven to be at fault: hand
 	 * back the search for another release, and remove its job if asked to.
 	 *
-	 * Either the download is replaced or it is not touched. If no search would
-	 * follow, or a limit is reached, the job stays where it is and the reason is
-	 * returned. The caller has decided that the setting is on, that this was an
-	 * automatic grab, and has blocklisted the release.
+	 * If no search would follow, or a limit is reached, the job stays where it is
+	 * and the reason is returned. A job that cannot be removed prevents the
+	 * search as well, unless the caller wants it anyway (`searchIfKept`). The
+	 * caller has decided that the setting is on, that this was an automatic
+	 * grab, and has blocklisted the release.
 	 */
 	startImportRecovery(
 		item: typeof downloadQueue.$inferSelect,
@@ -3983,20 +3991,10 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			}
 
 			let clientKeepsFiles = false;
-			if (options.removeJob) {
-				// Leaving a private tracker early can count as a hit and run; the
-				// same choice governs dead and stalled torrents.
-				if (
-					item.protocol === 'torrent' &&
-					(await this.getDeadTorrentSettingsCached()).privateAction === 'warn' &&
-					(item.swarmHealth?.isPrivate === true ||
-						(await this.isFromPrivateIndexer(item.indexerId)))
-				) {
-					return { started: false, reason: 'the torrent is from a private tracker' };
-				}
-				if (await this.isJobSharedWithAnotherRow(item)) {
-					return { started: false, reason: 'another queue item uses the same download' };
-				}
+			let keptBecause = options.removeJob ? await this.whyJobMustStay(item) : undefined;
+			if (keptBecause && !options.searchIfKept) return { started: false, reason: keptBecause };
+			const removeJob = options.removeJob && !keptBecause;
+			if (removeJob) {
 				// Asked before the removal, like everything that can fail. A client that
 				// is no longer configured deletes nothing either.
 				const client = await getDownloadClientManager().getClientInstance(item.downloadClientId);
@@ -4018,16 +4016,20 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					})
 					.where(eq(downloadQueue.id, item.id));
 			}
-			if (options.removeJob && !(await this.removeFromClient(item, options.deleteFiles))) {
-				await db
-					.delete(deadDownloadSearches)
-					.where(inArray(deadDownloadSearches.targetKey, recoveryKeys));
-				return { started: false, reason: 'the download client did not confirm the removal' };
+			if (removeJob && !(await this.removeFromClient(item, options.deleteFiles))) {
+				keptBecause = 'the download client did not confirm the removal';
+				if (!options.searchIfKept) {
+					await db
+						.delete(deadDownloadSearches)
+						.where(inArray(deadDownloadSearches.targetKey, recoveryKeys));
+					return { started: false, reason: keptBecause };
+				}
 			}
 
 			return {
 				started: true,
 				clientKeepsFiles,
+				keptBecause,
 				search: () => {
 					this.lastResearch = this.searchTargets(item.title, targets, { manual: false }).catch(
 						(error: unknown) => this.warnResearchFailed(item, error)
@@ -4041,6 +4043,25 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			);
 			return { started: false, reason: 'an internal error, see the log' };
 		}
+	}
+
+	/** What forbids to remove the job of a bad release from its client, if anything. */
+	private async whyJobMustStay(
+		item: typeof downloadQueue.$inferSelect
+	): Promise<string | undefined> {
+		// Leaving a private tracker early can count as a hit and run; the same
+		// choice governs dead and stalled torrents.
+		if (
+			item.protocol === 'torrent' &&
+			(await this.getDeadTorrentSettingsCached()).privateAction === 'warn' &&
+			(item.swarmHealth?.isPrivate === true || (await this.isFromPrivateIndexer(item.indexerId)))
+		) {
+			return 'the torrent is from a private tracker';
+		}
+		if (await this.isJobSharedWithAnotherRow(item)) {
+			return 'another queue item uses the same download';
+		}
+		return undefined;
 	}
 
 	/**

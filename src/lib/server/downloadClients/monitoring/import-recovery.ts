@@ -1,7 +1,8 @@
 /**
  * Recovery of a download whose release is proven to be at fault: another
- * release is searched for, and a job without any video is removed. This module holds the switch
- * and the limits; DownloadMonitorService.startImportRecovery() acts on them.
+ * release is searched for, and the useless job is removed. This module holds
+ * the switch and the limits; DownloadMonitorService.startImportRecovery() acts
+ * on them.
  */
 import { eq, like } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';

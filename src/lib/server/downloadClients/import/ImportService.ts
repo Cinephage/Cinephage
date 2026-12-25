@@ -10,7 +10,7 @@
 
 import { EventEmitter } from 'events';
 import { stat } from 'fs/promises';
-import { join, basename, dirname, extname, relative, resolve } from 'path';
+import { join, basename, dirname, extname, relative, resolve, sep } from 'path';
 import { randomUUID } from 'node:crypto';
 import { db } from '#lib/server/db/index.js';
 import { eventBuffer } from '#lib/server/sse/EventBuffer.js';
@@ -104,7 +104,7 @@ import {
 	type DownloadedFile,
 	type ReleaseFault
 } from './release-fault.js';
-import { DANGEROUS_EXTENSIONS, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
+import { DANGEROUS_EXTENSIONS, DOWNLOAD, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
 import { AUDIO_KEPT_PHRASE, AUDIO_KEPT_PHRASE_PLURAL } from '#lib/types/activity.js';
 import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
@@ -248,6 +248,12 @@ export interface ImportResult {
 	noMatchingEpisode?: boolean;
 }
 
+/** A fault of the release, and the files that prove it. */
+interface ProvenFault {
+	fault: ReleaseFault;
+	files: DownloadedFile[];
+}
+
 type ProbedMediaInfo = (typeof movieFiles.$inferSelect)['mediaInfo'];
 type ImportNotification = Parameters<typeof publishImport>[0];
 
@@ -291,6 +297,15 @@ export interface ImportJobResult {
 	deferred?: true;
 }
 
+/** What the configuration of a download client says about its folders. */
+interface ClientFolders {
+	downloadPathLocal?: string | null;
+	tempPathLocal?: string | null;
+	movieCategory?: string | null;
+	tvCategory?: string | null;
+	categoryMap?: Record<string, string> | null;
+}
+
 interface ImportableFileOptions {
 	allowStrmSmall?: boolean;
 	preferNonStrm?: boolean;
@@ -302,6 +317,8 @@ interface ImportableFileOptions {
 	preservePermissions?: boolean;
 	chmodFile?: string;
 	effectiveImportMode?: ImportMode;
+	/** The name the client reports for the job, if it was asked. */
+	jobName?: string;
 }
 
 /**
@@ -843,16 +860,15 @@ export class ImportService extends EventEmitter {
 	 * per-category staging roots - directories shared by many downloads that
 	 * must never be treated as one download's import source (#532).
 	 */
-	private isRootLevelImportPath(
-		outputPath: string,
-		clientConfig: {
-			downloadPathLocal?: string | null;
-			tempPathLocal?: string | null;
-			movieCategory?: string | null;
-			tvCategory?: string | null;
-			categoryMap?: Record<string, string> | null;
-		}
-	): boolean {
+	private isRootLevelImportPath(outputPath: string, clientConfig: ClientFolders): boolean {
+		const target = resolve(outputPath.replace(/\/+$/, ''));
+		return this.getClientRoots(clientConfig).some(
+			(root) => resolve(root.replace(/\/+$/, '')) === target
+		);
+	}
+
+	/** The configured download and temp folder of a client and their category folders. */
+	private getClientRoots(clientConfig: ClientFolders): string[] {
 		const roots: string[] = [];
 		for (const base of [clientConfig.downloadPathLocal, clientConfig.tempPathLocal]) {
 			if (!base) continue;
@@ -867,8 +883,7 @@ export class ImportService extends EventEmitter {
 				if (joined) roots.push(joined);
 			}
 		}
-		const target = resolve(outputPath.replace(/\/+$/, ''));
-		return roots.some((root) => resolve(root.replace(/\/+$/, '')) === target);
+		return roots;
 	}
 
 	/**
@@ -1103,7 +1118,7 @@ export class ImportService extends EventEmitter {
 	private async findEmptyReleaseFault(
 		queueItem: typeof downloadQueue.$inferSelect,
 		downloadPath: string
-	): Promise<ReleaseFault | null> {
+	): Promise<ProvenFault | null> {
 		const files = await this.getDownloadEvidence(queueItem, downloadPath);
 		if (!files) return null;
 		const fault = findFaultWithoutCandidates(files, {
@@ -1112,7 +1127,8 @@ export class ImportService extends EventEmitter {
 		});
 		// Large junk is only judged in order to replace it. Without that the
 		// download keeps its retries and ends as any other failed import.
-		return fault === 'only_junk' && !(await isImportRecoveryEnabled()) ? null : fault;
+		if (fault === 'only_junk' && !(await isImportRecoveryEnabled())) return null;
+		return fault && { fault, files };
 	}
 
 	/**
@@ -1123,10 +1139,10 @@ export class ImportService extends EventEmitter {
 	private async findDangerousReleaseFault(
 		queueItem: typeof downloadQueue.$inferSelect,
 		downloadPath: string
-	): Promise<ReleaseFault | null> {
+	): Promise<ProvenFault | null> {
 		if (!(await isImportRecoveryEnabled())) return null;
 		const files = await this.getDownloadEvidence(queueItem, downloadPath);
-		return files && hasOnlyJunk(files) ? 'only_junk' : null;
+		return files && hasOnlyJunk(files) ? { fault: 'only_junk', files } : null;
 	}
 
 	/** Whether a series import failed because the release holds other episodes than its title names. */
@@ -1135,7 +1151,7 @@ export class ImportService extends EventEmitter {
 		seriesData: typeof series.$inferSelect,
 		downloadPath: string,
 		failedFiles: readonly ImportResult[]
-	): Promise<ReleaseFault | null> {
+	): Promise<ProvenFault | null> {
 		// Anime and daily numbering differs between release groups and metadata.
 		if (seriesData.seriesType === 'anime' || seriesData.seriesType === 'daily') return null;
 		// Any other reason to fail (disk, permissions, ffprobe) says nothing about
@@ -1144,7 +1160,71 @@ export class ImportService extends EventEmitter {
 			return null;
 		}
 		const files = await this.getDownloadEvidence(queueItem, downloadPath);
-		return files && hasOnlyOtherEpisodes(files, queueItem.title) ? 'wrong_episodes' : null;
+		return files && hasOnlyOtherEpisodes(files, queueItem.title)
+			? { fault: 'wrong_episodes', files }
+			: null;
+	}
+
+	/**
+	 * Whether the library already has something of this download: an earlier
+	 * attempt can have moved a file there and then failed on a later step. What
+	 * is left in the folder does not speak for the whole release then.
+	 *
+	 * Nothing records the queue row of an imported file, so any trace counts:
+	 * the title or hash of the release, or a file that arrived since the grab for
+	 * an episode it was meant for. A movie needs no such check, because one that
+	 * has a file is not replaced.
+	 */
+	private async hasImportedFiles(queueItem: typeof downloadQueue.$inferSelect): Promise<boolean> {
+		if (!queueItem.seriesId) return false;
+		const files = await db
+			.select({
+				sceneName: episodeFiles.sceneName,
+				infoHash: episodeFiles.infoHash,
+				dateAdded: episodeFiles.dateAdded,
+				seasonNumber: episodeFiles.seasonNumber,
+				episodeIds: episodeFiles.episodeIds
+			})
+			.from(episodeFiles)
+			.where(eq(episodeFiles.seriesId, queueItem.seriesId));
+		const { episodeIds, seasonNumber, addedAt } = queueItem;
+		return files.some((file) => {
+			if (file.sceneName === queueItem.title) return true;
+			if (queueItem.infoHash && file.infoHash === queueItem.infoHash) return true;
+			if (addedAt && file.dateAdded && file.dateAdded < addedAt) return false;
+			if (episodeIds?.length) return file.episodeIds?.some((id) => episodeIds.includes(id)) ?? true;
+			return seasonNumber === null || file.seasonNumber === seasonNumber;
+		});
+	}
+
+	/**
+	 * Whether Cinephage may delete the folder of a bad download itself. A client
+	 * can report a folder that several downloads share, and the files in it look
+	 * the same as those of one download. So it has to lie below a folder that is
+	 * configured for the client and carry the name of the job. Any other folder
+	 * is only deleted if it holds next to nothing.
+	 */
+	private async mayDeleteFolder(
+		queueItem: typeof downloadQueue.$inferSelect,
+		files: readonly DownloadedFile[],
+		jobName: string | undefined
+	): Promise<boolean> {
+		const size = files.reduce((sum, file) => sum + file.size, 0);
+		if (size < DOWNLOAD.MIN_EPISODE_IMPORT_SIZE_BYTES) return true;
+		if (!queueItem.outputPath || !jobName) return false;
+		const [client] = await db
+			.select()
+			.from(downloadClients)
+			.where(eq(downloadClients.id, queueItem.downloadClientId))
+			.limit(1);
+		if (!client) return false;
+		const folder = resolve(queueItem.outputPath);
+		const roots = this.getClientRoots(client).map((root) => resolve(root));
+		return (
+			basename(folder) === jobName &&
+			!roots.includes(folder) &&
+			roots.some((root) => folder.startsWith(root === sep ? sep : root + sep))
+		);
 	}
 
 	/**
@@ -1157,7 +1237,7 @@ export class ImportService extends EventEmitter {
 	 */
 	private async failForReleaseFault(
 		queueItem: typeof downloadQueue.$inferSelect,
-		fault: ReleaseFault,
+		{ fault, files }: ProvenFault,
 		result: ImportJobResult,
 		canMoveFiles: boolean,
 		importOptions: ImportableFileOptions
@@ -1182,31 +1262,48 @@ export class ImportService extends EventEmitter {
 		let startSearch: (() => void) | undefined;
 		let interruptedMessage: string | undefined;
 		if (blocklisted && (await isImportRecoveryEnabled())) {
-			// Only a job without any video is removed. A video may still be wanted: the
-			// file may be short, or the release numbered in another order.
-			const removeJob = fault === 'no_video';
+			// Nothing of the download is of use, so the job goes as well. Not so with
+			// other episodes: that verdict rests on names, and a name can be wrong or
+			// follow another order while the video is the right one.
+			const partlyImported = await this.hasImportedFiles(queueItem);
+			const removeJob = fault !== 'wrong_episodes' && !partlyImported;
 			// The usenet folder follows the rules of a finished import.
 			const deleteFiles =
 				removeJob &&
 				(queueItem.protocol !== 'usenet' ||
 					(canMoveFiles && importOptions.effectiveImportMode !== ImportMode.Symlink));
+			// Usenet clients delete the entry of a finished job, not its folder. Decided
+			// before the removal, like everything that can fail.
+			const usenetFolder =
+				deleteFiles &&
+				queueItem.protocol === 'usenet' &&
+				(await this.mayDeleteFolder(queueItem, files, importOptions.jobName))
+					? queueItem.outputPath
+					: null;
 			interruptedMessage = interruptedRecoveryMessage(result.error, removeJob);
 			const recovery = await downloadMonitor.startImportRecovery(queueItem, {
 				removeJob,
 				deleteFiles,
+				// A small video is searched for again even if its job has to stay.
+				searchIfKept: fault === 'video_too_small',
 				interruptedMessage
 			});
 			if (recovery.started) {
 				startSearch = recovery.search;
-				// Usenet clients delete the entry of a finished job, not its folder.
-				if (deleteFiles && queueItem.protocol === 'usenet' && queueItem.outputPath) {
-					await this.cleanupUsenetSource(queueItem.outputPath);
-				}
-				if (removeJob) result.error += ', removed from the download client';
+				const removed = removeJob && !recovery.keptBecause;
+				if (removed && usenetFolder) await this.cleanupUsenetSource(usenetFolder);
+				if (removed) result.error += ', removed from the download client';
 				result.error += ', searching for another release';
+				const keptBecause = partlyImported
+					? 'part of the download is already in the library'
+					: recovery.keptBecause;
+				if (keptBecause) result.error += ` - job kept: ${keptBecause}`;
 				if (
 					queueItem.outputPath &&
-					(!deleteFiles || queueItem.protocol === 'usenet' || recovery.clientKeepsFiles) &&
+					(!removed ||
+						!deleteFiles ||
+						queueItem.protocol === 'usenet' ||
+						recovery.clientKeepsFiles) &&
 					(await fileExists(queueItem.outputPath))
 				) {
 					result.error += ` - files kept: ${queueItem.outputPath}`;
@@ -1565,6 +1662,7 @@ export class ImportService extends EventEmitter {
 
 							if (downloadInfo) {
 								canMoveFiles = downloadInfo.canMoveFiles;
+								importOptions.jobName = downloadInfo.name;
 								logger.debug(
 									{
 										canMoveFiles,
