@@ -1,7 +1,16 @@
 import { setImmediate } from 'node:timers';
 import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
-import { movies, rootFolders, series, taskHistory } from '#lib/server/db/schema.js';
+import {
+	albums,
+	episodeFiles,
+	movieFiles,
+	movies,
+	rootFolders,
+	series,
+	taskHistory,
+	trackFiles
+} from '#lib/server/db/schema.js';
 import { and, inArray, eq, like } from 'drizzle-orm';
 import { getTaskHistoryService } from '#lib/server/tasks/TaskHistoryService.js';
 import { activityStreamEvents } from '#lib/server/activity/ActivityStreamEvents.js';
@@ -19,7 +28,8 @@ import { diskScanService } from './disk-scan.js';
 
 const logger = createChildLogger({ module: 'MediaMoveService' });
 
-type MoveMediaKind = 'movie' | 'series';
+type MoveMediaKind = 'movie' | 'series' | 'album' | 'artist';
+const MOVE_KINDS: MoveMediaKind[] = ['movie', 'series', 'album', 'artist'];
 
 export interface EnqueueMediaMoveInput {
 	mediaType: MoveMediaKind;
@@ -45,8 +55,37 @@ export function parseMoveTaskId(taskId: string): ParsedMoveTaskId | null {
 	if (parts.length !== 3) return null;
 	const mediaType = parts[1];
 	const mediaId = parts[2];
-	if ((mediaType !== 'movie' && mediaType !== 'series') || !mediaId) return null;
-	return { mediaType, mediaId };
+	if (!MOVE_KINDS.includes(mediaType as MoveMediaKind) || !mediaId) return null;
+	return { mediaType: mediaType as MoveMediaKind, mediaId };
+}
+
+/** Bytes in the library files that travelled with the move, for Activity. */
+function movedSize(kind: MoveMediaKind, mediaId: string): number | null {
+	try {
+		const rows =
+			kind === 'movie'
+				? db
+						.select({ size: movieFiles.size })
+						.from(movieFiles)
+						.where(eq(movieFiles.movieId, mediaId))
+						.all()
+				: kind === 'series'
+					? db
+							.select({ size: episodeFiles.size })
+							.from(episodeFiles)
+							.where(eq(episodeFiles.seriesId, mediaId))
+							.all()
+					: db
+							.select({ size: trackFiles.sizeBytes })
+							.from(trackFiles)
+							.innerJoin(albums, eq(trackFiles.albumId, albums.id))
+							.where(eq(kind === 'album' ? albums.id : albums.artistId, mediaId))
+							.all();
+		return rows.reduce((total, row) => total + (row.size ?? 0), 0) || null;
+	} catch (error) {
+		logger.warn({ error, mediaId }, '[MediaMoveService] Could not total the moved files');
+		return null;
+	}
 }
 
 class MediaMoveService {
@@ -157,6 +196,21 @@ class MediaMoveService {
 				);
 			}
 
+			if (input.mediaType === 'album' || input.mediaType === 'artist') {
+				// Loaded on demand: it brings the whole music import pipeline with it.
+				const { moveMusicFolders } = await import('#lib/server/music/music-relocate.js');
+				const moved = await moveMusicFolders({ ...input, mediaType: input.mediaType });
+				await taskHistoryService.completeTask(historyId, {
+					kind: 'media_move',
+					...input,
+					mode: moved.mode,
+					sourcePath: moved.sourcePath,
+					destPath: moved.destPath,
+					size: movedSize(input.mediaType, input.mediaId)
+				});
+				return;
+			}
+
 			const folders = await db
 				.select({
 					id: rootFolders.id,
@@ -234,6 +288,7 @@ class MediaMoveService {
 				mode: moved.mode,
 				sourcePath: moved.sourcePath,
 				destPath: moved.destPath,
+				size: movedSize(input.mediaType, input.mediaId),
 				sourceRootFolderId: input.sourceRootFolderId,
 				destinationRootFolderId: input.destinationRootFolderId
 			});

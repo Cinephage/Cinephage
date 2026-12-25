@@ -47,19 +47,19 @@
 							<!-- Features -->
 							<div class="mt-2 flex flex-wrap gap-1">
 								{#if provider.features.supportsEpg}
-									<span class="badge badge-ghost badge-xs"
-										>{m.livetv_providerPicker_epgBadge()}</span
-									>
+									<span class="badge badge-ghost badge-xs">
+										{m.livetv_providerPicker_epgBadge()}
+									</span>
 								{/if}
 								{#if provider.features.supportsArchive}
-									<span class="badge badge-ghost badge-xs"
-										>{m.livetv_providerPicker_archiveBadge()}</span
-									>
+									<span class="badge badge-ghost badge-xs">
+										{m.livetv_providerPicker_archiveBadge()}
+									</span>
 								{/if}
 								{#if provider.features.supportsAutoRefresh}
-									<span class="badge badge-ghost badge-xs"
-										>{m.livetv_providerPicker_autoRefreshBadge()}</span
-									>
+									<span class="badge badge-ghost badge-xs">
+										{m.livetv_providerPicker_autoRefreshBadge()}
+									</span>
 								{/if}
 							</div>
 						</div>

@@ -1,5 +1,5 @@
 import { createAuthClient } from 'better-auth/svelte';
-import { usernameClient, adminClient } from 'better-auth/client/plugins';
+import { usernameClient, adminClient, twoFactorClient } from 'better-auth/client/plugins';
 import { ac, admin, user } from './access-control.js';
 import { AUTH_BASE_PATH } from './config.js';
 import { withBase } from '#lib/paths.js';
@@ -15,6 +15,7 @@ export const authClient = createAuthClient({
 	basePath: withBase(AUTH_BASE_PATH),
 	plugins: [
 		usernameClient(),
+		twoFactorClient(),
 		adminClient({
 			ac,
 			roles: {

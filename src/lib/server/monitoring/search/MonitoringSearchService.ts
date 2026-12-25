@@ -1886,7 +1886,7 @@ export class MonitoringSearchService {
 			// Query monitored movies WITH files
 			const query =
 				movieIds && movieIds.length > 0
-					? and(eq(movies.monitored, true), eq(movies.hasFile, true))
+					? and(eq(movies.monitored, true), eq(movies.hasFile, true), inArray(movies.id, movieIds))
 					: and(eq(movies.monitored, true), eq(movies.hasFile, true));
 
 			const moviesWithFiles = await db.query.movies.findMany({

@@ -184,9 +184,9 @@
 					/>
 					{m.action_selectAll()}
 				</label>
-				<span class="text-xs text-base-content/60"
-					>{m.common_selected({ count: selectedIds.size })}</span
-				>
+				<span class="text-xs text-base-content/60">
+					{m.common_selected({ count: selectedIds.size })}
+				</span>
 			</div>
 		</div>
 
@@ -476,9 +476,9 @@
 								{@const badge = getPluginBadge(server)}
 								{#if badge}
 									<div class="mt-1">
-										<span class="badge badge-sm {badge.class}" title={badge.label}
-											>{badge.label}</span
-										>
+										<span class="badge badge-sm {badge.class}" title={badge.label}>
+											{badge.label}
+										</span>
 									</div>
 								{/if}
 							{/if}

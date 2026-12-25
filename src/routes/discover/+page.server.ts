@@ -3,6 +3,7 @@ import { getDiscoverResults, resolveWithOriginalLanguage } from '#lib/server/dis
 import { catalogSourceForKind } from '#lib/server/catalog/registry.js';
 import { musicLegacyRows } from '#lib/server/catalog/deezer.js';
 import { musicGenreOptions, musicLanding } from '#lib/server/catalog/musicLanding.js';
+import { markMusicRowsInLibrary } from '#lib/server/music/markInLibrary.js';
 import { contentFilterPipeline } from '#lib/server/filters/ContentFilterPipeline.js';
 import type { WatchProvider } from '#lib/types/tmdb.js';
 import type { TmdbCertificationsResponse } from '#lib/server/tmdb.js';
@@ -13,7 +14,7 @@ import {
 	isDefaultView as checkDefaultView,
 	hasActiveDiscoverFilters
 } from '#lib/utils/discoverParams.js';
-import { idsFrom, readSelection } from '#lib/filters/index.js';
+import { idsFrom, readSelection, stringIdsFrom } from '#lib/filters/index.js';
 import { EMPTY_FACET_OPTIONS, buildFacetGroups } from '#lib/server/filters/facets.js';
 import { isKindId, type KindFilter } from '#lib/media-kinds/registry.js';
 import type { MusicRowItem } from '#lib/components/discover/music-row-item.js';
@@ -464,7 +465,7 @@ async function loadDiscover(url: URL) {
 					enrichWithReleaseDates(filteredNowPlaying.results, systemRegion)
 				]);
 
-			const topAlbums = await musicShelfPromise;
+			const topAlbums = markMusicRowsInLibrary(await musicShelfPromise);
 
 			return {
 				viewType: 'dashboard',
@@ -492,12 +493,15 @@ async function loadDiscover(url: URL) {
 			};
 		} else {
 			// Music has no TMDB grammar - and no single grid: the landing is chart
-			// shelves (albums, artists, tracks) with the genre facet as its only
-			// filter. A genre is the same chart with an id, so the panel writes
-			// the same `with_genres` parameter every other kind uses.
+			// shelves (albums, artists, tracks) with genre and record type as
+			// filters. A genre is the same chart with an id, so the panel writes
+			// the same `with_genres` parameter every other kind uses. There is no
+			// year filter: Deezer's chart albums carry no release date to filter
+			// on (see the music-record-type facet's note in defs.ts).
 			if (type === 'music') {
 				const genreIds = idsFrom(selection.music_genre);
-				const landing = await musicLanding(genreIds);
+				const recordTypes = stringIdsFrom(selection.music_record_type);
+				const landing = await musicLanding(genreIds, undefined, { recordTypes });
 				const musicGenres = landing?.genres ?? (await musicGenreOptions());
 
 				// Deezer unreachable: keep the old chart grid rather than an empty
@@ -510,10 +514,11 @@ async function loadDiscover(url: URL) {
 					if (musicSource) {
 						const music = await musicSource.discover({
 							page: parseInt(page),
-							withGenres: genreIds.join(',')
+							withGenres: genreIds.join(','),
+							withRecordType: recordTypes.join(',')
 						});
 						if (music) {
-							musicRows = musicLegacyRows(music.items);
+							musicRows = markMusicRowsInLibrary(musicLegacyRows(music.items));
 							musicPagination = music.pagination;
 						}
 					}
@@ -526,11 +531,17 @@ async function loadDiscover(url: URL) {
 					facetDefaults
 				);
 
+				const shelves = (landing?.shelves ?? []).map((shelf) => ({
+					...shelf,
+					rows: markMusicRowsInLibrary(shelf.rows)
+				}));
+
 				return {
 					viewType: landing ? ('music' as const) : ('grid' as const),
 					tmdbConfigured: true,
-					shelves: landing?.shelves ?? [],
+					shelves,
 					activeGenreName: landing?.activeGenreName ?? null,
+					musicGenres,
 					results: musicRows,
 					pagination: musicPagination,
 					facetGroups: musicFacets,

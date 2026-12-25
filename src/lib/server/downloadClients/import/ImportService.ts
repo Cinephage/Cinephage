@@ -340,7 +340,9 @@ export class ImportService extends EventEmitter {
 	 * Deterministic recovery for interrupted imports:
 	 *  - 'registered' with pending old files: retirement never completed -
 	 *    retry each once; rows whose physical deletion fails stay (kept on
-	 *    purpose) and the operation is flagged recovery_required.
+	 *    purpose) and the operation is flagged recovery_required. A row added
+	 *    after the operation was journalled has been taken over by a later
+	 *    import: it is left alone and the operation notes why.
 	 *  - 'staged' (file transferred, never registered): nothing to
 	 *    compensate deterministically - flagged for reports; the unregistered
 	 *    destination file is left for DiskScan to reconcile.
@@ -377,25 +379,48 @@ export class ImportService extends EventEmitter {
 
 					const isEpisode = op.mediaType === 'episode';
 					const stillPending: string[] = [];
+					const replacedSince: string[] = [];
+					// A later import of the same path reuses the row and renews
+					// dateAdded. Without a readable date on both sides the row is
+					// retired as planned.
+					const journalledAt = Date.parse(op.createdAt);
+					const isReplacedSince = (dateAdded: string | null) =>
+						Date.parse(dateAdded ?? '') > journalledAt;
 					for (const fileId of op.pendingOldFileIds ?? []) {
 						if (isEpisode) {
 							const row = db
-								.select({ id: episodeFiles.id, seriesId: episodeFiles.seriesId })
+								.select({
+									id: episodeFiles.id,
+									seriesId: episodeFiles.seriesId,
+									dateAdded: episodeFiles.dateAdded
+								})
 								.from(episodeFiles)
 								.where(eq(episodeFiles.id, fileId))
 								.limit(1)
 								.all()[0];
 							if (!row) continue; // already retired
+							if (isReplacedSince(row.dateAdded)) {
+								replacedSince.push(fileId);
+								continue;
+							}
 							const retired = this.retireEpisodeFileNow(fileId, row.seriesId);
 							if (!retired) stillPending.push(fileId);
 						} else {
 							const row = db
-								.select({ id: movieFiles.id, movieId: movieFiles.movieId })
+								.select({
+									id: movieFiles.id,
+									movieId: movieFiles.movieId,
+									dateAdded: movieFiles.dateAdded
+								})
 								.from(movieFiles)
 								.where(eq(movieFiles.id, fileId))
 								.limit(1)
 								.all()[0];
 							if (!row) continue; // already retired
+							if (isReplacedSince(row.dateAdded)) {
+								replacedSince.push(fileId);
+								continue;
+							}
 							const retired = this.retireMovieFileNow(fileId, row.movieId);
 							if (!retired) stillPending.push(fileId);
 						}
@@ -405,16 +430,28 @@ export class ImportService extends EventEmitter {
 						.set({
 							status: stillPending.length > 0 ? 'recovery_required' : 'completed',
 							failedOldFileIds: stillPending.length > 0 ? stillPending : null,
+							error:
+								replacedSince.length > 0
+									? `retirement skipped, row replaced since: ${replacedSince.join(', ')}`
+									: null,
 							completedAt: new Date().toISOString(),
 							updatedAt: new Date().toISOString()
 						})
 						.where(eq(importOperations.id, op.id))
 						.run();
 
+					if (replacedSince.length > 0) {
+						logger.warn(
+							{ operationId: op.id, fileIds: replacedSince },
+							'[ImportService] Import journal retirement skipped - file replaced since'
+						);
+					}
+
 					logger.info(
 						{
 							operationId: op.id,
-							resolved: (op.pendingOldFileIds ?? []).length - stillPending.length
+							resolved:
+								(op.pendingOldFileIds ?? []).length - stillPending.length - replacedSince.length
 						},
 						'[ImportService] Completed interrupted retirement from journal'
 					);
@@ -709,13 +746,18 @@ export class ImportService extends EventEmitter {
 			tempPathLocal?: string | null;
 			movieCategory?: string | null;
 			tvCategory?: string | null;
+			categoryMap?: Record<string, string> | null;
 		}
 	): boolean {
 		const roots: string[] = [];
 		for (const base of [clientConfig.downloadPathLocal, clientConfig.tempPathLocal]) {
 			if (!base) continue;
 			roots.push(base);
-			for (const category of [clientConfig.movieCategory, clientConfig.tvCategory]) {
+			for (const category of [
+				clientConfig.movieCategory,
+				clientConfig.tvCategory,
+				clientConfig.categoryMap?.music
+			]) {
 				if (!category) continue;
 				const joined = joinCategoryPath(base, category);
 				if (joined) roots.push(joined);
@@ -1286,7 +1328,7 @@ export class ImportService extends EventEmitter {
 					downloadClientId: queueItem.downloadClientId
 				});
 			} else if (result.deferred) {
-				worker.fail(result.error || 'Import failed');
+				worker.defer(result.error || 'Import deferred');
 			} else {
 				worker.fail(result.error || 'Import failed');
 				// Persist import failure for diagnostic reports (fire-and-forget)
@@ -1947,15 +1989,46 @@ export class ImportService extends EventEmitter {
 			canMoveFiles &&
 			importOptions.effectiveImportMode !== ImportMode.Symlink
 		) {
-			this.cleanupUsenetSource(queueItem.outputPath).catch((err) => {
+			// Only the largest video was imported (videoFiles is sorted by size).
+			// Another one of at least half its size is likely a second part or
+			// another cut that exists nowhere else; anything smaller is taken to
+			// be a sample or bonus material and goes with the folder.
+			const comparableCount = videoFiles
+				.slice(1)
+				.filter((file) => file.size * 2 >= videoFiles[0].size).length;
+			if (comparableCount > 0) {
+				const note =
+					`Imported the largest of ${videoFiles.length} video files;` +
+					` ${comparableCount} more of at least half its size not imported` +
+					` - download folder kept: ${queueItem.outputPath}`;
+				worker.log('warn', note);
 				logger.warn(
 					{
-						outputPath: queueItem.outputPath,
-						error: err instanceof Error ? err.message : String(err)
+						queueId: queueItem.id,
+						movieId: movie.id,
+						title: queueItem.title,
+						comparableCount,
+						keptSourcePath: queueItem.outputPath
 					},
-					'[ImportService] Failed to cleanup usenet source'
+					'Download holds another video of comparable size - keeping the usenet source'
 				);
-			});
+				await this.appendHistoryReason(queueItem, fileId, note).catch((err) => {
+					logger.warn(
+						{ queueId: queueItem.id, err: err instanceof Error ? err.message : String(err) },
+						'[ImportService] Failed to note the kept usenet source in the history'
+					);
+				});
+			} else {
+				this.cleanupUsenetSource(queueItem.outputPath).catch((err) => {
+					logger.warn(
+						{
+							outputPath: queueItem.outputPath,
+							error: err instanceof Error ? err.message : String(err)
+						},
+						'[ImportService] Failed to cleanup usenet source'
+					);
+				});
+			}
 		}
 
 		return result;
@@ -4251,6 +4324,35 @@ export class ImportService extends EventEmitter {
 		}
 
 		await db.insert(downloadHistory).values(historyValues as typeof downloadHistory.$inferInsert);
+	}
+
+	/**
+	 * Add a note to the history entry of an imported movie file. Appended rather
+	 * than passed when the entry is written: the decision to keep the usenet
+	 * folder is made afterwards, and the entry may already carry a reason.
+	 */
+	private async appendHistoryReason(
+		queueItem: typeof downloadQueue.$inferSelect,
+		movieFileId: string,
+		note: string
+	): Promise<void> {
+		if (!queueItem.addedAt) return;
+
+		const [entry] = await db
+			.select({ id: downloadHistory.id, statusReason: downloadHistory.statusReason })
+			.from(downloadHistory)
+			.where(
+				and(
+					eq(downloadHistory.movieFileId, movieFileId),
+					eq(downloadHistory.grabbedAt, queueItem.addedAt)
+				)
+			);
+		if (!entry) return;
+
+		await db
+			.update(downloadHistory)
+			.set({ statusReason: [entry.statusReason, note].filter(Boolean).join('; ') })
+			.where(eq(downloadHistory.id, entry.id));
 	}
 
 	/**

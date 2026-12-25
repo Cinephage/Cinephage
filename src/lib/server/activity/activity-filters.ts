@@ -1,3 +1,4 @@
+import { getActivityAudioCodec } from '#lib/utils/audio-codec.js';
 import {
 	isActiveActivity,
 	isDownloadingTileStatus,
@@ -172,6 +173,10 @@ export function applyFilters(
 		filtered = filtered.filter(
 			(a) => a.quality?.resolution?.toLowerCase() === filters.resolution?.toLowerCase()
 		);
+	}
+
+	if (filters.audioCodec) {
+		filtered = filtered.filter((a) => getActivityAudioCodec(a) === filters.audioCodec);
 	}
 
 	if (filters.isUpgrade !== undefined) {

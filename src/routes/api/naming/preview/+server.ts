@@ -2,9 +2,11 @@ import type { RequestHandler } from './$types';
 import {
 	NamingService,
 	type MediaNamingInfo,
+	type MusicNamingInfo,
 	type NamingConfig
 } from '#lib/server/library/naming/NamingService.js';
 import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
+import { musicAlbumFolder, musicTrackFileName } from '#lib/server/music/naming.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { namingPreviewSchema } from '#lib/validation/schemas.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -107,6 +109,29 @@ const SAMPLE_DAILY: MediaNamingInfo = {
 	originalExtension: '.mkv'
 };
 
+const SAMPLE_TRACK: MusicNamingInfo = {
+	albumArtist: 'Daft Punk',
+	artist: 'Daft Punk feat. Romanthony',
+	album: 'Discovery',
+	year: 2001,
+	genre: 'House',
+	albumType: 'Album',
+	label: 'Virgin',
+	trackNumber: 1,
+	trackTitle: 'One More Time',
+	discNumber: 1,
+	multiDisc: false,
+	audioCodec: 'FLAC',
+	bitrateKbps: 921,
+	bitDepth: 16,
+	sampleRateHz: 44100
+};
+
+function musicPreview(config: NamingConfig) {
+	const [artist = '', album = ''] = musicAlbumFolder(SAMPLE_TRACK, config).split(/\/(.*)/s);
+	return { artist, album, file: musicTrackFileName(SAMPLE_TRACK, '.flac', config) ?? '' };
+}
+
 /**
  * POST /api/naming/preview
  * Generate preview filenames based on provided config
@@ -162,7 +187,8 @@ export const POST: RequestHandler = async (event) => {
 			},
 			daily: {
 				file: namingService.generateEpisodeFileName(SAMPLE_DAILY)
-			}
+			},
+			music: musicPreview(mergedConfig)
 		};
 
 		return Response.json({
@@ -215,7 +241,8 @@ export const GET: RequestHandler = async () => {
 			},
 			daily: {
 				file: namingService.generateEpisodeFileName(SAMPLE_DAILY)
-			}
+			},
+			music: musicPreview(config)
 		};
 
 		return Response.json({

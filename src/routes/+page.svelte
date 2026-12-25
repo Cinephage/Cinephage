@@ -174,9 +174,9 @@
 			<p class="text-base-content/70">{m.dashboard_subtitle()}</p>
 		</div>
 		<div class="flex items-center gap-2">
-			<a href={resolve('discover')} class="btn gap-2 btn-primary btn-sm sm:w-auto"
-				><Plus class="h-4 w-4" />{m.dashboard_addContent()}</a
-			>
+			<a href={resolve('discover')} class="btn gap-2 btn-primary btn-sm sm:w-auto">
+				<Plus class="h-4 w-4" />{m.dashboard_addContent()}
+			</a>
 			<!-- Desktop only: mobile already has a bell inline in its own app-bar
 			     header (see root +layout.svelte). -->
 			<div class="hidden items-center lg:flex">

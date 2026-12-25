@@ -8,7 +8,15 @@ import {
 	clearTestDb,
 	type TestDatabase
 } from '../../../test/db-helper.js';
-import { downloadHistory, movies, rootFolders, series } from '#lib/server/db/schema.js';
+import {
+	albums,
+	artists,
+	downloadHistory,
+	mediaItems,
+	movies,
+	rootFolders,
+	series
+} from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 
 const testDb: TestDatabase = createTestDb();
@@ -240,5 +248,196 @@ describe('ManualImportService read-only destinations', () => {
 		} finally {
 			await rm(destDir, { recursive: true, force: true });
 		}
+	});
+
+	it('records a successful manual music import as a history row per album, resolvable by mediaItemId', async () => {
+		await testDb.db
+			.insert(mediaItems)
+			.values({ id: 'mi-success', kind: 'album', title: 'Imported Album', year: 2026 });
+		await testDb.db.insert(artists).values({ id: 'artist-success', name: 'Test Artist' });
+		await testDb.db.insert(albums).values({
+			id: 'album-success',
+			mediaItemId: 'mi-success',
+			artistId: 'artist-success',
+			title: 'Imported Album',
+			year: 2026
+		});
+
+		const service = manualImportService as unknown as {
+			recordImportHistory: (
+				request: { sourcePath?: string; mediaType: 'music'; musicId: unknown },
+				outcome: { success: true; result: Record<string, unknown> }
+			) => Promise<void>;
+		};
+
+		await service.recordImportHistory(
+			{
+				sourcePath: '/downloads/Artist - Imported Album [2026]',
+				mediaType: 'music',
+				musicId: { kind: 'album', id: 'album-success' }
+			},
+			{
+				success: true,
+				result: {
+					mediaType: 'music',
+					musicId: { kind: 'album', id: 'album-success' },
+					importedAlbumIds: ['album-success'],
+					importedAlbumFiles: [
+						{
+							albumId: 'album-success',
+							files: [
+								{
+									relativePath: '01 - Track One.flac',
+									trackId: null,
+									sizeBytes: 30_000_000,
+									format: 'flac',
+									bitrateKbps: null,
+									bitDepth: 24,
+									sampleRateHz: 96000
+								},
+								{
+									relativePath: '02 - Track Two.flac',
+									trackId: null,
+									sizeBytes: 28_000_000,
+									format: 'flac',
+									bitrateKbps: null,
+									bitDepth: 24,
+									sampleRateHz: 96000
+								}
+							]
+						}
+					],
+					libraryId: 'album-success',
+					importedPath: '/music/Test Artist/Imported Album (2026)',
+					importedPaths: ['/music/Test Artist/Imported Album (2026)'],
+					transferMode: 'copy'
+				}
+			}
+		);
+
+		const [history] = await testDb.db
+			.select()
+			.from(downloadHistory)
+			.where(eq(downloadHistory.mediaItemId, 'mi-success'));
+		expect(history.status).toBe('imported');
+		expect(history.downloadClientName).toBe('Manual Import');
+		expect(history.indexerName).toBe('Manual');
+		expect(history.transferMode).toBe('copy');
+		expect(history.movieId).toBeNull();
+		expect(history.seriesId).toBeNull();
+		expect(history.size).toBe(58_000_000);
+		expect(history.quality).toEqual({ codec: 'FLAC', source: '24-bit', hdr: '96 kHz' });
+	});
+
+	it('records a single-track manual music import with its own size and quality, same as a full album', async () => {
+		await testDb.db
+			.insert(mediaItems)
+			.values({ id: 'mi-track', kind: 'album', title: 'Single Track Album', year: 2026 });
+		await testDb.db.insert(artists).values({ id: 'artist-track', name: 'Test Artist' });
+		await testDb.db.insert(albums).values({
+			id: 'album-track',
+			mediaItemId: 'mi-track',
+			artistId: 'artist-track',
+			title: 'Single Track Album',
+			year: 2026
+		});
+
+		const service = manualImportService as unknown as {
+			recordImportHistory: (
+				request: {
+					sourcePath?: string;
+					selectedFilePath?: string;
+					mediaType: 'music';
+					musicId: unknown;
+				},
+				outcome: { success: true; result: Record<string, unknown> }
+			) => Promise<void>;
+		};
+
+		// The wizard only sends selectedFilePath for a single-track pick - the
+		// album folder stays in sourcePath for tracklist matching, but the
+		// history title should come from the one file actually imported.
+		const albumFolder = '/downloads/Artist - Single Track Album [2026]';
+		const buildRequest = (fileName: string) => ({
+			sourcePath: albumFolder,
+			selectedFilePath: `${albumFolder}/${fileName}`,
+			mediaType: 'music' as const,
+			musicId: { kind: 'album' as const, id: 'album-track' }
+		});
+		const buildResult = (fileName: string, relativePath: string) => ({
+			mediaType: 'music',
+			musicId: { kind: 'album', id: 'album-track' },
+			importedAlbumIds: ['album-track'],
+			importedAlbumFiles: [
+				{
+					albumId: 'album-track',
+					files: [
+						{
+							relativePath,
+							trackId: null,
+							sizeBytes: 8_400_000,
+							format: 'mp3',
+							bitrateKbps: 320,
+							bitDepth: null,
+							sampleRateHz: 44100
+						}
+					]
+				}
+			],
+			libraryId: 'album-track',
+			importedPath: '/music/Test Artist/Single Track Album (2026)',
+			importedPaths: ['/music/Test Artist/Single Track Album (2026)'],
+			transferMode: 'copy'
+		});
+
+		await service.recordImportHistory(buildRequest('04 - Babylon.mp3'), {
+			success: true,
+			result: buildResult('04 - Babylon.mp3', '04 - Babylon.mp3')
+		});
+		// A second, different track imported afterwards from the same release
+		// folder must not collapse into the first track's Activity entry - the
+		// Activity list folds history rows that share a release title, and
+		// before this fix every track import used the album folder's name.
+		await service.recordImportHistory(buildRequest('03 - Pink Clouding.mp3'), {
+			success: true,
+			result: buildResult('03 - Pink Clouding.mp3', '03 - Pink Clouding.mp3')
+		});
+
+		const history = await testDb.db
+			.select()
+			.from(downloadHistory)
+			.where(eq(downloadHistory.mediaItemId, 'mi-track'));
+		expect(history).toHaveLength(2);
+		expect(history.every((row) => row.status === 'imported')).toBe(true);
+		expect(history.every((row) => row.size === 8_400_000)).toBe(true);
+		expect(history.every((row) => row.quality !== null)).toBe(true);
+		const titles = history.map((row) => row.title).sort();
+		expect(titles).toEqual(['03 - Pink Clouding.mp3', '04 - Babylon.mp3']);
+	});
+
+	it('records a failed manual music import as a history row with no mediaItemId', async () => {
+		const service = manualImportService as unknown as {
+			recordImportHistory: (
+				request: { sourcePath?: string; mediaType: 'music'; musicId: unknown },
+				outcome: { success: false; error: unknown }
+			) => Promise<void>;
+		};
+
+		await service.recordImportHistory(
+			{
+				sourcePath: '/downloads/Artist - Broken Album [2026]',
+				mediaType: 'music',
+				musicId: { kind: 'album', id: 'does-not-exist' }
+			},
+			{ success: false, error: new Error('Album not found') }
+		);
+
+		const rows = await testDb.db
+			.select()
+			.from(downloadHistory)
+			.where(eq(downloadHistory.statusReason, 'Album not found'));
+		expect(rows).toHaveLength(1);
+		expect(rows[0].status).toBe('failed');
+		expect(rows[0].mediaItemId).toBeNull();
 	});
 });
