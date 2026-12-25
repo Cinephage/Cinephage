@@ -5,7 +5,10 @@ import { downloadQueue, downloadClients } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { resolveSeedLimits } from '#lib/server/downloads/seed-limits.js';
-import { getImportService } from '#lib/server/downloadClients/import/index.js';
+import {
+	getImportService,
+	type ImportRequestResult
+} from '#lib/server/downloadClients/import/index.js';
 import {
 	getContentPath,
 	buildTorrentRecoveryPath,
@@ -69,6 +72,51 @@ function isImportRetryCandidate(queueItem: typeof downloadQueue.$inferSelect): b
 	if (Number.isFinite(progress) && progress >= 1 && !reason) return true;
 
 	return false;
+}
+
+/**
+ * An album goes to the music importer and sits under the client's music
+ * category. The music modules are loaded for rows that need them, as the
+ * download monitor does.
+ */
+async function isAlbumDownload(queueItem: typeof downloadQueue.$inferSelect): Promise<boolean> {
+	if (!queueItem.mediaItemId) return false;
+	const { isMusicMediaItem } = await import('#lib/server/music/MusicImportService.js');
+	return isMusicMediaItem(queueItem.mediaItemId);
+}
+
+/**
+ * Ask the importer that owns the download. The music importer answers when the
+ * album is imported and throws when that fails; the failure is reported in the
+ * shape the video importer uses.
+ */
+async function requestImport(
+	queueId: string,
+	isAlbum: boolean
+): Promise<{ status: ImportRequestResult['status'] | 'imported'; reason?: string }> {
+	if (!isAlbum) return getImportService().requestImport(queueId);
+	const { musicImportService } = await import('#lib/server/music/MusicImportService.js');
+	try {
+		return await musicImportService.importFromQueue(queueId);
+	} catch (importError) {
+		// The monitor or a second retry got there first, and that import goes on.
+		if (musicImportService.isImporting(queueId)) return { status: 'already_importing' };
+		return {
+			status: 'failed',
+			reason: importError instanceof Error ? importError.message : String(importError)
+		};
+	}
+}
+
+/** Returned, not thrown: the handler's catch answers a thrown error() with a 500. */
+function importFailedResponse(reason: string | undefined): Response {
+	return Response.json(
+		{
+			success: false,
+			error: reason || 'Import retry failed. Consider re-searching and grabbing again.'
+		},
+		{ status: 400 }
+	);
 }
 
 function isCompletedInClient(download: DownloadInfo): boolean {
@@ -287,6 +335,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 			throw error(500, 'Failed to get download client instance');
 		}
 
+		const isAlbum = await isAlbumDownload(queueItem);
+
 		// For import-phase failures, prefer import retry before any re-download attempt.
 		// 1) Reuse existing queue paths if available.
 		// 2) Otherwise probe client for a completed item and reuse that path.
@@ -374,13 +424,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					})
 					.where(eq(downloadQueue.id, id));
 
-				const importResult = await getImportService().requestImport(id);
-				if (importResult.status === 'failed') {
-					throw error(
-						400,
-						importResult.reason || 'Import retry failed. Consider re-searching and grabbing again.'
-					);
-				}
+				const importResult = await requestImport(id, isAlbum);
+				if (importResult.status === 'failed') return importFailedResponse(importResult.reason);
 
 				const updatedItem = await db
 					.select()
@@ -418,7 +463,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 				client.downloadPathLocal &&
 				queueItem.title
 			) {
-				const fsCategory = (queueItem.seriesId ? client.tvCategory : client.movieCategory) ?? '';
+				const mediaCategory = queueItem.seriesId ? client.tvCategory : client.movieCategory;
+				const fsCategory = (isAlbum ? client.categoryMap?.music : mediaCategory) ?? '';
 				// Reuse the shared path reconstruction; fall back to the queue title
 				// when the stored outputPath has no usable last component.
 				const candidatePath =
@@ -446,7 +492,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 						})
 						.where(eq(downloadQueue.id, id));
 
-					const importResult = await getImportService().requestImport(id);
+					const importResult = await requestImport(id, isAlbum);
+					if (importResult.status === 'failed') return importFailedResponse(importResult.reason);
 					return Response.json({
 						success: true,
 						message: 'Files located and import initiated',
