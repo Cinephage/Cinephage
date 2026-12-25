@@ -243,6 +243,8 @@ export interface ImportResult {
 	refusedMediaInfo?: ProbedMediaInfo;
 	/** The file names an episode, but the library has none it could be. */
 	unmatchedEpisode?: boolean;
+	/** The file cannot be tied to a library episode; not a transfer failure. */
+	noMatchingEpisode?: boolean;
 }
 
 type ProbedMediaInfo = (typeof movieFiles.$inferSelect)['mediaInfo'];
@@ -2858,6 +2860,11 @@ export class ImportService extends EventEmitter {
 		const refusedFiles = result.failedFiles.filter((file) => file.audioLoss);
 		const refusedEpisodeIds = refusedFiles.flatMap((file) => file.episodeIds ?? []);
 		const nothingFailed = refusedFiles.length === result.failedFiles.length;
+		// Files with no episode in the library are not a transfer failure: dev
+		// cleaned their download folder once the rest was imported. They stay
+		// listed in the history entry, but do not count as reasons to keep it.
+		const unmatchedFiles = result.failedFiles.filter((file) => file.noMatchingEpisode);
+		const failedOtherwise = result.failedFiles.filter((file) => !file.noMatchingEpisode);
 
 		if (refusedFiles.length > 0 && nothingFailed && !result.success) {
 			await this.failRefusedImport(queueItem, worker, result);
@@ -3051,17 +3058,34 @@ export class ImportService extends EventEmitter {
 					: null;
 
 			// A pack that imported only in part still closes as imported, and the
-			// files that failed exist nowhere but in the download folder. Deleting
-			// it would lose them for good, so it is kept and the history entry
-			// says what was left where.
+			// files that really failed exist nowhere but in the download folder.
+			// Deleting it would lose them for good, so it is kept and the history
+			// entry says what was left where. Files without a matching episode are
+			// not such a loss: as before, the folder goes, and the entry lists them.
 			let partialImportMessage: string | undefined;
 			if (result.failedFiles.length > 0) {
-				const keptFolder = usenetSource ? `download folder kept: ${usenetSource}` : undefined;
-				partialImportMessage = nothingFailed
-					? keptFolder
-					: `Imported ${result.importedFiles.length} of ${videoFiles.length} video files;` +
-						` ${result.failedFiles.length - refusedFiles.length} could not be imported` +
+				const keptFolder =
+					usenetSource && failedOtherwise.length > 0
+						? `download folder kept: ${usenetSource}`
+						: undefined;
+				const realFailureCount = failedOtherwise.length - refusedFiles.length;
+				let message: string | undefined;
+				if (realFailureCount > 0) {
+					message =
+						`Imported ${result.importedFiles.length} of ${videoFiles.length} video files;` +
+						` ${realFailureCount} could not be imported` +
 						(keptFolder ? ` - ${keptFolder}` : '');
+				} else if (keptFolder) {
+					message = keptFolder;
+				}
+				if (unmatchedFiles.length > 0) {
+					const names = unmatchedFiles.map((file) => basename(file.sourcePath)).join(', ');
+					const note = `${unmatchedFiles.length} had no matching episode: ${names}`;
+					message = message
+						? `${message}; ${note}`
+						: `Imported ${result.importedFiles.length} of ${videoFiles.length} video files; ${note}`;
+				}
+				partialImportMessage = message;
 				if (partialImportMessage) worker.log('warn', partialImportMessage);
 				logger.warn(
 					{
@@ -3070,9 +3094,9 @@ export class ImportService extends EventEmitter {
 						title: queueItem.title,
 						importedCount: result.importedFiles.length,
 						failedCount: result.failedFiles.length,
-						keptSourcePath: usenetSource ?? undefined
+						keptSourcePath: keptFolder ? usenetSource : undefined
 					},
-					usenetSource
+					keptFolder
 						? 'Partial import - keeping the usenet source'
 						: 'Partial import - some files could not be imported'
 				);
@@ -3117,8 +3141,9 @@ export class ImportService extends EventEmitter {
 				});
 			}
 
-			// Only once every candidate file is in the library (see above)
-			if (usenetSource && result.failedFiles.length === 0) {
+			// Only once every candidate file is in the library, or only files with
+			// no library episode failed (as before: those are not kept)
+			if (usenetSource && failedOtherwise.length === 0) {
 				this.cleanupUsenetSource(usenetSource).catch((err) => {
 					logger.warn(
 						{
@@ -3297,7 +3322,8 @@ export class ImportService extends EventEmitter {
 				error: resolved
 					? 'Could not match imported file to an episode in the library'
 					: 'Could not parse episode info from filename',
-				unmatchedEpisode: resolved !== null
+				unmatchedEpisode: resolved !== null,
+				noMatchingEpisode: true
 			};
 		}
 

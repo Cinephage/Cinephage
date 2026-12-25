@@ -300,8 +300,8 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(history.statusReason).toBeNull();
 	});
 
-	it('keeps the source when some files of the pack could not be imported', async () => {
-		// The library knows two episodes; the pack brings four.
+	it('cleans the source when only files without a library episode failed', async () => {
+		// The library knows two episodes; the pack brings two extras as well.
 		const { seriesId } = await seedSeries([1, 2]);
 		await addEpisode(1, 60);
 		await addEpisode(2, 70);
@@ -315,13 +315,11 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(result.importedFiles).toHaveLength(2);
 		expect(result.failedFiles.map((file) => file.sourcePath).sort()).toEqual(leftBehind);
 
-		// The unmatched files are still where the download client put them.
-		expect(cleanupUsenetSource).not.toHaveBeenCalled();
-		for (const path of leftBehind) {
-			expect(await exists(path)).toBe(true);
-		}
+		// These are not transfer failures: as before, the folder goes.
+		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		await cleanupUsenetSource.mock.results[0]!.value;
+		expect(await exists(downloadDir)).toBe(false);
 
-		// The item still closes as imported, and says what was left where.
 		expect(markImported).toHaveBeenCalledWith(
 			queueItem.id,
 			join(tvRootDir, 'Example Show (2024)'),
@@ -333,13 +331,37 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(history).toHaveLength(1);
 		expect(history[0].status).toBe('imported');
 		expect(history[0].statusReason).toBe(
-			`Imported 2 of 4 video files; 2 could not be imported - download folder kept: ${downloadDir}`
+			'Imported 2 of 4 video files; 2 had no matching episode: ' +
+				'Example.Show.S01E03.1080p.WEB-DL-GROUP.mkv, Example.Show.S01E04.1080p.WEB-DL-GROUP.mkv'
 		);
 		expect(
 			worker.logs.some(
 				(entry) => entry.level === 'warn' && entry.message === history[0].statusReason
 			)
 		).toBe(true);
+	});
+
+	it('cleans up after one unmatched extra but lists it in the history', async () => {
+		const { seriesId } = await seedSeries([1, 2]);
+		await addEpisode(1, 60);
+		await addEpisode(2, 70);
+		const extra = await addEpisode(3, 80);
+		const queueItem = await seedPackQueueItem(seriesId);
+
+		const result = await runImportSeries(queueItem, true).run;
+
+		expect(result.success).toBe(true);
+		expect(result.importedFiles).toHaveLength(2);
+		expect(result.failedFiles.map((file) => file.sourcePath)).toEqual([extra]);
+		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		await cleanupUsenetSource.mock.results[0]!.value;
+		expect(await exists(downloadDir)).toBe(false);
+
+		const [history] = await historyFor(queueItem);
+		expect(history.statusReason).toBe(
+			'Imported 2 of 3 video files; 1 had no matching episode: ' +
+				'Example.Show.S01E03.1080p.WEB-DL-GROUP.mkv'
+		);
 	});
 
 	it('keeps the source whatever the reason a file failed for', async () => {
@@ -370,7 +392,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		);
 	});
 
-	it('keeps the reason when the import converts an earlier failed history row', async () => {
+	it('lists an unmatched extra in the history when the import converts a failed row', async () => {
 		const { seriesId } = await seedSeries([1]);
 		await addEpisode(1, 60);
 		await addEpisode(2, 70);
@@ -381,11 +403,14 @@ describe('ImportService usenet source cleanup after a partial season pack import
 
 		expect(result.importedFiles).toHaveLength(1);
 		expect(result.failedFiles).toHaveLength(1);
+		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		await cleanupUsenetSource.mock.results[0]!.value;
 		const history = await historyFor(queueItem);
 		expect(history).toHaveLength(1);
 		expect(history[0].status).toBe('imported');
 		expect(history[0].statusReason).toBe(
-			`Imported 1 of 2 video files; 1 could not be imported - download folder kept: ${downloadDir}`
+			'Imported 1 of 2 video files; 1 had no matching episode: ' +
+				'Example.Show.S01E02.1080p.WEB-DL-GROUP.mkv'
 		);
 	});
 
@@ -438,14 +463,15 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(await historyFor(queueItem)).toHaveLength(0);
 	});
 
-	it('keeps the source when the import runs as the monitor requests it, in the default move mode', async () => {
+	it('cleans the source for unmatched extras when the monitor runs the import', async () => {
 		// Everything at its default except the free-space floor, so the
 		// test does not depend on the disk it runs on.
 		await setFileManagementSettings(fileManagementSchema.parse({ minimumFreeSpaceGb: 0 }));
 		const { seriesId } = await seedSeries([1, 2]);
 		await addEpisode(1, 60);
 		await addEpisode(2, 70);
-		const leftBehind = [await addEpisode(3, 80), await addEpisode(4, 90)];
+		await addEpisode(3, 80);
+		await addEpisode(4, 90);
 		const queueItem = await seedPackQueueItem(seriesId);
 
 		const result = await service.processImport(queueItem.id);
@@ -453,12 +479,14 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(result.success).toBe(true);
 		expect(result.importedFiles).toHaveLength(2);
 		expect(result.failedFiles).toHaveLength(2);
-		expect(cleanupUsenetSource).not.toHaveBeenCalled();
-		for (const path of leftBehind) {
-			expect(await exists(path)).toBe(true);
-		}
+		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		await cleanupUsenetSource.mock.results[0]!.value;
+		expect(await exists(downloadDir)).toBe(false);
 		const [history] = await historyFor(queueItem);
-		expect(history.statusReason).toContain(`download folder kept: ${downloadDir}`);
+		expect(history.statusReason).toBe(
+			'Imported 2 of 4 video files; 2 had no matching episode: ' +
+				'Example.Show.S01E03.1080p.WEB-DL-GROUP.mkv, Example.Show.S01E04.1080p.WEB-DL-GROUP.mkv'
+		);
 	});
 
 	describe('imports that never delete the source', () => {
@@ -495,7 +523,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		];
 
 		it.each(modes)(
-			'reports a partial import of $name without claiming to have kept a folder',
+			'lists the unmatched extra of $name in the history without claiming to have kept a folder',
 			async ({ queueValues, canMoveFiles, importOptions, protocol }) => {
 				const { seriesId } = await seedSeries([1]);
 				await addEpisode(1, 60);
@@ -511,7 +539,10 @@ describe('ImportService usenet source cleanup after a partial season pack import
 				expect(await exists(unmatched)).toBe(true);
 				expect(markImported).toHaveBeenCalledWith(queueItem.id, expect.any(String), protocol);
 				const [history] = await historyFor(queueItem);
-				expect(history.statusReason).toBe('Imported 1 of 2 video files; 1 could not be imported');
+				expect(history.statusReason).toBe(
+					'Imported 1 of 2 video files; 1 had no matching episode: ' +
+						'Example.Show.S01E02.1080p.WEB-DL-GROUP.mkv'
+				);
 			}
 		);
 
