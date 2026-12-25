@@ -295,6 +295,7 @@ async function poll(id: string) {
 }
 
 const NO_VIDEO = 'Release fault: no video file in the download';
+const ONLY_JUNK = 'Release fault: the download only has files that cannot hold a video';
 const TOO_SMALL = 'Release fault: every video in the download is too small to be the real file';
 const WRONG_EPISODES = 'Release fault: the files are not the episodes the release title names';
 
@@ -499,6 +500,91 @@ describe('a failure that is not proven to be the fault of the release', () => {
 		await expectRetryable(id);
 	});
 
+	it('keeps retrying large junk while bad downloads are not replaced', async () => {
+		const { id } = await insertFinishedDownload({
+			files: { 'padded.txt': 700 },
+			row: { movieId: await insertMovie() }
+		});
+		await expectRetryable(id);
+		expect((await getRow(id)).errorMessage).toBe('No video files found in download');
+	});
+
+	it('refuses a program as before while bad downloads are not replaced', async () => {
+		const { id } = await insertFinishedDownload({
+			files: { 'setup.exe': 700 },
+			row: { movieId: await insertMovie() }
+		});
+
+		expect(await poll(id)).toMatchObject({
+			importFailed: true,
+			errorMessage: 'Caution: Found potentially dangerous files: setup.exe (.exe)'
+		});
+		expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+		await vi.waitFor(async () =>
+			expect(await testDb.db.select().from(importFailures)).toMatchObject([
+				{ reason: 'dangerous_files_detected' }
+			])
+		);
+	});
+
+	describe('with bad downloads being replaced', () => {
+		beforeEach(async () => {
+			await testDb.db
+				.insert(monitoringSettings)
+				.values({ key: 'import_recovery_enabled', value: 'true' });
+		});
+
+		it.each([
+			['a disc image', { 'example.iso': 700 }],
+			['a disc folder without its videos', { 'VIDEO_TS/VIDEO_TS.IFO': 1, 'padded.txt': 700 }],
+			['parity data next to junk', { 'example.vol00+01.par2': 1, 'padded.txt': 700 }],
+			['an obfuscated name', { a1b2c3d4: 700, 'padded.txt': 700 }],
+			['a video that is too small next to junk', { 'example.mkv': 2, 'padded.txt': 700 }]
+		])('keeps retrying with %s', async (_name, files) => {
+			const { id } = await insertFinishedDownload({
+				files: files as Record<string, number>,
+				row: { movieId: await insertMovie() }
+			});
+			await expectRetryable(id);
+		});
+
+		it('keeps retrying when junk is less than half of the download', async () => {
+			const { id } = await insertFinishedDownload({
+				files: { 'padded.txt': 700 },
+				sizeMb: 1500,
+				row: { movieId: await insertMovie() }
+			});
+			await expectRetryable(id);
+		});
+
+		it('keeps retrying when the large text is a video by its content', async () => {
+			const { id, dir } = await insertFinishedDownload({
+				files: { 'example.txt': 700 },
+				row: { movieId: await insertMovie() }
+			});
+			await writeFile(join(dir, 'example.txt'), Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+			await truncate(join(dir, 'example.txt'), 700 * MB);
+			await expectRetryable(id);
+		});
+
+		it.each([
+			['a video', { 'example.mkv': 700, 'setup.exe': 1 }],
+			['a small video', { 'example.mkv': 2, 'setup.exe': 700 }],
+			['an archive', { 'example.rar': 50, 'setup.exe': 700 }]
+		])('refuses dangerous files next to %s without blaming the release', async (_name, files) => {
+			const { id } = await insertFinishedDownload({
+				files: files as Record<string, number>,
+				row: { movieId: await insertMovie() }
+			});
+
+			expect(await poll(id)).toMatchObject({
+				importFailed: true,
+				errorMessage: 'Caution: Found potentially dangerous files: setup.exe (.exe)'
+			});
+			expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+		});
+	});
+
 	it('keeps retrying when the folder is empty', async () => {
 		const { id } = await insertFinishedDownload({
 			files: {},
@@ -632,6 +718,77 @@ describe('recovery (import_recovery_enabled)', () => {
 		expect(await exists(dir)).toBe(true);
 		expect(await testDb.db.select().from(deadDownloadSearches)).toHaveLength(0);
 	}
+
+	it('recognises a fake that is a large file but no video', async () => {
+		const { id } = await insertFinishedDownload({
+			files: { 'Example.Movie.2024.txt': 700, 'cover.jpg': 1 },
+			row: { movieId: await insertMovie() }
+		});
+
+		expect(await poll(id)).toMatchObject({
+			importFailed: true,
+			importAttempts: 1,
+			errorMessage: expect.stringMatching(`^${ONLY_JUNK} - blocklisted, `)
+		});
+	});
+
+	it.each(['movie', 'series'])('names the program a fake %s consists of', async (kind) => {
+		const { seriesId, episodeIds } = await insertShow([2]);
+		// Dangerous files are refused without a wait, proven fake or not.
+		const { id, dir } = await insertFinishedDownload({
+			files: { 'Setup.exe': 700, 'readme.txt': 0 },
+			row:
+				kind === 'series'
+					? { seriesId, episodeIds, seasonNumber: 1, title: EPISODE_RELEASE }
+					: { movieId: await insertMovie() },
+			minutesAgo: 5
+		});
+
+		expect(await poll(id)).toMatchObject({
+			status: 'failed',
+			importFailed: true,
+			errorMessage: expect.stringContaining(
+				`${ONLY_JUNK}. Caution: Found potentially dangerous files: Setup.exe (.exe) - blocklisted, `
+			)
+		});
+		await vi.waitFor(async () =>
+			expect(await testDb.db.select().from(importFailures)).toMatchObject([
+				{
+					failureStage: 'dangerous_files',
+					reason: 'release_fault',
+					dangerousFiles: [{ path: join(dir, 'Setup.exe'), extension: '.exe' }]
+				}
+			])
+		);
+	});
+
+	it.each(['movie', 'series'])(
+		'waits out the import grace for a %s folder with junk',
+		async (kind) => {
+			const { seriesId, episodeIds } = await insertShow([2]);
+			const { id } = await insertFinishedDownload({
+				files: { 'padded.txt': 700 },
+				row:
+					kind === 'series'
+						? { seriesId, episodeIds, seasonNumber: 1, title: EPISODE_RELEASE }
+						: { movieId: await insertMovie() },
+				minutesAgo: 5
+			});
+
+			expect(await poll(id)).toMatchObject({ status: 'completed', importFailed: false });
+		}
+	);
+
+	it('names the junk of a manual grab but does not blocklist or replace it', async () => {
+		const { id } = await insertFinishedDownload({
+			files: { 'padded.txt': 700 },
+			row: { movieId: await insertMovie(), isAutomatic: false }
+		});
+
+		expect((await poll(id)).errorMessage).toBe(ONLY_JUNK);
+		expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+		expect(searchForMovie).not.toHaveBeenCalled();
+	});
 
 	it('removes the job and its data, then searches for another release', async () => {
 		const movieId = await insertMovie();
