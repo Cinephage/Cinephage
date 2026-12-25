@@ -146,6 +146,20 @@ describe('ImportedFiles with the real worker and scan', () => {
 		expect(await files.areWaiting()).toBe(false);
 	});
 
+	it('does not trust an older completed match for a new scan', async () => {
+		await files.expect(['a']);
+		const earlier = libraryJobService.enqueueJob({ type: 'match_unmatched', rootFolderId: 'a' });
+		libraryJobService.markCompleted(earlier.id);
+		await new Promise((resolve) => setTimeout(resolve, 2));
+		await files.match();
+		const scan = libraryJobService.listActiveJobs()[0];
+		libraryJobService.markCompleted(scan.id);
+
+		expect(await files.areWaiting()).toBe(true);
+		await work();
+		expect(await files.areWaiting()).toBe(false);
+	});
+
 	it('does not wait for a folder that was removed after a restart', async () => {
 		await files.expect(['a', 'b']);
 		files = new ImportedFiles();

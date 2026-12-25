@@ -66,18 +66,47 @@ export class ImportedFiles {
 		return false;
 	}
 
-	/** Whether the last scan of the folder got through, and the matching after it. */
+	/**
+	 * Whether the last scan of the folder got through, and the matching after it.
+	 *
+	 * The worker marks the scan completed before it enqueues the matching, so a
+	 * search in between must not take an older completed match for this scan.
+	 */
 	private isMatched(rootFolderId: string): boolean {
-		for (const type of ['scan_root_folder', 'match_unmatched'] as const) {
-			const [job] = libraryJobService.listJobs({ type, rootFolderId, limit: 1 });
-			if (job?.status === 'completed') continue;
-			logger.warn(
-				{ rootFolderId, job: type, reason: job?.errorMessage ?? job?.status },
-				'[ArrImport] The files of an imported folder are not matched yet: scanning it again. Searches for missing titles wait until that works or the root folder is removed'
-			);
-			return false;
+		const [scan] = libraryJobService.listJobs({
+			type: 'scan_root_folder',
+			rootFolderId,
+			limit: 1
+		});
+		let job: 'scan_root_folder' | 'match_unmatched' | null = null;
+		let reason: string | undefined;
+		if (scan?.status !== 'completed') {
+			job = 'scan_root_folder';
+			reason = scan?.errorMessage ?? scan?.status ?? 'no scan job';
+		} else {
+			const [match] = libraryJobService.listJobs({
+				type: 'match_unmatched',
+				rootFolderId,
+				limit: 1
+			});
+			const matched =
+				match?.status === 'completed' &&
+				scan.completedAt !== null &&
+				match.createdAt >= scan.completedAt;
+			if (!matched) {
+				job = 'match_unmatched';
+				reason =
+					match?.status === 'completed'
+						? 'completed before this scan'
+						: (match?.errorMessage ?? match?.status ?? 'no match job');
+			}
 		}
-		return true;
+		if (job === null) return true;
+		logger.warn(
+			{ rootFolderId, job, reason },
+			'[ArrImport] The files of an imported folder are not matched yet: scanning it again. Searches for missing titles wait until that works or the root folder is removed'
+		);
+		return false;
 	}
 
 	/** Those that were not removed since. */
