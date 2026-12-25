@@ -24,6 +24,11 @@ import { getSeriesLibraryState } from '#lib/server/requests/requestable.js';
 import { findLibrarySeries, usesDefaultOrdering } from '#lib/server/requests/series-scope.js';
 import { ACTIVE_REQUEST_STATUSES, type RequestStatus } from '#lib/server/requests/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
+import type {
+	SeerrImportReport,
+	SeerrSkipReason,
+	SeerrSourceStatus
+} from '#lib/shared/seerr-import.js';
 import { readSeerrHistory, type SeerrRequest } from './seerr-database.js';
 import {
 	lookUpTitles,
@@ -41,8 +46,7 @@ const logger = createChildLogger({ module: 'SeerrImport', logDomain: 'system' })
 export const seerrImportSchema = z.strictObject({ file: z.string() });
 
 /** Seerr's MediaRequestStatus. */
-type SourceStatus = 'pending' | 'approved' | 'declined' | 'failed' | 'completed';
-const SOURCE_STATUS = new Map<unknown, SourceStatus>([
+const SOURCE_STATUS = new Map<unknown, SeerrSourceStatus>([
 	[1, 'pending'],
 	[2, 'approved'],
 	[3, 'declined'],
@@ -54,48 +58,13 @@ const NOT_STARTED =
 	'Imported from Seerr: approved there, but not wanted in the library here. Nothing was started; retry to request it.';
 const FAILED_THERE = 'Imported from Seerr: the request had failed there';
 
-type SkipReason =
-	| 'already_imported'
-	| 'already_requested'
-	| 'unmatched_user'
-	| '4k'
-	| 'unsupported_type'
-	| 'missing_media'
-	| 'no_seasons'
-	| 'unknown_status'
-	| 'order_unknown'
-	| 'invalid_date';
-
-export interface SeerrImportReport {
-	/** False for a preview, which counts what an import would do. */
-	applied: boolean;
-	users: {
-		matched: number;
-		unmatched: { seerrId: number; name: string; requests: number }[];
-	};
-	requests: {
-		total: number;
-		imported: number;
-		statuses: { from: SourceStatus; to: RequestStatus; movie: number; series: number }[];
-		skipped: Partial<Record<SkipReason, number>>;
-		/** Of those to import, the ones whose title is not in the library. */
-		withoutTitle: number;
-		/** Of these, how many got their name from TMDB. Zero for a preview. */
-		named: number;
-		/** Imported by an earlier run and still called by their TMDB number. */
-		unnamedBefore: number;
-		/** Of these, how many this run named. Zero for a preview. */
-		namedBefore: number;
-	};
-}
-
 interface Requester {
 	userId: string;
 	maxResolution: DesiredQuality | null;
 }
 
 interface PlannedRequest {
-	from: SourceStatus;
+	from: SeerrSourceStatus;
 	placeholder: boolean;
 	values: NewRequestRecord & { mediaType: 'movie' | 'series'; status: RequestStatus };
 }
@@ -111,7 +80,8 @@ interface LibraryTitle {
 
 const isOpen = (status: string) => (ACTIVE_REQUEST_STATUSES as readonly string[]).includes(status);
 /** Not finished in Seerr. Only these can become open requests here. */
-const isOpenInSeerr = (status: SourceStatus) => status !== 'completed' && status !== 'declined';
+const isOpenInSeerr = (status: SeerrSourceStatus) =>
+	status !== 'completed' && status !== 'declined';
 
 /** SQLite's "YYYY-MM-DD HH:MM:SS" is UTC; requests store ISO strings. */
 function toIso(value: string): string | null {
@@ -208,7 +178,7 @@ async function seasonsMonitored(seriesId: string, wanted: number[]): Promise<boo
 }
 
 async function targetStatus(
-	from: SourceStatus,
+	from: SeerrSourceStatus,
 	mediaType: 'movie' | 'series',
 	wantedSeasons: number[],
 	title: LibraryTitle | undefined,
@@ -304,7 +274,7 @@ async function plan(fileName: string, readSeasons: SeasonReader = seasonReader()
 	/** Requests of the file that keep a later one for the same title from being open too. */
 	const earlier = new Map<string, { seasons: number[]; imported: boolean }[]>();
 
-	const consider = async (row: SeerrRequest): Promise<PlannedRequest | SkipReason> => {
+	const consider = async (row: SeerrRequest): Promise<PlannedRequest | SeerrSkipReason> => {
 		const requester = matchedUser(row.requestedById);
 		if (!requester) {
 			const person = row.requestedById === null ? undefined : unmatched.get(row.requestedById);
