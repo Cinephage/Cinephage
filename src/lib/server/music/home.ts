@@ -109,10 +109,13 @@ function recentlyAddedAlbums(limit: number): MusicAlbumCard[] {
 }
 
 function artistShelf(limit: number): MusicArtistCard[] {
+	// Only artists with something playable belong on the player-speaking home;
+	// an artist with nothing but missing albums has no music to start.
 	const rows = db
 		.select({ id: artists.id, name: artists.name, albumCount: count(albums.id) })
 		.from(artists)
 		.innerJoin(albums, eq(albums.artistId, artists.id))
+		.where(playableAlbum)
 		.groupBy(artists.id)
 		.orderBy(desc(count(albums.id)), asc(artists.name))
 		.limit(limit)
