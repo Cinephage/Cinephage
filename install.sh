@@ -73,6 +73,14 @@ load_messages() {
 			M_DOCKER_STOPPED="Docker est installé mais ne répond pas. Démarrez-le, puis relancez cette commande."
 			M_COMPOSE_MISSING="Il manque Docker Compose. Installez-le (https://docs.docker.com/compose/install/linux/), puis relancez cette commande."
 			M_OTHER_INSTALL="Cinephage est déjà installé autrement sur cet ordinateur (un conteneur nommé « cinephage »). Rien n'a été changé."
+			M_OLD_FOUND="Une installation précédente de Cinephage a laissé ses comptes et ses réglages sur cet ordinateur."
+			M_OLD_KEEP="Les reprendre"
+			M_OLD_KEEP_HELP="Vous retrouvez vos comptes, vos mots de passe et vos réglages."
+			M_OLD_ERASE="Repartir de zéro"
+			M_OLD_ERASE_HELP="Les comptes et les réglages sont effacés pour toujours. Vos films et vos séries restent."
+			M_OLD_SURE="Effacer pour toujours les comptes et les réglages ? (o/N)"
+			M_OLD_ERASING="Effacement des anciens réglages..."
+			M_PORT_BUSY="Le port %s est déjà pris par un autre programme. Fermez ce programme ou redémarrez l'ordinateur, puis relancez la même commande."
 			M_UPDATING="Réglages trouvés dans %s. Mise à jour et démarrage..."
 			M_ACTION_INSTALL="Installer et démarrer"
 			M_ACTION_FILES="Créer seulement docker-compose.yaml et .env, sans rien démarrer"
@@ -167,6 +175,14 @@ load_messages() {
 			M_DOCKER_STOPPED="Docker ist installiert, antwortet aber nicht. Starten Sie es und führen Sie diesen Befehl dann erneut aus."
 			M_COMPOSE_MISSING="Docker Compose fehlt. Installieren Sie es (https://docs.docker.com/compose/install/linux/) und führen Sie diesen Befehl dann erneut aus."
 			M_OTHER_INSTALL="Cinephage ist auf diesem Computer schon auf andere Weise installiert (ein Container namens \"cinephage\"). Es wurde nichts geändert."
+			M_OLD_FOUND="Eine frühere Installation von Cinephage hat ihre Konten und Einstellungen auf diesem Computer hinterlassen."
+			M_OLD_KEEP="Weiterverwenden"
+			M_OLD_KEEP_HELP="Ihre Konten, Passwörter und Einstellungen sind wieder da."
+			M_OLD_ERASE="Neu anfangen"
+			M_OLD_ERASE_HELP="Konten und Einstellungen werden für immer gelöscht. Ihre Filme und Serien bleiben."
+			M_OLD_SURE="Konten und Einstellungen für immer löschen? (j/N)"
+			M_OLD_ERASING="Alte Einstellungen werden gelöscht..."
+			M_PORT_BUSY="Der Port %s wird schon von einem anderen Programm benutzt. Schließen Sie dieses Programm oder starten Sie den Computer neu, und führen Sie dann denselben Befehl erneut aus."
 			M_UPDATING="Einstellungen in %s gefunden. Aktualisierung und Start..."
 			M_ACTION_INSTALL="Installieren und starten"
 			M_ACTION_FILES="Nur docker-compose.yaml und .env erstellen, ohne etwas zu starten"
@@ -261,6 +277,14 @@ load_messages() {
 			M_DOCKER_STOPPED="Docker está instalado pero no responde. Inícielo y vuelva a ejecutar este comando."
 			M_COMPOSE_MISSING="Falta Docker Compose. Instálelo (https://docs.docker.com/compose/install/linux/) y vuelva a ejecutar este comando."
 			M_OTHER_INSTALL="Cinephage ya está instalado de otra forma en este equipo (un contenedor llamado \"cinephage\"). No se ha cambiado nada."
+			M_OLD_FOUND="Una instalación anterior de Cinephage dejó sus cuentas y ajustes en este equipo."
+			M_OLD_KEEP="Recuperarlos"
+			M_OLD_KEEP_HELP="Vuelve a tener sus cuentas, contraseñas y ajustes."
+			M_OLD_ERASE="Empezar de cero"
+			M_OLD_ERASE_HELP="Las cuentas y los ajustes se borran para siempre. Sus películas y series se conservan."
+			M_OLD_SURE="¿Borrar para siempre las cuentas y los ajustes? (s/N)"
+			M_OLD_ERASING="Borrando los ajustes antiguos..."
+			M_PORT_BUSY="El puerto %s ya lo usa otro programa. Cierre ese programa o reinicie el equipo, y vuelva a ejecutar el mismo comando."
 			M_UPDATING="Ajustes encontrados en %s. Actualizando e iniciando..."
 			M_ACTION_INSTALL="Instalar e iniciar"
 			M_ACTION_FILES="Crear solo docker-compose.yaml y .env, sin iniciar nada"
@@ -355,6 +379,14 @@ load_messages() {
 			M_DOCKER_STOPPED="Docker установлен, но не отвечает. Запустите его, а затем снова эту команду."
 			M_COMPOSE_MISSING="Не хватает Docker Compose. Установите его (https://docs.docker.com/compose/install/linux/) и запустите эту команду снова."
 			M_OTHER_INSTALL="Cinephage уже установлен на этом компьютере другим способом (контейнер \"cinephage\"). Ничего не изменено."
+			M_OLD_FOUND="Прежняя установка Cinephage оставила на этом компьютере свои учётные записи и настройки."
+			M_OLD_KEEP="Использовать их"
+			M_OLD_KEEP_HELP="Ваши учётные записи, пароли и настройки вернутся."
+			M_OLD_ERASE="Начать с нуля"
+			M_OLD_ERASE_HELP="Учётные записи и настройки будут удалены навсегда. Фильмы и сериалы останутся."
+			M_OLD_SURE="Удалить учётные записи и настройки навсегда? (д/Н)"
+			M_OLD_ERASING="Удаление старых настроек..."
+			M_PORT_BUSY="Порт %s уже занят другой программой. Закройте её или перезагрузите компьютер, затем запустите ту же команду снова."
 			M_UPDATING="Настройки найдены в %s. Обновление и запуск..."
 			M_ACTION_INSTALL="Установить и запустить"
 			M_ACTION_FILES="Только создать docker-compose.yaml и .env, ничего не запуская"
@@ -449,6 +481,14 @@ load_messages() {
 			M_DOCKER_STOPPED="Docker is installed but does not answer. Start it, then run this command again."
 			M_COMPOSE_MISSING="Docker Compose is missing. Install it (https://docs.docker.com/compose/install/linux/), then run this command again."
 			M_OTHER_INSTALL="Cinephage is already installed another way on this computer (a container named \"cinephage\"). Nothing was changed."
+			M_OLD_FOUND="An earlier install of Cinephage left its accounts and settings on this computer."
+			M_OLD_KEEP="Use them again"
+			M_OLD_KEEP_HELP="You get your accounts, passwords and settings back."
+			M_OLD_ERASE="Start from scratch"
+			M_OLD_ERASE_HELP="The accounts and settings are erased for good. Your movies and series stay."
+			M_OLD_SURE="Erase the accounts and settings for good? (y/N)"
+			M_OLD_ERASING="Erasing the old settings..."
+			M_PORT_BUSY="Port %s is already used by another program. Close that program or restart the computer, then run the same command again."
 			M_UPDATING="Settings found in %s. Updating and starting..."
 			M_ACTION_INSTALL="Install and start"
 			M_ACTION_FILES="Only create docker-compose.yaml and .env, without starting anything"
@@ -606,6 +646,8 @@ stop() {
 	exit 1
 }
 
+# The port a failed command could not open, if that was the reason.
+FAILED_PORT=""
 # quietly <label> <command...>: what the command writes only shows when it fails.
 quietly() {
 	local label="$1" log pid status=0 frame=0 frames='\|/-'
@@ -629,6 +671,7 @@ quietly() {
 	else
 		printf '  %s\n' "$label"
 		tail -n 15 "$log" >&2
+		FAILED_PORT="$(sed -n '/port/s/.*0\.0\.0\.0:\([0-9][0-9]*\).*/\1/p' "$log" | head -n 1)"
 	fi
 	rm -f "$log"
 	return "$status"
@@ -668,6 +711,8 @@ note_of() {
 	case "$1" in
 		one_folder) echo "$M_ONE_FOLDER_HELP" ;;
 		separate_folders) echo "$M_SEPARATE_HELP" ;;
+		old_keep) echo "$M_OLD_KEEP_HELP" ;;
+		old_erase) echo "$M_OLD_ERASE_HELP" ;;
 	esac
 }
 # What a menu says for an answer without a name and a description.
@@ -679,6 +724,8 @@ menu_text() {
 		cancel) echo "$M_ACTION_CANCEL" ;;
 		one_folder) echo "$M_ONE_FOLDER" ;;
 		separate_folders) echo "$M_SEPARATE_FOLDERS" ;;
+		old_keep) echo "$M_OLD_KEEP" ;;
+		old_erase) echo "$M_OLD_ERASE" ;;
 		server_folder) echo "$M_PVE_FOLDER" ;;
 		server_disk) echo "$PVE_DISK_TEXT" ;;
 		en) echo "English" ;;
@@ -855,8 +902,8 @@ describe_media() {
 ask_choice() {
 	local position="$1" heading="$2" given="$3" id note number=0 badge="  $GOOD● $M_RECOMMENDED$RESET"
 	shift 3
-	# No language is better than another.
-	case " $* " in *" en "*) badge="" ;; esac
+	# No language is better than another, and nobody is told to erase something.
+	case " $* " in *" en "* | " old_erase "*) badge="" ;; esac
 	if [ -n "$given" ]; then
 		for id in "$@"; do
 			[ "$id" = "$given" ] && CHOICE="$id" && return
@@ -1460,6 +1507,94 @@ install_on_proxmox() { # <is new> <client> <server>
 	show_done "$address" "" "$M_PVE_CONTAINER" "$CONTAINER (cinephage)" "/config/.env"
 }
 
+# ---- What an earlier install left --------------------------------------------
+
+# Fills OLD_SETTINGS with where Cinephage kept its settings, or with "containers"
+# when only these are left.
+find_old_settings() {
+	OLD_SETTINGS=""
+	if [ "$KEPT_IN" = volumes ]; then
+		[ -z "$(old_volumes cinephage)" ] || OLD_SETTINGS=cinephage_cinephage-config
+	elif [ -d "$FOLDER/config/cinephage" ]; then
+		OLD_SETTINGS="$FOLDER/config/cinephage"
+	elif [ -n "$(old_containers)" ]; then
+		OLD_SETTINGS=containers
+	fi
+}
+old_volumes() { # <program>...
+	local id
+	for id in "$@"; do
+		"${DOCKER[@]}" volume ls --quiet --filter "name=^cinephage_$id-config\$"
+	done
+}
+# Only those that use these settings, or that were started from this folder.
+old_containers() {
+	local volume
+	if [ "$KEPT_IN" = volumes ]; then
+		for volume in $(old_volumes cinephage "${CLIENT_IDS[@]}" "${SERVER_IDS[@]}"); do
+			"${DOCKER[@]}" ps --all --quiet --filter "volume=$volume"
+		done | sort -u
+	else
+		"${DOCKER[@]}" ps --all --quiet --filter "label=com.docker.compose.project.working_dir=$FOLDER"
+	fi
+}
+
+erase_old_settings() { # <image>
+	local ids id folders=()
+	ids="$(old_containers)"
+	# shellcheck disable=SC2086 # one word for each container
+	[ -z "$ids" ] || "${DOCKER[@]}" rm --force $ids || return 1
+	if [ "$KEPT_IN" = volumes ]; then
+		ids="$(old_volumes cinephage "${CLIENT_IDS[@]}" "${SERVER_IDS[@]}")"
+		# shellcheck disable=SC2086
+		"${DOCKER[@]}" volume rm $ids
+	elif [ -d "$FOLDER/config" ]; then
+		for id in cinephage "${CLIENT_IDS[@]}" "${SERVER_IDS[@]}"; do folders+=("/config/$id"); done
+		# Some of these files belong to root.
+		"${DOCKER[@]}" run --rm --entrypoint rm --volume "$FOLDER/config:/config" "$1" -rf "${folders[@]}"
+	fi
+}
+
+# When the install folder is gone but not the settings, a new install would show a
+# password the programs do not know. Succeeds when the earlier install is back.
+resume_old_install() { # <image>
+	command -v docker >/dev/null 2>&1 || [ -d "$FOLDER/config/cinephage" ] || return 1
+	prepare_docker
+	find_old_settings
+	[ -n "$OLD_SETTINGS" ] || return 1
+	local answers=(old_keep old_erase cancel)
+	[ "$OLD_SETTINGS" != containers ] || answers=(old_erase cancel)
+	echo
+	wrapped "$M_OLD_FOUND" "$WARN"
+	echo
+	CHOICE="${answers[0]}"
+	if [ "${CINEPHAGE_YES:-}" != 1 ]; then
+		while :; do
+			ask_choice "" "" "" "${answers[@]}"
+			[ "$CHOICE" = old_erase ] || break
+			echo
+			ask "$M_OLD_SURE"
+			case "$REPLY" in [yYoOjJsS]* | д* | Д*) break ;; esac
+			echo
+		done
+	elif [ "$CHOICE" = old_erase ]; then
+		CHOICE=cancel
+	fi
+	echo
+	case "$CHOICE" in
+		cancel) stop "$M_CANCELLED" ;;
+		old_erase)
+			quietly "$M_OLD_ERASING" erase_old_settings "$1" || stop "$M_STEP_FAILED"
+			return 1
+			;;
+	esac
+	make_folder "$FOLDER" || stop "$M_FOLDER_INVALID" "$FOLDER"
+	quietly "$M_PREPARING" "${DOCKER[@]}" run --rm --entrypoint node --volume "$OLD_SETTINGS:/old:ro" \
+		--volume "$FOLDER:/out" "$1" scripts/install-stack.js restore --puid "$RUN_UID" --pgid "$RUN_GID" ||
+		stop "$M_STEP_FAILED"
+	SETTINGS=(cat "$FOLDER/.env")
+}
+
 # The programs of an install made earlier, which can have been edited since.
 installed_among() {
 	local id
@@ -1477,7 +1612,10 @@ main() {
 	find_install_folder
 	local image="${CINEPHAGE_IMAGE:-ghcr.io/cinephage/cinephage:latest}"
 	local is_new=1 action=install
-	if [ -f "$FOLDER/docker-compose.yaml" ]; then
+	# Docker Desktop on a Mac handles databases badly in a shared folder.
+	KEPT_IN=folders
+	[ "$(uname -s)" = Linux ] || KEPT_IN=volumes
+	if [ -f "$FOLDER/docker-compose.yaml" ] && [ -f "$FOLDER/.env" ]; then
 		is_new=0
 		SETTINGS=(cat "$FOLDER/.env")
 	elif [ -d /etc/pve/lxc ] && find_container; then
@@ -1488,6 +1626,12 @@ main() {
 	choose_language
 	detect_system
 	printf '  %s%s%s\n' "$STRONG" "$M_WELCOME" "$RESET"
+	if [ "$IS_PROXMOX" = 0 ]; then
+		# Someone's own compose file is not ours to start or to replace.
+		[ ! -f "$FOLDER/docker-compose.yaml" ] || grep -q '^  setup:' "$FOLDER/docker-compose.yaml" ||
+			stop "$M_OTHER_INSTALL"
+		[ "$is_new" = 0 ] || ! resume_old_install "$image" || is_new=0
+	fi
 	if [ "$is_new" = 1 ]; then
 		printf '  %s%s%s\n' "$SOFT" "$M_WELCOME_TEXT" "$RESET"
 		if [ "$IS_PROXMOX" = 1 ]; then
@@ -1529,15 +1673,12 @@ main() {
 			stop "$M_OTHER_INSTALL"
 		echo
 		make_folder "$FOLDER" || stop "$M_FOLDER_INVALID" "$FOLDER"
-		# Docker Desktop on a Mac handles databases badly in a shared folder.
-		local storage=folders
-		[ "$(uname -s)" = Linux ] || storage=volumes
 		quietly "$M_PREPARING" "${DOCKER[@]}" run --rm --entrypoint node --user "$RUN_UID:$RUN_GID" \
 			--volume "$FOLDER:/out" "$image" \
 			scripts/install-stack.js generate --media "$MEDIA" \
 			--movies "${SEPARATE_PATHS[0]}" --tv "${SEPARATE_PATHS[1]}" --downloads "${SEPARATE_PATHS[2]}" --client "$CLIENT" --server "$SERVER" \
 			--timezone "$(time_zone)" --busy "$(busy_ports)" --puid "$RUN_UID" --pgid "$RUN_GID" \
-			--storage "$storage" --image "$image" || stop "$M_STEP_FAILED"
+			--storage "$KEPT_IN" --image "$image" || stop "$M_STEP_FAILED"
 		SETTINGS=(cat "$FOLDER/.env")
 		remember_install_folder
 		save_language
@@ -1565,7 +1706,10 @@ main() {
 	else
 		export PLEX_CLAIM="$claim"
 	fi
-	quietly "$M_STARTING" "${COMPOSE[@]}" up --detach --remove-orphans || stop "$M_STEP_FAILED"
+	if ! quietly "$M_STARTING" "${COMPOSE[@]}" up --detach --remove-orphans; then
+		[ -z "$FAILED_PORT" ] || stop "$M_PORT_BUSY" "$FAILED_PORT"
+		stop "$M_STEP_FAILED"
+	fi
 
 	local port address network
 	port="$(setting CINEPHAGE_PORT)"

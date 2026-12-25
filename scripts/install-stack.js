@@ -9,7 +9,10 @@
  *       writes docker-compose.yaml and .env in /out
  *   node scripts/install-stack.js seed
  *       runs once inside the stack, before its first start: gives every program
- *       its login and folders, and tells Cinephage about them in stack.json
+ *       its login and folders, and tells Cinephage about them in stack.json.
+ *       It also keeps a copy of docker-compose.yaml and .env beside it
+ *   node scripts/install-stack.js restore
+ *       writes these two files in /out again, from the copy in /old
  *
  * On a Proxmox server the programs run without Docker, in one container of the
  * system: install-lxc.sh uses the same commands there. "generate --native" then
@@ -18,7 +21,7 @@
  */
 
 import { createHash, createHmac, pbkdf2Sync, randomBytes, randomInt } from 'node:crypto';
-import { chownSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chownSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -30,6 +33,10 @@ const SHARED_FOLDER = '/data';
 const DOWNLOADS_FOLDER = `${SHARED_FOLDER}/downloads`;
 /** Where the setup service sees the settings folder of each program. */
 const SEED_ROOT = '/seed';
+/** Where the setup service sees the install folder, to keep a copy of its files. */
+const INSTALL_ROOT = '/install';
+/** Without them nobody knows the passwords and folders of an install any more. */
+const INSTALL_FILES = ['docker-compose.yaml', '.env'];
 /** Holds the settings folder of each program when they run without Docker. */
 const NATIVE_ROOT = '/config';
 
@@ -251,6 +258,7 @@ ${mountMedia({ movies, tv })}`
       PEER_PORT: \${PEER_PORT:-}
       SERVER_PORT: \${SERVER_PORT:-}
     volumes:
+      - .:${INSTALL_ROOT}:ro
 ${programs.map((service) => `      - ${settings(service)}:${SEED_ROOT}/${service}`).join('\n')}`
 	);
 
@@ -351,9 +359,12 @@ export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT 
 	const composePath = join(outDir, 'docker-compose.yaml');
 	const envPath = join(outDir, '.env');
 	// Replacing them would lose the passwords the programs already use.
-	for (const path of [composePath, envPath]) {
-		if (existsSync(path)) throw new Error(`${path} already exists`);
+	const present = [composePath, envPath].filter((path) => existsSync(path));
+	if (native ? present.includes(envPath) : present.length === 2) {
+		throw new Error(`${envPath} already exists`);
 	}
+	// One without the other is of no use, but it can still hold something to look up.
+	for (const path of present) renameSync(path, `${path}.old`);
 
 	const ports = choosePorts({ client, server, isBusy: parseBusyPorts(values.busy) });
 	if (media && !native)
@@ -554,8 +565,36 @@ function writeOnce(root, name, content, owner) {
 	return true;
 }
 
-/** @param {Record<string, string | undefined>} env */
-export function seed(env, seedRoot = env.STACK_NATIVE === '1' ? NATIVE_ROOT : SEED_ROOT) {
+/**
+ * Writes the files of an install whose folder was deleted, next to the settings
+ * that were kept. A file that is still there is not replaced.
+ *
+ * @param {string[]} argv
+ */
+export function restore(argv, { oldRoot = '/old', outDir = '/out' } = {}) {
+	const { values } = parseArgs({
+		args: argv,
+		options: { puid: { type: 'string' }, pgid: { type: 'string' } }
+	});
+	const owner =
+		process.getuid?.() === 0 && values.puid && values.pgid
+			? { uid: Number(values.puid), gid: Number(values.pgid) }
+			: null;
+	for (const name of INSTALL_FILES) {
+		writeOnce(outDir, name, readFileSync(join(oldRoot, 'install', name), 'utf8'), owner);
+	}
+}
+
+/**
+ * @param {Record<string, string | undefined>} env
+ * @param {string} seedRoot
+ * @param {string} installRoot
+ */
+export function seed(
+	env,
+	seedRoot = env.STACK_NATIVE === '1' ? NATIVE_ROOT : SEED_ROOT,
+	installRoot = INSTALL_ROOT
+) {
 	const native = env.STACK_NATIVE === '1';
 	const { client, server } = readChoice(env.STACK_CLIENT || 'none', env.STACK_SERVER || 'none');
 	const username = env.STACK_USERNAME;
@@ -567,6 +606,15 @@ export function seed(env, seedRoot = env.STACK_NATIVE === '1' ? NATIVE_ROOT : SE
 		server: Number(env.SERVER_PORT)
 	};
 	const owner = process.getuid?.() === 0 ? { uid: Number(env.PUID), gid: Number(env.PGID) } : null;
+
+	// Each time, because the person can have edited them since.
+	if (!native && INSTALL_FILES.every((name) => existsSync(join(installRoot, name)))) {
+		const copies = join(seedRoot, 'cinephage', 'install');
+		mkdirSync(copies, { recursive: true, mode: 0o700 });
+		for (const name of INSTALL_FILES) {
+			writeFileSync(join(copies, name), readFileSync(join(installRoot, name)), { mode: 0o600 });
+		}
+	}
 
 	// Cinephage's own file goes last: once it is there, everything was written.
 	if (existsSync(join(seedRoot, 'cinephage', 'stack.json'))) return;
@@ -590,7 +638,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	try {
 		if (command === 'generate') generate(argv);
 		else if (command === 'seed') seed(process.env);
-		else throw new Error('Usage: install-stack.js generate|seed');
+		else if (command === 'restore') restore(argv);
+		else throw new Error('Usage: install-stack.js generate|seed|restore');
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);
 		process.exit(1);
