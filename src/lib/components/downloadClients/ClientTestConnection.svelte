@@ -53,8 +53,9 @@
 
 <div class="modal-action">
 	{#if mode === 'edit' && onDelete}
-		<button class="btn mr-auto btn-outline btn-error" onclick={onDelete}>{m.common_delete()}</button
-		>
+		<button class="btn mr-auto btn-outline btn-error" onclick={onDelete}>
+			{m.common_delete()}
+		</button>
 	{/if}
 
 	<button class="btn btn-ghost" onclick={onTest} disabled={testing || saving || !isFormValid}>

@@ -195,7 +195,7 @@
 				aria-label={m.tmdb_addToLibrary()}
 				onclick={handleQuickAdd}
 			>
-				<Plus class="h-5 w-5" strokeWidth={2.5} />
+				<Plus class="h-5 w-5 cursor-pointer" strokeWidth={2.5} />
 			</button>
 		{/if}
 

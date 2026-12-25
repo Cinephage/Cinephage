@@ -8,6 +8,7 @@ import {
 	series,
 	storageItems
 } from '#lib/server/db/schema.js';
+import { loadLocalAlbums } from '../../music-storage.js';
 import type { StorageInsightRule, RuleContext, InsightFinding } from '../types.js';
 import { pathExists } from '../path-exists.js';
 
@@ -95,7 +96,24 @@ export class BrokenPathsRule implements StorageInsightRule {
 			}
 		}
 
-		if (broken.length === 0) return [];
+		const brokenAlbums: Array<{ albumId: string; title: string; missing: number }> = [];
+		for (const album of loadLocalAlbums(ctx.db)) {
+			if (!album.path) continue;
+			let missing = 0;
+			for (const file of album.files) {
+				if (!(await pathExists(join(album.path, file.relativePath)))) missing++;
+			}
+			if (missing > 0) {
+				brokenAlbums.push({
+					albumId: album.id,
+					title: `${album.artistName} - ${album.title}`,
+					missing
+				});
+			}
+		}
+
+		const total = broken.length + brokenAlbums.length;
+		if (total === 0) return [];
 
 		return [
 			{
@@ -103,16 +121,17 @@ export class BrokenPathsRule implements StorageInsightRule {
 				severity: 'critical',
 				scope: 'global',
 				title: `Broken file paths`,
-				summary: `${broken.length} item${broken.length === 1 ? "'s" : 's'} file${broken.length === 1 ? '' : 's'} no longer exist${broken.length === 1 ? 's' : ''} on disk. The DB record is stale - run a scan to clean up.`,
+				summary: `${total} item${total === 1 ? ' has' : 's have'} files that no longer exist on disk. The DB record is stale - run a scan to clean up.`,
 				details: {
 					items: broken.map((b) => ({
 						storageId: b.storageId,
 						title: b.title,
 						tmdbId: b.tmdbId,
 						itemType: b.itemType
-					}))
+					})),
+					albums: brokenAlbums
 				},
-				itemCount: broken.length
+				itemCount: total
 			}
 		];
 	}

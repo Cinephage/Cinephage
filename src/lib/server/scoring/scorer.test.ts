@@ -726,6 +726,42 @@ describe('Upgrade Detection - existing file without a release name', () => {
 		expect(isIdentifiableRelease('The Mummy (1999) - 720p')).toBe(false);
 	});
 
+	it.each([
+		'The Mummy.mkv',
+		'Spider-Man.mkv',
+		'The Mummy (1999)-cd1.mkv',
+		'The Mummy (1999) [imdbid-tt0120616].mkv',
+		'The Mummy (1999) [imdbid-tt0120616] [720p].mkv',
+		'Season 01/Show - S01E01.mkv',
+		'Season 01/Show S01E01.mkv',
+		'Season 01/Show - S01E01-E02.mkv',
+		'The Office (US) - S01E01.mkv'
+	])('does not take the end of the library name "%s" for a release group', (name) => {
+		expect(isIdentifiableRelease(name)).toBe(false);
+		const result = isUpgrade(name, bluray720, BALANCED_PROFILE, { existingAttrs: attrs720 });
+		expect(result.existingUnidentified).toBe(true);
+		expect(result.isUpgrade).toBe(false);
+	});
+
+	it.each(['Web of Lies (2009).mkv', 'Cam (2018).mkv', 'Web Show - S01E02 - Pilot.mkv'])(
+		'does not take a word of the title "%s" for a source',
+		(name) => {
+			expect(isIdentifiableRelease(name)).toBe(false);
+			expect(isUpgrade(name, bluray720, BALANCED_PROFILE).isUpgrade).toBe(false);
+		}
+	);
+
+	it.each([
+		'Web.of.Lies.2009.720p.WEBRip.x264-GRP',
+		'Movie.2020.1080p.x265-GRP',
+		'[SubsPlease] Show - 01 (1080p)',
+		'Show.S01E01.HDTV',
+		'Movie 720p BluRay',
+		'The.Mummy.1999.CAM.x264-GRP'
+	])('still identifies "%s"', (name) => {
+		expect(isIdentifiableRelease(name)).toBe(true);
+	});
+
 	it('does not call a same-resolution release an upgrade over a clean-named file', () => {
 		const result = isUpgrade('The Mummy (1999).mkv', bluray720, BALANCED_PROFILE, {
 			existingAttrs: attrs720
@@ -789,6 +825,21 @@ describe('Upgrade Detection - existing file without a release name', () => {
 				existingAttrs: { ...parseRelease(renamed), releaseGroup: 'NOBODY' }
 			});
 			expect(result.isUpgrade).toBe(true);
+		});
+
+		it.each([
+			'The Mummy (1999) [imdbid-tt0120616] [Bluray-720p].mkv',
+			'The Mummy (1999) [Bluray-720p] [imdbid-tt0120616].mkv'
+		])('does not take the IMDb id in "%s" for a known group', (name) => {
+			const known = 'The.Mummy.1999.720p.BluRay-DON';
+			const options = { minimumImprovement: BALANCED_PROFILE.minScoreIncrement };
+			// From the name alone, and with the group as a library scan stores it.
+			const scanned = { ...parseRelease(name), releaseGroup: 'tt0120616' };
+			for (const existingAttrs of [undefined, scanned]) {
+				const result = isUpgrade(name, known, BALANCED_PROFILE, { ...options, existingAttrs });
+				expect(result.candidate.breakdown.releaseGroupTier.score).toBeGreaterThan(20);
+				expect(result.isUpgrade).toBe(false);
+			}
 		});
 
 		it('still holds a poor group against the new release', () => {

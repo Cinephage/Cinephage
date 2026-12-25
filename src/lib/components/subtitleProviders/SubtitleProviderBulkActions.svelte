@@ -16,9 +16,9 @@
 
 <div class="mb-4 rounded-lg bg-base-200 p-3">
 	<div class="mb-2 flex items-center justify-between gap-2">
-		<span class="text-sm font-medium"
-			>{m.subtitleProviders_bulkActions_selectedCount({ count: selectedCount })}</span
-		>
+		<span class="text-sm font-medium">
+			{m.subtitleProviders_bulkActions_selectedCount({ count: selectedCount })}
+		</span>
 	</div>
 
 	<div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">

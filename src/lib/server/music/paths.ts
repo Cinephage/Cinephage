@@ -17,8 +17,3 @@ export function sanitizeMusicSegment(value: string): string {
 		.replace(/[. ]+$/, '');
 	return cleaned || 'Unknown';
 }
-
-/** `Discovery (2001)` - the album folder's leaf name. */
-export function albumFolderName(title: string, year: number | null | undefined): string {
-	return sanitizeMusicSegment(`${title}${year ? ` (${year})` : ''}`);
-}

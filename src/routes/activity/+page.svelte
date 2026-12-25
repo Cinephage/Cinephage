@@ -33,7 +33,6 @@
 	import QueueStatsCards from '#lib/components/activity/QueueStatsCards.svelte';
 	import LibraryImportJobsCard from '#lib/components/activity/LibraryImportJobsCard.svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
-	import ScrollToTopButton from '#lib/components/ui/ScrollToTopButton.svelte';
 	import {
 		isActiveActivity,
 		isDownloadingTileStatus,
@@ -1497,8 +1496,6 @@
 	<title>{m.activity_pageTitle()}</title>
 </svelte:head>
 
-<ScrollToTopButton />
-
 <!-- pb-14 lets the last row scroll clear of the floating scroll-to-top button -->
 <div class="space-y-5 pb-14">
 	<!-- Header -->
@@ -1614,15 +1611,15 @@
 				/>
 				{#if activityTab === 'active'}
 					<div class="flex flex-wrap items-center gap-2">
-						<span class="text-sm font-bold tracking-wide text-base-content/70"
-							>{m.activity_queue_bulkActionsHeading()}</span
-						>
+						<span class="text-sm font-bold tracking-wide text-base-content/70">
+							{m.activity_queue_bulkActionsHeading()}
+						</span>
 						<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 
 						{#if selectedActiveIds.size > 0}
-							<span class="text-xs text-base-content/60"
-								>{m.common_selected({ count: selectedActiveIds.size })}</span
-							>
+							<span class="text-xs text-base-content/60">
+								{m.common_selected({ count: selectedActiveIds.size })}
+							</span>
 							<button
 								class="btn gap-1.5 btn-outline btn-sm"
 								onclick={() => openActiveConfirm('pause')}
@@ -1695,9 +1692,9 @@
 
 			{#snippet historyControlsContent()}
 				<div class="flex flex-wrap items-center gap-2">
-					<span class="text-sm font-bold tracking-wide text-base-content/70"
-						>{m.activity_history_management()}</span
-					>
+					<span class="text-sm font-bold tracking-wide text-base-content/70">
+						{m.activity_history_management()}
+					</span>
 					<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 					<label class="flex items-center gap-2 text-sm">
 						<span class="text-base-content/70">{m.activity_history_retention()}</span>
@@ -1740,9 +1737,9 @@
 					</button>
 					{#if selectedHistoryIds.size > 0}
 						<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-						<span class="text-xs text-base-content/60"
-							>{m.common_selected({ count: selectedHistoryIds.size })}</span
-						>
+						<span class="text-xs text-base-content/60">
+							{m.common_selected({ count: selectedHistoryIds.size })}
+						</span>
 						<button
 							class="btn gap-1.5 btn-error btn-sm"
 							onclick={() => openHistoryConfirm('delete_selected')}

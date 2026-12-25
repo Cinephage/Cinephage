@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
-	import { Check, Plus } from '@lucide/svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import * as m from '#lib/paraglide/messages.js';
 	import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
@@ -9,6 +8,7 @@
 	import AlbumHero from '#lib/components/music/AlbumHero.svelte';
 	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
 	import RequestButton from '#lib/components/requests/RequestButton.svelte';
+	import PendingRequestActions from '#lib/components/requests/PendingRequestActions.svelte';
 	import TrackList from '#lib/components/music/TrackList.svelte';
 	import type { AlbumHeroAlbum, TrackListTrack } from '#lib/components/music/music-card.js';
 
@@ -18,6 +18,9 @@
 		discNumber: number;
 		trackNumber: number | null;
 		duration?: number | null;
+		previewUrl?: string | null;
+		explicit?: boolean | null;
+		libraryTrackId?: string | null;
 	};
 
 	type Release = {
@@ -47,14 +50,21 @@
 				firstReleaseDate?: string | null;
 				year?: number | null;
 				artist: { mbid: string | null; deezerId: number | null; name: string };
+				genres: string[];
 			};
 			release: Release;
 			libraryAlbumId: string | null;
 			libraryAlbumHasFile: boolean | null;
-			featured: string[];
+			fans: number | null;
+			similarArtists: { deezerId: number; name: string; imageUrl: string | null }[];
 			/** Deezer cover; null on a MusicBrainz page, which uses the archive. */
 			artworkUrl: string | null;
 			isAdmin: boolean;
+			/** An open request for this album, for an admin to decide here. */
+			pendingRequestId: string | null;
+			/** What an open request for this album is filed under, found by name. */
+			requestMbid: string | null;
+			requestDeezerAlbumId: string | null;
 		};
 	} = $props();
 
@@ -80,7 +90,13 @@
 		duration: release?.duration ?? null,
 		// Null on a catalog page: no library row means no file state to report.
 		hasFile: data.libraryAlbumHasFile,
-		mbid: group.mbid
+		tracks: release?.tracks.map((track) => ({ hasFile: Boolean(track.libraryTrackId) })),
+		mbid: group.mbid,
+		genres: group.genres,
+		deezerAlbumId: typeof group.deezerId === 'number' ? String(group.deezerId) : null,
+		firstReleaseDate: group.firstReleaseDate ?? null,
+		fans: data.fans,
+		similarArtists: data.similarArtists
 	});
 
 	/** The provider that answered this page owns the art and the artist link. */
@@ -103,21 +119,26 @@
 			discNumber: track.discNumber,
 			trackNumber: track.trackNumber,
 			duration: track.duration ?? null,
-			hasFile: null
+			hasFile: null,
+			previewUrl: track.previewUrl ?? null,
+			libraryTrackId: track.libraryTrackId ?? null,
+			explicit: track.explicit ?? null
 		}))
 	);
 
 	let busy = $state(false);
 	let addOpen = $state(false);
 	let addMbid = $state<string | null>(null);
+	let addDeezerAlbumId = $state<string | null>(null);
 
 	/**
-	 * A Deezer page carries no MusicBrainz id, and adding is the one action that
-	 * needs it. Resolve here, behind the spinner - never in the page load, which
-	 * is what made every click wait on the rate gate.
+	 * A Deezer page with no MusicBrainz id still knows its own Deezer id - add
+	 * through that directly rather than spending a rate-gated MusicBrainz text
+	 * search to re-derive an id already in hand. Only a page with neither
+	 * (should not happen: every page here came from one provider or the other)
+	 * falls back to searching MusicBrainz by title.
 	 */
 	async function resolveMbid(): Promise<string | null> {
-		if (group.mbid) return group.mbid;
 		const params = new SvelteURLSearchParams({ type: 'album', album: group.title });
 		if (group.artist.name) params.set('artist', group.artist.name);
 		const body = await fetch(withBase(`/api/music/search?${params}`)).then((r) => r.json());
@@ -125,11 +146,24 @@
 		return hit?.mbid ?? null;
 	}
 
-	/** AddToLibraryModal needs the mbid synchronously, so resolve before opening. */
+	/** AddToLibraryModal needs an id synchronously, so resolve before opening. */
 	async function openAdd() {
 		if (busy) return;
 		busy = true;
+		addMbid = null;
+		addDeezerAlbumId = null;
 		try {
+			if (group.mbid) {
+				addMbid = group.mbid;
+				addOpen = true;
+				return;
+			}
+			if (typeof group.deezerId === 'number') {
+				addDeezerAlbumId = String(group.deezerId);
+				addOpen = true;
+				return;
+			}
+
 			const mbid = await resolveMbid();
 			if (!mbid) {
 				toasts.error(m.music_addFailed());
@@ -163,39 +197,25 @@
 		{coverUrl}
 		{artistHref}
 		backHref="/discover?type=music"
-		backLabel={m.nav_music()}
+		backLabel={null}
 		onBack={goBack}
 		readOnly
-		featured={data.featured}
-		extraActions={data.libraryAlbumId
-			? [
-					{
-						key: 'in-library',
-						icon: Check,
-						label: m.music_inLibrary(),
-						href: `/library/music/${data.libraryAlbumId}`,
-						tone: 'success'
-					}
-				]
-			: data.isAdmin
-				? [
-						{
-							key: 'add',
-							icon: Plus,
-							label: m.music_addAlbum(),
-							emphasis: 'primary',
-							busy,
-							onSelect: openAdd
-						}
-					]
-				: []}
+		libraryHref={data.libraryAlbumId ? `/library/music/${data.libraryAlbumId}` : null}
+		onAddToLibrary={!data.libraryAlbumId && data.isAdmin ? openAdd : null}
+		addToLibraryBusy={busy}
 	/>
 
-	{#if !data.libraryAlbumId && !data.isAdmin && group.mbid}
+	{#if data.pendingRequestId}
+		<PendingRequestActions requestId={data.pendingRequestId} />
+	{/if}
+
+	{#if !data.libraryAlbumId && !data.isAdmin}
 		<div class="mt-3 flex justify-end">
 			<RequestButton
 				mediaType="music"
-				mbid={group.mbid}
+				mbid={group.mbid ?? data.requestMbid ?? undefined}
+				deezerAlbumId={data.requestDeezerAlbumId ??
+					(typeof group.deezerId === 'number' ? String(group.deezerId) : undefined)}
 				title={group.title}
 				year={album.year}
 				{coverUrl}
@@ -220,6 +240,7 @@
 		mediaType="music"
 		musicKind="album"
 		musicReleaseGroupMbid={addMbid}
+		musicDeezerAlbumId={addDeezerAlbumId}
 		title={group.title}
 		subtitle={group.artist.name}
 		{coverUrl}

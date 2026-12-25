@@ -48,9 +48,9 @@
 					{m.dashboard_recentTvShows_title()}
 				</h2>
 
-				<a href={resolve('library/tv')} class="btn btn-ghost btn-sm"
-					>{m.dashboard_recentTvShows_viewAll()}</a
-				>
+				<a href={resolve('library/tv')} class="btn btn-ghost btn-sm">
+					{m.dashboard_recentTvShows_viewAll()}
+				</a>
 			</div>
 			<div class="grid grid-cols-3 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-6">
 				{#each series as show (show.id)}
