@@ -28,7 +28,7 @@
 	interface RejectedIndexer {
 		indexerId: string;
 		indexerName: string;
-		reason: 'searchType' | 'searchSource' | 'disabled' | 'backoff' | 'indexerFilter';
+		reason: 'searchType' | 'searchSource' | 'disabled' | 'backoff' | 'indexerFilter' | 'protocol';
 		message: string;
 	}
 
@@ -178,21 +178,21 @@
 					{#if meta.afterDedup !== undefined}
 						<div class="flex justify-between">
 							<span>2. After deduplication:</span>
-							<span class="font-mono"
-								>{meta.afterDedup}
-								<span class="text-error">(-{meta.totalResults - meta.afterDedup})</span></span
-							>
+							<span class="font-mono">
+								{meta.afterDedup}
+								<span class="text-error">(-{meta.totalResults - meta.afterDedup})</span>
+							</span>
 						</div>
 					{/if}
 					{#if meta.afterFiltering !== undefined}
 						<div class="flex justify-between">
 							<span>3. After relevance filters (season/category/ID/title/year):</span>
-							<span class="font-mono"
-								>{meta.afterFiltering}
+							<span class="font-mono">
+								{meta.afterFiltering}
 								{#if meta.afterDedup !== undefined && meta.afterFiltering < meta.afterDedup}
 									<span class="text-error">(-{meta.afterDedup - meta.afterFiltering})</span>
-								{/if}</span
-							>
+								{/if}
+							</span>
 						</div>
 						{#if meta.filterBreakdown && meta.afterDedup !== undefined && meta.afterFiltering < meta.afterDedup}
 							<div class="ml-4 space-y-0.5 text-xs text-base-content/60">
@@ -233,12 +233,12 @@
 					{#if meta.afterEnrichment !== undefined}
 						<div class="flex justify-between">
 							<span>4. After quality scoring & smart dedup:</span>
-							<span class="font-mono"
-								>{meta.afterEnrichment}
+							<span class="font-mono">
+								{meta.afterEnrichment}
 								{#if meta.afterFiltering !== undefined && meta.afterEnrichment < meta.afterFiltering}
 									<span class="text-error">(-{meta.afterFiltering - meta.afterEnrichment})</span>
-								{/if}</span
-							>
+								{/if}
+							</span>
 						</div>
 					{/if}
 					{#if meta.rejectedCount}
@@ -270,11 +270,11 @@
 		<div class="rounded-lg bg-base-200 p-3 text-sm">
 			{#if reportedIndexerResults.length > 0}
 				<div class="mb-2">
-					<span class="font-medium text-base-content/80"
-						>{searchMode === 'multiSeasonPack'
+					<span class="font-medium text-base-content/80">
+						{searchMode === 'multiSeasonPack'
 							? 'Searched (multi-pack matches / raw):'
-							: 'Raw results per indexer (before dedup & filtering):'}</span
-					>
+							: 'Raw results per indexer (before dedup & filtering):'}
+					</span>
 					<div class="mt-1 flex flex-wrap gap-2">
 						{#each reportedIndexerResults as result (result.indexerId)}
 							<div

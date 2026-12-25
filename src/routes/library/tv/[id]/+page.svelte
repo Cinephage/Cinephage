@@ -774,6 +774,7 @@
 			series.monitored = editData.monitored;
 			series.scoringProfileId = editData.scoringProfileId;
 			series.desiredResolution = editData.desiredResolution;
+			series.maxResolution = editData.maxResolution;
 			series.seasonFolder = editData.seasonFolder;
 			series.seriesType = editData.seriesType;
 			series.wantsSubtitles = editData.wantsSubtitles;
@@ -874,7 +875,9 @@
 			const result = await deleteSeason(deletingSeasonId, deleteFiles);
 
 			if (result.success) {
-				toasts.success(m.toast_library_tvDetail_seasonFilesDeleted());
+				toasts.success(
+					deleteFiles ? m.toast_library_tvDetail_seasonFilesDeleted() : m.library_filesUnmatched()
+				);
 				// Mark all episodes in this season as missing
 				const updatedSeasons = seasons.map((s) =>
 					s.id === deletingSeasonId
@@ -931,7 +934,9 @@
 			const result = await deleteEpisode(deletingEpisodeId, deleteFiles);
 
 			if (result.success) {
-				toasts.success(m.toast_library_tvDetail_episodeFilesDeleted());
+				toasts.success(
+					deleteFiles ? m.toast_library_tvDetail_episodeFilesDeleted() : m.library_filesUnmatched()
+				);
 				// Mark episode as missing (hasFile: false) instead of removing it
 				const updatedSeasons = seasons.map((season) => {
 					const hasEpisode = season.episodes.some((e) => e.id === deletingEpisodeId);
@@ -1898,14 +1903,16 @@
 						</button>
 					{/if}
 					{#if isAdminUser}
-						<button
-							class="btn gap-1 btn-ghost btn-sm"
-							onclick={() => (isRenameModalOpen = true)}
-							title={m.library_tvDetail_renameFilesTitle()}
-						>
-							<FileEdit class="h-4 w-4" />
-							{m.library_tvDetail_rename()}
-						</button>
+						{#if seriesForDisplay.episodeFileCount > 0}
+							<button
+								class="btn gap-1 btn-ghost btn-sm"
+								onclick={() => (isRenameModalOpen = true)}
+								title={m.library_tvDetail_renameFilesTitle()}
+							>
+								<FileEdit class="h-4 w-4" />
+								{m.library_tvDetail_rename()}
+							</button>
+						{/if}
 					{/if}
 					{#if isAdminUser}
 						<button

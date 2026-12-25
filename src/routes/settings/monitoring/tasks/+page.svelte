@@ -315,9 +315,9 @@
 		<div class="alert-sm alert items-start alert-error sm:items-center">
 			<XCircle class="h-5 w-5 shrink-0" />
 			<span class="wrap-break-word">{errorMessage}</span>
-			<button class="btn ml-auto btn-ghost btn-xs" onclick={() => (errorMessage = null)}
-				>{m.settings_tasks_dismiss()}</button
-			>
+			<button class="btn ml-auto btn-ghost btn-xs" onclick={() => (errorMessage = null)}>
+				{m.settings_tasks_dismiss()}
+			</button>
 		</div>
 	{/if}
 
@@ -325,9 +325,9 @@
 		<div class="alert-sm alert items-start alert-success sm:items-center">
 			<CheckCircle2 class="h-5 w-5 shrink-0" />
 			<span class="wrap-break-word">{successMessage}</span>
-			<button class="btn ml-auto btn-ghost btn-xs" onclick={() => (successMessage = null)}
-				>{m.settings_tasks_dismiss()}</button
-			>
+			<button class="btn ml-auto btn-ghost btn-xs" onclick={() => (successMessage = null)}>
+				{m.settings_tasks_dismiss()}
+			</button>
 		</div>
 	{/if}
 

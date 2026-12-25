@@ -134,6 +134,39 @@ describe('LanguageStage (require-mode gate)', () => {
 		expect(result.accepted).toBe(true);
 	});
 
+	it('does not take a word of the film name for a language tag', async () => {
+		// "Italian" is part of the name; the release itself is untagged and an
+		// untagged release is never rejected.
+		resolveMock.mockResolvedValue(preference({ mode: 'require' }));
+		const result = await stage.evaluate(ctx('The.Italian.Job.2003.1080p.BluRay.x264-GROUP'));
+		expect(result.accepted).toBe(true);
+	});
+
+	it('still judges the tags of a release whose name holds a language word', async () => {
+		resolveMock.mockResolvedValue(preference({ mode: 'require' }));
+		const unwanted = await stage.evaluate(
+			ctx('The.Italian.Job.2003.GERMAN.1080p.BluRay.x264-GROUP')
+		);
+		expect(unwanted.accepted).toBe(false);
+		expect(unwanted.details).toMatchObject({ evidence: ['de'] });
+
+		const wanted = await stage.evaluate(
+			ctx('The.Italian.Job.2003.SPANiSH.1080p.BluRay.x264-GROUP')
+		);
+		expect(wanted.accepted).toBe(true);
+	});
+
+	it('judges the German tag an old-style release carries in front of the year', async () => {
+		resolveMock.mockResolvedValue(preference({ mode: 'require' }));
+		const tagged = await stage.evaluate(ctx('Der.Titel.German.2011.PAL.DVDR-GROUP'));
+		expect(tagged.accepted).toBe(false);
+		expect(tagged.details).toMatchObject({ evidence: ['de'] });
+
+		// The same position holds a word of the name here: untagged, never rejected.
+		const named = await stage.evaluate(ctx('The.Good.German.2006.720p.HDTV.x264-GROUP'));
+		expect(named.accepted).toBe(true);
+	});
+
 	it('is disabled under force (manual override wins)', () => {
 		expect(stage.isEnabled(ctx('Movie.2026.1080p.x264', true))).toBe(false);
 	});

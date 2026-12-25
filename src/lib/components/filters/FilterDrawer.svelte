@@ -70,7 +70,7 @@
 			</button>
 		</div>
 
-		<div class="flex-1 [scrollbar-width:none] overflow-y-auto p-4 [&::-webkit-scrollbar]:hidden">
+		<div class="flex-1 scrollbar-none overflow-y-auto p-4 [&::-webkit-scrollbar]:hidden">
 			<FilterPanel {groups} {onchange} />
 		</div>
 

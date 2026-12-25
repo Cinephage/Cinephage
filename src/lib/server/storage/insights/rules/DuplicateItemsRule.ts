@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { movieFiles, movies } from '#lib/server/db/schema.js';
+import { albumCountLabel, findDuplicateTrackAlbums } from '../../music-storage.js';
 import type { StorageInsightRule, RuleContext, InsightFinding } from '../types.js';
 
 /**
@@ -62,22 +63,29 @@ export class DuplicateItemsRule implements StorageInsightRule {
 
 		const duplicates = [...movieMap.values()];
 
-		if (duplicates.length === 0) return [];
+		const albums = findDuplicateTrackAlbums(ctx.db);
+		const totalDupes = duplicates.length + albums.length;
+		if (totalDupes === 0) return [];
 
-		const totalDupes = duplicates.length;
+		const parts: string[] = [];
+		if (duplicates.length > 0) {
+			parts.push(`${duplicates.length} Movie${duplicates.length === 1 ? '' : 's'}`);
+		}
+		if (albums.length > 0) parts.push(albumCountLabel(albums.length));
 		return [
 			{
 				type: this.type,
 				severity: 'warning',
 				scope: 'global',
 				title: `Duplicate items`,
-				summary: `${totalDupes} Movie${totalDupes === 1 ? ' has' : 's have'} multiple files. You may want to remove duplicates to reclaim space.`,
+				summary: `${parts.join(' and ')} ${totalDupes === 1 ? 'has' : 'have'} multiple files. You may want to remove duplicates to reclaim space.`,
 				details: {
 					items: duplicates.map((d) => ({
 						tmdbId: d.tmdbId,
 						title: d.title,
 						fileCount: d.fileCount
-					}))
+					})),
+					albums
 				},
 				itemCount: totalDupes
 			}

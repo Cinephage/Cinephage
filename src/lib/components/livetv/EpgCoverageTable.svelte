@@ -196,11 +196,11 @@
 									value={epg.now.progress * 100}
 									max="100"
 								></progress>
-								<span class="text-xs text-base-content/50"
-									>{m.livetv_channelLineupRow_minutesLeft({
+								<span class="text-xs text-base-content/50">
+									{m.livetv_channelLineupRow_minutesLeft({
 										count: epg.now.remainingMinutes
-									})}</span
-								>
+									})}
+								</span>
 							</div>
 						{:else}
 							<div class="text-sm text-base-content/40">{m.livetv_epgCoverage_noData()}</div>
@@ -304,11 +304,11 @@
 											value={epg.now.progress * 100}
 											max="100"
 										></progress>
-										<span class="text-xs text-base-content/50"
-											>{m.livetv_channelLineupRow_minutesLeft({
+										<span class="text-xs text-base-content/50">
+											{m.livetv_channelLineupRow_minutesLeft({
 												count: epg.now.remainingMinutes
-											})}</span
-										>
+											})}
+										</span>
 									</div>
 								{:else}
 									<span class="text-sm text-base-content/40">{m.livetv_epgCoverage_noData()}</span>

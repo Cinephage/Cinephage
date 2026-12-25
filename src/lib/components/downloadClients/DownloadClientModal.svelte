@@ -107,9 +107,11 @@
 	let removeAfterImport = $state(false);
 	let allowMovies = $state(true);
 	let allowTv = $state(true);
+	let allowMusic = $state(true);
 
 	let movieCategory = $state('movies');
 	let tvCategory = $state('tv');
+	let musicCategory = $state('music');
 
 	let recentPriority = $state<'normal' | 'high' | 'force'>('normal');
 	let olderPriority = $state<'normal' | 'high' | 'force'>('normal');
@@ -290,6 +292,8 @@
 			const dcClient = client as DownloadClient | undefined;
 			movieCategory = dcClient?.movieCategory ?? 'movies';
 			tvCategory = dcClient?.tvCategory ?? 'tv';
+			// A new client starts with one; an existing one shows what it really has.
+			musicCategory = dcClient ? (dcClient.categoryMap?.music ?? '') : 'music';
 			recentPriority = dcClient?.recentPriority ?? 'normal';
 			olderPriority = dcClient?.olderPriority ?? 'normal';
 			initialState = dcClient?.initialState ?? 'start';
@@ -299,6 +303,7 @@
 			seedTimeLimit = dcClient?.seedTimeLimit != null ? String(dcClient.seedTimeLimit) : '';
 			allowMovies = dcClient?.allowMovies ?? true;
 			allowTv = dcClient?.allowTv ?? true;
+			allowMusic = dcClient?.allowMusic ?? true;
 			downloadPathLocal = dcClient?.downloadPathLocal ?? '';
 			downloadPathRemote = dcClient?.downloadPathRemote ?? '';
 			tempPathLocal = dcClient?.tempPathLocal ?? '';
@@ -365,6 +370,7 @@
 			password,
 			movieCategory,
 			tvCategory,
+			musicCategory,
 			recentPriority,
 			olderPriority,
 			initialState,
@@ -381,7 +387,8 @@
 			apiToken,
 			removeAfterImport,
 			allowMovies,
-			allowTv
+			allowTv,
+			allowMusic
 		};
 		return serializeDownloadClientForm(formState, isNntpServer, mode);
 	}
@@ -571,6 +578,7 @@
 					bind:removeAfterImport
 					bind:allowMovies
 					bind:allowTv
+					bind:allowMusic
 					{mode}
 					{hasApiToken}
 					selectedDefinitionName={selectedDefinition?.name ?? ''}
@@ -610,6 +618,7 @@
 							bind:priority
 							bind:movieCategory
 							bind:tvCategory
+							bind:musicCategory
 							bind:recentPriority
 							bind:olderPriority
 							bind:initialState

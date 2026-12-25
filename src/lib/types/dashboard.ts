@@ -56,6 +56,7 @@ export interface RecentlyAddedAlbum {
 	hasFile: boolean | null;
 	monitored: boolean | null;
 	trackCount: number | null;
+	missingTrackCount: number;
 	/** True when a local cover or a MusicBrainz edition can serve the art. */
 	hasCover: boolean;
 	added: string | null;
@@ -102,6 +103,13 @@ export interface DashboardStats {
 		withFile: number;
 		missing: number;
 		monitored: number;
+	};
+	/** The files under those albums, counted the way episodes are for TV. */
+	tracks: {
+		total: number;
+		withFile: number;
+		missing: number;
+		unmonitoredMissing: number;
 	};
 	activeDownloads: number;
 	queuedDownloads: number;

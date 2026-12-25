@@ -22,6 +22,7 @@ const deleteHistorySchema = z.object({
  * - indexer: Filter by indexer name
  * - releaseGroup: Filter by release group
  * - resolution: Filter by resolution (e.g., '1080p', '4K')
+ * - audioCodec: Filter by audio codec (e.g., 'flac', 'eac3')
  * - isUpgrade: Filter for upgrades only ('true', 'false')
  * - includeNoResults: Include 'no_results' activities ('true', 'false') - defaults to false
  * - downloadClientId: Filter by download client ID
@@ -43,6 +44,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		const indexer = url.searchParams.get('indexer') || undefined;
 		const releaseGroup = url.searchParams.get('releaseGroup') || undefined;
 		const resolution = url.searchParams.get('resolution') || undefined;
+		const audioCodec = url.searchParams.get('audioCodec') || undefined;
 		const isUpgradeParam = url.searchParams.get('isUpgrade');
 		const includeNoResultsParam = url.searchParams.get('includeNoResults');
 		const downloadClientId = url.searchParams.get('downloadClientId') || undefined;
@@ -64,6 +66,7 @@ export const GET: RequestHandler = async ({ url }) => {
 			indexer,
 			releaseGroup,
 			resolution,
+			audioCodec,
 			isUpgrade: isUpgradeParam === 'true' ? true : isUpgradeParam === 'false' ? false : undefined,
 			includeNoResults: includeNoResultsParam === 'true' ? true : undefined,
 			downloadClientId,

@@ -93,6 +93,8 @@ export interface SearchMode {
 	supportedParams: SearchParam[];
 	/** Optional: specific search path for this mode */
 	searchPath?: string;
+	/** True when the server's own capabilities answer offers this mode, not just the definition */
+	confirmedByServer?: boolean;
 }
 
 /**

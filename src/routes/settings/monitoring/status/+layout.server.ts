@@ -8,6 +8,10 @@ import {
 	movieFiles,
 	series,
 	episodeFiles,
+	trackFiles,
+	tracks,
+	albums,
+	artists,
 	storageInsights
 } from '#lib/server/db/schema.js';
 import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
@@ -19,6 +23,7 @@ import {
 	extractContainer,
 	heightToResolution
 } from '#lib/server/storage/reconciliation/matchers.js';
+import { audioQualityLabel } from '#lib/server/storage/music-storage.js';
 
 /** One row of a ranked list (Most Played, Largest Files). */
 export type RankedMediaItem = {
@@ -151,6 +156,10 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 		})
 		.from(episodeFiles)
 		.all();
+	const localTrackFiles = db
+		.select({ albumId: trackFiles.albumId, format: trackFiles.format })
+		.from(trackFiles)
+		.all();
 	const localFiles: Array<{ quality: unknown; mediaInfo: unknown }> = [
 		...localMovieFiles.map((f) => ({ quality: f.quality, mediaInfo: f.mediaInfo })),
 		...localEpisodeFiles.map((f) => ({ quality: f.quality, mediaInfo: f.mediaInfo }))
@@ -158,7 +167,8 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 
 	const uniqueItems =
 		new Set(localMovieFiles.map((f) => f.movieId)).size +
-		new Set(localEpisodeFiles.map((f) => f.seriesId)).size;
+		new Set(localEpisodeFiles.map((f) => f.seriesId)).size +
+		new Set(localTrackFiles.map((f) => f.albumId)).size;
 
 	function tallyLocalFiles(
 		extractLabel: (
@@ -186,7 +196,16 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 	// left out rather than guessed SDR. Same classification as the Media
 	// Explorer HDR filter, so a chart segment and its filter agree.
 	const hdrBreakdown = tallyLocalFiles((q, m) => classifyHdr(q, m));
-	const audioCodecBreakdown = tallyLocalFiles((_q, m) => extractAudioCodec(m));
+	// Tracks join the audio chart only: the others describe video.
+	const audioCounts = new Map(
+		tallyLocalFiles((_q, m) => extractAudioCodec(m)).map((entry) => [entry.label, entry.count])
+	);
+	for (const { format } of localTrackFiles) {
+		if (format) audioCounts.set(format, (audioCounts.get(format) ?? 0) + 1);
+	}
+	const audioCodecBreakdown = [...audioCounts.entries()]
+		.map(([label, count]) => ({ label, count }))
+		.sort((a, b) => b.count - a.count);
 	const containerBreakdown = tallyLocalFiles((_q, m) => extractContainer(m));
 
 	const syncedServersResult =
@@ -391,7 +410,35 @@ export const load: LayoutServerLoad = async ({ parent }) => {
 			f.mediaInfo as Parameters<typeof extractVideoCodec>[1]
 		)
 	});
+	const topTrackFiles = db
+		.select({
+			albumId: albums.id,
+			albumTitle: albums.title,
+			artistName: artists.name,
+			trackTitle: tracks.title,
+			fileSize: trackFiles.sizeBytes,
+			format: trackFiles.format,
+			bitDepth: trackFiles.bitDepth,
+			sampleRateHz: trackFiles.sampleRateHz,
+			bitrateKbps: trackFiles.bitrateKbps
+		})
+		.from(trackFiles)
+		.innerJoin(albums, eq(trackFiles.albumId, albums.id))
+		.innerJoin(artists, eq(albums.artistId, artists.id))
+		.leftJoin(tracks, eq(trackFiles.trackId, tracks.id))
+		.where(sql`${trackFiles.sizeBytes} IS NOT NULL`)
+		.orderBy(desc(trackFiles.sizeBytes))
+		.limit(5)
+		.all();
+	const largestTracks: RankedMediaItem[] = topTrackFiles.map((f) => ({
+		title: `${f.artistName} - ${f.trackTitle ?? f.albumTitle}`,
+		href: `/library/music/${f.albumId}`,
+		fileSize: f.fileSize,
+		resolution: audioQualityLabel(f),
+		videoCodec: f.format
+	}));
 	const largestItems = [
+		...largestTracks,
 		...topMovieFiles.map((f) => describeLargest(f, f.title, `/library/movie/${f.id}`)),
 		...topEpisodeFiles.map((f) => describeLargest(f, f.seriesName, `/library/tv/${f.id}`))
 	]

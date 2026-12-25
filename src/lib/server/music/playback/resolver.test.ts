@@ -334,4 +334,22 @@ describe('resolveTrackStream (local file)', () => {
 		});
 		expect(ytdlp.searchYoutube).not.toHaveBeenCalled();
 	});
+
+	it('resolves the provider for a track whose only file is a .strm shortcut', async () => {
+		const { albumId, tracks } = seedAlbum();
+		writeFileSync(join(dir, '02 Get Down.strm'), 'http://cinephage.test/stream\n');
+		testDb.db.update(schema.albums).set({ path: dir }).where(eq(schema.albums.id, albumId)).run();
+		testDb.db
+			.insert(schema.trackFiles)
+			.values({ id: 'tf-strm', albumId, trackId: tracks[1], relativePath: '02 Get Down.strm' })
+			.run();
+		ytdlp.searchYoutube.mockResolvedValue([
+			{ id: 'vid-2', title: 'Chris Webby - Get Down', duration: 196, channel: 'Chris Webby' }
+		]);
+		ytdlp.resolveAudio.mockResolvedValue(AUDIO);
+
+		const outcome = await resolveTrackStream(tracks[1]);
+
+		expect(outcome.status === 'ok' && outcome.stream.source).toBe('youtube');
+	});
 });

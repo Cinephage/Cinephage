@@ -711,6 +711,9 @@ function buildCandidate(args: {
 		downloadUrl: null,
 		magnetUrl: null,
 		infoHash: null,
+		// Soulseek has no publish date of its own - a result is "found now", not
+		// aged like an indexer's NZB/torrent, so the age column reads as fresh.
+		publishDate: new Date(),
 		isAudioCategory: true,
 		relevance: 1,
 		format: grade.parsed.format,

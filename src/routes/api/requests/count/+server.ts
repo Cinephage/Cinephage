@@ -58,10 +58,7 @@ export const GET: RequestHandler = async (event) => {
 	};
 
 	const globalSettings = await getRequestSettingsService().getRequestSettings();
-	const selectableProfiles = await getRequestService().getSelectableProfiles(
-		requester,
-		globalSettings
-	);
+	const limits = await getRequestService().getQualityLimits(requester, globalSettings);
 
 	return Response.json({
 		success: true,
@@ -69,8 +66,9 @@ export const GET: RequestHandler = async (event) => {
 		quota,
 		autoApprove,
 		tvQuotaUnit: globalSettings.tvQuotaUnit,
-		selectableProfiles,
-		selectableResolutions: getRequestService().getSelectableResolutions(requester, globalSettings),
+		selectableProfiles: await getRequestService().getSelectableProfiles(limits),
+		selectableResolutions: limits.resolutions,
+		maxResolution: limits.maxResolution,
 		streamAvailable: await isStreamPlaceholderAvailable()
 	});
 };

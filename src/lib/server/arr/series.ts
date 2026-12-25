@@ -275,7 +275,7 @@ export async function buildSeriesLookup(term: string): Promise<Record<string, un
 		const found = await tmdb.findByExternalId(String(tvdbId), 'tvdb_id');
 		const tmdbId = found.tv_results?.[0]?.id;
 		if (!tmdbId) return [];
-		const show = await buildSeriesLookupByTmdbId(tmdbId);
+		const show = await buildSeriesLookupByTmdbId(tmdbId, tvdbId);
 		return show ? [show] : [];
 	}
 
@@ -303,8 +303,36 @@ export async function buildSeriesLookup(term: string): Promise<Record<string, un
 	});
 }
 
+/**
+ * Season list of a series that is not in the library yet.
+ *
+ * Clients build the `seasons` array of their add request from this list:
+ * Seerr's addSeries() marks the requested seasons in it, so an empty list
+ * turns every per-season request into an add without a season selection
+ * (Seerr 3.5.2), or into a failed request (its develop branch refuses a
+ * request when none of the requested seasons is listed). The flags are
+ * real Sonarr's lookup defaults (every regular season monitored, specials
+ * not), so a client that posts the lookup result back unchanged gets the
+ * same seasons monitored as it did while this list was empty.
+ */
+function buildLookupSeasons(
+	tmdbSeasons: Array<{ season_number: number }> | undefined
+): Array<{ seasonNumber: number; monitored: boolean }> {
+	return (tmdbSeasons ?? [])
+		.map((season) => season.season_number)
+		.filter((seasonNumber) => Number.isInteger(seasonNumber) && seasonNumber >= 0)
+		.sort((a, b) => a - b)
+		.map((seasonNumber) => ({ seasonNumber, monitored: seasonNumber > 0 }));
+}
+
+/**
+ * `lookedUpTvdbId` is the id of a `tvdb:<id>` term. It is echoed for a
+ * series that is not in the library yet, because TVDB is the identity a
+ * Sonarr client adds by and the TMDB details fetched here do not carry it.
+ */
 export async function buildSeriesLookupByTmdbId(
-	tmdbId: number
+	tmdbId: number,
+	lookedUpTvdbId?: number
 ): Promise<Record<string, unknown> | null> {
 	// See movies.ts buildMovieLookupByTmdbId - real Sonarr returns the real
 	// library entry here when one already exists, not always a "not yet
@@ -331,8 +359,9 @@ export async function buildSeriesLookupByTmdbId(
 			overview: details.overview ?? '',
 			images: buildMovieImages(details.poster_path, details.backdrop_path),
 			remotePoster: tmdbPosterUrl(details.poster_path),
-			seasons: [],
+			seasons: buildLookupSeasons(details.seasons),
 			year: details.first_air_date ? Number.parseInt(details.first_air_date.slice(0, 4), 10) : 0,
+			...(lookedUpTvdbId ? { tvdbId: lookedUpTvdbId } : {}),
 			tmdbId: details.id,
 			titleSlug: titleSlugFor(details.id),
 			cleanTitle: cleanTitleFor(details.name),

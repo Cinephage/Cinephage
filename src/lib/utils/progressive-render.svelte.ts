@@ -39,13 +39,14 @@ export function createProgressiveRenderer<T>(
 	let sentinel = $state<HTMLElement | undefined>(undefined);
 	let isLoadingMore = $state(false);
 
-	// Track the source array identity so we can reset on filter/sort changes.
+	// Track which items the source holds so we can reset on filter/sort changes,
+	// but not when an item is only updated in place (that would lose the scroll position).
 	// Using $effect ensures state mutations happen outside of $derived.
-	let trackedRef: T[] | null = null;
+	let trackedKeys: unknown[] = [];
 	$effect(() => {
-		const current = source();
-		if (current !== trackedRef) {
-			trackedRef = current;
+		const keys = source().map((item) => (item as { id?: unknown }).id ?? item);
+		if (keys.length !== trackedKeys.length || keys.some((key, i) => key !== trackedKeys[i])) {
+			trackedKeys = keys;
 			visibleCount = batchSize;
 		}
 	});

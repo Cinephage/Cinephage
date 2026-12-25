@@ -172,9 +172,9 @@
 									<span>{formatYear(item)}</span>
 								{/if}
 								{#if item.original_language}
-									<span class="badge badge-outline badge-xs"
-										>{item.original_language.toUpperCase()}</span
-									>
+									<span class="badge badge-outline badge-xs">
+										{item.original_language.toUpperCase()}
+									</span>
 								{/if}
 							</div>
 						</div>

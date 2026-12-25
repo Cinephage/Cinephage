@@ -36,6 +36,7 @@ export {
 	readClearedFacets,
 	readSelection,
 	removeFacetId,
+	stringIdsFrom,
 	withFacetOp,
 	writeSelection,
 	type ActiveFilterView

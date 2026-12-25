@@ -22,3 +22,13 @@ export async function cachedByKey<T>(key: string, load: () => Promise<T>): Promi
 	store.set(key, { at: Date.now(), value });
 	return value;
 }
+
+/**
+ * A library add/remove just changed what these pages would compute (in-library
+ * flags, discography membership, counts), and there's no cheap way to know
+ * which cached keys that touches from here - so clear everything rather than
+ * serve a stale page for up to 10 more minutes.
+ */
+export function invalidatePageCache(): void {
+	store.clear();
+}
