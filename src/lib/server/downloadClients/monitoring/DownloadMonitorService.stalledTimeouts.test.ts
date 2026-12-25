@@ -15,7 +15,12 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vites
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
-import { downloadClients, downloadQueue, monitoringSettings } from '#lib/server/db/schema.js';
+import {
+	downloadClients,
+	downloadQueue,
+	monitoringSettings,
+	movies
+} from '#lib/server/db/schema.js';
 
 const testDb = createTestDb();
 
@@ -236,5 +241,56 @@ describe('two-tier stalled download policy', () => {
 
 		expect(removeDownload).toHaveBeenCalledTimes(1);
 		expect((await getRow(row.id))?.status).toBe('failed');
+	});
+});
+
+describe('search after a stalled timeout', () => {
+	/** The search runs in the background; wait for the one started last. */
+	const researchDone = () =>
+		(getDownloadMonitor() as unknown as { lastResearch: Promise<void> }).lastResearch;
+
+	/** A monitored movie without a file whose only download timed out as stalled. */
+	async function insertMovieWithTimedOutDownload(consecutiveFailureCount: number) {
+		const movieId = randomUUID();
+		await testDb.db.insert(movies).values({
+			id: movieId,
+			tmdbId: 501,
+			title: 'A Movie',
+			path: '/movies/a-movie',
+			monitored: true,
+			hasFile: false,
+			consecutiveFailureCount
+		});
+		const row = await insertStalledRow(THREE_DAYS_MS + 60 * 60_000, 0);
+		await testDb.db.update(downloadQueue).set({ movieId }).where(eq(downloadQueue.id, row.id));
+		return movieId;
+	}
+
+	beforeEach(() => {
+		searchForMovie.mockClear();
+	});
+
+	it('searches the movie again right away', async () => {
+		const movieId = await insertMovieWithTimedOutDownload(0);
+
+		await runStalledHandler();
+		await researchDone();
+
+		expect(removeDownload).toHaveBeenCalledTimes(1);
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+		expect(searchForMovie).toHaveBeenCalledWith(expect.objectContaining({ movieId }));
+	});
+
+	it('does not search a movie that this failure brings to the failure cap (#658)', async () => {
+		const movieId = await insertMovieWithTimedOutDownload(4);
+
+		await runStalledHandler();
+		await researchDone();
+
+		// Removed, failed and counted as before; only the search is left out.
+		expect(removeDownload).toHaveBeenCalledTimes(1);
+		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
+		expect(movie.consecutiveFailureCount).toBe(5);
+		expect(searchForMovie).not.toHaveBeenCalled();
 	});
 });

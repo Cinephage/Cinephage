@@ -18,7 +18,16 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vites
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
-import { downloadClients, downloadQueue, blocklist, movies } from '#lib/server/db/schema.js';
+import {
+	downloadClients,
+	downloadQueue,
+	blocklist,
+	episodes,
+	monitoringSettings,
+	movies,
+	seasons,
+	series
+} from '#lib/server/db/schema.js';
 import type { DownloadClient } from '#lib/types/downloadClient.js';
 import type { DownloadInfo } from '../core/interfaces';
 
@@ -42,6 +51,19 @@ vi.mock('#lib/server/db/index.js', () => ({
 		return testDb.sqlite;
 	},
 	initializeDatabase: vi.fn().mockResolvedValue(undefined)
+}));
+
+const removeDownload = vi.fn().mockResolvedValue(undefined);
+vi.mock('../DownloadClientManager', () => ({
+	getDownloadClientManager: () => ({
+		getClientInstance: vi.fn().mockResolvedValue({ removeDownload })
+	})
+}));
+
+const searchForMovie = vi.fn().mockResolvedValue({ success: true, releaseName: 'Other.Release' });
+const searchBulkEpisodes = vi.fn().mockResolvedValue({ results: [], summary: { grabbed: 1 } });
+vi.mock('#lib/server/library/searchOnAdd/index.js', () => ({
+	searchOnAdd: { searchForMovie, searchBulkEpisodes }
 }));
 
 const { getDownloadMonitor } = await import('./DownloadMonitorService');
@@ -325,5 +347,307 @@ describe('updateQueueItem auto-blocklists on the generic failed transition (issu
 			.from(blocklist)
 			.where(eq(blocklist.title, 'Still.Downloading.2024'));
 		expect(entries).toHaveLength(0);
+	});
+});
+
+describe('updateQueueItem searches again after a client-reported failure', () => {
+	const research = () => getDownloadMonitor() as unknown as { lastResearch: Promise<void> };
+
+	/** The search runs in the background; wait for the one this test started, if any. */
+	const researchDone = () => research().lastResearch;
+
+	const clientFailure = () =>
+		makeDownload({ status: 'error', errorMessage: 'Aborted, cannot be completed' });
+
+	async function insertMovie(overrides: Partial<typeof movies.$inferInsert> = {}) {
+		const id = randomUUID();
+		await testDb.db.insert(movies).values({
+			id,
+			tmdbId: Math.floor(Math.random() * 1e6),
+			title: 'A Movie',
+			path: `/movies/${id}`,
+			monitored: true,
+			hasFile: false,
+			...overrides
+		});
+		return id;
+	}
+
+	/** A series with its first season, both monitored unless the test says otherwise. */
+	async function insertShow(overrides: { seriesMonitored?: boolean } = {}) {
+		const seriesId = randomUUID();
+		await testDb.db.insert(series).values({
+			id: seriesId,
+			tmdbId: Math.floor(Math.random() * 1e6),
+			title: 'A Show',
+			path: `/tv/${seriesId}`,
+			monitored: overrides.seriesMonitored ?? true
+		});
+		const seasonId = randomUUID();
+		await testDb.db.insert(seasons).values({ id: seasonId, seriesId, seasonNumber: 1 });
+		return { seriesId, seasonId };
+	}
+
+	async function failureCount(movieId: string) {
+		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
+		return movie.consecutiveFailureCount;
+	}
+
+	beforeEach(() => {
+		testDb.db.delete(monitoringSettings).run();
+		vi.clearAllMocks();
+		// Forget the search of the test before.
+		research().lastResearch = Promise.resolve();
+	});
+
+	it('searches the movie again right away when the client fails an automatic grab', async () => {
+		const movieId = await insertMovie();
+		const row = await insertQueueRow({
+			protocol: 'usenet',
+			title: 'A.Movie.2024.1080p.WEB-GRP',
+			movieId,
+			isAutomatic: true
+		});
+		// The failed release has to be on the blocklist before the search runs,
+		// or the search would grab it again.
+		let blocklistedWhenSearching = 0;
+		searchForMovie.mockImplementationOnce(async () => {
+			blocklistedWhenSearching = (await testDb.db.select().from(blocklist)).length;
+			return { success: true, releaseName: 'Other.Release' };
+		});
+
+		await callUpdateQueueItem(row, clientFailure());
+		await researchDone();
+
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+		expect(searchForMovie).toHaveBeenCalledWith(
+			expect.objectContaining({ movieId, bypassMonitoring: false })
+		);
+		expect(blocklistedWhenSearching).toBe(1);
+	});
+
+	it('keeps the failed row and leaves the job in the client', async () => {
+		const row = await insertQueueRow({
+			protocol: 'usenet',
+			movieId: await insertMovie(),
+			isAutomatic: true
+		});
+
+		await callUpdateQueueItem(row, clientFailure());
+		await researchDone();
+
+		const updated = await getRow(row.id);
+		expect(updated?.status).toBe('failed');
+		expect(updated?.errorMessage).toBe('Aborted, cannot be completed');
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('does not replace a manual grab', async () => {
+		const row = await insertQueueRow({
+			protocol: 'usenet',
+			title: 'Manual.Grab.2024.1080p.WEB-GRP',
+			movieId: await insertMovie(),
+			isAutomatic: false
+		});
+
+		await callUpdateQueueItem(row, clientFailure());
+		await researchDone();
+
+		expect(searchForMovie).not.toHaveBeenCalled();
+		// The release itself is still blocklisted, as before (#618).
+		const entries = await testDb.db
+			.select()
+			.from(blocklist)
+			.where(eq(blocklist.title, 'Manual.Grab.2024.1080p.WEB-GRP'));
+		expect(entries).toHaveLength(1);
+	});
+
+	it('searches the monitored episodes that still lack a file, as an automatic search', async () => {
+		const { seriesId, seasonId } = await insertShow();
+		const [missing, unmonitored, present] = [randomUUID(), randomUUID(), randomUUID()];
+		const episode = { seriesId, seasonId, seasonNumber: 1 };
+		await testDb.db.insert(episodes).values([
+			{ ...episode, id: missing, episodeNumber: 1, monitored: true, hasFile: false },
+			{ ...episode, id: unmonitored, episodeNumber: 2, monitored: false, hasFile: false },
+			{ ...episode, id: present, episodeNumber: 3, monitored: true, hasFile: true }
+		]);
+		const row = await insertQueueRow({
+			protocol: 'usenet',
+			seriesId,
+			seasonNumber: 1,
+			episodeIds: [missing, unmonitored, present],
+			isAutomatic: true
+		});
+
+		await callUpdateQueueItem(row, clientFailure());
+		await researchDone();
+
+		expect(searchBulkEpisodes).toHaveBeenCalledTimes(1);
+		expect(searchBulkEpisodes).toHaveBeenCalledWith([missing], undefined, {
+			searchSource: 'automatic'
+		});
+	});
+
+	it.each([
+		['an unmonitored movie', { monitored: false }],
+		['a movie whose automatic search is paused', { autoSearchPaused: true }],
+		// A failed upgrade: the scheduled upgrade search decides about the next one.
+		['a movie that already has a file', { hasFile: true }]
+	])('does not search %s', async (_name, movie) => {
+		const row = await insertQueueRow({
+			protocol: 'usenet',
+			movieId: await insertMovie(movie),
+			isAutomatic: true
+		});
+
+		await callUpdateQueueItem(row, clientFailure());
+		await researchDone();
+
+		expect((await getRow(row.id))?.status).toBe('failed');
+		expect(searchForMovie).not.toHaveBeenCalled();
+	});
+
+	it('does not search the episodes of a series that is no longer monitored', async () => {
+		const { seriesId, seasonId } = await insertShow({ seriesMonitored: false });
+		const episodeId = randomUUID();
+		await testDb.db.insert(episodes).values({
+			id: episodeId,
+			seriesId,
+			seasonId,
+			seasonNumber: 1,
+			episodeNumber: 1,
+			monitored: true,
+			hasFile: false
+		});
+		const row = await insertQueueRow({
+			protocol: 'usenet',
+			seriesId,
+			seasonNumber: 1,
+			episodeIds: [episodeId],
+			isAutomatic: true
+		});
+
+		await callUpdateQueueItem(row, clientFailure());
+		await researchDone();
+
+		expect(searchBulkEpisodes).not.toHaveBeenCalled();
+	});
+
+	it('does not search a movie that this failure brings to the failure cap (#658)', async () => {
+		const movieId = await insertMovie({ consecutiveFailureCount: 4 });
+		const row = await insertQueueRow({ protocol: 'usenet', movieId, isAutomatic: true });
+
+		await callUpdateQueueItem(row, clientFailure());
+		await researchDone();
+
+		expect(await failureCount(movieId)).toBe(5);
+		expect(searchForMovie).not.toHaveBeenCalled();
+	});
+
+	it('does not search when the failed release could not be blocklisted', async () => {
+		const { blocklistService } =
+			await import('#lib/server/monitoring/specifications/BlocklistSpecification.js');
+		const write = vi.spyOn(blocklistService, 'addToBlocklist').mockImplementation(() => {
+			throw new Error('database is locked');
+		});
+		try {
+			const movieId = await insertMovie();
+			const row = await insertQueueRow({ protocol: 'usenet', movieId, isAutomatic: true });
+
+			await callUpdateQueueItem(row, clientFailure());
+			await researchDone();
+
+			// Failed and counted as before. Only the search is left out: it
+			// would find the release that just failed again.
+			expect((await getRow(row.id))?.status).toBe('failed');
+			expect(await failureCount(movieId)).toBe(1);
+			expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+			expect(searchForMovie).not.toHaveBeenCalled();
+		} finally {
+			write.mockRestore();
+		}
+	});
+
+	it('does not search while automatic search is paused globally', async () => {
+		await testDb.db
+			.insert(monitoringSettings)
+			.values({ key: 'auto_search_globally_paused', value: 'true' });
+		const row = await insertQueueRow({
+			protocol: 'usenet',
+			movieId: await insertMovie(),
+			isAutomatic: true
+		});
+
+		await callUpdateQueueItem(row, clientFailure());
+		await researchDone();
+
+		expect((await getRow(row.id))?.status).toBe('failed');
+		expect(searchForMovie).not.toHaveBeenCalled();
+	});
+
+	it('searches the same movie at most once a day', async () => {
+		const movieId = await insertMovie();
+		const first = await insertQueueRow({ protocol: 'usenet', movieId, isAutomatic: true });
+		await callUpdateQueueItem(first, clientFailure());
+		await researchDone();
+
+		// The replacement fails too, the same day.
+		const second = await insertQueueRow({ protocol: 'usenet', movieId, isAutomatic: true });
+		await callUpdateQueueItem(second, clientFailure());
+		await researchDone();
+
+		expect((await getRow(second.id))?.status).toBe('failed');
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('searches once when the same job fails, runs again and fails again within a day', async () => {
+		const movieId = await insertMovie();
+		const row = await insertQueueRow({ protocol: 'usenet', movieId, isAutomatic: true });
+		await callUpdateQueueItem(row, clientFailure());
+		await researchDone();
+
+		// The client picks the job up again (a retry in the client, a repair).
+		await callUpdateQueueItem(
+			await getRow(row.id),
+			makeDownload({ status: 'downloading', progress: 0.4 })
+		);
+		const revived = await getRow(row.id);
+		expect(revived.status).toBe('downloading');
+		await callUpdateQueueItem(revived, clientFailure());
+		await researchDone();
+
+		expect((await getRow(row.id))?.status).toBe('failed');
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('searches the same episode at most once a day', async () => {
+		const { seriesId, seasonId } = await insertShow();
+		const [first, second] = [randomUUID(), randomUUID()];
+		const episode = { seriesId, seasonId, seasonNumber: 1, monitored: true, hasFile: false };
+		await testDb.db.insert(episodes).values([
+			{ ...episode, id: first, episodeNumber: 1 },
+			{ ...episode, id: second, episodeNumber: 2 }
+		]);
+		const failedDownloadOf = async (episodeIds: string[]) =>
+			callUpdateQueueItem(
+				await insertQueueRow({
+					protocol: 'usenet',
+					seriesId,
+					seasonNumber: 1,
+					episodeIds,
+					isAutomatic: true
+				}),
+				clientFailure()
+			);
+
+		await failedDownloadOf([first]);
+		await researchDone();
+		// A pack with both episodes fails the same day: only the episode that
+		// was not searched yet is searched.
+		await failedDownloadOf([first, second]);
+		await researchDone();
+
+		expect(searchBulkEpisodes).toHaveBeenCalledTimes(2);
+		expect(searchBulkEpisodes.mock.calls.map((call) => call[0])).toEqual([[first], [second]]);
 	});
 });
