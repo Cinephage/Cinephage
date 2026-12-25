@@ -62,11 +62,14 @@
 	let outdated = $derived(requestable === true && ownRequests[0]?.status === 'declined');
 
 	async function load(media: 'movie' | 'series' | 'music', id: string) {
+		// An album request is filed under the id of the provider it was made from.
+		const albumIds = [mbid, deezerAlbumId].filter(Boolean);
 		try {
 			const all = await listRequests({ take: 100 });
 			ownRequests = all.filter((r) =>
 				media === 'music'
-					? r.mediaType === media && (r.mbid === id || r.deezerAlbumId === id)
+					? r.mediaType === media &&
+						(albumIds.includes(r.mbid ?? '') || albumIds.includes(r.deezerAlbumId ?? ''))
 					: r.mediaType === media && String(r.tmdbId) === id
 			);
 		} catch {
