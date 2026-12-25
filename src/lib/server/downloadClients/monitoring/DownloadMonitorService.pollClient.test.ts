@@ -53,6 +53,7 @@ function makeClient(overrides: Partial<DownloadClient> = {}): DownloadClient {
 		removeAfterImport: false,
 		allowMovies: true,
 		allowTv: true,
+		allowMusic: true,
 		movieCategory: 'movies',
 		tvCategory: 'tv',
 		recentPriority: 'normal',
@@ -179,6 +180,56 @@ describe('pollClient - a row is only missing when the client says so', () => {
 		await expect(poll(makeClient(), raw, [row])).resolves.toBeTypeOf('number');
 		const after = await getRow(row.id);
 		expect(after.status).toBe('awaiting');
+	});
+});
+
+describe('pollClient - a row the client reports again after it went missing', () => {
+	it('does not charge the poll without the job to the import budget', async () => {
+		const row = await insertQueueRow();
+		const { raw: withoutTheJob } = makeInstance([], { [row.downloadId]: null });
+		await poll(makeClient(), withoutTheJob, [row]);
+		const missing = await getRow(row.id);
+		expect(missing.status).toBe('awaiting');
+		expect(missing.importAttempts).toBe(1);
+
+		const back = makeDownload({ hash: row.downloadId, status: 'downloading' });
+		const { raw: withTheJob } = makeInstance([back]);
+		await poll(makeClient(), withTheJob, [missing]);
+
+		const after = await getRow(row.id);
+		expect(after.status).toBe('downloading');
+		expect(after.importAttempts).toBe(0);
+	});
+
+	it('gives the import its full budget after many recovery rounds', async () => {
+		// Eleven backoff rounds: one more and the recovery would have given up.
+		// Carried into the import, that count fails the download on its first
+		// import request with "Import failed after 12 attempts".
+		const row = await insertQueueRow({
+			status: 'awaiting',
+			importAttempts: 11,
+			lastAttemptAt: new Date().toISOString()
+		});
+		const back = makeDownload({ hash: row.downloadId, status: 'downloading' });
+		const { raw } = makeInstance([back]);
+
+		await poll(makeClient(), raw, [row]);
+
+		const after = await getRow(row.id);
+		expect(after.status).toBe('downloading');
+		expect(after.importAttempts).toBe(0);
+	});
+
+	it('leaves the counter of a row that was never missing alone', async () => {
+		const row = await insertQueueRow({ status: 'paused', importAttempts: 3 });
+		const resumed = makeDownload({ hash: row.downloadId, status: 'downloading' });
+		const { raw } = makeInstance([resumed]);
+
+		await poll(makeClient(), raw, [row]);
+
+		const after = await getRow(row.id);
+		expect(after.status).toBe('downloading');
+		expect(after.importAttempts).toBe(3);
 	});
 });
 

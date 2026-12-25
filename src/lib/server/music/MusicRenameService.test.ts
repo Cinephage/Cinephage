@@ -11,7 +11,9 @@ import {
 	clearTestDb,
 	type TestDatabase
 } from '../../../test/db-helper.js';
-import { musicRenameService, musicTrackFileName } from './MusicRenameService.js';
+import { musicRenameService } from './MusicRenameService.js';
+import { musicAlbumFolder, musicTrackFileName } from './naming.js';
+import { DEFAULT_NAMING_CONFIG } from '#lib/server/library/naming/NamingService.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -82,17 +84,42 @@ afterAll(() => {
 	destroyTestDb(testDb);
 });
 
-describe('musicTrackFileName', () => {
-	it('pads the position and keeps the extension', () => {
+describe('music naming', () => {
+	const track = { trackNumber: 5, trackTitle: 'Crescendolls', discNumber: 1 };
+
+	it('names a track by number and title, adding the disc only on multi-disc albums', () => {
+		expect(musicTrackFileName(track, '.flac', DEFAULT_NAMING_CONFIG)).toBe(
+			'05 - Crescendolls.flac'
+		);
 		expect(
-			musicTrackFileName({ discNumber: 1, trackNumber: 5, title: 'Crescendolls' }, '.flac')
-		).toBe('05 - Crescendolls.flac');
+			musicTrackFileName(
+				{ ...track, discNumber: 2, multiDisc: true },
+				'.MP3',
+				DEFAULT_NAMING_CONFIG
+			)
+		).toBe('2-05 - Crescendolls.mp3');
 	});
 
-	it('prefixes later discs so two disc ones cannot collide', () => {
-		expect(musicTrackFileName({ discNumber: 2, trackNumber: 1, title: 'Something' }, '.mp3')).toBe(
-			'2-01 - Something.mp3'
+	it('returns null without a track number or title', () => {
+		expect(musicTrackFileName({ trackTitle: 'x' }, '.flac', DEFAULT_NAMING_CONFIG)).toBeNull();
+	});
+
+	it('builds Artist/Album (Year), keeping slashes in names from adding folders', () => {
+		const info = { albumArtist: 'AC/DC', album: 'Back in Black', year: 1980 };
+		expect(musicAlbumFolder(info, DEFAULT_NAMING_CONFIG)).toBe('AC-DC/Back in Black (1980)');
+		expect(musicAlbumFolder({ ...info, year: null }, DEFAULT_NAMING_CONFIG)).toBe(
+			'AC-DC/Back in Black'
 		);
+	});
+
+	it('renders quality and id tokens, dropping empty brackets', () => {
+		const config = {
+			...DEFAULT_NAMING_CONFIG,
+			musicTrackFileFormat: '{Track:00} {TrackTitle} [{AudioCodec} {SampleRate}] ({AlbumMbId})'
+		};
+		expect(
+			musicTrackFileName({ ...track, audioCodec: 'FLAC', sampleRateHz: 44100 }, '.flac', config)
+		).toBe('05 Crescendolls [FLAC 44.1kHz].flac');
 	});
 });
 

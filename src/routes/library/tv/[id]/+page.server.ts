@@ -144,6 +144,7 @@ export interface LibrarySeriesPageData {
 		rootFolderPath: string | null;
 		scoringProfileId: string | null;
 		desiredResolution: DesiredQuality | null;
+		maxResolution: DesiredQuality | null;
 		monitored: boolean | null;
 		seasonFolder: boolean | null;
 		seriesType: string | null;
@@ -225,6 +226,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 			rootFolderPath: rootFolders.path,
 			scoringProfileId: series.scoringProfileId,
 			desiredResolution: series.desiredResolution,
+			maxResolution: series.maxResolution,
 			monitored: series.monitored,
 			seasonFolder: series.seasonFolder,
 			seriesType: series.seriesType,

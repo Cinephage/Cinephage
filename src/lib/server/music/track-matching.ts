@@ -39,6 +39,19 @@ export function normalizeForMatch(value: string): string {
 }
 
 /**
+ * A barcode as the thing printed on the sleeve, not its encoding - UPC-12 and
+ * EAN-13 are the same number once the EAN's leading zero is dropped, and
+ * MusicBrainz and Deezer don't always agree on separators. Digits only, no
+ * leading zeros; `null` once that leaves nothing (an empty/absent barcode
+ * must never compare equal to another album's empty one).
+ */
+export function normalizeBarcode(raw: string | null | undefined): string | null {
+	if (!raw) return null;
+	const digits = raw.replace(/\D/g, '').replace(/^0+/, '');
+	return digits || null;
+}
+
+/**
  * Wording that decorates an edition without changing the work. Stripped before
  * comparing, so "Hey Jude (Remastered 2015)" still matches "Hey Jude" while
  * "Discovery Remixed" does not match "Discovery".

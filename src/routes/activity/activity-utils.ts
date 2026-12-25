@@ -5,6 +5,7 @@
  * can be tested in isolation and reused by sub-components.
  */
 
+import { getActivityAudioCodec } from '#lib/utils/audio-codec.js';
 import type {
 	ActivityFilters as FiltersType,
 	ActivityStatus,
@@ -263,6 +264,7 @@ export function buildFilterQueryString(f: FiltersType, tab: ActivityTab): string
 	if (f.indexer) params.set('indexer', f.indexer);
 	if (f.releaseGroup) params.set('releaseGroup', f.releaseGroup);
 	if (f.resolution) params.set('resolution', f.resolution);
+	if (f.audioCodec) params.set('audioCodec', f.audioCodec);
 	if (f.isUpgrade) params.set('isUpgrade', 'true');
 	if (f.includeNoResults) params.set('includeNoResults', 'true');
 	if (f.downloadClientId) params.set('downloadClientId', f.downloadClientId);
@@ -357,6 +359,10 @@ export function matchesActivityFilters(
 		if (activity.quality?.resolution?.toLowerCase() !== filters.resolution.toLowerCase()) {
 			return false;
 		}
+	}
+
+	if (filters.audioCodec && getActivityAudioCodec(activity) !== filters.audioCodec) {
+		return false;
 	}
 
 	if (filters.isUpgrade !== undefined && activity.isUpgrade !== filters.isUpgrade) {

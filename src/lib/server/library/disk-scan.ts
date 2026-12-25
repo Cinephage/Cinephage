@@ -186,6 +186,8 @@ export interface ScanResult {
 	unmatchedFiles: number;
 	duration: number;
 	error?: string;
+	/** The scan identified files itself, so no follow-up matching job is needed. */
+	matchedDuringScan?: boolean;
 }
 
 /**
@@ -987,7 +989,8 @@ export class DiskScanService extends EventEmitter {
 				},
 				'[DiskScan] Music library scan finished'
 			);
-			return await this.completeScan(scanRecordId, rootFolder.id, progress, startTime);
+			const result = await this.completeScan(scanRecordId, rootFolder.id, progress, startTime);
+			return { ...result, matchedDuringScan: true };
 		} catch (error) {
 			const failure = this.scanAborted ? new Error('Scan was cancelled') : error;
 			return await this.failScan(scanRecordId, rootFolder.id, progress, startTime, failure);

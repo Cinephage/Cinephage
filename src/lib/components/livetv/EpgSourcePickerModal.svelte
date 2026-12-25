@@ -179,9 +179,9 @@
 							<div class="flex items-center gap-2 text-xs text-base-content/50">
 								<span>{channel.accountName}</span>
 								<span>-</span>
-								<span
-									>{m.livetv_epgSourcePicker_programsCount({ count: channel.programCount })}</span
-								>
+								<span>
+									{m.livetv_epgSourcePicker_programsCount({ count: channel.programCount })}
+								</span>
 							</div>
 						</div>
 					</button>

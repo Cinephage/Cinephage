@@ -40,19 +40,45 @@ const ALBUM_SHELF_ROWS = 24;
 const ARTIST_SHELF_ROWS = 12;
 const TRACK_SHELF_ROWS = 12;
 
-function albumRows(albums: DeezerAlbum[]): MusicRowItem[] {
-	return albums.slice(0, ALBUM_SHELF_ROWS).map((album) => ({
-		id: `deezer-album-${album.id}`,
-		title: album.title,
-		subtitle: album.artist?.name ?? null,
-		image_url: pickImage(album.cover_big, album.cover_medium, album.cover_small),
-		media_type: 'music' as const,
-		mbid: null,
-		musicKind: 'album' as const,
-		album_title: album.title,
-		deezerId: album.id,
-		deezerAlbumId: album.id
-	}));
+/**
+ * No year range: Deezer's chart endpoint never returns a release date on its
+ * album rows (confirmed live against both the global and per-genre chart),
+ * only `record_type` - a year filter would silently zero out every album
+ * rather than narrow them.
+ */
+export interface AlbumRowFilters {
+	recordTypes?: string[];
+}
+
+function matchesFilters(album: DeezerAlbum, filters: AlbumRowFilters): boolean {
+	const recordTypes = filters.recordTypes ?? [];
+	if (recordTypes.length > 0 && (!album.record_type || !recordTypes.includes(album.record_type))) {
+		return false;
+	}
+	return true;
+}
+
+function albumRows(albums: DeezerAlbum[], filters: AlbumRowFilters = {}): MusicRowItem[] {
+	return albums
+		.filter((album) => matchesFilters(album, filters))
+		.slice(0, ALBUM_SHELF_ROWS)
+		.map((album) => ({
+			id: `deezer-album-${album.id}`,
+			title: album.title,
+			subtitle: album.artist?.name ?? null,
+			image_url: pickImage(album.cover_big, album.cover_medium, album.cover_small),
+			media_type: 'music' as const,
+			mbid: null,
+			musicKind: 'album' as const,
+			album_title: album.title,
+			deezerId: album.id,
+			deezerAlbumId: album.id,
+			year: album.release_date ? Number(album.release_date.slice(0, 4)) || null : null,
+			popularity: album.fans ?? null,
+			// The chart endpoint's album objects are a reduced shape (no release
+			// date either, confirmed above) - carried through for when it has one.
+			barcode: album.upc ?? null
+		}));
 }
 
 function artistRows(artists: DeezerArtist[]): MusicRowItem[] {
@@ -66,7 +92,9 @@ function artistRows(artists: DeezerArtist[]): MusicRowItem[] {
 		musicKind: 'artist' as const,
 		album_title: null,
 		deezerId: artist.id,
-		deezerAlbumId: null
+		deezerAlbumId: null,
+		albumCount: artist.nb_album ?? null,
+		popularity: artist.nb_fan ?? null
 	}));
 }
 
@@ -107,7 +135,8 @@ export async function musicGenreOptions(
  */
 export async function musicLanding(
 	genreIds: number[] = [],
-	api: DeezerApi = deezer
+	api: DeezerApi = deezer,
+	albumFilters: AlbumRowFilters = {}
 ): Promise<MusicLanding | null> {
 	const requests =
 		genreIds.length > 0 ? genreIds.map((genreId) => api.chart({ genreId })) : [api.chart({})];
@@ -121,7 +150,10 @@ export async function musicLanding(
 	const genres: DeezerGenre[] = await api.genres();
 
 	const shelves: MusicShelf[] = [
-		{ id: 'topAlbums', rows: albumRows(mergeById(charts.map((c) => c.albums?.data ?? []))) },
+		{
+			id: 'topAlbums',
+			rows: albumRows(mergeById(charts.map((c) => c.albums?.data ?? [])), albumFilters)
+		},
 		{ id: 'topArtists', rows: artistRows(mergeById(charts.map((c) => c.artists?.data ?? []))) },
 		{ id: 'topTracks', rows: trackRows(mergeById(charts.map((c) => c.tracks?.data ?? []))) }
 	];

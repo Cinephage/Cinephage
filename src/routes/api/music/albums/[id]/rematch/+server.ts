@@ -37,3 +37,30 @@ export const POST: RequestHandler = async (event) => {
 		return Response.json({ error: 'Could not change the album match' }, { status: 502 });
 	}
 };
+
+/** GET ?mbid= - what that change would do, before it is made. */
+export const GET: RequestHandler = async (event) => {
+	const authError = requireAdmin(event);
+	if (authError) return authError;
+
+	const mbid = event.url.searchParams.get('mbid') ?? '';
+	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(mbid)) {
+		return Response.json({ error: 'A MusicBrainz release-group id is required' }, { status: 400 });
+	}
+
+	try {
+		return Response.json(await musicAlbumService.previewRematch(event.params.id, mbid));
+	} catch (error) {
+		if (isAppError(error)) {
+			return Response.json(
+				{ error: error.message, errorCode: error.code },
+				{ status: error.statusCode }
+			);
+		}
+		logger.error(
+			{ albumId: event.params.id, err: error instanceof Error ? error.message : String(error) },
+			'[MusicAlbum] re-match preview failed'
+		);
+		return Response.json({ error: 'Could not preview that match' }, { status: 502 });
+	}
+};

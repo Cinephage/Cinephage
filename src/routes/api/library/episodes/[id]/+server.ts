@@ -1,3 +1,4 @@
+import { releaseEpisodeFiles } from '#lib/server/library/release-files.js';
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
 import { episodes, episodeFiles, series, rootFolders } from '#lib/server/db/schema.js';
@@ -191,6 +192,8 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 				}
 			}
 		}
+
+		if (!deleteFiles) releaseEpisodeFiles(episode.seriesId, episodeFilesToDelete);
 
 		// Delete file records from database
 		for (const file of episodeFilesToDelete) {

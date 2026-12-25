@@ -25,7 +25,9 @@
 		POSTER_TONE
 	} from '#lib/components/ui/poster-tags.js';
 	import { imageError } from '#lib/actions/image-error.js';
+	import AlbumCoverPlaceholder from '#lib/components/music/AlbumCoverPlaceholder.svelte';
 	import type { MediaCardView, LibraryKind } from './media-view.js';
+	import type { Snippet } from 'svelte';
 
 	/**
 	 * One library tile, whichever kind it is. The kind adapts itself into a
@@ -44,6 +46,18 @@
 		 * (Discover's provider rows).
 		 */
 		onActivate?: (event: MouseEvent) => void;
+		/**
+		 * A hover-reveal button next to the type tag, the same spot and
+		 * behavior as Discover's movie/TV quick-add (`MediaCard.svelte`).
+		 */
+		quickAdd?: Snippet;
+		/**
+		 * Top-left corner, beside `view.state` - Discover's "already in library"
+		 * badge, the same spot `MediaCard.svelte` uses for movies/TV. Separate
+		 * from `view.state` because that badge means "has a file", which a
+		 * freshly-added catalog-only album does not yet have.
+		 */
+		topLeftBadge?: Snippet;
 	}
 
 	let {
@@ -52,7 +66,9 @@
 		selected = false,
 		onSelectChange,
 		missingRootFolder = false,
-		onActivate
+		onActivate,
+		quickAdd,
+		topLeftBadge
 	}: Props = $props();
 
 	const FALLBACK_ICON: Record<LibraryKind, typeof Clapperboard> = {
@@ -124,6 +140,8 @@
 			loading="lazy"
 			use:imageError={() => (artFailed = true)}
 		/>
+	{:else if view.kind === 'album'}
+		<AlbumCoverPlaceholder title={view.title} textClass="text-sm" />
 	{:else}
 		<div class="flex h-full w-full items-center justify-center bg-base-300">
 			<FallbackIcon class="h-10 w-10 text-base-content/25" />
@@ -147,42 +165,51 @@
 		</div>
 	{/if}
 
-	<!-- Top-right badges: Monitored + kind -->
-	<div class="{POSTER_CORNER.topRight} max-w-[48%]">
-		{#if !view.hideMonitored}
-			<div
-				class="{POSTER_ICON} {view.monitored
-					? view.partiallyMonitored
-						? POSTER_TONE.warning
-						: POSTER_TONE.success
-					: POSTER_TONE.muted}"
-				title={view.monitored
-					? view.partiallyMonitored
-						? m.library_mediaCard_partiallyMonitored()
-						: m.library_mediaCard_monitored()
-					: m.library_mediaCard_notMonitored()}
-			>
-				{#if view.monitored}
-					<Eye class="size-3" />
-				{:else}
-					<EyeOff class="size-3" />
-				{/if}
-			</div>
+	<!-- Top-right: quick add (hover, Discover only) + badges - the row holds the
+	     add button beside the stack, the same split MediaCard uses for movies/TV. -->
+	<div class="{POSTER_CORNER.topRightRow} max-w-[48%]">
+		{#if quickAdd}
+			{@render quickAdd()}
 		{/if}
+		<div class="flex flex-col items-end gap-1">
+			{#if !view.hideMonitored}
+				<div
+					class="{POSTER_ICON} {view.monitored
+						? view.partiallyMonitored
+							? POSTER_TONE.warning
+							: POSTER_TONE.success
+						: POSTER_TONE.muted}"
+					title={view.monitored
+						? view.partiallyMonitored
+							? m.library_mediaCard_partiallyMonitored()
+							: m.library_mediaCard_monitored()
+						: m.library_mediaCard_notMonitored()}
+				>
+					{#if view.monitored}
+						<Eye class="size-3" />
+					{:else}
+						<EyeOff class="size-3" />
+					{/if}
+				</div>
+			{/if}
 
-		<!-- Movie and TV cards only ever sit on their own library page: on phones the type tag
-		     repeats the page title and crowds the quality badge, so it is shown from sm up. -->
-		<div
-			class="{POSTER_TAG} {TYPE_TONE[view.typeTone]} {view.typeTone === 'accent'
-				? ''
-				: 'hidden sm:inline-flex'}"
-		>
-			<span class={POSTER_TAG_TEXT}>{view.typeLabel}</span>
+			<!-- Movie and TV cards only ever sit on their own library page: on phones the type tag
+			     repeats the page title and crowds the quality badge, so it is shown from sm up. -->
+			<div
+				class="{POSTER_TAG} {TYPE_TONE[view.typeTone]} {view.typeTone === 'accent'
+					? ''
+					: 'hidden sm:inline-flex'}"
+			>
+				<span class={POSTER_TAG_TEXT}>{view.typeLabel}</span>
+			</div>
 		</div>
 	</div>
 
 	<!-- Top-left: state badge (file, child count) + detail -->
 	<div class="{selectable ? POSTER_CORNER_BELOW_CHECKBOX : POSTER_CORNER.topLeft} max-w-[48%]">
+		{#if topLeftBadge}
+			{@render topLeftBadge()}
+		{/if}
 		{#if view.state}
 			<div
 				class="{view.state.icon === 'count' ? POSTER_TAG : POSTER_ICON} {STATE_TONE[

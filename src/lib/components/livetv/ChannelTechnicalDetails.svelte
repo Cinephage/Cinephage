@@ -49,11 +49,11 @@
 				<span class="truncate font-medium">{channelName}</span>
 			</div>
 			<div class="flex justify-between">
-				<span class="text-base-content/50"
-					>{m.livetv_channelEditModal_originalNumber({
+				<span class="text-base-content/50">
+					{m.livetv_channelEditModal_originalNumber({
 						number: channelNumber ?? 'None'
-					})}</span
-				>
+					})}
+				</span>
 				<span class="font-medium">{channelNumber || 'None'}</span>
 			</div>
 			<div class="flex justify-between gap-4">

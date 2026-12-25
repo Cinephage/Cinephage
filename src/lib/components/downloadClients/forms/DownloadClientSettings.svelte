@@ -8,6 +8,7 @@
 		definition?: DownloadClientDefinition | null;
 		movieCategory?: string;
 		tvCategory?: string;
+		musicCategory?: string;
 		recentPriority?: 'normal' | 'high' | 'force';
 		olderPriority?: 'normal' | 'high' | 'force';
 		initialState?: 'start' | 'pause' | 'force';
@@ -37,6 +38,7 @@
 		definition = undefined,
 		movieCategory = $bindable(),
 		tvCategory = $bindable(),
+		musicCategory = $bindable(),
 		recentPriority = $bindable(),
 		olderPriority = $bindable(),
 		initialState = $bindable(),
@@ -125,7 +127,7 @@
 		<SectionHeader title={m.settings_integrations_downloadClients_categories()} />
 
 		{#if definition?.supportsCategories}
-			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<div class="form-control">
 					<label class="label py-1" for="movieCategory">
 						<span class="label-text">{m.common_movies()}</span>
@@ -151,6 +153,19 @@
 						placeholder="tv"
 					/>
 				</div>
+
+				<div class="form-control">
+					<label class="label py-1" for="musicCategory">
+						<span class="label-text">{m.unmatched_filters_music()}</span>
+					</label>
+					<input
+						id="musicCategory"
+						type="text"
+						class="input-bordered input input-sm"
+						bind:value={musicCategory}
+						placeholder="music"
+					/>
+				</div>
 			</div>
 		{/if}
 
@@ -158,9 +173,9 @@
 			<div class="grid grid-cols-3 gap-3" class:mt-3={definition?.supportsCategories ?? false}>
 				<div class="form-control">
 					<label class="label py-1" for="recentPriority">
-						<span class="label-text text-xs"
-							>{m.settings_integrations_downloadClients_recent()}</span
-						>
+						<span class="label-text text-xs">
+							{m.settings_integrations_downloadClients_recent()}
+						</span>
 					</label>
 					<select
 						id="recentPriority"
@@ -175,8 +190,9 @@
 
 				<div class="form-control">
 					<label class="label py-1" for="olderPriority">
-						<span class="label-text text-xs">{m.settings_integrations_downloadClients_older()}</span
-						>
+						<span class="label-text text-xs">
+							{m.settings_integrations_downloadClients_older()}
+						</span>
 					</label>
 					<select
 						id="olderPriority"
@@ -191,9 +207,9 @@
 
 				<div class="form-control">
 					<label class="label py-1" for="initialState">
-						<span class="label-text text-xs"
-							>{m.settings_integrations_downloadClients_startAs()}</span
-						>
+						<span class="label-text text-xs">
+							{m.settings_integrations_downloadClients_startAs()}
+						</span>
 					</label>
 					<select
 						id="initialState"
@@ -216,9 +232,9 @@
 					class="checkbox checkbox-sm checkbox-primary"
 					bind:checked={sequentialDownload}
 				/>
-				<span class="label-text text-sm"
-					>{m.settings_integrations_downloadClients_sequentialDownload()}</span
-				>
+				<span class="label-text text-sm">
+					{m.settings_integrations_downloadClients_sequentialDownload()}
+				</span>
 			</label>
 		{/if}
 
@@ -226,9 +242,9 @@
 			<div class="mt-3 grid grid-cols-2 gap-3">
 				<div class="form-control">
 					<label class="label py-1" for="seedRatioLimit">
-						<span class="label-text text-xs"
-							>{m.settings_integrations_downloadClients_seedRatio()}</span
-						>
+						<span class="label-text text-xs">
+							{m.settings_integrations_downloadClients_seedRatio()}
+						</span>
 					</label>
 					<input
 						id="seedRatioLimit"
@@ -241,9 +257,9 @@
 				</div>
 				<div class="form-control">
 					<label class="label py-1" for="seedTimeLimit">
-						<span class="label-text text-xs"
-							>{m.settings_integrations_downloadClients_seedTimeMinutes()}</span
-						>
+						<span class="label-text text-xs">
+							{m.settings_integrations_downloadClients_seedTimeMinutes()}
+						</span>
 					</label>
 					<input
 						id="seedTimeLimit"
@@ -263,9 +279,9 @@
 					class="checkbox checkbox-sm checkbox-primary"
 					bind:checked={removeAfterImport}
 				/>
-				<span class="label-text text-sm"
-					>{m.settings_integrations_downloadClients_removeWhenSeedGoalsMet()}</span
-				>
+				<span class="label-text text-sm">
+					{m.settings_integrations_downloadClients_removeWhenSeedGoalsMet()}
+				</span>
 			</label>
 		{/if}
 	{/if}
@@ -291,9 +307,9 @@
 		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 			<div class="form-control">
 				<label class="label py-0.5" for="downloadPathRemote">
-					<span class="label-text text-xs"
-						>{m.settings_integrations_downloadClients_clientPath()}</span
-					>
+					<span class="label-text text-xs">
+						{m.settings_integrations_downloadClients_clientPath()}
+					</span>
 				</label>
 				<input
 					id="downloadPathRemote"
@@ -306,9 +322,9 @@
 
 			<div class="form-control">
 				<label class="label py-0.5" for="downloadPathLocal">
-					<span class="label-text text-xs"
-						>{m.settings_integrations_downloadClients_localPath()}</span
-					>
+					<span class="label-text text-xs">
+						{m.settings_integrations_downloadClients_localPath()}
+					</span>
 				</label>
 				<div class="join w-full">
 					<input
@@ -340,9 +356,9 @@
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				<div class="form-control">
 					<label class="label py-0.5" for="tempPathRemote">
-						<span class="label-text text-xs"
-							>{m.settings_integrations_downloadClients_clientPath()}</span
-						>
+						<span class="label-text text-xs">
+							{m.settings_integrations_downloadClients_clientPath()}
+						</span>
 					</label>
 					<input
 						id="tempPathRemote"
@@ -355,9 +371,9 @@
 
 				<div class="form-control">
 					<label class="label py-0.5" for="tempPathLocal">
-						<span class="label-text text-xs"
-							>{m.settings_integrations_downloadClients_localPath()}</span
-						>
+						<span class="label-text text-xs">
+							{m.settings_integrations_downloadClients_localPath()}
+						</span>
 					</label>
 					<div class="join w-full">
 						<input

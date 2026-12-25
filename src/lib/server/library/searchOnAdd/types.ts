@@ -91,6 +91,16 @@ export interface SearchForMissingEpisodesOptions {
 	searchSource?: 'automatic' | 'interactive';
 }
 
+export interface SearchBulkEpisodesOptions {
+	/**
+	 * 'interactive' by default, which is what the series page uses. Decides
+	 * which indexers are eligible and whether the grabs are flagged as
+	 * automatic. Only an automatic grab is checked against the blocklist, so
+	 * a search that follows a blocklist entry has to be 'automatic'.
+	 */
+	searchSource?: 'automatic' | 'interactive';
+}
+
 /** Result for a single item in multi-search operations */
 export interface AutoSearchItemResult {
 	itemId: string;

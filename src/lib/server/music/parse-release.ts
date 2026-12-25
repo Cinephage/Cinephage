@@ -12,6 +12,8 @@
  * seeders heuristic - rung 2 is only used when nothing matched rung 1.
  */
 
+import { Category } from '#lib/server/indexers/types/category.js';
+
 export type MusicFormat = 'flac' | 'alac' | 'wav' | 'mp3' | 'aac' | 'ogg' | 'opus' | 'unknown';
 
 export interface ParsedMusicRelease {
@@ -30,8 +32,9 @@ export interface ParsedMusicRelease {
 	year: number | null;
 }
 
+// Scene names also write the source and the format as one word ("WEBFLAC").
 const FORMAT_PATTERNS: Array<[MusicFormat, RegExp]> = [
-	['flac', /\bflac\b/i],
+	['flac', /\b(?:web)?flac\b/i],
 	['alac', /\balac\b/i],
 	['wav', /\bwav\b/i],
 	['mp3', /\bmp3\b/i],
@@ -46,7 +49,7 @@ const SOURCE_PATTERNS: Array<[string, RegExp]> = [
 	['vinyl', /\bvinyl\b|\blp\b|\bpbthal\b/i],
 	['sacd', /\bsacd\b/i],
 	['cd', /\bcd\b|\bcdrip\b|\bredbook\b/i],
-	['web', /\bweb\b|\bwebrip\b|\bweb-dl\b|\bitunes\b/i],
+	['web', /\bweb\b|\bwebflac\b|\bwebrip\b|\bweb-dl\b|\bitunes\b/i],
 	['bluray', /\bblu-?ray\b/i],
 	['dvd', /\bdvd\b/i]
 ];
@@ -134,6 +137,10 @@ export interface MusicGrade {
 	tierIndex: number;
 	tierLabel: string | null;
 	reasons: string[];
+	/**
+	 * What the name states. A format taken from the indexer category decides the
+	 * rung but is not written here, so lists never show it as part of the name.
+	 */
 	parsed: ParsedMusicRelease;
 }
 
@@ -198,6 +205,69 @@ export function matchesTier(tier: MusicTier, parsed: ParsedMusicRelease): boolea
 	return true;
 }
 
+/** Whether a file already on disk satisfies a profile, by its probed audio. */
+export function fileMeetsProfile(
+	profile: MusicQualityProfile,
+	file: { format: string | null; bitDepth: number | null; bitrateKbps: number | null }
+): boolean {
+	const format = (file.format?.toLowerCase() ?? 'unknown') as ParsedMusicRelease['format'];
+	const tierIndex = profile.tiers.findIndex((tier) =>
+		matchesTier(tier, {
+			format,
+			lossless: format === 'flac' || format === 'alac' || format === 'wav',
+			bitDepth: file.bitDepth,
+			bitrateKbps: file.bitrateKbps
+		} as ParsedMusicRelease)
+	);
+	return tierIndex === 0 || (tierIndex > 0 && profile.allowFallback);
+}
+
+/*
+ * Marks a name can carry that parseMusicRelease does not turn into a format.
+ * They are only used to hold the indexer category back, so they err wide:
+ * a false hit leaves the grade to the name alone. Underscores separate too.
+ */
+const OTHER_CODEC_MARKS =
+	/(?<![a-z])(?:wma|e?-?ac-?3|dts|vorbis|lossy|(?:web|cd)?(?:aac|m4a|ogg|opus))(?![a-z])/i;
+const LOSSY_MARKS =
+	/mp3|(?<![a-z])(?:vbr|cbr|v\d)(?![a-z0-9])|(?<!\d)(?:64|96|1\d\d|2\d\d|320)[\s._-]*k(?:b(?:ps|it|s|\/s)?)?(?![a-z])/i;
+const LOSSLESS_MARKS =
+	/flac(?![a-z])|lossless|(?<![a-z])hi-?res(?![a-z])|wavpack|cdda|(?<![a-z])(?:alac|wav|ape|wv|aiff?|sacd|dsd\d*|dsf|dff|mqa|truehd)(?![a-z])|(?<!\d)(?:16|24|32)[\s._-]*bits?(?![a-z])|(?<!\d)(?:16|24|32)_(?:44|48|88|96|176|192)|\d[\s._-]*khz/i;
+const WRITTEN_BITRATE = /(?<!\d)(128|160|192|224|256|320)[\s._-]*kbps/i;
+
+/**
+ * What a release is matched against the ladder as, when its name states no
+ * format but the indexer filed it as MP3 or lossless. The category only fills
+ * that gap: null when the name says anything that disagrees with it.
+ */
+function categoryEvidence(
+	title: string,
+	parsed: ParsedMusicRelease,
+	categories: readonly number[]
+): ParsedMusicRelease | null {
+	if (parsed.format !== 'unknown') return null;
+	// A video or an audiobook is not an album rip, whatever else it is filed as.
+	if (categories.includes(Category.AUDIO_VIDEO) || categories.includes(Category.AUDIO_AUDIOBOOK)) {
+		return null;
+	}
+	const mp3 = categories.includes(Category.AUDIO_MP3);
+	if (mp3 === categories.includes(Category.AUDIO_LOSSLESS)) return null;
+	if (OTHER_CODEC_MARKS.test(title)) return null;
+
+	if (mp3) {
+		if (parsed.bitDepth !== null || LOSSLESS_MARKS.test(title)) return null;
+		// Without a codec in the name, a bare "256" may be part of the album title.
+		const written = WRITTEN_BITRATE.exec(title);
+		return { ...parsed, format: 'mp3', bitrateKbps: written ? Number(written[1]) : null };
+	}
+
+	// In "24-192" the 192 is a sample rate, although it also reads as a bitrate.
+	if (LOSSY_MARKS.test(title) || (parsed.bitDepth === null && parsed.bitrateKbps !== null)) {
+		return null;
+	}
+	return { ...parsed, lossless: true, bitrateKbps: null };
+}
+
 /**
  * Grade one candidate: first matching tier, then a tie-break score inside it.
  *
@@ -207,7 +277,12 @@ export function matchesTier(tier: MusicTier, parsed: ParsedMusicRelease): boolea
  */
 export function gradeMusicRelease(
 	profile: MusicQualityProfile,
-	release: { title: string; size?: number | null; protocol?: string | null }
+	release: {
+		title: string;
+		size?: number | null;
+		protocol?: string | null;
+		categories?: readonly number[] | null;
+	}
 ): MusicGrade {
 	const parsed = parseMusicRelease(release.title);
 
@@ -242,7 +317,12 @@ export function gradeMusicRelease(
 
 	const reasons: string[] = [];
 
-	const tierIndex = profile.tiers.findIndex((tier) => matchesTier(tier, parsed));
+	const byName = profile.tiers.findIndex((tier) => matchesTier(tier, parsed));
+	const evidence = categoryEvidence(release.title, parsed, release.categories ?? []);
+	const byCategory = evidence ? profile.tiers.findIndex((tier) => matchesTier(tier, evidence)) : -1;
+	// The category may lift a release, never cost it the rung its name earned.
+	const useCategory = byCategory >= 0 && (byName < 0 || byCategory <= byName);
+	const tierIndex = useCategory ? byCategory : byName;
 	const tier = tierIndex >= 0 ? profile.tiers[tierIndex] : null;
 
 	let accepted = tierIndex >= 0;
@@ -272,5 +352,13 @@ export function gradeMusicRelease(
 	// Higher tiers are worth more, so the number stays meaningful across a ladder.
 	score += Math.max(0, profile.tiers.length - tierIndex) * 10;
 
-	return { score, accepted, tierIndex, tierLabel: tier?.label ?? null, reasons, parsed };
+	return {
+		score,
+		accepted,
+		tierIndex,
+		tierLabel: tier?.label ?? null,
+		reasons,
+		// A number the category showed to be no bitrate is not reported as one.
+		parsed: useCategory && evidence ? { ...parsed, bitrateKbps: evidence.bitrateKbps } : parsed
+	};
 }

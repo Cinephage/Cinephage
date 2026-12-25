@@ -7,6 +7,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import {
 	getLibraryDetailBackHref,
 	getLibraryNavigationContext,
+	getMusicDetailOrigin,
 	getSafeLibraryReturnTo,
 	storeLibraryReturnTo
 } from './libraryReturnNavigation';
@@ -152,5 +153,20 @@ describe('getSafeLibraryReturnTo', () => {
 		expect(getSafeLibraryReturnTo(null, '/library/movies')).toBeNull();
 		expect(getSafeLibraryReturnTo('', '/library/movies')).toBeNull();
 		expect(getSafeLibraryReturnTo('not-a-path', '/library/movies')).toBeNull();
+	});
+});
+
+describe('getMusicDetailOrigin', () => {
+	it('names the music detail page the user came from', () => {
+		expect(getMusicDetailOrigin('/library/music/artist/a', '/library/music/b')).toBe('artist');
+		expect(getMusicDetailOrigin('/library/music/b', '/library/music/artist/a')).toBe('album');
+		expect(getMusicDetailOrigin('/library/music/b', '/library/music/c')).toBe('album');
+	});
+
+	it('leaves the library as the way back from anywhere else', () => {
+		expect(getMusicDetailOrigin('/library/music', '/library/music/b')).toBeNull();
+		expect(getMusicDetailOrigin('/calendar', '/library/music/b')).toBeNull();
+		expect(getMusicDetailOrigin('/library/music/b', '/library/music/b')).toBeNull();
+		expect(getMusicDetailOrigin('/library/music/b', '/library/music')).toBeNull();
 	});
 });
