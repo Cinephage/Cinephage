@@ -11,10 +11,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, tracks } from '#lib/server/db/schema.js';
 import { fetchDeezerArtistSupplement } from './detail.js';
-import {
-	listPlayableTrackCardsForArtists,
-	type MusicTrackCard
-} from './track-cards.js';
+import { listPlayableTrackCardsForArtists, type MusicTrackCard } from './track-cards.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'MusicRadio', logDomain: 'system' });
@@ -33,9 +30,7 @@ export interface RadioResult {
 }
 
 export type RadioOutcome =
-	| { status: 'ok'; radio: RadioResult }
-	| { status: 'missing' }
-	| { status: 'invalid-kind' };
+	{ status: 'ok'; radio: RadioResult } | { status: 'missing' } | { status: 'invalid-kind' };
 
 /** 32-bit string hash (FNV-1a), enough to turn a seed into a PRNG state. */
 export function hashSeed(value: string): number {
@@ -259,7 +254,10 @@ export async function getRadio(
 		);
 	}
 
-	const allArtists = db.select({ id: artists.id, name: artists.name, genres: artists.genres }).from(artists).all();
+	const allArtists = db
+		.select({ id: artists.id, name: artists.name, genres: artists.genres })
+		.from(artists)
+		.all();
 	const seedGenres = new Set(resolved.genres.map(normalise).filter(Boolean));
 	const similarIds: string[] = [];
 	const genreIds: string[] = [];
