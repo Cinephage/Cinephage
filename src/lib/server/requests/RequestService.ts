@@ -20,13 +20,16 @@ import { addMovieToLibrary } from '#lib/server/library/add/add-movie.js';
 import { addSeriesToLibrary } from '#lib/server/library/add/add-series.js';
 import { resolveDefaultRootFolderId } from '#lib/server/library/default-root-folder.js';
 import { blockedMediaService } from '#lib/server/blocked-media/service.js';
-import { addAlbumFromReleaseGroup } from '#lib/server/music/add-album.js';
+import { addAlbumFromDeezer, addAlbumFromReleaseGroup } from '#lib/server/music/add-album.js';
+import { matchStoredAlbum, storedAlbums } from '#lib/server/music/album-identity.js';
+import { catalogAlbum } from '#lib/server/music/deezerCatalogAlbum.js';
+import { requestedAlbums } from './music-request-match.js';
 import { musicBrainz } from '#lib/server/music/musicbrainz.js';
 import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
 import { effectiveBuckets } from '#lib/server/quality/buckets.js';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
-import { DESIRED_QUALITIES, type DesiredQuality } from '#lib/types/library.js';
+import { DESIRED_QUALITIES, isAboveResolution, type DesiredQuality } from '#lib/types/library.js';
 import { getRequestSettingsService, type RequestSettings } from './RequestSettingsService.js';
 import { getUserRequestSettingsService } from './UserRequestSettingsService.js';
 import { getRequestNotificationService } from './RequestNotificationService.js';
@@ -65,7 +68,17 @@ export type CreateRequestInput =
 			/** Write a temporary .strm on approval so the title plays while it downloads. */
 			streamNow?: boolean;
 	  }
-	| { mediaType: 'music'; mbid: string };
+	| { mediaType: 'music'; mbid?: string; deezerAlbumId?: string };
+
+/** What a requester may ask for in a movie or series request. */
+export interface RequestQualityLimits {
+	/** Null: any video profile. */
+	profileIds: string[] | null;
+	/** Highest first. */
+	resolutions: DesiredQuality[];
+	/** Nothing above it is downloaded; null = no ceiling. */
+	maxResolution: DesiredQuality | null;
+}
 
 /** A video quality profile a requester may pick, as the request modal shows it. */
 export interface SelectableScoringProfile {
@@ -83,7 +96,11 @@ interface MusicSnapshot {
 	year: number | null;
 	primaryType: string | null;
 	coverUrl: string | null;
+	barcode: string | null;
 }
+
+/** A MusicBrainz release-group id. */
+const MBID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface TmdbSnapshot {
 	title: string;
@@ -265,7 +282,7 @@ export class RequestService {
 		}
 
 		if (input.mediaType === 'music') {
-			return this.createMusicUnlocked(requester, input.mbid, settings);
+			return this.createMusicUnlocked(requester, input, settings);
 		}
 
 		if (
@@ -284,16 +301,16 @@ export class RequestService {
 		}
 
 		// --- Quality profile choice ---
+		const limits = await this.getQualityLimits(requester, settings);
 		const scoringProfileId = await this.validateRequestedProfile(
 			requester,
 			input.scoringProfileId,
-			settings
+			limits
 		);
 		const desiredResolution = await this.validateRequestedResolution(
-			requester,
 			input.desiredResolution,
 			scoringProfileId,
-			settings
+			limits
 		);
 
 		// --- TMDB snapshot ---
@@ -428,6 +445,7 @@ export class RequestService {
 				actingUserId: requester.actingUserId ?? null,
 				scoringProfileId,
 				desiredResolution,
+				maxResolution: limits.maxResolution,
 				streamNow: input.streamNow === true,
 				expiresAt
 			})
@@ -476,39 +494,43 @@ export class RequestService {
 
 	private async createMusicUnlocked(
 		requester: RequesterContext,
-		mbid: string,
+		ref: { mbid?: string; deezerAlbumId?: string },
 		settings: RequestSettings
 	) {
-		const releaseGroupMbid = mbid.trim();
-		if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(releaseGroupMbid)) {
-			throw new RequestError('invalid_scope', 'A valid release-group id is required', 400);
+		const releaseGroupMbid = ref.mbid?.trim() || null;
+		const deezerAlbumId = releaseGroupMbid ? null : ref.deezerAlbumId?.trim() || null;
+		if (releaseGroupMbid ? !MBID_PATTERN.test(releaseGroupMbid) : !deezerAlbumId) {
+			throw new RequestError('invalid_scope', 'A release-group or album id is required', 400);
 		}
 
 		let snapshot: MusicSnapshot;
 		try {
-			snapshot = await this.fetchMusicSnapshot(releaseGroupMbid);
+			snapshot = releaseGroupMbid
+				? await this.fetchMusicSnapshot(releaseGroupMbid)
+				: await this.fetchCatalogSnapshot(deezerAlbumId!);
 		} catch {
-			throw new RequestError('not_found', 'Release group not found', 404);
+			throw new RequestError('not_found', 'Album not found', 404);
 		}
 
-		// Cooldown: last declined/expired request for the same release group.
+		// By id, then by name: the same album may be asked for from either provider.
+		const identity = {
+			mbid: releaseGroupMbid,
+			deezerId: deezerAlbumId,
+			barcode: snapshot.barcode,
+			title: snapshot.title,
+			artist: snapshot.artistName,
+			primaryType: snapshot.primaryType
+		};
+
+		// Cooldown: a recently declined/expired request for the same album.
 		if (settings.reRequestCooldownDays > 0) {
 			const cutoff = new Date(
 				Date.now() - settings.reRequestCooldownDays * 86_400_000
 			).toISOString();
-			const recentDecline = await db
-				.select({ id: requests.id })
-				.from(requests)
-				.where(
-					and(
-						eq(requests.mediaType, 'music'),
-						eq(requests.mbid, releaseGroupMbid),
-						inArray(requests.status, ['declined', 'expired']),
-						gt(requests.decidedAt, cutoff)
-					)
-				)
-				.limit(1);
-			if (recentDecline.length > 0) {
+			const recent = requestedAlbums(['declined', 'expired']).filter(
+				(row) => (row.decidedAt ?? '') > cutoff
+			);
+			if (matchStoredAlbum(recent, identity)) {
 				throw new RequestError(
 					'cooldown',
 					`This album was recently declined; re-requesting is blocked for ${settings.reRequestCooldownDays} days`,
@@ -518,34 +540,26 @@ export class RequestService {
 			}
 		}
 
-		const [album] = await db
-			.select({ id: albums.id, hasFile: albums.hasFile, monitored: albums.monitored })
-			.from(albums)
-			.where(eq(albums.mbid, releaseGroupMbid))
-			.limit(1);
+		const album = matchStoredAlbum(storedAlbums(), identity);
 		if (album?.hasFile) {
 			throw new RequestError('already_available', 'Album is already in the library', 409);
 		}
-		if (album?.monitored) {
-			throw new RequestError(
-				'already_in_library',
-				'Album is already in the library and monitored',
-				409
-			);
+		if (album) {
+			const [row] = await db
+				.select({ monitored: albums.monitored })
+				.from(albums)
+				.where(eq(albums.id, album.id))
+				.limit(1);
+			if (row?.monitored) {
+				throw new RequestError(
+					'already_in_library',
+					'Album is already in the library and monitored',
+					409
+				);
+			}
 		}
 
-		const active = await db
-			.select({ id: requests.id })
-			.from(requests)
-			.where(
-				and(
-					eq(requests.mediaType, 'music'),
-					eq(requests.mbid, releaseGroupMbid),
-					inArray(requests.status, [...ACTIVE_REQUEST_STATUSES])
-				)
-			)
-			.limit(1);
-		if (active.length > 0) {
+		if (matchStoredAlbum(requestedAlbums(ACTIVE_REQUEST_STATUSES), identity)) {
 			throw new RequestError('duplicate_request', 'An active request already exists', 409);
 		}
 
@@ -570,7 +584,10 @@ export class RequestService {
 				mediaType: 'music',
 				tmdbId: null,
 				mbid: releaseGroupMbid,
+				deezerAlbumId,
 				title: snapshot.title,
+				artistName: snapshot.artistName,
+				primaryType: snapshot.primaryType,
 				coverUrl: snapshot.coverUrl,
 				year: snapshot.year,
 				status: 'pending',
@@ -608,7 +625,7 @@ export class RequestService {
 			{
 				title: snapshot.title,
 				mediaType: 'music',
-				mbid: releaseGroupMbid,
+				mbid: releaseGroupMbid ?? undefined,
 				coverUrl: snapshot.coverUrl
 			},
 			created.id
@@ -627,7 +644,20 @@ export class RequestService {
 			artistName: group.artist?.name || 'Unknown artist',
 			year,
 			primaryType: group.primaryType ?? null,
-			coverUrl: releaseGroupCoverUrl(releaseGroupMbid, 500)
+			coverUrl: releaseGroupCoverUrl(releaseGroupMbid, 500),
+			barcode: null
+		};
+	}
+
+	private async fetchCatalogSnapshot(deezerAlbumId: string): Promise<MusicSnapshot> {
+		const { album, artist } = await catalogAlbum(deezerAlbumId);
+		return {
+			title: album.title,
+			artistName: artist.name,
+			year: album.year,
+			primaryType: album.primaryType,
+			coverUrl: `https://api.deezer.com/album/${encodeURIComponent(deezerAlbumId)}/image?size=big`,
+			barcode: album.barcode
 		};
 	}
 
@@ -947,19 +977,34 @@ export class RequestService {
 	}
 
 	private async approveMusic(
-		request: { id: string; mbid: string | null; title: string },
+		request: {
+			id: string;
+			mbid: string | null;
+			deezerAlbumId: string | null;
+			title: string;
+			artistName: string | null;
+			primaryType: string | null;
+		},
 		targetFolderId: string
 	) {
-		if (!request.mbid) {
-			throw new RequestError('add_failed', 'The request has no release-group id', 409);
+		if (!request.mbid && !request.deezerAlbumId) {
+			throw new RequestError('add_failed', 'The request has no album id', 409);
 		}
-		const result = await addAlbumFromReleaseGroup({
-			mbid: request.mbid,
-			rootFolderId: targetFolderId,
-			monitored: true,
-			search: true,
-			monitorExisting: true
-		});
+		const result = request.mbid
+			? await addAlbumFromReleaseGroup({
+					mbid: request.mbid,
+					rootFolderId: targetFolderId,
+					monitored: true,
+					search: true,
+					monitorExisting: true
+				})
+			: await addAlbumFromDeezer({
+					deezerAlbumId: request.deezerAlbumId!,
+					title: request.title,
+					artistName: request.artistName ?? '',
+					primaryType: request.primaryType,
+					rootFolderId: targetFolderId
+				});
 		await db.update(requests).set({ albumId: result.albumId }).where(eq(requests.id, request.id));
 	}
 
@@ -970,6 +1015,7 @@ export class RequestService {
 			title: string;
 			scoringProfileId: string | null;
 			desiredResolution: DesiredQuality | null;
+			maxResolution: DesiredQuality | null;
 			streamNow: boolean;
 		},
 		targetFolderId: string
@@ -1010,6 +1056,7 @@ export class RequestService {
 			rootFolderId: targetFolderId,
 			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
 			desiredQualities: request.desiredResolution ? [request.desiredResolution] : null,
+			maxResolution: request.maxResolution,
 			monitored: true,
 			minimumAvailability: 'released',
 			availabilityDelay: 0,
@@ -1028,6 +1075,7 @@ export class RequestService {
 			episodes: RequestEpisodeEntry[] | null;
 			scoringProfileId: string | null;
 			desiredResolution: DesiredQuality | null;
+			maxResolution: DesiredQuality | null;
 			streamNow: boolean;
 		},
 		targetFolderId: string
@@ -1090,24 +1138,29 @@ export class RequestService {
 			return;
 		}
 
-		const result = await addSeriesToLibrary({
-			tmdbId: request.tmdbId,
-			rootFolderId: targetFolderId,
-			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
-			desiredResolution: request.desiredResolution,
-			monitored: true,
-			seasonFolder: true,
-			seriesType: snapshot.isAnime ? 'anime' : 'standard',
-			monitorType: 'none',
-			monitorNewItems: 'none',
-			monitorSpecials: false,
-			monitoredSeasons: [
-				...new Set([...requestedSeasons, ...requestedEpisodes.map((e) => e.seasonNumber)])
-			],
-			monitoredEpisodes: requestedEpisodes.length > 0 ? requestedEpisodes : undefined,
-			searchOnAdd: true,
-			wantsSubtitles: true
-		});
+		const result = await addSeriesToLibrary(
+			{
+				tmdbId: request.tmdbId,
+				rootFolderId: targetFolderId,
+				scoringProfileId: await this.usableProfileId(request.scoringProfileId),
+				desiredResolution: request.desiredResolution,
+				maxResolution: request.maxResolution,
+				monitored: true,
+				seasonFolder: true,
+				seriesType: snapshot.isAnime ? 'anime' : 'standard',
+				monitorType: 'none',
+				monitorNewItems: 'none',
+				monitorSpecials: false,
+				monitoredSeasons: [
+					...new Set([...requestedSeasons, ...requestedEpisodes.map((e) => e.seasonNumber)])
+				],
+				monitoredEpisodes: requestedEpisodes.length > 0 ? requestedEpisodes : undefined,
+				searchOnAdd: true,
+				wantsSubtitles: true
+			},
+			// Requests name the seasons and episodes of TMDB.
+			{ selectionNumbering: 'tmdb' }
+		);
 
 		const seriesId = result.seriesId;
 		await db.update(requests).set({ seriesId }).where(eq(requests.id, request.id));
@@ -1664,6 +1717,47 @@ export class RequestService {
 		return count;
 	}
 
+	/** The same for requests with no MBID, found through their album row or name. */
+	async advanceFulfilledCatalogMusic(): Promise<number> {
+		const active = await db
+			.select()
+			.from(requests)
+			.where(
+				and(
+					eq(requests.mediaType, 'music'),
+					isNull(requests.mbid),
+					inArray(requests.status, ['pending', 'approved', 'awaiting_target'])
+				)
+			);
+		if (active.length === 0) return 0;
+		const stored = storedAlbums();
+		let count = 0;
+		for (const request of active) {
+			if (!request.albumId) {
+				const match = matchStoredAlbum(stored, {
+					deezerId: request.deezerAlbumId,
+					title: request.title,
+					artist: request.artistName,
+					primaryType: request.primaryType
+				});
+				if (match) {
+					await db.update(requests).set({ albumId: match.id }).where(eq(requests.id, request.id));
+					request.albumId = match.id;
+				}
+			}
+			if (await this.evaluatePredicate(request)) {
+				await this.markFulfilled(request, 'request_fulfilled');
+				requestStreamEvents.emitRefresh({
+					requesterId: request.requestedBy,
+					requestId: request.id,
+					timestamp: new Date().toISOString()
+				});
+				count++;
+			}
+		}
+		return count;
+	}
+
 	/** Re-drive awaiting_target requests (called when targets may exist). */
 	async retryAwaitingTarget(): Promise<number> {
 		const parked = await db
@@ -1791,18 +1885,39 @@ export class RequestService {
 	// ---------------------------------------------------------------------------
 
 	/**
-	 * Video profiles the requester may pick: every one for an admin, the
-	 * admin-approved list for anyone else (empty = no choice offered).
+	 * What the requester may ask for: everything for an admin; for anyone else
+	 * their own lists and ceiling, or the global ones where they have none.
 	 */
-	async getSelectableProfiles(
-		requester: Pick<RequesterContext, 'role'>,
+	async getQualityLimits(
+		requester: Pick<RequesterContext, 'id' | 'role'>,
 		settings?: RequestSettings
-	): Promise<SelectableScoringProfile[]> {
-		const allowed =
-			requester.role === 'admin'
-				? null
-				: (settings ?? (await getRequestSettingsService().getRequestSettings()))
-						.selectableScoringProfileIds;
+	): Promise<RequestQualityLimits> {
+		if (requester.role === 'admin') {
+			return { profileIds: null, resolutions: [...DESIRED_QUALITIES], maxResolution: null };
+		}
+		const global = settings ?? (await getRequestSettingsService().getRequestSettings());
+		const own = await getUserRequestSettingsService().getUserRequestSettings(requester.id);
+		const ceiling = own.maxResolution ?? global.maxResolution;
+		const maxResolution = ceiling === 'none' ? null : ceiling;
+		const offered = own.selectableResolutions ?? global.selectableResolutions;
+		return {
+			profileIds: own.selectableScoringProfileIds ?? global.selectableScoringProfileIds,
+			resolutions: DESIRED_QUALITIES.filter(
+				(resolution) =>
+					offered.includes(resolution) && !isAboveResolution(resolution, maxResolution)
+			),
+			maxResolution
+		};
+	}
+
+	/**
+	 * Video profiles the requester may pick (empty = no choice offered). One
+	 * that only takes resolutions above the ceiling could never download.
+	 */
+	async getSelectableProfiles({
+		profileIds: allowed,
+		maxResolution
+	}: RequestQualityLimits): Promise<SelectableScoringProfile[]> {
 		if (allowed && allowed.length === 0) return [];
 
 		const rows = await db
@@ -1825,6 +1940,7 @@ export class RequestService {
 		// Admin-chosen order for the allowlist, name order otherwise.
 		const order = new Map((allowed ?? []).map((id, index) => [id, index]));
 		return rows
+			.filter((row) => !isAboveResolution(row.minResolution, maxResolution))
 			.map((row) => ({ ...row, isDefault: row.isDefault ?? false }))
 			.sort((a, b) =>
 				allowed ? (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) : a.name.localeCompare(b.name)
@@ -1839,11 +1955,11 @@ export class RequestService {
 	private async validateRequestedProfile(
 		requester: RequesterContext,
 		profileId: string | undefined,
-		settings: RequestSettings
+		limits: RequestQualityLimits
 	): Promise<string | null> {
 		if (!profileId) return null;
 
-		const selectable = await this.getSelectableProfiles(requester, settings);
+		const selectable = await this.getSelectableProfiles(limits);
 		if (selectable.some((p) => p.id === profileId)) return profileId;
 
 		if (requester.role !== 'admin') {
@@ -1856,29 +1972,17 @@ export class RequestService {
 		throw new RequestError('invalid_profile', 'Unknown quality profile', 400);
 	}
 
-	/** Resolutions the requester may pick, highest first: all of them for an admin. */
-	getSelectableResolutions(
-		requester: Pick<RequesterContext, 'role'>,
-		settings: RequestSettings
-	): DesiredQuality[] {
-		if (requester.role === 'admin') return [...DESIRED_QUALITIES];
-		return DESIRED_QUALITIES.filter((resolution) =>
-			settings.selectableResolutions.includes(resolution)
-		);
-	}
-
 	/**
 	 * Create-time gate for a requested resolution. The picked profile must allow
 	 * it: outside of its range, the limit would silently do nothing.
 	 */
 	private async validateRequestedResolution(
-		requester: RequesterContext,
 		resolution: DesiredQuality | undefined,
 		profileId: string | null,
-		settings: RequestSettings
+		limits: RequestQualityLimits
 	): Promise<DesiredQuality | null> {
 		if (!resolution) return null;
-		if (!this.getSelectableResolutions(requester, settings).includes(resolution)) {
+		if (!limits.resolutions.includes(resolution)) {
 			throw new RequestError(
 				'resolution_not_allowed',
 				'This resolution is not available for requests',

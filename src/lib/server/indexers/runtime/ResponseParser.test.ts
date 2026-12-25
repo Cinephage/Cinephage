@@ -292,3 +292,70 @@ describe('ResponseParser - sequential .Result on HTML rows', () => {
 		);
 	});
 });
+
+describe('ResponseParser - several category elements', () => {
+	function parse(type: 'html' | 'xml' | 'json' | undefined, content: string, category: object) {
+		const definition = {
+			id: 'test-category-indexer',
+			name: 'Test Category Indexer',
+			type: 'private',
+			protocol: 'torrent',
+			links: ['https://example.test'],
+			caps: { categorymappings: [{ id: 'hd', cat: 'Movies/HD' }] },
+			search: {
+				paths: [{ path: '/api', method: 'get', inputs: {} }],
+				response: type && { type },
+				rows: { selector: type === 'json' ? '$' : 'li' },
+				fields: {
+					title: { selector: type === 'json' ? 'title' : 'b' },
+					download: { text: 'https://example.test/1.torrent' },
+					category
+				}
+			}
+		} as unknown as YamlDefinition;
+
+		const templateEngine = createTemplateEngine();
+		const filterEngine = createFilterEngine(templateEngine);
+		const selectorEngine = createSelectorEngine(templateEngine, filterEngine);
+		const parser = new ResponseParser(definition, templateEngine, filterEngine, selectorEngine);
+		return parser.parse(content, undefined, context).releases.map((release) => release.categories);
+	}
+
+	const row = '<ul><li><b>Release</b><i>hd</i><i class="tv">5000</i></li></ul>';
+
+	it('maps every one of them in an XML response', () => {
+		expect(parse('xml', row, { selector: 'i' })).toEqual([[2040, 5000]]);
+	});
+
+	it('reads only the first one in an HTML response', () => {
+		expect(parse('html', row, { selector: 'i' })).toEqual([[2040]]);
+	});
+
+	it('goes by the start of the page when the definition declares no response type', () => {
+		expect(parse(undefined, row, { selector: 'i' })).toEqual([[2040]]);
+		expect(parse(undefined, `<?xml version="1.0"?>${row}`, { selector: 'i' })).toEqual([
+			[2040, 5000]
+		]);
+	});
+
+	it('leaves the ids of a JSON list as they are', () => {
+		const json = '[{"title":"Release","category":[2000,8000,102000]}]';
+
+		expect(parse('json', json, { selector: 'category' })).toEqual([[2000, 8000, 102000]]);
+	});
+
+	it.each([
+		['a namespaced tag', { selector: 'media|category' }],
+		['an invalid selector', { selector: 'i[' }],
+		['an invalid case selector', { selector: 'i', case: { 'a|b': '5000' } }]
+	])('keeps the release when its category cannot be read: %s', (_case, category) => {
+		expect(parse('xml', row, category)).toEqual([[]]);
+		expect(parse('xml', row, { ...category, optional: true })).toEqual([[]]);
+	});
+
+	it('keeps the first category when only a later one cannot be read', () => {
+		const category = { selector: 'i', case: { ':not(.tv)': '2000', 'a|b': '5000' } };
+
+		expect(parse('xml', row, category)).toEqual([[2000]]);
+	});
+});

@@ -177,9 +177,9 @@
 					<div class="flex flex-col items-end gap-1">
 						<span class="badge badge-sm badge-warning">{m.settings_indexers_badgePrivate()}</span>
 						{#if def.settings && def.settings.length > 0}
-							<span class="badge badge-ghost badge-xs"
-								>{m.settings_indexers_badgeAuthRequired()}</span
-							>
+							<span class="badge badge-ghost badge-xs">
+								{m.settings_indexers_badgeAuthRequired()}
+							</span>
 						{/if}
 					</div>
 				</button>

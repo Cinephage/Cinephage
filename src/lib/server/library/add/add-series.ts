@@ -91,10 +91,18 @@ async function generateSeriesFolderName(
  *
  * `folder` is the folder the show already has, below its root folder. Without
  * one, the naming settings give it a name.
+ *
+ * `selectionNumbering` says whose numbers `monitoredSeasons` and
+ * `monitoredEpisodes` are: those of the order the show is stored in, or those
+ * of TMDB, which is where a show is picked before it is in the library. The two
+ * only differ when the show gets another episode order than the one of TMDB.
  */
 export async function addSeriesToLibrary(
 	input: AddSeriesInput,
-	{ folder }: { folder?: string } = {}
+	{
+		folder,
+		selectionNumbering = 'stored'
+	}: { folder?: string; selectionNumbering?: 'stored' | 'tmdb' } = {}
 ): Promise<AddSeriesResult> {
 	const {
 		tmdbId,
@@ -260,6 +268,7 @@ export async function addSeriesToLibrary(
 
 	let plan: SeriesEpisodePlan = { seasons: [], episodes: [] };
 	let failedSeasonNumbers: number[] = [];
+	let searchWarning: string | undefined;
 	if (resolution.kind === 'default-ordering') {
 		// Default TMDB ordering (or a rejected group fell back to it).
 		const built = await buildDefaultOrderingPlan({
@@ -272,6 +281,43 @@ export async function addSeriesToLibrary(
 		});
 		plan = built.plan;
 		failedSeasonNumbers = built.failedSeasonNumbers;
+	} else if (
+		resolution.kind === 'alternate-ordering' &&
+		selectionNumbering === 'tmdb' &&
+		selectedSeasons?.length
+	) {
+		// An episode is picked by where TMDB lists it, wherever this order has it. A
+		// season is monitored when it holds a picked episode.
+		const { tmdbNumbering } = resolution.plan;
+		const planEpisodes = resolution.plan.episodes.map((episode) => {
+			const { seasonNumber, episodeNumber } = tmdbNumbering?.get(episode.tmdbId ?? 0) ?? episode;
+			return {
+				...episode,
+				monitored: assignEpisodeMonitored({
+					seasonNumber,
+					episodeNumber,
+					airDate: episode.airDate ?? null,
+					seasonMonitored: assignSeasonMonitored(seasonNumber, seasonNumber === 0)
+				})
+			};
+		});
+		const picked = planEpisodes.filter((episode) => episode.monitored);
+		plan = {
+			seasons: resolution.plan.seasons.map((season) => ({
+				...season,
+				monitored: picked.some((episode) => episode.seasonNumber === season.seasonNumber)
+			})),
+			episodes: planEpisodes
+		};
+		// Searching anyway would look for the whole show, monitored or not: the search on
+		// add does that when it finds nothing to look for, and it leaves out specials.
+		if (picked.length === 0) {
+			searchWarning =
+				'None of the selected episodes are in the episode order of this series, so nothing is monitored';
+		} else if (shouldSearch && picked.every((episode) => episode.seasonNumber === 0)) {
+			searchWarning =
+				'The selected episodes are specials in the episode order of this series, which are not searched for when it is added';
+		}
 	} else if (resolution.kind === 'alternate-ordering') {
 		plan = resolution.plan;
 		// Seasons and episodes are picked by number. When this order has none of those
@@ -328,6 +374,7 @@ export async function addSeriesToLibrary(
 				rootFolderId,
 				scoringProfileId: effectiveProfileId,
 				desiredResolution: input.desiredResolution ?? null,
+				maxResolution: input.maxResolution ?? null,
 				monitored,
 				monitorNewItems,
 				monitorSpecials,
@@ -366,8 +413,9 @@ export async function addSeriesToLibrary(
 	});
 
 	let searchTriggered = false;
-	let searchWarning: string | undefined;
-	if (shouldSearch) {
+	if (searchWarning) {
+		logger.warn({ seriesId, tmdbId, selectedSeasons }, `[SeriesAdd] ${searchWarning}`);
+	} else if (shouldSearch) {
 		const searchResult = await triggerSeriesSearch({
 			seriesId: newSeries.id,
 			tmdbId,

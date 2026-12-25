@@ -35,6 +35,7 @@
 	import QuotaSummary from '#lib/components/requests/QuotaSummary.svelte';
 	import PersonalNotifications from '#lib/components/notifications/PersonalNotifications.svelte';
 	import Watchlists from '#lib/components/watchlists/Watchlists.svelte';
+	import TwoFactorSection from '#lib/components/auth/TwoFactorSection.svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { AUTH_BASE_PATH } from '#lib/auth/config.js';
 	import { formatDisplayDate } from '#lib/utils/format.js';
@@ -607,6 +608,7 @@
 			<div class="grid gap-2 sm:grid-cols-2">
 				<QuotaSummary quota={requestCounts.quota.movie} type="movie" />
 				<QuotaSummary quota={requestCounts.quota.tv} type="tv" />
+				<QuotaSummary quota={requestCounts.quota.music} type="music" />
 			</div>
 		</SettingsSection>
 	{/if}
@@ -675,9 +677,9 @@
 							{m.action_save()}
 						</button>
 
-						<button class="btn btn-ghost btn-sm" onclick={() => (editingName = false)}
-							>{m.action_cancel()}</button
-						>
+						<button class="btn btn-ghost btn-sm" onclick={() => (editingName = false)}>
+							{m.action_cancel()}
+						</button>
 					</div>
 				{:else}
 					<div class="flex items-center gap-2">
@@ -1069,6 +1071,16 @@
 			</form>
 		{/if}
 	</SettingsSection>
+
+	<TwoFactorSection
+		enabled={data.twoFactorEnabled}
+		hasPassword={data.hasPassword}
+		username={data.user?.username ?? ''}
+		onChange={async () => {
+			await refreshAll();
+			await refreshSessions();
+		}}
+	/>
 
 	<!-- Sessions -->
 	<SettingsSection title={m.profile_sessionsTitle()} description={m.profile_sessionsDescription()}>

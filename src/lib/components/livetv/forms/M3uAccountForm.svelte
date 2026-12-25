@@ -175,9 +175,9 @@
 					/>
 					{#if fileName}
 						<div class="label py-1">
-							<span class="label-text-alt text-xs text-success"
-								>{m.livetv_form_m3u_fileLoaded({ name: fileName })}</span
-							>
+							<span class="label-text-alt text-xs text-success">
+								{m.livetv_form_m3u_fileLoaded({ name: fileName })}
+							</span>
 						</div>
 					{:else}
 						<div class="label py-1">

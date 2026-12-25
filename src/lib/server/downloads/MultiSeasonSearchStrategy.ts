@@ -19,8 +19,8 @@ import { toGrabRelease } from './grab-release.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
 import { episodes } from '#lib/server/db/schema.js';
-import { eq, and, inArray } from 'drizzle-orm';
-import type { SearchCriteria } from '#lib/server/indexers/types/index.js';
+import { eq } from 'drizzle-orm';
+import type { EnhancedReleaseResult, SearchCriteria } from '#lib/server/indexers/types/index.js';
 
 const logger = createChildLogger({ module: 'MultiSeasonSearchStrategy', logDomain: 'downloads' });
 import { isSeasonPack } from '#lib/server/indexers/types/release.js';
@@ -116,6 +116,11 @@ export interface MultiSeasonSearchOptions {
 	multiSeasonThreshold?: number;
 	/** Threshold for single season packs (default: 50%) */
 	singleSeasonThreshold?: number;
+	/**
+	 * Seasons the caller wants no episode of. A complete-series or
+	 * multi-season pack that holds one of them is not grabbed.
+	 */
+	unwantedSeasons?: number[];
 }
 
 export interface MultiSeasonSearchResult {
@@ -158,7 +163,8 @@ export class MultiSeasonSearchStrategy {
 			onProgress,
 			completeSeriesThreshold = this.DEFAULT_COMPLETE_SERIES_THRESHOLD,
 			multiSeasonThreshold = this.DEFAULT_MULTI_SEASON_THRESHOLD,
-			singleSeasonThreshold = this.DEFAULT_SINGLE_SEASON_THRESHOLD
+			singleSeasonThreshold = this.DEFAULT_SINGLE_SEASON_THRESHOLD,
+			unwantedSeasons = []
 		} = options;
 
 		logger.info(
@@ -175,8 +181,14 @@ export class MultiSeasonSearchStrategy {
 		const seasonNumbers = Array.from(episodesBySeason.keys()).sort((a, b) => a - b);
 
 		// Get total episode counts
-		const seasonTotalCounts = await this.getSeasonTotalCounts(seriesData.id, seasonNumbers);
-		const totalEpisodesInSeries = Array.from(seasonTotalCounts.values()).reduce((a, b) => a + b, 0);
+		const seasonTotalCounts = await this.getSeasonTotalCounts(seriesData.id);
+		// The whole series, not only the seasons being searched: measured
+		// against those alone, one wanted season of a longer series counts as
+		// a series that is missing completely, and the search grabs a complete
+		// series pack for it. Specials count only when they are searched.
+		const totalEpisodesInSeries = Array.from(seasonTotalCounts.entries())
+			.filter(([seasonNumber]) => seasonNumber > 0 || episodesBySeason.has(seasonNumber))
+			.reduce((sum, [, count]) => sum + count, 0);
 		const totalMissingEpisodes = episodesToSearch.length;
 
 		// Calculate series-wide missing percentage
@@ -211,6 +223,7 @@ export class MultiSeasonSearchStrategy {
 				allEpisodes: episodesToSearch,
 				totalEpisodesInSeries,
 				seasonNumbers,
+				unwantedSeasons,
 				scoringProfileId,
 				searchSource,
 				minScore,
@@ -311,6 +324,7 @@ export class MultiSeasonSearchStrategy {
 				startSeason: range.startSeason,
 				endSeason: range.endSeason,
 				episodes: rangeEpisodes,
+				unwantedSeasons,
 				scoringProfileId,
 				searchSource,
 				minScore,
@@ -574,6 +588,7 @@ export class MultiSeasonSearchStrategy {
 		allEpisodes: EpisodeToSearch[];
 		totalEpisodesInSeries: number;
 		seasonNumbers: number[];
+		unwantedSeasons: number[];
 		scoringProfileId?: string;
 		searchSource: 'interactive' | 'automatic';
 		minScore: number;
@@ -637,6 +652,7 @@ export class MultiSeasonSearchStrategy {
 			// Use || (not ??) because isCompleteSeries is always a boolean (never undefined),
 			// so ?? would never fall through to the seasons-length fallback.
 			const completeSeriesPacks = searchResult.releases.filter((release) => {
+				if (this.holdsUnwantedSeason(release, options.unwantedSeasons)) return false;
 				return (
 					release.parsed.episode?.isCompleteSeries ||
 					(release.parsed.episode?.isSeasonPack &&
@@ -736,6 +752,7 @@ export class MultiSeasonSearchStrategy {
 		startSeason: number;
 		endSeason: number;
 		episodes: EpisodeToSearch[];
+		unwantedSeasons: number[];
 		scoringProfileId?: string;
 		searchSource: 'interactive' | 'automatic';
 		minScore: number;
@@ -789,6 +806,7 @@ export class MultiSeasonSearchStrategy {
 			const multiSeasonPacks = searchResult.releases.filter((release) => {
 				const seasons = release.parsed.episode?.seasons;
 				if (!seasons || seasons.length < 2) return false;
+				if (this.holdsUnwantedSeason(release, options.unwantedSeasons)) return false;
 
 				// Check if pack covers our target range
 				const packStart = Math.min(...seasons);
@@ -979,6 +997,24 @@ export class MultiSeasonSearchStrategy {
 	// ============================================================================
 
 	/**
+	 * Whether a pack would bring along a season the caller wants nothing of.
+	 * A pack that does not name its seasons ("Complete Series") is taken to
+	 * hold every season. So is a complete-series pack that carries a single
+	 * season number ("S01E01-E171 of 171"): only a season list says what is
+	 * inside.
+	 */
+	private holdsUnwantedSeason(release: EnhancedReleaseResult, unwantedSeasons: number[]): boolean {
+		if (unwantedSeasons.length === 0) return false;
+		const episode = release.parsed.episode;
+		const packSeasons =
+			episode?.seasons ??
+			(episode?.season != null && !episode.isCompleteSeries ? [episode.season] : []);
+		return (
+			packSeasons.length === 0 || packSeasons.some((season) => unwantedSeasons.includes(season))
+		);
+	}
+
+	/**
 	 * Group episodes by season number
 	 */
 	private groupEpisodesBySeason(
@@ -996,22 +1032,17 @@ export class MultiSeasonSearchStrategy {
 	}
 
 	/**
-	 * Get total episode counts for multiple seasons (aired episodes only)
+	 * Get total episode counts for every season of the series (aired episodes only)
 	 */
-	private async getSeasonTotalCounts(
-		seriesId: string,
-		seasonNumbers: number[]
-	): Promise<Map<number, number>> {
+	private async getSeasonTotalCounts(seriesId: string): Promise<Map<number, number>> {
 		const counts = new Map<number, number>();
-
-		if (seasonNumbers.length === 0) return counts;
 
 		const today = todayDateString();
 		const isAired = (ep: { airDate: string | null }) =>
 			Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
 
 		const allEpisodes = await db.query.episodes.findMany({
-			where: and(eq(episodes.seriesId, seriesId), inArray(episodes.seasonNumber, seasonNumbers)),
+			where: eq(episodes.seriesId, seriesId),
 			columns: { seasonNumber: true, airDate: true }
 		});
 

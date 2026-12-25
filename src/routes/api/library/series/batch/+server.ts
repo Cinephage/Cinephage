@@ -1,3 +1,4 @@
+import { releaseEpisodeFiles } from '#lib/server/library/release-files.js';
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
 import {
@@ -208,6 +209,8 @@ export const DELETE: RequestHandler = async ({ request }) => {
 						relativePaths: files.map((file) => file.relativePath)
 					});
 				}
+
+				if (!deleteFiles && !removeFromLibrary) releaseEpisodeFiles(seriesId, files);
 
 				// Delete all episode file records from database
 				if (files.length > 0) {

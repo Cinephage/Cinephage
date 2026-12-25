@@ -12,12 +12,17 @@
  * "no" politely - misses are cached for a week, and at most MAX_CONCURRENT_
  * FETCHES requests are in flight at once, so a page of uncached covers cannot
  * turn into a burst against archive.org.
+ *
+ * An album the catalog knows and MusicBrainz does not has no mbid to ask the
+ * Archive for; `getDeezerCover` asks Deezer's own CDN instead, through the
+ * same cache so it is still one fetch per album, not one per view.
  */
 
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createChildLogger } from '#lib/logging/index.js';
+import { deezer } from '#lib/server/catalog/deezerApi.js';
 import type { CoverKind, CoverSize } from '#lib/music/cover-art.js';
 
 const logger = createChildLogger({ module: 'MusicCoverCache', logDomain: 'system' });
@@ -127,14 +132,7 @@ async function withFetchSlot<T>(run: () => Promise<T>): Promise<T> {
 	}
 }
 
-async function download(
-	kind: CoverKind,
-	mbid: string,
-	size: CoverSize,
-	key: string
-): Promise<Cover | null> {
-	const url = `${COVER_ARCHIVE}/${kind}/${mbid}/front-${size}`;
-
+async function downloadFrom(url: string, key: string): Promise<Cover | null> {
 	return withFetchSlot(async () => {
 		let response: Response;
 		try {
@@ -196,15 +194,44 @@ const inflight = new Map<string, Promise<Cover | null>>();
 
 export function getCover(kind: CoverKind, mbid: string, size: CoverSize): Promise<Cover | null> {
 	const key = cacheKey(kind, mbid, size);
-	const running = inflight.get(key);
-	if (running) return running;
-
-	const task = (async () => {
+	return withInflight(key, async () => {
 		const cached = await readCached(key);
 		if (cached) return cached;
 		if (await isKnownMissing(key)) return null;
-		return download(kind, mbid, size, key);
-	})().catch((err) => {
+		return downloadFrom(`${COVER_ARCHIVE}/${kind}/${mbid}/front-${size}`, key);
+	});
+}
+
+/**
+ * Artwork for an album the catalog knows and MusicBrainz does not - there is
+ * no mbid to ask the Archive for, so this asks Deezer for the album's own
+ * image instead. Deezer's cover URL is not derivable from the album id alone
+ * (it is a content hash), so a cache miss costs one more unmetered Deezer
+ * request - after which, same as the Archive path, every later view is a
+ * file read.
+ */
+export async function getDeezerCover(sourceId: string): Promise<Cover | null> {
+	const key = `deezer-${sourceId}`;
+	return withInflight(key, async () => {
+		const cached = await readCached(key);
+		if (cached) return cached;
+		if (await isKnownMissing(key)) return null;
+
+		const album = await deezer.album(sourceId);
+		const url = album?.cover_xl ?? album?.cover_big ?? album?.cover_medium ?? null;
+		if (!url) {
+			await rememberMissing(key);
+			return null;
+		}
+		return downloadFrom(url, key);
+	});
+}
+
+function withInflight(key: string, run: () => Promise<Cover | null>): Promise<Cover | null> {
+	const running = inflight.get(key);
+	if (running) return running;
+
+	const task = run().catch((err) => {
 		logger.warn({ err, key }, 'Album art lookup failed');
 		return null;
 	});

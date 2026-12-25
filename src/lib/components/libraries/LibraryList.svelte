@@ -133,14 +133,14 @@
 											<h4 class="flex flex-wrap items-center gap-2">
 												<span class="font-semibold">{library.name}</span>
 												{#if library.isSystem}
-													<span class="badge badge-outline badge-sm"
-														>{m.settings_general_badgeSystem()}</span
-													>
+													<span class="badge badge-outline badge-sm">
+														{m.settings_general_badgeSystem()}
+													</span>
 												{/if}
 												{#if library.mediaSubType === 'anime'}
-													<span class="badge badge-sm badge-accent"
-														>{m.settings_general_badgeAnime()}</span
-													>
+													<span class="badge badge-sm badge-accent">
+														{m.settings_general_badgeAnime()}
+													</span>
 												{/if}
 											</h4>
 											<p class="text-sm text-base-content/60">

@@ -38,9 +38,9 @@
 
 <div class="form-control">
 	<div class="label py-1">
-		<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-			>{m.smartlists_filter_includeGenres()}</span
-		>
+		<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+			{m.smartlists_filter_includeGenres()}
+		</span>
 		{#if withGenres.length}
 			<span class="badge badge-sm badge-primary">{withGenres.length}</span>
 		{/if}
@@ -69,9 +69,9 @@
 
 <div class="form-control">
 	<div class="label py-1">
-		<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-			>{m.smartlists_filter_excludeGenres()}</span
-		>
+		<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+			{m.smartlists_filter_excludeGenres()}
+		</span>
 		{#if withoutGenres.length}
 			<span class="badge badge-sm badge-error">{withoutGenres.length}</span>
 		{/if}
@@ -94,9 +94,9 @@
 {#if withGenres.length > 1}
 	<div class="form-control">
 		<div class="label py-1">
-			<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-				>{m.smartlists_filter_genreMatchMode()}</span
-			>
+			<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+				{m.smartlists_filter_genreMatchMode()}
+			</span>
 		</div>
 		<div class="flex gap-4">
 			<label class="label cursor-pointer gap-2">

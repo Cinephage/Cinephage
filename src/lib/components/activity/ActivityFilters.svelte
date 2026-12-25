@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { AUDIO_CODEC_OPTIONS } from '#lib/utils/audio-codec.js';
 	import { onDestroy } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -14,7 +15,8 @@
 		ArrowUpCircle,
 		Search,
 		ChevronDown,
-		ChevronUp
+		ChevronUp,
+		AudioLines
 	} from '@lucide/svelte';
 	import { toDateString } from '#lib/utils/format.js';
 
@@ -237,7 +239,7 @@
 				class="btn join-item btn-sm {filters.mediaType === 'music' ? 'btn-primary' : 'btn-ghost'}"
 				onclick={() => updateFilter('mediaType', 'music')}
 			>
-				<span class="hidden sm:inline">{m.nav_music()}</span>
+				{m.nav_music()}
 			</button>
 		</div>
 
@@ -360,6 +362,24 @@
 					<option value="">{m.activity_filters_allResolutions()}</option>
 					{#each resolutionOptions as res (res)}
 						<option value={res}>{res}</option>
+					{/each}
+				</select>
+			</div>
+
+			<!-- Audio Codec -->
+			<div class="space-y-2">
+				<label class="flex items-center gap-2 text-sm font-medium">
+					<AudioLines class="h-4 w-4" />
+					{m.activity_filters_audioCodec()}
+				</label>
+				<select
+					class="select-bordered select w-full select-sm"
+					value={filters.audioCodec || ''}
+					onchange={(e) => updateFilter('audioCodec', e.currentTarget.value || undefined)}
+				>
+					<option value="">{m.activity_filters_allAudioCodecs()}</option>
+					{#each AUDIO_CODEC_OPTIONS as option (option.value)}
+						<option value={option.value}>{option.label}</option>
 					{/each}
 				</select>
 			</div>

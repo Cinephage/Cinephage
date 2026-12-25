@@ -63,11 +63,13 @@ export async function loadStorageLayoutData() {
 		movieStats,
 		tvStats,
 		subtitleStats,
+		musicStats,
 		libraryMovieUsage,
 		librarySeriesUsage,
 		libraryMusicUsage,
 		detachedMovieUsage,
 		detachedSeriesUsage,
+		detachedAlbumUsage,
 		rootFolderMovieUsage,
 		rootFolderSeriesUsage,
 		rootFolderAlbumUsage,
@@ -102,6 +104,14 @@ export async function loadStorageLayoutData() {
 				itemCount: sql<number>`COUNT(${subtitles.id})`
 			})
 			.from(subtitles)
+			.get(),
+		db
+			.select({
+				usedBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`,
+				itemCount: sql<number>`COUNT(DISTINCT ${albums.id})`
+			})
+			.from(albums)
+			.leftJoin(trackFiles, sql`${trackFiles.albumId} = ${albums.id}`)
 			.get(),
 		db
 			.select({
@@ -146,6 +156,14 @@ export async function loadStorageLayoutData() {
 			.from(series)
 			.where(sql`${series.rootFolderId} IS NULL`)
 			.groupBy(series.libraryId),
+		db
+			.select({
+				libraryId: albums.libraryId,
+				itemCount: sql<number>`COUNT(DISTINCT ${albums.id})`
+			})
+			.from(albums)
+			.where(sql`${albums.rootFolderId} IS NULL`)
+			.groupBy(albums.libraryId),
 		// Per-root-folder usage comes from each item's own root folder, not
 		// from its library's default folder: a library can span several
 		// folders, and attributing by default folder lumps all of them into one.
@@ -241,7 +259,7 @@ export async function loadStorageLayoutData() {
 		usageByLibrary.set(row.libraryId, current);
 	}
 
-	for (const row of [...detachedMovieUsage, ...detachedSeriesUsage]) {
+	for (const row of [...detachedMovieUsage, ...detachedSeriesUsage, ...detachedAlbumUsage]) {
 		if (!row.libraryId) continue;
 		detachedByLibrary.set(
 			row.libraryId,
@@ -362,10 +380,13 @@ export async function loadStorageLayoutData() {
 			totalUsedBytes:
 				Number(movieStats?.usedBytes ?? 0) +
 				Number(tvStats?.usedBytes ?? 0) +
-				Number(subtitleStats?.usedBytes ?? 0),
+				Number(subtitleStats?.usedBytes ?? 0) +
+				Number(musicStats?.usedBytes ?? 0),
 			moviesUsedBytes: Number(movieStats?.usedBytes ?? 0),
 			tvUsedBytes: Number(tvStats?.usedBytes ?? 0),
 			subtitlesUsedBytes: Number(subtitleStats?.usedBytes ?? 0),
+			musicUsedBytes: Number(musicStats?.usedBytes ?? 0),
+			albumCount: Number(musicStats?.itemCount ?? 0),
 			movieCount: Number(movieStats?.itemCount ?? 0),
 			seriesCount: Number(tvStats?.itemCount ?? 0),
 			subtitleCount: Number(subtitleStats?.itemCount ?? 0),

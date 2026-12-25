@@ -265,21 +265,18 @@
 						label: m.library_movieHeader_manual(),
 						onSelect: onSearch
 					},
-					...(onImport
-						? [{ key: 'import', icon: Download, label: m.action_import(), onSelect: onImport }]
-						: [])
+					{
+						key: 'import',
+						icon: Download,
+						label: m.action_import(),
+						onSelect: onImport
+					}
 				]
 	);
 
-	const mobileActions = $derived<DetailAction[]>([
-		...desktopActions,
-		...(readOnly || !onEdit
-			? []
-			: [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }])
-	]);
+	const mobileActions = $derived<DetailAction[]>([...desktopActions]);
 
 	const adminMenu = $derived<DetailAction[]>([
-		...(onEdit ? [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }] : []),
 		...(onChangeMatch
 			? [
 					{
@@ -290,6 +287,8 @@
 					}
 				]
 			: []),
+
+		...(onEdit ? [{ key: 'edit', icon: Settings, label: m.action_edit(), onSelect: onEdit }] : []),
 		...(onDelete
 			? [
 					{
@@ -314,7 +313,7 @@
 	// Every entry changes the library, which a viewer cannot do.
 	const menu = $derived(readOnly ? [] : adminMenu);
 
-	const mobileMenu = $derived(menu.filter((entry) => entry.key !== 'edit'));
+	const mobileMenu = $derived(menu.filter((entry) => entry.key));
 
 	const overview = $derived(tmdbMovie?.overview ?? movie.overview);
 	const hasTrailer = $derived(
@@ -535,12 +534,9 @@
 						/>
 					</div>
 					{#if !readOnly}
-						<button
-							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors
-								{movie.monitored
-								? 'bg-success/10 text-success hover:bg-success/20'
-								: 'bg-base-content/5 text-base-content/40 hover:bg-base-content/10'}"
-							onclick={() => onMonitorToggle?.(!movie.monitored)}
+						<span
+							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium
+								{movie.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/40'}"
 						>
 							{#if movie.monitored}
 								<Eye size={13} />
@@ -549,7 +545,7 @@
 								<EyeOff size={13} />
 								Unmonitored
 							{/if}
-						</button>
+						</span>
 					{/if}
 				</div>
 

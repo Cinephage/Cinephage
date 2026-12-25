@@ -1,6 +1,7 @@
 import { storageItems, movies, series } from '#lib/server/db/schema.js';
 import { and, eq, notInArray, inArray } from 'drizzle-orm';
 import type { InsightItemResolver } from './types.js';
+import { findMusicSyncGaps } from '../../music-storage.js';
 import { untrackedGroupKey } from '../untracked-grouping.js';
 
 export const untrackedByCinephageResolver: InsightItemResolver = async ({ db, page, limit }) => {
@@ -21,7 +22,8 @@ export const untrackedByCinephageResolver: InsightItemResolver = async ({ db, pa
 		)
 		.all();
 
-	if (rows.length === 0) return { items: [], total: 0 };
+	const albums = findMusicSyncGaps(db).untracked;
+	if (rows.length === 0 && albums.length === 0) return { items: [], total: 0 };
 
 	// storage_items tracks TV content per-episode, so group by the parent
 	// movie/series before paginating - otherwise a show with many untracked
@@ -52,9 +54,14 @@ export const untrackedByCinephageResolver: InsightItemResolver = async ({ db, pa
 	}
 
 	const groupedList = [...groups.values()];
-	const total = groupedList.length;
+	const total = groupedList.length + albums.length;
 	const sliceStart = (page - 1) * limit;
 	const sliced = groupedList.slice(sliceStart, sliceStart + limit);
+
+	const slicedAlbums = albums.slice(
+		Math.max(0, sliceStart - groupedList.length),
+		Math.max(0, sliceStart + limit - groupedList.length)
+	);
 
 	const movieTmdbIds = sliced.filter((g) => g.isMovie && g.tmdbId != null).map((g) => g.tmdbId!);
 	const seriesTmdbIds = sliced.filter((g) => !g.isMovie && g.tmdbId != null).map((g) => g.tmdbId!);
@@ -78,39 +85,45 @@ export const untrackedByCinephageResolver: InsightItemResolver = async ({ db, pa
 		for (const r of sr) seriesMap.set(r.tmdbId, r.id);
 	}
 
-	return {
-		items: sliced.map((g) => {
-			// These items are, by definition, not in Cinephage's library (that's
-			// what "untracked" means) - movieMap/seriesMap only ever match on
-			// the rare case where both sides happen to reference the same
-			// tmdbId but it wasn't caught by reconciliation yet. There is no
-			// library page to "Open" to, so the remediation action is instead a
-			// pre-filled Discover search, letting the user add the title in one
-			// click rather than leaving the row with nothing actionable.
-			const libraryHref = g.tmdbId
-				? g.isMovie
-					? movieMap.has(g.tmdbId)
-						? `/library/movie/${movieMap.get(g.tmdbId)}`
-						: undefined
-					: seriesMap.has(g.tmdbId)
-						? `/library/tv/${seriesMap.get(g.tmdbId)}`
-						: undefined
-				: undefined;
-			const href = libraryHref ?? `/discover?q=${encodeURIComponent(g.title)}`;
+	const videoItems = sliced.map((g) => {
+		// These items are, by definition, not in Cinephage's library (that's
+		// what "untracked" means) - movieMap/seriesMap only ever match on
+		// the rare case where both sides happen to reference the same
+		// tmdbId but it wasn't caught by reconciliation yet. There is no
+		// library page to "Open" to, so the remediation action is instead a
+		// pre-filled Discover search, letting the user add the title in one
+		// click rather than leaving the row with nothing actionable.
+		const libraryHref = g.tmdbId
+			? g.isMovie
+				? movieMap.has(g.tmdbId)
+					? `/library/movie/${movieMap.get(g.tmdbId)}`
+					: undefined
+				: seriesMap.has(g.tmdbId)
+					? `/library/tv/${seriesMap.get(g.tmdbId)}`
+					: undefined
+			: undefined;
+		const href = libraryHref ?? `/discover?q=${encodeURIComponent(g.title)}`;
 
-			return {
-				id: `ut-${g.key}`,
-				kind: (g.isMovie ? 'movie' : 'series') as 'movie' | 'series',
-				title: g.title,
-				badges: [
-					{
-						label: !g.isMovie && g.count > 1 ? `${g.count} episodes untracked` : 'Not tracked',
-						tone: 'info' as const
-					}
-				],
-				href
-			};
-		}),
-		total
-	};
+		return {
+			id: `ut-${g.key}`,
+			kind: (g.isMovie ? 'movie' : 'series') as 'movie' | 'series',
+			title: g.title,
+			badges: [
+				{
+					label: !g.isMovie && g.count > 1 ? `${g.count} episodes untracked` : 'Not tracked',
+					tone: 'info' as const
+				}
+			],
+			href
+		};
+	});
+	const albumItems = slicedAlbums.map((album) => ({
+		id: `ut-${album.key}`,
+		kind: 'album' as const,
+		title: `${album.artistName} - ${album.title}`,
+		badges: [{ label: 'Not tracked', tone: 'info' as const }],
+		href: `/discover/music?q=${encodeURIComponent(`${album.artistName} ${album.title}`)}`
+	}));
+
+	return { items: [...videoItems, ...albumItems], total };
 };

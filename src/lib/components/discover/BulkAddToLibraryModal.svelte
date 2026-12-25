@@ -7,7 +7,13 @@
 	import type { RootFolderWithSpaceAndDefault as RootFolder } from '#lib/types/downloadClient.js';
 	import { getRootFolders, getScoringProfiles } from '#lib/api/settings.js';
 	import { bulkAddMovies, bulkAddSeries } from '#lib/api/library.js';
-	import { chunkItems, type DiscoverSelectionEntry } from '#lib/utils/discoverSelection.js';
+	import { bulkAddMusicAlbums } from '#lib/api/music.js';
+	import {
+		chunkItems,
+		type DiscoverSelectionEntry,
+		type DiscoverVideoSelectionEntry,
+		type DiscoverMusicSelectionEntry
+	} from '#lib/utils/discoverSelection.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
@@ -44,11 +50,20 @@
 	/** Bulk endpoints accept at most 50 ids per request. */
 	const BULK_CHUNK_SIZE = 50;
 
-	const movieItems = $derived(items.filter((i) => i.mediaType === 'movie'));
-	const tvItems = $derived(items.filter((i) => i.mediaType === 'tv'));
+	const movieItems = $derived(
+		items.filter((i): i is DiscoverVideoSelectionEntry => i.mediaType === 'movie')
+	);
+	const tvItems = $derived(
+		items.filter((i): i is DiscoverVideoSelectionEntry => i.mediaType === 'tv')
+	);
+	const musicItems = $derived(
+		items.filter((i): i is DiscoverMusicSelectionEntry => i.mediaType === 'music')
+	);
 
 	let rootFolders = $state<RootFolder[]>([]);
 	let scoringProfiles = $state<ScoringProfile[]>([]);
+	/** Music has its own quality-profile list (mediaKind-scoped), not shared with movie/tv. */
+	let musicScoringProfiles = $state<ScoringProfile[]>([]);
 	let isLoading = $state(false);
 	let isSubmitting = $state(false);
 	/** Items dispatched so far, 0..items.length - drives the progress line. */
@@ -57,8 +72,11 @@
 
 	let movieRootFolder = $state('');
 	let tvRootFolder = $state('');
+	let musicRootFolder = $state('');
 	let selectedScoringProfile = $state('');
+	let selectedMusicScoringProfile = $state('');
 	let searchOnAdd = $state(true);
+	let musicSearchOnAdd = $state(true);
 	let wantsSubtitles = $state(true);
 	let movieMonitored = $state(true);
 	let minimumAvailability = $state<MinimumAvailability>('released');
@@ -69,20 +87,24 @@
 	let monitorSpecials = $state(false);
 	let seriesType = $state<SeriesType>('standard');
 	let seasonFolder = $state(true);
+	let musicMonitored = $state(true);
 
 	const canSubmit = $derived(
 		!isLoading &&
 			!isSubmitting &&
 			items.length > 0 &&
 			(movieItems.length === 0 || !!movieRootFolder) &&
-			(tvItems.length === 0 || !!tvRootFolder)
+			(tvItems.length === 0 || !!tvRootFolder) &&
+			(musicItems.length === 0 || !!musicRootFolder)
 	);
 
 	$effect(() => {
 		if (open) {
 			movieMonitored = true;
 			tvMonitored = true;
+			musicMonitored = true;
 			searchOnAdd = true;
+			musicSearchOnAdd = true;
 			wantsSubtitles = true;
 			minimumAvailability = 'released';
 			availabilityDelay = 0;
@@ -101,16 +123,19 @@
 		isLoading = true;
 		error = null;
 		try {
-			const [foldersData, profilesData] = (await Promise.all([
+			const [foldersData, profilesData, musicProfilesData] = (await Promise.all([
 				getRootFolders(),
-				getScoringProfiles()
+				getScoringProfiles(),
+				getScoringProfiles('music')
 			])) as unknown as [
 				{ folders?: RootFolder[] } | RootFolder[],
+				{ profiles?: ScoringProfile[]; defaultProfileId?: string },
 				{ profiles?: ScoringProfile[]; defaultProfileId?: string }
 			];
 
 			rootFolders = Array.isArray(foldersData) ? foldersData : (foldersData.folders ?? []);
 			scoringProfiles = profilesData.profiles ?? [];
+			musicScoringProfiles = musicProfilesData.profiles ?? [];
 
 			const defaultProfile =
 				(profilesData.defaultProfileId &&
@@ -119,6 +144,15 @@
 				scoringProfiles[0];
 			if (defaultProfile) {
 				selectedScoringProfile = defaultProfile.id;
+			}
+
+			const defaultMusicProfile =
+				(musicProfilesData.defaultProfileId &&
+					musicScoringProfiles.find((p) => p.id === musicProfilesData.defaultProfileId)) ??
+				musicScoringProfiles.find((p) => p.isDefault) ??
+				musicScoringProfiles[0];
+			if (defaultMusicProfile) {
+				selectedMusicScoringProfile = defaultMusicProfile.id;
 			}
 
 			// Default folder selection mirrors the single-add form: the default
@@ -131,6 +165,10 @@
 			if (tv.length > 0 && !tv.some((f) => f.id === tvRootFolder)) {
 				tvRootFolder = tv[0].id;
 			}
+			const music = getWritableFolders('music');
+			if (music.length > 0 && !music.some((f) => f.id === musicRootFolder)) {
+				musicRootFolder = music[0].id;
+			}
 		} catch (e) {
 			error = e instanceof Error ? e.message : m.discover_bulkAdd_loadFailed();
 		} finally {
@@ -138,7 +176,7 @@
 		}
 	}
 
-	function getWritableFolders(mediaType: 'movie' | 'tv'): RootFolder[] {
+	function getWritableFolders(mediaType: 'movie' | 'tv' | 'music'): RootFolder[] {
 		return rootFolders
 			.filter((folder) => !folder.readOnly && folder.mediaType === mediaType)
 			.sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
@@ -201,6 +239,21 @@
 				submittedCount += chunk.length;
 			}
 
+			for (const chunk of chunkItems(musicItems, BULK_CHUNK_SIZE)) {
+				const result = await bulkAddMusicAlbums({
+					items: chunk.map((i) => ({
+						releaseGroupMbid: i.releaseGroupMbid,
+						deezerAlbumId: i.deezerAlbumId
+					})),
+					rootFolderId: musicRootFolder,
+					qualityProfileId: selectedMusicScoringProfile || undefined,
+					monitored: musicMonitored,
+					searchOnAdd: musicSearchOnAdd
+				});
+				collect(result);
+				submittedCount += chunk.length;
+			}
+
 			if (added > 0) {
 				toasts.success(m.discover_bulkAdd_toastAdded({ count: added }), {
 					description: skipped > 0 ? m.discover_bulkAdd_toastSkipped({ count: skipped }) : undefined
@@ -248,12 +301,27 @@
 	<div class="min-w-0">
 		<!-- Selected items recap -->
 		<div class="mb-5 flex gap-2 overflow-x-auto pb-1">
-			{#each items as item (`${item.mediaType}-${item.tmdbId}`)}
+			{#each items as item (item.mediaType === 'music' ? `music-${item.releaseGroupMbid ?? item.deezerAlbumId}` : `${item.mediaType}-${item.tmdbId}`)}
 				<div
 					class="w-12 flex-none overflow-hidden rounded-md shadow-sm ring-1 ring-base-content/10"
-					title={item.year ? `${item.title} (${item.year})` : item.title}
+					title={item.mediaType !== 'music' && item.year
+						? `${item.title} (${item.year})`
+						: item.title}
 				>
-					<TmdbImage path={item.posterPath} size="w92" alt={item.title} class="aspect-2/3 w-full" />
+					{#if item.mediaType === 'music'}
+						{#if item.imageUrl}
+							<img src={item.imageUrl} alt={item.title} class="aspect-2/3 w-full object-cover" />
+						{:else}
+							<div class="aspect-2/3 w-full bg-base-300"></div>
+						{/if}
+					{:else}
+						<TmdbImage
+							path={item.posterPath}
+							size="w92"
+							alt={item.title}
+							class="aspect-2/3 w-full"
+						/>
+					{/if}
 				</div>
 			{/each}
 		</div>
@@ -272,14 +340,20 @@
 			<BulkAddOptions
 				movieCount={movieItems.length}
 				tvCount={tvItems.length}
+				musicCount={musicItems.length}
 				{rootFolders}
 				{scoringProfiles}
+				{musicScoringProfiles}
 				bind:movieRootFolder
 				bind:tvRootFolder
+				bind:musicRootFolder
 				bind:selectedScoringProfile
+				bind:selectedMusicScoringProfile
 				bind:searchOnAdd
+				bind:musicSearchOnAdd
 				bind:wantsSubtitles
 				bind:movieMonitored
+				bind:musicMonitored
 				bind:minimumAvailability
 				bind:availabilityDelay
 				bind:tvMonitored

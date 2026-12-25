@@ -32,6 +32,7 @@ export interface DownloadClientFormState {
 	password: string;
 	movieCategory: string;
 	tvCategory: string;
+	musicCategory?: string;
 	recentPriority: DownloadPriority;
 	olderPriority: DownloadPriority;
 	initialState: DownloadInitialState;
@@ -49,6 +50,7 @@ export interface DownloadClientFormState {
 	removeAfterImport?: boolean;
 	allowMovies: boolean;
 	allowTv: boolean;
+	allowMusic: boolean;
 }
 
 export function serializeDownloadClientForm(
@@ -93,7 +95,8 @@ export function serializeDownloadClientForm(
 			priority: formState.priority,
 			removeAfterImport: formState.removeAfterImport ?? false,
 			allowMovies: formState.allowMovies,
-			allowTv: formState.allowTv
+			allowTv: formState.allowTv,
+			allowMusic: formState.allowMusic
 		};
 		const apiToken = formState.apiToken?.trim();
 		if (!(mode === 'edit' && (isBlankOrRedacted(apiToken) || apiToken === '********')) && apiToken)
@@ -114,6 +117,9 @@ export function serializeDownloadClientForm(
 		password: formState.password || null,
 		movieCategory: formState.movieCategory,
 		tvCategory: formState.tvCategory,
+		...(formState.musicCategory !== undefined && {
+			musicCategory: formState.musicCategory.trim()
+		}),
 		recentPriority: formState.recentPriority,
 		olderPriority: formState.olderPriority,
 		initialState: formState.initialState,

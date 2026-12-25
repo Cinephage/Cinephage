@@ -14,6 +14,17 @@ export function formatCurrency(amount: number, locale = 'en-US'): string {
 }
 
 /**
+ * Format a large count compactly ("2.4M", "45K") - fan counts and the like,
+ * where the exact figure matters less than the order of magnitude.
+ */
+export function formatCompactNumber(value: number): string {
+	return new Intl.NumberFormat(getLocale(), {
+		notation: 'compact',
+		maximumFractionDigits: 1
+	}).format(value);
+}
+
+/**
  * Format a Date object to YYYY-MM-DD using local date components.
  * Use this instead of toISOString().split('T')[0] to avoid UTC timezone shifts.
  */
