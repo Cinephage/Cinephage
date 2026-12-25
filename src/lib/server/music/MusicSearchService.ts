@@ -10,6 +10,7 @@ import {
 } from '#lib/server/indexers/types/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { NotFoundError } from '#lib/errors/index.js';
+import { isShownLink } from '#lib/server/utils/urlSecurity.js';
 import {
 	calculateTitleSimilarity,
 	normalizeTitleForMatch
@@ -202,7 +203,7 @@ async function searchIndexers(
 				// found. An answer from the cache names no indexer and is never empty.
 				result.indexerResults.length > 0 &&
 				result.indexerResults.every((answer) => !answer.error && !answer.results.some(isFound))
-			: !result.releases.some((release) => release.guid === askPlain.unlessListed);
+			: !result.releases.some((release) => isShownLink(release.guid, askPlain.unlessListed));
 	if (!askAgain) return result;
 
 	try {

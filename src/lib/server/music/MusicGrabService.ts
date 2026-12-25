@@ -3,6 +3,7 @@ import { resolveGrabReason } from '#lib/server/downloads/grab-reason.js';
 import type { GrabReason } from '#lib/types/grab-reason.js';
 import type { DownloadInfo } from '#lib/server/downloadClients/core/interfaces.js';
 import { and, eq, ne, notInArray } from 'drizzle-orm';
+import { isShownLink } from '#lib/server/utils/urlSecurity.js';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, downloadQueue, tracks } from '#lib/server/db/schema.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
@@ -597,7 +598,8 @@ export class MusicGrabService {
 		releaseGuid?: string
 	): MusicReleaseCandidate | null {
 		if (releaseGuid) {
-			return candidates.find((candidate) => candidate.guid === releaseGuid) ?? null;
+			// A guid can be the download link, which the search response redacts.
+			return candidates.find((candidate) => isShownLink(candidate.guid, releaseGuid)) ?? null;
 		}
 		return candidates.find((candidate) => candidate.accepted) ?? null;
 	}

@@ -111,3 +111,11 @@ export function redactReleaseLinks<T extends object>(release: T): T {
 	}
 	return safe as T;
 }
+
+/**
+ * Whether a link is the one a response showed: a caller sends back what it was
+ * given, and responses redact keys.
+ */
+export function isShownLink(link: string | null | undefined, shown: string): boolean {
+	return !!link && (link === shown || redactUrl(link) === shown);
+}

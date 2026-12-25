@@ -16,7 +16,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 	initializeDatabase: vi.fn().mockResolvedValue(undefined)
 }));
 
-const { DELETE } = await import('./+server');
+const { DELETE, GET } = await import('./+server');
 
 afterAll(() => {
 	destroyTestDb(testDb);
@@ -115,5 +115,23 @@ describe('DELETE /api/queue/[id] with ?blocklist=true', () => {
 			.from(blocklist)
 			.where(eq(blocklist.title, 'Some.Release.2024'));
 		expect(entries).toHaveLength(0);
+	});
+});
+
+describe('GET /api/queue/[id]', () => {
+	it('redacts indexer keys in the stored links', async () => {
+		const id = await insertQueueRow({
+			downloadUrl: 'https://indexer.example/getnzb/abc?r=SECRET',
+			magnetUrl: 'https://indexer.example/dl?apikey=SECRET'
+		});
+
+		const { status, data } = await api.get(GET, {
+			params: { id },
+			url: `http://localhost/api/queue/${id}`,
+			auth: 'admin'
+		});
+
+		expect(status).toBe(200);
+		expect(JSON.stringify(data)).not.toContain('SECRET');
 	});
 });

@@ -19,7 +19,7 @@ import {
 } from '#lib/server/downloadClients/monitoring/index.js';
 import type { DownloadInfo } from '#lib/server/downloadClients/core/interfaces.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { redactUrl } from '#lib/server/utils/urlSecurity.js';
+import { redactReleaseLinks } from '#lib/server/utils/urlSecurity.js';
 import { matchesImportError } from '#lib/types/activity.js';
 import { albumSavePath } from '#lib/server/music/save-path.js';
 import {
@@ -214,10 +214,7 @@ async function findBlocklistReason(
 
 function toSafeQueueItem(item: typeof downloadQueue.$inferSelect | undefined) {
 	if (!item) return null;
-	return {
-		...item,
-		downloadUrl: item.downloadUrl ? redactUrl(item.downloadUrl) : null
-	};
+	return redactReleaseLinks(item);
 }
 
 /**

@@ -90,6 +90,8 @@ let stored: string[] = [];
 let shelves = new Map<string, string[]>();
 /** Release names filed under movies instead of audio. */
 let filedAsMovie: string[] = [];
+/** The guid the servers give a release, which can be a link with the API key in it. */
+let guidOf: (title: string) => string;
 /** What happens to the next requests for a text, in place of an answer. */
 let failures: Array<{ q: string; how: 'unavailable' | 'error' | 'silent' }> = [];
 /** The text of every search and of every HTTP request. */
@@ -127,7 +129,7 @@ function literalServer(url: string, init?: RequestInit): Promise<Response> {
 		.map((title) => {
 			const link = `https://indexer.test/${encodeURIComponent(title)}.nzb`;
 			const category = filedAsMovie.includes(title) ? 2000 : 3000;
-			return `<item><title>${title}</title><guid>${title}</guid><link>${link}</link>
+			return `<item><title>${title}</title><guid>${guidOf(title)}</guid><link>${link}</link>
 <pubDate>Mon, 06 Oct 2025 12:00:00 +0000</pubDate>
 <enclosure url="${link}" length="1000" type="application/x-nzb"/>
 <newznab:attr name="category" value="${category}"/></item>`;
@@ -210,7 +212,7 @@ async function opened(kind: keyof typeof byHand = 'album') {
 	const event = { params: { id }, locals: { user: { role: 'admin' } } };
 	const response = await route(event as never);
 	return (await response.json()) as {
-		candidates: Array<{ title: string; accepted: boolean }>;
+		candidates: Array<{ title: string; guid: string; accepted: boolean }>;
 		meta: { indexerResults: Record<string, { error?: string }> };
 	};
 }
@@ -237,6 +239,7 @@ beforeEach(async () => {
 	stored = [];
 	shelves = new Map();
 	filedAsMovie = [];
+	guidOf = (title) => title;
 	failures = [];
 	searched = [];
 	requested = [];
@@ -629,6 +632,19 @@ describe('a grab of a release the plain spelling listed', () => {
 		stored = [ACCENTED, PLAIN];
 
 		await expect(picked(ACCENTED)).rejects.toThrow('found, then stopped');
+		expect(searched).toEqual([ASKED]);
+	});
+
+	it('does not ask without accents when the list redacted the key in the guid', async () => {
+		stored = [ACCENTED, PLAIN];
+		guidOf = (title) => `https://indexer.test/${encodeURIComponent(title)}?apikey=secret-key`;
+		orchestrator = new SearchOrchestrator();
+		const { candidates } = await opened();
+		const { guid } = candidates.find(({ title }) => title === ACCENTED)!;
+		expect(guid).not.toContain('secret-key');
+		searched = [];
+
+		await expect(picked(guid)).rejects.toThrow('found, then stopped');
 		expect(searched).toEqual([ASKED]);
 	});
 

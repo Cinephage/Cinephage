@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { redactReleaseLinks } from '#lib/server/utils/urlSecurity.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	albums,
@@ -196,7 +197,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 		}
 
 		return Response.json({
-			...queueItem,
+			...redactReleaseLinks(queueItem),
 			media: mediaInfo,
 			downloadClient: clientInfo
 		});

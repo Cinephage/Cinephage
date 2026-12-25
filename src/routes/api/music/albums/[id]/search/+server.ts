@@ -2,6 +2,7 @@ import type { RequestHandler } from './$types.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { musicSearchService } from '#lib/server/music/MusicSearchService.js';
+import { redactReleaseLinks } from '#lib/server/utils/urlSecurity.js';
 import { isAppError } from '#lib/errors/index.js';
 
 const logger = createChildLogger({ module: 'MusicAlbumSearchApi', logDomain: 'system' });
@@ -23,7 +24,11 @@ export const POST: RequestHandler = async (event) => {
 			// A person reads this list, so it may hold what only the plain spelling finds.
 			askPlain: 'if-nothing-found'
 		});
-		return Response.json({ success: true, ...result });
+		return Response.json({
+			success: true,
+			...result,
+			candidates: result.candidates.map(redactReleaseLinks)
+		});
 	} catch (error) {
 		if (isAppError(error)) {
 			return Response.json(
