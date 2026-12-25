@@ -7,7 +7,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { access, mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
@@ -19,6 +19,7 @@ import {
 	downloadClients,
 	downloadHistory,
 	downloadQueue,
+	episodeFiles,
 	episodes,
 	importFailures,
 	mediaItems,
@@ -249,7 +250,7 @@ async function insertFinishedDownload(options: {
 	});
 	reported.push({
 		id: downloadId,
-		name: title,
+		name: basename(dir),
 		hash: downloadId,
 		progress: 1,
 		status: 'completed',
@@ -842,30 +843,60 @@ describe('recovery (import_recovery_enabled)', () => {
 		}
 	});
 
-	it('leaves a video that is too small and its job alone, and searches', async () => {
-		const { id, dir } = await insertFinishedDownload({
-			files: { 'short.film.mkv': 40 },
-			row: { movieId: await insertMovie() }
-		});
+	/** The faults whose download is removed, beside the one without a video. */
+	const FAULTS: [string, string, Record<string, number>][] = [
+		['only junk', ONLY_JUNK, { 'padded.txt': 700, 'cover.jpg': 1 }],
+		['a video that is too small', TOO_SMALL, { 'short.film.mkv': 40 }]
+	];
+	const PRIVATE = {
+		protocol: 'torrent',
+		swarmHealth: { isPrivate: true } as typeof downloadQueue.$inferInsert.swarmHealth
+	};
+
+	const insertFaultyDownload = async (
+		files: Record<string, number>,
+		row: Partial<typeof downloadQueue.$inferInsert> = {}
+	) => insertFinishedDownload({ files, row: { movieId: await insertMovie(), ...row } });
+
+	it.each(FAULTS)('removes a download with %s, and searches', async (_name, fault, files) => {
+		const { id, dir } = await insertFaultyDownload(files);
 
 		const row = await poll(id);
 
-		expect(removeDownload).not.toHaveBeenCalled();
+		expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, true);
+		expect(await exists(dir)).toBe(false);
+		expect(row.errorMessage).toBe(`${fault} - blocklisted, ${SEARCHING}`);
 		expect(searchForMovie).toHaveBeenCalledTimes(1);
-		expect(await exists(join(dir, 'short.film.mkv'))).toBe(true);
-		expect(row.errorMessage).toBe(`${TOO_SMALL} - ${ONLY_SEARCHING} - files kept: ${dir}`);
 	});
 
-	it('does not touch an episode with the word sample in its title', async () => {
-		const { seriesId, episodeIds } = await insertShow([1, 2]);
-		const { id, dir } = await insertFinishedDownload({
-			files: { 'Example.Show.S01E02.The.Sample.720p.mkv': 200 },
-			row: { seriesId, episodeIds: [episodeIds[1]], seasonNumber: 1, title: EPISODE_RELEASE }
-		});
+	it.each(FAULTS)('keeps the folder of %s in copy mode', async (_name, fault, files) => {
+		await setFileManagementSettings(fileManagementSchema.parse({ importMode: 'copy' }));
+		const { id, dir } = await insertFaultyDownload(files);
 
-		expect(await poll(id)).toMatchObject({ status: 'failed', importFailed: false });
+		const row = await poll(id);
+
+		expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, false);
+		expect(await exists(dir)).toBe(true);
+		expect(row.errorMessage).toBe(`${fault} - blocklisted, ${SEARCHING} - files kept: ${dir}`);
+	});
+
+	it('removes a fake that consists of a program', async () => {
+		const { id, dir } = await insertFaultyDownload({ 'setup.exe': 700 });
+
+		const row = await poll(id);
+
+		expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, true);
+		expect(await exists(dir)).toBe(false);
+		expect(row.errorMessage).toMatch(/files: setup\.exe \(\.exe\) - blocklisted, removed from/);
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not remove or replace dangerous files next to a video', async () => {
+		const { id, dir } = await insertFaultyDownload({ 'example.mkv': 700, 'setup.exe': 1 });
+
+		expect((await poll(id)).errorMessage).toMatch(/^Caution: /);
 		expect(removeDownload).not.toHaveBeenCalled();
-		expect(searchBulkEpisodes).not.toHaveBeenCalled();
+		expect(searchForMovie).not.toHaveBeenCalled();
 		expect(await exists(dir)).toBe(true);
 	});
 
@@ -884,6 +915,185 @@ describe('recovery (import_recovery_enabled)', () => {
 		expect(searchBulkEpisodes).toHaveBeenCalledExactlyOnceWith([episodeIds[1]], undefined, {
 			searchSource: 'automatic'
 		});
+	});
+
+	it('keeps a right episode whose file is numbered in another order', async () => {
+		await setFileManagementSettings(fileManagementSchema.parse({ importMode: 'copy' }));
+		const { seriesId, episodeIds } = await insertShow([13]);
+		const { id, dir } = await insertFinishedDownload({
+			files: { 'Example.Show.S02E01.1080p.WEB-DL-GROUP.mkv': 700 },
+			row: {
+				seriesId,
+				episodeIds,
+				seasonNumber: 1,
+				title: 'Example.Show.S01E13.1080p.WEB-DL-GROUP',
+				protocol: 'torrent'
+			}
+		});
+
+		const row = await poll(id);
+
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+		expect(row.errorMessage).toBe(`${WRONG_EPISODES} - ${ONLY_SEARCHING} - files kept: ${dir}`);
+	});
+
+	it.each([
+		['junk', { 'Example.Show.S01E01.mkv': 300, 'padded.txt': 700 }],
+		[
+			'videos that are too small',
+			{ 'Example.Show.S01E01.mkv': 12, 'Example.Show.S01E02.mkv': 9, 'Example.Show.S01E03.mkv': 9 }
+		]
+	])('keeps the rest of a pack that was imported in part, %s', async (_name, files) => {
+		const { seriesId, episodeIds } = await insertShow([1, 2, 3]);
+		const { id, dir } = await insertFinishedDownload({
+			files: files as Record<string, number>,
+			row: { seriesId, episodeIds, title: 'Example.Show.S01.1080p.WEB-DL-GROUP' }
+		});
+		// The first episode is moved into the library, then the attempt fails.
+		vi.spyOn(getDownloadMonitor(), 'markImported').mockRejectedValueOnce(
+			new Error('database is locked')
+		);
+		await poll(id);
+		expect(await exists(join(dir, 'Example.Show.S01E01.mkv'))).toBe(false);
+		expect(await testDb.db.select().from(episodeFiles)).toHaveLength(1);
+		await testDb.db
+			.update(downloadQueue)
+			.set({ status: 'completed' })
+			.where(eq(downloadQueue.id, id));
+
+		const row = await poll(id);
+
+		expect(row.errorMessage).toMatch(/^Release fault: /);
+		expect(row.errorMessage).toContain(
+			`${ONLY_SEARCHING} - job kept: part of the download is already in the library`
+		);
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+		expect(searchBulkEpisodes).toHaveBeenCalledTimes(1);
+		expect([...searchBulkEpisodes.mock.calls[0][0]].sort()).toEqual(episodeIds.slice(1).sort());
+	});
+
+	describe('the folder of a usenet job', () => {
+		/** The client reports `folder` for a job of that name with only junk in it. */
+		async function insertJobIn(folder: string, name: string, files = { 'book.pdf': 700 }) {
+			const { id, dir } = await insertFaultyDownload({ 'x.txt': 700 });
+			await rm(dir, { recursive: true });
+			await writeFiles(folder, files);
+			Object.assign(reported.at(-1)!, { name, contentPath: folder, savePath: folder });
+			await testDb.db
+				.update(downloadQueue)
+				.set({ outputPath: folder, clientDownloadPath: folder })
+				.where(eq(downloadQueue.id, id));
+			return id;
+		}
+
+		async function expectFolderKept(id: string, folder: string) {
+			const row = await poll(id);
+			// The client may still delete what it knows to be the job's.
+			expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, true);
+			expect(await exists(join(folder, 'book.pdf'))).toBe(true);
+			expect(row.errorMessage).toBe(
+				`${ONLY_JUNK} - blocklisted, ${SEARCHING} - files kept: ${folder}`
+			);
+		}
+
+		it('is deleted when it lies below a category folder and is named after the job', async () => {
+			const folder = join(baseDir, 'complete/movies/Example.Job');
+			const row = await poll(await insertJobIn(folder, 'Example.Job'));
+
+			expect(row.errorMessage).toBe(`${ONLY_JUNK} - blocklisted, ${SEARCHING}`);
+			expect(await exists(folder)).toBe(false);
+			expect(await exists(dirname(folder))).toBe(true);
+		});
+
+		it('is kept when it has another name than the job', async () => {
+			const folder = join(baseDir, 'complete/other-category');
+			await expectFolderKept(await insertJobIn(folder, 'Example.Job'), folder);
+		});
+
+		it('is kept when no download folder is configured', async () => {
+			await testDb.db.update(downloadClients).set({ downloadPathLocal: null });
+			clientConfig = { ...clientConfig, downloadPathLocal: null } as unknown as DownloadClient;
+			const folder = join(baseDir, 'complete/movies/Example.Job');
+			await expectFolderKept(await insertJobIn(folder, 'Example.Job'), folder);
+		});
+
+		it('is not judged when it is the category folder', async () => {
+			const folder = join(baseDir, 'complete/movies');
+			const id = await insertJobIn(folder, 'movies');
+
+			await importService.processImport(id);
+
+			expect((await getRow(id)).errorMessage).toBe('No video files found in download');
+			expect(removeDownload).not.toHaveBeenCalled();
+			expect(await exists(join(folder, 'book.pdf'))).toBe(true);
+		});
+	});
+
+	it.each(['copy', 'symlink'])('deletes the data of a torrent in %s mode as well', async (mode) => {
+		await setFileManagementSettings(
+			fileManagementSchema.parse({ importMode: mode as 'copy' | 'symlink' })
+		);
+		const { id } = await insertFaultyDownload({ 'padded.txt': 700 }, { protocol: 'torrent' });
+
+		const row = await poll(id);
+
+		expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, true);
+	});
+
+	it('does not touch the junk of a movie that has a file', async () => {
+		const { id, dir } = await insertFaultyDownload(
+			{ 'padded.txt': 700 },
+			{ movieId: await insertMovie({ hasFile: true }), isUpgrade: true }
+		);
+		await expectUntouched(id, dir, 'no automatic search for this item');
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('searches although the job of a small video has to stay', async () => {
+		const { id, dir } = await insertFaultyDownload({ 'short.film.mkv': 40 }, PRIVATE);
+
+		const row = await poll(id);
+
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+		expect(row.errorMessage).toBe(
+			`${TOO_SMALL} - ${ONLY_SEARCHING} - job kept: the torrent is from a private tracker` +
+				` - files kept: ${dir}`
+		);
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('searches and keeps the files when the client does not remove a small video', async () => {
+		removeDownload.mockRejectedValue(new Error('connection refused'));
+		const { id, dir } = await insertFaultyDownload({ 'short.film.mkv': 40 });
+
+		expect((await poll(id)).errorMessage).toBe(
+			`${TOO_SMALL} - ${ONLY_SEARCHING} - job kept: the download client did not confirm the` +
+				` removal - files kept: ${dir}`
+		);
+		expect(await exists(dir)).toBe(true);
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not touch junk from a private tracker', async () => {
+		const { id, dir } = await insertFaultyDownload({ 'padded.txt': 700 }, PRIVATE);
+		await expectUntouched(id, dir, 'the torrent is from a private tracker');
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('does not touch an episode with the word sample in its title', async () => {
+		const { seriesId, episodeIds } = await insertShow([1, 2]);
+		const { id, dir } = await insertFinishedDownload({
+			files: { 'Example.Show.S01E02.The.Sample.720p.mkv': 200 },
+			row: { seriesId, episodeIds: [episodeIds[1]], seasonNumber: 1, title: EPISODE_RELEASE }
+		});
+
+		expect(await poll(id)).toMatchObject({ status: 'failed', importFailed: false });
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(searchBulkEpisodes).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
 	});
 
 	it('keeps the usenet folder in copy mode', async () => {
@@ -1123,6 +1333,8 @@ describe('recovery (import_recovery_enabled)', () => {
 	});
 
 	it('does not search a second time when the import is retried by hand', async () => {
+		// Copy mode, so that the files are still there for the retry.
+		await setFileManagementSettings(fileManagementSchema.parse({ importMode: 'copy' }));
 		const { id } = await insertFinishedDownload({
 			files: { 'short.film.mkv': 40 },
 			row: { movieId: await insertMovie() }
@@ -1139,7 +1351,7 @@ describe('recovery (import_recovery_enabled)', () => {
 		expect((await getRow(id)).errorMessage).toBe(
 			`${TOO_SMALL} - blocklisted, no other release searched: a replacement was already started for this download`
 		);
-		expect(removeDownload).not.toHaveBeenCalled();
+		expect(removeDownload).toHaveBeenCalledTimes(1);
 		expect(searchForMovie).toHaveBeenCalledTimes(1);
 	});
 
@@ -1248,7 +1460,10 @@ describe('recovery (import_recovery_enabled)', () => {
 
 	describe('music', () => {
 		/** An automatic album grab without any audio or video in it. */
-		async function insertAlbumDownload(row: Partial<typeof downloadQueue.$inferInsert> = {}) {
+		async function insertAlbumDownload(
+			row: Partial<typeof downloadQueue.$inferInsert> = {},
+			files: Record<string, number> = { 'readme.txt': 1 }
+		) {
 			const mediaItemId = randomUUID();
 			const artistId = randomUUID();
 			await testDb.db.insert(mediaItems).values({ id: mediaItemId, kind: 'album', title: 'Album' });
@@ -1264,7 +1479,7 @@ describe('recovery (import_recovery_enabled)', () => {
 				.insert(albums)
 				.values({ mediaItemId, artistId, rootFolderId, title: 'Album' });
 			return insertFinishedDownload({
-				files: { 'readme.txt': 1 },
+				files,
 				row: { mediaItemId, title: 'Artist-Album-2024-GROUP', ...row }
 			});
 		}
@@ -1323,6 +1538,21 @@ describe('recovery (import_recovery_enabled)', () => {
 				importFailed: false,
 				errorMessage: 'No linked movie or series'
 			});
+			await expectNoRecovery(dir, []);
+		});
+
+		it.each([
+			['a padded text', { 'padded.txt': 700 }],
+			['a program', { 'setup.exe': 700 }]
+		])('does not judge or remove an album that is %s', async (_name, files) => {
+			const importAlbum = vi.spyOn(musicImportService, 'importFromQueue');
+			const { id, dir } = await insertAlbumDownload({}, files as Record<string, number>);
+
+			await poll(id);
+			await Promise.allSettled(importAlbum.mock.results.map((result) => result.value));
+			await importService.processImport(id);
+
+			expect((await getRow(id)).errorMessage).not.toContain('Release fault');
 			await expectNoRecovery(dir, []);
 		});
 	});
