@@ -8,6 +8,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { createLibrary, updateLibrary, getScoringProfiles } from '#lib/api/settings.js';
 	import { getLanguageProfiles } from '#lib/api/subtitles.js';
+	import { MEDIA_KINDS } from '#lib/media-kinds/registry.js';
 	import type { LibraryCreate, LibraryUpdate } from '#lib/validation/schemas.js';
 	import type { RootFolderMediaType, RootFolderMediaSubType } from '#lib/types/downloadClient.js';
 
@@ -155,6 +156,12 @@
 		!isCreateMode ? (libraries.find((l) => l.id === libraryId) ?? null) : null
 	);
 	const editingLibraryIsSystem = $derived(editingLibrary?.isSystem ?? false);
+
+	/** Only the classifications the media type has: music has no anime shelf. */
+	const subtypeOptions = $derived(MEDIA_KINDS.get(libraryForm.mediaType)?.subTypes ?? ['standard']);
+	$effect(() => {
+		if (!subtypeOptions.includes(libraryForm.mediaSubType)) libraryForm.mediaSubType = 'standard';
+	});
 
 	const filteredLibraryRootFolders = $derived(
 		rootFolders.filter(
@@ -322,6 +329,8 @@
 						// The profile lists are kind-specific; a choice from the old
 						// list cannot be carried into the new one.
 						libraryForm.qualityProfileId = null;
+						// Nor can folders of the old media type.
+						libraryForm.rootFolderIds = [];
 					}}
 				>
 					<option value="movie">{m.rootFolders_movies()}</option>
@@ -338,10 +347,12 @@
 					id="status-library-classification"
 					class="select-bordered select select-sm"
 					bind:value={libraryForm.mediaSubType}
-					disabled={editingLibraryIsSystem}
+					disabled={editingLibraryIsSystem || subtypeOptions.length <= 1}
 				>
 					<option value="standard">{m.settings_general_standard()}</option>
-					<option value="anime">{m.settings_general_badgeAnime()}</option>
+					{#if subtypeOptions.includes('anime')}
+						<option value="anime">{m.settings_general_badgeAnime()}</option>
+					{/if}
 				</select>
 			</div>
 

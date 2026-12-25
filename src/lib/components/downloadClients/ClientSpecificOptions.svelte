@@ -12,6 +12,7 @@
 		priority: number;
 		movieCategory: string;
 		tvCategory: string;
+		musicCategory: string;
 		recentPriority: 'normal' | 'high' | 'force';
 		olderPriority: 'normal' | 'high' | 'force';
 		initialState: 'start' | 'pause' | 'force';
@@ -42,6 +43,7 @@
 		priority = $bindable(),
 		movieCategory = $bindable(),
 		tvCategory = $bindable(),
+		musicCategory = $bindable(),
 		recentPriority = $bindable(),
 		olderPriority = $bindable(),
 		initialState = $bindable(),
@@ -78,6 +80,7 @@
 		definition={selectedDefinition}
 		bind:movieCategory
 		bind:tvCategory
+		bind:musicCategory
 		bind:recentPriority
 		bind:olderPriority
 		bind:initialState

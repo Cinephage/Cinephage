@@ -126,6 +126,8 @@ export function albumCardView(
 		hideMonitored?: boolean;
 		/** Overrides the kind badge (Discover's song rows read "Song"). */
 		label?: string;
+		/** Hover-overlay chip (Discover's fan count - there is no library equivalent). */
+		tag?: string | null;
 	} = {}
 ): MediaCardView {
 	const art: MediaArt | null =
@@ -136,6 +138,17 @@ export function albumCardView(
 			: options.artUrl
 				? { source: 'url', url: options.artUrl }
 				: null;
+	// An album is a group of tracks the way a season is a group of episodes,
+	// not a single acquired thing like a movie - so once the track-file count
+	// is known (a real library row, not a Discover tile with no library
+	// tracklist to count), the card reads the same "n/n" way a series does
+	// instead of one binary file/missing icon. A stream-backed album has no
+	// per-track files of its own, but `fileTrackCount` already counts it as
+	// fully present the same way the file-status filters do, so it needs no
+	// special case here either.
+	const trackCount = album.trackCount ?? 0;
+	const fileTrackCount = album.fileTrackCount ?? null;
+	const showTrackProgress = fileTrackCount !== null && trackCount > 0;
 	return {
 		id: album.id,
 		kind: 'album',
@@ -148,18 +161,25 @@ export function albumCardView(
 		typeTone: 'accent',
 		monitored: options.hideMonitored ? false : Boolean(album.monitored),
 		hideMonitored: options.hideMonitored ?? false,
-		partiallyMonitored: false,
+		partiallyMonitored: !options.hideMonitored && Boolean(album.partiallyMonitored),
 		state: options.hideState
 			? null
-			: album.streamSource
-				? { icon: 'stream', label: m.library_fileCard_streaming(), tone: 'neutral' }
-				: album.hasFile
-					? { icon: 'file', label: m.library_mediaCard_fileAvailable(), tone: 'success' }
-					: { icon: 'cross', label: m.library_mediaCard_missingFile(), tone: 'error' },
+			: showTrackProgress
+				? {
+						icon: 'count',
+						label: m.music_trackProgress({ fileTrackCount: fileTrackCount ?? 0, trackCount }),
+						short: `${fileTrackCount}/${trackCount}`,
+						tone: 'neutral'
+					}
+				: album.streamSource
+					? { icon: 'stream', label: m.library_fileCard_streaming(), tone: 'neutral' }
+					: album.hasFile
+						? { icon: 'file', label: m.library_mediaCard_fileAvailable(), tone: 'success' }
+						: { icon: 'cross', label: m.library_mediaCard_missingFile(), tone: 'error' },
 		detail: album.trackCount ? m.music_tracksShort({ count: album.trackCount }) : null,
-		progress: null,
+		progress: showTrackProgress ? Math.round(((fileTrackCount ?? 0) / trackCount) * 100) : null,
 		subtitle: album.artistName,
-		tag: null
+		tag: options.tag ?? null
 	};
 }
 
@@ -170,13 +190,25 @@ export function artistCardView(
 		href?: string;
 		hideState?: boolean;
 		hideMonitored?: boolean;
+		/** Hover-overlay chip (Discover's fan count - there is no library equivalent). */
+		tag?: string | null;
+		/**
+		 * Discover's chart artist rows carry no album count at all (Deezer's
+		 * chart endpoint omits `nb_album`); `artist.albumCount` arrives as a
+		 * dummy 0 rather than true zero, so this suppresses the "0 albums"
+		 * subtitle that would otherwise read as a real, wrong count.
+		 */
+		unknownAlbumCount?: boolean;
 	} = {}
 ): MediaCardView {
+	// The artist's own photo first (Deezer, then a cached MusicBrainz/Wikipedia
+	// photo), falling back to the first album's cover - the same chain the
+	// artist hero uses, folded into one URL here since a tile only renders one
+	// `<img src>` (the route itself 302s to the album cover when it has no
+	// photo; see /api/music/artists/[id]/image).
 	const art: MediaArt | null =
 		options.artUrl === undefined
-			? artist.coverAlbumId
-				? { source: 'url', url: `/api/music/albums/${artist.coverAlbumId}/cover` }
-				: null
+			? { source: 'url', url: `/api/music/artists/${artist.id}/image` }
 			: options.artUrl
 				? { source: 'url', url: options.artUrl }
 				: null;
@@ -192,7 +224,7 @@ export function artistCardView(
 		typeTone: 'accent',
 		monitored: options.hideMonitored ? false : Boolean(artist.monitored),
 		hideMonitored: options.hideMonitored ?? false,
-		partiallyMonitored: false,
+		partiallyMonitored: !options.hideMonitored && Boolean(artist.partiallyMonitored),
 		state: options.hideState
 			? null
 			: {
@@ -203,13 +235,15 @@ export function artistCardView(
 		detail: null,
 		progress:
 			artist.albumCount > 0 ? Math.round((artist.inLibraryCount / artist.albumCount) * 100) : 0,
-		subtitle: m.music_albumsCount({ count: artist.albumCount }),
-		tag: null
+		subtitle: options.unknownAlbumCount ? null : m.music_albumsCount({ count: artist.albumCount }),
+		tag: options.tag ?? null
 	};
 }
 
 /** The row columns a table needs on top of the card's identity. */
 export interface MediaRowView extends MediaCardView {
+	/** Why the monitor action is unavailable, when it is. */
+	monitorLockedReason?: string;
 	qualityBadges: Array<{ label: string; type: string }>;
 	profileLabel: string | null;
 	/** Pre-formatted sixth column: a byte size, a track count, an album count. */
@@ -257,22 +291,30 @@ export function seriesRowView(
 export function albumRowView(album: AlbumCardData): MediaRowView {
 	return {
 		...albumCardView(album),
+		monitorLockedReason:
+			album.artistMonitored === false ? m.music_artistUnmonitoredTooltip() : undefined,
 		qualityBadges: album.primaryType ? [{ label: album.primaryType, type: 'type' }] : [],
 		profileLabel: null,
-		sizeLabel: album.trackCount ? m.music_tracksShort({ count: album.trackCount }) : null,
-		progressLabel: null,
-		added: null
+		sizeLabel: formatBytesOrNull(album.sizeBytes ?? 0),
+		progressLabel:
+			album.fileTrackCount != null && album.trackCount
+				? `${album.fileTrackCount}/${album.trackCount}`
+				: null,
+		added: album.added ?? null
 	};
 }
 
-export function artistRowView(artist: ArtistCardData): MediaRowView {
+export function artistRowView(
+	artist: ArtistCardData,
+	profileName: string | null = null
+): MediaRowView {
 	return {
 		...artistCardView(artist),
-		qualityBadges: artist.type ? [{ label: artist.type, type: 'type' }] : [],
-		profileLabel: null,
-		sizeLabel: m.music_albumsCount({ count: artist.albumCount }),
+		qualityBadges: [],
+		profileLabel: profileName,
+		sizeLabel: formatBytesOrNull(artist.sizeBytes ?? 0),
 		progressLabel: `${artist.inLibraryCount}/${artist.albumCount}`,
-		added: null
+		added: artist.added ?? null
 	};
 }
 

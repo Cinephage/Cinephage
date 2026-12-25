@@ -39,6 +39,8 @@ const CORE_TABLES = [
 	'watchlistItems',
 	'watchlistAccounts',
 	'mediaReports',
+	'musicCatalogAlbums',
+	'musicCatalogArtists',
 	'mediaSegments',
 	'playbackProgress',
 	'trackStreamCache',

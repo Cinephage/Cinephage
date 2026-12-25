@@ -608,6 +608,7 @@
 			<div class="grid gap-2 sm:grid-cols-2">
 				<QuotaSummary quota={requestCounts.quota.movie} type="movie" />
 				<QuotaSummary quota={requestCounts.quota.tv} type="tv" />
+				<QuotaSummary quota={requestCounts.quota.music} type="music" />
 			</div>
 		</SettingsSection>
 	{/if}

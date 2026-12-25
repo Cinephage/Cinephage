@@ -1,10 +1,11 @@
 <script lang="ts">
+	import LockedEye from '#lib/components/ui/LockedEye.svelte';
+	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import {
 		ChevronDown,
 		ChevronRight,
 		Eye,
 		EyeOff,
-		Lock,
 		Search,
 		Zap,
 		Loader2,
@@ -329,17 +330,23 @@
 				{#if !readOnly}
 					<!-- Season monitor toggle -->
 					<button
-						class="btn btn-ghost btn-sm {seasonPartiallyMonitored
-							? 'text-warning'
+						class="btn btn-ghost btn-sm disabled:pointer-events-auto disabled:cursor-not-allowed {seasonPartiallyMonitored
+							? seasonMonitorDisabled
+								? 'text-warning/60'
+								: 'text-warning'
 							: season.monitored
-								? 'text-success'
-								: 'text-base-content/40'} {seasonMonitorDisabled ? 'opacity-40' : ''}"
+								? seasonMonitorDisabled
+									? 'text-success/60'
+									: 'text-success'
+								: 'text-base-content/40'}"
 						onclick={handleSeasonMonitorToggle}
 						disabled={seasonMonitorDisabled}
 						title={seasonMonitorTooltip}
 					>
-						{#if seasonMonitorDisabled}
-							<Lock size={16} />
+						{#if seasonMonitorDisabled && (seasonPartiallyMonitored || season.monitored)}
+							<LockedEye />
+						{:else if seasonMonitorDisabled}
+							<LockedEyeOff />
 						{:else if seasonPartiallyMonitored || season.monitored}
 							<Eye size={16} />
 						{:else}

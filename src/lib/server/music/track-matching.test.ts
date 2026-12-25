@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { matchFilesToTracks, normalizeForMatch, parseFileName } from './track-matching.js';
+import {
+	matchFilesToTracks,
+	normalizeBarcode,
+	normalizeForMatch,
+	parseFileName
+} from './track-matching.js';
 
 const tracks = [
 	{ id: 't1', discNumber: 1, trackNumber: 1, title: 'One More Time' },
@@ -25,6 +30,21 @@ describe('parseFileName', () => {
 			trackNumber: null,
 			title: 'Digital Love'
 		});
+	});
+});
+
+describe('normalizeBarcode', () => {
+	it('normalizes a barcode to its bare digits regardless of EAN/UPC encoding', () => {
+		// Deezer's EAN-13 and MusicBrainz's UPC-12 for the same release.
+		expect(normalizeBarcode('0886443927087')).toBe(normalizeBarcode('886443927087'));
+		expect(normalizeBarcode('886443927087')).toBe('886443927087');
+		// Punctuation some releases are entered with is not part of the identity.
+		expect(normalizeBarcode('8 86443-927087')).toBe('886443927087');
+		expect(normalizeBarcode(null)).toBeNull();
+		expect(normalizeBarcode('')).toBeNull();
+		// All zeros/punctuation must not collapse to an empty string that then
+		// matches every other barcode-less album.
+		expect(normalizeBarcode('000')).toBeNull();
 	});
 });
 

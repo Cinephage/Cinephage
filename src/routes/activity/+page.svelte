@@ -33,7 +33,6 @@
 	import QueueStatsCards from '#lib/components/activity/QueueStatsCards.svelte';
 	import LibraryImportJobsCard from '#lib/components/activity/LibraryImportJobsCard.svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
-	import ScrollToTopButton from '#lib/components/ui/ScrollToTopButton.svelte';
 	import {
 		isActiveActivity,
 		isDownloadingTileStatus,
@@ -1496,8 +1495,6 @@
 <svelte:head>
 	<title>{m.activity_pageTitle()}</title>
 </svelte:head>
-
-<ScrollToTopButton />
 
 <!-- pb-14 lets the last row scroll clear of the floating scroll-to-top button -->
 <div class="space-y-5 pb-14">

@@ -1,24 +1,58 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
-	import { invalidateAll, goto } from '$app/navigation';
+	import { refreshAll, goto } from '$app/navigation';
 	import type { PageData } from './$types.js';
-	import { LoaderCircle, Search } from '@lucide/svelte';
+	import { FileEdit, Search, X } from '@lucide/svelte';
+	import RenamePreviewModal from '#lib/components/library/RenamePreviewModal.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import ArtistHero from '#lib/components/music/ArtistHero.svelte';
 	import AlbumAccordion from '#lib/components/music/AlbumAccordion.svelte';
 	import TrackTable from '#lib/components/music/TrackTable.svelte';
-	import TrackSearchModal from '#lib/components/music/TrackSearchModal.svelte';
+	import MusicSearchModal from '#lib/components/music/MusicSearchModal.svelte';
 	import ArtistReleasesModal from '#lib/components/music/ArtistReleasesModal.svelte';
 	import MusicMatchModal from '#lib/components/music/MusicMatchModal.svelte';
 	import type { AlbumWithTracks } from '#lib/components/music/music-card.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { ConfirmationModal, ModalWrapper } from '#lib/components/ui/modal/index.js';
+	import {
+		DeleteConfirmationModal,
+		ModalWrapper,
+		ModalHeader,
+		ModalFooter,
+		SectionHeader
+	} from '#lib/components/ui/modal/index.js';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import FactRow from '#lib/components/ui/FactRow.svelte';
+	import MusicLocationFields from '#lib/components/music/MusicLocationFields.svelte';
+	import { getLibraryDetailBackHref } from '#lib/utils/libraryReturnNavigation.js';
 
 	let { data }: { data: PageData } = $props();
+	// Viewers browse; managing the library is admin-only, as for movies and TV.
+	const isAdminUser = $derived(data.user?.role === 'admin');
+	// Set when this page was opened from an artist or album page
+	const backTo = $derived(page.state.backTo);
+	const backLabel = $derived(
+		backTo === 'artist'
+			? m.music_artistLabel()
+			: backTo === 'album'
+				? m.music_albumLabel()
+				: (data.back.name ?? m.nav_music())
+	);
+	function goBack(event: MouseEvent) {
+		event.preventDefault();
+		window.history.back();
+	}
+	// Artists store no path; it is their root folder plus the folder their albums share.
+	const artistPath = $derived.by(() => {
+		const root = data.rootFolders.find((folder) => folder.id === data.location.rootFolderId);
+		return root && data.location.folderName ? `${root.path}/${data.location.folderName}` : null;
+	});
+
+	// The exact filtered/tabbed list URL the user left, not a hardcoded
+	// `/library/music` - the same pattern movies/TV detail pages use.
+	const musicBackHref = $derived(getLibraryDetailBackHref('music', '/library/music'));
 
 	const artist = $derived(data.artist);
 	const albums = $derived<AlbumWithTracks[]>(
@@ -30,6 +64,7 @@
 	let releasesOpen = $state(false);
 	let refreshing = $state(false);
 	let matchOpen = $state(false);
+	let renameOpen = $state(false);
 
 	/**
 	 * Discography grouped the way a series page groups seasons: the primary type
@@ -93,6 +128,7 @@
 	let editName = $state('');
 	let editSortName = $state('');
 	let editQualityProfileId = $state('');
+	let locationFields = $state<ReturnType<typeof MusicLocationFields>>();
 	let savingEdit = $state(false);
 	let deleteOpen = $state(false);
 	let deleting = $state(false);
@@ -114,22 +150,46 @@
 				body: JSON.stringify({
 					name: editName.trim(),
 					sortName: editSortName.trim() || null,
-					qualityProfileId: editQualityProfileId || null
+					qualityProfileId: editQualityProfileId || null,
+					...locationFields?.getChanges()
 				})
 			});
+			const body = await response.json().catch(() => ({}));
 			if (!response.ok) {
-				const body = await response.json().catch(() => ({}));
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
 			editOpen = false;
-			toasts.success(m.music_artistSaved());
-			await invalidateAll();
+			toasts.success(body.moveQueued ? m.music_location_moveQueued() : m.music_artistSaved());
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
 			savingEdit = false;
 		}
+	}
+
+	function handleImport() {
+		const query = [
+			`mediaType=music`,
+			`musicKind=artist`,
+			`musicId=${encodeURIComponent(artist.id)}`,
+			`libraryId=${encodeURIComponent(artist.id)}`,
+			`title=${encodeURIComponent(artist.name)}`
+		].join('&');
+		void goto(resolvePath(`/library/import?${query}`));
+	}
+
+	async function unlinkMusicBrainz() {
+		const response = await fetch(withBase(`/api/music/artists/${artist.id}/link`), {
+			method: 'DELETE'
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.error(m.music_unlinkFailed());
+			return;
+		}
+		toasts.success(m.music_unlinkSuccess());
+		await refreshAll();
 	}
 
 	async function refreshArtist() {
@@ -142,7 +202,7 @@
 			const body = (await response.json().catch(() => ({}))) as { error?: string };
 			if (!response.ok) throw new Error(body.error ?? m.music_refreshFailed());
 			toasts.success(m.music_refreshSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} catch (error) {
 			toasts.error(m.music_refreshFailed(), {
 				description: error instanceof Error ? error.message : undefined
@@ -152,11 +212,15 @@
 		}
 	}
 
-	async function removeArtist() {
+	async function removeArtist(deleteFiles: boolean, removeFromLibrary: boolean) {
 		if (deleting) return;
 		deleting = true;
 		try {
-			const response = await fetch(withBase(`/api/music/artists/${artist.id}`), {
+			const params = new URLSearchParams({
+				deleteFiles: String(deleteFiles),
+				removeFromLibrary: String(removeFromLibrary)
+			});
+			const response = await fetch(withBase(`/api/music/artists/${artist.id}?${params}`), {
 				method: 'DELETE'
 			});
 			if (!response.ok) {
@@ -164,8 +228,14 @@
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
-			toasts.success(m.music_removedArtist({ name: artist.name }));
-			await goto(resolvePath('/library/music'));
+			if (removeFromLibrary) {
+				toasts.success(m.music_removedArtist({ name: artist.name }));
+				await goto(resolvePath('/library/music'));
+			} else {
+				toasts.success(deleteFiles ? m.music_artistFilesDeleted() : m.library_filesUnmatched());
+				deleteOpen = false;
+				await refreshAll();
+			}
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
@@ -201,7 +271,7 @@
 				if (body.grabbed > 0) {
 					toasts.success(m.music_discographyGrabbed({ count: body.grabbed }));
 				}
-				await invalidateAll();
+				await refreshAll();
 				batches += 1;
 				if (!body.remaining || (body.searched ?? 0) === 0 || batches >= 12) break;
 			}
@@ -218,40 +288,23 @@
 	let monitoredOverride = $state<boolean | null>(null);
 	const monitored = $derived(monitoredOverride ?? Boolean(data.artist.monitored));
 	let monitorBusy = $state(false);
-	let addingMissing = $state(false);
-	// Profile assignment: null = inherit the default; override follows the same
-	// optimistic pattern as the monitor toggle.
-	let profileOverride = $state<string | null | undefined>(undefined);
-	let profileBusy = $state(false);
-	const activeProfile = $derived(
-		profileOverride !== undefined ? profileOverride : artist.qualityProfileId
+	const activeProfile = $derived(artist.qualityProfileId);
+	const qualityProfileName = $derived(
+		activeProfile
+			? (data.qualityProfiles.find((profile) => profile.id === activeProfile)?.name ?? null)
+			: data.inheritedProfile.name
 	);
 
-	async function saveProfile(next: string | null) {
-		if (profileBusy || next === activeProfile) return;
-		profileBusy = true;
-		const previous = profileOverride;
-		profileOverride = next;
-		try {
-			const response = await fetch(withBase(`/api/music/artists/${artist.id}`), {
-				method: 'PATCH',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ qualityProfileId: next })
-			});
-			if (!response.ok) {
-				const body = await response.json().catch(() => ({}));
-				profileOverride = previous;
-				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
-			}
-		} catch (err) {
-			profileOverride = previous;
-			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
-		} finally {
-			profileBusy = false;
-		}
+	/** Asks, as the series page does, whether monitoring should reach everything below. */
+	let monitorPromptOpen = $state(false);
+
+	function toggleMonitor(next: boolean) {
+		if (next && data.albums.length > 0) monitorPromptOpen = true;
+		else void saveMonitored(next);
 	}
 
-	async function toggleMonitor(next: boolean) {
+	async function saveMonitored(next: boolean, monitorAll = false) {
+		monitorPromptOpen = false;
 		if (monitorBusy) return;
 		monitorBusy = true;
 		const previous = monitoredOverride;
@@ -260,59 +313,20 @@
 			const response = await fetch(withBase(`/api/music/artists/${artist.id}`), {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ monitored: next })
+				body: JSON.stringify({ monitored: next, monitorAll })
 			});
 			if (!response.ok) {
 				const body = await response.json().catch(() => ({}));
 				monitoredOverride = previous;
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				return;
 			}
+			if (monitorAll) await refreshAll();
 		} catch (err) {
 			monitoredOverride = previous;
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
 			monitorBusy = false;
-		}
-	}
-
-	/**
-	 * Pull the rest of the discography. The server writes a bounded batch and
-	 * reports what is left, so the loop keeps going until the discography is
-	 * complete or the batch cap is hit - the same shape the add-modal uses.
-	 */
-	async function addMissing() {
-		if (addingMissing || !artist.mbid) return;
-		addingMissing = true;
-		let added = 0;
-		let batches = 0;
-		try {
-			for (;;) {
-				const response = await fetch(withBase('/api/music/artists'), {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({
-						artist: { mbid: artist.mbid, name: artist.name, sortName: artist.sortName ?? null },
-						limit: 25,
-						searchOnAdd: true
-					})
-				});
-				const body = await response.json();
-				if (!response.ok) {
-					toasts.error(body.details ?? body.error ?? m.music_addFailed());
-					return;
-				}
-				batches += 1;
-				added += body.added ?? 0;
-				toasts.info(
-					m.music_addingArtist({ artist: artist.name, added, remaining: body.remaining ?? 0 })
-				);
-				await invalidateAll();
-				if (!body.remaining || batches >= 12) break;
-			}
-		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : m.music_addFailed());
-		} finally {
-			addingMissing = false;
 		}
 	}
 
@@ -322,10 +336,12 @@
 
 	/** Per-album row actions: the same monitor / search / remove set a season row has. */
 	const busyAlbumIds = new SvelteSet<string>();
-	let searchTrack = $state<{
-		track: { id: string; title: string };
+	/** `null` = closed, otherwise scopes the search to that album/track. */
+	let searchModalTarget = $state<{
 		albumId: string;
 		albumTitle: string;
+		trackId?: string;
+		trackTitle?: string;
 	} | null>(null);
 	let removeAlbumTarget = $state<AlbumWithTracks | null>(null);
 	let removingAlbum = $state(false);
@@ -344,11 +360,29 @@
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
-			await invalidateAll();
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
 			busyAlbumIds.delete(album.id);
+		}
+	}
+
+	async function toggleTrackMonitorRow(track: { id: string }, next: boolean) {
+		try {
+			const response = await fetch(withBase(`/api/music/tracks/${track.id}`), {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ monitored: next })
+			});
+			if (!response.ok) {
+				const body = await response.json().catch(() => ({}));
+				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				return;
+			}
+			await refreshAll();
+		} catch (err) {
+			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		}
 	}
 
@@ -362,7 +396,7 @@
 			const body = await response.json().catch(() => ({}));
 			if (body.grabbed) {
 				toasts.success(m.music_grabbed({ title: body.release ?? album.title }));
-				await invalidateAll();
+				await refreshAll();
 			} else {
 				toasts.info(body.error ?? m.music_noReleases());
 			}
@@ -373,24 +407,61 @@
 		}
 	}
 
-	async function removeAlbumRow() {
+	async function removeAlbumRow(deleteFiles: boolean, removeFromLibrary: boolean) {
 		const album = removeAlbumTarget;
 		if (!album || removingAlbum) return;
 		removingAlbum = true;
 		try {
-			const response = await fetch(withBase(`/api/music/albums/${album.id}`), { method: 'DELETE' });
+			const params = new URLSearchParams({
+				deleteFiles: String(deleteFiles),
+				removeFromLibrary: String(removeFromLibrary)
+			});
+			const response = await fetch(withBase(`/api/music/albums/${album.id}?${params}`), {
+				method: 'DELETE'
+			});
 			if (!response.ok) {
 				const body = await response.json().catch(() => ({}));
 				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
 				return;
 			}
-			toasts.success(m.music_removedAlbum({ title: album.title }));
+			if (removeFromLibrary) {
+				toasts.success(m.music_removedAlbum({ title: album.title }));
+			} else {
+				toasts.success(deleteFiles ? m.music_albumFilesDeleted() : m.library_filesUnmatched());
+			}
 			removeAlbumTarget = null;
-			await invalidateAll();
+			await refreshAll();
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
 		} finally {
 			removingAlbum = false;
+		}
+	}
+
+	let fileToDelete = $state<{ id: string; name: string } | null>(null);
+	let deletingFile = $state(false);
+
+	async function removeTrackFile(deleteFiles: boolean) {
+		if (!fileToDelete || deletingFile) return;
+		deletingFile = true;
+		try {
+			const response = await fetch(
+				withBase(`/api/music/files/${fileToDelete.id}${deleteFiles ? '' : '?unmatch=true'}`),
+				{
+					method: 'DELETE'
+				}
+			);
+			const body = await response.json().catch(() => ({}));
+			if (!response.ok) {
+				toasts.error(body.details ?? body.error ?? m.common_failedToSave());
+				return;
+			}
+			fileToDelete = null;
+			await refreshAll();
+		} catch (err) {
+			toasts.error(err instanceof Error ? err.message : m.common_failedToSave());
+		} finally {
+			deletingFile = false;
 		}
 	}
 </script>
@@ -401,36 +472,45 @@
 	<!-- Header -->
 	<ArtistHero
 		artist={{ ...artist, monitored }}
-		backdropUrl={coverAlbum ? `/api/music/albums/${coverAlbum.id}/cover` : null}
+		downloadsFor={artist.id}
+		imageUrl={`/api/music/artists/${artist.id}/image`}
+		fallbackImageUrl={coverAlbum ? `/api/music/albums/${coverAlbum.id}/cover` : null}
 		albumCount={data.counts.albums}
 		inLibraryCount={data.counts.inLibrary}
 		songCount={data.counts.songs}
-		featured={data.featured}
-		backHref="/library/music"
-		backLabel={m.nav_music()}
+		similarArtists={data.similarArtists}
+		fileStats={data.fileStats}
+		backHref={musicBackHref ?? data.back.href}
+		{backLabel}
+		onBack={backTo ? goBack : undefined}
 		sourceUrl={artist.mbid ? `https://musicbrainz.org/artist/${artist.mbid}` : null}
-		onMonitorToggle={toggleMonitor}
+		deezerUrl={data.deezerUrl}
+		deezerArtistId={data.deezerArtistId}
+		readOnly={!isAdminUser}
+		onMonitorToggle={isAdminUser ? toggleMonitor : undefined}
 		{monitorBusy}
-		extraActions={[
-			{
-				key: 'releases',
-				icon: Search,
-				label: m.music_findReleases(),
-				onSelect: () => (releasesOpen = true)
-			}
-		]}
-		onSearchDiscography={searchDiscography}
+		extraActions={isAdminUser
+			? [
+					{
+						key: 'releases',
+						icon: Search,
+						label: m.music_findReleases(),
+						onSelect: () => (releasesOpen = true)
+					}
+				]
+			: []}
+		onSearchDiscography={isAdminUser ? searchDiscography : undefined}
 		searching={searchingDiscography}
 		searchProgressText={searchProgress
 			? m.music_searchProgress({ done: searchProgress.done, total: searchProgress.total })
 			: null}
-		onAddMissing={artist.mbid ? addMissing : null}
-		{addingMissing}
-		onEdit={openEdit}
-		onRemove={() => (deleteOpen = true)}
-		onRefresh={refreshArtist}
+		onEdit={isAdminUser ? openEdit : undefined}
+		onRemove={isAdminUser ? () => (deleteOpen = true) : undefined}
+		onRefresh={isAdminUser ? refreshArtist : undefined}
 		{refreshing}
-		onChangeMatch={() => (matchOpen = true)}
+		onLinkMusicBrainz={isAdminUser && !artist.mbid ? () => (matchOpen = true) : null}
+		onUnlinkMusicBrainz={isAdminUser && artist.mbid ? unlinkMusicBrainz : null}
+		onImport={isAdminUser ? handleImport : undefined}
 	/>
 
 	<!-- Main content: the series page's Seasons panel plus its sidebar. -->
@@ -441,15 +521,37 @@
 					<h2 class="text-lg font-semibold">{m.music_discography()}</h2>
 					<span class="badge badge-ghost badge-sm">{visibleAlbums.length}</span>
 				</div>
-				<label class="input w-full max-w-xs input-sm">
-					<Search class="h-4 w-4 opacity-40" />
-					<input
-						class="grow"
-						placeholder={m.music_filterDiscography()}
-						bind:value={filter}
-						aria-label={m.music_filterDiscography()}
-					/>
-				</label>
+				{#if data.songs.length > 0}
+					<div class="flex items-center justify-end gap-2 sm:flex-1">
+						{#if isAdminUser && data.songs.some((song) => song.file)}
+							<button class="btn gap-1 btn-ghost btn-sm" onclick={() => (renameOpen = true)}>
+								<FileEdit class="h-4 w-4" />
+								{m.music_renameFiles()}
+							</button>
+						{/if}
+						<div class="group relative w-full max-w-xs">
+							<Search
+								class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+							/>
+							<input
+								type="text"
+								class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+								placeholder={m.music_filterDiscography()}
+								bind:value={filter}
+								aria-label={m.music_filterDiscography()}
+							/>
+							{#if filter}
+								<button
+									class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+									onclick={() => (filter = '')}
+									aria-label={m.action_clear()}
+								>
+									<X class="h-3.5 w-3.5" />
+								</button>
+							{/if}
+						</div>
+					</div>
+				{/if}
 			</div>
 
 			{#if albums.length === 0}
@@ -474,17 +576,32 @@
 							albums={groupAlbums}
 							{openAlbumId}
 							onToggle={toggleAlbum}
-							onMonitorToggle={toggleAlbumMonitorRow}
-							onAutoSearch={autoSearchAlbumRow}
-							onRemove={(album) => (removeAlbumTarget = album)}
+							onMonitorToggle={isAdminUser ? toggleAlbumMonitorRow : undefined}
+							artistMonitored={monitored}
+							onAutoSearch={isAdminUser ? autoSearchAlbumRow : undefined}
+							onRemove={isAdminUser ? (album) => (removeAlbumTarget = album) : undefined}
 							{busyAlbumIds}
-							onAutoSearchTrack={(_track, album) => autoSearchAlbumRow(album)}
-							onOpenSearchTrack={(track, album) =>
-								(searchTrack = {
-									track: { id: track.id, title: track.title },
-									albumId: album.id,
-									albumTitle: album.title
-								})}
+							onAutoSearchTrack={isAdminUser
+								? (_track, album) => autoSearchAlbumRow(album)
+								: undefined}
+							onOpenSearch={isAdminUser
+								? (album) => (searchModalTarget = { albumId: album.id, albumTitle: album.title })
+								: undefined}
+							onOpenSearchTrack={isAdminUser
+								? (track, album) =>
+										(searchModalTarget = {
+											albumId: album.id,
+											albumTitle: album.title,
+											trackId: track.id,
+											trackTitle: track.title
+										})
+								: undefined}
+							onTrackMonitorToggle={isAdminUser
+								? (track, _album, next) => toggleTrackMonitorRow(track, next)
+								: undefined}
+							onDeleteTrack={isAdminUser
+								? (track) => track.file && (fileToDelete = { id: track.file.id, name: track.title })
+								: undefined}
 						/>
 					</section>
 				{/each}
@@ -508,39 +625,42 @@
 			<Panel title={m.common_details()}>
 				<dl class="space-y-2 text-sm">
 					{#if artist.genres && artist.genres.length > 0}
-						<FactRow label={m.music_genreLabel()}>
-							<span class="flex flex-wrap gap-1 sm:justify-end">
-								{#each artist.genres as genre (genre)}
-									<span class="badge badge-ghost badge-sm">{genre}</span>
+						<FactRow label={m.music_genreLabel()} variant="block">
+							<div class="flex flex-wrap gap-1">
+								{#each artist.genres.slice(0, 8) as genre (genre)}
+									<span class="badge badge-xs badge-accent">{genre}</span>
 								{/each}
-							</span>
+								{#if artist.genres.length > 8}
+									<span
+										class="badge badge-ghost badge-xs"
+										title={artist.genres.slice(8).join(', ')}
+									>
+										+{artist.genres.length - 8}
+									</span>
+								{/if}
+							</div>
 						</FactRow>
 					{/if}
 					{#if artist.country}
 						<FactRow label={m.music_country()} value={artist.country} />
 					{/if}
-					<FactRow label={m.music_qualityProfile()}>
-						<select
-							class="select-bordered select select-xs"
-							value={activeProfile ?? ''}
-							disabled={profileBusy}
-							onchange={(event) => saveProfile(event.currentTarget.value || null)}
-						>
-							<option value="">
-								{data.defaultProfileName
-									? m.music_inheritDefault({ name: data.defaultProfileName })
-									: m.music_inheritProfile()}
-							</option>
-							{#each data.qualityProfiles as profile (profile.id)}
-								<option value={profile.id}>{profile.name}</option>
-							{/each}
-						</select>
-					</FactRow>
+					<FactRow
+						label={m.music_qualityProfile()}
+						value={qualityProfileName ?? m.common_default()}
+					/>
 					<FactRow label={m.music_tabAlbums()} value={data.counts.albums} />
-					<FactRow label={m.music_inLibrary()} value={data.counts.inLibrary} />
 					<FactRow label={m.music_tabSongs()} value={data.counts.songs} />
+					<FactRow label={m.music_tracksPresentLabel()} value={data.fileStats.count} />
 					{#if artist.mbid}
-						<FactRow label="MusicBrainz" value={artist.mbid} mono title={artist.mbid} />
+						<FactRow
+							label="MusicBrainz"
+							value={artist.mbid}
+							href={`https://musicbrainz.org/artist/${artist.mbid}`}
+							mono
+						/>
+					{/if}
+					{#if artistPath}
+						<FactRow label={m.common_path()} variant="block" mono>{artistPath}</FactRow>
 					{/if}
 				</dl>
 			</Panel>
@@ -548,59 +668,102 @@
 	</div>
 </div>
 
-<ModalWrapper open={editOpen} onClose={() => (editOpen = false)} maxWidth="lg">
-	<h2 class="text-lg font-bold">{m.music_editArtist()}</h2>
+<ModalWrapper
+	open={editOpen}
+	onClose={() => (editOpen = false)}
+	maxWidth="lg"
+	labelledBy="artist-edit-modal-title"
+>
+	<ModalHeader title={m.music_editArtist()} onClose={() => (editOpen = false)} />
+
+	<div class="mb-6 rounded-lg bg-base-200 p-3">
+		<div class="font-medium">{artist.name}</div>
+	</div>
+
 	<form
-		class="mt-4 space-y-3"
+		class="space-y-6"
 		onsubmit={(event) => {
 			event.preventDefault();
 			saveEdit();
 		}}
 	>
-		<label class="form-control">
-			<span class="mb-1 text-xs text-base-content/50 uppercase">{m.common_name()}</span>
-			<input class="input w-full input-sm" bind:value={editName} />
-		</label>
-		<label class="form-control">
-			<span class="mb-1 text-xs text-base-content/50 uppercase">{m.music_sortName()}</span>
-			<input class="input w-full input-sm" bind:value={editSortName} placeholder={artist.name} />
-		</label>
-		<label class="form-control">
-			<span class="mb-1 text-xs text-base-content/50 uppercase">{m.common_qualityProfile()}</span>
-			<select class="select-bordered select w-full select-sm" bind:value={editQualityProfileId}>
-				<option value="">
-					{data.defaultProfileName
-						? m.music_inheritDefault({ name: data.defaultProfileName })
-						: m.music_inheritProfile()}
-				</option>
-				{#each data.qualityProfiles as profile (profile.id)}
-					<option value={profile.id}>{profile.name}</option>
-				{/each}
-			</select>
-		</label>
-		<div class="flex justify-end gap-2 pt-1">
-			<button type="button" class="btn btn-ghost btn-sm" onclick={() => (editOpen = false)}>
-				{m.action_cancel()}
-			</button>
-			<button
-				type="submit"
-				class="btn btn-primary btn-sm"
-				disabled={savingEdit || !editName.trim()}
-			>
-				{#if savingEdit}<LoaderCircle class="h-4 w-4 animate-spin" />{/if}
-				{m.action_save()}
-			</button>
-		</div>
+		<section class="space-y-3">
+			<SectionHeader title={m.library_metadata_section()} />
+			<div class="grid grid-cols-2 gap-3">
+				<div class="form-control col-span-2 w-full">
+					<label class="label py-0.5" for="artist-name">
+						<span class="label-text text-xs text-base-content/80">{m.common_name()}</span>
+					</label>
+					<input
+						id="artist-name"
+						class="input-bordered input w-full input-sm"
+						bind:value={editName}
+						disabled={savingEdit}
+					/>
+				</div>
+				<div class="form-control col-span-2 w-full">
+					<label class="label py-0.5" for="artist-sort-name">
+						<span class="label-text text-xs text-base-content/80">{m.music_sortName()}</span>
+					</label>
+					<input
+						id="artist-sort-name"
+						class="input-bordered input w-full input-sm"
+						bind:value={editSortName}
+						placeholder={artist.name}
+						disabled={savingEdit}
+					/>
+				</div>
+			</div>
+		</section>
+
+		<section class="space-y-3">
+			<SectionHeader title={m.common_qualityProfile()} />
+			<div class="form-control w-full">
+				<select
+					class="select-bordered select w-full select-sm"
+					bind:value={editQualityProfileId}
+					disabled={savingEdit}
+				>
+					<option value="" hidden>{data.inheritedProfile.name}</option>
+					<option value={data.inheritedProfile.id}>{data.inheritedProfile.name}</option>
+					{#each data.qualityProfiles.filter((profile) => profile.id !== data.inheritedProfile.id) as profile (profile.id)}
+						<option value={profile.id}>{profile.name}</option>
+					{/each}
+				</select>
+			</div>
+		</section>
+
+		<section class="space-y-3">
+			<SectionHeader title={m.common_files()} />
+			<MusicLocationFields
+				bind:this={locationFields}
+				open={editOpen}
+				idPrefix="artist"
+				location={data.location}
+				rootFolders={data.rootFolders}
+				disabled={savingEdit}
+			/>
+		</section>
+
+		<ModalFooter
+			onCancel={() => (editOpen = false)}
+			onSave={saveEdit}
+			saving={savingEdit}
+			saveDisabled={!editName.trim()}
+			saveLabel={savingEdit ? m.common_saving() : m.action_save()}
+		/>
 	</form>
 </ModalWrapper>
 
-{#if searchTrack}
-	<TrackSearchModal
-		open={searchTrack !== null}
-		track={searchTrack.track}
-		albumId={searchTrack.albumId}
-		albumTitle={searchTrack.albumTitle}
-		onClose={() => (searchTrack = null)}
+{#if searchModalTarget}
+	<MusicSearchModal
+		open={searchModalTarget !== null}
+		albumId={searchModalTarget.albumId}
+		albumTitle={searchModalTarget.albumTitle}
+		artistName={artist.name}
+		trackId={searchModalTarget.trackId}
+		trackTitle={searchModalTarget.trackTitle}
+		onClose={() => (searchModalTarget = null)}
 	/>
 {/if}
 
@@ -611,15 +774,35 @@
 	onClose={() => (releasesOpen = false)}
 />
 
-<ConfirmationModal
+<DeleteConfirmationModal
 	open={removeAlbumTarget !== null}
 	title={m.music_removeAlbum()}
-	message={m.music_removeAlbumConfirm({ title: removeAlbumTarget?.title ?? '' })}
-	confirmLabel={m.common_delete()}
-	confirmVariant="error"
+	itemName={removeAlbumTarget?.title ?? ''}
+	hasFiles={Boolean(removeAlbumTarget?.hasFile) || Boolean(removeAlbumTarget?.streamSource)}
 	loading={removingAlbum}
 	onConfirm={removeAlbumRow}
 	onCancel={() => (removeAlbumTarget = null)}
+/>
+
+<DeleteConfirmationModal
+	open={fileToDelete !== null}
+	title={m.music_deleteFileTitle()}
+	itemName={fileToDelete?.name ?? ''}
+	allowRemoveFromLibrary={false}
+	hasFiles={true}
+	loading={deletingFile}
+	onConfirm={removeTrackFile}
+	onCancel={() => (fileToDelete = null)}
+/>
+
+<RenamePreviewModal
+	open={renameOpen}
+	mediaType="music"
+	mediaId={artist.id}
+	wholeArtist
+	mediaTitle={artist.name}
+	onClose={() => (renameOpen = false)}
+	onRenamed={() => refreshAll()}
 />
 
 <MusicMatchModal
@@ -629,17 +812,29 @@
 	currentTitle={artist.name}
 	onClose={() => (matchOpen = false)}
 	onSuccess={async () => {
-		await invalidateAll();
+		await refreshAll();
 	}}
 />
 
-<ConfirmationModal
+<DeleteConfirmationModal
 	open={deleteOpen}
 	title={m.music_removeArtist({ name: artist.name })}
-	message={m.music_removeArtistConfirm({ name: artist.name })}
-	confirmLabel={m.common_delete()}
-	confirmVariant="error"
+	itemName={artist.name}
+	hasFiles={data.fileStats.count > 0}
 	loading={deleting}
 	onConfirm={removeArtist}
 	onCancel={() => (deleteOpen = false)}
 />
+
+<ModalWrapper open={monitorPromptOpen} onClose={() => (monitorPromptOpen = false)} maxWidth="sm">
+	<h3 class="mb-4 text-lg font-bold">{m.music_monitorPromptTitle()}</h3>
+	<p class="py-2 text-base-content/80">{m.music_monitorPromptBody()}</p>
+	<div class="modal-action">
+		<button type="button" class="btn btn-ghost" onclick={() => saveMonitored(true)}>
+			{m.music_monitorArtistOnly()}
+		</button>
+		<button type="button" class="btn btn-primary" onclick={() => saveMonitored(true, true)}>
+			{m.music_monitorEverything()}
+		</button>
+	</div>
+</ModalWrapper>

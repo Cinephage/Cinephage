@@ -277,7 +277,11 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
 				if (searchParam && searchParam.trim()) {
 					const term = `%${searchParam.trim()}%`;
 					conditions.push(
-						or(like(unmatchedFiles.path, term), like(unmatchedFiles.parsedTitle, term))
+						or(
+							like(unmatchedFiles.path, term),
+							like(unmatchedFiles.parsedTitle, term),
+							like(unmatchedFiles.parsedArtist, term)
+						)
 					);
 				}
 				if (sinceParam) {

@@ -8,6 +8,7 @@
 		definition?: DownloadClientDefinition | null;
 		movieCategory?: string;
 		tvCategory?: string;
+		musicCategory?: string;
 		recentPriority?: 'normal' | 'high' | 'force';
 		olderPriority?: 'normal' | 'high' | 'force';
 		initialState?: 'start' | 'pause' | 'force';
@@ -37,6 +38,7 @@
 		definition = undefined,
 		movieCategory = $bindable(),
 		tvCategory = $bindable(),
+		musicCategory = $bindable(),
 		recentPriority = $bindable(),
 		olderPriority = $bindable(),
 		initialState = $bindable(),
@@ -125,7 +127,7 @@
 		<SectionHeader title={m.settings_integrations_downloadClients_categories()} />
 
 		{#if definition?.supportsCategories}
-			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<div class="form-control">
 					<label class="label py-1" for="movieCategory">
 						<span class="label-text">{m.common_movies()}</span>
@@ -149,6 +151,19 @@
 						class="input-bordered input input-sm"
 						bind:value={tvCategory}
 						placeholder="tv"
+					/>
+				</div>
+
+				<div class="form-control">
+					<label class="label py-1" for="musicCategory">
+						<span class="label-text">{m.unmatched_filters_music()}</span>
+					</label>
+					<input
+						id="musicCategory"
+						type="text"
+						class="input-bordered input input-sm"
+						bind:value={musicCategory}
+						placeholder="music"
 					/>
 				</div>
 			</div>

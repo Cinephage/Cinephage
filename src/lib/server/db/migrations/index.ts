@@ -226,6 +226,13 @@ import { migration_v225 } from './225-desired-resolution.js';
 import { migration_v226 } from './226-two-factor.js';
 import { migration_v227 } from './227-livetv-recordings.js';
 import { migration_v228 } from './228-request-quality-limits.js';
+import { migration_v229 } from './229-add-unmatched-files-parsed-artist.js';
+import { migration_v230 } from './230-add-music-catalog-cache.js';
+import { migration_v231 } from './231-add-artist-link-state.js';
+import { migration_v232 } from './232-add-rejected-releases-album.js';
+import { migration_v233 } from './233-add-download-client-allow-music.js';
+import { migration_v234 } from './234-add-request-album-identity.js';
+import { migration_v235 } from './235-add-request-deezer-album.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -452,5 +459,12 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v225,
 	migration_v226,
 	migration_v227,
-	migration_v228
+	migration_v228,
+	migration_v229,
+	migration_v230,
+	migration_v231,
+	migration_v232,
+	migration_v233,
+	migration_v234,
+	migration_v235
 ];

@@ -19,6 +19,7 @@ links:
 caps:
   modes:
     search: [q]
+    music-search: [q]
     movie-search: [q, imdbid]
     tv-search: [q, season, ep, imdbid]
   categorymappings:

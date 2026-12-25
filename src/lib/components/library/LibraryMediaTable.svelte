@@ -49,7 +49,7 @@
 
 	let actionLoadingRows = new SvelteSet<string>();
 
-	const showProgress = $derived(kind === 'tv' || kind === 'artist');
+	const showProgress = $derived(kind === 'tv' || kind === 'artist' || kind === 'album');
 	const labels = $derived({
 		quality: columnLabels.quality ?? m.library_libraryMediaTable_qualityColumn(),
 		size: columnLabels.size ?? m.library_libraryMediaTable_sizeColumn(),
@@ -120,6 +120,7 @@
 					ids={rows.map((row) => row.id)}
 					{selectable}
 					{showProgress}
+					showYear={kind !== 'artist'}
 					{selectedItems}
 					{sortField}
 					{sortDirection}

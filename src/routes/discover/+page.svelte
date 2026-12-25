@@ -337,9 +337,13 @@
 		const ids = kind === 'all' ? (['movie', 'tv'] as const) : [kind];
 		const supports = (bit: 'libraryExclusion' | 'bulkAdd' | 'contentFiltering') =>
 			ids.every((id) => MEDIA_KINDS.get(id)?.capabilities[bit] === true);
+		// Music has no library-exclusion/content-filtering UI of its own, so those two
+		// stay scoped to movie/tv even on the 'all' tab - only bulkAdd (which music
+		// does support, via its own select-mode path) widens to include it there.
+		const bulkAddIds = kind === 'all' ? (['movie', 'tv', 'music'] as const) : [kind];
 		return {
 			libraryExclusion: supports('libraryExclusion'),
-			bulkAdd: supports('bulkAdd'),
+			bulkAdd: bulkAddIds.every((id) => MEDIA_KINDS.get(id)?.capabilities.bulkAdd === true),
 			contentFiltering: supports('contentFiltering')
 		};
 	});
@@ -442,6 +446,11 @@
 	/** Items the "select all" action considers: whatever the current view shows. */
 	function selectablePool(): Array<Record<string, unknown> & { id: number }> {
 		if (isSearchMode) return searchResults;
+		if (view?.viewType === 'music') {
+			return musicShelves.flatMap((shelf) => shelf.rows) as unknown as Array<
+				Record<string, unknown> & { id: number }
+			>;
+		}
 		return allResults as unknown as Array<Record<string, unknown> & { id: number }>;
 	}
 
@@ -571,8 +580,10 @@
 			}
 		} else if (current.viewType === 'dashboard' && current.sections) {
 			// Collect all unique items across dashboard sections so debug mode
-			// has a populated ID set to diff against.
-			const seen = new SvelteSet<number>();
+			// has a populated ID set to diff against. Keyed by id+media_type -
+			// movie/tv ids and music chart ids are both plain numbers and can
+			// collide on id alone.
+			const seen = new SvelteSet<string>();
 			const combined: ResultsType = [];
 			for (const section of [
 				current.sections.trendingWeek,
@@ -580,11 +591,13 @@
 				current.sections.popularTV,
 				current.sections.topRatedMovies,
 				current.sections.topRatedTV,
-				current.sections.nowPlaying
+				current.sections.nowPlaying,
+				current.sections.topAlbums
 			]) {
 				for (const item of section ?? []) {
-					if (!seen.has((item as { id: number }).id)) {
-						seen.add((item as { id: number }).id);
+					const key = `${(item as { media_type?: string }).media_type ?? ''}-${(item as { id: number }).id}`;
+					if (!seen.has(key)) {
+						seen.add(key);
 						combined.push(item as unknown as ResultsType[number]);
 					}
 				}
@@ -900,7 +913,13 @@
 					{#each searchResults as item (item.id + (item.media_type || ''))}
 						{#if isMusicRow(item)}
 							<!-- Music search rows carry their MusicBrainz ids; the card links or resolves. -->
-							<MusicRowCard item={item as unknown as MusicRowItem} onAdded={() => refreshAll()} />
+							<MusicRowCard
+								item={item as unknown as MusicRowItem}
+								onAdded={() => refreshAll()}
+								selectable={selectMode}
+								selected={isItemSelected(item)}
+								onToggleSelect={() => toggleItemSelect(item)}
+							/>
 						{:else}
 							<MediaCard
 								item={item as unknown as TmdbMediaItem}
@@ -935,13 +954,15 @@
 		{:else if view.viewType === 'music'}
 			<!-- Music View: one chart request per selected genre feeds three shelves.
 			     Genres are a facet in the drawer, not a control row on the page. -->
-			<div class="animate-in fade-in space-y-10 duration-500">
-				<div class="flex items-center justify-end">
-					<button class="btn gap-2 btn-outline btn-sm" onclick={() => (importOpen = true)}>
-						<ListMusic class="h-4 w-4" />
-						{m.music_importPlaylist()}
-					</button>
-				</div>
+			<div class="animate-in fade-in space-y-5 duration-500">
+				{#if isAdminUser}
+					<div class="flex items-center justify-end">
+						<button class="btn gap-2 btn-outline btn-sm" onclick={() => (importOpen = true)}>
+							<ListMusic class="h-4 w-4" />
+							{m.music_importPlaylist()}
+						</button>
+					</div>
+				{/if}
 				{#each musicShelves as shelf (shelf.id)}
 					<section class="space-y-4">
 						<h2 class="text-lg font-bold">
@@ -951,7 +972,13 @@
 						</h2>
 						<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
 							{#each shelf.rows as item (item.id)}
-								<MusicRowCard {item} onAdded={() => refreshAll()} />
+								<MusicRowCard
+									{item}
+									onAdded={() => refreshAll()}
+									selectable={selectMode}
+									selected={isItemSelected(item)}
+									onToggleSelect={() => toggleItemSelect(item)}
+								/>
 							{/each}
 						</div>
 					</section>
@@ -995,7 +1022,13 @@
 							onAddToLibrary={addHandler}
 						>
 							{#snippet cardSnippet(item)}
-								<MusicRowCard {item} onAdded={() => refreshAll()} />
+								<MusicRowCard
+									{item}
+									onAdded={() => refreshAll()}
+									selectable={selectMode}
+									selected={isItemSelected(item)}
+									onToggleSelect={() => toggleItemSelect(item)}
+								/>
 							{/snippet}
 						</SectionRow>
 					{/if}
@@ -1073,13 +1106,19 @@
 							</p>
 						{/if}
 					</div>
+					{#if isAdminUser && kind === 'music'}
+						<button class="btn gap-2 btn-outline btn-sm" onclick={() => (importOpen = true)}>
+							<ListMusic class="h-4 w-4" />
+							{m.music_importPlaylist()}
+						</button>
+					{/if}
 				</div>
 
 				<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
 					{#each allResults as item (`${item.id}-${item.media_type ?? ''}`)}
 						{#if isMusicRow(item)}
 							<!-- Rows arrive as loose fetch JSON; the card owns the typed shape. -->
-							<MusicRowCard item={item as unknown as MusicRowItem} />
+							<MusicRowCard item={item as unknown as MusicRowItem} onAdded={() => refreshAll()} />
 						{:else}
 							<MediaCard
 								{item}
@@ -1184,6 +1223,9 @@
 			onAdd={() => (bulkModalOpen = true)}
 			onClear={clearSelection}
 		/>
+		<!-- One modal handles whatever mix of movie/tv/music got selected (the All
+		     tab's dashboard can have both at once) - it groups them into their own
+		     section internally rather than needing a modal per media type. -->
 		<BulkAddToLibraryModal
 			open={bulkModalOpen}
 			items={Array.from(selection.values())}
