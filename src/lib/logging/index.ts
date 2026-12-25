@@ -4,7 +4,7 @@ import pino, { stdSerializers, type Logger as PinoLogger, type LoggerOptions } f
 
 import type { CapturedLogEntry } from './log-capture';
 import { PLACEHOLDER_PACKAGE_VERSION } from '#lib/version.js';
-import { redactLinkShapeKey } from '#lib/shared/download-link-secrets.js';
+import { redactLinkShapeKey, SENSITIVE_PARAMS } from '#lib/shared/download-link-secrets.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -227,6 +227,13 @@ function redactString(input: string): string {
 	);
 
 	redacted = redactLinkShapeKey(redacted);
+
+	// The list above matches whole names. Responses also match a name that only
+	// contains one (`authkey=`, `user_token=`), so log lines do the same.
+	redacted = redacted.replace(
+		new RegExp(`([?&][\\w.-]*(?:${SENSITIVE_PARAMS.join('|')})[\\w.-]*=)[^&\\s;"'<>]+`, 'gi'),
+		(_match, prefix: string) => `${prefix}${REDACTED}`
+	);
 
 	// Debrid/portal links carry the credential as a path segment (`/d/<token>`).
 	redacted = redacted.replace(/(\/d\/)[A-Za-z0-9_-]{8,}/g, `$1${REDACTED}`);

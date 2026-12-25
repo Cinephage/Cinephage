@@ -116,7 +116,7 @@ export class StreamingHandler {
 
 		const parsed = StrmService.parseStreamUrl(release.downloadUrl ?? '');
 		if (!parsed) {
-			return { success: false, error: `Invalid streaming URL: ${release.downloadUrl}` };
+			return { success: false, error: 'Invalid streaming URL' };
 		}
 
 		const baseUrl = await getStreamingBaseUrl('http://localhost:5173');

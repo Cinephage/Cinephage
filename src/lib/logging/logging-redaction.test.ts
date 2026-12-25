@@ -91,3 +91,11 @@ describe('log redaction of other r= link forms', () => {
 		expect(redactString(`Fetching NZB from URL ${url}`)).not.toContain('SECRET');
 	});
 });
+
+describe('log redaction of parameter names containing a secret name', () => {
+	it.each(['authkey', 'user_token', 'torrent_pass'])('redacts %s=', (name) => {
+		expect(redactString(`GET https://tracker.example/dl?id=1&${name}=SECRET`)).not.toContain(
+			'SECRET'
+		);
+	});
+});

@@ -6,7 +6,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper.js';
 import { api } from '../../../../test/api-helper.js';
-import { movies } from '#lib/server/db/schema.js';
+import { eq } from 'drizzle-orm';
+import { downloadHistory, movies } from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -20,17 +21,18 @@ vi.mock('#lib/server/db/index.js', () => ({
 	initializeDatabase: vi.fn().mockResolvedValue(undefined)
 }));
 
-vi.mock('#lib/server/quality/QualityFilter.js', () => ({
-	qualityFilter: {
-		getProfile: vi.fn().mockResolvedValue(null),
-		getDefaultScoringProfile: vi.fn().mockResolvedValue({
+vi.mock('#lib/server/quality/QualityFilter.js', () => {
+	const fake = {
+		getProfile: async () => null,
+		getScoringProfile: async () => null,
+		getDefaultScoringProfile: async () => ({
 			id: 'balanced',
 			name: 'Balanced',
 			upgradesAllowed: true,
 			formatScores: {},
-			allowedProtocols: ['usenet']
+			allowedProtocols: ['usenet', 'streaming']
 		}),
-		calculateEnhancedScore: vi.fn(() => ({
+		calculateEnhancedScore: () => ({
 			scoringResult: {
 				totalScore: 100,
 				matchedFormats: [],
@@ -41,9 +43,17 @@ vi.mock('#lib/server/quality/QualityFilter.js', () => ({
 				sizeRejected: false,
 				protocolRejected: false
 			}
-		}))
-	}
-}));
+		})
+	};
+	return {
+		qualityFilter: fake,
+		QualityFilter: class {
+			constructor() {
+				return fake;
+			}
+		}
+	};
+});
 
 const { search, addDownload, addToQueue } = vi.hoisted(() => ({
 	search: vi.fn(),
@@ -60,6 +70,7 @@ const indexer = {
 vi.mock('#lib/server/indexers/IndexerManager.js', () => ({
 	getIndexerManager: async () => ({
 		search,
+		searchEnhanced: search,
 		getIndexers: async () => [{ id: 'idx-1', name: 'Example' }],
 		getIndexerInstance: async () => indexer,
 		getDefinitionCapabilities: () => undefined
@@ -88,6 +99,10 @@ vi.mock('#lib/server/downloadClients/monitoring/index.js', () => ({
 const { GET: searchRoute } = await import('../../search/+server.js');
 const { POST } = await import('./+server.js');
 const { grabService } = await import('#lib/server/downloads/GrabService.js');
+const { searchReleasesForMovie, grabRelease } = await import('#lib/server/arr/release.js');
+const { pushRelease } = await import('#lib/server/arr/releasePush.js');
+const { getOrAssignArrId } = await import('#lib/server/arr/ArrIdMappingService.js');
+const { StreamingHandler } = await import('#lib/server/downloads/handlers/StreamingHandler.js');
 
 const DOWNLOAD = 'https://indexer.example/getnzb/abc.nzb&i=1&r=RSSKEY';
 const DETAILS = 'https://indexer.example/details?id=abc&authkey=THIRDPARTY';
@@ -184,7 +199,7 @@ describe('POST /api/download/grab with redacted links', () => {
 		clock.mockRestore();
 
 		expect(status).toBe(410);
-		expect((data as { error: string }).error).toContain('Search again');
+		expect((data as { error: string }).error).toContain('no longer known');
 		expect(addDownload).not.toHaveBeenCalled();
 	});
 
@@ -203,6 +218,72 @@ describe('POST /api/download/grab with redacted links', () => {
 		expect((await grab(second)).status).toBe(200);
 		expect(addDownload.mock.calls[0][0].downloadUrl).toBe(other);
 	});
+
+	it.each(['usenet', 'streaming'])(
+		'puts no key into the answer or the history of a failed %s grab',
+		async (protocol) => {
+			const title = `Some.Movie.2024.1080p.WEB-DL-FAIL${protocol}`;
+			const [shown] = await searchFor(result({ title }));
+			addDownload.mockImplementation(async ({ downloadUrl }) => {
+				throw new Error(`cannot fetch ${downloadUrl}`);
+			});
+			const streamingKey = vi
+				.spyOn(
+					StreamingHandler.prototype as unknown as {
+						isStreamingKeyAvailable: () => Promise<boolean>;
+					},
+					'isStreamingKeyAvailable'
+				)
+				.mockResolvedValue(true);
+
+			const { status, data } = await grab({ ...shown, protocol });
+			streamingKey.mockRestore();
+
+			expect(status).toBe(500);
+			expect(JSON.stringify(data)).not.toContain('RSSKEY');
+			await vi.waitFor(() => {
+				const rows = testDb.db
+					.select()
+					.from(downloadHistory)
+					.where(eq(downloadHistory.title, title))
+					.all();
+				expect(rows).toHaveLength(1);
+				expect(rows[0].statusReason).not.toContain('RSSKEY');
+			});
+		}
+	);
+
+	/** The compatible routes call the two internal routes through this. */
+	const internalFetch = (async (path: string, init?: RequestInit) => {
+		const url = `http://localhost${path}`;
+		const { status, data } = init?.body
+			? await api.post(POST, JSON.parse(init.body as string), { url, auth: 'admin' })
+			: await api.get(searchRoute, { url, auth: 'admin' });
+		return Response.json(data, { status });
+	}) as typeof fetch;
+
+	it.each(['release', 'release/push'])(
+		'grabs what the compatible GET release showed through POST %s',
+		async (route) => {
+			const title = ' Some.Movie.2024.1080p.WEB-DL-ARR ';
+			search.mockResolvedValue({
+				releases: [result({ title })],
+				totalResults: 1,
+				indexerResults: []
+			});
+			const movieArrId = await getOrAssignArrId('movie', 'm1');
+			const [shown] = await searchReleasesForMovie(internalFetch, movieArrId);
+			expect(JSON.stringify(shown)).not.toContain('RSSKEY');
+
+			const { status } =
+				route === 'release'
+					? await grabRelease(internalFetch, 'Radarr', shown)
+					: await pushRelease('radarr', { ...shown, protocol: 'usenet' }, internalFetch);
+
+			expect(status).toBe(200);
+			expect(addDownload.mock.calls[0][0].downloadUrl).toBe(DOWNLOAD);
+		}
+	);
 
 	it('leaves an automatic grab untouched', async () => {
 		const literal = 'https://indexer.example/get?apikey=[REDACTED]';

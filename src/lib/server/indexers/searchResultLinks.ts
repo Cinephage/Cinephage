@@ -8,7 +8,7 @@
  * and the search has to be repeated.
  */
 
-import { redactReleaseLinks } from '#lib/server/utils/urlSecurity.js';
+import { redactReleaseLinks, redactUrl } from '#lib/server/utils/urlSecurity.js';
 
 const TTL_MS = 60 * 60 * 1000;
 const MAX_LINKS = 20_000;
@@ -18,11 +18,16 @@ const GRAB_FIELDS = ['downloadUrl', 'magnetUrl', 'guid'] as const;
 
 interface Remembered {
 	link: string;
+	indexerId: string;
+	guid: string;
 	indexerName?: string;
 	expires: number;
 }
 
-/** Title and redacted link, then indexer id. Insertion order is eviction order. */
+/**
+ * Title and redacted link, then indexer id and redacted guid. Insertion order is
+ * eviction order, and so also the order of expiry.
+ */
 const remembered = new Map<string, Map<string, Remembered>>();
 
 interface SearchRelease {
@@ -48,16 +53,33 @@ interface GrabbedRelease {
 const isRedacted = (value: string | undefined): boolean =>
 	!!value && /(\[|%(25)*5B)REDACTED(\]|%(25)*5D)/i.test(value);
 
+/** release/push trims the title, so both sides do. */
+const keyOf = (title: string, redacted: string): string => `${title.trim()}\n${redacted}`;
+
+/** Drop what has expired, so that it does not take up room under the limit. */
+function sweep(now: number): void {
+	for (const [key, entries] of remembered) {
+		if ([...entries.values()].some((entry) => entry.expires > now)) return;
+		remembered.delete(key);
+	}
+}
+
 function remember(release: SearchRelease, real: string, redacted: string): void {
-	const key = `${release.title}\n${redacted}`;
-	const byIndexer = remembered.get(key) ?? new Map<string, Remembered>();
-	byIndexer.set(release.indexerId ?? '', {
+	const now = Date.now();
+	sweep(now);
+	const key = keyOf(release.title, redacted);
+	const entries = remembered.get(key) ?? new Map<string, Remembered>();
+	const indexerId = release.indexerId ?? '';
+	const guid = redactUrl(release.guid ?? '');
+	entries.set(`${indexerId}\n${guid}`, {
 		link: real,
+		indexerId,
+		guid,
 		indexerName: release.indexerName,
-		expires: Date.now() + TTL_MS
+		expires: now + TTL_MS
 	});
 	remembered.delete(key);
-	remembered.set(key, byIndexer);
+	remembered.set(key, entries);
 	if (remembered.size > MAX_LINKS) remembered.delete(remembered.keys().next().value!);
 }
 
@@ -77,12 +99,13 @@ export function redactSearchRelease<T extends SearchRelease>(release: T): T {
 }
 
 function lookup(release: GrabbedRelease, redacted: string): string | undefined {
-	const byIndexer = remembered.get(`${release.title}\n${redacted}`);
 	const links = new Set<string>();
-	for (const [indexerId, entry] of byIndexer ?? []) {
+	for (const entry of remembered.get(keyOf(release.title, redacted))?.values() ?? []) {
 		if (entry.expires <= Date.now()) continue;
+		// A pushed release has no guid; then every guid is a candidate.
+		if (release.guid && entry.guid !== release.guid) continue;
 		if (release.indexerId) {
-			if (indexerId !== release.indexerId) continue;
+			if (entry.indexerId !== release.indexerId) continue;
 		} else if (release.indexerName && entry.indexerName !== release.indexerName) {
 			continue;
 		}

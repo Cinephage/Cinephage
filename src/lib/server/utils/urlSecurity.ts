@@ -5,30 +5,7 @@
  * information like API keys, passwords, and tokens.
  */
 
-import { redactLinkShapeKey } from '#lib/shared/download-link-secrets.js';
-
-/**
- * Sensitive URL parameter names that should be redacted.
- * Case-insensitive matching is used.
- */
-const SENSITIVE_PARAMS = [
-	'apikey',
-	'api_key',
-	'api-key',
-	'password',
-	'passwd',
-	'pwd',
-	'secret',
-	'token',
-	'access_token',
-	'auth',
-	'authorization',
-	'key',
-	'credential',
-	'session',
-	'cookie',
-	'torrent_pass'
-];
+import { redactLinkShapeKey, SENSITIVE_PARAMS } from '#lib/shared/download-link-secrets.js';
 
 /**
  * Redact sensitive parameters from a URL for safe logging/display.
@@ -82,6 +59,14 @@ export function redactUrl(url: string): string {
 			)
 		);
 	}
+}
+
+/**
+ * Redact the links inside free text, such as an error message from a handler or
+ * a download client.
+ */
+export function redactText(text: string): string {
+	return redactLinkShapeKey(text.replace(/\b(?:https?|udp|magnet):[^\s"'<>]+/gi, redactUrl));
 }
 
 /** Fields of a release, or of a stored row about one, that can hold a link. */

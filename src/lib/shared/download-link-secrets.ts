@@ -4,6 +4,29 @@
  */
 
 /**
+ * A query parameter is secret when its name contains one of these, ignoring
+ * case. Shared so that responses and log lines follow the same rule.
+ */
+export const SENSITIVE_PARAMS = [
+	'apikey',
+	'api_key',
+	'api-key',
+	'password',
+	'passwd',
+	'pwd',
+	'secret',
+	'token',
+	'access_token',
+	'auth',
+	'authorization',
+	'key',
+	'credential',
+	'session',
+	'cookie',
+	'torrent_pass'
+];
+
+/**
  * Newznab-family indexers pass the account's key as `r=`, on links such as
  * `/getnzb/<id>.nzb&i=1&r=<key>`, `/nzb/<id>?r=`, `/api?...&r=` and `/rss?...&r=`.
  * `r` is far too generic to treat as a secret everywhere, and the first form has

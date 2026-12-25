@@ -1,5 +1,6 @@
 import { originGrabReason, resolveGrabReason } from './grab-reason.js';
 import { randomUUID } from 'node:crypto';
+import { redactText } from '#lib/server/utils/urlSecurity.js';
 import { grabDecisionPipeline } from '#lib/server/filters/GrabDecisionPipeline.js';
 import { qualityFilter } from '#lib/server/quality/QualityFilter.js';
 import { db } from '#lib/server/db/index.js';
@@ -1058,7 +1059,7 @@ class GrabServiceImpl {
 			episodeIds: resolved.episodeIds,
 			seasonNumber: resolved.seasonNumber,
 			status: 'failed',
-			statusReason: errorMessage ?? 'Grab failed',
+			statusReason: errorMessage ? redactText(errorMessage) : 'Grab failed',
 			isUpgrade: options.isUpgrade ?? false,
 			grabReason: options.grabReason,
 			size: release.size,

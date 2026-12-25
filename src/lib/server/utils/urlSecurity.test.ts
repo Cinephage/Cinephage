@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { redactReleaseLinks, redactUrl } from './urlSecurity.js';
+import { redactReleaseLinks, redactText, redactUrl } from './urlSecurity.js';
 
 describe('redactUrl on getnzb links', () => {
 	it.each([
@@ -66,5 +66,14 @@ describe('redactUrl on getnzb links', () => {
 		});
 		expect(JSON.stringify(safe)).not.toContain('SECRET');
 		expect(safe.magnetUrl).toBeNull();
+	});
+});
+
+describe('redactText', () => {
+	it('redacts links inside an error message', () => {
+		expect(
+			redactText('cannot fetch https://indexer.example/dl?id=1&apikey=SECRET: 404')
+		).not.toContain('SECRET');
+		expect(redactText('No download client')).toBe('No download client');
 	});
 });
