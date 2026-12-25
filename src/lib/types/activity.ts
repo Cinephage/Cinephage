@@ -3,6 +3,7 @@
  * Consolidates download history and monitoring history into a single view
  */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import type { QueueQualityInfo, SwarmHealth } from './queue';
 import type { KindFilter } from '#lib/media-kinds/registry.js';
 
@@ -230,6 +231,8 @@ export interface UnifiedActivity {
 
 	// Upgrade info
 	isUpgrade: boolean;
+	/** Why it was grabbed or searched for; null when unknown */
+	grabReason?: GrabReason | null;
 	oldScore?: number;
 	newScore?: number;
 
@@ -267,6 +270,7 @@ export interface ActivityFilters {
 	resolution?: string;
 	audioCodec?: string;
 	isUpgrade?: boolean;
+	grabReason?: GrabReason;
 	downloadClientId?: string;
 	includeNoResults?: boolean;
 	/**

@@ -117,6 +117,7 @@
 		</span>
 	</th>
 	<th class="hidden lg:table-cell">{m.activity_table_source()}</th>
+	<th class="hidden lg:table-cell">{m.activity_table_reason()}</th>
 	<th
 		class="cursor-pointer px-2 select-none hover:bg-base-300/40"
 		onclick={() => handleSort('time')}

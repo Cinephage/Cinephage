@@ -118,7 +118,8 @@ export async function searchForSeason(
 					skipBlocklist: false,
 					allowSidegrade: false,
 					isAutomatic: true,
-					isUpgrade: true
+					isUpgrade: true,
+					grabReason: params.grabReason
 				}
 			});
 

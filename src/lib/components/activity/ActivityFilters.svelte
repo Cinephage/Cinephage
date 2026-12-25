@@ -16,8 +16,11 @@
 		Search,
 		ChevronDown,
 		ChevronUp,
-		AudioLines
+		AudioLines,
+		CircleQuestionMark
 	} from '@lucide/svelte';
+	import { GRAB_REASONS } from '#lib/types/grab-reason.js';
+	import { grabReasonConfig } from './activity-display-utils.js';
 	import { toDateString } from '#lib/utils/format.js';
 
 	interface Props {
@@ -380,6 +383,25 @@
 					<option value="">{m.activity_filters_allAudioCodecs()}</option>
 					{#each AUDIO_CODEC_OPTIONS as option (option.value)}
 						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
+			</div>
+
+			<!-- Reason -->
+			<div class="space-y-2">
+				<label class="flex items-center gap-2 text-sm font-medium" for="activity-filter-reason">
+					<CircleQuestionMark class="h-4 w-4" />
+					{m.activity_table_reason()}
+				</label>
+				<select
+					id="activity-filter-reason"
+					class="select-bordered select w-full select-sm"
+					value={filters.grabReason || ''}
+					onchange={(e) => updateFilter('grabReason', e.currentTarget.value || undefined)}
+				>
+					<option value="">{m.activity_filters_allReasons()}</option>
+					{#each GRAB_REASONS as reason (reason)}
+						<option value={reason}>{grabReasonConfig[reason].label()}</option>
 					{/each}
 				</select>
 			</div>

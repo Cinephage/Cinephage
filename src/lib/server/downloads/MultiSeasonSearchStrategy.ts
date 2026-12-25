@@ -12,6 +12,7 @@
  * Provides progress callbacks for real-time SSE streaming to the frontend.
  */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { todayDateString } from '#lib/utils/format.js';
 import { grabService } from './GrabService.js';
@@ -109,6 +110,8 @@ export interface MultiSeasonSearchOptions {
 	episodes: EpisodeToSearch[];
 	scoringProfileId?: string;
 	searchSource: 'interactive' | 'automatic';
+	/** Recorded as the reason of every grab; derived from the grab when absent */
+	grabReason?: GrabReason;
 	minScore?: number;
 	onProgress?: (update: SearchProgressUpdate) => void;
 	/** Releases it returns false for are not considered in any phase. */
@@ -162,6 +165,7 @@ export class MultiSeasonSearchStrategy {
 			episodes: episodesToSearch,
 			scoringProfileId,
 			searchSource,
+			grabReason,
 			minScore = 0,
 			onProgress,
 			completeSeriesThreshold = this.DEFAULT_COMPLETE_SERIES_THRESHOLD,
@@ -230,6 +234,7 @@ export class MultiSeasonSearchStrategy {
 				unwantedSeasons,
 				scoringProfileId,
 				searchSource,
+				grabReason,
 				minScore,
 				onProgress
 			});
@@ -332,6 +337,7 @@ export class MultiSeasonSearchStrategy {
 				unwantedSeasons,
 				scoringProfileId,
 				searchSource,
+				grabReason,
 				minScore,
 				onProgress
 			});
@@ -432,6 +438,7 @@ export class MultiSeasonSearchStrategy {
 				totalEpisodes: totalInSeason,
 				scoringProfileId,
 				searchSource,
+				grabReason,
 				minScore,
 				onProgress
 			});
@@ -514,6 +521,7 @@ export class MultiSeasonSearchStrategy {
 					episodes: [episode],
 					scoringProfileId,
 					searchSource,
+					grabReason,
 					minScore
 				});
 
@@ -599,6 +607,7 @@ export class MultiSeasonSearchStrategy {
 		unwantedSeasons: number[];
 		scoringProfileId?: string;
 		searchSource: 'interactive' | 'automatic';
+		grabReason?: GrabReason;
 		minScore: number;
 		onProgress?: (update: SearchProgressUpdate) => void;
 	}): Promise<{
@@ -610,7 +619,15 @@ export class MultiSeasonSearchStrategy {
 		indexerName?: string;
 		indexersQueried?: number;
 	}> {
-		const { seriesData, allEpisodes, seasonNumbers, searchSource, minScore, onProgress } = options;
+		const {
+			seriesData,
+			allEpisodes,
+			seasonNumbers,
+			searchSource,
+			grabReason,
+			minScore,
+			onProgress
+		} = options;
 		const episodeIds = allEpisodes.map((e) => e.id);
 
 		try {
@@ -712,6 +729,7 @@ export class MultiSeasonSearchStrategy {
 						skipBlocklist: false,
 						allowSidegrade: false,
 						isAutomatic: searchSource === 'automatic',
+						grabReason,
 						isUpgrade: true
 					}
 				});
@@ -767,6 +785,7 @@ export class MultiSeasonSearchStrategy {
 		unwantedSeasons: number[];
 		scoringProfileId?: string;
 		searchSource: 'interactive' | 'automatic';
+		grabReason?: GrabReason;
 		minScore: number;
 		onProgress?: (update: SearchProgressUpdate) => void;
 	}): Promise<{
@@ -778,8 +797,16 @@ export class MultiSeasonSearchStrategy {
 		indexerName?: string;
 		indexersQueried?: number;
 	}> {
-		const { seriesData, startSeason, endSeason, episodes, searchSource, minScore, onProgress } =
-			options;
+		const {
+			seriesData,
+			startSeason,
+			endSeason,
+			episodes,
+			searchSource,
+			grabReason,
+			minScore,
+			onProgress
+		} = options;
 		const episodeIds = episodes.map((e) => e.id);
 
 		try {
@@ -859,6 +886,7 @@ export class MultiSeasonSearchStrategy {
 						skipBlocklist: false,
 						allowSidegrade: false,
 						isAutomatic: searchSource === 'automatic',
+						grabReason,
 						isUpgrade: true
 					}
 				});
@@ -904,6 +932,7 @@ export class MultiSeasonSearchStrategy {
 		totalEpisodes: number;
 		scoringProfileId?: string;
 		searchSource: 'interactive' | 'automatic';
+		grabReason?: GrabReason;
 		minScore: number;
 		onProgress?: (update: SearchProgressUpdate) => void;
 	}): Promise<{
@@ -915,7 +944,15 @@ export class MultiSeasonSearchStrategy {
 		indexerName?: string;
 		indexersQueried?: number;
 	}> {
-		const { seriesData, seasonNumber, episodes, totalEpisodes, searchSource, minScore } = options;
+		const {
+			seriesData,
+			seasonNumber,
+			episodes,
+			totalEpisodes,
+			searchSource,
+			grabReason,
+			minScore
+		} = options;
 		const episodeIds = episodes.map((e) => e.id);
 
 		try {
@@ -979,6 +1016,7 @@ export class MultiSeasonSearchStrategy {
 						skipBlocklist: false,
 						allowSidegrade: false,
 						isAutomatic: searchSource === 'automatic',
+						grabReason,
 						isUpgrade: true
 					}
 				});

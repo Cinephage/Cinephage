@@ -871,6 +871,7 @@ export class ManualImportService {
 		await db.insert(downloadHistory).values({
 			downloadClientName: 'Manual Import',
 			indexerName: 'Manual',
+			grabReason: 'manual',
 			title: sourceBaseName,
 			movieId,
 			seriesId,
@@ -921,6 +922,7 @@ export class ManualImportService {
 			await db.insert(downloadHistory).values({
 				downloadClientName: 'Manual Import',
 				indexerName: 'Manual',
+				grabReason: 'manual',
 				title: sourceBaseName,
 				status: 'failed',
 				statusReason:
@@ -954,6 +956,7 @@ export class ManualImportService {
 			await db.insert(downloadHistory).values({
 				downloadClientName: 'Manual Import',
 				indexerName: 'Manual',
+				grabReason: 'manual',
 				title: sourceBaseName,
 				mediaItemId: row.mediaItemId,
 				status: 'imported',

@@ -1,3 +1,4 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { movieFiles, movies, scoringProfiles } from '#lib/server/db/schema.js';
@@ -24,7 +25,12 @@ const logger = createChildLogger({ module: 'SearchMovie', logDomain: 'scans' });
  * Build and send a grab request for a single movie release. Shared by the
  * upgrade loop (isUpgrade true) and the bucket-fill loop (isUpgrade false).
  */
-function grabRelease(release: EnhancedReleaseResult, movieId: string, isUpgrade: boolean) {
+function grabRelease(
+	release: EnhancedReleaseResult,
+	movieId: string,
+	isUpgrade: boolean,
+	grabReason: GrabReason | undefined
+) {
 	return grabService.grab({
 		release: toGrabRelease(release),
 		target: { type: 'movie' as const, movieId },
@@ -33,7 +39,8 @@ function grabRelease(release: EnhancedReleaseResult, movieId: string, isUpgrade:
 			skipBlocklist: false,
 			allowSidegrade: false,
 			isAutomatic: true,
-			isUpgrade
+			isUpgrade,
+			grabReason
 		}
 	});
 }
@@ -172,7 +179,7 @@ export async function searchForMovie(
 					total: 100
 				});
 
-				const grabResult = await grabRelease(release, movieId, true);
+				const grabResult = await grabRelease(release, movieId, true, params.grabReason);
 
 				if (grabResult.success) {
 					onProgress?.('complete', `\u2713 Grabbed: ${release.title}`, {
@@ -236,7 +243,7 @@ export async function searchForMovie(
 				total: 100
 			});
 
-			const grabResult = await grabRelease(release, movieId, false);
+			const grabResult = await grabRelease(release, movieId, false, params.grabReason);
 
 			if (grabResult.success) {
 				if (multiQuality && res) alreadyGrabbed.push(res);

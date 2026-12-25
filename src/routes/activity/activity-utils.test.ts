@@ -192,3 +192,21 @@ describe('upsertActivityInList', () => {
 		expect(result.membershipChanged).toBe(true);
 	});
 });
+
+describe('grab reason filter', () => {
+	const filters = { ...createDefaultFilters(), grabReason: 'new_episode' as const };
+
+	it('keeps only rows grabbed for that reason', () => {
+		expect(
+			matchesActivityFilters(activity('a', { grabReason: 'new_episode' }), filters, 'active')
+		).toBe(true);
+		expect(
+			matchesActivityFilters(activity('b', { grabReason: 'missing' }), filters, 'active')
+		).toBe(false);
+		expect(matchesActivityFilters(activity('c'), filters, 'active')).toBe(false);
+	});
+
+	it('is sent to the API', () => {
+		expect(buildActivityApiQueryString(filters, 'history')).toContain('grabReason=new_episode');
+	});
+});

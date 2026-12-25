@@ -183,5 +183,9 @@ export function applyFilters(
 		filtered = filtered.filter((a) => a.isUpgrade === filters.isUpgrade);
 	}
 
+	if (filters.grabReason) {
+		filtered = filtered.filter((a) => a.grabReason === filters.grabReason);
+	}
+
 	return filtered;
 }

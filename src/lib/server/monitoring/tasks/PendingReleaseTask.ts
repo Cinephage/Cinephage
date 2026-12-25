@@ -421,6 +421,7 @@ async function grabPendingRelease(
 				allowSidegrade: false,
 				isAutomatic: true,
 				isUpgrade: hasFile,
+				grabReason: release.grabReason ?? undefined,
 				skipDelay: true
 			}
 		});

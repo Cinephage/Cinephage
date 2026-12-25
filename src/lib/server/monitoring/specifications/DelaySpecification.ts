@@ -12,6 +12,7 @@
  *   wait is over (see PendingReleaseTask)
  */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { db } from '#lib/server/db/index.js';
 import { delayProfiles, pendingReleases, movies, series } from '#lib/server/db/schema.js';
 import { eq, and, lte, desc, inArray, ne } from 'drizzle-orm';
@@ -226,6 +227,7 @@ class DelayProfileService {
 			episodeIds?: string[];
 			processAt: Date;
 			delayProfileId?: string;
+			grabReason?: GrabReason;
 		}
 	): Promise<string> {
 		const target: PendingTarget = {
@@ -250,7 +252,8 @@ class DelayProfileService {
 					downloadUrl: release.downloadUrl ?? waiting.downloadUrl,
 					magnetUrl: release.magnetUrl ?? waiting.magnetUrl,
 					minimumRatio: release.minimumRatio ?? waiting.minimumRatio,
-					minimumSeedTime: release.minimumSeedTime ?? waiting.minimumSeedTime
+					minimumSeedTime: release.minimumSeedTime ?? waiting.minimumSeedTime,
+					grabReason: waiting.grabReason ?? options.grabReason ?? null
 				})
 				.where(eq(pendingReleases.id, waiting.id));
 			return waiting.id;
@@ -276,7 +279,8 @@ class DelayProfileService {
 				minimumRatio: release.minimumRatio ?? null,
 				minimumSeedTime: release.minimumSeedTime ?? null,
 				processAt: options.processAt.toISOString(),
-				status: 'pending'
+				status: 'pending',
+				grabReason: options.grabReason ?? null
 			})
 			.returning();
 

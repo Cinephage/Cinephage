@@ -306,8 +306,10 @@ import {
  * Version 218: music_catalog_artists / music_catalog_albums - compressed local copy
  *   of MusicBrainz for library artists.
  * Version 219: artists.link_state - why an artist has no MusicBrainz id.
+ * Version 236: grab_reason on download_queue, download_history and pending_releases - why a
+ *   release was grabbed - and download_history.is_upgrade.
  */
-export const CURRENT_SCHEMA_VERSION = 235;
+export const CURRENT_SCHEMA_VERSION = 236;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1025,7 +1027,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"is_automatic" integer DEFAULT false,
 		"is_upgrade" integer DEFAULT false,
 		"import_failed" integer NOT NULL DEFAULT 0,
-		"swarm_health" text
+		"swarm_health" text,
+		"grab_reason" text
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "download_queue_tombstones" (
@@ -1127,7 +1130,9 @@ const TABLE_DEFINITIONS: string[] = [
 		"grabbed_at" text,
 		"completed_at" text,
 		"imported_at" text,
-		"created_at" text
+		"created_at" text,
+		"is_upgrade" integer DEFAULT 0,
+		"grab_reason" text
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "blocklist" (
@@ -1178,7 +1183,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"added_at" text,
 		"process_at" text NOT NULL,
 		"status" text DEFAULT 'pending' NOT NULL,
-		"superseded_by" text
+		"superseded_by" text,
+		"grab_reason" text
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "monitoring_history" (

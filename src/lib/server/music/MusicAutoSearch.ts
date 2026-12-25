@@ -8,6 +8,7 @@
  * tokens. Interactive search may still list those rows; automation may not.
  */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { AlbumSummary } from '#lib/server/music/MusicAlbumService.js';
 import { recordRejectedMusicReleases } from './music-reports.js';
@@ -73,7 +74,7 @@ export function releaseMatchesAlbum(
  */
 export async function autoSearchAlbum(
 	album: Pick<AlbumSummary, 'id' | 'title' | 'artistName'>,
-	options: { betterThanTier?: number } = {}
+	options: { betterThanTier?: number; grabReason?: GrabReason } = {}
 ): Promise<AlbumAutoSearchResult> {
 	const { betterThanTier } = options;
 	try {
@@ -117,7 +118,8 @@ export async function autoSearchAlbum(
 		}
 		const grab = await musicGrabService.grabAlbum(album.id, {
 			candidate: best,
-			isAutomatic: true
+			isAutomatic: true,
+			grabReason: options.grabReason
 		});
 		return {
 			albumId: album.id,

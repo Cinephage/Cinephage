@@ -65,7 +65,10 @@ export class DebridHandler {
 	async handle(
 		request: {
 			release: GrabRequest['release'];
-			options: Pick<GrabRequest['options'], 'intentId' | 'isAutomatic' | 'isUpgrade'>;
+			options: Pick<
+				GrabRequest['options'],
+				'intentId' | 'isAutomatic' | 'isUpgrade' | 'grabReason'
+			>;
 		},
 		resolved: DebridTarget
 	): Promise<HandlerResult> {
@@ -152,7 +155,8 @@ export class DebridHandler {
 				size: request.release.size,
 				releaseGroup: resolved.mediaItemId ? undefined : (parsed.releaseGroup ?? undefined),
 				isAutomatic: request.options.isAutomatic,
-				isUpgrade: request.options.isUpgrade
+				isUpgrade: request.options.isUpgrade,
+				grabReason: request.options.grabReason
 			});
 
 			return this.reconcileOrSubmit(

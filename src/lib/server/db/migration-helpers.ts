@@ -804,7 +804,13 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'episode_files', column: 'is_placeholder' },
 		{ table: 'requests', column: 'stream_now' }
 	],
-	229: [{ table: 'unmatched_files', column: 'parsed_artist' }]
+	229: [{ table: 'unmatched_files', column: 'parsed_artist' }],
+	236: [
+		{ table: 'download_queue', column: 'grab_reason' },
+		{ table: 'download_history', column: 'grab_reason' },
+		{ table: 'download_history', column: 'is_upgrade' },
+		{ table: 'pending_releases', column: 'grab_reason' }
+	]
 };
 
 /**
