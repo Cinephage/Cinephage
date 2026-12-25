@@ -1291,7 +1291,7 @@ export class ImportService extends EventEmitter {
 					downloadClientId: queueItem.downloadClientId
 				});
 			} else if (result.deferred) {
-				worker.fail(result.error || 'Import failed');
+				worker.defer(result.error || 'Import deferred');
 			} else {
 				worker.fail(result.error || 'Import failed');
 				// Persist import failure for diagnostic reports (fire-and-forget)

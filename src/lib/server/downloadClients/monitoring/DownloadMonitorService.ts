@@ -42,6 +42,7 @@ import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
 import { isVideoFile } from '#lib/config/constants.js';
 import { publishDownloadFailed, publishGrab } from '#lib/server/notifications/core/app-events.js';
 import { recordImportFailure, type ImportFailureReason } from '../import/import-failures.js';
+import { albumIdOfMediaItem } from '#lib/server/music/album-of-media-item.js';
 import {
 	cleanupExpiredQueueTombstones,
 	extendQueueTombstonesFromDownloads,
@@ -1052,8 +1053,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 							continue;
 						}
 
-						// Completed/seeding orphan path: skip anything tracked by a non-removed row.
-						if (knownHashes.has(hashLower)) {
+						// Completed/seeding orphan path: skip anything tracked by a non-removed row,
+						// and what was already removed but is still listed (SABnzbd's archive).
+						if (knownHashes.has(hashLower) || download.removed) {
 							continue;
 						}
 
@@ -2195,6 +2197,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 								movieId: updatedItem.movieId ?? undefined,
 								seriesId: updatedItem.seriesId ?? undefined,
 								episodeIds: updatedItem.episodeIds ?? undefined,
+								albumId: albumIdOfMediaItem(updatedItem.mediaItemId),
 								reason: 'download_failed',
 								message: failureMessage,
 								expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
@@ -3633,6 +3636,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					movieId: item.movieId ?? undefined,
 					seriesId: item.seriesId ?? undefined,
 					episodeIds: item.episodeIds ?? undefined,
+					albumId: albumIdOfMediaItem(item.mediaItemId),
 					reason: 'download_failed',
 					message: errorMessage,
 					expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
@@ -4169,6 +4173,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 							movieId: item.movieId ?? undefined,
 							seriesId: item.seriesId ?? undefined,
 							episodeIds: item.episodeIds ?? undefined,
+							albumId: albumIdOfMediaItem(item.mediaItemId),
 							reason: 'blocked_extension',
 							message: errorMessage
 						}
