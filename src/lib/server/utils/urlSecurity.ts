@@ -5,6 +5,8 @@
  * information like API keys, passwords, and tokens.
  */
 
+import { redactGetNzbKey } from '#lib/shared/download-link-secrets.js';
+
 /**
  * Sensitive URL parameter names that should be redacted.
  * Case-insensitive matching is used.
@@ -73,12 +75,39 @@ export function redactUrl(url: string): string {
 			hasRedactions = true;
 		}
 
-		return hasRedactions ? parsed.toString() : url;
+		return redactGetNzbKey(hasRedactions ? parsed.toString() : url);
 	} catch {
 		// If URL parsing fails, do a simple regex-based redaction
-		return url.replace(
-			/([?&])(apikey|api_key|api-key|password|secret|token|key)=([^&]*)/gi,
-			'$1$2=[REDACTED]'
+		return redactGetNzbKey(
+			url.replace(
+				/([?&])(apikey|api_key|api-key|password|secret|token|key)=([^&]*)/gi,
+				'$1$2=[REDACTED]'
+			)
 		);
 	}
+}
+
+/** Fields of a release, or of a stored row about one, that can hold a link. */
+const RELEASE_LINK_FIELDS = [
+	'downloadUrl',
+	'magnetUrl',
+	'commentsUrl',
+	'guid',
+	'indexerGuid'
+] as const;
+
+/**
+ * Redact every link-bearing field before a release leaves the server.
+ *
+ * The guid is included because ResponseParser falls back to the download URL
+ * when a definition has no guid mapping, and `magnetUrl` can carry tracker
+ * passkeys inside its `tr=` parameters.
+ */
+export function redactReleaseLinks<T extends object>(release: T): T {
+	const safe = { ...release } as Record<string, unknown>;
+	for (const field of RELEASE_LINK_FIELDS) {
+		const value = safe[field];
+		if (typeof value === 'string') safe[field] = redactUrl(value);
+	}
+	return safe as T;
 }

@@ -4,6 +4,7 @@ import pino, { stdSerializers, type Logger as PinoLogger, type LoggerOptions } f
 
 import type { CapturedLogEntry } from './log-capture';
 import { PLACEHOLDER_PACKAGE_VERSION } from '#lib/version.js';
+import { redactGetNzbKey } from '#lib/shared/download-link-secrets.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -223,6 +224,8 @@ function redactString(input: string): string {
 		new RegExp(`([?&](?:${queryKeyPattern})=)[^&\\s;]+`, 'gi'),
 		(_match, prefix: string) => `${prefix}${REDACTED}`
 	);
+
+	redacted = redactGetNzbKey(redacted);
 
 	// Debrid/portal links carry the credential as a path segment (`/d/<token>`).
 	redacted = redacted.replace(/(\/d\/)[A-Za-z0-9_-]{8,}/g, `$1${REDACTED}`);

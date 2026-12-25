@@ -1,5 +1,6 @@
 import { originGrabReason, resolveGrabReason } from './grab-reason.js';
 import { randomUUID } from 'node:crypto';
+import { restoreReleaseLinks } from '#lib/server/indexers/restoreReleaseLinks.js';
 import { grabDecisionPipeline } from '#lib/server/filters/GrabDecisionPipeline.js';
 import { qualityFilter } from '#lib/server/quality/QualityFilter.js';
 import { db } from '#lib/server/db/index.js';
@@ -80,7 +81,8 @@ class GrabServiceImpl {
 		return GrabServiceImpl.instance;
 	}
 
-	async grab(request: GrabRequest, opts?: { forceOverride?: boolean }): Promise<GrabResult> {
+	async grab(input: GrabRequest, opts?: { forceOverride?: boolean }): Promise<GrabResult> {
+		const request = { ...input, release: await restoreReleaseLinks(input.release) };
 		const infoHash = resolveInfoHash(
 			request.release.infoHash,
 			request.release.magnetUrl,

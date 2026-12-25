@@ -196,6 +196,8 @@ export async function grabRelease(
 		magnetUrl: body.magnetUrl,
 		infoHash: body.infoHash,
 		title: body.title,
+		// Lets the grab route find the indexer and restore a redacted link.
+		indexerName: body.indexer,
 		protocol: body.protocol === 'unknown' ? 'torrent' : body.protocol,
 		size: body.size,
 		publishDate: body.publishDate,

@@ -74,3 +74,11 @@ describe('log redaction', () => {
 		expect(redactString(harmless)).toBe(harmless);
 	});
 });
+
+describe('log redaction of getnzb links', () => {
+	it('redacts the key inside a log line', () => {
+		expect(redactString('GET https://indexer.example/getnzb/abc.nzb&i=1&r=SECRET failed')).toBe(
+			'GET https://indexer.example/getnzb/abc.nzb&i=1&r=[REDACTED] failed'
+		);
+	});
+});
