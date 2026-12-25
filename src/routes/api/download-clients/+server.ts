@@ -45,7 +45,8 @@ export const POST: RequestHandler = async (event) => {
 		apiToken: validated.apiToken,
 		removeAfterImport: validated.removeAfterImport,
 		allowMovies: validated.allowMovies,
-		allowTv: validated.allowTv
+		allowTv: validated.allowTv,
+		allowMusic: validated.allowMusic
 	};
 
 	let input: DownloadClientInput;
@@ -61,6 +62,7 @@ export const POST: RequestHandler = async (event) => {
 			password: validated.password,
 			movieCategory: validated.movieCategory,
 			tvCategory: validated.tvCategory,
+			musicCategory: validated.musicCategory,
 			recentPriority: validated.recentPriority,
 			olderPriority: validated.olderPriority,
 			initialState: validated.initialState,

@@ -6,6 +6,7 @@
 		ids: string[];
 		selectable: boolean;
 		showProgress: boolean;
+		showYear: boolean;
 		selectedItems: Set<string>;
 		sortField: string;
 		sortDirection: 'asc' | 'desc';
@@ -19,6 +20,7 @@
 		ids,
 		selectable,
 		showProgress,
+		showYear,
 		selectedItems,
 		sortField,
 		sortDirection,
@@ -62,15 +64,20 @@
 			{/if}
 		</span>
 	</th>
-	<th class="cursor-pointer text-base select-none hover:bg-base-200" onclick={() => onSort('year')}>
-		<span class="flex items-center gap-1">
-			{m.library_libraryMediaTable_yearColumn()}
-			{#if hasSort}
-				{@const Icon = getSortIcon('year')}
-				<Icon class="h-4 w-4 opacity-50" />
-			{/if}
-		</span>
-	</th>
+	{#if showYear}
+		<th
+			class="cursor-pointer text-base select-none hover:bg-base-200"
+			onclick={() => onSort('year')}
+		>
+			<span class="flex items-center gap-1">
+				{m.library_libraryMediaTable_yearColumn()}
+				{#if hasSort}
+					{@const Icon = getSortIcon('year')}
+					<Icon class="h-4 w-4 opacity-50" />
+				{/if}
+			</span>
+		</th>
+	{/if}
 	<th class="text-base">{m.library_libraryMediaTable_statusColumn()}</th>
 	<th class="text-base">{labels.quality}</th>
 	<th class="text-base">{labels.size}</th>

@@ -224,9 +224,9 @@
 								{@const outcome = outcomes[key]}
 								<tr>
 									<td>
-										<a class="link font-medium link-hover" href={withBase(row.settingsHref)}
-											>{row.name}</a
-										>
+										<a class="link font-medium link-hover" href={withBase(row.settingsHref)}>
+											{row.name}
+										</a>
 										{#if row.type}
 											<div class="text-xs text-base-content/60">{row.type}</div>
 										{/if}
@@ -276,9 +276,9 @@
 									</td>
 									<td class="hidden max-w-xs text-sm sm:table-cell">
 										{#if row.lastError}
-											<span class="line-clamp-2 text-error" title={row.lastError}
-												>{row.lastError}</span
-											>
+											<span class="line-clamp-2 text-error" title={row.lastError}>
+												{row.lastError}
+											</span>
 										{:else}
 											<span class="text-base-content/40">-</span>
 										{/if}

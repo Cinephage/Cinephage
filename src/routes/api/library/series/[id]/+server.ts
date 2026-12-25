@@ -1,3 +1,4 @@
+import { releaseEpisodeFiles } from '#lib/server/library/release-files.js';
 import type { RequestHandler } from './$types.js';
 import { stat } from 'node:fs/promises';
 import { join, resolve, normalize } from 'node:path';
@@ -85,6 +86,7 @@ export const GET: RequestHandler = async ({ params }) => {
 				rootFolderPath: rootFolders.path,
 				scoringProfileId: series.scoringProfileId,
 				desiredResolution: series.desiredResolution,
+				maxResolution: series.maxResolution,
 				languageProfileId: series.languageProfileId,
 				monitored: series.monitored,
 				seasonFolder: series.seasonFolder,
@@ -250,6 +252,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			monitored,
 			scoringProfileId,
 			desiredResolution,
+			maxResolution,
 			seasonFolder,
 			seriesType,
 			providerRefs,
@@ -426,6 +429,9 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		}
 		if (desiredResolution !== undefined) {
 			updateData.desiredResolution = desiredResolution;
+		}
+		if (maxResolution !== undefined) {
+			updateData.maxResolution = maxResolution;
 		}
 		if (wantsSubtitles !== undefined) {
 			updateData.wantsSubtitles = wantsSubtitles;
@@ -899,6 +905,9 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 				relativePaths: files.map((file) => file.relativePath)
 			});
 		}
+
+		// Neither option is "unmatch": hand the files to the Unmatched page.
+		if (!deleteFiles && !removeFromLibrary) releaseEpisodeFiles(params.id, files);
 
 		// Delete all episode file records from database
 		if (files.length > 0) {

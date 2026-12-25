@@ -5,6 +5,8 @@ import { eq } from 'drizzle-orm';
 import { grabService } from '#lib/server/downloads/GrabService.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { musicGrabService } from '#lib/server/music/MusicGrabService.js';
+import type { MusicReleaseCandidate } from '#lib/server/music/MusicSearchService.js';
 
 const logger = createChildLogger({ module: 'ReportsRejectedOverride', logDomain: 'downloads' });
 
@@ -27,7 +29,9 @@ export const POST: RequestHandler = async (event) => {
 		return Response.json({ success: false, error: 'Record not found' }, { status: 404 });
 	}
 
-	if (!record.downloadUrl && !record.magnetUrl && !record.infoHash) {
+	// Soulseek names a peer's files by guid alone
+	const soulseek = record.protocol === 'soulseek' && Boolean(record.indexerGuid);
+	if (!record.downloadUrl && !record.magnetUrl && !record.infoHash && !soulseek) {
 		return Response.json(
 			{
 				success: false,
@@ -36,6 +40,40 @@ export const POST: RequestHandler = async (event) => {
 			},
 			{ status: 422 }
 		);
+	}
+
+	if (record.mediaType === 'music') {
+		if (!record.albumId) {
+			return Response.json(
+				{ success: false, error: 'Cannot resolve grab target - no linked media' },
+				{ status: 422 }
+			);
+		}
+		try {
+			await musicGrabService.grabAlbum(record.albumId, {
+				acquisitionProtocol: 'default',
+				candidate: {
+					title: record.releaseTitle,
+					guid: record.indexerGuid,
+					indexerId: record.indexerId,
+					indexerName: record.indexerName,
+					protocol: record.protocol,
+					size: record.releaseSize,
+					downloadUrl: record.downloadUrl,
+					magnetUrl: record.magnetUrl,
+					infoHash: record.infoHash
+				} as MusicReleaseCandidate
+			});
+		} catch (err) {
+			const message = err instanceof Error ? err.message : 'Grab failed';
+			logger.warn({ id, title: record.releaseTitle, error: message }, '[Reports] Override failed');
+			return Response.json({ success: false, error: message }, { status: 500 });
+		}
+		await db
+			.update(rejectedReleases)
+			.set({ status: 'overridden' })
+			.where(eq(rejectedReleases.id, id));
+		return Response.json({ success: true, data: {} });
 	}
 
 	// Resolve the grab target from the linked media

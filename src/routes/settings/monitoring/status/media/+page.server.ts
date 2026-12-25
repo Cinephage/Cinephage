@@ -20,6 +20,12 @@ import {
 	type FileQuality,
 	type TechnicalFilters
 } from './file-quality.js';
+import {
+	albumKey,
+	audioQualityLabel,
+	loadLocalAlbums,
+	loadServerAlbums
+} from '#lib/server/storage/music-storage.js';
 import { getInsightItemResolver } from '#lib/server/storage/insights/items/registry.js';
 import type { InsightType } from '#lib/server/storage/insights/types.js';
 
@@ -28,7 +34,11 @@ export type MediaExplorerItem = {
 	tmdbId: number;
 	title: string;
 	year: number | null;
-	mediaType: 'movie' | 'tv';
+	mediaType: 'movie' | 'tv' | 'music';
+	/** Albums only. */
+	artistName?: string;
+	/** Albums only: "24-bit / 96 kHz" or "320 kbps". */
+	audioQuality?: string | null;
 	mediaSubType: 'standard' | 'anime';
 	libraryId: string | null;
 	libraryName: string;
@@ -195,7 +205,20 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 		files.push(describeFile(row.quality, row.mediaInfo));
 	}
 
-	const allFiles = [...movieFilesMap.values(), ...[...seriesFileMap.values()].map((e) => e.files)];
+	const localAlbums = loadLocalAlbums(db);
+	const serverAlbums = loadServerAlbums(db);
+	const albumQuality = (format: string | null): FileQuality => ({
+		resolution: null,
+		videoCodec: null,
+		hdrFormat: null,
+		audioCodec: format,
+		containerFormat: null
+	});
+	const allFiles = [
+		...movieFilesMap.values(),
+		...[...seriesFileMap.values()].map((e) => e.files),
+		...localAlbums.map((album) => album.files.map((file) => albumQuality(file.format)))
+	];
 
 	const playStatsKey = (kind: 'movie' | 'tv', tmdbId: number) => `${kind}:${tmdbId}`;
 	const playStatsMap = new Map(
@@ -313,6 +336,47 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 		});
 	}
 
+	for (const album of localAlbums) {
+		if (album.libraryId) libraryIdOptions.add(album.libraryId);
+		if (album.rootFolderId) rootFolderIdOptions.add(album.rootFolderId);
+		const shown = pickDisplayedFile(
+			album.files.map((file) => albumQuality(file.format)),
+			album.files[0] ? albumQuality(album.files[0].format) : null,
+			technicalFilters
+		);
+		if (technicalFilterActive && !shown) continue;
+		const file = album.files.find((f) => f.format === shown?.audioCodec);
+		const plays = serverAlbums.get(albumKey(album.artistName, album.title));
+		const tracksWithFiles = new Set(album.files.map((f) => f.trackId ?? f.id)).size;
+
+		allItems.push({
+			id: album.id,
+			tmdbId: 0,
+			title: album.title,
+			artistName: album.artistName,
+			year: album.year,
+			mediaType: 'music',
+			mediaSubType: 'standard',
+			libraryId: album.libraryId,
+			libraryName: (album.libraryId && libraryMap.get(album.libraryId)?.name) || '',
+			rootFolderId: album.rootFolderId,
+			rootFolderName: (album.rootFolderId && rootFolderMap.get(album.rootFolderId)?.name) || null,
+			monitored: album.monitored,
+			hasFile: album.files.length > 0,
+			fileSize: album.files.reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0),
+			...(shown ?? EMPTY_QUALITY),
+			audioQuality: file ? audioQualityLabel(file) : null,
+			addedAt: album.added,
+			playCount: plays?.playCount ?? 0,
+			lastPlayedDate: plays?.lastPlayedDate ?? null,
+			isPlayed: plays?.isPlayed ?? false,
+			playedPercentage: null,
+			episodeCount: album.trackTotal || null,
+			episodeFileCount: album.trackTotal ? Math.min(tracksWithFiles, album.trackTotal) : null,
+			posterPath: null
+		});
+	}
+
 	// Options come from every file, not only each title's representative one,
 	// so a quality that exists only on a later episode or a second movie
 	// version can still be selected.
@@ -340,8 +404,7 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 	let filtered = allItems;
 
 	if (typeFilter !== 'all') {
-		const mt = typeFilter === 'movie' ? 'movie' : 'tv';
-		filtered = filtered.filter((i) => i.mediaType === mt);
+		filtered = filtered.filter((i) => i.mediaType === typeFilter);
 	}
 
 	if (classification !== 'all') {
@@ -393,7 +456,7 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 			const { items } = await resolver({ db, insight, page: 1, limit: 500 });
 			const insightIds = new Set(
 				items
-					.map((item) => item.href?.match(/^\/library\/(?:movie|tv)\/(.+)$/)?.[1])
+					.map((item) => item.href?.match(/^\/library\/(?:movie|tv|music)\/(.+)$/)?.[1])
 					.filter((id): id is string => Boolean(id))
 			);
 			filtered = filtered.filter((i) => insightIds.has(i.id));
@@ -440,13 +503,17 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 	const movieCount = filtered.filter((i) => i.mediaType === 'movie').length;
 	const seriesCount = filtered.filter((i) => i.mediaType === 'tv').length;
 
+	const albumCount = filtered.filter((i) => i.mediaType === 'music').length;
+
 	return {
 		items: filtered,
+		albumCount,
+		allAlbumCount: localAlbums.length,
 		totalCount: filtered.length,
 		movieCount,
 		seriesCount,
 		totalFileSize,
-		allItemCount: allMovieCount + allSeriesCount,
+		allItemCount: allMovieCount + allSeriesCount + localAlbums.length,
 		allMovieCount,
 		allSeriesCount,
 		insightContext,

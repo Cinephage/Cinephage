@@ -257,6 +257,7 @@ export type ScoringProfileSummary = {
 	movieMaxSizeGb: number | null;
 	episodeMinSizeMb: number | null;
 	episodeMaxSizeMb: number | null;
+	minResolution: string | null;
 	isDefault: boolean;
 	isBuiltIn: boolean;
 };
@@ -928,6 +929,10 @@ export async function getAlbumRenamePreview(albumId: string) {
 	return apiGet<RenamePreviewResult>(`/api/rename/preview/album/${albumId}`);
 }
 
+export async function getArtistRenamePreview(artistId: string) {
+	return apiGet<RenamePreviewResult>(`/api/rename/preview/artist/${artistId}`);
+}
+
 export async function executeRename(fileIds: string[], mediaType?: string) {
 	return apiPost<RenameExecuteResult>('/api/rename/execute', { fileIds, mediaType });
 }
@@ -1044,6 +1049,7 @@ export async function addToBlocklist(payload: {
 	indexerId?: string;
 	movieId?: string | null;
 	seriesId?: string | null;
+	albumId?: string | null;
 	size?: number;
 	protocol?: 'torrent' | 'usenet' | 'streaming';
 	reason?: 'manual';

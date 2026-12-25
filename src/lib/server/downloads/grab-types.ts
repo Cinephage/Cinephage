@@ -7,6 +7,7 @@ import type {
 } from '#lib/server/filters/stages/grab/types.js';
 import type { ScoringProfile } from '#lib/server/scoring/types.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
+import type { DesiredQuality } from '#lib/types/library.js';
 
 export type { GrabDecision, GrabTarget, ReleaseInfo, GrabDecisionOptions };
 
@@ -57,6 +58,8 @@ export interface ResolvedContext {
 	seriesPath?: string;
 	/** Per-movie desired qualities (multi-quality mode). Movies only. */
 	desiredQualities?: Resolution[];
+	/** The title's resolution ceiling. */
+	maxResolution?: DesiredQuality | null;
 	/** Identity facts for the hard IdentityStage. */
 	targetInfo?: TargetIdentityInfo;
 }

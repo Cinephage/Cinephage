@@ -149,9 +149,9 @@
 								</span>
 							{/each}
 							{#if selectedCountryObjects.length > 1}
-								<button class="btn btn-ghost btn-xs" onclick={clearAll} type="button"
-									>Clear All</button
-								>
+								<button class="btn btn-ghost btn-xs" onclick={clearAll} type="button">
+									Clear All
+								</button>
 							{/if}
 						</div>
 					{/if}

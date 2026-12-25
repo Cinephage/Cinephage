@@ -233,9 +233,9 @@
 										</span>
 									</td>
 									<td>{entry.year ?? ''}</td>
-									<td class="text-sm text-base-content/60"
-										>{formatDisplayDateShort(entry.createdAt)}</td
-									>
+									<td class="text-sm text-base-content/60">
+										{formatDisplayDateShort(entry.createdAt)}
+									</td>
 									<td class="text-right">
 										<button class="btn btn-ghost btn-xs" onclick={() => handleUnblock(entry)}>
 											{m.blockedMedia_unblock()}

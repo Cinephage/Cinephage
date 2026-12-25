@@ -19,6 +19,7 @@ links:
 caps:
   modes:
     search: [q]
+    music-search: [q]
     movie-search: [q, imdbid]
     tv-search: [q, season, ep, imdbid]
   categorymappings:
@@ -45,6 +46,7 @@ caps:
     - { id: 20, cat: Console/XBox, desc: Xbox }
     - { id: 21, cat: Movies/SD, desc: Xvid }
     - { id: 25, cat: Movies/Foreign, desc: Subpacks }
+    - { id: 23, cat: Audio/Lossless, desc: FLAC }
     - { id: 26, cat: TV, desc: TV DK }
     - { id: 27, cat: TV, desc: TV NO }
     - { id: 28, cat: TV, desc: TV FI }

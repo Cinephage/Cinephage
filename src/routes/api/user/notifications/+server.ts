@@ -2,6 +2,7 @@
  * Own in-app notification feed (request lifecycle events).
  *
  * GET /api/user/notifications - own rows; ?unread=true filters; ?take=N.
+ * DELETE - clear own feed.
  */
 
 import type { RequestHandler } from './$types.js';
@@ -20,4 +21,13 @@ export const GET: RequestHandler = async (event) => {
 	const unreadCount = await service.getUnreadCount(event.locals.user.id);
 
 	return Response.json({ success: true, notifications: feed, unreadCount });
+};
+
+export const DELETE: RequestHandler = async (event) => {
+	if (!event.locals.user) {
+		return Response.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+	}
+
+	await getRequestNotificationService().clear(event.locals.user.id);
+	return Response.json({ success: true });
 };

@@ -49,7 +49,7 @@
 		     cancelled so a tap never blurs the input first. -->
 		<button
 			type="button"
-			class="group/clear absolute top-1/2 right-0.5 grid size-8 -translate-y-1/2 place-items-center rounded-full text-base-content/40 transition-colors hover:text-base-content focus-visible:outline-2 focus-visible:outline-primary"
+			class="group/clear absolute top-1/2 right-0.5 grid size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-full text-base-content/40 transition-colors hover:text-base-content focus-visible:outline-2 focus-visible:outline-primary"
 			onmousedown={(e) => e.preventDefault()}
 			onclick={clear}
 			aria-label={m.discover_clearSearch()}
