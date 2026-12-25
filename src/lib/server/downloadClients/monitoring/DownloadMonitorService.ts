@@ -338,7 +338,7 @@ function isSamePath(firstPath: string, secondPath: string): boolean {
 	return relative(resolve(firstPath), resolve(secondPath)) === '';
 }
 
-function isSameOrDescendant(candidatePath: string, parentPath: string): boolean {
+export function isSameOrDescendant(candidatePath: string, parentPath: string): boolean {
 	const pathFromParent = relative(resolve(parentPath), resolve(candidatePath));
 	return (
 		pathFromParent === '' ||
@@ -392,7 +392,7 @@ function queueCategory(
 
 /** Download-client roots and per-category staging roots, never valid as a
  * single download's recovery candidate. */
-function getUnsafeRecoveryRoots(client: RecoveryClientConfig): string[] {
+export function getUnsafeRecoveryRoots(client: RecoveryClientConfig): string[] {
 	const roots: string[] = [];
 	for (const base of [client.downloadPathLocal, client.tempPathLocal]) {
 		if (!base) continue;

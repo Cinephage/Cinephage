@@ -15,6 +15,10 @@ import {
 	tracks
 } from '#lib/server/db/schema.js';
 import { mapClientPathToLocal } from '#lib/server/downloadClients/monitoring/PathMapping.js';
+import {
+	getUnsafeRecoveryRoots,
+	isSameOrDescendant
+} from '#lib/server/downloadClients/monitoring/DownloadMonitorService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { isAppError, NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
@@ -1085,19 +1089,33 @@ export class MusicImportService {
 	 * Falling back to the client's mapping covers a row the monitor has not touched
 	 * yet - the first live import failed precisely because it read the raw client
 	 * path.
+	 *
+	 * An import takes every audio file below its folder, so a folder that many
+	 * downloads share - a root of the client, one of its category folders, or
+	 * anything above them - is refused, as ImportService refuses it (#532).
 	 */
 	private resolveLocalPath(row: typeof downloadQueue.$inferSelect): string {
-		if (row.outputPath) return row.outputPath;
-		if (!row.clientDownloadPath)
-			throw new ValidationError('The queue item has no path to import from');
-
 		const client = row.downloadClientId
 			? db.select().from(downloadClients).where(eq(downloadClients.id, row.downloadClientId)).get()
 			: null;
-		if (!client) return row.clientDownloadPath;
+		const source = row.outputPath || this.mapClientPath(row.clientDownloadPath, client);
+		if (client && getUnsafeRecoveryRoots(client).some((root) => isSameOrDescendant(root, source))) {
+			throw new ValidationError(
+				`Cannot import from ${source}: it is not a folder of this download but one that several downloads share`
+			);
+		}
+		return source;
+	}
+
+	private mapClientPath(
+		clientPath: string | null,
+		client: typeof downloadClients.$inferSelect | null | undefined
+	): string {
+		if (!clientPath) throw new ValidationError('The queue item has no path to import from');
+		if (!client) return clientPath;
 
 		return mapClientPathToLocal(
-			row.clientDownloadPath,
+			clientPath,
 			client.downloadPathLocal,
 			client.downloadPathRemote,
 			client.tempPathLocal,

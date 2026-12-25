@@ -957,24 +957,42 @@ describe('MusicImportService.importFolder', () => {
 		});
 
 		describe('in a folder that more than one download uses', () => {
-			it('keeps the base folder of the client', async () => {
-				testDb.db.update(schema.downloadClients).set({ downloadPathLocal: job }).run();
+			// The importer refuses the roots and category folders of the download's own
+			// client, and what lies above them, as a source. So these folders belong to a
+			// second client: the clean-up looks at all clients.
+			const otherClient = (values: Partial<typeof schema.downloadClients.$inferInsert>) =>
+				testDb.db
+					.insert(schema.downloadClients)
+					.values({
+						id: 'dc-other',
+						name: 'Other client',
+						implementation: 'sabnzbd',
+						host: 'localhost',
+						port: 8081,
+						...values
+					})
+					.run();
+
+			it('keeps the base folder of another client', async () => {
+				otherClient({ downloadPathLocal: job });
 				await write('01 - One.wav');
 
 				expect(await keepsSource()).toBe(true);
 			});
 
-			it('keeps a folder with the temp folder of the client in it', async () => {
+			it('keeps a folder with the temp folder of another client in it', async () => {
+				otherClient({ tempPathLocal: path.join(job, 'incomplete') });
+				await write('01 - One.wav');
+
+				expect(await keepsSource()).toBe(true);
+			});
+
+			it('keeps the folder of the music category of another client, also for a job of that name', async () => {
 				testDb.db
 					.update(schema.downloadClients)
-					.set({ tempPathLocal: path.join(job, 'incomplete') })
+					.set({ categoryMap: { music: 'audio' } })
 					.run();
-				await write('01 - One.wav');
-
-				expect(await keepsSource()).toBe(true);
-			});
-
-			it('keeps the folder of the music category, also for a job of that name', async () => {
+				otherClient({ categoryMap: { music: 'music' } });
 				queueWith({ title: 'music', outputPath: downloads });
 				await write('01 - One.wav');
 
