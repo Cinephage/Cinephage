@@ -17,6 +17,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	return {
 		isOnlyAdmin,
 		hasPassword,
+		twoFactorEnabled: locals.user?.twoFactorEnabled === true,
 		// Shown when SSO is configured, or when the account is still linked to it.
 		sso:
 			oidcOptions || oidcSubject

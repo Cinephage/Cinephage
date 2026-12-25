@@ -127,9 +127,9 @@
 			<div class="flex items-start gap-2">
 				<Eye class="mt-0.5 h-4 w-4 shrink-0 text-success" />
 				<div class="min-w-0 flex-1">
-					<span class="mb-1 block text-xs font-medium text-base-content/50"
-						>{m.naming_preview()}</span
-					>
+					<span class="mb-1 block text-xs font-medium text-base-content/50">
+						{m.naming_preview()}
+					</span>
 					<code class="font-mono text-sm break-all text-success">{preview}</code>
 				</div>
 			</div>

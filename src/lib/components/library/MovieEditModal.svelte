@@ -4,6 +4,7 @@
 	import { FolderBrowser } from '#lib/components/library/index.js';
 	import type { LibraryMovie, DesiredQuality } from '#lib/types/library.js';
 	import { ModalWrapper, ModalFooter } from '#lib/components/ui/modal/index.js';
+	import MaxResolutionSelect from '#lib/components/library/MaxResolutionSelect.svelte';
 	import EditMetadataSection from '#lib/components/library/edit/EditMetadataSection.svelte';
 	import EditMonitoringToggles from '#lib/components/library/edit/EditMonitoringToggles.svelte';
 	import { sortRootFoldersForMediaType } from '#lib/utils/root-folders.js';
@@ -72,6 +73,7 @@
 		monitored: boolean;
 		scoringProfileId: string | null;
 		desiredQualities: DesiredQuality[] | null;
+		maxResolution: DesiredQuality | null;
 		delayProfileId: string | null;
 		rootFolderId: string | null;
 		moveFilesOnRootChange: boolean;
@@ -111,6 +113,7 @@
 	let availabilityDelay = $state(0);
 	let wantsSubtitles = $state(true);
 	let desiredQualities = $state<DesiredQuality[]>([]);
+	let maxResolution = $state<DesiredQuality | null>(null);
 	let moveFilesOnRootChange = $state(false);
 	let moveOptionTouched = $state(false);
 	let removeUnwantedFiles = $state(false);
@@ -231,6 +234,7 @@
 			availabilityDelay = movie.availabilityDelay ?? 0;
 			wantsSubtitles = movie.wantsSubtitles ?? true;
 			desiredQualities = [...(movie.desiredQualities ?? [])];
+			maxResolution = movie.maxResolution ?? null;
 			moveFilesOnRootChange = false;
 			moveOptionTouched = false;
 			animeRootWarningShown = false;
@@ -399,6 +403,7 @@
 			monitored,
 			scoringProfileId: qualityProfileId || null,
 			desiredQualities: desiredQualities.length > 0 ? desiredQualities : null,
+			maxResolution,
 			delayProfileId,
 			rootFolderId: rootFolderId || null,
 			moveFilesOnRootChange,
@@ -452,9 +457,9 @@
 				<div class="grid grid-cols-2 gap-3">
 					<div class="form-control w-full">
 						<label class="label py-0.5" for="movie-quality-profile">
-							<span class="label-text text-xs text-base-content/80"
-								>{m.common_qualityProfile()}</span
-							>
+							<span class="label-text text-xs text-base-content/80">
+								{m.common_qualityProfile()}
+							</span>
 						</label>
 						<select
 							id="movie-quality-profile"
@@ -462,17 +467,17 @@
 							class="select-bordered select w-full select-sm"
 						>
 							{#if defaultProfile}
-								<option value="" hidden
-									>{m.library_movies_profileDefault({
+								<option value="" hidden>
+									{m.library_movies_profileDefault({
 										name: defaultProfile?.name ?? m.common_default()
-									})}</option
-								>
+									})}
+								</option>
 							{/if}
-							<option value={defaultProfile?.id ?? ''}
-								>{m.library_movies_profileDefault({
+							<option value={defaultProfile?.id ?? ''}>
+								{m.library_movies_profileDefault({
 									name: defaultProfile?.name ?? m.common_default()
-								})}</option
-							>
+								})}
+							</option>
 							{#each nonDefaultProfiles as profile (profile.id)}
 								<option value={profile.id}>{profile.name}</option>
 							{/each}
@@ -480,9 +485,9 @@
 					</div>
 					<div class="form-control w-full">
 						<label class="label py-0.5" for="movie-language-profile">
-							<span class="label-text text-xs text-base-content/80"
-								>{m.library_subtitleProfile_label()}</span
-							>
+							<span class="label-text text-xs text-base-content/80">
+								{m.library_subtitleProfile_label()}
+							</span>
 						</label>
 						<select
 							id="movie-language-profile"
@@ -517,12 +522,13 @@
 							{/each}
 						</div>
 					</div>
+					<MaxResolutionSelect id="movie-max-resolution" bind:value={maxResolution} />
 				</div>
 				{#if showRemoveUnwantedFiles}
 					<label class="label cursor-pointer">
-						<span class="label-text text-warning"
-							>Remove {redundantFileIdList.length} file(s) for unused resolutions</span
-						>
+						<span class="label-text text-warning">
+							Remove {redundantFileIdList.length} file(s) for unused resolutions
+						</span>
 						<input
 							type="checkbox"
 							class="toggle toggle-primary toggle-sm"
@@ -558,9 +564,9 @@
 				</div>
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="movie-min-availability">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_minimumAvailability()}</span
-						>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_minimumAvailability()}
+						</span>
 					</label>
 					<select
 						id="movie-min-availability"
@@ -574,9 +580,9 @@
 				</div>
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="movie-availability-delay">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_availabilityDelay_label()}</span
-						>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_availabilityDelay_label()}
+						</span>
 					</label>
 					<div class="flex items-center gap-2">
 						<input
@@ -614,9 +620,9 @@
 							<option value="" disabled>{m.common_notSet()}</option>
 						{/if}
 						{#if selectedRootFolderOutOfPolicy && selectedRootFolderObj}
-							<option value={selectedRootFolderObj.id}
-								>{selectedRootFolderObj.path} (current)</option
-							>
+							<option value={selectedRootFolderObj.id}>
+								{selectedRootFolderObj.path} (current)
+							</option>
 						{/if}
 						{#each eligibleRootFolders as folder (folder.id)}
 							<option value={folder.id}>
@@ -658,8 +664,10 @@
 										onclick={() => {
 											collectionQuery = '';
 											collectionResults = [];
-										}}>x</button
+										}}
 									>
+										x
+									</button>
 								{/if}
 							</div>
 							{#if collectionResults.length > 0}
@@ -684,8 +692,10 @@
 									collectionSearchOpen = false;
 									collectionQuery = '';
 									collectionResults = [];
-								}}>Cancel</button
+								}}
 							>
+								Cancel
+							</button>
 						</div>
 					{:else}
 						<div
@@ -726,9 +736,9 @@
 
 				{#if canMoveExistingFiles}
 					<label class="label cursor-pointer">
-						<span class="label-text text-xs text-warning"
-							>Move existing files to new root folder</span
-						>
+						<span class="label-text text-xs text-warning">
+							Move existing files to new root folder
+						</span>
 						<input
 							type="checkbox"
 							class="toggle toggle-primary toggle-sm"

@@ -61,6 +61,26 @@ export function originalLanguageCounts(preference: EffectiveAudioPreference): bo
 }
 
 /**
+ * Ordered audio languages to request from an external stream selector (the
+ * Cinephage API gateway's `audio_langs`). Mirrors the bucket policy above:
+ * original language first when it counts, then the profile's ordered fallback
+ * languages, deduped by base tag so "en" and "en-US" appear once.
+ */
+export function preferredAudioLanguageOrder(preference: EffectiveAudioPreference): string[] {
+	const out: string[] = [];
+	const add = (tag: string | null | undefined): void => {
+		const cleaned = tag?.trim();
+		if (!cleaned) return;
+		const base = normalizeLanguageCode(cleaned).split('-')[0] ?? '';
+		if (!base || base === 'und' || out.includes(base)) return;
+		out.push(base);
+	};
+	if (originalLanguageCounts(preference)) add(preference.originalLanguage);
+	for (const language of preference.languages) add(language);
+	return out;
+}
+
+/**
  * A fully resolved audio preference used for playback source selection and
  * snapshotted onto the playback session. Field order and values are canonical
  * (languages normalized + deduped) so snapshots can be compared reliably.

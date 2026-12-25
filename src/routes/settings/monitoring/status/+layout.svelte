@@ -70,9 +70,9 @@
 		<div class="card mb-4 bg-base-200 p-4">
 			<div class="mb-2 flex items-center justify-between text-sm">
 				<span class="truncate">{layoutState.scanProgress.rootFolderPath ?? 'Scanning...'}</span>
-				<span class="text-base-content/60"
-					>{layoutState.scanProgress.filesProcessed} / {layoutState.scanProgress.filesFound}</span
-				>
+				<span class="text-base-content/60">
+					{layoutState.scanProgress.filesProcessed} / {layoutState.scanProgress.filesFound}
+				</span>
 			</div>
 			<progress
 				class="progress w-full progress-primary"

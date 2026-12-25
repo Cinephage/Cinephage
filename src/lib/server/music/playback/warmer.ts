@@ -12,7 +12,7 @@
  * cache is the authority on what still needs doing, so a warm album costs one
  * query and no provider calls.
  */
-import { and, desc, eq, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, lt, notLike, or } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, trackFiles, trackStreamCache, tracks } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -74,24 +74,33 @@ function schedule(trackId: string, urgentFlag: boolean): void {
  * is answered once.
  */
 export function listStreamAlbumTracks(albumId: string): { id: string; position: number | null }[] {
-	return db
-		.select({ id: tracks.id, position: tracks.position })
-		.from(tracks)
-		.innerJoin(albums, eq(tracks.albumId, albums.id))
-		.leftJoin(trackFiles, eq(trackFiles.trackId, tracks.id))
-		.where(
-			and(
-				eq(tracks.albumId, albumId),
-				isNotNull(albums.streamSource),
-				isNull(trackFiles.id),
-				// A track the provider could not match is not work: asking again on
-				// every album warm spent a search per play and always failed the same
-				// way. It comes back into this list when the retry window passes.
-				or(isNull(tracks.streamMissAt), lt(tracks.streamMissAt, Date.now() - STREAM_MISS_RETRY_MS))
+	return (
+		db
+			.select({ id: tracks.id, position: tracks.position })
+			.from(tracks)
+			.innerJoin(albums, eq(tracks.albumId, albums.id))
+			// A `.strm` shortcut is not owned audio; its track still needs warming.
+			.leftJoin(
+				trackFiles,
+				and(eq(trackFiles.trackId, tracks.id), notLike(trackFiles.relativePath, '%.strm'))
 			)
-		)
-		.orderBy(tracks.position)
-		.all();
+			.where(
+				and(
+					eq(tracks.albumId, albumId),
+					isNotNull(albums.streamSource),
+					isNull(trackFiles.id),
+					// A track the provider could not match is not work: asking again on
+					// every album warm spent a search per play and always failed the same
+					// way. It comes back into this list when the retry window passes.
+					or(
+						isNull(tracks.streamMissAt),
+						lt(tracks.streamMissAt, Date.now() - STREAM_MISS_RETRY_MS)
+					)
+				)
+			)
+			.orderBy(tracks.position)
+			.all()
+	);
 }
 
 /**

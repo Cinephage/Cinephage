@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { AUDIO_CODEC_OPTIONS } from '#lib/utils/audio-codec.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { ActivityFilters } from '#lib/types/activity.js';
 	import {
@@ -58,6 +59,8 @@
 					? m.activity_activeFilters_client({ name: client.name })
 					: m.activity_activeFilters_client({ name: String(value) });
 			}
+			case 'audioCodec':
+				return AUDIO_CODEC_OPTIONS.find((option) => option.value === value)?.label ?? String(value);
 			default:
 				return String(value);
 		}
@@ -79,6 +82,7 @@
 			case 'releaseGroup':
 				return Users;
 			case 'resolution':
+			case 'audioCodec':
 				return HardDrive;
 			case 'downloadClientId':
 				return Monitor;

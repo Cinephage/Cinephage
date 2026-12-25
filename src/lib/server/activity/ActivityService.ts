@@ -180,6 +180,7 @@ export class ActivityService {
 		const hasJsOnlyFilters =
 			!!filters.search ||
 			!!filters.resolution ||
+			!!filters.audioCodec ||
 			!!filters.releaseGroup ||
 			filters.isUpgrade !== undefined;
 
@@ -1929,7 +1930,9 @@ export class ActivityService {
 		} else if (filters.mediaType === 'tv') {
 			conditions.push(sql`${taskHistory.taskId} LIKE 'media-move:series:%'`);
 		} else if (filters.mediaType === 'music') {
-			conditions.push(sql`1 = 0`);
+			conditions.push(
+				sql`(${taskHistory.taskId} LIKE 'media-move:album:%' OR ${taskHistory.taskId} LIKE 'media-move:artist:%')`
+			);
 		}
 
 		if (filters.protocol && filters.protocol !== 'all') {
@@ -1979,7 +1982,9 @@ export class ActivityService {
 		} else if (filters.mediaType === 'tv') {
 			conditions.push(sql`${taskHistory.taskId} LIKE 'media-move:series:%'`);
 		} else if (filters.mediaType === 'music') {
-			conditions.push(sql`1 = 0`);
+			conditions.push(
+				sql`(${taskHistory.taskId} LIKE 'media-move:album:%' OR ${taskHistory.taskId} LIKE 'media-move:artist:%')`
+			);
 		}
 
 		if (filters.protocol && filters.protocol !== 'all') {
@@ -2015,8 +2020,11 @@ export class ActivityService {
 		const parsed = parseMoveTaskId(task.taskId);
 		if (!parsed) return null;
 
-		const mediaType = parsed.mediaType === 'movie' ? 'movie' : 'episode';
-		const defaultTitle = parsed.mediaType === 'movie' ? 'Movie' : 'Series';
+		const mediaType =
+			parsed.mediaType === 'movie' ? 'movie' : parsed.mediaType === 'series' ? 'episode' : 'album';
+		const defaultTitle = { movie: 'Movie', series: 'Series', album: 'Album', artist: 'Artist' }[
+			parsed.mediaType
+		];
 		const results = task.results ?? {};
 		const resultsMediaTitle =
 			typeof results.mediaTitle === 'string' && results.mediaTitle.trim().length > 0
@@ -2069,7 +2077,9 @@ export class ActivityService {
 			activitySource: 'task',
 			taskType: 'media_move',
 			mediaType,
-			mediaId: parsed.mediaId,
+			// Activity has no artist kind, so an artist move is shown without a link
+			// rather than pointing at an album page that does not exist.
+			mediaId: parsed.mediaType === 'artist' ? '' : parsed.mediaId,
 			mediaTitle,
 			mediaYear: null,
 			seriesId: mediaType === 'episode' ? parsed.mediaId : undefined,
@@ -2077,10 +2087,14 @@ export class ActivityService {
 			releaseTitle: 'Move media files to new root folder',
 			quality: null,
 			releaseGroup: null,
-			size: null,
+			size: typeof results.size === 'number' ? results.size : null,
 			indexerId: null,
 			indexerName: null,
 			protocol: null,
+			importedPath:
+				task.status === 'completed' && typeof results.destPath === 'string'
+					? results.destPath
+					: undefined,
 			status: mappedStatus,
 			statusReason,
 			isUpgrade: false,

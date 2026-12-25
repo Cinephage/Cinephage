@@ -2,23 +2,19 @@
  * Rename preview + execution for music files.
  *
  * Movies and episodes rename through `RenamePreviewService`, which is built on
- * their file tables, naming templates and TMDB metadata. Music has none of
- * those: a track's canonical name comes from its MusicBrainz position and
- * title, and the album folder is already generated at import. So this is a
- * separate service with the same contract - file renames only, never folder
- * moves - which keeps the movie path untouched and gives the modal one shape
- * to render.
- *
- * The filename is `NN - Title.ext`, or `D-NN - Title.ext` on multi-disc albums.
- * Re-running it is a no-op because the current name is already the target.
+ * their file tables and TMDB metadata. This is the same contract for music -
+ * file renames only, never folder moves - named by the music track format.
+ * `.strm` shortcuts rename like any file: their indexed path moves with them,
+ * which is where the shortcut writer and media server stamping look.
  */
 
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, tracks, trackFiles } from '#lib/server/db/schema.js';
-import { eq, inArray } from 'drizzle-orm';
-import { dirname, extname, join, basename } from 'node:path';
+import { and, eq, inArray, ne } from 'drizzle-orm';
+import { dirname, extname, join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { createChildLogger } from '#lib/logging/index.js';
+import type { MusicNamingInfo } from '#lib/server/library/naming/NamingService.js';
 import type {
 	RenamePreviewItem,
 	RenamePreviewResult,
@@ -26,25 +22,14 @@ import type {
 } from '#lib/library/naming/types.js';
 import { libraryOperationLock } from '../library/library-operation-lock.js';
 import { moveFile } from '#lib/server/downloadClients/import/FileTransfer.js';
-import { sanitizeMusicSegment } from './paths.js';
+import { musicTrackFileName } from './naming.js';
+import { musicNamingInfo } from './naming-info.js';
+import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/MediaBrowserNotifier.js';
 import { invalidateTrackStream } from './playback/resolver.js';
+import { recordMusicRenameFailure } from './music-reports.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
-
-interface TrackForName {
-	discNumber: number | null;
-	trackNumber: number | null;
-	title: string;
-}
-
-/** `05 - Crescendolls.flac`, `2-01 - Something.flac` for later discs. */
-export function musicTrackFileName(track: TrackForName, extension: string): string {
-	const disc = track.discNumber ?? 1;
-	const position = String(track.trackNumber ?? 0).padStart(2, '0');
-	const prefix = disc > 1 ? `${disc}-${position}` : position;
-	return `${prefix} - ${sanitizeMusicSegment(track.title)}${extension}`;
-}
 
 function emptyPreview(): RenamePreviewResult {
 	return {
@@ -61,6 +46,28 @@ function emptyPreview(): RenamePreviewResult {
 }
 
 export class MusicRenameService {
+	/** Dry run for every file of every album by one artist. */
+	previewArtist(artistId: string): RenamePreviewResult {
+		const merged = emptyPreview();
+		const rows = db
+			.select({ id: albums.id })
+			.from(albums)
+			.where(eq(albums.artistId, artistId))
+			.all();
+		for (const { id } of rows) {
+			const preview = this.previewAlbum(id);
+			for (const key of ['willChange', 'alreadyCorrect', 'collisions', 'errors'] as const) {
+				merged[key].push(...preview[key]);
+			}
+			merged.totalFiles += preview.totalFiles;
+		}
+		merged.totalWillChange = merged.willChange.length;
+		merged.totalAlreadyCorrect = merged.alreadyCorrect.length;
+		merged.totalCollisions = merged.collisions.length;
+		merged.totalErrors = merged.errors.length;
+		return merged;
+	}
+
 	/** Dry run for one album's files. */
 	previewAlbum(albumId: string): RenamePreviewResult {
 		const result = emptyPreview();
@@ -72,23 +79,33 @@ export class MusicRenameService {
 			: undefined;
 		const mediaTitle = artist ? `${artist.name} - ${album.title}` : album.title;
 		const files = db.select().from(trackFiles).where(eq(trackFiles.albumId, albumId)).all();
-		const trackRows = files.length
-			? db
-					.select()
-					.from(tracks)
-					.where(
-						inArray(
-							tracks.id,
-							files.flatMap((file) => (file.trackId ? [file.trackId] : []))
-						)
-					)
-					.all()
-			: [];
+		const trackRows = db.select().from(tracks).where(eq(tracks.albumId, albumId)).all();
+		const multiDisc = trackRows.some((track) => (track.discNumber ?? 1) > 1);
 		const trackById = new Map(trackRows.map((track) => [track.id, track]));
+
+		// Two album entries can point into one folder. Moving a file both of them
+		// index would leave the other entry pointing at nothing.
+		const sharedPaths = new Set(
+			album.path
+				? db
+						.select({ relativePath: trackFiles.relativePath })
+						.from(trackFiles)
+						.innerJoin(albums, eq(trackFiles.albumId, albums.id))
+						.where(and(eq(albums.path, album.path), ne(albums.id, albumId)))
+						.all()
+						.map((row) => row.relativePath)
+				: []
+		);
 
 		for (const file of files) {
 			result.totalFiles++;
-			const item = this.buildItem(album, mediaTitle, file, trackById.get(file.trackId ?? ''));
+			const track = trackById.get(file.trackId ?? '');
+			const info = musicNamingInfo(album, artist, track, { multiDisc, file });
+			const item = this.buildItem(album, mediaTitle, file, track && info);
+			if (sharedPaths.has(file.relativePath)) {
+				item.status = 'error';
+				item.error = 'File is shared with another album entry in the same folder';
+			}
 			if (item.status === 'error') {
 				result.errors.push(item);
 				result.totalErrors++;
@@ -133,8 +150,23 @@ export class MusicRenameService {
 	}
 
 	/** Move the chosen files and record their new relative paths. */
-	async executeRenames(fileIds: string[]): Promise<RenameExecuteResult> {
-		return libraryOperationLock.withLock('rename', () => this.executeLocked(fileIds));
+	async executeRenames(
+		fileIds: string[],
+		options: { report?: boolean } = {}
+	): Promise<RenameExecuteResult> {
+		const result = await libraryOperationLock.withLock('rename', () => this.executeLocked(fileIds));
+		if (options.report !== false) {
+			for (const failed of result.results) {
+				if (failed.success || !failed.oldPath) continue;
+				recordMusicRenameFailure({
+					fileId: failed.fileId,
+					sourcePath: failed.oldPath,
+					intendedPath: failed.newPath,
+					error: failed.error ?? 'Rename failed'
+				});
+			}
+		}
+		return result;
 	}
 
 	private async executeLocked(fileIds: string[]): Promise<RenameExecuteResult> {
@@ -268,7 +300,7 @@ export class MusicRenameService {
 		album: typeof albums.$inferSelect,
 		mediaTitle: string,
 		file: typeof trackFiles.$inferSelect,
-		track: typeof tracks.$inferSelect | undefined
+		info: MusicNamingInfo | undefined
 	): RenamePreviewItem {
 		const albumPath = album.path ?? '';
 		const currentParentPath = join(albumPath, dirname(file.relativePath));
@@ -289,24 +321,14 @@ export class MusicRenameService {
 		if (!albumPath) {
 			return { ...base, status: 'error', error: 'Album has no folder on disk' };
 		}
-		if (!track || track.trackNumber === null) {
+		const name =
+			info &&
+			musicTrackFileName(info, extname(file.relativePath), namingSettingsService.getConfigSync());
+		if (!name) {
 			return { ...base, status: 'error', error: 'File is not linked to a track' };
 		}
 
-		const extension = extname(file.relativePath) || extname(basename(file.relativePath));
-		const newRelativePath =
-			dirname(file.relativePath) === '.'
-				? musicTrackFileName(
-						{ discNumber: track.discNumber, trackNumber: track.trackNumber, title: track.title },
-						extension
-					)
-				: join(
-						dirname(file.relativePath),
-						musicTrackFileName(
-							{ discNumber: track.discNumber, trackNumber: track.trackNumber, title: track.title },
-							extension
-						)
-					);
+		const newRelativePath = join(dirname(file.relativePath), name);
 		const newFullPath = join(albumPath, newRelativePath);
 		const existsAtTarget = existsSync(newFullPath) && newFullPath !== currentFullPath;
 

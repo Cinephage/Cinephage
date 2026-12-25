@@ -30,7 +30,7 @@
 	interface Props {
 		tokens: Record<string, Token[]>;
 		activeFieldId?: string;
-		context?: 'movie' | 'series' | 'general';
+		context?: 'movie' | 'series' | 'music' | 'general';
 		onInsert?: (token: string) => void;
 	}
 
@@ -48,6 +48,7 @@
 		quality: Video,
 		video: Video,
 		audio: Music,
+		music: Music,
 		release: FileText,
 		conditional: Zap
 	};
@@ -61,6 +62,7 @@
 		'video',
 		'audio',
 		'release',
+		'music',
 		'conditional'
 	];
 
@@ -127,6 +129,9 @@
 				...(tokens.video || [])
 			];
 		}
+		if (context === 'music') {
+			return tokens.music || [];
+		}
 		return Object.values(tokens).flat();
 	}
 
@@ -156,6 +161,7 @@
 			video: m.naming_tokenCategoryVideo(),
 			audio: m.naming_tokenCategoryAudio(),
 			release: m.naming_tokenCategoryRelease(),
+			music: m.nav_music(),
 			conditional: m.naming_tokenCategoryConditional()
 		};
 		return labels[name] || name.charAt(0).toUpperCase() + name.slice(1);
@@ -181,7 +187,7 @@
 		{#if searchQuery}
 			<button
 				type="button"
-				class="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-0.5 text-base-content/40 hover:text-base-content"
+				class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 hover:text-base-content"
 				onclick={() => (searchQuery = '')}
 				aria-label="Clear search"
 			>
@@ -289,12 +295,14 @@
 					<Sparkles class="h-3 w-3" />
 					{context === 'movie'
 						? m.naming_tokenRecommendedForMovies()
-						: context === 'series'
-							? m.naming_tokenRecommendedForSeries()
-							: m.naming_tokenRecommendedForGeneral()}
+						: context === 'music'
+							? m.nav_music()
+							: context === 'series'
+								? m.naming_tokenRecommendedForSeries()
+								: m.naming_tokenRecommendedForGeneral()}
 				</div>
 				<div class="grid grid-cols-1 gap-2">
-					{#each getRecommendedTokens().slice(0, 12) as token (token.token)}
+					{#each getRecommendedTokens().slice(0, context === 'music' ? undefined : 12) as token (token.token)}
 						<div
 							class="group flex items-center justify-between gap-2 rounded-lg border border-base-300 bg-base-100 p-2 transition-all hover:border-primary hover:shadow-sm"
 						>

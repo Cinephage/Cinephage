@@ -1,13 +1,14 @@
-export type LibrarySection = 'movies' | 'tv';
+export type LibrarySection = 'movies' | 'tv' | 'music';
 
 export interface LibraryNavigationContext {
 	section: LibrarySection;
 	kind: 'list' | 'detail';
-	listPath: '/library/movies' | '/library/tv';
+	listPath: '/library/movies' | '/library/tv' | '/library/music';
 }
 
 const MOVIES_LIST = '/library/movies' as const;
 const TV_LIST = '/library/tv' as const;
+const MUSIC_LIST = '/library/music' as const;
 
 export function getLibraryNavigationContext(pathname: string): LibraryNavigationContext | null {
 	if (pathname === MOVIES_LIST) {
@@ -21,6 +22,17 @@ export function getLibraryNavigationContext(pathname: string): LibraryNavigation
 	}
 	if (/^\/library\/tv\/[^/]+$/.test(pathname)) {
 		return { section: 'tv', kind: 'detail', listPath: TV_LIST };
+	}
+	if (pathname === MUSIC_LIST) {
+		return { section: 'music', kind: 'list', listPath: MUSIC_LIST };
+	}
+	// An album and an artist detail page share one "back to the filtered list"
+	// target - whichever tab the list was last left on.
+	if (
+		/^\/library\/music\/[^/]+$/.test(pathname) ||
+		/^\/library\/music\/artist\/[^/]+$/.test(pathname)
+	) {
+		return { section: 'music', kind: 'detail', listPath: MUSIC_LIST };
 	}
 	return null;
 }
@@ -91,11 +103,24 @@ export function getSafeLibraryReturnTo(
  */
 export function getLibraryDetailBackHref(
 	section: LibrarySection,
-	expectedListPath: '/library/movies' | '/library/tv'
+	expectedListPath: '/library/movies' | '/library/tv' | '/library/music'
 ): string | null {
 	if (typeof sessionStorage === 'undefined') return null;
 	return getSafeLibraryReturnTo(
 		sessionStorage.getItem(returnToStorageKey(section)),
 		expectedListPath
 	);
+}
+
+/**
+ * Which music detail page the user is leaving for another one, so its back
+ * button can return there. Null for anything else (the library is the way back).
+ */
+export function getMusicDetailOrigin(fromPathname: string, toPathname: string) {
+	if (fromPathname === toPathname) return null;
+	const to = getLibraryNavigationContext(toPathname);
+	const from = getLibraryNavigationContext(fromPathname);
+	if (to?.section !== 'music' || to.kind !== 'detail') return null;
+	if (from?.section !== 'music' || from.kind !== 'detail') return null;
+	return fromPathname.startsWith('/library/music/artist/') ? 'artist' : 'album';
 }
