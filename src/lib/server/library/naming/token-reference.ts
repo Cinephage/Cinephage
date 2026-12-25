@@ -1,4 +1,5 @@
 import { tokenRegistry } from './tokens';
+import { musicTokenReference } from '#lib/server/music/naming.js';
 
 function formatTokenForApi(token: {
 	name: string;
@@ -58,7 +59,8 @@ export function buildTokensResponse() {
 				token: '{edition-{Edition}}',
 				description: 'Example: includes "edition-Directors Cut" only if Edition exists'
 			}
-		]
+		],
+		music: musicTokenReference()
 	};
 }
 

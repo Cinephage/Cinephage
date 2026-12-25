@@ -1,5 +1,6 @@
 import { and, count, eq, notInArray } from 'drizzle-orm';
 import { mediaBrowserServers, storageItems } from '#lib/server/db/schema.js';
+import { albumCountLabel, findMusicSyncGaps } from '../../music-storage.js';
 import type { StorageInsightRule, RuleContext, InsightFinding } from '../types.js';
 
 /**
@@ -31,7 +32,8 @@ export class MissingFromMediaServerRule implements StorageInsightRule {
 			)
 			.all();
 
-		if (localOnlyRows.length === 0) return [];
+		const albums = findMusicSyncGaps(ctx.db).missingFromServer;
+		if (localOnlyRows.length === 0 && albums.length === 0) return [];
 
 		// storage_items tracks TV content per-episode, so the raw row count
 		// reads as a much bigger number than the distinct shows/movies it
@@ -51,9 +53,10 @@ export class MissingFromMediaServerRule implements StorageInsightRule {
 		if (seriesTmdbIds.size > 0) {
 			breakdownParts.push(`${seriesTmdbIds.size} Series`);
 		}
+		if (albums.length > 0) breakdownParts.push(albumCountLabel(albums.length));
 		const breakdown = breakdownParts.length > 0 ? ` (${breakdownParts.join(', ')})` : '';
 
-		const localOnlyCount = localOnlyRows.length;
+		const localOnlyCount = localOnlyRows.length + albums.length;
 
 		return [
 			{

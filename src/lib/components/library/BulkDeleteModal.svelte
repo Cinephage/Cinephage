@@ -7,7 +7,9 @@
 	interface Props {
 		open: boolean;
 		selectedCount: number;
-		mediaType: MediaType;
+		mediaType?: MediaType;
+		/** Names what is selected when it is not a movie or series. */
+		itemNoun?: string;
 		hasActiveDownloads?: boolean;
 		activeDownloadCount?: number;
 		loading: boolean;
@@ -18,7 +20,8 @@
 	let {
 		open,
 		selectedCount,
-		mediaType,
+		mediaType = 'movie',
+		itemNoun,
 		hasActiveDownloads = false,
 		activeDownloadCount = 0,
 		loading,
@@ -39,7 +42,7 @@
 		}
 	});
 
-	const itemLabel = $derived(mediaTypeCountLabel(mediaType, selectedCount));
+	const itemLabel = $derived(itemNoun ?? mediaTypeCountLabel(mediaType, selectedCount));
 	const actionMode = $derived.by<ActionMode>(() => {
 		if (removeFromLibrary && deleteFiles) return 'remove_and_delete';
 		if (removeFromLibrary) return 'remove_only';
@@ -124,28 +127,28 @@
 	{#if hasActiveDownloads && (actionMode === 'remove_only' || actionMode === 'remove_and_delete')}
 		<div class="mt-3 alert alert-warning">
 			<Download class="h-4 w-4" />
-			<span class="text-sm"
-				>{m.library_bulkDelete_activeDownloadsWarning({ count: activeDownloadCount })}</span
-			>
+			<span class="text-sm">
+				{m.library_bulkDelete_activeDownloadsWarning({ count: activeDownloadCount })}
+			</span>
 		</div>
 	{/if}
 
 	{#if actionMode === 'remove_and_delete'}
 		<div class="mt-3 alert alert-error">
 			<Trash2 class="h-4 w-4" />
-			<span class="text-sm"
-				>{m.library_bulkDelete_alertRemoveAndDelete({
+			<span class="text-sm">
+				{m.library_bulkDelete_alertRemoveAndDelete({
 					count: selectedCount,
 					items: itemLabel
-				})}</span
-			>
+				})}
+			</span>
 		</div>
 	{:else if actionMode === 'remove_only'}
 		<div class="mt-3 alert alert-error">
 			<Trash2 class="h-4 w-4" />
-			<span class="text-sm"
-				>{m.library_bulkDelete_alertRemoveOnly({ count: selectedCount, items: itemLabel })}</span
-			>
+			<span class="text-sm">
+				{m.library_bulkDelete_alertRemoveOnly({ count: selectedCount, items: itemLabel })}
+			</span>
 		</div>
 	{:else if actionMode === 'delete_files'}
 		<div class="mt-3 alert alert-warning">

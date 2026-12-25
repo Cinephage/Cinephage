@@ -370,6 +370,29 @@ export async function searchForMissingEpisodes(
 		// Require 100% missing coverage before attempting any pack type.
 		const packThreshold = bypassMonitoring ? 100 : undefined;
 
+		// A pack must not bring along seasons nobody wants: regular seasons
+		// that have aired episodes, none of them monitored. Only aired
+		// episodes count, as in the search itself: a pack cannot hold a season
+		// that has not aired, and an announced season must not keep out every
+		// pack that does not name its seasons. A search that bypasses
+		// monitoring is after every missing episode and has no such season.
+		let unwantedSeasons: number[] = [];
+		if (!bypassMonitoring) {
+			const seasonFlags = await db.query.episodes.findMany({
+				where: eq(episodes.seriesId, seriesId),
+				columns: { seasonNumber: true, monitored: true, airDate: true }
+			});
+			const airedRegular = seasonFlags.filter(
+				(ep) => ep.seasonNumber !== 0 && !!ep.airDate && ep.airDate <= now
+			);
+			const monitoredSeasons = new Set(
+				airedRegular.filter((ep) => ep.monitored).map((ep) => ep.seasonNumber)
+			);
+			unwantedSeasons = [...new Set(airedRegular.map((ep) => ep.seasonNumber))]
+				.filter((seasonNumber) => !monitoredSeasons.has(seasonNumber))
+				.sort((a, b) => a - b);
+		}
+
 		const searchResult = await multiSeasonStrategy.searchWithMultiSeasonPriority({
 			seriesData: {
 				id: seriesData.id,
@@ -385,7 +408,8 @@ export async function searchForMissingEpisodes(
 			onProgress,
 			completeSeriesThreshold: packThreshold,
 			multiSeasonThreshold: packThreshold,
-			singleSeasonThreshold: packThreshold
+			singleSeasonThreshold: packThreshold,
+			unwantedSeasons
 		});
 
 		// Convert results to AutoSearchItemResult format

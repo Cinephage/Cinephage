@@ -5,6 +5,7 @@ import {
 	storageItemServerLinks,
 	storageItems
 } from '#lib/server/db/schema.js';
+import { albumCountLabel, findUnplayedAlbums } from '../../music-storage.js';
 import type { StorageInsightRule, RuleContext, InsightFinding } from '../types.js';
 
 const UNPLAYED_THRESHOLD_DAYS = 30;
@@ -67,7 +68,9 @@ export class UnplayedRule implements StorageInsightRule {
 			)
 			.all();
 
-		if (unplayedItems.length === 0) return [];
+		const albums = findUnplayedAlbums(ctx.db, thresholdIso);
+		const total = unplayedItems.length + albums.length;
+		if (total === 0) return [];
 
 		// Items are stored per-episode for TV, so the raw row count reads as
 		// "456 items" even when that's really a handful of shows with many
@@ -88,6 +91,7 @@ export class UnplayedRule implements StorageInsightRule {
 		if (seriesTmdbIds.size > 0) {
 			breakdownParts.push(`${seriesTmdbIds.size} Series`);
 		}
+		if (albums.length > 0) breakdownParts.push(albumCountLabel(albums.length));
 		const breakdown = breakdownParts.length > 0 ? ` (${breakdownParts.join(', ')})` : '';
 
 		return [
@@ -96,12 +100,13 @@ export class UnplayedRule implements StorageInsightRule {
 				severity: 'warning',
 				scope: 'global',
 				title: `Unplayed items`,
-				summary: `${unplayedItems.length} item${unplayedItems.length === 1 ? '' : 's'}${breakdown} ${unplayedItems.length === 1 ? 'has' : 'have'} been in your library for over ${UNPLAYED_THRESHOLD_DAYS} days without being played on any media server.`,
+				summary: `${total} item${total === 1 ? '' : 's'}${breakdown} ${total === 1 ? 'has' : 'have'} been in your library for over ${UNPLAYED_THRESHOLD_DAYS} days without being played on any media server.`,
 				details: {
 					itemIds: unplayedItems.map((i) => i.id),
+					albumIds: albums.map((album) => album.id),
 					thresholdDays: UNPLAYED_THRESHOLD_DAYS
 				},
-				itemCount: unplayedItems.length
+				itemCount: total
 			}
 		];
 	}

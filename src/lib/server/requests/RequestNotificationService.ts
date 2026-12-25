@@ -152,6 +152,11 @@ export class RequestNotificationService {
 			.where(and(...conditions));
 	}
 
+	/** Empties one user's feed; the requests themselves are untouched. */
+	async clear(userId: string): Promise<void> {
+		await db.delete(requestNotifications).where(eq(requestNotifications.userId, userId));
+	}
+
 	/**
 	 * Drops read notifications older than the horizon. Called from the
 	 * periodic sweep so the admin fan-out (one row per admin per event)

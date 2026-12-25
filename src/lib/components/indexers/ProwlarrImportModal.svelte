@@ -574,11 +574,9 @@
 								{r.failed} failed
 							</span>
 						{:else}
-							<span
-								>{r.updated} updated · {r.removed} removed{r.added > 0
-									? ` · ${r.added} added`
-									: ''}</span
-							>
+							<span>
+								{r.updated} updated · {r.removed} removed{r.added > 0 ? ` · ${r.added} added` : ''}
+							</span>
 						{/if}
 					{/if}
 				</div>
@@ -724,8 +722,10 @@
 						<button
 							type="button"
 							class="btn btn-ghost btn-xs"
-							onclick={() => (confirmingAggregateEnable = false)}>Cancel</button
+							onclick={() => (confirmingAggregateEnable = false)}
 						>
+							Cancel
+						</button>
 					</div>
 				</div>
 			{/if}
@@ -755,8 +755,10 @@
 						<button
 							type="button"
 							class="btn btn-ghost btn-xs"
-							onclick={() => (confirmingDelete = false)}>Cancel</button
+							onclick={() => (confirmingDelete = false)}
 						>
+							Cancel
+						</button>
 					</div>
 				</div>
 			{:else}

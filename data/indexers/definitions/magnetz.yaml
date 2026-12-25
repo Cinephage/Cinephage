@@ -18,12 +18,17 @@ links:
 caps:
   categories:
     '2000': Movies
+    '3000': Audio
     '5000': TV
 
   categorymappings:
     # API doesn't return a type/genre field per result, so this indexer is
     # mapped as supporting both Movies and TV by default so Cinephage's
     # search-type eligibility filter includes it for both search kinds.
+    - id: all
+      cat: '3000'
+      desc: Audio
+      default: true
     - id: all
       cat: '2000'
       desc: Movies
@@ -35,6 +40,7 @@ caps:
 
   modes:
     search: [q]
+    music-search: [q]
     tv-search: [q]
     movie-search: [q]
 

@@ -9,6 +9,8 @@ import {
 	recalculateMovieShortfall,
 	recalculateSeriesShortfall
 } from '#lib/server/languages/language-shortfall.js';
+import { stat } from 'node:fs/promises';
+import type { BigIntStats } from 'node:fs';
 import { join, dirname, relative, basename } from 'path';
 import { db } from '#lib/server/db/index.js';
 import { refreshEpisodeCounts } from './episode-counts.js';
@@ -56,6 +58,16 @@ const DB_CHUNK_SIZE = 400;
 
 /** How long after a rename its old→new transition remains eligible for scan-diff healing. */
 const RENAME_TRANSITION_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Stat of a regular file (links followed), or null. BigInt keeps inode numbers exact. */
+async function statRegularFile(path: string): Promise<BigIntStats | null> {
+	try {
+		const stats = await stat(path, { bigint: true });
+		return stats.isFile() ? stats : null;
+	} catch {
+		return null;
+	}
+}
 
 /**
  * If a DB-tracked path is missing on disk but a recent successful rename
@@ -174,6 +186,8 @@ export interface ScanResult {
 	unmatchedFiles: number;
 	duration: number;
 	error?: string;
+	/** The scan identified files itself, so no follow-up matching job is needed. */
+	matchedDuringScan?: boolean;
 }
 
 /**
@@ -308,6 +322,7 @@ export class DiskScanService extends EventEmitter {
 
 			let filesFound = 0;
 			const seenPaths = new Set<string>();
+			const seenSizes = new Map<string, number>();
 			// New on-disk files (not tracked in existingFiles by construction) that
 			// may be the relocated copy of a missing tracked file whose folder was
 			// renamed outside Cinephage. Auto-linked files are subtracted before
@@ -326,6 +341,7 @@ export class DiskScanService extends EventEmitter {
 					progress.currentFile = file.relativePath;
 
 					seenPaths.add(file.path);
+					seenSizes.set(file.path, file.size);
 					const existingFile = existingFiles.get(file.path);
 
 					if (!existingFile) {
@@ -451,6 +467,24 @@ export class DiskScanService extends EventEmitter {
 							{ err: healError, from: path, to: externalTarget, fileId: existingFile.id },
 							'[DiskScan] External rename heal failed; falling back to row removal'
 						);
+					}
+				}
+
+				// Not seen is not the same as gone. The scanner passes over files
+				// by size, name and extension and does not enter symlinked
+				// directories; none of that is a reason to forget a file the
+				// library already owns. An empty file holds nothing, and a file
+				// the scan found under another path is not kept a second time.
+				// After the rename heals, so that a rename that leaves something
+				// at the old path is still followed.
+				if (existingFile.source === 'tracked') {
+					const onDisk = await statRegularFile(path);
+					if (onDisk && onDisk.size > 0n && !(await this.isListedElsewhere(onDisk, seenSizes))) {
+						logger.debug(
+							{ path, fileId: existingFile.id, mediaType: rootFolder.mediaType },
+							'[DiskScan] Keeping a tracked file the scan passed over'
+						);
+						continue;
 					}
 				}
 
@@ -955,7 +989,8 @@ export class DiskScanService extends EventEmitter {
 				},
 				'[DiskScan] Music library scan finished'
 			);
-			return await this.completeScan(scanRecordId, rootFolder.id, progress, startTime);
+			const result = await this.completeScan(scanRecordId, rootFolder.id, progress, startTime);
+			return { ...result, matchedDuringScan: true };
 		} catch (error) {
 			const failure = this.scanAborted ? new Error('Scan was cancelled') : error;
 			return await this.failScan(scanRecordId, rootFolder.id, progress, startTime, failure);
@@ -1542,6 +1577,29 @@ export class DiskScanService extends EventEmitter {
 		const newParentRel = segments.slice(rootDepth, segments.length - depth).join('/');
 
 		return { newParentRel, newRelative };
+	}
+
+	/**
+	 * Whether the file behind a record the scan passed over is one the scan
+	 * found under another path: a link left where a folder was renamed, or the
+	 * old spelling on a case-insensitive mount. Two names are one file when
+	 * device and inode match.
+	 */
+	private async isListedElsewhere(
+		onDisk: BigIntStats,
+		seenSizes: Map<string, number>
+	): Promise<boolean> {
+		const size = Number(onDisk.size);
+		for (const [path, seenSize] of seenSizes) {
+			// The same file has the same size; only those are worth a look.
+			if (seenSize !== size) continue;
+			const other = await statRegularFile(path);
+			// Inode 0 means the file system has none to compare.
+			if (other && other.ino !== 0n && other.ino === onDisk.ino && other.dev === onDisk.dev) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private async removeFile(fileId: string, mediaType: string): Promise<void> {

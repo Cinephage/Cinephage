@@ -1,5 +1,5 @@
 import { betterAuth } from 'better-auth';
-import { username, admin } from 'better-auth/plugins';
+import { username, admin, twoFactor } from 'better-auth/plugins';
 import { apiKey } from '@better-auth/api-key';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { getRequestEvent } from '$app/server';
@@ -12,7 +12,8 @@ import { getSharedSqliteConnection } from '#lib/server/db/connection.js';
 import {
 	createBetterAuthTables,
 	createBetterAuthIndexes,
-	convergeApikeySchemaToV15
+	convergeApikeySchemaToV15,
+	convergeTwoFactorSchema
 } from '#lib/server/db/migration-helpers.js';
 import { getSystemSettingsService } from '#lib/server/settings/SystemSettingsService.js';
 import { ac, admin as adminRole, user as userRole } from '#lib/auth/access-control.js';
@@ -94,6 +95,7 @@ function generateDisplayUsername(username: string): string {
 const authDb = getSharedSqliteConnection();
 createBetterAuthTables(authDb);
 convergeApikeySchemaToV15(authDb);
+convergeTwoFactorSchema(authDb);
 createBetterAuthIndexes(authDb);
 
 /**
@@ -260,6 +262,9 @@ export const auth = betterAuth({
 				user: userRole
 			}
 		}),
+		// Asked after a password sign-in only: Plex, Jellyfin, Emby and SSO
+		// accounts are protected where they live.
+		twoFactor({ issuer: 'Cinephage' }),
 		plexAuth(),
 		oidcAuth(),
 		jellyfinAuth(),

@@ -1,6 +1,19 @@
-import { and, asc, count, desc, eq, exists, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	exists,
+	isNotNull,
+	isNull,
+	like,
+	or,
+	sql,
+	type SQL
+} from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { albums, artists, libraries, trackFiles } from '#lib/server/db/schema.js';
+import { albums, artists, libraries, trackFiles, tracks } from '#lib/server/db/schema.js';
 
 /**
  * The query vocabulary shared by the music library's lists.
@@ -13,6 +26,7 @@ import { albums, artists, libraries, trackFiles } from '#lib/server/db/schema.js
 
 export type LibraryFileFilter = 'all' | 'downloaded' | 'missing';
 export type LibraryMonitorFilter = 'all' | 'monitored' | 'unmonitored';
+export type AlbumReleaseType = 'Album' | 'EP' | 'Single';
 
 export type AlbumListSort =
 	'artist-asc' | 'title-asc' | 'year-desc' | 'year-asc' | 'tracks-desc' | 'size-desc' | 'size-asc';
@@ -26,6 +40,8 @@ export interface MusicLibraryFilter {
 	libraryId?: string | null;
 	/** The effective profile a grab would use, not only an explicit override. */
 	quality?: string | null;
+	/** Release type; narrows the album list only. */
+	release?: AlbumReleaseType;
 }
 
 /**
@@ -59,26 +75,39 @@ function albumSearch(q?: string): SQL | undefined {
 	return parts.length > 0 ? and(...parts) : undefined;
 }
 
+/**
+ * Albums in one library. An album with no library of its own belongs to the
+ * default one, so scoping there must not lose it.
+ */
+export function inMusicLibrary(libraryId: string): SQL {
+	return sql`(${albums.libraryId} = ${libraryId} or (${albums.libraryId} is null and exists (select 1 from ${libraries} where ${libraries.id} = ${libraryId} and ${libraries.isDefault} = 1)))`;
+}
+
 /** WHERE for the album list. Requires `albums`, `artists` and `libraries` joined. */
 export function albumFilter(
 	options: MusicLibraryFilter,
 	defaultProfileId: string
 ): SQL | undefined {
 	const conditions = [
-		options.libraryId ? eq(albums.libraryId, options.libraryId) : undefined,
+		options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
 		options.quality ? eq(effectiveProfileSql(defaultProfileId), options.quality) : undefined,
 		options.monitor === 'monitored'
 			? eq(albums.monitored, true)
 			: options.monitor === 'unmonitored'
 				? eq(albums.monitored, false)
 				: undefined,
-		// "Missing" is the same set the header counts: no file and no stream.
-		// A stream-backed album is playable, so it must not fail this filter.
+		// A stream-backed album is playable with no local file, so it counts as
+		// "downloaded" and must not fail "missing" either - the same rule the
+		// header's own counts and `artistHaving` below use.
 		options.file === 'downloaded'
-			? eq(albums.hasFile, true)
+			? or(eq(albums.hasFile, true), isNotNull(albums.streamSource))
 			: options.file === 'missing'
 				? and(eq(albums.hasFile, false), isNull(albums.streamSource))
 				: undefined,
+		// An album stored without a type is an album, as discography adds treat it.
+		options.release
+			? eq(sql`coalesce(${albums.primaryType}, 'Album')`, options.release)
+			: undefined,
 		albumSearch(options.q)
 	].filter((value): value is SQL => Boolean(value));
 
@@ -99,7 +128,9 @@ export function artistFilter(
 			? eq(artists.monitored, true)
 			: options.monitor === 'unmonitored'
 				? eq(artists.monitored, false)
-				: undefined
+				: undefined,
+		// On the joined albums, so an artist's counts follow the library shown.
+		options.libraryId ? inMusicLibrary(options.libraryId) : undefined
 	].filter((value): value is SQL => Boolean(value));
 
 	for (const needle of searchNeedles(options.q)) {
@@ -114,7 +145,7 @@ export function artistFilter(
 			.where(
 				and(
 					eq(albums.artistId, artists.id),
-					options.libraryId ? eq(albums.libraryId, options.libraryId) : undefined,
+					options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
 					options.quality ? eq(effectiveProfileSql(defaultProfileId), options.quality) : undefined
 				)
 			);
@@ -127,7 +158,7 @@ export function artistFilter(
 /** HAVING for the artist list: file state is a property of the artist's albums. */
 export function artistHaving(options: MusicLibraryFilter): SQL | undefined {
 	if (options.file === 'downloaded') {
-		return sql`sum(case when ${albums.hasFile} = 1 then 1 else 0 end) > 0`;
+		return sql`sum(case when ${albums.hasFile} = 1 or ${albums.streamSource} is not null then 1 else 0 end) > 0`;
 	}
 	if (options.file === 'missing') {
 		return sql`sum(case when ${albums.hasFile} = 0 and ${albums.streamSource} is null then 1 else 0 end) > 0`;
@@ -188,4 +219,16 @@ export function pageLimit(value?: number): number {
 
 export function pageOffset(value?: number): number {
 	return Math.max(value ?? 0, 0);
+}
+
+/*
+ * Partly monitored, as TV means it: monitored itself, with only some of what is
+ * under it monitored. A track counts only if its album is monitored too.
+ */
+export const albumPartiallyMonitoredSql = sql<number>`(${albums.monitored} = 1 and (select sum(coalesce(pt.monitored, 1)) > 0 and sum(coalesce(pt.monitored, 1)) < count(*) from ${tracks} pt where pt.album_id = ${albums.id}))`;
+
+export function artistPartiallyMonitoredSql(libraryId?: string | null) {
+	const effective = sql`(coalesce(pt.monitored, 1) and coalesce(pa.monitored, 1))`;
+	const scope = libraryId ? sql` and pa.library_id = ${libraryId}` : sql``;
+	return sql<number>`(${artists.monitored} = 1 and (select sum(${effective}) > 0 and sum(${effective}) < count(*) from ${tracks} pt join ${albums} pa on pa.id = pt.album_id where pa.artist_id = ${artists.id}${scope}))`;
 }

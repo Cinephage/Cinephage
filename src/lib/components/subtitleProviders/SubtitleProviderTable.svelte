@@ -213,9 +213,9 @@
 					/>
 					{m.subtitleProviders_table_selectAll()}
 				</label>
-				<span class="text-xs text-base-content/60"
-					>{m.subtitleProviders_table_selectedCount({ count: selectedIds.size })}</span
-				>
+				<span class="text-xs text-base-content/60">
+					{m.subtitleProviders_table_selectedCount({ count: selectedIds.size })}
+				</span>
 			</div>
 
 			{#if onReorder}
