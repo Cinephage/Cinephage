@@ -523,6 +523,23 @@ describe('post-review hardening', () => {
 		expect(fresh.status).toBe('pending');
 	});
 
+	it('does not count requests marked to be ignored by quotas', async () => {
+		await getRequestSettingsService().saveRequestSettings({
+			defaultQuotas: {
+				movie: { limit: 1, days: null },
+				tv: { limit: null, days: null },
+				music: { limit: null, days: null }
+			}
+		});
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
+		testDb.db.update(requests).set({ ignoreQuota: true }).where(eq(requests.id, created.id)).run();
+
+		expect((await svc.getQuota(viewerId, 'user')).movie.used).toBe(0);
+		const next = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 43 });
+		expect(next.status).toBe('pending');
+	});
+
 	it('a concurrent second approve does no duplicate work and does not corrupt status', async () => {
 		const svc = getRequestService();
 		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
