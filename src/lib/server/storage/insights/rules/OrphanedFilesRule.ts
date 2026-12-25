@@ -27,7 +27,7 @@ export class OrphanedFilesRule implements StorageInsightRule {
 				severity: 'warning',
 				scope: 'global',
 				title: `Unmatched files on disk`,
-				summary: `${orphanedCount} file${orphanedCount === 1 ? '' : 's'} found during scans couldn't be matched to a movie or episode. Review and match them manually.`,
+				summary: `${orphanedCount} file${orphanedCount === 1 ? '' : 's'} found during scans couldn't be matched to a movie, episode or album. Review and match them manually.`,
 				details: { link: '/library/unmatched' },
 				reclaimableBytes: totalSize,
 				itemCount: orphanedCount

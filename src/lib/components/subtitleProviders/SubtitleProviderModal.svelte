@@ -406,9 +406,9 @@
 							<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
 								<span class="font-semibold">{def.name}</span>
 								{#if def.supportsHashSearch}
-									<span class="badge badge-xs badge-info"
-										>{m.subtitleProviders_modal_badgeHash()}</span
-									>
+									<span class="badge badge-xs badge-info">
+										{m.subtitleProviders_modal_badgeHash()}
+									</span>
 								{/if}
 							</div>
 							<p class="truncate text-sm text-base-content/60">{def.description}</p>
@@ -416,9 +416,9 @@
 						<div class="flex shrink-0 flex-col items-end gap-1">
 							<span class="badge badge-sm {accessInfo.badgeClass}">{accessInfo.badge}</span>
 							{#if def.requiresCredentials && def.accessType !== 'free-account'}
-								<span class="badge badge-ghost badge-xs"
-									>{m.subtitleProviders_modal_badgeAccount()}</span
-								>
+								<span class="badge badge-ghost badge-xs">
+									{m.subtitleProviders_modal_badgeAccount()}
+								</span>
 							{/if}
 						</div>
 					</button>
@@ -452,9 +452,9 @@
 					<div>
 						<div class="flex items-center gap-2">
 							<span class="font-semibold">{selectedDefinition.name}</span>
-							<span class="badge badge-xs {selectedAccessInfo.badgeClass}"
-								>{selectedAccessInfo.badge}</span
-							>
+							<span class="badge badge-xs {selectedAccessInfo.badgeClass}">
+								{selectedAccessInfo.badge}
+							</span>
 						</div>
 						<div class="text-sm text-base-content/60">{selectedDefinition.description}</div>
 					</div>
@@ -531,9 +531,9 @@
 							max="300"
 						/>
 						<p class="label py-0">
-							<span class="label-text-alt text-xs"
-								>{m.subtitleProviders_modal_requestsPerMin()}</span
-							>
+							<span class="label-text-alt text-xs">
+								{m.subtitleProviders_modal_requestsPerMin()}
+							</span>
 						</p>
 					</div>
 				</div>
@@ -566,9 +566,9 @@
 										{/if}
 									</span>
 									{#if setting.required}
-										<span class="badge badge-xs badge-warning"
-											>{m.subtitleProviders_modal_apiKeyRequired()}</span
-										>
+										<span class="badge badge-xs badge-warning">
+											{m.subtitleProviders_modal_apiKeyRequired()}
+										</span>
 									{/if}
 								</label>
 
@@ -620,9 +620,9 @@
 
 								{#if setting.description}
 									<p class="label py-0">
-										<span class="label-text-alt text-xs text-base-content/60"
-											>{setting.description}</span
-										>
+										<span class="label-text-alt text-xs text-base-content/60">
+											{setting.description}
+										</span>
 									</p>
 								{/if}
 
@@ -653,8 +653,9 @@
 					<div class="rounded-lg bg-success/10 p-3">
 						<div class="flex items-center gap-2 text-success">
 							<CheckCircle2 class="h-4 w-4" />
-							<span class="text-sm font-medium">{m.subtitleProviders_modal_noApiKeyRequired()}</span
-							>
+							<span class="text-sm font-medium">
+								{m.subtitleProviders_modal_noApiKeyRequired()}
+							</span>
 						</div>
 						<p class="mt-1 text-xs text-base-content/60">
 							{m.subtitleProviders_modal_noApiKeyDescription()}
@@ -696,9 +697,9 @@
 		<!-- Actions -->
 		<div class="modal-action">
 			{#if mode === 'edit' && onDelete}
-				<button class="btn mr-auto btn-outline btn-error" onclick={onDelete}
-					>{m.subtitleProviders_modal_delete()}</button
-				>
+				<button class="btn mr-auto btn-outline btn-error" onclick={onDelete}>
+					{m.subtitleProviders_modal_delete()}
+				</button>
 			{/if}
 
 			<button class="btn btn-ghost" onclick={handleTest} disabled={testing || saving || !canSubmit}>

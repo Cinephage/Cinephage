@@ -140,6 +140,27 @@ describe('reset-admin-password script helpers', () => {
 		db.close();
 	}, 15000);
 
+	it('turns two-factor off, for an admin who lost their phone', async () => {
+		const db = createTestDb();
+		insertAdmin(db);
+		db.exec(`
+			ALTER TABLE "user" ADD COLUMN "twoFactorEnabled" integer;
+			UPDATE "user" SET twoFactorEnabled = 1;
+			CREATE TABLE "twoFactor" ("id" text PRIMARY KEY, "userId" text NOT NULL);
+			INSERT INTO "twoFactor" VALUES ('mine', 'admin-user'), ('theirs', 'someone-else');
+		`);
+
+		const result = await resetAdminPassword(db, selectAdminUser(db, parseArgs([])), 'NewPass123!');
+
+		expect(result.removedTwoFactor).toBe(true);
+		expect(db.prepare(`SELECT id FROM "twoFactor"`).all()).toEqual([{ id: 'theirs' }]);
+		expect(db.prepare(`SELECT twoFactorEnabled FROM "user"`).get()).toEqual({
+			twoFactorEnabled: 0
+		});
+
+		db.close();
+	}, 15000);
+
 	it('creates a credential account when missing', async () => {
 		const db = createTestDb();
 		insertAdmin(db);

@@ -162,13 +162,14 @@
 							{/if}
 						</div>
 						<div class="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-base-content/60">
-							<span
-								>{m.settings_quality_delay_torrentPrefix()}
-								{formatDelay(profile.torrentDelay)}</span
-							>
-							<span
-								>{m.settings_quality_delay_usenetPrefix()} {formatDelay(profile.usenetDelay)}</span
-							>
+							<span>
+								{m.settings_quality_delay_torrentPrefix()}
+								{formatDelay(profile.torrentDelay)}
+							</span>
+							<span>
+								{m.settings_quality_delay_usenetPrefix()}
+								{formatDelay(profile.usenetDelay)}
+							</span>
 							{#if profile.preferredProtocol}
 								<span>
 									{m.settings_quality_delay_preferredPrefix()}

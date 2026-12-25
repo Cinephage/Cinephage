@@ -182,7 +182,7 @@ describe('MusicAlbumService.listAlbumsPage', () => {
 		).toEqual(['From default']);
 	});
 
-	it('treats "missing" as no file and no stream', () => {
+	it('treats "missing" as no file and no stream, and "downloaded" as either', () => {
 		seedArtist('artist-1', 'One');
 		seedAlbum({ artistId: 'artist-1', title: 'Missing' });
 		seedAlbum({ artistId: 'artist-1', title: 'Streaming', streamSource: 'cinephage-stream' });
@@ -192,9 +192,11 @@ describe('MusicAlbumService.listAlbumsPage', () => {
 		expect(page.rows.map((row) => row.title)).toEqual(['Missing']);
 		expect(page.total).toBe(1);
 
+		// A stream-backed album is playable with no local file, so it counts
+		// as "downloaded" the same way the header's own counts do.
 		expect(
 			musicAlbumService.listAlbumsPage({ file: 'downloaded' }).rows.map((row) => row.title)
-		).toEqual(['Downloaded']);
+		).toEqual(['Downloaded', 'Streaming']);
 	});
 
 	it('filters by monitoring and library', () => {

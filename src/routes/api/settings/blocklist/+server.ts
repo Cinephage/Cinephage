@@ -84,6 +84,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		indexerId,
 		movieId,
 		seriesId,
+		albumId,
 		size,
 		protocol,
 		reason,
@@ -96,6 +97,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		{
 			movieId: movieId ?? undefined,
 			seriesId: seriesId ?? undefined,
+			albumId: albumId ?? undefined,
 			reason,
 			message,
 			expiresInHours: expiresInHours ?? undefined

@@ -1033,8 +1033,9 @@
 											{getSource(entry)}
 										</span>
 									</td>
-									<td class="py-3 text-sm wrap-break-word whitespace-normal sm:py-2">{entry.msg}</td
-									>
+									<td class="py-3 text-sm wrap-break-word whitespace-normal sm:py-2">
+										{entry.msg}
+									</td>
 								</tr>
 							{/each}
 						</tbody>

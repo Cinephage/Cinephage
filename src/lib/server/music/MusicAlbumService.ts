@@ -1,5 +1,7 @@
-import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { findStoredArtist, matchStoredAlbum, storedAlbums } from './album-identity.js';
+import type { CatalogAlbumResult } from './deezerCatalogAlbum.js';
 import { coreTitle } from './track-matching.js';
 import { db } from '#lib/server/db/index.js';
 import {
@@ -18,6 +20,7 @@ import { STREAM_MISS_RETRY_MS } from './playback/resolver.js';
 import {
 	albumFilter,
 	albumOrder,
+	albumPartiallyMonitoredSql,
 	effectiveProfileSql,
 	musicLibraryJoin,
 	pageLimit,
@@ -55,6 +58,7 @@ export interface AddCatalogAlbumInput {
 		releaseDate?: string | null;
 		year?: number | null;
 		primaryType?: string | null;
+		barcode?: string | null;
 	};
 	artist: { name: string; mbid?: string | null };
 	tracks: Array<{
@@ -95,6 +99,9 @@ export interface AddAlbumInput {
 
 /** One row of the music library list: enough for a card, no tracklist. */
 export interface AlbumSummary {
+	/** False locks monitoring below the artist: nothing under it is searched. */
+	artistMonitored?: boolean | null;
+	partiallyMonitored?: boolean;
 	id: string;
 	title: string;
 	artistId: string;
@@ -123,9 +130,13 @@ export interface AlbumSummary {
 	hasCover: boolean;
 }
 
-/** A list row also knows the profile a grab would inherit, so the filter is exact. */
+/** A list row also knows the profile a grab would inherit, so the filter is
+ *  exact, and how many of its tracks actually have a file - the way a series
+ *  row knows its episode file count. `hasFile` alone only means "a folder was
+ *  imported", not "every track matched". */
 export interface AlbumListRow extends AlbumSummary {
 	effectiveProfileId: string;
+	fileTrackCount: number;
 }
 
 /** One page of the album list plus the unfiltered-by-window total. */
@@ -167,6 +178,10 @@ export interface AlbumMetadataUpdate {
 export interface AlbumDetail extends AlbumSummary {
 	releaseMbid: string | null;
 	mbid: string | null;
+	/** Set when the album also has a Deezer edition, for a second source link. */
+	deezerAlbumId: string | null;
+	/** MusicBrainz first-release date (YYYY-MM-DD, or a partial prefix of it). */
+	firstReleaseDate: string | null;
 	/** Non-null when the album is served by a streaming source, not files. */
 	streamSource: string | null;
 	/** The album's actual audio files, the way a movie page lists its files. */
@@ -182,6 +197,7 @@ export interface AlbumDetail extends AlbumSummary {
 	country: string | null;
 	mediaCount: number | null;
 	duration: number | null;
+	added: string | null;
 	tracks: Array<{
 		id: string;
 		title: string;
@@ -200,7 +216,20 @@ export interface AlbumDetail extends AlbumSummary {
 		 * that cannot play looks exactly like one nobody has tried yet.
 		 */
 		streamUnavailable: boolean;
+		/** Null when the track has no file of its own (missing, or stream-backed). */
+		file: AlbumTrackFile | null;
 	}>;
+}
+
+/** The track's own file, the way an episode row reads its file record. */
+export interface AlbumTrackFile {
+	id: string;
+	relativePath: string;
+	sizeBytes: number | null;
+	format: string | null;
+	bitrateKbps: number | null;
+	bitDepth: number | null;
+	sampleRateHz: number | null;
 }
 
 export interface AddArtistPolicy {
@@ -248,6 +277,15 @@ export class MusicAlbumService {
 			return existing.id;
 		}
 
+		const byName = findStoredArtist(artist.name, artist.mbid);
+		if (byName) {
+			db.update(artists)
+				.set({ mbid: artist.mbid, libraryId: byName.libraryId ?? libraryId ?? null })
+				.where(eq(artists.id, byName.id))
+				.run();
+			return byName.id;
+		}
+
 		const id = randomUUID();
 		db.insert(artists)
 			.values({
@@ -272,11 +310,34 @@ export class MusicAlbumService {
 		const result = db.transaction((tx) => {
 			const artistId = this.ensureArtist(releaseGroup.artist, input.libraryId);
 
-			const existing = tx
+			let existing = tx
 				.select({ id: albums.id, mediaItemId: albums.mediaItemId })
 				.from(albums)
 				.where(and(eq(albums.mbid, releaseGroup.mbid), eq(albums.artistId, artistId)))
 				.get();
+			if (!existing) {
+				// Added from Deezer earlier: the same row, which now learns its MusicBrainz id.
+				const match = matchStoredAlbum(
+					storedAlbums().filter((row) => !row.mbid),
+					{
+						barcode: release.barcode,
+						title: releaseGroup.title,
+						artist: releaseGroup.artist.name,
+						primaryType: releaseGroup.primaryType
+					}
+				);
+				if (match) {
+					tx.update(albums)
+						.set({ mbid: releaseGroup.mbid, releaseMbid: release.mbid })
+						.where(eq(albums.id, match.id))
+						.run();
+					existing = tx
+						.select({ id: albums.id, mediaItemId: albums.mediaItemId })
+						.from(albums)
+						.where(eq(albums.id, match.id))
+						.get();
+				}
+			}
 			if (existing) {
 				const chosen: Partial<typeof albums.$inferInsert> = {};
 				if (input.monitored !== undefined) chosen.monitored = input.monitored;
@@ -400,25 +461,29 @@ export class MusicAlbumService {
 	 * with no release group could not exist here at all - so a playlist of
 	 * underground or brand-new music came back "could not be matched" while the
 	 * catalog held the album, its tracklist and its date. The row is stored with
-	 * `mbid` null and the catalog's id in `media_items.provider_refs`, and it is
-	 * matched on (artist, title) among the MBID-less rows so re-importing the
-	 * same playlist is still idempotent.
+	 * `mbid` null and the catalog's id in `media_items.provider_refs`.
+	 *
+	 * Matched against the whole library, not only the MBID-less rows: the same
+	 * album added earlier through MusicBrainz is found, not duplicated.
 	 */
 	addCatalogAlbum(input: AddCatalogAlbumInput): AddAlbumResult {
 		const artistId = this.ensureArtistByName(input.artist, input.libraryId);
 
 		const result = db.transaction((tx) => {
-			const existing = tx
-				.select({ id: albums.id, mediaItemId: albums.mediaItemId })
-				.from(albums)
-				.where(
-					and(
-						eq(albums.artistId, artistId),
-						isNull(albums.mbid),
-						eq(albums.title, input.album.title)
-					)
-				)
-				.get();
+			const match = matchStoredAlbum(storedAlbums(), {
+				deezerId: input.album.sourceId,
+				barcode: input.album.barcode,
+				title: input.album.title,
+				artist: input.artist.name,
+				primaryType: input.album.primaryType
+			});
+			const existing = match
+				? tx
+						.select({ id: albums.id, mediaItemId: albums.mediaItemId })
+						.from(albums)
+						.where(eq(albums.id, match.id))
+						.get()
+				: undefined;
 
 			if (existing) {
 				const chosen: Partial<typeof albums.$inferInsert> = {};
@@ -463,6 +528,7 @@ export class MusicAlbumService {
 					year: input.album.year ?? null,
 					releaseDate: input.album.releaseDate ?? null,
 					primaryType: input.album.primaryType ?? null,
+					barcode: input.album.barcode ?? null,
 					secondaryTypes: [],
 					trackCount: input.tracks.length,
 					duration: input.tracks.reduce((total, track) => total + (track.duration ?? 0), 0),
@@ -516,7 +582,12 @@ export class MusicAlbumService {
 	 * An artist with no MusicBrainz identity, matched by name.
 	 *
 	 * ensureArtist() keys on the mbid, and a null mbid would create a new artist
-	 * row on every import of the same playlist.
+	 * row on every import of the same playlist. Matched by name regardless of
+	 * whether the stored row already has an mbid of its own - a catalog add
+	 * never knows one, but the same artist added earlier through MusicBrainz
+	 * might, and reusing that row (without touching its mbid) is the only way
+	 * a catalog-sourced album lands under the same artist instead of a
+	 * duplicate "no mbid" one.
 	 */
 	private ensureArtistByName(
 		artist: { name: string; mbid?: string | null },
@@ -524,11 +595,7 @@ export class MusicAlbumService {
 	): string {
 		if (artist.mbid) return this.ensureArtist({ mbid: artist.mbid, name: artist.name }, libraryId);
 
-		const existing = db
-			.select({ id: artists.id, libraryId: artists.libraryId })
-			.from(artists)
-			.where(and(isNull(artists.mbid), eq(artists.name, artist.name)))
-			.get();
+		const existing = findStoredArtist(artist.name);
 		if (existing) {
 			if (libraryId && !existing.libraryId) {
 				db.update(artists).set({ libraryId }).where(eq(artists.id, existing.id)).run();
@@ -731,12 +798,120 @@ export class MusicAlbumService {
 			throw new ValidationError('Another album in this library already has that match');
 		}
 
+		const owned = this.sameAlbumElsewhere(albumId, group, release);
+		if (owned) throw new ValidationError(`"${owned.title}" in your library is already that album`);
+
 		this.writeReleaseMetadata(albumId, group, release, { resetCover: true });
 		logger.info(
 			{ albumId, mbid: group.mbid, releaseMbid: release.mbid },
 			'[MusicAlbum] album re-matched'
 		);
 		return this.getAlbum(albumId)!;
+	}
+
+	/** Re-read an album with no MusicBrainz id from the catalog it came from. */
+	applyCatalogRefresh(albumId: string, catalog: CatalogAlbumResult): void {
+		const row = db
+			.select({ mediaItemId: albums.mediaItemId })
+			.from(albums)
+			.where(eq(albums.id, albumId))
+			.get();
+		if (!row) throw new NotFoundError('Album', albumId);
+		const { album, artist } = catalog;
+		const next = catalog.tracks.map((track, index) => ({
+			title: track.title,
+			artistCredit: artist.name,
+			discNumber: track.discNumber ?? 1,
+			trackNumber: track.trackNumber ?? index + 1,
+			position: index + 1,
+			duration: track.duration
+		}));
+
+		db.transaction((tx) => {
+			tx.update(albums)
+				.set({
+					title: album.title,
+					year: album.year,
+					releaseDate: album.releaseDate,
+					primaryType: album.primaryType,
+					barcode: album.barcode,
+					trackCount: next.length,
+					duration: next.reduce((total, track) => total + (track.duration ?? 0), 0),
+					refreshedAt: new Date().toISOString()
+				})
+				.where(eq(albums.id, albumId))
+				.run();
+			const identity = tx
+				.select({ providerRefs: mediaItems.providerRefs })
+				.from(mediaItems)
+				.where(eq(mediaItems.id, row.mediaItemId))
+				.get();
+			tx.update(mediaItems)
+				.set({
+					title: album.title,
+					year: album.year,
+					providerRefs: { ...(identity?.providerRefs ?? {}), deezer: album.sourceId }
+				})
+				.where(eq(mediaItems.id, row.mediaItemId))
+				.run();
+		});
+
+		this.reconcileTracklist(albumId, next);
+	}
+
+	/** Another library album that is this release, by the rule Discover applies. */
+	private sameAlbumElsewhere(albumId: string, group: MusicReleaseGroup, release: MusicRelease) {
+		return matchStoredAlbum(
+			storedAlbums().filter((row) => row.id !== albumId),
+			{
+				mbid: group.mbid,
+				barcode: release.barcode,
+				title: group.title,
+				artist: group.artist.name,
+				primaryType: group.primaryType
+			}
+		);
+	}
+
+	/**
+	 * What re-matching would do, without doing it. Files stay on their disc and
+	 * track position, so one is listed when that position holds another song.
+	 */
+	async previewRematch(albumId: string, releaseGroupMbid: string) {
+		const album = db
+			.select({ streamSource: albums.streamSource })
+			.from(albums)
+			.where(eq(albums.id, albumId))
+			.get();
+		if (!album) throw new NotFoundError('Album', albumId);
+
+		const { group, releases } = await musicBrainz.getReleaseGroupWithReleases(releaseGroupMbid);
+		const chosen = pickPrimaryRelease(releases);
+		if (!chosen) throw new ValidationError('That release group has no editions');
+		const release = await musicBrainz.getRelease(chosen.mbid);
+
+		const current = db.select().from(tracks).where(eq(tracks.albumId, albumId)).all();
+		const next = new Map(
+			release.tracks.map((track) => [
+				`${track.discNumber}:${track.trackNumber ?? 0}`,
+				coreTitle(track.title)
+			])
+		);
+		const playable = current.filter((track) => track.hasFile || album.streamSource);
+		const owned = this.sameAlbumElsewhere(albumId, group, release);
+		return {
+			conflict: owned ? { id: owned.id, title: owned.title } : null,
+			currentTracks: current.length,
+			nextTracks: release.tracks.length,
+			playable: playable.length,
+			mismatched: playable
+				.filter(
+					(track) =>
+						next.get(`${track.discNumber ?? 1}:${track.trackNumber ?? 0}`) !==
+						coreTitle(track.title)
+				)
+				.map((track) => track.title)
+		};
 	}
 
 	/** Write the group/edition facts and reconcile the tracklist in one place. */
@@ -952,24 +1127,30 @@ export class MusicAlbumService {
 			.map((row) => row.id);
 	}
 
-	/** The two fields the cover route needs, without the tracklist. */
+	/** The fields the cover route needs, without the tracklist. */
 	getAlbumCoverInfo(albumId: string): {
 		coverPath: string | null;
 		releaseMbid: string | null;
 		releaseGroupMbid: string | null;
 		albumPath: string | null;
+		/** Set when MusicBrainz has no release group for this album at all. */
+		deezerAlbumId: string | null;
 	} | null {
 		const row = db
 			.select({
 				coverPath: albums.coverPath,
 				releaseMbid: albums.releaseMbid,
 				releaseGroupMbid: albums.mbid,
-				albumPath: albums.path
+				albumPath: albums.path,
+				providerRefs: mediaItems.providerRefs
 			})
 			.from(albums)
+			.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 			.where(eq(albums.id, albumId))
 			.get();
-		return row ?? null;
+		if (!row) return null;
+		const { providerRefs, ...rest } = row;
+		return { ...rest, deezerAlbumId: providerRefs?.deezer ?? null };
 	}
 
 	deleteAlbum(albumId: string): boolean {
@@ -1014,10 +1195,13 @@ export class MusicAlbumService {
 				releaseMbid: albums.releaseMbid,
 				libraryId: albums.libraryId,
 				qualityProfileId: albums.qualityProfileId,
+				providerRefs: mediaItems.providerRefs,
+				partiallyMonitored: albumPartiallyMonitoredSql,
 				sizeBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`
 			})
 			.from(albums)
 			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 			.leftJoin(trackFiles, eq(trackFiles.albumId, albums.id));
 
 		const rows = (
@@ -1034,11 +1218,36 @@ export class MusicAlbumService {
 			.orderBy(asc(artists.name), asc(albums.year), asc(albums.title))
 			.all();
 
-		return rows.map(({ releaseMbid, ...row }) => ({
+		return rows.map(({ releaseMbid, providerRefs, ...row }) => ({
 			...row,
 			sizeBytes: Number(row.sizeBytes),
-			hasCover: Boolean(row.coverPath ?? releaseMbid)
+			partiallyMonitored: Boolean(row.partiallyMonitored),
+			hasCover: Boolean(row.coverPath ?? releaseMbid ?? providerRefs?.deezer)
 		}));
+	}
+
+	/**
+	 * The album whose cover an artist tile falls back to when it has no photo
+	 * of its own - same ordering (year, then title) and "has art worth
+	 * showing" condition as the subquery `listArtistsPage` embeds per row, as
+	 * a standalone lookup for the single-artist image route.
+	 */
+	firstAlbumWithCover(artistId: string): string | null {
+		return (
+			db
+				.select({ id: albums.id })
+				.from(albums)
+				.leftJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
+				.where(
+					and(
+						eq(albums.artistId, artistId),
+						sql`(${albums.coverPath} is not null or ${albums.releaseMbid} is not null or json_extract(${mediaItems.providerRefs}, '$.deezer') is not null)`
+					)
+				)
+				.orderBy(asc(albums.year), asc(albums.title))
+				.limit(1)
+				.get()?.id ?? null
+		);
 	}
 
 	/**
@@ -1067,6 +1276,8 @@ export class MusicAlbumService {
 				artistName: artists.name,
 				artistMbid: artists.mbid,
 				year: albums.year,
+				primaryType: albums.primaryType,
+				added: albums.added,
 				trackCount: albums.trackCount,
 				duration: albums.duration,
 				hasFile: albums.hasFile,
@@ -1079,10 +1290,23 @@ export class MusicAlbumService {
 				libraryId: albums.libraryId,
 				qualityProfileId: albums.qualityProfileId,
 				effectiveProfileId: effectiveProfileSql(defaultProfileId),
-				sizeBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`
+				artistMonitored: artists.monitored,
+				partiallyMonitored: albumPartiallyMonitoredSql,
+				providerRefs: mediaItems.providerRefs,
+				sizeBytes: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)`,
+				// A correlated subquery, not another join: a second 1:many join
+				// here (alongside trackFiles) would multiply rows and corrupt the
+				// size sum above. An album is a group of tracks the way a season
+				// is a group of episodes, so the card needs this count the same
+				// way a series needs `episodeFileCount`. A stream-backed album has
+				// no per-track files of its own - it is served as a whole unit, the
+				// same "downloaded" and "missing" already treat it as - so every
+				// track counts as present rather than reading as 0 of n.
+				fileTrackCount: sql<number>`case when ${albums.streamSource} is not null then COALESCE(${albums.trackCount}, 0) else (select count(*) from ${tracks} where ${tracks.albumId} = ${albums.id} and ${tracks.hasFile} = 1) end`
 			})
 			.from(albums)
 			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 			.leftJoin(libraries, musicLibraryJoin)
 			.leftJoin(trackFiles, eq(trackFiles.albumId, albums.id))
 			.where(where)
@@ -1093,10 +1317,12 @@ export class MusicAlbumService {
 			.all();
 
 		return {
-			rows: rows.map(({ releaseMbid, ...row }) => ({
+			rows: rows.map(({ releaseMbid, providerRefs, ...row }) => ({
 				...row,
 				sizeBytes: Number(row.sizeBytes),
-				hasCover: Boolean(row.coverPath ?? releaseMbid)
+				fileTrackCount: Number(row.fileTrackCount),
+				partiallyMonitored: Boolean(row.partiallyMonitored),
+				hasCover: Boolean(row.coverPath ?? releaseMbid ?? providerRefs?.deezer)
 			})),
 			total
 		};
@@ -1151,12 +1377,14 @@ export class MusicAlbumService {
 				streamSource: albums.streamSource,
 				qualityProfileId: albums.qualityProfileId,
 				libraryId: albums.libraryId,
+				artistMonitored: artists.monitored,
 				monitored: albums.monitored,
 				coverPath: albums.coverPath,
 				genres: albums.genres,
 				path: albums.path,
 				releaseMbid: albums.releaseMbid,
 				mbid: albums.mbid,
+				firstReleaseDate: albums.releaseDate,
 				primaryType: albums.primaryType,
 				secondaryTypes: albums.secondaryTypes,
 				status: albums.status,
@@ -1165,10 +1393,13 @@ export class MusicAlbumService {
 				barcode: albums.barcode,
 				country: albums.country,
 				mediaCount: albums.mediaCount,
-				duration: albums.duration
+				duration: albums.duration,
+				added: albums.added,
+				providerRefs: mediaItems.providerRefs
 			})
 			.from(albums)
 			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 			.where(eq(albums.id, albumId))
 			.get();
 		if (!row) return null;
@@ -1209,18 +1440,38 @@ export class MusicAlbumService {
 			.where(eq(trackFiles.albumId, albumId))
 			.all();
 
+		const fileByTrackId = new Map(
+			fileRows.filter((file) => file.trackId !== null).map((file) => [file.trackId as string, file])
+		);
+
+		const { providerRefs, ...albumRow } = row;
 		return {
-			...row,
+			...albumRow,
+			deezerAlbumId: providerRefs?.deezer ?? null,
 			sizeBytes: fileRows.reduce((sum, file) => sum + (file.sizeBytes ?? 0), 0),
-			hasCover: Boolean(row.coverPath ?? row.releaseMbid),
-			tracks: trackRows.map(({ streamMissAt, ...track }) => ({
-				...track,
-				streamSource: row.streamSource,
-				streamUnavailable:
-					row.streamSource !== null &&
-					streamMissAt !== null &&
-					streamMissAt > Date.now() - STREAM_MISS_RETRY_MS
-			})),
+			hasCover: Boolean(row.coverPath ?? row.releaseMbid ?? providerRefs?.deezer),
+			tracks: trackRows.map(({ streamMissAt, ...track }) => {
+				const file = fileByTrackId.get(track.id) ?? null;
+				return {
+					...track,
+					streamSource: row.streamSource,
+					streamUnavailable:
+						row.streamSource !== null &&
+						streamMissAt !== null &&
+						streamMissAt > Date.now() - STREAM_MISS_RETRY_MS,
+					file: file
+						? {
+								id: file.id,
+								relativePath: file.relativePath,
+								sizeBytes: file.sizeBytes,
+								format: file.format,
+								bitrateKbps: file.bitrateKbps,
+								bitDepth: file.bitDepth,
+								sampleRateHz: file.sampleRateHz
+							}
+						: null
+				};
+			}),
 			files: fileRows
 		};
 	}

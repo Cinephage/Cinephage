@@ -150,11 +150,11 @@
 										{:else if account.programCount > 0}
 											<Check class="h-4 w-4 text-success" />
 										{/if}
-										<span class="text-base-content/60"
-											>{m.livetv_epgSourcePicker_programsCount({
+										<span class="text-base-content/60">
+											{m.livetv_epgSourcePicker_programsCount({
 												count: account.programCount
-											})}</span
-										>
+											})}
+										</span>
 									</div>
 								</div>
 							{/each}

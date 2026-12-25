@@ -275,6 +275,7 @@ export async function resolveNewPassword(options) {
  * @returns {Promise<{
  * 	user: AdminUser;
  * 	createdCredentialAccount: boolean;
+ * 	removedTwoFactor: boolean;
  * 	revokedSessions: number;
  * }>}
  */
@@ -320,6 +321,18 @@ export async function resetAdminPassword(
 		);
 	}
 
+	// Whoever runs this has the database: asking for a code would only keep an
+	// admin who lost their phone out.
+	const hasTwoFactor = db
+		.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'twoFactor'`)
+		.get();
+	let removedTwoFactor = false;
+	if (hasTwoFactor) {
+		removedTwoFactor =
+			db.prepare(`DELETE FROM "twoFactor" WHERE userId = ?`).run(user.id).changes > 0;
+		db.prepare(`UPDATE "user" SET twoFactorEnabled = 0 WHERE id = ?`).run(user.id);
+	}
+
 	let revokedSessions = 0;
 	if (options.revokeSessions) {
 		const result = db.prepare(`DELETE FROM "session" WHERE userId = ?`).run(user.id);
@@ -329,6 +342,7 @@ export async function resetAdminPassword(
 	return {
 		user,
 		createdCredentialAccount: !existingCredentialAccount,
+		removedTwoFactor,
 		revokedSessions
 	};
 }
@@ -337,7 +351,7 @@ export async function resetAdminPassword(
  * @returns {void}
  */
 function printUsage() {
-	console.log(`Reset an admin user's password.
+	console.log(`Reset an admin user's password. Also turns two-factor sign-in off for that user.
 
 Usage:
   node scripts/reset-admin-password.js [selector] (--password <value> | --password-stdin)
@@ -406,6 +420,9 @@ export async function main(argv = process.argv.slice(2)) {
 		console.log(`Password reset for admin user: ${formatAdminUser(result.user)}`);
 		if (result.createdCredentialAccount) {
 			console.log('Created a new credential account for this admin user.');
+		}
+		if (result.removedTwoFactor) {
+			console.log('Turned two-factor sign-in off. Turn it on again from the profile page.');
 		}
 		if (!options.keepSessions) {
 			console.log(`Revoked ${result.revokedSessions} existing session(s).`);

@@ -162,6 +162,19 @@ const MUSIC_GENRE: FacetDef = {
 	codec: idsParam('with_genres', { legacy: ['genre'], ops: ANY_ONLY })
 };
 
+/**
+ * Deezer's record type (album/EP/single/compilation) - string ids, unlike
+ * every other list facet, which all carry numeric provider ids.
+ */
+const MUSIC_RECORD_TYPE: FacetDef = {
+	id: 'music_record_type',
+	group: 'content',
+	control: 'multi',
+	kinds: ['music'],
+	ops: ANY_ONLY,
+	codec: idsParam('with_record_type', { ops: ANY_ONLY })
+};
+
 export const ALL_FACETS: readonly FacetDef[] = [
 	SORT,
 	GENRES,
@@ -173,7 +186,8 @@ export const ALL_FACETS: readonly FacetDef[] = [
 	RATING,
 	PROVIDERS,
 	NETWORKS,
-	MUSIC_GENRE
+	MUSIC_GENRE,
+	MUSIC_RECORD_TYPE
 ];
 
 /** Facet title keys. The server resolves them; this module stays i18n-free. */
@@ -188,7 +202,8 @@ export const FACET_LABELS: Record<string, string> = {
 	rating: 'discover_filter_minRating',
 	providers: 'discover_filter_watchProviders',
 	networks: 'discover_filter_networks',
-	music_genre: 'common_genres'
+	music_genre: 'common_genres',
+	music_record_type: 'discover_filter_recordType'
 };
 
 /** Bespoke badge wording, where "3 Genres" beats "Genres: 3". */
@@ -210,8 +225,12 @@ export const GROUP_ORDER: readonly FacetGroupId[] = ['sort', 'content', 'release
 
 /**
  * `all` filters the video kinds the All tab actually renders as a grid.
- * Music is a curated shelf on that tab, not a filterable grid, so its facets
- * stay on the Music tab.
+ * Music is a curated shelf there too (the combined dashboard), but its own
+ * facets - genre, record type - stay on the dedicated Music tab, where they
+ * filter the chart shelves rather than a flat grid. There is no music year
+ * facet: Deezer's chart endpoint never returns a release date on its album
+ * rows (confirmed live - genre and global charts alike), only `record_type`,
+ * so a year range would silently zero out every album rather than filter it.
  */
 const ALL_FILTERED_KINDS: readonly KindId[] = ['movie', 'tv'];
 

@@ -27,6 +27,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 vi.mock('./musicbrainz.js', () => ({
 	musicBrainz: {
 		searchReleaseGroups: vi.fn(async () => []),
+		searchArtists: vi.fn(async () => []),
 		getReleaseGroupReleases: vi.fn(async () => []),
 		getRelease: vi.fn(async () => {
 			throw new Error('offline');
@@ -35,9 +36,38 @@ vi.mock('./musicbrainz.js', () => ({
 	pickPrimaryRelease: vi.fn(() => null)
 }));
 
+// The unmatched-folder suggestion builder's catalog fallback is Deezer-backed
+// (`searchCatalogAlbum` in `library-match.js`), not MusicBrainz - stub it the
+// same no-network way.
+vi.mock('#lib/server/catalog/deezerSearch.js', async () => {
+	const actual = await vi.importActual<typeof import('#lib/server/catalog/deezerSearch.js')>(
+		'#lib/server/catalog/deezerSearch.js'
+	);
+	return {
+		...actual,
+		searchMusic: vi.fn(async () => [])
+	};
+});
+
+vi.mock('./deezerCatalogAlbum.js', () => ({
+	catalogAlbum: vi.fn(async () => ({
+		album: { sourceId: '42', title: 'Night Drive', year: 2020 },
+		artist: { name: 'Test Band' },
+		tracks: [
+			{ title: 'Opening', discNumber: 1, trackNumber: 1, position: 1, duration: 1 },
+			{ title: 'Closing', discNumber: 1, trackNumber: 2, position: 2, duration: 1 }
+		]
+	}))
+}));
+
+const { searchMusic } = await import('#lib/server/catalog/deezerSearch.js');
+const { musicFileService } = await import('./MusicFileService.js');
+const { acceptMusicMatch } = await import('./unmatched-music-linker.js');
 const { scanMusicRootFolder, isDuplicateAdoption } = await import('./MusicDiskScan.js');
 
 const ROOT_ID = 'rf-music-reconcile';
+
+afterAll(() => destroyTestDb(testDb));
 
 /** One second of silence with a valid WAV header: enough for the audio walk. */
 function wavBytes(): Buffer {
@@ -102,8 +132,6 @@ describe('MusicDiskScan reconciliation', () => {
 	afterEach(async () => {
 		await fs.rm(root, { recursive: true, force: true });
 	});
-
-	afterAll(() => destroyTestDb(testDb));
 
 	it('drops a row whose file is gone and clears both has_file flags', async () => {
 		const albumPath = path.join(root, 'Gone Album');
@@ -277,5 +305,177 @@ describe('isDuplicateAdoption', () => {
 
 	it('allows the first adoption when the album has no path yet', () => {
 		expect(isDuplicateAdoption(false, { path: null, hasFile: false }, '/music/B')).toBe(false);
+	});
+});
+
+describe('MusicDiskScan matching', () => {
+	const LIBRARY_ID = 'lib-music-match';
+	let root: string;
+	let albumFolder: string;
+	let audioFile: string;
+
+	const scan = () =>
+		scanMusicRootFolder({ rootFolderId: ROOT_ID, rootPath: root, libraryId: LIBRARY_ID });
+
+	beforeEach(async () => {
+		clearTestDb(testDb);
+		root = await fs.mkdtemp(path.join(os.tmpdir(), 'cine-match-'));
+		albumFolder = path.join(root, 'Test Band', 'Night Drive (2020)');
+		audioFile = path.join(albumFolder, '01 - Opening.wav');
+		await fs.mkdir(albumFolder, { recursive: true });
+		await fs.writeFile(audioFile, wavBytes());
+		// clearTestDb keeps these two tables.
+		testDb.db.delete(schema.libraries).where(eq(schema.libraries.id, LIBRARY_ID)).run();
+		testDb.db.delete(schema.rootFolders).where(eq(schema.rootFolders.id, ROOT_ID)).run();
+		testDb.db
+			.insert(schema.rootFolders)
+			.values({ id: ROOT_ID, name: 'Music', path: root, mediaType: 'music' })
+			.run();
+		testDb.db
+			.insert(schema.libraries)
+			.values({ id: LIBRARY_ID, name: 'Music', slug: 'music-match', mediaType: 'music' })
+			.run();
+	});
+
+	afterEach(async () => {
+		await fs.rm(root, { recursive: true, force: true });
+		vi.mocked(searchMusic).mockReset().mockResolvedValue([]);
+	});
+
+	const deezerHit = (artist: string) =>
+		[
+			{
+				musicKind: 'album',
+				id: 42,
+				deezerId: 42,
+				title: 'Night Drive',
+				subtitle: artist,
+				year: 2020
+			}
+		] as unknown as Awaited<ReturnType<typeof searchMusic>>;
+
+	it('adopts a confident Deezer match in place', async () => {
+		vi.mocked(searchMusic).mockResolvedValue(deezerHit('Test Band'));
+
+		const summary = await scan();
+
+		expect(summary.imported).toBe(1);
+		expect(testDb.db.select().from(schema.albums).get()?.path).toBe(albumFolder);
+		expect(testDb.db.select().from(schema.unmatchedFiles).all()).toHaveLength(0);
+	});
+
+	it('leaves a doubtful match for a person, and accepting it keeps the files where they are', async () => {
+		vi.mocked(searchMusic).mockResolvedValue(deezerHit('Someone Else'));
+
+		const summary = await scan();
+		expect(summary.unmatched).toBe(1);
+		const row = testDb.db.select().from(schema.unmatchedFiles).get()!;
+		expect(row.suggestedMatches).toHaveLength(1);
+
+		await acceptMusicMatch(
+			row.id,
+			{ kind: 'newAlbum', deezerAlbumId: '42', artistName: 'Test Band' },
+			{ libraryId: LIBRARY_ID }
+		);
+
+		const album = testDb.db.select().from(schema.albums).get();
+		expect(album?.path).toBe(albumFolder);
+		expect(album?.rootFolderId).toBe(ROOT_ID);
+		await expect(fs.stat(audioFile)).resolves.toBeTruthy();
+		expect(testDb.db.select().from(schema.unmatchedFiles).all()).toHaveLength(0);
+		expect((await scan()).skipped).toBe(1);
+	});
+
+	it.each(['track', 'album', 'artist'])(
+		'lists an unmatched %s until a match or a scan links it again',
+		async (kind) => {
+			vi.mocked(searchMusic).mockResolvedValue(deezerHit('Test Band'));
+			await scan();
+			const album = testDb.db.select().from(schema.albums).get()!;
+			const file = testDb.db.select().from(schema.trackFiles).get()!;
+			const release = () => {
+				if (kind === 'track') musicFileService.releaseFile(file.id);
+				else if (kind === 'album') musicFileService.releaseAlbumFiles(album.id);
+				else musicFileService.releaseArtistFiles(album.artistId);
+			};
+
+			release();
+			await expect(fs.stat(audioFile)).resolves.toBeTruthy();
+			expect(testDb.db.select().from(schema.trackFiles).all()).toHaveLength(0);
+			await scan();
+			expect(testDb.db.select().from(schema.trackFiles).all()).toHaveLength(1);
+			expect(testDb.db.select().from(schema.unmatchedFiles).all()).toHaveLength(0);
+
+			const again = testDb.db.select().from(schema.trackFiles).get()!;
+			file.id = again.id;
+			release();
+			const row = testDb.db.select().from(schema.unmatchedFiles).get()!;
+			expect(row.path).toBe(audioFile);
+
+			await acceptMusicMatch(row.id, { kind: 'album', id: album.id }, { libraryId: LIBRARY_ID });
+
+			expect(testDb.db.select().from(schema.trackFiles).all()).toHaveLength(1);
+			expect(testDb.db.select().from(schema.albums).get()?.path).toBe(albumFolder);
+			expect(testDb.db.select().from(schema.unmatchedFiles).all()).toHaveLength(0);
+		}
+	);
+
+	it('lists a folder per file and relinks a released track on the next scan', async () => {
+		vi.mocked(searchMusic).mockResolvedValue(deezerHit('Someone Else'));
+		const second = path.join(albumFolder, '02 - Closing.wav');
+		await fs.writeFile(second, wavBytes());
+		await scan();
+		const rows = testDb.db.select().from(schema.unmatchedFiles).all();
+		expect(rows.map((row) => row.path).sort()).toEqual([audioFile, second]);
+
+		vi.mocked(searchMusic).mockResolvedValue(deezerHit('Test Band'));
+		const first = rows.find((row) => row.path === audioFile)!;
+		await acceptMusicMatch(
+			first.id,
+			{ kind: 'newAlbum', deezerAlbumId: '42', artistName: 'Test Band' },
+			{ libraryId: LIBRARY_ID }
+		);
+		musicFileService.releaseFile(testDb.db.select().from(schema.trackFiles).get()!.id);
+		await scan();
+
+		const linked = testDb.db.select().from(schema.trackFiles).all();
+		expect(linked.map((file) => file.relativePath).sort()).toEqual([
+			'01 - Opening.wav',
+			'02 - Closing.wav'
+		]);
+		expect(testDb.db.select().from(schema.unmatchedFiles).all()).toHaveLength(0);
+	});
+
+	it('matches a file to the picked track, moving it into the album folder', async () => {
+		vi.mocked(searchMusic).mockResolvedValue(deezerHit('Test Band'));
+		await scan();
+		const album = testDb.db.select().from(schema.albums).get()!;
+		const elsewhere = path.join(root, 'Loose', 'mystery.wav');
+		await fs.mkdir(path.dirname(elsewhere), { recursive: true });
+		await fs.writeFile(elsewhere, wavBytes());
+		testDb.db
+			.insert(schema.unmatchedFiles)
+			.values({ id: 'um-loose', path: elsewhere, rootFolderId: ROOT_ID, mediaType: 'music' })
+			.run();
+
+		await acceptMusicMatch(
+			'um-loose',
+			{ kind: 'album', id: album.id },
+			{ libraryId: LIBRARY_ID, track: { discNumber: 1, trackNumber: 2 } }
+		);
+
+		const moved = testDb.db
+			.select()
+			.from(schema.trackFiles)
+			.where(eq(schema.trackFiles.relativePath, 'mystery.wav'))
+			.get();
+		const track = testDb.db
+			.select()
+			.from(schema.tracks)
+			.where(eq(schema.tracks.id, moved!.trackId!))
+			.get();
+		expect(track?.title).toBe('Closing');
+		await expect(fs.stat(path.join(albumFolder, 'mystery.wav'))).resolves.toBeTruthy();
+		await expect(fs.stat(elsewhere)).rejects.toThrow();
 	});
 });

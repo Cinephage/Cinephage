@@ -7,18 +7,36 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/svelte';
 
-const navigation = vi.hoisted(() => ({ callbacks: [] as Array<() => void> }));
+const navigation = vi.hoisted(() => ({
+	callbacks: [] as Array<() => void>,
+	goto: vi.fn()
+}));
+const route = vi.hoisted(() => ({ id: '/library' }));
+const location = vi.hoisted(() => ({ url: new URL('http://localhost/') }));
+
+vi.mock('$app/state', () => ({
+	page: {
+		route,
+		get url() {
+			return location.url;
+		}
+	}
+}));
 
 vi.mock('$app/navigation', () => ({
+	goto: (url: string) => navigation.goto(url),
 	afterNavigate: (callback: () => void) => {
 		navigation.callbacks.push(callback);
 	}
 }));
 
-vi.mock('#lib/api/requests.js', () => ({
-	listNotifications: vi.fn(async () => ({ notifications: [], unreadCount: 0 })),
-	markNotificationsRead: vi.fn(async () => {})
+const api = vi.hoisted(() => ({
+	listNotifications: vi.fn(async () => ({ notifications: [] as unknown[], unreadCount: 0 })),
+	markNotificationsRead: vi.fn(async () => {}),
+	clearNotifications: vi.fn(async () => {})
 }));
+
+vi.mock('#lib/api/requests.js', () => api);
 
 import NotificationBell from './NotificationBell.svelte';
 import * as m from '#lib/paraglide/messages.js';
@@ -118,5 +136,63 @@ describe('NotificationBell panel', () => {
 		navigation.callbacks.forEach((callback) => callback());
 		await Promise.resolve();
 		expect(isOpen()).toBe(false);
+	});
+});
+
+describe('NotificationBell items', () => {
+	const item = {
+		id: 'n1',
+		event: 'request_pending',
+		payload: { title: 'Discovery' },
+		readAt: null,
+		createdAt: '2026-01-01T00:00:00.000Z'
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		route.id = '/library';
+		location.url = new URL('http://localhost/');
+		api.listNotifications.mockResolvedValue({ notifications: [item], unreadCount: 1 });
+	});
+
+	afterEach(() => {
+		cleanup();
+		api.listNotifications.mockResolvedValue({ notifications: [], unreadCount: 0 });
+	});
+
+	async function openWithItem() {
+		render(NotificationBell);
+		await fireEvent.click(screen.getByRole('button', { name: m.requests_notifTitle() }));
+		return (await screen.findByText('Discovery')).closest('button')!;
+	}
+
+	it('marks the item read and opens the requests page', async () => {
+		await fireEvent.click(await openWithItem());
+		expect(api.markNotificationsRead).toHaveBeenCalledWith(['n1']);
+		expect(navigation.goto).toHaveBeenCalledWith(expect.stringContaining('/requests'));
+	});
+
+	it('does not look or act clickable on the requests page', async () => {
+		route.id = '/requests';
+		const row = await openWithItem();
+		expect(row.className).toContain('cursor-default');
+		await fireEvent.click(row);
+		expect(navigation.goto).not.toHaveBeenCalled();
+	});
+
+	it('opens a problem report on the reports tab, even from the requests tab', async () => {
+		route.id = '/requests';
+		api.listNotifications.mockResolvedValue({
+			notifications: [{ ...item, event: 'report_opened' }],
+			unreadCount: 1
+		});
+		await fireEvent.click(await openWithItem());
+		expect(navigation.goto).toHaveBeenCalledWith(expect.stringContaining('view=reports'));
+	});
+
+	it('clears the feed', async () => {
+		await openWithItem();
+		await fireEvent.click(screen.getByRole('button', { name: m.requests_notifClear() }));
+		expect(api.clearNotifications).toHaveBeenCalled();
 	});
 });

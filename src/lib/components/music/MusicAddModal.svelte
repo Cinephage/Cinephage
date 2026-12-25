@@ -1,417 +1,539 @@
 <script lang="ts">
-	import { withBase } from '#lib/paths.js';
-	import { invalidateAll } from '$app/navigation';
-	import { onMount } from 'svelte';
-	import { EighthNotes, ListMusic, LoaderCircle, Plus, Search, User } from '@lucide/svelte';
+	import { refreshAll } from '$app/navigation';
+	import { resolvePath } from '#lib/utils/routing.js';
+	import { SvelteSet } from 'svelte/reactivity';
+	import {
+		ChevronLeft,
+		EighthNotes,
+		Eye,
+		ListMusic,
+		LoaderCircle,
+		Plus,
+		Search,
+		User
+	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
+	import { ModalHeader, ModalWrapper } from '#lib/components/ui/modal/index.js';
+	import AddMusicForm from '#lib/components/library/AddMusicForm.svelte';
+	import { getLibraries, getRootFolders, getScoringProfiles } from '#lib/api/settings.js';
+	import {
+		addMusicAlbum,
+		addMusicArtist,
+		bulkAddMusicAlbums,
+		getDeezerDiscography,
+		searchMusicToAdd
+	} from '#lib/api/music.js';
+	import { toasts } from '#lib/stores/toast.svelte.js';
+	import { getWritableRootFoldersForMediaType } from '#lib/utils/root-folders.js';
+	import type { RootFolderWithSpaceAndDefault as RootFolder } from '#lib/types/downloadClient.js';
 	import type {
-		MusicArtistSearchResult,
-		MusicRecordingHit,
-		MusicReleaseGroup
-	} from '#lib/server/music/types.js';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
+		MusicAddKind,
+		MusicAddProvider,
+		MusicAddReleases,
+		MusicAddRow
+	} from '#lib/types/music-add.js';
 
-	type Kind = 'artist' | 'album' | 'song';
+	/** The library fields this modal reads. */
+	type LibraryOption = {
+		id: string;
+		defaultRootFolderId?: string | null;
+		qualityProfileId?: string | null;
+		rootFolders?: Array<{ id: string }>;
+	};
+
+	/** Albums per bulk request, so a long discography reports progress. */
+	const DEEZER_BATCH = 5;
 
 	type Props = {
 		open: boolean;
 		onClose: () => void;
 		libraryId?: string | null;
-		/** What "default" resolves to here: the library's profile, or the instance default. */
-		defaultProfileName?: string | null;
 		/** The library's search-on-add default, the same setting the video add uses. */
 		defaultSearchOnAdd?: boolean;
 	};
 
-	let {
-		open,
-		onClose,
-		libraryId = null,
-		defaultProfileName = null,
-		defaultSearchOnAdd = true
-	}: Props = $props();
+	let { open, onClose, libraryId = null, defaultSearchOnAdd = true }: Props = $props();
 
-	let kind = $state<Kind>('artist');
-	let artistQuery = $state('');
-	let albumQuery = $state('');
-	let songQuery = $state('');
+	let provider = $state<MusicAddProvider>('deezer');
+	let kind = $state<MusicAddKind>('artist');
+	let query = $state('');
+	let artistFilter = $state('');
 	let searching = $state(false);
-	let busy = $state<string | null>(null);
-	let artistResults = $state<MusicArtistSearchResult[]>([]);
-	let albumResults = $state<MusicReleaseGroup[]>([]);
-	let songResults = $state<MusicRecordingHit[]>([]);
-	let message = $state<{ kind: 'error' | 'info'; text: string } | null>(null);
-	/** Assignment at the door: artist rows carry it, single albums carry it. */
-	let qualityProfiles = $state<Array<{ id: string; name: string }>>([]);
-	let qualityProfileId = $state('');
+	let results = $state<MusicAddRow[] | null>(null);
+	let searchError = $state<string | null>(null);
+	/** A reply for an older provider or tab must not overwrite a newer one. */
+	let searchRun = 0;
+	const brokenCovers = new SvelteSet<string>();
+
+	/** The row being configured; null while searching. */
+	let picked = $state<MusicAddRow | null>(null);
+	let submitting = $state(false);
+	let progress = $state<string | null>(null);
+	let addError = $state<string | null>(null);
+
+	let rootFolders = $state<RootFolder[]>([]);
+	let libraries = $state<LibraryOption[]>([]);
+	let scoringProfiles = $state<Awaited<ReturnType<typeof getScoringProfiles>>['profiles']>([]);
+	let selectedRootFolder = $state('');
+	let selectedScoringProfile = $state('');
 	let searchOnAdd = $state(true);
+	let monitored = $state(true);
+	let releases = $state<MusicAddReleases>('albums');
 
-	// Every open starts from the library's setting, like the video add does.
-	$effect(() => {
-		if (open) searchOnAdd = defaultSearchOnAdd;
-	});
-
-	onMount(() => {
-		void (async () => {
-			try {
-				const response = await fetch(withBase('/api/scoring-profiles?mediaKind=music'));
-				if (!response.ok) return;
-				const body = (await response.json()) as {
-					profiles?: Array<{ id: string; name: string }>;
-				};
-				qualityProfiles = (body.profiles ?? []).map((profile) => ({
-					id: profile.id,
-					name: profile.name
-				}));
-			} catch {
-				qualityProfiles = [];
-			}
-		})();
-	});
-
-	const canSearch = $derived(
+	const musicFolders = $derived(getWritableRootFoldersForMediaType(rootFolders, 'music'));
+	const targetLibrary = $derived(
+		libraries.find((library) =>
+			library.rootFolders?.some((folder) => folder.id === selectedRootFolder)
+		)
+	);
+	/** MusicBrainz can narrow an album or song search to one artist. */
+	const showArtistFilter = $derived(provider === 'musicbrainz' && kind !== 'artist');
+	const placeholder = $derived(
 		kind === 'artist'
-			? artistQuery.trim().length > 0
+			? m.music_artistPlaceholder()
 			: kind === 'album'
-				? artistQuery.trim().length > 0 || albumQuery.trim().length > 0
-				: artistQuery.trim().length > 0 || songQuery.trim().length > 0
+				? m.music_albumPlaceholder()
+				: m.music_songPlaceholder()
 	);
 
-	function resetResults() {
-		artistResults = [];
-		albumResults = [];
-		songResults = [];
-		message = null;
+	// Every open starts fresh, from the library's own settings.
+	$effect(() => {
+		if (!open) return;
+		picked = null;
+		addError = null;
+		searchOnAdd = defaultSearchOnAdd;
+		monitored = true;
+		releases = 'albums';
+		void loadOptions();
+	});
+
+	async function loadOptions() {
+		try {
+			const [folders, libraryData, profileData] = await Promise.all([
+				getRootFolders(),
+				getLibraries({ mediaType: 'music' }),
+				getScoringProfiles('music')
+			]);
+			rootFolders = folders;
+			libraries = libraryData.libraries ?? [];
+			scoringProfiles = profileData.profiles ?? [];
+
+			const writable = getWritableRootFoldersForMediaType(folders, 'music');
+			const current = libraries.find((library) => library.id === libraryId);
+			const folder =
+				writable.find((entry) => entry.id === current?.defaultRootFolderId) ??
+				writable.find((entry) => entry.isDefault) ??
+				writable[0];
+			selectedRootFolder = folder?.id ?? '';
+
+			const wanted = current?.qualityProfileId ?? profileData.defaultProfileId;
+			const profile =
+				scoringProfiles.find((entry) => entry.id === wanted) ??
+				scoringProfiles.find((entry) => entry.isDefault) ??
+				scoringProfiles[0];
+			selectedScoringProfile = profile?.id ?? '';
+		} catch (err) {
+			addError = err instanceof Error ? err.message : m.music_addFailed();
+		}
 	}
 
-	function setKind(next: Kind) {
-		if (kind === next) return;
-		kind = next;
-		resetResults();
+	/** Re-reads the current results so what was just added links to the library. */
+	async function refreshResults() {
+		const run = searchRun;
+		try {
+			const body = await searchMusicToAdd({
+				provider,
+				kind,
+				q: query.trim(),
+				artist: showArtistFilter ? artistFilter.trim() : undefined
+			});
+			if (run === searchRun) results = body.results;
+		} catch {
+			// The add already succeeded; the old results stay up.
+		}
 	}
 
 	async function search() {
-		if (!canSearch || searching) return;
-		searching = true;
-		resetResults();
-		try {
-			const params = new SvelteURLSearchParams({ type: kind });
-			if (kind === 'artist') params.set('q', artistQuery.trim());
-			if (kind === 'album') {
-				if (artistQuery.trim()) params.set('artist', artistQuery.trim());
-				if (albumQuery.trim()) params.set('album', albumQuery.trim());
-			}
-			if (kind === 'song') {
-				if (artistQuery.trim()) params.set('artist', artistQuery.trim());
-				if (songQuery.trim()) params.set('q', songQuery.trim());
-			}
-
-			const response = await fetch(withBase(`/api/music/search?${params}`));
-			const body = await response.json();
-			if (!response.ok) {
-				message = { kind: 'error', text: body.details ?? body.error ?? m.music_searchFailed() };
-				return;
-			}
-			if (kind === 'artist') artistResults = body.results ?? [];
-			if (kind === 'album') albumResults = body.results ?? [];
-			if (kind === 'song') songResults = body.results ?? [];
-
-			if ((body.results ?? []).length === 0) message = { kind: 'info', text: m.music_noResults() };
-		} catch (err) {
-			message = {
-				kind: 'error',
-				text: err instanceof Error ? err.message : m.music_searchFailed()
-			};
-		} finally {
+		const q = query.trim();
+		const run = ++searchRun;
+		searchError = null;
+		if (!q) {
+			results = null;
 			searching = false;
+			return;
 		}
-	}
-
-	async function addReleaseGroup(group: MusicReleaseGroup | { mbid: string }) {
-		if (busy) return;
-		busy = group.mbid;
-		message = null;
+		searching = true;
+		results = null;
 		try {
-			const response = await fetch(withBase('/api/music/albums'), {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({
-					releaseGroupMbid: group.mbid,
-					libraryId,
-					qualityProfileId: qualityProfileId || null,
-					searchOnAdd
-				})
+			const body = await searchMusicToAdd({
+				provider,
+				kind,
+				q,
+				artist: showArtistFilter ? artistFilter.trim() : undefined
 			});
-			const body = await response.json();
-			if (!response.ok) {
-				message = { kind: 'error', text: body.details ?? body.error ?? m.music_addFailed() };
-				return;
-			}
-			albumResults = albumResults.filter((entry) => entry.mbid !== group.mbid);
-			songResults = songResults.filter((entry) => entry.releaseGroup?.mbid !== group.mbid);
-			message = {
-				kind: 'info',
-				text: body.created
-					? m.music_addedAlbum({ title: body.album?.title ?? '' })
-					: m.music_alreadyInLibrary({ title: body.album?.title ?? '' })
-			};
-			await invalidateAll();
+			if (run === searchRun) results = body.results;
 		} catch (err) {
-			message = { kind: 'error', text: err instanceof Error ? err.message : m.music_addFailed() };
+			if (run === searchRun) {
+				searchError = err instanceof Error ? err.message : m.music_addSearchFailed();
+			}
 		} finally {
-			busy = null;
+			if (run === searchRun) searching = false;
 		}
 	}
 
-	/**
-	 * A discography is added in batches: each album costs a few MusicBrainz
-	 * requests at ~1.2 s, so the server writes up to 25 and reports what is left.
-	 * We keep calling until it says zero, showing progress rather than hanging.
-	 */
-	async function addArtist(artist: MusicArtistSearchResult) {
-		if (busy) return;
-		busy = artist.mbid;
-		message = null;
+	function setProvider(next: MusicAddProvider) {
+		if (provider === next) return;
+		provider = next;
+		void search();
+	}
+
+	function setKind(next: MusicAddKind) {
+		if (kind === next) return;
+		kind = next;
+		void search();
+	}
+
+	function pick(row: MusicAddRow) {
+		addError = null;
+		picked = row;
+	}
+
+	function close() {
+		if (!submitting) onClose();
+	}
+
+	/** MusicBrainz writes a discography in server-side batches of 25. */
+	async function addMusicBrainzArtist(row: MusicAddRow): Promise<number> {
 		let added = 0;
-		let batches = 0;
+		for (let batch = 0; batch < 12; batch += 1) {
+			const result = await addMusicArtist({
+				artist: { mbid: row.artistMbid!, name: row.title, sortName: row.sortName },
+				limit: 25,
+				primaryTypes:
+					releases === 'albums'
+						? ['Album']
+						: releases === 'albumsEps'
+							? ['Album', 'EP']
+							: ['Album', 'EP', 'Single'],
+				...addOptions()
+			});
+			added += result.added ?? 0;
+			if (!result.remaining) break;
+			progress = m.music_addingArtist({
+				artist: row.title,
+				added,
+				remaining: result.remaining
+			});
+		}
+		return added;
+	}
+
+	async function addDeezerArtist(row: MusicAddRow) {
+		const { albumIds } = await getDeezerDiscography(row.deezerArtistId!, releases);
+		let added = 0;
+		let failed = 0;
+		for (let index = 0; index < albumIds.length; index += DEEZER_BATCH) {
+			progress = m.music_addProgress({ done: index + 1, total: albumIds.length });
+			const result = await bulkAddMusicAlbums({
+				items: albumIds.slice(index, index + DEEZER_BATCH).map((id) => ({ deezerAlbumId: id })),
+				...addOptions()
+			});
+			added += result.added;
+			failed += result.errors.length;
+		}
+		return { found: albumIds.length, added, failed };
+	}
+
+	function addOptions() {
+		return {
+			libraryId: targetLibrary?.id ?? libraryId,
+			rootFolderId: selectedRootFolder,
+			qualityProfileId: selectedScoringProfile || null,
+			monitored,
+			searchOnAdd
+		};
+	}
+
+	async function add() {
+		const row = picked;
+		if (!row || submitting || !selectedRootFolder) return;
+		submitting = true;
+		addError = null;
+		progress = null;
+		const description = searchOnAdd ? m.music_addSearching() : undefined;
 		try {
-			for (;;) {
-				const response = await fetch(withBase('/api/music/artists'), {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({
-						artist: { mbid: artist.mbid, name: artist.name, sortName: artist.sortName ?? null },
-						limit: 25,
-						libraryId,
-						qualityProfileId: qualityProfileId || null,
-						searchOnAdd
-					})
-				});
-				const body = await response.json();
-				if (!response.ok) {
-					message = { kind: 'error', text: body.details ?? body.error ?? m.music_addFailed() };
-					return;
+			if (row.kind === 'artist') {
+				if (row.deezerArtistId) {
+					const { found, added, failed } = await addDeezerArtist(row);
+					if (found === 0) {
+						addError = m.music_addNoReleases();
+						return;
+					}
+					toasts.success(m.music_addedCount({ count: added, artist: row.title }), { description });
+					if (failed > 0) toasts.warning(m.music_addSomeFailed({ count: failed }));
+				} else {
+					const added = await addMusicBrainzArtist(row);
+					toasts.success(m.music_addedCount({ count: added, artist: row.title }), { description });
 				}
-				batches += 1;
-				added += body.added ?? 0;
-				message = {
-					kind: 'info',
-					text: m.music_addingArtist({
-						artist: artist.name,
-						added,
-						remaining: body.remaining ?? 0
-					})
-				};
-				await invalidateAll();
-				if (!body.remaining || batches >= 12) break;
+			} else {
+				const result = await addMusicAlbum({
+					releaseGroupMbid: row.releaseGroupMbid ?? undefined,
+					deezerAlbumId: row.deezerAlbumId ?? undefined,
+					...addOptions()
+				});
+				const title = result.album?.title ?? row.albumTitle ?? row.title;
+				const action = { label: m.action_view(), href: `/library/music/${result.albumId}` };
+				if (!result.created) {
+					toasts.info(m.music_alreadyInLibrary({ title }), { action });
+				} else if (result.album?.searchWarning) {
+					toasts.warning(m.music_addedAlbum({ title }), {
+						description: result.album.searchWarning,
+						action
+					});
+				} else {
+					toasts.success(m.music_addedAlbum({ title }), { description, action });
+				}
 			}
+			// Back to the results, so the next one can be added without searching again.
+			picked = null;
+			await Promise.all([refreshResults(), refreshAll()]);
 		} catch (err) {
-			message = { kind: 'error', text: err instanceof Error ? err.message : m.music_addFailed() };
+			addError = err instanceof Error ? err.message : m.music_addFailed();
 		} finally {
-			busy = null;
+			submitting = false;
+			progress = null;
 		}
 	}
 </script>
 
-<ModalWrapper {open} {onClose} maxWidth="2xl">
-	<div class="mb-1 flex items-start justify-between gap-4">
-		<div>
-			<h2 class="text-lg font-bold">{m.music_addMusic()}</h2>
-			<p class="mt-0.5 text-sm text-base-content/55">{m.music_addMusicHint()}</p>
+<ModalWrapper {open} onClose={close} maxWidth="2xl" labelledBy="music-add-title">
+	<span id="music-add-title" class="sr-only">{m.music_addMusic()}</span>
+	<ModalHeader title={m.music_addMusic()} onClose={close} />
+
+	{#if picked}
+		<AddMusicForm
+			kind={picked.kind === 'artist' ? 'artist' : 'album'}
+			title={picked.kind === 'song' ? (picked.albumTitle ?? picked.title) : picked.title}
+			subtitle={picked.subtitle}
+			coverUrl={picked.imageUrl && !brokenCovers.has(picked.imageUrl) ? picked.imageUrl : null}
+			rootFolders={musicFolders}
+			{scoringProfiles}
+			bind:selectedRootFolder
+			bind:selectedScoringProfile
+			bind:searchOnAdd
+			bind:monitored
+			error={addError}
+		/>
+
+		{#if picked.kind === 'song'}
+			<p class="mt-2 text-sm text-base-content/70">
+				{m.music_addSongNote({ song: picked.title })}
+			</p>
+		{/if}
+
+		{#if picked.kind === 'artist'}
+			<label class="form-control mt-4 block min-w-0" for="music-add-releases">
+				<span class="label-text mb-1 flex items-center gap-2 font-medium">
+					<ListMusic class="h-4 w-4 shrink-0" />
+					{m.music_releasesLabel()}
+				</span>
+				<select
+					id="music-add-releases"
+					class="select-bordered select w-full"
+					bind:value={releases}
+					disabled={submitting}
+				>
+					<option value="albums">{m.music_releasesAlbums()}</option>
+					<option value="albumsEps">{m.music_releasesAlbumsEps()}</option>
+					<option value="all">{m.music_releasesAll()}</option>
+				</select>
+			</label>
+		{/if}
+
+		{#if progress}
+			<p class="mt-3 text-sm text-base-content/70" role="status">{progress}</p>
+		{/if}
+
+		<div class="modal-action mt-6 flex-wrap gap-2 border-t border-base-300 pt-4">
+			<button
+				type="button"
+				class="btn mr-auto gap-1 btn-ghost"
+				disabled={submitting}
+				onclick={() => (picked = null)}
+			>
+				<ChevronLeft class="h-4 w-4" />
+				{m.action_back()}
+			</button>
+			<button type="button" class="btn btn-ghost" disabled={submitting} onclick={close}>
+				{m.action_cancel()}
+			</button>
+			<button
+				type="button"
+				class="btn gap-2 btn-primary"
+				disabled={submitting || !selectedRootFolder}
+				onclick={add}
+			>
+				{#if submitting}
+					<LoaderCircle class="h-4 w-4 animate-spin" />
+				{:else}
+					<Plus class="h-4 w-4" />
+				{/if}
+				{picked.kind === 'artist' ? m.music_addArtist() : m.music_add()}
+			</button>
 		</div>
-		<button class="btn btn-circle btn-ghost btn-sm" onclick={onClose} aria-label={m.action_close()}
-			>✕</button
-		>
-	</div>
-
-	<div class="tabs-box mt-3 tabs w-fit tabs-sm">
-		<button
-			class="tab gap-1.5"
-			class:tab-active={kind === 'artist'}
-			onclick={() => setKind('artist')}
-		>
-			<User class="h-3.5 w-3.5" />{m.music_tabArtist()}
-		</button>
-		<button
-			class="tab gap-1.5"
-			class:tab-active={kind === 'album'}
-			onclick={() => setKind('album')}
-		>
-			<EighthNotes class="h-3.5 w-3.5" />{m.music_tabAlbum()}
-		</button>
-		<button class="tab gap-1.5" class:tab-active={kind === 'song'} onclick={() => setKind('song')}>
-			<ListMusic class="h-3.5 w-3.5" />{m.music_tabSong()}
-		</button>
-	</div>
-
-	<div class="mt-4 flex flex-wrap items-end gap-2">
-		<label class="form-control w-full sm:w-80">
-			<span class="mb-1 text-xs text-base-content/55">{m.common_qualityProfile()}</span>
-			<select class="select-bordered select select-sm" bind:value={qualityProfileId}>
-				<option value="">
-					{defaultProfileName
-						? m.music_useDefaultProfile({ name: defaultProfileName })
-						: m.common_default()}
-				</option>
-				{#each qualityProfiles as profile (profile.id)}
-					<option value={profile.id}>{profile.name}</option>
-				{/each}
-			</select>
-		</label>
-		<label class="flex cursor-pointer items-center gap-3 pb-1">
-			<input type="checkbox" class="toggle toggle-sm toggle-success" bind:checked={searchOnAdd} />
-			<span class="flex items-center gap-1.5 text-sm">
-				<Search class="h-4 w-4 shrink-0" />
-				{m.library_add_searchImmediately()}
-			</span>
-		</label>
-	</div>
-
-	<form
-		class="mt-4 flex flex-col gap-2 sm:flex-row"
-		onsubmit={(event) => {
-			event.preventDefault();
-			search();
-		}}
-	>
-		<label class="input w-full">
-			<input
-				class="grow"
-				placeholder={m.music_artistPlaceholder()}
-				bind:value={artistQuery}
-				aria-label={m.music_tabArtist()}
-			/>
-		</label>
-		{#if kind === 'album'}
-			<input
-				class="input w-full"
-				placeholder={m.music_albumPlaceholder()}
-				bind:value={albumQuery}
-				aria-label={m.music_tabAlbum()}
-			/>
-		{/if}
-		{#if kind === 'song'}
-			<input
-				class="input w-full"
-				placeholder={m.music_songPlaceholder()}
-				bind:value={songQuery}
-				aria-label={m.music_songLabel()}
-			/>
-		{/if}
-		<button class="btn gap-1.5 btn-primary" type="submit" disabled={!canSearch || searching}>
-			{#if searching}
-				<LoaderCircle class="h-4 w-4 animate-spin" />
-			{:else}
-				<Search class="h-4 w-4" />
-			{/if}
-			{m.music_search()}
-		</button>
-	</form>
-
-	{#if message}
-		<p class="mt-3 text-sm {message.kind === 'error' ? 'text-error' : 'text-base-content/70'}">
-			{message.text}
-		</p>
-	{/if}
-
-	<div class="mt-4 max-h-[55vh] overflow-y-auto pr-1">
-		{#if artistResults.length > 0}
-			<ul class="divide-y divide-base-content/10">
-				{#each artistResults as artist (artist.mbid)}
-					<li class="flex items-center justify-between gap-3 py-2.5">
-						<div class="min-w-0">
-							<p class="truncate font-medium">{artist.name}</p>
-							<p class="truncate text-xs text-base-content/55">
-								{[artist.type, artist.country, artist.disambiguation].filter(Boolean).join(' · ')}
-							</p>
-						</div>
+	{:else}
+		<div class="space-y-4">
+			<div>
+				<span class="mb-1 block text-sm font-medium">{m.music_addProvider()}</span>
+				<div class="join w-full" role="group" aria-label={m.music_addProvider()}>
+					{#each [['deezer', 'Deezer'], ['musicbrainz', 'MusicBrainz']] as const as [value, label] (value)}
 						<button
-							class="btn gap-1.5 btn-outline btn-sm"
-							disabled={busy !== null}
-							onclick={() => addArtist(artist)}
+							type="button"
+							class="btn join-item flex-1 btn-sm {provider === value ? 'btn-primary' : ''}"
+							aria-pressed={provider === value}
+							onclick={() => setProvider(value)}
 						>
-							{#if busy === artist.mbid}
-								<LoaderCircle class="h-4 w-4 animate-spin" />
-							{:else}
-								<Plus class="h-4 w-4" />
-							{/if}
-							{m.music_addArtist()}
+							{label}
 						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-
-		{#if albumResults.length > 0}
-			<ul class="divide-y divide-base-content/10">
-				{#each albumResults as group (group.mbid)}
-					<li class="flex items-center justify-between gap-3 py-2.5">
-						<div class="min-w-0">
-							<p class="truncate font-medium">
-								{group.title}
-								{#if group.year}<span class="text-base-content/45">({group.year})</span>{/if}
-							</p>
-							<p class="truncate text-xs text-base-content/55">
-								{[group.artist.name, group.primaryType, ...(group.secondaryTypes ?? [])]
-									.filter(Boolean)
-									.join(' · ')}
-							</p>
-						</div>
-						<button
-							class="btn gap-1.5 btn-outline btn-sm"
-							disabled={busy !== null}
-							onclick={() => addReleaseGroup(group)}
-						>
-							{#if busy === group.mbid}
-								<LoaderCircle class="h-4 w-4 animate-spin" />
-							{:else}
-								<Plus class="h-4 w-4" />
-							{/if}
-							{m.music_add()}
-						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-
-		{#if songResults.length > 0}
-			<ul class="divide-y divide-base-content/10">
-				{#each songResults as song (song.mbid)}
-					<li class="flex items-center justify-between gap-3 py-2.5">
-						<div class="min-w-0">
-							<p class="truncate font-medium">{song.title}</p>
-							<p class="truncate text-xs text-base-content/55">
-								{song.artistCredit}
-								{#if song.releaseGroup}· {song.releaseGroup.title}{/if}
-							</p>
-						</div>
-						{#if song.releaseGroup}
-							<button
-								class="btn gap-1.5 btn-outline btn-sm"
-								disabled={busy !== null}
-								onclick={() => addReleaseGroup({ mbid: song.releaseGroup!.mbid })}
-							>
-								{#if busy === song.releaseGroup.mbid}
-									<LoaderCircle class="h-4 w-4 animate-spin" />
-								{:else}
-									<Plus class="h-4 w-4" />
-								{/if}
-								{m.music_addAlbumContaining()}
-							</button>
-						{:else}
-							<span class="text-xs text-base-content/40">{m.music_noAlbumForSong()}</span>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-
-		{#if !searching && !message && artistResults.length === 0 && albumResults.length === 0 && songResults.length === 0}
-			<div class="rounded-box border border-dashed border-base-content/15 px-6 py-10 text-center">
-				<Search class="mx-auto mb-2 h-6 w-6 text-base-content/25" />
-				<p class="text-sm text-base-content/55">{m.music_addMusicHint()}</p>
+					{/each}
+				</div>
+				<p class="mt-1 text-xs text-base-content/60">
+					{provider === 'deezer' ? m.music_providerDeezerHint() : m.music_providerMusicBrainzHint()}
+				</p>
 			</div>
-		{/if}
-	</div>
+
+			<div role="tablist" class="tabs-box tabs w-fit tabs-sm">
+				{#each [['artist', m.music_tabArtist()], ['album', m.music_tabAlbum()], ['song', m.music_tabSong()]] as [value, label] (value)}
+					<button
+						type="button"
+						role="tab"
+						class="tab {kind === value ? 'tab-active' : ''}"
+						aria-selected={kind === value}
+						onclick={() => setKind(value as MusicAddKind)}
+					>
+						{label}
+					</button>
+				{/each}
+			</div>
+
+			<form
+				class="space-y-2"
+				onsubmit={(event) => {
+					event.preventDefault();
+					void search();
+				}}
+			>
+				<div class="join w-full">
+					<input
+						class="input-bordered input join-item w-full"
+						bind:value={query}
+						{placeholder}
+						aria-label={placeholder}
+					/>
+					<button
+						class="btn join-item gap-2 btn-primary"
+						type="submit"
+						disabled={!query.trim() || searching}
+					>
+						{#if searching}
+							<LoaderCircle class="h-4 w-4 animate-spin" />
+						{:else}
+							<Search class="h-4 w-4" />
+						{/if}
+						<span class="hidden sm:inline">{m.music_search()}</span>
+					</button>
+				</div>
+				{#if showArtistFilter}
+					<input
+						class="input-bordered input w-full input-sm"
+						bind:value={artistFilter}
+						placeholder={m.music_addArtistFilter()}
+						aria-label={m.music_addArtistFilter()}
+					/>
+				{/if}
+			</form>
+
+			{#if searchError}
+				<div class="alert text-sm alert-error"><span>{searchError}</span></div>
+			{/if}
+
+			{#if searching}
+				<div class="flex justify-center py-8">
+					<LoaderCircle class="h-6 w-6 animate-spin text-base-content/40" />
+				</div>
+			{:else if results && results.length > 0}
+				<ul class="max-h-96 divide-y divide-base-content/10 overflow-y-auto">
+					{#each results as row (row.key)}
+						<li class="flex items-center gap-3 py-2">
+							{#if row.imageUrl && !brokenCovers.has(row.imageUrl)}
+								<img
+									src={row.imageUrl}
+									alt=""
+									loading="lazy"
+									class="h-12 w-12 shrink-0 object-cover {row.kind === 'artist'
+										? 'rounded-full'
+										: 'rounded-md'}"
+									onerror={() => brokenCovers.add(row.imageUrl!)}
+								/>
+							{:else}
+								<div
+									class="flex h-12 w-12 shrink-0 items-center justify-center bg-base-300 {row.kind ===
+									'artist'
+										? 'rounded-full'
+										: 'rounded-md'}"
+								>
+									{#if row.kind === 'artist'}
+										<User class="h-5 w-5 text-base-content/30" />
+									{:else}
+										<EighthNotes class="h-5 w-5 text-base-content/30" />
+									{/if}
+								</div>
+							{/if}
+							<div class="min-w-0 flex-1">
+								<div class="truncate text-sm font-medium">
+									{row.title}
+									{#if row.year}
+										<span class="font-normal text-base-content/50">({row.year})</span>
+									{/if}
+								</div>
+								<div class="truncate text-xs text-base-content/60">
+									{[row.subtitle, row.kind === 'song' ? row.albumTitle : null]
+										.filter(Boolean)
+										.join(' · ')}
+								</div>
+							</div>
+							{#if row.libraryItemId}
+								<span class="badge shrink-0 badge-ghost badge-sm">
+									{m.library_import_inLibrary()}
+								</span>
+								<a
+									class="btn shrink-0 gap-1 btn-sm"
+									href={row.kind === 'artist'
+										? resolvePath(`/library/music/artist/${row.libraryItemId}`)
+										: resolvePath(`/library/music/${row.libraryItemId}`)}
+									onclick={close}
+								>
+									<Eye class="h-4 w-4" />
+									{m.action_view()}
+								</a>
+							{:else if row.kind === 'song' && !row.releaseGroupMbid && !row.deezerAlbumId}
+								<span class="text-xs text-base-content/40">{m.music_noAlbumForSong()}</span>
+							{:else}
+								<button type="button" class="btn shrink-0 gap-1 btn-sm" onclick={() => pick(row)}>
+									<Plus class="h-4 w-4" />
+									{m.music_add()}
+								</button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{:else if !searchError}
+				<div class="rounded-box border border-dashed border-base-content/20 py-8 text-center">
+					<p class="text-sm text-base-content/60">
+						{results ? m.music_noResults() : m.music_addMusicHint()}
+					</p>
+				</div>
+			{/if}
+		</div>
+	{/if}
 </ModalWrapper>

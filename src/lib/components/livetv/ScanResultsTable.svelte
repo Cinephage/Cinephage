@@ -263,9 +263,9 @@
 	<!-- Bulk Actions -->
 	{#if someSelected && statusFilter === 'pending'}
 		<div class="mb-4 flex items-center gap-3 rounded-lg bg-primary/10 p-3">
-			<span class="text-sm font-medium"
-				>{m.livetv_scanResults_selectedCount({ count: selectedIds.size })}</span
-			>
+			<span class="text-sm font-medium">
+				{m.livetv_scanResults_selectedCount({ count: selectedIds.size })}
+			</span>
 			<button
 				class="btn btn-sm btn-success"
 				onclick={approveSelected}
