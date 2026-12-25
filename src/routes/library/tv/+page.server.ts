@@ -41,9 +41,12 @@ export const load: PageServerLoad = async ({ url }) => {
 		const defaultLibrary =
 			availableLibraries.find((library) => library.isDefault) ?? availableLibraries[0] ?? null;
 		const selectedLibrary =
-			availableLibraries.find(
-				(library) => library.slug === requestedLibraryScope || library.id === requestedLibraryScope
-			) ?? defaultLibrary;
+			requestedLibraryScope === 'all'
+				? null
+				: (availableLibraries.find(
+						(library) =>
+							library.slug === requestedLibraryScope || library.id === requestedLibraryScope
+					) ?? defaultLibrary);
 		const hasSubLibraries = availableLibraries.some((library) => !library.isDefault);
 		const isSubLibraryScope = Boolean(selectedLibrary && !selectedLibrary.isDefault);
 
@@ -448,7 +451,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			preferOriginalTitleDefault,
 			filters: {
 				sort,
-				library: selectedLibrary?.slug ?? '',
+				library: requestedLibraryScope === 'all' ? 'all' : (selectedLibrary?.slug ?? ''),
 				monitored,
 				status,
 				progress,
@@ -530,10 +533,12 @@ export const actions: Actions = {
 			const defaultLibrary =
 				availableLibraries.find((library) => library.isDefault) ?? availableLibraries[0] ?? null;
 			const selectedLibrary =
-				availableLibraries.find(
-					(library) =>
-						library.slug === requestedLibraryScope || library.id === requestedLibraryScope
-				) ?? defaultLibrary;
+				requestedLibraryScope === 'all'
+					? null
+					: (availableLibraries.find(
+							(library) =>
+								library.slug === requestedLibraryScope || library.id === requestedLibraryScope
+						) ?? defaultLibrary);
 
 			if (!selectedLibrary) {
 				// Global toggle across every series - no scoping needed for the cascade.

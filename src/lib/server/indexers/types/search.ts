@@ -68,6 +68,11 @@ export interface BaseSearchCriteria {
 	 * in-flight work - notably closing headless browsers promptly.
 	 */
 	signal?: AbortSignal;
+	/**
+	 * When the search is given up, with only what has come in by then (epoch ms).
+	 * Optional extra requests must not run into it.
+	 */
+	deadline?: number;
 }
 
 // =============================================================================
@@ -312,12 +317,20 @@ export function createTextOnlyCriteria<T extends SearchCriteria>(criteria: T): T
 }
 
 /**
- * Create criteria for ID-based search.
- * Keeps query text alongside IDs for indexers that need both (Newznab).
- * IDs and query work as complementary filters, not alternatives.
+ * Create criteria with the title text removed (for a search by IDs alone).
+ * The year goes with it for movies, where it is only ever a part of the text query.
  */
 export function createIdOnlyCriteria<T extends SearchCriteria>(criteria: T): T {
-	return { ...criteria };
+	const copy = { ...criteria };
+
+	if (isMovieSearch(copy)) {
+		delete copy.query;
+		delete copy.year;
+	} else if (isTvSearch(copy)) {
+		delete copy.query;
+	}
+
+	return copy;
 }
 
 /**

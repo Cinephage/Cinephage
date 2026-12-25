@@ -216,7 +216,8 @@
 	function detailHref(row: MediaRequest): string {
 		if (row.mediaType === 'music') {
 			if (row.albumId) return resolvePath(`/library/music/${row.albumId}`);
-			return resolvePath(row.mbid ? `/discover/music/${row.mbid}` : '/requests');
+			const albumRef = row.mbid ?? (row.deezerAlbumId && `deezer-album-${row.deezerAlbumId}`);
+			return resolvePath(albumRef ? `/discover/music/${albumRef}` : '/requests');
 		}
 		return resolvePath(
 			row.mediaType === 'movie' ? `/discover/movie/${row.tmdbId}` : `/discover/tv/${row.tmdbId}`
@@ -459,9 +460,9 @@
 													{/if}
 												</a>
 												{#if row.autoApproved}
-													<span class="badge badge-outline badge-xs"
-														>{m.requests_autoApproved()}</span
-													>
+													<span class="badge badge-outline badge-xs">
+														{m.requests_autoApproved()}
+													</span>
 												{/if}
 											</div>
 											{#if scopeSummary(row)}
@@ -475,6 +476,11 @@
 											{#if row.desiredResolution}
 												<div class="mt-0.5 text-xs text-base-content/50">
 													{m.requests_profileResolution({ range: row.desiredResolution })}
+												</div>
+											{/if}
+											{#if row.maxResolution}
+												<div class="mt-0.5 text-xs text-base-content/50">
+													{m.requests_maxResolution({ resolution: row.maxResolution })}
 												</div>
 											{/if}
 											{#if (row.status === 'declined' || row.status === 'expired') && row.declineReason}

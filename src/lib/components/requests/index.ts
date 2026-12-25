@@ -1,5 +1,9 @@
 export { default as RequestStatusBadge } from './RequestStatusBadge.svelte';
 export { default as QuotaSummary } from './QuotaSummary.svelte';
+export { default as SelectableProfiles } from './SelectableProfiles.svelte';
+export { default as SelectableResolutions } from './SelectableResolutions.svelte';
+export { default as CeilingWarning } from './CeilingWarning.svelte';
+export { default as UserQualityLimits } from './UserQualityLimits.svelte';
 export { default as RequestModal } from './RequestModal.svelte';
 export { default as RequestButton } from './RequestButton.svelte';
 export { default as NotificationBell } from './NotificationBell.svelte';

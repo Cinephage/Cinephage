@@ -51,6 +51,7 @@ settings:
 caps:
   categories:
     '2000': Movies
+    '3000': Audio
     '5000': TV
     '5070': TV/Anime
     '6000': XXX
@@ -77,9 +78,13 @@ caps:
     - id: Anime
       cat: '5070'
       desc: Anime
+    - id: Music
+      cat: '3000'
+      desc: Music
 
   modes:
     search: [q]
+    music-search: [q]
     tv-search: [q, season, ep]
     movie-search: [q]
 

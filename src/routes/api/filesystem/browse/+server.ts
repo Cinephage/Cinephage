@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types';
 import { readdir, stat } from 'fs/promises';
-import { join, dirname, resolve } from 'path';
+import { extname, join, dirname, resolve } from 'path';
 import { homedir } from 'os';
 import {
 	isManagedRootPath,
@@ -8,6 +8,7 @@ import {
 	isPathInsideManagedRoot
 } from '#lib/server/filesystem/path-guard.js';
 import { isVideoFile } from '#lib/server/library/media-info.js';
+import { AUDIO_EXTENSIONS } from '#lib/server/music/audio-folder.js';
 
 export interface DirectoryEntry {
 	name: string;
@@ -99,9 +100,12 @@ export const GET: RequestHandler = async ({ url }) => {
 				items
 					.filter((item) => item.isFile())
 					.filter((item) => !item.name.startsWith('.'))
-					.filter((item) =>
-						fileFilter === 'video' ? isVideoFile(join(requestedPath, item.name)) : true
-					)
+					.filter((item) => {
+						if (fileFilter === 'video') return isVideoFile(join(requestedPath, item.name));
+						if (fileFilter === 'audio')
+							return AUDIO_EXTENSIONS.has(extname(item.name).toLowerCase());
+						return true;
+					})
 					.map(async (item) => {
 						const filePath = join(requestedPath, item.name);
 						const fileStats = await stat(filePath);

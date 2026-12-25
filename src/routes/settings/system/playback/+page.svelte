@@ -457,9 +457,9 @@
 									<option value={card.id}>{cardLabel(card)}</option>
 								{/each}
 								{#if settings.transcodeVaapiDevice && !vaapiCards.some((card) => card.id === settings?.transcodeVaapiDevice)}
-									<option value={settings.transcodeVaapiDevice}
-										>{settings.transcodeVaapiDevice}</option
-									>
+									<option value={settings.transcodeVaapiDevice}>
+										{settings.transcodeVaapiDevice}
+									</option>
 								{/if}
 							</select>
 						</div>

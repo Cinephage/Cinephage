@@ -176,6 +176,18 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: true
 	},
 	{
+		id: 'music-catalog-refresh',
+		name: 'Refresh Music Catalog',
+		description:
+			'Keep a local copy of MusicBrainz for library artists, so their pages open without waiting. Each artist is re-read weekly.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/music-catalog-refresh',
+		intervalKey: 'music_catalog_refresh_interval_hours',
+		defaultIntervalHours: 1,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'historyCleanup',
 		name: 'History Cleanup',
 		description: 'Automatically purge old history entries based on the retention period setting',

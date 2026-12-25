@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowLeft, MoreHorizontal } from '@lucide/svelte';
+	import { ArrowLeft, ChevronDown, MoreHorizontal } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import type { DetailAction } from './detail-actions.js';
@@ -8,7 +8,8 @@
 
 	interface Props {
 		backHref: string;
-		backLabel: string;
+		/** Null shows a plain "Back", for pages that return to wherever the user was. */
+		backLabel: string | null;
 		actions?: DetailAction[];
 		menu?: DetailAction[];
 		onBack?: (event: MouseEvent) => void;
@@ -37,7 +38,9 @@
 		class="btn gap-1.5 btn-ghost text-base-content/60 btn-sm"
 	>
 		<ArrowLeft size={16} />
-		<span class="sm:inline">{m.library_backTo({ name: backLabel })}</span>
+		<span class="sm:inline">
+			{backLabel === null ? m.action_back() : m.library_backTo({ name: backLabel })}
+		</span>
 	</a>
 
 	<div class="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -55,7 +58,9 @@
 				</a>
 			{:else if action.iconOnly}
 				<button
-					class="btn hidden btn-sm sm:flex {buttonTone(action)}"
+					class="btn hidden btn-sm disabled:pointer-events-auto disabled:cursor-not-allowed sm:flex {buttonTone(
+						action
+					)}"
 					title={action.label}
 					aria-label={action.label}
 					disabled={action.disabled || action.busy}
@@ -67,6 +72,38 @@
 						<Icon size={16} />
 					{/if}
 				</button>
+			{:else if action.dropdown?.length}
+				<!-- Opens a menu of equivalent ways to do the job instead of doing
+				     one of its own - same shape as the library list's "Monitoring"
+				     dropdown. -->
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div class="dropdown dropdown-end hidden sm:block" onkeydown={blurOnEscape}>
+					<div
+						tabindex="0"
+						role="button"
+						class="btn gap-1.5 btn-sm {buttonTone(action)}"
+						aria-label={action.label}
+					>
+						<Icon size={14} />
+						{action.label}
+						<ChevronDown size={14} />
+					</div>
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<ul
+						tabindex="0"
+						class="dropdown-content menu z-50 w-56 rounded-box border border-base-content/10 bg-base-200 p-2 shadow-lg"
+					>
+						{#each action.dropdown as entry (entry.key)}
+							{@const MenuIcon = entry.icon}
+							<li>
+								<button disabled={entry.disabled || entry.busy} onclick={() => entry.onSelect?.()}>
+									<MenuIcon size={16} />
+									{entry.label}
+								</button>
+							</li>
+						{/each}
+					</ul>
+				</div>
 			{:else}
 				<button
 					class="btn hidden gap-1.5 btn-sm sm:flex {buttonTone(action)}"

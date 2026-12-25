@@ -424,14 +424,14 @@
 									<span class="badge {syncStatus.class} badge-sm">{syncStatus.text}</span>
 								{/if}
 								{#if account.lastSyncAt}
-									<span class="text-xs opacity-50"
-										>{formatDisplayDate(account.lastSyncAt, {
+									<span class="text-xs opacity-50">
+										{formatDisplayDate(account.lastSyncAt, {
 											month: 'short',
 											day: 'numeric',
 											hour: 'numeric',
 											minute: '2-digit'
-										})}</span
-									>
+										})}
+									</span>
 								{/if}
 								{#if account.lastSyncError}
 									<span class="text-xs text-error" title={account.lastSyncError}>Error</span>
