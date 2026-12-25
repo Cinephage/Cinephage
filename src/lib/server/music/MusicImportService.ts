@@ -49,6 +49,7 @@ import { musicFileService } from './MusicFileService.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { musicFileTier } from './album-quality.js';
 import { recordMusicImportFailure, resolveMusicImportFailures } from './music-reports.js';
+import { removeUsenetSource, type ImportedCopy } from './usenet-source.js';
 
 const logger = createChildLogger({ module: 'MusicImportService', logDomain: 'imports' });
 
@@ -101,6 +102,7 @@ export class MusicImportService {
 	 * Imports currently running, by queue id. The monitor can ask for the same
 	 * download from more than one path in a single cycle (a completion event and
 	 * the poll loop both fire), and a second copy of a 1 GB album is real work.
+	 * An import a person starts from the album page counts as well.
 	 */
 	private readonly inFlight = new Set<string>();
 
@@ -231,7 +233,11 @@ export class MusicImportService {
 		) {
 			throw new ValidationError('The download has not finished yet');
 		}
+		if (this.inFlight.has(row.id)) {
+			throw new ValidationError('This download is already being imported');
+		}
 
+		this.inFlight.add(row.id);
 		try {
 			const result = await this.importFolder(albumId, this.resolveLocalPath(row), {
 				queueId: queueRow.id,
@@ -250,6 +256,8 @@ export class MusicImportService {
 				{ terminalImport: true }
 			);
 			throw error;
+		} finally {
+			this.inFlight.delete(row.id);
 		}
 	}
 
@@ -258,7 +266,8 @@ export class MusicImportService {
 	 *
 	 * Copy rather than move: the download keeps seeding, which is what a torrent
 	 * download is for. Existing destination files are skipped, so a retry does not
-	 * duplicate work or overwrite an import someone already fixed up.
+	 * duplicate work or overwrite an import someone already fixed up. A usenet
+	 * download has no such use, so its folder is removed once all of it is here.
 	 */
 	async importFolder(
 		albumId: string,
@@ -286,7 +295,12 @@ export class MusicImportService {
 		const queueRow = options.queueId
 			? db
 					.select({
+						id: downloadQueue.id,
+						title: downloadQueue.title,
 						status: downloadQueue.status,
+						protocol: downloadQueue.protocol,
+						outputPath: downloadQueue.outputPath,
+						downloadClientId: downloadQueue.downloadClientId,
 						importedPath: downloadQueue.importedPath,
 						isUpgrade: downloadQueue.isUpgrade
 					})
@@ -400,24 +414,28 @@ export class MusicImportService {
 
 		await fs.mkdir(destinationFolder, { recursive: true });
 
-		let imported = 0;
+		const copies: ImportedCopy[] = [];
 		if (replaces) {
-			imported = await this.replaceFiles(
+			const placed = await this.replaceFiles(
 				albumId,
 				destinationFolder,
 				planned,
 				trackIdByPath,
 				album.mediaItemId
 			);
+			for (const { file, relativePath } of placed) {
+				const target = path.join(destinationFolder, relativePath);
+				copies.push({ source: file.absolutePath, target, existed: false });
+			}
 		} else {
 			for (const { file, relativePath } of planned) {
 				const target = path.join(destinationFolder, relativePath);
 				await fs.mkdir(path.dirname(target), { recursive: true });
-				await this.placeFile(file.absolutePath, target, {
+				const existed = await this.placeFile(file.absolutePath, target, {
 					...options,
 					preserveSymlinks: rootFolder.preserveSymlinks ?? false
 				});
-				imported += 1;
+				copies.push({ source: file.absolutePath, target, existed });
 			}
 			await this.indexFiles(albumId, destinationFolder, planned, trackIdByPath, album.mediaItemId);
 		}
@@ -436,7 +454,7 @@ export class MusicImportService {
 		logger.info(
 			{
 				albumId,
-				files: imported,
+				files: copies.length,
 				matched: matches.length,
 				unmatched: unmatched.length,
 				destinationFolder
@@ -444,11 +462,13 @@ export class MusicImportService {
 			'[MusicImport] album imported'
 		);
 
+		if (queueRow) await removeUsenetSource(queueRow, source, copies);
+
 		return {
 			albumId,
 			status: 'imported',
 			albumPath: destinationFolder,
-			filesImported: imported,
+			filesImported: copies.length,
 			tracksMatched: matches.length,
 			unmatchedFiles: unmatched.map((file) => file.fileName),
 			importedFiles: this.toImportedFiles(planned, trackIdByPath)
@@ -508,7 +528,10 @@ export class MusicImportService {
 		}
 	}
 
-	/** An existing target means an earlier import placed it; it is left alone. */
+	/**
+	 * An existing target means an earlier import placed it; it is left alone.
+	 * Returns whether that was the case.
+	 */
 	private async placeFile(
 		source: string,
 		target: string,
@@ -517,8 +540,8 @@ export class MusicImportService {
 			preferHardlink?: boolean;
 			preserveSymlinks?: boolean;
 		}
-	): Promise<void> {
-		if (await fs.lstat(target).catch(() => null)) return;
+	): Promise<boolean> {
+		if (await fs.lstat(target).catch(() => null)) return true;
 
 		const result =
 			options.importMode === 'move'
@@ -535,14 +558,16 @@ export class MusicImportService {
 						: null;
 		if (result) {
 			if (!result.success) throw new ValidationError(result.error ?? `Could not place ${target}`);
-			return;
+			return false;
 		}
 
 		try {
 			await fs.copyFile(source, target, constants.COPYFILE_EXCL);
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+			return true;
 		}
+		return false;
 	}
 
 	/**
@@ -562,7 +587,7 @@ export class MusicImportService {
 		planned: PlannedFile[],
 		trackIdByPath: Map<string, string | null>,
 		mediaItemId: string | null
-	): Promise<number> {
+	): Promise<PlannedFile[]> {
 		const profile = musicProfileService.resolveForAlbum(albumId);
 		const present = db.select().from(trackFiles).where(eq(trackFiles.albumId, albumId)).all();
 
@@ -607,7 +632,7 @@ export class MusicImportService {
 				);
 			}
 		}
-		return placed.length;
+		return placed;
 	}
 
 	/** `relativePath`, numbered when another track's file already has that name. */
