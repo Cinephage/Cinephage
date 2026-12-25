@@ -382,3 +382,11 @@ export function hasDolbyVisionWithoutFallback(title: string): boolean {
 	// DV without any HDR indicator and not from known fallback sources
 	return !hasHdrFallback && !isRemux && !isBluray && !isHulu;
 }
+
+/** Every pattern above that names an audio or HDR tag. */
+export const AUDIO_TAG_PATTERNS: RegExp[] = [
+	...AUDIO_CODEC_PATTERNS.map(({ pattern }) => pattern),
+	...ATMOS_PATTERNS,
+	...CHANNEL_PATTERNS.map(({ pattern }) => pattern),
+	...HDR_DETECTORS.flatMap(({ patterns }) => patterns)
+];

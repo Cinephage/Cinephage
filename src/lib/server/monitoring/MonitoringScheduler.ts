@@ -137,6 +137,8 @@ export interface TaskResult {
 	itemsGrabbed: number;
 	errors: number;
 	executedAt: Date;
+	/** Task-specific counts, kept in the task history next to the ones above */
+	details?: Record<string, number>;
 }
 
 /**
@@ -873,7 +875,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					await taskHistoryService.completeTask(ctx.historyId, {
 						itemsProcessed: result.itemsProcessed,
 						itemsGrabbed: result.itemsGrabbed,
-						errors: result.errors
+						errors: result.errors,
+						...result.details
 					});
 				} catch (historyError) {
 					logger.warn(
@@ -1199,7 +1202,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					await taskHistoryService.completeTask(ctx.historyId, {
 						itemsProcessed: result.itemsProcessed,
 						itemsGrabbed: result.itemsGrabbed,
-						errors: result.errors
+						errors: result.errors,
+						...result.details
 					});
 				} catch (historyError) {
 					logger.warn(

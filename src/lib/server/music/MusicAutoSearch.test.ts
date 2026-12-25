@@ -43,7 +43,10 @@ describe('autoSearchAlbum looking for an upgrade', () => {
 			errorKind: 'no-results'
 		});
 		expect(grabAlbum).toHaveBeenCalledTimes(1);
-		expect(searchForAlbum).not.toHaveBeenCalledWith(ALBUM.id, { soulseek: true });
+		expect(searchForAlbum).not.toHaveBeenCalledWith(
+			ALBUM.id,
+			expect.objectContaining({ soulseek: true })
+		);
 	});
 });
 

@@ -110,6 +110,18 @@ export function extractSource(title: string): SourceMatch | null {
 }
 
 /**
+ * Index of the earliest source token in a title, or null when it has none.
+ * extractSource answers with the first pattern by priority instead, which
+ * can stand behind another source token.
+ */
+export function findFirstSourceIndex(title: string): number | null {
+	const indexes = SOURCE_PATTERNS.map(({ pattern }) => title.search(pattern)).filter(
+		(index) => index >= 0
+	);
+	return indexes.length > 0 ? Math.min(...indexes) : null;
+}
+
+/**
  * Check if a string likely contains source info
  */
 export function hasSourceInfo(title: string): boolean {

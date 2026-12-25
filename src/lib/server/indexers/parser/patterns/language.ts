@@ -10,6 +10,8 @@
  * must handle empty lists and pseudo-codes explicitly.
  */
 
+import { mediaTitleOf, normalizeReleaseTitle, stripMediaTitle } from './mediaTitle.js';
+
 interface LanguageMatch {
 	languages: string[];
 	matchedTexts: string[];
@@ -301,6 +303,23 @@ const FAN_TAG_SLOT =
 	/\((?:19|20)\d{2}\)\s+([A-Za-z]{2}(?:\s+[A-Za-z]{2}){0,5})(?=\s*(?:[-–)\]]|$))/;
 
 /**
+ * A subtitle marker in the part taken for the name ("[ITA Sub ENG] Film (2019)",
+ * "Subs/en/...srt"): cutting the name off would lose the marker and what it says
+ * about the words around it, so the whole title is read. Not "Titles", which is
+ * a word of names.
+ */
+const SUBTITLE_MARKER_IN_NAME =
+	/(?:^|[+|])\s*(?:subs?|subtitles?)\b|(?:^|[\s-])(?:subs?|subtitles?)(?:$|[\s:+|-])/i;
+
+/** A remainder that opens with a marker would be split into other clauses. */
+const LEADING_SUBTITLE_MARKER = /^\s*(?:subs?|subtitles?)\b/i;
+
+/** The language code a single word stands for, if it is a language tag. */
+export function languageCodeOf(word: string | undefined): string | undefined {
+	return word ? LANGUAGE_PATTERNS.find(({ pattern }) => pattern.test(word))?.code : undefined;
+}
+
+/**
  * True when a title clause announces subtitle languages rather than audio.
  *
  * Releases group tracks with `+` or `|`, and a clause that opens with
@@ -367,13 +386,20 @@ export function extractLanguages(title: string): LanguageMatch {
 }
 
 /**
- * Audio-language evidence from a release title: `extractLanguages` with the
- * subtitle clauses removed. Use this wherever the tags are read as *audio*
- * evidence (acquisition ranking, the grab gate); subtitle detection keeps
- * using `extractLanguages`.
+ * Audio-language evidence from a release title: `extractLanguages` on the
+ * part behind the media title, with the subtitle clauses removed. Use this
+ * wherever the tags are read as *audio* evidence (acquisition ranking, the
+ * grab gate); subtitle detection keeps using `extractLanguages`.
+ *
+ * The media title is left out because its words are not tags: "The Italian
+ * Job" names a film, not an audio track. Raw and parser-normalized titles
+ * give the same answer.
  */
 export function extractAudioLanguages(title: string): LanguageMatch {
-	return extractLanguages(stripSubtitleClauses(title));
+	const rest = stripMediaTitle(title);
+	const unsplit =
+		SUBTITLE_MARKER_IN_NAME.test(mediaTitleOf(title)) || LEADING_SUBTITLE_MARKER.test(rest);
+	return extractLanguages(stripSubtitleClauses(unsplit ? normalizeReleaseTitle(title) : rest));
 }
 
 /**

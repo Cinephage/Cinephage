@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper.js';
-import { movies, movieFiles } from '#lib/server/db/schema.js';
+import { movies, movieFiles, rootFolders } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { createSearchRelease, createGrabResponse } from '../../../../test/fixtures/releases.js';
 
@@ -53,6 +53,10 @@ vi.mock('#lib/logging/index.js', () => ({
 const { MonitoringSearchService } = await import('./MonitoringSearchService.js');
 
 type Testable = {
+	searchForUpgrades: (options: {
+		cutoffUnmetOnly?: boolean;
+		ignoreCooldown?: boolean;
+	}) => Promise<{ items: Array<{ skipped?: boolean; searched: boolean }> }>;
 	searchMissingMovieQualityBuckets: (
 		signal?: AbortSignal,
 		options?: { ignoreCooldown?: boolean; cooldownHours?: number }
@@ -105,7 +109,7 @@ describe('MonitoringSearchService multi-quality bucket search', () => {
 	});
 	beforeEach(() => {
 		testDb.sqlite.exec(
-			'DELETE FROM acquisition_reservations; DELETE FROM acquisition_intents; DELETE FROM movie_files; DELETE FROM movies;'
+			'DELETE FROM acquisition_reservations; DELETE FROM acquisition_intents; DELETE FROM movie_files; DELETE FROM movies; DELETE FROM root_folders;'
 		);
 		searchEnhancedMock.mockReset();
 		grabMock.mockReset();
@@ -203,5 +207,83 @@ describe('MonitoringSearchService multi-quality bucket search', () => {
 		expect(grabMock).toHaveBeenCalledTimes(1);
 		expect(grabMock.mock.calls[0][0].options.isUpgrade).toBe(true);
 		expect(grabMock.mock.calls[0][0].release.title).toBe('Movie.2160p.REMUX');
+	});
+
+	describe('movies the scheduled searches must leave alone', () => {
+		function insertReadOnlyRoot(): string {
+			testDb.db
+				.insert(rootFolders)
+				.values({
+					id: 'rf-ro',
+					name: 'Archive',
+					path: '/archive',
+					mediaType: 'movie',
+					readOnly: true
+				})
+				.run();
+			return 'rf-ro';
+		}
+
+		beforeEach(() => {
+			searchEnhancedMock.mockResolvedValue({
+				releases: [
+					createSearchRelease({ title: 'Movie.2160p.REMUX', parsed: { resolution: '2160p' } }),
+					createSearchRelease({ title: 'Movie.1080p', parsed: { resolution: '1080p' } })
+				],
+				rejections: []
+			});
+		});
+
+		it('upgrade search searches a multi-quality movie that is not paused', async () => {
+			const movieId = insertMovie({ desiredQualities: ['2160p', '1080p'] });
+			insertMovieFile(movieId, 'file-4k', '2160p');
+
+			await service.searchForUpgrades({ cutoffUnmetOnly: false, ignoreCooldown: true });
+
+			expect(grabMock).toHaveBeenCalledTimes(1);
+		});
+
+		it('upgrade search skips a multi-quality movie whose auto-search is paused', async () => {
+			const movieId = insertMovie({
+				desiredQualities: ['2160p', '1080p'],
+				autoSearchPaused: true
+			});
+			insertMovieFile(movieId, 'file-4k', '2160p');
+
+			const results = await service.searchForUpgrades({
+				cutoffUnmetOnly: false,
+				ignoreCooldown: true
+			});
+
+			expect(searchEnhancedMock).not.toHaveBeenCalled();
+			expect(grabMock).not.toHaveBeenCalled();
+			expect(results.items).toEqual([expect.objectContaining({ searched: false, skipped: true })]);
+		});
+
+		it('upgrade search skips a multi-quality movie in a read-only folder', async () => {
+			const movieId = insertMovie({
+				desiredQualities: ['2160p', '1080p'],
+				rootFolderId: insertReadOnlyRoot()
+			});
+			insertMovieFile(movieId, 'file-4k', '2160p');
+
+			await service.searchForUpgrades({ cutoffUnmetOnly: false, ignoreCooldown: true });
+
+			expect(searchEnhancedMock).not.toHaveBeenCalled();
+			expect(grabMock).not.toHaveBeenCalled();
+		});
+
+		it('missing search does not fill a bucket of a movie in a read-only folder', async () => {
+			const movieId = insertMovie({
+				desiredQualities: ['2160p', '1080p'],
+				rootFolderId: insertReadOnlyRoot()
+			});
+			insertMovieFile(movieId, 'file-4k', '2160p');
+
+			await service.searchMissingMovieQualityBuckets(undefined, { ignoreCooldown: true });
+
+			expect(searchEnhancedMock).not.toHaveBeenCalled();
+			expect(grabMock).not.toHaveBeenCalled();
+		});
 	});
 });

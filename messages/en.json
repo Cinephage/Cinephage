@@ -5384,7 +5384,7 @@
 	"task_desc_historyCleanup": "Automatically purge old history entries based on the retention period setting",
 	"task_desc_libraryReconcile": "Reconcile library <-> root folder assignments and heal drift from external changes",
 	"task_desc_libraryScan": "Scan root folders for media files. Run this after adding folders or if media is missing.",
-	"task_desc_metadataRefresh": "Refresh metadata for all movies and series from TMDB. Updates titles, overviews, posters, collection data, and other metadata that may be missing or outdated.",
+	"task_desc_metadataRefresh": "Refresh metadata for all movies and series from TMDB. Updates titles, overviews, posters, collection data, and other metadata that may be missing or outdated, and adds new seasons and episodes of continuing series.",
 	"task_desc_missing": "Search for releases for monitored movies and episodes that are missing files",
 	"task_desc_missingSubtitles": "Download subtitles for media files missing required languages",
 	"task_desc_newEpisode": "Search for recently aired episodes of monitored series",

@@ -403,6 +403,12 @@ export function filterQualityReleases(
 
 const VIDEO_EXTENSION = /\.(mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpg|mpeg|strm)$/i;
 
+/** The year or episode marker that ends the title in a library or release name. */
+const END_OF_TITLE = /\b(?:19|20)\d{2}\b|\bS\d{1,2}E\d/i;
+
+/** An IMDb id tag ("[imdbid-tt0120616]"), which the group parser takes for a group. */
+const IMDB_ID = /^tt\d+$/i;
+
 /**
  * Whether an existing file's name says which release it is.
  *
@@ -412,15 +418,32 @@ const VIDEO_EXTENSION = /\.(mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpg|mpeg|strm)$
  * them (group tiers, WEB/BluRay, repacks...) scores zero for the existing file
  * while any real release scores them: a score comparison would then call
  * almost every release an upgrade.
+ *
+ * The parser also reads library names as if they were release titles, so what
+ * it finds only counts when it cannot be part of the name itself: a source word
+ * that belongs to the title (`Web of Lies (2009)`), and a "group" that is just
+ * the last word of a name without any quality (`Show - S01E01`, `The Mummy`).
  */
 export function isIdentifiableRelease(name: string): boolean {
-	const attrs = parseFileName(name);
-	return attrs.source !== 'unknown' || Boolean(attrs.releaseGroup);
+	const baseName = fileBaseName(name);
+	const attrs = parseRelease(baseName);
+
+	const titleEnd = baseName.search(END_OF_TITLE);
+	const sourceIsTitleWord =
+		titleEnd > 0 && parseRelease(baseName.slice(0, titleEnd)).source === attrs.source;
+	if (attrs.source !== 'unknown' && !sourceIsTitleWord) return true;
+
+	const namesQuality =
+		attrs.resolution !== 'unknown' || attrs.codec !== 'unknown' || attrs.audioCodec !== 'unknown';
+	return namesQuality && Boolean(attrs.releaseGroup) && !IMDB_ID.test(attrs.releaseGroup ?? '');
+}
+
+function fileBaseName(name: string): string {
+	return (name.split(/[\\/]/).pop() ?? name).replace(VIDEO_EXTENSION, '');
 }
 
 function parseFileName(name: string): ReleaseAttributes {
-	const baseName = name.split(/[\\/]/).pop() ?? name;
-	return parseRelease(baseName.replace(VIDEO_EXTENSION, ''));
+	return parseRelease(fileBaseName(name));
 }
 
 /**
@@ -504,10 +527,11 @@ export function isUpgrade(
 	const existingIsStreaming =
 		options.existingProtocol === 'streaming' || /\.strm$/i.test(existingRelease);
 
+	// A library scan stores the group the parser read, so an IMDb id can arrive either way.
+	const existingGroup =
+		options.existingAttrs?.releaseGroup || parseFileName(existingRelease).releaseGroup;
 	const existingGroupUnknown =
-		!existingIsStreaming &&
-		!options.existingAttrs?.releaseGroup &&
-		!parseFileName(existingRelease).releaseGroup;
+		!existingIsStreaming && (!existingGroup || IMDB_ID.test(existingGroup));
 	const groupCredit = existingGroupUnknown
 		? Math.max(0, candidate.breakdown.releaseGroupTier.score)
 		: 0;
