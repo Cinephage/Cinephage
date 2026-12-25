@@ -194,14 +194,15 @@ export async function grabRelease(
 		guid: body.guid,
 		downloadUrl: body.downloadUrl,
 		magnetUrl: body.magnetUrl,
-		infoHash: body.infoHash,
+		// The resource has null where there is no value; the grab schema does not.
+		infoHash: body.infoHash ?? undefined,
 		title: body.title,
 		// Lets the grab route find the indexer and restore a redacted link.
 		indexerName: body.indexer,
 		protocol: body.protocol === 'unknown' ? 'torrent' : body.protocol,
 		size: body.size,
 		publishDate: body.publishDate,
-		commentsUrl: body.commentUrl,
+		commentsUrl: body.commentUrl ?? undefined,
 		mediaType: appName === 'Radarr' ? 'movie' : 'tv',
 		isAutomatic: false
 	};
