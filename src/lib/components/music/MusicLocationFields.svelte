@@ -50,9 +50,9 @@
 <div class="space-y-3">
 	<div class="form-control w-full">
 		<label class="label py-0.5" for="{idPrefix}-root-folder">
-			<span class="label-text text-xs text-base-content/80"
-				>{m.library_seriesEdit_rootFolder()}</span
-			>
+			<span class="label-text text-xs text-base-content/80">
+				{m.library_seriesEdit_rootFolder()}
+			</span>
 		</label>
 		<select
 			id="{idPrefix}-root-folder"

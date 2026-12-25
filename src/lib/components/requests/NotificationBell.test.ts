@@ -12,8 +12,16 @@ const navigation = vi.hoisted(() => ({
 	goto: vi.fn()
 }));
 const route = vi.hoisted(() => ({ id: '/library' }));
+const location = vi.hoisted(() => ({ url: new URL('http://localhost/') }));
 
-vi.mock('$app/state', () => ({ page: { route } }));
+vi.mock('$app/state', () => ({
+	page: {
+		route,
+		get url() {
+			return location.url;
+		}
+	}
+}));
 
 vi.mock('$app/navigation', () => ({
 	goto: (url: string) => navigation.goto(url),
@@ -143,6 +151,7 @@ describe('NotificationBell items', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		route.id = '/library';
+		location.url = new URL('http://localhost/');
 		api.listNotifications.mockResolvedValue({ notifications: [item], unreadCount: 1 });
 	});
 
@@ -169,6 +178,16 @@ describe('NotificationBell items', () => {
 		expect(row.className).toContain('cursor-default');
 		await fireEvent.click(row);
 		expect(navigation.goto).not.toHaveBeenCalled();
+	});
+
+	it('opens a problem report on the reports tab, even from the requests tab', async () => {
+		route.id = '/requests';
+		api.listNotifications.mockResolvedValue({
+			notifications: [{ ...item, event: 'report_opened' }],
+			unreadCount: 1
+		});
+		await fireEvent.click(await openWithItem());
+		expect(navigation.goto).toHaveBeenCalledWith(expect.stringContaining('view=reports'));
 	});
 
 	it('clears the feed', async () => {

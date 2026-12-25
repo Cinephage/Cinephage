@@ -362,12 +362,12 @@
 								>
 									<option disabled value="">{m.library_import_selectRootFolder()}</option>
 									{#each musicBulkOptions as folder (folder.id)}
-										<option value={folder.id}
-											>{folder.name}
+										<option value={folder.id}>
+											{folder.name}
 											{#if folder.defaultRootFolderPath}
 												- {folder.defaultRootFolderPath}
-											{/if}</option
-										>
+											{/if}
+										</option>
 									{/each}
 								</select>
 							</div>
@@ -454,12 +454,12 @@
 										? ''
 										: '-rotate-90'}"
 								/>
-								<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase"
-									>{m.nav_music()}</span
-								>
-								<span class="text-[11px] font-normal text-base-content/60 normal-case"
-									>({m.library_import_perItemOverrideHint()})</span
-								>
+								<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+									{m.nav_music()}
+								</span>
+								<span class="text-[11px] font-normal text-base-content/60 normal-case">
+									({m.library_import_perItemOverrideHint()})
+								</span>
 							</span>
 							<span class="text-xs text-base-content/80">{musicDestinationSections.length}</span>
 						</button>

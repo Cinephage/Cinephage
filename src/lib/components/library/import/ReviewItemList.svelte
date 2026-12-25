@@ -139,9 +139,9 @@
 						? ''
 						: '-rotate-90'}"
 				/>
-				<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase"
-					>{m.nav_music()}</span
-				>
+				<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+					{m.nav_music()}
+				</span>
 			</span>
 			<span class="badge text-xs font-medium text-base-content/90 badge-info">{musicCount}</span>
 		</button>
@@ -162,11 +162,11 @@
 						<div class="min-w-0 flex-1">
 							<div class="truncate text-sm font-medium sm:text-base">{section.label}</div>
 							<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/70">
-								<span
-									>{section.items.length === 1
+								<span>
+									{section.items.length === 1
 										? m.library_import_trackCountSingular({ count: section.items.length })
-										: m.library_import_trackCount({ count: section.items.length })}</span
-								>
+										: m.library_import_trackCount({ count: section.items.length })}
+								</span>
 							</div>
 						</div>
 						<div class="flex shrink-0 items-center gap-2">

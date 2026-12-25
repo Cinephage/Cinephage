@@ -38,9 +38,9 @@
 		class="btn gap-1.5 btn-ghost text-base-content/60 btn-sm"
 	>
 		<ArrowLeft size={16} />
-		<span class="sm:inline"
-			>{backLabel === null ? m.action_back() : m.library_backTo({ name: backLabel })}</span
-		>
+		<span class="sm:inline">
+			{backLabel === null ? m.action_back() : m.library_backTo({ name: backLabel })}
+		</span>
 	</a>
 
 	<div class="flex shrink-0 items-center gap-1 sm:gap-2">

@@ -22,18 +22,29 @@
 
 	let open = $state(false);
 
-	/** Requests and problem reports are listed together; cleanup has its own page. */
-	const targetOf = (event: string) =>
-		event === 'cleanup_scheduled' ? '/settings/library/cleanup' : '/requests';
+	/** Where an item is dealt with; problem reports are a tab of the requests page. */
+	function targetOf(event: string) {
+		if (event === 'cleanup_scheduled') {
+			return { route: '/settings/library/cleanup', view: null, query: '' };
+		}
+		return event.startsWith('report_')
+			? { route: '/requests', view: 'reports', query: '?view=reports' }
+			: { route: '/requests', view: null, query: '' };
+	}
 
 	// On the page an item leads to, it has nowhere to go.
-	const isHere = (event: string) => page.route.id === targetOf(event);
+	function isHere(event: string): boolean {
+		const { route, view } = targetOf(event);
+		if (page.route.id !== route) return false;
+		return route !== '/requests' || page.url.searchParams.get('view') === view;
+	}
 
 	function openNotification(notification: RequestNotification) {
 		void notifications.markOne(notification);
 		if (isHere(notification.event)) return;
 		close();
-		void goto(resolvePath(targetOf(notification.event)));
+		const { route, query } = targetOf(notification.event);
+		void goto(resolvePath(`${route}${query}`));
 	}
 
 	const UNREAD_PREVIEW_LIMIT = 8;

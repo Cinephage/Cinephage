@@ -8,11 +8,11 @@ const databases: Database.Database[] = [];
 
 afterEach(() => databases.splice(0).forEach((sqlite) => sqlite.close()));
 
-describe('migration 217: unmatched_files parsed_artist', () => {
+describe('migration 229: unmatched_files parsed_artist', () => {
 	it('is registered in schema and drift metadata', () => {
-		expect(MIGRATIONS.find(({ version }) => version === 217)?.name).toMatch(/parsed_artist/i);
-		expect(CURRENT_SCHEMA_VERSION).toBeGreaterThanOrEqual(217);
-		expect(MIGRATION_COLUMN_MAP[217]).toEqual([
+		expect(MIGRATIONS.find(({ version }) => version === 229)?.name).toMatch(/parsed_artist/i);
+		expect(CURRENT_SCHEMA_VERSION).toBeGreaterThanOrEqual(229);
+		expect(MIGRATION_COLUMN_MAP[229]).toEqual([
 			{ table: 'unmatched_files', column: 'parsed_artist' }
 		]);
 	});
@@ -31,7 +31,7 @@ describe('migration 217: unmatched_files parsed_artist', () => {
 			.prepare(`INSERT INTO unmatched_files (id, path, media_type) VALUES ('f1', '/a', 'movie')`)
 			.run();
 
-		const migration = MIGRATIONS.find(({ version }) => version === 217)!;
+		const migration = MIGRATIONS.find(({ version }) => version === 229)!;
 		expect(() => migration.apply(sqlite)).not.toThrow();
 		expect(() => migration.apply(sqlite)).not.toThrow();
 		expect(columnExists(sqlite, 'unmatched_files', 'parsed_artist')).toBe(true);
@@ -43,7 +43,7 @@ describe('migration 217: unmatched_files parsed_artist', () => {
 	it('skips databases without an unmatched_files table', () => {
 		const sqlite = new Database(':memory:');
 		databases.push(sqlite);
-		const migration = MIGRATIONS.find(({ version }) => version === 217)!;
+		const migration = MIGRATIONS.find(({ version }) => version === 229)!;
 		expect(() => migration.apply(sqlite)).not.toThrow();
 	});
 });

@@ -342,13 +342,16 @@ describe('MusicImportService.importFolder', () => {
 			).toBe(true);
 		});
 
-		it('removes the old file when the new one has another name', async () => {
+		it('names the replacement by the library template, not by the release', async () => {
 			await fs.writeFile(path.join(release, '1-01 One.wav'), wavBytes(24));
 
 			await musicImportService.importFolder('al-imp', release, { queueId: 'dq-imp' });
 
-			expect((await fs.readdir(albumFolder)).sort()).toEqual(['02 - Two.wav', '1-01 One.wav']);
-			expect(rows().map((row) => row.relativePath)).toEqual(['02 - Two.wav', '1-01 One.wav']);
+			expect((await fs.readdir(albumFolder)).sort()).toEqual(['01 - One.wav', '02 - Two.wav']);
+			expect(rows().map((row) => [row.relativePath, row.bitDepth])).toEqual([
+				['01 - One.wav', 24],
+				['02 - Two.wav', 24]
+			]);
 		});
 
 		it('refuses a release that improves nothing and leaves the album alone', async () => {

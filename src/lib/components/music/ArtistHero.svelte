@@ -393,9 +393,9 @@
 								{:else if albumProgressPercent > 0}
 									<span class="badge badge-sm badge-primary">{albumProgressPercent}%</span>
 								{:else}
-									<span class="text-base-content/50"
-										>{m.music_inLibraryCount({ count: inLibraryCount })}</span
-									>
+									<span class="text-base-content/50">
+										{m.music_inLibraryCount({ count: inLibraryCount })}
+									</span>
 								{/if}
 							{/if}
 						</div>
@@ -448,9 +448,9 @@
 									{(listedReleases ? m.music_releases() : m.music_tabAlbums()).toLowerCase()}
 								</span>
 								{#if albumProgressPercent === 100}
-									<span class="badge badge-sm badge-success"
-										>{m.library_seasonAccordion_completeBadge()}</span
-									>
+									<span class="badge badge-sm badge-success">
+										{m.library_seasonAccordion_completeBadge()}
+									</span>
 								{:else if albumProgressPercent > 0}
 									<span class="badge badge-sm badge-primary">{albumProgressPercent}%</span>
 								{/if}

@@ -387,9 +387,9 @@
 									{m.music_tracksLabel().toLowerCase()}
 								</span>
 								{#if progress.percent === 100}
-									<span class="badge badge-sm badge-success"
-										>{m.library_seasonAccordion_completeBadge()}</span
-									>
+									<span class="badge badge-sm badge-success">
+										{m.library_seasonAccordion_completeBadge()}
+									</span>
 								{:else if progress.percent > 0}
 									<span class="badge badge-sm badge-primary">{progress.percent}%</span>
 								{/if}
