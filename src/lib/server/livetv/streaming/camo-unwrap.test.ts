@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { gzipSync, zlibSync } from 'fflate';
 import { CamoUnwrapError, createCamoUnwrapTransform, unwrapCamoSegment } from './camo-unwrap';
@@ -390,5 +391,237 @@ describe('createCamoUnwrapTransform', () => {
 		const garbage = concat([ascii('<!doctype html>'), new Uint8Array(512).fill(0x62)]);
 		const read = collect(feed([garbage]).pipeThrough(createCamoUnwrapTransform()));
 		await expect(read).rejects.toBeInstanceOf(CamoUnwrapError);
+	});
+});
+
+// ============================================================================
+// createCamoUnwrapTransform for a player
+// ============================================================================
+
+/** Bytes that look like nothing, as cipher text does, and the same on every run. */
+function opaque(length: number): Uint8Array {
+	const blocks: Uint8Array[] = [];
+	for (let i = 0; i * 32 < length; i++) {
+		blocks.push(createHash('sha256').update(`block ${i}`).digest());
+	}
+	return concat(blocks).slice(0, length);
+}
+
+/** A body of `length` bytes that begins with `head`. */
+function startingWith(head: Uint8Array | number[] | string, length = 6000): Uint8Array {
+	const body = new Uint8Array(length).fill(0x2a);
+	body.set(typeof head === 'string' ? ascii(head) : head);
+	return body;
+}
+
+function inPieces(data: Uint8Array, size: number): Uint8Array[] {
+	const pieces: Uint8Array[] = [];
+	for (let i = 0; i < data.length; i += size) pieces.push(data.slice(i, i + size));
+	return pieces;
+}
+
+const PLAYER_MEDIA: [string, number[] | string][] = [
+	['ftyp', '\0\0\0\x18ftyp'],
+	['styp', '\0\0\0\x18styp'],
+	['moov', '\0\0\x02\0moov'],
+	['moof', '\0\0\x02\0moof'],
+	['sidx', '\0\0\0\x2csidx'],
+	['emsg', '\0\0\0\x40emsg'],
+	['prft', '\0\0\0\x20prft'],
+	['WebVTT', 'WEBVTT\n\n'],
+	['WebVTT with a byte order mark', [0xef, 0xbb, 0xbf, ...ascii('WEBVTT\n')]],
+	['an ID3 tag', 'ID3\x04\0\0\0\0\0\x3f'],
+	['ADTS', [0xff, 0xf1, 0x50, 0x80, 0, 0, 0, 0]],
+	['MP3', [0xff, 0xfb, 0x90, 0x64, 0, 0, 0, 0]],
+	['MP3 at a low sample rate', [0xff, 0xe3, 0x90, 0x64, 0, 0, 0, 0]],
+	['AC-3', [0x0b, 0x77, 0, 0, 0, 0, 0, 0]]
+];
+
+/** Begins almost like packed audio or MP4, and is neither. */
+const NOT_MEDIA: [string, number[] | string][] = [
+	['a JPEG', [0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]],
+	['a lone 0xFF', [0xff, 0x00, 0, 0, 0, 0, 0, 0]],
+	['half the AC-3 sync word', [0x0b, 0x00, 0, 0, 0, 0, 0, 0]],
+	['a WAV file', 'RIFF\x10\0\0\0WAVEfmt \0']
+];
+
+describe('createCamoUnwrapTransform for a player', () => {
+	async function run(chunks: Uint8Array[]) {
+		const formats: string[] = [];
+		const unrecognized: number[] = [];
+		const output = await collect(
+			feed(chunks).pipeThrough(
+				createCamoUnwrapTransform({
+					onFormat: (format) => formats.push(format),
+					onUnrecognized: (byteLength) => unrecognized.push(byteLength)
+				})
+			)
+		);
+		return { output, formats, unrecognized };
+	}
+
+	/** What has come out while the source is still open. */
+	async function firstOutput(head: Uint8Array): Promise<Uint8Array | 'held back'> {
+		const transform = createCamoUnwrapTransform();
+		const writer = transform.writable.getWriter();
+		const reader = transform.readable.getReader();
+		const read = reader.read();
+		void writer.write(head).catch(() => {});
+		const result = await Promise.race([
+			read.then(({ value }) => value!),
+			new Promise<'held back'>((resolve) => setTimeout(() => resolve('held back'), 50))
+		]);
+		void reader.cancel().catch(() => {});
+		return result;
+	}
+
+	it.each(PLAYER_MEDIA)('passes on %s, whole, short or in pieces', async (_name, head) => {
+		for (const body of [startingWith(head), startingWith(head, 40)]) {
+			for (const size of [body.length, 3]) {
+				const { output, formats, unrecognized } = await run(inPieces(body, size));
+				expect(output).toEqual(body);
+				expect(formats).toEqual([]);
+				expect(unrecognized).toEqual([]);
+			}
+		}
+	});
+
+	it.each(PLAYER_MEDIA)('streams %s before its end', async (_name, head) => {
+		const body = startingWith(head);
+		expect(await firstOutput(body)).toEqual(body);
+	});
+
+	it.each([
+		['a 16-byte key', opaque(16)],
+		['a short body', opaque(5)],
+		['cipher text', opaque(20_000)]
+	])('passes on %s at its end and reports it', async (_name, body) => {
+		const { output, formats, unrecognized } = await run(inPieces(body, 7));
+		expect(output).toEqual(body);
+		expect(formats).toEqual([]);
+		expect(unrecognized).toEqual([body.length]);
+	});
+
+	it('holds back what it does not recognize until it has all of it', async () => {
+		expect(await firstOutput(opaque(6000))).toBe('held back');
+	});
+
+	it.each(NOT_MEDIA)('does not take %s for media', async (_name, head) => {
+		const body = startingWith(head);
+		body[100] = 0;
+		expect(await firstOutput(body)).toBe('held back');
+		const { output, unrecognized } = await run([body]);
+		expect(output).toEqual(body);
+		expect(unrecognized).toEqual([body.length]);
+	});
+
+	it.each([
+		['nothing', ''],
+		['an HTML page', '<html>busy</html>'],
+		['a long HTML page', `<!DOCTYPE html>${'<p>busy</p>\n'.repeat(600)}`],
+		['a JSON error', '{"error":1}'],
+		['a tab-indented message', '\tservice unavailable'],
+		// The sniff window ends between the two bytes of the last character.
+		['a page cut within a character', `${'a'.repeat(4095)}\u00fc`],
+		['plain text', 'Stream nicht verf\u00fcgbar\r\n'],
+		['text that names a box type', 'ftyp is not available']
+	])('errors for %s', async (_name, text) => {
+		const body = new TextEncoder().encode(text);
+		await expect(run(inPieces(body, 7))).rejects.toBeInstanceOf(CamoUnwrapError);
+	});
+
+	it('passes on bytes above ASCII that are not text', async () => {
+		const body = Uint8Array.from({ length: 32 }, (_, i) => 0x80 + i);
+		expect((await run([body])).output).toEqual(body);
+	});
+
+	it('errors for a message as long as a key', async () => {
+		await expect(run([ascii('stream not ready')])).rejects.toBeInstanceOf(CamoUnwrapError);
+	});
+
+	it.each([
+		['JSON', '{"error":"busy"}'],
+		['HTML', '<b>offline!!</b>'],
+		['a line', 'stream-is-down!\n'],
+		['words with a tab', 'stream\tnot-ready'],
+		['words with a carriage return', 'stream\rnot-ready']
+	])('errors for %s of the length of a key', async (_name, text) => {
+		expect(text).toHaveLength(16);
+		await expect(run([ascii(text)])).rejects.toBeInstanceOf(CamoUnwrapError);
+	});
+
+	it('takes 16 printable characters for a key', async () => {
+		const key = ascii('0123456789abcdef');
+		expect((await run([key])).output).toEqual(key);
+	});
+
+	it('finds exactly five TS packets behind one byte, and leaves four', async () => {
+		const five = concat([ascii('x'), tsPackets(5)]);
+		expect((await run([five])).output).toEqual(tsPackets(5));
+
+		// The last sync byte is the last byte of the body.
+		const toTheEnd = concat([ascii('x'), tsPackets(4), ascii('G')]);
+		expect((await run([toTheEnd])).output).toEqual(toTheEnd.subarray(1));
+
+		const four = concat([ascii('x'), tsPackets(4)]);
+		expect((await run([four])).output).toEqual(four);
+	});
+
+	it.each([
+		['three sync bytes a packet apart', [100, 288, 476]],
+		['four sync bytes a packet apart', [100, 288, 476, 664]],
+		['a sync byte pair near the end', [8700, 8888]]
+	])('does not cut cipher text at %s', async (_name, syncs) => {
+		const body = opaque(9000);
+		for (const at of syncs) body[at] = 0x47;
+		expect((await run([body])).output).toEqual(body);
+	});
+
+	it.each([
+		['unknown bytes', 'junk prefix'],
+		['an ID3 tag', 'ID3\x04\0\0\0\0\0\0'],
+		['an MP4 box', '\0\0\0\x10ftypisom']
+	])('still finds TS hidden behind %s', async (_name, marker) => {
+		const ts = tsPackets(30);
+		for (const size of [64, 100_000]) {
+			const { output, formats } = await run(inPieces(concat([ascii(marker), ts]), size));
+			expect(output).toEqual(ts);
+			expect(formats).toEqual(['ts-scan']);
+		}
+	});
+
+	it('still unwraps the camouflage containers', async () => {
+		const ts = tsPackets(6);
+		for (const [container, format] of [
+			[concat([ascii('TIKTIRAW'), ts]), 'tikti-raw'],
+			[concat([ascii('TIKTITSGZ'), gzipSync(ts)]), 'tikti-tsgz'],
+			[webpContainer(ts), 'webp-exif'],
+			[pngIendContainer(ts), 'png-iend'],
+			[pngTiktipxContainer(ts, { width: 64, height: 16, colorType: 2 }), 'png-tiktipx']
+		] as const) {
+			const { output, formats } = await run(inPieces(container, 50));
+			expect(output).toEqual(ts);
+			expect(formats).toEqual([format]);
+		}
+	});
+
+	it('still errors for a camouflage container without TS', async () => {
+		await expect(run([pngIendContainer(ascii('no ts here'))])).rejects.toBeInstanceOf(
+			CamoUnwrapError
+		);
+	});
+
+	it('streams plain TS as it arrives', async () => {
+		const ts = tsPackets(3);
+		expect(await firstOutput(ts)).toEqual(ts);
+		expect((await run([ts])).formats).toEqual(['plain-ts']);
+	});
+
+	// The converter joins segments into one TS stream, so it must not pass these.
+	it('leaves unwrapCamoSegment strict', () => {
+		for (const [, head] of PLAYER_MEDIA) {
+			expect(() => unwrapCamoSegment(startingWith(head))).toThrow(CamoUnwrapError);
+		}
+		expect(() => unwrapCamoSegment(opaque(16))).toThrow(CamoUnwrapError);
 	});
 });

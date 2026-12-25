@@ -1,8 +1,14 @@
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithTimeoutMock = vi.fn();
 const resolveAndValidateUrlMock = vi.fn();
 const refreshStreamMock = vi.fn();
+const debugMock = vi.fn();
+
+vi.mock('#lib/logging/index.js', () => ({
+	createChildLogger: () => ({ debug: debugMock, info: vi.fn(), warn: vi.fn(), error: vi.fn() })
+}));
 
 vi.mock('#lib/server/http/ssrf-protection.js', () => ({
 	resolveAndValidateUrl: resolveAndValidateUrlMock,
@@ -482,5 +488,137 @@ describe('Live TV segment proxy', () => {
 		} as Parameters<typeof GET>[0]);
 
 		expect(response.status).toBe(502);
+	});
+
+	describe('what else a player asks for', () => {
+		async function proxy(body: Uint8Array, contentType: string, pieceBytes = body.length) {
+			let offset = 0;
+			const stream = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (offset >= body.length) return controller.close();
+					controller.enqueue(body.slice(offset, (offset += pieceBytes)));
+				}
+			});
+			fetchWithTimeoutMock.mockResolvedValue(
+				new Response(stream, { headers: { 'Content-Type': contentType } })
+			);
+			const { GET } = await import('./stream/[lineupId]/[...path]/+server');
+			const url = new URL(
+				'http://cinephage.test/api/livetv/stream/lineup-1/segment.ts?url=https%3A%2F%2Fprovider.test%2Fr'
+			);
+			return GET({
+				params: { lineupId: 'lineup-1', path: 'segment.ts' },
+				url,
+				request: new Request(url)
+			} as Parameters<typeof GET>[0]);
+		}
+
+		/** Bytes that look like nothing, as cipher text does, and the same on every run. */
+		function opaque(length: number): Uint8Array {
+			const blocks: Buffer[] = [];
+			for (let i = 0; i * 32 < length; i++) {
+				blocks.push(createHash('sha256').update(`block ${i}`).digest());
+			}
+			return new Uint8Array(Buffer.concat(blocks).subarray(0, length));
+		}
+
+		const media = (head: number[] | string, length = 6000) => {
+			const body = new Uint8Array(length).fill(0x2a);
+			body.set(typeof head === 'string' ? new TextEncoder().encode(head) : head);
+			return body;
+		};
+
+		// Long enough to meet the three sync bytes that the unwrapping of a
+		// camouflaged segment looks for: cipher text does so by chance.
+		const encrypted = opaque(9000);
+		for (const at of [100, 288, 476]) encrypted[at] = 0x47;
+
+		it.each([
+			['a 16-byte AES-128 key', opaque(16), 'application/octet-stream', 'video/mp2t'],
+			['a key announced as a playlist', opaque(16), 'application/vnd.apple.mpegurl', 'video/mp2t'],
+			['an encrypted segment', encrypted, 'video/mp2t', 'video/mp2t'],
+			['a packed audio segment', media('ID3\x04\0\0\0\0\0\0'), 'audio/aac', 'audio/aac'],
+			['an fMP4 init segment', media('\0\0\0\x18ftypiso6', 700), 'video/mp4', 'video/mp4'],
+			[
+				'an fMP4 media segment',
+				media('\0\0\0\x18stypmsdh'),
+				'video/iso.segment',
+				'video/iso.segment'
+			],
+			['a WebVTT segment', media('WEBVTT\n\n', 80), 'text/vtt', 'video/mp2t']
+		])('passes %s on unchanged', async (_name, body, upstreamType, type) => {
+			for (const pieceBytes of [body.length, 7]) {
+				const response = await proxy(body, upstreamType, pieceBytes);
+
+				expect(response.status).toBe(200);
+				expect(response.headers.get('Content-Type')).toBe(type);
+				expect(new Uint8Array(await response.arrayBuffer())).toEqual(body);
+			}
+		});
+
+		const text = (value: string) => new TextEncoder().encode(value);
+
+		it.each([
+			['an empty body', '', 'video/mp2t'],
+			['an HTML page', '<html>busy</html>', 'text/html'],
+			['a JSON error', '{"error":1}', 'application/octet-stream']
+		])('does not hand out %s as a segment', async (_name, body, upstreamType) => {
+			const response = await proxy(text(body), upstreamType);
+
+			await expect(response.arrayBuffer()).rejects.toThrow();
+		});
+
+		it.each([
+			['nothing', ''],
+			['a message', 'stream not ready'],
+			['an error page', '<html>busy</html>']
+		])('answers 502 when a playlist turns out to be %s', async (_name, body) => {
+			const response = await proxy(text(body), 'application/vnd.apple.mpegurl');
+
+			expect(response.status).toBe(502);
+			expect(response.headers.get('Cache-Control')).toBeNull();
+		});
+
+		it.each([
+			['a key', 'application/octet-stream', 'no-store'],
+			['an error page', 'text/html', 'no-store'],
+			['video', 'video/mp2t', 'public, max-age=60'],
+			['audio', 'audio/aac', 'public, max-age=60']
+		])('says whether %s may be kept', async (_name, upstreamType, cacheControl) => {
+			const response = await proxy(opaque(16), upstreamType);
+
+			expect(response.headers.get('Cache-Control')).toBe(cacheControl);
+		});
+
+		it.each([
+			['application/octet-stream', 'no-store'],
+			['text/html', 'no-store'],
+			['video/mp2t', 'public, max-age=60'],
+			['audio/aac', 'public, max-age=60']
+		])('tells a HEAD about %s the same as a GET', async (upstreamType, cacheControl) => {
+			fetchWithTimeoutMock.mockResolvedValue(
+				new Response(null, { headers: { 'Content-Type': upstreamType } })
+			);
+			const { HEAD } = await import('./stream/[lineupId]/[...path]/+server');
+			const url = new URL(
+				'http://cinephage.test/api/livetv/stream/lineup-1/segment.ts?url=https%3A%2F%2Fprovider.test%2Fr'
+			);
+			const response = await HEAD({
+				params: { lineupId: 'lineup-1', path: 'segment.ts' },
+				url,
+				request: new Request(url, { method: 'HEAD' })
+			} as Parameters<typeof HEAD>[0]);
+
+			expect(response.headers.get('Cache-Control')).toBe(cacheControl);
+		});
+
+		it('logs a body of no known format without its address', async () => {
+			await (await proxy(opaque(16), 'application/octet-stream')).arrayBuffer();
+
+			expect(debugMock).toHaveBeenCalledWith(
+				{ lineupId: 'lineup-1', host: 'provider.test', byteLength: 16 },
+				'[LiveTV Segment] Passed on a body of no known format'
+			);
+		});
 	});
 });

@@ -20,7 +20,10 @@ import {
 	getStreamUrlCache,
 	HLS_STREAM_TIMEOUT_MS
 } from '#lib/server/livetv/streaming/StreamUrlCache.js';
-import { createCamoUnwrapTransform } from '#lib/server/livetv/streaming/camo-unwrap.js';
+import {
+	createCamoUnwrapTransform,
+	isUpstreamMessage
+} from '#lib/server/livetv/streaming/camo-unwrap.js';
 import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.js';
 import { streamAuthQuery } from '#lib/server/livetv/streaming/stream-auth-query.js';
 import { STB_USER_AGENT } from '#lib/server/livetv/stalker/StalkerPortalClient.js';
@@ -61,24 +64,23 @@ async function readNext(reader: ReadableStreamDefaultReader<Uint8Array>) {
 	}
 }
 
-async function readBoundedText(
+async function readBounded(
 	body: ReadableStream<Uint8Array>,
 	maxBytes: number
-): Promise<string> {
+): Promise<Uint8Array<ArrayBuffer>> {
 	const reader = body.getReader();
-	const decoder = new TextDecoder();
+	const chunks: Uint8Array[] = [];
 	let bytesRead = 0;
-	let text = '';
 	try {
 		while (true) {
 			const { done, value } = await readNext(reader);
-			if (done) return text + decoder.decode();
+			if (done) return new Uint8Array(Buffer.concat(chunks));
 			bytesRead += value.byteLength;
 			if (bytesRead > maxBytes) {
 				await reader.cancel();
 				throw new Error('HLS playlist exceeds the maximum allowed size');
 			}
-			text += decoder.decode(value, { stream: true });
+			chunks.push(value);
 		}
 	} finally {
 		reader.releaseLock();
@@ -401,16 +403,28 @@ async function validateAndRefreshUrl(
 /**
  * Headers sent when proxying segment bytes.
  */
-function segmentHeaders(contentType: string, cacheMaxAge: number): Headers {
+function segmentHeaders(contentType: string, cacheControl: string): Headers {
 	return new Headers({
 		'Content-Type': contentType,
 		'Accept-Ranges': 'none',
 		'Access-Control-Allow-Origin': '*',
 		'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
 		'Access-Control-Allow-Headers': 'Range, Content-Type',
-		'Cache-Control': `public, max-age=${cacheMaxAge}`,
+		'Cache-Control': cacheControl,
 		'X-Content-Type-Options': 'nosniff'
 	});
+}
+
+function isMediaContentType(contentType: string): boolean {
+	const type = contentType.trim().toLowerCase();
+	return type.startsWith('video/') || type.startsWith('audio/');
+}
+
+/** Only what the source calls media may be kept: a key or an error page must not be. */
+function segmentCacheControl(upstreamContentType: string): string {
+	return isMediaContentType(upstreamContentType)
+		? `public, max-age=${LIVETV_SEGMENT_CACHE_MAX_AGE}`
+		: 'no-store';
 }
 
 /**
@@ -419,8 +433,7 @@ function segmentHeaders(contentType: string, cacheMaxAge: number): Headers {
  * MPEG-TS, so anything that is not a media type is reported as TS.
  */
 function segmentResponseContentType(upstreamContentType: string): string {
-	const contentType = upstreamContentType.trim().toLowerCase();
-	if (contentType.startsWith('video/') || contentType.startsWith('audio/')) {
+	if (isMediaContentType(upstreamContentType)) {
 		return upstreamContentType.trim();
 	}
 	return 'video/mp2t';
@@ -618,7 +631,8 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 
 		// Check if this is a nested playlist that needs rewriting
 		if (inspected.isPlaylist && inspected.body) {
-			const playlist = await readBoundedText(inspected.body, MAX_HLS_PLAYLIST_BYTES);
+			const bytes = await readBounded(inspected.body, MAX_HLS_PLAYLIST_BYTES);
+			const playlist = new TextDecoder().decode(bytes);
 
 			if (playlist.includes('#EXTM3U')) {
 				const rewritten = rewriteHlsPlaylistUrls(
@@ -645,6 +659,19 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 					}
 				});
 			}
+			if (isUpstreamMessage(bytes)) {
+				logger.debug(
+					{ lineupId, host: streamHost(currentUrl), byteLength: bytes.length },
+					'[LiveTV Segment] The source sent no playlist where it announced one'
+				);
+				return new Response(JSON.stringify({ error: 'Not an HLS playlist' }), {
+					status: 502,
+					headers: { 'Content-Type': 'application/json' }
+				});
+			}
+
+			// Some providers announce a playlist for their keys as well.
+			inspected.body = new Blob([bytes]).stream();
 		}
 
 		if (!inspected.body) {
@@ -652,12 +679,20 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		}
 
 		// Camouflaged segments (images/marker-wrapped TS) are unwrapped on the
-		// way through; plain TS streams out untouched. An unrecognized container
-		// errors the stream, which surfaces as a failed segment fetch upstream.
-		// The size limit stays closest to the upstream reader so oversized
-		// bodies are cut off before unwrapping.
+		// way through; all else a player asks for (TS, fMP4, packed audio, WebVTT,
+		// keys, encrypted segments) is passed on unchanged. An empty body or a
+		// message in text errors the stream, which surfaces as a failed fetch.
+		// The size limit stays closest to the upstream reader so oversized bodies
+		// are cut off before unwrapping.
 		const body = limitStream(inspected.body, LIVETV_SEGMENT_MAX_SIZE).pipeThrough(
 			createCamoUnwrapTransform({
+				onUnrecognized: (byteLength) => {
+					// A key or cipher text, or a camouflage that is not known yet.
+					logger.debug(
+						{ lineupId, host: streamHost(currentUrl), byteLength },
+						'[LiveTV Segment] Passed on a body of no known format'
+					);
+				},
 				onFormat: (format) => {
 					if (format !== 'plain-ts') {
 						logger.debug({ lineupId, format }, '[LiveTV Segment] Unwrapped camouflaged segment');
@@ -666,9 +701,14 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 			})
 		);
 
+		// The headers leave before the first byte is here to look at, so the cache
+		// header goes by what the source says.
 		return new Response(body, {
 			status: 200,
-			headers: segmentHeaders(segmentResponseContentType(contentType), LIVETV_SEGMENT_CACHE_MAX_AGE)
+			headers: segmentHeaders(
+				segmentResponseContentType(contentType),
+				segmentCacheControl(contentType)
+			)
 		});
 	} catch (error) {
 		// A player drops the segments under way when its viewer seeks or leaves.
@@ -800,7 +840,7 @@ export const HEAD: RequestHandler = async ({ params, url, request }) => {
 			'Access-Control-Allow-Origin': '*',
 			'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
 			'Access-Control-Allow-Headers': 'Range, Content-Type',
-			'Cache-Control': isPlaylist ? 'no-cache' : `public, max-age=${LIVETV_SEGMENT_CACHE_MAX_AGE}`,
+			'Cache-Control': isPlaylist ? 'no-cache' : segmentCacheControl(upstreamContentType),
 			'X-Content-Type-Options': 'nosniff'
 		});
 		const contentLength = response.headers.get('content-length');

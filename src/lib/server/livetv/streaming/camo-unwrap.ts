@@ -26,6 +26,10 @@
  * chain is safe to apply to every segment in the Live TV pipeline regardless
  * of provider. Unknown containers throw CamoUnwrapError with the leading
  * bytes so operators can spot upstream format experiments.
+ *
+ * The streaming transform serves a player, which also asks for keys, encrypted
+ * segments, packed audio, fragmented MP4 and WebVTT: it passes on what is not
+ * camouflaged, and fails only what is empty, text or a broken container.
  */
 
 import { gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
@@ -445,17 +449,98 @@ export function unwrapCamoSegment(input: Uint8Array): CamoUnwrapResult {
 const SNIFF_WINDOW_BYTES = 4096;
 
 /**
+ * Sync bytes in a row that make a player's body camouflaged TS. Cipher text
+ * meets the three of `looksLikeTsAt` by chance (about one 2 MB segment in ten),
+ * and cutting it there would make it undecryptable.
+ */
+const PLAYER_TS_RUN_PACKETS = 5;
+
+const MP4_BOX_TYPES = ['ftyp', 'styp', 'moov', 'moof', 'sidx', 'emsg', 'prft'];
+
+/** True for the magic of a container that has to be read whole to be unwrapped. */
+function isCamouflageContainer(data: Uint8Array): boolean {
+	return (
+		matchesAscii(data, 0, 'TIKTIRAW') ||
+		matchesAscii(data, 0, 'TIKTITSGZ') ||
+		(matchesAscii(data, 0, 'RIFF') && matchesAscii(data, 8, 'WEBP')) ||
+		hasPngSignature(data)
+	);
+}
+
+/** Offset of TS hidden behind other bytes, or -1. */
+function findTsRun(data: Uint8Array): number {
+	const last = data.length - 1 - (PLAYER_TS_RUN_PACKETS - 1) * TS_PACKET_BYTES;
+	for (let offset = 1; offset <= last; offset++) {
+		let packets = 0;
+		while (
+			packets < PLAYER_TS_RUN_PACKETS &&
+			data[offset + packets * TS_PACKET_BYTES] === TS_SYNC_BYTE
+		) {
+			packets++;
+		}
+		if (packets === PLAYER_TS_RUN_PACKETS) return offset;
+	}
+	return -1;
+}
+
+/**
+ * True for the start of fragmented MP4, WebVTT or packed audio (RFC 8216 3.4:
+ * ADTS AAC, MP3, AC-3, E-AC-3, with or without an ID3 tag before it).
+ */
+function isPlayerMedia(data: Uint8Array): boolean {
+	if (MP4_BOX_TYPES.some((type) => matchesAscii(data, 4, type))) return true;
+	const hasBom = data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf;
+	if (matchesAscii(data, hasBom ? 3 : 0, 'WEBVTT')) return true;
+	if (matchesAscii(data, 0, 'ID3')) return true;
+	if (data[0] === 0x0b && data[1] === 0x77) return true; // AC-3, E-AC-3
+	return data[0] === 0xff && (data[1] & 0xe0) === 0xe0; // ADTS, MPEG audio
+}
+
+const AES_128_KEY_BYTES = 16;
+
+const WHITE_SPACE = [0x20, 0x09, 0x0a, 0x0d];
+
+/** White space, or the first byte of HTML or JSON. */
+function looksLikeShortMessage(data: Uint8Array): boolean {
+	return data[0] === 0x3c || data[0] === 0x7b || data.some((byte) => WHITE_SPACE.includes(byte));
+}
+
+/**
+ * True for what an upstream sends when it has no media: nothing, or a message
+ * (HTML, JSON, plain text). A key may consist of printable characters, so text
+ * of its length counts as a message only if it has white space in it or begins
+ * as HTML or JSON do.
+ */
+export function isUpstreamMessage(data: Uint8Array): boolean {
+	if (data.length === AES_128_KEY_BYTES && !looksLikeShortMessage(data)) return false;
+	const head = data.subarray(0, SNIFF_WINDOW_BYTES);
+	if (head.some((byte) => byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d)) {
+		return false;
+	}
+	try {
+		// `stream`: the window may end within a character.
+		new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Streaming unwrap for byte pipes (segment proxy). The first bytes decide the
- * fate of the whole body: plain TS streams through untouched, while container
- * formats (and unknown data) are buffered to the end of the segment and
- * unwrapped once complete.
+ * fate of the whole body: plain TS, fragmented MP4, WebVTT and packed audio
+ * stream through, while camouflage containers and unknown data are buffered to
+ * the end. What matches nothing (a key, cipher text) is then passed on
+ * unchanged for the player to judge, and `onUnrecognized` hears of it. An empty
+ * body, a message in text and a container without TS error the stream.
  */
 export function createCamoUnwrapTransform(
 	options: {
 		onFormat?: (format: CamoFormat) => void;
+		onUnrecognized?: (byteLength: number) => void;
 	} = {}
 ): TransformStream<Uint8Array, Uint8Array> {
-	const { onFormat } = options;
+	const { onFormat, onUnrecognized } = options;
 	let mode: 'sniffing' | 'pass' | 'buffer' = 'sniffing';
 	let buffered: Uint8Array[] = [];
 	let bufferedBytes = 0;
@@ -472,25 +557,33 @@ export function createCamoUnwrapTransform(
 
 	/** Decide what to do with the body from its leading bytes. */
 	function decide(head: Uint8Array): 'pass' | 'buffer' | 'wait' {
-		if (
-			head.length >= 8 &&
-			(matchesAscii(head, 0, 'TIKTIRAW') || matchesAscii(head, 0, 'TIKTITSGZ'))
-		) {
-			return 'buffer';
-		}
-		if (head.length >= 12 && matchesAscii(head, 0, 'RIFF') && matchesAscii(head, 8, 'WEBP')) {
-			return 'buffer';
-		}
-		if (head.length >= PNG_SIGNATURE.length && hasPngSignature(head)) {
+		if (isCamouflageContainer(head)) {
 			return 'buffer';
 		}
 		if (head.length >= TS_PACKET_BYTES * 2 && looksLikeTsAt(head, 0)) {
 			return 'pass';
 		}
-		// Unknown so far: keep the head buffered; if nothing matches by the end
-		// of the body the full sniff chain (incl. the ts-scan fallback) runs at
-		// flush and errors when the container is genuinely unrecognized.
-		return head.length >= SNIFF_WINDOW_BYTES ? 'buffer' : 'wait';
+		// Unknown so far: keep the head buffered until the window is full or the
+		// body ends.
+		if (head.length < SNIFF_WINDOW_BYTES) return 'wait';
+		// The whole window, so that TS behind a short marker that happens to look
+		// like media is still found.
+		return isPlayerMedia(head) && findTsRun(head) === -1 ? 'pass' : 'buffer';
+	}
+
+	/** For a body without container magic: only hidden TS gets cut out. */
+	function passOn(body: Uint8Array, controller: TransformStreamDefaultController) {
+		const offset = findTsRun(body);
+		if (offset !== -1) {
+			onFormat?.('ts-scan');
+			controller.enqueue(body.subarray(offset));
+			return;
+		}
+		if (!isPlayerMedia(body)) {
+			if (isUpstreamMessage(body)) throw unknownContainerError(body);
+			onUnrecognized?.(body.byteLength);
+		}
+		controller.enqueue(body);
 	}
 
 	return new TransformStream<Uint8Array, Uint8Array>({
@@ -507,8 +600,8 @@ export function createCamoUnwrapTransform(
 			if (decision === 'wait') return;
 			if (decision === 'pass') {
 				mode = 'pass';
-				onFormat?.('plain-ts');
 				const passthrough = concatBuffered();
+				if (looksLikeTsAt(passthrough, 0)) onFormat?.('plain-ts');
 				buffered = [];
 				bufferedBytes = 0;
 				controller.enqueue(passthrough);
@@ -519,7 +612,12 @@ export function createCamoUnwrapTransform(
 		flush(controller) {
 			if (mode === 'pass') return;
 			try {
-				const result = unwrapCamoSegment(concatBuffered());
+				const body = concatBuffered();
+				if (!isCamouflageContainer(body)) {
+					passOn(body, controller);
+					return;
+				}
+				const result = unwrapCamoSegment(body);
 				onFormat?.(result.format);
 				if (result.format !== 'plain-ts') {
 					logger.debug(
