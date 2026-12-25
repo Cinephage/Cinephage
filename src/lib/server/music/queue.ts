@@ -16,9 +16,10 @@ import {
 	type MusicTrackCard
 } from './track-cards.js';
 import { getPlaylistCards } from './playlists.js';
+import { getDailyMix } from './mixes.js';
 import { NotFoundError } from '#lib/errors/index.js';
 
-export type QueueSourceKind = 'album' | 'artist' | 'playlist' | 'track';
+export type QueueSourceKind = 'album' | 'artist' | 'playlist' | 'track' | 'mix';
 
 export interface QueueSource {
 	kind: QueueSourceKind;
@@ -76,6 +77,14 @@ export function getQueueSeed(kind: string, id: string, userId: string): QueueSee
 		return {
 			status: 'ok',
 			queue: { source: { kind: 'track', id: row.id, name: row.title }, entries: [card] }
+		};
+	}
+	if (kind === 'mix') {
+		const mix = getDailyMix(id);
+		if (!mix) return { status: 'missing' };
+		return {
+			status: 'ok',
+			queue: { source: { kind: 'mix', id: mix.id, name: mix.title }, entries: mix.entries }
 		};
 	}
 	if (kind === 'playlist') {

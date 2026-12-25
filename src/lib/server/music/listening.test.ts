@@ -185,11 +185,23 @@ describe('music listening state', () => {
 });
 
 describe('music home and queue seed', () => {
-	it('returns shelves for the library and a recently-played shelf only with plays', () => {
+	it('returns counts, a daily hero and shelves, adding personal rows only with plays', () => {
 		testDb.sqlite.exec('DELETE FROM music_play_state');
-		const before = getMusicHome(USER);
-		expect(before.shelves.map((shelf) => shelf.id)).toEqual(['recently-added', 'artists']);
+		const day = new Date('2026-12-25T12:00:00Z');
+		const before = getMusicHome(USER, day);
+		expect(before.counts).toEqual({ albums: 1, artists: 1, tracks: 3, playlists: 0 });
+		expect(before.hero).toMatchObject({
+			label: 'Album of the day',
+			album: { id: 'album-1', title: 'Discovery', artistName: 'Daft Punk', coverUrl: null }
+		});
+		expect(before.shelves.map((shelf) => shelf.id)).toEqual(['mixes', 'recently-added', 'artists']);
+		expect(before.shelves[0]).toMatchObject({ title: 'Made for you', kind: 'mixes' });
 		expect(before.shelves[0].items[0]).toMatchObject({
+			id: 'electronic',
+			title: 'Electronic Mix',
+			trackCount: 3
+		});
+		expect(before.shelves[1].items[0]).toMatchObject({
 			id: 'album-1',
 			title: 'Discovery',
 			artistName: 'Daft Punk',
@@ -202,12 +214,21 @@ describe('music home and queue seed', () => {
 			durationSec: 300,
 			clientSessionId: 'sess-1'
 		});
-		const after = getMusicHome(USER);
+		const after = getMusicHome(USER, day);
+		expect(after.hero?.label).toBe('Continue listening');
 		expect(after.shelves.map((shelf) => shelf.id)).toEqual([
 			'recently-played',
+			'mixes',
+			'recent-tracks',
 			'recently-added',
 			'artists'
 		]);
+		expect(after.shelves[0]).toMatchObject({
+			title: 'Jump back in',
+			layout: 'grid',
+			kind: 'albums'
+		});
+		expect(after.shelves[2]).toMatchObject({ title: 'Recently played', kind: 'tracks' });
 	});
 
 	it('seeds a queue in the natural order and 404s unknown sources', () => {
@@ -219,6 +240,17 @@ describe('music home and queue seed', () => {
 		}
 		const artist = getQueueSeed('artist', 'artist-1', USER);
 		expect(artist.status).toBe('ok');
+		const mix = getQueueSeed('mix', 'electronic', USER);
+		expect(mix.status).toBe('ok');
+		if (mix.status === 'ok') {
+			expect(mix.queue.source).toEqual({
+				kind: 'mix',
+				id: 'electronic',
+				name: 'Electronic Mix'
+			});
+			expect(mix.queue.entries.map((card) => card.id).sort()).toEqual(['t1', 't2', 't3']);
+		}
+		expect(getQueueSeed('mix', 'nope', USER)).toEqual({ status: 'missing' });
 		expect(getQueueSeed('album', 'nope', USER)).toEqual({ status: 'missing' });
 		expect(getQueueSeed('bogus', 'x', USER)).toEqual({ status: 'invalid-kind' });
 	});

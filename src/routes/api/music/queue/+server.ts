@@ -3,7 +3,7 @@ import { requireAuth } from '#lib/server/auth/authorization.js';
 import { getQueueSeed } from '#lib/server/music/queue.js';
 
 /**
- * GET /api/music/queue?kind=album|artist|playlist|track&id=…
+ * GET /api/music/queue?kind=album|artist|playlist|track|mix&id=…
  *
  * The server's natural order for a source, as track cards. The player owns
  * the queue itself and applies its own edits on top.
