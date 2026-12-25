@@ -141,6 +141,15 @@ const QUEUE_TOMBSTONE_CLEANUP_INTERVAL_MS = getQueueTombstoneCleanupIntervalMs()
 const MAX_IMPORT_ATTEMPTS = 10;
 
 /**
+ * Whether the next import request for a row will be refused. Mirrors the
+ * check in markImporting(), which fails a row for good once its counter
+ * would pass MAX_IMPORT_ATTEMPTS.
+ */
+function isImportBudgetSpent(row: { importAttempts: number | null }): boolean {
+	return (row.importAttempts ?? 0) >= MAX_IMPORT_ATTEMPTS;
+}
+
+/**
  * Grace period for completed items during queue-to-history transition.
  * SABnzbd needs extra time for post-processing (extracting large archives,
  * moving files, running scripts) before items appear in history.
@@ -2131,7 +2140,10 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		// Clear error state when a previously-failed download recovers
 		// (e.g. tracker HTTP 5xx resolved and qBittorrent resumes the torrent)
 		if (queueItem.status === 'failed' && newStatus !== 'failed') {
-			updates.errorMessage = null;
+			// A row whose import budget is spent is revived only for the next
+			// import request to fail it for good, and that message is built from
+			// the reason still on the row (#784). It has to survive this step.
+			updates.errorMessage = isImportBudgetSpent(queueItem) ? queueItem.errorMessage : null;
 			updates.lastAttemptAt = null;
 			// A recovery means a NEW download attempt was started (the previous one
 			// was removed by the stalled-timeout). The stalled clock belongs to the
@@ -2139,6 +2151,14 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			// instantly delete the freshly re-added torrent. Reset it and let the
 			// stalled transition below stamp a new one.
 			updates.stalledSince = null;
+		}
+
+		// While a row is awaiting, its attempt counter counts recovery rounds
+		// (handleMissingDownload), not imports. The client has the job again, so
+		// the import starts with its full budget, as it does on the other ways
+		// out of recovery (completeRecoveredDownload).
+		if (queueItem.status === 'awaiting') {
+			updates.importAttempts = 0;
 		}
 
 		// Only update if something changed
@@ -2488,7 +2508,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					.set({
 						status: 'completed',
 						completedAt: queueItem.completedAt ?? now,
-						errorMessage: null
+						// Kept for the terminal message, as in updateQueueItem() (#784).
+						errorMessage: isImportBudgetSpent(queueItem) ? queueItem.errorMessage : null
 					})
 					.where(eq(downloadQueue.id, queueItem.id));
 
@@ -3202,7 +3223,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				'Max import attempts exceeded, marking as failed'
 			);
 			await this.markFailed(id, maxAttemptsMessage(newAttempts, current.errorMessage), {
-				terminalImport: true
+				terminalImport: true,
+				importBudgetSpent: true
 			});
 			return 'max_attempts';
 		}
@@ -4266,18 +4288,34 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	async markFailed(
 		id: string,
 		errorMessage: string,
-		options?: { terminalImport?: boolean }
+		options?: {
+			terminalImport?: boolean;
+			/** Set by markImporting() once every import attempt has been used up. */
+			importBudgetSpent?: boolean;
+		}
 	): Promise<void> {
 		// The acquisition failed terminally: release its slot reservations.
 		acquisitionService.failByQueueId(id, errorMessage);
 
 		// Some paths re-mark an item that is already failed (e.g. debrid history
-		// reconciliation); only the transition into failed notifies.
+		// reconciliation, which runs on every start); only the transition into
+		// failed counts and notifies.
 		const [prior] = await db
-			.select({ status: downloadQueue.status })
+			.select({ status: downloadQueue.status, importAttempts: downloadQueue.importAttempts })
 			.from(downloadQueue)
 			.where(eq(downloadQueue.id, id))
 			.limit(1);
+
+		// The import attempts of one download are one failure. While the client
+		// keeps reporting a job as finished, the poll revives its failed row and
+		// the import runs again, up to MAX_IMPORT_ATTEMPTS times before
+		// markImporting() fails it for good. Only the first of those failures is
+		// news about the movie or episodes: counting every attempt put a single
+		// release past the failure cap (#658), and every attempt sent its own
+		// notification.
+		const isImportRetry =
+			options?.importBudgetSpent === true ||
+			(prior?.status === 'importing' && (prior.importAttempts ?? 0) > 1);
 
 		await db
 			.update(downloadQueue)
@@ -4291,11 +4329,16 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 		const updatedItem = await this.getQueueItem(id);
 		if (updatedItem) {
-			await this.incrementConsecutiveFailureCount(updatedItem);
+			if (prior?.status !== 'failed' && !isImportRetry) {
+				await this.incrementConsecutiveFailureCount(updatedItem);
+			}
 			await this.createFailedHistoryRecord(updatedItem, errorMessage);
 			this.emit('queue:failed', updatedItem);
 			this.emitSSE('queue:failed', updatedItem);
-			if (prior && prior.status !== 'failed') {
+			// A retry that fails again says nothing new; the failure that ends the
+			// retries does.
+			const isNews = !isImportRetry || options?.terminalImport === true;
+			if (prior && prior.status !== 'failed' && isNews) {
 				void this.notifyDownloadFailed(updatedItem, errorMessage);
 			}
 		}
