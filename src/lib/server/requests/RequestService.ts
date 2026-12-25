@@ -1512,7 +1512,8 @@ export class RequestService {
 
 	/**
 	 * Movie: single-quality -> hasFile; multi-quality -> every effective
-	 * desiredQualities bucket filled. Series: every scope episode has a file
+	 * desiredQualities bucket filled, except those above the request's ceiling,
+	 * which nothing is downloaded for while it is open. Series: every scope episode has a file
 	 * (unaired episodes keep the request open; monitoring acquires them).
 	 */
 	async evaluatePredicate(request: {
@@ -1525,6 +1526,7 @@ export class RequestService {
 		seriesId: string | null;
 		seasons: number[] | null;
 		episodes: RequestEpisodeEntry[] | null;
+		maxResolution?: DesiredQuality | null;
 	}): Promise<boolean> {
 		if (request.mediaType === 'music') {
 			const albumId =
@@ -1568,7 +1570,9 @@ export class RequestService {
 			const filled = new Set(
 				files.map((f) => f.quality?.resolution).filter((r): r is string => typeof r === 'string')
 			);
-			return context.effective.every((bucket) => filled.has(bucket));
+			return context.effective.every(
+				(bucket) => filled.has(bucket) || isAboveResolution(bucket, request.maxResolution)
+			);
 		}
 
 		const seriesId = request.seriesId ?? (await this.findSeriesId(request.tmdbId));

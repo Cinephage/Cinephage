@@ -71,11 +71,13 @@ export function scopeSeasonNumbers(scope: RequestScope): number[] {
 /**
  * The series' episodes, numbered the way requests number them. For another
  * ordering this reads one TMDB season per entry of `seasonNumbers` (all of
- * TMDB's seasons without it); the default ordering needs no request.
+ * TMDB's seasons without it); the default ordering needs no request. Seasons
+ * that could not be read are added to `unreadSeasons`.
  */
 export async function loadLibraryEpisodes(
 	show: LibrarySeries,
-	seasonNumbers?: number[]
+	seasonNumbers?: number[],
+	unreadSeasons?: Set<number>
 ): Promise<LibraryEpisode[]> {
 	const rows = await db
 		.select({
@@ -98,7 +100,7 @@ export async function loadLibraryEpisodes(
 		}));
 	}
 
-	const numbering = await defaultNumbering(show.tmdbId, seasonNumbers);
+	const numbering = await defaultNumbering(show.tmdbId, seasonNumbers, unreadSeasons);
 	return rows.map(({ tmdbId, ...row }) => {
 		const match = tmdbId === null ? undefined : numbering.get(tmdbId);
 		return {
@@ -112,7 +114,8 @@ export async function loadLibraryEpisodes(
 /** TMDB episode id -> number in TMDB's default order. */
 async function defaultNumbering(
 	tmdbId: number,
-	seasonNumbers?: number[]
+	seasonNumbers?: number[],
+	unreadSeasons?: Set<number>
 ): Promise<Map<number, RequestEpisodeEntry>> {
 	const numbering = new Map<number, RequestEpisodeEntry>();
 	const wanted =
@@ -126,6 +129,7 @@ async function defaultNumbering(
 			}
 		} catch (error) {
 			// Its episodes stay unmatched, which callers treat as not in the library.
+			unreadSeasons?.add(seasonNumber);
 			logger.warn(
 				{ tmdbId, seasonNumber, error: error instanceof Error ? error.message : String(error) },
 				'[Requests] Season could not be read from TMDB'

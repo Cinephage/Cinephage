@@ -140,6 +140,8 @@ export interface GrabDecisionContext {
 	desiredQualities?: Resolution[];
 	/** The title's resolution ceiling; nothing above it is grabbed. */
 	maxResolution?: DesiredQuality | null;
+	/** Ceiling of the people whose open requests this grab is for. */
+	requestMaxResolution?: DesiredQuality | null;
 	/** Identity facts about the target; drives the hard IdentityStage. */
 	targetInfo?: TargetIdentityInfo;
 	computed: {

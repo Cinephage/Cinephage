@@ -1073,6 +1073,20 @@ describe('availability predicate', () => {
 		expect(await svc.evaluatePredicate(request)).toBe(true);
 	});
 
+	it('multi-quality movie: a bucket above the ceiling of the request is not waited for', async () => {
+		const svc = getRequestService();
+		insertMovie('m-multi', 42, { hasFile: true, desiredQualities: ['2160p', '1080p'] });
+		const request = {
+			...baseRequest('movie', 42),
+			movieId: 'm-multi',
+			maxResolution: '1080p' as const
+		};
+		expect(await svc.evaluatePredicate(request)).toBe(false);
+
+		insertMovieFile('f-1080', 'm-multi', '1080p');
+		expect(await svc.evaluatePredicate(request)).toBe(true);
+	});
+
 	it('series: episode entries need files; unaired season entries keep it open', async () => {
 		const svc = getRequestService();
 		insertSeriesWithEpisodes('s-tv', 77, [
