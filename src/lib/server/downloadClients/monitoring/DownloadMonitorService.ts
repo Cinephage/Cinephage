@@ -42,6 +42,7 @@ import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
 import { isVideoFile } from '#lib/config/constants.js';
 import { publishDownloadFailed, publishGrab } from '#lib/server/notifications/core/app-events.js';
 import { recordImportFailure, type ImportFailureReason } from '../import/import-failures.js';
+import { albumIdOfMediaItem } from '#lib/server/music/album-of-media-item.js';
 import {
 	cleanupExpiredQueueTombstones,
 	extendQueueTombstonesFromDownloads,
@@ -74,6 +75,8 @@ import {
 	STALLED_DOWNLOAD_DEFAULTS,
 	parseDeadTorrentSettings
 } from './stalledDownloadDefaults.js';
+import { DEFAULT_MAX_CONSECUTIVE_FAILURES } from '#lib/server/monitoring/specifications/FailureCapSpecification.js';
+import { isEpisodeMonitored } from '#lib/server/monitoring/specifications/MonitoredSpecification.js';
 import {
 	assessSwarmHealth,
 	describeSwarmProblem,
@@ -1061,8 +1064,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 							continue;
 						}
 
-						// Completed/seeding orphan path: skip anything tracked by a non-removed row.
-						if (knownHashes.has(hashLower)) {
+						// Completed/seeding orphan path: skip anything tracked by a non-removed row,
+						// and what was already removed but is still listed (SABnzbd's archive).
+						if (knownHashes.has(hashLower) || download.removed) {
 							continue;
 						}
 
@@ -2198,6 +2202,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 					// Auto-blocklist the failed release so future searches don't
 					// re-grab it (issue #618).
+					let blocklisted = false;
 					try {
 						const blocklistHours = await this.getStalledBlocklistHours();
 						const { blocklistService } =
@@ -2215,11 +2220,13 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 								movieId: updatedItem.movieId ?? undefined,
 								seriesId: updatedItem.seriesId ?? undefined,
 								episodeIds: updatedItem.episodeIds ?? undefined,
+								albumId: albumIdOfMediaItem(updatedItem.mediaItemId),
 								reason: 'download_failed',
 								message: failureMessage,
 								expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
 							}
 						);
+						blocklisted = true;
 					} catch (blocklistError) {
 						logger.warn(
 							{
@@ -2234,6 +2241,17 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					this.emit('queue:failed', updatedItem);
 					this.emitSSE('queue:failed', updatedItem);
 					void this.notifyDownloadFailed(updatedItem, failureMessage);
+
+					// The client gave up on the job, so nothing would replace it before
+					// the next scheduled missing search. Search again right away, as for
+					// a stalled or dead download. The job is not removed from the client
+					// here: it no longer runs, and what is left of it is the user's to
+					// retry or delete. A manual grab stays the user's call (#653). And
+					// without the blocklist entry the search would only find the release
+					// that just failed again, so that case is left to the scheduled search.
+					if (queueItem.isAutomatic && blocklisted) {
+						this.researchAfterFailure(queueItem, { manual: false });
+					}
 					return;
 				}
 
@@ -3655,6 +3673,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					movieId: item.movieId ?? undefined,
 					seriesId: item.seriesId ?? undefined,
 					episodeIds: item.episodeIds ?? undefined,
+					albumId: albumIdOfMediaItem(item.mediaItemId),
 					reason: 'download_failed',
 					message: errorMessage,
 					expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
@@ -3708,7 +3727,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 *
 	 * Automatic (manual = false): at most once per movie/episode per
 	 * DEAD_TORRENT_RESEARCH_WINDOW_HOURS, only for monitored items that are not
-	 * auto-search paused, and not while automatic search is paused globally.
+	 * auto-search paused and not at the failure cap, and not while automatic
+	 * search is paused globally.
 	 * Manual (the queue's "Mark failed, blocklist and search"): always searches.
 	 *
 	 * Runs in the background: an indexer search can take a minute and must not
@@ -3770,6 +3790,16 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					const movie = await db.query.movies.findFirst({ where: eq(movies.id, item.movieId) });
 					if (!movie || movie.hasFile) return;
 					if (!options.manual && (!movie.monitored || movie.autoSearchPaused)) return;
+					// The failure cap (#658) parks an item after too many failed
+					// downloads in a row, this one included. Searching here anyway
+					// would grab one more release per failure, without end. The
+					// queue button is the manual retry the cap asks for.
+					if (
+						!options.manual &&
+						movie.consecutiveFailureCount >= DEFAULT_MAX_CONSECUTIVE_FAILURES
+					) {
+						return;
+					}
 					await remember([key]);
 					const result = await searchOnAdd.searchForMovie({
 						movieId: movie.id,
@@ -3793,13 +3823,42 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					});
 					let wanted = rows.filter((e) => !e.hasFile);
 					if (!options.manual) {
-						wanted = wanted.filter((e) => e.monitored && !e.autoSearchPaused);
+						wanted = wanted.filter((e) => !e.autoSearchPaused);
+						// Monitored as the scheduled searches understand it: the series,
+						// the season and the episode. Unmonitoring a series or a season
+						// leaves the flag of its episodes alone, so the flag of the
+						// episode alone would keep replacing downloads of a show the
+						// user has turned off.
+						const shows = await db.query.series.findMany({
+							where: inArray(series.id, [...new Set(wanted.map((e) => e.seriesId))])
+						});
+						const monitored: typeof wanted = [];
+						for (const episode of wanted) {
+							const show = shows.find((s) => s.id === episode.seriesId);
+							if (show && (await isEpisodeMonitored({ series: show, episode }))) {
+								monitored.push(episode);
+							}
+						}
+						wanted = monitored;
+						// Parked by the failure cap, as for a movie above.
+						wanted = wanted.filter(
+							(e) => e.consecutiveFailureCount < DEFAULT_MAX_CONSECUTIVE_FAILURES
+						);
 						const recent = await recentlySearched(wanted.map((e) => `episode:${e.id}`));
 						wanted = wanted.filter((e) => !recent.has(`episode:${e.id}`));
 					}
 					if (wanted.length === 0) return;
 					await remember(wanted.map((e) => `episode:${e.id}`));
-					const result = await searchOnAdd.searchBulkEpisodes(wanted.map((e) => e.id));
+					// Nobody picks the release here, not even when the queue button
+					// started the search, so it has to grab as automatic like
+					// searchForMovie above. A manual grab skips the blocklist stage,
+					// and the pack phases of this search would take the very release
+					// that was just blocklisted and store it as a manual grab.
+					const result = await searchOnAdd.searchBulkEpisodes(
+						wanted.map((e) => e.id),
+						undefined,
+						{ searchSource: 'automatic' }
+					);
 					logger.info(
 						{ title: item.title, episodes: wanted.length, grabbed: result.summary.grabbed },
 						'Searched again after a dead download'
@@ -4191,6 +4250,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 							movieId: item.movieId ?? undefined,
 							seriesId: item.seriesId ?? undefined,
 							episodeIds: item.episodeIds ?? undefined,
+							albumId: albumIdOfMediaItem(item.mediaItemId),
 							reason: 'blocked_extension',
 							message: errorMessage
 						}
