@@ -17,7 +17,6 @@
 		Trash2
 	} from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
-	import { createChildLogger } from '#lib/logging/index.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
@@ -43,8 +42,6 @@
 	import { goto } from '$app/navigation';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import { ModalHeader, ModalFooter, ConfirmationModal } from '#lib/components/ui/modal/index.js';
-
-	const logger = createChildLogger({ module: 'RequestsPage', logDomain: 'client' });
 
 	let { data }: { data: PageData } = $props();
 	const isAdmin = $derived(data.role === 'admin');
@@ -132,7 +129,7 @@
 			// The last row of the last page can go away under the reader.
 			if (rows.length === 0 && currentPage > totalPages) currentPage = totalPages;
 		} catch {
-			toasts.error(m.requests_errorLoad());
+			if (sequence === loadSequence) toasts.error(m.requests_errorLoad());
 		} finally {
 			if (sequence === loadSequence) loading = false;
 		}
@@ -146,9 +143,9 @@
 		try {
 			requesters = await listRequesters();
 		} catch (error) {
-			logger.warn(
-				{ error: error instanceof Error ? error.message : String(error) },
-				'[Requests] Could not load the requester names'
+			console.warn(
+				'[Requests] Could not load the requester names',
+				error instanceof Error ? error.message : String(error)
 			);
 		}
 	}
@@ -158,7 +155,12 @@
 	 * the rows on screen do not fetch the names again.
 	 */
 	function onStreamEvent(event: MessageEvent<string>) {
-		const { requestId } = JSON.parse(event.data) as { requestId?: string };
+		let requestId: string | undefined;
+		try {
+			requestId = (JSON.parse(event.data) as { requestId?: string }).requestId;
+		} catch {
+			return;
+		}
 		if (isAdmin && requestId && !rows.some((row) => row.id === requestId)) {
 			void loadRequesters();
 		}

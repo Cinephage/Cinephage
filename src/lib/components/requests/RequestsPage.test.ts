@@ -2,10 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 
-const { listRequestPage, listRequesters, warn, toastError } = vi.hoisted(() => ({
+const { listRequestPage, listRequesters, toastError } = vi.hoisted(() => ({
 	listRequestPage: vi.fn(),
 	listRequesters: vi.fn(),
-	warn: vi.fn(),
 	toastError: vi.fn()
 }));
 
@@ -33,9 +32,6 @@ vi.mock('#lib/api/requests.js', () => ({
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
 vi.mock('#lib/stores/toast.svelte.js', () => ({
 	toasts: { success: vi.fn(), error: toastError, warning: vi.fn(), info: vi.fn() }
-}));
-vi.mock('#lib/logging/index.js', () => ({
-	createChildLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() })
 }));
 
 import RequestsPage from '../../../routes/requests/+page.svelte';
@@ -90,7 +86,7 @@ beforeEach(() => {
 		total: 1,
 		hasMore: false
 	}));
-	warn.mockReset();
+	vi.spyOn(console, 'warn').mockImplementation(() => {});
 	toastError.mockReset();
 	listRequesters.mockReset();
 	listRequesters.mockResolvedValue([{ id: 'u1', name: 'Somebody' }]);
@@ -99,6 +95,7 @@ beforeEach(() => {
 afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
 describe('requests page - mine / all', () => {
@@ -183,7 +180,7 @@ describe('requests page - requester names', () => {
 		renderPage('admin');
 
 		await screen.findByText('Own title');
-		await waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(console.warn).toHaveBeenCalledTimes(1));
 		expect(screen.queryByRole('combobox', { name: 'Requested by' })).toBeNull();
 		expect(toastError).not.toHaveBeenCalled();
 	});
