@@ -36,6 +36,7 @@ export interface TaskCompletedEvent {
 		itemsProcessed: number;
 		itemsGrabbed: number;
 		errors: number;
+		waitingForImport?: boolean;
 	};
 	historyEntry?: TaskHistoryEntry;
 }
@@ -140,7 +141,8 @@ export const GET: RequestHandler = async () => {
 				result: {
 					itemsProcessed: result.itemsProcessed,
 					itemsGrabbed: result.itemsGrabbed,
-					errors: result.errors
+					errors: result.errors,
+					waitingForImport: result.waitingForImport
 				},
 				historyEntry
 			};
@@ -191,7 +193,8 @@ export const GET: RequestHandler = async () => {
 				result: {
 					itemsProcessed: result.itemsProcessed,
 					itemsGrabbed: result.itemsGrabbed,
-					errors: result.errors
+					errors: result.errors,
+					waitingForImport: result.waitingForImport
 				},
 				historyEntry
 			};

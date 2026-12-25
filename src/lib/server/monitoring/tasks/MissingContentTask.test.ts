@@ -121,3 +121,20 @@ describe('executeMissingContentTask - season pack vs per-episode labeling', () =
 		expect(rows[0].seasonNumber).toBeNull();
 	});
 });
+
+describe('executeMissingContentTask - waiting for an import', () => {
+	const summary = { searched: 0, found: 0, grabbed: 0, skipped: 0, errors: 0 };
+
+	it('says that movies and episodes were not searched', async () => {
+		searchMissingMovies.mockResolvedValue({ items: [], summary, waitingForImport: true });
+		searchMissingEpisodes.mockResolvedValue({ items: [], summary, waitingForImport: true });
+		const { executeMissingContentTask } = await import('./MissingContentTask.js');
+		expect((await executeMissingContentTask(null)).waitingForImport).toBe(true);
+	});
+
+	it('says nothing after a normal search', async () => {
+		searchMissingEpisodes.mockResolvedValue({ items: [], summary });
+		const { executeMissingContentTask } = await import('./MissingContentTask.js');
+		expect((await executeMissingContentTask(null)).waitingForImport).toBeFalsy();
+	});
+});

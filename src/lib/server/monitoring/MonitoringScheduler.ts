@@ -145,6 +145,8 @@ export interface TaskResult {
 	executedAt: Date;
 	/** Task-specific counts, kept in the task history next to the ones above */
 	details?: Record<string, number>;
+	/** Movies or episodes were not searched: imported titles still wait for their files. */
+	waitingForImport?: boolean;
 }
 
 /**

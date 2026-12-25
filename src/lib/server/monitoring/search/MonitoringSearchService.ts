@@ -163,6 +163,8 @@ export interface SearchResults {
 	};
 	/** Detailed upgrade decisions (only populated in dry-run mode) */
 	upgradeDetails?: UpgradeDecisionDetail[];
+	/** Nothing was searched: imported titles still wait for their files. */
+	waitingForImport?: boolean;
 }
 
 /**
@@ -605,7 +607,9 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
-		if (await this.waitsForImport('missing movies')) return this.emptySearchResults();
+		if (await this.waitsForImport('missing movies')) {
+			return { ...this.emptySearchResults(), waitingForImport: true };
+		}
 
 		const results: ItemSearchResult[] = [];
 		const ignoreCooldown = options.ignoreCooldown ?? false;
@@ -1085,7 +1089,9 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
-		if (await this.waitsForImport('missing episodes')) return this.emptySearchResults();
+		if (await this.waitsForImport('missing episodes')) {
+			return { ...this.emptySearchResults(), waitingForImport: true };
+		}
 
 		const results: ItemSearchResult[] = [];
 		const ignoreCooldown = options.ignoreCooldown ?? false;
@@ -3075,7 +3081,9 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
-		if (await this.waitsForImport('new episode')) return this.emptySearchResults();
+		if (await this.waitsForImport('new episode')) {
+			return { ...this.emptySearchResults(), waitingForImport: true };
+		}
 
 		const results: ItemSearchResult[] = [];
 
