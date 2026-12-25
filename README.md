@@ -49,7 +49,7 @@ docker compose up -d
 
 Open `http://localhost:3000` and follow the setup wizard.
 
-- **Image tags** - `latest`, or `X.Y.Z` / `X.Y` / `X` to pin a version. Images are built for `amd64` and `arm64`; `dev` and `dev-YYYYMMDD-RUN` are previews from the `dev` branch.
+- **Image tags** - `latest` is the newest stable release; use `X.Y.Z` / `X.Y` / `X` to pin a version. `dev` and `dev-YYYYMMDD-RUN` are previews from the `dev` branch. Images are built for `amd64` and `arm64`.
 - **Data** - `./config` holds the database and generated files; logs go to container stdout. Never mount `/app`.
 - **Behind a proxy** - set `BETTER_AUTH_URL` and `ORIGIN` to the public URL, or the External URL under **Settings → System**.
 
