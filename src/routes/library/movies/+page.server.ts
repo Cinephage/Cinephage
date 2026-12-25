@@ -41,9 +41,12 @@ export const load: PageServerLoad = async ({ url }) => {
 		const defaultLibrary =
 			availableLibraries.find((library) => library.isDefault) ?? availableLibraries[0] ?? null;
 		const selectedLibrary =
-			availableLibraries.find(
-				(library) => library.slug === requestedLibraryScope || library.id === requestedLibraryScope
-			) ?? defaultLibrary;
+			requestedLibraryScope === 'all'
+				? null
+				: (availableLibraries.find(
+						(library) =>
+							library.slug === requestedLibraryScope || library.id === requestedLibraryScope
+					) ?? defaultLibrary);
 		const hasSubLibraries = availableLibraries.some((library) => !library.isDefault);
 		const isSubLibraryScope = Boolean(selectedLibrary && !selectedLibrary.isDefault);
 
@@ -367,7 +370,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			insightContext,
 			filters: {
 				sort,
-				library: selectedLibrary?.slug ?? '',
+				library: requestedLibraryScope === 'all' ? 'all' : (selectedLibrary?.slug ?? ''),
 				monitored,
 				fileStatus,
 				qualityProfile: effectiveQualityProfileFilter,
@@ -449,10 +452,12 @@ export const actions: Actions = {
 			const defaultLibrary =
 				availableLibraries.find((library) => library.isDefault) ?? availableLibraries[0] ?? null;
 			const selectedLibrary =
-				availableLibraries.find(
-					(library) =>
-						library.slug === requestedLibraryScope || library.id === requestedLibraryScope
-				) ?? defaultLibrary;
+				requestedLibraryScope === 'all'
+					? null
+					: (availableLibraries.find(
+							(library) =>
+								library.slug === requestedLibraryScope || library.id === requestedLibraryScope
+						) ?? defaultLibrary);
 
 			if (!selectedLibrary) {
 				await db.update(movies).set({ monitored });

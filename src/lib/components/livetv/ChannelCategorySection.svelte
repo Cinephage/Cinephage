@@ -197,9 +197,9 @@
 			<span class="font-medium">{category.name}</span>
 		{:else}
 			<FolderOpen class="h-4 w-4 text-base-content/50" />
-			<span class="font-medium text-base-content/70"
-				>{m.livetv_channelCategorySection_uncategorized()}</span
-			>
+			<span class="font-medium text-base-content/70">
+				{m.livetv_channelCategorySection_uncategorized()}
+			</span>
 		{/if}
 
 		<!-- Channel Count -->
@@ -328,9 +328,9 @@
 						<th class="w-12"></th>
 						<th>{m.livetv_channelCategorySection_columnName()}</th>
 						<th class="hidden md:table-cell">{m.livetv_channelCategorySection_columnSource()}</th>
-						<th class="hidden lg:table-cell"
-							>{m.livetv_channelCategorySection_columnNowPlaying()}</th
-						>
+						<th class="hidden lg:table-cell">
+							{m.livetv_channelCategorySection_columnNowPlaying()}
+						</th>
 						<th class="w-24">{m.livetv_channelCategorySection_columnActions()}</th>
 					</tr>
 				</thead>

@@ -1,7 +1,7 @@
 import type { db } from '#lib/server/db/index.js';
 import type { StorageInsightRecord } from '#lib/server/db/schema.js';
 
-export type InsightItemKind = 'movie' | 'series' | 'episode' | 'file' | 'folder';
+export type InsightItemKind = 'movie' | 'series' | 'episode' | 'file' | 'folder' | 'album';
 
 export interface InsightItemBadge {
 	label: string;

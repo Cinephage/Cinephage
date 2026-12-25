@@ -78,9 +78,9 @@
 
 	<div class="form-control">
 		<label class="label" for="bulk-quality-profile">
-			<span class="label-text font-medium"
-				>{m.library_bulkQualityProfile_qualityProfileLabel()}</span
-			>
+			<span class="label-text font-medium">
+				{m.library_bulkQualityProfile_qualityProfileLabel()}
+			</span>
 		</label>
 		<select
 			id="bulk-quality-profile"
@@ -88,17 +88,17 @@
 			class="select-bordered select w-full"
 		>
 			{#if defaultProfile}
-				<option value="" hidden
-					>{m.library_bulkQualityProfile_defaultOption({
+				<option value="" hidden>
+					{m.library_bulkQualityProfile_defaultOption({
 						name: defaultProfile?.name ?? m.common_default()
-					})}</option
-				>
+					})}
+				</option>
 			{/if}
-			<option value={defaultProfile?.id ?? ''}
-				>{m.library_bulkQualityProfile_defaultOption({
+			<option value={defaultProfile?.id ?? ''}>
+				{m.library_bulkQualityProfile_defaultOption({
 					name: defaultProfile?.name ?? m.common_default()
-				})}</option
-			>
+				})}
+			</option>
 			{#each nonDefaultProfiles as profile (profile.id)}
 				<option value={profile.id}>{profile.name}</option>
 			{/each}

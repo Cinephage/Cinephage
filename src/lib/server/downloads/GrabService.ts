@@ -102,6 +102,7 @@ class GrabServiceImpl {
 				profile: resolved.profile,
 				options,
 				desiredQualities: resolved.desiredQualities,
+				maxResolution: resolved.maxResolution,
 				targetInfo: resolved.targetInfo,
 				computed: {}
 			});
@@ -200,6 +201,7 @@ class GrabServiceImpl {
 			profile: resolved.profile,
 			options,
 			desiredQualities: resolved.desiredQualities,
+			maxResolution: resolved.maxResolution,
 			targetInfo: resolved.targetInfo,
 			computed: {}
 		};
@@ -428,6 +430,7 @@ class GrabServiceImpl {
 		let seasonNumber: number | undefined;
 		let mediaType: 'movie' | 'tv' = 'movie';
 		let desiredQualities: ResolvedContext['desiredQualities'];
+		let maxResolution: ResolvedContext['maxResolution'];
 		let targetInfo: TargetIdentityInfo | undefined;
 
 		if (target.type === 'movie') {
@@ -438,6 +441,7 @@ class GrabServiceImpl {
 			mediaPath = movie.path ?? undefined;
 			movieId = movie.id;
 			desiredQualities = movie.desiredQualities ?? undefined;
+			maxResolution = movie.maxResolution;
 			targetInfo = {
 				mediaType: 'movie',
 				titles: await this.resolveTargetTitles('movie', movie.id, movie.title, movie.originalTitle),
@@ -456,6 +460,7 @@ class GrabServiceImpl {
 			mediaPath = show?.path ?? undefined;
 			mediaType = 'tv';
 			desiredQualities = show?.desiredResolution ? [show.desiredResolution] : undefined;
+			maxResolution = show?.maxResolution;
 
 			if (target.type === 'episode') {
 				episodeIds = [target.episodeId];
@@ -551,6 +556,7 @@ class GrabServiceImpl {
 			mediaPath,
 			seriesPath: mediaType === 'tv' ? mediaPath : undefined,
 			desiredQualities,
+			maxResolution,
 			targetInfo
 		};
 	}

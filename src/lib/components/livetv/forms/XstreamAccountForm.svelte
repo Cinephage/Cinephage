@@ -188,9 +188,9 @@
 				{/if}
 			</div>
 			<div class="label py-1">
-				<span class="label-text-alt block text-xs wrap-break-word whitespace-normal"
-					>{m.livetv_form_xstream_epgUrlHint()}</span
-				>
+				<span class="label-text-alt block text-xs wrap-break-word whitespace-normal">
+					{m.livetv_form_xstream_epgUrlHint()}
+				</span>
 			</div>
 		</div>
 
@@ -211,8 +211,9 @@
 					)}
 			/>
 			<div class="label py-1">
-				<span class="label-text-alt text-xs">{m.livetv_form_account_simultaneousStreamsHint()}</span
-				>
+				<span class="label-text-alt text-xs">
+					{m.livetv_form_account_simultaneousStreamsHint()}
+				</span>
 			</div>
 		</div>
 

@@ -16,12 +16,7 @@
 	import SubtitleSyncModal from '#lib/components/subtitles/SubtitleSyncModal.svelte';
 	import SubtitleRequirementsSection from '#lib/components/subtitles/SubtitleRequirementsSection.svelte';
 	import DeleteConfirmationModal from '#lib/components/ui/modal/DeleteConfirmationModal.svelte';
-	import {
-		ConfirmationModal,
-		ModalWrapper,
-		ModalHeader,
-		ModalFooter
-	} from '#lib/components/ui/modal/index.js';
+	import { ModalWrapper, ModalHeader, ModalFooter } from '#lib/components/ui/modal/index.js';
 	import MovieDetailsPanel from '#lib/components/library/MovieDetailsPanel.svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { autoSearchSubtitles, syncSubtitle } from '#lib/api/subtitles.js';
@@ -580,6 +575,7 @@
 			movie.monitored = editData.monitored;
 			movie.scoringProfileId = editData.scoringProfileId;
 			movie.desiredQualities = editData.desiredQualities;
+			movie.maxResolution = editData.maxResolution;
 			movie.minimumAvailability = editData.minimumAvailability;
 			movie.availabilityDelay = editData.availabilityDelay;
 			movie.wantsSubtitles = editData.wantsSubtitles;
@@ -657,7 +653,7 @@
 		deletingFileName = null;
 	}
 
-	async function confirmDeleteFile() {
+	async function confirmDeleteFile(deleteFiles: boolean) {
 		if (!deletingFileId) {
 			closeDeleteFileModal();
 			return;
@@ -665,10 +661,12 @@
 
 		isDeletingFile = true;
 		try {
-			const result = await deleteMovieFile(movie.id, deletingFileId);
+			const result = await deleteMovieFile(movie.id, deletingFileId, !deleteFiles);
 
 			if (result.success) {
-				toasts.success(m.toast_library_movieDetail_fileDeleted());
+				toasts.success(
+					deleteFiles ? m.toast_library_movieDetail_fileDeleted() : m.library_filesUnmatched()
+				);
 				const updatedFiles = movie.files.filter((f) => f.id !== deletingFileId);
 				movie.files = updatedFiles;
 				movie.hasFile = updatedFiles.length > 0;
@@ -1084,11 +1082,12 @@
 												</span>
 											{/if}
 										</div>
-										<span class="line-clamp-2 text-center text-xs leading-tight font-medium"
-											>{part.title}</span
-										>
-										{#if part.year}<span class="text-[10px] text-base-content/50">{part.year}</span
-											>{/if}
+										<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
+											{part.title}
+										</span>
+										{#if part.year}<span class="text-[10px] text-base-content/50">
+												{part.year}
+											</span>{/if}
 									</a>
 								{:else}
 									<div
@@ -1140,10 +1139,12 @@
 										</div>
 										<span
 											class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
-											>{part.title}</span
 										>
-										{#if part.year}<span class="text-[10px] text-base-content/40">{part.year}</span
-											>{/if}
+											{part.title}
+										</span>
+										{#if part.year}<span class="text-[10px] text-base-content/40">
+												{part.year}
+											</span>{/if}
 									</div>
 								{/if}
 							{/each}
@@ -1160,9 +1161,9 @@
 										<p class="text-sm font-medium">
 											Add <span class="text-primary">{addingPart.title}</span>
 										</p>
-										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}
-											>✕</button
-										>
+										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}>
+											✕
+										</button>
 									</div>
 									<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
 										{#each [{ value: 'monitor-search', Icon: Zap, label: 'Monitor & Search', desc: 'Add and start searching for releases immediately' }, { value: 'monitor', Icon: Eye, label: 'Monitor Only', desc: 'Add and monitor for releases automatically' }, { value: 'add', Icon: EyeOff, label: 'Add Unmonitored', desc: 'Add without automatic searching or monitoring' }] as opt (opt)}
@@ -1199,9 +1200,9 @@
 												/>{:else}<Plus class="h-3.5 w-3.5" />{/if}
 											Confirm
 										</button>
-										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}
-											>Cancel</button
-										>
+										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}>
+											Cancel
+										</button>
 									</div>
 								</div>
 							{:else if !trackPanelOpen}
@@ -1211,9 +1212,9 @@
 								>
 									<Plus class="h-4 w-4" />
 									Add collection
-									<span class="badge-primary-content badge badge-sm"
-										>{missingParts.length} missing</span
-									>
+									<span class="badge-primary-content badge badge-sm">
+										{missingParts.length} missing
+									</span>
 								</button>
 							{:else}
 								<div class="space-y-4">
@@ -1359,11 +1360,12 @@
 											</span>
 										{/if}
 									</div>
-									<span class="line-clamp-2 text-center text-xs leading-tight font-medium"
-										>{part.title}</span
-									>
-									{#if part.year}<span class="text-[10px] text-base-content/50">{part.year}</span
-										>{/if}
+									<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
+										{part.title}
+									</span>
+									{#if part.year}<span class="text-[10px] text-base-content/50">
+											{part.year}
+										</span>{/if}
 								</a>
 							{:else}
 								<div
@@ -1415,10 +1417,12 @@
 									</div>
 									<span
 										class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
-										>{part.title}</span
 									>
-									{#if part.year}<span class="text-[10px] text-base-content/40">{part.year}</span
-										>{/if}
+										{part.title}
+									</span>
+									{#if part.year}<span class="text-[10px] text-base-content/40">
+											{part.year}
+										</span>{/if}
 								</div>
 							{/if}
 						{/each}
@@ -1433,9 +1437,9 @@
 										<p class="text-sm font-medium">
 											Add <span class="text-primary">{addingPart.title}</span>
 										</p>
-										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}
-											>✕</button
-										>
+										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}>
+											✕
+										</button>
 									</div>
 									<div class="flex flex-col gap-2">
 										{#each [{ value: 'monitor-search', Icon: Zap, label: 'Monitor & search', desc: 'Add and start searching for releases immediately' }, { value: 'monitor', Icon: Eye, label: 'Monitor only', desc: 'Add and wait for future releases automatically' }, { value: 'add', Icon: EyeOff, label: 'Add unmonitored', desc: 'Add without automatic searching or monitoring' }] as opt (opt)}
@@ -1472,9 +1476,9 @@
 												/>{:else}<Plus class="h-3.5 w-3.5" />{/if}
 											Confirm
 										</button>
-										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}
-											>Cancel</button
-										>
+										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}>
+											Cancel
+										</button>
 									</div>
 								</div>
 							{:else if !trackPanelOpen}
@@ -1484,9 +1488,9 @@
 								>
 									<Plus class="h-4 w-4" />
 									Add collection
-									<span class="badge-primary-content badge badge-sm"
-										>{missingParts.length} missing</span
-									>
+									<span class="badge-primary-content badge badge-sm">
+										{missingParts.length} missing
+									</span>
 								</button>
 							{:else}
 								<div class="space-y-4">
@@ -1530,9 +1534,9 @@
 												/>{/if}
 											Confirm
 										</button>
-										<button class="btn btn-ghost btn-sm" onclick={() => (trackPanelOpen = false)}
-											>Cancel</button
-										>
+										<button class="btn btn-ghost btn-sm" onclick={() => (trackPanelOpen = false)}>
+											Cancel
+										</button>
 									</div>
 								</div>
 							{/if}
@@ -1623,14 +1627,11 @@
 />
 
 <!-- File Delete Confirmation Modal -->
-<ConfirmationModal
+<DeleteConfirmationModal
 	open={isDeleteFileModalOpen}
 	title={m.library_movieDetail_deleteFileTitle()}
-	message={m.library_movieDetail_deleteFileMessage({
-		fileName: deletingFileName ?? m.library_movieDetail_thisFile()
-	})}
-	confirmLabel={m.common_delete()}
-	confirmVariant="error"
+	itemName={deletingFileName ?? m.library_movieDetail_thisFile()}
+	allowRemoveFromLibrary={false}
 	loading={isDeletingFile}
 	onConfirm={confirmDeleteFile}
 	onCancel={closeDeleteFileModal}

@@ -253,15 +253,15 @@
 								{#if batch.completed === 0}
 									<span class="badge badge-sm badge-error">{m.status_failed()}</span>
 								{:else}
-									<span class="badge badge-sm badge-warning"
-										>{m.activity_importJobsCardFailedCount({ count: batch.failed })}</span
-									>
+									<span class="badge badge-sm badge-warning">
+										{m.activity_importJobsCardFailedCount({ count: batch.failed })}
+									</span>
 								{/if}
 								<span class="truncate text-sm font-medium">{batchLabel(batch)}</span>
 							</div>
-							<span class="shrink-0 text-xs text-base-content/50"
-								>{elapsedLabel(batch.createdAt)}</span
-							>
+							<span class="shrink-0 text-xs text-base-content/50">
+								{elapsedLabel(batch.createdAt)}
+							</span>
 						</div>
 
 						<div class="mt-2 flex items-center gap-1.5">

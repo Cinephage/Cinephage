@@ -23,6 +23,7 @@ export interface ScanResultLike {
 	filesRemoved?: number;
 	unmatchedFiles?: number;
 	error?: string;
+	matchedDuringScan?: boolean;
 }
 
 export interface WorkerDeps {
@@ -155,12 +156,16 @@ export class LibraryJobWorker extends EventEmitter implements BackgroundService 
 					unmatchedCount: result.unmatchedFiles,
 					phase: 'done'
 				});
-				await this.jobService.enqueueJob({
-					type: 'match_unmatched',
-					rootFolderId: queuedJob.rootFolderId,
-					dedupeKey: `match_unmatched:${queuedJob.rootFolderId}`,
-					metadata: { rootFolderId: queuedJob.rootFolderId }
-				});
+				// A music scan has just identified every folder it could; a second
+				// pass would only repeat the same catalog lookups.
+				if (!result.matchedDuringScan) {
+					await this.jobService.enqueueJob({
+						type: 'match_unmatched',
+						rootFolderId: queuedJob.rootFolderId,
+						dedupeKey: `match_unmatched:${queuedJob.rootFolderId}`,
+						metadata: { rootFolderId: queuedJob.rootFolderId }
+					});
+				}
 			} else if (queuedJob.type === 'match_unmatched') {
 				if (!queuedJob.rootFolderId) throw new Error('match_unmatched job missing rootFolderId');
 				// Keyset cursor: immune to rows disappearing mid-pass (matches delete
@@ -215,12 +220,15 @@ export class LibraryJobWorker extends EventEmitter implements BackgroundService 
 					}
 				});
 				// Mirror the sync import endpoint: downstream caches (rename preview,
-				// library views) key off this event.
-				libraryMediaEvents.emitLibraryDataChanged({
-					source: request.mediaType === 'movie' ? 'movie' : 'series',
-					reason: 'manual-import',
-					tmdbId: result.tmdbId ?? undefined
-				});
+				// library views) key off this event. Music has no equivalent event
+				// source; the music UI refreshes via its own invalidateAll().
+				if (request.mediaType !== 'music') {
+					libraryMediaEvents.emitLibraryDataChanged({
+						source: request.mediaType === 'movie' ? 'movie' : 'series',
+						reason: 'manual-import',
+						tmdbId: result.tmdbId ?? undefined
+					});
+				}
 			} else if (queuedJob.type === 'scan_all_root_folders') {
 				const results = await this.scanAll();
 				const failed = results.filter((r) => !r.success);

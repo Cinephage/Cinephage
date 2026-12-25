@@ -398,9 +398,9 @@
 
 			<div class="form-control">
 				<label class="label py-1" for="language">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>{m.smartlists_filter_originalLanguage()}</span
-					>
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_filter_originalLanguage()}
+					</span>
 				</label>
 				<select
 					id="language"
@@ -433,9 +433,9 @@
 
 			<div class="form-control">
 				<label class="label py-1" for="certification">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>{m.smartlists_filter_ageRating()}</span
-					>
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_filter_ageRating()}
+					</span>
 				</label>
 				<select
 					id="certification"
@@ -473,9 +473,9 @@
 		<div class="space-y-4 pt-2">
 			<div class="form-control">
 				<label class="label py-1" for="watchRegion">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>{m.smartlists_filter_region()}</span
-					>
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_filter_region()}
+					</span>
 				</label>
 				<select
 					id="watchRegion"
@@ -535,8 +535,9 @@
 					<label class="label py-1" for="tvStatus">
 						<span
 							class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-							>{m.smartlists_filter_showStatus()}</span
 						>
+							{m.smartlists_filter_showStatus()}
+						</span>
 					</label>
 					<select
 						id="tvStatus"
