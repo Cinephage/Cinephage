@@ -59,9 +59,9 @@
 	<div class="grid grid-cols-2 gap-3">
 		<div class="form-control w-full">
 			<label class="label py-0.5" for="{idPrefix}-metadata-language-mode">
-				<span class="label-text text-xs text-base-content/80"
-					>{m.library_metadata_languageLabel()}</span
-				>
+				<span class="label-text text-xs text-base-content/80">
+					{m.library_metadata_languageLabel()}
+				</span>
 			</label>
 			<select
 				id="{idPrefix}-metadata-language-mode"
@@ -90,9 +90,9 @@
 		</div>
 		<div class="col-span-2 flex items-center justify-between gap-2">
 			<label class="label cursor-pointer">
-				<span class="label-text text-xs text-base-content/80"
-					>{m.library_metadata_preferOriginalTitle()}</span
-				>
+				<span class="label-text text-xs text-base-content/80">
+					{m.library_metadata_preferOriginalTitle()}
+				</span>
 				<input
 					type="checkbox"
 					class="toggle toggle-primary toggle-sm"

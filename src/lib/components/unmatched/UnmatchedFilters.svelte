@@ -3,6 +3,7 @@
 	import {
 		Clapperboard,
 		Tv,
+		Music,
 		Folder,
 		List,
 		Square,
@@ -10,6 +11,7 @@
 		RefreshCw,
 		Zap
 	} from '@lucide/svelte';
+	import { isForceMatchEligible } from '#lib/utils/force-match.js';
 	import { unmatchedFilesStore } from '#lib/stores/unmatched-files.svelte.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 
@@ -18,7 +20,7 @@
 	let showCheckboxes = $state(false);
 	let isProcessing = $state(false);
 
-	function setFilter(value: 'all' | 'movie' | 'tv') {
+	function setFilter(value: 'all' | 'movie' | 'tv' | 'music') {
 		if (value === 'all') {
 			unmatchedFilesStore.setFilter('mediaType', undefined);
 		} else {
@@ -38,20 +40,12 @@
 
 	let { onToggleCheckboxes, onForceMatchAll, forceMatchAllLoading = false }: Props = $props();
 
-	// True when at least one file has a top candidate >= 90% - works in both list and folder view
+	// Same rule as the endpoint, so the button never offers what it would skip.
 	const hasEligibleForForceMatch = $derived(
-		viewMode === 'folder'
-			? unmatchedFilesStore.folders.some((folder) =>
-					folder.files.some((f) => {
-						const top = f.suggestedMatches?.[0];
-						return top !== undefined && top.confidence >= 0.9;
-					})
-				)
-			: unmatchedFilesStore.files.some((f) => {
-					if (f.reason !== 'multiple_matches') return false;
-					const top = f.suggestedMatches?.[0];
-					return top !== undefined && top.confidence >= 0.9;
-				})
+		(viewMode === 'folder'
+			? unmatchedFilesStore.folders.flatMap((folder) => folder.files)
+			: unmatchedFilesStore.files
+		).some((file) => isForceMatchEligible(file, 0.9))
 	);
 
 	function toggleCheckboxes() {
@@ -99,6 +93,13 @@
 			>
 				<Tv class="h-4 w-4" />
 				{m.unmatched_filters_tvShows()}
+			</button>
+			<button
+				class="btn btn-sm {filter === 'music' ? 'btn-primary' : 'btn-ghost'}"
+				onclick={() => setFilter('music')}
+			>
+				<Music class="h-4 w-4" />
+				{m.unmatched_filters_music()}
 			</button>
 		</div>
 

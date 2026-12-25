@@ -48,6 +48,7 @@ caps:
 
   modes:
     search: [q]
+    music-search: [q]
     movie-search: [q]
     tv-search: [q, season, ep]
 
@@ -75,7 +76,7 @@ settings:
 
 search:
   paths:
-    - path: search?q={{ .Keywords }}&orderby={{ .Config.orderby }}&category={{ .Config.category }}&p=1&page=rss
+    - path: search?q={{ .Keywords }}&orderby={{ .Config.orderby }}&category={{ if eq .Query.Type "music" }}audio{{ else }}{{ .Config.category }}{{ end }}&p=1&page=rss
       method: get
 
   response:

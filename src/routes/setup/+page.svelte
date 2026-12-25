@@ -233,15 +233,15 @@
 							/>
 							{#if usernameError}
 								<div class="label">
-									<span id="setup-username-help" class="label-text-alt text-error"
-										>{usernameError}</span
-									>
+									<span id="setup-username-help" class="label-text-alt text-error">
+										{usernameError}
+									</span>
 								</div>
 							{:else}
 								<div class="label">
-									<span id="setup-username-help" class="label-text-alt"
-										>{m.setup_usernameHelp()}</span
-									>
+									<span id="setup-username-help" class="label-text-alt">
+										{m.setup_usernameHelp()}
+									</span>
 								</div>
 							{/if}
 						</div>
@@ -260,10 +260,11 @@
 										stroke-width="2"
 										stroke-linecap="round"
 										stroke-linejoin="round"
-										><rect width="20" height="16" x="2" y="4" rx="2" /><path
-											d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"
-										/></svg
 									>
+										<rect width="20" height="16" x="2" y="4" rx="2" /><path
+											d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"
+										/>
+									</svg>
 									{m.setup_emailLabel()}
 								</span>
 							</label>
@@ -350,9 +351,9 @@
 							/>
 							{#if confirmError}
 								<div class="label">
-									<span id="setup-confirm-password-help" class="label-text-alt text-error"
-										>{confirmError}</span
-									>
+									<span id="setup-confirm-password-help" class="label-text-alt text-error">
+										{confirmError}
+									</span>
 								</div>
 							{/if}
 						</div>

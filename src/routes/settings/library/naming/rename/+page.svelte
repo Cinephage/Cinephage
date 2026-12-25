@@ -614,9 +614,9 @@
 			>
 				<AlertTriangle class="h-4 w-4" />
 				{m.settings_naming_rename_collisions()}
-				<span class="badge badge-sm {counts.collisions > 0 ? 'badge-warning' : 'badge-ghost'}"
-					>{counts.collisions}</span
-				>
+				<span class="badge badge-sm {counts.collisions > 0 ? 'badge-warning' : 'badge-ghost'}">
+					{counts.collisions}
+				</span>
 			</button>
 			<button
 				type="button"
@@ -627,9 +627,9 @@
 			>
 				<FileWarning class="h-4 w-4" />
 				{m.settings_naming_rename_errors()}
-				<span class="badge badge-sm {counts.errors > 0 ? 'badge-error' : 'badge-ghost'}"
-					>{counts.errors}</span
-				>
+				<span class="badge badge-sm {counts.errors > 0 ? 'badge-error' : 'badge-ghost'}">
+					{counts.errors}
+				</span>
 			</button>
 			<button
 				class="btn gap-2 btn-ghost btn-sm"
@@ -702,9 +702,9 @@
 										<p class="truncate text-sm text-base-content/60">{item.currentRelativePath}</p>
 									</div>
 								</div>
-								<span class="badge shrink-0 badge-info"
-									>{m.settings_naming_rename_willChange()}</span
-								>
+								<span class="badge shrink-0 badge-info">
+									{m.settings_naming_rename_willChange()}
+								</span>
 							</div>
 
 							<!-- Path Comparison -->
@@ -712,9 +712,9 @@
 								<div class="flex flex-col gap-1 text-sm">
 									<div class="flex items-center gap-2">
 										<X class="h-4 w-4 shrink-0 text-error" />
-										<span class="shrink-0 text-base-content/50"
-											>{m.settings_naming_rename_current()}:</span
-										>
+										<span class="shrink-0 text-base-content/50">
+											{m.settings_naming_rename_current()}:
+										</span>
 									</div>
 									<code class="font-mono text-xs break-all text-error">
 										{item.currentParentPath}/{item.currentRelativePath}
@@ -726,9 +726,9 @@
 								<div class="flex flex-col gap-1 text-sm">
 									<div class="flex items-center gap-2">
 										<Check class="h-4 w-4 shrink-0 text-success" />
-										<span class="shrink-0 text-base-content/50"
-											>{m.settings_naming_rename_new()}:</span
-										>
+										<span class="shrink-0 text-base-content/50">
+											{m.settings_naming_rename_new()}:
+										</span>
 									</div>
 									<code class="font-mono text-xs break-all text-success">
 										{item.newParentPath}/{item.newRelativePath}
@@ -772,12 +772,12 @@
 										<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
 										<div class="space-y-1">
 											<div>
-												<span class="text-base-content/50"
-													>{m.settings_naming_rename_wouldRenameTo()}:</span
-												>
-												<code class="mt-0.5 block font-mono text-xs break-all"
-													>{item.newRelativePath}</code
-												>
+												<span class="text-base-content/50">
+													{m.settings_naming_rename_wouldRenameTo()}:
+												</span>
+												<code class="mt-0.5 block font-mono text-xs break-all">
+													{item.newRelativePath}
+												</code>
 											</div>
 											{#if item.collisionsWith}
 												<p class="text-sm text-warning">
@@ -793,9 +793,9 @@
 								<div class="mt-3 rounded-lg bg-success/10 p-3">
 									<div class="flex items-center gap-2 text-sm">
 										<CheckCircle class="h-4 w-4 shrink-0 text-success" />
-										<code class="font-mono text-xs break-all"
-											>{item.currentParentPath}/{item.currentRelativePath}</code
-										>
+										<code class="font-mono text-xs break-all">
+											{item.currentParentPath}/{item.currentRelativePath}
+										</code>
 									</div>
 								</div>
 							{:else if activeTab === 'errors'}
@@ -803,9 +803,9 @@
 									<div class="flex items-start gap-2 text-sm">
 										<FileWarning class="mt-0.5 h-4 w-4 shrink-0 text-error" />
 										<div class="space-y-1">
-											<code class="font-mono text-xs break-all"
-												>{item.currentParentPath}/{item.currentRelativePath}</code
-											>
+											<code class="font-mono text-xs break-all">
+												{item.currentParentPath}/{item.currentRelativePath}
+											</code>
 											{#if item.error}
 												<p class="text-sm text-error">{item.error}</p>
 											{/if}

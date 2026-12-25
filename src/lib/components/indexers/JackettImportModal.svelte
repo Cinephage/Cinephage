@@ -396,9 +396,9 @@
 			</div>
 			<div class="form-control">
 				<label class="label" for="jackett-admin-password">
-					<span class="label-text"
-						>Admin Password <span class="text-base-content/50">(optional)</span></span
-					>
+					<span class="label-text">
+						Admin Password <span class="text-base-content/50">(optional)</span>
+					</span>
 				</label>
 				<input
 					id="jackett-admin-password"
@@ -505,11 +505,9 @@
 								{r.failed} failed
 							</span>
 						{:else}
-							<span
-								>{r.updated} updated · {r.removed} removed{r.added > 0
-									? ` · ${r.added} added`
-									: ''}</span
-							>
+							<span>
+								{r.updated} updated · {r.removed} removed{r.added > 0 ? ` · ${r.added} added` : ''}
+							</span>
 						{/if}
 					{/if}
 				</div>
@@ -619,8 +617,10 @@
 						<button
 							type="button"
 							class="btn btn-ghost btn-xs"
-							onclick={() => (confirmingDelete = false)}>Cancel</button
+							onclick={() => (confirmingDelete = false)}
 						>
+							Cancel
+						</button>
 					</div>
 				</div>
 			{:else}

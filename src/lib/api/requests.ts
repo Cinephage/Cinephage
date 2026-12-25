@@ -28,6 +28,7 @@ export interface MediaRequest {
 	/** Null for a music request, which carries `mbid` instead. */
 	tmdbId: number | null;
 	mbid: string | null;
+	deezerAlbumId?: string | null;
 	albumId: string | null;
 	title: string;
 	posterPath: string | null;
@@ -42,6 +43,8 @@ export interface MediaRequest {
 	scoringProfileId: string | null;
 	/** Resolution the requester picked; null = whatever the profile allows. */
 	desiredResolution: DesiredQuality | null;
+	/** Ceiling the requester had when asking; null = none. */
+	maxResolution?: DesiredQuality | null;
 	/** Asked for an instant stream placeholder while the download runs. */
 	streamNow?: boolean;
 	/** Name of that profile (list endpoint only); null when unset or deleted. */
@@ -87,6 +90,8 @@ export interface RequestCountResponse {
 	selectableProfiles?: SelectableScoringProfile[];
 	/** Resolutions the caller may limit a movie/series request to. */
 	selectableResolutions?: DesiredQuality[];
+	/** Nothing above it is downloaded for the caller; null = no ceiling. */
+	maxResolution?: DesiredQuality | null;
 	/** True when a stream placeholder can be written (streaming configured). */
 	streamAvailable?: boolean;
 }
@@ -111,7 +116,7 @@ export type CreateRequestInput =
 			/** Write a temporary .strm on approval so the title plays while it downloads. */
 			streamNow?: boolean;
 	  }
-	| { mediaType: 'music'; mbid: string };
+	| { mediaType: 'music'; mbid?: string; deezerAlbumId?: string };
 
 export interface RequestNotification {
 	id: string;
@@ -265,6 +270,10 @@ export async function markNotificationsRead(ids?: string[]): Promise<void> {
 	await apiPost('/api/user/notifications/read', ids ? { ids } : {});
 }
 
+export async function clearNotifications(): Promise<void> {
+	await apiDelete('/api/user/notifications');
+}
+
 // ---------------------------------------------------------------------------
 // Admin settings
 // ---------------------------------------------------------------------------
@@ -284,6 +293,8 @@ export interface RequestSettings {
 	selectableScoringProfileIds: string[];
 	/** Resolutions non-admins may pick; empty = no choice offered. */
 	selectableResolutions: DesiredQuality[];
+	/** Nothing above it is downloaded for non-admins; null = no ceiling. */
+	maxResolution: DesiredQuality | null;
 }
 
 export async function getRequestSettings(): Promise<{ settings: RequestSettings }> {
@@ -311,6 +322,11 @@ export interface UserRequestSettings {
 	tvQuotaDays: number | null;
 	musicQuotaLimit: number | null;
 	musicQuotaDays: number | null;
+	/** Own lists of this user; null inherits the global one, [] offers no choice. */
+	selectableScoringProfileIds: string[] | null;
+	selectableResolutions: DesiredQuality[] | null;
+	/** 'none' lifts the global ceiling; null inherits it. */
+	maxResolution: DesiredQuality | 'none' | null;
 }
 
 export async function getUserRequestSettings(

@@ -223,9 +223,9 @@
 							/>
 						</label>
 						{#if seasonOverride !== null}
-							<span class="text-xs text-base-content/60"
-								>{m.library_matchFolder_seasonAppliedHint()}</span
-							>
+							<span class="text-xs text-base-content/60">
+								{m.library_matchFolder_seasonAppliedHint()}
+							</span>
 						{/if}
 					</div>
 				</div>
@@ -251,9 +251,9 @@
 									S{String(resolvedSeason).padStart(2, '0')}E{String(item.episode).padStart(2, '0')}
 								</span>
 							{:else if resolvedSeason === undefined && item.episode !== undefined}
-								<span class="ml-2 badge shrink-0 badge-sm badge-error"
-									>{m.library_matchFolder_noSeason()}</span
-								>
+								<span class="ml-2 badge shrink-0 badge-sm badge-error">
+									{m.library_matchFolder_noSeason()}
+								</span>
 							{/if}
 						</div>
 					{/each}

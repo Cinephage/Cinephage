@@ -124,8 +124,9 @@
 	<div class="mb-2 flex items-center justify-between gap-2">
 		<h3 class="text-sm font-semibold">{m.library_subtitleRequirements_title()}</h3>
 		{#if isCustomized}
-			<span class="badge badge-sm badge-primary">{m.library_subtitleRequirements_customized()}</span
-			>
+			<span class="badge badge-sm badge-primary">
+				{m.library_subtitleRequirements_customized()}
+			</span>
 		{:else if profileName}
 			<span class="badge badge-ghost badge-sm">{profileName}</span>
 		{/if}

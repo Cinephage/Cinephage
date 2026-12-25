@@ -290,9 +290,9 @@
 						{m.settings_fileManagement_symlinkDesc()}
 					</p>
 					<p class="mt-1 text-sm text-base-content/60">
-						<span class="font-medium text-base-content/80"
-							>{m.settings_fileManagement_symlinkDescNote()}</span
-						>
+						<span class="font-medium text-base-content/80">
+							{m.settings_fileManagement_symlinkDescNote()}
+						</span>
 					</p>
 				</div>
 			</label>
@@ -522,9 +522,9 @@
 					/>
 					<span>
 						<span class="block text-sm">{m.settings_fileManagement_sidecarArtworkLabel()}</span>
-						<span class="block text-xs text-base-content/60"
-							>{m.settings_fileManagement_sidecarArtworkHint()}</span
-						>
+						<span class="block text-xs text-base-content/60">
+							{m.settings_fileManagement_sidecarArtworkHint()}
+						</span>
 					</span>
 				</label>
 
@@ -535,12 +535,12 @@
 				</p>
 
 				<div class="mt-2">
-					<span class="block text-sm font-medium"
-						>{m.settings_fileManagement_sidecarTvLevelsLabel()}</span
-					>
-					<span class="mb-2 block text-xs text-base-content/60"
-						>{m.settings_fileManagement_sidecarTvLevelsHint()}</span
-					>
+					<span class="block text-sm font-medium">
+						{m.settings_fileManagement_sidecarTvLevelsLabel()}
+					</span>
+					<span class="mb-2 block text-xs text-base-content/60">
+						{m.settings_fileManagement_sidecarTvLevelsHint()}
+					</span>
 					<div class="flex flex-col gap-2 sm:flex-row sm:gap-6">
 						<label class="flex cursor-pointer items-center gap-2">
 							<input

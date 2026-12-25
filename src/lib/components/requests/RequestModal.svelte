@@ -26,6 +26,8 @@
 		tmdbId?: number;
 		/** Release-group id for a music request. */
 		mbid?: string;
+		/** Stands in for `mbid` on a Deezer page. */
+		deezerAlbumId?: string;
 		title: string;
 		year?: number | null;
 		posterPath?: string | null;
@@ -40,6 +42,7 @@
 		mediaType,
 		tmdbId,
 		mbid,
+		deezerAlbumId,
 		title,
 		year,
 		posterPath,
@@ -353,7 +356,7 @@
 		submitting = true;
 		try {
 			const created = isMusic
-				? await createRequest({ mediaType: 'music', mbid: mbid ?? '' })
+				? await createRequest({ mediaType: 'music', mbid, deezerAlbumId })
 				: await createRequest(buildVideoPayload());
 			toasts.success(
 				created.status === 'fulfilled'
@@ -605,6 +608,12 @@
 				</div>
 			{/if}
 
+			{#if !isMusic && counts?.maxResolution}
+				<p class="text-xs text-base-content/50">
+					{m.requests_maxResolution({ resolution: counts.maxResolution })}
+				</p>
+			{/if}
+
 			{#if !isMusic && counts?.streamAvailable}
 				<label
 					class="flex cursor-pointer items-start gap-3 rounded-xl border border-base-content/10 bg-base-200/40 px-4 py-3"
@@ -651,7 +660,11 @@
 		<button
 			type="button"
 			class="btn gap-1.5 btn-primary btn-sm"
-			disabled={submitting || loading || !hasSelection || quotaExceeded || (isMusic && !mbid)}
+			disabled={submitting ||
+				loading ||
+				!hasSelection ||
+				quotaExceeded ||
+				(isMusic && !mbid && !deezerAlbumId)}
 			onclick={submit}
 		>
 			{#if submitting}

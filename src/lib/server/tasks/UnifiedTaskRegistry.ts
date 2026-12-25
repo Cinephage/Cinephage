@@ -176,6 +176,18 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: true
 	},
 	{
+		id: 'music-catalog-refresh',
+		name: 'Refresh Music Catalog',
+		description:
+			'Keep a local copy of MusicBrainz for library artists, so their pages open without waiting. Each artist is re-read weekly.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/music-catalog-refresh',
+		intervalKey: 'music_catalog_refresh_interval_hours',
+		defaultIntervalHours: 1,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'historyCleanup',
 		name: 'History Cleanup',
 		description: 'Automatically purge old history entries based on the retention period setting',
@@ -237,7 +249,7 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		id: 'metadata-refresh',
 		name: 'Metadata Refresh',
 		description:
-			'Refresh metadata for all movies and series from TMDB. Updates titles, overviews, posters, air dates, and other metadata that may be missing or outdated.',
+			'Refresh metadata for all movies and series from TMDB. Updates titles, overviews, posters, air dates, and other metadata that may be missing or outdated, and adds new seasons and episodes of continuing series.',
 		category: 'scheduled',
 		runEndpoint: '/api/monitoring/search/metadata-refresh',
 		intervalKey: 'metadata_refresh_interval_hours',

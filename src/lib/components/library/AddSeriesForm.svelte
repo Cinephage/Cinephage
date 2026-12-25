@@ -130,11 +130,11 @@
 
 	{#if enforceAnimeSubtype}
 		<div class="alert text-sm alert-info">
-			<span
-				>{requiredMediaSubType === 'anime'
+			<span>
+				{requiredMediaSubType === 'anime'
 					? 'Anime detected. Only folders with subtype Anime are available.'
-					: 'Anime root folder enforcement is enabled. Only Standard folders are available.'}</span
-			>
+					: 'Anime root folder enforcement is enabled. Only Standard folders are available.'}
+			</span>
 		</div>
 	{/if}
 

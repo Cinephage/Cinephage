@@ -1,6 +1,7 @@
 import { logger } from '#lib/logging/index.js';
 import { getLibraryStreamingModule } from '#lib/server/cinephage/modules/library-streaming/LibraryStreamingModule.js';
 import { resolveAudioPreferenceBucket, sortSourcesByAudioPreference } from '../language-utils';
+import { preferredAudioLanguageOrder } from '#lib/server/languages/audio-preference.js';
 import type {
 	PlaybackMediaType,
 	PlaybackSession,
@@ -156,6 +157,7 @@ export class PlaybackSessionService {
 			season: params.season,
 			episode: params.episode,
 			refresh: params.forceRefresh,
+			audioLanguages: preferredAudioLanguageOrder(audioPreference),
 			signal: params.signal
 		});
 
