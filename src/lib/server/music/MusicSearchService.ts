@@ -204,6 +204,16 @@ export function rankCandidates<T extends MusicReleaseCandidate>(candidates: T[])
 }
 
 /**
+ * The general indexer search is asked for everything and the list is cut here:
+ * its own ranking weighs seeders, age and video sizes, not the music profile.
+ * Soulseek answers never counted against the limit and still do not.
+ */
+function cutToLimit<T extends MusicReleaseCandidate>(ranked: T[], limit: number): T[] {
+	let fromIndexers = 0;
+	return ranked.filter((candidate) => candidate.protocol === 'soulseek' || ++fromIndexers <= limit);
+}
+
+/**
  * Release titles carry year/format noise ("Daft Punk Discovery 2001 FLAC 88"), so
  * a whole-string similarity scores the right album badly. Containment on the
  * normalized album name is the useful signal; similarity is the fallback for a
@@ -312,8 +322,7 @@ export class MusicSearchService {
 				artist: row.artist,
 				album: row.title,
 				year: row.year ?? undefined,
-				categories: getCategoriesForSearchType('music'),
-				limit: options.limit ?? 30
+				categories: getCategoriesForSearchType('music')
 			},
 			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
 		);
@@ -357,7 +366,7 @@ export class MusicSearchService {
 			'[MusicSearch] album release search'
 		);
 
-		const ranked = rankCandidates(allowed);
+		const ranked = cutToLimit(rankCandidates(allowed), options.limit ?? 30);
 		return {
 			albumId,
 			title: row.title,
@@ -425,8 +434,7 @@ export class MusicSearchService {
 				artist: row.artist,
 				album: row.albumTitle,
 				year: row.year ?? undefined,
-				categories: getCategoriesForSearchType('music'),
-				limit: options.limit ?? 30
+				categories: getCategoriesForSearchType('music')
 			},
 			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
 		);
@@ -458,7 +466,7 @@ export class MusicSearchService {
 			'[MusicSearch] track release search'
 		);
 
-		const ranked = rankCandidates(relevant);
+		const ranked = cutToLimit(rankCandidates(relevant), options.limit ?? 30);
 		return {
 			trackId,
 			title: row.title,
@@ -509,8 +517,7 @@ export class MusicSearchService {
 				searchType: 'music',
 				query: musicSearchQuery(artistRow.name),
 				artist: artistRow.name,
-				categories: getCategoriesForSearchType('music'),
-				limit: options.limit ?? 60
+				categories: getCategoriesForSearchType('music')
 			},
 			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
 		);
@@ -535,7 +542,7 @@ export class MusicSearchService {
 			'[MusicSearch] artist release search'
 		);
 
-		const ranked = rankCandidates(filed);
+		const ranked = cutToLimit(rankCandidates(filed), options.limit ?? 60);
 		return {
 			artistId,
 			artist: artistRow.name,
