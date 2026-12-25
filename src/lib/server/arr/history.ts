@@ -20,6 +20,7 @@
 
 import { inArray, isNotNull } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
+import { redactUrl } from '#lib/server/utils/urlSecurity.js';
 import { db } from '#lib/server/db/index.js';
 import { downloadHistory, episodeFiles, type DownloadHistoryFile } from '#lib/server/db/schema.js';
 import { buildHistoryTimeline } from '#lib/server/activity/activity-transformers.js';
@@ -209,6 +210,8 @@ export async function buildHistory(appName: ArrAppName, options: HistoryQueryOpt
 		events.flatMap((event) => event.file?.fileId ?? [])
 	);
 
+	// A client asks for the id it was shown, so the filter compares with that one.
+	const shownDownloadId = (row: HistoryRow) => row.downloadId && redactUrl(row.downloadId);
 	const downloadId = options.downloadId?.toLowerCase();
 	const eventTypes = options.eventTypes?.map((type) =>
 		(EVENT_TYPE_NUMBERS[appName][type] ?? type).toLowerCase()
@@ -216,7 +219,7 @@ export async function buildHistory(appName: ArrAppName, options: HistoryQueryOpt
 	const matching = events
 		.filter(
 			({ row, event, episodeId }) =>
-				(!downloadId || row.downloadId?.toLowerCase() === downloadId) &&
+				(!downloadId || shownDownloadId(row)?.toLowerCase() === downloadId) &&
 				(!eventTypes?.length ||
 					eventTypes.includes(EVENT_TYPE_MAP[event.type]?.toLowerCase() ?? '')) &&
 				(!options.mediaIds?.length ||
@@ -250,7 +253,7 @@ export async function buildHistory(appName: ArrAppName, options: HistoryQueryOpt
 				customFormatScore: 0,
 				qualityCutoffNotMet: false,
 				date: event.timestamp,
-				downloadId: row.downloadId,
+				downloadId: shownDownloadId(row),
 				eventType: EVENT_TYPE_MAP[event.type],
 				// Real `data` is a string map, so the file id is a string as well.
 				data: {

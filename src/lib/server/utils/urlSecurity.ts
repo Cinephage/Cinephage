@@ -5,7 +5,7 @@
  * information like API keys, passwords, and tokens.
  */
 
-import { redactGetNzbKey } from '#lib/shared/download-link-secrets.js';
+import { redactLinkShapeKey } from '#lib/shared/download-link-secrets.js';
 
 /**
  * Sensitive URL parameter names that should be redacted.
@@ -26,7 +26,8 @@ const SENSITIVE_PARAMS = [
 	'key',
 	'credential',
 	'session',
-	'cookie'
+	'cookie',
+	'torrent_pass'
 ];
 
 /**
@@ -47,26 +48,22 @@ export function redactUrl(url: string): string {
 		const parsed = new URL(url);
 		let hasRedactions = false;
 
-		for (const [key] of parsed.searchParams) {
+		// Rebuilt entry by entry: a magnet repeats `tr=`, and set() would drop all
+		// but one of them.
+		const params = [...parsed.searchParams].map(([key, value]): [string, string] => {
 			const lowerKey = key.toLowerCase();
 			// Magnet `tr=` values are themselves announce URLs that often carry a
 			// passkey query parameter; recurse so those are redacted too.
+			let safe = value;
 			if (lowerKey === 'tr' || lowerKey === 'xs') {
-				const value = parsed.searchParams.get(key);
-				if (value) {
-					const nested = redactUrl(value);
-					if (nested !== value) {
-						parsed.searchParams.set(key, nested);
-						hasRedactions = true;
-					}
-				}
-				continue;
+				safe = value ? redactUrl(value) : value;
+			} else if (SENSITIVE_PARAMS.some((param) => lowerKey.includes(param))) {
+				safe = '[REDACTED]';
 			}
-			if (SENSITIVE_PARAMS.some((param) => lowerKey.includes(param))) {
-				parsed.searchParams.set(key, '[REDACTED]');
-				hasRedactions = true;
-			}
-		}
+			if (safe !== value) hasRedactions = true;
+			return [key, safe];
+		});
+		if (hasRedactions) parsed.search = new URLSearchParams(params).toString();
 
 		// Also check for Basic auth in URL (user:pass@host)
 		if (parsed.username || parsed.password) {
@@ -75,10 +72,10 @@ export function redactUrl(url: string): string {
 			hasRedactions = true;
 		}
 
-		return redactGetNzbKey(hasRedactions ? parsed.toString() : url);
+		return redactLinkShapeKey(hasRedactions ? parsed.toString() : url);
 	} catch {
 		// If URL parsing fails, do a simple regex-based redaction
-		return redactGetNzbKey(
+		return redactLinkShapeKey(
 			url.replace(
 				/([?&])(apikey|api_key|api-key|password|secret|token|key)=([^&]*)/gi,
 				'$1$2=[REDACTED]'
@@ -93,7 +90,9 @@ const RELEASE_LINK_FIELDS = [
 	'magnetUrl',
 	'commentsUrl',
 	'guid',
-	'indexerGuid'
+	'indexerGuid',
+	// Falls back to the magnet or download link when no hash is known.
+	'downloadId'
 ] as const;
 
 /**

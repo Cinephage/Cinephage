@@ -4,7 +4,7 @@ import pino, { stdSerializers, type Logger as PinoLogger, type LoggerOptions } f
 
 import type { CapturedLogEntry } from './log-capture';
 import { PLACEHOLDER_PACKAGE_VERSION } from '#lib/version.js';
-import { redactGetNzbKey } from '#lib/shared/download-link-secrets.js';
+import { redactLinkShapeKey } from '#lib/shared/download-link-secrets.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -77,6 +77,7 @@ const SENSITIVE_QUERY_KEYS = [
 	'passwd',
 	'pwd',
 	'passkey',
+	'torrent_pass',
 	'secret',
 	'token',
 	'access_token',
@@ -225,7 +226,7 @@ function redactString(input: string): string {
 		(_match, prefix: string) => `${prefix}${REDACTED}`
 	);
 
-	redacted = redactGetNzbKey(redacted);
+	redacted = redactLinkShapeKey(redacted);
 
 	// Debrid/portal links carry the credential as a path segment (`/d/<token>`).
 	redacted = redacted.replace(/(\/d\/)[A-Za-z0-9_-]{8,}/g, `$1${REDACTED}`);

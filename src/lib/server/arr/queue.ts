@@ -7,6 +7,7 @@
  */
 
 import { and, eq, isNotNull, isNull, not, inArray, or, type SQL } from 'drizzle-orm';
+import { redactUrl } from '#lib/server/utils/urlSecurity.js';
 import { db } from '#lib/server/db/index.js';
 import { arrIdMappings, downloadQueue, downloadClients, episodes } from '#lib/server/db/schema.js';
 import { isAutoSearchGloballyPaused } from '#lib/server/monitoring/global-search-pause.js';
@@ -144,7 +145,7 @@ async function getQueueRecords(
 				trackedDownloadState: TRACKED_STATE_MAP[row.status] ?? 'downloading',
 				statusMessages: [],
 				errorMessage: row.errorMessage,
-				downloadId: row.downloadId,
+				downloadId: row.downloadId && redactUrl(row.downloadId),
 				protocol: PROTOCOL_MAP[row.protocol] ?? 'unknown',
 				downloadClient: clientMap.get(row.downloadClientId) ?? null,
 				downloadClientHasPostImportCategory: false,

@@ -82,3 +82,12 @@ describe('log redaction of getnzb links', () => {
 		);
 	});
 });
+
+describe('log redaction of other r= link forms', () => {
+	it.each([
+		'https://indexer.example/nzb/abc?r=SECRET',
+		'https://indexer.example/api?t=get&id=abc&r=SECRET'
+	])('redacts %s', (url) => {
+		expect(redactString(`Fetching NZB from URL ${url}`)).not.toContain('SECRET');
+	});
+});

@@ -660,6 +660,22 @@ describe('GET history', () => {
 		expect((await send('GET', `${R}/history?movieIds=x`)).status).toBe(400);
 	});
 
+	it('finds a download by the id it showed, when that id is a link with a key', async () => {
+		const link = 'https://indexer.example/dl/1?apikey=SECRET';
+		addFailed(link, { movieId: 'movie' });
+		addQueued({ downloadId: link, movieId: 'movie' });
+
+		const [{ downloadId }] = (await get(`${R}/queue`)).records;
+		expect(downloadId).toContain('https://indexer.example/dl/1');
+		expect(downloadId).not.toContain('SECRET');
+
+		const { records } = await get(`${R}/history?downloadId=${encodeURIComponent(downloadId)}`);
+		expect(records.map((r: { downloadId: string }) => r.downloadId)).toEqual([
+			downloadId,
+			downloadId
+		]);
+	});
+
 	it('hands out ids in the order of the events, whatever is asked for first', async () => {
 		addFailed('later', { movieId: 'movie' });
 		addMovieImport();
