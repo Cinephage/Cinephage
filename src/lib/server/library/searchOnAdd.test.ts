@@ -1000,6 +1000,100 @@ describe('SearchOnAddService.searchForMissingEpisodes monitoring behavior', () =
 		);
 	});
 
+	describe('seasons without a monitored episode', () => {
+		const series = () =>
+			createSeries({
+				id: 'series-1',
+				title: 'Test Show',
+				tmdbId: 77,
+				tvdbId: 4242,
+				imdbId: 'tt0000222',
+				scoringProfileId: 'streamer'
+			});
+		const episode = (
+			seasonNumber: number,
+			monitored: boolean,
+			hasFile = false,
+			airDate: string | null = '2020-06-01'
+		) =>
+			createEpisode({
+				id: `ep-${seasonNumber}-1`,
+				seriesId: 'series-1',
+				seasonNumber,
+				episodeNumber: 1,
+				hasFile,
+				monitored,
+				airDate
+			});
+
+		it('are named to the strategy, so that no pack brings them along', async () => {
+			mocks.seriesFindFirst.mockResolvedValue(series());
+			mocks.episodesFindMany
+				// the monitored missing episodes
+				.mockResolvedValueOnce([episode(2, true)])
+				// every episode of the series
+				.mockResolvedValueOnce([
+					episode(1, true, true),
+					episode(2, true),
+					episode(3, false),
+					episode(4, false, true)
+				]);
+
+			await searchOnAdd.searchForMissingEpisodes('series-1');
+
+			expect(mocks.searchWithMultiSeasonPriority).toHaveBeenCalledWith(
+				expect.objectContaining({ unwantedSeasons: [3, 4] })
+			);
+		});
+
+		it('are judged by aired episodes: a season that has not aired is not one of them', async () => {
+			mocks.seriesFindFirst.mockResolvedValue(series());
+			mocks.episodesFindMany.mockResolvedValueOnce([episode(1, true)]).mockResolvedValueOnce([
+				episode(1, true),
+				episode(2, false),
+				// announced: a date in the future, or none yet
+				episode(3, false, false, '2999-01-01'),
+				episode(3, false, false, null),
+				// running: what has aired is unmonitored, what is to come is monitored
+				episode(4, false),
+				episode(4, true, false, '2999-01-01')
+			]);
+
+			await searchOnAdd.searchForMissingEpisodes('series-1');
+
+			expect(mocks.searchWithMultiSeasonPriority).toHaveBeenCalledWith(
+				expect.objectContaining({ unwantedSeasons: [2, 4] })
+			);
+		});
+
+		it('never include the specials', async () => {
+			mocks.seriesFindFirst.mockResolvedValue(series());
+			mocks.episodesFindMany
+				.mockResolvedValueOnce([episode(1, true)])
+				.mockResolvedValueOnce([episode(0, false), episode(1, true)]);
+
+			await searchOnAdd.searchForMissingEpisodes('series-1');
+
+			expect(mocks.searchWithMultiSeasonPriority).toHaveBeenCalledWith(
+				expect.objectContaining({ unwantedSeasons: [] })
+			);
+		});
+
+		it('are not held back from a search that bypasses monitoring', async () => {
+			mocks.seriesFindFirst.mockResolvedValue(series());
+			mocks.episodesFindMany.mockResolvedValue([episode(2, true), episode(3, false)]);
+
+			await searchOnAdd.searchForMissingEpisodes('series-1', undefined, {
+				bypassMonitoring: true
+			});
+
+			expect(mocks.episodesFindMany).toHaveBeenCalledTimes(1);
+			expect(mocks.searchWithMultiSeasonPriority).toHaveBeenCalledWith(
+				expect.objectContaining({ unwantedSeasons: [] })
+			);
+		});
+	});
+
 	it('uses episode-only strategy in auto mode when RuTracker is the only eligible TV indexer', async () => {
 		const ruTrackerOnlyIndexerManager = createIndexerManagerMockWith([
 			{

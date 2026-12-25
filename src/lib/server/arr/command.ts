@@ -192,6 +192,30 @@ async function searchTargetedSeries(seriesArrIds: number[]): Promise<void> {
 	}
 }
 
+/**
+ * MissingEpisodeSearch for given series. Unlike SeriesSearch it is not a
+ * request for everything the series lacks: real Sonarr searches the
+ * monitored, aired episodes without a file (EpisodeSearchService), and
+ * Seerr sends it right after requesting further seasons of a series that
+ * is already in the library. The series-wide search above bypasses
+ * monitoring and would go after every missing episode instead, seasons
+ * nobody asked for included - so this takes the same monitored-only search
+ * a newly added series gets.
+ *
+ * "Monitored" is the episode's own flag, as in Sonarr for this command;
+ * the series and season flags are not consulted. The search is the
+ * pack-first strategy: one query per season and per remaining episode,
+ * possibly several grabs, where the series-wide search makes one query and
+ * stops at its first grab.
+ */
+async function searchMissingEpisodesOfSeries(seriesArrIds: number[]): Promise<void> {
+	for (const arrId of seriesArrIds) {
+		const entityId = await getEntityIdForArrId('series', arrId);
+		if (!entityId) continue;
+		await searchOnAdd.searchForMissingEpisodes(entityId);
+	}
+}
+
 async function searchTargetedEpisodes(episodeArrIds: number[]): Promise<void> {
 	for (const arrId of episodeArrIds) {
 		const entityId = await getEntityIdForArrId('episode', arrId);
@@ -247,7 +271,14 @@ export function handleCommand(
 			if (episodeIds.length > 0) {
 				fireAndForget(name, () => searchTargetedEpisodes(episodeIds), record);
 			} else if (seriesIds.length > 0) {
-				fireAndForget(name, () => searchTargetedSeries(seriesIds), record);
+				fireAndForget(
+					name,
+					() =>
+						name === 'MissingEpisodeSearch'
+							? searchMissingEpisodesOfSeries(seriesIds)
+							: searchTargetedSeries(seriesIds),
+					record
+				);
 			} else {
 				fireAndForget(name, () => monitoringSearchService.searchMissingEpisodes(), record);
 			}

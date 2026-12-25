@@ -51,6 +51,8 @@ export interface HttpRequestOptions {
 	signal?: AbortSignal;
 	/** Skip rate limiting for this request */
 	skipRateLimiting?: boolean;
+	/** Retry transient failures, waiting as long as Retry-After asks (default: true) */
+	retry?: boolean;
 }
 
 /** Internal request options with defaults applied */
@@ -62,6 +64,7 @@ interface ResolvedHttpOptions {
 	timeout: number;
 	signal?: AbortSignal;
 	skipRateLimiting: boolean;
+	retry: boolean;
 }
 
 /** HTTP response */
@@ -182,7 +185,8 @@ export class IndexerHttp {
 			followRedirects = true,
 			timeout = this.config.defaultTimeout,
 			signal,
-			skipRateLimiting = false
+			skipRateLimiting = false,
+			retry = true
 		} = options;
 
 		// Try request with failover
@@ -193,7 +197,8 @@ export class IndexerHttp {
 			followRedirects,
 			timeout,
 			signal,
-			skipRateLimiting
+			skipRateLimiting,
+			retry
 		});
 	}
 
@@ -254,17 +259,19 @@ export class IndexerHttp {
 		// Build request headers
 		const requestHeaders = this.buildRequestHeaders(url, options.headers);
 
+		const attempt = async () => {
+			// Every attempt reaches the site, so every attempt takes a slot.
+			if (!options.skipRateLimiting) {
+				await waitForRequestSlot(this.config.indexerId, url, options.signal);
+			}
+			return this.doFetch(url, options, requestHeaders);
+		};
+		if (!options.retry) {
+			return attempt();
+		}
+
 		// Try with retry policy
-		const { result } = await this.retryPolicy.execute(
-			async () => {
-				// Every attempt reaches the site, so every attempt takes a slot.
-				if (!options.skipRateLimiting) {
-					await waitForRequestSlot(this.config.indexerId, url, options.signal);
-				}
-				return this.doFetch(url, options, requestHeaders);
-			},
-			(error) => this.shouldRetry(error)
-		);
+		const { result } = await this.retryPolicy.execute(attempt, (error) => this.shouldRetry(error));
 		return result;
 	}
 

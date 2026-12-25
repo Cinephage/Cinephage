@@ -5185,7 +5185,7 @@
 	"task_desc_historyCleanup": "Lösche automatisch alte Verlaufseinträge basierend auf der Aufbewahrungsfrist-Einstellung",
 	"task_desc_libraryReconcile": "Gleicht Bibliotheks- <-> Stammordner-Zuordnungen ab und behebt Abweichungen durch externe Änderungen",
 	"task_desc_libraryScan": "Scanne Stammordner nach Mediendateien. Führen Sie dies nach dem Hinzufügen von Ordnern oder wenn Medien fehlen aus.",
-	"task_desc_metadataRefresh": "Aktualisiert Metadaten für alle Filme und Serien von TMDB. Aktualisiert Titel, Beschreibungen, Poster, Sammlungsdaten und andere Metadaten, die fehlen oder veraltet sein können.",
+	"task_desc_metadataRefresh": "Aktualisiert Metadaten für alle Filme und Serien von TMDB. Aktualisiert Titel, Beschreibungen, Poster, Sammlungsdaten und andere Metadaten, die fehlen oder veraltet sein können, und fügt neue Staffeln und Episoden laufender Serien hinzu.",
 	"task_desc_missing": "Suche nach Releases für überwachte Filme und Episoden, denen Dateien fehlen",
 	"task_desc_missingSubtitles": "Lade Untertitel für Mediendateien herunter, denen erforderliche Sprachen fehlen",
 	"task_desc_newEpisode": "Suche nach kürzlich ausgestrahlten Episoden überwachter Serien",

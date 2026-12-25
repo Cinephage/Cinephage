@@ -151,6 +151,9 @@ export class MusicGrabService {
 			this.choose(
 				(
 					await musicSearchService.searchForAlbum(albumId, {
+						// A release named by guid has to be found wherever it ranks: the
+						// track and artist lists show releases the album list cuts.
+						limit: Number.POSITIVE_INFINITY,
 						// A Soulseek guid is only produced by the Soulseek search, so a
 						// grab naming one has to ask that source for the file list again.
 						soulseek: Boolean(options.releaseGuid?.startsWith('slskd-'))
