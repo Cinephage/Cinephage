@@ -1052,8 +1052,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 							continue;
 						}
 
-						// Completed/seeding orphan path: skip anything tracked by a non-removed row.
-						if (knownHashes.has(hashLower)) {
+						// Completed/seeding orphan path: skip anything tracked by a non-removed row,
+						// and what was already removed but is still listed (SABnzbd's archive).
+						if (knownHashes.has(hashLower) || download.removed) {
 							continue;
 						}
 
