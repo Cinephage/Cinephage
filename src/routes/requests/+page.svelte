@@ -142,11 +142,8 @@
 	async function loadRequesters() {
 		try {
 			requesters = await listRequesters();
-		} catch (error) {
-			console.warn(
-				'[Requests] Could not load the requester names',
-				error instanceof Error ? error.message : String(error)
-			);
+		} catch {
+			// Names are optional: without them the filter is simply not offered.
 		}
 	}
 

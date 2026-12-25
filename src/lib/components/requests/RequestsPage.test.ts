@@ -86,7 +86,6 @@ beforeEach(() => {
 		total: 1,
 		hasMore: false
 	}));
-	vi.spyOn(console, 'warn').mockImplementation(() => {});
 	toastError.mockReset();
 	listRequesters.mockReset();
 	listRequesters.mockResolvedValue([{ id: 'u1', name: 'Somebody' }]);
@@ -95,7 +94,6 @@ beforeEach(() => {
 afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
 });
 
 describe('requests page - mine / all', () => {
@@ -180,7 +178,7 @@ describe('requests page - requester names', () => {
 		renderPage('admin');
 
 		await screen.findByText('Own title');
-		await waitFor(() => expect(console.warn).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(listRequesters).toHaveBeenCalledTimes(1));
 		expect(screen.queryByRole('combobox', { name: 'Requested by' })).toBeNull();
 		expect(toastError).not.toHaveBeenCalled();
 	});
