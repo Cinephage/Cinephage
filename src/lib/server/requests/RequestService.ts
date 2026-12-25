@@ -183,7 +183,11 @@ export class RequestService {
 			const unlimited = limit === null || limit === 0;
 
 			const windowStart = days ? new Date(Date.now() - days * 86_400_000).toISOString() : null;
-			const conditions = [eq(requests.requestedBy, requesterId), eq(requests.mediaType, mediaType)];
+			const conditions = [
+				eq(requests.requestedBy, requesterId),
+				eq(requests.mediaType, mediaType),
+				eq(requests.ignoreQuota, false)
+			];
 			if (windowStart) {
 				conditions.push(gt(requests.createdAt, windowStart));
 			}
