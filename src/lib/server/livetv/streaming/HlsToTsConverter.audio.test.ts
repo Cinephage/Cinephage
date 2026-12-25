@@ -261,8 +261,10 @@ async function watch(seconds: number, reader = tune()): Promise<Uint8Array[]> {
 /**
  * What a player finds: the numbers of the sound frames, and how far each piece of
  * sound is from the picture that follows it in the stream, in ticks.
+ *
+ * @param moved - What was added to all time stamps of the channel
  */
-function measure(output: Uint8Array[], channel: Channel, audioLater = 0) {
+function measure(output: Uint8Array[], channel: Channel, audioLater = 0, moved = 0) {
 	const { tables, units, clockPids } = readTransportStream(Buffer.concat(output));
 	const pictures = units.filter(({ pid }) => pid === 0x100);
 	const frames: number[] = [];
@@ -276,7 +278,7 @@ function measure(output: Uint8Array[], channel: Channel, audioLater = 0) {
 		const numbers = aacFrameNumbers(data);
 		frames.push(...numbers);
 		// The time stamp still is the one that the channel gave this very frame.
-		const time = channel.clock + audioLater * TICKS + numbers[0] * AAC_FRAME_TICKS;
+		const time = channel.clock + moved + audioLater * TICKS + numbers[0] * AAC_FRAME_TICKS;
 		if (ticksBetween(time, presented) !== 0) throw new Error(`Frame ${numbers[0]} was moved`);
 		const next = pictures.at(picturesBefore);
 		if (next) distances.push(ticksBetween(presented, next.decoded));
@@ -284,10 +286,31 @@ function measure(output: Uint8Array[], channel: Channel, audioLater = 0) {
 	return { tables, frames, distances, pictures, clockPids };
 }
 
-/** Cuts the output where the time stamps of the pictures go over a limit. */
-function cutAt(time: number, output: Uint8Array[]): [Uint8Array[], Uint8Array[]] {
-	const at = output.findIndex((segment) => readTransportStream(segment).units[0].decoded > time);
+/** Cuts the output where another source begins, whose packets are counted from the start. */
+function cutAtNewSource(output: Uint8Array[]): [Uint8Array[], Uint8Array[]] {
+	const tableCounter = (segment: Uint8Array) => segment[3] & 0x0f;
+	const at = output.findIndex(
+		(segment, index) =>
+			index > 0 && tableCounter(segment) !== (tableCounter(output[index - 1]) + 1) % 16
+	);
 	return [output.slice(0, at), output.slice(at)];
+}
+
+/** Measures what came after a change of the source: it has to go on where the first part ended. */
+function measureNext(before: Uint8Array[], after: Uint8Array[], channel: Channel) {
+	const { units } = readTransportStream(Buffer.concat(after));
+	const sound = units.find(({ pid }) => pid !== 0x100)!;
+	const time = channel.clock + aacFrameNumbers(sound.data)[0] * AAC_FRAME_TICKS;
+	const part = measure(after, channel, 0, ticksBetween(time, sound.presented));
+
+	const last = readTransportStream(Buffer.concat(before)).units;
+	const steps = [true, false].map((isPicture) => {
+		const isWanted = ({ pid }: { pid: number }) => (pid === 0x100) === isPicture;
+		return ticksBetween(last.findLast(isWanted)!.decoded, units.find(isWanted)!.decoded);
+	});
+	expect(Math.min(...steps)).toBeGreaterThan(0);
+	expect(Math.min(...steps)).toBeLessThanOrEqual(PICTURE_TICKS);
+	return part;
 }
 
 /** Sound goes out right before the picture of its time, or soon after where segments end. */
@@ -428,9 +451,9 @@ describe('a channel with its sound in another playlist', () => {
 		});
 
 		const output = await watch(60);
-		const [before, after] = cutAt(4000 * TICKS, output);
+		const [before, after] = cutAtNewSource(output);
 		expect(before.length).toBeGreaterThan(5);
-		for (const part of [measure(before, main), measure(after, backup)]) {
+		for (const part of [measure(before, main), measureNext(before, after, backup)]) {
 			expect(isWithoutGap(part.frames)).toBe(true);
 			expectInStep(part);
 			const seconds = (part.pictures.length * PICTURE_TICKS) / TICKS;
@@ -487,7 +510,59 @@ describe('a channel with its sound in another playlist', () => {
 			return [...new Set(numbers.map((number) => Math.floor(number / 1000)))];
 		});
 		expect(spoken).toEqual([[0], [0, 1], [2], [2, 3]]);
+		// The second one goes on where the first ended.
+		const { units } = readTransportStream(Buffer.concat(output));
+		const times = units.filter(({ pid }) => pid === 0x100).map(({ decoded }) => decoded);
+		expect(times.slice(1).every((time, at) => ticksBetween(times[at], time) === 3600)).toBe(true);
 	});
+
+	it.each([
+		['later', []],
+		['with a segment that cannot be had', ['picture-1.ts']]
+	])(
+		'leaves the rest of the sound behind when an unnumbered stretch begins %s',
+		async (_what, missing) => {
+			const last = missing.length + 1;
+			const channel = new Channel('main.test');
+			const counters: PacketCounters = new Map();
+			const list = (name: string, seconds: number) => () =>
+				new Response(
+					[
+						...['#EXTM3U', '#EXT-X-TARGETDURATION:4', `#EXTINF:${seconds},`, `${name}-0.ts`],
+						'#EXT-X-DISCONTINUITY',
+						...Array.from({ length: last }, (_, at) => `#EXTINF:${seconds},\n${name}-${at + 1}.ts`),
+						'#EXT-X-ENDLIST'
+					].join('\n')
+				);
+			channel.answers.set('high.m3u8', list('picture', 4));
+			channel.answers.set('sound.m3u8', list('sound', 4.267));
+			for (let index = 0; index <= last; index++) {
+				// The sound of the first stretch is a little longer than its pictures.
+				const time = (index === 0 ? 0 : 30 - 4 * (last - index)) * TICKS;
+				if (missing.includes(`picture-${index}.ts`)) {
+					channel.answers.set(`picture-${index}.ts`, () => new Response(null, { status: 404 }));
+					continue;
+				}
+				const picture = createVideoSegment({ time, frames: 100, counters });
+				const sound = createAudioSegment({ time, first: index * 1000, frames: 200 });
+				channel.answers.set(`picture-${index}.ts`, () => new Response(picture as BodyInit));
+				channel.answers.set(`sound-${index}.ts`, () => new Response(sound as BodyInit));
+			}
+			onAir(channel);
+
+			const output = await watch(10);
+			expect(output).toHaveLength(2);
+			const { units } = readTransportStream(Buffer.concat(output));
+			for (const isPicture of [true, false]) {
+				const times = units
+					.filter(({ pid }) => (pid === 0x100) === isPicture)
+					.map(({ decoded }) => decoded);
+				const steps = times.slice(1).map((time, at) => ticksBetween(times[at], time));
+				expect(Math.min(...steps)).toBeGreaterThan(0);
+				expect(Math.max(...steps)).toBeLessThan(TICKS / 4);
+			}
+		}
+	);
 
 	it.each([
 		['its list', 'https://private.test/sound.m3u8', null],
@@ -606,8 +681,8 @@ describe('a channel with its sound in another playlist', () => {
 		onAir(channel);
 		setTimeout(() => onAir(restarted), 30_000);
 
-		const [before, after] = cutAt(4000 * TICKS, await watch(120));
-		const parts = [measure(before, channel), measure(after, restarted)];
+		const [before, after] = cutAtNewSource(await watch(120));
+		const parts = [measure(before, channel), measureNext(before, after, restarted)];
 		const missing = parts.map(({ frames, distances, pictures }) => {
 			expect(isWithoutGap(frames)).toBe(true);
 			expectInStep({ distances });

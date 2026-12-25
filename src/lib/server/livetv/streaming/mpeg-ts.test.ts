@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+	clockPacket,
 	createAudioSegment,
 	createVideoSegment,
+	readClocks,
 	readTransportStream
 } from '../../../../test/fixtures/mpeg-ts.js';
 import {
 	audioPes,
+	clockReferenceAt,
 	isAudio,
+	moveClockReference,
+	moveTime,
 	numberPackets,
+	pesTimesAt,
 	pesToPackets,
 	readPesTimes,
 	readProgram,
 	readSection,
+	readTime,
 	removeClockReference,
 	tableToPackets,
 	ticksBetween,
@@ -149,4 +156,65 @@ describe('tsPackets', () => {
 		expect(pidsOf(segment.subarray(0, 300))).toHaveLength(1);
 		expect(pidsOf(new Uint8Array(1000))).toEqual([]);
 	});
+});
+
+describe('moving times', () => {
+	const values = [
+		0,
+		1,
+		2 ** 15 - 1,
+		2 ** 30 - 1,
+		2 ** 31 + 5,
+		2 ** 32 + 2 ** 22 + 129,
+		2 ** 33 - 1
+	];
+
+	it.each(values)('turns 0 into %i and back, and keeps the other bits', (time) => {
+		for (const other of ['210001 0001', '1e0000 0000']) {
+			const data = Buffer.concat([Buffer.from([0xff]), bytes(other), Buffer.from([0xff])]);
+			const start = readTime(data, 1);
+			const before = hex(data);
+			moveTime(data, [1, 2, 3, 4, 5], time);
+			expect(readTime(data, 1)).toBe((start + time) % 2 ** 33);
+			moveTime(data, [1, 2, 3, 4, 5], 2 ** 33 - time);
+			expect(hex(data)).toBe(before);
+		}
+	});
+
+	it.each(values)('moves a clock reference of 0 to %i', (time) => {
+		const packet = clockPacket(0x100, 0, new Map());
+		const before = hex(packet);
+		moveClockReference(packet, clockReferenceAt(packet, 0)!, time);
+		expect(readClocks(packet)).toEqual([{ pid: 0x100, time, extension: 0 }]);
+		moveClockReference(packet, 6, 2 ** 33 - time);
+		expect(hex(packet)).toBe(before);
+	});
+});
+
+describe('pesTimesAt', () => {
+	const times = '21 0001 0001 11 0001 0001';
+
+	it.each([
+		['a PTS', `000001 e0 0000 80 80 05 ${times}`, [9]],
+		['a PTS and a DTS', `000001 e0 0000 80 c0 0a ${times}`, [9, 14]],
+		['no times', `000001 e0 0000 80 00 05 ${times}`, []],
+		['the value that is not allowed', `000001 e0 0000 80 40 0a ${times}`, []],
+		['a header too short for its PTS', `000001 e0 0000 80 80 04 ${times}`, []],
+		['a header too short for its DTS', `000001 e0 0000 80 c0 09 ${times}`, []],
+		['a table', '00 02b012 0001 c1 0000 e100 f000 1b e100', []],
+		['the start of a table', '00 02', []],
+		['a start that is cut', '000001', null],
+		['a header that is cut before its size', '000001 e0 0000 80 80', null],
+		['a header that is cut in its DTS', '000001 e0 0000 80 c0 0a 21 0001 0001 11 0001 00', null],
+		['a PTS that is just complete', '000001 e0 0000 80 80 05 21 0001 0001', [9]]
+	])('finds %s', (_what, header, expected) => {
+		expect(pesTimesAt(bytes(header))).toEqual(expected);
+	});
+
+	it.each(['bc', 'be', 'bf', 'f0', 'f1', 'f2', 'f8', 'ff'])(
+		'finds nothing after the stream id %s, which has bare data',
+		(id) => {
+			expect(pesTimesAt(bytes(`000001 ${id} 0000 80 80 05 ${times}`))).toEqual([]);
+		}
+	);
 });

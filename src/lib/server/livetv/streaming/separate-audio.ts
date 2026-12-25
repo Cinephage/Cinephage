@@ -6,10 +6,11 @@
  * both playlists. A media server gets one MPEG-TS stream, so the sound has to be
  * put into it here.
  *
- * Both renditions share one clock (RFC 8216, 6.2.4), and time stamps are never
- * changed: sound and picture cannot drift apart, and playlists that begin at
- * different times do no harm. Until the later one of the two begins, sound that is
- * too early is dropped, and pictures that are too early go out without sound.
+ * Both renditions share one clock (RFC 8216, 6.2.4), and no time stamps are changed
+ * here: sound and picture cannot drift apart, and playlists that begin at different
+ * times do no harm. ProgramTimeline moves both by the same offset afterwards.
+ * Until the later one of the two begins, sound that is too early is dropped, and
+ * pictures that are too early go out without sound.
  *
  * The picture waits for the sound, but each time only for so long. When the sound
  * fails, stands still or takes longer, the picture goes on alone until there is
@@ -65,6 +66,8 @@ export interface AudioSource<Segment extends AudioPlaylistSegment> {
 /** Where a video segment stands in its playlist */
 export interface VideoPlace {
 	discontinuity?: number;
+	/** Its clock can be another one than that of the segment before */
+	startsStretch?: boolean;
 	/** From its start to the end of the playlist */
 	secondsToEnd: number;
 }
@@ -172,7 +175,8 @@ export class SeparateAudio<Segment extends AudioPlaylistSegment> {
 		if (!pictures || this.isNeedless) return video;
 
 		const { start, end } = pictures;
-		const span = { start, end, discontinuity: place.discontinuity };
+		const { discontinuity, startsStretch } = place;
+		const span = { start, end, discontinuity, startsStretch };
 		this.place = place;
 		this.span = span;
 		await this.waitForSound(span, waitsUntil);

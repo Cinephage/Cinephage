@@ -97,6 +97,20 @@ describe('AudioQueue', () => {
 		expect(range(queue.take(pictures(12, 18)))).toEqual([6, 17.9]);
 	});
 
+	it.each([
+		['keeps late sound out when a stretch begins after a jump', 10, true, 10],
+		['lets late sound through when a stretch goes on closely', 6, true, 5.9],
+		['lets late sound through within a stretch', 10, false, 5.9]
+	])('%s', (_what, from, startsStretch, expected) => {
+		const queue = new AudioQueue();
+		queue.add(sound(1, 0, 6.1));
+		queue.take({ ...pictures(0, 5.9) });
+		queue.add(sound(2, from, from + 6));
+
+		const units = queue.take({ ...pictures(from, from + 6), startsStretch });
+		expect(range(units)![0]).toBe(expected);
+	});
+
 	it('goes on when the clock starts again at 0', () => {
 		const clock = 2 ** 33 - 7 * SECOND;
 		const queue = new AudioQueue();
