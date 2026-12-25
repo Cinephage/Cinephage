@@ -85,10 +85,23 @@ function optionsFor(facetId: string, kind: KindFilter, source: FacetOptionSource
 				id: preset.id,
 				label: message(preset.labelKey)
 			}));
+		case 'music_record_type':
+			return MUSIC_RECORD_TYPES.map((type) => ({
+				id: type.id,
+				label: message(type.labelKey)
+			}));
 		default:
 			return [];
 	}
 }
+
+/** Deezer's `record_type` values, a fixed enum it never adds to at runtime. */
+const MUSIC_RECORD_TYPES = [
+	{ id: 'album', labelKey: 'music_recordType_album' },
+	{ id: 'ep', labelKey: 'music_recordType_ep' },
+	{ id: 'single', labelKey: 'music_recordType_single' },
+	{ id: 'compilation', labelKey: 'music_recordType_compilation' }
+] as const;
 
 function placeholderFor(facetId: string): string | undefined {
 	switch (facetId) {
@@ -101,6 +114,8 @@ function placeholderFor(facetId: string): string | undefined {
 			return m.discover_filter_anyRating();
 		case 'seasonal':
 			return m.common_none();
+		case 'music_record_type':
+			return m.common_all();
 		default:
 			return undefined;
 	}

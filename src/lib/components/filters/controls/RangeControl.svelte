@@ -13,9 +13,9 @@
 </script>
 
 <div class="form-control">
-	<span class="label text-sm font-bold tracking-wide text-base-content/70 uppercase"
-		>{facet.label}</span
-	>
+	<span class="label text-sm font-bold tracking-wide text-base-content/70 uppercase">
+		{facet.label}
+	</span>
 	<div class="flex items-center gap-2">
 		<input
 			type="number"

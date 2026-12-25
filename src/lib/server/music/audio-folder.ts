@@ -27,6 +27,9 @@ export const AUDIO_EXTENSIONS = new Set([
 	'.ape'
 ]);
 
+/** Where debrid downloads land before import; hidden, so scans pass it by. */
+export const DEBRID_STAGING_DIR = '.cinephage-debrid';
+
 /** Directories and files that are never album content. */
 export const SKIP_NAMES = /^(samples?|scans|covers?|artwork)$|^\./i;
 /** A file this small is a cue stub or a failed download, not audio. */
@@ -202,6 +205,16 @@ function commonFolder(files: TaggedAudioFile[]): string {
  */
 export function albumFolderFor(files: TaggedAudioFile[]): string {
 	const folder = commonFolder(files);
+	return stepOutOfDiscFolder(folder);
+}
+
+/**
+ * A disc folder names one disc of a multi-disc album, not the album - a scan
+ * rooted there would only ever see that disc's own tracks, never a sibling
+ * disc folder next to it. Used before a scan even starts, so the walk begins
+ * at the album, not get stuck one disc short of it.
+ */
+export function stepOutOfDiscFolder(folder: string): string {
 	return DISC_FOLDER.test(path.basename(folder)) ? path.dirname(folder) : folder;
 }
 

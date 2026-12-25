@@ -1,7 +1,14 @@
 import { asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '#lib/server/db/index.js';
-import { albums, artists, mediaItems } from '#lib/server/db/schema.js';
+import {
+	albums,
+	artists,
+	libraries,
+	mediaItems,
+	trackFiles,
+	tracks
+} from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { musicBrainz, MusicBrainzError, pickPrimaryRelease } from './musicbrainz.js';
@@ -15,6 +22,7 @@ import {
 	artistFilter,
 	artistHaving,
 	artistOrder,
+	artistPartiallyMonitoredSql,
 	pageLimit,
 	pageOffset,
 	type ArtistListSort,
@@ -68,6 +76,7 @@ export interface ArtistRecord {
 	monitored: boolean | null;
 	/** Null = inherit the default music quality profile. */
 	qualityProfileId: string | null;
+	libraryId: string | null;
 	added: string | null;
 }
 
@@ -111,6 +120,19 @@ export class MusicArtistService {
 		}
 
 		return { groups, total };
+	}
+
+	/**
+	 * Public entry point for a caller that only wants the artist row, not a
+	 * discography - the manual importer needs a real artist id to import a
+	 * folder's albums into, nothing else `addArtist` does.
+	 */
+	ensureArtist(
+		artist: MusicArtistRef,
+		libraryId?: string | null,
+		qualityProfileId?: string | null
+	): string {
+		return this.ensureArtistRow(artist, libraryId, qualityProfileId);
 	}
 
 	/** Reuse the artist row if it exists, otherwise create it without albums. */
@@ -163,6 +185,8 @@ export class MusicArtistService {
 			name?: string;
 			sortName?: string | null;
 			monitored?: boolean;
+			/** With `monitored: true`, also monitor every album and track under the artist. */
+			monitorAll?: boolean;
 			qualityProfileId?: string | null;
 		}
 	): boolean {
@@ -173,7 +197,14 @@ export class MusicArtistService {
 		if (patch.qualityProfileId !== undefined) values.qualityProfileId = patch.qualityProfileId;
 		if (Object.keys(values).length === 0) return false;
 		const result = db.update(artists).set(values).where(eq(artists.id, artistId)).run();
+		if (result.changes > 0 && patch.monitored && patch.monitorAll) this.monitorAllUnder(artistId);
 		return result.changes > 0;
+	}
+
+	private monitorAllUnder(artistId: string): void {
+		const owned = db.select({ id: albums.id }).from(albums).where(eq(albums.artistId, artistId));
+		db.update(tracks).set({ monitored: true }).where(inArray(tracks.albumId, owned)).run();
+		db.update(albums).set({ monitored: true }).where(eq(albums.artistId, artistId)).run();
 	}
 
 	/**
@@ -339,6 +370,7 @@ export class MusicArtistService {
 					imagePath: artists.imagePath,
 					monitored: artists.monitored,
 					qualityProfileId: artists.qualityProfileId,
+					libraryId: artists.libraryId,
 					added: artists.added
 				})
 				.from(artists)
@@ -368,6 +400,7 @@ export class MusicArtistService {
 				imagePath: artists.imagePath,
 				monitored: artists.monitored,
 				qualityProfileId: artists.qualityProfileId,
+				libraryId: artists.libraryId,
 				added: artists.added
 			})
 			.from(artists)
@@ -402,11 +435,17 @@ export class MusicArtistService {
 				name: artists.name,
 				mbid: artists.mbid,
 				monitored: artists.monitored,
+				added: artists.added,
+				// What the artist's grabs would use: their own profile, else the library's.
+				effectiveProfileId: sql<string>`coalesce(${artists.qualityProfileId}, (select ${libraries.qualityProfileId} from ${libraries} where ${libraries.id} = ${artists.libraryId}), ${defaultProfileId})`,
+				// A subquery, not a join: joining files would multiply the album counts.
+				sizeBytes: sql<number>`(select coalesce(sum(tf.size_bytes), 0) from ${trackFiles} tf join ${albums} a3 on a3.id = tf.album_id where a3.artist_id = ${artists.id}${options.libraryId ? sql` and a3.library_id = ${options.libraryId}` : sql``})`,
 				albumCount: count(albums.id),
+				partiallyMonitored: artistPartiallyMonitoredSql(options.libraryId),
 				inLibraryCount: sql<number>`sum(case when ${albums.hasFile} = 1 or ${albums.streamSource} is not null then 1 else 0 end)`,
 				coverAlbumId: sql<
 					string | null
-				>`(select a2.id from albums a2 where a2.artist_id = ${artists.id} and (a2.cover_path is not null or a2.release_mbid is not null) order by a2.year, a2.title limit 1)`
+				>`(select a2.id from albums a2 left join media_items mi2 on mi2.id = a2.media_item_id where a2.artist_id = ${artists.id} and (a2.cover_path is not null or a2.release_mbid is not null or json_extract(mi2.provider_refs, '$.deezer') is not null) order by a2.year, a2.title limit 1)`
 			})
 			.from(artists)
 			.innerJoin(albums, eq(albums.artistId, artists.id))
@@ -421,7 +460,9 @@ export class MusicArtistService {
 		return {
 			rows: rows.map((row) => ({
 				...row,
-				inLibraryCount: Number(row.inLibraryCount)
+				inLibraryCount: Number(row.inLibraryCount),
+				sizeBytes: Number(row.sizeBytes),
+				partiallyMonitored: Boolean(row.partiallyMonitored)
 			})),
 			total
 		};

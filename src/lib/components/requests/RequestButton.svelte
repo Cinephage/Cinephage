@@ -12,6 +12,8 @@
 		/** TMDB id for movie/tv; the release-group id for music. */
 		tmdbId?: number;
 		mbid?: string;
+		/** Stands in for `mbid` on a Deezer page. */
+		deezerAlbumId?: string;
 		title: string;
 		year?: number | null;
 		posterPath?: string | null;
@@ -19,7 +21,17 @@
 		onChange?: () => void;
 	}
 
-	let { mediaType, tmdbId, mbid, title, year, posterPath, coverUrl, onChange }: Props = $props();
+	let {
+		mediaType,
+		tmdbId,
+		mbid,
+		deezerAlbumId,
+		title,
+		year,
+		posterPath,
+		coverUrl,
+		onChange
+	}: Props = $props();
 
 	let showModal = $state(false);
 	let ownRequests = $state<MediaRequest[]>([]);
@@ -30,7 +42,7 @@
 	const requestMediaType = $derived(
 		mediaType === 'music' ? 'music' : mediaType === 'tv' ? 'series' : 'movie'
 	);
-	const identity = $derived(isMusic ? (mbid ?? '') : String(tmdbId ?? ''));
+	const identity = $derived(isMusic ? (mbid ?? deezerAlbumId ?? '') : String(tmdbId ?? ''));
 
 	// The live one wins; otherwise show the newest request so the user still
 	// sees where theirs stands (declined/expired keep the request action).
@@ -46,7 +58,7 @@
 			const all = await listRequests({ take: 100 });
 			ownRequests = all.filter((r) =>
 				media === 'music'
-					? r.mediaType === media && r.mbid === id
+					? r.mediaType === media && (r.mbid === id || r.deezerAlbumId === id)
 					: r.mediaType === media && String(r.tmdbId) === id
 			);
 		} catch {
@@ -136,6 +148,7 @@
 	{mediaType}
 	{tmdbId}
 	{mbid}
+	{deezerAlbumId}
 	{title}
 	{year}
 	{posterPath}

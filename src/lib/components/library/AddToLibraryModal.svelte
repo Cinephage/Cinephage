@@ -43,8 +43,12 @@
 		posterPath?: string | null;
 		/** Music kind - required when mediaType is 'music'. */
 		musicKind?: 'album' | 'artist';
-		/** Album identity - required for a music album add. */
+		/** Album identity - exactly one of this or musicDeezerAlbumId, for a music album add. */
 		musicReleaseGroupMbid?: string | null;
+		/** A Deezer album id in hand already - skips MusicBrainz entirely, same as a catalog-only playlist row. */
+		musicDeezerAlbumId?: string | null;
+		/** True while the caller is still resolving musicReleaseGroupMbid - the modal opens before the match is known so the wait is spent inside it instead of before it. */
+		musicResolving?: boolean;
 		/** Artist identity - required for a music artist (discography) add. */
 		musicArtistMbid?: string | null;
 		musicArtistName?: string | null;
@@ -65,6 +69,8 @@
 		posterPath,
 		musicKind,
 		musicReleaseGroupMbid,
+		musicDeezerAlbumId,
+		musicResolving = false,
 		musicArtistMbid,
 		musicArtistName,
 		subtitle,
@@ -414,9 +420,16 @@
 
 		selectedRootFolder = getRecommendedRootFolderId(filteredRootFolders) ?? '';
 
-		const defaultProfileId = profilesData.defaultProfileId;
+		const libraryProfileId = selectedRootFolderLibrary?.qualityProfileId;
+		const libraryProfileIsValid =
+			libraryProfileId !== undefined &&
+			libraryProfileId !== null &&
+			scoringProfiles.some((p) => p.id === libraryProfileId);
+		const defaultProfileId = libraryProfileIsValid
+			? libraryProfileId
+			: profilesData.defaultProfileId;
 		const defaultProfile =
-			(defaultProfileId && scoringProfiles.find((p) => p.id === defaultProfileId)) ??
+			(defaultProfileId ? scoringProfiles.find((p) => p.id === defaultProfileId) : undefined) ??
 			scoringProfiles.find((p) => p.isDefault) ??
 			scoringProfiles[0];
 		if (defaultProfile) {
@@ -469,7 +482,7 @@
 				// Non-critical: powers the effective-profile line + warning on the add form.
 				getEffectiveSubtitleProfile(mediaType === 'tv' ? 'series' : 'movie').catch(() => undefined),
 				// Non-critical: powers the add-time language profile picker.
-				getLanguageProfiles().catch(() => ({ profiles: [] })),
+				getLanguageProfiles().catch(() => []),
 				tmdbPromise
 			])) as unknown as [
 				{ folders?: RootFolder[] } | RootFolder[],
@@ -477,14 +490,14 @@
 				{ profiles?: ScoringProfile[]; defaultProfileId?: string },
 				{ enforceAnimeSubtype?: boolean },
 				EffectiveSubtitleProfileInfo | null | undefined,
-				{ profiles?: Array<{ id: string; name: string }> },
+				Array<{ id: string; name: string }>,
 				unknown
 			];
 
 			rootFolders = Array.isArray(foldersData) ? foldersData : (foldersData.folders ?? []);
 			libraries = librariesData.libraries ?? [];
 			scoringProfiles = profilesData.profiles ?? [];
-			languageProfiles = languageProfilesData?.profiles ?? [];
+			languageProfiles = languageProfilesData ?? [];
 			effectiveSubtitleProfile = subtitleProfileData ?? null;
 			enforceAnimeSubtype = classificationData?.enforceAnimeSubtype === true;
 
@@ -599,12 +612,13 @@
 				description: searchOnAdd ? 'Searching for releases...' : undefined
 			});
 		} else {
-			if (!musicReleaseGroupMbid) {
+			if (!musicReleaseGroupMbid && !musicDeezerAlbumId) {
 				error = 'Could not resolve this album';
 				return;
 			}
 			const result = await addMusicAlbum({
-				releaseGroupMbid: musicReleaseGroupMbid,
+				releaseGroupMbid: musicReleaseGroupMbid ?? undefined,
+				deezerAlbumId: musicDeezerAlbumId ?? undefined,
 				libraryId,
 				rootFolderId: selectedRootFolder,
 				monitored,
@@ -745,8 +759,11 @@
 				monitored: willBeMonitored,
 				minimumAvailability,
 				availabilityDelay,
+				desiredQualities: desiredQualities.length > 0 ? desiredQualities : null,
 				searchOnAdd: willSearchOnAdd,
-				wantsSubtitles
+				wantsSubtitles,
+				languageProfileId: selectedLanguageProfile || null,
+				subtitleRequirementsOverride
 			};
 
 			const result = (await bulkAddMovies(payload)) as unknown as {
@@ -931,11 +948,14 @@
 		<button
 			class="btn btn-primary"
 			onclick={() => handleSubmit()}
-			disabled={isLoading || isSubmitting || filteredRootFolders.length === 0}
+			disabled={isLoading || isSubmitting || musicResolving || filteredRootFolders.length === 0}
 		>
 			{#if isSubmitting}
 				<Loader2 class="mr-2 h-4 w-4 animate-spin" />
 				Adding...
+			{:else if musicResolving}
+				<Loader2 class="mr-2 h-4 w-4 animate-spin" />
+				{m.music_matchingAlbum()}
 			{:else if willSearchOnAdd}
 				<Search class="mr-2 h-4 w-4" />
 				Add + Search

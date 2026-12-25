@@ -39,6 +39,8 @@ declare global {
 		// interface PageData {}
 		interface PageState {
 			supportId?: string;
+			/** The music detail page this history entry was opened from. */
+			backTo?: 'artist' | 'album';
 		}
 		// interface Platform {}
 	}

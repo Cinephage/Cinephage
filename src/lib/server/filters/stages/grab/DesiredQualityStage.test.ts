@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { DesiredQualityStage } from './DesiredQualityStage.js';
 import { makeGrabDecisionContext } from '../../../../../test/fixtures/filters.js';
 import type { GrabDecisionContext } from './types.js';
+import type { DesiredQuality } from '#lib/types/library.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 
 interface MovieCtxOptions {
+	maxResolution?: DesiredQuality;
 	desiredQualities?: Resolution[];
 	resolution?: Resolution;
 	force?: boolean;
@@ -12,10 +14,11 @@ interface MovieCtxOptions {
 }
 
 function movieCtx(options: MovieCtxOptions = {}): GrabDecisionContext {
-	const { desiredQualities, resolution, force = false, profile } = options;
+	const { desiredQualities, maxResolution, resolution, force = false, profile } = options;
 	const base = makeGrabDecisionContext();
 	return makeGrabDecisionContext({
 		desiredQualities,
+		maxResolution,
 		profile: { ...base.profile, ...(profile ?? {}) } as GrabDecisionContext['profile'],
 		options: { force, skipBlocklist: false, allowSidegrade: false, isAutomatic: true },
 		computed: resolution ? { scoringResult: { resolution } as never } : {}
@@ -40,6 +43,18 @@ describe('DesiredQualityStage', () => {
 	it('accepts when the movie declares no desired qualities', async () => {
 		const result = await stage.evaluate(movieCtx({ resolution: '2160p' }));
 		expect(result.accepted).toBe(true);
+	});
+
+	it('never goes above the ceiling, whatever the declared list says', async () => {
+		const grab = async (resolution: Resolution, desiredQualities?: Resolution[]) =>
+			(await stage.evaluate(movieCtx({ maxResolution: '1080p', desiredQualities, resolution })))
+				.accepted;
+
+		expect(await grab('2160p')).toBe(false);
+		expect(await grab('2160p', ['2160p'])).toBe(false);
+		expect(await grab('1080p')).toBe(true);
+		expect(await grab('720p')).toBe(true);
+		expect(await grab('unknown')).toBe(true);
 	});
 
 	it('accepts a candidate at the declared resolution', async () => {

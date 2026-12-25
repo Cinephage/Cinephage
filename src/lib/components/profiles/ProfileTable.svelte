@@ -292,14 +292,14 @@
 							</span>
 						</td>
 						<td>
-							<span class="font-mono text-sm"
-								>{isMusic ? formatTierSummary(profile) : formatMovieSize(profile)}</span
-							>
+							<span class="font-mono text-sm">
+								{isMusic ? formatTierSummary(profile) : formatMovieSize(profile)}
+							</span>
 						</td>
 						<td>
-							<span class="font-mono text-sm"
-								>{isMusic ? formatMusicSize(profile) : formatEpisodeSize(profile)}</span
-							>
+							<span class="font-mono text-sm">
+								{isMusic ? formatMusicSize(profile) : formatEpisodeSize(profile)}
+							</span>
 						</td>
 						<td>
 							{#if profile.isDefault}

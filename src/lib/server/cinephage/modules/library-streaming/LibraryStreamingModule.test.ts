@@ -461,6 +461,33 @@ describe('LibraryStreamingModule', () => {
 			expect(httpGet.mock.calls[1][0]).not.toContain('refresh=');
 		});
 
+		it('forwards the ordered audio language preference to the gateway', async () => {
+			const httpGet = vi.fn().mockResolvedValue({
+				status: 200,
+				body: JSON.stringify({
+					url: 'https://cdn.example.com/movie.mp4',
+					provider: 'Vidy',
+					quality: '1080p',
+					protocol: 'mp4',
+					headers: {},
+					audioLanguage: 'en'
+				})
+			});
+
+			const mod = new LibraryStreamingModule(settings, createFakeCore(httpGet) as never);
+			const result = await mod.getStreams({
+				tmdbId: 138843,
+				type: 'movie',
+				audioLanguages: ['en', 'es']
+			});
+			const url = String(httpGet.mock.calls[0][0]);
+			expect(url).toContain('audio_langs=en%2Ces');
+			expect(result.sources[0]?.language).toBe('en');
+
+			await mod.getStreams({ tmdbId: 138843, type: 'movie' });
+			expect(String(httpGet.mock.calls[1][0])).not.toContain('audio_langs=');
+		});
+
 		it('suppresses the Referer when the gateway sends an explicit empty referer', async () => {
 			const httpGet = vi.fn().mockResolvedValue({
 				status: 200,

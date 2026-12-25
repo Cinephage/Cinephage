@@ -142,11 +142,12 @@ const customHandler: Handle = async ({ event, resolve }) => {
 			path: pathname
 		},
 		async () => {
-			/** Local movie/episode file streams (the player's direct-play routes). */
+			/** Movie/episode file and music track streams (the in-app players' routes). */
 			function isLibraryStreamRoute(path: string): boolean {
 				return (
 					path.startsWith('/api/streaming/library/movie/') ||
-					path.startsWith('/api/streaming/library/episode/')
+					path.startsWith('/api/streaming/library/episode/') ||
+					path.startsWith('/api/streaming/music/track/')
 				);
 			}
 
@@ -200,7 +201,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				event.route.id === '/(hdhomerun)/lineup.json' ||
 				(tunerMetadataRoute && tunerAuthorization !== null);
 			const tokenApiScope = isTunerAuth ? 'streaming' : tokenRouteScope(routePath);
-			// Library movie/episode streams are dual-auth: keyed requests
+			// Library movie/episode/track streams are dual-auth: keyed requests
 			// (x-api-key or ?api_key=) always stay on the token path below, and
 			// keyless requests keep its API_KEY_REQUIRED answer. A cookie-bearing
 			// GET/HEAD request takes normal session resolution so a signed-in
@@ -358,9 +359,10 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path.startsWith('/api/problem-reports/')) {
 					return method === 'DELETE';
 				}
-				// Own in-app notification feed (GET) + mark-read (POST on /read).
+				// Own in-app notification feed (GET), clearing it (DELETE) and
+				// mark-read (POST on /read).
 				if (path === '/api/user/notifications') {
-					return method === 'GET';
+					return method === 'GET' || method === 'DELETE';
 				}
 				if (path === '/api/user/notifications/read') {
 					return method === 'POST';
@@ -430,6 +432,8 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					path === '/api/music/search' ||
 					path === '/api/music/tracks' ||
 					path === '/api/music/settings' ||
+					// A count only, for the downloading badge.
+					path === '/api/music/downloads' ||
 					path === '/api/music/scan-issues'
 				) {
 					return true;

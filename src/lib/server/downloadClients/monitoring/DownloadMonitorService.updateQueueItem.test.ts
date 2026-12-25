@@ -84,6 +84,7 @@ function makeClient(): DownloadClient {
 		removeAfterImport: false,
 		allowMovies: true,
 		allowTv: true,
+		allowMusic: true,
 		movieCategory: 'movies',
 		tvCategory: 'tv',
 		recentPriority: 'normal',
@@ -256,6 +257,45 @@ describe('updateQueueItem stalled clock across failed recovery', () => {
 		const updated = await getRow(row.id);
 		expect(updated?.status).toBe('downloading');
 		expect(updated?.stalledSince).toBeNull();
+	});
+});
+
+describe('updateQueueItem error message across failed recovery', () => {
+	const completed = () =>
+		makeDownload({
+			status: 'completed',
+			progress: 1,
+			contentPath: '/downloads/movies/Some.Release.2024'
+		});
+
+	it('clears the error of a failed row the client reports as healthy again', async () => {
+		const row = await insertQueueRow({
+			status: 'failed',
+			importAttempts: 3,
+			errorMessage: 'No video files found in download'
+		});
+
+		await callUpdateQueueItem(row, completed());
+
+		const updated = await getRow(row.id);
+		expect(updated?.status).toBe('completed');
+		expect(updated?.errorMessage).toBeNull();
+	});
+
+	it('keeps the last import error once the import budget is spent (#784)', async () => {
+		// The next import request fails this row for good, and the terminal
+		// message is built from the reason still on the row.
+		const row = await insertQueueRow({
+			status: 'failed',
+			importAttempts: 10,
+			errorMessage: 'No video files found in download'
+		});
+
+		await callUpdateQueueItem(row, completed());
+
+		const updated = await getRow(row.id);
+		expect(updated?.status).toBe('completed');
+		expect(updated?.errorMessage).toBe('No video files found in download');
 	});
 });
 

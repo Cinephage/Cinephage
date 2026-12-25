@@ -1,3 +1,4 @@
+import { releaseEpisodeFiles } from '#lib/server/library/release-files.js';
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
 import { seasons, episodes, episodeFiles, series, rootFolders } from '#lib/server/db/schema.js';
@@ -137,6 +138,8 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 				// Folder not empty or doesn't exist - that's fine
 			}
 		}
+
+		if (!deleteFiles) releaseEpisodeFiles(season.seriesId, seasonFiles);
 
 		// Delete episode file records from database
 		for (const file of seasonFiles) {

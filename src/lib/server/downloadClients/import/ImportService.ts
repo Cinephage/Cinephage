@@ -756,13 +756,18 @@ export class ImportService extends EventEmitter {
 			tempPathLocal?: string | null;
 			movieCategory?: string | null;
 			tvCategory?: string | null;
+			categoryMap?: Record<string, string> | null;
 		}
 	): boolean {
 		const roots: string[] = [];
 		for (const base of [clientConfig.downloadPathLocal, clientConfig.tempPathLocal]) {
 			if (!base) continue;
 			roots.push(base);
-			for (const category of [clientConfig.movieCategory, clientConfig.tvCategory]) {
+			for (const category of [
+				clientConfig.movieCategory,
+				clientConfig.tvCategory,
+				clientConfig.categoryMap?.music
+			]) {
 				if (!category) continue;
 				const joined = joinCategoryPath(base, category);
 				if (joined) roots.push(joined);

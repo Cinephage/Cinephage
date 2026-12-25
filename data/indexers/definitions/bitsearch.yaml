@@ -22,9 +22,14 @@ legacylinks:
 caps:
   categories:
     2000: Movies
+    3000: Audio
     5000: TV
 
   categorymappings:
+    - id: Music
+      cat: '3000'
+      desc: Audio
+      default: true
     - id: Movies
       cat: '2000'
       desc: Movies

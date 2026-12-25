@@ -1,5 +1,6 @@
 import type { ScoringProfile, ScoringResult } from '#lib/server/scoring/types.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
+import type { DesiredQuality } from '#lib/types/library.js';
 import type { DecisionAudit } from '../../types.js';
 
 export type UpgradeStatus = 'new' | 'upgrade' | 'sidegrade' | 'downgrade' | 'blocked' | 'rejected';
@@ -134,6 +135,8 @@ export interface GrabDecisionContext {
 	options: GrabDecisionOptions;
 	/** Per-movie desired qualities (multi-quality mode). Movies only. */
 	desiredQualities?: Resolution[];
+	/** The title's resolution ceiling; nothing above it is grabbed. */
+	maxResolution?: DesiredQuality | null;
 	/** Identity facts about the target; drives the hard IdentityStage. */
 	targetInfo?: TargetIdentityInfo;
 	computed: {

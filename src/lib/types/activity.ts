@@ -264,6 +264,7 @@ export interface ActivityFilters {
 	indexer?: string;
 	releaseGroup?: string;
 	resolution?: string;
+	audioCodec?: string;
 	isUpgrade?: boolean;
 	downloadClientId?: string;
 	includeNoResults?: boolean;
