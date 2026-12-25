@@ -24,6 +24,7 @@ import {
 	getAudioStreams,
 	getSubtitleStreams,
 	parseFrameRate,
+	type FFprobeOptions,
 	type FFprobeOutput
 } from './ffprobe.js';
 import { parseChapters } from './chapters.js';
@@ -83,7 +84,7 @@ export class MediaInfoService {
 			allowStrmProbe?: boolean;
 			onStrmProbeFallback?: (reason: string) => void;
 			failOnInvalidStrmUrl?: boolean;
-		} = {}
+		} & Pick<FFprobeOptions, 'maxWaitMs' | 'onWaitedOut' | 'signal'> = {}
 	): Promise<MediaInfo | null> {
 		try {
 			const { allowStrmProbe = true, onStrmProbeFallback, failOnInvalidStrmUrl = false } = options;
@@ -172,7 +173,8 @@ export class MediaInfoService {
 			}
 
 			// Run ffprobe on the file
-			let output = await runFFprobe(filePath);
+			const { maxWaitMs, onWaitedOut, signal } = options;
+			let output = await runFFprobe(filePath, { maxWaitMs, onWaitedOut, signal });
 
 			// If no video stream found, try extended analysis
 			if (output && !getPrimaryVideoStream(output)) {
@@ -180,7 +182,7 @@ export class MediaInfoService {
 					{ filePath },
 					'[MediaInfoService] No video stream in initial probe, trying extended analysis'
 				);
-				output = await runFFprobeExtended(filePath);
+				output = await runFFprobeExtended(filePath, { maxWaitMs, onWaitedOut, signal });
 			}
 
 			if (!output) {
