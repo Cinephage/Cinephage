@@ -37,10 +37,6 @@
 		backLabel?: string | null;
 		/** Real browser back instead of always landing on backHref - see DetailActionBar. */
 		onBack?: (event: MouseEvent) => void;
-		/** Collaborators parsed from track credits - the cast row's music form. */
-		featured?: string[];
-		/** Deezer's own credited role per featured name, keyed by that same name. */
-		featuredRoles?: Record<string, string>;
 		/** Hides the monitor toggle and every mutating control. */
 		readOnly?: boolean;
 		onMonitorToggle?: (next: boolean) => void;

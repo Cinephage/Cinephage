@@ -311,7 +311,6 @@
 		backHref={musicBackHref ?? data.back.href}
 		{backLabel}
 		onBack={backTo ? goBack : undefined}
-		featured={data.featured}
 		readOnly={!isAdminUser}
 		onMonitorToggle={isAdminUser ? toggleMonitor : undefined}
 		{monitorBusy}

@@ -55,8 +55,6 @@
 			release: Release;
 			libraryAlbumId: string | null;
 			libraryAlbumHasFile: boolean | null;
-			featured: string[];
-			featuredRoles: Record<string, string>;
 			fans: number | null;
 			similarArtists: { deezerId: number; name: string; imageUrl: string | null }[];
 			/** Deezer cover; null on a MusicBrainz page, which uses the archive. */
@@ -202,8 +200,6 @@
 		backLabel={null}
 		onBack={goBack}
 		readOnly
-		featured={data.featured}
-		featuredRoles={data.featuredRoles}
 		libraryHref={data.libraryAlbumId ? `/library/music/${data.libraryAlbumId}` : null}
 		onAddToLibrary={!data.libraryAlbumId && data.isAdmin ? openAdd : null}
 		addToLibraryBusy={busy}

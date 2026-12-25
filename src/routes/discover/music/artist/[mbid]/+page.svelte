@@ -278,7 +278,6 @@
 		artist={{
 			...artist,
 			artistType: artist.type ?? data.library?.artistType ?? null,
-			country: artist.country ?? data.library?.country ?? null,
 			genres: artist.genres.length > 0 ? artist.genres : (data.library?.genres ?? []),
 			added: data.library?.added ?? null,
 			monitored: null,
