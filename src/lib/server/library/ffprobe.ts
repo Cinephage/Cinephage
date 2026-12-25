@@ -185,6 +185,12 @@ export interface FFprobeOptions {
 	analyzeDuration?: number;
 	/** Network read/write timeout in milliseconds (applies to http/https) */
 	rwTimeoutMs?: number;
+	/** Give up when other probes do not make room within this time (default: wait) */
+	maxWaitMs?: number;
+	/** Called when `maxWaitMs` has passed: the file itself was not tried. */
+	onWaitedOut?: () => void;
+	/** Leaves the queue or kills the process; the result is null. */
+	signal?: AbortSignal;
 }
 
 // =============================================================================
@@ -213,12 +219,27 @@ class Semaphore {
 		this.slots = limit;
 	}
 
-	acquire(): Promise<void> {
+	/** Resolves with false when there was no room within `maxWaitMs` or before `signal`. */
+	acquire(maxWaitMs?: number, signal?: AbortSignal): Promise<boolean> {
 		if (this.slots > 0) {
 			this.slots--;
-			return Promise.resolve();
+			return Promise.resolve(true);
 		}
-		return new Promise<void>((resolve) => this.queue.push(resolve));
+		return new Promise<boolean>((resolve) => {
+			const leave = (entered: boolean) => {
+				clearTimeout(timer);
+				signal?.removeEventListener('abort', giveUp);
+				resolve(entered);
+			};
+			const enter = () => leave(true);
+			const giveUp = () => {
+				this.queue.splice(this.queue.indexOf(enter), 1);
+				leave(false);
+			};
+			const timer = maxWaitMs === undefined ? undefined : setTimeout(giveUp, maxWaitMs);
+			signal?.addEventListener('abort', giveUp, { once: true });
+			this.queue.push(enter);
+		});
 	}
 
 	release(): void {
@@ -323,7 +344,10 @@ export async function runFFprobe(
 		ffprobePath = DEFAULT_FFPROBE_PATH,
 		probeSize = DEFAULT_PROBE_SIZE,
 		analyzeDuration,
-		rwTimeoutMs
+		rwTimeoutMs,
+		maxWaitMs,
+		onWaitedOut,
+		signal
 	} = options;
 
 	// Verify file exists first
@@ -360,11 +384,19 @@ export async function runFFprobe(
 
 	args.push(filePath);
 
-	await ffprobeSemaphore.acquire();
+	if (signal?.aborted) return null;
+	if (!(await ffprobeSemaphore.acquire(maxWaitMs, signal))) {
+		if (signal?.aborted) return null;
+		onWaitedOut?.();
+		logger.warn({ maxWaitMs, filePath }, '[FFprobe] Gave up waiting for other probes');
+		return null;
+	}
 	try {
 		return await new Promise((resolve) => {
 			const proc = spawn(ffprobePath, args, {
-				stdio: ['ignore', 'pipe', 'pipe']
+				stdio: ['ignore', 'pipe', 'pipe'],
+				signal,
+				killSignal: 'SIGKILL'
 			});
 
 			let stdout = '';
@@ -379,11 +411,12 @@ export async function runFFprobe(
 			});
 
 			proc.on('error', (err) => {
-				logger.error({ err }, '[FFprobe] Failed to spawn');
+				if (!signal?.aborted) logger.error({ err }, '[FFprobe] Failed to spawn');
 				resolve(null);
 			});
 
 			proc.on('close', (code) => {
+				if (signal?.aborted) return resolve(null);
 				if (code !== 0) {
 					const isRemote = /^https?:\/\//i.test(filePath);
 					if (isRemote) {

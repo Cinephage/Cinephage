@@ -47,6 +47,23 @@ import { matchesImportError } from '#lib/types/activity.js';
 
 const testDb: TestDatabase = createTestDb();
 
+const { warnings } = vi.hoisted(() => ({ warnings: [] as unknown[][] }));
+vi.mock('#lib/logging/index.js', async (importOriginal) => {
+	const original = await importOriginal<typeof import('#lib/logging/index.js')>();
+	return {
+		...original,
+		createChildLogger: (...args: Parameters<typeof original.createChildLogger>) => {
+			const logger = original.createChildLogger(...args);
+			const warn = logger.warn.bind(logger) as (...entry: unknown[]) => void;
+			logger.warn = (...entry: unknown[]) => {
+				warnings.push(entry);
+				warn(...entry);
+			};
+			return logger;
+		}
+	};
+});
+
 vi.mock('#lib/server/db/index.js', () => ({
 	get db() {
 		return testDb.db;
@@ -86,6 +103,7 @@ vi.mock('#lib/server/notifications/core/app-events.js', async (importOriginal) =
 	publishImport
 }));
 
+const { invalidateRootFolderPathCache } = await import('#lib/server/filesystem/path-guard.js');
 const { ImportService } = await import('./ImportService');
 const { getDownloadMonitor } = await import('../monitoring/DownloadMonitorService');
 const { ImportWorker } = await import('#lib/server/workers/ImportWorker.js');
@@ -205,6 +223,7 @@ describe('ImportService audio guard', () => {
 			port: 8080,
 			useSsl: false
 		});
+		invalidateRootFolderPathCache();
 		ImportService.resetInstance();
 	});
 
@@ -283,7 +302,9 @@ describe('ImportService audio guard', () => {
 
 	interface ExistingMovieFile {
 		name?: string;
-		mediaInfo: ReturnType<typeof probedLegacy>;
+		mediaInfo: ReturnType<typeof probedLegacy> | null;
+		/** What a probe of the file finds; `null` for a probe that fails. */
+		onDisk?: Audio | null;
 		resolution?: string;
 		infoHash?: string;
 		isPlaceholder?: boolean;
@@ -326,7 +347,11 @@ describe('ImportService audio guard', () => {
 		}
 		const before = await testDb.db.select().from(movieFiles);
 		const source = await addVideo('Test.Movie.2026.mkv');
-		extractMediaInfo.mockResolvedValue(incoming && probed(...incoming));
+		extractMediaInfo.mockImplementation(async (path: string) => {
+			const old = existing[paths.indexOf(path)];
+			const audio = old ? (old.onDisk ?? null) : incoming;
+			return audio && probed(...audio);
+		});
 		const outcome = await runImport('importMovie', { title: CLAIMING_MOVIE, movieId, ...queue });
 		const files = await testDb.db.select().from(movieFiles);
 		const [movieRow] = await testDb.db.select().from(movies);
@@ -336,9 +361,12 @@ describe('ImportService audio guard', () => {
 	/** Existing file and download per episode; `null` for no existing file. */
 	async function upgradeShow(
 		plan: Array<{
-			old: ReturnType<typeof probedLegacy> | null;
+			/** `unprobed` for a file without a probe result. */
+			old: ReturnType<typeof probedLegacy> | 'unprobed' | null;
 			new: Audio | null;
 			strm?: boolean;
+			/** What a probe of an unprobed file finds; `null` when it fails. */
+			onDisk?: Audio | null;
 		}>,
 		queue: QueueOverrides = {},
 		episodeOverrides: Partial<typeof episodes.$inferInsert> = {}
@@ -383,15 +411,18 @@ describe('ImportService audio guard', () => {
 					episodeIds: [row.id],
 					relativePath,
 					size: 3,
-					mediaInfo: episode.old as typeof episodeFiles.$inferInsert.mediaInfo
+					mediaInfo: (episode.old === 'unprobed'
+						? null
+						: episode.old) as typeof episodeFiles.$inferInsert.mediaInfo
 				});
 				await addLibraryFile(paths[index]);
 			}
 			await addVideo(`Test.Show.S01E0${index + 1}.mkv`);
 		}
 		extractMediaInfo.mockImplementation(async (path: string) => {
-			const incoming = plan[Number(/S01E0(\d)/.exec(path)![1]) - 1].new;
-			return incoming && probed(...incoming);
+			const old = plan[paths.indexOf(path)];
+			const audio = old ? (old.onDisk ?? null) : plan[Number(/S01E0(\d)/.exec(path)![1]) - 1].new;
+			return audio && probed(...audio);
 		});
 		const outcome = await runImport('importSeries', {
 			title: CLAIMING_PACK,
@@ -883,6 +914,126 @@ describe('ImportService audio guard', () => {
 			expect(result.importedFiles).toHaveLength(2);
 			expect(entries).toHaveLength(0);
 			expect(history[0].statusReason).toContain('although the library had German audio');
+		});
+	});
+
+	describe('an existing file that was never probed', () => {
+		const probedPaths = () => extractMediaInfo.mock.calls.map(([path]) => path);
+
+		it('is probed, stored and protected', async () => {
+			const { result, paths, files, row } = await upgradeMovie(
+				[{ mediaInfo: null, onDisk: ['ger'] }],
+				['eng'],
+				{ title: HONEST_MOVIE }
+			);
+
+			expect(result).toMatchObject({ success: false, failureReason: 'audio_language_loss' });
+			expect(row.errorMessage).toBe(`Not imported: ${KEPT}${SKIP}`);
+			expect(await readFile(paths[0], 'utf8')).toBe('old');
+			expect(files).toHaveLength(1);
+			expect(files[0]).toMatchObject({ size: 3, mediaInfo: { audioLanguages: ['ger'] } });
+		});
+
+		it('updates the shortfall flag like a scan', async () => {
+			await useAudioPreference({ languages: ['de', 'fr'], requireAll: true });
+			const { movie, result } = await upgradeMovie([{ mediaInfo: null, onDisk: ['ger'] }], ['fre']);
+			expect(result.success).toBe(false);
+			expect(movie.languageShortfall).toBe(true);
+		});
+
+		it('is replaced when the probe finds nothing worth keeping', async () => {
+			const { result, paths } = await upgradeMovie([{ mediaInfo: null, onDisk: ['fre'] }], ['eng']);
+			expect(probedPaths()).toContain(paths[0]);
+			expect(result.success).toBe(true);
+			expect(await exists(paths[0])).toBe(false);
+		});
+
+		// A probe that times out ends like one that fails: the service returns null.
+		it('is replaced as before when the probe fails or times out', async () => {
+			const { result, paths } = await upgradeMovie([{ mediaInfo: null, onDisk: null }], ['eng']);
+			expect(probedPaths()).toContain(paths[0]);
+			expect(result.success).toBe(true);
+			expect(await exists(paths[0])).toBe(false);
+		});
+
+		it.each<[string, Audio, QueueOverrides, ExistingMovieFile]>([
+			['the new file has the language', ['ger'], {}, { mediaInfo: null }],
+			['the audio of the new file is not settled', [undefined], {}, { mediaInfo: null }],
+			['the user picked the release', ['eng'], { isAutomatic: false }, { mediaInfo: null }],
+			['it was probed without a usable result', ['eng'], {}, { mediaInfo: probed(undefined) }],
+			['it is a placeholder', ['eng'], {}, { mediaInfo: null, name: 'Old.strm' }]
+		])('is not probed when %s', async (_label, incoming, queue, existing) => {
+			const { result, paths } = await upgradeMovie(
+				[{ ...existing, onDisk: ['ger'] }],
+				incoming,
+				queue
+			);
+			expect(result.success).toBe(true);
+			expect(probedPaths()).not.toContain(paths[0]);
+		});
+
+		it('is not probed without a list of languages', async () => {
+			await useAudioPreference({ languages: [], preferOriginal: true });
+			const { paths } = await upgradeMovie([{ mediaInfo: null, onDisk: ['ger'] }], ['eng']);
+			expect(probedPaths()).not.toContain(paths[0]);
+		});
+
+		it.each<[string, Audio, QueueOverrides, ExistingMovieFile, string | null]>([
+			['the probe fails', ['eng'], {}, { mediaInfo: null, onDisk: null }, 'the probe failed'],
+			[
+				'a track of the old file is untagged',
+				['eng'],
+				{},
+				{ mediaInfo: probed(undefined) },
+				'an audio track names no language'
+			],
+			[
+				'the new file is untagged',
+				[undefined],
+				{},
+				{ mediaInfo: german() },
+				'the languages of the new file are unknown'
+			],
+			['nothing can be lost', ['ger'], {}, { mediaInfo: null }, null],
+			[
+				'the new file is untagged, but the old one has no listed language',
+				[undefined],
+				{},
+				{ mediaInfo: probed('fre') },
+				null
+			],
+			['the old file is known', ['eng'], {}, { mediaInfo: english() }, null],
+			['the user picked it', ['eng'], { isAutomatic: false }, { mediaInfo: null }, null]
+		])(
+			'says once when it is replaced unjudged: %s',
+			async (_label, incoming, queue, file, reason) => {
+				warnings.length = 0;
+				const { result } = await upgradeMovie([file], incoming, queue);
+				expect(result.success).toBe(true);
+				const logged = warnings.filter(([, message]) =>
+					String(message).startsWith('Import replaces a library file without knowing')
+				);
+				expect(logged.map(([data]) => data)).toEqual(
+					reason
+						? [expect.objectContaining({ files: [{ fileId: expect.any(String), reason }] })]
+						: []
+				);
+			}
+		);
+
+		it('is probed in a pack only for its own episode', async () => {
+			const { paths, files, filesOf } = await upgradeShow([
+				{ old: 'unprobed', onDisk: ['ger'], new: ['eng'] },
+				{ old: 'unprobed', onDisk: ['ger'], new: ['ger'] },
+				{ old: 'unprobed', onDisk: null, new: ['eng'] }
+			]);
+
+			expect(filesOf(0)).toEqual(['Season 01/Old E01.mkv']);
+			expect(files.find((file) => file.relativePath === filesOf(0)[0])!.mediaInfo).toMatchObject({
+				audioLanguages: ['ger']
+			});
+			expect(probedPaths()).not.toContain(paths[1]);
+			expect(await Promise.all(paths.map(exists))).toEqual([true, false, false]);
 		});
 	});
 

@@ -53,7 +53,7 @@ import {
 import { resolveAudioPreferenceForItem } from './audio-preference-resolver';
 import { createChildLogger } from '#lib/logging/index.js';
 import { extractReleaseGroup } from '#lib/server/indexers/parser/patterns/releaseGroup.js';
-import { isValidLanguageCode } from '#lib/shared/languages.js';
+import { isValidLanguageCode, normalizeLanguageCode } from '#lib/shared/languages.js';
 import type { StreamInventory } from '#lib/types/playback.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
@@ -133,7 +133,7 @@ export function probedAudioTrackLanguages(
 	return mediaInfo?.audioLanguages ?? [];
 }
 
-type ProbedMediaInfo = Parameters<typeof probedAudioTrackLanguages>[0];
+export type ProbedMediaInfo = Parameters<typeof probedAudioTrackLanguages>[0];
 
 export interface DisprovedAudioClaim {
 	/** Wanted languages the release title promises and no file contains. */
@@ -235,11 +235,35 @@ function provenAudioLanguages(mediaInfo: ProbedMediaInfo): string[] | null {
 	const inventory = mediaInfo?.streams;
 	if (!inventory || inventory.approximate) return null;
 	const tracks = probedAudioTrackLanguages(mediaInfo);
-	const known = tracks.filter(
-		(tag): tag is string =>
-			usable(tag) && isValidLanguageCode(tag) && !/^(?:sh|hbs)\b/i.test(tag.trim())
-	);
+	const known = tracks.filter(namesOneLanguage);
 	return known.length > 0 && known.length === tracks.length ? known : null;
+}
+
+/** Whether a file was probed, whatever the probe found. */
+export function wasProbed(mediaInfo: ProbedMediaInfo): boolean {
+	return Boolean(mediaInfo?.streams || mediaInfo?.audioLanguages);
+}
+
+function namesOneLanguage(tag: string | undefined): tag is string {
+	return usable(tag) && isValidLanguageCode(tag) && !/^(?:sh|hbs)\b/i.test(tag.trim());
+}
+
+/**
+ * The audio languages of a file for the comparison of scores. `complete` is
+ * false when it may have others: it was not probed, or a track does not tell.
+ * As for the shortfall flag, a file without an inventory is judged on the
+ * summary.
+ */
+export function knownAudioLanguages(mediaInfo: ProbedMediaInfo): {
+	languages: string[];
+	complete: boolean;
+} {
+	const tracks = probedAudioTrackLanguages(mediaInfo);
+	const known = tracks.filter(namesOneLanguage);
+	return {
+		languages: [...new Set(known.map(normalizeLanguageCode))],
+		complete: known.length > 0 && known.length === tracks.length
+	};
 }
 
 /**
@@ -352,21 +376,62 @@ export function findAudioLoss(
  * `findAudioLoss` against every library file that an import would replace.
  * One file that would be a loss is enough. Never throws: a failed lookup is
  * no evidence, so the import goes on as if there were no preference.
+ *
+ * `probe` is called for a file that has no probe result yet, but only if the
+ * new file could cost a listed language at all. It must not throw. A file whose
+ * audio stays unknown is not protected; for an automatic grab that is logged.
  */
 export async function findLostAudio(input: {
 	mediaType: 'movie' | 'series';
 	itemId: string;
-	existing: ProbedMediaInfo[];
+	isAutomatic: boolean;
+	existing: Array<{
+		id: string;
+		mediaInfo: ProbedMediaInfo;
+		probe?: () => Promise<{ mediaInfo: ProbedMediaInfo; reason?: string }>;
+	}>;
 	incoming: ProbedMediaInfo;
 }): Promise<AudioLoss | null> {
-	const { mediaType, itemId, existing, incoming } = input;
+	const { mediaType, itemId, isAutomatic, existing, incoming } = input;
 	if (existing.length === 0) return null;
 	try {
 		const preference = await resolveAudioPreferenceForItem(mediaType, itemId);
-		const losses = existing
-			.map((file) => findAudioLoss(preference, file, incoming))
-			.filter((loss): loss is AudioLoss => loss !== null);
-		if (losses.length === 0) return null;
+		if (preference.languages.length === 0) return null;
+
+		const losses: AudioLoss[] = [];
+		const unjudged: Array<{ fileId: string; reason: string }> = [];
+		if (!provenAudioLanguages(incoming)) {
+			const reason = 'the languages of the new file are unknown';
+			for (const { id, mediaInfo } of existing) {
+				const { languages, complete } = knownAudioLanguages(mediaInfo);
+				const hasListed = preference.languages.some((language) =>
+					languages.some((tag) => languageMatches(tag, language))
+				);
+				if (hasListed || !complete) unjudged.push({ fileId: id, reason });
+			}
+		} else if (
+			// What a file with every listed language would lose, the worst case.
+			findAudioLoss(preference, { audioLanguages: preference.languages }, incoming)
+		) {
+			for (const { id, mediaInfo, probe } of existing) {
+				const file = wasProbed(mediaInfo) || !probe ? { mediaInfo } : await probe();
+				const loss = findAudioLoss(preference, file.mediaInfo, incoming);
+				if (loss) losses.push(loss);
+				else if (!knownAudioLanguages(file.mediaInfo).complete) {
+					const reason = file.reason ?? 'an audio track names no language';
+					unjudged.push({ fileId: id, reason });
+				}
+			}
+		}
+		if (losses.length === 0) {
+			if (isAutomatic && unjudged.length > 0) {
+				logger.warn(
+					{ mediaType, itemId, files: unjudged },
+					'Import replaces a library file without knowing whether a wanted audio language is lost'
+				);
+			}
+			return null;
+		}
 		return {
 			lost: [...new Set(losses.flatMap((loss) => loss.lost))],
 			incoming: losses[0].incoming

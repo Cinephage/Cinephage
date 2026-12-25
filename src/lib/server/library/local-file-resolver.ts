@@ -7,7 +7,7 @@
  * + relative path, validated inside the managed roots and stat-checked.
  */
 
-import { statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
@@ -79,9 +79,10 @@ export async function resolveLocalLibraryFile(
 
 	if (!(await isPathInsideManagedRoot(absolutePath))) return null;
 
-	let stats: ReturnType<typeof statSync>;
+	let stats: Awaited<ReturnType<typeof stat>>;
 	try {
-		stats = statSync(absolutePath);
+		// Not the synchronous call: on a share that hangs it would stop the server.
+		stats = await stat(absolutePath);
 	} catch {
 		return null;
 	}

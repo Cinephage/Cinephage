@@ -68,6 +68,7 @@ import { unlink, rm, writeFile } from 'fs/promises';
 import { unlinkSync } from 'node:fs';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { mediaInfoService, MediaInfoService } from '#lib/server/library/media-info.js';
+import { probeLibraryFile } from '#lib/server/library/probe-library-file.js';
 import {
 	findLostAudio,
 	findMislabelledAudio,
@@ -1998,13 +1999,14 @@ export class ImportService extends EventEmitter {
 		const audioLoss = await findLostAudio({
 			mediaType: 'movie',
 			itemId: movie.id,
+			isAutomatic: Boolean(queueItem.isAutomatic),
 			existing: existingFiles
 				.filter(
 					(file) =>
 						!this.isStreamingPlaceholder(file) &&
 						(wouldRetire.has(file.id) || (!duplicateOf && file.relativePath === destFileName))
 				)
-				.map((file) => file.mediaInfo),
+				.map((file) => this.guardedFile('movie', file, queueItem)),
 			incoming: mediaInfo
 		});
 		if (audioLoss && queueItem.isAutomatic) {
@@ -2639,6 +2641,23 @@ export class ImportService extends EventEmitter {
 	 */
 	private isStreamingPlaceholder(file: { relativePath: string; isPlaceholder: boolean }): boolean {
 		return file.isPlaceholder || extname(file.relativePath).toLowerCase() === '.strm';
+	}
+
+	/**
+	 * An existing file for the audio guard. One that no scan or import has
+	 * probed yet is probed when the guard needs it, for an automatic grab only:
+	 * a grab the user picked is imported whatever it replaces.
+	 */
+	private guardedFile(
+		kind: 'movie' | 'episode',
+		file: { id: string; mediaInfo: ProbedMediaInfo },
+		queueItem: typeof downloadQueue.$inferSelect
+	) {
+		return {
+			id: file.id,
+			mediaInfo: file.mediaInfo,
+			probe: queueItem.isAutomatic ? () => probeLibraryFile(kind, file.id) : undefined
+		};
 	}
 
 	private languageNames(tags: string[]): string {
@@ -3576,6 +3595,7 @@ export class ImportService extends EventEmitter {
 		const audioLoss = await findLostAudio({
 			mediaType: 'series',
 			itemId: seriesData.id,
+			isAutomatic: Boolean(queueItem.isAutomatic),
 			existing: existingFiles
 				.filter(
 					(file) =>
@@ -3584,7 +3604,7 @@ export class ImportService extends EventEmitter {
 						(file.relativePath === relativePath ||
 							file.episodeIds?.some((id) => episodeIds.includes(id)))
 				)
-				.map((file) => file.mediaInfo),
+				.map((file) => this.guardedFile('episode', file, queueItem)),
 			incoming: mediaInfo
 		});
 		if (audioLoss && queueItem.isAutomatic) {
