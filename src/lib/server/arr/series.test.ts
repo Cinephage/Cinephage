@@ -322,3 +322,89 @@ describe('buildSeriesLookup', () => {
 		});
 	});
 });
+
+describe('buildSeries alternate titles', () => {
+	function seed(count: number, titlesEach: number) {
+		for (let i = 0; i < count; i++) {
+			testDb.db
+				.insert(series)
+				.values({ id: `title-${i}`, tmdbId: 5000 + i, title: `Title ${i}`, path: `/tv/${i}` })
+				.run();
+			testDb.db
+				.insert(alternateTitles)
+				.values(
+					Array.from({ length: titlesEach }, (_, n) => ({
+						mediaType: 'series' as const,
+						mediaId: `title-${i}`,
+						title: `Alternate ${i}-${n}`,
+						cleanTitle: `alternate ${i} ${n}`,
+						source: n === 0 ? ('tmdb' as const) : ('user' as const)
+					}))
+				)
+				.run();
+		}
+	}
+
+	async function alternateTitleSelects(run: () => Promise<unknown>): Promise<string[]> {
+		const prepare = vi.spyOn(testDb.sqlite, 'prepare');
+		try {
+			await run();
+			return prepare.mock.calls
+				.map(([query]) => query)
+				.filter((query) => /from "alternate_titles"/i.test(query));
+		} finally {
+			prepare.mockRestore();
+		}
+	}
+
+	it('gives each series its own titles and an empty list to one without', async () => {
+		seed(1, 2);
+		testDb.db
+			.insert(series)
+			.values({ id: 'bare', tmdbId: 4999, title: 'No Alternates', path: '/tv/bare' })
+			.run();
+		testDb.db
+			.insert(alternateTitles)
+			.values({
+				mediaType: 'movie',
+				mediaId: 'bare',
+				title: 'Other Media Type',
+				cleanTitle: 'other media type',
+				source: 'user'
+			})
+			.run();
+
+		const list = await buildSeries();
+		const byTitle = new Map(list.map((item) => [item.title, item]));
+		const expected = [0, 1].map((n) => ({
+			id: expect.any(Number),
+			sourceType: n === 0 ? 'tmdb' : 'user',
+			title: `Alternate 0-${n}`,
+			cleanTitle: `alternate 0 ${n}`
+		}));
+		expect(byTitle.get('Title 0')?.alternateTitles).toStrictEqual(expected);
+		expect(byTitle.get('No Alternates')?.alternateTitles).toStrictEqual([]);
+
+		for (const item of list) {
+			expect(await buildSeriesByArrId(item.id as number)).toEqual(item);
+		}
+	});
+
+	it('reads the alternate titles once for the whole list, not once per series', async () => {
+		seed(200, 20);
+
+		const queries = await alternateTitleSelects(buildSeries);
+
+		expect(queries).toHaveLength(1);
+	});
+
+	it("reads only one series's titles for a single lookup", async () => {
+		seed(3, 2);
+		const [first] = await buildSeries();
+
+		const queries = await alternateTitleSelects(() => buildSeriesByArrId(first.id as number));
+
+		expect(queries).toHaveLength(1);
+		expect(queries[0]).toContain('"alternate_titles"."media_id" = ?');
+	});
+});
