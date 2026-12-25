@@ -29,7 +29,10 @@ load_settings() {
 add_repository() { # <name> <address of its key> <address, suite and components>
 	local key="/etc/apt/keyrings/$1.asc"
 	mkdir -p /etc/apt/keyrings
-	[ -s "$key" ] || curl -fsSL --retry 3 "$2" -o "$key"
+	if [ ! -s "$key" ]; then
+		curl -fsSL --retry 3 "$2" -o "$key.new"
+		mv "$key.new" "$key"
+	fi
 	echo "deb [signed-by=$key] $3" >"/etc/apt/sources.list.d/$1.list"
 }
 apt_install() { apt-get install -y -q --no-install-recommends "$@"; }
@@ -41,7 +44,10 @@ install_system() {
 	printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
 	chmod +x /usr/sbin/policy-rc.d
 
+	# After a power cut, dpkg refuses everything until its last packages are finished.
+	dpkg --configure -a || true
 	apt-get update -q
+	apt-get install -y -q --fix-broken
 	apt_install ca-certificates curl gnupg
 	# unrar and the driver of recent Intel graphics cards are not in "main".
 	echo 'deb http://deb.debian.org/debian trixie contrib non-free' >/etc/apt/sources.list.d/cinephage-debian.list
