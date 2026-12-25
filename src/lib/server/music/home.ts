@@ -46,12 +46,6 @@ export interface MusicArtistCard {
 	imageUrl: string;
 }
 
-export interface MusicHomeHero {
-	album: MusicAlbumCard;
-	/** Why this album is featured: "Album of the day" or "Continue listening". */
-	label: string;
-}
-
 export interface MusicShelvesMeta {
 	albums: number;
 	artists: number;
@@ -64,14 +58,11 @@ export interface MusicShelf {
 	title: string;
 	subtitle?: string;
 	kind: 'albums' | 'artists' | 'tracks' | 'mixes';
-	/** `grid` is the compact resume tiles; the default is a horizontal rail. */
-	layout?: 'rail' | 'grid';
 	items: Array<MusicAlbumCard | MusicArtistCard | MusicTrackCard | MusicMixSummary>;
 }
 
 export interface MusicHome {
 	counts: MusicShelvesMeta;
-	hero: MusicHomeHero | null;
 	shelves: MusicShelf[];
 }
 
@@ -168,26 +159,6 @@ function shaKey(...parts: string[]): string {
 	return createHash('sha256').update(parts.join('|')).digest('hex');
 }
 
-/**
- * The "album of the day": a deterministic pick for this user and day, stable
- * across reloads and different between users. Falls back to the whole library so
- * a library added today still has a featured album.
- */
-function dailyAlbum(userId: string, day: string): MusicAlbumCard | null {
-	const rows = db.select({ id: albums.id }).from(albums).where(playableAlbum).all();
-	if (rows.length === 0) return null;
-	let bestId = '';
-	let bestHash = '';
-	for (const row of rows) {
-		const digest = shaKey(day, userId, row.id);
-		if (!bestHash || digest < bestHash) {
-			bestHash = digest;
-			bestId = row.id;
-		}
-	}
-	return albumCardsByIds([bestId])[0] ?? null;
-}
-
 function libraryCounts(userId: string): MusicShelvesMeta {
 	const albumTotal = db.select({ value: count() }).from(albums).where(playableAlbum).get();
 	const artistTotal = db
@@ -273,31 +244,19 @@ function deeperAlbums(
 	return albumCardsByIds(picks);
 }
 
-/** The music home: counts, one featured album and the shelves in render order. */
+/** The music home: library counts and content shelves in render order. */
 export function getMusicHome(userId: string, now = new Date()): MusicHome {
 	const day = currentMixDay(now);
 	const shelves: MusicShelf[] = [];
 	const seenAlbumIds = new Set<string>();
 
-	const recentIds = listRecentAlbumIds(userId, 6);
-	const recent = albumCardsByIds(recentIds);
+	const recent = albumCardsByIds(listRecentAlbumIds(userId, 12));
 	for (const album of recent) seenAlbumIds.add(album.id);
-
-	const heroAlbum = recent[0] ?? dailyAlbum(userId, day);
-	const hero: MusicHomeHero | null = heroAlbum
-		? {
-				album: heroAlbum,
-				label: recent.length > 0 ? 'Continue listening' : 'Album of the day'
-			}
-		: null;
-	if (heroAlbum) seenAlbumIds.add(heroAlbum.id);
-
 	if (recent.length > 0) {
 		shelves.push({
 			id: 'recently-played',
 			title: 'Jump back in',
 			kind: 'albums',
-			layout: 'grid',
 			items: recent
 		});
 	}
@@ -344,5 +303,5 @@ export function getMusicHome(userId: string, now = new Date()): MusicHome {
 		});
 	}
 
-	return { counts: libraryCounts(userId), hero, shelves };
+	return { counts: libraryCounts(userId), shelves };
 }
