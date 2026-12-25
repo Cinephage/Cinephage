@@ -6732,6 +6732,7 @@
 	"arrImport_stopped": "The import stopped: {reason}",
 	"arrImport_reportCounts": "Added: {titles} titles, {folders} root folders, {profiles} quality profiles, {formats} custom formats, {clients} download clients.",
 	"arrImport_reportExisting": "{count} titles were here already and did not change.",
+	"arrImport_reportUnknownEpisodes": "{count} episodes are not monitored because {app} has none with their numbers.",
 	"arrImport_problems": "{count} could not be imported",
 	"library_resolution": "Resolution",
 	"library_resolutionAny": "Any the quality profile allows",
