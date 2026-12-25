@@ -583,9 +583,9 @@
 						bind:checked={backupIncludeIndexerCookies}
 					/>
 					<div class="min-w-0">
-						<span class="label-text font-medium"
-							>{m.settings_system_backup_includeCookiesLabel()}</span
-						>
+						<span class="label-text font-medium">
+							{m.settings_system_backup_includeCookiesLabel()}
+						</span>
 						<p class="text-sm wrap-break-word text-base-content/70">
 							{m.settings_system_backup_includeCookiesHelp()}
 						</p>
@@ -796,9 +796,9 @@
 
 					<div class="space-y-2">
 						<label class="label" for="db-backup-retention">
-							<span class="label-text font-medium"
-								>{m.settings_system_backup_db_copiesToKeep()}</span
-							>
+							<span class="label-text font-medium">
+								{m.settings_system_backup_db_copiesToKeep()}
+							</span>
 						</label>
 						<select
 							id="db-backup-retention"
@@ -817,9 +817,9 @@
 
 					<div class="space-y-2">
 						<label class="label" for="db-backup-dir">
-							<span class="label-text font-medium"
-								>{m.settings_system_backup_db_backupFolder()}</span
-							>
+							<span class="label-text font-medium">
+								{m.settings_system_backup_db_backupFolder()}
+							</span>
 						</label>
 						<div class="flex gap-2">
 							<input
@@ -907,9 +907,9 @@
 					<h4 class="flex items-center gap-2 text-sm font-medium">
 						<Database class="h-4 w-4 text-warning" />
 						{m.settings_system_backup_db_preUpdateTitle()}
-						<span class="badge badge-sm badge-secondary"
-							>{m.settings_system_backup_db_alwaysOn()}</span
-						>
+						<span class="badge badge-sm badge-secondary">
+							{m.settings_system_backup_db_alwaysOn()}
+						</span>
 					</h4>
 					<p class="alert-sm alert alert-info">
 						{m.settings_system_backup_db_preUpdateDesc()}

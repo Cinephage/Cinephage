@@ -72,9 +72,9 @@
 			{name.length}/{maxNameLength}
 		</span>
 		{#if nameTooLong}
-			<span class="label-text-alt text-xs text-error"
-				>{m.validation_maxChars({ max: maxNameLength })}</span
-			>
+			<span class="label-text-alt text-xs text-error">
+				{m.validation_maxChars({ max: maxNameLength })}
+			</span>
 		{/if}
 	</div>
 </div>

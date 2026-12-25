@@ -53,8 +53,9 @@
 				<div class={`rounded-lg p-1.5 ${iconClass}`}>
 					<Icon class="h-4 w-4" />
 				</div>
-				<span class="text-xs font-medium tracking-wide text-base-content/50 uppercase">{label}</span
-				>
+				<span class="text-xs font-medium tracking-wide text-base-content/50 uppercase">
+					{label}
+				</span>
 			</div>
 			{#if statusDot}
 				<span class={`inline-block h-2.5 w-2.5 rounded-full ${dotColor}`} aria-label={statusDot}

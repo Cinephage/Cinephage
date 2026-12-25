@@ -222,8 +222,9 @@
 					)}
 			/>
 			<div class="label py-1">
-				<span class="label-text-alt text-xs">{m.livetv_form_account_simultaneousStreamsHint()}</span
-				>
+				<span class="label-text-alt text-xs">
+					{m.livetv_form_account_simultaneousStreamsHint()}
+				</span>
 			</div>
 		</div>
 

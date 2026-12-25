@@ -5,6 +5,11 @@
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { ToggleSetting } from '#lib/components/ui/modal/index.js';
 	import {
+		CeilingWarning,
+		SelectableProfiles,
+		SelectableResolutions
+	} from '#lib/components/requests/index.js';
+	import {
 		getRequestSettings,
 		saveRequestSettings,
 		type RequestSettings
@@ -58,22 +63,6 @@
 		} finally {
 			saving = false;
 		}
-	}
-
-	function toggleSelectableProfile(id: string) {
-		if (!settings) return;
-		const current = settings.selectableScoringProfileIds;
-		settings.selectableScoringProfileIds = current.includes(id)
-			? current.filter((existing) => existing !== id)
-			: [...current, id];
-	}
-
-	function toggleSelectableResolution(resolution: DesiredQuality) {
-		if (!settings) return;
-		const current = settings.selectableResolutions;
-		settings.selectableResolutions = current.includes(resolution)
-			? current.filter((existing) => existing !== resolution)
-			: [...current, resolution];
 	}
 
 	function quotaValue(value: number | null): string {
@@ -154,56 +143,41 @@
 			title={m.requestsSettings_selectableProfiles()}
 			description={m.requestsSettings_selectableProfilesHint()}
 		>
-			{#if profiles.length === 0}
-				<p class="text-sm text-base-content/50">{m.requestsSettings_noProfiles()}</p>
-			{:else}
-				<div class="grid gap-2 sm:grid-cols-2">
-					{#each profiles as profile (profile.id)}
-						<label
-							class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-base-content/10 px-3 py-2.5 hover:border-base-content/20"
-						>
-							<input
-								type="checkbox"
-								class="checkbox mt-0.5 checkbox-sm checkbox-primary"
-								checked={settings.selectableScoringProfileIds.includes(profile.id)}
-								onchange={() => toggleSelectableProfile(profile.id)}
-							/>
-							<span class="min-w-0">
-								<span class="flex items-center gap-1.5 text-sm font-medium">
-									{profile.name}
-									{#if profile.isDefault}
-										<span class="badge badge-ghost badge-xs">{m.requests_profileDefault()}</span>
-									{/if}
-								</span>
-								{#if profile.description}
-									<span class="mt-0.5 block text-xs text-base-content/50">
-										{profile.description}
-									</span>
-								{/if}
-							</span>
-						</label>
-					{/each}
-				</div>
-			{/if}
+			<SelectableProfiles
+				{profiles}
+				selected={settings.selectableScoringProfileIds}
+				onchange={(selected) => (settings!.selectableScoringProfileIds = selected)}
+			/>
 		</SettingsSection>
 
 		<SettingsSection
 			title={m.requestsSettings_selectableResolutions()}
 			description={m.requestsSettings_selectableResolutionsHint()}
 		>
-			<div class="flex flex-wrap gap-x-6 gap-y-2">
+			<SelectableResolutions
+				selected={settings.selectableResolutions}
+				ceiling={settings.maxResolution}
+				onchange={(selected) => (settings!.selectableResolutions = selected)}
+			/>
+		</SettingsSection>
+
+		<SettingsSection
+			title={m.requestsSettings_maxResolution()}
+			description={m.requestsSettings_maxResolutionHint()}
+		>
+			<select
+				class="select-bordered select w-56 select-sm"
+				aria-label={m.requestsSettings_maxResolution()}
+				value={settings.maxResolution ?? ''}
+				onchange={(e) =>
+					(settings!.maxResolution = (e.currentTarget.value || null) as DesiredQuality | null)}
+			>
+				<option value="">{m.library_maxResolutionNone()}</option>
 				{#each DESIRED_QUALITIES as resolution (resolution)}
-					<label class="flex cursor-pointer items-center gap-2.5 text-sm">
-						<input
-							type="checkbox"
-							class="checkbox checkbox-sm checkbox-primary"
-							checked={settings.selectableResolutions.includes(resolution)}
-							onchange={() => toggleSelectableResolution(resolution)}
-						/>
-						{DESIRED_QUALITY_LABELS[resolution]}
-					</label>
+					<option value={resolution}>{DESIRED_QUALITY_LABELS[resolution]}</option>
 				{/each}
-			</div>
+			</select>
+			<CeilingWarning {profiles} ceiling={settings.maxResolution} />
 		</SettingsSection>
 
 		<SettingsSection title={m.requestsSettings_defaultQuotas()}>

@@ -33,6 +33,8 @@ export interface CinephageStreamLookupParams {
 	episode?: number;
 	/** Bypass the gateway's stream cache and force a fresh provider sweep. */
 	refresh?: boolean;
+	/** Ordered audio languages (best first) forwarded as the gateway's audio_langs. */
+	audioLanguages?: string[];
 	signal?: AbortSignal;
 }
 
@@ -464,6 +466,9 @@ export class LibraryStreamingModule extends BaseCinephageModule {
 		}
 		if (params.refresh) {
 			url.searchParams.set('refresh', '1');
+		}
+		if (params.audioLanguages && params.audioLanguages.length > 0) {
+			url.searchParams.set('audio_langs', params.audioLanguages.join(','));
 		}
 
 		try {

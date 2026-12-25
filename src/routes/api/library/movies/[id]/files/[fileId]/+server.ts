@@ -7,16 +7,19 @@ import { join, dirname } from 'node:path';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { deletePhysicalFile } from '#lib/server/downloadClients/import/FileTransfer.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
+import { releaseMovieFiles } from '#lib/server/library/release-files.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'LibraryMovieFilesApi', logDomain: 'scans' });
 
 /**
  * DELETE /api/library/movies/[id]/files/[fileId]
- * Delete a specific file from a movie
+ * Delete a specific file from a movie. With unmatch=true the file stays on disk
+ * and moves to the Unmatched page instead.
  */
-export const DELETE: RequestHandler = async ({ params }) => {
+export const DELETE: RequestHandler = async ({ params, url }) => {
 	try {
+		const unmatch = url.searchParams.get('unmatch') === 'true';
 		const { id: movieId, fileId } = params;
 
 		// Get file with movie and root folder info
@@ -39,7 +42,7 @@ export const DELETE: RequestHandler = async ({ params }) => {
 		}
 
 		// Block deletion from read-only folders
-		if (file.rootFolderReadOnly) {
+		if (!unmatch && file.rootFolderReadOnly) {
 			return Response.json(
 				{ success: false, error: 'Cannot delete files from read-only folder' },
 				{ status: 400 }
@@ -47,7 +50,9 @@ export const DELETE: RequestHandler = async ({ params }) => {
 		}
 
 		// Delete (or recycle) file from disk
-		if (file.rootFolderPath && file.moviePath && file.relativePath) {
+		if (unmatch) {
+			releaseMovieFiles(movieId, fileId);
+		} else if (file.rootFolderPath && file.moviePath && file.relativePath) {
 			const fullPath = join(file.rootFolderPath, file.moviePath, file.relativePath);
 			try {
 				const { recycleEnabled } = await getFileManagementSettings();

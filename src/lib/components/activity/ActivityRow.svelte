@@ -242,13 +242,15 @@
 			<div class="text-sm">
 				<span class="text-base-content/70">{taskLabel ?? activity.taskType}</span>
 			</div>
+		{:else if activity.activitySource === 'task'}
+			<span class="text-sm text-base-content/70">{m.activity_source_manual()}</span>
 		{:else if activity.indexerName}
 			<div class="text-sm">
 				<span>{activity.indexerName}</span>
 				{#if activity.protocol}
-					<span class="text-base-content/50"
-						>({protocolLabels[activity.protocol] || activity.protocol})</span
-					>
+					<span class="text-base-content/50">
+						({protocolLabels[activity.protocol] || activity.protocol})
+					</span>
 				{/if}
 			</div>
 		{:else}
@@ -272,8 +274,9 @@
 						<div class="flex flex-wrap items-center gap-1.5 text-sm">
 							<span
 								class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-								>{m.activity_table_timeline()}</span
 							>
+								{m.activity_table_timeline()}
+							</span>
 							{#each activity.timeline ?? [] as event, i (event.timestamp + event.type)}
 								<span class="flex items-center gap-1 rounded bg-base-100 px-2 py-1">
 									<span class="capitalize">{event.type}</span>
@@ -297,8 +300,9 @@
 						<div class="flex flex-wrap items-center gap-1.5 text-sm">
 							<span
 								class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-								>{m.activity_detail_transferMode()}</span
 							>
+								{m.activity_detail_transferMode()}
+							</span>
 							<span
 								class="rounded bg-base-100 px-2 py-1 font-semibold"
 								class:text-warning={activity.transferMode === 'copy'}
@@ -405,8 +409,9 @@
 					<div
 						class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 					>
-						<span class="mr-2 font-semibold text-base-content/50">{m.activity_table_release()}</span
-						>
+						<span class="mr-2 font-semibold text-base-content/50">
+							{m.activity_table_release()}
+						</span>
 						<span class="text-base-content/80">{activity.releaseTitle}</span>
 					</div>
 				{/if}
@@ -457,13 +462,15 @@
 					</div>
 					<div class="flex items-center justify-between px-3 py-2 text-sm">
 						<span class="font-medium text-base-content/55">{m.activity_table_source()}</span>
-						<span class="text-base-content/70"
-							>{activity.indexerName || '-'}{#if activity.protocol}
-								<span class="text-base-content/40"
-									>({protocolLabels[activity.protocol] || activity.protocol})</span
-								>
-							{/if}</span
-						>
+						<span class="text-base-content/70">
+							{activity.activitySource === 'task'
+								? m.activity_source_manual()
+								: activity.indexerName || '-'}{#if activity.protocol}
+								<span class="text-base-content/40">
+									({protocolLabels[activity.protocol] || activity.protocol})
+								</span>
+							{/if}
+						</span>
 					</div>
 				</div>
 
@@ -471,9 +478,9 @@
 					<div
 						class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 					>
-						<span class="mr-2 font-semibold text-base-content/50"
-							>{m.activity_table_importedTo()}</span
-						>
+						<span class="mr-2 font-semibold text-base-content/50">
+							{m.activity_table_importedTo()}
+						</span>
 						<span class="text-base-content/80">{activity.importedPath}</span>
 					</div>
 				{/if}
@@ -498,11 +505,13 @@
 						<span
 							class="mr-2 font-semibold {activity.status === 'failed'
 								? 'text-error'
-								: 'text-base-content/50'}">{m.activity_detail_statusReason()}</span
+								: 'text-base-content/50'}"
 						>
-						<span class={activity.status === 'failed' ? 'text-error/90' : 'text-base-content/70'}
-							>{activity.statusReason}</span
-						>
+							{m.activity_detail_statusReason()}
+						</span>
+						<span class={activity.status === 'failed' ? 'text-error/90' : 'text-base-content/70'}>
+							{activity.statusReason}
+						</span>
 					</div>
 				{/if}
 			</div>

@@ -143,14 +143,14 @@
 					<div class="flex items-center gap-2">
 						{#if scoreData.scoringResult.meetsMinimum}
 							<Check size={16} class="text-success" />
-							<span class="text-sm"
-								>{m.library_scoreDetail_meetsMinimum({ min: scoreData.profileInfo.minScore })}</span
-							>
+							<span class="text-sm">
+								{m.library_scoreDetail_meetsMinimum({ min: scoreData.profileInfo.minScore })}
+							</span>
 						{:else}
 							<X size={16} class="text-error" />
-							<span class="text-sm"
-								>{m.library_scoreDetail_belowMinimum({ min: scoreData.profileInfo.minScore })}</span
-							>
+							<span class="text-sm">
+								{m.library_scoreDetail_belowMinimum({ min: scoreData.profileInfo.minScore })}
+							</span>
 						{/if}
 					</div>
 
@@ -275,27 +275,28 @@
 							</div>
 							<div>
 								<span class="text-base-content/50">{m.library_scoreDetail_audioLabel()}</span>
-								<span class="ml-2"
-									>{formatAudioAttributes(scoreData.attributes) || m.common_unknown()}</span
-								>
+								<span class="ml-2">
+									{formatAudioAttributes(scoreData.attributes) || m.common_unknown()}
+								</span>
 							</div>
 							<div>
 								<span class="text-base-content/50">{m.library_scoreDetail_hdrLabel()}</span>
-								<span class="ml-2"
-									>{formatHdrFormats(scoreData.attributes.hdrFormats ?? scoreData.attributes.hdr) ||
-										m.library_scoreDetail_none()}</span
-								>
+								<span class="ml-2">
+									{formatHdrFormats(scoreData.attributes.hdrFormats ?? scoreData.attributes.hdr) ||
+										m.library_scoreDetail_none()}
+								</span>
 							</div>
 							<div>
-								<span class="text-base-content/50">{m.library_scoreDetail_releaseGroupLabel()}</span
-								>
+								<span class="text-base-content/50">
+									{m.library_scoreDetail_releaseGroupLabel()}
+								</span>
 								<span class="ml-2">{scoreData.attributes.releaseGroup || m.common_unknown()}</span>
 							</div>
 							{#if scoreData.attributes.streamingService}
 								<div>
-									<span class="text-base-content/50"
-										>{m.library_scoreDetail_streamingServiceLabel()}</span
-									>
+									<span class="text-base-content/50">
+										{m.library_scoreDetail_streamingServiceLabel()}
+									</span>
 									<span class="ml-2">{scoreData.attributes.streamingService}</span>
 								</div>
 							{/if}
@@ -307,9 +308,9 @@
 							{/if}
 							<div>
 								<span class="text-base-content/50">{m.library_scoreDetail_remuxLabel()}</span>
-								<span class="ml-2"
-									>{scoreData.attributes.isRemux ? m.common_yes() : m.common_no()}</span
-								>
+								<span class="ml-2">
+									{scoreData.attributes.isRemux ? m.common_yes() : m.common_no()}
+								</span>
 							</div>
 							<div>
 								<span class="text-base-content/50">{m.library_scoreDetail_repackLabel()}</span>

@@ -4,6 +4,10 @@ import { requireAdmin, requireAuth } from '#lib/server/auth/authorization.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { isAppError } from '#lib/errors/index.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
+import { musicFileService } from '#lib/server/music/MusicFileService.js';
+import { invalidatePageCache } from '#lib/server/music/pageCache.js';
+import { updateMusicLocation } from '#lib/server/music/music-relocate.js';
+import { mediaMoveService } from '#lib/server/library/MediaMoveService.js';
 
 const patchAlbumSchema = z
 	.object({
@@ -15,7 +19,10 @@ const patchAlbumSchema = z
 		labelName: z.string().trim().max(200).nullable().optional(),
 		catalogNumber: z.string().trim().max(100).nullable().optional(),
 		barcode: z.string().trim().max(64).nullable().optional(),
-		country: z.string().trim().max(100).nullable().optional()
+		country: z.string().trim().max(100).nullable().optional(),
+		rootFolderId: z.string().trim().min(1).optional(),
+		moveFilesOnRootChange: z.boolean().optional(),
+		folderPath: z.string().trim().min(1).max(1000).optional()
 	})
 	.refine((value) => Object.keys(value).length > 0, {
 		message: 'Nothing to update'
@@ -53,11 +60,25 @@ export const PATCH: RequestHandler = async (event) => {
 		);
 	}
 
-	try {
-		const updated = musicAlbumService.patchAlbum(event.params.id, input);
-		if (!updated) return Response.json({ error: 'Album not found' }, { status: 404 });
+	const { rootFolderId, moveFilesOnRootChange, folderPath, ...fields } = input;
 
-		return Response.json({ success: true, album: musicAlbumService.getAlbum(event.params.id) });
+	try {
+		// First, so a refused folder change leaves the rest of the edit unapplied too.
+		const move = await updateMusicLocation('album', event.params.id, {
+			rootFolderId,
+			moveFilesOnRootChange,
+			folderPath
+		});
+		if (Object.keys(fields).length > 0 && !musicAlbumService.patchAlbum(event.params.id, fields)) {
+			return Response.json({ error: 'Album not found' }, { status: 404 });
+		}
+		if (move) await mediaMoveService.enqueueMove(move);
+
+		return Response.json({
+			success: true,
+			moveQueued: Boolean(move),
+			album: musicAlbumService.getAlbum(event.params.id)
+		});
 	} catch (error) {
 		if (isAppError(error)) {
 			return Response.json(
@@ -69,14 +90,45 @@ export const PATCH: RequestHandler = async (event) => {
 	}
 };
 
-/** DELETE /api/music/albums/[id] - remove the album from the library. */
+/**
+ * DELETE /api/music/albums/[id] - delete the album's files, remove it from
+ * the library, or both, the same pair of independent choices a movie/series
+ * delete gives.
+ */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 
-	await musicAlbumService.cancelDownloadsForAlbum(event.params.id);
-	const removed = musicAlbumService.deleteAlbum(event.params.id);
-	if (!removed) return Response.json({ error: 'Album not found' }, { status: 404 });
+	const deleteFiles = event.url.searchParams.get('deleteFiles') === 'true';
+	const removeFromLibrary = event.url.searchParams.get('removeFromLibrary') === 'true';
 
+	if (!musicAlbumService.getAlbum(event.params.id)) {
+		return Response.json({ error: 'Album not found' }, { status: 404 });
+	}
+
+	// Neither option is "unmatch": downloads and files stay as they are.
+	if (!deleteFiles && !removeFromLibrary) {
+		try {
+			musicFileService.releaseAlbumFiles(event.params.id);
+		} catch (error) {
+			if (!isAppError(error)) throw error;
+			return Response.json({ error: error.message }, { status: error.statusCode });
+		}
+		invalidatePageCache();
+		return Response.json({ success: true });
+	}
+
+	await musicAlbumService.cancelDownloadsForAlbum(event.params.id);
+
+	if (deleteFiles) {
+		await musicFileService.removeAlbumFiles(event.params.id);
+	}
+
+	if (removeFromLibrary) {
+		const removed = musicAlbumService.deleteAlbum(event.params.id);
+		if (!removed) return Response.json({ error: 'Album not found' }, { status: 404 });
+	}
+
+	invalidatePageCache();
 	return Response.json({ success: true });
 };

@@ -10,7 +10,7 @@
 	import { onMount } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
-	import { ListMusic } from '@lucide/svelte';
+	import { ArrowLeft, Eye, ListMusic, RotateCcw, Trash2, X } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
 	interface JobRow {
@@ -83,6 +83,7 @@
 	let expansionKey = '';
 	let recent = $state<Job[]>([]);
 	let timer: ReturnType<typeof setTimeout> | null = null;
+	let recentTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const busy = $derived(
 		job?.phase === 'fetching' || job?.phase === 'resolving' || job?.phase === 'importing'
@@ -103,6 +104,30 @@
 		timer = setTimeout(() => void poll(jobId), 1200);
 	}
 
+	function stopRecentPolling() {
+		if (recentTimer) clearTimeout(recentTimer);
+		recentTimer = null;
+	}
+
+	/**
+	 * Cancelling only flags the job; its own loop only notices between
+	 * MusicBrainz calls, so a single refresh right after the click usually
+	 * still shows the old running phase. Keep refreshing until it settles.
+	 */
+	function pollRecentUntilSettled(id: string) {
+		stopRecentPolling();
+		recentTimer = setTimeout(async () => {
+			await loadRecent();
+			const entry = recent.find((candidate) => candidate.id === id);
+			if (
+				entry &&
+				(entry.phase === 'fetching' || entry.phase === 'resolving' || entry.phase === 'importing')
+			) {
+				pollRecentUntilSettled(id);
+			}
+		}, 1200);
+	}
+
 	async function poll(jobId: string) {
 		try {
 			const response = await fetch(withBase(`/api/music/playlists/jobs/${jobId}`));
@@ -112,6 +137,10 @@
 				return;
 			}
 			job = body.job;
+			// Opening a recent job from the list (not one just started from the
+			// input) leaves `url` stale - a cancelled/failed job's own Retry
+			// button needs its real URL, not whatever the input last held.
+			url = job.url;
 			if (job.phase === 'fetching' || job.phase === 'resolving' || job.phase === 'importing') {
 				schedule(jobId);
 				return;
@@ -227,6 +256,7 @@
 				return;
 			}
 			job = body.job;
+			url = body.job.url;
 			schedule(body.job.id);
 		} catch (err) {
 			error = err instanceof Error ? err.message : String(err);
@@ -237,9 +267,73 @@
 	function statusLabel(entry: Job): string {
 		if (entry.phase === 'done') return m.music_importStatusDone();
 		if (entry.phase === 'failed') return m.music_importStatusFailed();
+		if (entry.phase === 'cancelled') return m.music_importStatusCancelled();
 		if (entry.phase === 'interrupted') return m.music_importInterrupted();
 		if (entry.phase === 'ready') return m.music_importStatusReady();
 		return m.music_importStatusRunning();
+	}
+
+	/** Bring a recent job (ready, running, or finished) back into the active view. */
+	async function openJob(id: string) {
+		stopPolling();
+		error = null;
+		selected = new Set();
+		await poll(id);
+	}
+
+	/**
+	 * Step back to the recent list without closing the modal - a job left
+	 * running (fetching/resolving/importing) keeps going on the server; it
+	 * only stops showing up here until reopened or the list is refreshed.
+	 */
+	function backToRecent() {
+		stopPolling();
+		job = null;
+		error = null;
+		selected = new Set();
+		void loadRecent();
+	}
+
+	/** Stop between MusicBrainz calls; the server never leaves a half-written album row. */
+	async function cancelJob(id: string) {
+		error = null;
+		try {
+			const response = await fetch(withBase(`/api/music/playlists/jobs/${id}/cancel`), {
+				method: 'POST'
+			});
+			const body = (await response.json()) as { job?: Job; error?: string };
+			if (!response.ok || !body.job) {
+				error = body.error ?? m.music_importFailedTitle();
+				return;
+			}
+			if (job?.id === id) {
+				stopPolling();
+				job = body.job;
+			}
+			void loadRecent();
+			pollRecentUntilSettled(id);
+		} catch (err) {
+			error = err instanceof Error ? err.message : String(err);
+		}
+	}
+
+	/** Drop a finished entry from the recent list; a running one must be cancelled first. */
+	async function removeJob(id: string) {
+		error = null;
+		try {
+			const response = await fetch(withBase(`/api/music/playlists/jobs/${id}`), {
+				method: 'DELETE'
+			});
+			if (!response.ok) {
+				const body = (await response.json().catch(() => ({}))) as { error?: string };
+				error = body.error ?? m.music_importFailedTitle();
+				return;
+			}
+			if (job?.id === id) job = null;
+			void loadRecent();
+		} catch (err) {
+			error = err instanceof Error ? err.message : String(err);
+		}
 	}
 
 	async function importSelected() {
@@ -285,6 +379,7 @@
 		if (open) void loadRecent();
 		if (!open) {
 			stopPolling();
+			stopRecentPolling();
 			job = null;
 			error = null;
 			url = '';
@@ -317,13 +412,26 @@
 				profiles = [];
 			}
 		})();
-		return stopPolling;
+		return () => {
+			stopPolling();
+			stopRecentPolling();
+		};
 	});
 </script>
 
 <ModalWrapper {open} {onClose} maxWidth="3xl" labelledBy="music-playlist-import-title" flexContent>
 	<div class="flex items-start justify-between gap-4">
 		<div class="flex min-w-0 items-start gap-3">
+			{#if job}
+				<button
+					class="btn mt-0.5 -ml-1 btn-square btn-ghost btn-xs"
+					onclick={backToRecent}
+					aria-label={m.action_back()}
+					title={m.action_back()}
+				>
+					<ArrowLeft class="h-4 w-4" />
+				</button>
+			{/if}
 			<div class="mt-0.5 rounded-lg bg-primary/15 p-2 text-primary">
 				<ListMusic class="h-4 w-4" />
 			</div>
@@ -359,24 +467,28 @@
 		</button>
 	</div>
 
-	<div class="mt-3 flex flex-wrap items-center gap-2">
-		<span class="text-xs font-medium text-base-content/70">{m.music_importScope()}</span>
-		<select class="select-bordered select select-xs" bind:value={scope}>
-			<option value="album">{m.music_importScopeAlbum()}</option>
-			<option value="artist">{m.music_importScopeArtist()}</option>
-			<option value="features">{m.music_importScopeFeatures()}</option>
-			<option value="songs">{m.music_importScopeSongs()}</option>
-		</select>
-		<span class="text-xs text-base-content/50">
-			{scope === 'artist'
-				? m.music_importScopeHint()
-				: scope === 'features'
-					? m.music_importScopeFeaturesHint()
-					: scope === 'songs'
-						? m.music_importScopeSongsHint()
-						: ''}
-		</span>
-	</div>
+	{#if job && job.phase !== 'failed' && job.phase !== 'cancelled' && job.phase !== 'interrupted' && job.phase !== 'fetching' && job.phase !== 'resolving'}
+		<div class="mt-3">
+			<label class="form-control w-full sm:w-64">
+				<span class="mb-1 text-xs font-medium">{m.music_importScope()}</span>
+				<select class="select-bordered select select-sm" bind:value={scope}>
+					<option value="album">{m.music_importScopeAlbum()}</option>
+					<option value="artist">{m.music_importScopeArtist()}</option>
+					<option value="features">{m.music_importScopeFeatures()}</option>
+					<option value="songs">{m.music_importScopeSongs()}</option>
+				</select>
+			</label>
+			{#if scope !== 'album'}
+				<p class="mt-1 text-xs text-base-content/50">
+					{scope === 'artist'
+						? m.music_importScopeHint()
+						: scope === 'features'
+							? m.music_importScopeFeaturesHint()
+							: m.music_importScopeSongsHint()}
+				</p>
+			{/if}
+		</div>
+	{/if}
 
 	{#if (scope === 'artist' || scope === 'features') && (expanding || expansion)}
 		<div class="mt-1 text-xs text-base-content/60">
@@ -423,11 +535,13 @@
 					<li class="flex items-center gap-3 py-2">
 						<span class="min-w-0 flex-1 truncate text-base-content/70">{entry.url}</span>
 						<span
-							class="badge badge-xs {entry.phase === 'done'
+							class="badge badge-xs {entry.phase === 'done' || entry.phase === 'ready'
 								? 'badge-success'
-								: entry.phase === 'interrupted' || entry.phase === 'failed'
+								: entry.phase === 'cancelled' || entry.phase === 'interrupted'
 									? 'badge-warning'
-									: 'badge-ghost'}"
+									: entry.phase === 'failed'
+										? 'badge-error'
+										: 'badge-info'}"
 						>
 							{statusLabel(entry)}
 						</span>
@@ -437,8 +551,55 @@
 							</span>
 						{/if}
 						{#if entry.phase === 'interrupted' || entry.phase === 'failed'}
-							<button class="btn btn-ghost btn-xs" onclick={() => void resume(entry.id)}>
-								{m.music_importResume()}
+							<button
+								class="btn btn-circle btn-ghost btn-xs"
+								title={m.music_importResume()}
+								aria-label={m.music_importResume()}
+								onclick={() => void resume(entry.id)}
+							>
+								<RotateCcw class="h-3.5 w-3.5" />
+							</button>
+							<button
+								class="btn btn-circle btn-ghost btn-xs"
+								title={m.music_importRemove()}
+								aria-label={m.music_importRemove()}
+								onclick={() => void removeJob(entry.id)}
+							>
+								<Trash2 class="h-3.5 w-3.5 text-error" />
+							</button>
+						{:else if entry.phase === 'fetching' || entry.phase === 'resolving' || entry.phase === 'importing'}
+							<button
+								class="btn btn-circle btn-ghost btn-xs"
+								title={m.music_importView()}
+								aria-label={m.music_importView()}
+								onclick={() => void openJob(entry.id)}
+							>
+								<Eye class="h-3.5 w-3.5" />
+							</button>
+							<button
+								class="btn btn-circle btn-ghost btn-xs"
+								title={m.action_cancel()}
+								aria-label={m.action_cancel()}
+								onclick={() => void cancelJob(entry.id)}
+							>
+								<X class="h-3.5 w-3.5 text-error" />
+							</button>
+						{:else}
+							<button
+								class="btn btn-circle btn-ghost btn-xs"
+								title={m.music_importView()}
+								aria-label={m.music_importView()}
+								onclick={() => void openJob(entry.id)}
+							>
+								<Eye class="h-3.5 w-3.5" />
+							</button>
+							<button
+								class="btn btn-circle btn-ghost btn-xs"
+								title={m.music_importRemove()}
+								aria-label={m.music_importRemove()}
+								onclick={() => void removeJob(entry.id)}
+							>
+								<Trash2 class="h-3.5 w-3.5 text-error" />
 							</button>
 						{/if}
 					</li>
@@ -448,9 +609,9 @@
 	{/if}
 
 	{#if job && job.phase !== 'failed' && job.phase !== 'cancelled' && job.phase !== 'interrupted'}
-		<div class="mt-5 min-h-0 flex-1 overflow-y-auto">
+		<div class="mt-5 flex min-h-0 flex-1 flex-col">
 			{#if job.playlist}
-				<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+				<div class="flex shrink-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
 					<span class="font-semibold">{job.playlist.title}</span>
 					{#if job.playlist.owner}
 						<span class="text-base-content/50">· {job.playlist.owner}</span>
@@ -484,7 +645,7 @@
 			{/if}
 
 			{#if busy}
-				<div class="mt-4 space-y-2">
+				<div class="mt-4 shrink-0 space-y-2">
 					<p class="flex items-center gap-2 text-sm text-base-content/70">
 						<span class="loading loading-xs loading-spinner"></span>
 						{job.phase === 'fetching'
@@ -507,7 +668,7 @@
 			{/if}
 
 			{#if job.rows.length > 0}
-				<div class="mt-4 flex flex-wrap items-center gap-3 text-xs">
+				<div class="mt-4 flex shrink-0 flex-wrap items-center gap-3 text-xs">
 					<label class="flex cursor-pointer items-center gap-1.5">
 						<input
 							type="checkbox"
@@ -527,9 +688,9 @@
 					</span>
 				</div>
 
-				<div class="mt-2 overflow-x-auto rounded-lg border border-base-300">
+				<div class="mt-2 min-h-0 flex-1 overflow-auto rounded-lg border border-base-300">
 					<table class="table table-sm">
-						<thead class="bg-base-200/60 text-xs">
+						<thead class="sticky top-0 z-10 bg-base-200 text-xs">
 							<tr>
 								<th class="w-8"></th>
 								<th>{m.music_importAlbumColumn()}</th>
@@ -594,11 +755,11 @@
 			{/if}
 
 			{#if job.phase === 'ready' && job.rows.length === 0}
-				<p class="mt-4 text-sm text-base-content/60">{m.music_importNoMatches()}</p>
+				<p class="mt-4 shrink-0 text-sm text-base-content/60">{m.music_importNoMatches()}</p>
 			{/if}
 
 			{#if job.phase === 'ready'}
-				<div class="mt-4 grid gap-3 sm:grid-cols-2">
+				<div class="mt-4 grid shrink-0 gap-3 sm:grid-cols-2">
 					<label class="form-control">
 						<span class="mb-1 text-xs font-medium">{m.common_qualityProfile()}</span>
 						<select class="select-bordered select select-sm" bind:value={profileId}>
@@ -626,7 +787,7 @@
 			{/if}
 
 			{#if job.phase === 'done' && job.summary}
-				<div class="mt-4 alert py-2 text-sm alert-success">
+				<div class="mt-4 alert shrink-0 py-2 text-sm alert-success">
 					{m.music_importSummary({
 						added: job.summary.added,
 						existing: job.summary.existing,
@@ -638,7 +799,7 @@
 
 		<div class="mt-4 flex justify-end gap-2">
 			<button class="btn btn-ghost btn-sm" onclick={onClose}>
-				{job.phase === 'done' ? m.action_close() : m.action_cancel()}
+				{job.phase === 'done' || busy ? m.action_close() : m.action_cancel()}
 			</button>
 			{#if job.phase === 'ready'}
 				<button

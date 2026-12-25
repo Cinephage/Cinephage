@@ -24,7 +24,8 @@ export const load: PageServerLoad = async ({ locals, params, request }) => {
 			banExpires: user.banExpires,
 			createdAt: user.createdAt,
 			image: user.image,
-			lastActiveAt: user.lastActiveAt
+			lastActiveAt: user.lastActiveAt,
+			twoFactorEnabled: user.twoFactorEnabled
 		})
 		.from(user)
 		.where(eq(user.id, params.id))

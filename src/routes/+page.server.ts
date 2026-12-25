@@ -118,6 +118,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 					unmonitoredMissing: 0,
 					monitored: 0
 				},
+				tracks: { total: 0, withFile: 0, missing: 0, unmonitoredMissing: 0 },
 				activeDownloads: 0,
 				queuedDownloads: 0,
 				stalledDownloads: 0,

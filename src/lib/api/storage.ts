@@ -2,7 +2,7 @@ import { apiGet, type ApiResponse } from './client.js';
 
 export interface InsightItem {
 	id: string;
-	kind: 'movie' | 'series' | 'episode' | 'file' | 'folder';
+	kind: 'movie' | 'series' | 'episode' | 'file' | 'folder' | 'album';
 	title: string;
 	subtitle?: string;
 	sizeBytes?: number;

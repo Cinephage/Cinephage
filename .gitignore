@@ -39,15 +39,16 @@ vite.config.ts.timestamp-*
 *.db-*
 
 # Runtime logs and local app data
-/logs/
-/data/logs/
-/data/avatars/
-/data/channel-logos/
-/data/music-covers/
-/data/trickplay/
-/data/cache/
-/config/
 *.log
+/config/
+/data/avatars/
+/data/cache/
+/data/channel-logos/
+/data/logs/
+/data/music-*/
+/data/tools/
+/data/trickplay/
+/logs/
 
 # Claude Code local settings
 .claude/

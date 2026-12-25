@@ -51,6 +51,12 @@ export interface DeezerMusicRow {
 	deezerId: number;
 	/** For a song row: the album it sits on, which is what a click opens. */
 	deezerAlbumId: number | null;
+	/** Artist only: how many albums they have out. */
+	albumCount: number | null;
+	/** Deezer's fan/listener count - the closest thing music has to a rating. */
+	popularity: number | null;
+	/** Deezer's UPC, for reconciling against a library album with no Deezer id of its own. */
+	barcode: string | null;
 }
 
 export interface DeezerSearchOptions extends DeezerApiOptions {
@@ -130,7 +136,10 @@ function albumRow(album: DeezerAlbum): DeezerMusicRow {
 		musicKind: 'album',
 		albumTitle: album.title,
 		deezerId: album.id,
-		deezerAlbumId: album.id
+		deezerAlbumId: album.id,
+		albumCount: null,
+		popularity: album.fans ?? null,
+		barcode: album.upc ?? null
 	};
 }
 
@@ -145,7 +154,10 @@ function artistRow(artist: DeezerArtist): DeezerMusicRow {
 		musicKind: 'artist',
 		albumTitle: null,
 		deezerId: artist.id,
-		deezerAlbumId: null
+		deezerAlbumId: null,
+		albumCount: artist.nb_album ?? null,
+		popularity: artist.nb_fan ?? null,
+		barcode: null
 	};
 }
 
@@ -164,7 +176,12 @@ function songRow(track: DeezerTrack): DeezerMusicRow {
 		musicKind: 'song',
 		albumTitle: track.album?.title ?? null,
 		deezerId: track.id,
-		deezerAlbumId: track.album?.id ?? null
+		deezerAlbumId: track.album?.id ?? null,
+		albumCount: null,
+		popularity: null,
+		// The track's embedded album reference is a reduced shape; a UPC would
+		// cost a second request to fetch, not worth it for a song row's add.
+		barcode: null
 	};
 }
 

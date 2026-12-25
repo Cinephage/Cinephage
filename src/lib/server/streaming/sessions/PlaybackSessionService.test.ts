@@ -224,6 +224,9 @@ describe('PlaybackSessionService', () => {
 		});
 		expect(session?.entryUrl).toBe('https://stream.example.com/jpn.mp4');
 		expect(session?.chosenAudioLanguage).toBe('jpn');
+		expect(getStreamsMock).toHaveBeenCalledWith(
+			expect.objectContaining({ audioLanguages: ['ja'] })
+		);
 	});
 
 	it('ranks profile fallback languages in preference order (pt-BR before fr)', async () => {
@@ -243,6 +246,9 @@ describe('PlaybackSessionService', () => {
 		const first = await service.createOrReuseSession({ tmdbId: 301, type: 'movie' });
 		expect(first.session?.entryUrl).toBe('https://stream.example.com/ptbr.mp4');
 		expect(first.session?.chosenAudioLanguage).toBe('pt-BR');
+		expect(getStreamsMock).toHaveBeenCalledWith(
+			expect.objectContaining({ audioLanguages: ['pt', 'fr'] })
+		);
 
 		// With the top preference absent, the second entry wins.
 		mockStreams(

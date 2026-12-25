@@ -807,16 +807,17 @@ describe('quality profile choice', () => {
 
 	it('offers viewers nothing until the admin allows profiles, then only those, in order', async () => {
 		const svc = getRequestService();
-		expect(await svc.getSelectableProfiles(viewer())).toEqual([]);
+		expect(await svc.getSelectableProfiles(await svc.getQualityLimits(viewer()))).toEqual([]);
 
 		await allow(['uhd', 'hd', 'tunes', 'gone']);
-		const offered = await svc.getSelectableProfiles(viewer());
+		const offered = await svc.getSelectableProfiles(await svc.getQualityLimits(viewer()));
 		expect(offered.map((p) => p.id)).toEqual(['uhd', 'hd']);
 		expect(offered[0]).toMatchObject({ minResolution: '2160p', maxResolution: '2160p' });
 	});
 
 	it('offers admins every video profile', async () => {
-		const offered = await getRequestService().getSelectableProfiles(admin());
+		const svc = getRequestService();
+		const offered = await svc.getSelectableProfiles(await svc.getQualityLimits(admin()));
 		expect(offered.map((p) => p.id)).toEqual(['hd', 'other', 'uhd']);
 	});
 
@@ -903,11 +904,11 @@ describe('quality profile choice', () => {
 			statusCode: 403
 		});
 
-		const settings = await getRequestSettingsService().saveRequestSettings({
+		await getRequestSettingsService().saveRequestSettings({
 			selectableResolutions: ['720p', '1080p']
 		});
-		expect(svc.getSelectableResolutions(viewer(), settings)).toEqual(['1080p', '720p']);
-		expect(svc.getSelectableResolutions(admin(), settings)).toHaveLength(4);
+		expect((await svc.getQualityLimits(viewer())).resolutions).toEqual(['1080p', '720p']);
+		expect((await svc.getQualityLimits(admin())).resolutions).toHaveLength(4);
 		await expect(
 			svc.create(viewer(), { ...movie, desiredResolution: '2160p' })
 		).rejects.toMatchObject({ code: 'resolution_not_allowed' });
@@ -929,6 +930,76 @@ describe('quality profile choice', () => {
 		expect(addSeriesToLibrary).toHaveBeenCalledWith(
 			expect.objectContaining({ tmdbId: 77, desiredResolution: '720p' })
 		);
+	});
+
+	it('puts the ceiling on what a user requests, not on what an admin does', async () => {
+		const { fetchSeriesDetails } = await import('#lib/server/library/LibraryAddService.js');
+		vi.mocked(fetchSeriesDetails).mockResolvedValue(seriesDetails as never);
+		const svc = getRequestService();
+		await getRequestSettingsService().saveRequestSettings({
+			selectableScoringProfileIds: ['uhd', 'hd'],
+			selectableResolutions: ['2160p', '1080p'],
+			maxResolution: '1080p'
+		});
+		const limits = await svc.getQualityLimits(viewer());
+		expect(limits).toMatchObject({ resolutions: ['1080p'], maxResolution: '1080p' });
+		// It only takes 2160p: nothing would ever be downloaded.
+		expect((await svc.getSelectableProfiles(limits)).map((p) => p.id)).toEqual(['hd']);
+
+		const movie = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
+		expect(movie.maxResolution).toBe('1080p');
+		// The request keeps the ceiling it was made with.
+		await getRequestSettingsService().saveRequestSettings({ maxResolution: '720p' });
+		await svc.approve(movie.id, admin());
+		expect(addMovieToLibrary).toHaveBeenLastCalledWith(
+			expect.objectContaining({ tmdbId: 42, maxResolution: '1080p' })
+		);
+
+		const show = await svc.create(viewer(), { mediaType: 'series', tmdbId: 77, seasons: [1] });
+		await svc.approve(show.id, admin());
+		expect(addSeriesToLibrary).toHaveBeenLastCalledWith(
+			expect.objectContaining({ tmdbId: 77, maxResolution: '720p' })
+		);
+
+		await svc.create(admin(), { mediaType: 'movie', tmdbId: 43 });
+		expect(addMovieToLibrary).toHaveBeenLastCalledWith(
+			expect.objectContaining({ tmdbId: 43, maxResolution: null })
+		);
+	});
+
+	it('lets a user have their own lists and ceiling', async () => {
+		const svc = getRequestService();
+		await getRequestSettingsService().saveRequestSettings({
+			selectableScoringProfileIds: ['hd'],
+			selectableResolutions: ['1080p'],
+			maxResolution: '1080p'
+		});
+		const own = getUserRequestSettingsService();
+		await own.updateUserRequestSettings(viewerId, {
+			selectableScoringProfileIds: ['uhd'],
+			selectableResolutions: ['2160p'],
+			maxResolution: 'none'
+		});
+		expect(await svc.getQualityLimits(viewer())).toEqual({
+			profileIds: ['uhd'],
+			resolutions: ['2160p'],
+			maxResolution: null
+		});
+		await expect(
+			svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, scoringProfileId: 'hd' })
+		).rejects.toMatchObject({ code: 'profile_not_allowed' });
+
+		// An empty list offers no choice; it does not inherit.
+		await own.updateUserRequestSettings(viewerId, {
+			selectableScoringProfileIds: [],
+			selectableResolutions: null,
+			maxResolution: null
+		});
+		expect(await svc.getQualityLimits(viewer())).toEqual({
+			profileIds: [],
+			resolutions: ['1080p'],
+			maxResolution: '1080p'
+		});
 	});
 
 	it('refuses a resolution the picked profile does not allow', async () => {

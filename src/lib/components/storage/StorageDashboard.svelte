@@ -158,6 +158,12 @@
 					href: mediaHref({ type: 'tv' })
 				},
 				{
+					label: 'Music',
+					value: storage.musicUsedBytes,
+					colorClass: 'bg-info',
+					href: mediaHref({ type: 'music' })
+				},
+				{
 					label: 'Subtitles',
 					value: storage.subtitlesUsedBytes,
 					colorClass: 'bg-accent',
@@ -173,7 +179,7 @@
 			.map((l): ChartSegment => ({
 				label: l.name,
 				value: l.usedBytes,
-				href: l.mediaType === 'movie' || l.mediaType === 'tv' ? mediaHref({ library: l.id }) : null
+				href: mediaHref({ library: l.id })
 			}))
 	);
 
@@ -460,7 +466,7 @@ result and timestamp (one line per media server). -->
 			<div class="mt-0.5 text-lg font-bold">{formatBytes(storage.totalUsedBytes)}</div>
 			<div class="text-xs text-base-content/50">
 				{storage.movieCount} movie{storage.movieCount === 1 ? '' : 's'} &middot; {storage.seriesCount}
-				series
+				series &middot; {storage.albumCount} album{storage.albumCount === 1 ? '' : 's'}
 			</div>
 		</div>
 	</div>
@@ -596,8 +602,10 @@ result and timestamp (one line per media server). -->
 			<p class="text-xs text-base-content/40">
 				Play counts come from your media server - <a
 					href={resolvePath('/settings/integrations/media-browsers')}
-					class="link">connect and enable one</a
-				> to see your most played titles here.
+					class="link"
+				>
+					connect and enable one
+				</a> to see your most played titles here.
 			</p>
 		</div>
 	{:else}

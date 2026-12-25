@@ -434,10 +434,10 @@
 			class="flex items-center gap-3 rounded-box border border-base-300 bg-base-200/60 px-4 py-3 text-sm text-base-content/70"
 		>
 			<Lock class="h-4 w-4 shrink-0" />
-			<span
-				>Authentication is managed by {prowlarrManaged ? 'Prowlarr' : 'Jackett'}. Use the sync
-				action to apply credential changes.</span
-			>
+			<span>
+				Authentication is managed by {prowlarrManaged ? 'Prowlarr' : 'Jackett'}. Use the sync action
+				to apply credential changes.
+			</span>
 		</div>
 	{:else if hasAuthSettings && definition}
 		{@const AuthIcon = authIcon}
@@ -719,12 +719,12 @@
 												checked={selectedIds.has(child.id)}
 												onchange={() => toggleChild(group.id, child.id, group.children)}
 											/>
-											<span class="truncate text-sm text-base-content/80"
-												>{child.name.includes('/')
+											<span class="truncate text-sm text-base-content/80">
+												{child.name.includes('/')
 													? child.name.split('/').slice(1).join('/')
 													: child.name}
-												<span class="text-xs text-base-content/40">({child.id})</span></span
-											>
+												<span class="text-xs text-base-content/40">({child.id})</span>
+											</span>
 										</label>
 									{/each}
 								</div>
