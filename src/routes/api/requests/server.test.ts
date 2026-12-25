@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect, afterAll, beforeEach, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import {
 	createTestDb,
 	destroyTestDb,
@@ -86,6 +87,17 @@ vi.mock('#lib/server/library/add/add-series.js', () => ({ addSeriesToLibrary: vi
 vi.mock('#lib/server/blocked-media/service.js', () => ({
 	blockedMediaService: { isBlocked: vi.fn(async () => false) }
 }));
+// Only a series stored in another episode order is matched through TMDB.
+vi.mock('#lib/server/tmdb.js', () => ({
+	tmdb: {
+		getTVShow: vi.fn(async () => ({
+			seasons: [1, 2, 3].map((season_number) => ({ season_number, episode_count: 2 }))
+		})),
+		getSeason: vi.fn(async (_tmdbId: number, season: number) => ({
+			episodes: [1, 2].map((episode) => ({ id: season * 1000 + episode, episode_number: episode }))
+		}))
+	}
+}));
 
 const { fetchSeriesDetails } = await import('#lib/server/library/LibraryAddService.js');
 const { GET, POST } = await import('./+server.js');
@@ -102,6 +114,8 @@ const { POST: POST_FULFILL } = await import('./[id]/fulfill/+server.js');
 const { POST: POST_BULK } = await import('./bulk/+server.js');
 const { getRequestSettingsService } =
 	await import('#lib/server/requests/RequestSettingsService.js');
+const { getRequestAvailabilityProjector } =
+	await import('#lib/server/requests/RequestAvailabilityProjector.js');
 
 // api-helper synthesizes these exact ids for auth:'user' / auth:'admin'.
 const VIEWER_ID = 'test-user-user';
@@ -677,6 +691,133 @@ describe('requests for a series that is in the library', () => {
 			completeSeasons: [1],
 			monitoredSeasons: [2]
 		});
+	});
+});
+
+describe('requests for a series stored in another episode order', () => {
+	/**
+	 * TMDB lists three seasons of two episodes. The library stores its season 2
+	 * as season 1, its season 1 as season 2, and season 3 as the end of
+	 * season 2. Stored season 1 is complete.
+	 */
+	beforeEach(() => {
+		testDb.db
+			.insert(series)
+			.values({
+				id: 'order',
+				tmdbId: 77,
+				title: 'Show',
+				path: 'Show',
+				libraryId: 'lib',
+				rootFolderId: 'rf',
+				monitored: true,
+				episodeOrdering: 'tmdb_group',
+				episodeGroupId: 'group'
+			})
+			.run();
+		const stored: [season: number, tmdbIds: number[]][] = [
+			[1, [2001, 2002]],
+			[2, [1001, 1002, 3001, 3002]]
+		];
+		for (const [seasonNumber, tmdbIds] of stored) {
+			const seasonId = `order-${seasonNumber}`;
+			testDb.db
+				.insert(seasons)
+				.values({ id: seasonId, seriesId: 'order', seasonNumber, monitored: false })
+				.run();
+			tmdbIds.forEach((tmdbId, index) => {
+				testDb.db
+					.insert(episodes)
+					.values({
+						id: `tmdb-${tmdbId}`,
+						seriesId: 'order',
+						seasonId,
+						tmdbId,
+						seasonNumber,
+						episodeNumber: index + 1,
+						monitored: false,
+						hasFile: seasonNumber === 1
+					})
+					.run();
+			});
+		}
+	});
+
+	function insertOrderRequest(id: string, scope: Partial<typeof requests.$inferInsert>) {
+		testDb.db
+			.insert(requests)
+			.values({
+				id,
+				mediaType: 'series',
+				tmdbId: 77,
+				seriesId: 'order',
+				title: 'Show',
+				status: 'approved',
+				requestedBy: VIEWER_ID,
+				...scope
+			})
+			.run();
+	}
+
+	const statusOf = (id: string) =>
+		testDb.db
+			.select()
+			.from(requests)
+			.all()
+			.find((r) => r.id === id)?.status;
+
+	it('fulfils the request whose episodes arrived, not the one with their stored number', async () => {
+		insertOrderRequest('first', { seasons: [1] });
+		insertOrderRequest('second', { seasons: [2] });
+		insertOrderRequest('third', { episodes: [{ seasonNumber: 3, episodeNumber: 1 }] });
+
+		await getRequestAvailabilityProjector().runSweep();
+		expect(['first', 'second', 'third'].map(statusOf)).toEqual([
+			'approved',
+			'fulfilled',
+			'approved'
+		]);
+
+		testDb.db.update(episodes).set({ hasFile: true }).where(eq(episodes.id, 'tmdb-3001')).run();
+		await getRequestAvailabilityProjector().runSweep();
+		expect(statusOf('third')).toBe('fulfilled');
+		expect(statusOf('first')).toBe('approved');
+	});
+
+	it('locks and refuses the seasons as TMDB numbers them', async () => {
+		const status = await callJson(GET_MEDIA_STATUS, 'GET', undefined, {
+			url: 'http://localhost/api/requests/media-status?mediaType=series&tmdbId=77'
+		});
+		expect(status.data).toMatchObject({ completeSeasons: [2], monitoredSeasons: [] });
+		expect(status.data.availableEpisodes.sort()).toEqual(['2x1', '2x2']);
+
+		vi.mocked(fetchSeriesDetails).mockResolvedValueOnce({
+			name: 'Show',
+			seasons: [1, 2, 3].map((season_number) => ({ season_number, episode_count: 2 }))
+		} as never);
+		const created = await callJson(
+			POST,
+			'POST',
+			{ mediaType: 'series', tmdbId: 77, seasons: [1, 2] },
+			{}
+		);
+		expect(created.status).toBe(201);
+		expect(testDb.db.select().from(requests).all()).toMatchObject([{ seasons: [1] }]);
+	});
+
+	it('lists a request as partially available by the episodes it names', async () => {
+		testDb.db.update(episodes).set({ hasFile: true }).where(eq(episodes.id, 'tmdb-1001')).run();
+		insertOrderRequest('first', { seasons: [1] });
+		insertOrderRequest('third', { seasons: [3] });
+
+		const list = await callJson(GET, 'GET', undefined, {});
+		const derived = Object.fromEntries(
+			list.data.requests.map((r: { id: string; derivedStatus: string | null }) => [
+				r.id,
+				r.derivedStatus
+			])
+		);
+		expect(derived).toEqual({ first: 'partially_available', third: null });
 	});
 });
 
