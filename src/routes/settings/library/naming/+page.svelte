@@ -19,7 +19,8 @@
 		Trash2,
 		Tv,
 		Wand2,
-		X
+		X,
+		Music
 	} from '@lucide/svelte';
 	import type { PageData as GeneratedPageData } from './$types';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
@@ -69,7 +70,10 @@
 		'seasonFolderFormat',
 		'episodeFileFormat',
 		'dailyEpisodeFormat',
-		'animeEpisodeFormat'
+		'animeEpisodeFormat',
+		'musicArtistFolderFormat',
+		'musicAlbumFolderFormat',
+		'musicTrackFileFormat'
 	] as const;
 
 	const FORMAT_FIELD_LABELS: Record<(typeof FORMAT_FIELDS)[number], string> = {
@@ -79,7 +83,10 @@
 		seasonFolderFormat: m.settings_naming_seasonFolderFormat(),
 		episodeFileFormat: m.settings_naming_episodeFileFormat(),
 		dailyEpisodeFormat: m.settings_naming_dailyEpisodeFormat(),
-		animeEpisodeFormat: m.settings_naming_animeEpisodeFormat()
+		animeEpisodeFormat: m.settings_naming_animeEpisodeFormat(),
+		musicArtistFolderFormat: m.settings_naming_musicArtistFolder(),
+		musicAlbumFolderFormat: m.settings_naming_musicAlbumFolder(),
+		musicTrackFileFormat: m.settings_naming_musicTrackFile()
 	};
 
 	let { data }: { data: PageData } = $props();
@@ -122,20 +129,23 @@
 
 	let movieSectionOpen = $state(true);
 	let seriesSectionOpen = $state(true);
+	let musicSectionOpen = $state(true);
 	let customPresetsSectionOpen = $state(true);
 	let advancedSectionOpen = $state(false);
 
 	let activeFieldId = $state<string>('');
-	let activeContext = $derived<'movie' | 'series' | 'general'>(
+	let activeContext = $derived<'movie' | 'series' | 'music' | 'general'>(
 		activeFieldId.startsWith('movie')
 			? 'movie'
-			: activeFieldId.startsWith('series') ||
-				  activeFieldId.startsWith('season') ||
-				  activeFieldId.startsWith('episode') ||
-				  activeFieldId.startsWith('daily') ||
-				  activeFieldId.startsWith('anime')
-				? 'series'
-				: 'general'
+			: activeFieldId.startsWith('music')
+				? 'music'
+				: activeFieldId.startsWith('series') ||
+					  activeFieldId.startsWith('season') ||
+					  activeFieldId.startsWith('episode') ||
+					  activeFieldId.startsWith('daily') ||
+					  activeFieldId.startsWith('anime')
+					? 'series'
+					: 'general'
 	);
 
 	let movieFolderField = $state<NamingFormatField | null>(null);
@@ -145,6 +155,9 @@
 	let episodeFileField = $state<NamingFormatField | null>(null);
 	let dailyEpisodeField = $state<NamingFormatField | null>(null);
 	let animeEpisodeField = $state<NamingFormatField | null>(null);
+	let musicArtistFolderField = $state<NamingFormatField | null>(null);
+	let musicAlbumFolderField = $state<NamingFormatField | null>(null);
+	let musicTrackFileField = $state<NamingFormatField | null>(null);
 
 	function handleFieldFocus(id: string) {
 		activeFieldId = id;
@@ -158,7 +171,10 @@
 			seasonFolderFormat: seasonFolderField,
 			episodeFileFormat: episodeFileField,
 			dailyEpisodeFormat: dailyEpisodeField,
-			animeEpisodeFormat: animeEpisodeField
+			animeEpisodeFormat: animeEpisodeField,
+			musicArtistFolderFormat: musicArtistFolderField,
+			musicAlbumFolderFormat: musicAlbumFolderField,
+			musicTrackFileFormat: musicTrackFileField
 		};
 
 		const field = fieldMap[activeFieldId];
@@ -400,7 +416,7 @@
 		setupDirty = currentSignature === activeSetupSignature && hasChanges;
 	});
 
-	async function loadPreviews(previewConfig: PageData['config']) {
+	async function loadPreviews(previewConfig: NamingConfigUpdate) {
 		loadingPreviews = true;
 		try {
 			const result = await previewNaming({ config: previewConfig } as Record<string, unknown>);
@@ -413,12 +429,12 @@
 	}
 
 	let validationRequestId = 0;
-	async function loadValidation(previewConfig: PageData['config']) {
+	async function loadValidation(previewConfig: NamingConfigUpdate) {
 		validatingFormats = true;
 		const requestId = ++validationRequestId;
 		try {
 			const result = await validateNamingFormats(
-				Object.fromEntries(FORMAT_FIELDS.map((field) => [field, previewConfig[field]]))
+				Object.fromEntries(FORMAT_FIELDS.map((field) => [field, previewConfig[field] ?? '']))
 			);
 
 			validationResults =
@@ -843,25 +859,25 @@
 									class="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-									<span
-										>Backslash <code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is
+									<span>
+										Backslash <code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is
 										treated as an illegal character and will be <strong>stripped</strong> from
 										folder names, merging the segments into one. Use
 										<code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> instead; it creates
-										subfolders correctly on all platforms.</span
-									>
+										subfolders correctly on all platforms.
+									</span>
 								</div>
 							{:else}
 								<div
 									class="flex items-start gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-info" />
-									<span
-										>Use <code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> to create
+									<span>
+										Use <code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> to create
 										subfolders; it works correctly on all platforms. Backslash
 										<code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is treated as an
-										illegal character and will be stripped from folder names.</span
-									>
+										illegal character and will be stripped from folder names.
+									</span>
 								</div>
 							{/if}
 							<NamingFormatField
@@ -931,25 +947,25 @@
 									class="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-									<span
-										>Backslash <code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is
+									<span>
+										Backslash <code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is
 										treated as an illegal character and will be <strong>stripped</strong> from
 										folder names, merging the segments into one. Use
 										<code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> instead; it creates
-										subfolders correctly on all platforms.</span
-									>
+										subfolders correctly on all platforms.
+									</span>
 								</div>
 							{:else}
 								<div
 									class="flex items-start gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-info" />
-									<span
-										>Use <code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> to create
+									<span>
+										Use <code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> to create
 										subfolders; it works correctly on all platforms. Backslash
 										<code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is treated as an
-										illegal character and will be stripped from folder names.</span
-									>
+										illegal character and will be stripped from folder names.
+									</span>
 								</div>
 							{/if}
 							<NamingFormatField
@@ -980,6 +996,77 @@
 								bind:value={config.animeEpisodeFormat}
 								preview={previews?.anime?.file}
 								onReset={() => resetField('animeEpisodeFormat')}
+								onFocus={handleFieldFocus}
+							/>
+						</div>
+					{/if}
+				</div>
+
+				<!-- Music Settings -->
+				<div class="card overflow-hidden bg-base-200">
+					<button
+						type="button"
+						class="card-body w-full p-4 text-left"
+						onclick={() => (musicSectionOpen = !musicSectionOpen)}
+						aria-expanded={musicSectionOpen}
+						aria-controls="music-naming-panel"
+					>
+						<div class="flex items-center justify-between">
+							<div class="flex items-center gap-3">
+								<div class="flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10">
+									<Music class="h-5 w-5 text-accent" />
+								</div>
+								<div>
+									<h2 class="card-title">{m.settings_naming_musicNaming()}</h2>
+									<p class="text-sm text-base-content/60">{m.settings_naming_musicNamingDesc()}</p>
+								</div>
+							</div>
+							{#if musicSectionOpen}
+								<ChevronUp class="h-5 w-5" />
+							{:else}
+								<ChevronDown class="h-5 w-5" />
+							{/if}
+						</div>
+					</button>
+					{#if musicSectionOpen}
+						<div id="music-naming-panel" class="card-body space-y-5 border-t border-base-300 pt-4">
+							<NamingFormatField
+								id="musicArtistFolderFormat"
+								label={m.settings_naming_musicArtistFolder()}
+								mode="single"
+								bind:this={musicArtistFolderField}
+								bind:value={
+									() => config.musicArtistFolderFormat ?? '',
+									(value) => (config.musicArtistFolderFormat = value)
+								}
+								preview={previews?.music?.artist}
+								onReset={() => resetField('musicArtistFolderFormat')}
+								onFocus={handleFieldFocus}
+							/>
+							<NamingFormatField
+								id="musicAlbumFolderFormat"
+								label={m.settings_naming_musicAlbumFolder()}
+								mode="single"
+								bind:this={musicAlbumFolderField}
+								bind:value={
+									() => config.musicAlbumFolderFormat ?? '',
+									(value) => (config.musicAlbumFolderFormat = value)
+								}
+								preview={previews?.music?.album}
+								onReset={() => resetField('musicAlbumFolderFormat')}
+								onFocus={handleFieldFocus}
+							/>
+							<NamingFormatField
+								id="musicTrackFileFormat"
+								label={m.settings_naming_musicTrackFile()}
+								mode="multi"
+								bind:this={musicTrackFileField}
+								bind:value={
+									() => config.musicTrackFileFormat ?? '',
+									(value) => (config.musicTrackFileFormat = value)
+								}
+								preview={previews?.music?.file}
+								onReset={() => resetField('musicTrackFileFormat')}
 								onFocus={handleFieldFocus}
 							/>
 						</div>

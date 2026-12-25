@@ -1,6 +1,7 @@
 import { storageItems, movies, series } from '#lib/server/db/schema.js';
 import { eq, notInArray, and, inArray } from 'drizzle-orm';
 import type { InsightItemResolver } from './types.js';
+import { findMusicSyncGaps } from '../../music-storage.js';
 
 export const missingFromMediaServerResolver: InsightItemResolver = async ({ db, page, limit }) => {
 	const rows = db
@@ -20,7 +21,8 @@ export const missingFromMediaServerResolver: InsightItemResolver = async ({ db, 
 		)
 		.all();
 
-	if (rows.length === 0) return { items: [], total: 0 };
+	const albums = findMusicSyncGaps(db).missingFromServer;
+	if (rows.length === 0 && albums.length === 0) return { items: [], total: 0 };
 
 	// storage_items tracks TV content per-episode, so group by the parent
 	// movie/series before paginating - otherwise a show missing many
@@ -51,9 +53,14 @@ export const missingFromMediaServerResolver: InsightItemResolver = async ({ db, 
 	}
 
 	const groupedList = [...groups.values()];
-	const total = groupedList.length;
+	const total = groupedList.length + albums.length;
 	const sliceStart = (page - 1) * limit;
 	const sliced = groupedList.slice(sliceStart, sliceStart + limit);
+
+	const slicedAlbums = albums.slice(
+		Math.max(0, sliceStart - groupedList.length),
+		Math.max(0, sliceStart + limit - groupedList.length)
+	);
 
 	const movieTmdbIds = sliced.filter((g) => g.isMovie && g.tmdbId != null).map((g) => g.tmdbId!);
 	const seriesTmdbIds = sliced.filter((g) => !g.isMovie && g.tmdbId != null).map((g) => g.tmdbId!);
@@ -77,27 +84,33 @@ export const missingFromMediaServerResolver: InsightItemResolver = async ({ db, 
 		for (const r of sr) seriesMap.set(r.tmdbId, r.id);
 	}
 
-	return {
-		items: sliced.map((g) => ({
-			id: `mm-${g.key}`,
-			kind: (g.isMovie ? 'movie' : 'series') as 'movie' | 'series',
-			title: g.title,
-			badges: [
-				{
-					label: !g.isMovie && g.count > 1 ? `${g.count} episodes missing` : 'Missing from server',
-					tone: 'info' as const
-				}
-			],
-			href: g.tmdbId
-				? g.isMovie
-					? movieMap.has(g.tmdbId)
-						? `/library/movie/${movieMap.get(g.tmdbId)}`
-						: undefined
-					: seriesMap.has(g.tmdbId)
-						? `/library/tv/${seriesMap.get(g.tmdbId)}`
-						: undefined
-				: undefined
-		})),
-		total
-	};
+	const videoItems = sliced.map((g) => ({
+		id: `mm-${g.key}`,
+		kind: (g.isMovie ? 'movie' : 'series') as 'movie' | 'series',
+		title: g.title,
+		badges: [
+			{
+				label: !g.isMovie && g.count > 1 ? `${g.count} episodes missing` : 'Missing from server',
+				tone: 'info' as const
+			}
+		],
+		href: g.tmdbId
+			? g.isMovie
+				? movieMap.has(g.tmdbId)
+					? `/library/movie/${movieMap.get(g.tmdbId)}`
+					: undefined
+				: seriesMap.has(g.tmdbId)
+					? `/library/tv/${seriesMap.get(g.tmdbId)}`
+					: undefined
+			: undefined
+	}));
+	const albumItems = slicedAlbums.map((album) => ({
+		id: `mm-${album.id}`,
+		kind: 'album' as const,
+		title: `${album.artistName} - ${album.title}`,
+		badges: [{ label: 'Missing from server', tone: 'info' as const }],
+		href: `/library/music/${album.id}`
+	}));
+
+	return { items: [...videoItems, ...albumItems], total };
 };

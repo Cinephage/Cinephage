@@ -76,9 +76,9 @@
 		<div>
 			<p class="font-medium">Dangerous & executable extensions are always blocked</p>
 			<p class="text-sm opacity-80">
-				Releases containing <span class="font-mono"
-					>.exe .bat .cmd .sh .vbs .ps1 .scr .lnk .arj .lzh .zipx</span
-				> are permanently excluded from search results regardless of this setting.
+				Releases containing <span class="font-mono">
+					.exe .bat .cmd .sh .vbs .ps1 .scr .lnk .arj .lzh .zipx
+				</span> are permanently excluded from search results regardless of this setting.
 			</p>
 		</div>
 	</div>

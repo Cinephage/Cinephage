@@ -30,9 +30,9 @@
 		<p class="truncate text-xs text-base-content/60 sm:text-sm">
 			{title}
 			{#if searchMode === 'multiSeasonPack'}
-				<span class="ml-1 badge badge-xs badge-primary sm:badge-sm"
-					>Complete Series / Multi-Season Only</span
-				>
+				<span class="ml-1 badge badge-xs badge-primary sm:badge-sm">
+					Complete Series / Multi-Season Only
+				</span>
 			{/if}
 		</p>
 	</div>

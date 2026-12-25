@@ -476,9 +476,9 @@
 					>
 						<ChevronLeft class="h-4 w-4 sm:h-5 sm:w-5" />
 					</button>
-					<span class="w-36 text-center text-base font-semibold sm:w-auto sm:min-w-45 sm:text-lg"
-						>{monthLabel}</span
-					>
+					<span class="w-36 text-center text-base font-semibold sm:w-auto sm:min-w-45 sm:text-lg">
+						{monthLabel}
+					</span>
 					<button
 						class="btn btn-circle btn-ghost btn-sm"
 						onclick={() => goToMonth(1)}
@@ -665,9 +665,9 @@
 											class="toggle toggle-primary toggle-sm sm:toggle-xs"
 											bind:checked={prefs.excludeAdult}
 										/>
-										<span class="text-xs text-base-content/60"
-											>{m.calendar_prefs_excludeAdult()}</span
-										>
+										<span class="text-xs text-base-content/60">
+											{m.calendar_prefs_excludeAdult()}
+										</span>
 									</label>
 								</div>
 							</div>
@@ -901,9 +901,9 @@
 											</div>
 										</div>
 										{#if movie.inLibrary}
-											<span class="badge shrink-0 badge-sm badge-primary"
-												>{m.calendar_inLibrary()}</span
-											>
+											<span class="badge shrink-0 badge-sm badge-primary">
+												{m.calendar_inLibrary()}
+											</span>
 										{:else}
 											<button
 												class="btn shrink-0 gap-1 btn-ghost btn-sm sm:btn-xs"
@@ -974,9 +974,9 @@
 												</span>
 											</div>
 										</div>
-										<span class="badge shrink-0 badge-sm badge-secondary"
-											>{m.calendar_inLibrary()}</span
-										>
+										<span class="badge shrink-0 badge-sm badge-secondary">
+											{m.calendar_inLibrary()}
+										</span>
 									</a>
 								{/each}
 							</div>
@@ -1087,7 +1087,7 @@
 										albumId={album.albumId}
 										hasCover={album.hasCover}
 										alt={album.title}
-										iconClass="h-6 w-6 text-base-content/30"
+										placeholderTextClass="text-[0.5rem]"
 									/>
 								</div>
 								<div class="min-w-0 flex-1">

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { Activity, Clapperboard, Tv, Clock, ArrowRight } from '@lucide/svelte';
+	import { Activity, Clapperboard, Tv, Clock, ArrowRight, EighthNotes } from '@lucide/svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { formatBytes } from '#lib/utils/format.js';
@@ -94,6 +94,8 @@
 										>
 											{#if activity.mediaType === 'movie'}
 												<Clapperboard class="h-3 w-3 shrink-0" />
+											{:else if activity.mediaType === 'album'}
+												<EighthNotes class="h-3 w-3 shrink-0" />
 											{:else}
 												<Tv class="h-3 w-3 shrink-0" />
 											{/if}
@@ -105,6 +107,8 @@
 										<div class="flex items-center gap-1">
 											{#if activity.mediaType === 'movie'}
 												<Clapperboard class="h-3 w-3 shrink-0" />
+											{:else if activity.mediaType === 'album'}
+												<EighthNotes class="h-3 w-3 shrink-0" />
 											{:else}
 												<Tv class="h-3 w-3 shrink-0" />
 											{/if}

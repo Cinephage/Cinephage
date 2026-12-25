@@ -26,7 +26,7 @@ describe('LogoListSelect', () => {
 		render(LogoListSelect, {
 			props: { items, selected: [], onToggle: vi.fn(), searchable: true }
 		});
-		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'cart' } });
+		await fireEvent.input(screen.getByPlaceholderText('Search…'), { target: { value: 'cart' } });
 		expect(screen.getByTitle('Cartoon Network')).toBeTruthy();
 		expect(screen.queryByTitle('HBO')).toBeNull();
 	});
@@ -35,7 +35,9 @@ describe('LogoListSelect', () => {
 		render(LogoListSelect, {
 			props: { items, selected: [], onToggle: vi.fn(), searchable: true }
 		});
-		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'showtime' } });
+		await fireEvent.input(screen.getByPlaceholderText('Search…'), {
+			target: { value: 'showtime' }
+		});
 		expect(screen.getByText('No matches')).toBeTruthy();
 	});
 

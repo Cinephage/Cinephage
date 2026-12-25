@@ -20,7 +20,6 @@
 		filterOptions: FilterOption[];
 		currentSort: string;
 		currentFilters: Record<string, string>;
-		hiddenActiveFilterKeys?: string[];
 		onClose: () => void;
 		onSortChange: (sort: string) => void;
 		onFilterChange: (key: string, value: string) => void;
@@ -33,7 +32,6 @@
 		filterOptions,
 		currentSort,
 		currentFilters = {},
-		hiddenActiveFilterKeys = [],
 		onClose,
 		onSortChange,
 		onFilterChange,
@@ -41,9 +39,7 @@
 	}: Props = $props();
 
 	const visibleActiveFilterEntries = $derived(
-		Object.entries(currentFilters).filter(
-			([key, value]) => !hiddenActiveFilterKeys.includes(key) && value !== 'all'
-		)
+		Object.entries(currentFilters).filter(([, value]) => value !== 'all')
 	);
 
 	const hasActiveFilters = $derived(visibleActiveFilterEntries.length > 0);

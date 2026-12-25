@@ -137,6 +137,12 @@ export function idsFrom(value: FacetValue | null | undefined): number[] {
 	return value.ids.map(Number).filter((id) => Number.isFinite(id));
 }
 
+/** String ids of a list facet whose ids are not numeric - Deezer's record type. */
+export function stringIdsFrom(value: FacetValue | null | undefined): string[] {
+	if (value?.kind !== 'ids') return [];
+	return [...value.ids];
+}
+
 export interface ActiveFilterView {
 	/** Stable render key: the facet id, or `facet:value` for one of its ids. */
 	id: string;

@@ -178,9 +178,9 @@
 						{name.length}/{MAX_NAME_LENGTH}
 					</span>
 					{#if nameTooLong}
-						<span class="label-text-alt text-xs text-error"
-							>{m.validation_maxChars({ max: MAX_NAME_LENGTH })}</span
-						>
+						<span class="label-text-alt text-xs text-error">
+							{m.validation_maxChars({ max: MAX_NAME_LENGTH })}
+						</span>
 					{/if}
 				</div>
 			</div>
@@ -336,9 +336,9 @@
 	<!-- Actions -->
 	<div class="modal-action">
 		{#if mode === 'edit' && onDelete}
-			<button class="btn mr-auto btn-outline btn-error" onclick={onDelete}
-				>{m.common_delete()}</button
-			>
+			<button class="btn mr-auto btn-outline btn-error" onclick={onDelete}>
+				{m.common_delete()}
+			</button>
 		{/if}
 
 		<button

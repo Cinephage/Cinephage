@@ -164,6 +164,7 @@ interface RawRelease {
 		'primary-type'?: string | null;
 		'secondary-types'?: string[] | null;
 		'first-release-date'?: string | null;
+		genres?: Array<{ name?: string | null }> | null;
 	} | null;
 }
 
@@ -522,6 +523,17 @@ export class MusicBrainzClient {
 				} satisfies MusicArtistSearchResult
 			];
 		});
+	}
+
+	/** The artists credited on whatever carries this barcode (leading zeros stripped). */
+	async findArtistsByBarcode(barcode: string): Promise<MusicArtistRef[]> {
+		// The same number is printed as UPC-12 or EAN-13.
+		const forms = [barcode, barcode.padStart(12, '0'), barcode.padStart(13, '0')];
+		const body = await this.request<{ releases?: RawRelease[] }>('/release', {
+			query: [...new Set(forms)].map((form) => `barcode:${escapeLucene(form)}`).join(' OR '),
+			limit: '5'
+		});
+		return (body.releases ?? []).flatMap((release) => artistOf(release['artist-credit']) ?? []);
 	}
 
 	/**
@@ -969,7 +981,8 @@ export class MusicBrainzClient {
 			this.request<{ releases?: RawRelease[] }>('/release', {
 				...(status ? { status } : {}),
 				'release-group': releaseGroupMbid,
-				inc: 'recordings+artist-credits+release-groups',
+				// Labels and genres so a cached album page is as full as a live one.
+				inc: 'recordings+artist-credits+release-groups+labels+genres',
 				limit
 			});
 
@@ -1010,10 +1023,25 @@ export class MusicBrainzClient {
 				secondaryTypes: rawGroup['secondary-types'] ?? [],
 				firstReleaseDate: rawGroup['first-release-date'] ?? release.date ?? null,
 				year: yearOf(rawGroup['first-release-date'] ?? release.date),
+				genres: (rawGroup.genres ?? []).flatMap((genre) => (genre.name ? [genre.name] : [])),
 				artist
 			},
 			release
 		};
+	}
+
+	/**
+	 * The artist's own Wikipedia article, if MusicBrainz has one linked - the
+	 * one external relation that gets both a bio and a usable photo for free
+	 * (Wikipedia's summary API returns both from one fetch), with none of the
+	 * guesswork a name-based image search carries.
+	 */
+	async getArtistWikipediaUrl(artistMbid: string): Promise<string | null> {
+		const body = await this.request<{
+			relations?: Array<{ type?: string; url?: { resource?: string } }>;
+		}>(`/artist/${artistMbid}`, { inc: 'url-rels' });
+		const relation = (body.relations ?? []).find((rel) => rel.type === 'wikipedia');
+		return relation?.url?.resource ?? null;
 	}
 
 	async getArtist(artistMbid: string): Promise<MusicArtistDetail> {

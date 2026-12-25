@@ -5,6 +5,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { ValidationError } from '#lib/errors/index.js';
 import { musicStrmService } from './MusicStrmService.js';
 import { warmAlbum } from './playback/warmer.js';
+import { musicQualityTags } from './music-quality.js';
 import type { MusicReleaseCandidate } from './MusicSearchService.js';
 
 const logger = createChildLogger({ module: 'MusicStreamGrabService', logDomain: 'system' });
@@ -58,7 +59,12 @@ export class MusicStreamGrabService {
 			);
 		}
 
-		const shortcuts = await musicStrmService.writeAlbumShortcuts(album.id);
+		const shortcuts = await musicStrmService.writeAlbumShortcuts(album.id, {
+			format: candidate.format ?? null,
+			bitrateKbps: candidate.bitrateKbps ?? null,
+			bitDepth: candidate.bitDepth ?? null,
+			sampleRateHz: candidate.sampleRateKhz ? Math.round(candidate.sampleRateKhz * 1000) : null
+		});
 		if (shortcuts.error || shortcuts.written === 0) {
 			throw new ValidationError(
 				`No media-server shortcuts were written: ${shortcuts.error ?? 'album has no tracks'}`
@@ -84,6 +90,12 @@ export class MusicStreamGrabService {
 				// protocol validator happy; the real payload size is unknown
 				// until playback, so record nothing rather than "100 B".
 				size: null,
+				quality: musicQualityTags({
+					format: candidate.format,
+					bitDepth: candidate.bitDepth,
+					bitrateKbps: candidate.bitrateKbps,
+					sampleRateHz: candidate.sampleRateKhz ? Math.round(candidate.sampleRateKhz * 1000) : null
+				}),
 				grabbedAt: now,
 				importedAt: now
 			})

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
-	import { EighthNotes } from '@lucide/svelte';
 	import { imageError } from '#lib/actions/image-error.js';
+	import AlbumCoverPlaceholder from './AlbumCoverPlaceholder.svelte';
 
 	/**
 	 * An album's cover, with the fallback every surface needs.
@@ -9,17 +9,17 @@
 	 * `hasCover` is optimistic: it is true when a local file exists *or* when the
 	 * album has a MusicBrainz release the Cover Art Archive might know. A
 	 * stream-backed album whose release has no archived image therefore 404s, so
-	 * the image is swapped for the disc icon instead of the browser's broken
-	 * glyph. `use:imageError` is the action, not `onerror`, because the CSP here
-	 * refuses inline handlers on server-rendered markup.
+	 * the image is swapped for the title placeholder instead of the browser's
+	 * broken glyph. `use:imageError` is the action, not `onerror`, because the
+	 * CSP here refuses inline handlers on server-rendered markup.
 	 */
 	interface Props {
 		albumId: string;
 		/** Optimistic: true also when only MusicBrainz might have art. */
 		hasCover?: boolean;
 		alt?: string;
-		/** Size/colour of the fallback icon; the parent sizes the box. */
-		iconClass?: string;
+		/** Text size of the fallback placeholder; the parent sizes the box. */
+		placeholderTextClass?: string;
 		lazy?: boolean;
 	}
 
@@ -27,7 +27,7 @@
 		albumId,
 		hasCover = false,
 		alt = '',
-		iconClass = 'h-5 w-5 text-base-content/25',
+		placeholderTextClass = 'text-xs',
 		lazy = true
 	}: Props = $props();
 
@@ -44,7 +44,5 @@
 		use:imageError={() => (failed = true)}
 	/>
 {:else}
-	<div class="flex h-full w-full items-center justify-center bg-base-300">
-		<EighthNotes class={iconClass} />
-	</div>
+	<AlbumCoverPlaceholder title={alt} textClass={placeholderTextClass} />
 {/if}

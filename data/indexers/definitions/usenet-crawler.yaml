@@ -44,6 +44,13 @@ caps:
     '2045': Movies/UHD
     '2050': Movies/BluRay
     '2060': Movies/3D
+    '3000': Audio
+    '3010': Audio/MP3
+    '3020': Audio/Video
+    '3030': Audio/Audiobook
+    '3040': Audio/Lossless
+    '3050': Audio/Other
+    '3060': Audio/Foreign
     '5000': TV
     '5020': TV/Foreign
     '5030': TV/SD
@@ -56,9 +63,11 @@ caps:
   categorymappings:
     - { id: '2000', cat: Movies, desc: 'Movies', default: true }
     - { id: '5000', cat: TV, desc: 'TV', default: true }
+    - { id: '3000', cat: Audio, desc: 'Audio' }
 
   modes:
     search: [q]
+    music-search: [q]
     tv-search: [q, season, ep]
     movie-search: [q]
 

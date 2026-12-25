@@ -70,9 +70,15 @@ const STYLE_PROPS = [
 	'transform-origin'
 ] as const;
 
+// daisyUI fades dropdown-content out over this long before hiding it
+// (`.dropdown-content`'s own `transition-duration:.2s`) - stripping the fixed
+// position any sooner snaps it back under the clipping ancestor mid-fade.
+const CLOSE_TRANSITION_MS = 200;
+
 export function viewportDropdown(node: HTMLElement) {
 	let content: HTMLElement | null = null;
 	let listening = false;
+	let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
 	function position() {
 		if (!content) return;
@@ -121,6 +127,10 @@ export function viewportDropdown(node: HTMLElement) {
 	}
 
 	function onFocusIn() {
+		if (closeTimer) {
+			clearTimeout(closeTimer);
+			closeTimer = null;
+		}
 		content = node.querySelector<HTMLElement>(':scope > .dropdown-content');
 		if (!content) return;
 		position();
@@ -130,7 +140,11 @@ export function viewportDropdown(node: HTMLElement) {
 	function onFocusOut(event: FocusEvent) {
 		const next = event.relatedTarget;
 		if (next instanceof Node && node.contains(next)) return;
-		stop();
+		if (closeTimer) clearTimeout(closeTimer);
+		closeTimer = setTimeout(() => {
+			closeTimer = null;
+			stop();
+		}, CLOSE_TRANSITION_MS);
 	}
 
 	node.addEventListener('focusin', onFocusIn);
@@ -140,6 +154,7 @@ export function viewportDropdown(node: HTMLElement) {
 		destroy() {
 			node.removeEventListener('focusin', onFocusIn);
 			node.removeEventListener('focusout', onFocusOut);
+			if (closeTimer) clearTimeout(closeTimer);
 			stop();
 		}
 	};

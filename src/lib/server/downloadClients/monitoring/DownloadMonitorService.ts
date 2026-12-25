@@ -42,6 +42,7 @@ import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
 import { isVideoFile } from '#lib/config/constants.js';
 import { publishDownloadFailed, publishGrab } from '#lib/server/notifications/core/app-events.js';
 import { recordImportFailure, type ImportFailureReason } from '../import/import-failures.js';
+import { albumIdOfMediaItem } from '#lib/server/music/album-of-media-item.js';
 import {
 	cleanupExpiredQueueTombstones,
 	extendQueueTombstonesFromDownloads,
@@ -200,6 +201,7 @@ type RecoveryClientConfig = {
 	tempPathRemote?: string | null;
 	movieCategory?: string | null;
 	tvCategory?: string | null;
+	categoryMap?: Record<string, string> | null;
 };
 
 /**
@@ -309,6 +311,15 @@ async function getPathFootprint(candidatePath: string): Promise<{
 	return { logicalBytes, allocatedBytes, fileCount };
 }
 
+/** The client category a queue item was sent under. Music has neither a movie nor a series. */
+function queueCategory(
+	item: { seriesId?: string | null; mediaItemId?: string | null },
+	client: RecoveryClientConfig
+): string | null | undefined {
+	if (item.seriesId) return client.tvCategory;
+	return item.mediaItemId ? client.categoryMap?.music : client.movieCategory;
+}
+
 /** Download-client roots and per-category staging roots, never valid as a
  * single download's recovery candidate. */
 function getUnsafeRecoveryRoots(client: RecoveryClientConfig): string[] {
@@ -316,7 +327,7 @@ function getUnsafeRecoveryRoots(client: RecoveryClientConfig): string[] {
 	for (const base of [client.downloadPathLocal, client.tempPathLocal]) {
 		if (!base) continue;
 		roots.push(base);
-		for (const category of [client.movieCategory, client.tvCategory]) {
+		for (const category of [client.movieCategory, client.tvCategory, client.categoryMap?.music]) {
 			if (!category) continue;
 			const joined = joinCategoryPath(base, category);
 			if (joined) roots.push(joined);
@@ -1044,8 +1055,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 							continue;
 						}
 
-						// Completed/seeding orphan path: skip anything tracked by a non-removed row.
-						if (knownHashes.has(hashLower)) {
+						// Completed/seeding orphan path: skip anything tracked by a non-removed row,
+						// and what was already removed but is still listed (SABnzbd's archive).
+						if (knownHashes.has(hashLower) || download.removed) {
 							continue;
 						}
 
@@ -2188,6 +2200,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 								movieId: updatedItem.movieId ?? undefined,
 								seriesId: updatedItem.seriesId ?? undefined,
 								episodeIds: updatedItem.episodeIds ?? undefined,
+								albumId: albumIdOfMediaItem(updatedItem.mediaItemId),
 								reason: 'download_failed',
 								message: failureMessage,
 								expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
@@ -2345,7 +2358,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			}
 
 			// Tier 2: re-check the reconstructed completed path.
-			const category = queueItem.seriesId ? client.tvCategory : client.movieCategory;
+			const category = queueCategory(queueItem, client) ?? '';
 			if (client.downloadPathLocal) {
 				const recoveryPath = buildTorrentRecoveryPath(
 					queueItem.outputPath || '',
@@ -2540,7 +2553,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		}
 
 		// Tier 2: compute recovery path from client config and validate it
-		const category = queueItem.seriesId ? client.tvCategory : client.movieCategory;
+		const category = queueCategory(queueItem, client) ?? '';
 		if (client.downloadPathLocal) {
 			const recoveryPath = buildTorrentRecoveryPath(
 				queueItem.outputPath || '',
@@ -3638,6 +3651,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					movieId: item.movieId ?? undefined,
 					seriesId: item.seriesId ?? undefined,
 					episodeIds: item.episodeIds ?? undefined,
+					albumId: albumIdOfMediaItem(item.mediaItemId),
 					reason: 'download_failed',
 					message: errorMessage,
 					expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
@@ -4214,6 +4228,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 							movieId: item.movieId ?? undefined,
 							seriesId: item.seriesId ?? undefined,
 							episodeIds: item.episodeIds ?? undefined,
+							albumId: albumIdOfMediaItem(item.mediaItemId),
 							reason: 'blocked_extension',
 							message: errorMessage
 						}
@@ -5123,7 +5138,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			if (!top) continue;
 
 			suggestions.set(hashLower, {
-				mediaType: top.mediaType,
+				// findSuggestedMatches is typed for the wider MediaType (music included
+				// elsewhere); this call site only ever passes 'movie' | 'tv' in.
+				mediaType: top.mediaType as 'movie' | 'tv',
 				tmdbId: top.tmdbId,
 				title: top.title,
 				year: top.year,

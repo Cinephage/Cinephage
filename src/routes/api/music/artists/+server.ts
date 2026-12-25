@@ -9,6 +9,7 @@ import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { searchAddedAlbums } from '#lib/server/music/MusicAutoSearch.js';
 import { MusicBrainzError } from '#lib/server/music/musicbrainz.js';
+import { invalidatePageCache } from '#lib/server/music/pageCache.js';
 
 const logger = createChildLogger({ module: 'MusicArtistsApi', logDomain: 'system' });
 
@@ -132,6 +133,8 @@ export const POST: RequestHandler = async (event) => {
 			{ artist: input.artist.name, added: result.added, remaining: result.remaining },
 			'[MusicArtists] artist batch added'
 		);
+
+		if (result.added > 0) invalidatePageCache();
 
 		// The batch answers now; its new albums are searched behind it. A
 		// discography is many searches, so they run one at a time in the

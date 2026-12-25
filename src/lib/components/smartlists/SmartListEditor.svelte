@@ -645,8 +645,8 @@
 						{description.length}/{maxDescriptionLength}
 						{#if descriptionTooLong}
 							<span class="mt-0.5 text-xs text-error">
-								- Max {maxDescriptionLength} characters.</span
-							>
+								- Max {maxDescriptionLength} characters.
+							</span>
 						{/if}
 					</p>
 				</div>

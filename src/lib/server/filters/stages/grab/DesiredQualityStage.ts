@@ -1,6 +1,7 @@
 import type { DecisionStage, StageResult } from '../../types.js';
 import type { GrabDecisionContext } from './types.js';
 import { effectiveBuckets } from '#lib/server/quality/buckets.js';
+import { isAboveResolution } from '#lib/types/library.js';
 
 /**
  * Desired-resolution containment at grab approval.
@@ -23,6 +24,9 @@ import { effectiveBuckets } from '#lib/server/quality/buckets.js';
  *  - a known resolution outside the list                 → rejected, and the
  *    automatic search falls through to the next candidate
  *
+ * `max_resolution` is the ceiling an admin put on the title or on the user who
+ * asked for it. It holds whatever the declared list and the profile say.
+ *
  * A forced/manual grab is the user's deliberate choice and bypasses it, like
  * the other policy stages.
  */
@@ -34,6 +38,19 @@ export class DesiredQualityStage implements DecisionStage<GrabDecisionContext> {
 	}
 
 	async evaluate(ctx: GrabDecisionContext): Promise<StageResult> {
+		const resolution = ctx.computed.scoringResult?.resolution;
+		if (isAboveResolution(resolution, ctx.maxResolution)) {
+			return {
+				accepted: false,
+				reason: `Resolution ${resolution} is above the title's ceiling of ${ctx.maxResolution}`,
+				details: {
+					rejectionType: 'desired_quality',
+					resolution,
+					maxResolution: ctx.maxResolution
+				}
+			};
+		}
+
 		const desired = effectiveBuckets(
 			ctx.desiredQualities,
 			ctx.profile.minResolution,
@@ -41,7 +58,6 @@ export class DesiredQualityStage implements DecisionStage<GrabDecisionContext> {
 		);
 		if (desired.length === 0) return { accepted: true };
 
-		const resolution = ctx.computed.scoringResult?.resolution;
 		if (!resolution || resolution === 'unknown') return { accepted: true };
 		if (desired.includes(resolution)) return { accepted: true };
 

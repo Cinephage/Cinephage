@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import { Check, Clock, Loader2 } from '@lucide/svelte';
-	import type { MediaType, DetectionGroup, MatchResult } from './types.js';
+	import type { MediaType, DetectionGroup, MatchResult, MusicLibraryId } from './types.js';
 
 	interface DestinationLibrary {
 		id: string;
@@ -17,7 +17,8 @@
 
 	interface ImportRouteContext {
 		mediaType: MediaType;
-		tmdbId: number;
+		tmdbId?: number;
+		musicId?: MusicLibraryId;
 		libraryId: string | null;
 		title: string | null;
 		year: number | null;
@@ -41,6 +42,8 @@
 		executingImport = false,
 		selectedMatchContextMismatch = false,
 		routeImportContext = null,
+		trackInfo = null,
+		episodeInfo = null,
 		onGoToStep = (_step: number) => {},
 		onExecuteImport = () => {},
 		onRootFolderChange = () => {}
@@ -64,13 +67,20 @@
 		executingImport: boolean;
 		selectedMatchContextMismatch: boolean;
 		routeImportContext: ImportRouteContext | null;
+		/** Music only: the track's resolved number/title - an override once one
+		 *  is set, otherwise the file's own tag, same as the review step's badge. */
+		trackInfo?: { track?: number; title?: string } | null;
+		/** TV only: the resolved episode title, same source as the review step's badge. */
+		episodeInfo?: { season: number; episode: number; title?: string } | null;
 		onGoToStep: (step: number) => void;
 		onExecuteImport: () => void;
 		onRootFolderChange: () => void;
 	} = $props();
 
 	function formatMediaTypeLabel(mediaType: MediaType): string {
-		return mediaType === 'movie' ? m.library_import_movieLabel() : m.library_import_tvShowLabel();
+		if (mediaType === 'movie') return m.library_import_movieLabel();
+		if (mediaType === 'music') return m.nav_music();
+		return m.library_import_tvShowLabel();
 	}
 </script>
 
@@ -144,12 +154,12 @@
 				>
 					<option disabled value="">{m.library_import_selectRootFolder()}</option>
 					{#each destinationLibrariesForType as library (library.id)}
-						<option value={library.id}
-							>{library.name}
+						<option value={library.id}>
+							{library.name}
 							{#if library.defaultRootFolderPath}
 								- {library.defaultRootFolderPath}
-							{/if}</option
-						>
+							{/if}
+						</option>
 					{/each}
 				</select>
 			{/if}
@@ -249,25 +259,28 @@
 			<div class="mt-3 alert text-sm alert-warning">
 				<span>
 					{m.library_import_importOpenedFor()}
-					<strong
-						>{routeImportContext.title || `TMDB ${routeImportContext.tmdbId}`}
+					<strong>
+						{routeImportContext.title ||
+							(routeImportContext.musicId
+								? `${routeImportContext.musicId.kind}:${routeImportContext.musicId.id}`
+								: `TMDB ${routeImportContext.tmdbId}`)}
 						{#if routeImportContext.year}
 							({routeImportContext.year})
-						{/if}</strong
-					>, {m.library_import_butSelectedMatchIs()}
-					<strong
-						>{selectedMatch.title}
+						{/if}
+					</strong>, {m.library_import_butSelectedMatchIs()}
+					<strong>
+						{selectedMatch.title}
 						{#if selectedMatch.year}
 							({selectedMatch.year})
-						{/if}</strong
-					>.
+						{/if}
+					</strong>.
 				</span>
 			</div>
 		{/if}
 		<div class="mt-2 space-y-1 text-sm">
 			<div>
 				<span class="text-base-content/60">{m.library_import_summarySource()}</span>
-				{activeGroup.sourcePath}
+				{activeGroup.sourceType === 'file' ? activeGroup.selectedFilePath : activeGroup.sourcePath}
 			</div>
 			<div>
 				<span class="text-base-content/60">{m.library_import_summaryMatch()}</span>
@@ -291,9 +304,9 @@
 							})})
 						{/if}
 						{#if batchSeasonOverride !== null}
-							<span class="ml-2 text-base-content/70"
-								>{m.library_import_summaryOverrideSeason({ season: batchSeasonOverride })}</span
-							>
+							<span class="ml-2 text-base-content/70">
+								{m.library_import_summaryOverrideSeason({ season: batchSeasonOverride })}
+							</span>
 						{/if}
 					{:else}
 						<span class="text-base-content/60">{m.library_import_summaryEpisode()}</span>
@@ -302,8 +315,20 @@
 								activeGroup.parsedEpisodes.length - 1
 							]}
 						{:else}
-							S{seasonNumber}E{episodeNumber}
+							S{seasonNumber}E{episodeNumber}{#if episodeInfo?.title}
+								&nbsp;- {episodeInfo.title}{/if}
 						{/if}
+					{/if}
+				</div>
+			{/if}
+			{#if selectedMediaType === 'music' && activeGroup.sourceType === 'file'}
+				<div>
+					<span class="text-base-content/60">{m.library_import_summaryTrack()}</span>
+					{#if trackInfo && (trackInfo.track !== undefined || trackInfo.title)}
+						{#if trackInfo.track !== undefined}{String(trackInfo.track).padStart(2, '0')} -
+						{/if}&nbsp;{trackInfo.title ?? activeGroup.fileName}
+					{:else}
+						{activeGroup.fileName}
 					{/if}
 				</div>
 			{/if}
@@ -325,9 +350,9 @@
 			</span>
 			<span>
 				<span class="block font-medium">{m.library_import_runInBackground()}</span>
-				<span class="block text-sm text-base-content/70"
-					>{m.library_import_runInBackgroundHint()}</span
-				>
+				<span class="block text-sm text-base-content/70">
+					{m.library_import_runInBackgroundHint()}
+				</span>
 			</span>
 		</span>
 		<input

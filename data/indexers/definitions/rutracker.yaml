@@ -69,6 +69,11 @@ caps:
   searchFormats:
     episode: []
 
+  # Audio is declared for music-search eligibility only; no music forum ids are
+  # mapped, so a music search stays unscoped (searches every forum).
+  categories:
+    '3000': Audio
+
   categorymappings:
     # === MOVIES ===
     # Russian Cinema (Movies)
