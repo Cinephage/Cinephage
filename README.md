@@ -48,6 +48,10 @@ curl -fsSL https://raw.githubusercontent.com/Cinephage/Cinephage/main/install.sh
 
 Everything it writes is in the `Cinephage` folder of your user folder. Run the same command again to update.
 
+**Proxmox** - paste the Linux command in the shell of the server, as root. Everything goes in an LXC container of its own, without Docker: Cinephage is built there from its sources, which takes a few minutes.
+
+**Unraid** and **Synology** - use Community Applications or Container Manager instead: [Unraid](https://docs.cinephage.net/getting-started/installation/unraid), [Synology](https://docs.cinephage.net/getting-started/installation/synology).
+
 ### With your own Docker Compose
 
 One container, one SQLite database, one port: `3000`.

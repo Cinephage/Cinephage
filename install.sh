@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Installs Cinephage and, if wanted, a download client and a media server, on
-# Linux and macOS.
+# Linux, macOS and Proxmox.
 #
 #   curl -fsSL https://raw.githubusercontent.com/Cinephage/Cinephage/main/install.sh | bash
 #
@@ -13,6 +13,10 @@
 # CINEPHAGE_DIR and CINEPHAGE_IMAGE change the install folder and the image, and
 # CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of the system,
 # and asked for when the system has none.
+#
+# On a Proxmox server it does the same without Docker, in a container of its own.
+# CINEPHAGE_MEDIA can be "storage:size in GB" there, for a new virtual disk, and
+# CINEPHAGE_SOURCE changes the .tar.gz of sources to build (file or address).
 
 set -uo pipefail
 
@@ -86,6 +90,25 @@ load_messages() {
 			M_DONE_PASSWORD="Mot de passe"
 			M_DONE_SAVED="Ces identifiants sont aussi gardés dans %s"
 			M_DONE_UPDATE="Pour mettre à jour plus tard, relancez la même commande."
+			M_UNRAID="Sur Unraid, installez Cinephage depuis l'onglet Apps : cherchez « cinephage ». Ce qui serait installé d'ici disparaîtrait au prochain redémarrage."
+			M_SYNOLOGY="Sur un Synology, Cinephage s'installe depuis Container Manager. Suivez cette page : %s"
+			M_PVE_ROOT="Lancez cette commande en tant que root sur le serveur Proxmox."
+			M_PVE_TEXT="Ce serveur est un Proxmox : tout sera installé dans un conteneur LXC à part, sans Docker."
+			M_PVE_FOLDER="Un dossier de ce serveur"
+			M_PVE_DISK="Un nouveau disque virtuel dans %s (%s Go libres)"
+			M_PVE_DISK_SIZE="Taille en Go (Entrée pour %s)"
+			M_PVE_OWNER="Ce dossier et son contenu appartiennent à root : le conteneur ne pourrait pas y écrire. Les donner à Cinephage ? (O/n)"
+			M_PVE_SYSTEM_FOLDER="il appartient au système, choisissez plutôt un dossier à l'intérieur"
+			M_PVE_COMMA="son nom contient une virgule, ce que Proxmox refuse"
+			M_PVE_NO_STORAGE="Aucun stockage de ce Proxmox n'accepte de conteneur. Autorisez « Conteneur » sur l'un d'eux (Centre de données > Stockage), puis relancez cette commande."
+			M_PVE_OTHER="Le conteneur %s s'appelle déjà « cinephage » et ne vient pas d'ici. Rien n'a été changé. S'il vient des scripts communautaires, tapez update dans sa console pour le mettre à jour."
+			M_PVE_CREATING="Création du conteneur..."
+			M_PVE_NO_NETWORK="Le conteneur %s n'a pas accès à Internet. Vérifiez son réseau dans Proxmox, puis relancez cette commande."
+			M_PVE_SOURCES="Téléchargement de Cinephage..."
+			M_PVE_SYSTEM="Installation des outils du système. Cela prend quelques minutes..."
+			M_PVE_PROGRAMS="Installation des programmes..."
+			M_PVE_BUILDING="Construction de Cinephage. Cela prend quelques minutes..."
+			M_PVE_CONTAINER="Conteneur"
 			;;
 		de*)
 			M_WELCOME="Cinephage-Installation"
@@ -151,6 +174,25 @@ load_messages() {
 			M_DONE_PASSWORD="Passwort"
 			M_DONE_SAVED="Diese Zugangsdaten stehen auch in %s"
 			M_DONE_UPDATE="Zum Aktualisieren führen Sie später denselben Befehl erneut aus."
+			M_UNRAID="Unter Unraid installieren Sie Cinephage über den Reiter Apps: Suchen Sie nach »cinephage«. Was von hier aus installiert würde, wäre nach dem nächsten Neustart weg."
+			M_SYNOLOGY="Auf einem Synology wird Cinephage über den Container Manager installiert. Folgen Sie dieser Seite: %s"
+			M_PVE_ROOT="Führen Sie diesen Befehl als root auf dem Proxmox-Server aus."
+			M_PVE_TEXT="Dieser Server ist ein Proxmox: Alles wird in einem eigenen LXC-Container installiert, ohne Docker."
+			M_PVE_FOLDER="Ein Ordner dieses Servers"
+			M_PVE_DISK="Eine neue virtuelle Festplatte in %s (%s GB frei)"
+			M_PVE_DISK_SIZE="Größe in GB (Enter für %s)"
+			M_PVE_OWNER="Dieser Ordner und sein Inhalt gehören root: Der Container könnte dort nicht schreiben. Cinephage übergeben? (J/n)"
+			M_PVE_SYSTEM_FOLDER="er gehört zum System, wählen Sie lieber einen Ordner darin"
+			M_PVE_COMMA="sein Name enthält ein Komma, das Proxmox nicht annimmt"
+			M_PVE_NO_STORAGE="Kein Speicher dieses Proxmox nimmt Container an. Erlauben Sie »Container« auf einem davon (Rechenzentrum > Speicher) und führen Sie den Befehl erneut aus."
+			M_PVE_OTHER="Der Container %s heißt schon »cinephage« und stammt nicht von hier. Es wurde nichts geändert. Stammt er von den Community-Skripten, geben Sie zum Aktualisieren in seiner Konsole update ein."
+			M_PVE_CREATING="Container wird erstellt..."
+			M_PVE_NO_NETWORK="Der Container %s hat keinen Zugang zum Internet. Prüfen Sie sein Netzwerk in Proxmox und führen Sie den Befehl erneut aus."
+			M_PVE_SOURCES="Cinephage wird heruntergeladen..."
+			M_PVE_SYSTEM="Systemwerkzeuge werden installiert. Das dauert einige Minuten..."
+			M_PVE_PROGRAMS="Programme werden installiert..."
+			M_PVE_BUILDING="Cinephage wird gebaut. Das dauert einige Minuten..."
+			M_PVE_CONTAINER="Container"
 			;;
 		es*)
 			M_WELCOME="Instalación de Cinephage"
@@ -216,6 +258,25 @@ load_messages() {
 			M_DONE_PASSWORD="Contraseña"
 			M_DONE_SAVED="Estos datos también se guardan en %s"
 			M_DONE_UPDATE="Para actualizar más adelante, vuelva a ejecutar el mismo comando."
+			M_UNRAID="En Unraid, instale Cinephage desde la pestaña Apps: busque «cinephage». Lo que se instalara desde aquí desaparecería al reiniciar."
+			M_SYNOLOGY="En un Synology, Cinephage se instala desde Container Manager. Siga esta página: %s"
+			M_PVE_ROOT="Ejecute este comando como root en el servidor Proxmox."
+			M_PVE_TEXT="Este servidor es un Proxmox: todo se instalará en un contenedor LXC aparte, sin Docker."
+			M_PVE_FOLDER="Una carpeta de este servidor"
+			M_PVE_DISK="Un nuevo disco virtual en %s (%s GB libres)"
+			M_PVE_DISK_SIZE="Tamaño en GB (Intro para %s)"
+			M_PVE_OWNER="Esta carpeta y su contenido pertenecen a root: el contenedor no podría escribir en ella. ¿Dárselos a Cinephage? (S/n)"
+			M_PVE_SYSTEM_FOLDER="pertenece al sistema, elija mejor una carpeta dentro de ella"
+			M_PVE_COMMA="su nombre contiene una coma, que Proxmox no acepta"
+			M_PVE_NO_STORAGE="Ningún almacenamiento de este Proxmox admite contenedores. Permita «Contenedor» en uno de ellos (Centro de datos > Almacenamiento) y vuelva a ejecutar este comando."
+			M_PVE_OTHER="El contenedor %s ya se llama «cinephage» y no viene de aquí. No se ha cambiado nada. Si viene de los scripts de la comunidad, escriba update en su consola para actualizarlo."
+			M_PVE_CREATING="Creando el contenedor..."
+			M_PVE_NO_NETWORK="El contenedor %s no tiene acceso a Internet. Compruebe su red en Proxmox y vuelva a ejecutar este comando."
+			M_PVE_SOURCES="Descargando Cinephage..."
+			M_PVE_SYSTEM="Instalando las herramientas del sistema. Tarda unos minutos..."
+			M_PVE_PROGRAMS="Instalando los programas..."
+			M_PVE_BUILDING="Construyendo Cinephage. Tarda unos minutos..."
+			M_PVE_CONTAINER="Contenedor"
 			;;
 		ru*)
 			M_WELCOME="Установка Cinephage"
@@ -281,6 +342,25 @@ load_messages() {
 			M_DONE_PASSWORD="Пароль"
 			M_DONE_SAVED="Эти данные также сохранены в %s"
 			M_DONE_UPDATE="Чтобы обновить позже, запустите ту же команду снова."
+			M_UNRAID="В Unraid установите Cinephage на вкладке Apps: найдите «cinephage». Всё, что установлено отсюда, исчезнет после перезагрузки."
+			M_SYNOLOGY="На Synology Cinephage устанавливается через Container Manager. Следуйте этой странице: %s"
+			M_PVE_ROOT="Запустите эту команду от имени root на сервере Proxmox."
+			M_PVE_TEXT="Это сервер Proxmox: всё будет установлено в отдельный контейнер LXC, без Docker."
+			M_PVE_FOLDER="Папка на этом сервере"
+			M_PVE_DISK="Новый виртуальный диск в %s (свободно %s ГБ)"
+			M_PVE_DISK_SIZE="Размер в ГБ (Enter — %s)"
+			M_PVE_OWNER="Эта папка и её содержимое принадлежат root: контейнер не сможет в неё писать. Передать их Cinephage? (Д/н)"
+			M_PVE_SYSTEM_FOLDER="она принадлежит системе, выберите папку внутри неё"
+			M_PVE_COMMA="в её названии есть запятая, а Proxmox это не принимает"
+			M_PVE_NO_STORAGE="Ни одно хранилище этого Proxmox не принимает контейнеры. Разрешите «Контейнер» в одном из них (Датацентр > Хранилище) и запустите команду снова."
+			M_PVE_OTHER="Контейнер %s уже называется «cinephage» и создан не здесь. Ничего не изменено. Если он из скриптов сообщества, введите update в его консоли, чтобы обновить его."
+			M_PVE_CREATING="Создание контейнера..."
+			M_PVE_NO_NETWORK="У контейнера %s нет доступа к Интернету. Проверьте его сеть в Proxmox и запустите команду снова."
+			M_PVE_SOURCES="Загрузка Cinephage..."
+			M_PVE_SYSTEM="Установка системных инструментов. Это займёт несколько минут..."
+			M_PVE_PROGRAMS="Установка программ..."
+			M_PVE_BUILDING="Сборка Cinephage. Это займёт несколько минут..."
+			M_PVE_CONTAINER="Контейнер"
 			;;
 		*)
 			M_WELCOME="Cinephage installer"
@@ -346,6 +426,25 @@ load_messages() {
 			M_DONE_PASSWORD="Password"
 			M_DONE_SAVED="This login is also saved in %s"
 			M_DONE_UPDATE="To update later, run the same command again."
+			M_UNRAID="On Unraid, install Cinephage from the Apps tab: search for 'cinephage'. Anything installed from here would be gone after the next restart."
+			M_SYNOLOGY="On a Synology, Cinephage is installed from Container Manager. Follow this page: %s"
+			M_PVE_ROOT="Run this command as root on the Proxmox server."
+			M_PVE_TEXT="This server runs Proxmox: everything goes in an LXC container of its own, without Docker."
+			M_PVE_FOLDER="A folder of this server"
+			M_PVE_DISK="A new virtual disk in %s (%s GB free)"
+			M_PVE_DISK_SIZE="Size in GB (Enter for %s)"
+			M_PVE_OWNER="This folder and what is in it belong to root: the container could not write there. Give them to Cinephage? (Y/n)"
+			M_PVE_SYSTEM_FOLDER="it belongs to the system, choose a folder inside it instead"
+			M_PVE_COMMA="its name has a comma, which Proxmox does not accept"
+			M_PVE_NO_STORAGE="No storage of this Proxmox accepts containers. Allow 'Container' on one of them (Datacenter > Storage), then run this command again."
+			M_PVE_OTHER="Container %s is already called 'cinephage' and was not made here. Nothing was changed. If it comes from the community scripts, type update in its console to update it."
+			M_PVE_CREATING="Creating the container..."
+			M_PVE_NO_NETWORK="Container %s has no access to the Internet. Check its network in Proxmox, then run this command again."
+			M_PVE_SOURCES="Downloading Cinephage..."
+			M_PVE_SYSTEM="Installing the tools of the system. This takes a few minutes..."
+			M_PVE_PROGRAMS="Installing the programs..."
+			M_PVE_BUILDING="Building Cinephage. This takes a few minutes..."
+			M_PVE_CONTAINER="Container"
 			;;
 	esac
 }
@@ -520,6 +619,8 @@ menu_text() {
 		files) echo "$M_ACTION_FILES" ;;
 		folder) echo "$M_ACTION_FOLDER" ;;
 		cancel) echo "$M_ACTION_CANCEL" ;;
+		server_folder) echo "$M_PVE_FOLDER" ;;
+		server_disk) echo "$PVE_DISK_TEXT" ;;
 		en) echo "English" ;;
 		fr) echo "Français" ;;
 		de) echo "Deutsch" ;;
@@ -739,7 +840,9 @@ network_address() {
 	fi
 }
 
-setting() { sed -n "s/^$1=//p" "$FOLDER/.env" 2>/dev/null; }
+# How to read the .env of the install; a container has its own.
+SETTINGS=()
+setting() { [ ${#SETTINGS[@]} = 0 ] || "${SETTINGS[@]}" 2>/dev/null | sed -n "s/^$1=//p"; }
 
 wait_until_ready() {
 	local deadline=$((SECONDS + 300))
@@ -787,7 +890,13 @@ choose_language() {
 # For the next time the command runs.
 save_language() {
 	[ -n "$LANGUAGE_TO_SAVE" ] || return 0
-	printf '\n# The language of the installer.\nCINEPHAGE_LANG=%s\n' "$LANGUAGE_TO_SAVE" >>"$FOLDER/.env"
+	local lines
+	lines="$(printf '\n# The language of the installer.\nCINEPHAGE_LANG=%s' "$LANGUAGE_TO_SAVE")"
+	if [ "$IS_PROXMOX" = 1 ]; then
+		in_container sh -c 'echo "$1" >>/config/.env' sh "$lines"
+	else
+		echo "$lines" >>"$FOLDER/.env"
+	fi
 }
 
 show_files() {
@@ -803,24 +912,374 @@ show_files() {
 
 # Shows the answers and asks what to do with them; the answer lands in CHOICE.
 ask_action() {
+	local place=("$M_SUMMARY_INSTALL" "$FOLDER $SOFT(docker-compose.yaml, .env)$RESET")
+	local actions=(install files folder cancel)
+	if [ "$IS_PROXMOX" = 1 ]; then
+		place=("$M_PVE_CONTAINER" "cinephage $SOFT($STORAGE, 20 GB)$RESET")
+		actions=(install cancel)
+	fi
 	while :; do
 		printf '\n  %s┌%s  %s%s%s\n' "$ACCENT" "$RESET" "$STRONG" "$M_SUMMARY" "$RESET"
 		rows "$ACCENT" \
 			"$M_SUMMARY_FOLDER" "$MEDIA" \
 			"$M_SUMMARY_CLIENT" "$(name_of "$1")" \
 			"$M_SUMMARY_SERVER" "$(name_of "$2")" \
-			"$M_SUMMARY_INSTALL" "$FOLDER $SOFT(docker-compose.yaml, .env)$RESET"
+			"${place[@]}"
 		printf '  %s└%s\n\n' "$ACCENT" "$RESET"
 		CHOICE=install
 		[ "${CINEPHAGE_YES:-}" != 1 ] || return 0
-		ask_choice "" "" "" install files folder cancel
+		ask_choice "" "" "" "${actions[@]}"
 		[ "$CHOICE" = folder ] || return 0
 		echo
 		ask_folder check_install_folder "$FOLDER"
 		FOLDER="$CHOICE"
+		place[1]="$FOLDER $SOFT(docker-compose.yaml, .env)$RESET"
 	done
 }
 
+# The code lands in CHOICE, empty for later.
+ask_plex_claim() {
+	CHOICE=""
+	[ "${CINEPHAGE_YES:-}" != 1 ] || return 0
+	echo
+	wrapped "$M_PLEX_CLAIM"
+	ask "$M_PLEX_ASK"
+	CHOICE="$REPLY"
+}
+
+# show_done <address> <address from the network> <label of the place> <place> <file with the login>
+show_done() {
+	local links=("$M_DONE_OPEN" "$LINK$1$RESET")
+	[ -z "$2" ] || links+=("$M_DONE_NETWORK" "$2")
+	links+=("$3" "$4")
+	printf '\n  %s┌  √ %s%s\n  %s│%s\n' "$GOOD" "$M_DONE" "$RESET" "$GOOD" "$RESET"
+	rows "$GOOD" "${links[@]}"
+
+	# Plex and Emby create their own account; the others got this one.
+	local id programs=""
+	for id in $CLIENT $SERVER; do
+		case "$id" in none | plex | emby) ;; *) programs="$programs${programs:+, }$(name_of "$id")" ;; esac
+	done
+	if [ -n "$programs" ]; then
+		printf '  %s│\n  │%s  %s%s%s\n' "$GOOD" "$RESET" "$STRONG" "$(say "$M_DONE_LOGIN" "$programs")" "$RESET"
+		rows "$GOOD" \
+			"$M_DONE_USER" "$(setting STACK_USERNAME)" \
+			"$M_DONE_PASSWORD" "$(setting STACK_PASSWORD)"
+		printf '  %s│%s  %s%s%s\n' "$GOOD" "$RESET" "$SOFT" "$(say "$M_DONE_SAVED" "$5")" "$RESET"
+	fi
+	printf '  %s└%s\n\n  %s%s%s\n\n' "$GOOD" "$RESET" "$SOFT" "$M_DONE_UPDATE" "$RESET"
+}
+
+# ---- Systems with their own way ----------------------------------------------
+
+IS_PROXMOX=0
+detect_system() {
+	if [ -f /etc/unraid-version ]; then
+		stop "$M_UNRAID"
+	elif [ -f /etc/synoinfo.conf ]; then
+		stop "$M_SYNOLOGY" "https://docs.cinephage.net/getting-started/installation/synology"
+	elif command -v pveversion >/dev/null 2>&1 && [ -d /etc/pve/lxc ]; then
+		[ "$(id -u)" = 0 ] || stop "$M_PVE_ROOT"
+		# Its tools write a page of warnings when the language is not installed there.
+		export LC_ALL=C.UTF-8
+		IS_PROXMOX=1
+	fi
+}
+
+# ---- Proxmox -----------------------------------------------------------------
+#
+# Docker does not belong on a Proxmox server. The same programs go in one
+# container of the system (LXC) instead, where Cinephage is built from its
+# sources by scripts/install-lxc.sh.
+
+PVE_TAG=cinephage-installer
+CONTAINER=""
+in_container() { pct exec "$CONTAINER" -- "$@"; }
+# Only the answers are there when the install was cut before its end.
+read_container_settings() { SETTINGS=(pct exec "$CONTAINER" -- sh -c 'cat /config/.env /config/answers.env 2>/dev/null'); }
+
+find_container() {
+	local config
+	config="$(grep -lE "^tags:.*$PVE_TAG" /etc/pve/lxc/*.conf 2>/dev/null | head -n 1)"
+	[ -n "$config" ] || return 1
+	CONTAINER="$(basename "$config" .conf)"
+	read_container_settings
+	[ "$(pct status "$CONTAINER")" = "status: running" ] || pct start "$CONTAINER" >/dev/null 2>&1
+}
+
+# best_storage <content>: the active storage for it with the most room, and that room in GB.
+best_storage() {
+	pvesm status --content "$1" 2>/dev/null |
+		awk '$3 == "active" && $6 > room { name = $1; room = $6 } END { if (name) print name, int(room / 1048576) }'
+}
+
+# The disk for data, where the server has one beside the disk of the system.
+data_folder() {
+	df -PTk 2>/dev/null | awk '
+		$2 ~ /^(ext[234]|xfs|btrfs|zfs|nfs4?|cifs|fuse\..*)$/ &&
+		$7 !~ /^\/($|boot|dev|etc|rpool|run|var)/ && $5 > room { folder = $7; room = $5 }
+		END { if (folder) print folder }'
+}
+
+# On top of the usual checks: the owner of this folder may change.
+check_server_folder() {
+	check_media_folder "$1" || return 1
+	FOLDER_PROBLEM="$M_PVE_SYSTEM_FOLDER"
+	case "$1" in
+		/ | /bin* | /boot* | /dev* | /etc* | /home | /lib* | /media | /mnt | /mnt/pve | /opt | /proc* | \
+			/root | /rpool | /run* | /sbin* | /srv | /sys* | /tmp* | /usr* | /var | /var/lib) return 1 ;;
+	esac
+	FOLDER_PROBLEM="$M_PVE_COMMA"
+	case "$1" in *,*) return 1 ;; esac
+	prepare_owner "$1"
+}
+
+# Decides who the programs run as, so that they can write in the folder. The
+# users of a container are other users for the server: 1000 inside is 101000
+# outside. A folder may also belong to a user of the server, who is then let in
+# the container under the same number.
+MAPPED_USER="" MAPPED_GROUP="" GIVE_FOLDER=0
+prepare_owner() {
+	local user group mode
+	RUN_UID=1000 RUN_GID=1000 MAPPED_USER="" MAPPED_GROUP="" GIVE_FOLDER=0
+	[ -e "$1" ] || { GIVE_FOLDER=1; return 0; }
+	read -r user group mode <<<"$(stat -c '%u %g %A' "$1")"
+
+	if [ "$user" = 0 ] && { [ "$group" = 0 ] || [ "${mode:5:1}" != w ]; }; then
+		if [ -n "$(find "$1" -mindepth 1 -maxdepth 1 -not -name lost+found 2>/dev/null | head -n 1)" ]; then
+			# Not without a person: this touches every file they have there.
+			FOLDER_PROBLEM="$M_FOLDER_DENIED"
+			[ "${CINEPHAGE_YES:-}" != 1 ] || return 1
+			ask_yes "$M_PVE_OWNER" || return 1
+		fi
+		GIVE_FOLDER=1
+		return 0
+	fi
+	if [ "$user" -ge 100000 ] && [ "$user" -lt 165536 ]; then
+		RUN_UID=$((user - 100000))
+	elif [ "$user" != 0 ]; then
+		RUN_UID="$user" MAPPED_USER="$user"
+	fi
+	if [ "$group" -ge 100000 ] && [ "$group" -lt 165536 ]; then
+		RUN_GID=$((group - 100000))
+	elif [ "$group" != 0 ]; then
+		RUN_GID="$group" MAPPED_GROUP="$group"
+	fi
+	# Users of a directory (LDAP) can have numbers no container has.
+	FOLDER_PROBLEM="$M_FOLDER_DENIED"
+	[ "$RUN_UID" -lt 65536 ] && [ "$RUN_GID" -lt 65536 ]
+}
+
+# Fills MEDIA with a folder of the server, or with "storage:size" for a new disk.
+ask_proxmox_media() {
+	local storage room folder size
+	read -r storage room <<<"$(best_storage rootdir)"
+	[ -n "$storage" ] || stop "$M_PVE_NO_STORAGE"
+	STORAGE="$storage"
+	if [ -n "${CINEPHAGE_MEDIA:-}" ]; then
+		MEDIA="$CINEPHAGE_MEDIA"
+		[[ "$MEDIA" =~ ^[A-Za-z][A-Za-z0-9_.-]*:[0-9]+$ ]] || check_server_folder "$MEDIA" ||
+			stop "$M_FOLDER_INVALID" "$FOLDER_PROBLEM"
+		return
+	fi
+
+	question 1 "$M_ASK_FOLDER"
+	wrapped "$M_ASK_FOLDER_HELP"
+	echo
+	# Room for the container itself, and some to spare.
+	room=$(((room - 25) * 9 / 10))
+	folder="$(data_folder)"
+	PVE_DISK_TEXT="$(say "$M_PVE_DISK" "$storage" "$room")"
+	if [ "$room" -lt 10 ]; then
+		CHOICE=server_folder
+	elif [ -n "$folder" ]; then
+		ask_choice "" "" "" server_folder server_disk
+	else
+		ask_choice "" "" "" server_disk server_folder
+	fi
+	echo
+	if [ "$CHOICE" = server_folder ]; then
+		ask_folder check_server_folder "${folder:-/srv/cinephage}${folder:+/media}"
+		MEDIA="$CHOICE"
+		return
+	fi
+	while :; do
+		ask "$(say "$M_PVE_DISK_SIZE" "$room")"
+		size="${REPLY:-$room}"
+		case "$size" in *[!0-9]*) continue ;; esac
+		[ "$size" -lt 1 ] || [ "$size" -gt "$room" ] || break
+	done
+	MEDIA="$storage:$size"
+}
+
+# The newest Debian 13 of Proxmox, downloaded where templates are kept.
+prepare_template() {
+	local storage name
+	read -r storage _ <<<"$(best_storage vztmpl)"
+	[ -n "$storage" ] || return 1
+	pveam update >/dev/null || true
+	# The list has the templates of every processor.
+	name="$(pveam available --section system | awk -v end="_$(dpkg --print-architecture).tar" \
+		'$2 ~ /^debian-13-standard/ && index($2, end) { print $2 }' | sort -V | tail -n 1)"
+	[ -n "$name" ] || { echo "No Debian 13 template. Proxmox VE 8.4 or newer is needed."; return 1; }
+	[[ "$(pveam list "$storage")" == *"$name"* ]] || pveam download "$storage" "$name" || return 1
+	TEMPLATE="$storage:vztmpl/$name"
+	echo "$TEMPLATE" >"$WORK/template"
+}
+
+# Lets one number through as itself, between those that are shifted.
+map_id() { # <u or g> <number> <file that allows it>
+	if [ -z "$2" ]; then
+		echo "lxc.idmap: $1 0 100000 65536"
+		return
+	fi
+	grep -qxF "root:$2:1" "$3" || echo "root:$2:1" >>"$3"
+	echo "lxc.idmap: $1 0 100000 $2"
+	echo "lxc.idmap: $1 $2 $2 1"
+	echo "lxc.idmap: $1 $(($2 + 1)) $((100001 + $2)) $((65535 - $2))"
+}
+
+create_container() {
+	local id bridge cores number=0 sub options
+	id="$(pvesh get /cluster/nextid)" || return 1
+	bridge="$(ip -4 route show default | sed -n 's/.* dev \(vmbr[^ ]*\).*/\1/p' | head -n 1)"
+	cores="$(nproc)"
+	[ "$cores" -le 4 ] || cores=4
+
+	options=(
+		--hostname cinephage --tags "$PVE_TAG" --unprivileged 1 --features nesting=1 --onboot 1
+		--cores "$cores" --memory 4096 --swap 2048 --rootfs "$STORAGE:20" --timezone host
+		--net0 "name=eth0,bridge=${bridge:-vmbr0},ip=dhcp"
+	)
+	case "$MEDIA" in
+		/*)
+			mkdir -p "$MEDIA" || return 1
+			[ "$GIVE_FOLDER" = 0 ] || chown -R "$((100000 + RUN_UID)):$((100000 + RUN_GID))" "$MEDIA" || return 1
+			options+=(--mp0 "$MEDIA,mp=/data")
+			# A disk mounted inside the folder does not follow by itself.
+			while IFS= read -r sub; do
+				number=$((number + 1))
+				options+=("--mp$number" "$sub,mp=/data${sub#"$MEDIA"}")
+			done < <(findmnt -rno TARGET | sed 's/\\x20/ /g' | awk -v top="$MEDIA/" 'index($0, top) == 1')
+			;;
+		*) options+=(--mp0 "$MEDIA,mp=/data") ;;
+	esac
+	echo "$id" >"$WORK/id"
+	pct create "$id" "$(cat "$WORK/template")" "${options[@]}" || return 1
+	touch "$WORK/created"
+	if [ -n "$MAPPED_USER$MAPPED_GROUP" ]; then
+		{
+			map_id u "$MAPPED_USER" /etc/subuid
+			map_id g "$MAPPED_GROUP" /etc/subgid
+		} >>"/etc/pve/lxc/$id.conf"
+	fi
+	pct start "$id" || return 1
+	CONTAINER="$id"
+	in_container mkdir -p /config || return 1
+	in_container sh -c 'umask 077; cat >/config/answers.env' <<-ANSWERS
+		TZ=$(time_zone)
+		PUID=$RUN_UID
+		PGID=$RUN_GID
+		STACK_CLIENT=$1
+		STACK_SERVER=$2
+	ANSWERS
+}
+
+make_container() { prepare_template && create_container "$@"; }
+
+# Removes a container that is not complete, also after Ctrl+C: nothing of the
+# user is in it, and a folder of the server given to it stays.
+discard_container() {
+	local id
+	[ -f "$WORK/creating" ] || return 0
+	# It goes on in the background after Ctrl+C.
+	wait
+	[ -f "$WORK/created" ] || return 0
+	id="$(cat "$WORK/id")"
+	pct stop "$id" >/dev/null 2>&1
+	pct destroy "$id" --purge >/dev/null 2>&1
+}
+
+wait_for_network() {
+	local deadline=$((SECONDS + 60))
+	until in_container getent hosts deb.debian.org; do
+		[ "$SECONDS" -lt "$deadline" ] || return 1
+		sleep 1
+	done
+}
+
+# Puts the sources of the newest version in the container, unless it has them.
+send_sources() {
+	local source="${CINEPHAGE_SOURCE:-}" version file="$WORK/sources.tar.gz"
+	if [ -z "$source" ]; then
+		version="$(curl -fsSL --retry 3 https://api.github.com/repos/Cinephage/Cinephage/releases/latest |
+			sed -n 's/^ *"tag_name": *"\([^"]*\)".*/\1/p')"
+		[ -n "$version" ] || return 1
+		source="https://github.com/Cinephage/Cinephage/archive/refs/tags/$version.tar.gz"
+	elif [ -f "$source" ]; then
+		version="local-$(sha256sum "$source" | cut -c 1-12)"
+	else
+		version="$source"
+	fi
+	[ "$(in_container cat /opt/cinephage/version.env 2>/dev/null)" != "APP_VERSION=$version" ] || return 0
+	[ "$(in_container cat /opt/cinephage.new/version.env 2>/dev/null)" != "APP_VERSION=$version" ] || return 0
+	if [ -f "$source" ]; then
+		file="$source"
+	else
+		curl -fsSL --retry 3 "$source" -o "$file" || return 1
+	fi
+	pct push "$CONTAINER" "$file" /root/sources.tar.gz &&
+		in_container sh -c 'rm -rf /opt/cinephage.new && mkdir /opt/cinephage.new &&
+			tar -xzf /root/sources.tar.gz -C /opt/cinephage.new --strip-components=1 --no-same-owner &&
+			rm /root/sources.tar.gz && echo "APP_VERSION=$1" >/opt/cinephage.new/version.env' sh "$version"
+}
+
+# From the new sources when there are some, otherwise from the installed ones.
+container_step() {
+	in_container sh -c 'folder=/opt/cinephage.new; [ -d "$folder" ] || folder=/opt/cinephage
+		exec bash "$folder/scripts/install-lxc.sh" "$@"' sh "$@"
+}
+
+install_on_proxmox() { # <is new> <client> <server>
+	local claim="" address port
+	WORK="$(mktemp -d)"
+	trap 'discard_container; rm -rf "$WORK"' EXIT
+	echo
+	if [ "$1" = 1 ]; then
+		touch "$WORK/creating"
+		quietly "$M_PVE_CREATING" make_container "$2" "$3" || stop "$M_STEP_FAILED"
+		rm "$WORK/creating"
+		CONTAINER="$(cat "$WORK/id")"
+		read_container_settings
+	fi
+	wait_for_network >/dev/null 2>&1 || stop "$M_PVE_NO_NETWORK" "$CONTAINER"
+	quietly "$M_PVE_SOURCES" send_sources || stop "$M_STEP_FAILED"
+	quietly "$M_PVE_SYSTEM" container_step system || stop "$M_STEP_FAILED"
+	quietly "$M_PVE_PROGRAMS" container_step programs || stop "$M_STEP_FAILED"
+	quietly "$M_PVE_BUILDING" container_step build || stop "$M_STEP_FAILED"
+	if [ "$1" = 1 ] && [ "$3" = plex ]; then
+		ask_plex_claim
+		claim="$CHOICE"
+	fi
+	quietly "$M_CONFIGURING" container_step start "$claim" || stop "$M_STEP_FAILED"
+
+	save_language
+	port="$(setting CINEPHAGE_PORT)"
+	address="$(in_container ip -4 -o address show dev eth0 | sed -n 's/.* inet \([0-9.]*\).*/\1/p' | head -n 1)"
+	address="http://$address:$port"
+	quietly "$M_WAITING" wait_until_ready "$address" || stop "$M_NOT_READY" "$address"
+	show_done "$address" "" "$M_PVE_CONTAINER" "$CONTAINER (cinephage)" "/config/.env"
+}
+
+# The programs of an install made earlier, which can have been edited since.
+installed_among() {
+	local id
+	for id in "$@"; do
+		! grep -q "^  $id:" "$FOLDER/docker-compose.yaml" || echo "$id"
+	done
+}
+
+CLIENT="" SERVER=""
 main() {
 	use_colors
 	detect_user
@@ -828,31 +1287,52 @@ main() {
 	(: </dev/tty) 2>/dev/null && HAS_TERMINAL=1
 	find_install_folder
 	local image="${CINEPHAGE_IMAGE:-ghcr.io/cinephage/cinephage:latest}"
-	local is_new=1 action=install client server
-	[ ! -f "$FOLDER/docker-compose.yaml" ] || is_new=0
+	local is_new=1 action=install
+	if [ -f "$FOLDER/docker-compose.yaml" ]; then
+		is_new=0
+		SETTINGS=(cat "$FOLDER/.env")
+	elif [ -d /etc/pve/lxc ] && find_container; then
+		is_new=0
+	fi
 
 	banner
 	choose_language
+	detect_system
 	printf '  %s%s%s\n' "$STRONG" "$M_WELCOME" "$RESET"
 	if [ "$is_new" = 1 ]; then
 		printf '  %s%s%s\n' "$SOFT" "$M_WELCOME_TEXT" "$RESET"
-		ask_media_folder
+		if [ "$IS_PROXMOX" = 1 ]; then
+			local other
+			other="$(pct list | awk '$NF == "cinephage" { print $1; exit }')"
+			[ -z "$other" ] || stop "$M_PVE_OTHER" "$other"
+			printf '  %s%s%s\n' "$SOFT" "$M_PVE_TEXT" "$RESET"
+			ask_proxmox_media
+		else
+			ask_media_folder
+		fi
 		ask_choice 2 "$M_ASK_CLIENT" "${CINEPHAGE_CLIENT:-}" "${CLIENT_IDS[@]}"
-		client="$CHOICE"
+		CLIENT="$CHOICE"
 		ask_choice 3 "$M_ASK_SERVER" "${CINEPHAGE_SERVER:-}" "${SERVER_IDS[@]}"
-		server="$CHOICE"
+		SERVER="$CHOICE"
 
-		ask_action "$client" "$server"
+		ask_action "$CLIENT" "$SERVER"
 		action="$CHOICE"
 		[ "$action" != cancel ] || stop "$M_CANCELLED"
-		if ! { make_folder "$MEDIA" && make_folder "$MEDIA/downloads"; }; then
+		if [ "$IS_PROXMOX" = 0 ] && ! { make_folder "$MEDIA" && make_folder "$MEDIA/downloads"; }; then
 			stop "$M_FOLDER_INVALID" "$M_FOLDER_DENIED"
 		fi
+	elif [ "$IS_PROXMOX" = 1 ]; then
+		step "$M_UPDATING" "LXC $CONTAINER"
+		CLIENT="$(setting STACK_CLIENT)" SERVER="$(setting STACK_SERVER)"
 	else
 		save_language
 		step "$M_UPDATING" "$FOLDER"
 	fi
 
+	if [ "$IS_PROXMOX" = 1 ]; then
+		install_on_proxmox "$is_new" "$CLIENT" "$SERVER"
+		return
+	fi
 	prepare_docker
 
 	if [ "$is_new" = 1 ]; then
@@ -865,9 +1345,10 @@ main() {
 		[ "$(uname -s)" = Linux ] || storage=volumes
 		quietly "$M_PREPARING" "${DOCKER[@]}" run --rm --entrypoint node --user "$RUN_UID:$RUN_GID" \
 			--volume "$FOLDER:/out" "$image" \
-			scripts/install-stack.js generate --media "$MEDIA" --client "$client" --server "$server" \
+			scripts/install-stack.js generate --media "$MEDIA" --client "$CLIENT" --server "$SERVER" \
 			--timezone "$(time_zone)" --busy "$(busy_ports)" --puid "$RUN_UID" --pgid "$RUN_GID" \
 			--storage "$storage" --image "$image" || stop "$M_STEP_FAILED"
+		SETTINGS=(cat "$FOLDER/.env")
 		remember_install_folder
 		save_language
 		if [ "$action" = files ]; then
@@ -884,11 +1365,9 @@ main() {
 	quietly "$M_CONFIGURING" "${COMPOSE[@]}" --profile setup run --rm setup || stop "$M_STEP_FAILED"
 
 	local claim=""
-	if [ "$is_new" = 1 ] && [ "$server" = plex ] && [ "${CINEPHAGE_YES:-}" != 1 ]; then
-		echo
-		wrapped "$M_PLEX_CLAIM"
-		ask "$M_PLEX_ASK"
-		claim="$REPLY"
+	if [ "$is_new" = 1 ] && [ "$SERVER" = plex ]; then
+		ask_plex_claim
+		claim="$CHOICE"
 	fi
 	# sudo hands no variable over by itself.
 	if [ "${DOCKER[0]}" = sudo ]; then
@@ -903,26 +1382,9 @@ main() {
 	address="http://localhost:$port"
 	quietly "$M_WAITING" wait_until_ready "$address" || stop "$M_NOT_READY" "$address"
 
-	local links=("$M_DONE_OPEN" "$LINK$address$RESET")
 	network="$(network_address)"
-	[ -z "$network" ] || links+=("$M_DONE_NETWORK" "http://$network:$port")
-	links+=("$M_SUMMARY_INSTALL" "$FOLDER")
-	printf '\n  %s┌  √ %s%s\n  %s│%s\n' "$GOOD" "$M_DONE" "$RESET" "$GOOD" "$RESET"
-	rows "$GOOD" "${links[@]}"
-
-	# Plex and Emby create their own account; the others got this one.
-	local id programs=""
-	for id in qbittorrent transmission deluge sabnzbd nzbget jellyfin; do
-		! grep -q "^  $id:" "$FOLDER/docker-compose.yaml" || programs="$programs${programs:+, }$(name_of "$id")"
-	done
-	if [ -n "$programs" ]; then
-		printf '  %s│\n  │%s  %s%s%s\n' "$GOOD" "$RESET" "$STRONG" "$(say "$M_DONE_LOGIN" "$programs")" "$RESET"
-		rows "$GOOD" \
-			"$M_DONE_USER" "$(setting STACK_USERNAME)" \
-			"$M_DONE_PASSWORD" "$(setting STACK_PASSWORD)"
-		printf '  %s│%s  %s%s%s\n' "$GOOD" "$RESET" "$SOFT" "$(say "$M_DONE_SAVED" "$FOLDER/.env")" "$RESET"
-	fi
-	printf '  %s└%s\n\n  %s%s%s\n\n' "$GOOD" "$RESET" "$SOFT" "$M_DONE_UPDATE" "$RESET"
+	CLIENT="$(installed_among "${CLIENT_IDS[@]}")" SERVER="$(installed_among "${SERVER_IDS[@]}")"
+	show_done "$address" "${network:+http://$network:$port}" "$M_SUMMARY_INSTALL" "$FOLDER" "$FOLDER/.env"
 }
 
 # Last line, so that a download cut in the middle runs nothing.
