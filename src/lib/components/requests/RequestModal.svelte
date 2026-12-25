@@ -635,7 +635,7 @@
 				</div>
 			{/if}
 
-			{#if offersQuality && counts?.maxResolution}
+			{#if !isMusic && counts?.maxResolution}
 				<p class="text-xs text-base-content/50">
 					{m.requests_maxResolution({ resolution: counts.maxResolution })}
 				</p>
