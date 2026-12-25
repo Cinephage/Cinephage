@@ -929,7 +929,7 @@
 	"downloadClientModal_editTitle": "Edit Download Client",
 	"downloadClientModal_failedToSave": "Failed to save",
 	"downloadClientModal_importRecovery": "Replace bad downloads",
-	"downloadClientModal_importRecoveryDescription": "Movies and series only. When a finished automatic download has no video, only videos that are too small, or other episodes than its title names, another release is searched for. A download without any video is also removed; the others stay in the client and on disk. At most 3 times a day per movie or episode, and at most 5 downloads are replaced per hour. When off, such a download is only reported and blocklisted.",
+	"downloadClientModal_importRecoveryDescription": "Movies and series only. Another release is searched for when a finished automatic download has only files that cannot be a video, only videos that are too small, or other episodes than its title names. The download is also removed from the client with its data, except when it has other episodes. Torrents are deleted in every import mode and without waiting for seed goals; those from private trackers stay by default, and rTorrent and aria2 keep the files. Usenet data is only deleted when the import mode is Move. Doubtful cases are left alone. At most 3 times a day per movie or episode, and at most 5 downloads are replaced per hour. When off, such a download is only reported and usually blocklisted; nothing is searched for or removed.",
 	"downloadClientModal_importRecoveryEnabled": "Replace bad downloads automatically",
 	"downloadClientModal_localPath": "Local Path",
 	"downloadClientModal_mountModeHint": "Mount Mode enables .strm imports.",
