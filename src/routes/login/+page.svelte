@@ -9,6 +9,7 @@
 	import { runPlexPopupFlow, type PlexPinStart } from '#lib/auth/plex-popup.js';
 	import { ensureVersionPrefix } from '#lib/version.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import TwoFactorChallenge from '#lib/components/auth/TwoFactorChallenge.svelte';
 
 	const GITHUB_URL = 'https://github.com/Cinephage/Cinephage';
 	const DISCORD_URL = 'https://discord.gg/scGCBTSWEt';
@@ -19,6 +20,8 @@
 	let password = $state('');
 	let rememberMe = $state(false);
 	let isLoading = $state(false);
+	/** The password was right, and the account also wants a code. */
+	let needsCode = $state(false);
 	// The callback's ?oidc_error is read once, on arrival.
 	let error = $state(untrack(() => signInErrorMessage(data.oidcError, 'oidc')));
 	let showPassword = $state(false);
@@ -232,6 +235,14 @@
 		}
 	}
 
+	/**
+	 * Refresh all server load data (root layout now carries user identity)
+	 * before entering the app.
+	 */
+	async function enterApp() {
+		await goto(resolvePath('/'), { refreshAll: true });
+	}
+
 	async function handleSubmit() {
 		error = '';
 		isLoading = true;
@@ -255,9 +266,13 @@
 				return;
 			}
 
-			// Refresh all server load data (root layout now carries user
-			// identity) before entering the app.
-			await goto(resolvePath('/'), { refreshAll: true });
+			if (result.data && 'twoFactorRedirect' in result.data) {
+				password = '';
+				needsCode = true;
+				return;
+			}
+
+			await enterApp();
 		} catch (e) {
 			error = e instanceof Error ? e.message : m.login_unexpectedError();
 		} finally {
@@ -297,7 +312,15 @@
 				</div>
 			{/if}
 
-			{#if data.showPasswordForm}
+			{#if needsCode}
+				<TwoFactorChallenge
+					onVerified={enterApp}
+					onRestart={(message = '') => {
+						needsCode = false;
+						error = message;
+					}}
+				/>
+			{:else if data.showPasswordForm}
 				<form
 					onsubmit={(e) => {
 						e.preventDefault();
@@ -386,104 +409,8 @@
 				</form>
 			{/if}
 
-			{#if data.showPasswordForm && (data.plexSignIn || data.oidc || data.jellyfinSignIn || data.embySignIn)}
-				<div class="divider text-xs text-base-content/50">{m.login_or()}</div>
-			{/if}
-
-			{#if data.oidc}
-				<a
-					href={oidcHref}
-					class="btn w-full btn-outline {data.plexSignIn ? 'mb-2' : ''}"
-					class:btn-disabled={isLoading || plexLoading}
-					data-sveltekit-reload
-				>
-					<KeyRound class="h-4 w-4" />
-					{m.login_oidcSignIn({ provider: data.oidc.buttonLabel })}
-				</a>
-			{/if}
-
-			{#if data.plexSignIn}
-				<button
-					type="button"
-					class="btn w-full border-[#e5a00d] bg-[#e5a00d] text-black hover:border-[#cc8f0b] hover:bg-[#cc8f0b]"
-					disabled={isLoading || plexLoading}
-					onclick={handlePlexSignIn}
-				>
-					{#if plexLoading}
-						<span class="loading loading-spinner">&#8203;</span>
-						{m.login_plexWaiting()}
-					{:else}
-						{m.login_plexSignIn()}
-					{/if}
-				</button>
-			{/if}
-
-			{#if data.jellyfinSignIn}
-				<button
-					type="button"
-					class="btn w-full btn-outline"
-					disabled={isLoading || jellyfinLoading}
-					onclick={handleJellyfinSignIn}
-				>
-					{#if jellyfinLoading}
-						<span class="loading loading-spinner">&#8203;</span>
-						{m.login_quickConnectWaiting()}
-					{:else}
-						<KeyRound class="h-4 w-4" />
-						{m.login_jellyfinSignIn()}
-					{/if}
-				</button>
-			{/if}
-
-			{#if data.embySignIn}
-				<button
-					type="button"
-					class="btn w-full btn-outline {data.jellyfinSignIn ? 'mt-2' : ''}"
-					disabled={isLoading || embyLoading}
-					onclick={() => (embyFormOpen = !embyFormOpen)}
-				>
-					<KeyRound class="h-4 w-4" />
-					{m.login_embySignIn()}
-				</button>
-			{/if}
-
-			{#if embyFormOpen}
-				<form
-					class="mt-2 space-y-2 rounded-box border border-base-content/10 p-3"
-					onsubmit={(e) => {
-						e.preventDefault();
-						handleEmbySignIn();
-					}}
-				>
-					<input
-						type="text"
-						class="input-bordered input w-full input-sm"
-						placeholder={m.login_embyUsernamePlaceholder()}
-						bind:value={embyUsername}
-						autocomplete="username"
-						required
-					/>
-					<input
-						type="password"
-						class="input-bordered input w-full input-sm"
-						placeholder={m.login_embyPasswordPlaceholder()}
-						bind:value={embyPassword}
-						autocomplete="current-password"
-						required
-					/>
-					<button
-						type="submit"
-						class="btn w-full btn-primary btn-sm"
-						disabled={embyLoading || !embyUsername || !embyPassword}
-					>
-						{#if embyLoading}
-							<span class="loading loading-spinner">&#8203;</span>
-							{m.action_signingIn()}
-						{:else}
-							{m.login_embySignIn()}
-						{/if}
-					</button>
-				</form>
+			{#if !needsCode}
+				{@render otherWays()}
 			{/if}
 
 			{#if jellyfin}
@@ -560,3 +487,105 @@
 		</div>
 	</div>
 </div>
+
+{#snippet otherWays()}
+	{#if data.showPasswordForm && (data.plexSignIn || data.oidc || data.jellyfinSignIn || data.embySignIn)}
+		<div class="divider text-xs text-base-content/50">{m.login_or()}</div>
+	{/if}
+
+	{#if data.oidc}
+		<a
+			href={oidcHref}
+			class="btn w-full btn-outline {data.plexSignIn ? 'mb-2' : ''}"
+			class:btn-disabled={isLoading || plexLoading}
+			data-sveltekit-reload
+		>
+			<KeyRound class="h-4 w-4" />
+			{m.login_oidcSignIn({ provider: data.oidc.buttonLabel })}
+		</a>
+	{/if}
+
+	{#if data.plexSignIn}
+		<button
+			type="button"
+			class="btn w-full border-[#e5a00d] bg-[#e5a00d] text-black hover:border-[#cc8f0b] hover:bg-[#cc8f0b]"
+			disabled={isLoading || plexLoading}
+			onclick={handlePlexSignIn}
+		>
+			{#if plexLoading}
+				<span class="loading loading-spinner">&#8203;</span>
+				{m.login_plexWaiting()}
+			{:else}
+				{m.login_plexSignIn()}
+			{/if}
+		</button>
+	{/if}
+
+	{#if data.jellyfinSignIn}
+		<button
+			type="button"
+			class="btn w-full btn-outline"
+			disabled={isLoading || jellyfinLoading}
+			onclick={handleJellyfinSignIn}
+		>
+			{#if jellyfinLoading}
+				<span class="loading loading-spinner">&#8203;</span>
+				{m.login_quickConnectWaiting()}
+			{:else}
+				<KeyRound class="h-4 w-4" />
+				{m.login_jellyfinSignIn()}
+			{/if}
+		</button>
+	{/if}
+
+	{#if data.embySignIn}
+		<button
+			type="button"
+			class="btn w-full btn-outline {data.jellyfinSignIn ? 'mt-2' : ''}"
+			disabled={isLoading || embyLoading}
+			onclick={() => (embyFormOpen = !embyFormOpen)}
+		>
+			<KeyRound class="h-4 w-4" />
+			{m.login_embySignIn()}
+		</button>
+	{/if}
+
+	{#if embyFormOpen}
+		<form
+			class="mt-2 space-y-2 rounded-box border border-base-content/10 p-3"
+			onsubmit={(e) => {
+				e.preventDefault();
+				handleEmbySignIn();
+			}}
+		>
+			<input
+				type="text"
+				class="input-bordered input w-full input-sm"
+				placeholder={m.login_embyUsernamePlaceholder()}
+				bind:value={embyUsername}
+				autocomplete="username"
+				required
+			/>
+			<input
+				type="password"
+				class="input-bordered input w-full input-sm"
+				placeholder={m.login_embyPasswordPlaceholder()}
+				bind:value={embyPassword}
+				autocomplete="current-password"
+				required
+			/>
+			<button
+				type="submit"
+				class="btn w-full btn-primary btn-sm"
+				disabled={embyLoading || !embyUsername || !embyPassword}
+			>
+				{#if embyLoading}
+					<span class="loading loading-spinner">&#8203;</span>
+					{m.action_signingIn()}
+				{:else}
+					{m.login_embySignIn()}
+				{/if}
+			</button>
+		</form>
+	{/if}
+{/snippet}

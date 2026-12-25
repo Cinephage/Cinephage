@@ -1,5 +1,5 @@
 /**
- * Auth integration tests for /api/streaming/library/* endpoints.
+ * Auth integration tests for /api/streaming/library/* and music track stream endpoints.
  *
  * These tests exercise the full authentication path:
  *   hooks.server.ts (API-key validation -> locals population) -> route handler
@@ -246,13 +246,14 @@ beforeEach(async () => {
 function makeEvent(
 	method: string,
 	apiKey: string | null,
-	cookie?: string
+	cookie?: string,
+	path = `/api/streaming/library/movie/${FILE_ID}`
 ): Parameters<typeof handle>[0]['event'] {
 	const headers = new Headers();
 	if (apiKey) headers.set('x-api-key', apiKey);
 	if (cookie) headers.set('cookie', cookie);
 
-	const request = new Request(`http://localhost/api/streaming/library/movie/${FILE_ID}`, {
+	const request = new Request(`http://localhost${path}`, {
 		method,
 		headers
 	});
@@ -381,6 +382,41 @@ describe('streaming library auth - signed-in session cookie', () => {
 
 	it('GET: returns 401 for an unknown or expired session cookie', async () => {
 		const res = await callViaHooks('GET', null, 'session=expired');
+		expect(res.status).toBe(401);
+	});
+});
+
+describe('streaming music track auth', () => {
+	const PATH = '/api/streaming/music/track/auth-track-1/stream';
+
+	// Only the hooks layer is under test here, so the route handler is stubbed.
+	async function callTrack(
+		method: string,
+		apiKey: string | null,
+		cookie?: string
+	): Promise<Response> {
+		const event = makeEvent(method, apiKey, cookie, PATH);
+		return handle({ event, resolve: async () => new Response(null, { status: 200 }) });
+	}
+
+	it.each(['GET', 'HEAD'])('%s: accepts a viewer session with no API key', async (method) => {
+		const res = await callTrack(method, null, 'session=user');
+		expect(res.status).toBe(200);
+		expect(verifyApiKeyMock).not.toHaveBeenCalled();
+	});
+
+	it('GET: still accepts a streaming key, as used by .strm files', async () => {
+		const res = await callTrack('GET', STREAMING_KEY);
+		expect(res.status).toBe(200);
+	});
+
+	it('GET: returns 401 with neither a key nor a session', async () => {
+		const res = await callTrack('GET', null);
+		expect(res.status).toBe(401);
+	});
+
+	it('GET: returns 401 for an invalid key even with a valid session cookie', async () => {
+		const res = await callTrack('GET', BAD_KEY, 'session=admin');
 		expect(res.status).toBe(401);
 	});
 });

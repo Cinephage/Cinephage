@@ -65,7 +65,10 @@ const MUSIC: MediaKind = {
 		import: true,
 		requests: false,
 		libraryExclusion: false,
-		bulkAdd: false,
+		// Discover's Music tab keeps its own select-mode/bulk-add modal (it has no
+		// flat grid to select across like movie/TV, only chart shelves), but the
+		// action itself exists - this bit only gates whether that UI renders.
+		bulkAdd: true,
 		contentFiltering: false
 	}
 };

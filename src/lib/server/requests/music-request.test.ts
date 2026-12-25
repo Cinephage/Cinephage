@@ -63,7 +63,15 @@ vi.mock('#lib/server/music/musicbrainz.js', () => ({
 }));
 
 const addAlbumFromReleaseGroup = vi.hoisted(() => vi.fn());
-vi.mock('#lib/server/music/add-album.js', () => ({ addAlbumFromReleaseGroup }));
+vi.mock('#lib/server/music/add-album.js', () => ({
+	addAlbumFromReleaseGroup,
+	addAlbumFromDeezer: (...args: unknown[]) => addAlbumFromDeezer(...args)
+}));
+
+const catalogAlbum = vi.hoisted(() => vi.fn());
+vi.mock('#lib/server/music/deezerCatalogAlbum.js', () => ({ catalogAlbum }));
+
+const addAlbumFromDeezer = vi.hoisted(() => vi.fn());
 
 const { getRequestService } = await import('./RequestService.js');
 const { getRequestSettingsService } = await import('./RequestSettingsService.js');
@@ -235,5 +243,61 @@ describe('music requests', () => {
 		const row = testDb.db.select().from(requests).where(eq(requests.id, created.id)).get();
 		expect(row?.status).toBe('fulfilled');
 		expect(row?.albumId).toBe('album-later');
+	});
+
+	it('takes a Deezer album MusicBrainz does not list, and approves it by that id', async () => {
+		catalogAlbum.mockResolvedValue({
+			album: { title: 'Greatest Hits', year: 2015, primaryType: 'Album', barcode: null },
+			artist: { name: 'Vince Guaraldi Trio' },
+			tracks: []
+		});
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'music', deezerAlbumId: '10847938' });
+		expect(created).toMatchObject({
+			mbid: null,
+			deezerAlbumId: '10847938',
+			title: 'Greatest Hits',
+			status: 'pending'
+		});
+		expect(getReleaseGroup).not.toHaveBeenCalled();
+		await expect(
+			svc.create(viewer(), { mediaType: 'music', deezerAlbumId: '10847938' })
+		).rejects.toMatchObject({ code: 'duplicate_request' });
+
+		insertAlbum('album-deezer', true);
+		addAlbumFromDeezer.mockResolvedValue({ albumId: 'album-deezer', created: true });
+		const approved = await svc.approve(created.id, admin());
+		expect(addAlbumFromDeezer).toHaveBeenCalledWith(
+			expect.objectContaining({ deezerAlbumId: '10847938', rootFolderId: 'rf-music' })
+		);
+		expect(addAlbumFromReleaseGroup).not.toHaveBeenCalled();
+		expect(approved.status).toBe('fulfilled');
+	});
+
+	it('treats the same album from either provider as one request', async () => {
+		catalogAlbum.mockResolvedValue({
+			album: { title: 'Discovery', year: 2001, primaryType: 'Album', barcode: null },
+			artist: { name: 'Daft Punk' },
+			tracks: []
+		});
+		const svc = getRequestService();
+		await svc.create(viewer(), { mediaType: 'music', mbid: MBID });
+		await expect(
+			svc.create(viewer(), { mediaType: 'music', deezerAlbumId: '302127' })
+		).rejects.toMatchObject({ code: 'duplicate_request' });
+	});
+
+	it('fulfils a Deezer request when the album arrives by another route', async () => {
+		catalogAlbum.mockResolvedValue({
+			album: { title: 'Discovery', year: 2001, primaryType: 'Album', barcode: null },
+			artist: { name: 'Daft Punk' },
+			tracks: []
+		});
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'music', deezerAlbumId: '302127' });
+		insertAlbum('album-manual', true);
+		expect(await svc.advanceFulfilledCatalogMusic()).toBe(1);
+		const row = testDb.db.select().from(requests).where(eq(requests.id, created.id)).get();
+		expect(row).toMatchObject({ status: 'fulfilled', albumId: 'album-manual' });
 	});
 });

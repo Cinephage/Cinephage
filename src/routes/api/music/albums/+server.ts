@@ -4,30 +4,42 @@ import { requireAdmin, requireAuth } from '#lib/server/auth/authorization.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
-import { searchAddedAlbums } from '#lib/server/music/MusicAutoSearch.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
-import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
+import { MusicBrainzError } from '#lib/server/music/musicbrainz.js';
+import { CatalogAlbumError } from '#lib/server/music/deezerCatalogAlbum.js';
+import { invalidatePageCache } from '#lib/server/music/pageCache.js';
 import {
-	musicBrainz,
-	MusicBrainzError,
-	pickPrimaryRelease
-} from '#lib/server/music/musicbrainz.js';
+	addOneMusicAlbum,
+	resolveMusicLibraryTarget,
+	AddAlbumValidationError,
+	UnknownMusicLibraryError
+} from '#lib/server/music/addAlbum.js';
 
 const logger = createChildLogger({ module: 'MusicAlbumsApi', logDomain: 'system' });
 
-const addAlbumSchema = z.object({
-	/** The release group (the work) picked from a search result. */
-	releaseGroupMbid: z.string().uuid(),
-	/** A specific edition; omitted means "pick the primary one". */
-	releaseMbid: z.string().uuid().optional().nullable(),
-	libraryId: z.string().optional().nullable(),
-	rootFolderId: z.string().optional().nullable(),
-	monitored: z.boolean().optional(),
-	/** Search the indexers as soon as the album is stored. */
-	searchOnAdd: z.boolean().default(false),
-	/** The album's own ladder; null inherits the artist/library/default. */
-	qualityProfileId: z.string().trim().min(1).nullable().optional()
-});
+const addAlbumSchema = z
+	.object({
+		/** The release group (the work) picked from a MusicBrainz search result. */
+		releaseGroupMbid: z.string().uuid().optional(),
+		/** A specific edition; omitted means "pick the primary one". Only with releaseGroupMbid. */
+		releaseMbid: z.string().uuid().optional().nullable(),
+		/**
+		 * A Deezer album id, when the caller already knows it and does not need
+		 * MusicBrainz identity - a Discover card, say. Skips MusicBrainz entirely:
+		 * the catalog is the record, same as a playlist row it cannot place there.
+		 */
+		deezerAlbumId: z.string().trim().min(1).optional(),
+		libraryId: z.string().optional().nullable(),
+		rootFolderId: z.string().optional().nullable(),
+		monitored: z.boolean().optional(),
+		/** Search the indexers as soon as the album is stored. */
+		searchOnAdd: z.boolean().default(false),
+		/** The album's own ladder; null inherits the artist/library/default. */
+		qualityProfileId: z.string().trim().min(1).nullable().optional()
+	})
+	.refine((value) => Boolean(value.releaseGroupMbid) !== Boolean(value.deezerAlbumId), {
+		message: 'Provide exactly one of releaseGroupMbid or deezerAlbumId'
+	});
 
 const listQuerySchema = z.object({
 	q: z.string().trim().max(200).optional(),
@@ -35,6 +47,7 @@ const listQuerySchema = z.object({
 	monitor: z.enum(['all', 'monitored', 'unmonitored']).default('all'),
 	libraryId: z.string().trim().min(1).optional(),
 	quality: z.string().trim().min(1).optional(),
+	release: z.enum(['Album', 'EP', 'Single']).optional(),
 	sort: z
 		.enum([
 			'artist-asc',
@@ -85,10 +98,11 @@ export const GET: RequestHandler = async (event) => {
 /**
  * POST /api/music/albums - add one album.
  *
- * The reference is a release *group*; the edition and its tracklist are fetched
- * here rather than trusted from the client, so a stale or hand-edited search
- * result cannot write a tracklist. Idempotent: re-adding an album returns the
- * existing row with `created: false`.
+ * Two references, same rule: the edition and its tracklist (MusicBrainz) or the
+ * catalog's own album and tracklist (Deezer) are fetched here rather than
+ * trusted from the client, so a stale or hand-edited search result cannot
+ * write a tracklist. Idempotent: re-adding an album returns the existing row
+ * with `created: false`.
  */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
@@ -114,70 +128,39 @@ export const POST: RequestHandler = async (event) => {
 			);
 		}
 
-		// An album added without a library goes to the default music library, with
-		// that library's default root folder - otherwise it is stored with no home
-		// and never shows up in a library view.
-		let libraryId = input.libraryId ?? null;
-		let rootFolderId = input.rootFolderId ?? null;
-		if (!libraryId) {
-			const musicLibraries = await getLibraryEntityService().listLibraries({ mediaType: 'music' });
-			const target =
-				musicLibraries.find((library) => library.isDefault) ?? musicLibraries[0] ?? null;
-			libraryId = target?.id ?? null;
-			rootFolderId = rootFolderId ?? target?.defaultRootFolderId ?? null;
-		}
+		const { libraryId, rootFolderId } = await resolveMusicLibraryTarget(
+			input.libraryId ?? null,
+			input.rootFolderId ?? null
+		);
 
-		if (input.libraryId) {
-			const musicLibraries = await getLibraryEntityService().listLibraries({ mediaType: 'music' });
-			if (!musicLibraries.some((library) => library.id === input.libraryId)) {
-				return Response.json({ error: 'That library does not hold music' }, { status: 400 });
+		const result = await addOneMusicAlbum(
+			{
+				releaseGroupMbid: input.releaseGroupMbid,
+				releaseMbid: input.releaseMbid,
+				deezerAlbumId: input.deezerAlbumId
+			},
+			{
+				libraryId,
+				rootFolderId,
+				monitored: input.monitored,
+				searchOnAdd: input.searchOnAdd,
+				qualityProfileId: input.qualityProfileId ?? null
 			}
-		}
+		);
 
-		const releaseGroup = await musicBrainz.getReleaseGroup(input.releaseGroupMbid);
-
-		let releaseMbid = input.releaseMbid ?? null;
-		const editions = await musicBrainz.getReleaseGroupReleases(releaseGroup.mbid);
-		if (releaseMbid && !editions.some((edition) => edition.mbid === releaseMbid)) {
-			return Response.json(
-				{ error: 'That edition does not belong to the release group' },
-				{ status: 400 }
-			);
-		}
-		if (!releaseMbid) {
-			const primary = pickPrimaryRelease(editions);
-			if (!primary) {
-				return Response.json(
-					{ error: 'That release group has no editions to import' },
-					{ status: 422 }
-				);
-			}
-			releaseMbid = primary.mbid;
-		}
-
-		const release = await musicBrainz.getRelease(releaseMbid);
-		const result = musicAlbumService.addAlbum({
-			releaseGroup,
-			release,
-			libraryId,
-			rootFolderId,
-			monitored: input.monitored,
-			qualityProfileId: input.qualityProfileId ?? null
-		});
-
-		const album = musicAlbumService.getAlbum(result.albumId);
-
-		// The add answers now; the search runs behind it, the same way a movie's
-		// search-on-add does. Only a new album is searched.
-		if (input.searchOnAdd && result.created && album) {
-			void searchAddedAlbums([{ id: album.id, title: album.title, artistName: album.artistName }]);
-		}
+		if (result.created) invalidatePageCache();
 
 		return Response.json(
-			{ success: true, ...result, album },
+			{ success: true, created: result.created, albumId: result.albumId, album: result.album },
 			{ status: result.created ? 201 : 200 }
 		);
 	} catch (err) {
+		if (err instanceof UnknownMusicLibraryError) {
+			return Response.json({ error: err.message }, { status: err.status });
+		}
+		if (err instanceof AddAlbumValidationError) {
+			return Response.json({ error: err.message }, { status: err.status });
+		}
 		if (err instanceof MusicBrainzError) {
 			logger.warn(
 				{ err: err.message, status: err.status, retryable: err.retryable },
@@ -186,6 +169,13 @@ export const POST: RequestHandler = async (event) => {
 			return Response.json(
 				{ error: 'MusicBrainz request failed', details: err.message, retryable: err.retryable },
 				{ status: err.status === 404 ? 404 : 502 }
+			);
+		}
+		if (err instanceof CatalogAlbumError) {
+			logger.warn({ err: err.message, status: err.status }, '[MusicAlbums] catalog add failed');
+			return Response.json(
+				{ error: 'Deezer request failed', details: err.message },
+				{ status: err.status }
 			);
 		}
 		logger.error(

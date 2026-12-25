@@ -35,6 +35,7 @@ function folder(): UnmatchedFolder {
 				parsedYear: 1979,
 				parsedSeason: null,
 				parsedEpisode: null,
+				parsedArtist: null,
 				suggestedMatches: null,
 				reason: 'no_match',
 				discoveredAt: '2026-11-19T00:00:00.000Z',

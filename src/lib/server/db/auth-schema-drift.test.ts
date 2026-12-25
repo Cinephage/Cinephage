@@ -13,7 +13,15 @@ import { describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { getTableColumns } from 'drizzle-orm';
 import { BETTER_AUTH_TABLE_DEFINITIONS } from './migration-helpers.js';
-import { user, session, account, verification, authApiKeys, authRateLimits } from './schema.js';
+import {
+	user,
+	session,
+	account,
+	verification,
+	authApiKeys,
+	authRateLimits,
+	twoFactor
+} from './schema.js';
 
 const DRIZZLE_MIRROR: Record<string, Parameters<typeof getTableColumns>[0]> = {
 	user,
@@ -21,7 +29,8 @@ const DRIZZLE_MIRROR: Record<string, Parameters<typeof getTableColumns>[0]> = {
 	account,
 	verification,
 	apikey: authApiKeys,
-	rateLimit: authRateLimits
+	rateLimit: authRateLimits,
+	twoFactor
 };
 
 function ddlColumnNames(sqlite: Database.Database, table: string): string[] {

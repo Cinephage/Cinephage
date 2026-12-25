@@ -82,9 +82,9 @@
 			{#each items as item, i (i)}
 				{@const isExpanded = expanded.has(i)}
 				<div class="flex items-center gap-3 p-2.5">
-					<span class="w-5 shrink-0 text-center text-sm font-bold text-base-content/30"
-						>{i + 1}</span
-					>
+					<span class="w-5 shrink-0 text-center text-sm font-bold text-base-content/30">
+						{i + 1}
+					</span>
 					<div class="min-w-0 flex-1">
 						<div class="flex items-center gap-1">
 							<div

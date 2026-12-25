@@ -276,9 +276,9 @@
 					{m.livetv_portalScanProgress_cancelScanButton()}
 				</button>
 			{:else}
-				<button class="btn btn-ghost" onclick={onClose}
-					>{m.livetv_portalScanProgress_closeButton()}</button
-				>
+				<button class="btn btn-ghost" onclick={onClose}>
+					{m.livetv_portalScanProgress_closeButton()}
+				</button>
 				{#if foundCount > 0}
 					<button class="btn btn-primary" onclick={handleViewResults}>
 						<Search class="h-4 w-4" />

@@ -131,7 +131,10 @@ describe('UserRequestSettingsService', () => {
 			tvQuotaLimit: null,
 			tvQuotaDays: null,
 			musicQuotaLimit: null,
-			musicQuotaDays: null
+			musicQuotaDays: null,
+			selectableScoringProfileIds: null,
+			selectableResolutions: null,
+			maxResolution: null
 		});
 	});
 

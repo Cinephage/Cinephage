@@ -168,7 +168,11 @@
 	{:else}
 		<!-- Search step -->
 		<p class="mt-1 text-sm text-base-content/70">
-			{m.library_changeMatch_currentMatch({ title: currentTitle })}
+			{m.library_changeMatch_currentMatch_prefix()}
+			<strong class="font-semibold text-base-content">
+				{currentTitle}{currentYear ? ` (${currentYear})` : ''}
+			</strong>
+			{m.library_changeMatch_currentMatch_suffix()}
 		</p>
 
 		<MatchSearchField

@@ -8,6 +8,7 @@ import {
 	albums,
 	artists,
 	mediaItems,
+	tracks,
 	trackFiles
 } from '#lib/server/db/schema.js';
 
@@ -142,6 +143,22 @@ describe('music on the dashboard', () => {
 		expect(stats.storage.totalBytes).toBe(1234);
 	});
 
+	it('counts track files the way episodes are counted', async () => {
+		seedAlbum();
+		testDb.db
+			.insert(tracks)
+			.values([
+				{ id: 'tr-1', albumId: 'al-1', title: 'One' },
+				{ id: 'tr-2', albumId: 'al-1', title: 'Two', monitored: false }
+			])
+			.run();
+		testDb.db.update(trackFiles).set({ trackId: 'tr-1' }).run();
+
+		const stats = await getDashboardStats();
+
+		expect(stats.tracks).toEqual({ total: 2, withFile: 1, missing: 0, unmonitoredMissing: 1 });
+	});
+
 	it('puts the newest albums on the recently-added shelf with their artist', async () => {
 		seedAlbum({ hasCover: true });
 
@@ -154,8 +171,24 @@ describe('music on the dashboard', () => {
 			year: 2024,
 			hasFile: true,
 			monitored: true,
-			hasCover: true
+			hasCover: true,
+			missingTrackCount: 0
 		});
+	});
+
+	it('counts an album track with no file toward its missing count', async () => {
+		seedAlbum();
+		testDb.db
+			.insert(tracks)
+			.values([
+				{ id: 'tr-1', albumId: 'al-1', title: 'One', hasFile: true },
+				{ id: 'tr-2', albumId: 'al-1', title: 'Two', hasFile: false }
+			])
+			.run();
+
+		const recent = await getRecentlyAdded();
+
+		expect(recent.albums[0]).toMatchObject({ trackCount: 2, missingTrackCount: 1 });
 	});
 });
 

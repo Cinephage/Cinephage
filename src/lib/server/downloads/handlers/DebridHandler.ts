@@ -11,7 +11,7 @@ import {
 import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import { recheckResolvedIdentity } from '../identity-recheck.js';
-import { isImportedQueueStatus } from '#lib/types/queue.js';
+import { isImportedQueueStatus, type QueueQualityInfo } from '#lib/types/queue.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getDownloadResolutionService } from '../DownloadResolutionService.js';
@@ -23,6 +23,16 @@ const INTENT_PREFIX = 'debrid-intent:';
 const AMBIGUOUS_MARKER = '[ambiguous_submission]';
 
 type QueueRow = typeof downloadQueue.$inferSelect;
+
+/** What the download is for: a movie, episodes, or an album by its media item. */
+type DebridTarget = Pick<
+	ResolvedContext,
+	'movieId' | 'seriesId' | 'episodeIds' | 'seasonNumber'
+> & {
+	mediaItemId?: string;
+	/** Music states its quality; video quality is parsed from the release name. */
+	quality?: QueueQualityInfo;
+};
 
 interface PreparedSubmission {
 	input: SubmissionInput;
@@ -51,18 +61,26 @@ async function withSubmissionLock<T>(key: string, operation: () => Promise<T>): 
 }
 
 export class DebridHandler {
-	async handle(request: GrabRequest, resolved: ResolvedContext): Promise<HandlerResult> {
+	async handle(
+		request: {
+			release: GrabRequest['release'];
+			options: Pick<GrabRequest['options'], 'intentId' | 'isAutomatic' | 'isUpgrade'>;
+		},
+		resolved: DebridTarget
+	): Promise<HandlerResult> {
 		if (request.release.protocol !== 'torrent') {
 			return { success: false, error: 'Debrid acquisition requires a torrent release' };
 		}
 
 		const prepared = await this.prepareSubmission(request.release);
 		if (!prepared.success) return prepared.result;
-		const mediaType: 'movie' | 'tv' | undefined = resolved.movieId
+		const mediaType: 'movie' | 'tv' | 'music' | undefined = resolved.movieId
 			? 'movie'
 			: resolved.seriesId
 				? 'tv'
-				: undefined;
+				: resolved.mediaItemId
+					? 'music'
+					: undefined;
 		const initiallySelected = await getDownloadClientManager().getDebridClientForAcquisition(
 			undefined,
 			mediaType
@@ -101,7 +119,9 @@ export class DebridHandler {
 			const parsed = parser.parse(request.release.title);
 			// Best-effort tier-3 evidence: cached file listing from the debrid
 			// provider (no download); null when uncached/unsupported.
-			const instantEvidence = await getInstantFileEvidence(prepared.value.infoHash);
+			const instantEvidence = resolved.mediaItemId
+				? null
+				: await getInstantFileEvidence(prepared.value.infoHash);
 			const queueItem = await downloadMonitor.addToQueue({
 				downloadClientId: initiallySelected.client.id,
 				downloadId: `${INTENT_PREFIX}${prepared.value.infoHash.toLowerCase()}`,
@@ -116,7 +136,8 @@ export class DebridHandler {
 				seriesId: resolved.seriesId,
 				episodeIds: resolved.episodeIds,
 				seasonNumber: resolved.seasonNumber,
-				quality: {
+				mediaItemId: resolved.mediaItemId,
+				quality: resolved.quality ?? {
 					resolution: parsed.resolution ?? undefined,
 					source: parsed.source ?? undefined,
 					codec: parsed.codec ?? undefined,
@@ -128,7 +149,7 @@ export class DebridHandler {
 							: undefined
 				},
 				size: request.release.size,
-				releaseGroup: parsed.releaseGroup ?? undefined,
+				releaseGroup: resolved.mediaItemId ? undefined : (parsed.releaseGroup ?? undefined),
 				isAutomatic: request.options.isAutomatic,
 				isUpgrade: request.options.isUpgrade
 			});
@@ -169,9 +190,12 @@ export class DebridHandler {
 
 			// Re-arm the acquisition authority: the retry must reserve its slot
 			// before resubmitting, exactly like a fresh grab.
-			const rearm = await acquisitionService.rearmForQueueId(current.id);
-			if (!rearm.ok) {
-				return { success: false, error: rearm.reason };
+			// Music grabs reserve no acquisition slot, so there is none to re-arm.
+			if (current.movieId || current.seriesId) {
+				const rearm = await acquisitionService.rearmForQueueId(current.id);
+				if (!rearm.ok) {
+					return { success: false, error: rearm.reason };
+				}
 			}
 
 			current = await this.restoreMissingSeriesTarget(current);

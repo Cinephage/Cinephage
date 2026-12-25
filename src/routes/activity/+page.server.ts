@@ -54,6 +54,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const indexer = url.searchParams.get('indexer') || '';
 	const releaseGroup = url.searchParams.get('releaseGroup') || '';
 	const resolution = url.searchParams.get('resolution') || '';
+	const audioCodec = url.searchParams.get('audioCodec') || '';
 	const isUpgrade = url.searchParams.get('isUpgrade') === 'true';
 	const includeNoResults = url.searchParams.get('includeNoResults') === 'true';
 	const downloadClientId = url.searchParams.get('downloadClientId') || '';
@@ -77,6 +78,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			indexer: indexer || undefined,
 			releaseGroup: releaseGroup || undefined,
 			resolution: resolution || undefined,
+			audioCodec: audioCodec || undefined,
 			isUpgrade: isUpgrade || undefined,
 			includeNoResults: tab === 'history' && includeNoResults ? true : undefined,
 			downloadClientId: downloadClientId || undefined,
