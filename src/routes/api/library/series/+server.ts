@@ -105,7 +105,8 @@ export const POST: RequestHandler = async (event) => {
 			});
 		}
 
-		const addResult = await addSeriesToLibrary(result.data);
+		// Seasons are picked from the list of TMDB.
+		const addResult = await addSeriesToLibrary(result.data, { selectionNumbering: 'tmdb' });
 
 		if (addResult.outcome === 'exists') {
 			return Response.json(

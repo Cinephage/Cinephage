@@ -1138,25 +1138,29 @@ export class RequestService {
 			return;
 		}
 
-		const result = await addSeriesToLibrary({
-			tmdbId: request.tmdbId,
-			rootFolderId: targetFolderId,
-			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
-			desiredResolution: request.desiredResolution,
-			maxResolution: request.maxResolution,
-			monitored: true,
-			seasonFolder: true,
-			seriesType: snapshot.isAnime ? 'anime' : 'standard',
-			monitorType: 'none',
-			monitorNewItems: 'none',
-			monitorSpecials: false,
-			monitoredSeasons: [
-				...new Set([...requestedSeasons, ...requestedEpisodes.map((e) => e.seasonNumber)])
-			],
-			monitoredEpisodes: requestedEpisodes.length > 0 ? requestedEpisodes : undefined,
-			searchOnAdd: true,
-			wantsSubtitles: true
-		});
+		const result = await addSeriesToLibrary(
+			{
+				tmdbId: request.tmdbId,
+				rootFolderId: targetFolderId,
+				scoringProfileId: await this.usableProfileId(request.scoringProfileId),
+				desiredResolution: request.desiredResolution,
+				maxResolution: request.maxResolution,
+				monitored: true,
+				seasonFolder: true,
+				seriesType: snapshot.isAnime ? 'anime' : 'standard',
+				monitorType: 'none',
+				monitorNewItems: 'none',
+				monitorSpecials: false,
+				monitoredSeasons: [
+					...new Set([...requestedSeasons, ...requestedEpisodes.map((e) => e.seasonNumber)])
+				],
+				monitoredEpisodes: requestedEpisodes.length > 0 ? requestedEpisodes : undefined,
+				searchOnAdd: true,
+				wantsSubtitles: true
+			},
+			// Requests name the seasons and episodes of TMDB.
+			{ selectionNumbering: 'tmdb' }
+		);
 
 		const seriesId = result.seriesId;
 		await db.update(requests).set({ seriesId }).where(eq(requests.id, request.id));
