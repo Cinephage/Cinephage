@@ -22,11 +22,9 @@
 
 	let { config, hasLibraryContent, hasMissingEpisodes }: Props = $props();
 
+	// The indexers do not count here: the built-in streaming one exists from the first start.
 	const needsSetup = $derived(
-		config.indexerCount === 0 &&
-			config.downloadClientCount === 0 &&
-			config.rootFolderCount === 0 &&
-			!hasLibraryContent
+		config.downloadClientCount === 0 && config.rootFolderCount === 0 && !hasLibraryContent
 	);
 </script>
 
