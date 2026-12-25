@@ -27,6 +27,7 @@
 
 {#if selectedCount > 0}
 	<div
+		data-bottom-bar
 		class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-50 mx-auto max-w-fit"
 	>
 		<div

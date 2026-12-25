@@ -63,9 +63,9 @@
 		<div class="space-y-3">
 			<div class="form-control">
 				<label class="label py-1" for="playlistUrl">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>{m.smartlists_music_playlistUrl()}</span
-					>
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_music_playlistUrl()}
+					</span>
 				</label>
 				<input
 					id="playlistUrl"
@@ -81,9 +81,9 @@
 
 			<div class="form-control">
 				<label class="label py-1" for="trackLimit">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>{m.smartlists_music_trackLimit()}</span
-					>
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_music_trackLimit()}
+					</span>
 				</label>
 				<input
 					id="trackLimit"
@@ -100,8 +100,9 @@
 			<div class="form-control">
 				<span
 					class="label-text mb-1 text-xs font-medium tracking-wide text-base-content/60 uppercase"
-					>{m.smartlists_music_releaseTypes()}</span
 				>
+					{m.smartlists_music_releaseTypes()}
+				</span>
 				<div class="flex flex-wrap gap-3">
 					{#each RELEASE_TYPES as type (type)}
 						<label class="flex cursor-pointer items-center gap-2 text-sm">
@@ -122,8 +123,9 @@
 					<label class="label py-1" for="lookbackDays">
 						<span
 							class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-							>{m.smartlists_music_lookback()}</span
 						>
+							{m.smartlists_music_lookback()}
+						</span>
 					</label>
 					<input
 						id="lookbackDays"
@@ -138,8 +140,9 @@
 					<label class="label py-1" for="artistLimit">
 						<span
 							class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-							>{m.smartlists_music_artistLimit()}</span
 						>
+							{m.smartlists_music_artistLimit()}
+						</span>
 					</label>
 					<input
 						id="artistLimit"

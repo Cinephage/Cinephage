@@ -133,6 +133,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		movieMaxSizeGb: toNullableNumber(p.movieMaxSizeGb),
 		episodeMinSizeMb: toNullableNumber(p.episodeMinSizeMb),
 		episodeMaxSizeMb: toNullableNumber(p.episodeMaxSizeMb),
+		minResolution: p.minResolution,
 		isDefault: p.isDefault ?? false,
 		isBuiltIn: false
 	}));
@@ -159,6 +160,7 @@ export const GET: RequestHandler = async ({ url }) => {
 			movieMaxSizeGb: toNullableNumber(p.movieMaxSizeGb),
 			episodeMinSizeMb: toNullableNumber(p.episodeMinSizeMb),
 			episodeMaxSizeMb: toNullableNumber(p.episodeMaxSizeMb),
+			minResolution: p.minResolution,
 			isDefault: p.isDefault ?? false,
 			isBuiltIn: true
 		};

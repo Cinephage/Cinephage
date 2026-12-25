@@ -194,9 +194,9 @@
 									/>
 									{#if setting.helpText}
 										<p class="label py-0">
-											<span class="label-text-alt text-xs text-base-content/60"
-												>{setting.helpText}</span
-											>
+											<span class="label-text-alt text-xs text-base-content/60">
+												{setting.helpText}
+											</span>
 										</p>
 									{/if}
 								</div>

@@ -97,9 +97,9 @@ export function badgeToneColor(tone: string): string {
 const FILTERABLE_INSIGHT_LINKS: Record<string, string> = {
 	'missing-from-media-server': '/settings/monitoring/status/media',
 	unplayed: '/settings/monitoring/status/media',
-	'duplicate-items': '/library/movies',
+	'duplicate-items': '/settings/monitoring/status/media',
 	'filename-duplicates': '/library/movies',
-	'quality-below-cutoff': '/library/movies',
+	'quality-below-cutoff': '/settings/monitoring/status/media',
 	'redundant-quality-tiers': '/library/movies',
 	'missing-subtitles': '/library/movies'
 };
@@ -192,6 +192,8 @@ export type StorageSummary = {
 	moviesUsedBytes: number;
 	tvUsedBytes: number;
 	subtitlesUsedBytes: number;
+	musicUsedBytes: number;
+	albumCount: number;
 	movieCount: number;
 	seriesCount: number;
 	subtitleCount: number;
@@ -256,7 +258,12 @@ export const DISK_SEGMENT_STYLES = {
 export function libraryHref(
 	item: Pick<LibraryBreakdownItem, 'mediaType' | 'slug' | 'isDefault'>
 ): string {
-	const base = item.mediaType === 'movie' ? '/library/movies' : '/library/tv';
+	const base =
+		item.mediaType === 'movie'
+			? '/library/movies'
+			: item.mediaType === 'music'
+				? '/library/music'
+				: '/library/tv';
 	return item.isDefault ? base : `${base}?library=${item.slug}`;
 }
 

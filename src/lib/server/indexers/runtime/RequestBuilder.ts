@@ -10,7 +10,12 @@ import type {
 } from '../schema/yamlDefinition';
 import { resolveCategoryId } from '../schema/yamlDefinition';
 import type { SearchCriteria } from '../types';
-import { getCategoriesForSearchType, isMovieSearch, isTvSearch } from '../types';
+import {
+	categoryMatchesSearchType,
+	getCategoriesForSearchType,
+	isMovieSearch,
+	isTvSearch
+} from '../types';
 import { TemplateEngine } from '../engine/TemplateEngine';
 import { FilterEngine } from '../engine/FilterEngine';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -251,6 +256,8 @@ export class RequestBuilder {
 	private supportedParams: Map<string, string[]> = new Map();
 	/** Override for the 'limit' input - set from live indexer caps */
 	private limitOverride: number | null = null;
+	/** Category IDs the server lists in its live caps */
+	private serverCategories: number[] = [];
 
 	constructor(
 		definition: CardigannDefinition,
@@ -284,6 +291,15 @@ export class RequestBuilder {
 	}
 
 	/**
+	 * Set the category IDs the server itself lists (from live caps).
+	 * Must not be called for an indexer with a user-configured category
+	 * restriction: none of these are to be added to it.
+	 */
+	setServerCategories(categoryIds: number[]): void {
+		this.serverCategories = categoryIds;
+	}
+
+	/**
 	 * Set the base URL (can be overridden from settings).
 	 */
 	setBaseUrl(url: string): void {
@@ -309,12 +325,15 @@ export class RequestBuilder {
 		//   criteria.categories === undefined → no restriction; mirror path-selection categories
 		//   criteria.categories === []        → explicit open search; omit cat= entirely
 		//   criteria.categories === [...]     → user restriction; use exactly those IDs
-		const catTrackerIds =
+		const requestedTrackerIds =
 			criteria.categories === undefined
 				? pathTrackerCats
 				: criteria.categories.length === 0
 					? []
 					: this.categoryMapper.mapToTracker(criteria.categories);
+		const catTrackerIds = [
+			...new Set([...requestedTrackerIds, ...this.getServerCategoriesFor(criteria)])
+		];
 
 		// Set query and category template variables
 		this.templateEngine.setQuery(pathCriteria, {
@@ -348,6 +367,28 @@ export class RequestBuilder {
 		}
 
 		return requests;
+	}
+
+	/**
+	 * The server's own categories to request beside the standard ones.
+	 *
+	 * A server may keep releases in categories outside the standard list (e.g.
+	 * 2145) and does not return them for the parent ID. Only a search for the
+	 * whole type is extended, recognised by the parent ID (2000, 5000) among the
+	 * requested categories; a narrower request stays as narrow as it is. Only
+	 * movie and TV searches are extended.
+	 */
+	private getServerCategoriesFor(criteria: SearchCriteria): string[] {
+		const { searchType, categories } = criteria;
+		if (!isMovieSearch(criteria) && !isTvSearch(criteria)) return [];
+
+		const [parentId] = getCategoriesForSearchType(searchType);
+		const requested: number[] | undefined = categories;
+		if (requested !== undefined && !requested.includes(parentId)) return [];
+
+		return this.serverCategories
+			.filter((id) => categoryMatchesSearchType(id, searchType))
+			.map(String);
 	}
 
 	/**

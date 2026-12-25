@@ -548,11 +548,11 @@
 	{#if data.definitionErrors && data.definitionErrors.length > 0}
 		<div class="mb-4 alert alert-warning">
 			<div>
-				<span class="font-semibold"
-					>{m.settings_integrations_indexers_definitionErrors({
+				<span class="font-semibold">
+					{m.settings_integrations_indexers_definitionErrors({
 						count: data.definitionErrors.length
-					})}</span
-				>
+					})}
+				</span>
 				<ul class="mt-1 list-inside list-disc text-sm">
 					{#each data.definitionErrors.slice(0, 3) as error (error.filePath)}
 						<li class="truncate">{error.filePath}: {error.error}</li>

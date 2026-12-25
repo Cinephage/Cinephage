@@ -273,9 +273,9 @@
 				{#if portals.length > 0}
 					<div class="space-y-2">
 						<div class="label py-1">
-							<span class="label-text font-medium"
-								>{m.livetv_portalScanModal_selectExistingPortal()}</span
-							>
+							<span class="label-text font-medium">
+								{m.livetv_portalScanModal_selectExistingPortal()}
+							</span>
 						</div>
 						<div class="space-y-2">
 							{#each portals as portal (portal.id)}
@@ -377,9 +377,9 @@
 
 		<!-- Portal Step Actions -->
 		<div class="modal-action">
-			<button class="btn btn-ghost" onclick={onClose}
-				>{m.livetv_portalScanModal_cancelButton()}</button
-			>
+			<button class="btn btn-ghost" onclick={onClose}>
+				{m.livetv_portalScanModal_cancelButton()}
+			</button>
 			<button
 				class="btn btn-primary"
 				disabled={!canProceedToConfig}
@@ -580,9 +580,9 @@
 				<ChevronLeft class="h-4 w-4" />
 				{m.livetv_portalScanModal_backButton()}
 			</button>
-			<button class="btn btn-ghost" onclick={onClose}
-				>{m.livetv_portalScanModal_cancelButton()}</button
-			>
+			<button class="btn btn-ghost" onclick={onClose}>
+				{m.livetv_portalScanModal_cancelButton()}
+			</button>
 			<button
 				class="btn btn-primary"
 				disabled={startingScan || !canStartScan()}

@@ -231,8 +231,9 @@
 											<div class="flex items-center gap-2">
 												<span class="truncate font-medium">{format.name}</span>
 												{#if !format.enabled}
-													<span class="badge badge-ghost badge-sm">{m.formats_badgeDisabled()}</span
-													>
+													<span class="badge badge-ghost badge-sm">
+														{m.formats_badgeDisabled()}
+													</span>
 												{/if}
 											</div>
 											{#if format.description}

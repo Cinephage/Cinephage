@@ -1,5 +1,6 @@
 import { and, eq, notInArray } from 'drizzle-orm';
 import { storageItems } from '#lib/server/db/schema.js';
+import { albumCountLabel, findMusicSyncGaps } from '../../music-storage.js';
 import type { StorageInsightRule, RuleContext, InsightFinding } from '../types.js';
 import { untrackedGroupKey } from '../untracked-grouping.js';
 
@@ -30,7 +31,8 @@ export class UntrackedByCinephageRule implements StorageInsightRule {
 			)
 			.all();
 
-		if (serverOnlyRows.length === 0) return [];
+		const albums = findMusicSyncGaps(ctx.db).untracked;
+		if (serverOnlyRows.length === 0 && albums.length === 0) return [];
 
 		// storage_items tracks TV content per-episode, so the raw row count
 		// reads as a much bigger number than the distinct shows/movies it
@@ -52,9 +54,10 @@ export class UntrackedByCinephageRule implements StorageInsightRule {
 		if (seriesGroups.size > 0) {
 			breakdownParts.push(`${seriesGroups.size} Series`);
 		}
+		if (albums.length > 0) breakdownParts.push(albumCountLabel(albums.length));
 		const breakdown = breakdownParts.length > 0 ? ` (${breakdownParts.join(', ')})` : '';
 
-		const serverOnlyCount = serverOnlyRows.length;
+		const serverOnlyCount = serverOnlyRows.length + albums.length;
 
 		return [
 			{

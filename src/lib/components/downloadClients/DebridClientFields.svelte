@@ -17,6 +17,7 @@
 		showPriority: boolean;
 		allowMovies: boolean;
 		allowTv: boolean;
+		allowMusic: boolean;
 	}
 
 	let {
@@ -32,7 +33,8 @@
 		nameTooLong,
 		showPriority,
 		allowMovies = $bindable(),
-		allowTv = $bindable()
+		allowTv = $bindable(),
+		allowMusic = $bindable()
 	}: Props = $props();
 </script>
 
@@ -60,9 +62,9 @@
 					{name.length}/{maxNameLength}
 				</span>
 				{#if nameTooLong}
-					<span class="label-text-alt text-xs text-error"
-						>{m.validation_maxChars({ max: maxNameLength })}</span
-					>
+					<span class="label-text-alt text-xs text-error">
+						{m.validation_maxChars({ max: maxNameLength })}
+					</span>
 				{/if}
 			</div>
 		</div>
@@ -109,9 +111,9 @@
 					max="99"
 				/>
 				<div class="label py-1">
-					<span class="label-text-alt text-xs whitespace-normal"
-						>{m.downloadClient_priorityHelp()}</span
-					>
+					<span class="label-text-alt text-xs whitespace-normal">
+						{m.downloadClient_priorityHelp()}
+					</span>
 				</div>
 			</div>
 		{/if}
@@ -135,11 +137,19 @@
 					/>
 					<span class="label-text">{m.common_tvShows()}</span>
 				</label>
+				<label class="label cursor-pointer gap-2">
+					<input
+						type="checkbox"
+						class="checkbox checkbox-sm checkbox-primary"
+						bind:checked={allowMusic}
+					/>
+					<span class="label-text">{m.nav_music()}</span>
+				</label>
 			</div>
 			<div class="label py-1">
-				<span class="label-text-alt text-xs whitespace-normal"
-					>{m.downloadClient_contentTypesHelp()}</span
-				>
+				<span class="label-text-alt text-xs whitespace-normal">
+					{m.downloadClient_contentTypesHelp()}
+				</span>
 			</div>
 		</div>
 

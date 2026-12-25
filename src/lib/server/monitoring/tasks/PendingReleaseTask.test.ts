@@ -3,9 +3,11 @@ import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test
 import {
 	blocklist,
 	episodeFiles,
+	episodes,
 	movieFiles,
 	movies,
 	pendingReleases,
+	seasons,
 	series
 } from '#lib/server/db/schema.js';
 import type { GrabRequest } from '#lib/server/downloads/grab-types.js';
@@ -88,7 +90,7 @@ describe('PendingReleaseTask', () => {
 	beforeEach(() => {
 		testDb.sqlite.exec(`
 			DELETE FROM pending_releases; DELETE FROM blocklist; DELETE FROM movie_files;
-			DELETE FROM episode_files; DELETE FROM movies; DELETE FROM series;
+			DELETE FROM episode_files; DELETE FROM episodes; DELETE FROM seasons; DELETE FROM movies; DELETE FROM series;
 		`);
 		testDb.db
 			.insert(movies)
@@ -362,5 +364,70 @@ describe('PendingReleaseTask', () => {
 		expect(asked()).toEqual(['both']);
 		expect(grab.mock.calls[0][0].options.isUpgrade).toBe(true);
 		expect(statuses()).toEqual({ one: 'expired', both: 'grabbed' });
+	});
+
+	describe('when monitoring was switched off during the wait', () => {
+		function seedEpisodes(seasonMonitored: boolean, monitored: Record<string, boolean>) {
+			testDb.db
+				.insert(seasons)
+				.values({ id: 's1', seriesId: 'show', seasonNumber: 1, monitored: seasonMonitored })
+				.run();
+			Object.entries(monitored).forEach(([id, isMonitored], index) => {
+				testDb.db
+					.insert(episodes)
+					.values({
+						id,
+						seriesId: 'show',
+						seasonId: 's1',
+						seasonNumber: 1,
+						episodeNumber: index + 1,
+						monitored: isMonitored
+					})
+					.run();
+			});
+		}
+
+		it('gives up on a movie', async () => {
+			testDb.db.update(movies).set({ monitored: false }).run();
+			hold('film release', 10, { movieId: 'film' });
+
+			await executePendingReleaseTask(null);
+
+			expect(grab).not.toHaveBeenCalled();
+			expect(statuses()).toEqual({ 'film release': 'expired' });
+		});
+
+		it('gives up on a series, and blames no release for it', async () => {
+			testDb.db.update(series).set({ monitored: false }).run();
+			seedEpisodes(true, { e1: true });
+			hold('one', 10, { seriesId: 'show', episodeIds: ['e1'] });
+
+			await executePendingReleaseTask(null);
+
+			expect(grab).not.toHaveBeenCalled();
+			expect(statuses()).toEqual({ one: 'expired' });
+			expect(blocked()).toEqual([]);
+		});
+
+		it('gives up on a season', async () => {
+			seedEpisodes(false, { e1: true, e2: true });
+			hold('pack', 10, { seriesId: 'show', episodeIds: ['e1', 'e2'] });
+
+			await executePendingReleaseTask(null);
+
+			expect(grab).not.toHaveBeenCalled();
+			expect(statuses()).toEqual({ pack: 'expired' });
+		});
+
+		it('gives up on an episode, but takes a pack that brings a monitored one', async () => {
+			seedEpisodes(true, { e1: false, e2: true });
+			hold('one', 10, { seriesId: 'show', episodeIds: ['e1'] });
+			hold('pack', 8, { seriesId: 'show', episodeIds: ['e1', 'e2'] });
+
+			await executePendingReleaseTask(null);
+
+			expect(asked()).toEqual(['pack']);
+			expect(statuses()).toEqual({ one: 'expired', pack: 'grabbed' });
+		});
 	});
 });

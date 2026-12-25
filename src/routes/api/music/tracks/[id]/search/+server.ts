@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types.js';
-import { requireAuth } from '#lib/server/auth/authorization.js';
+import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { musicSearchService } from '#lib/server/music/MusicSearchService.js';
 import { isAppError } from '#lib/errors/index.js';
@@ -14,7 +14,7 @@ const logger = createChildLogger({ module: 'MusicTrackSearchApi', logDomain: 'sy
  * because a release is still fetched against the album's media item.
  */
 export const POST: RequestHandler = async (event) => {
-	const authError = requireAuth(event);
+	const authError = requireAdmin(event);
 	if (authError) return authError;
 
 	try {

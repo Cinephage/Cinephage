@@ -353,8 +353,9 @@
 										})}
 								>
 									{#each AVAILABLE_FLAGS as flag (flag)}
-										<option value={flag} title={FLAG_DESCRIPTIONS[flag]}>{FLAG_LABELS[flag]}</option
-										>
+										<option value={flag} title={FLAG_DESCRIPTIONS[flag]}>
+											{FLAG_LABELS[flag]}
+										</option>
 									{/each}
 								</select>
 							{:else if condition.type === 'release_title' || condition.type === 'release_group'}

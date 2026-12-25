@@ -42,6 +42,12 @@ vi.mock('#lib/server/library/media-matcher.js', () => ({
 	}
 }));
 
+const mockMatchFiles = vi.fn().mockResolvedValue({ matched: 1, failed: 0 });
+
+vi.mock('#lib/server/library/unmatched-file-service.js', () => ({
+	unmatchedFileService: { matchFiles: mockMatchFiles }
+}));
+
 vi.mock('#lib/server/auth/authorization.js', () => ({
 	requireAdmin: vi.fn().mockReturnValue(null)
 }));
@@ -78,6 +84,7 @@ describe('Force Match All API', () => {
 	beforeEach(() => {
 		clearTestDb(testDb);
 		mockAcceptMatch.mockClear();
+		mockMatchFiles.mockClear();
 		mockAcceptMatch.mockResolvedValue(undefined);
 	});
 
@@ -209,5 +216,49 @@ describe('Force Match All API', () => {
 		const { data } = await postForceMatch();
 		expect((data as any).data.eligible).toBe(1);
 		expect((data as any).data.matched).toBe(1);
+	});
+
+	describe('type scope', () => {
+		beforeEach(() => {
+			const video = { confidence: 1, tmdbId: 1 };
+			const album = { confidence: 1, musicId: { kind: 'album', albumId: 'a' } };
+			testDb.db
+				.insert(unmatchedFiles)
+				.values(
+					(['movie', 'tv', 'music'] as const).map((mediaType) => ({
+						path: `/media/${mediaType}`,
+						mediaType,
+						reason: 'released',
+						suggestedMatches: [mediaType === 'music' ? album : video] as never
+					}))
+				)
+				.run();
+		});
+
+		it.each(['movie', 'tv'])('matches only %s files when scoped to it', async (mediaType) => {
+			await postForceMatch({ mediaType });
+			expect(mockAcceptMatch).toHaveBeenCalledTimes(1);
+			expect(mockAcceptMatch.mock.calls[0][2]).toBe(mediaType);
+			expect(mockMatchFiles).not.toHaveBeenCalled();
+		});
+
+		it('matches only music when scoped to it', async () => {
+			await postForceMatch({ mediaType: 'music' });
+			expect(mockMatchFiles).toHaveBeenCalledTimes(1);
+			expect(mockAcceptMatch).not.toHaveBeenCalled();
+		});
+
+		it('matches every type without a scope', async () => {
+			await postForceMatch();
+			expect(mockAcceptMatch).toHaveBeenCalledTimes(2);
+			expect(mockMatchFiles).toHaveBeenCalledTimes(1);
+		});
+
+		it('rejects an unknown type', async () => {
+			const { status } = await postForceMatch({ mediaType: 'books' });
+			expect(status).toBe(400);
+			expect(mockAcceptMatch).not.toHaveBeenCalled();
+			expect(mockMatchFiles).not.toHaveBeenCalled();
+		});
 	});
 });

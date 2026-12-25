@@ -99,8 +99,9 @@
 							<label class="label py-1" for="sortBy">
 								<span
 									class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-									>{m.smartlists_settings_sortBy()}</span
 								>
+									{m.smartlists_settings_sortBy()}
+								</span>
 							</label>
 							<select
 								id="sortBy"
@@ -117,8 +118,9 @@
 						<label class="label py-1" for="itemLimit">
 							<span
 								class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-								>{m.smartlists_settings_maxItems()}</span
 							>
+								{m.smartlists_settings_maxItems()}
+							</span>
 						</label>
 						<input
 							type="number"
@@ -135,9 +137,9 @@
 			<!-- Refresh Interval -->
 			<div class="form-control">
 				<label class="label py-1" for="refreshInterval">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>{m.smartlists_settings_refreshInterval()}</span
-					>
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_settings_refreshInterval()}
+					</span>
 				</label>
 				<select
 					id="refreshInterval"
@@ -172,9 +174,9 @@
 
 			<div class="form-control">
 				<label class="label py-1" for="autoAdd">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>{m.smartlists_settings_autoSearch()}</span
-					>
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_settings_autoSearch()}
+					</span>
 				</label>
 				<select
 					id="autoAdd"
@@ -193,8 +195,9 @@
 						<label class="label py-1" for="rootFolder">
 							<span
 								class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-								>{m.smartlists_settings_rootFolder()}</span
 							>
+								{m.smartlists_settings_rootFolder()}
+							</span>
 						</label>
 						<select
 							id="rootFolder"
@@ -220,8 +223,9 @@
 						<label class="label py-1" for="scoringProfile">
 							<span
 								class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-								>{m.smartlists_settings_scoringProfile()}</span
 							>
+								{m.smartlists_settings_scoringProfile()}
+							</span>
 						</label>
 						<select
 							id="scoringProfile"

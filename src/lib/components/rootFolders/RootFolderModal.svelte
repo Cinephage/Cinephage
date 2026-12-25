@@ -195,6 +195,7 @@
 					</label>
 					<select
 						id="mediaSubType"
+						disabled={subtypeOptions.length <= 1}
 						class="select-bordered select select-sm"
 						bind:value={mediaSubType}
 					>
@@ -256,11 +257,11 @@
 					bind:checked={isDefault}
 					disabled={isCurrentDefault}
 				/>
-				<span class="text-sm {isCurrentDefault ? 'text-base-content/50' : ''}"
-					>{m.rootFolders_setAsDefault({
+				<span class="text-sm {isCurrentDefault ? 'text-base-content/50' : ''}">
+					{m.rootFolders_setAsDefault({
 						mediaType: defaultScopeLabel
-					})}</span
-				>
+					})}
+				</span>
 			</label>
 			{#if isCurrentDefault}
 				<p class="-mt-1 pb-2 pl-9 text-xs text-base-content/50">
@@ -288,9 +289,9 @@
 				/>
 				<span class="text-sm">{m.rootFolders_preserveSymlinksLabel()}</span>
 				{#if symlinkModeEnabled}
-					<span class="badge badge-sm badge-warning"
-						>{m.rootFolders_preserveSymlinksLockedBadge()}</span
-					>
+					<span class="badge badge-sm badge-warning">
+						{m.rootFolders_preserveSymlinksLockedBadge()}
+					</span>
 				{/if}
 			</label>
 			{#if symlinkModeEnabled}

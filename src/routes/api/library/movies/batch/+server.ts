@@ -1,3 +1,4 @@
+import { releaseMovieFiles } from '#lib/server/library/release-files.js';
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
 import { downloadHistory, movies, movieFiles, rootFolders } from '#lib/server/db/schema.js';
@@ -188,6 +189,8 @@ export const DELETE: RequestHandler = async ({ request }) => {
 						relativePaths: files.map((file) => file.relativePath)
 					});
 				}
+
+				if (!deleteFiles && !removeFromLibrary) releaseMovieFiles(movieId);
 
 				// Delete movie file records from database
 				if (files.length > 0) {

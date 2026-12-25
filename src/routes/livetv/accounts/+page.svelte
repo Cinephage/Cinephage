@@ -419,8 +419,9 @@
 	{:else if error}
 		<div class="alert alert-error">
 			<span>{error}</span>
-			<button class="btn btn-ghost btn-sm" onclick={() => loadAccounts()}>{m.common_retry()}</button
-			>
+			<button class="btn btn-ghost btn-sm" onclick={() => loadAccounts()}>
+				{m.common_retry()}
+			</button>
 		</div>
 	{:else}
 		<LiveTvAccountTable

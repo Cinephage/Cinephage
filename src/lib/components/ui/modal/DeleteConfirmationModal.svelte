@@ -123,11 +123,10 @@
 			bind:checked={deleteFiles}
 			disabled={!hasFiles}
 		/>
-		<span class="text-sm"
-			>{m.ui_deleteModal_deleteFilesFromDisk()}{#if !hasFiles}
-				<span class="text-base-content/50">&nbsp({m.ui_deleteModal_noFilesOnDisk()})</span
-				>{/if}</span
-		>
+		<span class="text-sm">
+			{m.ui_deleteModal_deleteFilesFromDisk()}{#if !hasFiles}
+				<span class="text-base-content/50">&nbsp({m.ui_deleteModal_noFilesOnDisk()})</span>{/if}
+		</span>
 	</label>
 
 	{#if allowRemoveFromLibrary}
