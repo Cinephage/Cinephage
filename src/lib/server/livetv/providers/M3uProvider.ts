@@ -36,6 +36,9 @@ import { parseM3u } from './m3u-playlist.js';
 import { resolveHttpUrl } from '../urlGuards.js';
 import { extractXmltvDvrMetadata, extractXmltvTexts, parseXmltv } from '../epg/xmltv.js';
 
+/** Sent when neither the account nor the playlist entry names a User-Agent. */
+const M3U_DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+
 const gunzipAsync = promisify(gunzip);
 const inflateAsync = promisify(inflate);
 
@@ -85,8 +88,7 @@ export class M3uProvider implements LiveTvProvider {
 				playlistContent = config.fileContent;
 			} else if (config.url) {
 				const fetchHeaders: Record<string, string> = {
-					'User-Agent':
-						config.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+					'User-Agent': config.userAgent || M3U_DEFAULT_USER_AGENT,
 					...config.headers
 				};
 				const response = await fetch(config.url, {
@@ -182,8 +184,7 @@ export class M3uProvider implements LiveTvProvider {
 				playlistContent = config.fileContent;
 			} else if (config.url) {
 				const fetchHeaders: Record<string, string> = {
-					'User-Agent':
-						config.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+					'User-Agent': config.userAgent || M3U_DEFAULT_USER_AGENT,
 					...config.headers
 				};
 				const response = await fetch(config.url, {
@@ -452,14 +453,13 @@ export class M3uProvider implements LiveTvProvider {
 			// Detect stream type from URL
 			const type = this.detectStreamType(m3uData.url);
 
-			// Headers of the whole playlist, then what this channel asks for
-			const headers = { ...this.buildRequestHeaders(account.m3uConfig), ...m3uData.headers };
+			const headers = this.buildStreamHeaders(account.m3uConfig, m3uData.headers);
 
 			return {
 				success: true,
 				url: m3uData.url,
 				type,
-				headers: Object.keys(headers).length > 0 ? headers : undefined
+				headers
 			};
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -497,8 +497,7 @@ export class M3uProvider implements LiveTvProvider {
 				} else if (config.url) {
 					try {
 						const fetchHeaders: Record<string, string> = {
-							'User-Agent':
-								config.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+							'User-Agent': config.userAgent || M3U_DEFAULT_USER_AGENT,
 							...config.headers
 						};
 						const response = await fetch(config.url, {
@@ -567,7 +566,7 @@ export class M3uProvider implements LiveTvProvider {
 			logger.info({ epgUrl }, '[M3uProvider] Fetching XMLTV EPG');
 			const headers = this.buildRequestHeaders(config);
 			if (!headers['User-Agent']) {
-				headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+				headers['User-Agent'] = M3U_DEFAULT_USER_AGENT;
 			}
 
 			const response = await fetch(epgUrl, {
@@ -906,7 +905,7 @@ export class M3uProvider implements LiveTvProvider {
 		try {
 			const headers = this.buildRequestHeaders(config);
 			if (!headers['User-Agent']) {
-				headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+				headers['User-Agent'] = M3U_DEFAULT_USER_AGENT;
 			}
 
 			const response = await fetch(epgUrl, {
@@ -1081,6 +1080,28 @@ export class M3uProvider implements LiveTvProvider {
 		if (config?.headers) {
 			Object.assign(headers, config.headers);
 		}
+		return headers;
+	}
+
+	/**
+	 * Headers of the whole playlist, then what the channel asks for. There is always
+	 * exactly one `User-Agent`: without one the stream code sends that of a set-top
+	 * box, and a second spelling would be joined to it on the wire.
+	 */
+	private buildStreamHeaders(
+		config: M3uConfig | undefined,
+		entryHeaders: Record<string, string> | undefined
+	): Record<string, string> {
+		const headers: Record<string, string> = {};
+		let userAgent = M3U_DEFAULT_USER_AGENT;
+		for (const [name, value] of [
+			...Object.entries(this.buildRequestHeaders(config)),
+			...Object.entries(entryHeaders ?? {})
+		]) {
+			if (name.toLowerCase() === 'user-agent') userAgent = value;
+			else headers[name] = value;
+		}
+		headers['User-Agent'] = userAgent;
 		return headers;
 	}
 }

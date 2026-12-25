@@ -592,7 +592,8 @@ function toCandidates(
 		const grade = gradeMusicRelease(profile, {
 			title: release.title,
 			size: release.size ?? null,
-			protocol: release.protocol ?? null
+			protocol: release.protocol ?? null,
+			categories
 		});
 		return {
 			title: release.title,
