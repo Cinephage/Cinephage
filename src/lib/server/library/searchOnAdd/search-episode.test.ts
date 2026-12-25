@@ -109,4 +109,119 @@ describe('searchForEpisode - grab payload', () => {
 			})
 		);
 	});
+
+	describe('when a release is refused', () => {
+		const refuse = (rejectionType: string, reason: string) => ({
+			success: false,
+			decision: { accepted: false, reason, rejectionType }
+		});
+		const titles = ['2160p.A', '2160p.B', '1080p'];
+		const tried = () => mocks.grab.mock.calls.map(([request]) => request.release.title);
+		const search = () => searchForEpisode({ episodeId: 'episode-1' }, altTitles as never);
+
+		beforeEach(() => {
+			mocks.grab.mockReset();
+			mocks.grab.mockResolvedValue({ success: true, download: { queueId: 'queue-1' } });
+			mocks.searchReleases.mockResolvedValue({ releases: titles.map(release), rejectedCount: 0 });
+		});
+
+		it('goes on to the next one if it was for the resolution', async () => {
+			mocks.grab
+				.mockResolvedValueOnce(refuse('desired_quality', 'above the ceiling'))
+				.mockResolvedValueOnce(refuse('desired_quality', 'above the ceiling'));
+
+			expect(await search()).toMatchObject({ success: true, releaseName: '1080p' });
+			expect(tried()).toEqual(titles);
+		});
+
+		it('records the same grab reason for the next one', async () => {
+			mocks.grab.mockResolvedValueOnce(refuse('desired_quality', 'above the ceiling'));
+
+			await searchForEpisode({ episodeId: 'episode-1', grabReason: 'manual' }, altTitles as never);
+			expect(mocks.grab.mock.calls.map(([request]) => request.options.grabReason)).toEqual([
+				'manual',
+				'manual'
+			]);
+		});
+
+		it('gives the reason of the first one if none is low enough', async () => {
+			mocks.grab
+				.mockResolvedValue(refuse('desired_quality', 'later'))
+				.mockResolvedValueOnce(refuse('desired_quality', 'first'));
+
+			expect(await search()).toEqual({ success: false, error: 'first', indexersQueried: 1 });
+			expect(tried()).toEqual(titles);
+		});
+
+		it('stops at any other refusal', async () => {
+			mocks.grab
+				.mockResolvedValueOnce(refuse('desired_quality', 'above the ceiling'))
+				.mockResolvedValueOnce(refuse('blocklisted', 'blocklisted'));
+
+			expect(await search()).toMatchObject({ success: false, error: 'blocklisted' });
+			expect(tried()).toEqual(titles.slice(0, 2));
+		});
+
+		describe('with a season pack among them', () => {
+			const pack = (guid = 'pack') => ({
+				...release('1080p.Pack'),
+				guid,
+				parsed: { resolution: '1080p', episode: { season: 1, isSeasonPack: true } }
+			});
+			const offer = (...releases: unknown[]) =>
+				mocks.searchReleases.mockResolvedValue({ releases, rejectedCount: 0 });
+			const grabs = (packResult: unknown) =>
+				mocks.grab.mockImplementation(async ({ release: { title } }) => {
+					if (title.startsWith('2160p')) return refuse('desired_quality', 'above the ceiling');
+					if (title === '1080p.Pack') return packResult;
+					return { success: true, download: { queueId: 'queue-1' } };
+				});
+			const taken = { success: true, download: { queueId: 'queue-pack' } };
+			const tooLarge = refuse('size_rejected', 'too large for an episode');
+
+			it.each([
+				['without a size limit', taken],
+				['with a size limit', tooLarge]
+			])('goes past it to the episode, %s', async (_name, packResult) => {
+				offer(release('2160p'), pack(), release('1080p'));
+				grabs(packResult);
+
+				expect(await search()).toMatchObject({ success: true, releaseName: '1080p' });
+				expect(tried()).toEqual(['2160p', '1080p']);
+			});
+
+			it('takes nothing if only the pack is left', async () => {
+				offer(release('2160p'), pack());
+				grabs(taken);
+
+				expect(await search()).toMatchObject({ success: false, error: 'above the ceiling' });
+				expect(tried()).toEqual(['2160p']);
+			});
+
+			it('still offers it if it comes first', async () => {
+				offer(pack(), release('1080p'));
+				grabs(taken);
+
+				expect(await search()).toMatchObject({ success: true, releaseName: '1080p.Pack' });
+			});
+
+			it('offers a pointer to the one episode in it', async () => {
+				offer(release('2160p'), pack('pack::episode-pointer::s01e02'));
+				grabs(taken);
+
+				expect(await search()).toMatchObject({ success: true, releaseName: '1080p.Pack' });
+			});
+		});
+
+		it('stops at a failed download', async () => {
+			mocks.grab.mockResolvedValueOnce({
+				success: false,
+				decision: { accepted: true },
+				error: 'client is down'
+			});
+
+			expect(await search()).toMatchObject({ success: false, error: 'client is down' });
+			expect(tried()).toEqual(titles.slice(0, 1));
+		});
+	});
 });
