@@ -140,7 +140,18 @@ export class ImportWorker extends TaskWorker<ImportWorkerMetadata> {
 	}
 
 	/**
-	 * Execute the worker - waits for complete() or fail() to be called.
+	 * End this attempt without a result: the import comes back later, nothing failed.
+	 * Only at debug level, as ImportService logs every deferral itself.
+	 */
+	defer(reason: string): void {
+		if (!this.isActive) return;
+
+		this.log('debug', `Import deferred: ${reason}`);
+		this.resolveResolve?.();
+	}
+
+	/**
+	 * Execute the worker - waits for complete(), fail() or defer() to be called.
 	 */
 	protected async execute(): Promise<void> {
 		await this.resolvePromise;
