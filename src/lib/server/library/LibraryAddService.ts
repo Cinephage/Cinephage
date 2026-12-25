@@ -26,7 +26,7 @@ import type { KindId } from '#lib/media-kinds/types.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
 
-export type MediaType = 'movie' | 'tv';
+export type MediaType = 'movie' | 'tv' | 'music';
 
 /** Root folders exist per kind; music folders are validated by the same rule. */
 export type RootFolderKind = KindId;

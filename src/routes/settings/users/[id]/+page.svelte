@@ -7,6 +7,7 @@
 	import {
 		ArrowLeft,
 		ShieldCheck,
+		ShieldOff,
 		User,
 		Ban,
 		KeyRound,
@@ -27,6 +28,7 @@
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { UserAvatar } from '#lib/components/ui/index.js';
 	import { ToggleSetting } from '#lib/components/ui/modal/index.js';
+	import { UserQualityLimits } from '#lib/components/requests/index.js';
 	import {
 		getUserRequestSettings,
 		saveUserRequestSettings,
@@ -223,6 +225,26 @@
 			}
 		} finally {
 			resettingPassword = false;
+		}
+	}
+
+	// =====================
+	// Two-factor sign-in
+	// =====================
+	let twoFactorModalOpen = $state(false);
+	let removingTwoFactor = $state(false);
+
+	async function handleRemoveTwoFactor() {
+		removingTwoFactor = true;
+		try {
+			await apiDelete(`/api/settings/users/${data.profile.id}/two-factor`);
+			twoFactorModalOpen = false;
+			toasts.success(m.twoFactor_disabled());
+			await refreshAll();
+		} catch (error) {
+			toasts.error(error instanceof Error ? error.message : m.users_actionFailed());
+		} finally {
+			removingTwoFactor = false;
 		}
 	}
 
@@ -436,6 +458,9 @@
 								{m.users_activeStatus()}
 							</span>
 						{/if}
+						{#if data.profile.twoFactorEnabled}
+							<span class="badge badge-ghost badge-sm">{m.twoFactor_title()}</span>
+						{/if}
 						{#if isSelf}
 							<span class="badge badge-ghost badge-xs">{m.users_youBadge()}</span>
 						{/if}
@@ -518,6 +543,12 @@
 					<KeyRound class="h-4 w-4" />
 					{m.users_setPasswordAction()}
 				</button>
+				{#if data.profile.twoFactorEnabled && !isSelf}
+					<button class="btn btn-outline btn-sm" onclick={() => (twoFactorModalOpen = true)}>
+						<ShieldOff class="h-4 w-4" />
+						{m.twoFactor_disable()}
+					</button>
+				{/if}
 			</div>
 			{#if !data.hasPassword}
 				<p class="text-xs text-base-content/60">{m.users_plexOnlyNote()}</p>
@@ -814,8 +845,17 @@
 						</div>
 					</div>
 				</div>
-			</div></SettingsSection
-		>
+
+				<!-- Admins may always ask for anything -->
+				{#if data.profile.role !== 'admin'}
+					<UserQualityLimits
+						settings={requestSettings}
+						saving={savingRequestSettings}
+						onupdate={(update) => void updateRequestSettings(update)}
+					/>
+				{/if}
+			</div>
+		</SettingsSection>
 	{/if}
 
 	<!-- Danger zone: hidden when the target is the sole admin -->
@@ -915,4 +955,15 @@
 	message={m.users_deleteMessage({ username: data.profile.username ?? '' })}
 	confirmLabel={m.action_delete()}
 	confirmVariant="error"
+/>
+
+<ConfirmationModal
+	open={twoFactorModalOpen}
+	title={m.twoFactor_disable()}
+	message={m.twoFactor_adminDisableHelp()}
+	confirmLabel={m.twoFactor_disable()}
+	confirmVariant="error"
+	loading={removingTwoFactor}
+	onConfirm={handleRemoveTwoFactor}
+	onCancel={() => (twoFactorModalOpen = false)}
 />

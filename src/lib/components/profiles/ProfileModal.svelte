@@ -860,8 +860,9 @@
 								{/if}
 								{#if tier.kind === 'lossy'}
 									<label class="form-control w-24">
-										<span class="mb-1 text-xs text-base-content/60">{m.music_tierMinBitrate()}</span
-										>
+										<span class="mb-1 text-xs text-base-content/60">
+											{m.music_tierMinBitrate()}
+										</span>
 										<input
 											class="input-bordered input w-full input-xs"
 											bind:value={tier.minBitrateKbps}
@@ -873,9 +874,9 @@
 								{/if}
 								{#if tier.kind === 'lossless'}
 									<label class="form-control w-24">
-										<span class="mb-1 text-xs text-base-content/60"
-											>{m.music_tierMinBitDepth()}</span
-										>
+										<span class="mb-1 text-xs text-base-content/60">
+											{m.music_tierMinBitDepth()}
+										</span>
 										<input
 											class="input-bordered input w-full input-xs"
 											bind:value={tier.minBitDepth}
@@ -1290,8 +1291,10 @@
 													requiredFormats = requiredFormats.map((e) =>
 														e.id === entry.id ? { ...e, op: e.op === 'AND' ? 'OR' : 'AND' } : e
 													);
-												}}>{entry.op}</button
+												}}
 											>
+												{entry.op}
+											</button>
 										{:else}
 											<span class="font-mono text-xs opacity-70">{entry.op}</span>
 										{/if}
@@ -1305,11 +1308,11 @@
 													requiredFormats = requiredFormats.filter((e) => e.id !== entry.id);
 												}}
 											>
-												<svg class="h-3 w-3" viewBox="0 0 12 12" fill="currentColor"
-													><path
+												<svg class="h-3 w-3" viewBox="0 0 12 12" fill="currentColor">
+													<path
 														d="M9 3L6 6 3 3l-.7.7L5.3 6.7 2.3 9.7 3 10.4l3-3 3 3 .7-.7-3-3 3-3z"
-													/></svg
-												>
+													/>
+												</svg>
 											</button>
 										{/if}
 									</span>
@@ -1352,11 +1355,11 @@
 												}}
 											>
 												<span>{format.name}</span>
-												<span class="shrink-0 text-xs text-base-content/40"
-													>{FORMAT_CATEGORY_LABELS[
+												<span class="shrink-0 text-xs text-base-content/40">
+													{FORMAT_CATEGORY_LABELS[
 														format.category as keyof typeof FORMAT_CATEGORY_LABELS
-													] ?? format.category}</span
-												>
+													] ?? format.category}
+												</span>
 											</button>
 										{/each}
 									</div>
@@ -1455,9 +1458,9 @@
 										onchange={() => toggleIndexer(indexer.id)}
 									/>
 									<span class="min-w-0 flex-1 truncate text-sm">{indexer.name}</span>
-									<span class="badge shrink-0 badge-ghost badge-xs"
-										>{protocolLabel(indexer.protocol)}</span
-									>
+									<span class="badge shrink-0 badge-ghost badge-xs">
+										{protocolLabel(indexer.protocol)}
+									</span>
 									{#if !indexer.enabled}
 										<span class="badge shrink-0 badge-xs badge-warning">
 											{m.profiles_indexers_disabled()}

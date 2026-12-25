@@ -22,6 +22,7 @@ function candidate(overrides: Partial<MusicReleaseCandidate> = {}): MusicRelease
 		downloadUrl: null,
 		magnetUrl: null,
 		infoHash: null,
+		publishDate: new Date(0),
 		isAudioCategory: true,
 		...overrides
 	};

@@ -24,6 +24,7 @@ import { getMediaServerStatsSyncService } from '#lib/server/mediaServerStats/Med
 import { getReconciliationService } from '#lib/server/storage/reconciliation/ReconciliationService.js';
 import { getInsightsService } from '#lib/server/storage/insights/InsightsService.js';
 import { getEpgScheduler } from '#lib/server/livetv/epg/index.js';
+import { getRecordingService } from '#lib/server/livetv/recording/RecordingService.js';
 import { getLiveTvAccountManager } from '#lib/server/livetv/LiveTvAccountManager.js';
 import { getProwlarrSyncScheduler } from '#lib/server/indexers/prowlarr/ProwlarrSyncScheduler.js';
 import { getJackettSyncScheduler } from '#lib/server/indexers/jackett/JackettSyncScheduler.js';
@@ -224,6 +225,7 @@ async function initializeServices(): Promise<void> {
 
 			const epgScheduler = getEpgScheduler();
 			serviceManager.register(epgScheduler);
+			serviceManager.register(getRecordingService());
 
 			const prowlarrSyncScheduler = getProwlarrSyncScheduler();
 			serviceManager.register(prowlarrSyncScheduler);

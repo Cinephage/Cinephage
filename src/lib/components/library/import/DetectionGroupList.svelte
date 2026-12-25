@@ -9,6 +9,7 @@
 		reviewDetectionSections = [],
 		reviewMovieSections = [],
 		reviewTvSections = [],
+		reviewMusicSections = [],
 		selectedGroupId = null,
 		importedGroupIds = [],
 		skippedGroupIds = [],
@@ -19,11 +20,12 @@
 			null as import('./types.js').MatchResult | null,
 		getGroupActionLabel = (_group: DetectionGroup) => null as 'link' | 'enroll' | null,
 		onSwitchGroup = (_id: string) => {},
-		onSelectReviewSeriesSection = (_id: string) => {}
+		onSelectGroupedSection = (_id: string) => {}
 	}: {
 		reviewDetectionSections: DetectionSection[];
 		reviewMovieSections: DetectionSection[];
 		reviewTvSections: DetectionSection[];
+		reviewMusicSections?: DetectionSection[];
 		selectedGroupId: string | null;
 		importedGroupIds: string[];
 		skippedGroupIds: string[];
@@ -33,7 +35,7 @@
 		getGroupSelectedMatch: (group: DetectionGroup) => import('./types.js').MatchResult | null;
 		getGroupActionLabel: (group: DetectionGroup) => 'link' | 'enroll' | null;
 		onSwitchGroup: (id: string) => void;
-		onSelectReviewSeriesSection: (id: string) => void;
+		onSelectGroupedSection: (id: string) => void;
 	} = $props();
 </script>
 
@@ -48,6 +50,7 @@
 		<ReviewItemList
 			movieSections={reviewMovieSections}
 			tvSections={reviewTvSections}
+			musicSections={reviewMusicSections}
 			{selectedGroupId}
 			{importedGroupIds}
 			{skippedGroupIds}
@@ -57,7 +60,7 @@
 			{getGroupSelectedMatch}
 			{getGroupActionLabel}
 			onSelectGroup={onSwitchGroup}
-			onSelectSeries={onSelectReviewSeriesSection}
+			{onSelectGroupedSection}
 		/>
 	{/if}
 </div>

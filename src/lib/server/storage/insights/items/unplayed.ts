@@ -1,18 +1,12 @@
-import { storageItems, movies, series } from '#lib/server/db/schema.js';
-import { inArray } from 'drizzle-orm';
+import { storageItems, movies, series, albums, artists } from '#lib/server/db/schema.js';
+import { eq, inArray } from 'drizzle-orm';
 import type { InsightItemResolver } from './types.js';
 
 export const unplayedResolver: InsightItemResolver = async ({ db, insight, page, limit }) => {
 	const rawDetails = insight.detailsJson ? JSON.parse(insight.detailsJson) : null;
-	if (
-		!rawDetails?.itemIds ||
-		!Array.isArray(rawDetails.itemIds) ||
-		rawDetails.itemIds.length === 0
-	) {
-		return { items: [], total: 0 };
-	}
-
-	const allIds: string[] = rawDetails.itemIds;
+	const allIds: string[] = rawDetails?.itemIds ?? [];
+	const albumIds: string[] = rawDetails?.albumIds ?? [];
+	if (allIds.length === 0 && albumIds.length === 0) return { items: [], total: 0 };
 
 	const rows = db
 		.select({
@@ -56,9 +50,23 @@ export const unplayedResolver: InsightItemResolver = async ({ db, insight, page,
 	}
 
 	const groupedList = [...groups.values()];
-	const total = groupedList.length;
+	const total = groupedList.length + albumIds.length;
 	const sliceStart = (page - 1) * limit;
 	const sliced = groupedList.slice(sliceStart, sliceStart + limit);
+
+	const albumPage = albumIds.slice(
+		Math.max(0, sliceStart - groupedList.length),
+		Math.max(0, sliceStart + limit - groupedList.length)
+	);
+	const albumRows =
+		albumPage.length > 0
+			? db
+					.select({ id: albums.id, title: albums.title, artistName: artists.name })
+					.from(albums)
+					.innerJoin(artists, eq(albums.artistId, artists.id))
+					.where(inArray(albums.id, albumPage))
+					.all()
+			: [];
 
 	const movieTmdbIds = sliced.filter((g) => g.isMovie && g.tmdbId != null).map((g) => g.tmdbId!);
 	const seriesTmdbIds = sliced.filter((g) => !g.isMovie && g.tmdbId != null).map((g) => g.tmdbId!);
@@ -82,27 +90,33 @@ export const unplayedResolver: InsightItemResolver = async ({ db, insight, page,
 		for (const r of sr) seriesMap.set(r.tmdbId, r.id);
 	}
 
-	return {
-		items: sliced.map((g) => ({
-			id: `up-${g.key}`,
-			kind: (g.isMovie ? 'movie' : 'series') as 'movie' | 'series',
-			title: g.title,
-			badges: [
-				{
-					label: !g.isMovie && g.count > 1 ? `${g.count} unplayed episodes` : 'Unplayed',
-					tone: 'warn' as const
-				}
-			],
-			href: g.tmdbId
-				? g.isMovie
-					? movieMap.has(g.tmdbId)
-						? `/library/movie/${movieMap.get(g.tmdbId)}`
-						: undefined
-					: seriesMap.has(g.tmdbId)
-						? `/library/tv/${seriesMap.get(g.tmdbId)}`
-						: undefined
-				: undefined
-		})),
-		total
-	};
+	const videoItems = sliced.map((g) => ({
+		id: `up-${g.key}`,
+		kind: (g.isMovie ? 'movie' : 'series') as 'movie' | 'series',
+		title: g.title,
+		badges: [
+			{
+				label: !g.isMovie && g.count > 1 ? `${g.count} unplayed episodes` : 'Unplayed',
+				tone: 'warn' as const
+			}
+		],
+		href: g.tmdbId
+			? g.isMovie
+				? movieMap.has(g.tmdbId)
+					? `/library/movie/${movieMap.get(g.tmdbId)}`
+					: undefined
+				: seriesMap.has(g.tmdbId)
+					? `/library/tv/${seriesMap.get(g.tmdbId)}`
+					: undefined
+			: undefined
+	}));
+	const albumItems = albumRows.map((album) => ({
+		id: `up-${album.id}`,
+		kind: 'album' as const,
+		title: `${album.artistName} - ${album.title}`,
+		badges: [{ label: 'Unplayed', tone: 'warn' as const }],
+		href: `/library/music/${album.id}`
+	}));
+
+	return { items: [...videoItems, ...albumItems], total };
 };

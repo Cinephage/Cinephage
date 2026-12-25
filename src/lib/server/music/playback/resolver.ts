@@ -13,7 +13,7 @@
  */
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { and, eq, gt, lt } from 'drizzle-orm';
+import { and, eq, gt, lt, notLike } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, trackFiles, tracks, trackStreamCache } from '#lib/server/db/schema.js';
 import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
@@ -92,7 +92,12 @@ function loadTrack(trackId: string): TrackRow | null {
 		.from(tracks)
 		.innerJoin(albums, eq(tracks.albumId, albums.id))
 		.innerJoin(artists, eq(albums.artistId, artists.id))
-		.leftJoin(trackFiles, eq(trackFiles.trackId, tracks.id))
+		// A `.strm` shortcut is indexed like a file but only points back at this
+		// stream: serving it as audio hands the player a line of text.
+		.leftJoin(
+			trackFiles,
+			and(eq(trackFiles.trackId, tracks.id), notLike(trackFiles.relativePath, '%.strm'))
+		)
 		.where(eq(tracks.id, trackId))
 		.get();
 

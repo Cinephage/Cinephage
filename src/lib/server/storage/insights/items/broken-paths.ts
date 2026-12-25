@@ -45,24 +45,36 @@ export const brokenPathsResolver: InsightItemResolver = async ({ db, insight, pa
 			.all();
 		for (const r of seriesRows) seriesMap.set(r.tmdbId, r.id);
 	}
-	return {
-		items: sliced.map((item) => ({
-			id: `bp-${item.storageId}`,
-			kind: item.itemType,
-			title: item.title,
-			subtitle: `Storage ID: ${item.storageId}`,
+	const videoItems = sliced.map((item) => ({
+		id: `bp-${item.storageId}`,
+		kind: item.itemType,
+		title: item.title,
+		subtitle: `Storage ID: ${item.storageId}`,
+		badges: [{ label: 'File missing', tone: 'critical' as const }],
+		href:
+			item.tmdbId === null
+				? undefined
+				: item.itemType === 'movie'
+					? movieMap.has(item.tmdbId)
+						? `/library/movie/${movieMap.get(item.tmdbId)}`
+						: undefined
+					: seriesMap.has(item.tmdbId)
+						? `/library/tv/${seriesMap.get(item.tmdbId)}`
+						: undefined
+	}));
+	const albumRows: Array<{ albumId: string; title: string; missing?: number; below?: number }> =
+		rawDetails.albums ?? [];
+	const offset = (page - 1) * limit;
+	const albumItems = albumRows
+		.slice(Math.max(0, offset - items.length), Math.max(0, offset + limit - items.length))
+		.map((album) => ({
+			id: `bp-${album.albumId}`,
+			kind: 'album' as const,
+			title: album.title,
+			subtitle: `${album.missing} missing`,
 			badges: [{ label: 'File missing', tone: 'critical' as const }],
-			href:
-				item.tmdbId === null
-					? undefined
-					: item.itemType === 'movie'
-						? movieMap.has(item.tmdbId)
-							? `/library/movie/${movieMap.get(item.tmdbId)}`
-							: undefined
-						: seriesMap.has(item.tmdbId)
-							? `/library/tv/${seriesMap.get(item.tmdbId)}`
-							: undefined
-		})),
-		total
-	};
+			href: `/library/music/${album.albumId}`
+		}));
+
+	return { items: [...videoItems, ...albumItems], total: total + albumRows.length };
 };

@@ -43,10 +43,16 @@ const videoRequestSchema = z.object({
 
 export const createRequestSchema = z.discriminatedUnion('mediaType', [
 	videoRequestSchema,
-	z.object({
-		mediaType: z.literal('music'),
-		mbid: z.string().trim().min(1).max(64)
-	})
+	z
+		.object({
+			mediaType: z.literal('music'),
+			mbid: z.string().trim().min(1).max(64).optional(),
+			deezerAlbumId: z
+				.string()
+				.regex(/^\d{1,20}$/)
+				.optional()
+		})
+		.refine((body) => body.mbid || body.deezerAlbumId, 'An album id is required')
 ]);
 
 /**
@@ -63,6 +69,7 @@ export const createRequestSchema = z.discriminatedUnion('mediaType', [
 		mediaType: r.mediaType,
 		tmdbId: r.tmdbId,
 		mbid: r.mbid,
+		deezerAlbumId: r.deezerAlbumId,
 		albumId: r.albumId,
 		title: r.title,
 		posterPath: r.posterPath,
@@ -75,6 +82,7 @@ export const createRequestSchema = z.discriminatedUnion('mediaType', [
 		episodes: r.episodes,
 		scoringProfileId: r.scoringProfileId,
 		desiredResolution: r.desiredResolution,
+		maxResolution: r.maxResolution,
 		streamNow: r.streamNow,
 		scoringProfileName: r.scoringProfileId ? (profilesById?.get(r.scoringProfileId) ?? null) : null,
 		requestedBy: r.requestedBy,
