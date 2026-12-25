@@ -2837,9 +2837,12 @@ export class SearchOrchestrator {
 	}
 
 	/**
-	 * Whether a release title asserts the preferred language.
+	 * Whether a release title asserts the preferred language as audio.
 	 * Shared by both the rank and enhanced paths so language preference
 	 * behaves identically regardless of which pipeline scores the release.
+	 *
+	 * Reads the same evidence as the audio preference and the language gates:
+	 * subtitle tags and words of the media title assert no audio language.
 	 */
 	private titleMatchesPreferredLanguage(title: string, preferredBase: string): boolean {
 		const { languages } = extractAudioLanguages(title);
