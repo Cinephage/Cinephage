@@ -39,8 +39,6 @@
 		artistType?: string | null;
 		/** MusicBrainz genres - an array; artists drift between them. */
 		genres?: string[] | null;
-		country?: string | null;
-		disambiguation?: string | null;
 		added?: string | null;
 		monitored?: boolean | null;
 		/** Deezer's fan count; null/undefined on a MusicBrainz-sourced page. */
