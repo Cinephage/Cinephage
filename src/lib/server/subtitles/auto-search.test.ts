@@ -414,6 +414,22 @@ describe('requirement-targeted search (Search now)', () => {
 		expect(result.downloaded).toBe(1);
 	});
 
+	it('reports backoff, not satisfied, when every missing requirement is waiting to retry', async () => {
+		profileState.movieStatus = { satisfied: false, missing: [REQ_EN], existing: [] };
+		const { recordSearchFailure } = await import('./subtitle-search-state.js');
+		const old = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+		const recent = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000);
+		await recordSearchFailure('movie', baseMovie.id, 'en|regular|any', old);
+		await recordSearchFailure('movie', baseMovie.id, 'en|regular|any', recent);
+
+		const result = await autoSearchMovie(baseMovie);
+
+		expect(result.searched).toBe(false);
+		expect(result.waitingToRetry).toBe(1);
+		expect(summarizeAutoSearchReason(result)).toBe('backoff');
+		expect(searchService.searchForMovie).not.toHaveBeenCalled();
+	});
+
 	it('returns satisfied-style result when the targeted requirement is already met', async () => {
 		profileState.movieStatus = { satisfied: false, missing: [REQ_DE], existing: [] };
 		const result = await autoSearchMovie(baseMovie, { requirement: REQ_EN });

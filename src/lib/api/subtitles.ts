@@ -160,7 +160,8 @@ export type SubtitleAutoSearchReason =
 	| 'no_results'
 	| 'below_threshold'
 	| 'downloaded'
-	| 'error';
+	| 'error'
+	| 'backoff';
 
 /** Per-requirement outcome of an auto-search run. */
 export interface SubtitleRequirementOutcome {
