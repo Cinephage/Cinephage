@@ -38,6 +38,7 @@ const DEFAULT_TASK_SETTINGS: Record<
 	'request-sweep': { intervalHours: 1, minIntervalHours: 1, enabled: true },
 	'music-stream-match': { intervalHours: 24, minIntervalHours: 1, enabled: true },
 	'music-catalog-refresh': { intervalHours: 1, minIntervalHours: 1, enabled: true },
+	'music-loudness': { intervalHours: 24, minIntervalHours: 1, enabled: true },
 	// Also carries task_settings defaults for the scheduled Media Player task,
 	// so first boot/upgrade creates its enable + interval row.
 	'generate-trickplay': { intervalHours: 24, minIntervalHours: 1, enabled: true },

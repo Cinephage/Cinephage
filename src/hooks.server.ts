@@ -366,6 +366,27 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/calendar/subscription') {
 					return method === 'GET' || method === 'PUT';
 				}
+				// Music listening layer (viewer-readable): home shelves, recents,
+				// self-scoped progress, queue seeds, radio and lyrics. Playlists are
+				// server-owned and self-scoped in the routes, so a viewer may edit
+				// their own lists.
+				if (
+					path === '/api/music/home' ||
+					path === '/api/music/recents' ||
+					path === '/api/music/queue' ||
+					path === '/api/music/radio'
+				) {
+					return method === 'GET' || method === 'HEAD';
+				}
+				if (path === '/api/music/progress') {
+					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
+				}
+				if (path === '/api/music/playlists' || path.startsWith('/api/music/playlists/')) {
+					return ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'].includes(method);
+				}
+				if (/^\/api\/music\/tracks\/[^/]+\/lyrics$/.test(path)) {
+					return method === 'GET' || method === 'HEAD';
+				}
 				if (method !== 'GET' && method !== 'HEAD') {
 					return false;
 				}
