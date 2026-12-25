@@ -137,6 +137,8 @@ export interface TaskResult {
 	itemsGrabbed: number;
 	errors: number;
 	executedAt: Date;
+	/** Movies or episodes were not searched: imported titles still wait for their files. */
+	waitingForImport?: boolean;
 }
 
 /**

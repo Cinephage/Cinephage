@@ -49,6 +49,8 @@
 	import { formatRelativeTime, statusConfig } from './activity-display-utils.js';
 	import { formatDuration, formatDisplayDate } from '#lib/utils/format.js';
 	import ActiveFilters from './ActiveFilters.svelte';
+	import ImportWaitNotice from './ImportWaitNotice.svelte';
+	import type { ImportWait } from '#lib/server/arr-import/imported-files.js';
 
 	interface Props {
 		filters: ActivityFilters;
@@ -108,6 +110,7 @@
 	let maxConsecutiveFailures = $state(5);
 	let globallyPaused = $state(false);
 	let globalPauseLoading = $state(false);
+	let importWait = $state<ImportWait | null>(null);
 
 	let expandedId = $state<string | null>(null);
 	let detail = $state<SearchItemDetail | null>(null);
@@ -115,6 +118,7 @@
 	let detailError = $state<string | null>(null);
 	let rowActionLoading = new SvelteSet<string>();
 
+	const importFailed = $derived(importWait?.folders.some((folder) => folder.failed) ?? false);
 	const totalPages = $derived(Math.max(1, Math.ceil(total / PAGE_LIMIT)));
 	const allSelected = $derived(items.length > 0 && items.every((item) => selected.has(item.id)));
 
@@ -149,6 +153,7 @@
 			total = res.total ?? 0;
 			if (res.maxConsecutiveFailures) maxConsecutiveFailures = res.maxConsecutiveFailures;
 			globallyPaused = res.globallyPaused ?? false;
+			importWait = res.importWait ?? null;
 		} catch (error) {
 			loadError =
 				error instanceof ApiError
@@ -1157,6 +1162,10 @@
 		</div>
 	</div>
 
+	{#if importWait}
+		<ImportWaitNotice wait={importWait} />
+	{/if}
+
 	{#if loadError}
 		<div class="alert alert-error">
 			<span>{loadError}</span>
@@ -1179,14 +1188,16 @@
 		<div class="flex items-center justify-between text-sm text-base-content/70">
 			<span>{m.activity_searches_count({ count: total })}</span>
 			<span
-				class="flex items-center gap-1.5 text-xs {globallyPaused
+				class="flex items-center gap-1.5 text-xs {globallyPaused || importFailed
 					? 'badge badge-warning'
 					: 'badge badge-info'}"
 			>
 				<Search class="h-3.5 w-3.5" />
 				{globallyPaused
 					? m.activity_searches_globalPausedDescriptor()
-					: m.activity_searches_globalRunningDescriptor()}
+					: importWait
+						? m.activity_searches_importWaitDescriptor()
+						: m.activity_searches_globalRunningDescriptor()}
 			</span>
 		</div>
 

@@ -267,7 +267,8 @@ export async function executeMissingContentTask(
 			itemsProcessed,
 			itemsGrabbed,
 			errors,
-			executedAt
+			executedAt,
+			waitingForImport: movieResults.waitingForImport || episodeResults.waitingForImport
 		};
 	} catch (error) {
 		if (!TaskCancelledException.isTaskCancelled(error)) {

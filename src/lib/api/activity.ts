@@ -3,6 +3,7 @@ import type {
 	SearchActivityItem,
 	SearchItemDetail
 } from '#lib/server/activity/activity-transformers.js';
+import type { ImportWait } from '#lib/server/arr-import/imported-files.js';
 
 import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
 
@@ -21,6 +22,8 @@ export interface SearchActivityListResponse {
 	total: number;
 	maxConsecutiveFailures: number;
 	globallyPaused: boolean;
+	/** Set while searches for missing titles wait for the files of an import. */
+	importWait: ImportWait | null;
 }
 
 /** Response of GET /api/monitoring/search-activity/item. */

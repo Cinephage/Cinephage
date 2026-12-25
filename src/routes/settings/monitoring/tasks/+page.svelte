@@ -56,7 +56,12 @@
 			completedAt: string;
 			lastRunTime: string;
 			nextRunTime: string | null;
-			result?: { itemsProcessed: number; itemsGrabbed: number; errors: number };
+			result?: {
+				itemsProcessed: number;
+				itemsGrabbed: number;
+				errors: number;
+				waitingForImport?: boolean;
+			};
 			historyEntry?: TaskHistoryEntry;
 		};
 		'task:failed': {
@@ -94,12 +99,7 @@
 			// Show success notification
 			const task = taskState[event.taskId];
 			if (task && event.result) {
-				const { itemsProcessed, itemsGrabbed } = event.result;
-				successMessage = m.settings_tasks_taskCompleted({
-					name: task.name,
-					processed: String(itemsProcessed),
-					grabbed: String(itemsGrabbed)
-				});
+				successMessage = completedMessage(task.name, event.result);
 				autoDismissSuccess();
 			}
 		},
@@ -165,6 +165,20 @@
 		};
 	}
 
+	function completedMessage(
+		name: string,
+		result: { itemsProcessed?: number; itemsGrabbed?: number; waitingForImport?: boolean }
+	): string {
+		const completed = m.settings_tasks_taskCompleted({
+			name,
+			processed: String(result.itemsProcessed ?? 0),
+			grabbed: String(result.itemsGrabbed ?? 0)
+		});
+		return result.waitingForImport
+			? `${completed}. ${m.settings_tasks_waitingForImport()}`
+			: completed;
+	}
+
 	/**
 	 * Auto-dismiss success messages after 8 seconds
 	 */
@@ -200,7 +214,7 @@
 		// run through the scheduler's manual trigger on their own endpoint;
 		// manual tasks go through the generic runner.
 		type TaskFireResult = ApiResponse<{
-			result?: { itemsProcessed?: number; itemsGrabbed?: number };
+			result?: { itemsProcessed?: number; itemsGrabbed?: number; waitingForImport?: boolean };
 			updatedFiles?: number;
 			totalFiles?: number;
 			[key: string]: unknown;
@@ -232,12 +246,7 @@
 
 				updateTask(taskId, { isRunning: false });
 				if (result.result) {
-					const { itemsProcessed, itemsGrabbed } = result.result;
-					successMessage = m.settings_tasks_taskCompleted({
-						name: task.name,
-						processed: String(itemsProcessed ?? 0),
-						grabbed: String(itemsGrabbed ?? 0)
-					});
+					successMessage = completedMessage(task.name, result.result);
 				} else if (result.updatedFiles !== undefined) {
 					successMessage = m.settings_tasks_taskCompletedFiles({
 						name: task.name,
