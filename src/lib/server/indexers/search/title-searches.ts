@@ -10,7 +10,8 @@ const NOT_IN_THE_REQUEST = new Set([
 	'language',
 	'audioPreference',
 	'indexerIds',
-	'signal'
+	'signal',
+	'deadline'
 ]);
 
 /**

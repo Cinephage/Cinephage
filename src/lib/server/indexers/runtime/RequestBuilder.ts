@@ -32,6 +32,26 @@ export interface HttpRequest {
 	headers: Record<string, string>;
 	body?: string | URLSearchParams;
 	searchPath: SearchPathBlock | null;
+	/** Set when further result pages may be requested after a full one. */
+	paging?: RequestPaging;
+}
+
+/** Page size and the most pages to request, the first one included. */
+export interface RequestPaging {
+	limit: number;
+	maxPages: number;
+}
+
+/**
+ * The request for a later page of a pageable search (pageIndex 1 = second page).
+ */
+export function buildPageRequest(
+	request: HttpRequest,
+	paging: RequestPaging,
+	pageIndex: number
+): HttpRequest {
+	// Appended as text: re-serialising the URL would change how the query is encoded.
+	return { ...request, url: `${request.url}&offset=${paging.limit * pageIndex}` };
 }
 
 /**
@@ -753,7 +773,13 @@ export class RequestBuilder {
 				url += (url.includes('?') ? '&' : '?') + queryString;
 			}
 
-			return { url, method, headers, searchPath: path };
+			return {
+				url,
+				method,
+				headers,
+				searchPath: path,
+				paging: this.getPaging(path, filteredInputs)
+			};
 		} else {
 			// POST - inputs go in body
 			const contentType = headers['Content-Type'] || headers['content-type'] || '';
@@ -794,6 +820,22 @@ export class RequestBuilder {
 				return { url, method, headers, body, searchPath: path };
 			}
 		}
+	}
+
+	/**
+	 * Paging of a search path, or undefined when a single request is all it gets.
+	 * A path that already sends an offset is asking for one specific page.
+	 */
+	private getPaging(
+		path: SearchPathBlock,
+		inputs: Record<string, string>
+	): RequestPaging | undefined {
+		const maxPages = path.pages ?? 1;
+		const limit = parseInt(inputs['limit'] ?? '', 10);
+		if (maxPages < 2 || !(limit > 0) || inputs['offset'] !== undefined) {
+			return undefined;
+		}
+		return { limit, maxPages };
 	}
 
 	/**
