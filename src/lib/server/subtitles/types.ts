@@ -4,6 +4,7 @@
 
 import type { LanguageTag } from '#lib/shared/languages.js';
 import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
+import type { ReleaseFacts } from './release-match';
 
 /**
  * Canonical language code.
@@ -62,6 +63,8 @@ export interface SubtitleSearchCriteria {
 	fileSize?: number;
 	videoHash?: string; // OpenSubtitles hash
 	fps?: number; // Video frame rate
+	/** Release facts of the video file on disk, for release-aware scoring. */
+	videoRelease?: ReleaseFacts;
 
 	// Media identification
 	imdbId?: string;
@@ -100,6 +103,8 @@ export interface SubtitleScoreBreakdown {
 	codecMatch: number;
 	hiPenalty: number;
 	forcedBonus: number;
+	/** Negative when the subtitle was made for a different cut. */
+	cutMismatch?: number;
 }
 
 /**

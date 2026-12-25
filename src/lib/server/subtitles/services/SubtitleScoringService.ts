@@ -10,6 +10,21 @@ import type {
 	SubtitleSearchCriteria,
 	SubtitleScoreBreakdown
 } from '../types';
+import { compareReleases, parseReleaseFacts, type ReleaseComparison } from '../release-match';
+
+/**
+ * Release-aware adjustments, used only when the video's own release is known
+ * (per-file searches). Without it the legacy "has a release name" credit is
+ * kept so existing thresholds behave as before.
+ */
+const RELEASE_ADJUSTMENTS = {
+	/** Subtitle names a different release group than the file. */
+	otherGroupCredit: 4,
+	/** Subtitle was made for a different source family (WEB vs BluRay). */
+	sourceMismatch: -10,
+	/** Subtitle was made for a different cut (theatrical vs extended). */
+	cutMismatch: -30
+};
 
 /**
  * Score weights, normalized to a single 0-100 scale shared by movies and
@@ -107,20 +122,39 @@ export class SubtitleScoringService {
 			score += weights.yearMatch;
 		}
 
-		// Release group/name match
-		if (result.releaseName && criteria.title) {
-			score += weights.releaseGroupMatch;
-		}
+		const release = this.compareRelease(result, criteria);
+		if (release) {
+			// Release group: full credit only for the same group.
+			if (release.groupMatch === true) {
+				score += weights.releaseGroupMatch;
+			} else if (result.releaseName) {
+				score += RELEASE_ADJUSTMENTS.otherGroupCredit;
+			}
 
-		// Source match (rough check based on release name)
-		if (result.releaseName) {
-			const releaseLower = result.releaseName.toLowerCase();
-			if (
-				releaseLower.includes('bluray') ||
-				releaseLower.includes('web') ||
-				releaseLower.includes('hdtv')
-			) {
+			// Source family must agree; a listed but different source costs points.
+			if (release.sourceMatch === true) {
 				score += weights.sourceMatch;
+			} else if (release.sourceMatch === false) {
+				score += RELEASE_ADJUSTMENTS.sourceMismatch;
+			}
+
+			if (release.cutMismatch) {
+				score += RELEASE_ADJUSTMENTS.cutMismatch;
+			}
+		} else {
+			// Legacy behaviour when the video's release is unknown.
+			if (result.releaseName && criteria.title) {
+				score += weights.releaseGroupMatch;
+			}
+			if (result.releaseName) {
+				const releaseLower = result.releaseName.toLowerCase();
+				if (
+					releaseLower.includes('bluray') ||
+					releaseLower.includes('web') ||
+					releaseLower.includes('hdtv')
+				) {
+					score += weights.sourceMatch;
+				}
 			}
 		}
 
@@ -190,12 +224,53 @@ export class SubtitleScoringService {
 				: (weights as typeof MOVIE_SCORE_WEIGHTS).titleMatch,
 			yearMatch:
 				criteria.year && result.title.includes(criteria.year.toString()) ? weights.yearMatch : 0,
-			releaseGroupMatch: result.releaseName ? weights.releaseGroupMatch : 0,
-			sourceMatch: result.releaseName ? weights.sourceMatch : 0,
+			...this.releaseBreakdown(result, criteria, weights),
 			codecMatch: 0,
 			hiPenalty:
 				result.isHearingImpaired && criteria.excludeHearingImpaired ? weights.hiPenalty : 0,
 			forcedBonus: result.isForced && criteria.includeForced ? weights.forcedBonus : 0
+		};
+	}
+
+	/**
+	 * Compare the result's release with the video's, or null when the video's
+	 * release is unknown.
+	 */
+	private compareRelease(
+		result: SubtitleSearchResult,
+		criteria: SubtitleSearchCriteria
+	): ReleaseComparison | null {
+		if (!criteria.videoRelease) return null;
+		const subtitleName = result.releaseName || result.fileName;
+		return compareReleases(criteria.videoRelease, parseReleaseFacts(subtitleName));
+	}
+
+	private releaseBreakdown(
+		result: SubtitleSearchResult,
+		criteria: SubtitleSearchCriteria,
+		weights: { releaseGroupMatch: number; sourceMatch: number }
+	): Pick<SubtitleScoreBreakdown, 'releaseGroupMatch' | 'sourceMatch' | 'cutMismatch'> {
+		const release = this.compareRelease(result, criteria);
+		if (!release) {
+			return {
+				releaseGroupMatch: result.releaseName ? weights.releaseGroupMatch : 0,
+				sourceMatch: result.releaseName ? weights.sourceMatch : 0
+			};
+		}
+		return {
+			releaseGroupMatch:
+				release.groupMatch === true
+					? weights.releaseGroupMatch
+					: result.releaseName
+						? RELEASE_ADJUSTMENTS.otherGroupCredit
+						: 0,
+			sourceMatch:
+				release.sourceMatch === true
+					? weights.sourceMatch
+					: release.sourceMatch === false
+						? RELEASE_ADJUSTMENTS.sourceMismatch
+						: 0,
+			cutMismatch: release.cutMismatch ? RELEASE_ADJUSTMENTS.cutMismatch : 0
 		};
 	}
 
