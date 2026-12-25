@@ -3,10 +3,17 @@
  *
  * History only: nothing here approves, searches, adds to the library or
  * notifies, and no row is written in a state a task would act on by itself.
+ *
+ * Only when asked, it also links the watchlists of the matched people with the
+ * Plex tokens Seerr kept for them. These links start switched off, unless asked
+ * to switch on what the person had switched on in Seerr. The tokens come from a
+ * file the admin provides: such a link is trusted as far as that admin is.
  */
 
+import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { ValidationError } from '#lib/errors/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
 import {
@@ -17,19 +24,30 @@ import {
 	series,
 	user,
 	userMediaServerLinks,
+	watchlistAccounts,
 	type NewRequestRecord
 } from '#lib/server/db/schema.js';
 import { getRequestService } from '#lib/server/requests/RequestService.js';
 import { getSeriesLibraryState } from '#lib/server/requests/requestable.js';
 import { findLibrarySeries, usesDefaultOrdering } from '#lib/server/requests/series-scope.js';
 import { ACTIVE_REQUEST_STATUSES, type RequestStatus } from '#lib/server/requests/types.js';
+import { sealTokens } from '#lib/server/watchlists/WatchlistService.js';
 import type { DesiredQuality } from '#lib/types/library.js';
 import type {
+	AdoptResult,
 	SeerrImportReport,
 	SeerrSkipReason,
-	SeerrSourceStatus
+	SeerrSourceStatus,
+	WatchlistCounts
 } from '#lib/shared/seerr-import.js';
-import { readSeerrHistory, type SeerrRequest } from './seerr-database.js';
+import {
+	readSeerrHistory,
+	readSeerrPlexTokens,
+	type SeerrHistory,
+	type SeerrRequest,
+	type SeerrUser,
+	type WatchlistKinds
+} from './seerr-database.js';
 import {
 	lookUpTitles,
 	placeholderTitle,
@@ -44,6 +62,15 @@ const logger = createChildLogger({ module: 'SeerrImport', logDomain: 'system' })
 
 /** `file` is a file name in the folder import/seerr of the data directory. */
 export const seerrImportSchema = z.strictObject({ file: z.string() });
+export const seerrImportApplySchema = seerrImportSchema
+	.extend({
+		includePlexTokens: z.boolean().default(false),
+		keepWatchlistSetting: z.boolean().default(false)
+	})
+	.refine((body) => body.includePlexTokens || !body.keepWatchlistSetting, {
+		path: ['keepWatchlistSetting'],
+		message: 'keepWatchlistSetting needs includePlexTokens'
+	});
 
 /** Seerr's MediaRequestStatus. */
 const SOURCE_STATUS = new Map<unknown, SeerrSourceStatus>([
@@ -61,6 +88,7 @@ const FAILED_THERE = 'Imported from Seerr: the request had failed there';
 interface Requester {
 	userId: string;
 	maxResolution: DesiredQuality | null;
+	banned: boolean;
 }
 
 interface PlannedRequest {
@@ -116,7 +144,8 @@ async function plexAccounts(): Promise<Map<string, Requester>> {
 		.select({
 			plexId: userMediaServerLinks.serverUserId,
 			userId: user.id,
-			role: user.role
+			role: user.role,
+			banned: user.banned
 		})
 		.from(userMediaServerLinks)
 		.innerJoin(mediaBrowserServers, eq(mediaBrowserServers.id, userMediaServerLinks.serverId))
@@ -125,7 +154,7 @@ async function plexAccounts(): Promise<Map<string, Requester>> {
 
 	const accounts = new Map<string, Requester>();
 	const ambiguous = new Set<string>();
-	for (const { plexId, userId, role } of links) {
+	for (const { plexId, userId, role, banned } of links) {
 		const known = accounts.get(plexId);
 		if (known) {
 			if (known.userId !== userId) ambiguous.add(plexId);
@@ -135,7 +164,7 @@ async function plexAccounts(): Promise<Map<string, Requester>> {
 			id: userId,
 			role: role === 'admin' ? 'admin' : 'user'
 		});
-		accounts.set(plexId, { userId, maxResolution });
+		accounts.set(plexId, { userId, maxResolution, banned: Boolean(banned) });
 	}
 	for (const plexId of ambiguous) accounts.delete(plexId);
 	return accounts;
@@ -218,18 +247,70 @@ async function targetStatus(
 	return wanted ? 'approved' : 'failed';
 }
 
-async function plan(fileName: string, readSeasons: SeasonReader = seasonReader()) {
-	const history = readSeerrHistory(fileName);
-	const accounts = await plexAccounts();
-	const library = { movie: await libraryTitles(movies), series: await libraryTitles(series) };
+interface TokenOwner {
+	person: SeerrUser;
+	userId: string;
+}
 
+const noneOn = () => ({ links: 0, movies: 0, series: 0 });
+
+function countOn(counts: WatchlistCounts, { movies, series }: WatchlistKinds): void {
+	if (movies || series) counts.links++;
+	if (movies) counts.movies++;
+	if (series) counts.series++;
+}
+
+/** Who of Seerr's users has an account here, and whose token can be taken over. */
+async function matchPeople(history: SeerrHistory) {
+	const accounts = await plexAccounts();
+	const haveLink = new Set(
+		(
+			await db
+				.select({ userId: watchlistAccounts.userId })
+				.from(watchlistAccounts)
+				.where(eq(watchlistAccounts.provider, 'plex'))
+		).map(({ userId }) => userId)
+	);
 	const matched = new Map<number, Requester>();
 	const unmatched = new Map<number, SeerrImportReport['users']['unmatched'][number]>();
-	for (const { id, plexId, name } of history.users) {
+	/** One per account: the first of Seerr's users with a usable token. */
+	const tokenOwners = new Map<string, TokenOwner>();
+	const tokens: SeerrImportReport['plexTokens'] = {
+		available: 0,
+		linked: 0,
+		banned: 0,
+		invalid: 0,
+		watchlistOn: noneOn()
+	};
+	for (const person of history.users) {
+		const { id, plexId, name, plexToken } = person;
 		const account = plexId === null ? undefined : accounts.get(plexId);
-		if (account) matched.set(id, account);
-		else unmatched.set(id, { seerrId: id, name, requests: 0 });
+		if (!account) {
+			unmatched.set(id, { seerrId: id, name, requests: 0 });
+			continue;
+		}
+		matched.set(id, account);
+		const { userId, banned } = account;
+		if (plexToken === null) continue;
+		if (banned) tokens.banned++;
+		else if (plexToken === 'invalid') tokens.invalid++;
+		else if (!tokenOwners.has(userId)) {
+			tokenOwners.set(userId, { person, userId });
+			if (haveLink.has(userId)) tokens.linked++;
+			else {
+				tokens.available++;
+				countOn(tokens.watchlistOn, person.watchlist);
+			}
+		}
 	}
+	return { matched, unmatched, tokenOwners: [...tokenOwners.values()], tokens };
+}
+
+async function plan(fileName: string, readSeasons: SeasonReader = seasonReader()) {
+	const history = readSeerrHistory(fileName);
+	const library = { movie: await libraryTitles(movies), series: await libraryTitles(series) };
+
+	const { matched, unmatched, tokens } = await matchPeople(history);
 	const matchedUser = (id: number | null) => (id === null ? undefined : matched.get(id));
 
 	/** Null for a request of somebody without an account. */
@@ -393,7 +474,8 @@ async function plan(fileName: string, readSeasons: SeasonReader = seasonReader()
 			named: 0,
 			unnamedBefore: unnamed.length,
 			namedBefore: 0
-		}
+		},
+		plexTokens: tokens
 	};
 
 	/** What TMDB has to be asked: the library knows nothing about these. */
@@ -406,6 +488,62 @@ async function plan(fileName: string, readSeasons: SeasonReader = seasonReader()
 	return { report, planned, unnamed, library, wanted };
 }
 
+/**
+ * Link the watchlist of each person with the token Seerr kept. The value goes
+ * into the encrypted column and nowhere else, so a failure is only counted: its
+ * message could carry what was passed in.
+ */
+function adoptPlexTokens(fileName: string, owners: TokenOwner[], keepWatchlistSetting: boolean) {
+	const results: Partial<Record<AdoptResult, number>> = {};
+	const switchedOn = noneOn();
+	let tokens: Map<number, string>;
+	try {
+		tokens = readSeerrPlexTokens(fileName);
+	} catch {
+		// This must not keep the history from being imported.
+		logger.warn('[SeerrImport] Could not read the Plex tokens');
+		return { results: { not_read: owners.length }, switchedOn };
+	}
+	for (const { person, userId } of owners) {
+		const accessToken = tokens.get(person.id);
+		if (accessToken === undefined) continue;
+		let result: AdoptResult;
+		try {
+			const id = randomUUID();
+			const { changes } = db
+				.insert(watchlistAccounts)
+				.values({
+					id,
+					userId,
+					provider: 'plex',
+					username: person.plexUsername,
+					...sealTokens(id, { accessToken, refreshToken: null, expiresAt: null }),
+					...watchlistSwitches(keepWatchlistSetting ? person.watchlist : null)
+				})
+				// One link per person and service: theirs may be newer.
+				.onConflictDoNothing()
+				.run();
+			result = changes > 0 ? 'adopted' : 'kept_existing';
+			if (changes > 0 && keepWatchlistSetting) countOn(switchedOn, person.watchlist);
+		} catch {
+			// Nothing of the error: its message could carry the token.
+			if (!results.failed) logger.warn('[SeerrImport] Could not store a Plex link');
+			result = 'failed';
+		}
+		results[result] = (results[result] ?? 0) + 1;
+	}
+	return { results, switchedOn };
+}
+
+/**
+ * Off, unless the person had it on in Seerr and that is to be kept. A link that
+ * stays off keeps both media types, as one made by hand has them.
+ */
+function watchlistSwitches(had: WatchlistKinds | null) {
+	if (!had || !(had.movies || had.series)) return { enabled: false };
+	return { enabled: true, requestMovies: had.movies, requestSeries: had.series };
+}
+
 export class SeerrImportService {
 	/** One import at a time, so two cannot plan from the same state. */
 	private queue: Promise<unknown> = Promise.resolve();
@@ -415,20 +553,51 @@ export class SeerrImportService {
 		return (await plan(fileName)).report;
 	}
 
-	async apply(fileName: string): Promise<SeerrImportReport> {
+	async apply(
+		fileName: string,
+		options: { includePlexTokens?: boolean; keepWatchlistSetting?: boolean } = {}
+	): Promise<SeerrImportReport> {
+		// First, and without a plan: making one can already wait for TMDB, and the
+		// links must not wait for it or depend on it. They need no turn either, as
+		// an existing link is never changed.
+		const links = options.includePlexTokens
+			? await this.linkWatchlists(fileName, options.keepWatchlistSetting === true)
+			: undefined;
 		// Asked before the import takes its turn, so that waiting for TMDB holds
 		// nothing up. The plan is made again afterwards.
 		const readSeasons = seasonReader();
 		const found = await lookUpTitles((await plan(fileName, readSeasons)).wanted);
-		const run = this.queue.then(() => this.applyNow(fileName, found, readSeasons));
+		const run = this.queue.then(() => this.applyNow(fileName, found, readSeasons, links));
 		this.queue = run.catch(() => undefined);
 		return run;
+	}
+
+	/** The report of the links is the one from before they were made. */
+	private async linkWatchlists(
+		fileName: string,
+		keepWatchlistSetting: boolean
+	): Promise<SeerrImportReport['plexTokens']> {
+		const history = readSeerrHistory(fileName);
+		// Refused before anything is written: links switched off without a word
+		// would not be what was asked for.
+		if (keepWatchlistSetting && history.missingForWatchlist.length > 0) {
+			throw new ValidationError(
+				`keepWatchlistSetting cannot be used with this file, which lacks: ${history.missingForWatchlist.join(', ')}`
+			);
+		}
+		const { tokenOwners, tokens } = await matchPeople(history);
+		const { results, switchedOn } = adoptPlexTokens(fileName, tokenOwners, keepWatchlistSetting);
+		const report = { ...tokens, results, ...(keepWatchlistSetting && { switchedOn }) };
+		// At once: the links stay, also if the import of the history fails.
+		logger.info({ plexTokens: report }, '[SeerrImport] Linked watchlists');
+		return report;
 	}
 
 	private async applyNow(
 		fileName: string,
 		found: Map<string, FoundTitle>,
-		readSeasons: SeasonReader
+		readSeasons: SeasonReader,
+		links: SeerrImportReport['plexTokens'] | undefined
 	): Promise<SeerrImportReport> {
 		const { report, planned, unnamed, library } = await plan(fileName, readSeasons);
 		let named = 0;
@@ -460,8 +629,14 @@ export class SeerrImportService {
 			}
 		});
 		const counts = { ...report.requests, named, namedBefore };
+		if (links) report.plexTokens = links;
 		logger.info(
-			{ imported: planned.length, skipped: counts.skipped, named, namedBefore },
+			{
+				imported: planned.length,
+				skipped: counts.skipped,
+				named,
+				namedBefore
+			},
 			'[SeerrImport] Imported the request history'
 		);
 		return { ...report, applied: true, requests: counts };

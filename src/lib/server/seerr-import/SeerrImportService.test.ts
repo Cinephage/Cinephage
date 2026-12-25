@@ -21,7 +21,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import {
 	clearTestDb,
@@ -46,7 +46,8 @@ import {
 	settings,
 	user,
 	userMediaServerLinks,
-	userRequestSettings
+	userRequestSettings,
+	watchlistAccounts
 } from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
@@ -110,6 +111,13 @@ vi.mock('#lib/server/tmdb.js', async (original) => {
 	return { ...actual, tmdb: { ...actual.tmdb, ...tmdbClient } };
 });
 
+vi.mock('#lib/server/crypto/credentialsCrypto.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/server/crypto/credentialsCrypto.js')>();
+	return { ...actual, encryptCredential: vi.fn(actual.encryptCredential) };
+});
+
+const { encryptCredential } = await import('#lib/server/crypto/credentialsCrypto.js');
+const { WatchlistService } = await import('#lib/server/watchlists/WatchlistService.js');
 const { SeerrImportService } = await import('./SeerrImportService.js');
 const { tmdbCache } = await import('#lib/server/tmdb-cache.js');
 const { getRequestAvailabilityProjector } =
@@ -637,6 +645,539 @@ describe('apply', () => {
 
 		expect(report.requests.skipped).toEqual({ already_requested: 2 });
 		expect(rows().filter((row) => row.tmdbId === 103)).toHaveLength(2);
+	});
+});
+
+describe('Plex tokens', () => {
+	const OWNER_TOKEN = 'invented-token-of-the-owner';
+	const FRIEND_TOKEN = 'invented-token-of-the-friend';
+	const accounts = () => testDb.db.select().from(watchlistAccounts).all();
+	const fetched = vi.fn();
+
+	beforeEach(() => {
+		write(HISTORY, [
+			{ ...PEOPLE[0], plexToken: OWNER_TOKEN },
+			{ ...PEOPLE[1], plexToken: FRIEND_TOKEN },
+			{ ...PEOPLE[2], plexToken: 'invented-token-of-a-stranger' }
+		]);
+		fetched.mockReset();
+		vi.stubGlobal('fetch', fetched);
+	});
+	afterEach(() => vi.unstubAllGlobals());
+
+	const NONE_ON = { links: 0, movies: 0, series: 0 };
+	const counts = (changes: object = {}) => ({
+		available: 2,
+		linked: 0,
+		banned: 0,
+		invalid: 0,
+		watchlistOn: NONE_ON,
+		...changes
+	});
+
+	/** An Error is `{}` to JSON: show its message, stack, cause and the rest. */
+	const spelledOut = (_key: string, value: unknown) =>
+		value instanceof Error
+			? Object.fromEntries(
+					['name', ...Object.getOwnPropertyNames(value)].map((key) => [
+						key,
+						(value as unknown as Record<string, unknown>)[key]
+					])
+				)
+			: value;
+
+	/** Everything that leaves the import, and every row it can write. */
+	const visible = (...answers: unknown[]) =>
+		JSON.stringify(
+			[answers, Object.values(mockLogger).map((fn) => fn.mock.calls), accounts(), rows()],
+			spelledOut
+		);
+
+	it('are only counted unless asked for, without reading them', async () => {
+		const prepare = vi.spyOn(Database.prototype, 'prepare');
+		const service = new SeerrImportService();
+		const answers = [await service.preview(FILE), await service.apply(FILE)];
+		const columns = prepare.mock.calls.map(
+			([sql]) => /^\s*SELECT\b([^]*?)\bFROM\b/i.exec(sql)?.[1] ?? ''
+		);
+		prepare.mockRestore();
+
+		expect(columns.filter((list) => list.includes('plexToken'))).toEqual([]);
+		expect(answers.map(({ plexTokens }) => plexTokens)).toEqual([counts(), counts()]);
+		expect(accounts()).toEqual([]);
+		expect(visible(answers)).not.toContain('invented-token');
+	});
+
+	it('become links that are switched off, encrypted, and shown nowhere', async () => {
+		const answer = await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+
+		expect(answer.plexTokens).toEqual(counts({ results: { adopted: 2 } }));
+		expect(accounts().map(({ userId, username }) => [userId, username])).toEqual([
+			['owner', 'owner.example'],
+			['friend', 'friend.example']
+		]);
+		for (const account of accounts()) {
+			expect(account).toMatchObject({ provider: 'plex', enabled: false, lastSyncedAt: null });
+		}
+		expect(visible(answer)).not.toContain('invented-token');
+		// Neither read nor synced: that is up to the scheduled sync, once switched on.
+		await new WatchlistService().syncAll();
+		expect(fetched).not.toHaveBeenCalled();
+		expectNoEffects();
+	});
+
+	it('are what the watchlist sync uses, which requests nothing at first', async () => {
+		await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+		const before = rows();
+		const id = accounts().find(({ userId }) => userId === 'friend')!.id;
+		fetched.mockImplementation(async () =>
+			Response.json({
+				MediaContainer: {
+					totalSize: 1,
+					Metadata: [{ ratingKey: 'a', type: 'movie', title: 'Invented Movie' }]
+				}
+			})
+		);
+
+		const watchlists = new WatchlistService();
+		await watchlists.update('friend', id, { enabled: true });
+		expect(await watchlists.syncAll()).toEqual({ requested: 0, errors: 0 });
+
+		expect(fetched).toHaveBeenCalledTimes(1);
+		expect(fetched.mock.calls[0][1].headers['X-Plex-Token']).toBe(FRIEND_TOKEN);
+		expect((await watchlists.overview('friend')).accounts).toMatchObject([
+			{ enabled: true, lastIssue: null, existingCount: 1, requestedCount: 0 }
+		]);
+		expect(rows()).toEqual(before);
+	});
+
+	it('do not replace a link the person has', async () => {
+		const linked = { id: 'own', userId: 'owner', provider: 'plex', accessToken: 'sealed' } as const;
+		testDb.db.insert(watchlistAccounts).values(linked).run();
+		const service = new SeerrImportService();
+
+		const first = await service.apply(FILE, { includePlexTokens: true });
+		const before = accounts();
+		const second = await service.apply(FILE, { includePlexTokens: true });
+
+		expect(first.plexTokens.results).toEqual({ adopted: 1, kept_existing: 1 });
+		expect(first.plexTokens).toMatchObject({ available: 1, linked: 1 });
+		expect(second.plexTokens).toMatchObject({
+			available: 0,
+			linked: 2,
+			results: { kept_existing: 2 }
+		});
+		expect(before.find(({ userId }) => userId === 'owner')).toMatchObject({
+			...linked,
+			enabled: true
+		});
+		expect(accounts()).toEqual(before);
+	});
+
+	it('are counted as failed without repeating the error', async () => {
+		vi.mocked(encryptCredential).mockImplementationOnce((_purpose, _id, token) => {
+			throw new Error(`could not store ${token}`);
+		});
+
+		const answer = await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+
+		expect(answer.plexTokens.results).toEqual({ failed: 1, adopted: 1 });
+		expect(rows()).toHaveLength(13);
+		expect(mockLogger.warn.mock.calls).toEqual([['[SeerrImport] Could not store a Plex link']]);
+		expect(visible(answer)).not.toContain('invented-token');
+	});
+
+	it('that cannot be read do not make the import look failed', async () => {
+		const original = Database.prototype.prepare;
+		const prepare = vi.spyOn(Database.prototype, 'prepare');
+		prepare.mockImplementation(function (this: Database.Database, sql: string) {
+			if (/^SELECT id, plexToken/.test(sql)) throw new Error(`broken at ${FRIEND_TOKEN}`);
+			return original.call(this, sql);
+		} as never);
+		let answer: Awaited<ReturnType<InstanceType<typeof SeerrImportService>['apply']>>;
+		try {
+			answer = await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+		} finally {
+			prepare.mockRestore();
+		}
+
+		expect(answer).toMatchObject({
+			applied: true,
+			requests: { imported: 13 },
+			plexTokens: { available: 2, results: { not_read: 2 } }
+		});
+		expect(rows()).toHaveLength(13);
+		expect(accounts()).toEqual([]);
+		expect(mockLogger.warn.mock.calls).toEqual([['[SeerrImport] Could not read the Plex tokens']]);
+		expect(visible(answer)).not.toMatch(/invented-token|broken at/);
+	});
+
+	it('do not wait for TMDB, also when only names are missing', async () => {
+		write([{ id: 1, status: 5, tmdbId: 999, by: 2 }], [{ ...PEOPLE[1], plexToken: FRIEND_TOKEN }]);
+		const service = new SeerrImportService();
+		await service.apply(FILE);
+		let fail: (error: Error) => void = () => {};
+		tmdbClient.isConfigured.mockResolvedValue(true);
+		tmdbClient.fetch.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+
+		const run = service.apply(FILE, { includePlexTokens: true });
+		await vi.waitFor(() => expect(tmdbClient.fetch).toHaveBeenCalled());
+		expect(accounts()).toHaveLength(1);
+		fail(new Error('fetch failed'));
+
+		expect(await run).toMatchObject({
+			requests: { imported: 0, unnamedBefore: 1, namedBefore: 0 },
+			plexTokens: { available: 1, results: { adopted: 1 } }
+		});
+	});
+
+	it('go to nobody when a Plex account is linked to two users', async () => {
+		testDb.db
+			.insert(mediaBrowserServers)
+			.values({
+				id: 'plex-2',
+				name: 'Other Plex',
+				serverType: 'plex',
+				host: 'http://other.plex.test:32400',
+				apiKey: 'server-key',
+				enabled: true,
+				plexSignIn: true
+			})
+			.run();
+		testDb.db
+			.insert(userMediaServerLinks)
+			.values({ userId: 'owner', serverId: 'plex-2', serverUserId: '200', serverUsername: 'x' })
+			.run();
+
+		const answer = await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+
+		expect(answer.plexTokens).toEqual(counts({ available: 1, results: { adopted: 1 } }));
+		expect(accounts().map(({ userId }) => userId)).toEqual(['owner']);
+	});
+
+	it('do nothing when no person with a token is matched', async () => {
+		testDb.db.delete(userMediaServerLinks).run();
+
+		const answer = await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+
+		expect(answer.plexTokens).toEqual(counts({ available: 0, results: {} }));
+		expect(accounts()).toEqual([]);
+	});
+
+	it('are not there for an empty value', async () => {
+		write(HISTORY, [{ ...PEOPLE[0], plexToken: '' }, PEOPLE[1]]);
+
+		const answer = await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+
+		expect(answer.plexTokens).toEqual(counts({ available: 0, results: {} }));
+		expect(accounts()).toEqual([]);
+	});
+
+	it('can be taken over after the history, and stay when it runs without them', async () => {
+		const service = new SeerrImportService();
+		await service.apply(FILE);
+		const later = await service.apply(FILE, { includePlexTokens: true });
+		const links = accounts();
+		const without = await service.apply(FILE);
+
+		expect(later).toMatchObject({
+			requests: { imported: 0 },
+			plexTokens: { available: 2, results: { adopted: 2 } }
+		});
+		expect(without.plexTokens).toEqual(counts({ available: 0, linked: 2 }));
+		expect(accounts()).toEqual(links);
+	});
+
+	// Nothing remembers a removed link: only asking for the tokens brings it back.
+	it('come back, switched off, when a removed link is asked for again', async () => {
+		const service = new SeerrImportService();
+		await service.apply(FILE, { includePlexTokens: true });
+		const id = accounts().find(({ userId }) => userId === 'friend')!.id;
+		await new WatchlistService().unlink('friend', id);
+		await service.apply(FILE);
+		expect(accounts()).toHaveLength(1);
+
+		const again = await service.apply(FILE, { includePlexTokens: true });
+
+		expect(again.plexTokens.results).toEqual({ adopted: 1, kept_existing: 1 });
+		expect(accounts().find(({ userId }) => userId === 'friend')).toMatchObject({ enabled: false });
+	});
+
+	it('that Plex refuses are only noticed by the sync', async () => {
+		await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+		const id = accounts().find(({ userId }) => userId === 'friend')!.id;
+		fetched.mockImplementation(async () => new Response(null, { status: 401 }));
+		const watchlists = new WatchlistService();
+		await watchlists.update('friend', id, { enabled: true });
+		await watchlists.syncAll();
+
+		expect((await watchlists.overview('friend')).accounts).toMatchObject([
+			{ lastIssue: 'auth', lastSyncedAt: null, requestedCount: 0 }
+		]);
+		expect(visible()).not.toContain('invented-token');
+	});
+
+	it('do not wait for the season list of a reordered series', async () => {
+		testDb.db
+			.update(series)
+			.set({ episodeOrdering: 'tmdb_group', episodeGroupId: 'group-1' })
+			.run();
+		write(
+			[{ id: 1, status: 1, tmdbId: 201, by: 2, type: 'tv', seasons: [1] }],
+			[{ ...PEOPLE[1], plexToken: FRIEND_TOKEN }]
+		);
+		tmdbCache.invalidate();
+		let fail: (error: Error) => void = () => {};
+		tmdbClient.fetch.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+
+		const run = new SeerrImportService().apply(FILE, { includePlexTokens: true });
+		await vi.waitFor(() => expect(tmdbClient.fetch).toHaveBeenCalled());
+		expect(accounts()).toHaveLength(1);
+		fail(new Error('fetch failed'));
+
+		expect(await run).toMatchObject({
+			requests: { imported: 0, skipped: { order_unknown: 1 } },
+			plexTokens: { results: { adopted: 1 } }
+		});
+	});
+
+	const ban = (id: string) =>
+		testDb.db.update(user).set({ banned: 1 }).where(eq(user.id, id)).run();
+
+	it('of a banned account are only counted by the preview', async () => {
+		ban('friend');
+
+		const answer = await new SeerrImportService().preview(FILE);
+
+		expect(answer.plexTokens).toEqual(counts({ available: 1, banned: 1 }));
+		expect(accounts()).toEqual([]);
+	});
+
+	it('of a banned account are not stored', async () => {
+		ban('friend');
+
+		const answer = await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+
+		expect(answer.plexTokens).toEqual(counts({ available: 1, banned: 1, results: { adopted: 1 } }));
+		expect(accounts().map(({ userId }) => userId)).toEqual(['owner']);
+		// Their history is imported like anybody's.
+		expect(rows().filter((row) => row.requestedBy === 'friend')).not.toEqual([]);
+	});
+
+	it('are logged as soon as they are made, also when the import then fails', async () => {
+		const transaction = vi.spyOn(testDb.db, 'transaction').mockImplementationOnce(() => {
+			throw new Error('disk full');
+		});
+
+		await expect(new SeerrImportService().apply(FILE, { includePlexTokens: true })).rejects.toThrow(
+			'disk full'
+		);
+		transaction.mockRestore();
+
+		expect(accounts()).toHaveLength(2);
+		expect(mockLogger.info).toHaveBeenCalledWith(
+			{ plexTokens: counts({ results: { adopted: 2 } }) },
+			'[SeerrImport] Linked watchlists'
+		);
+	});
+
+	it.each([
+		['an inner newline', 'invented-token-a\ninvented-token-b'],
+		['a trailing newline', 'invented-token\n'],
+		['a space', 'invented token'],
+		['a NUL', 'invented-token\u0000\nmore'],
+		['a letter outside ASCII', 'invented-t\u00f6ken'],
+		['too many characters', 'x'.repeat(4097)]
+	])('are not taken from a value with %s', async (_name, value) => {
+		write(HISTORY, [{ ...PEOPLE[0], plexToken: value }, PEOPLE[1]]);
+		const service = new SeerrImportService();
+		const preview = await service.preview(FILE);
+
+		const answer = await service.apply(FILE, { includePlexTokens: true });
+
+		expect(preview.plexTokens).toEqual(counts({ available: 0, invalid: 1 }));
+		expect(answer.plexTokens).toEqual(counts({ available: 0, invalid: 1, results: {} }));
+		expect(accounts()).toEqual([]);
+		expect(visible(preview, answer)).not.toMatch(/invented.t|xxxxxxxx/);
+	});
+
+	it('are taken from the longest value and the form of a JWT', async () => {
+		write(HISTORY, [
+			{ ...PEOPLE[0], plexToken: 'x'.repeat(4096) },
+			{ ...PEOPLE[1], plexToken: 'aaa.bbb_b.ccc-c' }
+		]);
+
+		const answer = await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+
+		expect(answer.plexTokens.results).toEqual({ adopted: 2 });
+	});
+
+	describe('with the watchlist setting of Seerr', () => {
+		const REQUEST = 32;
+		const REQUEST_MOVIE = 262144;
+		const REQUEST_TV = 524288;
+		const AUTO_REQUEST = 8388608;
+		const AUTO_MOVIE = 16777216;
+		const AUTO_TV = 33554432;
+		const ALL = REQUEST | AUTO_REQUEST;
+		const BOTH = { movies: 1, series: 1 };
+		const KEEP = { includePlexTokens: true, keepWatchlistSetting: true };
+
+		const person = (permissions: number, settings?: { movies?: unknown; series?: unknown }) =>
+			write(HISTORY, [{ ...PEOPLE[1], plexToken: FRIEND_TOKEN, permissions, settings }]);
+		const link = () => {
+			const [{ enabled, requestMovies, requestSeries }] = accounts();
+			return { enabled, requestMovies, requestSeries };
+		};
+		const OFF = { enabled: false, requestMovies: true, requestSeries: true };
+
+		it.each([
+			['both on', ALL, BOTH, true, true],
+			['an admin', 2, BOTH, true, true],
+			['the permissions per media type', REQUEST_MOVIE | AUTO_MOVIE, BOTH, true, false],
+			['the same for series', REQUEST_TV | AUTO_TV, BOTH, false, true],
+			['only films', ALL, { movies: 1, series: 0 }, true, false],
+			['only series', ALL, { series: 1 }, false, true],
+			['the setting off', ALL, { movies: 0, series: 0 }, false, false],
+			['no settings row', ALL, undefined, false, false],
+			['unknown values', ALL, { movies: 'true', series: 2 }, false, false],
+			['no permission to have requests made', REQUEST, BOTH, false, false],
+			['no permission to request', AUTO_REQUEST, BOTH, false, false],
+			['negative permissions', -1, BOTH, false, false],
+			['permissions that are no whole number', 2.5, BOTH, false, false]
+		])('for %s', async (_name, permissions, settings, movies, shows) => {
+			person(permissions, settings);
+			const service = new SeerrImportService();
+			const on = {
+				links: Number(movies || shows),
+				movies: Number(movies),
+				series: Number(shows)
+			};
+			const preview = await service.preview(FILE);
+
+			const answer = await service.apply(FILE, KEEP);
+
+			expect(preview.plexTokens).toEqual(counts({ available: 1, watchlistOn: on }));
+			expect(answer.plexTokens).toEqual({
+				...preview.plexTokens,
+				results: { adopted: 1 },
+				switchedOn: on
+			});
+			expect(link()).toEqual(
+				on.links ? { enabled: true, requestMovies: movies, requestSeries: shows } : OFF
+			);
+		});
+
+		it.each([
+			['no table of settings', ['DROP TABLE user_settings'], 'table user_settings'],
+			[
+				'no watchlist columns',
+				[
+					'ALTER TABLE user_settings DROP COLUMN watchlistSyncMovies',
+					'ALTER TABLE user_settings DROP COLUMN watchlistSyncTv'
+				],
+				'user_settings.watchlistSyncMovies, user_settings.watchlistSyncTv'
+			],
+			['no permissions', ['ALTER TABLE "user" DROP COLUMN permissions'], 'user.permissions']
+		])('is all that needs more of a file with %s', async (_name, statements, lacking) => {
+			person(ALL, BOTH);
+			const sqlite = new Database(PATH);
+			for (const statement of statements) sqlite.exec(statement);
+			sqlite.close();
+			const service = new SeerrImportService();
+
+			expect((await service.preview(FILE)).plexTokens).toEqual(counts({ available: 1 }));
+			await expect(service.apply(FILE, KEEP)).rejects.toMatchObject({
+				statusCode: 400,
+				message: expect.stringContaining(`lacks: ${lacking}`)
+			});
+			expect(rows()).toEqual([]);
+			expect(accounts()).toEqual([]);
+
+			expect(await service.apply(FILE)).toMatchObject({ applied: true });
+			const answer = await service.apply(FILE, { includePlexTokens: true });
+			expect(answer.plexTokens.results).toEqual({ adopted: 1 });
+			expect(link()).toEqual(OFF);
+		});
+
+		it('leaves the link switched off unless asked to keep it', async () => {
+			person(ALL, BOTH);
+
+			const answer = await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+
+			expect(answer.plexTokens.switchedOn).toBeUndefined();
+			expect(link()).toEqual(OFF);
+		});
+
+		it('does nothing without the tokens', async () => {
+			person(ALL, BOTH);
+
+			await new SeerrImportService().apply(FILE, { keepWatchlistSetting: true });
+
+			expect(accounts()).toEqual([]);
+		});
+
+		it('never touches a link the person has', async () => {
+			person(ALL, BOTH);
+			const service = new SeerrImportService();
+			await service.apply(FILE, { includePlexTokens: true });
+			const before = accounts();
+
+			const answer = await service.apply(FILE, KEEP);
+
+			expect(answer.plexTokens).toMatchObject({
+				linked: 1,
+				results: { kept_existing: 1 },
+				switchedOn: NONE_ON
+			});
+			expect(accounts()).toEqual(before);
+		});
+
+		it('skips a banned account', async () => {
+			person(ALL, BOTH);
+			ban('friend');
+
+			const answer = await new SeerrImportService().apply(FILE, KEEP);
+
+			expect(answer.plexTokens).toMatchObject({ banned: 1, switchedOn: NONE_ON });
+			expect(accounts()).toEqual([]);
+		});
+
+		it('requests nothing that was on the watchlist already', async () => {
+			person(ALL, BOTH);
+			await new SeerrImportService().apply(FILE, KEEP);
+			const before = rows();
+			fetched.mockImplementation(async () =>
+				Response.json({
+					MediaContainer: {
+						totalSize: 1,
+						Metadata: [{ ratingKey: 'a', type: 'movie', title: 'Invented Movie' }]
+					}
+				})
+			);
+
+			expect(await new WatchlistService().syncAll()).toEqual({ requested: 0, errors: 0 });
+
+			expect(fetched).toHaveBeenCalledTimes(1);
+			expect(rows()).toEqual(before);
+		});
+	});
+
+	it('are not there in a file without the token column', async () => {
+		const sqlite = new Database(PATH);
+		sqlite.exec('ALTER TABLE "user" DROP COLUMN plexToken');
+		sqlite.close();
+
+		const answer = await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+
+		expect(answer).toMatchObject({ applied: true, requests: { imported: 13 } });
+		expect(answer.plexTokens).toEqual(counts({ available: 0, results: {} }));
+	});
+
+	it('keep no e-mail address as the name of the link', async () => {
+		write([], [{ id: 2, plexId: 200, name: 'a@example.invalid', plexToken: FRIEND_TOKEN }]);
+		await new SeerrImportService().apply(FILE, { includePlexTokens: true });
+		expect(accounts()[0].username).toBeNull();
 	});
 });
 

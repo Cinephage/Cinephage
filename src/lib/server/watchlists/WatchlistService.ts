@@ -70,7 +70,7 @@ class MissingSetupError extends Error {}
 
 type Tokens = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
 
-function sealTokens(accountId: string, tokens: Tokens) {
+export function sealTokens(accountId: string, tokens: Tokens) {
 	const seal = (value: string) => encryptCredential(TOKEN_PURPOSE, accountId, value);
 	return {
 		accessToken: seal(tokens.accessToken),
