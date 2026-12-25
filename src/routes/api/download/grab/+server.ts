@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { grabService } from '#lib/server/downloads/GrabService.js';
+import { resolveGrabbedRelease } from '#lib/server/indexers/searchResultLinks.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { grabRequestSchema, type GrabRequest as GrabRequestBody } from '#lib/validation/schemas.js';
 import type { GrabResponse } from '#lib/types/queue.js';
@@ -36,6 +37,20 @@ export const POST: RequestHandler = async (event) => {
 		}
 		throw error;
 	}
+
+	// Search results reach the client with secrets redacted. Automatic grabs
+	// never do, so this belongs here and not in GrabService.
+	const resolved = resolveGrabbedRelease(data);
+	if (!resolved) {
+		return Response.json(
+			{
+				success: false,
+				error: 'This search result has expired. Search again and grab it from the new results.'
+			} satisfies GrabResponse,
+			{ status: 410 }
+		);
+	}
+	data = resolved;
 
 	if (data.categories && data.categories.length > 0) {
 		const searchType = data.mediaType === 'movie' ? 'movie' : 'tv';

@@ -109,6 +109,10 @@ export function redactReleaseLinks<T extends object>(release: T): T {
 		const value = safe[field];
 		if (typeof value === 'string') safe[field] = redactUrl(value);
 	}
+	const torrent = safe.torrent as { magnetUrl?: string } | undefined;
+	if (torrent?.magnetUrl) {
+		safe.torrent = { ...torrent, magnetUrl: redactUrl(torrent.magnetUrl) };
+	}
 	return safe as T;
 }
 

@@ -9,7 +9,7 @@ import { searchQuerySchema } from '#lib/validation/schemas.js';
 import { extractSearchYear } from '#lib/utils/search-query.js';
 import { qualityFilter, type EnrichmentOptions } from '#lib/server/quality/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { redactReleaseLinks } from '#lib/server/utils/urlSecurity.js';
+import { redactSearchRelease } from '#lib/server/indexers/searchResultLinks.js';
 import { db } from '#lib/server/db/index.js';
 import { movies, series, settings } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
@@ -345,7 +345,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		});
 
 		return Response.json({
-			releases: searchResult.releases.map(redactReleaseLinks),
+			releases: searchResult.releases.map(redactSearchRelease),
 			meta: {
 				totalResults: searchResult.totalResults,
 				afterDedup: searchResult.afterDedup,
@@ -407,7 +407,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	});
 
 	return Response.json({
-		releases: searchResult.releases.map(redactReleaseLinks),
+		releases: searchResult.releases.map(redactSearchRelease),
 		meta: {
 			totalResults: searchResult.totalResults,
 			searchTimeMs: searchResult.searchTimeMs,
