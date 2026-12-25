@@ -276,6 +276,12 @@ export function findDisprovedAudioClaim(
 	itemNames: string[],
 	files: ProbedMediaInfo[]
 ): DisprovedAudioClaim | null {
+	// Only an explicit language list can disprove a title's claim. Without one
+	// a release claiming the item's original language is not evidence enough
+	// to ban it: FFmpeg labels an untagged track as eng, so a correct release
+	// could be blocklisted.
+	if (preference.languages.length === 0) return null;
+
 	const probed = new Set<string>();
 	for (const file of files) {
 		const languages = provenAudioLanguages(file);

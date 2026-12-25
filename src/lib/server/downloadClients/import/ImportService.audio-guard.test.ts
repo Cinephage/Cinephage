@@ -1033,12 +1033,13 @@ describe('ImportService audio guard', () => {
 			expect(history[0].statusReason).not.toContain('new search');
 		});
 
-		it('does not run without a language profile', async () => {
+		it('leaves an original-language claim alone without a language profile', async () => {
 			await testDb.db.delete(languageSettings);
-			const { result, history } = await refuseMovie({ originalLanguage: 'de' });
+			const { result, history, entries } = await refuseMovie({ originalLanguage: 'de' });
 			expect(result.success).toBe(true);
 			expect(searchForMovie).not.toHaveBeenCalled();
-			expect(history[0].statusReason).not.toContain('new search');
+			expect(entries).toHaveLength(0);
+			expect(history[0].statusReason).toBeNull();
 		});
 
 		it('does not fail the import when the search fails', async () => {

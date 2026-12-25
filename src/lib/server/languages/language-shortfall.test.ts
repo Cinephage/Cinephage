@@ -837,11 +837,11 @@ describe('findDisprovedAudioClaim', () => {
 		).toEqual({ claimed: ['es'], probed: ['deu'] });
 	});
 
-	it('accepts the original language as the wanted one when no list is set', () => {
+	it('does not disprove an original-language claim when no list is set', () => {
 		const original = preference({ preferOriginal: true, languages: [], originalLanguage: 'ja' });
 		expect(
 			findDisprovedAudioClaim(original, 'Test.Movie.2026.Japanese.1080p-GRP', [], [file('eng')])
-		).toEqual({ claimed: ['ja'], probed: ['eng'] });
+		).toBeNull();
 	});
 });
 

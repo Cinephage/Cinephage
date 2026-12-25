@@ -112,6 +112,15 @@ describe('ImportService and releases with a false audio claim', () => {
 				target: languageSettings.id,
 				set: { defaultProfileId: 'profile-de' }
 			});
+		await testDb.db.insert(languageProfiles).values({
+			id: 'profile-no-list',
+			name: 'Original only',
+			audio: { preferOriginal: true, languages: [], mode: 'prefer' },
+			subtitles: [],
+			cutoffRank: null,
+			minimumScore: 70,
+			upgradesAllowed: true
+		});
 	});
 
 	beforeEach(async () => {
@@ -274,6 +283,40 @@ describe('ImportService and releases with a false audio claim', () => {
 				' - automatic searches will skip this release'
 		);
 		expect(entries[0].message).toBe(history.statusReason);
+	});
+
+	it('does not blocklist an original-language claim when no language list is set', async () => {
+		await testDb.db
+			.update(languageSettings)
+			.set({ defaultProfileId: 'profile-no-list' })
+			.where(eq(languageSettings.id, 'singleton'));
+		try {
+			extractMediaInfo.mockResolvedValue(probed('eng'));
+			const movieId = randomUUID();
+			await testDb.db.insert(movies).values({
+				id: movieId,
+				tmdbId: 44,
+				title: 'Japanese Film',
+				year: 2026,
+				path: 'Japanese Film (2026)',
+				rootFolderId: 'rf-movies',
+				originalLanguage: 'ja'
+			});
+			await addVideo('Japanese.Film.2026.mkv');
+			const { result, history, entries } = await runImport('importMovie', {
+				title: 'Japanese.Film.2026.Japanese.1080p.WEB.h264-GRP',
+				movieId
+			});
+
+			expect(result.success).toBe(true);
+			expect(entries).toHaveLength(0);
+			expect(history.statusReason).toBeNull();
+		} finally {
+			await testDb.db
+				.update(languageSettings)
+				.set({ defaultProfileId: 'profile-de' })
+				.where(eq(languageSettings.id, 'singleton'));
+		}
 	});
 
 	it.each([
