@@ -1,4 +1,7 @@
 import type { RequestHandler } from '@sveltejs/kit';
+import { createChildLogger } from '#lib/logging/index.js';
+
+const logger = createChildLogger({ module: 'SSE', logDomain: 'http' });
 
 /**
  * Server-side SSE types
@@ -41,6 +44,22 @@ export interface SSEConnectedEvent {
  */
 export interface SSEHeartbeatEvent {
 	timestamp: string;
+}
+
+/**
+ * Wraps an async event listener so that a failure is logged. An emitter does
+ * not wait for its listeners, so nothing else would catch it, and an unhandled
+ * rejection ends the server.
+ */
+export function logFailures<Args extends unknown[]>(
+	event: string,
+	listener: (...args: Args) => Promise<void>
+): (...args: Args) => void {
+	return (...args) => {
+		listener(...args).catch((error) => {
+			logger.error({ err: error, event }, 'Failed to send a live update');
+		});
+	};
 }
 
 /**
@@ -117,6 +136,9 @@ export function createSSEStream(
 				}
 			};
 
+			// ReadableStream.start() return value is ignored; use cancel() for cleanup.
+			cleanupStream = cleanup;
+
 			// Send initial connection event
 			send('connected', { timestamp: new Date().toISOString() });
 
@@ -128,14 +150,14 @@ export function createSSEStream(
 			try {
 				// Set up event handlers and get cleanup function
 				// Supports both sync and async setup functions
-				userCleanup = await Promise.resolve(setup(send));
+				const endpointCleanup = await setup(send);
+				// The client may have left while an async setup was still running.
+				if (cleanedUp) endpointCleanup();
+				else userCleanup = endpointCleanup;
 			} catch (error) {
 				cleanup();
 				throw error;
 			}
-
-			// ReadableStream.start() return value is ignored; use cancel() for cleanup.
-			cleanupStream = cleanup;
 		},
 		cancel() {
 			cleanupStream?.();

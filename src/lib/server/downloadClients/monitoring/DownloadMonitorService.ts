@@ -22,14 +22,17 @@ import {
 	series,
 	episodeFiles,
 	episodes,
-	stalledOrphanTracking
+	stalledOrphanTracking,
+	deadDownloadSearches
 } from '#lib/server/db/schema.js';
 import { eq, and, or, inArray, not, notInArray, isNull, isNotNull, desc, sql } from 'drizzle-orm';
 import { getDownloadClientManager } from '../DownloadClientManager';
 import type { DownloadClientProtocol } from '../DownloadClientManager';
+import { maxAttemptsMessage } from './import-attempts.js';
 import { joinCategoryPath, sanitizeCategorySegment } from '../core/client-utils.js';
-import { mapClientPathToLocal } from './PathMapping';
+import { mapClientPathToLocal, mapClientPathToLocalWithResult } from './PathMapping';
 import { resolveInfoHash } from '../utils/hashUtils';
+import { identityUpdateFor, matchQueueItem, type DownloadMatch } from './match-download';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import {
 	findSuggestedMatches,
@@ -37,7 +40,8 @@ import {
 } from '#lib/server/library/suggested-matches.js';
 import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
 import { isVideoFile } from '#lib/config/constants.js';
-import type { ImportFailureReason } from '../import/ImportService.js';
+import { publishDownloadFailed, publishGrab } from '#lib/server/notifications/core/app-events.js';
+import { recordImportFailure, type ImportFailureReason } from '../import/import-failures.js';
 import {
 	cleanupExpiredQueueTombstones,
 	extendQueueTombstonesFromDownloads,
@@ -65,6 +69,16 @@ import {
 import { parseEpisodePointerFromTitle } from '#lib/server/downloads/episode-pointer.js';
 import { activityStreamEvents } from '#lib/server/activity/ActivityStreamEvents.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
+import {
+	DEAD_TORRENT_RESEARCH_WINDOW_HOURS,
+	STALLED_DOWNLOAD_DEFAULTS,
+	parseDeadTorrentSettings
+} from './stalledDownloadDefaults.js';
+import {
+	assessSwarmHealth,
+	describeSwarmProblem,
+	type DeadTorrentSettings
+} from './swarmHealth.js';
 
 // Import service is loaded lazily to avoid circular dependencies
 let importServiceInstance: import('../import').ImportService | null = null;
@@ -184,6 +198,7 @@ type RecoveryClientConfig = {
 	tempPathRemote?: string | null;
 	movieCategory?: string | null;
 	tvCategory?: string | null;
+	categoryMap?: Record<string, string> | null;
 };
 
 /**
@@ -215,8 +230,12 @@ const CLIENT_IMPLEMENTATION_PROTOCOL: Record<string, DownloadClientProtocol> = {
 	aria2: 'torrent',
 	sabnzbd: 'usenet',
 	nzbget: 'usenet',
+	slskd: 'soulseek',
 	realdebrid: 'debrid',
-	torbox: 'debrid'
+	torbox: 'debrid',
+	debridlink: 'debrid',
+	alldebrid: 'debrid',
+	premiumize: 'debrid'
 };
 
 function getClientProtocol(implementation: string | null | undefined): DownloadClientProtocol {
@@ -237,6 +256,8 @@ function unmatchedSourceLabel(protocol: DownloadClientProtocol): string {
 			return 'NZB';
 		case 'debrid':
 			return 'Debrid';
+		case 'soulseek':
+			return 'Soulseek';
 	}
 }
 
@@ -287,6 +308,15 @@ async function getPathFootprint(candidatePath: string): Promise<{
 	return { logicalBytes, allocatedBytes, fileCount };
 }
 
+/** The client category a queue item was sent under. Music has neither a movie nor a series. */
+function queueCategory(
+	item: { seriesId?: string | null; mediaItemId?: string | null },
+	client: RecoveryClientConfig
+): string | null | undefined {
+	if (item.seriesId) return client.tvCategory;
+	return item.mediaItemId ? client.categoryMap?.music : client.movieCategory;
+}
+
 /** Download-client roots and per-category staging roots, never valid as a
  * single download's recovery candidate. */
 function getUnsafeRecoveryRoots(client: RecoveryClientConfig): string[] {
@@ -294,7 +324,7 @@ function getUnsafeRecoveryRoots(client: RecoveryClientConfig): string[] {
 	for (const base of [client.downloadPathLocal, client.tempPathLocal]) {
 		if (!base) continue;
 		roots.push(base);
-		for (const category of [client.movieCategory, client.tvCategory]) {
+		for (const category of [client.movieCategory, client.tvCategory, client.categoryMap?.music]) {
 			if (!category) continue;
 			const joined = joinCategoryPath(base, category);
 			if (joined) roots.push(joined);
@@ -417,6 +447,7 @@ function rowToQueueItem(row: typeof downloadQueue.$inferSelect): QueueItem {
 		protocol: row.protocol,
 		movieId: row.movieId,
 		seriesId: row.seriesId,
+		mediaItemId: row.mediaItemId,
 		episodeIds: row.episodeIds as string[] | null,
 		seasonNumber: row.seasonNumber,
 		status: row.status as QueueStatus,
@@ -438,6 +469,7 @@ function rowToQueueItem(row: typeof downloadQueue.$inferSelect): QueueItem {
 		errorMessage: row.errorMessage,
 		importAttempts: row.importAttempts || 0,
 		lastAttemptAt: row.lastAttemptAt,
+		swarmHealth: row.swarmHealth ?? null,
 		isAutomatic: !!row.isAutomatic,
 		isUpgrade: !!row.isUpgrade
 	};
@@ -791,10 +823,12 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 							if (!isTracked) {
 								// Check if it's in our category (if client supports categories)
+								const categoryMap = (client.categoryMap ?? {}) as Record<string, string>;
 								const isOurCategory =
 									!client.tvCategory ||
 									download.category === client.tvCategory ||
-									download.category === client.movieCategory;
+									download.category === client.movieCategory ||
+									Object.values(categoryMap).includes(download.category ?? '');
 
 								if (isOurCategory) {
 									orphanedDownloads.push(download);
@@ -981,10 +1015,12 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 						const hashLower = download.hash.toLowerCase();
 
 						// Skip if not in our category
+						const categoryMap = (client.categoryMap ?? {}) as Record<string, string>;
 						const isOurCategory =
 							!client.tvCategory ||
 							download.category === client.tvCategory ||
-							download.category === client.movieCategory;
+							download.category === client.movieCategory ||
+							Object.values(categoryMap).includes(download.category ?? '');
 
 						if (!isOurCategory) {
 							continue;
@@ -1585,6 +1621,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		// Handle stalled downloads that have timed out
 		await this.handleStalledDownloads();
 
+		// Fail torrents whose swarm cannot finish them (after hours, not days)
+		await this.handleDeadTorrents();
+
 		// Note: Pending import retries are now handled by ImportService
 
 		// Emit stats update
@@ -1647,6 +1686,36 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					await db.delete(downloadQueue).where(eq(downloadQueue.id, item.id));
 					this.emit('queue:removed', item.id);
 					this.emitSSE('queue:removed', { id: item.id });
+					continue;
+				}
+
+				// Another live row can share this hash: a season pack re-grabbed for
+				// episodes the first import did not deliver (#663). Removing the
+				// torrent because the older row met its seed goal would delete the
+				// files the newer row is still downloading.
+				const liveRowsForHash = await db
+					.select({ id: downloadQueue.id })
+					.from(downloadQueue)
+					.where(
+						and(
+							or(
+								eq(downloadQueue.infoHash, downloadHash),
+								eq(downloadQueue.downloadId, downloadHash)
+							),
+							notInArray(downloadQueue.status, ['removed', 'failed', ...POST_IMPORT_STATUSES])
+						)
+					)
+					.limit(1);
+
+				if (liveRowsForHash.length > 0) {
+					logger.debug(
+						{
+							title: item.title,
+							hash: downloadHash,
+							liveRowId: liveRowsForHash[0].id
+						},
+						'Imported download still has a live queue row for the same hash - keeping it'
+					);
 					continue;
 				}
 
@@ -1753,62 +1822,57 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 		let activeCount = 0;
 
+		// An item that a row holds by id belongs to that row. A title match must
+		// never take it from a row that can prove ownership, so ownership is
+		// resolved before any fallback is considered.
+		const ownerOfHash = new Map<string, string>();
+		for (const queueItem of queueItems) {
+			const exact = matchQueueItem(queueItem, downloadMap, downloads, {
+				allowTitleFallback: false
+			});
+			if (exact) ownerOfHash.set(exact.download.hash.toLowerCase(), queueItem.id);
+		}
+
 		// Update each queue item
 		for (const queueItem of queueItems) {
-			// Try multiple strategies to find the download:
-			// 1. By downloadId (primary)
-			// 2. By stored infoHash
-			// 3. By extracting hash from magnetUrl
-			// 4. By title (SABnzbd only - nzo_id changes on re-grab)
-			let download = downloadMap.get(queueItem.downloadId.toLowerCase());
-			let matchedBy: 'downloadId' | 'infoHash' | 'magnetUrl' | 'title' | null = download
-				? 'downloadId'
-				: null;
+			const claimedByOthers = new Set(
+				[...ownerOfHash].filter(([, rowId]) => rowId !== queueItem.id).map(([hash]) => hash)
+			);
+			// Strategies, in order: stored id, stored infoHash, the hash inside the
+			// magnet, a title match for clients that re-mint ids (SABnzbd), and
+			// finally one id-addressed lookup. A row is only missing once the
+			// client has been asked for its own id and does not have it.
+			const match =
+				matchQueueItem(queueItem, downloadMap, downloads, {
+					allowTitleFallback: client.implementation === 'sabnzbd',
+					claimed: claimedByOthers
+				}) ?? (await this.lookupDownloadById(instance, queueItem));
+			const download = match?.download ?? null;
 
-			// Fallback: try infoHash if stored
-			if (!download && queueItem.infoHash) {
-				download = downloadMap.get(queueItem.infoHash.toLowerCase());
-				if (download) matchedBy = 'infoHash';
-			}
+			if (download && match) {
+				// Whichever strategy bound it, the item is now this row's: a later
+				// row must not title-match it out from under this one.
+				ownerOfHash.set(download.hash.toLowerCase(), queueItem.id);
 
-			// Fallback: try extracting hash from magnetUrl
-			if (!download && queueItem.magnetUrl) {
-				const extractedHash = resolveInfoHash(queueItem.magnetUrl);
-				if (extractedHash) {
-					download = downloadMap.get(extractedHash.toLowerCase());
-					if (download) matchedBy = 'magnetUrl';
-				}
-			}
-
-			// Fallback for SABnzbd-compatible clients: try matching by title
-			// SABnzbd generates new nzo_id when downloads are re-added,
-			// unlike torrent hashes which are persistent
-			if (!download && client.implementation === 'sabnzbd') {
-				download = downloads.find((d) => d.name.toLowerCase() === queueItem.title.toLowerCase());
-				if (download) matchedBy = 'title';
-			}
-
-			if (download) {
-				// If we matched by a fallback method, update downloadId for future lookups
-				if (matchedBy && matchedBy !== 'downloadId') {
+				const identityUpdate = identityUpdateFor(match, clientProtocol);
+				if (identityUpdate) {
 					logger.info(
 						{
 							title: queueItem.title,
 							oldDownloadId: queueItem.downloadId,
-							newDownloadId: download.hash,
-							matchedBy
+							newDownloadId: identityUpdate.downloadId,
+							previousInfoHash: queueItem.infoHash,
+							matchedBy: match.matchedBy,
+							protocol: clientProtocol
 						},
 						'Updating downloadId from fallback match'
 					);
 					await db
 						.update(downloadQueue)
-						.set({
-							downloadId: download.hash,
-							infoHash: queueItem.infoHash || download.hash
-						})
+						.set(identityUpdate)
 						.where(eq(downloadQueue.id, queueItem.id));
-					// Update local reference for the rest of this iteration
-					queueItem.downloadId = download.hash;
+					queueItem.downloadId = identityUpdate.downloadId;
+					queueItem.infoHash = identityUpdate.infoHash;
 				}
 
 				// Count active downloads for adaptive polling
@@ -1819,6 +1883,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				}
 
 				await this.updateQueueItem(queueItem, download, client);
+				if (clientProtocol === 'torrent') {
+					await this.trackSwarmHealth(queueItem, download);
+				}
 
 				// Radarr pattern: Check every completed download on every poll
 				// This catches downloads that:
@@ -1847,13 +1914,31 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 						this.emit('queue:completed', updatedItem);
 						this.emitSSE('queue:completed', updatedItem);
 
-						// Request import through ImportService (handles all validation and deduplication)
-						const importService = await getImportService();
-						importService.requestImport(updatedItem.id).catch((err) => {
+						// Request import through ImportService (handles all validation and deduplication).
+						// Music splits off here rather than inside ImportService: an album folder
+						// is one item with a flat file list, while that service resolves a movie
+						// or a series and picks files per episode. This is the single place a
+						// finished download is handed to an importer, so the branch lives here.
+						const isMusic = updatedItem.mediaItemId
+							? await (async () => {
+									const { isMusicMediaItem } =
+										await import('#lib/server/music/MusicImportService.js');
+									return isMusicMediaItem(updatedItem.mediaItemId!);
+								})()
+							: false;
+
+						const importWork = isMusic
+							? (
+									await import('#lib/server/music/MusicImportService.js')
+								).musicImportService.importFromQueue(updatedItem.id)
+							: (await getImportService()).requestImport(updatedItem.id);
+
+						importWork.catch((err) => {
 							logger.error(
 								{
 									queueId: updatedItem.id,
 									title: updatedItem.title,
+									kind: isMusic ? 'music' : 'video',
 									error: err instanceof Error ? err.message : String(err)
 								},
 								'Failed to request import for completed download'
@@ -1869,6 +1954,38 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		}
 
 		return activeCount;
+	}
+
+	/**
+	 * Ask the client for the row's own id, directly.
+	 *
+	 * The poll works from a list, and a list is not the client: history is paged
+	 * (100 rows), the queue is capped at 1000, category filtering happens on the
+	 * server for history and locally for the queue, and SABnzbd splits history
+	 * into two disjoint sets. Treating "not in the page I fetched" as "the client
+	 * lost it" is what turns a query gap into a failed, blocklisted download
+	 * (#664). One id-addressed request answers the only question that matters, and
+	 * costs nothing for rows that matched from the list.
+	 */
+	private async lookupDownloadById(
+		instance: IDownloadClient,
+		queueItem: typeof downloadQueue.$inferSelect
+	): Promise<DownloadMatch | null> {
+		if (!queueItem.downloadId) return null;
+		try {
+			const download = await instance.getDownload(queueItem.downloadId);
+			return download ? { download, matchedBy: 'downloadId' } : null;
+		} catch (error) {
+			logger.debug(
+				{
+					queueId: queueItem.id,
+					downloadId: queueItem.downloadId,
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'Id-addressed lookup failed; treating the download as missing'
+			);
+			return null;
+		}
 	}
 
 	/**
@@ -1889,15 +2006,15 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		// torrents without a contentPath keep a null outputPath instead.
 		// Use user-configured path mappings for both completed and temp folders
 		const newClientDownloadPath = getDownloadContentPath(download, queueItem.protocol);
-		const outputPath = newClientDownloadPath
-			? mapClientPathToLocal(
-					newClientDownloadPath,
-					client.downloadPathLocal,
-					client.downloadPathRemote ?? null,
-					client.tempPathLocal,
-					client.tempPathRemote
-				)
+		const pathMapping = newClientDownloadPath
+			? mapClientPathToLocalWithResult(newClientDownloadPath, {
+					completeLocalPath: client.downloadPathLocal,
+					completeRemotePath: client.downloadPathRemote ?? null,
+					tempLocalPath: client.tempPathLocal,
+					tempRemotePath: client.tempPathRemote
+				})
 			: null;
+		const outputPath = pathMapping?.path ?? null;
 
 		// Determine new status
 		const newStatus = mapDownloadStatusToQueueStatus(download.status, download.progress);
@@ -1908,6 +2025,30 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		const statusChanged = queueItem.status !== newStatus;
 		const pathChanged =
 			queueItem.clientDownloadPath !== newClientDownloadPath || queueItem.outputPath !== outputPath;
+
+		// Surface heuristic path resolution: an outputPath the mapping had to
+		// guess (rather than resolve from the configured remote base or an
+		// already-local path) is the classic cause of "No video files found in
+		// download" loops when the client's real directory differs from the
+		// configured mapping (e.g. Transmission's 'completed' dir vs a
+		// configured 'complete' base). Warned once per path change, not per poll.
+		if (
+			pathMapping &&
+			!pathMapping.exact &&
+			pathChanged &&
+			pathMapping.path !== newClientDownloadPath
+		) {
+			logger.warn(
+				{
+					queueId: queueItem.id,
+					title: queueItem.title,
+					clientPath: newClientDownloadPath,
+					mappedPath: pathMapping.path,
+					mappingWarning: pathMapping.warning
+				},
+				'Download path resolved via heuristic path mapping - verify the download client path configuration'
+			);
+		}
 
 		// Detect torrent metadata resolution (magnet → metadata loaded)
 		// qBittorrent: stalled (metaDL) → downloading; Transmission: size becomes known
@@ -1974,6 +2115,15 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			updates.lastAttemptAt = now;
 		}
 
+		// The client's own explanation travels with the item. A job it calls finished
+		// that this host cannot see - storage outside the completed folder, or a
+		// mapping that points nowhere - keeps that reason on the row instead of being
+		// logged once per poll, and clears it when the client stops giving one so a
+		// recovered row is not left with a stale complaint (#664 case 2).
+		if (newStatus !== 'failed') {
+			updates.errorMessage = download.errorMessage ?? null;
+		}
+
 		// Clear error state when a previously-failed download recovers
 		// (e.g. tracker HTTP 5xx resolved and qBittorrent resumes the torrent)
 		if (queueItem.status === 'failed' && newStatus !== 'failed') {
@@ -2020,6 +2170,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					queueItem.status !== 'failed' && updatedItem.status === 'failed';
 				if (transitionedToFailed) {
 					const failureMessage = updatedItem.errorMessage ?? 'Download client reported an error';
+					await this.incrementConsecutiveFailureCount(updatedItem);
 					await this.createFailedHistoryRecord(updatedItem, failureMessage);
 					// Terminal queue state must release the acquisition intent
 					// (slot + identity), or the target stays wedged until restart.
@@ -2062,6 +2213,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 					this.emit('queue:failed', updatedItem);
 					this.emitSSE('queue:failed', updatedItem);
+					void this.notifyDownloadFailed(updatedItem, failureMessage);
 					return;
 				}
 
@@ -2154,6 +2306,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 				const failedItem = await this.getQueueItem(queueItem.id);
 				if (failedItem) {
+					await this.incrementConsecutiveFailureCount(failedItem);
 					await this.createFailedHistoryRecord(
 						failedItem,
 						'Download removed from client unexpectedly (recovery exhausted)'
@@ -2164,6 +2317,10 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					);
 					this.emit('queue:failed', failedItem);
 					this.emitSSE('queue:failed', failedItem);
+					void this.notifyDownloadFailed(
+						failedItem,
+						'Download removed from client unexpectedly (recovery exhausted)'
+					);
 				}
 				return;
 			}
@@ -2183,7 +2340,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			}
 
 			// Tier 2: re-check the reconstructed completed path.
-			const category = queueItem.seriesId ? client.tvCategory : client.movieCategory;
+			const category = queueCategory(queueItem, client) ?? '';
 			if (client.downloadPathLocal) {
 				const recoveryPath = buildTorrentRecoveryPath(
 					queueItem.outputPath || '',
@@ -2378,7 +2535,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		}
 
 		// Tier 2: compute recovery path from client config and validate it
-		const category = queueItem.seriesId ? client.tvCategory : client.movieCategory;
+		const category = queueCategory(queueItem, client) ?? '';
 		if (client.downloadPathLocal) {
 			const recoveryPath = buildTorrentRecoveryPath(
 				queueItem.outputPath || '',
@@ -2535,6 +2692,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		protocol?: string;
 		movieId?: string;
 		seriesId?: string;
+		/** Spine identity for kinds without a movie/series row (music today). */
+		mediaItemId?: string;
 		episodeIds?: string[];
 		seasonNumber?: number;
 		quality?: QueueItem['quality'];
@@ -2598,6 +2757,29 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				return { created: false, item: rowToQueueItem(existing[0]) };
 			}
 
+			// A failed row for this download is superseded by the new grab: close
+			// it here, or the poll loop still finds its id in the client, revives
+			// it next to this row, and two rows track one download (the empty
+			// folder import loop #742). Only 'failed' rows are touched: a live
+			// row returned early above, and an imported row is excluded from the
+			// duplicate check on purpose, for a season-pack re-grab (#663).
+			tx.update(downloadQueue)
+				.set({
+					status: 'removed',
+					errorMessage: 'Superseded by a new grab of the same download'
+				})
+				.where(
+					and(
+						eq(downloadQueue.downloadClientId, params.downloadClientId),
+						eq(downloadQueue.status, 'failed'),
+						or(
+							eq(downloadQueue.downloadId, params.downloadId),
+							...(infoHash ? [eq(downloadQueue.infoHash, infoHash)] : [])
+						)
+					)
+				)
+				.run();
+
 			const id = randomUUID();
 			const now = new Date().toISOString();
 			const releaseGroup =
@@ -2616,6 +2798,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					magnetUrl: params.magnetUrl,
 					protocol: params.protocol || 'torrent',
 					movieId: params.movieId,
+					mediaItemId: params.mediaItemId ?? null,
 					seriesId: params.seriesId,
 					episodeIds: params.episodeIds,
 					seasonNumber: params.seasonNumber,
@@ -2642,11 +2825,111 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		if (!result.created) return result.item;
 		const item = result.item;
 
+		// One publisher call covers every grab path: all three protocol
+		// handlers funnel through addToQueue, and duplicates never reach here.
+		publishGrab({
+			releaseName: item.title,
+			movieId: item.movieId,
+			seriesId: item.seriesId,
+			episodeIds: item.episodeIds ?? undefined,
+			seasonNumber: item.seasonNumber ?? null,
+			quality: item.quality ?? null,
+			indexerName: item.indexerName ?? null,
+			isUpgrade: item.isUpgrade ?? false
+		});
+
 		this.emit('queue:added', item);
 		this.emitSSE('queue:added', item);
 
 		// Force poll to pick up the new download
 		setTimeout(() => this.forcePoll(), 1000);
+
+		return item;
+	}
+
+	/**
+	 * Queue rows that may still absorb more episodes for this download.
+	 *
+	 * Only a row that has not imported yet qualifies: extending an imported row
+	 * would report success for files the importer will never look at again.
+	 * Shared by the read-only precheck and the merge itself so the two can
+	 * never disagree.
+	 */
+	private extendableQueueItemWhere(downloadId: string) {
+		return and(
+			or(eq(downloadQueue.downloadId, downloadId), eq(downloadQueue.infoHash, downloadId)),
+			notInArray(downloadQueue.status, [
+				...POST_IMPORT_QUEUE_STATUSES,
+				...TERMINAL_QUEUE_STATUSES,
+				'failed'
+			])
+		);
+	}
+
+	/** Whether extendQueueItemEpisodes would find a row to extend. */
+	async canExtendQueueItem(downloadId: string): Promise<boolean> {
+		const [row] = await db
+			.select({ id: downloadQueue.id })
+			.from(downloadQueue)
+			.where(this.extendableQueueItemWhere(downloadId))
+			.limit(1);
+		return Boolean(row);
+	}
+
+	/**
+	 * Merge additional episode ids into an existing queue item.
+	 *
+	 * A season-pack pointer can be extended after it was queued (another wanted
+	 * episode turned up in the same pack version). The queue row keeps its
+	 * identity; only its episode scope grows, so per-episode occupancy checks
+	 * and import mapping see the files that are now selected.
+	 */
+	async extendQueueItemEpisodes(
+		downloadId: string,
+		episodeIds: string[],
+		size?: number
+	): Promise<QueueItem | null> {
+		if (episodeIds.length === 0) {
+			return null;
+		}
+
+		const [row] = await db
+			.select()
+			.from(downloadQueue)
+			.where(this.extendableQueueItemWhere(downloadId))
+			.limit(1);
+
+		if (!row) {
+			return null;
+		}
+
+		const existing = row.episodeIds ?? [];
+		const merged = Array.from(new Set([...existing, ...episodeIds]));
+		const nextSize = size && size > (row.size ?? 0) ? size : row.size;
+
+		if (merged.length === existing.length && nextSize === row.size) {
+			return rowToQueueItem(row);
+		}
+
+		await db
+			.update(downloadQueue)
+			.set({ episodeIds: merged, size: nextSize })
+			.where(eq(downloadQueue.id, row.id));
+
+		const item = await this.getQueueItem(row.id);
+		if (item) {
+			this.emit('queue:updated', item);
+			this.emitSSE('queue:updated', item);
+		}
+
+		logger.info(
+			{
+				queueItemId: row.id,
+				addedEpisodes: merged.length - existing.length,
+				totalEpisodes: merged.length
+			},
+			'Extended queue item episode scope'
+		);
 
 		return item;
 	}
@@ -2868,7 +3151,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			.select({
 				status: downloadQueue.status,
 				importAttempts: downloadQueue.importAttempts,
-				title: downloadQueue.title
+				title: downloadQueue.title,
+				errorMessage: downloadQueue.errorMessage
 			})
 			.from(downloadQueue)
 			.where(eq(downloadQueue.id, id))
@@ -2899,7 +3183,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				},
 				'Max import attempts exceeded, marking as failed'
 			);
-			await this.markFailed(id, `Import failed after ${newAttempts} attempts`, {
+			await this.markFailed(id, maxAttemptsMessage(newAttempts, current.errorMessage), {
 				terminalImport: true
 			});
 			return 'max_attempts';
@@ -2996,7 +3280,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 * normal - torrents routinely resume when a seeder returns - so do not
 	 * assume a stalled download is dead within an hour.
 	 */
-	private static readonly DEFAULT_STALLED_TIMEOUT_MINUTES = 3 * 24 * 60;
+	private static readonly DEFAULT_STALLED_TIMEOUT_MINUTES =
+		STALLED_DOWNLOAD_DEFAULTS.timeoutMinutes;
 
 	/**
 	 * Minimum stalled download timeout in minutes
@@ -3009,19 +3294,22 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 * which let dead torrents linger in the client for months; 14 days of zero
 	 * progress is enough to conclude the release is unreachable.
 	 */
-	private static readonly DEFAULT_STALLED_PROGRESS_TIMEOUT_MINUTES = 14 * 24 * 60;
+	private static readonly DEFAULT_STALLED_PROGRESS_TIMEOUT_MINUTES =
+		STALLED_DOWNLOAD_DEFAULTS.progressTimeoutMinutes;
 
 	/**
 	 * Default progress threshold (%): remove stalled downloads at or below this percentage.
 	 * 1% catches downloads that fetched a tiny amount but then stalled permanently.
 	 */
-	private static readonly DEFAULT_STALLED_PROGRESS_THRESHOLD = 1; // 1%
+	private static readonly DEFAULT_STALLED_PROGRESS_THRESHOLD =
+		STALLED_DOWNLOAD_DEFAULTS.progressThreshold;
 
 	/**
 	 * Default blocklist duration (hours) applied to an auto-removed stalled release.
 	 * 0 means a permanent ban (no expiry).
 	 */
-	private static readonly DEFAULT_STALLED_BLOCKLIST_HOURS = 72; // 3 days
+	private static readonly DEFAULT_STALLED_BLOCKLIST_HOURS =
+		STALLED_DOWNLOAD_DEFAULTS.blocklistHours;
 
 	/**
 	 * Read the stalled download timeout from monitoring settings
@@ -3054,8 +3342,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 	/**
 	 * Read the stalled download progress threshold from monitoring settings.
-	 * Torrents stalled below this percentage will be eligible for removal.
-	 * Defaults to 0 (only kills torrents at 0%).
+	 * Stalled torrents at or below this percentage use the short timeout.
+	 * Defaults to 1%.
 	 */
 	private async getStalledProgressThreshold(): Promise<number> {
 		try {
@@ -3229,9 +3517,30 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 		if (timedOutItems.length === 0) return;
 
+		// The dead-torrent check can be set to warn only for private trackers,
+		// because leaving early counts as a hit and run. That promise has to hold
+		// here too: a torrent kept for that reason is not reaped by the stalled
+		// timeout, however long it sits at the same progress.
+		const privateAction = (await this.getDeadTorrentSettingsCached()).privateAction;
+		const timedOut: typeof timedOutItems = [];
+		for (const item of timedOutItems) {
+			if (
+				privateAction === 'warn' &&
+				(item.swarmHealth?.isPrivate === true || (await this.isFromPrivateIndexer(item.indexerId)))
+			) {
+				logger.info(
+					{ title: item.title, downloadId: item.downloadId },
+					'Skipped the stalled timeout for a private-tracker torrent (warn only)'
+				);
+				continue;
+			}
+			timedOut.push(item);
+		}
+		if (timedOut.length === 0) return;
+
 		logger.info(
 			{
-				count: timedOutItems.length,
+				count: timedOut.length,
 				timeoutMinutes: effectiveTimeout,
 				progressThreshold,
 				blocklistHours: blocklistHours === 0 ? 'permanent' : blocklistHours
@@ -3239,9 +3548,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			'Processing timed-out stalled downloads'
 		);
 
-		const manager = getDownloadClientManager();
-
-		for (const item of timedOutItems) {
+		for (const item of timedOut) {
 			const progressPct = parseFloat(item.progress || '0') * 100;
 			const errorMessage =
 				item.protocol === 'usenet'
@@ -3250,106 +3557,401 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 						? 'Download stalled - no seeds or peers available'
 						: `Download stalled at ${progressPct.toFixed(1)}% - no progress for an extended period`;
 
-			// Removal must succeed before we forget about the download - otherwise the
-			// dead torrent lingers in the client while Cinephage considers it handled.
-			// If the client is unreachable we skip this item and let the next poll cycle
-			// retry: its stall timer keeps running, so it stays eligible. (The delete API
-			// is idempotent for already-gone torrents, so a thrown error means a genuine
-			// connection/auth failure, not "already removed".) A null instance means the
-			// client is no longer configured, so there is nothing to remove and we fall
-			// through to clean up the orphaned queue item.
-			let instance: IDownloadClient | undefined;
+			if (await this.removeFailAndBlocklist(item, errorMessage, blocklistHours)) {
+				this.researchAfterFailure(item, { manual: false });
+			}
+		}
+	}
+
+	/**
+	 * Remove a dead download from its client, mark it failed (history record,
+	 * consecutive-failure count, queue:failed) and blocklist the release, then
+	 * reset the search cooldown of its movie/episodes.
+	 *
+	 * Removal must succeed before we forget about the download - otherwise the
+	 * dead torrent lingers in the client while Cinephage considers it handled.
+	 * If the client is unreachable this returns false and changes nothing, so the
+	 * next poll cycle retries. (The delete API is idempotent for already-gone
+	 * torrents, so a thrown error means a genuine connection/auth failure, not
+	 * "already removed".) A null instance means the client is no longer
+	 * configured, so there is nothing to remove and the queue item is cleaned up.
+	 *
+	 * A blocklist duration of 0 means a permanent ban (no expiry).
+	 */
+	private async removeFailAndBlocklist(
+		item: typeof downloadQueue.$inferSelect,
+		errorMessage: string,
+		blocklistHours: number
+	): Promise<boolean> {
+		let instance: IDownloadClient | undefined;
+		try {
+			instance = await getDownloadClientManager().getClientInstance(item.downloadClientId);
+		} catch (error) {
+			logger.warn(
+				{
+					title: item.title,
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'Error accessing download client for dead download removal; will retry next cycle'
+			);
+			return false;
+		}
+
+		if (instance) {
 			try {
-				instance = await manager.getClientInstance(item.downloadClientId);
+				const clientDownloadId = this.resolveClientDownloadId(item, 'remove');
+				await instance.removeDownload(clientDownloadId, true);
+			} catch (clientError) {
+				logger.warn(
+					{
+						title: item.title,
+						error: clientError instanceof Error ? clientError.message : String(clientError)
+					},
+					'Failed to remove dead download from client; will retry next cycle'
+				);
+				return false;
+			}
+		}
+
+		// Mark as failed (creates history record, emits queue:failed event)
+		await this.markFailed(item.id, errorMessage);
+
+		// Auto-blocklist the release to prevent re-grabbing the same dead torrent.
+		try {
+			const { blocklistService } =
+				await import('#lib/server/monitoring/specifications/BlocklistSpecification.js');
+			await blocklistService.addToBlocklist(
+				{
+					title: item.title,
+					infoHash: item.infoHash ?? undefined,
+					indexerId: item.indexerId ?? undefined,
+					quality: item.quality ?? undefined,
+					size: item.size ?? undefined,
+					protocol: item.protocol
+				},
+				{
+					movieId: item.movieId ?? undefined,
+					seriesId: item.seriesId ?? undefined,
+					episodeIds: item.episodeIds ?? undefined,
+					reason: 'download_failed',
+					message: errorMessage,
+					expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
+				}
+			);
+		} catch (blocklistError) {
+			logger.warn(
+				{
+					title: item.title,
+					error: blocklistError instanceof Error ? blocklistError.message : String(blocklistError)
+				},
+				'Failed to add dead release to blocklist'
+			);
+		}
+
+		// Reset search cooldown so scheduled searches pick the media up again
+		try {
+			if (item.movieId) {
+				await db
+					.update(movies)
+					.set({ lastSearchTime: new Date(0).toISOString() })
+					.where(eq(movies.id, item.movieId));
+			}
+			if (item.seriesId && item.episodeIds?.length) {
+				await db
+					.update(episodes)
+					.set({ lastSearchTime: new Date(0).toISOString() })
+					.where(inArray(episodes.id, item.episodeIds));
+			}
+		} catch (error) {
+			logger.warn(
+				{
+					movieId: item.movieId,
+					seriesId: item.seriesId,
+					title: item.title,
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'Failed to reset search cooldown for dead download'
+			);
+		}
+
+		return true;
+	}
+
+	/** Promise of the search started by the last researchAfterFailure (tests await it). */
+	private lastResearch: Promise<void> = Promise.resolve();
+
+	/**
+	 * Search again, right away, for just the movie or episodes of a download
+	 * that died, instead of waiting for the next scheduled missing search.
+	 *
+	 * Automatic (manual = false): at most once per movie/episode per
+	 * DEAD_TORRENT_RESEARCH_WINDOW_HOURS, only for monitored items that are not
+	 * auto-search paused, and not while automatic search is paused globally.
+	 * Manual (the queue's "Mark failed, blocklist and search"): always searches.
+	 *
+	 * Runs in the background: an indexer search can take a minute and must not
+	 * hold up the poll loop. The blocklist entry written before this keeps the
+	 * dead release from being grabbed again.
+	 */
+	researchAfterFailure(
+		item: Pick<typeof downloadQueue.$inferSelect, 'title' | 'movieId' | 'seriesId' | 'episodeIds'>,
+		options: { manual: boolean }
+	): Promise<void> {
+		const run = async () => {
+			try {
+				const { searchOnAdd } = await import('#lib/server/library/searchOnAdd/index.js');
+				const now = Date.now();
+				const windowStart = new Date(
+					now - DEAD_TORRENT_RESEARCH_WINDOW_HOURS * 60 * 60 * 1000
+				).toISOString();
+
+				if (!options.manual) {
+					const { isAutoSearchGloballyPaused } =
+						await import('#lib/server/monitoring/global-search-pause.js');
+					if (await isAutoSearchGloballyPaused()) return;
+				}
+
+				const recentlySearched = async (keys: string[]) => {
+					if (keys.length === 0) return new Set<string>();
+					const rows = await db
+						.select({ key: deadDownloadSearches.targetKey })
+						.from(deadDownloadSearches)
+						.where(
+							and(
+								inArray(deadDownloadSearches.targetKey, keys),
+								sql`${deadDownloadSearches.searchedAt} > ${windowStart}`
+							)
+						);
+					return new Set(rows.map((r) => r.key));
+				};
+				const remember = async (keys: string[]) => {
+					const searchedAt = new Date(now).toISOString();
+					for (const targetKey of keys) {
+						await db
+							.insert(deadDownloadSearches)
+							.values({ targetKey, searchedAt })
+							.onConflictDoUpdate({
+								target: deadDownloadSearches.targetKey,
+								set: { searchedAt }
+							});
+					}
+					// Keep the table bounded: rows older than the search window are
+					// never read again.
+					await db
+						.delete(deadDownloadSearches)
+						.where(sql`${deadDownloadSearches.searchedAt} < ${windowStart}`);
+				};
+
+				if (item.movieId) {
+					const key = `movie:${item.movieId}`;
+					if (!options.manual && (await recentlySearched([key])).has(key)) return;
+					const movie = await db.query.movies.findFirst({ where: eq(movies.id, item.movieId) });
+					if (!movie || movie.hasFile) return;
+					if (!options.manual && (!movie.monitored || movie.autoSearchPaused)) return;
+					await remember([key]);
+					const result = await searchOnAdd.searchForMovie({
+						movieId: movie.id,
+						tmdbId: movie.tmdbId,
+						imdbId: movie.imdbId,
+						title: movie.title,
+						year: movie.year ?? undefined,
+						scoringProfileId: movie.scoringProfileId ?? undefined,
+						bypassMonitoring: options.manual
+					});
+					logger.info(
+						{ title: item.title, movieId: movie.id, grabbed: result.releaseName ?? null },
+						'Searched again after a dead download'
+					);
+					return;
+				}
+
+				if (item.episodeIds?.length) {
+					const rows = await db.query.episodes.findMany({
+						where: inArray(episodes.id, item.episodeIds)
+					});
+					let wanted = rows.filter((e) => !e.hasFile);
+					if (!options.manual) {
+						wanted = wanted.filter((e) => e.monitored && !e.autoSearchPaused);
+						const recent = await recentlySearched(wanted.map((e) => `episode:${e.id}`));
+						wanted = wanted.filter((e) => !recent.has(`episode:${e.id}`));
+					}
+					if (wanted.length === 0) return;
+					await remember(wanted.map((e) => `episode:${e.id}`));
+					const result = await searchOnAdd.searchBulkEpisodes(wanted.map((e) => e.id));
+					logger.info(
+						{ title: item.title, episodes: wanted.length, grabbed: result.summary.grabbed },
+						'Searched again after a dead download'
+					);
+				}
 			} catch (error) {
 				logger.warn(
 					{
 						title: item.title,
 						error: error instanceof Error ? error.message : String(error)
 					},
-					'Error accessing download client for stalled download removal; will retry next cycle'
+					'Search after a dead download failed; the scheduled missing search will retry'
 				);
+			}
+		};
+		this.lastResearch = run();
+		return this.lastResearch;
+	}
+
+	/** Read the dead-torrent settings from monitoring settings. */
+	private async getDeadTorrentSettings(): Promise<DeadTorrentSettings> {
+		let map = new Map<string, string>();
+		try {
+			const rows = await db
+				.select()
+				.from(monitoringSettings)
+				.where(sql`${monitoringSettings.key} LIKE 'dead_torrent_%'`);
+			map = new Map(rows.map((r) => [r.key, r.value]));
+		} catch (error) {
+			logger.warn(
+				{ error: error instanceof Error ? error.message : String(error) },
+				'Failed to read dead torrent settings'
+			);
+		}
+		return parseDeadTorrentSettings((key) => map.get(key));
+	}
+
+	/** Settings are read at most once per poll cycle burst. */
+	private deadTorrentSettingsCache: { value: DeadTorrentSettings; expires: number } | null = null;
+
+	private async getDeadTorrentSettingsCached(): Promise<DeadTorrentSettings> {
+		const now = Date.now();
+		if (this.deadTorrentSettingsCache && this.deadTorrentSettingsCache.expires > now) {
+			return this.deadTorrentSettingsCache.value;
+		}
+		const value = await this.getDeadTorrentSettings();
+		this.deadTorrentSettingsCache = { value, expires: now + 30_000 };
+		return value;
+	}
+
+	/**
+	 * Record what the client reports about a torrent's swarm on its queue row
+	 * (see swarmHealth.ts). Writes only when a check is due or the state
+	 * changed, not on every poll. Never throws: a failure here must not stop
+	 * the poll loop.
+	 */
+	private async trackSwarmHealth(
+		queueItem: typeof downloadQueue.$inferSelect,
+		download: DownloadInfo
+	): Promise<void> {
+		try {
+			if (queueItem.protocol !== 'torrent') return;
+			const settings = await this.getDeadTorrentSettingsCached();
+			const { next, write } = assessSwarmHealth(
+				queueItem.swarmHealth ?? null,
+				download,
+				queueItem.addedAt,
+				settings
+			);
+			if (!write) return;
+			await db
+				.update(downloadQueue)
+				.set({ swarmHealth: next })
+				.where(eq(downloadQueue.id, queueItem.id));
+			queueItem.swarmHealth = next;
+			if (next?.problem) {
+				logger.info(
+					{
+						title: queueItem.title,
+						problem: describeSwarmProblem(next, queueItem.addedAt),
+						strikes: `${next.strikes}/${next.strikesNeeded}`
+					},
+					next.dead ? 'Torrent swarm is dead' : 'Torrent swarm looks dead'
+				);
+			}
+		} catch (error) {
+			logger.warn(
+				{
+					title: queueItem.title,
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'Failed to record torrent swarm health'
+			);
+		}
+	}
+
+	/**
+	 * True when the release came from a private or semi-private indexer. Used
+	 * when the client does not report the torrent's private flag.
+	 */
+	private async isFromPrivateIndexer(indexerId: string | null): Promise<boolean> {
+		if (!indexerId) return false;
+		try {
+			const { getIndexerManager } = await import('#lib/server/indexers/IndexerManager.js');
+			const manager = await getIndexerManager();
+			const config = await manager.getIndexer(indexerId);
+			const type = config ? manager.getDefinition(config.definitionId)?.type : undefined;
+			return type === 'private' || type === 'semi-private';
+		} catch {
+			return false;
+		}
+	}
+
+	/**
+	 * Fail, blocklist and search again for torrents the swarm check found dead.
+	 * Private-tracker torrents only get the warning in the queue unless the
+	 * user opted in: leaving them early can count as a hit and run.
+	 */
+	private async handleDeadTorrents(): Promise<void> {
+		const settings = await this.getDeadTorrentSettingsCached();
+		if (!settings.enabled) return;
+
+		const candidates = await db
+			.select()
+			.from(downloadQueue)
+			.where(
+				and(
+					eq(downloadQueue.protocol, 'torrent'),
+					inArray(downloadQueue.status, ['downloading', 'stalled', 'queued']),
+					isNotNull(downloadQueue.swarmHealth)
+				)
+			);
+		const dead = candidates.filter((item) => item.swarmHealth?.dead);
+		if (dead.length === 0) return;
+
+		const blocklistHours = await this.getStalledBlocklistHours();
+		for (const item of dead) {
+			const health = item.swarmHealth!;
+			const isPrivate = health.isPrivate ?? (await this.isFromPrivateIndexer(item.indexerId));
+			if (isPrivate && settings.privateAction === 'warn') {
+				// Kept: remember why, so the queue says it was kept on purpose.
+				if (health.isPrivate !== true) {
+					await db
+						.update(downloadQueue)
+						.set({ swarmHealth: { ...health, isPrivate: true } })
+						.where(eq(downloadQueue.id, item.id));
+				}
 				continue;
 			}
 
-			if (instance) {
-				try {
-					const clientDownloadId = this.resolveClientDownloadId(item, 'remove');
-					await instance.removeDownload(clientDownloadId, true);
-				} catch (clientError) {
-					logger.warn(
-						{
-							title: item.title,
-							error: clientError instanceof Error ? clientError.message : String(clientError)
-						},
-						'Failed to remove stalled download from client; will retry next cycle'
-					);
-					continue;
-				}
-			}
-
-			// Mark as failed (creates history record, emits queue:failed event)
-			await this.markFailed(item.id, errorMessage);
-
-			// Auto-blocklist the stalled release to prevent re-grabbing the same dead torrent.
-			// A configured duration of 0 means a permanent ban (no expiry).
-			try {
-				const { blocklistService } =
-					await import('#lib/server/monitoring/specifications/BlocklistSpecification.js');
-				await blocklistService.addToBlocklist(
-					{
-						title: item.title,
-						infoHash: item.infoHash ?? undefined,
-						indexerId: item.indexerId ?? undefined,
-						quality: item.quality ?? undefined,
-						size: item.size ?? undefined,
-						protocol: item.protocol
-					},
-					{
-						movieId: item.movieId ?? undefined,
-						seriesId: item.seriesId ?? undefined,
-						episodeIds: item.episodeIds ?? undefined,
-						reason: 'download_failed',
-						message: errorMessage,
-						expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
-					}
-				);
-			} catch (blocklistError) {
-				logger.warn(
-					{
-						title: item.title,
-						error: blocklistError instanceof Error ? blocklistError.message : String(blocklistError)
-					},
-					'Failed to add stalled release to blocklist'
-				);
-			}
-
-			// Reset search cooldown so the monitoring cycle re-searches immediately
-			try {
-				if (item.movieId) {
-					await db
-						.update(movies)
-						.set({ lastSearchTime: new Date(0).toISOString() })
-						.where(eq(movies.id, item.movieId));
-				}
-				if (item.seriesId && item.episodeIds?.length) {
-					await db
-						.update(episodes)
-						.set({ lastSearchTime: new Date(0).toISOString() })
-						.where(inArray(episodes.id, item.episodeIds));
-				}
-			} catch (error) {
-				logger.warn(
-					{
-						movieId: item.movieId,
-						seriesId: item.seriesId,
-						title: item.title,
-						error: error instanceof Error ? error.message : String(error)
-					},
-					'Failed to reset search cooldown for stalled download'
-				);
+			const message = `Dead torrent - ${describeSwarmProblem(health, item.addedAt)}`;
+			logger.info({ title: item.title, reason: message }, 'Failing dead torrent');
+			if (await this.removeFailAndBlocklist(item, message, blocklistHours)) {
+				this.researchAfterFailure(item, { manual: false });
 			}
 		}
+	}
+
+	/**
+	 * The queue's "Mark failed, blocklist and search": the user decided this
+	 * download will not finish. Returns false when the item does not exist or
+	 * the client could not be reached (nothing was changed).
+	 */
+	async failBlocklistAndSearch(queueId: string): Promise<boolean> {
+		const [item] = await db.select().from(downloadQueue).where(eq(downloadQueue.id, queueId));
+		if (!item) return false;
+		const health = item.swarmHealth;
+		const message = health?.problem
+			? `Marked failed by user - ${describeSwarmProblem(health, item.addedAt)}`
+			: 'Marked failed by user';
+		const blocklistHours = await this.getStalledBlocklistHours();
+		if (!(await this.removeFailAndBlocklist(item, message, blocklistHours))) return false;
+		this.researchAfterFailure(item, { manual: true });
+		return true;
 	}
 
 	private async getBlockedExtensionCheckIntervalSeconds(): Promise<number> {
@@ -3609,6 +4211,14 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		// The acquisition failed terminally: release its slot reservations.
 		acquisitionService.failByQueueId(id, errorMessage);
 
+		// Some paths re-mark an item that is already failed (e.g. debrid history
+		// reconciliation); only the transition into failed notifies.
+		const [prior] = await db
+			.select({ status: downloadQueue.status })
+			.from(downloadQueue)
+			.where(eq(downloadQueue.id, id))
+			.limit(1);
+
 		await db
 			.update(downloadQueue)
 			.set({
@@ -3621,9 +4231,77 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 		const updatedItem = await this.getQueueItem(id);
 		if (updatedItem) {
+			await this.incrementConsecutiveFailureCount(updatedItem);
 			await this.createFailedHistoryRecord(updatedItem, errorMessage);
 			this.emit('queue:failed', updatedItem);
 			this.emitSSE('queue:failed', updatedItem);
+			if (prior && prior.status !== 'failed') {
+				void this.notifyDownloadFailed(updatedItem, errorMessage);
+			}
+		}
+	}
+
+	/** Mirrors a terminal download failure to external notification agents. */
+	private async notifyDownloadFailed(queueItem: QueueItem, errorMessage: string): Promise<void> {
+		try {
+			const [client] = await db
+				.select({ name: downloadClients.name })
+				.from(downloadClients)
+				.where(eq(downloadClients.id, queueItem.downloadClientId))
+				.limit(1);
+			publishDownloadFailed({
+				title: queueItem.title,
+				movieId: queueItem.movieId,
+				seriesId: queueItem.seriesId,
+				episodeIds: queueItem.episodeIds,
+				quality: queueItem.quality,
+				indexerName: queueItem.indexerName,
+				clientName: client?.name ?? null,
+				error: errorMessage
+			});
+		} catch (error) {
+			logger.debug(
+				{
+					queueItemId: queueItem.id,
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'Failed to publish download failure notification'
+			);
+		}
+	}
+
+	/**
+	 * Increment the consecutive-failure counter for whichever movie/episode(s)
+	 * this queue item was for, independent of which release was tried. Powers
+	 * the missing-content search failure cap (FailureCapSpecification) - the
+	 * search cooldown and release blocklist both operate per-release, so
+	 * neither stops a different, not-yet-tried release from being grabbed and
+	 * failed every cycle, forever. A season-pack failure increments every
+	 * episode in the pack, matching how downloadHistory.episodeIds already
+	 * treats pack failures as affecting all of them.
+	 */
+	private async incrementConsecutiveFailureCount(queueItem: QueueItem): Promise<void> {
+		try {
+			if (queueItem.movieId) {
+				await db
+					.update(movies)
+					.set({ consecutiveFailureCount: sql`${movies.consecutiveFailureCount} + 1` })
+					.where(eq(movies.id, queueItem.movieId));
+			}
+			if (queueItem.episodeIds && queueItem.episodeIds.length > 0) {
+				await db
+					.update(episodes)
+					.set({ consecutiveFailureCount: sql`${episodes.consecutiveFailureCount} + 1` })
+					.where(inArray(episodes.id, queueItem.episodeIds));
+			}
+		} catch (error) {
+			logger.warn(
+				{
+					queueItemId: queueItem.id,
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'Failed to increment consecutive failure count'
+			);
 		}
 	}
 
@@ -3675,6 +4353,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				indexerId: queueItem.indexerId,
 				indexerName: queueItem.indexerName,
 				protocol: queueItem.protocol,
+				mediaItemId: queueItem.mediaItemId,
 				movieId: queueItem.movieId,
 				seriesId: queueItem.seriesId,
 				episodeIds: queueItem.episodeIds ?? undefined,
@@ -4399,7 +5078,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			if (!top) continue;
 
 			suggestions.set(hashLower, {
-				mediaType: top.mediaType,
+				// findSuggestedMatches is typed for the wider MediaType (music included
+				// elsewhere); this call site only ever passes 'movie' | 'tv' in.
+				mediaType: top.mediaType as 'movie' | 'tv',
 				tmdbId: top.tmdbId,
 				title: top.title,
 				year: top.year,
@@ -4815,10 +5496,6 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		stage: 'unmatched_attach' | 'unmatched_accept'
 	): Promise<void> {
 		if (skipped.length === 0) return;
-		// Lazy-loaded for the same reason the add-movie/add-series imports
-		// elsewhere in this file are: ImportService pulls a heavy graph that
-		// must not weigh down this module's own import.
-		const { recordImportFailure } = await import('../import/ImportService.js');
 		for (const skip of skipped) {
 			if (skip.reason === 'already_tracked') continue;
 			await recordImportFailure({

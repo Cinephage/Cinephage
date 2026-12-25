@@ -55,7 +55,10 @@ const { POST } = await import('./+server');
 function buildJob(i: number) {
 	return {
 		request: {
-			sourcePath: `/tmp/nonexistent-source-${i}.mkv`,
+			// Not under /tmp: the path guard refuses system directories, and the
+			// route validates the source before it enqueues. The path never has to
+			// exist - the job service is mocked.
+			sourcePath: `${process.cwd()}/.test-tmp/nonexistent-source-${i}.mkv`,
 			mediaType: 'movie' as const,
 			tmdbId: 1000 + i,
 			importTarget: 'new' as const,
@@ -162,5 +165,25 @@ describe('Bulk Import API', () => {
 			importMode: 'symlink',
 			preferHardlink: false
 		});
+	});
+
+	it('gives each track of one album folder its own dedupe key', async () => {
+		const folder = `${process.cwd()}/.test-tmp/nonexistent-album`;
+		const { status } = await api.post(POST, {
+			jobs: [1, 2].map((n) => ({
+				request: {
+					sourcePath: folder,
+					selectedFilePath: `${folder}/0${n}.mp3`,
+					mediaType: 'music' as const,
+					musicId: { kind: 'album' as const, id: 'album-1' },
+					importTarget: 'existing' as const
+				},
+				groupName: 'nonexistent-album'
+			}))
+		});
+
+		expect(status).toBe(200);
+		const keys = enqueueJobMock.mock.calls.map(([job]) => job.dedupeKey);
+		expect(new Set(keys).size).toBe(2);
 	});
 });

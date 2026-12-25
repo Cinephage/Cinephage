@@ -50,6 +50,7 @@ import type {
 } from './types';
 import { YamlDefinitionLoader, YamlIndexerFactory } from './loader';
 import type { YamlDefinition } from './schema/yamlDefinition';
+import { declaredSeedLimits } from './seedDefaults';
 import { buildCapabilitiesFromYaml } from './capabilities';
 import {
 	getSearchOrchestrator,
@@ -276,8 +277,19 @@ export class IndexerManager {
 		const effectiveProtocol =
 			(config.settings?.protocol as string | undefined) ?? yamlDef.protocol ?? 'torrent';
 
-		// Build protocol settings from config
-		const protocolSettings = this.buildProtocolSettings(config, effectiveProtocol);
+		// A private tracker's declared seeding requirement is a better starting point
+		// than a blank field that silently falls back to the download client's global
+		// default (often below what the tracker requires). An explicit value the user
+		// supplied still wins, and nothing re-applies this to an existing indexer.
+		const declared = effectiveProtocol === 'torrent' ? declaredSeedLimits(yamlDef) : undefined;
+		const protocolSettings = this.buildProtocolSettings(
+			{
+				...config,
+				seedRatio: config.seedRatio ?? declared?.ratio ?? null,
+				seedTime: config.seedTime ?? declared?.seedTimeMinutes ?? null
+			},
+			effectiveProtocol
+		);
 
 		// Insert and return the generated ID. The id is generated client-side so
 		// the settings' credential envelope can bind to it (AAD) before insert.
@@ -664,7 +676,23 @@ export class IndexerManager {
 		}
 
 		const startedAt = Date.now();
-		await instance.test();
+		try {
+			await instance.test();
+		} catch (error) {
+			// A failed manual test is evidence about the indexer too. Recording only
+			// the success path left a broken indexer showing as healthy until a real
+			// search happened to fail, which is exactly the state the user was trying
+			// to diagnose.
+			if (statusIndexerId) {
+				await getPersistentStatusTracker().recordFailure(
+					statusIndexerId,
+					error instanceof Error ? error.message : String(error),
+					undefined,
+					{ countsTowardsDisable: false }
+				);
+			}
+			throw error;
+		}
 
 		// If this test is for an existing saved indexer, update health status on success.
 		if (statusIndexerId) {
@@ -779,7 +807,8 @@ export class IndexerManager {
 			modes: definition.caps.modes ?? {},
 			categories: definition.caps.categories,
 			categorymappings: definition.caps.categorymappings,
-			supportsInfoHash: true
+			supportsInfoHash: true,
+			searchFormats: definition.caps.searchFormats
 		});
 	}
 }

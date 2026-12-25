@@ -4,6 +4,10 @@ import { series, rootFolders } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { addSeriesSchema } from '#lib/validation/schemas.js';
 import { addSeriesToLibrary } from '#lib/server/library/add/add-series.js';
+import {
+	createEpisodePlaceholders,
+	type StreamPlaceholderScope
+} from '#lib/server/streaming/stream-placeholders.js';
 import { ValidationError, isAppError } from '#lib/errors/index.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -112,6 +116,43 @@ export const POST: RequestHandler = async (event) => {
 				},
 				{ status: 409 }
 			);
+		}
+
+		if (result.data.streamNow) {
+			// Placeholder scope mirrors the monitored selection: explicit episodes,
+			// then explicit seasons, then whole-library monitors. 'future' / 'pilot' /
+			// 'recent' without an explicit season list stay download-only.
+			const data = result.data;
+			let scope: StreamPlaceholderScope | null = null;
+			if (data.monitoredEpisodes && data.monitoredEpisodes.length > 0) {
+				scope = { seasons: data.monitoredSeasons ?? [], episodes: data.monitoredEpisodes };
+			} else if (data.monitoredSeasons && data.monitoredSeasons.length > 0) {
+				scope = { seasons: data.monitoredSeasons };
+			} else if (data.monitorType === 'all' || data.monitorType === 'missing') {
+				scope = { all: true };
+			}
+			if (scope) {
+				try {
+					const placeholder = await createEpisodePlaceholders(addResult.seriesId, scope);
+					if (!placeholder.written && placeholder.reason) {
+						logger.info(
+							{ seriesId: addResult.seriesId, reason: placeholder.reason },
+							'[API] Stream placeholders not written'
+						);
+					}
+				} catch (placeholderError) {
+					logger.warn(
+						{
+							seriesId: addResult.seriesId,
+							error:
+								placeholderError instanceof Error
+									? placeholderError.message
+									: String(placeholderError)
+						},
+						'[API] Stream placeholders failed'
+					);
+				}
+			}
 		}
 
 		return Response.json({

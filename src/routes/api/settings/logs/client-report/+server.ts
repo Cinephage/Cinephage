@@ -21,7 +21,10 @@ const clientErrorReportSchema = z.object({
 function isSameOriginRequest(event: Parameters<RequestHandler>[0]): boolean {
 	const origin = event.request.headers.get('origin');
 	if (!origin) {
-		return true;
+		// A browser always sends Origin on this POST. A missing header means a
+		// script, which has no crash to report - only an authenticated caller
+		// (an SDK or a proxy replaying a real report) may omit it.
+		return Boolean(event.locals.user);
 	}
 
 	return origin === event.url.origin;

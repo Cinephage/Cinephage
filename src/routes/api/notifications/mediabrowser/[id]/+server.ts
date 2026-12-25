@@ -8,6 +8,7 @@ import type { RequestHandler } from './$types';
 import { getMediaBrowserManager } from '#lib/server/notifications/mediabrowser/index.js';
 import { mediaBrowserServerUpdateSchema } from '#lib/validation/schemas.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
+import { splitRisks, wouldLockOut } from '#lib/server/identity/guards.js';
 
 /**
  * GET /api/notifications/mediabrowser/:id
@@ -86,6 +87,46 @@ export const PUT: RequestHandler = async (event) => {
 		}
 	}
 
+	// Switching off "Allow sign in with Plex" removes the only door for accounts
+	// that have no credential row. Refuse when an administrator would be
+	// stranded; report stranded viewers so the caller can warn about them.
+	let strandedUsers = 0;
+	const disablesPlexSignIn =
+		existing.serverType === 'plex' &&
+		existing.plexSignIn === true &&
+		(result.data.plexSignIn === false ||
+			(result.data.serverType !== undefined && result.data.serverType !== 'plex') ||
+			result.data.enabled === false);
+	if (disablesPlexSignIn) {
+		const risks = await wouldLockOut({
+			kind: 'disable-provider',
+			provider: 'plex',
+			serverId: params.id
+		});
+		const { admins, users } = splitRisks(risks);
+		if (admins.length > 0) {
+			return Response.json(
+				{
+					error: 'This change would leave an administrator with no way to sign in.',
+					code: 'IDENTITY_LOCKOUT',
+					accounts: risks.map((risk) => ({
+						id: risk.userId,
+						username: risk.username,
+						role: risk.role
+					}))
+				},
+				{ status: 409 }
+			);
+		}
+		strandedUsers = users.length;
+		if (users.length > 0) {
+			event.locals.logger?.warn(
+				{ serverId: params.id, strandedUsers: users.length, logDomain: 'auth' },
+				'[MediaBrowser] Plex sign-in switched off and left accounts with no way in'
+			);
+		}
+	}
+
 	const updated = await manager.updateServer(params.id, result.data);
 
 	if (!updated) {
@@ -94,7 +135,7 @@ export const PUT: RequestHandler = async (event) => {
 
 	if (testResult) await manager.recordTestResult(params.id, testResult);
 
-	return Response.json({ success: true, server: updated });
+	return Response.json({ success: true, server: updated, strandedUsers });
 };
 
 /**

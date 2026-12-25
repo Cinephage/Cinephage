@@ -1,4 +1,5 @@
 import { db } from '#lib/server/db/index.js';
+import { getCleanupService } from '#lib/server/cleanup/CleanupService.js';
 import { delayProfileService } from '#lib/server/monitoring/specifications/DelaySpecification.js';
 import {
 	series,
@@ -11,15 +12,16 @@ import {
 	subtitles,
 	libraries
 } from '#lib/server/db/schema.js';
-import { eq, asc, inArray, and } from 'drizzle-orm';
+import { eq, asc, inArray, and, ne } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { isSeriesSearching } from '#lib/server/library/ActiveSearchTracker.js';
 import { ACTIVE_DOWNLOAD_STATUSES } from '#lib/types/queue.js';
-import type { QualityProfileSummary } from '#lib/types/library.js';
+import type { DesiredQuality, QualityProfileSummary } from '#lib/types/library.js';
 import type { TVShowDetails } from '#lib/types/tmdb.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
+import { recalculateSeriesShortfall } from '#lib/server/languages/language-shortfall.js';
 import { getLanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import type {
@@ -141,6 +143,8 @@ export interface LibrarySeriesPageData {
 		rootFolderId: string | null;
 		rootFolderPath: string | null;
 		scoringProfileId: string | null;
+		desiredResolution: DesiredQuality | null;
+		maxResolution: DesiredQuality | null;
 		monitored: boolean | null;
 		seasonFolder: boolean | null;
 		seriesType: string | null;
@@ -149,6 +153,7 @@ export interface LibrarySeriesPageData {
 		added: string;
 		episodeCount: number | null;
 		episodeFileCount: number | null;
+		episodeOrdering: string;
 		episodeGroupId: string | null;
 		percentComplete: number;
 		metadataLanguage?: string | null;
@@ -190,6 +195,8 @@ export interface LibrarySeriesPageData {
 	languageProfiles: Array<{ id: string; name: string }>;
 	/** Instance default for original-title display (language_settings.prefer_original_title). */
 	preferOriginalTitleDefault: boolean;
+	/** Whether the cleanup rules must leave it alone; null when there is no rule. */
+	cleanupKept: boolean | null;
 }
 
 export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPageData> => {
@@ -211,19 +218,23 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 			backdropPath: series.backdropPath,
 			status: series.status,
 			network: series.network,
+			airTime: series.airTime,
+			airTz: series.airTz,
 			genres: series.genres,
 			path: series.path,
 			rootFolderId: series.rootFolderId,
 			rootFolderPath: rootFolders.path,
 			scoringProfileId: series.scoringProfileId,
+			desiredResolution: series.desiredResolution,
+			maxResolution: series.maxResolution,
 			monitored: series.monitored,
-			languageShortfall: series.languageShortfall,
 			seasonFolder: series.seasonFolder,
 			seriesType: series.seriesType,
 			wantsSubtitles: series.wantsSubtitles,
 			added: series.added,
 			episodeCount: series.episodeCount,
 			episodeFileCount: series.episodeFileCount,
+			episodeOrdering: series.episodeOrdering,
 			episodeGroupId: series.episodeGroupId,
 			libraryId: series.libraryId,
 			librarySlug: libraries.slug,
@@ -315,12 +326,17 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 	// ONE batched pass over the already-fetched rows + the series' effective
 	// profile (constant query count - safe for very large libraries).
 	const profileService = getLanguageProfileService();
-	const [effectiveLanguageProfile, effectiveSubtitleRequirements, episodeSubtitleCounts] =
-		await Promise.all([
-			profileService.getEffectiveProfileForSeries(id),
-			profileService.getEffectiveSubtitleRequirements({ seriesId: id }),
-			profileService.getSeriesEpisodeSubtitleCounts(id, subtitlesByEpisode)
-		]);
+	const [
+		effectiveLanguageProfile,
+		effectiveSubtitleRequirements,
+		episodeSubtitleCounts,
+		languageShortfall
+	] = await Promise.all([
+		profileService.getEffectiveProfileForSeries(id),
+		profileService.getEffectiveSubtitleRequirements({ seriesId: id }),
+		profileService.getSeriesEpisodeSubtitleCounts(id, subtitlesByEpisode),
+		recalculateSeriesShortfall(id)
+	]);
 	const languageSettings = await getLanguageSettingsService().get();
 	const preferOriginalTitleDefault = languageSettings.preferOriginalTitle;
 
@@ -380,7 +396,8 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 			isDefault: scoringProfiles.isDefault,
 			isBuiltIn: scoringProfiles.isBuiltIn
 		})
-		.from(scoringProfiles);
+		.from(scoringProfiles)
+		.where(ne(scoringProfiles.mediaKind, 'music'));
 
 	const resolvedDefaultId =
 		dbProfiles.find((p) => !p.isBuiltIn && p.isDefault)?.id ??
@@ -482,6 +499,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 	return {
 		series: {
 			...seriesData,
+			languageShortfall,
 			providerRefs: existingProviderRefs ?? {},
 			added: seriesData.added ?? new Date().toISOString(),
 			percentComplete
@@ -499,6 +517,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibrarySeriesPag
 		effectiveLanguageProfile,
 		effectiveSubtitleRequirements,
 		languageProfiles,
-		preferOriginalTitleDefault
+		preferOriginalTitleDefault,
+		cleanupKept: getCleanupService().keepState('series', id)
 	};
 };

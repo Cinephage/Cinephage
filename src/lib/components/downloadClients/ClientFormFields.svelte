@@ -72,9 +72,9 @@
 			{name.length}/{maxNameLength}
 		</span>
 		{#if nameTooLong}
-			<span class="label-text-alt text-xs text-error"
-				>{m.validation_maxChars({ max: maxNameLength })}</span
-			>
+			<span class="label-text-alt text-xs text-error">
+				{m.validation_maxChars({ max: maxNameLength })}
+			</span>
 		{/if}
 	</div>
 </div>
@@ -132,11 +132,15 @@
 			type="password"
 			class="input-bordered input input-sm"
 			bind:value={password}
-			placeholder={mode === 'edit' && hasPassword ? '********' : 'Find in SABnzbd Config > General'}
+			placeholder={mode === 'edit' && hasPassword
+				? '********'
+				: isSabnzbd
+					? 'Find in SABnzbd Config > General'
+					: '••••••••'}
 		/>
 		<div class="label py-1">
 			<span class="label-text-alt text-xs">
-				{m.downloadClient_apiKeyHelp()}
+				{isSabnzbd ? m.downloadClient_apiKeyHelp() : m.downloadClient_apiKeyHelpSlskd()}
 			</span>
 		</div>
 	</div>

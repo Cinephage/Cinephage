@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { refreshAll } from '$app/navigation';
 	import { Plus, Trash2, Pencil, Star, Globe, Copy, Loader2 } from '@lucide/svelte';
 	import { getResponseErrorMessage } from '#lib/utils/http.js';
@@ -100,7 +101,7 @@
 		deleteUsageFailed = false;
 		confirmDeleteOpen = true;
 		// Non-critical: powers the impact preview inside the confirm dialog.
-		fetch(`/api/subtitles/language-profiles/${profile.id}?usage=1`)
+		fetch(withBase(`/api/subtitles/language-profiles/${profile.id}?usage=1`))
 			.then((response) =>
 				response.ok ? response.json() : Promise.reject(new Error(String(response.status)))
 			)
@@ -209,9 +210,9 @@
 												<span class="text-xs">({variantLabel(requirement.variant)})</span>
 											{/if}
 											{#if requirement.accessibility !== 'any'}
-												<span class="text-xs"
-													>({accessibilityLabel(requirement.accessibility)})</span
-												>
+												<span class="text-xs">
+													({accessibilityLabel(requirement.accessibility)})
+												</span>
 											{/if}
 											{#if i === profile.cutoffRank}
 												<span class="text-xs text-warning">
@@ -222,9 +223,9 @@
 									{/each}
 								</div>
 								<div class="mt-2 text-sm text-base-content/60">
-									<span class="block sm:inline"
-										>{m.settings_languages_profiles_minScore()}: {profile.minimumScore}</span
-									>
+									<span class="block sm:inline">
+										{m.settings_languages_profiles_minScore()}: {profile.minimumScore}
+									</span>
 									<span class="hidden sm:inline"> | </span>
 									<span class="block sm:inline">
 										{m.settings_languages_profiles_upgrades()}: {profile.upgradesAllowed

@@ -1,4 +1,4 @@
-<script lang="ts" generics="T extends { id: number }">
+<script lang="ts" generics="T extends { id: number | string }">
 	import MediaCard from '#lib/components/tmdb/MediaCard.svelte';
 	import type { TmdbMediaItem } from '#lib/types/tmdb.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -7,6 +7,7 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { getTmdb } from '#lib/api/discover.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { dragScroll } from '#lib/actions/drag-scroll.js';
 
 	let {
 		title,
@@ -14,18 +15,20 @@
 		link,
 		endpoint,
 		cardSnippet,
+		getItemKey = (item: T) => item.id,
 		onAddToLibrary,
 		itemClass,
 		excludeInLibrary,
 		selectable = false,
 		isSelected,
 		onToggleSelect
-	} = $props<{
+	}: {
 		title: string;
 		items: T[];
 		link?: string;
 		endpoint?: string;
 		cardSnippet?: Snippet<[T]>;
+		getItemKey?: (item: T) => string | number;
 		onAddToLibrary?: (item: T) => void;
 		itemClass?: string;
 		excludeInLibrary?: boolean;
@@ -33,7 +36,7 @@
 		selectable?: boolean;
 		isSelected?: (item: T) => boolean;
 		onToggleSelect?: (item: T) => void;
-	}>();
+	} = $props();
 
 	const resolvedItemClass = $derived(
 		itemClass ?? 'w-[calc((100%-2*0.75rem)/3)] sm:w-36 md:w-40 lg:w-44'
@@ -184,12 +187,16 @@
 			</button>
 		{/if}
 
+		<!-- scroll-px-1 matches px-1: without it the first snap point sits 4px
+		     into the row, and the row slides left by that much as soon as the
+		     posters load and the browser re-snaps. -->
 		<div
 			bind:this={container}
+			use:dragScroll
 			onscroll={handleScroll}
-			class="flex snap-x snap-mandatory scrollbar-none gap-3 overflow-x-auto scroll-smooth px-1 pb-4 sm:gap-4 [&::-webkit-scrollbar]:hidden"
+			class="flex snap-x snap-mandatory scroll-px-1 scrollbar-none gap-3 overflow-x-auto scroll-smooth px-1 pb-4 sm:gap-4 [&::-webkit-scrollbar]:hidden"
 		>
-			{#each displayedItems as item (item.id)}
+			{#each displayedItems as item (getItemKey(item))}
 				<div class={`flex-none snap-start ${resolvedItemClass}`}>
 					{#if cardSnippet}
 						{@render cardSnippet(item)}

@@ -5,14 +5,26 @@
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { ToggleSetting } from '#lib/components/ui/modal/index.js';
 	import {
+		CeilingWarning,
+		SelectableProfiles,
+		SelectableResolutions
+	} from '#lib/components/requests/index.js';
+	import {
 		getRequestSettings,
 		saveRequestSettings,
 		type RequestSettings
 	} from '#lib/api/requests.js';
+	import { getScoringProfiles, type ScoringProfileSummary } from '#lib/api/settings.js';
+	import {
+		DESIRED_QUALITIES,
+		DESIRED_QUALITY_LABELS,
+		type DesiredQuality
+	} from '#lib/types/library.js';
 
 	let loading = $state(true);
 	let saving = $state(false);
 	let settings = $state<RequestSettings | null>(null);
+	let profiles = $state<ScoringProfileSummary[]>([]);
 
 	$effect(() => {
 		void load();
@@ -21,8 +33,12 @@
 	async function load() {
 		loading = true;
 		try {
-			const response = await getRequestSettings();
+			const [response, profileResponse] = await Promise.all([
+				getRequestSettings(),
+				getScoringProfiles('video')
+			]);
 			settings = response.settings;
+			profiles = [...profileResponse.profiles].sort((a, b) => a.name.localeCompare(b.name));
 		} catch {
 			toasts.error(m.requests_errorLoad());
 		} finally {
@@ -34,6 +50,11 @@
 		if (!settings) return;
 		saving = true;
 		try {
+			// Drop picks whose profile was deleted since they were saved.
+			const knownIds = new Set(profiles.map((p) => p.id));
+			settings.selectableScoringProfileIds = settings.selectableScoringProfileIds.filter((id) =>
+				knownIds.has(id)
+			);
 			const response = await saveRequestSettings(settings);
 			settings = response.settings;
 			toasts.success(m.requestsSettings_saved());
@@ -108,11 +129,59 @@
 						settings!.autoApprove.series = !settings!.autoApprove.series;
 					}}
 				/>
+				<ToggleSetting
+					checked={settings.autoApprove.music}
+					label={m.requestsSettings_autoApproveMusic()}
+					onchange={() => {
+						settings!.autoApprove.music = !settings!.autoApprove.music;
+					}}
+				/>
 			</div>
 		</SettingsSection>
 
+		<SettingsSection
+			title={m.requestsSettings_selectableProfiles()}
+			description={m.requestsSettings_selectableProfilesHint()}
+		>
+			<SelectableProfiles
+				{profiles}
+				selected={settings.selectableScoringProfileIds}
+				onchange={(selected) => (settings!.selectableScoringProfileIds = selected)}
+			/>
+		</SettingsSection>
+
+		<SettingsSection
+			title={m.requestsSettings_selectableResolutions()}
+			description={m.requestsSettings_selectableResolutionsHint()}
+		>
+			<SelectableResolutions
+				selected={settings.selectableResolutions}
+				ceiling={settings.maxResolution}
+				onchange={(selected) => (settings!.selectableResolutions = selected)}
+			/>
+		</SettingsSection>
+
+		<SettingsSection
+			title={m.requestsSettings_maxResolution()}
+			description={m.requestsSettings_maxResolutionHint()}
+		>
+			<select
+				class="select-bordered select w-56 select-sm"
+				aria-label={m.requestsSettings_maxResolution()}
+				value={settings.maxResolution ?? ''}
+				onchange={(e) =>
+					(settings!.maxResolution = (e.currentTarget.value || null) as DesiredQuality | null)}
+			>
+				<option value="">{m.library_maxResolutionNone()}</option>
+				{#each DESIRED_QUALITIES as resolution (resolution)}
+					<option value={resolution}>{DESIRED_QUALITY_LABELS[resolution]}</option>
+				{/each}
+			</select>
+			<CeilingWarning {profiles} ceiling={settings.maxResolution} />
+		</SettingsSection>
+
 		<SettingsSection title={m.requestsSettings_defaultQuotas()}>
-			<div class="grid gap-5 sm:grid-cols-2">
+			<div class="grid gap-5 sm:grid-cols-3">
 				<div>
 					<p class="mb-2 text-sm font-medium">{m.requestsSettings_movieQuota()}</p>
 					<div class="flex items-center gap-2">
@@ -173,6 +242,35 @@
 						</select>
 						<span class="text-xs text-base-content/45">{m.requestsSettings_tvUnit()}</span>
 					</div>
+				</div>
+				<div>
+					<p class="mb-2 text-sm font-medium">{m.requestsSettings_musicQuota()}</p>
+					<div class="flex items-center gap-2">
+						<input
+							type="number"
+							min="0"
+							class="input-bordered input w-24 input-sm"
+							placeholder="∞"
+							aria-label={m.requestsSettings_quotaLimit()}
+							value={quotaValue(settings.defaultQuotas.music.limit)}
+							oninput={(e) =>
+								(settings!.defaultQuotas.music.limit = quotaInput(e.currentTarget.value))}
+						/>
+						<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+						<input
+							type="number"
+							min="1"
+							class="input-bordered input w-20 input-sm"
+							placeholder="days"
+							aria-label={m.requestsSettings_quotaDays()}
+							value={quotaValue(settings.defaultQuotas.music.days)}
+							oninput={(e) =>
+								(settings!.defaultQuotas.music.days = quotaInput(e.currentTarget.value))}
+						/>
+					</div>
+					<p class="mt-1.5 text-xs text-base-content/45">
+						{m.requestsSettings_quotaUnlimitedValue()}
+					</p>
 				</div>
 			</div>
 		</SettingsSection>

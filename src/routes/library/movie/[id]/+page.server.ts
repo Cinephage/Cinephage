@@ -1,4 +1,5 @@
 import { db } from '#lib/server/db/index.js';
+import { getCleanupService } from '#lib/server/cleanup/CleanupService.js';
 import { delayProfileService } from '#lib/server/monitoring/specifications/DelaySpecification.js';
 import {
 	movies,
@@ -7,9 +8,10 @@ import {
 	scoringProfiles,
 	downloadQueue,
 	subtitles,
-	libraries
+	libraries,
+	rejectedReleases
 } from '#lib/server/db/schema.js';
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, inArray, desc, gte, ne } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import type { LibraryMovie, MovieFile, QualityProfileSummary } from '#lib/types/library.js';
@@ -18,6 +20,7 @@ import { tmdb } from '#lib/server/tmdb.js';
 import { isMovieSearching } from '#lib/server/library/ActiveSearchTracker.js';
 import { ACTIVE_DOWNLOAD_STATUSES } from '#lib/types/queue.js';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
+import { recalculateMovieShortfall } from '#lib/server/languages/language-shortfall.js';
 import { getLanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import type { SubtitleStatus } from '#lib/server/subtitles/types.js';
@@ -96,6 +99,19 @@ export interface LibraryMoviePageData {
 	languageProfiles: Array<{ id: string; name: string }>;
 	/** Instance default for original-title display (language_settings.prefer_original_title). */
 	preferOriginalTitleDefault: boolean;
+	/** Whether the cleanup rules must leave it alone; null when there is no rule. */
+	cleanupKept: boolean | null;
+	/** Why recent automatic searches refused the candidates they found (last 7 days). */
+	searchRejections: {
+		total: number;
+		byReason: Array<{ reason: string; count: number }>;
+		latest: Array<{
+			title: string;
+			reason: string | null;
+			detail: string | null;
+			rejectedAt: string;
+		}>;
+	};
 }
 
 export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePageData> => {
@@ -121,6 +137,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 			rootFolderPath: rootFolders.path,
 			scoringProfileId: movies.scoringProfileId,
 			desiredQualities: movies.desiredQualities,
+			maxResolution: movies.maxResolution,
 			monitored: movies.monitored,
 			minimumAvailability: movies.minimumAvailability,
 			wantsSubtitles: movies.wantsSubtitles,
@@ -142,8 +159,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 			metadataLanguageMode: movies.metadataLanguageMode,
 			metadataLanguageValue: movies.metadataLanguageValue,
 			metadataLanguage: movies.metadataLanguage,
-			preferOriginalTitle: movies.preferOriginalTitle,
-			languageShortfall: movies.languageShortfall
+			preferOriginalTitle: movies.preferOriginalTitle
 		})
 		.from(movies)
 		.leftJoin(rootFolders, eq(movies.rootFolderId, rootFolders.id))
@@ -164,7 +180,8 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 		tmdbDetails,
 		subtitleStatus,
 		effectiveLanguageProfile,
-		effectiveSubtitleRequirements
+		effectiveSubtitleRequirements,
+		languageShortfall
 	] = await Promise.all([
 		db.select().from(movieFiles).where(eq(movieFiles.movieId, id)),
 		db
@@ -208,16 +225,18 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 		// directly instead of self-fetching the API.
 		profileService.getMovieSubtitleStatus(id),
 		profileService.getEffectiveProfileForMovie(id),
-		profileService.getEffectiveSubtitleRequirements({ movieId: id })
+		profileService.getEffectiveSubtitleRequirements({ movieId: id }),
+		recalculateMovieShortfall(id)
 	]);
 	const languageSettings = await getLanguageSettingsService().get();
 	const preferOriginalTitleDefault = languageSettings.preferOriginalTitle;
 
 	const movieWithFiles: LibraryMovie = {
 		...movie,
+		languageShortfall,
 		metadataLanguageMode: movie.metadataLanguageMode as 'inherit' | 'original' | 'explicit',
 		tmdbStatus: releaseInfo?.status ?? null,
-		releaseDate: releaseInfo?.release_date ?? null,
+		releaseDate: releaseInfo?.release_date ?? movie.releaseDate,
 		// Ensure added is always a string
 		added: movie.added ?? new Date().toISOString(),
 		files: files.map((f) => ({
@@ -254,7 +273,8 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 			minResolution: scoringProfiles.minResolution,
 			maxResolution: scoringProfiles.maxResolution
 		})
-		.from(scoringProfiles);
+		.from(scoringProfiles)
+		.where(ne(scoringProfiles.mediaKind, 'music'));
 
 	const resolvedDefaultId =
 		dbProfiles.find((p) => !p.isBuiltIn && p.isDefault)?.id ??
@@ -405,8 +425,36 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 
 	const delayProfiles = await delayProfileService.getProfiles();
 
+	// Why the last automatic search refused what it found: one rejection message
+	// on its own reads as the whole story when a search refused several tiers.
+	const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+	const rejectionRows = await db
+		.select({
+			title: rejectedReleases.releaseTitle,
+			reason: rejectedReleases.primaryReason,
+			detail: rejectedReleases.ruleFired,
+			rejectedAt: rejectedReleases.rejectedAt
+		})
+		.from(rejectedReleases)
+		.where(and(eq(rejectedReleases.tmdbId, movie.tmdbId), gte(rejectedReleases.rejectedAt, since)))
+		.orderBy(desc(rejectedReleases.rejectedAt))
+		.limit(50);
+
+	const rejectionCounts = new Map<string, number>();
+	for (const row of rejectionRows) {
+		const reason = row.reason ?? 'other';
+		rejectionCounts.set(reason, (rejectionCounts.get(reason) ?? 0) + 1);
+	}
+
 	return {
 		movie: movieWithFiles,
+		searchRejections: {
+			total: rejectionRows.length,
+			byReason: [...rejectionCounts.entries()]
+				.map(([reason, count]) => ({ reason, count }))
+				.sort((a, b) => b.count - a.count),
+			latest: rejectionRows.slice(0, 5)
+		},
 		librarySlug,
 		libraryName,
 		tmdbDetails,
@@ -421,6 +469,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 		effectiveLanguageProfile,
 		effectiveSubtitleRequirements,
 		languageProfiles,
-		preferOriginalTitleDefault
+		preferOriginalTitleDefault,
+		cleanupKept: getCleanupService().keepState('movie', id)
 	};
 };

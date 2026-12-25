@@ -1,18 +1,22 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { FolderSync } from '@lucide/svelte';
 	import FolderBrowser from '#lib/components/library/FolderBrowser.svelte';
 	import TagInput from '#lib/components/ui/TagInput.svelte';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
+	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
+	import { formatBytes } from '#lib/utils/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import {
+		emptyRecycleBin,
 		fixMediaFilePermissions,
 		getMediaPermissionRepairStatus,
+		getRecycleBinUsage,
 		updateFileManagementSettings,
 		updateSidecarSettings
 	} from '#lib/api/settings.js';
-	import type { MediaPermissionRepairStatus } from '#lib/api/settings.js';
+	import type { MediaPermissionRepairStatus, RecycleBinUsage } from '#lib/api/settings.js';
 	import { refreshAll } from '$app/navigation';
 	import type { PageData } from './$types';
 	import type { ImportMethod } from '#lib/validation/schemas.js';
@@ -30,8 +34,10 @@
 	let importMode = $state<ImportMethod>(untrack(() => data.settings.importMode));
 	let preferHardlink = $state<boolean>(untrack(() => data.settings.preferHardlink));
 	let minimumFreeSpaceGb = $state<number>(untrack(() => data.settings.minimumFreeSpaceGb));
+	let importGraceMinutes = $state<number>(untrack(() => data.settings.importGraceMinutes));
 	let deleteEmptyFolders = $state<boolean>(untrack(() => data.settings.deleteEmptyFolders));
 	let recycleEnabled = $state<boolean>(untrack(() => data.settings.recycleEnabled));
+	let recycleRetentionDays = $state<number>(untrack(() => data.settings.recycleRetentionDays));
 	let extraFileExtensions = $state<string[]>(untrack(() => data.settings.extraFileExtensions));
 	let defaultImportFolder = $state<string>(untrack(() => data.settings.defaultImportFolder ?? ''));
 	let showFolderBrowser = $state(false);
@@ -101,8 +107,10 @@
 				importMode,
 				preferHardlink,
 				minimumFreeSpaceGb,
+				importGraceMinutes,
 				deleteEmptyFolders,
 				recycleEnabled,
+				recycleRetentionDays: Number(recycleRetentionDays) || 0,
 				extraFileExtensions,
 				preservePermissions,
 				chmodFile,
@@ -125,6 +133,42 @@
 			toasts.error(m.settings_fileManagement_failedToSave());
 		} finally {
 			saving = false;
+		}
+	}
+
+	// What the bin holds is read after the page shows: walking it can be slow.
+	let recycleBin = $state<RecycleBinUsage | null>(null);
+	let confirmEmptyBin = $state(false);
+	let emptyingBin = $state(false);
+
+	async function loadRecycleBin() {
+		try {
+			recycleBin = await getRecycleBinUsage();
+		} catch {
+			recycleBin = null;
+		}
+	}
+	onMount(() => void loadRecycleBin());
+
+	async function emptyBin() {
+		emptyingBin = true;
+		try {
+			const result = await emptyRecycleBin();
+			if (result.errors > 0) {
+				toasts.warning(m.settings_fileManagement_recycleEmptyErrors({ count: result.errors }));
+			} else {
+				toasts.success(
+					m.settings_fileManagement_recycleEmptied({ size: formatBytes(result.bytes) })
+				);
+			}
+		} catch (err) {
+			toasts.error(
+				err instanceof Error ? err.message : m.settings_fileManagement_recycleEmptyFailed()
+			);
+		} finally {
+			emptyingBin = false;
+			confirmEmptyBin = false;
+			await loadRecycleBin();
 		}
 	}
 
@@ -246,9 +290,9 @@
 						{m.settings_fileManagement_symlinkDesc()}
 					</p>
 					<p class="mt-1 text-sm text-base-content/60">
-						<span class="font-medium text-base-content/80"
-							>{m.settings_fileManagement_symlinkDescNote()}</span
-						>
+						<span class="font-medium text-base-content/80">
+							{m.settings_fileManagement_symlinkDescNote()}
+						</span>
 					</p>
 				</div>
 			</label>
@@ -271,6 +315,34 @@
 					</p>
 				</div>
 			</label>
+		</div>
+	</SettingsSection>
+
+	<SettingsSection
+		title={m.settings_fileManagement_importGraceSectionTitle()}
+		description={m.settings_fileManagement_importGraceSectionDescription()}
+	>
+		<div class="form-control">
+			<label class="label" for="importGraceMinutes">
+				<span class="label-text">{m.settings_fileManagement_importGraceLabel()}</span>
+			</label>
+			<div class="flex items-center gap-2">
+				<input
+					id="importGraceMinutes"
+					type="number"
+					min="0"
+					max="1440"
+					step="5"
+					class="input-bordered input w-32"
+					bind:value={importGraceMinutes}
+				/>
+				<span class="text-sm text-base-content/70">
+					{m.settings_fileManagement_importGraceUnit()}
+				</span>
+			</div>
+			<p class="mt-1 text-xs text-base-content/60">
+				{m.settings_fileManagement_importGraceDescription()}
+			</p>
 		</div>
 	</SettingsSection>
 
@@ -345,6 +417,48 @@
 				</p>
 			</div>
 		</label>
+
+		{#if recycleEnabled || (recycleBin && recycleBin.files > 0)}
+			<div class="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+				<div class="form-control">
+					<label class="label py-1" for="recycle-retention">
+						<span class="label-text">{m.settings_fileManagement_recycleRetentionLabel()}</span>
+					</label>
+					<input
+						id="recycle-retention"
+						type="number"
+						min="0"
+						max="3650"
+						step="1"
+						class="input w-32 input-sm"
+						bind:value={recycleRetentionDays}
+					/>
+					<p class="mt-1 text-xs text-base-content/60">
+						{m.settings_fileManagement_recycleRetentionHint()}
+					</p>
+				</div>
+				{#if recycleBin}
+					<div class="flex shrink-0 items-center gap-3 sm:pt-7">
+						<span class="text-sm text-base-content/70">
+							{recycleBin.files > 0
+								? m.settings_fileManagement_recycleUsage({
+										count: recycleBin.files,
+										size: formatBytes(recycleBin.bytes)
+									})
+								: m.settings_fileManagement_recycleIsEmpty()}
+						</span>
+						<button
+							type="button"
+							class="btn btn-outline btn-error btn-sm"
+							disabled={recycleBin.files === 0 || emptyingBin}
+							onclick={() => (confirmEmptyBin = true)}
+						>
+							{m.settings_fileManagement_recycleEmptyNow()}
+						</button>
+					</div>
+				{/if}
+			</div>
+		{/if}
 	</SettingsSection>
 
 	<SettingsSection
@@ -408,9 +522,9 @@
 					/>
 					<span>
 						<span class="block text-sm">{m.settings_fileManagement_sidecarArtworkLabel()}</span>
-						<span class="block text-xs text-base-content/60"
-							>{m.settings_fileManagement_sidecarArtworkHint()}</span
-						>
+						<span class="block text-xs text-base-content/60">
+							{m.settings_fileManagement_sidecarArtworkHint()}
+						</span>
 					</span>
 				</label>
 
@@ -421,12 +535,12 @@
 				</p>
 
 				<div class="mt-2">
-					<span class="block text-sm font-medium"
-						>{m.settings_fileManagement_sidecarTvLevelsLabel()}</span
-					>
-					<span class="mb-2 block text-xs text-base-content/60"
-						>{m.settings_fileManagement_sidecarTvLevelsHint()}</span
-					>
+					<span class="block text-sm font-medium">
+						{m.settings_fileManagement_sidecarTvLevelsLabel()}
+					</span>
+					<span class="mb-2 block text-xs text-base-content/60">
+						{m.settings_fileManagement_sidecarTvLevelsHint()}
+					</span>
 					<div class="flex flex-col gap-2 sm:flex-row sm:gap-6">
 						<label class="flex cursor-pointer items-center gap-2">
 							<input
@@ -671,3 +785,14 @@
 		</button>
 	</div>
 </SettingsPage>
+
+<ConfirmationModal
+	open={confirmEmptyBin}
+	title={m.settings_fileManagement_recycleEmptyTitle()}
+	message={m.settings_fileManagement_recycleEmptyMessage()}
+	confirmLabel={m.settings_fileManagement_recycleEmptyNow()}
+	confirmVariant="error"
+	loading={emptyingBin}
+	onConfirm={emptyBin}
+	onCancel={() => (confirmEmptyBin = false)}
+/>

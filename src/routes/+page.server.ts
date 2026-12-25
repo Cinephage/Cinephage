@@ -6,19 +6,21 @@ import { activityService } from '#lib/server/activity/index.js';
 import {
 	getDashboardStats,
 	getRecentlyAdded,
+	getMissingAlbums,
 	getMissingEpisodes
 } from '#lib/server/dashboard/queries.js';
 import { getUpcomingItems } from '#lib/server/calendar/queries.js';
 import { getUserPreference } from '#lib/server/preferences/user-preferences.js';
 import type { DashboardStats } from '#lib/types/dashboard.js';
 
+import { withBase } from '#lib/paths.js';
 const logger = createChildLogger({ module: 'HomePage', logDomain: 'system' });
 
 export const load: PageServerLoad = async ({ locals }) => {
 	// The dashboard is an operations view (queue, activity, missing episodes);
 	// viewer accounts land on the shared library instead.
 	if (locals.user?.role !== 'admin') {
-		throw redirect(302, '/library/movies');
+		throw redirect(302, withBase('/library/movies'));
 	}
 	try {
 		// Fetch critical stats immediately (blocks SSR)
@@ -30,13 +32,21 @@ export const load: PageServerLoad = async ({ locals }) => {
 				{ err: error, component: 'DashboardPage' },
 				'[Dashboard] Error fetching recently added'
 			);
-			return { movies: [], series: [] };
+			return { movies: [], series: [], albums: [] };
 		});
 
 		const missingEpisodesPromise = getMissingEpisodes().catch((error) => {
 			logger.error(
 				{ err: error, component: 'DashboardPage' },
 				'[Dashboard] Error fetching missing episodes'
+			);
+			return [];
+		});
+
+		const missingAlbumsPromise = getMissingAlbums().catch((error) => {
+			logger.error(
+				{ err: error, component: 'DashboardPage' },
+				'[Dashboard] Error fetching missing albums'
 			);
 			return [];
 		});
@@ -78,6 +88,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			stats,
 			recentlyAdded: recentlyAddedPromise,
 			missingEpisodes: missingEpisodesPromise,
+			missingAlbums: missingAlbumsPromise,
 			recentActivity: activityPromise,
 			upcoming: upcomingPromise
 		};
@@ -98,6 +109,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 					monitored: 0
 				},
 				series: { total: 0, monitored: 0 },
+				albums: { total: 0, withFile: 0, missing: 0, monitored: 0 },
 				episodes: {
 					total: 0,
 					withFile: 0,
@@ -106,6 +118,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 					unmonitoredMissing: 0,
 					monitored: 0
 				},
+				tracks: { total: 0, withFile: 0, missing: 0, unmonitoredMissing: 0 },
 				activeDownloads: 0,
 				queuedDownloads: 0,
 				stalledDownloads: 0,
@@ -119,6 +132,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 				storage: {
 					movieBytes: 0,
 					tvBytes: 0,
+					musicBytes: 0,
 					totalBytes: 0,
 					freeBytes: 0
 				},
@@ -129,8 +143,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 					tmdbConfigured: false
 				}
 			} satisfies DashboardStats,
-			recentlyAdded: { movies: [], series: [] },
+			recentlyAdded: { movies: [], series: [], albums: [] },
 			missingEpisodes: [],
+			missingAlbums: [],
 			recentActivity: [],
 			upcoming: []
 		};

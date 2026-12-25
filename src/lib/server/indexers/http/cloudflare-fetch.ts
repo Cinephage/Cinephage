@@ -8,7 +8,9 @@
  * (like AuthManager, DownloadHandler) but still need Cloudflare bypass.
  */
 
+import type { Cookie } from 'playwright-core';
 import { isCloudflareProtected } from './CloudflareDetection';
+import { rememberSolvedUserAgent } from './browser-session.js';
 import { captchaSolverSettingsService, getCaptchaSolver } from '#lib/server/captcha/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -24,10 +26,19 @@ export interface CloudflareFetchOptions {
 	skipBrowserFallback?: boolean;
 	/** Response encoding (default: UTF-8) */
 	encoding?: string;
+	/**
+	 * Fetch a binary payload (e.g. a .torrent) instead of a document. The plain
+	 * path keeps the raw bytes, and a challenged fetch asks the solver for the
+	 * bytes through the browser context - the only route that passes a
+	 * tracker's TLS-fingerprint gate (see issue #663).
+	 */
+	binary?: boolean;
 }
 
 export interface CloudflareFetchResult {
 	body: string;
+	/** Raw payload when `binary: true` was requested (e.g. .torrent bytes) */
+	data?: Buffer;
 	status: number;
 	headers: Headers;
 	url: string;
@@ -36,10 +47,46 @@ export interface CloudflareFetchResult {
 }
 
 /**
+ * Turn the caller's `Cookie` header into cookies the browser can start with.
+ *
+ * The plain fetch carries the indexer's stored session, but the browser that
+ * takes over on a challenge starts with an empty cookie jar - so a private
+ * tracker answers it as an anonymous visitor. A definition that extracts its
+ * download URL from a details page then matches its selectors against a login
+ * page and reports "selector did not match" for a page it was never served
+ * (#663). Everything the caller already has belongs in the browser too.
+ */
+function cookiesFromHeaders(headers: Record<string, string>, url: string): Cookie[] {
+	const header = Object.entries(headers).find(([key]) => key.toLowerCase() === 'cookie')?.[1];
+	if (!header) return [];
+
+	const domain = new URL(url).hostname;
+	const expires = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
+	const cookies: Cookie[] = [];
+	for (const pair of header.split(';')) {
+		const trimmed = pair.trim();
+		const separator = trimmed.indexOf('=');
+		if (separator <= 0) continue;
+		cookies.push({
+			name: trimmed.slice(0, separator),
+			value: trimmed.slice(separator + 1),
+			domain,
+			path: '/',
+			expires,
+			httpOnly: false,
+			secure: true,
+			sameSite: 'Lax'
+		});
+	}
+	return cookies;
+}
+
+/**
  * Fetch a URL with automatic Cloudflare bypass.
  *
  * First attempts a normal fetch. If Cloudflare is detected and the
- * captcha solver is available, falls back to browser-based fetching.
+ * captcha solver is available, falls back to browser-based fetching with the
+ * caller's session cookies, so the browser sees the same authenticated site.
  */
 export async function cloudflareFetch(
 	url: string,
@@ -51,7 +98,8 @@ export async function cloudflareFetch(
 		body,
 		timeout = 30000,
 		skipBrowserFallback = false,
-		encoding = 'UTF-8'
+		encoding = 'UTF-8',
+		binary = false
 	} = options;
 
 	// Try normal fetch first
@@ -77,6 +125,7 @@ export async function cloudflareFetch(
 			if (skipBrowserFallback) {
 				return {
 					body: responseBody,
+					data: binary ? buffer : undefined,
 					status: response.status,
 					headers: response.headers,
 					url: response.url,
@@ -108,7 +157,10 @@ export async function cloudflareFetch(
 					url,
 					method,
 					body,
-					timeout: Math.ceil(timeout / 1000)
+					cookies: cookiesFromHeaders(headers, url),
+					timeout: Math.ceil(timeout / 1000),
+					binary,
+					referer: headers.Referer
 				});
 
 				if (browserResult.success) {
@@ -130,8 +182,14 @@ export async function cloudflareFetch(
 						}
 					}
 
+					// Keep what the solve earned: a `cf_clearance` is bound to the
+					// client that passed the challenge, so the replay must present
+					// the same User-Agent (as IndexerHttp already does).
+					rememberSolvedUserAgent(host, browserResult.userAgent);
+
 					return {
 						body: browserResult.body,
+						data: binary ? browserResult.data : undefined,
 						status: browserResult.status,
 						headers: responseHeaders,
 						url: browserResult.url,
@@ -152,6 +210,7 @@ export async function cloudflareFetch(
 		// Return normal response
 		return {
 			body: responseBody,
+			data: binary ? buffer : undefined,
 			status: response.status,
 			headers: response.headers,
 			url: response.url,

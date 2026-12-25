@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto } from '$app/navigation';
 	import { User, Lock, CheckCircle, AlertCircle } from '@lucide/svelte';
 	import { authClient } from '#lib/auth/client.js';
@@ -139,9 +141,11 @@
 			// Mark setup as complete
 			currentStep = 3;
 
-			// Redirect to dashboard after 2 seconds
+			// Redirect to dashboard after 2 seconds. refreshAll re-runs the root
+			// layout load, which still holds the signed-out shell (no user, so
+			// the viewer menu) from when this page was rendered - same as login.
 			setTimeout(() => {
-				goto('/');
+				goto(resolvePath('/'), { refreshAll: true });
 			}, 2000);
 		} catch (e) {
 			error = e instanceof Error ? e.message : m.login_unexpectedError();
@@ -159,7 +163,11 @@
 	<div class="card w-full max-w-lg bg-base-100 shadow-xl">
 		<div class="card-body">
 			<div class="mb-2 text-center">
-				<img src="/logo.png" alt="Cinephage" class="mx-auto h-20 w-20 rounded-2xl object-contain" />
+				<img
+					src={withBase('/logo.png')}
+					alt="Cinephage"
+					class="mx-auto h-20 w-20 rounded-2xl object-contain"
+				/>
 			</div>
 
 			{#if currentStep === 1}
@@ -225,15 +233,15 @@
 							/>
 							{#if usernameError}
 								<div class="label">
-									<span id="setup-username-help" class="label-text-alt text-error"
-										>{usernameError}</span
-									>
+									<span id="setup-username-help" class="label-text-alt text-error">
+										{usernameError}
+									</span>
 								</div>
 							{:else}
 								<div class="label">
-									<span id="setup-username-help" class="label-text-alt"
-										>{m.setup_usernameHelp()}</span
-									>
+									<span id="setup-username-help" class="label-text-alt">
+										{m.setup_usernameHelp()}
+									</span>
 								</div>
 							{/if}
 						</div>
@@ -252,10 +260,11 @@
 										stroke-width="2"
 										stroke-linecap="round"
 										stroke-linejoin="round"
-										><rect width="20" height="16" x="2" y="4" rx="2" /><path
-											d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"
-										/></svg
 									>
+										<rect width="20" height="16" x="2" y="4" rx="2" /><path
+											d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"
+										/>
+									</svg>
 									{m.setup_emailLabel()}
 								</span>
 							</label>
@@ -342,9 +351,9 @@
 							/>
 							{#if confirmError}
 								<div class="label">
-									<span id="setup-confirm-password-help" class="label-text-alt text-error"
-										>{confirmError}</span
-									>
+									<span id="setup-confirm-password-help" class="label-text-alt text-error">
+										{confirmError}
+									</span>
 								</div>
 							{/if}
 						</div>

@@ -3,6 +3,13 @@
 	import TmdbImage from './TmdbImage.svelte';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { Check, Clock } from '@lucide/svelte';
+	import {
+		POSTER_CORNER,
+		POSTER_TAG,
+		POSTER_TAG_TEXT,
+		POSTER_ICON,
+		POSTER_TONE
+	} from '#lib/components/ui/poster-tags.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	// Extended type that includes library status (added by enrichWithLibraryStatus)
@@ -57,45 +64,40 @@
 
 	<!-- Library Status Badge (top-left) -->
 	{#if inLibrary}
-		<div class="absolute top-2 left-2 z-10">
+		<div class={POSTER_CORNER.topLeft}>
 			{#if hasFile}
 				<!-- Available: Green checkmark -->
-				<div
-					class="flex h-6 w-6 items-center justify-center rounded-full bg-success/90 text-success-content shadow-md backdrop-blur-sm"
-					title={m.tmdb_availableInLibrary()}
-				>
-					<Check class="h-4 w-4" strokeWidth={3} />
+				<div class="{POSTER_ICON} {POSTER_TONE.success}" title={m.tmdb_availableInLibrary()}>
+					<Check class="size-3" strokeWidth={3} />
 				</div>
 			{:else}
 				<!-- Monitored but missing: Yellow clock -->
-				<div
-					class="flex h-6 w-6 items-center justify-center rounded-full bg-warning/90 text-warning-content shadow-md backdrop-blur-sm"
-					title={m.tmdb_monitoredNotDownloaded()}
-				>
-					<Clock class="h-4 w-4" strokeWidth={2.5} />
+				<div class="{POSTER_ICON} {POSTER_TONE.warning}" title={m.tmdb_monitoredNotDownloaded()}>
+					<Clock class="size-3" strokeWidth={2.5} />
 				</div>
 			{/if}
 		</div>
 	{/if}
 
 	<!-- Media Type Badge -->
-	<div class="absolute top-2 right-2 z-10">
+	<div class={POSTER_CORNER.topRight}>
 		<span
-			class="badge border-none badge-sm font-semibold shadow-sm backdrop-blur-sm {credit.media_type ===
-			'movie'
-				? 'bg-primary/80 text-primary-content'
-				: 'bg-secondary/80 text-secondary-content'}"
+			class="{POSTER_TAG} {credit.media_type === 'movie'
+				? POSTER_TONE.primary
+				: POSTER_TONE.secondary}"
 		>
-			{credit.media_type === 'movie' ? m.ui_mediaType_movie() : m.ui_mediaType_tv()}
+			<span class={POSTER_TAG_TEXT}>
+				{credit.media_type === 'movie' ? m.ui_mediaType_movie() : m.ui_mediaType_tv()}
+			</span>
 		</span>
 	</div>
 
 	<!-- Hover Overlay -->
 	<div
-		class="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/90 via-black/20 to-transparent p-3 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+		class="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/90 via-black/20 to-transparent p-3 opacity-100 transition-opacity duration-300 md:opacity-0 md:group-hover:opacity-100"
 	>
 		<div
-			class="translate-y-4 transform transition-transform duration-300 group-hover:translate-y-0"
+			class="translate-y-0 transform transition-transform duration-300 md:translate-y-4 md:group-hover:translate-y-0"
 		>
 			<h3 class="line-clamp-2 text-sm leading-tight font-bold text-white">{title}</h3>
 			{#if role}

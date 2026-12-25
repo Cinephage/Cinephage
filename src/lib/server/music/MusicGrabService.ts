@@ -1,0 +1,462 @@
+import { and, eq, notInArray } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.js';
+import { albums, artists, downloadQueue } from '#lib/server/db/schema.js';
+import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
+import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
+import { createChildLogger } from '#lib/logging/index.js';
+import { NotFoundError, ValidationError } from '#lib/errors/index.js';
+import { getDownloadResolutionService } from '#lib/server/downloads/DownloadResolutionService.js';
+import { musicSearchService, type MusicReleaseCandidate } from './MusicSearchService.js';
+import { musicQualityTags } from './music-quality.js';
+import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
+import { sanitizeMusicSegment } from './paths.js';
+import { musicStreamGrabService } from './MusicStreamGrabService.js';
+import { parseMusicStreamUrl } from './stream-url.js';
+import { publishGrab } from '#lib/server/notifications/core/app-events.js';
+import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
+import { currentAlbumTier, isMusicUpgrade } from './album-quality.js';
+import { musicProfileService } from './MusicProfileService.js';
+import { DebridHandler } from '#lib/server/downloads/handlers/DebridHandler.js';
+import { getDefaultAcquisitionProtocol } from '#lib/server/settings/acquisition.js';
+
+const logger = createChildLogger({ module: 'MusicGrabService', logDomain: 'system' });
+
+export interface MusicGrabResult {
+	/** Null for a stream grab: only a download client hands back a queue id. */
+	queueId: string | null;
+	/** Null for a stream grab, for the same reason. */
+	downloadId: string | null;
+	title: string;
+	indexerName: string | null;
+	size: number | null;
+	/** Ladder rung of the release that was taken. */
+	tierLabel: string | null;
+}
+
+/**
+ * Grabbing a music release.
+ *
+ * Deliberately its own module rather than a branch inside the video grab
+ * pipeline: that pipeline resolves a movie/series context and a video scoring
+ * profile, and threading an album through it would make both paths worse. What
+ * it *does* reuse is the two pieces that are already kind-neutral - the download
+ * client abstraction and `downloadMonitor.addToQueue`, which now accepts a
+ * spine `mediaItemId`.
+ *
+ * Selection is the profile's job: the search already ranks by the quality ladder,
+ * so this takes the best **accepted** candidate and never re-ranks on seeders.
+ */
+export class MusicGrabService {
+	private qualityFromCandidate(candidate: MusicReleaseCandidate) {
+		return musicQualityTags({
+			format: candidate.format,
+			bitDepth: candidate.bitDepth,
+			bitrateKbps: candidate.bitrateKbps,
+			sampleRateHz: candidate.sampleRateKhz ? Math.round(candidate.sampleRateKhz * 1000) : null
+		});
+	}
+
+	/** Hand a torrent release to the debrid provider; DebridPoll imports it. */
+	private async grabViaDebrid(
+		album: { id: string; mediaItemId: string },
+		chosen: MusicReleaseCandidate,
+		isAutomatic: boolean
+	): Promise<MusicGrabResult> {
+		const result = await new DebridHandler().handle(
+			{
+				release: {
+					title: chosen.title,
+					protocol: 'torrent',
+					downloadUrl: chosen.downloadUrl ?? undefined,
+					magnetUrl: chosen.magnetUrl ?? undefined,
+					infoHash: chosen.infoHash ?? undefined,
+					indexerId: chosen.indexerId ?? undefined,
+					indexerName: chosen.indexerName ?? undefined,
+					size: chosen.size ?? undefined
+				},
+				options: { isAutomatic }
+			},
+			{ mediaItemId: album.mediaItemId, quality: this.qualityFromCandidate(chosen) ?? {} }
+		);
+		if (!result.success || !result.queueId) {
+			throw new ValidationError(result.error ?? 'The debrid provider did not accept the release');
+		}
+
+		publishGrab({
+			albumId: album.id,
+			releaseName: chosen.title,
+			indexerName: chosen.indexerName ?? null
+		});
+		logger.info(
+			{ albumId: album.id, queueId: result.queueId, title: chosen.title },
+			'[MusicGrab] album grabbed (debrid)'
+		);
+		return {
+			queueId: result.queueId,
+			downloadId: result.hash ?? null,
+			title: chosen.title,
+			indexerName: chosen.indexerName,
+			size: chosen.size,
+			tierLabel: chosen.tierLabel ?? null
+		};
+	}
+
+	/** A queue row already in flight for this album, if any. */
+	private activeQueueForMediaItem(mediaItemId: string): string | null {
+		const row = db
+			.select({ id: downloadQueue.id })
+			.from(downloadQueue)
+			.where(
+				and(
+					eq(downloadQueue.mediaItemId, mediaItemId),
+					notInArray(downloadQueue.status, ['removed', 'failed', 'imported'])
+				)
+			)
+			.get();
+		return row?.id ?? null;
+	}
+
+	async grabAlbum(
+		albumId: string,
+		options: {
+			releaseGuid?: string;
+			candidate?: MusicReleaseCandidate;
+			acquisitionProtocol?: 'default' | 'torrent' | 'debrid';
+			isAutomatic?: boolean;
+		} = {}
+	): Promise<MusicGrabResult> {
+		const album = db
+			.select({
+				id: albums.id,
+				title: albums.title,
+				mediaItemId: albums.mediaItemId,
+				hasFile: albums.hasFile,
+				artist: artists.name
+			})
+			.from(albums)
+			.innerJoin(artists, eq(albums.artistId, artists.id))
+			.where(eq(albums.id, albumId))
+			.get();
+		if (!album) throw new NotFoundError('Album', albumId);
+
+		const active = this.activeQueueForMediaItem(album.mediaItemId);
+		if (active) {
+			throw new ValidationError('This album already has a download in flight', {
+				queueId: active
+			});
+		}
+
+		const chosen =
+			options.candidate ??
+			this.choose(
+				(
+					await musicSearchService.searchForAlbum(albumId, {
+						// A Soulseek guid is only produced by the Soulseek search, so a
+						// grab naming one has to ask that source for the file list again.
+						soulseek: Boolean(options.releaseGuid?.startsWith('slskd-'))
+					})
+				).candidates,
+				options.releaseGuid
+			);
+		if (!chosen) {
+			throw new ValidationError('No release passed the quality profile for this album');
+		}
+
+		const blocked = await blocklistService.isBlocklisted(
+			{
+				title: chosen.title,
+				infoHash: chosen.infoHash ?? undefined,
+				indexerId: chosen.indexerId ?? undefined
+			},
+			{ albumId: album.id }
+		);
+		if (blocked.blocked) {
+			throw new ValidationError(blocked.reason ?? 'That release is blocklisted for this album');
+		}
+
+		// The Streamer releases the album to a source instead of a download
+		// client. It is the same decision the movie streamer profile makes, and
+		// the reason no torrent client is required for this branch.
+		if (chosen.protocol === 'streaming') {
+			const parsed = parseMusicStreamUrl(chosen.downloadUrl ?? '');
+			if (!parsed || parsed.albumId !== album.id) {
+				throw new ValidationError('The streaming release does not point at this album');
+			}
+
+			const result = await musicStreamGrabService.grabAlbumStream(album, chosen);
+			return { queueId: null, downloadId: null, ...result };
+		}
+
+		if (
+			!chosen.magnetUrl &&
+			!chosen.downloadUrl &&
+			!chosen.infoHash &&
+			chosen.protocol !== 'soulseek'
+		) {
+			throw new ValidationError('The chosen release has no magnet, torrent URL or info hash');
+		}
+
+		// A better copy of an album that already has files replaces them on import,
+		// whoever asked for it; otherwise every track would end up there twice.
+		const tier = album.hasFile
+			? currentAlbumTier(musicProfileService.resolveForAlbum(album.id), album.id)
+			: null;
+		const isUpgrade = tier !== null && isMusicUpgrade(chosen, tier);
+
+		// Soulseek: a peer and its exact files, requested as one batch so the
+		// album stays one queue row.
+		if (chosen.protocol === 'soulseek') {
+			const request = chosen.guid
+				? await soulseekSearchService.resolveRequest(chosen.guid, { albumId })
+				: null;
+			if (!request) {
+				throw new ValidationError(
+					'That Soulseek result is no longer available; search the album again'
+				);
+			}
+
+			const soulseekClient = await getDownloadClientManager().getClientForProtocol('soulseek');
+			if (!soulseekClient) {
+				throw new ValidationError('No enabled Soulseek (slskd) download client configured');
+			}
+			const { client: soulseekConfig, instance } = soulseekClient;
+			if (!soulseekConfig.downloadPathRemote) {
+				throw new ValidationError(
+					`Download client "${soulseekConfig.name}" needs its remote downloads path set so the album can be imported`
+				);
+			}
+
+			// One folder per album directly under slskd's downloads root: slskd
+			// writes every requested file straight into the destination, so
+			// without the album segment two albums would share one folder and the
+			// importer would read both.
+			const destination = `${sanitizeMusicSegment(album.artist)} - ${sanitizeMusicSegment(album.title)}`;
+
+			const downloadId = await instance.addDownload({
+				category: destination,
+				title: chosen.title,
+				soulseek: {
+					username: request.username,
+					files: request.files,
+					destination
+				}
+			});
+			if (!downloadId) {
+				throw new ValidationError(
+					'The download client did not return a download id; the release cannot be tracked'
+				);
+			}
+
+			const queueItem = await downloadMonitor.addToQueue({
+				downloadClientId: soulseekConfig.id,
+				downloadId,
+				title: chosen.title,
+				indexerName: chosen.indexerName ?? undefined,
+				protocol: 'soulseek',
+				size: chosen.size ?? undefined,
+				mediaItemId: album.mediaItemId,
+				isUpgrade,
+				quality: this.qualityFromCandidate(chosen)
+			});
+
+			publishGrab({
+				albumId: album.id,
+				releaseName: chosen.title,
+				indexerName: chosen.indexerName ?? null
+			});
+			logger.info(
+				{
+					albumId,
+					queueId: queueItem.id,
+					peer: request.username,
+					files: request.files.length,
+					destination
+				},
+				// A one-file request is a single song taken from the album a
+				// track-at-a-time grab asked for; the folder is the same either way.
+				request.files.length === 1
+					? '[MusicGrab] track grabbed (soulseek)'
+					: '[MusicGrab] album grabbed (soulseek)'
+			);
+			return {
+				queueId: queueItem.id,
+				downloadId,
+				title: chosen.title,
+				indexerName: chosen.indexerName,
+				size: chosen.size,
+				tierLabel: chosen.tierLabel ?? null
+			};
+		}
+
+		const protocol = chosen.protocol === 'usenet' ? 'usenet' : 'torrent';
+
+		// The same rule as movies and TV: a manual grab takes the torrent client
+		// unless debrid is picked, an automatic one follows the default setting.
+		const requested = options.acquisitionProtocol ?? (options.isAutomatic ? 'default' : 'torrent');
+		const via = requested === 'default' ? getDefaultAcquisitionProtocol() : requested;
+		if (protocol === 'torrent' && via === 'debrid') {
+			return this.grabViaDebrid(album, chosen, Boolean(options.isAutomatic));
+		}
+		const clientResult = await getDownloadClientManager().getClientForProtocol(protocol);
+		if (!clientResult) {
+			throw new ValidationError(
+				protocol === 'usenet'
+					? 'No enabled usenet download client configured'
+					: 'No enabled torrent download client configured'
+			);
+		}
+		const { client: clientConfig, instance } = clientResult;
+
+		const categoryMap = (clientConfig.categoryMap ?? {}) as Record<string, string>;
+		const category = categoryMap.music;
+		if (!category) {
+			throw new ValidationError(
+				`Download client "${clientConfig.name}" has no music category configured`
+			);
+		}
+
+		if (protocol === 'usenet') {
+			const downloadId = await instance.addDownload({
+				downloadUrl: chosen.downloadUrl ?? undefined,
+				title: chosen.title,
+				category,
+				paused: false
+			});
+			if (!downloadId) {
+				throw new ValidationError(
+					'The download client did not return a download id; the release cannot be tracked'
+				);
+			}
+			const queueItem = await downloadMonitor.addToQueue({
+				downloadClientId: clientConfig.id,
+				downloadId,
+				title: chosen.title,
+				indexerId: chosen.indexerId ?? undefined,
+				indexerName: chosen.indexerName ?? undefined,
+				downloadUrl: chosen.downloadUrl ?? undefined,
+				protocol: 'usenet',
+				size: chosen.size ?? undefined,
+				mediaItemId: album.mediaItemId,
+				isUpgrade,
+				quality: this.qualityFromCandidate(chosen)
+			});
+			publishGrab({
+				albumId: album.id,
+				releaseName: chosen.title,
+				indexerName: chosen.indexerName ?? null
+			});
+			logger.info(
+				{ albumId, queueId: queueItem.id, title: chosen.title, tier: chosen.tierLabel, category },
+				'[MusicGrab] album grabbed (usenet)'
+			);
+			return {
+				queueId: queueItem.id,
+				downloadId,
+				title: chosen.title,
+				indexerName: chosen.indexerName,
+				size: chosen.size,
+				tierLabel: chosen.tierLabel ?? null
+			};
+		}
+
+		// Resolve the release before adding it. A tracker result often carries only
+		// a .torrent URL, and the client returns no hash for a URL add - which would
+		// leave a queue row nothing can track. Resolution fetches the torrent and
+		// extracts the info hash, so the queue row is identifiable from the start.
+		const resolved = await getDownloadResolutionService().resolve({
+			downloadUrl: chosen.downloadUrl,
+			magnetUrl: chosen.magnetUrl,
+			infoHash: chosen.infoHash,
+			indexerId: chosen.indexerId,
+			title: chosen.title
+		});
+		if (!resolved.success) {
+			throw new ValidationError(
+				`Could not resolve the release: ${resolved.error ?? 'unknown error'}`
+			);
+		}
+
+		// Save inside the client's mapped download root. A category can carry its
+		// own save path on the client, and when that path sits outside the mapping
+		// the files land where the importer cannot see them - the first live grab
+		// did exactly that. One subdirectory per kind keeps them together.
+		const remoteRoot = clientConfig.downloadPathRemote?.replace(/\/+$/, '');
+		const savePath = remoteRoot ? `${remoteRoot}/${category}` : undefined;
+
+		const downloadId = await instance.addDownload({
+			magnetUri: resolved.magnetUrl,
+			torrentFile: resolved.torrentFile,
+			infoHash: resolved.infoHash,
+			downloadUrl:
+				resolved.magnetUrl || resolved.torrentFile ? undefined : (chosen.downloadUrl ?? undefined),
+			category,
+			savePath,
+			title: chosen.title,
+			paused: false
+		});
+		if (!downloadId) {
+			throw new ValidationError(
+				'The download client did not return a download id; the release cannot be tracked'
+			);
+		}
+
+		const queueItem = await downloadMonitor.addToQueue({
+			downloadClientId: clientConfig.id,
+			downloadId,
+			infoHash: resolved.infoHash ?? chosen.infoHash ?? undefined,
+			title: chosen.title,
+			indexerId: chosen.indexerId ?? undefined,
+			indexerName: chosen.indexerName ?? undefined,
+			downloadUrl: chosen.downloadUrl ?? undefined,
+			magnetUrl: chosen.magnetUrl ?? undefined,
+			protocol: chosen.protocol ?? 'torrent',
+			size: chosen.size ?? undefined,
+			mediaItemId: album.mediaItemId,
+			isUpgrade,
+			quality: this.qualityFromCandidate(chosen)
+		});
+
+		publishGrab({
+			albumId: album.id,
+			releaseName: chosen.title,
+			indexerName: chosen.indexerName ?? null
+		});
+
+		logger.info(
+			{
+				albumId,
+				queueId: queueItem.id,
+				title: chosen.title,
+				tier: chosen.tierLabel,
+				category
+			},
+			'[MusicGrab] album grabbed'
+		);
+
+		return {
+			queueId: queueItem.id,
+			downloadId,
+			title: chosen.title,
+			indexerName: chosen.indexerName,
+			size: chosen.size,
+			tierLabel: chosen.tierLabel ?? null
+		};
+	}
+
+	/**
+	 * The best accepted candidate: the search already sorted by ladder rung, so
+	 * the first accepted entry wins. An explicit guid lets a person pick one from
+	 * the list without the profile overriding the choice.
+	 */
+	private choose(
+		candidates: MusicReleaseCandidate[],
+		releaseGuid?: string
+	): MusicReleaseCandidate | null {
+		if (releaseGuid) {
+			return candidates.find((candidate) => candidate.guid === releaseGuid) ?? null;
+		}
+		return candidates.find((candidate) => candidate.accepted) ?? null;
+	}
+}
+
+export const musicGrabService = new MusicGrabService();

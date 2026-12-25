@@ -1,5 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
 
+import { stripBase } from '#lib/paths.js';
 interface RateLimitEntry {
 	count: number;
 	resetTime: number;
@@ -18,7 +19,7 @@ function hasAuthenticatedUserSession(event: RequestEvent): boolean {
 	return Boolean(event.locals.user);
 }
 
-function isStreamingApiKeyRoute(pathname: string): boolean {
+function isTokenApiKeyRoute(pathname: string): boolean {
 	if (pathname.startsWith('/api/streaming/')) {
 		return true;
 	}
@@ -31,12 +32,17 @@ function isStreamingApiKeyRoute(pathname: string): boolean {
 	if (pathname.startsWith('/api/livetv/stream/')) {
 		return true;
 	}
+	// Calendar clients re-fetch every 15 minutes to a day; the poller must not
+	// be throttled like UI traffic.
+	if (pathname === '/api/calendar/feed.ics' || pathname.startsWith('/api/calendar/feed.ics/')) {
+		return true;
+	}
 
 	return false;
 }
 
 function shouldEnforceApiRateLimit(event: RequestEvent): boolean {
-	const pathname = event.url.pathname;
+	const pathname = stripBase(event.url.pathname);
 
 	if (!pathname.startsWith('/api/')) {
 		return false;
@@ -50,7 +56,16 @@ function shouldEnforceApiRateLimit(event: RequestEvent): boolean {
 
 	// Streaming/LiveTV playback routes already require a validated API key
 	// and are governed by per-key limits in Better Auth.
-	if (isStreamingApiKeyRoute(pathname) && event.locals.apiKey) {
+	if (isTokenApiKeyRoute(pathname) && event.locals.apiKey) {
+		return false;
+	}
+
+	// A signed player play token is the streaming credential for that request.
+	// An HLS player pulls a master, a variant and a segment every few seconds,
+	// which the shared per-IP ceiling would cut off mid-stream, exactly like
+	// the streaming API key path above. The token and its live session are
+	// re-verified in hooks on every request.
+	if (isTokenApiKeyRoute(pathname) && event.locals.livePlayToken) {
 		return false;
 	}
 
@@ -94,10 +109,26 @@ const ACTIVITY_STREAM_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * Per-session ceiling for signed live TV play-token traffic. HLS pulls a
+ * manifest and a segment every few seconds, so the shared anonymous bucket is
+ * wrong - but a token must not mean uncapped traffic either: a viewer who
+ * mints a token cannot loop the stream route without bound.
+ */
+const LIVE_PLAY_TOKEN_LIMIT: RateLimitConfig = {
+	windowMs: 60 * 1000, // 1 minute
+	maxRequests: 240
+};
+
+/**
  * Check if an IP address is in a private/local network range
  * RFC1918 private ranges + loopback + link-local
+ *
+ * A missing address is not private: the caller must fail closed (do not trust
+ * forwarded headers) rather than trust a header it cannot attribute.
  */
-function isPrivateIp(ip: string): boolean {
+function isPrivateIp(ip: string | undefined | null): boolean {
+	if (!ip) return false;
+
 	// Handle IPv4-mapped IPv6 addresses
 	if (ip.startsWith('::ffff:')) {
 		ip = ip.slice(7);
@@ -140,12 +171,25 @@ function isPrivateIp(ip: string): boolean {
  * Security: Prevents IP spoofing by only trusting X-Forwarded-For when
  * the direct connection comes from a private IP (indicating a reverse proxy)
  */
-function getRateLimitKey(event: RequestEvent, prefix: string): string {
-	const forwardedFor = event.request.headers.get('x-forwarded-for');
-	const clientAddress = event.getClientAddress();
-	const userAgent = event.request.headers.get('user-agent') || 'unknown';
+export function getRateLimitKey(event: RequestEvent, prefix: string): string {
+	// Signed-in traffic is keyed by account, not by address + user agent. The
+	// user agent is client-controlled, so folding it into the key let a script
+	// mint a fresh bucket per request; the account cannot be rotated without
+	// signing in again (and sign-in is limited by Better Auth).
+	const userId = event.locals.user?.id;
+	if (userId) {
+		return `${prefix}:user:${userId}`;
+	}
 
-	let ip: string;
+	const forwardedFor = event.request.headers.get('x-forwarded-for');
+	// The adapter resolves the peer address from the socket, which can be
+	// absent for a connection it cannot attribute. Treat that as "unknown"
+	// instead of throwing: an unhandled error here 500s the request before any
+	// route handler or auth gate runs (support log: "Cannot read properties of
+	// undefined (reading 'startsWith')" at isPrivateIp).
+	const clientAddress: string | undefined = event.getClientAddress() || undefined;
+
+	let ip: string | undefined;
 
 	// Only trust X-Forwarded-For if the direct connection is from a private IP
 	// (indicating we're behind a reverse proxy)
@@ -154,7 +198,7 @@ function getRateLimitKey(event: RequestEvent, prefix: string): string {
 		// This prevents clients from spoofing their IP by adding entries to the header
 		const ips = forwardedFor.split(',').map((ip) => ip.trim());
 		// Find the last IP that's NOT from a private range (the actual client)
-		let clientIp = clientAddress;
+		let clientIp: string | undefined = clientAddress;
 		for (let i = ips.length - 1; i >= 0; i--) {
 			if (!isPrivateIp(ips[i])) {
 				clientIp = ips[i];
@@ -167,17 +211,17 @@ function getRateLimitKey(event: RequestEvent, prefix: string): string {
 		ip = clientAddress;
 	}
 
-	// Simple hash of IP + user agent prefix
-	const hash = `${prefix}:${ip}:${userAgent.slice(0, 50)}`;
-	return hash;
+	// Anonymous traffic is keyed by address only. Rotating the user agent must
+	// not buy a new bucket; a shared NAT still gets one budget, which is what
+	// the anonymous ceiling (100 per 15 minutes) is sized for.
+	return `${prefix}:${ip ?? 'unknown'}`;
 }
 
 /**
  * Check if request is within rate limit
  * Returns true if allowed, false if rate limited
  */
-function isWithinLimit(key: string, config: RateLimitConfig): boolean {
-	const now = Date.now();
+function isWithinLimit(key: string, config: RateLimitConfig, now = Date.now()): boolean {
 	const entry = rateLimitStore.get(key);
 
 	if (!entry || now > entry.resetTime) {
@@ -195,6 +239,21 @@ function isWithinLimit(key: string, config: RateLimitConfig): boolean {
 
 	entry.count++;
 	return true;
+}
+
+/**
+ * Counts one hit against `key` in the shared store (pruned with the rest) and
+ * returns whether it is within `maxRequests` per `windowMs`. For limits a
+ * route applies itself, such as the password reset form; build the key with
+ * getRateLimitKey() when it is per client.
+ */
+export function consumeRateLimit(
+	key: string,
+	windowMs: number,
+	maxRequests: number,
+	now = Date.now()
+): boolean {
+	return isWithinLimit(key, { windowMs, maxRequests }, now);
 }
 
 /**
@@ -221,11 +280,23 @@ function getRateLimitInfo(
  * Returns null if allowed, or a Response if rate limited
  */
 export function checkApiRateLimit(event: RequestEvent): Response | null {
-	if (!shouldEnforceApiRateLimit(event)) {
+	const pathname = stripBase(event.url.pathname);
+
+	// Live TV play-token streams skip the shared per-IP bucket (an HLS client
+	// would cut itself off mid-stream), but each playback session gets its own
+	// bounded ceiling instead of being unlimited.
+	if (event.locals.livePlayToken && isTokenApiKeyRoute(pathname)) {
+		const sessionId = event.locals.livePlayTokenSessionId ?? 'unknown';
+		const key = `live-play:${sessionId}`;
+		if (!isWithinLimit(key, LIVE_PLAY_TOKEN_LIMIT)) {
+			return rateLimitResponse(LIVE_PLAY_TOKEN_LIMIT, key);
+		}
 		return null;
 	}
 
-	const pathname = event.url.pathname;
+	if (!shouldEnforceApiRateLimit(event)) {
+		return null;
+	}
 
 	// Determine rate limit config based on route
 	let config: RateLimitConfig;
@@ -254,28 +325,31 @@ export function checkApiRateLimit(event: RequestEvent): Response | null {
 	const key = getRateLimitKey(event, keyPrefix);
 
 	if (!isWithinLimit(key, config)) {
-		const info = getRateLimitInfo(key, config);
-
-		return new Response(
-			JSON.stringify({
-				success: false,
-				error: 'Rate limit exceeded. Please try again later.',
-				code: 'RATE_LIMITED'
-			}),
-			{
-				status: 429,
-				headers: {
-					'Content-Type': 'application/json',
-					'X-RateLimit-Limit': String(config.maxRequests),
-					'X-RateLimit-Remaining': '0',
-					'X-RateLimit-Reset': String(Math.ceil(info.resetTime / 1000)),
-					'Retry-After': String(Math.ceil((info.resetTime - Date.now()) / 1000))
-				}
-			}
-		);
+		return rateLimitResponse(config, key);
 	}
 
 	return null;
+}
+
+function rateLimitResponse(config: RateLimitConfig, key: string): Response {
+	const info = getRateLimitInfo(key, config);
+	return new Response(
+		JSON.stringify({
+			success: false,
+			error: 'Rate limit exceeded. Please try again later.',
+			code: 'RATE_LIMITED'
+		}),
+		{
+			status: 429,
+			headers: {
+				'Content-Type': 'application/json',
+				'X-RateLimit-Limit': String(config.maxRequests),
+				'X-RateLimit-Remaining': '0',
+				'X-RateLimit-Reset': String(Math.ceil(info.resetTime / 1000)),
+				'Retry-After': String(Math.ceil((info.resetTime - Date.now()) / 1000))
+			}
+		}
+	);
 }
 
 /**
@@ -287,7 +361,7 @@ export function applyRateLimitHeaders(event: RequestEvent, response: Response): 
 		return response;
 	}
 
-	const pathname = event.url.pathname;
+	const pathname = stripBase(event.url.pathname);
 
 	// Determine rate limit config
 	let config: RateLimitConfig;

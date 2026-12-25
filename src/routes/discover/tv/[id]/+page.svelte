@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 	import MediaHero from '#lib/components/tmdb/MediaHero.svelte';
@@ -6,6 +8,7 @@
 	import SeasonList from '#lib/components/tmdb/SeasonList.svelte';
 	import SectionRow from '#lib/components/discover/SectionRow.svelte';
 	import { ArrowLeft } from '@lucide/svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 
 	let { data }: { data: PageData } = $props();
 
@@ -15,7 +18,7 @@
 	function goBack(e: MouseEvent) {
 		e.preventDefault();
 		if (window.history.length > 1) window.history.back();
-		else window.location.href = '/discover';
+		else window.location.href = withBase('/discover');
 	}
 </script>
 
@@ -37,20 +40,32 @@
 			</div>
 		{/if}
 		<div class="mt-6 flex gap-4">
-			<a href="/settings/blocklist/blocked-keywords" class="btn btn-outline btn-sm">
+			<a href={resolvePath('/settings/blocklist/blocked-keywords')} class="btn btn-outline btn-sm">
 				Manage blocked keywords
 			</a>
-			<a href="/discover" class="btn btn-primary btn-sm"> Back to discover </a>
+			<a href={resolvePath('/discover')} class="btn btn-primary btn-sm"> Back to discover </a>
 		</div>
 	</div>
 {:else}
 	<div class="flex w-full flex-col gap-12 px-4 pb-20 lg:px-8">
 		<!-- Hero Section -->
 		<div class="flex flex-col gap-3">
-			<a href="/discover" onclick={goBack} class="btn -ml-2 w-fit gap-1.5 btn-ghost btn-sm">
-				<ArrowLeft class="h-4 w-4" />
-				{m.action_back()}
-			</a>
+			<div class="flex items-center justify-between">
+				<a
+					href={resolvePath('/discover')}
+					onclick={goBack}
+					class="btn -ml-2 w-fit gap-1.5 btn-ghost btn-sm"
+				>
+					<ArrowLeft class="h-4 w-4" />
+					{m.action_back()}
+				</a>
+				<!-- Desktop only: mobile already has a bell inline in its own
+				     app-bar header (see root +layout.svelte). -->
+				<div class="hidden items-center lg:flex">
+					<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+					<NotificationBell />
+				</div>
+			</div>
 			<MediaHero item={data.tv} readOnly={!isAdminUser} requestState={data.requestState} />
 		</div>
 
@@ -59,6 +74,7 @@
 			<SectionRow
 				title={m.discover_tv_topCast()}
 				items={data.tv.credits.cast.slice(0, 15)}
+				getItemKey={(person) => person.credit_id}
 				itemClass="w-[30vw] sm:w-36 md:w-44"
 			>
 				{#snippet cardSnippet(person)}

@@ -24,7 +24,12 @@ describe('log redaction', () => {
 		'clientSecret',
 		'indexerApiKey',
 		'password',
-		'cookie'
+		'cookie',
+		'cookies',
+		'mac',
+		'rsskey',
+		'sig',
+		'hdnts'
 	])('treats %s as sensitive', (key) => {
 		expect(isSensitiveObjectKey(key)).toBe(true);
 	});
@@ -55,5 +60,17 @@ describe('log redaction', () => {
 		expect(redactString('http://user:pass@host/path')).toBe(
 			'http://[REDACTED]:[REDACTED]@host/path'
 		);
+	});
+
+	it('redacts the account in the path of an IPTV stream, cut short or not', () => {
+		expect(redactString('Fetch of http://tv.example:8080/live/user/pass/12.ts failed')).toBe(
+			'Fetch of http://tv.example:8080/live/[REDACTED]/[REDACTED]/12.ts failed'
+		);
+		expect(redactString('http://tv.example/timeshift/user/pa')).toBe(
+			'http://tv.example/timeshift/[REDACTED]/[REDACTED]'
+		);
+		// Other paths with such a word in them say nothing secret.
+		const harmless = 'https://api.example/3/movie/603 https://api.example/api/v1/live/channels/12';
+		expect(redactString(harmless)).toBe(harmless);
 	});
 });

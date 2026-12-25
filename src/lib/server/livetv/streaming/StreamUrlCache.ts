@@ -15,6 +15,7 @@ import { getLiveTvStreamService } from './LiveTvStreamService.js';
 import type { StreamUrlResolution } from './LiveTvStreamService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { LiveTvProviderType } from '#lib/types/livetv.js';
+import { streamHost } from './stream-host.js';
 
 const logger = createChildLogger({ logDomain: 'livetv' as const });
 
@@ -37,6 +38,7 @@ interface CachedStream {
 	createdAt: number;
 	lineupItemId: string;
 	format?: 'ts' | 'hls';
+	allowPrivateLan: boolean;
 }
 
 /**
@@ -52,15 +54,23 @@ class StreamUrlCache {
 	private cache: Map<string, CachedStream> = new Map();
 	private locks: Map<string, Promise<void>> = new Map();
 	/**
-	 * Hosts each lineup item legitimately streams from.
+	 * Upstreams each lineup item legitimately streams from, keyed by URL host
+	 * plus any non-default port.
 	 *
 	 * The segment proxy takes the upstream URL as a query parameter, so without
 	 * binding, anyone holding a streaming key could use it as a general-purpose
-	 * outbound proxy. A lineup's own host is learned on every resolution, and
-	 * HLS playlists add the hosts their segment URLs point at (CDNs routinely
-	 * differ from the playlist host).
+	 * outbound proxy. A lineup's own upstream is learned on every resolution,
+	 * and HLS playlists add the hosts their segment URLs point at (CDNs
+	 * routinely differ from the playlist host). Ports are part of the key so a
+	 * provider host cannot be re-used to reach a different service on it.
 	 */
 	private allowedHosts: Map<string, Set<string>> = new Map();
+	/**
+	 * Lineup items whose account may stream from the local network. Kept apart
+	 * from the cached URL, which is dropped as soon as its token is used while
+	 * the segments are still to come.
+	 */
+	private privateLanLineups: Set<string> = new Set();
 
 	/** Record that `hostname` serves content for this lineup item. */
 	allowHost(lineupItemId: string, hostname: string): void {
@@ -83,28 +93,53 @@ class StreamUrlCache {
 		return this.allowedHosts.get(lineupItemId)?.has(hostname.toLowerCase()) ?? false;
 	}
 
+	/** True when the account behind the last resolution may stream from the local network. */
+	allowsPrivateLan(lineupItemId: string): boolean {
+		return this.privateLanLineups.has(lineupItemId);
+	}
+
+	/**
+	 * Learn every host a provider playlist references (variants, segments,
+	 * key/map URIs). The segment proxy rejects hosts the lineup has never
+	 * been told about, and a master playlist's variants routinely live on a
+	 * different CDN host than the playlist itself. Relative entries are on the
+	 * host that served the playlist, which a redirect may have chosen.
+	 */
+	allowHostsFromPlaylist(lineupItemId: string, playlist: string, playlistUrl: string): void {
+		this.allowHost(lineupItemId, new URL(playlistUrl).host);
+		for (const match of playlist.matchAll(/https?:\/\/[^\s"'<>]+/g)) {
+			try {
+				this.allowHost(lineupItemId, new URL(match[0]).host.toLowerCase());
+			} catch {
+				// Malformed URL - the rewriter ignores it too.
+			}
+		}
+	}
+
 	/**
 	 * Get or create a cached stream resolution for a lineup item.
 	 * Returns URL metadata only - caller is responsible for HTTP fetch.
 	 *
 	 * @param lineupItemId - The lineup item ID
 	 * @param format - Preferred format: 'ts' for direct MPEG-TS, 'hls' for HLS playlist (default)
+	 * @param failedChannels - Channels whose stream did not open, to leave out
 	 */
 	async getStream(
 		lineupItemId: string,
-		format: 'ts' | 'hls' = 'hls'
+		format: 'ts' | 'hls' = 'hls',
+		failedChannels: ReadonlySet<string> = new Set()
 	): Promise<StreamUrlResolution> {
 		// Include format in cache key to prevent collisions between TS and HLS requests
 		const cacheKey = `${lineupItemId}:${format}`;
 
 		// Try to use cached stream first
 		const cached = this.cache.get(cacheKey);
-		if (cached && this.isValid(cached)) {
+		if (cached && this.isValid(cached) && !failedChannels.has(cached.channelId)) {
 			logger.debug(
 				{
 					lineupItemId,
 					format,
-					url: cached.url.substring(0, 50),
+					host: streamHost(cached.url),
 					age: Date.now() - cached.createdAt
 				},
 				'[StreamUrlCache] Using cached URL'
@@ -113,7 +148,7 @@ class StreamUrlCache {
 		}
 
 		// Need to resolve fresh URL - use lock to prevent concurrent resolutions
-		return this.resolveWithLock(lineupItemId, format);
+		return this.resolveWithLock(lineupItemId, format, failedChannels);
 	}
 
 	/**
@@ -178,7 +213,8 @@ class StreamUrlCache {
 	 */
 	private async resolveWithLock(
 		lineupItemId: string,
-		format: 'ts' | 'hls' = 'hls'
+		format: 'ts' | 'hls' = 'hls',
+		failedChannels: ReadonlySet<string> = new Set()
 	): Promise<StreamUrlResolution> {
 		// Use lineupId only for lock key (format doesn't need separate locks)
 		const lockKey = lineupItemId;
@@ -191,7 +227,7 @@ class StreamUrlCache {
 			await existingLock;
 			// After waiting, check cache again (another request may have resolved it)
 			const cached = this.cache.get(cacheKey);
-			if (cached && this.isValid(cached)) {
+			if (cached && this.isValid(cached) && !failedChannels.has(cached.channelId)) {
 				return this.toResolution(cached);
 			}
 		}
@@ -206,22 +242,25 @@ class StreamUrlCache {
 		try {
 			// Double-check cache after acquiring lock
 			const cached = this.cache.get(cacheKey);
-			if (cached && this.isValid(cached)) {
+			if (cached && this.isValid(cached) && !failedChannels.has(cached.channelId)) {
 				return this.toResolution(cached);
 			}
 
 			// Resolve URL only (no HTTP connection opened)
-			logger.info({ lineupItemId, format }, '[StreamUrlCache] Resolving fresh stream URL');
+			logger.debug({ lineupItemId, format }, '[StreamUrlCache] Resolving fresh stream URL');
 			const streamService = getLiveTvStreamService();
-			const result = await streamService.resolveStream(lineupItemId, format);
+			const result = await streamService.resolveStream(lineupItemId, format, failedChannels);
 
 			// Learn the host this lineup actually streams from so the segment
 			// proxy can refuse anything else.
 			try {
-				this.allowHost(lineupItemId, new URL(result.url).hostname);
+				this.allowHost(lineupItemId, new URL(result.url).host.toLowerCase());
 			} catch {
 				// Non-URL resolution (should not happen): no host to bind.
 			}
+
+			if (result.allowPrivateLan) this.privateLanLineups.add(lineupItemId);
+			else this.privateLanLineups.delete(lineupItemId);
 
 			// Cache the result
 			this.cache.set(cacheKey, {
@@ -233,14 +272,15 @@ class StreamUrlCache {
 				providerType: result.providerType,
 				createdAt: Date.now(),
 				lineupItemId,
-				format
+				format,
+				allowPrivateLan: result.allowPrivateLan
 			});
 
-			logger.info(
+			logger.debug(
 				{
 					lineupItemId,
 					format,
-					url: result.url.substring(0, 50),
+					host: streamHost(result.url),
 					type: result.type
 				},
 				'[StreamUrlCache] URL resolved and cached'
@@ -265,7 +305,8 @@ class StreamUrlCache {
 			channelId: cached.channelId,
 			lineupItemId: cached.lineupItemId,
 			providerType: cached.providerType as LiveTvProviderType,
-			providerHeaders: cached.providerHeaders
+			providerHeaders: cached.providerHeaders,
+			allowPrivateLan: cached.allowPrivateLan
 		};
 	}
 }

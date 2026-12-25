@@ -1,3 +1,4 @@
+import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 /**
  * External List Provider Types
  *
@@ -14,6 +15,9 @@ export interface ExternalListItem {
 
 	/** IMDB ID (will be resolved to TMDB ID if tmdbId not provided) */
 	imdbId?: string;
+
+	/** Set by sources that mix movies and shows, whose TMDB ids overlap */
+	mediaType?: SmartListMediaType;
 
 	/** Title for display and TMDB search fallback */
 	title: string;
@@ -55,14 +59,8 @@ export interface ExternalJsonConfig {
  * Configuration for Trakt list sources
  */
 export interface TraktListConfig {
-	/** Trakt list ID or slug */
+	/** Address of the list on trakt.tv, `user/list`, or the list's number */
 	listId: string;
-
-	/** Username for user lists */
-	username?: string;
-
-	/** Trakt API key (optional, for private lists) */
-	apiKey?: string;
 }
 
 /**
@@ -72,7 +70,7 @@ export interface ImdbListConfig {
 	/** IMDb list ID (e.g., 'ls060044601') */
 	listId: string;
 	/** Optional media type filter */
-	mediaType?: 'movie' | 'tv' | '';
+	mediaType?: SmartListMediaType | '';
 }
 
 /**
@@ -159,5 +157,5 @@ export interface ExternalListProvider {
 	 * @param mediaType 'movie', 'tv', or '' (empty string for all types) - used for ID resolution context
 	 * @returns Promise resolving to the list result
 	 */
-	fetchItems(config: unknown, mediaType: 'movie' | 'tv' | ''): Promise<ExternalListResult>;
+	fetchItems(config: unknown, mediaType: SmartListMediaType | ''): Promise<ExternalListResult>;
 }

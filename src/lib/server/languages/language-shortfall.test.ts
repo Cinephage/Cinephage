@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { createTestDb, type TestDatabase } from '../../../test/db-helper';
 
 const testDb: TestDatabase = createTestDb();
@@ -47,6 +48,17 @@ describe('evaluateShortfall (truth table)', () => {
 
 	it('flags a shortfall when probed audio matches nothing preferred', () => {
 		expect(evaluateShortfall(preference({ languages: ['es', 'en'] }), ['ita'])).toBe('shortfall');
+	});
+
+	it('requires every listed language when requireAll is on', () => {
+		const preference = {
+			...DEFAULT_EFFECTIVE_AUDIO_PREFERENCE,
+			languages: ['en', 'es'],
+			requireAll: true
+		};
+		expect(evaluateShortfall(preference, ['eng', 'spa'])).toBe('satisfied');
+		expect(evaluateShortfall(preference, ['eng'])).toBe('shortfall');
+		expect(evaluateShortfall(preference, ['eng', 'spa', 'deu'])).toBe('satisfied');
 	});
 
 	it('ignores the original language when preferOriginal is off', () => {
@@ -205,5 +217,85 @@ describe('recalculateMovieShortfall (persistence)', () => {
 			.run();
 
 		expect(await recalculateMovieShortfall(movieId)).toBe(false);
+	});
+
+	describe('clears a stale flag', () => {
+		async function seedPolishProfileAndMovie(movieId: string, tmdbId: number) {
+			const schema = await import('#lib/server/db/schema.js');
+			testDb.db
+				.insert(schema.languageProfiles)
+				.values({
+					id: 'profile-pl',
+					name: 'Polish Only',
+					audio: { preferOriginal: false, languages: ['pl'], mode: 'require' },
+					subtitles: [{ tag: 'pl', variant: 'regular', accessibility: 'any' }],
+					cutoffRank: null,
+					minimumScore: 70,
+					upgradesAllowed: true
+				})
+				.run();
+			testDb.db
+				.insert(schema.movies)
+				.values({
+					id: movieId,
+					title: 'Polish Dub',
+					tmdbId,
+					path: '/movies/polish-dub',
+					languageProfileId: 'profile-pl',
+					hasFile: true
+				})
+				.run();
+			testDb.db
+				.insert(schema.movieFiles)
+				.values({
+					id: `${movieId}-dual`,
+					movieId,
+					relativePath: 'Polish.Dub.PL.mkv',
+					mediaInfo: { audioLanguages: ['pol', 'eng'] }
+				})
+				.run();
+			const storedFlag = () =>
+				testDb.db
+					.select()
+					.from(schema.movies)
+					.all()
+					.find((m) => m.id === movieId)?.languageShortfall;
+			return { schema, storedFlag };
+		}
+
+		it('once the English-only file an upgrade replaced is gone', async () => {
+			const { schema, storedFlag } = await seedPolishProfileAndMovie('movie-pl-1', 900004);
+			testDb.db
+				.insert(schema.movieFiles)
+				.values({
+					id: 'old-english',
+					movieId: 'movie-pl-1',
+					relativePath: 'Polish.Dub.EN.mkv',
+					mediaInfo: { audioLanguages: ['eng'] }
+				})
+				.run();
+			// The import recalculates while the replaced file is still registered.
+			expect(await recalculateMovieShortfall('movie-pl-1')).toBe(true);
+
+			testDb.db.delete(schema.movieFiles).where(eq(schema.movieFiles.id, 'old-english')).run();
+			expect(storedFlag()).toBe(true);
+			expect(await recalculateMovieShortfall('movie-pl-1')).toBe(false);
+			expect(storedFlag()).toBe(false);
+		});
+
+		it('once the profile accepts the audio the file already has', async () => {
+			const { schema, storedFlag } = await seedPolishProfileAndMovie('movie-pl-2', 900005);
+			const setAudio = (languages: string[]) =>
+				testDb.db
+					.update(schema.languageProfiles)
+					.set({ audio: { preferOriginal: false, languages, mode: 'require' } })
+					.run();
+			setAudio(['ja']);
+			expect(await recalculateMovieShortfall('movie-pl-2')).toBe(true);
+
+			setAudio(['pl']);
+			expect(await recalculateMovieShortfall('movie-pl-2')).toBe(false);
+			expect(storedFlag()).toBe(false);
+		});
 	});
 });

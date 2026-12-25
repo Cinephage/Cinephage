@@ -6,6 +6,7 @@ import { db } from '#lib/server/db/index.js';
 import { movies } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 
+import { withBase } from '#lib/paths.js';
 /**
  * GET /api/radarr/movie/{titleSlug} - real Radarr serves its own web UI
  * from the same origin/base path as its API, so arr clients build an
@@ -33,5 +34,8 @@ export const GET: RequestHandler = async (event) => {
 
 	// Not (yet) in the library - send to the discover/add page instead of
 	// a dead end.
-	redirect(302, movie ? `/library/movie/${movie.id}` : `/discover/movie/${tmdbId}`);
+	redirect(
+		302,
+		movie ? withBase(`/library/movie/${movie.id}`) : withBase(`/discover/movie/${tmdbId}`)
+	);
 };

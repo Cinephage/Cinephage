@@ -1,5 +1,9 @@
 import { tmdb } from '#lib/server/tmdb.js';
 import { getDiscoverResults, resolveWithOriginalLanguage } from '#lib/server/discover.js';
+import { catalogSourceForKind } from '#lib/server/catalog/registry.js';
+import { musicLegacyRows } from '#lib/server/catalog/deezer.js';
+import { musicGenreOptions, musicLanding } from '#lib/server/catalog/musicLanding.js';
+import { markMusicRowsInLibrary } from '#lib/server/music/markInLibrary.js';
 import { contentFilterPipeline } from '#lib/server/filters/ContentFilterPipeline.js';
 import type { WatchProvider } from '#lib/types/tmdb.js';
 import type { TmdbCertificationsResponse } from '#lib/server/tmdb.js';
@@ -10,6 +14,10 @@ import {
 	isDefaultView as checkDefaultView,
 	hasActiveDiscoverFilters
 } from '#lib/utils/discoverParams.js';
+import { idsFrom, readSelection, stringIdsFrom } from '#lib/filters/index.js';
+import { EMPTY_FACET_OPTIONS, buildFacetGroups } from '#lib/server/filters/facets.js';
+import { isKindId, type KindFilter } from '#lib/media-kinds/registry.js';
+import type { MusicRowItem } from '#lib/components/discover/music-row-item.js';
 import { TMDB } from '#lib/config/constants.js';
 import { enrichWithReleaseDates } from '#lib/server/release-enrichment.js';
 import { db } from '#lib/server/db/index.js';
@@ -23,7 +31,16 @@ const logger = createChildLogger({ module: 'DiscoverPage', logDomain: 'system' }
 // Row id of the language_settings singleton (see LanguageSettingsService).
 const LANGUAGE_SETTINGS_SINGLETON_ID = 'singleton';
 
-export const load: PageServerLoad = async ({ url }) => {
+/**
+ * The page data is streamed: the load returns at once and the TMDB work
+ * resolves into `discover`. A click on Discover then shows the header, tabs
+ * and search immediately, with placeholder rows, instead of a dead link for
+ * as long as TMDB takes (a cold cache is several sequential TMDB round trips
+ * plus one release-date lookup per movie tile).
+ */
+export const load: PageServerLoad = ({ url }) => ({ discover: loadDiscover(url) });
+
+async function loadDiscover(url: URL) {
 	const params = parseDiscoverParams(url.searchParams);
 	const {
 		type,
@@ -44,6 +61,11 @@ export const load: PageServerLoad = async ({ url }) => {
 	} = params;
 	const { nowPlaying } = params;
 
+	// The tab decides which facets exist; the selection is read with the same
+	// codec the client uses, so both sides agree on what is selected.
+	const kind: KindFilter = isKindId(type) ? type : 'all';
+	const selection = readSelection(url.searchParams, kind);
+
 	// Resolve the content-origin filter. Order: explicit URL param →
 	// language_settings.discover_original_filter (canonical base tag) → none.
 	// The response locale is deliberately NOT used here - localization and
@@ -61,11 +83,24 @@ export const load: PageServerLoad = async ({ url }) => {
 		urlOriginalLanguage,
 		storedOriginalFilter
 	);
+	// What the stored filter alone would apply. The panel needs it so that
+	// clearing the language over it writes an explicit override, while
+	// clearing it on an instance without one leaves the URL clean.
+	const storedOriginDefault = resolveWithOriginalLanguage(null, storedOriginalFilter);
+	const facetDefaults = { language: storedOriginDefault ?? undefined };
 	// A content-origin filter (URL or the stored instance filter) can only be
 	// applied by the /discover endpoints. The curated rows (trending,
 	// top-rated, now-playing, default dashboard) must yield to the grid when
 	// one is active, or the stored setting would silently do nothing.
 	const originFilterActive = Boolean(withOriginalLanguage);
+
+	// The panel must show the origin filter that is actually applied, including
+	// the instance-level stored one, or it would claim "any language" over a
+	// filtered grid.
+	const effectiveSelection =
+		withOriginalLanguage && !selection.language
+			? { ...selection, language: { kind: 'scalar' as const, value: withOriginalLanguage } }
+			: selection;
 
 	const { withKeywords } = params;
 	const { withoutKeywords } = params;
@@ -78,11 +113,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		return {
 			viewType: 'not_configured' as const,
 			tmdbConfigured: false,
-			providers: [],
-			networks: [],
-			genres: [],
-			certifications: [],
-			languages: [],
+			facetGroups: [],
 			filters: {
 				type,
 				sort_by: sortBy,
@@ -136,10 +167,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			return {
 				viewType: 'not_configured' as const,
 				tmdbConfigured: false,
-				providers: [],
-				genres: [],
-				certifications: [],
-				languages: [],
+				facetGroups: [],
 				filters: {
 					type,
 					sort_by: sortBy,
@@ -171,6 +199,22 @@ export const load: PageServerLoad = async ({ url }) => {
 			meaning: c.meaning,
 			order: c.order
 		}));
+
+		// The panel is built from the tab's own data: the same declarations
+		// render every kind, only the options differ.
+		const facetGroups = buildFacetGroups(
+			kind,
+			effectiveSelection,
+			{
+				genres,
+				providers,
+				networks,
+				certifications: usCertifications,
+				languages,
+				musicGenres: []
+			},
+			facetDefaults
+		);
 
 		// Type for paginated TMDB results
 		interface TmdbPaginatedResult {
@@ -219,11 +263,7 @@ export const load: PageServerLoad = async ({ url }) => {
 					total_pages: trendingResults.total_pages,
 					total_results: trendingResults.total_results
 				},
-				providers,
-				networks,
-				genres,
-				certifications: usCertifications,
-				languages,
+				facetGroups,
 				filters: {
 					type,
 					sort_by: sortBy,
@@ -280,10 +320,7 @@ export const load: PageServerLoad = async ({ url }) => {
 						total_pages: Math.max(moviesData.total_pages, tvData.total_pages),
 						total_results: moviesData.total_results + tvData.total_results
 					},
-					providers,
-					genres,
-					certifications: usCertifications,
-					languages,
+					facetGroups,
 					filters: {
 						type,
 						sort_by: sortBy,
@@ -314,11 +351,7 @@ export const load: PageServerLoad = async ({ url }) => {
 					total_pages: topRatedResults.total_pages,
 					total_results: topRatedResults.total_results
 				},
-				providers,
-				networks,
-				genres,
-				certifications: usCertifications,
-				languages,
+				facetGroups,
 				filters: {
 					type,
 					sort_by: sortBy,
@@ -351,11 +384,7 @@ export const load: PageServerLoad = async ({ url }) => {
 					total_pages: nowPlayingResults.total_pages,
 					total_results: nowPlayingResults.total_results
 				},
-				providers,
-				networks,
-				genres,
-				certifications: usCertifications,
-				languages,
+				facetGroups,
 				filters: {
 					type,
 					sort_by: sortBy,
@@ -374,6 +403,17 @@ export const load: PageServerLoad = async ({ url }) => {
 			// Popular/top-rated use /discover/ endpoints so the keyword blocklist
 			// injection in tmdb.fetch() fires. Trending and now-playing don't
 			// support without_keywords so they remain as dedicated endpoints.
+			//
+			// Music rides along as a curated shelf - the tab row promises it, so
+			// the default view has to show it. The race is deliberate: Deezer's
+			// own client waits 8 s, and a slow chart must not hold the dashboard.
+			const musicShelfPromise = Promise.race([
+				musicLanding()
+					.then((landing) => landing?.shelves.find((shelf) => shelf.id === 'topAlbums')?.rows ?? [])
+					.catch(() => []),
+				new Promise<MusicRowItem[]>((resolve) => setTimeout(() => resolve([]), 1200))
+			]);
+
 			const [trendingWeek, popularMovies, popularTV, topRatedMovies, topRatedTV, nowPlayingData] =
 				(await Promise.all([
 					tmdb.fetch('/trending/all/week'),
@@ -425,6 +465,8 @@ export const load: PageServerLoad = async ({ url }) => {
 					enrichWithReleaseDates(filteredNowPlaying.results, systemRegion)
 				]);
 
+			const topAlbums = markMusicRowsInLibrary(await musicShelfPromise);
+
 			return {
 				viewType: 'dashboard',
 				tmdbConfigured: true,
@@ -434,13 +476,10 @@ export const load: PageServerLoad = async ({ url }) => {
 					popularTV: filteredPopularTV.results,
 					topRatedMovies: enrichedTopRatedMovies,
 					topRatedTV: filteredTopRatedTV.results,
-					nowPlaying: enrichedNowPlaying
+					nowPlaying: enrichedNowPlaying,
+					topAlbums
 				},
-				providers,
-				networks,
-				genres,
-				certifications: usCertifications,
-				languages,
+				facetGroups,
 				filters: {
 					type,
 					sort_by: sortBy,
@@ -453,6 +492,71 @@ export const load: PageServerLoad = async ({ url }) => {
 				}
 			};
 		} else {
+			// Music has no TMDB grammar - and no single grid: the landing is chart
+			// shelves (albums, artists, tracks) with genre and record type as
+			// filters. A genre is the same chart with an id, so the panel writes
+			// the same `with_genres` parameter every other kind uses. There is no
+			// year filter: Deezer's chart albums carry no release date to filter
+			// on (see the music-record-type facet's note in defs.ts).
+			if (type === 'music') {
+				const genreIds = idsFrom(selection.music_genre);
+				const recordTypes = stringIdsFrom(selection.music_record_type);
+				const landing = await musicLanding(genreIds, undefined, { recordTypes });
+				const musicGenres = landing?.genres ?? (await musicGenreOptions());
+
+				// Deezer unreachable: keep the old chart grid rather than an empty
+				// landing. The source carries its own last-good cache, so this only
+				// fires on a cold failure.
+				let musicRows: Record<string, unknown>[] = [];
+				let musicPagination = { page: parseInt(page), total_pages: 0, total_results: 0 };
+				if (!landing) {
+					const musicSource = catalogSourceForKind('music');
+					if (musicSource) {
+						const music = await musicSource.discover({
+							page: parseInt(page),
+							withGenres: genreIds.join(','),
+							withRecordType: recordTypes.join(',')
+						});
+						if (music) {
+							musicRows = markMusicRowsInLibrary(musicLegacyRows(music.items));
+							musicPagination = music.pagination;
+						}
+					}
+				}
+
+				const musicFacets = buildFacetGroups(
+					kind,
+					effectiveSelection,
+					{ ...EMPTY_FACET_OPTIONS, musicGenres },
+					facetDefaults
+				);
+
+				const shelves = (landing?.shelves ?? []).map((shelf) => ({
+					...shelf,
+					rows: markMusicRowsInLibrary(shelf.rows)
+				}));
+
+				return {
+					viewType: landing ? ('music' as const) : ('grid' as const),
+					tmdbConfigured: true,
+					shelves,
+					activeGenreName: landing?.activeGenreName ?? null,
+					musicGenres,
+					results: musicRows,
+					pagination: musicPagination,
+					facetGroups: musicFacets,
+					filters: {
+						type,
+						sort_by: sortBy,
+						trending,
+						with_watch_providers: withWatchProviders,
+						with_genres: withGenres,
+						with_original_language: withOriginalLanguage,
+						certification,
+						exclude_in_library: excludeInLibrary
+					}
+				};
+			}
 			// Use shared logic
 			const { results, pagination } = await getDiscoverResults({
 				type,
@@ -485,11 +589,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				tmdbConfigured: true,
 				results: enrichedResults,
 				pagination,
-				providers,
-				networks,
-				genres,
-				certifications: usCertifications,
-				languages,
+				facetGroups,
 				filters: {
 					type,
 					sort_by: sortBy,
@@ -508,11 +608,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			viewType: 'error',
 			tmdbConfigured: true,
 			error: 'Failed to load content',
-			providers: [],
-			networks: [],
-			genres: [],
-			certifications: [],
-			languages: [],
+			facetGroups: [],
 			filters: {
 				type,
 				sort_by: sortBy,
@@ -528,4 +624,4 @@ export const load: PageServerLoad = async ({ url }) => {
 			}
 		};
 	}
-};
+}

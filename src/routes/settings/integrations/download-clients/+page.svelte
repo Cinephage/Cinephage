@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { refreshAll } from '$app/navigation';
 	import { Plus, Search } from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -78,7 +79,11 @@
 	const debridAvailable = $derived(
 		data.downloadClients.some(
 			(client) =>
-				(client.implementation === 'realdebrid' || client.implementation === 'torbox') &&
+				(client.implementation === 'realdebrid' ||
+					client.implementation === 'torbox' ||
+					client.implementation === 'debridlink' ||
+					client.implementation === 'alldebrid' ||
+					client.implementation === 'premiumize') &&
 				client.enabled &&
 				client.hasApiToken
 		)
@@ -95,7 +100,7 @@
 	});
 
 	async function saveDefaultAcquisitionProtocol() {
-		const response = await fetch('/api/settings/acquisition', {
+		const response = await fetch(withBase('/api/settings/acquisition'), {
 			method: 'PUT',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ defaultAcquisitionProtocol })
@@ -133,6 +138,9 @@
 				return 'usenet';
 			case 'realdebrid':
 			case 'torbox':
+			case 'debridlink':
+			case 'alldebrid':
+			case 'premiumize':
 				return 'debrid';
 			default:
 				return 'torrent';
@@ -709,12 +717,29 @@
 	{saving}
 	error={saveError}
 	stalledTimeoutMinutes={data.stalledDownloadTimeoutMinutes}
+	stalledProgressTimeoutMinutes={data.stalledDownloadProgressTimeoutMinutes}
 	stalledProgressThreshold={data.stalledDownloadProgressThreshold}
 	stalledBlocklistHours={data.stalledDownloadBlocklistHours}
-	onSaveStalledBehavior={async (timeout, threshold, blocklistHours) => {
+	deadTorrentSettings={data.deadTorrentSettings}
+	onSaveDeadTorrentSettings={async (values) => {
+		try {
+			await updateMonitoringSettings(values);
+			toasts.success(m.toast_settings_stalledSettingsUpdated());
+		} catch (e) {
+			const err = e instanceof ApiError ? e.response : undefined;
+			throw new Error(
+				(err && typeof err === 'object' && 'error' in (err as Record<string, unknown>)
+					? (err as Record<string, unknown>).error
+					: m.common_failedToSave()) as string,
+				{ cause: e }
+			);
+		}
+	}}
+	onSaveStalledBehavior={async (timeout, progressTimeout, threshold, blocklistHours) => {
 		try {
 			await updateMonitoringSettings({
 				stalledDownloadTimeoutMinutes: timeout,
+				stalledDownloadProgressTimeoutMinutes: progressTimeout,
 				stalledDownloadProgressThreshold: threshold,
 				stalledDownloadBlocklistHours: blocklistHours
 			});

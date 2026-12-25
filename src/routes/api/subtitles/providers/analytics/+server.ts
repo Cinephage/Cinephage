@@ -103,8 +103,7 @@ export async function DELETE({ url }: RequestEvent): Promise<Response> {
 	// Check if provider exists
 	const config = assertFound(await providerManager.getProvider(providerId), 'Provider', providerId);
 
-	// Clear throttle by recording a "success" which resets all error state
-	await providerManager.recordSuccess(providerId);
+	await providerManager.resetThrottle(providerId);
 
 	return Response.json({
 		success: true,

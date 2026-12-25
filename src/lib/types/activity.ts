@@ -3,7 +3,8 @@
  * Consolidates download history and monitoring history into a single view
  */
 
-import type { QueueQualityInfo } from './queue';
+import type { QueueQualityInfo, SwarmHealth } from './queue';
+import type { KindFilter } from '#lib/media-kinds/registry.js';
 
 /**
  * Activity status values
@@ -56,7 +57,8 @@ export const TASK_TYPE_LABELS: Record<string, string> = {
 	new_episode: 'New Episode Search',
 	pendingRelease: 'Pending Release',
 	smartListRefresh: 'Smart List Refresh',
-	media_move: 'File Move'
+	media_move: 'File Move',
+	manual: 'Manual (Autograb)'
 };
 
 /**
@@ -83,6 +85,14 @@ export function isActiveActivity(
 	}
 
 	return false;
+}
+
+/**
+ * Whether an active row counts under the Downloading tile. Importing rows
+ * belong there too: there is no separate Importing tile.
+ */
+export function isDownloadingTileStatus(status: ActivityStatus): boolean {
+	return status === 'downloading' || status === 'importing';
 }
 
 /**
@@ -170,7 +180,7 @@ export interface UnifiedActivity {
 	taskType?: string; // monitoring task type (e.g., 'missing', 'upgrade')
 
 	// Media info
-	mediaType: 'movie' | 'episode';
+	mediaType: 'movie' | 'episode' | 'album';
 	mediaId: string;
 	mediaTitle: string;
 	mediaYear: number | null;
@@ -179,6 +189,9 @@ export interface UnifiedActivity {
 	seasonNumber?: number;
 	episodeNumber?: number;
 	episodeIds?: string[]; // for multi-episode packs
+	/** For albums: the artist the album belongs to. */
+	artistId?: string;
+	artistName?: string;
 
 	// Release info
 	releaseTitle: string | null;
@@ -198,6 +211,8 @@ export interface UnifiedActivity {
 	/** Raw queue lifecycle status retained for protocol-specific presentation. */
 	queueStatus?: string;
 	statusReason?: string;
+	/** What the dead-torrent check last saw, for active torrents */
+	swarmHealth?: SwarmHealth;
 	downloadProgress?: number; // 0-100 for in-progress
 
 	// Upgrade info
@@ -229,7 +244,7 @@ export interface UnifiedActivity {
  */
 export interface ActivityFilters {
 	status?: ActivityStatus | 'success' | 'all';
-	mediaType?: 'movie' | 'tv' | 'all';
+	mediaType?: KindFilter;
 	search?: string;
 	startDate?: string;
 	endDate?: string;
@@ -237,6 +252,7 @@ export interface ActivityFilters {
 	indexer?: string;
 	releaseGroup?: string;
 	resolution?: string;
+	audioCodec?: string;
 	isUpgrade?: boolean;
 	downloadClientId?: string;
 	includeNoResults?: boolean;
@@ -248,6 +264,10 @@ export interface ActivityFilters {
 	 * and 'stalled' have no ActivityStatus equivalent).
 	 */
 	unmatchedStatus?: string;
+	/** Searches tab only - a monitoringHistory status (SearchActivityStatus), separate from `status` above for the same reason as unmatchedStatus. */
+	searchStatus?: string;
+	/** Searches tab only - show only items with auto-search paused (migration 173). */
+	pausedOnly?: boolean;
 }
 
 /**

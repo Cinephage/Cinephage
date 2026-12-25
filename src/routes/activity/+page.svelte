@@ -17,14 +17,17 @@
 		resumeQueueItem,
 		removeQueueItem as removeQueueItemApi,
 		retryQueueItem as retryQueueItemApi,
+		failAndSearchQueueItem as failAndSearchQueueItemApi,
 		refreshQueue,
 		relinkOrphans,
 		getUnmatched,
 		blocklistHistoryItem as blocklistHistoryItemApi
 	} from '#lib/api/downloads.js';
 	import { layoutState, deriveMobileSseStatus } from '#lib/layout.svelte.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import ActivityTable from '#lib/components/activity/ActivityTable.svelte';
 	import ActivityUnmatchedCard from '#lib/components/activity/ActivityUnmatchedCard.svelte';
+	import ActivitySearchesCard from '#lib/components/activity/ActivitySearchesCard.svelte';
 	import ActivityFilters from '#lib/components/activity/ActivityFilters.svelte';
 	import ActiveFilters from '#lib/components/activity/ActiveFilters.svelte';
 	import QueueStatsCards from '#lib/components/activity/QueueStatsCards.svelte';
@@ -32,6 +35,7 @@
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import {
 		isActiveActivity,
+		isDownloadingTileStatus,
 		type UnifiedActivity,
 		type ActivityFilters as FiltersType,
 		type ActivityStatus,
@@ -43,6 +47,7 @@
 		Download,
 		History,
 		Unlink,
+		Search,
 		Pause,
 		Play,
 		Ban,
@@ -69,7 +74,6 @@
 		createDefaultFilters,
 		normalizeFiltersForTab,
 		isHistoryActivity,
-		isQueueActivityId,
 		normalizeActivityStatus,
 		normalizeActivity,
 		sortActivitiesList,
@@ -77,7 +81,7 @@
 		createDefaultQueueCardStats,
 		buildActivityApiQueryString,
 		buildFilterQueryString,
-		matchesActivityFilters
+		upsertActivityInList
 	} from './activity-utils.js';
 
 	let { data } = $props();
@@ -86,7 +90,10 @@
 	// Initialize directly from server data so the first render already has correct content.
 	// The $effect below re-syncs on subsequent data changes (navigation / tab switch).
 	function getInitialTab(): ActivityTab {
-		return data.tab === 'active' ? 'active' : data.tab === 'unmatched' ? 'unmatched' : 'history';
+		if (data.tab === 'active') return 'active';
+		if (data.tab === 'unmatched') return 'unmatched';
+		if (data.tab === 'searches') return 'searches';
+		return 'history';
 	}
 
 	function getInitialFilters(): FiltersType {
@@ -121,6 +128,7 @@
 	let activeTabFilters = $state<FiltersType>(createDefaultFilters());
 	let historyTabFilters = $state<FiltersType>(createDefaultFilters());
 	let unmatchedTabFilters = $state<FiltersType>(createDefaultFilters());
+	let searchesTabFilters = $state<FiltersType>(createDefaultFilters());
 	let activityTab = $state<ActivityTab>('history');
 
 	// Sort state
@@ -129,7 +137,6 @@
 
 	// Loading states
 	let isLoading = $state(false);
-	let scrollY = $state(0);
 
 	let refreshInFlight = $state(false);
 	let lastActivityRefreshAt = 0;
@@ -155,6 +162,7 @@
 	function getFiltersForTab(tab: ActivityTab): FiltersType {
 		if (tab === 'active') return activeTabFilters;
 		if (tab === 'unmatched') return unmatchedTabFilters;
+		if (tab === 'searches') return searchesTabFilters;
 		return historyTabFilters;
 	}
 
@@ -165,6 +173,10 @@
 		}
 		if (tab === 'unmatched') {
 			unmatchedTabFilters = { ...nextFilters };
+			return;
+		}
+		if (tab === 'searches') {
+			searchesTabFilters = { ...nextFilters };
 			return;
 		}
 		historyTabFilters = { ...nextFilters };
@@ -372,7 +384,9 @@
 		try {
 			const queryString = buildActivityApiQueryString(normalizedFilters, tab, {
 				limit,
-				offset
+				offset,
+				sort: sortField,
+				direction: sortDirection
 			});
 			const params = Object.fromEntries(new URLSearchParams(queryString));
 			const payload = (await getActivity(params)) as unknown as {
@@ -428,20 +442,30 @@
 
 	const totalPages = $derived(Math.max(1, Math.ceil(total / ACTIVITY_PAGE_SIZE)));
 
-	// ── Derived sorted view (server handles filtering; client handles sort) ──
+	// ── Derived sorted view ──
+	// The server already sorts (before paginating, see activity-filters.ts) and
+	// fetchActivityData always sends the current sortField/sortDirection, so a
+	// fetched page already arrives in the right order. The Active tab still
+	// resorts client-side on top: its rows get patched in place by SSE updates
+	// (see upsertActivity) between refetches, and a new/changed row needs to
+	// land in the right spot without a round trip. History has no such live
+	// feed, so resorting there would only risk disagreeing with the server's
+	// now-identical algorithm for no benefit.
 	const filteredActivities = $derived.by(() => {
+		if (activityTab !== 'active') return activities;
 		const field = sortField;
 		const direction = sortDirection;
 		return sortActivitiesList(activities, field, direction);
 	});
 
 	// Derived inline stats (replaces inline template computations)
-	const hasDownloading = $derived(
-		activityTab === 'active' && filteredActivities.some((a) => a.status === 'downloading')
-	);
+	// Same rule as the Downloading tile, so the badge and the tile agree.
 	const downloadingCount = $derived(
-		hasDownloading ? filteredActivities.filter((a) => a.status === 'downloading').length : 0
+		activityTab === 'active'
+			? filteredActivities.filter((a) => isDownloadingTileStatus(a.status)).length
+			: 0
 	);
+	const hasDownloading = $derived(downloadingCount > 0);
 
 	function getStatusLabel(status: NonNullable<FiltersType['status']>): string {
 		switch (status) {
@@ -480,67 +504,19 @@
 		return m.activity_statusCount({ total, status: getStatusLabel(status) });
 	});
 
-	function removeStaleQueueLinkedRows(queueActivity: UnifiedActivity): number {
-		if (!isQueueActivityId(queueActivity.id) || !queueActivity.queueItemId) {
-			return 0;
-		}
-
-		const staleRowIds = new Set(
-			activities
-				.filter(
-					(activity) =>
-						activity.id !== queueActivity.id &&
-						!isQueueActivityId(activity.id) &&
-						activity.queueItemId === queueActivity.queueItemId
-				)
-				.map((activity) => activity.id)
-		);
-
-		if (staleRowIds.size === 0) {
-			return 0;
-		}
-
-		activities = activities.filter((activity) => !staleRowIds.has(activity.id));
-
-		return staleRowIds.size;
-	}
-
 	function upsertActivity(activity: Partial<UnifiedActivity>): void {
 		const normalized = normalizeActivity(activity);
 		if (!normalized) return;
-		const inScope = matchesActivityFilters(normalized, filters, activityTab);
 
-		const existingIndex = activities.findIndex((a) => a.id === normalized.id);
-
-		// If the item already exists, update in place
-		if (existingIndex >= 0) {
-			if (!inScope) {
-				const removed = activities[existingIndex];
-				activities = activities.filter((entry) => entry.id !== removed.id);
-				total = Math.max(0, total - 1);
-				return;
-			}
-
-			const existing = activities[existingIndex];
-			Object.assign(existing, normalized);
-			const removedDuplicates = removeStaleQueueLinkedRows(existing);
-			if (removedDuplicates > 0) {
-				total = Math.max(0, total - removedDuplicates);
-			}
-			// Trigger reactivity by reassigning (no sort needed -- $derived handles it)
-			activities = activities;
-			return;
+		const result = upsertActivityInList(activities, total, normalized, filters, activityTab);
+		activities = result.activities;
+		total = result.total;
+		// The stream only carries rows, never the card counts: when a row joins
+		// or leaves the list, re-read both from the server so the tiles, the tab
+		// badge and the list heading keep showing the same numbers.
+		if (result.membershipChanged) {
+			scheduleActivityRefresh();
 		}
-
-		// New item: check if it belongs in the current tab scope at all
-		if (!inScope) {
-			return;
-		}
-
-		// Add new item (no sort needed -- $derived handles it)
-		activities = [normalized, ...activities];
-		const removedDuplicates = removeStaleQueueLinkedRows(normalized);
-		total = Math.max(0, total + 1 - removedDuplicates);
 	}
 
 	// Update activities when data changes (navigation / tab switch / filter change)
@@ -554,10 +530,18 @@
 		activities = data.activities;
 		total = data.total;
 		currentPage = 1;
-		if (data.cardStats) {
-			queueStats = data.cardStats as QueueCardStats;
+		// The Active tab's summary is built from the same rows as the list, so
+		// prefer it: the tiles then match the list heading. Other tabs have no
+		// summary and use the server's card counts.
+		if (data.summary) {
+			queueStats = parseQueueStats({
+				...(data.summary as Partial<ActivitySummary>),
+				failedCount: data.cardStats?.failedCount ?? data.summary.failedCount
+			});
+		} else if (data.cardStats) {
+			queueStats = parseQueueStats(data.cardStats as QueueCardStats);
 		} else {
-			queueStats = parseQueueStats((data.summary ?? null) as Partial<ActivitySummary> | null);
+			queueStats = createDefaultQueueCardStats();
 		}
 		filters = initialFilters;
 		setFiltersForTab(nextTab, initialFilters);
@@ -629,6 +613,14 @@
 		// $derived sort recomputation on every progress tick.
 	}
 
+	function scheduleActivityRefresh(): void {
+		if (refreshDebounceTimer !== null) clearTimeout(refreshDebounceTimer);
+		refreshDebounceTimer = setTimeout(() => {
+			refreshDebounceTimer = null;
+			void refreshActivityData({ force: true, silent: true });
+		}, 800);
+	}
+
 	// SSE Connection - internally handles browser/SSR
 	const sse = createSSE<ActivityStreamEvents>(
 		resolvePath('/api/activity/stream'),
@@ -655,11 +647,7 @@
 				}
 			},
 			'activity:refresh': () => {
-				if (refreshDebounceTimer !== null) clearTimeout(refreshDebounceTimer);
-				refreshDebounceTimer = setTimeout(() => {
-					refreshDebounceTimer = null;
-					void refreshActivityData({ force: true, silent: true });
-				}, 800);
+				scheduleActivityRefresh();
 			}
 		},
 		{
@@ -737,7 +725,19 @@
 		}
 	}
 
-	async function loadHistorySettings(): Promise<void> {
+	// In-flight request, so a quick History -> other tab -> History switch reuses
+	// it instead of sending a second GET. Not reactive on purpose.
+	let settingsRequest: Promise<void> | null = null;
+
+	function loadHistorySettings(): Promise<void> {
+		if (settingsRequest) return settingsRequest;
+		settingsRequest = fetchHistorySettings().finally(() => {
+			settingsRequest = null;
+		});
+		return settingsRequest;
+	}
+
+	async function fetchHistorySettings(): Promise<void> {
 		settingsLoading = true;
 		try {
 			let payload: { success?: boolean; retentionDays?: number; error?: string };
@@ -770,9 +770,7 @@
 	}
 
 	onMount(() => {
-		if (activityTab === 'history') {
-			void loadHistorySettings();
-		}
+		// History settings are loaded by the effect below, also on first load.
 		void refreshUnmatchedCount();
 
 		const handleFocus = () => {
@@ -1300,6 +1298,13 @@
 		syncActivityUrl(newFilters, 'unmatched');
 	}
 
+	// Searches reads from a dedicated monitoringHistory feed, not the queue/
+	// history pipeline - same reasoning as applyUnmatchedFilters above.
+	function applySearchesFilters(newFilters: FiltersType): void {
+		setFiltersForTab('searches', newFilters);
+		syncActivityUrl(newFilters, 'searches');
+	}
+
 	async function switchTab(tab: ActivityTab): Promise<void> {
 		if (tab === activityTab) return;
 
@@ -1309,6 +1314,15 @@
 			activityTab = 'unmatched';
 			setFiltersForTab('unmatched', getFiltersForTab('unmatched'));
 			syncActivityUrl(getFiltersForTab('unmatched'), 'unmatched');
+			return;
+		}
+
+		// The searches tab reads its own dedicated feed; keep it out of the
+		// queue/history fetch pipeline entirely, same as unmatched above.
+		if (tab === 'searches') {
+			activityTab = 'searches';
+			setFiltersForTab('searches', getFiltersForTab('searches'));
+			syncActivityUrl(getFiltersForTab('searches'), 'searches');
 			return;
 		}
 
@@ -1347,7 +1361,9 @@
 		});
 	}
 
-	// Handle sort (just update state; $derived filteredActivities recomputes)
+	// Sorting is applied server-side, before pagination (see activity-filters.ts),
+	// so changing it must refetch from page 1 - re-sorting only the rows already
+	// on screen left every other page in its original time order underneath.
 	function handleSort(field: string) {
 		if (sortField === field) {
 			sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
@@ -1355,6 +1371,11 @@
 			sortField = field;
 			sortDirection = 'desc';
 		}
+
+		if (activityTab !== 'active' && activityTab !== 'history') return;
+		void fetchActivityData(filters, activityTab, { offset: 0, silent: true }).catch(() => {
+			toasts.error(m.toast_activity_failedToLoadMore());
+		});
 	}
 
 	function applyQueueStatusLocally(id: string, status: ActivityStatus, statusReason?: string) {
@@ -1460,6 +1481,11 @@
 		await retryQueueItem(id);
 	}
 
+	async function handleFailAndSearch(id: string) {
+		await failAndSearchQueueItemApi(id);
+		await refreshActivityData({ force: true, silent: true });
+	}
+
 	async function handleBlocklistHistory(historyId: string) {
 		await blocklistHistoryItemApi(historyId);
 		await refreshActivityData({ force: true, silent: true });
@@ -1470,30 +1496,20 @@
 	<title>{m.activity_pageTitle()}</title>
 </svelte:head>
 
-<svelte:window
-	onscroll={() => {
-		scrollY = window.scrollY;
-	}}
-/>
-
-<!-- Scroll to top -->
-{#if scrollY > 300}
-	<button
-		class="btn fixed right-6 bottom-6 z-50 gap-1.5 opacity-80 shadow-lg transition-opacity btn-neutral btn-sm hover:opacity-100"
-		onclick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-		aria-label="Scroll to top"
-	>
-		<svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"
-			><path d="M8 12V4M4 8l4-4 4 4" /></svg
-		>
-	</button>
-{/if}
-
-<div class="space-y-5">
+<!-- pb-14 lets the last row scroll clear of the floating scroll-to-top button -->
+<div class="space-y-5 pb-14">
 	<!-- Header -->
-	<div>
-		<h1 class="text-2xl font-bold">{m.activity_title()}</h1>
-		<p class="mt-1 text-sm text-base-content/70">{m.activity_subtitle()}</p>
+	<div class="flex items-center justify-between">
+		<div>
+			<h1 class="text-2xl font-bold">{m.activity_title()}</h1>
+			<p class="mt-1 text-sm text-base-content/70">{m.activity_subtitle()}</p>
+		</div>
+		<!-- Desktop only: mobile already has a bell inline in its own app-bar
+		     header (see root +layout.svelte). -->
+		<div class="hidden items-center lg:flex">
+			<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+			<NotificationBell />
+		</div>
 	</div>
 
 	<!-- Always visible, above the tabs: Failed and Unmatched are shortcuts
@@ -1541,6 +1557,16 @@
 		</button>
 		<button
 			class="flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors
+				{activityTab === 'searches'
+				? 'border-primary text-primary'
+				: 'border-transparent text-base-content/60 hover:text-base-content'}"
+			onclick={() => switchTab('searches')}
+		>
+			<Search class="h-4 w-4" />
+			{m.activity_tabSearches()}
+		</button>
+		<button
+			class="flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors
 				{activityTab === 'unmatched'
 				? 'border-primary text-primary'
 				: 'border-transparent text-base-content/60 hover:text-base-content'}"
@@ -1564,6 +1590,8 @@
 			filters={unmatchedTabFilters}
 			onFiltersChange={applyUnmatchedFilters}
 		/>
+	{:else if activityTab === 'searches'}
+		<ActivitySearchesCard filters={searchesTabFilters} onFiltersChange={applySearchesFilters} />
 	{:else}
 		<!-- Unified Toolbar -->
 		<ActivityFilters
@@ -1582,16 +1610,16 @@
 					onClearAll={clearAllFilters}
 				/>
 				{#if activityTab === 'active'}
-					<div class="mt-3 flex flex-wrap items-center gap-2">
-						<span class="text-sm font-bold tracking-wide text-base-content/70"
-							>{m.activity_queue_bulkActionsHeading()}</span
-						>
-						<div class="divider m-0 divider-horizontal h-6"></div>
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="text-sm font-bold tracking-wide text-base-content/70">
+							{m.activity_queue_bulkActionsHeading()}
+						</span>
+						<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 
 						{#if selectedActiveIds.size > 0}
-							<span class="text-xs text-base-content/60"
-								>{m.common_selected({ count: selectedActiveIds.size })}</span
-							>
+							<span class="text-xs text-base-content/60">
+								{m.common_selected({ count: selectedActiveIds.size })}
+							</span>
 							<button
 								class="btn gap-1.5 btn-outline btn-sm"
 								onclick={() => openActiveConfirm('pause')}
@@ -1632,7 +1660,7 @@
 								{m.activity_queue_bulkHint()}
 							</span>
 							<div class="ml-auto"></div>
-							<div class="divider m-0 divider-horizontal h-6"></div>
+							<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 							<button
 								class="btn gap-1.5 btn-outline btn-sm"
 								onclick={handleRefreshQueue}
@@ -1664,10 +1692,10 @@
 
 			{#snippet historyControlsContent()}
 				<div class="flex flex-wrap items-center gap-2">
-					<span class="text-sm font-bold tracking-wide text-base-content/70"
-						>{m.activity_history_management()}</span
-					>
-					<div class="divider m-0 divider-horizontal h-6"></div>
+					<span class="text-sm font-bold tracking-wide text-base-content/70">
+						{m.activity_history_management()}
+					</span>
+					<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 					<label class="flex items-center gap-2 text-sm">
 						<span class="text-base-content/70">{m.activity_history_retention()}</span>
 						<select
@@ -1694,7 +1722,7 @@
 						{/if}
 						{m.action_save()}
 					</button>
-					<div class="divider m-0 divider-horizontal h-6"></div>
+					<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 					<button
 						class="btn gap-1.5 btn-outline btn-sm"
 						onclick={() => openHistoryConfirm('purge_older_than_retention')}
@@ -1708,10 +1736,10 @@
 						{m.activity_history_purgeOlder()}
 					</button>
 					{#if selectedHistoryIds.size > 0}
-						<div class="divider m-0 divider-horizontal h-6"></div>
-						<span class="text-xs text-base-content/60"
-							>{m.common_selected({ count: selectedHistoryIds.size })}</span
-						>
+						<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
+						<span class="text-xs text-base-content/60">
+							{m.common_selected({ count: selectedHistoryIds.size })}
+						</span>
 						<button
 							class="btn gap-1.5 btn-error btn-sm"
 							onclick={() => openHistoryConfirm('delete_selected')}
@@ -1798,6 +1826,7 @@
 				onResume={handleResume}
 				onRemove={handleRemove}
 				onRetry={handleRetry}
+				onFailAndSearch={handleFailAndSearch}
 				onBlocklistHistory={handleBlocklistHistory}
 				onToggleSelection={activityTab === 'history'
 					? handleToggleSelection

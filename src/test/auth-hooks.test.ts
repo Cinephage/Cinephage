@@ -12,7 +12,9 @@
  * created through the hook chain, and later tests use that session.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isRedirect } from '@sveltejs/kit';
+import { isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
+import crypto from 'node:crypto';
+import { resolveAppVersion } from '#lib/server/version.js';
 
 const mockLogger = vi.hoisted(() => ({
 	info: vi.fn(),
@@ -41,8 +43,20 @@ const harness = await import('./auth-test-harness.js').then((m) =>
 	m.createAuthTestHarness({ withHooks: true })
 );
 const { db } = await import('#lib/server/db/index.js');
-const { user, authRateLimits } = await import('#lib/server/db/schema.js');
-const { ensureDefaultApiKeysForUser } = await import('#lib/server/auth/api-keys.js');
+const { user, authRateLimits, channelLineupItems, livetvAccounts, livetvChannels } =
+	await import('#lib/server/db/schema.js');
+const { ensureDefaultApiKeysForUser, regenerateRecoverableApiKey } =
+	await import('#lib/server/auth/api-keys.js');
+const { getSystemSettingsService } = await import('#lib/server/settings/SystemSettingsService.js');
+const { channelLineupService } = await import('#lib/server/livetv/lineup/ChannelLineupService.js');
+const { GET: playlist } = await import('../routes/api/livetv/playlist.m3u/+server');
+const { getPlaySessionService } = await import('#lib/server/livetv/player/PlaySessionService.js');
+const { mintLivePlayToken } = await import('#lib/server/livetv/player/play-token.js');
+const tunerHandlers = {
+	'/discover.json': (await import('../routes/(hdhomerun)/discover.json/+server')).GET,
+	'/lineup_status.json': (await import('../routes/(hdhomerun)/lineup_status.json/+server')).GET,
+	'/lineup.json': (await import('../routes/(hdhomerun)/lineup.json/+server')).GET
+};
 
 const USERNAME = 'testcurator';
 const EMAIL = 'curator@test.local';
@@ -55,6 +69,7 @@ let adminUserId = '';
 // idempotent) and reused by the streaming gate block.
 let mainKey = '';
 let streamingKey = '';
+let streamingKeyId = '';
 
 beforeEach(() => {
 	// Better Auth's database-backed limiter counts every auth request across
@@ -181,6 +196,7 @@ describe('hooks chain - API key authentication (arr-compatible)', () => {
 		expect(keys.streamingKey?.key).toMatch(/^cinephage_/);
 		mainKey = keys.mainKey!.key;
 		streamingKey = keys.streamingKey!.key;
+		streamingKeyId = keys.streamingKey!.id;
 	});
 
 	it('authenticates via the x-api-key header', async () => {
@@ -278,6 +294,209 @@ describe('hooks chain - streaming API key gate', () => {
 	});
 });
 
+describe('hooks chain - HDHomeRun tuner', () => {
+	function basic(key: string, username = 'tuner') {
+		return `Basic ${Buffer.from(`${username}:${key}`).toString('base64')}`;
+	}
+
+	function getTuner(
+		path: keyof typeof tunerHandlers,
+		headers?: Record<string, string>,
+		query = ''
+	) {
+		const { event } = harness.makeEvent('GET', `${path}${query}`, { headers });
+		event.route.id = `/(hdhomerun)${path}`;
+		const handler = tunerHandlers[path] as (event: RequestEvent) => Response | Promise<Response>;
+		return harness.withStore(event, () =>
+			harness.handle!({ event, resolve: async (resolved) => handler(resolved) })
+		);
+	}
+
+	it('advertises a checksum-valid device and a ready cable lineup without disclosing credentials', async () => {
+		const randomPrefix = vi.spyOn(crypto, 'randomInt').mockImplementationOnce(() => 0x1234567);
+		const response = await getTuner('/discover.json').finally(() => randomPrefix.mockRestore());
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			FriendlyName: 'Cinephage',
+			Manufacturer: 'TypeScript',
+			ModelNumber: 'Cinephage-Tuner',
+			FirmwareName: 'cinephage-hdhomerun',
+			FirmwareVersion: resolveAppVersion(),
+			DeviceID: '12345674', // libhdhomerun validator vector for the prefix 1234567.
+			BaseURL: 'http://localhost:5173',
+			LineupURL: 'http://localhost:5173/lineup.json',
+			TunerCount: 2
+		});
+		const status = await getTuner('/lineup_status.json');
+		expect(await status.json()).toEqual({
+			ScanInProgress: 0,
+			ScanPossible: 0,
+			Source: 'Cable',
+			SourceList: ['Cable']
+		});
+		const empty = await getTuner('/lineup.json', { authorization: basic(streamingKey) });
+		expect(await empty.json()).toEqual([]);
+		expect(empty.headers.get('cache-control')).toBe('no-store');
+	});
+
+	it('challenges missing, malformed, invalid, wrong-username and main credentials', async () => {
+		const rejected: Record<string, string>[] = [
+			{},
+			{ cookie: harness.cookieHeader(sessionCookies) },
+			{ 'x-api-key': streamingKey },
+			{ authorization: 'Basic !' },
+			{ authorization: basic('wrong-key') },
+			{ authorization: basic(streamingKey, 'wrong-user') },
+			{ authorization: basic(mainKey) }
+		];
+		for (const headers of rejected) {
+			const response = await getTuner('/lineup.json', headers, `?api_key=${streamingKey}`);
+			expect(response.status).toBe(401);
+			expect(response.headers.get('location')).toBeNull();
+			expect(response.headers.get('www-authenticate')).toMatch(/^Basic /);
+			expect(await response.text()).not.toContain(streamingKey);
+		}
+		const discovery = await getTuner('/discover.json', { authorization: basic('wrong-key') });
+		expect(discovery.status).toBe(401);
+		const unrelated = harness.makeEvent('GET', '/api/activity', {
+			headers: { authorization: basic(streamingKey) }
+		});
+		expect((await harness.callHandle(unrelated.event)).status).toBe(401);
+	});
+
+	it('falls back to the request origin when the saved export address is malformed', async () => {
+		const settings = getSystemSettingsService();
+		await settings.setExternalUrl('http://invalid host');
+		try {
+			const response = await getTuner('/discover.json');
+			expect(await response.json()).toMatchObject({
+				BaseURL: 'http://localhost:5173',
+				LineupURL: 'http://localhost:5173/lineup.json'
+			});
+		} finally {
+			await settings.setExternalUrl(null);
+		}
+	});
+
+	it('exports saved order and M3U numbers and keeps its identity across edits and key rotation', async () => {
+		const settings = getSystemSettingsService();
+		const base = 'https://cinephage.test/media';
+		await settings.setExternalUrl(base);
+		try {
+			const discover = await (await getTuner('/discover.json')).json();
+			expect(discover).toMatchObject({ BaseURL: base, LineupURL: `${base}/lineup.json` });
+
+			const accountId = 'tuner-test-account';
+			db.insert(livetvAccounts)
+				.values({ id: accountId, name: 'Tuner test', providerType: 'm3u' })
+				.run();
+			db.insert(livetvChannels)
+				.values([
+					{
+						id: 'provider',
+						accountId,
+						providerType: 'm3u',
+						externalId: 'provider',
+						name: 'Provider',
+						number: '12 HD'
+					},
+					{
+						id: 'custom',
+						accountId,
+						providerType: 'm3u',
+						externalId: 'custom',
+						name: 'Original',
+						number: '81'
+					},
+					{
+						id: 'fallback',
+						accountId,
+						providerType: 'm3u',
+						externalId: 'fallback',
+						name: 'Fallback',
+						number: '12345678-1234-1234-1234-123456789012'
+					}
+				])
+				.run();
+			db.insert(channelLineupItems)
+				.values([
+					{ id: 'provider-item', accountId, channelId: 'provider', position: 1, channelNumber: 12 },
+					{ id: 'fallback-item', accountId, channelId: 'fallback', position: 2, channelNumber: 20 },
+					{
+						id: 'custom-item',
+						accountId,
+						channelId: 'custom',
+						position: 3,
+						channelNumber: 30,
+						customName: 'Renamed'
+					}
+				])
+				.run();
+
+			const lineup = await getTuner('/lineup.json', { authorization: basic(streamingKey) });
+			const channels = [
+				{
+					GuideNumber: '12',
+					GuideName: 'Provider',
+					URL: `${base}/api/livetv/stream/provider-item.ts?api_key=${streamingKey}`
+				},
+				{
+					GuideNumber: '20',
+					GuideName: 'Fallback',
+					URL: `${base}/api/livetv/stream/fallback-item.ts?api_key=${streamingKey}`
+				},
+				{
+					GuideNumber: '30',
+					GuideName: 'Renamed',
+					URL: `${base}/api/livetv/stream/custom-item.ts?api_key=${streamingKey}`
+				}
+			];
+			expect(await lineup.json()).toEqual(channels);
+			const { event } = harness.makeEvent(
+				'GET',
+				`/api/livetv/playlist.m3u?api_key=${streamingKey}`
+			);
+			const m3uResponse = await playlist({
+				...event,
+				route: { id: '/api/livetv/playlist.m3u' }
+			});
+			const m3u = await m3uResponse.text();
+			expect([...m3u.matchAll(/tvg-chno="(\d+)"/g)].map((match) => match[1])).toEqual(
+				channels.map((channel) => channel.GuideNumber)
+			);
+			expect(m3u.split('\n').filter((line) => line.startsWith('https://'))).toEqual(
+				channels.map((channel) => channel.URL)
+			);
+
+			await channelLineupService.updateChannel('custom-item', { channelNumber: 1 });
+			const reordered = await getTuner('/lineup.json', { authorization: basic(streamingKey) });
+			const reorderedChannels = [{ ...channels[2], GuideNumber: '1' }, channels[0], channels[1]];
+			expect(await reordered.json()).toEqual(reorderedChannels);
+
+			const replacement = await regenerateRecoverableApiKey({
+				keyId: streamingKeyId,
+				userId: adminUserId,
+				headers: new Headers({ cookie: harness.cookieHeader(sessionCookies) })
+			});
+			expect(replacement?.key).toBeTruthy();
+			expect((await getTuner('/lineup.json', { authorization: basic(streamingKey) })).status).toBe(
+				401
+			);
+
+			const rescan = await getTuner('/lineup.json', { authorization: basic(replacement!.key) });
+			expect(await rescan.json()).toEqual(
+				reorderedChannels.map((channel) => ({
+					...channel,
+					URL: channel.URL.replace(streamingKey, replacement!.key)
+				}))
+			);
+			expect(await (await getTuner('/discover.json')).json()).toEqual(discover);
+		} finally {
+			await settings.setExternalUrl(null);
+		}
+	});
+});
+
 describe('hooks chain - multi-user readiness', () => {
 	// The admin plugin's user endpoints read the request event internally,
 	// so direct auth.api calls need the store wrapper.
@@ -350,6 +569,182 @@ describe('hooks chain - viewer API gate', () => {
 		}
 	});
 
+	it('lets a viewer negotiate playback and read playback capabilities', async () => {
+		const caps = harness.makeEvent('GET', '/api/playback/capabilities', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(caps.event)).status).toBe(200);
+
+		const start = harness.makeEvent('POST', '/api/playback/start', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({})
+		});
+		expect((await harness.callHandle(start.event)).status).toBe(200);
+
+		// Session playlist/segments/sidecars are readable and stop is callable.
+		const sessionFile = harness.makeEvent('GET', '/api/playback/session/pb_1/seg_00000.m4s', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(sessionFile.event)).status).toBe(200);
+
+		const sessionStop = harness.makeEvent('POST', '/api/playback/session/pb_1/stop', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({})
+		});
+		expect((await harness.callHandle(sessionStop.event)).status).toBe(200);
+
+		// Only the negotiation POST and the capabilities GET are allowlisted
+		// outside the session paths (session routes check ownership themselves).
+		const wrongMethod = harness.makeEvent('GET', '/api/playback/start', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(wrongMethod.event)).status).toBe(403);
+
+		const sessionDelete = harness.makeEvent('DELETE', '/api/playback/session/pb_1/stop', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(sessionDelete.event)).status).toBe(403);
+	});
+
+	it('lets a viewer manage their own notification connections, not the instance ones', async () => {
+		for (const [path, status] of [
+			['/api/user/notifications/connections', 200],
+			['/api/user/notifications/connections/nc_1/test', 200],
+			['/api/user/notifications/test', 200],
+			['/api/notifications/connections', 403],
+			['/api/notifications/connections/nc_1/test', 403]
+		] as const) {
+			const { event } = harness.makeEvent('POST', path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, path).toBe(status);
+		}
+	});
+
+	it('lets a viewer link and manage their own watchlists', async () => {
+		for (const [method, path] of [
+			['POST', '/api/user/watchlists/link'],
+			['PUT', '/api/user/watchlists/link'],
+			['PATCH', '/api/user/watchlists/w1'],
+			['DELETE', '/api/user/watchlists/w1'],
+			['POST', '/api/user/watchlists/w1/sync']
+		] as const) {
+			const { event } = harness.makeEvent(method, path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, `${method} ${path}`).toBe(200);
+		}
+	});
+
+	it('lets a viewer report a problem and withdraw it, but not close it', async () => {
+		for (const [method, path, status] of [
+			['POST', '/api/problem-reports', 200],
+			['DELETE', '/api/problem-reports/r1', 200],
+			['PATCH', '/api/problem-reports/r1', 403]
+		] as const) {
+			const { event } = harness.makeEvent(method, path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, method).toBe(status);
+		}
+	});
+
+	it('lets a viewer read the global language settings but not change them', async () => {
+		const read = harness.makeEvent('GET', '/api/subtitles/language-settings', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(read.event)).status).toBe(200);
+
+		const write = harness.makeEvent('PUT', '/api/subtitles/language-settings', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({ region: 'US' })
+		});
+		expect((await harness.callHandle(write.event)).status).toBe(403);
+	});
+
+	it('lets a viewer load cached TMDB images', async () => {
+		// The cache answers with the image, or a redirect to TMDB when it
+		// can't fetch it; either way the viewer gate must not refuse it.
+		const { event } = harness.makeEvent('GET', '/api/images/tmdb/w342/poster.jpg', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		const response = await harness.callHandle(event);
+		expect(response.status).not.toBe(403);
+		expect(response.status).not.toBe(401);
+	});
+
+	it('lets a viewer load music cover art, read-only', async () => {
+		const read = harness.makeEvent('GET', '/api/music/cover/release-group/abc/250', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(read.event)).status).toBe(200);
+
+		// The cover cache is a read surface only: writes stay admin-only.
+		for (const method of ['POST', 'DELETE'] as const) {
+			const { event } = harness.makeEvent(method, '/api/music/cover/release-group/abc/250', {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, method).toBe(403);
+		}
+	});
+
+	it('lets a viewer see music download status but not search or grab', async () => {
+		const read = harness.makeEvent('GET', '/api/music/downloads?albumId=abc', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(read.event)).status).not.toBe(403);
+
+		for (const path of [
+			'/api/music/albums/abc/grab',
+			'/api/music/albums/abc/search',
+			'/api/music/albums/abc/auto-search',
+			'/api/music/tracks/abc/search',
+			'/api/music/artists/abc/releases'
+		]) {
+			const { event } = harness.makeEvent('POST', path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json',
+					origin: 'http://localhost:5173'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, path).toBe(403);
+		}
+	});
+
 	it('lets a viewer set their own language', async () => {
 		const { event } = harness.makeEvent('POST', '/api/user/language', {
 			headers: {
@@ -368,6 +763,17 @@ describe('hooks chain - viewer API gate', () => {
 			headers: { cookie: harness.cookieHeader(viewerCookies) }
 		});
 		expect((await harness.callHandle(read.event)).status).toBe(200);
+
+		// Emby sign-in linking is self-scoped too (POST only).
+		const embyLink = harness.makeEvent('POST', '/api/user/media-server/emby-link', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'http://localhost:5173'
+			},
+			body: JSON.stringify({ username: 'viewer', password: 'x' })
+		});
+		expect((await harness.callHandle(embyLink.event)).status).toBe(200);
 
 		// But the admin per-user endpoint stays admin-only.
 		const adminRoute = harness.makeEvent('GET', '/api/settings/users/someone/media-server-link', {
@@ -427,6 +833,68 @@ describe('hooks chain - viewer API gate', () => {
 			expect(response.status, `${method} ${path}`).toBe(403);
 			const body = (await response.json()) as { code?: string };
 			expect(body.code, `${method} ${path}`).toBe('FORBIDDEN');
+		}
+	});
+
+	it('keeps viewers out of admin-only page sections, including data requests', async () => {
+		// SvelteKit's data endpoint honours a client-supplied invalidation mask
+		// that marks layout nodes "skip", so a layout-only guard never runs for
+		// /settings/.../__data.json?x-sveltekit-invalidated=0001. The pipeline
+		// gate must reject both the page and the data request.
+		const paths = [
+			'/settings/integrations/subtitle-providers',
+			'/settings/integrations/subtitle-providers/__data.json?x-sveltekit-invalidated=0001',
+			'/livetv/channels/__data.json?x-sveltekit-invalidated=0001'
+		];
+		for (const path of paths) {
+			const { event } = harness.makeEvent('GET', path, {
+				headers: { cookie: harness.cookieHeader(viewerCookies) }
+			});
+			await expect(harness.callHandle(event), path).rejects.toSatisfy((error: unknown) => {
+				expect(isHttpError(error)).toBe(true);
+				if (isHttpError(error)) expect(error.status).toBe(403);
+				return true;
+			});
+		}
+
+		// Admins still reach the same page and its data endpoint.
+		for (const path of paths) {
+			const { event } = harness.makeEvent('GET', path, {
+				headers: { cookie: harness.cookieHeader(sessionCookies) }
+			});
+			expect((await harness.callHandle(event)).status, path).toBe(200);
+		}
+	});
+
+	it('rejects cross-origin JSON writes even before a route runs', async () => {
+		// The old guard only checked form content types; a sibling-subdomain page
+		// (same-site, so SameSite=Lax cookies flow) could POST JSON or a bodyless
+		// action. Origin is checked for every unsafe method now.
+		const { event } = harness.makeEvent('POST', '/api/user/language', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json',
+				origin: 'https://evil.example'
+			},
+			body: JSON.stringify({ language: 'en' })
+		});
+		const response = await harness.callHandle(event);
+		expect(response.status).toBe(403);
+	});
+
+	it('does not let an encoded /api prefix bypass the admin gate', async () => {
+		// SvelteKit matches routes on the decoded path, so `/%61pi/...` reaches
+		// the same endpoint as `/api/...`. The gate compares event.url.pathname,
+		// which keeps the escape - without decoding first, every viewer can
+		// reach admin routes (and the tracker credentials they return).
+		for (const path of ['/%61pi/indexers', '/%61pi/queue', '/%61pi/filesystem/browse']) {
+			const { event } = harness.makeEvent('GET', path, {
+				headers: { cookie: harness.cookieHeader(viewerCookies) }
+			});
+			const response = await harness.callHandle(event);
+			expect(response.status, path).toBe(403);
+			const body = (await response.json()) as { code?: string };
+			expect(body.code, path).toBe('FORBIDDEN');
 		}
 	});
 
@@ -520,7 +988,9 @@ describe('hooks chain - viewer gate hardening', () => {
 			['GET', '/api/library%2Fmovies/../activity'],
 			['POST', '/api/discover'],
 			['DELETE', '/api/library/movies/abc'],
-			['PUT', '/api/system/status']
+			['PUT', '/api/system/status'],
+			['GET', '/api/images/tmdb/../../activity'],
+			['GET', '/api/images/other/w342/poster.jpg']
 		] as const;
 
 		for (const [method, path] of cases) {
@@ -580,6 +1050,130 @@ describe('hooks chain - viewer gate hardening', () => {
 		});
 		const allowedResponse = await harness.callHandle(allowed.event);
 		expect(allowedResponse.status).toBe(200);
+	});
+
+	it('lets a viewer read the live TV player surface and open/stop playback, but not admin live routes', async () => {
+		for (const [method, path] of [
+			['GET', '/api/livetv/player/info'],
+			['GET', '/api/livetv/player/channels'],
+			['GET', '/api/livetv/player/channels/item-1'],
+			['GET', '/api/livetv/player/guide'],
+			['POST', '/api/livetv/player/play'],
+			['POST', '/api/livetv/player/stop']
+		] as const) {
+			const { event } = harness.makeEvent(method, path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json'
+				},
+				body: method === 'POST' ? JSON.stringify({}) : undefined
+			});
+			const response = await harness.callHandle(event);
+			expect(response.status, `${method} ${path}`).toBe(200);
+		}
+
+		const accounts = harness.makeEvent('GET', '/api/livetv/accounts', {
+			headers: { cookie: harness.cookieHeader(viewerCookies) }
+		});
+		expect((await harness.callHandle(accounts.event)).status).toBe(403);
+
+		const listPost = harness.makeEvent('POST', '/api/livetv/player/channels', {
+			headers: {
+				cookie: harness.cookieHeader(viewerCookies),
+				'content-type': 'application/json'
+			},
+			body: JSON.stringify({})
+		});
+		expect((await harness.callHandle(listPost.event)).status).toBe(403);
+	});
+
+	it('accepts a signed play token on its own stream route only', async () => {
+		const viewerRow = db
+			.select()
+			.from(user)
+			.all()
+			.find((row) => row.username === 'hookviewer')!;
+		const accountId = 'play-token-account';
+		db.insert(livetvAccounts)
+			.values({ id: accountId, name: 'Play token test', providerType: 'm3u' })
+			.run();
+		db.insert(livetvChannels)
+			.values([
+				{
+					id: 'play-chan-1',
+					accountId,
+					providerType: 'm3u',
+					externalId: 'pc1',
+					name: 'Play One'
+				},
+				{
+					id: 'play-chan-2',
+					accountId,
+					providerType: 'm3u',
+					externalId: 'pc2',
+					name: 'Play Two'
+				}
+			])
+			.run();
+		db.insert(channelLineupItems)
+			.values([
+				{
+					id: 'play-item-1',
+					accountId,
+					channelId: 'play-chan-1',
+					position: 101,
+					channelNumber: 99
+				},
+				{
+					id: 'play-item-2',
+					accountId,
+					channelId: 'play-chan-2',
+					position: 102,
+					channelNumber: 100
+				}
+			])
+			.run();
+
+		const service = getPlaySessionService();
+		const session = service.create({
+			userId: viewerRow.id,
+			lineupItemId: 'play-item-1',
+			ttlMs: 60 * 60 * 1000
+		});
+		const { token } = mintLivePlayToken({
+			userId: viewerRow.id,
+			lineupItemId: 'play-item-1',
+			sessionId: session.id
+		});
+		const encoded = encodeURIComponent(token);
+
+		const ok = harness.makeEvent('GET', `/api/livetv/stream/play-item-1?token=${encoded}`);
+		expect((await harness.callHandle(ok.event)).status).toBe(200);
+
+		const okExt = harness.makeEvent('GET', `/api/livetv/stream/play-item-1.ts?token=${encoded}`);
+		expect((await harness.callHandle(okExt.event)).status).toBe(200);
+
+		const okSegment = harness.makeEvent(
+			'GET',
+			`/api/livetv/stream/play-item-1/segment.ts?url=https%3A%2F%2Fcdn.test%2Fseg.ts&token=${encoded}`
+		);
+		expect((await harness.callHandle(okSegment.event)).status).toBe(200);
+
+		const noCredential = harness.makeEvent('GET', '/api/livetv/stream/play-item-1');
+		expect((await harness.callHandle(noCredential.event)).status).toBe(401);
+
+		const wrongChannel = harness.makeEvent(
+			'GET',
+			`/api/livetv/stream/play-item-2?token=${encoded}`
+		);
+		expect((await harness.callHandle(wrongChannel.event)).status).toBe(401);
+
+		const bogus = harness.makeEvent('GET', '/api/livetv/stream/play-item-1?token=bogus');
+		expect((await harness.callHandle(bogus.event)).status).toBe(401);
+
+		service.stop(session.id, viewerRow.id);
+		const afterStop = harness.makeEvent('GET', `/api/livetv/stream/play-item-1?token=${encoded}`);
+		expect((await harness.callHandle(afterStop.event)).status).toBe(401);
 	});
 
 	it('a banned viewer loses their live session immediately', async () => {

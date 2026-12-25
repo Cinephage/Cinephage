@@ -18,14 +18,40 @@ settings:
   - name: password
     type: password
     label: Password
+  # Optional escape hatch. RuTracker's login POST is the page Cloudflare
+  # challenges hardest, so on some connections no login succeeds no matter what
+  # we do - while a session cookie minted by a real browser on the same
+  # connection works. Paste it here ("bb_data=...; bb_guid=...") and the login
+  # form is skipped entirely. Leave empty to log in normally.
+  - name: cookie
+    type: password
+    label: Session cookie (optional)
   - name: stripcyrillic
     type: checkbox
     label: Strip Cyrillic Letters
     default: false
-  - name: usemagnetlinks
+  # When no .torrent can be fetched (dl.php answering with a page), RuTracker's
+  # magnet selector is the only link left. A magnet carries no file list and no
+  # personal announce, so a grab that falls back to one downloads the whole pack
+  # without per-episode selection. Uncheck to fail such a grab instead and let
+  # monitoring retry - the next cycle often gets the real .torrent, but nothing
+  # downloads this cycle.
+  - name: magnetFallback
     type: checkbox
-    label: Use Magnet Links
-    default: false
+    label: Allow magnet fallback
+    default: true
+
+# Behaviour this definition opts into, so the runtime never has to recognise the
+# tracker by name or host. See src/lib/server/indexers/features.ts.
+features:
+  # Season packs are living topics: the author re-creates the torrent as episodes
+  # air, so "1..K of N" is complete for an ongoing season and a pack grab should
+  # select every wanted episode inside it.
+  livingSeasonPacks: true
+  # Download links are forum endpoints (/viewtopic.php, /dl.php?t=): normalise
+  # those paths, and fetch the details page first because the direct link is
+  # transient.
+  forumDownloadLinks: true
 
 caps:
   modes:
@@ -34,6 +60,20 @@ caps:
     tv-search: [q, season, ep]
     music-search: [q]
     book-search: [q]
+
+  # Search is free text only ("nm"), and topic titles read
+  # "Show / Сезон: 1 / Серии: 1-7 из 8" - an Sxx/Eyy token in the query matches
+  # nothing. Declaring no episode formats stops the orchestrator from paying for
+  # a variant that always returns zero rows; season filtering happens on the
+  # returned releases instead.
+  searchFormats:
+    episode: []
+
+  # Audio is declared for music-search eligibility only; no music forum ids are
+  # mapped, so a music search stays unscoped (searches every forum).
+  categories:
+    '3000': Audio
+
   categorymappings:
     # === MOVIES ===
     # Russian Cinema (Movies)
@@ -378,6 +418,11 @@ login:
     login_username: '{{ .Config.username }}'
     login_password: '{{ .Config.password }}'
     login: 'Login'
+    # phpBB2 only issues the long-lived bb_data cookie (1 year) when the
+    # "remember me" checkbox is set. Without it the session is a short-lived
+    # bb_session and every expiry means another trip through login.php - which
+    # is exactly the page Cloudflare challenges.
+    autologin: 'on'
     redirect: 'index.php'
   test:
     path: /forum/index.php
@@ -389,8 +434,14 @@ search:
       method: get
   inputs:
     nm: '{{ .Keywords }}'
-    # Categories are not filtered in search - RuTracker searches all torrents
-    # and we filter by category in the results
+    # Search is free text, but it must not span every forum. RuTracker returns
+    # the newest matches site-wide, so a TV query is drowned by music and movies
+    # and the show never reaches the first page: searching "Озарк" returned 50
+    # Ozark music/audiobook topics and zero series, and the TV filter then
+    # dropped every row. Scope the request to the forums that map to the
+    # categories the search type asked for; a basic text search has no
+    # categories and still searches everything.
+    $raw: '{{ range .Categories }}f[]={{ . }}&{{ end }}'
   keywordsfilters:
     - name: re_replace
       args: ['[^a-zA-Zа-яА-ЯёЁ0-9]+', '%']
@@ -402,13 +453,11 @@ search:
     title:
       selector: td.t-title-col div.t-title a.tLink
       filters:
-        # PHASE 1: Extract season/episode info FIRST (preserve this data)
-        - name: re_replace
-          args: ["(?i)\\s*[СС]езоны?:?\\s*(\\d+).+?[СС]ери[ия]:?\\s*(\\d+-?\\d*)", ' S$1E$2']
-        - name: re_replace
-          args: ["(?i)\\s*[СС]езоны?:?\\s*(\\d+)", ' S$1']
-        - name: re_replace
-          args: ["(?i)\\s*[СС]ери[ия]:?\\s*(\\d+-?\\d*)", ' E$1']
+        # PHASE 1: season/episode handling is now done natively by the release
+        # parser (episode.ts Russian patterns: season ranges, comma lists,
+        # "Сери[ия]" episode ranges with totals, word style). The former
+        # collapse filters (Сезон→S$1, Сери→E$1) destroyed multi-season ranges
+        # and season-less episode ranges before the parser ever saw them.
         - name: re_replace
           args: ["(?i)\\s*ТВ-?(\\d+)", ' S$1']
         - name: re_replace
@@ -469,11 +518,11 @@ search:
               ''
             ]
 
-        # PHASE 3: Clean up metadata after slash (CONTEXT-AWARE)
-        # Only removes if contains season/episode/metadata keywords
-        # FIX: Previously stripped everything after last slash - now specific to metadata
-        - name: re_replace
-          args: ["(?i)\\s*/\\s*(?:Сезон|Сезоны|Season|Серии|Серия|Episode|Эпизод)[^/]{0,80}$", '']
+        # PHASE 3 (removed): the old "/ Сезон|Серии …$" tail strip destroyed the
+        # very season/episode data the parser now reads natively (it only ever
+        # worked because PHASE 1 converted the Cyrillic to S/E tokens first).
+        # Title cleanup is handled by extractTitleBeforeEpisode, which cuts
+        # before the earliest episode marker - including the Russian patterns.
 
         # PHASE 4: Normalize quality tags (preserve these at end)
         - name: re_replace
@@ -483,9 +532,18 @@ search:
         - name: re_replace
           args: ["(BDRip|BD\\d|BD\\-?Rip)", 'BDRip']
 
-        # PHASE 5: Handle Cyrillic conditionally (respects user setting)
+        # PHASE 5: Handle Cyrillic conditionally (respects user setting).
+        # The season/episode words are structure, not name: the release parser
+        # reads the Russian markers natively, so stripping them made every
+        # Russian title unparseable ("Сезон: 4 / Серии: 1-14 из 14" -> ": 4 /
+        # : 1-14 14") and every RuTracker TV row unusable with the setting on.
+        # Strip the rest of the Cyrillic only.
         - name: re_replace
-          args: ['[А-Яа-яЁё]+', '{{ if .Config.stripcyrillic }}{{ else }}$&{{ end }}']
+          args:
+            [
+              '(?i)(?<![А-Яа-яЁё])(?!(?:сезон[ыа]?|сери[яи]|из)(?![А-Яа-яЁё]))[А-Яа-яЁё]+',
+              '{{ if .Config.stripcyrillic }}{{ else }}$&{{ end }}'
+            ]
 
         # PHASE 6: Clean up remaining formatting artifacts
         - name: re_replace
@@ -519,8 +577,11 @@ search:
       selector: td.tor-size a.tr-dl
       attribute: href
       filters:
+        # Anchors arrive as dl.php?t=N, /forum/dl.php?t=N or an absolute URL
+        # depending on the page and mirror. The origin and /forum are both
+        # optional here, so prepending the site link cannot double it up (#663).
         - name: re_replace
-          args: ['^/?dl\.php', '/forum/dl.php']
+          args: ['^(?:https?://[^/]+)?(?:/forum)?/?dl\.php', '/forum/dl.php']
         - name: prepend
           args: '{{ re_replace .Config.sitelink "/$" "" }}'
     details:
@@ -528,7 +589,7 @@ search:
       attribute: href
       filters:
         - name: re_replace
-          args: ['^/?viewtopic\.php', '/forum/viewtopic.php']
+          args: ['^(?:https?://[^/]+)?(?:/forum)?/?viewtopic\.php', '/forum/viewtopic.php']
         - name: prepend
           args: '{{ re_replace .Config.sitelink "/$" "" }}'
     category:
@@ -570,11 +631,11 @@ download:
   downloadVariablesFrom: details
   downloadVariables:
     - name: downloadUrl
-      selector: a.dl-stub[href*="dl.php?t="], a.dl-link[href*="dl.php?t="]
+      selector: a.tr-dl[href*="dl.php?t="], a.dl-stub[href*="dl.php?t="], a.dl-link[href*="dl.php?t="]
       attribute: href
       filters:
         - name: re_replace
-          args: ['^/?dl\.php', '/forum/dl.php']
+          args: ['^(?:https?://[^/]+)?(?:/forum)?/?dl\.php', '/forum/dl.php']
         - name: prepend
           args: '{{ re_replace .Config.sitelink "/$" "" }}'
   selectors:

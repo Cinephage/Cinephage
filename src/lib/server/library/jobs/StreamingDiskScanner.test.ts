@@ -84,7 +84,7 @@ describe('StreamingDiskScanner', () => {
 		await mkdir(join(root, 'Extras'), { recursive: true });
 		await writeFile(join(root, 'Extras', 'behind.mkv'), fakeVideo);
 
-		const scanner = new StreamingDiskScanner();
+		const scanner = new StreamingDiskScanner({ mediaType: 'tv' });
 		const allFiles: Array<{ relativePath: string }> = [];
 		for await (const batch of scanner.scan(root)) {
 			allFiles.push(...batch);
@@ -147,6 +147,171 @@ describe('StreamingDiskScanner', () => {
 		expect(batches[0]).toHaveLength(2);
 		expect(batches[1]).toHaveLength(2);
 		expect(batches[2]).toHaveLength(1);
+
+		await cleanup(root);
+	});
+});
+
+describe('StreamingDiskScanner extras filtering', () => {
+	it('skips the standard extras folders beside a movie', async () => {
+		const root = await createTempDir();
+		const movie = join(root, 'Inception (2010)');
+		await mkdir(movie, { recursive: true });
+		await writeFile(join(movie, 'Inception (2010) 1080p.mkv'), fakeVideo);
+
+		for (const folder of [
+			'Extras',
+			'Featurettes',
+			'Behind The Scenes',
+			'Deleted Scenes',
+			'Interviews',
+			'Scenes',
+			'Shorts',
+			'Trailers',
+			'Teasers',
+			'Bloopers',
+			'Outtakes',
+			'Gag Reel',
+			'Other',
+			'Bonus',
+			'Bonus Features',
+			'Special Features',
+			'Sample'
+		]) {
+			await mkdir(join(movie, folder), { recursive: true });
+			await writeFile(join(movie, folder, 'clip.mkv'), fakeVideo);
+		}
+
+		const scanner = new StreamingDiskScanner();
+		const allFiles: Array<{ relativePath: string }> = [];
+		for await (const batch of scanner.scan(root)) {
+			allFiles.push(...batch);
+		}
+
+		expect(allFiles.map((file) => file.relativePath)).toEqual([
+			join('Inception (2010)', 'Inception (2010) 1080p.mkv')
+		]);
+
+		await cleanup(root);
+	});
+
+	it('skips extras delivered as files', async () => {
+		const root = await createTempDir();
+		await mkdir(join(root, 'Inception (2010)'), { recursive: true });
+		for (const name of [
+			'Inception (2010) 1080p.mkv',
+			'Inception (2010) - Trailer.mkv',
+			'Inception (2010) - Behind The Scenes.mkv',
+			'Inception (2010).sample.mkv',
+			'sample.mkv',
+			'sample-inception.mkv'
+		]) {
+			await writeFile(join(root, 'Inception (2010)', name), fakeVideo);
+		}
+
+		const scanner = new StreamingDiskScanner();
+		const allFiles: Array<{ relativePath: string }> = [];
+		for await (const batch of scanner.scan(root)) {
+			allFiles.push(...batch);
+		}
+
+		expect(allFiles.map((file) => file.relativePath)).toEqual([
+			join('Inception (2010)', 'Inception (2010) 1080p.mkv')
+		]);
+
+		await cleanup(root);
+	});
+
+	it('keeps a TV episode whose title ends in an extras word', async () => {
+		const root = await createTempDir();
+		await mkdir(join(root, 'Season 06'), { recursive: true });
+		await writeFile(
+			join(
+				root,
+				'Season 06',
+				'South Park (1997) - S06E05 - The New Terrance and Phillip Movie Trailer.strm'
+			),
+			fakeVideo
+		);
+
+		const scanner = new StreamingDiskScanner({ mediaType: 'tv' });
+		const allFiles: Array<{ relativePath: string }> = [];
+		for await (const batch of scanner.scan(root)) {
+			allFiles.push(...batch);
+		}
+
+		expect(allFiles).toHaveLength(1);
+
+		await cleanup(root);
+	});
+
+	it('keeps a title that only contains an extras word', async () => {
+		const root = await createTempDir();
+		await mkdir(join(root, 'The Trailer Park Boys (2006)'), { recursive: true });
+		await writeFile(
+			join(root, 'The Trailer Park Boys (2006)', 'The Trailer Park Boys (2006).mkv'),
+			fakeVideo
+		);
+		await mkdir(join(root, 'The Sample (2019)'), { recursive: true });
+		await writeFile(join(root, 'The Sample (2019)', 'The Sample (2019).mkv'), fakeVideo);
+		await writeFile(join(root, 'Interview (2007).mkv'), fakeVideo);
+
+		const scanner = new StreamingDiskScanner();
+		const allFiles: Array<{ relativePath: string }> = [];
+		for await (const batch of scanner.scan(root)) {
+			allFiles.push(...batch);
+		}
+
+		expect(allFiles).toHaveLength(3);
+
+		await cleanup(root);
+	});
+
+	it('keeps a movie whose title is an extras word', async () => {
+		const root = await createTempDir();
+		// A year-less folder and a year-less file: the title is the whole name, so
+		// neither the folder rule nor the file rule may claim it.
+		await mkdir(join(root, 'The Interview'), { recursive: true });
+		await writeFile(join(root, 'The Interview', 'The Interview.mkv'), fakeVideo);
+		await mkdir(join(root, 'Shorts'), { recursive: true });
+		await writeFile(join(root, 'Shorts', 'Shorts.mkv'), fakeVideo);
+		await mkdir(join(root, 'Shorts (2009)'), { recursive: true });
+		await writeFile(join(root, 'Shorts (2009)', 'Shorts (2009).mkv'), fakeVideo);
+		await writeFile(join(root, 'The Trailer.mkv'), fakeVideo);
+
+		const scanner = new StreamingDiskScanner({ mediaType: 'movie' });
+		const allFiles: Array<{ relativePath: string }> = [];
+		for await (const batch of scanner.scan(root)) {
+			allFiles.push(...batch);
+		}
+
+		expect(allFiles.map((file) => file.relativePath).sort()).toEqual([
+			join('Shorts (2009)', 'Shorts (2009).mkv'),
+			join('Shorts', 'Shorts.mkv'),
+			join('The Interview', 'The Interview.mkv'),
+			'The Trailer.mkv'
+		]);
+
+		await cleanup(root);
+	});
+
+	it('drops the extras of a film whose title is an extras word', async () => {
+		const root = await createTempDir();
+		const movie = join(root, 'The Interview (2014)');
+		await mkdir(movie, { recursive: true });
+		await writeFile(join(movie, 'The Interview (2014).mkv'), fakeVideo);
+		await writeFile(join(movie, 'The Interview (2014) - Interview.mkv'), fakeVideo);
+		await writeFile(join(movie, 'The Interview (2014).trailer.mkv'), fakeVideo);
+
+		const scanner = new StreamingDiskScanner({ mediaType: 'movie' });
+		const allFiles: Array<{ relativePath: string }> = [];
+		for await (const batch of scanner.scan(root)) {
+			allFiles.push(...batch);
+		}
+
+		expect(allFiles.map((file) => file.relativePath)).toEqual([
+			join('The Interview (2014)', 'The Interview (2014).mkv')
+		]);
 
 		await cleanup(root);
 	});

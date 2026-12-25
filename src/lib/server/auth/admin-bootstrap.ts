@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import { count, eq } from 'drizzle-orm';
+import { and, count, eq, isNull, or } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { user } from '#lib/server/db/schema.js';
 
@@ -105,7 +105,10 @@ export async function getAdminCount(): Promise<number> {
 	const [{ value: adminCount }] = await db
 		.select({ value: count() })
 		.from(user)
-		.where(eq(user.role, 'admin'));
+		// A banned admin cannot sign in, so it must not satisfy the
+		// "last admin" guard - otherwise banning every other admin and
+		// self-deleting strands the instance.
+		.where(and(eq(user.role, 'admin'), or(eq(user.banned, 0), isNull(user.banned))));
 	return adminCount;
 }
 

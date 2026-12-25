@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { hasActiveDiscoverFilters, isDefaultView, parseDiscoverParams } from './discoverParams.js';
+import {
+	hasActiveDiscoverFilters,
+	isDefaultView,
+	parseDiscoverParams,
+	parseKeywordIds
+} from './discoverParams.js';
 
 function paramsFrom(query: string) {
 	return parseDiscoverParams(new URLSearchParams(query));
@@ -17,6 +22,18 @@ describe('parseDiscoverParams', () => {
 	});
 });
 
+describe('parseKeywordIds', () => {
+	it('splits comma- and pipe-separated id lists', () => {
+		expect(parseKeywordIds('207317,260365')).toEqual([207317, 260365]);
+		expect(parseKeywordIds('207317|260365|255088')).toEqual([207317, 260365, 255088]);
+	});
+
+	it('drops junk instead of returning NaN', () => {
+		expect(parseKeywordIds('207317,,abc|')).toEqual([207317]);
+		expect(parseKeywordIds(null)).toEqual([]);
+	});
+});
+
 describe('isDefaultView', () => {
 	it('stays default when no filters are set', () => {
 		expect(isDefaultView(new URLSearchParams(''), paramsFrom(''))).toBe(true);
@@ -25,6 +42,17 @@ describe('isDefaultView', () => {
 	it('leaves the default view when a network filter is present', () => {
 		const search = new URLSearchParams('with_networks=56');
 		expect(isDefaultView(search, paramsFrom('with_networks=56'))).toBe(false);
+	});
+
+	it('keeps the default view for an explicit "no origin language" marker', () => {
+		const search = new URLSearchParams('with_original_language=none');
+		expect(isDefaultView(search, paramsFrom('with_original_language=none'))).toBe(true);
+		expect(
+			isDefaultView(
+				new URLSearchParams('with_original_language=en'),
+				paramsFrom('with_original_language=en')
+			)
+		).toBe(false);
 	});
 });
 

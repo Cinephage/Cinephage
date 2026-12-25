@@ -117,6 +117,24 @@ describe('GET /api/streaming/library/movie/[fileId]', () => {
 		expect(res.status).toBe(404);
 	});
 
+	it('serves .strm shortcut text so a signed-in player can resolve its target', async () => {
+		// The shortcut's streaming API key is the streaming credential; the
+		// player reads the text and approves the keyed target, like Jellyfin.
+		const shortcut = 'http://127.0.0.1:3000/api/streaming/session/movie/12345?api_key=secret-key';
+		writeFileSync(join(TEST_DIR, 'Movie.strm'), shortcut);
+		await testDb.db.insert(movieFiles).values({
+			id: 'mf-strm',
+			movieId: MOVIE_ID,
+			relativePath: 'Movie.strm',
+			size: shortcut.length
+		});
+		const res = await callGet('mf-strm');
+		expect(res.status).toBe(200);
+		expect(await res.text()).toBe(shortcut);
+		const head = await callHead('mf-strm');
+		expect(head.status).toBe(200);
+	});
+
 	it('returns 200 with full content and correct headers', async () => {
 		const res = await callGet(FILE_ID);
 

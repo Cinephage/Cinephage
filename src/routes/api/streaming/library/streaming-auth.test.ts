@@ -1,5 +1,5 @@
 /**
- * Auth integration tests for /api/streaming/library/* endpoints.
+ * Auth integration tests for /api/streaming/library/* and music track stream endpoints.
  *
  * These tests exercise the full authentication path:
  *   hooks.server.ts (API-key validation -> locals population) -> route handler
@@ -8,8 +8,10 @@
  * by injecting admin locals directly. Here we verify that:
  *   - A valid Media Streaming key (streaming: ['*']) is accepted
  *   - A valid Main API key (default: ['*']) is accepted via the fallback check
- *   - A missing key returns 401
- *   - An invalid / wrong-permission key returns 401
+ *   - A signed-in session cookie (admin or viewer) is accepted with no key
+ *   - A banned session is rejected (403)
+ *   - A missing key + no session returns 401
+ *   - An invalid / wrong-permission key returns 401, even with a session cookie
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
@@ -58,10 +60,12 @@ const MAIN_KEY = 'cinephage_main_key';
 const BAD_KEY = 'cinephage_bad_key';
 
 const verifyApiKeyMock = vi.fn();
+const getSessionMock = vi.fn();
 
 vi.mock('#lib/server/auth/index.js', () => ({
 	auth: {
 		api: {
+			getSession: getSessionMock,
 			verifyApiKey: verifyApiKeyMock
 		}
 	},
@@ -71,12 +75,24 @@ vi.mock('#lib/server/auth/index.js', () => ({
 
 vi.mock('#lib/server/auth/session-helpers.js', () => ({
 	createSupportId: vi.fn(() => 'test-support-id'),
-	setAuthenticatedLocals: vi.fn(),
+	setAuthenticatedLocals: vi.fn(
+		(
+			event: { locals: App.Locals },
+			session: { user: App.Locals['user']; session: App.Locals['session'] },
+			apiKey: string | null
+		) => {
+			event.locals.user = session.user;
+			event.locals.session = session.session;
+			event.locals.apiKey = apiKey;
+			event.locals.apiKeyPermissions = null;
+		}
+	),
 	clearAuthenticatedLocals: vi.fn(),
-	// hooks.server.ts calls this unconditionally on every response (issue
-	// #596's local-HTTP Secure-cookie strip); these tests never set cookies,
-	// so a pass-through is the correct fake.
-	stripSecureCookiesForLocalHttp: vi.fn((_event: unknown, response: Response) => response)
+	// hooks.server.ts calls this unconditionally on every response (it decides
+	// the Secure attribute per request, #720); these tests never set cookies, so
+	// a pass-through is the correct fake.
+	applyCookieSecurity: vi.fn((_event: unknown, response: Response) => response),
+	shouldSecureCookies: vi.fn(() => false)
 }));
 
 vi.mock('#lib/server/services/initializer.js', () => ({
@@ -98,7 +114,7 @@ vi.mock('#lib/server/security/headers.js', () => ({
 }));
 
 vi.mock('#lib/server/utils/origin.js', () => ({
-	isTrustedOrigin: vi.fn().mockReturnValue(true)
+	isTrustedRequestOrigin: vi.fn().mockReturnValue(true)
 }));
 
 vi.mock('#lib/server/hooks/error-handler.js', () => ({
@@ -154,9 +170,30 @@ afterAll(() => {
 	destroyTestDb(testDb);
 });
 
+const ADMIN_SESSION = {
+	user: { id: 'u-admin', role: 'admin', banned: false, language: null },
+	session: { id: 's-admin' }
+};
+const USER_SESSION = {
+	user: { id: 'u-viewer', role: 'user', banned: false, language: null },
+	session: { id: 's-viewer' }
+};
+const BANNED_SESSION = {
+	user: { id: 'u-banned', role: 'user', banned: true, language: null },
+	session: { id: 's-banned' }
+};
+
 beforeEach(async () => {
 	clearTestDb(testDb);
 	vi.clearAllMocks();
+
+	getSessionMock.mockImplementation(async ({ headers }: { headers: Headers }) => {
+		const cookie = headers.get('cookie');
+		if (cookie === 'session=admin') return ADMIN_SESSION;
+		if (cookie === 'session=user') return USER_SESSION;
+		if (cookie === 'session=banned') return BANNED_SESSION;
+		return null;
+	});
 
 	// Default: streaming key valid, main key valid, bad key invalid
 	verifyApiKeyMock.mockImplementation(
@@ -206,11 +243,17 @@ beforeEach(async () => {
 	});
 });
 
-function makeEvent(method: string, apiKey: string | null): Parameters<typeof handle>[0]['event'] {
+function makeEvent(
+	method: string,
+	apiKey: string | null,
+	cookie?: string,
+	path = `/api/streaming/library/movie/${FILE_ID}`
+): Parameters<typeof handle>[0]['event'] {
 	const headers = new Headers();
 	if (apiKey) headers.set('x-api-key', apiKey);
+	if (cookie) headers.set('cookie', cookie);
 
-	const request = new Request(`http://localhost/api/streaming/library/movie/${FILE_ID}`, {
+	const request = new Request(`http://localhost${path}`, {
 		method,
 		headers
 	});
@@ -237,8 +280,12 @@ function makeEvent(method: string, apiKey: string | null): Parameters<typeof han
 	} as any;
 }
 
-async function callViaHooks(method: string, apiKey: string | null): Promise<Response> {
-	const event = makeEvent(method, apiKey);
+async function callViaHooks(
+	method: string,
+	apiKey: string | null,
+	cookie?: string
+): Promise<Response> {
+	const event = makeEvent(method, apiKey, cookie);
 	const handler = method === 'HEAD' ? HEAD : GET;
 
 	return handle({
@@ -282,18 +329,94 @@ describe('streaming library auth - Main API Key', () => {
 });
 
 describe('streaming library auth - rejected requests', () => {
-	it('GET: returns 401 when no API key is provided', async () => {
+	it('GET: returns 401 when no API key and no session are provided', async () => {
 		const res = await callViaHooks('GET', null);
 		expect(res.status).toBe(401);
 	});
 
-	it('HEAD: returns 401 when no API key is provided', async () => {
+	it('HEAD: returns 401 when no API key and no session are provided', async () => {
 		const res = await callViaHooks('HEAD', null);
 		expect(res.status).toBe(401);
 	});
 
 	it('GET: returns 401 for an invalid key', async () => {
 		const res = await callViaHooks('GET', BAD_KEY);
+		expect(res.status).toBe(401);
+	});
+
+	it('GET: returns 401 for an invalid key even with a valid session cookie', async () => {
+		const res = await callViaHooks('GET', BAD_KEY, 'session=admin');
+		expect(res.status).toBe(401);
+		expect(getSessionMock).not.toHaveBeenCalled();
+	});
+});
+
+describe('streaming library auth - signed-in session cookie', () => {
+	it('GET: accepts an admin session with no API key', async () => {
+		const res = await callViaHooks('GET', null, 'session=admin');
+		expect(res.status).toBe(200);
+		expect(res.headers.get('Accept-Ranges')).toBe('bytes');
+		expect(verifyApiKeyMock).not.toHaveBeenCalled();
+	});
+
+	it('HEAD: accepts an admin session with no API key', async () => {
+		const res = await callViaHooks('HEAD', null, 'session=admin');
+		expect(res.status).toBe(200);
+		expect(res.headers.get('Content-Length')).toBe(String(TEST_CONTENT.length));
+	});
+
+	it('GET: accepts a non-admin viewer session with no API key', async () => {
+		const res = await callViaHooks('GET', null, 'session=user');
+		expect(res.status).toBe(200);
+	});
+
+	it('HEAD: accepts a non-admin viewer session with no API key', async () => {
+		const res = await callViaHooks('HEAD', null, 'session=user');
+		expect(res.status).toBe(200);
+	});
+
+	it('GET: rejects a banned session with 403', async () => {
+		const res = await callViaHooks('GET', null, 'session=banned');
+		expect(res.status).toBe(403);
+	});
+
+	it('GET: returns 401 for an unknown or expired session cookie', async () => {
+		const res = await callViaHooks('GET', null, 'session=expired');
+		expect(res.status).toBe(401);
+	});
+});
+
+describe('streaming music track auth', () => {
+	const PATH = '/api/streaming/music/track/auth-track-1/stream';
+
+	// Only the hooks layer is under test here, so the route handler is stubbed.
+	async function callTrack(
+		method: string,
+		apiKey: string | null,
+		cookie?: string
+	): Promise<Response> {
+		const event = makeEvent(method, apiKey, cookie, PATH);
+		return handle({ event, resolve: async () => new Response(null, { status: 200 }) });
+	}
+
+	it.each(['GET', 'HEAD'])('%s: accepts a viewer session with no API key', async (method) => {
+		const res = await callTrack(method, null, 'session=user');
+		expect(res.status).toBe(200);
+		expect(verifyApiKeyMock).not.toHaveBeenCalled();
+	});
+
+	it('GET: still accepts a streaming key, as used by .strm files', async () => {
+		const res = await callTrack('GET', STREAMING_KEY);
+		expect(res.status).toBe(200);
+	});
+
+	it('GET: returns 401 with neither a key nor a session', async () => {
+		const res = await callTrack('GET', null);
+		expect(res.status).toBe(401);
+	});
+
+	it('GET: returns 401 for an invalid key even with a valid session cookie', async () => {
+		const res = await callTrack('GET', BAD_KEY, 'session=admin');
 		expect(res.status).toBe(401);
 	});
 });

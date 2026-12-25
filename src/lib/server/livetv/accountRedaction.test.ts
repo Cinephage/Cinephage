@@ -1,7 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { createTestDb, destroyTestDb } from '../../../test/db-helper';
 import { redactAccountSecrets } from './accountRedaction';
 import { recordToAccount } from './LiveTvAccountManager';
 import type { LivetvAccountRecord } from '#lib/server/db/schema.js';
+
+// recordToAccount reads the per-account stream limit from the settings table:
+// give it its own in-memory database instead of whatever data/cinephage.db holds.
+const testDb = createTestDb();
+
+vi.mock('#lib/server/db/index.js', () => ({
+	get db() {
+		return testDb.db;
+	}
+}));
+
+afterAll(() => destroyTestDb(testDb));
 
 function baseRecord(overrides: Partial<LivetvAccountRecord> = {}): LivetvAccountRecord {
 	return {

@@ -16,6 +16,7 @@
 		updateExternalUrl,
 		updateArrCompatEnabled
 	} from '#lib/api/settings.js';
+	import MailServerSection from './MailServerSection.svelte';
 
 	let { data }: { data: LayoutData } = $props();
 
@@ -299,11 +300,11 @@
 			<div
 				class="mt-3 flex flex-col gap-3 text-sm text-base-content/70 sm:flex-row sm:items-center sm:justify-between"
 			>
-				<span
-					>{m.settings_system_created()}: {data.mainApiKey?.createdAt
+				<span>
+					{m.settings_system_created()}: {data.mainApiKey?.createdAt
 						? formatDisplayDate(String(data.mainApiKey.createdAt))
-						: m.common_na()}</span
-				>
+						: m.common_na()}
+				</span>
 				<button
 					class="btn gap-2 btn-sm btn-warning"
 					onclick={() => promptRegenerate('main')}
@@ -385,13 +386,14 @@
 						<span class="badge badge-sm badge-success">{m.settings_system_permEpg()}</span>
 					</li>
 					<li>
-						<span class="badge badge-sm badge-success">{m.settings_system_permLiveTvStreams()}</span
-						>
+						<span class="badge badge-sm badge-success">
+							{m.settings_system_permLiveTvStreams()}
+						</span>
 					</li>
 					<li>
-						<span class="badge badge-sm badge-success"
-							>{m.settings_system_permStreamingContent()}</span
-						>
+						<span class="badge badge-sm badge-success">
+							{m.settings_system_permStreamingContent()}
+						</span>
 					</li>
 					<li>
 						<span class="badge badge-sm badge-error">{m.settings_system_permNoLibrary()}</span>
@@ -405,11 +407,11 @@
 			<div
 				class="mt-3 flex flex-col gap-3 text-sm text-base-content/70 sm:flex-row sm:items-center sm:justify-between"
 			>
-				<span
-					>{m.settings_system_created()}: {data.streamingApiKey?.createdAt
+				<span>
+					{m.settings_system_created()}: {data.streamingApiKey?.createdAt
 						? formatDisplayDate(String(data.streamingApiKey.createdAt))
-						: m.common_na()}</span
-				>
+						: m.common_na()}
+				</span>
 				<button
 					class="btn gap-2 btn-sm btn-warning"
 					onclick={() => promptRegenerate('streaming')}
@@ -488,6 +490,12 @@
 			</div>
 		</div>
 	</SettingsSection>
+
+	<MailServerSection
+		mailServer={data.mailServer}
+		resetLinkReady={data.resetLinkReady}
+		adminEmail={data.adminEmail}
+	/>
 
 	<!-- Radarr/Sonarr Compatibility Section -->
 	<SettingsSection

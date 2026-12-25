@@ -1,15 +1,15 @@
 /**
  * CamoufoxManager Tests
  *
- * Tests for browser lifecycle management with mocked camoufox.
+ * Tests for browser lifecycle management with a mocked launcher.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Browser, BrowserContext, Page, Cookie } from 'playwright-core';
 
-// Mock the launcher before importing the module
-vi.mock('camoufox', () => ({
-	Camoufox: vi.fn()
+// Mock the launcher (Camoucat, formerly Camoufox) before importing the module
+vi.mock('camoucat', () => ({
+	Camoucat: vi.fn()
 }));
 
 // Mock logger to prevent console output
@@ -27,7 +27,7 @@ vi.mock('#lib/logging/index.js', () => ({
 }));
 
 // Import after mocking
-const { Camoufox } = await import('camoufox');
+const { Camoucat } = await import('camoucat');
 const { CamoufoxManager, getCamoufoxManager, shutdownCamoufoxManager } =
 	await import('./CamoufoxManager');
 
@@ -82,7 +82,7 @@ describe('CamoufoxManager', () => {
 		mockBrowser = createMockBrowser([mockContext]);
 
 		// Default: Camoufox launches successfully
-		(Camoufox as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
+		(Camoucat as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
 	});
 
 	afterEach(async () => {
@@ -101,7 +101,7 @@ describe('CamoufoxManager', () => {
 		});
 
 		it('should mark browser as unavailable when Camoufox fails to launch', async () => {
-			(Camoufox as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Browser not found'));
+			(Camoucat as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Browser not found'));
 
 			const manager = new CamoufoxManager();
 			await manager.waitForAvailabilityCheck();
@@ -120,7 +120,7 @@ describe('CamoufoxManager', () => {
 
 	describe('createBrowser', () => {
 		it('should throw when browser is not available', async () => {
-			(Camoufox as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('Not available'));
+			(Camoucat as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('Not available'));
 
 			const manager = new CamoufoxManager();
 			await manager.waitForAvailabilityCheck();
@@ -135,12 +135,12 @@ describe('CamoufoxManager', () => {
 			await manager.waitForAvailabilityCheck();
 
 			// Reset mock to track second call
-			(Camoufox as ReturnType<typeof vi.fn>).mockClear();
-			(Camoufox as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
+			(Camoucat as ReturnType<typeof vi.fn>).mockClear();
+			(Camoucat as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
 
 			await manager.createBrowser({ headless: true });
 
-			expect(Camoufox).toHaveBeenCalledWith(
+			expect(Camoucat).toHaveBeenCalledWith(
 				expect.objectContaining({
 					headless: 'virtual', // Uses virtual display mode in Docker
 					geoip: true,
@@ -153,8 +153,8 @@ describe('CamoufoxManager', () => {
 			const manager = new CamoufoxManager();
 			await manager.waitForAvailabilityCheck();
 
-			(Camoufox as ReturnType<typeof vi.fn>).mockClear();
-			(Camoufox as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
+			(Camoucat as ReturnType<typeof vi.fn>).mockClear();
+			(Camoucat as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
 
 			await manager.createBrowser({
 				headless: true,
@@ -165,7 +165,7 @@ describe('CamoufoxManager', () => {
 				}
 			});
 
-			expect(Camoufox).toHaveBeenCalledWith(
+			expect(Camoucat).toHaveBeenCalledWith(
 				expect.objectContaining({
 					proxy: {
 						server: 'http://proxy.example.com:8080',
@@ -180,12 +180,12 @@ describe('CamoufoxManager', () => {
 			const manager = new CamoufoxManager();
 			await manager.waitForAvailabilityCheck();
 
-			(Camoufox as ReturnType<typeof vi.fn>).mockClear();
-			(Camoufox as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
+			(Camoucat as ReturnType<typeof vi.fn>).mockClear();
+			(Camoucat as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
 
 			await manager.createBrowser({ headless: true });
 
-			const options = (Camoufox as ReturnType<typeof vi.fn>).mock.calls[0][0];
+			const options = (Camoucat as ReturnType<typeof vi.fn>).mock.calls[0][0];
 			expect(Array.isArray(options.addons)).toBe(true);
 			expect(options.addons[0]).toMatch(/addon$/);
 			expect(options).toEqual(
@@ -201,12 +201,12 @@ describe('CamoufoxManager', () => {
 			const manager = new CamoufoxManager();
 			await manager.waitForAvailabilityCheck();
 
-			(Camoufox as ReturnType<typeof vi.fn>).mockClear();
-			(Camoufox as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
+			(Camoucat as ReturnType<typeof vi.fn>).mockClear();
+			(Camoucat as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
 
 			await manager.createBrowser({ headless: true, shadowUnlockAddon: false });
 
-			const options = (Camoufox as ReturnType<typeof vi.fn>).mock.calls[0][0];
+			const options = (Camoucat as ReturnType<typeof vi.fn>).mock.calls[0][0];
 			expect(options.addons).toBeUndefined();
 		});
 
@@ -242,7 +242,7 @@ describe('CamoufoxManager', () => {
 			(newContext.newPage as ReturnType<typeof vi.fn>).mockResolvedValue(mockPage);
 			(browserNoContext.newContext as ReturnType<typeof vi.fn>).mockResolvedValue(newContext);
 
-			(Camoufox as ReturnType<typeof vi.fn>).mockResolvedValue(browserNoContext);
+			(Camoucat as ReturnType<typeof vi.fn>).mockResolvedValue(browserNoContext);
 
 			const manager = new CamoufoxManager();
 			await manager.waitForAvailabilityCheck();
@@ -336,15 +336,15 @@ describe('CamoufoxManager', () => {
 			await manager.waitForAvailabilityCheck();
 
 			// Both the primary launch and the geoip-less fallback fail
-			(Camoufox as ReturnType<typeof vi.fn>).mockClear();
-			(Camoufox as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('launch boom'));
+			(Camoucat as ReturnType<typeof vi.fn>).mockClear();
+			(Camoucat as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('launch boom'));
 
 			await expect(manager.createBrowser({ headless: true })).rejects.toThrow('launch boom');
 			expect(manager.getAcquiredSlotCount()).toBe(0);
 
 			// A subsequent (working) launch can still acquire the slot
-			(Camoufox as ReturnType<typeof vi.fn>).mockReset();
-			(Camoufox as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
+			(Camoucat as ReturnType<typeof vi.fn>).mockReset();
+			(Camoucat as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
 			const ok = await manager.createBrowser({ headless: true });
 			expect(ok.browser).toBeDefined();
 			expect(manager.getAcquiredSlotCount()).toBe(1);
@@ -354,16 +354,16 @@ describe('CamoufoxManager', () => {
 			const manager = new CamoufoxManager({ maxBrowsers: 1 });
 			await manager.waitForAvailabilityCheck();
 
-			(Camoufox as ReturnType<typeof vi.fn>).mockClear();
+			(Camoucat as ReturnType<typeof vi.fn>).mockClear();
 			// First (geoip) launch fails, retry succeeds
-			(Camoufox as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('geoip lookup hang'));
-			(Camoufox as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
+			(Camoucat as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('geoip lookup hang'));
+			(Camoucat as ReturnType<typeof vi.fn>).mockResolvedValue(mockBrowser);
 
 			const managed = await manager.createBrowser({ headless: true });
 
 			expect(managed.browser).toBeDefined();
-			expect(Camoufox).toHaveBeenCalledTimes(2);
-			const retryOptions = (Camoufox as ReturnType<typeof vi.fn>).mock.calls[1][0];
+			expect(Camoucat).toHaveBeenCalledTimes(2);
+			const retryOptions = (Camoucat as ReturnType<typeof vi.fn>).mock.calls[1][0];
 			expect(retryOptions.geoip).toBe(false);
 			expect(manager.getAcquiredSlotCount()).toBe(1);
 		});

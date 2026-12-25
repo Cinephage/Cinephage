@@ -42,6 +42,7 @@ function createTestUser(role: 'admin' | 'user'): App.Locals['user'] {
 		banned: false,
 		banReason: null,
 		banExpires: null,
+		twoFactorEnabled: false,
 		createdAt: now,
 		updatedAt: now
 	};
@@ -74,7 +75,9 @@ function createTestLocals(options: RequestOptions): App.Locals {
 		user,
 		session: user && options.sessionToken ? createTestSession(user, options.sessionToken) : null,
 		apiKey: null,
-		apiKeyPermissions: null
+		apiKeyPermissions: null,
+		apiKeyId: null,
+		apiKeyOwnerId: null
 	};
 }
 

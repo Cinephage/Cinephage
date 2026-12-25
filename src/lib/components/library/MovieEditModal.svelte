@@ -1,8 +1,12 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { X, FolderOpen, Search, Layers, Trash2, Pencil, Info } from '@lucide/svelte';
 	import { FolderBrowser } from '#lib/components/library/index.js';
 	import type { LibraryMovie, DesiredQuality } from '#lib/types/library.js';
 	import { ModalWrapper, ModalFooter } from '#lib/components/ui/modal/index.js';
+	import MaxResolutionSelect from '#lib/components/library/MaxResolutionSelect.svelte';
+	import EditMetadataSection from '#lib/components/library/edit/EditMetadataSection.svelte';
+	import EditMonitoringToggles from '#lib/components/library/edit/EditMonitoringToggles.svelte';
 	import { sortRootFoldersForMediaType } from '#lib/utils/root-folders.js';
 	import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 	import { effectiveResolutions, redundantMovieFileIds } from '#lib/shared/best-file.js';
@@ -69,6 +73,7 @@
 		monitored: boolean;
 		scoringProfileId: string | null;
 		desiredQualities: DesiredQuality[] | null;
+		maxResolution: DesiredQuality | null;
 		delayProfileId: string | null;
 		rootFolderId: string | null;
 		moveFilesOnRootChange: boolean;
@@ -108,6 +113,7 @@
 	let availabilityDelay = $state(0);
 	let wantsSubtitles = $state(true);
 	let desiredQualities = $state<DesiredQuality[]>([]);
+	let maxResolution = $state<DesiredQuality | null>(null);
 	let moveFilesOnRootChange = $state(false);
 	let moveOptionTouched = $state(false);
 	let removeUnwantedFiles = $state(false);
@@ -129,31 +135,6 @@
 	let preferOriginalTitle = $state<boolean | null>(null);
 	/** Subtitle profile override; '' = inherit (no per-item override). */
 	let languageProfileOverride = $state('');
-
-	const LOCALE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-		{ value: 'ar-SA', label: 'Arabic' },
-		{ value: 'zh-CN', label: 'Chinese (zh-CN)' },
-		{ value: 'zh-TW', label: 'Chinese (zh-TW)' },
-		{ value: 'da-DK', label: 'Danish' },
-		{ value: 'nl-NL', label: 'Dutch' },
-		{ value: 'en-US', label: 'English' },
-		{ value: 'fi-FI', label: 'Finnish' },
-		{ value: 'fr-FR', label: 'French' },
-		{ value: 'de-DE', label: 'German' },
-		{ value: 'he-IL', label: 'Hebrew' },
-		{ value: 'hi-IN', label: 'Hindi' },
-		{ value: 'it-IT', label: 'Italian' },
-		{ value: 'ja-JP', label: 'Japanese' },
-		{ value: 'ko-KR', label: 'Korean' },
-		{ value: 'no-NO', label: 'Norwegian' },
-		{ value: 'pl-PL', label: 'Polish' },
-		{ value: 'pt-BR', label: 'Portuguese' },
-		{ value: 'ru-RU', label: 'Russian' },
-		{ value: 'es-ES', label: 'Spanish' },
-		{ value: 'sv-SE', label: 'Swedish' },
-		{ value: 'th-TH', label: 'Thai' },
-		{ value: 'tr-TR', label: 'Turkish' }
-	];
 
 	/**
 	 * Read the metadata language pair, falling back to the deprecated legacy
@@ -253,6 +234,7 @@
 			availabilityDelay = movie.availabilityDelay ?? 0;
 			wantsSubtitles = movie.wantsSubtitles ?? true;
 			desiredQualities = [...(movie.desiredQualities ?? [])];
+			maxResolution = movie.maxResolution ?? null;
 			moveFilesOnRootChange = false;
 			moveOptionTouched = false;
 			animeRootWarningShown = false;
@@ -394,7 +376,7 @@
 		}
 		collectionSearchTimer = setTimeout(async () => {
 			try {
-				const res = await fetch(`/api/tmdb/collection/search?q=${encodeURIComponent(q)}`);
+				const res = await fetch(withBase(`/api/tmdb/collection/search?q=${encodeURIComponent(q)}`));
 				if (res.ok) collectionResults = await res.json();
 			} catch {
 				// ignore
@@ -421,6 +403,7 @@
 			monitored,
 			scoringProfileId: qualityProfileId || null,
 			desiredQualities: desiredQualities.length > 0 ? desiredQualities : null,
+			maxResolution,
 			delayProfileId,
 			rootFolderId: rootFolderId || null,
 			moveFilesOnRootChange,
@@ -466,32 +449,17 @@
 				Monitoring
 			</h4>
 			<div class="space-y-3">
-				<div class="grid grid-cols-2 gap-3">
-					<label class="label cursor-pointer">
-						<span class="label-text text-xs text-base-content/80">{m.common_monitored()}</span>
-						<input
-							type="checkbox"
-							class="toggle toggle-primary toggle-sm"
-							bind:checked={monitored}
-						/>
-					</label>
-					<label class="label cursor-pointer">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_editMovie_autoDownloadSubtitles()}</span
-						>
-						<input
-							type="checkbox"
-							class="toggle toggle-primary toggle-sm"
-							bind:checked={wantsSubtitles}
-						/>
-					</label>
-				</div>
+				<EditMonitoringToggles
+					bind:monitored
+					bind:wantsSubtitles
+					autoSubtitlesLabel={m.library_editMovie_autoDownloadSubtitles()}
+				/>
 				<div class="grid grid-cols-2 gap-3">
 					<div class="form-control w-full">
 						<label class="label py-0.5" for="movie-quality-profile">
-							<span class="label-text text-xs text-base-content/80"
-								>{m.common_qualityProfile()}</span
-							>
+							<span class="label-text text-xs text-base-content/80">
+								{m.common_qualityProfile()}
+							</span>
 						</label>
 						<select
 							id="movie-quality-profile"
@@ -499,17 +467,17 @@
 							class="select-bordered select w-full select-sm"
 						>
 							{#if defaultProfile}
-								<option value="" hidden
-									>{m.library_movies_profileDefault({
+								<option value="" hidden>
+									{m.library_movies_profileDefault({
 										name: defaultProfile?.name ?? m.common_default()
-									})}</option
-								>
+									})}
+								</option>
 							{/if}
-							<option value={defaultProfile?.id ?? ''}
-								>{m.library_movies_profileDefault({
+							<option value={defaultProfile?.id ?? ''}>
+								{m.library_movies_profileDefault({
 									name: defaultProfile?.name ?? m.common_default()
-								})}</option
-							>
+								})}
+							</option>
 							{#each nonDefaultProfiles as profile (profile.id)}
 								<option value={profile.id}>{profile.name}</option>
 							{/each}
@@ -517,9 +485,9 @@
 					</div>
 					<div class="form-control w-full">
 						<label class="label py-0.5" for="movie-language-profile">
-							<span class="label-text text-xs text-base-content/80"
-								>{m.library_subtitleProfile_label()}</span
-							>
+							<span class="label-text text-xs text-base-content/80">
+								{m.library_subtitleProfile_label()}
+							</span>
 						</label>
 						<select
 							id="movie-language-profile"
@@ -554,12 +522,13 @@
 							{/each}
 						</div>
 					</div>
+					<MaxResolutionSelect id="movie-max-resolution" bind:value={maxResolution} />
 				</div>
 				{#if showRemoveUnwantedFiles}
 					<label class="label cursor-pointer">
-						<span class="label-text text-warning"
-							>Remove {redundantFileIdList.length} file(s) for unused resolutions</span
-						>
+						<span class="label-text text-warning">
+							Remove {redundantFileIdList.length} file(s) for unused resolutions
+						</span>
 						<input
 							type="checkbox"
 							class="toggle toggle-primary toggle-sm"
@@ -577,7 +546,7 @@
 			>
 				Scheduling
 			</h4>
-			<div class="grid grid-cols-3 gap-3">
+			<div class="grid grid-cols-3 items-end gap-3">
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="movie-delay-profile">
 						<span class="label-text text-xs text-base-content/80">Delay Profile</span>
@@ -595,9 +564,9 @@
 				</div>
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="movie-min-availability">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_minimumAvailability()}</span
-						>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_minimumAvailability()}
+						</span>
 					</label>
 					<select
 						id="movie-min-availability"
@@ -611,9 +580,9 @@
 				</div>
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="movie-availability-delay">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_availabilityDelay_label()}</span
-						>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_availabilityDelay_label()}
+						</span>
 					</label>
 					<div class="flex items-center gap-2">
 						<input
@@ -651,9 +620,9 @@
 							<option value="" disabled>{m.common_notSet()}</option>
 						{/if}
 						{#if selectedRootFolderOutOfPolicy && selectedRootFolderObj}
-							<option value={selectedRootFolderObj.id}
-								>{selectedRootFolderObj.path} (current)</option
-							>
+							<option value={selectedRootFolderObj.id}>
+								{selectedRootFolderObj.path} (current)
+							</option>
 						{/if}
 						{#each eligibleRootFolders as folder (folder.id)}
 							<option value={folder.id}>
@@ -695,8 +664,10 @@
 										onclick={() => {
 											collectionQuery = '';
 											collectionResults = [];
-										}}>x</button
+										}}
 									>
+										x
+									</button>
 								{/if}
 							</div>
 							{#if collectionResults.length > 0}
@@ -721,8 +692,10 @@
 									collectionSearchOpen = false;
 									collectionQuery = '';
 									collectionResults = [];
-								}}>Cancel</button
+								}}
 							>
+								Cancel
+							</button>
 						</div>
 					{:else}
 						<div
@@ -763,9 +736,9 @@
 
 				{#if canMoveExistingFiles}
 					<label class="label cursor-pointer">
-						<span class="label-text text-xs text-warning"
-							>Move existing files to new root folder</span
-						>
+						<span class="label-text text-xs text-warning">
+							Move existing files to new root folder
+						</span>
 						<input
 							type="checkbox"
 							class="toggle toggle-primary toggle-sm"
@@ -783,7 +756,7 @@
 							<span class="label-text flex items-center gap-1 text-xs text-base-content/80">
 								Folder name
 								<span
-									class="tooltip tooltip-right"
+									class="tooltip tooltip-right before:z-10 before:max-w-48 after:z-10 sm:before:max-w-xs"
 									data-tip="Folder name relative to the root folder. Edit only if the name on disk no longer matches; saving will update the database and trigger a rescan to re-link existing files."
 								>
 									<Info class="h-3 w-3 text-base-content/40" />
@@ -834,71 +807,12 @@
 			</div>
 		</section>
 
-		<!-- Metadata -->
-		<section>
-			<h4
-				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-			>
-				{m.library_metadata_section()}
-			</h4>
-			<div class="grid grid-cols-2 gap-3">
-				<div class="form-control w-full">
-					<label class="label py-0.5" for="movie-metadata-language-mode">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_metadata_languageLabel()}</span
-						>
-					</label>
-					<select
-						id="movie-metadata-language-mode"
-						bind:value={metadataLanguageMode}
-						class="select-bordered select w-full select-sm"
-					>
-						<option value="inherit">{m.library_metadata_inheritGlobal()}</option>
-						<option value="original">{m.library_metadata_originalLanguage()}</option>
-						<option value="explicit">{m.library_metadata_explicitLocale()}</option>
-					</select>
-				</div>
-				<div class="form-control w-full">
-					<label class="label py-0.5" for="movie-metadata-language-value">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_metadata_locale()}</span
-						>
-					</label>
-					<select
-						id="movie-metadata-language-value"
-						bind:value={metadataLanguageValue}
-						disabled={metadataLanguageMode !== 'explicit'}
-						class="select-bordered select w-full select-sm"
-					>
-						{#each LOCALE_OPTIONS as option (option.value)}
-							<option value={option.value}>{option.label}</option>
-						{/each}
-					</select>
-				</div>
-				<div class="flex items-center justify-between gap-2">
-					<label class="label cursor-pointer">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_metadata_preferOriginalTitle()}</span
-						>
-						<input
-							type="checkbox"
-							class="toggle toggle-primary toggle-sm"
-							checked={preferOriginalTitle === true}
-							onchange={(event) => (preferOriginalTitle = event.currentTarget.checked)}
-						/>
-					</label>
-					{#if preferOriginalTitle !== null}
-						<button
-							type="button"
-							class="btn btn-ghost btn-xs"
-							onclick={() => (preferOriginalTitle = null)}
-						>
-							{m.library_subtitleRequirements_reset()}
-						</button>
-					{/if}
-				</div>
-			</div>
-		</section>
+		<EditMetadataSection
+			idPrefix="movie"
+			bind:mode={metadataLanguageMode}
+			bind:value={metadataLanguageValue}
+			bind:preferOriginalTitle
+		/>
 	</div>
 
 	<!-- Actions -->

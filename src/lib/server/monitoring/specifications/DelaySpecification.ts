@@ -8,12 +8,13 @@
  * - Protocol-based delays (torrent vs usenet)
  * - Quality-based delays (wait longer for lower qualities)
  * - Bypass conditions (immediate grab for high scores or best quality)
- * - Pending release tracking and superseding
+ * - Pending releases: they all wait, and the best one is taken once the first
+ *   wait is over (see PendingReleaseTask)
  */
 
 import { db } from '#lib/server/db/index.js';
 import { delayProfiles, pendingReleases, movies, series } from '#lib/server/db/schema.js';
-import { eq, and, lte, desc } from 'drizzle-orm';
+import { eq, and, lte, desc, inArray, ne } from 'drizzle-orm';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { ReleaseCandidate } from './types.js';
 
@@ -28,6 +29,29 @@ export interface DelayResult {
 	processAt?: Date;
 	reason?: string;
 	bypassReason?: string;
+}
+
+export type PendingRelease = typeof pendingReleases.$inferSelect;
+
+/** The movie, or the episodes of a series, that a release is for. */
+export type PendingTarget = Pick<PendingRelease, 'movieId' | 'seriesId' | 'episodeIds'>;
+
+/** Whether two releases are for the same movie, or share an episode. */
+export function sharesTarget(a: PendingTarget, b: PendingTarget): boolean {
+	if (a.movieId || b.movieId) return a.movieId === b.movieId;
+	if (!a.seriesId || a.seriesId !== b.seriesId) return false;
+	// No episodes recorded: the whole series.
+	if (!a.episodeIds?.length || !b.episodeIds?.length) return true;
+	return a.episodeIds.some((id) => b.episodeIds!.includes(id));
+}
+
+/** Whether a release for `outer` brings everything that one for `inner` would. */
+export function coversTarget(outer: PendingTarget, inner: PendingTarget): boolean {
+	if (!sharesTarget(outer, inner)) return false;
+	if (outer.movieId || !outer.episodeIds?.length) return true;
+	return (
+		!!inner.episodeIds?.length && inner.episodeIds.every((id) => outer.episodeIds!.includes(id))
+	);
 }
 
 /**
@@ -183,7 +207,8 @@ class DelayProfileService {
 	}
 
 	/**
-	 * Add a release to pending (delay queue)
+	 * Add a release to pending (delay queue). A release that a later search finds
+	 * again keeps the place it already has.
 	 */
 	async addToPending(
 		release: ReleaseCandidate & {
@@ -192,6 +217,8 @@ class DelayProfileService {
 			magnetUrl?: string;
 			indexerId?: string;
 			publishDate?: Date;
+			minimumRatio?: number;
+			minimumSeedTime?: number;
 		},
 		options: {
 			movieId?: string;
@@ -201,12 +228,32 @@ class DelayProfileService {
 			delayProfileId?: string;
 		}
 	): Promise<string> {
-		// Check if there's an existing pending release for this content
-		const existing = await this.getPendingForContent(options);
-
-		// If new release is better, supersede the old one
-		if (existing && release.score > existing.score) {
-			await this.supersedePending(existing.id, release.title);
+		const target: PendingTarget = {
+			movieId: options.movieId ?? null,
+			seriesId: options.seriesId ?? null,
+			episodeIds: options.episodeIds ?? null
+		};
+		const waiting = (await this.getPendingForTarget(target)).find(
+			(pending) =>
+				coversTarget(pending, target) &&
+				coversTarget(target, pending) &&
+				(pending.infoHash && release.infoHash
+					? pending.infoHash.toLowerCase() === release.infoHash.toLowerCase()
+					: pending.title === release.title && pending.indexerId === (release.indexerId ?? null))
+		);
+		if (waiting) {
+			await db
+				.update(pendingReleases)
+				.set({
+					score: release.score,
+					// Download links may carry a token that runs out.
+					downloadUrl: release.downloadUrl ?? waiting.downloadUrl,
+					magnetUrl: release.magnetUrl ?? waiting.magnetUrl,
+					minimumRatio: release.minimumRatio ?? waiting.minimumRatio,
+					minimumSeedTime: release.minimumSeedTime ?? waiting.minimumSeedTime
+				})
+				.where(eq(pendingReleases.id, waiting.id));
+			return waiting.id;
 		}
 
 		const [entry] = await db
@@ -226,6 +273,8 @@ class DelayProfileService {
 				quality: release.quality ?? null,
 				delayProfileId: options.delayProfileId ?? null,
 				publishDate: release.publishDate?.toISOString() ?? null,
+				minimumRatio: release.minimumRatio ?? null,
+				minimumSeedTime: release.minimumSeedTime ?? null,
 				processAt: options.processAt.toISOString(),
 				status: 'pending'
 			})
@@ -244,46 +293,38 @@ class DelayProfileService {
 	}
 
 	/**
-	 * Get pending release for content
+	 * Releases that wait for the same movie or for some of the same episodes, best first.
 	 */
-	private async getPendingForContent(options: {
-		movieId?: string;
-		seriesId?: string;
-	}): Promise<typeof pendingReleases.$inferSelect | null> {
-		const query = options.movieId
-			? and(eq(pendingReleases.movieId, options.movieId), eq(pendingReleases.status, 'pending'))
-			: options.seriesId
-				? and(eq(pendingReleases.seriesId, options.seriesId), eq(pendingReleases.status, 'pending'))
+	async getPendingForTarget(target: PendingTarget): Promise<PendingRelease[]> {
+		const sameMedia = target.movieId
+			? eq(pendingReleases.movieId, target.movieId)
+			: target.seriesId
+				? eq(pendingReleases.seriesId, target.seriesId)
 				: undefined;
+		if (!sameMedia) return [];
 
-		if (!query) return null;
-
-		const results = await db.query.pendingReleases.findMany({
-			where: query,
-			orderBy: [desc(pendingReleases.score)],
-			limit: 1
+		const pending = await db.query.pendingReleases.findMany({
+			where: and(sameMedia, eq(pendingReleases.status, 'pending')),
+			orderBy: [desc(pendingReleases.score)]
 		});
-
-		return results[0] ?? null;
+		return pending.filter((release) => sharesTarget(release, target));
 	}
 
 	/**
-	 * Mark a pending release as superseded by a better one
+	 * Mark pending releases as superseded by the one that was grabbed
 	 */
-	private async supersedePending(id: string, supersededBy: string): Promise<void> {
+	async markAsSuperseded(ids: string[], supersededBy: string): Promise<void> {
+		if (ids.length === 0) return;
 		await db
 			.update(pendingReleases)
-			.set({
-				status: 'superseded',
-				supersededBy
-			})
-			.where(eq(pendingReleases.id, id));
+			.set({ status: 'superseded', supersededBy })
+			.where(inArray(pendingReleases.id, ids));
 	}
 
 	/**
 	 * Get releases ready to be processed (delay expired)
 	 */
-	async getReadyReleases(): Promise<(typeof pendingReleases.$inferSelect)[]> {
+	async getReadyReleases(): Promise<PendingRelease[]> {
 		const now = new Date().toISOString();
 
 		return db.query.pendingReleases.findMany({
@@ -307,21 +348,20 @@ class DelayProfileService {
 	}
 
 	/**
-	 * Clean up old pending releases
+	 * Clean up old pending releases. One that still waits is kept, however long
+	 * its delay is: its age counts from the moment it was due.
 	 */
-	async cleanupOldReleases(maxAgeHours: number = 72): Promise<number> {
+	async cleanupOldReleases(maxAgeHours: number = 72): Promise<void> {
 		const cutoff = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000).toISOString();
 
-		// Mark old pending as expired
 		await db
 			.update(pendingReleases)
 			.set({ status: 'expired' })
-			.where(and(eq(pendingReleases.status, 'pending'), lte(pendingReleases.addedAt, cutoff)));
+			.where(and(eq(pendingReleases.status, 'pending'), lte(pendingReleases.processAt, cutoff)));
 
-		// Delete very old entries (superseded, grabbed, expired older than maxAge)
-		await db.delete(pendingReleases).where(lte(pendingReleases.addedAt, cutoff));
-
-		return 0; // SQLite doesn't return affected count easily
+		await db
+			.delete(pendingReleases)
+			.where(and(ne(pendingReleases.status, 'pending'), lte(pendingReleases.addedAt, cutoff)));
 	}
 
 	/**

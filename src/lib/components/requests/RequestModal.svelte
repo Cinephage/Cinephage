@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { Loader2, ChevronDown, Clapperboard, Info, X, Check } from '@lucide/svelte';
+	import { Loader2, ChevronDown, Clapperboard, EighthNotes, Info, X, Check } from '@lucide/svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
@@ -14,24 +15,45 @@
 		type RequestMediaStatus
 	} from '#lib/api/requests.js';
 	import { getTmdb } from '#lib/api/discover.js';
+	import { DESIRED_QUALITY_LABELS, type DesiredQuality } from '#lib/types/library.js';
+	import { effectiveResolutions } from '#lib/shared/best-file.js';
 	import QuotaSummary from './QuotaSummary.svelte';
 
 	interface Props {
 		open: boolean;
 		/** Discover pages use 'tv'; the request API uses 'series'. */
-		mediaType: 'movie' | 'tv';
-		tmdbId: number;
+		mediaType: 'movie' | 'tv' | 'music';
+		tmdbId?: number;
+		/** Release-group id for a music request. */
+		mbid?: string;
+		/** Stands in for `mbid` on a Deezer page. */
+		deezerAlbumId?: string;
 		title: string;
 		year?: number | null;
 		posterPath?: string | null;
+		coverUrl?: string | null;
 		onClose: () => void;
 		/** Called after the request is accepted (pending or auto-approved). */
 		onSuccess?: () => void;
 	}
 
-	let { open, mediaType, tmdbId, title, year, posterPath, onClose, onSuccess }: Props = $props();
+	let {
+		open,
+		mediaType,
+		tmdbId,
+		mbid,
+		deezerAlbumId,
+		title,
+		year,
+		posterPath,
+		coverUrl,
+		onClose,
+		onSuccess
+	}: Props = $props();
 
 	const isSeries = $derived(mediaType === 'tv');
+	const isMusic = $derived(mediaType === 'music');
+	let coverFailed = $state(false);
 
 	let loading = $state(false);
 	let submitting = $state(false);
@@ -49,6 +71,38 @@
 	let selectedSeasons = new SvelteSet<number>();
 	let selectedEpisodes = new SvelteMap<number, SvelteSet<number>>();
 	let mediaStatus = $state<RequestMediaStatus | null>(null);
+	/** '' = no pick: approval uses the library's profile, then the default. */
+	let selectedProfileId = $state('');
+	/** Write a temporary .strm on approval so it plays while downloading (opt-in). */
+	let streamNow = $state(false);
+
+	// Video requests only; empty when the admin offers no choice.
+	let selectableProfiles = $derived(isMusic ? [] : (counts?.selectableProfiles ?? []));
+	let selectedProfile = $derived(selectableProfiles.find((p) => p.id === selectedProfileId));
+
+	/** '' = no pick: the profile decides. */
+	let selectedResolution = $state<DesiredQuality | ''>('');
+	// Only what the picked profile allows: another one would have no effect.
+	let selectableResolutions = $derived(
+		effectiveResolutions(
+			isMusic ? [] : counts?.selectableResolutions,
+			selectedProfile?.minResolution,
+			selectedProfile?.maxResolution
+		) as DesiredQuality[]
+	);
+	let resolution = $derived(
+		selectableResolutions.find((candidate) => candidate === selectedResolution)
+	);
+
+	function resolutionRange(profile: {
+		minResolution: string | null;
+		maxResolution: string | null;
+	}) {
+		const any = m.requests_profileResolutionAny();
+		if (!profile.minResolution && !profile.maxResolution) return any;
+		if (profile.minResolution === profile.maxResolution) return profile.minResolution ?? any;
+		return `${profile.minResolution ?? any} – ${profile.maxResolution ?? any}`;
+	}
 
 	// A checked season requests the whole season; picking episodes requests
 	// them individually. Picking a season clears its episode picks.
@@ -56,7 +110,9 @@
 		[...selectedEpisodes.entries()].reduce((sum, [, eps]) => sum + eps.size, 0)
 	);
 	let selectedSeasonCount = $derived(selectedSeasons.size);
-	let hasSelection = $derived(!isSeries || selectedSeasonCount > 0 || selectedEpisodeCount > 0);
+	let hasSelection = $derived(
+		isMusic || !isSeries || selectedSeasonCount > 0 || selectedEpisodeCount > 0
+	);
 
 	// Locked rows: covered by an active request (duplicates are cross-user)
 	// or already on disk. Locks are visible reasons, never silent dims.
@@ -95,11 +151,18 @@
 	}
 
 	let autoApproveEffective = $derived(
-		counts?.autoApprove ? (isSeries ? counts.autoApprove.series : counts.autoApprove.movie) : false
+		counts?.autoApprove
+			? isMusic
+				? counts.autoApprove.music
+				: isSeries
+					? counts.autoApprove.series
+					: counts.autoApprove.movie
+			: false
 	);
 
 	let quotaExceeded = $derived.by(() => {
 		if (!counts || submitting) return false;
+		if (isMusic) return counts.quota.music.restricted;
 		if (!isSeries) return counts.quota.movie.restricted;
 		const tv = counts.quota.tv;
 		if (tv.limit === null) return false;
@@ -125,14 +188,21 @@
 			selectedSeasons.clear();
 			selectedEpisodes.clear();
 			expanded.clear();
+			selectedProfileId = '';
+			selectedResolution = '';
+			streamNow = false;
 		}
 	});
 
 	async function load() {
 		loading = true;
 		try {
-			const statusPromise = getRequestMediaStatus(isSeries ? 'series' : 'movie', tmdbId);
 			const countsPromise = getRequestCounts();
+			if (isMusic) {
+				counts = await countsPromise;
+				return;
+			}
+			const statusPromise = getRequestMediaStatus(isSeries ? 'series' : 'movie', tmdbId as number);
 			if (isSeries) {
 				const details = (await getTmdb(`tv/${tmdbId}`)) as {
 					seasons?: Array<{ season_number: number; episode_count?: number }>;
@@ -223,6 +293,8 @@
 				return m.requests_errorQuotaMovie();
 			case 'tv_quota':
 				return m.requests_errorQuotaTv();
+			case 'music_quota':
+				return m.requests_errorQuotaMusic();
 			case 'duplicate_request':
 				return m.requests_errorDuplicate();
 			case 'blocked_media':
@@ -239,31 +311,53 @@
 				return m.requests_errorBanned();
 			case 'invalid_scope':
 				return m.requests_errorScope();
+			case 'profile_not_allowed':
+				return m.requests_errorProfileNotAllowed();
+			case 'invalid_profile':
+				return m.requests_errorProfileInvalid();
+			case 'resolution_not_allowed':
+				return m.requests_errorResolutionNotAllowed();
+			case 'invalid_resolution':
+				return m.requests_errorResolutionInvalid();
 			default:
 				return fallback;
 		}
 	}
 
+	function buildVideoPayload(): Extract<
+		Parameters<typeof createRequest>[0],
+		{ mediaType: 'movie' | 'series' }
+	> {
+		const payload = {
+			mediaType: isSeries ? ('series' as const) : ('movie' as const),
+			tmdbId: tmdbId as number,
+			seasons: undefined as number[] | undefined,
+			episodes: undefined as RequestEpisodeEntry[] | undefined,
+			scoringProfileId: selectedProfile ? selectedProfile.id : undefined,
+			desiredResolution: resolution,
+			streamNow: streamNow ? true : undefined
+		};
+		if (isSeries) {
+			if (selectedSeasonCount > 0) {
+				payload.seasons = [...selectedSeasons].sort((a, b) => a - b);
+			}
+			if (selectedEpisodeCount > 0) {
+				payload.episodes = [...selectedEpisodes.entries()].flatMap(([seasonNumber, eps]) =>
+					[...eps]
+						.sort((a, b) => a - b)
+						.map((episodeNumber): RequestEpisodeEntry => ({ seasonNumber, episodeNumber }))
+				);
+			}
+		}
+		return payload;
+	}
+
 	async function submit() {
 		submitting = true;
 		try {
-			const payload: Parameters<typeof createRequest>[0] = {
-				mediaType: isSeries ? 'series' : 'movie',
-				tmdbId
-			};
-			if (isSeries) {
-				if (selectedSeasonCount > 0) {
-					payload.seasons = [...selectedSeasons].sort((a, b) => a - b);
-				}
-				if (selectedEpisodeCount > 0) {
-					payload.episodes = [...selectedEpisodes.entries()].flatMap(([seasonNumber, eps]) =>
-						[...eps]
-							.sort((a, b) => a - b)
-							.map((episodeNumber): RequestEpisodeEntry => ({ seasonNumber, episodeNumber }))
-					);
-				}
-			}
-			const created = await createRequest(payload);
+			const created = isMusic
+				? await createRequest({ mediaType: 'music', mbid, deezerAlbumId })
+				: await createRequest(buildVideoPayload());
 			toasts.success(
 				created.status === 'fulfilled'
 					? m.requests_successAvailable({ title })
@@ -285,11 +379,30 @@
 <ModalWrapper {open} {onClose} maxWidth="lg">
 	<div class="mb-4 flex items-start gap-3.5">
 		<div class="w-14 shrink-0 overflow-hidden rounded-lg shadow-md">
-			<TmdbImage path={posterPath ?? null} size="w92" alt={title} class="aspect-2/3 w-full" />
+			{#if isMusic}
+				{#if coverUrl && !coverFailed}
+					<img
+						src={withBase(coverUrl)}
+						alt={title}
+						class="aspect-square w-full object-cover"
+						onerror={() => (coverFailed = true)}
+					/>
+				{:else}
+					<div class="flex aspect-square w-full items-center justify-center bg-base-content/[0.06]">
+						<EighthNotes class="h-5 w-5 text-base-content/30" />
+					</div>
+				{/if}
+			{:else}
+				<TmdbImage path={posterPath ?? null} size="w92" alt={title} class="aspect-2/3 w-full" />
+			{/if}
 		</div>
 		<div class="min-w-0 flex-1 pt-0.5">
 			<h3 class="text-lg leading-tight font-semibold">
-				{isSeries ? m.requests_modalTitleSeries() : m.requests_modalTitleMovie()}
+				{isMusic
+					? m.requests_modalTitleAlbum()
+					: isSeries
+						? m.requests_modalTitleSeries()
+						: m.requests_modalTitleMovie()}
 			</h3>
 			<p class="mt-0.5 truncate text-sm text-base-content/60">
 				{title}{year ? ` · ${year}` : ''}
@@ -446,11 +559,88 @@
 				{/if}
 			{/if}
 
+			{#if selectableProfiles.length > 0}
+				<div>
+					<label class="mb-1.5 block text-sm font-semibold" for="request-profile">
+						{m.requests_profileTitle()}
+					</label>
+					<select
+						id="request-profile"
+						class="select-bordered select w-full select-sm"
+						bind:value={selectedProfileId}
+					>
+						<option value="">{m.requests_profileDefault()}</option>
+						{#each selectableProfiles as profile (profile.id)}
+							<option value={profile.id}>{profile.name}</option>
+						{/each}
+					</select>
+					<p class="mt-1.5 text-xs text-base-content/50">
+						{#if selectedProfile}
+							{m.requests_profileResolution({ range: resolutionRange(selectedProfile) })}
+							{#if selectedProfile.description}
+								· {selectedProfile.description}
+							{/if}
+						{:else}
+							{m.requests_profileDefaultHint()}
+						{/if}
+					</p>
+				</div>
+			{/if}
+
+			{#if selectableResolutions.length > 0}
+				<div>
+					<label class="mb-1.5 block text-sm font-semibold" for="request-resolution">
+						{m.library_resolution()}
+					</label>
+					<select
+						id="request-resolution"
+						class="select-bordered select w-full select-sm"
+						bind:value={selectedResolution}
+					>
+						<option value="">{m.library_resolutionAny()}</option>
+						{#each selectableResolutions as option (option)}
+							<option value={option}>{DESIRED_QUALITY_LABELS[option]}</option>
+						{/each}
+					</select>
+					{#if resolution}
+						<p class="mt-1.5 text-xs text-base-content/50">{m.library_resolutionHint()}</p>
+					{/if}
+				</div>
+			{/if}
+
+			{#if !isMusic && counts?.maxResolution}
+				<p class="text-xs text-base-content/50">
+					{m.requests_maxResolution({ resolution: counts.maxResolution })}
+				</p>
+			{/if}
+
+			{#if !isMusic && counts?.streamAvailable}
+				<label
+					class="flex cursor-pointer items-start gap-3 rounded-xl border border-base-content/10 bg-base-200/40 px-4 py-3"
+				>
+					<input
+						type="checkbox"
+						class="checkbox mt-0.5 checkbox-sm checkbox-primary"
+						bind:checked={streamNow}
+					/>
+					<span class="min-w-0">
+						<span class="block text-sm font-semibold">{m.stream_while_download()}</span>
+						<span class="mt-0.5 block text-xs text-base-content/55">
+							{m.stream_while_download_hint()}
+						</span>
+					</span>
+				</label>
+			{/if}
+
 			{#if counts}
 				<div class="grid gap-2 sm:grid-cols-2">
-					<QuotaSummary quota={counts.quota.movie} type="movie" />
-					{#if isSeries}
-						<QuotaSummary quota={counts.quota.tv} type="tv" />
+					{#if isMusic}
+						<QuotaSummary quota={counts.quota.music} type="music" />
+					{:else}
+						<QuotaSummary quota={counts.quota.movie} type="movie" />
+						{#if isSeries}
+							<QuotaSummary quota={counts.quota.tv} type="tv" />
+						{/if}
 					{/if}
 				</div>
 			{/if}
@@ -470,12 +660,19 @@
 		<button
 			type="button"
 			class="btn gap-1.5 btn-primary btn-sm"
-			disabled={submitting || loading || !hasSelection || quotaExceeded}
+			disabled={submitting ||
+				loading ||
+				!hasSelection ||
+				quotaExceeded ||
+				(isMusic && !mbid && !deezerAlbumId)}
 			onclick={submit}
 		>
 			{#if submitting}
 				<Loader2 class="h-4 w-4 animate-spin" />
 				{m.requests_requesting()}
+			{:else if isMusic}
+				<EighthNotes class="h-4 w-4" />
+				{m.requests_requestAlbum()}
 			{:else if !isSeries}
 				<Clapperboard class="h-4 w-4" />
 				{m.requests_requestMovie()}

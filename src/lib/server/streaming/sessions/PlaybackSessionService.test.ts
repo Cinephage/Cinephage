@@ -39,7 +39,8 @@ const NO_PROFILE_DEFAULT = {
 	preferOriginal: true,
 	languages: [],
 	originalLanguage: null,
-	mode: 'prefer'
+	mode: 'prefer',
+	requireAll: false
 };
 
 let mediaSeq = 0;
@@ -218,10 +219,14 @@ describe('PlaybackSessionService', () => {
 			preferOriginal: true,
 			languages: [],
 			originalLanguage: 'ja',
-			mode: 'prefer'
+			mode: 'prefer',
+			requireAll: false
 		});
 		expect(session?.entryUrl).toBe('https://stream.example.com/jpn.mp4');
 		expect(session?.chosenAudioLanguage).toBe('jpn');
+		expect(getStreamsMock).toHaveBeenCalledWith(
+			expect.objectContaining({ audioLanguages: ['ja'] })
+		);
 	});
 
 	it('ranks profile fallback languages in preference order (pt-BR before fr)', async () => {
@@ -241,6 +246,9 @@ describe('PlaybackSessionService', () => {
 		const first = await service.createOrReuseSession({ tmdbId: 301, type: 'movie' });
 		expect(first.session?.entryUrl).toBe('https://stream.example.com/ptbr.mp4');
 		expect(first.session?.chosenAudioLanguage).toBe('pt-BR');
+		expect(getStreamsMock).toHaveBeenCalledWith(
+			expect.objectContaining({ audioLanguages: ['pt', 'fr'] })
+		);
 
 		// With the top preference absent, the second entry wins.
 		mockStreams(
@@ -255,7 +263,7 @@ describe('PlaybackSessionService', () => {
 		expect(second.session?.entryUrl).toBe('https://stream.example.com/fr.mp4');
 	});
 
-	it('lets the original language win over profile fallback languages', async () => {
+	it('keeps a non-listed original language below the profile list', async () => {
 		seedProfile('p-br2', { languages: ['pt-BR', 'fr'] });
 		seedMovie(311, { originalLanguage: 'en', languageProfileId: 'p-br2' });
 		mockStreams(
@@ -267,8 +275,9 @@ describe('PlaybackSessionService', () => {
 		const service = getPlaybackSessionService();
 
 		const { session } = await service.createOrReuseSession({ tmdbId: 311, type: 'movie' });
-		expect(session?.entryUrl).toBe('https://stream.example.com/en.mp4');
-		expect(session?.chosenAudioLanguage).toBe('en');
+		// 'en' is the original but not in the list, so the list decides.
+		expect(session?.entryUrl).toBe('https://stream.example.com/ptbr.mp4');
+		expect(session?.chosenAudioLanguage).toBe('pt-BR');
 	});
 
 	it('treats language-less sources as neutral and ranks unknown languages last', async () => {
@@ -306,7 +315,8 @@ describe('PlaybackSessionService', () => {
 			preferOriginal: false,
 			languages: ['fr'],
 			originalLanguage: 'ja',
-			mode: 'prefer'
+			mode: 'prefer',
+			requireAll: false
 		});
 		expect(session?.entryUrl).toBe('https://stream.example.com/fr.mp4');
 	});
@@ -333,7 +343,8 @@ describe('PlaybackSessionService', () => {
 			preferOriginal: true,
 			languages: [],
 			originalLanguage: 'ko',
-			mode: 'prefer'
+			mode: 'prefer',
+			requireAll: false
 		});
 
 		const second = await service.createOrReuseSession({
@@ -360,7 +371,8 @@ describe('PlaybackSessionService', () => {
 			preferOriginal: true,
 			languages: ['ja'],
 			originalLanguage: null,
-			mode: 'prefer'
+			mode: 'prefer',
+			requireAll: false
 		});
 
 		// The profile changes (e.g. user edits it); no forceRefresh is passed.
@@ -374,7 +386,8 @@ describe('PlaybackSessionService', () => {
 			preferOriginal: true,
 			languages: ['fr'],
 			originalLanguage: null,
-			mode: 'prefer'
+			mode: 'prefer',
+			requireAll: false
 		});
 	});
 

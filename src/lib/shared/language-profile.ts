@@ -27,6 +27,13 @@ export interface AudioPreference {
 	languages: LanguageTag[];
 	/** Enforcement mode for acquisition (default 'prefer') */
 	mode: AudioAcquisitionMode;
+	/**
+	 * Require EVERY listed language in the file's audio (verified by ffprobe
+	 * after import). Off by default: the list is otherwise an ordered set of
+	 * alternatives. Stored in the profile's JSON blob, so absent means false -
+	 * profiles saved before the field existed keep their current meaning.
+	 */
+	requireAll?: boolean;
 }
 
 export interface SubtitleRequirement {
@@ -83,6 +90,8 @@ export interface EpisodeSubtitleCounts {
 	totalRequirements: number;
 	/** True when the cutoff-rank requirement itself is satisfied. */
 	satisfiedViaCutoff: boolean;
+	/** Unmet requirements the video's own tracks would meet; absent when none. */
+	embeddedOnlyCount?: number;
 }
 
 export const DEFAULT_MINIMUM_SCORE = 70;

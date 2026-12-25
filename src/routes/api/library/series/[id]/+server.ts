@@ -1,3 +1,4 @@
+import { releaseEpisodeFiles } from '#lib/server/library/release-files.js';
 import type { RequestHandler } from './$types.js';
 import { stat } from 'node:fs/promises';
 import { join, resolve, normalize } from 'node:path';
@@ -7,25 +8,22 @@ import {
 	seasons,
 	episodes,
 	episodeFiles,
-	downloadHistory,
-	downloadQueue,
 	rootFolders,
 	subtitles
 } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { and, eq, inArray } from 'drizzle-orm';
-import {
-	deleteDirectoryWithinRoot,
-	deleteFilesWithinRoot,
-	namesRootItself
-} from '#lib/server/filesystem/delete-helpers.js';
-import { todayDateString } from '#lib/utils/format.js';
 import { getLanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { searchSubtitlesForMediaBatch } from '#lib/server/subtitles/services/SubtitleImportService.js';
 import { searchOnAdd } from '#lib/server/library/searchOnAdd.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
 import { monitoringSearchService } from '#lib/server/monitoring/search/MonitoringSearchService.js';
-import { deleteAllAlternateTitles } from '#lib/server/services/index.js';
-import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
+import {
+	cancelEntityDownloads,
+	forgetEntity,
+	releaseUnmatchedTracking,
+	removeEntityFromDisk
+} from '#lib/server/library/library-removal.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import {
 	validateRootFolder,
@@ -33,20 +31,25 @@ import {
 } from '#lib/server/library/LibraryAddService.js';
 import {
 	buildDefaultOrderingPlan,
-	fetchValidatedGroupPlan,
+	fetchValidatedOrderingPlan,
 	persistEpisodePlanIn,
 	type SeriesEpisodePlan
 } from '#lib/server/metadata/series-episode-plan.js';
-import { error } from '@sveltejs/kit';
+import { error, isHttpError } from '@sveltejs/kit';
 import { mediaMoveService } from '#lib/server/library/MediaMoveService.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { getLibraryScheduler } from '#lib/server/library/library-scheduler.js';
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 import { seriesUpdateSchema } from '#lib/validation/schemas.js';
-import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
+import {
+	describeOrdering,
+	orderingFromColumns,
+	orderingToColumns,
+	sameOrdering,
+	TMDB_ORDERING,
+	type EpisodeOrdering
+} from '#lib/server/metadata/ordering/types.js';
 import { tmdb } from '#lib/server/tmdb.js';
-import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
-import { resolveMissingAnimeProviderRefs } from '#lib/server/metadata/provider-ref-resolver.js';
 import { persistLinkedProviderTitleVariants } from '#lib/server/metadata/provider-resolution.js';
 import {
 	refreshSeriesMetadata,
@@ -82,6 +85,8 @@ export const GET: RequestHandler = async ({ params }) => {
 				rootFolderId: series.rootFolderId,
 				rootFolderPath: rootFolders.path,
 				scoringProfileId: series.scoringProfileId,
+				desiredResolution: series.desiredResolution,
+				maxResolution: series.maxResolution,
 				languageProfileId: series.languageProfileId,
 				monitored: series.monitored,
 				seasonFolder: series.seasonFolder,
@@ -91,6 +96,7 @@ export const GET: RequestHandler = async ({ params }) => {
 				episodeCount: series.episodeCount,
 				episodeFileCount: series.episodeFileCount,
 				wantsSubtitles: series.wantsSubtitles,
+				episodeOrdering: series.episodeOrdering,
 				episodeGroupId: series.episodeGroupId,
 				metadataLanguageMode: series.metadataLanguageMode,
 				metadataLanguageValue: series.metadataLanguageValue,
@@ -152,21 +158,6 @@ export const GET: RequestHandler = async ({ params }) => {
 		}
 
 		// Build structured response
-		const providerConfig = await getMetadataProviderConfig();
-		const enrichedProviderRefs = await resolveMissingAnimeProviderRefs({
-			title: seriesItem.title,
-			aliases: [seriesItem.originalTitle ?? ''],
-			year: seriesItem.year,
-			isAnime: (seriesItem.seriesType ?? '').toLowerCase() === 'anime',
-			configured: {
-				anilist: providerConfig.animeEnrichmentEnabled,
-				mal: providerConfig.animeEnrichmentEnabled
-			},
-			existingRefs:
-				(seriesItem.providerRefs as Partial<Record<'tmdb' | 'anilist' | 'mal', string>> | null) ??
-				undefined
-		});
-
 		const seasonsWithEpisodes = allSeasons.map((season) => ({
 			...season,
 			episodes: allEpisodes
@@ -212,7 +203,8 @@ export const GET: RequestHandler = async ({ params }) => {
 					seriesItem.metadataLanguageMode,
 					seriesItem.metadataLanguageValue
 				),
-				providerRefs: enrichedProviderRefs,
+				// Missing ones are looked up by `anime-refs`: that takes seconds.
+				providerRefs: seriesItem.providerRefs ?? {},
 				percentComplete:
 					seriesItem.episodeCount && seriesItem.episodeCount > 0
 						? Math.round(((seriesItem.episodeFileCount || 0) / seriesItem.episodeCount) * 100)
@@ -259,6 +251,8 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		const {
 			monitored,
 			scoringProfileId,
+			desiredResolution,
+			maxResolution,
 			seasonFolder,
 			seriesType,
 			providerRefs,
@@ -268,6 +262,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			subtitleRequirementsOverride,
 			delayProfileId,
 			folderPath,
+			episodeOrdering,
 			episodeGroupId,
 			metadataLanguageMode,
 			metadataLanguageValue,
@@ -275,6 +270,25 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			preferOriginalTitle
 		} = body;
 		const moveFilesOnRootChange = rawBody.moveFilesOnRootChange;
+
+		// The ordering a request asks for: `episodeOrdering` names the source,
+		// with `episodeGroupId` for a TMDB episode group. A bare
+		// `episodeGroupId` (older clients) means that group, or TMDB order
+		// when null.
+		let requestedOrdering: EpisodeOrdering | undefined;
+		if (episodeOrdering !== undefined) {
+			if (episodeOrdering === 'tmdb_group' && !episodeGroupId) {
+				return Response.json(
+					{ success: false, error: 'A TMDB episode group ordering needs an episodeGroupId' },
+					{ status: 400 }
+				);
+			}
+			requestedOrdering = orderingFromColumns(episodeOrdering, episodeGroupId);
+		} else if (episodeGroupId !== undefined) {
+			requestedOrdering = episodeGroupId
+				? { source: 'tmdb_group', groupId: episodeGroupId }
+				: TMDB_ORDERING;
+		}
 
 		// Get current series state BEFORE update to detect monitoring changes
 		const [currentSeries] = await db
@@ -290,6 +304,10 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 				wantsSubtitles: series.wantsSubtitles,
 				languageProfileId: series.languageProfileId,
 				subtitleRequirementsOverride: series.subtitleRequirementsOverride,
+				tvdbId: series.tvdbId,
+				imdbId: series.imdbId,
+				tvmazeId: series.tvmazeId,
+				episodeOrdering: series.episodeOrdering,
 				episodeGroupId: series.episodeGroupId,
 				monitorSpecials: series.monitorSpecials,
 				metadataLanguageMode: series.metadataLanguageMode,
@@ -409,6 +427,12 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 				}
 			}
 		}
+		if (desiredResolution !== undefined) {
+			updateData.desiredResolution = desiredResolution;
+		}
+		if (maxResolution !== undefined) {
+			updateData.maxResolution = maxResolution;
+		}
 		if (wantsSubtitles !== undefined) {
 			updateData.wantsSubtitles = wantsSubtitles;
 		}
@@ -491,7 +515,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		if (
 			Object.keys(updateData).length === 0 &&
 			!moveRequest &&
-			episodeGroupId === undefined &&
+			requestedOrdering === undefined &&
 			appliedSideEffectFields === 0
 		) {
 			return Response.json({ success: false, error: 'No valid fields to update' }, { status: 400 });
@@ -527,27 +551,29 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			});
 		}
 
-		// Handle episode group change - requires full season/episode rebuild
+		// Handle an ordering change - requires a full season/episode rebuild
 		let rebuildWarning: string | undefined;
-		if (episodeGroupId !== undefined) {
-			const currentGroupId = currentSeries?.episodeGroupId ?? null;
-			const newGroupId = episodeGroupId || null;
-
-			if (newGroupId !== (currentGroupId ?? null)) {
+		const currentOrdering = orderingFromColumns(
+			currentSeries?.episodeOrdering,
+			currentSeries?.episodeGroupId
+		);
+		if (requestedOrdering !== undefined) {
+			if (!sameOrdering(requestedOrdering, currentOrdering)) {
 				logger.info(
 					{
 						seriesId: params.id,
-						oldGroupId: currentGroupId,
-						newGroupId
+						oldOrdering: describeOrdering(currentOrdering),
+						newOrdering: describeOrdering(requestedOrdering)
 					},
-					'Episode group changed, rebuilding seasons and episodes'
+					'Episode ordering changed, rebuilding seasons and episodes'
 				);
 
 				// Resolve the new scheme BEFORE anything destructive. An explicit
-				// group choice fetches exactly that group: if TMDB cannot serve it,
-				// nothing is changed; if its data is unusable, the rebuild falls
-				// back to default TMDB ordering with a warning instead of writing
-				// a plan that would crash or come out empty.
+				// choice fetches exactly that ordering: if its source cannot serve
+				// it right now, nothing is changed; if its data is unusable, the
+				// rebuild falls back to default TMDB ordering with a warning
+				// instead of writing a plan that would crash or come out empty.
+				const failedSeasonNumbers: number[] = [];
 				const buildDefaultPlan = async (): Promise<SeriesEpisodePlan> => {
 					const tvDetails = await tmdb.getTVShow(currentSeries.tmdbId);
 					const monitorSpecials = currentSeries.monitorSpecials ?? false;
@@ -560,38 +586,64 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 						paceMs: 50
 					});
 					if (built.failedSeasonNumbers.length > 0) {
+						failedSeasonNumbers.push(...built.failedSeasonNumbers);
 						logger.warn(
 							{ seriesId: params.id, failedSeasonNumbers: built.failedSeasonNumbers },
-							'[API] Some seasons had no fetchable episode list during episode group change'
+							'[API] Some seasons had no fetchable episode list during ordering change'
 						);
 					}
 					return built.plan;
 				};
 
 				let rebuildPlan: SeriesEpisodePlan;
-				let finalGroupId: string | null = newGroupId;
-				if (newGroupId) {
-					const result = await fetchValidatedGroupPlan(params.id, newGroupId);
+				let finalOrdering: EpisodeOrdering = requestedOrdering;
+				let foundTvmazeId: number | undefined;
+				if (requestedOrdering.source !== 'tmdb') {
+					const result = await fetchValidatedOrderingPlan(params.id, requestedOrdering, {
+						tmdbId: currentSeries.tmdbId,
+						externalIds: {
+							tvdbId: currentSeries.tvdbId,
+							imdbId: currentSeries.imdbId,
+							tvmazeId: currentSeries.tvmazeId
+						}
+					});
+					foundTvmazeId = result.tvmazeId;
 					if (!result.ok && result.reason === 'fetch-failed') {
 						error(
 							502,
-							'The chosen episode group could not be fetched from TMDB; nothing was changed. Try again later.'
+							'The chosen episode ordering could not be fetched (source unreachable, or its API key is missing); nothing was changed. Try again later.'
+						);
+					}
+					if (!result.ok && result.reason === 'ordering-mismatch') {
+						// Explicit choice: refuse rather than renumber on a guess.
+						error(
+							422,
+							"The chosen episode ordering does not line up with TMDB's episodes for this series (different episode counts or air dates); nothing was changed."
+						);
+					}
+					if (!result.ok && result.reason === 'external-not-found') {
+						error(
+							422,
+							'The chosen source does not know this series (no matching TVDB/IMDb/TVmaze entry); nothing was changed.'
 						);
 					}
 					if (result.ok) {
 						rebuildPlan = result.plan;
 					} else {
 						logger.warn(
-							{ seriesId: params.id, groupId: newGroupId, reason: result.reason },
-							'[API] Chosen episode group is unusable; rebuilding with default TMDB ordering'
+							{
+								seriesId: params.id,
+								ordering: describeOrdering(requestedOrdering),
+								reason: result.reason
+							},
+							'[API] Chosen ordering is unusable; rebuilding with default TMDB ordering'
 						);
 						rebuildWarning =
-							'The chosen episode group was unusable, so seasons were rebuilt with default TMDB ordering instead.';
-						finalGroupId = null;
+							'The chosen episode ordering was unusable, so seasons were rebuilt with default TMDB ordering instead.';
+						finalOrdering = TMDB_ORDERING;
 						rebuildPlan = await buildDefaultPlan();
 					}
 				} else {
-					finalGroupId = null;
 					rebuildPlan = await buildDefaultPlan();
 				}
 
@@ -609,30 +661,22 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 				// no longer leaves the series wiped or half-populated.
 				db.transaction((tx) => {
 					tx.update(series)
-						.set({ episodeGroupId: finalGroupId })
+						.set({
+							...orderingToColumns(finalOrdering),
+							...(foundTvmazeId ? { tvmazeId: foundTvmazeId } : {})
+						})
 						.where(eq(series.id, params.id))
 						.run();
-					persistEpisodePlanIn(tx, params.id, rebuildPlan, { wipe: true });
+					persistEpisodePlanIn(tx, params.id, rebuildPlan, {
+						wipe: true,
+						preserveSeasonNumbers: failedSeasonNumbers
+					});
 				});
 
-				// Update series stats after rebuild
-				const allEpisodes = await db
-					.select()
-					.from(episodes)
-					.where(eq(episodes.seriesId, params.id));
-				const today = todayDateString();
-				const isAired = (ep: typeof episodes.$inferSelect) =>
-					ep.airDate && ep.airDate !== '' && ep.airDate <= today;
-				const airedEpisodes = allEpisodes.filter(isAired);
-				const episodeCount = airedEpisodes.length;
-				const episodeFileCount = airedEpisodes.filter((e) => e.hasFile).length;
+				await refreshEpisodeCounts(params.id);
 
-				await db
-					.update(series)
-					.set({ episodeCount, episodeFileCount })
-					.where(eq(series.id, params.id));
-
-				// Trigger a library rescan to re-match files
+				// Pick up files that were never linked under the new numbering;
+				// links that already exist follow their episode across the rebuild.
 				if (currentSeries.rootFolderId) {
 					getLibraryScheduler().queueFolderScan(currentSeries.rootFolderId);
 				}
@@ -775,6 +819,12 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			rebuildWarning
 		});
 	} catch (error) {
+		// error(502/422) from the ordering checks above carries the reason the
+		// client shows. Answer with it here: rethrown, the server error hook
+		// would replace a 5xx message with a generic one.
+		if (isHttpError(error)) {
+			return Response.json({ success: false, error: error.body.message }, { status: error.status });
+		}
 		logger.error('[API] Error updating series', error instanceof Error ? error : undefined);
 		return Response.json(
 			{
@@ -822,10 +872,7 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 		// track/enroll flow so the torrent resurfaces in Unmatched. Real
 		// grabs (including arr_push-pushed ones) and the client itself are
 		// never touched - only rows explicitly stamped with `origin` qualify.
-		const unmatchedRelease = acquisitionService.releaseUnmatchedQueueItems(
-			{ seriesId: params.id },
-			'files unmatched from library'
-		);
+		const unmatchedRelease = releaseUnmatchedTracking({ kind: 'series', id: params.id });
 
 		// Only require files if not removing from library entirely and there
 		// is no client tracking to release back to Unmatched.
@@ -849,27 +896,18 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 			);
 		}
 
-		// Delete files from disk if requested. A series tracked at the root itself
-		// only removes its own files; deleting the directory would take the whole
-		// library with it.
-		if (deleteFiles && seriesItem.rootFolderPath && seriesItem.path) {
-			if (namesRootItself(seriesItem.rootFolderPath, seriesItem.path)) {
-				await deleteFilesWithinRoot(
-					seriesItem.rootFolderPath,
-					files.map((file) => join(seriesItem.path!, file.relativePath))
-				);
-				logger.debug(
-					{ count: files.length },
-					'[API] Removed root-level series files without deleting the library root'
-				);
-			} else {
-				const seriesFolder = await deleteDirectoryWithinRoot(
-					seriesItem.rootFolderPath,
-					seriesItem.path
-				);
-				logger.debug({ seriesFolder }, '[API] Removed series folder and all contents');
-			}
+		// An entity tracked at the root removes its own files, never the root.
+		if (deleteFiles) {
+			await removeEntityFromDisk({
+				kind: 'series',
+				rootFolderPath: seriesItem.rootFolderPath,
+				entityPath: seriesItem.path,
+				relativePaths: files.map((file) => file.relativePath)
+			});
 		}
+
+		// Neither option is "unmatch": hand the files to the Unmatched page.
+		if (!deleteFiles && !removeFromLibrary) releaseEpisodeFiles(params.id, files);
 
 		// Delete all episode file records from database
 		if (files.length > 0) {
@@ -878,54 +916,9 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 
 		if (removeFromLibrary) {
 			// Cancel active downloads from client before removing
-			const activeQueueItems = await db
-				.select()
-				.from(downloadQueue)
-				.where(eq(downloadQueue.seriesId, params.id));
+			await cancelEntityDownloads({ kind: 'series', id: params.id });
 
-			for (const queueItem of activeQueueItems) {
-				if (queueItem.downloadClientId) {
-					try {
-						const isTorrent = queueItem.protocol === 'torrent';
-						const clientDownloadId = isTorrent
-							? queueItem.infoHash || queueItem.downloadId
-							: queueItem.downloadId || queueItem.infoHash;
-						if (clientDownloadId) {
-							const clientInstance = await getDownloadClientManager().getClientInstance(
-								queueItem.downloadClientId
-							);
-							if (clientInstance) {
-								await clientInstance.removeDownload(clientDownloadId, true);
-							}
-						}
-					} catch (err) {
-						logger.warn(
-							{
-								queueItemId: queueItem.id,
-								error: err instanceof Error ? err.message : 'Unknown'
-							},
-							'[API] Failed to remove download from client'
-						);
-					}
-				}
-				// Delete queue record
-				acquisitionService.cancelByQueueId(queueItem.id, 'media removed from library');
-				await db.delete(downloadQueue).where(eq(downloadQueue.id, queueItem.id));
-			}
-
-			// Preserve activity audit trail after media row is deleted (FKs become null on delete)
-			await db
-				.update(downloadHistory)
-				.set({ status: 'removed', statusReason: null })
-				.where(eq(downloadHistory.seriesId, params.id));
-
-			// Delete alternate titles (not cascaded automatically)
-			await deleteAllAlternateTitles('series', params.id);
-
-			// Delete the series from database - CASCADE will handle:
-			// - seasons, episodes, subtitles, downloadQueue, pendingReleases, blocklist, etc.
-			await db.delete(series).where(eq(series.id, params.id));
-			libraryMediaEvents.emitSeriesUpdated(params.id);
+			await forgetEntity({ kind: 'series', id: params.id });
 
 			logger.info({ seriesId: params.id }, '[API] Removed series from library');
 			return Response.json({ success: true, removed: true });
@@ -936,11 +929,7 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 				.set({ hasFile: false, lastSearchTime: null })
 				.where(eq(episodes.seriesId, params.id));
 
-			// Update all seasons' episode file count to 0
-			await db.update(seasons).set({ episodeFileCount: 0 }).where(eq(seasons.seriesId, params.id));
-
-			// Update series episode file count
-			await db.update(series).set({ episodeFileCount: 0 }).where(eq(series.id, params.id));
+			await refreshEpisodeCounts(params.id);
 
 			// Unmatched-flow queue rows were already released above.
 			libraryMediaEvents.emitSeriesUpdated(params.id);

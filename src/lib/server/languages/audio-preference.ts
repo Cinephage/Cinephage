@@ -42,6 +42,45 @@ export function getLanguagePriority(
 }
 
 /**
+ * Whether the media's original language is itself a preference signal.
+ *
+ * `preferOriginal` means "the original track first", but an explicit ordered
+ * language list is the user's stated target. When the original language is not
+ * in that list the user asked for a dub, and an original-language release must
+ * not outrank the languages they named - otherwise "English, then Spanish" on
+ * a Chinese film always resolves to the untranslated Chinese audio, which is
+ * the reported defect. With no list, the original simply is the preference,
+ * and an original language that IS listed keeps the top bucket.
+ */
+export function originalLanguageCounts(preference: EffectiveAudioPreference): boolean {
+	const original = preference.originalLanguage;
+	if (!preference.preferOriginal) return false;
+	if (typeof original !== 'string' || original === '') return false;
+	if (preference.languages.length === 0) return true;
+	return preference.languages.some((tag) => languageMatches(original, tag));
+}
+
+/**
+ * Ordered audio languages to request from an external stream selector (the
+ * Cinephage API gateway's `audio_langs`). Mirrors the bucket policy above:
+ * original language first when it counts, then the profile's ordered fallback
+ * languages, deduped by base tag so "en" and "en-US" appear once.
+ */
+export function preferredAudioLanguageOrder(preference: EffectiveAudioPreference): string[] {
+	const out: string[] = [];
+	const add = (tag: string | null | undefined): void => {
+		const cleaned = tag?.trim();
+		if (!cleaned) return;
+		const base = normalizeLanguageCode(cleaned).split('-')[0] ?? '';
+		if (!base || base === 'und' || out.includes(base)) return;
+		out.push(base);
+	};
+	if (originalLanguageCounts(preference)) add(preference.originalLanguage);
+	for (const language of preference.languages) add(language);
+	return out;
+}
+
+/**
  * A fully resolved audio preference used for playback source selection and
  * snapshotted onto the playback session. Field order and values are canonical
  * (languages normalized + deduped) so snapshots can be compared reliably.
@@ -56,6 +95,11 @@ export interface EffectiveAudioPreference {
 	originalLanguage: string | null;
 	/** Acquisition enforcement mode ('prefer' ranks, 'require' may also reject) */
 	mode: AudioAcquisitionMode;
+	/**
+	 * Every listed language must be present in the file's audio. Absent on
+	 * snapshots stored before the field existed, so compare with `=== true`.
+	 */
+	requireAll?: boolean;
 }
 
 /**
@@ -69,7 +113,8 @@ export const DEFAULT_EFFECTIVE_AUDIO_PREFERENCE: EffectiveAudioPreference = {
 	preferOriginal: true,
 	languages: [],
 	originalLanguage: null,
-	mode: 'prefer'
+	mode: 'prefer',
+	requireAll: false
 };
 
 /**
@@ -86,13 +131,18 @@ export function audioPreferencesEqual(
 	if (a.preferOriginal !== b.preferOriginal) return false;
 	if ((a.originalLanguage ?? null) !== (b.originalLanguage ?? null)) return false;
 	if ((a.mode ?? 'prefer') !== (b.mode ?? 'prefer')) return false;
+	if ((a.requireAll ?? false) !== (b.requireAll ?? false)) return false;
 	if (a.languages.length !== b.languages.length) return false;
 	return a.languages.every((tag, index) => tag === b.languages[index]);
 }
 
 /** Selection buckets for a candidate against a resolved audio preference. */
 export const AUDIO_PREFERENCE_BUCKETS = {
-	/** Matches the original language (when preferOriginal is on and it is known) */
+	/**
+	 * Matches the original language - only when `preferOriginal` is on, the
+	 * original is known, and it is not overridden by an explicit language list
+	 * (see `originalLanguageCounts`).
+	 */
 	original: 0,
 	/** Matches one of the profile's ordered fallback languages */
 	preferred: 1,
@@ -104,7 +154,8 @@ export const AUDIO_PREFERENCE_BUCKETS = {
 
 /**
  * Rank a single candidate for the four-bucket audio ordering:
- * 0 = original-language match, 1 = preferred-language match (tie-broken by
+ * 0 = original-language match (see `originalLanguageCounts` for when the
+ * original is allowed to win), 1 = preferred-language match (tie-broken by
  * preference index), 2 = untagged (neutral), 3 = everything else.
  *
  * Comparisons are normalized with base-tag fallback (see `languageMatches`):
@@ -118,10 +169,8 @@ function rankByAudioPreference<T extends { language?: string }>(
 	preference: EffectiveAudioPreference
 ): { bucket: number; preferenceIndex: number } {
 	if (
-		preference.preferOriginal &&
-		typeof preference.originalLanguage === 'string' &&
-		preference.originalLanguage !== '' &&
-		languageMatches(candidate.language, preference.originalLanguage)
+		originalLanguageCounts(preference) &&
+		languageMatches(candidate.language, preference.originalLanguage!)
 	) {
 		return { bucket: AUDIO_PREFERENCE_BUCKETS.original, preferenceIndex: 0 };
 	}
@@ -169,21 +218,30 @@ export function rankLanguageEvidenceSet(
 ): { bucket: number; preferenceIndex: number } {
 	const originalLanguage = preference.originalLanguage;
 	if (
-		preference.preferOriginal &&
-		typeof originalLanguage === 'string' &&
-		originalLanguage !== '' &&
+		originalLanguageCounts(preference) &&
 		(languages.includes('orig') ||
-			languages.some((tag) => tag !== 'multi' && languageMatches(tag, originalLanguage)))
+			languages.some((tag) => tag !== 'multi' && languageMatches(tag, originalLanguage!)))
 	) {
 		return { bucket: AUDIO_PREFERENCE_BUCKETS.original, preferenceIndex: 0 };
 	}
 
 	if (preference.languages.length > 0) {
 		let best = Infinity;
+		const matchedIndexes = new Set<number>();
 		for (const tag of languages) {
 			if (tag === 'multi' || tag === 'orig') continue;
 			const index = getLanguagePriority(tag, preference.languages);
-			if (index !== Infinity && index < best) best = index;
+			if (index === Infinity) continue;
+			matchedIndexes.add(index);
+			if (index < best) best = index;
+		}
+		if (
+			preference.requireAll === true &&
+			(languages.includes('multi') || matchedIndexes.size >= 2)
+		) {
+			// Under requireAll the only useful pre-download evidence that every
+			// listed language is present is a multi mark or several listed tags.
+			return { bucket: AUDIO_PREFERENCE_BUCKETS.original, preferenceIndex: 0 };
 		}
 		if (best !== Infinity) {
 			return { bucket: AUDIO_PREFERENCE_BUCKETS.preferred, preferenceIndex: best };
@@ -208,7 +266,8 @@ export function rankLanguageEvidenceSet(
 /**
  * Order candidates by audio preference:
  * bucket 0: candidates matching `originalLanguage` (only when `preferOriginal`
- *           is on and an original language is known),
+ *           is on, an original language is known, and no explicit language
+ *           list excludes it),
  * bucket 1: candidates matching `preference.languages`, in preference order
  *           (lower preference index first),
  * bucket 2: candidates without a language tag (neutral),

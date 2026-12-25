@@ -4,9 +4,15 @@
  * Manages on-demand Camoufox browser lifecycle for challenge solving.
  * Camoufox is a Firefox-based anti-detect browser that handles fingerprinting
  * at the C++ level, making it highly effective against Cloudflare and similar protections.
+ *
+ * The upstream project was renamed Camoucat (the npm `camoufox` name is
+ * deprecated and only shims to it); the package we import is `camoucat`, which
+ * still exports `Camoufox` as an alias. This module keeps its own name, its
+ * log prefix and the CAMOUFOX_* environment variables, which are the deployed
+ * contract for existing installs.
  */
 
-import { Camoufox, type NewBrowserOptions } from 'camoufox';
+import { Camoucat, type NewBrowserOptions } from 'camoucat';
 import type { Browser, BrowserContext, Page, Cookie } from 'playwright-core';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -167,7 +173,7 @@ export class CamoufoxManager {
 		try {
 			// Try to launch a quick browser to verify availability
 			// Use "virtual" headless mode which spawns an internal Xvfb display
-			const browser = await Camoufox({
+			const browser = await Camoucat({
 				headless: 'virtual',
 				geoip: false
 			});
@@ -511,7 +517,7 @@ export class CamoufoxManager {
 			);
 		});
 		try {
-			return (await Promise.race([Camoufox(options), timeoutPromise])) as Browser;
+			return (await Promise.race([Camoucat(options), timeoutPromise])) as Browser;
 		} finally {
 			if (timer) clearTimeout(timer);
 		}

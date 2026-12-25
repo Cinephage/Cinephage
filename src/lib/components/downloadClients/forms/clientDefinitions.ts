@@ -77,6 +77,17 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 		supportsPriority: true,
 		supportsSeedingLimits: false
 	},
+	// Soulseek
+	{
+		id: 'slskd',
+		name: 'slskd',
+		description: 'Soulseek client - peer-to-peer music, one peer at a time',
+		defaultPort: 5030,
+		protocol: 'soulseek',
+		supportsCategories: false,
+		supportsPriority: false,
+		supportsSeedingLimits: false
+	},
 	// Direct NNTP
 	{
 		id: 'nntp',
@@ -104,6 +115,39 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 		id: 'torbox',
 		name: 'TorBox',
 		description: 'TorBox torrent acquisition provider',
+		defaultPort: 443,
+		protocol: 'debrid',
+		supportsCategories: false,
+		supportsPriority: false,
+		supportsSeedingLimits: false,
+		isDebrid: true
+	},
+	{
+		id: 'debridlink',
+		name: 'Debrid-Link',
+		description: 'Debrid-Link torrent acquisition provider',
+		defaultPort: 443,
+		protocol: 'debrid',
+		supportsCategories: false,
+		supportsPriority: false,
+		supportsSeedingLimits: false,
+		isDebrid: true
+	},
+	{
+		id: 'alldebrid',
+		name: 'AllDebrid',
+		description: 'AllDebrid torrent acquisition provider',
+		defaultPort: 443,
+		protocol: 'debrid',
+		supportsCategories: false,
+		supportsPriority: false,
+		supportsSeedingLimits: false,
+		isDebrid: true
+	},
+	{
+		id: 'premiumize',
+		name: 'Premiumize',
+		description: 'Premiumize torrent acquisition provider',
 		defaultPort: 443,
 		protocol: 'debrid',
 		supportsCategories: false,

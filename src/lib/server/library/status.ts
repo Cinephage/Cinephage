@@ -1,4 +1,5 @@
 import { db } from '#lib/server/db/index.js';
+import type { KindFilter, KindId } from '#lib/media-kinds/registry.js';
 import { movies, series, blockedMedia, requests } from '#lib/server/db/schema.js';
 import { inArray, eq, and, desc } from 'drizzle-orm';
 
@@ -9,7 +10,7 @@ export interface LibraryStatus {
 	inLibrary: boolean;
 	hasFile: boolean;
 	monitored?: boolean;
-	mediaType: 'movie' | 'tv' | null;
+	mediaType: KindId | null;
 	libraryId?: string;
 	releaseDate?: string | null;
 	digitalReleaseDate?: string | null;
@@ -31,7 +32,7 @@ export type LibraryStatusMap = Record<number, LibraryStatus>;
  */
 export async function getLibraryStatus(
 	tmdbIds: number[],
-	mediaType: 'movie' | 'tv' | 'all' = 'all'
+	mediaType: KindFilter = 'all'
 ): Promise<LibraryStatusMap> {
 	if (!Array.isArray(tmdbIds) || tmdbIds.length === 0) {
 		return {};
@@ -117,7 +118,7 @@ export async function getLibraryStatus(
  */
 export async function enrichWithLibraryStatus<T extends { id: number }>(
 	items: T[],
-	mediaType: 'movie' | 'tv' | 'all' = 'all'
+	mediaType: KindFilter = 'all'
 ): Promise<
 	(T & {
 		inLibrary: boolean;
@@ -174,9 +175,7 @@ export function filterInLibrary<T extends { inLibrary?: boolean }>(
 let blockedCache: Record<string, { ids: Set<number>; expiry: number }> = {};
 const BLOCKED_CACHE_TTL = 30_000;
 
-export async function getBlockedTmdbIdSet(
-	mediaType: 'movie' | 'tv' | 'all' = 'all'
-): Promise<Set<number>> {
+export async function getBlockedTmdbIdSet(mediaType: KindFilter = 'all'): Promise<Set<number>> {
 	const now = Date.now();
 	const cached = blockedCache[mediaType];
 	if (cached && cached.expiry > now) {
@@ -234,7 +233,7 @@ const STATE_PRECEDENCE: Record<RequestedState, number> = {
 
 export async function getRequestStateMap(
 	tmdbIds: number[],
-	mediaType: 'movie' | 'tv' | 'all',
+	mediaType: KindFilter,
 	viewerId: string | null
 ): Promise<RequestStateMap> {
 	const uniqueIds = [...new Set(tmdbIds)].slice(0, 500);
@@ -264,6 +263,7 @@ export async function getRequestStateMap(
 		.orderBy(desc(requests.createdAt));
 
 	for (const row of rows) {
+		if (row.tmdbId === null) continue;
 		const state = REQUEST_STATUS_TO_STATE[row.status];
 		if (!state) continue; // declined/expired/cancelled never annotate
 		const current = map[row.tmdbId];
@@ -285,7 +285,7 @@ export async function getRequestStateMap(
  */
 export async function annotateRequestState<T extends { id: number }>(
 	items: T[],
-	mediaType: 'movie' | 'tv' | 'all',
+	mediaType: KindFilter,
 	viewerId: string | null
 ): Promise<(T & RequestStateAnnotation)[]> {
 	if (!items || items.length === 0) {
@@ -317,7 +317,7 @@ export async function annotateRequestState<T extends { id: number }>(
  */
 export async function filterBlockedMedia<T extends { id: number; media_type?: string }>(
 	items: T[],
-	mediaType: 'movie' | 'tv' | 'all' = 'all'
+	mediaType: KindFilter = 'all'
 ): Promise<T[]> {
 	if (!items || items.length === 0) {
 		return items ?? [];

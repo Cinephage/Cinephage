@@ -3,6 +3,8 @@
 	 * Reusable horizontal segmented bar for proportional breakdowns.
 	 * Each segment is labeled, sized by value, and color-coded.
 	 * Optional onSegmentClick enables drill-down (segment + legend become buttons).
+	 * Optional segmentHref makes segment + legend real links instead, so a
+	 * drill-down can be opened in another tab.
 	 */
 
 	type Segment = {
@@ -17,6 +19,7 @@
 		showLegend?: boolean; // default true
 		variant?: 'thin' | 'default'; // thin = h-2, default = h-3
 		onSegmentClick?: (segment: { label: string; value: number }) => void;
+		segmentHref?: (segment: { label: string; value: number }) => string | null | undefined;
 		valueFormatter?: (value: number) => string; // defaults to String(value); pass formatBytes for storage charts
 	}
 
@@ -26,6 +29,7 @@
 		showLegend = true,
 		variant = 'default',
 		onSegmentClick,
+		segmentHref,
 		valueFormatter = (v: number) => String(v)
 	}: Props = $props();
 
@@ -48,7 +52,8 @@
 				label: s.label,
 				value: s.value,
 				colorClass: s.colorClass ?? DEFAULT_COLORS[i % DEFAULT_COLORS.length],
-				widthPercent: total > 0 ? (s.value / total) * 100 : 0
+				widthPercent: total > 0 ? (s.value / total) * 100 : 0,
+				href: segmentHref?.({ label: s.label, value: s.value }) ?? null
 			}))
 	);
 
@@ -68,7 +73,15 @@
 	<div class="flex flex-col gap-2">
 		<div class="flex {barHeightClass} w-full overflow-hidden rounded-full bg-base-300/60">
 			{#each normalizedSegments as segment (segment.label)}
-				{#if onSegmentClick}
+				{#if segment.href}
+					<a
+						href={segment.href}
+						class="{segment.colorClass} h-full transition-all hover:opacity-80"
+						style="width: {segment.widthPercent}%"
+						title="{segment.label}: {valueFormatter(segment.value)}"
+						aria-label="{segment.label}: {valueFormatter(segment.value)} of {valueFormatter(total)}"
+					></a>
+				{:else if onSegmentClick}
 					<div
 						class="{segment.colorClass} h-full cursor-pointer transition-all hover:opacity-80"
 						style="width: {segment.widthPercent}%"
@@ -93,7 +106,13 @@
 		{#if showLegend}
 			<div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-base-content/70">
 				{#each normalizedSegments as segment (segment.label)}
-					{#if onSegmentClick}
+					{#if segment.href}
+						<a href={segment.href} class="inline-flex items-center gap-1.5 hover:underline">
+							<span class="inline-block h-2.5 w-2.5 rounded-full {segment.colorClass}"></span>
+							{segment.label}
+							<span class="text-base-content/50">({valueFormatter(segment.value)})</span>
+						</a>
+					{:else if onSegmentClick}
 						<span
 							class="inline-flex cursor-pointer items-center gap-1.5 hover:underline"
 							role="button"

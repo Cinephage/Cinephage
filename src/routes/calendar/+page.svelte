@@ -1,10 +1,16 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import {
 		Calendar,
+		CalendarPlus,
 		ChevronLeft,
 		ChevronRight,
 		X,
+		Check,
+		Copy,
 		Film,
 		Tv,
 		Loader2,
@@ -12,7 +18,8 @@
 		LayoutGrid,
 		List,
 		Plus,
-		Info
+		Info,
+		EighthNotes
 	} from '@lucide/svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -23,6 +30,16 @@
 	import { getCalendar } from '#lib/api/index.js';
 	import { apiPut } from '#lib/api/client.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
+	import { onMount } from 'svelte';
+	import { localAirTimeLabel } from '#lib/utils/airTime.js';
+	import { dismissable } from '#lib/actions/dismissable.js';
+	import { ModalWrapper, ModalHeader } from '#lib/components/ui/modal/index.js';
+	import {
+		getCalendarFeedSubscription,
+		updateCalendarFeedSubscription
+	} from '#lib/api/calendar.js';
+	import type { CalendarFeedConfig } from '#lib/validation/schemas.js';
+	import AlbumCover from '#lib/components/music/AlbumCover.svelte';
 
 	let { data } = $props();
 
@@ -33,6 +50,114 @@
 	let loading = $state(false);
 	let showPreferences = $state(false);
 	let savingPrefs = $state(false);
+
+	// ---- Calendar feed (per-account iCalendar subscription) ----
+	let feedOpen = $state(false);
+	let feedLoading = $state(false);
+	let feedSaving = $state(false);
+	let feedCopied = $state(false);
+	let feedUrl = $state<string | null>(null);
+	let feedLanOnly = $state(false);
+	let feedLastRequest = $state<string | null>(null);
+	let feedConfig = $state<CalendarFeedConfig>({
+		movies: true,
+		episodes: true,
+		music: false,
+		seriesFilter: 'all',
+		daysPast: 7,
+		daysFuture: 90,
+		alertMinutes: 0
+	});
+
+	async function openFeed() {
+		feedOpen = true;
+		feedLoading = true;
+		try {
+			const data = await getCalendarFeedSubscription();
+			feedUrl = data.url;
+			feedConfig = data.config;
+			feedLanOnly = data.lanOnly;
+			feedLastRequest = data.lastRequest;
+		} catch {
+			toasts.error(m.calendar_feed_loadError());
+		} finally {
+			feedLoading = false;
+		}
+	}
+
+	async function saveFeed() {
+		feedSaving = true;
+		try {
+			const data = await updateCalendarFeedSubscription($state.snapshot(feedConfig));
+			feedUrl = data.url;
+			feedConfig = data.config;
+			feedLanOnly = data.lanOnly;
+			feedLastRequest = data.lastRequest;
+			toasts.success(m.calendar_feed_saved());
+		} catch {
+			toasts.error(m.calendar_feed_saveError());
+		} finally {
+			feedSaving = false;
+		}
+	}
+
+	async function copyFeedUrl() {
+		if (!feedUrl) return;
+		try {
+			await navigator.clipboard.writeText(feedUrl);
+			feedCopied = true;
+			setTimeout(() => (feedCopied = false), 2000);
+		} catch {
+			toasts.error(m.calendar_feed_loadError());
+		}
+	}
+
+	/** Which client last polled the feed: proof the subscription works. */
+	function formatLastFetch(value: string | null): string {
+		const parsed = value ? new Date(value) : null;
+		if (!parsed || Number.isNaN(parsed.getTime())) return m.calendar_feed_neverFetched();
+		return m.calendar_feed_lastFetched({ date: parsed.toLocaleString(currentLocale) });
+	}
+
+	// Broadcast times are stored as wall clock at the network plus its zone.
+	// Converting to the viewer needs the browser zone, so render after mount
+	// rather than emitting a value the server had to guess.
+	let airTimesReady = $state(false);
+	onMount(() => {
+		airTimesReady = true;
+	});
+
+	// Labels are computed once per data/locale change and kept as plain data.
+	// Filling a cache from inside a template expression is a state write during
+	// render, which Svelte 5 rejects (state_unsafe_mutation) and which took the
+	// whole calendar down instead of dropping the time.
+	let airTimeLabels = $state.raw<Record<string, string | null>>({});
+
+	$effect(() => {
+		const snapshot = $state.snapshot(days) as CalendarDay[];
+		const locale = getLocale();
+		const ready = airTimesReady;
+		const labels: Record<string, string | null> = {};
+		if (ready) {
+			for (const day of snapshot) {
+				for (const episode of day.episodes) {
+					labels[episode.episodeId] = localAirTimeLabel(
+						episode.airDate,
+						episode.airTime,
+						episode.airTz,
+						locale
+					);
+				}
+			}
+		}
+		airTimeLabels = labels;
+	});
+
+	/** Leading label so the time survives any truncation of the title. */
+	function airPrefix(ep: CalendarDay['episodes'][number]): string {
+		const label = airTimeLabels[ep.episodeId] ?? ep.airTime;
+		return label ? `${label} · ` : '';
+	}
 
 	const ALL_CERTIFICATIONS = ['G', 'PG', 'PG-13', 'R', 'NC-17', 'NR'];
 
@@ -85,7 +210,9 @@
 	const agendaDays = $derived(
 		days
 			.filter(
-				(d) => d.date.startsWith(currentMonth) && (d.movies.length > 0 || d.episodes.length > 0)
+				(d) =>
+					d.date.startsWith(currentMonth) &&
+					(d.movies.length > 0 || d.episodes.length > 0 || d.albums.length > 0)
 			)
 			.sort((a, b) => a.date.localeCompare(b.date))
 	);
@@ -244,7 +371,12 @@
 
 	function openDay(cell: GridCell) {
 		if (!cell.items) return;
-		if (cell.items.movies.length === 0 && cell.items.episodes.length === 0) return;
+		if (
+			cell.items.movies.length === 0 &&
+			cell.items.episodes.length === 0 &&
+			cell.items.albums.length === 0
+		)
+			return;
 		selectedDay = cell.items;
 	}
 
@@ -267,6 +399,17 @@
 		return d.toLocaleDateString(currentLocale, { weekday: 'long', month: 'long', day: 'numeric' });
 	}
 
+	function allocateSlots(counts: number[], budget: number): number[] {
+		const slots: number[] = [];
+		let remaining = budget;
+		for (const count of counts) {
+			const take = Math.min(count, remaining);
+			slots.push(take);
+			remaining -= take;
+		}
+		return slots;
+	}
+
 	function movieYear(releaseDate: string): number {
 		return parseInt(releaseDate.split('-')[0]);
 	}
@@ -277,7 +420,7 @@
 </svelte:head>
 
 <div class="bg-base-100">
-	<div class="space-y-4 px-4 py-6 lg:px-8">
+	<div class="space-y-4 px-4 py-6">
 		<!-- Header: title row + nav row (stacked on mobile, single row on sm+) -->
 		<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 			<!-- Title + action icons -->
@@ -289,7 +432,7 @@
 				<!-- On mobile these sit on the title row; hidden on sm+ where they move to nav row -->
 				<div class="flex items-center gap-1 sm:hidden">
 					<button
-						class="btn btn-circle btn-ghost btn-xs"
+						class="btn btn-circle btn-ghost btn-sm"
 						onclick={toggleViewMode}
 						aria-label={prefs.viewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
 					>
@@ -300,11 +443,19 @@
 						{/if}
 					</button>
 					<button
-						class="btn btn-circle btn-ghost btn-xs {showPreferences ? 'bg-base-300' : ''}"
+						class="btn btn-circle btn-ghost btn-sm {showPreferences ? 'bg-base-300' : ''}"
 						onclick={() => (showPreferences = !showPreferences)}
 						aria-label="Calendar preferences"
 					>
 						<SlidersHorizontal class="h-4 w-4" />
+					</button>
+					<button
+						class="btn btn-circle btn-ghost btn-sm"
+						onclick={openFeed}
+						aria-label={m.calendar_feed_open()}
+						title={m.calendar_feed_open()}
+					>
+						<CalendarPlus class="h-4 w-4" />
 					</button>
 				</div>
 			</div>
@@ -312,19 +463,27 @@
 			<!-- Nav row -->
 			<div class="flex items-center gap-1 sm:gap-2">
 				{#if !isCurrentMonth}
-					<button class="btn btn-ghost btn-xs sm:btn-sm" onclick={goToToday}>
+					<button class="btn btn-ghost btn-sm" onclick={goToToday}>
 						{m.calendar_today()}
 					</button>
 				{/if}
 
 				<div class="flex flex-1 items-center justify-center gap-1 sm:flex-none sm:gap-2">
-					<button class="btn btn-circle btn-ghost btn-xs sm:btn-sm" onclick={() => goToMonth(-1)}>
+					<button
+						class="btn btn-circle btn-ghost btn-sm"
+						onclick={() => goToMonth(-1)}
+						aria-label={m.calendar_previousMonth()}
+					>
 						<ChevronLeft class="h-4 w-4 sm:h-5 sm:w-5" />
 					</button>
-					<span class="w-36 text-center text-base font-semibold sm:w-auto sm:min-w-45 sm:text-lg"
-						>{monthLabel}</span
+					<span class="w-36 text-center text-base font-semibold sm:w-auto sm:min-w-45 sm:text-lg">
+						{monthLabel}
+					</span>
+					<button
+						class="btn btn-circle btn-ghost btn-sm"
+						onclick={() => goToMonth(1)}
+						aria-label={m.calendar_nextMonth()}
 					>
-					<button class="btn btn-circle btn-ghost btn-xs sm:btn-sm" onclick={() => goToMonth(1)}>
 						<ChevronRight class="h-4 w-4 sm:h-5 sm:w-5" />
 					</button>
 				</div>
@@ -349,6 +508,21 @@
 					>
 						<SlidersHorizontal class="h-5 w-5" />
 					</button>
+					<button
+						class="btn btn-circle btn-ghost btn-sm"
+						onclick={openFeed}
+						aria-label={m.calendar_feed_open()}
+						title={m.calendar_feed_open()}
+					>
+						<CalendarPlus class="h-5 w-5" />
+					</button>
+
+					<!-- Desktop only: mobile already has a bell inline in its own
+					     app-bar header (see root +layout.svelte). -->
+					<div class="hidden items-center lg:flex">
+						<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+						<NotificationBell />
+					</div>
 				</div>
 			</div>
 		</div>
@@ -364,7 +538,7 @@
 						</p>
 						<div class="join">
 							<button
-								class="btn join-item btn-xs sm:btn-sm {prefs.contentType === 'all'
+								class="btn join-item btn-sm {prefs.contentType === 'all'
 									? 'btn-primary'
 									: 'border border-base-300 btn-ghost'}"
 								onclick={() => (prefs.contentType = 'all')}
@@ -372,7 +546,7 @@
 								{m.calendar_prefs_all()}
 							</button>
 							<button
-								class="btn join-item btn-xs sm:btn-sm {prefs.contentType === 'movies'
+								class="btn join-item btn-sm {prefs.contentType === 'movies'
 									? 'btn-primary'
 									: 'border border-base-300 btn-ghost'}"
 								onclick={() => (prefs.contentType = 'movies')}
@@ -380,12 +554,20 @@
 								{m.common_movies()}
 							</button>
 							<button
-								class="btn join-item btn-xs sm:btn-sm {prefs.contentType === 'episodes'
+								class="btn join-item btn-sm {prefs.contentType === 'episodes'
 									? 'btn-primary'
 									: 'border border-base-300 btn-ghost'}"
 								onclick={() => (prefs.contentType = 'episodes')}
 							>
 								{m.common_episodes()}
+							</button>
+							<button
+								class="btn join-item btn-sm {prefs.contentType === 'music'
+									? 'btn-primary'
+									: 'border border-base-300 btn-ghost'}"
+								onclick={() => (prefs.contentType = 'music')}
+							>
+								{m.nav_music()}
 							</button>
 						</div>
 					</div>
@@ -395,7 +577,7 @@
 							{m.calendar_prefs_options()}
 						</p>
 						<div class="flex flex-col gap-2">
-							{#if prefs.contentType !== 'episodes'}
+							{#if prefs.contentType === 'all' || prefs.contentType === 'movies'}
 								<label class="flex cursor-pointer items-center gap-3">
 									<input
 										type="checkbox"
@@ -417,8 +599,14 @@
 					</div>
 				</div>
 
-				<!-- Row 2: Non-library filters (only when relevant) -->
-				{#if !prefs.libraryOnly && prefs.contentType !== 'episodes'}
+				<!-- Row 2: Non-library movie filters - only meaningful when movies are
+					shown at all and library-only isn't already narrowing to monitored
+					titles (these fields have no effect on episodes or music). -->
+				{#if prefs.libraryOnly && prefs.contentType !== 'episodes'}
+					<p class="border-t border-base-300 pt-4 text-sm text-base-content/60">
+						{m.calendar_prefs_libraryOnlyHint()}
+					</p>
+				{:else if !prefs.libraryOnly && prefs.contentType !== 'episodes'}
 					<div class="space-y-3 border-t border-base-300 pt-4">
 						<!-- Rating + Content row -->
 						<div class="flex flex-wrap items-start gap-x-8 gap-y-3">
@@ -429,7 +617,7 @@
 								<div class="join">
 									{#each [0, 6, 7, 8] as rating (rating)}
 										<button
-											class="btn join-item btn-xs sm:btn-sm {prefs.minRating === rating
+											class="btn join-item btn-sm {prefs.minRating === rating
 												? 'btn-primary'
 												: 'border border-base-300 btn-ghost'}"
 											onclick={() => (prefs.minRating = rating)}
@@ -444,10 +632,10 @@
 								<p class="text-xs font-semibold tracking-wide text-base-content/60 uppercase">
 									{m.calendar_prefs_contentRating()}
 								</p>
-								<div class="flex flex-wrap items-center gap-1.5">
+								<div class="flex flex-wrap items-center gap-2 sm:gap-1.5">
 									<button
-										class="badge cursor-pointer badge-sm select-none {prefs.certifications
-											.length === 0
+										class="badge cursor-pointer badge-sm select-none max-sm:min-h-9 max-sm:px-3 {prefs
+											.certifications.length === 0
 											? 'badge-primary'
 											: 'border badge-ghost border-base-300'}"
 										onclick={() => (prefs.certifications = [])}
@@ -457,7 +645,7 @@
 									{#each ALL_CERTIFICATIONS as cert (cert)}
 										{@const selected = prefs.certifications.includes(cert)}
 										<button
-											class="badge cursor-pointer font-mono badge-sm select-none {selected
+											class="badge cursor-pointer badge-sm select-none max-sm:min-h-9 max-sm:px-3 {selected
 												? 'badge-primary'
 												: 'border badge-ghost border-base-300'}"
 											onclick={() => {
@@ -471,15 +659,15 @@
 											{cert}
 										</button>
 									{/each}
-									<label class="ml-2 flex cursor-pointer items-center gap-2">
+									<label class="ml-2 flex min-h-9 cursor-pointer items-center gap-2 sm:min-h-0">
 										<input
 											type="checkbox"
-											class="toggle toggle-primary toggle-xs"
+											class="toggle toggle-primary toggle-sm sm:toggle-xs"
 											bind:checked={prefs.excludeAdult}
 										/>
-										<span class="text-xs text-base-content/60"
-											>{m.calendar_prefs_excludeAdult()}</span
-										>
+										<span class="text-xs text-base-content/60">
+											{m.calendar_prefs_excludeAdult()}
+										</span>
 									</label>
 								</div>
 							</div>
@@ -491,9 +679,10 @@
 								<p class="text-xs font-semibold tracking-wide text-base-content/60 uppercase">
 									{m.calendar_prefs_genres()}
 								</p>
-								<div class="flex flex-wrap gap-1.5">
+								<div class="flex flex-wrap gap-2 sm:gap-1.5">
 									<button
-										class="badge cursor-pointer badge-sm select-none {prefs.genreIds.length === 0
+										class="badge cursor-pointer badge-sm select-none max-sm:min-h-9 max-sm:px-3 {prefs
+											.genreIds.length === 0
 											? 'badge-primary'
 											: 'border badge-ghost border-base-300'}"
 										onclick={() => (prefs.genreIds = [])}
@@ -503,7 +692,7 @@
 									{#each genres as genre (genre.id)}
 										{@const selected = prefs.genreIds.includes(genre.id)}
 										<button
-											class="badge cursor-pointer badge-sm select-none {selected
+											class="badge cursor-pointer badge-sm select-none max-sm:min-h-9 max-sm:px-3 {selected
 												? 'badge-primary'
 												: 'border badge-ghost border-base-300'}"
 											onclick={() => {
@@ -565,7 +754,17 @@
 							{#each week as cell (cell.date)}
 								{@const movieCount = cell.items?.movies.length ?? 0}
 								{@const episodeCount = cell.items?.episodes.length ?? 0}
-								{@const totalItems = movieCount + episodeCount}
+								{@const albumCount = cell.items?.albums.length ?? 0}
+								{@const totalItems = movieCount + episodeCount + albumCount}
+								{@const [dotMovies, dotEpisodes, dotAlbums] = allocateSlots(
+									[movieCount, episodeCount, albumCount],
+									3
+								)}
+								{@const [chipMovies, chipEpisodes, chipAlbums] = allocateSlots(
+									[movieCount, episodeCount, albumCount],
+									2
+								)}
+								{@const chipCount = chipMovies + chipEpisodes + chipAlbums}
 								{@const hasItems = totalItems > 0}
 								<button
 									class="min-h-20 p-2 text-left transition-colors sm:min-h-28 sm:p-3
@@ -595,15 +794,18 @@
 
 									<!-- Mobile: colored dots - solid = in library, faded = not in library -->
 									<div class="flex flex-wrap gap-0.5 sm:hidden">
-										{#each (cell.items?.movies ?? []).slice(0, 3) as movie (movie.tmdbId)}
+										{#each (cell.items?.movies ?? []).slice(0, dotMovies) as movie (movie.tmdbId)}
 											<span
 												class="h-1.5 w-1.5 rounded-full {movie.inLibrary
 													? 'bg-primary'
 													: 'bg-primary/30'}"
 											></span>
 										{/each}
-										{#each (cell.items?.episodes ?? []).slice(0, Math.max(0, 3 - movieCount)) as ep (ep.episodeId)}
+										{#each (cell.items?.episodes ?? []).slice(0, dotEpisodes) as ep (ep.episodeId)}
 											<span class="h-1.5 w-1.5 rounded-full bg-secondary"></span>
+										{/each}
+										{#each (cell.items?.albums ?? []).slice(0, dotAlbums) as album (album.albumId)}
+											<span class="h-1.5 w-1.5 rounded-full bg-accent"></span>
 										{/each}
 										{#if totalItems > 3}
 											<span class="h-1.5 w-1.5 rounded-full bg-base-content/20"></span>
@@ -612,7 +814,7 @@
 
 									<!-- Desktop: text chips - filled = in library, outline = not in library -->
 									<div class="hidden space-y-0.5 sm:block">
-										{#each (cell.items?.movies ?? []).slice(0, 2) as movie (movie.tmdbId)}
+										{#each (cell.items?.movies ?? []).slice(0, chipMovies) as movie (movie.tmdbId)}
 											<div
 												class="truncate rounded-full px-1.5 py-0.5 text-[10px] font-semibold
 												{movie.inLibrary
@@ -622,24 +824,28 @@
 												{movie.title}
 											</div>
 										{/each}
-										{#each (cell.items?.episodes ?? []).slice(0, 2 - Math.min(movieCount, 2)) as ep (ep.episodeId)}
+										{#each (cell.items?.episodes ?? []).slice(0, chipEpisodes) as ep (ep.episodeId)}
 											<div
-												class="truncate rounded-full bg-secondary/15 px-1.5 py-0.5 text-[10px] font-semibold text-secondary"
+												class="rounded-md bg-secondary/15 px-1.5 py-0.5 text-[10px] leading-tight font-semibold text-secondary"
 											>
-												S{String(ep.seasonNumber).padStart(2, '0')}E{String(
-													ep.episodeNumber
-												).padStart(2, '0')}
-												{ep.seriesTitle}
+												<div class="truncate">{ep.seriesTitle}</div>
+												<div class="truncate tabular-nums opacity-70">
+													{airPrefix(ep)}S{String(ep.seasonNumber).padStart(2, '0')}E{String(
+														ep.episodeNumber
+													).padStart(2, '0')}
+												</div>
 											</div>
 										{/each}
-										{#if totalItems > Math.min(movieCount, 2) + Math.min(episodeCount, 2 - Math.min(movieCount, 2))}
+										{#each (cell.items?.albums ?? []).slice(0, chipAlbums) as album (album.albumId)}
+											<div
+												class="truncate rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent"
+											>
+												{album.title}
+											</div>
+										{/each}
+										{#if totalItems > chipCount}
 											<div class="px-1 text-[10px] text-base-content/40">
-												{m.calendar_more({
-													count:
-														totalItems -
-														(Math.min(movieCount, 2) +
-															Math.min(episodeCount, 2 - Math.min(movieCount, 2)))
-												})}
+												{m.calendar_more({ count: totalItems - chipCount })}
 											</div>
 										{/if}
 									</div>
@@ -669,8 +875,8 @@
 									>
 										<a
 											href={movie.inLibrary && movie.movieId
-												? `/library/movie/${movie.movieId}`
-												: `/discover/movie/${movie.tmdbId}`}
+												? withBase(`/library/movie/${movie.movieId}`)
+												: withBase(`/discover/movie/${movie.tmdbId}`)}
 											class="h-16 w-10 shrink-0 overflow-hidden rounded"
 										>
 											<TmdbImage
@@ -683,8 +889,8 @@
 										<div class="min-w-0 flex-1">
 											<a
 												href={movie.inLibrary && movie.movieId
-													? `/library/movie/${movie.movieId}`
-													: `/discover/movie/${movie.tmdbId}`}
+													? withBase(`/library/movie/${movie.movieId}`)
+													: withBase(`/discover/movie/${movie.tmdbId}`)}
 												class="block truncate text-sm font-semibold hover:underline"
 											>
 												{movie.title}
@@ -695,12 +901,12 @@
 											</div>
 										</div>
 										{#if movie.inLibrary}
-											<span class="badge shrink-0 badge-sm badge-primary"
-												>{m.calendar_inLibrary()}</span
-											>
+											<span class="badge shrink-0 badge-sm badge-primary">
+												{m.calendar_inLibrary()}
+											</span>
 										{:else}
 											<button
-												class="btn shrink-0 gap-1 btn-ghost btn-xs"
+												class="btn shrink-0 gap-1 btn-ghost btn-sm sm:btn-xs"
 												onclick={() => openAddModal(movie)}
 											>
 												<Plus class="h-3.5 w-3.5" />
@@ -711,9 +917,42 @@
 									</div>
 								{/each}
 
+								{#each day.albums as album (album.albumId)}
+									<a
+										href={resolvePath(`/library/music/${album.albumId}`)}
+										class="flex min-h-14 items-center gap-3 rounded-xl border border-base-300 bg-base-200 p-3 transition-colors hover:bg-base-300"
+									>
+										<div class="h-16 w-16 shrink-0 overflow-hidden rounded">
+											{#if album.hasCover}
+												<img
+													src={withBase(`/api/music/albums/${album.albumId}/cover`)}
+													alt={album.title}
+													class="h-16 w-16 object-cover"
+												/>
+											{:else}
+												<div class="flex h-16 w-16 items-center justify-center bg-base-300">
+													<EighthNotes class="h-6 w-6 text-base-content/30" />
+												</div>
+											{/if}
+										</div>
+										<div class="min-w-0 flex-1">
+											<p class="truncate text-sm font-semibold">{album.title}</p>
+											<div class="mt-0.5 flex items-center gap-1.5">
+												<EighthNotes class="h-3 w-3 text-accent/60" />
+												<span class="text-xs text-accent/60">
+													{album.artistName ?? m.nav_music()}
+												</span>
+											</div>
+										</div>
+										<span class="badge shrink-0 badge-sm badge-accent">
+											{m.calendar_inLibrary()}
+										</span>
+									</a>
+								{/each}
+
 								{#each day.episodes as ep (ep.episodeId)}
 									<a
-										href="/library/tv/{ep.seriesId}"
+										href={resolvePath(`/library/tv/${ep.seriesId}`)}
 										class="flex min-h-14 items-center gap-3 rounded-xl border border-base-300 bg-base-200 p-3 transition-colors hover:bg-base-300"
 									>
 										<div class="h-16 w-10 shrink-0 overflow-hidden rounded">
@@ -729,15 +968,15 @@
 											<div class="mt-0.5 flex items-center gap-1.5">
 												<Tv class="h-3 w-3 text-secondary/60" />
 												<span class="text-xs text-secondary/60">
-													S{String(ep.seasonNumber).padStart(2, '0')}E{String(
+													{airPrefix(ep)}S{String(ep.seasonNumber).padStart(2, '0')}E{String(
 														ep.episodeNumber
 													).padStart(2, '0')}{ep.title ? ` - ${ep.title}` : ''}
 												</span>
 											</div>
 										</div>
-										<span class="badge shrink-0 badge-sm badge-secondary"
-											>{m.calendar_inLibrary()}</span
-										>
+										<span class="badge shrink-0 badge-sm badge-secondary">
+											{m.calendar_inLibrary()}
+										</span>
 									</a>
 								{/each}
 							</div>
@@ -760,12 +999,17 @@
 
 	<div
 		class="fixed top-0 right-0 z-50 flex h-full w-full flex-col overflow-y-auto bg-base-100 shadow-2xl sm:max-w-md"
+		use:dismissable={{ onDismiss: closePanel, lockScroll: true }}
 	>
 		<div
 			class="sticky top-0 z-10 flex items-center justify-between border-b border-base-200 bg-base-100 px-4 py-3"
 		>
 			<h2 class="text-lg font-bold">{formatPanelDate(selectedDay.date)}</h2>
-			<button class="btn btn-circle btn-ghost btn-sm" onclick={closePanel}>
+			<button
+				class="btn btn-circle btn-ghost btn-sm"
+				onclick={closePanel}
+				aria-label={m.action_close()}
+			>
 				<X class="h-5 w-5" />
 			</button>
 		</div>
@@ -784,8 +1028,8 @@
 							<div class="flex items-center gap-3 rounded-lg bg-base-200 p-3">
 								<a
 									href={movie.inLibrary && movie.movieId
-										? `/library/movie/${movie.movieId}`
-										: `/discover/movie/${movie.tmdbId}`}
+										? withBase(`/library/movie/${movie.movieId}`)
+										: withBase(`/discover/movie/${movie.tmdbId}`)}
 									class="h-16 w-10 shrink-0 overflow-hidden rounded"
 								>
 									<TmdbImage
@@ -798,8 +1042,8 @@
 								<div class="min-w-0 flex-1">
 									<a
 										href={movie.inLibrary && movie.movieId
-											? `/library/movie/${movie.movieId}`
-											: `/discover/movie/${movie.tmdbId}`}
+											? withBase(`/library/movie/${movie.movieId}`)
+											: withBase(`/discover/movie/${movie.tmdbId}`)}
 										class="block truncate text-sm font-medium hover:underline"
 									>
 										{movie.title}
@@ -809,7 +1053,7 @@
 											<span class="badge badge-sm badge-primary">{m.calendar_inLibrary()}</span>
 										{:else}
 											<button
-												class="btn gap-1 btn-ghost px-2 btn-xs"
+												class="btn gap-1 btn-ghost px-2 btn-sm sm:btn-xs"
 												onclick={() => openAddModal(movie)}
 											>
 												<Plus class="h-3.5 w-3.5" />
@@ -819,6 +1063,43 @@
 									</div>
 								</div>
 							</div>
+						{/each}
+					</div>
+				</div>
+			{/if}
+
+			{#if selectedDay.albums.length > 0}
+				<div>
+					<h3
+						class="mb-2 flex items-center gap-2 text-sm font-bold tracking-wide text-base-content/70 uppercase"
+					>
+						<EighthNotes class="h-4 w-4 text-accent" />
+						{m.nav_music()}
+					</h3>
+					<div class="space-y-2">
+						{#each selectedDay.albums as album (album.albumId)}
+							<a
+								href={resolvePath(`/library/music/${album.albumId}`)}
+								class="flex items-center gap-3 rounded-lg bg-base-200 p-3 transition-colors hover:bg-base-300"
+							>
+								<div class="h-16 w-16 shrink-0 overflow-hidden rounded">
+									<AlbumCover
+										albumId={album.albumId}
+										hasCover={album.hasCover}
+										alt={album.title}
+										placeholderTextClass="text-[0.5rem]"
+									/>
+								</div>
+								<div class="min-w-0 flex-1">
+									<div class="truncate text-sm font-medium">{album.title}</div>
+									<div class="text-xs text-base-content/60">
+										{album.artistName ?? m.nav_music()}
+									</div>
+								</div>
+								<span class="badge shrink-0 badge-sm badge-accent">
+									{m.calendar_inLibrary()}
+								</span>
+							</a>
 						{/each}
 					</div>
 				</div>
@@ -835,7 +1116,7 @@
 					<div class="space-y-2">
 						{#each selectedDay.episodes as ep (ep.episodeId)}
 							<a
-								href="/library/tv/{ep.seriesId}"
+								href={resolvePath(`/library/tv/${ep.seriesId}`)}
 								class="flex items-center gap-3 rounded-lg bg-base-200 p-3 transition-colors hover:bg-base-300"
 							>
 								<div class="h-16 w-10 shrink-0 overflow-hidden rounded">
@@ -849,10 +1130,9 @@
 								<div class="min-w-0 flex-1">
 									<div class="truncate text-sm font-medium">{ep.seriesTitle}</div>
 									<div class="text-xs text-base-content/60">
-										S{String(ep.seasonNumber).padStart(2, '0')}E{String(ep.episodeNumber).padStart(
-											2,
-											'0'
-										)}
+										{airPrefix(ep)}S{String(ep.seasonNumber).padStart(2, '0')}E{String(
+											ep.episodeNumber
+										).padStart(2, '0')}
 										{#if ep.title}
 											- {ep.title}
 										{/if}
@@ -864,7 +1144,7 @@
 				</div>
 			{/if}
 
-			{#if selectedDay.movies.length === 0 && selectedDay.episodes.length === 0}
+			{#if selectedDay.movies.length === 0 && selectedDay.episodes.length === 0 && selectedDay.albums.length === 0}
 				<div class="py-8 text-center text-base-content/50">
 					{m.calendar_noUpcoming()}
 				</div>
@@ -889,3 +1169,145 @@
 		onSuccess={handleAddSuccess}
 	/>
 {/if}
+
+<!-- Calendar feed modal -->
+<ModalWrapper open={feedOpen} onClose={() => (feedOpen = false)} maxWidth="lg">
+	<ModalHeader title={m.calendar_feed_title()} onClose={() => (feedOpen = false)} />
+	{#if feedLoading}
+		<div class="flex items-center justify-center py-10">
+			<Loader2 class="h-6 w-6 animate-spin text-base-content/50" />
+		</div>
+	{:else}
+		<div class="space-y-4">
+			<p class="text-sm text-base-content/70">{m.calendar_feed_intro()}</p>
+
+			<div>
+				<span class="label-text text-xs font-semibold tracking-wide uppercase">
+					{m.calendar_feed_urlLabel()}
+				</span>
+				<div class="join mt-1 w-full">
+					<input
+						class="input-bordered input join-item w-full font-mono text-xs input-sm"
+						readonly
+						value={feedUrl ?? ''}
+						onfocus={(event) => event.currentTarget.select()}
+					/>
+					<button class="btn join-item gap-1 btn-sm" onclick={copyFeedUrl} disabled={!feedUrl}>
+						{#if feedCopied}
+							<Check class="h-4 w-4" />
+							{m.calendar_feed_copied()}
+						{:else}
+							<Copy class="h-4 w-4" />
+							{m.calendar_feed_copy()}
+						{/if}
+					</button>
+				</div>
+			</div>
+
+			{#if feedLanOnly}
+				<div class="alert py-2 text-xs alert-warning">
+					<Info class="h-4 w-4 shrink-0" />
+					<span>{m.calendar_feed_lanWarning()}</span>
+				</div>
+			{/if}
+
+			<div class="text-xs text-base-content/60">{formatLastFetch(feedLastRequest)}</div>
+
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<label class="flex items-center gap-2 text-sm">
+					<input type="checkbox" class="checkbox checkbox-sm" bind:checked={feedConfig.movies} />
+					{m.calendar_feed_movies()}
+				</label>
+				<label class="flex items-center gap-2 text-sm">
+					<input type="checkbox" class="checkbox checkbox-sm" bind:checked={feedConfig.episodes} />
+					{m.calendar_feed_episodes()}
+				</label>
+				<label class="flex items-center gap-2 text-sm">
+					<input type="checkbox" class="checkbox checkbox-sm" bind:checked={feedConfig.music} />
+					{m.calendar_feed_music()}
+				</label>
+			</div>
+
+			{#if feedConfig.episodes}
+				<div>
+					<label class="label" for="feed-series">
+						<span class="label-text text-xs font-semibold tracking-wide uppercase">
+							{m.calendar_feed_series()}
+						</span>
+					</label>
+					<select
+						id="feed-series"
+						class="select-bordered select w-full select-sm"
+						bind:value={feedConfig.seriesFilter}
+					>
+						<option value="all">{m.calendar_feed_seriesAll()}</option>
+						<option value="anime">{m.calendar_feed_seriesAnime()}</option>
+						<option value="standard">{m.calendar_feed_seriesStandard()}</option>
+					</select>
+				</div>
+			{/if}
+
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<div>
+					<label class="label" for="feed-past">
+						<span class="label-text text-xs font-semibold tracking-wide uppercase">
+							{m.calendar_feed_past()}
+						</span>
+					</label>
+					<select
+						id="feed-past"
+						class="select-bordered select w-full select-sm"
+						bind:value={feedConfig.daysPast}
+					>
+						{#each [0, 7, 14, 30] as days (days)}
+							<option value={days}>{m.calendar_feed_daysBack({ days: String(days) })}</option>
+						{/each}
+					</select>
+				</div>
+				<div>
+					<label class="label" for="feed-future">
+						<span class="label-text text-xs font-semibold tracking-wide uppercase">
+							{m.calendar_feed_future()}
+						</span>
+					</label>
+					<select
+						id="feed-future"
+						class="select-bordered select w-full select-sm"
+						bind:value={feedConfig.daysFuture}
+					>
+						{#each [30, 90, 180, 365] as days (days)}
+							<option value={days}>{m.calendar_feed_daysAhead({ days: String(days) })}</option>
+						{/each}
+					</select>
+				</div>
+				<div>
+					<label class="label" for="feed-reminder">
+						<span class="label-text text-xs font-semibold tracking-wide uppercase">
+							{m.calendar_feed_reminder()}
+						</span>
+					</label>
+					<select
+						id="feed-reminder"
+						class="select-bordered select w-full select-sm"
+						bind:value={feedConfig.alertMinutes}
+					>
+						<option value={0}>{m.calendar_feed_reminderOff()}</option>
+						<option value={30}>{m.calendar_feed_reminder30m()}</option>
+						<option value={60}>{m.calendar_feed_reminder1h()}</option>
+						<option value={1440}>{m.calendar_feed_reminder1d()}</option>
+						<option value={10080}>{m.calendar_feed_reminder1w()}</option>
+					</select>
+				</div>
+			</div>
+
+			<div class="modal-action">
+				<button class="btn gap-1 btn-primary btn-sm" onclick={saveFeed} disabled={feedSaving}>
+					{#if feedSaving}
+						<Loader2 class="h-4 w-4 animate-spin" />
+					{/if}
+					{m.calendar_feed_save()}
+				</button>
+			</div>
+		</div>
+	{/if}
+</ModalWrapper>

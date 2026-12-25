@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { applyMediaFileMode } from '#lib/server/filesystem/mkdir-helpers.js';
 import { db } from '#lib/server/db/index.js';
-import { todayDateString } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from './episode-counts.js';
 import {
 	unmatchedFiles,
 	movies,
@@ -206,7 +206,8 @@ export class MediaMatcherService {
 	 * 1. TMDB ID embedded in path (100% confidence)
 	 * 2. TVDB ID embedded in path → cross-reference via TMDB (100% confidence)
 	 * 3. IMDB ID embedded in path → cross-reference via TMDB (100% confidence)
-	 * 4. Title search with fuzzy matching (variable confidence)
+	 * 4. The folder is the one of a title in the library (100% confidence)
+	 * 5. Title search with fuzzy matching (variable confidence)
 	 */
 	/**
 	 * Derive candidate series names from the file's path segments relative to
@@ -241,12 +242,44 @@ export class MediaMatcherService {
 		return candidates;
 	}
 
+	/**
+	 * The title whose folder the file is in. A movie that already has a file does
+	 * not count: its folder may hold other movies.
+	 */
+	private async findTitleOfFolder(
+		file: typeof unmatchedFiles.$inferSelect
+	): Promise<SuggestedMatch | null> {
+		if (!file.rootFolderId) return null;
+		const [root] = await db.select().from(rootFolders).where(eq(rootFolders.id, file.rootFolderId));
+		if (!root) return null;
+
+		const folders = relative(root.path, dirname(file.path)).split(/[\\/]/);
+		const paths = folders.map((_, index) => folders.slice(0, index + 1).join('/')).filter(Boolean);
+		if (paths.length === 0) return null;
+
+		const table = file.mediaType === 'movie' ? movies : series;
+		const titles = await db
+			.select({ tmdbId: table.tmdbId, title: table.title, year: table.year })
+			.from(table)
+			.where(
+				and(
+					eq(table.rootFolderId, root.id),
+					inArray(table.path, paths),
+					file.mediaType === 'movie' ? eq(movies.hasFile, false) : undefined
+				)
+			);
+		if (titles.length !== 1) return null;
+		const [{ tmdbId, title, year }] = titles;
+		return { tmdbId, title, year: year ?? undefined, confidence: 1 };
+	}
+
 	private async findMatches(
 		title: string,
 		year: number | undefined,
 		mediaType: 'movie' | 'tv',
 		filePath: string,
-		seriesCandidates: string[] = []
+		seriesCandidates: string[] = [],
+		titleOfFolder: SuggestedMatch | null = null
 	): Promise<SuggestedMatch[]> {
 		try {
 			// Extract external IDs from folder/file path
@@ -310,10 +343,13 @@ export class MediaMatcherService {
 				}
 			}
 
+			// Priority 4: the folder says it, whatever the file is called
+			if (titleOfFolder) return [titleOfFolder];
+
 			// Search result shared by the remaining priorities
 			let results: SearchResult;
 
-			// Priority 4 (TV): series-directory context. For files organized as
+			// Priority 5 (TV): series-directory context. For files organized as
 			// <root>/<Series>/Season NN/<file>, the folder name is the series
 			// title - far more reliable than the filename, which is often
 			// dominated by episode identifiers TMDB cannot match (#513).
@@ -353,7 +389,7 @@ export class MediaMatcherService {
 				}
 			}
 
-			// Priority 5: Fall back to filename-title search
+			// Priority 6: Fall back to filename-title search
 			// Use skipFilters=true to bypass global filters (min rating, vote count)
 			// so that all TMDB results are visible for matching
 			// Canonicalize inverted-article titles ("Lion King, The" → "The Lion
@@ -552,6 +588,12 @@ export class MediaMatcherService {
 			};
 		}
 
+		// Music is identified by artist/album against Deezer and MusicBrainz;
+		// a TMDB title search on an album folder would only mislabel it.
+		if (file.mediaType === 'music') {
+			return this.processUnmatchedMusicFile(file);
+		}
+
 		const correlationId = randomUUID();
 		const matchLogger = createChildLogger({ logDomain: 'scans' as const, correlationId });
 		const threshold = await this.getMatchThreshold();
@@ -576,7 +618,8 @@ export class MediaMatcherService {
 			searchYear,
 			file.mediaType as 'movie' | 'tv',
 			file.path,
-			seriesCandidates
+			seriesCandidates,
+			await this.findTitleOfFolder(file)
 		);
 
 		if (matches.length === 0) {
@@ -750,6 +793,35 @@ export class MediaMatcherService {
 		}
 
 		return results;
+	}
+
+	private async processUnmatchedMusicFile(
+		file: typeof unmatchedFiles.$inferSelect
+	): Promise<MatchResult> {
+		const result = { fileId: file.id, filePath: file.path, matched: false, confidence: 0 };
+		const rootFolderId = file.rootFolderId;
+		if (!rootFolderId) return { ...result, reason: 'No root folder' };
+
+		// Loaded on demand: the music modules are only needed for music rows.
+		const [{ getLibraryEntityService }, music] = await Promise.all([
+			import('#lib/server/library/LibraryEntityService.js'),
+			import('#lib/server/music/MusicDiskScan.js')
+		]);
+		if (await music.relinkReleasedFile(file)) {
+			return { ...result, matched: true, confidence: 1 };
+		}
+		const library = await getLibraryEntityService().resolveOwningLibraryForRootFolder(
+			rootFolderId,
+			'music'
+		);
+		const outcome = await music.retryUnmatchedMusicFile(file.path, {
+			rootFolderId,
+			libraryId: library.id
+		});
+
+		return 'albumId' in outcome
+			? { ...result, matched: true, confidence: 1 }
+			: { ...result, reason: outcome.reason };
 	}
 
 	/**
@@ -1537,7 +1609,7 @@ export class MediaMatcherService {
 					})
 					.from(episodes)
 					.where(eq(episodes.seriesId, seriesId));
-				const [match] = matchEpisodesByIdentifier(seriesEpisodes, tvId);
+				const [match] = matchEpisodesByIdentifier(seriesEpisodes, tvId, [stem]);
 				if (match) {
 					resolvedSeason = match.seasonNumber;
 					resolvedEpisode = match.episodeNumber;
@@ -1887,7 +1959,7 @@ export class MediaMatcherService {
 		}
 
 		// Update series stats
-		await this.updateSeriesStats(seriesId);
+		await refreshEpisodeCounts(seriesId);
 
 		// Trigger subtitle search for the primary episode if enabled
 		if (episode) {
@@ -2026,22 +2098,6 @@ export class MediaMatcherService {
 			},
 			'[MediaMatcher] Populated all episodes from TMDB for series'
 		);
-	}
-
-	/**
-	 * Update episode counts for a series (excluding specials/season 0 and unaired episodes)
-	 */
-	private async updateSeriesStats(seriesId: string): Promise<void> {
-		const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, seriesId));
-		const today = todayDateString();
-		const isAired = (ep: typeof episodes.$inferSelect) =>
-			Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-		const regularEpisodes = allEpisodes.filter((e) => e.seasonNumber !== 0 && isAired(e));
-		const episodeCount = regularEpisodes.length;
-		const episodeFileCount = regularEpisodes.filter((e) => e.hasFile).length;
-
-		await db.update(series).set({ episodeCount, episodeFileCount }).where(eq(series.id, seriesId));
 	}
 
 	/**
@@ -2263,7 +2319,10 @@ export class MediaMatcherService {
 				network: tmdbSeries.networks?.[0]?.name,
 				genres: tmdbSeries.genres?.map((g) => g.name),
 				firstAirDate: tmdbSeries.first_air_date,
+				// A different show: its ordering and TVmaze id do not carry over.
+				episodeOrdering: 'tmdb',
 				episodeGroupId: null,
+				tvmazeId: null,
 				providerRefs: null
 			})
 			.where(eq(series.id, seriesId));
@@ -2385,7 +2444,7 @@ export class MediaMatcherService {
 			}
 		}
 
-		await this.updateSeriesStats(seriesId);
+		await refreshEpisodeCounts(seriesId);
 
 		await db.update(requests).set({ tmdbId: newTmdbId }).where(eq(requests.seriesId, seriesId));
 

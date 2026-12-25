@@ -71,6 +71,8 @@ function makeItem(overrides: Partial<SyncedMediaItem> = {}): SyncedMediaItem {
 		title: 'Language Movie',
 		year: 2024,
 		itemType: 'movie',
+		artistName: null,
+		albumName: null,
 		seriesName: null,
 		seasonNumber: null,
 		episodeNumber: null,
@@ -106,7 +108,8 @@ function stubProviderResult(result: SyncResult) {
 	managerMocks.getEnabledServers.mockResolvedValue([SERVER]);
 	managerMocks.testServer.mockResolvedValue({ success: true });
 	providerMocks.createStatsProvider.mockReturnValue({
-		fetchAllItems: () => Promise.resolve(result)
+		fetchAllItems: () => Promise.resolve(result),
+		fetchWatchRecords: () => Promise.resolve([])
 	});
 }
 

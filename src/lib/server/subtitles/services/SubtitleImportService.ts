@@ -13,7 +13,13 @@ import { getSubtitleSearchService } from './SubtitleSearchService.js';
 import { getSubtitleDownloadService } from './SubtitleDownloadService.js';
 import { LanguageProfileService } from './LanguageProfileService.js';
 import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
-import { selectBestCandidate } from '../acquisition.js';
+import { extractMissingFromEmbeddedTracks } from '#lib/server/subtitles/embedded/acquire.js';
+import {
+	downloadFirstAvailable,
+	logFallback,
+	selectBestCandidate,
+	selectCandidates
+} from '../acquisition.js';
 import {
 	filterSearchEligible,
 	recordSearchFailure,
@@ -25,7 +31,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 import { normalizeLanguageCode } from '#lib/shared/languages.js';
 import { isMovieMonitored } from '#lib/server/monitoring/specifications/MonitoredSpecification.js';
-import { LanguageSettingsService } from './LanguageSettingsService.js';
+import { LanguageSettingsService, getLanguageSettingsService } from './LanguageSettingsService.js';
 
 /**
  * Unique language tags for an effective requirement list (search criteria
@@ -191,8 +197,12 @@ async function searchForMovie(
 		return result;
 	}
 
+	// A track of the video itself comes first: timed exactly, nothing to download.
+	const embedded = await extractMissingFromEmbeddedTracks('movie', movieId, status.missing);
+	result.downloaded += embedded.extracted.length;
+
 	// Per-requirement backoff (shared gate): skip requirements whose window is closed.
-	const activeMissing = await filterSearchEligible('movie', movieId, status.missing);
+	const activeMissing = await filterSearchEligible('movie', movieId, embedded.remaining);
 	if (activeMissing.length === 0) {
 		logger.debug(
 			{ movieId, title: movie.title },
@@ -245,20 +255,25 @@ async function searchForMovie(
 
 		if (bestMatch) {
 			try {
-				await downloadService.downloadForMovie(movieId, bestMatch);
+				const { candidate: picked, failures } = await downloadFirstAvailable(
+					selectCandidates(searchResults.results, requirement, minScore),
+					(candidate) => downloadService.downloadForMovie(movieId, candidate),
+					await getLanguageSettingsService().getMaxDownloadAttempts()
+				);
+				logFallback({ movieId, language: requirement.tag }, failures);
 				result.downloaded++;
 				await resetSearchFailure('movie', movieId, requirementKey(requirement));
 
 				// History is owned by SubtitleDownloadService (single write).
-				const normalizedLanguage = normalizeLanguageCode(bestMatch.language);
+				const normalizedLanguage = normalizeLanguageCode(picked.language);
 
 				logger.info(
 					{
 						movieId,
 						title: movie.title,
 						language: normalizedLanguage,
-						provider: bestMatch.providerName,
-						score: bestMatch.matchScore
+						provider: picked.providerName,
+						score: picked.matchScore
 					},
 					'[SubtitleImportService] Downloaded subtitle for movie'
 				);
@@ -396,8 +411,12 @@ async function searchForEpisode(
 		return result;
 	}
 
+	// A track of the video itself comes first: timed exactly, nothing to download.
+	const embedded = await extractMissingFromEmbeddedTracks('episode', episodeId, status.missing);
+	result.downloaded += embedded.extracted.length;
+
 	// Per-requirement backoff (shared gate): skip requirements whose window is closed.
-	const activeMissing = await filterSearchEligible('episode', episodeId, status.missing);
+	const activeMissing = await filterSearchEligible('episode', episodeId, embedded.remaining);
 	if (activeMissing.length === 0) {
 		logger.debug(
 			{ episodeId, seriesTitle: seriesData.title },
@@ -454,12 +473,17 @@ async function searchForEpisode(
 
 		if (bestMatch) {
 			try {
-				await downloadService.downloadForEpisode(episodeId, bestMatch);
+				const { candidate: picked, failures } = await downloadFirstAvailable(
+					selectCandidates(searchResults.results, requirement, minScore),
+					(candidate) => downloadService.downloadForEpisode(episodeId, candidate),
+					await getLanguageSettingsService().getMaxDownloadAttempts()
+				);
+				logFallback({ episodeId, language: requirement.tag }, failures);
 				result.downloaded++;
 				await resetSearchFailure('episode', episodeId, requirementKey(requirement));
 
 				// History is owned by SubtitleDownloadService (single write).
-				const normalizedLanguage = normalizeLanguageCode(bestMatch.language);
+				const normalizedLanguage = normalizeLanguageCode(picked.language);
 
 				logger.info(
 					{
@@ -468,8 +492,8 @@ async function searchForEpisode(
 						season: episode.seasonNumber,
 						episode: episode.episodeNumber,
 						language: normalizedLanguage,
-						provider: bestMatch.providerName,
-						score: bestMatch.matchScore
+						provider: picked.providerName,
+						score: picked.matchScore
 					},
 					'[SubtitleImportService] Downloaded subtitle for episode'
 				);

@@ -1,12 +1,16 @@
 <script lang="ts">
+	import LockedEye from '#lib/components/ui/LockedEye.svelte';
+	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { getContext } from 'svelte';
+	import { localAirTimeLabel } from '#lib/utils/airTime.js';
+	import { viewportDropdown } from '#lib/actions/viewport-dropdown.js';
 	import {
 		CheckCircle,
 		XCircle,
 		Search,
 		Eye,
 		EyeOff,
-		Lock,
 		Info,
 		Zap,
 		ChevronDown,
@@ -188,7 +192,8 @@
 	);
 	const subtitleProgress = $derived.by<SubtitleRequirementProgress | null>(() => {
 		if (!hasRequirementCounts || !requirementCounts) return null;
-		const { satisfiedCount, totalRequirements, satisfiedViaCutoff } = requirementCounts;
+		const { satisfiedCount, totalRequirements, satisfiedViaCutoff, embeddedOnlyCount } =
+			requirementCounts;
 		return {
 			satisfiedCount,
 			totalCount: totalRequirements,
@@ -198,7 +203,8 @@
 					? 'missing'
 					: satisfiedCount < totalRequirements
 						? 'partial'
-						: 'satisfied'
+						: 'satisfied',
+			embeddedOnlyCount
 		};
 	});
 	const subtitleProgressTooltip = $derived.by(() => {
@@ -219,6 +225,22 @@
 		}
 		return wantsSubtitles && allSubtitles.length === 0;
 	});
+
+	const airSchedule =
+		getContext<{ time: string | null; tz: string | null } | null>('series-air-schedule') ?? null;
+
+	/** Broadcast time in the viewer's zone, or null when the series has no schedule. */
+	function airTimeLabel(dateString: string | null): string | null {
+		if (!airSchedule) return null;
+		return localAirTimeLabel(dateString, airSchedule.time, airSchedule.tz);
+	}
+
+	/** Air date, plus the broadcast time in the viewer's zone when known. */
+	function airDateWithTime(dateString: string | null): string {
+		const date = formatAirDate(dateString);
+		const time = airTimeLabel(dateString);
+		return time ? `${date} \u00b7 ${time}` : date;
+	}
 
 	function formatAirDate(dateString: string | null): string {
 		if (!dateString) return m.library_episodeRow_tba();
@@ -306,18 +328,22 @@
 				>
 					{episode.title || m.library_episodeRow_tba()}
 				</span>
-				<div class="ml-auto flex shrink-0 items-center gap-1 sm:hidden">
+				<div class="ml-auto flex shrink-0 items-center gap-1.5 sm:hidden">
 					{#if !readOnly}
 						<button
-							class="btn btn-ghost btn-xs {episode.monitored
-								? 'text-success'
-								: 'text-base-content/40'} {monitorDisabled ? 'opacity-40' : ''}"
+							class="btn btn-square btn-ghost btn-sm disabled:pointer-events-auto disabled:cursor-not-allowed {episode.monitored
+								? monitorDisabled
+									? 'text-success/60'
+									: 'text-success'
+								: 'text-base-content/40'}"
 							onclick={handleMonitorClick}
 							disabled={monitorDisabled}
 							title={monitorTooltip}
 						>
-							{#if monitorDisabled}
-								<Lock size={14} />
+							{#if monitorDisabled && episode.monitored}
+								<LockedEye size={14} />
+							{:else if monitorDisabled}
+								<LockedEyeOff size={14} />
 							{:else if episode.monitored}
 								<Eye size={14} />
 							{:else}
@@ -333,11 +359,11 @@
 						size="xs"
 					/>
 					{#if !readOnly}
-						<div class="dropdown dropdown-end">
+						<div class="dropdown dropdown-end" use:viewportDropdown>
 							<div
 								tabindex={autoSearching ? -1 : 0}
 								role="button"
-								class="btn btn-ghost btn-xs"
+								class="btn btn-square btn-ghost btn-sm"
 								class:btn-disabled={autoSearching}
 								title={m.library_episodeRow_searchOptions()}
 							>
@@ -351,11 +377,8 @@
 							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 							<ul
 								tabindex="0"
-								class="menu dropdown-content z-50 w-52 rounded-box bg-base-200 p-2 shadow-lg"
+								class="dropdown-content menu z-50 w-52 rounded-box bg-base-200 p-2 shadow-lg"
 							>
-								<li class="menu-title">
-									<span>{m.library_episodeRow_mediaMenuTitle()}</span>
-								</li>
 								<li>
 									<button onclick={handleAutoSearchClick} disabled={autoSearching}>
 										<Zap size={14} />
@@ -373,7 +396,7 @@
 					{/if}
 					{#if episode.file?.mediaInfo}
 						<div class="dropdown dropdown-end">
-							<div tabindex="0" role="button" class="btn btn-ghost btn-xs">
+							<div tabindex="0" role="button" class="btn btn-square btn-ghost btn-sm">
 								<Info size={14} />
 							</div>
 							<div
@@ -424,7 +447,7 @@
 					{/if}
 					{#if !readOnly && onDelete}
 						<button
-							class="btn btn-ghost btn-xs {!hasEpisodeFile && !isDownloading
+							class="btn ml-2 btn-square btn-ghost btn-sm {!hasEpisodeFile && !isDownloading
 								? 'text-base-content/30'
 								: 'text-error'}"
 							onclick={handleDeleteClick}
@@ -447,7 +470,7 @@
 				</span>
 			{/if}
 			<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/60 sm:hidden">
-				<span>{formatAirDate(episode.airDate)}</span>
+				<span>{airDateWithTime(episode.airDate)}</span>
 				<span class="text-base-content/40">•</span>
 				{#if hasEpisodeFile}
 					<span class="text-success">{m.library_episodeRow_downloaded()}</span>
@@ -475,11 +498,11 @@
 						<QualityBadge quality={episode.file?.quality ?? null} mediaInfo={null} size="sm" />
 					{/if}
 					<!-- Subtitle popover trigger -->
-					<div class="dropdown dropdown-end">
+					<div class="dropdown dropdown-end" use:viewportDropdown>
 						<div
 							tabindex="0"
 							role="button"
-							class="btn gap-1 btn-ghost btn-xs {missingSubtitles ? 'text-warning' : ''}"
+							class="btn gap-1 btn-ghost btn-sm {missingSubtitles ? 'text-warning' : ''}"
 							title={subtitleProgressTooltip}
 						>
 							{#if allSubtitles.length > 0}
@@ -500,9 +523,9 @@
 								</span>
 							{:else if !hasRequirementCounts}
 								<CaptionsOff size={12} aria-hidden="true" class="text-warning" />
-								<span class="text-xs text-warning"
-									>{m.library_episodeRow_subtitlesMissingLabel()}</span
-								>
+								<span class="text-xs text-warning">
+									{m.library_episodeRow_subtitlesMissingLabel()}
+								</span>
 							{/if}
 							{#if subtitleProgress}
 								<SubtitleRequirementBadge progress={subtitleProgress} size="xs" />
@@ -530,7 +553,12 @@
 
 	<!-- Air date -->
 	<td class="hidden text-sm text-base-content/70 sm:table-cell">
-		{formatAirDate(episode.airDate)}
+		<div class="whitespace-nowrap">{formatAirDate(episode.airDate)}</div>
+		{#if airTimeLabel(episode.airDate)}
+			<div class="text-xs whitespace-nowrap text-base-content/50 tabular-nums">
+				{airTimeLabel(episode.airDate)}
+			</div>
+		{/if}
 	</td>
 
 	<!-- Status -->
@@ -546,7 +574,7 @@
 					{/if}
 				</div>
 				<!-- Subtitle popover trigger (desktop) -->
-				<div class="dropdown dropdown-end">
+				<div class="dropdown dropdown-end" use:viewportDropdown>
 					<div
 						tabindex="0"
 						role="button"
@@ -574,14 +602,14 @@
 						{:else if !hasRequirementCounts}
 							{#if missingSubtitles}
 								<Captions size={12} aria-hidden="true" />
-								<span class="text-xs text-warning"
-									>{m.library_episodeRow_subtitlesMissingLabel()}</span
-								>
+								<span class="text-xs text-warning">
+									{m.library_episodeRow_subtitlesMissingLabel()}
+								</span>
 							{:else}
 								<CaptionsOff size={12} aria-hidden="true" class="text-base-content/50" />
-								<span class="text-xs text-base-content/40"
-									>{m.library_episodeRow_subtitlesNoneLabel()}</span
-								>
+								<span class="text-xs text-base-content/40">
+									{m.library_episodeRow_subtitlesNoneLabel()}
+								</span>
 							{/if}
 						{/if}
 						{#if subtitleProgress}
@@ -634,15 +662,19 @@
 			{#if !readOnly}
 				<!-- Monitor toggle -->
 				<button
-					class="btn btn-ghost btn-xs {episode.monitored
-						? 'text-success'
-						: 'text-base-content/40'} {monitorDisabled ? 'opacity-40' : ''}"
+					class="btn btn-ghost btn-xs disabled:pointer-events-auto disabled:cursor-not-allowed {episode.monitored
+						? monitorDisabled
+							? 'text-success/60'
+							: 'text-success'
+						: 'text-base-content/40'}"
 					onclick={handleMonitorClick}
 					disabled={monitorDisabled}
 					title={monitorTooltip}
 				>
-					{#if monitorDisabled}
-						<Lock size={14} />
+					{#if monitorDisabled && episode.monitored}
+						<LockedEye size={14} />
+					{:else if monitorDisabled}
+						<LockedEyeOff size={14} />
 					{:else if episode.monitored}
 						<Eye size={14} />
 					{:else}
@@ -661,7 +693,7 @@
 
 			{#if !readOnly}
 				<!-- Search dropdown with auto-grab and interactive options -->
-				<div class="dropdown dropdown-end">
+				<div class="dropdown dropdown-end" use:viewportDropdown>
 					<div
 						tabindex={autoSearching ? -1 : 0}
 						role="button"
@@ -679,11 +711,8 @@
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<ul
 						tabindex="0"
-						class="menu dropdown-content z-50 w-52 rounded-box bg-base-200 p-2 shadow-lg"
+						class="dropdown-content menu z-50 w-52 rounded-box bg-base-200 p-2 shadow-lg"
 					>
-						<li class="menu-title">
-							<span>{m.library_episodeRow_mediaMenuTitle()}</span>
-						</li>
 						<li>
 							<button onclick={handleAutoSearchClick} disabled={autoSearching}>
 								<Zap size={14} />
@@ -702,7 +731,7 @@
 
 			<!-- File info -->
 			{#if episode.file?.mediaInfo}
-				<div class="dropdown dropdown-end">
+				<div class="dropdown dropdown-end" use:viewportDropdown>
 					<div tabindex="0" role="button" class="btn btn-ghost btn-xs">
 						<Info size={14} />
 					</div>

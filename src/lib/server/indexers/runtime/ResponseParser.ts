@@ -276,45 +276,57 @@ export class ResponseParser {
 
 		// Extract all field values
 		for (const [fieldName, fieldDef] of Object.entries(fields)) {
+			let value: string | null = null;
 			try {
 				// First try to extract from current row
-				const result = this.selectorEngine.selectJson(row, fieldDef, false);
-				if (result.value !== null) {
-					values[fieldName.toLowerCase()] = result.value;
-				} else if (parentRow) {
+				value = this.selectorEngine.selectJson(row, fieldDef, false).value;
+				if (value === null && parentRow) {
 					// Fall back to parent row if not found in current row
-					const parentResult = this.selectorEngine.selectJson(parentRow, fieldDef, false);
-					values[fieldName.toLowerCase()] = parentResult.value;
-				} else {
-					values[fieldName.toLowerCase()] = null;
+					value = this.selectorEngine.selectJson(parentRow, fieldDef, false).value;
 				}
 			} catch (error) {
 				// Try parent row on error if available
+				let recovered = false;
 				if (parentRow) {
 					try {
-						const parentResult = this.selectorEngine.selectJson(parentRow, fieldDef, false);
-						values[fieldName.toLowerCase()] = parentResult.value;
-						continue;
+						value = this.selectorEngine.selectJson(parentRow, fieldDef, false).value;
+						recovered = true;
 					} catch {
 						// Ignore parent error
 					}
 				}
-				// Log required field errors at warn level
-				if (!this.isOptionalField(fieldName, fieldDef)) {
-					logger.warn(
-						{
-							indexer: context.indexerName,
-							field: fieldName,
-							error: error instanceof Error ? error.message : String(error)
-						},
-						`[ResponseParser] Required field extraction failed`
-					);
+				if (!recovered) {
+					// Log required field errors at warn level
+					if (!this.isOptionalField(fieldName, fieldDef)) {
+						logger.warn(
+							{
+								indexer: context.indexerName,
+								field: fieldName,
+								error: error instanceof Error ? error.message : String(error)
+							},
+							`[ResponseParser] Required field extraction failed`
+						);
+					}
+					value = null;
 				}
-				values[fieldName.toLowerCase()] = null;
 			}
+
+			values[fieldName.toLowerCase()] = value;
+			this.publishFieldResult(fieldName, value);
 		}
 
 		return this.buildReleaseResult(values, context);
+	}
+
+	/**
+	 * Publish an extracted field as `.Result.<field>` for the fields that come
+	 * after it. Cardigann definitions chain fields this way (`title_test` into
+	 * `title`, `_id`/`_filename` into `details`/`download`), and Prowlarr sets
+	 * the same variable inside its field loop. Values are overwritten for every
+	 * row, so a missing optional field cannot inherit the previous row's value.
+	 */
+	private publishFieldResult(fieldName: string, value: string | null): void {
+		this.templateEngine.setVariable(`.Result.${fieldName}`, value);
 	}
 
 	/**
@@ -445,6 +457,7 @@ export class ResponseParser {
 
 		// Extract all field values
 		for (const [fieldName, fieldDef] of Object.entries(fields)) {
+			let value: string | null = null;
 			try {
 				const result = this.selectorEngine.selectHtml(
 					$,
@@ -452,7 +465,7 @@ export class ResponseParser {
 					fieldDef,
 					!this.isOptionalField(fieldName, fieldDef)
 				);
-				values[fieldName.toLowerCase()] = result.value;
+				value = result.value;
 			} catch (error) {
 				if (!this.isOptionalField(fieldName, fieldDef)) {
 					logger.warn(
@@ -464,8 +477,10 @@ export class ResponseParser {
 						'[ResponseParser] Required field extraction failed'
 					);
 				}
-				values[fieldName.toLowerCase()] = null;
 			}
+
+			values[fieldName.toLowerCase()] = value;
+			this.publishFieldResult(fieldName, value);
 		}
 
 		if (this.shouldTraceTracker(context) && (rowIndex ?? 99) < 3) {
@@ -703,6 +718,31 @@ export class ResponseParser {
 				const uvf = parseFloat(uploadVolumeFactor);
 				if (!isNaN(uvf)) {
 					result.torrent.uploadFactor = uvf;
+				}
+			}
+		}
+
+		// Seeding requirement declared per release. These were parsed into the
+		// generic values map and then dropped by this whitelist, so a tracker's
+		// stated requirement never reached the grab.
+		const minimumRatioRaw = values['minimumratio'];
+		const minimumSeedTimeRaw = values['minimumseedtime'];
+		if (minimumRatioRaw !== null || minimumSeedTimeRaw !== null) {
+			if (!result.torrent) {
+				result.torrent = {
+					seeders: result.seeders ?? 0,
+					leechers: result.leechers ?? 0
+				};
+			}
+			if (minimumRatioRaw !== null) {
+				const ratio = parseFloat(minimumRatioRaw);
+				// 0 is how a ratioless tracker says "no requirement".
+				if (!isNaN(ratio) && ratio > 0) result.torrent.minimumRatio = ratio;
+			}
+			if (minimumSeedTimeRaw !== null) {
+				const seconds = parseInt(minimumSeedTimeRaw, 10);
+				if (!isNaN(seconds) && seconds > 0) {
+					result.torrent.minimumSeedTime = Math.max(1, Math.round(seconds / 60));
 				}
 			}
 		}

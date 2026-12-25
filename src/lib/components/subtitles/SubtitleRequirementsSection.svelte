@@ -13,12 +13,14 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { requirementKey, type SubtitleRequirement } from '#lib/shared/language-profile.js';
 	import { ALL_LANGUAGE_OPTIONS, getLanguageName } from '#lib/shared/languages.js';
-
+	import { Search, MoveUp, MoveDown, X } from '@lucide/svelte';
 	interface Props {
 		/** Effective requirements in force (override or profile chain). */
 		requirements: SubtitleRequirement[];
 		/** requirementKeys of requirements NOT currently satisfied on disk. */
 		missingKeys?: string[];
+		/** The missing ones the video's own tracks meet (they need an external file). */
+		embeddedOnlyKeys?: string[];
 		/** Where the effective list came from ('movie'|'series'|'episode'|'library'|'default'). */
 		source?: string | null;
 		/** Name of the governing profile (for the inherited label). */
@@ -37,6 +39,7 @@
 	let {
 		requirements,
 		missingKeys = [],
+		embeddedOnlyKeys = [],
 		source = null,
 		profileName = null,
 		audioShortfall = false,
@@ -102,14 +105,28 @@
 	function isMissing(requirement: SubtitleRequirement): boolean {
 		return missingKeys.includes(requirementKey(requirement));
 	}
+
+	function statusLabel(requirement: SubtitleRequirement): string {
+		if (!isMissing(requirement)) return m.library_subtitleRequirements_met();
+		return embeddedOnlyKeys.includes(requirementKey(requirement))
+			? m.library_subtitleRequirements_embeddedOnly()
+			: m.library_subtitleRequirements_missing();
+	}
+
+	function statusTitle(requirement: SubtitleRequirement): string {
+		return isMissing(requirement) && embeddedOnlyKeys.includes(requirementKey(requirement))
+			? m.library_subtitleRequirements_embeddedOnlyTitle()
+			: statusLabel(requirement);
+	}
 </script>
 
 <section class="rounded-box border border-base-300 bg-base-100 p-4">
 	<div class="mb-2 flex items-center justify-between gap-2">
 		<h3 class="text-sm font-semibold">{m.library_subtitleRequirements_title()}</h3>
 		{#if isCustomized}
-			<span class="badge badge-sm badge-primary">{m.library_subtitleRequirements_customized()}</span
-			>
+			<span class="badge badge-sm badge-primary">
+				{m.library_subtitleRequirements_customized()}
+			</span>
 		{:else if profileName}
 			<span class="badge badge-ghost badge-sm">{profileName}</span>
 		{/if}
@@ -129,18 +146,14 @@
 			<li class="flex flex-wrap items-center gap-2 rounded-lg bg-base-200/50 px-2.5 py-1.5">
 				<span
 					class="badge badge-sm {isMissing(requirement) ? 'badge-warning' : 'badge-success'}"
-					title={isMissing(requirement)
-						? m.library_subtitleRequirements_missing()
-						: m.library_subtitleRequirements_met()}
+					title={statusTitle(requirement)}
 				>
-					{isMissing(requirement)
-						? m.library_subtitleRequirements_missing()
-						: m.library_subtitleRequirements_met()}
+					{statusLabel(requirement)}
 				</span>
 
 				{#if editable}
 					<select
-						class="select-bordered select w-36 select-xs"
+						class="select-bordered select w-42 cursor-pointer select-sm"
 						bind:value={requirement.tag}
 						onchange={() => (dirty = true)}
 						aria-label={getLanguageName(requirement.tag)}
@@ -150,7 +163,7 @@
 						{/each}
 					</select>
 					<select
-						class="select-bordered select select-xs"
+						class="select-bordered select cursor-pointer select-sm"
 						bind:value={requirement.variant}
 						onchange={() => (dirty = true)}
 						aria-label={m.library_subtitleRequirements_variant()}
@@ -160,7 +173,7 @@
 						{/each}
 					</select>
 					<select
-						class="select-bordered select select-xs"
+						class="select-bordered select cursor-pointer select-sm"
 						bind:value={requirement.accessibility}
 						onchange={() => (dirty = true)}
 						aria-label={m.library_subtitleRequirements_accessibility()}
@@ -171,39 +184,39 @@
 					</select>
 					<button
 						type="button"
-						class="btn btn-ghost btn-xs"
+						class="btn btn-ghost btn-sm"
 						disabled={index === 0}
 						onclick={() => move(index, -1)}
 						aria-label={m.library_subtitleRequirements_moveUp()}
 					>
-						↑
+						<MoveUp class="h-4 w-4" />
 					</button>
 					<button
 						type="button"
-						class="btn btn-ghost btn-xs"
+						class="btn btn-ghost btn-sm"
 						disabled={index === list.length - 1}
 						onclick={() => move(index, 1)}
 						aria-label={m.library_subtitleRequirements_moveDown()}
 					>
-						↓
+						<MoveDown class="h-4 w-4" />
 					</button>
 					<button
 						type="button"
-						class="btn btn-ghost text-error btn-xs"
+						class="btn btn-ghost text-error btn-sm"
 						disabled={list.length <= 1}
 						onclick={() => removeRequirement(index)}
 						aria-label={m.library_subtitleRequirements_remove()}
 					>
-						✕
+						<X class="h-4 w-4" />
 					</button>
 					{#if onSearch}
 						<button
 							type="button"
-							class="btn btn-ghost btn-xs"
+							class="btn btn-ghost btn-sm"
 							onclick={() => onSearch(requirement)}
 							title={m.library_subtitleRequirements_searchRow()}
 						>
-							⌕
+							<Search class="h-4 w-4" />
 						</button>
 					{/if}
 				{:else}
@@ -221,11 +234,11 @@
 
 	{#if editable && onSave}
 		<div class="mt-3 flex items-center gap-2">
-			<button type="button" class="btn btn-ghost btn-xs" onclick={addRequirement}>
+			<button type="button" class="btn btn-ghost btn-sm" onclick={addRequirement}>
 				+ {m.library_subtitleRequirements_add()}
 			</button>
 			{#if isCustomized}
-				<button type="button" class="btn btn-ghost btn-xs" disabled={saving} onclick={reset}>
+				<button type="button" class="btn btn-ghost btn-sm" disabled={saving} onclick={reset}>
 					{m.library_subtitleRequirements_reset()}
 				</button>
 			{/if}

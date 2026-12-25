@@ -15,6 +15,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { z } from 'zod';
 import { mediaServerLinkService } from '#lib/server/mediaServerLink/MediaServerLinkService.js';
+import { wouldLockOut } from '#lib/server/identity/guards.js';
 
 const logger = createChildLogger({ module: 'UserMediaServerLinkApi', logDomain: 'auth' });
 
@@ -27,12 +28,14 @@ export const GET: RequestHandler = async ({ locals }) => {
 		return Response.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 	}
 
-	const [links, servers] = await Promise.all([
+	const [links, servers, plexAvailable, embyServers] = await Promise.all([
 		mediaServerLinkService.getLinks(locals.user.id),
-		mediaServerLinkService.getLinkableServers()
+		mediaServerLinkService.getLinkableServers(),
+		mediaServerLinkService.hasPlexSignInServer(),
+		mediaServerLinkService.getPasswordLinkableServers()
 	]);
 
-	return Response.json({ success: true, links, servers });
+	return Response.json({ success: true, links, servers, plexAvailable, embyServers });
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -106,6 +109,31 @@ export const DELETE: RequestHandler = async ({ locals, url }) => {
 		return Response.json({ success: false, error: 'serverId is required' }, { status: 400 });
 	}
 
-	const removed = await mediaServerLinkService.unlink(locals.user.id, serverId);
+	// Removing an identity can be the last way in. Ask the shared guard rather
+	// than a password check: an account may also sign in through single
+	// sign-on, which the old check could not see.
+	const userId = locals.user.id;
+	const links = await mediaServerLinkService.getLinks(userId);
+	const link = links.find((entry) => entry.serverId === serverId);
+	if (link) {
+		const risks = await wouldLockOut({
+			kind: 'unlink',
+			userId,
+			providerId: link.serverType,
+			serverId
+		});
+		if (risks.some((risk) => risk.userId === userId)) {
+			return Response.json(
+				{
+					success: false,
+					error:
+						'This is your only way to sign in. Set a password, or link another account, before unlinking it.'
+				},
+				{ status: 400 }
+			);
+		}
+	}
+
+	const removed = await mediaServerLinkService.unlink(userId, serverId);
 	return Response.json({ success: removed });
 };

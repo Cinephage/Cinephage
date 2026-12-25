@@ -1,6 +1,18 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { untrack } from 'svelte';
-	import { AlertTriangle, X, File, Folder, Film, Monitor, Tv, Info, Search } from '@lucide/svelte';
+	import {
+		AlertTriangle,
+		X,
+		File,
+		Folder,
+		EighthNotes,
+		Film,
+		Monitor,
+		Tv,
+		Info,
+		Search
+	} from '@lucide/svelte';
 	import { ModalWrapper } from '#lib/components/ui/modal/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
@@ -190,7 +202,11 @@
 			'broken-paths':
 				'The file path no longer exists on disk. Either fix the path in library settings or remove the broken reference.',
 			'health-issues':
-				'Review the item details to identify what needs attention. This could be a path issue, missing media, or configuration problem.'
+				'Review the item details to identify what needs attention. This could be a path issue, missing media, or configuration problem.',
+			'missing-subtitles':
+				'This item lacks subtitles its language profile requires. Search for them from the item page, or check that your subtitle providers are enabled and healthy.',
+			'naming-mismatch':
+				'This file does not match your naming format. Preview and apply the rename in Settings → Naming → Rename.'
 		};
 		return remediations[insightType] ?? 'Review this item and resolve the issue accordingly.';
 	}
@@ -255,10 +271,10 @@
 		actionLoading.add(item.id);
 		try {
 			if (isMovieHref(item.href)) {
-				await searchProgress.startSearch(`/api/library/movies/${id}/auto-search`);
+				await searchProgress.startSearch(withBase(`/api/library/movies/${id}/auto-search`));
 			} else {
 				const seasonEp = parseSeasonEpisode(item.title);
-				await searchProgress.startSearch(`/api/library/series/${id}/auto-search`, {
+				await searchProgress.startSearch(withBase(`/api/library/series/${id}/auto-search`), {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({
@@ -464,6 +480,8 @@
 									<Tv class="h-4 w-4 shrink-0 text-base-content/40" />
 								{:else if group.kind === 'episode'}
 									<Monitor class="h-4 w-4 shrink-0 text-base-content/40" />
+								{:else if group.kind === 'album'}
+									<EighthNotes class="h-4 w-4 shrink-0 text-base-content/40" />
 								{:else if group.kind === 'folder'}
 									<Folder class="h-4 w-4 shrink-0 text-base-content/40" />
 								{:else}
@@ -484,8 +502,9 @@
 									<span class="badge badge-sm">{group.count}</span>
 								{/if}
 								{#if flatItem?.sizeBytes}
-									<span class="text-xs text-base-content/50">{formatBytes(flatItem.sizeBytes)}</span
-									>
+									<span class="text-xs text-base-content/50">
+										{formatBytes(flatItem.sizeBytes)}
+									</span>
 								{/if}
 								{#if flatItem?.href}
 									<a
@@ -521,7 +540,7 @@
 									<p class="text-xs text-base-content/70">
 										{getRemediation(insight.insightType, flatItem)}
 									</p>
-									<div class="mt-2 flex gap-1">
+									<div class="mt-2 flex gap-1" class:hidden={flatItem.kind === 'album'}>
 										{#if insight.insightType === 'quality-below-cutoff'}
 											<button
 												class="btn btn-ghost btn-xs"
@@ -647,9 +666,9 @@
 												{/each}
 											{/if}
 											{#if item.sizeBytes}
-												<span class="text-xs text-base-content/50"
-													>{formatBytes(item.sizeBytes)}</span
-												>
+												<span class="text-xs text-base-content/50">
+													{formatBytes(item.sizeBytes)}
+												</span>
 											{/if}
 											{#if item.href}
 												<a
@@ -669,7 +688,7 @@
 												<p class="text-xs text-base-content/70">
 													{getRemediation(insight.insightType, item)}
 												</p>
-												<div class="mt-2 flex gap-1">
+												<div class="mt-2 flex gap-1" class:hidden={item.kind === 'album'}>
 													{#if insight.insightType === 'quality-below-cutoff'}
 														<button
 															class="btn btn-ghost btn-xs"

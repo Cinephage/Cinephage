@@ -3,6 +3,9 @@
 	import { X, FolderOpen, Info } from '@lucide/svelte';
 	import { FolderBrowser } from '#lib/components/library/index.js';
 	import { ModalWrapper, ModalFooter } from '#lib/components/ui/modal/index.js';
+	import MaxResolutionSelect from '#lib/components/library/MaxResolutionSelect.svelte';
+	import EditMetadataSection from '#lib/components/library/edit/EditMetadataSection.svelte';
+	import EditMonitoringToggles from '#lib/components/library/edit/EditMonitoringToggles.svelte';
 	import { sortRootFoldersForMediaType } from '#lib/utils/root-folders.js';
 	import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -11,6 +14,11 @@
 	import { getLibraryClassificationSettings } from '#lib/api/settings.js';
 	import { getTmdb } from '#lib/api/discover.js';
 	import { getSeriesEpisodeGroups } from '#lib/api/library.js';
+	import {
+		DESIRED_QUALITIES,
+		DESIRED_QUALITY_LABELS,
+		type DesiredQuality
+	} from '#lib/types/library.js';
 
 	interface SeriesData {
 		tmdbId: number;
@@ -18,12 +26,15 @@
 		year: number | null;
 		monitored: boolean | null;
 		scoringProfileId: string | null;
+		desiredResolution?: DesiredQuality | null;
+		maxResolution?: DesiredQuality | null;
 		rootFolderId: string | null;
 		episodeFileCount?: number | null;
 		seasonFolder: boolean | null;
 		wantsSubtitles: boolean | null;
 		seriesType: string | null;
 		path?: string | null;
+		episodeOrdering?: string | null;
 		episodeGroupId?: string | null;
 		id?: string | null;
 		/** Subtitle language profile override; null = inherit (library/instance default). */
@@ -89,6 +100,8 @@
 	export interface SeriesEditData {
 		monitored: boolean;
 		scoringProfileId: string | null;
+		desiredResolution: DesiredQuality | null;
+		maxResolution: DesiredQuality | null;
 		delayProfileId: string | null;
 		rootFolderId: string | null;
 		moveFilesOnRootChange: boolean;
@@ -98,6 +111,7 @@
 		languageProfileId: string | null;
 		seriesType: 'standard' | 'anime' | 'daily';
 		folderPath?: string;
+		episodeOrdering?: EpisodeOrderingSource;
 		episodeGroupId?: string | null;
 		metadataLanguageMode: 'inherit' | 'original' | 'explicit';
 		metadataLanguageValue: string | null;
@@ -120,6 +134,8 @@
 	// Form state (defaults only, effect syncs from props)
 	let monitored = $state(true);
 	let qualityProfileId = $state('');
+	let desiredResolution = $state<DesiredQuality | ''>('');
+	let maxResolution = $state<DesiredQuality | null>(null);
 	let delayProfileId = $state<string | null>(null);
 	let rootFolderId = $state('');
 	let seasonFolder = $state(true);
@@ -132,45 +148,31 @@
 	let animeRootWarningShown = $state(false);
 	let enforceAnimeSubtype = $state(false);
 	let detectedAnime = $state(false);
-	let episodeGroupOption = $state<string>('');
-	let episodeGroupOptions = $state<
-		Array<{
-			value: string;
-			label: string;
-			type: string;
-		}>
-	>([]);
+	type EpisodeOrderingSource = 'tmdb' | 'tmdb_group' | 'tvmaze' | 'tvdb' | 'imdb';
+	type ExternalSource = 'tvmaze' | 'tvdb' | 'imdb';
+	const EXTERNAL_SOURCES: ExternalSource[] = ['tvmaze', 'tvdb', 'imdb'];
+	const EXTERNAL_LABELS: Record<ExternalSource, string> = {
+		tvmaze: 'TVmaze (as released)',
+		tvdb: 'TVDB (aired order)',
+		imdb: 'IMDb (via OMDb)'
+	};
+	const UNAVAILABLE_HINTS: Record<string, string> = {
+		'not-configured': 'needs an API key',
+		'no-match': 'not found for this series',
+		unreachable: 'unreachable right now'
+	};
+	/** Select value: a source name, or `group:<id>` for a TMDB episode group. */
+	let episodeGroupOption = $state<string>('tmdb');
+	let numberingOptions = $state<Array<{ value: string; label: string; disabled: boolean }>>(
+		buildNumberingOptions([])
+	);
+	let episodeGroupOptions = $state<Array<{ value: string; label: string; type: string }>>([]);
 	let episodeGroupsLoading = $state(false);
 	let metadataLanguageMode = $state<'inherit' | 'original' | 'explicit'>('inherit');
 	let metadataLanguageValue = $state<string | null>('en-US');
 	let preferOriginalTitle = $state<boolean | null>(null);
 	/** Subtitle profile override; '' = inherit (no per-item override). */
 	let languageProfileOverride = $state('');
-
-	const LOCALE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-		{ value: 'ar-SA', label: 'Arabic' },
-		{ value: 'zh-CN', label: 'Chinese (zh-CN)' },
-		{ value: 'zh-TW', label: 'Chinese (zh-TW)' },
-		{ value: 'da-DK', label: 'Danish' },
-		{ value: 'nl-NL', label: 'Dutch' },
-		{ value: 'en-US', label: 'English' },
-		{ value: 'fi-FI', label: 'Finnish' },
-		{ value: 'fr-FR', label: 'French' },
-		{ value: 'de-DE', label: 'German' },
-		{ value: 'he-IL', label: 'Hebrew' },
-		{ value: 'hi-IN', label: 'Hindi' },
-		{ value: 'it-IT', label: 'Italian' },
-		{ value: 'ja-JP', label: 'Japanese' },
-		{ value: 'ko-KR', label: 'Korean' },
-		{ value: 'no-NO', label: 'Norwegian' },
-		{ value: 'pl-PL', label: 'Polish' },
-		{ value: 'pt-BR', label: 'Portuguese' },
-		{ value: 'ru-RU', label: 'Russian' },
-		{ value: 'es-ES', label: 'Spanish' },
-		{ value: 'sv-SE', label: 'Swedish' },
-		{ value: 'th-TH', label: 'Thai' },
-		{ value: 'tr-TR', label: 'Turkish' }
-	];
 
 	/**
 	 * Read the metadata language pair, falling back to the deprecated legacy
@@ -240,28 +242,75 @@
 		}
 	}
 
+	function encodeOrdering(source: string | null | undefined, groupId: string | null | undefined) {
+		if (source === 'tmdb_group' || (!source && groupId)) {
+			return groupId ? `group:${groupId}` : 'tmdb';
+		}
+		return EXTERNAL_SOURCES.includes(source as ExternalSource) ? (source as string) : 'tmdb';
+	}
+
+	function decodeOrdering(value: string): {
+		episodeOrdering: EpisodeOrderingSource;
+		episodeGroupId: string | null;
+	} {
+		if (value.startsWith('group:')) {
+			return { episodeOrdering: 'tmdb_group', episodeGroupId: value.slice('group:'.length) };
+		}
+		if (EXTERNAL_SOURCES.includes(value as ExternalSource)) {
+			return { episodeOrdering: value as ExternalSource, episodeGroupId: null };
+		}
+		return { episodeOrdering: 'tmdb', episodeGroupId: null };
+	}
+
+	/**
+	 * Every numbering is always listed, so the current choice stays selectable
+	 * even when its source cannot be checked; the ones that cannot serve this
+	 * series are disabled with the reason.
+	 */
+	function buildNumberingOptions(
+		availability: Array<{ source: string; available: boolean; unavailableReason?: string }>
+	) {
+		return [
+			{ value: 'tmdb', label: 'TMDB (default)', disabled: false },
+			...EXTERNAL_SOURCES.map((source) => {
+				const entry = availability.find((a) => a.source === source);
+				const unavailable = entry ? !entry.available : false;
+				const hint = unavailable ? UNAVAILABLE_HINTS[entry?.unavailableReason ?? ''] : undefined;
+				return {
+					value: source,
+					label: hint ? `${EXTERNAL_LABELS[source]} - ${hint}` : EXTERNAL_LABELS[source],
+					disabled: unavailable && episodeGroupOption !== source
+				};
+			})
+		];
+	}
+
 	async function loadEpisodeGroups(seriesId: string) {
 		episodeGroupsLoading = true;
 		try {
 			const data = (await getSeriesEpisodeGroups(seriesId)) as {
 				success?: boolean;
 				episodeGroups?: Array<{ id: string; name: string; type: number }>;
+				externalOrderings?: Array<{
+					source: string;
+					available: boolean;
+					unavailableReason?: string;
+				}>;
+				selectedOrdering?: string | null;
 				selectedGroupId?: string | null;
 			} | null;
 			if (data?.success && Array.isArray(data.episodeGroups)) {
-				episodeGroupOptions = [
-					{ value: '', label: 'Default (TMDB)', type: '' },
-					...data.episodeGroups.map((g) => ({
-						value: g.id,
-						label: g.name,
-						type: getEpisodeGroupTypeLabel(g.type)
-					}))
-				];
-				episodeGroupOption = data.selectedGroupId ?? '';
+				episodeGroupOption = encodeOrdering(data.selectedOrdering, data.selectedGroupId);
+				episodeGroupOptions = data.episodeGroups.map((g) => ({
+					value: `group:${g.id}`,
+					label: g.name,
+					type: getEpisodeGroupTypeLabel(g.type)
+				}));
+				numberingOptions = buildNumberingOptions(data.externalOrderings ?? []);
 			}
 		} catch {
-			episodeGroupOptions = [{ value: '', label: 'Default (TMDB)', type: '' }];
-			episodeGroupOption = '';
+			episodeGroupOptions = [];
+			numberingOptions = buildNumberingOptions([]);
 		} finally {
 			episodeGroupsLoading = false;
 		}
@@ -317,6 +366,8 @@
 		if (open) {
 			monitored = series.monitored ?? true;
 			qualityProfileId = series.scoringProfileId ?? '';
+			desiredResolution = series.desiredResolution ?? '';
+			maxResolution = series.maxResolution ?? null;
 			delayProfileId = (series as { delayProfileId?: string | null }).delayProfileId ?? null;
 			rootFolderId = series.rootFolderId ?? '';
 			seasonFolder = series.seasonFolder ?? true;
@@ -328,7 +379,7 @@
 			enforceAnimeSubtype = false;
 			detectedAnime = false;
 			folderPath = series.path ?? '';
-			episodeGroupOption = series.episodeGroupId ?? '';
+			episodeGroupOption = encodeOrdering(series.episodeOrdering, series.episodeGroupId);
 			const resolvedMetadataLanguage = resolveMetadataLanguage(series);
 			metadataLanguageMode = resolvedMetadataLanguage.mode;
 			metadataLanguageValue = resolvedMetadataLanguage.value;
@@ -413,6 +464,8 @@
 		onSave({
 			monitored,
 			scoringProfileId: qualityProfileId || null,
+			desiredResolution: desiredResolution || null,
+			maxResolution,
 			delayProfileId,
 			rootFolderId: rootFolderId || null,
 			moveFilesOnRootChange,
@@ -421,7 +474,7 @@
 			languageProfileId: languageProfileOverride || null,
 			seriesType,
 			...(folderPathChanged && folderPath.trim() ? { folderPath: folderPath.trim() } : {}),
-			episodeGroupId: episodeGroupOption || null,
+			...decodeOrdering(episodeGroupOption),
 			metadataLanguageMode,
 			metadataLanguageValue: metadataLanguageMode === 'explicit' ? metadataLanguageValue : null,
 			preferOriginalTitle
@@ -456,31 +509,16 @@
 				Monitoring
 			</h4>
 			<div class="space-y-3">
-				<div class="grid grid-cols-2 gap-3">
-					<label class="label cursor-pointer">
-						<span class="label-text text-xs text-base-content/80">{m.common_monitored()}</span>
-						<input
-							type="checkbox"
-							class="toggle toggle-primary toggle-sm"
-							bind:checked={monitored}
-						/>
-					</label>
-					<label class="label cursor-pointer">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_seriesEdit_autoDownloadSubtitles()}</span
-						>
-						<input
-							type="checkbox"
-							class="toggle toggle-primary toggle-sm"
-							bind:checked={wantsSubtitles}
-						/>
-					</label>
-				</div>
+				<EditMonitoringToggles
+					bind:monitored
+					bind:wantsSubtitles
+					autoSubtitlesLabel={m.library_seriesEdit_autoDownloadSubtitles()}
+				/>
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="series-quality-profile">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_seriesEdit_qualityProfile()}</span
-						>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_seriesEdit_qualityProfile()}
+						</span>
 					</label>
 					<select
 						id="series-quality-profile"
@@ -488,23 +526,42 @@
 						class="select-bordered select w-full select-sm"
 					>
 						{#if defaultProfile}
-							<option value="" hidden
-								>{defaultProfile?.name ?? m.common_default()} ({m.common_default()})</option
-							>
+							<option value="" hidden>
+								{defaultProfile?.name ?? m.common_default()} ({m.common_default()})
+							</option>
 						{/if}
-						<option value={defaultProfile?.id ?? ''}
-							>{defaultProfile?.name ?? m.common_default()} ({m.common_default()})</option
-						>
+						<option value={defaultProfile?.id ?? ''}>
+							{defaultProfile?.name ?? m.common_default()} ({m.common_default()})
+						</option>
 						{#each nonDefaultProfiles as profile (profile.id)}
 							<option value={profile.id}>{profile.name}</option>
 						{/each}
 					</select>
 				</div>
 				<div class="form-control w-full">
+					<label class="label py-0.5" for="series-resolution">
+						<span class="label-text text-xs text-base-content/80">{m.library_resolution()}</span>
+					</label>
+					<select
+						id="series-resolution"
+						bind:value={desiredResolution}
+						class="select-bordered select w-full select-sm"
+					>
+						<option value="">{m.library_resolutionAny()}</option>
+						{#each DESIRED_QUALITIES as resolution (resolution)}
+							<option value={resolution}>{DESIRED_QUALITY_LABELS[resolution]}</option>
+						{/each}
+					</select>
+					{#if desiredResolution}
+						<p class="mt-1 text-xs text-base-content/60">{m.library_resolutionHint()}</p>
+					{/if}
+				</div>
+				<MaxResolutionSelect id="series-max-resolution" bind:value={maxResolution} />
+				<div class="form-control w-full">
 					<label class="label py-0.5" for="series-language-profile">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_subtitleProfile_label()}</span
-						>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_subtitleProfile_label()}
+						</span>
 					</label>
 					<select
 						id="series-language-profile"
@@ -524,9 +581,9 @@
 				<div class="grid grid-cols-2 gap-3">
 					<div class="form-control w-full">
 						<label class="label py-0.5" for="series-type">
-							<span class="label-text text-xs text-base-content/80"
-								>{m.library_seriesEdit_seriesType()}</span
-							>
+							<span class="label-text text-xs text-base-content/80">
+								{m.library_seriesEdit_seriesType()}
+							</span>
 						</label>
 						<select
 							id="series-type"
@@ -552,12 +609,23 @@
 								bind:value={episodeGroupOption}
 								class="select-bordered select w-full select-sm"
 							>
-								{#each episodeGroupOptions as option (option.value)}
-									<option value={option.value}>
-										{option.label}
-										{#if option.type}({option.type}){/if}
-									</option>
-								{/each}
+								<optgroup label="Numbering (TMDB episodes, renumbered)">
+									{#each numberingOptions as option (option.value)}
+										<option value={option.value} disabled={option.disabled}>
+											{option.label}
+										</option>
+									{/each}
+								</optgroup>
+								{#if episodeGroupOptions.length > 0}
+									<optgroup label="TMDB episode groups">
+										{#each episodeGroupOptions as option (option.value)}
+											<option value={option.value}>
+												{option.label}
+												{#if option.type}({option.type}){/if}
+											</option>
+										{/each}
+									</optgroup>
+								{/if}
 							</select>
 						{/if}
 					</div>
@@ -600,9 +668,9 @@
 			</h4>
 			<div class="space-y-3">
 				<label class="label cursor-pointer">
-					<span class="label-text text-xs text-base-content/80"
-						>{m.library_seriesEdit_seasonFolders()}</span
-					>
+					<span class="label-text text-xs text-base-content/80">
+						{m.library_seriesEdit_seasonFolders()}
+					</span>
 					<input
 						type="checkbox"
 						class="toggle toggle-primary toggle-sm"
@@ -612,9 +680,9 @@
 
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="series-root-folder">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_seriesEdit_rootFolder()}</span
-						>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_seriesEdit_rootFolder()}
+						</span>
 					</label>
 					<select
 						id="series-root-folder"
@@ -625,9 +693,9 @@
 							<option value="" disabled>{m.common_notSet()}</option>
 						{/if}
 						{#if selectedRootFolderOutOfPolicy && selectedRootFolderObj}
-							<option value={selectedRootFolderObj.id}
-								>{selectedRootFolderObj.path} (current)</option
-							>
+							<option value={selectedRootFolderObj.id}>
+								{selectedRootFolderObj.path} (current)
+							</option>
 						{/if}
 						{#each eligibleRootFolders as folder (folder.id)}
 							<option value={folder.id}>
@@ -648,9 +716,9 @@
 
 				{#if canMoveExistingFiles}
 					<label class="label cursor-pointer">
-						<span class="label-text text-xs text-warning"
-							>Move existing files to new root folder</span
-						>
+						<span class="label-text text-xs text-warning">
+							Move existing files to new root folder
+						</span>
 						<input
 							type="checkbox"
 							class="toggle toggle-primary toggle-sm"
@@ -668,7 +736,7 @@
 							<span class="label-text flex items-center gap-1 text-xs text-base-content/80">
 								Folder name
 								<span
-									class="tooltip tooltip-right"
+									class="tooltip tooltip-right before:z-10 before:max-w-48 after:z-10 sm:before:max-w-xs"
 									data-tip="Folder name relative to the root folder. Edit only if the name on disk no longer matches; saving will update the database and trigger a rescan to re-link existing files."
 								>
 									<Info class="h-3 w-3 text-base-content/40" />
@@ -719,71 +787,12 @@
 			</div>
 		</section>
 
-		<!-- Metadata -->
-		<section>
-			<h4
-				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-			>
-				{m.library_metadata_section()}
-			</h4>
-			<div class="grid grid-cols-2 gap-3">
-				<div class="form-control w-full">
-					<label class="label py-0.5" for="series-metadata-language-mode">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_metadata_languageLabel()}</span
-						>
-					</label>
-					<select
-						id="series-metadata-language-mode"
-						bind:value={metadataLanguageMode}
-						class="select-bordered select w-full select-sm"
-					>
-						<option value="inherit">{m.library_metadata_inheritGlobal()}</option>
-						<option value="original">{m.library_metadata_originalLanguage()}</option>
-						<option value="explicit">{m.library_metadata_explicitLocale()}</option>
-					</select>
-				</div>
-				<div class="form-control w-full">
-					<label class="label py-0.5" for="series-metadata-language-value">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_metadata_locale()}</span
-						>
-					</label>
-					<select
-						id="series-metadata-language-value"
-						bind:value={metadataLanguageValue}
-						disabled={metadataLanguageMode !== 'explicit'}
-						class="select-bordered select w-full select-sm"
-					>
-						{#each LOCALE_OPTIONS as option (option.value)}
-							<option value={option.value}>{option.label}</option>
-						{/each}
-					</select>
-				</div>
-				<div class="flex items-center justify-between gap-2">
-					<label class="label cursor-pointer">
-						<span class="label-text text-xs text-base-content/80"
-							>{m.library_metadata_preferOriginalTitle()}</span
-						>
-						<input
-							type="checkbox"
-							class="toggle toggle-primary toggle-sm"
-							checked={preferOriginalTitle === true}
-							onchange={(event) => (preferOriginalTitle = event.currentTarget.checked)}
-						/>
-					</label>
-					{#if preferOriginalTitle !== null}
-						<button
-							type="button"
-							class="btn btn-ghost btn-xs"
-							onclick={() => (preferOriginalTitle = null)}
-						>
-							{m.library_subtitleRequirements_reset()}
-						</button>
-					{/if}
-				</div>
-			</div>
-		</section>
+		<EditMetadataSection
+			idPrefix="series"
+			bind:mode={metadataLanguageMode}
+			bind:value={metadataLanguageValue}
+			bind:preferOriginalTitle
+		/>
 	</div>
 
 	<!-- Actions -->

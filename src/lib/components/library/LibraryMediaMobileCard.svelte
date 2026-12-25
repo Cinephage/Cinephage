@@ -1,63 +1,64 @@
 <script lang="ts">
-	import type { LibraryMovie, LibrarySeries } from '#lib/types/library.js';
-	import { displayTitle } from '#lib/types/library.js';
+	import LockedEye from '#lib/components/ui/LockedEye.svelte';
+	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
+	import { withBase } from '#lib/paths.js';
 	import {
 		CheckCircle2,
-		XCircle,
 		Eye,
 		EyeOff,
 		Trash2,
 		Clapperboard,
 		Tv,
+		EighthNotes,
+		Mic2,
 		Zap,
 		Search,
 		Download
 	} from '@lucide/svelte';
-	import { formatBytes, getStatusColor } from '#lib/utils/format.js';
-	import { formatSeriesStatus } from '#lib/utils/format-status.js';
-	import { getPosterUrl } from '#lib/utils/poster-url.js';
-	import { isMovie, isSeries, getItemSize, getQualityBadges } from './mediaTableUtils.ts';
+	import { imageError } from '#lib/actions/image-error.js';
+	import AlbumCoverPlaceholder from '#lib/components/music/AlbumCoverPlaceholder.svelte';
+	import type { LibraryKind, MediaRowView } from './media-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
-		item: LibraryMovie | LibrarySeries;
+		row: MediaRowView;
 		selected: boolean;
 		selectable: boolean;
 		isLoading: boolean;
 		downloadingIds: Set<string>;
-		hasStreamerProfile: boolean;
 		onSelectChange: (id: string, selected: boolean) => void;
-		onMonitorToggle?: (id: string) => void;
+		onMonitorToggle?: (id: string, monitored: boolean) => void;
 		onAutoGrab?: (id: string) => void;
 		onManualGrab?: (id: string) => void;
 		onDelete?: (id: string) => void;
 		onNavigate: () => void;
-		/** Instance default for items with no explicit prefer-original flag. */
-		preferOriginalTitleDefault?: boolean | null;
 	}
 
 	let {
-		item,
+		row,
 		selected,
 		selectable,
 		isLoading,
 		downloadingIds,
-		hasStreamerProfile,
 		onSelectChange,
 		onMonitorToggle,
 		onAutoGrab,
 		onManualGrab,
 		onDelete,
-		onNavigate,
-		preferOriginalTitleDefault = false
+		onNavigate
 	}: Props = $props();
 
-	const itemIsMovie = $derived(isMovie(item));
-	const size = $derived(getItemSize(item));
-	const qualityBadges = $derived(getQualityBadges(item, () => hasStreamerProfile));
-	const partiallyMonitored = $derived(
-		isSeries(item) && (item as LibrarySeries).partiallyMonitored === true
-	);
+	const FALLBACK_ICON: Record<LibraryKind, typeof Clapperboard> = {
+		movie: Clapperboard,
+		tv: Tv,
+		album: EighthNotes,
+		artist: Mic2
+	};
+	const FallbackIcon = $derived(FALLBACK_ICON[row.kind]);
+	// A cover URL can 404 (an album whose release has no Cover Art Archive
+	// image) - without this the card shows the browser's broken-image glyph.
+	let artFailed = $state(false);
+	const downloading = $derived(downloadingIds.has(row.id));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -67,6 +68,13 @@
 	onclick={(e) => {
 		const target = e.target as HTMLElement;
 		if (target.closest('button, input, [role=toolbar]')) return;
+		// In select mode a tap anywhere on the card, title included, toggles the
+		// selection, the same as the grid card.
+		if (selectable) {
+			e.preventDefault();
+			onSelectChange(row.id, !selected);
+			return;
+		}
 		onNavigate();
 	}}
 >
@@ -76,16 +84,18 @@
 				type="checkbox"
 				class="checkbox checkbox-sm checkbox-primary"
 				checked={selected}
-				onchange={(e) => onSelectChange(item.id, e.currentTarget.checked)}
+				onchange={(e) => onSelectChange(row.id, e.currentTarget.checked)}
 			/>
 		{/if}
 		<div class="flex flex-1 flex-wrap items-center gap-1.5">
-			{#if item.monitored}
+			{#if row.monitored}
 				<span
-					class="badge gap-1.5 badge-sm {partiallyMonitored ? 'badge-warning' : 'badge-success'}"
+					class="badge gap-1.5 badge-sm {row.partiallyMonitored
+						? 'badge-warning'
+						: 'badge-success'}"
 				>
 					<Eye class="h-3.5 w-3.5" />
-					{partiallyMonitored
+					{row.partiallyMonitored
 						? m.library_monitorToggle_partiallyMonitored()
 						: m.library_monitorToggle_monitored()}
 				</span>
@@ -95,152 +105,125 @@
 					{m.library_monitorToggle_notMonitored()}
 				</span>
 			{/if}
-			{#if itemIsMovie}
-				{#if 'hasFile' in item && item.hasFile}
-					<span class="badge gap-1.5 badge-sm badge-success">
-						<CheckCircle2 class="h-3.5 w-3.5" />
-						{m.common_downloaded()}
-					</span>
-				{:else if downloadingIds.has(item.id)}
-					<span class="badge gap-1.5 badge-sm badge-info">
-						<Download class="h-3.5 w-3.5 animate-pulse" />
-						{m.status_downloading()}
-					</span>
-				{:else}
-					<span class="badge gap-1.5 badge-sm badge-warning">
-						<XCircle class="h-3.5 w-3.5" />
-						{m.common_missing()}
-					</span>
-				{/if}
-			{/if}
-			{#if size > 0}
-				<span class="badge gap-1.5 badge-sm badge-info">{formatBytes(size)}</span>
-			{/if}
-			{#if isSeries(item) && item.status}
-				<span class="badge badge-sm {getStatusColor(item.status)}">
-					{formatSeriesStatus(item.status)}
+			{#if row.state?.icon === 'file'}
+				<span class="badge gap-1.5 badge-sm badge-success">
+					<CheckCircle2 class="h-3.5 w-3.5" />
+					{m.common_downloaded()}
 				</span>
+			{:else if downloading}
+				<span class="badge gap-1.5 badge-sm badge-info">
+					<Download class="h-3.5 w-3.5 animate-pulse" />
+					{m.status_downloading()}
+				</span>
+			{:else if row.state}
+				<span class="badge gap-1.5 badge-ghost badge-sm">{row.state.label}</span>
+			{/if}
+			{#if row.sizeLabel}
+				<span class="badge gap-1.5 badge-sm badge-info">{row.sizeLabel}</span>
 			{/if}
 		</div>
-	</div>
-
-	<div class="mt-2 flex items-start gap-3">
-		{#if item.posterPath}
-			<div class="shrink-0">
-				<img
-					src={getPosterUrl(item.posterPath)}
-					alt={item.title}
-					class="h-20 w-14 rounded object-cover"
-					loading="lazy"
-				/>
-			</div>
-		{:else}
-			<div class="flex h-20 w-14 shrink-0 items-center justify-center rounded bg-base-300">
-				{#if itemIsMovie}
-					<Clapperboard class="h-6 w-6 opacity-40" />
-				{:else}
-					<Tv class="h-6 w-6 opacity-40" />
+		{#if onMonitorToggle || onDelete}
+			<div class="flex shrink-0 items-center gap-1.5" role="toolbar">
+				{#if onMonitorToggle}
+					<button
+						class="btn btn-square btn-ghost btn-sm"
+						disabled={isLoading || Boolean(row.monitorLockedReason)}
+						title={row.monitorLockedReason}
+						onclick={() => onMonitorToggle(row.id, row.monitored)}
+						aria-label={row.monitored ? m.common_unmonitored() : m.common_monitored()}
+					>
+						{#if row.monitorLockedReason}
+							{#if row.monitored}
+								<LockedEye size={16} />
+							{:else}
+								<LockedEyeOff size={16} />
+							{/if}
+						{:else if row.monitored}
+							<EyeOff class="h-4 w-4" />
+						{:else}
+							<Eye class="h-4 w-4" />
+						{/if}
+					</button>
+				{/if}
+				{#if onAutoGrab}
+					<button
+						class="btn btn-square btn-ghost btn-sm"
+						disabled={isLoading}
+						onclick={() => onAutoGrab(row.id)}
+						aria-label={m.library_libraryMediaTable_autoGrabButton()}
+					>
+						<Zap class="h-4 w-4" />
+					</button>
+				{/if}
+				{#if onManualGrab}
+					<button
+						class="btn btn-square btn-ghost btn-sm"
+						disabled={isLoading}
+						onclick={() => onManualGrab(row.id)}
+						aria-label={m.library_libraryMediaTable_manualGrabButton()}
+					>
+						<Search class="h-4 w-4" />
+					</button>
+				{/if}
+				{#if onDelete}
+					<button
+						class="btn ml-2 btn-square btn-ghost text-error btn-sm"
+						disabled={isLoading}
+						onclick={() => onDelete(row.id)}
+						aria-label={m.action_delete()}
+					>
+						<Trash2 class="h-4 w-4" />
+					</button>
 				{/if}
 			</div>
 		{/if}
+	</div>
 
-		<div class="min-w-0 flex-1">
-			<span class="line-clamp-2 text-sm font-medium">
-				{displayTitle(item, preferOriginalTitleDefault)}
-			</span>
-			{#if itemIsMovie && 'collectionName' in item && item.collectionName}
-				<span class="mt-1 badge badge-outline badge-xs">{item.collectionName}</span>
+	<div class="mt-2 flex items-center gap-2">
+		<div class="h-16 w-11 shrink-0 overflow-hidden rounded bg-base-300">
+			{#if row.art?.source === 'tmdb'}
+				<img
+					src={withBase(`/api/images/tmdb/w92${row.art.path}`)}
+					alt={row.title}
+					class="h-full w-full object-cover"
+					loading="lazy"
+				/>
+			{:else if row.art?.source === 'url' && !artFailed}
+				<img
+					src={withBase(row.art.url)}
+					alt={row.title}
+					class="h-full w-full object-cover"
+					loading="lazy"
+					use:imageError={() => (artFailed = true)}
+				/>
+			{:else if row.kind === 'album'}
+				<AlbumCoverPlaceholder title={row.title} textClass="text-[0.5rem]" />
+			{:else}
+				<div class="flex h-full w-full items-center justify-center">
+					<FallbackIcon class="h-5 w-5 opacity-40" />
+				</div>
 			{/if}
-			<div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-				{#if item.year}
-					<span class="text-xs text-base-content/60">({item.year})</span>
-				{/if}
+		</div>
+		<div class="min-w-0 flex-1">
+			<a
+				href={selectable ? undefined : row.href}
+				class="block truncate text-sm font-semibold hover:text-primary"
+			>
+				{row.title}
+			</a>
+			<div class="truncate text-xs text-base-content/50">
+				{row.year ?? ''}
+				{#if row.subtitle}<span class="ml-1">{row.subtitle}</span>{/if}
 			</div>
-			<div class="mt-1.5">
-				{#if qualityBadges.length > 0}
-					{#each qualityBadges as badge (`${badge.type}-${badge.label}`)}
-						<span class="badge badge-outline badge-xs">{badge.label}</span>
-					{/each}
-				{/if}
-			</div>
-
-			{#if isSeries(item)}
-				<div class="mt-1.5">
-					<div class="flex items-center gap-2 text-xs text-base-content/60">
-						<span>
-							{m.library_libraryMediaTable_episodesCount({ count: item.episodeCount ?? 0 })}
-						</span>
-						{#if item.percentComplete === 100}
-							<span class="badge badge-sm badge-success">
-								<CheckCircle2 class="h-3 w-3" />
-								{m.library_libraryMediaTable_completeBadge()}
-							</span>
-						{:else if item.percentComplete > 0}
-							<span class="badge badge-xs badge-primary">{item.percentComplete}%</span>
-						{/if}
-						{#if downloadingIds.has(item.id)}
-							<Download class="h-3.5 w-3.5 animate-pulse text-info" />
-						{/if}
-					</div>
-					{#if (item.episodeCount ?? 0) > 0}
-						<progress
-							class="progress mt-1 h-1.5 w-full max-w-40 {item.percentComplete === 100
-								? 'progress-success'
-								: 'progress-primary'}"
-							value={item.percentComplete}
-							max="100"
+			{#if row.progressLabel}
+				<div class="mt-1 flex items-center gap-2">
+					<span class="text-xs text-base-content/60">{row.progressLabel}</span>
+					{#if row.progress !== null && row.progress > 0 && row.progress < 100}
+						<progress class="progress w-16 progress-primary" value={row.progress} max="100"
 						></progress>
 					{/if}
 				</div>
 			{/if}
 		</div>
-	</div>
-
-	<div class="mt-2 flex justify-center gap-1 overflow-x-auto" role="toolbar">
-		{#if onMonitorToggle}
-			<button
-				class="btn shrink-0 gap-1 btn-ghost btn-xs"
-				onclick={() => onMonitorToggle(item.id)}
-				disabled={isLoading}
-			>
-				{#if item.monitored}
-					<EyeOff class="h-3.5 w-3.5" />
-					{m.library_libraryMediaTable_unmonitorButton()}
-				{:else}
-					<Eye class="h-3.5 w-3.5" />
-					{m.library_libraryMediaTable_monitorButton()}
-				{/if}
-			</button>
-		{/if}
-		{#if onAutoGrab}
-			<button
-				class="btn shrink-0 gap-1 btn-ghost btn-xs"
-				onclick={() => onAutoGrab(item.id)}
-				disabled={isLoading}
-			>
-				<Zap class="h-3.5 w-3.5" />
-				{m.library_libraryMediaTable_autoButton()}
-			</button>
-		{/if}
-		{#if onManualGrab}
-			<button
-				class="btn shrink-0 gap-1 btn-ghost btn-xs"
-				onclick={() => onManualGrab(item.id)}
-				disabled={isLoading}
-			>
-				<Search class="h-3.5 w-3.5" />
-				{m.library_libraryMediaTable_manualButton()}
-			</button>
-		{/if}
-		{#if onDelete}
-			<button
-				class="btn shrink-0 gap-1 btn-ghost btn-error btn-xs"
-				onclick={() => onDelete(item.id)}
-				disabled={isLoading}
-			>
-				<Trash2 class="h-3.5 w-3.5" />
-				{m.action_delete()}
-			</button>
-		{/if}
 	</div>
 </div>

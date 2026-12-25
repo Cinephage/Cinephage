@@ -1,4 +1,5 @@
 import { tokenRegistry } from './tokens';
+import { musicTokenReference } from '#lib/server/music/naming.js';
 
 function formatTokenForApi(token: {
 	name: string;
@@ -34,6 +35,7 @@ export function buildTokensResponse() {
 			{ token: '{SeriesTitle}', description: 'Series title as-is' },
 			{ token: '{SeriesCleanTitle}', description: 'Series title with special chars removed' },
 			{ token: '{Year}', description: 'First air year' },
+			{ token: '{SeasonYear}', description: 'Year the season first aired' },
 			{ token: '{SeriesOriginalTitle}', description: 'Original series title as-is' },
 			{
 				token: '{SeriesOriginalCleanTitle}',
@@ -57,7 +59,8 @@ export function buildTokensResponse() {
 				token: '{edition-{Edition}}',
 				description: 'Example: includes "edition-Directors Cut" only if Edition exists'
 			}
-		]
+		],
+		music: musicTokenReference()
 	};
 }
 

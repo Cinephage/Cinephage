@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { Calendar, Eye } from '@lucide/svelte';
+	import { Calendar } from '@lucide/svelte';
 	import { DesiredQualitiesPicker } from '#lib/components/library/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DesiredQuality } from '#lib/types/library.js';
+	import MonitoredToggle from './MonitoredToggle.svelte';
 
 	export type MinimumAvailability = 'announced' | 'inCinemas' | 'released';
 
@@ -141,24 +142,12 @@
 	</div>
 {/if}
 
-<!-- Monitored Toggle -->
-<label class="flex cursor-pointer items-start gap-4 py-2">
-	<input
-		type="checkbox"
-		class="toggle mt-0.5 shrink-0 toggle-primary"
-		bind:checked={monitored}
-		onchange={() => onMonitoredInput?.()}
-	/>
-	<div class="min-w-0">
-		<span class="flex items-center gap-2 text-sm font-medium">
-			<Eye class="h-4 w-4 shrink-0" />
-			{m.common_monitored()}
-		</span>
-		<p class="text-xs text-base-content/60">
-			{monitored ? m.library_add_movie_monitoredDescYes() : m.library_add_movie_monitoredDescNo()}
-		</p>
-	</div>
-</label>
+<MonitoredToggle
+	bind:monitored
+	descYes={m.library_add_movie_monitoredDescYes()}
+	descNo={m.library_add_movie_monitoredDescNo()}
+	onInput={onMonitoredInput}
+/>
 
 <!-- Desired Qualities (multi-quality mode) -->
 <DesiredQualitiesPicker bind:desiredQualities {minResolution} {maxResolution} />

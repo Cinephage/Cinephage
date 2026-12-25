@@ -19,6 +19,7 @@ import { createSearchRelease } from '../../../../test/fixtures/releases.js';
 // --- Hoisted mocks (must be before any imports that use them) ---
 
 const {
+	insertMock,
 	findManyEpisodesMock,
 	findManyEpisodeFilesMock,
 	updateEpisodeMock,
@@ -35,6 +36,11 @@ const {
 	const searchAllMock = vi.fn().mockResolvedValue([]);
 	const searchEnhancedMock = vi.fn().mockResolvedValue({ releases: [], rejections: [] });
 	return {
+		insertMock: vi.fn().mockReturnValue({
+			values: vi.fn().mockReturnValue({
+				onConflictDoUpdate: vi.fn().mockResolvedValue(undefined)
+			})
+		}),
 		findManyEpisodesMock: vi.fn(),
 		findManyEpisodeFilesMock: vi.fn(),
 		updateEpisodeMock: vi.fn().mockReturnValue({
@@ -64,6 +70,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 			downloadQueue: { findMany: findManyDownloadQueueMock }
 		},
 		update: updateEpisodeMock,
+		insert: insertMock,
 		select: vi.fn().mockReturnValue({
 			from: vi.fn().mockReturnValue({
 				where: vi.fn().mockResolvedValue([])
@@ -101,7 +108,6 @@ vi.mock('../specifications/index.js', () => ({
 	EpisodeCutoffUnmetSpecification: makeSpecClass(),
 	EpisodeUpgradeableSpecification: makeSpecClass(),
 	NewEpisodeSpecification: makeSpecClass(),
-	EpisodeSearchCooldownSpecification: makeSpecClass(),
 	EpisodeReadOnlyFolderSpecification: makeSpecClass(),
 	ReleaseBlocklistSpecification: makeSpecClass(),
 	MovieMonitoredSpecification: makeSpecClass(),
@@ -110,14 +116,29 @@ vi.mock('../specifications/index.js', () => ({
 	MovieUpgradeableSpecification: makeSpecClass(),
 	MovieAvailabilitySpecification: makeSpecClass(),
 	MovieSearchCooldownSpecification: makeSpecClass(),
-	MovieReadOnlyFolderSpecification: makeSpecClass()
+	EpisodeSearchCooldownSpecification: makeSpecClass(),
+	MovieReadOnlyFolderSpecification: makeSpecClass(),
+	EpisodeFailureCapSpecification: makeSpecClass(),
+	MovieFailureCapSpecification: makeSpecClass(),
+	EpisodeAutoSearchPausedSpecification: makeSpecClass(),
+	MovieAutoSearchPausedSpecification: makeSpecClass(),
+	describeRejectionReason: (reason: string | undefined) => reason
 }));
 
 // Mock IndexerManager - return no search results to keep things simple
 vi.mock('#lib/server/indexers/IndexerManager.js', () => ({
 	getIndexerManager: vi.fn(async () => ({
 		searchAll: searchAllMock,
-		searchEnhanced: searchEnhancedMock
+		searchEnhanced: searchEnhancedMock,
+		// Release-level gates resolve each release's definition, so the mock has to
+		// answer for the ids the fixtures use.
+		getIndexer: vi.fn(async (id: string) => ({
+			id,
+			definitionId: /rutracker|kinozal/i.test(id) ? 'rutracker' : id
+		})),
+		getDefinition: vi.fn((definitionId: string) => ({
+			features: /rutracker|kinozal/i.test(definitionId) ? { livingSeasonPacks: true } : {}
+		}))
 	}))
 }));
 
@@ -328,6 +349,65 @@ describe('MonitoringSearchService - searchEpisodeUpgrades', () => {
 			expect(ctx.existingFile!.id).toBe('file-ep1');
 			expect(ctx.existingFile!.sceneName).toBe('Test.Series.S01E01.720p.WEB-DL');
 		}
+	});
+
+	describe('with a season pack', () => {
+		const PACK = 'Test Series S01 1080p WEB-DL-GROUP';
+		const pack = createSearchRelease({
+			title: PACK,
+			guid: 'pack',
+			parsed: { episode: { isSeasonPack: true, season: 1, seasons: [1] } }
+		});
+		const single = createSearchRelease({
+			title: 'Test Series S01E01 1080p WEB-DL-GROUP',
+			guid: 'single',
+			parsed: { episode: { isSeasonPack: false, season: 1, episodes: [1] } }
+		});
+		const run = () => service.searchForUpgrades({ seriesIds: [SERIES_ID], ignoreCooldown: true });
+		const scopes = (spy: { mock: { calls: unknown[][] } }) =>
+			spy.mock.calls.map(([release, options]) => [
+				(release as { guid: string }).guid,
+				(options as { episodeIds: string[] }).episodeIds
+			]);
+
+		beforeEach(() => {
+			findManyEpisodesMock.mockResolvedValue(
+				[episodeS01E01, episodeS01E02].map((ep) => ({ ...ep, airDate: '2026-01-01' }))
+			);
+			findManyEpisodeFilesMock.mockResolvedValue([fileForEp1, fileForEp2]);
+			searchEnhancedMock.mockResolvedValue({ releases: [pack, single], rejections: [] });
+		});
+
+		it.each([
+			['grabbed', { success: true, releaseName: PACK, queueItemId: 'queue-1' }],
+			['held back by the delay profile', { success: false, rejectionType: 'pending_delay' }]
+		])('takes it once for the whole season when it is %s', async (_name, outcome) => {
+			const grab = vi.spyOn(asTestable(service), 'grabRelease').mockResolvedValue(outcome);
+
+			await run();
+
+			expect(scopes(grab)).toEqual([['pack', ['ep-1', 'ep-2']]]);
+			expect(searchEnhancedMock).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			['too few episodes gain from it', 'not_upgrade'],
+			['another of its episodes is being downloaded', 'media_occupied']
+		])('goes on to the next release when %s', async (_name, rejectionType) => {
+			findManyEpisodesMock.mockResolvedValueOnce([episodeS01E01]);
+			const grab = vi
+				.spyOn(asTestable(service), 'grabRelease')
+				.mockResolvedValueOnce({ success: false, rejectionType })
+				.mockResolvedValue({ success: true, releaseName: single.title });
+
+			const { items } = await run();
+
+			expect(scopes(grab)).toEqual([
+				['pack', ['ep-1', 'ep-2']],
+				['single', ['ep-1']]
+			]);
+			expect(items[0]).toMatchObject({ grabbed: true, grabbedRelease: single.title });
+		});
 	});
 
 	it('should skip episodes that have no matching file in episodeIds', async () => {
@@ -698,6 +778,136 @@ describe('MonitoringSearchService - episode-targeted season pack grabs', () => {
 			})
 		);
 	});
+
+	it('attributes a grabbed episode release to the indexer that supplied it', async () => {
+		findManyEpisodesMock.mockResolvedValue([{ id: 'ep-1', airDate: '2026-01-01' }]);
+		searchEnhancedMock.mockResolvedValue({
+			releases: [
+				createSearchRelease({
+					title: 'Test Series S01E01 720p WEB-DL-GROUP',
+					guid: 'release-1',
+					size: 1_000_000_000,
+					indexerId: 'idx-42',
+					indexerName: 'Test Indexer 42',
+					parsed: { episode: { isSeasonPack: false } },
+					episodeMatch: { isSeasonPack: false },
+					infoHash: 'hash-1'
+				})
+			],
+			rejections: [],
+			indexerResults: [
+				{ indexerId: 'idx-42', indexerName: 'Test Indexer 42', results: [], searchTimeMs: 1 }
+			]
+		});
+		vi.spyOn(testable, 'grabRelease').mockResolvedValue({
+			success: true,
+			releaseName: 'Test Series S01E01 720p WEB-DL-GROUP',
+			queueItemId: 'queue-1'
+		});
+
+		const result = await testable.searchAndGrabEpisode(
+			createSeries({ id: SERIES_ID, tmdbId: 1, tvdbId: 2, imdbId: null, scoringProfileId: null }),
+			createEpisode({ id: 'ep-1' })
+		);
+
+		expect(result).toEqual(
+			expect.objectContaining({
+				grabbed: true,
+				indexerId: 'idx-42',
+				indexerName: 'Test Indexer 42',
+				indexersQueried: 1
+			})
+		);
+	});
+
+	it('counts distinct indexers queried, regardless of outcome', async () => {
+		findManyEpisodesMock.mockResolvedValue([{ id: 'ep-1', airDate: '2026-01-01' }]);
+		searchEnhancedMock.mockResolvedValue({
+			releases: [
+				createSearchRelease({
+					title: 'Test Series S01E01 720p WEB-DL-GROUP-A',
+					guid: 'release-a',
+					indexerId: 'idx-1',
+					indexerName: 'Indexer One',
+					parsed: { episode: { isSeasonPack: false } },
+					episodeMatch: { isSeasonPack: false }
+				}),
+				createSearchRelease({
+					title: 'Test Series S01E01 1080p WEB-DL-GROUP-B',
+					guid: 'release-b',
+					indexerId: 'idx-2',
+					indexerName: 'Indexer Two',
+					parsed: { episode: { isSeasonPack: false } },
+					episodeMatch: { isSeasonPack: false }
+				})
+			],
+			rejections: [],
+			indexerResults: [
+				{ indexerId: 'idx-1', indexerName: 'Indexer One', results: [], searchTimeMs: 1 },
+				{ indexerId: 'idx-2', indexerName: 'Indexer Two', results: [], searchTimeMs: 1 }
+			]
+		});
+		vi.spyOn(testable, 'grabRelease').mockResolvedValue({
+			success: false,
+			error: 'Rejected'
+		});
+
+		const result = await testable.searchAndGrabEpisode(
+			createSeries({ id: SERIES_ID, tmdbId: 1, tvdbId: 2, imdbId: null, scoringProfileId: null }),
+			createEpisode({ id: 'ep-1' })
+		);
+
+		expect(result).toEqual(expect.objectContaining({ grabbed: false, indexersQueried: 2 }));
+	});
+
+	it('reports an episode whose release a delay profile holds back as waiting, not as failed', async () => {
+		findManyEpisodesMock.mockResolvedValue([{ id: 'ep-1', airDate: '2026-01-01' }]);
+		const release = (guid: string) =>
+			createSearchRelease({
+				title: `Test Series S01E01 1080p WEB-DL-${guid}`,
+				guid,
+				parsed: { episode: { isSeasonPack: false } },
+				episodeMatch: { isSeasonPack: false }
+			});
+		searchEnhancedMock.mockResolvedValue({
+			releases: [release('held'), release('refused')],
+			rejections: []
+		});
+		const grab = vi.spyOn(testable, 'grabRelease');
+		const search = () =>
+			testable.searchAndGrabEpisode(
+				createSeries({ id: SERIES_ID, tmdbId: 1, tvdbId: 2, imdbId: null, scoringProfileId: null }),
+				createEpisode({ id: 'ep-1' })
+			);
+
+		grab
+			.mockResolvedValueOnce({
+				success: false,
+				error: 'waiting 120 more minutes',
+				rejectionType: 'pending_delay'
+			})
+			.mockResolvedValueOnce({
+				success: false,
+				error: 'Too small',
+				rejectionType: 'size_rejected'
+			});
+		const waiting = await search();
+		expect(waiting).toMatchObject({
+			grabbed: false,
+			notGrabbedReason: 'waiting 120 more minutes',
+			rejectionType: 'pending_delay'
+		});
+		expect(waiting).not.toHaveProperty('error');
+
+		grab.mockResolvedValue({
+			success: false,
+			error: 'Too small',
+			rejectionType: 'size_rejected'
+		});
+		expect(await search()).toMatchObject({
+			error: 'No acceptable release: 2 rejected (2 x size_rejected)'
+		});
+	});
 });
 
 describe('MonitoringSearchService - null scoring profile upgrade context (issue #492)', () => {
@@ -814,5 +1024,114 @@ describe('MonitoringSearchService - null scoring profile upgrade context (issue 
 			expect(ctx.profile?.id).toBe('default');
 		}
 		expect(qualityGetDefaultScoringProfileMock).toHaveBeenCalled();
+	});
+});
+
+describe('MonitoringSearchService - notGrabbedReason on found-but-not-grabbed results', () => {
+	let service: InstanceType<typeof MonitoringSearchService>;
+
+	const defaultProfile = {
+		id: 'default',
+		name: 'Default',
+		upgradesAllowed: true,
+		minScore: 0,
+		upgradeUntilScore: 50000,
+		minScoreIncrement: 100,
+		formatScores: {}
+	};
+
+	beforeEach(() => {
+		findManyMoviesMock.mockReset();
+		findManyMovieFilesMock.mockReset();
+		findManyDownloadQueueMock.mockReset().mockResolvedValue([]);
+		qualityGetProfileMock.mockReset().mockResolvedValue(null);
+		qualityGetDefaultScoringProfileMock.mockReset().mockResolvedValue(defaultProfile);
+		mockIsSatisfied.mockReset();
+		searchAllMock.mockReset().mockResolvedValue([]);
+		searchEnhancedMock.mockReset().mockResolvedValue({
+			releases: [
+				createSearchRelease({
+					title: 'Example.Movie.2016.1080p.WEB-DL-GROUP',
+					size: 2_000_000_000
+				})
+			],
+			rejections: []
+		});
+		service = new MonitoringSearchService();
+	});
+
+	it('surfaces the rejection reason when a release is found but rejected as not an upgrade, without marking the result as an error', async () => {
+		const movie = createMovie({
+			id: 'movie-1',
+			tmdbId: 111,
+			title: 'Example Movie',
+			hasFile: true,
+			monitored: true
+		});
+		const movieFile = createMovieFile({
+			id: 'movie-file-1',
+			movieId: 'movie-1',
+			relativePath: 'Example.Movie.2016.720p.WEB-DL.mkv',
+			sceneName: 'Example.Movie.2016.720p.WEB-DL',
+			size: 1_000_000_000,
+			quality: { resolution: '720p', source: 'webdl' }
+		});
+
+		findManyMoviesMock.mockResolvedValue([movie]);
+		findManyMovieFilesMock.mockResolvedValue([movieFile]);
+
+		// Only the upgrade spec is called with a second (release) argument -
+		// monitored/readOnly/paused/blocklist checks all take a single arg, so
+		// this targets exactly the upgrade-decision call without needing to
+		// distinguish spec classes (they're all the same mocked class here).
+		mockIsSatisfied.mockImplementation(async (_ctx: unknown, release: unknown) => {
+			if (release) return { accepted: false, reason: 'quality_not_better' };
+			return { accepted: true };
+		});
+
+		const results = await service.searchForUpgrades({
+			movieIds: ['movie-1'],
+			cutoffUnmetOnly: false,
+			ignoreCooldown: true
+		});
+
+		expect(results.items).toHaveLength(1);
+		expect(results.items[0].grabbed).toBe(false);
+		expect(results.items[0].releasesFound).toBe(1);
+		// describeRejectionReason is mocked as identity here - its real mapping
+		// (enum code -> human sentence) is covered by types.test.ts.
+		expect(results.items[0].notGrabbedReason).toBe('quality_not_better');
+		expect(results.items[0].error).toBeUndefined();
+	});
+
+	it('does not count an upgrade that a delay profile holds back as an error', async () => {
+		findManyMoviesMock.mockResolvedValue([
+			createMovie({ id: 'movie-1', tmdbId: 111, title: 'Example Movie', hasFile: true })
+		]);
+		findManyMovieFilesMock.mockResolvedValue([
+			createMovieFile({
+				id: 'movie-file-1',
+				movieId: 'movie-1',
+				relativePath: 'Example.Movie.2016.720p.WEB-DL.mkv',
+				quality: { resolution: '720p', source: 'webdl' }
+			})
+		]);
+		mockIsSatisfied.mockResolvedValue({ accepted: true });
+		vi.spyOn(asTestable(service), 'grabRelease').mockResolvedValue({
+			success: false,
+			error: 'waiting 120 more minutes',
+			rejectionType: 'pending_delay'
+		});
+
+		const { items, summary } = await service.searchForUpgrades({
+			movieIds: ['movie-1'],
+			ignoreCooldown: true
+		});
+
+		expect(items[0]).toMatchObject({
+			grabbed: false,
+			notGrabbedReason: 'waiting 120 more minutes'
+		});
+		expect(summary).toMatchObject({ errors: 0, rejectionBreakdown: { pending_delay: 1 } });
 	});
 });

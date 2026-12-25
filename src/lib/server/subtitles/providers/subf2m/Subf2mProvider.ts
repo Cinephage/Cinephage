@@ -20,6 +20,30 @@ import type {
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
+
+/** "Show (2020) - 38", "Show - 05v2 [1080p]": the episode number as anime releases write it. */
+const DASH_EPISODE_RE = /\s-\s(\d{1,3})(?:v\d+)?(?=$|[\s[(.])/;
+
+/**
+ * The season and episode a Subf2m release name states. A release that names
+ * one episode without the SxxEyy form (an anime release, "Title - 38") must
+ * say so, or it would be taken as a match for every episode of the season.
+ */
+export function parseReleaseEpisode(releaseName: string): {
+	season?: number;
+	episode?: number;
+} {
+	const seMatch = releaseName.match(/S(\d{1,2})E(\d{1,3})/i);
+	if (seMatch) {
+		return { season: parseInt(seMatch[1], 10), episode: parseInt(seMatch[2], 10) };
+	}
+	const seasonMatch = releaseName.match(/Season\s*(\d+)/i);
+	const dashMatch = releaseName.match(DASH_EPISODE_RE);
+	return {
+		season: seasonMatch ? parseInt(seasonMatch[1], 10) : undefined,
+		episode: dashMatch ? parseInt(dashMatch[1], 10) : undefined
+	};
+}
 import * as cheerio from 'cheerio';
 import {
 	TooManyRequests,
@@ -27,6 +51,7 @@ import {
 	ParseResponseError
 } from '../../errors/ProviderErrors';
 import { SUBF2M_LANGUAGES } from './types';
+import { assertSubtitleFetchUrlSafe } from '../../download-safety.js';
 
 const BASE_URL = 'https://subf2m.co';
 
@@ -161,6 +186,12 @@ export class Subf2mProvider extends BaseSubtitleProvider {
 			const downloadUrl = downloadLink.startsWith('http')
 				? downloadLink
 				: `${BASE_URL}${downloadLink}`;
+
+			// The link is scraped from a provider page, so it is third-party data:
+			// screen the URL the fetch will actually use.
+			if (downloadUrl.startsWith('http')) {
+				await assertSubtitleFetchUrlSafe(downloadUrl);
+			}
 
 			const downloadResponse = await this.fetchWithTimeout(downloadUrl, {
 				timeout: 30000,
@@ -418,19 +449,7 @@ export class Subf2mProvider extends BaseSubtitleProvider {
 							.trim() ||
 						undefined;
 
-					// Try to extract season/episode from release name
-					let season: number | undefined;
-					let episode: number | undefined;
-					const seMatch = releaseName.match(/S(\d{1,2})E(\d{1,2})/i);
-					if (seMatch) {
-						season = parseInt(seMatch[1], 10);
-						episode = parseInt(seMatch[2], 10);
-					} else {
-						const seasonMatch = releaseName.match(/Season\s*(\d+)/i);
-						if (seasonMatch) {
-							season = parseInt(seasonMatch[1], 10);
-						}
-					}
+					const { season, episode } = parseReleaseEpisode(releaseName);
 
 					// Use the language code from the loop (we know which language page we're on)
 					items.push({

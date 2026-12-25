@@ -1,15 +1,17 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolvePath } from '#lib/utils/routing.js';
-	import { ShieldCheck, User, UserPlus, Users, ChevronRight } from '@lucide/svelte';
+	import { CalendarDays, ShieldCheck, User, UserPlus, Users, ChevronRight } from '@lucide/svelte';
 	import { authClient } from '#lib/auth/client.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
+	import { apiPut } from '#lib/api/client.js';
 	import { formatDisplayDate } from '#lib/utils/format.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { UserAvatar } from '#lib/components/ui/index.js';
 	import { ModalWrapper, ModalHeader, ModalFooter } from '#lib/components/ui/modal/index.js';
-	import { MediaServerUserImportModal } from '#lib/components/users/index.js';
+	import { MediaServerUserImportModal, OidcSettingsSection } from '#lib/components/users/index.js';
 	import {
 		isHardReservedUsername,
 		USERNAME_MAX_LENGTH,
@@ -18,6 +20,29 @@
 	} from '#lib/auth/username-policy.js';
 
 	let { data } = $props();
+
+	// =====================
+	// Plex sign-in policy
+	// =====================
+	let plexNewUserSignIn = $state(false);
+	let savingPlexPolicy = $state(false);
+	$effect(() => {
+		plexNewUserSignIn = data.plexNewUserSignIn;
+	});
+
+	async function togglePlexNewUserSignIn(enabled: boolean): Promise<void> {
+		savingPlexPolicy = true;
+		try {
+			await apiPut('/api/settings/users/plex-sign-in', { newUserSignIn: enabled });
+			plexNewUserSignIn = enabled;
+			toasts.success(m.users_plexPolicySaved());
+		} catch {
+			plexNewUserSignIn = !enabled;
+			toasts.error(m.users_plexPolicySaveFailed());
+		} finally {
+			savingPlexPolicy = false;
+		}
+	}
 
 	function openDetail(userId: string) {
 		void goto(resolvePath(`/settings/users/${userId}`));
@@ -112,7 +137,7 @@
 	<title>{m.nav_users()} - Cinephage</title>
 </svelte:head>
 
-<SettingsPage title={m.nav_users()} subtitle={m.users_subtitle()}>
+<SettingsPage title={m.nav_users()} subtitle={m.users_subtitle()} showNotificationBell>
 	<SettingsSection title={m.users_accountsTitle()} description={m.users_accountsDescription()}>
 		{#snippet actions()}
 			<button class="btn gap-1.5 btn-ghost btn-sm" onclick={() => (importOpen = true)}>
@@ -148,9 +173,11 @@
 								<div class="flex items-center gap-3">
 									<UserAvatar
 										name={userRow.displayUsername || userRow.username || '?'}
-										src={userRow.image ??
+										src={(userRow.image && withBase(userRow.image)) ??
 											(userRow.mediaServerId
-												? `/api/settings/users/${userRow.id}/media-server/avatar/${userRow.mediaServerId}`
+												? withBase(
+														`/api/settings/users/${userRow.id}/media-server/avatar/${userRow.mediaServerId}`
+													)
 												: null)}
 										size="md"
 									/>
@@ -198,6 +225,19 @@
 										{m.users_activeStatus()}
 									</span>
 								{/if}
+								{#if userRow.calendarFeed}
+									<span
+										class="ml-1 badge gap-1 badge-outline badge-sm"
+										title={userRow.calendarFeed.lastRequest
+											? m.calendar_feed_lastFetched({
+													date: formatDisplayDate(userRow.calendarFeed.lastRequest)
+												})
+											: m.users_calendarFeedNever()}
+									>
+										<CalendarDays class="h-3 w-3" />
+										{m.users_calendarFeed()}
+									</span>
+								{/if}
 							</td>
 							<td class="hidden text-sm text-base-content/70 sm:table-cell">
 								{#if userRow.createdAt}
@@ -216,6 +256,31 @@
 			</table>
 		</div>
 	</SettingsSection>
+
+	{#if data.plexSignInEnabled}
+		<SettingsSection
+			title={m.users_plexSignInTitle()}
+			description={m.users_plexSignInDescription()}
+		>
+			<label class="flex cursor-pointer items-start justify-between gap-4">
+				<span>
+					<span class="block text-sm font-medium">{m.users_plexNewUsersLabel()}</span>
+					<span class="mt-0.5 block text-xs text-base-content/60">
+						{m.users_plexNewUsersHint()}
+					</span>
+				</span>
+				<input
+					type="checkbox"
+					class="toggle shrink-0 toggle-primary"
+					checked={plexNewUserSignIn}
+					disabled={savingPlexPolicy}
+					onchange={(event) => togglePlexNewUserSignIn(event.currentTarget.checked)}
+				/>
+			</label>
+		</SettingsSection>
+	{/if}
+
+	<OidcSettingsSection initial={data.oidc} />
 </SettingsPage>
 
 <!-- Create user modal -->

@@ -14,13 +14,22 @@
  *                                            → 'satisfied'
  *  - probed audio known, matches neither     → 'shortfall'
  *
+ * The stored flag depends on the files AND on the profile chain (item, library,
+ * instance default), so it goes stale whenever a file is removed or a profile
+ * changes. Readers therefore call the recalculation instead of trusting the
+ * column; it only writes when the value actually changed.
+ *
  * Never throws; a failed recalculation leaves the flag untouched.
  */
 
 import { db } from '#lib/server/db/index.js';
 import { episodeFiles, episodes, movieFiles, movies, series } from '#lib/server/db/schema.js';
-import { eq } from 'drizzle-orm';
-import { languageMatches, type EffectiveAudioPreference } from './audio-preference';
+import { and, eq, isNull, ne, or } from 'drizzle-orm';
+import {
+	languageMatches,
+	originalLanguageCounts,
+	type EffectiveAudioPreference
+} from './audio-preference';
 import { resolveAudioPreferenceForItem } from './audio-preference-resolver';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -39,11 +48,16 @@ export function evaluateShortfall(
 	const probed = audioLanguages.filter(usable);
 	if (probed.length === 0) return 'unknown';
 
-	const hasOriginalSignal =
-		preference.preferOriginal &&
-		typeof preference.originalLanguage === 'string' &&
-		preference.originalLanguage !== '';
+	const hasOriginalSignal = originalLanguageCounts(preference);
 	if (preference.languages.length === 0 && !hasOriginalSignal) return 'satisfied';
+
+	// requireAll: every listed language must be in the probed audio, not just one.
+	if (preference.requireAll === true && preference.languages.length > 0) {
+		const missing = preference.languages.filter(
+			(pref) => !probed.some((tag) => languageMatches(tag, pref))
+		);
+		return missing.length === 0 ? 'satisfied' : 'shortfall';
+	}
 
 	if (
 		(hasOriginalSignal &&
@@ -77,7 +91,15 @@ export async function recalculateMovieShortfall(movieId: string): Promise<boolea
 				(file) =>
 					evaluateShortfall(preference, file.audioLanguages?.audioLanguages ?? []) === 'shortfall'
 			);
-		await db.update(movies).set({ languageShortfall: short }).where(eq(movies.id, movieId));
+		await db
+			.update(movies)
+			.set({ languageShortfall: short })
+			.where(
+				and(
+					eq(movies.id, movieId),
+					or(isNull(movies.languageShortfall), ne(movies.languageShortfall, short))
+				)
+			);
 		return short;
 	} catch (error) {
 		logger.warn(
@@ -104,7 +126,15 @@ export async function recalculateSeriesShortfall(seriesId: string): Promise<bool
 				(file) =>
 					evaluateShortfall(preference, file.audioLanguages?.audioLanguages ?? []) === 'shortfall'
 			);
-		await db.update(series).set({ languageShortfall: short }).where(eq(series.id, seriesId));
+		await db
+			.update(series)
+			.set({ languageShortfall: short })
+			.where(
+				and(
+					eq(series.id, seriesId),
+					or(isNull(series.languageShortfall), ne(series.languageShortfall, short))
+				)
+			);
 		return short;
 	} catch (error) {
 		logger.warn(

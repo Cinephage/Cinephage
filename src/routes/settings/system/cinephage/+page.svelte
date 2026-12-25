@@ -57,6 +57,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>{m.settings_cinephage_heading()} - {m.common_appName()}</title>
+</svelte:head>
+
 <SettingsPage title={m.settings_cinephage_heading()} subtitle={m.settings_cinephage_description()}>
 	<div class="mx-auto max-w-2xl space-y-6">
 		<!-- Tier 1: the install key is what this page is -->

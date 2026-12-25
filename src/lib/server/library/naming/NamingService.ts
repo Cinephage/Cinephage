@@ -49,6 +49,8 @@ export interface MediaNamingInfo {
 
 	// TV specific
 	seasonNumber?: number;
+	/** Year the season first aired; `{SeasonYear}`. Distinct from `year` (series premiere). */
+	seasonYear?: number;
 	episodeNumbers?: number[];
 	absoluteNumber?: number;
 	episodeTitle?: string;
@@ -58,6 +60,32 @@ export interface MediaNamingInfo {
 
 	// Original file extension
 	originalExtension?: string;
+
+	/** Music only; read by the music token set. */
+	music?: MusicNamingInfo;
+}
+
+/** Facts the music tokens render from. Every field is optional per file. */
+export interface MusicNamingInfo {
+	artist?: string | null;
+	albumArtist?: string | null;
+	album?: string | null;
+	year?: number | null;
+	genre?: string | null;
+	albumType?: string | null;
+	label?: string | null;
+	trackNumber?: number | null;
+	trackTitle?: string | null;
+	discNumber?: number | null;
+	/** Single-disc albums render `{Disc}` empty so `{{Disc}-}` drops out. */
+	multiDisc?: boolean;
+	audioCodec?: string | null;
+	bitrateKbps?: number | null;
+	bitDepth?: number | null;
+	sampleRateHz?: number | null;
+	artistMbId?: string | null;
+	albumMbId?: string | null;
+	trackMbId?: string | null;
 }
 
 /**
@@ -75,6 +103,11 @@ export interface NamingConfig {
 	dailyEpisodeFormat: string;
 	animeEpisodeFormat: string;
 	multiEpisodeStyle: 'extend' | 'duplicate' | 'repeat' | 'scene' | 'range';
+
+	// Music formats
+	musicArtistFolderFormat: string;
+	musicAlbumFolderFormat: string;
+	musicTrackFileFormat: string;
 
 	// Options
 	replaceSpacesWith?: string;
@@ -112,6 +145,11 @@ export const DEFAULT_NAMING_CONFIG: NamingConfig = {
 	animeEpisodeFormat:
 		'{SeriesCleanTitle} ({Year}) - S{Season:00}E{Episode:00} - {Absolute:000} - {EpisodeCleanTitle} [{QualityFull}]{[{HDR}]}{[{BitDepth}bit]}{[{VideoCodec}]}{[{AudioCodec} {AudioChannels}]}{-{ReleaseGroup}}',
 	multiEpisodeStyle: 'range',
+
+	// Music: "Artist/Album (2001)/2-05 - Title.flac"
+	musicArtistFolderFormat: '{AlbumArtist}',
+	musicAlbumFolderFormat: '{Album} ({Year})',
+	musicTrackFileFormat: '{{Disc}-}{Track:00} - {TrackTitle}',
 
 	colonReplacement: 'smart',
 	mediaServerIdFormat: 'plex',

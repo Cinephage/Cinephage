@@ -1,3 +1,5 @@
+/** Registers the database migrations applied during schema synchronization. */
+
 import type { MigrationDefinition } from '../migration-helpers.js';
 import { migration_v002 } from './002-add-profile-tables.js';
 import { migration_v003 } from './003-add-root-folders-read-only.js';
@@ -166,6 +168,71 @@ import { migration_v166 } from './166-scoring-profile-allowed-indexers.js';
 import { migration_v167 } from './167-add-cinephage-live-channel-data.js';
 import { migration_v168 } from './168-add-cinephage-install-key.js';
 import { migration_v169 } from './169-unwrap-json-indexer-cookies.js';
+import { migration_v170 } from './170-release-events.js';
+import { migration_v171 } from './171-series-air-schedule.js';
+import { migration_v173 } from './173-consecutive-failure-count.js';
+import { migration_v174 } from './174-auto-search-paused.js';
+import { migration_v175 } from './175-monitoring-history-indexer.js';
+import { migration_v176 } from './176-monitoring-history-indexers-queried.js';
+import { migration_v177 } from './177-drop-search-state.js';
+import { migration_v178 } from './178-notification-connections.js';
+import { migration_v179 } from './179-notification-delivery-message.js';
+import { migration_v180 } from './180-music-library.js';
+import { migration_v181 } from './181-widen-media-type-check.js';
+import { migration_v182 } from './182-download-queue-media-item.js';
+import { migration_v183 } from './183-download-client-category-map.js';
+import { migration_v184 } from './184-album-stream-source.js';
+import { migration_v185 } from './185-album-quality-profile.js';
+import { migration_v186 } from './186-music-quality-profiles.js';
+import { migration_v187 } from './187-music-profile-fallback-and-size.js';
+import { migration_v188 } from './188-download-history-media-item.js';
+import { migration_v189 } from './189-track-stream-video.js';
+import { migration_v190 } from './190-track-stream-cache.js';
+import { migration_v191 } from './191-blocklist-album.js';
+import { migration_v192 } from './192-album-genres.js';
+import { migration_v193 } from './193-music-scan-issues.js';
+import { migration_v194 } from './194-album-release-date.js';
+import { migration_v195 } from './195-synced-track-identity.js';
+import { migration_v196 } from './196-monitoring-history-media-item.js';
+import { migration_v197 } from './197-music-lookup-cache.js';
+import { migration_v198 } from './198-music-import-jobs.js';
+import { migration_v199 } from './199-tracks-monitored.js';
+import { migration_v200 } from './200-music-job-meta-indexes.js';
+import { migration_v201 } from './201-music-smart-list-items.js';
+import { migration_v202 } from './202-music-requests.js';
+import { migration_v203 } from './203-download-queue-swarm-health.js';
+import { migration_v204 } from './204-media-browser-plex-sign-in.js';
+import { migration_v205 } from './205-track-stream-miss.js';
+import { migration_v206 } from './206-epg-dvr-metadata.js';
+import { migration_v207 } from './207-live-tv-lineup-numbers.js';
+import { migration_v208 } from './208-language-settings-embedded-subtitles.js';
+import { migration_v209 } from './209-language-settings-download-attempts.js';
+import { migration_v210 } from './210-media-browser-jellyfin-emby-sign-in.js';
+import { migration_v211 } from './211-episode-ordering-sources.js';
+import { migration_v212 } from './212-requests-scoring-profile.js';
+import { migration_v213 } from './213-stream-placeholders.js';
+import { migration_v214 } from './214-playback-progress.js';
+import { migration_v215 } from './215-media-segments.js';
+import { migration_v216 } from './216-livetv-allow-local-network.js';
+import { migration_v217 } from './217-media-segments-unique.js';
+import { migration_v218 } from './218-language-settings-count-embedded.js';
+import { migration_v219 } from './219-pending-release-seeding-rule.js';
+import { migration_v220 } from './220-music-profile-upgrades.js';
+import { migration_v221 } from './221-personal-notification-connections.js';
+import { migration_v222 } from './222-media-reports.js';
+import { migration_v223 } from './223-watchlists.js';
+import { migration_v224 } from './224-library-cleanup.js';
+import { migration_v225 } from './225-desired-resolution.js';
+import { migration_v226 } from './226-two-factor.js';
+import { migration_v227 } from './227-livetv-recordings.js';
+import { migration_v228 } from './228-request-quality-limits.js';
+import { migration_v229 } from './229-add-unmatched-files-parsed-artist.js';
+import { migration_v230 } from './230-add-music-catalog-cache.js';
+import { migration_v231 } from './231-add-artist-link-state.js';
+import { migration_v232 } from './232-add-rejected-releases-album.js';
+import { migration_v233 } from './233-add-download-client-allow-music.js';
+import { migration_v234 } from './234-add-request-album-identity.js';
+import { migration_v235 } from './235-add-request-deezer-album.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -334,5 +401,70 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v166,
 	migration_v167,
 	migration_v168,
-	migration_v169
+	migration_v169,
+	migration_v170,
+	migration_v171,
+	migration_v173,
+	migration_v174,
+	migration_v175,
+	migration_v176,
+	migration_v177,
+	migration_v178,
+	migration_v179,
+	migration_v180,
+	migration_v181,
+	migration_v182,
+	migration_v183,
+	migration_v184,
+	migration_v185,
+	migration_v186,
+	migration_v187,
+	migration_v188,
+	migration_v189,
+	migration_v190,
+	migration_v191,
+	migration_v192,
+	migration_v193,
+	migration_v194,
+	migration_v195,
+	migration_v196,
+	migration_v197,
+	migration_v198,
+	migration_v199,
+	migration_v200,
+	migration_v201,
+	migration_v202,
+	migration_v203,
+	migration_v204,
+	migration_v205,
+	migration_v206,
+	migration_v207,
+	migration_v208,
+	migration_v209,
+	migration_v210,
+	migration_v211,
+	migration_v212,
+	migration_v213,
+	migration_v214,
+	migration_v215,
+	migration_v216,
+	migration_v217,
+	migration_v218,
+	migration_v219,
+	migration_v220,
+	migration_v221,
+	migration_v222,
+	migration_v223,
+	migration_v224,
+	migration_v225,
+	migration_v226,
+	migration_v227,
+	migration_v228,
+	migration_v229,
+	migration_v230,
+	migration_v231,
+	migration_v232,
+	migration_v233,
+	migration_v234,
+	migration_v235
 ];

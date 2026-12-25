@@ -77,6 +77,10 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 		throw error(400, message);
 	}
 
+	// Keep the live poll schedule in step with the edited interval; the
+	// scheduler otherwise keeps the interval it cached at startup until restart.
+	monitoringScheduler.syncTaskInterval(taskId, intervalHours);
+
 	// Get the updated next run time to send to SSE clients
 	const nextRunTime = await taskSettingsService.getNextRunTime(taskId);
 

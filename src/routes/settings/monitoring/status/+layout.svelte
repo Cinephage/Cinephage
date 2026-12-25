@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { onMount } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { createSSE } from '#lib/sse/index.js';
@@ -18,7 +19,7 @@
 		scanStart: Record<string, unknown>;
 		scanComplete: Record<string, unknown>;
 		scanError: Record<string, unknown>;
-	}>('/api/library/scan/status', {
+	}>(withBase('/api/library/scan/status'), {
 		status: () => {},
 		progress: () => {},
 		scanStart: () => {},
@@ -30,7 +31,7 @@
 		'storage:insight-dismissed': { insightId: string; dismissedAt: string };
 		'storage:insight-undismissed': { insightId: string };
 		'storage:insights-updated': InsightsUpdatedPayload;
-	}>('/api/storage/insights/stream', {
+	}>(withBase('/api/storage/insights/stream'), {
 		'storage:insight-dismissed': () => {
 			// Local state already handles dismiss - no server reload needed.
 		},
@@ -69,9 +70,9 @@
 		<div class="card mb-4 bg-base-200 p-4">
 			<div class="mb-2 flex items-center justify-between text-sm">
 				<span class="truncate">{layoutState.scanProgress.rootFolderPath ?? 'Scanning...'}</span>
-				<span class="text-base-content/60"
-					>{layoutState.scanProgress.filesProcessed} / {layoutState.scanProgress.filesFound}</span
-				>
+				<span class="text-base-content/60">
+					{layoutState.scanProgress.filesProcessed} / {layoutState.scanProgress.filesFound}
+				</span>
 			</div>
 			<progress
 				class="progress w-full progress-primary"

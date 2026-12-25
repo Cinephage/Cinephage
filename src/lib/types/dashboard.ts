@@ -25,6 +25,15 @@ export interface RecentlyAddedSeries {
 	added: string | null;
 }
 
+export interface MissingAlbum {
+	id: string;
+	title: string;
+	artistName: string;
+	year: number | null;
+	trackCount: number | null;
+	hasCover: boolean;
+}
+
 export interface MissingEpisode {
 	id: string;
 	seriesId: string;
@@ -39,9 +48,24 @@ export interface MissingEpisode {
 	} | null;
 }
 
+export interface RecentlyAddedAlbum {
+	id: string;
+	title: string;
+	artistName: string;
+	year: number | null;
+	hasFile: boolean | null;
+	monitored: boolean | null;
+	trackCount: number | null;
+	missingTrackCount: number;
+	/** True when a local cover or a MusicBrainz edition can serve the art. */
+	hasCover: boolean;
+	added: string | null;
+}
+
 export interface RecentlyAddedData {
 	movies: RecentlyAddedMovie[];
 	series: RecentlyAddedSeries[];
+	albums: RecentlyAddedAlbum[];
 }
 
 export interface DashboardConfig {
@@ -73,6 +97,20 @@ export interface DashboardStats {
 		unmonitoredMissing: number;
 		monitored: number;
 	};
+	/** Albums are music's acquisition unit, so its library counts are album counts. */
+	albums: {
+		total: number;
+		withFile: number;
+		missing: number;
+		monitored: number;
+	};
+	/** The files under those albums, counted the way episodes are for TV. */
+	tracks: {
+		total: number;
+		withFile: number;
+		missing: number;
+		unmonitoredMissing: number;
+	};
 	activeDownloads: number;
 	queuedDownloads: number;
 	stalledDownloads: number;
@@ -86,6 +124,7 @@ export interface DashboardStats {
 	storage: {
 		movieBytes: number;
 		tvBytes: number;
+		musicBytes: number;
 		totalBytes: number;
 		freeBytes: number;
 	};

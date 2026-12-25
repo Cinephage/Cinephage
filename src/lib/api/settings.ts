@@ -1,3 +1,4 @@
+import type { CinephagePluginStatus } from '#lib/server/notifications/mediabrowser/types.js';
 import type {
 	RootFolderCreate,
 	RootFolderUpdate,
@@ -21,8 +22,10 @@ import type {
 	NamingPreview,
 	LibraryClassificationUpdate,
 	BackupImport,
-	FileManagementSettings
+	FileManagementSettings,
+	PlaybackSettings
 } from '#lib/validation/schemas.js';
+import type { KindId } from '#lib/media-kinds/registry.js';
 
 import type {
 	RootFolder,
@@ -43,6 +46,8 @@ import type {
 	ReorganizeBatchResult
 } from '#lib/library/naming/types.js';
 import type { CapturedLogEntry, CapturedLogLevel } from '#lib/logging/log-capture.js';
+
+import type { GraphicsCardsResponse } from '#lib/types/playback.js';
 
 import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
 
@@ -75,7 +80,7 @@ export type LibraryRootFolderRef = {
 	id: string;
 	name: string;
 	path: string;
-	mediaType: 'movie' | 'tv';
+	mediaType: KindId;
 	mediaSubType: 'standard' | 'anime';
 };
 
@@ -84,7 +89,7 @@ export type LibraryResponse = {
 	id: string;
 	name: string;
 	slug: string;
-	mediaType: 'movie' | 'tv';
+	mediaType: KindId;
 	mediaSubType: 'standard' | 'anime';
 	isSystem: boolean;
 	systemKey: string | null;
@@ -94,6 +99,8 @@ export type LibraryResponse = {
 	defaultRootFolderPath: string | null;
 	defaultSearchOnAdd: boolean;
 	defaultWantsSubtitles: boolean;
+	/** TV libraries: numbering for newly added series. */
+	defaultEpisodeOrdering?: 'tmdb' | 'tvmaze' | 'tvdb' | 'imdb';
 	qualityProfileId: string | null;
 	/** Library-wide default language profile; null = inherit the instance default */
 	languageProfileId: string | null;
@@ -250,6 +257,7 @@ export type ScoringProfileSummary = {
 	movieMaxSizeGb: number | null;
 	episodeMinSizeMb: number | null;
 	episodeMaxSizeMb: number | null;
+	minResolution: string | null;
 	isDefault: boolean;
 	isBuiltIn: boolean;
 };
@@ -325,6 +333,22 @@ export type TmdbSettingsResponse = {
 };
 
 export type TmdbSettingsUpdateResponse = {
+	unchanged?: boolean;
+};
+
+export type TvdbSettingsResponse = {
+	hasApiKey: boolean;
+};
+
+export type TvdbSettingsUpdateResponse = {
+	unchanged?: boolean;
+};
+
+export type OmdbSettingsResponse = {
+	hasApiKey: boolean;
+};
+
+export type OmdbSettingsUpdateResponse = {
 	unchanged?: boolean;
 };
 
@@ -613,6 +637,13 @@ export type MediaServerStatsResponse = {
 	containerBreakdown: Array<{ label: string; count: number }>;
 	topPlayedItems: AggregatedMediaItemResponse[];
 	largestItems: AggregatedMediaItemResponse[];
+	music?: {
+		plays: number;
+		tracks: number;
+		topArtists: Array<{ name: string; plays: number }>;
+		topAlbums: Array<{ artist: string; album: string; plays: number; tracks: number }>;
+		formatBreakdown: Array<{ label: string; count: number }>;
+	};
 	serverStatuses: MediaServerSyncStatusResponse[];
 };
 
@@ -894,6 +925,14 @@ export async function getSeriesRenamePreview(seriesId: string) {
 	return apiGet<RenamePreviewResult>(`/api/rename/preview/series/${seriesId}`);
 }
 
+export async function getAlbumRenamePreview(albumId: string) {
+	return apiGet<RenamePreviewResult>(`/api/rename/preview/album/${albumId}`);
+}
+
+export async function getArtistRenamePreview(artistId: string) {
+	return apiGet<RenamePreviewResult>(`/api/rename/preview/artist/${artistId}`);
+}
+
 export async function executeRename(fileIds: string[], mediaType?: string) {
 	return apiPost<RenameExecuteResult>('/api/rename/execute', { fileIds, mediaType });
 }
@@ -908,8 +947,11 @@ export async function reorganizeFolderBatch(
 	return apiPost<ReorganizeBatchResult>('/api/rename/reorganize-batch', { items });
 }
 
-export async function getScoringProfiles(): Promise<ScoringProfilesResponse> {
-	const response = await apiGet('/api/scoring-profiles');
+export async function getScoringProfiles(
+	mediaKind?: 'video' | 'music'
+): Promise<ScoringProfilesResponse> {
+	const query = mediaKind ? `?mediaKind=${mediaKind}` : '';
+	const response = await apiGet(`/api/scoring-profiles${query}`);
 	return response as unknown as ScoringProfilesResponse;
 }
 
@@ -937,6 +979,27 @@ export async function getTmdbSettings() {
 
 export async function updateTmdbSettings(apiKey: string) {
 	return apiPut<TmdbSettingsUpdateResponse>('/api/settings/tmdb', { apiKey });
+}
+
+export async function getTvdbSettings() {
+	return apiGet<TvdbSettingsResponse>('/api/settings/tvdb');
+}
+
+export async function updateTvdbSettings(secret: string) {
+	return apiPut<TvdbSettingsUpdateResponse>('/api/settings/tvdb', { apiKey: secret });
+}
+
+export async function getOmdbSettings() {
+	return apiGet<OmdbSettingsResponse>('/api/settings/omdb');
+}
+
+export async function updateOmdbSettings(secret: string) {
+	return apiPut<OmdbSettingsUpdateResponse>('/api/settings/omdb', { apiKey: secret });
+}
+
+/** An empty client id removes the application; an empty secret keeps the stored one. */
+export async function updateTraktSettings(clientId: string, clientSecret: string) {
+	return apiPut<{ success: boolean }>('/api/settings/trakt', { clientId, clientSecret });
 }
 
 export async function getMetadataProviderSettings() {
@@ -986,6 +1049,7 @@ export async function addToBlocklist(payload: {
 	indexerId?: string;
 	movieId?: string | null;
 	seriesId?: string | null;
+	albumId?: string | null;
 	size?: number;
 	protocol?: 'torrent' | 'usenet' | 'streaming';
 	reason?: 'manual';
@@ -1064,6 +1128,35 @@ export async function getExternalUrl(): Promise<ExternalUrlResponse> {
 
 export async function updateExternalUrl(url: string) {
 	return apiPut<ExternalUrlUpdateResponse>('/api/settings/external-url', { url });
+}
+
+export interface MailServerForm {
+	host: string;
+	port: number | string;
+	security: 'starttls' | 'tls' | 'none';
+	username: string;
+	/** Blank keeps the saved password. */
+	password: string;
+	from: string;
+	allowInvalidCerts: boolean;
+}
+
+export type MailServerView = Omit<MailServerForm, 'password' | 'port'> & {
+	port: number;
+	configured: boolean;
+	passwordSet: boolean;
+};
+
+export async function saveMailServer(form: MailServerForm) {
+	return apiPut<{ mailServer: MailServerView }>('/api/settings/mail-server', form);
+}
+
+export async function removeMailServer() {
+	return apiDelete<{ mailServer: MailServerView }>('/api/settings/mail-server');
+}
+
+export async function testMailServer(form: MailServerForm, testTo: string) {
+	return apiPost('/api/settings/mail-server', { ...form, testTo });
 }
 
 export async function getArrCompatEnabled(): Promise<ArrCompatResponse> {
@@ -1196,6 +1289,30 @@ export async function testMediaBrowserNotification(
 	return response as unknown as MediaBrowserTestResponse;
 }
 
+export interface CinephagePluginInstallResult {
+	success: boolean;
+	status: CinephagePluginStatus;
+}
+
+/** Reads the plugin state from the configured Jellyfin server. */
+export async function getCinephagePluginStatus(id: string): Promise<CinephagePluginStatus> {
+	const response = await apiGet(`/api/notifications/mediabrowser/${id}/cinephage-plugin`);
+	return response as unknown as CinephagePluginStatus;
+}
+
+/**
+ * Installs the bundled Cinephage plugin on a Jellyfin server. The server
+ * registers Cinephage as a plugin repository and asks Jellyfin to install the
+ * package; `restart` restarts Jellyfin so the plugin activates.
+ */
+export async function installCinephagePlugin(
+	id: string,
+	payload: { restart?: boolean } = {}
+): Promise<CinephagePluginInstallResult> {
+	const response = await apiPost(`/api/notifications/mediabrowser/${id}/cinephage-plugin`, payload);
+	return response as unknown as CinephagePluginInstallResult;
+}
+
 export async function testNewMediaBrowserNotification(
 	payload: MediaBrowserServerTest
 ): Promise<MediaBrowserTestResponse> {
@@ -1250,7 +1367,7 @@ export async function getBlockedMedia(params?: {
 
 export async function blockMedia(payload: {
 	tmdbId: number;
-	mediaType: 'movie' | 'tv';
+	mediaType: KindId;
 	title: string;
 	posterPath?: string | null;
 	year?: number | null;
@@ -1320,4 +1437,62 @@ export async function fixMediaFilePermissions() {
 
 export async function getMediaPermissionRepairStatus() {
 	return apiGet<MediaPermissionRepairStatus>('/api/library/fix-media-permissions');
+}
+
+export interface RecycleBinUsage {
+	files: number;
+	bytes: number;
+}
+
+export async function getRecycleBinUsage() {
+	return apiGet<RecycleBinUsage>('/api/library/recycle-bin');
+}
+
+export async function emptyRecycleBin() {
+	return apiDelete<RecycleBinUsage & { errors: number }>('/api/library/recycle-bin');
+}
+
+export interface PlaybackSettingsResponse extends PlaybackSettings {
+	success: boolean;
+	resolvedTempDir: string;
+	resolvedTrickplayDir: string;
+}
+
+export async function getPlaybackSettings(): Promise<PlaybackSettingsResponse> {
+	return apiGet<PlaybackSettingsResponse>('/api/settings/playback');
+}
+
+export async function savePlaybackSettings(
+	settings: PlaybackSettings
+): Promise<PlaybackSettingsResponse> {
+	return apiPut<PlaybackSettingsResponse>('/api/settings/playback', settings);
+}
+
+/** The graphics cards of the server, each after a test encode. */
+export async function getGraphicsCards(): Promise<GraphicsCardsResponse> {
+	return apiGet<GraphicsCardsResponse>('/api/settings/playback/graphics-cards');
+}
+
+export interface PlaybackSessionSummary {
+	id: string;
+	userId: string;
+	kind: 'movie' | 'episode';
+	fileId: string;
+	title: string;
+	subtitle: string | null;
+	method: 'direct' | 'remux' | 'transcode';
+	startPositionSec: number;
+	durationSec: number | null;
+	status: string;
+	createdAt: number;
+	lastAccessAt: number;
+}
+
+export async function getActivePlaybackSessions(): Promise<PlaybackSessionSummary[]> {
+	const response = await apiGet<{ sessions: PlaybackSessionSummary[] }>('/api/playback/sessions');
+	return response.sessions ?? [];
+}
+
+export async function stopPlaybackSession(sessionId: string): Promise<void> {
+	await apiPost(`/api/playback/session/${encodeURIComponent(sessionId)}/stop`, {});
 }

@@ -508,3 +508,66 @@ describe('RequestBuilder newznab base path handling', () => {
 		expect(requestUrl.searchParams.get('q')).toBe('test query');
 	});
 });
+
+describe('RequestBuilder yts-style or input', () => {
+	function createYtsLikeBuilder(): RequestBuilder {
+		const definition = {
+			id: 'yts-like',
+			name: 'YTS-like',
+			type: 'public',
+			protocol: 'torrent',
+			links: ['https://yts.example.test/'],
+			caps: {
+				categories: { '2000': 'Movies' },
+				categorymappings: [{ id: '2000', cat: 'Movies', default: true }],
+				modes: { search: ['q'], 'movie-search': ['q', 'imdbid'] }
+			},
+			search: {
+				paths: [
+					{
+						path: '/api/v2/list_movies.json',
+						method: 'get',
+						inputs: {
+							query_term: '{{ or .Query.IMDBID .Keywords }}',
+							limit: '50'
+						}
+					}
+				],
+				response: { type: 'json' },
+				rows: { selector: 'data.movies' },
+				fields: { title: { selector: 'title' } }
+			}
+		} as unknown as YamlDefinition;
+
+		return new RequestBuilder(definition, createTemplateEngine(), createFilterEngine());
+	}
+
+	function queryTerm(criteria: SearchCriteria): string | null {
+		const requests = createYtsLikeBuilder().buildSearchRequests(criteria);
+		expect(requests).toHaveLength(1);
+		const url = requests[0].url;
+		expect(url).not.toContain('{{');
+		expect(url).not.toContain('%7B%7B');
+		return new URL(url).searchParams.get('query_term');
+	}
+
+	it('sends the bare IMDb id when one is set', () => {
+		expect(
+			queryTerm({ searchType: 'movie', query: 'Night of the Living Dead', imdbId: 'tt0063350' })
+		).toBe('tt0063350');
+	});
+
+	it('sends the keywords when there is no IMDb id', () => {
+		expect(queryTerm({ searchType: 'basic', query: 'Night of the Living Dead' })).toBe(
+			'Night of the Living Dead'
+		);
+	});
+
+	it('drops the input when both are empty', () => {
+		// An empty search builds no request at all, so check the input itself.
+		const builder = createYtsLikeBuilder() as unknown as {
+			expandInput(key: string, template: string): string | null;
+		};
+		expect(builder.expandInput('query_term', '{{ or .Query.IMDBID .Keywords }}')).toBeNull();
+	});
+});

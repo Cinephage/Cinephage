@@ -1,3 +1,5 @@
+/** Defines the application's SQLite tables and relations for Drizzle. */
+
 import {
 	blob,
 	integer,
@@ -10,11 +12,28 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import { relations, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import type {
+	CleanupAction,
+	CleanupCondition,
+	CleanupKind,
+	CleanupScope
+} from '#lib/shared/cleanup.js';
+import type { MediaReportKind, MediaReportStatus } from '#lib/shared/media-reports.js';
+import type { RecordingStatus } from '#lib/shared/recordings.js';
+import type {
+	WatchlistIssue,
+	WatchlistOutcome,
+	WatchlistProviderId
+} from '#lib/shared/watchlists.js';
 import type { ProtocolSettings } from '#lib/server/indexers/types/index.js';
 import type { NewznabCategory } from '#lib/server/indexers/newznab/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
+import type { MediaChapter, StreamInventory } from '#lib/types/playback.js';
+import type { SwarmHealth } from '#lib/types/queue.js';
 import type { AudioPreference, SubtitleRequirement } from '#lib/shared/language-profile.js';
-import type { EpgLocalizedText } from '#lib/types/livetv.js';
+import type { MusicMatchId } from '#lib/components/library/import/types.js';
+import type { EpgDvrMetadata, EpgLocalizedText } from '#lib/types/livetv.js';
+import type { CsvImportSnapshot } from '#lib/server/smartlists/import/types.js';
 
 // ============================================================================
 // Better Auth Tables
@@ -43,7 +62,8 @@ export const user = sqliteTable(
 		// in session-helpers.ts), but on the user row so it survives a session
 		// being revoked/deleted - the admin users list needs this to still mean
 		// something for an account with zero current sessions.
-		lastActiveAt: text('lastActiveAt')
+		lastActiveAt: text('lastActiveAt'),
+		twoFactorEnabled: integer('twoFactorEnabled').default(0)
 	},
 	(table) => [
 		uniqueIndex('idx_user_email').on(table.email),
@@ -109,6 +129,24 @@ export const verification = sqliteTable('verification', {
 	updatedAt: text('updatedAt')
 });
 
+/** Authenticator secret and recovery codes, both encrypted by better-auth. */
+export const twoFactor = sqliteTable(
+	'twoFactor',
+	{
+		id: text('id').primaryKey(),
+		userId: text('userId')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		secret: text('secret').notNull(),
+		backupCodes: text('backupCodes').notNull(),
+		// False until the first code from the app was accepted.
+		verified: integer('verified').default(1),
+		failedVerificationCount: integer('failedVerificationCount').default(0),
+		lockedUntil: text('lockedUntil')
+	},
+	(table) => [uniqueIndex('idx_twoFactor_user').on(table.userId)]
+);
+
 export type SessionRecord = typeof session.$inferSelect;
 export type NewSessionRecord = typeof session.$inferInsert;
 export type AccountRecord = typeof account.$inferSelect;
@@ -161,6 +199,70 @@ export const settings = sqliteTable('settings', {
 	key: text('key').primaryKey(),
 	value: text('value').notNull()
 });
+
+/**
+ * Per-user playback progress (Jellyfin's UserItemData.PlaybackPositionTicks).
+ * One row per user + library file; `report_seq` is the client's playback
+ * session sequence so an out-of-order progress POST cannot rewind the row.
+ */
+export const playbackProgress = sqliteTable(
+	'playback_progress',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		kind: text('kind', { enum: ['movie', 'episode'] }).notNull(),
+		fileId: text('file_id').notNull(),
+		positionMs: integer('position_ms').notNull().default(0),
+		durationMs: integer('duration_ms').notNull().default(0),
+		completed: integer('completed', { mode: 'boolean' }).notNull().default(false),
+		clientSessionId: text('client_session_id'),
+		reportSeq: integer('report_seq').notNull().default(0),
+		updatedAt: text('updated_at').notNull(),
+		createdAt: text('created_at').notNull()
+	},
+	(table) => [
+		primaryKey({ columns: [table.userId, table.kind, table.fileId] }),
+		index('idx_playback_progress_user_updated').on(table.userId, table.updatedAt)
+	]
+);
+
+export type PlaybackProgressRecord = typeof playbackProgress.$inferSelect;
+
+/**
+ * Typed time ranges per library file (Jellyfin media segments): the Skip
+ * Intro / Recap / Credits primitive. Rows are derived from container chapters
+ * by `playback/segments.ts`; the player reads them from `/api/playback/start`.
+ */
+export const mediaSegments = sqliteTable(
+	'media_segments',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		kind: text('kind', { enum: ['movie', 'episode'] }).notNull(),
+		fileId: text('file_id').notNull(),
+		type: text('type', { enum: ['intro', 'recap', 'credits', 'preview'] }).notNull(),
+		startSec: real('start_sec').notNull(),
+		endSec: real('end_sec').notNull(),
+		source: text('source', { enum: ['chapters', 'manual', 'chromaprint'] })
+			.notNull()
+			.default('chapters'),
+		createdAt: text('created_at').notNull(),
+		updatedAt: text('updated_at').notNull()
+	},
+	(table) => [
+		index('idx_media_segments_file').on(table.kind, table.fileId),
+		uniqueIndex('idx_media_segments_unique').on(
+			table.kind,
+			table.fileId,
+			table.type,
+			table.startSec
+		)
+	]
+);
+
+export type MediaSegmentRow = typeof mediaSegments.$inferSelect;
 
 // ============================================================================
 // Indexers - User-configured indexer instances
@@ -379,9 +481,40 @@ export const scoringProfiles = sqliteTable('scoring_profiles', {
 	 * to those indexers. Never persisted as an empty array.
 	 */
 	allowedIndexerIds: text('allowed_indexers', { mode: 'json' }).$type<string[] | null>(),
+	/**
+	 * Which media this profile grades. Video profiles are the historical rows
+	 * and default to 'video'; music profiles store their ladder in
+	 * `music_tiers` and are skipped by every video profile list.
+	 */
+	mediaKind: text('media_kind').default('video'),
+	/** Ordered music ladder; null for video profiles. */
+	musicTiers: text('music_tiers', { mode: 'json' }).$type<MusicProfileTierRow[]>(),
+	/**
+	 * Music's faulty-fallback switch. `upgrades_allowed` is video semantics
+	 * ("replace a file with a better one"); a music ladder needs the different
+	 * question "is a lower rung acceptable", so it gets its own column.
+	 */
+	musicAllowFallback: integer('music_allow_fallback', { mode: 'boolean' }).default(true),
+	/** Music size bounds in MB of audio; null on either side means no bound. */
+	musicMinSizeMb: real('music_min_size_mb'),
+	musicMaxSizeMb: real('music_max_size_mb'),
+	/**
+	 * Ladder rung (0 = best) up to which albums that already have files are
+	 * searched again and their files replaced. NULL = never.
+	 */
+	musicUpgradeUntil: integer('music_upgrade_until'),
 	createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
 	updatedAt: text('updated_at').$defaultFn(() => new Date().toISOString())
 });
+
+/** One rung of a music quality ladder, stored on a `scoring_profiles` row. */
+export interface MusicProfileTierRow {
+	kind: 'lossless' | 'lossy' | 'streaming';
+	label: string;
+	formats?: string[];
+	minBitrateKbps?: number;
+	minBitDepth?: number;
+}
 
 /**
  * Profile Size Limits - User-configured overrides for built-in profiles
@@ -519,7 +652,7 @@ export const downloadClients = sqliteTable('download_clients', {
 	urlBase: text('url_base'),
 	mountMode: text('mount_mode'),
 
-	// Debrid provider settings (realdebrid, torbox)
+	// Debrid provider settings (realdebrid, torbox, debridlink, alldebrid, premiumize)
 	// Encrypted API token (encrypted with debridTokenCrypto, distinct from apiKeyCrypto)
 	apiToken: text('api_token'),
 	// Whether to remove the torrent from the debrid provider after import
@@ -529,10 +662,17 @@ export const downloadClients = sqliteTable('download_clients', {
 	// by non-debrid clients, which use movieCategory/tvCategory instead.
 	allowMovies: integer('allow_movies', { mode: 'boolean' }).default(true),
 	allowTv: integer('allow_tv', { mode: 'boolean' }).default(true),
+	allowMusic: integer('allow_music', { mode: 'boolean' }).default(true),
 
 	// Category settings (separate for movie/tv)
 	movieCategory: text('movie_category').default('movies'),
 	tvCategory: text('tv_category').default('tv'),
+	/**
+	 * Per-kind category map, e.g. { movie: 'Movies', tv: 'TV', music: 'Music' }.
+	 * The movie/tv columns stay as the source of truth for video; new kinds read
+	 * this map so adding one is not another column.
+	 */
+	categoryMap: text('category_map', { mode: 'json' }).$type<Record<string, string>>(),
 
 	// Priority settings
 	recentPriority: text('recent_priority').default('normal'), // 'normal' | 'high' | 'force'
@@ -626,6 +766,8 @@ export const libraries = sqliteTable(
 			.default(true),
 		// Language profile inherited by media added to this library (null = instance default)
 		languageProfileId: text('language_profile_id'),
+		// Episode numbering for series added to this TV library: 'tmdb' | 'tvmaze' | 'tvdb' | 'imdb'
+		defaultEpisodeOrdering: text('default_episode_ordering').notNull().default('tmdb'),
 		sortOrder: integer('sort_order').notNull().default(0),
 		qualityProfileId: text('quality_profile_id').references(() => scoringProfiles.id, {
 			onDelete: 'set null'
@@ -704,6 +846,8 @@ export const movies = sqliteTable(
 		// resolution tier; upgrades only replace the same-resolution file.
 		// null/empty/<2 = single-quality mode (current behavior).
 		desiredQualities: text('desired_qualities', { mode: 'json' }).$type<DesiredQuality[]>(),
+		// Nothing above it is downloaded (null = no ceiling)
+		maxResolution: text('max_resolution').$type<DesiredQuality>(),
 		// Language profile for subtitle preferences (deferred reference - languageProfiles defined later)
 		languageProfileId: text('language_profile_id'),
 		// Per-item subtitle requirement override (null = inherit from the
@@ -725,11 +869,17 @@ export const movies = sqliteTable(
 		// Whether to search for subtitles for this movie
 		wantsSubtitles: integer('wants_subtitles', { mode: 'boolean' }).default(true),
 		// Last time this movie was searched for releases (ISO timestamp).
-		// Still actively read/written by the release-search cooldown
-		// (CooldownStage / SearchCooldownSpecification) - intentionally NOT
-		// dropped by migration 142, unlike the per-item adaptive subtitle
-		// columns that used to sit beside it.
+		// Still actively read/written by the release-search cooldown gate
+		// (SearchCooldownSpecification) - intentionally NOT dropped by
+		// migration 142, unlike the per-item adaptive subtitle columns that
+		// used to sit beside it.
 		lastSearchTime: text('last_search_time'),
+		// Consecutive failed grab/import attempts, independent of which release
+		// was tried - powers the missing-content search failure cap (migration 173).
+		consecutiveFailureCount: integer('consecutive_failure_count').notNull().default(0),
+		// User-initiated pause of auto-search for this item, independent of
+		// `monitored` and the (missing-content-only) failure cap above (migration 174).
+		autoSearchPaused: integer('auto_search_paused', { mode: 'boolean' }).notNull().default(false),
 		tmdbCollectionId: integer('tmdb_collection_id'),
 		collectionName: text('collection_name'),
 		releaseDate: text('release_date'),
@@ -809,6 +959,10 @@ export const movieFiles = sqliteTable(
 			audioBitrate?: number;
 			audioLanguages?: string[];
 			subtitleLanguages?: string[];
+			/** Per-track inventory for playback decisions (local files only). */
+			streams?: StreamInventory;
+			/** Container chapter markers (local files only). */
+			chapters?: MediaChapter[];
 		}>(),
 		// Edition info (Director's Cut, Extended, etc.)
 		edition: text('edition'),
@@ -821,7 +975,9 @@ export const movieFiles = sqliteTable(
 		contentCategory: text('content_category').notNull().default('main'),
 		filenameSignature: text('filename_signature'),
 		contentHash: text('content_hash'),
-		contentHashAlgorithm: text('content_hash_algorithm')
+		contentHashAlgorithm: text('content_hash_algorithm'),
+		// Temporary .strm written for Stream + Download; retired by the real import.
+		isPlaceholder: integer('is_placeholder', { mode: 'boolean' }).notNull().default(false)
 	},
 	(table) => [
 		// One row per movie+path: re-grabs and streaming re-imports update the
@@ -842,6 +998,8 @@ export const series = sqliteTable(
 		tmdbId: integer('tmdb_id').notNull().unique(),
 		tvdbId: integer('tvdb_id'),
 		imdbId: text('imdb_id'),
+		// TVmaze show id, looked up once (TVmaze has no id on TMDB)
+		tvmazeId: integer('tvmaze_id'),
 		title: text('title').notNull(),
 		originalTitle: text('original_title'),
 		year: integer('year'), // First air year
@@ -862,6 +1020,10 @@ export const series = sqliteTable(
 		scoringProfileId: text('scoring_profile_id').references(() => scoringProfiles.id, {
 			onDelete: 'set null'
 		}),
+		// The only resolution to download (null = whatever the profile allows)
+		desiredResolution: text('desired_resolution').$type<DesiredQuality>(),
+		// Nothing above it is downloaded (null = no ceiling)
+		maxResolution: text('max_resolution').$type<DesiredQuality>(),
 		// Language profile for subtitle preferences (deferred reference - languageProfiles defined later)
 		languageProfileId: text('language_profile_id'),
 		// Per-item subtitle requirement override (null = inherit from the
@@ -890,9 +1052,17 @@ export const series = sqliteTable(
 		// Whether to search for subtitles for this series (inherited by episodes by default)
 		wantsSubtitles: integer('wants_subtitles', { mode: 'boolean' }).default(true),
 		firstAirDate: text('first_air_date'),
+		/** Broadcast schedule from TVDB: HH:MM wall clock, JSON day list, IANA zone. */
+		airTime: text('air_time'),
+		airsDays: text('airs_days'),
+		airTz: text('air_tz'),
 		adult: integer('adult', { mode: 'boolean' }).default(false),
 		adultSource: text('adult_source'),
 		adultConfidence: text('adult_confidence'),
+		// Numbering source: 'tmdb' | 'tmdb_group' | 'tvmaze' | 'tvdb' | 'imdb'
+		// (see metadata/ordering/types.ts). episodeGroupId is set only for 'tmdb_group'.
+		episodeOrdering: text('episode_ordering').notNull().default('tmdb'),
+		// TMDB episode group id - only meaningful when episodeOrdering is 'tmdb_group'
 		episodeGroupId: text('episode_group_id'),
 		// Delay profile for holding releases before grabbing
 		delayProfileId: text('delay_profile_id'),
@@ -975,11 +1145,17 @@ export const episodes = sqliteTable(
 			mode: 'json'
 		}).$type<SubtitleRequirement[]>(),
 		// Last time this episode was searched for releases (ISO timestamp).
-		// Still actively read/written by the release-search cooldown
-		// (CooldownStage / SearchCooldownSpecification) - intentionally NOT
-		// dropped by migration 142, unlike the per-item adaptive subtitle
-		// columns that used to sit beside it.
-		lastSearchTime: text('last_search_time')
+		// Still actively read/written by the release-search cooldown gate
+		// (SearchCooldownSpecification) - intentionally NOT dropped by
+		// migration 142, unlike the per-item adaptive subtitle columns that
+		// used to sit beside it.
+		lastSearchTime: text('last_search_time'),
+		// Consecutive failed grab/import attempts, independent of which release
+		// was tried - powers the missing-content search failure cap (migration 173).
+		consecutiveFailureCount: integer('consecutive_failure_count').notNull().default(0),
+		// User-initiated pause of auto-search for this item, independent of
+		// `monitored` and the (missing-content-only) failure cap above (migration 174).
+		autoSearchPaused: integer('auto_search_paused', { mode: 'boolean' }).notNull().default(false)
 	},
 	(table) => [
 		index('idx_episodes_series_season').on(table.seriesId, table.seasonNumber),
@@ -1048,6 +1224,10 @@ export const episodeFiles = sqliteTable(
 			audioBitrate?: number;
 			audioLanguages?: string[];
 			subtitleLanguages?: string[];
+			/** Per-track inventory for playback decisions (local files only). */
+			streams?: StreamInventory;
+			/** Container chapter markers (local files only). */
+			chapters?: MediaChapter[];
 		}>(),
 		// Languages detected in file
 		languages: text('languages', { mode: 'json' }).$type<string[]>(),
@@ -1058,7 +1238,9 @@ export const episodeFiles = sqliteTable(
 		contentCategory: text('content_category').notNull().default('main'),
 		filenameSignature: text('filename_signature'),
 		contentHash: text('content_hash'),
-		contentHashAlgorithm: text('content_hash_algorithm')
+		contentHashAlgorithm: text('content_hash_algorithm'),
+		// Temporary .strm written for Stream + Download; retired by the real import.
+		isPlaceholder: integer('is_placeholder', { mode: 'boolean' }).notNull().default(false)
 	},
 	(table) => [uniqueIndex('idx_episode_files_unique_path').on(table.seriesId, table.relativePath)]
 );
@@ -1122,20 +1304,32 @@ export const unmatchedFiles = sqliteTable('unmatched_files', {
 	parsedYear: integer('parsed_year'),
 	parsedSeason: integer('parsed_season'),
 	parsedEpisode: integer('parsed_episode'),
-	// Best guess TMDB matches as JSON array
+	// Parsed artist name, for unmatched music folders (mediaType === 'music')
+	parsedArtist: text('parsed_artist'),
+	// Best guess matches as JSON array - TMDB shape for movie/tv, MusicBrainz/library shape for music
 	suggestedMatches: text('suggested_matches', { mode: 'json' }).$type<
-		Array<{
-			tmdbId: number;
-			title: string;
-			year?: number;
-			confidence: number;
-			scoreBreakdown?: {
-				titleMatch: number;
-				yearMatch: number;
-				typeMatch: number;
-				popularity: number;
-			};
-		}>
+		Array<
+			| {
+					tmdbId: number;
+					title: string;
+					year?: number;
+					confidence: number;
+					scoreBreakdown?: {
+						titleMatch: number;
+						yearMatch: number;
+						typeMatch: number;
+						popularity: number;
+					};
+			  }
+			| {
+					musicId: MusicMatchId;
+					title: string;
+					artistName: string;
+					trackCount?: number;
+					coverUrl?: string;
+					confidence: number;
+			  }
+		>
 	>(),
 	// Why it wasn't matched
 	reason: text('reason'), // 'no_match' | 'low_confidence' | 'multiple_matches' | 'ambiguous' | 'parse_failed'
@@ -1373,6 +1567,11 @@ export const downloadQueue = sqliteTable(
 			.references(() => downloadClients.id, { onDelete: 'cascade' }),
 		// Hash/ID from the download client (torrent hash, NZB ID, etc.)
 		downloadId: text('download_id').notNull(),
+		/**
+		 * The spine identity for kinds that have no movie/series row (albums today,
+		 * books next). Nullable: movie and TV grabs keep using their own columns.
+		 */
+		mediaItemId: text('media_item_id').references(() => mediaItems.id, { onDelete: 'set null' }),
 		// Info hash from the release/magnet (reliable identifier)
 		infoHash: text('info_hash'),
 
@@ -1444,6 +1643,9 @@ export const downloadQueue = sqliteTable(
 		// cleanup). Persisted so the timer survives restarts and isn't reset by brief
 		// metaDL ↔ downloading flaps. Cleared only when the download actually progresses.
 		stalledSince: text('stalled_since'),
+		// What the dead-torrent check last saw (seeds, availability, when bytes last
+		// went up, consecutive bad checks). Persisted so a restart keeps the clock.
+		swarmHealth: text('swarm_health', { mode: 'json' }).$type<SwarmHealth>(),
 		// When download reached 100%
 		completedAt: text('completed_at'),
 		// When import finished
@@ -1680,6 +1882,15 @@ export const importOperations = sqliteTable(
  * orphan sweep can apply the stalled timeout to it (and retry deletes that didn't
  * take, since the row survives until the torrent actually disappears).
  */
+/**
+ * When a movie or episode was last searched automatically because its
+ * download died (`movie:<id>` / `episode:<id>`): at most once per item per day.
+ */
+export const deadDownloadSearches = sqliteTable('dead_download_searches', {
+	targetKey: text('target_key').primaryKey(),
+	searchedAt: text('searched_at').notNull()
+});
+
 export const stalledOrphanTracking = sqliteTable(
 	'stalled_orphan_tracking',
 	{
@@ -1714,6 +1925,7 @@ export const downloadHistory = sqliteTable('download_history', {
 	protocol: text('protocol'),
 
 	// Linked media
+	mediaItemId: text('media_item_id').references(() => mediaItems.id, { onDelete: 'set null' }),
 	movieId: text('movie_id').references(() => movies.id, { onDelete: 'set null' }),
 	seriesId: text('series_id').references(() => series.id, { onDelete: 'set null' }),
 	episodeIds: text('episode_ids', { mode: 'json' }).$type<string[]>(),
@@ -1826,6 +2038,7 @@ export const blocklist = sqliteTable(
 		// Associated content (at least one must be set)
 		movieId: text('movie_id').references(() => movies.id, { onDelete: 'cascade' }),
 		seriesId: text('series_id').references(() => series.id, { onDelete: 'cascade' }),
+		albumId: text('album_id').references(() => albums.id, { onDelete: 'cascade' }),
 		episodeIds: text('episode_ids', { mode: 'json' }).$type<string[]>(),
 		// Why it was blocked
 		reason: text('reason').notNull(), // 'download_failed', 'import_failed', 'quality_mismatch', 'manual'
@@ -1849,6 +2062,7 @@ export const blocklist = sqliteTable(
 	(table) => [
 		index('idx_blocklist_movie').on(table.movieId),
 		index('idx_blocklist_series').on(table.seriesId),
+		index('idx_blocklist_album').on(table.albumId),
 		index('idx_blocklist_infohash').on(table.infoHash)
 	]
 );
@@ -1956,6 +2170,9 @@ export const pendingReleases = sqliteTable('pending_releases', {
 	}),
 	// When the release was originally published on the indexer
 	publishDate: text('publish_date'),
+	// The tracker's own seeding rule for this torrent (minutes for the time)
+	minimumRatio: real('minimum_ratio'),
+	minimumSeedTime: integer('minimum_seed_time'),
 	addedAt: text('added_at').$defaultFn(() => new Date().toISOString()),
 	processAt: text('process_at').notNull(), // When to process this release
 	// Status
@@ -1981,6 +2198,8 @@ export const monitoringHistory = sqliteTable(
 		seriesId: text('series_id').references(() => series.id, { onDelete: 'cascade' }),
 		seasonNumber: integer('season_number'),
 		episodeId: text('episode_id').references(() => episodes.id, { onDelete: 'cascade' }),
+		// Music's acquisition unit: the album's shared identity row (migration 196).
+		mediaItemId: text('media_item_id').references(() => mediaItems.id, { onDelete: 'cascade' }),
 
 		// Status of this monitoring action
 		// 'searching' | 'found' | 'grabbed' | 'no_results' | 'skipped' | 'error'
@@ -1995,6 +2214,12 @@ export const monitoringHistory = sqliteTable(
 		isUpgrade: integer('is_upgrade', { mode: 'boolean' }).default(false),
 		oldScore: integer('old_score'), // Previous file score (for upgrades)
 		newScore: integer('new_score'), // New release score (for upgrades)
+
+		// Indexer attribution for a grabbed release (migration 175)
+		indexerId: text('indexer_id'),
+		indexerName: text('indexer_name'),
+		// How many distinct indexers answered this search attempt (migration 176)
+		indexersQueried: integer('indexers_queried'),
 
 		// Timestamps
 		executedAt: text('executed_at').$defaultFn(() => new Date().toISOString()),
@@ -2084,6 +2309,23 @@ export const languageSettings = sqliteTable('language_settings', {
 	preferOriginalTitle: integer('prefer_original_title', { mode: 'boolean' })
 		.notNull()
 		.default(false),
+	// Write a matching embedded text subtitle track (SRT, ASS, WebVTT) out as
+	// a sidecar before searching providers
+	extractEmbeddedTextSubtitles: integer('extract_embedded_text_subtitles', { mode: 'boolean' })
+		.notNull()
+		.default(false),
+	// Same for image tracks (Blu-ray PGS, DVD VobSub), read with OCR
+	extractEmbeddedImageSubtitles: integer('extract_embedded_image_subtitles', { mode: 'boolean' })
+		.notNull()
+		.default(false),
+	// Let the video's own subtitle tracks satisfy subtitle requirements
+	countEmbeddedSubtitles: integer('count_embedded_subtitles', { mode: 'boolean' })
+		.notNull()
+		.default(false),
+	// How many subtitle candidates one requirement may try before the search
+	// gives up: a failed download falls through to the next candidate, and each
+	// attempt costs a provider download. Defaults mirror download-attempts.ts.
+	maxDownloadAttempts: integer('max_download_attempts').notNull().default(3),
 	updatedAt: text('updated_at').$defaultFn(() => new Date().toISOString())
 });
 
@@ -2227,7 +2469,7 @@ export const subtitleHistory = sqliteTable('subtitle_history', {
 	movieId: text('movie_id').references(() => movies.id, { onDelete: 'set null' }),
 	episodeId: text('episode_id').references(() => episodes.id, { onDelete: 'set null' }),
 
-	// Action info: 'downloaded', 'deleted', 'synced', 'upgraded', 'manual_upload', 'discovered'
+	// Action info: 'downloaded', 'deleted', 'synced', 'upgraded', 'manual_upload', 'discovered', 'extracted'
 	action: text('action').notNull(),
 
 	// Subtitle details
@@ -2751,8 +2993,8 @@ export const smartLists = sqliteTable(
 		name: text('name').notNull(),
 		description: text('description'),
 
-		// Media type: 'movie' or 'tv' (not mixed - TMDB discover is type-specific)
-		mediaType: text('media_type', { enum: ['movie', 'tv'] }).notNull(),
+		// Media type: 'movie' or 'tv' for TMDB discover; 'music' for a playlist.
+		mediaType: text('media_type', { enum: ['movie', 'tv', 'music'] }).notNull(),
 
 		enabled: integer('enabled', { mode: 'boolean' }).default(true),
 
@@ -2799,9 +3041,17 @@ export const smartLists = sqliteTable(
 		languageProfileId: text('language_profile_id'),
 
 		// === LIST SOURCE TYPE ===
-		// Source of list items: 'tmdb-discover', 'external-json', 'trakt-list', 'custom-manual'
+		// Source of list items: a TMDB discover query, an external JSON/IMDb/Trakt
+		// list, or - for music - a playlist URL or new releases by monitored artists.
 		listSourceType: text('list_source_type', {
-			enum: ['tmdb-discover', 'external-json', 'trakt-list', 'custom-manual']
+			enum: [
+				'tmdb-discover',
+				'external-json',
+				'trakt-list',
+				'custom-manual',
+				'playlist',
+				'musicbrainz-new-releases'
+			]
 		})
 			.default('tmdb-discover')
 			.notNull(),
@@ -2814,6 +3064,16 @@ export const smartLists = sqliteTable(
 				headers?: Record<string, string>;
 				listId?: string;
 				username?: string;
+				/** Music playlist: how many tracks to resolve per refresh. */
+				trackLimit?: number;
+				/** Music new releases: release-group types to take (default Album, EP). */
+				releaseTypes?: string[];
+				/** Music new releases: only groups first released within this window. */
+				lookbackDays?: number;
+				/** Music new releases: how many monitored artists to browse per refresh. */
+				artistLimit?: number;
+				/** CSV import: the titles resolved from an uploaded Letterboxd/IMDb export. */
+				csvImport?: CsvImportSnapshot;
 			}>()
 			.default({}),
 
@@ -2873,10 +3133,23 @@ export const smartListItems = sqliteTable(
 			.references(() => smartLists.id, { onDelete: 'cascade' }),
 
 		// Media type (inherited from smart list)
-		mediaType: text('media_type', { enum: ['movie', 'tv'] }).notNull(),
+		mediaType: text('media_type', { enum: ['movie', 'tv', 'music'] }).notNull(),
 
 		// === TMDB DATA ===
-		tmdbId: integer('tmdb_id').notNull(),
+		// Null for music: a MusicBrainz release group is the identity there.
+		tmdbId: integer('tmdb_id'),
+
+		// === MUSIC DATA ===
+		/** MusicBrainz release-group id - the album identity in a music list. */
+		mbid: text('mbid'),
+		artistName: text('artist_name'),
+		artistMbid: text('artist_mbid'),
+		/** Set once the album exists in the library. */
+		albumId: text('album_id').references(() => albums.id, { onDelete: 'set null' }),
+		/** Cover Art Archive URL for an album that is not in the library yet. */
+		coverUrl: text('cover_url'),
+		trackCount: integer('track_count'),
+		primaryType: text('primary_type'),
 
 		// Cached metadata for display
 		title: text('title').notNull(),
@@ -2920,7 +3193,14 @@ export const smartListItems = sqliteTable(
 		index('idx_smart_list_items_list').on(table.smartListId),
 		index('idx_smart_list_items_tmdb').on(table.tmdbId, table.mediaType),
 		index('idx_smart_list_items_in_library').on(table.inLibrary),
-		index('idx_smart_list_items_position').on(table.smartListId, table.position)
+		index('idx_smart_list_items_position').on(table.smartListId, table.position),
+		index('idx_smart_list_items_mbid').on(table.mbid, table.mediaType),
+		index('idx_smart_list_items_album').on(table.albumId),
+		// One row per release group per list: a concurrent manual + scheduled
+		// refresh cannot duplicate an album.
+		uniqueIndex('idx_smart_list_items_list_mbid')
+			.on(table.smartListId, table.mbid)
+			.where(sql`${table.mbid} is not null`)
 	]
 );
 
@@ -3354,6 +3634,12 @@ export const mediaBrowserServers = sqliteTable('media_browser_servers', {
 	onRename: integer('on_rename', { mode: 'boolean' }).default(true),
 	onDelete: integer('on_delete', { mode: 'boolean' }).default(true),
 	pathMappings: text('path_mappings', { mode: 'json' }).$type<MediaBrowserPathMapping[]>(),
+	/** Plex only: allow "Sign in with Plex" for accounts this server is shared with. */
+	plexSignIn: integer('plex_sign_in', { mode: 'boolean' }).notNull().default(false),
+	/** Jellyfin only: expose "Sign in with Jellyfin" (Quick Connect) on /login. */
+	jellyfinSignIn: integer('jellyfin_sign_in', { mode: 'boolean' }).notNull().default(false),
+	/** Emby only: expose "Sign in with Emby" (username/password) on /login. */
+	embySignIn: integer('emby_sign_in', { mode: 'boolean' }).notNull().default(false),
 	serverName: text('server_name'),
 	serverVersion: text('server_version'),
 	serverId: text('server_id'),
@@ -3430,7 +3716,12 @@ export const mediaServerSyncedItems = sqliteTable(
 		imdbId: text('imdb_id'),
 		title: text('title').notNull(),
 		year: integer('year'),
-		itemType: text('item_type', { enum: ['movie', 'episode', 'series', 'season'] }).notNull(),
+		itemType: text('item_type', {
+			enum: ['movie', 'episode', 'series', 'season', 'track']
+		}).notNull(),
+		/** Music-only: the artist and album a track belongs to. */
+		artistName: text('artist_name'),
+		albumName: text('album_name'),
 		seriesName: text('series_name'),
 		seasonNumber: integer('season_number'),
 		episodeNumber: integer('episode_number'),
@@ -3759,8 +4050,8 @@ export const channelLineupItems = sqliteTable(
 			.references(() => livetvChannels.id, { onDelete: 'cascade' }),
 		// Position in the lineup (1-based, for drag-to-reorder)
 		position: integer('position').notNull(),
-		// Custom channel number for EPG/remote control
-		channelNumber: integer('channel_number'),
+		// Assigned lineup number, independent of future provider updates
+		channelNumber: integer('channel_number').notNull(),
 		// User customizations (override cached values when set)
 		customName: text('custom_name'),
 		customLogo: text('custom_logo'),
@@ -3778,6 +4069,7 @@ export const channelLineupItems = sqliteTable(
 	},
 	(table) => [
 		uniqueIndex('idx_lineup_account_channel').on(table.accountId, table.channelId),
+		uniqueIndex('idx_lineup_channel_number').on(table.channelNumber),
 		index('idx_lineup_position').on(table.position),
 		index('idx_lineup_account').on(table.accountId),
 		index('idx_lineup_category').on(table.categoryId)
@@ -3867,6 +4159,7 @@ export const epgPrograms = sqliteTable(
 		titleI18n: text('title_i18n', { mode: 'json' }).$type<EpgLocalizedText[]>(),
 		descriptionI18n: text('description_i18n', { mode: 'json' }).$type<EpgLocalizedText[]>(),
 		categoryI18n: text('category_i18n', { mode: 'json' }).$type<EpgLocalizedText[]>(),
+		dvrMetadata: text('dvr_metadata', { mode: 'json' }).$type<EpgDvrMetadata>(),
 		director: text('director'),
 		actor: text('actor'),
 		// Timing (ISO 8601 strings)
@@ -3979,6 +4272,9 @@ export const livetvAccounts = sqliteTable(
 		categoryCount: integer('category_count'),
 		expiresAt: text('expires_at'),
 		serverTimezone: text('server_timezone'),
+		// Opt-in: allow this account's streams to resolve to an RFC1918 LAN
+		// address at stream time (playlist/EPG sync already isn't restricted).
+		allowLocalNetwork: integer('allow_local_network', { mode: 'boolean' }).default(false),
 
 		// Health tracking
 		lastTestedAt: text('last_tested_at'),
@@ -4070,6 +4366,8 @@ export const livetvChannels = sqliteTable(
 		cinephageData: text('cinephage_data', { mode: 'json' }).$type<{
 			category?: string;
 			countryCode?: string;
+			/** Canonical catalog feeds; provider channel id -> this channel. */
+			feeds?: Array<{ source: string; channelId: string; name?: string }>;
 		}>(),
 
 		// EPG mapping
@@ -4327,7 +4625,9 @@ export const rejectedReleases = sqliteTable(
 		indexerName: text('indexer_name'),
 		protocol: text('protocol'), // 'torrent' | 'usenet' | 'debrid'
 		tmdbId: integer('tmdb_id'),
-		mediaType: text('media_type'), // 'movie' | 'tv'
+		// Set for music, which has no TMDB id to find the album by
+		albumId: text('album_id'),
+		mediaType: text('media_type'), // 'movie' | 'tv' | 'music'
 		mediaTitle: text('media_title'),
 		rejectionReasons: text('rejection_reasons', { mode: 'json' }).$type<
 			Array<{ type: string; rule: string; passed: boolean; detail?: string }>
@@ -4370,7 +4670,7 @@ export const importFailures = sqliteTable(
 		destinationPath: text('destination_path'),
 		// 'path_resolution' | 'dangerous_files' | 'disk_space' | 'root_folder' | 'library_entity' | 'transfer' | 'max_retries'
 		failureStage: text('failure_stage').notNull(),
-		// 'path_unavailable' | 'library_entity_missing' | 'root_folder_unavailable' | 'insufficient_disk_space' | 'dangerous_files_detected' | 'transfer_failed' | 'max_retries_exceeded'
+		// 'path_unavailable' | 'library_entity_missing' | 'root_folder_unavailable' | 'insufficient_disk_space' | 'dangerous_files_detected' | 'transfer_failed' | 'max_retries_exceeded' | 'archive_only'
 		reason: text('reason').notNull(),
 		reasonDetail: text('reason_detail'),
 		dangerousFiles: text('dangerous_files', { mode: 'json' }).$type<
@@ -4402,7 +4702,7 @@ export const renamingFailures = sqliteTable(
 			.$defaultFn(() => randomUUID()),
 		correlationId: text('correlation_id'),
 		fileId: text('file_id').notNull(),
-		fileType: text('file_type').notNull(), // 'movie' | 'episode'
+		fileType: text('file_type').notNull(), // 'movie' | 'episode' | 'track'
 		sourcePath: text('source_path').notNull(),
 		intendedPath: text('intended_path').notNull(),
 		namingTemplate: text('naming_template'),
@@ -4502,10 +4802,22 @@ export const requests = sqliteTable(
 			.primaryKey()
 			.$defaultFn(() => randomUUID()),
 		mediaType: text('media_type').notNull(),
-		tmdbId: integer('tmdb_id').notNull(),
+		// TMDB identity for movie/series; null for a music request, which carries
+		// a MusicBrainz release-group id instead.
+		tmdbId: integer('tmdb_id'),
 		title: text('title').notNull(),
 		posterPath: text('poster_path'),
+		// Absolute cover URL for music; posterPath stays TMDB-relative.
+		coverUrl: text('cover_url'),
 		year: integer('year'),
+		// Music identity: the release group, and the library album once approved.
+		mbid: text('mbid'),
+		// Name and kind of the album, for matching pages that have no MBID.
+		artistName: text('artist_name'),
+		primaryType: text('primary_type'),
+		// Stands in for the MBID on a request made from a Deezer page.
+		deezerAlbumId: text('deezer_album_id'),
+		albumId: text('album_id').references(() => albums.id, { onDelete: 'set null' }),
 		// Linked once approval creates (or re-monitors) the library row.
 		movieId: text('movie_id').references(() => movies.id, { onDelete: 'set null' }),
 		seriesId: text('series_id').references(() => series.id, { onDelete: 'set null' }),
@@ -4532,6 +4844,16 @@ export const requests = sqliteTable(
 		declineReason: text('decline_reason'),
 		failureReason: text('failure_reason'),
 		ignoreQuota: integer('ignore_quota', { mode: 'boolean' }).notNull().default(false),
+		// Quality profile picked by the requester (from the admin-approved list).
+		// Null = library profile, then the default one. No FK: a deleted profile
+		// degrades to that fallback at approval time.
+		scoringProfileId: text('scoring_profile_id'),
+		/** Resolution the requester picked; null = whatever the profile allows. */
+		desiredResolution: text('desired_resolution').$type<DesiredQuality>(),
+		/** Ceiling the requester had when asking; approval puts it on the title. */
+		maxResolution: text('max_resolution').$type<DesiredQuality>(),
+		// Viewer asked for an instant stream placeholder while the download runs.
+		streamNow: integer('stream_now', { mode: 'boolean' }).notNull().default(false),
 		expiresAt: text('expires_at'),
 		decidedAt: text('decided_at'),
 		fulfilledAt: text('fulfilled_at'),
@@ -4544,6 +4866,8 @@ export const requests = sqliteTable(
 	},
 	(table) => [
 		index('idx_requests_media_status').on(table.mediaType, table.tmdbId, table.status),
+		index('idx_requests_media_mbid').on(table.mediaType, table.mbid, table.status),
+		index('idx_requests_album').on(table.albumId),
 		index('idx_requests_requester_created').on(table.requestedBy, table.createdAt),
 		index('idx_requests_pending').on(table.status)
 	]
@@ -4552,8 +4876,8 @@ export const requests = sqliteTable(
 /**
  * Admin-managed per-user request settings. Deliberately NOT in
  * user_preferences - that table is self-writable by the account owner, and
- * these values (disable, auto-approve grant, quota overrides) must only
- * change through admin endpoints. Null quota/auto-approve values inherit
+ * these values (disable, auto-approve grant, quota and quality overrides)
+ * must only change through admin endpoints. Null values inherit
  * the global request_settings defaults.
  */
 export const userRequestSettings = sqliteTable('user_request_settings', {
@@ -4566,6 +4890,14 @@ export const userRequestSettings = sqliteTable('user_request_settings', {
 	movieQuotaDays: integer('movie_quota_days'),
 	tvQuotaLimit: integer('tv_quota_limit'),
 	tvQuotaDays: integer('tv_quota_days'),
+	musicQuotaLimit: integer('music_quota_limit'),
+	musicQuotaDays: integer('music_quota_days'),
+	selectableScoringProfileIds: text('selectable_scoring_profile_ids', { mode: 'json' }).$type<
+		string[]
+	>(),
+	selectableResolutions: text('selectable_resolutions', { mode: 'json' }).$type<DesiredQuality[]>(),
+	/** 'none' lifts the global ceiling for this user; null inherits it. */
+	maxResolution: text('max_resolution').$type<DesiredQuality | 'none'>(),
 	updatedAt: text('updated_at')
 		.notNull()
 		.$defaultFn(() => new Date().toISOString())
@@ -4596,9 +4928,735 @@ export const requestNotifications = sqliteTable(
 	(table) => [index('idx_request_notifications_user_read').on(table.userId, table.readAt)]
 );
 
+/**
+ * A problem someone reports on a title they have in the library. Exactly one of
+ * `movieId`, `seriesId` and `albumId` is set. See `src/lib/server/problem-reports/`.
+ */
+export const mediaReports = sqliteTable(
+	'media_reports',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		movieId: text('movie_id').references(() => movies.id, { onDelete: 'cascade' }),
+		seriesId: text('series_id').references(() => series.id, { onDelete: 'cascade' }),
+		albumId: text('album_id').references(() => albums.id, { onDelete: 'cascade' }),
+		seasonNumber: integer('season_number'),
+		episodeNumber: integer('episode_number'),
+		kind: text('kind').$type<MediaReportKind>().notNull(),
+		message: text('message'),
+		status: text('status').$type<MediaReportStatus>().notNull().default('open'),
+		/** What the admin wrote back when closing it. */
+		answer: text('answer'),
+		reportedBy: text('reported_by')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		closedBy: text('closed_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString()),
+		closedAt: text('closed_at')
+	},
+	(table) => [
+		index('idx_media_reports_status').on(table.status, table.createdAt),
+		index('idx_media_reports_reporter').on(table.reportedBy, table.status)
+	]
+);
+
+/** Programmes of which every airing on one channel is recorded. */
+export const livetvRecordingRules = sqliteTable('livetv_recording_rules', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => randomUUID()),
+	lineupItemId: text('lineup_item_id')
+		.notNull()
+		.references(() => channelLineupItems.id, { onDelete: 'cascade' }),
+	title: text('title').notNull(),
+	createdAt: text('created_at')
+		.notNull()
+		.$defaultFn(() => new Date().toISOString())
+});
+
+/** Live TV programmes to record, being recorded, and recorded. */
+export const livetvRecordings = sqliteTable(
+	'livetv_recordings',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		lineupItemId: text('lineup_item_id').references(() => channelLineupItems.id, {
+			onDelete: 'set null'
+		}),
+		ruleId: text('rule_id').references(() => livetvRecordingRules.id, { onDelete: 'set null' }),
+		/** The guide entry it follows. Not a reference: the guide forgets what is over. */
+		programId: text('program_id'),
+		channelName: text('channel_name').notNull(),
+		title: text('title').notNull(),
+		/** `S01E02`, when the guide says so. */
+		episode: text('episode'),
+		episodeTitle: text('episode_title'),
+		description: text('description'),
+		/** When the programme airs, without the minutes added before and after. */
+		startTime: text('start_time').notNull(),
+		endTime: text('end_time').notNull(),
+		status: text('status').$type<RecordingStatus>().notNull().default('scheduled'),
+		filePath: text('file_path'),
+		size: integer('size').notNull().default(0),
+		/** Times the stream was lost and picked up again: a bit is missing at each. */
+		cuts: integer('cuts').notNull().default(0),
+		/** A `RecordingProblem`, or what the provider answered. */
+		error: text('error'),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [
+		uniqueIndex('idx_livetv_recordings_airing').on(table.lineupItemId, table.startTime),
+		index('idx_livetv_recordings_status').on(table.status, table.startTime)
+	]
+);
+
+/** What the daily cleanup deletes from the library. None exists by default. */
+export const cleanupRules = sqliteTable('cleanup_rules', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => randomUUID()),
+	name: text('name').notNull(),
+	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+	scope: text('scope').$type<CleanupScope>().notNull(),
+	condition: text('condition').$type<CleanupCondition>().notNull(),
+	/** Days since it was last played, or since it was added when nobody did. */
+	days: integer('days').notNull(),
+	/** Days a title is announced before it is deleted. */
+	graceDays: integer('grace_days').notNull().default(7),
+	action: text('action').$type<CleanupAction>().notNull().default('files'),
+	/** Only this library; every one of the scope's kind when null. */
+	libraryId: text('library_id').references(() => libraries.id, { onDelete: 'cascade' }),
+	createdAt: text('created_at')
+		.notNull()
+		.$defaultFn(() => new Date().toISOString())
+});
+
+/** Titles waiting to be deleted, and those that were (`deletedAt` set). */
+export const cleanupItems = sqliteTable(
+	'cleanup_items',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		ruleId: text('rule_id').references(() => cleanupRules.id, { onDelete: 'set null' }),
+		kind: text('kind').$type<CleanupKind>().notNull(),
+		/** The movie, the series, or the episode file. */
+		targetId: text('target_id').notNull(),
+		/** The movie or series it belongs to. */
+		mediaId: text('media_id').notNull(),
+		title: text('title').notNull(),
+		size: integer('size').notNull().default(0),
+		dueAt: text('due_at').notNull(),
+		deletedAt: text('deleted_at'),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [index('idx_cleanup_items_target').on(table.kind, table.targetId)]
+);
+
+/** Movies and series no cleanup rule may touch. */
+export const cleanupKeeps = sqliteTable(
+	'cleanup_keeps',
+	{
+		kind: text('kind', { enum: ['movie', 'series'] }).notNull(),
+		mediaId: text('media_id').notNull(),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [primaryKey({ columns: [table.kind, table.mediaId] })]
+);
+
+export type CleanupRuleRecord = typeof cleanupRules.$inferSelect;
+
+/**
+ * A watchlist kept on another service that one user follows. Both tokens are
+ * encrypted (purpose 'watchlist-token', bound to the row id).
+ */
+export const watchlistAccounts = sqliteTable(
+	'watchlist_accounts',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		provider: text('provider').$type<WatchlistProviderId>().notNull(),
+		/** Account name on the other service, to show which one is linked. */
+		username: text('username'),
+		accessToken: text('access_token').notNull(),
+		refreshToken: text('refresh_token'),
+		tokenExpiresAt: text('token_expires_at'),
+		enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+		requestMovies: integer('request_movies', { mode: 'boolean' }).notNull().default(true),
+		requestSeries: integer('request_series', { mode: 'boolean' }).notNull().default(true),
+		lastSyncedAt: text('last_synced_at'),
+		lastIssue: text('last_issue').$type<WatchlistIssue>(),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [uniqueIndex('idx_watchlist_accounts_user').on(table.userId, table.provider)]
+);
+
+/** Watchlist titles that were dealt with, so that none is requested twice. */
+export const watchlistItems = sqliteTable(
+	'watchlist_items',
+	{
+		accountId: text('account_id')
+			.notNull()
+			.references(() => watchlistAccounts.id, { onDelete: 'cascade' }),
+		/** The title's id on the other service. */
+		externalKey: text('external_key').notNull(),
+		title: text('title').notNull(),
+		outcome: text('outcome').$type<WatchlistOutcome>().notNull(),
+		handledAt: text('handled_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [primaryKey({ columns: [table.accountId, table.externalKey] })]
+);
+
+export type WatchlistAccountRecord = typeof watchlistAccounts.$inferSelect;
+
 export type RequestRecord = typeof requests.$inferSelect;
 export type NewRequestRecord = typeof requests.$inferInsert;
 export type UserRequestSettingsRecord = typeof userRequestSettings.$inferSelect;
 export type NewUserRequestSettingsRecord = typeof userRequestSettings.$inferInsert;
 export type RequestNotificationRecord = typeof requestNotifications.$inferSelect;
 export type NewRequestNotificationRecord = typeof requestNotifications.$inferInsert;
+
+/**
+ * External notification agents (admin-configured). One row per connection.
+ * `config` is a provider-shaped JSON object held in one encrypted envelope and
+ * `events` is the subscribed subset of the notification vocabulary ('*' = all).
+ * Delivery state lives on the row so a failing endpoint backs off instead of
+ * retrying on every event.
+ */
+export const notificationConnections = sqliteTable('notification_connections', {
+	id: text('id')
+		.primaryKey()
+		.$defaultFn(() => randomUUID()),
+	/** The user it notifies about their own things; NULL = instance-wide. */
+	userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+	name: text('name').notNull(),
+	provider: text('provider').notNull(),
+	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+	events: text('events', { mode: 'json' }).$type<string[]>().notNull(),
+	config: text('config').notNull(),
+	consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+	disabledUntil: text('disabled_until'),
+	lastSuccessAt: text('last_success_at'),
+	lastAttemptAt: text('last_attempt_at'),
+	lastError: text('last_error'),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+/**
+ * Delivery log: one row per attempt, capped by a retention sweep. Carries no
+ * message body (it can hold a user's request title) - only the event, the
+ * outcome and the provider's error.
+ */
+export const notificationDeliveries = sqliteTable(
+	'notification_deliveries',
+	{
+		id: text('id').primaryKey(),
+		connectionId: text('connection_id')
+			.notNull()
+			.references(() => notificationConnections.id, { onDelete: 'cascade' }),
+		event: text('event').notNull(),
+		ok: integer('ok', { mode: 'boolean' }).notNull(),
+		statusCode: integer('status_code'),
+		error: text('error'),
+		durationMs: integer('duration_ms'),
+		/** Rendered message JSON, kept so a failed attempt can be retried exactly. */
+		message: text('message'),
+		createdAt: text('created_at').notNull()
+	},
+	(table) => [
+		index('idx_notification_deliveries_connection').on(table.connectionId, table.createdAt),
+		index('idx_notification_deliveries_created').on(table.createdAt)
+	]
+);
+
+export type NotificationConnectionRow = typeof notificationConnections.$inferSelect;
+export type NewNotificationConnectionRow = typeof notificationConnections.$inferInsert;
+export type NotificationDeliveryRow = typeof notificationDeliveries.$inferSelect;
+export type NewNotificationDeliveryRow = typeof notificationDeliveries.$inferInsert;
+
+/**
+ * Release events - the source of truth for when media becomes watchable or
+ * grabbable. See `src/lib/server/availability/`.
+ *
+ * `movies.*release*` columns remain as a materialised summary written by
+ * AvailabilityService; never write them from feature code.
+ */
+export const releaseEvents = sqliteTable(
+	'release_events',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		mediaType: text('media_type').notNull(),
+		mediaId: text('media_id').notNull(),
+		kind: text('kind').notNull(),
+		region: text('region').notNull().default('US'),
+		platform: text('platform'),
+		releaseDate: text('release_date').notNull(),
+		releaseTime: text('release_time'),
+		timezone: text('timezone'),
+		source: text('source').notNull(),
+		sourceId: text('source_id'),
+		confidence: text('confidence').notNull().default('confirmed'),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString()),
+		updatedAt: text('updated_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [
+		uniqueIndex('idx_release_events_natural_key').on(
+			table.mediaType,
+			table.mediaId,
+			table.kind,
+			table.region,
+			table.releaseDate,
+			table.sourceId
+		),
+		index('idx_release_events_media').on(table.mediaType, table.mediaId),
+		index('idx_release_events_date').on(table.releaseDate),
+		index('idx_release_events_kind_date').on(table.kind, table.releaseDate)
+	]
+);
+
+export type ReleaseEventRecord = typeof releaseEvents.$inferSelect;
+export type NewReleaseEventRecord = typeof releaseEvents.$inferInsert;
+
+// ============================================================================
+// Music library (artist → album → track)
+// ============================================================================
+
+/**
+ * Shared identity row for the media kinds that do not have their own tree.
+ *
+ * Albums are its first client: the cross-cutting tables (`download_queue`,
+ * `requests`, monitoring) reach an album through `media_item_id` instead of
+ * growing another nullable FK pair per kind. `movies` and `series` keep their
+ * own trees until they are backfilled, so their columns stay in place.
+ *
+ * `kind` is deliberately unconstrained: adding a value here must not be a
+ * table rebuild (that is the trap the five `media_type` CHECKs already set).
+ */
+export const mediaItems = sqliteTable(
+	'media_items',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		/** 'album' today; 'book' when the books domain lands. */
+		kind: text('kind').notNull(),
+		title: text('title').notNull(),
+		sortTitle: text('sort_title'),
+		year: integer('year'),
+		/** Path relative to the root folder, set on import. */
+		path: text('path'),
+		libraryId: text('library_id').references(() => libraries.id, { onDelete: 'set null' }),
+		rootFolderId: text('root_folder_id').references(() => rootFolders.id, { onDelete: 'set null' }),
+		monitored: integer('monitored', { mode: 'boolean' }).default(true),
+		providerRefs: text('provider_refs', { mode: 'json' }).$type<Record<string, string>>(),
+		added: text('added').$defaultFn(() => new Date().toISOString()),
+		updatedAt: text('updated_at').$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [
+		index('idx_media_items_kind').on(table.kind),
+		index('idx_media_items_library').on(table.libraryId),
+		index('idx_media_items_monitored').on(table.monitored)
+	]
+);
+
+/**
+ * A music artist. `mbid` is the MusicBrainz artist id and the natural key:
+ * metadata refresh, dedupe and the release-group lookup all key on it, the
+ * same way `movies.tmdb_id` anchors video metadata.
+ */
+export const artists = sqliteTable(
+	'artists',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		mbid: text('mbid'),
+		name: text('name').notNull(),
+		sortName: text('sort_name'),
+		disambiguation: text('disambiguation'),
+		artistType: text('artist_type'),
+		country: text('country'),
+		genres: text('genres', { mode: 'json' }).$type<string[]>(),
+		overview: text('overview'),
+		imagePath: text('image_path'),
+		monitored: integer('monitored', { mode: 'boolean' }).default(true),
+		libraryId: text('library_id').references(() => libraries.id, { onDelete: 'set null' }),
+		rootFolderId: text('root_folder_id').references(() => rootFolders.id, { onDelete: 'set null' }),
+		/** Null = inherit the default music profile. */
+		qualityProfileId: text('quality_profile_id').references(() => scoringProfiles.id, {
+			onDelete: 'set null'
+		}),
+		added: text('added').$defaultFn(() => new Date().toISOString()),
+		refreshedAt: text('refreshed_at'),
+		/** Why there is no MusicBrainz id; see `music/artist-link.ts`. */
+		linkState: text('link_state', { enum: ['unmatched', 'declined'] })
+	},
+	(table) => [
+		uniqueIndex('idx_artists_mbid').on(table.mbid),
+		index('idx_artists_library').on(table.libraryId),
+		index('idx_artists_monitored').on(table.monitored)
+	]
+);
+
+/**
+ * One album = one MusicBrainz release group (the work), with the chosen
+ * edition's release MBID kept on the row - the same "one primary edition per
+ * format" shape the books domain decided on. Acquisition, monitoring and the
+ * library list are all album-level; a track on its own is never the subject.
+ */
+export const albums = sqliteTable(
+	'albums',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		mediaItemId: text('media_item_id')
+			.notNull()
+			.references(() => mediaItems.id, { onDelete: 'cascade' }),
+		artistId: text('artist_id')
+			.notNull()
+			.references(() => artists.id, { onDelete: 'cascade' }),
+		/** MusicBrainz release-group id (the work). */
+		mbid: text('mbid'),
+		/** MusicBrainz release id of the primary edition actually wanted. */
+		releaseMbid: text('release_mbid'),
+		title: text('title').notNull(),
+		sortTitle: text('sort_title'),
+		year: integer('year'),
+		/** MusicBrainz first-release date (YYYY-MM-DD); the calendar's day key. */
+		releaseDate: text('release_date'),
+		/** MusicBrainz primary type: Album, EP, Single, Broadcast, Other. */
+		primaryType: text('primary_type'),
+		secondaryTypes: text('secondary_types', { mode: 'json' }).$type<string[]>(),
+		/** Release status of the primary edition: official, promotion, bootleg… */
+		status: text('status'),
+		labelName: text('label_name'),
+		catalogNumber: text('catalog_number'),
+		barcode: text('barcode'),
+		country: text('country'),
+		mediaCount: integer('media_count'),
+		trackCount: integer('track_count'),
+		/** Total runtime in seconds, summed across the tracklist. */
+		duration: integer('duration'),
+		coverPath: text('cover_path'),
+		/** MusicBrainz release-group genres, cached with the metadata. */
+		genres: text('genres', { mode: 'json' }).$type<string[]>(),
+		path: text('path'),
+		libraryId: text('library_id').references(() => libraries.id, { onDelete: 'set null' }),
+		rootFolderId: text('root_folder_id').references(() => rootFolders.id, { onDelete: 'set null' }),
+		monitored: integer('monitored', { mode: 'boolean' }).default(true),
+		/** Cached: does this album have at least one file? Mirrors movies.has_file. */
+		hasFile: integer('has_file', { mode: 'boolean' }).default(false),
+		/**
+		 * Non-null when the album is served by a streaming source instead of a
+		 * local file: the indexer that owns it (`cinephage-stream`). Set by a
+		 * stream grab and cleared by a download grab; files may exist from an
+		 * earlier download, so this records intent, not `has_file`.
+		 */
+		streamSource: text('stream_source'),
+		/**
+		 * Chosen music quality profile id; null means the built-in default.
+		 * Profiles are code-defined (`music/profiles.ts`), so there is no FK.
+		 */
+		qualityProfileId: text('quality_profile_id'),
+		added: text('added').$defaultFn(() => new Date().toISOString()),
+		refreshedAt: text('refreshed_at'),
+		lastSearchedAt: text('last_searched_at')
+	},
+	(table) => [
+		uniqueIndex('idx_albums_media_item').on(table.mediaItemId),
+		uniqueIndex('idx_albums_mbid_artist').on(table.mbid, table.artistId),
+		index('idx_albums_artist').on(table.artistId),
+		index('idx_albums_library').on(table.libraryId),
+		index('idx_albums_root_folder').on(table.rootFolderId),
+		index('idx_albums_monitored_hasfile').on(table.monitored, table.hasFile)
+	]
+);
+
+/**
+ * The tracklist. A track is metadata, not a file: one file may hold many
+ * tracks (a rip, a cue sheet) and a multi-disc album holds several media, so
+ * position is `(disc_number, track_number)` and files attach separately.
+ */
+export const tracks = sqliteTable(
+	'tracks',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		albumId: text('album_id')
+			.notNull()
+			.references(() => albums.id, { onDelete: 'cascade' }),
+		/** MusicBrainz recording id - stable across releases of the same take. */
+		recordingMbid: text('recording_mbid'),
+		title: text('title').notNull(),
+		artistCredit: text('artist_credit'),
+		discNumber: integer('disc_number').default(1),
+		trackNumber: integer('track_number'),
+		/** Sort key across the whole album (disc-major). */
+		position: integer('position'),
+		/** Duration in seconds, rounded from MusicBrainz milliseconds. */
+		duration: integer('duration'),
+		explicit: integer('explicit', { mode: 'boolean' }).default(false),
+		hasFile: integer('has_file', { mode: 'boolean' }).default(false),
+		/**
+		 * The provider upload this track plays from, once one has been chosen.
+		 *
+		 * Matching a title against a YouTube search costs seconds, so the pick is
+		 * kept: every later playback resolves the same upload directly, and the
+		 * album's other tracks can be warmed from it.
+		 */
+		streamVideoId: text('stream_video_id'),
+		/** When the provider last failed to match this track; null when it never failed. */
+		streamMissAt: integer('stream_miss_at'),
+		/**
+		 * Whether this track is wanted. A playlist import can bring a whole album
+		 * for one song; the rest of the tracklist is then present but not wanted.
+		 */
+		monitored: integer('monitored', { mode: 'boolean' }).notNull().default(true),
+		added: text('added').$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [
+		uniqueIndex('idx_tracks_album_disc_track').on(
+			table.albumId,
+			table.discNumber,
+			table.trackNumber
+		),
+		index('idx_tracks_album').on(table.albumId),
+		index('idx_tracks_recording').on(table.recordingMbid)
+	]
+);
+
+/**
+ * Files on disk. `track_id` is nullable on purpose: a single FLAC with a cue
+ * sheet, or a file whose tags do not line up with the tracklist, still needs a
+ * row - the importer attaches per-track rows only where the mapping is known.
+ *
+ * Video quality vocabulary (resolution, codec tiers) does not apply here;
+ * format/bitrate/sample rate are what music graders compare.
+ */
+export const trackFiles = sqliteTable(
+	'track_files',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		albumId: text('album_id')
+			.notNull()
+			.references(() => albums.id, { onDelete: 'cascade' }),
+		trackId: text('track_id').references(() => tracks.id, { onDelete: 'set null' }),
+		relativePath: text('relative_path').notNull(),
+		sizeBytes: integer('size_bytes'),
+		/** Closed vocabulary from the importer: FLAC, ALAC, MP3, AAC, OGG, OPUS, WAV. */
+		format: text('format'),
+		bitrateKbps: integer('bitrate_kbps'),
+		bitDepth: integer('bit_depth'),
+		sampleRateHz: integer('sample_rate_hz'),
+		channels: integer('channels'),
+		/** Seconds, from the audio stream. */
+		duration: integer('duration'),
+		added: text('added').$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [
+		uniqueIndex('idx_track_files_album_path').on(table.albumId, table.relativePath),
+		index('idx_track_files_album').on(table.albumId),
+		index('idx_track_files_track').on(table.trackId)
+	]
+);
+
+/**
+ * A resolved provider URL, kept until it expires.
+ *
+ * A googlevideo link is good for hours but is not something to hand out, so it
+ * lives here rather than in the media-server shortcuts: playback reads it,
+ * proxies the bytes, and re-resolves only when the link is gone. The in-memory
+ * cache in `music/playback/resolver.ts` is the hot copy; this is what survives
+ * a restart.
+ */
+/**
+ * A folder the music scanner could not identify.
+ *
+ * Music has no `unmatched_files` shape to reuse - that table is keyed by movie
+ * and episode ids - so a scan issue is its own small queue: the folder, the
+ * tags it carried, why the match was refused, and whether someone dismissed it.
+ */
+/**
+ * Music lookup cache - MusicBrainz answers kept between playlist resolves.
+ *
+ * One request per second is a hard ceiling, and the same playlist is resolved
+ * again by every re-import and by every smart-list refresh. Values are JSON:
+ * the release group a search settled on, `{"miss":true}`, or a full release with
+ * its tracklist for the import step. A miss expires sooner than a hit, because
+ * MusicBrainz gains data while a match rarely stops being one.
+ */
+/**
+ * Music import jobs - the recipe for a playlist import and how it ended.
+ *
+ * Rows are not stored: resolution lives in `music_lookup_cache` and adding an
+ * album is idempotent, so a job that was interrupted can be re-run cheaply and
+ * cannot duplicate anything. `recipe` keeps the URL, the scope and the choices;
+ * `summary` keeps the counts a returning user wants to see.
+ */
+export const musicImportJobs = sqliteTable(
+	'music_import_jobs',
+	{
+		id: text('id').primaryKey(),
+		url: text('url').notNull(),
+		/** JSON: scope, library/folder/profile choices, the selected release groups. */
+		recipe: text('recipe', { mode: 'json' })
+			.$type<{
+				scope: 'album' | 'artist' | 'features' | 'songs';
+				rowIds: string[];
+				libraryId: string | null;
+				rootFolderId: string | null;
+				qualityProfileId: string | null;
+				monitored: boolean;
+				searchAfterAdd: boolean;
+			}>()
+			.notNull(),
+		phase: text('phase').notNull(),
+		progress: text('progress', { mode: 'json' }).$type<{ done: number; total: number }>().notNull(),
+		summary: text('summary', { mode: 'json' }).$type<{
+			added: number;
+			existing: number;
+			failed: number;
+		} | null>(),
+		/** Counts and provider truncation that outlive the process. */
+		meta: text('meta', { mode: 'json' })
+			.$type<{
+				trackTotal: number;
+				resolvedTracks: number;
+				unmatched: Array<{ title: string; artist: string | null; reason: string }>;
+				truncated: boolean;
+			}>()
+			.default({ trackTotal: 0, resolvedTracks: 0, unmatched: [], truncated: false }),
+		/** Per-album outcome, kept so a returning user can see what happened. */
+		result: text('result', { mode: 'json' })
+			.$type<
+				Array<{
+					mbid: string;
+					title: string;
+					artist: string;
+					status: string;
+					error: string | null;
+					/**
+					 * Fields an expansion needs. Absent on rows written before the
+					 * discography preview existed: an old job cannot expand, and says so
+					 * rather than pretending every artist has no albums.
+					 */
+					artistMbid?: string | null;
+					year?: number | null;
+					primaryType?: string | null;
+					albumId?: string | null;
+					inLibrary?: boolean;
+					/** The playlist titles that matched, so a songs-scope import survives a restart. */
+					tracks?: Array<{ title: string; artist: string }>;
+				}>
+			>()
+			.default([]),
+		error: text('error'),
+		createdAt: text('created_at').notNull(),
+		updatedAt: text('updated_at').notNull()
+	},
+	(table) => [index('idx_music_import_jobs_created').on(table.createdAt)]
+);
+
+export type MusicImportJobRecord = typeof musicImportJobs.$inferSelect;
+
+export const musicLookupCache = sqliteTable('music_lookup_cache', {
+	/** `album:<artist>|<album>`, `song:<artist>|<title>`, `release:<release-group mbid>`. */
+	key: text('key').primaryKey(),
+	payload: text('payload').notNull(),
+	fetchedAt: text('fetched_at').notNull()
+});
+
+export type MusicLookupCacheRecord = typeof musicLookupCache.$inferSelect;
+
+export const musicScanIssues = sqliteTable(
+	'music_scan_issues',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		rootFolderId: text('root_folder_id').references(() => rootFolders.id, { onDelete: 'cascade' }),
+		folder: text('folder').notNull().unique(),
+		albumTitle: text('album_title'),
+		artistName: text('artist_name'),
+		reason: text('reason').notNull(),
+		status: text('status', { enum: ['pending', 'ignored', 'resolved'] })
+			.notNull()
+			.default('pending'),
+		firstSeenAt: text('first_seen_at').notNull(),
+		lastSeenAt: text('last_seen_at').notNull(),
+		resolvedAt: text('resolved_at')
+	},
+	(table) => [index('idx_music_scan_issues_status').on(table.status)]
+);
+
+export const trackStreamCache = sqliteTable(
+	'track_stream_cache',
+	{
+		trackId: text('track_id')
+			.primaryKey()
+			.references(() => tracks.id, { onDelete: 'cascade' }),
+		url: text('url').notNull(),
+		contentType: text('content_type').notNull(),
+		/** Epoch milliseconds, from the provider URL's own expiry. */
+		expiresAt: integer('expires_at').notNull()
+	},
+	(table) => [index('idx_track_stream_cache_expiry').on(table.expiresAt)]
+);
+
+export type MediaItemRecord = typeof mediaItems.$inferSelect;
+export type NewMediaItemRecord = typeof mediaItems.$inferInsert;
+export type ArtistRecord = typeof artists.$inferSelect;
+export type NewArtistRecord = typeof artists.$inferInsert;
+export type AlbumRecord = typeof albums.$inferSelect;
+export type NewAlbumRecord = typeof albums.$inferInsert;
+export type TrackRecord = typeof tracks.$inferSelect;
+export type NewTrackRecord = typeof tracks.$inferInsert;
+export type TrackFileRecord = typeof trackFiles.$inferSelect;
+export type NewTrackFileRecord = typeof trackFiles.$inferInsert;
+
+/** Compressed MusicBrainz copy for library artists; see `music/catalog-cache.ts`. */
+export const musicCatalogArtists = sqliteTable('music_catalog_artists', {
+	mbid: text('mbid').primaryKey(),
+	payload: blob('payload', { mode: 'buffer' }).notNull(),
+	fetchedAt: text('fetched_at').notNull()
+});
+
+export const musicCatalogAlbums = sqliteTable(
+	'music_catalog_albums',
+	{
+		releaseGroupMbid: text('release_group_mbid').primaryKey(),
+		artistMbid: text('artist_mbid').notNull(),
+		payload: blob('payload', { mode: 'buffer' }).notNull(),
+		fetchedAt: text('fetched_at').notNull()
+	},
+	(table) => [index('idx_music_catalog_albums_artist').on(table.artistMbid)]
+);

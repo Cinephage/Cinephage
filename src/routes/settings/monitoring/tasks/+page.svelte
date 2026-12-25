@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 	import type { UnifiedTask } from '#lib/server/tasks/UnifiedTaskRegistry.js';
@@ -71,7 +72,7 @@
 			intervalHours?: number;
 			nextRunTime?: string | null;
 		};
-	}>('/api/tasks/stream', {
+	}>(withBase('/api/tasks/stream'), {
 		connected: () => {
 			// Connection established
 		},
@@ -195,19 +196,18 @@
 		// Optimistically mark as running
 		updateTask(taskId, { isRunning: true });
 
-		// Determine the endpoint: maintenance tasks go through the generic runner
-		// (which emits SSE events), scheduled tasks call their endpoint directly
-		// (MonitoringScheduler emits SSE events). The generic runner proxies the
-		// underlying task endpoint's own result payload, so only the fields this
-		// page reads are declared.
+		// Scheduled tasks (including the Media Player section's scheduled tasks)
+		// run through the scheduler's manual trigger on their own endpoint;
+		// manual tasks go through the generic runner.
 		type TaskFireResult = ApiResponse<{
 			result?: { itemsProcessed?: number; itemsGrabbed?: number };
 			updatedFiles?: number;
 			totalFiles?: number;
 			[key: string]: unknown;
 		}>;
-		const fireRequest: Promise<TaskFireResult> =
-			task.category === 'maintenance' ? runTask(taskId) : apiPost(task.runEndpoint);
+		const fireRequest: Promise<TaskFireResult> = task.scheduled
+			? apiPost(task.runEndpoint)
+			: runTask(taskId);
 
 		if (sse.isConnected) {
 			// Fire-and-forget: SSE will push state updates.
@@ -315,9 +315,9 @@
 		<div class="alert-sm alert items-start alert-error sm:items-center">
 			<XCircle class="h-5 w-5 shrink-0" />
 			<span class="wrap-break-word">{errorMessage}</span>
-			<button class="btn ml-auto btn-ghost btn-xs" onclick={() => (errorMessage = null)}
-				>{m.settings_tasks_dismiss()}</button
-			>
+			<button class="btn ml-auto btn-ghost btn-xs" onclick={() => (errorMessage = null)}>
+				{m.settings_tasks_dismiss()}
+			</button>
 		</div>
 	{/if}
 
@@ -325,9 +325,9 @@
 		<div class="alert-sm alert items-start alert-success sm:items-center">
 			<CheckCircle2 class="h-5 w-5 shrink-0" />
 			<span class="wrap-break-word">{successMessage}</span>
-			<button class="btn ml-auto btn-ghost btn-xs" onclick={() => (successMessage = null)}
-				>{m.settings_tasks_dismiss()}</button
-			>
+			<button class="btn ml-auto btn-ghost btn-xs" onclick={() => (successMessage = null)}>
+				{m.settings_tasks_dismiss()}
+			</button>
 		</div>
 	{/if}
 

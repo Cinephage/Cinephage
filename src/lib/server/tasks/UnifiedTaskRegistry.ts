@@ -1,9 +1,13 @@
 /**
  * Unified Task Registry
  *
- * Central registry for ALL tasks in Cinephage - both scheduled (monitoring) tasks
- * and manual maintenance tasks. Provides a single source of truth for task metadata.
+ * Central registry for ALL tasks in Cinephage - scheduled tasks (interval
+ * scheduled, grouped into sections) and manual tasks (maintenance, media
+ * player). Provides a single source of truth for task metadata.
  */
+
+/** Task sections the registry can place a definition in. */
+export type TaskCategory = 'scheduled' | 'maintenance' | 'player';
 
 /**
  * Unified task definition covering both scheduled and manual tasks
@@ -12,10 +16,13 @@ export interface UnifiedTaskDefinition {
 	id: string;
 	name: string;
 	description: string;
-	category: 'scheduled' | 'maintenance';
+	category: TaskCategory;
 	/** API endpoint to POST to run this task */
 	runEndpoint: string;
-	/** For scheduled tasks: key in monitoringSettings for interval */
+	/**
+	 * Marks the task as scheduled (auto-run on an interval). The key names its
+	 * entry in the legacy monitoringSettings interval map.
+	 */
 	intervalKey?: string;
 	/** For scheduled tasks: default interval in hours */
 	defaultIntervalHours?: number;
@@ -31,6 +38,8 @@ export interface UnifiedTaskDefinition {
  * Unified task with runtime status
  */
 export interface UnifiedTask extends UnifiedTaskDefinition {
+	/** True when the task is interval-scheduled (see isScheduledTaskDefinition). */
+	scheduled: boolean;
 	lastRunTime: string | null;
 	nextRunTime: string | null;
 	intervalHours: number | null;
@@ -155,6 +164,30 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: true
 	},
 	{
+		id: 'music-stream-match',
+		name: 'Match Streamed Music',
+		description:
+			'Give every streamed track a remembered provider upload, so its first play resolves instead of searching. Stores no audio.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/music-stream-match',
+		intervalKey: 'music_stream_match_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
+		id: 'music-catalog-refresh',
+		name: 'Refresh Music Catalog',
+		description:
+			'Keep a local copy of MusicBrainz for library artists, so their pages open without waiting. Each artist is re-read weekly.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/music-catalog-refresh',
+		intervalKey: 'music_catalog_refresh_interval_hours',
+		defaultIntervalHours: 1,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'historyCleanup',
 		name: 'History Cleanup',
 		description: 'Automatically purge old history entries based on the retention period setting',
@@ -177,6 +210,42 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: false
 	},
 	{
+		id: 'recycle-bin-cleanup',
+		name: 'Recycle Bin Cleanup',
+		description:
+			'Delete files that have been in the recycle bin for longer than the retention set in File Management. Does nothing while the retention is 0 days.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/recycle-bin-cleanup',
+		intervalKey: 'recycle_bin_cleanup_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
+		id: 'watchlist-sync',
+		name: 'Watchlist Sync',
+		description:
+			'Request the titles users add to their linked Trakt and Plex watchlists. Does nothing until someone links one in their profile.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/watchlist-sync',
+		intervalKey: 'watchlist_sync_interval_hours',
+		defaultIntervalHours: 1,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
+		id: 'library-cleanup',
+		name: 'Library Cleanup',
+		description:
+			'Announce and delete the titles your cleanup rules match. Does nothing until you create a rule and turn it on.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/library-cleanup',
+		intervalKey: 'library_cleanup_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'metadata-refresh',
 		name: 'Metadata Refresh',
 		description:
@@ -188,6 +257,18 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		// A full metadata refresh fetches TMDB per-episode across the whole library;
 		// 24h is a floor, not just a default, to keep that load sane.
 		minIntervalHours: 24,
+		intervalEditable: true
+	},
+	{
+		id: 'series-airtime-backfill',
+		name: 'Broadcast Times',
+		description:
+			'Fetch broadcast air times and days from TVDB for series that do not have them yet (TMDB does not provide an air time). Needs a TVDB API key.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/series-airtime-backfill',
+		intervalKey: 'series_airtime_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
 		intervalEditable: true
 	}
 ];
@@ -245,6 +326,14 @@ const MAINTENANCE_TASKS: UnifiedTaskDefinition[] = [
 		runEndpoint: '/api/monitoring/search/original-language-backfill'
 	},
 	{
+		id: 'release-event-backfill',
+		name: 'Release Events Backfill',
+		description:
+			'Populate per-region release events (theatrical, digital, physical, TV) for movies that have none, from TMDB. Resumable: each run picks up where the last one stopped, so it is safe to re-run and to cancel mid-way.',
+		category: 'maintenance',
+		runEndpoint: '/api/monitoring/search/release-event-backfill'
+	},
+	{
 		id: 'rotate-credentials',
 		name: 'Rotate Credential Encryption',
 		description:
@@ -255,11 +344,30 @@ const MAINTENANCE_TASKS: UnifiedTaskDefinition[] = [
 ];
 
 /**
+ * Media player tasks (scheduled): library work that feeds the player surface.
+ */
+const PLAYER_TASKS: UnifiedTaskDefinition[] = [
+	{
+		id: 'generate-trickplay',
+		name: 'Generate Trickplay Previews',
+		description:
+			'Build scrub-preview sprite sheets for every local library movie and episode file that is missing or has stale previews. Safe to re-run; up-to-date files are skipped.',
+		category: 'player',
+		runEndpoint: '/api/monitoring/search/generate-trickplay',
+		intervalKey: 'trickplay_generate_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	}
+];
+
+/**
  * All task definitions combined
  */
 export const UNIFIED_TASK_DEFINITIONS: UnifiedTaskDefinition[] = [
 	...SCHEDULED_TASKS,
-	...MAINTENANCE_TASKS
+	...MAINTENANCE_TASKS,
+	...PLAYER_TASKS
 ];
 
 /**
@@ -272,17 +380,26 @@ export function getUnifiedTaskById(id: string): UnifiedTaskDefinition | undefine
 /**
  * Get all tasks in a category
  */
-export function getUnifiedTasksByCategory(
-	category: 'scheduled' | 'maintenance'
-): UnifiedTaskDefinition[] {
+export function getUnifiedTasksByCategory(category: TaskCategory): UnifiedTaskDefinition[] {
 	return UNIFIED_TASK_DEFINITIONS.filter((t) => t.category === category);
+}
+
+/**
+ * True when the definition is scheduled (interval based) rather than manual.
+ * Section (`category`) and schedule are independent: a scheduled task can live
+ * in any section (for example the Media Player section).
+ */
+export function isScheduledTaskDefinition(
+	task: Pick<UnifiedTaskDefinition, 'intervalKey'>
+): boolean {
+	return task.intervalKey !== undefined;
 }
 
 /**
  * Get all scheduled tasks (convenience function)
  */
 export function getScheduledTasks(): UnifiedTaskDefinition[] {
-	return SCHEDULED_TASKS;
+	return UNIFIED_TASK_DEFINITIONS.filter(isScheduledTaskDefinition);
 }
 
 /**
@@ -293,10 +410,18 @@ export function getMaintenanceTasks(): UnifiedTaskDefinition[] {
 }
 
 /**
+ * Get all media player tasks (convenience function)
+ */
+export function getPlayerTasks(): UnifiedTaskDefinition[] {
+	return PLAYER_TASKS;
+}
+
+/**
  * Check if a task is a scheduled task
  */
 export function isScheduledTask(taskId: string): boolean {
-	return SCHEDULED_TASKS.some((t) => t.id === taskId);
+	const task = getUnifiedTaskById(taskId);
+	return task !== undefined && isScheduledTaskDefinition(task);
 }
 
 /**

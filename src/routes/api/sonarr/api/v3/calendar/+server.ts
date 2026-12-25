@@ -15,12 +15,14 @@ export const GET: RequestHandler = async (event) => {
 	const startParam = url.searchParams.get('start');
 	const endParam = url.searchParams.get('end');
 	const unmonitored = url.searchParams.get('unmonitored') === 'true';
+	const includeSeries = url.searchParams.get('includeSeries') === 'true';
 
 	return Response.json(
 		await buildSonarrCalendar({
 			start: startParam ? new Date(startParam) : null,
 			end: endParam ? new Date(endParam) : null,
-			unmonitored
+			unmonitored,
+			includeSeries
 		})
 	);
 };

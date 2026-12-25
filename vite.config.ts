@@ -11,6 +11,14 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
+import { normalizeBasePath } from './src/lib/paths.js';
+
+/**
+ * URL prefix to serve the app under (e.g. `/cinephage`), fixed at build time
+ * because SvelteKit bakes `paths.base` into the bundle. Unset means `/`.
+ * Runtime code reads it through `#lib/paths` (withBase / stripBase).
+ */
+const basePath = normalizeBasePath(process.env.BASE_PATH);
 
 /**
  * Vite plugin that triggers eager initialization in dev mode.
@@ -30,7 +38,7 @@ function eagerInitPlugin(): Plugin {
 					try {
 						const address = server.httpServer?.address();
 						if (address && typeof address === 'object') {
-							const url = `http://localhost:${address.port}/health`;
+							const url = `http://localhost:${address.port}${basePath}/health`;
 							await fetch(url);
 						}
 					} catch {
@@ -55,6 +63,9 @@ export default defineConfig({
 
 			// Explicit Node.js adapter for self-hosted deployment
 			adapter: adapter(),
+
+			// Served under BASE_PATH when one is set at build time (see above).
+			paths: { base: basePath },
 
 			// The CSP below matches the static fallback in
 			// src/lib/server/security/headers.ts. SvelteKit renders an inline
@@ -97,6 +108,9 @@ export default defineConfig({
 		}),
 		eagerInitPlugin()
 	],
+	define: {
+		__CINEPHAGE_BASE_PATH__: JSON.stringify(basePath)
+	},
 	css: {
 		transformer: 'postcss'
 	},
@@ -120,11 +134,14 @@ export default defineConfig({
 				'src/lib/**/types.ts',
 				'src/lib/paraglide/**'
 			],
+			// About 3 points under the merged CI coverage on dev (2026-12-21:
+			// 55.3 statements, 48.9 branches, 56.7 functions, 56.0 lines), so a
+			// real drop fails CI while normal churn does not.
 			thresholds: {
-				statements: 23,
-				branches: 16,
-				functions: 23,
-				lines: 23
+				statements: 52,
+				branches: 45,
+				functions: 53,
+				lines: 53
 			}
 		},
 		projects: [

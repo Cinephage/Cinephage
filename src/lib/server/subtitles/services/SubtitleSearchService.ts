@@ -303,6 +303,7 @@ export class SubtitleSearchService {
 			episodeTitle: episode[0].title || undefined,
 			imdbId: seriesData[0].imdbId || undefined,
 			tmdbId: seriesData[0].tmdbId,
+			tvdbId: seriesData[0].tvdbId ?? undefined,
 			languages,
 			filePath,
 			fileSize: file?.size || undefined,

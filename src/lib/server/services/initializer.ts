@@ -6,6 +6,10 @@ import { isFFprobeAvailable, getFFprobeVersion } from '#lib/server/library/ffpro
 import { getDownloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
 import { getImportService } from '#lib/server/downloadClients/import/ImportService.js';
 import { getMonitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
+import { mediaMoveService } from '#lib/server/library/MediaMoveService.js';
+import { getTaskHistoryService } from '#lib/server/tasks/TaskHistoryService.js';
+import { getUnifiedTaskById } from '#lib/server/tasks/UnifiedTaskRegistry.js';
+import { publishTaskFailed } from '#lib/server/notifications/core/app-events.js';
 import { getExternalIdService } from '#lib/server/services/ExternalIdService.js';
 import { getDataRepairService } from '#lib/server/services/DataRepairService.js';
 import { qualityFilter } from '#lib/server/quality/index.js';
@@ -20,6 +24,7 @@ import { getMediaServerStatsSyncService } from '#lib/server/mediaServerStats/Med
 import { getReconciliationService } from '#lib/server/storage/reconciliation/ReconciliationService.js';
 import { getInsightsService } from '#lib/server/storage/insights/InsightsService.js';
 import { getEpgScheduler } from '#lib/server/livetv/epg/index.js';
+import { getRecordingService } from '#lib/server/livetv/recording/RecordingService.js';
 import { getLiveTvAccountManager } from '#lib/server/livetv/LiveTvAccountManager.js';
 import { getProwlarrSyncScheduler } from '#lib/server/indexers/prowlarr/ProwlarrSyncScheduler.js';
 import { getJackettSyncScheduler } from '#lib/server/indexers/jackett/JackettSyncScheduler.js';
@@ -57,6 +62,11 @@ async function initializeServices(): Promise<void> {
 			});
 
 			await initializeDatabase();
+
+			// Before anything can start a task or a move of this run.
+			await mediaMoveService.cleanUpInterruptedMoves();
+			await getTaskHistoryService().cleanupStaleRunning();
+
 			const updatedStreamingKeys = await ensureStreamingApiKeyRateLimit();
 			if (updatedStreamingKeys > 0) {
 				logger.info(
@@ -74,6 +84,26 @@ async function initializeServices(): Promise<void> {
 				logger.info(`ffprobe available: ${version}`);
 			} else {
 				logger.warn('ffprobe not found. Library refresh will be slower and less accurate.');
+			}
+
+			// A restart loses the warm queue but not the resolved URLs; re-queue the
+			// album that was playing so a deploy does not put the listener back on a
+			// cold first skip.
+			{
+				const { rearmRecentlyPlayed } = await import('#lib/server/music/playback/warmer.js');
+				rearmRecentlyPlayed();
+			}
+
+			// Two resolver workers up before anyone presses play: the first skip
+			// after a restart otherwise pays a python interpreter start (~0.9 s)
+			// on top of the resolve it was waiting for.
+			{
+				const { installedYtDlpPath } = await import('#lib/server/music/playback/ytdlp.js');
+				const { prewarmResolverPool } = await import('#lib/server/music/playback/ytdlp-worker.js');
+				const ytDlpPath = await installedYtDlpPath();
+				if (ytDlpPath) {
+					void prewarmResolverPool(ytDlpPath);
+				}
 			}
 
 			await qualityFilter.seedDefaultScoringProfiles();
@@ -119,6 +149,16 @@ async function initializeServices(): Promise<void> {
 			getImportService().start();
 
 			const monitoringScheduler = getMonitoringScheduler();
+			// A failed scheduled task is otherwise only visible in Monitoring →
+			// Tasks; mirror it to external agents like an *arr health issue.
+			monitoringScheduler.on('taskFailed', (taskType: string, error: unknown) => {
+				const label = getUnifiedTaskById(taskType)?.name ?? taskType;
+				publishTaskFailed({
+					taskId: taskType,
+					taskName: label,
+					error: error instanceof Error ? error.message : String(error)
+				});
+			});
 			serviceManager.register(monitoringScheduler);
 
 			const externalIdService = getExternalIdService();
@@ -185,6 +225,7 @@ async function initializeServices(): Promise<void> {
 
 			const epgScheduler = getEpgScheduler();
 			serviceManager.register(epgScheduler);
+			serviceManager.register(getRecordingService());
 
 			const prowlarrSyncScheduler = getProwlarrSyncScheduler();
 			serviceManager.register(prowlarrSyncScheduler);

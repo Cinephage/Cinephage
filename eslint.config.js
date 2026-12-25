@@ -10,13 +10,19 @@ import { loadConfig } from '@sveltejs/load-config';
 
 const svelteConfig = (await loadConfig('./', { traverse: false }))?.config;
 import noEmoji from './eslint-rules/no-emoji.js';
+import noAbsoluteAppPath from './eslint-rules/no-absolute-app-path.js';
 
 const gitignorePath = fileURLToPath(new URL('./.gitignore', import.meta.url));
+
+// Type information makes linting about 8x slower (it builds a TypeScript program for every
+// .svelte file) and only a few type-aware rules use it, e.g. svelte/no-unused-props.
+// It is off by default for fast local runs and editors; CI sets LINT_TYPED=1 (npm run lint:typed).
+const typed = process.env.LINT_TYPED === '1';
 
 // Local plugin housing project-specific rules (e.g. no-emoji).
 const local = {
 	meta: { name: 'cinephage-local' },
-	rules: { 'no-emoji': noEmoji }
+	rules: { 'no-emoji': noEmoji, 'no-absolute-app-path': noAbsoluteAppPath }
 };
 
 export default defineConfig(
@@ -28,7 +34,9 @@ export default defineConfig(
 			// Build artifacts
 			'.svelte-kit/**',
 			// Generated language data
-			'src/lib/server/languages/iso-data.generated.ts'
+			'src/lib/server/languages/iso-data.generated.ts',
+			// Paraglide JS compiler output (regenerated on every build)
+			'src/lib/paraglide/**'
 		]
 	},
 	{
@@ -51,6 +59,14 @@ export default defineConfig(
 			// Svelte template markup is naturally exempt - only JS/TS nodes are checked.
 			'local/no-emoji': 'error'
 		}
+	},
+	{
+		// App paths must go through withBase() so BASE_PATH builds keep working
+		// (see eslint-rules/no-absolute-app-path.js and src/lib/paths.ts).
+		files: ['src/**/*.{ts,js,svelte}'],
+		ignores: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'src/**/__tests__/**', 'src/test/**'],
+		plugins: { local },
+		rules: { 'local/no-absolute-app-path': 'error' }
 	},
 	{
 		languageOptions: {
@@ -88,7 +104,7 @@ export default defineConfig(
 		files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
 		languageOptions: {
 			parserOptions: {
-				projectService: true,
+				projectService: typed,
 				extraFileExtensions: ['.svelte'],
 				parser: ts.parser,
 				svelteConfig

@@ -1,3 +1,4 @@
+import type { KindFilter } from '#lib/media-kinds/registry.js';
 /**
  * Types for download queue and history management
  */
@@ -47,6 +48,37 @@ export function isImportedQueueStatus(
 }
 
 /**
+ * What the dead-torrent check last saw for a torrent in the queue. Stored on
+ * the queue row (`swarm_health`) so the clock and strike count survive a
+ * restart, and shown in the Activity queue so the user can see why a torrent
+ * is about to be (or was not) dropped.
+ */
+export interface SwarmHealth {
+	/** When the check last ran (checks are spaced, not run on every poll) */
+	checkedAt: string;
+	/** Downloaded bytes when progress was last seen */
+	progressBytes: number;
+	/** When downloaded bytes last went up (or tracking restarted) */
+	progressAt: string;
+	/** Seeds connected at the last check (null when the client cannot tell) */
+	seeds: number | null;
+	/** Peers connected at the last check (null when the client cannot tell) */
+	peers: number | null;
+	/** Copies of the rarest piece among connected peers (null when unknown) */
+	availability: number | null;
+	/** Torrent is from a private tracker (null when the client cannot tell) */
+	isPrivate: boolean | null;
+	/** The condition that failed at the last check, or null when healthy */
+	problem: 'metadata' | 'no_source' | null;
+	/** Consecutive checks that found the problem */
+	strikes: number;
+	/** Strikes needed before the torrent counts as dead (setting at check time) */
+	strikesNeeded: number;
+	/** Strikes reached: the torrent is dead */
+	dead: boolean;
+}
+
+/**
  * Download history status values
  */
 export type HistoryStatus = 'imported' | 'streaming' | 'failed' | 'rejected' | 'removed';
@@ -85,6 +117,8 @@ export interface QueueItem {
 	// Linked media
 	movieId?: string | null;
 	seriesId?: string | null;
+	/** Spine identity for kinds without a movie/series row (music today). */
+	mediaItemId?: string | null;
 	episodeIds?: string[] | null;
 	seasonNumber?: number | null;
 
@@ -118,6 +152,8 @@ export interface QueueItem {
 	errorMessage?: string | null;
 	importAttempts: number;
 	lastAttemptAt?: string | null;
+	/** Dead-torrent check state (torrents only) */
+	swarmHealth?: SwarmHealth | null;
 
 	// Flags
 	isAutomatic: boolean;
@@ -360,7 +396,7 @@ export interface QueueEvent {
  */
 export interface QueueFilters {
 	status?: QueueStatus | 'all';
-	mediaType?: 'movie' | 'tv' | 'all';
+	mediaType?: KindFilter;
 	downloadClientId?: string;
 }
 
@@ -369,7 +405,7 @@ export interface QueueFilters {
  */
 export interface HistoryFilters {
 	status?: HistoryStatus | 'all';
-	mediaType?: 'movie' | 'tv' | 'all';
+	mediaType?: KindFilter;
 	movieId?: string;
 	seriesId?: string;
 	startDate?: string;

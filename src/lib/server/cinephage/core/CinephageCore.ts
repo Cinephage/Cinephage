@@ -1,5 +1,6 @@
 import { createIndexerHttp } from '#lib/server/indexers/http/index.js';
 import type { IndexerHttp } from '#lib/server/indexers/http/index.js';
+import { getHostRateLimiter, type RateLimitConfig } from '#lib/server/indexers/ratelimit/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { CinephageSettingsService } from '../settings/CinephageSettingsService.js';
 import { getCinephageSettingsService } from '../settings/CinephageSettingsService.js';
@@ -24,7 +25,13 @@ import { getServerIdentity, type CinephageServerIdentity } from './version.js';
 const logger = createChildLogger({ module: 'CinephageCore', logDomain: 'system' });
 
 /** Registration/revoke failures the UI can branch on via `code`. */
-export type CinephageRegistrationErrorCode = 'rate_limited' | 'invalid_input' | 'gateway_error';
+export type CinephageRegistrationErrorCode =
+	| 'rate_limited'
+	| 'invalid_input'
+	| 'install_blocked'
+	| 'email_blocked'
+	| 'install_limit'
+	| 'gateway_error';
 
 export class CinephageRegistrationError extends Error {
 	constructor(
@@ -34,6 +41,44 @@ export class CinephageRegistrationError extends Error {
 		super(message);
 		this.name = 'CinephageRegistrationError';
 	}
+}
+
+/** 403 denial codes the gateway may send as error.details.code on register. */
+function isRegistrationDenialCode(value: unknown): value is CinephageRegistrationErrorCode {
+	return value === 'install_blocked' || value === 'email_blocked' || value === 'install_limit';
+}
+
+/** HTTP status a registration failure code maps to in the local API routes. */
+export function registrationErrorStatus(code: CinephageRegistrationErrorCode): number {
+	switch (code) {
+		case 'rate_limited':
+			return 429;
+		case 'invalid_input':
+			return 400;
+		case 'gateway_error':
+			return 502;
+		default:
+			return 403;
+	}
+}
+
+/**
+ * Map a 403 register response to its typed denial code, falling back to
+ * 'gateway_error' when the body carries no known code.
+ */
+async function parseRegistrationDenialCode(
+	response: Response
+): Promise<CinephageRegistrationErrorCode> {
+	try {
+		const body = (await response.json()) as { error?: { details?: { code?: unknown } } };
+		const code = body.error?.details?.code;
+		if (isRegistrationDenialCode(code)) {
+			return code;
+		}
+	} catch {
+		/* unparseable body - fall through to the generic error */
+	}
+	return 'gateway_error';
 }
 
 export class CinephageCore {
@@ -57,11 +102,14 @@ export class CinephageCore {
 		this.githubApiBase = options.githubApiBase ?? 'https://api.github.com';
 		// Synthetic indexerId for rate-limit keying - this client is shared
 		// across all modules and doesn't correspond to a real indexer row.
+		const rateLimit: RateLimitConfig = { requests: 60, periodMs: 60_000 };
+		// The default limit of a host is lower than this client's own.
+		getHostRateLimiter().setHostConfig('api.cinephage.net', rateLimit);
 		this.http = createIndexerHttp({
 			indexerId: 'cinephage-api',
 			indexerName: 'Cinephage API',
 			baseUrl: 'https://api.cinephage.net',
-			rateLimit: { requests: 60, periodMs: 60_000 },
+			rateLimit,
 			defaultTimeout: 30_000,
 			retry: { maxRetries: 2, initialDelayMs: 500 }
 		});
@@ -164,6 +212,12 @@ export class CinephageCore {
 			throw new CinephageRegistrationError(
 				'invalid_input',
 				'The gateway rejected the registration payload'
+			);
+		}
+		if (response.status === 403) {
+			throw new CinephageRegistrationError(
+				await parseRegistrationDenialCode(response),
+				'Registration is not available for this install'
 			);
 		}
 		if (!response.ok) {
@@ -271,7 +325,9 @@ export class CinephageCore {
 			}
 			// Registered but still rejected: likely a stale release pair. Kick
 			// off a self-heal refresh so the next request authenticates freshly.
-			void this.refreshLatestIdentity(true);
+			void this.refreshLatestIdentity(true).catch((error) =>
+				logger.warn({ err: error }, 'Cinephage identity refresh failed')
+			);
 			return 'Cinephage API rejected authentication. Verify the configured version and commit.';
 		}
 		if (error instanceof Error && /HTTP 429/.test(error.message)) {

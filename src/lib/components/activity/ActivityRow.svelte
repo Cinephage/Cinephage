@@ -7,13 +7,16 @@
 	} from '#lib/types/activity.js';
 	import {
 		Clapperboard,
+		EighthNotes,
 		Tv,
 		ChevronRight,
 		Pause,
 		Play,
 		RotateCcw,
 		Trash2,
-		Ban
+		Ban,
+		SearchX,
+		TriangleAlert
 	} from '@lucide/svelte';
 	import { getMediaLink, canLinkToMedia } from '#lib/utils/media-link.js';
 	import { formatBytes } from '#lib/utils/format.js';
@@ -25,7 +28,9 @@
 		supportsQueuePauseResume,
 		formatRelativeTime,
 		formatTimestamp,
-		getDisplayTime
+		getDisplayTime,
+		canFailAndSearch,
+		describeSwarmHealth
 	} from './activity-display-utils.js';
 	import ActivityStatusPopover from './ActivityStatusPopover.svelte';
 
@@ -38,7 +43,9 @@
 		isBlocklistLoading: boolean;
 		onToggle: () => void;
 		onToggleSelection: (selected: boolean) => void;
-		onQueueAction: (action: 'pause' | 'resume' | 'remove' | 'retry') => Promise<void>;
+		onQueueAction: (
+			action: 'pause' | 'resume' | 'remove' | 'retry' | 'failAndSearch'
+		) => Promise<void>;
 		onBlocklistHistory?: () => Promise<void>;
 	}
 
@@ -67,6 +74,12 @@
 	const mobileCompactLabel = $derived(getMobileCompactStatusLabel(activity, config.label));
 
 	const timelineColspan = 9;
+
+	const swarm = $derived(
+		activity.activitySource === 'queue' && activity.status !== 'failed'
+			? describeSwarmHealth(activity)
+			: null
+	);
 
 	const hasTimeline = $derived((activity.timeline?.length ?? 0) > 0);
 	const canBlocklist = $derived(
@@ -99,14 +112,18 @@
 	onclick={handleRowClick}
 >
 	<td class="w-10 px-2" onclick={(e) => e.stopPropagation()}>
-		<input
-			type="checkbox"
-			class="checkbox checkbox-xs checkbox-primary"
-			checked={isSelected}
-			disabled={!isSelectable}
-			aria-label={`Select ${activity.mediaTitle}`}
-			onclick={handleCheckboxClick}
-		/>
+		<label
+			class="flex min-h-8 min-w-8 cursor-pointer items-center justify-center sm:min-h-0 sm:min-w-0"
+		>
+			<input
+				type="checkbox"
+				class="checkbox checkbox-sm checkbox-primary sm:checkbox-xs"
+				checked={isSelected}
+				disabled={!isSelectable}
+				aria-label={`Select ${activity.mediaTitle}`}
+				onclick={handleCheckboxClick}
+			/>
+		</label>
 	</td>
 	<td class="px-2">
 		<div class="flex items-center gap-1">
@@ -118,6 +135,15 @@
 				/>
 			{/if}
 			<ActivityStatusPopover {activity} {compactLabel} {mobileCompactLabel} />
+			{#if swarm}
+				<span title={swarm.text} aria-label={swarm.text}>
+					<TriangleAlert
+						class="h-3.5 w-3.5 shrink-0 {swarm.dead && !swarm.keptPrivate
+							? 'text-error'
+							: 'text-warning'}"
+					/>
+				</span>
+			{/if}
 		</div>
 	</td>
 
@@ -130,13 +156,22 @@
 			>
 				{#if activity.mediaType === 'movie'}
 					<Clapperboard class="h-4 w-4 shrink-0" />
+				{:else if activity.mediaType === 'album'}
+					<EighthNotes class="h-4 w-4 shrink-0" />
 				{:else}
 					<Tv class="h-4 w-4 shrink-0" />
 				{/if}
-				<span class="max-w-28 truncate sm:max-w-48" title={activity.mediaTitle}>
-					{activity.mediaTitle}
-					{#if activity.mediaYear}
-						<span class="text-base-content/60">({activity.mediaYear})</span>
+				<span class="max-w-20 min-w-0 sm:max-w-48">
+					<span class="block truncate" title={activity.mediaTitle}>
+						{activity.mediaTitle}
+						{#if activity.mediaYear}
+							<span class="text-base-content/60">({activity.mediaYear})</span>
+						{/if}
+					</span>
+					{#if activity.mediaType === 'album' && activity.artistName}
+						<span class="block truncate text-[11px] text-base-content/55">
+							{activity.artistName}
+						</span>
 					{/if}
 				</span>
 			</a>
@@ -144,13 +179,22 @@
 			<div class="flex items-center gap-1.5">
 				{#if activity.mediaType === 'movie'}
 					<Clapperboard class="h-4 w-4 shrink-0" />
+				{:else if activity.mediaType === 'album'}
+					<EighthNotes class="h-4 w-4 shrink-0" />
 				{:else}
 					<Tv class="h-4 w-4 shrink-0" />
 				{/if}
-				<span class="max-w-28 truncate sm:max-w-48" title={activity.mediaTitle}>
-					{activity.mediaTitle}
-					{#if activity.mediaYear}
-						<span class="text-base-content/60">({activity.mediaYear})</span>
+				<span class="max-w-20 min-w-0 sm:max-w-48">
+					<span class="block truncate" title={activity.mediaTitle}>
+						{activity.mediaTitle}
+						{#if activity.mediaYear}
+							<span class="text-base-content/60">({activity.mediaYear})</span>
+						{/if}
+					</span>
+					{#if activity.mediaType === 'album' && activity.artistName}
+						<span class="block truncate text-[11px] text-base-content/55">
+							{activity.artistName}
+						</span>
 					{/if}
 				</span>
 			</div>
@@ -198,13 +242,15 @@
 			<div class="text-sm">
 				<span class="text-base-content/70">{taskLabel ?? activity.taskType}</span>
 			</div>
+		{:else if activity.activitySource === 'task'}
+			<span class="text-sm text-base-content/70">{m.activity_source_manual()}</span>
 		{:else if activity.indexerName}
 			<div class="text-sm">
 				<span>{activity.indexerName}</span>
 				{#if activity.protocol}
-					<span class="text-base-content/50"
-						>({protocolLabels[activity.protocol] || activity.protocol})</span
-					>
+					<span class="text-base-content/50">
+						({protocolLabels[activity.protocol] || activity.protocol})
+					</span>
 				{/if}
 			</div>
 		{:else}
@@ -228,8 +274,9 @@
 						<div class="flex flex-wrap items-center gap-1.5 text-sm">
 							<span
 								class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-								>{m.activity_table_timeline()}</span
 							>
+								{m.activity_table_timeline()}
+							</span>
 							{#each activity.timeline ?? [] as event, i (event.timestamp + event.type)}
 								<span class="flex items-center gap-1 rounded bg-base-100 px-2 py-1">
 									<span class="capitalize">{event.type}</span>
@@ -253,8 +300,9 @@
 						<div class="flex flex-wrap items-center gap-1.5 text-sm">
 							<span
 								class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-								>{m.activity_detail_transferMode()}</span
 							>
+								{m.activity_detail_transferMode()}
+							</span>
 							<span
 								class="rounded bg-base-100 px-2 py-1 font-semibold"
 								class:text-warning={activity.transferMode === 'copy'}
@@ -312,15 +360,6 @@
 											: m.common_retry()}
 									</button>
 								{/if}
-
-								<button
-									class="btn gap-1.5 border border-error/30 bg-base-100 text-error btn-sm hover:bg-error/10"
-									onclick={() => onQueueAction('remove')}
-									disabled={isQueueActionLoading}
-								>
-									<Trash2 class="h-3.5 w-3.5" />
-									{m.action_remove()}
-								</button>
 							{/if}
 
 							{#if canBlocklist}
@@ -340,6 +379,28 @@
 									</button>
 								{/if}
 							{/if}
+
+							{#if canFailAndSearch(activity)}
+								<button
+									class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-sm hover:bg-base-200"
+									onclick={() => onQueueAction('failAndSearch')}
+									disabled={isQueueActionLoading}
+								>
+									<SearchX class="h-3.5 w-3.5" />
+									{m.activity_detail_failAndSearch()}
+								</button>
+							{/if}
+
+							{#if activity.queueItemId}
+								<button
+									class="btn ml-auto gap-1.5 border border-error/30 bg-base-100 text-error btn-sm hover:bg-error/10 sm:ml-2"
+									onclick={() => onQueueAction('remove')}
+									disabled={isQueueActionLoading}
+								>
+									<Trash2 class="h-3.5 w-3.5" />
+									{m.action_remove()}
+								</button>
+							{/if}
 						</div>
 					{/if}
 				</div>
@@ -348,8 +409,9 @@
 					<div
 						class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 					>
-						<span class="mr-2 font-semibold text-base-content/50">{m.activity_table_release()}</span
-						>
+						<span class="mr-2 font-semibold text-base-content/50">
+							{m.activity_table_release()}
+						</span>
 						<span class="text-base-content/80">{activity.releaseTitle}</span>
 					</div>
 				{/if}
@@ -400,13 +462,15 @@
 					</div>
 					<div class="flex items-center justify-between px-3 py-2 text-sm">
 						<span class="font-medium text-base-content/55">{m.activity_table_source()}</span>
-						<span class="text-base-content/70"
-							>{activity.indexerName || '-'}{#if activity.protocol}
-								<span class="text-base-content/40"
-									>({protocolLabels[activity.protocol] || activity.protocol})</span
-								>
-							{/if}</span
-						>
+						<span class="text-base-content/70">
+							{activity.activitySource === 'task'
+								? m.activity_source_manual()
+								: activity.indexerName || '-'}{#if activity.protocol}
+								<span class="text-base-content/40">
+									({protocolLabels[activity.protocol] || activity.protocol})
+								</span>
+							{/if}
+						</span>
 					</div>
 				</div>
 
@@ -414,10 +478,21 @@
 					<div
 						class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 					>
-						<span class="mr-2 font-semibold text-base-content/50"
-							>{m.activity_table_importedTo()}</span
-						>
+						<span class="mr-2 font-semibold text-base-content/50">
+							{m.activity_table_importedTo()}
+						</span>
 						<span class="text-base-content/80">{activity.importedPath}</span>
+					</div>
+				{/if}
+
+				{#if swarm}
+					<div
+						class="mt-2 rounded-lg border px-3 py-2 text-sm {swarm.dead && !swarm.keptPrivate
+							? 'border-error/30 bg-error/5'
+							: 'border-warning/40 bg-warning/5'}"
+					>
+						<span class="mr-2 font-semibold text-base-content/60">{m.activity_swarm_title()}</span>
+						<span class="text-base-content/80">{swarm.text}</span>
 					</div>
 				{/if}
 
@@ -430,11 +505,13 @@
 						<span
 							class="mr-2 font-semibold {activity.status === 'failed'
 								? 'text-error'
-								: 'text-base-content/50'}">{m.activity_detail_statusReason()}</span
+								: 'text-base-content/50'}"
 						>
-						<span class={activity.status === 'failed' ? 'text-error/90' : 'text-base-content/70'}
-							>{activity.statusReason}</span
-						>
+							{m.activity_detail_statusReason()}
+						</span>
+						<span class={activity.status === 'failed' ? 'text-error/90' : 'text-base-content/70'}>
+							{activity.statusReason}
+						</span>
 					</div>
 				{/if}
 			</div>

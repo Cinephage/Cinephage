@@ -1,15 +1,15 @@
+import { releaseMovieFiles } from '#lib/server/library/release-files.js';
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
 import { downloadHistory, movies, movieFiles, rootFolders } from '#lib/server/db/schema.js';
 import { eq, inArray } from 'drizzle-orm';
-import { join } from 'node:path';
-import {
-	deleteDirectoryWithinRoot,
-	deleteFilesWithinRoot,
-	namesRootItself
-} from '#lib/server/filesystem/delete-helpers.js';
 import { deleteAllAlternateTitles } from '#lib/server/services/index.js';
 import { monitoringSearchService } from '#lib/server/monitoring/search/MonitoringSearchService.js';
+import {
+	cancelEntityDownloads,
+	releaseUnmatchedTracking,
+	removeEntityFromDisk
+} from '#lib/server/library/library-removal.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -157,8 +157,17 @@ export const DELETE: RequestHandler = async ({ request }) => {
 				// Get files for this movie
 				const files = await db.select().from(movieFiles).where(eq(movieFiles.movieId, movieId));
 
-				// Skip if no files and not removing from library
-				if (files.length === 0 && !removeFromLibrary) {
+				// Release Unmatched-tab tracking first: a row with no files can
+				// still own it, and single removal acts on it too.
+				const unmatchedRelease = releaseUnmatchedTracking({ kind: 'movie', id: movieId });
+
+				// Skip if no files, not removing from library, and nothing to release
+				if (
+					files.length === 0 &&
+					!removeFromLibrary &&
+					unmatchedRelease.released === 0 &&
+					unmatchedRelease.heldBack === 0
+				) {
 					skippedCount++;
 					continue;
 				}
@@ -172,16 +181,16 @@ export const DELETE: RequestHandler = async ({ request }) => {
 				// Delete files from disk if requested. A movie tracked at the root
 				// itself (a loose file at the top of the library) only removes its
 				// own files; deleting the directory would wipe every other title.
-				if (deleteFiles && movie.rootFolderPath && movie.path) {
-					if (namesRootItself(movie.rootFolderPath, movie.path)) {
-						await deleteFilesWithinRoot(
-							movie.rootFolderPath,
-							files.map((file) => join(movie.path!, file.relativePath))
-						);
-					} else {
-						await deleteDirectoryWithinRoot(movie.rootFolderPath, movie.path);
-					}
+				if (deleteFiles) {
+					await removeEntityFromDisk({
+						kind: 'movie',
+						rootFolderPath: movie.rootFolderPath,
+						entityPath: movie.path,
+						relativePaths: files.map((file) => file.relativePath)
+					});
 				}
+
+				if (!deleteFiles && !removeFromLibrary) releaseMovieFiles(movieId);
 
 				// Delete movie file records from database
 				if (files.length > 0) {
@@ -189,6 +198,9 @@ export const DELETE: RequestHandler = async ({ request }) => {
 				}
 
 				if (removeFromLibrary) {
+					// Stop the entity's downloads on their clients before the rows go.
+					await cancelEntityDownloads({ kind: 'movie', id: movieId });
+
 					// Preserve activity audit trail after media rows are deleted (FKs become null on delete)
 					await db
 						.update(downloadHistory)

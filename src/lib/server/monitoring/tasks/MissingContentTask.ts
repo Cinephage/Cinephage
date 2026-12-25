@@ -12,6 +12,7 @@ import { monitoringSearchService } from '../search/MonitoringSearchService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
+import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 
 const logger = createChildLogger({ module: 'MissingContentTask', logDomain: 'monitoring' });
 
@@ -26,6 +27,8 @@ interface MissingContentTaskOptions {
 	 * Typically derived from scheduled interval.
 	 */
 	cooldownHours?: number;
+	/** Music is opt-out per instance; disabled means monitored albums are left alone. */
+	musicSearchEnabled?: boolean;
 }
 
 /**
@@ -93,18 +96,15 @@ export async function executeMissingContentTask(
 					taskType: 'missing',
 					movieId: item.itemType === 'movie' ? item.itemId : undefined,
 					status:
-						item.grabbed || item.grabbedRelease
-							? 'grabbed'
-							: item.error
-								? 'error'
-								: item.releasesFound > 0
-									? 'found'
-									: 'no_results',
+						item.grabbed || item.grabbedRelease ? 'grabbed' : item.error ? 'error' : 'no_results',
 					releasesFound: item.releasesFound,
 					releaseGrabbed: item.grabbedRelease,
 					queueItemId: item.queueItemId,
 					isUpgrade: false,
-					errorMessage: item.error,
+					errorMessage: item.error ?? item.notGrabbedReason,
+					indexerId: item.indexerId,
+					indexerName: item.indexerName,
+					indexersQueried: item.indexersQueried,
 					executedAt: executedAt.toISOString()
 				});
 			}
@@ -117,18 +117,15 @@ export async function executeMissingContentTask(
 					taskHistoryId,
 					taskType: 'missing',
 					movieId: item.itemType === 'movie' ? item.itemId : undefined,
-					status: item.grabbed
-						? 'grabbed'
-						: item.error
-							? 'error'
-							: item.releasesFound > 0
-								? 'found'
-								: 'no_results',
+					status: item.grabbed ? 'grabbed' : item.error ? 'error' : 'no_results',
 					releasesFound: item.releasesFound,
 					releaseGrabbed: item.grabbedRelease,
 					queueItemId: item.queueItemId,
 					isUpgrade: false,
-					errorMessage: item.error,
+					errorMessage: item.error ?? item.notGrabbedReason,
+					indexerId: item.indexerId,
+					indexerName: item.indexerName,
+					indexersQueried: item.indexersQueried,
 					executedAt: executedAt.toISOString()
 				});
 			}
@@ -180,26 +177,26 @@ export async function executeMissingContentTask(
 			for await (const item of ctx.iterate(episodeResults.items)) {
 				if (!item.searched && item.skipped) continue;
 
+				const isSeasonPackAttempt = item.itemType === 'episode' && item.seasonNumber !== undefined;
+
 				await db.insert(monitoringHistory).values({
 					taskHistoryId,
 					taskType: 'missing',
-					episodeId: item.itemType === 'episode' ? item.itemId : undefined,
+					episodeId: item.itemType === 'episode' && !isSeasonPackAttempt ? item.itemId : undefined,
 					seriesId:
 						item.itemType === 'episode'
 							? (episodeSeriesMap.get(item.itemId) ?? undefined)
 							: undefined,
-					status: item.grabbed
-						? 'grabbed'
-						: item.error
-							? 'error'
-							: item.releasesFound > 0
-								? 'found'
-								: 'no_results',
+					seasonNumber: item.seasonNumber,
+					status: item.grabbed ? 'grabbed' : item.error ? 'error' : 'no_results',
 					releasesFound: item.releasesFound,
 					releaseGrabbed: item.grabbedRelease,
 					queueItemId: item.queueItemId,
 					isUpgrade: false,
-					errorMessage: item.error,
+					errorMessage: item.error ?? item.notGrabbedReason,
+					indexerId: item.indexerId,
+					indexerName: item.indexerName,
+					indexersQueried: item.indexersQueried,
 					executedAt: executedAt.toISOString()
 				});
 			}
@@ -207,29 +204,53 @@ export async function executeMissingContentTask(
 			for (const item of episodeResults.items) {
 				if (!item.searched && item.skipped) continue;
 
+				const isSeasonPackAttempt = item.itemType === 'episode' && item.seasonNumber !== undefined;
+
 				await db.insert(monitoringHistory).values({
 					taskHistoryId,
 					taskType: 'missing',
-					episodeId: item.itemType === 'episode' ? item.itemId : undefined,
+					episodeId: item.itemType === 'episode' && !isSeasonPackAttempt ? item.itemId : undefined,
 					seriesId:
 						item.itemType === 'episode'
 							? (episodeSeriesMap.get(item.itemId) ?? undefined)
 							: undefined,
-					status: item.grabbed
-						? 'grabbed'
-						: item.error
-							? 'error'
-							: item.releasesFound > 0
-								? 'found'
-								: 'no_results',
+					seasonNumber: item.seasonNumber,
+					status: item.grabbed ? 'grabbed' : item.error ? 'error' : 'no_results',
 					releasesFound: item.releasesFound,
 					releaseGrabbed: item.grabbedRelease,
 					queueItemId: item.queueItemId,
 					isUpgrade: false,
-					errorMessage: item.error,
+					errorMessage: item.error ?? item.notGrabbedReason,
+					indexerId: item.indexerId,
+					indexerName: item.indexerName,
+					indexersQueried: item.indexersQueried,
 					executedAt: executedAt.toISOString()
 				});
 			}
+		}
+
+		if (options.musicSearchEnabled) {
+			ctx?.checkCancelled();
+			logger.info('[MissingContentTask] Searching for missing albums');
+			const { searchMissingMusic } = await import('#lib/server/music/MusicMonitoringSearch.js');
+			const musicResults = await searchMissingMusic(ctx?.abortSignal, {
+				ignoreCooldown: options.ignoreCooldown,
+				cooldownHours: options.cooldownHours
+			});
+
+			itemsProcessed += musicResults.summary.searched;
+			itemsGrabbed += musicResults.summary.grabbed;
+			errors += musicResults.summary.errors;
+
+			logger.info(
+				{
+					searched: musicResults.summary.searched,
+					grabbed: musicResults.summary.grabbed,
+					errors: musicResults.summary.errors,
+					skipped: musicResults.summary.skipped
+				},
+				'[MissingContentTask] Missing albums search completed'
+			);
 		}
 
 		logger.info(
@@ -249,7 +270,9 @@ export async function executeMissingContentTask(
 			executedAt
 		};
 	} catch (error) {
-		logger.error({ err: error }, '[MissingContentTask] Task failed');
+		if (!TaskCancelledException.isTaskCancelled(error)) {
+			logger.error({ err: error }, '[MissingContentTask] Task failed');
+		}
 		throw error;
 	}
 }

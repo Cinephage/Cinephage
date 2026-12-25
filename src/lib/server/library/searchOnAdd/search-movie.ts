@@ -2,8 +2,6 @@ import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { movieFiles, movies, scoringProfiles } from '#lib/server/db/schema.js';
 import { grabService } from '#lib/server/downloads/GrabService.js';
-import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
-import { evaluateIndexerSearchAvailability } from '#lib/server/indexers/search/availability.js';
 import { resolveAllowedIndexerIds } from '#lib/server/indexers/search/profile-indexer-filter.js';
 import {
 	effectiveBuckets,
@@ -12,8 +10,10 @@ import {
 	isMultiQualityMode
 } from '#lib/server/quality/buckets.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
-import type { SearchCriteria, EnhancedReleaseResult } from '#lib/server/indexers/types/index.js';
-import { AUTO_GRAB_MIN_SCORE } from './search-utils.js';
+import type { EnhancedReleaseResult } from '#lib/server/indexers/types/index.js';
+import { preflightIndexerSearch, buildSearchCriteria, searchReleases } from './search-request.js';
+import { toGrabRelease } from '#lib/server/downloads/grab-release.js';
+import { summarizeRejections } from '#lib/server/downloads/rejection-summary.js';
 import type { AltTitleRefresher } from './alt-titles.js';
 import type { SearchForMovieParams, GrabResult } from './types.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -26,19 +26,7 @@ const logger = createChildLogger({ module: 'SearchMovie', logDomain: 'scans' });
  */
 function grabRelease(release: EnhancedReleaseResult, movieId: string, isUpgrade: boolean) {
 	return grabService.grab({
-		release: {
-			title: release.title,
-			infoHash: release.infoHash,
-			magnetUrl: release.magnetUrl,
-			downloadUrl: release.downloadUrl,
-			indexerId: release.indexerId,
-			indexerName: release.indexerName,
-			size: release.size,
-			protocol: release.protocol as 'torrent' | 'usenet' | 'streaming' | undefined,
-			tmdbId: release.tmdbId,
-			imdbId: release.imdbId,
-			tvdbId: release.tvdbId
-		},
+		release: toGrabRelease(release),
 		target: { type: 'movie' as const, movieId },
 		options: {
 			force: false,
@@ -96,56 +84,42 @@ export async function searchForMovie(
 			'[SearchOnAdd] Movie file status'
 		);
 
-		const indexerManager = await getIndexerManager();
 		const searchSource: 'interactive' | 'automatic' = 'automatic';
-		const allowedIndexerIds = await resolveAllowedIndexerIds(scoringProfileId);
-		const indexerAvailability = evaluateIndexerSearchAvailability(
-			await indexerManager.getIndexers(),
-			{
-				searchType: 'movie',
-				searchSource,
-				allowedIndexerIds,
-				scoringProfileId,
-				getDefinitionCapabilities: (definitionId) =>
-					indexerManager.getDefinitionCapabilities(definitionId)
-			}
-		);
+		const gate = await preflightIndexerSearch({
+			searchType: 'movie',
+			searchSource,
+			scoringProfileId,
+			allowedIndexerIds: await resolveAllowedIndexerIds(scoringProfileId)
+		});
 
-		if (!indexerAvailability.ok) {
-			const errorMessage = indexerAvailability.message || 'No indexers are available';
+		if (!gate.ok) {
 			logger.info(
-				{
-					movieId,
-					code: indexerAvailability.code,
-					message: errorMessage
-				},
+				{ movieId, code: gate.code, message: gate.error },
 				'[SearchOnAdd] Movie search blocked by indexer availability'
 			);
-			onProgress?.('error', errorMessage, { current: 100, total: 100 });
-			return { success: false, error: errorMessage };
+			onProgress?.('error', gate.error, { current: 100, total: 100 });
+			return { success: false, error: gate.error };
 		}
+
+		const { indexerManager } = gate;
 
 		// Build search criteria
 		const movieSearchTitles = await altTitles.getMovieSearchTitlesWithRefresh(movieId, tmdbId);
-		const criteria: SearchCriteria = {
+		const criteria = buildSearchCriteria({
 			searchType: 'movie',
-			query: title,
+			title,
 			tmdbId,
-			imdbId: imdbId ?? undefined,
+			imdbId,
 			year,
-			searchTitles: movieSearchTitles.length > 0 ? movieSearchTitles : [title]
-		};
+			searchTitles: movieSearchTitles
+		});
 
 		// Perform enriched search to get scored releases (automatic - on add)
 		onProgress?.('searching', 'Querying indexers for releases...', { current: 10, total: 100 });
 
-		const searchResult = await indexerManager.searchEnhanced(criteria, {
+		const searchResult = await searchReleases(indexerManager, criteria, {
 			searchSource,
-			enrichment: {
-				scoringProfileId,
-				filterRejected: true,
-				minScore: AUTO_GRAB_MIN_SCORE
-			}
+			scoringProfileId
 		});
 
 		logger.info(
@@ -173,8 +147,10 @@ export async function searchForMovie(
 		if (searchResult.releases.length === 0) {
 			logger.info({ movieId, title }, '[SearchOnAdd] No suitable releases found for movie');
 			onProgress?.('complete', 'No suitable releases found', { current: 100, total: 100 });
-			return { success: false, error: 'No suitable releases found' };
+			return { success: false, error: 'No suitable releases found', indexersQueried: 0 };
 		}
+
+		const indexersQueried = new Set(searchResult.releases.map((r) => r.indexerId)).size;
 
 		onProgress?.('evaluating', `Found ${searchResult.releases.length} releases, evaluating...`, {
 			current: 50,
@@ -207,7 +183,10 @@ export async function searchForMovie(
 					return {
 						success: true,
 						releaseName: release.title,
-						queueItemId: grabResult.download?.queueId
+						queueItemId: grabResult.download?.queueId,
+						indexerId: release.indexerId,
+						indexerName: release.indexerName,
+						indexersQueried
 					};
 				}
 
@@ -223,7 +202,11 @@ export async function searchForMovie(
 				current: 100,
 				total: 100
 			});
-			return { success: false, error: 'No upgrades found - existing file quality is sufficient' };
+			return {
+				success: false,
+				error: 'No upgrades found - existing file quality is sufficient',
+				indexersQueried
+			};
 		}
 
 		// Fill empty buckets (multi-quality) or grab the single best release
@@ -240,6 +223,7 @@ export async function searchForMovie(
 			? effective.filter((r) => filledResolutions.includes(r))
 			: [];
 		let lastGrab: GrabResult | null = null;
+		const rejections: string[] = [];
 
 		for (const release of searchResult.releases) {
 			const res = release.parsed?.resolution as Resolution | undefined;
@@ -259,7 +243,10 @@ export async function searchForMovie(
 				lastGrab = {
 					success: true,
 					releaseName: release.title,
-					queueItemId: grabResult.download?.queueId
+					queueItemId: grabResult.download?.queueId,
+					indexerId: release.indexerId,
+					indexerName: release.indexerName,
+					indexersQueried
 				};
 				// In single-quality mode, one grab is enough.
 				if (!multiQuality) break;
@@ -268,11 +255,15 @@ export async function searchForMovie(
 				continue;
 			}
 
+			rejections.push(grabResult.decision?.rejectionType ?? 'rejected');
 			lastGrab = {
 				success: false,
-				error: grabResult.error ?? grabResult.decision?.reason ?? 'Unknown error'
+				error: grabResult.error ?? grabResult.decision?.reason ?? 'Unknown error',
+				indexersQueried
 			};
-			if (!multiQuality) break;
+			// A single-quality search stops after one *grab*, not after one
+			// rejection: the ranked list holds every tier, so a movie set to 1080p
+			// must still reach its 1080p candidates after the 4K ones are refused.
 		}
 
 		if (lastGrab?.success) {
@@ -287,7 +278,14 @@ export async function searchForMovie(
 			});
 		}
 
-		return lastGrab ?? { success: false, error: 'No releases found' };
+		if (!lastGrab) return { success: false, error: 'No releases found', indexersQueried };
+		if (lastGrab.success) return lastGrab;
+
+		return {
+			success: false,
+			error: summarizeRejections(rejections, lastGrab.error),
+			indexersQueried
+		};
 	} catch (error) {
 		const message = error instanceof Error ? error.message : 'Unknown error';
 		logger.error({ movieId, err: error }, '[SearchOnAdd] Movie search failed');

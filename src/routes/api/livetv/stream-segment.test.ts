@@ -13,18 +13,16 @@ vi.mock('#lib/server/livetv/streaming/StreamUrlCache.js', () => ({
 	HLS_STREAM_TIMEOUT_MS: 20_000,
 	getStreamUrlCache: () => ({
 		getCached: vi.fn(),
+		allowsPrivateLan: vi.fn().mockReturnValue(false),
 		isValid: vi.fn().mockReturnValue(true),
 		refreshStream: refreshStreamMock,
 		// These tests exercise proxy mechanics against provider.test; the
 		// host-binding rule has its own coverage in livetv-host-binding.test.ts.
 		allowHost: vi.fn(),
+		allowHostsFromPlaylist: vi.fn(),
 		hasAllowedHosts: vi.fn().mockReturnValue(true),
 		isHostAllowed: vi.fn().mockReturnValue(true)
 	})
-}));
-
-vi.mock('#lib/server/streaming/url.js', () => ({
-	getBaseUrlAsync: vi.fn().mockResolvedValue('http://cinephage.test')
 }));
 
 describe('Live TV segment proxy', () => {
@@ -151,6 +149,54 @@ describe('Live TV segment proxy', () => {
 		expect(cancelMock).toHaveBeenCalled();
 	});
 
+	it('ends a segment whose source goes silent half way', async () => {
+		vi.useFakeTimers();
+		try {
+			const cancelMock = vi.fn();
+			const piece = new Uint8Array(188 * 4).fill(0x47);
+			let pieces = 0;
+			const body = new ReadableStream<Uint8Array>({
+				async pull(controller) {
+					// Slow is fine: only silence is not.
+					if (pieces++ >= 3) return new Promise(() => {});
+					await new Promise((resolve) => setTimeout(resolve, 4000));
+					controller.enqueue(piece);
+				},
+				cancel: cancelMock
+			});
+			fetchWithTimeoutMock.mockResolvedValue(
+				new Response(body, { status: 200, headers: { 'Content-Type': 'video/mp2t' } })
+			);
+
+			const { GET } = await import('./stream/[lineupId]/[...path]/+server');
+			const response = await GET({
+				params: { lineupId: 'lineup-1', path: 'segment.ts' },
+				url: new URL(
+					'http://cinephage.test/api/livetv/stream/lineup-1/segment.ts?url=https%3A%2F%2Fprovider.test%2Fsegment'
+				),
+				request: new Request('http://cinephage.test/api/livetv/stream/lineup-1/segment.ts')
+			} as Parameters<typeof GET>[0]);
+
+			const reader = response.body!.getReader();
+			let received = 0;
+			const ended = (async () => {
+				for (;;) {
+					const { done, value } = await reader.read();
+					if (done) return;
+					received += value.byteLength;
+				}
+			})().catch((error: Error) => error.message);
+
+			await vi.advanceTimersByTimeAsync(12_000);
+			expect(received).toBe(3 * piece.byteLength);
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(await ended).toBe('The source stopped sending');
+			expect(cancelMock).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('rejects a redirect loop after cancelling each redirect response', async () => {
 		const cancelMock = vi.fn();
 		fetchWithTimeoutMock.mockResolvedValue(
@@ -246,7 +292,9 @@ describe('Live TV segment proxy', () => {
 
 		expect(response.status).toBe(403);
 		expect(fetchWithTimeoutMock).toHaveBeenCalledTimes(1);
-		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith('http://127.0.0.1:8080/private.ts');
+		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith('http://127.0.0.1:8080/private.ts', {
+			allowPrivateLan: false
+		});
 	});
 
 	it('closes a terminal upstream error body before returning it', async () => {
@@ -343,7 +391,7 @@ describe('Live TV segment proxy', () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.get('Content-Type')).toBe('application/vnd.apple.mpegurl');
 		expect(response.headers.get('Content-Length')).toBe('128');
-		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(sourceUrl);
+		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(sourceUrl, { allowPrivateLan: false });
 		expect(fetchWithTimeoutMock).toHaveBeenCalledWith(
 			sourceUrl,
 			expect.objectContaining({ method: 'HEAD' }),
@@ -386,7 +434,33 @@ describe('Live TV segment proxy', () => {
 		} as Parameters<typeof HEAD>[0]);
 
 		expect(response.status).toBe(403);
-		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateUrl);
+		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateUrl, { allowPrivateLan: false });
+	});
+
+	it('writes a nested playlist with addresses relative to itself', async () => {
+		fetchWithTimeoutMock.mockResolvedValue(
+			new Response('#EXTM3U\n#EXTINF:4,\nseg1.ts\n', {
+				status: 200,
+				headers: { 'Content-Type': 'application/vnd.apple.mpegurl' }
+			})
+		);
+		const { GET } = await import('./stream/[lineupId]/[...path]/+server');
+		const url = new URL(
+			'http://tv.test/cinephage/api/livetv/stream/lineup-1/segment.m3u8?url=https%3A%2F%2Fprovider.test%2Fv%2Fa.m3u8&token=t'
+		);
+		const response = await GET({
+			params: { lineupId: 'lineup-1', path: 'segment.m3u8' },
+			url,
+			request: new Request(url)
+		} as Parameters<typeof GET>[0]);
+
+		const segment = (await response.text()).split('\n')[2];
+		const next = new URL(segment, url);
+		expect(next.origin + next.pathname).toBe(
+			'http://tv.test/cinephage/api/livetv/stream/lineup-1/segment.ts'
+		);
+		expect(next.searchParams.get('url')).toBe('https://provider.test/v/seg1.ts');
+		expect(next.searchParams.get('token')).toBe('t');
 	});
 
 	it('fails safely when a sniffed HLS playlist exceeds the response limit', async () => {

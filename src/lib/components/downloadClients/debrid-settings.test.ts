@@ -34,7 +34,10 @@ function formState(overrides: Record<string, unknown> = {}): DownloadClientFormS
 describe('debrid download-client definitions and serialization', () => {
 	it.each([
 		['realdebrid', 'Real-Debrid'],
-		['torbox', 'TorBox']
+		['torbox', 'TorBox'],
+		['debridlink', 'Debrid-Link'],
+		['alldebrid', 'AllDebrid'],
+		['premiumize', 'Premiumize']
 	] as const)('%s is a first-class debrid picker definition', (id, name) => {
 		const definition = clientDefinitions.find((candidate) => candidate.id === id);
 

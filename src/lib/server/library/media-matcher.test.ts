@@ -1502,6 +1502,54 @@ describe('duplicate-file replacement on deliberate (re-)match (issue #627)', () 
 	});
 });
 
+describe('files in the folder of a title of the library', () => {
+	it('go to that title, whatever they are called', async () => {
+		await insertRootFolder('rf', '/mnt/movies', 'movie');
+		await testDb.db.insert(movies).values({
+			id: 'm1',
+			tmdbId: 348,
+			title: 'Alien',
+			path: 'A/Alien (1979)',
+			rootFolderId: 'rf',
+			libraryId: 'lib-1'
+		});
+		await insertUnmatchedFile({
+			id: 'uf',
+			path: '/mnt/movies/A/Alien (1979)/le-huitieme-passager.mkv',
+			rootFolderId: 'rf',
+			mediaType: 'movie'
+		});
+
+		expect(await mediaMatcherService.processUnmatchedFile('uf')).toMatchObject({ matched: true });
+
+		expect(await countMovieFiles('m1')).toBe(1);
+		expect(mocks.searchMovies).not.toHaveBeenCalled();
+	});
+
+	it('are searched for when the movie of that folder has its file', async () => {
+		await insertRootFolder('rf', '/mnt/movies', 'movie');
+		await testDb.db.insert(movies).values({
+			id: 'm1',
+			tmdbId: 348,
+			title: 'Alien',
+			path: 'Alien',
+			rootFolderId: 'rf',
+			libraryId: 'lib-1',
+			hasFile: true
+		});
+		await insertUnmatchedFile({
+			id: 'uf',
+			path: '/mnt/movies/Alien/Aliens.1986.mkv',
+			rootFolderId: 'rf',
+			mediaType: 'movie'
+		});
+		mocks.searchMovies.mockResolvedValue({ results: [] });
+
+		expect(await mediaMatcherService.processUnmatchedFile('uf')).toMatchObject({ matched: false });
+		expect(mocks.searchMovies).toHaveBeenCalled();
+	});
+});
+
 describe('collection tagging on manual match', () => {
 	it('tags a newly-created movie with its TMDB collection', async () => {
 		await insertRootFolder('rf-coll', '/mnt/movies-coll', 'movie');

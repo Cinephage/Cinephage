@@ -1,33 +1,25 @@
+import { releaseMovieFiles } from '#lib/server/library/release-files.js';
 import type { RequestHandler } from './$types.js';
 import { stat } from 'node:fs/promises';
 import { join, resolve, normalize } from 'node:path';
 import { db } from '#lib/server/db/index.js';
-import {
-	downloadHistory,
-	downloadQueue,
-	movies,
-	movieFiles,
-	rootFolders,
-	subtitles
-} from '#lib/server/db/schema.js';
+import { movies, movieFiles, rootFolders, subtitles } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { mediaInfoService } from '#lib/server/library/index.js';
 import { getLanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
 import { monitoringSearchService } from '#lib/server/monitoring/search/MonitoringSearchService.js';
-import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
-import { deleteAllAlternateTitles } from '#lib/server/services/index.js';
 import {
-	deleteDirectoryWithinRoot,
-	deleteFilesWithinRoot,
-	namesRootItself
-} from '#lib/server/filesystem/delete-helpers.js';
+	cancelEntityDownloads,
+	forgetEntity,
+	releaseUnmatchedTracking,
+	removeEntityFromDisk
+} from '#lib/server/library/library-removal.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { movieUpdateSchema } from '#lib/validation/schemas.js';
 import { parseBody } from '#lib/server/api/validate.js';
-import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import {
 	validateRootFolder,
 	getAnimeSubtypeEnforcement
@@ -36,8 +28,6 @@ import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 import { mediaMoveService } from '#lib/server/library/MediaMoveService.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { getLibraryScheduler } from '#lib/server/library/library-scheduler.js';
-import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
-import { resolveMissingAnimeProviderRefs } from '#lib/server/metadata/provider-ref-resolver.js';
 import { persistLinkedProviderTitleVariants } from '#lib/server/metadata/provider-resolution.js';
 import { importService } from '#lib/server/downloadClients/import/index.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
@@ -48,18 +38,6 @@ import {
 	metadataLanguageToLegacy,
 	warnLegacyMetadataLanguage
 } from '#lib/server/metadata/metadata-refresh.js';
-
-function isAnimeMovieSignal(input: {
-	rootFolderPath: string | null;
-	genres: string[] | null;
-	title: string;
-}): boolean {
-	const path = (input.rootFolderPath ?? '').toLowerCase();
-	if (path.includes('/anime/')) return true;
-	const genres = input.genres ?? [];
-	if (genres.some((genre) => genre.toLowerCase() === 'animation')) return true;
-	return /\banime\b/i.test(input.title);
-}
 
 /**
  * GET /api/library/movies/[id]
@@ -86,6 +64,7 @@ export const GET: RequestHandler = async ({ params }) => {
 				rootFolderPath: rootFolders.path,
 				scoringProfileId: movies.scoringProfileId,
 				desiredQualities: movies.desiredQualities,
+				maxResolution: movies.maxResolution,
 				languageProfileId: movies.languageProfileId,
 				monitored: movies.monitored,
 				minimumAvailability: movies.minimumAvailability,
@@ -134,24 +113,6 @@ export const GET: RequestHandler = async ({ params }) => {
 				return null;
 			})
 		]);
-		const providerConfig = await getMetadataProviderConfig();
-		const enrichedProviderRefs = await resolveMissingAnimeProviderRefs({
-			title: movie.title,
-			aliases: [movie.originalTitle ?? ''],
-			year: movie.year,
-			isAnime: isAnimeMovieSignal({
-				rootFolderPath: movie.rootFolderPath ?? null,
-				genres: (movie.genres as string[] | null) ?? null,
-				title: movie.title
-			}),
-			configured: {
-				anilist: providerConfig.animeEnrichmentEnabled,
-				mal: providerConfig.animeEnrichmentEnabled
-			},
-			existingRefs:
-				(movie.providerRefs as Partial<Record<'tmdb' | 'anilist' | 'mal', string>> | null) ??
-				undefined
-		});
 		return Response.json({
 			success: true,
 			movie: {
@@ -161,9 +122,10 @@ export const GET: RequestHandler = async ({ params }) => {
 					movie.metadataLanguageMode,
 					movie.metadataLanguageValue
 				),
-				providerRefs: enrichedProviderRefs,
+				// Missing ones are looked up by `anime-refs`: that takes seconds.
+				providerRefs: movie.providerRefs ?? {},
 				tmdbStatus: releaseInfo?.status ?? null,
-				releaseDate: releaseInfo?.release_date ?? null,
+				releaseDate: releaseInfo?.release_date ?? movie.releaseDate,
 				files: files.map((f) => ({
 					id: f.id,
 					relativePath: f.relativePath,
@@ -175,7 +137,8 @@ export const GET: RequestHandler = async ({ params }) => {
 					quality: f.quality,
 					mediaInfo: f.mediaInfo,
 					releaseGroup: f.releaseGroup,
-					edition: f.edition
+					edition: f.edition,
+					isPlaceholder: f.isPlaceholder
 				})),
 				subtitles: existingSubtitles.map((s) => ({
 					id: s.id,
@@ -193,6 +156,7 @@ export const GET: RequestHandler = async ({ params }) => {
 				subtitleStatus: {
 					satisfied: subtitleStatus.satisfied,
 					missing: subtitleStatus.missing,
+					embeddedOnly: subtitleStatus.embeddedOnly,
 					existing: subtitleStatus.existing
 				},
 				// The profile governing this movie plus where it was resolved
@@ -225,6 +189,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		monitored,
 		scoringProfileId,
 		desiredQualities,
+		maxResolution,
 		minimumAvailability,
 		availabilityDelay,
 		providerRefs,
@@ -285,6 +250,9 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	}
 	if (desiredQualities !== undefined) {
 		updateData.desiredQualities = desiredQualities;
+	}
+	if (maxResolution !== undefined) {
+		updateData.maxResolution = maxResolution;
 	}
 	if (delayProfileId !== undefined) {
 		updateData.delayProfileId = delayProfileId;
@@ -684,6 +652,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 };
 
 // Alias PUT to PATCH for convenience
+/** Update a movie's library item settings */
 export const PUT: RequestHandler = PATCH;
 
 /**
@@ -720,10 +689,7 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 		// track/enroll flow so the torrent resurfaces in Unmatched. Real
 		// grabs (including arr_push-pushed ones) and the client itself are
 		// never touched - only rows explicitly stamped with `origin` qualify.
-		const unmatchedRelease = acquisitionService.releaseUnmatchedQueueItems(
-			{ movieId: params.id },
-			'files unmatched from library'
-		);
+		const unmatchedRelease = releaseUnmatchedTracking({ kind: 'movie', id: params.id });
 
 		// Only require files if not removing from library entirely and there
 		// is no client tracking to release back to Unmatched.
@@ -747,25 +713,18 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 			);
 		}
 
-		// Delete files from disk if requested. A movie whose tracked path IS the
-		// root folder (a loose file at the top of the library) must remove its
-		// own files, never the directory: that would take every other title in
-		// the root with it.
-		if (deleteFiles && movie.rootFolderPath && movie.path) {
-			if (namesRootItself(movie.rootFolderPath, movie.path)) {
-				const removed = await deleteFilesWithinRoot(
-					movie.rootFolderPath,
-					files.map((file) => join(movie.path!, file.relativePath))
-				);
-				logger.debug(
-					{ count: removed.length },
-					'[API] Removed root-level movie files without deleting the library root'
-				);
-			} else {
-				const movieFolder = await deleteDirectoryWithinRoot(movie.rootFolderPath, movie.path);
-				logger.debug({ movieFolder }, '[API] Removed movie folder and all contents');
-			}
+		// An entity tracked at the root removes its own files, never the root.
+		if (deleteFiles) {
+			await removeEntityFromDisk({
+				kind: 'movie',
+				rootFolderPath: movie.rootFolderPath,
+				entityPath: movie.path,
+				relativePaths: files.map((file) => file.relativePath)
+			});
 		}
+
+		// Neither option is "unmatch": hand the files to the Unmatched page.
+		if (!deleteFiles && !removeFromLibrary) releaseMovieFiles(params.id);
 
 		// Delete movie file records from database
 		if (files.length > 0) {
@@ -774,55 +733,9 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 
 		if (removeFromLibrary) {
 			// Cancel active downloads from client before removing
-			const activeQueueItems = await db
-				.select()
-				.from(downloadQueue)
-				.where(eq(downloadQueue.movieId, params.id));
+			await cancelEntityDownloads({ kind: 'movie', id: params.id });
 
-			for (const queueItem of activeQueueItems) {
-				if (queueItem.downloadClientId) {
-					try {
-						const isTorrent = queueItem.protocol === 'torrent';
-						const clientDownloadId = isTorrent
-							? queueItem.infoHash || queueItem.downloadId
-							: queueItem.downloadId || queueItem.infoHash;
-						if (clientDownloadId) {
-							const clientInstance = await getDownloadClientManager().getClientInstance(
-								queueItem.downloadClientId
-							);
-							if (clientInstance) {
-								await clientInstance.removeDownload(clientDownloadId, true);
-							}
-						}
-					} catch (err) {
-						logger.warn(
-							{
-								queueItemId: queueItem.id,
-								error: err instanceof Error ? err.message : 'Unknown'
-							},
-							'[API] Failed to remove download from client'
-						);
-					}
-				}
-				// Delete queue record - cancel the acquisition intent first so the
-				// slot is released rather than leaking until restart.
-				acquisitionService.cancelByQueueId(queueItem.id, 'media removed from library');
-				await db.delete(downloadQueue).where(eq(downloadQueue.id, queueItem.id));
-			}
-
-			// Preserve activity audit trail after media row is deleted (FKs become null on delete)
-			await db
-				.update(downloadHistory)
-				.set({ status: 'removed', statusReason: null })
-				.where(eq(downloadHistory.movieId, params.id));
-
-			// Delete alternate titles (not cascaded automatically)
-			await deleteAllAlternateTitles('movie', params.id);
-
-			// Delete the movie from database - CASCADE will handle:
-			// - subtitles, downloadQueue, pendingReleases, blocklist, etc.
-			await db.delete(movies).where(eq(movies.id, params.id));
-			libraryMediaEvents.emitMovieUpdated(params.id);
+			await forgetEntity({ kind: 'movie', id: params.id });
 
 			logger.info({ movieId: params.id }, '[API] Removed movie from library');
 			return Response.json({ success: true, removed: true });

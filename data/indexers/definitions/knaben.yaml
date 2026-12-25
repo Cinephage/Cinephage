@@ -14,12 +14,16 @@ links:
 caps:
   modes:
     search: [q]
+    music-search: [q]
     movie-search: [q]
     tv-search: [q]
   categories:
     '2000': Movies
     '2030': Movies/SD
     '2040': Movies/HD
+    '3000': Audio
+    '3010': Audio/MP3
+    '3040': Audio/Lossless
     '5000': TV
     '5040': TV/HD
     '6000': XXX
@@ -45,6 +49,15 @@ caps:
     - id: '3004000'
       cat: '2030'
       desc: Movies / DVD
+    - id: '1000000'
+      cat: '3000'
+      desc: Audio
+    - id: '1001000'
+      cat: '3010'
+      desc: Audio / MP3
+    - id: '1002000'
+      cat: '3040'
+      desc: Audio / Lossless
     - id: '2000000'
       cat: '5000'
       desc: TV
@@ -88,6 +101,20 @@ search:
         size: '150'
         hide_unsafe: 'true'
         hide_xxx: '{{ if .Config.hide_xxx }}true{{ else }}false{{ end }}'
+
+    # Music search
+    - path: /v1
+      method: post
+      categories: [Audio]
+      inputs:
+        query: '{{ .Keywords }}'
+        search_field: title
+        categories: '[1000000, 1001000, 1002000]'
+        order_by: seeders
+        order_direction: desc
+        size: '150'
+        hide_unsafe: 'true'
+        hide_xxx: 'true'
 
     # XXX search - override hide_xxx so adult searches always return adult results
     # regardless of the user's "Hide XXX Content" preference for general browsing

@@ -124,8 +124,11 @@ export const SECRET_FIELD_SPECS: SecretFieldSpec[] = [
 			'tmdb_api_key',
 			'tvdb_api_key',
 			'tvdb_api_pin',
+			'omdb_api_key',
+			'trakt_client_secret',
 			'jackett_connection',
-			'prowlarr_connection'
+			'prowlarr_connection',
+			'mail_server'
 		]
 	},
 	{
@@ -145,6 +148,20 @@ export const SECRET_FIELD_SPECS: SecretFieldSpec[] = [
 		table: 'nzb_stream_mounts',
 		idColumn: 'id',
 		scalarFields: ['password']
+	},
+	{
+		// One envelope per connection holds the whole provider config, so a new
+		// agent needs no new secret registry entry.
+		purpose: 'notification-config',
+		table: 'notification_connections',
+		idColumn: 'id',
+		scalarFields: ['config']
+	},
+	{
+		purpose: 'watchlist-token',
+		table: 'watchlist_accounts',
+		idColumn: 'id',
+		scalarFields: ['access_token', 'refresh_token']
 	}
 ];
 

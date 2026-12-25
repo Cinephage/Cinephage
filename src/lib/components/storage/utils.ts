@@ -1,6 +1,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { formatDisplayDate } from '#lib/utils/format.js';
 
+import { withBase } from '#lib/paths.js';
 export { formatBytes } from '#lib/utils/format.js';
 
 export type InsightSeverity = 'info' | 'warning' | 'critical';
@@ -41,7 +42,7 @@ export function severityBadgeClass(severity: InsightSeverity): string {
  */
 export async function dismissInsight(insightId: string): Promise<boolean> {
 	try {
-		const response = await fetch(`/api/storage/insights/${insightId}/dismiss`, {
+		const response = await fetch(withBase(`/api/storage/insights/${insightId}/dismiss`), {
 			method: 'POST'
 		});
 		const data = await response.json();
@@ -64,7 +65,10 @@ export function insightTypeLabel(type: string): string {
 		'filename-duplicates': 'Filename Dupes',
 		'quality-below-cutoff': 'Quality',
 		'broken-paths': 'Broken Paths',
-		'health-issues': 'Health'
+		'health-issues': 'Health',
+		'redundant-quality-tiers': 'Extra Tiers',
+		'missing-subtitles': 'Subtitles',
+		'naming-mismatch': 'Naming'
 	};
 	return labels[type] ?? type;
 }
@@ -93,10 +97,11 @@ export function badgeToneColor(tone: string): string {
 const FILTERABLE_INSIGHT_LINKS: Record<string, string> = {
 	'missing-from-media-server': '/settings/monitoring/status/media',
 	unplayed: '/settings/monitoring/status/media',
-	'duplicate-items': '/library/movies',
+	'duplicate-items': '/settings/monitoring/status/media',
 	'filename-duplicates': '/library/movies',
-	'quality-below-cutoff': '/library/movies',
-	'redundant-quality-tiers': '/library/movies'
+	'quality-below-cutoff': '/settings/monitoring/status/media',
+	'redundant-quality-tiers': '/library/movies',
+	'missing-subtitles': '/library/movies'
 };
 
 // Insight types whose items don't correspond to filterable rows on an
@@ -106,7 +111,8 @@ const FILTERABLE_INSIGHT_LINKS: Record<string, string> = {
 const STATIC_INSIGHT_LINKS: Record<string, string> = {
 	'orphaned-files': '/library/unmatched',
 	'broken-paths': '/settings/monitoring/status/folders',
-	'health-issues': '/settings/monitoring/status/folders'
+	'health-issues': '/settings/monitoring/status/folders',
+	'naming-mismatch': '/settings/library/naming/rename'
 };
 
 // untracked-by-cinephage has no destination at all: its items aren't in
@@ -145,6 +151,7 @@ export type LibraryBreakdownItem = {
 	detachedItemCount?: number;
 	defaultSearchOnAdd?: boolean;
 	defaultWantsSubtitles?: boolean;
+	defaultEpisodeOrdering?: 'tmdb' | 'tvmaze' | 'tvdb' | 'imdb';
 	unmatchedCount?: number;
 	needsScan?: boolean;
 	scanMode?: string | null;
@@ -168,6 +175,16 @@ export type RootFolderBreakdownItem = {
 	lastScanStatus?: string | null;
 	needsScan?: boolean;
 	freeRatio?: number | null;
+	/** Identifies the filesystem the folder lives on; folders sharing one share a key. */
+	filesystemId?: string | null;
+};
+
+/** Capacity of the distinct filesystems behind the root folders, each counted once. */
+export type StorageCapacity = {
+	totalBytes: number;
+	freeBytes: number;
+	usedBytes: number;
+	filesystemCount: number;
 };
 
 export type StorageSummary = {
@@ -175,11 +192,14 @@ export type StorageSummary = {
 	moviesUsedBytes: number;
 	tvUsedBytes: number;
 	subtitlesUsedBytes: number;
+	musicUsedBytes: number;
+	albumCount: number;
 	movieCount: number;
 	seriesCount: number;
 	subtitleCount: number;
 	libraryBreakdown: LibraryBreakdownItem[];
 	rootFolderBreakdown: RootFolderBreakdownItem[];
+	capacity: StorageCapacity;
 	health: {
 		librariesWithoutRootFolder: number;
 		inaccessibleRootFolders: number;
@@ -238,7 +258,12 @@ export const DISK_SEGMENT_STYLES = {
 export function libraryHref(
 	item: Pick<LibraryBreakdownItem, 'mediaType' | 'slug' | 'isDefault'>
 ): string {
-	const base = item.mediaType === 'movie' ? '/library/movies' : '/library/tv';
+	const base =
+		item.mediaType === 'movie'
+			? '/library/movies'
+			: item.mediaType === 'music'
+				? '/library/music'
+				: '/library/tv';
 	return item.isDefault ? base : `${base}?library=${item.slug}`;
 }
 
@@ -277,18 +302,30 @@ export function getRootFolderTotalBytes(item: RootFolderBreakdownItem): number |
 	return item.totalSpaceBytes;
 }
 
-export function getUsedRatio(item: RootFolderBreakdownItem): number | null {
+/**
+ * Denominator for a folder's usage bar: the filesystem's real size. Tracked
+ * bytes + free space is only a fallback - it ignores everything else stored
+ * on the volume and overstates the tracked share.
+ */
+function getUsageDenominator(item: RootFolderBreakdownItem): number | null {
+	const total = getRootFolderTotalBytes(item);
+	if (total && total > 0) return total;
 	if (item.freeSpaceBytes === null || item.freeSpaceBytes === undefined) return null;
-	const totalBytes = item.usedBytes + Number(item.freeSpaceBytes);
-	if (totalBytes <= 0) return null;
-	return item.usedBytes / totalBytes;
+	const fallback = item.usedBytes + Number(item.freeSpaceBytes);
+	return fallback > 0 ? fallback : null;
+}
+
+export function getUsedRatio(item: RootFolderBreakdownItem): number | null {
+	const totalBytes = getUsageDenominator(item);
+	if (!totalBytes) return null;
+	return Math.min(1, item.usedBytes / totalBytes);
 }
 
 export function getFreeRatio(item: RootFolderBreakdownItem): number | null {
 	if (item.freeSpaceBytes === null || item.freeSpaceBytes === undefined) return null;
-	const totalBytes = item.usedBytes + Number(item.freeSpaceBytes);
-	if (totalBytes <= 0) return null;
-	return Number(item.freeSpaceBytes) / totalBytes;
+	const totalBytes = getUsageDenominator(item);
+	if (!totalBytes) return null;
+	return Math.min(1, Number(item.freeSpaceBytes) / totalBytes);
 }
 
 export function getNonCinephageUsedBytes(item: RootFolderBreakdownItem): number | null {

@@ -2,9 +2,12 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fsPromises from 'node:fs/promises';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper';
 import {
+	episodeFiles,
+	episodes,
 	movieFiles,
 	movies,
 	rootFolders,
+	series,
 	subtitleHistory,
 	subtitleProviders,
 	subtitles
@@ -64,6 +67,11 @@ vi.mock('./SubtitleProviderManager', () => ({
 	})
 }));
 
+const extractEmbeddedMock = vi.hoisted(() => vi.fn());
+vi.mock('../embedded/extract.js', () => ({
+	extractEmbeddedSubtitle: extractEmbeddedMock
+}));
+
 vi.mock('./SubtitleSyncService', () => ({
 	getSubtitleSyncService: () => ({
 		syncSubtitle: syncSubtitleMock
@@ -71,6 +79,7 @@ vi.mock('./SubtitleSyncService', () => ({
 }));
 
 const { SubtitleDownloadService } = await import('./SubtitleDownloadService');
+const { CandidateRefusedError } = await import('../acquisition.js');
 const mockedWriteFile = fsPromises.writeFile as unknown as ReturnType<typeof vi.fn>;
 const mockedRename = fsPromises.rename as unknown as ReturnType<typeof vi.fn>;
 
@@ -140,6 +149,52 @@ async function seedMovie(): Promise<string> {
 	return movieId;
 }
 
+/** Three episodes of one season, each with its own file. */
+async function seedSeason(): Promise<string[]> {
+	await testDb.db.insert(subtitleProviders).values({
+		id: 'provider-1',
+		name: 'Test Provider',
+		implementation: 'subdl',
+		enabled: true,
+		priority: 1,
+		requestsPerMinute: 60
+	});
+	await testDb.db.insert(rootFolders).values({
+		id: 'root-tv',
+		name: 'TV',
+		path: ROOT_PATH,
+		mediaType: 'tv'
+	});
+	await testDb.db.insert(series).values({
+		id: 'series-1',
+		tmdbId: 1,
+		title: 'Show',
+		path: 'Show (2020)',
+		rootFolderId: 'root-tv'
+	});
+	const ids: string[] = [];
+	for (const episodeNumber of [1, 2, 3]) {
+		const id = `episode-${episodeNumber}`;
+		await testDb.db.insert(episodes).values({
+			id,
+			seriesId: 'series-1',
+			seasonNumber: 1,
+			episodeNumber,
+			title: `Episode ${episodeNumber}`
+		});
+		await testDb.db.insert(episodeFiles).values({
+			id: `file-${episodeNumber}`,
+			seriesId: 'series-1',
+			seasonNumber: 1,
+			episodeIds: [id],
+			relativePath: `Season 01/Show.S01E0${episodeNumber}.mkv`
+		});
+		ids.push(id);
+	}
+	await fsPromises.mkdir(`${ROOT_PATH}/Show (2020)/Season 01`, { recursive: true });
+	return ids;
+}
+
 async function seedMultiFileMovie(): Promise<{
 	movieId: string;
 	file2160pId: string;
@@ -194,6 +249,9 @@ describe('SubtitleDownloadService', () => {
 		testDb.db.delete(subtitles).run();
 		testDb.db.delete(movieFiles).run();
 		testDb.db.delete(movies).run();
+		testDb.db.delete(episodeFiles).run();
+		testDb.db.delete(episodes).run();
+		testDb.db.delete(series).run();
 		testDb.db.delete(rootFolders).run();
 		testDb.db.delete(subtitleProviders).run();
 
@@ -204,6 +262,7 @@ describe('SubtitleDownloadService', () => {
 		recordErrorMock.mockReset().mockResolvedValue(undefined);
 		syncSubtitleMock.mockReset();
 		notifierQueueUpdateMock.mockReset();
+		extractEmbeddedMock.mockReset();
 		mockedWriteFile.mockClear();
 		mockedRename.mockClear();
 		mockLogger.info.mockClear();
@@ -223,6 +282,8 @@ describe('SubtitleDownloadService', () => {
 
 	afterAll(async () => {
 		await fsPromises.rm(ROOT_PATH, { recursive: true, force: true });
+		// The symlink-escape test writes a sibling directory outside the root.
+		await fsPromises.rm(`${ROOT_PATH}-outside`, { recursive: true, force: true });
 		destroyTestDb(testDb);
 	});
 
@@ -410,6 +471,20 @@ describe('SubtitleDownloadService', () => {
 		expect(rows[0].format).toBe('ass');
 	});
 
+	it('saves a Windows-1252 subtitle as UTF-8 with its accents', async () => {
+		const movieId = await seedMovie();
+		const service = SubtitleDownloadService.getInstance();
+		providerDownloadMock.mockResolvedValue(
+			Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nDéjà façonné\n', 'latin1')
+		);
+
+		const result = await service.downloadForMovie(movieId, buildSearchResult());
+
+		const saved = await fsPromises.readFile(result.path, 'utf-8');
+		expect(saved).toContain('Déjà façonné');
+		expect(saved).not.toContain('�');
+	});
+
 	it('detects VTT content', async () => {
 		const movieId = await seedMovie();
 		const service = SubtitleDownloadService.getInstance();
@@ -457,6 +532,33 @@ describe('SubtitleDownloadService', () => {
 
 		const saved = await fsPromises.readFile(result.path, 'utf-8');
 		expect(saved).toContain('ENGLISH');
+	});
+
+	it('downloads a season pack once, and never again for an episode it lacks', async () => {
+		const [first, second, missing] = await seedSeason();
+		const service = SubtitleDownloadService.getInstance();
+		providerDownloadMock.mockResolvedValue(
+			buildZip({ 'Show.S01E01.srt': SRT_CONTENT, 'Show.S01E02.srt': SRT_CONTENT })
+		);
+		const pack = buildSearchResult({ providerSubtitleId: 'season-pack' });
+
+		await service.downloadForEpisode(first, pack);
+		await service.downloadForEpisode(second, pack);
+		await expect(service.downloadForEpisode(missing, pack)).rejects.toThrow('no entry for S01E03');
+		expect(providerDownloadMock).toHaveBeenCalledTimes(1);
+
+		// The next run finds the pack again: it is refused without a download, even
+		// when the archive itself is no longer kept.
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 6 * 60 * 60 * 1000 });
+		try {
+			await expect(service.downloadForEpisode(missing, pack)).rejects.toBeInstanceOf(
+				CandidateRefusedError
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+		expect(providerDownloadMock).toHaveBeenCalledTimes(1);
+		expect(acquireRateLimitMock).toHaveBeenCalledTimes(1);
 	});
 
 	it('uses the sole entry from a single-entry zip archive', async () => {
@@ -682,5 +784,76 @@ describe('SubtitleDownloadService', () => {
 		const rows = await testDb.db.select().from(subtitles);
 		expect(rows).toHaveLength(2);
 		expect(rows.find((row) => row.id === 'legacy-sub')).toBeTruthy();
+	});
+
+	describe('embedded extraction', () => {
+		const requirement = { tag: 'fr', variant: 'regular' as const, accessibility: 'any' as const };
+		const opts = { allowText: true, allowImage: false };
+
+		it('writes the track next to the video, records it as extracted and does not sync it', async () => {
+			const movieId = await seedMovie();
+			extractEmbeddedMock.mockResolvedValue({
+				content: Buffer.from(SRT_CONTENT),
+				format: 'srt',
+				track: {
+					index: 6,
+					codec: 'subrip',
+					kind: 'text',
+					language: 'fr',
+					forced: false,
+					hearingImpaired: false,
+					commentary: false
+				},
+				method: 'copy',
+				cueCount: 120
+			});
+
+			const service = SubtitleDownloadService.getInstance();
+			const result = await service.extractEmbeddedForMovie(movieId, requirement, opts);
+
+			expect(extractEmbeddedMock).toHaveBeenCalledWith(
+				expect.stringMatching(/Test Movie \(2024\)[\\/]Test\.Movie\.2024\.mkv$/),
+				requirement,
+				opts
+			);
+			expect(result?.path).toMatch(/Test\.Movie\.2024\.fr\.srt$/);
+			expect(result?.wasSynced).toBe(false);
+			expect(syncSubtitleMock).not.toHaveBeenCalled();
+			expect(await fsPromises.readFile(result!.path, 'utf8')).toBe(SRT_CONTENT);
+
+			const [row] = await testDb.db.select().from(subtitles);
+			expect(row).toMatchObject({
+				language: 'fr',
+				providerId: null,
+				providerSubtitleId: 'stream:6',
+				matchScore: null,
+				movieFileId: 'movie-file-1'
+			});
+			const [history] = await testDb.db.select().from(subtitleHistory);
+			expect(history).toMatchObject({ action: 'extracted', providerName: 'Embedded track' });
+		});
+
+		it('does not read the file when its scanned subtitle languages cannot match', async () => {
+			const movieId = await seedMovie();
+			await testDb.db
+				.update(movieFiles)
+				.set({ mediaInfo: { subtitleLanguages: ['eng', 'spa'] } as never });
+
+			const service = SubtitleDownloadService.getInstance();
+			const result = await service.extractEmbeddedForMovie(movieId, requirement, opts);
+
+			expect(result).toBeNull();
+			expect(extractEmbeddedMock).not.toHaveBeenCalled();
+		});
+
+		it('returns null when the video has no matching track', async () => {
+			const movieId = await seedMovie();
+			extractEmbeddedMock.mockResolvedValue(null);
+
+			const service = SubtitleDownloadService.getInstance();
+
+			expect(await service.extractEmbeddedForMovie(movieId, requirement, opts)).toBeNull();
+			expect(await testDb.db.select().from(subtitles)).toHaveLength(0);
+		});
 	});
 });

@@ -72,9 +72,14 @@ export interface TaskStreamEvents {
  * Reads the interval from settings, calculates based on completion time.
  */
 async function getNextRunTimeForTask(taskId: string, completionTime: Date): Promise<string | null> {
-	const interval = await taskSettingsService.getTaskInterval(taskId);
-	if (interval === null) return null;
-	return new Date(completionTime.getTime() + interval * 60 * 60 * 1000).toISOString();
+	try {
+		const interval = await taskSettingsService.getTaskInterval(taskId);
+		if (interval === null) return null;
+		return new Date(completionTime.getTime() + interval * 60 * 60 * 1000).toISOString();
+	} catch {
+		// The page still has to learn that the task is over.
+		return null;
+	}
 }
 
 /**

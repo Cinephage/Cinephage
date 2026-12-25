@@ -1,9 +1,22 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 	import { onMount } from 'svelte';
-	import { Loader2, Check, X, RotateCcw, BadgeCheck, Inbox, Clock, Trash2 } from '@lucide/svelte';
+	import {
+		Loader2,
+		Check,
+		X,
+		RotateCcw,
+		BadgeCheck,
+		EighthNotes,
+		Inbox,
+		Clock,
+		Trash2
+	} from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
 	import {
@@ -21,11 +34,25 @@
 	} from '#lib/api/requests.js';
 	import RequestStatusBadge from '#lib/components/requests/RequestStatusBadge.svelte';
 	import QuotaSummary from '#lib/components/requests/QuotaSummary.svelte';
+	import ReportList from '#lib/components/problem-reports/ReportList.svelte';
+	import { listReports } from '#lib/api/problem-reports.js';
+	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import { ModalHeader, ModalFooter, ConfirmationModal } from '#lib/components/ui/modal/index.js';
 
 	let { data }: { data: PageData } = $props();
 	const isAdmin = $derived(data.role === 'admin');
+
+	// In the URL, so a notification can point at the reports.
+	const view = $derived(page.url.searchParams.get('view') === 'reports' ? 'reports' : 'requests');
+	let openReports = $state(0);
+
+	function showView(next: 'requests' | 'reports') {
+		void goto(resolvePath(next === 'reports' ? '/requests?view=reports' : '/requests'), {
+			replaceState: true
+		});
+	}
 
 	let loading = $state(true);
 	let rows = $state<Array<MediaRequest & { requestedByName?: string | null }>>([]);
@@ -36,7 +63,7 @@
 	let filter = $state<'all' | 'pending' | 'approved' | 'fulfilled' | 'failed' | 'declined'>(
 		data.role === 'admin' ? 'pending' : 'all'
 	);
-	let mediaFilter = $state<'all' | 'movie' | 'series'>('all');
+	let mediaFilter = $state<'all' | 'movie' | 'series' | 'music'>('all');
 	let selected = new SvelteSet<string>();
 	let showDeclineModal = $state(false);
 	let declineTarget = $state<string | 'bulk' | null>(null);
@@ -81,8 +108,11 @@
 	});
 
 	onMount(() => {
+		void listReports()
+			.then((result) => (openReports = result.openCount))
+			.catch(() => {});
 		// Live refresh: the stream carries a nudge only, so re-fetch on event.
-		const source = new EventSource('/api/requests/stream');
+		const source = new EventSource(withBase('/api/requests/stream'));
 		source.addEventListener('requests:refresh', () => {
 			void load();
 		});
@@ -184,9 +214,14 @@
 	}
 
 	function detailHref(row: MediaRequest): string {
-		return row.mediaType === 'movie'
-			? `/discover/movie/${row.tmdbId}`
-			: `/discover/tv/${row.tmdbId}`;
+		if (row.mediaType === 'music') {
+			if (row.albumId) return resolvePath(`/library/music/${row.albumId}`);
+			const albumRef = row.mbid ?? (row.deezerAlbumId && `deezer-album-${row.deezerAlbumId}`);
+			return resolvePath(albumRef ? `/discover/music/${albumRef}` : '/requests');
+		}
+		return resolvePath(
+			row.mediaType === 'movie' ? `/discover/movie/${row.tmdbId}` : `/discover/tv/${row.tmdbId}`
+		);
 	}
 
 	/** Decided requests can be cleared from the list outright. */
@@ -206,6 +241,12 @@
 	}
 </script>
 
+<svelte:head>
+	<title
+		>{isAdmin ? m.requests_allRequests() : m.requests_myRequests()} - {m.common_appName()}</title
+	>
+</svelte:head>
+
 <div class="space-y-6">
 	<!-- Header -->
 	<div class="flex items-center justify-between">
@@ -216,235 +257,330 @@
 			</h1>
 			<p class="text-base-content/70">{m.requests_pageSubtitle()}</p>
 		</div>
-		{#if isAdmin && counts && counts.counts.pending > 0}
-			<span class="badge gap-1.5 font-medium badge-warning">
-				<Clock class="h-4 w-4" />
-				{m.requests_pendingCount({ count: counts.counts.pending })}
-			</span>
-		{/if}
+		<div class="flex items-center gap-2">
+			{#if isAdmin && counts && counts.counts.pending > 0}
+				<span class="badge gap-1.5 font-medium badge-warning">
+					<Clock class="h-4 w-4" />
+					{m.requests_pendingCount({ count: counts.counts.pending })}
+				</span>
+			{/if}
+			<!-- Desktop only: mobile already has a bell inline in its own
+			     app-bar header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
+		</div>
 	</div>
 
-	{#if !isAdmin && counts}
-		<div class="grid gap-2 sm:grid-cols-2">
-			<QuotaSummary quota={counts.quota.movie} type="movie" />
-			<QuotaSummary quota={counts.quota.tv} type="tv" />
-		</div>
-	{/if}
-
-	<!-- Awaiting-target hint: these requests park until a writable
-	     destination exists; the sweep retries them automatically. -->
-	{#if counts && counts.counts.awaiting_target > 0}
-		<div
-			class="flex items-start gap-2 rounded-xl border border-warning/25 bg-warning/10 px-3.5 py-2.5 text-sm text-warning"
+	<div class="tabs-border tabs">
+		<button
+			type="button"
+			class="tab {view === 'requests' ? 'tab-active' : ''}"
+			onclick={() => showView('requests')}
 		>
-			<Clock class="mt-0.5 h-4 w-4 shrink-0" />
-			<span>
-				{m.requests_awaitingHint()}
-				{m.requests_awaitingTargetHint()}
-			</span>
-		</div>
-	{/if}
+			{m.problems_tabRequests()}
+		</button>
+		<button
+			type="button"
+			class="tab gap-1.5 {view === 'reports' ? 'tab-active' : ''}"
+			onclick={() => showView('reports')}
+		>
+			{m.problems_tabReports()}
+			{#if openReports > 0}
+				<span class="badge badge-sm badge-warning">{openReports}</span>
+			{/if}
+		</button>
+	</div>
 
-	<!-- Toolbar -->
-	<div class="flex flex-wrap items-center gap-3">
-		<div class="tabs-boxed tabs w-fit">
-			{#each filters as f (f.key)}
+	{#if view === 'reports'}
+		<ReportList {isAdmin} bind:openCount={openReports} />
+	{:else}
+		{#if !isAdmin && counts}
+			<div class="grid gap-2 sm:grid-cols-3">
+				<QuotaSummary quota={counts.quota.movie} type="movie" />
+				<QuotaSummary quota={counts.quota.tv} type="tv" />
+				<QuotaSummary quota={counts.quota.music} type="music" />
+			</div>
+		{/if}
+
+		<!-- Awaiting-target hint: these requests park until a writable
+	     destination exists; the sweep retries them automatically. -->
+		{#if counts && counts.counts.awaiting_target > 0}
+			<div
+				class="flex items-start gap-2 rounded-xl border border-warning/25 bg-warning/10 px-3.5 py-2.5 text-sm text-warning"
+			>
+				<Clock class="mt-0.5 h-4 w-4 shrink-0" />
+				<span>
+					{m.requests_awaitingHint()}
+					{m.requests_awaitingTargetHint()}
+				</span>
+			</div>
+		{/if}
+
+		<!-- Toolbar -->
+		<div class="flex flex-wrap items-center gap-3">
+			<div class="tabs-boxed tabs w-fit">
+				{#each filters as f (f.key)}
+					<button
+						type="button"
+						class="tab {filter === f.key ? 'tab-active' : ''}"
+						onclick={() => (filter = f.key)}
+					>
+						{f.label}
+					</button>
+				{/each}
+			</div>
+			<select class="select w-34 select-sm" bind:value={mediaFilter}>
+				<option value="all">{m.requests_mediaAll()}</option>
+				<option value="movie">{m.requests_movies()}</option>
+				<option value="series">{m.requests_series()}</option>
+				<option value="music">{m.nav_music()}</option>
+			</select>
+		</div>
+
+		<!-- Selection toolbar (admin, replaces the floating bulk bar) -->
+		{#if isAdmin && selected.size > 0}
+			<div class="flex flex-wrap items-center gap-2">
+				<span class="text-xs text-base-content/60">
+					{m.requests_selectedCount({ count: selected.size })}
+				</span>
+				<div class="divider mx-1 divider-horizontal h-6"></div>
 				<button
 					type="button"
-					class="tab {filter === f.key ? 'tab-active' : ''}"
-					onclick={() => (filter = f.key)}
+					class="btn btn-ghost text-success btn-xs"
+					disabled={acting}
+					onclick={bulkApprove}
 				>
-					{f.label}
+					<Check class="h-3.5 w-3.5" />
+					{m.requests_approve()}
 				</button>
-			{/each}
-		</div>
-		<select class="select w-34 select-sm" bind:value={mediaFilter}>
-			<option value="all">{m.requests_mediaAll()}</option>
-			<option value="movie">{m.requests_movies()}</option>
-			<option value="series">{m.requests_series()}</option>
-		</select>
-	</div>
+				<button
+					type="button"
+					class="btn btn-ghost text-error btn-xs"
+					disabled={acting}
+					onclick={() => openDecline('bulk')}
+				>
+					<X class="h-3.5 w-3.5" />
+					{m.requests_decline()}
+				</button>
+				<div class="ml-auto"></div>
+				<button type="button" class="btn btn-ghost btn-xs" onclick={() => selected.clear()}>
+					{m.action_cancel()}
+				</button>
+			</div>
+		{/if}
 
-	<!-- Selection toolbar (admin, replaces the floating bulk bar) -->
-	{#if isAdmin && selected.size > 0}
-		<div class="flex flex-wrap items-center gap-2">
-			<span class="text-xs text-base-content/60">
-				{m.requests_selectedCount({ count: selected.size })}
-			</span>
-			<div class="divider mx-1 divider-horizontal h-6"></div>
-			<button
-				type="button"
-				class="btn btn-ghost text-success btn-xs"
-				disabled={acting}
-				onclick={bulkApprove}
-			>
-				<Check class="h-3.5 w-3.5" />
-				{m.requests_approve()}
-			</button>
-			<button
-				type="button"
-				class="btn btn-ghost text-error btn-xs"
-				disabled={acting}
-				onclick={() => openDecline('bulk')}
-			>
-				<X class="h-3.5 w-3.5" />
-				{m.requests_decline()}
-			</button>
-			<div class="ml-auto"></div>
-			<button type="button" class="btn btn-ghost btn-xs" onclick={() => selected.clear()}>
-				{m.action_cancel()}
-			</button>
-		</div>
-	{/if}
-
-	<!-- List -->
-	{#if loading}
-		<div class="flex items-center justify-center py-12">
-			<Loader2 class="h-5 w-5 animate-spin text-base-content/40" />
-		</div>
-	{:else if rows.length === 0}
-		<div class="py-12 text-center text-base-content/60">
-			<Inbox class="mx-auto mb-4 h-12 w-12 opacity-40" />
-			<p class="text-lg font-medium">{m.requests_empty()}</p>
-			<p class="mt-1 text-sm">{m.requests_emptyHint()}</p>
-		</div>
-	{:else}
-		<div class="overflow-x-auto">
-			<table class="table table-sm">
-				<thead>
-					<tr>
-						{#if isAdmin}
-							<th class="w-10"></th>
-						{/if}
-						<th>{m.requests_colTitle()}</th>
-						<th>{m.requests_colStatus()}</th>
-						{#if isAdmin}
-							<th>{m.requests_colRequestedBy()}</th>
-						{/if}
-						<th>{m.requests_colRequested()}</th>
-						<th class="w-10"></th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each rows as row (row.id)}
-						<tr class="hover {selected.has(row.id) ? 'bg-primary/[0.04]' : ''}">
+		<!-- List -->
+		{#if loading}
+			<div class="flex items-center justify-center py-12">
+				<Loader2 class="h-5 w-5 animate-spin text-base-content/40" />
+			</div>
+		{:else if rows.length === 0}
+			<div class="py-12 text-center text-base-content/60">
+				<Inbox class="mx-auto mb-4 h-12 w-12 opacity-40" />
+				<p class="text-lg font-medium">{m.requests_empty()}</p>
+				<p class="mt-1 text-sm">{m.requests_emptyHint()}</p>
+			</div>
+		{:else}
+			<div class="overflow-x-auto">
+				<table class="table table-sm">
+					<thead>
+						<tr>
 							{#if isAdmin}
-								<td class="w-10">
-									<input
-										type="checkbox"
-										class="checkbox checkbox-xs checkbox-primary"
-										checked={selected.has(row.id)}
-										onchange={() => toggleSelected(row.id)}
-										aria-label={row.title}
-									/>
-								</td>
+								<th class="w-10"></th>
 							{/if}
-							<td>
-								<div class="flex items-center gap-3">
-									<div class="w-8 shrink-0 overflow-hidden rounded">
-										{#if row.posterPath}
-											<img
-												src="https://image.tmdb.org/t/p/w92{row.posterPath}"
-												alt=""
-												loading="lazy"
-												class="aspect-2/3 w-full object-cover"
-											/>
-										{:else}
-											<div
-												class="flex aspect-2/3 w-full items-center justify-center bg-base-300 text-base-content/30"
-											>
-												<Inbox class="h-3.5 w-3.5" />
-											</div>
-										{/if}
-									</div>
-									<div class="min-w-0">
-										<div class="flex items-center gap-2">
-											<a href={detailHref(row)} class="flex items-center gap-2 hover:text-primary">
-												<span class="max-w-48 truncate font-medium" title={row.title}>
-													{row.title}
-												</span>
-												{#if row.year}
-													<span class="text-base-content/60">({row.year})</span>
+							<th>{m.requests_colTitle()}</th>
+							<th>{m.requests_colStatus()}</th>
+							{#if isAdmin}
+								<th>{m.requests_colRequestedBy()}</th>
+							{/if}
+							<th>{m.requests_colRequested()}</th>
+							<th class="w-10"></th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each rows as row (row.id)}
+							<tr class="hover {selected.has(row.id) ? 'bg-primary/4' : ''}">
+								{#if isAdmin}
+									<td class="w-10">
+										<input
+											type="checkbox"
+											class="checkbox checkbox-xs checkbox-primary"
+											checked={selected.has(row.id)}
+											onchange={() => toggleSelected(row.id)}
+											aria-label={row.title}
+										/>
+									</td>
+								{/if}
+								<td>
+									<div class="flex items-center gap-3">
+										<div class="w-8 shrink-0 overflow-hidden rounded">
+											{#if row.mediaType === 'music'}
+												{#if row.coverUrl}
+													<img
+														src={withBase(row.coverUrl)}
+														alt=""
+														loading="lazy"
+														class="aspect-square w-full object-cover"
+													/>
+												{:else}
+													<div
+														class="flex aspect-square w-full items-center justify-center bg-base-300 text-base-content/30"
+													>
+														<EighthNotes class="h-3.5 w-3.5" />
+													</div>
 												{/if}
-											</a>
-											{#if row.autoApproved}
-												<span class="badge badge-outline badge-xs">{m.requests_autoApproved()}</span
+											{:else if row.posterPath}
+												<img
+													src={withBase(`/api/images/tmdb/w92${row.posterPath}`)}
+													alt=""
+													loading="lazy"
+													class="aspect-2/3 w-full object-cover"
+												/>
+											{:else}
+												<div
+													class="flex aspect-2/3 w-full items-center justify-center bg-base-300 text-base-content/30"
 												>
+													<Inbox class="h-3.5 w-3.5" />
+												</div>
 											{/if}
 										</div>
-										{#if scopeSummary(row)}
-											<div class="mt-0.5 text-xs text-base-content/50">{scopeSummary(row)}</div>
-										{/if}
-										{#if (row.status === 'declined' || row.status === 'expired') && row.declineReason}
-											<div class="mt-0.5 text-xs text-base-content/45">
-												{m.requests_reason({ reason: row.declineReason })}
+										<div class="min-w-0">
+											<div class="flex items-center gap-2">
+												<a
+													href={detailHref(row)}
+													class="flex items-center gap-2 hover:text-primary"
+												>
+													<span class="max-w-48 truncate font-medium" title={row.title}>
+														{row.title}
+													</span>
+													{#if row.year}
+														<span class="text-base-content/60">({row.year})</span>
+													{/if}
+												</a>
+												{#if row.autoApproved}
+													<span class="badge badge-outline badge-xs">
+														{m.requests_autoApproved()}
+													</span>
+												{/if}
 											</div>
-										{/if}
-										{#if row.status === 'failed' && row.failureReason}
-											<div class="mt-0.5 text-xs text-error/80">
-												{m.requests_reason({ reason: row.failureReason })}
-											</div>
-										{/if}
+											{#if scopeSummary(row)}
+												<div class="mt-0.5 text-xs text-base-content/50">{scopeSummary(row)}</div>
+											{/if}
+											{#if row.scoringProfileName}
+												<div class="mt-0.5 text-xs text-base-content/50">
+													{m.requests_profileLabel({ name: row.scoringProfileName })}
+												</div>
+											{/if}
+											{#if row.desiredResolution}
+												<div class="mt-0.5 text-xs text-base-content/50">
+													{m.requests_profileResolution({ range: row.desiredResolution })}
+												</div>
+											{/if}
+											{#if row.maxResolution}
+												<div class="mt-0.5 text-xs text-base-content/50">
+													{m.requests_maxResolution({ resolution: row.maxResolution })}
+												</div>
+											{/if}
+											{#if (row.status === 'declined' || row.status === 'expired') && row.declineReason}
+												<div class="mt-0.5 text-xs text-base-content/45">
+													{m.requests_reason({ reason: row.declineReason })}
+												</div>
+											{/if}
+											{#if row.status === 'failed' && row.failureReason}
+												<div class="mt-0.5 text-xs text-error/80">
+													{m.requests_reason({ reason: row.failureReason })}
+												</div>
+											{/if}
+										</div>
 									</div>
-								</div>
-							</td>
-							<td><RequestStatusBadge status={row.status} size="xs" /></td>
-							{#if isAdmin}
-								<td class="text-sm">{row.requestedByName ?? '-'}</td>
-							{/if}
-							<td class="text-sm whitespace-nowrap text-base-content/60">
-								{formatDisplayDateShort(row.createdAt)}
-							</td>
-							<td class="w-10">
-								<div class="flex items-center justify-end gap-0.5">
-									{#if isAdmin}
-										{#if row.status === 'pending' || row.status === 'awaiting_target' || row.status === 'failed'}
-											<button
-												type="button"
-												class="btn btn-ghost text-success btn-xs"
-												disabled={acting}
-												title={m.requests_approve()}
-												aria-label={m.requests_approve()}
-												onclick={() => act(() => approveRequest(row.id), m.requests_approved())}
-											>
-												<Check class="h-4 w-4" />
-											</button>
+								</td>
+								<td><RequestStatusBadge status={row.status} size="xs" /></td>
+								{#if isAdmin}
+									<td class="text-sm">{row.requestedByName ?? '-'}</td>
+								{/if}
+								<td class="text-sm whitespace-nowrap text-base-content/60">
+									{formatDisplayDateShort(row.createdAt)}
+								</td>
+								<td class="w-10">
+									<div class="flex items-center justify-end gap-0.5">
+										{#if isAdmin}
+											{#if row.status === 'pending' || row.status === 'awaiting_target' || row.status === 'failed'}
+												<button
+													type="button"
+													class="btn btn-ghost text-success btn-xs"
+													disabled={acting}
+													title={m.requests_approve()}
+													aria-label={m.requests_approve()}
+													onclick={() => act(() => approveRequest(row.id), m.requests_approved())}
+												>
+													<Check class="h-4 w-4" />
+												</button>
+												<button
+													type="button"
+													class="btn btn-ghost text-error btn-xs"
+													disabled={acting}
+													title={m.requests_decline()}
+													aria-label={m.requests_decline()}
+													onclick={() => openDecline(row.id)}
+												>
+													<X class="h-4 w-4" />
+												</button>
+											{/if}
+											{#if row.status === 'failed'}
+												<button
+													type="button"
+													class="btn btn-ghost btn-xs"
+													disabled={acting}
+													title={m.requests_retry()}
+													aria-label={m.requests_retry()}
+													onclick={() => act(() => retryRequest(row.id), m.requests_retried())}
+												>
+													<RotateCcw class="h-3.5 w-3.5" />
+												</button>
+											{/if}
+											{#if row.status !== 'fulfilled' && row.status !== 'declined' && row.status !== 'expired' && row.status !== 'cancelled'}
+												<button
+													type="button"
+													class="btn btn-ghost btn-xs"
+													disabled={acting}
+													title={m.requests_markFulfilledHint()}
+													aria-label={m.requests_markFulfilled()}
+													onclick={() =>
+														act(() => fulfillRequest(row.id), m.requests_fulfilledMsg())}
+												>
+													<BadgeCheck class="h-4 w-4" />
+												</button>
+											{/if}
+											{#if isRemovable(row.status)}
+												<button
+													type="button"
+													class="btn btn-ghost text-error btn-xs"
+													disabled={acting}
+													title={m.requests_remove()}
+													aria-label={m.requests_remove()}
+													onclick={() => (removeTarget = row)}
+												>
+													<Trash2 class="h-3.5 w-3.5" />
+												</button>
+											{/if}
+										{:else if row.status === 'pending'}
 											<button
 												type="button"
 												class="btn btn-ghost text-error btn-xs"
 												disabled={acting}
-												title={m.requests_decline()}
-												aria-label={m.requests_decline()}
-												onclick={() => openDecline(row.id)}
+												title={m.requests_cancelRequest()}
+												aria-label={m.requests_cancelRequest()}
+												onclick={() =>
+													act(
+														() => cancelRequest(row.id),
+														m.requests_cancelled({ title: row.title })
+													)}
 											>
 												<X class="h-4 w-4" />
 											</button>
-										{/if}
-										{#if row.status === 'failed'}
-											<button
-												type="button"
-												class="btn btn-ghost btn-xs"
-												disabled={acting}
-												title={m.requests_retry()}
-												aria-label={m.requests_retry()}
-												onclick={() => act(() => retryRequest(row.id), m.requests_retried())}
-											>
-												<RotateCcw class="h-3.5 w-3.5" />
-											</button>
-										{/if}
-										{#if row.status !== 'fulfilled' && row.status !== 'declined' && row.status !== 'expired' && row.status !== 'cancelled'}
-											<button
-												type="button"
-												class="btn btn-ghost btn-xs"
-												disabled={acting}
-												title={m.requests_markFulfilledHint()}
-												aria-label={m.requests_markFulfilled()}
-												onclick={() => act(() => fulfillRequest(row.id), m.requests_fulfilledMsg())}
-											>
-												<BadgeCheck class="h-4 w-4" />
-											</button>
-										{/if}
-										{#if isRemovable(row.status)}
+										{:else if isRemovable(row.status)}
 											<button
 												type="button"
 												class="btn btn-ghost text-error btn-xs"
@@ -456,40 +592,14 @@
 												<Trash2 class="h-3.5 w-3.5" />
 											</button>
 										{/if}
-									{:else if row.status === 'pending'}
-										<button
-											type="button"
-											class="btn btn-ghost text-error btn-xs"
-											disabled={acting}
-											title={m.requests_cancelRequest()}
-											aria-label={m.requests_cancelRequest()}
-											onclick={() =>
-												act(
-													() => cancelRequest(row.id),
-													m.requests_cancelled({ title: row.title })
-												)}
-										>
-											<X class="h-4 w-4" />
-										</button>
-									{:else if isRemovable(row.status)}
-										<button
-											type="button"
-											class="btn btn-ghost text-error btn-xs"
-											disabled={acting}
-											title={m.requests_remove()}
-											aria-label={m.requests_remove()}
-											onclick={() => (removeTarget = row)}
-										>
-											<Trash2 class="h-3.5 w-3.5" />
-										</button>
-									{/if}
-								</div>
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+									</div>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
 	{/if}
 </div>
 

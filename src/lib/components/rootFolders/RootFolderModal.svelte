@@ -4,9 +4,12 @@
 	import type {
 		RootFolder,
 		RootFolderFormData,
+		RootFolderMediaType,
 		PathValidationResult
 	} from '#lib/types/downloadClient.js';
 	import { FolderBrowser } from '#lib/components/library/index.js';
+	import { MEDIA_KINDS } from '#lib/media-kinds/registry.js';
+	import { ROOT_FOLDER_KINDS, ROOT_FOLDER_KIND_LABEL } from './root-folder-kinds.js';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import ModalHeader from '#lib/components/ui/modal/ModalHeader.svelte';
 	import ModalFooter from '#lib/components/ui/modal/ModalFooter.svelte';
@@ -47,7 +50,7 @@
 	// Form state (defaults only, effect syncs from props)
 	let name = $state('');
 	let path = $state('');
-	let mediaType = $state<'movie' | 'tv'>('movie');
+	let mediaType = $state<RootFolderMediaType>('movie');
 	let mediaSubType = $state<'standard' | 'anime'>('standard');
 	let isDefault = $state(false);
 	let readOnly = $state(false);
@@ -66,9 +69,16 @@
 		mode === 'add' ? m.rootFolders_addTitle() : m.rootFolders_editTitle()
 	);
 	const defaultScopeLabel = $derived.by(() => {
-		const mediaLabel = mediaType === 'movie' ? 'Movies' : 'TV Shows';
 		const subtypeLabel = mediaSubType === 'anime' ? 'Anime' : 'Standard';
-		return `${subtypeLabel} ${mediaLabel}`;
+		return `${subtypeLabel} ${ROOT_FOLDER_KIND_LABEL[mediaType]()}`;
+	});
+
+	/** Only the subtypes the selected kind declares: music has no anime shelf. */
+	const subtypeOptions = $derived(MEDIA_KINDS.get(mediaType)?.subTypes ?? ['standard']);
+
+	// Switching kind can strand a subtype the new kind does not have.
+	$effect(() => {
+		if (!subtypeOptions.includes(mediaSubType)) mediaSubType = 'standard';
 	});
 	// This folder is already the default for its type - unsetting it here
 	// directly is rejected server-side (there must always be a default
@@ -173,8 +183,9 @@
 						<span class="label-text">{m.rootFolders_mediaTypeLabel()}</span>
 					</label>
 					<select id="mediaType" class="select-bordered select select-sm" bind:value={mediaType}>
-						<option value="movie">{m.rootFolders_movies()}</option>
-						<option value="tv">{m.rootFolders_tvShows()}</option>
+						{#each ROOT_FOLDER_KINDS as kind (kind)}
+							<option value={kind}>{ROOT_FOLDER_KIND_LABEL[kind]()}</option>
+						{/each}
 					</select>
 				</div>
 
@@ -184,11 +195,13 @@
 					</label>
 					<select
 						id="mediaSubType"
+						disabled={subtypeOptions.length <= 1}
 						class="select-bordered select select-sm"
 						bind:value={mediaSubType}
 					>
-						<option value="standard">Standard</option>
-						<option value="anime">Anime</option>
+						{#each subtypeOptions as subType (subType)}
+							<option value={subType}>{subType === 'anime' ? 'Anime' : 'Standard'}</option>
+						{/each}
 					</select>
 				</div>
 			</div>
@@ -244,11 +257,11 @@
 					bind:checked={isDefault}
 					disabled={isCurrentDefault}
 				/>
-				<span class="text-sm {isCurrentDefault ? 'text-base-content/50' : ''}"
-					>{m.rootFolders_setAsDefault({
+				<span class="text-sm {isCurrentDefault ? 'text-base-content/50' : ''}">
+					{m.rootFolders_setAsDefault({
 						mediaType: defaultScopeLabel
-					})}</span
-				>
+					})}
+				</span>
 			</label>
 			{#if isCurrentDefault}
 				<p class="-mt-1 pb-2 pl-9 text-xs text-base-content/50">
@@ -276,9 +289,9 @@
 				/>
 				<span class="text-sm">{m.rootFolders_preserveSymlinksLabel()}</span>
 				{#if symlinkModeEnabled}
-					<span class="badge badge-sm badge-warning"
-						>{m.rootFolders_preserveSymlinksLockedBadge()}</span
-					>
+					<span class="badge badge-sm badge-warning">
+						{m.rootFolders_preserveSymlinksLockedBadge()}
+					</span>
 				{/if}
 			</label>
 			{#if symlinkModeEnabled}
@@ -296,7 +309,7 @@
 				<span class="min-w-0 text-sm">{m.rootFolders_monitorNewContent()}</span>
 				<button
 					type="button"
-					class="tooltip btn tooltip-right shrink-0 btn-ghost btn-xs"
+					class="tooltip btn tooltip-left shrink-0 btn-ghost btn-xs before:max-w-48 sm:tooltip-right sm:before:max-w-xs"
 					data-tip={m.rootFolders_monitorNewContentTooltip()}
 					onclick={(e) => e.stopPropagation()}
 					aria-label="More information about monitor new content"

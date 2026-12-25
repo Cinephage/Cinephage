@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { X, Loader2, Search } from '@lucide/svelte';
+	import { X, Loader2, Search, ListFilter } from '@lucide/svelte';
+	import * as m from '#lib/paraglide/messages.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
@@ -11,6 +12,8 @@
 	import type { MonitorType, MonitorNewItems, SeriesType } from './add/SeriesAddOptions.svelte';
 	import AddMovieForm from './AddMovieForm.svelte';
 	import AddSeriesForm from './AddSeriesForm.svelte';
+	import AddMusicForm from './AddMusicForm.svelte';
+	import MediaSearchModal from '#lib/components/search/MediaSearchModal.svelte';
 	import {
 		getRootFolders,
 		getLibraries,
@@ -26,24 +29,59 @@
 		bulkAddMovies,
 		type LibraryStatus
 	} from '#lib/api/library.js';
+	import { addMusicAlbum, addMusicArtist } from '#lib/api/music.js';
 	import { getTmdb } from '#lib/api/discover.js';
+	import { getRequestCounts } from '#lib/api/requests.js';
 
 	interface Props {
 		open: boolean;
-		mediaType: 'movie' | 'tv';
-		tmdbId: number;
+		mediaType: 'movie' | 'tv' | 'music';
+		/** Required for movie/tv. */
+		tmdbId?: number;
 		title: string;
 		year?: number;
 		posterPath?: string | null;
+		/** Music kind - required when mediaType is 'music'. */
+		musicKind?: 'album' | 'artist';
+		/** Album identity - exactly one of this or musicDeezerAlbumId, for a music album add. */
+		musicReleaseGroupMbid?: string | null;
+		/** A Deezer album id in hand already - skips MusicBrainz entirely, same as a catalog-only playlist row. */
+		musicDeezerAlbumId?: string | null;
+		/** True while the caller is still resolving musicReleaseGroupMbid - the modal opens before the match is known so the wait is spent inside it instead of before it. */
+		musicResolving?: boolean;
+		/** Artist identity - required for a music artist (discography) add. */
+		musicArtistMbid?: string | null;
+		musicArtistName?: string | null;
+		/** Secondary line under the title in the music header (e.g. artist name). */
+		subtitle?: string | null;
+		/** Cover art for the music header. */
+		coverUrl?: string | null;
 		onClose: () => void;
 		onSuccess?: () => void;
 	}
 
-	let { open, mediaType, tmdbId, title, year, posterPath, onClose, onSuccess }: Props = $props();
+	let {
+		open,
+		mediaType,
+		tmdbId,
+		title,
+		year,
+		posterPath,
+		musicKind,
+		musicReleaseGroupMbid,
+		musicDeezerAlbumId,
+		musicResolving = false,
+		musicArtistMbid,
+		musicArtistName,
+		subtitle,
+		coverUrl,
+		onClose,
+		onSuccess
+	}: Props = $props();
 
 	interface LibraryEntity {
 		id: string;
-		mediaType: 'movie' | 'tv';
+		mediaType: 'movie' | 'tv' | 'music';
 		defaultSearchOnAdd: boolean;
 		defaultWantsSubtitles: boolean;
 		qualityProfileId?: string | null;
@@ -122,6 +160,8 @@
 	let isSubmitting = $state(false);
 	let error = $state<string | null>(null);
 	let showAdvanced = $state(false);
+	/** Set once the item is added via "Add + Manual Search": opens the interactive search for it. */
+	let manualSearchTarget = $state<{ movieId?: string; seriesId?: string } | null>(null);
 
 	let collection = $state<CollectionInfo | null>(null);
 	let addEntireCollection = $state(false);
@@ -148,6 +188,9 @@
 	let desiredQualities = $state<DesiredQuality[]>([]);
 
 	let monitorType = $state<MonitorType>('all');
+	/** Write temporary .strm files now so a title plays while it downloads (opt-in). */
+	let streamNow = $state(false);
+	let streamAvailable = $state(false);
 	let monitorNewItems = $state<MonitorNewItems>('all');
 	let monitorSpecials = $state(false);
 	let seriesType = $state<SeriesType>('standard');
@@ -236,6 +279,7 @@
 			monitoredSeasons.clear();
 			showAdvanced = false;
 			error = null;
+			manualSearchTarget = null;
 
 			collection = null;
 			addEntireCollection = false;
@@ -245,6 +289,8 @@
 			searchOnAddTouched = false;
 			wantsSubtitlesTouched = false;
 			effectiveSubtitleProfile = null;
+			streamNow = false;
+			streamAvailable = false;
 
 			loadData();
 		}
@@ -281,10 +327,10 @@
 		}
 		if (!monitoredTouched) {
 			const defaultMonitored = selectedRootFolderObj?.defaultMonitored ?? true;
-			if (mediaType === 'movie') {
-				monitored = defaultMonitored;
-			} else {
+			if (mediaType === 'tv') {
 				monitorType = defaultMonitored ? 'all' : 'none';
+			} else {
+				monitored = defaultMonitored;
 			}
 		}
 	});
@@ -361,11 +407,56 @@
 		});
 	}
 
+	async function loadMusicData() {
+		const [foldersData, librariesData, profilesData] = await Promise.all([
+			getRootFolders(),
+			getLibraries({ mediaType: 'music' }),
+			getScoringProfiles('music')
+		]);
+
+		rootFolders = foldersData;
+		libraries = librariesData.libraries ?? [];
+		scoringProfiles = profilesData.profiles ?? [];
+
+		selectedRootFolder = getRecommendedRootFolderId(filteredRootFolders) ?? '';
+
+		const libraryProfileId = selectedRootFolderLibrary?.qualityProfileId;
+		const libraryProfileIsValid =
+			libraryProfileId !== undefined &&
+			libraryProfileId !== null &&
+			scoringProfiles.some((p) => p.id === libraryProfileId);
+		const defaultProfileId = libraryProfileIsValid
+			? libraryProfileId
+			: profilesData.defaultProfileId;
+		const defaultProfile =
+			(defaultProfileId ? scoringProfiles.find((p) => p.id === defaultProfileId) : undefined) ??
+			scoringProfiles.find((p) => p.isDefault) ??
+			scoringProfiles[0];
+		if (defaultProfile) {
+			selectedScoringProfile = defaultProfile.id;
+		}
+	}
+
 	async function loadData() {
 		isLoading = true;
 		error = null;
 
+		if (mediaType !== 'music') {
+			void getRequestCounts()
+				.then((data) => {
+					streamAvailable = data.streamAvailable === true;
+				})
+				.catch(() => {
+					streamAvailable = false;
+				});
+		}
+
 		try {
+			if (mediaType === 'music') {
+				await loadMusicData();
+				return;
+			}
+
 			const tmdbPromise = mediaType === 'tv' ? getTmdb(`tv/${tmdbId}`) : getTmdb(`movie/${tmdbId}`);
 
 			// The destructured names below and the type tuple in the `as unknown as`
@@ -391,7 +482,7 @@
 				// Non-critical: powers the effective-profile line + warning on the add form.
 				getEffectiveSubtitleProfile(mediaType === 'tv' ? 'series' : 'movie').catch(() => undefined),
 				// Non-critical: powers the add-time language profile picker.
-				getLanguageProfiles().catch(() => ({ profiles: [] })),
+				getLanguageProfiles().catch(() => []),
 				tmdbPromise
 			])) as unknown as [
 				{ folders?: RootFolder[] } | RootFolder[],
@@ -399,14 +490,14 @@
 				{ profiles?: ScoringProfile[]; defaultProfileId?: string },
 				{ enforceAnimeSubtype?: boolean },
 				EffectiveSubtitleProfileInfo | null | undefined,
-				{ profiles?: Array<{ id: string; name: string }> },
+				Array<{ id: string; name: string }>,
 				unknown
 			];
 
 			rootFolders = Array.isArray(foldersData) ? foldersData : (foldersData.folders ?? []);
 			libraries = librariesData.libraries ?? [];
 			scoringProfiles = profilesData.profiles ?? [];
-			languageProfiles = languageProfilesData?.profiles ?? [];
+			languageProfiles = languageProfilesData ?? [];
 			effectiveSubtitleProfile = subtitleProfileData ?? null;
 			enforceAnimeSubtype = classificationData?.enforceAnimeSubtype === true;
 
@@ -485,7 +576,80 @@
 		}
 	}
 
-	async function handleSubmit() {
+	async function handleMusicSubmit() {
+		const libraryId = selectedRootFolderLibrary?.id ?? null;
+		const qualityProfileId = selectedScoringProfile || null;
+
+		if (musicKind === 'artist') {
+			if (!musicArtistMbid) {
+				error = 'Could not resolve this artist';
+				return;
+			}
+			let added = 0;
+			let batches = 0;
+			for (;;) {
+				const result = await addMusicArtist({
+					artist: { mbid: musicArtistMbid, name: musicArtistName ?? title },
+					limit: 25,
+					libraryId,
+					rootFolderId: selectedRootFolder,
+					monitored,
+					searchOnAdd,
+					qualityProfileId
+				});
+				batches += 1;
+				added += result.added ?? 0;
+				toasts.info(
+					m.music_addingArtist({
+						artist: musicArtistName ?? title,
+						added,
+						remaining: result.remaining ?? 0
+					})
+				);
+				if (!result.remaining || batches >= 12) break;
+			}
+			toasts.success(`${title} added to library`, {
+				description: searchOnAdd ? 'Searching for releases...' : undefined
+			});
+		} else {
+			if (!musicReleaseGroupMbid && !musicDeezerAlbumId) {
+				error = 'Could not resolve this album';
+				return;
+			}
+			const result = await addMusicAlbum({
+				releaseGroupMbid: musicReleaseGroupMbid ?? undefined,
+				deezerAlbumId: musicDeezerAlbumId ?? undefined,
+				libraryId,
+				rootFolderId: selectedRootFolder,
+				monitored,
+				searchOnAdd,
+				qualityProfileId
+			});
+			const viewAction = result.album?.id
+				? { label: 'View', href: `/library/music/${result.album.id}` }
+				: undefined;
+			if (result.album?.searchWarning) {
+				toasts.warning(`${title} added to library`, {
+					description: result.album.searchWarning,
+					action: viewAction
+				});
+			} else {
+				toasts.success(`${title} added to library`, {
+					description: searchOnAdd ? 'Searching for releases...' : undefined,
+					action: viewAction
+				});
+			}
+		}
+
+		onClose();
+		onSuccess?.();
+	}
+
+	/**
+	 * Add the item. With `manualSearch`, the automatic search is skipped and the
+	 * interactive search opens on the new library item instead.
+	 */
+	async function handleSubmit(manualSearch = false) {
 		if (!selectedRootFolder) {
 			error = 'Please select a root folder';
 			return;
@@ -495,17 +659,28 @@
 		error = null;
 
 		try {
-			if (mediaType === 'movie' && addEntireCollection && missingCollectionMovies.length > 0) {
+			if (mediaType === 'music') {
+				await handleMusicSubmit();
+				return;
+			}
+
+			if (
+				!manualSearch &&
+				mediaType === 'movie' &&
+				addEntireCollection &&
+				missingCollectionMovies.length > 0
+			) {
 				await handleBulkCollectionAdd();
 				return;
 			}
 
 			const basePayload = {
-				tmdbId,
+				tmdbId: tmdbId as number,
 				rootFolderId: selectedRootFolder,
 				scoringProfileId: selectedScoringProfile || undefined,
 				monitored: willBeMonitored,
-				searchOnAdd: willSearchOnAdd,
+				searchOnAdd: manualSearch ? false : willSearchOnAdd,
+				streamNow: streamNow ? true : undefined,
 				wantsSubtitles,
 				languageProfileId: selectedLanguageProfile || null,
 				subtitleRequirementsOverride
@@ -542,6 +717,14 @@
 					}
 				: undefined;
 
+			if (manualSearch && mediaId) {
+				toasts.success(`${title} added to library`, { action: viewAction });
+				// Defer onClose/onSuccess until the interactive search is dismissed:
+				// some parents unmount this component from either callback.
+				manualSearchTarget = mediaType === 'movie' ? { movieId: mediaId } : { seriesId: mediaId };
+				return;
+			}
+
 			if (searchWarning) {
 				toasts.warning(`${title} added to library`, {
 					description: searchWarning,
@@ -549,7 +732,7 @@
 				});
 			} else {
 				toasts.success(`${title} added to library`, {
-					description: willSearchOnAdd ? 'Searching for releases...' : undefined,
+					description: willSearchOnAdd && !manualSearch ? 'Searching for releases...' : undefined,
 					action: viewAction
 				});
 			}
@@ -567,7 +750,7 @@
 
 	async function handleBulkCollectionAdd() {
 		try {
-			const allTmdbIds = [tmdbId, ...missingCollectionMovies.map((m) => m.id)];
+			const allTmdbIds = [tmdbId as number, ...missingCollectionMovies.map((m) => m.id)];
 
 			const payload = {
 				tmdbIds: allTmdbIds,
@@ -576,8 +759,11 @@
 				monitored: willBeMonitored,
 				minimumAvailability,
 				availabilityDelay,
+				desiredQualities: desiredQualities.length > 0 ? desiredQualities : null,
 				searchOnAdd: willSearchOnAdd,
-				wantsSubtitles
+				wantsSubtitles,
+				languageProfileId: selectedLanguageProfile || null,
+				subtitleRequirementsOverride
 			};
 
 			const result = (await bulkAddMovies(payload)) as unknown as {
@@ -617,9 +803,20 @@
 			onClose();
 		}
 	}
+
+	function handleManualSearchClose() {
+		manualSearchTarget = null;
+		onClose();
+		onSuccess?.();
+	}
 </script>
 
-<ModalWrapper {open} onClose={handleClose} maxWidth="2xl" labelledBy="add-library-modal-title">
+<ModalWrapper
+	open={open && !manualSearchTarget}
+	onClose={handleClose}
+	maxWidth="2xl"
+	labelledBy="add-library-modal-title"
+>
 	<div class="mb-6 flex items-center justify-between">
 		<h3 id="add-library-modal-title" class="text-xl font-bold">Add to Library</h3>
 		<button
@@ -642,7 +839,7 @@
 				{title}
 				{year}
 				{posterPath}
-				{tmdbId}
+				tmdbId={tmdbId ?? 0}
 				{rootFolders}
 				{scoringProfiles}
 				{requiredMediaSubType}
@@ -667,7 +864,7 @@
 				bind:desiredQualities
 				bind:addEntireCollection
 			/>
-		{:else}
+		{:else if mediaType === 'tv'}
 			<AddSeriesForm
 				{title}
 				{year}
@@ -698,19 +895,67 @@
 				bind:seasonFolder
 				bind:showAdvanced
 			/>
+		{:else}
+			<AddMusicForm
+				kind={musicKind ?? 'album'}
+				{title}
+				{subtitle}
+				{coverUrl}
+				{rootFolders}
+				{scoringProfiles}
+				{error}
+				onMonitoredInput={handleMonitoredInput}
+				onSearchOnAddInput={handleSearchOnAddInput}
+				bind:selectedRootFolder
+				bind:selectedScoringProfile
+				bind:searchOnAdd
+				bind:monitored
+			/>
 		{/if}
 	</div>
+
+	{#if mediaType !== 'music' && streamAvailable}
+		<label
+			class="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-base-content/10 bg-base-200/40 px-4 py-3"
+		>
+			<input
+				type="checkbox"
+				class="checkbox mt-0.5 checkbox-sm checkbox-primary"
+				bind:checked={streamNow}
+			/>
+			<span class="min-w-0">
+				<span class="block text-sm font-semibold">{m.stream_while_download()}</span>
+				<span class="mt-0.5 block text-xs text-base-content/55">
+					{m.stream_while_download_hint()}
+				</span>
+			</span>
+		</label>
+	{/if}
 
 	<div class="modal-action mt-6 border-t border-base-300 pt-4">
 		<button class="btn btn-ghost" onclick={handleClose} disabled={isSubmitting}> Cancel </button>
 		<button
-			class="btn btn-primary"
-			onclick={handleSubmit}
+			class="btn btn-outline"
+			class:hidden={mediaType === 'music' ||
+				(mediaType === 'movie' && addEntireCollection && missingCollectionMovies.length > 0)}
+			title="Add without searching automatically, then pick a release yourself"
+			onclick={() => handleSubmit(true)}
 			disabled={isLoading || isSubmitting || filteredRootFolders.length === 0}
+		>
+			<ListFilter class="mr-2 h-4 w-4" />
+			Add + Manual Search
+		</button>
+		<button
+			class="btn btn-primary"
+			onclick={() => handleSubmit()}
+			disabled={isLoading || isSubmitting || musicResolving || filteredRootFolders.length === 0}
 		>
 			{#if isSubmitting}
 				<Loader2 class="mr-2 h-4 w-4 animate-spin" />
 				Adding...
+			{:else if musicResolving}
+				<Loader2 class="mr-2 h-4 w-4 animate-spin" />
+				{m.music_matchingAlbum()}
 			{:else if willSearchOnAdd}
 				<Search class="mr-2 h-4 w-4" />
 				Add + Search
@@ -720,3 +965,12 @@
 		</button>
 	</div>
 </ModalWrapper>
+
+{#if manualSearchTarget}
+	<MediaSearchModal
+		open
+		movieId={manualSearchTarget.movieId}
+		seriesId={manualSearchTarget.seriesId}
+		onClose={handleManualSearchClose}
+	/>
+{/if}

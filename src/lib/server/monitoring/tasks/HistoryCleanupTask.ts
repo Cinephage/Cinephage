@@ -7,12 +7,18 @@
  * - download_history (download records)
  * - task_history (task execution records)
  * - subtitle_history (subtitle download/upgrade records)
+ * - rejected_releases, import_failures and renaming_failures (Reports)
  *
  * Runs daily (default: every 24 hours) to keep the database lean.
  */
 
 import { db } from '#lib/server/db/index.js';
-import { subtitleHistory } from '#lib/server/db/schema.js';
+import {
+	importFailures,
+	rejectedReleases,
+	renamingFailures,
+	subtitleHistory
+} from '#lib/server/db/schema.js';
 import { lt } from 'drizzle-orm';
 import { ActivityService } from '#lib/server/activity/ActivityService.js';
 import { getTaskHistoryService } from '#lib/server/tasks/TaskHistoryService.js';
@@ -86,13 +92,13 @@ export async function executeHistoryCleanupTask(
 		ctx?.checkCancelled();
 
 		// 3. Clean up subtitle history
-		const subtitleCutoff = new Date();
-		subtitleCutoff.setDate(subtitleCutoff.getDate() - retentionDays);
-		const subtitleCutoffIso = subtitleCutoff.toISOString();
+		const cutoff = new Date();
+		cutoff.setDate(cutoff.getDate() - retentionDays);
+		const cutoffIso = cutoff.toISOString();
 
 		const deletedSubtitleHistory = await db
 			.delete(subtitleHistory)
-			.where(lt(subtitleHistory.createdAt, subtitleCutoffIso))
+			.where(lt(subtitleHistory.createdAt, cutoffIso))
 			.returning({ id: subtitleHistory.id });
 
 		const subtitleDeleted = deletedSubtitleHistory.length;
@@ -105,13 +111,28 @@ export async function executeHistoryCleanupTask(
 			);
 		}
 
+		ctx?.checkCancelled();
+
+		// 4. Clean up the reports: nothing else removes a refused release or an
+		// old failure, and a library refuses far more releases than it takes.
+		const reportsDeleted =
+			db.delete(rejectedReleases).where(lt(rejectedReleases.rejectedAt, cutoffIso)).run().changes +
+			db.delete(importFailures).where(lt(importFailures.failedAt, cutoffIso)).run().changes +
+			db.delete(renamingFailures).where(lt(renamingFailures.failedAt, cutoffIso)).run().changes;
+		totalDeleted += reportsDeleted;
+
+		if (reportsDeleted > 0) {
+			logger.info({ deletedCount: reportsDeleted }, '[HistoryCleanupTask] Reports purged');
+		}
+
 		logger.info(
 			{
 				totalDeleted,
 				retentionDays,
 				activityDeleted: activityResult.totalDeleted,
 				taskHistoryDeleted,
-				subtitleHistoryDeleted: subtitleDeleted
+				subtitleHistoryDeleted: subtitleDeleted,
+				reportsDeleted
 			},
 			'[HistoryCleanupTask] History cleanup completed'
 		);

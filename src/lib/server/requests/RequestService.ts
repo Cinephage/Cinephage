@@ -6,9 +6,10 @@ import {
 	seasons,
 	episodes,
 	movieFiles,
-	rootFolders
+	albums,
+	scoringProfiles
 } from '#lib/server/db/schema.js';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import {
 	fetchMovieDetails,
 	fetchSeriesDetails,
@@ -17,12 +18,27 @@ import {
 } from '#lib/server/library/LibraryAddService.js';
 import { addMovieToLibrary } from '#lib/server/library/add/add-movie.js';
 import { addSeriesToLibrary } from '#lib/server/library/add/add-series.js';
+import { resolveDefaultRootFolderId } from '#lib/server/library/default-root-folder.js';
 import { blockedMediaService } from '#lib/server/blocked-media/service.js';
+import { addAlbumFromDeezer, addAlbumFromReleaseGroup } from '#lib/server/music/add-album.js';
+import { matchStoredAlbum, storedAlbums } from '#lib/server/music/album-identity.js';
+import { catalogAlbum } from '#lib/server/music/deezerCatalogAlbum.js';
+import { requestedAlbums } from './music-request-match.js';
+import { musicBrainz } from '#lib/server/music/musicbrainz.js';
+import { releaseGroupCoverUrl } from '#lib/music/cover-art.js';
+import { effectiveBuckets } from '#lib/server/quality/buckets.js';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
-import { getRequestSettingsService } from './RequestSettingsService.js';
+import { DESIRED_QUALITIES, isAboveResolution, type DesiredQuality } from '#lib/types/library.js';
+import { getRequestSettingsService, type RequestSettings } from './RequestSettingsService.js';
 import { getUserRequestSettingsService } from './UserRequestSettingsService.js';
 import { getRequestNotificationService } from './RequestNotificationService.js';
+import {
+	createEpisodePlaceholders,
+	createMoviePlaceholder,
+	removeEpisodePlaceholders,
+	removeMoviePlaceholders
+} from '#lib/server/streaming/stream-placeholders.js';
 import { requestStreamEvents } from './RequestStreamEvents.js';
 import {
 	ACTIVE_REQUEST_STATUSES,
@@ -31,6 +47,7 @@ import {
 	RequestError,
 	type QuotaStatus,
 	type RequestEpisodeEntry,
+	type RequestMediaType,
 	type RequesterContext,
 	type RequestStatus
 } from './types.js';
@@ -38,12 +55,52 @@ import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'RequestService', logDomain: 'system' });
 
-export interface CreateRequestInput {
-	mediaType: 'movie' | 'series';
-	tmdbId: number;
-	seasons?: number[];
-	episodes?: RequestEpisodeEntry[];
+export type CreateRequestInput =
+	| {
+			mediaType: 'movie' | 'series';
+			tmdbId: number;
+			seasons?: number[];
+			episodes?: RequestEpisodeEntry[];
+			/** Quality profile to add with; omitted = library/default profile. */
+			scoringProfileId?: string;
+			/** The only resolution to download; omitted = whatever the profile allows. */
+			desiredResolution?: DesiredQuality;
+			/** Write a temporary .strm on approval so the title plays while it downloads. */
+			streamNow?: boolean;
+	  }
+	| { mediaType: 'music'; mbid?: string; deezerAlbumId?: string };
+
+/** What a requester may ask for in a movie or series request. */
+export interface RequestQualityLimits {
+	/** Null: any video profile. */
+	profileIds: string[] | null;
+	/** Highest first. */
+	resolutions: DesiredQuality[];
+	/** Nothing above it is downloaded; null = no ceiling. */
+	maxResolution: DesiredQuality | null;
 }
+
+/** A video quality profile a requester may pick, as the request modal shows it. */
+export interface SelectableScoringProfile {
+	id: string;
+	name: string;
+	description: string | null;
+	minResolution: string | null;
+	maxResolution: string | null;
+	isDefault: boolean;
+}
+
+interface MusicSnapshot {
+	title: string;
+	artistName: string;
+	year: number | null;
+	primaryType: string | null;
+	coverUrl: string | null;
+	barcode: string | null;
+}
+
+/** A MusicBrainz release-group id. */
+const MBID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface TmdbSnapshot {
 	title: string;
@@ -85,19 +142,23 @@ export class RequestService {
 	): Promise<{
 		movie: QuotaStatus;
 		tv: QuotaStatus;
+		music: QuotaStatus;
 	}> {
 		const settings = await getRequestSettingsService().getRequestSettings();
 		const overrides = await getUserRequestSettingsService().getUserRequestSettings(requesterId);
 
 		const compute = async (
-			mediaType: 'movie' | 'series',
+			mediaType: RequestMediaType,
 			userLimit: number | null,
 			userDays: number | null
 		): Promise<QuotaStatus> => {
 			if (role === 'admin') {
 				return { days: null, limit: null, used: 0, remaining: null, restricted: false };
 			}
-			const global = settings.defaultQuotas[mediaType === 'movie' ? 'movie' : 'tv'];
+			const global =
+				settings.defaultQuotas[
+					mediaType === 'movie' ? 'movie' : mediaType === 'series' ? 'tv' : 'music'
+				];
 			const limit = userLimit ?? global.limit ?? null;
 			const days = userDays ?? global.days ?? null;
 			const unlimited = limit === null || limit === 0;
@@ -121,7 +182,7 @@ export class RequestService {
 			let used = 0;
 			for (const row of rows) {
 				if ((QUOTA_EXCLUDED_STATUSES as readonly string[]).includes(row.status)) continue;
-				if (mediaType === 'movie') {
+				if (mediaType !== 'series') {
 					used += 1;
 					continue;
 				}
@@ -142,7 +203,8 @@ export class RequestService {
 
 		return {
 			movie: await compute('movie', overrides.movieQuotaLimit, overrides.movieQuotaDays),
-			tv: await compute('series', overrides.tvQuotaLimit, overrides.tvQuotaDays)
+			tv: await compute('series', overrides.tvQuotaLimit, overrides.tvQuotaDays),
+			music: await compute('music', overrides.musicQuotaLimit, overrides.musicQuotaDays)
 		};
 	}
 
@@ -172,14 +234,18 @@ export class RequestService {
 	async getEffectiveAutoApprove(
 		requesterId: string,
 		role: 'admin' | 'user',
-		mediaType: 'movie' | 'series'
+		mediaType: RequestMediaType
 	): Promise<boolean> {
 		if (role === 'admin') return true;
 		const settings = await getRequestSettingsService().getRequestSettings();
 		const overrides = await getUserRequestSettingsService().getUserRequestSettings(requesterId);
 		return (
 			overrides.autoApprove ??
-			(mediaType === 'movie' ? settings.autoApprove.movie : settings.autoApprove.series)
+			(mediaType === 'movie'
+				? settings.autoApprove.movie
+				: mediaType === 'series'
+					? settings.autoApprove.series
+					: settings.autoApprove.music)
 		);
 	}
 
@@ -215,6 +281,10 @@ export class RequestService {
 			throw new RequestError('banned', 'This account is banned', 403);
 		}
 
+		if (input.mediaType === 'music') {
+			return this.createMusicUnlocked(requester, input, settings);
+		}
+
 		if (
 			await blockedMediaService.isBlocked(
 				input.tmdbId,
@@ -229,6 +299,19 @@ export class RequestService {
 		if (input.mediaType === 'movie' && (scope.seasons.length > 0 || scope.episodes.length > 0)) {
 			throw new RequestError('invalid_scope', 'Seasons/episodes are not valid for movies', 400);
 		}
+
+		// --- Quality profile choice ---
+		const limits = await this.getQualityLimits(requester, settings);
+		const scoringProfileId = await this.validateRequestedProfile(
+			requester,
+			input.scoringProfileId,
+			limits
+		);
+		const desiredResolution = await this.validateRequestedResolution(
+			input.desiredResolution,
+			scoringProfileId,
+			limits
+		);
 
 		// --- TMDB snapshot ---
 		const snapshot = await this.fetchSnapshot(input.mediaType, input.tmdbId);
@@ -360,6 +443,10 @@ export class RequestService {
 						: null,
 				requestedBy: requester.id,
 				actingUserId: requester.actingUserId ?? null,
+				scoringProfileId,
+				desiredResolution,
+				maxResolution: limits.maxResolution,
+				streamNow: input.streamNow === true,
 				expiresAt
 			})
 			.returning();
@@ -405,6 +492,175 @@ export class RequestService {
 		return this.getRequest(created.id);
 	}
 
+	private async createMusicUnlocked(
+		requester: RequesterContext,
+		ref: { mbid?: string; deezerAlbumId?: string },
+		settings: RequestSettings
+	) {
+		const releaseGroupMbid = ref.mbid?.trim() || null;
+		const deezerAlbumId = releaseGroupMbid ? null : ref.deezerAlbumId?.trim() || null;
+		if (releaseGroupMbid ? !MBID_PATTERN.test(releaseGroupMbid) : !deezerAlbumId) {
+			throw new RequestError('invalid_scope', 'A release-group or album id is required', 400);
+		}
+
+		let snapshot: MusicSnapshot;
+		try {
+			snapshot = releaseGroupMbid
+				? await this.fetchMusicSnapshot(releaseGroupMbid)
+				: await this.fetchCatalogSnapshot(deezerAlbumId!);
+		} catch {
+			throw new RequestError('not_found', 'Album not found', 404);
+		}
+
+		// By id, then by name: the same album may be asked for from either provider.
+		const identity = {
+			mbid: releaseGroupMbid,
+			deezerId: deezerAlbumId,
+			barcode: snapshot.barcode,
+			title: snapshot.title,
+			artist: snapshot.artistName,
+			primaryType: snapshot.primaryType
+		};
+
+		// Cooldown: a recently declined/expired request for the same album.
+		if (settings.reRequestCooldownDays > 0) {
+			const cutoff = new Date(
+				Date.now() - settings.reRequestCooldownDays * 86_400_000
+			).toISOString();
+			const recent = requestedAlbums(['declined', 'expired']).filter(
+				(row) => (row.decidedAt ?? '') > cutoff
+			);
+			if (matchStoredAlbum(recent, identity)) {
+				throw new RequestError(
+					'cooldown',
+					`This album was recently declined; re-requesting is blocked for ${settings.reRequestCooldownDays} days`,
+					403,
+					{ cooldownDays: settings.reRequestCooldownDays }
+				);
+			}
+		}
+
+		const album = matchStoredAlbum(storedAlbums(), identity);
+		if (album?.hasFile) {
+			throw new RequestError('already_available', 'Album is already in the library', 409);
+		}
+		if (album) {
+			const [row] = await db
+				.select({ monitored: albums.monitored })
+				.from(albums)
+				.where(eq(albums.id, album.id))
+				.limit(1);
+			if (row?.monitored) {
+				throw new RequestError(
+					'already_in_library',
+					'Album is already in the library and monitored',
+					409
+				);
+			}
+		}
+
+		if (matchStoredAlbum(requestedAlbums(ACTIVE_REQUEST_STATUSES), identity)) {
+			throw new RequestError('duplicate_request', 'An active request already exists', 409);
+		}
+
+		if (requester.role !== 'admin') {
+			const quota = await this.getQuota(requester.id, requester.role);
+			if (quota.music.restricted) {
+				throw new RequestError('music_quota', 'Music request quota exceeded', 403, {
+					quota: quota.music
+				});
+			}
+		}
+
+		const now = new Date().toISOString();
+		const expiresAt =
+			settings.pendingTtlDays > 0
+				? new Date(Date.now() + settings.pendingTtlDays * 86_400_000).toISOString()
+				: null;
+
+		const [created] = await db
+			.insert(requests)
+			.values({
+				mediaType: 'music',
+				tmdbId: null,
+				mbid: releaseGroupMbid,
+				deezerAlbumId,
+				title: snapshot.title,
+				artistName: snapshot.artistName,
+				primaryType: snapshot.primaryType,
+				coverUrl: snapshot.coverUrl,
+				year: snapshot.year,
+				status: 'pending',
+				seasons: null,
+				episodes: null,
+				episodeCountSnapshot: null,
+				requestedBy: requester.id,
+				actingUserId: requester.actingUserId ?? null,
+				expiresAt
+			})
+			.returning();
+
+		requestStreamEvents.emitRefresh({
+			requesterId: requester.id,
+			requestId: created.id,
+			timestamp: now
+		});
+
+		const autoApprove = await this.getEffectiveAutoApprove(requester.id, requester.role, 'music');
+
+		if (autoApprove) {
+			try {
+				return await this.approveInternal(created.id, requester, true);
+			} catch (error) {
+				logger.warn(
+					{ requestId: created.id, error: error instanceof Error ? error.message : String(error) },
+					'[Requests] Auto-approval failed; request left failed'
+				);
+				return this.getRequest(created.id);
+			}
+		}
+
+		await getRequestNotificationService().notifyAdmins(
+			'request_pending',
+			{
+				title: snapshot.title,
+				mediaType: 'music',
+				mbid: releaseGroupMbid ?? undefined,
+				coverUrl: snapshot.coverUrl
+			},
+			created.id
+		);
+
+		return this.getRequest(created.id);
+	}
+
+	private async fetchMusicSnapshot(releaseGroupMbid: string): Promise<MusicSnapshot> {
+		const group = await musicBrainz.getReleaseGroup(releaseGroupMbid);
+		const year =
+			group.year ??
+			(group.firstReleaseDate ? new Date(group.firstReleaseDate).getFullYear() : null);
+		return {
+			title: group.title,
+			artistName: group.artist?.name || 'Unknown artist',
+			year,
+			primaryType: group.primaryType ?? null,
+			coverUrl: releaseGroupCoverUrl(releaseGroupMbid, 500),
+			barcode: null
+		};
+	}
+
+	private async fetchCatalogSnapshot(deezerAlbumId: string): Promise<MusicSnapshot> {
+		const { album, artist } = await catalogAlbum(deezerAlbumId);
+		return {
+			title: album.title,
+			artistName: artist.name,
+			year: album.year,
+			primaryType: album.primaryType,
+			coverUrl: `https://api.deezer.com/album/${encodeURIComponent(deezerAlbumId)}/image?size=big`,
+			barcode: album.barcode
+		};
+	}
+
 	/**
 	 * Scope sanity against the TMDB snapshot: seasons must exist with at
 	 * least one episode, episode numbers must fit inside their season's
@@ -436,7 +692,11 @@ export class RequestService {
 		}
 	}
 
-	private normalizeScope(input: CreateRequestInput) {
+	private normalizeScope(input: {
+		mediaType: 'movie' | 'series';
+		seasons?: number[];
+		episodes?: RequestEpisodeEntry[];
+	}) {
 		const seasons = [
 			...new Set((input.seasons ?? []).filter((s) => Number.isInteger(s) && s > 0))
 		].sort((a, b) => a - b);
@@ -659,7 +919,7 @@ export class RequestService {
 
 		try {
 			const targetFolderId = await this.resolveTargetRootFolder(
-				request.mediaType as 'movie' | 'series',
+				request.mediaType as RequestMediaType,
 				request.tmdbId
 			);
 			if (!targetFolderId) {
@@ -669,10 +929,12 @@ export class RequestService {
 				return this.getRequest(requestId);
 			}
 
-			if (request.mediaType === 'movie') {
-				await this.approveMovie(request, targetFolderId);
+			if (request.mediaType === 'music') {
+				await this.approveMusic(request, targetFolderId);
+			} else if (request.mediaType === 'movie') {
+				await this.approveMovie(request as typeof request & { tmdbId: number }, targetFolderId);
 			} else {
-				await this.approveSeries(request, targetFolderId);
+				await this.approveSeries(request as typeof request & { tmdbId: number }, targetFolderId);
 			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : 'Approval failed';
@@ -714,8 +976,48 @@ export class RequestService {
 		return this.getRequest(requestId);
 	}
 
+	private async approveMusic(
+		request: {
+			id: string;
+			mbid: string | null;
+			deezerAlbumId: string | null;
+			title: string;
+			artistName: string | null;
+			primaryType: string | null;
+		},
+		targetFolderId: string
+	) {
+		if (!request.mbid && !request.deezerAlbumId) {
+			throw new RequestError('add_failed', 'The request has no album id', 409);
+		}
+		const result = request.mbid
+			? await addAlbumFromReleaseGroup({
+					mbid: request.mbid,
+					rootFolderId: targetFolderId,
+					monitored: true,
+					search: true,
+					monitorExisting: true
+				})
+			: await addAlbumFromDeezer({
+					deezerAlbumId: request.deezerAlbumId!,
+					title: request.title,
+					artistName: request.artistName ?? '',
+					primaryType: request.primaryType,
+					rootFolderId: targetFolderId
+				});
+		await db.update(requests).set({ albumId: result.albumId }).where(eq(requests.id, request.id));
+	}
+
 	private async approveMovie(
-		request: { id: string; tmdbId: number; title: string },
+		request: {
+			id: string;
+			tmdbId: number;
+			title: string;
+			scoringProfileId: string | null;
+			desiredResolution: DesiredQuality | null;
+			maxResolution: DesiredQuality | null;
+			streamNow: boolean;
+		},
 		targetFolderId: string
 	) {
 		const [existing] = await db
@@ -737,6 +1039,7 @@ export class RequestService {
 				await db.update(movies).set({ monitored: true }).where(eq(movies.id, existing.id));
 			}
 			await db.update(requests).set({ movieId: existing.id }).where(eq(requests.id, request.id));
+			if (request.streamNow) await this.writeMoviePlaceholderSafely(existing.id);
 			await triggerMovieSearch({
 				movieId: existing.id,
 				tmdbId: existing.tmdbId,
@@ -751,6 +1054,9 @@ export class RequestService {
 		const result = await addMovieToLibrary({
 			tmdbId: request.tmdbId,
 			rootFolderId: targetFolderId,
+			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
+			desiredQualities: request.desiredResolution ? [request.desiredResolution] : null,
+			maxResolution: request.maxResolution,
 			monitored: true,
 			minimumAvailability: 'released',
 			availabilityDelay: 0,
@@ -758,6 +1064,7 @@ export class RequestService {
 			wantsSubtitles: true
 		});
 		await db.update(requests).set({ movieId: result.movieId }).where(eq(requests.id, request.id));
+		if (request.streamNow) await this.writeMoviePlaceholderSafely(result.movieId);
 	}
 
 	private async approveSeries(
@@ -766,6 +1073,10 @@ export class RequestService {
 			tmdbId: number;
 			seasons: number[] | null;
 			episodes: RequestEpisodeEntry[] | null;
+			scoringProfileId: string | null;
+			desiredResolution: DesiredQuality | null;
+			maxResolution: DesiredQuality | null;
+			streamNow: boolean;
 		},
 		targetFolderId: string
 	) {
@@ -815,6 +1126,9 @@ export class RequestService {
 			}
 			await this.monitorSeriesScope(existing.id, requestedSeasons, requestedEpisodes);
 			await db.update(requests).set({ seriesId: existing.id }).where(eq(requests.id, request.id));
+			if (request.streamNow) {
+				await this.writeEpisodePlaceholdersSafely(existing.id, requestedSeasons, requestedEpisodes);
+			}
 			await triggerSeriesSearch({
 				seriesId: existing.id,
 				tmdbId: existing.tmdbId,
@@ -827,6 +1141,9 @@ export class RequestService {
 		const result = await addSeriesToLibrary({
 			tmdbId: request.tmdbId,
 			rootFolderId: targetFolderId,
+			scoringProfileId: await this.usableProfileId(request.scoringProfileId),
+			desiredResolution: request.desiredResolution,
+			maxResolution: request.maxResolution,
 			monitored: true,
 			seasonFolder: true,
 			seriesType: snapshot.isAnime ? 'anime' : 'standard',
@@ -843,7 +1160,49 @@ export class RequestService {
 
 		const seriesId = result.seriesId;
 		await db.update(requests).set({ seriesId }).where(eq(requests.id, request.id));
+		if (request.streamNow) {
+			await this.writeEpisodePlaceholdersSafely(seriesId, requestedSeasons, requestedEpisodes);
+		}
 		await this.snapshotEpisodeCounts(request.id, seriesId, requestedSeasons);
+	}
+
+	/** Best-effort placeholder writes: never fail the approval that triggered them. */
+	private async writeMoviePlaceholderSafely(movieId: string): Promise<void> {
+		try {
+			const result = await createMoviePlaceholder(movieId);
+			if (!result.written && result.reason) {
+				logger.info(
+					{ movieId, reason: result.reason },
+					'[Requests] Stream placeholder not written'
+				);
+			}
+		} catch (error) {
+			logger.warn(
+				{ movieId, error: error instanceof Error ? error.message : String(error) },
+				'[Requests] Stream placeholder failed'
+			);
+		}
+	}
+
+	private async writeEpisodePlaceholdersSafely(
+		seriesId: string,
+		seasons: number[],
+		episodes: RequestEpisodeEntry[]
+	): Promise<void> {
+		try {
+			const result = await createEpisodePlaceholders(seriesId, { seasons, episodes });
+			if (!result.written && result.reason) {
+				logger.info(
+					{ seriesId, reason: result.reason },
+					'[Requests] Stream placeholders not written'
+				);
+			}
+		} catch (error) {
+			logger.warn(
+				{ seriesId, error: error instanceof Error ? error.message : String(error) },
+				'[Requests] Stream placeholders failed'
+			);
+		}
 	}
 
 	/** Re-monitor path for series that already exist: exact requested scope. */
@@ -903,27 +1262,10 @@ export class RequestService {
 	 * null when no candidate exists (caller parks the request).
 	 */
 	private async resolveTargetRootFolder(
-		mediaType: 'movie' | 'series',
-		tmdbId: number
+		mediaType: RequestMediaType,
+		tmdbId: number | null
 	): Promise<string | null> {
-		const folderMediaType = mediaType === 'movie' ? 'movie' : 'tv';
-		const candidates = await db
-			.select({
-				id: rootFolders.id,
-				mediaSubType: rootFolders.mediaSubType,
-				isDefault: rootFolders.isDefault,
-				readOnly: rootFolders.readOnly
-			})
-			.from(rootFolders)
-			.where(and(eq(rootFolders.mediaType, folderMediaType), eq(rootFolders.readOnly, false)));
-
-		if (candidates.length === 0) return null;
-
-		const snapshot = await this.fetchSnapshot(mediaType, tmdbId);
-		const wantedSubType = snapshot.isAnime ? 'anime' : 'standard';
-		const subtypeMatch = candidates.filter((c) => c.mediaSubType === wantedSubType);
-		const pool = subtypeMatch.length > 0 ? subtypeMatch : candidates;
-		return (pool.find((c) => c.isDefault) ?? pool[0]).id;
+		return resolveDefaultRootFolderId(mediaType, tmdbId);
 	}
 
 	async decline(requestId: string, admin: RequesterContext, reason: string) {
@@ -960,6 +1302,29 @@ export class RequestService {
 				409
 			);
 		}
+		// An approved request already wrote its stream placeholders; declining it
+		// takes them back out so a denied title does not stay watchable.
+		if (request.streamNow && (request.status === 'approved' || request.status === 'failed')) {
+			try {
+				if (request.mediaType === 'movie' && request.movieId) {
+					await removeMoviePlaceholders(request.movieId);
+				} else if (request.mediaType === 'series' && request.seriesId) {
+					await removeEpisodePlaceholders(request.seriesId, {
+						seasons: request.seasons ?? [],
+						episodes: request.episodes ?? []
+					});
+				}
+			} catch (error) {
+				logger.warn(
+					{
+						requestId: request.id,
+						error: error instanceof Error ? error.message : String(error)
+					},
+					'[Requests] Failed to remove stream placeholders on decline'
+				);
+			}
+		}
+
 		await getRequestNotificationService().notifyUser(
 			request.requestedBy,
 			'request_declined',
@@ -1117,12 +1482,28 @@ export class RequestService {
 	async evaluatePredicate(request: {
 		id: string;
 		mediaType: string;
-		tmdbId: number;
+		tmdbId: number | null;
+		mbid?: string | null;
+		albumId?: string | null;
 		movieId: string | null;
 		seriesId: string | null;
 		seasons: number[] | null;
 		episodes: RequestEpisodeEntry[] | null;
 	}): Promise<boolean> {
+		if (request.mediaType === 'music') {
+			const albumId =
+				request.albumId ?? (request.mbid ? await this.findAlbumId(request.mbid) : null);
+			if (!albumId) return false;
+			const [album] = await db
+				.select({ hasFile: albums.hasFile })
+				.from(albums)
+				.where(eq(albums.id, albumId))
+				.limit(1);
+			return album?.hasFile === true;
+		}
+
+		if (request.tmdbId === null) return false;
+
 		if (request.mediaType === 'movie') {
 			const movieId = request.movieId ?? (await this.findMovieId(request.tmdbId));
 			if (!movieId) return false;
@@ -1177,6 +1558,15 @@ export class RequestService {
 			if (!seasonRows.every((r) => r.hasFile)) return false;
 		}
 		return true;
+	}
+
+	private async findAlbumId(mbid: string): Promise<string | null> {
+		const [row] = await db
+			.select({ id: albums.id })
+			.from(albums)
+			.where(eq(albums.mbid, mbid))
+			.limit(1);
+		return row?.id ?? null;
 	}
 
 	private async findMovieId(tmdbId: number): Promise<string | null> {
@@ -1274,6 +1664,96 @@ export class RequestService {
 		return count;
 	}
 
+	/** Distinct release groups of active music requests - the sweep's work list. */
+	async listActiveMusicMbids(): Promise<string[]> {
+		const rows = await db
+			.selectDistinct({ mbid: requests.mbid })
+			.from(requests)
+			.where(
+				and(
+					eq(requests.mediaType, 'music'),
+					isNotNull(requests.mbid),
+					inArray(requests.status, [...ACTIVE_REQUEST_STATUSES])
+				)
+			);
+		return rows.map((row) => row.mbid).filter((mbid): mbid is string => Boolean(mbid));
+	}
+
+	/** Fulfil active music requests whose album now exists with files. */
+	async advanceFulfilledMusicByMbid(mbid: string): Promise<number> {
+		const active = await db
+			.select()
+			.from(requests)
+			.where(
+				and(
+					eq(requests.mediaType, 'music'),
+					eq(requests.mbid, mbid),
+					inArray(requests.status, ['pending', 'approved', 'awaiting_target'])
+				)
+			);
+		let count = 0;
+		for (const request of active) {
+			if (!request.albumId) {
+				const albumId = await this.findAlbumId(mbid);
+				if (albumId) {
+					await db.update(requests).set({ albumId }).where(eq(requests.id, request.id));
+					request.albumId = albumId;
+				}
+			}
+			if (await this.evaluatePredicate(request)) {
+				await this.markFulfilled(request, 'request_fulfilled');
+				requestStreamEvents.emitRefresh({
+					requesterId: request.requestedBy,
+					requestId: request.id,
+					timestamp: new Date().toISOString()
+				});
+				count++;
+			}
+		}
+		return count;
+	}
+
+	/** The same for requests with no MBID, found through their album row or name. */
+	async advanceFulfilledCatalogMusic(): Promise<number> {
+		const active = await db
+			.select()
+			.from(requests)
+			.where(
+				and(
+					eq(requests.mediaType, 'music'),
+					isNull(requests.mbid),
+					inArray(requests.status, ['pending', 'approved', 'awaiting_target'])
+				)
+			);
+		if (active.length === 0) return 0;
+		const stored = storedAlbums();
+		let count = 0;
+		for (const request of active) {
+			if (!request.albumId) {
+				const match = matchStoredAlbum(stored, {
+					deezerId: request.deezerAlbumId,
+					title: request.title,
+					artist: request.artistName,
+					primaryType: request.primaryType
+				});
+				if (match) {
+					await db.update(requests).set({ albumId: match.id }).where(eq(requests.id, request.id));
+					request.albumId = match.id;
+				}
+			}
+			if (await this.evaluatePredicate(request)) {
+				await this.markFulfilled(request, 'request_fulfilled');
+				requestStreamEvents.emitRefresh({
+					requesterId: request.requestedBy,
+					requestId: request.id,
+					timestamp: new Date().toISOString()
+				});
+				count++;
+			}
+		}
+		return count;
+	}
+
 	/** Re-drive awaiting_target requests (called when targets may exist). */
 	async retryAwaitingTarget(): Promise<number> {
 		const parked = await db
@@ -1304,7 +1784,17 @@ export class RequestService {
 			.select()
 			.from(requests)
 			.where(
-				and(eq(requests.status, 'approved'), isNull(requests.movieId), isNull(requests.seriesId))
+				and(
+					eq(requests.status, 'approved'),
+					or(
+						and(eq(requests.mediaType, 'music'), isNull(requests.albumId)),
+						and(
+							inArray(requests.mediaType, ['movie', 'series']),
+							isNull(requests.movieId),
+							isNull(requests.seriesId)
+						)
+					)
+				)
 			);
 		let failed = 0;
 		for (const request of orphaned) {
@@ -1387,6 +1877,154 @@ export class RequestService {
 	}
 
 	// ---------------------------------------------------------------------------
+	// Quality profiles
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * What the requester may ask for: everything for an admin; for anyone else
+	 * their own lists and ceiling, or the global ones where they have none.
+	 */
+	async getQualityLimits(
+		requester: Pick<RequesterContext, 'id' | 'role'>,
+		settings?: RequestSettings
+	): Promise<RequestQualityLimits> {
+		if (requester.role === 'admin') {
+			return { profileIds: null, resolutions: [...DESIRED_QUALITIES], maxResolution: null };
+		}
+		const global = settings ?? (await getRequestSettingsService().getRequestSettings());
+		const own = await getUserRequestSettingsService().getUserRequestSettings(requester.id);
+		const ceiling = own.maxResolution ?? global.maxResolution;
+		const maxResolution = ceiling === 'none' ? null : ceiling;
+		const offered = own.selectableResolutions ?? global.selectableResolutions;
+		return {
+			profileIds: own.selectableScoringProfileIds ?? global.selectableScoringProfileIds,
+			resolutions: DESIRED_QUALITIES.filter(
+				(resolution) =>
+					offered.includes(resolution) && !isAboveResolution(resolution, maxResolution)
+			),
+			maxResolution
+		};
+	}
+
+	/**
+	 * Video profiles the requester may pick (empty = no choice offered). One
+	 * that only takes resolutions above the ceiling could never download.
+	 */
+	async getSelectableProfiles({
+		profileIds: allowed,
+		maxResolution
+	}: RequestQualityLimits): Promise<SelectableScoringProfile[]> {
+		if (allowed && allowed.length === 0) return [];
+
+		const rows = await db
+			.select({
+				id: scoringProfiles.id,
+				name: scoringProfiles.name,
+				description: scoringProfiles.description,
+				minResolution: scoringProfiles.minResolution,
+				maxResolution: scoringProfiles.maxResolution,
+				isDefault: scoringProfiles.isDefault
+			})
+			.from(scoringProfiles)
+			.where(
+				and(
+					or(isNull(scoringProfiles.mediaKind), ne(scoringProfiles.mediaKind, 'music')),
+					allowed ? inArray(scoringProfiles.id, allowed) : undefined
+				)
+			);
+
+		// Admin-chosen order for the allowlist, name order otherwise.
+		const order = new Map((allowed ?? []).map((id, index) => [id, index]));
+		return rows
+			.filter((row) => !isAboveResolution(row.minResolution, maxResolution))
+			.map((row) => ({ ...row, isDefault: row.isDefault ?? false }))
+			.sort((a, b) =>
+				allowed ? (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) : a.name.localeCompare(b.name)
+			);
+	}
+
+	/**
+	 * Create-time gate for a requested profile. Returns the id to store, or
+	 * null for "no choice". Non-admins are held to the allowlist; anyone's
+	 * pick must name an existing video profile.
+	 */
+	private async validateRequestedProfile(
+		requester: RequesterContext,
+		profileId: string | undefined,
+		limits: RequestQualityLimits
+	): Promise<string | null> {
+		if (!profileId) return null;
+
+		const selectable = await this.getSelectableProfiles(limits);
+		if (selectable.some((p) => p.id === profileId)) return profileId;
+
+		if (requester.role !== 'admin') {
+			throw new RequestError(
+				'profile_not_allowed',
+				'This quality profile is not available for requests',
+				403
+			);
+		}
+		throw new RequestError('invalid_profile', 'Unknown quality profile', 400);
+	}
+
+	/**
+	 * Create-time gate for a requested resolution. The picked profile must allow
+	 * it: outside of its range, the limit would silently do nothing.
+	 */
+	private async validateRequestedResolution(
+		resolution: DesiredQuality | undefined,
+		profileId: string | null,
+		limits: RequestQualityLimits
+	): Promise<DesiredQuality | null> {
+		if (!resolution) return null;
+		if (!limits.resolutions.includes(resolution)) {
+			throw new RequestError(
+				'resolution_not_allowed',
+				'This resolution is not available for requests',
+				403
+			);
+		}
+		if (profileId) {
+			const [profile] = await db
+				.select({ min: scoringProfiles.minResolution, max: scoringProfiles.maxResolution })
+				.from(scoringProfiles)
+				.where(eq(scoringProfiles.id, profileId))
+				.limit(1);
+			if (effectiveBuckets([resolution], profile?.min, profile?.max).length === 0) {
+				throw new RequestError(
+					'invalid_resolution',
+					'The quality profile does not allow this resolution',
+					400
+				);
+			}
+		}
+		return resolution;
+	}
+
+	/**
+	 * Approval-time view of the stored pick: a profile deleted while the
+	 * request waited falls back to the library/default profile instead of
+	 * failing the add.
+	 */
+	private async usableProfileId(profileId: string | null): Promise<string | undefined> {
+		if (!profileId) return undefined;
+		const [row] = await db
+			.select({ id: scoringProfiles.id })
+			.from(scoringProfiles)
+			.where(eq(scoringProfiles.id, profileId))
+			.limit(1);
+		if (!row) {
+			logger.warn(
+				{ scoringProfileId: profileId },
+				'[Requests] Requested quality profile no longer exists; using the default'
+			);
+			return undefined;
+		}
+		return row.id;
+	}
+
+	// ---------------------------------------------------------------------------
 	// Reads
 	// ---------------------------------------------------------------------------
 
@@ -1401,7 +2039,7 @@ export class RequestService {
 	async listRequests(options: {
 		requesterId?: string;
 		statuses?: RequestStatus[];
-		mediaType?: 'movie' | 'series';
+		mediaType?: RequestMediaType;
 		take?: number;
 		skip?: number;
 		sort?: 'added' | 'modified';
@@ -1438,11 +2076,22 @@ export class RequestService {
 		const rows = await db
 			.selectDistinct({ mediaType: requests.mediaType, tmdbId: requests.tmdbId })
 			.from(requests)
-			.where(inArray(requests.status, [...ACTIVE_REQUEST_STATUSES]));
-		return rows.map((r) => ({
-			mediaType: r.mediaType === 'movie' ? 'movie' : 'series',
-			tmdbId: r.tmdbId
-		}));
+			.where(
+				and(
+					inArray(requests.mediaType, ['movie', 'series']),
+					inArray(requests.status, [...ACTIVE_REQUEST_STATUSES])
+				)
+			);
+		return rows.flatMap((r) =>
+			r.tmdbId === null
+				? []
+				: [
+						{
+							mediaType: r.mediaType === 'movie' ? ('movie' as const) : ('series' as const),
+							tmdbId: r.tmdbId
+						}
+					]
+		);
 	}
 
 	async countByStatus(): Promise<Record<string, number>> {

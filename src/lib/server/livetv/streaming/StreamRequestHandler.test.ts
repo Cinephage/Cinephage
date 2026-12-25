@@ -1,27 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProviderBusyError } from './provider-busy';
+import { ExternalServiceError } from '#lib/errors/index.js';
 
 const getStreamMock = vi.fn();
 const invalidateMock = vi.fn();
+const allowHostsFromPlaylistMock = vi.fn();
 const fetchFromUrlMock = vi.fn();
+const keepSourceMock = vi.fn();
 const createHlsToTsStreamMock = vi.fn();
+
+vi.mock('../lineup/ChannelLineupService.js', () => ({
+	channelLineupService: { getBackupCount: async () => 0 }
+}));
 
 vi.mock('./StreamUrlCache.js', () => ({
 	getStreamUrlCache: () => ({
 		getStream: getStreamMock,
-		invalidate: invalidateMock
+		invalidate: invalidateMock,
+		allowHostsFromPlaylist: allowHostsFromPlaylistMock
 	})
 }));
 
 vi.mock('./LiveTvStreamService.js', () => ({
-	getLiveTvStreamService: () => ({ fetchFromUrl: fetchFromUrlMock })
+	getLiveTvStreamService: () => ({ fetchFromUrl: fetchFromUrlMock, keepSource: keepSourceMock })
 }));
 
 vi.mock('./HlsToTsConverter.js', () => ({
 	createHlsToTsStream: createHlsToTsStreamMock
-}));
-
-vi.mock('#lib/server/streaming/url.js', () => ({
-	getBaseUrlAsync: vi.fn().mockResolvedValue('http://cinephage.test')
 }));
 
 describe('Live TV stream request handler', () => {
@@ -30,6 +35,7 @@ describe('Live TV stream request handler', () => {
 		getStreamMock.mockResolvedValue({
 			url: 'https://provider.test/live/channel',
 			type: 'unknown',
+			channelId: 'channel-1',
 			providerType: 'm3u',
 			providerHeaders: {}
 		});
@@ -62,11 +68,12 @@ describe('Live TV stream request handler', () => {
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get('Content-Type')).toBe('video/mp2t');
-		expect(getStreamMock).toHaveBeenCalledWith('lineup-1', 'hls');
+		expect(getStreamMock).toHaveBeenCalledWith('lineup-1', 'hls', new Set());
 		expect(fetchFromUrlMock).toHaveBeenCalledWith(
 			'https://provider.test/live/channel',
 			'm3u',
 			{},
+			expect.any(AbortSignal),
 			undefined
 		);
 	});
@@ -110,31 +117,84 @@ describe('Live TV stream request handler', () => {
 			controller.signal
 		);
 		await vi.waitFor(() => expect(fetchFromUrlMock).toHaveBeenCalled());
-		expect(fetchFromUrlMock.mock.calls[0][3]).toBe(controller.signal);
 		controller.abort();
+		expect(fetchFromUrlMock.mock.calls[0][3].aborted).toBe(true);
 		await expect(pending).resolves.toMatchObject({ status: 502 });
 	});
 
-	it('returns an error and closes the upstream body when HEAD validation is non-2xx', async () => {
-		const { body, cancelMock } = createTrackedBody([new Uint8Array([1, 2, 3])]);
-		fetchFromUrlMock.mockResolvedValue({
-			response: new Response(body, {
-				status: 503,
-				headers: { 'Content-Type': 'text/plain' }
-			}),
-			finalUrl: 'https://provider.test/live/channel'
-		});
+	it('returns an error when no source answers the HEAD request', async () => {
+		getStreamMock
+			.mockResolvedValueOnce({
+				url: 'https://provider.test/live/channel',
+				type: 'unknown',
+				channelId: 'channel-1',
+				providerType: 'm3u'
+			})
+			.mockRejectedValueOnce(new Error('All 1 sources failed: '));
+		fetchFromUrlMock.mockRejectedValueOnce(
+			new ExternalServiceError('m3u', 'Upstream error: 404', 404)
+		);
 
 		const { handleStreamHead } = await import('./StreamRequestHandler');
 		const response = await handleStreamHead('lineup-1', new URL('http://cinephage.test/stream'));
 
-		expect(response.status).not.toBe(200);
-		expect(cancelMock).toHaveBeenCalled();
+		expect(response.status).toBe(502);
+		await expect(response.json()).resolves.toEqual({ error: 'm3u: Upstream error: 404' });
+	});
+
+	it('tells the player when a busy provider takes requests again', async () => {
+		getStreamMock
+			.mockResolvedValueOnce({
+				url: 'https://provider.test/live/channel',
+				type: 'hls',
+				channelId: 'channel-1',
+				providerType: 'm3u'
+			})
+			.mockRejectedValueOnce(new Error('All 1 sources failed: '));
+		fetchFromUrlMock.mockRejectedValueOnce(new ProviderBusyError('m3u', 44_200));
+
+		const response = await handleStreamGetForTest(
+			new AbortController().signal,
+			'http://cinephage.test/stream?format=hls'
+		);
+
+		expect(response.status).toBe(429);
+		expect(response.headers.get('Retry-After')).toBe('45');
+	});
+
+	it('starts with raw TS when a portal refuses playlists', async () => {
+		getStreamMock
+			.mockResolvedValueOnce({
+				url: 'https://portal.test/play',
+				type: 'hls',
+				channelId: 'channel-1',
+				providerType: 'stalker'
+			})
+			.mockResolvedValueOnce({
+				url: 'https://portal.test/play',
+				type: 'hls',
+				channelId: 'channel-1',
+				providerType: 'stalker'
+			})
+			.mockRejectedValueOnce(new Error('All 1 sources failed: '));
+		fetchFromUrlMock
+			.mockRejectedValueOnce(new ExternalServiceError('stalker', 'Upstream error: 406', 406))
+			.mockRejectedValueOnce(new ExternalServiceError('stalker', 'Upstream error: 406', 406));
+
+		const response = await handleStreamGetForTest(
+			new AbortController().signal,
+			'http://cinephage.test/stream'
+		);
+
+		expect(response.status).toBe(200);
+		expect(createHlsToTsStreamMock).toHaveBeenCalledWith(
+			expect.objectContaining({ lineupItemId: 'lineup-1', rawTs: true })
+		);
 	});
 
 	it('uses the upstream response to select HLS-to-TS for extensionless HLS sources', async () => {
 		fetchFromUrlMock.mockResolvedValue({
-			response: new Response('#EXTM3U\n#EXT-X-TARGETDURATION:6\n', {
+			response: new Response('#EXTM3U\n#EXTINF:6,\nsegment.ts\n', {
 				status: 200,
 				headers: { 'Content-Type': 'application/vnd.apple.mpegurl' }
 			}),
@@ -178,6 +238,69 @@ describe('Live TV stream request handler', () => {
 		}
 	);
 
+	it('ends the playlist when the channel moves to another source', async () => {
+		const from = (channelId: string) => ({
+			url: `https://provider.test/${channelId}`,
+			type: 'hls',
+			channelId,
+			providerType: 'm3u',
+			providerHeaders: {}
+		});
+		fetchFromUrlMock.mockImplementation(async (url: string) => ({
+			response: new Response('#EXTM3U\n#EXTINF:6,\nsegment.ts\n', {
+				headers: { 'Content-Type': 'application/vnd.apple.mpegurl' }
+			}),
+			finalUrl: url
+		}));
+		const ask = async (token: string) =>
+			(
+				await handleStreamGetForTest(
+					new AbortController().signal,
+					`http://cinephage.test/stream?format=hls&token=${token}`
+				)
+			).status;
+
+		getStreamMock.mockResolvedValue(from('main'));
+		expect(await ask('viewer')).toBe(200);
+		expect(await ask('viewer')).toBe(200);
+
+		getStreamMock.mockResolvedValue(from('backup'));
+		expect(await ask('viewer')).toBe(410);
+		// Opened again, the channel plays from there; another viewer was never on the first source.
+		expect(await ask('viewer')).toBe(200);
+		expect(await ask('someone-else')).toBe(200);
+	});
+
+	it('tells players that share an API key apart', async () => {
+		const from = (channelId: string) => ({
+			url: `https://provider.test/${channelId}`,
+			type: 'hls',
+			channelId,
+			providerType: 'm3u',
+			providerHeaders: {}
+		});
+		fetchFromUrlMock.mockImplementation(async (url: string) => ({
+			response: new Response('#EXTM3U\n#EXTINF:6,\nsegment.ts\n'),
+			finalUrl: url
+		}));
+		const { handleStreamGet } = await import('./StreamRequestHandler');
+		const url = new URL('http://cinephage.test/stream?format=hls&api_key=shared');
+		const ask = async (player: string) =>
+			(
+				await handleStreamGet(
+					'shared-1',
+					new Request(url, { headers: { 'User-Agent': player } }),
+					url
+				)
+			).status;
+
+		getStreamMock.mockResolvedValue(from('main'));
+		expect(await ask('vlc')).toBe(200);
+		getStreamMock.mockResolvedValue(from('backup'));
+		expect(await ask('kodi')).toBe(200);
+		expect(await ask('vlc')).toBe(410);
+	});
+
 	it('fails safely when an explicit HLS playlist exceeds the response limit', async () => {
 		const oversizedPlaylist = '#EXTM3U\n' + 'x'.repeat(5 * 1024 * 1024 + 1);
 		fetchFromUrlMock.mockResolvedValue({
@@ -198,39 +321,13 @@ describe('Live TV stream request handler', () => {
 		expect(response.status).toBe(502);
 	});
 
-	it('closes a non-HLS retry body before rejecting explicit HLS mode', async () => {
-		const { body, cancelMock } = createTrackedBody([new Uint8Array([0x47])], false);
-		fetchFromUrlMock
-			.mockResolvedValueOnce({
-				response: new Response(null, { status: 503 }),
-				finalUrl: 'https://provider.test/live/channel'
-			})
-			.mockResolvedValueOnce({
-				response: new Response(body, { status: 200, headers: { 'Content-Type': 'video/mp2t' } }),
-				finalUrl: 'https://provider.test/live/channel'
-			});
-
-		const { handleStreamGet } = await import('./StreamRequestHandler');
-		const response = await handleStreamGet(
-			'lineup-1',
-			new Request('http://cinephage.test/stream?format=hls'),
-			new URL('http://cinephage.test/stream?format=hls')
-		);
-
-		expect(response.status).toBe(502);
-		expect(cancelMock).toHaveBeenCalled();
-	});
-
 	it.each([
 		['application/octet-stream', 'octet-stream'],
 		[null, 'missing content type']
 	])('detects an HLS playlist from a bounded body prefix with %s', async (contentType, _label) => {
-		const { body, cancelMock } = createTrackedBody(
-			[new TextEncoder().encode('#EXTM3U\n#EXT-X-TARGETDURATION:6\n')],
-			false
-		);
+		const playlist = '#EXTM3U\n#EXTINF:6,\nsegment.ts\n';
 		fetchFromUrlMock.mockResolvedValue({
-			response: new Response(body, {
+			response: new Response(new TextEncoder().encode(playlist), {
 				status: 200,
 				headers: contentType ? { 'Content-Type': contentType } : undefined
 			}),
@@ -248,20 +345,15 @@ describe('Live TV stream request handler', () => {
 			expect.objectContaining({
 				lineupItemId: 'lineup-1',
 				signal: expect.any(AbortSignal),
-				initialPlaylist: expect.objectContaining({ body: expect.any(ReadableStream) })
+				initialPlaylist: expect.objectContaining({ text: playlist })
 			})
 		);
-		expect(createHlsToTsStreamMock.mock.calls[0][0].initialPlaylist.body).not.toBe(body);
-		expect(cancelMock).not.toHaveBeenCalled();
 	});
 
-	it('fetches the default HLS playlist once and hands its body to the converter', async () => {
-		const { body, cancelMock } = createTrackedBody(
-			[new TextEncoder().encode('#EXTM3U\n#EXTINF:6,Channel\nsegment.ts\n')],
-			false
-		);
+	it('fetches the default HLS playlist once and hands it to the converter', async () => {
+		const playlist = '#EXTM3U\n#EXTINF:6,Channel\nsegment.ts\n';
 		fetchFromUrlMock.mockResolvedValue({
-			response: new Response(body, {
+			response: new Response(new TextEncoder().encode(playlist), {
 				status: 200,
 				headers: { 'Content-Type': 'application/octet-stream' }
 			}),
@@ -278,13 +370,11 @@ describe('Live TV stream request handler', () => {
 		expect(fetchFromUrlMock).toHaveBeenCalledTimes(1);
 		expect(createHlsToTsStreamMock.mock.calls[0][0].initialPlaylist).toEqual(
 			expect.objectContaining({
-				body: expect.any(ReadableStream),
+				text: playlist,
 				finalUrl: 'https://provider.test/live/channel/index',
 				providerHeaders: {}
 			})
 		);
-		expect(createHlsToTsStreamMock.mock.calls[0][0].initialPlaylist.body).not.toBe(body);
-		expect(cancelMock).not.toHaveBeenCalled();
 	});
 
 	it('preserves a direct MPEG-TS response body without probing it', async () => {
@@ -328,7 +418,7 @@ describe('Live TV stream request handler', () => {
 			new URL('http://cinephage.test/stream?format=ts')
 		);
 
-		expect(getStreamMock).toHaveBeenCalledWith('lineup-1', 'ts');
+		expect(getStreamMock).toHaveBeenCalledWith('lineup-1', 'ts', new Set());
 		expect(response.headers.get('Content-Type')).toBe('video/mp2t');
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(segment);
 		expect(cancelMock).not.toHaveBeenCalled();
@@ -340,6 +430,7 @@ describe('Live TV stream request handler', () => {
 			getStreamMock.mockResolvedValue({
 				url: 'https://provider.test/live/channel',
 				type: 'unknown',
+				channelId: 'channel-1',
 				providerType: 'm3u',
 				providerHeaders: {}
 			});
@@ -358,7 +449,8 @@ describe('Live TV stream request handler', () => {
 				'https://provider.test/live/channel',
 				'm3u',
 				{},
-				expect.anything()
+				expect.anything(),
+				undefined
 			);
 		}
 	});
@@ -383,7 +475,82 @@ describe('Live TV stream request handler', () => {
 		controller.abort();
 
 		const response = await pending;
-		expect(response.status).toBe(502);
+		// The viewer left: that is no failure of the channel.
+		expect(response.status).toBe(499);
+	});
+	it('applies the playlist unwrap hint to segment proxy URLs', async () => {
+		const playlist =
+			'#EXTM3U\n#EXT-X-CINEPHAGE-UNWRAP:zlive-referer-1\n#EXTINF:6,Channel\nsegment.ts\n';
+		fetchFromUrlMock.mockResolvedValue({
+			response: new Response(playlist, {
+				status: 200,
+				headers: { 'Content-Type': 'application/vnd.apple.mpegurl' }
+			}),
+			finalUrl: 'https://provider.test/live/channel/index.m3u8'
+		});
+
+		const { handleStreamGet } = await import('./StreamRequestHandler');
+		const response = await handleStreamGet(
+			'lineup-1',
+			new Request('http://cinephage.test/stream?format=hls'),
+			new URL('http://cinephage.test/stream?format=hls')
+		);
+
+		const body = await response.text();
+		const segmentUrl = body
+			.split('\n')
+			.map((line) => line.trim())
+			.find((line) => line.includes('segment.ts'));
+		expect(segmentUrl).toBeTruthy();
+
+		const encodedHeaders = new URL(segmentUrl!, 'http://cinephage.test').searchParams.get('h');
+		expect(encodedHeaders).toBeTruthy();
+		expect(JSON.parse(atob(encodedHeaders!))).toEqual({ Referer: 'https://zlive.st/' });
+	});
+
+	it('keeps the play token on rewritten HLS URLs and learns the playlist hosts', async () => {
+		const playlist = [
+			'#EXTM3U',
+			'#EXT-X-STREAM-INF:BANDWIDTH=1000000',
+			'https://cdn.test/variant.m3u8'
+		].join('\n');
+		fetchFromUrlMock.mockResolvedValue({
+			response: new Response(playlist, {
+				status: 200,
+				headers: { 'Content-Type': 'application/vnd.apple.mpegurl' }
+			}),
+			finalUrl: 'https://provider.test/live/master.m3u8'
+		});
+
+		const { handleStreamGet } = await import('./StreamRequestHandler');
+		const url = new URL(
+			'http://cinephage.test/api/livetv/stream/lineup-1?format=hls&token=signed-token'
+		);
+		const response = await handleStreamGet('lineup-1', new Request(url), url);
+
+		expect(response.status).toBe(200);
+		expect(allowHostsFromPlaylistMock).toHaveBeenCalledWith(
+			'lineup-1',
+			playlist,
+			'https://provider.test/live/master.m3u8'
+		);
+		const variantUrl = (await response.text())
+			.split('\n')
+			.map((line) => line.trim())
+			.find((line) => line && !line.startsWith('#'));
+		// Relative: the player goes on where it got the playlist.
+		expect(variantUrl).toMatch(/^lineup-1\/segment\.m3u8\?url=/);
+		expect(variantUrl).toContain('&token=signed-token');
+
+		fetchFromUrlMock.mockResolvedValue({
+			response: new Response(playlist),
+			finalUrl: 'https://provider.test/live/master.m3u8'
+		});
+		const inFolder = new URL(
+			'http://cinephage.test/api/livetv/stream/lineup-1/index.m3u8?format=hls'
+		);
+		const again = await handleStreamGet('lineup-1', new Request(inFolder), inFolder);
+		expect(await again.text()).toMatch(/^segment\.m3u8\?url=/m);
 	});
 });
 

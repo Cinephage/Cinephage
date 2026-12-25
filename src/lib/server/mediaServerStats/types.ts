@@ -14,7 +14,10 @@ export interface SyncedMediaItem {
 	imdbId: string | null;
 	title: string;
 	year: number | null;
-	itemType: 'movie' | 'episode' | 'series' | 'season';
+	itemType: 'movie' | 'episode' | 'series' | 'season' | 'track';
+	/** Music-only grouping identity; null on video items. */
+	artistName: string | null;
+	albumName: string | null;
 	seriesName: string | null;
 	seasonNumber: number | null;
 	episodeNumber: number | null;
@@ -51,8 +54,22 @@ export interface SyncResult {
 	totalOnServer: number;
 }
 
+/** What one user of the server did with an item. */
+export interface WatchRecord {
+	serverItemId: string;
+	/** Played to the end. False: started, or only marked as a favorite. */
+	watched: boolean;
+	lastPlayedDate: string | null;
+	favorite: boolean;
+}
+
 export interface MediaServerStatsProvider {
 	fetchAllItems(): Promise<SyncResult>;
+	/**
+	 * What every user of the server watched, started, or marked as a favorite.
+	 * `fetchAllItems` only knows about the account the server is linked with.
+	 */
+	fetchWatchRecords(): Promise<WatchRecord[]>;
 }
 
 export interface AggregatedMediaItem {
@@ -90,6 +107,13 @@ export interface StatsSummary {
 	topPlayedItems: AggregatedMediaItem[];
 	largestItems: AggregatedMediaItem[];
 	totalFileSize: number;
+	music: {
+		plays: number;
+		tracks: number;
+		topArtists: Array<{ name: string; plays: number }>;
+		topAlbums: Array<{ artist: string | null; album: string; plays: number; tracks: number }>;
+		formatBreakdown: Array<{ label: string; count: number }>;
+	};
 }
 
 export interface ServerSyncStatus {

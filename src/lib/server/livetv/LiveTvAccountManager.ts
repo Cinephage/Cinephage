@@ -16,6 +16,12 @@ import { probeStalkerEndpoint } from './stalker/StalkerPortalClient';
 import { normalizeTmdbLanguage } from '#lib/server/languages/normalize.js';
 import { liveTvEvents } from './LiveTvEvents';
 import { decryptLivetvConfig, encryptLivetvConfig } from './configCrypto';
+import {
+	DEFAULT_PLEX_STREAM_LIMIT,
+	getPlexStreamLimit,
+	removePlexStreamLimit,
+	savePlexStreamLimit
+} from './stream-limits.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import { ExternalServiceError } from '#lib/errors/index.js';
 import type {
@@ -64,6 +70,8 @@ export function recordToAccount(record: LivetvAccountRecord): LiveTvAccount {
 		name: record.name,
 		providerType: record.providerType as LiveTvProviderType,
 		enabled: record.enabled ?? true,
+		plexStreamLimit: getPlexStreamLimit(record.id, record.playbackLimit ?? null),
+		allowLocalNetwork: record.allowLocalNetwork ?? false,
 		// Provider configs (credential fields are enveloped at rest; decrypted
 		// here for the API/service layer)
 		stalkerConfig: record.stalkerConfig
@@ -369,6 +377,8 @@ export class LiveTvAccountManager implements BackgroundService {
 				name: input.name,
 				providerType: input.providerType,
 				enabled: input.enabled ?? true,
+				plexStreamLimit: input.plexStreamLimit ?? DEFAULT_PLEX_STREAM_LIMIT,
+				allowLocalNetwork: input.allowLocalNetwork ?? false,
 				stalkerConfig,
 				xstreamConfig,
 				m3uConfig,
@@ -412,6 +422,7 @@ export class LiveTvAccountManager implements BackgroundService {
 			name: input.name,
 			providerType: input.providerType,
 			enabled: input.enabled ?? true,
+			allowLocalNetwork: input.allowLocalNetwork ?? false,
 			stalkerConfig: stalkerConfig
 				? (encryptLivetvConfig(
 						accountId,
@@ -448,6 +459,10 @@ export class LiveTvAccountManager implements BackgroundService {
 		}
 
 		const [record] = await db.insert(livetvAccounts).values(insertData).returning();
+		// Without one, `getPlexStreamLimit` goes by the provider's, where 0 means none.
+		if (input.plexStreamLimit !== undefined) {
+			savePlexStreamLimit(accountId, input.plexStreamLimit);
+		}
 
 		logger.info(
 			{
@@ -485,6 +500,10 @@ export class LiveTvAccountManager implements BackgroundService {
 		// Update enabled status
 		if (updates.enabled !== undefined) {
 			updateData.enabled = updates.enabled;
+		}
+
+		if (updates.allowLocalNetwork !== undefined) {
+			updateData.allowLocalNetwork = updates.allowLocalNetwork;
 		}
 
 		// Update provider configs
@@ -561,6 +580,9 @@ export class LiveTvAccountManager implements BackgroundService {
 		if (!record) {
 			return null;
 		}
+		if (updates.plexStreamLimit !== undefined) {
+			savePlexStreamLimit(id, updates.plexStreamLimit);
+		}
 
 		if (purgeAccountEpgData) {
 			// Defer large deletes to background so update/save response remains fast.
@@ -580,6 +602,7 @@ export class LiveTvAccountManager implements BackgroundService {
 		const deleted = (result.changes ?? 0) > 0;
 
 		if (deleted) {
+			removePlexStreamLimit(id);
 			logger.info({ id }, 'Deleted account');
 			liveTvEvents.emitAccountDeleted(id);
 		}

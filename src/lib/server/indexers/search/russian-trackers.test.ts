@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-	isRuTrackerIndexerName,
-	isRuTrackerHost,
-	isRuTrackerRelease,
+	orderTitlesForCyrillicTracker,
+	limitedRuTrackerSeasonTitles,
 	prefersNativeCyrillicTitles,
 	RUSSIAN_TRACKER_NAMES,
 	RUTRACKER_AUTOMATIC_MAX_TITLES,
@@ -53,64 +52,6 @@ describe('russian-trackers', () => {
 	describe('RUTRACKER_AUTOMATIC_SEASON_CACHE_TTL_MS', () => {
 		it('should be 3 minutes in milliseconds', () => {
 			expect(RUTRACKER_AUTOMATIC_SEASON_CACHE_TTL_MS).toBe(3 * 60_000);
-		});
-	});
-
-	describe('isRuTrackerIndexerName', () => {
-		it('should return false for undefined', () => {
-			expect(isRuTrackerIndexerName(undefined)).toBe(false);
-		});
-
-		it('should return false for non-Russian tracker names', () => {
-			expect(isRuTrackerIndexerName('anidex')).toBe(false);
-			expect(isRuTrackerIndexerName('torrentday')).toBe(false);
-		});
-
-		it('should return true for rutracker in name', () => {
-			expect(isRuTrackerIndexerName('ruTracker')).toBe(true);
-			expect(isRuTrackerIndexerName('My RuTracker Mirror')).toBe(true);
-		});
-
-		it('should return true for kinozal in name', () => {
-			expect(isRuTrackerIndexerName('kinozal')).toBe(true);
-			expect(isRuTrackerIndexerName('Kinozal HD')).toBe(true);
-		});
-
-		it('should be case-insensitive', () => {
-			expect(isRuTrackerIndexerName('RUTRACKER')).toBe(true);
-			expect(isRuTrackerIndexerName('KINOZAL')).toBe(true);
-		});
-	});
-
-	describe('isRuTrackerHost', () => {
-		it('should return false for undefined', () => {
-			expect(isRuTrackerHost(undefined)).toBe(false);
-		});
-
-		it('should return false for non-Russian hosts', () => {
-			expect(isRuTrackerHost('https://example.com')).toBe(false);
-			expect(isRuTrackerHost('https://torrentday.com')).toBe(false);
-		});
-
-		it('should return true for rutracker domain in URL', () => {
-			expect(isRuTrackerHost('https://rutracker.org/forum/viewforum.php')).toBe(true);
-		});
-
-		it('should return true for kinozal domain in URL', () => {
-			expect(isRuTrackerHost('https://kinozal.tv/browse.php')).toBe(true);
-		});
-
-		it('should handle invalid URLs gracefully', () => {
-			expect(isRuTrackerHost('not-a-valid-url-but-has-rutracker.')).toBe(true);
-			expect(isRuTrackerHost('not-a-valid-url')).toBe(false);
-		});
-	});
-
-	describe('isRuTrackerRelease', () => {
-		it('should delegate to isRuTrackerIndexerName', () => {
-			expect(isRuTrackerRelease('rutracker')).toBe(true);
-			expect(isRuTrackerRelease('anidex')).toBe(false);
-			expect(isRuTrackerRelease(undefined)).toBe(false);
 		});
 	});
 
@@ -192,5 +133,58 @@ describe('ReleaseDeduplicator title-key year handling (audit)', () => {
 			}) as never;
 		const { releases } = dedup.deduplicate([mk('1994'), mk('2019')]);
 		expect(releases).toHaveLength(2);
+	});
+
+	describe('orderTitlesForCyrillicTracker', () => {
+		it('puts Cyrillic titles first and keeps the Latin ones', () => {
+			// RuTracker topics are named "Русское название / English Title", so the
+			// original title must survive as a second query, not be discarded.
+			expect(orderTitlesForCyrillicTracker(['The 10th Kingdom', 'Десятое королевство'])).toEqual([
+				'Десятое королевство',
+				'The 10th Kingdom'
+			]);
+		});
+
+		it('keeps every Latin title when nothing is Cyrillic', () => {
+			// There is no Cyrillic title to fall back from, so the single-slot rule
+			// would only discard alternates that are legitimate queries.
+			expect(orderTitlesForCyrillicTracker(['Dune', 'Dune: Part Two'])).toEqual([
+				'Dune',
+				'Dune: Part Two'
+			]);
+		});
+
+		it('keeps exactly one Latin fallback alongside Cyrillic titles', () => {
+			expect(
+				orderTitlesForCyrillicTracker(['Десятое королевство', 'The 10th Kingdom', 'Dune'])
+			).toEqual(['Десятое королевство', 'The 10th Kingdom']);
+		});
+	});
+
+	describe('limitedRuTrackerSeasonTitles', () => {
+		it('reserves the last slot for the Latin fallback', () => {
+			expect(limitedRuTrackerSeasonTitles(['Квест Вижн', 'Квест', 'VisionQuest'])).toEqual([
+				'Квест Вижн',
+				'VisionQuest'
+			]);
+		});
+
+		it('returns a list that already fits untouched', () => {
+			expect(limitedRuTrackerSeasonTitles(['Квест Вижн', 'VisionQuest'])).toEqual([
+				'Квест Вижн',
+				'VisionQuest'
+			]);
+		});
+
+		it('slices a Cyrillic-only list to the budget', () => {
+			expect(limitedRuTrackerSeasonTitles(['Квест Вижн', 'Квест', 'Вижн'])).toEqual([
+				'Квест Вижн',
+				'Квест'
+			]);
+		});
+
+		it('never exceeds a budget of one', () => {
+			expect(limitedRuTrackerSeasonTitles(['Квест', 'VisionQuest'], 1)).toEqual(['Квест']);
+		});
 	});
 });

@@ -1,37 +1,181 @@
+<script lang="ts" module>
+	import { DISCOVER_SEARCH_CACHE_TTL_MS } from '#lib/components/discover/discover-search.svelte.js';
+
+	/**
+	 * Views already seen in this tab, by query string. Coming back to one (the
+	 * back button, a tab, a revisit) paints it at once from here. Within
+	 * VIEW_CACHE_TTL_MS the cached view is trusted as-is (same policy as the
+	 * search cache in discover-search.svelte.ts: a revisit shows exactly what
+	 * was left, not a silently reshuffled refetch - charts like the music
+	 * shelves can reorder between requests, which read as "it didn't remember
+	 * my place" even though the data merely refreshed). Past the TTL it falls
+	 * back to stale-while-revalidate: paint the cached view at once while the
+	 * fresh data streams in underneath. Small and in memory only; a reload
+	 * starts empty.
+	 */
+	const VIEW_CACHE_LIMIT = 20;
+	const VIEW_CACHE_TTL_MS = DISCOVER_SEARCH_CACHE_TTL_MS;
+
+	interface RememberedView {
+		value: unknown;
+		at: number;
+	}
+
+	// Deliberately not reactive: it is read when a view is painted, never rendered.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const viewCache = new Map<string, RememberedView>();
+
+	function rememberView(key: string, value: unknown) {
+		viewCache.delete(key);
+		viewCache.set(key, { value, at: Date.now() });
+		if (viewCache.size > VIEW_CACHE_LIMIT) {
+			const oldest = viewCache.keys().next().value;
+			if (oldest !== undefined) viewCache.delete(oldest);
+		}
+	}
+</script>
+
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import { page } from '$app/state';
 	import { goto, refreshAll } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import type { TmdbMediaItem } from '#lib/types/tmdb.js';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import MediaCard from '#lib/components/tmdb/MediaCard.svelte';
-	import FilterDrawer from '#lib/components/discover/FilterDrawer.svelte';
+	import MusicRowCard from '#lib/components/discover/MusicRowCard.svelte';
+	import type { MusicRowItem } from '#lib/components/discover/music-row-item.js';
+	import FilterDrawer from '#lib/components/filters/FilterDrawer.svelte';
 	import SectionRow from '#lib/components/discover/SectionRow.svelte';
+	import { createDiscoverSearch } from '#lib/components/discover/discover-search.svelte.js';
+	import DiscoverSearchBox from '#lib/components/discover/DiscoverSearchBox.svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
+	import { MobileSearch } from '#lib/components/ui/search/mobile-search.svelte.js';
+	import MobileSearchToggle from '#lib/components/ui/search/MobileSearchToggle.svelte';
+	import MobileSearchPanel from '#lib/components/ui/search/MobileSearchPanel.svelte';
 	import SelectionActionBar from '#lib/components/discover/SelectionActionBar.svelte';
 	import BulkAddToLibraryModal from '#lib/components/discover/BulkAddToLibraryModal.svelte';
+	import PlaylistImportModal from '#lib/components/music/PlaylistImportModal.svelte';
 	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
 	import TmdbConfigRequired from '#lib/components/ui/TmdbConfigRequired.svelte';
+	import DiscoverSkeleton from '#lib/components/discover/DiscoverSkeleton.svelte';
 	import { UI } from '#lib/config/constants.js';
 	import {
-		parseProviderIds,
-		parseGenreIds,
-		parseKeywordIds,
-		extractYear
-	} from '#lib/utils/discoverParams.js';
+		activeFilters,
+		applyFacetChange,
+		applyKindChange,
+		applyReset,
+		hasActiveFilters as selectionHasFilters,
+		readSelection,
+		removeFacetId,
+		type ActiveFilterView,
+		type FacetSelection,
+		type FacetValue
+	} from '#lib/filters/index.js';
+	import { MEDIA_KINDS, isKindId, type KindFilter } from '#lib/media-kinds/registry.js';
 	import {
 		discoverSelectionKey,
 		toDiscoverSelectionEntry,
 		type DiscoverSelectionEntry
 	} from '#lib/utils/discoverSelection.js';
-	import { Search, Eye, EyeOff, X, Loader2, Bug, CheckSquare, XSquare } from '@lucide/svelte';
+	import { Search, Eye, EyeOff, Bug, CheckSquare, XSquare, ListMusic, X } from '@lucide/svelte';
 	import { getMediaTypeLabel } from '#lib/types/tmdb-guards.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
-	import { searchTmdb, getDiscover, getDiscoverUnfiltered } from '#lib/api/index.js';
+	import { getDiscover, getDiscoverUnfiltered } from '#lib/api/index.js';
+
+	/** Music rows arrive as loose fetch JSON; their media_type field is untyped there. */
+	function isMusicRow(item: { media_type?: unknown }): boolean {
+		return item.media_type === 'music';
+	}
+
+	/** A music shelf is identified, not labelled, by the server, so the heading
+	 *  is translated here and a genre can prefix it. */
+	function shelfLabel(id: string): string {
+		if (id === 'topArtists') return m.music_topArtists();
+		if (id === 'topTracks') return m.music_topTracks();
+		return m.music_topAlbums();
+	}
 
 	let { data } = $props();
+
+	/**
+	 * The load streams its TMDB work (see +page.server.ts), so the header,
+	 * tabs and search render on the click and the content arrives into
+	 * `view`. While a new filter or tab is loading, the previous view stays
+	 * on screen, dimmed, rather than blanking the page.
+	 */
+	type DiscoverView = Awaited<typeof data.discover>;
+
+	function freshView(entry: RememberedView | undefined): boolean {
+		return entry !== undefined && Date.now() - entry.at <= VIEW_CACHE_TTL_MS;
+	}
+
+	const initialKey = page.url.search;
+	let view = $state.raw<DiscoverView | null>(
+		(viewCache.get(initialKey)?.value as DiscoverView | undefined) ?? null
+	);
+	/** The query string `view` belongs to; dimmed while it is not the current one. */
+	let viewKey = $state(initialKey);
+	let viewPending = $state(true);
+	let viewFailed = $state(false);
+	const viewIsStale = $derived(view !== null && viewPending && viewKey !== page.url.search);
+
+	let belowFoldReady = $state(false);
+	$effect(() => {
+		if (belowFoldReady || view?.viewType !== 'dashboard') return;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const frame = requestAnimationFrame(() => {
+			timer = setTimeout(() => (belowFoldReady = true), 0);
+		});
+		return () => {
+			cancelAnimationFrame(frame);
+			if (timer) clearTimeout(timer);
+		};
+	});
+	$effect(() => {
+		const pending = data.discover;
+		const key = page.url.search;
+		let current = true;
+		const cached = viewCache.get(key);
+		const cacheIsFresh = freshView(cached);
+		if (cached) {
+			view = cached.value as DiscoverView;
+			viewKey = key;
+		}
+		viewPending = !cacheIsFresh;
+		pending.then(
+			(resolved) => {
+				if (!current) return;
+				rememberView(key, resolved);
+				// A fresh cache hit is shown as-is, not silently swapped for the
+				// newer fetch underneath - see the comment on viewCache above.
+				if (!cacheIsFresh) {
+					view = resolved;
+					viewKey = key;
+				}
+				viewPending = false;
+				viewFailed = false;
+			},
+			() => {
+				if (!current) return;
+				viewPending = false;
+				viewFailed = true;
+			}
+		);
+		return () => {
+			current = false;
+		};
+	});
+
+	/** Opened from the music view; a paste is a one-time import, not a smart list. */
+	let importOpen = $state(false);
+
+	/** The music landing payload, narrowed once: it exists only on the music
+	 *  view, and this page's data type is a union of every view. */
+	type MusicShelfView = { id: string; rows: MusicRowItem[] };
+	const musicShelves = $derived((view?.shelves ?? []) as MusicShelfView[]);
+	const activeGenreName = $derived((view?.activeGenreName ?? null) as string | null);
 
 	// Only admins add content; viewers browse Discover without the add actions.
 	const isAdminUser = $derived(data.user?.role === 'admin');
@@ -77,20 +221,36 @@
 		refreshAll();
 	}
 
-	// Search state
-	let searchQuery = $state(page.url.searchParams.get('q') ?? '');
-	let debounceTimer = $state<ReturnType<typeof setTimeout>>();
-	// Search results from TMDB multi-search API
-	// Type is loose since TMDB returns various media types - MediaCard handles the union
-	let searchResults = $state<Array<Record<string, unknown> & { id: number; media_type?: string }>>(
-		[]
-	);
-	let isSearching = $state(false);
-	let searchPagination = $state<{
-		page: number;
-		total_pages: number;
-		total_results: number;
-	} | null>(null);
+	// Derived from URL params. Declared before the search, which reads them as
+	// soon as it is created (to show a remembered answer in the first render).
+	let type = $derived(page.url.searchParams.get('type') || 'all');
+	let excludeInLibrary = $derived(page.url.searchParams.get('exclude_in_library') === 'true');
+
+	// Search state: debounced, newest-answer-wins title search (see discover-search).
+	const search = createDiscoverSearch(page.url.searchParams.get('q') ?? '', {
+		type: () => type,
+		excludeInLibrary: () => excludeInLibrary,
+		// Keep q in URL so browser back restores search state.
+		// Use native replaceState to avoid updating page.url reactively, which would
+		// re-trigger derived filter values and loop back into the search.
+		onQuery: (query) => {
+			const url = new URL(window.location.href);
+			if (query) url.searchParams.set('q', query);
+			else url.searchParams.delete('q');
+			history.replaceState(history.state, '', url.pathname + url.search);
+		},
+		onError: (e) => {
+			toasts.error(m.discover_searchFailed(), {
+				description: e instanceof Error ? e.message : m.discover_searchFailed()
+			});
+		}
+	});
+	const searchQuery = $derived(search.query);
+	// On phones the search row only shows when opened or while a query is active.
+	const mobileSearch = new MobileSearch('discover-mobile-search', () => searchQuery !== '');
+	const searchResults = $derived(search.results);
+	const searchPagination = $derived(search.pagination);
+	const isSearching = $derived(search.searching);
 	let searchLoadMoreTrigger = $state<HTMLElement>();
 
 	const normalizedSearchQuery = $derived(searchQuery.trim());
@@ -99,94 +259,35 @@
 
 	function handleSearchInput(e: Event) {
 		const target = e.target as HTMLInputElement;
-		searchQuery = target.value.replace(/^\s+/, '');
-		clearTimeout(debounceTimer);
-		debounceTimer = setTimeout(() => {
-			handleSearch(searchQuery);
-		}, 600);
+		search.input(target.value.replace(/^\s+/, ''));
+	}
+
+	function handleSearchKeydown(e: KeyboardEvent) {
+		if (e.key === 'Escape') search.clear();
+		else if (e.key === 'Enter') void search.run();
 	}
 
 	function clearSearch() {
-		searchQuery = '';
-		clearTimeout(debounceTimer);
-		handleSearch('');
+		search.clear();
 	}
 
-	async function handleSearch(query: string, exclude?: boolean) {
-		searchQuery = query;
-		const normalizedQuery = query.trim();
-
-		// Keep q in URL so browser back restores search state.
-		// Use native replaceState to avoid updating page.url reactively, which would
-		// re-trigger derived filter values and loop back into handleSearch.
-		const url = new URL(window.location.href);
-		if (normalizedQuery) url.searchParams.set('q', normalizedQuery);
-		else url.searchParams.delete('q');
-		history.replaceState(history.state, '', url.pathname + url.search);
-
-		if (!normalizedQuery) {
-			searchResults = [];
-			searchPagination = null;
-			return;
-		}
-
-		isSearching = true;
-		try {
-			const result = (await searchTmdb({
-				query: normalizedQuery,
-				type,
-				...(exclude ? { exclude_in_library: 'true' } : {})
-			})) as unknown as {
-				results: Array<Record<string, unknown> & { id: number; media_type?: string }>;
-				pagination: { page: number; total_pages: number; total_results: number };
-			};
-			searchResults = result.results ?? [];
-			searchPagination = result.pagination;
-		} catch (e) {
-			toasts.error(m.discover_searchFailed(), {
-				description: e instanceof Error ? e.message : m.discover_searchFailed()
-			});
-			searchResults = [];
-		} finally {
-			isSearching = false;
-		}
-	}
-
-	async function loadMoreSearchResults() {
-		if (!searchPagination || searchPagination.page >= searchPagination.total_pages || isSearching)
-			return;
-
-		isSearching = true;
-		try {
-			const nextPage = searchPagination.page + 1;
-			const result = (await searchTmdb({
-				query: normalizedSearchQuery,
-				type,
-				page: String(nextPage),
-				...(excludeInLibrary ? { exclude_in_library: 'true' } : {})
-			})) as unknown as {
-				results: Array<Record<string, unknown> & { id: number; media_type?: string }>;
-				pagination: { page: number; total_pages: number; total_results: number };
-			};
-			// Deduplicate
-			const existingIds = new Set(searchResults.map((r) => r.id + (r.media_type || '')));
-			const newResults = result.results.filter(
-				(r: { id: number; media_type?: string }) => !existingIds.has(r.id + (r.media_type || ''))
-			);
-
-			searchResults = [...searchResults, ...newResults];
-			searchPagination = result.pagination;
-		} finally {
-			isSearching = false;
-		}
-	}
-
-	// Re-run search when type or excludeInLibrary filter changes
+	// Re-run search when type or excludeInLibrary filter changes. On load (a q
+	// from the URL, e.g. coming back from a result) show the remembered answer
+	// instead of searching again. Only the filters are tracked: typing goes
+	// through the debounce, never through this effect.
+	let searchStarted = false;
 	$effect(() => {
-		if (searchQuery && type) {
-			handleSearch(searchQuery, excludeInLibrary);
-		}
+		void type;
+		void excludeInLibrary;
+		untrack(() => {
+			const first = !searchStarted;
+			searchStarted = true;
+			if (!search.query.trim()) return;
+			void (first ? search.resume() : search.run());
+		});
 	});
+
+	$effect(() => () => search.dispose());
 
 	// Infinite scroll for search results
 	$effect(() => {
@@ -195,7 +296,7 @@
 		const observer = new IntersectionObserver(
 			async (entries) => {
 				if (entries[0].isIntersecting && !isSearching) {
-					await loadMoreSearchResults();
+					await search.loadMore();
 				}
 			},
 			{ rootMargin: '200px' }
@@ -207,170 +308,101 @@
 	});
 
 	// Derived state from URL params
-	let type = $derived(page.url.searchParams.get('type') || 'all');
 	let sortBy = $derived(page.url.searchParams.get('sort_by') || 'popularity.desc');
-	let selectedProviders = $derived(
-		parseProviderIds(page.url.searchParams.get('with_watch_providers'))
-	);
-	let selectedGenres = $derived(parseGenreIds(page.url.searchParams.get('with_genres')));
-	let selectedLanguage = $derived(
-		page.url.searchParams.get('with_original_language') ||
-			data.filters?.with_original_language ||
-			''
-	);
-	let minYear = $derived(extractYear(page.url.searchParams.get('primary_release_date.gte')));
-	let maxYear = $derived(extractYear(page.url.searchParams.get('primary_release_date.lte')));
-	let minRating = $derived(Number(page.url.searchParams.get('vote_average.gte')) || 0);
-	let selectedCertification = $derived(page.url.searchParams.get('certification') || '');
-	let selectedNetworks = $derived(parseProviderIds(page.url.searchParams.get('with_networks')));
-	let selectedKeywords = $derived(parseKeywordIds(page.url.searchParams.get('with_keywords')));
-	let selectedExcludedKeywords = $derived(
-		parseKeywordIds(page.url.searchParams.get('without_keywords'))
-	);
-	let keywordNames = $state<Map<number, string>>(new Map());
+	const kind: KindFilter = $derived(isKindId(type) ? type : 'all');
 
-	let displayKeywords = $derived(
-		selectedKeywords.map((id) => ({
-			id,
-			name: keywordNames.get(id) || String(id),
-			exclude: false
-		}))
-	);
-	let displayExcludedKeywords = $derived(
-		selectedExcludedKeywords.map((id) => ({
-			id,
-			name: keywordNames.get(id) || String(id),
-			exclude: true
-		}))
-	);
+	/**
+	 * The whole filter state, read through the same codec the server uses.
+	 * Nothing below knows a parameter name: a filter is a declaration, and the
+	 * panel renders whatever the current tab declares.
+	 */
+	const filters: FacetSelection = $derived(readSelection(page.url.searchParams, kind));
+	const facetGroups = $derived(view?.facetGroups ?? []);
+	const activeFilterChips = $derived(activeFilters(facetGroups));
 
-	let excludeInLibrary = $derived(page.url.searchParams.get('exclude_in_library') === 'true');
+	/** Chip copy: the value's own name, then bespoke wording, then label + count. */
+	function filterBadge(chip: ActiveFilterView): string {
+		if (chip.text) return chip.text;
+		if (chip.badgeKey) {
+			const catalogue = m as unknown as Record<
+				string,
+				((args: { count: number }) => string) | undefined
+			>;
+			const text = catalogue[chip.badgeKey]?.({ count: chip.count ?? 0 });
+			if (text) return text;
+		}
+		return chip.count === undefined ? chip.label : `${chip.count} ${chip.label}`;
+	}
+	const capabilities = $derived.by(() => {
+		const ids = kind === 'all' ? (['movie', 'tv'] as const) : [kind];
+		const supports = (bit: 'libraryExclusion' | 'bulkAdd' | 'contentFiltering') =>
+			ids.every((id) => MEDIA_KINDS.get(id)?.capabilities[bit] === true);
+		// Music has no library-exclusion/content-filtering UI of its own, so those two
+		// stay scoped to movie/tv even on the 'all' tab - only bulkAdd (which music
+		// does support, via its own select-mode path) widens to include it there.
+		const bulkAddIds = kind === 'all' ? (['movie', 'tv', 'music'] as const) : [kind];
+		return {
+			libraryExclusion: supports('libraryExclusion'),
+			bulkAdd: bulkAddIds.every((id) => MEDIA_KINDS.get(id)?.capabilities.bulkAdd === true),
+			contentFiltering: supports('contentFiltering')
+		};
+	});
+
 	let isFilteredTrending = $derived(
 		(page.url.searchParams.get('trending') === 'day' ||
 			page.url.searchParams.get('trending') === 'week') &&
-			(type !== 'all' ||
-				sortBy !== 'popularity.desc' ||
-				selectedProviders.length > 0 ||
-				selectedNetworks.length > 0 ||
-				selectedGenres.length > 0 ||
-				selectedKeywords.length > 0 ||
-				selectedExcludedKeywords.length > 0 ||
-				!!selectedLanguage ||
-				!!minYear ||
-				!!maxYear ||
-				minRating > 0 ||
-				!!selectedCertification)
+			(type !== 'all' || sortBy !== 'popularity.desc' || selectionHasFilters(filters))
 	);
 
-	let hasActiveFilters = $derived(
-		type !== 'all' ||
-			selectedProviders.length > 0 ||
-			selectedNetworks.length > 0 ||
-			selectedGenres.length > 0 ||
-			selectedKeywords.length > 0 ||
-			selectedExcludedKeywords.length > 0 ||
-			!!selectedLanguage ||
-			!!minYear ||
-			!!maxYear ||
-			minRating > 0 ||
-			!!selectedCertification
-	);
-
-	function updateFilter(key: string, value: string | null) {
+	/** Apply one facet value and rewrite every facet parameter from the result. */
+	function setFacet(facetId: string, value: FacetValue | null) {
 		const url = new URL(page.url.href);
-		if (value) {
-			url.searchParams.set(key, value);
-		} else {
-			url.searchParams.delete(key);
-		}
-		// Reset page on filter change
-		if (key !== 'page') {
-			url.searchParams.set('page', '1');
-		}
-		goto(resolvePath(url.pathname + url.search), { reset: false });
-	}
-
-	function updateYear(min: string, max: string) {
-		const url = new URL(page.url.href);
-
-		if (min) url.searchParams.set('primary_release_date.gte', `${min}-01-01`);
-		else url.searchParams.delete('primary_release_date.gte');
-		if (max) url.searchParams.set('primary_release_date.lte', `${max}-12-31`);
-		else url.searchParams.delete('primary_release_date.lte');
-
+		applyFacetChange(url.searchParams, filters, facetGroups, facetId, value);
 		url.searchParams.set('page', '1');
 		goto(resolvePath(url.pathname + url.search), { reset: false });
-	}
-
-	function toggleProvider(providerId: number) {
-		const current = new SvelteSet(selectedProviders);
-		if (current.has(providerId)) {
-			current.delete(providerId);
-		} else {
-			current.add(providerId);
-		}
-		updateFilter('with_watch_providers', Array.from(current).join(','));
-	}
-
-	function toggleNetwork(networkId: number) {
-		const current = new SvelteSet(selectedNetworks);
-		if (current.has(networkId)) {
-			current.delete(networkId);
-		} else {
-			current.add(networkId);
-		}
-		updateFilter('with_networks', Array.from(current).join(','));
 	}
 
 	/**
-	 * Switching type drops filters the target type cannot express, rather than
-	 * leaving them to silently blank the results (a certification plus TV
-	 * returns nothing, and networks only exist for TV).
+	 * Undo one chip. A chip carries either one id of a list facet (genres, a
+	 * service) or a whole scalar facet; the first drops just that id and keeps
+	 * the rest, the second clears the facet.
+	 */
+	function removeChip(chip: ActiveFilterView) {
+		const value = filters[chip.facetId];
+		if (!value || !chip.valueId) {
+			setFacet(chip.facetId, null);
+			return;
+		}
+		setFacet(chip.facetId, removeFacetId(value, chip.valueId));
+	}
+
+	/**
+	 * Switching tabs keeps every facet the target kind understands and drops
+	 * the rest - the rule lives in the declarations, not in a list of deletes.
 	 */
 	function handleTypeChange(nextType: string) {
 		const url = new URL(page.url.href);
-		if (nextType === 'all') {
-			url.searchParams.delete('type');
-		} else {
-			url.searchParams.set('type', nextType);
-		}
-		if (nextType === 'tv') url.searchParams.delete('certification');
-		if (nextType === 'movie') url.searchParams.delete('with_networks');
+		if (nextType === 'all') url.searchParams.delete('type');
+		else url.searchParams.set('type', nextType);
+		const nextKind: KindFilter = isKindId(nextType) ? nextType : 'all';
+		applyKindChange(url.searchParams, filters, nextKind);
 		url.searchParams.set('page', '1');
 		goto(resolvePath(url.pathname + url.search), { reset: false });
 	}
 
-	function toggleGenre(genreId: number) {
-		const current = new SvelteSet(selectedGenres);
-		if (current.has(genreId)) {
-			current.delete(genreId);
-		} else {
-			current.add(genreId);
-		}
-		updateFilter('with_genres', Array.from(current).join(','));
-	}
-
-	function toggleCertification(cert: string) {
-		updateFilter('certification', cert || null);
-	}
-
-	function handleKeywordAdd(keyword: { id: number; name: string }, exclude: boolean) {
-		keywordNames.set(keyword.id, keyword.name);
-		const paramKey = exclude ? 'without_keywords' : 'with_keywords';
-		const current = new SvelteSet(parseKeywordIds(page.url.searchParams.get(paramKey)));
-		current.add(keyword.id);
-		updateFilter(paramKey, Array.from(current).join(','));
-	}
-
-	function handleKeywordRemove(keywordId: number, exclude: boolean) {
-		const paramKey = exclude ? 'without_keywords' : 'with_keywords';
-		const current = new SvelteSet(parseKeywordIds(page.url.searchParams.get(paramKey)));
-		current.delete(keywordId);
-		updateFilter(paramKey, current.size > 0 ? Array.from(current).join(',') : null);
+	function resetFilters() {
+		const url = new URL(page.url.href);
+		applyReset(url.searchParams, facetGroups);
+		url.searchParams.delete('page');
+		goto(resolvePath(url.pathname + url.search), { reset: false });
 	}
 
 	function toggleExcludeInLibrary() {
-		updateFilter('exclude_in_library', excludeInLibrary ? null : 'true');
+		const url = new URL(page.url.href);
+		if (excludeInLibrary) url.searchParams.delete('exclude_in_library');
+		else url.searchParams.set('exclude_in_library', 'true');
+		url.searchParams.set('page', '1');
+		goto(resolvePath(url.pathname + url.search), { reset: false });
 	}
 
 	let isFilterOpen = $state(false);
@@ -414,6 +446,11 @@
 	/** Items the "select all" action considers: whatever the current view shows. */
 	function selectablePool(): Array<Record<string, unknown> & { id: number }> {
 		if (isSearchMode) return searchResults;
+		if (view?.viewType === 'music') {
+			return musicShelves.flatMap((shelf) => shelf.rows) as unknown as Array<
+				Record<string, unknown> & { id: number }
+			>;
+		}
 		return allResults as unknown as Array<Record<string, unknown> & { id: number }>;
 	}
 
@@ -458,22 +495,6 @@
 		if (e.key === 'Escape' && selectMode && !bulkModalOpen) {
 			toggleSelectMode();
 		}
-	}
-
-	function resetFilters() {
-		goto(resolve('discover'));
-	}
-
-	function applyFilters() {
-		// Filters are applied instantly via URL, so this is just for closing the drawer if needed
-		// But the drawer applies changes via the bound props which call updateFilter
-		// Wait, the props are derived from URL, so we need to update URL.
-		// The FilterPanel calls the callbacks which update URL.
-		// So "Apply" button in drawer might just close it, or we can make the drawer state local and only apply on "Apply".
-		// For now, let's keep the instant update pattern as it's more responsive,
-		// but the drawer has an "Apply" button which implies batching.
-		// Let's stick to instant updates for now as implemented in the callbacks.
-		isFilterOpen = false;
 	}
 
 	type MediaItemWithLibraryStatus = TmdbMediaItem & {
@@ -549,28 +570,34 @@
 
 	// Sync results from props - handles initial load and filter changes
 	$effect(() => {
-		if (data.results) {
+		const current = view;
+		if (!current) return;
+		if (current.results) {
 			// Reset when filters change (page resets to 1) or on initial load
-			if (data.pagination?.page === 1 || allResults.length === 0) {
-				allResults = data.results as ResultsType;
-				currentPage = data.pagination?.page ?? 1;
+			if (current.pagination?.page === 1 || allResults.length === 0) {
+				allResults = current.results as ResultsType;
+				currentPage = current.pagination?.page ?? 1;
 			}
-		} else if (data.viewType === 'dashboard' && data.sections) {
+		} else if (current.viewType === 'dashboard' && current.sections) {
 			// Collect all unique items across dashboard sections so debug mode
-			// has a populated ID set to diff against.
-			const seen = new SvelteSet<number>();
+			// has a populated ID set to diff against. Keyed by id+media_type -
+			// movie/tv ids and music chart ids are both plain numbers and can
+			// collide on id alone.
+			const seen = new SvelteSet<string>();
 			const combined: ResultsType = [];
 			for (const section of [
-				data.sections.trendingWeek,
-				data.sections.popularMovies,
-				data.sections.popularTV,
-				data.sections.topRatedMovies,
-				data.sections.topRatedTV,
-				data.sections.nowPlaying
+				current.sections.trendingWeek,
+				current.sections.popularMovies,
+				current.sections.popularTV,
+				current.sections.topRatedMovies,
+				current.sections.topRatedTV,
+				current.sections.nowPlaying,
+				current.sections.topAlbums
 			]) {
 				for (const item of section ?? []) {
-					if (!seen.has((item as { id: number }).id)) {
-						seen.add((item as { id: number }).id);
+					const key = `${(item as { media_type?: string }).media_type ?? ''}-${(item as { id: number }).id}`;
+					if (!seen.has(key)) {
+						seen.add(key);
 						combined.push(item as unknown as ResultsType[number]);
 					}
 				}
@@ -588,7 +615,8 @@
 	});
 
 	async function loadMoreResults() {
-		if (isLoadingMore || !data.pagination || currentPage >= data.pagination.total_pages) return;
+		const pagination = view?.pagination;
+		if (isLoadingMore || !pagination || currentPage >= pagination.total_pages) return;
 
 		isLoadingMore = true;
 		try {
@@ -627,7 +655,7 @@
 	}
 
 	$effect(() => {
-		if (!loadMoreTrigger || data.viewType !== 'grid') return;
+		if (!loadMoreTrigger || view?.viewType !== 'grid') return;
 
 		const observer = new IntersectionObserver(
 			async (entries) => {
@@ -639,7 +667,7 @@
 						const rect = loadMoreTrigger.getBoundingClientRect();
 						if (
 							rect.top < window.innerHeight + 200 &&
-							currentPage < (data.pagination?.total_pages ?? 0)
+							currentPage < (view?.pagination?.total_pages ?? 0)
 						) {
 							loadMoreResults();
 						}
@@ -664,9 +692,9 @@
 <div class="min-h-screen bg-base-100 pb-20">
 	<!-- Header -->
 	<div
-		class="sticky top-16 z-30 -mx-4 border-b border-base-200 bg-base-100/80 backdrop-blur-md lg:top-0 lg:mx-0"
+		class="sticky top-14 z-30 -mx-4 border-b border-base-200 bg-base-100/80 backdrop-blur-md max-md:-mt-4 md:top-16 lg:top-0 lg:mx-0"
 	>
-		<div class="flex h-16 w-full items-center gap-4 px-4 lg:px-8">
+		<div class="flex h-16 w-full items-center gap-4 px-4">
 			<h1
 				class="flex-1 bg-linear-to-r from-primary to-secondary bg-clip-text text-2xl font-bold text-transparent"
 			>
@@ -675,41 +703,18 @@
 
 			<!-- Search (desktop) -->
 			<div class="hidden w-full max-w-md items-center gap-2 px-4 md:flex">
-				<div class="group relative w-full">
-					<div class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2">
-						{#if isSearching}
-							<Loader2
-								class="h-4 w-4 animate-spin text-base-content/40 transition-colors group-focus-within:text-primary"
-							/>
-						{:else}
-							<Search
-								class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
-							/>
-						{/if}
-					</div>
-					<input
-						type="text"
-						placeholder={m.discover_searchPlaceholder()}
-						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
-						value={searchQuery}
-						oninput={handleSearchInput}
-						onkeydown={(e) => e.key === 'Escape' && clearSearch()}
-					/>
-					{#if searchQuery}
-						<button
-							class="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
-							onclick={clearSearch}
-							aria-label={m.discover_clearSearch()}
-						>
-							<X class="h-3.5 w-3.5" />
-						</button>
-					{/if}
-				</div>
+				<DiscoverSearchBox
+					query={searchQuery}
+					searching={isSearching}
+					oninput={handleSearchInput}
+					onkeydown={handleSearchKeydown}
+					onclear={clearSearch}
+				/>
 			</div>
 
 			<div class="flex flex-1 items-center justify-end gap-3">
-				<!-- Multi-select toggle (admins only, matching the add action) -->
-				{#if isAdminUser}
+				<!-- Multi-select: only kinds whose rows the bulk-add path understands. -->
+				{#if isAdminUser && capabilities.bulkAdd}
 					<button
 						class="btn btn-circle btn-sm {selectMode
 							? 'btn-primary'
@@ -726,33 +731,37 @@
 					</button>
 				{/if}
 
-				<!-- Hide In Library Toggle -->
-				<button
-					class="btn btn-circle btn-sm {excludeInLibrary
-						? 'btn-primary'
-						: 'border border-base-300 btn-ghost'}"
-					onclick={toggleExcludeInLibrary}
-					title={excludeInLibrary
-						? m.discover_showItemsInLibrary()
-						: m.discover_hideItemsInLibrary()}
-				>
-					{#if excludeInLibrary}
-						<EyeOff class="h-4 w-4" />
-					{:else}
-						<Eye class="h-4 w-4" />
-					{/if}
-				</button>
+				{#if capabilities.libraryExclusion}
+					<!-- Hide In Library Toggle -->
+					<button
+						class="btn btn-circle btn-sm {excludeInLibrary
+							? 'btn-primary'
+							: 'border border-base-300 btn-ghost'}"
+						onclick={toggleExcludeInLibrary}
+						title={excludeInLibrary
+							? m.discover_showItemsInLibrary()
+							: m.discover_hideItemsInLibrary()}
+					>
+						{#if excludeInLibrary}
+							<EyeOff class="h-4 w-4" />
+						{:else}
+							<Eye class="h-4 w-4" />
+						{/if}
+					</button>
+				{/if}
 
-				<!-- Debug Toggle -->
-				<button
-					class="btn btn-circle btn-sm {debugMode
-						? 'btn-warning'
-						: 'border border-base-300 btn-ghost'}"
-					onclick={toggleDebug}
-					title={debugMode ? 'Hide filtered items' : 'Show filtered items (debug)'}
-				>
-					<Bug class="h-4 w-4" />
-				</button>
+				{#if capabilities.contentFiltering}
+					<!-- Debug Toggle -->
+					<button
+						class="btn btn-circle btn-sm {debugMode
+							? 'btn-warning'
+							: 'border border-base-300 btn-ghost'}"
+						onclick={toggleDebug}
+						title={debugMode ? 'Hide filtered items' : 'Show filtered items (debug)'}
+					>
+						<Bug class="h-4 w-4" />
+					</button>
+				{/if}
 
 				<button
 					class="btn gap-2 shadow-lg shadow-primary/20 btn-primary btn-sm"
@@ -774,15 +783,22 @@
 					</svg>
 					{m.discover_filtersButton()}
 				</button>
+
+				<!-- Desktop only: mobile already has a bell inline in its own
+				     app-bar header (see root +layout.svelte). -->
+				<div class="hidden items-center lg:flex">
+					<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+					<NotificationBell />
+				</div>
 			</div>
 		</div>
 
 		<!-- Type tabs + active filter summary -->
 		<div
-			class="flex flex-wrap items-center justify-between gap-2 border-t border-base-200/50 px-4 py-2 lg:px-8"
+			class="flex flex-wrap items-center justify-between gap-2 border-t border-base-200/50 px-4 py-2"
 		>
 			<div class="join" role="group" aria-label={m.discover_filter_mediaType()}>
-				{#each [{ value: 'all', label: m.common_all() }, { value: 'movie', label: m.common_movies() }, { value: 'tv', label: m.common_tvShows() }] as tab (tab.value)}
+				{#each [{ value: 'all', label: m.common_all() }, { value: 'movie', label: m.common_movies() }, { value: 'tv', label: m.common_tvShows() }, { value: 'music', label: m.nav_music() }] as tab (tab.value)}
 					<button
 						class="btn join-item btn-sm {type === tab.value
 							? 'btn-primary'
@@ -795,87 +811,63 @@
 				{/each}
 			</div>
 
-			<div class="hidden flex-wrap items-center justify-end gap-2 md:flex">
-				{#if selectedGenres.length > 0}
-					<div class="badge badge-outline badge-sm">
-						{m.discover_filterBadgeGenres({ count: selectedGenres.length })}
-					</div>
-				{/if}
-				{#if selectedNetworks.length > 0}
-					<div class="badge badge-outline badge-sm">
-						{m.discover_filterBadgeNetworks({ count: selectedNetworks.length })}
-					</div>
-				{/if}
-				{#if selectedProviders.length > 0}
-					<div class="badge badge-outline badge-sm">
-						{m.discover_filterBadgeProviders({ count: selectedProviders.length })}
-					</div>
-				{/if}
-				{#if selectedKeywords.length + selectedExcludedKeywords.length > 0}
-					<div class="badge badge-outline badge-sm">
-						{m.discover_filterBadgeKeywords({
-							count: selectedKeywords.length + selectedExcludedKeywords.length
-						})}
-					</div>
-				{/if}
-				{#if selectedLanguage}
-					<div class="badge badge-outline badge-sm">{m.discover_filterBadgeLanguage()}</div>
-				{/if}
-				{#if minYear || maxYear}
-					<div class="badge badge-outline badge-sm">{minYear || '…'} - {maxYear || '…'}</div>
-				{/if}
-				{#if minRating > 0}
-					<div class="badge badge-outline badge-sm">{minRating}+</div>
-				{/if}
-				{#if selectedCertification}
-					<div class="badge badge-outline badge-sm">{selectedCertification}</div>
-				{/if}
-				{#if hasActiveFilters}
-					<button class="btn btn-ghost text-error btn-xs" onclick={resetFilters}
-						>{m.action_clear()}</button
-					>
-				{/if}
-			</div>
+			<MobileSearchToggle
+				search={mobileSearch}
+				class="btn btn-circle border border-base-300 btn-ghost btn-sm"
+			/>
 		</div>
 
-		<!-- Search (mobile) -->
-		<div class="flex items-center gap-2 border-t border-base-200/50 px-4 py-2 md:hidden">
-			<div class="group relative w-full">
-				<div class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2">
-					{#if isSearching}
-						<Loader2
-							class="h-4 w-4 animate-spin text-base-content/40 transition-colors group-focus-within:text-primary"
-						/>
-					{:else}
-						<Search
-							class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
-						/>
-					{/if}
-				</div>
-				<input
-					type="text"
-					placeholder={m.discover_searchPlaceholder()}
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
-					value={searchQuery}
-					oninput={handleSearchInput}
-					onkeydown={(e) => e.key === 'Escape' && clearSearch()}
-				/>
-				{#if searchQuery}
+		<!--
+			Active filters, one chip per selected value, on every width: a phone
+			had no summary at all, and a summary you cannot undo one filter from
+			was the other half of the complaint.
+		-->
+		{#if activeFilterChips.length > 0}
+			<div class="flex flex-wrap items-center gap-2 border-t border-base-200/50 px-4 py-2 lg:px-8">
+				{#each activeFilterChips as chip (chip.id)}
 					<button
-						class="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
-						onclick={clearSearch}
-						aria-label={m.discover_clearSearch()}
+						type="button"
+						class="badge gap-1 badge-outline pr-1 badge-sm transition-colors hover:border-primary hover:text-primary"
+						title={m.discover_removeFilter({ filter: filterBadge(chip) })}
+						aria-label={m.discover_removeFilter({ filter: filterBadge(chip) })}
+						onclick={() => removeChip(chip)}
 					>
-						<X class="h-3.5 w-3.5" />
+						{filterBadge(chip)}
+						<X class="h-3 w-3" />
 					</button>
-				{/if}
+				{/each}
+				<button class="btn btn-ghost text-error btn-xs" onclick={resetFilters}>
+					{m.action_clear()}
+				</button>
 			</div>
-		</div>
+		{/if}
+
+		<!-- Search (mobile): behind the search icon beside the type tabs -->
+		<MobileSearchPanel search={mobileSearch}>
+			<DiscoverSearchBox
+				query={searchQuery}
+				searching={isSearching}
+				oninput={handleSearchInput}
+				onkeydown={handleSearchKeydown}
+				onclear={clearSearch}
+			/>
+		</MobileSearchPanel>
 	</div>
 
 	<!-- Main Content -->
-	<main class="w-full space-y-12 px-4 py-8 lg:px-8">
-		{#if data.viewType === 'not_configured'}
+	<main
+		class="w-full space-y-12 px-4 pt-4 pb-8 transition-opacity md:py-8"
+		class:opacity-60={viewIsStale}
+		aria-busy={viewPending}
+	>
+		{#if !view && viewFailed}
+			<div role="alert" class="alert alert-error">
+				<span>{m.discover_loadFailed()}</span>
+				<button class="btn btn-sm" onclick={() => refreshAll()}>{m.discover_retry()}</button>
+			</div>
+		{:else if !view}
+			<DiscoverSkeleton />
+		{:else if view.viewType === 'not_configured'}
 			<div class="mx-auto max-w-2xl py-12">
 				<TmdbConfigRequired message={m.discover_tmdbConfigMessage()} />
 				<div class="mt-8 text-center">
@@ -884,21 +876,22 @@
 					</p>
 				</div>
 			</div>
-		{:else if data.error}
+		{:else if view.error}
 			<div role="alert" class="alert alert-error">
 				<svg
 					xmlns="http://www.w3.org/2000/svg"
 					class="h-6 w-6 shrink-0 stroke-current"
 					fill="none"
 					viewBox="0 0 24 24"
-					><path
+				>
+					<path
 						stroke-linecap="round"
 						stroke-linejoin="round"
 						stroke-width="2"
 						d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"
 					></path>
 				</svg>
-				<span>{data.error}</span>
+				<span>{view.error}</span>
 			</div>
 		{:else if isSearchMode}
 			<!-- Search Results View -->
@@ -918,13 +911,24 @@
 
 				<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
 					{#each searchResults as item (item.id + (item.media_type || ''))}
-						<MediaCard
-							item={item as unknown as TmdbMediaItem}
-							onAddToLibrary={addHandler}
-							selectable={selectMode}
-							selected={isItemSelected(item)}
-							onToggleSelect={() => toggleItemSelect(item)}
-						/>
+						{#if isMusicRow(item)}
+							<!-- Music search rows carry their MusicBrainz ids; the card links or resolves. -->
+							<MusicRowCard
+								item={item as unknown as MusicRowItem}
+								onAdded={() => refreshAll()}
+								selectable={selectMode}
+								selected={isItemSelected(item)}
+								onToggleSelect={() => toggleItemSelect(item)}
+							/>
+						{:else}
+							<MediaCard
+								item={item as unknown as TmdbMediaItem}
+								onAddToLibrary={addHandler}
+								selectable={selectMode}
+								selected={isItemSelected(item)}
+								onToggleSelect={() => toggleItemSelect(item)}
+							/>
+						{/if}
 					{/each}
 				</div>
 
@@ -941,18 +945,51 @@
 					{#if isSearching}
 						<span class="loading loading-lg loading-dots text-primary"></span>
 					{:else if searchPagination && searchPagination.page >= searchPagination.total_pages && searchResults.length > 0}
-						<span class="text-sm tracking-widest text-base-content/30 uppercase"
-							>{m.common_endOfResults()}</span
-						>
+						<span class="text-sm tracking-widest text-base-content/30 uppercase">
+							{m.common_endOfResults()}
+						</span>
 					{/if}
 				</div>
 			</div>
-		{:else if data.viewType === 'dashboard' && data.sections}
+		{:else if view.viewType === 'music'}
+			<!-- Music View: one chart request per selected genre feeds three shelves.
+			     Genres are a facet in the drawer, not a control row on the page. -->
+			<div class="animate-in fade-in space-y-5 duration-500">
+				{#if isAdminUser}
+					<div class="flex items-center justify-end">
+						<button class="btn gap-2 btn-outline btn-sm" onclick={() => (importOpen = true)}>
+							<ListMusic class="h-4 w-4" />
+							{m.music_importPlaylist()}
+						</button>
+					</div>
+				{/if}
+				{#each musicShelves as shelf (shelf.id)}
+					<section class="space-y-4">
+						<h2 class="text-lg font-bold">
+							{activeGenreName
+								? `${activeGenreName} · ${shelfLabel(shelf.id)}`
+								: shelfLabel(shelf.id)}
+						</h2>
+						<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
+							{#each shelf.rows as item (item.id)}
+								<MusicRowCard
+									{item}
+									onAdded={() => refreshAll()}
+									selectable={selectMode}
+									selected={isItemSelected(item)}
+									onToggleSelect={() => toggleItemSelect(item)}
+								/>
+							{/each}
+						</div>
+					</section>
+				{/each}
+			</div>
+		{:else if view.viewType === 'dashboard' && view.sections}
 			<!-- Dashboard View -->
 			<div class="animate-in fade-in space-y-12 duration-500">
 				<SectionRow
 					title={m.common_inTheaters()}
-					items={data.sections.nowPlaying}
+					items={view.sections.nowPlaying}
 					link="/discover?now_playing=true{excludeInLibrary ? '&exclude_in_library=true' : ''}"
 					endpoint="movie/now_playing"
 					onAddToLibrary={addHandler}
@@ -963,7 +1000,7 @@
 				/>
 				<SectionRow
 					title={m.discover_trendingThisWeek()}
-					items={data.sections.trendingWeek}
+					items={view.sections.trendingWeek}
 					link="/discover?trending=week{excludeInLibrary ? '&exclude_in_library=true' : ''}"
 					endpoint="trending/all/week"
 					onAddToLibrary={addHandler}
@@ -972,60 +1009,86 @@
 					isSelected={isItemSelected}
 					onToggleSelect={toggleItemSelect}
 				/>
-				<SectionRow
-					title={m.discover_popularMovies()}
-					items={data.sections.popularMovies}
-					link="/discover?type=movie&sort_by=popularity.desc{excludeInLibrary
-						? '&exclude_in_library=true'
-						: ''}"
-					endpoint="movie/popular"
-					onAddToLibrary={addHandler}
-					{excludeInLibrary}
-					selectable={selectMode}
-					isSelected={isItemSelected}
-					onToggleSelect={toggleItemSelect}
-				/>
-				<SectionRow
-					title={m.discover_popularTvShows()}
-					items={data.sections.popularTV}
-					link="/discover?type=tv&sort_by=popularity.desc{excludeInLibrary
-						? '&exclude_in_library=true'
-						: ''}"
-					endpoint="tv/popular"
-					onAddToLibrary={addHandler}
-					{excludeInLibrary}
-					selectable={selectMode}
-					isSelected={isItemSelected}
-					onToggleSelect={toggleItemSelect}
-				/>
-				<SectionRow
-					title={m.discover_topRatedMovies()}
-					items={data.sections.topRatedMovies}
-					link="/discover?type=movie&top_rated=true{excludeInLibrary
-						? '&exclude_in_library=true'
-						: ''}"
-					endpoint="movie/top_rated"
-					onAddToLibrary={addHandler}
-					{excludeInLibrary}
-					selectable={selectMode}
-					isSelected={isItemSelected}
-					onToggleSelect={toggleItemSelect}
-				/>
-				<SectionRow
-					title={m.discover_topRatedTvShows()}
-					items={data.sections.topRatedTV}
-					link="/discover?type=tv&top_rated=true{excludeInLibrary
-						? '&exclude_in_library=true'
-						: ''}"
-					endpoint="tv/top_rated"
-					onAddToLibrary={addHandler}
-					{excludeInLibrary}
-					selectable={selectMode}
-					isSelected={isItemSelected}
-					onToggleSelect={toggleItemSelect}
-				/>
+				<!-- Rows below the first two are drawn a frame later: building all of
+				     them at once (~400 elements each) held the first paint back, also
+				     when the view came from the cache. Placeholders keep the height so
+				     scroll restoration on back/forward still lands. -->
+				{#if belowFoldReady}
+					{#if view.sections.topAlbums.length > 0}
+						<SectionRow
+							title={m.music_topAlbums()}
+							items={view.sections.topAlbums}
+							link="/discover?type=music"
+							onAddToLibrary={addHandler}
+						>
+							{#snippet cardSnippet(item)}
+								<MusicRowCard
+									{item}
+									onAdded={() => refreshAll()}
+									selectable={selectMode}
+									selected={isItemSelected(item)}
+									onToggleSelect={() => toggleItemSelect(item)}
+								/>
+							{/snippet}
+						</SectionRow>
+					{/if}
+					<SectionRow
+						title={m.discover_popularMovies()}
+						items={view.sections.popularMovies}
+						link="/discover?type=movie&sort_by=popularity.desc{excludeInLibrary
+							? '&exclude_in_library=true'
+							: ''}"
+						endpoint="movie/popular"
+						onAddToLibrary={addHandler}
+						{excludeInLibrary}
+						selectable={selectMode}
+						isSelected={isItemSelected}
+						onToggleSelect={toggleItemSelect}
+					/>
+					<SectionRow
+						title={m.discover_popularTvShows()}
+						items={view.sections.popularTV}
+						link="/discover?type=tv&sort_by=popularity.desc{excludeInLibrary
+							? '&exclude_in_library=true'
+							: ''}"
+						endpoint="tv/popular"
+						onAddToLibrary={addHandler}
+						{excludeInLibrary}
+						selectable={selectMode}
+						isSelected={isItemSelected}
+						onToggleSelect={toggleItemSelect}
+					/>
+					<SectionRow
+						title={m.discover_topRatedMovies()}
+						items={view.sections.topRatedMovies}
+						link="/discover?type=movie&top_rated=true{excludeInLibrary
+							? '&exclude_in_library=true'
+							: ''}"
+						endpoint="movie/top_rated"
+						onAddToLibrary={addHandler}
+						{excludeInLibrary}
+						selectable={selectMode}
+						isSelected={isItemSelected}
+						onToggleSelect={toggleItemSelect}
+					/>
+					<SectionRow
+						title={m.discover_topRatedTvShows()}
+						items={view.sections.topRatedTV}
+						link="/discover?type=tv&top_rated=true{excludeInLibrary
+							? '&exclude_in_library=true'
+							: ''}"
+						endpoint="tv/top_rated"
+						onAddToLibrary={addHandler}
+						{excludeInLibrary}
+						selectable={selectMode}
+						isSelected={isItemSelected}
+						onToggleSelect={toggleItemSelect}
+					/>
+				{:else}
+					<DiscoverSkeleton rows={4} />
+				{/if}
 			</div>
-		{:else if data.viewType === 'grid' && data.results}
+		{:else if view.viewType === 'grid' && view.results}
 			<!-- Grid View -->
 			<div class="animate-in fade-in slide-in-from-bottom-4 duration-500">
 				<div class="mb-6 flex items-center justify-between">
@@ -1034,26 +1097,37 @@
 							{#if isFilteredTrending}
 								Popular & Matching
 							{:else}
-								{m.discover_resultsCount({ count: data.pagination.total_results.toLocaleString() })}
+								{m.discover_resultsCount({ count: view.pagination.total_results.toLocaleString() })}
 							{/if}
 						</h2>
 						{#if isFilteredTrending}
 							<p class="text-sm text-base-content/50">
-								{m.discover_resultsCount({ count: data.pagination.total_results.toLocaleString() })}
+								{m.discover_resultsCount({ count: view.pagination.total_results.toLocaleString() })}
 							</p>
 						{/if}
 					</div>
+					{#if isAdminUser && kind === 'music'}
+						<button class="btn gap-2 btn-outline btn-sm" onclick={() => (importOpen = true)}>
+							<ListMusic class="h-4 w-4" />
+							{m.music_importPlaylist()}
+						</button>
+					{/if}
 				</div>
 
 				<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
 					{#each allResults as item (`${item.id}-${item.media_type ?? ''}`)}
-						<MediaCard
-							{item}
-							onAddToLibrary={addHandler}
-							selectable={selectMode}
-							selected={isItemSelected(item)}
-							onToggleSelect={() => toggleItemSelect(item)}
-						/>
+						{#if isMusicRow(item)}
+							<!-- Rows arrive as loose fetch JSON; the card owns the typed shape. -->
+							<MusicRowCard item={item as unknown as MusicRowItem} onAdded={() => refreshAll()} />
+						{:else}
+							<MediaCard
+								{item}
+								onAddToLibrary={addHandler}
+								selectable={selectMode}
+								selected={isItemSelected(item)}
+								onToggleSelect={() => toggleItemSelect(item)}
+							/>
+						{/if}
 					{/each}
 				</div>
 
@@ -1075,9 +1149,9 @@
 						</svg>
 						<p class="text-2xl font-bold">{m.discover_noResultsFound()}</p>
 						<p class="mt-2">{m.discover_noGridResultsHint()}</p>
-						<button class="btn mt-6 btn-primary" onclick={resetFilters}
-							>{m.discover_clearFilters()}</button
-						>
+						<button class="btn mt-6 btn-primary" onclick={resetFilters}>
+							{m.discover_clearFilters()}
+						</button>
 					</div>
 				{/if}
 
@@ -1085,10 +1159,10 @@
 				<div bind:this={loadMoreTrigger} class="flex justify-center py-12">
 					{#if isLoadingMore}
 						<span class="loading loading-lg loading-dots text-primary"></span>
-					{:else if currentPage >= data.pagination.total_pages && allResults.length > 0}
-						<span class="text-sm tracking-widest text-base-content/30 uppercase"
-							>{m.common_endOfResults()}</span
-						>
+					{:else if currentPage >= view.pagination.total_pages && allResults.length > 0}
+						<span class="text-sm tracking-widest text-base-content/30 uppercase">
+							{m.common_endOfResults()}
+						</span>
 					{/if}
 				</div>
 			</div>
@@ -1118,38 +1192,12 @@
 		{/if}
 	</main>
 
-	<!-- Filter Drawer -->
+	<!-- Filter Drawer: one panel, built from whatever facets the current tab declares. -->
 	<FilterDrawer
 		bind:isOpen={isFilterOpen}
-		{type}
-		{sortBy}
-		{selectedProviders}
-		genres={data.genres}
-		{selectedGenres}
-		{selectedLanguage}
-		{minYear}
-		{maxYear}
-		{minRating}
-		certifications={data.certifications}
-		{selectedCertification}
-		providers={data.providers}
-		networks={data.networks ?? []}
-		{selectedNetworks}
-		languages={data.languages ?? []}
-		onSortChange={(s) => updateFilter('sort_by', s)}
-		onProviderToggle={toggleProvider}
-		onNetworkToggle={toggleNetwork}
-		onGenreToggle={toggleGenre}
-		onLanguageChange={(lang) => updateFilter('with_original_language', lang || null)}
-		onYearChange={updateYear}
-		onRatingChange={(r) => updateFilter('vote_average.gte', String(r))}
-		onCertificationChange={toggleCertification}
-		selectedKeywords={displayKeywords}
-		selectedExcludedKeywords={displayExcludedKeywords}
-		onKeywordAdd={handleKeywordAdd}
-		onKeywordRemove={handleKeywordRemove}
+		groups={facetGroups}
+		onchange={setFacet}
 		onReset={resetFilters}
-		onApply={applyFilters}
 	/>
 
 	<!-- Add to Library Modal -->
@@ -1167,7 +1215,7 @@
 	{/if}
 
 	<!-- Multi-select: floating bar + bulk add modal -->
-	{#if isAdminUser}
+	{#if isAdminUser && capabilities.bulkAdd}
 		<SelectionActionBar
 			selectedCount={selection.size}
 			loading={false}
@@ -1175,6 +1223,9 @@
 			onAdd={() => (bulkModalOpen = true)}
 			onClear={clearSelection}
 		/>
+		<!-- One modal handles whatever mix of movie/tv/music got selected (the All
+		     tab's dashboard can have both at once) - it groups them into their own
+		     section internally rather than needing a modal per media type. -->
 		<BulkAddToLibraryModal
 			open={bulkModalOpen}
 			items={Array.from(selection.values())}
@@ -1182,4 +1233,11 @@
 			onSuccess={handleBulkAddSuccess}
 		/>
 	{/if}
+
+	<!-- A playlist paste adds albums straight to the library; the shelves refresh behind it. -->
+	<PlaylistImportModal
+		open={importOpen}
+		onClose={() => (importOpen = false)}
+		onDone={() => refreshAll()}
+	/>
 </div>

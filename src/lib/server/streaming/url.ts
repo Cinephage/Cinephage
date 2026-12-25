@@ -6,8 +6,10 @@
  */
 
 import { getStreamingIndexerSettings } from './settings';
+import { getSystemSettingsService } from '#lib/server/settings/SystemSettingsService.js';
 import { logger } from '#lib/logging/index.js';
-import { isTrustedOrigin } from '#lib/server/utils/origin.js';
+import { isTrustedRequestOrigin } from '#lib/server/utils/origin.js';
+import { ensureBaseInUrl, ensureBasePathInUrl } from '#lib/paths.js';
 
 // Cache the database baseUrl to avoid repeated DB queries on every request
 let cachedBaseUrl: string | null = null;
@@ -39,7 +41,7 @@ function getTrustedForwardedHeaders(request: Request): {
 } {
 	let trusted = false;
 	try {
-		trusted = isTrustedOrigin(new URL(request.url).origin);
+		trusted = isTrustedRequestOrigin(new URL(request.url).origin);
 	} catch {
 		// Fall back to the request URL when it is malformed.
 	}
@@ -55,27 +57,6 @@ function getTrustedForwardedHeaders(request: Request): {
 	};
 }
 
-function addForwardedPrefix(baseUrl: string, prefix: string): string {
-	if (!prefix) return baseUrl;
-	const base = new URL(baseUrl);
-	const pathname = base.pathname.replace(/\/+$/, '');
-	if (pathname === prefix || pathname.endsWith(prefix)) return base.toString().replace(/\/$/, '');
-	base.pathname = `${pathname}${prefix}`;
-	return base.toString().replace(/\/$/, '');
-}
-
-/** Resolve an application route beneath a configured or proxy-provided mount path. */
-export function appendBasePath(baseUrl: string, path: string): string {
-	const base = new URL(baseUrl);
-	const match = path.match(/^([^?#]*)(\?[^#]*)?(#.*)?$/);
-	const pathname = match?.[1] ?? path;
-	const prefix = base.pathname.replace(/\/+$/, '');
-	base.pathname = `${prefix}/${pathname.replace(/^\/+/, '')}`;
-	base.search = match?.[2] ?? '';
-	base.hash = match?.[3] ?? '';
-	return base.toString();
-}
-
 /**
  * Check if a URL is a localhost/loopback address that won't work for external clients.
  */
@@ -89,6 +70,33 @@ function isLocalhostUrl(url: string): boolean {
 			host === '::1' ||
 			host === '[::1]' ||
 			host.startsWith('127.')
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Whether a URL only resolves on a private network. Calendar providers fetch
+ * feeds server-side from the public internet, so a LAN address is a valid
+ * subscription URL for a phone calendar and a broken one for Google.
+ */
+export function isLanOnlyUrl(url: string): boolean {
+	if (isLocalhostUrl(url)) return true;
+	try {
+		const host = new URL(url).hostname.toLowerCase();
+		if (host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home.arpa')) {
+			return true;
+		}
+		const match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+		if (!match) return false;
+		const first = Number(match[1]);
+		const second = Number(match[2]);
+		return (
+			first === 10 ||
+			(first === 172 && second >= 16 && second <= 31) ||
+			(first === 192 && second === 168) ||
+			(first === 169 && second === 254)
 		);
 	} catch {
 		return false;
@@ -116,31 +124,32 @@ export function getBaseUrl(request: Request): string {
 
 	// 1. Check cached database value
 	if (cachedBaseUrl && Date.now() < cacheExpiry) {
-		return addForwardedPrefix(cachedBaseUrl, prefix);
+		return ensureBaseInUrl(ensureBasePathInUrl(prefix, cachedBaseUrl));
 	}
 
 	// 2. Check for reverse proxy headers
 	if (forwardedHost) {
-		return `${forwardedProto}://${forwardedHost}${prefix}`;
+		return ensureBaseInUrl(`${forwardedProto}://${forwardedHost}${prefix}`);
 	}
 
-	// 3. Fallback to request URL origin
+	// 3. Fallback to request URL origin (plus the build's BASE_PATH, if any)
 	const url = new URL(request.url);
-	return `${url.protocol}//${url.host}`;
+	return ensureBaseInUrl(`${url.protocol}//${url.host}`);
 }
 
 /**
- * Get the base URL for generating stream URLs (async version).
+ * Get the base URL for generating absolute URLs (async version).
  * Fetches from database and updates cache.
  *
  * Priority:
- * 1. Database baseUrl (from Cinephage Stream indexer settings)
- * 2. X-Forwarded headers (for reverse proxy setups like nginx/traefik)
- * 3. Request URL (fallback to request origin)
+ * 1. Cinephage Server Address (the `library-streaming` module's externalHost)
+ * 2. External URL (Settings -> System -> General) - the admin's own statement of
+ *    where this box is reachable, so an install configured only there still
+ *    mints reachable .strm, Live TV and calendar-feed URLs
+ * 3. X-Forwarded headers (for reverse proxy setups like nginx/traefik)
+ * 4. Request URL (fallback to request origin)
  *
  * Note: Localhost URLs will work for local testing but not for external clients.
- * Users should configure an external URL in the Cinephage Stream indexer settings
- * for streaming to work from external devices.
  *
  * @param request - The incoming request object
  * @returns The base URL to use for generating stream/proxy URLs
@@ -171,18 +180,27 @@ export async function getBaseUrlAsync(request: Request): Promise<string> {
 
 		cachedBaseUrl = baseUrl;
 		cacheExpiry = Date.now() + CACHE_TTL_MS;
-		return addForwardedPrefix(baseUrl, prefix);
+		return ensureBaseInUrl(ensureBasePathInUrl(prefix, baseUrl));
 	}
 
-	// 2. Check for reverse proxy headers
+	// 2. The External URL from Settings -> System -> General. Same question the
+	// module answer above answers, so it belongs in the same chain; a box whose
+	// only configured address lives here must still mint reachable URLs.
+	const externalUrl = (await getSystemSettingsService().getExternalUrl())?.replace(/\/$/, '');
+	if (externalUrl && /^https?:\/\//i.test(externalUrl)) {
+		cachedBaseUrl = externalUrl;
+		cacheExpiry = Date.now() + CACHE_TTL_MS;
+		return ensureBaseInUrl(ensureBasePathInUrl(prefix, externalUrl));
+	}
+
+	// 3. Check for reverse proxy headers
 	if (forwardedHost) {
-		const proxyUrl = `${forwardedProto}://${forwardedHost}${prefix}`;
-		return proxyUrl;
+		return ensureBaseInUrl(`${forwardedProto}://${forwardedHost}${prefix}`);
 	}
 
-	// 3. Fallback to request URL origin
+	// 4. Fallback to request URL origin
 	const url = new URL(request.url);
-	const fallbackUrl = `${url.protocol}//${url.host}`;
+	const fallbackUrl = ensureBaseInUrl(`${url.protocol}//${url.host}`);
 
 	if (isLocalhostUrl(fallbackUrl)) {
 		logger.warn(

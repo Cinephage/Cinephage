@@ -18,17 +18,20 @@ import type {
 	LanguageCode
 } from '../../types';
 import { createChildLogger } from '#lib/logging/index.js';
+import { normalizeLanguageCode } from '#lib/shared/languages.js';
 
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 import { TooManyRequests, ServiceUnavailable } from '../../errors/ProviderErrors';
 import {
 	GESTDOWN_LANGUAGES,
-	GESTDOWN_LANGUAGE_REVERSE,
+	GESTDOWN_VARIANTS,
 	type GestdownShowResponse,
 	type GestdownSeasonResponse,
 	type GestdownSubtitle,
 	type GestdownShow
 } from './types';
+import { AnswerCache } from '../answer-cache';
+import { findShowByName, showTitles } from '../show-name';
 
 const API_BASE_URL = 'https://api.gestdown.info';
 
@@ -38,6 +41,10 @@ export class GestdownProvider extends BaseSubtitleProvider {
 		...DEFAULT_CAPABILITIES,
 		hearingImpairedVerifiable: true
 	};
+	/** Series are looked up, and their seasons listed, once for all episodes of a run. */
+	private readonly shows = new AnswerCache<GestdownShow[]>(30 * 60 * 1000);
+	private readonly seasons = new AnswerCache<GestdownSeasonResponse>(10 * 60 * 1000);
+
 	get implementation(): string {
 		return 'gestdown';
 	}
@@ -85,44 +92,23 @@ export class GestdownProvider extends BaseSubtitleProvider {
 				return results;
 			}
 
-			const requestedLangs = criteria.languages.filter((lang) => GESTDOWN_LANGUAGES[lang]);
+			const episodeLabel = criteria.episode
+				? `S${criteria.season.toString().padStart(2, '0')}E${criteria.episode.toString().padStart(2, '0')}`
+				: `Season ${criteria.season}`;
+			const requested = new Set(criteria.languages.map(normalizeLanguageCode));
+			let failure: unknown;
 
-			for (const langCode of requestedLangs) {
-				const gestdownLang = GESTDOWN_LANGUAGES[langCode];
-				if (!gestdownLang) continue;
-
+			for (const language of requested) {
 				try {
-					const seasonData = await this.fetchSeason(
-						show.id,
-						criteria.season,
-						gestdownLang,
-						options?.timeout
-					);
-
-					if (!seasonData.episodes) continue;
-
-					for (const episode of seasonData.episodes) {
-						if (criteria.episode !== undefined && episode.number !== criteria.episode) {
-							continue;
-						}
-
-						for (const sub of episode.subtitles) {
-							if (!sub.completed) continue;
-
-							const isoLang =
-								GESTDOWN_LANGUAGE_REVERSE[sub.language.toLowerCase()] ||
-								this.normalizeLanguage(sub.language);
-
-							const episodeLabel = criteria.episode
-								? `S${criteria.season.toString().padStart(2, '0')}E${criteria.episode.toString().padStart(2, '0')}`
-								: `Season ${criteria.season}`;
-
+					for (const tag of GESTDOWN_LANGUAGES[language] ?? []) {
+						const found = await this.findSubtitles(show.id, criteria, tag, options?.timeout);
+						for (const sub of found) {
 							results.push({
 								providerId: this.id,
 								providerName: this.name,
 								providerSubtitleId: sub.downloadUri,
 
-								language: isoLang,
+								language: GESTDOWN_VARIANTS[tag] ?? tag,
 								title: `${criteria.seriesTitle || criteria.title} ${episodeLabel}`,
 								releaseName: sub.version || sub.release || undefined,
 
@@ -147,17 +133,22 @@ export class GestdownProvider extends BaseSubtitleProvider {
 								uploader: sub.source
 							});
 						}
+						if (found.length > 0) break;
 					}
 				} catch (error) {
+					failure ??= error;
 					logger.warn(
 						{
-							langCode,
+							language,
 							error: error instanceof Error ? error.message : 'Unknown error'
 						},
 						'[Gestdown] Failed to fetch language season'
 					);
 				}
 			}
+
+			// Nothing because the site refused is not the same as nothing found.
+			if (results.length === 0 && failure) throw failure;
 
 			results.sort((a, b) => (b.downloadCount || 0) - (a.downloadCount || 0));
 
@@ -233,49 +224,76 @@ export class GestdownProvider extends BaseSubtitleProvider {
 	}
 
 	/**
-	 * Find a show by title
+	 * Find the show. Its TVDB id names it for sure; a title is shared by several
+	 * series ("Shameless", "The Office"), and may be in the language of the user.
 	 */
 	private async findShow(
 		criteria: SubtitleSearchCriteria,
 		timeout?: number
 	): Promise<GestdownShow | null> {
-		const showTitle = criteria.seriesTitle || criteria.title;
+		if (criteria.tvdbId) {
+			const [show] = await this.fetchShows(`external/tvdb/${criteria.tvdbId}`, timeout);
+			if (show) return show;
+		}
 
-		const searchUrl = `${API_BASE_URL}/shows/search/${encodeURIComponent(showTitle)}`;
-		const response = await this.fetchWithTimeout(searchUrl, {
-			timeout: timeout || 15000,
-			headers: {
-				Accept: 'application/json',
-				'User-Agent': 'Cinephage/1.0'
+		for (const title of showTitles(criteria)) {
+			const shows = await this.fetchShows(`search/${encodeURIComponent(title)}`, timeout);
+			// A show that is known by another id is another series.
+			const candidates = shows.filter(
+				(show) =>
+					!(criteria.tvdbId && show.tvDbId && show.tvDbId !== criteria.tvdbId) &&
+					!(criteria.tmdbId && show.tmdbId && show.tmdbId !== criteria.tmdbId)
+			);
+			const known = candidates.find(
+				(show) =>
+					(criteria.tvdbId && show.tvDbId === criteria.tvdbId) ||
+					(criteria.tmdbId && show.tmdbId === criteria.tmdbId)
+			);
+			const names = candidates.map((show) => show.name);
+			const show = known ?? candidates[await findShowByName(names, criteria)];
+			if (show) {
+				logger.debug(
+					{ searchTitle: title, matchedShow: show.name, showId: show.id },
+					'[Gestdown] Found show'
+				);
+				return show;
 			}
+		}
+		return null;
+	}
+
+	private fetchShows(path: string, timeout?: number): Promise<GestdownShow[]> {
+		return this.shows.get(path, async () => {
+			const response = await this.fetchWithTimeout(`${API_BASE_URL}/shows/${path}`, {
+				timeout: timeout || 15000,
+				headers: {
+					Accept: 'application/json',
+					'User-Agent': 'Cinephage/1.0'
+				}
+			});
+
+			if (!response.ok) {
+				if (response.status === 404) return [];
+				this.handleErrorResponse(response);
+			}
+
+			const data: GestdownShowResponse = await response.json();
+			return data.shows ?? [];
 		});
+	}
 
-		if (!response.ok) {
-			if (response.status === 404) {
-				return null;
-			}
-			this.handleErrorResponse(response);
-		}
-
-		const data: GestdownShowResponse = await response.json();
-		const shows = data.shows || [];
-
-		if (shows.length === 0) {
-			return null;
-		}
-
-		const bestMatch = shows[0];
-
-		logger.debug(
-			{
-				searchTitle: showTitle,
-				matchedShow: bestMatch.name,
-				showId: bestMatch.id
-			},
-			'[Gestdown] Found show'
-		);
-
-		return bestMatch;
+	/** The finished subtitles of the episode, or of the season when none is given. */
+	private async findSubtitles(
+		showId: string,
+		criteria: SubtitleSearchCriteria,
+		tag: string,
+		timeout?: number
+	): Promise<GestdownSubtitle[]> {
+		const { episodes } = await this.fetchSeason(showId, criteria.season!, tag, timeout);
+		return (episodes ?? [])
+			.filter(({ number }) => criteria.episode === undefined || number === criteria.episode)
+			.flatMap(({ subtitles }) => subtitles)
+			.filter(({ completed }) => completed);
 	}
 
 	/**
@@ -290,22 +308,24 @@ export class GestdownProvider extends BaseSubtitleProvider {
 	): Promise<GestdownSeasonResponse> {
 		const searchUrl = `${API_BASE_URL}/shows/${showId}/${season}/${gestdownLanguage}`;
 
-		const response = await this.fetchWithTimeout(searchUrl, {
-			timeout: timeout || 15000,
-			headers: {
-				Accept: 'application/json',
-				'User-Agent': 'Cinephage/1.0'
+		return this.seasons.get(searchUrl, async () => {
+			const response = await this.fetchWithTimeout(searchUrl, {
+				timeout: timeout || 15000,
+				headers: {
+					Accept: 'application/json',
+					'User-Agent': 'Cinephage/1.0'
+				}
+			});
+
+			if (!response.ok) {
+				if (response.status === 404) {
+					return { episodes: [], seasonPacks: [] };
+				}
+				this.handleErrorResponse(response);
 			}
+
+			return (await response.json()) as GestdownSeasonResponse;
 		});
-
-		if (!response.ok) {
-			if (response.status === 404) {
-				return { episodes: [], seasonPacks: [] };
-			}
-			this.handleErrorResponse(response);
-		}
-
-		return (await response.json()) as GestdownSeasonResponse;
 	}
 
 	/**

@@ -58,6 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run_date: ${{ steps.meta.outputs.run_date }}
+      apt_refresh: ${{ steps.meta.outputs.apt_refresh }}
       app_version: ${{ steps.meta.outputs.app_version }}
       arch_tag_amd64: ${{ steps.meta.outputs.arch_tag_amd64 }}
       arch_tag_arm64: ${{ steps.meta.outputs.arch_tag_arm64 }}
@@ -93,6 +94,8 @@ jobs:
 
           {
             echo "run_date=${RUN_DATE}"
+            # ISO week: refreshes the cached apt layer weekly (see Dockerfile).
+            echo "apt_refresh=$(date +%G-W%V)"
             echo "app_version=${APP_VERSION}"
             echo "arch_tag_amd64=${APP_VERSION}-amd64"
             echo "arch_tag_arm64=${APP_VERSION}-arm64"
@@ -112,9 +115,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.checkout_ref || inputs.release_tag || github.ref }}
+
+      - name: Resolve VCS ref
+        run: echo "VCS_REF=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Set lowercase image name
         run: echo "IMAGE_NAME_LC=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
@@ -124,14 +130,28 @@ jobs:
 
       - name: Log in to Container Registry
         if: needs.prepare.outputs.should_publish == 'true'
-        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build test image
-        run: docker buildx build --load -t cinephage:test --build-arg APP_VERSION=${{ needs.prepare.outputs.app_version }} .
+        # Same inputs as the push step below, read from the gha cache: the push
+        # step then finds every layer in this builder and only exports.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          sbom: false
+          tags: cinephage:test
+          build-args: |
+            APP_VERSION=${{ needs.prepare.outputs.app_version }}
+            APT_REFRESH=${{ needs.prepare.outputs.apt_refresh }}
+            VCS_REF=${{ env.VCS_REF }}
+          cache-from: type=gha,scope=amd64
 
       - name: Test Docker image
         run: |
@@ -164,6 +184,9 @@ jobs:
         run: docker rm -f cinephage-test || true
 
       - name: Build and push Docker image
+        # Nothing to do on a PR: the test image above already proved the build,
+        # and only published builds write the cache (see build-arm64).
+        if: needs.prepare.outputs.should_publish == 'true'
         id: build-push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
@@ -175,6 +198,8 @@ jobs:
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_LC }}:${{ needs.prepare.outputs.arch_tag_amd64 }}
           build-args: |
             APP_VERSION=${{ needs.prepare.outputs.app_version }}
+            APT_REFRESH=${{ needs.prepare.outputs.apt_refresh }}
+            VCS_REF=${{ env.VCS_REF }}
           cache-from: type=gha,scope=amd64
           cache-to: type=gha,mode=max,scope=amd64
 
@@ -191,9 +216,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.checkout_ref || inputs.release_tag || github.ref }}
+
+      - name: Resolve VCS ref
+        run: echo "VCS_REF=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Set lowercase image name
         run: echo "IMAGE_NAME_LC=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
@@ -203,7 +231,7 @@ jobs:
 
       - name: Log in to Container Registry
         if: needs.prepare.outputs.should_publish == 'true'
-        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -221,8 +249,12 @@ jobs:
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_LC }}:${{ needs.prepare.outputs.arch_tag_arm64 }}
           build-args: |
             APP_VERSION=${{ needs.prepare.outputs.app_version }}
+            APT_REFRESH=${{ needs.prepare.outputs.apt_refresh }}
+            VCS_REF=${{ env.VCS_REF }}
           cache-from: type=gha,scope=arm64
-          cache-to: type=gha,mode=max,scope=arm64
+          # Only published builds write the cache: a PR's cache is visible to that
+          # PR alone, and it pushes dev's layers out of the shared 10 GB quota.
+          cache-to: ${{ needs.prepare.outputs.should_publish == 'true' && 'type=gha,mode=max,scope=arm64' || '' }}
 
   manifest:
     name: Create Multi-Arch Manifest
@@ -238,7 +270,7 @@ jobs:
         run: echo "IMAGE_NAME_LC=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
       - name: Log in to Container Registry
-        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -249,7 +281,7 @@ jobs:
 
       - name: Extract Docker metadata
         id: meta
-        uses: docker/metadata-action@80c7e94dd9b9319bd5eb7a0e0fe9291e23a2a2e9 # v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_LC }}
           tags: |

@@ -7,11 +7,18 @@ import {
 	languageProfiles,
 	movies,
 	rootFolders,
+	scoringProfiles,
 	series
 } from '#lib/server/db/schema.js';
 import { NotFoundError, ValidationError } from '#lib/errors/index.js';
+import { isBuiltInProfile } from '#lib/server/scoring/index.js';
+import type { KindId } from '#lib/media-kinds/registry.js';
+import {
+	DEFAULT_EPISODE_ORDERINGS,
+	type DefaultEpisodeOrdering
+} from '#lib/server/metadata/ordering/types.js';
 
-export type LibraryMediaType = 'movie' | 'tv';
+export type LibraryMediaType = KindId;
 export type LibraryMediaSubType = 'standard' | 'anime';
 
 export interface LibraryRootFolder {
@@ -36,6 +43,8 @@ export interface LibraryEntity {
 	defaultRootFolderPath: string | null;
 	defaultSearchOnAdd: boolean;
 	defaultWantsSubtitles: boolean;
+	/** TV only: numbering given to series added to this library. */
+	defaultEpisodeOrdering: DefaultEpisodeOrdering;
 	qualityProfileId: string | null;
 	/** Library-wide default language profile; null = inherit the instance default */
 	languageProfileId: string | null;
@@ -53,6 +62,7 @@ export interface CreateLibraryInput {
 	isDefault?: boolean;
 	defaultSearchOnAdd?: boolean;
 	defaultWantsSubtitles?: boolean;
+	defaultEpisodeOrdering?: DefaultEpisodeOrdering;
 	qualityProfileId?: string | null;
 	/** Library-wide default language profile; null = inherit the instance default */
 	languageProfileId?: string | null;
@@ -118,6 +128,16 @@ const SYSTEM_LIBRARY_DEFS: Array<{
 		systemKey: 'tv_anime',
 		isDefault: false,
 		sortOrder: 10
+	},
+	{
+		id: 'lib-music-standard',
+		name: 'Music',
+		slug: 'music',
+		mediaType: 'music',
+		mediaSubType: 'standard',
+		systemKey: 'music_standard',
+		isDefault: true,
+		sortOrder: 0
 	}
 ];
 
@@ -126,6 +146,12 @@ function normalizeMediaSubType(input?: string | null): LibraryMediaSubType {
 		return 'anime';
 	}
 	return 'standard';
+}
+
+function normalizeEpisodeOrdering(input?: string | null): DefaultEpisodeOrdering {
+	return DEFAULT_EPISODE_ORDERINGS.includes(input as DefaultEpisodeOrdering)
+		? (input as DefaultEpisodeOrdering)
+		: 'tmdb';
 }
 
 function slugify(value: string): string {
@@ -141,6 +167,12 @@ function uniqueStringArray(values: string[] | undefined): string[] {
 	if (!values || values.length === 0) return [];
 	return [...new Set(values.filter((value) => value.trim().length > 0))];
 }
+
+const MEDIA_TYPE_LABELS: Record<LibraryMediaType, string> = {
+	movie: 'Movies',
+	tv: 'TV Shows',
+	music: 'Music'
+};
 
 async function ensureRootFoldersMatchLibrary(
 	rootFolderIds: string[] | undefined,
@@ -164,7 +196,7 @@ async function ensureRootFoldersMatchLibrary(
 			throw new NotFoundError('Root folder', rootFolderId);
 		}
 		if (folder.mediaType !== mediaType) {
-			const expectedLabel = mediaType === 'movie' ? 'Movies' : 'TV Shows';
+			const expectedLabel = MEDIA_TYPE_LABELS[mediaType];
 			throw new ValidationError(`Root folder must be configured for ${expectedLabel}`);
 		}
 		if (normalizeMediaSubType(folder.mediaSubType) !== mediaSubType) {
@@ -313,6 +345,7 @@ export class LibraryEntityService {
 				defaultRootFolderId: libraries.defaultRootFolderId,
 				defaultSearchOnAdd: libraries.defaultSearchOnAdd,
 				defaultWantsSubtitles: libraries.defaultWantsSubtitles,
+				defaultEpisodeOrdering: libraries.defaultEpisodeOrdering,
 				qualityProfileId: libraries.qualityProfileId,
 				languageProfileId: libraries.languageProfileId,
 				sortOrder: libraries.sortOrder,
@@ -386,6 +419,7 @@ export class LibraryEntityService {
 					null,
 				defaultSearchOnAdd: row.defaultSearchOnAdd ?? true,
 				defaultWantsSubtitles: row.defaultWantsSubtitles ?? true,
+				defaultEpisodeOrdering: normalizeEpisodeOrdering(row.defaultEpisodeOrdering),
 				qualityProfileId: row.qualityProfileId ?? null,
 				languageProfileId: row.languageProfileId ?? null,
 				sortOrder: row.sortOrder ?? 0,
@@ -752,11 +786,47 @@ export class LibraryEntityService {
 		};
 	}
 
+	/**
+	 * A library and its quality profiles have to be the same media kind. A music
+	 * library holding a video profile (or the reverse) would look assigned in the
+	 * UI and never apply at search time.
+	 */
+	private async resolveLibraryQualityProfileId(
+		mediaType: LibraryMediaType,
+		qualityProfileId?: string | null
+	): Promise<string | null> {
+		if (!qualityProfileId) return null;
+		const profile = await db
+			.select({ id: scoringProfiles.id, mediaKind: scoringProfiles.mediaKind })
+			.from(scoringProfiles)
+			.where(eq(scoringProfiles.id, qualityProfileId))
+			.get();
+
+		// Video built-ins live in code and may have no row until someone edits
+		// them; they are still valid assignments.
+		let profileKind: 'music' | 'video' | null = null;
+		if (profile) profileKind = profile.mediaKind === 'music' ? 'music' : 'video';
+		else if (isBuiltInProfile(qualityProfileId)) profileKind = 'video';
+		if (!profileKind) throw new ValidationError(`Unknown quality profile: ${qualityProfileId}`);
+
+		const libraryKind = mediaType === 'music' ? 'music' : 'video';
+		if (profileKind !== libraryKind) {
+			throw new ValidationError(
+				`Quality profile '${qualityProfileId}' is a ${profileKind} profile, but this is a ${libraryKind} library`
+			);
+		}
+		return profile?.id ?? qualityProfileId;
+	}
+
 	async createLibrary(input: CreateLibraryInput): Promise<LibraryEntity> {
 		const mediaSubType = input.mediaSubType ?? 'standard';
 		const rootFolderIds = uniqueStringArray(input.rootFolderIds);
 		await ensureRootFoldersMatchLibrary(rootFolderIds, input.mediaType, mediaSubType);
 		const languageProfileId = await this.resolveLibraryLanguageProfileId(input.languageProfileId);
+		const qualityProfileId = await this.resolveLibraryQualityProfileId(
+			input.mediaType,
+			input.qualityProfileId
+		);
 
 		const now = new Date().toISOString();
 		const id = randomUUID();
@@ -790,7 +860,8 @@ export class LibraryEntityService {
 			defaultRootFolderId: null,
 			defaultSearchOnAdd: input.defaultSearchOnAdd ?? true,
 			defaultWantsSubtitles: input.defaultWantsSubtitles ?? true,
-			qualityProfileId: input.qualityProfileId || null,
+			defaultEpisodeOrdering: normalizeEpisodeOrdering(input.defaultEpisodeOrdering),
+			qualityProfileId,
 			languageProfileId,
 			sortOrder: nextSortOrder,
 			scanMode: input.scanMode ?? 'scheduled',
@@ -869,8 +940,14 @@ export class LibraryEntityService {
 		if (updates.defaultWantsSubtitles !== undefined) {
 			updateData.defaultWantsSubtitles = updates.defaultWantsSubtitles;
 		}
+		if (updates.defaultEpisodeOrdering !== undefined) {
+			updateData.defaultEpisodeOrdering = normalizeEpisodeOrdering(updates.defaultEpisodeOrdering);
+		}
 		if (updates.qualityProfileId !== undefined) {
-			updateData.qualityProfileId = updates.qualityProfileId || null;
+			updateData.qualityProfileId = await this.resolveLibraryQualityProfileId(
+				mediaType,
+				updates.qualityProfileId
+			);
 		}
 		if (updates.languageProfileId !== undefined) {
 			updateData.languageProfileId = await this.resolveLibraryLanguageProfileId(

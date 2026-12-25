@@ -15,6 +15,26 @@ import {
 	type RejectedIndexer
 } from '../types';
 import { createMockIndexer as _createMockIndexer } from '../../../../test/fixtures/indexers.js';
+import type { ResolvedIndexerFeatures } from '../features';
+
+/**
+ * The runtime asks the definition what a tracker does; these tests answer for
+ * it. Indexer ids follow the indexer name, so a RuTracker-named mock is a
+ * living-season-pack indexer and everything else is plain - which is what the
+ * shipped definitions declare.
+ */
+vi.mock('../features.js', async () => {
+	const actual = await vi.importActual<typeof import('../features.js')>('../features.js');
+	return {
+		...actual,
+		getIndexerFeatures: async (id: string | null | undefined) => {
+			const living = typeof id === 'string' && /^(rutracker|kinozal)/i.test(id);
+			return living
+				? { livingSeasonPacks: true, forumDownloadLinks: true }
+				: actual.NO_INDEXER_FEATURES;
+		}
+	};
+});
 
 const mockCapabilities: IndexerCapabilities = {
 	search: { available: true, supportedParams: ['q'] },
@@ -38,9 +58,15 @@ function buildIndexer(
 		search?: (criteria: SearchCriteria) => Promise<ReleaseResult[]>;
 	} = {}
 ): IIndexer {
+	const name = overrides.name ?? 'FakeIndexer';
 	return _createMockIndexer({
-		id: 'test-indexer',
-		name: overrides.name ?? 'FakeIndexer',
+		// Features are resolved per indexer id, so a living-season-pack mock needs
+		// an id the feature mock below recognises; everything else keeps the shared
+		// id the other assertions use.
+		id: /rutracker|kinozal/i.test(name)
+			? name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+			: 'test-indexer',
+		name,
 		capabilities: (overrides.capabilities ?? mockCapabilities) as unknown as Record<
 			string,
 			unknown
@@ -63,7 +89,7 @@ function createMusicCriteria(overrides: Partial<MusicSearchCriteria> = {}): Musi
 }
 
 function createRelease(overrides: Partial<ReleaseResult> = {}): ReleaseResult {
-	return {
+	const release: ReleaseResult = {
 		guid: 'test-guid',
 		title: '',
 		downloadUrl: 'https://example.test/download',
@@ -75,6 +101,25 @@ function createRelease(overrides: Partial<ReleaseResult> = {}): ReleaseResult {
 		categories: [],
 		...overrides
 	};
+
+	// A release carries the id of the indexer that produced it, and the filters
+	// resolve behaviour from that id - so an overridden name has to move the id
+	// with it or every release would answer as the same plain indexer.
+	if (overrides.indexerName && !overrides.indexerId) {
+		release.indexerId = overrides.indexerName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+	}
+
+	return release;
+}
+
+/** The feature map production builds per search, stood up from the releases. */
+function featuresFor(releases: ReleaseResult[]): Map<string, ResolvedIndexerFeatures> {
+	const map = new Map<string, ResolvedIndexerFeatures>();
+	for (const release of releases) {
+		const living = /rutracker|kinozal/i.test(release.indexerName ?? '');
+		map.set(release.indexerId, { livingSeasonPacks: living, forumDownloadLinks: living });
+	}
+	return map;
 }
 
 type OrchestratorPrivateApi = {
@@ -89,7 +134,11 @@ type OrchestratorPrivateApi = {
 	filterBySeasonEpisode(
 		releases: ReleaseResult[],
 		criteria: SearchCriteria,
-		context?: { seasonEpisodeCount?: number }
+		context?: {
+			featuresByIndexer?: Map<string, ResolvedIndexerFeatures>;
+			seasonEpisodeCount?: number;
+			airedEpisodeCount?: number;
+		}
 	): ReleaseResult[];
 	filterByCategoryMatch(
 		releases: ReleaseResult[],
@@ -369,7 +418,7 @@ describe('SearchOrchestrator.executeMultiTitleTextSearch', () => {
 		await searchPromise;
 	});
 
-	it('adds title-only fallback variant for interactive TV episode searches', async () => {
+	it('adds title-only fallback variant for TV episode searches', async () => {
 		const orchestrator = new SearchOrchestrator();
 		const captured: SearchCriteria[] = [];
 
@@ -405,7 +454,56 @@ describe('SearchOrchestrator.executeMultiTitleTextSearch', () => {
 		).toBe(true);
 	});
 
-	it('uses only Cyrillic title variants for RuTracker when native titles are available', async () => {
+	it('falls back to a title-only query for automatic season searches when token queries return nothing', async () => {
+		const orchestrator = new SearchOrchestrator();
+		const captured: SearchCriteria[] = [];
+
+		const fakeIndexer = buildIndexer({
+			search: async (criteria) => {
+				captured.push(criteria);
+				// RuTracker-style tracker: token-bearing queries find nothing, the bare
+				// title returns the season packs.
+				if (isTvSearch(criteria) && criteria.season === undefined) {
+					return [
+						createRelease({
+							guid: 'ozark-s4-pack',
+							title: 'Озарк / Ozark: S4E1-14 из 14 [2022, WEB-DL 1080p]'
+						})
+					];
+				}
+				return [];
+			}
+		});
+
+		const criteria = createTvCriteria({
+			searchSource: 'automatic',
+			query: 'Озарк',
+			season: 4
+		});
+
+		const releases = await privateApi(orchestrator).executeMultiTitleTextSearch(
+			fakeIndexer,
+			criteria
+		);
+
+		expect(captured.filter(isTvSearch).some((c) => c.preferredEpisodeFormat === 'standard')).toBe(
+			true
+		);
+		expect(
+			captured
+				.filter(isTvSearch)
+				.some(
+					(c) =>
+						c.query === 'Озарк' &&
+						c.season === undefined &&
+						c.episode === undefined &&
+						c.preferredEpisodeFormat === undefined
+				)
+		).toBe(true);
+		expect(releases.map((release) => release.guid)).toContain('ozark-s4-pack');
+	});
+
+	it('searches the Cyrillic title first for RuTracker and keeps one Latin fallback', async () => {
 		const orchestrator = new SearchOrchestrator();
 		const captured: SearchCriteria[] = [];
 
@@ -435,7 +533,9 @@ describe('SearchOrchestrator.executeMultiTitleTextSearch', () => {
 		expect(captured.length).toBeGreaterThan(0);
 		expect(captured[0].query).toBe('Как Деревянко Чехова играл');
 		expect(captured.some((c) => c.query === 'Как Деревянко играл')).toBe(true);
-		expect(captured.some((c) => c.query === 'How Derevyanko Chekhov Played')).toBe(false);
+		// The original title is a real second query on RuTracker, but only one
+		// non-Cyrillic fallback is allowed, so the romanized variant stays out.
+		expect(captured.some((c) => c.query === 'How Derevyanko Chekhov Played')).toBe(true);
 		expect(captured.some((c) => c.query === 'Kak Derevyanko Chekhova igral')).toBe(false);
 	});
 
@@ -468,11 +568,51 @@ describe('SearchOrchestrator.executeMultiTitleTextSearch', () => {
 			episode: 2
 		});
 
-		expect(captured).toHaveLength(1);
+		// Two title queries (Cyrillic, then the single Latin fallback), not four:
+		// the second automatic episode reuses the in-flight/cached result.
+		expect(captured).toHaveLength(2);
+		expect(captured.map((c) => c.query)).toEqual(['Очень странные дела', 'Stranger Things']);
 		const tvCaptured = captured.filter(isTvSearch);
-		expect(tvCaptured.every((c) => c.preferredEpisodeFormat === 'standard')).toBe(true);
+		expect(tvCaptured.every((c) => c.preferredEpisodeFormat === undefined)).toBe(true);
 		expect(tvCaptured.every((c) => c.episode === undefined)).toBe(true);
-		expect(tvCaptured.every((c) => c.season === 1)).toBe(true);
+		expect(tvCaptured.every((c) => c.season === undefined)).toBe(true);
+	});
+
+	it('shares the cached RuTracker title-only result across seasons and episodes', async () => {
+		const orchestrator = new SearchOrchestrator();
+		const captured: SearchCriteria[] = [];
+
+		const fakeIndexer = buildIndexer({
+			name: 'RuTracker.org',
+			baseUrl: 'https://rutracker.org/forum',
+			search: async (criteria) => {
+				captured.push(criteria);
+				return [];
+			}
+		});
+
+		const baseCriteria = createTvCriteria({
+			searchSource: 'automatic',
+			query: 'Stranger Things',
+			searchTitles: ['Stranger Things', '怪奇物语', 'Очень странные дела']
+		});
+
+		await privateApi(orchestrator).executeMultiTitleTextSearch(fakeIndexer, {
+			...baseCriteria,
+			season: 1,
+			episode: 1
+		});
+		await privateApi(orchestrator).executeMultiTitleTextSearch(fakeIndexer, {
+			...baseCriteria,
+			season: 2,
+			episode: 5
+		});
+
+		// The same two queries serve both scans: the query is the bare title and
+		// the cache key is season-independent.
+		expect(captured).toHaveLength(2);
+		const tvCaptured = captured.filter(isTvSearch);
+		expect(tvCaptured.every((c) => c.season === undefined && c.episode === undefined)).toBe(true);
 	});
 
 	it('dedupes concurrent RuTracker automatic season searches into a single in-flight request', async () => {
@@ -507,10 +647,14 @@ describe('SearchOrchestrator.executeMultiTitleTextSearch', () => {
 			})
 		]);
 
-		expect(captured).toHaveLength(1);
+		// Two title queries (Cyrillic, then the single Latin fallback), not four:
+		// the second automatic episode reuses the in-flight/cached result.
+		expect(captured).toHaveLength(2);
+		expect(captured.map((c) => c.query)).toEqual(['Очень странные дела', 'Stranger Things']);
 		const tvCaptured = captured.filter(isTvSearch);
-		expect(tvCaptured.every((c) => c.preferredEpisodeFormat === 'standard')).toBe(true);
+		expect(tvCaptured.every((c) => c.preferredEpisodeFormat === undefined)).toBe(true);
 		expect(tvCaptured.every((c) => c.episode === undefined)).toBe(true);
+		expect(tvCaptured.every((c) => c.season === undefined)).toBe(true);
 	});
 });
 
@@ -560,7 +704,8 @@ describe('SearchOrchestrator.executeWithTiering', () => {
 
 		expect(result.searchMethod).toBe('text');
 		expect(result.releases).toHaveLength(1);
-		expect(captured).toHaveLength(2);
+		// ID query, token format variant, plus the title-only fallback variant.
+		expect(captured).toHaveLength(3);
 		const cap0 = captured[0] as TvSearchCriteria;
 		expect(cap0.imdbId).toBe('tt1234567');
 		expect(cap0.tvdbId).toBe(123456);
@@ -569,6 +714,11 @@ describe('SearchOrchestrator.executeWithTiering', () => {
 		expect(cap1.tvdbId).toBeUndefined();
 		expect(captured[1].query).toBe('My Show');
 		expect(cap1.preferredEpisodeFormat).toBe('standard');
+		const cap2 = captured[2] as TvSearchCriteria;
+		expect(cap2.query).toBe('My Show');
+		expect(cap2.season).toBeUndefined();
+		expect(cap2.episode).toBeUndefined();
+		expect(cap2.preferredEpisodeFormat).toBeUndefined();
 	});
 
 	it('keeps ID search when ID results are found', async () => {
@@ -670,7 +820,8 @@ describe('SearchOrchestrator.executeWithTiering', () => {
 			'unrelated-id-result',
 			'fallback-result'
 		]);
-		expect(captured).toHaveLength(2);
+		// ID query, token format variant, plus the title-only fallback variant.
+		expect(captured).toHaveLength(3);
 	});
 
 	it('retries movie ID search without q/year before falling back to text', async () => {
@@ -806,7 +957,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 			episode: 1
 		});
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 		const titles = filtered.map((r) => r.title);
 
 		expect(titles).toEqual(['Smallville.S01E01.1080p.WEBRip']);
@@ -824,7 +977,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 			episode: 1
 		});
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 		const titles = filtered.map((r) => r.title);
 		const guids = filtered.map((r) => r.guid ?? '');
 
@@ -847,7 +1002,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 			season: 1
 		});
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 
 		expect(filtered).toHaveLength(1);
 		expect(filtered[0].title).toBe('Smallville.S01.COMPLETE.1080p.BluRay');
@@ -863,7 +1020,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 			season: 1
 		});
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 
 		expect(filtered).toHaveLength(1);
 		expect(filtered[0].title).toBe('Stranger Things: S1E1-8 of 8 [2016, WEB-DL 2160p]');
@@ -882,7 +1041,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 			episode: 1
 		});
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 		const titles = filtered.map((r) => r.title).sort();
 
 		expect(titles).toEqual(
@@ -908,11 +1069,57 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 		});
 
 		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases),
 			seasonEpisodeCount: 8
 		});
 
 		expect(filtered).toHaveLength(1);
 		expect(filtered[0].title).toBe('Stranger Things: S1E1-8 of 8 [2016, WEB-DL 2160p]');
+	});
+
+	it('accepts an in-progress RuTracker pack that covers every aired episode', () => {
+		const releases = [
+			createRelease({
+				title: 'Квест Вижн / VisionQuest: S1E1-7 из 8 [2025, WEB-DL 1080p]',
+				indexerName: 'RuTracker.org'
+			})
+		];
+
+		const criteria = createTvCriteria({
+			searchSource: 'interactive',
+			season: 1
+		});
+
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases),
+			seasonEpisodeCount: 8,
+			airedEpisodeCount: 7
+		});
+
+		expect(filtered).toHaveLength(1);
+		expect(filtered[0].title).toContain('S1E1-7');
+	});
+
+	it('rejects an in-progress RuTracker pack that misses an aired episode', () => {
+		const releases = [
+			createRelease({
+				title: 'Квест Вижн / VisionQuest: S1E1-6 из 8 [2025, WEB-DL 1080p]',
+				indexerName: 'RuTracker.org'
+			})
+		];
+
+		const criteria = createTvCriteria({
+			searchSource: 'interactive',
+			season: 1
+		});
+
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases),
+			seasonEpisodeCount: 8,
+			airedEpisodeCount: 7
+		});
+
+		expect(filtered).toHaveLength(0);
 	});
 
 	it('rejects RuTracker packs that exceed target season episode count', () => {
@@ -929,7 +1136,92 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 		});
 
 		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases),
 			seasonEpisodeCount: 22
+		});
+
+		expect(filtered).toHaveLength(0);
+	});
+
+	it('verifies RuTracker pack completeness from "из N" titles without TMDB counts', () => {
+		const releases = [
+			createRelease({
+				title: 'Озарк / Ozark: S4E1-14 из 14 [2022, WEB-DL 1080p]',
+				indexerName: 'RuTracker.org'
+			})
+		];
+
+		const criteria = createTvCriteria({
+			searchSource: 'automatic',
+			season: 4
+		});
+
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
+
+		expect(filtered).toHaveLength(1);
+	});
+
+	// The shape the definition actually produces: the Cyrillic season/episode
+	// words survive the title filters, so the Russian words (not SxxEyy tokens)
+	// carry the completeness signal.
+	it('verifies completeness from the current Cyrillic RuTracker title shape', () => {
+		const releases = [
+			createRelease({
+				title:
+					'Ozark / Сезон: 4 / Серии: 1-14 из 14 [2022, WEB-DL 1080p] DVO (Kubik) + MVO (LostFilm) + Original + Sub',
+				indexerName: 'RuTracker.org'
+			})
+		];
+
+		const criteria = createTvCriteria({
+			searchSource: 'automatic',
+			season: 4
+		});
+
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
+
+		expect(filtered).toHaveLength(1);
+	});
+
+	it('rejects an incomplete pack in the current Cyrillic RuTracker title shape', () => {
+		const releases = [
+			createRelease({
+				title: 'Ozark / Сезон: 4 / Серии: 1-10 из 14 [2022, WEB-DL 1080p] MVO (NewStudio)',
+				indexerName: 'RuTracker.org'
+			})
+		];
+
+		const criteria = createTvCriteria({
+			searchSource: 'automatic',
+			season: 4
+		});
+
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
+
+		expect(filtered).toHaveLength(0);
+	});
+
+	it('rejects RuTracker packs whose covered episodes fall short of the "из N" total', () => {
+		const releases = [
+			createRelease({
+				title: 'Озарк / Ozark: S4E1-10 из 14 [2022, WEB-DL 1080p]',
+				indexerName: 'RuTracker.org'
+			})
+		];
+
+		const criteria = createTvCriteria({
+			searchSource: 'automatic',
+			season: 4
+		});
+
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
 		});
 
 		expect(filtered).toHaveLength(0);
@@ -950,7 +1242,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 			episode: 8
 		});
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 
 		expect(filtered).toHaveLength(1);
 		expect(filtered[0].title).toContain('Season 1 Episode 8 - ');
@@ -977,7 +1271,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 			episode: 8
 		});
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 
 		expect(filtered).toHaveLength(1);
 		expect(filtered[0].guid).toContain('episode-pointer::s01e08');
@@ -1004,7 +1300,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 			episode: 8
 		});
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 
 		expect(filtered).toHaveLength(1);
 		expect(filtered[0].guid).toContain('episode-pointer::s01e08');
@@ -1989,7 +2287,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode movie titles with season mark
 			createRelease({ title: 'Open.Season.3.2010.1080p.AMZN.WEB-DL.H264-GPRS' })
 		];
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 
 		expect(filtered).toHaveLength(2);
 	});
@@ -1998,7 +2298,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode movie titles with season mark
 		const criteria = createMovieCriteria({ query: 'Open Season 3', year: 2010 });
 		const releases = [createRelease({ title: 'Open Season 3 S01E03.1080p.WEBRip' })];
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 
 		expect(filtered).toHaveLength(0);
 	});
@@ -2009,7 +2311,9 @@ describe('SearchOrchestrator.filterBySeasonEpisode movie titles with season mark
 
 		// Movie-mode parsing keeps "Season 1" unflagged (ambiguous with the title),
 		// so the season filter passes it through...
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 		expect(filtered).toHaveLength(1);
 
 		// ...and the metadata-aware ID/title filter rejects it instead.
@@ -2054,7 +2358,9 @@ describe('filterBySeasonEpisode ID-first classification (movie search)', () => {
 			createRelease({ title: 'Open Season 3 S01E03 1080p WEBRip', tmdbId: 51170 })
 		];
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 
 		expect(filtered).toHaveLength(2);
 	});
@@ -2069,7 +2375,9 @@ describe('filterBySeasonEpisode ID-first classification (movie search)', () => {
 			})
 		];
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 
 		expect(filtered).toHaveLength(0);
 	});
@@ -2084,7 +2392,9 @@ describe('filterBySeasonEpisode ID-first classification (movie search)', () => {
 			})
 		];
 
-		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria);
+		const filtered = privateApi(orchestrator).filterBySeasonEpisode(releases, criteria, {
+			featuresByIndexer: featuresFor(releases)
+		});
 
 		// aggregator mismatch is not definitive: parse says "the movie" → kept
 		expect(filtered).toHaveLength(1);
@@ -2298,5 +2608,44 @@ describe('SearchOrchestrator.filterIndexers profile indexer allowlist', () => {
 		expect(result.eligible.map((i) => i.id)).toEqual(['alpha']);
 		expect(result.rejected).toHaveLength(1);
 		expect(result.rejected[0].indexerId).toBe('beta');
+	});
+});
+
+describe('automatic season search predicate', () => {
+	function predicate() {
+		// Private method; it only reads its arguments, so a bare instance is enough.
+		const orchestrator = Object.create(SearchOrchestrator.prototype) as unknown as {
+			shouldUseAutomaticSeasonSearch(indexer: unknown, criteria: unknown): Promise<boolean>;
+		};
+		return orchestrator.shouldUseAutomaticSeasonSearch.bind(orchestrator);
+	}
+
+	const criteria = { searchType: 'tv', season: 1, episode: 7, query: 'Show' };
+
+	it("engages through a proxy, where the base URL is the proxy's", async () => {
+		// Prowlarr/Jackett store `.../prowlarr/<id>`. A host test was false here, so
+		// the specialised path never fired for exactly those users; the definition
+		// still says what the tracker does.
+		await expect(
+			predicate()(
+				{ id: 'rutracker-org', name: 'My tracker', baseUrl: 'http://192.168.11.20:9696/12' },
+				criteria
+			)
+		).resolves.toBe(true);
+	});
+
+	it('does not engage for an indexer whose definition does not declare it', async () => {
+		await expect(
+			predicate()({ id: 'yts', name: 'YTS', baseUrl: 'https://yts.mx/' }, criteria)
+		).resolves.toBe(false);
+	});
+
+	it('does not engage for a season-only search', async () => {
+		await expect(
+			predicate()(
+				{ id: 'rutracker-org', name: 'RuTracker.org', baseUrl: 'https://rutracker.org/' },
+				{ searchType: 'tv', season: 1, query: 'Show' }
+			)
+		).resolves.toBe(false);
 	});
 });

@@ -32,7 +32,9 @@
  * 4. Parse segment URLs from the media playlist
  * 5. Download segments in order, skipping already-delivered ones
  * 6. Write segment bytes to the output ReadableStream
- * 7. Wait for half the target duration, then repeat from step 1
+ * 7. Wait for half the target duration, then ask for the media playlist again.
+ *    A stalker token is good for one request, so those repeat from step 1. The
+ *    others do so only when the playlist fails or gets no new segments.
  *
  * SEGMENT TRACKING:
  * Uses EXT-X-MEDIA-SEQUENCE + position to assign a global sequence number
@@ -48,11 +50,14 @@
  */
 
 import { createChildLogger } from '#lib/logging/index.js';
-import { getStreamUrlCache } from './StreamUrlCache.js';
-import { getLiveTvStreamService } from './LiveTvStreamService.js';
+import { openLiveStream, portalRefusesHls } from './open-live-stream.js';
 import { unwrapCamoSegment, CamoUnwrapError } from './camo-unwrap.js';
+import { mergePlaylistUnwrapHeaders } from './playlist-unwrap.js';
 import { resolveHlsUrl } from '#lib/server/streaming/utils/hls-rewrite.js';
 import { resolveAndValidateUrl } from '#lib/server/http/ssrf-protection.js';
+import { inspectStream, readPlaylist } from './inspect-stream.js';
+import { ProviderBusyError } from './provider-busy.js';
+import { streamHost } from './stream-host.js';
 
 const logger = createChildLogger({ module: 'HlsToTsConverter' });
 
@@ -68,6 +73,19 @@ interface ParsedPlaylist {
 	segments: HlsSegment[];
 	mediaSequence: number;
 	targetDuration: number;
+	/** No segment will be added: a recording rather than a channel */
+	ended: boolean;
+}
+
+/** A media playlist as it was served, and how to ask for it again */
+interface MediaPlaylist {
+	text: string;
+	/** Address to ask again */
+	url: string;
+	/** Address that answered after redirects, which relative segments belong to */
+	finalUrl: string;
+	providerHeaders?: Record<string, string>;
+	allowPrivateLan: boolean;
 }
 
 /** HLS variant stream from a master playlist */
@@ -121,7 +139,20 @@ function parseHlsPlaylist(playlistText: string, playlistUrl: string): ParsedPlay
 		}
 	}
 
-	return { segments, mediaSequence, targetDuration };
+	const ended = playlistText.includes('#EXT-X-ENDLIST');
+	return { segments, mediaSequence, targetDuration, ended };
+}
+
+/** The segments to start with: the latest ones, enough to begin without a pause. */
+function startOf({ segments, ended }: ParsedPlaylist): HlsSegment[] {
+	if (ended) return segments;
+	let first = segments.length;
+	let seconds = 0;
+	while (first > 0 && (seconds < START_SECONDS || segments.length - first < START_SEGMENTS)) {
+		first--;
+		seconds += segments[first].duration;
+	}
+	return segments.slice(first);
 }
 
 /**
@@ -224,12 +255,18 @@ function selectBestVariant(variants: HlsVariant[]): string | null {
 export interface HlsToTsConverterOptions {
 	/** Lineup item ID for stream URL resolution */
 	lineupItemId: string;
-	/** Already-fetched playlist body from the request handler's HLS probe */
+	/** The playlist that the request handler already read */
 	initialPlaylist?: {
-		body: ReadableStream<Uint8Array>;
+		text: string;
+		url: string;
 		finalUrl: string;
+		channelId: string;
+		providerType: string;
 		providerHeaders?: Record<string, string>;
+		allowPrivateLan?: boolean;
 	};
+	/** The portal refused HLS: start with its raw TS stream */
+	rawTs?: boolean;
 	/** Timeout for individual segment fetches (ms) */
 	segmentFetchTimeoutMs?: number;
 	/** Maximum consecutive errors before giving up */
@@ -238,40 +275,38 @@ export interface HlsToTsConverterOptions {
 	signal?: AbortSignal;
 }
 
+const HLS_REQUEST_HEADERS = {
+	'User-Agent':
+		'Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 4 rev: 2116 Mobile Safari/533.3',
+	Accept: '*/*'
+};
 const DEFAULT_SEGMENT_FETCH_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_CONSECUTIVE_ERRORS = 5;
 // How long to wait between playlist refreshes (fraction of target duration)
 const PLAYLIST_REFRESH_RATIO = 0.5;
 // Minimum interval between playlist refreshes (ms)
 const MIN_PLAYLIST_REFRESH_MS = 2_000;
-const MAX_HLS_PLAYLIST_BYTES = 5 * 1024 * 1024;
+// The same between two requests for a stream that ends by itself
+const MIN_REOPEN_MS = 2_000;
+// A playlist without a new segment for this many target durations is stuck
+const STUCK_TARGET_DURATIONS = 3;
+// A source may need a moment to get its first segment ready
+const EMPTY_PLAYLIST_MS = 5_000;
+// Errors in a row after which a source that opens is left for the next one
+const ERRORS_BEFORE_NEXT_SOURCE = 2;
+// How much of a playlist is sent first. Some list the last hours of a channel.
+const START_SECONDS = 20;
+const START_SEGMENTS = 3;
+// A provider that asks to wait for longer than this is asked again anyway
+const MAX_BUSY_WAIT_MS = 60_000;
+// Playlists in a row that end well before the last segment delivered, after
+// which the source counts as numbering its segments anew
+const RESTARTED_PLAYLISTS = 3;
 const MAX_HLS_REDIRECTS = 5;
 const MAX_HLS_SEGMENT_BYTES = 50 * 1024 * 1024;
-
-async function readBoundedText(response: Response, signal?: AbortSignal): Promise<string> {
-	if (!response.body) throw new Error('HLS response has no body');
-	const reader = response.body.getReader();
-	const decoder = new TextDecoder();
-	let bytesRead = 0;
-	let text = '';
-	const abort = () => void reader.cancel();
-	signal?.addEventListener('abort', abort, { once: true });
-	try {
-		while (true) {
-			const { done, value } = await reader.read();
-			if (done) return text + decoder.decode();
-			bytesRead += value.byteLength;
-			if (bytesRead > MAX_HLS_PLAYLIST_BYTES) {
-				await reader.cancel();
-				throw new Error('HLS playlist exceeds the maximum allowed size');
-			}
-			text += decoder.decode(value, { stream: true });
-		}
-	} finally {
-		signal?.removeEventListener('abort', abort);
-		reader.releaseLock();
-	}
-}
+// What may wait in memory for a player that stopped reading, such as a paused one
+const MAX_WAITING_BYTES = 32 * 1024 * 1024;
+const WAITING_CHECK_MS = 500;
 
 /**
  * Create a ReadableStream that converts an HLS live stream into continuous TS bytes.
@@ -290,14 +325,25 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 		segmentFetchTimeoutMs = DEFAULT_SEGMENT_FETCH_TIMEOUT_MS,
 		maxConsecutiveErrors = DEFAULT_MAX_CONSECUTIVE_ERRORS,
 		signal,
-		initialPlaylist
+		initialPlaylist,
+		rawTs = false
 	} = options;
 
 	let lastDeliveredSequence = -1;
 	let consecutiveErrors = 0;
 	let cancelled = false;
-	let tsFallbackActive = false;
+	let tsFallbackActive = rawTs;
+	/** The channel the last playlist came from; another one numbers its segments its own way */
+	let channelId = initialPlaylist?.channelId;
 	let pendingInitialPlaylist = initialPlaylist;
+	/** The media playlist to ask for again; null when a new address is due */
+	let current: MediaPlaylist | null = null;
+	/** The channels that opened and then sent nothing of use, for another source to take over */
+	const stuckChannels = new Set<string>();
+	let lastNewSegmentAt = Date.now();
+	let playlistsBehind = 0;
+	/** Whether the address stays good after a request */
+	let reusable = false;
 	const conversionController = new AbortController();
 	const conversionSignal = conversionController.signal;
 	const abortConversion = () => {
@@ -306,18 +352,22 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 	};
 
 	async function pipeTsStream(
-		response: Response,
+		body: ReadableStream<Uint8Array>,
 		controller: ReadableStreamDefaultController<Uint8Array>
-	): Promise<void> {
-		const reader = response.body!.getReader();
+	): Promise<boolean> {
+		const reader = body.getReader();
+		let received = false;
 		try {
 			while (!cancelled) {
+				await waitForReader(controller);
 				const { done, value } = await reader.read();
 				if (done) break;
 				if (value && value.length > 0) {
 					controller.enqueue(value);
 					lastDeliveredSequence++;
 					consecutiveErrors = 0;
+					stuckChannels.clear();
+					received = true;
 				}
 			}
 		} catch (error) {
@@ -336,191 +386,185 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 				// Reader may already be released
 			}
 		}
+		return received;
 	}
 
-	return new ReadableStream<Uint8Array>({
-		async start(controller) {
-			if (signal?.aborted) {
-				abortConversion();
-				controller.close();
-				return;
-			}
-			// Listen for abort signal
-			if (signal) {
-				signal.addEventListener(
-					'abort',
-					() => {
-						abortConversion();
-						try {
-							controller.close();
-						} catch {
-							// Already closed
-						}
-					},
-					{ once: true }
-				);
-			}
+	/** Wait until the player has taken enough of what it was sent; false when it already had. */
+	async function waitForReader(
+		controller: ReadableStreamDefaultController<Uint8Array>
+	): Promise<boolean> {
+		if ((controller.desiredSize ?? 1) > 0) return false;
+		while (!cancelled && (controller.desiredSize ?? 1) <= 0) {
+			await sleep(WAITING_CHECK_MS, conversionSignal);
+		}
+		// Nothing was fetched meanwhile: that is no fault of the source.
+		lastNewSegmentAt = Date.now();
+		return true;
+	}
 
-			try {
-				await runConversionLoop(controller);
-			} catch (error) {
-				if (!cancelled) {
-					const msg = error instanceof Error ? error.message : String(error);
-					logger.error(
-						{
-							err: error,
-							...{
-								lineupItemId,
-								lastDeliveredSequence
+	return new ReadableStream<Uint8Array>(
+		{
+			async start(controller) {
+				if (signal?.aborted) {
+					abortConversion();
+					controller.close();
+					return;
+				}
+				// Listen for abort signal
+				if (signal) {
+					signal.addEventListener(
+						'abort',
+						() => {
+							abortConversion();
+							try {
+								controller.close();
+							} catch {
+								// Already closed
 							}
 						},
-						'[HlsToTsConverter] Fatal error in conversion loop'
+						{ once: true }
 					);
-					try {
-						controller.error(new Error(`HLS-to-TS conversion failed: ${msg}`));
-					} catch {
-						// Already errored/closed
+				}
+
+				try {
+					await runConversionLoop(controller);
+				} catch (error) {
+					if (!cancelled) {
+						const msg = error instanceof Error ? error.message : String(error);
+						logger.error(
+							{
+								err: error,
+								...{
+									lineupItemId,
+									lastDeliveredSequence
+								}
+							},
+							'[HlsToTsConverter] Fatal error in conversion loop'
+						);
+						try {
+							controller.error(new Error(`HLS-to-TS conversion failed: ${msg}`));
+						} catch {
+							// Already errored/closed
+						}
 					}
 				}
+			},
+
+			cancel() {
+				abortConversion();
+				logger.debug({ lineupItemId }, '[HlsToTsConverter] Stream cancelled by consumer');
 			}
 		},
-
-		cancel() {
-			abortConversion();
-			logger.debug({ lineupItemId }, '[HlsToTsConverter] Stream cancelled by consumer');
-		}
-	});
+		new ByteLengthQueuingStrategy({ highWaterMark: MAX_WAITING_BYTES })
+	);
 
 	async function runConversionLoop(controller: ReadableStreamDefaultController<Uint8Array>) {
-		const urlCache = getStreamUrlCache();
-		const streamService = getLiveTvStreamService();
-
 		logger.info({ lineupItemId }, '[HlsToTsConverter] Starting HLS-to-TS conversion');
 
 		while (!cancelled) {
+			await waitForReader(controller);
+			/** Whether a source answered: what goes wrong from then on is its own fault */
+			let answered = current !== null;
 			try {
-				let response: Response;
-				let finalUrl: string;
-				let providerHeaders: Record<string, string> | undefined;
-
-				if (pendingInitialPlaylist) {
-					const initial = pendingInitialPlaylist;
-					pendingInitialPlaylist = undefined;
-					response = new Response(initial.body, { status: 200 });
-					finalUrl = initial.finalUrl;
-					providerHeaders = initial.providerHeaders;
+				if (current) {
+					current = await refreshPlaylist(current);
 				} else {
-					// 1. Resolve a fresh stream URL (new play_token via createLink)
-					const resolved = await urlCache.getStream(lineupItemId, tsFallbackActive ? 'ts' : 'hls');
+					let response: Response;
+					let playlist: Omit<MediaPlaylist, 'text'>;
+					let providerType: string;
 
-					// 2. Invalidate cache immediately - the token will be consumed by the fetch
-					urlCache.invalidate(lineupItemId);
-
-					// 3. Fetch the HLS playlist (or TS stream in fallback mode)
-					const fetched = await streamService.fetchFromUrl(
-						resolved.url,
-						resolved.providerType,
-						resolved.providerHeaders,
-						conversionSignal
-					);
-					response = fetched.response;
-					finalUrl = fetched.finalUrl;
-					providerHeaders = resolved.providerHeaders;
-				}
-
-				if (!response.ok) {
-					await response.body?.cancel();
-					// If HLS mode is permanently rejected by the portal (4XX, not 404),
-					// switch to direct TS fallback on the first attempt
-					if (
-						!tsFallbackActive &&
-						lastDeliveredSequence === -1 &&
-						response.status >= 400 &&
-						response.status < 500 &&
-						response.status !== 404 &&
-						response.status !== 401 &&
-						response.status !== 403
-					) {
-						logger.info(
-							{
-								lineupItemId,
-								status: response.status
-							},
-							'[HlsToTsConverter] HLS rejected by portal, switching to TS fallback'
+					if (pendingInitialPlaylist) {
+						const initial = pendingInitialPlaylist;
+						pendingInitialPlaylist = undefined;
+						response = new Response(initial.text);
+						providerType = initial.providerType;
+						playlist = {
+							url: initial.url,
+							finalUrl: initial.finalUrl,
+							providerHeaders: initial.providerHeaders,
+							allowPrivateLan: initial.allowPrivateLan ?? false
+						};
+					} else {
+						// 1. Resolve a fresh stream URL (new play_token via createLink) and
+						// 2. fetch the HLS playlist (or TS stream in fallback mode), from the
+						// next source when this one does not answer
+						const opened = await openLiveStream(
+							lineupItemId,
+							tsFallbackActive ? 'ts' : 'hls',
+							conversionSignal,
+							stuckChannels
 						);
-						tsFallbackActive = true;
-						consecutiveErrors = 0;
+						response = opened.response;
+						providerType = opened.resolved.providerType;
+						playlist = {
+							url: opened.resolved.url,
+							finalUrl: opened.finalUrl,
+							providerHeaders: opened.resolved.providerHeaders,
+							allowPrivateLan: opened.resolved.allowPrivateLan
+						};
+
+						if (channelId !== undefined && opened.resolved.channelId !== channelId) {
+							logger.info({ lineupItemId }, '[HlsToTsConverter] Going on with another source');
+							lastDeliveredSequence = -1;
+							lastNewSegmentAt = Date.now();
+						}
+						channelId = opened.resolved.channelId;
+					}
+					answered = true;
+
+					// A backup need not send the same kind of stream as the channel it stands in for.
+					const { kind, body } = await inspectStream(
+						response,
+						AbortSignal.any([conversionSignal, AbortSignal.timeout(segmentFetchTimeoutMs)])
+					);
+					if (kind === 'nothing' || !body) {
+						await body?.cancel();
+						throw new Error('The source answered without a stream');
+					}
+					if (kind === 'stream') {
+						const startedAt = Date.now();
+						const received = await pipeTsStream(body, controller);
+						if (!received && !cancelled) throw new Error('TS stream ended without data');
+						await sleep(startedAt + MIN_REOPEN_MS - Date.now(), conversionSignal);
 						continue;
 					}
-					throw new Error(`Playlist fetch failed: ${response.status}`);
+
+					const media = await readMediaPlaylist(body, playlist);
+					reusable = providerType !== 'stalker';
+					current = media;
 				}
+				if (!current) continue;
 
-				// TS fallback mode - pipe response body directly
-				if (tsFallbackActive) {
-					if (!response.body) {
-						throw new Error('TS stream has no body');
-					}
-					await pipeTsStream(response, controller);
-					continue;
-				}
-
-				let playlistText = await readBoundedText(response, conversionSignal);
-
-				if (!playlistText.includes('#EXTM3U')) {
-					throw new Error('Invalid HLS playlist (no #EXTM3U header)');
-				}
-
-				// 4. Check if this is a master playlist and fetch the best variant
-				let playlistUrl = finalUrl;
-				if (isMasterPlaylist(playlistText)) {
-					logger.info(
-						{
-							lineupItemId
-						},
-						'[HlsToTsConverter] Detected master playlist, selecting best variant'
-					);
-
-					const variants = parseMasterPlaylist(playlistText, finalUrl);
-					const bestVariantUrl = selectBestVariant(variants);
-
-					if (!bestVariantUrl) {
-						throw new Error('Master playlist has no valid variants');
-					}
-
-					// Fetch the media playlist from the variant URL
-					const variantResponse = await fetchHlsUrl(bestVariantUrl, {
-						headers: {
-							'User-Agent':
-								'Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 4 rev: 2116 Mobile Safari/533.3',
-							Accept: '*/*',
-							...providerHeaders
-						},
-						signal: conversionSignal
-					});
-
-					if (!variantResponse.ok) {
-						await variantResponse.body?.cancel();
-						throw new Error(`Variant playlist fetch failed: ${variantResponse.status}`);
-					}
-
-					playlistText = await readBoundedText(variantResponse, conversionSignal);
-					playlistUrl = bestVariantUrl;
-					logger.debug(
-						{
-							lineupItemId,
-							variantUrl: bestVariantUrl.substring(0, 80)
-						},
-						'[HlsToTsConverter] Fetched variant playlist'
-					);
-				}
+				const { providerHeaders, allowPrivateLan } = current;
 
 				// 5. Parse the media playlist
-				const playlist = parseHlsPlaylist(playlistText, playlistUrl);
+				const playlist = parseHlsPlaylist(current.text, current.finalUrl);
+				if (!reusable) current = null;
 
 				if (playlist.segments.length === 0) {
 					logger.warn({ lineupItemId }, '[HlsToTsConverter] Empty playlist');
+					current = null;
+					if (channelId && Date.now() - lastNewSegmentAt >= EMPTY_PLAYLIST_MS) {
+						stuckChannels.add(channelId);
+					}
 					await sleep(1000, conversionSignal);
 					continue;
+				}
+
+				// Another encoder or a restarted one may number its segments from the
+				// start again. A server that lags a little behind the last one does not.
+				const lastSequence = playlist.segments[playlist.segments.length - 1].sequence;
+				if (lastSequence < lastDeliveredSequence - playlist.segments.length) {
+					playlistsBehind++;
+					if (playlistsBehind >= RESTARTED_PLAYLISTS) {
+						logger.info(
+							{ lineupItemId },
+							'[HlsToTsConverter] The source numbers its segments anew'
+						);
+						lastDeliveredSequence = -1;
+					}
+				} else {
+					playlistsBehind = 0;
 				}
 
 				logger.debug(
@@ -536,8 +580,9 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 
 				// 6. Download and pipe new segments
 				let newSegmentsDelivered = 0;
+				const segments = lastDeliveredSequence === -1 ? startOf(playlist) : playlist.segments;
 
-				for (const segment of playlist.segments) {
+				for (const segment of segments) {
 					if (cancelled) break;
 
 					// Skip already-delivered segments
@@ -545,12 +590,16 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						continue;
 					}
 
+					// By the time a paused player goes on, the playlist lists other segments.
+					if (await waitForReader(controller)) break;
+
 					try {
 						const rawSegment = await fetchSegment(
 							segment.url,
 							providerHeaders,
 							segmentFetchTimeoutMs,
-							conversionSignal
+							conversionSignal,
+							allowPrivateLan
 						);
 
 						if (cancelled) break;
@@ -576,6 +625,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						lastDeliveredSequence = segment.sequence;
 						newSegmentsDelivered++;
 						consecutiveErrors = 0;
+						stuckChannels.clear();
 
 						logger.debug(
 							{
@@ -597,7 +647,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 								{
 									lineupItemId,
 									sequence: segment.sequence,
-									url: segment.url.substring(0, 80),
+									host: streamHost(segment.url),
 									byteLength: error.byteLength,
 									prefixHex: error.prefixHex
 								},
@@ -608,7 +658,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							{
 								lineupItemId,
 								sequence: segment.sequence,
-								url: segment.url.substring(0, 80),
+								host: streamHost(segment.url),
 								error: msg
 							},
 							'[HlsToTsConverter] Segment fetch failed, skipping'
@@ -627,7 +677,17 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					MIN_PLAYLIST_REFRESH_MS
 				);
 
-				if (newSegmentsDelivered === 0) {
+				if (newSegmentsDelivered > 0) {
+					lastNewSegmentAt = Date.now();
+				} else if (
+					Date.now() - lastNewSegmentAt >=
+					playlist.targetDuration * 1000 * STUCK_TARGET_DURATIONS
+				) {
+					logger.warn({ lineupItemId }, '[HlsToTsConverter] The playlist got stuck, reopening');
+					lastNewSegmentAt = Date.now();
+					if (channelId) stuckChannels.add(channelId);
+					current = null;
+				} else {
 					// No new segments - playlist hasn't advanced yet, wait a bit
 					logger.debug(
 						{
@@ -642,6 +702,14 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 				consecutiveErrors = 0;
 			} catch (error) {
 				if (cancelled) break;
+
+				// A portal that rejects HLS outright (4XX) may still stream raw TS
+				if (!tsFallbackActive && lastDeliveredSequence === -1 && portalRefusesHls(error)) {
+					logger.info({ lineupItemId }, '[HlsToTsConverter] HLS rejected by portal, using raw TS');
+					tsFallbackActive = true;
+					consecutiveErrors = 0;
+					continue;
+				}
 
 				consecutiveErrors++;
 				const msg = error instanceof Error ? error.message : String(error);
@@ -661,8 +729,16 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					});
 				}
 
+				// It opens, so it would be the first choice each time.
+				if (answered && channelId && consecutiveErrors >= ERRORS_BEFORE_NEXT_SOURCE) {
+					stuckChannels.add(channelId);
+				}
+
 				// Exponential backoff: 1s, 2s, 4s, 8s, 16s
-				const backoff = Math.min(1000 * Math.pow(2, consecutiveErrors - 1), 16000);
+				const backoff =
+					error instanceof ProviderBusyError
+						? Math.min(error.retryAfterMs, MAX_BUSY_WAIT_MS)
+						: Math.min(1000 * Math.pow(2, consecutiveErrors - 1), 16000);
 				await sleep(backoff, conversionSignal);
 			}
 		}
@@ -685,6 +761,87 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 			'[HlsToTsConverter] Conversion loop ended'
 		);
 	}
+
+	/** Read the playlist a source answered with, or its best variant when it lists several. */
+	async function readMediaPlaylist(
+		body: ReadableStream<Uint8Array>,
+		playlist: Omit<MediaPlaylist, 'text'>
+	): Promise<MediaPlaylist> {
+		const text = await readPlaylist(body, conversionSignal);
+
+		if (!text.includes('#EXTM3U')) {
+			throw new Error('Invalid HLS playlist (no #EXTM3U header)');
+		}
+
+		// The playlist states which unwrap scheme it was actually served
+		// with (a detail-time value can be stale after a feed fallback).
+		const providerHeaders = mergePlaylistUnwrapHeaders(playlist.providerHeaders, text);
+
+		// 4. Check if this is a master playlist and fetch the best variant
+		if (!isMasterPlaylist(text)) return { ...playlist, providerHeaders, text };
+
+		logger.debug(
+			{ lineupItemId },
+			'[HlsToTsConverter] Detected master playlist, selecting best variant'
+		);
+		const variantUrl = selectBestVariant(parseMasterPlaylist(text, playlist.finalUrl));
+		if (!variantUrl) {
+			throw new Error('Master playlist has no valid variants');
+		}
+
+		const variant = await fetchMediaPlaylist({ ...playlist, providerHeaders, url: variantUrl });
+		logger.debug(
+			{ lineupItemId, host: streamHost(variant.finalUrl) },
+			'[HlsToTsConverter] Fetched variant playlist'
+		);
+		return variant;
+	}
+
+	/** Ask for the media playlist again; null when the source has to be opened anew. */
+	async function refreshPlaylist(playlist: MediaPlaylist): Promise<MediaPlaylist | null> {
+		try {
+			return await fetchMediaPlaylist(playlist);
+		} catch (error) {
+			if (!cancelled) {
+				logger.debug(
+					{ lineupItemId, error: error instanceof Error ? error.message : String(error) },
+					'[HlsToTsConverter] The playlist is gone, asking for a new address'
+				);
+			}
+			return null;
+		}
+	}
+
+	async function fetchMediaPlaylist(
+		playlist: Omit<MediaPlaylist, 'text' | 'finalUrl'>
+	): Promise<MediaPlaylist> {
+		const { url, providerHeaders, allowPrivateLan } = playlist;
+		const timeout = AbortSignal.timeout(segmentFetchTimeoutMs);
+		const { response, finalUrl } = await fetchHlsUrl(
+			url,
+			{ headers: { ...HLS_REQUEST_HEADERS, ...providerHeaders } },
+			AbortSignal.any([conversionSignal, timeout]),
+			allowPrivateLan
+		);
+
+		if (!response.ok) {
+			await response.body?.cancel();
+			throw new Error(`Media playlist fetch failed: ${response.status}`);
+		}
+
+		if (!response.body) throw new Error('HLS response has no body');
+		const text = await readPlaylist(response.body, conversionSignal);
+		if (!text.includes('#EXTM3U')) {
+			throw new Error('Invalid HLS playlist (no #EXTM3U header)');
+		}
+		return {
+			text,
+			url,
+			finalUrl,
+			providerHeaders: mergePlaylistUnwrapHeaders(providerHeaders, text),
+			allowPrivateLan
+		};
+	}
 }
 
 /**
@@ -698,10 +855,11 @@ export async function fetchSegment(
 	url: string,
 	providerHeaders?: Record<string, string>,
 	timeoutMs: number = DEFAULT_SEGMENT_FETCH_TIMEOUT_MS,
-	externalSignal?: AbortSignal
+	externalSignal?: AbortSignal,
+	allowPrivateLan = false
 ): Promise<Uint8Array> {
 	throwIfAborted(externalSignal);
-	await validateHlsUrl(url);
+	await validateHlsUrl(url, allowPrivateLan);
 	throwIfAborted(externalSignal);
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -709,17 +867,11 @@ export async function fetchSegment(
 	externalSignal?.addEventListener('abort', abort, { once: true });
 
 	try {
-		const response = await fetchHlsUrl(
+		const { response } = await fetchHlsUrl(
 			url,
-			{
-				headers: {
-					'User-Agent':
-						'Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 4 rev: 2116 Mobile Safari/533.3',
-					Accept: '*/*',
-					...providerHeaders
-				}
-			},
-			controller.signal
+			{ headers: { ...HLS_REQUEST_HEADERS, ...providerHeaders } },
+			controller.signal,
+			allowPrivateLan
 		);
 
 		if (!response.ok) {
@@ -764,8 +916,8 @@ export async function fetchSegment(
 	}
 }
 
-async function validateHlsUrl(url: string): Promise<void> {
-	const result = await resolveAndValidateUrl(url);
+async function validateHlsUrl(url: string, allowPrivateLan = false): Promise<void> {
+	const result = await resolveAndValidateUrl(url, { allowPrivateLan });
 	if (!result.safe) {
 		throw new Error(`HLS URL blocked: ${result.reason || 'unsafe URL'}`);
 	}
@@ -778,22 +930,23 @@ function throwIfAborted(signal?: AbortSignal): void {
 async function fetchHlsUrl(
 	url: string,
 	init: RequestInit,
-	signal?: AbortSignal
-): Promise<Response> {
+	signal?: AbortSignal,
+	allowPrivateLan = false
+): Promise<{ response: Response; finalUrl: string }> {
 	let currentUrl = url;
 	const visitedUrls = new Set<string>();
 	for (let redirectCount = 0; redirectCount <= MAX_HLS_REDIRECTS; redirectCount++) {
 		if (visitedUrls.has(currentUrl)) throw new Error('HLS redirect loop detected');
 		visitedUrls.add(currentUrl);
-		await validateHlsUrl(currentUrl);
+		await validateHlsUrl(currentUrl, allowPrivateLan);
 		const response = await fetch(currentUrl, { ...init, redirect: 'manual', signal });
-		if (response.status < 300 || response.status >= 400) return response;
+		if (response.status < 300 || response.status >= 400) return { response, finalUrl: currentUrl };
 		const location = response.headers.get('location');
-		if (!location) return response;
+		if (!location) return { response, finalUrl: currentUrl };
 		await response.body?.cancel();
 		const redirectUrl = new URL(location, currentUrl).toString();
 		if (redirectCount === MAX_HLS_REDIRECTS) throw new Error('Too many HLS redirects');
-		await validateHlsUrl(redirectUrl);
+		await validateHlsUrl(redirectUrl, allowPrivateLan);
 		currentUrl = redirectUrl;
 	}
 	throw new Error('Too many HLS redirects');

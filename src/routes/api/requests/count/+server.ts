@@ -3,6 +3,8 @@
  *
  * GET /api/requests/count - viewers: own per-status counts + own quota;
  *                           admins: global counts + pending for the badge.
+ *                           Also carries the quality profiles the caller may
+ *                           pick in the request modal (empty = no choice).
  */
 
 import type { RequestHandler } from './$types.js';
@@ -12,7 +14,9 @@ import { eq, sql } from 'drizzle-orm';
 import { getRequestService } from '#lib/server/requests/RequestService.js';
 import { getRequestSettingsService } from '#lib/server/requests/RequestSettingsService.js';
 import { requesterFromLocals } from '#lib/server/requests/http.js';
+import { isStreamPlaceholderAvailable } from '#lib/server/streaming/stream-placeholders.js';
 
+/** Count the signed-in user's open media requests */
 export const GET: RequestHandler = async (event) => {
 	const requester = requesterFromLocals(event.locals);
 	if (!requester) {
@@ -49,16 +53,22 @@ export const GET: RequestHandler = async (event) => {
 			requester.id,
 			requester.role,
 			'series'
-		)
+		),
+		music: await getRequestService().getEffectiveAutoApprove(requester.id, requester.role, 'music')
 	};
 
 	const globalSettings = await getRequestSettingsService().getRequestSettings();
+	const limits = await getRequestService().getQualityLimits(requester, globalSettings);
 
 	return Response.json({
 		success: true,
 		counts,
 		quota,
 		autoApprove,
-		tvQuotaUnit: globalSettings.tvQuotaUnit
+		tvQuotaUnit: globalSettings.tvQuotaUnit,
+		selectableProfiles: await getRequestService().getSelectableProfiles(limits),
+		selectableResolutions: limits.resolutions,
+		maxResolution: limits.maxResolution,
+		streamAvailable: await isStreamPlaceholderAvailable()
 	});
 };

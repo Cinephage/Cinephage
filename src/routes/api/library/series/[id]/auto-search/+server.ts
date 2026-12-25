@@ -14,6 +14,10 @@ import { eq } from 'drizzle-orm';
 import type { SearchProgressUpdate } from '#lib/server/downloads/MultiSeasonSearchStrategy.js';
 import { collectAutoSearchIssues } from '#lib/server/library/autoSearchIssues.js';
 import { getAutoSearchPreflightIssue } from '#lib/server/library/autoSearchPreflight.js';
+import {
+	recordManualSearchAttempt,
+	recordManualMultiItemResults
+} from '#lib/server/library/searchOnAdd/manual-search-history.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'LibrarySeriesAutoSearchApi', logDomain: 'scans' });
@@ -60,9 +64,26 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			);
 		}
 
-		const body: AutoSearchRequest = await request.json();
-		const { type, episodeId, seasonNumber, episodeIds } = body;
-
+		let parsed: Partial<AutoSearchRequest>;
+		try {
+			const raw = await request.text();
+			parsed = raw.trim() ? (JSON.parse(raw) as Partial<AutoSearchRequest>) : {};
+		} catch {
+			return new Response(JSON.stringify({ success: false, error: 'Invalid JSON body' }), {
+				status: 400,
+				headers: { 'Content-Type': 'application/json' }
+			});
+		}
+		const { type, episodeId, seasonNumber, episodeIds } = parsed;
+		if (type !== 'episode' && type !== 'season' && type !== 'missing' && type !== 'bulk') {
+			return new Response(
+				JSON.stringify({
+					success: false,
+					error: 'type is required (episode, season, missing or bulk)'
+				}),
+				{ status: 400, headers: { 'Content-Type': 'application/json' } }
+			);
+		}
 		return createSSEOperationStream(
 			request,
 			async ({ send, close, isAborted }) => {
@@ -171,6 +192,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 								episodeId,
 								bypassMonitoring: true
 							});
+							await recordManualSearchAttempt({ seriesId, episodeId }, result);
 							const issues = collectAutoSearchIssues([result.error]);
 
 							sendEvent('search:completed', {
@@ -209,6 +231,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 								seasonNumber,
 								bypassMonitoring: true
 							});
+							await recordManualSearchAttempt({ seriesId, seasonNumber }, result);
 							const issues = collectAutoSearchIssues([result.error]);
 
 							sendEvent('search:completed', {
@@ -241,6 +264,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 								searchStrategy: 'auto',
 								searchSource: 'interactive'
 							});
+							await recordManualMultiItemResults(seriesId, result.results);
 							const itemErrors = result.results.map((item) => item.error);
 							const issues = collectAutoSearchIssues([
 								result.error,
@@ -270,6 +294,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 							}
 
 							const result = await searchOnAdd.searchBulkEpisodes(episodeIds, onProgress);
+							await recordManualMultiItemResults(seriesId, result.results);
 							const itemErrors = result.results.map((item) => item.error);
 							const issues = collectAutoSearchIssues([
 								result.error,

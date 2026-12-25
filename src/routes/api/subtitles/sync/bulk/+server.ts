@@ -27,7 +27,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		);
 	}
 
-	const { subtitleIds, splitPenalty, noSplits } = result.data;
+	const { subtitleIds, splitPenalty, noSplits, maxOffsetMs } = result.data;
 	const syncService = getSubtitleSyncService();
 	const total = subtitleIds.length;
 	const CONCURRENCY = 2;
@@ -40,6 +40,8 @@ export const POST: RequestHandler = async ({ request }) => {
 				subtitleId: string;
 				success: boolean;
 				offsetMs: number;
+				unchanged?: boolean;
+				framerateRatio?: number;
 				error?: string;
 				index: number;
 				total: number;
@@ -58,13 +60,16 @@ export const POST: RequestHandler = async ({ request }) => {
 					try {
 						const syncResult = await syncService.syncSubtitle(subtitleId, {
 							splitPenalty,
-							noSplits
+							noSplits,
+							maxOffsetMs
 						});
 
 						emit({
 							subtitleId,
 							success: syncResult.success,
 							offsetMs: syncResult.offsetMs,
+							unchanged: syncResult.unchanged ?? false,
+							framerateRatio: syncResult.framerateRatio,
 							error: syncResult.error,
 							index: currentIndex,
 							total

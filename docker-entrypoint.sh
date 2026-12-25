@@ -49,11 +49,15 @@ EXTERNAL_LISTS_CUSTOM_PRESETS_PATH="${EXTERNAL_LISTS_CUSTOM_PRESETS_PATH:-${EXTE
 export DATA_DIR INDEXER_DEFINITIONS_PATH EXTERNAL_LISTS_PRESETS_PATH \
   INDEXER_CUSTOM_DEFINITIONS_PATH EXTERNAL_LISTS_CUSTOM_PRESETS_PATH
 
-# camoufox resolves its browser cache from the XDG cache dir under HOME, so
+# The launcher resolves its browser cache from the XDG cache dir under HOME, so
 # force HOME into /config/cache/home to keep the install on the config volume.
+# Ask the launcher where it installs rather than assuming: Camoucat (formerly
+# Camoufox) uses ~/.cache/camoucat, and still uses ~/.cache/camoufox when that
+# is the directory an image built before the rename already populated.
 HOME="${CONFIG_ROOT}/cache/home"
 export HOME
-CAMOUFOX_CACHE_DIR="${HOME}/.cache/camoufox"
+CAMOUFOX_CACHE_DIR="$(./node_modules/.bin/camoucat path 2>/dev/null | head -1 || true)"
+CAMOUFOX_CACHE_DIR="${CAMOUFOX_CACHE_DIR:-${HOME}/.cache/camoucat}"
 CAMOUFOX_TMP_DIR="${CONFIG_ROOT}/cache/tmp"
 CAMOUFOX_NOTICE_FILE="${CONFIG_ROOT}/README-DO-NOT-DELETE-CAMOUFOX-CACHE.txt"
 OWNERSHIP_STAMP_FILE="${CONFIG_ROOT}/.cinephage-ownership-stamp"
@@ -89,11 +93,11 @@ migrate_dir() {
 
 write_camoufox_notice() {
   if ! cat > "$CAMOUFOX_NOTICE_FILE" <<EOF
-Cinephage Camoufox Cache (Do Not Delete)
-=========================================
+Cinephage Camoucat Cache (Do Not Delete)
+========================================
 
-This instance uses Camoufox browser files for captcha solving.
-Deleting the "cache" folder will force a full Camoufox redownload and may break captcha solving until it finishes.
+This instance uses Camoucat (formerly Camoufox) browser files for captcha solving.
+Deleting the "cache" folder will force a full Camoucat redownload and may break captcha solving until it finishes.
 
 Active paths:
 - ${CAMOUFOX_CACHE_DIR}
@@ -102,10 +106,10 @@ Active paths:
 If cleanup is required:
 1. Stop Cinephage
 2. Remove the cache folder
-3. Start Cinephage and wait for Camoufox download to complete in logs
+3. Start Cinephage and wait for Camoucat download to complete in logs
 EOF
   then
-    echo "Warning: Failed to write Camoufox cache notice at ${CAMOUFOX_NOTICE_FILE}"
+    echo "Warning: Failed to write Camoucat cache notice at ${CAMOUFOX_NOTICE_FILE}"
   fi
 }
 
@@ -196,6 +200,13 @@ if [ "$(id -u)" = "0" ] && [ -z "${CINEPHAGE_REEXEC:-}" ]; then
   rm -rf "${CAMOUFOX_TMP_DIR:?}"/camoufox-* 2>/dev/null || true
 
   export CINEPHAGE_REEXEC=1
+  # Graphics cards passed to the container belong to a group of the host
+  # (render, video), whose number has no name here. The group of root is not given away.
+  GPU_GROUPS="$(stat -c '%g' /dev/dri/renderD* 2>/dev/null | grep -vx 0 | sort -u | paste -sd, -)"
+  if [ -n "$GPU_GROUPS" ]; then
+    echo "Graphics card found; adding group(s) ${GPU_GROUPS}"
+    exec setpriv --reuid "$TARGET_UID" --regid "$TARGET_GID" --groups "$GPU_GROUPS" "$0" "$@"
+  fi
   exec gosu "${TARGET_UID}:${TARGET_GID}" "$0" "$@"
 fi
 
@@ -274,23 +285,23 @@ mkdir -p "$INDEXER_CUSTOM_DEFINITIONS_PATH" "$EXTERNAL_LISTS_CUSTOM_PRESETS_PATH
 # `list installed` is a local check (~0.1s), so a normal restart skips the
 # download and an image update with a new launcher provisions the matching
 # browser automatically. Checking the installed list rather than the active
-# build leaves a deliberate `camoufox set` choice alone.
+# build leaves a deliberate `camoucat set` choice alone.
 # CAMOUFOX_AUTO_FETCH=false skips provisioning (air-gapped installs);
 # GITHUB_TOKEN avoids GitHub API rate limits.
 mkdir -p "$CAMOUFOX_TMP_DIR" 2>/dev/null || true
-CAMOUFOX_PIN_TAG="$(node -e "try { console.log(require('./node_modules/camoufox/dist/data-files/browser-pin.json').tag); } catch {}" 2>/dev/null || true)"
+CAMOUFOX_PIN_TAG="$(node -e "try { console.log(require('./node_modules/camoucat/camoucat_pin/browser-pin.json').tag); } catch {}" 2>/dev/null || true)"
 CAMOUFOX_PIN_TAG="${CAMOUFOX_PIN_TAG#v}"
-CAMOUFOX_INSTALLED="$(HOME="$HOME" ./node_modules/.bin/camoufox list installed 2>/dev/null | head -24 || true)"
+CAMOUFOX_INSTALLED="$(HOME="$HOME" ./node_modules/.bin/camoucat list installed 2>/dev/null | head -24 || true)"
 
 if [ "${CAMOUFOX_AUTO_FETCH:-true}" = "false" ]; then
-  echo "Camoufox auto-fetch disabled (CAMOUFOX_AUTO_FETCH=false); using the installed browser if any."
+  echo "Camoucat auto-fetch disabled (CAMOUFOX_AUTO_FETCH=false); using the installed browser if any."
 elif [ -n "$CAMOUFOX_PIN_TAG" ] && printf '%s' "$CAMOUFOX_INSTALLED" | grep -qF "$CAMOUFOX_PIN_TAG"; then
-  echo "Camoufox browser paired with this release is installed"
+  echo "Camoucat browser paired with this release is installed"
 else
   if has_contents "$CAMOUFOX_CACHE_DIR"; then
-    echo "Updating Camoufox to the build paired with this release (large download, may take several minutes)..."
+    echo "Updating Camoucat to the build paired with this release (large download, may take several minutes)..."
   else
-    echo "Downloading Camoufox (first run only; large download, may take several minutes)..."
+    echo "Downloading Camoucat (first run only; large download, may take several minutes)..."
   fi
   mkdir -p "$CAMOUFOX_CACHE_DIR"
 
@@ -299,12 +310,12 @@ else
   # sweep-on-boot keeps that bounded. Extraction runs silently after the
   # download progress bar finishes.
   FETCH_START="$(date +%s)"
-  echo "Fetching Camoufox (extraction runs silently after the download bar finishes)..."
-  if HOME="$HOME" TMPDIR="$CAMOUFOX_TMP_DIR" ./node_modules/.bin/camoufox fetch; then
+  echo "Fetching Camoucat (extraction runs silently after the download bar finishes)..."
+  if HOME="$HOME" TMPDIR="$CAMOUFOX_TMP_DIR" ./node_modules/.bin/camoucat fetch; then
     FETCH_END="$(date +%s)"
-    echo "Camoufox ready in $((FETCH_END - FETCH_START))s ($(HOME="$HOME" ./node_modules/.bin/camoufox active 2>/dev/null | head -1))"
+    echo "Camoucat ready in $((FETCH_END - FETCH_START))s ($(HOME="$HOME" ./node_modules/.bin/camoucat active 2>/dev/null | head -1))"
   else
-    echo "Warning: Failed to provision the Camoufox browser. Captcha solving will retry when a solve needs it."
+    echo "Warning: Failed to provision the Camoucat browser. Captcha solving will retry when a solve needs it."
   fi
 fi
 

@@ -1,4 +1,7 @@
-const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
+import { withBase } from '#lib/paths.js';
+
+// Served through Cinephage's local image cache (src/lib/server/tmdb-image-cache.ts).
+const TMDB_IMAGE_BASE = withBase('/api/images/tmdb');
 
 export function getPosterUrl(
 	posterPath: string | null | undefined,

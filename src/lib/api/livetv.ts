@@ -1,3 +1,5 @@
+/** Provides browser-side clients for the Live TV API. */
+
 import type {
 	StalkerPortalCreate,
 	StalkerPortalUpdate,
@@ -145,6 +147,11 @@ export interface LineupRemoveResponse {
 /** Response of GET /api/livetv/lineup/[id]/backups and PUT .../backups/reorder. */
 export interface LineupBackupsResponse {
 	backups: ChannelBackupLink[];
+}
+
+/** Response of GET /api/livetv/lineup/[id]/backups/suggestions. */
+export interface LineupBackupSuggestionsResponse {
+	suggestions: CachedChannel[];
 }
 
 /** Response of POST /api/livetv/lineup/[id]/backups. */
@@ -484,6 +491,12 @@ export async function reorderLineup(itemIds: string[]) {
 
 export async function getLineupBackups(lineupId: string) {
 	return apiGet<LineupBackupsResponse>(`/api/livetv/lineup/${lineupId}/backups`);
+}
+
+export async function getLineupBackupSuggestions(lineupId: string) {
+	return apiGet<LineupBackupSuggestionsResponse>(
+		`/api/livetv/lineup/${lineupId}/backups/suggestions`
+	);
 }
 
 /**

@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { SectionHeader } from '#lib/components/ui/modal/index.js';
 	import { getCinephageIptvCountries } from '#lib/api/livetv.js';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Country {
 		code: string;
@@ -13,21 +14,25 @@
 	interface Props {
 		name: string;
 		selectedCountries: string[];
-		enabled: boolean;
+		plexStreamLimit: number | null;
+		allowLocalNetwork: boolean;
 		mode: 'add' | 'edit';
 		onNameChange: (value: string) => void;
 		onCountriesChange: (countries: string[]) => void;
-		onEnabledChange: (value: boolean) => void;
+		onPlexStreamLimitChange: (value: number | null) => void;
+		onAllowLocalNetworkChange: (value: boolean) => void;
 	}
 
 	let {
 		name,
 		selectedCountries,
-		enabled,
+		plexStreamLimit,
+		allowLocalNetwork,
 		mode: _mode,
 		onNameChange,
 		onCountriesChange,
-		onEnabledChange
+		onPlexStreamLimitChange,
+		onAllowLocalNetworkChange
 	}: Props = $props();
 
 	let countries = $state<Country[]>([]);
@@ -144,9 +149,9 @@
 								</span>
 							{/each}
 							{#if selectedCountryObjects.length > 1}
-								<button class="btn btn-ghost btn-xs" onclick={clearAll} type="button"
-									>Clear All</button
-								>
+								<button class="btn btn-ghost btn-xs" onclick={clearAll} type="button">
+									Clear All
+								</button>
 							{/if}
 						</div>
 					{/if}
@@ -203,15 +208,45 @@
 		<div class="space-y-4">
 			<SectionHeader title="Settings" />
 
-			<label class="label cursor-pointer gap-2">
+			<div class="form-control">
+				<label class="label py-1" for="iptv-stream-limit">
+					<span class="label-text">{m.livetv_form_account_simultaneousStreams()}</span>
+				</label>
 				<input
-					type="checkbox"
-					class="checkbox checkbox-sm checkbox-primary"
-					checked={enabled}
-					onchange={(e) => onEnabledChange(e.currentTarget.checked)}
+					id="iptv-stream-limit"
+					type="number"
+					min="1"
+					max="255"
+					class="input-bordered input input-sm"
+					value={plexStreamLimit ?? ''}
+					onchange={(e) =>
+						onPlexStreamLimitChange(
+							e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
+						)}
 				/>
-				<span class="label-text">Enabled</span>
-			</label>
+				<div class="label py-1">
+					<span class="label-text-alt text-xs">
+						{m.livetv_form_account_simultaneousStreamsHint()}
+					</span>
+				</div>
+			</div>
+
+			<div class="form-control">
+				<label class="label cursor-pointer justify-start gap-2 py-1">
+					<input
+						type="checkbox"
+						class="checkbox checkbox-sm"
+						checked={allowLocalNetwork}
+						onchange={(e) => onAllowLocalNetworkChange(e.currentTarget.checked)}
+					/>
+					<span class="label-text">{m.livetv_form_account_allowLocalNetwork()}</span>
+				</label>
+				<div class="label py-1">
+					<span class="label-text-alt text-xs">
+						{m.livetv_form_account_allowLocalNetworkHint()}
+					</span>
+				</div>
+			</div>
 		</div>
 	</div>
 </div>

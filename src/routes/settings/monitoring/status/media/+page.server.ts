@@ -12,14 +12,20 @@ import {
 	series,
 	storageInsights
 } from '#lib/server/db/schema.js';
-import {
-	extractResolution,
-	extractVideoCodec,
-	extractHdrFormat,
-	extractAudioCodec,
-	extractContainer
-} from '#lib/server/storage/reconciliation/matchers.js';
 import { aggregateMovieRows } from './aggregate-movies.js';
+import {
+	describeFile,
+	hasTechnicalFilter,
+	pickDisplayedFile,
+	type FileQuality,
+	type TechnicalFilters
+} from './file-quality.js';
+import {
+	albumKey,
+	audioQualityLabel,
+	loadLocalAlbums,
+	loadServerAlbums
+} from '#lib/server/storage/music-storage.js';
 import { getInsightItemResolver } from '#lib/server/storage/insights/items/registry.js';
 import type { InsightType } from '#lib/server/storage/insights/types.js';
 
@@ -28,7 +34,11 @@ export type MediaExplorerItem = {
 	tmdbId: number;
 	title: string;
 	year: number | null;
-	mediaType: 'movie' | 'tv';
+	mediaType: 'movie' | 'tv' | 'music';
+	/** Albums only. */
+	artistName?: string;
+	/** Albums only: "24-bit / 96 kHz" or "320 kbps". */
+	audioQuality?: string | null;
 	mediaSubType: 'standard' | 'anime';
 	libraryId: string | null;
 	libraryName: string;
@@ -123,10 +133,22 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 					mediaInfo: episodeFiles.mediaInfo
 				})
 				.from(episodeFiles),
+			// Movie and TV TMDB ids are separate namespaces (movie 1399 and
+			// show 1399 are unrelated), so group by both. Plays are counted on
+			// movies and episodes; series/season containers only stand in when
+			// a server reported no episode plays, since some servers put an
+			// aggregate count on the container as well as on each episode.
 			db
 				.select({
 					tmdbId: mediaServerSyncedItems.tmdbId,
-					playCount: sql<number>`COALESCE(SUM(${mediaServerSyncedItems.playCount}), 0)`,
+					kind: sql<
+						'movie' | 'tv'
+					>`CASE WHEN ${mediaServerSyncedItems.itemType} = 'movie' THEN 'movie' ELSE 'tv' END`,
+					playCount: sql<number>`CASE
+						WHEN COALESCE(SUM(CASE WHEN ${mediaServerSyncedItems.itemType} IN ('movie', 'episode') THEN ${mediaServerSyncedItems.playCount} ELSE 0 END), 0) > 0
+							THEN SUM(CASE WHEN ${mediaServerSyncedItems.itemType} IN ('movie', 'episode') THEN ${mediaServerSyncedItems.playCount} ELSE 0 END)
+						ELSE COALESCE(MAX(CASE WHEN ${mediaServerSyncedItems.itemType} IN ('series', 'season') THEN ${mediaServerSyncedItems.playCount} ELSE 0 END), 0)
+					END`,
 					lastPlayedDate: sql<string | null>`MAX(${mediaServerSyncedItems.lastPlayedDate})`,
 					isPlayed: sql<number>`MAX(${mediaServerSyncedItems.isPlayed})`,
 					playedPercentage: sql<number | null>`MAX(${mediaServerSyncedItems.playedPercentage})`
@@ -135,42 +157,112 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 				.where(
 					and(
 						sql`${mediaServerSyncedItems.tmdbId} IS NOT NULL`,
+						sql`${mediaServerSyncedItems.itemType} <> 'track'`,
 						inArray(mediaServerSyncedItems.serverId, enabledServerIds)
 					)
 				)
-				.groupBy(mediaServerSyncedItems.tmdbId)
+				.groupBy(
+					mediaServerSyncedItems.tmdbId,
+					sql`CASE WHEN ${mediaServerSyncedItems.itemType} = 'movie' THEN 'movie' ELSE 'tv' END`
+				)
 		]);
 
 	const libraryMap = new Map(libraryRows.map((l) => [l.id, l]));
 	const rootFolderMap = new Map(rootFolderRows.map((r) => [r.id, r]));
 
-	const seriesFileMap = new Map<
-		string,
-		{
-			totalSize: number;
-			quality: typeof episodeFiles.$inferSelect.quality;
-			mediaInfo: typeof episodeFiles.$inferSelect.mediaInfo;
-		}
-	>();
+	const technicalFilters: TechnicalFilters = {
+		resolution: resolutionFilter,
+		videoCodec: videoCodecFilter,
+		hdrFormat: hdrFormatFilter,
+		audioCodec: audioCodecFilter,
+		container: containerFilter
+	};
+	const technicalFilterActive = hasTechnicalFilter(technicalFilters);
+
+	// Every file's attributes, per title. Technical filters match a title when
+	// any one of its files matches all of them together; with none active the
+	// title shows its representative file (a movie's best version, a show's
+	// first episode file).
+	const seriesFileMap = new Map<string, { totalSize: number; files: FileQuality[] }>();
 	for (const ef of efRows) {
-		if (!seriesFileMap.has(ef.seriesId)) {
-			seriesFileMap.set(ef.seriesId, {
-				totalSize: 0,
-				quality: ef.quality,
-				mediaInfo: ef.mediaInfo
-			});
+		let entry = seriesFileMap.get(ef.seriesId);
+		if (!entry) {
+			entry = { totalSize: 0, files: [] };
+			seriesFileMap.set(ef.seriesId, entry);
 		}
-		seriesFileMap.get(ef.seriesId)!.totalSize += ef.size ?? 0;
+		entry.totalSize += ef.size ?? 0;
+		entry.files.push(describeFile(ef.quality, ef.mediaInfo));
 	}
 
-	const playStatsMap = new Map(playStatsRows.map((p) => [p.tmdbId, p]));
+	const movieFilesMap = new Map<string, FileQuality[]>();
+	for (const row of movieRows) {
+		if (row.fileId === null) continue;
+		let files = movieFilesMap.get(row.id);
+		if (!files) {
+			files = [];
+			movieFilesMap.set(row.id, files);
+		}
+		files.push(describeFile(row.quality, row.mediaInfo));
+	}
 
+	const localAlbums = loadLocalAlbums(db);
+	const serverAlbums = loadServerAlbums(db);
+	const albumQuality = (format: string | null): FileQuality => ({
+		resolution: null,
+		videoCodec: null,
+		hdrFormat: null,
+		audioCodec: format,
+		containerFormat: null
+	});
+	const allFiles = [
+		...movieFilesMap.values(),
+		...[...seriesFileMap.values()].map((e) => e.files),
+		...localAlbums.map((album) => album.files.map((file) => albumQuality(file.format)))
+	];
+
+	const playStatsKey = (kind: 'movie' | 'tv', tmdbId: number) => `${kind}:${tmdbId}`;
+	const playStatsMap = new Map(
+		playStatsRows
+			.filter((p) => p.tmdbId !== null)
+			.map((p) => [playStatsKey(p.kind, p.tmdbId as number), p])
+	);
+
+	const EMPTY_QUALITY: FileQuality = {
+		resolution: null,
+		videoCodec: null,
+		hdrFormat: null,
+		audioCodec: null,
+		containerFormat: null
+	};
+
+	// Titles that pass the technical filters. The unfiltered totals are
+	// counted separately because those filters are applied while building.
 	const allItems: MediaExplorerItem[] = [];
+	let allMovieCount = 0;
+	let allSeriesCount = 0;
+	const libraryIdOptions = new Set<string>();
+	const rootFolderIdOptions = new Set<string>();
 
 	for (const movie of aggregateMovieRows(movieRows)) {
+		allMovieCount++;
+		if (movie.libraryId) libraryIdOptions.add(movie.libraryId);
+		if (movie.rootFolderId) rootFolderIdOptions.add(movie.rootFolderId);
 		const lib = movie.libraryId ? libraryMap.get(movie.libraryId) : null;
 		const rf = movie.rootFolderId ? rootFolderMap.get(movie.rootFolderId) : null;
-		const plays = movie.tmdbId ? playStatsMap.get(movie.tmdbId) : undefined;
+		const plays = movie.tmdbId ? playStatsMap.get(playStatsKey('movie', movie.tmdbId)) : undefined;
+		const best =
+			movie.bestQuality || movie.bestMediaInfo
+				? describeFile(movie.bestQuality, movie.bestMediaInfo)
+				: null;
+		// Check the best version first so it is the one shown when it matches.
+		const movieFiles = movieFilesMap.get(movie.id) ?? [];
+		const shown = pickDisplayedFile(
+			best ? [best, ...movieFiles] : movieFiles,
+			best,
+			technicalFilters
+		);
+		if (technicalFilterActive && !shown) continue;
+		const quality = shown ?? EMPTY_QUALITY;
 
 		allItems.push({
 			id: movie.id,
@@ -186,11 +278,7 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 			monitored: movie.monitored ?? true,
 			hasFile: movie.hasFile ?? false,
 			fileSize: movie.totalFileSize,
-			resolution: extractResolution(movie.bestQuality, movie.bestMediaInfo),
-			videoCodec: extractVideoCodec(movie.bestQuality, movie.bestMediaInfo),
-			hdrFormat: extractHdrFormat(movie.bestQuality, movie.bestMediaInfo),
-			audioCodec: extractAudioCodec(movie.bestMediaInfo),
-			containerFormat: extractContainer(movie.bestMediaInfo),
+			...quality,
 			addedAt: movie.added ?? null,
 			playCount: Number(plays?.playCount ?? 0),
 			lastPlayedDate: plays?.lastPlayedDate ?? null,
@@ -203,10 +291,17 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 	}
 
 	for (const row of seriesRows) {
+		allSeriesCount++;
+		if (row.libraryId) libraryIdOptions.add(row.libraryId);
+		if (row.rootFolderId) rootFolderIdOptions.add(row.rootFolderId);
 		const lib = row.libraryId ? libraryMap.get(row.libraryId) : null;
 		const rf = row.rootFolderId ? rootFolderMap.get(row.rootFolderId) : null;
-		const plays = row.tmdbId ? playStatsMap.get(row.tmdbId) : undefined;
+		const plays = row.tmdbId ? playStatsMap.get(playStatsKey('tv', row.tmdbId)) : undefined;
 		const fileStats = seriesFileMap.get(row.id);
+		const seriesFiles = fileStats?.files ?? [];
+		const shown = pickDisplayedFile(seriesFiles, seriesFiles[0] ?? null, technicalFilters);
+		if (technicalFilterActive && !shown) continue;
+		const quality = shown ?? EMPTY_QUALITY;
 
 		let isAnime = row.seriesType === 'anime';
 		if (!isAnime && lib?.mediaSubType === 'anime') {
@@ -229,11 +324,7 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 			monitored: row.monitored ?? true,
 			hasFile: efc > 0,
 			fileSize: fileStats?.totalSize ?? 0,
-			resolution: extractResolution(fileStats?.quality, fileStats?.mediaInfo),
-			videoCodec: extractVideoCodec(fileStats?.quality, fileStats?.mediaInfo),
-			hdrFormat: extractHdrFormat(fileStats?.quality, fileStats?.mediaInfo),
-			audioCodec: extractAudioCodec(fileStats?.mediaInfo),
-			containerFormat: extractContainer(fileStats?.mediaInfo),
+			...quality,
 			addedAt: row.added ?? null,
 			playCount: Number(plays?.playCount ?? 0),
 			lastPlayedDate: plays?.lastPlayedDate ?? null,
@@ -245,30 +336,75 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 		});
 	}
 
-	const uniqueValues = (getter: (item: MediaExplorerItem) => string | null): string[] => {
+	for (const album of localAlbums) {
+		if (album.libraryId) libraryIdOptions.add(album.libraryId);
+		if (album.rootFolderId) rootFolderIdOptions.add(album.rootFolderId);
+		const shown = pickDisplayedFile(
+			album.files.map((file) => albumQuality(file.format)),
+			album.files[0] ? albumQuality(album.files[0].format) : null,
+			technicalFilters
+		);
+		if (technicalFilterActive && !shown) continue;
+		const file = album.files.find((f) => f.format === shown?.audioCodec);
+		const plays = serverAlbums.get(albumKey(album.artistName, album.title));
+		const tracksWithFiles = new Set(album.files.map((f) => f.trackId ?? f.id)).size;
+
+		allItems.push({
+			id: album.id,
+			tmdbId: 0,
+			title: album.title,
+			artistName: album.artistName,
+			year: album.year,
+			mediaType: 'music',
+			mediaSubType: 'standard',
+			libraryId: album.libraryId,
+			libraryName: (album.libraryId && libraryMap.get(album.libraryId)?.name) || '',
+			rootFolderId: album.rootFolderId,
+			rootFolderName: (album.rootFolderId && rootFolderMap.get(album.rootFolderId)?.name) || null,
+			monitored: album.monitored,
+			hasFile: album.files.length > 0,
+			fileSize: album.files.reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0),
+			...(shown ?? EMPTY_QUALITY),
+			audioQuality: file ? audioQualityLabel(file) : null,
+			addedAt: album.added,
+			playCount: plays?.playCount ?? 0,
+			lastPlayedDate: plays?.lastPlayedDate ?? null,
+			isPlayed: plays?.isPlayed ?? false,
+			playedPercentage: null,
+			episodeCount: album.trackTotal || null,
+			episodeFileCount: album.trackTotal ? Math.min(tracksWithFiles, album.trackTotal) : null,
+			posterPath: null
+		});
+	}
+
+	// Options come from every file, not only each title's representative one,
+	// so a quality that exists only on a later episode or a second movie
+	// version can still be selected.
+	const uniqueValues = (field: keyof FileQuality): string[] => {
 		const set = new Set<string>();
-		for (const item of allItems) {
-			const val = getter(item);
-			if (val) set.add(val);
+		for (const files of allFiles) {
+			for (const file of files) {
+				const val = file[field];
+				if (val) set.add(val);
+			}
 		}
 		return [...set].sort();
 	};
 
 	const filterOptions = {
-		resolutions: uniqueValues((i) => i.resolution),
-		videoCodecs: uniqueValues((i) => i.videoCodec),
-		hdrFormats: uniqueValues((i) => i.hdrFormat),
-		audioCodecs: uniqueValues((i) => i.audioCodec),
-		containers: uniqueValues((i) => i.containerFormat),
-		libraryIds: [...new Set(allItems.map((i) => i.libraryId).filter(Boolean))] as string[],
-		rootFolderIds: [...new Set(allItems.map((i) => i.rootFolderId).filter(Boolean))] as string[]
+		resolutions: uniqueValues('resolution'),
+		videoCodecs: uniqueValues('videoCodec'),
+		hdrFormats: uniqueValues('hdrFormat'),
+		audioCodecs: uniqueValues('audioCodec'),
+		containers: uniqueValues('containerFormat'),
+		libraryIds: [...libraryIdOptions],
+		rootFolderIds: [...rootFolderIdOptions]
 	};
 
 	let filtered = allItems;
 
 	if (typeFilter !== 'all') {
-		const mt = typeFilter === 'movie' ? 'movie' : 'tv';
-		filtered = filtered.filter((i) => i.mediaType === mt);
+		filtered = filtered.filter((i) => i.mediaType === typeFilter);
 	}
 
 	if (classification !== 'all') {
@@ -296,25 +432,8 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 		filtered = filtered.filter((i) => !i.hasFile);
 	}
 
-	if (resolutionFilter !== 'all') {
-		filtered = filtered.filter((i) => i.resolution === resolutionFilter);
-	}
-
-	if (videoCodecFilter !== 'all') {
-		filtered = filtered.filter((i) => i.videoCodec === videoCodecFilter);
-	}
-
-	if (hdrFormatFilter !== 'all') {
-		filtered = filtered.filter((i) => i.hdrFormat === hdrFormatFilter);
-	}
-
-	if (audioCodecFilter !== 'all') {
-		filtered = filtered.filter((i) => i.audioCodec === audioCodecFilter);
-	}
-
-	if (containerFilter !== 'all') {
-		filtered = filtered.filter((i) => i.containerFormat === containerFilter);
-	}
+	// Technical filters (resolution, codecs, HDR, container) were applied per
+	// file while building allItems above.
 
 	if (hasPlaysFilter === 'played') {
 		filtered = filtered.filter((i) => i.playCount > 0);
@@ -337,7 +456,7 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 			const { items } = await resolver({ db, insight, page: 1, limit: 500 });
 			const insightIds = new Set(
 				items
-					.map((item) => item.href?.match(/^\/library\/(?:movie|tv)\/(.+)$/)?.[1])
+					.map((item) => item.href?.match(/^\/library\/(?:movie|tv|music)\/(.+)$/)?.[1])
 					.filter((id): id is string => Boolean(id))
 			);
 			filtered = filtered.filter((i) => insightIds.has(i.id));
@@ -384,15 +503,19 @@ export const load: PageServerLoad = async ({ url, parent }) => {
 	const movieCount = filtered.filter((i) => i.mediaType === 'movie').length;
 	const seriesCount = filtered.filter((i) => i.mediaType === 'tv').length;
 
+	const albumCount = filtered.filter((i) => i.mediaType === 'music').length;
+
 	return {
 		items: filtered,
+		albumCount,
+		allAlbumCount: localAlbums.length,
 		totalCount: filtered.length,
 		movieCount,
 		seriesCount,
 		totalFileSize,
-		allItemCount: allItems.length,
-		allMovieCount: allItems.filter((i) => i.mediaType === 'movie').length,
-		allSeriesCount: allItems.filter((i) => i.mediaType === 'tv').length,
+		allItemCount: allMovieCount + allSeriesCount + localAlbums.length,
+		allMovieCount,
+		allSeriesCount,
 		insightContext,
 		filterOptions,
 		filters: {

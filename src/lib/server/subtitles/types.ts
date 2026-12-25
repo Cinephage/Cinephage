@@ -48,7 +48,7 @@ export interface SyncOptionsType {
 
 /** Subtitle history action types */
 export type SubtitleAction =
-	'downloaded' | 'deleted' | 'synced' | 'upgraded' | 'manual_upload' | 'discovered';
+	'downloaded' | 'deleted' | 'synced' | 'upgraded' | 'manual_upload' | 'discovered' | 'extracted';
 
 /** Blacklist reason types */
 export type BlacklistReason = 'wrong_content' | 'out_of_sync' | 'poor_quality' | 'manual';
@@ -241,6 +241,8 @@ export interface SubtitleDownloadResult {
 export interface SubtitleStatus {
 	satisfied: boolean;
 	missing: SubtitleRequirement[];
+	/** Missing requirements the video's own tracks meet, but that need an external file. */
+	embeddedOnly: SubtitleRequirement[];
 	existing: Array<{
 		language: LanguageCode;
 		subtitleId: string;
@@ -257,6 +259,10 @@ export interface SubtitleStatus {
 export interface SubtitleSyncResult {
 	success: boolean;
 	offsetMs: number;
+	/** True when no alignment beat the current timing, so the file was left as it was. */
+	unchanged?: boolean;
+	/** Framerate factor applied before the offset (1 when none); constant mode only. */
+	framerateRatio?: number;
 	error?: string;
 }
 

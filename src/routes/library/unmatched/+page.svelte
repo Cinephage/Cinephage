@@ -15,16 +15,24 @@
 	import MatchFileModal from '#lib/components/library/MatchFileModal.svelte';
 	import MatchFolderModal from '#lib/components/library/MatchFolderModal.svelte';
 	import BatchMatchModal from '#lib/components/library/BatchMatchModal.svelte';
+	import MatchMusicModal from '#lib/components/library/MatchMusicModal.svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import type { UnmatchedFile, UnmatchedFolder } from '#lib/types/unmatched.js';
+	import type { MusicMatchId } from '#lib/components/library/import/types.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getFileName } from '#lib/utils/format.js';
-	import { forceMatchUnmatched, forceMatchAllUnmatched } from '#lib/api/library.js';
+	import {
+		forceMatchUnmatched,
+		forceMatchAllUnmatched,
+		batchUnmatchedMatch
+	} from '#lib/api/library.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 
 	// Modal states
 	let showMatchModal = $state(false);
 	let showFolderMatchModal = $state(false);
 	let showBatchMatchModal = $state(false);
+	let musicBatch = $state<UnmatchedFile[] | null>(null);
 	let showDeleteModal = $state(false);
 
 	// Selected items for modals
@@ -71,6 +79,17 @@
 	function handleBatchMatch() {
 		if (unmatchedFilesStore.selectedCount === 0) {
 			toasts.info(m.toast_library_unmatched_selectFirst());
+			return;
+		}
+		const selected = files.filter((f) => unmatchedFilesStore.selectedFiles.has(f.id));
+		const music = selected.filter((f) => f.mediaType === 'music');
+		if (music.length > 0) {
+			// An album and a video title cannot be picked in one dialog.
+			if (music.length < selected.length) {
+				toasts.info(m.unmatched_music_separately());
+				return;
+			}
+			musicBatch = music;
 			return;
 		}
 		showBatchMatchModal = true;
@@ -163,14 +182,26 @@
 	// Handle force match on a folder (all files matched to same TMDB entry using parsed S/E)
 	async function handleFolderForceMatch(
 		folder: UnmatchedFolder,
-		tmdbId: number,
-		mediaType: 'movie' | 'tv'
+		matchId: number | MusicMatchId,
+		mediaType: 'movie' | 'tv' | 'music'
 	) {
 		forceMatchFolderLoadingPaths.add(folder.folderPath);
 		try {
+			// Music goes as one request, so a new album is added once, not per track.
+			if (mediaType === 'music') {
+				const res = await batchUnmatchedMatch({
+					fileIds: folder.files.map((f) => f.id),
+					mediaType,
+					musicId: matchId as MusicMatchId
+				});
+				if (!res.success) throw new Error();
+				toasts.success(m.toast_library_unmatched_folderMatched());
+				unmatchedFilesStore.loadFiles();
+				return;
+			}
 			// Force-match each file in the folder individually
 			const results = await Promise.allSettled(
-				folder.files.map((f) => forceMatchUnmatched(f.id, tmdbId, mediaType))
+				folder.files.map((f) => forceMatchUnmatched(f.id, matchId, mediaType))
 			);
 			const succeeded = results.filter(
 				(r) => r.status === 'fulfilled' && (r.value as { success: boolean }).success
@@ -194,10 +225,14 @@
 	}
 
 	// Handle force match on a single file
-	async function handleForceMatch(file: UnmatchedFile, tmdbId: number, mediaType: 'movie' | 'tv') {
+	async function handleForceMatch(
+		file: UnmatchedFile,
+		matchId: number | MusicMatchId,
+		mediaType: 'movie' | 'tv' | 'music'
+	) {
 		forceMatchLoadingIds.add(file.id);
 		try {
-			const res = await forceMatchUnmatched(file.id, tmdbId, mediaType);
+			const res = await forceMatchUnmatched(file.id, matchId, mediaType);
 			if (res.success) {
 				toasts.success(m.toast_library_unmatched_forceMatched());
 				unmatchedFilesStore.loadFiles();
@@ -215,7 +250,7 @@
 	async function handleForceMatchAll() {
 		forceMatchAllLoading = true;
 		try {
-			const res = await forceMatchAllUnmatched(0.9);
+			const res = await forceMatchAllUnmatched(0.9, unmatchedFilesStore.filters.mediaType);
 			if (res.success && res.data) {
 				const { matched, failed, eligible } = res.data as {
 					matched: number;
@@ -302,6 +337,12 @@
 			<p class={pagination.total === 0 ? 'text-success' : 'text-warning'}>
 				{m.library_unmatched_filesNeedAttention({ count: pagination.total })}
 			</p>
+		</div>
+		<!-- Desktop only: mobile already has a bell inline in its own app-bar
+		     header (see root +layout.svelte). -->
+		<div class="hidden items-center lg:flex">
+			<div class="mx-1 h-6 w-px bg-base-content/25"></div>
+			<NotificationBell />
 		</div>
 	</div>
 
@@ -408,8 +449,41 @@
 	{/if}
 </div>
 
+<!-- Music Match Modal (single row or folder) -->
+{#if selectedFile?.mediaType === 'music' && showMatchModal}
+	<MatchMusicModal
+		files={[selectedFile]}
+		onClose={() => {
+			showMatchModal = false;
+			selectedFile = null;
+		}}
+		onSuccess={handleMatchSuccess}
+	/>
+{/if}
+{#if selectedFolder?.mediaType === 'music' && showFolderMatchModal}
+	<MatchMusicModal
+		files={selectedFolder.files}
+		onClose={() => {
+			showFolderMatchModal = false;
+			selectedFolder = null;
+		}}
+		onSuccess={handleFolderMatchSuccess}
+	/>
+{/if}
+
+{#if musicBatch}
+	<MatchMusicModal
+		files={musicBatch}
+		onClose={() => (musicBatch = null)}
+		onSuccess={() => {
+			musicBatch = null;
+			handleBatchMatchSuccess();
+		}}
+	/>
+{/if}
+
 <!-- Match File Modal -->
-{#if selectedFile && showMatchModal}
+{#if selectedFile && selectedFile.mediaType !== 'music' && showMatchModal}
 	<MatchFileModal
 		open={showMatchModal}
 		file={selectedFile}
@@ -422,7 +496,7 @@
 {/if}
 
 <!-- Match Folder Modal -->
-{#if selectedFolder && showFolderMatchModal}
+{#if selectedFolder && selectedFolder.mediaType !== 'music' && showFolderMatchModal}
 	<MatchFolderModal
 		open={showFolderMatchModal}
 		folder={selectedFolder}

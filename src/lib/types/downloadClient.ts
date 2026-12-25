@@ -1,3 +1,5 @@
+import type { KindId } from '#lib/media-kinds/registry.js';
+
 /**
  * Types for download client and root folder management UI
  */
@@ -11,12 +13,16 @@ export type DownloadClientImplementation =
 	| 'sabnzbd'
 	| 'nzbget'
 	| 'nntp'
+	| 'slskd'
 	| 'realdebrid'
-	| 'torbox';
+	| 'torbox'
+	| 'debridlink'
+	| 'alldebrid'
+	| 'premiumize';
 export type DownloadClientHealth = 'healthy' | 'warning' | 'failing';
 export type DownloadPriority = 'normal' | 'high' | 'force';
 export type DownloadInitialState = 'start' | 'pause' | 'force';
-export type RootFolderMediaType = 'movie' | 'tv';
+export type RootFolderMediaType = KindId;
 export type RootFolderMediaSubType = 'standard' | 'anime';
 export type DownloadClientMountMode = 'nzbdav' | 'altmount';
 
@@ -28,7 +34,7 @@ export interface DownloadClientDefinition {
 	name: string;
 	description: string;
 	defaultPort: number;
-	protocol: 'torrent' | 'usenet' | 'nntp' | 'debrid';
+	protocol: 'torrent' | 'usenet' | 'nntp' | 'debrid' | 'soulseek';
 	supportsCategories: boolean;
 	supportsPriority: boolean;
 	supportsSeedingLimits: boolean;
@@ -62,10 +68,17 @@ export interface DownloadClient {
 	/** Content-type restriction: which media types this debrid client may be selected for. */
 	allowMovies: boolean;
 	allowTv: boolean;
+	allowMusic: boolean;
 
 	// Categories
 	movieCategory: string;
 	tvCategory: string;
+	/**
+	 * Per-kind categories, e.g. { movie: "Movies", tv: "TV", music: "Music" }.
+	 * Video keeps using the two columns above; kinds added later read this map so
+	 * a new kind is not another column on every client.
+	 */
+	categoryMap?: Record<string, string> | null;
 
 	// Priority
 	recentPriority: DownloadPriority;
@@ -113,6 +126,7 @@ export interface DownloadClientInput {
 	removeAfterImport?: boolean;
 	allowMovies?: boolean;
 	allowTv?: boolean;
+	allowMusic?: boolean;
 	// Non-debrid fields
 	host?: string;
 	port?: number;
@@ -123,6 +137,7 @@ export interface DownloadClientInput {
 	password?: string | null;
 	movieCategory?: string;
 	tvCategory?: string;
+	musicCategory?: string;
 	recentPriority?: DownloadPriority;
 	olderPriority?: DownloadPriority;
 	initialState?: DownloadInitialState;
@@ -151,6 +166,7 @@ export interface DownloadClientFormData {
 	password?: string | null;
 	movieCategory?: string;
 	tvCategory?: string;
+	musicCategory?: string;
 	recentPriority?: DownloadPriority;
 	olderPriority?: DownloadPriority;
 	initialState?: DownloadInitialState;
@@ -166,6 +182,7 @@ export interface DownloadClientFormData {
 	removeAfterImport?: boolean;
 	allowMovies?: boolean;
 	allowTv?: boolean;
+	allowMusic?: boolean;
 }
 
 /**
@@ -334,8 +351,11 @@ export interface UnifiedClientItem {
 	// Download client fields
 	movieCategory?: string;
 	tvCategory?: string;
+	musicCategory?: string;
+	categoryMap?: Record<string, string> | null;
 	allowMovies?: boolean;
 	allowTv?: boolean;
+	allowMusic?: boolean;
 	recentPriority?: string;
 	olderPriority?: string;
 	initialState?: string;

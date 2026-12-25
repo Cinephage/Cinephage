@@ -25,33 +25,19 @@ import type {
 	LiveTvCategory,
 	ChannelSyncResult,
 	EpgProgram,
-	EpgLocalizedText,
 	LiveTvAccountTestResult,
 	M3uChannelData,
 	M3uConfig
 } from '#lib/types/livetv.js';
 import { recordToAccount } from '../LiveTvAccountManager.js';
 import { encryptLivetvConfig } from '../configCrypto.js';
+import { reconcileProviderChannels, type ProviderChannelRow } from './channel-reconciler.js';
+import { parseM3u } from './m3u-playlist.js';
 import { resolveHttpUrl } from '../urlGuards.js';
+import { extractXmltvDvrMetadata, extractXmltvTexts, parseXmltv } from '../epg/xmltv.js';
 
 const gunzipAsync = promisify(gunzip);
 const inflateAsync = promisify(inflate);
-
-// Parsed M3U entry
-interface M3uEntry {
-	tvgId?: string;
-	tvgName?: string;
-	tvgLogo?: string;
-	groupTitle?: string;
-	name: string;
-	url: string;
-	attributes: Record<string, string>;
-}
-
-interface ParsedM3u {
-	entries: M3uEntry[];
-	headerEpgUrl: string | null;
-}
 
 type M3uEpgTestStatus = NonNullable<NonNullable<LiveTvAccountTestResult['profile']>['epg']>;
 
@@ -124,7 +110,7 @@ export class M3uProvider implements LiveTvProvider {
 			}
 
 			// Try to parse
-			const parsed = this.parseM3u(playlistContent);
+			const parsed = parseM3u(playlistContent);
 			const entries = parsed.entries;
 			const configuredEpgUrl = config.epgUrl?.trim();
 			const derivedEpgUrl = parsed.headerEpgUrl;
@@ -216,7 +202,7 @@ export class M3uProvider implements LiveTvProvider {
 			}
 
 			// Parse M3U
-			const parsed = this.parseM3u(playlistContent);
+			const parsed = parseM3u(playlistContent);
 			const entries = parsed.entries;
 
 			// If EPG URL wasn't configured, try to derive it from the #EXTM3U header.
@@ -290,20 +276,15 @@ export class M3uProvider implements LiveTvProvider {
 			}
 
 			// Get existing channels
-			const existingChannels = await db
-				.select()
-				.from(livetvChannels)
-				.where(eq(livetvChannels.accountId, accountId));
-
-			const channelMap = new Map(existingChannels.map((c) => [c.externalId, c.id]));
-			let channelsAdded = 0;
-			let channelsUpdated = 0;
 			let channelsRemoved = 0;
 			let duplicateTvgIdCount = 0;
 			const tvgIdSeenCount = new Map<string, number>();
 			const providerChannelIds = new Set<string>();
+			const rows: ProviderChannelRow[] = [];
 
-			// Sync channels
+			// Duplicate tvg-ids get a deterministic suffix so a playlist that
+			// lists the same id twice keeps producing the same external ids on
+			// every sync run.
 			for (let i = 0; i < entries.length; i++) {
 				const entry = entries[i];
 				const m3uData: M3uChannelData = {
@@ -312,6 +293,7 @@ export class M3uProvider implements LiveTvProvider {
 					groupTitle: entry.groupTitle,
 					url: entry.url,
 					tvgLogo: entry.tvgLogo,
+					headers: entry.headers,
 					attributes: entry.attributes
 				};
 
@@ -331,43 +313,28 @@ export class M3uProvider implements LiveTvProvider {
 					// Preserve legacy fallback behavior for playlists with no tvg-id.
 					externalId = `m3u_${i}`;
 				}
+
 				providerChannelIds.add(externalId);
-				const categoryId = entry.groupTitle ? categoryMap.get(entry.groupTitle) : null;
-
-				const existingId = channelMap.get(externalId);
-
-				if (existingId) {
-					await db
-						.update(livetvChannels)
-						.set({
-							name: entry.name,
-							logo: entry.tvgLogo,
-							categoryId,
-							providerCategoryId: entry.groupTitle || null,
-							m3uData,
-							updatedAt: new Date().toISOString()
-						})
-						.where(eq(livetvChannels.id, existingId));
-					channelsUpdated++;
-				} else {
-					const newId = randomUUID();
-					await db.insert(livetvChannels).values({
-						id: newId,
-						accountId,
-						providerType: 'm3u',
-						externalId,
-						name: entry.name,
-						logo: entry.tvgLogo,
-						categoryId,
-						providerCategoryId: entry.groupTitle || null,
-						m3uData,
-						createdAt: new Date().toISOString(),
-						updatedAt: new Date().toISOString()
-					});
-					channelMap.set(externalId, newId);
-					channelsAdded++;
-				}
+				rows.push({
+					externalId,
+					name: entry.name,
+					number: entry.number,
+					logo: entry.tvgLogo,
+					categoryId: entry.groupTitle ? (categoryMap.get(entry.groupTitle) ?? null) : null,
+					providerCategoryId: entry.groupTitle || null,
+					m3uData
+				});
 			}
+
+			const {
+				added: channelsAdded,
+				updated: channelsUpdated,
+				total: channelTotal
+			} = await reconcileProviderChannels({
+				accountId,
+				providerType: 'm3u',
+				rows
+			});
 
 			if (providerChannelIds.size > 0) {
 				const deletedChannels = await db
@@ -393,7 +360,7 @@ export class M3uProvider implements LiveTvProvider {
 			await db
 				.update(livetvAccounts)
 				.set({
-					channelCount: entries.length,
+					channelCount: channelTotal,
 					categoryCount: groupTitles.length,
 					lastSyncAt: new Date().toISOString(),
 					lastSyncError: null,
@@ -485,9 +452,8 @@ export class M3uProvider implements LiveTvProvider {
 			// Detect stream type from URL
 			const type = this.detectStreamType(m3uData.url);
 
-			// Build provider headers from M3U config (custom headers/user-agent)
-			const config = account.m3uConfig;
-			const headers = this.buildRequestHeaders(config);
+			// Headers of the whole playlist, then what this channel asks for
+			const headers = { ...this.buildRequestHeaders(account.m3uConfig), ...m3uData.headers };
 
 			return {
 				success: true,
@@ -548,7 +514,7 @@ export class M3uProvider implements LiveTvProvider {
 				}
 
 				if (playlistContent) {
-					const parsed = this.parseM3u(playlistContent);
+					const parsed = parseM3u(playlistContent);
 					// The header attribute is third-party content - only honor
 					// it when it parses as an ordinary http(s) URL.
 					epgUrl = resolveHttpUrl(parsed.headerEpgUrl)?.toString() ?? undefined;
@@ -620,16 +586,7 @@ export class M3uProvider implements LiveTvProvider {
 				return [];
 			}
 
-			// Parse XMLTV
-			const parser = new XMLParser({
-				ignoreAttributes: false,
-				attributeNamePrefix: '@_',
-				textNodeName: '#text',
-				parseAttributeValue: false,
-				trimValues: true
-			});
-
-			const parsed = parser.parse(xmlContent);
+			const parsed = parseXmltv(xmlContent);
 
 			if (!parsed?.tv) {
 				logger.warn('[M3uProvider] Invalid XMLTV format: no <tv> root element');
@@ -774,9 +731,10 @@ export class M3uProvider implements LiveTvProvider {
 					const description = this.extractXmltvText(prog.desc);
 					const category = this.extractXmltvText(prog.category);
 
-					const titleI18n = this.extractXmltvTexts(prog.title);
-					const descriptionI18n = this.extractXmltvTexts(prog.desc);
-					const categoryI18n = this.extractXmltvTexts(prog.category);
+					const titleI18n = extractXmltvTexts(prog.title);
+					const descriptionI18n = extractXmltvTexts(prog.desc);
+					const categoryI18n = extractXmltvTexts(prog.category);
+					const dvrMetadata = extractXmltvDvrMetadata(prog);
 
 					// Handle credits (director, actors)
 					let director: string | null = null;
@@ -807,6 +765,7 @@ export class M3uProvider implements LiveTvProvider {
 							titleI18n: titleI18n.length > 0 ? titleI18n : null,
 							descriptionI18n: descriptionI18n.length > 0 ? descriptionI18n : null,
 							categoryI18n: categoryI18n.length > 0 ? categoryI18n : null,
+							dvrMetadata,
 							director,
 							actor,
 							startTime: progStart.toISOString(),
@@ -902,43 +861,6 @@ export class M3uProvider implements LiveTvProvider {
 			}
 		}
 		return null;
-	}
-
-	/**
-	 * Extract ALL localized text variants from an XMLTV text element.
-	 *
-	 * XMLTV text elements (title/desc/category) may repeat with different `lang`
-	 * attributes. fast-xml-parser is configured in fetchEpg with
-	 * `attributeNamePrefix: '@_'`, so a parsed element looks like
-	 * `{ '#text': 'News', '@_lang': 'en' }` (or a plain string when the element
-	 * has no attributes), and repeated elements become an array. Every variant
-	 * is collected as `{ lang, text }` with `lang` being the lower-cased
-	 * `@_lang` value or null; elements without text are skipped. Source order is
-	 * preserved.
-	 */
-	private extractXmltvTexts(value: unknown): EpgLocalizedText[] {
-		if (!value) return [];
-		const elements = Array.isArray(value) ? value : [value];
-		const texts: EpgLocalizedText[] = [];
-		for (const element of elements) {
-			if (element == null) continue;
-			let text: string | null = null;
-			let lang: string | null = null;
-			if (typeof element === 'string') {
-				text = element;
-			} else if (typeof element === 'object') {
-				const record = element as Record<string, unknown>;
-				if (record['#text'] != null) {
-					text = String(record['#text']);
-				}
-				if (typeof record['@_lang'] === 'string' && record['@_lang'].trim() !== '') {
-					lang = record['@_lang'].trim().toLowerCase();
-				}
-			}
-			if (text == null) continue;
-			texts.push({ lang, text });
-		}
-		return texts;
 	}
 
 	/**
@@ -1136,85 +1058,6 @@ export class M3uProvider implements LiveTvProvider {
 	// ============================================================================
 	// Private Helpers
 	// ============================================================================
-
-	private parseM3u(content: string): ParsedM3u {
-		const entries: M3uEntry[] = [];
-		const lines = content.split('\n');
-		let headerEpgUrl: string | null = null;
-
-		let currentAttrs: Record<string, string> = {};
-		let currentName = '';
-
-		for (let i = 0; i < lines.length; i++) {
-			const line = lines[i].trim();
-
-			if (line.startsWith('#EXTM3U')) {
-				const headerAttrs = this.parseM3uAttributes(line.slice('#EXTM3U'.length));
-				headerEpgUrl = this.extractHeaderEpgUrl(headerAttrs);
-				continue;
-			}
-
-			if (line.startsWith('#EXTINF:')) {
-				// Parse EXTINF line
-				const match = line.match(/#EXTINF:([^,]*),(.*)/);
-				if (match) {
-					const attrsString = match[1];
-					currentName = match[2].trim();
-
-					// Parse attributes
-					currentAttrs = this.parseM3uAttributes(attrsString);
-				}
-			} else if (line && !line.startsWith('#')) {
-				// This is a URL line
-				entries.push({
-					tvgId: currentAttrs['tvg-id'],
-					tvgName: currentAttrs['tvg-name'],
-					tvgLogo: currentAttrs['tvg-logo'],
-					groupTitle: currentAttrs['group-title'],
-					name: currentName || 'Unknown',
-					url: line,
-					attributes: { ...currentAttrs }
-				});
-
-				// Reset for next entry
-				currentAttrs = {};
-				currentName = '';
-			}
-		}
-
-		return { entries, headerEpgUrl };
-	}
-
-	private parseM3uAttributes(attributesString: string): Record<string, string> {
-		const attributes: Record<string, string> = {};
-		const attrRegex = /([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]+))/g;
-		let attrMatch: RegExpExecArray | null;
-
-		while ((attrMatch = attrRegex.exec(attributesString)) !== null) {
-			const key = attrMatch[1].toLowerCase();
-			const value = attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? '';
-			attributes[key] = value;
-		}
-
-		return attributes;
-	}
-
-	private extractHeaderEpgUrl(attributes: Record<string, string>): string | null {
-		const raw = attributes['x-tvg-url'] ?? attributes['url-tvg'] ?? attributes['tvg-url'];
-		if (!raw) return null;
-
-		for (const candidateRaw of raw.split(',')) {
-			const candidate = candidateRaw.trim();
-			if (!candidate) continue;
-			try {
-				return new URL(candidate).toString();
-			} catch {
-				// Try next candidate
-			}
-		}
-
-		return null;
-	}
 
 	private detectStreamType(url: string): 'hls' | 'direct' | 'unknown' {
 		const lowerUrl = url.toLowerCase();

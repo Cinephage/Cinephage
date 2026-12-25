@@ -30,13 +30,15 @@ COPY project.inlang ./project.inlang
 COPY scripts/fix-tv-subtitle-paths.js scripts/reset-admin-password.js ./scripts/
 COPY server.js tsconfig.json vite.config.ts ./
 
-ARG APP_VERSION=dev
+# URL prefix to serve the app under, e.g. /cinephage (empty = served at /).
+# SvelteKit fixes it at build time; see src/lib/paths.ts.
+ARG BASE_PATH=
 
 # Build-only placeholder: SvelteKit's build evaluates server module top-level
 # code (route analysis) with NODE_ENV=production, and the runtime auth secret
 # fails closed without one. The real secret is injected at runtime only, so
 # this value never reaches a running server (multi-stage build).
-RUN BETTER_AUTH_SECRET=build-placeholder-not-used-at-runtime npm run build
+RUN BASE_PATH="${BASE_PATH}" BETTER_AUTH_SECRET=build-placeholder-not-used-at-runtime npm run build
 
 # ==========================================
 # Production Dependencies Stage
@@ -51,7 +53,7 @@ COPY .npmrc ./
 # platform-native bindings through optionalDependencies.
 # The doc/docs pruning must not touch */dist/* trees: the yaml package ships
 # actual code in dist/doc/ (its document AST), required at runtime via
-# camoufox - deleting it crashes the server on require.
+# camoucat (formerly camoufox) - deleting it crashes the server on require.
 RUN npm ci --omit=dev --no-audit --no-fund \
 	&& find node_modules -type f -name '*.map' -delete \
 	&& find node_modules -type d \
@@ -62,28 +64,42 @@ RUN npm ci --omit=dev --no-audit --no-fund \
 	&& find node_modules -type d -empty -delete
 
 # ==========================================
+# Jellyfin Plugin Stage
+# ==========================================
+# Builds the plugin package the app serves from /api/jellyfin-plugin/. Python is
+# only present to assemble the zip and repository manifest (package.py).
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS jellyfin-plugin
+RUN apt-get update && apt-get install -y --no-install-recommends python3 \
+	&& rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY jellyfin-plugin/ ./
+ARG JELLYFIN_PLUGIN_ABI=12.4.0.0
+RUN VERSION="$(tr -d '[:space:]' < VERSION)" \
+	&& dotnet publish Cinephage.Plugin.Jellyfin.csproj -c Release -o /out/publish \
+		-p:Version="${VERSION}" --nologo \
+	&& python3 package.py /out/publish dist "${VERSION}" "${JELLYFIN_PLUGIN_ABI}"
+
+# ==========================================
 # Runtime Stage
 # ==========================================
 FROM node:26-trixie-slim AS runner
 WORKDIR /app
 
-ARG APP_VERSION=dev
-ARG APP_SOURCE=https://github.com/Cinephage/Cinephage
-ARG VCS_REF=unknown
-ARG BUILD_CREATED=unknown
-ENV APP_VERSION=${APP_VERSION}
-ENV APP_COMMIT=${VCS_REF}
-RUN printf '%s\n' "$APP_VERSION" > /app/version.txt
-
-LABEL org.opencontainers.image.title='Cinephage' \
-	org.opencontainers.image.description='Self-hosted media management application' \
-	org.opencontainers.image.source="${APP_SOURCE}" \
-	org.opencontainers.image.revision="${VCS_REF}" \
-	org.opencontainers.image.created="${BUILD_CREATED}" \
-	org.opencontainers.image.version="${APP_VERSION}"
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Changes once a week in CI (docker-build.yml), so the package layer below is
+# cached between builds but still picks up Debian security updates.
+ARG APT_REFRESH=
+RUN echo "APT_REFRESH=${APT_REFRESH}" \
+	&& sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
+	&& apt-get update && apt-get install -y --no-install-recommends \
 	ffmpeg \
+	mesa-va-drivers \
+	$([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver-non-free) \
+	tesseract-ocr \
+	tesseract-ocr-eng \
+	tesseract-ocr-fra \
+	tesseract-ocr-deu \
+	tesseract-ocr-spa \
+	tesseract-ocr-rus \
 	gosu \
 	libgtk-3-0 \
 	libx11-xcb1 \
@@ -94,8 +110,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 	&& rm -rf /var/lib/apt/lists/*
 
 # Install alass (Automatic Language-Agnostic Subtitle Synchronization)
-RUN curl -fsSL https://github.com/kaegi/alass/releases/download/v2.0.0/alass-linux64 \
+# Pinned by sha256: the binary runs against library files, so a replaced
+# release asset must fail the build instead of executing in the image.
+RUN curl -fsSL --retry 3 https://github.com/kaegi/alass/releases/download/v2.0.0/alass-linux64 \
 	-o /usr/local/bin/alass-cli \
+	&& echo "7bd0b9ae7e035d3ba940eacffb21243614df36231d47f21f0b4ce42001ab7fcd  /usr/local/bin/alass-cli" | sha256sum -c - \
 	&& chmod +x /usr/local/bin/alass-cli
 
 # Runtime does not need npm tooling; remove to shrink attack surface and CVE footprint.
@@ -110,17 +129,39 @@ COPY --from=builder /app/build ./build
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/server.js ./server.js
 COPY --from=builder /app/scripts ./scripts
+COPY --from=jellyfin-plugin /src/dist ./jellyfin-plugin/dist
 # Only the bundled read-only assets the entrypoint syncs. Copying all of
 # /app/data would ship a developer checkout's database, logs and backups if
 # the .dockerignore re-includes ever drift. Channel logos are fetched into
 # the config volume at runtime, so they are deliberately not bundled.
 COPY --from=builder /app/data/indexers ./bundled-data/indexers
 COPY --from=builder /app/data/external-lists ./bundled-data/external-lists
-# Camoufox shadow-unlock addon (loaded at runtime for Cloudflare Turnstile solving)
+# Camoucat (formerly Camoufox) shadow-unlock addon (loaded at runtime for Cloudflare Turnstile solving)
 COPY --from=builder /app/src/lib/server/captcha/browser/addon ./camoufox-addon
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/cinephage-entrypoint
 COPY --chmod=755 docker-script-runner.sh /usr/local/bin/cinephage-script
 RUN ln -sf /usr/local/bin/cinephage-script /usr/local/bin/cine-run
+
+# Build metadata stays below every slow layer: it changes on each build, and
+# anything after it is rebuilt here and downloaded again by users.
+ARG APP_VERSION=dev
+ARG APP_SOURCE=https://github.com/Cinephage/Cinephage
+ARG VCS_REF=unknown
+ARG BUILD_CREATED=unknown
+ENV APP_VERSION=${APP_VERSION}
+ENV APP_COMMIT=${VCS_REF}
+# Informational copy of the build-time BASE_PATH (changing it at runtime has no
+# effect on routing); the healthcheck below uses it to find /api/health.
+ARG BASE_PATH=
+ENV CINEPHAGE_BASE_PATH=${BASE_PATH}
+RUN printf '%s\n' "$APP_VERSION" > /app/version.txt
+
+LABEL org.opencontainers.image.title='Cinephage' \
+	org.opencontainers.image.description='Self-hosted media management application' \
+	org.opencontainers.image.source="${APP_SOURCE}" \
+	org.opencontainers.image.revision="${VCS_REF}" \
+	org.opencontainers.image.created="${BUILD_CREATED}" \
+	org.opencontainers.image.version="${APP_VERSION}"
 
 ENV NODE_ENV=production \
     NODE_OPTIONS="--max-old-space-size=2048" \
@@ -136,7 +177,7 @@ ENV NODE_ENV=production \
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10m --retries=3 \
-  CMD node -e "const port=process.env.PORT||3000;fetch('http://127.0.0.1:'+port+'/api/health',{signal:AbortSignal.timeout(9000)}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "const port=process.env.PORT||3000;fetch('http://127.0.0.1:'+port+(process.env.CINEPHAGE_BASE_PATH||'').replace(/\/+$/,'')+'/api/health',{signal:AbortSignal.timeout(9000)}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 ENTRYPOINT ["/usr/local/bin/cinephage-entrypoint"]
 CMD ["node", "server.js"]

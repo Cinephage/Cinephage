@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import {
 		X,
 		Download,
@@ -111,7 +112,7 @@
 			if (!connection) return;
 			savingSettings = true;
 			try {
-				const res = await fetch('/api/indexers/jackett/connection', {
+				const res = await fetch(withBase('/api/indexers/jackett/connection'), {
 					method: 'PUT',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({ url: connection.url, autoSync, syncIntervalHours, syncAddNew })
@@ -133,7 +134,7 @@
 		connectError = '';
 		connecting = true;
 		try {
-			const res = await fetch('/api/indexers/jackett/connection', {
+			const res = await fetch(withBase('/api/indexers/jackett/connection'), {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -151,7 +152,7 @@
 				return;
 			}
 
-			const indexerRes = await fetch('/api/indexers/jackett', {
+			const indexerRes = await fetch(withBase('/api/indexers/jackett'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ url: jackettUrl, apiKey })
@@ -232,7 +233,7 @@
 		browsingIndexers = true;
 		connectError = '';
 		try {
-			const res = await fetch('/api/indexers/jackett/indexers');
+			const res = await fetch(withBase('/api/indexers/jackett/indexers'));
 			const data = await res.json();
 			if (!res.ok) {
 				connectError = data.error ?? 'Failed to fetch indexers.';
@@ -255,7 +256,7 @@
 		syncing = true;
 		syncError = '';
 		try {
-			const res = await fetch('/api/indexers/jackett/sync', { method: 'POST' });
+			const res = await fetch(withBase('/api/indexers/jackett/sync'), { method: 'POST' });
 			const data = await res.json();
 			if (!res.ok) {
 				syncError = data.error ?? 'Sync failed.';
@@ -274,7 +275,7 @@
 
 	async function handleDeleteConnection() {
 		try {
-			await fetch('/api/indexers/jackett/connection', { method: 'DELETE' });
+			await fetch(withBase('/api/indexers/jackett/connection'), { method: 'DELETE' });
 			connection = null;
 			step = 'connect';
 			jackettUrl = '';
@@ -290,7 +291,7 @@
 
 	async function refreshConnection() {
 		try {
-			const res = await fetch('/api/indexers/jackett/connection');
+			const res = await fetch(withBase('/api/indexers/jackett/connection'));
 			if (res.ok) {
 				const data = await res.json();
 				connection = data.connection as StoredConnection | null;
@@ -395,9 +396,9 @@
 			</div>
 			<div class="form-control">
 				<label class="label" for="jackett-admin-password">
-					<span class="label-text"
-						>Admin Password <span class="text-base-content/50">(optional)</span></span
-					>
+					<span class="label-text">
+						Admin Password <span class="text-base-content/50">(optional)</span>
+					</span>
 				</label>
 				<input
 					id="jackett-admin-password"
@@ -504,11 +505,9 @@
 								{r.failed} failed
 							</span>
 						{:else}
-							<span
-								>{r.updated} updated · {r.removed} removed{r.added > 0
-									? ` · ${r.added} added`
-									: ''}</span
-							>
+							<span>
+								{r.updated} updated · {r.removed} removed{r.added > 0 ? ` · ${r.added} added` : ''}
+							</span>
 						{/if}
 					{/if}
 				</div>
@@ -618,8 +617,10 @@
 						<button
 							type="button"
 							class="btn btn-ghost btn-xs"
-							onclick={() => (confirmingDelete = false)}>Cancel</button
+							onclick={() => (confirmingDelete = false)}
 						>
+							Cancel
+						</button>
 					</div>
 				</div>
 			{:else}

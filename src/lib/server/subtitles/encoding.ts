@@ -240,6 +240,51 @@ export function decodeToUtf8(buffer: Buffer, encoding?: string): string {
 	}
 }
 
+/** BOMs that TextDecoder can honour. */
+const TEXT_BOMS: Array<{ bom: number[]; encoding: 'utf-8' | 'utf-16le' | 'utf-16be' }> = [
+	{ bom: [0xef, 0xbb, 0xbf], encoding: 'utf-8' },
+	{ bom: [0xff, 0xfe], encoding: 'utf-16le' },
+	{ bom: [0xfe, 0xff], encoding: 'utf-16be' }
+];
+
+function textBom(bytes: Uint8Array): (typeof TEXT_BOMS)[number] | undefined {
+	return TEXT_BOMS.find(({ bom }) => bom.every((byte, i) => bytes[i] === byte));
+}
+
+/**
+ * Decode subtitle bytes whatever their encoding, never introducing U+FFFD.
+ *
+ * A BOM decides. Otherwise bytes that are entirely valid UTF-8 are UTF-8,
+ * and anything else is Windows-1252, the usual legacy encoding of subtitles
+ * (every byte maps to a character, so nothing is lost). Unlike
+ * `guessEncoding`, a single invalid sequence rules UTF-8 out: decoding such a
+ * file as UTF-8 would replace its accented letters.
+ */
+export function decodeSubtitleText(bytes: Uint8Array): { text: string; encoding: string } {
+	const bom = textBom(bytes);
+	if (bom) {
+		return {
+			text: new TextDecoder(bom.encoding).decode(bytes.subarray(bom.bom.length)),
+			encoding: bom.encoding
+		};
+	}
+	try {
+		return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8' };
+	} catch {
+		return { text: new TextDecoder('windows-1252').decode(bytes), encoding: 'windows-1252' };
+	}
+}
+
+/**
+ * Subtitle bytes as plain UTF-8 (no BOM). UTF-8 input without a BOM is
+ * returned as is.
+ */
+export function subtitleBytesToUtf8(bytes: Buffer): Buffer {
+	const { text, encoding } = decodeSubtitleText(bytes);
+	if (encoding === 'utf-8' && !textBom(bytes)) return bytes;
+	return Buffer.from(text, 'utf-8');
+}
+
 /**
  * Encode string to buffer with specified encoding
  */

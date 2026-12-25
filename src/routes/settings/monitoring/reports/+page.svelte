@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import type { MusicMatchId } from '#lib/components/library/import/types.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
@@ -22,6 +25,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import MatchFileModal from '#lib/components/library/MatchFileModal.svelte';
+	import MatchMusicModal from '#lib/components/library/MatchMusicModal.svelte';
+	import type { UnmatchedFile } from '#lib/types/unmatched.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { copyToClipboard } from '#lib/utils/clipboard.js';
 
@@ -118,7 +123,6 @@
 	let selectedIds = $state<Set<string>>(new Set());
 	let showExportMenu = $state(false);
 	let matchModalRecord = $state<AnyRecord | null>(null);
-	let scrollY = $state(0);
 	let tabBarEl = $state<HTMLDivElement | null>(null);
 	let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -213,7 +217,7 @@
 			else if (tab === 'rejected-releases') url += rejectedUrlParams();
 			else if (tab === 'import-failures') url += importUrlParams();
 			else if (tab === 'renaming-failures') url += renamingUrlParams();
-			const res = await fetch(url);
+			const res = await fetch(withBase(url));
 			const result = await res.json();
 			if (result.success) {
 				records = result.data.records;
@@ -236,7 +240,7 @@
 			else if (tab === 'rejected-releases') url += rejectedUrlParams();
 			else if (tab === 'import-failures') url += importUrlParams();
 			else if (tab === 'renaming-failures') url += renamingUrlParams();
-			const res = await fetch(url);
+			const res = await fetch(withBase(url));
 			const result = await res.json();
 			if (result.success) {
 				records = [...records, ...result.data.records];
@@ -249,7 +253,7 @@
 
 	async function loadUnmatchedStats() {
 		try {
-			const res = await fetch('/api/reports/unmatched-stats');
+			const res = await fetch(withBase('/api/reports/unmatched-stats'));
 			const result = await res.json();
 			if (result.success) unmatchedStats = result.data;
 		} catch {
@@ -259,7 +263,7 @@
 
 	async function loadRejectedStats() {
 		try {
-			const res = await fetch('/api/reports/rejected-stats');
+			const res = await fetch(withBase('/api/reports/rejected-stats'));
 			const result = await res.json();
 			if (result.success) rejectedStats = result.data;
 		} catch {
@@ -269,7 +273,7 @@
 
 	async function loadImportStats() {
 		try {
-			const res = await fetch('/api/reports/import-failures-stats');
+			const res = await fetch(withBase('/api/reports/import-failures-stats'));
 			const result = await res.json();
 			if (result.success) importStats = result.data;
 		} catch {
@@ -279,7 +283,7 @@
 
 	async function loadRenamingStats() {
 		try {
-			const res = await fetch('/api/reports/renaming-failures-stats');
+			const res = await fetch(withBase('/api/reports/renaming-failures-stats'));
 			const result = await res.json();
 			if (result.success) renamingStats = result.data;
 		} catch {
@@ -391,10 +395,17 @@
 	}
 
 	function fileTypeLabel(t: string) {
+		if (t === 'track') return m.reports_type_music();
 		return t === 'episode' ? m.reports_type_tv() : m.reports_type_movie();
 	}
 	function mediaTypeLabel(t: string | null | undefined) {
-		return t === 'tv' ? m.reports_type_tv() : t === 'movie' ? m.reports_type_movie() : (t ?? '-');
+		return t === 'tv'
+			? m.reports_type_tv()
+			: t === 'movie'
+				? m.reports_type_movie()
+				: t === 'music'
+					? m.reports_type_music()
+					: (t ?? '-');
 	}
 
 	async function copyRenamingBundle(record: Record<string, unknown>) {
@@ -532,7 +543,7 @@
 
 	async function overrideRejectedRelease(record: AnyRecord) {
 		try {
-			const res = await fetch(`/api/reports/rejected-releases/${record.id}/override`, {
+			const res = await fetch(withBase(`/api/reports/rejected-releases/${record.id}/override`), {
 				method: 'POST'
 			});
 			const result = await res.json();
@@ -574,7 +585,7 @@
 
 	async function refreshCounts() {
 		try {
-			const res = await fetch('/api/reports/summary');
+			const res = await fetch(withBase('/api/reports/summary'));
 			const result = await res.json();
 			if (result.success) counts = result.data;
 		} catch {
@@ -599,7 +610,7 @@
 		if (tab === 'unmatched-imports' || selectedIds.size === 0) return;
 		const ids = [...selectedIds];
 		try {
-			const res = await fetch(`/api/reports/${tab}`, {
+			const res = await fetch(withBase(`/api/reports/${tab}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ ids, status: 'resolved' })
@@ -634,7 +645,7 @@
 		const tab = activeTab;
 		resolvingAll = true;
 		try {
-			const res = await fetch(`/api/reports/${tab}`, {
+			const res = await fetch(withBase(`/api/reports/${tab}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ resolveAll: true, status: 'resolved' })
@@ -664,7 +675,7 @@
 		const tab = activeTab;
 		if (tab === 'unmatched-imports') return;
 		try {
-			const res = await fetch(`/api/reports/${tab}`, {
+			const res = await fetch(withBase(`/api/reports/${tab}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ ids: [id], status: 'resolved' })
@@ -687,16 +698,18 @@
 	}
 
 	async function forceMatch(record: AnyRecord) {
-		type Candidate = { tmdbId: number; title: string; year?: number; confidence: number };
+		type Candidate =
+			| { tmdbId: number; title: string; year?: number; confidence: number }
+			| { musicId: MusicMatchId; title: string; artistName: string; confidence: number };
 		const top = (record.suggestedMatches as Candidate[] | null)?.[0];
-		if (!top?.tmdbId) return;
+		if (!top || (!('tmdbId' in top) && !('musicId' in top))) return;
 		try {
-			const res = await fetch('/api/library/unmatched/match', {
+			const res = await fetch(withBase('/api/library/unmatched/match'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					fileIds: [record.id],
-					tmdbId: top.tmdbId,
+					...('tmdbId' in top ? { tmdbId: top.tmdbId } : { musicId: top.musicId }),
 					mediaType: record.mediaType ?? 'movie'
 				})
 			});
@@ -721,6 +734,7 @@
 			file: record.path,
 			mediaType: record.mediaType,
 			parsedTitle: record.parsedTitle,
+			parsedArtist: record.parsedArtist,
 			parsedYear: record.parsedYear,
 			reason: record.reason,
 			correlationId: record.correlationId,
@@ -762,7 +776,7 @@
 				? new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' })
 				: new Blob(
 						[
-							'id,path,mediaType,parsedTitle,parsedYear,reason,discoveredAt\n' +
+							'id,path,mediaType,parsedTitle,parsedArtist,parsedYear,reason,discoveredAt\n' +
 								records
 									.map((r) =>
 										[
@@ -770,6 +784,7 @@
 											r.path,
 											r.mediaType,
 											r.parsedTitle,
+											r.parsedArtist,
 											r.parsedYear,
 											r.reason,
 											r.discoveredAt
@@ -856,7 +871,8 @@
 			ambiguous: m.reports_reason_ambiguous(),
 			parse_failed: m.reports_reason_parse_failed(),
 			root_folder_conflict: m.reports_reason_root_folder_conflict(),
-			collision: m.reports_reason_collision()
+			collision: m.reports_reason_collision(),
+			released: m.unmatched_reason_released()
 		};
 		return reason ? (map[reason] ?? reason) : '-';
 	}
@@ -914,6 +930,7 @@
 	function parsedTokens(r: AnyRecord) {
 		const parts: string[] = [];
 		if (r.parsedTitle) parts.push(`title="${r.parsedTitle}"`);
+		if (r.parsedArtist) parts.push(`artist="${r.parsedArtist}"`);
 		if (r.parsedYear) parts.push(`year=${r.parsedYear}`);
 		if (r.parsedSeason != null) parts.push(`season=${r.parsedSeason}`);
 		if (r.parsedEpisode != null) parts.push(`episode=${r.parsedEpisode}`);
@@ -951,25 +968,10 @@
 	onclick={() => {
 		if (showExportMenu) showExportMenu = false;
 	}}
-	onscroll={() => {
-		scrollY = window.scrollY;
-	}}
 />
 
-<!-- Scroll to top -->
-{#if scrollY > 300}
-	<button
-		class="btn fixed right-6 bottom-6 z-50 gap-1.5 opacity-80 shadow-lg transition-opacity btn-neutral btn-sm hover:opacity-100"
-		onclick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-		aria-label="Scroll to top"
-	>
-		<svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"
-			><path d="M8 12V4M4 8l4-4 4 4" /></svg
-		>
-	</button>
-{/if}
-
-<div class="space-y-5">
+<!-- pb-14 lets the last row scroll clear of the floating scroll-to-top button -->
+<div class="space-y-5 pb-14">
 	<!-- Header -->
 	<div>
 		<h1 class="text-2xl font-bold">{m.reports_heading()}</h1>
@@ -991,8 +993,9 @@
 				<tab.icon class="h-4 w-4" />
 				{tab.label}
 				{#if tabCount > 0}
-					<span class="badge badge-sm {isActive ? 'badge-primary' : 'badge-ghost'}">{tabCount}</span
-					>
+					<span class="badge badge-sm {isActive ? 'badge-primary' : 'badge-ghost'}">
+						{tabCount}
+					</span>
 				{/if}
 			</button>
 		{/each}
@@ -1086,7 +1089,7 @@
 		<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
 			<!-- Row 1: search (full width on mobile) -->
 			<div class="group relative w-full sm:w-64">
-				<div class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2">
+				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
 						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
 					/>
@@ -1115,7 +1118,7 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<!-- Media type pills -->
 				<div class="flex items-center gap-1">
-					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }] as opt (opt)}
+					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }, { value: 'music', label: m.reports_type_music() }] as opt (opt)}
 						<button
 							class="btn font-medium btn-sm {mediaTypeFilter === opt.value
 								? 'btn-primary'
@@ -1123,8 +1126,10 @@
 							onclick={() => {
 								mediaTypeFilter = opt.value;
 								loadRecords(activeTab, 1);
-							}}>{opt.label}</button
+							}}
 						>
+							{opt.label}
+						</button>
 					{/each}
 				</div>
 
@@ -1147,9 +1152,9 @@
 			</div>
 
 			<div class="flex items-center justify-between gap-2 sm:ml-auto sm:justify-end">
-				<span class="text-xs text-base-content/40 tabular-nums"
-					>{m.reports_showing({ shown: records.length, total })}</span
-				>
+				<span class="text-xs text-base-content/40 tabular-nums">
+					{m.reports_showing({ shown: records.length, total })}
+				</span>
 				{#if selectedIds.size > 0}
 					<button class="btn gap-1.5 btn-outline btn-sm" onclick={copySelectedAsJson}>
 						<Copy class="h-3.5 w-3.5" />
@@ -1166,9 +1171,9 @@
 						}}
 					>
 						{m.reports_export()}
-						<svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor"
-							><path d="M4 6l4 4 4-4" /></svg
-						>
+						<svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor">
+							<path d="M4 6l4 4 4-4" />
+						</svg>
 					</button>
 					{#if showExportMenu}
 						<div
@@ -1176,12 +1181,16 @@
 						>
 							<button
 								class="block w-full cursor-pointer rounded-t-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-base-200"
-								onclick={() => exportRecords('csv')}>{m.reports_exportCsv()}</button
+								onclick={() => exportRecords('csv')}
 							>
+								{m.reports_exportCsv()}
+							</button>
 							<button
 								class="block w-full cursor-pointer rounded-b-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-base-200"
-								onclick={() => exportRecords('json')}>{m.reports_exportJson()}</button
+								onclick={() => exportRecords('json')}
 							>
+								{m.reports_exportJson()}
+							</button>
 						</div>
 					{/if}
 				</div>
@@ -1231,7 +1240,8 @@
 						{#each records as record (record.id)}
 							{@const expanded = expandedId === record.id}
 							{@const candidates = record.suggestedMatches as Array<{
-								tmdbId: number;
+								tmdbId?: number;
+								artistName?: string;
 								title: string;
 								year?: number;
 								confidence: number;
@@ -1325,9 +1335,9 @@
 											<div
 												class="mb-5 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50"
-													>{m.reports_banner_source()}</span
-												>
+												<span class="mr-2 font-semibold text-base-content/50">
+													{m.reports_banner_source()}
+												</span>
 												<span class="text-base-content/80">{record.path ?? '-'}</span>
 											</div>
 											<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -1346,22 +1356,22 @@
 																>
 																	<div class="flex items-center justify-between gap-2">
 																		<div class="flex min-w-0 flex-wrap items-center gap-1.5">
-																			<span class="text-sm font-semibold text-primary"
-																				>{c.title}</span
-																			>
-																			{#if c.year}<span class="text-sm text-base-content/55"
-																					>({c.year})</span
-																				>{/if}
-																			<span class="text-xs text-base-content/40"
-																				>· tmdb:{c.tmdbId}</span
-																			>
+																			<span class="text-sm font-semibold text-primary">
+																				{c.title}
+																			</span>
+																			{#if c.year}<span class="text-sm text-base-content/55">
+																					({c.year})
+																				</span>{/if}
+																			<span class="text-xs text-base-content/40">
+																				· {c.tmdbId ? `tmdb:${c.tmdbId}` : c.artistName}
+																			</span>
 																			{#if i === 0}
 																				<span class="badge badge-xs badge-primary">top</span>
 																			{/if}
 																		</div>
-																		<span class="shrink-0 font-mono text-sm font-bold tabular-nums"
-																			>{pct(c.confidence)}</span
-																		>
+																		<span class="shrink-0 font-mono text-sm font-bold tabular-nums">
+																			{pct(c.confidence)}
+																		</span>
 																	</div>
 																	<div class="mt-2">
 																		<div
@@ -1392,14 +1402,14 @@
 													<div
 														class="rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs"
 													>
-														<span class="font-semibold text-base-content/50"
-															>{m.reports_unmatched_parsedTokens()}
+														<span class="font-semibold text-base-content/50">
+															{m.reports_unmatched_parsedTokens()}
 														</span>
 														<span class="text-base-content/70">{parsedTokens(record)}</span>
 														{#if record.ambiguityMargin != null}
 															<span class="text-base-content/40">
-																· margin {Number(record.ambiguityMargin).toFixed(2)}</span
-															>
+																· margin {Number(record.ambiguityMargin).toFixed(2)}
+															</span>
 														{/if}
 													</div>
 												</div>
@@ -1418,36 +1428,35 @@
 														<div
 															class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 														>
-															<span class="font-medium text-base-content/55"
-																>{m.reports_detail_mediaType()}</span
-															>
-															<span class="badge badge-outline badge-sm"
-																>{mediaTypeLabel(
-																	record.mediaType as string | null | undefined
-																)}</span
-															>
+															<span class="font-medium text-base-content/55">
+																{m.reports_detail_mediaType()}
+															</span>
+															<span class="badge badge-outline badge-sm">
+																{mediaTypeLabel(record.mediaType as string | null | undefined)}
+															</span>
 														</div>
 														{#if record.contentCategory && record.contentCategory !== 'main'}
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55"
-																	>{m.reports_detail_category()}</span
-																>
-																<span class="font-semibold capitalize"
-																	>{record.contentCategory}</span
-																>
+																<span class="font-medium text-base-content/55">
+																	{m.reports_detail_category()}
+																</span>
+																<span class="font-semibold capitalize">
+																	{record.contentCategory}
+																</span>
 															</div>
 														{/if}
 														{#if record.size}
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55"
-																	>{m.reports_detail_fileSize()}</span
-																>
-																<span class="font-semibold">{formatBytes(Number(record.size))}</span
-																>
+																<span class="font-medium text-base-content/55">
+																	{m.reports_detail_fileSize()}
+																</span>
+																<span class="font-semibold">
+																	{formatBytes(Number(record.size))}
+																</span>
 															</div>
 														{/if}
 														<div
@@ -1455,29 +1464,29 @@
 																? 'border-b border-base-content/8'
 																: ''}"
 														>
-															<span class="font-medium text-base-content/55"
-																>{m.reports_detail_discovered()}</span
-															>
-															<span class="text-base-content/70"
-																>{formatDate(String(record.discoveredAt ?? ''))}</span
-															>
+															<span class="font-medium text-base-content/55">
+																{m.reports_detail_discovered()}
+															</span>
+															<span class="text-base-content/70">
+																{formatDate(String(record.discoveredAt ?? ''))}
+															</span>
 														</div>
 														{#if record.correlationId}
 															<div
 																class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm"
 															>
-																<span class="shrink-0 font-medium text-base-content/55"
-																	>{m.reports_detail_correlationId()}</span
-																>
+																<span class="shrink-0 font-medium text-base-content/55">
+																	{m.reports_detail_correlationId()}
+																</span>
 																<span
 																	class="truncate font-mono text-xs text-base-content/60 sm:overflow-visible sm:whitespace-normal"
 																>
-																	<span class="sm:hidden"
-																		>{shortCorr(String(record.correlationId))}…</span
-																	>
-																	<span class="hidden sm:inline"
-																		>{String(record.correlationId)}</span
-																	>
+																	<span class="sm:hidden">
+																		{shortCorr(String(record.correlationId))}…
+																	</span>
+																	<span class="hidden sm:inline">
+																		{String(record.correlationId)}
+																	</span>
 																</span>
 															</div>
 														{/if}
@@ -1487,7 +1496,9 @@
 													<div class="flex flex-wrap gap-2">
 														{#if record.correlationId}
 															<a
-																href="/settings/monitoring/logs?correlationId={record.correlationId}"
+																href={resolvePath(
+																	`/settings/monitoring/logs?correlationId=${record.correlationId}`
+																)}
 																class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																onclick={(e) => e.stopPropagation()}
 																title="View logs for correlation ID {record.correlationId}"
@@ -1566,7 +1577,23 @@
 		{/if}
 
 		<!-- Match file modal (Set title manually) -->
-		{#if matchModalRecord}
+		{#if matchModalRecord?.mediaType === 'music'}
+			<MatchMusicModal
+				files={[matchModalRecord as unknown as UnmatchedFile]}
+				onClose={() => {
+					matchModalRecord = null;
+				}}
+				onSuccess={() => {
+					const fileId = matchModalRecord?.id;
+					records = records.filter((r) => r.id !== fileId);
+					total = Math.max(0, total - 1);
+					expandedId = null;
+					matchModalRecord = null;
+					refreshCounts();
+					loadUnmatchedStats();
+				}}
+			/>
+		{:else if matchModalRecord}
 			<MatchFileModal
 				open={!!matchModalRecord}
 				file={matchModalRecord as {
@@ -1672,7 +1699,7 @@
 		<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
 			<!-- Search -->
 			<div class="group relative w-full sm:w-64">
-				<div class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2">
+				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
 						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
 					/>
@@ -1701,7 +1728,7 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<!-- Media type pills -->
 				<div class="flex items-center gap-1">
-					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }] as opt (opt)}
+					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }, { value: 'music', label: m.reports_type_music() }] as opt (opt)}
 						<button
 							class="btn font-medium btn-sm {mediaTypeFilter === opt.value
 								? 'btn-primary'
@@ -1709,8 +1736,10 @@
 							onclick={() => {
 								mediaTypeFilter = opt.value;
 								loadRecords(activeTab, 1);
-							}}>{opt.label}</button
+							}}
 						>
+							{opt.label}
+						</button>
 					{/each}
 				</div>
 
@@ -1722,15 +1751,15 @@
 					onchange={() => loadRecords(activeTab, 1)}
 				>
 					<option value="">{m.reports_filter_allReasons()}</option>
-					<option value="required_format_mismatch"
-						>{m.reports_rejected_reason_required_format_mismatch()}</option
-					>
-					<option value="quality_profile_mismatch"
-						>{m.reports_rejected_reason_quality_profile_mismatch()}</option
-					>
-					<option value="delay_profile_pending"
-						>{m.reports_rejected_reason_delay_profile_pending()}</option
-					>
+					<option value="required_format_mismatch">
+						{m.reports_rejected_reason_required_format_mismatch()}
+					</option>
+					<option value="quality_profile_mismatch">
+						{m.reports_rejected_reason_quality_profile_mismatch()}
+					</option>
+					<option value="delay_profile_pending">
+						{m.reports_rejected_reason_delay_profile_pending()}
+					</option>
 				</select>
 
 				<select
@@ -1746,9 +1775,9 @@
 
 			<!-- Right side: count + bulk actions + export -->
 			<div class="flex flex-col items-end gap-1.5 self-end sm:ml-auto">
-				<span class="text-xs text-base-content/40 tabular-nums"
-					>{m.reports_showing({ shown: records.length, total })}</span
-				>
+				<span class="text-xs text-base-content/40 tabular-nums">
+					{m.reports_showing({ shown: records.length, total })}
+				</span>
 				<div class="flex flex-wrap items-center gap-2">
 					{#if selectedIds.size > 0}
 						<button class="btn gap-1.5 btn-sm btn-success" onclick={() => bulkResolve()}>
@@ -1785,9 +1814,9 @@
 							}}
 						>
 							{m.reports_export()}
-							<svg class="h-3 w-3" viewBox="0 0 12 12" fill="currentColor"
-								><path d="M6 8L1 3h10z" /></svg
-							>
+							<svg class="h-3 w-3" viewBox="0 0 12 12" fill="currentColor">
+								<path d="M6 8L1 3h10z" />
+							</svg>
 						</button>
 						{#if showExportMenu}
 							<div
@@ -1825,8 +1854,10 @@
 											download: 'rejected-releases.csv'
 										}).click();
 										URL.revokeObjectURL(url);
-									}}>{m.reports_exportCsv()}</button
+									}}
 								>
+									{m.reports_exportCsv()}
+								</button>
 								<button
 									class="block w-full cursor-pointer rounded-b-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-base-200"
 									onclick={() => {
@@ -1840,8 +1871,10 @@
 											download: 'rejected-releases.json'
 										}).click();
 										URL.revokeObjectURL(url);
-									}}>{m.reports_exportJson()}</button
+									}}
 								>
+									{m.reports_exportJson()}
+								</button>
 							</div>
 						{/if}
 					</div>
@@ -1940,12 +1973,12 @@
 											String(record.primaryReason ?? '')
 										)}"
 									>
-										<span class="sm:hidden"
-											>{rejectedReasonShortLabel(String(record.primaryReason ?? ''))}</span
-										>
-										<span class="hidden sm:inline"
-											>{rejectedReasonLabel(String(record.primaryReason ?? ''))}</span
-										>
+										<span class="sm:hidden">
+											{rejectedReasonShortLabel(String(record.primaryReason ?? ''))}
+										</span>
+										<span class="hidden sm:inline">
+											{rejectedReasonLabel(String(record.primaryReason ?? ''))}
+										</span>
 									</span>
 								</td>
 								<td class="hidden max-w-50 text-sm text-base-content/70 sm:table-cell">
@@ -1954,9 +1987,9 @@
 								<td class="hidden text-sm whitespace-nowrap text-base-content/70 md:table-cell">
 									{record.indexerName ?? '-'}
 									{#if record.protocol}
-										<span class="ml-1 badge badge-outline badge-xs uppercase"
-											>{record.protocol}</span
-										>
+										<span class="ml-1 badge badge-outline badge-xs uppercase">
+											{record.protocol}
+										</span>
 									{/if}
 								</td>
 								<td class="hidden text-sm whitespace-nowrap text-base-content/60 sm:table-cell">
@@ -1977,9 +2010,9 @@
 											<div
 												class="mb-5 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50"
-													>{m.reports_banner_release()}</span
-												>
+												<span class="mr-2 font-semibold text-base-content/50">
+													{m.reports_banner_release()}
+												</span>
 												<span class="text-base-content/80">{record.releaseTitle ?? '-'}</span>
 											</div>
 
@@ -2048,9 +2081,9 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55"
-																	>{m.reports_detail_media()}</span
-																>
+																<span class="font-medium text-base-content/55">
+																	{m.reports_detail_media()}
+																</span>
 																<span class="font-semibold">{record.mediaTitle}</span>
 															</div>
 														{/if}
@@ -2058,23 +2091,21 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55"
-																	>{m.reports_detail_mediaType()}</span
-																>
-																<span class="badge badge-outline badge-sm"
-																	>{mediaTypeLabel(
-																		record.mediaType as string | null | undefined
-																	)}</span
-																>
+																<span class="font-medium text-base-content/55">
+																	{m.reports_detail_mediaType()}
+																</span>
+																<span class="badge badge-outline badge-sm">
+																	{mediaTypeLabel(record.mediaType as string | null | undefined)}
+																</span>
 															</div>
 														{/if}
 														{#if record.qualityProfileName}
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55"
-																	>{m.reports_detail_profile()}</span
-																>
+																<span class="font-medium text-base-content/55">
+																	{m.reports_detail_profile()}
+																</span>
 																<span>{record.qualityProfileName}</span>
 															</div>
 														{/if}
@@ -2082,9 +2113,9 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55"
-																	>{m.reports_detail_group()}</span
-																>
+																<span class="font-medium text-base-content/55">
+																	{m.reports_detail_group()}
+																</span>
 																<span class="font-mono text-xs">{record.releaseGroup}</span>
 															</div>
 														{/if}
@@ -2092,12 +2123,12 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55"
-																	>{m.reports_detail_size()}</span
-																>
-																<span class="font-semibold"
-																	>{formatBytes(Number(record.releaseSize))}</span
-																>
+																<span class="font-medium text-base-content/55">
+																	{m.reports_detail_size()}
+																</span>
+																<span class="font-semibold">
+																	{formatBytes(Number(record.releaseSize))}
+																</span>
 															</div>
 														{/if}
 														<div
@@ -2105,27 +2136,27 @@
 																? 'border-b border-base-content/8'
 																: ''}"
 														>
-															<span class="font-medium text-base-content/55"
-																>{m.reports_detail_rejected()}</span
-															>
-															<span class="text-base-content/70"
-																>{formatDate(String(record.rejectedAt ?? ''))}</span
-															>
+															<span class="font-medium text-base-content/55">
+																{m.reports_detail_rejected()}
+															</span>
+															<span class="text-base-content/70">
+																{formatDate(String(record.rejectedAt ?? ''))}
+															</span>
 														</div>
 														{#if record.correlationId}
 															<div
 																class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm"
 															>
-																<span class="shrink-0 font-medium text-base-content/55"
-																	>{m.reports_detail_correlationId()}</span
-																>
+																<span class="shrink-0 font-medium text-base-content/55">
+																	{m.reports_detail_correlationId()}
+																</span>
 																<span class="truncate font-mono text-xs text-base-content/60">
-																	<span class="sm:hidden"
-																		>{shortCorr(String(record.correlationId))}…</span
-																	>
-																	<span class="hidden sm:inline"
-																		>{String(record.correlationId)}</span
-																	>
+																	<span class="sm:hidden">
+																		{shortCorr(String(record.correlationId))}…
+																	</span>
+																	<span class="hidden sm:inline">
+																		{String(record.correlationId)}
+																	</span>
 																</span>
 															</div>
 														{/if}
@@ -2135,7 +2166,9 @@
 													<div class="flex flex-wrap gap-2">
 														{#if record.correlationId}
 															<a
-																href="/settings/monitoring/logs?correlationId={record.correlationId}"
+																href={resolvePath(
+																	`/settings/monitoring/logs?correlationId=${record.correlationId}`
+																)}
 																class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																onclick={(e) => e.stopPropagation()}
 																title="View logs for correlation ID {record.correlationId}"
@@ -2214,15 +2247,17 @@
 											class="btn btn-ghost btn-xs"
 											disabled={currentPage <= 1}
 											onclick={() => loadRecords(activeTab, currentPage - 1)}
-											>{m.reports_pagination_prev()}</button
 										>
+											{m.reports_pagination_prev()}
+										</button>
 										<span class="text-xs text-base-content/60">{currentPage} / {totalPages}</span>
 										<button
 											class="btn btn-ghost btn-xs"
 											disabled={currentPage >= totalPages}
 											onclick={() => loadRecords(activeTab, currentPage + 1)}
-											>{m.reports_pagination_next()}</button
 										>
+											{m.reports_pagination_next()}
+										</button>
 									</div>
 								</td>
 							</tr>
@@ -2296,7 +2331,7 @@
 		<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
 			<!-- Left side: search + filters -->
 			<div class="group relative w-full sm:w-64">
-				<div class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2">
+				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
 						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
 					/>
@@ -2314,8 +2349,10 @@
 						onclick={() => {
 							searchQuery = '';
 							loadRecords('import-failures', 1);
-						}}><X class="h-3.5 w-3.5" /></button
+						}}
 					>
+						<X class="h-3.5 w-3.5" />
+					</button>
 				{/if}
 			</div>
 			<div class="hidden h-5 w-px bg-base-content/12 sm:block"></div>
@@ -2348,9 +2385,9 @@
 			<!-- Right side: count + last refreshed + bulk actions + export -->
 			<div class="flex flex-col items-end gap-1.5 self-end sm:ml-auto">
 				<div class="flex items-center gap-2">
-					<span class="text-xs text-base-content/40 tabular-nums"
-						>{m.reports_showing({ shown: records.length, total })}</span
-					>
+					<span class="text-xs text-base-content/40 tabular-nums">
+						{m.reports_showing({ shown: records.length, total })}
+					</span>
 					{#if lastRefreshed}
 						<span
 							class="hidden text-xs text-base-content/30 sm:inline"
@@ -2396,9 +2433,9 @@
 							}}
 						>
 							{m.reports_export()}
-							<svg class="h-3 w-3" viewBox="0 0 12 12" fill="currentColor"
-								><path d="M6 8L1 3h10z" /></svg
-							>
+							<svg class="h-3 w-3" viewBox="0 0 12 12" fill="currentColor">
+								<path d="M6 8L1 3h10z" />
+							</svg>
 						</button>
 						{#if showExportMenu}
 							<div
@@ -2435,8 +2472,10 @@
 											download: 'import-failures.csv'
 										}).click();
 										URL.revokeObjectURL(url);
-									}}>{m.reports_exportCsv()}</button
+									}}
 								>
+									{m.reports_exportCsv()}
+								</button>
 								<button
 									class="block w-full cursor-pointer rounded-b-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-base-200"
 									onclick={() => {
@@ -2450,8 +2489,10 @@
 											download: 'import-failures.json'
 										}).click();
 										URL.revokeObjectURL(url);
-									}}>{m.reports_exportJson()}</button
+									}}
 								>
+									{m.reports_exportJson()}
+								</button>
 							</div>
 						{/if}
 					</div>
@@ -2537,9 +2578,9 @@
 									</div>
 								</td>
 								<td class="hidden whitespace-nowrap sm:table-cell">
-									<span class="badge badge-sm badge-warning"
-										>{stageLabel(String(record.failureStage ?? ''))}</span
-									>
+									<span class="badge badge-sm badge-warning">
+										{stageLabel(String(record.failureStage ?? ''))}
+									</span>
 								</td>
 								<td class="hidden max-w-50 text-sm text-base-content/70 md:table-cell">
 									<span class="line-clamp-1">{record.reasonDetail ?? record.reason ?? '-'}</span>
@@ -2549,9 +2590,9 @@
 								</td>
 								<td>
 									<div class="flex items-center gap-1.5">
-										<span class="badge badge-sm {statusBadgeClass(String(record.status ?? ''))}"
-											>{statusLabel(String(record.status ?? ''))}</span
-										>
+										<span class="badge badge-sm {statusBadgeClass(String(record.status ?? ''))}">
+											{statusLabel(String(record.status ?? ''))}
+										</span>
 										{#if ((record.attemptCount as number | undefined) ?? 1) >= 3}
 											<span class="badge badge-sm badge-error">{record.attemptCount}×</span>
 										{/if}
@@ -2567,9 +2608,9 @@
 												<div
 													class="mb-5 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs break-all"
 												>
-													<span class="mr-2 font-semibold text-base-content/50"
-														>{m.reports_banner_source()}</span
-													>
+													<span class="mr-2 font-semibold text-base-content/50">
+														{m.reports_banner_source()}
+													</span>
 													<span class="text-base-content/80">{record.sourcePath}</span>
 												</div>
 											{/if}
@@ -2640,77 +2681,78 @@
 														<div
 															class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 														>
-															<span class="font-medium text-base-content/55"
-																>{m.reports_detail_stage()}</span
-															>
-															<span class="badge badge-sm badge-warning"
-																>{stageLabel(String(record.failureStage ?? ''))}</span
-															>
+															<span class="font-medium text-base-content/55">
+																{m.reports_detail_stage()}
+															</span>
+															<span class="badge badge-sm badge-warning">
+																{stageLabel(String(record.failureStage ?? ''))}
+															</span>
 														</div>
 														{#if (record as Record<string, unknown>).downloadClientName}
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55"
-																	>{m.reports_import_detail_client()}</span
-																>
-																<span class="font-mono text-xs text-base-content/80"
-																	>{(record as Record<string, unknown>)
-																		.downloadClientName as string}</span
-																>
+																<span class="font-medium text-base-content/55">
+																	{m.reports_import_detail_client()}
+																</span>
+																<span class="font-mono text-xs text-base-content/80">
+																	{(record as Record<string, unknown>).downloadClientName as string}
+																</span>
 															</div>
 														{/if}
 														{#if record.destinationPath}
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="shrink-0 font-medium text-base-content/55"
-																	>{m.reports_detail_destination()}</span
-																>
-																<span class="ml-4 truncate text-right font-mono text-xs"
-																	>{record.destinationPath}</span
-																>
+																<span class="shrink-0 font-medium text-base-content/55">
+																	{m.reports_detail_destination()}
+																</span>
+																<span class="ml-4 truncate text-right font-mono text-xs">
+																	{record.destinationPath}
+																</span>
 															</div>
 														{/if}
 														<div
 															class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 														>
-															<span class="font-medium text-base-content/55"
-																>{m.reports_detail_attempts()}</span
-															>
+															<span class="font-medium text-base-content/55">
+																{m.reports_detail_attempts()}
+															</span>
 															<span
 																class="font-semibold {((record.attemptCount as
 																	number | undefined) ?? 1) >= 5
 																	? 'text-error'
-																	: ''}">{record.attemptCount ?? 1}</span
+																	: ''}"
 															>
+																{record.attemptCount ?? 1}
+															</span>
 														</div>
 														<div
 															class="flex items-center justify-between px-3 py-2.5 text-sm {record.correlationId
 																? 'border-b border-base-content/8'
 																: ''}"
 														>
-															<span class="font-medium text-base-content/55"
-																>{m.reports_detail_failed()}</span
-															>
-															<span class="text-base-content/70"
-																>{formatDate(String(record.failedAt ?? ''))}</span
-															>
+															<span class="font-medium text-base-content/55">
+																{m.reports_detail_failed()}
+															</span>
+															<span class="text-base-content/70">
+																{formatDate(String(record.failedAt ?? ''))}
+															</span>
 														</div>
 														{#if record.correlationId}
 															<div
 																class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm"
 															>
-																<span class="shrink-0 font-medium text-base-content/55"
-																	>{m.reports_detail_correlationId()}</span
-																>
+																<span class="shrink-0 font-medium text-base-content/55">
+																	{m.reports_detail_correlationId()}
+																</span>
 																<span class="truncate font-mono text-xs text-base-content/60">
-																	<span class="sm:hidden"
-																		>{shortCorr(String(record.correlationId))}…</span
-																	>
-																	<span class="hidden sm:inline"
-																		>{String(record.correlationId)}</span
-																	>
+																	<span class="sm:hidden">
+																		{shortCorr(String(record.correlationId))}…
+																	</span>
+																	<span class="hidden sm:inline">
+																		{String(record.correlationId)}
+																	</span>
 																</span>
 															</div>
 														{/if}
@@ -2720,7 +2762,9 @@
 													<div class="flex flex-wrap gap-2">
 														{#if record.correlationId}
 															<a
-																href="/settings/monitoring/logs?correlationId={record.correlationId}"
+																href={resolvePath(
+																	`/settings/monitoring/logs?correlationId=${record.correlationId}`
+																)}
 																class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																onclick={(e) => e.stopPropagation()}
 															>
@@ -2753,7 +2797,7 @@
 																onclick={async (e) => {
 																	e.stopPropagation();
 																	const res = await fetch(
-																		`/api/reports/import-failures/${record.id}/retry`,
+																		withBase(`/api/reports/import-failures/${record.id}/retry`),
 																		{ method: 'POST' }
 																	);
 																	const result = await res.json();
@@ -2797,15 +2841,17 @@
 											class="btn btn-ghost btn-xs"
 											disabled={currentPage <= 1}
 											onclick={() => loadRecords('import-failures', currentPage - 1)}
-											>{m.reports_pagination_prev()}</button
 										>
+											{m.reports_pagination_prev()}
+										</button>
 										<span class="text-xs text-base-content/60">{currentPage} / {totalPages}</span>
 										<button
 											class="btn btn-ghost btn-xs"
 											disabled={currentPage >= totalPages}
 											onclick={() => loadRecords('import-failures', currentPage + 1)}
-											>{m.reports_pagination_next()}</button
 										>
+											{m.reports_pagination_next()}
+										</button>
 									</div>
 								</td>
 							</tr>
@@ -2879,7 +2925,7 @@
 
 		<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
 			<div class="group relative w-full sm:w-64">
-				<div class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2">
+				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
 						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
 					/>
@@ -2905,7 +2951,7 @@
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
 				<div class="flex items-center gap-1">
-					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'episode', label: m.reports_type_tv() }] as opt (opt.value)}
+					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'episode', label: m.reports_type_tv() }, { value: 'track', label: m.reports_type_music() }] as opt (opt.value)}
 						<button
 							class="btn font-medium btn-sm {renamingFileTypeFilter === opt.value
 								? 'btn-primary'
@@ -2913,8 +2959,10 @@
 							onclick={() => {
 								renamingFileTypeFilter = opt.value;
 								loadRecords('renaming-failures', 1);
-							}}>{opt.label}</button
+							}}
 						>
+							{opt.label}
+						</button>
 					{/each}
 				</div>
 				<span class="hidden h-4 w-px bg-base-content/15 sm:block"></span>
@@ -2938,14 +2986,15 @@
 					bind:value={dateFilter}
 					onchange={() => loadRecords('renaming-failures', 1)}
 				>
-					{#each DATE_OPTIONS as opt (opt.value)}<option value={opt.value}>{opt.label}</option
-						>{/each}
+					{#each DATE_OPTIONS as opt (opt.value)}<option value={opt.value}>
+							{opt.label}
+						</option>{/each}
 				</select>
 			</div>
 			<div class="flex flex-col items-end gap-1.5 self-end sm:ml-auto">
-				<span class="text-xs text-base-content/40 tabular-nums"
-					>{m.reports_showing({ shown: records.length, total })}</span
-				>
+				<span class="text-xs text-base-content/40 tabular-nums">
+					{m.reports_showing({ shown: records.length, total })}
+				</span>
 				<div class="flex flex-wrap items-center gap-2">
 					{#if selectedIds.size > 0}
 						<button class="btn gap-1.5 btn-sm btn-success" onclick={() => bulkResolve()}>
@@ -2982,9 +3031,9 @@
 							}}
 						>
 							{m.reports_export()}
-							<svg class="h-3 w-3" viewBox="0 0 12 12" fill="currentColor"
-								><path d="M6 8L1 3h10z" /></svg
-							>
+							<svg class="h-3 w-3" viewBox="0 0 12 12" fill="currentColor">
+								<path d="M6 8L1 3h10z" />
+							</svg>
 						</button>
 						{#if showExportMenu}
 							<div
@@ -3021,8 +3070,10 @@
 											download: 'renaming-failures.csv'
 										}).click();
 										URL.revokeObjectURL(url);
-									}}>{m.reports_exportCsv()}</button
+									}}
 								>
+									{m.reports_exportCsv()}
+								</button>
 								<button
 									class="block w-full cursor-pointer rounded-b-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-base-200"
 									onclick={() => {
@@ -3036,8 +3087,10 @@
 											download: 'renaming-failures.json'
 										}).click();
 										URL.revokeObjectURL(url);
-									}}>{m.reports_exportJson()}</button
+									}}
 								>
+									{m.reports_exportJson()}
+								</button>
 							</div>
 						{/if}
 					</div>
@@ -3048,8 +3101,10 @@
 		{#if loading}
 			<div class="flex items-center justify-center py-16">
 				<Loader2 class="h-5 w-5 animate-spin text-base-content/40" /><span
-					class="ml-2 text-sm text-base-content/60">{m.reports_loading()}</span
+					class="ml-2 text-sm text-base-content/60"
 				>
+					{m.reports_loading()}
+				</span>
 			</div>
 		{:else if records.length === 0}
 			<div class="flex flex-col items-center justify-center py-20 text-center">
@@ -3064,8 +3119,8 @@
 						<tr
 							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
 						>
-							<th class="w-8 pr-0"
-								><input
+							<th class="w-8 pr-0">
+								<input
 									type="checkbox"
 									class="checkbox checkbox-xs checkbox-primary"
 									checked={selectedIds.size === records.length && records.length > 0}
@@ -3074,8 +3129,8 @@
 											? new Set(records.map((r) => r.id))
 											: new Set();
 									}}
-								/></th
-							>
+								/>
+							</th>
 							<th>{m.reports_col_file()}</th>
 							<th class="hidden sm:table-cell">{m.reports_col_type()}</th>
 							<th>{m.reports_col_reason()}</th>
@@ -3135,28 +3190,29 @@
 									</div>
 								</td>
 								<td class="hidden sm:table-cell">
-									<span class="badge badge-outline badge-sm"
-										>{fileTypeLabel(String(record.fileType ?? ''))}</span
-									>
+									<span class="badge badge-outline badge-sm">
+										{fileTypeLabel(String(record.fileType ?? ''))}
+									</span>
 								</td>
-								<td
-									><span
+								<td>
+									<span
 										class="badge badge-sm {renamingReasonBadgeClass(String(record.reason ?? ''))}"
-										><span class="sm:hidden"
-											>{renamingReasonShortLabel(String(record.reason ?? ''))}</span
-										><span class="hidden sm:inline"
-											>{renamingReasonLabel(String(record.reason ?? ''))}</span
-										></span
-									></td
-								>
-								<td class="hidden text-xs text-base-content/60 sm:table-cell"
-									>{formatDate(String(record.failedAt ?? ''))}</td
-								>
-								<td
-									><span class="badge badge-sm {statusBadgeClass(String(record.status ?? ''))}"
-										>{statusLabel(String(record.status ?? ''))}</span
-									></td
-								>
+									>
+										<span class="sm:hidden">
+											{renamingReasonShortLabel(String(record.reason ?? ''))}
+										</span><span class="hidden sm:inline">
+											{renamingReasonLabel(String(record.reason ?? ''))}
+										</span>
+									</span>
+								</td>
+								<td class="hidden text-xs text-base-content/60 sm:table-cell">
+									{formatDate(String(record.failedAt ?? ''))}
+								</td>
+								<td>
+									<span class="badge badge-sm {statusBadgeClass(String(record.status ?? ''))}">
+										{statusLabel(String(record.status ?? ''))}
+									</span>
+								</td>
 							</tr>
 
 							{#if expanded}
@@ -3166,17 +3222,17 @@
 											<div
 												class="mb-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50"
-													>{m.reports_banner_source()}</span
-												>
+												<span class="mr-2 font-semibold text-base-content/50">
+													{m.reports_banner_source()}
+												</span>
 												<span class="text-base-content/80">{record.sourcePath}</span>
 											</div>
 											<div
 												class="mb-5 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50"
-													>{m.reports_renaming_intended()}</span
-												>
+												<span class="mr-2 font-semibold text-base-content/50">
+													{m.reports_renaming_intended()}
+												</span>
 												<span class="text-base-content/80">{record.intendedPath}</span>
 											</div>
 
@@ -3219,37 +3275,37 @@
 														<div
 															class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 														>
-															<span class="font-medium text-base-content/55"
-																>{m.reports_col_type()}</span
-															>
-															<span class="badge badge-outline badge-sm"
-																>{fileTypeLabel(String(record.fileType ?? ''))}</span
-															>
+															<span class="font-medium text-base-content/55">
+																{m.reports_col_type()}
+															</span>
+															<span class="badge badge-outline badge-sm">
+																{fileTypeLabel(String(record.fileType ?? ''))}
+															</span>
 														</div>
 														<div
 															class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 														>
-															<span class="font-medium text-base-content/55"
-																>{m.reports_detail_failed()}</span
-															>
-															<span class="text-base-content/70"
-																>{formatDate(String(record.failedAt ?? ''))}</span
-															>
+															<span class="font-medium text-base-content/55">
+																{m.reports_detail_failed()}
+															</span>
+															<span class="text-base-content/70">
+																{formatDate(String(record.failedAt ?? ''))}
+															</span>
 														</div>
 														{#if record.correlationId}
 															<div
 																class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm"
 															>
-																<span class="shrink-0 font-medium text-base-content/55"
-																	>{m.reports_detail_correlationId()}</span
-																>
-																<span class="truncate font-mono text-xs text-base-content/60"
-																	><span class="sm:hidden"
-																		>{shortCorr(String(record.correlationId))}&#x2026;</span
-																	><span class="hidden sm:inline"
-																		>{String(record.correlationId)}</span
-																	></span
-																>
+																<span class="shrink-0 font-medium text-base-content/55">
+																	{m.reports_detail_correlationId()}
+																</span>
+																<span class="truncate font-mono text-xs text-base-content/60">
+																	<span class="sm:hidden">
+																		{shortCorr(String(record.correlationId))}&#x2026;
+																	</span><span class="hidden sm:inline">
+																		{String(record.correlationId)}
+																	</span>
+																</span>
 															</div>
 														{/if}
 													</div>
@@ -3257,13 +3313,16 @@
 													<div class="flex flex-wrap gap-2">
 														{#if record.correlationId}
 															<a
-																href="/settings/monitoring/logs?correlationId={record.correlationId}"
+																href={resolvePath(
+																	`/settings/monitoring/logs?correlationId=${record.correlationId}`
+																)}
 																class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																onclick={(e) => e.stopPropagation()}
-																><ExternalLink class="h-3 w-3" /> View trace ({shortCorr(
-																	String(record.correlationId)
-																)})</a
 															>
+																<ExternalLink class="h-3 w-3" /> View trace ({shortCorr(
+																	String(record.correlationId)
+																)})
+															</a>
 														{/if}
 														<button
 															class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
@@ -3278,19 +3337,20 @@
 														{#if record.status !== 'resolved'}
 															{#if record.reason === 'path_too_long' || record.reason === 'invalid_chars'}
 																<a
-																	href="/settings/library/naming"
+																	href={resolvePath('/settings/library/naming')}
 																	class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																	onclick={(e) => e.stopPropagation()}
-																	><Settings class="h-3 w-3" />
-																	{m.reports_renaming_fixTemplate()}</a
 																>
+																	<Settings class="h-3 w-3" />
+																	{m.reports_renaming_fixTemplate()}
+																</a>
 															{:else if record.reason !== 'source_not_found'}
 																<button
 																	class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
 																	onclick={async (e) => {
 																		e.stopPropagation();
 																		const res = await fetch(
-																			`/api/reports/renaming-failures/${record.id}/retry`,
+																			withBase(`/api/reports/renaming-failures/${record.id}/retry`),
 																			{ method: 'POST' }
 																		);
 																		const result = await res.json();
@@ -3313,8 +3373,11 @@
 																onclick={(e) => {
 																	e.stopPropagation();
 																	void resolveRecord(record.id);
-																}}><Check class="h-3 w-3" /> {m.reports_resolve()}</button
+																}}
 															>
+																<Check class="h-3 w-3" />
+																{m.reports_resolve()}
+															</button>
 														{/if}
 														{#if record.reason === 'source_not_found' && record.status !== 'resolved'}
 															<p class="mt-1 w-full text-xs text-base-content/45">
@@ -3331,27 +3394,29 @@
 						{/each}
 					</tbody>
 					{#if totalPages > 1}
-						<tfoot
-							><tr
-								><td colspan="6" class="border-t border-base-content/8 py-2">
+						<tfoot>
+							<tr>
+								<td colspan="6" class="border-t border-base-content/8 py-2">
 									<div class="flex items-center justify-center gap-2">
 										<button
 											class="btn btn-ghost btn-xs"
 											disabled={currentPage <= 1}
 											onclick={() => loadRecords('renaming-failures', currentPage - 1)}
-											>{m.reports_pagination_prev()}</button
 										>
+											{m.reports_pagination_prev()}
+										</button>
 										<span class="text-xs text-base-content/60">{currentPage} / {totalPages}</span>
 										<button
 											class="btn btn-ghost btn-xs"
 											disabled={currentPage >= totalPages}
 											onclick={() => loadRecords('renaming-failures', currentPage + 1)}
-											>{m.reports_pagination_next()}</button
 										>
+											{m.reports_pagination_next()}
+										</button>
 									</div>
-								</td></tr
-							></tfoot
-						>
+								</td>
+							</tr>
+						</tfoot>
 					{/if}
 				</table>
 			</div>
@@ -3383,19 +3448,19 @@
 							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
 						>
 							{#if activeTab === 'rejected-releases'}
-								<th>{m.reports_col_release()}</th><th>{m.reports_col_indexer()}</th><th
-									>{m.reports_col_protocol()}</th
-								><th>{m.reports_col_reason()}</th><th>{m.reports_col_date()}</th><th
-									>{m.reports_col_status()}</th
-								><th></th>
+								<th>{m.reports_col_release()}</th><th>{m.reports_col_indexer()}</th><th>
+									{m.reports_col_protocol()}
+								</th><th>{m.reports_col_reason()}</th><th>{m.reports_col_date()}</th><th>
+									{m.reports_col_status()}
+								</th><th></th>
 							{:else if activeTab === 'import-failures'}
-								<th>{m.reports_col_release()}</th><th>{m.reports_col_stage()}</th><th
-									>{m.reports_col_reason()}</th
-								><th>{m.reports_col_date()}</th><th>{m.reports_col_status()}</th><th></th>
+								<th>{m.reports_col_release()}</th><th>{m.reports_col_stage()}</th><th>
+									{m.reports_col_reason()}
+								</th><th>{m.reports_col_date()}</th><th>{m.reports_col_status()}</th><th></th>
 							{:else if activeTab === 'renaming-failures'}
-								<th>{m.reports_col_file()}</th><th>{m.reports_col_reason()}</th><th
-									>{m.reports_col_date()}</th
-								><th>{m.reports_col_status()}</th><th></th>
+								<th>{m.reports_col_file()}</th><th>{m.reports_col_reason()}</th><th>
+									{m.reports_col_date()}
+								</th><th>{m.reports_col_status()}</th><th></th>
 							{/if}
 						</tr>
 					</thead>
@@ -3407,104 +3472,107 @@
 								onclick={() => (expandedId = expanded ? null : record.id)}
 							>
 								{#if activeTab === 'rejected-releases'}
-									<td
-										><div class="flex items-center gap-1.5">
+									<td>
+										<div class="flex items-center gap-1.5">
 											<ChevronRight
 												class="h-3 w-3 shrink-0 text-base-content/30 transition-transform {expanded
 													? 'rotate-90'
 													: ''}"
-											/><span class="max-w-xs truncate font-medium"
-												>{record.releaseTitle ?? '-'}</span
-											>
-										</div></td
-									>
+											/><span class="max-w-xs truncate font-medium">
+												{record.releaseTitle ?? '-'}
+											</span>
+										</div>
+									</td>
 									<td class="text-base-content/70">{record.indexerName ?? '-'}</td>
-									<td
-										>{#if record.protocol}<span class="badge badge-ghost badge-sm uppercase"
-												>{record.protocol}</span
-											>{:else}-{/if}</td
-									>
-									<td class="max-w-xs text-sm"
-										><span class="line-clamp-2"
-											>{Array.isArray(record.rejectionReasons)
-												? record.rejectionReasons[0]
-												: '-'}</span
-										></td
-									>
-									<td class="text-sm whitespace-nowrap text-base-content/60"
-										>{formatDate(String(record.rejectedAt ?? ''))}</td
-									>
-									<td
-										><span class="badge badge-sm {statusBadgeClass(String(record.status ?? ''))}"
-											>{statusLabel(String(record.status ?? ''))}</span
-										></td
-									>
-									<td onclick={(e) => e.stopPropagation()}
-										>{#if record.status !== 'overridden'}<button
+									<td>
+										{#if record.protocol}<span class="badge badge-ghost badge-sm uppercase">
+												{record.protocol}
+											</span>{:else}-{/if}
+									</td>
+									<td class="max-w-xs text-sm">
+										<span class="line-clamp-2">
+											{Array.isArray(record.rejectionReasons) ? record.rejectionReasons[0] : '-'}
+										</span>
+									</td>
+									<td class="text-sm whitespace-nowrap text-base-content/60">
+										{formatDate(String(record.rejectedAt ?? ''))}
+									</td>
+									<td>
+										<span class="badge badge-sm {statusBadgeClass(String(record.status ?? ''))}">
+											{statusLabel(String(record.status ?? ''))}
+										</span>
+									</td>
+									<td onclick={(e) => e.stopPropagation()}>
+										{#if record.status !== 'overridden'}<button
 												class="btn btn-ghost btn-xs"
-												onclick={() => resolveRecord(record.id)}>{m.reports_resolve()}</button
-											>{/if}</td
-									>
+												onclick={() => resolveRecord(record.id)}
+											>
+												{m.reports_resolve()}
+											</button>{/if}
+									</td>
 								{:else if activeTab === 'import-failures'}
-									<td
-										><div class="flex items-center gap-1.5">
+									<td>
+										<div class="flex items-center gap-1.5">
 											<ChevronRight
 												class="h-3 w-3 shrink-0 text-base-content/30 transition-transform {expanded
 													? 'rotate-90'
 													: ''}"
-											/><span class="max-w-xs truncate font-medium"
-												>{record.releaseTitle ?? '-'}</span
-											>
-										</div></td
-									>
+											/><span class="max-w-xs truncate font-medium">
+												{record.releaseTitle ?? '-'}
+											</span>
+										</div>
+									</td>
 									<td class="text-sm">{stageLabel(String(record.failureStage ?? ''))}</td>
-									<td class="max-w-xs text-sm text-base-content/70"
-										><span class="line-clamp-1">{record.reasonDetail ?? record.reason ?? '-'}</span
-										></td
-									>
-									<td class="text-sm whitespace-nowrap text-base-content/60"
-										>{formatDate(String(record.failedAt ?? ''))}</td
-									>
-									<td
-										><span class="badge badge-sm {statusBadgeClass(String(record.status ?? ''))}"
-											>{statusLabel(String(record.status ?? ''))}</span
-										></td
-									>
-									<td onclick={(e) => e.stopPropagation()}
-										>{#if record.status !== 'resolved'}<button
+									<td class="max-w-xs text-sm text-base-content/70">
+										<span class="line-clamp-1">{record.reasonDetail ?? record.reason ?? '-'}</span>
+									</td>
+									<td class="text-sm whitespace-nowrap text-base-content/60">
+										{formatDate(String(record.failedAt ?? ''))}
+									</td>
+									<td>
+										<span class="badge badge-sm {statusBadgeClass(String(record.status ?? ''))}">
+											{statusLabel(String(record.status ?? ''))}
+										</span>
+									</td>
+									<td onclick={(e) => e.stopPropagation()}>
+										{#if record.status !== 'resolved'}<button
 												class="btn btn-ghost btn-xs"
-												onclick={() => resolveRecord(record.id)}>{m.reports_resolve()}</button
-											>{/if}</td
-									>
+												onclick={() => resolveRecord(record.id)}
+											>
+												{m.reports_resolve()}
+											</button>{/if}
+									</td>
 								{:else if activeTab === 'renaming-failures'}
-									<td
-										><div class="flex items-center gap-1.5">
+									<td>
+										<div class="flex items-center gap-1.5">
 											<ChevronRight
 												class="h-3 w-3 shrink-0 text-base-content/30 transition-transform {expanded
 													? 'rotate-90'
 													: ''}"
-											/><span class="max-w-xs truncate font-medium"
-												>{String(record.sourcePath ?? '')
+											/><span class="max-w-xs truncate font-medium">
+												{String(record.sourcePath ?? '')
 													.split('/')
-													.pop() || '-'}</span
-											>
-										</div></td
-									>
+													.pop() || '-'}
+											</span>
+										</div>
+									</td>
 									<td class="text-sm">{record.reason ?? '-'}</td>
-									<td class="text-sm whitespace-nowrap text-base-content/60"
-										>{formatDate(String(record.failedAt ?? ''))}</td
-									>
-									<td
-										><span class="badge badge-sm {statusBadgeClass(String(record.status ?? ''))}"
-											>{statusLabel(String(record.status ?? ''))}</span
-										></td
-									>
-									<td onclick={(e) => e.stopPropagation()}
-										>{#if record.status !== 'resolved'}<button
+									<td class="text-sm whitespace-nowrap text-base-content/60">
+										{formatDate(String(record.failedAt ?? ''))}
+									</td>
+									<td>
+										<span class="badge badge-sm {statusBadgeClass(String(record.status ?? ''))}">
+											{statusLabel(String(record.status ?? ''))}
+										</span>
+									</td>
+									<td onclick={(e) => e.stopPropagation()}>
+										{#if record.status !== 'resolved'}<button
 												class="btn btn-ghost btn-xs"
-												onclick={() => resolveRecord(record.id)}>{m.reports_resolve()}</button
-											>{/if}</td
-									>
+												onclick={() => resolveRecord(record.id)}
+											>
+												{m.reports_resolve()}
+											</button>{/if}
+									</td>
 								{/if}
 							</tr>
 
@@ -3516,66 +3584,72 @@
 										>
 											{#if activeTab === 'rejected-releases'}
 												{#if record.mediaTitle}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_media()}</span
-														><span
-															>{record.mediaTitle}
-															{record.mediaType ? `(${record.mediaType})` : ''}</span
-														>
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_media()}
+														</span><span>
+															{record.mediaTitle}
+															{record.mediaType ? `(${record.mediaType})` : ''}
+														</span>
 													</div>{/if}
 												{#if record.releaseSize}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_size()}</span
-														><span>{formatBytes(Number(record.releaseSize))}</span>
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_size()}
+														</span><span>{formatBytes(Number(record.releaseSize))}</span>
 													</div>{/if}
 												{#if record.qualityProfileName}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_profile()}</span
-														><span>{record.qualityProfileName}</span>
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_profile()}
+														</span><span>{record.qualityProfileName}</span>
 													</div>{/if}
 												{#if Array.isArray(record.rejectionReasons) && record.rejectionReasons.length > 0}
 													<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_reasons()}</span
-														>
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_reasons()}
+														</span>
 														<ul class="list-disc space-y-0.5 pl-4">
 															{#each record.rejectionReasons as r (r)}<li>{r}</li>{/each}
 														</ul>
 													</div>
 												{/if}
 												{#if record.correlationId}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_trace()}</span
-														><a
-															href="/settings/monitoring/logs?correlationId={record.correlationId}"
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_trace()}
+														</span><a
+															href={resolvePath(
+																`/settings/monitoring/logs?correlationId=${record.correlationId}`
+															)}
 															class="link font-mono text-xs link-primary"
-															onclick={(e) => e.stopPropagation()}>{m.reports_viewTrace()} ↗</a
+															onclick={(e) => e.stopPropagation()}
 														>
+															{m.reports_viewTrace()} ↗
+														</a>
 													</div>{/if}
 											{:else if activeTab === 'import-failures'}
 												{#if record.sourcePath}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_source()}</span
-														><span class="font-mono text-xs break-all">{record.sourcePath}</span>
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_source()}
+														</span><span class="font-mono text-xs break-all">
+															{record.sourcePath}
+														</span>
 													</div>{/if}
 												{#if record.destinationPath}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_destination()}</span
-														><span class="font-mono text-xs break-all"
-															>{record.destinationPath}</span
-														>
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_destination()}
+														</span><span class="font-mono text-xs break-all">
+															{record.destinationPath}
+														</span>
 													</div>{/if}
 												{#if record.reasonDetail}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_error()}</span
-														><span class="text-error">{record.reasonDetail}</span>
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_error()}
+														</span><span class="text-error">{record.reasonDetail}</span>
 													</div>{/if}
 												{#if Array.isArray(record.dangerousFiles) && record.dangerousFiles.length > 0}<div
 														class="flex gap-2"
 													>
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_dangerous()}</span
-														>
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_dangerous()}
+														</span>
 														<ul class="list-disc pl-4 font-mono text-xs">
 															{#each record.dangerousFiles as f (f)}<li>
 																	{f.path} ({f.extension})
@@ -3583,49 +3657,61 @@
 														</ul>
 													</div>{/if}
 												<div class="flex gap-2">
-													<span class="w-24 shrink-0 text-base-content/50"
-														>{m.reports_detail_attempts()}</span
-													><span>{record.attemptCount ?? 1}</span>
+													<span class="w-24 shrink-0 text-base-content/50">
+														{m.reports_detail_attempts()}
+													</span><span>{record.attemptCount ?? 1}</span>
 												</div>
 												{#if record.correlationId}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_trace()}</span
-														><a
-															href="/settings/monitoring/logs?correlationId={record.correlationId}"
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_trace()}
+														</span><a
+															href={resolvePath(
+																`/settings/monitoring/logs?correlationId=${record.correlationId}`
+															)}
 															class="link font-mono text-xs link-primary"
-															onclick={(e) => e.stopPropagation()}>{m.reports_viewTrace()} ↗</a
+															onclick={(e) => e.stopPropagation()}
 														>
+															{m.reports_viewTrace()} ↗
+														</a>
 													</div>{/if}
 											{:else if activeTab === 'renaming-failures'}
 												<div class="flex gap-2">
-													<span class="w-24 shrink-0 text-base-content/50"
-														>{m.reports_detail_source()}</span
-													><span class="font-mono text-xs break-all">{record.sourcePath}</span>
+													<span class="w-24 shrink-0 text-base-content/50">
+														{m.reports_detail_source()}
+													</span><span class="font-mono text-xs break-all">
+														{record.sourcePath}
+													</span>
 												</div>
 												<div class="flex gap-2">
-													<span class="w-24 shrink-0 text-base-content/50"
-														>{m.reports_detail_intended()}</span
-													><span class="font-mono text-xs break-all">{record.intendedPath}</span>
+													<span class="w-24 shrink-0 text-base-content/50">
+														{m.reports_detail_intended()}
+													</span><span class="font-mono text-xs break-all">
+														{record.intendedPath}
+													</span>
 												</div>
 												{#if record.namingTemplate}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_template()}</span
-														><span class="font-mono text-xs">{record.namingTemplate}</span>
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_template()}
+														</span><span class="font-mono text-xs">{record.namingTemplate}</span>
 													</div>{/if}
 												{#if record.reasonDetail}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50"
-															>{m.reports_detail_error()}</span
-														><span class="text-error">{record.reasonDetail}</span>
+														<span class="w-24 shrink-0 text-base-content/50">
+															{m.reports_detail_error()}
+														</span><span class="text-error">{record.reasonDetail}</span>
 													</div>{/if}
 											{/if}
 											{#if record.correlationId}<div class="flex gap-2">
-													<span class="w-24 shrink-0 text-base-content/50"
-														>{m.reports_detail_trace()}</span
-													><a
-														href="/settings/monitoring/logs?correlationId={record.correlationId}"
+													<span class="w-24 shrink-0 text-base-content/50">
+														{m.reports_detail_trace()}
+													</span><a
+														href={resolvePath(
+															`/settings/monitoring/logs?correlationId=${record.correlationId}`
+														)}
 														class="link font-mono text-xs link-primary"
-														onclick={(e) => e.stopPropagation()}>{m.reports_viewTrace()} ↗</a
+														onclick={(e) => e.stopPropagation()}
 													>
+														{m.reports_viewTrace()} ↗
+													</a>
 												</div>{/if}
 										</div>
 									</td>
@@ -3642,15 +3728,17 @@
 											class="btn btn-ghost btn-xs"
 											disabled={currentPage <= 1}
 											onclick={() => loadRecords(activeTab, currentPage - 1)}
-											>{m.reports_pagination_prev()}</button
 										>
+											{m.reports_pagination_prev()}
+										</button>
 										<span class="text-xs text-base-content/60">{currentPage} / {totalPages}</span>
 										<button
 											class="btn btn-ghost btn-xs"
 											disabled={currentPage >= totalPages}
 											onclick={() => loadRecords(activeTab, currentPage + 1)}
-											>{m.reports_pagination_next()}</button
 										>
+											{m.reports_pagination_next()}
+										</button>
 									</div>
 								</td>
 							</tr>

@@ -71,8 +71,26 @@ export function getConfiguredTrustedOrigins(): Set<string> {
 	return trusted;
 }
 
-/** True if the origin is either a local network address or explicitly trusted via env. */
+/**
+ * True if the origin is one the operator explicitly configured (env).
+ *
+ * Exact match only, deliberately. Trusting every RFC1918/loopback origin let
+ * any page served on the local network pass the CSRF guard and Better Auth's
+ * origin check - including a sibling service on another port of this same
+ * host, whose cookies the browser still sends because SameSite ignores the
+ * port. A LAN user's own browser is unaffected: a same-origin request never
+ * reaches this check (hooks compares it with the request origin first).
+ */
 export function isTrustedOrigin(origin: string): boolean {
-	if (isLocalNetworkOrigin(origin)) return true;
 	return getConfiguredTrustedOrigins().has(origin);
+}
+
+/**
+ * True for a request origin this instance authored: the operator's configured
+ * origins plus any private/loopback address. This answers "may I trust the
+ * forwarded host/proto headers on this request?" for URL minting, which is a
+ * different question from "may this cross-site origin send credentials?".
+ */
+export function isTrustedRequestOrigin(origin: string): boolean {
+	return isLocalNetworkOrigin(origin) || isTrustedOrigin(origin);
 }

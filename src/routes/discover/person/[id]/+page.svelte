@@ -5,7 +5,10 @@
 	import type { PersonCastCredit, PersonCrewCredit } from '#lib/types/tmdb.js';
 	import PersonHero from '#lib/components/tmdb/PersonHero.svelte';
 	import FilmographyCard from '#lib/components/tmdb/FilmographyCard.svelte';
-	import { Film, Tv, Clapperboard } from '@lucide/svelte';
+	import { ArrowLeft, Film, Tv, Clapperboard } from '@lucide/svelte';
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import { getPersonCredits } from '#lib/api/index.js';
 
 	type CreditWithStatus = (PersonCastCredit | PersonCrewCredit) & {
@@ -14,6 +17,12 @@
 	};
 
 	let { data }: { data: PageData } = $props();
+
+	function goBack(event: MouseEvent) {
+		event.preventDefault();
+		if (window.history.length > 1) window.history.back();
+		else window.location.href = withBase('/discover');
+	}
 
 	// Tab state
 	let activeTab = $state<'movies' | 'tv' | 'crew'>('movies');
@@ -148,9 +157,28 @@
 	<title>{m.discover_person_pageTitle({ name: data.person.name })}</title>
 </svelte:head>
 
-<div class="flex w-full flex-col gap-8 px-4 pb-20 lg:px-8">
+<div class="flex w-full flex-col gap-12 px-4 pb-20 lg:px-8">
 	<!-- Hero Section -->
-	<PersonHero person={data.person} />
+	<div class="flex flex-col gap-3">
+		<div class="flex items-center justify-between">
+			<a
+				href={resolvePath('/discover')}
+				onclick={goBack}
+				class="btn -ml-2 w-fit gap-1.5 btn-ghost btn-sm"
+			>
+				<ArrowLeft class="h-4 w-4" />
+				{m.action_back()}
+			</a>
+			<!-- Desktop only: mobile already has a bell inline in its own
+		     app-bar header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
+		</div>
+
+		<PersonHero person={data.person} />
+	</div>
 
 	<!-- Filmography Section -->
 	<div class="space-y-6">
@@ -220,7 +248,7 @@
 		{#if loading}
 			<div class="grid grid-cols-3 gap-3 sm:gap-4 lg:grid-cols-9">
 				{#each Array(14) as _, i (i)}
-					<div class="aspect-[2/3] animate-pulse rounded-lg bg-base-300"></div>
+					<div class="aspect-2/3 animate-pulse rounded-lg bg-base-300"></div>
 				{/each}
 			</div>
 		{:else if activeCredits.length > 0}

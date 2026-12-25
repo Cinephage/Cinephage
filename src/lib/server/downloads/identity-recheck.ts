@@ -1,11 +1,22 @@
 import { and, eq, notInArray, or } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { downloadHistory, downloadQueue } from '#lib/server/db/schema.js';
+import { downloadQueue } from '#lib/server/db/schema.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
+import { resolveImportedScope } from './imported-scope.js';
 
 export interface ResolvedIdentityRecheck {
 	blocked: boolean;
 	reason?: string;
+}
+
+export interface ResolvedIdentityRecheckOptions {
+	/**
+	 * A manual grab is the user's decision: a hash that was already imported, or
+	 * that already sits in the queue, does not veto it - the release was requested
+	 * on purpose. Active-acquisition identity exclusivity still applies, because
+	 * two live acquisitions of one release cannot coexist.
+	 */
+	manual?: boolean;
 }
 
 /**
@@ -20,13 +31,14 @@ export interface ResolvedIdentityRecheck {
  *   1. active acquisition intents (including this one, via setIdentity's
  *      unique-active-identity enforcement - catches cross-target dupes)
  *   2. the download queue (any non-terminal row)
- *   3. imported download history
+ *   3. imported download history, for the episodes this intent reserved
  *
  * On a hit the caller must cancel its intent and abort the grab.
  */
 export async function recheckResolvedIdentity(
 	intentId: string,
-	infoHash: string
+	infoHash: string,
+	options: ResolvedIdentityRecheckOptions = {}
 ): Promise<ResolvedIdentityRecheck> {
 	// 1. Record the identity on the intent; the partial unique index on
 	//    active identities rejects a duplicate cross-target acquisition.
@@ -41,6 +53,12 @@ export async function recheckResolvedIdentity(
 			reason: `Duplicate release: "${conflict.releaseTitle}" is already being acquired (since ${conflict.createdAt})`
 		};
 	}
+
+	// A manual grab stops here: the hash is recorded on its intent and
+	// exclusivity against a live acquisition was already held above. The two
+	// history checks below stop the app duplicating its own work - they are
+	// not a veto over an explicit request.
+	if (options.manual) return { blocked: false };
 
 	// 2. Queue rows (covers pre-migration rows without intents). Any
 	//    non-terminal row with this hash is an active duplicate - including
@@ -63,19 +81,19 @@ export async function recheckResolvedIdentity(
 		};
 	}
 
-	// 3. Imported history (the release was already imported for some target).
-	const imported = await db
-		.select({ id: downloadHistory.id })
-		.from(downloadHistory)
-		.where(
-			and(
-				or(eq(downloadHistory.infoHash, infoHash), eq(downloadHistory.downloadId, infoHash)),
-				eq(downloadHistory.status, 'imported')
-			)
-		)
-		.limit(1);
+	// 3. Imported history, limited to the scope this intent reserved. A season
+	//    pack is a living topic: the same hash is legitimately grabbed again for
+	//    episodes it has not delivered yet (#663), and an unscoped check here
+	//    would make every one of them unreachable.
+	const intentTarget = acquisitionService.getIntentTarget(intentId);
+	const importedScope = await resolveImportedScope({
+		infoHash,
+		movieId: intentTarget?.movieId,
+		seriesId: intentTarget?.seriesId,
+		episodeIds: intentTarget?.episodeIds
+	});
 
-	if (imported.length > 0) {
+	if (importedScope.satisfied) {
 		return {
 			blocked: true,
 			reason: `Duplicate hash was already imported: ${infoHash}`

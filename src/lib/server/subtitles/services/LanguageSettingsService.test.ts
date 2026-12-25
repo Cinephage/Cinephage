@@ -198,4 +198,34 @@ describe('LanguageSettingsService', () => {
 			).rejects.toThrow(/not found/i);
 		});
 	});
+
+	describe('download attempts', () => {
+		it('defaults to 3 attempts', async () => {
+			expect(DEFAULT_LANGUAGE_SETTINGS.maxDownloadAttempts).toBe(3);
+			expect((await settingsService.get()).maxDownloadAttempts).toBe(3);
+			expect(await settingsService.getMaxDownloadAttempts()).toBe(3);
+		});
+
+		it('stores a configured count and reads it back', async () => {
+			const updated = await settingsService.update({ maxDownloadAttempts: 5 });
+
+			expect(updated.maxDownloadAttempts).toBe(5);
+			expect(await settingsService.getMaxDownloadAttempts()).toBe(5);
+		});
+
+		it('refuses a count outside the configured bounds', async () => {
+			await expect(settingsService.update({ maxDownloadAttempts: 0 })).rejects.toThrow();
+			await expect(settingsService.update({ maxDownloadAttempts: 11 })).rejects.toThrow();
+			await expect(settingsService.update({ maxDownloadAttempts: 2.5 })).rejects.toThrow();
+			// Nothing was written by the refused patches.
+			expect(await settingsService.getMaxDownloadAttempts()).toBe(3);
+		});
+
+		it('clamps a row written past the bounds by hand', async () => {
+			await settingsService.get();
+			testDb.sqlite.prepare('UPDATE language_settings SET max_download_attempts = 99').run();
+
+			expect(await settingsService.getMaxDownloadAttempts()).toBe(10);
+		});
+	});
 });

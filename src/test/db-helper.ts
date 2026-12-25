@@ -31,6 +31,27 @@ const STORAGE_TABLES = [
 ] as const;
 
 const CORE_TABLES = [
+	'livetvRecordings',
+	'livetvRecordingRules',
+	'cleanupItems',
+	'cleanupRules',
+	'cleanupKeeps',
+	'watchlistItems',
+	'watchlistAccounts',
+	'mediaReports',
+	'musicCatalogAlbums',
+	'musicCatalogArtists',
+	'mediaSegments',
+	'playbackProgress',
+	'trackStreamCache',
+	'trackFiles',
+	'tracks',
+	'albums',
+	'artists',
+	'mediaItems',
+	'notificationDeliveries',
+	'notificationConnections',
+	'releaseEvents',
 	'scoringProfiles',
 	'customFormats',
 	'blockedMedia',
@@ -43,7 +64,11 @@ const CORE_TABLES = [
 	'episodes',
 	'episodeFiles',
 	'downloadQueue',
+	'deadDownloadSearches',
 	'rootFolders',
+	'musicImportJobs',
+	'musicLookupCache',
+	'musicScanIssues',
 	'unmatchedFiles'
 ] as const;
 

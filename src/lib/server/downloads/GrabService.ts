@@ -102,6 +102,7 @@ class GrabServiceImpl {
 				profile: resolved.profile,
 				options,
 				desiredQualities: resolved.desiredQualities,
+				maxResolution: resolved.maxResolution,
 				targetInfo: resolved.targetInfo,
 				computed: {}
 			});
@@ -200,6 +201,7 @@ class GrabServiceImpl {
 			profile: resolved.profile,
 			options,
 			desiredQualities: resolved.desiredQualities,
+			maxResolution: resolved.maxResolution,
 			targetInfo: resolved.targetInfo,
 			computed: {}
 		};
@@ -427,7 +429,8 @@ class GrabServiceImpl {
 		let episodeIds: string[] | undefined;
 		let seasonNumber: number | undefined;
 		let mediaType: 'movie' | 'tv' = 'movie';
-		let movieDesiredQualities: ResolvedContext['desiredQualities'];
+		let desiredQualities: ResolvedContext['desiredQualities'];
+		let maxResolution: ResolvedContext['maxResolution'];
 		let targetInfo: TargetIdentityInfo | undefined;
 
 		if (target.type === 'movie') {
@@ -437,7 +440,8 @@ class GrabServiceImpl {
 			rootFolderId = movie.rootFolderId;
 			mediaPath = movie.path ?? undefined;
 			movieId = movie.id;
-			movieDesiredQualities = movie.desiredQualities ?? undefined;
+			desiredQualities = movie.desiredQualities ?? undefined;
+			maxResolution = movie.maxResolution;
 			targetInfo = {
 				mediaType: 'movie',
 				titles: await this.resolveTargetTitles('movie', movie.id, movie.title, movie.originalTitle),
@@ -455,6 +459,8 @@ class GrabServiceImpl {
 			rootFolderId = show?.rootFolderId ?? null;
 			mediaPath = show?.path ?? undefined;
 			mediaType = 'tv';
+			desiredQualities = show?.desiredResolution ? [show.desiredResolution] : undefined;
+			maxResolution = show?.maxResolution;
 
 			if (target.type === 'episode') {
 				episodeIds = [target.episodeId];
@@ -549,7 +555,8 @@ class GrabServiceImpl {
 			rootFolderPath,
 			mediaPath,
 			seriesPath: mediaType === 'tv' ? mediaPath : undefined,
-			desiredQualities: movieDesiredQualities,
+			desiredQualities,
+			maxResolution,
 			targetInfo
 		};
 	}
@@ -739,6 +746,7 @@ class GrabServiceImpl {
 				case 'banned':
 					return 'required_format_mismatch';
 				case 'below_minimum':
+				case 'desired_quality':
 				case 'not_upgrade':
 				case 'upgrades_disabled':
 				case 'size_rejected':

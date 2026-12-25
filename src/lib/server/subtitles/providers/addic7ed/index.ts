@@ -5,46 +5,10 @@
  */
 
 import { Addic7edProvider } from './Addic7edProvider';
+import { ADDIC7ED_LANGUAGES } from './pages';
 import type { ProviderInfo } from '../registry';
 
 export { Addic7edProvider } from './Addic7edProvider';
-
-/** Supported languages */
-const ADDIC7ED_SUPPORTED_LANGUAGES = [
-	'en',
-	'es',
-	'fr',
-	'de',
-	'it',
-	'pt',
-	'pt-br',
-	'nl',
-	'pl',
-	'ru',
-	'ar',
-	'he',
-	'tr',
-	'el',
-	'hu',
-	'ro',
-	'cs',
-	'sv',
-	'da',
-	'fi',
-	'no',
-	'ja',
-	'ko',
-	'zh',
-	'vi',
-	'bg',
-	'hr',
-	'sr',
-	'sk',
-	'sl',
-	'uk',
-	'ca',
-	'eu'
-];
 
 /**
  * Provider information for auto-registration
@@ -60,7 +24,7 @@ export const PROVIDER_INFO: ProviderInfo = {
 		requiresApiKey: false,
 		requiresCredentials: false,
 		accessType: 'free-account',
-		supportedLanguages: ADDIC7ED_SUPPORTED_LANGUAGES,
+		supportedLanguages: [...new Set(Object.values(ADDIC7ED_LANGUAGES))],
 		supportsHashSearch: false,
 		features: ['TV shows only', 'High quality', 'Quick releases'],
 		settings: [

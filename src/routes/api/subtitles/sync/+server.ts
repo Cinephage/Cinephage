@@ -15,7 +15,8 @@ export const POST: RequestHandler = async ({ request }) => {
 		referenceType: validated.referenceType,
 		referencePath: validated.referencePath,
 		splitPenalty: validated.splitPenalty,
-		noSplits: validated.noSplits
+		noSplits: validated.noSplits,
+		maxOffsetMs: validated.maxOffsetMs
 	});
 
 	if (!syncResult.success && syncResult.error?.startsWith('Subtitle not found:')) {
@@ -29,6 +30,10 @@ export const POST: RequestHandler = async ({ request }) => {
 	return Response.json({
 		success: syncResult.success,
 		offsetMs: syncResult.offsetMs,
+		// A guard-refused sync keeps the file as it was: the UI says so instead
+		// of presenting a 0 ms sync as a fresh result.
+		unchanged: syncResult.unchanged ?? false,
+		framerateRatio: syncResult.framerateRatio,
 		error: syncResult.error
 	});
 };

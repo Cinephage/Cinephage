@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	AUDIO_PREFERENCE_BUCKETS,
 	audioPreferencesEqual,
+	preferredAudioLanguageOrder,
 	rankLanguageEvidenceSet,
 	type EffectiveAudioPreference
 } from './audio-preference';
@@ -96,6 +97,60 @@ describe('rankLanguageEvidenceSet', () => {
 		// 'en' is not in the fallback list → not preferred via original either
 		expect(rank.bucket).toBe(AUDIO_PREFERENCE_BUCKETS.other);
 	});
+
+	it('does not let a non-listed original language outrank the list', () => {
+		// Chinese original, profile "English then Spanish": the user asked for a
+		// dub, so the untranslated original is not a preference signal.
+		const rank = rankLanguageEvidenceSet(
+			['zh'],
+			preference({ preferOriginal: true, originalLanguage: 'zh', languages: ['en', 'es'] })
+		);
+		expect(rank.bucket).toBe(AUDIO_PREFERENCE_BUCKETS.other);
+	});
+
+	it('ranks a listed fallback language above a non-listed original', () => {
+		const rank = rankLanguageEvidenceSet(
+			['es'],
+			preference({ preferOriginal: true, originalLanguage: 'zh', languages: ['en', 'es'] })
+		);
+		expect(rank.bucket).toBe(AUDIO_PREFERENCE_BUCKETS.preferred);
+		expect(rank.preferenceIndex).toBe(1);
+	});
+
+	it('puts a multi-audio pack in the top bucket under requireAll', () => {
+		const rank = rankLanguageEvidenceSet(
+			['multi'],
+			preference({ languages: ['en', 'es'], requireAll: true })
+		);
+		expect(rank.bucket).toBe(AUDIO_PREFERENCE_BUCKETS.original);
+	});
+
+	it('keeps a single-language match below a multi pack under requireAll', () => {
+		const single = rankLanguageEvidenceSet(
+			['en'],
+			preference({ languages: ['en', 'es'], requireAll: true })
+		);
+		const multi = rankLanguageEvidenceSet(
+			['multi'],
+			preference({ languages: ['en', 'es'], requireAll: true })
+		);
+		expect(single.bucket).toBe(AUDIO_PREFERENCE_BUCKETS.preferred);
+		expect(multi.bucket).toBeLessThan(single.bucket);
+	});
+
+	it('leaves multi ranking untouched when requireAll is off', () => {
+		const rank = rankLanguageEvidenceSet(['multi'], preference({ languages: ['en', 'es'] }));
+		expect(rank.bucket).toBe(AUDIO_PREFERENCE_BUCKETS.preferred);
+		expect(rank.preferenceIndex).toBe(2);
+	});
+
+	it('keeps the original bucket when the original language is listed', () => {
+		const rank = rankLanguageEvidenceSet(
+			['en'],
+			preference({ preferOriginal: true, originalLanguage: 'en', languages: ['es', 'en'] })
+		);
+		expect(rank.bucket).toBe(AUDIO_PREFERENCE_BUCKETS.original);
+	});
 });
 
 describe('audioPreferencesEqual mode normalization', () => {
@@ -119,5 +174,48 @@ describe('audioPreferencesEqual mode normalization', () => {
 		const a = preference();
 		const b = preference({ mode: 'require' });
 		expect(audioPreferencesEqual(a, b)).toBe(false);
+	});
+});
+
+describe('preferredAudioLanguageOrder', () => {
+	it('asks for the original language first when the default prefers original', () => {
+		expect(
+			preferredAudioLanguageOrder(
+				preference({ preferOriginal: true, originalLanguage: 'en', languages: [] })
+			)
+		).toEqual(['en']);
+	});
+
+	it('orders original before the profile languages and dedupes base tags', () => {
+		expect(
+			preferredAudioLanguageOrder(
+				preference({
+					preferOriginal: true,
+					originalLanguage: 'en',
+					languages: ['en-US', 'es-419', 'en']
+				})
+			)
+		).toEqual(['en', 'es']);
+	});
+
+	it('drops original when the profile asked for dubs it does not include', () => {
+		expect(
+			preferredAudioLanguageOrder(
+				preference({ preferOriginal: true, originalLanguage: 'ja', languages: ['en', 'es'] })
+			)
+		).toEqual(['en', 'es']);
+	});
+
+	it('returns only profile languages when preferOriginal is off, and empty when unknown', () => {
+		expect(
+			preferredAudioLanguageOrder(
+				preference({ preferOriginal: false, originalLanguage: 'en', languages: ['es'] })
+			)
+		).toEqual(['es']);
+		expect(
+			preferredAudioLanguageOrder(
+				preference({ preferOriginal: true, originalLanguage: null, languages: [] })
+			)
+		).toEqual([]);
 	});
 });

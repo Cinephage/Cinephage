@@ -6,6 +6,7 @@ import { db } from '#lib/server/db/index.js';
 import { series } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 
+import { withBase } from '#lib/paths.js';
 /**
  * GET /api/sonarr/series/{titleSlug} - see the Radarr movie/[slug] route
  * for why this exists (real Sonarr serves its web UI from the same
@@ -28,5 +29,5 @@ export const GET: RequestHandler = async (event) => {
 		.where(eq(series.tmdbId, tmdbId))
 		.limit(1);
 
-	redirect(302, item ? `/library/tv/${item.id}` : `/discover/tv/${tmdbId}`);
+	redirect(302, item ? withBase(`/library/tv/${item.id}`) : withBase(`/discover/tv/${tmdbId}`));
 };

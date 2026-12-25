@@ -13,6 +13,7 @@ import {
 	scoringProfileUpdateBodySchema,
 	scoringProfileDeleteSchema
 } from '#lib/validation/schemas.js';
+import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 
 const BUILT_IN_IDS = DEFAULT_PROFILES.map((p) => p.id);
 
@@ -89,8 +90,23 @@ async function resolveAllowedIndexerIds(
 	return unique;
 }
 
-export const GET: RequestHandler = async () => {
-	const dbProfiles = await db.select().from(scoringProfiles);
+export const GET: RequestHandler = async ({ url }) => {
+	// The assignment surfaces ask for one kind at a time: a music library and a
+	// music add flow must never be offered a video profile, and the video pages
+	// must never be offered a ladder.
+	if (url.searchParams.get('mediaKind') === 'music') {
+		const profiles = musicProfileService.list();
+		return Response.json({
+			profiles,
+			count: profiles.length,
+			defaultProfileId: musicProfileService.getDefaultId(),
+			mediaKind: 'music'
+		});
+	}
+
+	const dbProfiles = (await db.select().from(scoringProfiles)).filter(
+		(p) => p.mediaKind !== 'music'
+	);
 	const builtInRows = dbProfiles.filter((p) => p.isBuiltIn);
 	const customRows = dbProfiles.filter((p) => !p.isBuiltIn);
 
@@ -117,6 +133,7 @@ export const GET: RequestHandler = async () => {
 		movieMaxSizeGb: toNullableNumber(p.movieMaxSizeGb),
 		episodeMinSizeMb: toNullableNumber(p.episodeMinSizeMb),
 		episodeMaxSizeMb: toNullableNumber(p.episodeMaxSizeMb),
+		minResolution: p.minResolution,
 		isDefault: p.isDefault ?? false,
 		isBuiltIn: false
 	}));
@@ -143,6 +160,7 @@ export const GET: RequestHandler = async () => {
 			movieMaxSizeGb: toNullableNumber(p.movieMaxSizeGb),
 			episodeMinSizeMb: toNullableNumber(p.episodeMinSizeMb),
 			episodeMaxSizeMb: toNullableNumber(p.episodeMaxSizeMb),
+			minResolution: p.minResolution,
 			isDefault: p.isDefault ?? false,
 			isBuiltIn: true
 		};
@@ -170,6 +188,21 @@ export const POST: RequestHandler = async (event) => {
 				{ error: `Profile with name '${data.name}' already exists` },
 				{ status: 409 }
 			);
+		}
+
+		// Music rows have their own validator and writer; the video fields below
+		// (scores, resolutions, size limits per movie/episode) do not apply.
+		if (data.mediaKind === 'music') {
+			const profile = musicProfileService.create({
+				name: data.name,
+				description: data.description,
+				tiers: data.musicTiers ?? [],
+				allowFallback: data.musicAllowFallback,
+				minSizeMb: data.musicMinSizeMb,
+				maxSizeMb: data.musicMaxSizeMb,
+				upgradeUntilTier: data.musicUpgradeUntil
+			});
+			return Response.json(profile, { status: 201 });
 		}
 
 		if (data.id) {
@@ -231,6 +264,8 @@ export const POST: RequestHandler = async (event) => {
 				formatScores,
 				requiredFormats: data.requiredFormats,
 				allowedIndexerIds: allowedIndexerIds ?? null,
+				mediaKind: data.mediaKind ?? 'video',
+				musicTiers: data.musicTiers ?? null,
 				movieMinSizeGb: data.movieMinSizeGb,
 				movieMaxSizeGb: data.movieMaxSizeGb,
 				episodeMinSizeMb: data.episodeMinSizeMb,
@@ -269,16 +304,7 @@ export const PUT: RequestHandler = async (event) => {
 				throw new NotFoundError('Built-in profile', id);
 			}
 
-			const disallowedFields = [
-				'name',
-				'description',
-				'upgradesAllowed',
-				'minScore',
-				'upgradeUntilScore',
-				'minScoreIncrement',
-				'resolutionOrder',
-				'allowedProtocols'
-			];
+			const disallowedFields = ['name', 'description', 'resolutionOrder', 'allowedProtocols'];
 			const submittedDisallowed = disallowedFields.filter((f) => f in updateData);
 			if (submittedDisallowed.length > 0) {
 				throw new ValidationError(
@@ -293,8 +319,15 @@ export const PUT: RequestHandler = async (event) => {
 			const updateFields: Record<string, unknown> = {
 				updatedAt: new Date().toISOString()
 			};
+			if (updateData.upgradesAllowed !== undefined)
+				updateFields.upgradesAllowed = updateData.upgradesAllowed;
 			if (updateData.preventDowngrades !== undefined)
 				updateFields.preventDowngrades = updateData.preventDowngrades;
+			if (updateData.minScore !== undefined) updateFields.minScore = updateData.minScore;
+			if (updateData.upgradeUntilScore !== undefined)
+				updateFields.upgradeUntilScore = updateData.upgradeUntilScore;
+			if (updateData.minScoreIncrement !== undefined)
+				updateFields.minScoreIncrement = updateData.minScoreIncrement;
 			if (updateData.formatScores !== undefined)
 				updateFields.formatScores = updateData.formatScores;
 			if (updateData.requiredFormats !== undefined)
@@ -328,7 +361,12 @@ export const PUT: RequestHandler = async (event) => {
 
 			return Response.json({
 				...builtIn,
+				upgradesAllowed: updated.upgradesAllowed ?? true,
 				preventDowngrades: updated.preventDowngrades ?? false,
+				minScore: updated.minScore ?? 0,
+				upgradeUntilScore: updated.upgradeUntilScore ?? -1,
+				minScoreIncrement: updated.minScoreIncrement ?? 0,
+				requiredFormats: updated.requiredFormats ?? [],
 				formatScores: updated.formatScores ?? {},
 				allowedIndexerIds: updated.allowedIndexerIds ?? null,
 				movieMinSizeGb: toNullableNumber(updated.movieMinSizeGb),
@@ -344,6 +382,29 @@ export const PUT: RequestHandler = async (event) => {
 
 		if (existing.length === 0) {
 			throw new NotFoundError('Profile', id);
+		}
+
+		if (existing[0].mediaKind === 'music') {
+			if (updateData.name !== undefined) {
+				const duplicateByName = await findProfileByNameCaseInsensitive(updateData.name, id);
+				if (duplicateByName) {
+					return Response.json(
+						{ error: `Profile with name '${updateData.name}' already exists` },
+						{ status: 409 }
+					);
+				}
+			}
+			const updated = musicProfileService.update(id, {
+				name: updateData.name,
+				description: updateData.description,
+				tiers: updateData.musicTiers,
+				allowFallback: updateData.musicAllowFallback,
+				minSizeMb: updateData.musicMinSizeMb,
+				maxSizeMb: updateData.musicMaxSizeMb,
+				upgradeUntilTier: updateData.musicUpgradeUntil
+			});
+			if (!updated) throw new NotFoundError('Profile', id);
+			return Response.json(updated);
 		}
 
 		if (updateData.name !== undefined) {
@@ -375,6 +436,8 @@ export const PUT: RequestHandler = async (event) => {
 		if (updateData.minScoreIncrement !== undefined)
 			updateFields.minScoreIncrement = updateData.minScoreIncrement;
 		if (updateData.formatScores !== undefined) updateFields.formatScores = updateData.formatScores;
+		if (updateData.mediaKind !== undefined) updateFields.mediaKind = updateData.mediaKind;
+		if (updateData.musicTiers !== undefined) updateFields.musicTiers = updateData.musicTiers;
 		if (updateData.requiredFormats !== undefined)
 			updateFields.requiredFormats = updateData.requiredFormats;
 		if (updateData.allowedIndexerIds !== undefined)
@@ -419,6 +482,19 @@ export const DELETE: RequestHandler = async (event) => {
 
 		if (isBuiltInProfile(id)) {
 			throw new ValidationError(`Cannot delete built-in profile '${id}'`);
+		}
+
+		const existing = await db
+			.select()
+			.from(scoringProfiles)
+			.where(eq(scoringProfiles.id, id))
+			.get();
+		if (!existing) {
+			throw new NotFoundError('Profile', id);
+		}
+		if (existing.mediaKind === 'music') {
+			musicProfileService.remove(id);
+			return Response.json({ success: true, deleted: existing });
 		}
 
 		const deleted = await db.delete(scoringProfiles).where(eq(scoringProfiles.id, id)).returning();

@@ -5,14 +5,12 @@
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { series, episodes, episodeFiles } from '#lib/server/db/schema.js';
-import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
-import { evaluateIndexerSearchAvailability } from '#lib/server/indexers/search/availability.js';
 import { resolveAllowedIndexerIds } from '#lib/server/indexers/search/profile-indexer-filter.js';
 import { grabService } from '#lib/server/downloads/GrabService.js';
-import type { SearchCriteria } from '#lib/server/indexers/types/index.js';
 import type { SearchForEpisodeParams, GrabResult } from './types.js';
 import type { AltTitleRefresher } from './alt-titles.js';
-import { AUTO_GRAB_MIN_SCORE } from './search-utils.js';
+import { preflightIndexerSearch, buildSearchCriteria, searchReleases } from './search-request.js';
+import { toGrabRelease } from '#lib/server/downloads/grab-release.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'SearchEpisode', logDomain: 'scans' });
@@ -64,58 +62,44 @@ export async function searchForEpisode(
 		const hasExistingFile = !!existingFile;
 		logger.debug({ episodeId, hasExistingFile }, '[SearchOnAdd] Episode file status');
 
-		const indexerManager = await getIndexerManager();
 		const searchSource: 'interactive' | 'automatic' = 'automatic';
-		const allowedIndexerIds = await resolveAllowedIndexerIds(seriesData.scoringProfileId);
-		const indexerAvailability = evaluateIndexerSearchAvailability(
-			await indexerManager.getIndexers(),
-			{
-				searchType: 'tv',
-				searchSource,
-				allowedIndexerIds,
-				scoringProfileId: seriesData.scoringProfileId ?? undefined,
-				getDefinitionCapabilities: (definitionId) =>
-					indexerManager.getDefinitionCapabilities(definitionId)
-			}
-		);
+		const gate = await preflightIndexerSearch({
+			searchType: 'tv',
+			searchSource,
+			scoringProfileId: seriesData.scoringProfileId,
+			allowedIndexerIds: await resolveAllowedIndexerIds(seriesData.scoringProfileId)
+		});
 
-		if (!indexerAvailability.ok) {
-			const errorMessage = indexerAvailability.message || 'No indexers are available';
+		if (!gate.ok) {
 			logger.info(
-				{
-					episodeId,
-					code: indexerAvailability.code,
-					message: errorMessage
-				},
+				{ episodeId, code: gate.code, message: gate.error },
 				'[SearchOnAdd] Episode search blocked by indexer availability'
 			);
-			return { success: false, error: errorMessage };
+			return { success: false, error: gate.error };
 		}
+
+		const { indexerManager } = gate;
 
 		// Build search criteria with season and episode number
 		const seriesSearchTitles = await altTitles.getSeriesSearchTitlesWithRefresh(
 			seriesData.id,
 			seriesData.tmdbId
 		);
-		const criteria: SearchCriteria = {
+		const criteria = buildSearchCriteria({
 			searchType: 'tv',
-			query: seriesData.title,
+			title: seriesData.title,
 			tmdbId: seriesData.tmdbId,
-			tvdbId: seriesData.tvdbId ?? undefined,
-			imdbId: seriesData.imdbId ?? undefined,
+			tvdbId: seriesData.tvdbId,
+			imdbId: seriesData.imdbId,
 			season: episode.seasonNumber,
 			episode: episode.episodeNumber,
-			searchTitles: seriesSearchTitles.length > 0 ? seriesSearchTitles : [seriesData.title]
-		};
+			searchTitles: seriesSearchTitles
+		});
 
 		// Perform enriched search to get scored releases (automatic - on add)
-		const searchResult = await indexerManager.searchEnhanced(criteria, {
+		const searchResult = await searchReleases(indexerManager, criteria, {
 			searchSource,
-			enrichment: {
-				scoringProfileId: seriesData.scoringProfileId ?? undefined,
-				filterRejected: true,
-				minScore: AUTO_GRAB_MIN_SCORE
-			}
+			scoringProfileId: seriesData.scoringProfileId
 		});
 
 		logger.info(
@@ -137,8 +121,10 @@ export async function searchForEpisode(
 				},
 				'[SearchOnAdd] No suitable releases found for episode'
 			);
-			return { success: false, error: 'No suitable releases found' };
+			return { success: false, error: 'No suitable releases found', indexersQueried: 0 };
 		}
+
+		const indexersQueried = new Set(searchResult.releases.map((r) => r.indexerId)).size;
 
 		// If episode has existing file, filter to only upgrades
 		if (hasExistingFile) {
@@ -152,19 +138,7 @@ export async function searchForEpisode(
 			// Find the first release that qualifies as an upgrade
 			for (const release of searchResult.releases) {
 				const grabResult = await grabService.grab({
-					release: {
-						title: release.title,
-						infoHash: release.infoHash,
-						magnetUrl: release.magnetUrl,
-						downloadUrl: release.downloadUrl,
-						indexerId: release.indexerId,
-						indexerName: release.indexerName,
-						size: release.size,
-						protocol: release.protocol as 'torrent' | 'usenet' | 'streaming' | undefined,
-						tmdbId: release.tmdbId,
-						imdbId: release.imdbId,
-						tvdbId: release.tvdbId
-					},
+					release: toGrabRelease(release),
 					target: {
 						type: 'episode' as const,
 						episodeId,
@@ -185,7 +159,10 @@ export async function searchForEpisode(
 						releaseName: grabResult.success ? release.title : undefined,
 						queueItemId: grabResult.download?.queueId,
 						error:
-							grabResult.error ?? (grabResult.success ? undefined : grabResult.decision?.reason)
+							grabResult.error ?? (grabResult.success ? undefined : grabResult.decision?.reason),
+						indexerId: release.indexerId,
+						indexerName: release.indexerName,
+						indexersQueried
 					};
 				}
 			}
@@ -196,22 +173,17 @@ export async function searchForEpisode(
 				},
 				'[SearchOnAdd] No upgrades found for episode with existing file'
 			);
-			return { success: false, error: 'No upgrades found - existing file quality is sufficient' };
+			return {
+				success: false,
+				error: 'No upgrades found - existing file quality is sufficient',
+				indexersQueried
+			};
 		}
 
 		// No existing file - grab the top-ranked release
 		const bestRelease = searchResult.releases[0];
 		const grabResult = await grabService.grab({
-			release: {
-				title: bestRelease.title,
-				infoHash: bestRelease.infoHash,
-				magnetUrl: bestRelease.magnetUrl,
-				downloadUrl: bestRelease.downloadUrl,
-				indexerId: bestRelease.indexerId,
-				indexerName: bestRelease.indexerName,
-				size: bestRelease.size,
-				protocol: bestRelease.protocol as 'torrent' | 'usenet' | 'streaming' | undefined
-			},
+			release: toGrabRelease(bestRelease),
 			target: {
 				type: 'episode' as const,
 				episodeId,
@@ -230,7 +202,10 @@ export async function searchForEpisode(
 			success: grabResult.success,
 			releaseName: grabResult.success ? bestRelease.title : undefined,
 			queueItemId: grabResult.download?.queueId,
-			error: grabResult.error ?? (grabResult.success ? undefined : grabResult.decision?.reason)
+			error: grabResult.error ?? (grabResult.success ? undefined : grabResult.decision?.reason),
+			indexerId: grabResult.success ? bestRelease.indexerId : undefined,
+			indexerName: grabResult.success ? bestRelease.indexerName : undefined,
+			indexersQueried
 		};
 	} catch (error) {
 		const message = error instanceof Error ? error.message : 'Unknown error';

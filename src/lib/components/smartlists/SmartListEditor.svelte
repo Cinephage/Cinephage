@@ -1,16 +1,21 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto } from '$app/navigation';
-	import { ArrowLeft, Loader2, Film, Tv, Save } from '@lucide/svelte';
+	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
+	import { ArrowLeft, Loader2, Film, Tv, Music, Save } from '@lucide/svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import type { SmartListRecord, SmartListFilters } from '#lib/server/db/schema.js';
 	import type { SmartListCreateRequest } from '#lib/validation/schemas.js';
 	import type { RootFolderBasic as RootFolder } from '#lib/types/downloadClient.js';
+	import type { CsvImportSnapshot } from '#lib/server/smartlists/import/types.js';
 	import FilterBuilder from './FilterBuilder.svelte';
 	import PreviewPanel from './PreviewPanel.svelte';
 	import SettingsPanel from './SettingsPanel.svelte';
 	import ExternalSourceConfig from './ExternalSourceConfig.svelte';
+	import MusicSourceConfig from './MusicSourceConfig.svelte';
 	import {
 		getSmartListPreview,
 		getExternalListPreview,
@@ -49,12 +54,13 @@
 	// Basic info
 	let name = $state('');
 	let description = $state('');
-	let mediaType = $state<'movie' | 'tv'>('movie');
+	let mediaType = $state<SmartListMediaType>('movie');
 	const maxDescriptionLength = 100;
 	const descriptionTooLong = $derived(description.length > maxDescriptionLength);
 
 	// List source type
-	let listSourceType = $state<'tmdb-discover' | 'external-json'>('tmdb-discover');
+	type ListSourceType = 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
+	let listSourceType = $state<ListSourceType>('tmdb-discover');
 
 	// External source config
 	let externalSourceConfig = $state<{
@@ -62,12 +68,28 @@
 		headers?: Record<string, string>;
 		listId?: string;
 		username?: string;
+		trackLimit?: number;
+		releaseTypes?: string[];
+		lookbackDays?: number;
+		artistLimit?: number;
+		csvImport?: CsvImportSnapshot;
 	}>({});
+
+	// Music source settings (bound to the music source panel)
+	let musicPlaylistUrl = $state('');
+	let musicTrackLimit = $state(50);
+	let musicReleaseTypes = $state<string[]>(['Album', 'EP']);
+	let musicLookbackDays = $state(30);
+	let musicArtistLimit = $state(30);
 
 	// Preset configuration
 	let presetId = $state<string | undefined>(undefined);
 	let presetProvider = $state<string | undefined>(undefined);
 	let presetSettings = $state<Record<string, unknown>>(Object.create(null));
+	const CSV_IMPORT = 'csv-import';
+	const isCsvImport = $derived(
+		listSourceType === 'external-json' && !presetId && presetProvider === CSV_IMPORT
+	);
 
 	// Filters
 	let filters = $state<SmartListFilters>({});
@@ -93,9 +115,14 @@
 		if (list) {
 			name = list.name ?? '';
 			description = list.description ?? '';
-			mediaType = (list.mediaType as 'movie' | 'tv') ?? 'movie';
+			mediaType = (list.mediaType as SmartListMediaType) ?? 'movie';
 			listSourceType = (list.listSourceType as typeof listSourceType) ?? 'tmdb-discover';
 			externalSourceConfig = list.externalSourceConfig ?? {};
+			musicPlaylistUrl = list.externalSourceConfig?.url ?? '';
+			musicTrackLimit = list.externalSourceConfig?.trackLimit ?? 50;
+			musicReleaseTypes = list.externalSourceConfig?.releaseTypes ?? ['Album', 'EP'];
+			musicLookbackDays = list.externalSourceConfig?.lookbackDays ?? 30;
+			musicArtistLimit = list.externalSourceConfig?.artistLimit ?? 30;
 			presetId = list.presetId ?? undefined;
 			presetProvider = list.presetProvider ?? undefined;
 			presetSettings = (list.presetSettings as Record<string, unknown>) ?? Object.create(null);
@@ -155,6 +182,7 @@
 
 	// Fetch preview with debounce
 	async function fetchPreview() {
+		if (mediaType === 'music') return;
 		previewLoading = true;
 		previewError = null;
 		previewItems = [];
@@ -181,6 +209,7 @@
 
 	// Fetch external list preview
 	async function fetchExternalPreview() {
+		if (mediaType === 'music') return;
 		previewLoading = true;
 		previewError = null;
 		previewItems = [];
@@ -213,8 +242,53 @@
 		}
 	}
 
+	// A CSV import is already resolved: preview its saved items without a request.
+	const CSV_PREVIEW_PAGE_SIZE = 27;
+	function showCsvImportPreview() {
+		previewLoading = false;
+		previewError = null;
+		const csvImport = externalSourceConfig.csvImport;
+		const items = (csvImport?.items ?? []).slice(0, effectivePreviewItemLimit);
+		const start = (previewPage - 1) * CSV_PREVIEW_PAGE_SIZE;
+		previewItems = items.slice(start, start + CSV_PREVIEW_PAGE_SIZE).map((item) => ({
+			id: item.tmdbId,
+			title: item.title,
+			name: mediaType === 'tv' ? item.title : undefined,
+			poster_path: item.posterPath ?? null,
+			vote_average: 0,
+			release_date: item.year ? `${item.year}-01-01` : undefined,
+			first_air_date: item.year ? `${item.year}-01-01` : undefined
+		}));
+		previewTotalResults = items.length;
+		previewTotalPages = Math.ceil(items.length / CSV_PREVIEW_PAGE_SIZE);
+		previewUnfilteredTotal = csvImport?.totalRows ?? 0;
+		previewDebugData = csvImport
+			? { resolvedCount: csvImport.matchedCount, failedCount: csvImport.unmatchedCount }
+			: undefined;
+	}
+
+	function refreshPreview() {
+		if (isCsvImport) {
+			showCsvImportPreview();
+		} else if (listSourceType === 'external-json') {
+			fetchExternalPreview();
+		} else {
+			fetchPreview();
+		}
+	}
+
 	// Debounced effect for filter changes
 	$effect(() => {
+		// A music list has no TMDB preview: its items appear after the first
+		// refresh, not on a debounced keystroke.
+		if (mediaType === 'music') {
+			clearTimeout(debounceTimer);
+			previewItems = [];
+			previewLoading = false;
+			previewError = null;
+			return;
+		}
+
 		// Deep track filters by serializing (shallow tracking doesn't detect nested property changes)
 		const _filtersJson = JSON.stringify(filters);
 		const _externalConfigJson = JSON.stringify(externalSourceConfig);
@@ -224,11 +298,7 @@
 		clearTimeout(debounceTimer);
 		debounceTimer = setTimeout(() => {
 			previewPage = 1;
-			if (listSourceType === 'external-json') {
-				fetchExternalPreview();
-			} else {
-				fetchPreview();
-			}
+			refreshPreview();
 		}, 300);
 
 		return () => clearTimeout(debounceTimer);
@@ -237,16 +307,23 @@
 	// Fetch on page change (no debounce needed)
 	function handlePageChange(newPage: number) {
 		previewPage = newPage;
-		if (listSourceType === 'external-json') {
-			fetchExternalPreview();
-		} else {
-			fetchPreview();
-		}
+		refreshPreview();
 	}
 
 	// Handle media type change - reset filters
-	function handleMediaTypeChange(newType: 'movie' | 'tv') {
+	function handleMediaTypeChange(newType: SmartListMediaType) {
 		mediaType = newType;
+		// Imported rows were matched for the previous media type.
+		externalSourceConfig.csvImport = undefined;
+		if (newType === 'music') {
+			if (listSourceType !== 'playlist' && listSourceType !== 'musicbrainz-new-releases') {
+				listSourceType = 'playlist';
+			}
+			return;
+		}
+		if (listSourceType === 'playlist' || listSourceType === 'musicbrainz-new-releases') {
+			listSourceType = 'tmdb-discover';
+		}
 		// Reset genre filters since movie/tv have different genres
 		filters = {
 			...filters,
@@ -267,8 +344,30 @@
 	}
 
 	function validateExternalSourceBeforeSave(): string | null {
+		if (mediaType === 'music') {
+			if (listSourceType !== 'playlist' && listSourceType !== 'musicbrainz-new-releases') {
+				return m.smartlists_music_sourceRequired();
+			}
+			if (listSourceType === 'playlist') {
+				const playlistUrl = musicPlaylistUrl.trim();
+				if (!playlistUrl) return m.smartlists_music_playlistRequired();
+				try {
+					new URL(playlistUrl);
+				} catch {
+					return m.smartlists_music_playlistInvalid();
+				}
+			}
+			return null;
+		}
+
 		if (listSourceType !== 'external-json') {
 			return null;
+		}
+
+		if (isCsvImport) {
+			return externalSourceConfig.csvImport?.items.length
+				? null
+				: m.smartlists_csvImport_required();
 		}
 
 		if (presetId) {
@@ -297,6 +396,10 @@
 				) {
 					return 'TMDb list ID must be a numeric ID, slug, or TMDb list URL';
 				}
+			}
+
+			if (presetProvider === 'trakt-list' && !listIdSetting) {
+				return m.smartlists_traktListRequired();
 			}
 
 			return null;
@@ -332,9 +435,9 @@
 		}
 
 		if (selectedFolder.mediaType !== mediaType) {
-			const expectedTypeLabel = mediaType === 'movie' ? 'movie' : 'TV';
-			const folderTypeLabel = selectedFolder.mediaType === 'movie' ? 'movie' : 'TV';
-			return `Selected root folder is a ${folderTypeLabel} folder. Choose a ${expectedTypeLabel} folder.`;
+			const label = (type: string) =>
+				type === 'movie' ? 'movie' : type === 'music' ? 'music' : 'TV';
+			return `Selected root folder is a ${label(selectedFolder.mediaType)} folder. Choose a ${label(mediaType)} folder.`;
 		}
 
 		return null;
@@ -368,16 +471,31 @@
 
 		try {
 			const normalizedDescription = description.trim();
+			const musicConfig =
+				mediaType === 'music'
+					? {
+							url: listSourceType === 'playlist' ? musicPlaylistUrl.trim() : undefined,
+							trackLimit: musicTrackLimit,
+							releaseTypes: musicReleaseTypes,
+							lookbackDays: musicLookbackDays,
+							artistLimit: musicArtistLimit
+						}
+					: isCsvImport
+						? { csvImport: externalSourceConfig.csvImport }
+						: { ...externalSourceConfig, csvImport: undefined };
 			const body = {
 				name,
 				description: normalizedDescription || undefined,
 				mediaType,
 				listSourceType,
-				externalSourceConfig,
-				presetId,
-				presetProvider,
-				presetSettings,
-				filters,
+				externalSourceConfig: musicConfig,
+				// In edit mode a cleared preset must be sent as null: JSON drops undefined,
+				// and an omitted presetId tells the server to keep the stored preset.
+				presetId: mediaType === 'music' ? undefined : (presetId ?? (list ? null : undefined)),
+				presetProvider:
+					mediaType === 'music' ? undefined : (presetProvider ?? (list ? null : undefined)),
+				presetSettings: mediaType === 'music' ? undefined : presetSettings,
+				filters: mediaType === 'music' ? {} : filters,
 				sortBy,
 				itemLimit,
 				excludeInLibrary,
@@ -391,7 +509,7 @@
 			const result = list
 				? await updateSmartList(list.id, body as unknown as Partial<SmartListCreateRequest>)
 				: await createSmartList(body as unknown as SmartListCreateRequest);
-			await goto(`/smartlists/${result.id}`);
+			await goto(resolvePath(`/smartlists/${result.id}`));
 		} catch (e) {
 			toasts.error('Save failed', {
 				description: e instanceof Error ? e.message : 'An error occurred'
@@ -403,9 +521,9 @@
 
 	function handleCancel() {
 		if (list) {
-			goto(`/smartlists/${list.id}`);
+			goto(resolvePath(`/smartlists/${list.id}`));
 		} else {
-			goto('/smartlists');
+			goto(resolvePath('/smartlists'));
 		}
 	}
 
@@ -425,6 +543,8 @@
 		<div class="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
 			{#if mediaType === 'movie'}
 				<Film class="h-7 w-7 shrink-0 text-primary sm:h-8 sm:w-8" />
+			{:else if mediaType === 'music'}
+				<Music class="h-7 w-7 shrink-0 text-accent sm:h-8 sm:w-8" />
 			{:else}
 				<Tv class="h-7 w-7 shrink-0 text-secondary sm:h-8 sm:w-8" />
 			{/if}
@@ -439,25 +559,53 @@
 		</div>
 
 		<div class="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:w-auto">
-			<!-- Media Type Toggle -->
-			<div class="join w-full sm:w-auto">
-				<button
-					class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'movie'
-						? 'btn-active'
-						: ''}"
-					onclick={() => handleMediaTypeChange('movie')}
+			<!-- Media type: fixed once the list exists, so edit shows it as a label -->
+			{#if isEditMode}
+				<div
+					class="flex items-center gap-2 rounded-lg border border-base-300 bg-base-200/40 px-3 py-1.5 text-sm font-medium"
 				>
-					<Film class="h-4 w-4" />
-					{m.common_movies()}
-				</button>
-				<button
-					class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'tv' ? 'btn-active' : ''}"
-					onclick={() => handleMediaTypeChange('tv')}
-				>
-					<Tv class="h-4 w-4" />
-					{m.common_tvShows()}
-				</button>
-			</div>
+					{#if mediaType === 'movie'}
+						<Film class="h-4 w-4 text-primary" />
+						{m.common_movies()}
+					{:else if mediaType === 'music'}
+						<Music class="h-4 w-4 text-accent" />
+						{m.nav_music()}
+					{:else}
+						<Tv class="h-4 w-4 text-secondary" />
+						{m.common_tvShows()}
+					{/if}
+				</div>
+			{:else}
+				<div class="join w-full sm:w-auto">
+					<button
+						class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'movie'
+							? 'btn-active'
+							: ''}"
+						onclick={() => handleMediaTypeChange('movie')}
+					>
+						<Film class="h-4 w-4" />
+						{m.common_movies()}
+					</button>
+					<button
+						class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'tv'
+							? 'btn-active'
+							: ''}"
+						onclick={() => handleMediaTypeChange('tv')}
+					>
+						<Tv class="h-4 w-4" />
+						{m.common_tvShows()}
+					</button>
+					<button
+						class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'music'
+							? 'btn-active'
+							: ''}"
+						onclick={() => handleMediaTypeChange('music')}
+					>
+						<Music class="h-4 w-4" />
+						{m.nav_music()}
+					</button>
+				</div>
+			{/if}
 
 			<button
 				class="btn w-full btn-primary sm:w-auto"
@@ -471,6 +619,12 @@
 				{/if}
 				{isEditMode ? m.smartlists_editor_saveChanges() : m.smartlists_editor_createList()}
 			</button>
+			<!-- Desktop only: mobile already has a bell inline in its own
+			     app-bar header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
 		</div>
 	</div>
 
@@ -491,27 +645,40 @@
 						{description.length}/{maxDescriptionLength}
 						{#if descriptionTooLong}
 							<span class="mt-0.5 text-xs text-error">
-								- Max {maxDescriptionLength} characters.</span
-							>
+								- Max {maxDescriptionLength} characters.
+							</span>
 						{/if}
 					</p>
 				</div>
 			</div>
 
 			<!-- Source Configuration -->
-			<ExternalSourceConfig
-				bind:sourceType={listSourceType}
-				bind:presetId
-				bind:presetProvider
-				bind:presetSettings
-				customUrl={externalSourceConfig.url}
-				customHeaders={externalSourceConfig.headers}
-				{mediaType}
-				onChange={(data) => {
-					externalSourceConfig.url = data.customUrl;
-					externalSourceConfig.headers = data.customHeaders;
-				}}
-			/>
+			{#if mediaType === 'music'}
+				<MusicSourceConfig
+					bind:sourceType={listSourceType}
+					bind:url={musicPlaylistUrl}
+					bind:trackLimit={musicTrackLimit}
+					bind:releaseTypes={musicReleaseTypes}
+					bind:lookbackDays={musicLookbackDays}
+					bind:artistLimit={musicArtistLimit}
+				/>
+			{:else}
+				<ExternalSourceConfig
+					bind:sourceType={listSourceType}
+					bind:presetId
+					bind:presetProvider
+					bind:presetSettings
+					customUrl={externalSourceConfig.url}
+					customHeaders={externalSourceConfig.headers}
+					csvImport={externalSourceConfig.csvImport}
+					{mediaType}
+					onChange={(data) => {
+						externalSourceConfig.url = data.customUrl;
+						externalSourceConfig.headers = data.customHeaders;
+						externalSourceConfig.csvImport = data.csvImport;
+					}}
+				/>
+			{/if}
 
 			<!-- Filters (only for TMDB Discover) -->
 			{#if listSourceType === 'tmdb-discover'}
@@ -545,55 +712,61 @@
 
 		<!-- Right Panel: Preview -->
 		<div class="w-full lg:w-3/5">
-			<PreviewPanel
-				items={previewItems}
-				loading={previewLoading}
-				error={previewError}
-				page={previewPage}
-				totalResults={previewTotalResults}
-				totalPages={previewTotalPages}
-				{mediaType}
-				itemLimit={effectivePreviewItemLimit}
-				unfilteredTotal={previewUnfilteredTotal}
-				onPageChange={handlePageChange}
-				onRetry={() => {
-					if (listSourceType === 'external-json') {
-						fetchExternalPreview();
-					} else {
-						fetchPreview();
-					}
-				}}
-				debugData={{
-					timestamp: new Date().toISOString(),
-					listType: listSourceType,
-					configuration: {
-						mediaType,
-						filters: filters as Record<string, unknown>,
-						sortBy,
-						itemLimit: effectivePreviewItemLimit,
-						excludeInLibrary,
-						listSourceType,
-						presetId,
-						presetProvider,
-						externalSourceConfig
-					},
-					pagination: {
-						page: previewPage,
-						totalPages: previewTotalPages,
-						totalResults: previewTotalResults,
-						unfilteredTotal: previewUnfilteredTotal
-					},
-					items: previewItems,
-					failedItems: previewDebugData?.failedItems,
-					metadata: previewDebugData
-						? {
-								resolvedCount: previewDebugData.resolvedCount,
-								failedCount: previewDebugData.failedCount,
-								duplicatesRemoved: previewDebugData.duplicatesRemoved
-							}
-						: undefined
-				}}
-			/>
+			{#if mediaType === 'music'}
+				<div class="rounded-lg border border-dashed border-base-300 bg-base-200/30 p-6">
+					<div class="mb-2 flex items-center gap-2 font-medium">
+						<Music class="h-5 w-5 text-accent" />
+						{m.smartlists_music_fillsOnSaveTitle()}
+					</div>
+					<p class="text-sm text-base-content/70">
+						{m.smartlists_music_fillsOnSaveBody()}
+					</p>
+				</div>
+			{:else}
+				<PreviewPanel
+					items={previewItems}
+					loading={previewLoading}
+					error={previewError}
+					page={previewPage}
+					totalResults={previewTotalResults}
+					totalPages={previewTotalPages}
+					{mediaType}
+					itemLimit={effectivePreviewItemLimit}
+					unfilteredTotal={previewUnfilteredTotal}
+					onPageChange={handlePageChange}
+					onRetry={refreshPreview}
+					debugData={{
+						timestamp: new Date().toISOString(),
+						listType: listSourceType,
+						configuration: {
+							mediaType,
+							filters: filters as Record<string, unknown>,
+							sortBy,
+							itemLimit: effectivePreviewItemLimit,
+							excludeInLibrary,
+							listSourceType,
+							presetId,
+							presetProvider,
+							externalSourceConfig
+						},
+						pagination: {
+							page: previewPage,
+							totalPages: previewTotalPages,
+							totalResults: previewTotalResults,
+							unfilteredTotal: previewUnfilteredTotal
+						},
+						items: previewItems,
+						failedItems: previewDebugData?.failedItems,
+						metadata: previewDebugData
+							? {
+									resolvedCount: previewDebugData.resolvedCount,
+									failedCount: previewDebugData.failedCount,
+									duplicatesRemoved: previewDebugData.duplicatesRemoved
+								}
+							: undefined
+					}}
+				/>
+			{/if}
 		</div>
 	</div>
 </div>

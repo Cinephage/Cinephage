@@ -6,6 +6,7 @@
  */
 
 import { db } from '#lib/server/db/index.js';
+import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 import {
 	smartLists,
 	smartListItems,
@@ -21,7 +22,8 @@ import {
 import { eq, and, desc, asc, sql, lt, inArray } from 'drizzle-orm';
 import { tmdb, type DiscoverParams, type DiscoverItem } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { todayDateString } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
+import { appendUniqueById } from './discover-pages.js';
 
 const logger = createChildLogger({ logDomain: 'monitoring' as const });
 import { ValidationError } from '#lib/errors/index.js';
@@ -48,16 +50,32 @@ import type {
 	BulkAddResult
 } from './types.js';
 import { providerRegistry } from './providers/ProviderRegistry.js';
+import { CSV_IMPORT_PROVIDER } from './providers/CsvImportProvider.js';
+import type { CsvImportSnapshot } from './import/types.js';
 import { externalIdResolver } from './ExternalIdResolver.js';
 import { presetService } from './presets/PresetService.js';
 import type { ExternalListItem } from './providers/types.js';
+import { addMusicItem } from './music/add.js';
+import { refreshMusicList } from './music/refresh.js';
+import { musicSourceConfigError } from './music/types.js';
 
 type SmartListExternalSourceConfig = {
 	url?: string;
 	headers?: Record<string, string>;
 	listId?: string;
 	username?: string;
+	/** Music playlist: how many tracks to resolve per refresh. */
+	trackLimit?: number;
+	/** Music new releases: release-group types, lookback and artist bound. */
+	releaseTypes?: string[];
+	lookbackDays?: number;
+	artistLimit?: number;
+	/** CSV import: titles resolved from an uploaded Letterboxd/IMDb export. */
+	csvImport?: CsvImportSnapshot;
 };
+
+/** A movie/TV list row: those paths only ever see rows with a TMDB id. */
+type VideoSmartListItem = SmartListItemRecord & { tmdbId: number };
 
 export class SmartListService {
 	private static instance: SmartListService | null = null;
@@ -81,7 +99,8 @@ export class SmartListService {
 			Date.now() + (input.refreshIntervalHours ?? 24) * 60 * 60 * 1000
 		).toISOString();
 
-		const listSourceType = input.listSourceType ?? 'tmdb-discover';
+		const listSourceType =
+			input.listSourceType ?? (input.mediaType === 'music' ? 'playlist' : 'tmdb-discover');
 		const externalSourceConfig = this.resolveExternalSourceConfig({
 			listSourceType,
 			presetId: input.presetId,
@@ -91,9 +110,16 @@ export class SmartListService {
 		this.validateExternalSourceConfiguration({
 			listSourceType,
 			presetId: input.presetId,
+			presetProvider: input.presetProvider,
 			presetSettings: input.presetSettings,
 			externalSourceConfig
 		});
+		const musicError = musicSourceConfigError({
+			mediaType: input.mediaType,
+			listSourceType,
+			externalSourceConfig
+		});
+		if (musicError) throw new ValidationError(musicError);
 
 		const [result] = await db
 			.insert(smartLists)
@@ -171,17 +197,44 @@ export class SmartListService {
 		}
 		if (input.enabled !== undefined) updates.enabled = input.enabled;
 		if (input.listSourceType !== undefined) updates.listSourceType = input.listSourceType;
+		// undefined = keep the stored value; null = clear it.
 		if (input.presetId !== undefined) updates.presetId = input.presetId;
 		if (input.presetProvider !== undefined) updates.presetProvider = input.presetProvider;
 		if (input.presetSettings !== undefined) updates.presetSettings = input.presetSettings;
+		if (input.presetProvider === CSV_IMPORT_PROVIDER) {
+			// A CSV import replaces any preset the list used before.
+			updates.presetId = null;
+			updates.presetSettings = {};
+		} else if (
+			existing.presetProvider === CSV_IMPORT_PROVIDER &&
+			input.presetProvider === undefined &&
+			input.presetId === undefined &&
+			input.externalSourceConfig !== undefined
+		) {
+			// Switched from a CSV import to a custom URL by a client that omits the provider.
+			updates.presetProvider = null;
+		}
+		if (input.presetId === null) {
+			// Clearing the preset clears what only made sense with it.
+			if (input.presetProvider === undefined) updates.presetProvider = null;
+			if (input.presetSettings === undefined) updates.presetSettings = {};
+		}
+		const effectivePresetId =
+			(updates.presetId !== undefined ? updates.presetId : existing.presetId) ?? undefined;
+		const effectivePresetProvider =
+			(updates.presetProvider !== undefined ? updates.presetProvider : existing.presetProvider) ??
+			undefined;
+		const effectivePresetSettings =
+			(updates.presetSettings !== undefined ? updates.presetSettings : existing.presetSettings) ??
+			undefined;
 
 		if (input.externalSourceConfig !== undefined) {
 			updates.externalSourceConfig = this.resolveExternalSourceConfig({
 				listSourceType: (input.listSourceType ?? existing.listSourceType) as string,
-				presetId: input.presetId ?? existing.presetId ?? undefined,
+				presetId: effectivePresetId,
 				inputConfig: input.externalSourceConfig as SmartListExternalSourceConfig | undefined
 			});
-		} else if (input.presetId !== undefined && existing.listSourceType === 'external-json') {
+		} else if (input.presetId && existing.listSourceType === 'external-json') {
 			const resolved = this.resolveExternalSourceConfig({
 				listSourceType: existing.listSourceType as string,
 				presetId: input.presetId,
@@ -195,14 +248,19 @@ export class SmartListService {
 
 		this.validateExternalSourceConfiguration({
 			listSourceType: (updates.listSourceType ?? existing.listSourceType) as string,
-			presetId: updates.presetId ?? existing.presetId ?? undefined,
-			presetSettings:
-				((updates.presetSettings ?? existing.presetSettings) as
-					Record<string, unknown> | undefined) ?? undefined,
+			presetId: effectivePresetId,
+			presetProvider: effectivePresetProvider,
+			presetSettings: effectivePresetSettings as Record<string, unknown> | undefined,
 			externalSourceConfig:
 				((updates.externalSourceConfig ?? existing.externalSourceConfig) as
 					SmartListExternalSourceConfig | undefined) ?? undefined
 		});
+		const musicError = musicSourceConfigError({
+			mediaType: existing.mediaType,
+			listSourceType: (updates.listSourceType ?? existing.listSourceType) as string,
+			externalSourceConfig: updates.externalSourceConfig ?? existing.externalSourceConfig
+		});
+		if (musicError) throw new ValidationError(musicError);
 
 		const [result] = await db
 			.update(smartLists)
@@ -253,21 +311,14 @@ export class SmartListService {
 			const presetUrl = presetService.getListUrl(presetId, inputConfig?.url);
 			if (presetUrl) {
 				return {
-					url: presetUrl,
-					headers: inputConfig?.headers,
-					listId: inputConfig?.listId,
-					username: inputConfig?.username
+					...inputConfig,
+					url: presetUrl
 				};
 			}
 		}
 
 		if (fallbackToInput && inputConfig) {
-			return {
-				url: inputConfig.url,
-				headers: inputConfig.headers,
-				listId: inputConfig.listId,
-				username: inputConfig.username
-			};
+			return { ...inputConfig };
 		}
 
 		return undefined;
@@ -276,15 +327,24 @@ export class SmartListService {
 	private validateExternalSourceConfiguration({
 		listSourceType,
 		presetId,
+		presetProvider,
 		presetSettings,
 		externalSourceConfig
 	}: {
 		listSourceType: string;
 		presetId?: string;
+		presetProvider?: string;
 		presetSettings?: Record<string, unknown>;
 		externalSourceConfig?: SmartListExternalSourceConfig;
 	}): void {
 		if (listSourceType !== 'external-json') {
+			return;
+		}
+
+		if (!presetId && presetProvider === CSV_IMPORT_PROVIDER) {
+			if (!providerRegistry.validateConfig(CSV_IMPORT_PROVIDER, externalSourceConfig ?? {})) {
+				throw new ValidationError('Import a CSV file with at least one matched title');
+			}
 			return;
 		}
 
@@ -338,6 +398,10 @@ export class SmartListService {
 			}
 		}
 
+		if (providerType === 'trakt-list' && !String(providerConfig.listId ?? '').trim()) {
+			throw new ValidationError('The address of the Trakt list is required');
+		}
+
 		const provider = providerRegistry.get(providerType);
 		if (!provider) {
 			throw new ValidationError(`External provider '${providerType}' is not available`, {
@@ -358,6 +422,12 @@ export class SmartListService {
 				);
 			}
 
+			if (providerType === 'trakt-list') {
+				throw new ValidationError(
+					"Trakt list must be its address on trakt.tv, or look like 'username/list-name'"
+				);
+			}
+
 			throw new ValidationError(`Invalid configuration for external provider '${providerType}'`, {
 				providerType
 			});
@@ -373,6 +443,10 @@ export class SmartListService {
 
 		if (!list) {
 			throw new Error(`Smart list not found: ${id}`);
+		}
+
+		if (list.mediaType === 'music') {
+			return refreshMusicList(list, refreshType);
 		}
 
 		// Route to appropriate refresh method based on source type
@@ -412,7 +486,7 @@ export class SmartListService {
 
 			// Fetch from TMDB (paginated to get itemLimit items)
 			const items = await this.fetchDiscoverItems(
-				list.mediaType as 'movie' | 'tv',
+				list.mediaType as SmartListMediaType,
 				params,
 				list.itemLimit
 			);
@@ -421,7 +495,9 @@ export class SmartListService {
 			const existingItems = await db.query.smartListItems.findMany({
 				where: eq(smartListItems.smartListId, id)
 			});
-			const existingTmdbIds = new Set(existingItems.map((item) => item.tmdbId));
+			const existingTmdbIds = new Set(
+				existingItems.map((item) => item.tmdbId).filter((id): id is number => id != null)
+			);
 
 			// Process items
 			let itemsNew = 0;
@@ -442,7 +518,7 @@ export class SmartListService {
 
 					itemsToInsert.push({
 						smartListId: id,
-						mediaType: list.mediaType as 'movie' | 'tv',
+						mediaType: list.mediaType as SmartListMediaType,
 						tmdbId: item.id,
 						title: title ?? 'Unknown',
 						originalTitle: list.mediaType === 'movie' ? item.original_title : item.original_name,
@@ -490,7 +566,7 @@ export class SmartListService {
 
 			// Mark items not in new results as removed (but don't delete them)
 			for (const existing of existingItems) {
-				if (!newTmdbIds.has(existing.tmdbId)) {
+				if (existing.tmdbId != null && !newTmdbIds.has(existing.tmdbId)) {
 					itemsRemoved++;
 					// We keep the items but they won't appear in position-based queries
 					await db
@@ -504,7 +580,7 @@ export class SmartListService {
 			}
 
 			// Update library status for all items
-			await this.updateLibraryStatus(id, list.mediaType as 'movie' | 'tv');
+			await this.updateLibraryStatus(id, list.mediaType as SmartListMediaType);
 
 			// Handle auto-add if enabled
 			let itemsAutoAdded = 0;
@@ -661,11 +737,16 @@ export class SmartListService {
 			inLibrary,
 			isExcluded = false,
 			includeExcluded = false,
-			query
+			query,
+			activeOnly = false
 		} = options;
 		const offset = (page - 1) * limit;
 
 		const conditions = [eq(smartListItems.smartListId, id)];
+
+		if (activeOnly) {
+			conditions.push(lt(smartListItems.position, 9999));
+		}
 
 		if (!includeExcluded) {
 			conditions.push(eq(smartListItems.isExcluded, isExcluded));
@@ -681,7 +762,7 @@ export class SmartListService {
 		if (trimmedQuery) {
 			const pattern = `%${trimmedQuery}%`;
 			conditions.push(
-				sql`(${smartListItems.title} LIKE ${pattern} OR ${smartListItems.originalTitle} LIKE ${pattern})`
+				sql`(${smartListItems.title} LIKE ${pattern} OR ${smartListItems.originalTitle} LIKE ${pattern} OR ${smartListItems.artistName} LIKE ${pattern})`
 			);
 		}
 
@@ -761,6 +842,32 @@ export class SmartListService {
 		}
 	}
 
+	/**
+	 * Music items have no TMDB id, so the UI acts on the row id. Exclusions are
+	 * per row; there is no list-level id array for a release group.
+	 */
+	async excludeItemById(smartListId: string, itemId: string): Promise<void> {
+		await db
+			.update(smartListItems)
+			.set({
+				isExcluded: true,
+				excludedAt: new Date().toISOString(),
+				updatedAt: new Date().toISOString()
+			})
+			.where(and(eq(smartListItems.smartListId, smartListId), eq(smartListItems.id, itemId)));
+	}
+
+	async includeItemById(smartListId: string, itemId: string): Promise<void> {
+		await db
+			.update(smartListItems)
+			.set({
+				isExcluded: false,
+				excludedAt: null,
+				updatedAt: new Date().toISOString()
+			})
+			.where(and(eq(smartListItems.smartListId, smartListId), eq(smartListItems.id, itemId)));
+	}
+
 	async addItemToLibrary(
 		smartListId: string,
 		itemId: string,
@@ -778,14 +885,22 @@ export class SmartListService {
 			return { success: false, error: 'Item already in library' };
 		}
 
-		const blockedIds = await getBlockedTmdbIdSet((item.mediaType as 'movie' | 'tv') ?? 'all');
-		if (blockedIds.has(item.tmdbId)) {
-			return { success: false, error: 'Media is blocked' };
-		}
-
 		const list = await this.getSmartList(smartListId);
 		if (!list) {
 			return { success: false, error: 'Smart list not found' };
+		}
+
+		if (item.mediaType === 'music') {
+			return addMusicItem(list, item);
+		}
+
+		if (item.tmdbId == null) {
+			return { success: false, error: 'Item has no TMDB id' };
+		}
+
+		const blockedIds = await getBlockedTmdbIdSet((item.mediaType as SmartListMediaType) ?? 'all');
+		if (blockedIds.has(item.tmdbId)) {
+			return { success: false, error: 'Media is blocked' };
 		}
 
 		try {
@@ -1257,13 +1372,15 @@ export class SmartListService {
 	}
 
 	private async fetchDiscoverItems(
-		mediaType: 'movie' | 'tv',
+		mediaType: SmartListMediaType,
 		params: DiscoverParams,
 		limit: number
 	): Promise<DiscoverItem[]> {
 		const items: DiscoverItem[] = [];
+		const seen = new Set<number>();
 		let page = 1;
-		const maxPages = Math.ceil(limit / 20); // TMDB returns 20 per page
+		// TMDB returns 20 per page; one spare page makes up for titles repeated across pages
+		const maxPages = Math.ceil(limit / 20) + 1;
 
 		while (items.length < limit && page <= maxPages) {
 			const response =
@@ -1271,23 +1388,28 @@ export class SmartListService {
 					? await tmdb.discoverMovies({ ...params, page })
 					: await tmdb.discoverTv({ ...params, page });
 
-			items.push(...response.results);
+			appendUniqueById(items, response.results, seen, limit);
 
 			if (page >= response.total_pages) break;
 			page++;
 		}
 
-		return items.slice(0, limit);
+		return items;
 	}
 
-	private async updateLibraryStatus(smartListId: string, mediaType: 'movie' | 'tv'): Promise<void> {
+	private async updateLibraryStatus(
+		smartListId: string,
+		mediaType: SmartListMediaType
+	): Promise<void> {
 		const items = await db.query.smartListItems.findMany({
 			where: eq(smartListItems.smartListId, smartListId)
 		});
 
 		if (items.length === 0) return;
 
-		const tmdbIds = [...new Set(items.map((i) => i.tmdbId))];
+		const tmdbIds = [
+			...new Set(items.map((i) => i.tmdbId).filter((id): id is number => id != null))
+		];
 
 		// Batch-fetch all library entries for these tmdbIds in one query
 		const libraryMap = new Map<number, string>();
@@ -1309,6 +1431,7 @@ export class SmartListService {
 
 		// Update items with in-memory lookup
 		for (const item of items) {
+			if (item.tmdbId == null) continue;
 			const libraryId = libraryMap.get(item.tmdbId) ?? null;
 			const inLibrary = libraryId !== null;
 
@@ -1337,7 +1460,12 @@ export class SmartListService {
 			return { added: 0 };
 		}
 
-		const mediaType = list.mediaType as 'movie' | 'tv';
+		const mediaType = list.mediaType as SmartListMediaType;
+
+		if (mediaType === 'music') {
+			// The music refresh owns its auto-add; this path is the video one.
+			return { added: 0 };
+		}
 
 		// Validate root folder exists and matches media type
 		try {
@@ -1372,8 +1500,10 @@ export class SmartListService {
 		}
 
 		const blockedIds = await getBlockedTmdbIdSet(mediaType);
-		const safeItems =
-			blockedIds.size > 0 ? itemsToAdd.filter((item) => !blockedIds.has(item.tmdbId)) : itemsToAdd;
+		const safeItems = itemsToAdd.filter(
+			(item): item is VideoSmartListItem =>
+				item.tmdbId != null && (blockedIds.size === 0 || !blockedIds.has(item.tmdbId))
+		);
 
 		if (safeItems.length === 0) {
 			return { added: 0 };
@@ -1428,7 +1558,7 @@ export class SmartListService {
 	}
 
 	private async autoAddMovies(
-		items: SmartListItemRecord[],
+		items: VideoSmartListItem[],
 		list: SmartListRecord,
 		scoringProfileId: string,
 		monitored: boolean,
@@ -1593,7 +1723,7 @@ export class SmartListService {
 	}
 
 	private async autoAddSeries(
-		items: SmartListItemRecord[],
+		items: VideoSmartListItem[],
 		list: SmartListRecord,
 		scoringProfileId: string,
 		monitored: boolean,
@@ -1829,18 +1959,6 @@ export class SmartListService {
 
 						if (episodesToInsert.length > 0) {
 							await db.insert(episodes).values(episodesToInsert).onConflictDoNothing();
-							// Only count aired episodes (exclude specials and unaired)
-							const today = todayDateString();
-							const airedCount = episodesToInsert.filter(
-								(ep) =>
-									ep.seasonNumber !== 0 && ep.airDate && ep.airDate !== '' && ep.airDate <= today
-							).length;
-
-							// Update season episodeCount to only aired episodes
-							await db
-								.update(seasons)
-								.set({ episodeCount: airedCount })
-								.where(eq(seasons.id, newSeason.id));
 						}
 					}
 				} catch (_err) {
@@ -1854,23 +1972,7 @@ export class SmartListService {
 				}
 			}
 
-			// Update series episode count (only count aired episodes)
-			const today = todayDateString();
-			const isAired = (ep: typeof episodes.$inferSelect) =>
-				Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-			const allSeriesEpisodes = await db
-				.select()
-				.from(episodes)
-				.where(eq(episodes.seriesId, seriesId));
-			const airedEpisodes = allSeriesEpisodes.filter((e) => e.seasonNumber !== 0 && isAired(e));
-
-			await db
-				.update(series)
-				.set({
-					episodeCount: airedEpisodes.length
-				})
-				.where(eq(series.id, seriesId));
+			await refreshEpisodeCounts(seriesId);
 		} catch (error) {
 			logger.error(
 				{
@@ -1989,8 +2091,8 @@ export class SmartListService {
 
 			// Resolve external items to TMDB items
 			const resolvedItems = await this.resolveExternalItems(
-				externalResult.items,
-				list.mediaType as 'movie' | 'tv',
+				externalResult.items.filter((item) => !item.mediaType || item.mediaType === list.mediaType),
+				list.mediaType as SmartListMediaType,
 				id
 			);
 
@@ -2007,7 +2109,9 @@ export class SmartListService {
 			const existingItems = await db.query.smartListItems.findMany({
 				where: eq(smartListItems.smartListId, id)
 			});
-			const existingTmdbIds = new Set(existingItems.map((item) => item.tmdbId));
+			const existingTmdbIds = new Set(
+				existingItems.map((item) => item.tmdbId).filter((id): id is number => id != null)
+			);
 
 			// Process items
 			let itemsNew = 0;
@@ -2025,7 +2129,7 @@ export class SmartListService {
 					itemsNew++;
 					itemsToInsert.push({
 						smartListId: id,
-						mediaType: list.mediaType as 'movie' | 'tv',
+						mediaType: list.mediaType as SmartListMediaType,
 						tmdbId: item.tmdbId,
 						title: item.title,
 						originalTitle: item.title,
@@ -2072,7 +2176,7 @@ export class SmartListService {
 
 			// Mark items not in new results as removed
 			for (const existing of existingItems) {
-				if (!newTmdbIds.has(existing.tmdbId)) {
+				if (existing.tmdbId != null && !newTmdbIds.has(existing.tmdbId)) {
 					itemsRemoved++;
 					await db
 						.update(smartListItems)
@@ -2085,7 +2189,7 @@ export class SmartListService {
 			}
 
 			// Update library status for all items
-			await this.updateLibraryStatus(id, list.mediaType as 'movie' | 'tv');
+			await this.updateLibraryStatus(id, list.mediaType as SmartListMediaType);
 
 			// Handle auto-add if enabled
 			let itemsAutoAdded = 0;
@@ -2209,7 +2313,7 @@ export class SmartListService {
 	 */
 	private async resolveExternalItems(
 		items: ExternalListItem[],
-		mediaType: 'movie' | 'tv',
+		mediaType: SmartListMediaType,
 		listId: string
 	): Promise<
 		Array<{

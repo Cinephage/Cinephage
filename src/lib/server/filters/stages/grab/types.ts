@@ -1,5 +1,6 @@
 import type { ScoringProfile, ScoringResult } from '#lib/server/scoring/types.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
+import type { DesiredQuality } from '#lib/types/library.js';
 import type { DecisionAudit } from '../../types.js';
 
 export type UpgradeStatus = 'new' | 'upgrade' | 'sidegrade' | 'downgrade' | 'blocked' | 'rejected';
@@ -18,7 +19,8 @@ export type RejectionType =
 	| 'not_upgrade'
 	| 'upgrades_disabled'
 	| 'pending_delay'
-	| 'missing_required_format';
+	| 'missing_required_format'
+	| 'desired_quality';
 
 export interface ReleaseInfo {
 	title: string;
@@ -32,6 +34,12 @@ export interface ReleaseInfo {
 	category?: string;
 	/** When the release was first published on the indexer */
 	publishDate?: Date;
+	/**
+	 * Seeding requirement the tracker declared for this release (Cardigann
+	 * `minimumratio` / `minimumseedtime`). Seed time is in minutes.
+	 */
+	minimumRatio?: number;
+	minimumSeedTime?: number;
 	/** External IDs asserted by the indexer/search result, when available. */
 	tmdbId?: number;
 	imdbId?: string;
@@ -107,8 +115,8 @@ export interface GrabDecisionOptions {
 	/**
 	 * Explicit hard-override (admin "override rejected release" flows). When
 	 * true, the hard stages (blocklist, duplicate-hash, media-occupancy) are
-	 * skipped. Plain manual grabs set `force` to skip policy only - they must
-	 * still pass identity and the hard stages. Identity ignores this flag
+	 * skipped. A manual grab (`isAutomatic: false`) gets this treatment
+	 * automatically - see `skipsHardStages`. Identity ignores this flag
 	 * entirely and always runs.
 	 */
 	overrideHardStages?: boolean;
@@ -125,6 +133,8 @@ export interface GrabDecisionContext {
 	options: GrabDecisionOptions;
 	/** Per-movie desired qualities (multi-quality mode). Movies only. */
 	desiredQualities?: Resolution[];
+	/** The title's resolution ceiling; nothing above it is grabbed. */
+	maxResolution?: DesiredQuality | null;
 	/** Identity facts about the target; drives the hard IdentityStage. */
 	targetInfo?: TargetIdentityInfo;
 	computed: {

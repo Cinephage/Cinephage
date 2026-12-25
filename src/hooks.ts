@@ -1,4 +1,5 @@
 import type { Reroute } from '@sveltejs/kit/hooks';
+import { stripBase, withBase } from '#lib/paths.js';
 
 /**
  * Universal hooks (shared by client and server) - this is the only file
@@ -17,9 +18,13 @@ import type { Reroute } from '@sveltejs/kit/hooks';
 // folder names used here (e.g. `qualityprofile`). SvelteKit's file-based
 // router is case-sensitive, so normalize arr-compat path casing here,
 // before routing happens, to match real arr behavior.
+//
+// `url.pathname` includes the BASE_PATH prefix (SvelteKit strips it after
+// reroute), so only the part after it is lowercased.
 export const reroute: Reroute = ({ url }) => {
-	if (url.pathname.startsWith('/api/radarr/') || url.pathname.startsWith('/api/sonarr/')) {
-		return url.pathname.toLowerCase();
+	const path = stripBase(url.pathname);
+	if (path.startsWith('/api/radarr/') || path.startsWith('/api/sonarr/')) {
+		return withBase(path.toLowerCase());
 	}
 	return url.pathname;
 };

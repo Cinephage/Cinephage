@@ -8,14 +8,20 @@ function createEvent(
 	options: {
 		authenticatedUser?: boolean;
 		apiKey?: boolean;
+		livePlayToken?: boolean;
+		livePlayTokenSessionId?: string;
 		userAgent?: string;
+		/** Simulates a peer the adapter cannot attribute (no socket address). */
+		unattributable?: boolean;
+		/** A forwarded peer header as a reverse proxy would send it. */
+		forwardedFor?: string;
 	} = {}
 ): RequestEvent {
-	const request = new Request(`http://localhost${pathname}`, {
-		headers: {
-			'user-agent': options.userAgent ?? 'vitest-agent'
-		}
-	});
+	const headers: Record<string, string> = {
+		'user-agent': options.userAgent ?? 'vitest-agent'
+	};
+	if (options.forwardedFor) headers['x-forwarded-for'] = options.forwardedFor;
+	const request = new Request(`http://localhost${pathname}`, { headers });
 
 	return {
 		request,
@@ -42,13 +48,37 @@ function createEvent(
 				: null,
 			session: null,
 			apiKey: options.apiKey ? 'test-api-key' : null,
+			livePlayToken: options.livePlayToken,
+			livePlayTokenSessionId: options.livePlayToken
+				? (options.livePlayTokenSessionId ?? 'live-session-default')
+				: undefined,
 			apiKeyPermissions: null
 		},
-		getClientAddress: () => '127.0.0.1'
+		getClientAddress: () =>
+			options.unattributable ? (undefined as unknown as string) : '127.0.0.1'
 	} as unknown as RequestEvent;
 }
 
 describe('checkApiRateLimit', () => {
+	it('does not throw when the peer address cannot be resolved', () => {
+		// adapter-node has no socket peer for some transports; getClientAddress()
+		// then returns undefined. Reading .startsWith on it used to throw out of
+		// the request gate, so every such request answered 500 before routing.
+		const userAgent = `unattributable-${Date.now()}`;
+
+		// The forwarded header is what makes the missing address reach
+		// isPrivateIp() - a proxy in front of the app always sends it.
+		expect(() =>
+			checkApiRateLimit(
+				createEvent('/api/system/status', {
+					unattributable: true,
+					userAgent,
+					forwardedFor: '203.0.113.7'
+				})
+			)
+		).not.toThrow();
+	});
+
 	it('does not throttle normal authenticated browsing', () => {
 		// A page load plus its parallel API calls is well under a hundred
 		// requests; the limit must never bite during ordinary use.
@@ -103,6 +133,38 @@ describe('checkApiRateLimit', () => {
 			const response = checkApiRateLimit(
 				createEvent('/api/auth/sign-in/email', {
 					authenticatedUser: false,
+					userAgent
+				})
+			);
+			expect(response).toBeNull();
+		}
+	});
+
+	it('caps play-token live TV stream traffic per playback session', () => {
+		const userAgent = `live-play-token-cap-${Date.now()}`;
+		const sessionId = `live-session-${Date.now()}`;
+		let blocked: Response | null = null;
+		for (let i = 0; i < 241; i++) {
+			blocked = checkApiRateLimit(
+				createEvent('/api/livetv/stream/lineup-1/segment.ts', {
+					livePlayToken: true,
+					livePlayTokenSessionId: sessionId,
+					userAgent
+				})
+			);
+			if (blocked) break;
+		}
+		expect(blocked).not.toBeNull();
+		expect(blocked?.status).toBe(429);
+	});
+
+	it('bypasses shared limiter for play-token live TV stream traffic', () => {
+		const userAgent = `live-play-token-${Date.now()}`;
+
+		for (let i = 0; i < 80; i++) {
+			const response = checkApiRateLimit(
+				createEvent('/api/livetv/stream/lineup-1/segment.ts', {
+					livePlayToken: true,
 					userAgent
 				})
 			);

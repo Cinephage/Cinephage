@@ -16,6 +16,7 @@ import { monitoringSearchService } from '../search/MonitoringSearchService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
+import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 
 const logger = createChildLogger({ module: 'UpgradeMonitorTask', logDomain: 'monitoring' });
 
@@ -97,18 +98,15 @@ export async function executeUpgradeMonitorTask(
 						item.itemType === 'episode'
 							? (episodeSeriesMap.get(item.itemId) ?? undefined)
 							: undefined,
-					status: item.grabbed
-						? 'grabbed'
-						: item.error
-							? 'error'
-							: item.releasesFound > 0
-								? 'found'
-								: 'no_results',
+					status: item.grabbed ? 'grabbed' : item.error ? 'error' : 'no_results',
 					releasesFound: item.releasesFound,
 					releaseGrabbed: item.grabbedRelease,
 					queueItemId: item.queueItemId,
 					isUpgrade: true,
-					errorMessage: item.error,
+					errorMessage: item.error ?? item.notGrabbedReason,
+					indexerId: item.indexerId,
+					indexerName: item.indexerName,
+					indexersQueried: item.indexersQueried,
 					executedAt: executedAt.toISOString()
 				});
 			}
@@ -125,22 +123,32 @@ export async function executeUpgradeMonitorTask(
 						item.itemType === 'episode'
 							? (episodeSeriesMap.get(item.itemId) ?? undefined)
 							: undefined,
-					status: item.grabbed
-						? 'grabbed'
-						: item.error
-							? 'error'
-							: item.releasesFound > 0
-								? 'found'
-								: 'no_results',
+					status: item.grabbed ? 'grabbed' : item.error ? 'error' : 'no_results',
 					releasesFound: item.releasesFound,
 					releaseGrabbed: item.grabbedRelease,
 					queueItemId: item.queueItemId,
 					isUpgrade: true,
-					errorMessage: item.error,
+					errorMessage: item.error ?? item.notGrabbedReason,
+					indexerId: item.indexerId,
+					indexerName: item.indexerName,
+					indexersQueried: item.indexersQueried,
 					executedAt: executedAt.toISOString()
 				});
 			}
 		}
+
+		// Albums have a ladder of their own and only take part when their profile
+		// names a rung to upgrade to, so this is usually an empty pass.
+		ctx?.checkCancelled();
+		const { searchMusicUpgrades } = await import('#lib/server/music/MusicUpgradeSearch.js');
+		const music = await searchMusicUpgrades(ctx?.abortSignal, {
+			ignoreCooldown,
+			cooldownHours,
+			taskHistoryId
+		});
+		itemsProcessed += music.searched;
+		itemsGrabbed += music.grabbed;
+		errors += music.errors;
 
 		logger.info(
 			{
@@ -159,7 +167,9 @@ export async function executeUpgradeMonitorTask(
 			executedAt
 		};
 	} catch (error) {
-		logger.error({ err: error }, '[UpgradeMonitorTask] Task failed');
+		if (!TaskCancelledException.isTaskCancelled(error)) {
+			logger.error({ err: error }, '[UpgradeMonitorTask] Task failed');
+		}
 		throw error;
 	}
 }

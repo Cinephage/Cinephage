@@ -16,7 +16,7 @@ import {
 	type ChannelCategoryRecord,
 	type LivetvChannelRecord
 } from '#lib/server/db/schema.js';
-import { eq, asc, inArray, sql, and } from 'drizzle-orm';
+import { eq, ne, like, asc, inArray, sql, and } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -24,6 +24,9 @@ const logger = createChildLogger({ logDomain: 'livetv' as const });
 import { randomUUID } from 'node:crypto';
 import { normalizeLiveTvChannelName } from '#lib/livetv/channel-name-normalizer.js';
 import { liveTvEvents } from '../LiveTvEvents';
+import { assignLineupNumbers, isLineupChannelNumber } from '#lib/livetv/channel-number.js';
+import { parkLineupNumbers, sortLineupPositions } from './lineup-numbers.js';
+import { AppError, ValidationError } from '#lib/errors/index.js';
 import type {
 	ChannelLineupItemWithDetails,
 	ChannelLineupItemWithBackups,
@@ -84,8 +87,24 @@ function toChannelResponse(
 	if (record.m3uData) {
 		providerData.m3u = record.m3uData;
 	}
+	if (record.cinephageData) {
+		providerData.cinephageLive = record.cinephageData;
+	}
 
 	return providerData;
+}
+
+/**
+ * What two listings of one channel have in common: the words of the name without
+ * its quality. A country prefix stays, `FR| RTL` and `DE| RTL` are two channels.
+ * The name cleaner leaves prefixes alone for playlist channels.
+ */
+function channelNameWords(name: string): string[] {
+	return (
+		normalizeLiveTvChannelName(name, 'm3u')
+			.toLowerCase()
+			.match(/[\p{L}\p{N}+]+/gu) ?? []
+	);
 }
 
 /**
@@ -291,40 +310,61 @@ class ChannelLineupService {
 			return { added: 0, skipped: 0 };
 		}
 
-		// Get existing channel IDs in lineup
-		const existingIds = await this.getLineupChannelIds();
-
-		// Get next position
-		const maxPosResult = await db
-			.select({ maxPos: sql<number>`COALESCE(MAX(position), 0)` })
-			.from(channelLineupItems);
-		let nextPosition = (maxPosResult[0]?.maxPos || 0) + 1;
-
-		let added = 0;
-		let skipped = 0;
-
 		const now = new Date().toISOString();
+		const { added, skipped } = db.transaction(
+			(tx) => {
+				const lineup = tx
+					.select({
+						channelId: channelLineupItems.channelId,
+						channelNumber: channelLineupItems.channelNumber,
+						position: channelLineupItems.position
+					})
+					.from(channelLineupItems)
+					.orderBy(asc(channelLineupItems.position))
+					.all();
+				const existingIds = new Set(lineup.map((row) => row.channelId));
+				let nextPosition = (lineup.at(-1)?.position ?? 0) + 1;
+				const additions = [];
+				for (const channel of request.channels) {
+					if (existingIds.has(channel.channelId)) continue;
+					const provider = tx
+						.select({ number: livetvChannels.number })
+						.from(livetvChannels)
+						.where(
+							and(
+								eq(livetvChannels.id, channel.channelId),
+								eq(livetvChannels.accountId, channel.accountId)
+							)
+						)
+						.get();
+					if (!provider) throw new ValidationError('Channel not found in the specified account');
+					additions.push({ channel, providerNumber: provider.number, position: nextPosition++ });
+					existingIds.add(channel.channelId);
+				}
 
-		for (const channel of request.channels) {
-			// Skip if already in lineup
-			if (existingIds.has(channel.channelId)) {
-				skipped++;
-				continue;
-			}
-
-			await db.insert(channelLineupItems).values({
-				id: randomUUID(),
-				accountId: channel.accountId,
-				channelId: channel.channelId,
-				position: nextPosition++,
-				categoryId: channel.categoryId || null,
-				addedAt: now,
-				updatedAt: now
-			});
-
-			added++;
-			existingIds.add(channel.channelId);
-		}
+				const numbers = assignLineupNumbers(
+					additions,
+					lineup.map((row) => row.channelNumber)
+				);
+				for (const [index, { channel, position }] of additions.entries()) {
+					tx.insert(channelLineupItems)
+						.values({
+							id: randomUUID(),
+							accountId: channel.accountId,
+							channelId: channel.channelId,
+							position,
+							channelNumber: numbers[index],
+							categoryId: channel.categoryId || null,
+							addedAt: now,
+							updatedAt: now
+						})
+						.run();
+				}
+				if (additions.length) sortLineupPositions(tx);
+				return { added: additions.length, skipped: request.channels.length - additions.length };
+			},
+			{ behavior: 'immediate' }
+		);
 
 		logger.info({ added, skipped }, '[ChannelLineupService] Added channels to lineup');
 		if (added > 0) {
@@ -368,36 +408,111 @@ class ChannelLineupService {
 	): Promise<ChannelLineupItemWithDetails | null> {
 		const now = new Date().toISOString();
 
-		await db
-			.update(channelLineupItems)
-			.set({
-				channelNumber: update.channelNumber,
-				customName: update.customName,
-				customLogo: update.customLogo,
-				epgId: update.epgId,
-				epgSourceChannelId: update.epgSourceChannelId,
-				categoryId: update.categoryId,
-				updatedAt: now
-			})
-			.where(eq(channelLineupItems.id, id));
+		const updated = db.transaction(
+			(tx) => {
+				const before = tx
+					.select({
+						channelNumber: channelLineupItems.channelNumber,
+						position: channelLineupItems.position,
+						providerNumber: livetvChannels.number
+					})
+					.from(channelLineupItems)
+					.innerJoin(livetvChannels, eq(channelLineupItems.channelId, livetvChannels.id))
+					.where(eq(channelLineupItems.id, id))
+					.get();
+				if (!before) return false;
+
+				let channelNumber = update.channelNumber;
+				if (channelNumber === null) {
+					const others = tx
+						.select({ id: channelLineupItems.id, number: channelLineupItems.channelNumber })
+						.from(channelLineupItems)
+						.all()
+						.filter((item) => item.id !== id);
+					[channelNumber] = assignLineupNumbers(
+						[{ position: before.position, providerNumber: before.providerNumber }],
+						others.map((item) => item.number)
+					);
+				}
+				if (channelNumber !== undefined && channelNumber !== before.channelNumber) {
+					if (!isLineupChannelNumber(channelNumber)) {
+						throw new ValidationError('Channel number must be a non-negative whole number');
+					}
+					const conflict = tx
+						.select({ id: channelLineupItems.id })
+						.from(channelLineupItems)
+						.where(eq(channelLineupItems.channelNumber, channelNumber))
+						.get();
+					if (conflict) {
+						throw new AppError(
+							`Channel number ${channelNumber} is already in use`,
+							'CHANNEL_NUMBER_CONFLICT',
+							409
+						);
+					}
+				}
+
+				tx.update(channelLineupItems)
+					.set({
+						channelNumber,
+						customName: update.customName,
+						customLogo: update.customLogo,
+						epgId: update.epgId,
+						epgSourceChannelId: update.epgSourceChannelId,
+						categoryId: update.categoryId,
+						updatedAt: now
+					})
+					.where(eq(channelLineupItems.id, id))
+					.run();
+				if (channelNumber !== undefined && channelNumber !== before.channelNumber) {
+					sortLineupPositions(tx);
+				}
+				return true;
+			},
+			{ behavior: 'immediate' }
+		);
+		if (!updated) return null;
 
 		liveTvEvents.emitLineupUpdated();
 		return this.getChannelById(id);
 	}
 
 	/**
-	 * Reorder lineup items
+	 * Give the selected channels their previous number slots in the new order.
 	 */
 	async reorderLineup(itemIds: string[]): Promise<void> {
 		const now = new Date().toISOString();
 
-		// Update positions in order
-		for (let i = 0; i < itemIds.length; i++) {
-			await db
-				.update(channelLineupItems)
-				.set({ position: i + 1, updatedAt: now })
-				.where(eq(channelLineupItems.id, itemIds[i]));
-		}
+		db.transaction(
+			(tx) => {
+				const lineup = tx
+					.select({
+						id: channelLineupItems.id,
+						position: channelLineupItems.position,
+						channelNumber: channelLineupItems.channelNumber
+					})
+					.from(channelLineupItems)
+					.all();
+				const byId = new Map(lineup.map((item) => [item.id, item]));
+				const items = [...new Set(itemIds)].map((id) => byId.get(id)).filter((item) => !!item);
+				const slots = [...items].sort((a, b) => a.channelNumber - b.channelNumber);
+				const moves = items
+					.map((item, index) => ({ item, slot: slots[index] }))
+					.filter(({ item, slot }) => item.id !== slot.id);
+				parkLineupNumbers(
+					tx,
+					moves.map(({ item }) => item.id),
+					lineup.map((item) => item.channelNumber)
+				);
+				for (const { item, slot } of moves) {
+					tx.update(channelLineupItems)
+						.set({ channelNumber: slot.channelNumber, position: slot.position, updatedAt: now })
+						.where(eq(channelLineupItems.id, item.id))
+						.run();
+				}
+			},
+			{ behavior: 'immediate' }
+		);
 
 		logger.info({ count: itemIds.length }, '[ChannelLineupService] Reordered lineup');
 		liveTvEvents.emitLineupUpdated();
@@ -764,6 +879,35 @@ class ChannelLineupService {
 			...item,
 			backups
 		};
+	}
+
+	/**
+	 * Other listings of the same channel in its account. Providers often carry a
+	 * channel several times, once for each quality.
+	 */
+	async getOtherListings(channel: CachedChannel, limit: number): Promise<CachedChannel[]> {
+		const words = channelNameWords(channel.name);
+		if (words.length === 0) return [];
+		const wanted = words.join('');
+
+		// An account may hold tens of thousands of channels: the longest word of
+		// the name leaves few of them to compare. SQLite ignores the case of
+		// plain letters only.
+		const word = words.filter((w) => /^[a-z0-9]+$/.test(w)).sort((a, b) => b.length - a.length)[0];
+		const rows = await db
+			.select()
+			.from(livetvChannels)
+			.where(
+				and(
+					eq(livetvChannels.accountId, channel.accountId),
+					ne(livetvChannels.id, channel.id),
+					word ? like(livetvChannels.name, `%${word}%`) : undefined
+				)
+			);
+		return rows
+			.filter((row) => channelNameWords(row.name).join('') === wanted)
+			.slice(0, limit)
+			.map((row) => toChannelResponse(row, null));
 	}
 
 	/**

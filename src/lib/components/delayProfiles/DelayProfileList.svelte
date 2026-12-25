@@ -162,13 +162,14 @@
 							{/if}
 						</div>
 						<div class="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-base-content/60">
-							<span
-								>{m.settings_quality_delay_torrentPrefix()}
-								{formatDelay(profile.torrentDelay)}</span
-							>
-							<span
-								>{m.settings_quality_delay_usenetPrefix()} {formatDelay(profile.usenetDelay)}</span
-							>
+							<span>
+								{m.settings_quality_delay_torrentPrefix()}
+								{formatDelay(profile.torrentDelay)}
+							</span>
+							<span>
+								{m.settings_quality_delay_usenetPrefix()}
+								{formatDelay(profile.usenetDelay)}
+							</span>
 							{#if profile.preferredProtocol}
 								<span>
 									{m.settings_quality_delay_preferredPrefix()}
@@ -229,7 +230,7 @@
 		</div>
 		<div class="form-control">
 			<label class="label cursor-pointer justify-start gap-3">
-				<input type="checkbox" class="toggle toggle-primary toggle-sm" bind:checked={dpEnabled} />
+				<input type="checkbox" class="toggle toggle-primary" bind:checked={dpEnabled} />
 				<span class="label-text">{m.settings_quality_delay_field_enabled()}</span>
 			</label>
 		</div>
@@ -279,7 +280,7 @@
 			<label class="label cursor-pointer justify-start gap-3">
 				<input
 					type="checkbox"
-					class="toggle toggle-primary toggle-sm"
+					class="toggle toggle-primary"
 					bind:checked={dpBypassIfHighestQuality}
 				/>
 				<span class="label-text">{m.settings_quality_delay_field_bypass4k()}</span>

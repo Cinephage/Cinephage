@@ -10,7 +10,7 @@ const logger = createChildLogger({ module: 'LibraryImportDetectApi', logDomain: 
 
 const detectSchema = z.object({
 	sourcePath: z.string().min(1),
-	mediaType: z.enum(['movie', 'tv']).optional(),
+	mediaType: z.enum(['movie', 'tv', 'music']).optional(),
 	requireFile: z.boolean().optional()
 });
 
@@ -69,7 +69,7 @@ export const POST: RequestHandler = async (event) => {
 			return Response.json(
 				{
 					success: false,
-					error: 'Access denied: Path is outside allowed directories'
+					error: 'Access denied: this is a restricted system path'
 				},
 				{ status: 403 }
 			);

@@ -11,6 +11,7 @@ import { db } from '#lib/server/db/index.js';
 import { rootFolders } from '#lib/server/db/schema.js';
 import { isAppError } from '#lib/errors/index.js';
 import { z } from 'zod';
+import { smartListCsvImportSchema } from '#lib/validation/schemas.js';
 import { eq } from 'drizzle-orm';
 
 const updateSchema = z.object({
@@ -75,19 +76,32 @@ const updateSchema = z.object({
 	refreshIntervalHours: z.number().min(1).max(168).optional(),
 	enabled: z.boolean().optional(),
 	listSourceType: z
-		.enum(['tmdb-discover', 'external-json', 'trakt-list', 'custom-manual'])
+		.enum([
+			'tmdb-discover',
+			'external-json',
+			'trakt-list',
+			'custom-manual',
+			'playlist',
+			'musicbrainz-new-releases'
+		])
 		.optional(),
 	externalSourceConfig: z
 		.object({
 			url: z.string().optional(),
 			headers: z.record(z.string(), z.unknown()).optional(),
 			listId: z.string().optional(),
-			username: z.string().optional()
+			username: z.string().optional(),
+			trackLimit: z.number().int().min(1).max(200).optional(),
+			releaseTypes: z.array(z.string()).optional(),
+			lookbackDays: z.number().int().min(1).max(365).optional(),
+			artistLimit: z.number().int().min(1).max(100).optional(),
+			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),
-	presetId: z.string().optional(),
-	presetProvider: z.string().optional(),
-	presetSettings: z.record(z.string(), z.unknown()).optional()
+	// null clears the preset (switching to a custom URL or another source); omitted keeps it.
+	presetId: z.string().nullable().optional(),
+	presetProvider: z.string().nullable().optional(),
+	presetSettings: z.record(z.string(), z.unknown()).nullable().optional()
 });
 
 export const GET: RequestHandler = async ({ params }) => {
@@ -133,7 +147,8 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 			normalizedData.rootFolderId !== undefined
 				? (normalizedData.rootFolderId ?? '').trim()
 				: (existing.rootFolderId ?? '').trim();
-		const effectiveMediaType = existing.mediaType === 'movie' ? 'movie' : 'tv';
+		const effectiveMediaType =
+			existing.mediaType === 'movie' ? 'movie' : existing.mediaType === 'music' ? 'music' : 'tv';
 
 		if (effectiveAutoAddBehavior !== 'disabled' && !effectiveRootFolderId) {
 			return Response.json(
@@ -158,8 +173,10 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 			}
 
 			if (folder.mediaType !== effectiveMediaType) {
-				const expected = effectiveMediaType === 'movie' ? 'movie' : 'TV';
-				const actual = folder.mediaType === 'movie' ? 'movie' : 'TV';
+				const label = (type: string) =>
+					type === 'movie' ? 'movie' : type === 'music' ? 'music' : 'TV';
+				const expected = label(effectiveMediaType);
+				const actual = label(folder.mediaType);
 				return Response.json(
 					{
 						error: `Selected root folder is a ${actual} folder. Choose a ${expected} folder.`

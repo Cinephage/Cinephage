@@ -1,5 +1,8 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
+	import { withBase } from '#lib/paths.js';
 	import { page } from '$app/state';
+	import type { KindFilter } from '#lib/media-kinds/registry.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import * as m from '#lib/paraglide/messages.js';
 	import { executeRename, reorganizeFolderBatch } from '#lib/api/settings.js';
@@ -46,17 +49,18 @@
 
 	// Filter state
 	let activeTab = $state<'willChange' | 'alreadyCorrect' | 'collisions' | 'errors'>('willChange');
-	let mediaTypeFilter = $state<'all' | 'movie' | 'tv'>('all');
+	let mediaTypeFilter = $state<KindFilter>('all');
 	const hasUnsavedDraft = $derived(page.url.searchParams.get('unsaved') === '1');
 	// returnTo comes from the URL and is bound straight into an href. Svelte
 	// does not filter schemes, so `?returnTo=javascript:...` would run script
 	// in this admin page when the back link is clicked.
 	const returnTo = $derived(
-		safeExternalUrl(page.url.searchParams.get('returnTo')) ?? '/settings/library/naming'
+		safeExternalUrl(page.url.searchParams.get('returnTo')) ??
+			resolvePath('/settings/library/naming')
 	);
 
 	// Load preview on mount
-	let previousMediaTypeFilter = $state<'all' | 'movie' | 'tv' | null>(null);
+	let previousMediaTypeFilter = $state<KindFilter | null>(null);
 	$effect(() => {
 		if (previousMediaTypeFilter !== mediaTypeFilter) {
 			previousMediaTypeFilter = mediaTypeFilter;
@@ -84,7 +88,7 @@
 		confirmPending = false;
 
 		// Kick off scan-status check in parallel with the stream.
-		fetch('/api/library/scan/status')
+		fetch(withBase('/api/library/scan/status'))
 			.then((r) => r.json())
 			.then((s) => {
 				scanInProgress = Boolean(s?.scanning);
@@ -93,7 +97,7 @@
 
 		try {
 			const params = new URLSearchParams({ mediaType: mediaTypeFilter });
-			const res = await fetch(`/api/rename/preview?${params}`);
+			const res = await fetch(withBase(`/api/rename/preview?${params}`));
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
 			const body = res.body;
@@ -359,6 +363,10 @@
 	const totalFiles = $derived(preview?.totalFiles || 0);
 </script>
 
+<svelte:head>
+	<title>{m.settings_naming_rename_heading()} - {m.common_appName()}</title>
+</svelte:head>
+
 <div class="w-full p-3 sm:p-4 lg:p-6">
 	<!-- Header -->
 	<div class="mb-6">
@@ -574,7 +582,7 @@
 		</div>
 
 		<!-- Tabs -->
-		<div role="tablist" class="tabs-boxed tabs mb-4 flex w-full flex-wrap gap-1">
+		<div role="tablist" class="tabs-boxed mb-4 tabs flex w-full flex-wrap gap-1">
 			<button
 				type="button"
 				role="tab"
@@ -606,9 +614,9 @@
 			>
 				<AlertTriangle class="h-4 w-4" />
 				{m.settings_naming_rename_collisions()}
-				<span class="badge badge-sm {counts.collisions > 0 ? 'badge-warning' : 'badge-ghost'}"
-					>{counts.collisions}</span
-				>
+				<span class="badge badge-sm {counts.collisions > 0 ? 'badge-warning' : 'badge-ghost'}">
+					{counts.collisions}
+				</span>
 			</button>
 			<button
 				type="button"
@@ -619,9 +627,9 @@
 			>
 				<FileWarning class="h-4 w-4" />
 				{m.settings_naming_rename_errors()}
-				<span class="badge badge-sm {counts.errors > 0 ? 'badge-error' : 'badge-ghost'}"
-					>{counts.errors}</span
-				>
+				<span class="badge badge-sm {counts.errors > 0 ? 'badge-error' : 'badge-ghost'}">
+					{counts.errors}
+				</span>
 			</button>
 			<button
 				class="btn gap-2 btn-ghost btn-sm"
@@ -694,9 +702,9 @@
 										<p class="truncate text-sm text-base-content/60">{item.currentRelativePath}</p>
 									</div>
 								</div>
-								<span class="badge shrink-0 badge-info"
-									>{m.settings_naming_rename_willChange()}</span
-								>
+								<span class="badge shrink-0 badge-info">
+									{m.settings_naming_rename_willChange()}
+								</span>
 							</div>
 
 							<!-- Path Comparison -->
@@ -704,9 +712,9 @@
 								<div class="flex flex-col gap-1 text-sm">
 									<div class="flex items-center gap-2">
 										<X class="h-4 w-4 shrink-0 text-error" />
-										<span class="shrink-0 text-base-content/50"
-											>{m.settings_naming_rename_current()}:</span
-										>
+										<span class="shrink-0 text-base-content/50">
+											{m.settings_naming_rename_current()}:
+										</span>
 									</div>
 									<code class="font-mono text-xs break-all text-error">
 										{item.currentParentPath}/{item.currentRelativePath}
@@ -718,9 +726,9 @@
 								<div class="flex flex-col gap-1 text-sm">
 									<div class="flex items-center gap-2">
 										<Check class="h-4 w-4 shrink-0 text-success" />
-										<span class="shrink-0 text-base-content/50"
-											>{m.settings_naming_rename_new()}:</span
-										>
+										<span class="shrink-0 text-base-content/50">
+											{m.settings_naming_rename_new()}:
+										</span>
 									</div>
 									<code class="font-mono text-xs break-all text-success">
 										{item.newParentPath}/{item.newRelativePath}
@@ -764,12 +772,12 @@
 										<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
 										<div class="space-y-1">
 											<div>
-												<span class="text-base-content/50"
-													>{m.settings_naming_rename_wouldRenameTo()}:</span
-												>
-												<code class="mt-0.5 block font-mono text-xs break-all"
-													>{item.newRelativePath}</code
-												>
+												<span class="text-base-content/50">
+													{m.settings_naming_rename_wouldRenameTo()}:
+												</span>
+												<code class="mt-0.5 block font-mono text-xs break-all">
+													{item.newRelativePath}
+												</code>
 											</div>
 											{#if item.collisionsWith}
 												<p class="text-sm text-warning">
@@ -785,9 +793,9 @@
 								<div class="mt-3 rounded-lg bg-success/10 p-3">
 									<div class="flex items-center gap-2 text-sm">
 										<CheckCircle class="h-4 w-4 shrink-0 text-success" />
-										<code class="font-mono text-xs break-all"
-											>{item.currentParentPath}/{item.currentRelativePath}</code
-										>
+										<code class="font-mono text-xs break-all">
+											{item.currentParentPath}/{item.currentRelativePath}
+										</code>
 									</div>
 								</div>
 							{:else if activeTab === 'errors'}
@@ -795,9 +803,9 @@
 									<div class="flex items-start gap-2 text-sm">
 										<FileWarning class="mt-0.5 h-4 w-4 shrink-0 text-error" />
 										<div class="space-y-1">
-											<code class="font-mono text-xs break-all"
-												>{item.currentParentPath}/{item.currentRelativePath}</code
-											>
+											<code class="font-mono text-xs break-all">
+												{item.currentParentPath}/{item.currentRelativePath}
+											</code>
 											{#if item.error}
 												<p class="text-sm text-error">{item.error}</p>
 											{/if}

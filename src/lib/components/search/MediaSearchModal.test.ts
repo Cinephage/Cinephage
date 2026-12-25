@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/svelte';
+import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/svelte';
 import MediaSearchModal from './MediaSearchModal.svelte';
 
 const getSeriesMock = vi.hoisted(() => vi.fn());
@@ -16,8 +16,10 @@ vi.mock('#lib/api/indexers.js', () => ({
 	searchReleases: searchReleasesMock
 }));
 
+const grabReleaseMock = vi.hoisted(() => vi.fn());
+
 vi.mock('#lib/api/downloads.js', () => ({
-	grabRelease: vi.fn()
+	grabRelease: grabReleaseMock
 }));
 
 const SERIES_ID = '1a3d9ab6-9bd5-4c40-b8a5-9e035fbaeb49';
@@ -106,5 +108,67 @@ describe('MediaSearchModal', () => {
 
 		await waitFor(() => expect(getSeriesMock).toHaveBeenCalledTimes(2));
 		expect(getSeriesMock).toHaveBeenLastCalledWith(OTHER_SERIES_ID);
+	});
+
+	it('targets the right episode on grab without a resolveEpisodeIds prop (add-to-library flow)', async () => {
+		getSeriesMock.mockResolvedValue({
+			success: true,
+			series: {
+				...seriesResponse().series,
+				seasons: [
+					{
+						episodes: [
+							{ id: 'ep-1-1', seasonNumber: 1, episodeNumber: 1 },
+							{ id: 'ep-1-2', seasonNumber: 1, episodeNumber: 2 }
+						]
+					}
+				]
+			}
+		});
+		searchReleasesMock.mockResolvedValue({
+			releases: [
+				{
+					guid: 'release-1',
+					title: 'Test.Show.S01E02.1080p.WEB-DL-GROUP',
+					downloadUrl: 'http://indexer.example/torrent',
+					size: 2_000_000_000,
+					publishDate: new Date().toISOString(),
+					indexerId: 'indexer-1',
+					indexerName: 'Test Indexer',
+					protocol: 'torrent',
+					torrent: { minimumRatio: 1.1, minimumSeedTime: 4320 },
+					episodeMatch: { season: 1, episodes: [2] }
+				}
+			],
+			meta: { totalResults: 1, searchTimeMs: 1 }
+		});
+		grabReleaseMock.mockResolvedValue({ success: true });
+
+		const { container } = render(MediaSearchModal, {
+			props: { open: true, seriesId: SERIES_ID, onClose: vi.fn() }
+		});
+
+		await waitFor(() =>
+			expect(screen.getAllByText('Test.Show.S01E02.1080p.WEB-DL-GROUP').length).toBeGreaterThan(0)
+		);
+		// The row's grab button is icon-only; the sort toggles share its classes but carry text.
+		const grabButton = [...container.querySelectorAll('button.btn-primary.btn-xs')].find(
+			(button) => button.textContent?.trim() === ''
+		);
+		expect(grabButton).toBeTruthy();
+		await fireEvent.click(grabButton!);
+
+		await waitFor(() => expect(grabReleaseMock).toHaveBeenCalledTimes(1));
+		expect(grabReleaseMock).toHaveBeenCalledWith(
+			expect.objectContaining({
+				seriesId: SERIES_ID,
+				mediaType: 'tv',
+				seasonNumber: 1,
+				episodeIds: ['ep-1-2'],
+				// The tracker's own seeding requirement goes with the grab.
+				minimumRatio: 1.1,
+				minimumSeedTime: 4320
+			})
+		);
 	});
 });

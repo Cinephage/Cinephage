@@ -13,9 +13,9 @@ import type { RequestHandler } from './$types';
 import { createSSEOperationStream } from '#lib/server/sse.js';
 import { db } from '#lib/server/db/index.js';
 import { series, seasons, episodes, episodeFiles } from '#lib/server/db/schema.js';
-import { eq, inArray } from 'drizzle-orm';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
+import { eq } from 'drizzle-orm';
 import { tmdb } from '#lib/server/tmdb.js';
-import { todayDateString } from '#lib/utils/format.js';
 import {
 	enrichAnimeMetadata,
 	persistEnrichmentTitleVariants
@@ -23,7 +23,7 @@ import {
 import {
 	buildDefaultOrderingPlan,
 	persistEpisodePlan,
-	resolveEpisodeGroupPlan,
+	resolveEpisodeOrderingPlan,
 	type SeriesEpisodePlan
 } from '#lib/server/metadata/series-episode-plan.js';
 import { getLibraryScheduler } from '#lib/server/library/library-scheduler.js';
@@ -31,6 +31,11 @@ import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 import { resolveLanguage } from '#lib/server/metadata/metadata-refresh.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import {
+	orderingFromColumns,
+	orderingToColumns,
+	TMDB_ORDERING
+} from '#lib/server/metadata/ordering/types.js';
 import {
 	startRefresh,
 	stopRefresh,
@@ -196,14 +201,27 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				// is stable across refreshes: a stored group that cannot be fetched
 				// leaves the current rows untouched, and an unusable one falls back
 				// to default TMDB ordering instead of wiping into a broken series.
-				const resolution = await resolveEpisodeGroupPlan({
+				const storedOrdering = orderingFromColumns(
+					seriesData.episodeOrdering,
+					seriesData.episodeGroupId
+				);
+				const resolution = await resolveEpisodeOrderingPlan({
 					seriesId: id,
 					tmdbId: seriesData.tmdbId,
-					storedEpisodeGroupId: seriesData.episodeGroupId,
-					selection: 'stored-only'
+					stored: storedOrdering,
+					selection: 'stored-only',
+					externalIds: {
+						tvdbId: externalIds?.tvdb_id || seriesData.tvdbId,
+						imdbId: externalIds?.imdb_id || seriesData.imdbId,
+						tvmazeId: seriesData.tvmazeId
+					},
+					language: fetchLanguage
 				});
+				if (resolution.tvmazeId && resolution.tvmazeId !== seriesData.tvmazeId) {
+					await db.update(series).set({ tvmazeId: resolution.tvmazeId }).where(eq(series.id, id));
+				}
 
-				if (resolution.kind === 'group-unavailable') {
+				if (resolution.kind === 'ordering-unavailable') {
 					const [current] = await db
 						.select({
 							episodeCount: series.episodeCount,
@@ -217,7 +235,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 						episodeCount: current?.episodeCount ?? 0,
 						episodeFileCount: current?.episodeFileCount ?? 0,
 						warning:
-							'Metadata was refreshed, but episode data was left unchanged: the episode group could not be fetched from TMDB. Try again later to keep the current numbering.'
+							'Metadata was refreshed, but episode data was left unchanged: the chosen episode ordering could not be fetched, or does not line up with TMDB yet. Try again later to keep the current numbering.'
 					});
 					return;
 				}
@@ -277,7 +295,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 					resolution.kind === 'default-ordering' ? resolution.fallbackReason : undefined;
 				const failedSeasonNumbers: number[] = [];
 				let rebuildPlan: SeriesEpisodePlan;
-				if (resolution.kind === 'episode-group') {
+				if (resolution.kind === 'alternate-ordering') {
 					rebuildPlan = resolution.plan;
 					// Preserve existing per-season/per-episode monitored choices
 					// across the rebuild instead of recomputing from scratch (which
@@ -305,13 +323,13 @@ export const POST: RequestHandler = async ({ params, request }) => {
 					if (fallbackReason) {
 						logger.warn(
 							{ seriesId: id, tmdbId: seriesData.tmdbId, reason: fallbackReason },
-							'[RefreshSeries] Episode group unusable; rebuilding with default TMDB ordering'
+							'[RefreshSeries] Stored ordering unusable; rebuilding with default TMDB ordering'
 						);
 					}
-					// A group -> default fallback renumbers the series; clear the
-					// stored group so future refreshes stay stable under default.
-					if (seriesData.episodeGroupId) {
-						await db.update(series).set({ episodeGroupId: null }).where(eq(series.id, id));
+					// An alternate -> default fallback renumbers the series; store
+					// TMDB order so future refreshes stay stable under default.
+					if (storedOrdering.source !== 'tmdb') {
+						await db.update(series).set(orderingToColumns(TMDB_ORDERING)).where(eq(series.id, id));
 					}
 					const built = await buildDefaultOrderingPlan({
 						seriesId: id,
@@ -339,94 +357,28 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				// Rebuild atomically: the wipe commits together with the
 				// replacements, so a failure anywhere leaves the previous rows
 				// intact instead of a half-rebuilt series.
-				persistEpisodePlan(id, rebuildPlan, { wipe: true });
+				persistEpisodePlan(id, rebuildPlan, {
+					wipe: true,
+					preserveSeasonNumbers: failedSeasonNumbers
+				});
 
 				// A group -> default fallback renumbers the series; queue a rescan
-				// so existing files re-match under the new numbering.
+				// so files that were never linked get picked up under the new
+				// numbering (links that already exist follow their episode).
 				if (
 					resolution.kind === 'default-ordering' &&
-					seriesData.episodeGroupId &&
+					storedOrdering.source !== 'tmdb' &&
 					fileEpNumbers.size > 0 &&
 					seriesData.rootFolderId
 				) {
 					getLibraryScheduler().queueFolderScan(seriesData.rootFolderId);
 				}
 
-				// Re-link episodeFiles to new episode UUIDs by matching season/episode number.
-				// The transactional wipe removed the old UUIDs so
-				// episodeFiles.episodeIds would otherwise point at non-existent
-				// rows, making every file appear missing.
-				if (fileEpNumbers.size > 0) {
-					const newEpisodeRows = await db
-						.select({
-							id: episodes.id,
-							seasonNumber: episodes.seasonNumber,
-							episodeNumber: episodes.episodeNumber
-						})
-						.from(episodes)
-						.where(eq(episodes.seriesId, id));
+				// File links need no repair here: persistEpisodePlan keeps each
+				// episode's row (and therefore its UUID) and prunes only the links
+				// to episodes the new scheme dropped.
 
-					const newIdByKey = new Map(
-						newEpisodeRows.map((e) => [`${e.seasonNumber}-${e.episodeNumber}`, e.id])
-					);
-
-					const linkedEpisodeIds = new Set<string>();
-					for (const [fileId, epNums] of fileEpNumbers) {
-						const newIds = epNums
-							.map(({ s, e }) => newIdByKey.get(`${s}-${e}`))
-							.filter((eid): eid is string => eid !== undefined);
-
-						await db
-							.update(episodeFiles)
-							.set({ episodeIds: newIds.length > 0 ? newIds : null })
-							.where(eq(episodeFiles.id, fileId));
-
-						newIds.forEach((eid) => linkedEpisodeIds.add(eid));
-					}
-
-					if (linkedEpisodeIds.size > 0) {
-						await db
-							.update(episodes)
-							.set({ hasFile: true })
-							.where(inArray(episodes.id, [...linkedEpisodeIds]));
-					}
-				}
-
-				// Update series episode counts (include specials if monitorSpecials is enabled)
-				const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, id));
-				const today = todayDateString();
-				const isAired = (episode: typeof episodes.$inferSelect) =>
-					episode.airDate && episode.airDate !== '' && episode.airDate <= today;
-
-				const episodesForStats = allEpisodes.filter(
-					(e) => isAired(e) && (monitorSpecials || e.seasonNumber !== 0)
-				);
-				const episodeCount = episodesForStats.length;
-				const episodeFileCount = episodesForStats.filter((e) => e.hasFile).length;
-
-				await db.update(series).set({ episodeCount, episodeFileCount }).where(eq(series.id, id));
-
-				// Update each season's episode counts (only aired episodes)
-				const seasonEpisodeCounts = new Map<string, { total: number; withFiles: number }>();
-				for (const ep of allEpisodes) {
-					if (!isAired(ep)) continue;
-					if (ep.seasonId) {
-						const current = seasonEpisodeCounts.get(ep.seasonId) || { total: 0, withFiles: 0 };
-						current.total++;
-						if (ep.hasFile) current.withFiles++;
-						seasonEpisodeCounts.set(ep.seasonId, current);
-					}
-				}
-
-				for (const [seasonId, counts] of seasonEpisodeCounts) {
-					await db
-						.update(seasons)
-						.set({
-							episodeCount: counts.total,
-							episodeFileCount: counts.withFiles
-						})
-						.where(eq(seasons.id, seasonId));
-				}
+				const { episodeCount, episodeFileCount } = await refreshEpisodeCounts(id);
 
 				libraryMediaEvents.emitSeriesUpdated(id);
 

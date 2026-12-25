@@ -23,6 +23,7 @@ import type {
 	IndexerDownloadResult,
 	DownloadTorrentOptions
 } from '../types';
+import { categoryMatchesSearchType } from '../types/category';
 import type { YamlDefinition } from '../schema/yamlDefinition';
 import { buildCapabilitiesFromYaml } from '../capabilities';
 import type { IndexerRecord } from '#lib/server/db/schema.js';
@@ -32,19 +33,20 @@ import { FilterEngine, createFilterEngine } from '../engine/FilterEngine';
 import { SelectorEngine, createSelectorEngine } from '../engine/SelectorEngine';
 import { RequestBuilder, createRequestBuilder } from './RequestBuilder';
 import { ResponseParser, createResponseParser } from './ResponseParser';
-import { AuthManager, createAuthManager } from '../auth/AuthManager';
+import { AuthManager, createAuthManager, type AuthContext } from '../auth/AuthManager';
 import { CookieStore, createCookieStore } from '../auth/CookieStore';
 import { isCloudflareProtected } from '../http/CloudflareDetection';
 import { DownloadHandler, createDownloadHandler } from './DownloadHandler';
 import { SearchCapabilityChecker } from './SearchCapabilityChecker';
 import { getPersistentStatusTracker } from '../status';
-import { getRateLimitRegistry } from '../ratelimit';
-import { getHostRateLimiter, type HostRateLimiter } from '../ratelimit/HostRateLimiter';
+import { getRateLimitRegistry, waitForRequestSlot } from '../ratelimit';
 import { DEFAULT_RATE_LIMIT, type RateLimitConfig } from '../ratelimit/types';
+import { INDEXER_USER_AGENT } from '../http/userAgent.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { IndexerHttp, createIndexerHttp } from '../http/IndexerHttp';
 import { DatabaseQueryExecutor, createDatabaseQueryExecutor } from './DatabaseQueryExecutor';
 import type { NewznabCapabilities } from '../newznab/types';
+import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
 
 /**
  * Configuration for creating a UnifiedIndexer instance
@@ -95,7 +97,6 @@ export class UnifiedIndexer implements IIndexer {
 	private readonly capabilityChecker: SearchCapabilityChecker;
 	private readonly log: ReturnType<typeof createChildLogger>;
 	private readonly http: IndexerHttp;
-	private readonly hostRateLimiter: HostRateLimiter;
 	readonly additionalCategories: number[];
 	/** True when the user explicitly configured a category restriction (even an empty/open one). */
 	private readonly categoryRestrictionEnabled: boolean;
@@ -104,6 +105,17 @@ export class UnifiedIndexer implements IIndexer {
 	private cookies: Record<string, string> = {};
 	private isLoggedIn = false;
 	private lastCookieRefreshMs = 0;
+	/**
+	 * The login currently running for this indexer, if any.
+	 *
+	 * A multi-title search fans out over the same indexer instance, so two
+	 * searches can need a login in the same millisecond. Two logins to one host
+	 * race each other: the tracker sees a second browser start on the login page
+	 * while Cloudflare is still clearing the first, and rejects both - measured
+	 * against RuTracker's cold login, the first attempt always failed and only a
+	 * later retry succeeded. Concurrent callers join this promise instead.
+	 */
+	private loginInFlight: Promise<void> | null = null;
 
 	private static readonly COOKIE_REFRESH_THROTTLE_MS = 60_000;
 
@@ -238,12 +250,10 @@ export class UnifiedIndexer implements IIndexer {
 			alternateUrls: record.alternateUrls?.length
 				? record.alternateUrls
 				: definition.links.slice(1),
-			userAgent: 'Cinephage/1.0',
-			rateLimit: rateLimit ?? DEFAULT_RATE_LIMIT,
+			userAgent: INDEXER_USER_AGENT,
 			encoding: definition.encoding,
 			defaultTimeout: definition.requesttimeout
 		});
-		this.hostRateLimiter = getHostRateLimiter();
 
 		// Create database executor for internal streaming indexers
 		if (this.isInternalStreamingIndexer()) {
@@ -301,7 +311,8 @@ export class UnifiedIndexer implements IIndexer {
 			modes: caps.modes ?? {},
 			categories: caps.categories,
 			categorymappings: caps.categorymappings,
-			supportsInfoHash: this.protocol === 'torrent'
+			supportsInfoHash: this.protocol === 'torrent',
+			searchFormats: caps.searchFormats
 		});
 	}
 
@@ -369,16 +380,13 @@ export class UnifiedIndexer implements IIndexer {
 		const statusTracker = getPersistentStatusTracker();
 		statusTracker.initialize(this.id, enabled, priority);
 
-		if (rateLimit) {
-			const registry = getRateLimitRegistry();
-			registry.register(this.id, rateLimit);
-		} else if (this.definition.requestdelay) {
-			const registry = getRateLimitRegistry();
-			registry.register(this.id, {
-				requests: 1,
-				periodMs: this.definition.requestdelay * 1000
-			});
-		}
+		// Kept over a change of settings: what was sent before still counts.
+		const { requestdelay } = this.definition;
+		getRateLimitRegistry().updateConfig(
+			this.id,
+			rateLimit ??
+				(requestdelay ? { requests: 1, periodMs: requestdelay * 1000 } : DEFAULT_RATE_LIMIT)
+		);
 	}
 
 	/**
@@ -482,11 +490,6 @@ export class UnifiedIndexer implements IIndexer {
 			}
 			this.log.debug({ url: request.url, method: request.method }, 'Executing search request');
 			try {
-				// Enforce both indexer and host limits per outbound request
-				// to avoid multi-variant search bursts against tracker hosts.
-				await this.checkRateLimit();
-				await this.hostRateLimiter.waitIfNeeded(request.url);
-
 				const results = await this.executeSearchRequest(request, criteria.signal);
 				allResults.push(...results);
 				successfulRequests += 1;
@@ -584,7 +587,7 @@ export class UnifiedIndexer implements IIndexer {
 			throw new Error(apiError);
 		}
 
-		if (this.authManager.checkLoginNeeded(mockResponse, response.body)) {
+		if (this.authManager.checkLoginNeeded(mockResponse, response.body, this.baseUrl)) {
 			this.log.info('Login needed, re-authenticating');
 			this.isLoggedIn = false;
 			await this.ensureLoggedIn(true);
@@ -700,8 +703,13 @@ export class UnifiedIndexer implements IIndexer {
 		};
 
 		if (forceFreshLogin) {
-			await this.authManager.clearCookies(context);
-			this.cookies = {};
+			// Keep the existing session until a new login actually succeeds.
+			// Clearing first meant a transient Cloudflare block on the login page
+			// destroyed a working session and left the indexer logged out.
+			this.log.info(
+				{ indexer: this.name },
+				'Refreshing login; existing cookies kept until the new login succeeds'
+			);
 		}
 
 		const hasStoredCookies = !forceFreshLogin && (await this.authManager.loadCookies(context));
@@ -719,6 +727,19 @@ export class UnifiedIndexer implements IIndexer {
 			return;
 		}
 
+		this.loginInFlight ??= this.performLogin(context);
+		try {
+			await this.loginInFlight;
+		} finally {
+			this.loginInFlight = null;
+		}
+	}
+
+	/**
+	 * Log in and adopt the resulting session. Runs at most once per burst of
+	 * concurrent callers, through `loginInFlight`.
+	 */
+	private async performLogin(context: AuthContext): Promise<void> {
 		this.log.info({ indexer: this.name }, 'Performing login');
 		const loginResult = await this.authManager.login(context);
 
@@ -811,7 +832,9 @@ export class UnifiedIndexer implements IIndexer {
 	 * Apply the per-indexer category restriction when one is configured.
 	 * - Not configured (null in DB) → return criteria unchanged, RequestBuilder fills defaults.
 	 * - Empty restriction [] → set categories to [] so RequestBuilder sends no cat= param (open search).
-	 * - Non-empty restriction → replace categories with the user-selected set.
+	 * - Non-empty restriction → the user-selected set, minus the other kinds' categories.
+	 *   Sending all of it made a music search go out as movies, TV and audio at once,
+	 *   which NZBHydra reads as a TV search.
 	 *
 	 * For Prowlarr native indexers (definitionId='prowlarr'), unrestricted searches
 	 * send no categories so Prowlarr queries all applicable indexers without filtering.
@@ -825,7 +848,16 @@ export class UnifiedIndexer implements IIndexer {
 			}
 			return criteria;
 		}
-		return { ...criteria, categories: this.additionalCategories };
+		const { searchType } = criteria;
+		const kinds = ['movie', 'tv', 'music', 'book'] as const;
+		const categories = this.additionalCategories.filter(
+			(category) =>
+				searchType === 'basic' ||
+				categoryMatchesSearchType(category, searchType) ||
+				// "Other" and custom ids belong to no kind, so every search keeps them.
+				!kinds.some((kind) => categoryMatchesSearchType(category, kind))
+		);
+		return { ...criteria, categories };
 	}
 
 	/**
@@ -914,7 +946,7 @@ export class UnifiedIndexer implements IIndexer {
 				signal: controller.signal,
 				headers: {
 					Accept: 'application/json, text/plain, */*',
-					'User-Agent': 'Cinephage/1.0'
+					'User-Agent': INDEXER_USER_AGENT
 				}
 			});
 		} catch (error) {
@@ -1040,6 +1072,38 @@ export class UnifiedIndexer implements IIndexer {
 	}
 
 	/**
+	 * The operator typed `this.record.baseUrl` into this indexer's own settings,
+	 * so a download URL on that exact origin is trusted even when it resolves
+	 * privately (e.g. a Docker-network hostname like `nzbhydra2`) - the same
+	 * "declared reachable on purpose" trust model `resolveAndValidateUrl`
+	 * documents, just scoped to the indexer that owns the request.
+	 *
+	 * Prowlarr is a narrower case: it proxies *other* trackers, so its base
+	 * origin additionally has to look like one of its own download links
+	 * (`?link=...` on the `/<id>/download` shape) before it's trusted - a
+	 * same-origin API/search URL on Prowlarr itself should not be.
+	 */
+	private getTrustedDownloadOrigin(url: string): string | undefined {
+		if (!this.record.baseUrl) return;
+
+		const configured = URL.parse(this.record.baseUrl);
+		const target = URL.parse(url);
+		if (!configured || !target || target.origin !== configured.origin) return;
+
+		if (this.definitionId !== 'prowlarr') return configured.origin;
+
+		if (!target.searchParams.get('link')) return;
+
+		const basePath = configured.pathname.replace(/\/+$/, '');
+		const isDownloadPath =
+			this.settings.aggregate === true
+				? target.pathname.startsWith(`${basePath}/`) &&
+					/^\/\d+\/download$/.test(target.pathname.slice(basePath.length))
+				: /\/\d+$/.test(basePath) && target.pathname === `${basePath}/download`;
+		if (isDownloadPath) return configured.origin;
+	}
+
+	/**
 	 * Download a torrent/NZB file from the indexer
 	 */
 	async downloadTorrent(
@@ -1054,7 +1118,6 @@ export class UnifiedIndexer implements IIndexer {
 
 		try {
 			await this.ensureLoggedIn();
-			await this.checkRateLimit();
 
 			if (url.startsWith('magnet:')) {
 				const { extractInfoHashFromMagnet } =
@@ -1076,6 +1139,8 @@ export class UnifiedIndexer implements IIndexer {
 					responseTimeMs: Date.now() - startTime
 				};
 			}
+
+			await waitForRequestSlot(this.id, url);
 
 			// Check if URL needs resolution (e.g., HTML page with selectors to extract magnet/torrent URL)
 			// This handles indexers like Torrent Downloads that return a details page URL instead of
@@ -1245,14 +1310,21 @@ export class UnifiedIndexer implements IIndexer {
 			}
 
 			const maxRedirects = 5;
+			const trustedOrigin = this.getTrustedDownloadOrigin(url);
 			let currentUrl = url;
 			let response: Response | null = null;
 
 			for (let redirectCount = 0; redirectCount < maxRedirects; redirectCount++) {
-				response = await fetch(currentUrl, {
+				// The download URL comes from the tracker's response. Validate it and
+				// pin the resolved address on every hop: the old plain fetch followed
+				// a redirect to any host (cloud metadata, an internal port) with no
+				// check at all.
+				response = await fetchWithTimeout(currentUrl, {
 					method: 'GET',
-					headers,
-					redirect: 'manual'
+					// A Prowlarr link may contain credentials in the original Referer.
+					headers: trustedOrigin && redirectCount > 0 ? { Accept: headers.Accept } : headers,
+					redirect: 'manual',
+					trustedPrivateOrigin: redirectCount === 0 ? trustedOrigin : undefined
 				});
 
 				if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -1300,7 +1372,13 @@ export class UnifiedIndexer implements IIndexer {
 				// must be solved by a real browser and the payload pulled through the
 				// browser context (issue #228).
 				const isCloudflare = isCloudflareProtected(response.status, response.headers, _errorText);
-				if (isCloudflare || response.status === 403 || response.status === 503) {
+				// A trusted-origin download stays on the checked fetch path: the
+				// browser-based solver below fetches with no SSRF validation at all,
+				// which would silently undo the private-origin check for this request.
+				if (
+					!trustedOrigin &&
+					(isCloudflare || response.status === 403 || response.status === 503)
+				) {
 					this.log.info({ url: currentUrl }, 'Download blocked, retrying through browser');
 					const { getCaptchaSolver } = await import('#lib/server/captcha/CaptchaSolver.js');
 					const solver = getCaptchaSolver();
@@ -1412,26 +1490,6 @@ export class UnifiedIndexer implements IIndexer {
 				responseTimeMs: Date.now() - startTime
 			};
 		}
-	}
-
-	/**
-	 * Check rate limit before making request
-	 */
-	private async checkRateLimit(): Promise<void> {
-		const registry = getRateLimitRegistry();
-		const limiter = registry.get(this.id);
-
-		if (!limiter.canProceed()) {
-			const waitTime = limiter.getWaitTime();
-			this.log.debug({ waitTimeMs: waitTime }, 'Rate limited, waiting');
-			await this.delay(waitTime);
-		}
-
-		limiter.recordRequest();
-	}
-
-	private delay(ms: number): Promise<void> {
-		return new Promise((resolve) => setTimeout(resolve, ms));
 	}
 }
 

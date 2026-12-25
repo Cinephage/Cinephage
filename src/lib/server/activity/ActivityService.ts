@@ -7,10 +7,13 @@ import {
 	movies,
 	series,
 	episodes,
+	albums,
+	artists,
 	settings,
-	blocklist
+	blocklist,
+	scoringProfiles
 } from '#lib/server/db/schema.js';
-import { and, desc, gte, inArray, eq, lte, lt, sql, count, or } from 'drizzle-orm';
+import { and, desc, gte, inArray, eq, lte, lt, sql, count, or, min } from 'drizzle-orm';
 import { upsertQueueTombstoneFromQueueItem } from '#lib/server/downloadClients/monitoring/QueueTombstoneService.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -30,7 +33,10 @@ import {
 	resolveMediaInfo,
 	resolveMonitoringMediaInfo,
 	type MediaMaps,
-	type BlocklistEntryInfo
+	type BlocklistEntryInfo,
+	type SearchActivityItem,
+	type SearchActivityStatus,
+	type SearchItemDetail
 } from './activity-transformers.js';
 import {
 	type UnifiedActivity,
@@ -63,6 +69,16 @@ import {
 	buildActivitySummary,
 	parseRetentionDays
 } from './activity-filters.js';
+import {
+	DEFAULT_MAX_CONSECUTIVE_FAILURES,
+	backoffCooldownHours
+} from '#lib/server/monitoring/specifications/FailureCapSpecification.js';
+import {
+	isAutoSearchGloballyPaused,
+	setAutoSearchGloballyPaused
+} from '#lib/server/monitoring/global-search-pause.js';
+import { getNextSearchTime } from '#lib/server/monitoring/specifications/SearchCooldownSpecification.js';
+import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
 
 const logger = createChildLogger({ module: 'ActivityService', logDomain: 'monitoring' });
 
@@ -85,6 +101,25 @@ export {
 } from './activity-filters.js';
 
 const ACTIVITY_RETENTION_SETTINGS_KEY = 'activity_history_retention_days';
+
+/**
+ * Queue statuses that make a row an active download. 'awaiting' is a
+ * download that vanished from its client and is being recovered; the
+ * activity stream already shows it as downloading, so the Active list and
+ * the card counts have to include it too.
+ */
+const ACTIVE_QUEUE_STATUSES = [
+	'downloading',
+	'queued',
+	'stalled',
+	'awaiting',
+	'completed',
+	'postprocessing',
+	'importing',
+	'paused',
+	'seeding',
+	'seeding-imported'
+] as const;
 
 interface DeleteHistoryResult {
 	deletedDownloadHistory: number;
@@ -145,6 +180,7 @@ export class ActivityService {
 		const hasJsOnlyFilters =
 			!!filters.search ||
 			!!filters.resolution ||
+			!!filters.audioCodec ||
 			!!filters.releaseGroup ||
 			filters.isUpgrade !== undefined;
 
@@ -173,8 +209,10 @@ export class ActivityService {
 			needsHistory
 				? this.fetchMonitoringItems(filters.includeNoResults, filters)
 				: Promise.resolve([] as MonitoringHistoryRecord[]),
+			// The Active tab's summary is built without the status filter, so it
+			// needs every running move task, not only the ones the filter keeps.
 			needsActive || needsHistory
-				? this.fetchMoveTasks(scope, filters)
+				? this.fetchMoveTasks(scope, scope === 'active' ? summaryFilters : filters)
 				: Promise.resolve([] as MoveTaskRecord[]),
 			needsActive || needsHistory
 				? this.fetchFailedQueueItems()
@@ -189,7 +227,7 @@ export class ActivityService {
 			(needsActive || needsHistory) && !hasJsOnlyFilters
 				? this.countMoveTasks(scope, filters)
 				: Promise.resolve(0),
-			this.countHistoryFailed()
+			this.countVisibleHistoryFailed()
 		]);
 
 		// Batch fetch all media info
@@ -285,37 +323,30 @@ export class ActivityService {
 	}
 
 	/**
-	 * Get active-tab card stats using lightweight COUNT/SUM queries.
-	 *
-	 * Previous implementation ran the full 8-query pipeline (fetch all sources,
-	 * transform, filter, dedupe) just to return 7 numbers. This replaces it with
-	 * two simple SQL queries against the download_queue table.
-	 */
-	/**
 	 * Lightweight check: how many active queue items exist?
 	 * Used by the page load to decide which tab to show without running the full pipeline.
 	 */
 	async getActiveCount(): Promise<number> {
-		const result = await db
-			.select({ count: count() })
-			.from(downloadQueue)
-			.where(
-				inArray(downloadQueue.status, [
-					'downloading',
-					'queued',
-					'paused',
-					'stalled',
-					'seeding',
-					'seeding-imported',
-					'completed',
-					'postprocessing',
-					'importing'
-				])
-			)
-			.get();
-		return result?.count ?? 0;
+		const [queueResult, runningMoves] = await Promise.all([
+			db
+				.select({ count: count() })
+				.from(downloadQueue)
+				.where(inArray(downloadQueue.status, [...ACTIVE_QUEUE_STATUSES]))
+				.get(),
+			this.countMoveTasks('active')
+		]);
+		return (queueResult?.count ?? 0) + runningMoves;
 	}
 
+	/**
+	 * Card stats for the queue tiles and the Active tab badge.
+	 *
+	 * Counts the same rows the Active list shows: every queue row in
+	 * ACTIVE_QUEUE_STATUSES plus running media-move tasks (shown as
+	 * downloading). TOTAL is always DOWNLOADING + SEEDING + PAUSED; rows that
+	 * are importing count as downloading, since there is no Importing tile.
+	 * FAILED is the number of failed rows the History tab lists.
+	 */
 	async getQueueCardStats(): Promise<{
 		totalCount: number;
 		downloadingCount: number;
@@ -323,42 +354,28 @@ export class ActivityService {
 		pausedCount: number;
 		failedCount: number;
 	}> {
-		const [queueStats, historyFailed] = await Promise.all([
+		const [queueStats, runningMoves, failedCount] = await Promise.all([
 			db
 				.select({ status: downloadQueue.status, count: count() })
 				.from(downloadQueue)
-				.where(
-					inArray(downloadQueue.status, [
-						'downloading',
-						'queued',
-						'stalled',
-						'seeding',
-						'seeding-imported',
-						'completed',
-						'postprocessing',
-						'importing',
-						'paused'
-					])
-				)
+				.where(inArray(downloadQueue.status, [...ACTIVE_QUEUE_STATUSES]))
 				.groupBy(downloadQueue.status),
-			db
-				.select({ count: count() })
-				.from(downloadHistory)
-				.where(eq(downloadHistory.status, 'failed'))
-				.get()
+			this.countMoveTasks('active'),
+			this.countVisibleHistoryFailed()
 		]);
 
-		const statusMap = new Map(queueStats.map((r) => [r.status, r.count]));
-		const downloadingCount =
-			(statusMap.get('downloading') ?? 0) +
-			(statusMap.get('queued') ?? 0) +
-			(statusMap.get('stalled') ?? 0) +
-			(statusMap.get('completed') ?? 0) +
-			(statusMap.get('postprocessing') ?? 0) +
-			(statusMap.get('importing') ?? 0);
-		const seedingCount = (statusMap.get('seeding') ?? 0) + (statusMap.get('seeding-imported') ?? 0);
-		const pausedCount = statusMap.get('paused') ?? 0;
-		const failedCount = historyFailed?.count ?? 0;
+		let downloadingCount = runningMoves;
+		let seedingCount = 0;
+		let pausedCount = 0;
+		for (const row of queueStats) {
+			if (row.status === 'seeding' || row.status === 'seeding-imported') {
+				seedingCount += row.count;
+			} else if (row.status === 'paused') {
+				pausedCount += row.count;
+			} else {
+				downloadingCount += row.count;
+			}
+		}
 		const totalCount = downloadingCount + seedingCount + pausedCount;
 
 		return { totalCount, downloadingCount, seedingCount, pausedCount, failedCount };
@@ -819,6 +836,8 @@ export class ActivityService {
 			seriesTitle: mediaInfo.seriesTitle,
 			seasonNumber: mediaInfo.seasonNumber,
 			episodeNumber: mediaInfo.episodeNumber,
+			artistId: mediaInfo.artistId,
+			artistName: mediaInfo.artistName,
 			episodeIds: history.episodeIds ?? undefined,
 			releaseTitle: history.title,
 			quality: history.quality ?? null,
@@ -889,6 +908,8 @@ export class ActivityService {
 			seriesTitle: mediaInfo.seriesTitle,
 			seasonNumber: mediaInfo.seasonNumber,
 			episodeNumber: mediaInfo.episodeNumber,
+			artistId: mediaInfo.artistId,
+			artistName: mediaInfo.artistName,
 			releaseTitle: null,
 			quality: null,
 			releaseGroup: null,
@@ -913,20 +934,10 @@ export class ActivityService {
 	private async fetchActiveDownloads(
 		filters: ActivityFilters = {}
 	): Promise<DownloadQueueRecord[]> {
-		const baseStatuses = [
-			'downloading',
-			'queued',
-			'paused',
-			'stalled',
-			'seeding',
-			'seeding-imported',
-			'completed',
-			'postprocessing',
-			'importing'
-		];
+		const baseStatuses: readonly string[] = ACTIVE_QUEUE_STATUSES;
 
 		// Apply status filter at SQL level when possible
-		let statusFilter: string[] = baseStatuses;
+		let statusFilter: string[] = [...baseStatuses];
 		if (filters.status && filters.status !== 'all') {
 			const mapped = mapFilterStatusToQueueStatuses(filters.status);
 			if (mapped) {
@@ -958,6 +969,8 @@ export class ActivityService {
 			conditions.push(sql`${downloadQueue.movieId} IS NOT NULL`);
 		} else if (filters.mediaType === 'tv') {
 			conditions.push(sql`${downloadQueue.seriesId} IS NOT NULL`);
+		} else if (filters.mediaType === 'music') {
+			conditions.push(sql`${downloadQueue.mediaItemId} IS NOT NULL`);
 		}
 
 		// Date filters (use addedAt for queue items)
@@ -978,6 +991,7 @@ export class ActivityService {
 				indexerId: downloadQueue.indexerId,
 				indexerName: downloadQueue.indexerName,
 				protocol: downloadQueue.protocol,
+				mediaItemId: downloadQueue.mediaItemId,
 				movieId: downloadQueue.movieId,
 				seriesId: downloadQueue.seriesId,
 				episodeIds: downloadQueue.episodeIds,
@@ -993,7 +1007,8 @@ export class ActivityService {
 				importedAt: downloadQueue.importedAt,
 				errorMessage: downloadQueue.errorMessage,
 				lastAttemptAt: downloadQueue.lastAttemptAt,
-				isUpgrade: downloadQueue.isUpgrade
+				isUpgrade: downloadQueue.isUpgrade,
+				swarmHealth: downloadQueue.swarmHealth
 			})
 			.from(downloadQueue)
 			.where(and(...conditions))
@@ -1044,7 +1059,10 @@ export class ActivityService {
 			.all();
 	}
 
-	private async fetchHistoryItems(filters: ActivityFilters = {}): Promise<DownloadHistoryRecord[]> {
+	private async fetchHistoryItems(
+		filters: ActivityFilters = {},
+		fetchLimit: number | null = 500
+	): Promise<DownloadHistoryRecord[]> {
 		const conditions: SQL[] = [];
 
 		// Status filter at SQL level
@@ -1076,6 +1094,8 @@ export class ActivityService {
 			conditions.push(sql`${downloadHistory.movieId} IS NOT NULL`);
 		} else if (filters.mediaType === 'tv') {
 			conditions.push(sql`${downloadHistory.seriesId} IS NOT NULL`);
+		} else if (filters.mediaType === 'music') {
+			conditions.push(sql`${downloadHistory.mediaItemId} IS NOT NULL`);
 		}
 
 		// Date filters
@@ -1087,9 +1107,8 @@ export class ActivityService {
 			conditions.push(lte(downloadHistory.createdAt, endDateEnd));
 		}
 
-		// Fetch up to 500 rows (raised from 200) -- SQL filters now keep this manageable
-		const fetchLimit = 500;
-
+		// The list fetches up to 500 rows (raised from 200) -- SQL filters keep
+		// this manageable. Counting passes null: SQLite reads LIMIT -1 as "no limit".
 		const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
 		return db
@@ -1102,6 +1121,7 @@ export class ActivityService {
 				indexerId: downloadHistory.indexerId,
 				indexerName: downloadHistory.indexerName,
 				protocol: downloadHistory.protocol,
+				mediaItemId: downloadHistory.mediaItemId,
 				movieId: downloadHistory.movieId,
 				seriesId: downloadHistory.seriesId,
 				episodeIds: downloadHistory.episodeIds,
@@ -1121,17 +1141,29 @@ export class ActivityService {
 			.from(downloadHistory)
 			.where(whereClause)
 			.orderBy(desc(downloadHistory.createdAt))
-			.limit(fetchLimit)
+			.limit(fetchLimit ?? -1)
 			.all() as DownloadHistoryRecord[];
 	}
 
-	private async countHistoryFailed(): Promise<number> {
-		const result = await db
-			.select({ count: count() })
-			.from(downloadHistory)
-			.where(eq(downloadHistory.status, 'failed'))
-			.get();
-		return result?.count ?? 0;
+	/**
+	 * Number of failed rows the History tab lists for the "failed" filter:
+	 * failed download_history rows after the same duplicate folding the list
+	 * applies, plus failed media-move tasks. A raw COUNT over download_history
+	 * would also count the duplicates the list hides.
+	 */
+	private async countVisibleHistoryFailed(): Promise<number> {
+		const failedFilter: ActivityFilters = { status: 'failed' };
+		const [failedHistory, failedMoves] = await Promise.all([
+			this.fetchHistoryItems(failedFilter, null),
+			this.countMoveTasks('history', failedFilter)
+		]);
+		if (failedHistory.length === 0) return failedMoves;
+
+		const mediaMaps = await this.fetchMediaMaps([], failedHistory, []);
+		const visible = this.deduplicationService.deduplicateHistoryActivities(
+			this.transformHistoryItems(failedHistory, mediaMaps, [])
+		);
+		return visible.length + failedMoves;
 	}
 
 	/**
@@ -1162,6 +1194,8 @@ export class ActivityService {
 			conditions.push(sql`${downloadHistory.movieId} IS NOT NULL`);
 		} else if (filters.mediaType === 'tv') {
 			conditions.push(sql`${downloadHistory.seriesId} IS NOT NULL`);
+		} else if (filters.mediaType === 'music') {
+			conditions.push(sql`${downloadHistory.mediaItemId} IS NOT NULL`);
 		}
 		if (filters.startDate) {
 			conditions.push(gte(downloadHistory.createdAt, filters.startDate));
@@ -1223,6 +1257,8 @@ export class ActivityService {
 			conditions.push(sql`${monitoringHistory.movieId} IS NOT NULL`);
 		} else if (filters.mediaType === 'tv') {
 			conditions.push(sql`${monitoringHistory.seriesId} IS NOT NULL`);
+		} else if (filters.mediaType === 'music') {
+			conditions.push(sql`${monitoringHistory.mediaItemId} IS NOT NULL`);
 		}
 
 		// Date filters
@@ -1245,6 +1281,7 @@ export class ActivityService {
 				seriesId: monitoringHistory.seriesId,
 				seasonNumber: monitoringHistory.seasonNumber,
 				episodeId: monitoringHistory.episodeId,
+				mediaItemId: monitoringHistory.mediaItemId,
 				status: monitoringHistory.status,
 				releasesFound: monitoringHistory.releasesFound,
 				releaseGrabbed: monitoringHistory.releaseGrabbed,
@@ -1252,6 +1289,8 @@ export class ActivityService {
 				isUpgrade: monitoringHistory.isUpgrade,
 				oldScore: monitoringHistory.oldScore,
 				newScore: monitoringHistory.newScore,
+				indexerName: monitoringHistory.indexerName,
+				indexersQueried: monitoringHistory.indexersQueried,
 				executedAt: monitoringHistory.executedAt,
 				errorMessage: monitoringHistory.errorMessage
 			})
@@ -1262,6 +1301,556 @@ export class ActivityService {
 			.all()) as MonitoringHistoryRecord[];
 
 		return items;
+	}
+
+	/**
+	 * Read-only recency feed of search attempts (all statuses, not just
+	 * failures - fetchMonitoringItems deliberately excludes found/grabbed).
+	 * Backs the Activity page's "Searches" tab, so a retry loop like issue
+	 * #658's incident (69 distinct failed releases for one episode) would be
+	 * visible well before it needed that many attempts to become obvious.
+	 *
+	 * Collapsed to one row per item (movie / episode / season-pack), showing
+	 * only its most recent attempt - without this, an item searched
+	 * repeatedly (e.g. several manual re-searches of the same episode) would
+	 * fill the list with one row per attempt and look like duplicated/stuck
+	 * data rather than a single item's history. The full attempt history is
+	 * still available per item via fetchSearchItemDetail's timeline (the
+	 * row's expand panel), this just controls what the flat list shows.
+	 *
+	 * Pagination/search/sort are applied in-process after media titles are
+	 * resolved (monitoringHistory itself has no title column - it's joined in
+	 * via movies/series), not as a second SQL round-trip. Bounded by
+	 * MAX_SCAN below, which comfortably covers realistic monitoring-history
+	 * volume for this kind of feed.
+	 */
+	async fetchSearchActivity(
+		params: Pick<ActivityFilters, 'mediaType' | 'startDate' | 'endDate' | 'search'> & {
+			status?: SearchActivityStatus | 'all';
+			pausedOnly?: boolean;
+			sort?: 'media' | 'status' | 'releasesFound' | 'failures' | 'time';
+			order?: 'asc' | 'desc';
+			page?: number;
+			limit?: number;
+		} = {}
+	): Promise<{
+		items: SearchActivityItem[];
+		total: number;
+		maxConsecutiveFailures: number;
+		globallyPaused: boolean;
+	}> {
+		const allStatuses: SearchActivityStatus[] = [
+			'searched',
+			'found',
+			'grabbed',
+			'no_results',
+			'skipped',
+			'error'
+		];
+		const conditions: SQL[] = [
+			inArray(
+				monitoringHistory.status,
+				params.status && params.status !== 'all' ? [params.status] : allStatuses
+			)
+		];
+
+		if (params.mediaType === 'movie') {
+			conditions.push(sql`${monitoringHistory.movieId} IS NOT NULL`);
+		} else if (params.mediaType === 'tv') {
+			conditions.push(sql`${monitoringHistory.seriesId} IS NOT NULL`);
+		} else if (params.mediaType === 'music') {
+			conditions.push(sql`${monitoringHistory.mediaItemId} IS NOT NULL`);
+		}
+
+		if (params.startDate) {
+			conditions.push(gte(monitoringHistory.executedAt, params.startDate));
+		}
+		if (params.endDate) {
+			conditions.push(lte(monitoringHistory.executedAt, params.endDate + 'T23:59:59.999Z'));
+		}
+
+		const MAX_SCAN = 1000;
+
+		const rows = (await db
+			.select({
+				id: monitoringHistory.id,
+				taskType: monitoringHistory.taskType,
+				movieId: monitoringHistory.movieId,
+				seriesId: monitoringHistory.seriesId,
+				seasonNumber: monitoringHistory.seasonNumber,
+				episodeId: monitoringHistory.episodeId,
+				mediaItemId: monitoringHistory.mediaItemId,
+				status: monitoringHistory.status,
+				releasesFound: monitoringHistory.releasesFound,
+				releaseGrabbed: monitoringHistory.releaseGrabbed,
+				queueItemId: monitoringHistory.queueItemId,
+				isUpgrade: monitoringHistory.isUpgrade,
+				oldScore: monitoringHistory.oldScore,
+				newScore: monitoringHistory.newScore,
+				indexerName: monitoringHistory.indexerName,
+				indexersQueried: monitoringHistory.indexersQueried,
+				executedAt: monitoringHistory.executedAt,
+				errorMessage: monitoringHistory.errorMessage
+			})
+			.from(monitoringHistory)
+			.where(and(...conditions))
+			.orderBy(desc(monitoringHistory.executedAt))
+			.limit(MAX_SCAN)
+			.all()) as MonitoringHistoryRecord[];
+
+		const mediaMaps = await this.fetchMediaMaps([], [], rows);
+		const profileNames = await this.fetchScoringProfileNames(mediaMaps);
+		const { missingSearchIntervalHours } = await monitoringScheduler.getSettings();
+
+		let items: SearchActivityItem[] = rows
+			.filter((item) => item.executedAt)
+			.map((item) =>
+				this.toSearchActivityItem(item, mediaMaps, profileNames, missingSearchIntervalHours)
+			);
+
+		// Rows arrive ordered by executedAt desc, so keeping the first
+		// occurrence of each item key keeps its most recent attempt.
+		const seenItemKeys = new Set<string>();
+		items = items.filter((item) => {
+			const key = item.movieId
+				? `movie:${item.movieId}`
+				: item.episodeId
+					? `episode:${item.episodeId}`
+					: item.seriesId && item.seasonNumber !== undefined
+						? `season:${item.seriesId}:${item.seasonNumber}`
+						: `row:${item.id}`;
+			if (seenItemKeys.has(key)) return false;
+			seenItemKeys.add(key);
+			return true;
+		});
+
+		const search = params.search?.trim().toLowerCase();
+		if (search) {
+			items = items.filter((item) => item.mediaTitle.toLowerCase().includes(search));
+		}
+
+		if (params.pausedOnly) {
+			items = items.filter((item) => item.autoSearchPaused);
+		}
+
+		const sortField = params.sort ?? 'time';
+		const order = params.order ?? 'desc';
+		const dir = order === 'asc' ? 1 : -1;
+		items = [...items].sort((a, b) => {
+			switch (sortField) {
+				case 'media':
+					return dir * a.mediaTitle.localeCompare(b.mediaTitle);
+				case 'status':
+					return dir * a.status.localeCompare(b.status);
+				case 'releasesFound':
+					return dir * (a.releasesFound - b.releasesFound);
+				case 'failures':
+					return dir * (a.consecutiveFailureCount - b.consecutiveFailureCount);
+				default:
+					return dir * (a.executedAt < b.executedAt ? -1 : a.executedAt > b.executedAt ? 1 : 0);
+			}
+		});
+
+		const total = items.length;
+		const limit = params.limit ?? 25;
+		const page = Math.max(1, params.page ?? 1);
+		const start = (page - 1) * limit;
+
+		return {
+			items: items.slice(start, start + limit),
+			total,
+			maxConsecutiveFailures: DEFAULT_MAX_CONSECUTIVE_FAILURES,
+			globallyPaused: await isAutoSearchGloballyPaused()
+		};
+	}
+
+	/**
+	 * Clear the consecutive-failure counter (FailureCapSpecification) for the
+	 * given movies/episodes, unsticking them from the missing-content search
+	 * failure cap without waiting for a successful import to reset it
+	 * naturally. Called from the Searches tab's "Reset Failure Count" bulk
+	 * action.
+	 */
+	async resetFailureCounts(movieIds: string[], episodeIds: string[]): Promise<void> {
+		if (movieIds.length > 0) {
+			await db
+				.update(movies)
+				.set({ consecutiveFailureCount: 0 })
+				.where(inArray(movies.id, movieIds));
+		}
+		if (episodeIds.length > 0) {
+			await db
+				.update(episodes)
+				.set({ consecutiveFailureCount: 0 })
+				.where(inArray(episodes.id, episodeIds));
+		}
+	}
+
+	/**
+	 * Set or clear the user-initiated auto-search pause (migration 173) for
+	 * any number of movies/episodes in one call. Checked by
+	 * MonitoringSearchService independent of `monitored` and the
+	 * (missing-content-only) failure cap. Mirrors resetFailureCounts's
+	 * array shape so the Searches tab's per-item toggle and its bulk
+	 * pause/resume action both go through the same call (single-element
+	 * arrays for the former).
+	 */
+	async setAutoSearchPaused(
+		target: { movieIds?: string[]; episodeIds?: string[] },
+		paused: boolean
+	): Promise<void> {
+		if (target.movieIds && target.movieIds.length > 0) {
+			await db
+				.update(movies)
+				.set({ autoSearchPaused: paused })
+				.where(inArray(movies.id, target.movieIds));
+		}
+		if (target.episodeIds && target.episodeIds.length > 0) {
+			await db
+				.update(episodes)
+				.set({ autoSearchPaused: paused })
+				.where(inArray(episodes.id, target.episodeIds));
+		}
+	}
+
+	/**
+	 * Global "pause all automatic search" switch, independent of per-item
+	 * pause - blocks every MonitoringSearchService entry point, including a
+	 * manual "Run Now" on the whole task (unlike per-item pause, which a
+	 * single-item manual search still bypasses). See global-search-pause.ts.
+	 */
+	async getGlobalAutoSearchPaused(): Promise<boolean> {
+		return isAutoSearchGloballyPaused();
+	}
+
+	async setGlobalAutoSearchPaused(paused: boolean): Promise<void> {
+		await setAutoSearchGloballyPaused(paused);
+	}
+
+	/** Shared row mapper for fetchSearchActivity and fetchSearchItemDetail's timeline. */
+	/** Batch-resolve scoring-profile names for every profile id referenced by mediaMaps. */
+	private async fetchScoringProfileNames(mediaMaps: MediaMaps): Promise<Map<string, string>> {
+		const profileIds = new Set<string>([
+			...Array.from(mediaMaps.movies.values())
+				.map((m) => m.scoringProfileId)
+				.filter((id): id is string => Boolean(id)),
+			...Array.from(mediaMaps.series.values())
+				.map((s) => s.scoringProfileId)
+				.filter((id): id is string => Boolean(id)),
+			...Array.from(mediaMaps.albums.values())
+				.map((a) => a.qualityProfileId)
+				.filter((id): id is string => Boolean(id))
+		]);
+		if (profileIds.size === 0) return new Map();
+
+		const rows = await db
+			.select({ id: scoringProfiles.id, name: scoringProfiles.name })
+			.from(scoringProfiles)
+			.where(inArray(scoringProfiles.id, Array.from(profileIds)))
+			.all();
+		return new Map(rows.map((r) => [r.id, r.name]));
+	}
+
+	private toSearchActivityItem(
+		item: MonitoringHistoryRecord,
+		mediaMaps: MediaMaps,
+		profileNames: Map<string, string>,
+		missingSearchIntervalHours: number
+	): SearchActivityItem {
+		const mediaInfo = resolveMonitoringMediaInfo(item, mediaMaps);
+		const album = item.mediaItemId ? mediaMaps.albums.get(item.mediaItemId) : undefined;
+		const mediaRecord =
+			mediaInfo.mediaType === 'movie'
+				? item.movieId
+					? mediaMaps.movies.get(item.movieId)
+					: undefined
+				: mediaInfo.mediaType === 'episode' && item.episodeId
+					? mediaMaps.episodes.get(item.episodeId)
+					: undefined;
+		const scoringProfileId =
+			mediaInfo.mediaType === 'movie'
+				? item.movieId
+					? mediaMaps.movies.get(item.movieId)?.scoringProfileId
+					: undefined
+				: mediaInfo.mediaType === 'album'
+					? (album?.qualityProfileId ?? undefined)
+					: item.seriesId
+						? mediaMaps.series.get(item.seriesId)?.scoringProfileId
+						: undefined;
+		return {
+			id: item.id,
+			taskType: item.taskType,
+			status: item.status as SearchActivityStatus,
+			mediaType: mediaInfo.mediaType,
+			movieId: item.movieId ?? undefined,
+			seriesId: item.seriesId ?? undefined,
+			episodeId: item.episodeId ?? undefined,
+			albumId: mediaInfo.mediaType === 'album' ? mediaInfo.mediaId : undefined,
+			mediaItemId: item.mediaItemId ?? undefined,
+			artistName: mediaInfo.artistName,
+			mediaTitle: mediaInfo.mediaTitle,
+			mediaYear: mediaInfo.mediaYear,
+			seriesTitle: mediaInfo.seriesTitle,
+			seasonNumber: mediaInfo.seasonNumber,
+			episodeNumber: mediaInfo.episodeNumber,
+			consecutiveFailureCount: mediaRecord?.consecutiveFailureCount ?? 0,
+			autoSearchPaused: mediaRecord?.autoSearchPaused ?? false,
+			qualityProfileName: scoringProfileId ? (profileNames.get(scoringProfileId) ?? null) : null,
+			releasesFound: item.releasesFound ?? 0,
+			releaseGrabbed: item.releaseGrabbed,
+			errorMessage: item.errorMessage,
+			executedAt: item.executedAt as string,
+			nextAttempt:
+				mediaInfo.mediaType === 'album' || !mediaRecord?.lastSearchTime
+					? null
+					: (getNextSearchTime(
+							mediaRecord.lastSearchTime,
+							backoffCooldownHours(
+								missingSearchIntervalHours,
+								mediaRecord?.consecutiveFailureCount ?? 0
+							)
+						)?.toISOString() ?? null),
+			isUpgrade: item.isUpgrade,
+			oldScore: item.oldScore,
+			newScore: item.newScore,
+			indexerName: item.indexerName,
+			indexersQueried: item.indexersQueried
+		};
+	}
+
+	/**
+	 * Detail payload for the Searches tab's per-item expand panel: media/
+	 * quality-profile info, attempts vs. the failure cap, first/last/next
+	 * attempt timestamps (next attempt reuses the same getNextSearchTime
+	 * helper and missing_search_interval_hours setting the live
+	 * missing-content task itself uses, rather than guessing a default), the
+	 * paused flag, and a short recent-attempts timeline.
+	 */
+	async fetchSearchItemDetail(target: {
+		movieId?: string;
+		episodeId?: string;
+		albumId?: string;
+	}): Promise<SearchItemDetail | null> {
+		const { movieId, episodeId, albumId } = target;
+		if (!movieId && !episodeId && !albumId) return null;
+
+		const { missingSearchIntervalHours } = await monitoringScheduler.getSettings();
+
+		if (albumId) {
+			const album = db
+				.select({
+					id: albums.id,
+					mediaItemId: albums.mediaItemId,
+					title: albums.title,
+					year: albums.year,
+					artistName: artists.name,
+					qualityProfileId: albums.qualityProfileId,
+					lastSearchedAt: albums.lastSearchedAt
+				})
+				.from(albums)
+				.innerJoin(artists, eq(albums.artistId, artists.id))
+				.where(eq(albums.id, albumId))
+				.get();
+			if (!album) return null;
+
+			const [profile, firstAttemptRow, timelineRows] = await Promise.all([
+				album.qualityProfileId
+					? db.query.scoringProfiles.findFirst({
+							where: eq(scoringProfiles.id, album.qualityProfileId)
+						})
+					: Promise.resolve(undefined),
+				db
+					.select({ value: min(monitoringHistory.executedAt) })
+					.from(monitoringHistory)
+					.where(eq(monitoringHistory.mediaItemId, album.mediaItemId))
+					.get(),
+				db
+					.select({
+						id: monitoringHistory.id,
+						taskType: monitoringHistory.taskType,
+						movieId: monitoringHistory.movieId,
+						seriesId: monitoringHistory.seriesId,
+						seasonNumber: monitoringHistory.seasonNumber,
+						episodeId: monitoringHistory.episodeId,
+						mediaItemId: monitoringHistory.mediaItemId,
+						status: monitoringHistory.status,
+						releasesFound: monitoringHistory.releasesFound,
+						releaseGrabbed: monitoringHistory.releaseGrabbed,
+						queueItemId: monitoringHistory.queueItemId,
+						isUpgrade: monitoringHistory.isUpgrade,
+						oldScore: monitoringHistory.oldScore,
+						newScore: monitoringHistory.newScore,
+						indexerName: monitoringHistory.indexerName,
+						indexersQueried: monitoringHistory.indexersQueried,
+						executedAt: monitoringHistory.executedAt,
+						errorMessage: monitoringHistory.errorMessage
+					})
+					.from(monitoringHistory)
+					.where(eq(monitoringHistory.mediaItemId, album.mediaItemId))
+					.orderBy(desc(monitoringHistory.executedAt))
+					.limit(20)
+					.all()
+			]);
+
+			const mediaMaps = await this.fetchMediaMaps(
+				[],
+				[],
+				timelineRows as MonitoringHistoryRecord[]
+			);
+
+			return {
+				mediaType: 'album',
+				mediaTitle: album.title,
+				mediaYear: album.year,
+				artistName: album.artistName,
+				qualityProfileName: profile?.name ?? null,
+				consecutiveFailureCount: 0,
+				maxConsecutiveFailures: DEFAULT_MAX_CONSECUTIVE_FAILURES,
+				paused: false,
+				firstAttempt: firstAttemptRow?.value ?? null,
+				lastAttempt: album.lastSearchedAt ?? null,
+				nextAttempt: null,
+				timeline: (timelineRows as MonitoringHistoryRecord[]).map((row) =>
+					this.toSearchActivityItem(row, mediaMaps, new Map(), missingSearchIntervalHours)
+				)
+			};
+		}
+
+		if (movieId) {
+			const movie = await db.query.movies.findFirst({ where: eq(movies.id, movieId) });
+			if (!movie) return null;
+
+			const [profile, firstAttemptRow, timelineRows] = await Promise.all([
+				movie.scoringProfileId
+					? db.query.scoringProfiles.findFirst({
+							where: eq(scoringProfiles.id, movie.scoringProfileId)
+						})
+					: Promise.resolve(undefined),
+				db
+					.select({ value: min(monitoringHistory.executedAt) })
+					.from(monitoringHistory)
+					.where(eq(monitoringHistory.movieId, movieId))
+					.get(),
+				db
+					.select({
+						id: monitoringHistory.id,
+						taskType: monitoringHistory.taskType,
+						movieId: monitoringHistory.movieId,
+						seriesId: monitoringHistory.seriesId,
+						seasonNumber: monitoringHistory.seasonNumber,
+						episodeId: monitoringHistory.episodeId,
+						status: monitoringHistory.status,
+						releasesFound: monitoringHistory.releasesFound,
+						releaseGrabbed: monitoringHistory.releaseGrabbed,
+						queueItemId: monitoringHistory.queueItemId,
+						isUpgrade: monitoringHistory.isUpgrade,
+						oldScore: monitoringHistory.oldScore,
+						newScore: monitoringHistory.newScore,
+						indexerName: monitoringHistory.indexerName,
+						indexersQueried: monitoringHistory.indexersQueried,
+						executedAt: monitoringHistory.executedAt,
+						errorMessage: monitoringHistory.errorMessage
+					})
+					.from(monitoringHistory)
+					.where(eq(monitoringHistory.movieId, movieId))
+					.orderBy(desc(monitoringHistory.executedAt))
+					.limit(20)
+					.all()
+			]);
+
+			const mediaMaps = await this.fetchMediaMaps(
+				[],
+				[],
+				timelineRows as MonitoringHistoryRecord[]
+			);
+			const nextAttempt = getNextSearchTime(
+				movie.lastSearchTime,
+				backoffCooldownHours(missingSearchIntervalHours, movie.consecutiveFailureCount)
+			);
+
+			return {
+				mediaType: 'movie',
+				mediaTitle: movie.title,
+				mediaYear: movie.year,
+				qualityProfileName: profile?.name ?? null,
+				consecutiveFailureCount: movie.consecutiveFailureCount,
+				maxConsecutiveFailures: DEFAULT_MAX_CONSECUTIVE_FAILURES,
+				paused: movie.autoSearchPaused,
+				firstAttempt: firstAttemptRow?.value ?? null,
+				lastAttempt: movie.lastSearchTime ?? null,
+				nextAttempt: nextAttempt ? nextAttempt.toISOString() : null,
+				timeline: (timelineRows as MonitoringHistoryRecord[]).map((row) =>
+					this.toSearchActivityItem(row, mediaMaps, new Map(), missingSearchIntervalHours)
+				)
+			};
+		}
+
+		const episode = await db.query.episodes.findFirst({ where: eq(episodes.id, episodeId!) });
+		if (!episode) return null;
+		const seriesRow = await db.query.series.findFirst({ where: eq(series.id, episode.seriesId) });
+
+		const [profile, firstAttemptRow, timelineRows] = await Promise.all([
+			seriesRow?.scoringProfileId
+				? db.query.scoringProfiles.findFirst({
+						where: eq(scoringProfiles.id, seriesRow.scoringProfileId)
+					})
+				: Promise.resolve(undefined),
+			db
+				.select({ value: min(monitoringHistory.executedAt) })
+				.from(monitoringHistory)
+				.where(eq(monitoringHistory.episodeId, episode.id))
+				.get(),
+			db
+				.select({
+					id: monitoringHistory.id,
+					taskType: monitoringHistory.taskType,
+					movieId: monitoringHistory.movieId,
+					seriesId: monitoringHistory.seriesId,
+					seasonNumber: monitoringHistory.seasonNumber,
+					episodeId: monitoringHistory.episodeId,
+					status: monitoringHistory.status,
+					releasesFound: monitoringHistory.releasesFound,
+					releaseGrabbed: monitoringHistory.releaseGrabbed,
+					queueItemId: monitoringHistory.queueItemId,
+					isUpgrade: monitoringHistory.isUpgrade,
+					oldScore: monitoringHistory.oldScore,
+					newScore: monitoringHistory.newScore,
+					indexerName: monitoringHistory.indexerName,
+					indexersQueried: monitoringHistory.indexersQueried,
+					executedAt: monitoringHistory.executedAt,
+					errorMessage: monitoringHistory.errorMessage
+				})
+				.from(monitoringHistory)
+				.where(eq(monitoringHistory.episodeId, episode.id))
+				.orderBy(desc(monitoringHistory.executedAt))
+				.limit(20)
+				.all()
+		]);
+
+		const mediaMaps = await this.fetchMediaMaps([], [], timelineRows as MonitoringHistoryRecord[]);
+		const nextAttempt = getNextSearchTime(
+			episode.lastSearchTime,
+			backoffCooldownHours(missingSearchIntervalHours, episode.consecutiveFailureCount)
+		);
+
+		return {
+			mediaType: 'episode',
+			mediaTitle: seriesRow?.title ?? 'Unknown Series',
+			mediaYear: seriesRow?.year ?? null,
+			seriesTitle: seriesRow?.title,
+			seasonNumber: episode.seasonNumber,
+			episodeNumber: episode.episodeNumber,
+			qualityProfileName: profile?.name ?? null,
+			consecutiveFailureCount: episode.consecutiveFailureCount,
+			maxConsecutiveFailures: DEFAULT_MAX_CONSECUTIVE_FAILURES,
+			paused: episode.autoSearchPaused,
+			firstAttempt: firstAttemptRow?.value ?? null,
+			lastAttempt: episode.lastSearchTime ?? null,
+			nextAttempt: nextAttempt ? nextAttempt.toISOString() : null,
+			timeline: (timelineRows as MonitoringHistoryRecord[]).map((row) =>
+				this.toSearchActivityItem(row, mediaMaps, new Map(), missingSearchIntervalHours)
+			)
+		};
 	}
 
 	/**
@@ -1307,6 +1896,8 @@ export class ActivityService {
 			conditions.push(sql`${monitoringHistory.movieId} IS NOT NULL`);
 		} else if (filters.mediaType === 'tv') {
 			conditions.push(sql`${monitoringHistory.seriesId} IS NOT NULL`);
+		} else if (filters.mediaType === 'music') {
+			conditions.push(sql`${monitoringHistory.mediaItemId} IS NOT NULL`);
 		}
 		if (filters.startDate) {
 			conditions.push(gte(monitoringHistory.executedAt, filters.startDate));
@@ -1338,6 +1929,10 @@ export class ActivityService {
 			conditions.push(sql`${taskHistory.taskId} LIKE 'media-move:movie:%'`);
 		} else if (filters.mediaType === 'tv') {
 			conditions.push(sql`${taskHistory.taskId} LIKE 'media-move:series:%'`);
+		} else if (filters.mediaType === 'music') {
+			conditions.push(
+				sql`(${taskHistory.taskId} LIKE 'media-move:album:%' OR ${taskHistory.taskId} LIKE 'media-move:artist:%')`
+			);
 		}
 
 		if (filters.protocol && filters.protocol !== 'all') {
@@ -1386,6 +1981,10 @@ export class ActivityService {
 			conditions.push(sql`${taskHistory.taskId} LIKE 'media-move:movie:%'`);
 		} else if (filters.mediaType === 'tv') {
 			conditions.push(sql`${taskHistory.taskId} LIKE 'media-move:series:%'`);
+		} else if (filters.mediaType === 'music') {
+			conditions.push(
+				sql`(${taskHistory.taskId} LIKE 'media-move:album:%' OR ${taskHistory.taskId} LIKE 'media-move:artist:%')`
+			);
 		}
 
 		if (filters.protocol && filters.protocol !== 'all') {
@@ -1421,8 +2020,11 @@ export class ActivityService {
 		const parsed = parseMoveTaskId(task.taskId);
 		if (!parsed) return null;
 
-		const mediaType = parsed.mediaType === 'movie' ? 'movie' : 'episode';
-		const defaultTitle = parsed.mediaType === 'movie' ? 'Movie' : 'Series';
+		const mediaType =
+			parsed.mediaType === 'movie' ? 'movie' : parsed.mediaType === 'series' ? 'episode' : 'album';
+		const defaultTitle = { movie: 'Movie', series: 'Series', album: 'Album', artist: 'Artist' }[
+			parsed.mediaType
+		];
 		const results = task.results ?? {};
 		const resultsMediaTitle =
 			typeof results.mediaTitle === 'string' && results.mediaTitle.trim().length > 0
@@ -1475,7 +2077,9 @@ export class ActivityService {
 			activitySource: 'task',
 			taskType: 'media_move',
 			mediaType,
-			mediaId: parsed.mediaId,
+			// Activity has no artist kind, so an artist move is shown without a link
+			// rather than pointing at an album page that does not exist.
+			mediaId: parsed.mediaType === 'artist' ? '' : parsed.mediaId,
 			mediaTitle,
 			mediaYear: null,
 			seriesId: mediaType === 'episode' ? parsed.mediaId : undefined,
@@ -1483,10 +2087,14 @@ export class ActivityService {
 			releaseTitle: 'Move media files to new root folder',
 			quality: null,
 			releaseGroup: null,
-			size: null,
+			size: typeof results.size === 'number' ? results.size : null,
 			indexerId: null,
 			indexerName: null,
 			protocol: null,
+			importedPath:
+				task.status === 'completed' && typeof results.destPath === 'string'
+					? results.destPath
+					: undefined,
 			status: mappedStatus,
 			statusReason,
 			isUpgrade: false,
@@ -1503,6 +2111,12 @@ export class ActivityService {
 		monitoringItems: MonitoringHistoryRecord[]
 	): Promise<MediaMaps> {
 		// Collect all IDs
+		const mediaItemIds = new Set<string>(
+			[...activeDownloads, ...historyItems, ...monitoringItems].flatMap((item) =>
+				item.mediaItemId ? [item.mediaItemId] : []
+			)
+		);
+
 		const movieIds = new Set<string>([
 			...activeDownloads.filter((d) => d.movieId).map((d) => d.movieId!),
 			...historyItems.filter((h) => h.movieId).map((h) => h.movieId!),
@@ -1522,10 +2136,18 @@ export class ActivityService {
 		]);
 
 		// Fetch movies and episodes in parallel first so we can bridge episode → series
-		const [moviesData, episodesData] = await Promise.all([
+		const [moviesData, episodesData, albumsData] = await Promise.all([
 			movieIds.size > 0
 				? db
-						.select({ id: movies.id, title: movies.title, year: movies.year })
+						.select({
+							id: movies.id,
+							title: movies.title,
+							year: movies.year,
+							consecutiveFailureCount: movies.consecutiveFailureCount,
+							autoSearchPaused: movies.autoSearchPaused,
+							scoringProfileId: movies.scoringProfileId,
+							lastSearchTime: movies.lastSearchTime
+						})
 						.from(movies)
 						.where(inArray(movies.id, Array.from(movieIds)))
 						.all()
@@ -1536,10 +2158,29 @@ export class ActivityService {
 							id: episodes.id,
 							seriesId: episodes.seriesId,
 							episodeNumber: episodes.episodeNumber,
-							seasonNumber: episodes.seasonNumber
+							seasonNumber: episodes.seasonNumber,
+							consecutiveFailureCount: episodes.consecutiveFailureCount,
+							autoSearchPaused: episodes.autoSearchPaused,
+							lastSearchTime: episodes.lastSearchTime
 						})
 						.from(episodes)
 						.where(inArray(episodes.id, Array.from(episodeIds)))
+						.all()
+				: Promise.resolve([]),
+			mediaItemIds.size > 0
+				? db
+						.select({
+							mediaItemId: albums.mediaItemId,
+							id: albums.id,
+							title: albums.title,
+							year: albums.year,
+							artistId: artists.id,
+							artistName: artists.name,
+							qualityProfileId: albums.qualityProfileId
+						})
+						.from(albums)
+						.innerJoin(artists, eq(albums.artistId, artists.id))
+						.where(inArray(albums.mediaItemId, Array.from(mediaItemIds)))
 						.all()
 				: Promise.resolve([])
 		]);
@@ -1553,7 +2194,12 @@ export class ActivityService {
 		const seriesData =
 			seriesIds.size > 0
 				? await db
-						.select({ id: series.id, title: series.title, year: series.year })
+						.select({
+							id: series.id,
+							title: series.title,
+							year: series.year,
+							scoringProfileId: series.scoringProfileId
+						})
 						.from(series)
 						.where(inArray(series.id, Array.from(seriesIds)))
 						.all()
@@ -1562,6 +2208,7 @@ export class ActivityService {
 		return {
 			movies: new Map(moviesData.map((m) => [m.id, m])),
 			series: new Map(seriesData.map((s) => [s.id, s])),
+			albums: new Map(albumsData.map((a) => [a.mediaItemId, a])),
 			episodes: new Map(
 				episodesData.map((e) => [
 					e.id,
@@ -1569,7 +2216,10 @@ export class ActivityService {
 						id: e.id,
 						seriesId: e.seriesId,
 						episodeNumber: e.episodeNumber,
-						seasonNumber: e.seasonNumber
+						seasonNumber: e.seasonNumber,
+						consecutiveFailureCount: e.consecutiveFailureCount,
+						autoSearchPaused: e.autoSearchPaused,
+						lastSearchTime: e.lastSearchTime
 					}
 				])
 			)
@@ -1662,6 +2312,8 @@ export class ActivityService {
 			seriesTitle: mediaInfo.seriesTitle,
 			seasonNumber: mediaInfo.seasonNumber,
 			episodeNumber: mediaInfo.episodeNumber,
+			artistId: mediaInfo.artistId,
+			artistName: mediaInfo.artistName,
 			episodeIds: history.episodeIds ?? undefined,
 			releaseTitle: history.title,
 			quality: history.quality ?? null,

@@ -1,8 +1,16 @@
 <script lang="ts">
-	import { Database, Globe, Loader2, Check, AlertCircle } from '@lucide/svelte';
+	import { Database, Globe, Loader2, Check, AlertCircle, FileUp } from '@lucide/svelte';
+	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { getSmartListPresets, testExternalList } from '#lib/api/smartlists.js';
+	import {
+		getSmartListPresets,
+		importSmartListCsv,
+		testExternalList
+	} from '#lib/api/smartlists.js';
+	import type { CsvImportResult, CsvImportSnapshot } from '#lib/server/smartlists/import/types.js';
+
+	const CSV_IMPORT = 'csv-import';
 
 	// Types
 	interface PresetSetting {
@@ -30,20 +38,23 @@
 
 	// Props
 	interface Props {
-		sourceType: 'tmdb-discover' | 'external-json';
+		/** Widened for the editor's shared source state; this panel renders video sources. */
+		sourceType: 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
 		presetId?: string;
 		presetProvider?: string;
 		presetSettings?: Record<string, unknown>;
 		customUrl?: string;
 		customHeaders?: Record<string, string>;
-		mediaType: 'movie' | 'tv';
+		csvImport?: CsvImportSnapshot;
+		mediaType: SmartListMediaType;
 		onChange?: (data: {
-			sourceType: 'tmdb-discover' | 'external-json';
+			sourceType: 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
 			presetId?: string;
 			presetProvider?: string;
 			presetSettings?: Record<string, unknown>;
 			customUrl?: string;
 			customHeaders?: Record<string, string>;
+			csvImport?: CsvImportSnapshot;
 		}) => void;
 	}
 
@@ -54,6 +65,7 @@
 		presetSettings = $bindable({}),
 		customUrl = $bindable(),
 		customHeaders = $bindable({}),
+		csvImport = $bindable(),
 		mediaType,
 		onChange
 	}: Props = $props();
@@ -66,6 +78,12 @@
 	let headersText = $state('{}');
 	let testing = $state(false);
 	let testResult = $state<{ success: boolean; message: string; itemCount?: number } | null>(null);
+	let csvImporting = $state(false);
+	let csvError = $state<string | null>(null);
+	let csvResult = $state<CsvImportResult | null>(null);
+	const isCsvImport = $derived(
+		sourceType === 'external-json' && !presetId && presetProvider === CSV_IMPORT
+	);
 
 	// List source options - will be populated from fetched presets
 	let listSourceOptions = $state<Array<{ value: string; label: string; icon: typeof Database }>>([
@@ -83,7 +101,8 @@
 			listSourceOptions = [
 				{ value: 'tmdb-discover', label: m.smartlists_source_tmdbDiscover(), icon: Database },
 				...presetOptions,
-				{ value: 'custom', label: m.smartlists_source_customUrl(), icon: Globe }
+				{ value: 'custom', label: m.smartlists_source_customUrl(), icon: Globe },
+				{ value: CSV_IMPORT, label: m.smartlists_source_csvImport(), icon: FileUp }
 			];
 		}
 	});
@@ -137,6 +156,15 @@
 			presetId = undefined;
 			presetProvider = undefined;
 			selectedPreset = null;
+			csvImport = undefined;
+		} else if (value === CSV_IMPORT) {
+			sourceType = 'external-json';
+			presetId = undefined;
+			presetProvider = CSV_IMPORT;
+			selectedPreset = null;
+			customUrl = undefined;
+			customHeaders = {};
+			headersText = '{}';
 		} else {
 			// It's a preset
 			sourceType = 'external-json';
@@ -189,8 +217,48 @@
 			presetProvider,
 			presetSettings,
 			customUrl,
-			customHeaders
+			customHeaders,
+			csvImport
 		});
+	}
+
+	// Upload a CSV export; the server resolves it and nothing is saved until the list is.
+	async function handleCsvFile(event: Event & { currentTarget: HTMLInputElement }) {
+		const input = event.currentTarget;
+		const file = input.files?.[0];
+		if (!file) return;
+
+		csvImporting = true;
+		csvError = null;
+		csvResult = null;
+		try {
+			const result = await importSmartListCsv(file, mediaType);
+			csvResult = result;
+			if (result.matchedCount === 0) {
+				csvError = m.smartlists_csvImport_noMatches();
+			} else {
+				csvImport = {
+					format: result.format,
+					fileName: result.fileName,
+					importedAt: result.importedAt,
+					totalRows: result.totalRows,
+					matchedCount: result.matchedCount,
+					unmatchedCount: result.unmatchedCount,
+					skippedCount: result.skippedCount,
+					items: result.items
+				};
+				emitChange();
+			}
+		} catch (e) {
+			csvError = e instanceof Error ? e.message : m.smartlists_error_generic();
+		} finally {
+			csvImporting = false;
+			input.value = '';
+		}
+	}
+
+	function formatLabel(format: CsvImportSnapshot['format']): string {
+		return format === 'imdb' ? 'IMDb' : 'Letterboxd';
 	}
 
 	// Test connection
@@ -233,6 +301,7 @@
 	function getCurrentSelection(): string {
 		if (sourceType === 'tmdb-discover') return 'tmdb-discover';
 		if (presetId) return presetId;
+		if (presetProvider === CSV_IMPORT) return CSV_IMPORT;
 		return 'custom';
 	}
 </script>
@@ -376,8 +445,104 @@
 		</div>
 	{/if}
 
+	<!-- CSV Import -->
+	{#if isCsvImport}
+		<div class="space-y-3 rounded-lg border border-base-300 bg-base-100 p-4">
+			<div class="flex items-center gap-2">
+				<FileUp class="h-4 w-4 text-primary" />
+				<span class="font-medium">{m.smartlists_csvImport_title()}</span>
+			</div>
+			<p class="text-xs text-base-content/60">{m.smartlists_csvImport_description()}</p>
+
+			<div class="form-control">
+				<label class="label py-1" for="csvImportFile">
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_csvImport_chooseFile()}
+					</span>
+				</label>
+				<input
+					type="file"
+					id="csvImportFile"
+					accept=".csv,text/csv"
+					class="file-input-bordered file-input w-full file-input-sm"
+					disabled={csvImporting}
+					onchange={handleCsvFile}
+				/>
+			</div>
+
+			{#if csvImporting}
+				<div class="flex items-center gap-2 text-sm text-base-content/70">
+					<Loader2 class="h-4 w-4 animate-spin" />
+					{m.smartlists_csvImport_matching()}
+				</div>
+			{/if}
+
+			{#if csvError}
+				<div class="flex items-center gap-2 text-sm text-error">
+					<AlertCircle class="h-4 w-4" />
+					<span>{csvError}</span>
+				</div>
+			{/if}
+
+			{#if csvResult}
+				<div class="space-y-1 text-sm">
+					<div class="flex items-center gap-2 {csvResult.matchedCount > 0 ? 'text-success' : ''}">
+						{#if csvResult.matchedCount > 0}
+							<Check class="h-4 w-4" />
+						{/if}
+						<span>
+							{m.smartlists_csvImport_summary({
+								format: formatLabel(csvResult.format),
+								matched: csvResult.matchedCount,
+								total: csvResult.totalRows
+							})}
+						</span>
+					</div>
+					<ul class="ml-6 list-disc text-xs text-base-content/70">
+						{#if csvResult.unmatchedCount > 0}
+							<li>{m.smartlists_csvImport_unmatched({ count: csvResult.unmatchedCount })}</li>
+						{/if}
+						{#if csvResult.skippedCount > 0}
+							<li>{m.smartlists_csvImport_skipped({ count: csvResult.skippedCount })}</li>
+						{/if}
+						{#if csvResult.duplicateCount > 0}
+							<li>{m.smartlists_csvImport_duplicates({ count: csvResult.duplicateCount })}</li>
+						{/if}
+						{#if csvResult.truncated}
+							<li class="text-warning">
+								{m.smartlists_csvImport_truncated({ max: csvResult.rowLimit })}
+							</li>
+						{/if}
+					</ul>
+					{#if csvResult.unmatched.length > 0}
+						<details class="text-xs">
+							<summary class="cursor-pointer text-base-content/70">
+								{m.smartlists_csvImport_unmatchedList()}
+							</summary>
+							<ul class="mt-1 max-h-40 overflow-y-auto pl-4 text-base-content/60">
+								{#each csvResult.unmatched as row, i (i)}
+									<li>{row.title}{row.year ? ` (${row.year})` : ''}</li>
+								{/each}
+							</ul>
+						</details>
+					{/if}
+				</div>
+			{:else if csvImport && !csvImporting}
+				<div class="flex items-center gap-2 text-sm text-base-content/70">
+					<Check class="h-4 w-4 text-success" />
+					<span>
+						{m.smartlists_csvImport_saved({
+							count: csvImport.items.length,
+							fileName: csvImport.fileName ?? formatLabel(csvImport.format)
+						})}
+					</span>
+				</div>
+			{/if}
+		</div>
+	{/if}
+
 	<!-- Custom URL Configuration -->
-	{#if sourceType === 'external-json' && !presetId}
+	{#if sourceType === 'external-json' && !presetId && !isCsvImport}
 		<div class="space-y-4 rounded-lg border border-base-300 bg-base-100 p-4">
 			<div class="flex items-center gap-2">
 				<Globe class="h-4 w-4 text-primary" />

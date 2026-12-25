@@ -1,6 +1,12 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import { Tv } from '@lucide/svelte';
+	import {
+		POSTER_CORNER,
+		POSTER_TAG,
+		POSTER_TAG_TEXT,
+		POSTER_TONE
+	} from '#lib/components/ui/poster-tags.js';
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { resolve } from '$app/paths';
@@ -42,9 +48,9 @@
 					{m.dashboard_recentTvShows_title()}
 				</h2>
 
-				<a href={resolve('library/tv')} class="btn btn-ghost btn-sm"
-					>{m.dashboard_recentTvShows_viewAll()}</a
-				>
+				<a href={resolve('library/tv')} class="btn btn-ghost btn-sm">
+					{m.dashboard_recentTvShows_viewAll()}
+				</a>
 			</div>
 			<div class="grid grid-cols-3 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-6">
 				{#each series as show (show.id)}
@@ -72,11 +78,13 @@
 							</div>
 						</div>
 						{#if (show.airedMissingCount ?? 0) > 0}
-							<div class="absolute top-1 right-1">
-								<span class="badge badge-xs badge-warning">
-									{m.dashboard_recentTvShows_missingCount({
-										count: show.airedMissingCount
-									})}
+							<div class={POSTER_CORNER.topRight}>
+								<span class="{POSTER_TAG} {POSTER_TONE.warning}">
+									<span class={POSTER_TAG_TEXT}>
+										{m.dashboard_recentTvShows_missingCount({
+											count: show.airedMissingCount
+										})}
+									</span>
 								</span>
 							</div>
 						{/if}

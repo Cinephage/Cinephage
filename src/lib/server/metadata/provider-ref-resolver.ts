@@ -1,10 +1,42 @@
 import { buildMetadataProviderRegistry } from './provider-registry.js';
 import type { MetadataProviderId, MetadataSearchResult } from './providers/types.js';
+import { ProviderUnavailableError } from './providers/unavailable.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'ProviderRefResolver', logDomain: 'system' });
 
 type AnimeProviderId = Extract<MetadataProviderId, 'anilist' | 'mal'>;
+
+/** Until when a site that gave no answer is left alone. */
+const restingUntil = new Map<AnimeProviderId, number>();
+
+/**
+ * The titles that a site does not know, and until when to believe it. Most
+ * animated movies are no anime: without this, each look at one asks again.
+ */
+const unknownUntil = new Map<string, number>();
+const UNKNOWN_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_UNKNOWN = 2000;
+
+function isResting(providerId: AnimeProviderId): boolean {
+	return (restingUntil.get(providerId) ?? 0) > Date.now();
+}
+
+function rememberUnknown(key: string): void {
+	unknownUntil.delete(key);
+	unknownUntil.set(key, Date.now() + UNKNOWN_TTL_MS);
+	// Oldest first: a Map iterates in the order of insertion.
+	for (const oldest of unknownUntil.keys()) {
+		if (unknownUntil.size <= MAX_UNKNOWN) break;
+		unknownUntil.delete(oldest);
+	}
+}
+
+/** Forget what the sites answered (for tests). */
+export function forgetProviderAnswers(): void {
+	restingUntil.clear();
+	unknownUntil.clear();
+}
 
 export interface ResolveProviderRefsInput {
 	title: string;
@@ -129,6 +161,7 @@ export async function resolveAnimeProviderRef(input: {
 	if (!provider?.isConfigured()) return undefined;
 
 	for (const query of queryVariants) {
+		if (isResting(input.providerId)) return undefined;
 		try {
 			const results = await provider.searchTitle(query, 'anime');
 			const best = pickBestMatch(results, queryVariants, input.year);
@@ -159,6 +192,14 @@ export async function resolveAnimeProviderRef(input: {
 				'[ProviderRefResolver] No confident anime provider match for query variant'
 			);
 		} catch (err) {
+			if (err instanceof ProviderUnavailableError) {
+				restingUntil.set(input.providerId, Date.now() + err.restMs);
+				logger.warn(
+					{ providerId: input.providerId, query, error: err.message, restMs: err.restMs },
+					'[ProviderRefResolver] Anime site gives no answer, leaving it alone for a while'
+				);
+				return undefined;
+			}
 			logger.debug(
 				{
 					providerId: input.providerId,
@@ -179,20 +220,24 @@ export async function resolveMissingAnimeProviderRefs(
 	const baseRefs: Partial<Record<MetadataProviderId, string>> = { ...(input.existingRefs ?? {}) };
 	if (!input.isAnime || !input.title?.trim()) return baseRefs;
 
-	const wantedProviders: AnimeProviderId[] = (['anilist', 'mal'] as const).filter(
-		(providerId) => input.configured[providerId] && !baseRefs[providerId]
-	);
-	if (wantedProviders.length === 0) return baseRefs;
 	const queryVariants = [...new Set([input.title, ...(input.aliases ?? [])])]
 		.map((value) => value.trim())
 		.filter(Boolean);
-	if (queryVariants.length === 0) return baseRefs;
+	const keyOf = (providerId: AnimeProviderId) =>
+		JSON.stringify([providerId, input.year ?? null, ...queryVariants]);
+	const wantedProviders: AnimeProviderId[] = (['anilist', 'mal'] as const).filter(
+		(providerId) =>
+			input.configured[providerId] &&
+			!baseRefs[providerId] &&
+			!isResting(providerId) &&
+			(unknownUntil.get(keyOf(providerId)) ?? 0) <= Date.now()
+	);
+	if (wantedProviders.length === 0) return baseRefs;
 
 	// resolveAnimeProviderRef tries each query variant (title + aliases)
 	// sequentially, and every variant hits a real upstream fetch (each already
 	// individually timed out, see anilist.ts/mal.ts). With more than one
-	// variant those per-fetch timeouts can still stack up, and this whole call
-	// sits directly on the series page's SSR critical path, so cap the total
+	// variant those per-fetch timeouts can still stack up, so cap the total
 	// time per provider rather than trust the per-fetch timeouts alone. A
 	// timeout here just means this load's enrichment is skipped, not an error,
 	// existing refs are kept and the next page load tries again.
@@ -206,6 +251,9 @@ export async function resolveMissingAnimeProviderRefs(
 					title: input.title,
 					aliases: input.aliases,
 					year: input.year
+				}).then((found) => {
+					if (!found && !isResting(providerId)) rememberUnknown(keyOf(providerId));
+					return found;
 				}),
 				new Promise<undefined>((resolve) =>
 					setTimeout(() => resolve(undefined), PER_PROVIDER_TIMEOUT_MS)

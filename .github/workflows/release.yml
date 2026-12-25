@@ -15,25 +15,41 @@ permissions:
   packages: write
 
 jobs:
+  ci:
+    name: CI
+    # The tests run third-party code, so they do not get this workflow's write access.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   release:
     name: Release
+    needs: [ci]
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.release-tag.outputs.release_tag }}
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Build Jellyfin plugin
+        run: bash jellyfin-plugin/build.sh
+
+      - name: Package Jellyfin plugin build for release assets
+        run: |
+          cd jellyfin-plugin/dist
+          zip -r ../../jellyfin-plugin-dist.zip .
 
       - name: Release
         env:

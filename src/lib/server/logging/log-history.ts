@@ -1,5 +1,5 @@
-import { mkdir, open, opendir, unlink } from 'node:fs/promises';
-import { createWriteStream, existsSync } from 'node:fs';
+import { chmod, mkdir, open, opendir, unlink } from 'node:fs/promises';
+import { createWriteStream, existsSync, fchmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { stderr } from 'node:process';
 
@@ -334,6 +334,9 @@ class LogHistoryService {
 
 	private cleanupPromise: Promise<void> | null = null;
 
+	/** One-shot: existing rotated logs predate the 0600 create mode. */
+	private directoryRestricted = false;
+
 	private pendingWrites = Promise.resolve();
 
 	private minCaptureLevel: CapturedLogLevel | null = null;
@@ -510,11 +513,47 @@ class LogHistoryService {
 		this.currentFilePath = filePath;
 		this.stream = createWriteStream(filePath, {
 			flags: 'a',
-			encoding: 'utf8'
+			encoding: 'utf8',
+			// Persisted logs can contain request paths, support IDs and provider
+			// URLs. 0600 keeps them out of reach of other local accounts; the
+			// default 022 umask made them world-readable.
+			mode: 0o600
+		});
+		this.stream.on('open', (fd) => {
+			try {
+				fchmodSync(fd, 0o600);
+			} catch {
+				// Non-POSIX filesystem: the create mode above is the best we can do.
+			}
 		});
 		this.stream.on('error', (error) => {
 			serviceLogger.error({ err: error, filePath }, 'Persisted log file stream failed');
 		});
+
+		void this.restrictExistingLogFiles();
+	}
+
+	/**
+	 * Tighten files created before the 0600 create mode landed. Runs once per
+	 * process on the first stream open; failures are ignored (another owner,
+	 * or a filesystem without POSIX modes).
+	 */
+	private async restrictExistingLogFiles(): Promise<void> {
+		if (this.directoryRestricted) return;
+		this.directoryRestricted = true;
+		try {
+			const dir = await opendir(LOGS_DIR);
+			for await (const entry of dir) {
+				if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
+				try {
+					await chmod(join(LOGS_DIR, entry.name), 0o600);
+				} catch {
+					// Not ours or unsupported; the new-file mode still applies.
+				}
+			}
+		} catch {
+			// Logs directory not created yet.
+		}
 	}
 
 	private closeStream(): void {

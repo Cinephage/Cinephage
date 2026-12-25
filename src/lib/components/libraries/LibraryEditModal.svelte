@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { AlertCircle } from '@lucide/svelte';
 	import { onMount } from 'svelte';
@@ -7,6 +8,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { createLibrary, updateLibrary, getScoringProfiles } from '#lib/api/settings.js';
 	import { getLanguageProfiles } from '#lib/api/subtitles.js';
+	import { MEDIA_KINDS } from '#lib/media-kinds/registry.js';
 	import type { LibraryCreate, LibraryUpdate } from '#lib/validation/schemas.js';
 	import type { RootFolderMediaType, RootFolderMediaSubType } from '#lib/types/downloadClient.js';
 
@@ -27,10 +29,13 @@
 		rootFolders?: LibraryRootFolderRef[];
 		defaultSearchOnAdd?: boolean | null;
 		defaultWantsSubtitles?: boolean | null;
+		defaultEpisodeOrdering?: EpisodeOrdering | null;
 		qualityProfileId?: string | null;
 		/** Library-wide subtitle language profile; null = inherit instance default */
 		languageProfileId?: string | null;
 	};
+
+	type EpisodeOrdering = 'tmdb' | 'tvmaze' | 'tvdb' | 'imdb';
 
 	type RootFolderRef = {
 		id: string;
@@ -53,6 +58,8 @@
 		rootFolderIds: string[];
 		defaultSearchOnAdd: boolean;
 		defaultWantsSubtitles: boolean;
+		/** TV only; sent for every library and ignored outside TV. */
+		defaultEpisodeOrdering: EpisodeOrdering;
 		qualityProfileId: string | null;
 		/** '' = inherit the instance default; persisted as null */
 		languageProfileId: string;
@@ -75,6 +82,7 @@
 		rootFolderIds: [],
 		defaultSearchOnAdd: true,
 		defaultWantsSubtitles: false,
+		defaultEpisodeOrdering: 'tmdb',
 		qualityProfileId: null,
 		languageProfileId: ''
 	});
@@ -85,6 +93,8 @@
 	let applyingToItems = $state(false);
 	let librarySaveError = $state<string | null>(null);
 	let availableProfiles = $state<ProfileRef[]>([]);
+	let availableMusicProfiles = $state<ProfileRef[]>([]);
+	let musicDefaultProfileName = $state<string | null>(null);
 	let availableLanguageProfiles = $state<ProfileRef[]>([]);
 
 	onMount(() => {
@@ -104,6 +114,22 @@
 		})();
 		void (async () => {
 			try {
+				const data = (await getScoringProfiles('music')) as unknown as {
+					profiles?: Array<{ id: string; name: string; isDefault?: boolean }>;
+					defaultProfileId?: string | null;
+				};
+				availableMusicProfiles = (data.profiles ?? []).map((p) => ({
+					id: p.id,
+					name: p.name,
+					isDefault: p.id === data.defaultProfileId
+				}));
+				musicDefaultProfileName = availableMusicProfiles.find((p) => p.isDefault)?.name ?? null;
+			} catch {
+				availableMusicProfiles = [];
+			}
+		})();
+		void (async () => {
+			try {
 				const profiles = (await getLanguageProfiles()) as unknown as Array<{
 					id: string;
 					name: string;
@@ -115,8 +141,14 @@
 		})();
 	});
 
+	/** A music library is assigned from the music ladders, never the video list. */
+	const profileOptions = $derived(
+		libraryForm.mediaType === 'music' ? availableMusicProfiles : availableProfiles
+	);
 	const defaultProfileName = $derived(
-		availableProfiles.find((p) => p.isDefault)?.name ?? m.common_default()
+		libraryForm.mediaType === 'music'
+			? (musicDefaultProfileName ?? m.common_default())
+			: (availableProfiles.find((p) => p.isDefault)?.name ?? m.common_default())
 	);
 
 	const isCreateMode = $derived(libraryId === null);
@@ -124,6 +156,12 @@
 		!isCreateMode ? (libraries.find((l) => l.id === libraryId) ?? null) : null
 	);
 	const editingLibraryIsSystem = $derived(editingLibrary?.isSystem ?? false);
+
+	/** Only the classifications the media type has: music has no anime shelf. */
+	const subtypeOptions = $derived(MEDIA_KINDS.get(libraryForm.mediaType)?.subTypes ?? ['standard']);
+	$effect(() => {
+		if (!subtypeOptions.includes(libraryForm.mediaSubType)) libraryForm.mediaSubType = 'standard';
+	});
 
 	const filteredLibraryRootFolders = $derived(
 		rootFolders.filter(
@@ -145,6 +183,7 @@
 				rootFolderIds: [],
 				defaultSearchOnAdd: true,
 				defaultWantsSubtitles: false,
+				defaultEpisodeOrdering: 'tmdb',
 				qualityProfileId: null,
 				languageProfileId: ''
 			};
@@ -160,6 +199,7 @@
 					rootFolderIds: library.rootFolders?.map((f) => f.id) ?? [],
 					defaultSearchOnAdd: library.defaultSearchOnAdd ?? true,
 					defaultWantsSubtitles: library.defaultWantsSubtitles ?? false,
+					defaultEpisodeOrdering: library.defaultEpisodeOrdering ?? 'tmdb',
 					qualityProfileId: library.qualityProfileId ?? null,
 					languageProfileId: profileId
 				};
@@ -217,7 +257,7 @@
 		}
 		applyingToItems = true;
 		try {
-			const response = await fetch('/api/subtitles/language-profiles/bulk-assign', {
+			const response = await fetch(withBase('/api/subtitles/language-profiles/bulk-assign'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -285,9 +325,17 @@
 					class="select-bordered select select-sm"
 					bind:value={libraryForm.mediaType}
 					disabled={editingLibraryIsSystem}
+					onchange={() => {
+						// The profile lists are kind-specific; a choice from the old
+						// list cannot be carried into the new one.
+						libraryForm.qualityProfileId = null;
+						// Nor can folders of the old media type.
+						libraryForm.rootFolderIds = [];
+					}}
 				>
 					<option value="movie">{m.rootFolders_movies()}</option>
 					<option value="tv">{m.rootFolders_tvShows()}</option>
+					<option value="music">{m.nav_music()}</option>
 				</select>
 			</div>
 
@@ -299,10 +347,12 @@
 					id="status-library-classification"
 					class="select-bordered select select-sm"
 					bind:value={libraryForm.mediaSubType}
-					disabled={editingLibraryIsSystem}
+					disabled={editingLibraryIsSystem || subtypeOptions.length <= 1}
 				>
 					<option value="standard">{m.settings_general_standard()}</option>
-					<option value="anime">{m.settings_general_badgeAnime()}</option>
+					{#if subtypeOptions.includes('anime')}
+						<option value="anime">{m.settings_general_badgeAnime()}</option>
+					{/if}
 				</select>
 			</div>
 
@@ -316,27 +366,51 @@
 					bind:value={libraryForm.qualityProfileId}
 				>
 					<option value={null}>{defaultProfileName}</option>
-					{#each availableProfiles.filter((p) => !p.isDefault) as profile (profile.id)}
+					{#each profileOptions.filter((p) => !p.isDefault) as profile (profile.id)}
 						<option value={profile.id}>{profile.name}</option>
 					{/each}
 				</select>
 			</div>
 
-			<div class="form-control">
-				<label class="label py-1" for="status-library-language-profile">
-					<span class="label-text">{m.settings_general_subtitleProfile()}</span>
-				</label>
-				<select
-					id="status-library-language-profile"
-					class="select-bordered select select-sm"
-					bind:value={libraryForm.languageProfileId}
-				>
-					<option value="">{m.settings_general_subtitleProfileInherit()}</option>
-					{#each availableLanguageProfiles as profile (profile.id)}
-						<option value={profile.id}>{profile.name}</option>
-					{/each}
-				</select>
-			</div>
+			{#if libraryForm.mediaType !== 'music'}
+				<div class="form-control">
+					<label class="label py-1" for="status-library-language-profile">
+						<span class="label-text">{m.settings_general_subtitleProfile()}</span>
+					</label>
+					<select
+						id="status-library-language-profile"
+						class="select-bordered select select-sm"
+						bind:value={libraryForm.languageProfileId}
+					>
+						<option value="">{m.settings_general_subtitleProfileInherit()}</option>
+						{#each availableLanguageProfiles as profile (profile.id)}
+							<option value={profile.id}>{profile.name}</option>
+						{/each}
+					</select>
+				</div>
+			{/if}
+
+			{#if libraryForm.mediaType === 'tv'}
+				<div class="form-control">
+					<label class="label py-1" for="status-library-episode-ordering">
+						<span class="label-text">{m.settings_general_episodeOrdering()}</span>
+					</label>
+					<select
+						id="status-library-episode-ordering"
+						class="select-bordered select select-sm"
+						bind:value={libraryForm.defaultEpisodeOrdering}
+						aria-describedby="status-library-episode-ordering-hint"
+					>
+						<option value="tmdb">{m.settings_general_episodeOrderingTmdb()}</option>
+						<option value="tvmaze">{m.settings_general_episodeOrderingTvmaze()}</option>
+						<option value="tvdb">{m.settings_general_episodeOrderingTvdb()}</option>
+						<option value="imdb">{m.settings_general_episodeOrderingImdb()}</option>
+					</select>
+					<p id="status-library-episode-ordering-hint" class="mt-1 text-xs text-base-content/60">
+						{m.settings_general_episodeOrderingHint()}
+					</p>
+				</div>
+			{/if}
 
 			<div class="form-control md:col-span-2">
 				<div class="space-y-3 rounded-xl border border-base-300 bg-base-100 p-4">
@@ -394,7 +468,7 @@
 			</div>
 		</div>
 
-		<div class="grid gap-3 sm:grid-cols-2">
+		<div class="grid gap-3 {libraryForm.mediaType === 'music' ? '' : 'sm:grid-cols-2'}">
 			<label class="label cursor-pointer justify-start gap-3 rounded-lg border border-base-300 p-3">
 				<input
 					type="checkbox"
@@ -403,14 +477,18 @@
 				/>
 				<span class="label-text text-base-content">{m.settings_general_searchOnAddLabel()}</span>
 			</label>
-			<label class="label cursor-pointer justify-start gap-3 rounded-lg border border-base-300 p-3">
-				<input
-					type="checkbox"
-					class="checkbox shrink-0 checkbox-sm checkbox-primary"
-					bind:checked={libraryForm.defaultWantsSubtitles}
-				/>
-				<span class="label-text text-base-content">{m.settings_general_wantSubtitles()}</span>
-			</label>
+			{#if libraryForm.mediaType !== 'music'}
+				<label
+					class="label cursor-pointer justify-start gap-3 rounded-lg border border-base-300 p-3"
+				>
+					<input
+						type="checkbox"
+						class="checkbox shrink-0 checkbox-sm checkbox-primary"
+						bind:checked={libraryForm.defaultWantsSubtitles}
+					/>
+					<span class="label-text text-base-content">{m.settings_general_wantSubtitles()}</span>
+				</label>
+			{/if}
 		</div>
 	</div>
 	<ModalFooter
@@ -422,7 +500,7 @@
 	/>
 
 	{#if showApplyConfirm}
-		<div class="modal modal-open">
+		<div class="modal-open modal">
 			<div class="modal-box max-w-md">
 				<h3 class="text-lg font-bold">{m.library_languageProfile_applyConfirmTitle()}</h3>
 				<p class="mt-2 text-sm text-base-content/70">

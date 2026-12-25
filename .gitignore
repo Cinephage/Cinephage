@@ -11,6 +11,10 @@ node_modules
 # Abandoned paraglide directory (Vite plugin now outputs to src/lib/paraglide/)
 /src/paraglide/
 
+# inlang SDK plugin cache (the SDK 4 used by Paraglide JS 3 no longer writes
+# its own project.inlang/.gitignore when only compiling)
+/project.inlang/cache/
+
 # OS
 .DS_Store
 Thumbs.db
@@ -35,11 +39,16 @@ vite.config.ts.timestamp-*
 *.db-*
 
 # Runtime logs and local app data
-/logs/
-/data/logs/
-/data/avatars/
-/config/
 *.log
+/config/
+/data/avatars/
+/data/cache/
+/data/channel-logos/
+/data/logs/
+/data/music-*/
+/data/tools/
+/data/trickplay/
+/logs/
 
 # Claude Code local settings
 .claude/
@@ -124,3 +133,10 @@ docs/
 docs/notes/
 .worktrees/
 
+
+# Test fixtures that must live outside the path guard's denylist
+.test-tmp/
+.test-tmp-sp/
+
+# ESLint cache (npm run lint)
+.eslintcache

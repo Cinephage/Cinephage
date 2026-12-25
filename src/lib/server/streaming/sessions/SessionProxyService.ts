@@ -6,12 +6,13 @@ import {
 } from '#lib/server/http/ssrf-protection.js';
 import { isHLSPlaylist, sanitizePlaylist, validatePlaylist } from '../hls';
 import { ensureVttFormat } from '../utils/srt-to-vtt';
+import { resolveSubtitleSegmentUrl } from '../utils/subtitle-playlist';
 import { isPngWrappedSegment, stripPngWrapper } from '../utils/png-wrapper';
 import type { PlaybackSession } from '../types';
 import { getPlaybackSessionStore } from './session-store';
-import { rewriteSessionPlaylist } from './playlist-rewriter';
+import { pickDefaultSubtitleIndex, rewriteSessionPlaylist } from './playlist-rewriter';
 import { rewriteDashManifest } from './dash-rewriter';
-import { appendBasePath } from '../url.js';
+import { joinUrlPath } from '#lib/paths.js';
 
 const streamLog = { logDomain: 'streams' as const };
 const DEFAULT_USER_AGENT =
@@ -27,7 +28,11 @@ const HOP_BY_HOP_HEADERS = new Set([
 	'te',
 	'trailer',
 	'transfer-encoding',
-	'upgrade'
+	'upgrade',
+	// A provider-controlled response must never set a cookie for the app's
+	// own origin (session fixation, functional-cookie overwrite).
+	'set-cookie',
+	'set-cookie2'
 ]);
 
 function isRangeHeaderName(name: string): boolean {
@@ -38,6 +43,21 @@ function isRangeHeaderName(name: string): boolean {
 		lower === 'if-none-match' ||
 		lower === 'if-modified-since'
 	);
+}
+
+function buildSubtitleFileUrl(
+	baseUrl: string,
+	session: PlaybackSession,
+	subtitleId: string,
+	apiKey?: string
+): string {
+	const url = new URL(
+		joinUrlPath(baseUrl, `/api/streaming/session/${session.token}/subtitle/${subtitleId}.vtt`)
+	);
+	if (apiKey) {
+		url.searchParams.set('api_key', apiKey);
+	}
+	return url.toString();
 }
 
 /**
@@ -597,19 +617,14 @@ export class SessionProxyService {
 			});
 		}
 
-		const fileUrl = new URL(
-			appendBasePath(baseUrl, `/api/streaming/session/${session.token}/subtitle/${subtitle.id}.vtt`)
-		);
-		if (apiKey) {
-			fileUrl.searchParams.set('api_key', apiKey);
-		}
+		const fileUrl = buildSubtitleFileUrl(baseUrl, session, subtitle.id, apiKey);
 
 		const playlist = `#EXTM3U
 #EXT-X-VERSION:3
 #EXT-X-TARGETDURATION:99999
 #EXT-X-PLAYLIST-TYPE:VOD
 #EXTINF:99999.0,
-${fileUrl.toString()}
+${fileUrl}
 #EXT-X-ENDLIST
 `;
 
@@ -624,6 +639,46 @@ ${fileUrl.toString()}
 		});
 	}
 
+	/**
+	 * Subtitle tracks for the player, independent of the stream container. HLS
+	 * masters also carry injected EXT-X-MEDIA tags for media servers, but DASH
+	 * and direct sources have nowhere to put them and the web/native player
+	 * needs one list it can attach as sidecar tracks. URLs point at this
+	 * session's VTT route so provider headers and format conversion stay here.
+	 */
+	async renderSessionTracks(
+		session: PlaybackSession,
+		baseUrl: string,
+		apiKey?: string
+	): Promise<Response> {
+		const preferredIndex = pickDefaultSubtitleIndex(
+			session.subtitles,
+			session.preferredSubtitleLanguages,
+			session.preferredSubtitleRequirements
+		);
+		const providerDefault = session.subtitles.findIndex((subtitle) => subtitle.isDefault === true);
+		const defaultIndex = preferredIndex ?? (providerDefault >= 0 ? providerDefault : -1);
+
+		const subtitles = session.subtitles.map((subtitle, index) => ({
+			id: subtitle.id,
+			url: buildSubtitleFileUrl(baseUrl, session, subtitle.id, apiKey),
+			label: subtitle.label,
+			language: subtitle.language,
+			isDefault: index === defaultIndex,
+			isForced: subtitle.isForced === true,
+			isHearingImpaired: subtitle.isHearingImpaired === true
+		}));
+
+		return new Response(JSON.stringify({ subtitles }), {
+			status: 200,
+			headers: {
+				'Content-Type': 'application/json',
+				'Cache-Control': 'no-store',
+				'Access-Control-Allow-Origin': '*'
+			}
+		});
+	}
+
 	async renderSubtitleFile(session: PlaybackSession, subtitleId: string): Promise<Response> {
 		const subtitle = session.subtitles.find((entry) => entry.id === subtitleId);
 		if (!subtitle) {
@@ -633,35 +688,68 @@ ${fileUrl.toString()}
 			});
 		}
 
-		const response = await fetchUpstream(subtitle.url, buildUpstreamHeaders(session));
-		if (!response.ok) {
-			return new Response(JSON.stringify({ error: `Upstream error: ${response.status}` }), {
-				status: response.status,
+		const headers = buildUpstreamHeaders(session);
+		// Subtitle tracks are best-effort: an unresolvable or unreachable host is
+		// a broken track, not a playback failure. Skip it with a clean 502.
+		try {
+			let response = await fetchUpstream(subtitle.url, headers);
+			if (!response.ok) {
+				return new Response(JSON.stringify({ error: `Upstream error: ${response.status}` }), {
+					status: response.status,
+					headers: { 'Content-Type': 'application/json' }
+				});
+			}
+			let body = await readBodyWithLimit(response, MAX_SUBTITLE_BYTES);
+			// Some providers publish subtitles only as an HLS subtitle rendition
+			// (a one-segment media playlist pointing at the real WebVTT file).
+			const segmentUrl = resolveSubtitleSegmentUrl(body, response.url || subtitle.url);
+			if (segmentUrl !== null) {
+				response = await fetchUpstream(segmentUrl, headers);
+				if (!response.ok) {
+					return new Response(JSON.stringify({ error: `Upstream error: ${response.status}` }), {
+						status: response.status,
+						headers: { 'Content-Type': 'application/json' }
+					});
+				}
+				body = await readBodyWithLimit(response, MAX_SUBTITLE_BYTES);
+			}
+
+			const converted = ensureVttFormat(body);
+			if (converted === null) {
+				// ASS/SSA or unknown binary content: never relabel as text/vtt.
+				return new Response(
+					JSON.stringify({ error: 'Subtitle format is not convertible to WebVTT' }),
+					{
+						status: 415,
+						headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+					}
+				);
+			}
+			return new Response(converted, {
+				status: 200,
+				headers: {
+					'Content-Type': 'text/vtt; charset=utf-8',
+					'Access-Control-Allow-Origin': '*',
+					'Access-Control-Allow-Methods': 'GET, OPTIONS',
+					'Cache-Control': 'public, max-age=3600'
+				}
+			});
+		} catch (error) {
+			logger.warn(
+				{
+					sessionToken: session.token,
+					subtitleId,
+					provider: session.provider,
+					error: error instanceof Error ? error.message : String(error),
+					...streamLog
+				},
+				'Subtitle track fetch failed'
+			);
+			return new Response(JSON.stringify({ error: 'Subtitle fetch failed' }), {
+				status: 502,
 				headers: { 'Content-Type': 'application/json' }
 			});
 		}
-
-		const converted = ensureVttFormat(await readBodyWithLimit(response, MAX_SUBTITLE_BYTES));
-		if (converted === null) {
-			// ASS/SSA or unknown binary content: never relabel as text/vtt.
-			return new Response(
-				JSON.stringify({ error: 'Subtitle format is not convertible to WebVTT' }),
-				{
-					status: 415,
-					headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
-				}
-			);
-		}
-		const content = converted;
-		return new Response(content, {
-			status: 200,
-			headers: {
-				'Content-Type': 'text/vtt; charset=utf-8',
-				'Access-Control-Allow-Origin': '*',
-				'Access-Control-Allow-Methods': 'GET, OPTIONS',
-				'Cache-Control': 'public, max-age=3600'
-			}
-		});
 	}
 
 	private async renderPlaylistResponse(

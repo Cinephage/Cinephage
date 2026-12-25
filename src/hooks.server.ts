@@ -1,4 +1,6 @@
-import { redirect } from '@sveltejs/kit';
+/** SvelteKit request pipeline for localization, authentication, logging, and security. */
+
+import { error, redirect } from '@sveltejs/kit';
 import { sequence, type Handle } from '@sveltejs/kit/hooks';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -15,14 +17,21 @@ import {
 	createSupportId,
 	setAuthenticatedLocals,
 	clearAuthenticatedLocals,
-	stripSecureCookiesForLocalHttp,
-	rewriteCookieHeaderForLocalHttp
+	applyCookieSecurity
 } from '#lib/server/auth/session-helpers.js';
 import { ensureServicesInitialized } from '#lib/server/services/initializer.js';
 import '#lib/server/services/shutdown.js';
 import { handleError } from '#lib/server/hooks/error-handler.js';
 import { isTrustedOrigin } from '#lib/server/utils/origin.js';
+import { apiCompression } from '#lib/server/http/response-compression.js';
+import { tunerAuthErrorHeaders, tunerStreamingKey } from '#lib/server/livetv/hdhomerun.js';
+import {
+	liveStreamLineupIdFromPath,
+	verifyLivePlayToken
+} from '#lib/server/livetv/player/play-token.js';
+import { getPlaySessionService } from '#lib/server/livetv/player/PlaySessionService.js';
 
+import { stripBase, withBase } from '#lib/paths.js';
 export { handleError };
 
 // SvelteKit's built-in csrf.trustedOrigins uses Array.includes() (exact match only) so
@@ -36,16 +45,12 @@ const csrfGuard: Handle = ({ event, resolve }) => {
 		return resolve(event);
 	}
 
-	const contentType = request.headers.get('content-type') ?? '';
-	const isFormRequest =
-		contentType.includes('application/x-www-form-urlencoded') ||
-		contentType.includes('multipart/form-data') ||
-		contentType.includes('text/plain');
-
-	if (!isFormRequest) {
-		return resolve(event);
-	}
-
+	// Origin is browser-set and present on every cross-origin unsafe request,
+	// whatever the body type. Checking only form submissions left JSON and
+	// bodyless endpoints open to a sibling-subdomain page (same-site, so
+	// SameSite cookies are still sent) and left sign-in open to login CSRF.
+	// A missing Origin means a non-browser client (curl, an arr app, a
+	// webhook), which carries no ambient browser credential to abuse.
 	const requestOrigin = request.headers.get('origin');
 	const serverOrigin = event.url.origin;
 
@@ -74,6 +79,30 @@ const localeHandler: Handle = async ({ event, resolve }) => {
 	});
 };
 
+/**
+ * Normalize a URL pathname for route checks.
+ *
+ * SvelteKit matches routes on the decoded path, so `/%61pi/indexers` reaches
+ * the same endpoint as `/api/indexers`. Comparing only the raw
+ * `event.url.pathname` therefore let any signed-in viewer step around the
+ * viewer gate by percent-encoding one character of the `/api` prefix: the gate
+ * saw a non-API path while the router still matched the API route.
+ *
+ * `decodeURI` decodes the escapes the router treats as literal characters
+ * while leaving reserved delimiters (`%2F`, `%3F`, `%23`) encoded, so the
+ * encoded-slash fail-closed rule still sees them. Malformed escapes keep the
+ * raw path, which cannot match a real route.
+ */
+function normalizeRoutePath(pathname: string): string {
+	let decoded = pathname;
+	try {
+		decoded = decodeURI(pathname);
+	} catch {
+		// Malformed percent-escape: keep it raw; no route matches it.
+	}
+	return decoded.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
+}
+
 const customHandler: Handle = async ({ event, resolve }) => {
 	ensureServicesInitialized();
 
@@ -95,10 +124,13 @@ const customHandler: Handle = async ({ event, resolve }) => {
 	event.locals.supportId = supportId;
 	event.locals.logger = requestLogger;
 	const pathname = event.url.pathname;
-	// Route checks run on a normalized path: duplicate slashes collapsed and
-	// the trailing slash dropped, so "//api/..." or "/api/x/" variants cannot
-	// sidestep a prefix check. Raw pathname stays in the logs.
-	const routePath = pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
+	// Route checks run on a normalized path: percent-escapes the router decodes
+	// are decoded here too, duplicate slashes are collapsed and the trailing
+	// slash is dropped, so "/%61pi/...", "//api/..." and "/api/x/" variants
+	// cannot sidestep a prefix check. Raw pathname stays in the logs. The
+	// BASE_PATH prefix (if the build has one) is stripped first so every
+	// check below compares against root-relative app paths.
+	const routePath = normalizeRoutePath(stripBase(pathname));
 
 	return runWithLogContext(
 		{
@@ -110,29 +142,80 @@ const customHandler: Handle = async ({ event, resolve }) => {
 			path: pathname
 		},
 		async () => {
-			function requiresStreamingApiKey(path: string): boolean {
-				if (path === '/api/livetv/playlist.m3u' || path.startsWith('/api/livetv/playlist.m3u/')) {
-					return true;
-				}
-				if (path === '/api/livetv/epg.xml' || path.startsWith('/api/livetv/epg.xml/')) {
-					return true;
-				}
-				if (path.startsWith('/api/livetv/stream/')) {
-					return true;
-				}
-				if (path.startsWith('/api/streaming/session/')) {
-					return true;
-				}
-				if (path.startsWith('/api/streaming/usenet/')) {
-					return true;
-				}
-				if (path.startsWith('/api/streaming/library/')) {
-					return true;
-				}
-				return false;
+			/** Movie/episode file and music track streams (the in-app players' routes). */
+			function isLibraryStreamRoute(path: string): boolean {
+				return (
+					path.startsWith('/api/streaming/library/movie/') ||
+					path.startsWith('/api/streaming/library/episode/') ||
+					path.startsWith('/api/streaming/music/track/')
+				);
 			}
 
-			const isStreamingApiRoute = requiresStreamingApiKey(routePath);
+			/**
+			 * Routes that use an API key instead of a session.
+			 * The scope decides which key permission is required, so a streaming
+			 * key cannot read a calendar feed and a calendar key cannot stream.
+			 * Library movie/episode paths are also listed so keyed requests keep
+			 * their streaming-key contract; cookie-only playback takes the
+			 * session path via libraryStreamSessionAuth below.
+			 */
+			function tokenRouteScope(path: string): 'streaming' | 'calendar' | null {
+				if (path === '/api/livetv/playlist.m3u' || path.startsWith('/api/livetv/playlist.m3u/')) {
+					return 'streaming';
+				}
+				if (path === '/api/livetv/epg.xml' || path.startsWith('/api/livetv/epg.xml/')) {
+					return 'streaming';
+				}
+				if (path.startsWith('/api/livetv/stream/')) {
+					return 'streaming';
+				}
+				if (path.startsWith('/api/streaming/session/')) {
+					return 'streaming';
+				}
+				if (path.startsWith('/api/streaming/usenet/')) {
+					return 'streaming';
+				}
+				// Movie/episode files: keyed requests are token-only (verified in
+				// the token branch); cookie-only GET/HEAD takes the session path
+				// via libraryStreamSessionAuth.
+				if (path.startsWith('/api/streaming/library/')) {
+					return 'streaming';
+				}
+				// The track endpoint is what a music `.strm` names; media servers
+				// fetch it with the streaming key in the query string.
+				if (path.startsWith('/api/streaming/music/')) {
+					return 'streaming';
+				}
+				// Per-account iCalendar feed, credentialed by a calendar-scoped key.
+				if (path === '/api/calendar/feed.ics' || path.startsWith('/api/calendar/feed.ics/')) {
+					return 'calendar';
+				}
+				return null;
+			}
+
+			const tunerMetadataRoute =
+				event.route.id === '/(hdhomerun)/discover.json' ||
+				event.route.id === '/(hdhomerun)/lineup_status.json';
+			const tunerAuthorization = event.request.headers.get('authorization');
+			const isTunerAuth =
+				event.route.id === '/(hdhomerun)/lineup.json' ||
+				(tunerMetadataRoute && tunerAuthorization !== null);
+			const tokenApiScope = isTunerAuth ? 'streaming' : tokenRouteScope(routePath);
+			// Library movie/episode/track streams are dual-auth: keyed requests
+			// (x-api-key or ?api_key=) always stay on the token path below, and
+			// keyless requests keep its API_KEY_REQUIRED answer. A cookie-bearing
+			// GET/HEAD request takes normal session resolution so a signed-in
+			// Cinephage account can direct-play. Key validation, scopes, and
+			// banned-key-owner checks are unchanged.
+			const requestMethod = event.request.method.toUpperCase();
+			const hasCookieHeader = Boolean(event.request.headers.get('cookie'));
+			const libraryStreamSessionAuth =
+				isLibraryStreamRoute(routePath) &&
+				(requestMethod === 'GET' || requestMethod === 'HEAD') &&
+				hasCookieHeader &&
+				!event.request.headers.get('x-api-key') &&
+				!event.url.searchParams.get('api_key');
+			const isTokenApiRoute = tokenApiScope !== null && !libraryStreamSessionAuth;
 
 			function isHealthRoute(path: string): boolean {
 				if (path === '/health' || path.startsWith('/health/')) {
@@ -160,6 +243,58 @@ const customHandler: Handle = async ({ event, resolve }) => {
 			 * pages offer (auto-search, subtitles, edits) are admin operations.
 			 */
 			function isViewerAllowedApiPath(path: string, method: string): boolean {
+				// Live TV player surface: signed-in viewers may read the lineup and
+				// guide and open/stop their own playback sessions. Every other
+				// /api/livetv route stays admin-only.
+				if (path === '/api/livetv/player/play' || path === '/api/livetv/player/stop') {
+					return method === 'POST';
+				}
+				if (path === '/api/livetv/player' || path.startsWith('/api/livetv/player/')) {
+					return method === 'GET' || method === 'HEAD';
+				}
+				// Direct playback of the local files behind library metadata the
+				// viewer can already read (same read surface, now playable).
+				if (isLibraryStreamRoute(path)) {
+					return method === 'GET' || method === 'HEAD';
+				}
+				// Playback negotiation: viewers ask the server how to play a
+				// library file they can already read (decision only, no job yet).
+				if (path === '/api/playback/start') {
+					return method === 'POST';
+				}
+				if (path === '/api/playback/capabilities') {
+					return method === 'GET' || method === 'HEAD';
+				}
+				// Self-scoped watch state: a viewer reads and reports its own
+				// playback position (the route keys every row by locals.user.id).
+				if (path === '/api/playback/progress') {
+					return method === 'GET' || method === 'HEAD' || method === 'POST';
+				}
+				// Self-scoped Continue Watching shelf (rows come from locals.user.id).
+				if (path === '/api/playback/continue-watching') {
+					return method === 'GET' || method === 'HEAD';
+				}
+				// Scrub previews: metadata and sprite sheets are read-only for
+				// viewers; the generate task stays admin-only (POST falls through).
+				if (path === '/api/playback/subtitles' || path.startsWith('/api/playback/subtitles/')) {
+					return method === 'GET' || method === 'HEAD';
+				}
+				// A signed-in player fetches a sidecar subtitle as WebVTT and may
+				// search/download subtitles for a title it can already play.
+				if (path === '/api/subtitles/search' || path === '/api/subtitles/download') {
+					return method === 'POST';
+				}
+				if (path === '/api/playback/trickplay') {
+					return method === 'GET' || method === 'HEAD';
+				}
+				if (path.startsWith('/api/playback/trickplay/')) {
+					return method === 'GET' || method === 'HEAD';
+				}
+				// Session playlist/segments/sidecars (GET) and the stop call (POST).
+				// The session route enforces ownership against locals.user.id.
+				if (path.startsWith('/api/playback/session/')) {
+					return method === 'GET' || method === 'POST';
+				}
 				if (path === '/api/user/language') {
 					return method === 'POST' || method === 'PUT';
 				}
@@ -171,9 +306,27 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/user/media-server/link') {
 					return method === 'GET' || method === 'POST' || method === 'PUT' || method === 'DELETE';
 				}
+				// Self-scoped Plex account linking (Plex PIN sign-in).
+				if (path === '/api/user/media-server/plex-link') {
+					return method === 'POST' || method === 'PUT';
+				}
+				// Self-scoped Emby account linking (username/password sign-in).
+				if (path === '/api/user/media-server/emby-link') {
+					return method === 'POST';
+				}
 				// Self-scoped per-account preferences (registry-validated keys).
 				if (path === '/api/user/preferences' || path.startsWith('/api/user/preferences/')) {
 					return method === 'GET' || method === 'PUT';
+				}
+				// Self-scoped Trakt and Plex watchlists (own rows only, server-side).
+				if (path === '/api/user/watchlists') {
+					return method === 'GET';
+				}
+				if (path === '/api/user/watchlists/link') {
+					return method === 'POST' || method === 'PUT';
+				}
+				if (path.startsWith('/api/user/watchlists/')) {
+					return method === 'PATCH' || method === 'DELETE' || method === 'POST';
 				}
 				// Own linked media-server avatar (image proxy, self only).
 				if (path.startsWith('/api/user/media-server/avatar/')) {
@@ -198,18 +351,42 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path.startsWith('/api/requests/')) {
 					return method === 'GET' || method === 'DELETE';
 				}
-				// Own in-app notification feed (GET) + mark-read (POST on /read).
+				// Problem reports: file one, read and withdraw one's own (self-scoped
+				// server-side). Closing is a PATCH and stays with the admin.
+				if (path === '/api/problem-reports') {
+					return method === 'GET' || method === 'POST';
+				}
+				if (path.startsWith('/api/problem-reports/')) {
+					return method === 'DELETE';
+				}
+				// Own in-app notification feed (GET), clearing it (DELETE) and
+				// mark-read (POST on /read).
 				if (path === '/api/user/notifications') {
-					return method === 'GET';
+					return method === 'GET' || method === 'DELETE';
 				}
 				if (path === '/api/user/notifications/read') {
 					return method === 'POST';
+				}
+				// Own notification connections (self-scoped server-side).
+				if (path === '/api/user/notifications/test') {
+					return method === 'POST';
+				}
+				if (
+					path === '/api/user/notifications/connections' ||
+					path.startsWith('/api/user/notifications/connections/')
+				) {
+					return ['GET', 'POST', 'PATCH', 'DELETE'].includes(method);
 				}
 				// Client crash reports are public (they fire from /login before a
 				// session exists) and same-origin gated in the endpoint itself, so
 				// a signed-in viewer must be able to file one too.
 				if (path === '/api/settings/logs/client-report') {
 					return method === 'POST';
+				}
+				// Own calendar-feed subscription: read the URL, change its options.
+				// Rows are hard-scoped to locals.user.id in the route.
+				if (path === '/api/calendar/subscription') {
+					return method === 'GET' || method === 'PUT';
 				}
 				if (method !== 'GET' && method !== 'HEAD') {
 					return false;
@@ -220,6 +397,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/tmdb' || path.startsWith('/api/tmdb/')) {
 					return true;
 				}
+				// Posters, backdrops and portraits on the library, discover and
+				// search pages load from the local TMDB image cache.
+				if (path.startsWith('/api/images/tmdb/')) {
+					return true;
+				}
 				if (path === '/api/calendar' || path.startsWith('/api/calendar/')) {
 					return true;
 				}
@@ -227,6 +409,38 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					return true;
 				}
 				if (path === '/api/library/series' || path.startsWith('/api/library/series/')) {
+					return true;
+				}
+				// Title lookup behind the global search palette (read-only).
+				if (path === '/api/library/search') {
+					return true;
+				}
+				// Global language/region/original-language settings power the
+				// viewer's Discover filters; the singleton holds no secrets and
+				// writes stay admin-only (PUT is not a GET/HEAD).
+				if (path === '/api/subtitles/language-settings') {
+					return true;
+				}
+				// The music pages follow the movies/TV model: viewers browse, writes
+				// stay admin. Only the read surfaces are allowlisted; job control and
+				// imports remain admin territory.
+				if (
+					path === '/api/music/albums' ||
+					path.startsWith('/api/music/albums/') ||
+					path === '/api/music/artists' ||
+					path.startsWith('/api/music/artists/') ||
+					path === '/api/music/search' ||
+					path === '/api/music/tracks' ||
+					path === '/api/music/settings' ||
+					// A count only, for the downloading badge.
+					path === '/api/music/downloads' ||
+					path === '/api/music/scan-issues'
+				) {
+					return true;
+				}
+				// Album and artist art on the music pages loads from the local
+				// cover-art cache, like the TMDB images above.
+				if (path.startsWith('/api/music/cover/')) {
 					return true;
 				}
 				if (path === '/api/system/status') {
@@ -297,7 +511,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				let session = null;
 				let apiKey = null;
 
-				if (!isStreamingApiRoute) {
+				if (!isTokenApiRoute) {
 					// Real Radarr/Sonarr accept the API key as either the X-Api-Key
 					// header or an `apikey` query parameter (see the real openapi.json
 					// securitySchemes) - arr clients like Jellyseerr/Overseerr (Seerr) use the
@@ -350,10 +564,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							// bridge ANY valid key - streaming-scoped included -
 							// into a full owner session here, bypassing the
 							// full-access gate above.
-							const cookieOnlyHeaders = rewriteCookieHeaderForLocalHttp(
-								event,
-								new Headers(event.request.headers)
-							);
+							const cookieOnlyHeaders = new Headers(event.request.headers);
 							cookieOnlyHeaders.delete('x-api-key');
 							session = await auth.api.getSession({
 								headers: cookieOnlyHeaders
@@ -388,6 +599,10 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				const setupComplete = await isSetupComplete();
 
 				function isPublicRoute(path: string): boolean {
+					// Some tuner clients only send Basic auth when fetching the lineup.
+					if (tunerMetadataRoute) {
+						return true;
+					}
 					if (path === '/login' || path.startsWith('/login/')) {
 						return true;
 					}
@@ -400,72 +615,60 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					if (path === '/api/settings/logs/client-report') {
 						return true;
 					}
+					// A Jellyfin server fetches its plugin repository server-to-server,
+					// so it has no Cinephage session. These routes expose only the
+					// bundled plugin's metadata and package.
+					if (
+						path === '/api/jellyfin-plugin/manifest.json' ||
+						path.startsWith('/api/jellyfin-plugin/packages/')
+					) {
+						return true;
+					}
 					return false;
 				}
 
-				if (isStreamingApiRoute) {
-					const url = new URL(event.request.url);
-					const apiKeyFromQuery = url.searchParams.get('api_key');
-					const apiKeyFromHeader = event.request.headers.get('x-api-key');
-					const apiKey = apiKeyFromQuery || apiKeyFromHeader;
-
-					if (!apiKey) {
-						return Response.json(
-							{
-								success: false,
-								error: 'API key required',
-								code: 'API_KEY_REQUIRED'
-							},
-							{
-								status: 401,
-								headers: {
-									'x-correlation-id': correlationId,
-									'x-support-id': supportId,
-									...BASE_SECURITY_HEADERS
-								}
-							}
-						);
-					}
-
-					try {
-						// Accept either a streaming-scoped key or a full-access (main) key
-						let verifyResult = await auth.api.verifyApiKey({
-							body: {
-								key: apiKey,
-								permissions: {
-									streaming: ['*']
-								}
-							}
-						});
-
-						if (!verifyResult.valid) {
-							// Fall back to main API key check. Main keys are created with
-							// { default: ['*'] }.
-							verifyResult = await auth.api.verifyApiKey({
-								body: {
-									key: apiKey,
-									permissions: {
-										default: ['*']
-									}
-								}
-							});
-						}
-
-						if (!verifyResult.valid) {
+				if (isTokenApiRoute) {
+					// A signed player play token is self-contained for its own stream
+					// route: no API key and no session required. Anything else on a
+					// token route still needs the streaming API key below.
+					const livePlayToken = routePath.startsWith('/api/livetv/stream/')
+						? event.url.searchParams.get('token')
+						: null;
+					if (livePlayToken) {
+						const verdict = verifyLivePlayToken(livePlayToken);
+						const requestedLineupId = liveStreamLineupIdFromPath(routePath);
+						const session = verdict.valid
+							? getPlaySessionService().get(verdict.payload.sessionId)
+							: null;
+						const owner = verdict.valid
+							? db
+									.select({ banned: user.banned })
+									.from(user)
+									.where(eq(user.id, verdict.payload.userId))
+									.get()
+							: undefined;
+						const authorised =
+							verdict.valid &&
+							requestedLineupId === verdict.payload.lineupItemId &&
+							session !== null &&
+							session.userId === verdict.payload.userId &&
+							session.lineupItemId === verdict.payload.lineupItemId &&
+							owner !== undefined &&
+							!owner.banned;
+						if (!authorised) {
 							requestLogger.warn(
 								{
 									logDomain: 'auth',
 									endpoint: pathname,
-									error: verifyResult.error?.message || 'Invalid permissions'
+									reason: verdict.valid ? 'session' : verdict.reason
 								},
-								'[Auth] API key does not have streaming or full-access permissions'
+								'[Auth] Rejected live TV play token'
 							);
-
 							return Response.json(
 								{
 									success: false,
-									error: 'Unauthorized',
-									code: 'UNAUTHORIZED'
+									error: 'Invalid or expired play token',
+									code: 'INVALID_PLAY_TOKEN'
 								},
 								{
 									status: 401,
@@ -477,26 +680,67 @@ const customHandler: Handle = async ({ event, resolve }) => {
 								}
 							);
 						}
+						event.locals.livePlayToken = true;
+						event.locals.livePlayTokenSessionId = session?.id;
+					}
+					if (!livePlayToken) {
+						const apiKey = isTunerAuth
+							? tunerStreamingKey(tunerAuthorization)
+							: event.url.searchParams.get('api_key') || event.request.headers.get('x-api-key');
+						const tokenErrorHeaders = {
+							'x-correlation-id': correlationId,
+							'x-support-id': supportId,
+							...BASE_SECURITY_HEADERS,
+							...(isTunerAuth && tunerAuthErrorHeaders)
+						};
 
-						// Bans must reach streaming too: verifyApiKey only inspects
-						// the key row, so a banned owner's key would otherwise keep
-						// playing until the key-disable side of the ban flow lands.
-						// (user.update.after in auth.ts is the durable side of this.)
-						const keyOwnerId =
-							typeof verifyResult.key?.referenceId === 'string'
-								? verifyResult.key.referenceId
-								: null;
-						if (keyOwnerId) {
-							const owner = db
-								.select({ banned: user.banned })
-								.from(user)
-								.where(eq(user.id, keyOwnerId))
-								.get();
-							if (owner?.banned) {
+						if (!apiKey) {
+							return Response.json(
+								{
+									success: false,
+									error: 'API key required',
+									code: 'API_KEY_REQUIRED'
+								},
+								{
+									status: 401,
+									headers: tokenErrorHeaders
+								}
+							);
+						}
+
+						try {
+							const scope: Record<string, string[]> =
+								tokenApiScope === 'calendar' ? { calendar: ['read'] } : { streaming: ['*'] };
+							let verifyResult = await auth.api.verifyApiKey({
+								body: { key: apiKey, permissions: scope }
+							});
+
+							// Preserve main-key support for existing feeds. Tuner lineups only
+							// embed streaming credentials in playable URLs.
+							if (!verifyResult.valid && !isTunerAuth) {
+								verifyResult = await auth.api.verifyApiKey({
+									body: {
+										key: apiKey,
+										permissions: {
+											default: ['*']
+										}
+									}
+								});
+							}
+
+							if (
+								!verifyResult.valid ||
+								(isTunerAuth && verifyResult.key?.permissions?.default?.includes('*'))
+							) {
 								requestLogger.warn(
-									{ logDomain: 'auth', endpoint: pathname },
-									'[Auth] Rejected streaming key for banned owner'
+									{
+										logDomain: 'auth',
+										endpoint: pathname,
+										error: verifyResult.error?.message || 'Invalid permissions'
+									},
+									'[Auth] API key does not hold the permission this route requires'
 								);
+
 								return Response.json(
 									{
 										success: false,
@@ -505,42 +749,70 @@ const customHandler: Handle = async ({ event, resolve }) => {
 									},
 									{
 										status: 401,
-										headers: {
-											'x-correlation-id': correlationId,
-											'x-support-id': supportId,
-											...BASE_SECURITY_HEADERS
-										}
+										headers: tokenErrorHeaders
 									}
 								);
 							}
-						}
 
-						event.locals.apiKey = apiKey;
-						event.locals.apiKeyPermissions = verifyResult.key?.permissions || null;
-					} catch (error) {
-						requestLogger.error(
-							{
-								err: error,
-								logDomain: 'auth',
-								endpoint: pathname
-							},
-							'[Auth] API key validation error'
-						);
-
-						return Response.json(
-							{
-								success: false,
-								error: 'API key validation failed',
-								code: 'INVALID_API_KEY'
-							},
-							{
-								status: 401,
-								headers: {
-									'x-correlation-id': correlationId,
-									...BASE_SECURITY_HEADERS
+							// Bans must reach streaming too: verifyApiKey only inspects
+							// the key row, so a banned owner's key would otherwise keep
+							// playing until the key-disable side of the ban flow lands.
+							// (user.update.after in auth.ts is the durable side of this.)
+							const keyOwnerId =
+								typeof verifyResult.key?.referenceId === 'string'
+									? verifyResult.key.referenceId
+									: null;
+							if (keyOwnerId) {
+								const owner = db
+									.select({ banned: user.banned })
+									.from(user)
+									.where(eq(user.id, keyOwnerId))
+									.get();
+								if (owner?.banned) {
+									requestLogger.warn(
+										{ logDomain: 'auth', endpoint: pathname },
+										'[Auth] Rejected streaming key for banned owner'
+									);
+									return Response.json(
+										{
+											success: false,
+											error: 'Unauthorized',
+											code: 'UNAUTHORIZED'
+										},
+										{
+											status: 401,
+											headers: tokenErrorHeaders
+										}
+									);
 								}
 							}
-						);
+
+							event.locals.apiKey = apiKey;
+							event.locals.apiKeyPermissions = verifyResult.key?.permissions || null;
+							event.locals.apiKeyId = verifyResult.key?.id ?? null;
+							event.locals.apiKeyOwnerId = keyOwnerId;
+						} catch (error) {
+							requestLogger.error(
+								{
+									err: error,
+									logDomain: 'auth',
+									endpoint: pathname
+								},
+								'[Auth] API key validation error'
+							);
+
+							return Response.json(
+								{
+									success: false,
+									error: 'API key validation failed',
+									code: 'INVALID_API_KEY'
+								},
+								{
+									status: 401,
+									headers: tokenErrorHeaders
+								}
+							);
+						}
 					}
 				} else {
 					if (!setupComplete) {
@@ -548,7 +820,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							return resolve(event);
 						}
 						if (!routePath.startsWith('/setup')) {
-							throw redirect(302, '/setup');
+							throw redirect(302, withBase('/setup'));
 						}
 					} else {
 						if (!event.locals.user && !isPublicRoute(routePath)) {
@@ -570,15 +842,65 @@ const customHandler: Handle = async ({ event, resolve }) => {
 								);
 							}
 
-							throw redirect(302, '/login');
+							throw redirect(302, withBase('/login'));
 						}
 					}
 				}
 
+				/**
+				 * Admin-only page sections. A layout load is not an authorization
+				 * boundary in SvelteKit: a client can request a leaf's __data.json
+				 * with ?x-sveltekit-invalidated=<mask>, which marks the layout nodes
+				 * "skip" and never runs their load. The check therefore has to live
+				 * here, where no query parameter can bypass it.
+				 */
+				function isAdminOnlyPageSection(path: string): boolean {
+					return (
+						path === '/settings' ||
+						path.startsWith('/settings/') ||
+						path === '/livetv' ||
+						path.startsWith('/livetv/')
+					);
+				}
+
+				if (
+					event.locals.user &&
+					isAdminOnlyPageSection(routePath) &&
+					(event.locals.user.role !== 'admin' || event.locals.user.banned)
+				) {
+					throw error(403, 'Admin access required');
+				}
+
+				// A banned account fails closed everywhere, not just on admin pages.
+				// Banning deletes sessions, so this only catches a stale cookie or a
+				// replay - but the previous viewer gate treated a banned viewer as a
+				// viewer and let it keep every allowlisted read.
+				if (event.locals.user?.banned) {
+					if (routePath.startsWith('/api/')) {
+						return Response.json(
+							{
+								success: false,
+								error: 'Account is banned',
+								code: 'FORBIDDEN'
+							},
+							{
+								status: 403,
+								headers: {
+									'x-correlation-id': correlationId,
+									'x-support-id': supportId,
+									...SECURITY_HEADERS
+								}
+							}
+						);
+					}
+					throw error(403, 'Account is banned');
+				}
+
 				// Viewer API gate: once authenticated, non-admin sessions are
-				// confined to the read-only surfaces. Streaming routes never
-				// resolve a session here (locals.user stays null), so they are
-				// unaffected; admins and admin-owned API keys pass through.
+				// confined to the read-only surfaces. Token-only streaming routes
+				// never resolve a session here (locals.user stays null), so they
+				// are unaffected; admins, admin-owned API keys, and viewers
+				// allowlisted for library file streams pass through.
 				// A banned flag also fails closed for every role - banning
 				// deletes sessions, so this only catches races and replays.
 				// Percent-encoded slashes fail closed: no allowlisted prefix
@@ -620,15 +942,15 @@ const customHandler: Handle = async ({ event, resolve }) => {
 
 				if (setupComplete && event.locals.user) {
 					if (routePath === '/setup' || routePath === '/login' || routePath.startsWith('/login/')) {
-						throw redirect(302, '/');
+						throw redirect(302, withBase('/'));
 					}
 				}
 
 				if (routePath === '/movies' || routePath === '/library/movie') {
-					throw redirect(308, '/library/movies');
+					throw redirect(308, withBase('/library/movies'));
 				}
 				if (routePath === '/tv') {
-					throw redirect(308, '/library/tv');
+					throw redirect(308, withBase('/library/tv'));
 				}
 				if (
 					routePath === '/movie' ||
@@ -637,16 +959,16 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					routePath === '/discover/person' ||
 					routePath === '/person'
 				) {
-					throw redirect(308, '/discover');
+					throw redirect(308, withBase('/discover'));
 				}
 				if (routePath.startsWith('/movie/')) {
-					throw redirect(308, `/discover/movie/${routePath.slice('/movie/'.length)}`);
+					throw redirect(308, withBase(`/discover/movie/${routePath.slice('/movie/'.length)}`));
 				}
 				if (routePath.startsWith('/tv/')) {
-					throw redirect(308, `/discover/tv/${routePath.slice('/tv/'.length)}`);
+					throw redirect(308, withBase(`/discover/tv/${routePath.slice('/tv/'.length)}`));
 				}
 				if (routePath.startsWith('/person/')) {
-					throw redirect(308, `/discover/person/${routePath.slice('/person/'.length)}`);
+					throw redirect(308, withBase(`/discover/person/${routePath.slice('/person/'.length)}`));
 				}
 
 				return null;
@@ -690,6 +1012,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					for (const [header, value] of Object.entries(BASE_SECURITY_HEADERS)) {
 						response.headers.set(header, value);
 					}
+					// Proxied media can answer text/html (a provider error page).
+					// These routes deliberately skip the page CSP, so give every
+					// streaming response a sandbox so such a document cannot run
+					// script on the app origin.
+					response.headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
 					response.headers.set('Access-Control-Allow-Origin', '*');
 					response.headers.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
 					response.headers.set('Access-Control-Allow-Headers', 'Range, Content-Type');
@@ -709,11 +1036,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				const duration = Math.round(performance.now() - startTime);
 				requestLogger.debug({ status: response.status, durationMs: duration }, 'Request completed');
 
-				// See stripSecureCookiesForLocalHttp's doc comment in `src/lib/server/auth/session-helpers.ts` (issue #596):
-				// an https:// External URL makes every cookie Secure globally, which
-				// silently breaks login over plain-http LAN access. This un-sets it
-				// per-request, only for confidently-direct plain-HTTP LAN connections.
-				return stripSecureCookiesForLocalHttp(event, response);
+				// One cookie rule for every response: constant cookie names, and the
+				// `Secure` attribute decided from this request alone - see
+				// applyCookieSecurity's doc comment in
+				// `src/lib/server/auth/session-helpers.ts` (#615, #720).
+				return applyCookieSecurity(event, response);
 			} catch (error) {
 				if (isStreamingRoute) {
 					requestLogger.error({ err: error, logDomain: 'streams' }, 'Streaming route error');
@@ -770,4 +1097,4 @@ const customHandler: Handle = async ({ event, resolve }) => {
 	);
 };
 
-export const handle = sequence(csrfGuard, localeHandler, customHandler);
+export const handle = sequence(csrfGuard, localeHandler, apiCompression, customHandler);

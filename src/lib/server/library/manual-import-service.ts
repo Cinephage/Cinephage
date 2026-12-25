@@ -4,6 +4,7 @@ import { readdir, stat, unlink } from 'node:fs/promises';
 import { and, asc, eq, gt, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
+	albums,
 	downloadHistory,
 	episodes,
 	movies,
@@ -27,7 +28,6 @@ import {
 	type MediaNamingInfo
 } from '#lib/server/library/naming/NamingService.js';
 import {
-	applyFilePermissions,
 	ensureDirectory,
 	ImportMode,
 	transferFileWithMode,
@@ -44,22 +44,84 @@ import { getLibraryEntityService } from '#lib/server/library/LibraryEntityServic
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 import { getMediaParseStem } from '#lib/server/library/media-utils.js';
 import { normalizeTitleForMatch } from './title-matching.js';
+import { yearOfDate } from './naming/season-year.js';
 import { findSuggestedMatches, type SuggestedMatch } from './suggested-matches.js';
 import {
 	extractSeasonFromPath,
 	resolveTvEpisodeIdentifier
 } from '#lib/server/library/tv-episode-resolver.js';
+import {
+	AUDIO_EXTENSIONS,
+	collectAudioFiles,
+	groupAudioFiles,
+	stepOutOfDiscFolder,
+	type AudioAlbumFolder
+} from '#lib/server/music/audio-folder.js';
+import { buildMusicMatches, resolveMusicMatchId } from '#lib/server/music/library-match.js';
+import {
+	musicImportService,
+	type MusicImportedFile
+} from '#lib/server/music/MusicImportService.js';
+import { musicQualityTags } from '#lib/server/music/music-quality.js';
 
 interface SourceMediaFile {
 	path: string;
 	size: number;
 }
 
-export interface ManualImportMatch extends SuggestedMatch {
+/** An existing artist or album row a music detection group resolved to. */
+export type MusicLibraryId = { kind: 'artist'; id: string } | { kind: 'album'; id: string };
+
+/**
+ * Identifies a music match: an existing library row, or a catalog identity
+ * not yet added to the library (a new artist from a MusicBrainz search
+ * fallback, or a new album from the Deezer catalog fallback - exactly one
+ * of `releaseGroupMbid`/`deezerAlbumId` is ever set).
+ */
+export type MusicMatchId =
+	| MusicLibraryId
+	| { kind: 'newArtist'; mbid: string; name: string; sortName?: string | null }
+	| {
+			kind: 'newAlbum';
+			releaseGroupMbid?: string;
+			deezerAlbumId?: string;
+			artistName: string;
+	  };
+
+/** A flat, unique string for a music identity - for dedupe keys, not display. */
+export function musicIdKey(musicId: MusicMatchId | undefined): string {
+	if (!musicId) return 'none';
+	switch (musicId.kind) {
+		case 'artist':
+		case 'album':
+			return `${musicId.kind}:${musicId.id}`;
+		case 'newArtist':
+			return `newArtist:${musicId.mbid}`;
+		case 'newAlbum':
+			return `newAlbum:${musicId.releaseGroupMbid ?? musicId.deezerAlbumId}`;
+	}
+}
+
+export interface ManualImportMatch {
+	/** Movie/tv matches only. */
+	tmdbId?: number;
+	/** Music matches only - music has no TMDB id. */
+	musicId?: MusicMatchId;
+	title: string;
+	year?: number;
+	mediaType: MediaType;
+	isAnime?: boolean;
+	confidence: number;
 	inLibrary: boolean;
 	libraryId?: string;
 	rootFolderId?: string | null;
 	rootFolderPath?: string | null;
+	/** Music matches only. */
+	artistName?: string;
+	trackCount?: number;
+	hasFile?: boolean;
+	/** Music matches only: cover art for the candidate, library or catalog. */
+	coverUrl?: string;
 }
 
 interface ManualImportDetectionData {
@@ -74,6 +136,14 @@ interface ManualImportDetectionData {
 	parsedSeason?: number;
 	parsedEpisode?: number;
 	parsedEpisodes?: number[];
+	/** Music groups only. */
+	parsedArtist?: string;
+	parsedAlbum?: string;
+	/** Music groups only: this track's own tag metadata, for the review
+	 *  list's "what exactly am I matching" badge - independent of the album
+	 *  match (which never carries a per-file track title). */
+	parsedTrackNumber?: number;
+	parsedTrackTitle?: string;
 	inferredMediaType: MediaType;
 	matches: ManualImportMatch[];
 }
@@ -91,11 +161,9 @@ export interface ManualImportDetectionResult extends ManualImportDetectionData {
 	groups: ManualImportDetectionGroup[];
 }
 
-export interface ExecuteManualImportRequest {
+interface ExecuteManualImportRequestBase {
 	sourcePath?: string;
 	selectedFilePath?: string;
-	mediaType: MediaType;
-	tmdbId: number;
 	importTarget: 'new' | 'existing';
 	rootFolderId?: string;
 	libraryId?: string;
@@ -109,10 +177,35 @@ export interface ExecuteManualImportRequest {
 	background?: boolean;
 }
 
+export interface ExecuteManualImportVideoRequest extends ExecuteManualImportRequestBase {
+	mediaType: 'movie' | 'tv';
+	tmdbId: number;
+}
+
+export interface ExecuteManualImportMusicRequest extends ExecuteManualImportRequestBase {
+	mediaType: 'music';
+	musicId: MusicMatchId;
+	/** Fixes a single file's tracklist link when the auto-match guessed wrong
+	 *  or missed it entirely - only meaningful alongside selectedFilePath,
+	 *  since the review UI that sets this always targets one picked file.
+	 *  null unlinks the file from any track; undefined leaves the auto-match. */
+	trackIdOverride?: string | null;
+}
+
+export type ExecuteManualImportRequest =
+	ExecuteManualImportVideoRequest | ExecuteManualImportMusicRequest;
+
 export interface ExecuteManualImportResult {
 	success: boolean;
 	mediaType: MediaType;
-	tmdbId: number;
+	/** Movie/tv results only. */
+	tmdbId?: number;
+	/** Music results only: the real row the import wrote to, never a "new" candidate. */
+	musicId?: MusicLibraryId;
+	/** Music results only: every album actually imported, for a per-album history record - one row for a single-album import, several for an artist-folder batch. */
+	importedAlbumIds?: string[];
+	/** Music results only: per-album file detail (size/format/bitrate), parallel to importedAlbumIds - history records size/quality from here instead of guessing from the source filename. */
+	importedAlbumFiles?: Array<{ albumId: string; files: MusicImportedFile[] }>;
 	libraryId: string;
 	importedPath: string;
 	importedPaths: string[];
@@ -148,6 +241,12 @@ export class ManualImportService {
 		sourcePath: string,
 		preferredMediaType?: MediaType
 	): Promise<ManualImportDetectionResult> {
+		if (preferredMediaType === 'music') {
+			return this.detectMusicFromPath(sourcePath);
+		}
+		if (!preferredMediaType && (await this.looksLikeMusicOnly(sourcePath))) {
+			return this.detectMusicFromPath(sourcePath);
+		}
 		const normalizedSourcePath = resolve(sourcePath);
 		const detectionGroupPaths = await this.resolveDetectionGroupPaths(normalizedSourcePath);
 		const groups: ManualImportDetectionGroup[] = [];
@@ -291,6 +390,165 @@ export class ManualImportService {
 			inferredMediaType,
 			matches: enrichedMatches
 		};
+	}
+
+	/**
+	 * The path picker lets a user click into an individual track as well as a
+	 * folder - `collectAudioFiles`/`groupAudioFiles` both `readdir` their input
+	 * and throw ENOTDIR on a file. Resolve a selected track back to its
+	 * containing folder so detect/execute always see a directory, the same way
+	 * picking a single movie file already resolves to its release folder.
+	 */
+	private async normalizeToDirectory(path: string): Promise<string> {
+		const stats = await stat(path).catch(() => null);
+		return stats?.isFile() ? dirname(path) : path;
+	}
+
+	/**
+	 * The one-time entry-point version of the above: also steps back out of a
+	 * disc folder, so picking straight into "CD1" of a multi-disc album starts
+	 * the walk at the album and finds "CD2" too. Only for the outer call - the
+	 * recursive descent in `looksLikeMusicOnly` must not re-apply this on every
+	 * subfolder it enters, or a disc folder bounces straight back to the album
+	 * root instead of being walked into.
+	 */
+	private async resolveMusicSourceFolder(path: string): Promise<string> {
+		return stepOutOfDiscFolder(await this.normalizeToDirectory(path));
+	}
+
+	/**
+	 * When the caller hasn't said which importer to use, a shallow content
+	 * sniff decides for them: a folder full of audio and no video is music,
+	 * cheaply, without the full recursive walk `collectAudioFiles` does for
+	 * detection proper. Two levels deep, not just the top: a multi-disc album
+	 * is near-universally "Artist - Album/CD1/track.flac", so the tracks
+	 * themselves sit one folder below whatever the user selected, and a sniff
+	 * that only looked at the top level would never see them. Anything
+	 * ambiguous (mixed, empty, a single file) falls through to the video path
+	 * unchanged - that one already handles a lone file correctly, music
+	 * detection does not.
+	 */
+	private async looksLikeMusicOnly(sourcePath: string): Promise<boolean> {
+		const directoryPath = await this.resolveMusicSourceFolder(resolve(sourcePath));
+		return this.hasAudioNoVideo(directoryPath);
+	}
+
+	/** The recursive part of `looksLikeMusicOnly` - no disc-folder step-out here, or a disc folder would bounce straight back to the album root instead of being walked into. */
+	private async hasAudioNoVideo(directoryPath: string, depth = 2): Promise<boolean> {
+		const entries = await readdir(directoryPath, { withFileTypes: true }).catch(() => null);
+		if (!entries) return false;
+
+		let sawAudio = false;
+		for (const entry of entries) {
+			if (entry.isDirectory()) {
+				if (depth <= 0 || entry.name.startsWith('.')) continue;
+				if (await this.hasAudioNoVideo(join(directoryPath, entry.name), depth - 1)) {
+					sawAudio = true;
+				}
+				continue;
+			}
+			if (!entry.isFile()) continue;
+			if (isVideoFile(entry.name)) return false;
+			if (AUDIO_EXTENSIONS.has(extname(entry.name).toLowerCase())) sawAudio = true;
+		}
+		return sawAudio;
+	}
+
+	/**
+	 * Music detect: group by album (tags first, folder name as fallback - same
+	 * rule the disk scan and download importer already use via groupAudioFiles),
+	 * then match each album against the library by name, falling back to a
+	 * MusicBrainz search for an album/artist nobody has added yet.
+	 */
+	private async detectMusicFromPath(sourcePath: string): Promise<ManualImportDetectionResult> {
+		// A picked single track still needs its whole album folder walked to
+		// find a tracklist to match against - but only this one file should
+		// ever import, the same way a single episode file does for TV. Noted
+		// here, before resolveMusicSourceFolder steps back out to the folder,
+		// since that's the only place the original selection is still a file.
+		const resolvedInput = resolve(sourcePath);
+		const inputStats = await stat(resolvedInput).catch(() => null);
+		const singleFilePath = inputStats?.isFile() ? resolvedInput : null;
+
+		const normalizedSourcePath = await this.resolveMusicSourceFolder(resolvedInput);
+		const files = await collectAudioFiles(normalizedSourcePath);
+		if (files.length === 0) {
+			throw new Error('No audio files found in selected directory');
+		}
+
+		const albumFolders = groupAudioFiles(files);
+		const groups = (
+			await Promise.all(
+				albumFolders.map((folder) => this.buildMusicDetectionGroups(folder, singleFilePath))
+			)
+		)
+			.flat()
+			.sort((a, b) => a.displayName.localeCompare(b.displayName));
+
+		if (groups.length === 0) {
+			throw new Error('No albums found in selected directory');
+		}
+
+		const selectedGroup = groups[0];
+		return {
+			...selectedGroup,
+			grouped: groups.length > 1,
+			totalGroups: groups.length,
+			selectedGroupId: selectedGroup.id,
+			groups
+		};
+	}
+
+	/**
+	 * One detection group per track file, same as TV's per-episode-file
+	 * groups - a whole-album folder selection then groups right back into one
+	 * sidebar section client-side (by shared album match), exactly like TV's
+	 * per-episode groups fold into one series section, instead of surfacing
+	 * the whole folder as a single opaque "Files detected: N" card.
+	 */
+	private async buildMusicDetectionGroups(
+		folder: AudioAlbumFolder,
+		singleFilePath: string | null = null
+	): Promise<ManualImportDetectionGroup[]> {
+		const displayName = basename(folder.folder);
+		const parsedArtist = folder.artist ?? undefined;
+		const parsedAlbum = folder.album ?? displayName;
+
+		const matches = await buildMusicMatches(parsedArtist ?? null, parsedAlbum);
+
+		// A single picked file only ever scopes to itself, never the rest of
+		// its album folder - everything else in this folder renders as its
+		// own card the same way picking several tracks explicitly would.
+		const onlyFile =
+			singleFilePath && folder.files.some((file) => file.absolutePath === singleFilePath)
+				? folder.files.find((file) => file.absolutePath === singleFilePath)
+				: undefined;
+
+		const files = onlyFile ? [onlyFile] : folder.files;
+
+		return files.map((file) => ({
+			// Each track gets its own id (the file itself), the same way a
+			// single episode file does for TV - so picking a whole album
+			// folder produces one independent review card per track instead
+			// of colliding on the shared album-folder id (the Svelte list key
+			// the group id doubles as would also throw on the duplicate
+			// otherwise).
+			id: file.absolutePath,
+			displayName,
+			sourceType: 'file' as const,
+			sourcePath: folder.folder,
+			selectedFilePath: file.absolutePath,
+			fileName: file.fileName,
+			detectedFileCount: 1,
+			parsedTitle: parsedAlbum,
+			parsedYear: folder.year ?? undefined,
+			parsedArtist,
+			parsedAlbum,
+			parsedTrackNumber: file.trackNumber ?? undefined,
+			parsedTrackTitle: file.title ?? undefined,
+			inferredMediaType: 'music' as const,
+			matches
+		}));
 	}
 
 	private buildTitleCandidatesForMatching(input: {
@@ -456,7 +714,7 @@ export class ManualImportService {
 			>();
 			for (const group of bucketGroups) {
 				group.matches.slice(0, 5).forEach((match, index) => {
-					const existing = consensus.get(match.tmdbId);
+					const existing = consensus.get(match.tmdbId!);
 					const rankWeight = index === 0 ? 1 : index === 1 ? 0.7 : index === 2 ? 0.5 : 0.35;
 					const weightedScore = rankWeight * (match.confidence || 0);
 
@@ -469,7 +727,7 @@ export class ManualImportService {
 						return;
 					}
 
-					consensus.set(match.tmdbId, {
+					consensus.set(match.tmdbId!, {
 						match,
 						score: weightedScore,
 						support: 1,
@@ -553,6 +811,19 @@ export class ManualImportService {
 		outcome:
 			{ success: true; result: ExecuteManualImportResult } | { success: false; error: unknown }
 	): Promise<void> {
+		// downloadHistory is movie/series shaped for a single item (movieId/
+		// seriesId), but it also carries a generic mediaItemId - the same
+		// column a queue-driven music import's own history write already uses
+		// (MusicImportService.recordImportedHistory) - so a wizard-driven music
+		// import can ride the same table without a schema change. That existing
+		// write only fires for a queue-triggered import (it needs the queue row
+		// for client/protocol/size); the wizard never sets a queueId, so a
+		// manual music import previously left no audit record at all.
+		if (request.mediaType === 'music') {
+			await this.recordMusicImportHistory(request, outcome);
+			return;
+		}
+
 		const now = new Date().toISOString();
 		const sourcePath = request.sourcePath ?? request.selectedFilePath;
 		const sourceBaseName = sourcePath ? getMediaParseStem(sourcePath) : `tmdb-${request.tmdbId}`;
@@ -626,7 +897,82 @@ export class ManualImportService {
 		});
 	}
 
+	/**
+	 * A music counterpart to `recordImportHistory` - one `downloadHistory` row
+	 * per album actually imported (an artist-folder batch imports several at
+	 * once), keyed by `mediaItemId` rather than movieId/seriesId, exactly like
+	 * `MusicImportService.recordImportedHistory`'s queue-driven write.
+	 */
+	private async recordMusicImportHistory(
+		request: ExecuteManualImportMusicRequest,
+		outcome:
+			{ success: true; result: ExecuteManualImportResult } | { success: false; error: unknown }
+	): Promise<void> {
+		const now = new Date().toISOString();
+		// Prefer the one picked file over the album folder when present: it's
+		// only ever set for a single-track import (buildImportPayload only sends
+		// it then), and the Activity list folds history rows that share a
+		// release title - keeping the folder name here made every track import
+		// from the same release collapse into one, each overwriting the last.
+		const sourcePath = request.selectedFilePath ?? request.sourcePath;
+		const sourceBaseName = sourcePath ? getMediaParseStem(sourcePath) : 'Manual Import';
+
+		if (!outcome.success) {
+			await db.insert(downloadHistory).values({
+				downloadClientName: 'Manual Import',
+				indexerName: 'Manual',
+				title: sourceBaseName,
+				status: 'failed',
+				statusReason:
+					outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
+				grabbedAt: now,
+				completedAt: now
+			});
+			return;
+		}
+
+		const albumIds = outcome.result.importedAlbumIds ?? [];
+		if (albumIds.length === 0) return;
+
+		const filesByAlbumId = new Map(
+			(outcome.result.importedAlbumFiles ?? []).map((entry) => [entry.albumId, entry.files])
+		);
+
+		const albumRows = await db
+			.select({ id: albums.id, mediaItemId: albums.mediaItemId })
+			.from(albums)
+			.where(inArray(albums.id, albumIds));
+
+		for (const row of albumRows) {
+			const files = filesByAlbumId.get(row.id) ?? [];
+			const size = files.reduce((total, file) => total + file.sizeBytes, 0) || null;
+			// A single-track import has just as much size/format detail as a full
+			// album - it is one album's worth of `importedFiles`, same as any other.
+			const sample = files.find((file) => file.format);
+			const quality = sample ? musicQualityTags(sample) : undefined;
+
+			await db.insert(downloadHistory).values({
+				downloadClientName: 'Manual Import',
+				indexerName: 'Manual',
+				title: sourceBaseName,
+				mediaItemId: row.mediaItemId,
+				status: 'imported',
+				transferMode: outcome.result.transferMode,
+				importedPath: outcome.result.importedPath,
+				size,
+				quality,
+				grabbedAt: now,
+				completedAt: now,
+				importedAt: now
+			});
+		}
+	}
+
 	private async runImport(request: ExecuteManualImportRequest): Promise<ExecuteManualImportResult> {
+		if (request.mediaType === 'music') {
+			return this.runMusicImport(request);
+		}
+
 		const importSourcePath = request.sourcePath ?? request.selectedFilePath;
 		if (!importSourcePath) {
 			throw new Error('A source path is required for import');
@@ -858,6 +1204,85 @@ export class ManualImportService {
 		};
 	}
 
+	/**
+	 * Music execute: no naming/transfer logic of its own - both branches
+	 * delegate straight into MusicImportService, the same engine the queue
+	 * import and the album page's import modal already use.
+	 */
+	private async runMusicImport(
+		request: ExecuteManualImportMusicRequest
+	): Promise<ExecuteManualImportResult> {
+		const importSourcePath = request.sourcePath ?? request.selectedFilePath;
+		if (!importSourcePath) {
+			throw new Error('A source path is required for import');
+		}
+		const sourcePath = await this.resolveMusicSourceFolder(resolve(importSourcePath));
+		const musicId = await resolveMusicMatchId(request.musicId, {
+			libraryId: request.libraryId,
+			rootFolderId: request.rootFolderId
+		});
+
+		if (musicId.kind === 'album') {
+			// A single picked file (sourceType 'file' in the wizard) carries its
+			// own selectedFilePath distinct from the album folder in sourcePath -
+			// present only for that case, since the batch request otherwise never
+			// resolves selectedFilePath through the `??` fallback above.
+			const onlyFilePath =
+				request.selectedFilePath && request.sourcePath ? request.selectedFilePath : undefined;
+			const result = await musicImportService.importFolder(musicId.id, sourcePath, {
+				onlyFilePath,
+				trackIdOverride: onlyFilePath ? request.trackIdOverride : undefined,
+				importMode: request.importMode,
+				preferHardlink: request.preferHardlink
+			});
+			if (!result.albumPath) {
+				throw new Error(result.reason || 'Album import did not produce a destination path');
+			}
+			return {
+				success: true,
+				mediaType: 'music',
+				musicId,
+				importedAlbumIds: [result.albumId],
+				importedAlbumFiles: [{ albumId: result.albumId, files: result.importedFiles }],
+				libraryId: result.albumId,
+				importedPath: result.albumPath,
+				importedPaths: [result.albumPath],
+				importedCount: result.filesImported,
+				transferMode: request.importMode ?? 'copy'
+			};
+		}
+
+		const result = await musicImportService.importFolderForArtist(musicId.id, sourcePath, {
+			importMode: request.importMode,
+			preferHardlink: request.preferHardlink
+		});
+		if (result.importedAlbums.length === 0) {
+			throw new Error(
+				result.skippedFolders.length > 0
+					? `No albums under this folder matched an existing album for this artist (${result.skippedFolders.length} subfolder(s) skipped)`
+					: 'No albums found under this folder'
+			);
+		}
+		const importedPaths = result.importedAlbums
+			.map((album) => album.albumPath)
+			.filter((albumPath): albumPath is string => Boolean(albumPath));
+		return {
+			success: true,
+			mediaType: 'music',
+			musicId,
+			importedAlbumIds: result.importedAlbums.map((album) => album.albumId),
+			importedAlbumFiles: result.importedAlbums.map((album) => ({
+				albumId: album.albumId,
+				files: album.importedFiles
+			})),
+			libraryId: result.artistId,
+			importedPath: importedPaths[0],
+			importedPaths,
+			importedCount: result.importedAlbums.reduce((total, album) => total + album.filesImported, 0),
+			transferMode: request.importMode ?? 'copy'
+		};
+	}
+
 	private buildMovieDestinationPath(
 		rootFolderPath: string,
 		folderName: string,
@@ -889,7 +1314,7 @@ export class ManualImportService {
 			: join(rootFolderPath, seriesFolderName, episodeFileName);
 	}
 
-	private async resolveMovieContext(request: ExecuteManualImportRequest): Promise<{
+	private async resolveMovieContext(request: ExecuteManualImportVideoRequest): Promise<{
 		rootFolder: typeof rootFolders.$inferSelect;
 		folderName: string;
 		namingInfoBase: MediaNamingInfo;
@@ -1005,7 +1430,7 @@ export class ManualImportService {
 		};
 	}
 
-	private async resolveTvContext(request: ExecuteManualImportRequest): Promise<{
+	private async resolveTvContext(request: ExecuteManualImportVideoRequest): Promise<{
 		rootFolder: typeof rootFolders.$inferSelect;
 		seriesFolderName: string;
 		useSeasonFolders: boolean;
@@ -1135,7 +1560,7 @@ export class ManualImportService {
 	}
 
 	private async resolveDestinationRootFolderId(
-		request: ExecuteManualImportRequest,
+		request: ExecuteManualImportVideoRequest,
 		mediaType: MediaType
 	): Promise<string> {
 		if (request.libraryId) {
@@ -1554,7 +1979,7 @@ export class ManualImportService {
 
 	private resolveTvEpisodeMapping(
 		parsed: ReturnType<typeof parseRelease>,
-		request: ExecuteManualImportRequest,
+		request: ExecuteManualImportVideoRequest,
 		totalFiles: number,
 		sourceFilePath: string
 	): { seasonNumber: number; episodeNumbers: number[] } | null {
@@ -1615,22 +2040,15 @@ export class ManualImportService {
 			importMode,
 			canMoveFiles,
 			preserveSymlinks,
-			preferHardlink: preferHardlinkOverride ?? settings.preferHardlink
+			preferHardlink: preferHardlinkOverride ?? settings.preferHardlink,
+			permissions: {
+				preservePermissions: settings.preservePermissions,
+				chmodFile: settings.chmodFile
+			}
 		});
 
 		if (!transferResult.success) {
 			throw new Error(transferResult.error || 'Failed to transfer source file');
-		}
-
-		// Mirror the automatic import path (issue #617): a freshly copied or
-		// moved file must not keep the container's umask-truncated 0600 mode.
-		if (transferResult.mode !== 'symlink') {
-			await applyFilePermissions(
-				destinationPath,
-				sourcePath,
-				settings.preservePermissions,
-				settings.chmodFile
-			);
 		}
 
 		const action =
@@ -1714,6 +2132,7 @@ export class ManualImportService {
 			{
 				...namingInfoBase,
 				seasonNumber,
+				seasonYear: yearOfDate(airDate),
 				episodeNumbers,
 				episodeTitle,
 				absoluteNumber,

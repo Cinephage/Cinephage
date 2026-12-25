@@ -1,8 +1,18 @@
 import { stat } from 'node:fs/promises';
+import { basename, extname, join } from 'node:path';
 import { and, eq, isNull, notInArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { downloadQueue, episodes, movies, rootFolders, series } from '#lib/server/db/schema.js';
+import {
+	albums,
+	downloadQueue,
+	episodes,
+	movies,
+	rootFolders,
+	series
+} from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { AUDIO_EXTENSIONS, DEBRID_STAGING_DIR } from '#lib/server/music/audio-folder.js';
+import { sanitizeMusicSegment } from '#lib/server/music/paths.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import { isImportedQueueStatus } from '#lib/types/queue.js';
 import { NamingService } from '#lib/server/library/naming/NamingService.js';
@@ -37,6 +47,15 @@ const TERMINAL = ['imported', 'seeding-imported', 'failed', 'removed'] as const;
 const NOT_CLAIMABLE = [...TERMINAL, 'postprocessing', 'importing'] as const;
 
 type QueueRow = typeof downloadQueue.$inferSelect;
+
+/** A provider's path as a safe path inside the staging folder. */
+function stagedPath(providerPath: string): string {
+	return providerPath
+		.split(/[\\/]+/)
+		.filter((segment) => segment !== '' && segment !== '.' && segment !== '..')
+		.map(sanitizeMusicSegment)
+		.join('/');
+}
 type ExistingReceipt = {
 	finalPath: string;
 	sizeBytes: number;
@@ -122,7 +141,9 @@ export class DebridPollService implements BackgroundService {
 	private schedule(delay: number): void {
 		if (!this.running) return;
 		this.timer = setTimeout(() => {
-			void this.tickOnce().finally(() => this.running && this.schedule(POLL_INTERVAL_MS));
+			void this.tickOnce()
+				.catch((error) => logger.error({ err: error }, 'Debrid poll failed; it runs again shortly'))
+				.finally(() => this.running && this.schedule(POLL_INTERVAL_MS));
 		}, delay);
 	}
 
@@ -242,6 +263,11 @@ export class DebridPollService implements BackgroundService {
 		adapter: DebridAdapter,
 		removeAfterImport: boolean
 	): Promise<void> {
+		if (row.mediaItemId && !row.movieId && !row.seriesId) {
+			await this.importMusic(row, providerItem, adapter, removeAfterImport);
+			return;
+		}
+
 		const context = await this.mediaContext(row);
 		if (!context) {
 			await this.fail(row.id, 'Queue item has no resolvable media context');
@@ -357,21 +383,104 @@ export class DebridPollService implements BackgroundService {
 			return;
 		}
 
-		if (removeAfterImport) {
-			try {
-				await adapter.delete(row.downloadId);
-			} catch (error) {
-				const warning = `Provider cleanup failed: ${debridErrorMessage(error, 'Delete failed')}`;
-				await db
-					.update(downloadQueue)
-					.set({ errorMessage: redactDebridDiagnostic(warning) })
-					.where(eq(downloadQueue.id, row.id))
-					.run();
-				logger.warn(
-					{ queueItemId: row.id, error: warning },
-					'Provider cleanup failed after import'
+		if (removeAfterImport) await this.removeFromProvider(row, adapter);
+	}
+
+	/**
+	 * An album has no per-file plan: its audio is fetched into a hidden staging
+	 * folder under the album's root, which scans skip, and the music importer
+	 * names and places it from there.
+	 */
+	private async importMusic(
+		row: QueueRow,
+		providerItem: ProviderItem,
+		adapter: DebridAdapter,
+		removeAfterImport: boolean
+	): Promise<void> {
+		const root = db
+			.select({ path: rootFolders.path })
+			.from(albums)
+			.innerJoin(rootFolders, eq(albums.rootFolderId, rootFolders.id))
+			.where(eq(albums.mediaItemId, row.mediaItemId!))
+			.get();
+		if (!root) {
+			await this.fail(row.id, 'The album has no root folder to import into');
+			return;
+		}
+
+		const audio = providerItem.files.filter(
+			(file) =>
+				file.selected !== false &&
+				file.sizeBytes > 0 &&
+				AUDIO_EXTENSIONS.has(extname(file.name || file.path).toLowerCase())
+		);
+		if (audio.length === 0) {
+			await this.fail(row.id, 'Provider item has no audio files');
+			return;
+		}
+
+		const staging = join(root.path, DEBRID_STAGING_DIR, row.id);
+		const materializer = new DebridFileMaterializer({
+			adapter,
+			connectTimeoutMs: 10_000,
+			readTimeoutMs: 30_000
+		});
+		try {
+			for (const file of audio) {
+				const relativePath = stagedPath(file.path || file.name);
+				await this.materialize(
+					materializer,
+					providerItem.providerItemId,
+					file.providerFileId,
+					file.sizeBytes,
+					{
+						fileName: basename(relativePath),
+						relativePath,
+						finalPath: join(staging, relativePath)
+					},
+					root.path
 				);
 			}
+		} catch (error) {
+			await this.retry(
+				row.id,
+				'postprocessing',
+				`Materialization failed: ${debridErrorMessage(error, 'Transfer failed')}`
+			);
+			return;
+		}
+
+		await db
+			.update(downloadQueue)
+			.set({ outputPath: staging, errorMessage: null, completedAt: new Date().toISOString() })
+			.where(eq(downloadQueue.id, row.id))
+			.run();
+		try {
+			const { musicImportService } = await import('#lib/server/music/MusicImportService.js');
+			await musicImportService.importFromQueue(row.id);
+		} catch (error) {
+			// The music importer has already failed the queue item and reported it
+			logger.warn(
+				{ queueItemId: row.id, error: debridErrorMessage(error, 'Import failed') },
+				'Debrid album import failed'
+			);
+			return;
+		}
+
+		if (removeAfterImport) await this.removeFromProvider(row, adapter);
+	}
+
+	private async removeFromProvider(row: QueueRow, adapter: DebridAdapter): Promise<void> {
+		try {
+			await adapter.delete(row.downloadId);
+		} catch (error) {
+			const warning = `Provider cleanup failed: ${debridErrorMessage(error, 'Delete failed')}`;
+			await db
+				.update(downloadQueue)
+				.set({ errorMessage: redactDebridDiagnostic(warning) })
+				.where(eq(downloadQueue.id, row.id))
+				.run();
+			logger.warn({ queueItemId: row.id, error: warning }, 'Provider cleanup failed after import');
 		}
 	}
 

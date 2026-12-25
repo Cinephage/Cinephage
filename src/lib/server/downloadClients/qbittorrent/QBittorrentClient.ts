@@ -102,6 +102,12 @@ interface QBittorrentTorrent {
 	seeding_time_limit?: number;
 	/** Time spent seeding in seconds */
 	seeding_time?: number;
+	/** Bytes of wanted data downloaded so far */
+	completed?: number;
+	/** Distributed copies among connected peers; -1 when unknown (e.g. seeding) */
+	availability?: number;
+	/** Private-tracker flag (qBittorrent 5.0+; older versions omit it) */
+	private?: boolean;
 }
 
 interface QBittorrentTorrentFile {
@@ -494,15 +500,20 @@ export class QBittorrentClient implements IDownloadClient {
 		});
 	}
 
-	private async applyFileSelection(
-		hash: string,
-		selection: NonNullable<AddDownloadOptions['fileSelection']>
-	): Promise<void> {
-		const files = await this.getTorrentFiles(hash);
-		if (files.length === 0) {
-			throw new Error('Torrent metadata has no file list yet');
-		}
-
+	/**
+	 * Map requested indices/paths onto qBittorrent's file ids.
+	 *
+	 * WebUI API, "Get torrent contents": each file carries an `index`, and
+	 * "Set file priority" takes those ids with 0 = do not download, 1 = normal.
+	 * The API notes that ids are positions in the response array and that the
+	 * `index` field should be used since 2.8.2; this fetch is unfiltered, so the
+	 * two coincide. Paths are added as a second key because a stale torrent
+	 * file list should not silently map to the wrong file.
+	 */
+	private resolveFileSelectionIds(
+		files: QBittorrentTorrentFile[],
+		selection: { fileIndices: number[]; filePaths?: string[] }
+	): number[] {
 		const includeById = new Set<number>();
 		const fileIdsInTorrent = new Set(files.map((file) => file.index));
 		for (const index of selection.fileIndices) {
@@ -523,13 +534,26 @@ export class QBittorrentClient implements IDownloadClient {
 			}
 		}
 
-		const includedIds = Array.from(includeById).sort((a, b) => a - b);
+		return Array.from(includeById).sort((a, b) => a - b);
+	}
+
+	private async applyFileSelection(
+		hash: string,
+		selection: NonNullable<AddDownloadOptions['fileSelection']>
+	): Promise<void> {
+		const files = await this.getTorrentFiles(hash);
+		if (files.length === 0) {
+			throw new Error('Torrent metadata has no file list yet');
+		}
+
+		const includedIds = this.resolveFileSelectionIds(files, selection);
 		if (includedIds.length === 0) {
 			throw new Error('No matched files found in torrent for episode pointer');
 		}
 
 		const allIds = files.map((file) => file.index);
-		const unwantedIds = allIds.filter((id) => !includeById.has(id));
+		const wanted = new Set(includedIds);
+		const unwantedIds = allIds.filter((id) => !wanted.has(id));
 
 		await this.setFilePriority(hash, unwantedIds, 0);
 		await this.setFilePriority(hash, includedIds, 1);
@@ -541,6 +565,37 @@ export class QBittorrentClient implements IDownloadClient {
 				totalFiles: files.length
 			},
 			'[QBittorrent] Applied file selection'
+		);
+	}
+
+	/**
+	 * Mark additional files as wanted on a torrent that is already in the
+	 * client. Never touches the priority of files outside the selection, so a
+	 * pack version that is already downloading keeps its current files.
+	 */
+	async extendFileSelection(
+		hash: string,
+		selection: { fileIndices: number[]; filePaths?: string[] }
+	): Promise<void> {
+		const files = await this.getTorrentFiles(hash);
+		if (files.length === 0) {
+			throw new Error('Torrent metadata has no file list yet');
+		}
+
+		const includedIds = this.resolveFileSelectionIds(files, selection);
+		if (includedIds.length === 0) {
+			throw new Error('No matched files found in torrent for episode pointer');
+		}
+
+		await this.setFilePriority(hash, includedIds, 1);
+
+		logger.info(
+			{
+				hash,
+				addedFiles: includedIds.length,
+				totalFiles: files.length
+			},
+			'[QBittorrent] Extended file selection'
 		);
 	}
 
@@ -929,7 +984,13 @@ export class QBittorrentClient implements IDownloadClient {
 			seedingTimeLimit: t.seeding_time_limit,
 			canMoveFiles,
 			canBeRemoved,
-			removed: false
+			removed: false,
+			downloadedBytes: typeof t.completed === 'number' ? t.completed : undefined,
+			connectedSeeds: typeof t.num_seeds === 'number' ? t.num_seeds : undefined,
+			connectedPeers: typeof t.num_leechs === 'number' ? t.num_leechs : undefined,
+			availability: typeof t.availability === 'number' ? t.availability : undefined,
+			metadataPending: t.state === 'metaDL' || t.state === 'forcedMetaDL',
+			isPrivate: typeof t.private === 'boolean' ? t.private : undefined
 		};
 	}
 

@@ -5,20 +5,43 @@ import { extractLanguagesFromFileName } from '#lib/server/indexers/parser/patter
 import type { QueueQualityInfo } from '#lib/types/queue.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { getDownloadResolutionService } from '../DownloadResolutionService.js';
-import {
-	buildEpisodePointerFileSelection,
-	parseEpisodePointerFromGuid,
-	parseEpisodePointerFromTitle
-} from '../episode-pointer.js';
-import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
+import { parseEpisodePointerFromGuid, parseEpisodePointerFromTitle } from '../episode-pointer.js';
+import type { EpisodePointerFileSelection } from '../episode-pointer.js';
+import { resolveEpisodePackSelection } from '../episode-pack-selection.js';
+import { resolveImportedScope } from '../imported-scope.js';
+import { resolveSeedLimits } from '../seed-limits.js';
 import { blocklistService } from '#lib/server/monitoring/specifications/BlocklistSpecification.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
+import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { GrabRequest, ResolvedContext, HandlerResult } from '../grab-types.js';
 import type { DownloadInfo } from '#lib/server/downloadClients/core/interfaces.js';
 
 const logger = createChildLogger({ module: 'TorrentHandler' });
 const parser = new ReleaseParser();
+
+const MAGNET_FALLBACK_DISABLED =
+	'Magnet fallback is disabled for this indexer and no .torrent could be obtained, so the file list and the tracker announce would be lost. The grab will be retried.';
+
+/**
+ * Whether this indexer lets a grab that asked for a .torrent proceed on a magnet
+ * instead. A definition that does not declare the setting, and a settings read
+ * that fails, both keep the previous behaviour: allow the fallback and warn.
+ */
+async function magnetFallbackAllowed(indexerId: string | null | undefined): Promise<boolean> {
+	if (!indexerId) return true;
+
+	try {
+		const indexerManager = await getIndexerManager();
+		const config = await indexerManager.getIndexer(indexerId);
+		const value = config?.settings?.magnetFallback;
+		if (value === undefined || value === null) return true;
+		return value !== false && value !== 'false' && value !== 0 && value !== '0';
+	} catch (error) {
+		logger.debug({ err: error, indexerId }, 'Could not read magnetFallback; allowing the fallback');
+		return true;
+	}
+}
 
 export class TorrentHandler {
 	async handle(request: GrabRequest, resolved: ResolvedContext): Promise<HandlerResult> {
@@ -47,22 +70,18 @@ export class TorrentHandler {
 			languages: parsed.languages.length > 0 ? parsed.languages : undefined
 		};
 
-		let indexerSeedRatio: number | undefined;
-		let indexerSeedTime: number | undefined;
-
-		if (release.indexerId) {
-			const indexerManager = await getIndexerManager();
-			const indexer = await indexerManager.getIndexer(release.indexerId);
-			if (indexer) {
-				indexerSeedRatio = indexer.seedRatio ? parseFloat(indexer.seedRatio) : undefined;
-				indexerSeedTime = indexer.seedTime ?? undefined;
+		// A tracker's declared requirement is a floor, not a default; the shared
+		// composition keeps the grab and the queue retry in agreement.
+		const seedLimits = await resolveSeedLimits({
+			indexerId: release.indexerId,
+			client: clientConfig,
+			release: {
+				minimumRatio: release.minimumRatio,
+				minimumSeedTime: release.minimumSeedTime
 			}
-		}
-
-		const seedRatioLimit =
-			indexerSeedRatio ??
-			(clientConfig.seedRatioLimit ? parseFloat(clientConfig.seedRatioLimit) : undefined);
-		const seedTimeLimit = indexerSeedTime ?? clientConfig.seedTimeLimit ?? undefined;
+		});
+		const seedRatioLimit = seedLimits.ratio;
+		const seedTimeLimit = seedLimits.timeMinutes;
 
 		const resolutionService = getDownloadResolutionService();
 		const resolvedDownload = await resolutionService.resolve({
@@ -82,15 +101,57 @@ export class TorrentHandler {
 			return { success: false, error: `Failed to resolve download: ${resolvedDownload.error}` };
 		}
 
+		// A magnet at grab time is a degraded grab: the .torrent carries the
+		// file list, so without it no per-file selection can be applied and the
+		// whole pack comes down. Warn once, here, whatever branch the release
+		// takes - a season pack parses without an episode pointer, and the old
+		// warning lived inside the pointer branch only (#663). `release.magnetUrl`
+		// is set for indexers that publish magnets by design (public trackers),
+		// so only a grab that asked for a torrent file lands here.
+		//
+		// An indexer may refuse the substitution instead (`magnetFallback:
+		// false`): the .torrent also carries the announce URL and the topic
+		// comment, and a magnet add that succeeds consumes the grab, while a
+		// refused one is retried on monitoring's own schedule with another
+		// chance at the file.
+		if (
+			!resolvedDownload.torrentFile &&
+			resolvedDownload.magnetUrl &&
+			release.downloadUrl &&
+			!release.magnetUrl
+		) {
+			if (!(await magnetFallbackAllowed(release.indexerId))) {
+				logger.warn(
+					{
+						title: release.title,
+						indexerId: release.indexerId,
+						seasonNumber,
+						episodeIds,
+						magnetOnly: true,
+						perFileSelection: 'skipped'
+					},
+					'[TorrentHandler] Refusing a magnet-only grab: this indexer requires a .torrent'
+				);
+				return { success: false, error: MAGNET_FALLBACK_DISABLED };
+			}
+
+			logger.warn(
+				{
+					title: release.title,
+					seasonNumber,
+					episodeIds,
+					magnetOnly: true,
+					perFileSelection: 'skipped'
+				},
+				'[TorrentHandler] Grab resolved to a magnet: no file list, the whole pack will download'
+			);
+		}
+
 		const episodePointerTarget =
 			parseEpisodePointerFromGuid(release.guid) ?? parseEpisodePointerFromTitle(release.title);
-		let pointerFileSelection:
-			| {
-					fileIndices: number[];
-					allFileIndices?: number[];
-					filePaths?: string[];
-			  }
-			| undefined;
+		let pointerFileSelection: EpisodePointerFileSelection | undefined;
+		let pointerEpisodeIds: string[] | undefined;
+		let pointerSize: number | undefined;
 
 		if (episodePointerTarget) {
 			const supportsFileSelection =
@@ -103,30 +164,41 @@ export class TorrentHandler {
 				};
 			}
 
-			if (!resolvedDownload.torrentFile) {
-				return {
-					success: false,
-					error:
-						'Episode pointer download requires torrent metadata, but only a magnet/download URL was available'
-				};
-			}
+			if (resolvedDownload.torrentFile) {
+				// A RuTracker/Kinozal season is a living topic: the pack is a
+				// snapshot, and every wanted episode already inside it should come
+				// down with the grab. Monitoring grabs fill the missing monitored
+				// episodes of the season; interactive grabs stay single-episode.
+				const packSelection = await resolveEpisodePackSelection({
+					torrentFile: resolvedDownload.torrentFile,
+					target: episodePointerTarget,
+					seriesId,
+					seasonNumber,
+					targetEpisodeId: episodeIds?.[0],
+					isAutomatic: options.isAutomatic ?? false
+				});
+				if (!packSelection.ok) {
+					return { success: false, error: packSelection.error };
+				}
 
-			const selection = await buildEpisodePointerFileSelection(
-				resolvedDownload.torrentFile,
-				episodePointerTarget
-			);
-			if (selection.fileIndices.length === 0) {
-				return {
-					success: false,
-					error: `Could not map ${episodePointerTarget.token} to files inside this season pack`
-				};
+				pointerFileSelection = packSelection.selection;
+				pointerSize = packSelection.selection.selectedSize;
+				if (packSelection.selection.episodeIds.length > 0) {
+					pointerEpisodeIds = packSelection.selection.episodeIds;
+				}
+			} else {
+				// No .torrent, so no file list to select against: the metadata that
+				// carries it arrives separately over BEP 9 and may never arrive from
+				// an idle swarm. Radarr and Sonarr never hit this because they do not
+				// select files at grab time at all - they download the pack and let
+				// the import step match filenames. Do the same rather than refusing a
+				// grab the client can complete: add the magnet unselected and record
+				// the whole requested episode scope so import knows what is coming.
+				// (The magnet-only warning above already covers the log surface.)
+				if (episodeIds && episodeIds.length > 0) {
+					pointerEpisodeIds = episodeIds;
+				}
 			}
-
-			pointerFileSelection = {
-				fileIndices: selection.fileIndices,
-				allFileIndices: selection.allFileIndices,
-				filePaths: selection.filePaths
-			};
 		}
 
 		if (resolvedDownload.torrentFile) {
@@ -240,7 +312,9 @@ export class TorrentHandler {
 		// already checked by the pipeline and the intent's identity.
 		if (options.intentId && resolvedDownload.infoHash) {
 			const { recheckResolvedIdentity } = await import('../identity-recheck.js');
-			const recheck = await recheckResolvedIdentity(options.intentId, resolvedDownload.infoHash);
+			const recheck = await recheckResolvedIdentity(options.intentId, resolvedDownload.infoHash, {
+				manual: options.isAutomatic === false
+			});
 			if (recheck.blocked) {
 				acquisitionService.cancelIntent(options.intentId, recheck.reason);
 				logger.info(
@@ -272,10 +346,164 @@ export class TorrentHandler {
 				(addError as Error & { existingTorrent?: DownloadInfo }).existingTorrent || null;
 
 			if (isDuplicate && existingTorrent && episodePointerTarget) {
+				// Check the queue row before touching the client: selecting files on a
+				// torrent whose row already imported starts a download nothing will
+				// ever import. The merge below repeats the same predicate, so a row
+				// that flips to imported in between still refuses.
+				const extendSelection =
+					typeof clientInstance.extendFileSelection === 'function'
+						? clientInstance.extendFileSelection.bind(clientInstance)
+						: undefined;
+				const canExtend = extendSelection
+					? await downloadMonitor.canExtendQueueItem(existingTorrent.hash)
+					: false;
+
+				if (extendSelection && canExtend) {
+					try {
+						// Only touch file priorities when there is a selection to apply.
+						// A whole-pack fallback grab has none, and an empty index list
+						// would read as "deselect everything"; the torrent is already
+						// downloading in full, so extending the queue scope is enough.
+						if (pointerFileSelection) {
+							await extendSelection(existingTorrent.hash, {
+								fileIndices: pointerFileSelection.fileIndices,
+								filePaths: pointerFileSelection.filePaths
+							});
+						}
+						const updatedQueueItem = await downloadMonitor.extendQueueItemEpisodes(
+							existingTorrent.hash,
+							pointerEpisodeIds ?? episodeIds ?? [],
+							pointerSize
+						);
+						if (!updatedQueueItem) {
+							logger.warn(
+								{ title: release.title, hash: existingTorrent.hash },
+								'Queue item changed state during extension; files were selected but not recorded'
+							);
+						} else {
+							logger.info(
+								{
+									title: release.title,
+									hash: existingTorrent.hash,
+									queueItemId: updatedQueueItem.id,
+									episodes: updatedQueueItem.episodeIds?.length ?? 0
+								},
+								'Extended episode pointer file selection on existing torrent'
+							);
+
+							return {
+								success: true,
+								queueId: updatedQueueItem.id,
+								hash: existingTorrent.hash,
+								clientId: clientConfig.id,
+								clientName: clientConfig.name,
+								category,
+								wasDuplicate: true
+							};
+						}
+					} catch (extendError) {
+						logger.warn(
+							{
+								title: release.title,
+								hash: existingTorrent.hash,
+								err: extendError
+							},
+							'Failed to extend episode pointer file selection on existing torrent'
+						);
+					}
+				}
+
+				// The row that carried this hash may already be post-import: the pack
+				// delivered some episodes and this grab wants ones it did not (#663).
+				// Extending the client's selection is still the right move, but the old
+				// row is finished and import refuses a row it has already completed, so
+				// the new scope needs a live row of its own to be picked up.
+				const retryEpisodeIds = pointerEpisodeIds ?? episodeIds ?? [];
+				const importedScope = await resolveImportedScope({
+					infoHash: existingTorrent.hash,
+					movieId,
+					seriesId,
+					episodeIds: retryEpisodeIds
+				});
+
+				if (
+					extendSelection &&
+					pointerFileSelection &&
+					retryEpisodeIds.length > 0 &&
+					!importedScope.satisfied
+				) {
+					try {
+						await extendSelection(existingTorrent.hash, {
+							fileIndices: pointerFileSelection.fileIndices,
+							filePaths: pointerFileSelection.filePaths
+						});
+
+						const created = await downloadMonitor.addToQueue({
+							downloadClientId: clientConfig.id,
+							downloadId: existingTorrent.hash,
+							infoHash: existingTorrent.hash,
+							title: release.title,
+							indexerId: release.indexerId,
+							indexerName: release.indexerName,
+							downloadUrl: release.downloadUrl,
+							magnetUrl: resolvedDownload.magnetUrl || release.magnetUrl,
+							protocol: 'torrent',
+							movieId,
+							seriesId,
+							episodeIds: retryEpisodeIds,
+							seasonNumber,
+							quality,
+							size: pointerSize ?? release.size,
+							releaseGroup: parsed.releaseGroup ?? undefined,
+							isAutomatic: options.isAutomatic ?? false,
+							isUpgrade: options.isUpgrade ?? false
+						});
+
+						// addToQueue returns a concurrent row instead of creating one; merging
+						// the scope keeps both shapes correct with one call.
+						const retryRow =
+							(await downloadMonitor.extendQueueItemEpisodes(
+								existingTorrent.hash,
+								retryEpisodeIds,
+								pointerSize
+							)) ?? created;
+
+						logger.info(
+							{
+								title: release.title,
+								hash: existingTorrent.hash,
+								queueItemId: retryRow.id,
+								episodes: retryEpisodeIds.length,
+								alreadyImported: importedScope.coveredEpisodeIds.length
+							},
+							'Reused an imported season pack for episodes it had not delivered yet'
+						);
+
+						return {
+							success: true,
+							queueId: retryRow.id,
+							hash: existingTorrent.hash,
+							clientId: clientConfig.id,
+							clientName: clientConfig.name,
+							category,
+							wasDuplicate: true
+						};
+					} catch (retryError) {
+						logger.warn(
+							{
+								title: release.title,
+								hash: existingTorrent.hash,
+								err: retryError
+							},
+							'Failed to re-grab an imported season pack for its missing episodes'
+						);
+					}
+				}
+
 				return {
 					success: false,
 					error:
-						'Episode pointer already exists in the client. Remove the existing torrent and retry to apply episode-only file selection.'
+						'Episode pointer already exists in the client and its file selection could not be extended. Remove the existing torrent and retry.'
 				};
 			}
 
@@ -309,10 +537,10 @@ export class TorrentHandler {
 			protocol: 'torrent',
 			movieId,
 			seriesId,
-			episodeIds,
+			episodeIds: pointerEpisodeIds ?? episodeIds,
 			seasonNumber,
 			quality,
-			size: release.size,
+			size: pointerSize ?? release.size,
 			releaseGroup: parsed.releaseGroup ?? undefined,
 			isAutomatic: options.isAutomatic ?? false,
 			isUpgrade: options.isUpgrade ?? false

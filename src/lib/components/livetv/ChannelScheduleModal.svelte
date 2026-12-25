@@ -1,10 +1,13 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { X, Loader2, Tv, Clock, Calendar } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { ChannelLineupItemWithDetails, EpgProgram } from '#lib/types/livetv.js';
 	import { getEpgChannel, getStoredEpgDisplayLanguage } from '#lib/api/livetv.js';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { recordings } from '#lib/stores/recordings.svelte.js';
+	import RecordProgram from './RecordProgram.svelte';
 
 	interface Props {
 		open: boolean;
@@ -30,6 +33,8 @@
 		if (justOpened && channel) {
 			error = null;
 			loadSchedule();
+			// The schedule is of use without them.
+			recordings.load().catch(() => {});
 		}
 	});
 
@@ -99,7 +104,7 @@
 			<div class="flex items-center gap-3">
 				{#if channel.displayLogo}
 					<img
-						src={channel.displayLogo}
+						src={withBase(channel.displayLogo)}
 						alt=""
 						class="h-10 w-10 rounded bg-base-300 object-contain"
 					/>
@@ -121,9 +126,9 @@
 		{#if channel.epgSourceChannelId && channel.epgSourceChannel}
 			<div class="mb-4 flex items-center gap-2 rounded-lg bg-info/10 px-3 py-2 text-sm text-info">
 				<Calendar class="h-4 w-4" />
-				<span
-					>{m.livetv_channelScheduleModal_epgFrom({ source: channel.epgSourceChannel.name })}</span
-				>
+				<span>
+					{m.livetv_channelScheduleModal_epgFrom({ source: channel.epgSourceChannel.name })}
+				</span>
 			</div>
 		{/if}
 
@@ -168,9 +173,9 @@
 									<div class="flex items-center gap-2">
 										<span class="font-medium">{program.title}</span>
 										{#if isCurrent}
-											<span class="badge badge-sm badge-primary"
-												>{m.livetv_channelScheduleModal_liveBadge()}</span
-											>
+											<span class="badge badge-sm badge-primary">
+												{m.livetv_channelScheduleModal_liveBadge()}
+											</span>
 										{/if}
 										{#if program.category}
 											<span class="badge badge-ghost badge-sm">{program.category}</span>
@@ -196,6 +201,7 @@
 										</div>
 									{/if}
 								</div>
+								<RecordProgram lineupItemId={channel.id} {program} compact />
 							</div>
 						</div>
 					{/each}

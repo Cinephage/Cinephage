@@ -55,24 +55,35 @@ export const qualityBelowCutoffResolver: InsightItemResolver = async ({
 		for (const r of seriesRows) seriesMap.set(r.tmdbId, r.id);
 	}
 
-	return {
-		items: sliced.map((item) => ({
-			id: `q-${item.itemType}-${item.tmdbId}`,
-			kind: item.itemType,
-			title: item.title,
-			badges: [
-				{ label: item.currentResolution, tone: 'warn' as const },
-				{ label: `target: ${item.minResolution}`, tone: 'info' as const }
-			],
-			href:
-				item.itemType === 'movie'
-					? movieMap.has(item.tmdbId)
-						? `/library/movie/${movieMap.get(item.tmdbId)}`
-						: undefined
-					: seriesMap.has(item.tmdbId)
-						? `/library/tv/${seriesMap.get(item.tmdbId)}`
-						: undefined
-		})),
-		total
-	};
+	const videoItems = sliced.map((item) => ({
+		id: `q-${item.itemType}-${item.tmdbId}`,
+		kind: item.itemType,
+		title: item.title,
+		badges: [
+			{ label: item.currentResolution, tone: 'warn' as const },
+			{ label: `target: ${item.minResolution}`, tone: 'info' as const }
+		],
+		href:
+			item.itemType === 'movie'
+				? movieMap.has(item.tmdbId)
+					? `/library/movie/${movieMap.get(item.tmdbId)}`
+					: undefined
+				: seriesMap.has(item.tmdbId)
+					? `/library/tv/${seriesMap.get(item.tmdbId)}`
+					: undefined
+	}));
+	const albumRows: Array<{ albumId: string; title: string; below: number }> =
+		rawDetails.albums ?? [];
+	const offset = (page - 1) * limit;
+	const albumItems = albumRows
+		.slice(Math.max(0, offset - items.length), Math.max(0, offset + limit - items.length))
+		.map((album) => ({
+			id: `q-${album.albumId}`,
+			kind: 'album' as const,
+			title: album.title,
+			badges: [{ label: `${album.below} below profile`, tone: 'warn' as const }],
+			href: `/library/music/${album.albumId}`
+		}));
+
+	return { items: [...videoItems, ...albumItems], total: total + albumRows.length };
 };

@@ -19,6 +19,9 @@ import {
 } from '#lib/server/downloadClients/utils/torrentParser.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { redactUrl } from '#lib/server/utils/urlSecurity.js';
+import { INDEXER_USER_AGENT } from '#lib/server/indexers/http/userAgent.js';
+import { getIndexerFeatures } from '#lib/server/indexers/features.js';
+import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
 
 const logger = createChildLogger({ module: 'DownloadResolutionService' });
 
@@ -76,7 +79,56 @@ class DownloadResolutionService {
 	 * @param input - Release download info
 	 * @returns Resolved download with torrent file or magnet URL
 	 */
+	/**
+	 * Resolved torrents, keyed by indexer + download URL.
+	 *
+	 * One search pass resolves the same pack once per missing episode - five
+	 * episodes across three pack variants meant 30-75 tracker requests, several
+	 * of them to `dl.php`, which is exactly the burst that gets rate limited.
+	 * The bytes for a topic do not change inside a pass, so reuse them.
+	 */
+	private readonly resolvedCache = new Map<string, { at: number; value: ResolvedDownload }>();
+	private static readonly RESOLVED_TTL_MS = 60_000;
+	private static readonly RESOLVED_CACHE_MAX = 200;
+
+	/**
+	 * A URL carrying a one-time token must not be replayed even within the TTL:
+	 * nCore's `&key=` is single-use, and serving a cached body for a second grab
+	 * would hand the client a torrent it can no longer announce to.
+	 */
+	private static isCacheableUrl(url: string | null | undefined): url is string {
+		if (!url) return false;
+		return !/[?&](key|token|auth|passkey|apikey)=/i.test(url);
+	}
+
 	async resolve(input: ResolveDownloadInput): Promise<ResolvedDownload> {
+		const key = DownloadResolutionService.isCacheableUrl(input.downloadUrl)
+			? `${input.indexerId ?? ''}|${input.downloadUrl}`
+			: null;
+
+		if (key) {
+			const hit = this.resolvedCache.get(key);
+			if (hit && Date.now() - hit.at < DownloadResolutionService.RESOLVED_TTL_MS) {
+				logger.debug({ title: input.title }, 'Reusing a torrent resolved moments ago');
+				return hit.value;
+			}
+		}
+
+		const value = await this.resolveUncached(input);
+
+		if (key && value.success) {
+			if (this.resolvedCache.size >= DownloadResolutionService.RESOLVED_CACHE_MAX) {
+				// Oldest first: a Map keeps insertion order.
+				const oldest = this.resolvedCache.keys().next();
+				if (!oldest.done) this.resolvedCache.delete(oldest.value);
+			}
+			this.resolvedCache.set(key, { at: Date.now(), value });
+		}
+
+		return value;
+	}
+
+	private async resolveUncached(input: ResolveDownloadInput): Promise<ResolvedDownload> {
 		const { downloadUrl, magnetUrl, infoHash, indexerId, title, commentsUrl } = input;
 
 		logger.debug(
@@ -199,10 +251,20 @@ class DownloadResolutionService {
 		title: string,
 		commentsUrl?: string
 	): Promise<ResolvedDownload> {
-		const normalizedCommentsUrl = this.normalizeRuTrackerForumUrl(commentsUrl);
-		const normalizedDownloadUrl = this.normalizeRuTrackerForumUrl(downloadUrl) ?? downloadUrl;
+		// The definition says whether this tracker's download links are forum
+		// endpoints; the host does not (a proxied indexer, a mirror or a renamed
+		// instance all answer differently from the same tracker).
+		const features = await getIndexerFeatures(indexerId);
+		const normalizedCommentsUrl = features.forumDownloadLinks
+			? this.normalizeForumDownloadUrl(commentsUrl)
+			: commentsUrl;
+		const normalizedDownloadUrl =
+			(features.forumDownloadLinks ? this.normalizeForumDownloadUrl(downloadUrl) : undefined) ??
+			downloadUrl;
 		const fallbackDetailsUrl =
-			normalizedCommentsUrl ?? this.deriveDetailsUrl(normalizedDownloadUrl);
+			(features.forumDownloadLinks
+				? (normalizedCommentsUrl ?? this.deriveForumDetailsUrl(normalizedDownloadUrl))
+				: normalizedCommentsUrl) ?? undefined;
 
 		logger.debug(
 			{
@@ -301,11 +363,12 @@ class DownloadResolutionService {
 				};
 			};
 
-			// RuTracker-style links are often transient on /dl.php endpoints; prefer details page first.
+			// Forum download endpoints are often transient, so derive the details
+			// page from the link and try that first.
 			const preferDetailsFirst =
+				features.forumDownloadLinks &&
 				!!fallbackDetailsUrl &&
-				fallbackDetailsUrl !== normalizedDownloadUrl &&
-				/rutracker\./i.test(normalizedDownloadUrl);
+				fallbackDetailsUrl !== normalizedDownloadUrl;
 			if (preferDetailsFirst) {
 				const detailsFirstResult = await tryIndexer(
 					fallbackDetailsUrl,
@@ -363,18 +426,17 @@ class DownloadResolutionService {
 	}
 
 	/**
-	 * Derive a stable release details URL from ephemeral download links.
-	 * Currently used for RuTracker links like /forum/dl.php?t=<id>.
+	 * Derive a stable details URL from an ephemeral forum download link
+	 * (`/forum/dl.php?t=<id>`). Only called for definitions that declare
+	 * `forumDownloadLinks`, so the path shape is the definition's promise.
 	 */
-	private deriveDetailsUrl(downloadUrl: string): string | undefined {
+	private deriveForumDetailsUrl(downloadUrl: string): string | undefined {
 		try {
 			const parsed = new URL(downloadUrl);
-			const host = parsed.hostname.toLowerCase();
 			const topicId = parsed.searchParams.get('t');
-			const isRuTracker = host.includes('rutracker.');
 			const isDlEndpoint = /(?:\/forum)?\/dl\.php$/i.test(parsed.pathname);
 
-			if (isRuTracker && isDlEndpoint && topicId) {
+			if (isDlEndpoint && topicId) {
 				const details = new URL(parsed.toString());
 				details.pathname = '/forum/viewtopic.php';
 				details.search = '';
@@ -388,16 +450,18 @@ class DownloadResolutionService {
 		return undefined;
 	}
 
-	private normalizeRuTrackerForumUrl(url: string | undefined): string | undefined {
+	/**
+	 * Forum endpoints live under `/forum`, but the page and the download link are
+	 * served from both `/viewtopic.php` and `/forum/viewtopic.php` (and the same
+	 * for `dl.php`). Only called for definitions that declare `forumDownloadLinks`.
+	 */
+	private normalizeForumDownloadUrl(url: string | undefined): string | undefined {
 		if (!url) {
 			return undefined;
 		}
 
 		try {
 			const parsed = new URL(url);
-			if (!parsed.hostname.toLowerCase().includes('rutracker.')) {
-				return url;
-			}
 
 			if (/^\/viewtopic\.php$/i.test(parsed.pathname)) {
 				parsed.pathname = '/forum/viewtopic.php';
@@ -438,11 +502,15 @@ class DownloadResolutionService {
 			let currentUrl = downloadUrl;
 
 			for (let i = 0; i < maxRedirects; i++) {
-				const response = await fetch(currentUrl, {
+				// Tracker-supplied URL: validate and pin every hop.
+				const response = await fetchWithTimeout(currentUrl, {
 					method: 'GET',
 					headers: {
 						Accept: 'application/x-bittorrent, */*',
-						'User-Agent': 'Cinephage/1.0'
+						// A UA that says "Cinephage/1.0" is a bot signature, and trackers
+						// gate on it: RuTracker answers dl.php with a page instead of the
+						// .torrent. Use the same browser UA the indexer HTTP path sends.
+						'User-Agent': INDEXER_USER_AGENT
 					},
 					redirect: 'manual'
 				});

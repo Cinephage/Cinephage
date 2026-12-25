@@ -1,36 +1,10 @@
 import type { RequestHandler } from './$types';
+import { getBaseUrlAsync, getSessionProxyService } from '#lib/server/streaming/index.js';
 import {
-	getBaseUrlAsync,
-	getPlaybackSessionService,
-	getSessionProxyService,
-	type PlaybackSession
-} from '#lib/server/streaming/index.js';
-
-function errorResponse(message: string, code: string, status: number): Response {
-	return new Response(JSON.stringify({ error: message, code }), {
-		status,
-		headers: { 'Content-Type': 'application/json' }
-	});
-}
-
-function wantsRefresh(url: URL): boolean {
-	const refresh = url.searchParams.get('refresh');
-	return refresh === '1' || refresh === 'true';
-}
-
-async function resolveMovieSession(
-	tmdbId: string,
-	forceRefresh: boolean
-): Promise<{ session: PlaybackSession | null; error?: string; invalid?: boolean }> {
-	if (!tmdbId || !/^\d+$/.test(tmdbId)) {
-		return { session: null, error: undefined, invalid: true };
-	}
-	return getPlaybackSessionService().createOrReuseSession({
-		tmdbId: parseInt(tmdbId, 10),
-		type: 'movie',
-		forceRefresh
-	});
-}
+	resolveMovieSession,
+	sessionErrorResponse,
+	wantsRefresh
+} from '#lib/server/streaming/sessions/session-requests.js';
 
 /**
  * GET /api/streaming/session/movie/{tmdbId}
@@ -44,10 +18,10 @@ async function resolveMovieSession(
 export const GET: RequestHandler = async ({ params, request, url }) => {
 	const { session, error, invalid } = await resolveMovieSession(params.tmdbId, wantsRefresh(url));
 	if (invalid) {
-		return errorResponse('Invalid TMDB ID', 'INVALID_PARAM', 400);
+		return sessionErrorResponse('Invalid TMDB ID', 'INVALID_PARAM', 400);
 	}
 	if (!session) {
-		return errorResponse(error || 'No playable stream found', 'PLAYBACK_UNAVAILABLE', 503);
+		return sessionErrorResponse(error || 'No playable stream found', 'PLAYBACK_UNAVAILABLE', 503);
 	}
 
 	const baseUrl = await getBaseUrlAsync(request);
@@ -59,10 +33,10 @@ export const GET: RequestHandler = async ({ params, request, url }) => {
 export const HEAD: RequestHandler = async ({ params, request, url }) => {
 	const { session, error, invalid } = await resolveMovieSession(params.tmdbId, wantsRefresh(url));
 	if (invalid) {
-		return errorResponse('Invalid TMDB ID', 'INVALID_PARAM', 400);
+		return sessionErrorResponse('Invalid TMDB ID', 'INVALID_PARAM', 400);
 	}
 	if (!session) {
-		return errorResponse(error || 'No playable stream found', 'PLAYBACK_UNAVAILABLE', 503);
+		return sessionErrorResponse(error || 'No playable stream found', 'PLAYBACK_UNAVAILABLE', 503);
 	}
 
 	return await getSessionProxyService().renderHeadResponse(session, request);

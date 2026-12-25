@@ -2,6 +2,7 @@ import { db } from '#lib/server/db/index.js';
 import { userRequestSettings } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { DESIRED_QUALITIES, type DesiredQuality } from '#lib/types/library.js';
 
 /**
  * Admin-managed per-user request overrides. Null values inherit the global
@@ -16,7 +17,15 @@ export const userRequestSettingsUpdateSchema = z.object({
 	movieQuotaLimit: z.number().int().min(0).nullable().optional(),
 	movieQuotaDays: z.number().int().min(1).nullable().optional(),
 	tvQuotaLimit: z.number().int().min(0).nullable().optional(),
-	tvQuotaDays: z.number().int().min(1).nullable().optional()
+	tvQuotaDays: z.number().int().min(1).nullable().optional(),
+	musicQuotaLimit: z.number().int().min(0).nullable().optional(),
+	musicQuotaDays: z.number().int().min(1).nullable().optional(),
+	selectableScoringProfileIds: z.array(z.string().trim().min(1)).max(200).nullable().optional(),
+	selectableResolutions: z.array(z.enum(DESIRED_QUALITIES)).nullable().optional(),
+	maxResolution: z
+		.enum([...DESIRED_QUALITIES, 'none'])
+		.nullable()
+		.optional()
 });
 
 export type UserRequestSettingsUpdate = z.infer<typeof userRequestSettingsUpdateSchema>;
@@ -29,19 +38,18 @@ export type UserRequestSettingsRow = {
 	movieQuotaDays: number | null;
 	tvQuotaLimit: number | null;
 	tvQuotaDays: number | null;
+	musicQuotaLimit: number | null;
+	musicQuotaDays: number | null;
+	/** Own lists of this user; null inherits the global one, [] offers no choice. */
+	selectableScoringProfileIds: string[] | null;
+	selectableResolutions: DesiredQuality[] | null;
+	/** 'none' lifts the global ceiling; null inherits it. */
+	maxResolution: DesiredQuality | 'none' | null;
 };
 
 // Drizzle's boolean-mode columns already round-trip JS booleans (and keep
 // null as null), so the row shape maps 1:1 onto the settings shape.
-function rowToSettings(row: {
-	userId: string;
-	requestsDisabled: boolean;
-	autoApprove: boolean | null;
-	movieQuotaLimit: number | null;
-	movieQuotaDays: number | null;
-	tvQuotaLimit: number | null;
-	tvQuotaDays: number | null;
-}): UserRequestSettingsRow {
+function rowToSettings(row: UserRequestSettingsRow): UserRequestSettingsRow {
 	return { ...row };
 }
 
@@ -61,7 +69,12 @@ export class UserRequestSettingsService {
 				movieQuotaLimit: null,
 				movieQuotaDays: null,
 				tvQuotaLimit: null,
-				tvQuotaDays: null
+				tvQuotaDays: null,
+				musicQuotaLimit: null,
+				musicQuotaDays: null,
+				selectableScoringProfileIds: null,
+				selectableResolutions: null,
+				maxResolution: null
 			};
 		}
 		return rowToSettings(row);
@@ -80,7 +93,21 @@ export class UserRequestSettingsService {
 			movieQuotaDays:
 				update.movieQuotaDays === undefined ? current.movieQuotaDays : update.movieQuotaDays,
 			tvQuotaLimit: update.tvQuotaLimit === undefined ? current.tvQuotaLimit : update.tvQuotaLimit,
-			tvQuotaDays: update.tvQuotaDays === undefined ? current.tvQuotaDays : update.tvQuotaDays
+			tvQuotaDays: update.tvQuotaDays === undefined ? current.tvQuotaDays : update.tvQuotaDays,
+			musicQuotaLimit:
+				update.musicQuotaLimit === undefined ? current.musicQuotaLimit : update.musicQuotaLimit,
+			musicQuotaDays:
+				update.musicQuotaDays === undefined ? current.musicQuotaDays : update.musicQuotaDays,
+			selectableScoringProfileIds:
+				update.selectableScoringProfileIds === undefined
+					? current.selectableScoringProfileIds
+					: update.selectableScoringProfileIds,
+			selectableResolutions:
+				update.selectableResolutions === undefined
+					? current.selectableResolutions
+					: update.selectableResolutions,
+			maxResolution:
+				update.maxResolution === undefined ? current.maxResolution : update.maxResolution
 		};
 
 		await db
@@ -93,6 +120,11 @@ export class UserRequestSettingsService {
 				movieQuotaDays: next.movieQuotaDays,
 				tvQuotaLimit: next.tvQuotaLimit,
 				tvQuotaDays: next.tvQuotaDays,
+				musicQuotaLimit: next.musicQuotaLimit,
+				musicQuotaDays: next.musicQuotaDays,
+				selectableScoringProfileIds: next.selectableScoringProfileIds,
+				selectableResolutions: next.selectableResolutions,
+				maxResolution: next.maxResolution,
 				updatedAt: new Date().toISOString()
 			})
 			.onConflictDoUpdate({
@@ -104,6 +136,11 @@ export class UserRequestSettingsService {
 					movieQuotaDays: next.movieQuotaDays,
 					tvQuotaLimit: next.tvQuotaLimit,
 					tvQuotaDays: next.tvQuotaDays,
+					musicQuotaLimit: next.musicQuotaLimit,
+					musicQuotaDays: next.musicQuotaDays,
+					selectableScoringProfileIds: next.selectableScoringProfileIds,
+					selectableResolutions: next.selectableResolutions,
+					maxResolution: next.maxResolution,
 					updatedAt: new Date().toISOString()
 				}
 			});

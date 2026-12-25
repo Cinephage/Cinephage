@@ -10,13 +10,23 @@
 		selectedCount: number;
 		qualityProfiles: QualityProfileOption[];
 		saving: boolean;
-		mediaType: MediaType;
+		/** Video lists pass their kind; music passes the noun it already renders. */
+		mediaType?: MediaType;
+		itemLabel?: string;
 		onSave: (profileId: string | null) => void;
 		onCancel: () => void;
 	}
 
-	let { open, selectedCount, qualityProfiles, saving, mediaType, onSave, onCancel }: Props =
-		$props();
+	let {
+		open,
+		selectedCount,
+		qualityProfiles,
+		saving,
+		mediaType,
+		itemLabel,
+		onSave,
+		onCancel
+	}: Props = $props();
 
 	let qualityProfileId = $state('');
 
@@ -33,7 +43,9 @@
 		qualityProfiles.find((p) => p.id === qualityProfileId) ?? defaultProfile
 	);
 
-	const itemLabel = $derived(mediaTypeCountLabel(mediaType, selectedCount));
+	const resolvedItemLabel = $derived(
+		itemLabel ?? (mediaType ? mediaTypeCountLabel(mediaType, selectedCount) : '')
+	);
 
 	function handleSave() {
 		onSave(qualityProfileId || null);
@@ -66,9 +78,9 @@
 
 	<div class="form-control">
 		<label class="label" for="bulk-quality-profile">
-			<span class="label-text font-medium"
-				>{m.library_bulkQualityProfile_qualityProfileLabel()}</span
-			>
+			<span class="label-text font-medium">
+				{m.library_bulkQualityProfile_qualityProfileLabel()}
+			</span>
 		</label>
 		<select
 			id="bulk-quality-profile"
@@ -76,17 +88,17 @@
 			class="select-bordered select w-full"
 		>
 			{#if defaultProfile}
-				<option value="" hidden
-					>{m.library_bulkQualityProfile_defaultOption({
+				<option value="" hidden>
+					{m.library_bulkQualityProfile_defaultOption({
 						name: defaultProfile?.name ?? m.common_default()
-					})}</option
-				>
+					})}
+				</option>
 			{/if}
-			<option value={defaultProfile?.id ?? ''}
-				>{m.library_bulkQualityProfile_defaultOption({
+			<option value={defaultProfile?.id ?? ''}>
+				{m.library_bulkQualityProfile_defaultOption({
 					name: defaultProfile?.name ?? m.common_default()
-				})}</option
-			>
+				})}
+			</option>
 			{#each nonDefaultProfiles as profile (profile.id)}
 				<option value={profile.id}>{profile.name}</option>
 			{/each}
@@ -110,7 +122,7 @@
 			{#if saving}
 				<Loader2 class="h-4 w-4 animate-spin" />
 			{/if}
-			{m.library_bulkQualityProfile_applyButton({ count: selectedCount, items: itemLabel })}
+			{m.library_bulkQualityProfile_applyButton({ count: selectedCount, items: resolvedItemLabel })}
 		</button>
 	</div>
 </ModalWrapper>

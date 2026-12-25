@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -365,9 +366,9 @@
 								{m.unmatched_libraryIssues_selectAllTv()}
 							</button>
 						{/if}
-						<button class="btn btn-ghost btn-xs" onclick={clearIssueSelection}
-							>{m.unmatched_libraryIssues_clear()}</button
-						>
+						<button class="btn btn-ghost btn-xs" onclick={clearIssueSelection}>
+							{m.unmatched_libraryIssues_clear()}
+						</button>
 					</div>
 
 					{#if libraryIssuesFilter === 'movie'}
@@ -396,9 +397,9 @@
 							{:else}
 								<span class="text-xs text-warning">
 									{m.unmatched_libraryIssues_noMovieFolders()}
-									<a class="ml-1 link" href="/settings/library/root-folders"
-										>{m.unmatched_libraryIssues_addRootFolder()}</a
-									>
+									<a class="ml-1 link" href={resolvePath('/settings/library/root-folders')}>
+										{m.unmatched_libraryIssues_addRootFolder()}
+									</a>
 								</span>
 							{/if}
 						</div>
@@ -428,9 +429,9 @@
 							{:else}
 								<span class="text-xs text-warning">
 									{m.unmatched_libraryIssues_noTvFolders()}
-									<a class="ml-1 link" href="/settings/library/root-folders"
-										>{m.unmatched_libraryIssues_addRootFolder()}</a
-									>
+									<a class="ml-1 link" href={resolvePath('/settings/library/root-folders')}>
+										{m.unmatched_libraryIssues_addRootFolder()}
+									</a>
 								</span>
 							{/if}
 						</div>

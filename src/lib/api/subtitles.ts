@@ -18,6 +18,7 @@ import type {
 import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
 import { browser } from '$app/env';
 
+import { withBase } from '#lib/paths.js';
 // ============================================================================
 // RESPONSE TYPES
 //
@@ -127,6 +128,10 @@ export interface SubtitleDownloadResponse {
 /** Response of POST /api/subtitles/sync (success/error ride the envelope). */
 export interface SubtitleSyncResponse {
 	offsetMs: number;
+	/** True when the timing was already right, so the file was left untouched. */
+	unchanged?: boolean;
+	/** Framerate factor applied before the offset (1 when none). */
+	framerateRatio?: number;
 }
 
 /** Response of GET /api/subtitles/sync (bare payload, no envelope). */
@@ -344,6 +349,7 @@ export async function syncSubtitle(
 		referencePath?: string;
 		splitPenalty?: number;
 		noSplits?: boolean;
+		maxOffsetMs?: number;
 	}
 ) {
 	return apiPost<SubtitleSyncResponse>('/api/subtitles/sync', { subtitleId, ...options });
@@ -484,7 +490,7 @@ export async function batchAutoSearchSubtitles(
 	if (!browser) {
 		throw new Error('batchAutoSearchSubtitles can only be used in the browser');
 	}
-	return fetch('/api/subtitles/auto-search/batch', {
+	return fetch(withBase('/api/subtitles/auto-search/batch'), {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(payload)

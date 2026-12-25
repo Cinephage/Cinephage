@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { stripBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { page } from '$app/state';
 	import { ChevronLeft, ChevronRight } from '@lucide/svelte';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 
 	interface NavItem {
 		href: string;
@@ -17,7 +19,7 @@
 	let { navItems, ariaLabel }: Props = $props();
 
 	function isActive(href: string): boolean {
-		return page.url.pathname.startsWith(href);
+		return stripBase(page.url.pathname).startsWith(href);
 	}
 
 	let navScroller = $state<HTMLDivElement | null>(null);
@@ -72,11 +74,13 @@
 	});
 </script>
 
-<div class="sticky top-16 z-40 -mx-4 border-b border-base-300 bg-base-100 sm:mx-0 lg:top-12">
+<div
+	class="sticky top-14 z-40 -mx-4 border-b border-base-300 bg-base-100 max-sm:-mt-4 sm:mx-0 md:top-16 lg:top-0"
+>
 	<div class="relative">
 		<div
 			bind:this={navScroller}
-			class="scrollbar-none overflow-x-auto px-2 sm:px-4 [&::-webkit-scrollbar]:hidden"
+			class="scrollbar-none overflow-x-auto px-2 sm:px-4 lg:pr-20 [&::-webkit-scrollbar]:hidden"
 		>
 			<nav class="-mb-px flex min-w-max items-stretch gap-1 sm:gap-4" aria-label={ariaLabel}>
 				{#each navItems as item (item.href)}
@@ -121,5 +125,12 @@
 				</div>
 			</div>
 		{/if}
+
+		<div
+			class="absolute inset-y-0 right-0 z-20 hidden items-center gap-1 bg-base-100 pr-2 pl-1 lg:flex"
+		>
+			<div class="mx-1 h-6 w-px bg-base-content/25"></div>
+			<NotificationBell />
+		</div>
 	</div>
 </div>

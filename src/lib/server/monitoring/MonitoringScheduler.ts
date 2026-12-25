@@ -22,6 +22,13 @@ import { taskSettingsService } from '#lib/server/tasks/TaskSettingsService.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
 import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
+import {
+	DEAD_TORRENT_SETTING_KEYS,
+	parseDeadTorrentSettings,
+	parseStalledSetting,
+	STALLED_DOWNLOAD_DEFAULTS,
+	type DeadTorrentPrivateAction
+} from '#lib/server/downloadClients/monitoring/stalledDownloadDefaults.js';
 
 /**
  * Default intervals in hours for each task type
@@ -38,8 +45,15 @@ const DEFAULT_INTERVALS = {
 	historyCleanup: 24, // Daily
 	libraryReconcile: 6, // Every 6 hours
 	requestSweep: 1, // Hourly (request TTL expiry + availability re-check)
+	musicStreamMatch: 24, // Daily (match streamed tracks to an upload)
+	musicCatalogRefresh: 1, // Hourly (fills the catalog copy; each artist is re-read weekly)
+	trickplayGenerate: 24, // Daily (build missing/stale scrub previews)
 	dbBackup: 24, // Daily
-	metadataRefresh: 24 // Daily
+	recycleBinCleanup: 24, // Daily (delete what outlived the retention)
+	watchlistSync: 1, // Hourly (new titles on linked watchlists)
+	libraryCleanup: 24, // Daily (delete what the cleanup rules match)
+	metadataRefresh: 24, // Daily
+	seriesAirtime: 24 // Daily (broadcast times of the series that have none)
 } as const;
 
 /**
@@ -90,16 +104,28 @@ export interface MonitoringSettings {
 	cutoffUnmetSearchIntervalHours: number;
 	autoReplaceEnabled: boolean;
 	searchOnMonitorEnabled: boolean;
+	/** Search monitored albums with the missing-content task (default true). */
+	musicSearchEnabled: boolean;
 	// Subtitle monitoring settings
 	missingSubtitlesIntervalHours: number;
 	subtitleUpgradeIntervalHours: number;
 	subtitleSearchOnImportEnabled: boolean;
 	subtitleSearchTrigger: SubtitleSearchTrigger;
 	// Download behavior
+	/** Stalled timeout (minutes) at or below the progress threshold; 0 = off */
 	stalledDownloadTimeoutMinutes: number;
+	/** Stalled timeout (minutes) above the progress threshold; 0 = off */
+	stalledDownloadProgressTimeoutMinutes: number;
 	stalledDownloadProgressThreshold: number;
 	// Blocklist duration (hours) for auto-removed stalled releases; 0 = permanent
 	stalledDownloadBlocklistHours: number;
+	// Dead torrents: no full copy / no seeds and no progress, or stuck on metadata
+	deadTorrentEnabled: boolean;
+	deadTorrentGraceMinutes: number;
+	deadTorrentMetadataMinutes: number;
+	deadTorrentNoProgressMinutes: number;
+	deadTorrentStrikes: number;
+	deadTorrentPrivateAction: DeadTorrentPrivateAction;
 }
 
 /**
@@ -130,7 +156,14 @@ export interface MonitoringStatus {
 		'library-reconcile': TaskStatus;
 		dbBackup: TaskStatus;
 		'metadata-refresh': TaskStatus;
+		'library-cleanup': TaskStatus;
+		'watchlist-sync': TaskStatus;
+		'recycle-bin-cleanup': TaskStatus;
 		'request-sweep': TaskStatus;
+		'music-stream-match': TaskStatus;
+		'music-catalog-refresh': TaskStatus;
+		'generate-trickplay': TaskStatus;
+		'series-airtime-backfill': TaskStatus;
 	};
 }
 
@@ -214,7 +247,14 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			// too, or they re-run right after every restart.
 			'library-reconcile',
 			'metadata-refresh',
-			'request-sweep'
+			'recycle-bin-cleanup',
+			'watchlist-sync',
+			'library-cleanup',
+			'request-sweep',
+			'music-stream-match',
+			'music-catalog-refresh',
+			'generate-trickplay',
+			'series-airtime-backfill'
 		];
 		for (const taskType of taskTypes) {
 			// First try to load from task_settings (new system)
@@ -314,6 +354,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			),
 			autoReplaceEnabled: settingsMap.get('auto_replace_enabled') !== 'false',
 			searchOnMonitorEnabled: settingsMap.get('search_on_monitor_enabled') !== 'false',
+			musicSearchEnabled: settingsMap.get('music_search_enabled') !== 'false',
 			// Subtitle settings
 			missingSubtitlesIntervalHours: parseFloat(
 				settingsMap.get('missing_subtitles_interval_hours') ||
@@ -327,15 +368,36 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				settingsMap.get('subtitle_search_on_import_enabled') !== 'false',
 			subtitleSearchTrigger:
 				(settingsMap.get('subtitle_search_trigger') as SubtitleSearchTrigger) || 'after_metadata',
-			stalledDownloadTimeoutMinutes: parseFloat(
-				settingsMap.get('stalled_download_timeout_minutes') || '60'
+			// Same defaults and parsing as the download monitor, so the settings page
+			// shows what the monitor actually does when nothing has been saved.
+			stalledDownloadTimeoutMinutes: parseStalledSetting(
+				settingsMap.get('stalled_download_timeout_minutes'),
+				STALLED_DOWNLOAD_DEFAULTS.timeoutMinutes
 			),
-			stalledDownloadProgressThreshold: parseFloat(
-				settingsMap.get('stalled_download_progress_threshold') || '1'
+			stalledDownloadProgressTimeoutMinutes: parseStalledSetting(
+				settingsMap.get('stalled_download_progress_timeout_minutes'),
+				STALLED_DOWNLOAD_DEFAULTS.progressTimeoutMinutes
 			),
-			stalledDownloadBlocklistHours: parseFloat(
-				settingsMap.get('stalled_download_blocklist_hours') || '72'
-			)
+			stalledDownloadProgressThreshold: parseStalledSetting(
+				settingsMap.get('stalled_download_progress_threshold'),
+				STALLED_DOWNLOAD_DEFAULTS.progressThreshold,
+				100
+			),
+			stalledDownloadBlocklistHours: parseStalledSetting(
+				settingsMap.get('stalled_download_blocklist_hours'),
+				STALLED_DOWNLOAD_DEFAULTS.blocklistHours
+			),
+			...(() => {
+				const dead = parseDeadTorrentSettings((key) => settingsMap.get(key));
+				return {
+					deadTorrentEnabled: dead.enabled,
+					deadTorrentGraceMinutes: dead.graceMinutes,
+					deadTorrentMetadataMinutes: dead.metadataMinutes,
+					deadTorrentNoProgressMinutes: dead.noProgressMinutes,
+					deadTorrentStrikes: dead.strikes,
+					deadTorrentPrivateAction: dead.privateAction
+				};
+			})()
 		};
 	}
 
@@ -378,6 +440,12 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				value: String(settings.searchOnMonitorEnabled)
 			});
 		}
+		if (settings.musicSearchEnabled !== undefined) {
+			updates.push({
+				key: 'music_search_enabled',
+				value: String(settings.musicSearchEnabled)
+			});
+		}
 		// Subtitle settings
 		if (settings.missingSubtitlesIntervalHours !== undefined) {
 			updates.push({
@@ -409,6 +477,12 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				value: String(settings.stalledDownloadTimeoutMinutes)
 			});
 		}
+		if (settings.stalledDownloadProgressTimeoutMinutes !== undefined) {
+			updates.push({
+				key: 'stalled_download_progress_timeout_minutes',
+				value: String(settings.stalledDownloadProgressTimeoutMinutes)
+			});
+		}
 		if (settings.stalledDownloadProgressThreshold !== undefined) {
 			updates.push({
 				key: 'stalled_download_progress_threshold',
@@ -420,6 +494,19 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				key: 'stalled_download_blocklist_hours',
 				value: String(settings.stalledDownloadBlocklistHours)
 			});
+		}
+		const deadTorrentUpdates: [keyof typeof DEAD_TORRENT_SETTING_KEYS, unknown][] = [
+			['enabled', settings.deadTorrentEnabled],
+			['graceMinutes', settings.deadTorrentGraceMinutes],
+			['metadataMinutes', settings.deadTorrentMetadataMinutes],
+			['noProgressMinutes', settings.deadTorrentNoProgressMinutes],
+			['strikes', settings.deadTorrentStrikes],
+			['privateAction', settings.deadTorrentPrivateAction]
+		];
+		for (const [field, value] of deadTorrentUpdates) {
+			if (value !== undefined) {
+				updates.push({ key: DEAD_TORRENT_SETTING_KEYS[field], value: String(value) });
+			}
 		}
 
 		// Insert or update each setting
@@ -525,10 +612,40 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		const requestSweepInterval =
 			(await taskSettingsService.getTaskInterval('request-sweep')) ??
 			DEFAULT_INTERVALS.requestSweep;
+		const musicStreamMatchInterval =
+			(await taskSettingsService.getTaskInterval('music-stream-match')) ??
+			DEFAULT_INTERVALS.musicStreamMatch;
+		const musicCatalogRefreshInterval =
+			(await taskSettingsService.getTaskInterval('music-catalog-refresh')) ??
+			DEFAULT_INTERVALS.musicCatalogRefresh;
 		const metadataRefreshInterval =
 			(await taskSettingsService.getTaskInterval('metadata-refresh')) ??
 			DEFAULT_INTERVALS.metadataRefresh;
+		const trickplayGenerateInterval =
+			(await taskSettingsService.getTaskInterval('generate-trickplay')) ??
+			DEFAULT_INTERVALS.trickplayGenerate;
+		const seriesAirtimeInterval =
+			(await taskSettingsService.getTaskInterval('series-airtime-backfill')) ??
+			DEFAULT_INTERVALS.seriesAirtime;
 
+		const recycleBinCleanupInterval =
+			(await taskSettingsService.getTaskInterval('recycle-bin-cleanup')) ??
+			DEFAULT_INTERVALS.recycleBinCleanup;
+
+		this.taskIntervals.set(
+			'recycle-bin-cleanup',
+			Math.max(recycleBinCleanupInterval, MIN_INTERVAL_HOURS)
+		);
+		const watchlistSyncInterval =
+			(await taskSettingsService.getTaskInterval('watchlist-sync')) ??
+			DEFAULT_INTERVALS.watchlistSync;
+
+		this.taskIntervals.set('watchlist-sync', Math.max(watchlistSyncInterval, MIN_INTERVAL_HOURS));
+		const libraryCleanupInterval =
+			(await taskSettingsService.getTaskInterval('library-cleanup')) ??
+			DEFAULT_INTERVALS.libraryCleanup;
+
+		this.taskIntervals.set('library-cleanup', Math.max(libraryCleanupInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('missing', Math.max(missingInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('upgrade', Math.max(upgradeInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('newEpisode', Math.max(newEpisodeInterval, MIN_INTERVAL_HOURS));
@@ -554,8 +671,24 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		this.taskIntervals.set('dbBackup', Math.max(dbBackupInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('request-sweep', Math.max(requestSweepInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set(
+			'music-stream-match',
+			Math.max(musicStreamMatchInterval, MIN_INTERVAL_HOURS)
+		);
+		this.taskIntervals.set(
+			'music-catalog-refresh',
+			Math.max(musicCatalogRefreshInterval, MIN_INTERVAL_HOURS)
+		);
+		this.taskIntervals.set(
 			'metadata-refresh',
 			Math.max(metadataRefreshInterval, MIN_INTERVAL_HOURS)
+		);
+		this.taskIntervals.set(
+			'generate-trickplay',
+			Math.max(trickplayGenerateInterval, MIN_INTERVAL_HOURS)
+		);
+		this.taskIntervals.set(
+			'series-airtime-backfill',
+			Math.max(seriesAirtimeInterval, MIN_INTERVAL_HOURS)
 		);
 
 		// Log scheduled intervals
@@ -696,6 +829,16 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 	}
 
 	/**
+	 * Keep the live poll schedule in step when a task's interval is edited in
+	 * the UI. Without this the in-memory interval map keeps the value cached
+	 * at startup and the task would keep its old cadence until the next restart.
+	 */
+	syncTaskInterval(taskType: string, intervalHours: number): void {
+		if (!this.taskIntervals.has(taskType)) return;
+		this.taskIntervals.set(taskType, Math.max(intervalHours, MIN_INTERVAL_HOURS));
+	}
+
+	/**
 	 * Execute a specific task type (internal - runningTasks already set by caller)
 	 */
 	private async executeTaskInternal(taskType: string): Promise<void> {
@@ -818,7 +961,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				const { executeMissingContentTask } = await import('./tasks/MissingContentTask.js');
 				return await executeMissingContentTask(ctx, {
 					ignoreCooldown: executionMode === 'manual',
-					cooldownHours: settings.missingSearchIntervalHours
+					cooldownHours: settings.missingSearchIntervalHours,
+					musicSearchEnabled: settings.musicSearchEnabled
 				});
 			}
 			case 'upgrade': {
@@ -871,14 +1015,49 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				const { executeMetadataRefreshTask } = await import('./tasks/MetadataRefreshTask.js');
 				return await executeMetadataRefreshTask(ctx);
 			}
+			case 'recycle-bin-cleanup': {
+				const { executeRecycleBinCleanupTask } = await import('./tasks/RecycleBinCleanupTask.js');
+				return await executeRecycleBinCleanupTask(ctx);
+			}
+			case 'watchlist-sync': {
+				const { executeWatchlistSyncTask } = await import('./tasks/WatchlistSyncTask.js');
+				return await executeWatchlistSyncTask(ctx);
+			}
+			case 'library-cleanup': {
+				const { executeLibraryCleanupTask } = await import('./tasks/LibraryCleanupTask.js');
+				return await executeLibraryCleanupTask(ctx);
+			}
 			case 'request-sweep': {
 				const { executeRequestSweepTask } = await import('./tasks/RequestSweepTask.js');
 				return await executeRequestSweepTask(ctx);
+			}
+			case 'music-catalog-refresh': {
+				const { executeMusicCatalogRefreshTask } =
+					await import('./tasks/MusicCatalogRefreshTask.js');
+				return await executeMusicCatalogRefreshTask(ctx);
+			}
+			case 'music-stream-match': {
+				const { executeMusicStreamMatchTask } = await import('./tasks/MusicStreamMatchTask.js');
+				return await executeMusicStreamMatchTask(ctx);
+			}
+			case 'generate-trickplay': {
+				const { executeTrickplayGenerateTask } = await import('./tasks/TrickplayTask.js');
+				return await executeTrickplayGenerateTask(ctx);
 			}
 			case 'original-language-backfill': {
 				const { executeOriginalLanguageBackfillTask } =
 					await import('./tasks/OriginalLanguageBackfillTask.js');
 				return await executeOriginalLanguageBackfillTask(ctx);
+			}
+			case 'release-event-backfill': {
+				const { executeReleaseEventBackfillTask } =
+					await import('./tasks/ReleaseEventBackfillTask.js');
+				return await executeReleaseEventBackfillTask(ctx);
+			}
+			case 'series-airtime-backfill': {
+				const { executeSeriesAirtimeBackfillTask } =
+					await import('./tasks/SeriesAirtimeBackfillTask.js');
+				return await executeSeriesAirtimeBackfillTask(ctx);
 			}
 			default:
 				throw new Error(`Unknown task type: ${taskType}`);
@@ -936,12 +1115,44 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		return await this.executeTaskManually('metadata-refresh');
 	}
 
+	async runRecycleBinCleanup(): Promise<TaskResult> {
+		return await this.executeTaskManually('recycle-bin-cleanup');
+	}
+
+	async runWatchlistSync(): Promise<TaskResult> {
+		return await this.executeTaskManually('watchlist-sync');
+	}
+
+	async runLibraryCleanup(): Promise<TaskResult> {
+		return await this.executeTaskManually('library-cleanup');
+	}
+
 	async runRequestSweep(): Promise<TaskResult> {
 		return await this.executeTaskManually('request-sweep');
 	}
 
+	async runMusicStreamMatch(): Promise<TaskResult> {
+		return await this.executeTaskManually('music-stream-match');
+	}
+
+	async runMusicCatalogRefresh(): Promise<TaskResult> {
+		return await this.executeTaskManually('music-catalog-refresh');
+	}
+
+	async runTrickplayGenerate(): Promise<TaskResult> {
+		return await this.executeTaskManually('generate-trickplay');
+	}
+
 	async runOriginalLanguageBackfill(): Promise<TaskResult> {
 		return await this.executeTaskManually('original-language-backfill');
+	}
+
+	async runReleaseEventBackfill(): Promise<TaskResult> {
+		return await this.executeTaskManually('release-event-backfill');
+	}
+
+	async runSeriesAirtimeBackfill(): Promise<TaskResult> {
+		return await this.executeTaskManually('series-airtime-backfill');
 	}
 
 	private async executeTaskManually(taskType: string): Promise<TaskResult> {
@@ -1117,7 +1328,29 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					'metadata-refresh',
 					DEFAULT_INTERVALS.metadataRefresh
 				),
-				'request-sweep': await getTaskStatus('request-sweep', DEFAULT_INTERVALS.requestSweep)
+				'recycle-bin-cleanup': await getTaskStatus(
+					'recycle-bin-cleanup',
+					DEFAULT_INTERVALS.recycleBinCleanup
+				),
+				'watchlist-sync': await getTaskStatus('watchlist-sync', DEFAULT_INTERVALS.watchlistSync),
+				'library-cleanup': await getTaskStatus('library-cleanup', DEFAULT_INTERVALS.libraryCleanup),
+				'request-sweep': await getTaskStatus('request-sweep', DEFAULT_INTERVALS.requestSweep),
+				'music-stream-match': await getTaskStatus(
+					'music-stream-match',
+					DEFAULT_INTERVALS.musicStreamMatch
+				),
+				'music-catalog-refresh': await getTaskStatus(
+					'music-catalog-refresh',
+					DEFAULT_INTERVALS.musicCatalogRefresh
+				),
+				'generate-trickplay': await getTaskStatus(
+					'generate-trickplay',
+					DEFAULT_INTERVALS.trickplayGenerate
+				),
+				'series-airtime-backfill': await getTaskStatus(
+					'series-airtime-backfill',
+					DEFAULT_INTERVALS.seriesAirtime
+				)
 			}
 		};
 	}

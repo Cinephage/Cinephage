@@ -708,3 +708,91 @@ describe('PlexStatsProvider episode series-id resolution', () => {
 		expect(result.items[0].tmdbId).toBeNull();
 	});
 });
+
+describe('PlexStatsProvider music', () => {
+	let mockFetch: ReturnType<typeof vi.fn>;
+
+	beforeEach(() => {
+		mockFetch = vi.fn();
+		vi.stubGlobal('fetch', mockFetch);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('walks an artist section and keeps the track identity', async () => {
+		mockFetch.mockResolvedValueOnce(
+			mockSectionsResponse([{ key: '3', type: 'artist', title: 'Music' }])
+		);
+		mockFetch.mockResolvedValueOnce(
+			mockFetchResponse({
+				MediaContainer: {
+					totalSize: 1,
+					Metadata: [
+						{
+							ratingKey: '900',
+							title: 'Crescendolls',
+							grandparentTitle: 'Daft Punk',
+							parentTitle: 'Discovery',
+							viewCount: 3,
+							duration: 214000,
+							Media: [
+								{
+									container: 'flac',
+									audioCodec: 'flac',
+									audioChannels: 2,
+									Part: [
+										{
+											size: 32000000,
+											Stream: [{ streamType: 2, codec: 'flac', channels: 2 }]
+										}
+									]
+								}
+							]
+						}
+					]
+				}
+			})
+		);
+
+		const result = await new PlexStatsProvider(mockConfig).fetchAllItems();
+		const item = result.items[0];
+
+		expect(item.itemType).toBe('track');
+		expect(item.artistName).toBe('Daft Punk');
+		expect(item.albumName).toBe('Discovery');
+		expect(item.playCount).toBe(3);
+		expect(item.audioCodec).toBe('flac');
+	});
+});
+
+describe('who watched what', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('reads the whole play history of the server, page by page', async () => {
+		const history = [
+			{ ratingKey: '100', viewedAt: 1704067200, accountID: 1 },
+			{ viewedAt: 1704067200, accountID: 2 },
+			{ ratingKey: '200', accountID: 2 }
+		];
+		vi.stubGlobal('fetch', async (input: string) => {
+			const start = Number(new URL(input).searchParams.get('X-Plex-Container-Start'));
+			return mockFetchResponse({
+				MediaContainer: { totalSize: history.length, Metadata: history.slice(start, start + 2) }
+			});
+		});
+
+		expect(await new PlexStatsProvider(mockConfig).fetchWatchRecords()).toEqual([
+			{
+				serverItemId: '100',
+				watched: true,
+				lastPlayedDate: '2024-01-01T00:00:00.000Z',
+				favorite: false
+			},
+			{ serverItemId: '200', watched: true, lastPlayedDate: null, favorite: false }
+		]);
+	});
+});

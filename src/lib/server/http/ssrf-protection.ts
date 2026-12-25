@@ -26,6 +26,31 @@ export interface UrlSafetyResult {
 	reason?: string;
 }
 
+/**
+ * Hosts an operator has declared reachable on purpose, even though they
+ * resolve to a private address.
+ *
+ * The policy below is written for a URL supplied by an anonymous caller (a
+ * playlist segment, a redirect, a download link). Some callers instead handle
+ * a URL the instance itself authored - a `.strm` file holds the streaming
+ * origin we wrote into it - and on a self-hosted deployment that origin is a
+ * LAN or Docker-private address. Trust is therefore explicit per call and
+ * never global: an empty list keeps the strict public-only rule.
+ */
+export interface UrlValidationOptions {
+	/** Hostnames (or literal IPs) allowed to resolve to a private address. */
+	trustedHosts?: readonly string[];
+	/**
+	 * Allow any RFC1918 address (10/8, 172.16/12, 192.168/16), not just a
+	 * specific trusted host. For a feature whose whole point is reaching a
+	 * self-hosted LAN service (e.g. a Live TV account opted into local-network
+	 * streams), the exact host isn't known in advance the way `trustedHosts`
+	 * assumes. Loopback, link-local/cloud-metadata, multicast, CGNAT, and
+	 * other reserved ranges stay blocked regardless - see isPrivateLanIpv4().
+	 */
+	allowPrivateLan?: boolean;
+}
+
 /** Parse a dotted-quad IPv4 into a 32-bit integer, or null when invalid. */
 function ipv4ToInt(ip: string): number | null {
 	const parts = ip.split('.');
@@ -208,7 +233,11 @@ function isIpLiteral(hostname: string): boolean {
  * It catches obvious cases (literal IPs, blocked hostnames) but cannot
  * prevent DNS rebinding. For full protection, use resolveAndValidateUrl().
  */
-export function isUrlSafe(urlString: string): UrlSafetyResult {
+export function isUrlSafe(
+	urlString: string,
+	trustedHosts: readonly string[] = [],
+	allowPrivateLan = false
+): UrlSafetyResult {
 	try {
 		const url = new URL(urlString);
 
@@ -227,7 +256,12 @@ export function isUrlSafe(urlString: string): UrlSafetyResult {
 
 		// A DNS name is not an IP: only literal addresses are checked here.
 		// Hostnames are resolved and checked in resolveAndValidateUrl().
-		if (isIpLiteral(hostname) && isPrivateIp(hostname)) {
+		if (
+			isIpLiteral(hostname) &&
+			isPrivateIp(hostname) &&
+			!isTrustedHost(hostname, trustedHosts) &&
+			!(allowPrivateLan && isPrivateLanIpv4(hostname))
+		) {
 			return { safe: false, reason: 'Private/internal IP address' };
 		}
 
@@ -247,10 +281,19 @@ export function isUrlSafe(urlString: string): UrlSafetyResult {
  *  3. Validates the resolved IP against private/reserved ranges
  *
  * Use this for all proxy/fetch operations where the URL comes from user input.
+ * Callers handling a URL the instance itself authored (a `.strm` target) may
+ * pass `trustedHosts` so that exact host may resolve privately; every other
+ * caller keeps the strict public-only rule.
  */
-export async function resolveAndValidateUrl(urlString: string): Promise<UrlSafetyResult> {
+export async function resolveAndValidateUrl(
+	urlString: string,
+	options: UrlValidationOptions = {}
+): Promise<UrlSafetyResult> {
+	const trustedHosts = options.trustedHosts ?? [];
+	const allowPrivateLan = options.allowPrivateLan ?? false;
+
 	// Step 1: sync pre-check
-	const syncResult = isUrlSafe(urlString);
+	const syncResult = isUrlSafe(urlString, trustedHosts, allowPrivateLan);
 	if (!syncResult.safe) {
 		return syncResult;
 	}
@@ -265,14 +308,18 @@ export async function resolveAndValidateUrl(urlString: string): Promise<UrlSafet
 			return { safe: true };
 		}
 
-		// Resolve hostname to IPs and reject if any result is private/reserved.
+		// Resolve hostname to IPs and reject if any result is private/reserved,
+		// unless the caller declared this exact host as trusted (or, with
+		// allowPrivateLan, the address is specifically RFC1918).
 		const addresses = await dns.lookup(hostname, { all: true, verbatim: true });
-		for (const { address } of addresses) {
-			if (isPrivateIp(address)) {
-				return {
-					safe: false,
-					reason: `Hostname '${hostname}' resolves to private IP: ${address}`
-				};
+		if (!isTrustedHost(hostname, trustedHosts)) {
+			for (const { address } of addresses) {
+				if (isPrivateIp(address) && !(allowPrivateLan && isPrivateLanIpv4(address))) {
+					return {
+						safe: false,
+						reason: `Hostname '${hostname}' resolves to private IP: ${address}`
+					};
+				}
 			}
 		}
 
@@ -307,6 +354,28 @@ function normalizeHostname(hostname: string): string {
 }
 
 /**
+ * Normalise a trusted-host entry: lowercase, brackets stripped, a single
+ * trailing `:port` dropped. `::` survives, so IPv6 literals keep their form.
+ */
+function normalizeTrustedEntry(entry: string): string {
+	const trimmed = entry.trim();
+	const withoutPort =
+		trimmed.includes(':') && !trimmed.includes('::') ? trimmed.replace(/:\d+$/, '') : trimmed;
+	return normalizeHostname(withoutPort);
+}
+
+/**
+ * True when the hostname appears in a caller-supplied trusted list. Entries
+ * may be bare hostnames, `host:port` pairs, or literal addresses. Nothing
+ * here widens the policy on its own - an empty list trusts nothing.
+ */
+function isTrustedHost(hostname: string, trustedHosts: readonly string[]): boolean {
+	if (trustedHosts.length === 0) return false;
+	const target = normalizeHostname(hostname);
+	return trustedHosts.some((entry) => normalizeTrustedEntry(entry) === target);
+}
+
+/**
  * Fetch a URL that came from outside the app, with SSRF protection baked in.
  *
  * Every caller of this function is a proxy or media fetch whose URL is
@@ -327,31 +396,57 @@ export class UnsafeUrlError extends Error {
 	}
 }
 
+/** True for an RFC1918 IPv4 address (10/8, 172.16/12, 192.168/16) - the only range `allowPrivateLan` ever widens. */
+export function isPrivateLanIpv4(address: string): boolean {
+	const ip = ipv4ToInt(address);
+	// RFC 1918 ranges: 10/8, 172.16/12, and 192.168/16.
+	return ip !== null && (ip >>> 24 === 10 || ip >>> 20 === 0xac1 || ip >>> 16 === 0xc0a8);
+}
+
 export async function fetchWithTimeout(
 	url: string,
-	options: RequestInit,
+	options: RequestInit & { trustedPrivateOrigin?: string; allowPrivateLan?: boolean },
 	timeoutMs: number = PROXY_FETCH_TIMEOUT_MS
 ): Promise<Response> {
-	const validation = await resolveAndValidateUrl(url);
+	const { trustedPrivateOrigin, allowPrivateLan = false, ...request } = options;
+	const target = URL.parse(url);
+	if (!target) throw new UnsafeUrlError('Invalid URL format');
+
+	// Trust applies to this exact operator-configured origin, for one request.
+	const trustedHost =
+		target.origin === trustedPrivateOrigin && !target.username && !target.password
+			? target.hostname
+			: undefined;
+	const validation = await resolveAndValidateUrl(url, {
+		trustedHosts: trustedHost ? [trustedHost] : undefined,
+		allowPrivateLan
+	});
 	if (!validation.safe) {
 		throw new UnsafeUrlError(validation.reason ?? 'URL rejected by SSRF policy');
 	}
 
 	const controller = new AbortController();
-	const externalSignal = options.signal;
+	const externalSignal = request.signal;
 	const abortFromExternal = () => controller.abort(externalSignal?.reason);
 	if (externalSignal?.aborted) abortFromExternal();
 	else externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
 	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
 	// Literal IPs have no DNS step to race, so no dispatcher is needed.
-	const parsed = new URL(url);
-	const hostname = normalizeHostname(parsed.hostname);
+	const hostname = normalizeHostname(target.hostname);
+	const redirect = trustedHost ? 'manual' : request.redirect;
+	const isAllowedAddress = (address: string): boolean =>
+		!isPrivateIp(address) ||
+		(trustedHost !== undefined && isPrivateLanIpv4(address)) ||
+		(allowPrivateLan && isPrivateLanIpv4(address));
 
 	try {
 		if (isIpLiteral(hostname)) {
 			// Literal IPs have no DNS step to race, so global fetch is fine.
-			return await fetch(url, { ...options, signal: controller.signal });
+			if (!isAllowedAddress(hostname)) {
+				throw new UnsafeUrlError('Private/internal IP address');
+			}
+			return await fetch(url, { ...request, redirect, signal: controller.signal });
 		}
 
 		// Hostname: resolve, then pin the connection to the address that passed.
@@ -366,6 +461,14 @@ export async function fetchWithTimeout(
 		if (!pinned) {
 			throw new UnsafeUrlError(`No address resolved for '${hostname}'`);
 		}
+		// The validation lookup and this one are two separate DNS queries: a
+		// rebinding hostname can answer with a public address to pass
+		// resolveAndValidateUrl and a private one for the connection. The socket
+		// is pinned to this address, so validating the pinned value is what
+		// actually closes the window.
+		if (!isAllowedAddress(pinned.address)) {
+			throw new UnsafeUrlError(`Hostname '${hostname}' resolved to private IP: ${pinned.address}`);
+		}
 		const agent = new Agent({
 			connect: {
 				lookup: (_lookupHost, _lookupOptions, callback) => {
@@ -378,11 +481,20 @@ export async function fetchWithTimeout(
 		// Blob); the values are compatible at runtime. undici's Response
 		// implements the standard Response surface the callers rely on.
 		const init = {
-			...options,
+			...request,
+			redirect,
 			signal: controller.signal,
 			dispatcher: agent
 		} as unknown as Parameters<typeof undiciFetch>[1];
-		const response = (await undiciFetch(url, init)) as unknown as Response;
+		let response: Response;
+		try {
+			response = (await undiciFetch(url, init)) as unknown as Response;
+		} catch (error) {
+			// No response means no body to wait for: release the agent's sockets
+			// now instead of leaving them to its idle timers.
+			void agent.destroy().catch(() => {});
+			throw error;
+		}
 
 		// The agent owns the connection this body streams on. Closing it here -
 		// when only the headers have arrived - deadlocks the response: close()

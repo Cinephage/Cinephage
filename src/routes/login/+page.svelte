@@ -1,9 +1,15 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto } from '$app/navigation';
-	import { User, Lock, AlertCircle, Eye, EyeOff } from '@lucide/svelte';
+	import { untrack } from 'svelte';
+	import { User, Lock, AlertCircle, Eye, EyeOff, KeyRound } from '@lucide/svelte';
 	import { authClient } from '#lib/auth/client.js';
+	import { AUTH_BASE_PATH } from '#lib/auth/config.js';
+	import { runPlexPopupFlow, type PlexPinStart } from '#lib/auth/plex-popup.js';
 	import { ensureVersionPrefix } from '#lib/version.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import TwoFactorChallenge from '#lib/components/auth/TwoFactorChallenge.svelte';
 
 	const GITHUB_URL = 'https://github.com/Cinephage/Cinephage';
 	const DISCORD_URL = 'https://discord.gg/scGCBTSWEt';
@@ -14,8 +20,228 @@
 	let password = $state('');
 	let rememberMe = $state(false);
 	let isLoading = $state(false);
-	let error = $state('');
+	/** The password was right, and the account also wants a code. */
+	let needsCode = $state(false);
+	// The callback's ?oidc_error is read once, on arrival.
+	let error = $state(untrack(() => signInErrorMessage(data.oidcError, 'oidc')));
 	let showPassword = $state(false);
+	let plexLoading = $state(false);
+	let jellyfin = $state<{
+		handle: string;
+		code: string;
+		serverName: string;
+		serverHost: string;
+	} | null>(null);
+	let jellyfinLoading = $state(false);
+	let jellyfinPolling = $state(false);
+	let embyFormOpen = $state(false);
+	let embyUsername = $state('');
+	let embyPassword = $state('');
+	let embyLoading = $state(false);
+
+	const oidcHref = $derived(
+		withBase(`${AUTH_BASE_PATH}/oidc/authorize?rememberMe=${rememberMe ? '1' : '0'}`)
+	);
+
+	/**
+	 * Shared IDENTITY_* codes, provider-specific wording. `?oidc_error=<code>`
+	 * arrives from the SSO callback; the Plex flow carries the same codes as
+	 * `error.code` in a JSON body.
+	 */
+	function signInErrorMessage(
+		code: string | null,
+		provider: 'oidc' | 'plex' | 'jellyfin' | 'emby'
+	): string {
+		if (!code) return '';
+		const messages: Record<string, () => string> =
+			provider === 'oidc'
+				? {
+						IDENTITY_NO_ACCESS: m.login_oidcNoAccess,
+						IDENTITY_NOT_LINKED: m.login_oidcNotLinked,
+						IDENTITY_LINK_REQUIRED: m.login_oidcLinkRequired,
+						IDENTITY_ACCOUNT_UNAVAILABLE: m.login_oidcAccountUnavailable,
+						IDENTITY_BANNED: m.login_oidcBanned,
+						IDENTITY_EXPIRED: m.login_oidcExpired,
+						IDENTITY_DENIED: m.login_oidcDenied
+					}
+				: provider === 'plex'
+					? {
+							IDENTITY_NO_ACCESS: m.login_plexNoAccess,
+							IDENTITY_NOT_LINKED: m.login_plexNotLinked,
+							IDENTITY_ACCOUNT_UNAVAILABLE: m.login_plexAccountUnavailable,
+							IDENTITY_AMBIGUOUS: m.login_plexAmbiguous
+						}
+					: provider === 'jellyfin'
+						? {
+								IDENTITY_NO_ACCESS: m.login_jellyfinNoAccess,
+								IDENTITY_NOT_LINKED: m.login_jellyfinNotLinked,
+								IDENTITY_ACCOUNT_UNAVAILABLE: m.login_jellyfinNotLinked
+							}
+						: {
+								IDENTITY_NO_ACCESS: m.login_embyIncorrectCredentials,
+								IDENTITY_NOT_LINKED: m.login_embyNotLinked,
+								IDENTITY_ACCOUNT_UNAVAILABLE: m.login_embyNotLinked
+							};
+		const fallback =
+			provider === 'oidc'
+				? m.login_oidcFailed
+				: provider === 'plex'
+					? m.login_plexFailed
+					: provider === 'jellyfin'
+						? m.login_jellyfinFailed
+						: m.login_embyFailed;
+		return (messages[code] ?? fallback)();
+	}
+
+	/** better-auth error body: { code, message }. */
+	async function authPost<T>(path: string, body: unknown): Promise<T> {
+		const response = await fetch(withBase(`${AUTH_BASE_PATH}${path}`), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+			credentials: 'same-origin'
+		});
+		const payload = (await response.json().catch(() => ({}))) as T & {
+			code?: string;
+			message?: string;
+		};
+		if (!response.ok) {
+			throw Object.assign(new Error(payload.message ?? ''), {
+				status: response.status,
+				code: payload.code
+			});
+		}
+		return payload;
+	}
+
+	function plexErrorMessage(e: unknown): string {
+		const { status, code } = (e ?? {}) as { status?: number; code?: string };
+		if (status === 429) return m.login_rateLimited();
+		if (code === 'IDENTITY_BANNED') return (e as Error).message || m.login_plexFailed();
+		return signInErrorMessage(code ?? null, 'plex');
+	}
+
+	// Called straight from the click: the popup must open before any await.
+	async function handlePlexSignIn() {
+		error = '';
+		plexLoading = true;
+		try {
+			const result = await runPlexPopupFlow<true>({
+				start: () => authPost<PlexPinStart>('/plex/pin', {}),
+				poll: async (handle) => {
+					const step = await authPost<{ status: 'pending' | 'expired' | 'signed-in' }>(
+						'/plex/sign-in',
+						{ handle, rememberMe }
+					);
+					return step.status === 'signed-in'
+						? { status: 'done', value: true }
+						: { status: step.status };
+				}
+			});
+
+			switch (result.kind) {
+				case 'done':
+					await goto(resolvePath('/'), { refreshAll: true });
+					return;
+				case 'blocked':
+					error = m.login_plexPopupBlocked();
+					return;
+				case 'expired':
+					error = m.login_plexExpired();
+					return;
+				case 'cancelled':
+					return;
+			}
+		} catch (e) {
+			error = plexErrorMessage(e);
+		} finally {
+			plexLoading = false;
+		}
+	}
+
+	/** Quick Connect: show the code, then poll until Jellyfin approves it. */
+	async function handleJellyfinSignIn() {
+		error = '';
+		jellyfinLoading = true;
+		try {
+			const start = await authPost<{
+				handle: string;
+				code: string;
+				serverName: string;
+				serverHost: string;
+			}>('/jellyfin/quick-connect', {});
+			jellyfin = start;
+			void pollJellyfin(start.handle);
+		} catch (e) {
+			error = signInErrorMessage((e as { code?: string }).code ?? null, 'jellyfin');
+		} finally {
+			jellyfinLoading = false;
+		}
+	}
+
+	async function pollJellyfin(handle: string) {
+		jellyfinPolling = true;
+		while (jellyfinPolling) {
+			await new Promise((resolve) => setTimeout(resolve, 2000));
+			if (!jellyfinPolling) return;
+			try {
+				const step = await authPost<{ status: 'pending' | 'expired' | 'signed-in' }>(
+					'/jellyfin/sign-in',
+					{ handle, rememberMe }
+				);
+				if (step.status === 'signed-in') {
+					jellyfinPolling = false;
+					jellyfin = null;
+					await goto(resolvePath('/'), { refreshAll: true });
+					return;
+				}
+				if (step.status === 'expired') {
+					jellyfinPolling = false;
+					jellyfin = null;
+					error = m.login_quickConnectExpired();
+					return;
+				}
+			} catch (e) {
+				jellyfinPolling = false;
+				jellyfin = null;
+				error = signInErrorMessage((e as { code?: string }).code ?? null, 'jellyfin');
+				return;
+			}
+		}
+	}
+
+	function cancelJellyfin() {
+		jellyfinPolling = false;
+		jellyfin = null;
+	}
+
+	/** Emby has no Quick Connect, so sign-in verifies credentials directly. */
+	async function handleEmbySignIn() {
+		error = '';
+		embyLoading = true;
+		try {
+			const result = await authPost<{ status: 'signed-in' }>('/emby/sign-in', {
+				username: embyUsername,
+				password: embyPassword,
+				rememberMe
+			});
+			if (result.status === 'signed-in') {
+				await goto(resolvePath('/'), { refreshAll: true });
+			}
+		} catch (e) {
+			error = signInErrorMessage((e as { code?: string }).code ?? null, 'emby');
+		} finally {
+			embyLoading = false;
+		}
+	}
+
+	/**
+	 * Refresh all server load data (root layout now carries user identity)
+	 * before entering the app.
+	 */
+	async function enterApp() {
+		await goto(resolvePath('/'), { refreshAll: true });
+	}
 
 	async function handleSubmit() {
 		error = '';
@@ -40,9 +266,13 @@
 				return;
 			}
 
-			// Refresh all server load data (root layout now carries user
-			// identity) before entering the app.
-			await goto('/', { refreshAll: true });
+			if (result.data && 'twoFactorRedirect' in result.data) {
+				password = '';
+				needsCode = true;
+				return;
+			}
+
+			await enterApp();
 		} catch (e) {
 			error = e instanceof Error ? e.message : m.login_unexpectedError();
 		} finally {
@@ -59,10 +289,21 @@
 	<div class="card w-full max-w-md bg-base-100 shadow-xl">
 		<div class="card-body">
 			<div class="mb-6 space-y-2 text-center">
-				<img src="/logo.png" alt="Cinephage" class="mx-auto h-20 w-20 rounded-2xl object-contain" />
+				<img
+					src={withBase('/logo.png')}
+					alt="Cinephage"
+					class="mx-auto h-20 w-20 rounded-2xl object-contain"
+				/>
 				<h1 class="text-3xl font-bold">{m.login_welcomeBack()}</h1>
 				<p class="text-base-content/70">{m.login_subtitle()}</p>
 			</div>
+
+			{#if data.passwordWasReset && !error}
+				<div class="mb-4 alert alert-success">
+					<KeyRound class="h-5 w-5" />
+					<span>{m.passwordReset_successMessage()}</span>
+				</div>
+			{/if}
 
 			{#if error}
 				<div class="mb-4 alert alert-error">
@@ -71,85 +312,136 @@
 				</div>
 			{/if}
 
-			<form
-				onsubmit={(e) => {
-					e.preventDefault();
-					handleSubmit();
-				}}
-				class="space-y-4"
-			>
-				<!-- Username -->
-				<div class="form-control">
-					<label class="label">
-						<span class="label-text flex items-center gap-2">
-							<User class="h-4 w-4" />
-							{m.login_usernameLabel()}
-						</span>
-					</label>
-					<input
-						type="text"
-						class="input-bordered input w-full"
-						placeholder={m.login_usernamePlaceholder()}
-						bind:value={username}
-						required
-						autocomplete="username"
-					/>
-				</div>
-
-				<!-- Password -->
-				<div class="form-control">
-					<label class="label">
-						<span class="label-text flex items-center gap-2">
-							<Lock class="h-4 w-4" />
-							{m.login_passwordLabel()}
-						</span>
-					</label>
-					<div class="relative">
+			{#if needsCode}
+				<TwoFactorChallenge
+					onVerified={enterApp}
+					onRestart={(message = '') => {
+						needsCode = false;
+						error = message;
+					}}
+				/>
+			{:else if data.showPasswordForm}
+				<form
+					onsubmit={(e) => {
+						e.preventDefault();
+						handleSubmit();
+					}}
+					class="space-y-4"
+				>
+					<!-- Username -->
+					<div class="form-control">
+						<label class="label">
+							<span class="label-text flex items-center gap-2">
+								<User class="h-4 w-4" />
+								{m.login_usernameLabel()}
+							</span>
+						</label>
 						<input
-							type={showPassword ? 'text' : 'password'}
-							class="input-bordered input w-full pr-12"
-							placeholder="••••••••"
-							bind:value={password}
+							type="text"
+							class="input-bordered input w-full"
+							placeholder={m.login_usernamePlaceholder()}
+							bind:value={username}
 							required
-							autocomplete="current-password"
+							autocomplete="username"
 						/>
-						<button
-							type="button"
-							class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
-							aria-label={showPassword ? 'Hide password' : 'Show password'}
-							aria-pressed={showPassword}
-							onclick={() => (showPassword = !showPassword)}
-						>
-							{#if showPassword}
-								<EyeOff class="h-4 w-4" />
-							{:else}
-								<Eye class="h-4 w-4" />
-							{/if}
-						</button>
+					</div>
+
+					<!-- Password -->
+					<div class="form-control">
+						<label class="label">
+							<span class="label-text flex items-center gap-2">
+								<Lock class="h-4 w-4" />
+								{m.login_passwordLabel()}
+							</span>
+						</label>
+						<div class="relative">
+							<input
+								type={showPassword ? 'text' : 'password'}
+								class="input-bordered input w-full pr-12"
+								placeholder="••••••••"
+								bind:value={password}
+								required
+								autocomplete="current-password"
+							/>
+							<button
+								type="button"
+								class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
+								aria-label={showPassword ? 'Hide password' : 'Show password'}
+								aria-pressed={showPassword}
+								onclick={() => (showPassword = !showPassword)}
+							>
+								{#if showPassword}
+									<EyeOff class="h-4 w-4" />
+								{:else}
+									<Eye class="h-4 w-4" />
+								{/if}
+							</button>
+						</div>
+						{#if data.passwordResetAvailable}
+							<div class="mt-1 text-right">
+								<a href={withBase('/login/forgot')} class="link text-sm link-primary link-hover">
+									{m.passwordReset_forgotLink()}
+								</a>
+							</div>
+						{/if}
+					</div>
+
+					<!-- Remember Me -->
+					<div class="form-control">
+						<label class="label cursor-pointer justify-start gap-2">
+							<input type="checkbox" class="checkbox checkbox-primary" bind:checked={rememberMe} />
+							<span class="label-text">{m.login_rememberMe()}</span>
+						</label>
+					</div>
+
+					<button
+						type="submit"
+						class="btn w-full btn-primary"
+						disabled={isLoading || plexLoading || jellyfin !== null || !username || !password}
+					>
+						{#if isLoading}
+							<span class="loading loading-spinner">&#8203;</span>
+							{m.action_signingIn()}
+						{:else}
+							{m.action_signIn()}
+						{/if}
+					</button>
+				</form>
+			{/if}
+
+			{#if !needsCode}
+				{@render otherWays()}
+			{/if}
+
+			{#if jellyfin}
+				<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+					<div class="card w-full max-w-sm bg-base-100 shadow-xl">
+						<div class="card-body items-center text-center">
+							<h2 class="card-title">{m.login_quickConnectTitle()}</h2>
+							<p class="text-sm text-base-content/70">
+								{m.login_quickConnectInstructions({ server: jellyfin.serverName })}
+							</p>
+							<div
+								class="my-2 rounded-box bg-base-200 px-6 py-4 font-mono text-3xl tracking-widest"
+							>
+								{jellyfin.code}
+							</div>
+							<a
+								class="btn w-full btn-outline"
+								href={`${jellyfin.serverHost}/web/index.html#/quickconnect`}
+								target="_blank"
+								rel="noopener noreferrer"
+							>
+								{m.login_quickConnectOpen()}
+							</a>
+							<p class="text-xs text-base-content/60">{m.login_quickConnectWaiting()}</p>
+							<button type="button" class="btn btn-ghost btn-sm" onclick={cancelJellyfin}>
+								{m.login_quickConnectCancel()}
+							</button>
+						</div>
 					</div>
 				</div>
-
-				<!-- Remember Me -->
-				<div class="form-control">
-					<label class="label cursor-pointer justify-start gap-2">
-						<input type="checkbox" class="checkbox checkbox-primary" bind:checked={rememberMe} />
-						<span class="label-text">{m.login_rememberMe()}</span>
-					</label>
-				</div>
-
-				<button
-					type="submit"
-					class="btn w-full btn-primary"
-					disabled={isLoading || !username || !password}
-				>
-					{#if isLoading}
-						<span class="loading loading-spinner">&#8203;</span>
-						{m.action_signingIn()}
-					{:else}
-						{m.action_signIn()}
-					{/if}
-				</button>
-			</form>
+			{/if}
 
 			<div class="mt-6 flex items-center justify-center gap-4 text-xs text-base-content/40">
 				<span>{ensureVersionPrefix(data.version)}</span>
@@ -195,3 +487,105 @@
 		</div>
 	</div>
 </div>
+
+{#snippet otherWays()}
+	{#if data.showPasswordForm && (data.plexSignIn || data.oidc || data.jellyfinSignIn || data.embySignIn)}
+		<div class="divider text-xs text-base-content/50">{m.login_or()}</div>
+	{/if}
+
+	{#if data.oidc}
+		<a
+			href={oidcHref}
+			class="btn w-full btn-outline {data.plexSignIn ? 'mb-2' : ''}"
+			class:btn-disabled={isLoading || plexLoading}
+			data-sveltekit-reload
+		>
+			<KeyRound class="h-4 w-4" />
+			{m.login_oidcSignIn({ provider: data.oidc.buttonLabel })}
+		</a>
+	{/if}
+
+	{#if data.plexSignIn}
+		<button
+			type="button"
+			class="btn w-full border-[#e5a00d] bg-[#e5a00d] text-black hover:border-[#cc8f0b] hover:bg-[#cc8f0b]"
+			disabled={isLoading || plexLoading}
+			onclick={handlePlexSignIn}
+		>
+			{#if plexLoading}
+				<span class="loading loading-spinner">&#8203;</span>
+				{m.login_plexWaiting()}
+			{:else}
+				{m.login_plexSignIn()}
+			{/if}
+		</button>
+	{/if}
+
+	{#if data.jellyfinSignIn}
+		<button
+			type="button"
+			class="btn w-full btn-outline"
+			disabled={isLoading || jellyfinLoading}
+			onclick={handleJellyfinSignIn}
+		>
+			{#if jellyfinLoading}
+				<span class="loading loading-spinner">&#8203;</span>
+				{m.login_quickConnectWaiting()}
+			{:else}
+				<KeyRound class="h-4 w-4" />
+				{m.login_jellyfinSignIn()}
+			{/if}
+		</button>
+	{/if}
+
+	{#if data.embySignIn}
+		<button
+			type="button"
+			class="btn w-full btn-outline {data.jellyfinSignIn ? 'mt-2' : ''}"
+			disabled={isLoading || embyLoading}
+			onclick={() => (embyFormOpen = !embyFormOpen)}
+		>
+			<KeyRound class="h-4 w-4" />
+			{m.login_embySignIn()}
+		</button>
+	{/if}
+
+	{#if embyFormOpen}
+		<form
+			class="mt-2 space-y-2 rounded-box border border-base-content/10 p-3"
+			onsubmit={(e) => {
+				e.preventDefault();
+				handleEmbySignIn();
+			}}
+		>
+			<input
+				type="text"
+				class="input-bordered input w-full input-sm"
+				placeholder={m.login_embyUsernamePlaceholder()}
+				bind:value={embyUsername}
+				autocomplete="username"
+				required
+			/>
+			<input
+				type="password"
+				class="input-bordered input w-full input-sm"
+				placeholder={m.login_embyPasswordPlaceholder()}
+				bind:value={embyPassword}
+				autocomplete="current-password"
+				required
+			/>
+			<button
+				type="submit"
+				class="btn w-full btn-primary btn-sm"
+				disabled={embyLoading || !embyUsername || !embyPassword}
+			>
+				{#if embyLoading}
+					<span class="loading loading-spinner">&#8203;</span>
+					{m.action_signingIn()}
+				{:else}
+					{m.login_embySignIn()}
+				{/if}
+			</button>
+		</form>
+	{/if}
+{/snippet}

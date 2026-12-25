@@ -1,6 +1,9 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 	import type { SmartListFilters } from '#lib/server/db/schema.js';
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { TMDB } from '#lib/config/constants.js';
 	import { getSmartListHelpers } from '#lib/api/smartlists.js';
@@ -13,7 +16,7 @@
 	import KeywordSelector from './KeywordSelector.svelte';
 
 	interface Props {
-		mediaType: 'movie' | 'tv';
+		mediaType: SmartListMediaType;
 		filters: SmartListFilters;
 		forceCloseSignal?: number;
 		onSortByChange?: (data: { sortBy: string }) => void;
@@ -58,7 +61,7 @@
 		description: string;
 		filters: Partial<SmartListFilters>;
 		sortBy: string;
-		appliesTo: ('movie' | 'tv')[];
+		appliesTo: SmartListMediaType[];
 	}
 
 	const filterPresets: FilterPreset[] = [
@@ -139,9 +142,12 @@
 		loadCertifications();
 	});
 
-	$effect(() => {
-		loadLanguages();
-		loadCountries();
+	// Languages and countries don't depend on the media type or region, so load
+	// them once. As an effect, each loader's `length` check made it track both
+	// lists: the first response re-ran it and re-sent the other, still pending.
+	onMount(() => {
+		void loadLanguages();
+		void loadCountries();
 	});
 
 	$effect(() => {
@@ -352,7 +358,7 @@
 				minValue={filters.yearMin}
 				maxValue={filters.yearMax}
 				minPlaceholder="1900"
-				maxPlaceholder="2025"
+				maxPlaceholder={String(new Date().getFullYear())}
 				minMin={1900}
 				minMax={2030}
 				maxMin={1900}
@@ -392,9 +398,9 @@
 
 			<div class="form-control">
 				<label class="label py-1" for="language">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>{m.smartlists_filter_originalLanguage()}</span
-					>
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_filter_originalLanguage()}
+					</span>
 				</label>
 				<select
 					id="language"
@@ -427,9 +433,9 @@
 
 			<div class="form-control">
 				<label class="label py-1" for="certification">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>{m.smartlists_filter_ageRating()}</span
-					>
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_filter_ageRating()}
+					</span>
 				</label>
 				<select
 					id="certification"
@@ -467,9 +473,9 @@
 		<div class="space-y-4 pt-2">
 			<div class="form-control">
 				<label class="label py-1" for="watchRegion">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>{m.smartlists_filter_region()}</span
-					>
+					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_filter_region()}
+					</span>
 				</label>
 				<select
 					id="watchRegion"
@@ -507,7 +513,7 @@
 							title={provider.provider_name}
 						>
 							<img
-								src="https://image.tmdb.org/t/p/w92{provider.logo_path}"
+								src={withBase(`/api/images/tmdb/w92${provider.logo_path}`)}
 								alt={provider.provider_name}
 								class="h-full w-full object-cover"
 							/>
@@ -529,8 +535,9 @@
 					<label class="label py-1" for="tvStatus">
 						<span
 							class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-							>{m.smartlists_filter_showStatus()}</span
 						>
+							{m.smartlists_filter_showStatus()}
+						</span>
 					</label>
 					<select
 						id="tvStatus"

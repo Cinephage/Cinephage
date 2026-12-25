@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import {
 		ChevronRight,
 		ChevronDown,
@@ -18,6 +19,7 @@
 		EpgProgramWithProgress
 	} from '#lib/types/livetv.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { resolveChannelNumber } from '#lib/livetv/channel-number.js';
 
 	interface NowNextEntry {
 		now: EpgProgramWithProgress | null;
@@ -195,9 +197,9 @@
 			<span class="font-medium">{category.name}</span>
 		{:else}
 			<FolderOpen class="h-4 w-4 text-base-content/50" />
-			<span class="font-medium text-base-content/70"
-				>{m.livetv_channelCategorySection_uncategorized()}</span
-			>
+			<span class="font-medium text-base-content/70">
+				{m.livetv_channelCategorySection_uncategorized()}
+			</span>
 		{/if}
 
 		<!-- Channel Count -->
@@ -243,7 +245,7 @@
 						{#if channel.displayLogo && !failedLogoIds.has(channel.id)}
 							<img
 								use:trackLogoError={channel.id}
-								src={channel.displayLogo}
+								src={withBase(channel.displayLogo)}
 								alt={channel.displayName}
 								class="h-10 w-10 rounded bg-base-100 object-contain"
 							/>
@@ -259,7 +261,11 @@
 										{channel.displayName}
 									</div>
 									<div class="mt-0.5 text-xs text-base-content/60">
-										#{channel.channelNumber ?? channel.position}
+										#{resolveChannelNumber({
+											channelNumber: channel.channelNumber,
+											providerNumber: channel.channel.number,
+											position: channel.position
+										})}
 										<span class="text-base-content/40">•</span>
 										{channel.accountName}
 									</div>
@@ -322,9 +328,9 @@
 						<th class="w-12"></th>
 						<th>{m.livetv_channelCategorySection_columnName()}</th>
 						<th class="hidden md:table-cell">{m.livetv_channelCategorySection_columnSource()}</th>
-						<th class="hidden lg:table-cell"
-							>{m.livetv_channelCategorySection_columnNowPlaying()}</th
-						>
+						<th class="hidden lg:table-cell">
+							{m.livetv_channelCategorySection_columnNowPlaying()}
+						</th>
 						<th class="w-24">{m.livetv_channelCategorySection_columnActions()}</th>
 					</tr>
 				</thead>

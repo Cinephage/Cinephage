@@ -11,7 +11,6 @@
  */
 
 import type { RequestHandler } from './$types';
-import { getBaseUrlAsync } from '#lib/server/streaming/url.js';
 import {
 	resolveAndValidateUrl,
 	fetchWithTimeout,
@@ -23,13 +22,17 @@ import {
 } from '#lib/server/livetv/streaming/StreamUrlCache.js';
 import { createCamoUnwrapTransform } from '#lib/server/livetv/streaming/camo-unwrap.js';
 import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.js';
+import { streamAuthQuery } from '#lib/server/livetv/streaming/stream-auth-query.js';
 import { STB_USER_AGENT } from '#lib/server/livetv/stalker/StalkerPortalClient.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { streamHost } from '#lib/server/livetv/streaming/stream-host.js';
 
 const logger = createChildLogger({ module: 'LiveTvStreamProxy', logDomain: 'livetv' });
 
 // Streaming constants
 const LIVETV_SEGMENT_FETCH_TIMEOUT_MS = 15000; // Fail faster for quicker retry/failover
+/** A source that sends nothing for this long, half way through, does not go on. */
+const LIVETV_SILENCE_TIMEOUT_MS = 5000;
 const LIVETV_SEGMENT_MAX_SIZE = 50 * 1024 * 1024; // 50MB
 const LIVETV_SEGMENT_CACHE_MAX_AGE = 60; // Segments are immutable once created
 const LIVETV_MAX_RETRIES = 3;
@@ -37,6 +40,26 @@ const LIVETV_RETRY_BASE_DELAY_MS = 1000;
 const LIVETV_MAX_REDIRECTS = 5;
 const HLS_SNIFF_MAX_BYTES = 8192;
 const MAX_HLS_PLAYLIST_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Reads the next piece of an upstream body. Connections often go dead without
+ * being closed: the player would wait for minutes, while asking again works.
+ */
+async function readNext(reader: ReadableStreamDefaultReader<Uint8Array>) {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const silence = new Promise<never>((_resolve, reject) => {
+		timer = setTimeout(() => {
+			const error = new Error('The source stopped sending');
+			reject(error);
+			void reader.cancel(error).catch(() => {});
+		}, LIVETV_SILENCE_TIMEOUT_MS);
+	});
+	try {
+		return await Promise.race([reader.read(), silence]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
 
 async function readBoundedText(
 	body: ReadableStream<Uint8Array>,
@@ -48,7 +71,7 @@ async function readBoundedText(
 	let text = '';
 	try {
 		while (true) {
-			const { done, value } = await reader.read();
+			const { done, value } = await readNext(reader);
 			if (done) return text + decoder.decode();
 			bytesRead += value.byteLength;
 			if (bytesRead > maxBytes) {
@@ -62,6 +85,7 @@ async function readBoundedText(
 	}
 }
 
+/** Passes a body on until it gets too large or its source goes silent. */
 function limitStream(
 	body: ReadableStream<Uint8Array>,
 	maxBytes: number
@@ -70,7 +94,7 @@ function limitStream(
 	let bytesRead = 0;
 	return new ReadableStream<Uint8Array>({
 		async pull(controller) {
-			const { done, value } = await reader.read();
+			const { done, value } = await readNext(reader);
 			if (done) {
 				controller.close();
 				return;
@@ -120,7 +144,7 @@ async function inspectPlaylistResponse(
 			if (prefix.includes('#EXTM3U')) break;
 		}
 	} finally {
-		void reader.cancel();
+		void reader.cancel().catch(() => {});
 	}
 
 	return { isPlaylist: prefix.includes('#EXTM3U'), body: passthroughBody };
@@ -135,14 +159,19 @@ async function fetchWithRetry(
 	options: RequestInit,
 	lineupId: string,
 	maxRetries: number = LIVETV_MAX_RETRIES,
-	allowUrlRefresh: boolean = true
+	allowUrlRefresh: boolean = true,
+	allowPrivateLan: boolean = false
 ): Promise<Response> {
 	let lastError: Error | null = null;
 	const urlCache = getStreamUrlCache();
 
 	for (let attempt = 0; attempt <= maxRetries; attempt++) {
 		try {
-			const response = await fetchWithTimeout(url, options, LIVETV_SEGMENT_FETCH_TIMEOUT_MS);
+			const response = await fetchWithTimeout(
+				url,
+				{ ...options, allowPrivateLan },
+				LIVETV_SEGMENT_FETCH_TIMEOUT_MS
+			);
 
 			// Handle 403 Forbidden - likely expired token
 			if (response.status === 403 && allowUrlRefresh && attempt < maxRetries) {
@@ -157,7 +186,9 @@ async function fetchWithRetry(
 
 				// Refresh the URL and retry
 				const refreshed = await urlCache.refreshStream(lineupId);
-				const refreshedSafetyCheck = await resolveAndValidateUrl(refreshed.url);
+				const refreshedSafetyCheck = await resolveAndValidateUrl(refreshed.url, {
+					allowPrivateLan
+				});
 				if (!refreshedSafetyCheck.safe) {
 					const error = new Error(`Refreshed stream URL blocked: ${refreshedSafetyCheck.reason}`);
 					Object.assign(error, { status: 403 });
@@ -302,19 +333,21 @@ function encodeProviderHeaders(headers?: Record<string, string>): string | undef
 
 /**
  * Build a LiveTV segment proxy URL builder for the shared HLS rewriter.
+ *
+ * The URLs are relative to the playlist (`/api/livetv/stream/<id>/segment.m3u8`), so
+ * a player asks for the rest where it got the playlist.
  */
 function makeLiveTvProxyUrlBuilder(
-	baseUrl: string,
-	lineupId: string,
-	encodedHeaders?: string
+	encodedHeaders?: string,
+	authSuffix = ''
 ): (absoluteUrl: string, isSegment: boolean) => string {
 	return (absoluteUrl: string, isSegment: boolean): string => {
 		const extension = isSegment ? 'ts' : 'm3u8';
-		let proxyUrl = `${baseUrl}/api/livetv/stream/${lineupId}/segment.${extension}?url=${encodeURIComponent(absoluteUrl)}`;
+		let proxyUrl = `segment.${extension}?url=${encodeURIComponent(absoluteUrl)}`;
 		if (encodedHeaders) {
 			proxyUrl += `&h=${encodeURIComponent(encodedHeaders)}`;
 		}
-		return proxyUrl;
+		return `${proxyUrl}${authSuffix}`;
 	};
 }
 
@@ -393,8 +426,10 @@ function segmentResponseContentType(upstreamContentType: string): string {
 	return 'video/mp2t';
 }
 
+/** Proxy a Live TV HLS manifest or segment */
 export const GET: RequestHandler = async ({ params, url, request }) => {
 	const { lineupId } = params;
+	const authQuery = streamAuthQuery(url);
 
 	// Get segment URL from query parameter
 	const segmentUrl = url.searchParams.get('url');
@@ -435,9 +470,12 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 	// what this lineup item legitimately streams. Without this, any holder of
 	// a streaming key - a credential designed to sit in .m3u/.strm files -
 	// could use this route as a general-purpose outbound proxy.
+	// `host` (not `hostname`) so a non-default port is part of the binding: a
+	// provider host that also runs an unrelated service on another port is not
+	// the same upstream.
 	const requestedHost = (() => {
 		try {
-			return new URL(decodedUrl).hostname.toLowerCase();
+			return new URL(decodedUrl).host.toLowerCase();
 		} catch {
 			return null;
 		}
@@ -453,8 +491,11 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		);
 	}
 
+	// The owning account's opt-in, learned when the playlist was resolved.
+	const allowPrivateLan = urlCache.allowsPrivateLan(lineupId);
+
 	// SSRF protection (with DNS resolution)
-	const safetyCheck = await resolveAndValidateUrl(decodedUrl);
+	const safetyCheck = await resolveAndValidateUrl(decodedUrl, { allowPrivateLan });
 	if (!safetyCheck.safe) {
 		logger.warn(
 			{
@@ -501,7 +542,10 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 					redirect: 'manual',
 					signal: request.signal
 				},
-				lineupId
+				lineupId,
+				LIVETV_MAX_RETRIES,
+				true,
+				allowPrivateLan
 			);
 
 			// Handle redirects with SSRF validation
@@ -510,7 +554,9 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 				if (location) {
 					await response.body?.cancel();
 					const redirectUrl = new URL(location, currentUrl).toString();
-					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl);
+					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, {
+						allowPrivateLan
+					});
 					if (!redirectSafetyCheck.safe) {
 						logger.warn(
 							{
@@ -575,23 +621,16 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 			const playlist = await readBoundedText(inspected.body, MAX_HLS_PLAYLIST_BYTES);
 
 			if (playlist.includes('#EXTM3U')) {
-				const baseUrl = await getBaseUrlAsync(request);
 				const rewritten = rewriteHlsPlaylistUrls(
 					playlist,
-					decodedUrl,
-					makeLiveTvProxyUrlBuilder(baseUrl, lineupId, encodeProviderHeaders(providerHeaders))
+					currentUrl,
+					makeLiveTvProxyUrlBuilder(encodeProviderHeaders(providerHeaders), authQuery)
 				);
 
 				// A playlist's segment URLs frequently live on a different host
 				// (CDN) than the playlist itself. Learn those hosts here, otherwise
 				// the binding check would reject every segment the playlist points at.
-				for (const match of playlist.matchAll(/^\s*(https?:\/\/[^\s#]+)\s*$/gm)) {
-					try {
-						urlCache.allowHost(lineupId, new URL(match[1]).hostname);
-					} catch {
-						// Malformed line - rewriteHlsPlaylistUrls already ignored it.
-					}
-				}
+				urlCache.allowHostsFromPlaylist(lineupId, playlist, currentUrl);
 
 				return new Response(rewritten, {
 					status: 200,
@@ -621,7 +660,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 			createCamoUnwrapTransform({
 				onFormat: (format) => {
 					if (format !== 'plain-ts') {
-						logger.info({ lineupId, format }, '[LiveTV Segment] Unwrapped camouflaged segment');
+						logger.debug({ lineupId, format }, '[LiveTV Segment] Unwrapped camouflaged segment');
 					}
 				}
 			})
@@ -632,12 +671,17 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 			headers: segmentHeaders(segmentResponseContentType(contentType), LIVETV_SEGMENT_CACHE_MAX_AGE)
 		});
 	} catch (error) {
+		// A player drops the segments under way when its viewer seeks or leaves.
+		if (request.signal.aborted) {
+			logger.debug({ lineupId }, '[LiveTV Segment] The viewer left before the segment came');
+			return new Response(null, { status: 499 });
+		}
 		logger.error(
 			{
 				err: error,
 				...{
 					lineupId,
-					url: decodedUrl.substring(0, 100)
+					host: streamHost(decodedUrl)
 				}
 			},
 			'[LiveTV Segment] Segment proxy failed'
@@ -655,6 +699,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 	}
 };
 
+/** Probe a Live TV stream resource (HEAD) */
 export const HEAD: RequestHandler = async ({ params, url, request }) => {
 	const segmentUrl = url.searchParams.get('url');
 
@@ -663,7 +708,27 @@ export const HEAD: RequestHandler = async ({ params, url, request }) => {
 	}
 
 	const lineupId = params.lineupId;
-	const safetyCheck = await resolveAndValidateUrl(segmentUrl);
+	// Same binding as GET: a HEAD must not turn the route into an internal
+	// DNS/port oracle (the SSRF rejection echoes the resolved address).
+	const headHost = (() => {
+		try {
+			return new URL(segmentUrl).host.toLowerCase();
+		} catch {
+			return null;
+		}
+	})();
+	if (!headHost || !getStreamUrlCache().isHostAllowed(lineupId, headHost)) {
+		logger.warn(
+			{ lineupId, host: headHost },
+			'[LiveTV Segment] HEAD rejected URL for a host this lineup does not stream from'
+		);
+		return new Response(
+			JSON.stringify({ error: 'URL not allowed for this lineup', reason: 'unbound-host' }),
+			{ status: 403, headers: { 'Content-Type': 'application/json' } }
+		);
+	}
+	const allowPrivateLan = getStreamUrlCache().allowsPrivateLan(lineupId);
+	const safetyCheck = await resolveAndValidateUrl(segmentUrl, { allowPrivateLan });
 	if (!safetyCheck.safe) {
 		return new Response(JSON.stringify({ error: 'URL blocked', reason: safetyCheck.reason }), {
 			status: 403,
@@ -694,14 +759,15 @@ export const HEAD: RequestHandler = async ({ params, url, request }) => {
 				},
 				lineupId,
 				0,
-				false
+				false,
+				allowPrivateLan
 			);
 			if (response.status < 300 || response.status >= 400) break;
 			const location = response.headers.get('location');
 			if (!location) break;
 			await response.body?.cancel();
 			const redirectUrl = new URL(location, currentUrl).toString();
-			const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl);
+			const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, { allowPrivateLan });
 			if (!redirectSafetyCheck.safe) {
 				return new Response(
 					JSON.stringify({

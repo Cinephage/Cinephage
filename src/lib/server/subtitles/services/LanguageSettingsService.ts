@@ -23,6 +23,11 @@ import {
 	languageSettingsUpdateSchema,
 	type LanguageSettingsUpdateInput
 } from '#lib/server/validation/schemas.js';
+import {
+	DEFAULT_DOWNLOAD_ATTEMPTS,
+	MAX_DOWNLOAD_ATTEMPTS,
+	MIN_DOWNLOAD_ATTEMPTS
+} from '../download-attempts.js';
 
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 
@@ -50,6 +55,14 @@ export interface LanguageSettingsData {
 	 * localized title when a movie/series has no explicit per-item preference
 	 */
 	preferOriginalTitle: boolean;
+	/** Write a matching embedded text subtitle track out before searching providers */
+	extractEmbeddedTextSubtitles: boolean;
+	/** Same for image tracks (PGS, VobSub), read with OCR */
+	extractEmbeddedImageSubtitles: boolean;
+	/** Embedded subtitle tracks satisfy requirements without an external file */
+	countEmbeddedSubtitles: boolean;
+	/** How many subtitle candidates one requirement may try after a failed download */
+	maxDownloadAttempts: number;
 }
 
 /** Defaults mirroring the language_settings column defaults. */
@@ -61,10 +74,24 @@ export const DEFAULT_LANGUAGE_SETTINGS: LanguageSettingsData = {
 	unknownSubtitlePolicy: 'und',
 	assumedLanguage: null,
 	autoSyncSubtitles: true,
-	preferOriginalTitle: false
+	preferOriginalTitle: false,
+	extractEmbeddedTextSubtitles: false,
+	extractEmbeddedImageSubtitles: false,
+	countEmbeddedSubtitles: false,
+	maxDownloadAttempts: DEFAULT_DOWNLOAD_ATTEMPTS
 };
 
 const REGION_PATTERN = /^[A-Za-z]{2}$/;
+
+/**
+ * A stored attempt count, clamped to the configured bounds: a row written by an
+ * older build (or by hand) must never make the search try more candidates than
+ * the setting allows.
+ */
+function clampDownloadAttempts(value: number | null | undefined): number {
+	if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_DOWNLOAD_ATTEMPTS;
+	return Math.min(MAX_DOWNLOAD_ATTEMPTS, Math.max(MIN_DOWNLOAD_ATTEMPTS, Math.round(value)));
+}
 
 /**
  * Service for managing the global language settings singleton
@@ -154,6 +181,15 @@ export class LanguageSettingsService {
 	}
 
 	/**
+	 * How many subtitle candidates one requirement may try after a failed
+	 * download. The single read path for the download step, so the bound is
+	 * resolved the same way everywhere.
+	 */
+	async getMaxDownloadAttempts(): Promise<number> {
+		return (await this.get()).maxDownloadAttempts;
+	}
+
+	/**
 	 * Map a database row to the settings object, defensively coercing values
 	 * that may predate validation.
 	 */
@@ -181,7 +217,11 @@ export class LanguageSettingsService {
 				row.unknownSubtitlePolicy === 'assume-language' ? 'assume-language' : 'und',
 			assumedLanguage: row.assumedLanguage ?? null,
 			autoSyncSubtitles: row.autoSyncSubtitles ?? true,
-			preferOriginalTitle: row.preferOriginalTitle === true
+			preferOriginalTitle: row.preferOriginalTitle === true,
+			extractEmbeddedTextSubtitles: row.extractEmbeddedTextSubtitles === true,
+			extractEmbeddedImageSubtitles: row.extractEmbeddedImageSubtitles === true,
+			countEmbeddedSubtitles: row.countEmbeddedSubtitles === true,
+			maxDownloadAttempts: clampDownloadAttempts(row.maxDownloadAttempts)
 		};
 	}
 }

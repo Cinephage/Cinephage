@@ -2,9 +2,11 @@ import type { RequestHandler } from './$types';
 import {
 	NamingService,
 	type MediaNamingInfo,
+	type MusicNamingInfo,
 	type NamingConfig
 } from '#lib/server/library/naming/NamingService.js';
 import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
+import { musicAlbumFolder, musicTrackFileName } from '#lib/server/music/naming.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { namingPreviewSchema } from '#lib/validation/schemas.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -12,7 +14,13 @@ import { createChildLogger } from '#lib/logging/index.js';
 const logger = createChildLogger({ module: 'NamingPreviewApi', logDomain: 'scans' });
 
 /**
- * Sample data for previews
+ * Sample data for previews.
+ *
+ * A sample has to carry every fact its format context can render, or the token
+ * reads as unsupported in the screen users test formats in - a sample without
+ * `seasonYear` is why `{SeasonYear}` previewed as empty (issue #669). The
+ * episode sample is a later season on purpose, so season-level facts
+ * (`seasonYear`, `airDate`) differ visibly from series-level ones (`year`).
  */
 const SAMPLE_MOVIE: MediaNamingInfo = {
 	title: 'The Dark Knight',
@@ -46,9 +54,11 @@ const SAMPLE_EPISODE: MediaNamingInfo = {
 	year: 2008,
 	tvdbId: 81189,
 	tmdbId: 1396,
-	seasonNumber: 1,
+	seasonNumber: 5,
 	episodeNumbers: [1],
-	episodeTitle: 'Pilot',
+	episodeTitle: 'Live Free or Die',
+	seasonYear: 2012,
+	airDate: '2012-07-15',
 	resolution: '1080p',
 	source: 'Bluray',
 	codec: 'x265',
@@ -63,8 +73,7 @@ const SAMPLE_EPISODE: MediaNamingInfo = {
 
 const SAMPLE_MULTI_EPISODE: MediaNamingInfo = {
 	...SAMPLE_EPISODE,
-	episodeNumbers: [1, 2, 3],
-	episodeTitle: 'Pilot'
+	episodeNumbers: [1, 2, 3]
 };
 
 const SAMPLE_ANIME: MediaNamingInfo = {
@@ -99,6 +108,29 @@ const SAMPLE_DAILY: MediaNamingInfo = {
 	isDaily: true,
 	originalExtension: '.mkv'
 };
+
+const SAMPLE_TRACK: MusicNamingInfo = {
+	albumArtist: 'Daft Punk',
+	artist: 'Daft Punk feat. Romanthony',
+	album: 'Discovery',
+	year: 2001,
+	genre: 'House',
+	albumType: 'Album',
+	label: 'Virgin',
+	trackNumber: 1,
+	trackTitle: 'One More Time',
+	discNumber: 1,
+	multiDisc: false,
+	audioCodec: 'FLAC',
+	bitrateKbps: 921,
+	bitDepth: 16,
+	sampleRateHz: 44100
+};
+
+function musicPreview(config: NamingConfig) {
+	const [artist = '', album = ''] = musicAlbumFolder(SAMPLE_TRACK, config).split(/\/(.*)/s);
+	return { artist, album, file: musicTrackFileName(SAMPLE_TRACK, '.flac', config) ?? '' };
+}
 
 /**
  * POST /api/naming/preview
@@ -139,7 +171,10 @@ export const POST: RequestHandler = async (event) => {
 			},
 			series: {
 				folder: namingService.generateSeriesFolderName(SAMPLE_EPISODE),
-				season: namingService.generateSeasonFolderName(1, SAMPLE_EPISODE)
+				season: namingService.generateSeasonFolderName(
+					SAMPLE_EPISODE.seasonNumber ?? 1,
+					SAMPLE_EPISODE
+				)
 			},
 			episode: {
 				file: namingService.generateEpisodeFileName(SAMPLE_EPISODE)
@@ -152,7 +187,8 @@ export const POST: RequestHandler = async (event) => {
 			},
 			daily: {
 				file: namingService.generateEpisodeFileName(SAMPLE_DAILY)
-			}
+			},
+			music: musicPreview(mergedConfig)
 		};
 
 		return Response.json({
@@ -189,7 +225,10 @@ export const GET: RequestHandler = async () => {
 			},
 			series: {
 				folder: namingService.generateSeriesFolderName(SAMPLE_EPISODE),
-				season: namingService.generateSeasonFolderName(1, SAMPLE_EPISODE)
+				season: namingService.generateSeasonFolderName(
+					SAMPLE_EPISODE.seasonNumber ?? 1,
+					SAMPLE_EPISODE
+				)
 			},
 			episode: {
 				file: namingService.generateEpisodeFileName(SAMPLE_EPISODE)
@@ -202,7 +241,8 @@ export const GET: RequestHandler = async () => {
 			},
 			daily: {
 				file: namingService.generateEpisodeFileName(SAMPLE_DAILY)
-			}
+			},
+			music: musicPreview(config)
 		};
 
 		return Response.json({

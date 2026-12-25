@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { AUDIO_CODEC_OPTIONS } from '#lib/utils/audio-codec.js';
 	import { onDestroy } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -14,7 +15,8 @@
 		ArrowUpCircle,
 		Search,
 		ChevronDown,
-		ChevronUp
+		ChevronUp,
+		AudioLines
 	} from '@lucide/svelte';
 	import { toDateString } from '#lib/utils/format.js';
 
@@ -197,7 +199,7 @@
 	<div class="flex flex-wrap items-center gap-2">
 		<div class="form-control min-w-50 flex-1 sm:max-w-64">
 			<div class="group relative">
-				<div class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2">
+				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
 						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
 					/>
@@ -212,7 +214,7 @@
 			</div>
 		</div>
 
-		<span class="h-4 w-px bg-base-content/15"></span>
+		<span class="hidden h-4 w-px bg-base-content/15 sm:block"></span>
 
 		<div class="join">
 			<button
@@ -233,10 +235,16 @@
 			>
 				{m.common_tvShows()}
 			</button>
+			<button
+				class="btn join-item btn-sm {filters.mediaType === 'music' ? 'btn-primary' : 'btn-ghost'}"
+				onclick={() => updateFilter('mediaType', 'music')}
+			>
+				{m.nav_music()}
+			</button>
 		</div>
 
 		{#if statusContext === 'history'}
-			<span class="h-4 w-px bg-base-content/15"></span>
+			<span class="hidden h-4 w-px bg-base-content/15 sm:block"></span>
 
 			<select
 				class="select w-28 border-base-content/20 bg-base-200 select-sm sm:w-auto"
@@ -358,6 +366,24 @@
 				</select>
 			</div>
 
+			<!-- Audio Codec -->
+			<div class="space-y-2">
+				<label class="flex items-center gap-2 text-sm font-medium">
+					<AudioLines class="h-4 w-4" />
+					{m.activity_filters_audioCodec()}
+				</label>
+				<select
+					class="select-bordered select w-full select-sm"
+					value={filters.audioCodec || ''}
+					onchange={(e) => updateFilter('audioCodec', e.currentTarget.value || undefined)}
+				>
+					<option value="">{m.activity_filters_allAudioCodecs()}</option>
+					{#each AUDIO_CODEC_OPTIONS as option (option.value)}
+						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
+			</div>
+
 			<!-- Release Group -->
 			<div class="space-y-2">
 				<label class="flex items-center gap-2 text-sm font-medium">
@@ -444,15 +470,14 @@
 		</div>
 	{/if}
 
-	{#if showActiveFilters && activeFiltersContent}
-		<div class="mt-3 border-t border-base-content/10 pt-3">
-			{@render activeFiltersContent()}
-		</div>
-	{/if}
-
-	{#if showHistoryControls && historyControlsContent}
-		<div class="mt-3">
-			{@render historyControlsContent()}
+	{#if (showActiveFilters && activeFiltersContent) || (showHistoryControls && historyControlsContent)}
+		<div class="mt-3 space-y-3 border-t border-base-content/10 pt-3">
+			{#if showActiveFilters && activeFiltersContent}
+				{@render activeFiltersContent()}
+			{/if}
+			{#if showHistoryControls && historyControlsContent}
+				{@render historyControlsContent()}
+			{/if}
 		</div>
 	{/if}
 </div>

@@ -1,6 +1,9 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { browser } from '$app/env';
+	import { onMount } from 'svelte';
 	import {
 		User,
 		Lock,
@@ -25,11 +28,16 @@
 		AtSign
 	} from '@lucide/svelte';
 	import { authClient } from '#lib/auth/client.js';
+	import { runPlexPopupFlow, type PlexPinStart } from '#lib/auth/plex-popup.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { ApiError, apiGet, apiPost, apiPut, apiDelete } from '#lib/api/client.js';
 	import { getRequestCounts, type RequestCountResponse } from '#lib/api/requests.js';
 	import QuotaSummary from '#lib/components/requests/QuotaSummary.svelte';
+	import PersonalNotifications from '#lib/components/notifications/PersonalNotifications.svelte';
+	import Watchlists from '#lib/components/watchlists/Watchlists.svelte';
+	import TwoFactorSection from '#lib/components/auth/TwoFactorSection.svelte';
 	import { goto, refreshAll } from '$app/navigation';
+	import { AUTH_BASE_PATH } from '#lib/auth/config.js';
 	import { formatDisplayDate } from '#lib/utils/format.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { LanguageSelector, ThemeSelector, UserAvatar } from '#lib/components/ui/index.js';
@@ -132,7 +140,7 @@
 		try {
 			const formData = new FormData();
 			formData.append('avatar', file);
-			const res = await fetch('/api/user/avatar', { method: 'POST', body: formData });
+			const res = await fetch(withBase('/api/user/avatar'), { method: 'POST', body: formData });
 			const result = await res.json();
 			if (!res.ok || !result.success) {
 				toasts.error(result.error || m.profile_avatarUploadFailed());
@@ -150,7 +158,7 @@
 	async function removeAvatar() {
 		uploadingAvatar = true;
 		try {
-			const res = await fetch('/api/user/avatar', { method: 'DELETE' });
+			const res = await fetch(withBase('/api/user/avatar'), { method: 'DELETE' });
 			const result = await res.json();
 			if (!res.ok || !result.success) {
 				toasts.error(result.error || m.profile_avatarRemoveFailed());
@@ -288,6 +296,68 @@
 	let pairingActive = $state(false);
 	let pairingExpired = $state(false);
 	let pairingTimer: ReturnType<typeof setInterval> | null = null;
+	let plexAvailable = $state(false);
+	let plexLinking = $state(false);
+	const hasPlexLink = $derived(mediaLinks.some((link) => link.serverType === 'plex'));
+	const hasJellyfinLink = $derived(mediaLinks.some((link) => link.serverType === 'jellyfin'));
+
+	type EmbyServerInfo = { id: string; name: string };
+	let embyServers = $state<EmbyServerInfo[]>([]);
+	let embyServerId = $state('');
+	let embyUsername = $state('');
+	let embyPassword = $state('');
+	let embyLinking = $state(false);
+	let embyFormOpen = $state(false);
+	let embyShowPassword = $state(false);
+	const hasEmbyLink = $derived(mediaLinks.some((link) => link.serverType === 'emby'));
+
+	// =====================
+	// Single sign-on link
+	// =====================
+	let ssoUnlinking = $state(false);
+
+	// The callback redirects back here with ?oidc=linked or ?oidc_error=<code>.
+	// Show the result once, then drop the query with a real (non-shallow)
+	// navigation so the page data no longer carries it.
+	onMount(() => {
+		if (!data.ssoResult && !data.ssoError) return;
+		if (data.ssoResult === 'linked') {
+			toasts.success(m.profile_ssoLinked());
+		} else if (data.ssoError) {
+			toasts.error(ssoLinkErrorMessage(data.ssoError));
+		}
+		void goto(resolvePath('/profile'), { replace: true, reset: false });
+	});
+
+	function ssoLinkErrorMessage(code: string): string {
+		switch (code) {
+			case 'IDENTITY_NO_ACCESS':
+				return m.login_oidcNoAccess();
+			case 'IDENTITY_LINKED_ELSEWHERE':
+				return m.profile_ssoLinkedElsewhere();
+			case 'IDENTITY_ALREADY_LINKED':
+				return m.profile_ssoAlreadyLinked();
+			case 'IDENTITY_DENIED':
+				return m.login_oidcDenied();
+			case 'IDENTITY_EXPIRED':
+				return m.login_oidcExpired();
+			default:
+				return m.profile_ssoLinkFailed();
+		}
+	}
+
+	async function unlinkSso() {
+		ssoUnlinking = true;
+		try {
+			await apiPost(`${AUTH_BASE_PATH}/oidc/unlink`, {});
+			toasts.success(m.profile_ssoUnlinked());
+			await refreshAll();
+		} catch {
+			toasts.error(m.profile_ssoUnlinkFailed());
+		} finally {
+			ssoUnlinking = false;
+		}
+	}
 
 	async function refreshMediaLinks() {
 		if (!browser) return;
@@ -295,15 +365,24 @@
 			const response = await apiGet<{
 				links: MediaServerLink[];
 				servers: LinkableServerInfo[];
+				plexAvailable?: boolean;
+				embyServers?: EmbyServerInfo[];
 			}>('/api/user/media-server/link');
 			mediaLinks = response.links ?? [];
 			linkableServers = response.servers ?? [];
+			plexAvailable = response.plexAvailable === true;
+			embyServers = response.embyServers ?? [];
 			if (!linkServerId && linkableServers.length > 0) {
 				linkServerId = linkableServers[0]!.id;
+			}
+			if (!embyServerId && embyServers.length > 0) {
+				embyServerId = embyServers[0]!.id;
 			}
 		} catch {
 			mediaLinks = [];
 			linkableServers = [];
+			plexAvailable = false;
+			embyServers = [];
 		}
 	}
 
@@ -377,6 +456,83 @@
 		pairingExpired = false;
 	}
 
+	// Called straight from the click: the popup must open before any await.
+	async function linkPlex() {
+		if (plexLinking) return;
+		plexLinking = true;
+		const PLEX_LINK_URL = '/api/user/media-server/plex-link';
+		try {
+			const result = await runPlexPopupFlow<MediaServerLink[]>({
+				start: () => apiPost<PlexPinStart>(PLEX_LINK_URL),
+				poll: async (handle) => {
+					const step = await apiPut<{ outcome: string; links?: MediaServerLink[] }>(PLEX_LINK_URL, {
+						handle
+					});
+					if (step.outcome === 'linked') return { status: 'done', value: step.links ?? [] };
+					return { status: step.outcome === 'expired' ? 'expired' : 'pending' };
+				}
+			});
+			switch (result.kind) {
+				case 'done':
+					toasts.success(m.link_linkedSuccess({ username: result.value[0]?.serverUsername ?? '' }));
+					await refreshMediaLinks();
+					break;
+				case 'blocked':
+					toasts.error(m.login_plexPopupBlocked());
+					break;
+				case 'expired':
+					toasts.error(m.login_plexExpired());
+					break;
+			}
+		} catch (error) {
+			const body =
+				error instanceof ApiError
+					? (error.response as { outcome?: string; error?: string })
+					: undefined;
+			if (body?.outcome === 'no-access') {
+				toasts.error(m.link_plexNoAccess());
+			} else if (body?.outcome === 'conflict' && body.error) {
+				toasts.error(body.error);
+			} else {
+				toasts.error(m.link_failed());
+			}
+		} finally {
+			plexLinking = false;
+		}
+	}
+
+	/** Emby has no Quick Connect, so linking verifies credentials directly. */
+	async function linkEmby() {
+		if (embyLinking || !embyServerId) return;
+		embyLinking = true;
+		try {
+			const response = await apiPost<{ link?: MediaServerLink }>(
+				'/api/user/media-server/emby-link',
+				{ serverId: embyServerId, username: embyUsername, password: embyPassword }
+			);
+			toasts.success(m.link_linkedSuccess({ username: response.link?.serverUsername ?? '' }));
+			embyFormOpen = false;
+			embyUsername = '';
+			embyPassword = '';
+			embyShowPassword = false;
+			await refreshMediaLinks();
+		} catch (error) {
+			const body =
+				error instanceof ApiError
+					? (error.response as { outcome?: string; error?: string })
+					: undefined;
+			if (body?.outcome === 'invalid-credentials') {
+				toasts.error(m.link_embyInvalidCredentials());
+			} else if (body?.outcome === 'conflict' && body.error) {
+				toasts.error(body.error);
+			} else {
+				toasts.error(m.link_failed());
+			}
+		} finally {
+			embyLinking = false;
+		}
+	}
+
 	async function unlinkServer(serverId: string) {
 		try {
 			await apiDelete(`/api/user/media-server/link?serverId=${encodeURIComponent(serverId)}`);
@@ -420,14 +576,18 @@
 	async function deleteAccount() {
 		deletingAccount = true;
 		try {
-			const result = await authClient.deleteUser({ password: deletePassword });
+			// Plex-only accounts have no password: better-auth then requires a
+			// fresh session instead (a Plex sign-in within the last day).
+			const result = await authClient.deleteUser(
+				data.hasPassword ? { password: deletePassword } : {}
+			);
 			if (result.error) {
 				toasts.error(result.error.message || m.users_actionFailed());
 				return;
 			}
 			toasts.success(m.profile_deleteAccountSuccess());
 			closeDeleteModal();
-			await goto('/login');
+			await goto(resolvePath('/login'));
 		} finally {
 			deletingAccount = false;
 		}
@@ -438,7 +598,7 @@
 	<title>{m.profile_pageTitle()}</title>
 </svelte:head>
 
-<SettingsPage title={m.profile_title()} subtitle={m.profile_subtitle()}>
+<SettingsPage title={m.profile_title()} subtitle={m.profile_subtitle()} showNotificationBell>
 	<!-- Request quota -->
 	{#if requestCounts}
 		<SettingsSection
@@ -448,6 +608,7 @@
 			<div class="grid gap-2 sm:grid-cols-2">
 				<QuotaSummary quota={requestCounts.quota.movie} type="movie" />
 				<QuotaSummary quota={requestCounts.quota.tv} type="tv" />
+				<QuotaSummary quota={requestCounts.quota.music} type="music" />
 			</div>
 		</SettingsSection>
 	{/if}
@@ -455,12 +616,12 @@
 	<!-- Identity -->
 	<SettingsSection title={m.profile_accountSecurity()}>
 		<div class="flex flex-col gap-4 sm:flex-row sm:items-center">
-			<div class="group relative shrink-0">
+			<div class="group relative shrink-0 self-start">
 				<UserAvatar
 					name={displayName || '?'}
-					src={data.user?.image ??
+					src={(data.user?.image && withBase(data.user?.image)) ??
 						(data.user?.mediaServerId
-							? `/api/user/media-server/avatar/${data.user.mediaServerId}`
+							? withBase(`/api/user/media-server/avatar/${data.user.mediaServerId}`)
 							: null)}
 					size="lg"
 				/>
@@ -516,9 +677,9 @@
 							{m.action_save()}
 						</button>
 
-						<button class="btn btn-ghost btn-sm" onclick={() => (editingName = false)}
-							>{m.action_cancel()}</button
-						>
+						<button class="btn btn-ghost btn-sm" onclick={() => (editingName = false)}>
+							{m.action_cancel()}
+						</button>
 					</div>
 				{:else}
 					<div class="flex items-center gap-2">
@@ -574,14 +735,14 @@
 				<Globe class="h-4 w-4 text-base-content/50" />
 				{m.profile_interfaceLanguage()}
 			</div>
-			<LanguageSelector showLabel={false} />
+			<LanguageSelector class="dropdown-end dropdown-top" showLabel={false} />
 		</div>
 		<div class="mt-3 flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-2 text-sm">
 				<Palette class="h-4 w-4 text-base-content/50" />
 				{m.ui_themeLabel()}
 			</div>
-			<ThemeSelector showLabel={false} />
+			<ThemeSelector class="dropdown-end dropdown-top" showLabel={false} />
 		</div>
 		<div class="mt-3 flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-2 text-sm">
@@ -617,6 +778,10 @@
 						</div>
 						<button
 							class="btn btn-ghost text-error btn-xs"
+							disabled={!data.hasPassword && mediaLinks.length === 1}
+							title={!data.hasPassword && mediaLinks.length === 1
+								? m.link_unlinkOnlySignIn()
+								: undefined}
 							onclick={() => unlinkServer(mediaLink.serverId)}
 						>
 							<Unlink class="h-3.5 w-3.5" />
@@ -625,138 +790,297 @@
 					</li>
 				{/each}
 			</ul>
-		{:else if linkableServers.length === 0}
+		{/if}
+		{#if linkableServers.length > 0 && !hasJellyfinLink}
+			<div class={mediaLinks.length > 0 ? 'mt-4 border-t border-base-content/10 pt-4' : ''}>
+				{#if pairingActive}
+					<div class="flex flex-col items-center gap-3 py-4">
+						<div class="font-mono text-4xl font-bold tracking-[0.3em]">{pairingCode}</div>
+						<p class="max-w-md text-center text-sm text-base-content/70">
+							{m.link_pairingInstructions()}
+						</p>
+						<div class="flex items-center gap-2 text-xs text-base-content/50">
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+							{m.link_pairingWaiting()}
+						</div>
+						<button class="btn btn-ghost btn-sm" onclick={cancelPairing}>
+							{m.action_cancel()}
+						</button>
+					</div>
+				{:else}
+					<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+						{#if pairingExpired}
+							<p class="text-sm text-warning">{m.link_pairingExpired()}</p>
+						{:else}
+							<p class="text-sm text-base-content/60">{m.link_jellyfinDescription()}</p>
+						{/if}
+						<div class="flex items-center gap-2">
+							{#if linkableServers.length > 1}
+								<select class="select-bordered select select-sm" bind:value={linkServerId}>
+									{#each linkableServers as server (server.id)}
+										<option value={server.id}>{server.name}</option>
+									{/each}
+								</select>
+							{/if}
+							<button class="btn btn-outline btn-sm" onclick={startPairing}>
+								<Tv class="h-4 w-4" />
+								{m.link_jellyfinConnect()}
+							</button>
+						</div>
+					</div>
+				{/if}
+			</div>
+		{/if}
+		{#if mediaLinks.length === 0 && linkableServers.length === 0 && !plexAvailable && embyServers.length === 0}
 			<p class="text-sm text-base-content/60">{m.link_noServers()}</p>
-		{:else if pairingActive}
-			<div class="flex flex-col items-center gap-3 py-4">
-				<div class="font-mono text-4xl font-bold tracking-[0.3em]">{pairingCode}</div>
-				<p class="max-w-md text-center text-sm text-base-content/70">
-					{m.link_pairingInstructions()}
-				</p>
-				<div class="flex items-center gap-2 text-xs text-base-content/50">
-					<Loader2 class="h-3.5 w-3.5 animate-spin" />
-					{m.link_pairingWaiting()}
-				</div>
-				<button class="btn btn-ghost btn-sm" onclick={cancelPairing}>
-					{m.action_cancel()}
+		{/if}
+		{#if plexAvailable && !hasPlexLink && !pairingActive}
+			<div
+				class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between {mediaLinks.length >
+					0 || linkableServers.length > 0
+					? 'mt-4 border-t border-base-content/10 pt-4'
+					: ''}"
+			>
+				<p class="text-sm text-base-content/60">{m.link_plexDescription()}</p>
+				<button class="btn btn-outline btn-sm" disabled={plexLinking} onclick={linkPlex}>
+					{#if plexLinking}
+						<Loader2 class="h-4 w-4 animate-spin" />
+						{m.login_plexWaiting()}
+					{:else}
+						<Tv class="h-4 w-4" />
+						{m.link_plexConnect()}
+					{/if}
 				</button>
 			</div>
-		{:else}
-			<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-				{#if pairingExpired}
-					<p class="text-sm text-warning">{m.link_pairingExpired()}</p>
-				{:else}
-					<p class="text-sm text-base-content/60">{m.link_notLinked()}</p>
-				{/if}
-				<div class="flex items-center gap-2">
-					{#if linkableServers.length > 1}
-						<select class="select-bordered select select-sm" bind:value={linkServerId}>
-							{#each linkableServers as server (server.id)}
-								<option value={server.id}>{server.name}</option>
-							{/each}
-						</select>
-					{/if}
-					<button class="btn btn-outline btn-sm" onclick={startPairing}>
+		{/if}
+		{#if embyServers.length > 0 && !hasEmbyLink}
+			<div
+				class="{mediaLinks.length > 0 || linkableServers.length > 0 || plexAvailable
+					? 'mt-4 border-t border-base-content/10 pt-4'
+					: ''} flex flex-col gap-3"
+			>
+				<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+					<p class="text-sm text-base-content/60">{m.link_embyDescription()}</p>
+					<button class="btn btn-outline btn-sm" onclick={() => (embyFormOpen = !embyFormOpen)}>
 						<Tv class="h-4 w-4" />
-						{m.link_connectAction()}
+						{m.link_embyConnect()}
 					</button>
 				</div>
+				{#if embyFormOpen}
+					<form
+						class="flex flex-col gap-2 rounded-box border border-base-content/10 p-3 sm:flex-row sm:items-center"
+						onsubmit={(e) => {
+							e.preventDefault();
+							linkEmby();
+						}}
+					>
+						{#if embyServers.length > 1}
+							<select class="select-bordered select select-sm" bind:value={embyServerId}>
+								{#each embyServers as server (server.id)}
+									<option value={server.id}>{server.name}</option>
+								{/each}
+							</select>
+						{/if}
+						<input
+							type="text"
+							class="input-bordered input flex-1 input-sm"
+							placeholder={m.link_embyUsernamePlaceholder()}
+							bind:value={embyUsername}
+							autocomplete="username"
+							required
+						/>
+						<div class="relative flex-1">
+							<input
+								type={embyShowPassword ? 'text' : 'password'}
+								class="input-bordered input w-full pr-10 input-sm"
+								placeholder={m.link_embyPasswordPlaceholder()}
+								bind:value={embyPassword}
+								autocomplete="current-password"
+								required
+							/>
+							<button
+								type="button"
+								class="btn absolute top-1/2 right-1 -translate-y-1/2 btn-ghost btn-xs"
+								aria-label={embyShowPassword ? 'Hide password' : 'Show password'}
+								aria-pressed={embyShowPassword}
+								onclick={() => (embyShowPassword = !embyShowPassword)}
+							>
+								{#if embyShowPassword}
+									<EyeOff class="h-4 w-4" />
+								{:else}
+									<Eye class="h-4 w-4" />
+								{/if}
+							</button>
+						</div>
+						<button
+							type="submit"
+							class="btn btn-primary btn-sm"
+							disabled={embyLinking || !embyUsername || !embyPassword}
+						>
+							{#if embyLinking}
+								<Loader2 class="h-4 w-4 animate-spin" />
+							{:else}
+								{m.link_embyConnect()}
+							{/if}
+						</button>
+					</form>
+				{/if}
 			</div>
 		{/if}
 	</SettingsSection>
 
+	<!-- Single sign-on -->
+	{#if data.sso}
+		<SettingsSection
+			title={m.profile_ssoTitle()}
+			description={data.sso.buttonLabel
+				? m.profile_ssoDescription({ provider: data.sso.buttonLabel })
+				: undefined}
+		>
+			<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+				{#if data.sso.linked}
+					<p class="flex items-center gap-2 text-sm">
+						<Check class="h-4 w-4 text-success" />
+						{m.profile_ssoLinkedState()}
+					</p>
+					<button
+						class="btn btn-ghost text-error btn-xs"
+						disabled={ssoUnlinking || !data.hasPassword}
+						title={!data.hasPassword ? m.profile_ssoUnlinkNeedsPassword() : undefined}
+						onclick={unlinkSso}
+					>
+						<Unlink class="h-3.5 w-3.5" />
+						{m.link_unlinkAction()}
+					</button>
+				{:else}
+					<p class="text-sm text-base-content/60">{m.profile_ssoNotLinked()}</p>
+					{#if data.sso.available}
+						<a
+							class="btn btn-outline btn-sm"
+							href="{AUTH_BASE_PATH}/oidc/authorize?mode=link"
+							data-sveltekit-reload
+						>
+							<KeyRound class="h-4 w-4" />
+							{m.profile_ssoLinkAction()}
+						</a>
+					{/if}
+				{/if}
+			</div>
+		</SettingsSection>
+	{/if}
+
+	<Watchlists isAdmin={data.user?.role === 'admin'} />
+
+	<PersonalNotifications />
+
 	<!-- Password -->
 	<SettingsSection
 		title={m.profile_changePassword()}
-		description={m.profile_changePasswordDescription()}
+		description={data.hasPassword
+			? m.profile_changePasswordDescription()
+			: m.profile_plexOnlyPasswordDescription()}
 	>
-		<form
-			class="max-w-md space-y-4"
-			onsubmit={(e) => {
-				e.preventDefault();
-				changePassword();
-			}}
-		>
-			<div class="form-control">
-				<label class="label" for="current-password">
-					<span class="label-text">{m.profile_currentPassword()}</span>
-				</label>
-				<div class="relative">
-					<input
-						id="current-password"
-						type={showPasswords ? 'text' : 'password'}
-						class="input-bordered input w-full pr-12"
-						bind:value={currentPassword}
-						required
-						autocomplete="current-password"
-					/>
-					<button
-						type="button"
-						class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
-						aria-label={showPasswords ? 'Hide password' : 'Show password'}
-						aria-pressed={showPasswords}
-						onclick={() => (showPasswords = !showPasswords)}
-					>
-						{#if showPasswords}
-							<EyeOff class="h-4 w-4" />
-						{:else}
-							<Eye class="h-4 w-4" />
-						{/if}
-					</button>
-				</div>
-			</div>
-
-			<div class="form-control">
-				<label class="label" for="new-password">
-					<span class="label-text">{m.profile_newPassword()}</span>
-				</label>
-				<input
-					id="new-password"
-					type={showPasswords ? 'text' : 'password'}
-					class="input-bordered input w-full"
-					bind:value={newPassword}
-					required
-					minlength="8"
-					autocomplete="new-password"
-				/>
-			</div>
-
-			<div class="form-control">
-				<label class="label" for="confirm-password">
-					<span class="label-text">{m.profile_confirmPassword()}</span>
-				</label>
-				<input
-					id="confirm-password"
-					type={showPasswords ? 'text' : 'password'}
-					class="input-bordered input w-full"
-					bind:value={confirmPassword}
-					required
-					minlength="8"
-					autocomplete="new-password"
-				/>
-				{#if confirmPassword && !passwordsMatch}
-					<p class="mt-1 text-xs text-error">{m.profile_passwordMismatch()}</p>
-				{/if}
-			</div>
-
-			<button
-				type="submit"
-				class="btn btn-primary"
-				disabled={saving || !passwordsValid || !passwordsMatch}
+		{#if !data.hasPassword}
+			<p class="text-sm text-base-content/60">{m.profile_plexOnlyPasswordHint()}</p>
+		{:else}
+			<form
+				class="max-w-md space-y-4"
+				onsubmit={(e) => {
+					e.preventDefault();
+					changePassword();
+				}}
 			>
-				{#if saving}
-					<span class="loading loading-spinner"></span>
-					{m.common_saving()}
-				{:else if saved}
-					<Check class="h-4 w-4" />
-					{m.profile_passwordUpdated()}
-				{:else}
-					<KeyRound class="h-4 w-4" />
-					{m.profile_changePassword()}
-				{/if}
-			</button>
-		</form>
+				<div class="form-control">
+					<label class="label" for="current-password">
+						<span class="label-text">{m.profile_currentPassword()}</span>
+					</label>
+					<div class="relative">
+						<input
+							id="current-password"
+							type={showPasswords ? 'text' : 'password'}
+							class="input-bordered input w-full pr-12"
+							bind:value={currentPassword}
+							required
+							autocomplete="current-password"
+						/>
+						<button
+							type="button"
+							class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
+							aria-label={showPasswords ? 'Hide password' : 'Show password'}
+							aria-pressed={showPasswords}
+							onclick={() => (showPasswords = !showPasswords)}
+						>
+							{#if showPasswords}
+								<EyeOff class="h-4 w-4" />
+							{:else}
+								<Eye class="h-4 w-4" />
+							{/if}
+						</button>
+					</div>
+				</div>
+
+				<div class="form-control">
+					<label class="label" for="new-password">
+						<span class="label-text">{m.profile_newPassword()}</span>
+					</label>
+					<input
+						id="new-password"
+						type={showPasswords ? 'text' : 'password'}
+						class="input-bordered input w-full"
+						bind:value={newPassword}
+						required
+						minlength="8"
+						autocomplete="new-password"
+					/>
+				</div>
+
+				<div class="form-control">
+					<label class="label" for="confirm-password">
+						<span class="label-text">{m.profile_confirmPassword()}</span>
+					</label>
+					<input
+						id="confirm-password"
+						type={showPasswords ? 'text' : 'password'}
+						class="input-bordered input w-full"
+						bind:value={confirmPassword}
+						required
+						minlength="8"
+						autocomplete="new-password"
+					/>
+					{#if confirmPassword && !passwordsMatch}
+						<p class="mt-1 text-xs text-error">{m.profile_passwordMismatch()}</p>
+					{/if}
+				</div>
+
+				<button
+					type="submit"
+					class="btn btn-primary"
+					disabled={saving || !passwordsValid || !passwordsMatch}
+				>
+					{#if saving}
+						<span class="loading loading-spinner"></span>
+						{m.common_saving()}
+					{:else if saved}
+						<Check class="h-4 w-4" />
+						{m.profile_passwordUpdated()}
+					{:else}
+						<KeyRound class="h-4 w-4" />
+						{m.profile_changePassword()}
+					{/if}
+				</button>
+			</form>
+		{/if}
 	</SettingsSection>
+
+	<TwoFactorSection
+		enabled={data.twoFactorEnabled}
+		hasPassword={data.hasPassword}
+		username={data.user?.username ?? ''}
+		onChange={async () => {
+			await refreshAll();
+			await refreshSessions();
+		}}
+	/>
 
 	<!-- Sessions -->
 	<SettingsSection title={m.profile_sessionsTitle()} description={m.profile_sessionsDescription()}>
@@ -855,16 +1179,18 @@
 	onConfirm={deleteAccount}
 	onCancel={closeDeleteModal}
 >
-	<div class="form-control mt-2">
-		<label class="label" for="delete-account-password">
-			<span class="label-text">{m.profile_currentPassword()}</span>
-		</label>
-		<input
-			id="delete-account-password"
-			type="password"
-			class="input-bordered input w-full"
-			bind:value={deletePassword}
-			autocomplete="current-password"
-		/>
-	</div>
+	{#if data.hasPassword}
+		<div class="form-control mt-2">
+			<label class="label" for="delete-account-password">
+				<span class="label-text">{m.profile_currentPassword()}</span>
+			</label>
+			<input
+				id="delete-account-password"
+				type="password"
+				class="input-bordered input w-full"
+				bind:value={deletePassword}
+				autocomplete="current-password"
+			/>
+		</div>
+	{/if}
 </ConfirmationModal>

@@ -10,6 +10,7 @@
 
 import { describe, it, expect, afterAll, beforeEach, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import {
 	createTestDb,
 	destroyTestDb,
@@ -104,7 +105,8 @@ beforeEach(() => {
 			serverType: 'jellyfin',
 			host: 'http://jellyfin.test:8096',
 			apiKey: 'jf-admin-key',
-			enabled: true
+			enabled: true,
+			jellyfinSignIn: true
 		})
 		.run();
 });
@@ -257,6 +259,128 @@ describe('mediaServerLinkService - admin-mediated linking', () => {
 		const result = await mediaServerLinkService.adminLink(viewerUserId, SERVER_ID, 'jf-missing');
 		expect(result.outcome).toBe('unknown-server-user');
 	});
+
+	it('also admin-links against an Emby server, which has no Quick Connect', async () => {
+		const embyId = randomUUID();
+		testDb.db
+			.insert(mediaBrowserServers)
+			.values({
+				id: embyId,
+				name: 'Home Emby',
+				serverType: 'emby',
+				host: 'http://emby.test:8096',
+				apiKey: 'emby-admin-key',
+				enabled: true
+			})
+			.run();
+		fetchMock.mockImplementation(async (url) => {
+			if (String(url).endsWith('/Users')) {
+				return jellyfinJson(200, [{ Id: 'emby-a', Name: 'EmbyUser' }]);
+			}
+			throw new Error('unexpected call ' + String(url));
+		});
+
+		const result = await mediaServerLinkService.adminLink(viewerUserId, embyId, 'emby-a');
+		expect(result.outcome).toBe('linked');
+		if (result.outcome === 'linked') {
+			expect(result.link.serverUsername).toBe('EmbyUser');
+		}
+	});
+});
+
+describe('mediaServerLinkService - Emby password linking', () => {
+	const EMBY_ID = randomUUID();
+
+	beforeEach(() => {
+		testDb.db
+			.insert(mediaBrowserServers)
+			.values({
+				id: EMBY_ID,
+				name: 'Home Emby',
+				serverType: 'emby',
+				host: 'http://emby.test:8096',
+				apiKey: 'emby-admin-key',
+				enabled: true,
+				embySignIn: true
+			})
+			.run();
+	});
+
+	function mockAuthenticateByName(response: { status: number; body: unknown }): void {
+		fetchMock.mockImplementation(async (url) => {
+			if (String(url).endsWith('/Users/AuthenticateByName')) {
+				return jellyfinJson(response.status, response.body);
+			}
+			throw new Error('unexpected call ' + String(url));
+		});
+	}
+
+	it('links on valid credentials, discarding the password', async () => {
+		mockAuthenticateByName({ status: 200, body: { User: { Id: 'emby-u1', Name: 'EmbyUser' } } });
+
+		const result = await mediaServerLinkService.linkByPassword(
+			viewerUserId,
+			EMBY_ID,
+			'EmbyUser',
+			'correct-password'
+		);
+		expect(result.outcome).toBe('linked');
+		if (result.outcome === 'linked') {
+			expect(result.link.serverUserId).toBe('emby-u1');
+			expect(result.link.serverUsername).toBe('EmbyUser');
+		}
+	});
+
+	it('refuses invalid credentials without linking anything', async () => {
+		mockAuthenticateByName({ status: 401, body: {} });
+
+		const result = await mediaServerLinkService.linkByPassword(
+			viewerUserId,
+			EMBY_ID,
+			'EmbyUser',
+			'wrong-password'
+		);
+		expect(result.outcome).toBe('invalid-credentials');
+		expect(testDb.db.select().from(userMediaServerLinks).all()).toHaveLength(0);
+	});
+
+	it('refuses a Jellyfin server for Quick Connect pairing (pairing stays Jellyfin-only)', async () => {
+		const result = await mediaServerLinkService.initiatePairing(viewerUserId, EMBY_ID);
+		expect(result.outcome).toBe('no-server');
+	});
+
+	it('still allows linking when the admin has not opted this Emby server into sign-in', async () => {
+		// embySignIn only gates the sign-in *method* (login button, the
+		// /emby/sign-in endpoint's own server selection) - self-service
+		// linking is independent, same as admin-mediated linking already is.
+		testDb.db
+			.update(mediaBrowserServers)
+			.set({ embySignIn: false })
+			.where(eq(mediaBrowserServers.id, EMBY_ID))
+			.run();
+		mockAuthenticateByName({ status: 200, body: { User: { Id: 'emby-u1', Name: 'EmbyUser' } } });
+
+		const result = await mediaServerLinkService.linkByPassword(
+			viewerUserId,
+			EMBY_ID,
+			'EmbyUser',
+			'correct-password'
+		);
+		expect(result.outcome).toBe('linked');
+	});
+
+	it('reports already-linked instead of re-authenticating', async () => {
+		mockAuthenticateByName({ status: 200, body: { User: { Id: 'emby-u1', Name: 'EmbyUser' } } });
+		await mediaServerLinkService.linkByPassword(viewerUserId, EMBY_ID, 'EmbyUser', 'pw');
+
+		const result = await mediaServerLinkService.linkByPassword(
+			viewerUserId,
+			EMBY_ID,
+			'EmbyUser',
+			'pw'
+		);
+		expect(result.outcome).toBe('already-linked');
+	});
 });
 
 describe('mediaServerLinkService - unlink', () => {
@@ -284,5 +408,89 @@ describe('mediaServerLinkService - unlink', () => {
 		expect(remaining).toHaveLength(1);
 		expect(remaining[0]!.userId).toBe(adminUserId);
 		expect(await mediaServerLinkService.unlink(viewerUserId, SERVER_ID)).toBe(false);
+	});
+});
+
+describe('mediaServerLinkService - Plex account linking', () => {
+	const PLEX_ID = randomUUID();
+	const FRIEND = { id: '200', username: 'friend', title: 'friend', email: 'friend@example.com' };
+
+	function setupPlex(options: { shared: boolean; signIn?: boolean }): void {
+		testDb.db
+			.insert(mediaBrowserServers)
+			.values({
+				id: PLEX_ID,
+				name: 'Home Plex',
+				serverType: 'plex',
+				host: 'http://plex.test:32400',
+				apiKey: 'plex-owner-token',
+				enabled: true,
+				plexSignIn: options.signIn ?? true
+			})
+			.run();
+
+		fetchMock.mockImplementation(async (url) => {
+			const target = String(url);
+			if (target === 'http://plex.test:32400/') {
+				return new Response('<MediaContainer machineIdentifier="m1" myPlexUsername="owner"/>');
+			}
+			if (target === 'https://plex.tv/api/v2/user') {
+				return jellyfinJson(200, { id: 1, username: 'owner' });
+			}
+			if (target === 'https://plex.tv/api/users') {
+				const machine = options.shared ? 'm1' : 'other';
+				return new Response(
+					`<MediaContainer><User id="200" title="friend" username="friend" home="0"><Server machineIdentifier="${machine}" pending="0"/></User></MediaContainer>`
+				);
+			}
+			throw new Error('unexpected call ' + target);
+		});
+	}
+
+	it('links the Plex account on every server it can reach', async () => {
+		setupPlex({ shared: true });
+		const result = await mediaServerLinkService.linkPlexAccount(viewerUserId, FRIEND);
+		expect(result.outcome).toBe('linked');
+		const links = await mediaServerLinkService.getLinks(viewerUserId);
+		expect(links).toMatchObject([
+			{ serverId: PLEX_ID, serverType: 'plex', serverUserId: '200', serverUsername: 'friend' }
+		]);
+	});
+
+	it('ignores Plex servers that have not opted into Plex sign-in', async () => {
+		setupPlex({ shared: true, signIn: false });
+		expect(await mediaServerLinkService.hasPlexSignInServer()).toBe(false);
+		const result = await mediaServerLinkService.linkPlexAccount(viewerUserId, FRIEND);
+		expect(result.outcome).toBe('no-access');
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('refuses a Plex account the server is not shared with', async () => {
+		setupPlex({ shared: false });
+		const result = await mediaServerLinkService.linkPlexAccount(viewerUserId, FRIEND);
+		expect(result.outcome).toBe('no-access');
+		expect(await mediaServerLinkService.getLinks(viewerUserId)).toEqual([]);
+	});
+
+	it('refuses to move a Plex account already linked to someone else', async () => {
+		setupPlex({ shared: true });
+		await mediaServerLinkService.linkPlexAccount(adminUserId, FRIEND);
+		const result = await mediaServerLinkService.linkPlexAccount(viewerUserId, FRIEND);
+		expect(result.outcome).toBe('conflict');
+	});
+
+	it('refuses to silently swap a different Plex account onto an existing link', async () => {
+		setupPlex({ shared: true });
+		testDb.db
+			.insert(userMediaServerLinks)
+			.values({
+				userId: viewerUserId,
+				serverId: PLEX_ID,
+				serverUserId: '999',
+				serverUsername: 'old'
+			})
+			.run();
+		const result = await mediaServerLinkService.linkPlexAccount(viewerUserId, FRIEND);
+		expect(result.outcome).toBe('conflict');
 	});
 });

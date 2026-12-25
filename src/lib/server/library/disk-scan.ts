@@ -9,16 +9,14 @@ import {
 	recalculateMovieShortfall,
 	recalculateSeriesShortfall
 } from '#lib/server/languages/language-shortfall.js';
-import { readdir, stat } from 'fs/promises';
 import { join, dirname, relative, basename } from 'path';
 import { db } from '#lib/server/db/index.js';
-import { todayDateString } from '#lib/utils/format.js';
+import { refreshEpisodeCounts } from './episode-counts.js';
 import {
 	rootFolders,
 	movies,
 	movieFiles,
 	series,
-	seasons,
 	episodes,
 	episodeFiles,
 	unmatchedFiles,
@@ -26,52 +24,30 @@ import {
 	renameHistory
 } from '#lib/server/db/schema.js';
 import { eq, and, inArray, gte } from 'drizzle-orm';
-import { isVideoFile, mediaInfoService } from './media-info.js';
+import { mediaInfoService } from './media-info.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { EventEmitter } from 'events';
 import { createChildLogger } from '#lib/logging/index.js';
-import { DOWNLOAD } from '#lib/config/constants.js';
 import {
 	findOverlappingRootFolder,
 	getRootFolderOverlapMessage
 } from '#lib/server/filesystem/root-folder-overlap.js';
 import { libraryMediaEvents } from './LibraryMediaEvents.js';
 import { getMediaParseStem } from './media-utils.js';
-import { matchEpisodesByIdentifier, resolveTvEpisodeIdentifier } from './tv-episode-resolver.js';
+import {
+	matchEpisodesForIdentifiers,
+	resolveTvEpisodeIdentifier,
+	resolveTvEpisodeIdentifiers
+} from './tv-episode-resolver.js';
 import {
 	matchSpecialEpisodeByTitle,
 	type SpecialEpisodeTitleMatch
 } from './episode-title-matcher.js';
 import { StreamingDiskScanner } from './jobs/StreamingDiskScanner.js';
+import { isKindId } from '#lib/media-kinds/registry.js';
 import { libraryOperationLock } from './library-operation-lock.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
-
-/**
- * Patterns to filter out sample/extra files
- * Based on Radarr/Sonarr patterns
- */
-const EXCLUDED_PATTERNS = {
-	samples: [/\bsample\b/i],
-	excludedFolders: [
-		/^\./,
-		/^@/,
-		/^#recycle$/i,
-		/^lost\+found$/i,
-		/^\$recycle\.bin$/i,
-		/^system volume information$/i,
-		/^thumbs\.db$/i,
-		/^\.ds_store$/i,
-		/^samples?$/i,
-		/^extras?$/i,
-		/^featurettes?$/i,
-		/^behind[\s._-]?the[\s._-]?scenes?$/i,
-		/^deleted[\s._-]?scenes?$/i,
-		/^specials?$/i,
-		/^subs?$/i,
-		/^subtitles?$/i
-	]
-};
 
 /**
  * SQLite has a practical limit on bound parameters; keep IN queries chunked.
@@ -198,6 +174,8 @@ export interface ScanResult {
 	unmatchedFiles: number;
 	duration: number;
 	error?: string;
+	/** The scan identified files itself, so no follow-up matching job is needed. */
+	matchedDuringScan?: boolean;
 }
 
 /**
@@ -237,154 +215,6 @@ export class DiskScanService extends EventEmitter {
 
 	cancelScan(): void {
 		this.scanAborted = true;
-	}
-
-	private shouldExcludeFolder(folderName: string, customPatterns: string[] = []): boolean {
-		if (EXCLUDED_PATTERNS.excludedFolders.some((pattern) => pattern.test(folderName))) {
-			return true;
-		}
-		const lower = folderName.toLowerCase();
-		return customPatterns.some((p) => p.toLowerCase() === lower);
-	}
-
-	private shouldExcludeFile(
-		fileName: string,
-		filePath: string,
-		customPatterns: string[] = [],
-		blockedExtensions: string[] = []
-	): boolean {
-		if (EXCLUDED_PATTERNS.samples.some((pattern) => pattern.test(fileName))) {
-			return true;
-		}
-
-		if (blockedExtensions.length > 0) {
-			const ext = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
-			if (blockedExtensions.includes(ext)) {
-				return true;
-			}
-		}
-
-		const pathParts = filePath.split('/');
-		for (const part of pathParts) {
-			if (this.shouldExcludeFolder(part, customPatterns)) {
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	private async discoverFiles(
-		rootPath: string,
-		currentPath: string = rootPath,
-		customPatterns: string[] = [],
-		blockedExtensions: string[] = []
-	): Promise<DiscoveredFile[]> {
-		const files: DiscoveredFile[] = [];
-
-		try {
-			const entries = await readdir(currentPath, { withFileTypes: true });
-
-			for (const entry of entries) {
-				const fullPath = join(currentPath, entry.name);
-
-				if (entry.isDirectory()) {
-					if (this.shouldExcludeFolder(entry.name, customPatterns)) {
-						continue;
-					}
-
-					const subFiles = await this.discoverFiles(
-						rootPath,
-						fullPath,
-						customPatterns,
-						blockedExtensions
-					);
-					files.push(...subFiles);
-				} else if (entry.isFile()) {
-					if (!isVideoFile(entry.name)) {
-						continue;
-					}
-
-					const relativePath = relative(rootPath, fullPath);
-					if (this.shouldExcludeFile(entry.name, relativePath, customPatterns, blockedExtensions)) {
-						continue;
-					}
-
-					try {
-						const stats = await stat(fullPath);
-
-						if (
-							stats.size < DOWNLOAD.MIN_SCAN_SIZE_BYTES &&
-							!entry.name.toLowerCase().endsWith('.strm')
-						) {
-							continue;
-						}
-
-						files.push({
-							path: fullPath,
-							relativePath,
-							size: stats.size,
-							modifiedAt: stats.mtime,
-							parentFolder: dirname(relativePath) || '.'
-						});
-					} catch (statError) {
-						logger.warn(
-							{
-								fullPath,
-								error: statError instanceof Error ? statError.message : String(statError)
-							},
-							'[DiskScan] Could not stat file'
-						);
-					}
-				} else if (entry.isSymbolicLink()) {
-					if (!isVideoFile(entry.name)) {
-						continue;
-					}
-
-					const relativePath = relative(rootPath, fullPath);
-					if (this.shouldExcludeFile(entry.name, relativePath, customPatterns, blockedExtensions)) {
-						continue;
-					}
-
-					try {
-						const stats = await stat(fullPath);
-						if (!stats.isFile()) {
-							continue;
-						}
-
-						if (
-							stats.size < DOWNLOAD.MIN_SCAN_SIZE_BYTES &&
-							!entry.name.toLowerCase().endsWith('.strm')
-						) {
-							continue;
-						}
-
-						files.push({
-							path: fullPath,
-							relativePath,
-							size: stats.size,
-							modifiedAt: stats.mtime,
-							parentFolder: dirname(relativePath) || '.'
-						});
-					} catch (statError) {
-						logger.warn(
-							{
-								fullPath,
-								error: statError instanceof Error ? statError.message : String(statError)
-							},
-							'[DiskScan] Could not stat symlinked file'
-						);
-					}
-				}
-			}
-		} catch (error) {
-			logger.error(
-				{ err: error instanceof Error ? error : undefined, ...{ currentPath } },
-				'[DiskScan] Error reading directory'
-			);
-		}
-
-		return files;
 	}
 
 	async scanRootFolder(rootFolderId: string): Promise<ScanResult> {
@@ -439,6 +269,17 @@ export class DiskScanService extends EventEmitter {
 			this.emit('progress', progress);
 			await this.assertNoRootFolderOverlap(rootFolderId, rootFolder.path);
 
+			if (rootFolder.mediaType === 'music') {
+				return await this.scanMusicFolder(rootFolder, scanRecord.id, progress, startTime);
+			}
+
+			// The column is plain text; the scanner's contract is a library kind. Validate
+			// here so a corrupt row fails the scan loudly instead of scanning as a movie.
+			const mediaType = rootFolder.mediaType;
+			if (!isKindId(mediaType)) {
+				throw new Error(`Root folder ${rootFolderId} has an unknown media type: ${mediaType}`);
+			}
+
 			const customPatterns = rootFolder.skipFolderPatterns
 				? (JSON.parse(rootFolder.skipFolderPatterns) as string[])
 				: [];
@@ -458,6 +299,7 @@ export class DiskScanService extends EventEmitter {
 				batchSize: 500,
 				customExcludedFolders: customPatterns,
 				blockedExtensions,
+				mediaType,
 				alwaysScanPaths: [
 					...[...existingFiles.values()]
 						.filter((file) => file.source === 'tracked')
@@ -640,63 +482,10 @@ export class DiskScanService extends EventEmitter {
 
 			await this.reconcileMediaPresence(rootFolderId, rootFolder.mediaType);
 
-			await db
-				.update(libraryScanHistory)
-				.set({
-					status: 'completed',
-					completedAt: new Date().toISOString(),
-					filesScanned: progress.filesFound,
-					filesAdded: progress.filesAdded,
-					filesUpdated: progress.filesUpdated,
-					filesRemoved: progress.filesRemoved,
-					unmatchedFiles: progress.unmatchedCount
-				})
-				.where(eq(libraryScanHistory.id, scanRecord.id));
-
-			progress.phase = 'complete';
-			this.emit('progress', progress);
-
-			return {
-				success: true,
-				scanId: scanRecord.id,
-				rootFolderId,
-				rootFolderPath: rootFolder.path,
-				filesScanned: progress.filesFound,
-				filesAdded: progress.filesAdded,
-				filesUpdated: progress.filesUpdated,
-				filesRemoved: progress.filesRemoved,
-				unmatchedFiles: progress.unmatchedCount,
-				duration: Date.now() - startTime
-			};
+			return await this.completeScan(scanRecord.id, rootFolderId, progress, startTime);
 		} catch (error) {
-			const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-
-			await db
-				.update(libraryScanHistory)
-				.set({
-					status: 'failed',
-					completedAt: new Date().toISOString(),
-					errorMessage
-				})
-				.where(eq(libraryScanHistory.id, scanRecord.id));
-
-			progress.phase = 'complete';
-			progress.error = errorMessage;
-			this.emit('progress', progress);
-
-			return {
-				success: false,
-				scanId: scanRecord.id,
-				rootFolderId,
-				rootFolderPath: rootFolder.path,
-				filesScanned: progress.filesFound,
-				filesAdded: progress.filesAdded,
-				filesUpdated: progress.filesUpdated,
-				filesRemoved: progress.filesRemoved,
-				unmatchedFiles: progress.unmatchedCount,
-				duration: Date.now() - startTime,
-				error: errorMessage
-			};
+			const failure = this.scanAborted ? new Error('Scan was cancelled') : error;
+			return await this.failScan(scanRecord.id, rootFolderId, progress, startTime, failure);
 		} finally {
 			this.isScanning = false;
 			this.currentScanId = null;
@@ -822,33 +611,59 @@ export class DiskScanService extends EventEmitter {
 		}
 
 		let repaired = 0;
+		let cleared = 0;
 		for (const ef of orphaned) {
 			const s = seriesInFolder.find((x) => x.id === ef.seriesId);
 			if (!s) continue;
 
+			const currentIds = ef.episodeIds ?? [];
+			const survivingIds = currentIds.filter((id) => validEpisodeIds.has(id));
 			const fileName = getMediaParseStem(ef.relativePath);
 			const parsed = this.parser.parse(fileName);
-			const identifier = resolveTvEpisodeIdentifier({
+			const identifiers = resolveTvEpisodeIdentifiers({
 				filePath: ef.relativePath,
 				parsed,
 				seriesType: s.seriesType === 'anime' || s.seriesType === 'daily' ? s.seriesType : 'standard'
 			});
 
-			if (!identifier) continue;
-
 			const seriesEps = seriesEpisodesCache.get(s.id) ?? [];
-			const matched = matchEpisodesByIdentifier(seriesEps, identifier);
+			const matched =
+				identifiers.length === 0
+					? []
+					: (matchEpisodesForIdentifiers(seriesEps, {}, identifiers, { fileTitles: [fileName] })
+							?.episodes ?? []);
 			const newIds = matched.map((e) => e.id);
 
-			if (newIds.length === 0) continue;
+			if (newIds.length > 0) {
+				await db.update(episodeFiles).set({ episodeIds: newIds }).where(eq(episodeFiles.id, ef.id));
+				repaired++;
+				await new Promise<void>((resolve) => setImmediate(resolve));
+				continue;
+			}
 
-			await db.update(episodeFiles).set({ episodeIds: newIds }).where(eq(episodeFiles.id, ef.id));
-			repaired++;
-			await new Promise<void>((resolve) => setImmediate(resolve));
+			// The filename no longer names anything in this series' current
+			// numbering (typically after an episode-group change). Leaving the
+			// dead UUIDs in place makes the file invisible-but-warned-about on
+			// every reconciliation; dropping them makes it an ordinary
+			// unmatched file the user can match, and the next scan retries.
+			if (survivingIds.length !== currentIds.length) {
+				await db
+					.update(episodeFiles)
+					.set({ episodeIds: survivingIds })
+					.where(eq(episodeFiles.id, ef.id));
+				cleared++;
+				await new Promise<void>((resolve) => setImmediate(resolve));
+			}
 		}
 
 		if (repaired > 0) {
 			logger.info({ rootFolderId, repaired }, '[DiskScan] Re-linked orphaned episode file records');
+		}
+		if (cleared > 0) {
+			logger.warn(
+				{ rootFolderId, cleared },
+				'[DiskScan] Cleared episode ids that no longer exist; files left unmatched for manual matching'
+			);
 		}
 	}
 
@@ -869,7 +684,7 @@ export class DiskScanService extends EventEmitter {
 			const fileRows = await db
 				.select({ movieId: movieFiles.movieId })
 				.from(movieFiles)
-				.where(inArray(movieFiles.movieId, idChunk));
+				.where(and(inArray(movieFiles.movieId, idChunk), eq(movieFiles.isPlaceholder, false)));
 
 			for (const row of fileRows) {
 				moviesWithFiles.add(row.movieId);
@@ -951,7 +766,9 @@ export class DiskScanService extends EventEmitter {
 			const fileRows = await db
 				.select({ episodeIds: episodeFiles.episodeIds })
 				.from(episodeFiles)
-				.where(inArray(episodeFiles.seriesId, seriesChunk));
+				.where(
+					and(inArray(episodeFiles.seriesId, seriesChunk), eq(episodeFiles.isPlaceholder, false))
+				);
 
 			for (const file of fileRows) {
 				const ids = file.episodeIds as string[] | null;
@@ -996,7 +813,7 @@ export class DiskScanService extends EventEmitter {
 		}
 
 		for (const seriesId of seriesIds) {
-			await this.updateSeriesAndSeasonStats(seriesId);
+			await refreshEpisodeCounts(seriesId);
 			await new Promise<void>((resolve) => setImmediate(resolve));
 		}
 
@@ -1082,6 +899,144 @@ export class DiskScanService extends EventEmitter {
 		if (linked > 0) {
 			logger.info({ rootFolderId, linked }, '[DiskScan] Re-linked previously unmatched TV files');
 		}
+	}
+
+	/**
+	 * A music root is scanned by album-folder identity, not file-to-row
+	 * matching: tags identify the album, MusicBrainz confirms it, and the files
+	 * are adopted where they lie. History and progress stay in this class so
+	 * every scan type reports the same shape to the UI.
+	 */
+	private async scanMusicFolder(
+		rootFolder: typeof rootFolders.$inferSelect,
+		scanRecordId: string,
+		progress: ScanProgress,
+		startTime: number
+	): Promise<ScanResult> {
+		try {
+			const [{ getLibraryEntityService }, { scanMusicRootFolder }] = await Promise.all([
+				import('#lib/server/library/LibraryEntityService.js'),
+				import('#lib/server/music/MusicDiskScan.js')
+			]);
+			const library = await getLibraryEntityService().resolveOwningLibraryForRootFolder(
+				rootFolder.id,
+				'music'
+			);
+
+			const summary = await scanMusicRootFolder({
+				rootFolderId: rootFolder.id,
+				rootPath: rootFolder.path,
+				libraryId: library.id,
+				isAborted: () => this.scanAborted,
+				onProgress: (music) => {
+					progress.filesFound = music.filesSeen;
+					progress.filesProcessed = music.filesSeen;
+					progress.currentFile = music.currentFolder;
+					progress.phase = 'matching';
+					this.emit('progress', progress);
+				}
+			});
+
+			// The walker stops between folders; the scan as a whole was cancelled.
+			if (this.scanAborted) throw new Error('Scan was cancelled');
+
+			progress.filesFound = summary.filesScanned;
+			progress.filesProcessed = summary.filesScanned;
+			progress.filesAdded = summary.filesImported;
+			progress.unmatchedCount = summary.unmatched + summary.failed;
+			logger.info(
+				{
+					root: rootFolder.path,
+					folders: summary.folders,
+					imported: summary.imported,
+					skipped: summary.skipped,
+					unmatched: summary.unmatched,
+					failed: summary.failed,
+					files: summary.filesImported,
+					removed: summary.filesRemoved
+				},
+				'[DiskScan] Music library scan finished'
+			);
+			const result = await this.completeScan(scanRecordId, rootFolder.id, progress, startTime);
+			return { ...result, matchedDuringScan: true };
+		} catch (error) {
+			const failure = this.scanAborted ? new Error('Scan was cancelled') : error;
+			return await this.failScan(scanRecordId, rootFolder.id, progress, startTime, failure);
+		}
+	}
+
+	/** One completion path for every kind: history row, final event, result. */
+	private async completeScan(
+		scanRecordId: string,
+		rootFolderId: string,
+		progress: ScanProgress,
+		startTime: number
+	): Promise<ScanResult> {
+		await db
+			.update(libraryScanHistory)
+			.set({
+				status: 'completed',
+				completedAt: new Date().toISOString(),
+				filesScanned: progress.filesFound,
+				filesAdded: progress.filesAdded,
+				filesUpdated: progress.filesUpdated,
+				filesRemoved: progress.filesRemoved,
+				unmatchedFiles: progress.unmatchedCount
+			})
+			.where(eq(libraryScanHistory.id, scanRecordId));
+
+		progress.phase = 'complete';
+		this.emit('progress', progress);
+
+		return {
+			success: true,
+			scanId: scanRecordId,
+			rootFolderId,
+			rootFolderPath: progress.rootFolderPath,
+			filesScanned: progress.filesFound,
+			filesAdded: progress.filesAdded,
+			filesUpdated: progress.filesUpdated,
+			filesRemoved: progress.filesRemoved,
+			unmatchedFiles: progress.unmatchedCount,
+			duration: Date.now() - startTime
+		};
+	}
+
+	private async failScan(
+		scanRecordId: string,
+		rootFolderId: string,
+		progress: ScanProgress,
+		startTime: number,
+		error: unknown
+	): Promise<ScanResult> {
+		const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+
+		await db
+			.update(libraryScanHistory)
+			.set({
+				status: 'failed',
+				completedAt: new Date().toISOString(),
+				errorMessage
+			})
+			.where(eq(libraryScanHistory.id, scanRecordId));
+
+		progress.phase = 'complete';
+		progress.error = errorMessage;
+		this.emit('progress', progress);
+
+		return {
+			success: false,
+			scanId: scanRecordId,
+			rootFolderId,
+			rootFolderPath: progress.rootFolderPath,
+			filesScanned: progress.filesFound,
+			filesAdded: progress.filesAdded,
+			filesUpdated: progress.filesUpdated,
+			filesRemoved: progress.filesRemoved,
+			unmatchedFiles: progress.unmatchedCount,
+			duration: Date.now() - startTime,
+			error: errorMessage
+		};
 	}
 
 	private async getExistingFiles(
@@ -1231,12 +1186,13 @@ export class DiskScanService extends EventEmitter {
 				const relativePath = relative(seriesFullPath, file.path);
 				const fileName = getMediaParseStem(file.path);
 				const parsed = this.parser.parse(fileName);
-				const identifier = resolveTvEpisodeIdentifier({
+				const identifiers = resolveTvEpisodeIdentifiers({
 					filePath: file.path,
 					parsed,
 					seriesType:
 						s.seriesType === 'anime' || s.seriesType === 'daily' ? s.seriesType : 'standard'
 				});
+				const identifier = identifiers[0] ?? null;
 
 				const existingFile = await db
 					.select()
@@ -1254,8 +1210,11 @@ export class DiskScanService extends EventEmitter {
 				let matchingEpisodes: (typeof episodes.$inferSelect)[];
 				let titleMatch: SpecialEpisodeTitleMatch<typeof episodes.$inferSelect> | null = null;
 
-				if (identifier) {
-					matchingEpisodes = matchEpisodesByIdentifier(seriesEpisodes, identifier);
+				if (identifiers.length > 0) {
+					matchingEpisodes =
+						matchEpisodesForIdentifiers(seriesEpisodes, {}, identifiers, {
+							fileTitles: [fileName]
+						})?.episodes ?? [];
 				} else {
 					// Sonarr-style fallback: title-only files ("Razor (2007).mp4")
 					// match season 0 specials by contained episode title. The
@@ -1320,7 +1279,7 @@ export class DiskScanService extends EventEmitter {
 					}
 				});
 
-				await this.updateSeriesAndSeasonStats(s.id);
+				await refreshEpisodeCounts(s.id);
 
 				if (titleMatch) {
 					logger.info(
@@ -1350,54 +1309,6 @@ export class DiskScanService extends EventEmitter {
 		}
 
 		return false;
-	}
-
-	private async updateSeriesAndSeasonStats(seriesId: string): Promise<void> {
-		const allEpisodes = await db.select().from(episodes).where(eq(episodes.seriesId, seriesId));
-
-		const [seriesData] = await db
-			.select({ monitorSpecials: series.monitorSpecials })
-			.from(series)
-			.where(eq(series.id, seriesId));
-		const monitorSpecials = seriesData?.monitorSpecials ?? false;
-
-		const today = todayDateString();
-		const isAired = (episode: typeof episodes.$inferSelect) =>
-			episode.airDate && episode.airDate !== '' && episode.airDate <= today;
-
-		const episodesForStats = allEpisodes.filter(
-			(episode) => isAired(episode) && (monitorSpecials || episode.seasonNumber !== 0)
-		);
-		const episodesWithFiles = episodesForStats.filter((episode) => episode.hasFile);
-
-		const seasonMap = new Map<number, { total: number; withFiles: number }>();
-		for (const episode of allEpisodes) {
-			if (!isAired(episode)) continue;
-			const stats = seasonMap.get(episode.seasonNumber) || { total: 0, withFiles: 0 };
-			stats.total++;
-			if (episode.hasFile) stats.withFiles++;
-			seasonMap.set(episode.seasonNumber, stats);
-		}
-
-		await db.transaction((tx) => {
-			tx.update(series)
-				.set({
-					episodeFileCount: episodesWithFiles.length,
-					episodeCount: episodesForStats.length
-				})
-				.where(eq(series.id, seriesId))
-				.run();
-
-			for (const [seasonNumber, stats] of seasonMap) {
-				tx.update(seasons)
-					.set({
-						episodeFileCount: stats.withFiles,
-						episodeCount: stats.total
-					})
-					.where(and(eq(seasons.seriesId, seriesId), eq(seasons.seasonNumber, seasonNumber)))
-					.run();
-			}
-		});
 	}
 
 	private async addUnmatchedFile(

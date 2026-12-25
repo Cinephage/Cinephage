@@ -12,15 +12,20 @@ const SAFE_HREF_SCHEMES = new Set(['http:', 'https:', 'magnet:', 'mailto:']);
 
 /**
  * Return `value` when it is an absolute URL with a safe scheme, otherwise null.
- * Protocol-relative (`//host/path`) and relative paths are accepted for the
- * same-origin cases callers already rely on.
+ * Root-relative paths and fragments are accepted for the same-origin cases
+ * callers already rely on; protocol-relative values (`//host/path`) are not,
+ * because a browser treats them as a different origin (open redirect).
  */
 export function safeExternalUrl(value: string | null | undefined): string | null {
 	if (!value) return null;
 	const trimmed = value.trim();
 	if (!trimmed) return null;
 
-	// Relative or protocol-relative: not executable, no scheme to abuse.
+	// Protocol-relative navigates off-origin: `?returnTo=//evil.example` would
+	// turn a back link into an open redirect. Reject it.
+	if (trimmed.startsWith('//')) return null;
+
+	// Root-relative path or fragment: same origin, nothing to abuse.
 	if (trimmed.startsWith('/') || trimmed.startsWith('#')) return trimmed;
 
 	let parsed: URL;

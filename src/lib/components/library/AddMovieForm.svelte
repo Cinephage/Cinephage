@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import CommonOptions from './add/CommonOptions.svelte';
 	import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
 	import MovieAddOptions, { type MinimumAvailability } from './add/MovieAddOptions.svelte';
@@ -107,7 +108,7 @@
 	<div class="flex items-start gap-4">
 		{#if posterPath}
 			<img
-				src={`https://image.tmdb.org/t/p/w92${posterPath}`}
+				src={withBase(`/api/images/tmdb/w92${posterPath}`)}
 				alt={title}
 				class="w-16 rounded-md shadow-md"
 			/>
@@ -121,7 +122,7 @@
 			{#if year}
 				<p class="text-sm text-base-content/70">{year}</p>
 			{/if}
-			<span class="mt-1 badge badge-sm badge-info">Movie</span>
+			<span class="mt-1 badge badge-sm badge-primary">Movie</span>
 		</div>
 	</div>
 
@@ -133,11 +134,11 @@
 
 	{#if enforceAnimeSubtype}
 		<div class="alert text-sm alert-info">
-			<span
-				>{requiredMediaSubType === 'anime'
+			<span>
+				{requiredMediaSubType === 'anime'
 					? 'Anime detected. Only folders with subtype Anime are available.'
-					: 'Anime root folder enforcement is enabled. Only Standard folders are available.'}</span
-			>
+					: 'Anime root folder enforcement is enabled. Only Standard folders are available.'}
+			</span>
 		</div>
 	{/if}
 

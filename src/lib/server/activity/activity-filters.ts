@@ -1,5 +1,7 @@
+import { getActivityAudioCodec } from '#lib/utils/audio-codec.js';
 import {
 	isActiveActivity,
+	isDownloadingTileStatus,
 	type UnifiedActivity,
 	type ActivityFilters,
 	type ActivitySortOptions,
@@ -37,13 +39,13 @@ export function sortActivities(activities: UnifiedActivity[], sort: ActivitySort
 
 		switch (sort.field) {
 			case 'time':
-				comparison = new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime();
+				comparison = new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime();
 				break;
 			case 'media':
 				comparison = a.mediaTitle.localeCompare(b.mediaTitle);
 				break;
 			case 'size':
-				comparison = (b.size || 0) - (a.size || 0);
+				comparison = (a.size || 0) - (b.size || 0);
 				break;
 			case 'status':
 				comparison = a.status.localeCompare(b.status);
@@ -51,10 +53,10 @@ export function sortActivities(activities: UnifiedActivity[], sort: ActivitySort
 		}
 
 		if (comparison === 0) {
-			comparison = new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime();
+			comparison = new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime();
 		}
 
-		return sort.direction === 'asc' ? -comparison : comparison;
+		return sort.direction === 'asc' ? comparison : -comparison;
 	});
 }
 
@@ -80,6 +82,9 @@ export function applyRequestedStatusFilter(
 		case 'success':
 			return activities.filter((activity) => activity.status === 'imported');
 		case 'downloading':
+			// The Downloading tile counts importing rows too (there is no
+			// Importing tile), so the filter it applies has to keep them.
+			return activities.filter((activity) => isDownloadingTileStatus(activity.status));
 		case 'importing':
 			return activities.filter((activity) => activity.status === status);
 		case 'failed':
@@ -168,6 +173,10 @@ export function applyFilters(
 		filtered = filtered.filter(
 			(a) => a.quality?.resolution?.toLowerCase() === filters.resolution?.toLowerCase()
 		);
+	}
+
+	if (filters.audioCodec) {
+		filtered = filtered.filter((a) => getActivityAudioCodec(a) === filters.audioCodec);
 	}
 
 	if (filters.isUpgrade !== undefined) {

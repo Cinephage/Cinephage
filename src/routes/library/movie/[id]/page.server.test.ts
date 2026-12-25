@@ -1,10 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper';
 import {
 	languageProfiles,
 	libraries,
+	movieFiles,
 	movies,
 	rootFolders,
+	scoringProfiles,
 	subtitles
 } from '#lib/server/db/schema.js';
 
@@ -127,6 +130,52 @@ describe('library/movie/[id] page loader', () => {
 		// the es row does not satisfy the en requirement and its file is absent.
 		expect(result.subtitleStatus.satisfied).toBe(false);
 		expect(result.subtitleStatus.missing.map((m) => m.tag)).toEqual(['en']);
+	});
+
+	it('does not report an audio gap from a stale flag', async () => {
+		await seedLanguageProfile();
+		await seedMovie({ languageProfileId: LANGUAGE_PROFILE_ID });
+		await testDb.db
+			.update(languageProfiles)
+			.set({ audio: { preferOriginal: false, languages: ['pl'], mode: 'require' } })
+			.where(eq(languageProfiles.id, LANGUAGE_PROFILE_ID))
+			.run();
+		await testDb.db
+			.insert(movieFiles)
+			.values({
+				id: 'file-loader-pl',
+				movieId: MOVIE_ID,
+				relativePath: 'Loader.Movie.PL.mkv',
+				mediaInfo: { audioLanguages: ['pol', 'eng'] }
+			})
+			.run();
+		await testDb.db
+			.update(movies)
+			.set({ languageShortfall: true })
+			.where(eq(movies.id, MOVIE_ID))
+			.run();
+
+		const result = await loadFn({ params: { id: MOVIE_ID } });
+
+		expect(result.movie.languageShortfall).toBe(false);
+	});
+
+	it('excludes music quality profiles from the movie edit modal list', async () => {
+		await seedMovie();
+		await testDb.db
+			.insert(scoringProfiles)
+			.values({
+				id: 'music-default',
+				name: 'Lossless first',
+				mediaKind: 'music',
+				isBuiltIn: true,
+				isDefault: false
+			})
+			.run();
+
+		const result = await loadFn({ params: { id: MOVIE_ID } });
+
+		expect(result.qualityProfiles.map((p) => p.id)).not.toContain('music-default');
 	});
 
 	it('reports the default-source profile and falls back when nothing is configured', async () => {

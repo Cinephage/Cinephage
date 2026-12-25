@@ -31,7 +31,8 @@ export const BETTER_AUTH_TABLE_DEFINITIONS = [
 			"banExpires" date,
 			"createdAt" date NOT NULL,
 			"updatedAt" date NOT NULL,
-			"lastActiveAt" date
+			"lastActiveAt" date,
+			"twoFactorEnabled" integer DEFAULT 0
 		)`
 	},
 	{
@@ -113,6 +114,18 @@ export const BETTER_AUTH_TABLE_DEFINITIONS = [
 			"count" integer NOT NULL,
 			"lastRequest" integer NOT NULL
 		)`
+	},
+	{
+		name: 'twoFactor',
+		sql: `CREATE TABLE IF NOT EXISTS "twoFactor" (
+			"id" text PRIMARY KEY NOT NULL,
+			"userId" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+			"secret" text NOT NULL,
+			"backupCodes" text NOT NULL,
+			"verified" integer DEFAULT 1,
+			"failedVerificationCount" integer DEFAULT 0,
+			"lockedUntil" date
+		)`
 	}
 ] as const;
 
@@ -158,6 +171,12 @@ export const BETTER_AUTH_INDEX_DEFINITIONS = [
 		table: 'rateLimit',
 		columns: ['key'],
 		sql: `CREATE UNIQUE INDEX IF NOT EXISTS "idx_rateLimit_key" ON "rateLimit" ("key")`
+	},
+	{
+		name: 'idx_twoFactor_user',
+		table: 'twoFactor',
+		columns: ['userId'],
+		sql: `CREATE UNIQUE INDEX IF NOT EXISTS "idx_twoFactor_user" ON "twoFactor" ("userId")`
 	}
 ] as const;
 
@@ -332,8 +351,24 @@ export function convergeApikeySchemaToV15(sqlite: Database.Database): void {
 	ensureColumn(sqlite, 'apikey', 'configId', `"configId" text DEFAULT 'default'`);
 }
 
+/**
+ * The user column the two-factor plugin needs. Like the apikey one above, it
+ * has to be there before the first auth request: the migration comes too late.
+ */
+export function convergeTwoFactorSchema(sqlite: Database.Database): void {
+	ensureColumn(sqlite, 'user', 'twoFactorEnabled', '"twoFactorEnabled" integer DEFAULT 0');
+}
+
 export function recreateBetterAuthSchema(sqlite: Database.Database): void {
-	const dropOrder = ['apikey', 'account', 'session', 'verification', 'rateLimit', 'user'];
+	const dropOrder = [
+		'twoFactor',
+		'apikey',
+		'account',
+		'session',
+		'verification',
+		'rateLimit',
+		'user'
+	];
 
 	for (const tableName of dropOrder) {
 		if (tableExists(sqlite, tableName)) {
@@ -723,7 +758,53 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 	154: [{ table: 'library_jobs', column: 'acknowledged_at' }],
 	155: [{ table: 'indexers', column: 'rate_limit_per_minute' }],
 	156: [{ table: 'indexer_status', column: 'disabled_reason' }],
-	166: [{ table: 'scoring_profiles', column: 'allowed_indexers' }]
+	166: [{ table: 'scoring_profiles', column: 'allowed_indexers' }],
+	173: [
+		{ table: 'movies', column: 'consecutive_failure_count' },
+		{ table: 'episodes', column: 'consecutive_failure_count' }
+	],
+	174: [
+		{ table: 'movies', column: 'auto_search_paused' },
+		{ table: 'episodes', column: 'auto_search_paused' }
+	],
+	175: [
+		{ table: 'monitoring_history', column: 'indexer_id' },
+		{ table: 'monitoring_history', column: 'indexer_name' }
+	],
+	176: [{ table: 'monitoring_history', column: 'indexers_queried' }],
+	203: [{ table: 'download_queue', column: 'swarm_health' }],
+	206: [{ table: 'epg_programs', column: 'dvr_metadata' }],
+	208: [
+		{ table: 'language_settings', column: 'extract_embedded_text_subtitles' },
+		{ table: 'language_settings', column: 'extract_embedded_image_subtitles' }
+	],
+	209: [{ table: 'language_settings', column: 'max_download_attempts' }],
+	218: [{ table: 'language_settings', column: 'count_embedded_subtitles' }],
+	219: [
+		{ table: 'pending_releases', column: 'minimum_ratio' },
+		{ table: 'pending_releases', column: 'minimum_seed_time' }
+	],
+	220: [{ table: 'scoring_profiles', column: 'music_upgrade_until' }],
+	221: [{ table: 'notification_connections', column: 'user_id' }],
+	225: [
+		{ table: 'requests', column: 'desired_resolution' },
+		{ table: 'series', column: 'desired_resolution' }
+	],
+	228: [
+		{ table: 'user_request_settings', column: 'selectable_scoring_profile_ids' },
+		{ table: 'user_request_settings', column: 'selectable_resolutions' },
+		{ table: 'user_request_settings', column: 'max_resolution' },
+		{ table: 'requests', column: 'max_resolution' },
+		{ table: 'movies', column: 'max_resolution' },
+		{ table: 'series', column: 'max_resolution' }
+	],
+	212: [{ table: 'requests', column: 'scoring_profile_id' }],
+	213: [
+		{ table: 'movie_files', column: 'is_placeholder' },
+		{ table: 'episode_files', column: 'is_placeholder' },
+		{ table: 'requests', column: 'stream_now' }
+	],
+	229: [{ table: 'unmatched_files', column: 'parsed_artist' }]
 };
 
 /**

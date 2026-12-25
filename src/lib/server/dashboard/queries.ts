@@ -1,26 +1,32 @@
 import { stat, statfs } from 'node:fs/promises';
 import { db } from '#lib/server/db/index.js';
 import { toDateString, todayDateString } from '#lib/utils/format.js';
+import { countsAsEpisode } from '#lib/server/library/episode-counts.js';
 import {
+	albums,
+	artists,
 	movies,
 	series,
 	episodes,
 	episodeFiles,
 	movieFiles,
+	tracks,
+	trackFiles,
 	downloadQueue,
 	downloadHistory,
 	unmatchedFiles,
 	rootFolders,
 	indexers,
 	downloadClients,
-	settings
+	settings,
+	mediaItems
 } from '#lib/server/db/schema.js';
-import { count, eq, desc, and, inArray, sql, gte, ne } from 'drizzle-orm';
+import { count, eq, desc, and, inArray, isNull, sql, gte, ne, asc } from 'drizzle-orm';
 import {
 	computeMissingMovieAvailabilityCounts,
 	enrichMoviesWithAvailability
 } from './movie-availability.js';
-import type { DashboardStats, RecentlyAddedData } from '#lib/types/dashboard.js';
+import type { DashboardStats, MissingAlbum, RecentlyAddedData } from '#lib/types/dashboard.js';
 
 /**
  * Shared dashboard query functions used by both the page server loader
@@ -33,6 +39,9 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 	const oneDayAgoIso = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
 
 	// Run ALL independent DB queries in a single parallel batch
+	const hasTrackFile = sql`EXISTS (SELECT 1 FROM ${trackFiles} WHERE ${trackFiles.trackId} = ${tracks.id})`;
+	const isWanted = sql`(COALESCE(${tracks.monitored}, 0) = 1 AND COALESCE(${albums.monitored}, 0) = 1 AND COALESCE(${artists.monitored}, 0) = 1)`;
+
 	const [
 		[movieStats],
 		[seriesStats],
@@ -50,6 +59,9 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 		[unmatchedCount],
 		[movieSizeResult],
 		[episodeSizeResult],
+		[trackSizeResult],
+		[albumStats],
+		[trackStats],
 		missingMovieRoots,
 		missingSeriesRoots,
 		rootFolderPathsResult,
@@ -121,10 +133,12 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 		// Missing movies for TMDB availability lookup (1 query)
 		db
 			.select({
+				id: movies.id,
 				tmdbId: movies.tmdbId,
 				year: movies.year,
 				added: movies.added,
-				monitored: movies.monitored
+				monitored: movies.monitored,
+				minimumAvailability: movies.minimumAvailability
 			})
 			.from(movies)
 			.where(eq(movies.hasFile, false)),
@@ -157,6 +171,32 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 		db.select({ count: count() }).from(unmatchedFiles),
 		db.select({ total: sql<number>`COALESCE(SUM(${movieFiles.size}), 0)` }).from(movieFiles),
 		db.select({ total: sql<number>`COALESCE(SUM(${episodeFiles.size}), 0)` }).from(episodeFiles),
+		db.select({ total: sql<number>`COALESCE(SUM(${trackFiles.sizeBytes}), 0)` }).from(trackFiles),
+		db
+			.select({
+				total: count(),
+				withFile: count(sql`CASE WHEN ${albums.hasFile} = 1 THEN 1 END`),
+				// A stream-backed album has no file but is playable, so it is neither
+				// "with file" nor missing - the same rule the library list counts by.
+				missing: count(
+					sql`CASE WHEN ${albums.hasFile} = 0 AND ${albums.streamSource} IS NULL THEN 1 END`
+				),
+				monitored: count(sql`CASE WHEN ${albums.monitored} = 1 THEN 1 END`)
+			})
+			.from(albums),
+		// Track counts, the music equivalent of episodes. A track has a file when
+		// a row points at it, .strm included. One without is missing only if the
+		// track, its album and its artist are all monitored.
+		db
+			.select({
+				total: count(),
+				withFile: count(sql`CASE WHEN ${hasTrackFile} THEN 1 END`),
+				missing: count(sql`CASE WHEN NOT ${hasTrackFile} AND ${isWanted} THEN 1 END`),
+				unmonitoredMissing: count(sql`CASE WHEN NOT ${hasTrackFile} AND NOT ${isWanted} THEN 1 END`)
+			})
+			.from(tracks)
+			.innerJoin(albums, eq(tracks.albumId, albums.id))
+			.innerJoin(artists, eq(albums.artistId, artists.id)),
 		// Missing root folders (2 queries)
 		db.select({ count: count() }).from(movies).where(sql`
 			${movies.rootFolderId} IS NULL
@@ -219,6 +259,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 
 	const movieStorageBytes = Number(movieSizeResult?.total || 0);
 	const tvStorageBytes = Number(episodeSizeResult?.total || 0);
+	const musicStorageBytes = Number(trackSizeResult?.total || 0);
 
 	return {
 		movies: {
@@ -233,6 +274,18 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 		series: {
 			total: seriesStats?.total || 0,
 			monitored: seriesStats?.monitored || 0
+		},
+		albums: {
+			total: albumStats?.total || 0,
+			withFile: albumStats?.withFile || 0,
+			missing: albumStats?.missing || 0,
+			monitored: albumStats?.monitored || 0
+		},
+		tracks: {
+			total: trackStats?.total || 0,
+			withFile: trackStats?.withFile || 0,
+			missing: trackStats?.missing || 0,
+			unmonitoredMissing: trackStats?.unmonitoredMissing || 0
 		},
 		episodes: {
 			total: episodeStats?.total || 0,
@@ -259,7 +312,8 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 		storage: {
 			movieBytes: movieStorageBytes,
 			tvBytes: tvStorageBytes,
-			totalBytes: movieStorageBytes + tvStorageBytes,
+			musicBytes: musicStorageBytes,
+			totalBytes: movieStorageBytes + tvStorageBytes + musicStorageBytes,
 			freeBytes: totalFreeBytes
 		},
 		config: {
@@ -275,7 +329,7 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 	const today = todayDateString();
 
 	// Run movie and series branches in parallel - they are independent
-	const [recentMovies, recentSeries] = await Promise.all([
+	const [recentMovies, recentSeries, recentAlbums] = await Promise.all([
 		// Movie branch: fetch recent movies, then enrich with TMDB availability
 		(async () => {
 			const recentlyAddedMovies = await db
@@ -327,7 +381,8 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 					.select({
 						id: episodes.id,
 						seriesId: episodes.seriesId,
-						airDate: episodes.airDate
+						airDate: episodes.airDate,
+						hasFile: episodes.hasFile
 					})
 					.from(episodes)
 					.where(
@@ -360,14 +415,10 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 					.groupBy(episodes.seriesId)
 			]);
 
-			const isAired = (ep: { airDate: string | null }) =>
-				Boolean(ep.airDate && ep.airDate !== '' && ep.airDate <= today);
-
-			const recentEpisodeIdToSeries = new Map(
-				recentRegularEpisodes.filter(isAired).map((ep) => [ep.id, ep.seriesId])
-			);
+			const countedEpisodes = recentRegularEpisodes.filter((ep) => countsAsEpisode(ep, today));
+			const recentEpisodeIdToSeries = new Map(countedEpisodes.map((ep) => [ep.id, ep.seriesId]));
 			const recentEpisodeTotals = new Map<string, number>();
-			for (const episode of recentRegularEpisodes.filter(isAired)) {
+			for (const episode of countedEpisodes) {
 				recentEpisodeTotals.set(
 					episode.seriesId,
 					(recentEpisodeTotals.get(episode.seriesId) ?? 0) + 1
@@ -397,13 +448,94 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 				episodeFileCount: recentEpisodeFilesBySeries.get(show.id)?.size ?? 0,
 				airedMissingCount: missingMap.get(show.id) ?? 0
 			}));
+		})(),
+		// Albums: the music shelf. Cover art is served by the album endpoint when
+		// a local file, a MusicBrainz edition, or a Deezer release exists, so
+		// `hasCover` is the same rule the library card uses.
+		(async () => {
+			const rows = await db
+				.select({
+					id: albums.id,
+					title: albums.title,
+					year: albums.year,
+					artistName: artists.name,
+					hasFile: albums.hasFile,
+					monitored: albums.monitored,
+					trackCount: albums.trackCount,
+					coverPath: albums.coverPath,
+					releaseMbid: albums.releaseMbid,
+					added: albums.added,
+					providerRefs: mediaItems.providerRefs
+				})
+				.from(albums)
+				.innerJoin(artists, eq(albums.artistId, artists.id))
+				.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
+				.orderBy(desc(albums.added))
+				.limit(6);
+
+			const albumIds = rows.map((row) => row.id);
+			const missingTrackCounts =
+				albumIds.length === 0
+					? []
+					: await db
+							.select({ albumId: tracks.albumId, count: count() })
+							.from(tracks)
+							.where(and(inArray(tracks.albumId, albumIds), eq(tracks.hasFile, false)))
+							.groupBy(tracks.albumId);
+			const missingTrackMap = new Map(missingTrackCounts.map((row) => [row.albumId, row.count]));
+
+			return rows.map(({ coverPath, releaseMbid, providerRefs, ...row }) => ({
+				...row,
+				hasCover: Boolean(coverPath ?? releaseMbid ?? providerRefs?.deezer),
+				missingTrackCount: missingTrackMap.get(row.id) ?? 0
+			}));
 		})()
 	]);
 
 	return {
 		movies: recentMovies,
-		series: recentSeries
+		series: recentSeries,
+		albums: recentAlbums
 	};
+}
+
+/**
+ * Monitored albums with nothing on disk, newest first.
+ *
+ * The album is music's acquisition unit, so this is the Missing Episodes row's
+ * counterpart - not a track list, which would repeat one album per missing song.
+ */
+export async function getMissingAlbums(): Promise<MissingAlbum[]> {
+	return db
+		.select({
+			id: albums.id,
+			title: albums.title,
+			artistName: artists.name,
+			year: albums.year,
+			trackCount: albums.trackCount,
+			coverPath: albums.coverPath,
+			releaseMbid: albums.releaseMbid,
+			providerRefs: mediaItems.providerRefs
+		})
+		.from(albums)
+		.innerJoin(artists, eq(albums.artistId, artists.id))
+		.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
+		.where(
+			and(
+				eq(albums.monitored, true),
+				eq(albums.hasFile, false),
+				// Served by shortcuts: nothing to acquire.
+				isNull(albums.streamSource),
+				eq(artists.monitored, true)
+			)
+		)
+		.orderBy(desc(albums.year), asc(artists.name))
+		.limit(10)
+		.all()
+		.map(({ coverPath, releaseMbid, providerRefs, ...row }) => ({
+			...row,
+			hasCover: Boolean(coverPath ?? releaseMbid ?? providerRefs?.deezer)
+		}));
 }
 
 export async function getMissingEpisodes() {

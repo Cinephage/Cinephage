@@ -7,6 +7,7 @@ import type {
 	ViewMode
 } from '#lib/types/unmatched.js';
 
+import { withBase } from '#lib/paths.js';
 interface UnmatchedState {
 	files: UnmatchedFile[];
 	folders: UnmatchedFolder[];
@@ -127,7 +128,7 @@ class UnmatchedFilesStore {
 			// If in folder view, get folders instead
 			if (this.state.viewMode === 'folder') {
 				params.set('groupBy', 'show');
-				const response = await fetch(`/api/library/unmatched?${params}`);
+				const response = await fetch(withBase(`/api/library/unmatched?${params}`));
 				const result = await response.json();
 
 				if (result.success) {
@@ -140,7 +141,7 @@ class UnmatchedFilesStore {
 					this.state.error = result.error || 'Failed to load folders';
 				}
 			} else {
-				const response = await fetch(`/api/library/unmatched?${params}`);
+				const response = await fetch(withBase(`/api/library/unmatched?${params}`));
 				const result = await response.json();
 
 				if (result.success) {
@@ -232,7 +233,7 @@ class UnmatchedFilesStore {
 
 	async deleteFiles(fileIds: string[], deleteFromDisk: boolean = false) {
 		try {
-			const response = await fetch('/api/library/unmatched', {
+			const response = await fetch(withBase('/api/library/unmatched'), {
 				method: 'DELETE',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ fileIds, deleteFromDisk })
@@ -267,7 +268,7 @@ class UnmatchedFilesStore {
 		}
 	) {
 		try {
-			const response = await fetch('/api/library/unmatched/match', {
+			const response = await fetch(withBase('/api/library/unmatched/match'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -300,7 +301,7 @@ class UnmatchedFilesStore {
 	async processAll() {
 		this.state.loading = true;
 		try {
-			const response = await fetch('/api/library/unmatched', { method: 'POST' });
+			const response = await fetch(withBase('/api/library/unmatched'), { method: 'POST' });
 			const result = await response.json();
 
 			if (result.success) {

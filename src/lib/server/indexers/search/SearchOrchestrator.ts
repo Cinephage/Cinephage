@@ -47,14 +47,20 @@ import { ReleaseDeduplicator } from './ReleaseDeduplicator';
 import { ReleaseRanker } from './ReleaseRanker';
 import { ReleaseCache } from './ReleaseCache';
 import {
-	RUTRACKER_AUTOMATIC_MAX_TITLES,
+	limitedRuTrackerSeasonTitles,
 	RUTRACKER_AUTOMATIC_SEASON_CACHE_TTL_MS,
-	prefersNativeCyrillicTitles,
-	isRuTrackerIndexerName,
-	isRuTrackerHost
+	orderTitlesForCyrillicTracker,
+	prefersNativeCyrillicTitles
 } from './russian-trackers';
+import {
+	NO_INDEXER_FEATURES,
+	getFeaturesByIndexerId,
+	getIndexerFeatures,
+	type ResolvedIndexerFeatures
+} from '../features.js';
+import { TitleSearches } from './title-searches.js';
 import { parseRelease } from '../parser';
-import { extractLanguages } from '../parser/patterns/language';
+import { extractAudioLanguages } from '../parser/patterns/language';
 import {
 	rankLanguageEvidenceSet,
 	type EffectiveAudioPreference
@@ -74,6 +80,8 @@ import { tmdb } from '#lib/server/tmdb.js';
 import { db } from '#lib/server/db/index.js';
 import { movies, series } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
+import { isAiredEpisode } from '#lib/server/library/aired-episodes.js';
+import { formatEpisodePointerToken } from '#lib/server/downloads/episode-pointer.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { DANGEROUS_EXTENSIONS, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
 import { matchTitleContainment } from '#lib/server/releases/release-identity.js';
@@ -141,6 +149,23 @@ export interface EnhancedSearchResult {
 	scoringProfileId?: string;
 }
 
+/** What a running search has found so far, for when its time runs out. */
+class FoundReleases {
+	private readonly byGuid = new Map<string, ReleaseResult>();
+	searchMethod: 'id' | 'text' = 'text';
+
+	add(releases: ReleaseResult[], searchMethod: 'id' | 'text'): void {
+		this.searchMethod = searchMethod;
+		for (const release of releases) {
+			if (!this.byGuid.has(release.guid)) this.byGuid.set(release.guid, release);
+		}
+	}
+
+	get releases(): ReleaseResult[] {
+		return [...this.byGuid.values()];
+	}
+}
+
 /** Resolved options after merging with defaults */
 type ResolvedSearchOptions = Required<
 	Omit<
@@ -166,12 +191,6 @@ const DEFAULT_OPTIONS: Required<
 	timeout: getPositiveIntEnv('INDEXER_SEARCH_TIMEOUT_MS', 30_000),
 	useCache: true
 };
-
-const CYRILLIC_REGEX = /\p{Script=Cyrillic}/u;
-
-function containsCyrillic(value: string): boolean {
-	return CYRILLIC_REGEX.test(value);
-}
 
 const NON_VIDEO_ARTIFACT_TITLE_PATTERNS: RegExp[] = [
 	/\boriginal\s+soundtrack\b/i,
@@ -233,8 +252,20 @@ interface TvEpisodeCounts {
 }
 
 interface SeasonEpisodeFilterContext {
+	/**
+	 * Features of every indexer that produced these releases, resolved once per
+	 * search. These filters run on merged results, so the definition a release
+	 * came from is looked up per release rather than passed down a stack.
+	 */
+	featuresByIndexer?: Map<string, ResolvedIndexerFeatures>;
 	seasonEpisodeCount?: number;
 	seasonEpisodeCounts?: Map<number, number>;
+	/**
+	 * Episodes of the target season that have already aired. RuTracker packs
+	 * are living snapshots ("S1E1-7 из 8"), so an in-progress pack is complete
+	 * for this season when it covers every aired episode.
+	 */
+	airedEpisodeCount?: number;
 }
 
 function getPositiveIntEnv(name: string, fallback: number): number {
@@ -254,17 +285,20 @@ export class SearchOrchestrator {
 	private statusTracker: PersistentStatusTracker;
 	/** Cache for season episode counts (tmdbId:season -> count) */
 	private seasonEpisodeCountCache: Map<string, number> = new Map();
+	/** Cache for aired episode counts (tmdbId:season -> aired count or undefined) */
+	private airedEpisodeCountCache: Map<string, number | undefined> = new Map();
 	/** Cache for TV show episode counts (tmdbId -> aggregate + per-season counts) */
 	private tvEpisodeCountsCache: Map<number, TvEpisodeCounts> = new Map();
 	/** Short-lived cache for RuTracker automatic TV season searches (reduces per-episode query fan-out). */
-	private rutrackerAutomaticSeasonSearchCache: Map<
+	private automaticSeasonSearchCache: Map<
 		string,
 		{ cachedAtMs: number; releases: ReleaseResult[] }
 	> = new Map();
 	/** In-flight dedupe for identical RuTracker automatic season searches. */
-	private rutrackerAutomaticSeasonSearchInFlight: Map<string, Promise<ReleaseResult[]>> = new Map();
+	private automaticSeasonSearchInFlight: Map<string, Promise<ReleaseResult[]>> = new Map();
+	private readonly titleSearches = new TitleSearches();
 	/** Single-lane queue for RuTracker automatic season searches to avoid bursty host traffic. */
-	private rutrackerAutomaticSearchLane: Promise<void> = Promise.resolve();
+	private automaticSearchLane: Promise<void> = Promise.resolve();
 	private rateLimitRegistry: RateLimitRegistry;
 	private hostRateLimiter: HostRateLimiter;
 	private hostConcurrencyLimiter: HostConcurrencyLimiter;
@@ -381,7 +415,12 @@ export class SearchOrchestrator {
 		// Use criteriaWithSource so interactive/automatic behavior is respected.
 		// (season/episode fields are unchanged from original criteria)
 		let filtered = await this.filterByBlocklist(deduped, criteriaWithSource);
-		filtered = this.filterBySeasonEpisode(filtered, criteriaWithSource);
+		// One map per search: these filters see releases from every indexer at
+		// once, and each release's behaviour is whatever its definition declares.
+		const featuresByIndexer = await getFeaturesByIndexerId(
+			filtered.map((release) => release.indexerId)
+		);
+		filtered = this.filterBySeasonEpisode(filtered, criteriaWithSource, { featuresByIndexer });
 
 		// Filter by category match (reject releases in wrong categories).
 		// Skip for season-only TV searches: the season/episode filter already validated
@@ -588,11 +627,29 @@ export class SearchOrchestrator {
 				(await this.getSeasonEpisodeCount(enrichedCriteria));
 		}
 
+		// Season-only RuTracker searches need the aired episode count: a living
+		// pack that covers every aired episode is complete for an ongoing
+		// season, even when TMDB announces more episodes than have aired.
+		let airedEpisodeCount: number | undefined;
+		if (
+			isTvSearch(enrichedCriteria) &&
+			enrichedCriteria.season !== undefined &&
+			enrichedCriteria.episode === undefined &&
+			enrichedCriteria.tmdbId
+		) {
+			airedEpisodeCount = await this.getAiredSeasonEpisodeCount(
+				enrichedCriteria.tmdbId,
+				enrichedCriteria.season
+			);
+		}
+
 		// Filter by season/episode if specified
 		let filtered = await this.filterByBlocklist(deduped, enrichedCriteria);
 		filtered = this.filterBySeasonEpisode(filtered, enrichedCriteria, {
+			featuresByIndexer: await getFeaturesByIndexerId(filtered.map((release) => release.indexerId)),
 			seasonEpisodeCount,
-			seasonEpisodeCounts
+			seasonEpisodeCounts,
+			airedEpisodeCount
 		});
 		const afterSeasonEpisodeCount = filtered.length;
 		logger.debug(
@@ -1046,9 +1103,10 @@ export class SearchOrchestrator {
 		try {
 			const limiter = this.rateLimitRegistry.get(indexer.id);
 
-			// Atomically check and record rate limits - concurrent callers each see
-			// the updated count, preventing all-zero thundering-herd reads.
-			const rateCheck = this.hostRateLimiter.checkAndRecord(indexer.id, indexer.baseUrl, limiter);
+			// Wait here for the indexer to have room, so that the wait is not taken off
+			// the time the search has. Nothing is counted: each request the search
+			// makes takes its own slot (see waitForRequestSlot).
+			const rateCheck = this.hostRateLimiter.checkRateLimits(indexer.id, indexer.baseUrl, limiter);
 
 			if (!rateCheck.canProceed) {
 				logger.debug(
@@ -1067,9 +1125,6 @@ export class SearchOrchestrator {
 				}
 
 				await this.delay(rateCheck.waitTimeMs);
-				// Record after waiting, now that the window has advanced
-				limiter.recordRequest();
-				this.hostRateLimiter.recordRequest(indexer.baseUrl);
 			}
 
 			// Acquire a concurrency slot - limits simultaneous in-flight requests to
@@ -1093,19 +1148,28 @@ export class SearchOrchestrator {
 			const abortController = new AbortController();
 			const searchCriteria: SearchCriteria = { ...criteria, signal: abortController.signal };
 
+			const found = new FoundReleases();
 			const searchPromise = useTieredSearch
-				? this.executeWithTiering(indexer, searchCriteria)
+				? this.executeWithTiering(indexer, searchCriteria, found)
 				: this.executeSimple(indexer, searchCriteria);
 
-			const { releases, searchMethod } = await Promise.race([
+			const { releases, searchMethod, partial } = await this.withinTimeout(
 				searchPromise,
-				this.createTimeoutPromise(timeout)
-			]).finally(() => {
+				timeout,
+				found
+			).finally(() => {
 				abortController.abort();
 				this.hostConcurrencyLimiter.release(indexer.baseUrl);
 			});
 
-			await this.statusTracker.recordSuccess(indexer.id, Date.now() - startTime);
+			if (partial) {
+				logger.info(
+					{ indexer: indexer.name, resultCount: releases.length, timeoutMs: timeout },
+					'Indexer search ran out of time, keeping the results that came in'
+				);
+			} else {
+				await this.statusTracker.recordSuccess(indexer.id, Date.now() - startTime);
+			}
 
 			// Attach indexer priority to each release for Radarr-style deduplication
 			// Lower priority number = higher preference (1 is highest priority)
@@ -1197,7 +1261,8 @@ export class SearchOrchestrator {
 	/** Execute search with tiered strategy: prefer ID search, fall back to text */
 	private async executeWithTiering(
 		indexer: IIndexer,
-		criteria: SearchCriteria
+		criteria: SearchCriteria,
+		found: FoundReleases = new FoundReleases()
 	): Promise<{ releases: ReleaseResult[]; searchMethod: 'id' | 'text' }> {
 		// Check if criteria has IDs AND if the indexer supports those specific IDs
 		const indexerSupportsIds = this.indexerSupportsSearchIds(indexer, criteria);
@@ -1241,6 +1306,8 @@ export class SearchOrchestrator {
 				}
 			}
 
+			found.add(idReleases, 'id');
+
 			// An ID answer ends the search only when it holds a release that actually
 			// matches; otherwise fall through to the title search and keep both.
 			if (
@@ -1261,7 +1328,8 @@ export class SearchOrchestrator {
 					const animeAbsoluteReleases = await this.executeAnimeAbsoluteSearch(
 						indexer,
 						criteria,
-						idReleases
+						idReleases,
+						found
 					);
 					if (animeAbsoluteReleases.length > 0) {
 						return {
@@ -1290,14 +1358,14 @@ export class SearchOrchestrator {
 					: 'ID search returned no results, falling back to text search'
 			);
 
-			const fallbackReleases = await this.executeMultiTitleTextSearch(indexer, criteria);
+			const fallbackReleases = await this.executeMultiTitleTextSearch(indexer, criteria, found);
 			return { releases: [...idReleases, ...fallbackReleases], searchMethod: 'text' };
 		}
 
 		// Tier 2: Fall back to text search with multi-title support
 		// This allows text-only indexers to participate
 		// and searches with multiple titles for better regional tracker coverage
-		const allReleases = await this.executeMultiTitleTextSearch(indexer, criteria);
+		const allReleases = await this.executeMultiTitleTextSearch(indexer, criteria, found);
 
 		if (allReleases.length > 0) {
 			return { releases: allReleases, searchMethod: 'text' };
@@ -1329,7 +1397,8 @@ export class SearchOrchestrator {
 	 */
 	private async executeMultiTitleTextSearch(
 		indexer: IIndexer,
-		criteria: SearchCriteria
+		criteria: SearchCriteria,
+		found: FoundReleases = new FoundReleases()
 	): Promise<ReleaseResult[]> {
 		const rawTitles: string[] =
 			criteria.searchTitles && criteria.searchTitles.length > 0
@@ -1341,24 +1410,20 @@ export class SearchOrchestrator {
 		let titlesToSearch = [...new Set(rawTitles.map((title) => title.trim()).filter(Boolean))];
 
 		if (prefersNativeCyrillicTitles(indexer)) {
-			const nativeCyrillicTitles = titlesToSearch.filter((title) => containsCyrillic(title));
-			if (nativeCyrillicTitles.length > 0) {
-				titlesToSearch = nativeCyrillicTitles;
-			}
-
-			titlesToSearch = [...titlesToSearch].sort((a, b) => {
-				const aCyrillic = containsCyrillic(a) ? 1 : 0;
-				const bCyrillic = containsCyrillic(b) ? 1 : 0;
-				return bCyrillic - aCyrillic;
-			});
+			// Cyrillic first, then the rest. This used to discard every non-Cyrillic
+			// title, which threw away the original title even though RuTracker topics
+			// are named "Русское название / English Title" and the English query is a
+			// legitimate second try. Which languages reach this point at all is
+			// decided upstream, in the search-title builder.
+			titlesToSearch = orderTitlesForCyrillicTracker(titlesToSearch);
 		}
 
 		if (titlesToSearch.length === 0) {
 			return [];
 		}
 
-		if (this.shouldUseRuTrackerAutomaticSeasonSearch(indexer, criteria)) {
-			return this.executeRuTrackerAutomaticSeasonSearch(indexer, criteria, titlesToSearch);
+		if (await this.shouldUseAutomaticSeasonSearch(indexer, criteria)) {
+			return this.executeAutomaticSeasonSearch(indexer, criteria, titlesToSearch);
 		}
 
 		let episodeFormats: EpisodeFormat[] = [];
@@ -1386,12 +1451,7 @@ export class SearchOrchestrator {
 		const variantCriteria: SearchCriteria[] = [];
 
 		for (const title of titlesToSearch.slice(0, titleBudget)) {
-			if (episodeFormats.length > 0) {
-				const shouldTryInteractiveTvTitleOnlyFallback =
-					isTvSearch(criteria) &&
-					criteria.searchSource === 'interactive' &&
-					(criteria.season !== undefined || criteria.episode !== undefined);
-
+			if (isTvSearch(criteria)) {
 				for (const format of episodeFormats) {
 					variantCriteria.push(
 						createTextOnlyCriteria({
@@ -1402,17 +1462,25 @@ export class SearchOrchestrator {
 					);
 				}
 
-				if (shouldTryInteractiveTvTitleOnlyFallback) {
-					variantCriteria.push(
-						createTextOnlyCriteria({
-							...criteria,
-							query: title,
-							season: undefined,
-							episode: undefined,
-							preferredEpisodeFormat: undefined
-						})
-					);
-				}
+				// Token queries assume topic titles use Sxx/Eyy notation. Trackers whose
+				// titles don't (e.g. RuTracker's "Show / Сезон: 4 / Серии: 1-14 из 14")
+				// return 0 rows for them, and automatic searches have no user to retry,
+				// so always include the bare-title variant and let filterBySeasonEpisode
+				// prune the broader result set. The batch early-exit below skips this
+				// variant whenever a token variant already produced a relevant release.
+				//
+				// It is also the *only* variant when the definition declares no episode
+				// formats: there is nothing to tokenise, and a token in the query would
+				// be a guaranteed zero-row request.
+				variantCriteria.push(
+					createTextOnlyCriteria({
+						...criteria,
+						query: title,
+						season: undefined,
+						episode: undefined,
+						preferredEpisodeFormat: undefined
+					})
+				);
 			} else if (isMovieSearch(criteria)) {
 				const movieFormats = indexer.capabilities.searchFormats?.movie ?? ['standard', 'noYear'];
 				const seenMovieVariants = new Set<string>();
@@ -1481,7 +1549,11 @@ export class SearchOrchestrator {
 				? (releases: ReleaseResult[]) => this.hasRelevantReleases(releases, criteria)
 				: null;
 			const { settled } = await this.settleVariantBatch(
-				batch.map((vc) => indexer.search(vc)),
+				batch.map(async (vc) => {
+					const releases = await this.titleSearches.search(indexer, vc);
+					found.add(releases, 'text');
+					return releases;
+				}),
 				answersSearch
 			);
 
@@ -1534,17 +1606,21 @@ export class SearchOrchestrator {
 		return allReleases;
 	}
 
-	private shouldUseRuTrackerAutomaticSeasonSearch(
+	private async shouldUseAutomaticSeasonSearch(
 		indexer: IIndexer,
 		criteria: SearchCriteria
-	): boolean {
-		return (
-			isTvSearch(criteria) &&
-			criteria.season !== undefined &&
-			criteria.episode !== undefined &&
-			isRuTrackerHost(indexer.baseUrl) &&
-			isRuTrackerIndexerName(indexer.name)
-		);
+	): Promise<boolean> {
+		if (!isTvSearch(criteria) || criteria.season === undefined || criteria.episode === undefined) {
+			return false;
+		}
+
+		// The definition declares the capability; the indexer's name and base URL
+		// do not. Behind Prowlarr or Jackett the base URL is the proxy's
+		// (`.../prowlarr/<id>`), so a host test silently disabled this path for
+		// exactly the users who need it - they then issue up to five titles x four
+		// TV formats inside one search budget instead of two titles.
+		const features = await getIndexerFeatures(indexer.id);
+		return features.livingSeasonPacks;
 	}
 
 	/**
@@ -1555,7 +1631,8 @@ export class SearchOrchestrator {
 	private async executeAnimeAbsoluteSearch(
 		indexer: IIndexer,
 		criteria: SearchCriteria,
-		seenReleases: ReleaseResult[]
+		seenReleases: ReleaseResult[],
+		found: FoundReleases
 	): Promise<ReleaseResult[]> {
 		const rawTitles =
 			criteria.searchTitles && criteria.searchTitles.length > 0
@@ -1575,6 +1652,7 @@ export class SearchOrchestrator {
 			});
 			try {
 				const releases = await indexer.search(absoluteCriteria);
+				found.add(releases, 'id');
 				for (const r of releases) {
 					if (!seenGuids.has(r.guid)) {
 						seenGuids.add(r.guid);
@@ -1592,20 +1670,20 @@ export class SearchOrchestrator {
 		return newReleases;
 	}
 
-	private async executeRuTrackerAutomaticSeasonSearch(
+	private async executeAutomaticSeasonSearch(
 		indexer: IIndexer,
 		criteria: SearchCriteria,
 		titlesToSearch: string[]
 	): Promise<ReleaseResult[]> {
-		const cacheKey = this.buildRuTrackerAutomaticSeasonCacheKey(indexer, criteria, titlesToSearch);
+		const cacheKey = this.buildAutomaticSeasonCacheKey(indexer, criteria, titlesToSearch);
 		const now = Date.now();
-		const cached = this.rutrackerAutomaticSeasonSearchCache.get(cacheKey);
+		const cached = this.automaticSeasonSearchCache.get(cacheKey);
 
 		if (cached && now - cached.cachedAtMs <= RUTRACKER_AUTOMATIC_SEASON_CACHE_TTL_MS) {
 			return cached.releases;
 		}
 
-		const existingInFlight = this.rutrackerAutomaticSeasonSearchInFlight.get(cacheKey);
+		const existingInFlight = this.automaticSeasonSearchInFlight.get(cacheKey);
 		if (existingInFlight) {
 			return existingInFlight;
 		}
@@ -1613,19 +1691,26 @@ export class SearchOrchestrator {
 		const inFlightPromise = this.enqueueRuTrackerAutomaticSeasonSearch(async () => {
 			const allReleases: ReleaseResult[] = [];
 			const seenGuids = new Set<string>();
-			const limitedTitles = titlesToSearch.slice(0, RUTRACKER_AUTOMATIC_MAX_TITLES);
+			// Reserve the last slot for the Latin fallback: a plain slice drops it
+			// whenever two Cyrillic titles come first, and it is the only query that
+			// finds a topic filed under its English name.
+			const limitedTitles = limitedRuTrackerSeasonTitles(titlesToSearch);
 			let anyTitleSucceeded = false;
 
 			for (const title of limitedTitles) {
-				const seasonOnlyCriteria = createTextOnlyCriteria({
+				// RuTracker topic titles never contain Sxx/Eyy tokens ("Show / Сезон: 4 /
+				// Серии: 1-14 из 14"), so the query must be the bare title - any season
+				// token in the keywords yields 0 rows. Season/episode selection happens
+				// downstream in filterBySeasonEpisode.
+				const titleOnlyCriteria = createTextOnlyCriteria({
 					...criteria,
 					query: title,
-					episode: undefined,
-					preferredEpisodeFormat: 'standard'
+					season: undefined,
+					episode: undefined
 				});
 
 				try {
-					const releases = await indexer.search(seasonOnlyCriteria);
+					const releases = await indexer.search(titleOnlyCriteria);
 					anyTitleSucceeded = true;
 					for (const release of releases) {
 						if (!seenGuids.has(release.guid)) {
@@ -1633,6 +1718,11 @@ export class SearchOrchestrator {
 							allReleases.push(release);
 						}
 					}
+
+					// The remaining titles are fallbacks: Cyrillic first, then the
+					// original. Once a title answers, the rest are requests this tracker
+					// does not need - each one can cost a Cloudflare solve.
+					if (releases.length > 0) break;
 				} catch (error) {
 					const message = error instanceof Error ? error.message : String(error);
 					logger.debug(
@@ -1651,7 +1741,7 @@ export class SearchOrchestrator {
 			// serve "no results" for the whole TTL and never retry. Only cache when
 			// at least one query actually reached the indexer.
 			if (anyTitleSucceeded) {
-				this.rutrackerAutomaticSeasonSearchCache.set(cacheKey, {
+				this.automaticSeasonSearchCache.set(cacheKey, {
 					cachedAtMs: Date.now(),
 					releases: allReleases
 				});
@@ -1660,24 +1750,24 @@ export class SearchOrchestrator {
 			return allReleases;
 		});
 
-		this.rutrackerAutomaticSeasonSearchInFlight.set(cacheKey, inFlightPromise);
+		this.automaticSeasonSearchInFlight.set(cacheKey, inFlightPromise);
 		try {
 			return await inFlightPromise;
 		} finally {
-			this.rutrackerAutomaticSeasonSearchInFlight.delete(cacheKey);
+			this.automaticSeasonSearchInFlight.delete(cacheKey);
 		}
 	}
 
 	private enqueueRuTrackerAutomaticSeasonSearch<T>(work: () => Promise<T>): Promise<T> {
-		const queuedWork = this.rutrackerAutomaticSearchLane.then(work, work);
-		this.rutrackerAutomaticSearchLane = queuedWork.then(
+		const queuedWork = this.automaticSearchLane.then(work, work);
+		this.automaticSearchLane = queuedWork.then(
 			() => undefined,
 			() => undefined
 		);
 		return queuedWork;
 	}
 
-	private buildRuTrackerAutomaticSeasonCacheKey(
+	private buildAutomaticSeasonCacheKey(
 		indexer: IIndexer,
 		criteria: SearchCriteria,
 		titlesToSearch: string[]
@@ -1685,15 +1775,19 @@ export class SearchOrchestrator {
 		const tmdbId = 'tmdbId' in criteria ? criteria.tmdbId : undefined;
 		const tvdbId = 'tvdbId' in criteria ? criteria.tvdbId : undefined;
 		const imdbId = 'imdbId' in criteria ? criteria.imdbId : undefined;
-		const season = 'season' in criteria ? criteria.season : undefined;
 		const primaryId =
 			tmdbId?.toString() ?? tvdbId?.toString() ?? imdbId ?? criteria.query ?? 'unknown';
-		const normalizedTitles = titlesToSearch
-			.slice(0, RUTRACKER_AUTOMATIC_MAX_TITLES)
+		// Key on the same subset that is actually searched, or the cache serves a
+		// different query set than the one it was built for.
+		const normalizedTitles = limitedRuTrackerSeasonTitles(titlesToSearch)
 			.map((title) => this.normalizeForComparison(title))
 			.filter(Boolean)
 			.join('|');
-		return `${indexer.id}::${primaryId}::s${season ?? 'x'}::${normalizedTitles}`;
+		// No season component: the cached query is the bare title (season tokens are
+		// stripped before the request), so one cached result serves every episode
+		// scan of a series within the TTL. Releases stay unfiltered here; per-search
+		// season/episode selection happens downstream in filterBySeasonEpisode.
+		return `${indexer.id}::${primaryId}::${normalizedTitles}`;
 	}
 
 	/** Check if the indexer supports the specific IDs in the search criteria */
@@ -1816,11 +1910,37 @@ export class SearchOrchestrator {
 		});
 	}
 
-	/** Create a timeout promise */
-	private createTimeoutPromise(timeout: number): Promise<never> {
-		return new Promise((_, reject) =>
-			setTimeout(() => reject(new Error(`Search timeout after ${timeout}ms`)), timeout)
-		);
+	/**
+	 * The outcome of a search, or after `timeout` what it had found by then. A
+	 * search makes many requests (IDs, then titles times episode formats): one
+	 * that is slow or waits for its turn must not cost the answers of the others.
+	 */
+	private async withinTimeout(
+		search: Promise<{ releases: ReleaseResult[]; searchMethod: 'id' | 'text' }>,
+		timeout: number,
+		found: FoundReleases
+	): Promise<{ releases: ReleaseResult[]; searchMethod: 'id' | 'text'; partial?: true }> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const timedOut = new Promise<{
+			releases: ReleaseResult[];
+			searchMethod: 'id' | 'text';
+			partial: true;
+		}>((resolve, reject) => {
+			timer = setTimeout(() => {
+				const releases = found.releases;
+				if (releases.length > 0) {
+					resolve({ releases, searchMethod: found.searchMethod, partial: true });
+				} else {
+					reject(new Error(`Search timeout after ${timeout}ms`));
+				}
+			}, timeout);
+		});
+
+		try {
+			return await Promise.race([search, timedOut]);
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	/** Delay for given milliseconds */
@@ -1995,7 +2115,9 @@ export class SearchOrchestrator {
 						this.isAllowedSeasonPackForSeasonOnlySearch(
 							release,
 							episodeInfo,
-							expectedSeasonEpisodeCount
+							expectedSeasonEpisodeCount,
+							context?.airedEpisodeCount,
+							this.featuresFor(release, context)
 						)
 				)
 				.map(({ release }) => this.withFormattedSeasonPackTitle(release));
@@ -2051,16 +2173,24 @@ export class SearchOrchestrator {
 					isSingleSeasonMatch(episodeInfo) &&
 					seasonPackContainsEpisode(episodeInfo, targetEpisode)
 			);
-			const rutrackerSeasonPackPointers = seasonPackMatches
-				.filter(({ release }) => this.shouldCreateRutrackerEpisodePointer(release))
+			const seasonPackPointerReleases = seasonPackMatches
+				.filter(({ release }) =>
+					this.shouldCreateEpisodePointer(release, this.featuresFor(release, context))
+				)
 				.map(({ release, episodeInfo }) =>
 					this.createEpisodePointerRelease(release, targetEpisode, targetSeason, episodeInfo)
 				);
-			const nonRuTrackerExactReleases = allExactMatches
-				.filter(({ release }) => !this.shouldCreateRutrackerEpisodePointer(release))
+			const plainExactReleases = allExactMatches
+				.filter(
+					({ release }) =>
+						!this.shouldCreateEpisodePointer(release, this.featuresFor(release, context))
+				)
 				.map(({ release }) => release);
-			const nonRuTrackerSeasonPackReleases = seasonPackMatches
-				.filter(({ release }) => !this.shouldCreateRutrackerEpisodePointer(release))
+			const plainSeasonPackReleases = seasonPackMatches
+				.filter(
+					({ release }) =>
+						!this.shouldCreateEpisodePointer(release, this.featuresFor(release, context))
+				)
 				.map(({ release }) => release);
 
 			// Anime packs like "[01-08 END]" have episodeInfo=null and are absent from
@@ -2076,12 +2206,12 @@ export class SearchOrchestrator {
 				: [];
 
 			if (isInteractiveSearch) {
-				if (rutrackerSeasonPackPointers.length > 0) {
-					return [...nonRuTrackerExactReleases, ...rutrackerSeasonPackPointers];
+				if (seasonPackPointerReleases.length > 0) {
+					return [...plainExactReleases, ...seasonPackPointerReleases];
 				}
 
-				if (nonRuTrackerExactReleases.length > 0) {
-					return nonRuTrackerExactReleases;
+				if (plainExactReleases.length > 0) {
+					return plainExactReleases;
 				}
 
 				return [
@@ -2093,9 +2223,9 @@ export class SearchOrchestrator {
 			}
 
 			return [
-				...nonRuTrackerExactReleases,
-				...rutrackerSeasonPackPointers,
-				...nonRuTrackerSeasonPackReleases,
+				...plainExactReleases,
+				...seasonPackPointerReleases,
+				...plainSeasonPackReleases,
 				...animeUnparsedFallback
 			];
 		}
@@ -2111,25 +2241,33 @@ export class SearchOrchestrator {
 			const seasonPackMatches = parsedReleases.filter(({ episodeInfo }) =>
 				seasonPackContainsEpisode(episodeInfo, targetEpisode)
 			);
-			const rutrackerSeasonPackPointers = seasonPackMatches
-				.filter(({ release }) => this.shouldCreateRutrackerEpisodePointer(release))
+			const seasonPackPointerReleases = seasonPackMatches
+				.filter(({ release }) =>
+					this.shouldCreateEpisodePointer(release, this.featuresFor(release, context))
+				)
 				.map(({ release, episodeInfo }) =>
 					this.createEpisodePointerRelease(release, targetEpisode, undefined, episodeInfo)
 				);
-			const nonRuTrackerExactReleases = exactEpisodeMatches
-				.filter(({ release }) => !this.shouldCreateRutrackerEpisodePointer(release))
+			const plainExactReleases = exactEpisodeMatches
+				.filter(
+					({ release }) =>
+						!this.shouldCreateEpisodePointer(release, this.featuresFor(release, context))
+				)
 				.map(({ release }) => release);
-			const nonRuTrackerSeasonPackReleases = seasonPackMatches
-				.filter(({ release }) => !this.shouldCreateRutrackerEpisodePointer(release))
+			const plainSeasonPackReleases = seasonPackMatches
+				.filter(
+					({ release }) =>
+						!this.shouldCreateEpisodePointer(release, this.featuresFor(release, context))
+				)
 				.map(({ release }) => release);
 
 			if (isInteractiveSearch) {
-				if (rutrackerSeasonPackPointers.length > 0) {
-					return [...nonRuTrackerExactReleases, ...rutrackerSeasonPackPointers];
+				if (seasonPackPointerReleases.length > 0) {
+					return [...plainExactReleases, ...seasonPackPointerReleases];
 				}
 
-				if (nonRuTrackerExactReleases.length > 0) {
-					return nonRuTrackerExactReleases;
+				if (plainExactReleases.length > 0) {
+					return plainExactReleases;
 				}
 
 				return seasonPackMatches.map(({ release, episodeInfo }) =>
@@ -2137,33 +2275,49 @@ export class SearchOrchestrator {
 				);
 			}
 
-			return [
-				...nonRuTrackerExactReleases,
-				...rutrackerSeasonPackPointers,
-				...nonRuTrackerSeasonPackReleases
-			];
+			return [...plainExactReleases, ...seasonPackPointerReleases, ...plainSeasonPackReleases];
 		}
 
 		return releases;
 	}
 
-	private shouldCreateRutrackerEpisodePointer(release: ReleaseResult): boolean {
-		return isRuTrackerIndexerName(release.indexerName);
+	/**
+	 * Features of the definition the release came from. A release whose indexer
+	 * could not be resolved gets the plain behaviour, which is what an undeclared
+	 * definition asks for anyway.
+	 */
+	private featuresFor(
+		release: ReleaseResult,
+		context?: SeasonEpisodeFilterContext
+	): ResolvedIndexerFeatures {
+		return context?.featuresByIndexer?.get(release.indexerId) ?? NO_INDEXER_FEATURES;
+	}
+
+	private shouldCreateEpisodePointer(
+		release: ReleaseResult,
+		features: ResolvedIndexerFeatures
+	): boolean {
+		return features.livingSeasonPacks;
 	}
 
 	private isAllowedSeasonPackForSeasonOnlySearch(
 		release: ReleaseResult,
 		episodeInfo: NonNullable<ReturnType<typeof parseRelease>['episode']>,
-		expectedSeasonEpisodeCount?: number
+		expectedSeasonEpisodeCount: number | undefined,
+		airedEpisodeCount: number | undefined,
+		features: ResolvedIndexerFeatures
 	): boolean {
-		if (!isRuTrackerIndexerName(release.indexerName)) {
+		// Only an indexer that declares living season packs needs the completeness
+		// check: its "1..K of N" is a snapshot that grows as episodes air.
+		if (!features.livingSeasonPacks) {
 			return true;
 		}
 
-		const isCompleted = this.isCompletedRuTrackerSeasonPack(
+		const isCompleted = this.isCompleteLivingSeasonPack(
 			release.title,
 			episodeInfo,
-			expectedSeasonEpisodeCount
+			expectedSeasonEpisodeCount,
+			airedEpisodeCount
 		);
 
 		if (!isCompleted) {
@@ -2171,7 +2325,8 @@ export class SearchOrchestrator {
 				{
 					title: release.title,
 					indexer: release.indexerName,
-					expectedSeasonEpisodeCount
+					expectedSeasonEpisodeCount,
+					airedEpisodeCount
 				},
 				'[SearchOrchestrator] Rejecting incomplete pointer-indexer season pack for season-only search'
 			);
@@ -2180,10 +2335,11 @@ export class SearchOrchestrator {
 		return isCompleted;
 	}
 
-	private isCompletedRuTrackerSeasonPack(
+	private isCompleteLivingSeasonPack(
 		title: string,
 		episodeInfo: NonNullable<ReturnType<typeof parseRelease>['episode']>,
-		expectedSeasonEpisodeCount?: number
+		expectedSeasonEpisodeCount?: number,
+		airedEpisodeCount?: number
 	): boolean {
 		if (!episodeInfo.isSeasonPack) {
 			return false;
@@ -2206,7 +2362,8 @@ export class SearchOrchestrator {
 				? expectedSeasonEpisodeCount
 				: explicitTotal;
 
-		// For pointer-indexer season-pack grabs we require a verifiable complete-season signal.
+		// For pointer-indexer season-pack grabs we require a verifiable
+		// complete-season signal.
 		if (expectedTotal === undefined || expectedTotal <= 0) {
 			return false;
 		}
@@ -2215,18 +2372,33 @@ export class SearchOrchestrator {
 			return false;
 		}
 
-		const maxCoveredEpisode = coveredEpisodes[coveredEpisodes.length - 1];
-		if (maxCoveredEpisode !== expectedTotal || coveredEpisodes.length !== expectedTotal) {
-			return false;
-		}
-
-		for (let episodeNumber = 1; episodeNumber <= expectedTotal; episodeNumber++) {
-			if (coveredEpisodes[episodeNumber - 1] !== episodeNumber) {
+		// The covered range must be a contiguous 1..N prefix; holes are never
+		// a valid season pack.
+		for (let index = 0; index < coveredEpisodes.length; index++) {
+			if (coveredEpisodes[index] !== index + 1) {
 				return false;
 			}
 		}
 
-		return true;
+		const coveredCount = coveredEpisodes.length;
+		if (coveredCount > expectedTotal) {
+			return false;
+		}
+
+		if (coveredCount === expectedTotal) {
+			return true;
+		}
+
+		// RuTracker topics are updated in place while a season airs: "S1E1-7
+		// из 8" is the complete pack for an ongoing season until E8 airs. Accept
+		// it when it covers every episode that has already aired, and only when
+		// that aired count is known (TMDB alone only knows the announced total,
+		// which would keep rejecting living packs forever).
+		return (
+			typeof airedEpisodeCount === 'number' &&
+			airedEpisodeCount > 0 &&
+			airedEpisodeCount <= coveredCount
+		);
 	}
 
 	private titleLooksLikeMultiSeasonPack(title: string): boolean {
@@ -2240,9 +2412,19 @@ export class SearchOrchestrator {
 	}
 
 	private extractExplicitSeasonEpisodeTotal(title: string): number | undefined {
+		// RuTracker titles state the total in Russian, and the shape depends on
+		// whether the title filters rewrote the episode words:
+		//   "Сезон: 4 / Серии: 1-14 из 14"   (Cyrillic retained, the live shape)
+		//   "S4E1-14 из 14"                  (episode tokens, older shapes)
+		// Both the Russian episode word and the Russian "из" have to match, or a
+		// complete season pack cannot be verified and every season-only search on
+		// a living-pack indexer returns nothing.
 		const patterns = [
-			/\bepisodes?\s*:\s*\d{1,3}\s*[-–]\s*\d{1,3}\s*of\s*(\d{1,3})\b/iu,
-			/\bS\d{1,2}E\d{1,3}\s*[-–]\s*\d{1,3}\s*of\s*(\d{1,3})\b/iu,
+			// A Cyrillic word start has no \b (JS word boundaries are ASCII), so the
+			// leading boundary is a lookbehind, the way the definition's own filters
+			// spell it.
+			/(?<![А-Яа-яЁё\w])(?:episodes?|серии|серия|эпизоды)\s*:\s*\d{1,3}\s*[-–]\s*\d{1,3}\s*(?:of|из)\s*(\d{1,3})\b/iu,
+			/\bS\d{1,2}E\d{1,3}\s*[-–]\s*\d{1,3}\s*(?:of|из)\s*(\d{1,3})\b/iu,
 			/\bS\d{1,2}E\d{1,3}\s*[-–]\s*\d{1,3}\s+(\d{1,3})\b/iu
 		];
 		for (const pattern of patterns) {
@@ -2269,7 +2451,7 @@ export class SearchOrchestrator {
 		episodeInfo: NonNullable<ReturnType<typeof parseRelease>['episode']>
 	): ReleaseResult {
 		const season = targetSeason ?? episodeInfo.season;
-		const episodeToken = this.formatEpisodeToken(season, targetEpisode);
+		const episodeToken = formatEpisodePointerToken(season, targetEpisode);
 		const readablePointer =
 			season === undefined
 				? `Episode ${targetEpisode}`
@@ -2315,13 +2497,6 @@ export class SearchOrchestrator {
 			...release,
 			title: formatted
 		};
-	}
-
-	private formatEpisodeToken(season: number | undefined, episode: number): string {
-		if (season === undefined || season < 0) {
-			return `E${String(episode).padStart(2, '0')}`;
-		}
-		return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
 	}
 
 	/**
@@ -2622,7 +2797,7 @@ export class SearchOrchestrator {
 	 * behaves identically regardless of which pipeline scores the release.
 	 */
 	private titleMatchesPreferredLanguage(title: string, preferredBase: string): boolean {
-		const { languages } = extractLanguages(title);
+		const { languages } = extractAudioLanguages(title);
 		return languages.some(
 			(code) => normalizeLanguageCode(code).split('-')[0].toLowerCase() === preferredBase
 		);
@@ -2630,7 +2805,7 @@ export class SearchOrchestrator {
 
 	/**
 	 * Boost releases that match the preferred audio language (rank path).
-	 * Uses extractLanguages() to detect language from release titles.
+	 * Uses extractAudioLanguages() to detect language from release titles.
 	 * Matching releases are returned as new copies with inflated seeders so the
 	 * ReleaseRanker (which weights seeders at 0.4) ranks them above non-matching
 	 * ones. Input objects are never mutated and non-matching releases pass through.
@@ -2756,7 +2931,7 @@ export class SearchOrchestrator {
 
 		for (const tag of release.languages ?? []) push(tag);
 		for (const tag of release.parsed?.languages ?? []) push(tag);
-		for (const tag of extractLanguages(release.title).languages) push(tag);
+		for (const tag of extractAudioLanguages(release.title).languages) push(tag);
 		return tokens;
 	}
 
@@ -3409,6 +3584,56 @@ export class SearchOrchestrator {
 		}
 
 		return undefined;
+	}
+
+	/**
+	 * Aired episode count for a season, from TMDB's own episode list.
+	 *
+	 * The season endpoint returns every episode with its `air_date`
+	 * (developer.themoviedb.org/reference/tv-season-details), so the count of
+	 * episodes on or before today is the authoritative "how many have aired"
+	 * signal - the announced `episode_count` is what makes RuTracker's living
+	 * packs ("S1E1-7 из 8") look incomplete while the season is still airing.
+	 *
+	 * The local library is deliberately not used: a stale or partially
+	 * refreshed show undercounts and would accept a pack one episode early.
+	 * Returns undefined when TMDB has no episode list, which keeps the strict
+	 * completeness rule rather than guessing.
+	 */
+	private async getAiredSeasonEpisodeCount(
+		tmdbId: number,
+		seasonNumber: number
+	): Promise<number | undefined> {
+		const cacheKey = `${tmdbId}:${seasonNumber}`;
+		if (this.airedEpisodeCountCache.has(cacheKey)) {
+			return this.airedEpisodeCountCache.get(cacheKey);
+		}
+
+		try {
+			const season = await tmdb.getSeason(tmdbId, seasonNumber);
+			const episodes = season.episodes ?? [];
+			if (episodes.length === 0) {
+				this.airedEpisodeCountCache.set(cacheKey, undefined);
+				return undefined;
+			}
+
+			const aired = episodes.filter(
+				(episode) => episode.episode_number > 0 && isAiredEpisode(episode.air_date)
+			).length;
+			const result = aired > 0 ? aired : undefined;
+			this.airedEpisodeCountCache.set(cacheKey, result);
+			return result;
+		} catch (error) {
+			logger.debug(
+				{
+					tmdbId,
+					seasonNumber,
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'Failed to count aired season episodes from TMDB'
+			);
+			return undefined;
+		}
 	}
 
 	/**

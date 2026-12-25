@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { onMount } from 'svelte';
+	import type { KindFilter } from '#lib/media-kinds/registry.js';
 	import { goto } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
@@ -54,7 +56,15 @@
 	let loading = $state(false);
 	let loadError = $state<string | null>(null);
 	let clientId = $state('');
+	// Unmatched-file matching is a video-only flow; music imports as album
+	// folders, so this card's filter stays the video pair plus 'all'.
 	let mediaType = $state<'all' | 'movie' | 'tv'>('all');
+
+	// The shared activity filters are kind-wide; this card narrows anything
+	// that is not the video pair back to 'all'.
+	function toVideoFilter(value: KindFilter): 'all' | 'movie' | 'tv' {
+		return value === 'movie' || value === 'tv' ? value : 'all';
+	}
 	let search = $state('');
 	let startDate = $state<string | undefined>(undefined);
 	let endDate = $state<string | undefined>(undefined);
@@ -183,7 +193,7 @@
 		}
 	});
 	$effect(() => {
-		const incoming = filters.mediaType ?? 'all';
+		const incoming = toVideoFilter(filters.mediaType ?? 'all');
 		if (incoming !== lastExternalMediaType) {
 			lastExternalMediaType = incoming;
 			mediaType = incoming;
@@ -376,7 +386,7 @@
 	function openWizardEntries(entries: { clientId: string; hash: string }[]) {
 		if (entries.length === 0) return;
 		const value = encodeURIComponent(entries.map((e) => `${e.clientId}:${e.hash}`).join(','));
-		void goto(`/library/import?unmatched=${value}`);
+		void goto(resolvePath(`/library/import?unmatched=${value}`));
 	}
 
 	// Import needs real bytes on disk to review - there's nothing to show the
@@ -540,7 +550,7 @@
 
 	onMount(() => {
 		clientId = filters.downloadClientId ?? '';
-		mediaType = filters.mediaType ?? 'all';
+		mediaType = toVideoFilter(filters.mediaType ?? 'all');
 		search = filters.search ?? '';
 		startDate = filters.startDate;
 		endDate = filters.endDate;
@@ -564,7 +574,7 @@
 		<div class="flex flex-wrap items-center gap-2">
 			<div class="form-control min-w-50 flex-1 sm:max-w-64">
 				<div class="group relative">
-					<div class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2">
+					<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 						<Search
 							class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
 						/>
@@ -578,7 +588,7 @@
 					/>
 				</div>
 			</div>
-			<span class="h-4 w-px bg-base-content/15"></span>
+			<span class="hidden h-4 w-px bg-base-content/15 sm:block"></span>
 			<div class="join">
 				<button
 					class="btn join-item btn-sm {mediaType === 'all' ? 'btn-primary' : 'btn-ghost'}"
@@ -612,7 +622,7 @@
 				</button>
 			</div>
 			{#if downloadClients.length > 0}
-				<span class="h-4 w-px bg-base-content/15"></span>
+				<span class="hidden h-4 w-px bg-base-content/15 sm:block"></span>
 				<select
 					class="select w-38 border-base-content/20 bg-base-200 select-sm sm:w-auto"
 					bind:value={clientId}
@@ -649,9 +659,9 @@
 				class="mt-3 grid gap-4 border-t border-base-content/10 pt-4 md:grid-cols-2 lg:grid-cols-3"
 			>
 				<div class="space-y-2">
-					<label class="text-sm font-medium" for="unmatched-status-filter"
-						>{m.common_status()}</label
-					>
+					<label class="text-sm font-medium" for="unmatched-status-filter">
+						{m.common_status()}
+					</label>
 					<select
 						id="unmatched-status-filter"
 						class="select-bordered select w-full select-sm"
@@ -670,9 +680,9 @@
 					</select>
 				</div>
 				<div class="space-y-2">
-					<label class="text-sm font-medium" for="unmatched-protocol-filter"
-						>{m.activity_detail_protocol()}</label
-					>
+					<label class="text-sm font-medium" for="unmatched-protocol-filter">
+						{m.activity_detail_protocol()}
+					</label>
 					<select
 						id="unmatched-protocol-filter"
 						class="select-bordered select w-full select-sm"
@@ -691,9 +701,9 @@
 					</select>
 				</div>
 				<div class="space-y-2">
-					<label class="text-sm font-medium" for="unmatched-resolution-filter"
-						>{m.activity_filters_resolution()}</label
-					>
+					<label class="text-sm font-medium" for="unmatched-resolution-filter">
+						{m.activity_filters_resolution()}
+					</label>
 					<select
 						id="unmatched-resolution-filter"
 						class="select-bordered select w-full select-sm"
@@ -710,9 +720,9 @@
 					</select>
 				</div>
 				<div class="space-y-2 md:col-span-2">
-					<label class="text-sm font-medium" for="unmatched-start-date"
-						>{m.activity_filters_dateRange()}</label
-					>
+					<label class="text-sm font-medium" for="unmatched-start-date">
+						{m.activity_filters_dateRange()}
+					</label>
 					<div class="flex flex-wrap items-center gap-2">
 						<input
 							id="unmatched-start-date"
@@ -746,11 +756,11 @@
 				onFilterRemove={removeUnmatchedFilter}
 				onClearAll={clearAllUnmatchedFilters}
 			/>
-			<div class="mt-3 flex flex-wrap items-center gap-2">
-				<span class="text-sm font-bold tracking-wide text-base-content/70"
-					>{m.activity_queue_bulkActionsHeading()}</span
-				>
-				<div class="divider m-0 divider-horizontal h-6"></div>
+			<div class="flex flex-wrap items-center gap-2">
+				<span class="text-sm font-bold tracking-wide text-base-content/70">
+					{m.activity_queue_bulkActionsHeading()}
+				</span>
+				<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 
 				{#if selected.size > 0}
 					<span class="text-xs text-base-content/60">
@@ -819,11 +829,14 @@
 			<Loader2 class="h-8 w-8 animate-spin" />
 		</div>
 	{:else if items.length === 0}
-		<div class="py-12 text-center text-base-content/60">
-			<Unlink class="mx-auto mb-4 h-12 w-12 opacity-40" />
-			<p class="text-lg font-medium">
+		<div class="py-20 text-center">
+			<Unlink class="mx-auto mb-4 h-12 w-12 text-base-content/15" />
+			<p class="font-medium text-base-content/60">
 				{search ? m.activity_unmatched_noFilterResults() : m.activity_unmatched_empty()}
 			</p>
+			{#if !search}
+				<p class="mt-1 text-sm text-base-content/40">{m.activity_table_noActivityHint()}</p>
+			{/if}
 		</div>
 	{:else}
 		<div class="text-sm text-base-content/70">
@@ -858,15 +871,19 @@
 						class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
 					>
 						<th class="w-10 px-2">
-							<input
-								type="checkbox"
-								class="checkbox checkbox-xs checkbox-primary"
-								checked={allSelected}
-								onchange={toggleSelectAll}
-								aria-label={m.activity_unmatched_selectAll()}
-							/>
+							<label
+								class="flex min-h-8 min-w-8 cursor-pointer items-center justify-center sm:min-h-0 sm:min-w-0"
+							>
+								<input
+									type="checkbox"
+									class="checkbox checkbox-sm checkbox-primary sm:checkbox-xs"
+									checked={allSelected}
+									onchange={toggleSelectAll}
+									aria-label={m.activity_unmatched_selectAll()}
+								/>
+							</label>
 						</th>
-						<th class="w-8 px-1"><span class="sr-only">Expand</span></th>
+
 						<th
 							class="cursor-pointer px-2 select-none hover:bg-base-300/40"
 							onclick={() => handleSort('status')}
@@ -928,24 +945,28 @@
 							onclick={() => toggleExpand(item.hash)}
 						>
 							<td class="w-10 px-2" onclick={(e) => e.stopPropagation()}>
-								<input
-									type="checkbox"
-									class="checkbox checkbox-xs checkbox-primary"
-									checked={selected.has(item.hash)}
-									onchange={() => toggleSelect(item.hash)}
-									aria-label={item.name}
-								/>
-							</td>
-							<td class="px-1">
-								<ChevronRight
-									class="h-3.5 w-3.5 shrink-0 text-base-content/30 transition-transform {expandedHash ===
-									item.hash
-										? 'rotate-90'
-										: ''}"
-								/>
+								<label
+									class="flex min-h-8 min-w-8 cursor-pointer items-center justify-center sm:min-h-0 sm:min-w-0"
+								>
+									<input
+										type="checkbox"
+										class="checkbox checkbox-sm checkbox-primary sm:checkbox-xs"
+										checked={selected.has(item.hash)}
+										onchange={() => toggleSelect(item.hash)}
+										aria-label={item.name}
+									/>
+								</label>
 							</td>
 							<td class="px-2">
-								{@render statusCell(item)}
+								<div class="flex items-center gap-1">
+									<ChevronRight
+										class="h-3.5 w-3.5 shrink-0 text-base-content/30 transition-transform {expandedHash ===
+										item.hash
+											? 'rotate-90'
+											: ''}"
+									/>
+									{@render statusCell(item)}
+								</div>
 							</td>
 							<td>
 								<div class="max-w-28 truncate font-medium sm:max-w-48" title={item.name}>
@@ -975,13 +996,13 @@
 								{#if item.attachable}
 									<span class="text-sm">{item.attachable.title}</span>
 								{:else if item.suggestion}
-									<span class="text-sm"
-										>{item.suggestion.title}{#if item.suggestion.year}
+									<span class="text-sm">
+										{item.suggestion.title}{#if item.suggestion.year}
 											({item.suggestion.year}){/if}
-										<span class="text-base-content/50"
-											>· {Math.round(item.suggestion.confidence * 100)}%</span
-										></span
-									>
+										<span class="text-base-content/50">
+											· {Math.round(item.suggestion.confidence * 100)}%
+										</span>
+									</span>
 								{:else}
 									<span class="text-base-content/40">{m.activity_unmatched_noMatch()}</span>
 								{/if}
@@ -1000,18 +1021,20 @@
 											<div class="flex flex-wrap items-center gap-1.5 text-sm">
 												<span
 													class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>{idLabel(item.protocol)}</span
 												>
-												<span class="rounded bg-base-100 px-2 py-1 font-mono text-xs"
-													>{item.hash}</span
-												>
+													{idLabel(item.protocol)}
+												</span>
+												<span class="rounded bg-base-100 px-2 py-1 font-mono text-xs">
+													{item.hash}
+												</span>
 											</div>
 											{#if item.category}
 												<div class="text-sm">
 													<span
 														class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-														>{m.activity_unmatched_detailCategory()}</span
 													>
+														{m.activity_unmatched_detailCategory()}
+													</span>
 													<span class="rounded bg-base-100 px-2 py-1">{item.category}</span>
 												</div>
 											{/if}
@@ -1019,11 +1042,12 @@
 												<div class="text-sm">
 													<span
 														class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-														>{m.common_added()}</span
 													>
-													<span class="rounded bg-base-100 px-2 py-1" title={item.date}
-														>{formatRelativeTime(item.date)}</span
-													>
+														{m.common_added()}
+													</span>
+													<span class="rounded bg-base-100 px-2 py-1" title={item.date}>
+														{formatRelativeTime(item.date)}
+													</span>
 												</div>
 											{/if}
 
@@ -1033,7 +1057,7 @@
 												>
 													{#if item.attachable && item.progress >= 1}
 														<button
-															class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-xs hover:bg-base-200"
+															class="btn gap-1.5 border border-base-content/15 bg-base-100 btn-sm hover:bg-base-200 sm:btn-xs"
 															onclick={() => attachItems([item])}
 															disabled={attaching}
 															aria-label={m.activity_unmatched_attach()}
@@ -1076,9 +1100,9 @@
 										<div
 											class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 										>
-											<span class="mr-2 font-semibold text-base-content/50"
-												>{m.activity_unmatched_detailRelease()}</span
-											>
+											<span class="mr-2 font-semibold text-base-content/50">
+												{m.activity_unmatched_detailRelease()}
+											</span>
 											<span class="text-base-content/80">{item.name}</span>
 										</div>
 
@@ -1091,9 +1115,9 @@
 												<div
 													class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 												>
-													<span class="font-medium text-base-content/55"
-														>{m.activity_table_quality()}</span
-													>
+													<span class="font-medium text-base-content/55">
+														{m.activity_table_quality()}
+													</span>
 													<div class="flex flex-wrap justify-end gap-1">
 														{#each qualityBadges(item) as badge (badge)}
 															<span class="badge badge-outline badge-xs">{badge}</span>
@@ -1104,9 +1128,9 @@
 											<div
 												class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 											>
-												<span class="font-medium text-base-content/55"
-													>{m.activity_table_group()}</span
-												>
+												<span class="font-medium text-base-content/55">
+													{m.activity_table_group()}
+												</span>
 												<span class="text-base-content/70">{item.releaseGroup || '-'}</span>
 											</div>
 											<div
@@ -1116,14 +1140,15 @@
 												<span class="font-semibold">{formatBytes(item.size)}</span>
 											</div>
 											<div class="flex items-center justify-between px-3 py-2 text-sm">
-												<span class="font-medium text-base-content/55"
-													>{m.activity_unmatched_colClient()}</span
-												>
-												<span class="text-base-content/70"
-													>{item.clientName}
-													<span class="text-base-content/40">({protocolLabels[item.protocol]})</span
-													></span
-												>
+												<span class="font-medium text-base-content/55">
+													{m.activity_unmatched_colClient()}
+												</span>
+												<span class="text-base-content/70">
+													{item.clientName}
+													<span class="text-base-content/40">
+														({protocolLabels[item.protocol]})
+													</span>
+												</span>
 											</div>
 										</div>
 
@@ -1131,9 +1156,9 @@
 											<div
 												class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50"
-													>{m.activity_unmatched_detailSavePath()}</span
-												>
+												<span class="mr-2 font-semibold text-base-content/50">
+													{m.activity_unmatched_detailSavePath()}
+												</span>
 												<span class="text-base-content/80">{item.savePath}</span>
 											</div>
 										{/if}
@@ -1142,30 +1167,30 @@
 											<div
 												class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 text-sm"
 											>
-												<span class="mr-2 font-semibold text-base-content/50"
-													>{m.activity_unmatched_detailLibraryMatch()}</span
-												>
-												<span class="text-base-content/80"
-													>{item.attachable.title} · {item.attachable.mediaType === 'movie'
+												<span class="mr-2 font-semibold text-base-content/50">
+													{m.activity_unmatched_detailLibraryMatch()}
+												</span>
+												<span class="text-base-content/80">
+													{item.attachable.title} · {item.attachable.mediaType === 'movie'
 														? m.common_movies()
-														: m.common_tvShows()} · tmdb:{item.attachable.tmdbId}</span
-												>
+														: m.common_tvShows()} · tmdb:{item.attachable.tmdbId}
+												</span>
 											</div>
 										{:else if item.suggestion}
 											<div
 												class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 text-sm"
 											>
-												<span class="mr-2 font-semibold text-base-content/50"
-													>{m.activity_unmatched_detailSuggestedMatch()}</span
-												>
-												<span class="text-base-content/80"
-													>{item.suggestion.title}
+												<span class="mr-2 font-semibold text-base-content/50">
+													{m.activity_unmatched_detailSuggestedMatch()}
+												</span>
+												<span class="text-base-content/80">
+													{item.suggestion.title}
 													{#if item.suggestion.year}({item.suggestion.year}){/if} · {item.suggestion
 														.mediaType === 'movie'
 														? m.common_movies()
 														: m.common_tvShows()} · {Math.round(item.suggestion.confidence * 100)}%
-													· tmdb:{item.suggestion.tmdbId}</span
-												>
+													· tmdb:{item.suggestion.tmdbId}
+												</span>
 											</div>
 										{/if}
 									</div>
@@ -1180,7 +1205,7 @@
 							<td colspan={10} class="border-t border-base-content/8 py-2">
 								<div class="flex items-center justify-center gap-2">
 									<button
-										class="btn btn-ghost btn-xs"
+										class="btn btn-ghost btn-sm sm:btn-xs"
 										disabled={page <= 1 || loading}
 										onclick={() => {
 											page -= 1;
@@ -1191,7 +1216,7 @@
 									</button>
 									<span class="text-xs text-base-content/60">{page} / {totalPages}</span>
 									<button
-										class="btn btn-ghost btn-xs"
+										class="btn btn-ghost btn-sm sm:btn-xs"
 										disabled={page >= totalPages || loading}
 										onclick={() => {
 											page += 1;

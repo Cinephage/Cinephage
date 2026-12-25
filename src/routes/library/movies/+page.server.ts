@@ -8,7 +8,7 @@ import {
 	downloadQueue,
 	storageInsights
 } from '#lib/server/db/schema.js';
-import { eq, and, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { eq, and, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import type { LibraryMovie, MovieFile, QualityProfileSummary } from '#lib/types/library.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
@@ -41,9 +41,12 @@ export const load: PageServerLoad = async ({ url }) => {
 		const defaultLibrary =
 			availableLibraries.find((library) => library.isDefault) ?? availableLibraries[0] ?? null;
 		const selectedLibrary =
-			availableLibraries.find(
-				(library) => library.slug === requestedLibraryScope || library.id === requestedLibraryScope
-			) ?? defaultLibrary;
+			requestedLibraryScope === 'all'
+				? null
+				: (availableLibraries.find(
+						(library) =>
+							library.slug === requestedLibraryScope || library.id === requestedLibraryScope
+					) ?? defaultLibrary);
 		const hasSubLibraries = availableLibraries.some((library) => !library.isDefault);
 		const isSubLibraryScope = Boolean(selectedLibrary && !selectedLibrary.isDefault);
 
@@ -56,7 +59,6 @@ export const load: PageServerLoad = async ({ url }) => {
 				title: movies.title,
 				originalTitle: movies.originalTitle,
 				year: movies.year,
-				overview: movies.overview,
 				posterPath: movies.posterPath,
 				backdropPath: movies.backdropPath,
 				runtime: movies.runtime,
@@ -226,7 +228,8 @@ export const load: PageServerLoad = async ({ url }) => {
 				isDefault: scoringProfiles.isDefault,
 				isBuiltIn: scoringProfiles.isBuiltIn
 			})
-			.from(scoringProfiles);
+			.from(scoringProfiles)
+			.where(ne(scoringProfiles.mediaKind, 'music'));
 
 		const resolvedDefaultId =
 			dbProfiles.find((p) => !p.isBuiltIn && p.isDefault)?.id ??
@@ -367,7 +370,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			insightContext,
 			filters: {
 				sort,
-				library: selectedLibrary?.slug ?? '',
+				library: requestedLibraryScope === 'all' ? 'all' : (selectedLibrary?.slug ?? ''),
 				monitored,
 				fileStatus,
 				qualityProfile: effectiveQualityProfileFilter,
@@ -449,10 +452,12 @@ export const actions: Actions = {
 			const defaultLibrary =
 				availableLibraries.find((library) => library.isDefault) ?? availableLibraries[0] ?? null;
 			const selectedLibrary =
-				availableLibraries.find(
-					(library) =>
-						library.slug === requestedLibraryScope || library.id === requestedLibraryScope
-				) ?? defaultLibrary;
+				requestedLibraryScope === 'all'
+					? null
+					: (availableLibraries.find(
+							(library) =>
+								library.slug === requestedLibraryScope || library.id === requestedLibraryScope
+						) ?? defaultLibrary);
 
 			if (!selectedLibrary) {
 				await db.update(movies).set({ monitored });

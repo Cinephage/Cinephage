@@ -1,5 +1,6 @@
 import type { UnifiedActivity } from '#lib/types/activity.js';
 import type { MonitoringHistoryRecord } from './types';
+import type { SwarmHealth } from '#lib/types/queue.js';
 
 type QueueMediaInfo = Pick<
 	UnifiedActivity,
@@ -11,6 +12,8 @@ type QueueMediaInfo = Pick<
 	| 'seriesTitle'
 	| 'seasonNumber'
 	| 'episodeNumber'
+	| 'artistId'
+	| 'artistName'
 >;
 
 interface QueueActivityProjectionInput {
@@ -33,6 +36,7 @@ interface QueueActivityProjectionInput {
 	errorMessage?: string | null;
 	lastAttemptAt?: string | null;
 	isUpgrade?: boolean | null;
+	swarmHealth?: SwarmHealth | null;
 }
 
 function mapQueueStatus(status: string): UnifiedActivity['status'] {
@@ -148,6 +152,8 @@ export function projectQueueActivity(
 		seriesTitle: mediaInfo.seriesTitle,
 		seasonNumber: mediaInfo.seasonNumber,
 		episodeNumber: mediaInfo.episodeNumber,
+		artistId: mediaInfo.artistId,
+		artistName: mediaInfo.artistName,
 		episodeIds: download.episodeIds ?? undefined,
 		releaseTitle: download.title,
 		quality: download.quality ?? null,
@@ -160,6 +166,7 @@ export function projectQueueActivity(
 		status,
 		queueStatus: download.status,
 		statusReason: download.errorMessage ?? undefined,
+		swarmHealth: download.swarmHealth ?? undefined,
 		downloadProgress: Math.round((Number(download.progress) || 0) * 100),
 		isUpgrade: download.isUpgrade ?? false,
 		timeline,

@@ -16,10 +16,12 @@ import {
 	episodeFiles,
 	downloadHistory
 } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { GrabRequest, ResolvedContext, HandlerResult } from '../grab-types.js';
+import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
 
 const logger = createChildLogger({ module: 'NzbStreamingHandler' });
 const parser = new ReleaseParser();
@@ -85,7 +87,8 @@ export class NzbStreamingHandler {
 
 		if (!nzbContent) {
 			try {
-				const response = await fetch(release.downloadUrl);
+				// The release URL is third-party data; validate and pin it.
+				const response = await fetchWithTimeout(release.downloadUrl, { method: 'GET' });
 				if (response.ok) {
 					nzbContent = Buffer.from(await response.arrayBuffer());
 				}
@@ -286,6 +289,7 @@ export class NzbStreamingHandler {
 			}
 
 			if (createdFiles.length > 0) {
+				await refreshEpisodeCounts(seriesId);
 				await db.insert(downloadHistory).values({
 					title: release.title,
 					indexerId: release.indexerId,

@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
+	import { setContext } from 'svelte';
 	import type { EpisodeFileInfo } from './+page.server';
 	import {
 		LibrarySeriesHeader,
@@ -48,6 +50,18 @@
 	import { ACTIVE_DOWNLOAD_STATUSES } from '#lib/types/queue.js';
 
 	let { data }: { data: PageData } = $props();
+
+	// Episodes carry no time of their own - the schedule lives on the series.
+	// Publish it once here so the accordion rows can read it without
+	// threading two more props through every layer.
+	setContext('series-air-schedule', {
+		get time() {
+			return (data.series as { airTime?: string | null }).airTime ?? null;
+		},
+		get tz() {
+			return (data.series as { airTz?: string | null }).airTz ?? null;
+		}
+	});
 
 	// Viewer accounts browse a read-only library; admin controls stay hidden.
 	const isAdminUser = $derived(data.user?.role === 'admin');
@@ -139,7 +153,7 @@
 			(providers.anilist && !refs.anilist) || (providers.mal && !refs.mal);
 		if (!missingEnabledProvider) return;
 
-		fetch(`/api/library/series/${forSeriesId}/anime-refs`)
+		fetch(withBase(`/api/library/series/${forSeriesId}/anime-refs`))
 			.then((res) => (res.ok ? res.json() : null))
 			.then((body: { providerRefs?: Record<string, string> } | null) => {
 				if (body?.providerRefs && seriesState && seriesState.id === forSeriesId) {
@@ -183,7 +197,7 @@
 		'file:removed': { fileId: string; episodeIds: string[] };
 		'search:started': { seriesId: string };
 		'search:completed': { seriesId: string };
-	}>(() => `/api/library/series/${series.id}/stream`, {
+	}>(() => withBase(`/api/library/series/${series.id}/stream`), {
 		'media:updated': (payload) => {
 			seriesState = payload.series;
 			seasonsState = payload.seasons;
@@ -750,19 +764,24 @@
 		isSaving = true;
 		try {
 			const episodeGroupChanged =
-				editData.episodeGroupId !== undefined &&
-				editData.episodeGroupId !== (series.episodeGroupId ?? null);
+				(editData.episodeOrdering !== undefined &&
+					editData.episodeOrdering !== (series.episodeOrdering ?? 'tmdb')) ||
+				(editData.episodeGroupId !== undefined &&
+					editData.episodeGroupId !== (series.episodeGroupId ?? null));
 
 			const result = await updateSeries(series.id, editData as unknown as Record<string, unknown>);
 
 			series.monitored = editData.monitored;
 			series.scoringProfileId = editData.scoringProfileId;
+			series.desiredResolution = editData.desiredResolution;
+			series.maxResolution = editData.maxResolution;
 			series.seasonFolder = editData.seasonFolder;
 			series.seriesType = editData.seriesType;
 			series.wantsSubtitles = editData.wantsSubtitles;
 			series.languageProfileId = editData.languageProfileId;
 
 			if (episodeGroupChanged) {
+				series.episodeOrdering = editData.episodeOrdering ?? series.episodeOrdering;
 				series.episodeGroupId = editData.episodeGroupId ?? null;
 				// Full page reload needed since all seasons/episodes were rebuilt
 				toasts.info('Episode ordering updated. Reloading page...');
@@ -801,7 +820,7 @@
 				if (removeFromLibrary) {
 					toasts.success(m.toast_library_tvDetail_seriesRemoved());
 					// Navigate to library since the series no longer exists
-					window.location.href = '/library/tv';
+					window.location.href = withBase('/library/tv');
 				} else {
 					toasts.success(
 						deleteFiles
@@ -856,7 +875,9 @@
 			const result = await deleteSeason(deletingSeasonId, deleteFiles);
 
 			if (result.success) {
-				toasts.success(m.toast_library_tvDetail_seasonFilesDeleted());
+				toasts.success(
+					deleteFiles ? m.toast_library_tvDetail_seasonFilesDeleted() : m.library_filesUnmatched()
+				);
 				// Mark all episodes in this season as missing
 				const updatedSeasons = seasons.map((s) =>
 					s.id === deletingSeasonId
@@ -913,7 +934,9 @@
 			const result = await deleteEpisode(deletingEpisodeId, deleteFiles);
 
 			if (result.success) {
-				toasts.success(m.toast_library_tvDetail_episodeFilesDeleted());
+				toasts.success(
+					deleteFiles ? m.toast_library_tvDetail_episodeFilesDeleted() : m.library_filesUnmatched()
+				);
 				// Mark episode as missing (hasFile: false) instead of removing it
 				const updatedSeasons = seasons.map((season) => {
 					const hasEpisode = season.episodes.some((e) => e.id === deletingEpisodeId);
@@ -1016,7 +1039,7 @@
 		autoSearchingEpisodes.add(episode.id);
 
 		try {
-			await searchProgress.startSearch(`/api/library/series/${series.id}/auto-search`, {
+			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -1058,7 +1081,7 @@
 		autoSearchingSeasons.add(season.id);
 
 		try {
-			await searchProgress.startSearch(`/api/library/series/${series.id}/auto-search`, {
+			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -1102,7 +1125,7 @@
 		missingSearchResult = null;
 
 		try {
-			await searchProgress.startSearch(`/api/library/series/${series.id}/auto-search`, {
+			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ type: 'missing' })
@@ -1159,7 +1182,7 @@
 		}
 
 		try {
-			await searchProgress.startSearch(`/api/library/series/${series.id}/auto-search`, {
+			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -1429,11 +1452,12 @@
 	// Bulk sync handler for SubtitleSyncModal (NDJSON streaming)
 	async function handleBulkSubtitleSync(
 		subtitleIds: string[],
-		settings: { splitPenalty: number; noSplits: boolean },
+		settings: { splitPenalty: number; noSplits: boolean; maxOffsetMs?: number },
 		onProgress: (result: {
 			subtitleId: string;
 			success: boolean;
 			offsetMs: number;
+			unchanged?: boolean;
 			error?: string;
 			index: number;
 			total: number;
@@ -1469,7 +1493,7 @@
 						onProgress(result);
 
 						// Update seasons state for successful syncs
-						if (result.success) {
+						if (result.success && !result.unchanged) {
 							seasonsState = seasons.map((season) => ({
 								...season,
 								episodes: season.episodes.map((episode) => ({
@@ -1583,7 +1607,7 @@
 
 	async function handleEpisodeGateChange(episodeId: string, value: boolean | null) {
 		try {
-			const response = await fetch(`/api/library/episodes/${episodeId}`, {
+			const response = await fetch(withBase(`/api/library/episodes/${episodeId}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ wantsSubtitlesOverride: value })
@@ -1598,7 +1622,7 @@
 	async function handleRequirementSearch(requirement: SubtitleRequirement) {
 		searchingRequirements = true;
 		try {
-			const response = await fetch('/api/subtitles/auto-search/batch', {
+			const response = await fetch(withBase('/api/subtitles/auto-search/batch'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ type: 'series', seriesId: seriesForDisplay.id, requirement })
@@ -1618,7 +1642,7 @@
 	async function handleRequirementsSave(requirements: SubtitleRequirement[] | null) {
 		savingRequirements = true;
 		try {
-			const response = await fetch(`/api/library/series/${seriesForDisplay.id}`, {
+			const response = await fetch(withBase(`/api/library/series/${seriesForDisplay.id}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ subtitleRequirementsOverride: requirements })
@@ -1847,6 +1871,7 @@
 		onDelete={handleDelete}
 		onRefresh={handleRefresh}
 		onChangeMatch={handleChangeMatch}
+		cleanupKept={data.cleanupKept}
 		readOnly={!isAdminUser}
 	/>
 
@@ -1878,14 +1903,16 @@
 						</button>
 					{/if}
 					{#if isAdminUser}
-						<button
-							class="btn gap-1 btn-ghost btn-sm"
-							onclick={() => (isRenameModalOpen = true)}
-							title={m.library_tvDetail_renameFilesTitle()}
-						>
-							<FileEdit class="h-4 w-4" />
-							{m.library_tvDetail_rename()}
-						</button>
+						{#if seriesForDisplay.episodeFileCount > 0}
+							<button
+								class="btn gap-1 btn-ghost btn-sm"
+								onclick={() => (isRenameModalOpen = true)}
+								title={m.library_tvDetail_renameFilesTitle()}
+							>
+								<FileEdit class="h-4 w-4" />
+								{m.library_tvDetail_rename()}
+							</button>
+						{/if}
 					{/if}
 					{#if isAdminUser}
 						<button

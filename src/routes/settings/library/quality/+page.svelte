@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -13,6 +14,7 @@
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { Sliders, Layers, Clock } from '@lucide/svelte';
 	import { DelayProfileList } from '#lib/components/delayProfiles/index.js';
+	import { handleTablistKeydown } from '#lib/utils/tabs.js';
 	import {
 		createScoringProfile,
 		updateScoringProfile,
@@ -28,13 +30,46 @@
 
 	let { data }: { data: PageData } = $props();
 
+	/**
+	 * Music rows wear the same ScoringProfile shape the table and dialog already
+	 * speak, so both kinds share one list and one editor instead of a parallel UI.
+	 */
+	const musicProfiles = $derived<ScoringProfile[]>(
+		data.musicProfiles.map((profile) => ({
+			id: profile.id,
+			name: profile.name,
+			description: profile.description ?? '',
+			tags: [],
+			upgradesAllowed: true,
+			preventDowngrades: false,
+			minScore: 0,
+			upgradeUntilScore: -1,
+			minScoreIncrement: 0,
+			resolutionOrder: [],
+			formatScores: {},
+			isDefault: profile.isDefault,
+			isBuiltIn: profile.isBuiltIn,
+			mediaKind: 'music' as const,
+			musicTiers: profile.tiers,
+			allowFallback: profile.allowFallback,
+			musicMinSizeMb: profile.minSizeMb,
+			musicMaxSizeMb: profile.maxSizeMb,
+			musicUpgradeUntil: profile.upgradeUntilTier
+		}))
+	);
+
 	// Tab state - derived from URL
 	const activeTab = $derived(page.url.searchParams.get('tab') || 'profiles');
+	const tabs = ['profiles', 'formats', 'delay-profiles'] as const;
+	type QualityTab = (typeof tabs)[number];
+	// The tab that takes part in the Tab order, even if the URL names an unknown tab.
+	const focusableTab = $derived<QualityTab>(tabs.find((tab) => tab === activeTab) ?? tabs[0]);
 
 	function setTab(tab: string) {
 		const url = new URL(page.url.href);
 		url.searchParams.set('tab', tab);
-		goto(url.toString(), { replace: true });
+		// reset: false keeps focus on the tab that arrow-key navigation just moved to.
+		goto(url.toString(), { replace: true, reset: false });
 	}
 
 	// ===================
@@ -42,6 +77,7 @@
 	// ===================
 	let profileModalOpen = $state(false);
 	let profileModalMode = $state<'add' | 'edit' | 'view'>('add');
+	let profileModalMediaKind = $state<'video' | 'music'>('video');
 	let selectedProfile = $state<ScoringProfile | null>(null);
 	let profileSaving = $state(false);
 	let profileError = $state<string | null>(null);
@@ -53,9 +89,35 @@
 	let profileDeleteConfirmOpen = $state(false);
 	let profileDeleteTarget = $state<ScoringProfile | null>(null);
 
-	function openAddProfileModal() {
-		profileModalMode = 'add';
-		selectedProfile = null;
+	/** The dialog copies only from profiles of the kind it is editing. */
+	const modalAllProfiles = $derived.by(() => {
+		if (profileModalMediaKind === 'music') {
+			return musicProfiles.map((profile) => ({
+				id: profile.id,
+				name: profile.name,
+				isBuiltIn: profile.isBuiltIn,
+				musicTiers: profile.musicTiers,
+				allowFallback: profile.allowFallback,
+				musicMinSizeMb: profile.musicMinSizeMb,
+				musicMaxSizeMb: profile.musicMaxSizeMb,
+				musicUpgradeUntil: profile.musicUpgradeUntil
+			}));
+		}
+		return data.profiles.map((profile) => ({
+			id: profile.id,
+			name: profile.name,
+			isBuiltIn: profile.isBuiltIn
+		}));
+	});
+
+	function openProfileModal(
+		mode: 'add' | 'edit' | 'view',
+		mediaKind: 'video' | 'music',
+		profile: ScoringProfile | null
+	) {
+		profileModalMode = mode;
+		profileModalMediaKind = mediaKind;
+		selectedProfile = profile;
 		profileError = null;
 		profileErrorPrefix = null;
 		profileErrorEmphasis = null;
@@ -63,14 +125,16 @@
 		profileModalOpen = true;
 	}
 
+	function openAddProfileModal() {
+		openProfileModal('add', 'video', null);
+	}
+
+	function openAddMusicProfileModal() {
+		openProfileModal('add', 'music', null);
+	}
+
 	function openEditProfileModal(profile: ScoringProfile) {
-		profileModalMode = 'edit';
-		selectedProfile = profile;
-		profileError = null;
-		profileErrorPrefix = null;
-		profileErrorEmphasis = null;
-		profileErrorSuffix = null;
-		profileModalOpen = true;
+		openProfileModal('edit', profile.mediaKind ?? 'video', profile);
 	}
 
 	function closeProfileModal() {
@@ -90,7 +154,40 @@
 		profileErrorSuffix = null;
 
 		try {
-			if (profileModalMode === 'add') {
+			if (formData.mediaKind === 'music') {
+				const payload = {
+					name: formData.name ?? '',
+					description: formData.description ?? '',
+					mediaKind: 'music' as const,
+					musicTiers: formData.musicTiers ?? [],
+					musicAllowFallback: formData.musicAllowFallback ?? true,
+					musicMinSizeMb: formData.musicMinSizeMb ?? null,
+					musicMaxSizeMb: formData.musicMaxSizeMb ?? null,
+					musicUpgradeUntil: formData.musicUpgradeUntil ?? null
+				};
+				let profileId = selectedProfile?.id ?? null;
+				if (profileModalMode === 'add') {
+					const created = await createScoringProfile(payload as ScoringProfileCreate);
+					profileId = created.id;
+				} else if (profileId) {
+					await updateScoringProfile({ id: profileId, ...payload } as {
+						id: string;
+					} & ScoringProfileUpdate);
+				}
+
+				// The music default is a settings key, not scoring_profiles.is_default.
+				if (formData.isDefault && profileId) {
+					const response = await fetch(withBase('/api/music/settings'), {
+						method: 'PATCH',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ defaultProfileId: profileId })
+					});
+					if (!response.ok) {
+						const body = (await response.json().catch(() => ({}))) as { error?: string };
+						throw new Error(body.error ?? 'Could not set the default music profile');
+					}
+				}
+			} else if (profileModalMode === 'add') {
 				await createScoringProfile(formData as ScoringProfileCreate);
 			} else {
 				await updateScoringProfile({ id: selectedProfile?.id, ...formData } as {
@@ -150,10 +247,22 @@
 
 	async function handleSetDefault(profile: ScoringProfile) {
 		try {
-			await updateScoringProfile({
-				id: profile.id,
-				isDefault: true
-			});
+			if (profile.mediaKind === 'music') {
+				const response = await fetch(withBase('/api/music/settings'), {
+					method: 'PATCH',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ defaultProfileId: profile.id })
+				});
+				if (!response.ok) {
+					const body = (await response.json().catch(() => ({}))) as { error?: string };
+					throw new Error(body.error ?? 'Could not set the default music profile');
+				}
+			} else {
+				await updateScoringProfile({
+					id: profile.id,
+					isDefault: true
+				});
+			}
 
 			await refreshAll();
 		} catch (e) {
@@ -258,80 +367,129 @@
 
 <SettingsPage title={m.settings_quality_heading()} subtitle={m.settings_quality_subtitle()}>
 	<!-- Tabs -->
-	<div role="tablist" class="tabs-boxed tabs w-fit">
+	<!-- svelte-ignore a11y_interactive_supports_focus (focus is on the tabs: roving tabindex) -->
+	<div
+		role="tablist"
+		aria-label={m.settings_quality_heading()}
+		class="tabs-boxed tabs w-fit"
+		onkeydown={(e) => handleTablistKeydown(e, tabs, focusableTab, setTab)}
+	>
 		<button
 			type="button"
 			role="tab"
+			id="quality-tab-profiles"
+			data-tab="profiles"
+			aria-selected={activeTab === 'profiles'}
+			aria-controls="quality-tabpanel"
+			tabindex={focusableTab === 'profiles' ? 0 : -1}
 			class="tab gap-2"
 			class:tab-active={activeTab === 'profiles'}
 			onclick={() => setTab('profiles')}
 		>
-			<Sliders class="h-4 w-4" />
+			<Sliders class="h-4 w-4" aria-hidden="true" />
 			{m.settings_quality_tabProfiles()}
 		</button>
 		<button
 			type="button"
 			role="tab"
+			id="quality-tab-formats"
+			data-tab="formats"
+			aria-selected={activeTab === 'formats'}
+			aria-controls="quality-tabpanel"
+			tabindex={focusableTab === 'formats' ? 0 : -1}
 			class="tab gap-2"
 			class:tab-active={activeTab === 'formats'}
 			onclick={() => setTab('formats')}
 		>
-			<Layers class="h-4 w-4" />
+			<Layers class="h-4 w-4" aria-hidden="true" />
 			{m.settings_quality_tabFormats()}
 		</button>
 		<button
 			type="button"
 			role="tab"
+			id="quality-tab-delay-profiles"
+			data-tab="delay-profiles"
+			aria-selected={activeTab === 'delay-profiles'}
+			aria-controls="quality-tabpanel"
+			tabindex={focusableTab === 'delay-profiles' ? 0 : -1}
 			class="tab gap-2"
 			class:tab-active={activeTab === 'delay-profiles'}
 			onclick={() => setTab('delay-profiles')}
 		>
-			<Clock class="h-4 w-4" />
+			<Clock class="h-4 w-4" aria-hidden="true" />
 			{m.settings_quality_delay_tab()}
 		</button>
 	</div>
 
 	<!-- Tab Content -->
-	{#if activeTab === 'profiles'}
-		<div class="-mt-2">
-			<p class="text-sm text-base-content/60">
-				{m.settings_quality_profilesDescription()}
-			</p>
-		</div>
-		<ProfileList
-			profiles={data.profiles}
-			onAdd={openAddProfileModal}
-			onEdit={openEditProfileModal}
-			onDelete={confirmProfileDelete}
-			onSetDefault={handleSetDefault}
-		/>
-	{:else if activeTab === 'formats'}
-		<div class="-mt-2">
-			<p class="text-sm text-base-content/60">
-				{m.settings_quality_formatsDescription()}
-			</p>
-		</div>
-		<FormatList
-			formats={data.formats as UICustomFormat[]}
-			onView={openViewFormatModal}
-			onEdit={openEditFormatModal}
-			onCreate={openAddFormatModal}
-			onDelete={confirmFormatDelete}
-		/>
-	{:else if activeTab === 'delay-profiles'}
-		<DelayProfileList delayProfiles={data.delayProfiles} />
-	{/if}
+	<div
+		id="quality-tabpanel"
+		role="tabpanel"
+		aria-labelledby="quality-tab-{activeTab}"
+		tabindex="0"
+		class="space-y-6"
+	>
+		{#if activeTab === 'profiles'}
+			<div class="-mt-2">
+				<p class="text-sm text-base-content/60">
+					{m.settings_quality_profilesDescription()}
+				</p>
+			</div>
+			<ProfileList
+				profiles={data.profiles}
+				onAdd={openAddProfileModal}
+				onEdit={openEditProfileModal}
+				onDelete={confirmProfileDelete}
+				onSetDefault={handleSetDefault}
+			/>
+			<div class="divider my-6"></div>
+			<div class="space-y-4">
+				<div>
+					<h2 class="text-lg font-semibold">{m.music_profilesTitle()}</h2>
+					<p class="mt-1 max-w-3xl text-sm text-base-content/60">
+						{m.music_profilesDescription()}
+					</p>
+				</div>
+				<ProfileList
+					profiles={musicProfiles}
+					mediaKind="music"
+					onAdd={openAddMusicProfileModal}
+					onEdit={openEditProfileModal}
+					onDelete={confirmProfileDelete}
+					onSetDefault={handleSetDefault}
+				/>
+			</div>
+		{:else if activeTab === 'formats'}
+			<div class="-mt-2">
+				<p class="text-sm text-base-content/60">
+					{m.settings_quality_formatsDescription()}
+				</p>
+			</div>
+			<FormatList
+				formats={data.formats as UICustomFormat[]}
+				onView={openViewFormatModal}
+				onEdit={openEditFormatModal}
+				onCreate={openAddFormatModal}
+				onDelete={confirmFormatDelete}
+			/>
+		{:else if activeTab === 'delay-profiles'}
+			<DelayProfileList delayProfiles={data.delayProfiles} />
+		{/if}
+	</div>
 </SettingsPage>
 
 <!-- Profile Modal -->
 <ProfileModal
 	open={profileModalOpen}
 	mode={profileModalMode}
+	mediaKind={profileModalMediaKind}
 	profile={selectedProfile}
-	allProfiles={data.profiles.map((p) => ({ id: p.id, name: p.name, isBuiltIn: p.isBuiltIn }))}
+	allProfiles={modalAllProfiles}
 	allFormats={data.formats.map((f) => ({ id: f.id, name: f.name, category: f.category }))}
 	indexers={data.indexers}
-	defaultCopyFromId={data.defaultProfileId}
+	defaultCopyFromId={profileModalMediaKind === 'music'
+		? (data.musicDefaultId ?? '')
+		: data.defaultProfileId}
 	saving={profileSaving}
 	error={profileError}
 	errorPrefix={profileErrorPrefix}

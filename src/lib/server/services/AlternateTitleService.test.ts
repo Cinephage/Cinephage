@@ -39,7 +39,8 @@ import {
 	languageProfiles,
 	languageSettings,
 	movies,
-	series
+	series,
+	settings
 } from '#lib/server/db/schema.js';
 
 const mockedAlternateTitles = tmdb as unknown as {
@@ -691,5 +692,253 @@ describe('search titles following the language profile', () => {
 		const titles = await getSeriesSearchTitles('series-english-first', 'it');
 
 		expect(titles.slice(0, 2)).toEqual(['Game of Thrones', 'Il trono di spade']);
+	});
+});
+
+describe('search titles restricted to the requested languages', () => {
+	const RU_PROFILE = 'profile-russian-titles';
+
+	testDb.db
+		.insert(languageProfiles)
+		.values({
+			id: RU_PROFILE,
+			name: 'Russian',
+			audio: { preferOriginal: false, languages: ['ru'], mode: 'prefer' },
+			subtitles: [{ tag: 'ru', variant: 'regular', accessibility: 'any' }]
+		})
+		.run();
+
+	it('drops alternates in languages the item never asked for', async () => {
+		testDb.db
+			.insert(series)
+			.values({
+				id: 'series-10th-kingdom',
+				tmdbId: 40546,
+				title: 'Десятое королевство',
+				originalTitle: 'The 10th Kingdom',
+				originalLanguage: 'en',
+				path: 'series-10th-kingdom',
+				metadataLanguageMode: 'explicit',
+				metadataLanguageValue: 'ru',
+				languageProfileId: RU_PROFILE
+			})
+			.run();
+
+		testDb.db
+			.insert(alternateTitles)
+			.values([
+				{
+					mediaType: 'series',
+					mediaId: 'series-10th-kingdom',
+					title: 'Десетото кралство',
+					cleanTitle: cleanTitle('Десетото кралство'),
+					source: 'tmdb',
+					country: 'BG'
+				},
+				{
+					mediaType: 'series',
+					mediaId: 'series-10th-kingdom',
+					title: 'Десяте королівство',
+					cleanTitle: cleanTitle('Десяте королівство'),
+					source: 'tmdb',
+					country: 'UA'
+				},
+				{
+					mediaType: 'series',
+					mediaId: 'series-10th-kingdom',
+					title: 'Dixième Royaume',
+					cleanTitle: cleanTitle('Dixième Royaume'),
+					source: 'tmdb',
+					country: 'FR'
+				},
+				{
+					mediaType: 'series',
+					mediaId: 'series-10th-kingdom',
+					title: 'The 10th Kingdom',
+					cleanTitle: cleanTitle('The 10th Kingdom'),
+					source: 'tmdb',
+					country: 'US'
+				}
+			])
+			.run();
+
+		const titles = await getSeriesSearchTitles('series-10th-kingdom', 'ru');
+
+		// Russian display title first, English original kept as the second query.
+		expect(titles[0]).toBe('Десятое королевство');
+		expect(titles).toContain('The 10th Kingdom');
+		// Bulgarian and Ukrainian are Cyrillic too, which is why the old
+		// script-only filter let them through; French never belonged here.
+		expect(titles).not.toContain('Десетото кралство');
+		expect(titles).not.toContain('Десяте королівство');
+		expect(titles).not.toContain('Dixième Royaume');
+	});
+
+	it('keeps a title whose language a provider told us explicitly', async () => {
+		testDb.db
+			.insert(series)
+			.values({
+				id: 'series-explicit-language',
+				tmdbId: 40547,
+				title: 'Десятое королевство',
+				originalTitle: 'The 10th Kingdom',
+				originalLanguage: 'en',
+				path: 'series-explicit-language',
+				metadataLanguageMode: 'explicit',
+				metadataLanguageValue: 'ru',
+				languageProfileId: RU_PROFILE
+			})
+			.run();
+
+		testDb.db
+			.insert(alternateTitles)
+			.values({
+				mediaType: 'series',
+				mediaId: 'series-explicit-language',
+				title: 'Десятое королевство (озвучка)',
+				cleanTitle: cleanTitle('Десятое королевство (озвучка)'),
+				source: 'tmdb',
+				country: null,
+				language: 'ru'
+			})
+			.run();
+
+		const titles = await getSeriesSearchTitles('series-explicit-language', 'ru');
+
+		expect(titles).toContain('Десятое королевство (озвучка)');
+	});
+});
+
+describe('preferred-language country ordering', () => {
+	it('applies the ordering for a locale-qualified language tag', async () => {
+		// The country map is keyed by base code. Passing `pt-BR` straight through
+		// used to miss, leaving the list in insertion order - so the alternate from
+		// a non-preferred country came first.
+		testDb.db
+			.insert(movies)
+			.values({
+				id: 'movie-locale-order',
+				tmdbId: 991001,
+				title: 'O Filme',
+				originalTitle: 'The Film',
+				originalLanguage: 'en',
+				path: 'movie-locale-order',
+				languageProfileId: null
+			})
+			.run();
+
+		testDb.db
+			.insert(alternateTitles)
+			.values([
+				// Inserted first so insertion order cannot produce the expectation.
+				{
+					mediaType: 'movie',
+					mediaId: 'movie-locale-order',
+					title: 'O Filme (EUA)',
+					cleanTitle: cleanTitle('O Filme (EUA)'),
+					country: 'US',
+					language: 'pt',
+					source: 'tmdb'
+				},
+				{
+					mediaType: 'movie',
+					mediaId: 'movie-locale-order',
+					title: 'O Filme (Brasil)',
+					cleanTitle: cleanTitle('O Filme (Brasil)'),
+					country: 'BR',
+					language: 'pt',
+					source: 'tmdb'
+				}
+			])
+			.run();
+
+		const titles = await getMovieSearchTitles('movie-locale-order', 'pt-BR');
+
+		expect(titles.indexOf('O Filme (Brasil)')).toBeGreaterThan(-1);
+		expect(titles.indexOf('O Filme (Brasil)')).toBeLessThan(titles.indexOf('O Filme (EUA)'));
+	});
+});
+
+describe('explicit search-language allowlist', () => {
+	const ALLOWLIST_PROFILE = 'profile-allowlist';
+
+	testDb.db
+		.insert(languageProfiles)
+		.values({
+			id: ALLOWLIST_PROFILE,
+			name: 'Russian',
+			audio: { preferOriginal: false, languages: ['ru'], mode: 'prefer' },
+			subtitles: [{ tag: 'ru', variant: 'regular', accessibility: 'any' }]
+		})
+		.run();
+
+	it('searches only the configured languages, ignoring the profile', async () => {
+		// Russian profile, English original. Without the allowlist the profile's
+		// Russian is searched; with it, only French is, and Russian must be dropped.
+		testDb.db
+			.insert(series)
+			.values({
+				id: 'series-allowlist',
+				tmdbId: 992001,
+				title: 'The Allowlist Show',
+				originalTitle: 'The Allowlist Show',
+				originalLanguage: 'en',
+				path: 'series-allowlist',
+				metadataLanguageMode: 'explicit',
+				metadataLanguageValue: 'en',
+				languageProfileId: ALLOWLIST_PROFILE
+			})
+			.run();
+
+		testDb.db
+			.insert(alternateTitles)
+			.values([
+				{
+					mediaType: 'series',
+					mediaId: 'series-allowlist',
+					title: 'Le Spectacle',
+					country: 'FR',
+					language: 'fr',
+					cleanTitle: cleanTitle('Le Spectacle'),
+					source: 'tmdb'
+				},
+				{
+					mediaType: 'series',
+					mediaId: 'series-allowlist',
+					title: 'Шоу',
+					country: 'RU',
+					language: 'ru',
+					cleanTitle: cleanTitle('Шоу'),
+					source: 'tmdb'
+				}
+			])
+			.run();
+
+		testDb.db
+			.insert(settings)
+			.values({
+				key: 'global_filters',
+				value: JSON.stringify({ search_title_languages: ['fr'] })
+			})
+			.onConflictDoUpdate({
+				target: settings.key,
+				set: { value: JSON.stringify({ search_title_languages: ['fr'] }) }
+			})
+			.run();
+
+		const titles = await getSeriesSearchTitles('series-allowlist');
+
+		expect(titles).toContain('Le Spectacle');
+		expect(titles).not.toContain('Шоу');
+
+		// Back to the inferred behaviour for every later test in this file.
+		testDb.db
+			.insert(settings)
+			.values({ key: 'global_filters', value: JSON.stringify({ search_title_languages: [] }) })
+			.onConflictDoUpdate({
+				target: settings.key,
+				set: { value: JSON.stringify({ search_title_languages: [] }) }
+			})
+			.run();
 	});
 });

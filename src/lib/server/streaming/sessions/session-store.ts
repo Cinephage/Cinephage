@@ -230,6 +230,9 @@ export class PlaybackSessionStore {
 			return null;
 		}
 
+		// resources is a plain object; a request for __proto__/constructor
+		// must not fall through to the prototype chain.
+		if (!Object.hasOwn(session.resources, resourceId)) return null;
 		return session.resources[resourceId] ?? null;
 	}
 

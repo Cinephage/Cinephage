@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { TMDB } from '#lib/config/constants.js';
+import { LIBRARY_KIND_IDS, MEDIA_KINDS } from '#lib/media-kinds/registry.js';
+import type { KindId } from '#lib/media-kinds/types.js';
+import { DESIRED_QUALITIES } from '#lib/types/library.js';
+import { BUG_REPORT_AREAS, BUG_REPORT_LOG_SCOPES } from '#lib/shared/bug-report.js';
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -288,6 +292,9 @@ export const searchQuerySchema = z.object({
 	year: z.coerce.number().int().min(1888).max(2100).optional(),
 	season: z.coerce.number().int().min(0).optional(),
 	episode: z.coerce.number().int().min(0).optional(),
+	// Music specific: the indexer template wants artist and album separately, not a joined title
+	artist: z.string().optional(),
+	album: z.string().optional(),
 	// Language preference (ISO 639-1 code)
 	language: z.string().optional(),
 	// Enrichment options
@@ -330,7 +337,9 @@ export const globalTmdbFiltersSchema = z.object({
 	min_vote_count: z.number().int().min(0).default(0),
 	language: z.string().default('en-US'),
 	region: z.string().default(TMDB.DEFAULT_REGION),
-	excluded_genre_ids: z.array(z.number().int()).default([])
+	excluded_genre_ids: z.array(z.number().int()).default([]),
+	/** Base language codes; empty means infer from the item and the profile. */
+	search_title_languages: z.array(z.string()).default([])
 });
 
 /**
@@ -431,8 +440,12 @@ export const downloadClientImplementationSchema = z.enum([
 	'aria2',
 	'nzbget',
 	'sabnzbd',
+	'slskd',
 	'realdebrid',
-	'torbox'
+	'torbox',
+	'debridlink',
+	'alldebrid',
+	'premiumize'
 ]);
 
 /**
@@ -445,7 +458,13 @@ export const downloadPrioritySchema = z.enum(['normal', 'high', 'force']);
  */
 export const downloadInitialStateSchema = z.enum(['start', 'pause', 'force']);
 
-const DEBRID_IMPLEMENTATIONS = ['realdebrid', 'torbox'] as const;
+const DEBRID_IMPLEMENTATIONS = [
+	'realdebrid',
+	'torbox',
+	'debridlink',
+	'alldebrid',
+	'premiumize'
+] as const;
 const NON_DEBRID_IMPLEMENTATIONS = [
 	'qbittorrent',
 	'transmission',
@@ -475,6 +494,7 @@ const nonDebridDownloadClientFields = {
 	password: z.string().optional().nullable(),
 	movieCategory: z.string().min(1).default('movies'),
 	tvCategory: z.string().min(1).default('tv'),
+	musicCategory: z.string().trim().optional(),
 	recentPriority: downloadPrioritySchema.default('normal'),
 	olderPriority: downloadPrioritySchema.default('normal'),
 	initialState: downloadInitialStateSchema.default('start'),
@@ -498,15 +518,16 @@ const debridDownloadClientCreateSchema = z
 		apiToken: z.string().optional().nullable(),
 		removeAfterImport: z.boolean().default(false),
 		allowMovies: z.boolean().default(true),
-		allowTv: z.boolean().default(true)
+		allowTv: z.boolean().default(true),
+		allowMusic: z.boolean().default(true)
 	})
 	.strict()
 	.superRefine((data, context) => {
-		if (!data.allowMovies && !data.allowTv) {
+		if (!data.allowMovies && !data.allowTv && !data.allowMusic) {
 			context.addIssue({
 				code: 'custom',
 				path: ['allowMovies'],
-				message: 'At least one content type (Movies or TV Shows) must be enabled'
+				message: 'At least one content type (Movies, TV Shows or Music) must be enabled'
 			});
 		}
 	});
@@ -521,7 +542,8 @@ const nonDebridDownloadClientCreateSchema = z
 		// are met (debrid clients use the same flag for provider-side removal).
 		removeAfterImport: z.boolean().optional(),
 		allowMovies: z.never().optional(),
-		allowTv: z.never().optional()
+		allowTv: z.never().optional(),
+		allowMusic: z.never().optional()
 	})
 	.strict()
 	.superRefine((data, context) => {
@@ -562,15 +584,16 @@ const debridDownloadClientUpdateSchema = z
 		apiToken: z.string().optional().nullable(),
 		removeAfterImport: z.boolean().optional(),
 		allowMovies: z.boolean().optional(),
-		allowTv: z.boolean().optional()
+		allowTv: z.boolean().optional(),
+		allowMusic: z.boolean().optional()
 	})
 	.strict()
 	.superRefine((data, context) => {
-		if (data.allowMovies === false && data.allowTv === false) {
+		if (data.allowMovies === false && data.allowTv === false && data.allowMusic === false) {
 			context.addIssue({
 				code: 'custom',
 				path: ['allowMovies'],
-				message: 'At least one content type (Movies or TV Shows) must be enabled'
+				message: 'At least one content type (Movies, TV Shows or Music) must be enabled'
 			});
 		}
 	});
@@ -598,6 +621,7 @@ const nonDebridDownloadClientUpdateSchema = z
 		password: z.string().optional().nullable(),
 		movieCategory: z.string().min(1).optional(),
 		tvCategory: z.string().min(1).optional(),
+		musicCategory: z.string().trim().optional(),
 		recentPriority: downloadPrioritySchema.optional(),
 		olderPriority: downloadPrioritySchema.optional(),
 		initialState: downloadInitialStateSchema.optional(),
@@ -615,7 +639,8 @@ const nonDebridDownloadClientUpdateSchema = z
 		apiToken: z.never().optional(),
 		removeAfterImport: z.boolean().optional(),
 		allowMovies: z.never().optional(),
-		allowTv: z.never().optional()
+		allowTv: z.never().optional(),
+		allowMusic: z.never().optional()
 	})
 	.strict();
 export const downloadClientUpdateSchema = z.union([
@@ -623,7 +648,7 @@ export const downloadClientUpdateSchema = z.union([
 	nonDebridDownloadClientUpdateSchema
 ]);
 
-const DEBRID_ONLY_UPDATE_FIELDS = ['apiToken', 'allowMovies', 'allowTv'] as const;
+const DEBRID_ONLY_UPDATE_FIELDS = ['apiToken', 'allowMovies', 'allowTv', 'allowMusic'] as const;
 const NON_DEBRID_ONLY_UPDATE_FIELDS = [
 	'host',
 	'port',
@@ -634,6 +659,7 @@ const NON_DEBRID_ONLY_UPDATE_FIELDS = [
 	'password',
 	'movieCategory',
 	'tvCategory',
+	'musicCategory',
 	'recentPriority',
 	'olderPriority',
 	'initialState',
@@ -714,13 +740,29 @@ export type DownloadClientTestDiscriminated =
 /**
  * Media type for root folders.
  */
-export const rootFolderMediaTypeSchema = z.enum(['movie', 'tv']);
+export const rootFolderMediaTypeSchema = z.enum(LIBRARY_KIND_IDS);
 export const rootFolderMediaSubTypeSchema = z.enum(['standard', 'anime']);
 
 /**
- * Schema for creating a root folder.
+ * The subtypes a kind declares are the only ones it accepts: music owns a
+ * standard shelf only, so `music/anime` is a caller mistake, not a new library.
  */
-export const rootFolderCreateSchema = z.object({
+function checkKindSubtype(
+	value: { mediaType: string; mediaSubType: string },
+	ctx: z.RefinementCtx
+): void {
+	const kind = MEDIA_KINDS.get(value.mediaType as KindId);
+	if (kind && !kind.subTypes.includes(value.mediaSubType)) {
+		ctx.addIssue({
+			code: 'custom',
+			path: ['mediaSubType'],
+			message: `${value.mediaSubType} is not a ${kind.labels.singular} library subtype`
+		});
+	}
+}
+
+/** The fields both root-folder schemas are built from. */
+const rootFolderFields = z.object({
 	name: z.string().min(1, 'Name is required').max(100, 'Name must be 100 characters or less'),
 	path: z.string().min(1, 'Path is required'),
 	mediaType: rootFolderMediaTypeSchema,
@@ -741,10 +783,20 @@ export const rootFolderCreateSchema = z.object({
 		.default([])
 });
 
+/** Schema for creating a root folder. */
+export const rootFolderCreateSchema = rootFolderFields.superRefine(checkKindSubtype);
+
 /**
- * Schema for updating a root folder.
+ * Update keeps the create shape's defaults off absent keys; the subtype check
+ * only runs when the request actually sets both fields.
  */
-export const rootFolderUpdateSchema = rootFolderCreateSchema.required().partial();
+export const rootFolderUpdateSchema = rootFolderFields
+	.required()
+	.partial()
+	.superRefine((value, ctx) => {
+		if (!value.mediaType || !value.mediaSubType) return;
+		checkKindSubtype({ mediaType: value.mediaType, mediaSubType: value.mediaSubType }, ctx);
+	});
 
 // Download Client Type Exports
 export type DownloadClientImplementation = z.infer<typeof downloadClientImplementationSchema>;
@@ -767,14 +819,14 @@ export type RootFolderUpdate = z.infer<typeof rootFolderUpdateSchema>;
 /**
  * Media type and subtype for first-class libraries.
  */
-export const libraryMediaTypeSchema = z.enum(['movie', 'tv']);
+export const libraryMediaTypeSchema = z.enum(LIBRARY_KIND_IDS);
 export const libraryMediaSubTypeSchema = z.enum(['standard', 'anime']);
 export const metadataProviderSelectionSchema = z.enum(['auto', 'tmdb', 'anilist', 'mal']);
 
 /**
  * Schema for creating a library entity.
  */
-export const libraryCreateSchema = z.object({
+const libraryFields = z.object({
 	name: z.string().min(1, 'Name is required').max(100, 'Name must be 100 characters or less'),
 	mediaType: libraryMediaTypeSchema,
 	mediaSubType: libraryMediaSubTypeSchema.default('standard'),
@@ -783,6 +835,12 @@ export const libraryCreateSchema = z.object({
 	isDefault: z.boolean().default(false),
 	defaultSearchOnAdd: z.boolean().default(true),
 	defaultWantsSubtitles: z.boolean().default(true),
+	/**
+	 * TV libraries: numbering for series added to the library. No schema
+	 * default on purpose - an update that omits it must leave it unchanged;
+	 * the service fills 'tmdb' on create.
+	 */
+	defaultEpisodeOrdering: z.enum(['tmdb', 'tvmaze', 'tvdb', 'imdb']).optional(),
 	qualityProfileId: z.string().nullable().optional(),
 	/** Library-wide default language profile; null/omitted = inherit the instance default */
 	languageProfileId: z.string().nullable().optional(),
@@ -798,10 +856,19 @@ export const libraryCreateSchema = z.object({
 		.optional()
 });
 
+export const libraryCreateSchema = libraryFields.superRefine(checkKindSubtype);
+
 /**
- * Schema for updating a library entity.
+ * Schema for updating a library entity. The subtype check only runs when the
+ * request sets both fields.
  */
-export const libraryUpdateSchema = libraryCreateSchema.required().partial();
+export const libraryUpdateSchema = libraryFields
+	.required()
+	.partial()
+	.superRefine((value, ctx) => {
+		if (!value.mediaType || !value.mediaSubType) return;
+		checkKindSubtype({ mediaType: value.mediaType, mediaSubType: value.mediaSubType }, ctx);
+	});
 
 /**
  * Schema for updating library classification settings.
@@ -873,12 +940,18 @@ export const subtitleRequirementSchema = z.object({
 export const audioPreferenceSchema = z.object({
 	preferOriginal: z.boolean().default(true),
 	languages: z.array(languageTagSchema).default([]),
-	mode: z.enum(['prefer', 'require']).default('prefer')
+	mode: z.enum(['prefer', 'require']).default('prefer'),
+	requireAll: z.boolean().default(false)
 });
 
 const languageProfileV2BaseSchema = z.object({
 	name: z.string().min(1, 'Name is required').max(60, 'Name must be 60 characters or less'),
-	audio: audioPreferenceSchema.default({ preferOriginal: true, languages: [], mode: 'prefer' }),
+	audio: audioPreferenceSchema.default({
+		preferOriginal: true,
+		languages: [],
+		mode: 'prefer',
+		requireAll: false
+	}),
 	subtitles: z
 		.array(subtitleRequirementSchema)
 		.min(1, 'At least one subtitle language is required'),
@@ -1023,7 +1096,9 @@ export const subtitleSyncSchema = z.object({
 		.refine((s) => !s.includes('\0'), { message: 'Path must not contain null bytes' })
 		.optional(),
 	splitPenalty: z.number().int().min(0).max(1000).default(7),
-	noSplits: z.boolean().default(false)
+	noSplits: z.boolean().default(false),
+	/** Largest offset (ms) the search may apply; omitted uses the engine default. */
+	maxOffsetMs: z.number().int().min(1000).max(3_600_000).optional()
 });
 
 /**
@@ -1033,7 +1108,9 @@ export const subtitleSyncSchema = z.object({
 export const subtitleBulkSyncSchema = z.object({
 	subtitleIds: z.array(z.string().uuid()).min(1).max(500),
 	splitPenalty: z.number().int().min(0).max(1000).default(7),
-	noSplits: z.boolean().default(false)
+	noSplits: z.boolean().default(false),
+	/** Largest offset (ms) the search may apply; omitted uses the engine default. */
+	maxOffsetMs: z.number().int().min(1000).max(3_600_000).optional()
 });
 
 /**
@@ -1147,6 +1224,16 @@ export const namingConfigUpdateSchema = z.object({
 	dailyEpisodeFormat: z.string().min(1).max(500).optional(),
 	animeEpisodeFormat: z.string().min(1).max(500).optional(),
 	multiEpisodeStyle: multiEpisodeStyleSchema.optional(),
+
+	// Music formats. A track is a file, so its format may not add folders.
+	musicArtistFolderFormat: z.string().min(1).max(200).optional(),
+	musicAlbumFolderFormat: z.string().min(1).max(500).optional(),
+	musicTrackFileFormat: z
+		.string()
+		.min(1)
+		.max(500)
+		.refine((value) => !value.includes('/'), 'The track file format cannot contain "/"')
+		.optional(),
 
 	// Options
 	replaceSpacesWith: z.string().max(10).optional(),
@@ -1292,6 +1379,9 @@ export const mediaBrowserServerCreateSchema = z.object({
 	onUpgrade: z.boolean().default(true),
 	onRename: z.boolean().default(true),
 	onDelete: z.boolean().default(true),
+	plexSignIn: z.boolean().default(false),
+	jellyfinSignIn: z.boolean().default(false),
+	embySignIn: z.boolean().default(false),
 	pathMappings: z.array(mediaBrowserPathMappingSchema).default([])
 });
 
@@ -1457,7 +1547,7 @@ export const addToLineupSchema = z.object({
  * Schema for updating a channel in lineup
  */
 export const updateChannelSchema = z.object({
-	channelNumber: z.number().nullable().optional(),
+	channelNumber: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
 	customName: z.string().nullable().optional(),
 	customLogo: z.string().nullable().optional(),
 	epgId: z.string().nullable().optional(),
@@ -1625,6 +1715,19 @@ export const logDownloadQuerySchema = baseLogFilterQuerySchema.extend({
 
 export type LogFilterQuery = z.infer<typeof logFilterQuerySchema>;
 
+/**
+ * Schema for the admin bug-report diagnostics request. Mirrors what the
+ * report form tracks; area/scope ids come from #lib/shared/bug-report.ts.
+ */
+export const bugReportDiagnosticsSchema = z.object({
+	supportId: z.string().trim().min(1).max(64).optional(),
+	area: z.enum(BUG_REPORT_AREAS).optional(),
+	logScope: z.enum(BUG_REPORT_LOG_SCOPES).default('relevant'),
+	keyword: z.string().trim().min(1).max(200).optional()
+});
+
+export type BugReportDiagnosticsQuery = z.infer<typeof bugReportDiagnosticsSchema>;
+
 // ============================================================================
 // Library Schemas
 // ============================================================================
@@ -1778,6 +1881,8 @@ export const movieUpdateSchema = z
 	.object({
 		monitored: z.boolean().optional(),
 		scoringProfileId: z.string().nullable().optional(),
+		/** Nothing above it is downloaded; null = no ceiling. */
+		maxResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
 		/** Desired qualities for multi-quality mode (null/empty = single-quality). */
 		desiredQualities: z
 			.array(z.enum(['2160p', '1080p', '720p', '480p']))
@@ -1824,6 +1929,10 @@ export const seriesUpdateSchema = z
 	.object({
 		monitored: z.boolean().optional(),
 		scoringProfileId: z.string().nullable().optional(),
+		/** The only resolution to download; null = whatever the profile allows. */
+		desiredResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
+		/** Nothing above it is downloaded; null = no ceiling. */
+		maxResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
 		seasonFolder: z.boolean().optional(),
 		seriesType: z.enum(['standard', 'anime', 'daily']).optional(),
 		providerRefs: z.partialRecord(z.enum(['tmdb', 'anilist', 'mal']), z.string().min(1)).optional(),
@@ -1841,7 +1950,15 @@ export const seriesUpdateSchema = z
 				message: 'Folder path must be a relative name with no path traversal'
 			})
 			.optional(),
-		/** TMDB episode group ID for alternate season ordering (null = default TMDB ordering) */
+		/**
+		 * Numbering source. 'tmdb_group' needs episodeGroupId; the external
+		 * sources (tvmaze, tvdb, imdb) renumber TMDB's episodes.
+		 */
+		episodeOrdering: z.enum(['tmdb', 'tmdb_group', 'tvmaze', 'tvdb', 'imdb']).optional(),
+		/**
+		 * TMDB episode group ID for 'tmdb_group'. Sent alone (no
+		 * episodeOrdering), it selects that group, or TMDB order when null.
+		 */
 		episodeGroupId: z.string().nullable().optional(),
 		...metadataLanguageFields,
 		/** Display originalTitle instead of localized title in the UI */
@@ -1902,8 +2019,17 @@ export const fileManagementSchema = z.object({
 	importMode: importMethodSchema.default('move'),
 	preferHardlink: z.boolean().default(true),
 	minimumFreeSpaceGb: z.number().min(0).default(1),
+	/**
+	 * How long a completed download may sit with no importable files before the
+	 * import counts as failed. A seedbox, a sync client or a slow mount can
+	 * deliver the payload long after the client reports completion (#668).
+	 * 0 disables waiting: an empty folder fails on the first attempt.
+	 */
+	importGraceMinutes: z.number().int().min(0).max(1440).default(60),
 	deleteEmptyFolders: z.boolean().default(false),
 	recycleEnabled: z.boolean().default(false),
+	/** Days a file stays in the recycle bin before the daily cleanup deletes it; 0 = for ever. */
+	recycleRetentionDays: z.number().int().min(0).max(3650).default(0),
 	extraFileExtensions: z.array(z.string()).default([]),
 	preservePermissions: z.boolean().default(false),
 	chmodFile: z.union([z.string().regex(/^[0-7]{3,4}$/), z.literal('')]).default(''),
@@ -1912,12 +2038,100 @@ export const fileManagementSchema = z.object({
 });
 export type FileManagementSettings = z.infer<typeof fileManagementSchema>;
 
+/**
+ * Player playback / transcoding limits. Defaults are safe for a live box:
+ * one software transcode job at a time, auto thread split, 60 s idle kill.
+ */
+export const playbackSettingsSchema = z.object({
+	/** Allow remux/transcode jobs; direct play is unaffected when disabled. */
+	enabled: z.boolean().default(true),
+	/** Concurrent remux/transcode jobs allowed (1..8). */
+	maxConcurrentJobs: z.number().int().min(1).max(8).default(1),
+	/** Threads per encode; 0 = split the box automatically across the job limit. */
+	threadsPerJob: z.number().int().min(0).max(64).default(0),
+	/** Seconds without a playlist/segment request before a session is killed. */
+	idleTimeoutSec: z.number().int().min(10).max(3600).default(60),
+	/** Encode only this many seconds ahead of the last requested segment; 0 = unlimited. */
+	maxEncodeAheadSec: z.number().int().min(0).max(3600).default(60),
+	/**
+	 * Video transcode encoder: 'auto' uses the first graphics card whose probe passes,
+	 * NVENC (NVIDIA) then VA-API (Intel, AMD), else libx264.
+	 */
+	transcodeAcceleration: z.enum(['auto', 'nvenc', 'vaapi', 'off']).default('auto'),
+	/** CUDA device index passed to NVENC (`-gpu N`); pick the intended GPU when several are exposed. */
+	transcodeGpuIndex: z.number().int().min(0).max(7).default(0),
+	/** Render node used for VA-API; empty = the first one that works. */
+	transcodeVaapiDevice: z
+		.string()
+		.trim()
+		.regex(/^(\/dev\/dri\/renderD\d{3})?$/, 'Expected a render node such as /dev/dri/renderD128')
+		.default(''),
+	/** Decode on the graphics card too, not only encode. */
+	transcodeHardwareDecode: z.boolean().default(true),
+	/** Convert HDR to SDR on the graphics card when its driver can (VA-API). */
+	transcodeHardwareTonemap: z.boolean().default(true),
+	/** Picture quality of transcodes, against their speed and size. */
+	transcodeQuality: z.enum(['low', 'balanced', 'high']).default('balanced'),
+	/** Adaptive 720p ladder for transcode jobs: auto = only with a graphics card, on = also software. */
+	adaptiveBitrate: z.enum(['auto', 'on', 'off']).default('auto'),
+	/** Generate scrub-preview sprite sheets for the player (on demand or via maintenance task). */
+	trickplayEnabled: z.boolean().default(true),
+	/** Seconds between scrub-preview thumbnails. */
+	trickplayIntervalSec: z.number().int().min(2).max(60).default(10),
+	/** Width in pixels of each scrub-preview thumbnail; height follows the video aspect ratio. */
+	trickplayWidth: z.number().int().min(160).max(640).default(320),
+	/** Global transcode bitrate cap in Mbps; 0 = use the device profile cap only. */
+	maxBitrateMbps: z.number().min(0).max(1000).default(0),
+	/** Session temp root; empty = `<DATA_DIR>/transcode`. */
+	tempDir: z
+		.string()
+		.max(500)
+		.default('')
+		.refine(
+			(value) => {
+				const trimmed = value.trim();
+				if (trimmed === '') return true;
+				if (trimmed === '/' || trimmed === '//') return false;
+				return trimmed.startsWith('/') || /^[A-Za-z]:[\\/]/.test(trimmed);
+			},
+			{ message: 'tempDir must be empty or an absolute path other than /' }
+		)
+});
+export type PlaybackSettings = z.infer<typeof playbackSettingsSchema>;
+
+export const manualImportMusicIdSchema = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('artist'), id: z.string().min(1) }),
+	z.object({ kind: z.literal('album'), id: z.string().min(1) }),
+	z.object({
+		kind: z.literal('newArtist'),
+		mbid: z.string().min(1),
+		name: z.string().min(1),
+		sortName: z.string().nullish()
+	}),
+	z
+		.object({
+			kind: z.literal('newAlbum'),
+			releaseGroupMbid: z.string().min(1).optional(),
+			deezerAlbumId: z.string().min(1).optional(),
+			artistName: z.string().min(1)
+		})
+		.refine((value) => Boolean(value.releaseGroupMbid) !== Boolean(value.deezerAlbumId), {
+			message: 'Provide exactly one of releaseGroupMbid or deezerAlbumId'
+		})
+]);
+
 export const manualImportSchema = z
 	.object({
 		sourcePath: z.string().min(1).optional(),
 		selectedFilePath: z.string().min(1).optional(),
-		mediaType: z.enum(['movie', 'tv']),
-		tmdbId: z.number().int().positive(),
+		mediaType: z.enum(['movie', 'tv', 'music']),
+		// Movie/tv imports identify the target by TMDB id; music imports by an
+		// existing artist/album row id (no TMDB equivalent exists for music).
+		tmdbId: z.number().int().positive().optional(),
+		musicId: manualImportMusicIdSchema.optional(),
+		// Fixes a single music file's tracklist link when the auto-match guessed
+		// wrong or missed it; null unlinks the file from any track.
+		trackIdOverride: z.string().min(1).nullable().optional(),
 		importTarget: z.enum(['new', 'existing']),
 		rootFolderId: z.string().optional(),
 		libraryId: z.string().optional(),
@@ -1942,6 +2156,20 @@ export const manualImportSchema = z
 				path: ['sourcePath']
 			});
 		}
+		if (value.mediaType === 'music' && !value.musicId) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'musicId is required for music imports',
+				path: ['musicId']
+			});
+		}
+		if (value.mediaType !== 'music' && value.tmdbId === undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'tmdbId is required',
+				path: ['tmdbId']
+			});
+		}
 	});
 
 /**
@@ -1951,6 +2179,8 @@ export const addMovieSchema = z.object({
 	tmdbId: z.number().int().positive(),
 	rootFolderId: z.string().min(1),
 	scoringProfileId: z.string().optional(),
+	/** Nothing above it is downloaded; null = no ceiling. */
+	maxResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
 	/** Desired qualities for multi-quality mode (null/empty = single-quality). */
 	desiredQualities: z
 		.array(z.enum(['2160p', '1080p', '720p', '480p']))
@@ -1961,6 +2191,8 @@ export const addMovieSchema = z.object({
 	availabilityDelay: z.number().int().min(0).max(365).default(0),
 	searchOnAdd: z.boolean().default(true),
 	wantsSubtitles: z.boolean().default(true),
+	/** Write a temporary .strm now so the title plays while it downloads. */
+	streamNow: z.boolean().optional(),
 	/** Optional per-item language profile + subtitle requirement override at add time. */
 	languageProfileId: z.string().uuid().nullable().optional(),
 	subtitleRequirementsOverride: subtitleRequirementsOverrideSchema.nullable().optional()
@@ -1973,6 +2205,10 @@ export const addSeriesSchema = z.object({
 	tmdbId: z.number().int().positive(),
 	rootFolderId: z.string().min(1),
 	scoringProfileId: z.string().optional(),
+	/** The only resolution to download; null = whatever the profile allows. */
+	desiredResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
+	/** Nothing above it is downloaded; null = no ceiling. */
+	maxResolution: z.enum(DESIRED_QUALITIES).nullable().optional(),
 	monitored: z.boolean().default(true),
 	seasonFolder: z.boolean().default(true),
 	seriesType: z.enum(['standard', 'anime', 'daily']).default('standard'),
@@ -1994,6 +2230,8 @@ export const addSeriesSchema = z.object({
 	monitoredSeasons: z.array(z.number().int()).optional(),
 	searchOnAdd: z.boolean().default(true),
 	wantsSubtitles: z.boolean().default(true),
+	/** Write temporary .strm files for the monitored scope while it downloads. */
+	streamNow: z.boolean().optional(),
 	/** Optional per-item language profile + subtitle requirement override at add time. */
 	languageProfileId: z.string().uuid().nullable().optional(),
 	subtitleRequirementsOverride: subtitleRequirementsOverrideSchema.nullable().optional(),
@@ -2013,15 +2251,29 @@ export const addSeriesSchema = z.object({
 /**
  * Schema for bulk adding movies to the library.
  */
+/** Stream-only add (Watch / Stream): add or reuse a title and write .strm files. */
+export const streamAddSchema = z.object({
+	mediaType: z.enum(['movie', 'series']),
+	tmdbId: z.number().int().positive()
+});
+
 export const bulkAddMoviesSchema = z.object({
 	tmdbIds: z.array(z.number().int().positive()).min(1).max(50),
 	rootFolderId: z.string().min(1),
 	scoringProfileId: z.string().optional(),
+	/** Desired qualities for multi-quality mode (null/empty = single-quality). */
+	desiredQualities: z
+		.array(z.enum(['2160p', '1080p', '720p', '480p']))
+		.nullable()
+		.optional(),
 	monitored: z.boolean().default(true),
 	minimumAvailability: z.enum(['announced', 'inCinemas', 'released']).default('released'),
 	availabilityDelay: z.number().int().min(0).max(365).default(0),
 	searchOnAdd: z.boolean().default(true),
-	wantsSubtitles: z.boolean().default(true)
+	wantsSubtitles: z.boolean().default(true),
+	/** Optional language profile + subtitle requirement override, applied to every added movie. */
+	languageProfileId: z.string().uuid().nullable().optional(),
+	subtitleRequirementsOverride: subtitleRequirementsOverrideSchema.nullable().optional()
 });
 
 /**
@@ -2135,6 +2387,9 @@ export const grabRequestSchema = z
 		categories: z.array(z.number()).optional(),
 		size: z.number().optional(),
 		publishDate: z.string().datetime().optional(),
+		/** What the tracker asks of this release: a ratio, and minutes of seeding. */
+		minimumRatio: z.number().positive().optional(),
+		minimumSeedTime: z.number().positive().optional(),
 		commentsUrl: z.string().optional(),
 		/** External IDs asserted by the search result, when available. */
 		tmdbId: z.number().int().optional(),
@@ -2246,22 +2501,45 @@ export const subtitleScanSchema = z
 /**
  * Schema for unmatched match
  */
-export const unmatchedMatchSchema = z.object({
-	fileIds: z.array(z.string()).min(1),
-	tmdbId: z.number().int(),
-	mediaType: z.enum(['movie', 'tv']),
-	season: z.number().int().optional(),
-	episode: z.number().int().optional(),
-	episodeMapping: z
-		.record(
-			z.string(),
-			z.object({
-				season: z.number().int(),
-				episode: z.number().int()
-			})
-		)
-		.optional()
-});
+export const unmatchedMatchSchema = z
+	.object({
+		fileIds: z.array(z.string()).min(1),
+		// Movie/tv matches identify the target by TMDB id; music matches by an
+		// existing artist/album row id, or a not-yet-added catalog identity.
+		tmdbId: z.number().int().optional(),
+		musicId: manualImportMusicIdSchema.optional(),
+		mediaType: z.enum(['movie', 'tv', 'music']),
+		season: z.number().int().optional(),
+		episode: z.number().int().optional(),
+		trackMapping: z
+			.record(z.string(), z.object({ discNumber: z.number().int(), trackNumber: z.number().int() }))
+			.optional(),
+		episodeMapping: z
+			.record(
+				z.string(),
+				z.object({
+					season: z.number().int(),
+					episode: z.number().int()
+				})
+			)
+			.optional()
+	})
+	.superRefine((value, ctx) => {
+		if (value.mediaType === 'music' && !value.musicId) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'musicId is required for music matches',
+				path: ['musicId']
+			});
+		}
+		if (value.mediaType !== 'music' && value.tmdbId === undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'tmdbId is required for movie/tv matches',
+				path: ['tmdbId']
+			});
+		}
+	});
 
 /**
  * Schema for unmatched delete
@@ -2362,6 +2640,15 @@ export type CustomFormatDelete = z.infer<typeof customFormatDeleteSchema>;
 // Scoring Profile Schemas
 // ============================================================================
 
+/** One rung of a music quality ladder (stored on a scoring_profiles row). */
+export const musicTierSchema = z.object({
+	kind: z.enum(['lossless', 'lossy', 'streaming']),
+	label: z.string().min(1).max(80),
+	formats: z.array(z.string().min(1).max(20)).max(20).optional(),
+	minBitrateKbps: z.number().int().min(1).max(10000).optional(),
+	minBitDepth: z.number().int().min(1).max(64).optional()
+});
+
 export const scoringProfileCreateSchema = z.object({
 	id: z.string().min(1).max(50).optional(),
 	name: z.string().min(1).max(100),
@@ -2381,7 +2668,15 @@ export const scoringProfileCreateSchema = z.object({
 	movieMaxSizeGb: z.number().nullable().optional(),
 	episodeMinSizeMb: z.number().nullable().optional(),
 	episodeMaxSizeMb: z.number().nullable().optional(),
-	isDefault: z.boolean().optional()
+	isDefault: z.boolean().optional(),
+	// Music profiles are rows in this same table, tagged by media kind.
+	mediaKind: z.enum(['video', 'music']).optional(),
+	musicTiers: z.array(musicTierSchema).min(1).max(20).optional(),
+	/** Music's own fallback switch; see MusicProfileService for why it is not upgradesAllowed. */
+	musicAllowFallback: z.boolean().optional(),
+	musicMinSizeMb: z.number().min(0).nullable().optional(),
+	musicMaxSizeMb: z.number().min(0).nullable().optional(),
+	musicUpgradeUntil: z.number().int().min(0).nullable().optional()
 });
 
 export const scoringProfileUpdateSchema = scoringProfileCreateSchema.required().partial();
@@ -2462,11 +2757,37 @@ const smartListSortBySchema = z
 	])
 	.optional();
 
+/** A CSV import saved on a smart list (externalSourceConfig.csvImport). */
+export const smartListCsvImportSchema = z.object({
+	format: z.enum(['letterboxd', 'imdb']),
+	fileName: z.string().max(255).optional(),
+	importedAt: z.string(),
+	totalRows: z.number().int().min(0),
+	matchedCount: z.number().int().min(0),
+	unmatchedCount: z.number().int().min(0),
+	skippedCount: z.number().int().min(0),
+	items: z
+		.array(
+			z.object({
+				tmdbId: z.number().int().positive(),
+				title: z.string().max(500),
+				year: z.number().int().optional(),
+				imdbId: z
+					.string()
+					.regex(/^tt\d+$/)
+					.optional(),
+				posterPath: z.string().max(500).nullable().optional()
+			})
+		)
+		.max(1000)
+});
+
 export const smartListCreateSchema = z.object({
 	name: z.string().min(1).max(100),
 	description: z.string().max(101).optional(),
-	mediaType: z.enum(['movie', 'tv']),
-	filters: smartListFiltersSchema,
+	mediaType: z.enum(['movie', 'tv', 'music']),
+	// TMDB lists carry filters; a music list stores an empty object.
+	filters: smartListFiltersSchema.optional().default({}),
 	sortBy: smartListSortBySchema,
 	itemLimit: z.number().min(1).max(1000).optional(),
 	excludeInLibrary: z.boolean().optional(),
@@ -2482,14 +2803,26 @@ export const smartListCreateSchema = z.object({
 	refreshIntervalHours: z.number().min(1).max(168).optional(),
 	enabled: z.boolean().optional(),
 	listSourceType: z
-		.enum(['tmdb-discover', 'external-json', 'trakt-list', 'custom-manual'])
+		.enum([
+			'tmdb-discover',
+			'external-json',
+			'trakt-list',
+			'custom-manual',
+			'playlist',
+			'musicbrainz-new-releases'
+		])
 		.optional(),
 	externalSourceConfig: z
 		.object({
 			url: z.string().optional(),
 			headers: z.record(z.string(), z.unknown()).optional(),
 			listId: z.string().optional(),
-			username: z.string().optional()
+			username: z.string().optional(),
+			trackLimit: z.number().int().min(1).max(200).optional(),
+			releaseTypes: z.array(z.string()).optional(),
+			lookbackDays: z.number().int().min(1).max(365).optional(),
+			artistLimit: z.number().int().min(1).max(100).optional(),
+			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),
 	presetId: z.string().optional(),
@@ -2539,9 +2872,17 @@ export const monitoringSettingsUpdateSchema = z.object({
 	cutoffUnmetSearchIntervalHours: z.number().min(0.25).optional(),
 	autoReplaceEnabled: z.boolean().optional(),
 	searchOnMonitorEnabled: z.boolean().optional(),
+	musicSearchEnabled: z.boolean().optional(),
 	stalledDownloadTimeoutMinutes: z.number().min(0).optional(),
+	stalledDownloadProgressTimeoutMinutes: z.number().min(0).optional(),
 	stalledDownloadProgressThreshold: z.number().min(0).max(100).optional(),
-	stalledDownloadBlocklistHours: z.number().min(0).optional()
+	stalledDownloadBlocklistHours: z.number().min(0).optional(),
+	deadTorrentEnabled: z.boolean().optional(),
+	deadTorrentGraceMinutes: z.number().min(0).optional(),
+	deadTorrentMetadataMinutes: z.number().min(0).optional(),
+	deadTorrentNoProgressMinutes: z.number().min(0).optional(),
+	deadTorrentStrikes: z.number().int().min(1).max(20).optional(),
+	deadTorrentPrivateAction: z.enum(['warn', 'remove']).optional()
 });
 
 // ============================================================================
@@ -2627,6 +2968,7 @@ export const addToBlocklistSchema = z.object({
 	indexerId: z.string().optional(),
 	movieId: z.string().nullable().optional(),
 	seriesId: z.string().nullable().optional(),
+	albumId: z.string().nullable().optional(),
 	size: z.number().nonnegative().optional(),
 	protocol: z.enum(['torrent', 'usenet', 'streaming']).optional(),
 	reason: z.enum(['manual']).default('manual'),
@@ -2720,7 +3062,7 @@ export type CustomFormatTestRequest = z.infer<typeof customFormatTestSchema>;
 // ============================================================
 
 export const calendarPreferencesSchema = z.object({
-	contentType: z.enum(['all', 'movies', 'episodes']).default('all'),
+	contentType: z.enum(['all', 'movies', 'episodes', 'music']).default('all'),
 	libraryOnly: z.boolean().default(false),
 	upcomingShowNonLibrary: z.boolean().default(true),
 	viewMode: z.enum(['grid', 'list']).default('grid'),
@@ -2730,3 +3072,53 @@ export const calendarPreferencesSchema = z.object({
 	certifications: z.array(z.string()).default([])
 });
 export type CalendarPreferences = z.infer<typeof calendarPreferencesSchema>;
+
+/**
+ * Per-account iCalendar feed options.
+ *
+ * Stored on the feed API key's metadata, so one credential owns both the URL
+ * and what it publishes: no schema change, and revoking the key takes the feed
+ * with it. Defaults are what a new subscriber gets before touching anything.
+ */
+export const calendarFeedConfigSchema = z.object({
+	movies: z.boolean().default(true),
+	episodes: z.boolean().default(true),
+	music: z.boolean().default(false),
+	/** `anime` / `standard` split on `series.series_type`. */
+	seriesFilter: z.enum(['all', 'anime', 'standard']).default('all'),
+	daysPast: z.number().int().min(0).max(90).default(7),
+	daysFuture: z.number().int().min(1).max(365).default(90),
+	/** VALARM lead time; 0 disables reminders. */
+	alertMinutes: z.number().int().min(0).max(10080).default(0)
+});
+export type CalendarFeedConfig = z.infer<typeof calendarFeedConfigSchema>;
+
+// ============================================================
+// Notification Connections
+// ============================================================
+
+export const notificationConnectionCreateSchema = z.object({
+	name: z.string().trim().min(1).max(100),
+	provider: z.string().min(1).max(50),
+	enabled: z.boolean().optional(),
+	events: z.array(z.string().max(50)).max(50).optional(),
+	config: z.record(z.string(), z.unknown()).optional()
+});
+export type NotificationConnectionCreate = z.infer<typeof notificationConnectionCreateSchema>;
+
+export const notificationConnectionUpdateSchema = notificationConnectionCreateSchema.partial();
+export type NotificationConnectionUpdate = z.infer<typeof notificationConnectionUpdateSchema>;
+
+/** Pre-save "send a test" for a draft notification connection. */
+export const notificationConnectionTestSchema = z.object({
+	provider: z.string().min(1).max(50),
+	connectionId: z.string().min(1).max(80).optional(),
+	config: z.record(z.string(), z.unknown()).optional()
+});
+export type NotificationConnectionTest = z.infer<typeof notificationConnectionTestSchema>;
+
+/** Global notification settings (not per connection). */
+export const notificationSettingsSchema = z.object({
+	lowDiskThresholdGb: z.number().finite().min(0).max(100_000)
+});
+export type NotificationSettingsInput = z.infer<typeof notificationSettingsSchema>;

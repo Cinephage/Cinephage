@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { Tv, Check, AlertCircle, ArrowRight, Calendar, Loader2, Search } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -147,7 +148,7 @@
 					<div class="flex items-start gap-3">
 						{#if channel.displayLogo}
 							<img
-								src={channel.displayLogo}
+								src={withBase(channel.displayLogo)}
 								alt=""
 								class="h-9 w-9 rounded bg-base-300 object-contain"
 							/>
@@ -195,11 +196,11 @@
 									value={epg.now.progress * 100}
 									max="100"
 								></progress>
-								<span class="text-xs text-base-content/50"
-									>{m.livetv_channelLineupRow_minutesLeft({
+								<span class="text-xs text-base-content/50">
+									{m.livetv_channelLineupRow_minutesLeft({
 										count: epg.now.remainingMinutes
-									})}</span
-								>
+									})}
+								</span>
 							</div>
 						{:else}
 							<div class="text-sm text-base-content/40">{m.livetv_epgCoverage_noData()}</div>
@@ -255,7 +256,7 @@
 							<td>
 								{#if channel.displayLogo}
 									<img
-										src={channel.displayLogo}
+										src={withBase(channel.displayLogo)}
 										alt=""
 										class="h-8 w-8 rounded bg-base-300 object-contain"
 									/>
@@ -303,11 +304,11 @@
 											value={epg.now.progress * 100}
 											max="100"
 										></progress>
-										<span class="text-xs text-base-content/50"
-											>{m.livetv_channelLineupRow_minutesLeft({
+										<span class="text-xs text-base-content/50">
+											{m.livetv_channelLineupRow_minutesLeft({
 												count: epg.now.remainingMinutes
-											})}</span
-										>
+											})}
+										</span>
 									</div>
 								{:else}
 									<span class="text-sm text-base-content/40">{m.livetv_epgCoverage_noData()}</span>

@@ -1,23 +1,33 @@
 import { betterAuth } from 'better-auth';
-import { username, admin } from 'better-auth/plugins';
+import { username, admin, twoFactor } from 'better-auth/plugins';
 import { apiKey } from '@better-auth/api-key';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { getRequestEvent } from '$app/server';
 import { APIError } from 'better-auth/api';
 import { logger } from '#lib/logging/index.js';
-import { getAuthSecret, getBaseURL } from './secret.js';
+import { getAuthSecret, getAuthBaseURL } from './secret.js';
+import { AUTH_BASE_PATH } from '#lib/auth/config.js';
+import { BASE_PATH, withBase } from '#lib/paths.js';
 import { getSharedSqliteConnection } from '#lib/server/db/connection.js';
 import {
 	createBetterAuthTables,
 	createBetterAuthIndexes,
-	convergeApikeySchemaToV15
+	convergeApikeySchemaToV15,
+	convergeTwoFactorSchema
 } from '#lib/server/db/migration-helpers.js';
 import { getSystemSettingsService } from '#lib/server/settings/SystemSettingsService.js';
 import { ac, admin as adminRole, user as userRole } from '#lib/auth/access-control.js';
 import { isHardReservedUsername, isValidUsernameFormat } from '#lib/auth/username-policy.js';
 import { ensureSoleUserIsAdminRecord, getAdminCount, getUserRoleById } from './admin-bootstrap.js';
 import { isSetupComplete, resetSetupCompleteCache, claimFirstUserBootstrap } from './setup.js';
-import { isLocalNetworkOrigin } from '#lib/server/utils/origin.js';
+import { plexAuth } from './plex-plugin.js';
+import { oidcAuth } from './oidc-plugin.js';
+import { jellyfinAuth } from './jellyfin-plugin.js';
+import { embyAuth } from './emby-plugin.js';
+import { devicePairingAuth } from './device-pairing-plugin.js';
+import { getTrustedProvisioningSource } from './provisioning.js';
+import { RESET_TOKEN_TTL_SECONDS, sendPasswordResetEmail } from './password-reset.js';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '#lib/auth/password-policy.js';
 
 function getFirstForwardedHeaderValue(value: string | null): string | null {
 	if (!value) {
@@ -65,11 +75,12 @@ function validateUsername(username: string): boolean {
 
 /**
  * Generate display username from username
- * e.g., "john_doe" -> "John Doe"
+ * e.g., "john_doe" / "john.doe" / "john-doe" -> "John Doe"
  */
 function generateDisplayUsername(username: string): string {
 	return username
-		.split('_')
+		.split(/[_.-]+/)
+		.filter(Boolean)
 		.map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
 		.join(' ');
 }
@@ -84,10 +95,8 @@ function generateDisplayUsername(username: string): string {
 const authDb = getSharedSqliteConnection();
 createBetterAuthTables(authDb);
 convergeApikeySchemaToV15(authDb);
+convergeTwoFactorSchema(authDb);
 createBetterAuthIndexes(authDb);
-
-const disableSecureCookies = process.env.BETTER_AUTH_DISABLE_SECURE_COOKIES === 'true';
-const useSecureCookies = !disableSecureCookies && getBaseURL().startsWith('https://');
 
 /**
  * better-auth's `advanced.cookiePrefix` below, exported so the LAN-HTTP
@@ -106,7 +115,9 @@ export const auth = betterAuth({
 	// Better Auth requires a stable base URL for redirects/callbacks.
 	// We prefer env, then saved external URL, then localhost for dev/LAN bootstrap.
 	secret: getAuthSecret(),
-	baseURL: getBaseURL(),
+	baseURL: getAuthBaseURL(),
+	// '/api/auth' beneath the build's BASE_PATH (just '/api/auth' at the root).
+	basePath: withBase(AUTH_BASE_PATH),
 
 	// Allow Better Auth to infer the effective host when deployed behind a reverse proxy.
 	trustedProxyHeaders: true,
@@ -172,12 +183,14 @@ export const auth = betterAuth({
 			}
 		}
 
-		// Per-request bypass: if the Origin header is explicitly trusted (or is a local
-		// network address), return [origin] as the sole pattern entry so better-auth's
-		// matchesOriginPattern(origin, origin) trivially succeeds without normalization.
+		// Per-request bypass: if the Origin header is explicitly trusted, return
+		// [origin] as the sole pattern entry so better-auth's
+		// matchesOriginPattern(origin, origin) trivially succeeds without
+		// normalization. A merely private/loopback origin is not trusted: that
+		// would accept any page hosted on the LAN as an auth origin.
 		if (request) {
 			const origin = request.headers.get('origin');
-			if (origin && (isLocalNetworkOrigin(origin) || trusted.has(origin))) {
+			if (origin && trusted.has(origin)) {
 				return [origin];
 			}
 		}
@@ -213,8 +226,14 @@ export const auth = betterAuth({
 	emailAndPassword: {
 		enabled: true,
 		requireEmailVerification: false, // No email verification needed
-		minPasswordLength: 8,
-		maxPasswordLength: 128
+		minPasswordLength: PASSWORD_MIN_LENGTH,
+		maxPasswordLength: PASSWORD_MAX_LENGTH,
+		// Self-service reset, mailed through the mail server set in System ->
+		// General (see password-reset.ts). A reset signs out every
+		// other session, since a forgotten password may be a stolen one.
+		sendResetPassword: async (data) => sendPasswordResetEmail(data),
+		resetPasswordTokenExpiresIn: RESET_TOKEN_TTL_SECONDS,
+		revokeSessionsOnPasswordReset: true
 	},
 
 	// Enable username plugin
@@ -243,6 +262,14 @@ export const auth = betterAuth({
 				user: userRole
 			}
 		}),
+		// Asked after a password sign-in only: Plex, Jellyfin, Emby and SSO
+		// accounts are protected where they live.
+		twoFactor({ issuer: 'Cinephage' }),
+		plexAuth(),
+		oidcAuth(),
+		jellyfinAuth(),
+		embyAuth(),
+		devicePairingAuth(),
 		sveltekitCookies(getRequestEvent) // Must be last plugin for proper cookie handling
 	],
 
@@ -265,7 +292,17 @@ export const auth = betterAuth({
 		enabled: true,
 		window: 900, // 15 minutes
 		max: 5, // 5 attempts
-		storage: 'database'
+		storage: 'database',
+		customRules: {
+			// Sign-out is not a credential-guessing target - rate-limiting it
+			// like a login attempt only risks locking someone out of logging
+			// out (e.g. several tabs/devices signing out in quick succession).
+			'/sign-out': false,
+			// Reading the current session guesses nothing either: it needs a
+			// signed cookie. Clients ask at every start, so five of them behind
+			// one address were enough to show the login screen to the next.
+			'/get-session': false
+		}
 	},
 
 	// Database hooks for user management. Written for multi-user readiness:
@@ -287,6 +324,21 @@ export const auth = betterAuth({
 						throw new APIError('UNPROCESSABLE_ENTITY', {
 							message: 'A valid username is required.'
 						});
+					}
+
+					// Trusted external provisioning (admin opted in, caller proved an
+					// external identity). The role is forced for anything that is not
+					// SSO: a media-server identity can never mint an admin, whatever
+					// data it sends.
+					const provisioningSource = getTrustedProvisioningSource();
+					if (provisioningSource) {
+						if (!(await isSetupComplete())) {
+							throw new APIError('FORBIDDEN', {
+								message: 'User registration is disabled. Only admins can create accounts.'
+							});
+						}
+						const role = provisioningSource === 'oidc' && user.role === 'admin' ? 'admin' : 'user';
+						return { data: { ...user, role } };
 					}
 
 					// Bootstrap: the very first account is always the admin.
@@ -367,21 +419,23 @@ export const auth = betterAuth({
 					return { data };
 				},
 				after: async (updated) => {
-					// Bans must neutralize the account's API keys too: the
-					// admin plugin revokes sessions, but keys would otherwise
-					// keep authenticating (and streaming) for the banned
-					// account. Unbanning re-enables them. Runs post-commit, so
-					// a failed update never strands keys in the wrong state -
-					// and the check is idempotent for unrelated user updates.
+					// Bans and demotions must neutralize the account's API keys too:
+					// the admin plugin revokes sessions, but a key would otherwise
+					// keep authenticating (and streaming) for the account - a
+					// demoted admin's main key still passes the full-access check.
+					// Unbanning (or re-promoting) re-enables them. Runs
+					// post-commit, so a failed update never strands keys in the
+					// wrong state - and the check is idempotent for unrelated
+					// user updates.
 					const userId = typeof updated?.id === 'string' ? updated.id : null;
 					if (userId) {
 						try {
 							const { setManagedApiKeysEnabled } = await import('./api-keys.js');
-							await setManagedApiKeysEnabled(userId, !updated.banned);
+							await setManagedApiKeysEnabled(userId, !updated.banned && updated.role === 'admin');
 						} catch (error) {
 							logger.error(
 								{ err: error, userId, logDomain: 'auth' },
-								'[Auth] Failed to sync API key state with ban status'
+								'[Auth] Failed to sync API key state with account status'
 							);
 						}
 					}
@@ -479,19 +533,28 @@ export const auth = betterAuth({
 			]
 		},
 
-		// Constant prefix: deriving it from the resolved base URL scheme meant a
-		// scheme change (or saving an https external URL + restart) renamed the
-		// cookies and silently logged everyone out. The Secure ATTRIBUTE below
-		// still adapts per scheme; only the name is now stable. Existing https
-		// deployments are logged out once by this rename.
+		// Constant name, per-request attribute.
+		//
+		// better-auth couples the `__Secure-` name PREFIX and the `Secure`
+		// ATTRIBUTE to one startup flag, so an https External URL reached over
+		// plain LAN HTTP gave the browser a cookie name better-auth would never
+		// look for - every server-side auth.api call handed the raw request
+		// headers (admin user detail, API keys, session revoke) answered
+		// UNAUTHORIZED (#720). The prefix stays off; the attribute is applied
+		// per response in `applyCookieSecurity` (session-helpers.ts), which also
+		// normalises away a prefix left by an older version. Existing https
+		// deployments are logged out once by the rename, as with cookiePrefix.
 		cookiePrefix: AUTH_COOKIE_PREFIX,
 
-		useSecureCookies: useSecureCookies,
+		useSecureCookies: false,
 
 		defaultCookieAttributes: {
 			httpOnly: true,
-			secure: useSecureCookies,
-			sameSite: 'lax'
+			secure: false,
+			sameSite: 'lax',
+			// Under a BASE_PATH the session cookies stay with this app instead of
+			// going to every other app served from the same host.
+			path: BASE_PATH || '/'
 		}
 	}
 });

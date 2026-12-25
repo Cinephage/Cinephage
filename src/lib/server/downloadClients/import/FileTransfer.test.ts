@@ -7,7 +7,15 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { moveFile, fileExists, deletePhysicalFile, applyFilePermissions } from './FileTransfer';
+import {
+	moveFile,
+	fileExists,
+	deletePhysicalFile,
+	applyFileMode,
+	resolvePermissionMode,
+	transferFileWithMode,
+	ImportMode
+} from './FileTransfer';
 import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -230,7 +238,7 @@ describe('deletePhysicalFile', () => {
 	});
 });
 
-describe('applyFilePermissions', () => {
+describe('file permissions', () => {
 	let tmpDir: string;
 	let originalUmask: number;
 
@@ -252,7 +260,10 @@ describe('applyFilePermissions', () => {
 		await writeFile(src, 'content');
 		await writeFile(dst, 'content');
 
-		await applyFilePermissions(dst, src, false, '');
+		await applyFileMode(
+			dst,
+			await resolvePermissionMode(src, { preservePermissions: false, chmodFile: '' })
+		);
 
 		const info = await stat(dst);
 		expect(info.mode & 0o777).toBe(0o644);
@@ -264,7 +275,10 @@ describe('applyFilePermissions', () => {
 		await writeFile(src, 'content');
 		await writeFile(dst, 'content');
 
-		await applyFilePermissions(dst, src, false, '600');
+		await applyFileMode(
+			dst,
+			await resolvePermissionMode(src, { preservePermissions: false, chmodFile: '600' })
+		);
 
 		const info = await stat(dst);
 		expect(info.mode & 0o777).toBe(0o600);
@@ -278,7 +292,78 @@ describe('applyFilePermissions', () => {
 		const { chmod } = await import('node:fs/promises');
 		await chmod(src, 0o640);
 
-		await applyFilePermissions(dst, src, true, '');
+		await applyFileMode(
+			dst,
+			await resolvePermissionMode(src, { preservePermissions: true, chmodFile: '' })
+		);
+
+		const info = await stat(dst);
+		expect(info.mode & 0o777).toBe(0o640);
+	});
+
+	it('applies the permission policy inside the transfer itself', async () => {
+		// The transfer is the only place that sees the source before a move
+		// removes it, so it must own the destination's mode. A copy under the
+		// container umask would otherwise land 0600.
+		const src = join(tmpDir, 'source.mkv');
+		const dst = join(tmpDir, 'copied', 'dest.mkv');
+		await writeFile(src, 'content');
+		const { chmod } = await import('node:fs/promises');
+		await chmod(src, 0o640);
+
+		const result = await transferFileWithMode(src, dst, {
+			importMode: ImportMode.Copy,
+			permissions: { preservePermissions: true, chmodFile: '' }
+		});
+
+		expect(result.success).toBe(true);
+		expect(result.mode).toBe('copy');
+		const info = await stat(dst);
+		expect(info.mode & 0o777).toBe(0o640);
+	});
+
+	it('normalizes to 0644 inside the transfer when no permission option is configured', async () => {
+		const src = join(tmpDir, 'source.mkv');
+		const dst = join(tmpDir, 'copied', 'dest.mkv');
+		await writeFile(src, 'content');
+
+		await transferFileWithMode(src, dst, {
+			importMode: ImportMode.Copy,
+			permissions: { preservePermissions: false, chmodFile: '' }
+		});
+
+		const info = await stat(dst);
+		expect(info.mode & 0o777).toBe(0o644);
+	});
+
+	it('leaves the destination alone when the caller passes no permission policy', async () => {
+		// Batch/administrative callers that never configured permissions keep
+		// the previous behaviour: transfer, no chmod.
+		const src = join(tmpDir, 'source.mkv');
+		const dst = join(tmpDir, 'copied', 'dest.mkv');
+		await writeFile(src, 'content');
+
+		await transferFileWithMode(src, dst, { importMode: ImportMode.Copy });
+
+		const info = await stat(dst);
+		expect(info.mode & 0o777).toBe(0o600);
+	});
+
+	it('keeps the source mode when the source is gone by the time the mode is applied', async () => {
+		// A move deletes the source, so reading its mode afterwards is
+		// impossible - the mode has to be captured before the transfer or the
+		// destination keeps the umask mode (0600) and a media server running
+		// under another UID cannot read the imported file.
+		const src = join(tmpDir, 'source.mkv');
+		const dst = join(tmpDir, 'dest.mkv');
+		await writeFile(src, 'content');
+		const { chmod } = await import('node:fs/promises');
+		await chmod(src, 0o640);
+
+		const mode = await resolvePermissionMode(src, { preservePermissions: true, chmodFile: '' });
+		await moveFile(src, dst);
+		expect(await fileExists(src)).toBe(false);
+		await applyFileMode(dst, mode);
 
 		const info = await stat(dst);
 		expect(info.mode & 0o777).toBe(0o640);

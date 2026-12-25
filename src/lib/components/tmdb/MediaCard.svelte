@@ -10,6 +10,14 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import TmdbImage from './TmdbImage.svelte';
 	import { Check, Clock, Plus, Clapperboard } from '@lucide/svelte';
+	import {
+		POSTER_CORNER,
+		POSTER_CORNER_BELOW_CHECKBOX,
+		POSTER_TAG,
+		POSTER_TAG_TEXT,
+		POSTER_ICON,
+		POSTER_TONE
+	} from '#lib/components/ui/poster-tags.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getSmartReleaseLine } from '#lib/utils/smartReleaseLine.js';
 	import { formatReleaseLine } from '#lib/utils/releaseLineText.js';
@@ -46,9 +54,9 @@
 
 	function getBadgeClass(item: TmdbMediaItem): string {
 		const label = getMediaTypeLabel(item);
-		if (label === 'Movie') return 'bg-primary/80 text-primary-content';
-		if (label === 'TV') return 'bg-secondary/80 text-secondary-content';
-		return 'badge-neutral/80';
+		if (label === 'Movie') return POSTER_TONE.primary;
+		if (label === 'TV') return POSTER_TONE.secondary;
+		return POSTER_TONE.neutral;
 	}
 
 	const ratingColor = (rating: number): string => {
@@ -136,7 +144,7 @@
 
 	<!-- Selection checkbox (top-left, above the status badges) -->
 	{#if canSelect}
-		<div class="absolute top-2 left-2 z-20">
+		<div class="{POSTER_CORNER.topLeft} z-20">
 			<button
 				type="button"
 				class="flex h-6 w-6 items-center justify-center rounded-md border-2 bg-base-100/90 shadow-sm transition-colors {selected
@@ -155,64 +163,55 @@
 
 	<!-- Status column (top-left): library + request badges -->
 	{#if inLibrary || requestedOpen}
-		<div
-			class="absolute left-2 z-10 flex flex-col items-start gap-1 {canSelect ? 'top-10' : 'top-2'}"
-		>
+		<div class={canSelect ? POSTER_CORNER_BELOW_CHECKBOX : POSTER_CORNER.topLeft}>
 			{#if inLibrary}
 				<div
-					class="flex h-6 w-6 items-center justify-center rounded-full shadow-md backdrop-blur-sm {hasFile
-						? 'bg-success/90 text-success-content'
-						: 'bg-warning/90 text-warning-content'}"
+					class="{POSTER_ICON} {hasFile ? POSTER_TONE.success : POSTER_TONE.warning}"
 					title={hasFile ? m.tmdb_availableInLibrary() : m.tmdb_monitoredNotDownloaded()}
 				>
 					{#if hasFile}
-						<Check class="h-4 w-4" strokeWidth={3} />
+						<Check class="size-3" strokeWidth={3} />
 					{:else}
-						<Clock class="h-4 w-4" strokeWidth={2.5} />
+						<Clock class="size-3" strokeWidth={2.5} />
 					{/if}
 				</div>
 			{/if}
 
 			{#if requestedOpen}
-				<div
-					class="flex h-6 w-6 items-center justify-center rounded-full bg-secondary/90 text-secondary-content shadow-md backdrop-blur-sm"
-					title={m.requests_requested()}
-				>
-					<Clapperboard class="h-3.5 w-3.5" strokeWidth={2.5} />
+				<div class="{POSTER_ICON} {POSTER_TONE.secondary}" title={m.requests_requested()}>
+					<Clapperboard class="size-3" strokeWidth={2.5} />
 				</div>
 			{/if}
 		</div>
 	{/if}
 
 	<!-- Top-right row: quick add (hover) + media type badge - siblings, so they never overlap -->
-	<div class="absolute top-2 right-2 z-10 flex items-center gap-1">
+	<div class={POSTER_CORNER.topRightRow}>
 		{#if showQuickAdd}
 			<button
 				type="button"
-				class="pointer-events-none flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-content opacity-0 shadow-lg transition-all group-hover:pointer-events-auto group-hover:opacity-100 hover:scale-110 focus-visible:pointer-events-auto focus-visible:opacity-100 active:scale-95"
+				class="pointer-events-none hidden h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-content opacity-0 shadow-lg transition-all group-hover:pointer-events-auto group-hover:opacity-100 hover:scale-110 focus-visible:pointer-events-auto focus-visible:opacity-100 active:scale-95 md:flex"
 				title={m.tmdb_addToLibrary()}
 				aria-label={m.tmdb_addToLibrary()}
 				onclick={handleQuickAdd}
 			>
-				<Plus class="h-5 w-5" strokeWidth={2.5} />
+				<Plus class="h-5 w-5 cursor-pointer" strokeWidth={2.5} />
 			</button>
 		{/if}
 
 		{#if typeLabel}
-			<span
-				class="badge border-none badge-sm font-semibold shadow-sm backdrop-blur-sm {badgeClass}"
-			>
-				{typeLabel}
+			<span class="{POSTER_TAG} {badgeClass}">
+				<span class={POSTER_TAG_TEXT}>{typeLabel}</span>
 			</span>
 		{/if}
 	</div>
 
 	<!-- Hover Overlay -->
 	<div
-		class="absolute inset-0 flex flex-col justify-end bg-linear-to-t from-black/90 via-black/20 to-transparent p-3 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+		class="absolute inset-0 flex flex-col justify-end bg-linear-to-t from-black/90 via-black/20 to-transparent p-3 opacity-100 transition-opacity duration-300 md:opacity-0 md:group-hover:opacity-100"
 	>
 		<div
-			class="translate-y-4 transform transition-transform duration-300 group-hover:translate-y-0"
+			class="translate-y-0 transform transition-transform duration-300 md:translate-y-4 md:group-hover:translate-y-0"
 		>
 			<h3 class="line-clamp-2 text-sm leading-tight font-bold text-white">
 				{title}

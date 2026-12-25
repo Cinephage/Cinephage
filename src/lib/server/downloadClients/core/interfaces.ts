@@ -71,6 +71,19 @@ export interface AddDownloadOptions {
 		/** Relative torrent paths to keep (preferred when client supports path matching) */
 		filePaths?: string[];
 	};
+	/**
+	 * Soulseek (slskd) request: one peer, the exact files to take from it.
+	 *
+	 * Soulseek has no magnet and no NZB - the unit of work is "these files, from
+	 * this named user" - so it gets a field of its own rather than being forced
+	 * into `downloadUrl`, where it would look like a URL and behave like nothing.
+	 */
+	soulseek?: {
+		username: string;
+		files: Array<{ filename: string; size: number }>;
+		/** Relative to the client's downloads directory; slskd creates it. */
+		destination?: string;
+	};
 }
 
 /**
@@ -128,6 +141,28 @@ export interface DownloadInfo {
 
 	/** Error message from download client when status is 'error' */
 	errorMessage?: string;
+
+	/*
+	 * Swarm signals for torrents, used to tell a dead swarm from a slow one.
+	 * Optional: a client that cannot report one leaves it undefined, and the
+	 * dead-torrent check then does not judge on that signal.
+	 */
+	/** Bytes of wanted data already downloaded (falls back to progress x size) */
+	downloadedBytes?: number;
+	/** Seeds currently connected */
+	connectedSeeds?: number;
+	/** Peers (non-seeds) currently connected */
+	connectedPeers?: number;
+	/**
+	 * Copies of the rarest piece among connected peers (libtorrent's
+	 * distributed copies). Below 1 means the connected swarm cannot finish the
+	 * download. Negative when the client does not know (e.g. already seeding).
+	 */
+	availability?: number;
+	/** True while a magnet is still fetching its metadata */
+	metadataPending?: boolean;
+	/** True when the torrent is from a private tracker */
+	isPrivate?: boolean;
 }
 
 export interface DownloadFileInfo {
@@ -187,6 +222,17 @@ export interface IDownloadClient {
 	 * Remove a download.
 	 */
 	removeDownload(id: string, deleteFiles?: boolean): Promise<void>;
+
+	/**
+	 * Extend the file selection of an existing torrent without clearing files
+	 * that are already wanted. Used when a later episode is grabbed from the
+	 * same season pack that is already in the client.
+	 * Optional - only torrent clients with per-file priorities implement it.
+	 */
+	extendFileSelection?(
+		id: string,
+		selection: { fileIndices: number[]; filePaths?: string[] }
+	): Promise<void>;
 
 	/**
 	 * Pause a download.

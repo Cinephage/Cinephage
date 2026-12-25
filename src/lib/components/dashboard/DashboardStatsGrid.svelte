@@ -3,6 +3,7 @@
 	import {
 		Clapperboard,
 		Tv,
+		EighthNotes,
 		Download,
 		AlertCircle,
 		CheckCircle,
@@ -50,6 +51,15 @@
 		return parts.join(' · ');
 	});
 
+	const albumSummary = $derived.by(() => {
+		const parts: string[] = [m.dashboard_stats_filesCount({ count: stats.tracks.withFile })];
+		if (stats.tracks.missing > 0)
+			parts.push(m.dashboard_stats_missingCount({ count: stats.tracks.missing }));
+		if (stats.tracks.unmonitoredMissing > 0)
+			parts.push(m.dashboard_stats_ignoredCount({ count: stats.tracks.unmonitoredMissing }));
+		return parts.join(' · ');
+	});
+
 	const episodeDetails = $derived.by(() => {
 		const parts: string[] = [];
 		if (stats.episodes.unaired > 0)
@@ -80,6 +90,9 @@
 	);
 	const storageTvBytes = $derived(
 		stats.storage.tvBytes > 0 ? formatBytes(stats.storage.tvBytes) : null
+	);
+	const storageMusicBytes = $derived(
+		stats.storage.musicBytes > 0 ? formatBytes(stats.storage.musicBytes) : null
 	);
 	const storageFreeSpace = $derived(
 		stats.storage.freeBytes > 0
@@ -157,8 +170,9 @@
 				<span
 					bind:this={movieSummaryEl}
 					class="text-xs text-base-content/50 {movieExpanded ? 'wrap-break-word' : 'truncate'}"
-					>{movieSummary}{movieDetails ? ` · ${movieDetails}` : ''}</span
 				>
+					{movieSummary}{movieDetails ? ` · ${movieDetails}` : ''}
+				</span>
 				{#if movieTruncated && !movieExpanded}
 					<button
 						class="relative z-10 ml-0.5 shrink-0 p-1 text-base-content/30 hover:text-base-content/60 sm:p-0"
@@ -166,8 +180,10 @@
 							e.preventDefault();
 							movieExpanded = true;
 						}}
-						aria-label="Show full stats"><ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
+						aria-label="Show full stats"
 					>
+						<ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{:else if movieExpanded}
 					<button
 						class="relative z-10 ml-0.5 shrink-0 p-1 text-base-content/30 hover:text-base-content/60 sm:p-0"
@@ -175,8 +191,10 @@
 							e.preventDefault();
 							movieExpanded = false;
 						}}
-						aria-label="Collapse stats"><ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
+						aria-label="Collapse stats"
 					>
+						<ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{/if}
 			</div>
 			{#if stats.movies.total > 0}
@@ -209,8 +227,9 @@
 				<span
 					bind:this={episodeSummaryEl}
 					class="text-xs text-base-content/50 {episodeExpanded ? 'wrap-break-word' : 'truncate'}"
-					>{episodeSummary}{episodeDetails ? ` · ${episodeDetails}` : ''}</span
 				>
+					{episodeSummary}{episodeDetails ? ` · ${episodeDetails}` : ''}
+				</span>
 				{#if episodeTruncated && !episodeExpanded}
 					<button
 						class="relative z-10 ml-0.5 shrink-0 p-1 text-base-content/30 hover:text-base-content/60 sm:p-0"
@@ -218,8 +237,10 @@
 							e.preventDefault();
 							episodeExpanded = true;
 						}}
-						aria-label="Show full stats"><ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
+						aria-label="Show full stats"
 					>
+						<ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{:else if episodeExpanded}
 					<button
 						class="relative z-10 ml-0.5 shrink-0 p-1 text-base-content/30 hover:text-base-content/60 sm:p-0"
@@ -227,8 +248,10 @@
 							e.preventDefault();
 							episodeExpanded = false;
 						}}
-						aria-label="Collapse stats"><ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
+						aria-label="Collapse stats"
 					>
+						<ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{/if}
 			</div>
 			{#if stats.episodes.total > 0}
@@ -244,13 +267,36 @@
 	</div>
 
 	<div class="card relative bg-base-200 transition-colors hover:bg-base-300">
+		<a href={resolve('library/music')} class="absolute inset-0 z-0" aria-label={m.nav_music()}></a>
+		<div class="card-body gap-1.5 p-3">
+			<div class="flex items-center gap-2">
+				<div class="shrink-0 rounded-lg bg-accent/10 p-1.5">
+					<EighthNotes class="h-5 w-5 text-accent" />
+				</div>
+				<span class="text-xl font-bold">{stats.albums.total}</span>
+				<span class="text-sm text-base-content/60">{m.music_tabAlbums()}</span>
+			</div>
+			<div class="truncate text-xs text-base-content/50">{albumSummary}</div>
+			{#if stats.tracks.total > 0}
+				<progress
+					class="progress h-1 progress-accent"
+					value={stats.tracks.withFile}
+					max={stats.tracks.total}
+				></progress>
+			{:else}
+				<div class="h-1"></div>
+			{/if}
+		</div>
+	</div>
+
+	<div class="card relative bg-base-200 transition-colors hover:bg-base-300">
 		<a
 			href={resolve('activity')}
 			class="absolute inset-0 z-0"
 			aria-label={m.dashboard_stats_downloads()}
 		></a>
 		<div class="card-body gap-1.5 p-3">
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
 				<div class="shrink-0 rounded-lg bg-accent/10 p-1.5">
 					<Download class="h-5 w-5 text-accent" />
 				</div>
@@ -259,7 +305,9 @@
 					{m.dashboard_stats_downloads()}
 				</span>
 				{#if stats.activeDownloads > 0 && stats.downloadSpeedBytes > 0}
-					<span class="ml-auto text-xs text-accent">{formatBytes(stats.downloadSpeedBytes)}/s</span>
+					<span class="ml-auto text-xs whitespace-nowrap text-accent">
+						{formatBytes(stats.downloadSpeedBytes)}/s
+					</span>
 				{/if}
 			</div>
 			<div class="truncate text-xs text-base-content/50" title={downloadSummary}>
@@ -360,11 +408,13 @@
 		class="card bg-base-200 transition-colors hover:bg-base-300"
 	>
 		<div class="card-body gap-1.5 p-3">
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
 				<div class="shrink-0 rounded-lg bg-info/10 p-1.5">
 					<HardDrive class="h-5 w-5 text-info" />
 				</div>
-				<span class="text-xl font-bold">{formatBytes(stats.storage.totalBytes)}</span>
+				<span class="text-xl font-bold whitespace-nowrap">
+					{formatBytes(stats.storage.totalBytes)}
+				</span>
 				<span class="text-sm text-base-content/60">Storage</span>
 			</div>
 			<div class="relative flex min-w-0 items-start">
@@ -377,8 +427,10 @@
 					{#if storageMovieBytes}
 						<span class="flex shrink-0 items-center gap-0.5 {!storageExpanded ? 'min-w-0' : ''}">
 							<Clapperboard class="h-3 w-3 shrink-0" /><span
-								class={!storageExpanded ? 'truncate' : ''}>{storageMovieBytes}</span
+								class={!storageExpanded ? 'truncate' : ''}
 							>
+								{storageMovieBytes}
+							</span>
 						</span>
 					{/if}
 					{#if storageTvBytes}
@@ -387,13 +439,23 @@
 							<Tv class="h-3 w-3 shrink-0" /><span>{storageTvBytes}</span>
 						</span>
 					{/if}
+					{#if storageMusicBytes}
+						{#if storageMovieBytes || storageTvBytes}<span class="shrink-0 text-base-content/30">
+								·
+							</span>{/if}
+						<span class="flex shrink-0 items-center gap-0.5">
+							<EighthNotes class="h-3 w-3 shrink-0" /><span>{storageMusicBytes}</span>
+						</span>
+					{/if}
 					{#if storageFreeSpace}
-						{#if storageMovieBytes || storageTvBytes}<span class="shrink-0 text-base-content/30"
-								>·</span
-							>{/if}
+						{#if storageMovieBytes || storageTvBytes || storageMusicBytes}<span
+								class="shrink-0 text-base-content/30"
+							>
+								·
+							</span>{/if}
 						<span class="shrink-0">{storageFreeSpace}</span>
 					{/if}
-					{#if !storageMovieBytes && !storageTvBytes}
+					{#if !storageMovieBytes && !storageTvBytes && !storageMusicBytes}
 						{m.dashboard_stats_noFilesOnDisk()}
 					{/if}
 				</span>
@@ -405,8 +467,9 @@
 							storageExpanded = true;
 						}}
 						aria-label="Show full storage breakdown"
-						><ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
 					>
+						<ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{:else if storageExpanded}
 					<button
 						class="relative z-10 ml-0.5 shrink-0 p-1 text-base-content/30 hover:text-base-content/60 sm:p-0"
@@ -415,8 +478,9 @@
 							storageExpanded = false;
 						}}
 						aria-label="Collapse storage breakdown"
-						><ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" /></button
 					>
+						<ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+					</button>
 				{/if}
 			</div>
 			{#if storageCapacity > 0}

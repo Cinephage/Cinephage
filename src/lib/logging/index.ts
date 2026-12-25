@@ -84,7 +84,13 @@ const SENSITIVE_QUERY_KEYS = [
 	'cookie',
 	'session',
 	'credential',
-	'key'
+	'key',
+	'mac',
+	'rsskey',
+	'sig',
+	'policy',
+	'signature',
+	'hdnts'
 ];
 
 const SENSITIVE_OBJECT_KEYS = [
@@ -102,8 +108,15 @@ const SENSITIVE_OBJECT_KEYS = [
 	'auth',
 	'authorization',
 	'cookie',
+	'cookies',
 	'session',
-	'credential'
+	'credential',
+	'mac',
+	'rsskey',
+	'sig',
+	'policy',
+	'signature',
+	'hdnts'
 ];
 
 function getRuntimeEnv(key: string): string | undefined {
@@ -209,6 +222,15 @@ function redactString(input: string): string {
 	redacted = redacted.replace(
 		new RegExp(`([?&](?:${queryKeyPattern})=)[^&\\s;]+`, 'gi'),
 		(_match, prefix: string) => `${prefix}${REDACTED}`
+	);
+
+	// Debrid/portal links carry the credential as a path segment (`/d/<token>`).
+	redacted = redacted.replace(/(\/d\/)[A-Za-z0-9_-]{8,}/g, `$1${REDACTED}`);
+
+	// IPTV panels take the account in the path: `/live/<user>/<password>/12.ts`.
+	redacted = redacted.replace(
+		/(https?:\/\/[^/\s"']+\/(?:live|timeshift)\/)[^/\s"'?]+(?:\/[^/\s"'?]*)?/gi,
+		(_match, prefix: string) => `${prefix}${REDACTED}/${REDACTED}`
 	);
 
 	// camelCase compounds: `sessionToken=...`, `apiToken: ...`. The `\b` below
@@ -343,6 +365,34 @@ function sanitizeError(error: Error): Record<string, unknown> {
 	return sanitizeLogValue(serialized, new WeakSet<object>()) as Record<string, unknown>;
 }
 
+/**
+ * Serialize anything logged as an error into a plain, sanitized object.
+ *
+ * Payloads are sanitized before pino sees them, which already turns an Error
+ * into a plain `{ type, message, stack, ... }` object. Rebuilding that object
+ * with `new Error(message)` (as `toError` does) would replace its type, `code`
+ * and stack with the logger's own, so a record that carries a message keeps
+ * its fields instead. The same goes for a thrown non-Error object.
+ */
+function serializeErrorValue(error: unknown): Record<string, unknown> {
+	if (error instanceof Error) {
+		return sanitizeError(error);
+	}
+
+	if (isRecord(error) && typeof error.message === 'string') {
+		const serialized = sanitizeLogValue(error, new WeakSet<object>()) as Record<string, unknown>;
+		if (typeof serialized.type !== 'string') {
+			serialized.type = typeof error.name === 'string' ? error.name : 'Error';
+		}
+		if (!shouldIncludeErrorStack()) {
+			delete serialized.stack;
+		}
+		return serialized;
+	}
+
+	return sanitizeError(toError(error));
+}
+
 function getBasePinoOptions(): LoggerOptions {
 	return {
 		level: getRuntimeEnv('LOG_LEVEL') || (isDev() ? 'debug' : 'info'),
@@ -359,7 +409,7 @@ function getBasePinoOptions(): LoggerOptions {
 			}
 		},
 		serializers: {
-			err: (error: Error) => sanitizeError(toError(error))
+			err: (error: unknown) => serializeErrorValue(error)
 		},
 		redact: {
 			paths: [
@@ -448,7 +498,7 @@ function normalizeObjectPayload(
 	const normalized = sanitizeContext(payload as LogContext);
 	const errorCandidate = normalized.err ?? normalized.error;
 	if (level === 'error' && errorCandidate !== undefined && normalized.err === undefined) {
-		normalized.err = sanitizeError(toError(errorCandidate));
+		normalized.err = serializeErrorValue(errorCandidate);
 		delete normalized.error;
 	}
 	return normalized;
@@ -481,7 +531,7 @@ function prepareLogEvent(level: LogLevel, args: unknown[]): PreparedLogEvent {
 			if (third !== undefined) {
 				const payload = sanitizeContext((third as LogContext) ?? {});
 				if (second !== undefined) {
-					payload.err = sanitizeError(toError(second));
+					payload.err = serializeErrorValue(second);
 				}
 				return { payload, message };
 			}
@@ -495,7 +545,7 @@ function prepareLogEvent(level: LogLevel, args: unknown[]): PreparedLogEvent {
 			}
 
 			if (second !== undefined) {
-				return { payload: { err: sanitizeError(toError(second)) }, message };
+				return { payload: { err: serializeErrorValue(second) }, message };
 			}
 
 			return { message };
@@ -506,7 +556,7 @@ function prepareLogEvent(level: LogLevel, args: unknown[]): PreparedLogEvent {
 		}
 
 		return {
-			payload: { err: sanitizeError(toError(first)) },
+			payload: { err: serializeErrorValue(first) },
 			message: normalizeMessage(second)
 		};
 	}
@@ -716,8 +766,20 @@ class PinoAppLogger implements AppLogger {
 
 export const logger: AppLogger = new PinoAppLogger();
 
+/**
+ * Redact sensitive substrings (credentials in URLs, key=value pairs, auth
+ * headers) from an arbitrary string. Exported so diagnostics surfaces can run
+ * a defense-in-depth pass over text assembled from already-redacted entries.
+ */
+export { redactString };
+
 /** Test-only access to the redaction predicates (see logging-redaction.test.ts). */
-export const __testing = { isSensitiveObjectKey, redactString };
+export const __testing = {
+	isSensitiveObjectKey,
+	redactString,
+	getBasePinoOptions,
+	prepareLogEvent
+};
 
 export function createChildLogger(baseContext: LogContext): AppLogger {
 	const pinoLogger = rootPinoLogger.child(sanitizeContext(baseContext));

@@ -1,4 +1,5 @@
 import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
+import type { DesiredQuality } from '#lib/types/library.js';
 
 // ---------------------------------------------------------------------------
 // Response payload types (client mirrors of the JSON the server emits)
@@ -14,7 +15,7 @@ export type RequestStatus =
 	| 'cancelled'
 	| 'fulfilled';
 
-export type RequestMediaType = 'movie' | 'series';
+export type RequestMediaType = 'movie' | 'series' | 'music';
 
 export interface RequestEpisodeEntry {
 	seasonNumber: number;
@@ -24,15 +25,30 @@ export interface RequestEpisodeEntry {
 export interface MediaRequest {
 	id: string;
 	mediaType: RequestMediaType;
-	tmdbId: number;
+	/** Null for a music request, which carries `mbid` instead. */
+	tmdbId: number | null;
+	mbid: string | null;
+	deezerAlbumId?: string | null;
+	albumId: string | null;
 	title: string;
 	posterPath: string | null;
+	coverUrl: string | null;
 	year: number | null;
 	movieId: string | null;
 	seriesId: string | null;
 	status: RequestStatus;
 	seasons: number[] | null;
 	episodes: RequestEpisodeEntry[] | null;
+	/** Quality profile the requester picked; null = library/default profile. */
+	scoringProfileId: string | null;
+	/** Resolution the requester picked; null = whatever the profile allows. */
+	desiredResolution: DesiredQuality | null;
+	/** Ceiling the requester had when asking; null = none. */
+	maxResolution?: DesiredQuality | null;
+	/** Asked for an instant stream placeholder while the download runs. */
+	streamNow?: boolean;
+	/** Name of that profile (list endpoint only); null when unset or deleted. */
+	scoringProfileName?: string | null;
 	requestedBy: string;
 	decidedBy: string | null;
 	autoApproved: boolean;
@@ -67,17 +83,40 @@ export interface RequestCounts {
 
 export interface RequestCountResponse {
 	counts: RequestCounts;
-	quota: { movie: QuotaStatus; tv: QuotaStatus };
-	autoApprove?: { movie: boolean; series: boolean };
+	quota: { movie: QuotaStatus; tv: QuotaStatus; music: QuotaStatus };
+	autoApprove?: { movie: boolean; series: boolean; music: boolean };
 	tvQuotaUnit?: 'episodes' | 'seasons';
+	/** Quality profiles the caller may pick for a movie/series request. */
+	selectableProfiles?: SelectableScoringProfile[];
+	/** Resolutions the caller may limit a movie/series request to. */
+	selectableResolutions?: DesiredQuality[];
+	/** Nothing above it is downloaded for the caller; null = no ceiling. */
+	maxResolution?: DesiredQuality | null;
+	/** True when a stream placeholder can be written (streaming configured). */
+	streamAvailable?: boolean;
 }
 
-export interface CreateRequestInput {
-	mediaType: RequestMediaType;
-	tmdbId: number;
-	seasons?: number[];
-	episodes?: RequestEpisodeEntry[];
+export interface SelectableScoringProfile {
+	id: string;
+	name: string;
+	description: string | null;
+	minResolution: string | null;
+	maxResolution: string | null;
+	isDefault: boolean;
 }
+
+export type CreateRequestInput =
+	| {
+			mediaType: 'movie' | 'series';
+			tmdbId: number;
+			seasons?: number[];
+			episodes?: RequestEpisodeEntry[];
+			scoringProfileId?: string;
+			desiredResolution?: DesiredQuality;
+			/** Write a temporary .strm on approval so the title plays while it downloads. */
+			streamNow?: boolean;
+	  }
+	| { mediaType: 'music'; mbid?: string; deezerAlbumId?: string };
 
 export interface RequestNotification {
 	id: string;
@@ -96,7 +135,7 @@ export interface RequestNotification {
 export async function listRequests(
 	options: {
 		filter?: string;
-		mediaType?: 'movie' | 'series';
+		mediaType?: RequestMediaType;
 		take?: number;
 		skip?: number;
 		sort?: 'added' | 'modified';
@@ -231,20 +270,31 @@ export async function markNotificationsRead(ids?: string[]): Promise<void> {
 	await apiPost('/api/user/notifications/read', ids ? { ids } : {});
 }
 
+export async function clearNotifications(): Promise<void> {
+	await apiDelete('/api/user/notifications');
+}
+
 // ---------------------------------------------------------------------------
 // Admin settings
 // ---------------------------------------------------------------------------
 
 export interface RequestSettings {
 	requestsEnabled: boolean;
-	autoApprove: { movie: boolean; series: boolean };
+	autoApprove: { movie: boolean; series: boolean; music: boolean };
 	defaultQuotas: {
 		movie: { limit: number | null; days: number | null };
 		tv: { limit: number | null; days: number | null };
+		music: { limit: number | null; days: number | null };
 	};
 	tvQuotaUnit: 'episodes' | 'seasons';
 	pendingTtlDays: number;
 	reRequestCooldownDays: number;
+	/** Quality profiles non-admins may pick; empty = no choice offered. */
+	selectableScoringProfileIds: string[];
+	/** Resolutions non-admins may pick; empty = no choice offered. */
+	selectableResolutions: DesiredQuality[];
+	/** Nothing above it is downloaded for non-admins; null = no ceiling. */
+	maxResolution: DesiredQuality | null;
 }
 
 export async function getRequestSettings(): Promise<{ settings: RequestSettings }> {
@@ -270,6 +320,13 @@ export interface UserRequestSettings {
 	movieQuotaDays: number | null;
 	tvQuotaLimit: number | null;
 	tvQuotaDays: number | null;
+	musicQuotaLimit: number | null;
+	musicQuotaDays: number | null;
+	/** Own lists of this user; null inherits the global one, [] offers no choice. */
+	selectableScoringProfileIds: string[] | null;
+	selectableResolutions: DesiredQuality[] | null;
+	/** 'none' lifts the global ceiling; null inherits it. */
+	maxResolution: DesiredQuality | 'none' | null;
 }
 
 export async function getUserRequestSettings(

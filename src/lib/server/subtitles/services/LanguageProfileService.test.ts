@@ -6,6 +6,7 @@ import {
 	episodeFiles,
 	languageProfiles,
 	libraries,
+	movieFiles,
 	movies,
 	rootFolders,
 	series,
@@ -65,7 +66,7 @@ async function seedProfile(id: string, name: string): Promise<void> {
 	await testDb.db.insert(languageProfiles).values({
 		id,
 		name,
-		audio: { preferOriginal: true, languages: [], mode: 'prefer' },
+		audio: { preferOriginal: true, languages: [], mode: 'prefer', requireAll: false },
 		subtitles: [{ tag: 'en', variant: 'regular', accessibility: 'any' }],
 		cutoffRank: null,
 		minimumScore: 70,
@@ -138,7 +139,7 @@ function makeProfile(overrides: Partial<LanguageProfile> = {}): LanguageProfile 
 	return {
 		id: 'test-profile',
 		name: 'Test Profile',
-		audio: { preferOriginal: true, languages: [], mode: 'prefer' },
+		audio: { preferOriginal: true, languages: [], mode: 'prefer', requireAll: false },
 		subtitles: [{ tag: 'en', variant: 'regular', accessibility: 'any' }],
 		cutoffRank: null,
 		minimumScore: 70,
@@ -153,7 +154,7 @@ function makeCreateBody(
 ): Omit<LanguageProfile, 'id' | 'createdAt' | 'updatedAt'> {
 	return {
 		name: 'Created Profile',
-		audio: { preferOriginal: true, languages: ['ja'], mode: 'prefer' },
+		audio: { preferOriginal: true, languages: ['ja'], mode: 'prefer', requireAll: false },
 		subtitles: [{ tag: 'en', variant: 'regular', accessibility: 'any' }],
 		cutoffRank: null,
 		minimumScore: 70,
@@ -212,6 +213,7 @@ async function calculate(
 		profile.subtitles,
 		rows,
 		{ rank: profile.cutoffRank, applies: true },
+		{ files: [], counts: false },
 		exists
 	);
 }
@@ -269,19 +271,26 @@ describe('LanguageProfileService', () => {
 		it('should fall back to audio defaults on malformed JSON', () => {
 			const audio = parseAudioPreference('{not json', 'profile-1');
 
-			expect(audio).toEqual({ preferOriginal: true, languages: [], mode: 'prefer' });
+			expect(audio).toEqual({
+				preferOriginal: true,
+				languages: [],
+				mode: 'prefer',
+				requireAll: false
+			});
 		});
 
 		it('should fall back to audio defaults on shape-mismatched data', () => {
 			expect(parseAudioPreference('null', 'profile-1')).toEqual({
 				preferOriginal: true,
 				languages: [],
-				mode: 'prefer'
+				mode: 'prefer',
+				requireAll: false
 			});
 			expect(parseAudioPreference({ preferOriginal: 'yes' }, 'profile-1')).toEqual({
 				preferOriginal: true,
 				languages: [],
-				mode: 'prefer'
+				mode: 'prefer',
+				requireAll: false
 			});
 			const partial = parseAudioPreference(
 				{ preferOriginal: false, languages: ['en', '', 42] },
@@ -323,7 +332,12 @@ describe('LanguageProfileService', () => {
 
 			expect(created.id).toBeTruthy();
 			expect(created.name).toBe('Created Profile');
-			expect(created.audio).toEqual({ preferOriginal: true, languages: ['ja'], mode: 'prefer' });
+			expect(created.audio).toEqual({
+				preferOriginal: true,
+				languages: ['ja'],
+				mode: 'prefer',
+				requireAll: false
+			});
 			expect(created.subtitles).toEqual([{ tag: 'en', variant: 'regular', accessibility: 'any' }]);
 			expect(created.cutoffRank).toBeNull();
 			expect(created.minimumScore).toBe(80);
@@ -372,7 +386,12 @@ describe('LanguageProfileService', () => {
 			const updated = await profileService.updateProfile(created.id, { name: 'Renamed Only' });
 
 			expect(updated.name).toBe('Renamed Only');
-			expect(updated.audio).toEqual({ preferOriginal: false, languages: ['de'], mode: 'require' });
+			expect(updated.audio).toEqual({
+				preferOriginal: false,
+				languages: ['de'],
+				mode: 'require',
+				requireAll: false
+			});
 			expect(updated.minimumScore).toBe(25);
 			expect(updated.upgradesAllowed).toBe(false);
 			expect(updated.cutoffRank).toBe(0);
@@ -1098,6 +1117,7 @@ describe('LanguageProfileService', () => {
 			const status: SubtitleStatus = {
 				satisfied: true,
 				missing: [],
+				embeddedOnly: [],
 				existing: []
 			};
 
@@ -1110,6 +1130,7 @@ describe('LanguageProfileService', () => {
 			const status: SubtitleStatus = {
 				satisfied: false,
 				missing: [{ tag: 'en', variant: 'regular', accessibility: 'any' }],
+				embeddedOnly: [],
 				existing: []
 			};
 
@@ -1122,6 +1143,7 @@ describe('LanguageProfileService', () => {
 			const status: SubtitleStatus = {
 				satisfied: true,
 				missing: [],
+				embeddedOnly: [],
 				existing: [
 					{
 						language: 'en',
@@ -1149,7 +1171,12 @@ describe('LanguageProfileService', () => {
 			expect(profile.cutoffRank).toBeNull();
 			expect(profile.upgradesAllowed).toBe(true);
 			expect(profile.minimumScore).toBe(70);
-			expect(profile.audio).toEqual({ preferOriginal: true, languages: [], mode: 'prefer' });
+			expect(profile.audio).toEqual({
+				preferOriginal: true,
+				languages: [],
+				mode: 'prefer',
+				requireAll: false
+			});
 			expect(profile.subtitles[0]).toEqual({ tag: 'en', variant: 'regular', accessibility: 'any' });
 		});
 
@@ -1390,5 +1417,79 @@ describe('countProfileUsage (delete impact preview)', () => {
 
 		const usage = await profileService.countProfileUsage(PROFILE_DEFAULT);
 		expect(usage.isInstanceDefault).toBe(true);
+	});
+});
+
+describe('embedded subtitle tracks', () => {
+	const profileService = LanguageProfileService.getInstance();
+	const settingsService = LanguageSettingsService.getInstance();
+	const mediaInfo = {
+		subtitleLanguages: ['eng'],
+		streams: {
+			container: 'mkv' as const,
+			video: null,
+			audio: [],
+			subtitle: [{ index: 2, codec: 'subrip', language: 'eng', default: false, forced: false }]
+		}
+	};
+
+	beforeEach(async () => {
+		for (const table of TABLES_TO_CLEAR) {
+			testDb.sqlite.prepare(`DELETE FROM ${table}`).run();
+		}
+		await seedProfile(PROFILE_EMBEDDED, 'Embedded');
+		await settingsService.update({ defaultProfileId: PROFILE_EMBEDDED });
+	});
+
+	it('stay missing but are reported for a movie, until the setting counts them', async () => {
+		const movieId = seedMovieFixture('movie-embedded');
+		await testDb.db
+			.insert(movieFiles)
+			.values({ id: 'file-embedded', movieId, relativePath: 'Status Movie.mkv', mediaInfo });
+
+		const off = await profileService.getMovieSubtitleStatus(movieId);
+		expect(off.satisfied).toBe(false);
+		expect(off.missing.map((r) => r.tag)).toEqual(['en']);
+		expect(off.embeddedOnly.map((r) => r.tag)).toEqual(['en']);
+
+		await settingsService.update({ countEmbeddedSubtitles: true });
+		expect(await profileService.getMovieSubtitleStatus(movieId)).toMatchObject({
+			satisfied: true,
+			missing: [],
+			embeddedOnly: []
+		});
+	});
+
+	it('are judged per episode, the same way in every series check', async () => {
+		const seriesId = await seedSeries('series-embedded');
+		await seedEpisode('ep-with', seriesId, 1);
+		await seedEpisode('ep-without', seriesId, 2);
+		await testDb.db
+			.update(episodeFiles)
+			.set({ mediaInfo })
+			.where(eq(episodeFiles.id, 'file-ep-with'));
+		const rows = () =>
+			new Map<string, Array<typeof subtitles.$inferSelect>>([
+				['ep-with', []],
+				['ep-without', []]
+			]);
+
+		const offCounts = await profileService.getSeriesEpisodeSubtitleCounts(seriesId, rows());
+		expect(offCounts.get('ep-with')).toMatchObject({ satisfiedCount: 0, embeddedOnlyCount: 1 });
+		expect(offCounts.get('ep-without')?.embeddedOnlyCount).toBeUndefined();
+		expect(await profileService.getSeriesEpisodesMissingSubtitles(seriesId)).toHaveLength(2);
+
+		await settingsService.update({ countEmbeddedSubtitles: true });
+		const onCounts = await profileService.getSeriesEpisodeSubtitleCounts(seriesId, rows());
+		expect(onCounts.get('ep-with')).toEqual({
+			satisfiedCount: 1,
+			totalRequirements: 1,
+			satisfiedViaCutoff: false
+		});
+		expect(await profileService.getSeriesEpisodesMissingSubtitles(seriesId)).toEqual([
+			'ep-without'
+		]);
+		expect((await profileService.getEpisodeSubtitleStatus('ep-with')).satisfied).toBe(true);
+		expect((await profileService.getEpisodeSubtitleStatus('ep-without')).satisfied).toBe(false);
 	});
 });

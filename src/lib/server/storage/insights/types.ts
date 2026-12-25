@@ -15,7 +15,9 @@ export type InsightType =
 	| 'broken-paths'
 	| 'health-issues'
 	| 'filename-duplicates'
-	| 'redundant-quality-tiers';
+	| 'redundant-quality-tiers'
+	| 'missing-subtitles'
+	| 'naming-mismatch';
 
 export type InsightSeverity = 'info' | 'warning' | 'critical';
 export type InsightScope = 'global' | 'library' | 'root_folder' | 'item';

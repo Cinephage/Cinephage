@@ -28,6 +28,7 @@ import type {
 	UnmatchedFile,
 	UnmatchedFolder
 } from '#lib/types/unmatched.js';
+import type { MusicMatchId } from '#lib/components/library/import/types.js';
 
 // ---------------------------------------------------------------------------
 // Shared response payload types (client mirrors of the JSON the server emits)
@@ -292,6 +293,7 @@ export interface MovieSubtitleSummary {
 export interface MovieSubtitleStatus {
 	satisfied: boolean;
 	missing: SubtitleRequirement[];
+	embeddedOnly: SubtitleRequirement[];
 	existing: Array<{
 		language: string;
 		subtitleId: string;
@@ -321,6 +323,7 @@ export interface MovieDetail {
 	rootFolderPath: string | null;
 	scoringProfileId: string | null;
 	desiredQualities: DesiredQuality[] | null;
+	maxResolution: DesiredQuality | null;
 	languageProfileId: string | null;
 	monitored: boolean | null;
 	minimumAvailability: string | null;
@@ -490,6 +493,8 @@ export interface SeriesDetail {
 	rootFolderId: string | null;
 	rootFolderPath: string | null;
 	scoringProfileId: string | null;
+	desiredResolution: DesiredQuality | null;
+	maxResolution: DesiredQuality | null;
 	languageProfileId: string | null;
 	monitored: boolean | null;
 	seasonFolder: boolean | null;
@@ -499,6 +504,8 @@ export interface SeriesDetail {
 	episodeCount: number | null;
 	episodeFileCount: number | null;
 	wantsSubtitles: boolean | null;
+	/** 'tmdb' | 'tmdb_group' | 'tvmaze' | 'tvdb' | 'imdb' */
+	episodeOrdering?: string;
 	episodeGroupId: string | null;
 	metadataLanguageMode: string;
 	metadataLanguageValue: string | null;
@@ -554,8 +561,18 @@ export interface EpisodeGroupInfo {
 	selected: boolean;
 }
 
+/** An external numbering and whether it can serve the series. */
+export interface ExternalOrderingInfo {
+	source: 'tvmaze' | 'tvdb' | 'imdb';
+	name: string;
+	available: boolean;
+	unavailableReason?: 'not-configured' | 'no-match' | 'unreachable';
+}
+
 export interface SeriesEpisodeGroupsResponse {
 	episodeGroups: EpisodeGroupInfo[];
+	externalOrderings?: ExternalOrderingInfo[];
+	selectedOrdering: 'tmdb' | 'tmdb_group' | 'tvmaze' | 'tvdb' | 'imdb';
 	selectedGroupId: string | null;
 }
 
@@ -610,6 +627,17 @@ export async function executeImport(payload: ManualImportRequest) {
 	return apiPost<ImportExecuteResponse>('/api/library/import/execute', payload);
 }
 
+/** The manual importer's music search leg: library + MusicBrainz, mbid-shaped
+ *  results (not the Discover/Deezer catalog browser). Results are already
+ *  `MatchResult`-shaped; the caller imports that type itself. */
+export interface ImportSearchMusicResponse {
+	results: unknown[];
+}
+
+export async function searchMusicMatches(query: string) {
+	return apiGet<ImportSearchMusicResponse>('/api/library/import/search-music', { query });
+}
+
 export interface BulkImportJob {
 	request: ManualImportRequest;
 	groupName?: string;
@@ -628,12 +656,17 @@ export async function getLibraryStatus(params?: {
 	tmdbIds?: number[];
 	tmdbId?: number;
 	mediaType?: string;
+	signal?: AbortSignal;
 }): Promise<ApiResponse<LibraryStatusMapResponse> | ApiResponse<LibraryStatusResponse>> {
 	if (params?.tmdbIds) {
-		return apiPost<LibraryStatusMapResponse>('/api/library/status', {
-			tmdbIds: params.tmdbIds,
-			mediaType: params.mediaType
-		});
+		return apiPost<LibraryStatusMapResponse>(
+			'/api/library/status',
+			{
+				tmdbIds: params.tmdbIds,
+				mediaType: params.mediaType
+			},
+			{ signal: params.signal }
+		);
 	}
 	if (params?.tmdbId) {
 		return apiGet<LibraryStatusResponse>('/api/library/status', {
@@ -701,16 +734,29 @@ export async function matchUnmatched(id: string, payload: UnmatchedSingleMatch) 
 	});
 }
 
-export async function forceMatchUnmatched(id: string, tmdbId: number, mediaType: 'movie' | 'tv') {
-	return apiPatch<UnmatchedMatchResponse>(`/api/library/unmatched/${id}`, { tmdbId, mediaType });
+export async function forceMatchUnmatched(
+	id: string,
+	matchId: number | MusicMatchId,
+	mediaType: 'movie' | 'tv' | 'music'
+) {
+	return apiPatch<UnmatchedMatchResponse>(`/api/library/unmatched/${id}`, {
+		...(mediaType === 'music' ? { musicId: matchId } : { tmdbId: matchId }),
+		mediaType
+	});
 }
 
 export async function reprocessUnmatched() {
 	return apiPost<ReprocessUnmatchedResponse>('/api/library/unmatched');
 }
 
-export async function forceMatchAllUnmatched(minScore: number) {
-	return apiPost<ForceMatchAllResponse>('/api/library/unmatched/force-match-all', { minScore });
+export async function forceMatchAllUnmatched(
+	minScore: number,
+	mediaType?: 'movie' | 'tv' | 'music'
+) {
+	return apiPost<ForceMatchAllResponse>('/api/library/unmatched/force-match-all', {
+		minScore,
+		mediaType
+	});
 }
 
 export async function autoSearchMovie(movieId: string) {
@@ -758,8 +804,11 @@ export async function deleteMovie(
 	);
 }
 
-export async function deleteMovieFile(movieId: string, fileId: string) {
-	return apiDelete(`/api/library/movies/${movieId}/files/${fileId}`);
+/** `unmatch` keeps the file on disk and moves it to the Unmatched page. */
+export async function deleteMovieFile(movieId: string, fileId: string, unmatch = false) {
+	return apiDelete(
+		`/api/library/movies/${movieId}/files/${fileId}${unmatch ? '?unmatch=true' : ''}`
+	);
 }
 
 export async function getMovieScore(movieId: string) {
@@ -819,6 +868,25 @@ export async function bulkAddSeries(payload: BulkAddSeriesRequest) {
 
 export async function getUnmatchedIssues() {
 	return apiGet<UnmatchedIssuesResponse>('/api/library/unmatched/issues');
+}
+
+export interface CandidateTrack {
+	discNumber: number;
+	trackNumber: number;
+	title: string;
+}
+
+/** The tracklist of a music match candidate, for the track picker. */
+export async function listUnmatchedMusicTracks(musicId: MusicMatchId) {
+	const query: Record<string, string> =
+		musicId.kind === 'album'
+			? { albumId: musicId.id }
+			: musicId.kind === 'newAlbum' && musicId.deezerAlbumId
+				? { deezerAlbumId: musicId.deezerAlbumId }
+				: musicId.kind === 'newAlbum' && musicId.releaseGroupMbid
+					? { releaseGroupMbid: musicId.releaseGroupMbid }
+					: {};
+	return apiGet<{ tracks: CandidateTrack[] }>('/api/library/unmatched/music-tracks', query);
 }
 
 export async function batchUnmatchedMatch(payload: UnmatchedMatch) {

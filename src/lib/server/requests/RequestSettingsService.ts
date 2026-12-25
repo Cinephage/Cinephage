@@ -2,6 +2,7 @@ import { db } from '#lib/server/db/index.js';
 import { settings } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { DESIRED_QUALITIES } from '#lib/types/library.js';
 
 export const REQUEST_SETTINGS_KEY = 'request_settings';
 
@@ -14,9 +15,10 @@ export const requestSettingsSchema = z.object({
 	autoApprove: z
 		.object({
 			movie: z.boolean().default(false),
-			series: z.boolean().default(false)
+			series: z.boolean().default(false),
+			music: z.boolean().default(false)
 		})
-		.default({ movie: false, series: false }),
+		.default({ movie: false, series: false, music: false }),
 	defaultQuotas: z
 		.object({
 			movie: z.object({
@@ -26,12 +28,36 @@ export const requestSettingsSchema = z.object({
 			tv: z.object({
 				limit: z.number().int().min(0).nullable().default(null),
 				days: z.number().int().min(1).nullable().default(null)
+			}),
+			music: z.object({
+				limit: z.number().int().min(0).nullable().default(null),
+				days: z.number().int().min(1).nullable().default(null)
 			})
 		})
-		.default({ movie: { limit: null, days: null }, tv: { limit: null, days: null } }),
+		.default({
+			movie: { limit: null, days: null },
+			tv: { limit: null, days: null },
+			music: { limit: null, days: null }
+		}),
 	tvQuotaUnit: z.enum(['episodes', 'seasons']).default('episodes'),
 	pendingTtlDays: z.number().int().min(0).default(30),
-	reRequestCooldownDays: z.number().int().min(0).default(7)
+	reRequestCooldownDays: z.number().int().min(0).default(7),
+	/**
+	 * Video quality profiles non-admin requesters may pick for a movie or
+	 * series request. Empty keeps the old behavior: no choice, approval uses
+	 * the library's profile, then the default one. Admins may pick any profile.
+	 */
+	selectableScoringProfileIds: z.array(z.string().trim().min(1)).max(200).default([]),
+	/**
+	 * Resolutions non-admin requesters may limit a movie or series request to.
+	 * Empty: no choice, the quality profile decides. Admins may pick any.
+	 */
+	selectableResolutions: z.array(z.enum(DESIRED_QUALITIES)).default([]),
+	/**
+	 * Resolution above which nothing is downloaded for a non-admin's movie or
+	 * series request, whatever the quality profile allows. Null: no ceiling.
+	 */
+	maxResolution: z.enum(DESIRED_QUALITIES).nullable().default(null)
 });
 
 export type RequestSettings = z.infer<typeof requestSettingsSchema>;

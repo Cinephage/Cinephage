@@ -41,6 +41,8 @@
 			freeleech?: boolean;
 			downloadFactor?: number;
 			uploadFactor?: number;
+			minimumRatio?: number;
+			minimumSeedTime?: number;
 		};
 		parsed?: {
 			resolution?: string;
@@ -57,6 +59,10 @@
 			isProper?: boolean;
 			isRepack?: boolean;
 			languages?: string[];
+			/** Music-only facts - undefined on a movie/TV row. */
+			bitDepth?: number | null;
+			bitrateKbps?: number | null;
+			sampleRateKhz?: number | null;
 			episode?: {
 				season?: number;
 				seasons?: number[];
@@ -170,6 +176,8 @@
 		addTag(release.parsed?.source);
 		addTag(release.parsed?.codec);
 		addTag(release.parsed?.audioCodec ? release.parsed.audioCodec.toUpperCase() : undefined);
+		addTag(release.parsed?.bitDepth ? `${release.parsed.bitDepth}-bit` : undefined);
+		addTag(release.parsed?.bitrateKbps ? `${release.parsed.bitrateKbps} kbps` : undefined);
 		addTag(release.parsed?.hdr);
 		for (const format of release.parsed?.hdrFormats ?? []) {
 			if (format !== release.parsed?.hdr) addTag(format);

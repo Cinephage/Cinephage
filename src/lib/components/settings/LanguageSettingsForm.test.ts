@@ -30,6 +30,10 @@ interface FormSettings {
 	assumedLanguage: string | null;
 	autoSyncSubtitles: boolean;
 	preferOriginalTitle: boolean;
+	extractEmbeddedTextSubtitles: boolean;
+	extractEmbeddedImageSubtitles: boolean;
+	countEmbeddedSubtitles: boolean;
+	maxDownloadAttempts: number;
 }
 
 const baseSettings: FormSettings = {
@@ -40,7 +44,11 @@ const baseSettings: FormSettings = {
 	unknownSubtitlePolicy: 'und',
 	assumedLanguage: null,
 	autoSyncSubtitles: true,
-	preferOriginalTitle: false
+	preferOriginalTitle: false,
+	extractEmbeddedTextSubtitles: false,
+	extractEmbeddedImageSubtitles: false,
+	countEmbeddedSubtitles: false,
+	maxDownloadAttempts: 3
 };
 
 const countries = [
@@ -117,6 +125,17 @@ describe('language settings form', () => {
 
 		expect(updateLanguageSettings).toHaveBeenCalledTimes(1);
 		expect(updateLanguageSettings).toHaveBeenCalledWith({ region: 'DE' });
+	});
+
+	it('saves the embedded-subtitles-count setting', async () => {
+		const { component } = renderForm();
+
+		await fireEvent.click(
+			screen.getByRole('checkbox', { name: /count embedded subtitles as present/i })
+		);
+		await component.save();
+
+		expect(updateLanguageSettings).toHaveBeenCalledWith({ countEmbeddedSubtitles: true });
 	});
 
 	it('sends an empty patch when nothing changed', async () => {
@@ -208,6 +227,26 @@ describe('language settings form', () => {
 			unknownSubtitlePolicy: 'und',
 			assumedLanguage: null
 		});
+	});
+
+	it('sends a changed download-attempt count and nothing else', async () => {
+		const { component } = renderForm();
+
+		const attempts = screen.getByLabelText(/download attempts/i) as HTMLInputElement;
+		await fireEvent.input(attempts, { target: { value: '5' } });
+		await component.save();
+
+		expect(updateLanguageSettings).toHaveBeenCalledWith({ maxDownloadAttempts: 5 });
+	});
+
+	it('leaves the attempt count alone when the field is cleared', async () => {
+		const { component } = renderForm({ maxDownloadAttempts: 4 });
+
+		const attempts = screen.getByLabelText(/download attempts/i) as HTMLInputElement;
+		await fireEvent.input(attempts, { target: { value: '' } });
+		await component.save();
+
+		expect(updateLanguageSettings).toHaveBeenCalledWith({});
 	});
 
 	it('links to subtitle providers (profiles and naming live in sibling tabs)', () => {

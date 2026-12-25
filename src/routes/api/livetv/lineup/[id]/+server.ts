@@ -8,7 +8,7 @@
 
 import type { RequestHandler } from './$types';
 import { channelLineupService } from '#lib/server/livetv/lineup/index.js';
-import { ValidationError } from '#lib/errors/index.js';
+import { AppError } from '#lib/errors/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { updateChannelSchema } from '#lib/validation/schemas.js';
 
@@ -72,8 +72,7 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 			item
 		});
 	} catch (error) {
-		// Validation errors
-		if (error instanceof ValidationError) {
+		if (error instanceof AppError) {
 			return Response.json(
 				{
 					success: false,

@@ -12,6 +12,7 @@ import { monitoringSearchService } from '../search/MonitoringSearchService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
+import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 
 const logger = createChildLogger({ module: 'NewEpisodeMonitorTask', logDomain: 'monitoring' });
 
@@ -91,18 +92,15 @@ export async function executeNewEpisodeMonitorTask(
 						item.itemType === 'episode'
 							? (episodeSeriesMap.get(item.itemId) ?? undefined)
 							: undefined,
-					status: item.grabbed
-						? 'grabbed'
-						: item.error
-							? 'error'
-							: item.releasesFound > 0
-								? 'found'
-								: 'no_results',
+					status: item.grabbed ? 'grabbed' : item.error ? 'error' : 'no_results',
 					releasesFound: item.releasesFound,
 					releaseGrabbed: item.grabbedRelease,
 					queueItemId: item.queueItemId,
 					isUpgrade: false,
-					errorMessage: item.error,
+					errorMessage: item.error ?? item.notGrabbedReason,
+					indexerId: item.indexerId,
+					indexerName: item.indexerName,
+					indexersQueried: item.indexersQueried,
 					executedAt: executedAt.toISOString()
 				});
 			}
@@ -118,18 +116,15 @@ export async function executeNewEpisodeMonitorTask(
 						item.itemType === 'episode'
 							? (episodeSeriesMap.get(item.itemId) ?? undefined)
 							: undefined,
-					status: item.grabbed
-						? 'grabbed'
-						: item.error
-							? 'error'
-							: item.releasesFound > 0
-								? 'found'
-								: 'no_results',
+					status: item.grabbed ? 'grabbed' : item.error ? 'error' : 'no_results',
 					releasesFound: item.releasesFound,
 					releaseGrabbed: item.grabbedRelease,
 					queueItemId: item.queueItemId,
 					isUpgrade: false,
-					errorMessage: item.error,
+					errorMessage: item.error ?? item.notGrabbedReason,
+					indexerId: item.indexerId,
+					indexerName: item.indexerName,
+					indexersQueried: item.indexersQueried,
 					executedAt: executedAt.toISOString()
 				});
 			}
@@ -152,7 +147,9 @@ export async function executeNewEpisodeMonitorTask(
 			executedAt
 		};
 	} catch (error) {
-		logger.error({ err: error }, '[NewEpisodeMonitorTask] Task failed');
+		if (!TaskCancelledException.isTaskCancelled(error)) {
+			logger.error({ err: error }, '[NewEpisodeMonitorTask] Task failed');
+		}
 		throw error;
 	}
 }

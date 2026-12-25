@@ -6,9 +6,11 @@ import {
 } from './DownloadResolutionService.js';
 
 const getIndexerInstance = vi.fn();
+const getIndexer = vi.fn();
+const getDefinition = vi.fn();
 
 vi.mock('#lib/server/indexers/IndexerManager.js', () => ({
-	getIndexerManager: vi.fn(async () => ({ getIndexerInstance }))
+	getIndexerManager: vi.fn(async () => ({ getIndexerInstance, getIndexer, getDefinition }))
 }));
 
 const INFO_HASH = 'D21B6FEC98653908CA62002A16B149E8C6FC77C4';
@@ -21,10 +23,56 @@ describe('DownloadResolutionService', () => {
 	beforeEach(() => {
 		resetDownloadResolutionService();
 		getIndexerInstance.mockReset();
+		getIndexer.mockReset();
+		getDefinition.mockReset();
 	});
 
 	afterEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('resolves the same tracker URL once and reuses it for a second grab in the same pass', async () => {
+		// A season pack resolved for five missing episodes used to hit dl.php five
+		// times in a row, which is the burst that gets a tracker rate limiting.
+		const downloadTorrent = vi.fn().mockResolvedValue({
+			success: true,
+			data: Buffer.from('d4:infod4:name4:testee'),
+			infoHash: INFO_HASH
+		});
+		getIndexerInstance.mockResolvedValue(fakeIndexer('private', downloadTorrent));
+		const service = getDownloadResolutionService();
+		const input = {
+			downloadUrl: 'https://tracker.test/forum/dl.php?t=123',
+			indexerId: 'rutracker',
+			title: 'Show S01E07'
+		};
+
+		const first = await service.resolve({ ...input });
+		const second = await service.resolve({ ...input, title: 'Show S01E08' });
+
+		expect(first.success).toBe(true);
+		expect(second.success).toBe(true);
+		expect(downloadTorrent).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not cache a URL carrying a one-time token', async () => {
+		const downloadTorrent = vi.fn().mockResolvedValue({
+			success: true,
+			data: Buffer.from('d4:infod4:name4:testee'),
+			infoHash: INFO_HASH
+		});
+		getIndexerInstance.mockResolvedValue(fakeIndexer('private', downloadTorrent));
+		const service = getDownloadResolutionService();
+		const input = {
+			downloadUrl: 'https://tracker.test/download?key=single-use',
+			indexerId: 'ncore',
+			title: 'Show S01E07'
+		};
+
+		await service.resolve({ ...input });
+		await service.resolve({ ...input });
+
+		expect(downloadTorrent).toHaveBeenCalledTimes(2);
 	});
 
 	it('public tracker: builds a magnet from the infohash and never fetches the torrent-file URL', async () => {
@@ -80,5 +128,48 @@ describe('DownloadResolutionService', () => {
 		expect(result.success).toBe(true);
 		expect(result.torrentFile).toEqual(torrentBytes);
 		expect(result.magnetUrl).toBeUndefined();
+	});
+	it('tries the details page first for a definition that declares forum download links', async () => {
+		// The definition says the tracker's download links are forum endpoints;
+		// historically this was decided by matching the URL's host, which is false
+		// behind a proxy and for a mirror.
+		const downloadTorrent = vi.fn().mockResolvedValue({
+			success: true,
+			data: Buffer.from('d4:infod4:name4:testee'),
+			infoHash: INFO_HASH
+		});
+		getIndexerInstance.mockResolvedValue(fakeIndexer('semi-private', downloadTorrent));
+		getIndexer.mockResolvedValue({ id: 'rt', definitionId: 'rutracker' });
+		getDefinition.mockReturnValue({ features: { forumDownloadLinks: true } });
+
+		await getDownloadResolutionService().resolve({
+			downloadUrl: 'https://rutracker.org/dl.php?t=123',
+			indexerId: 'rt',
+			title: 'Show S01E07'
+		});
+
+		expect(downloadTorrent.mock.calls[0][0]).toBe(
+			'https://rutracker.org/forum/viewtopic.php?t=123'
+		);
+	});
+
+	it('leaves a plain indexer link untouched', async () => {
+		const downloadTorrent = vi.fn().mockResolvedValue({
+			success: true,
+			data: Buffer.from('d4:infod4:name4:testee'),
+			infoHash: INFO_HASH
+		});
+		getIndexerInstance.mockResolvedValue(fakeIndexer('private', downloadTorrent));
+		getIndexer.mockResolvedValue({ id: 'plain', definitionId: 'plain' });
+		getDefinition.mockReturnValue({ features: {} });
+
+		await getDownloadResolutionService().resolve({
+			downloadUrl: 'https://tracker.test/dl.php?t=123',
+			indexerId: 'plain',
+			title: 'Show S01E07'
+		});
+
+		expect(downloadTorrent).toHaveBeenCalledTimes(1);
+		expect(downloadTorrent.mock.calls[0][0]).toBe('https://tracker.test/dl.php?t=123');
 	});
 });

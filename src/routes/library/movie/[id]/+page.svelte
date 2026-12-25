@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
 	import type { LibraryMovie, MovieFile } from '#lib/types/library.js';
 	import {
@@ -15,12 +16,8 @@
 	import SubtitleSyncModal from '#lib/components/subtitles/SubtitleSyncModal.svelte';
 	import SubtitleRequirementsSection from '#lib/components/subtitles/SubtitleRequirementsSection.svelte';
 	import DeleteConfirmationModal from '#lib/components/ui/modal/DeleteConfirmationModal.svelte';
-	import {
-		ConfirmationModal,
-		ModalWrapper,
-		ModalHeader,
-		ModalFooter
-	} from '#lib/components/ui/modal/index.js';
+	import { ModalWrapper, ModalHeader, ModalFooter } from '#lib/components/ui/modal/index.js';
+	import MovieDetailsPanel from '#lib/components/library/MovieDetailsPanel.svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { autoSearchSubtitles, syncSubtitle } from '#lib/api/subtitles.js';
 	import {
@@ -116,7 +113,7 @@
 			(providers.anilist && !refs.anilist) || (providers.mal && !refs.mal);
 		if (!missingEnabledProvider) return;
 
-		fetch(`/api/library/movies/${forMovieId}/anime-refs`)
+		fetch(withBase(`/api/library/movies/${forMovieId}/anime-refs`))
 			.then((res) => (res.ok ? res.json() : null))
 			.then((body: { providerRefs?: Record<string, string> } | null) => {
 				if (body?.providerRefs && movieState && movieState.id === forMovieId) {
@@ -142,7 +139,7 @@
 			replacedFileIds?: string[];
 		};
 		'file:removed': { fileId: string };
-	}>(() => `/api/library/movies/${movie.id}/stream`, {
+	}>(() => withBase(`/api/library/movies/${movie.id}/stream`), {
 		'media:updated': (payload) => {
 			movieState = payload.movie;
 			queueItemState = payload.queueItem;
@@ -279,7 +276,7 @@
 		if (!addingPart || !movie.rootFolderId) return;
 		addingPartLoading = true;
 		try {
-			const res = await fetch('/api/library/movies', {
+			const res = await fetch(withBase('/api/library/movies'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -309,16 +306,19 @@
 		if (!data.collection || !movie.rootFolderId) return;
 		tracking = true;
 		try {
-			const res = await fetch(`/api/library/collections/${data.collection.tmdbId}/track`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					rootFolderId: movie.rootFolderId,
-					scoringProfileId: movie.scoringProfileId ?? undefined,
-					monitored: trackAction !== 'add',
-					searchOnAdd: trackAction === 'monitor-search'
-				})
-			});
+			const res = await fetch(
+				withBase(`/api/library/collections/${data.collection.tmdbId}/track`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						rootFolderId: movie.rootFolderId,
+						scoringProfileId: movie.scoringProfileId ?? undefined,
+						monitored: trackAction !== 'add',
+						searchOnAdd: trackAction === 'monitor-search'
+					})
+				}
+			);
 			const result = await res.json();
 			if (!res.ok) throw new Error(result.error ?? 'Failed to add collection');
 			if (result.added > 0) {
@@ -360,80 +360,6 @@
 		const defaultProfile = data.qualityProfiles.find((p) => p.isDefault);
 		return defaultProfile ? m.library_movies_profileDefault({ name: defaultProfile.name }) : null;
 	});
-
-	const movieStoragePath = $derived.by(() => {
-		const rootPath = movie.rootFolderPath ?? '';
-		const relativePath = movie.path ?? '';
-
-		if (!rootPath) {
-			return relativePath;
-		}
-
-		if (!relativePath) {
-			return rootPath;
-		}
-
-		const normalizedRoot = rootPath.endsWith('/') ? rootPath.slice(0, -1) : rootPath;
-		const normalizedRelative = relativePath.startsWith('/') ? relativePath.slice(1) : relativePath;
-
-		return `${normalizedRoot}/${normalizedRelative}`;
-	});
-
-	const providerLinkRows = $derived.by(() => {
-		const isAnimeItem =
-			(movie.rootFolderPath ?? '').toLowerCase().includes('/anime/') ||
-			Boolean(movie.providerRefs?.anilist) ||
-			Boolean(movie.providerRefs?.mal);
-		if (!isAnimeItem) return [];
-
-		const refs = movie.providerRefs ?? {};
-		const rows: Array<
-			{ label: string; value: string } & (
-				| { resolved: true; href: string; provider: 'anilist' | 'mal' }
-				| { resolved: false; provider: 'anilist' | 'mal' }
-			)
-		> = [];
-		if (data.configuredMetadataProviders.anilist) {
-			if (refs.anilist) {
-				rows.push({
-					label: 'AniList',
-					href: `https://anilist.co/anime/${refs.anilist}`,
-					value: refs.anilist,
-					resolved: true,
-					provider: 'anilist'
-				});
-			} else {
-				rows.push({
-					label: 'AniList',
-					value: 'N/A',
-					resolved: false,
-					provider: 'anilist'
-				});
-			}
-		}
-		if (data.configuredMetadataProviders.mal) {
-			if (refs.mal) {
-				rows.push({
-					label: 'MAL',
-					href: `https://myanimelist.net/anime/${refs.mal}`,
-					value: refs.mal,
-					resolved: true,
-					provider: 'mal'
-				});
-			} else {
-				rows.push({
-					label: 'MAL',
-					value: 'N/A',
-					resolved: false,
-					provider: 'mal'
-				});
-			}
-		}
-		return rows;
-	});
-	const usesAnimeMetadataProvider = $derived(
-		Boolean(movie.providerRefs?.anilist) || Boolean(movie.providerRefs?.mal)
-	);
 
 	function buildProviderSearchLink(provider: 'anilist' | 'mal'): string {
 		// Title only - AniList/MAL's own search often returns nothing when the
@@ -519,11 +445,14 @@
 	const missingRequirementKeys = $derived(
 		(data.subtitleStatus?.missing ?? []).map((requirement) => requirementKey(requirement))
 	);
+	const embeddedOnlyRequirementKeys = $derived(
+		(data.subtitleStatus?.embeddedOnly ?? []).map((requirement) => requirementKey(requirement))
+	);
 
 	async function handleRequirementsSave(requirements: SubtitleRequirement[] | null) {
 		savingRequirements = true;
 		try {
-			const response = await fetch(`/api/library/movies/${movie.id}`, {
+			const response = await fetch(withBase(`/api/library/movies/${movie.id}`), {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ subtitleRequirementsOverride: requirements })
@@ -540,7 +469,7 @@
 
 	async function handleRequirementSearch(requirement: SubtitleRequirement) {
 		try {
-			const response = await fetch('/api/subtitles/auto-search', {
+			const response = await fetch(withBase('/api/subtitles/auto-search'), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ movieId: movie.id, requirement })
@@ -573,7 +502,7 @@
 		autoSearchResult = null;
 
 		try {
-			await searchProgress.startSearch(`/api/library/movies/${movie.id}/auto-search`);
+			await searchProgress.startSearch(withBase(`/api/library/movies/${movie.id}/auto-search`));
 
 			// Use the results from the search
 			if (searchProgress.results) {
@@ -646,6 +575,7 @@
 			movie.monitored = editData.monitored;
 			movie.scoringProfileId = editData.scoringProfileId;
 			movie.desiredQualities = editData.desiredQualities;
+			movie.maxResolution = editData.maxResolution;
 			movie.minimumAvailability = editData.minimumAvailability;
 			movie.availabilityDelay = editData.availabilityDelay;
 			movie.wantsSubtitles = editData.wantsSubtitles;
@@ -723,7 +653,7 @@
 		deletingFileName = null;
 	}
 
-	async function confirmDeleteFile() {
+	async function confirmDeleteFile(deleteFiles: boolean) {
 		if (!deletingFileId) {
 			closeDeleteFileModal();
 			return;
@@ -731,10 +661,12 @@
 
 		isDeletingFile = true;
 		try {
-			const result = await deleteMovieFile(movie.id, deletingFileId);
+			const result = await deleteMovieFile(movie.id, deletingFileId, !deleteFiles);
 
 			if (result.success) {
-				toasts.success(m.toast_library_movieDetail_fileDeleted());
+				toasts.success(
+					deleteFiles ? m.toast_library_movieDetail_fileDeleted() : m.library_filesUnmatched()
+				);
 				const updatedFiles = movie.files.filter((f) => f.id !== deletingFileId);
 				movie.files = updatedFiles;
 				movie.hasFile = updatedFiles.length > 0;
@@ -835,7 +767,7 @@
 				trackedMissingFile
 					.filter((p) => p.movieId)
 					.map((p) =>
-						fetch(`/api/library/movies/${p.movieId}/auto-search`, { method: 'POST' })
+						fetch(withBase(`/api/library/movies/${p.movieId}/auto-search`), { method: 'POST' })
 							.then((r) => {
 								if (r.ok) searched++;
 							})
@@ -872,7 +804,7 @@
 
 	async function handleSubtitleResync(
 		subtitleId: string,
-		settings?: { splitPenalty?: number; noSplits?: boolean }
+		settings?: { splitPenalty?: number; noSplits?: boolean; maxOffsetMs?: number }
 	): Promise<void> {
 		syncingSubtitleId = subtitleId;
 		subtitleSyncError = null;
@@ -880,11 +812,19 @@
 		try {
 			const result = await syncSubtitle(subtitleId, {
 				...(settings?.splitPenalty !== undefined && { splitPenalty: settings.splitPenalty }),
-				...(settings?.noSplits !== undefined && { noSplits: settings.noSplits })
+				...(settings?.noSplits !== undefined && { noSplits: settings.noSplits }),
+				...(settings?.maxOffsetMs !== undefined && { maxOffsetMs: settings.maxOffsetMs })
 			});
 
 			if (!result.success) {
 				throw new Error(result.error || m.toast_library_movieDetail_subtitleSyncFailed());
+			}
+
+			if (result.unchanged) {
+				// The engine kept the file's timing: do not overwrite the stored
+				// offset with a 0 that no sync produced.
+				toasts.info(m.toast_library_movieDetail_subtitleAlreadyInSync());
+				return;
 			}
 
 			movie.subtitles = (movie.subtitles ?? []).map((subtitle) =>
@@ -976,6 +916,7 @@
 		{scoreLoading}
 		subtitleProgress={subtitleRequirementProgress}
 		preferOriginalTitleDefault={data.preferOriginalTitleDefault}
+		cleanupKept={data.cleanupKept}
 		readOnly={!isAdminUser}
 	/>
 
@@ -983,6 +924,7 @@
 	<SubtitleRequirementsSection
 		requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
 		missingKeys={missingRequirementKeys}
+		embeddedOnlyKeys={embeddedOnlyRequirementKeys}
 		source={data.effectiveSubtitleRequirements?.source ?? null}
 		profileName={data.effectiveLanguageProfile?.profile.name ?? null}
 		audioShortfall={data.movie.languageShortfall ?? false}
@@ -1026,6 +968,36 @@
 					onSubtitleAutoSearch={handleSubtitleAutoSearch}
 					{subtitleAutoSearching}
 				/>
+				{#if data.searchRejections.total > 0}
+					<div class="mt-4 rounded-lg bg-base-300/40 p-3">
+						<div class="mb-2 flex items-center justify-between gap-2">
+							<h3 class="text-sm font-semibold">
+								{m.library_movieDetail_searchRejectionsHeading()}
+							</h3>
+							<span class="text-xs text-base-content/60">
+								{m.library_movieDetail_searchRejectionsWindow({
+									count: data.searchRejections.total
+								})}
+							</span>
+						</div>
+						<div class="mb-2 flex flex-wrap gap-1">
+							{#each data.searchRejections.byReason as entry (entry.reason)}
+								<span class="badge badge-ghost badge-sm">
+									{entry.reason}
+									<span class="ml-1 font-mono">{entry.count}</span>
+								</span>
+							{/each}
+						</div>
+						<ul class="space-y-1 text-xs text-base-content/70">
+							{#each data.searchRejections.latest as row (row.title + row.rejectedAt)}
+								<li class="truncate" title={row.detail ?? row.reason ?? ''}>
+									<span class="text-base-content/50">{row.reason}</span>
+									· {row.title}
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
 			</div>
 
 			{#if data.collection}
@@ -1083,7 +1055,7 @@
 										<div class="relative aspect-2/3 w-full overflow-hidden rounded bg-base-300">
 											{#if part.posterPath}
 												<img
-													src="https://image.tmdb.org/t/p/w185{part.posterPath}"
+													src={withBase(`/api/images/tmdb/w185${part.posterPath}`)}
 													alt={part.title}
 													class="h-full w-full object-cover"
 													loading="lazy"
@@ -1110,11 +1082,12 @@
 												</span>
 											{/if}
 										</div>
-										<span class="line-clamp-2 text-center text-xs leading-tight font-medium"
-											>{part.title}</span
-										>
-										{#if part.year}<span class="text-[10px] text-base-content/50">{part.year}</span
-											>{/if}
+										<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
+											{part.title}
+										</span>
+										{#if part.year}<span class="text-[10px] text-base-content/50">
+												{part.year}
+											</span>{/if}
 									</a>
 								{:else}
 									<div
@@ -1126,7 +1099,7 @@
 										<div class="relative aspect-2/3 w-full overflow-hidden rounded bg-base-300">
 											{#if part.posterPath}
 												<img
-													src="https://image.tmdb.org/t/p/w185{part.posterPath}"
+													src={withBase(`/api/images/tmdb/w185${part.posterPath}`)}
 													alt={part.title}
 													class="h-full w-full object-cover opacity-40 transition-opacity {hoveredPartTmdbId ===
 													part.tmdbId
@@ -1166,10 +1139,12 @@
 										</div>
 										<span
 											class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
-											>{part.title}</span
 										>
-										{#if part.year}<span class="text-[10px] text-base-content/40">{part.year}</span
-											>{/if}
+											{part.title}
+										</span>
+										{#if part.year}<span class="text-[10px] text-base-content/40">
+												{part.year}
+											</span>{/if}
 									</div>
 								{/if}
 							{/each}
@@ -1186,9 +1161,9 @@
 										<p class="text-sm font-medium">
 											Add <span class="text-primary">{addingPart.title}</span>
 										</p>
-										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}
-											>✕</button
-										>
+										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}>
+											✕
+										</button>
 									</div>
 									<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
 										{#each [{ value: 'monitor-search', Icon: Zap, label: 'Monitor & Search', desc: 'Add and start searching for releases immediately' }, { value: 'monitor', Icon: Eye, label: 'Monitor Only', desc: 'Add and monitor for releases automatically' }, { value: 'add', Icon: EyeOff, label: 'Add Unmonitored', desc: 'Add without automatic searching or monitoring' }] as opt (opt)}
@@ -1225,9 +1200,9 @@
 												/>{:else}<Plus class="h-3.5 w-3.5" />{/if}
 											Confirm
 										</button>
-										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}
-											>Cancel</button
-										>
+										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}>
+											Cancel
+										</button>
 									</div>
 								</div>
 							{:else if !trackPanelOpen}
@@ -1237,9 +1212,9 @@
 								>
 									<Plus class="h-4 w-4" />
 									Add collection
-									<span class="badge-primary-content badge badge-sm"
-										>{missingParts.length} missing</span
-									>
+									<span class="badge-primary-content badge badge-sm">
+										{missingParts.length} missing
+									</span>
 								</button>
 							{:else}
 								<div class="space-y-4">
@@ -1302,87 +1277,12 @@
 
 		<!-- Sidebar -->
 		<div class="min-w-0 space-y-4 md:space-y-6">
-			<!-- Details -->
-			<div class="rounded-xl bg-base-200 p-4 md:p-6">
-				<h3 class="mb-3 font-semibold">{m.library_movieDetail_detailsHeading()}</h3>
-				<dl class="space-y-2 text-sm">
-					{#if movie.originalTitle && movie.originalTitle !== movie.title}
-						<div class="flex flex-col gap-0.5 sm:flex-row sm:justify-between">
-							<dt class="text-base-content/60">{m.library_movieDetail_originalTitle()}</dt>
-							<dd class="sm:text-right">{movie.originalTitle}</dd>
-						</div>
-					{/if}
-					{#if usesAnimeMetadataProvider && movie.studios && movie.studios.length > 0}
-						<div class="flex flex-col gap-0.5 sm:flex-row sm:justify-between">
-							<dt class="text-base-content/60">Studios</dt>
-							<dd class="sm:text-right">{movie.studios.join(', ')}</dd>
-						</div>
-					{/if}
-					<div class="flex flex-col gap-0.5 sm:flex-row sm:justify-between">
-						<dt class="text-base-content/60">{m.library_movieHeader_qualityProfileLabel()}</dt>
-						<dd>{qualityProfileName || m.common_default()}</dd>
-					</div>
-					{#if movie.imdbId}
-						<div class="flex flex-col gap-0.5 sm:flex-row sm:justify-between">
-							<dt class="text-base-content/60">{m.library_movieDetail_imdb()}</dt>
-							<dd>
-								<a
-									href="https://www.imdb.com/title/{movie.imdbId}"
-									target="_blank"
-									rel="noopener noreferrer"
-									class="link link-primary"
-								>
-									{movie.imdbId}
-								</a>
-							</dd>
-						</div>
-					{/if}
-					<div class="flex flex-col gap-0.5 sm:flex-row sm:justify-between">
-						<dt class="text-base-content/60">{m.library_movieDetail_tmdbId()}</dt>
-						<dd>
-							<a
-								href="https://www.themoviedb.org/movie/{movie.tmdbId}"
-								target="_blank"
-								rel="noopener noreferrer"
-								class="link link-primary"
-							>
-								{movie.tmdbId}
-							</a>
-						</dd>
-					</div>
-					{#each providerLinkRows as row (row.label)}
-						<div class="flex flex-col gap-0.5 sm:flex-row sm:justify-between">
-							<dt class="text-base-content/60">{row.label}</dt>
-							<dd>
-								{#if row.resolved}
-									<a
-										href={row.href}
-										target="_blank"
-										rel="noopener noreferrer"
-										class="link link-primary"
-									>
-										{row.value}
-									</a>
-								{:else}
-									<button
-										type="button"
-										class="link link-warning"
-										onclick={() => openProviderLinkModal(row.provider)}
-									>
-										{row.value}
-									</button>
-								{/if}
-							</dd>
-						</div>
-					{/each}
-					<div class="border-t border-base-content/10 pt-2">
-						<dt class="text-base-content/60">{m.library_movieDetail_path()}</dt>
-						<dd class="mt-1 font-mono text-xs break-all">
-							{movieStoragePath}
-						</dd>
-					</div>
-				</dl>
-			</div>
+			<MovieDetailsPanel
+				{movie}
+				{qualityProfileName}
+				configuredProviders={data.configuredMetadataProviders}
+				onResolveProviderRef={openProviderLinkModal}
+			/>
 
 			{#if data.collection}
 				{@const col = data.collection}
@@ -1437,7 +1337,7 @@
 									<div class="relative aspect-2/3 w-full overflow-hidden rounded bg-base-300">
 										{#if part.posterPath}
 											<img
-												src="https://image.tmdb.org/t/p/w185{part.posterPath}"
+												src={withBase(`/api/images/tmdb/w185${part.posterPath}`)}
 												alt={part.title}
 												class="h-full w-full object-cover"
 												loading="lazy"
@@ -1460,11 +1360,12 @@
 											</span>
 										{/if}
 									</div>
-									<span class="line-clamp-2 text-center text-xs leading-tight font-medium"
-										>{part.title}</span
-									>
-									{#if part.year}<span class="text-[10px] text-base-content/50">{part.year}</span
-										>{/if}
+									<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
+										{part.title}
+									</span>
+									{#if part.year}<span class="text-[10px] text-base-content/50">
+											{part.year}
+										</span>{/if}
 								</a>
 							{:else}
 								<div
@@ -1476,7 +1377,7 @@
 									<div class="relative aspect-2/3 w-full overflow-hidden rounded bg-base-300">
 										{#if part.posterPath}
 											<img
-												src="https://image.tmdb.org/t/p/w185{part.posterPath}"
+												src={withBase(`/api/images/tmdb/w185${part.posterPath}`)}
 												alt={part.title}
 												class="h-full w-full object-cover opacity-40 transition-opacity {hoveredPartTmdbId ===
 												part.tmdbId
@@ -1516,10 +1417,12 @@
 									</div>
 									<span
 										class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
-										>{part.title}</span
 									>
-									{#if part.year}<span class="text-[10px] text-base-content/40">{part.year}</span
-										>{/if}
+										{part.title}
+									</span>
+									{#if part.year}<span class="text-[10px] text-base-content/40">
+											{part.year}
+										</span>{/if}
 								</div>
 							{/if}
 						{/each}
@@ -1534,9 +1437,9 @@
 										<p class="text-sm font-medium">
 											Add <span class="text-primary">{addingPart.title}</span>
 										</p>
-										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}
-											>✕</button
-										>
+										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}>
+											✕
+										</button>
 									</div>
 									<div class="flex flex-col gap-2">
 										{#each [{ value: 'monitor-search', Icon: Zap, label: 'Monitor & search', desc: 'Add and start searching for releases immediately' }, { value: 'monitor', Icon: Eye, label: 'Monitor only', desc: 'Add and wait for future releases automatically' }, { value: 'add', Icon: EyeOff, label: 'Add unmonitored', desc: 'Add without automatic searching or monitoring' }] as opt (opt)}
@@ -1573,9 +1476,9 @@
 												/>{:else}<Plus class="h-3.5 w-3.5" />{/if}
 											Confirm
 										</button>
-										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}
-											>Cancel</button
-										>
+										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}>
+											Cancel
+										</button>
 									</div>
 								</div>
 							{:else if !trackPanelOpen}
@@ -1585,9 +1488,9 @@
 								>
 									<Plus class="h-4 w-4" />
 									Add collection
-									<span class="badge-primary-content badge badge-sm"
-										>{missingParts.length} missing</span
-									>
+									<span class="badge-primary-content badge badge-sm">
+										{missingParts.length} missing
+									</span>
 								</button>
 							{:else}
 								<div class="space-y-4">
@@ -1631,9 +1534,9 @@
 												/>{/if}
 											Confirm
 										</button>
-										<button class="btn btn-ghost btn-sm" onclick={() => (trackPanelOpen = false)}
-											>Cancel</button
-										>
+										<button class="btn btn-ghost btn-sm" onclick={() => (trackPanelOpen = false)}>
+											Cancel
+										</button>
 									</div>
 								</div>
 							{/if}
@@ -1724,14 +1627,11 @@
 />
 
 <!-- File Delete Confirmation Modal -->
-<ConfirmationModal
+<DeleteConfirmationModal
 	open={isDeleteFileModalOpen}
 	title={m.library_movieDetail_deleteFileTitle()}
-	message={m.library_movieDetail_deleteFileMessage({
-		fileName: deletingFileName ?? m.library_movieDetail_thisFile()
-	})}
-	confirmLabel={m.common_delete()}
-	confirmVariant="error"
+	itemName={deletingFileName ?? m.library_movieDetail_thisFile()}
+	allowRemoveFromLibrary={false}
 	loading={isDeletingFile}
 	onConfirm={confirmDeleteFile}
 	onCancel={closeDeleteFileModal}

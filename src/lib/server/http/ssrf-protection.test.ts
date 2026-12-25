@@ -59,6 +59,34 @@ describe('fetchWithTimeout signal handling', () => {
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 
+	it('fetches a configured private LAN origin with manual redirects', async () => {
+		const fetchSpy = vi.fn(async () => new Response('fixture'));
+		vi.stubGlobal('fetch', fetchSpy);
+		const origin = 'http://192.168.10.10:9696';
+		const url = `${origin}/6/download?link=fixture`;
+
+		await expect(
+			fetchWithTimeout(url, { trustedPrivateOrigin: origin, redirect: 'follow' })
+		).resolves.toBeInstanceOf(Response);
+
+		expect(fetchSpy).toHaveBeenCalledWith(url, expect.objectContaining({ redirect: 'manual' }));
+	});
+
+	it('fetches an RFC1918 literal address when allowPrivateLan is set', async () => {
+		const fetchSpy = vi.fn(async () => new Response('fixture'));
+		vi.stubGlobal('fetch', fetchSpy);
+
+		await expect(
+			fetchWithTimeout('http://192.168.1.50:8080/stream.ts', { allowPrivateLan: true })
+		).resolves.toBeInstanceOf(Response);
+	});
+
+	it('still rejects a loopback literal address when allowPrivateLan is set', async () => {
+		await expect(
+			fetchWithTimeout('http://127.0.0.1:8080/stream.ts', { allowPrivateLan: true })
+		).rejects.toThrow('Private/internal IP address');
+	});
+
 	it('pins hostname fetches through undici fetch, not global fetch', async () => {
 		// Regression: passing an npm-undici Agent to Node's global fetch mixes
 		// two undici copies with incompatible Dispatcher contracts - every
@@ -127,6 +155,73 @@ describe('fetchWithTimeout signal handling', () => {
 			// Let the deferred close (fire-and-forget) run.
 			await new Promise((resolve) => setTimeout(resolve, 0));
 			expect(agent!.closed).toBe(true);
+		} finally {
+			vi.doUnmock('undici');
+			vi.resetModules();
+		}
+	});
+
+	it('rejects a hostname that rebinds to a private address between lookups', async () => {
+		// resolveAndValidateUrl does its own lookup; the pinned lookup below is a
+		// second query. A rebinding hostname answers public first and private
+		// second - the connection is pinned to the second answer, so it must be
+		// validated too.
+		dnsLookupMock
+			.mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }])
+			.mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }]);
+		const undiciFetch = vi.fn(async () => new Response('should not be called'));
+		vi.doMock('undici', () => ({
+			fetch: undiciFetch,
+			Agent: class {
+				async close() {}
+				async destroy() {}
+			}
+		}));
+
+		try {
+			vi.resetModules();
+			const { fetchWithTimeout: fetchWithTimeoutFresh } = await import('./ssrf-protection');
+			await expect(fetchWithTimeoutFresh('https://rebind.example/stream', {})).rejects.toThrow(
+				'resolved to private IP'
+			);
+			expect(undiciFetch).not.toHaveBeenCalled();
+		} finally {
+			vi.doUnmock('undici');
+			vi.resetModules();
+		}
+	});
+
+	it('destroys the pinned agent when the fetch itself fails', async () => {
+		// With no response there is no body to wait for, so nothing else would
+		// ever release the agent and its sockets.
+		dnsLookupMock.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+		const undiciFetch = vi.fn(async () => {
+			throw new TypeError('fetch failed');
+		});
+		const agentInstances: Array<{ destroyed: boolean }> = [];
+		vi.doMock('undici', () => ({
+			fetch: undiciFetch,
+			Agent: class {
+				destroyed = false;
+				constructor() {
+					agentInstances.push(this);
+				}
+				async close() {}
+				async destroy() {
+					this.destroyed = true;
+				}
+			}
+		}));
+
+		try {
+			vi.resetModules();
+			const { fetchWithTimeout: fetchWithTimeoutFresh } = await import('./ssrf-protection');
+
+			await expect(fetchWithTimeoutFresh('https://public.example/stream', {})).rejects.toThrow(
+				'fetch failed'
+			);
+			expect(agentInstances).toHaveLength(1);
+			expect(agentInstances[0]!.destroyed).toBe(true);
 		} finally {
 			vi.doUnmock('undici');
 			vi.resetModules();
@@ -246,5 +341,132 @@ describe('resolveAndValidateUrl IPv6 literals', () => {
 	])('rejects %s without a DNS lookup', async (url) => {
 		await expect(resolveAndValidateUrl(url)).resolves.toMatchObject({ safe: false });
 		expect(dnsLookupMock).not.toHaveBeenCalled();
+	});
+});
+
+/**
+ * A `.strm` target is a URL the instance itself wrote into the file, and on a
+ * self-hosted deployment that host is private by design. Callers may declare
+ * that exact host as trusted; nothing else may pass, and trust must never
+ * excuse a blocked scheme or a different private host.
+ */
+describe('resolveAndValidateUrl trustedHosts', () => {
+	beforeEach(() => dnsLookupMock.mockReset());
+
+	it('rejects a Docker service host that resolves privately when nothing is trusted', async () => {
+		dnsLookupMock.mockResolvedValue([{ address: '172.19.0.5', family: 4 }]);
+
+		await expect(
+			resolveAndValidateUrl('http://cinephage:3000/api/streaming/session/movie/1')
+		).resolves.toMatchObject({
+			safe: false,
+			reason: "Hostname 'cinephage' resolves to private IP: 172.19.0.5"
+		});
+	});
+
+	it('allows that host once the caller declares it trusted', async () => {
+		dnsLookupMock.mockResolvedValue([{ address: '172.19.0.5', family: 4 }]);
+
+		await expect(
+			resolveAndValidateUrl('http://cinephage:3000/api/streaming/session/movie/1', {
+				trustedHosts: ['cinephage']
+			})
+		).resolves.toEqual({ safe: true });
+	});
+
+	it('matches a trusted entry that carries a port', async () => {
+		dnsLookupMock.mockResolvedValue([{ address: '172.19.0.5', family: 4 }]);
+
+		await expect(
+			resolveAndValidateUrl('http://Cinephage:3000/api/streaming/session/movie/1', {
+				trustedHosts: ['cinephage:3000']
+			})
+		).resolves.toEqual({ safe: true });
+	});
+
+	it('trusts a private literal address only when it is listed', async () => {
+		await expect(resolveAndValidateUrl('http://192.168.1.10:8096/x.m3u8')).resolves.toMatchObject({
+			safe: false
+		});
+		await expect(
+			resolveAndValidateUrl('http://192.168.1.10:8096/x.m3u8', { trustedHosts: ['192.168.1.10'] })
+		).resolves.toEqual({ safe: true });
+		expect(dnsLookupMock).not.toHaveBeenCalled();
+	});
+
+	it('does not let trust leak to another private host', async () => {
+		dnsLookupMock.mockResolvedValue([{ address: '169.254.169.254', family: 4 }]);
+
+		await expect(
+			resolveAndValidateUrl('http://metadata.example/latest/meta-data', {
+				trustedHosts: ['cinephage']
+			})
+		).resolves.toMatchObject({ safe: false });
+	});
+
+	it('does not let trust excuse an unsupported scheme', async () => {
+		await expect(
+			resolveAndValidateUrl('file:///etc/passwd', { trustedHosts: ['localhost'] })
+		).resolves.toMatchObject({ safe: false });
+	});
+});
+
+describe('resolveAndValidateUrl allowPrivateLan', () => {
+	beforeEach(() => dnsLookupMock.mockReset());
+
+	it('rejects any RFC1918 address by default', async () => {
+		await expect(resolveAndValidateUrl('http://192.168.1.50:8080/stream')).resolves.toMatchObject({
+			safe: false
+		});
+		await expect(resolveAndValidateUrl('http://10.0.0.5:8080/stream')).resolves.toMatchObject({
+			safe: false
+		});
+		await expect(resolveAndValidateUrl('http://172.20.0.5:8080/stream')).resolves.toMatchObject({
+			safe: false
+		});
+	});
+
+	it('allows RFC1918 literal addresses when allowPrivateLan is set', async () => {
+		await expect(
+			resolveAndValidateUrl('http://192.168.1.50:8080/stream', { allowPrivateLan: true })
+		).resolves.toEqual({ safe: true });
+		await expect(
+			resolveAndValidateUrl('http://10.0.0.5:8080/stream', { allowPrivateLan: true })
+		).resolves.toEqual({ safe: true });
+		await expect(
+			resolveAndValidateUrl('http://172.20.0.5:8080/stream', { allowPrivateLan: true })
+		).resolves.toEqual({ safe: true });
+	});
+
+	it('allows a hostname that resolves to an RFC1918 address when allowPrivateLan is set', async () => {
+		dnsLookupMock.mockResolvedValue([{ address: '192.168.1.50', family: 4 }]);
+
+		await expect(
+			resolveAndValidateUrl('http://tuner.local:8080/stream', { allowPrivateLan: true })
+		).resolves.toEqual({ safe: true });
+	});
+
+	it('still blocks loopback even when allowPrivateLan is set', async () => {
+		await expect(
+			resolveAndValidateUrl('http://127.0.0.1:8080/stream', { allowPrivateLan: true })
+		).resolves.toMatchObject({ safe: false });
+	});
+
+	it('still blocks link-local/cloud-metadata even when allowPrivateLan is set', async () => {
+		await expect(
+			resolveAndValidateUrl('http://169.254.169.254/latest/meta-data', { allowPrivateLan: true })
+		).resolves.toMatchObject({ safe: false });
+	});
+
+	it('still blocks multicast even when allowPrivateLan is set', async () => {
+		await expect(
+			resolveAndValidateUrl('http://224.0.0.1:8080/stream', { allowPrivateLan: true })
+		).resolves.toMatchObject({ safe: false });
+	});
+
+	it('still blocks CGNAT even when allowPrivateLan is set', async () => {
+		await expect(
+			resolveAndValidateUrl('http://100.64.0.5:8080/stream', { allowPrivateLan: true })
+		).resolves.toMatchObject({ safe: false });
 	});
 });

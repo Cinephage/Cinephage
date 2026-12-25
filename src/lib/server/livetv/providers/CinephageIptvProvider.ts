@@ -29,6 +29,7 @@ import type {
 	M3uChannelData
 } from '#lib/types/livetv.js';
 import { recordToAccount } from '../LiveTvAccountManager.js';
+import { reconcileProviderChannels } from './channel-reconciler.js';
 
 /** Gateway IPTV path prefix; CinephageCore supplies the configured base URL. */
 const IPTV_API_PATH = '/api/v1/iptv';
@@ -204,63 +205,38 @@ export class CinephageIptvProvider implements LiveTvProvider {
 			}
 
 			// Get existing channels
-			const existingChannels = await db
-				.select()
-				.from(livetvChannels)
-				.where(eq(livetvChannels.accountId, accountId));
-
-			const channelMap = new Map(existingChannels.map((c) => [c.externalId, c.id]));
-			let channelsAdded = 0;
-			let channelsUpdated = 0;
 			let channelsRemoved = 0;
 
 			// Sync channels from playlist entries
-			for (const entry of entries) {
-				const m3uData: M3uChannelData = {
-					tvgId: entry.channelId,
-					tvgName: entry.name,
-					groupTitle: entry.groupTitle,
-					url: entry.url,
-					tvgLogo: entry.logo,
-					attributes: {},
-					backupUrls: entry.backupUrls.length > 0 ? entry.backupUrls : undefined
-				};
+			const {
+				added: channelsAdded,
+				updated: channelsUpdated,
+				total: channelTotal
+			} = await reconcileProviderChannels({
+				accountId,
+				providerType: 'cinephage-iptv',
+				rows: entries.map((entry) => {
+					const m3uData: M3uChannelData = {
+						tvgId: entry.channelId,
+						tvgName: entry.name,
+						groupTitle: entry.groupTitle,
+						url: entry.url,
+						tvgLogo: entry.logo,
+						attributes: {},
+						backupUrls: entry.backupUrls.length > 0 ? entry.backupUrls : undefined
+					};
 
-				const categoryId = entry.groupTitle ? (categoryMap.get(entry.groupTitle) ?? null) : null;
-
-				const existingId = channelMap.get(entry.channelId);
-
-				if (existingId) {
-					await db
-						.update(livetvChannels)
-						.set({
-							name: entry.name,
-							logo: entry.logo ?? null,
-							categoryId,
-							providerCategoryId: entry.groupTitle ?? null,
-							m3uData,
-							updatedAt: new Date().toISOString()
-						})
-						.where(eq(livetvChannels.id, existingId));
-					channelsUpdated++;
-				} else {
-					await db.insert(livetvChannels).values({
-						accountId,
-						providerType: 'cinephage-iptv' as const,
+					return {
 						externalId: entry.channelId,
 						name: entry.name,
 						logo: entry.logo ?? null,
-						categoryId,
+						categoryId: entry.groupTitle ? (categoryMap.get(entry.groupTitle) ?? null) : null,
 						providerCategoryId: entry.groupTitle ?? null,
-						m3uData,
-						createdAt: new Date().toISOString(),
-						updatedAt: new Date().toISOString()
-					});
-					channelsAdded++;
-				}
-			}
+						m3uData
+					};
+				})
+			});
 
-			// Remove stale channels
 			const providerChannelIds = entries.map((entry) => entry.channelId);
 			if (providerChannelIds.length > 0) {
 				const deletedChannels = await db
@@ -288,7 +264,7 @@ export class CinephageIptvProvider implements LiveTvProvider {
 			await db
 				.update(livetvAccounts)
 				.set({
-					channelCount: entries.length,
+					channelCount: channelTotal,
 					categoryCount: categoryNames.size,
 					lastSyncAt: new Date().toISOString(),
 					lastSyncError: null,

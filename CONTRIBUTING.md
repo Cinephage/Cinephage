@@ -143,7 +143,7 @@ The repository uses a two-branch delivery model:
 1. `dev` is the integration branch and the target for normal pull requests
 2. Pushes to `dev` run CI and publish preview Docker images tagged `dev` and `dev-YYYYMMDD-RUN`
 3. `main` is the only stable release branch
-4. Pushes to `main` run semantic-release, create the GitHub Release tag (for example `v0.7.0`), and publish stable Docker images from that release only
+4. Pushes to `main` run the CI checks and, once they pass, run semantic-release, create the GitHub Release tag (for example `v0.7.0`), and publish stable Docker images from that release only
 5. Stable Docker tags are `latest` plus semver tags such as `0.7.0`, `0.7`, and `0`
 
 Supporting automation that updates project dependencies intentionally targets `dev`. [Renovate](https://docs.renovatebot.com/) opens version-update PRs against `dev` weekly. Patch and minor npm bumps auto-merge after a 3-day stability window once CI passes; GitHub Actions bumps auto-merge after 7 days. Major version bumps remain manual. The dependency dashboard issue tracks all pending updates. See [`renovate.json`](renovate.json) for the full policy.
@@ -165,11 +165,11 @@ Use conventional commits on work merged through `dev` so semantic-release can co
 
 For more detailed development guides:
 
-- [Architecture Overview](https://docs.cinephage.net/development/architecture)
-- [Svelte 5 Patterns](https://docs.cinephage.net/development/svelte-patterns)
-- [Project Structure](https://docs.cinephage.net/development/project-structure)
-- [Commit Message Guidelines](https://docs.cinephage.net/development/commits)
-- [Adding New Indexers](https://docs.cinephage.net/development/indexers)
+- [Architecture Overview](https://docs.cinephage.net/explanation/architecture)
+- [Database schema](https://docs.cinephage.net/reference/database/schema-overview)
+- [Adding New Indexers](https://docs.cinephage.net/integrations/indexers)
+- [Indexer definitions](https://docs.cinephage.net/reference/yaml/indexer-definitions)
+- [API reference](https://docs.cinephage.net/api)
 
 ## Reporting Issues
 

@@ -1,3 +1,4 @@
+import { releaseEpisodeFiles } from '#lib/server/library/release-files.js';
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
 import {
@@ -8,15 +9,15 @@ import {
 	episodeFiles,
 	rootFolders
 } from '#lib/server/db/schema.js';
+import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { eq, inArray } from 'drizzle-orm';
-import { join } from 'node:path';
-import {
-	deleteDirectoryWithinRoot,
-	deleteFilesWithinRoot,
-	namesRootItself
-} from '#lib/server/filesystem/delete-helpers.js';
 import { deleteAllAlternateTitles } from '#lib/server/services/index.js';
 import { monitoringSearchService } from '#lib/server/monitoring/search/MonitoringSearchService.js';
+import {
+	cancelEntityDownloads,
+	releaseUnmatchedTracking,
+	removeEntityFromDisk
+} from '#lib/server/library/library-removal.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -177,8 +178,17 @@ export const DELETE: RequestHandler = async ({ request }) => {
 					.from(episodeFiles)
 					.where(eq(episodeFiles.seriesId, seriesId));
 
-				// Skip if no files and not removing from library
-				if (files.length === 0 && !removeFromLibrary) {
+				// Release Unmatched-tab tracking first: a row with no files can
+				// still own it, and single removal acts on it too.
+				const unmatchedRelease = releaseUnmatchedTracking({ kind: 'series', id: seriesId });
+
+				// Skip if no files, not removing from library, and nothing to release
+				if (
+					files.length === 0 &&
+					!removeFromLibrary &&
+					unmatchedRelease.released === 0 &&
+					unmatchedRelease.heldBack === 0
+				) {
 					skippedCount++;
 					continue;
 				}
@@ -191,16 +201,16 @@ export const DELETE: RequestHandler = async ({ request }) => {
 
 				// Delete files from disk if requested. A series tracked at the root
 				// itself only removes its own files, never the library root.
-				if (deleteFiles && seriesItem.rootFolderPath && seriesItem.path) {
-					if (namesRootItself(seriesItem.rootFolderPath, seriesItem.path)) {
-						await deleteFilesWithinRoot(
-							seriesItem.rootFolderPath,
-							files.map((file) => join(seriesItem.path!, file.relativePath))
-						);
-					} else {
-						await deleteDirectoryWithinRoot(seriesItem.rootFolderPath, seriesItem.path);
-					}
+				if (deleteFiles) {
+					await removeEntityFromDisk({
+						kind: 'series',
+						rootFolderPath: seriesItem.rootFolderPath,
+						entityPath: seriesItem.path,
+						relativePaths: files.map((file) => file.relativePath)
+					});
 				}
+
+				if (!deleteFiles && !removeFromLibrary) releaseEpisodeFiles(seriesId, files);
 
 				// Delete all episode file records from database
 				if (files.length > 0) {
@@ -208,6 +218,9 @@ export const DELETE: RequestHandler = async ({ request }) => {
 				}
 
 				if (removeFromLibrary) {
+					// Stop the entity's downloads on their clients before the rows go.
+					await cancelEntityDownloads({ kind: 'series', id: seriesId });
+
 					// Preserve activity audit trail after media rows are deleted (FKs become null on delete)
 					await db
 						.update(downloadHistory)
@@ -227,14 +240,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 						.set({ hasFile: false, lastSearchTime: null })
 						.where(eq(episodes.seriesId, seriesId));
 
-					// Update all seasons' episode file count to 0
-					await db
-						.update(seasons)
-						.set({ episodeFileCount: 0 })
-						.where(eq(seasons.seriesId, seriesId));
-
-					// Update series episode file count
-					await db.update(series).set({ episodeFileCount: 0 }).where(eq(series.id, seriesId));
+					await refreshEpisodeCounts(seriesId);
 
 					deletedCount++;
 				}

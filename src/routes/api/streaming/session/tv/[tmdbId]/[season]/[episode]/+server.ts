@@ -1,53 +1,10 @@
 import type { RequestHandler } from './$types';
+import { getBaseUrlAsync, getSessionProxyService } from '#lib/server/streaming/index.js';
 import {
-	getBaseUrlAsync,
-	getPlaybackSessionService,
-	getSessionProxyService,
-	type PlaybackSession
-} from '#lib/server/streaming/index.js';
-
-function errorResponse(message: string, code: string, status: number): Response {
-	return new Response(JSON.stringify({ error: message, code }), {
-		status,
-		headers: { 'Content-Type': 'application/json' }
-	});
-}
-
-function wantsRefresh(url: URL): boolean {
-	const refresh = url.searchParams.get('refresh');
-	return refresh === '1' || refresh === 'true';
-}
-
-async function resolveEpisodeSession(
-	tmdbId: string,
-	season: string,
-	episode: string,
-	forceRefresh: boolean
-): Promise<{
-	session: PlaybackSession | null;
-	error?: string;
-	invalid?: boolean;
-	code?: string;
-}> {
-	if (!tmdbId || !season || !episode) {
-		return { session: null, error: 'Missing parameters', invalid: true, code: 'MISSING_PARAM' };
-	}
-	if (!/^\d+$/.test(tmdbId) || !/^\d+$/.test(season) || !/^\d+$/.test(episode)) {
-		return {
-			session: null,
-			error: 'Invalid parameter format',
-			invalid: true,
-			code: 'INVALID_PARAM'
-		};
-	}
-	return getPlaybackSessionService().createOrReuseSession({
-		tmdbId: parseInt(tmdbId, 10),
-		type: 'tv',
-		season: parseInt(season, 10),
-		episode: parseInt(episode, 10),
-		forceRefresh
-	});
-}
+	resolveEpisodeSession,
+	sessionErrorResponse,
+	wantsRefresh
+} from '#lib/server/streaming/sessions/session-requests.js';
 
 /**
  * GET /api/streaming/session/tv/{tmdbId}/{season}/{episode}
@@ -66,10 +23,10 @@ export const GET: RequestHandler = async ({ params, request, url }) => {
 		wantsRefresh(url)
 	);
 	if (invalid) {
-		return errorResponse(error || 'Invalid parameters', code || 'INVALID_PARAM', 400);
+		return sessionErrorResponse(error || 'Invalid parameters', code || 'INVALID_PARAM', 400);
 	}
 	if (!session) {
-		return errorResponse(error || 'No playable stream found', 'PLAYBACK_UNAVAILABLE', 503);
+		return sessionErrorResponse(error || 'No playable stream found', 'PLAYBACK_UNAVAILABLE', 503);
 	}
 
 	const baseUrl = await getBaseUrlAsync(request);
@@ -86,10 +43,10 @@ export const HEAD: RequestHandler = async ({ params, request, url }) => {
 		wantsRefresh(url)
 	);
 	if (invalid) {
-		return errorResponse(error || 'Invalid parameters', code || 'INVALID_PARAM', 400);
+		return sessionErrorResponse(error || 'Invalid parameters', code || 'INVALID_PARAM', 400);
 	}
 	if (!session) {
-		return errorResponse(error || 'No playable stream found', 'PLAYBACK_UNAVAILABLE', 503);
+		return sessionErrorResponse(error || 'No playable stream found', 'PLAYBACK_UNAVAILABLE', 503);
 	}
 
 	return await getSessionProxyService().renderHeadResponse(session, request);

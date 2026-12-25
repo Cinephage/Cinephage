@@ -9,6 +9,8 @@ import { QualityBelowCutoffRule } from './QualityBelowCutoffRule.js';
 import { BrokenPathsRule } from './BrokenPathsRule.js';
 import { FilenameDuplicateRule } from './FilenameDuplicateRule.js';
 import { RedundantQualityTiersRule } from './RedundantQualityTiersRule.js';
+import { MissingSubtitlesRule } from './MissingSubtitlesRule.js';
+import { NamingMismatchRule } from './NamingMismatchRule.js';
 
 // Rules are added in Tasks 5-12. Each new rule is appended to this array.
 export const ALL_RULES: StorageInsightRule[] = [
@@ -21,5 +23,7 @@ export const ALL_RULES: StorageInsightRule[] = [
 	new QualityBelowCutoffRule(),
 	new BrokenPathsRule(),
 	new FilenameDuplicateRule(),
-	new RedundantQualityTiersRule()
+	new RedundantQualityTiersRule(),
+	new MissingSubtitlesRule(),
+	new NamingMismatchRule()
 ];

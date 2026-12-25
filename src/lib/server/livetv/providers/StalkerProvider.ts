@@ -29,6 +29,7 @@ import type {
 import { StalkerPortalClient, type StalkerPortalConfig } from '../stalker/StalkerPortalClient';
 import { recordToAccount } from '../LiveTvAccountManager.js';
 import { decryptLivetvConfig, encryptLivetvConfig } from '../configCrypto';
+import { reconcileProviderChannels } from './channel-reconciler.js';
 
 export class StalkerProvider implements LiveTvProvider {
 	readonly type = 'stalker';
@@ -198,62 +199,36 @@ export class StalkerProvider implements LiveTvProvider {
 			const channels = await client.getChannels();
 
 			// Get existing channels
-			const existingChannels = await db
-				.select()
-				.from(livetvChannels)
-				.where(eq(livetvChannels.accountId, accountId));
-
-			const channelMap = new Map(existingChannels.map((c) => [c.externalId, c.id]));
-
 			let channelsAdded = 0;
 			let channelsUpdated = 0;
 			let channelsRemoved = 0;
 
 			// Sync channels
-			for (const channel of channels) {
-				const stalkerData: StalkerChannelData = {
-					stalkerGenreId: channel.genreId,
-					cmd: channel.cmd,
-					tvArchive: channel.tvArchive,
-					archiveDuration: channel.archiveDuration
-				};
+			const reconcileCounts = await reconcileProviderChannels({
+				accountId,
+				providerType: 'stalker',
+				rows: channels.map((channel) => {
+					const stalkerData: StalkerChannelData = {
+						stalkerGenreId: channel.genreId,
+						cmd: channel.cmd,
+						tvArchive: channel.tvArchive,
+						archiveDuration: channel.archiveDuration
+					};
 
-				const categoryId = channel.genreId ? categoryMap.get(channel.genreId) : null;
-
-				const existingId = channelMap.get(channel.id);
-
-				if (existingId) {
-					await db
-						.update(livetvChannels)
-						.set({
-							name: channel.name,
-							number: channel.number,
-							logo: channel.logo,
-							categoryId,
-							providerCategoryId: channel.genreId,
-							stalkerData,
-							updatedAt: new Date().toISOString()
-						})
-						.where(eq(livetvChannels.id, existingId));
-					channelsUpdated++;
-				} else {
-					await db.insert(livetvChannels).values({
-						id: randomUUID(),
-						accountId,
-						providerType: 'stalker',
+					return {
 						externalId: channel.id,
 						name: channel.name,
 						number: channel.number,
 						logo: channel.logo,
-						categoryId,
+						categoryId: channel.genreId ? (categoryMap.get(channel.genreId) ?? null) : null,
 						providerCategoryId: channel.genreId,
-						stalkerData,
-						createdAt: new Date().toISOString(),
-						updatedAt: new Date().toISOString()
-					});
-					channelsAdded++;
-				}
-			}
+						stalkerData
+					};
+				})
+			});
+			channelsAdded = reconcileCounts.added;
+			channelsUpdated = reconcileCounts.updated;
+			const channelTotal = reconcileCounts.total;
 
 			const providerChannelIds = channels.map((channel) => channel.id);
 			if (providerChannelIds.length > 0) {
@@ -290,7 +265,7 @@ export class StalkerProvider implements LiveTvProvider {
 			await db
 				.update(livetvAccounts)
 				.set({
-					channelCount: channels.length,
+					channelCount: channelTotal,
 					categoryCount: categories.length,
 					lastSyncAt: new Date().toISOString(),
 					lastSyncError: null,

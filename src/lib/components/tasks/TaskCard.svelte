@@ -109,7 +109,7 @@
 	</div>
 
 	<div class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-		{#if task.category === 'scheduled'}
+		{#if task.scheduled}
 			<div class="text-base-content/60">{m.task_card_interval()}</div>
 			<div class="justify-self-end">
 				<TaskIntervalCell {task} />
@@ -181,9 +181,9 @@
 					{m.action_run()}
 				</button>
 			{/if}
-			<button class="btn gap-1 btn-ghost btn-xs" onclick={onShowHistory}
-				>{m.task_card_history()}</button
-			>
+			<button class="btn gap-1 btn-ghost btn-xs" onclick={onShowHistory}>
+				{m.task_card_history()}
+			</button>
 		</div>
 	</div>
 </div>

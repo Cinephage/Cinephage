@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { DeadTorrentSettingsForm } from '#lib/api/monitoring.js';
 	import { X } from '@lucide/svelte';
 	import type {
 		DownloadClient,
@@ -55,10 +56,14 @@
 			isNntp: boolean
 		) => Promise<ConnectionTestResult>;
 		stalledTimeoutMinutes: number;
+		stalledProgressTimeoutMinutes: number;
 		stalledProgressThreshold: number;
 		stalledBlocklistHours: number;
+		deadTorrentSettings: DeadTorrentSettingsForm;
+		onSaveDeadTorrentSettings: (values: DeadTorrentSettingsForm) => Promise<void>;
 		onSaveStalledBehavior: (
 			timeout: number,
+			progressTimeout: number,
 			threshold: number,
 			blocklistHours: number
 		) => Promise<void>;
@@ -78,8 +83,11 @@
 		onDelete,
 		onTest,
 		stalledTimeoutMinutes,
+		stalledProgressTimeoutMinutes,
 		stalledProgressThreshold,
 		stalledBlocklistHours,
+		deadTorrentSettings,
+		onSaveDeadTorrentSettings,
 		onSaveStalledBehavior
 	}: Props = $props();
 
@@ -99,9 +107,11 @@
 	let removeAfterImport = $state(false);
 	let allowMovies = $state(true);
 	let allowTv = $state(true);
+	let allowMusic = $state(true);
 
 	let movieCategory = $state('movies');
 	let tvCategory = $state('tv');
+	let musicCategory = $state('music');
 
 	let recentPriority = $state<'normal' | 'high' | 'force'>('normal');
 	let olderPriority = $state<'normal' | 'high' | 'force'>('normal');
@@ -120,9 +130,20 @@
 	let maxConnections = $state(10);
 
 	let stalledTimeout = $state(0);
+	let stalledProgressTimeout = $state(0);
 	let stalledThreshold = $state(0);
 	let stalledBlocklist = $state(72);
 	let saveStalledBehaviorSuccess = $state(false);
+	// Replaced with the saved values whenever the modal opens
+	let deadTorrent = $state<DeadTorrentSettingsForm>({
+		deadTorrentEnabled: true,
+		deadTorrentGraceMinutes: 60,
+		deadTorrentMetadataMinutes: 60,
+		deadTorrentNoProgressMinutes: 360,
+		deadTorrentStrikes: 3,
+		deadTorrentPrivateAction: 'warn'
+	});
+	let saveDeadTorrentSuccess = $state(false);
 
 	let testing = $state(false);
 	let testResult = $state<ConnectionTestResult | null>(null);
@@ -141,7 +162,8 @@
 	);
 	const pickerClientDefinitions = $derived(visibleClientDefinitions);
 	const usesApiKey = $derived(
-		selectedDefinition?.protocol === 'usenet' && selectedDefinition?.id === 'sabnzbd'
+		selectedDefinition?.id === 'slskd' ||
+			(selectedDefinition?.protocol === 'usenet' && selectedDefinition?.id === 'sabnzbd')
 	);
 	const isNntpServer = $derived(implementation === 'nntp');
 	const isDebrid = $derived(selectedDefinition?.isDebrid === true);
@@ -187,20 +209,46 @@
 	$effect(() => {
 		if (open) {
 			stalledTimeout = stalledTimeoutMinutes;
+			stalledProgressTimeout = stalledProgressTimeoutMinutes;
 			stalledThreshold = stalledProgressThreshold;
 			stalledBlocklist = stalledBlocklistHours;
 			saveStalledBehaviorSuccess = false;
+			deadTorrent = { ...deadTorrentSettings };
+			saveDeadTorrentSuccess = false;
 		}
 	});
 
 	$effect(() => {
 		if (!open) return;
+		const values = { ...deadTorrent };
+		const keys = Object.keys(values) as (keyof DeadTorrentSettingsForm)[];
+		if (keys.every((key) => values[key] === deadTorrentSettings[key])) return;
+		// Skip half-typed numbers (an emptied input binds as null)
+		if (keys.some((key) => values[key] === null || values[key] === undefined)) return;
+
+		const timer = setTimeout(async () => {
+			try {
+				await onSaveDeadTorrentSettings(values);
+				saveDeadTorrentSuccess = true;
+				setTimeout(() => (saveDeadTorrentSuccess = false), 2000);
+			} catch {
+				// Keep the edited values; the toast from the page reports the error
+			}
+		}, 600);
+
+		return () => clearTimeout(timer);
+	});
+
+	$effect(() => {
+		if (!open) return;
 		const timeout = stalledTimeout;
+		const progressTimeout = stalledProgressTimeout;
 		const threshold = stalledThreshold;
 		const blocklistHours = stalledBlocklist;
 
 		if (
 			timeout === stalledTimeoutMinutes &&
+			progressTimeout === stalledProgressTimeoutMinutes &&
 			threshold === stalledProgressThreshold &&
 			blocklistHours === stalledBlocklistHours
 		)
@@ -208,7 +256,7 @@
 
 		const timer = setTimeout(async () => {
 			try {
-				await onSaveStalledBehavior(timeout, threshold, blocklistHours);
+				await onSaveStalledBehavior(timeout, progressTimeout, threshold, blocklistHours);
 				saveStalledBehaviorSuccess = true;
 				setTimeout(() => (saveStalledBehaviorSuccess = false), 2000);
 			} catch {
@@ -244,6 +292,8 @@
 			const dcClient = client as DownloadClient | undefined;
 			movieCategory = dcClient?.movieCategory ?? 'movies';
 			tvCategory = dcClient?.tvCategory ?? 'tv';
+			// A new client starts with one; an existing one shows what it really has.
+			musicCategory = dcClient ? (dcClient.categoryMap?.music ?? '') : 'music';
 			recentPriority = dcClient?.recentPriority ?? 'normal';
 			olderPriority = dcClient?.olderPriority ?? 'normal';
 			initialState = dcClient?.initialState ?? 'start';
@@ -253,6 +303,7 @@
 			seedTimeLimit = dcClient?.seedTimeLimit != null ? String(dcClient.seedTimeLimit) : '';
 			allowMovies = dcClient?.allowMovies ?? true;
 			allowTv = dcClient?.allowTv ?? true;
+			allowMusic = dcClient?.allowMusic ?? true;
 			downloadPathLocal = dcClient?.downloadPathLocal ?? '';
 			downloadPathRemote = dcClient?.downloadPathRemote ?? '';
 			tempPathLocal = dcClient?.tempPathLocal ?? '';
@@ -319,6 +370,7 @@
 			password,
 			movieCategory,
 			tvCategory,
+			musicCategory,
 			recentPriority,
 			olderPriority,
 			initialState,
@@ -335,7 +387,8 @@
 			apiToken,
 			removeAfterImport,
 			allowMovies,
-			allowTv
+			allowTv,
+			allowMusic
 		};
 		return serializeDownloadClientForm(formState, isNntpServer, mode);
 	}
@@ -412,7 +465,9 @@
 		showFolderBrowser = true;
 	}
 
-	function getProtocolLabel(protocol: 'torrent' | 'usenet' | 'nntp' | 'debrid'): string {
+	function getProtocolLabel(
+		protocol: 'torrent' | 'usenet' | 'nntp' | 'debrid' | 'soulseek'
+	): string {
 		switch (protocol) {
 			case 'torrent':
 				return m.downloadClient_protocol_torrent();
@@ -422,6 +477,11 @@
 				return m.downloadClient_protocol_nntp();
 			case 'debrid':
 				return m.downloadClient_protocol_debrid();
+			case 'soulseek':
+				// A network name, not a word to translate.
+				return 'Soulseek';
+			default:
+				return protocol;
 		}
 	}
 
@@ -518,6 +578,7 @@
 					bind:removeAfterImport
 					bind:allowMovies
 					bind:allowTv
+					bind:allowMusic
 					{mode}
 					{hasApiToken}
 					selectedDefinitionName={selectedDefinition?.name ?? ''}
@@ -557,6 +618,7 @@
 							bind:priority
 							bind:movieCategory
 							bind:tvCategory
+							bind:musicCategory
 							bind:recentPriority
 							bind:olderPriority
 							bind:initialState
@@ -569,9 +631,12 @@
 							bind:tempPathLocal
 							bind:tempPathRemote
 							bind:stalledTimeout
+							bind:stalledProgressTimeout
 							bind:stalledThreshold
 							bind:stalledBlocklist
 							bind:saveStalledBehaviorSuccess
+							bind:deadTorrent
+							{saveDeadTorrentSuccess}
 							{isNntpServer}
 							{selectedDefinition}
 							{usesApiKey}

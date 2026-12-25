@@ -1,13 +1,24 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { X, RefreshCw, CheckCircle, AlertTriangle, ArrowRight, Film, Tv } from '@lucide/svelte';
+	import {
+		X,
+		RefreshCw,
+		CheckCircle,
+		AlertTriangle,
+		ArrowRight,
+		Film,
+		Tv,
+		EighthNotes
+	} from '@lucide/svelte';
 	import type { RenamePreviewResult } from '#lib/server/library/naming/RenamePreviewService.js';
 	import { createFocusTrap, lockBodyScroll } from '#lib/utils/focus.js';
 	import { mediaTypeLabel, type MediaType } from '#lib/utils/media-type.js';
 	import {
 		getMovieRenamePreview,
 		getSeriesRenamePreview,
+		getAlbumRenamePreview,
+		getArtistRenamePreview,
 		executeRename
 	} from '#lib/api/settings.js';
 	import { chunkFileIds } from '#lib/library/naming/batch-rename.js';
@@ -15,14 +26,24 @@
 
 	interface Props {
 		open: boolean;
-		mediaType: MediaType;
+		mediaType: MediaType | 'music';
 		mediaId: string;
+		/** Music only: `mediaId` is an artist, and every album is previewed. */
+		wholeArtist?: boolean;
 		mediaTitle: string;
 		onClose: () => void;
 		onRenamed: () => void;
 	}
 
-	let { open, mediaType, mediaId, mediaTitle, onClose, onRenamed }: Props = $props();
+	let {
+		open,
+		mediaType,
+		mediaId,
+		wholeArtist = false,
+		mediaTitle,
+		onClose,
+		onRenamed
+	}: Props = $props();
 
 	// State
 	let loading = $state(false);
@@ -57,7 +78,9 @@
 		try {
 			const previewResult = (mediaType === 'movie'
 				? await getMovieRenamePreview(mediaId)
-				: await getSeriesRenamePreview(mediaId)) as unknown as RenamePreviewResult | null;
+				: mediaType === 'music'
+					? await (wholeArtist ? getArtistRenamePreview : getAlbumRenamePreview)(mediaId)
+					: await getSeriesRenamePreview(mediaId)) as unknown as RenamePreviewResult | null;
 
 			preview = previewResult;
 
@@ -77,7 +100,11 @@
 		refreshing = true;
 		error = null;
 		try {
-			const res = await fetch(`/api/library/movies/${mediaId}/refresh`, { method: 'POST' });
+			const refreshUrl =
+				mediaType === 'music'
+					? `/api/music/${wholeArtist ? 'artists' : 'albums'}/${mediaId}/refresh`
+					: `/api/library/movies/${mediaId}/refresh`;
+			const res = await fetch(refreshUrl, { method: 'POST' });
 			if (!res.ok) throw new Error(await res.text());
 			await loadPreview();
 		} catch (e) {
@@ -105,7 +132,10 @@
 			const chunks = chunkFileIds(Array.from(selectedIds));
 
 			for (const chunk of chunks) {
-				const response = await executeRename(chunk, mediaType === 'movie' ? 'movie' : 'episode');
+				const response = await executeRename(
+					chunk,
+					mediaType === 'music' ? 'music' : mediaType === 'movie' ? 'movie' : 'episode'
+				);
 
 				if (!response.success) {
 					throw new Error(response.error || m.library_renamePreview_failedToExecute());
@@ -275,6 +305,8 @@
 				<div class="flex items-center gap-3">
 					{#if mediaType === 'movie'}
 						<Film class="h-5 w-5 text-primary" />
+					{:else if mediaType === 'music'}
+						<EighthNotes class="h-5 w-5 text-accent" />
 					{:else}
 						<Tv class="h-5 w-5 text-secondary" />
 					{/if}
@@ -316,21 +348,21 @@
 				{:else if preview}
 					<!-- Summary -->
 					<div class="mb-4 flex gap-4 text-sm">
-						<span class="badge badge-info"
-							>{m.library_renamePreview_willChange({ count: preview.totalWillChange })}</span
-						>
-						<span class="badge badge-success"
-							>{m.library_renamePreview_correct({ count: preview.totalAlreadyCorrect })}</span
-						>
+						<span class="badge badge-info">
+							{m.library_renamePreview_willChange({ count: preview.totalWillChange })}
+						</span>
+						<span class="badge badge-success">
+							{m.library_renamePreview_correct({ count: preview.totalAlreadyCorrect })}
+						</span>
 						{#if preview.totalCollisions > 0}
-							<span class="badge badge-warning"
-								>{m.library_renamePreview_collisions({ count: preview.totalCollisions })}</span
-							>
+							<span class="badge badge-warning">
+								{m.library_renamePreview_collisions({ count: preview.totalCollisions })}
+							</span>
 						{/if}
 						{#if preview.totalErrors > 0}
-							<span class="badge badge-error"
-								>{m.library_renamePreview_errors({ count: preview.totalErrors })}</span
-							>
+							<span class="badge badge-error">
+								{m.library_renamePreview_errors({ count: preview.totalErrors })}
+							</span>
 						{/if}
 					</div>
 
@@ -363,7 +395,9 @@
 
 					{#if preview.totalFiles === 0}
 						<div class="py-10 text-center text-base-content/60">
-							{m.library_renamePreview_noFilesFound({ type: mediaTypeLabel(mediaType) })}.
+							{m.library_renamePreview_noFilesFound({
+								type: mediaType === 'music' ? 'album' : mediaTypeLabel(mediaType)
+							})}.
 						</div>
 					{:else if !hasChanges}
 						<div class="py-10 text-center text-base-content/60">
@@ -399,15 +433,17 @@
 														<div class="flex items-center gap-2">
 															<code
 																class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-error"
-																>{item.currentParentPath}/{item.currentRelativePath}</code
 															>
+																{item.currentParentPath}/{item.currentRelativePath}
+															</code>
 														</div>
 														<div class="flex items-center gap-2">
 															<ArrowRight class="h-3 w-3 shrink-0 text-base-content/40" />
 															<code
 																class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-success"
-																>{item.newParentPath}/{item.newRelativePath}</code
 															>
+																{item.newParentPath}/{item.newRelativePath}
+															</code>
 														</div>
 													</div>
 													{#if item.error}
@@ -415,9 +451,9 @@
 													{/if}
 												</div>
 												<div class="shrink-0">
-													<span class="badge badge-sm badge-info"
-														>{m.library_renamePreview_change()}</span
-													>
+													<span class="badge badge-sm badge-info">
+														{m.library_renamePreview_change()}
+													</span>
 												</div>
 											</div>
 										</div>
@@ -435,21 +471,23 @@
 															<div class="flex items-center gap-2">
 																<code
 																	class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-error"
-																	>{item.currentRelativePath}</code
 																>
+																	{item.currentRelativePath}
+																</code>
 															</div>
 															<div class="flex items-center gap-2">
 																<ArrowRight class="h-3 w-3 shrink-0 text-base-content/40" />
 																<code
 																	class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-success"
-																	>{item.newRelativePath}</code
 																>
+																	{item.newRelativePath}
+																</code>
 															</div>
 														</div>
 													{:else}
-														<code class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all"
-															>{item.currentParentPath}/{item.currentRelativePath}</code
-														>
+														<code class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all">
+															{item.currentParentPath}/{item.currentRelativePath}
+														</code>
 													{/if}
 													{#if item.error}
 														<div class="mt-1 text-xs text-error">{item.error}</div>
@@ -457,17 +495,17 @@
 												</div>
 												<div class="shrink-0">
 													{#if item.status === 'already_correct'}
-														<span class="badge badge-sm badge-success"
-															>{m.library_renamePreview_correctBadge()}</span
-														>
+														<span class="badge badge-sm badge-success">
+															{m.library_renamePreview_correctBadge()}
+														</span>
 													{:else if item.status === 'collision'}
-														<span class="badge badge-sm badge-warning"
-															>{m.library_renamePreview_collisionBadge()}</span
-														>
+														<span class="badge badge-sm badge-warning">
+															{m.library_renamePreview_collisionBadge()}
+														</span>
 													{:else if item.status === 'error'}
-														<span class="badge badge-sm badge-error"
-															>{m.library_renamePreview_errorBadge()}</span
-														>
+														<span class="badge badge-sm badge-error">
+															{m.library_renamePreview_errorBadge()}
+														</span>
 													{/if}
 												</div>
 											</div>

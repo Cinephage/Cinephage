@@ -29,6 +29,17 @@ export interface ParsedCue {
 	rawLine?: string;
 }
 
+/**
+ * Maps one cue timestamp (ms) to its new value. `cueIndex` is the cue's
+ * position among the parsed cues, in file order.
+ */
+export type CueTimeMapper = (ms: number, cueIndex: number) => number;
+
+/** Mapper that shifts every timestamp of cue i by deltas[i]. */
+function deltaMapper(deltas: TimeDelta[]): CueTimeMapper {
+	return (ms, cueIndex) => ms + deltas[cueIndex];
+}
+
 // =============================================================================
 // SRT Parsing
 // =============================================================================
@@ -103,15 +114,21 @@ export function parseSrtToSpans(content: string): TimeSpan[] {
  * Apply per-cue deltas to SRT content.
  */
 export function applySrtDeltas(content: string, deltas: TimeDelta[]): string {
-	const cues = parseSrtCues(content);
-	if (cues.length !== deltas.length) {
-		throw new Error(`Delta count (${deltas.length}) does not match cue count (${cues.length})`);
+	const cueCount = parseSrtCues(content).length;
+	if (cueCount !== deltas.length) {
+		throw new Error(`Delta count (${deltas.length}) does not match cue count (${cueCount})`);
 	}
+	return applySrtTimeMapping(content, deltaMapper(deltas));
+}
 
-	return cues
+/**
+ * Rewrite every SRT cue timestamp through `mapTime`.
+ */
+export function applySrtTimeMapping(content: string, mapTime: CueTimeMapper): string {
+	return parseSrtCues(content)
 		.map((cue, i) => {
-			const newStart = msToSrtTime(cue.startTime + deltas[i]);
-			const newEnd = msToSrtTime(cue.endTime + deltas[i]);
+			const newStart = msToSrtTime(mapTime(cue.startTime, i));
+			const newEnd = msToSrtTime(mapTime(cue.endTime, i));
 			return `${i + 1}\n${newStart} --> ${newEnd}\n${cue.text}`;
 		})
 		.join('\n\n');
@@ -208,6 +225,18 @@ export function parseAssToSpans(content: string): TimeSpan[] {
  * Rewrites Dialogue line timestamps while preserving everything else.
  */
 export function applyAssDeltas(content: string, deltas: TimeDelta[]): string {
+	return applyAssTimeMapping(content, deltaMapper(deltas), deltas.length);
+}
+
+/**
+ * Rewrite ASS/SSA Dialogue timestamps through `mapTime`.
+ * Dialogue lines from index `maxCues` on are left untouched.
+ */
+export function applyAssTimeMapping(
+	content: string,
+	mapTime: CueTimeMapper,
+	maxCues = Number.POSITIVE_INFINITY
+): string {
 	const lines = content.split(/\r?\n/);
 	const result: string[] = [];
 
@@ -231,7 +260,7 @@ export function applyAssDeltas(content: string, deltas: TimeDelta[]): string {
 
 		// This is a Dialogue line - apply delta
 		const parts = line.substring('Dialogue:'.length).split(',');
-		if (parts.length < 10 || dialogueIndex >= deltas.length) {
+		if (parts.length < 10 || dialogueIndex >= maxCues) {
 			result.push(line);
 			dialogueIndex++;
 			continue;
@@ -247,10 +276,8 @@ export function applyAssDeltas(content: string, deltas: TimeDelta[]): string {
 
 		const startMs = assTimeToMs(startMatch[1], startMatch[2], startMatch[3], startMatch[4]);
 		const endMs = assTimeToMs(endMatch[1], endMatch[2], endMatch[3], endMatch[4]);
-		const delta = deltas[dialogueIndex];
-
-		parts[1] = msToAssTime(startMs + delta);
-		parts[2] = msToAssTime(endMs + delta);
+		parts[1] = msToAssTime(mapTime(startMs, dialogueIndex));
+		parts[2] = msToAssTime(mapTime(endMs, dialogueIndex));
 
 		result.push('Dialogue:' + parts.join(','));
 		dialogueIndex++;
@@ -347,17 +374,27 @@ export function parseVttToSpans(content: string): TimeSpan[] {
  * Apply per-cue deltas to VTT content.
  */
 export function applyVttDeltas(content: string, deltas: TimeDelta[]): string {
+	return applyVttTimeMapping(content, deltaMapper(deltas), deltas.length);
+}
+
+/**
+ * Rewrite VTT cue timestamps through `mapTime`.
+ * Cues from index `maxCues` on are left untouched.
+ */
+export function applyVttTimeMapping(
+	content: string,
+	mapTime: CueTimeMapper,
+	maxCues = Number.POSITIVE_INFINITY
+): string {
 	const lines = content.split(/\r?\n/);
 	const result: string[] = [];
 	let deltaIndex = 0;
 
 	for (const line of lines) {
-		if (!line.includes('-->') || deltaIndex >= deltas.length) {
+		if (!line.includes('-->') || deltaIndex >= maxCues) {
 			result.push(line);
 			continue;
 		}
-
-		const delta = deltas[deltaIndex];
 
 		// Try full format
 		let match = line.match(VTT_TIMESTAMP_RE);
@@ -367,7 +404,10 @@ export function applyVttDeltas(content: string, deltas: TimeDelta[]): string {
 			// Preserve anything after the timestamps (position/align settings)
 			const afterTimestamps = line.substring(match[0].length);
 			result.push(
-				msToVttTime(startMs + delta) + ' --> ' + msToVttTime(endMs + delta) + afterTimestamps
+				msToVttTime(mapTime(startMs, deltaIndex)) +
+					' --> ' +
+					msToVttTime(mapTime(endMs, deltaIndex)) +
+					afterTimestamps
 			);
 			deltaIndex++;
 			continue;
@@ -380,7 +420,10 @@ export function applyVttDeltas(content: string, deltas: TimeDelta[]): string {
 			const endMs = parseInt(match[4]) * 60000 + parseInt(match[5]) * 1000 + parseInt(match[6]);
 			const afterTimestamps = line.substring(match[0].length);
 			result.push(
-				msToVttTime(startMs + delta) + ' --> ' + msToVttTime(endMs + delta) + afterTimestamps
+				msToVttTime(mapTime(startMs, deltaIndex)) +
+					' --> ' +
+					msToVttTime(mapTime(endMs, deltaIndex)) +
+					afterTimestamps
 			);
 			deltaIndex++;
 			continue;
@@ -461,6 +504,30 @@ export function applyDeltas(content: string, deltas: TimeDelta[], format?: Subti
 			return applyAssDeltas(content, deltas);
 		case 'vtt':
 			return applyVttDeltas(content, deltas);
+		default:
+			throw new Error(`Unsupported subtitle format for sync: ${fmt}`);
+	}
+}
+
+/**
+ * Rewrite every cue timestamp of any supported format through `mapTime`.
+ * Used to apply a framerate correction, which stretches cue durations as
+ * well as moving them.
+ */
+export function applyTimeMapping(
+	content: string,
+	mapTime: CueTimeMapper,
+	format?: SubtitleFormat
+): string {
+	const fmt = format ?? detectFormat(content);
+	switch (fmt) {
+		case 'srt':
+			return applySrtTimeMapping(content, mapTime);
+		case 'ass':
+		case 'ssa':
+			return applyAssTimeMapping(content, mapTime);
+		case 'vtt':
+			return applyVttTimeMapping(content, mapTime);
 		default:
 			throw new Error(`Unsupported subtitle format for sync: ${fmt}`);
 	}

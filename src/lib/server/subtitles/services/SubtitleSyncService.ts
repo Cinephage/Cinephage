@@ -23,7 +23,7 @@ import {
 	episodeFiles,
 	rootFolders
 } from '#lib/server/db/schema.js';
-import { eq } from 'drizzle-orm';
+import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import { createChildLogger } from '#lib/logging/index.js';
 import { checkDestinationWritable } from '#lib/server/filesystem/writable-guard.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
@@ -32,6 +32,7 @@ import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 import type { SubtitleSyncResult } from '../types';
 import { syncSubtitles } from '../sync/index.js';
+import { decodeSubtitleText } from '../encoding.js';
 import {
 	openPathWithinBase,
 	resolveCanonicalRegularPathWithinBase,
@@ -57,6 +58,15 @@ export interface SyncOptions {
 	 * This is very fast and useful for simple timing corrections.
 	 */
 	noSplits?: boolean;
+	/** Largest offset (ms) the search may apply; video references default to 2 minutes. */
+	maxOffsetMs?: number;
+	/** Language of the subtitle, to prefer an embedded subtitle track in that language */
+	subtitleLanguage?: string | null;
+	/**
+	 * Video references: a subtitle of the same video already synced against it,
+	 * used when the audio alone is inconclusive (see the engine's SyncOptions).
+	 */
+	hintSubtitlePath?: string;
 }
 
 /**
@@ -124,14 +134,31 @@ export class SubtitleSyncService {
 			};
 		}
 
-		// Perform sync
-		const result = await this.performSync(subtitlePath, videoPath, options, {
-			subtitleBasePath,
-			videoBasePath
-		});
+		// Perform sync. Against the video, a subtitle of the same video already
+		// synced against it is passed along: when the audio alone is
+		// inconclusive, the engine aligns to it and keeps that only if the audio
+		// confirms it.
+		const hintSubtitlePath =
+			(options?.referenceType ?? 'video') === 'video'
+				? await this.findSyncedSiblingPath(subtitle[0])
+				: null;
+		const result = await this.performSync(
+			subtitlePath,
+			videoPath,
+			{
+				...options,
+				subtitleLanguage: subtitle[0].language,
+				...(hintSubtitlePath ? { hintSubtitlePath } : {})
+			},
+			{
+				subtitleBasePath,
+				videoBasePath
+			}
+		);
 
-		// Update database if successful
-		if (result.success) {
+		// A guard-refused sync leaves the file untouched: writing offset 0 would
+		// erase a real earlier offset and mark a sync that never happened.
+		if (result.success && !result.unchanged) {
 			await db
 				.update(subtitles)
 				.set({
@@ -164,6 +191,39 @@ export class SubtitleSyncService {
 		}
 
 		return result;
+	}
+
+	/**
+	 * Path of another subtitle of the same video (same movie file, or same
+	 * episode) that was synced against that video, or null when there is none.
+	 */
+	private async findSyncedSiblingPath(
+		subtitle: typeof subtitles.$inferSelect
+	): Promise<string | null> {
+		const owner = subtitle.movieId
+			? and(
+					eq(subtitles.movieId, subtitle.movieId),
+					subtitle.movieFileId ? eq(subtitles.movieFileId, subtitle.movieFileId) : undefined
+				)
+			: subtitle.episodeId
+				? eq(subtitles.episodeId, subtitle.episodeId)
+				: undefined;
+		if (!owner) return null;
+
+		const siblings = await db
+			.select()
+			.from(subtitles)
+			.where(and(owner, ne(subtitles.id, subtitle.id), eq(subtitles.wasSynced, true)))
+			// Every synced sibling was aligned to this video, so the rule only has
+			// to be stable: newest first, id as the tiebreak. Without it the row
+			// order decides, and the same file can propose a different hint on the
+			// next run. The audio still has to confirm whatever it proposes.
+			.orderBy(desc(subtitles.dateAdded), asc(subtitles.id));
+		for (const sibling of siblings) {
+			const siblingPath = await resolveStoredSubtitlePath(sibling);
+			if (siblingPath && existsSync(siblingPath)) return siblingPath;
+		}
+		return null;
 	}
 
 	/**
@@ -215,7 +275,8 @@ export class SubtitleSyncService {
 			}
 			subtitleHandle = await openPathWithinBase(subtitleBasePath!, subtitlePath, 'r+');
 			// Read and shift subtitle through the opened handle, not the pathname.
-			const content = await subtitleHandle.readFile('utf-8');
+			// Real encoding, not assumed UTF-8: the write below is UTF-8 either way.
+			const content = decodeSubtitleText(await subtitleHandle.readFile()).text;
 			const shifted = this.shiftSrtTiming(content, offsetMs);
 			await subtitleHandle.truncate(0);
 			const shiftedBuffer = Buffer.from(shifted, 'utf-8');
@@ -302,6 +363,13 @@ export class SubtitleSyncService {
 						)
 					: safeVideoPath;
 			if (!referencePath) throw new Error('Subtitle reference path is outside the allowed base');
+			const hintSubtitlePath =
+				referenceType === 'video' && options?.hintSubtitlePath
+					? ((await resolveCanonicalRegularPathWithinBase(
+							paths.subtitleBasePath,
+							options.hintSubtitlePath
+						)) ?? undefined)
+					: undefined;
 
 			const outputPath = `${safeSubtitlePath}.${randomUUID()}.sync.tmp`;
 
@@ -322,7 +390,10 @@ export class SubtitleSyncService {
 				subtitlePath: safeSubtitlePath,
 				outputPath,
 				splitPenalty,
-				noSplits
+				noSplits,
+				maxOffsetMs: options?.maxOffsetMs,
+				subtitleLanguage: options?.subtitleLanguage,
+				hintSubtitlePath
 			});
 
 			if (!result.success) {
@@ -348,6 +419,9 @@ export class SubtitleSyncService {
 			logger.info(
 				{
 					offsetMs: result.offsetMs,
+					framerateRatio: result.framerateRatio,
+					unchanged: result.unchanged,
+					referenceSource: result.referenceSource,
 					splitCount: result.splitCount,
 					score: result.score,
 					alignmentTimeMs: result.alignmentTimeMs
@@ -357,7 +431,9 @@ export class SubtitleSyncService {
 
 			return {
 				success: true,
-				offsetMs: result.offsetMs
+				offsetMs: result.offsetMs,
+				unchanged: result.unchanged,
+				framerateRatio: result.framerateRatio
 			};
 		} catch (error) {
 			const errorMsg = error instanceof Error ? error.message : String(error);

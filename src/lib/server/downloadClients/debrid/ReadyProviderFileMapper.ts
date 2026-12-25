@@ -1,9 +1,9 @@
 import { basename } from 'node:path';
-import { DOWNLOAD, EXCLUDED_FILE_PATTERNS, isVideoFile } from '#lib/config/constants.js';
+import { isVideoFile } from '#lib/config/constants.js';
+import { classifyImportCandidate } from '#lib/server/downloadClients/import/import-candidate.js';
 import { LibraryDestinationPlanner } from '#lib/server/downloadClients/import/LibraryDestinationPlanner.js';
 import {
-	matchEpisodesByIdentifier,
-	matchEpisodesFromQueueContext,
+	matchEpisodesForIdentifiers,
 	resolveEpisodeIdentifierWithFallback,
 	type SeriesType
 } from '#lib/server/library/tv-episode-resolver.js';
@@ -220,24 +220,22 @@ export class ReadyProviderFileMapper {
 			if (!resolved) {
 				throw new Error('Eligible provider video cannot map to queued episodes');
 			}
-			const { identifier } = resolved;
+			const matched = matchEpisodesForIdentifiers(
+				queuedEpisodes,
+				{
+					title: input.context.queueItem.title,
+					seasonNumber: input.context.queueItem.seasonNumber,
+					episodeIds: queueEpisodeIds
+				},
+				resolved.identifiers,
+				{ contextEpisodes: allSeriesEpisodes }
+			);
 
-			let matchedEpisodes = matchEpisodesByIdentifier(queuedEpisodes, identifier);
-			if (matchedEpisodes.length === 0) {
-				matchedEpisodes = matchEpisodesFromQueueContext(
-					allSeriesEpisodes,
-					{
-						title: input.context.queueItem.title,
-						seasonNumber: input.context.queueItem.seasonNumber,
-						episodeIds: queueEpisodeIds
-					},
-					identifier
-				);
-			}
-
-			if (matchedEpisodes.length === 0) {
+			if (!matched) {
 				continue;
 			}
+
+			const { identifier, episodes: matchedEpisodes } = matched;
 
 			if (identifier.numbering === 'standard') {
 				if (matchedEpisodes.length > identifier.episodeNumbers.length) {
@@ -323,11 +321,13 @@ export class ReadyProviderFileMapper {
 		if (file.selected === false) return false;
 		const pathForFiltering = this.normalizedProviderPath(file);
 		if (!isVideoFile(pathForFiltering)) return false;
-		if (file.sizeBytes < DOWNLOAD.MIN_IMPORT_SIZE_BYTES) return false;
-		// Mirror ImportService: excluded patterns are tested against the basename
-		// only, never the provider folder path.
-		const baseName = this.safeProviderParseReference(file);
-		return !EXCLUDED_FILE_PATTERNS.some((pattern) => pattern.test(baseName));
+		// Same verdict as ImportService, on the same scope: provider paths are
+		// relative to the item and root-prefixed ("/Show.S01/Extras/x.mkv"), so the
+		// segments above the file are exactly its folders inside the download -
+		// never folders that happen to sit above the download. Name patterns still
+		// run on the basename only.
+		const candidatePath = pathForFiltering.replace(/^\/+/, '');
+		return classifyImportCandidate(candidatePath, file.sizeBytes).importable;
 	}
 
 	private safeProviderParseReference(file: ProviderFile): string {

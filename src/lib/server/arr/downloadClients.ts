@@ -25,6 +25,9 @@ const PROTOCOL_MAP: Record<string, string> = {
 	rtorrent: 'torrent',
 	realdebrid: 'torrent',
 	torbox: 'torrent',
+	debridlink: 'torrent',
+	alldebrid: 'torrent',
+	premiumize: 'torrent',
 	sabnzbd: 'usenet',
 	nzbget: 'usenet'
 };
@@ -37,7 +40,10 @@ const IMPLEMENTATION_NAME_MAP: Record<string, string> = {
 	sabnzbd: 'Sabnzbd',
 	nzbget: 'NZBGet',
 	realdebrid: 'Real-Debrid',
-	torbox: 'TorBox'
+	torbox: 'TorBox',
+	debridlink: 'Debrid-Link',
+	alldebrid: 'AllDebrid',
+	premiumize: 'Premiumize'
 };
 
 export async function buildDownloadClients(): Promise<Record<string, unknown>[]> {

@@ -135,3 +135,21 @@
 .select[multiple] {
 	appearance: auto !important;
 }
+
+@keyframes nav-progress {
+	0% {
+		transform: translateX(-100%);
+	}
+	100% {
+		transform: translateX(400%);
+	}
+}
+
+/* daisyUI's .label never wraps, so long hints and help texts under form fields
+   ran past the right edge on phones and made the whole page scroll sideways. */
+@layer components {
+	.label > .label-text,
+	.label > .label-text-alt {
+		white-space: normal;
+	}
+}

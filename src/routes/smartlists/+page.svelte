@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { resolvePath } from '#lib/utils/routing.js';
 	import { refreshAll, goto } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import {
 		Plus,
 		List,
@@ -13,7 +15,8 @@
 		CheckCircle,
 		AlertCircle,
 		Clock,
-		ExternalLink
+		ExternalLink,
+		Music
 	} from '@lucide/svelte';
 	import type { PageData } from './$types';
 	import * as m from '#lib/paraglide/messages.js';
@@ -31,7 +34,7 @@
 	type SmartListRow = (typeof data.lists)[number];
 
 	function navigateToCreate() {
-		goto('/smartlists/new');
+		goto(resolvePath('/smartlists/new'));
 	}
 
 	async function refreshList(id: string) {
@@ -132,17 +135,28 @@
 		if (list.listSourceType === 'external-json') {
 			if (list.presetProvider === 'imdb-list') return m.smartlists_source_imdb();
 			if (list.presetProvider === 'tmdb-list') return m.smartlists_source_tmdbList();
+			if (list.presetProvider === 'trakt-list') return m.smartlists_source_traktList();
 			if (list.presetProvider === 'stevenlu') return m.smartlists_source_stevenLu();
+			if (list.presetProvider === 'csv-import') return m.smartlists_source_csvImport();
 			return m.smartlists_source_external();
 		}
 		if (list.listSourceType === 'trakt-list') return m.smartlists_source_trakt();
 		if (list.listSourceType === 'custom-manual') return m.smartlists_source_manualCuration();
+		if (list.listSourceType === 'playlist') return m.smartlists_source_playlist();
+		if (list.listSourceType === 'musicbrainz-new-releases')
+			return m.smartlists_source_newReleases();
 		return m.smartlists_source_tmdbDiscover();
 	}
 
 	function getDisplayDescription(list: SmartListRow): string {
 		const explicit = list.description?.trim();
 		if (explicit) return explicit;
+
+		if (list.mediaType === 'music') {
+			return list.listSourceType === 'playlist'
+				? m.smartlists_desc_musicPlaylist()
+				: m.smartlists_desc_musicNewReleases();
+		}
 
 		const mediaLabel = list.mediaType === 'movie' ? m.common_movies() : m.common_tvShows();
 		const autoAddSuffix =
@@ -193,7 +207,7 @@
 	<title>{m.smartlists_pageTitle()}</title>
 </svelte:head>
 
-<div class="w-full p-3 sm:p-4">
+<div class="w-full">
 	{#if actionError}
 		<div class="mb-4 alert py-2 alert-error">
 			<AlertCircle class="h-4 w-4" />
@@ -208,10 +222,18 @@
 				{m.smartlists_subtitle()}
 			</p>
 		</div>
-		<button class="btn gap-2 btn-primary btn-sm sm:w-auto" onclick={navigateToCreate}>
-			<Plus class="h-4 w-4" />
-			{m.smartlists_createButton()}
-		</button>
+		<div class="flex items-center gap-2">
+			<button class="btn gap-2 btn-primary btn-sm sm:w-auto" onclick={navigateToCreate}>
+				<Plus class="h-4 w-4" />
+				{m.smartlists_createButton()}
+			</button>
+			<!-- Desktop only: mobile already has a bell inline in its own
+			     app-bar header (see root +layout.svelte). -->
+			<div class="hidden items-center lg:flex">
+				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+				<NotificationBell />
+			</div>
+		</div>
 	</div>
 
 	{#if data.lists.length === 0}
@@ -236,11 +258,13 @@
 						<div class="flex items-start justify-between gap-3">
 							<a
 								class="flex min-w-0 items-center gap-2 text-left hover:opacity-80"
-								href={`/smartlists/${list.id}`}
+								href={resolvePath(`/smartlists/${list.id}`)}
 								data-sveltekit-preload-data="hover"
 							>
 								{#if list.mediaType === 'movie'}
 									<Film class="h-5 w-5 shrink-0 text-primary" />
+								{:else if list.mediaType === 'music'}
+									<Music class="h-5 w-5 shrink-0 text-accent" />
 								{:else}
 									<Tv class="h-5 w-5 shrink-0 text-secondary" />
 								{/if}
@@ -281,9 +305,17 @@
 									<div class="badge badge-outline badge-sm badge-primary">
 										{m.smartlists_source_tmdbList()}
 									</div>
+								{:else if list.presetProvider === 'trakt-list'}
+									<div class="badge badge-outline badge-sm badge-accent">
+										{m.smartlists_source_traktList()}
+									</div>
 								{:else if list.presetProvider === 'stevenlu'}
 									<div class="badge badge-outline badge-sm badge-success">
 										{m.smartlists_source_stevenLu()}
+									</div>
+								{:else if list.presetProvider === 'csv-import'}
+									<div class="badge badge-outline badge-sm badge-accent">
+										{m.smartlists_csvImport_title()}
 									</div>
 								{:else}
 									<div class="badge badge-outline badge-sm badge-secondary">
@@ -314,16 +346,16 @@
 								{:else}
 									<Clock class="h-4 w-4" />
 								{/if}
-								<span class="truncate"
-									>{m.smartlists_lastRefresh({ time: formatDate(list.lastRefreshTime) })}</span
-								>
+								<span class="truncate">
+									{m.smartlists_lastRefresh({ time: formatDate(list.lastRefreshTime) })}
+								</span>
 							</div>
 						</div>
 
 						<div class="mt-3 grid grid-cols-4 gap-2 sm:hidden">
 							<a
 								class="btn gap-1 btn-outline btn-sm"
-								href={`/smartlists/${list.id}`}
+								href={resolvePath(`/smartlists/${list.id}`)}
 								data-sveltekit-preload-data="hover"
 								title={m.action_view()}
 							>
@@ -340,7 +372,7 @@
 							</button>
 							<a
 								class="btn gap-1 btn-outline btn-sm"
-								href={`/smartlists/${list.id}/edit`}
+								href={resolvePath(`/smartlists/${list.id}/edit`)}
 								data-sveltekit-preload-data="hover"
 								title={m.action_edit()}
 							>
@@ -360,7 +392,7 @@
 						<div class="mt-2 card-actions hidden justify-end sm:flex">
 							<a
 								class="btn btn-ghost btn-sm"
-								href={`/smartlists/${list.id}`}
+								href={resolvePath(`/smartlists/${list.id}`)}
 								data-sveltekit-preload-data="hover"
 								title={m.action_view()}
 							>
@@ -376,7 +408,7 @@
 							</button>
 							<a
 								class="btn btn-ghost btn-sm"
-								href={`/smartlists/${list.id}/edit`}
+								href={resolvePath(`/smartlists/${list.id}/edit`)}
 								data-sveltekit-preload-data="hover"
 								title={m.action_edit()}
 							>

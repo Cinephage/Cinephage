@@ -6,6 +6,7 @@
 	import type { ReadonlyURLSearchParams } from '$app/state';
 	import { page } from '$app/state';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
+	import { NotificationBell } from '#lib/components/requests/index.js';
 	import {
 		Step1PathSelector,
 		ReviewToolbar,
@@ -29,9 +30,11 @@
 		resolveUnmatched,
 		trackUnmatched,
 		enrollUnmatched,
+		searchMusicMatches,
 		type BulkImportJob
 	} from '#lib/api/index.js';
 	import { searchTmdb as searchTmdbApi } from '#lib/api/index.js';
+	import { getMusicAlbum, type MusicAlbumTrackSummary } from '#lib/api/music.js';
 	import { getTmdb } from '#lib/api/discover.js';
 	import { browseFilesystem } from '#lib/api/index.js';
 	import { sortRootFoldersForMediaType } from '#lib/utils/root-folders.js';
@@ -40,6 +43,7 @@
 	import type {
 		MediaType,
 		MatchResult,
+		MusicLibraryId,
 		DetectionGroup,
 		DetectionSection,
 		TvSeasonSection
@@ -100,12 +104,17 @@
 		selectedRootFolder: string;
 		importMode: 'move' | 'copy' | 'symlink';
 		preferHardlink: boolean;
+		/** Music only: fixes one file's tracklist link when the auto-match
+		 *  guessed wrong or missed it. undefined = use the auto-match, null =
+		 *  explicitly unlinked, a string = forced onto that track id. */
+		trackIdOverride?: string | null;
 	}
 
 	interface ExecuteResult {
 		success: boolean;
 		mediaType: MediaType;
-		tmdbId: number;
+		tmdbId?: number;
+		musicId?: MusicLibraryId;
 		libraryId: string;
 		importedPath: string;
 		importedCount?: number;
@@ -115,7 +124,8 @@
 
 	interface ImportRouteContext {
 		mediaType: MediaType;
-		tmdbId: number;
+		tmdbId?: number;
+		musicId?: MusicLibraryId;
 		libraryId: string | null;
 		title: string | null;
 		year: number | null;
@@ -175,7 +185,8 @@
 	let importMediaFilter = $state<QueueMediaFilter>('all');
 	let reviewSelectedSeriesSectionId = $state<string | null>(null);
 	let reviewSelectedSeasonSectionKey = $state<string | null>(null);
-	let tmdbSearchDebounce: ReturnType<typeof setTimeout> | null = null;
+	let reviewSelectedMusicSectionId = $state<string | null>(null);
+	let searchDebounce: ReturnType<typeof setTimeout> | null = null;
 
 	let selectedMediaType = $state<MediaType>('movie');
 	let selectedMatch = $state<MatchResult | null>(null);
@@ -188,6 +199,7 @@
 	let seasonNumber = $state(1);
 	let episodeNumber = $state(1);
 	let batchSeasonOverride = $state<number | null>(null);
+	let trackIdOverride = $state<string | null | undefined>(undefined);
 	let selectedRootFolder = $state('');
 	let importMode = $state<'move' | 'copy' | 'symlink'>('move');
 	let preferHardlink = $state(true);
@@ -208,6 +220,10 @@
 	let backgroundJobPoll: ReturnType<typeof setInterval> | null = null;
 	// Cache keyed by "{tmdbId}-S{season}" → map of episodeNumber → title
 	let episodeTitleCache = $state<Record<string, Record<number, string>>>({});
+	// Cache keyed by albumId -> that album's real tracklist, for the track
+	// override dropdown's options and for showing what a forced track
+	// actually is next to the file (instead of just its auto-detected tag).
+	let albumTrackCache = $state<Record<string, MusicAlbumTrackSummary[]>>({});
 	let bypassNavigationGuard = false;
 	let leaveImportModalOpen = $state(false);
 	let pendingNavigation = $state<PendingNavigation | null>(null);
@@ -368,6 +384,9 @@
 	const reviewTvSections = $derived.by(() =>
 		reviewDetectionSections.filter((section) => section.mediaType === 'tv')
 	);
+	const reviewMusicSections = $derived.by(() =>
+		reviewDetectionSections.filter((section) => section.mediaType === 'music')
+	);
 	const activeReviewTvSection = $derived.by(() => {
 		if (reviewTvSections.length === 0) return null;
 		if (!reviewSelectedSeriesSectionId) return reviewTvSections[0];
@@ -390,6 +409,15 @@
 			) ?? activeReviewTvSection.seasonSections[0]
 		);
 	});
+	const activeReviewMusicSection = $derived.by(() => {
+		if (reviewMusicSections.length === 0) return null;
+		if (!reviewSelectedMusicSectionId) return reviewMusicSections[0];
+
+		return (
+			reviewMusicSections.find((section) => section.id === reviewSelectedMusicSectionId) ??
+			reviewMusicSections[0]
+		);
+	});
 	const canApplyMatchSelectionToActiveSeason = $derived.by(() =>
 		Boolean(
 			selectedMediaType === 'tv' &&
@@ -404,11 +432,17 @@
 	const importTvSections = $derived.by(() =>
 		importSelectionSections.filter((section) => section.mediaType === 'tv')
 	);
+	const importMusicSections = $derived.by(() =>
+		importSelectionSections.filter((section) => section.mediaType === 'music')
+	);
 	const hasSelectedImportMovies = $derived.by(() =>
 		selectedImportGroups.some((group) => getEffectiveMediaType(group) === 'movie')
 	);
 	const hasSelectedImportTv = $derived.by(() =>
 		selectedImportGroups.some((group) => getEffectiveMediaType(group) === 'tv')
+	);
+	const hasSelectedImportMusic = $derived.by(() =>
+		selectedImportGroups.some((group) => getEffectiveMediaType(group) === 'music')
 	);
 	const canProceedToImport = $derived.by(() => {
 		if (
@@ -487,6 +521,19 @@
 		if (!context) return;
 		if (preferredMediaType !== context.mediaType) {
 			preferredMediaType = context.mediaType;
+		}
+	});
+
+	let lastBrowseMediaType = $state<'auto' | MediaType | undefined>(undefined);
+	$effect(() => {
+		const effectiveMediaType = lockedMediaType ?? preferredMediaType;
+		if (lastBrowseMediaType === undefined) {
+			lastBrowseMediaType = effectiveMediaType;
+			return;
+		}
+		if (lastBrowseMediaType !== effectiveMediaType) {
+			lastBrowseMediaType = effectiveMediaType;
+			void browse(browserPath);
 		}
 	});
 
@@ -600,6 +647,20 @@
 	});
 
 	$effect(() => {
+		if (step !== 2) {
+			return;
+		}
+		if (reviewMusicSections.length === 0) {
+			reviewSelectedMusicSectionId = null;
+			return;
+		}
+
+		if (!reviewMusicSections.some((section) => section.id === reviewSelectedMusicSectionId)) {
+			reviewSelectedMusicSectionId = reviewMusicSections[0].id;
+		}
+	});
+
+	$effect(() => {
 		if (!canApplyMatchSelectionToActiveSeason) {
 			applySelectedMatchToSeasonOnSelect = false;
 		}
@@ -706,6 +767,35 @@
 		}
 	}
 
+	// Fetch the real tracklist for every matched existing music album, cached
+	// by album id - a brand-new ('newAlbum') match has no tracklist yet, so
+	// it's never fetched.
+	$effect(() => {
+		if (step !== 2 && step !== 3) return;
+		for (const group of detectionGroups) {
+			if (getEffectiveMediaType(group) !== 'music') continue;
+			const state = groupReviewState[group.id];
+			const match = state?.selectedMatch;
+			if (!match?.inLibrary || match.musicId?.kind !== 'album') continue;
+			const albumId = match.musicId.id;
+			if (albumId in albumTrackCache) continue;
+			albumTrackCache = { ...albumTrackCache, [albumId]: [] };
+			fetchAlbumTracks(albumId);
+		}
+	});
+
+	async function fetchAlbumTracks(albumId: string) {
+		try {
+			const response = await getMusicAlbum(albumId);
+			const tracks = [...(response.album?.tracks ?? [])].sort(
+				(a, b) => (a.position ?? 0) - (b.position ?? 0)
+			);
+			albumTrackCache = { ...albumTrackCache, [albumId]: tracks };
+		} catch {
+			// tracklist override is a nice-to-have - silently skip on error
+		}
+	}
+
 	async function loadRootFolders() {
 		loadingRootFolders = true;
 		try {
@@ -768,9 +858,15 @@
 		browserLoading = true;
 		browserError = null;
 		try {
+			const effectiveMediaType = lockedMediaType ?? preferredMediaType;
 			const payload = await browseFilesystem(path, {
 				includeFiles: true,
-				fileFilter: 'video',
+				fileFilter:
+					effectiveMediaType === 'music'
+						? 'audio'
+						: effectiveMediaType === 'auto'
+							? 'all'
+							: 'video',
 				excludeManagedRoots: true
 			});
 
@@ -806,13 +902,7 @@
 		searchParams: URLSearchParams | ReadonlyURLSearchParams
 	): ImportRouteContext | null {
 		const mediaType = searchParams.get('mediaType');
-		if (mediaType !== 'movie' && mediaType !== 'tv') {
-			return null;
-		}
-
-		const tmdbIdRaw = searchParams.get('tmdbId');
-		const tmdbId = tmdbIdRaw ? Number.parseInt(tmdbIdRaw, 10) : Number.NaN;
-		if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
+		if (mediaType !== 'movie' && mediaType !== 'tv' && mediaType !== 'music') {
 			return null;
 		}
 
@@ -827,6 +917,27 @@
 			}
 		}
 
+		if (mediaType === 'music') {
+			const musicKind = searchParams.get('musicKind');
+			const musicIdValue = searchParams.get('musicId');
+			if ((musicKind !== 'artist' && musicKind !== 'album') || !musicIdValue) {
+				return null;
+			}
+			return {
+				mediaType,
+				musicId: { kind: musicKind, id: musicIdValue },
+				libraryId: libraryIdValue?.trim() || null,
+				title: titleValue?.trim() || null,
+				year: parsedYear
+			};
+		}
+
+		const tmdbIdRaw = searchParams.get('tmdbId');
+		const tmdbId = tmdbIdRaw ? Number.parseInt(tmdbIdRaw, 10) : Number.NaN;
+		if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
+			return null;
+		}
+
 		return {
 			mediaType,
 			tmdbId,
@@ -839,9 +950,15 @@
 	function buildRouteContextMatch(group: DetectionGroup): MatchResult | null {
 		const context = routeImportContext;
 		if (!context) return null;
+		// An artist-level deep link scopes which artist the whole folder belongs
+		// to, not which exact album a given subfolder is - that per-album match
+		// still has to come from detection (each subfolder is a different
+		// album), so there's nothing to force here.
+		if (context.mediaType === 'music' && context.musicId?.kind === 'artist') return null;
 
 		return {
 			tmdbId: context.tmdbId,
+			musicId: context.musicId,
 			title: context.title || group.parsedTitle || group.displayName,
 			year: context.year ?? group.parsedYear,
 			mediaType: context.mediaType,
@@ -917,6 +1034,7 @@
 		seasonNumber = state.seasonNumber;
 		episodeNumber = state.episodeNumber;
 		batchSeasonOverride = state.batchSeasonOverride;
+		trackIdOverride = state.trackIdOverride;
 		selectedRootFolder = state.selectedRootFolder;
 		importMode = state.importMode;
 		preferHardlink = state.preferHardlink;
@@ -935,6 +1053,7 @@
 				seasonNumber,
 				episodeNumber,
 				batchSeasonOverride,
+				trackIdOverride,
 				selectedRootFolder,
 				importMode,
 				preferHardlink
@@ -1015,7 +1134,7 @@
 		const state = groupReviewState[groupId];
 		if (!state || state.selectedMatch) return;
 		if (!state.searchQuery.trim()) return;
-		void searchTmdb();
+		void searchTitles();
 	}
 
 	function markGroupImported(groupId: string) {
@@ -1244,7 +1363,9 @@
 
 	function buildDetectionSections(groups: DetectionGroup[]): DetectionSection[] {
 		const sections: DetectionSection[] = [];
-		const tvSectionIndex: Record<string, number> = {};
+		// Shared by tv and music - both group several picked files under one
+		// series/album section; movie never groups, one section per group.
+		const groupedSectionIndex: Record<string, number> = {};
 
 		for (const group of groups) {
 			const mediaType = getEffectiveMediaType(group);
@@ -1252,29 +1373,33 @@
 				sections.push({
 					id: `movie:${group.id}`,
 					label: group.displayName,
-					mediaType: 'movie',
+					mediaType,
 					items: [group]
 				});
 				continue;
 			}
 
-			const key = getTvSeriesSectionKey(group);
-			const existingIndex = tvSectionIndex[key];
+			const key =
+				mediaType === 'music' ? getMusicAlbumSectionKey(group) : getTvSeriesSectionKey(group);
+			const existingIndex = groupedSectionIndex[key];
 			if (existingIndex === undefined) {
 				const section: DetectionSection = {
 					id: key,
-					label: getTvSeriesSectionLabel(group),
-					mediaType: 'tv',
+					label:
+						mediaType === 'music'
+							? getMusicAlbumSectionLabel(group)
+							: getTvSeriesSectionLabel(group),
+					mediaType,
 					items: [],
-					seasonSections: []
+					seasonSections: mediaType === 'tv' ? [] : undefined
 				};
 				sections.push(section);
-				tvSectionIndex[key] = sections.length - 1;
+				groupedSectionIndex[key] = sections.length - 1;
 			} else {
 				sections[existingIndex].items.push(group);
 				continue;
 			}
-			sections[tvSectionIndex[key]].items.push(group);
+			sections[groupedSectionIndex[key]].items.push(group);
 		}
 
 		for (const section of sections) {
@@ -1311,6 +1436,32 @@
 			return group.parsedYear ? `${parsedTitle} (${group.parsedYear})` : parsedTitle;
 		}
 		return m.library_import_unmatchedTvSeries();
+	}
+
+	function getMusicAlbumSectionKey(group: DetectionGroup): string {
+		const state = getGroupState(group);
+		const match = state.selectedMatch;
+		if (match && match.mediaType === 'music') {
+			return `music:lib:${match.libraryId ?? JSON.stringify(match.musicId)}`;
+		}
+		const normalizedParsedAlbum = normalizeGroupingKey(
+			`${group.parsedArtist ?? ''} ${group.parsedAlbum || group.displayName}`
+		);
+		const year = group.parsedYear ? `:${group.parsedYear}` : '';
+		return `music:parsed:${normalizedParsedAlbum}${year}`;
+	}
+
+	function getMusicAlbumSectionLabel(group: DetectionGroup): string {
+		const state = getGroupState(group);
+		const match = state.selectedMatch;
+		if (match && match.mediaType === 'music') {
+			return match.year ? `${match.title} (${match.year})` : match.title;
+		}
+		const parsedAlbum = group.parsedAlbum?.trim();
+		if (parsedAlbum) {
+			return group.parsedArtist ? `${group.parsedArtist} - ${parsedAlbum}` : parsedAlbum;
+		}
+		return group.displayName;
 	}
 
 	function normalizeGroupingKey(value: string): string {
@@ -1442,6 +1593,31 @@
 	function handleSidebarSelectReviewSeriesSection(sectionId: string) {
 		selectReviewSeriesSection(sectionId);
 		scrollDetailPanelIntoViewOnMobile();
+	}
+
+	function selectReviewMusicSection(sectionId: string) {
+		reviewSelectedMusicSectionId = sectionId;
+		const section = reviewMusicSections.find((item) => item.id === sectionId);
+		const firstGroup = section?.items[0];
+		if (firstGroup) {
+			switchGroup(firstGroup.id);
+		}
+	}
+
+	function handleSidebarSelectReviewMusicSection(sectionId: string) {
+		selectReviewMusicSection(sectionId);
+		scrollDetailPanelIntoViewOnMobile();
+	}
+
+	// Sidebar section cards are shared between TV series and music albums -
+	// route by which section list actually has the id instead of needing two
+	// separate click handlers wired into one shared component.
+	function handleSidebarSelectReviewGroupedSection(sectionId: string) {
+		if (reviewMusicSections.some((section) => section.id === sectionId)) {
+			handleSidebarSelectReviewMusicSection(sectionId);
+		} else {
+			handleSidebarSelectReviewSeriesSection(sectionId);
+		}
 	}
 
 	function selectReviewSeasonSection(seasonKey: string) {
@@ -1665,6 +1841,73 @@
 		return true;
 	}
 
+	function canApplySelectedMatchToAlbum(
+		section: DetectionSection | null | undefined,
+		match: MatchResult | null = selectedMatch
+	): boolean {
+		if (!section || !match) return false;
+		if (match.mediaType !== 'music') return false;
+		return getSkippableSeriesGroups(section).length > 0;
+	}
+
+	/** Same album, several picked tracks - this is what makes an "apply to
+	 *  all" meaningful rather than redundant, since every track in the
+	 *  section was already matched from the same parsed artist/album context. */
+	function applySelectedMatchToAllTracks(
+		section: DetectionSection | null | undefined,
+		matchToApply: MatchResult | null = selectedMatch
+	): boolean {
+		if (!section) return false;
+		if (!matchToApply || matchToApply.mediaType !== 'music') {
+			toasts.warning(m.toast_library_import_selectMatchForAlbumApply());
+			return false;
+		}
+
+		const groups = getSkippableSeriesGroups(section);
+		if (groups.length === 0) return false;
+
+		const librariesForMusic = getAvailableDestinationLibrariesForType('music', matchToApply);
+		const recommendedRootFolder = getRecommendedDestinationLibraryId(librariesForMusic) ?? '';
+		const nextState = { ...groupReviewState };
+
+		for (const group of groups) {
+			const state = getGroupState(group);
+			const hasSelectedMatch = state.matchCandidates.some(
+				(candidate) =>
+					candidate.mediaType === 'music' &&
+					JSON.stringify(candidate.musicId) === JSON.stringify(matchToApply.musicId)
+			);
+			const nextCandidates = hasSelectedMatch
+				? state.matchCandidates
+				: [matchToApply, ...state.matchCandidates];
+			const hasValidRootFolder =
+				state.selectedRootFolder.length > 0 &&
+				librariesForMusic.some((library) => library.id === state.selectedRootFolder);
+
+			nextState[group.id] = {
+				...state,
+				selectedMediaType: 'music',
+				selectedMatch: matchToApply,
+				searchQuery: matchToApply.title,
+				matchCandidates: nextCandidates,
+				importTarget: matchToApply.inLibrary ? 'existing' : 'new',
+				selectedRootFolder: matchToApply.inLibrary
+					? state.selectedRootFolder
+					: hasValidRootFolder
+						? state.selectedRootFolder
+						: recommendedRootFolder
+			};
+		}
+
+		groupReviewState = nextState;
+		if (activeGroup && nextState[activeGroup.id]) {
+			loadGroupState(activeGroup.id);
+		}
+
+		toasts.success(m.toast_library_import_appliedMatchToAlbum({ count: groups.length }));
+		return true;
+	}
+
 	/** Aggregate status for a whole season tile/series row: ready/imported
 	 *  groups never block, any needsInput group makes the whole thing
 	 *  needsInput - matches the 2-color (ready/needs input) legend. */
@@ -1840,7 +2083,12 @@
 			return;
 		}
 
-		const sections = mediaType === 'movie' ? importMovieSections : importTvSections;
+		const sections =
+			mediaType === 'movie'
+				? importMovieSections
+				: mediaType === 'music'
+					? importMusicSections
+					: importTvSections;
 		const groups = sections.flatMap((section) => getSectionDestinationEligibleGroups(section));
 		if (groups.length === 0) return;
 
@@ -1866,6 +2114,61 @@
 		const cacheKey = tmdbId ? `${tmdbId}-S${state.seasonNumber}` : null;
 		const title = cacheKey ? episodeTitleCache[cacheKey]?.[state.episodeNumber] : undefined;
 		return { season: state.seasonNumber, episode: state.episodeNumber, title };
+	}
+
+	/** The real library album id a group's current match resolves to, when
+	 *  it's an existing album - the only case with a tracklist to fetch. */
+	function getMatchedAlbumId(match: MatchResult | null): string | null {
+		return match?.inLibrary && match.musicId?.kind === 'album' ? match.musicId.id : null;
+	}
+
+	/** The override dropdown's options for the group currently under review -
+	 *  empty until that album's tracklist finishes loading, or for a
+	 *  brand-new match with no tracklist yet. */
+	const activeAlbumTrackOptions = $derived.by(() => {
+		const albumId = getMatchedAlbumId(selectedMatch);
+		if (!albumId) return [];
+		const tracks = albumTrackCache[albumId] ?? [];
+		return tracks.map((track) => ({
+			id: track.id,
+			label:
+				track.trackNumber !== null && track.trackNumber !== undefined
+					? `${track.trackNumber}. ${track.title}`
+					: track.title
+		}));
+	});
+
+	/** What to show next to a music file: an explicit override first (so the
+	 *  marker and summary reflect the user's correction), then the matched
+	 *  album's own tracklist entry for the detected track number - a real
+	 *  "what this file matched to", like TV's episode title - falling back to
+	 *  the file's own tag only when neither is available yet. */
+	function getGroupTrackInfo(group: DetectionGroup): { track?: number; title?: string } | null {
+		if (getEffectiveMediaType(group) !== 'music') return null;
+		const state = getGroupState(group);
+		const albumId = getMatchedAlbumId(state.selectedMatch);
+		const albumTracks = albumId ? (albumTrackCache[albumId] ?? []) : [];
+
+		if (state.trackIdOverride !== undefined) {
+			if (state.trackIdOverride === null) {
+				return { title: m.library_import_trackUnmatched() };
+			}
+			const overridden = albumTracks.find((track) => track.id === state.trackIdOverride);
+			if (overridden) {
+				return { track: overridden.trackNumber ?? undefined, title: overridden.title };
+			}
+			// Tracklist not loaded yet - fall through to the tag rather than show nothing.
+		}
+
+		if (group.parsedTrackNumber !== undefined) {
+			const matched = albumTracks.find((track) => track.trackNumber === group.parsedTrackNumber);
+			if (matched) {
+				return { track: matched.trackNumber ?? undefined, title: matched.title };
+			}
+		}
+
+		if (group.parsedTrackNumber === undefined && !group.parsedTrackTitle) return null;
+		return { track: group.parsedTrackNumber, title: group.parsedTrackTitle };
 	}
 
 	function canImportGroup(group: DetectionGroup): boolean {
@@ -1939,6 +2242,7 @@
 			sourcePath: group.sourcePath,
 			mediaType: state.selectedMediaType,
 			tmdbId: state.selectedMatch.tmdbId,
+			musicId: state.selectedMatch.musicId,
 			importTarget: resolvedImportTarget,
 			importMode: state.importMode,
 			// Always concrete so background/bulk jobs run with the behavior the
@@ -1960,6 +2264,15 @@
 				: {}),
 			...(state.selectedMediaType === 'tv' && isBatchTv && state.batchSeasonOverride !== null
 				? { seasonNumber: state.batchSeasonOverride }
+				: {}),
+
+			// A single picked track - as opposed to its whole album folder - only
+			// ever imports that one file, same as a single TV episode file.
+			...(state.selectedMediaType === 'music' && group.sourceType === 'file'
+				? { selectedFilePath: group.selectedFilePath }
+				: {}),
+			...(state.selectedMediaType === 'music' && state.trackIdOverride !== undefined
+				? { trackIdOverride: state.trackIdOverride }
 				: {})
 		};
 	}
@@ -1988,8 +2301,8 @@
 		searchQuery = target.value.replace(/^\s+/, '');
 		persistActiveGroupState();
 
-		if (tmdbSearchDebounce) {
-			clearTimeout(tmdbSearchDebounce);
+		if (searchDebounce) {
+			clearTimeout(searchDebounce);
 		}
 
 		if (searchQuery.trim().length < 2) {
@@ -2003,8 +2316,8 @@
 			return;
 		}
 
-		tmdbSearchDebounce = setTimeout(() => {
-			searchTmdb();
+		searchDebounce = setTimeout(() => {
+			searchTitles();
 		}, 300);
 	}
 
@@ -2023,9 +2336,10 @@
 		importMediaFilter = 'all';
 		reviewSelectedSeriesSectionId = null;
 		reviewSelectedSeasonSectionKey = null;
-		if (tmdbSearchDebounce) {
-			clearTimeout(tmdbSearchDebounce);
-			tmdbSearchDebounce = null;
+		reviewSelectedMusicSectionId = null;
+		if (searchDebounce) {
+			clearTimeout(searchDebounce);
+			searchDebounce = null;
 		}
 
 		const groups =
@@ -2246,15 +2560,15 @@
 		}
 	}
 
-	async function searchTmdb() {
+	async function searchTitles() {
 		if (routeImportContext) {
 			return;
 		}
 		const currentGroup = activeGroup;
 		if (!currentGroup) return;
-		if (tmdbSearchDebounce) {
-			clearTimeout(tmdbSearchDebounce);
-			tmdbSearchDebounce = null;
+		if (searchDebounce) {
+			clearTimeout(searchDebounce);
+			searchDebounce = null;
 		}
 
 		if (!searchQuery.trim()) {
@@ -2264,56 +2578,10 @@
 
 		searchingMatches = true;
 		try {
-			const searchData = await searchTmdbApi({
-				query: searchQuery,
-				type: selectedMediaType
-			});
-			const results = (searchData as { results?: Array<{ id: number }> }).results ?? [];
-
-			const tmdbIds = results.map((item: { id: number }) => item.id);
-			const statusData = await getLibraryStatus({
-				tmdbIds,
-				mediaType: selectedMediaType
-			});
-			const statusMap =
-				(statusData as unknown as { status?: Record<string, unknown> }).status ?? {};
-
-			matchCandidates = results.map((item: Record<string, unknown>) => {
-				const tmdbId = item.id as number;
-				const date = (item.release_date || item.first_air_date) as string | undefined;
-				const year = date ? parseInt(date.split('-')[0], 10) : undefined;
-				const status = statusMap[tmdbId] as Record<string, unknown> | undefined;
-				const genreIds = Array.isArray(item.genre_ids)
-					? item.genre_ids.filter((value): value is number => typeof value === 'number')
-					: [];
-				const originCountries = Array.isArray(item.origin_country)
-					? item.origin_country.filter((value): value is string => typeof value === 'string')
-					: [];
-				const isAnime = isLikelyAnimeMedia({
-					genres: genreIds.map((id) => ({ id })),
-					originalLanguage:
-						typeof item.original_language === 'string' ? item.original_language : null,
-					originCountries,
-					title: typeof item.title === 'string' ? item.title : null,
-					originalTitle:
-						typeof item.original_title === 'string'
-							? item.original_title
-							: typeof item.original_name === 'string'
-								? item.original_name
-								: null
-				});
-				return {
-					tmdbId,
-					title: (item.title || item.name || m.common_unknown()) as string,
-					year,
-					mediaType: selectedMediaType,
-					isAnime,
-					confidence: 0,
-					inLibrary: Boolean(status?.inLibrary),
-					hasFile: Boolean(status?.hasFile),
-					libraryId: status?.libraryId as string | undefined
-				} satisfies MatchResult;
-			});
+			matchCandidates =
+				selectedMediaType === 'music'
+					? await searchMusicCandidates(searchQuery)
+					: await searchTmdbCandidates(searchQuery);
 
 			if (matchCandidates.length === 0) {
 				toasts.warning(m.toast_library_import_noMatchesFound());
@@ -2324,6 +2592,66 @@
 			persistActiveGroupState();
 			searchingMatches = false;
 		}
+	}
+
+	/** MusicBrainz/library search - already returns `MatchResult`-shaped
+	 *  candidates (cover art, artist name, confidence, track count), no
+	 *  further mapping needed. */
+	async function searchMusicCandidates(query: string): Promise<MatchResult[]> {
+		const searchData = await searchMusicMatches(query);
+		return ((searchData as { results?: MatchResult[] }).results ?? []) as MatchResult[];
+	}
+
+	async function searchTmdbCandidates(query: string): Promise<MatchResult[]> {
+		const searchData = await searchTmdbApi({
+			query,
+			type: selectedMediaType
+		});
+		const results = (searchData as { results?: Array<{ id: number }> }).results ?? [];
+
+		const tmdbIds = results.map((item: { id: number }) => item.id);
+		const statusData = await getLibraryStatus({
+			tmdbIds,
+			mediaType: selectedMediaType
+		});
+		const statusMap = (statusData as unknown as { status?: Record<string, unknown> }).status ?? {};
+
+		return results.map((item: Record<string, unknown>) => {
+			const tmdbId = item.id as number;
+			const date = (item.release_date || item.first_air_date) as string | undefined;
+			const year = date ? parseInt(date.split('-')[0], 10) : undefined;
+			const status = statusMap[tmdbId] as Record<string, unknown> | undefined;
+			const genreIds = Array.isArray(item.genre_ids)
+				? item.genre_ids.filter((value): value is number => typeof value === 'number')
+				: [];
+			const originCountries = Array.isArray(item.origin_country)
+				? item.origin_country.filter((value): value is string => typeof value === 'string')
+				: [];
+			const isAnime = isLikelyAnimeMedia({
+				genres: genreIds.map((id) => ({ id })),
+				originalLanguage:
+					typeof item.original_language === 'string' ? item.original_language : null,
+				originCountries,
+				title: typeof item.title === 'string' ? item.title : null,
+				originalTitle:
+					typeof item.original_title === 'string'
+						? item.original_title
+						: typeof item.original_name === 'string'
+							? item.original_name
+							: null
+			});
+			return {
+				tmdbId,
+				title: (item.title || item.name || m.common_unknown()) as string,
+				year,
+				mediaType: selectedMediaType,
+				isAnime,
+				confidence: 0,
+				inLibrary: Boolean(status?.inLibrary),
+				hasFile: Boolean(status?.hasFile),
+				libraryId: status?.libraryId as string | undefined
+			} satisfies MatchResult;
+		});
 	}
 
 	function chooseMatch(match: MatchResult) {
@@ -2367,7 +2695,7 @@
 		batchSeasonOverride = nextType === 'tv' ? (activeGroup?.suggestedSeason ?? null) : null;
 		persistActiveGroupState();
 		if (searchQuery.trim().length >= 2) {
-			searchTmdb();
+			searchTitles();
 		}
 	}
 
@@ -2428,9 +2756,10 @@
 		importMediaFilter = 'all';
 		reviewSelectedSeriesSectionId = null;
 		reviewSelectedSeasonSectionKey = null;
-		if (tmdbSearchDebounce) {
-			clearTimeout(tmdbSearchDebounce);
-			tmdbSearchDebounce = null;
+		reviewSelectedMusicSectionId = null;
+		if (searchDebounce) {
+			clearTimeout(searchDebounce);
+			searchDebounce = null;
 		}
 		void browse(defaultImportFolder ?? '/');
 	}
@@ -2457,8 +2786,10 @@
 			const tracked = await trackUnmatched([
 				{
 					hash: origin.hash,
-					mediaType: state.selectedMediaType,
-					tmdbId: match.tmdbId,
+					// Unmatched downloads are a movie/tv-only concept; this flow is
+					// never reached for a music group.
+					mediaType: state.selectedMediaType as 'movie' | 'tv',
+					tmdbId: match.tmdbId as number,
 					seasonNumber: state.selectedMediaType === 'tv' ? state.seasonNumber : null,
 					episodeNumber: isSingleEpisode ? state.episodeNumber : null,
 					viaWizardImport: true,
@@ -2492,8 +2823,9 @@
 			const result = await enrollUnmatched([
 				{
 					hash: origin.hash,
-					mediaType: selectedMediaType,
-					tmdbId: selectedMatch.tmdbId,
+					// Unmatched downloads are a movie/tv-only concept.
+					mediaType: selectedMediaType as 'movie' | 'tv',
+					tmdbId: selectedMatch.tmdbId as number,
 					seasonNumber: selectedMediaType === 'tv' ? seasonNumber : null,
 					episodeNumber: selectedMediaType === 'tv' && !isBatchTvImport ? episodeNumber : null,
 					rootFolderId: selectedMatch.inLibrary ? null : selectedRootFolder || null
@@ -2532,8 +2864,9 @@
 			const result = await trackUnmatched([
 				{
 					hash: origin.hash,
-					mediaType: selectedMediaType,
-					tmdbId: selectedMatch.tmdbId,
+					// Unmatched downloads are a movie/tv-only concept.
+					mediaType: selectedMediaType as 'movie' | 'tv',
+					tmdbId: selectedMatch.tmdbId as number,
 					seasonNumber: selectedMediaType === 'tv' ? seasonNumber : null,
 					episodeNumber: selectedMediaType === 'tv' && !isBatchTvImport ? episodeNumber : null
 				}
@@ -2708,7 +3041,7 @@
 	/** Mark a group imported from its finished job row. */
 	function applyBulkJobResult(row: BulkImportJobRow, groupIdMap: Record<string, string>) {
 		if (row.status !== 'completed') return;
-		const groupId = groupIdMap[row.metadata?.groupName ?? ''];
+		const groupId = groupIdMap[row.id];
 		if (!groupId) return;
 		markGroupImported(groupId);
 		void trackUnmatchedGroup(groupId, {
@@ -2746,8 +3079,14 @@
 			} else if (state.importTarget === 'existing' && match.inLibrary && match.libraryId) {
 				libraryId = match.libraryId;
 			}
-			const mediaTypePath = state.selectedMediaType === 'movie' ? 'movie' : 'tv';
-			const href = libraryId ? resolvePath(`/library/${mediaTypePath}/${libraryId}`) : null;
+			const isMusicArtist = match.musicId?.kind === 'artist' || match.musicId?.kind === 'newArtist';
+			const href = !libraryId
+				? null
+				: state.selectedMediaType === 'movie'
+					? resolvePath(`/library/movie/${libraryId}`)
+					: state.selectedMediaType === 'music'
+						? resolvePath(`/library/music/${isMusicArtist ? 'artist/' : ''}${libraryId}`)
+						: resolvePath(`/library/tv/${libraryId}`);
 			collectedItems.push({
 				title: match.title,
 				year: match.year ?? null,
@@ -2859,8 +3198,8 @@
 				const result = await trackUnmatched([
 					{
 						hash: origin.hash,
-						mediaType: state.selectedMediaType,
-						tmdbId: match.tmdbId,
+						mediaType: state.selectedMediaType as 'movie' | 'tv',
+						tmdbId: match.tmdbId as number,
 						seasonNumber,
 						episodeNumber
 					}
@@ -2889,8 +3228,8 @@
 				const result = await enrollUnmatched([
 					{
 						hash: origin.hash,
-						mediaType: state.selectedMediaType,
-						tmdbId: match.tmdbId,
+						mediaType: state.selectedMediaType as 'movie' | 'tv',
+						tmdbId: match.tmdbId as number,
 						seasonNumber,
 						episodeNumber,
 						rootFolderId
@@ -2936,7 +3275,9 @@
 		persistActiveGroupState();
 
 		const jobs: BulkImportJob[] = [];
-		const groupIdMap: Record<string, string> = {};
+		// Index-aligned with `jobs`; tracks of one album share a group name, so
+		// finished rows are mapped back by job id instead.
+		const jobGroupIds: string[] = [];
 		let directDone = 0;
 		const directErrors: string[] = [];
 
@@ -2957,7 +3298,7 @@
 					request: { ...payload, importMode: bulkImportMode, preferHardlink: bulkPreferHardlink },
 					groupName: group.displayName
 				});
-				groupIdMap[group.displayName] = group.id;
+				jobGroupIds.push(group.id);
 			} catch (error) {
 				toasts.error(
 					`${group.displayName}: ${error instanceof Error ? error.message : 'Invalid payload'}`
@@ -2992,7 +3333,12 @@
 
 		try {
 			const response = await bulkImport(jobs);
-			const data = response.data as { parentJobId: string; totalGroups: number };
+			const data = response.data as {
+				parentJobId: string;
+				totalGroups: number;
+				jobIds: string[];
+			};
+			const groupIdMap = Object.fromEntries(data.jobIds.map((id, i) => [id, jobGroupIds[i]]));
 			pendingDirectDone = directDone;
 			pendingDirectErrors = directErrors;
 
@@ -3023,7 +3369,11 @@
 		const path =
 			executeResult.mediaType === 'movie'
 				? `/library/movie/${executeResult.libraryId}`
-				: `/library/tv/${executeResult.libraryId}`;
+				: executeResult.mediaType === 'music'
+					? executeResult.musicId?.kind === 'artist'
+						? `/library/music/artist/${executeResult.libraryId}`
+						: `/library/music/${executeResult.libraryId}`
+					: `/library/tv/${executeResult.libraryId}`;
 		return resolvePath(path);
 	});
 	const originLibraryLink = $derived.by(() => {
@@ -3031,7 +3381,11 @@
 		const path =
 			routeImportContext.mediaType === 'movie'
 				? `/library/movie/${routeImportContext.libraryId}`
-				: `/library/tv/${routeImportContext.libraryId}`;
+				: routeImportContext.mediaType === 'music'
+					? routeImportContext.musicId?.kind === 'artist'
+						? `/library/music/artist/${routeImportContext.libraryId}`
+						: `/library/music/${routeImportContext.libraryId}`
+					: `/library/tv/${routeImportContext.libraryId}`;
 		return resolvePath(path);
 	});
 
@@ -3064,359 +3418,404 @@
 	<title>{m.library_import_pageTitle()}</title>
 </svelte:head>
 
-<div class="mx-auto flex w-full max-w-6xl flex-col gap-5">
-	<div class="flex flex-col gap-2">
-		<h1 class="text-3xl font-bold">{m.library_import_heading()}</h1>
-		<p class="text-base-content/70">{m.library_import_subtitle()}</p>
+<div class="flex flex-col gap-5">
+	<!-- Full-width, unlike the boxed wizard body below: keeps the bell at the
+	     same right-edge position as every other page instead of the inset
+	     edge of the centered max-w-6xl column. -->
+	<div class="flex items-center justify-between gap-2">
+		<div class="flex flex-col gap-2">
+			<h1 class="text-3xl font-bold">{m.library_import_heading()}</h1>
+			<p class="text-base-content/70">{m.library_import_subtitle()}</p>
+		</div>
+		<!-- Desktop only: mobile already has a bell inline in its own app-bar
+		     header (see root +layout.svelte). -->
+		<div class="hidden items-center lg:flex">
+			<div class="mx-1 h-7 w-px bg-base-content/15"></div>
+			<NotificationBell />
+		</div>
 	</div>
 
-	<ul class="steps w-full">
-		<li class="step {step >= 1 ? 'step-primary' : ''}">{m.library_import_stepSelectPath()}</li>
-		<li class="step {step >= 2 ? 'step-primary' : ''}">{m.library_import_stepReviewMatches()}</li>
-		<li class="step {step >= 3 ? 'step-primary' : ''}">{m.library_import_stepImport()}</li>
-		<li class="step {step >= 4 ? 'step-primary' : ''}">{m.library_import_stepComplete()}</li>
-	</ul>
+	<div class="mx-auto flex w-full max-w-6xl flex-col gap-5">
+		<ul class="steps w-full">
+			<li class="step {step >= 1 ? 'step-primary' : ''}">{m.library_import_stepSelectPath()}</li>
+			<li class="step {step >= 2 ? 'step-primary' : ''}">{m.library_import_stepReviewMatches()}</li>
+			<li class="step {step >= 3 ? 'step-primary' : ''}">{m.library_import_stepImport()}</li>
+			<li class="step {step >= 4 ? 'step-primary' : ''}">{m.library_import_stepComplete()}</li>
+		</ul>
 
-	{#if step === 1}
-		<Step1PathSelector
-			bind:preferredMediaType
-			bind:sourcePath
-			{browserPath}
-			{browserParentPath}
-			{browserEntries}
-			{browserLoading}
-			{browserError}
-			{detecting}
-			{isMediaTypeLockedByContext}
-			{isFileOnlyContext}
-			onBrowse={browse}
-			onDetect={(paths) => runDetection(paths)}
-		/>
-	{/if}
+		{#if step === 1}
+			<Step1PathSelector
+				bind:preferredMediaType
+				bind:sourcePath
+				{browserPath}
+				{browserParentPath}
+				{browserEntries}
+				{browserLoading}
+				{browserError}
+				{detecting}
+				{isMediaTypeLockedByContext}
+				{isFileOnlyContext}
+				onBrowse={browse}
+				onDetect={(paths) => runDetection(paths)}
+			/>
+		{/if}
 
-	{#if step === 2 && detection && activeGroup}
-		<div class="space-y-4">
-			{#if detectionGroups.length > 1}
-				<ReviewToolbar
-					bind:query={detectedGroupQuery}
-					bind:statusFilter={detectedGroupFilter}
-					bind:mediaFilter={detectedMediaFilter}
-					{lockedMediaType}
-					pendingCount={pendingGroupCount}
-					readyCount={readyGroupCount}
-					remainingCount={remainingGroupCount}
-					skippedCount={skippedGroupCount}
-					importedCount={importedGroupIds.length}
-				/>
-			{/if}
-
-			<div
-				class="grid min-w-0 grid-cols-1 gap-4 {detectionGroups.length > 1
-					? 'lg:grid-cols-[360px_minmax(0,1fr)]'
-					: ''}"
-			>
+		{#if step === 2 && detection && activeGroup}
+			<div class="space-y-4">
 				{#if detectionGroups.length > 1}
-					<div class="min-w-0">
-						<DetectionGroupList
-							{reviewDetectionSections}
-							{reviewMovieSections}
-							{reviewTvSections}
-							{selectedGroupId}
-							{importedGroupIds}
-							{skippedGroupIds}
-							{canImportGroup}
+					<ReviewToolbar
+						bind:query={detectedGroupQuery}
+						bind:statusFilter={detectedGroupFilter}
+						bind:mediaFilter={detectedMediaFilter}
+						{lockedMediaType}
+						pendingCount={pendingGroupCount}
+						readyCount={readyGroupCount}
+						remainingCount={remainingGroupCount}
+						skippedCount={skippedGroupCount}
+						importedCount={importedGroupIds.length}
+					/>
+				{/if}
+
+				<div
+					class="grid min-w-0 grid-cols-1 gap-4 {detectionGroups.length > 1
+						? 'lg:grid-cols-[360px_minmax(0,1fr)]'
+						: ''}"
+				>
+					{#if detectionGroups.length > 1}
+						<div class="min-w-0">
+							<DetectionGroupList
+								{reviewDetectionSections}
+								{reviewMovieSections}
+								{reviewTvSections}
+								{reviewMusicSections}
+								{selectedGroupId}
+								{importedGroupIds}
+								{skippedGroupIds}
+								{canImportGroup}
+								{suggestsTvFromMovie}
+								{getSeriesSectionStatus}
+								getGroupSelectedMatch={(group) => getGroupState(group).selectedMatch}
+								getGroupActionLabel={getUnmatchedGroupAction}
+								onSwitchGroup={handleSidebarSwitchGroup}
+								onSelectGroupedSection={handleSidebarSelectReviewGroupedSection}
+							/>
+						</div>
+					{/if}
+
+					<div bind:this={detailPanelEl} class="min-w-0">
+						<GroupEditorPanel
+							{activeGroup}
+							{selectedMediaType}
+							{selectedMatch}
+							bind:searchQuery
+							{matchCandidates}
+							bind:importTarget
+							bind:seasonNumber
+							bind:episodeNumber
 							{suggestsTvFromMovie}
+							{activeReviewTvSection}
+							{activeReviewSeasonSection}
+							{getGroupStatus}
 							{getSeriesSectionStatus}
-							getGroupSelectedMatch={(group) => getGroupState(group).selectedMatch}
-							getGroupActionLabel={getUnmatchedGroupAction}
-							onSwitchGroup={handleSidebarSwitchGroup}
-							onSelectReviewSeriesSection={handleSidebarSelectReviewSeriesSection}
+							{getSeasonSectionStatus}
+							{hasUnknownSeasonItems}
+							{getSectionSeasonOverride}
+							{getSkippableSeasonGroups}
+							{getSeasonSectionSkippedCount}
+							{isSeasonSectionFullySkipped}
+							{isSeriesSectionFullySkipped}
+							{canApplySelectedMatchToSeason}
+							{canApplySelectedMatchToSeries}
+							{getGroupEpisodeInfo}
+							{getGroupTrackInfo}
+							{activeReviewMusicSection}
+							{canApplySelectedMatchToAlbum}
+							onApplyMatchToAllTracks={applySelectedMatchToAllTracks}
+							onToggleAlbumSkipped={toggleSeriesSkipped}
+							albumTracks={activeAlbumTrackOptions}
+							bind:trackIdOverride
+							onTrackIdOverrideChange={persistActiveGroupState}
+							onSwitchGroup={switchGroup}
+							onSkipGroup={markGroupSkipped}
+							onUnskipGroup={unskipGroup}
+							onSelectReviewSeasonSection={selectReviewSeasonSection}
+							onApplyMatchToSeason={applySelectedMatchToSeason}
+							onToggleSeasonSkipped={toggleSeasonSectionSkipped}
+							onApplyMatchToAllSeasons={applySelectedMatchToAllSeasons}
+							onToggleSeriesSkipped={toggleSeriesSkipped}
+							onSeasonOverrideChange={applySeasonOverrideToSection}
+							bind:batchSeasonOverride
+							bind:selectedRootFolder
+							{isMediaTypeLockedByContext}
+							{isBatchTvImport}
+							isGroupImported={isGroupImported(activeGroup?.id ?? '')}
+							isGroupSkipped={isGroupSkipped(activeGroup?.id ?? '')}
+							{skipActionsEnabled}
+							{searchingMatches}
+							{routeImportContext}
+							{selectedMatchContextMismatch}
+							{parsedSourceContextMismatch}
+							{canApplyMatchSelectionToActiveSeason}
+							bind:applyMatchToSeasonOnSelect={applySelectedMatchToSeasonOnSelect}
+							{canImportGroup}
+							{canApplyActiveSeasonOverride}
+							onSwitchMediaType={switchMediaType}
+							onChooseMatch={chooseMatch}
+							onSearchInput={handleMatchSearchInput}
+							onSearch={searchTitles}
+							onClearSearch={clearMatchSearch}
+							onSeasonNumberChange={handleSeasonNumberChange}
+							onEpisodeNumberChange={persistActiveGroupState}
+							onToggleSkip={toggleSkipActiveGroup}
 						/>
 					</div>
-				{/if}
-
-				<div bind:this={detailPanelEl} class="min-w-0">
-					<GroupEditorPanel
-						{activeGroup}
-						{selectedMediaType}
-						{selectedMatch}
-						bind:searchQuery
-						{matchCandidates}
-						bind:importTarget
-						bind:seasonNumber
-						bind:episodeNumber
-						{suggestsTvFromMovie}
-						{activeReviewTvSection}
-						{activeReviewSeasonSection}
-						{getGroupStatus}
-						{getSeriesSectionStatus}
-						{getSeasonSectionStatus}
-						{hasUnknownSeasonItems}
-						{getSectionSeasonOverride}
-						{getSkippableSeasonGroups}
-						{getSeasonSectionSkippedCount}
-						{isSeasonSectionFullySkipped}
-						{isSeriesSectionFullySkipped}
-						{canApplySelectedMatchToSeason}
-						{canApplySelectedMatchToSeries}
-						{getGroupEpisodeInfo}
-						onSwitchGroup={switchGroup}
-						onSkipGroup={markGroupSkipped}
-						onUnskipGroup={unskipGroup}
-						onSelectReviewSeasonSection={selectReviewSeasonSection}
-						onApplyMatchToSeason={applySelectedMatchToSeason}
-						onToggleSeasonSkipped={toggleSeasonSectionSkipped}
-						onApplyMatchToAllSeasons={applySelectedMatchToAllSeasons}
-						onToggleSeriesSkipped={toggleSeriesSkipped}
-						onSeasonOverrideChange={applySeasonOverrideToSection}
-						bind:batchSeasonOverride
-						bind:selectedRootFolder
-						{isMediaTypeLockedByContext}
-						{isBatchTvImport}
-						isGroupImported={isGroupImported(activeGroup?.id ?? '')}
-						isGroupSkipped={isGroupSkipped(activeGroup?.id ?? '')}
-						{skipActionsEnabled}
-						{searchingMatches}
-						{routeImportContext}
-						{selectedMatchContextMismatch}
-						{parsedSourceContextMismatch}
-						{canApplyMatchSelectionToActiveSeason}
-						bind:applyMatchToSeasonOnSelect={applySelectedMatchToSeasonOnSelect}
-						{canImportGroup}
-						{canApplyActiveSeasonOverride}
-						onSwitchMediaType={switchMediaType}
-						onChooseMatch={chooseMatch}
-						onSearchInput={handleMatchSearchInput}
-						onSearch={searchTmdb}
-						onClearSearch={clearMatchSearch}
-						onSeasonNumberChange={handleSeasonNumberChange}
-						onEpisodeNumberChange={persistActiveGroupState}
-						onToggleSkip={toggleSkipActiveGroup}
-					/>
 				</div>
-			</div>
 
-			<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-				<button class="btn btn-ghost" onclick={() => goToStep(1)}>{m.action_back()}</button>
-				<button
-					class="btn btn-primary"
-					onclick={() => goToStep(3)}
-					disabled={!canProceedFromReview}
-				>
-					{m.library_import_continueToImport()}
-				</button>
-			</div>
-		</div>
-	{/if}
-
-	{#if step === 3 && isMultiGroupReview && detection}
-		<Step3MultiImport
-			bind:importMode={bulkImportMode}
-			bind:preferHardlink={bulkPreferHardlink}
-			bind:backgroundImport
-			{importMovieSections}
-			{importTvSections}
-			{hasSelectedImportMovies}
-			{hasSelectedImportTv}
-			bind:importMediaFilter
-			{bulkDestinationBySectionId}
-			{selectedImportGroupCount}
-			{selectedNeedsInputCount}
-			{readyGroupCount}
-			{skippedGroupCount}
-			{executingImport}
-			canImport={canImportGroup}
-			getGroupActionLabel={getUnmatchedGroupAction}
-			{suggestsTvFromMovie}
-			{getSeriesSectionStatus}
-			getGroupSelectedMatch={(group) => getGroupState(group).selectedMatch}
-			{lockedMediaType}
-			getSectionDestinations={getSectionDestinationOptions}
-			getSectionEligibleCount={(section) => getSectionDestinationEligibleGroups(section).length}
-			canApplyDestination={canApplySelectedDestinationToMedia}
-			{getMediaTypeDestinationOptions}
-			onBulkImport={executeBulkImportFlow}
-			onUpdateSectionDestination={updateSectionDestination}
-			onApplyDestination={applySelectedDestinationToMedia}
-			onBulkAssignMediaDestination={applyBulkDestinationForMediaType}
-			onReviewGroup={(groupId) => {
-				switchGroup(groupId);
-				step = 2;
-			}}
-			onReviewSeries={(sectionId) => {
-				selectReviewSeriesSection(sectionId);
-				step = 2;
-			}}
-			onGoToStep={(s: number) => goToStep(s as WizardStep)}
-		/>
-
-		{#if bulkProgress}
-			{@const progressPct = bulkProgress.completed + bulkProgress.failed}
-			{@const progressRemaining = bulkProgress.total - progressPct}
-			<div class="mt-4 rounded-lg border border-primary/30 bg-base-200 p-4">
-				<div class="mb-2 flex items-center justify-between text-sm">
-					<span class="font-medium">
-						Importing {bulkProgress.completed + bulkProgress.failed} of {bulkProgress.total}...
-					</span>
-					{#if bulkCurrentGroup}
-						<span class="ml-2 truncate text-base-content/60">{bulkCurrentGroup}</span>
-					{/if}
-				</div>
-				<progress
-					class="progress w-full progress-primary"
-					value={progressPct}
-					max={bulkProgress.total}
-				></progress>
-				<div class="mt-1 flex justify-between text-xs text-base-content/50">
-					<span
-						>{bulkProgress.completed} completed{#if bulkProgress.failed > 0}, {bulkProgress.failed} failed{/if}</span
+				<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+					<button class="btn btn-ghost" onclick={() => goToStep(1)}>{m.action_back()}</button>
+					<button
+						class="btn btn-primary"
+						onclick={() => goToStep(3)}
+						disabled={!canProceedFromReview}
 					>
-					<span>{progressRemaining} remaining</span>
+						{m.library_import_continueToImport()}
+					</button>
 				</div>
 			</div>
 		{/if}
-	{/if}
 
-	{#if step === 3 && activeUnmatchedInRoot && selectedMatch && !isMultiGroupReview}
-		{@const enrollMatch = selectedMatch}
-		{@const linkNow = activeGroup ? resolveUnmatchedGroupAction(activeGroup.id) === 'link' : false}
-		<div class="rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5">
-			<h2 class="text-lg font-semibold">{m.activity_unmatched_enrollHeading()}</h2>
-			{#if linkNow}
-				<p class="mt-1 text-sm text-base-content/70">
-					{m.activity_unmatched_linkNowBody({
-						title: enrollMatch.title,
-						year: enrollMatch.year ?? '?'
-					})}
-				</p>
-			{:else if enrollMatch.inLibrary}
-				<p class="mt-1 text-sm text-base-content/70">
-					{m.activity_unmatched_enrollExistingBody()}
-				</p>
-			{:else}
-				<p class="mt-1 text-sm text-base-content/70">
-					{m.activity_unmatched_enrollBody({
-						title: enrollMatch.title,
-						year: enrollMatch.year ?? '?'
-					})}
-				</p>
-			{/if}
-			{#if selectedMediaType === 'tv'}
-				<p class="mt-1 text-sm text-base-content/70">
-					{m.activity_unmatched_enrollSeason({ season: seasonNumber })}
-				</p>
-			{/if}
-			{#if !enrollMatch.inLibrary}
-				{#if destinationLibrariesForType.length === 0 && !loadingRootFolders}
-					<div class="mt-3 alert text-sm alert-warning">
-						<span>
-							{m.activity_unmatched_noDestination({
-								type: selectedMediaType === 'tv' ? 'TV' : 'Movie'
-							})}
-							<a class="link" href="/settings/library/root-folders"
-								>{m.activity_unmatched_noDestinationLink()}</a
-							>
+		{#if step === 3 && isMultiGroupReview && detection}
+			<Step3MultiImport
+				bind:importMode={bulkImportMode}
+				bind:preferHardlink={bulkPreferHardlink}
+				bind:backgroundImport
+				{importMovieSections}
+				{importTvSections}
+				{importMusicSections}
+				{hasSelectedImportMovies}
+				{hasSelectedImportTv}
+				{hasSelectedImportMusic}
+				bind:importMediaFilter
+				{bulkDestinationBySectionId}
+				{selectedImportGroupCount}
+				{selectedNeedsInputCount}
+				{readyGroupCount}
+				{skippedGroupCount}
+				{executingImport}
+				canImport={canImportGroup}
+				getGroupActionLabel={getUnmatchedGroupAction}
+				{suggestsTvFromMovie}
+				{getSeriesSectionStatus}
+				getGroupSelectedMatch={(group) => getGroupState(group).selectedMatch}
+				{lockedMediaType}
+				getSectionDestinations={getSectionDestinationOptions}
+				getSectionEligibleCount={(section) => getSectionDestinationEligibleGroups(section).length}
+				canApplyDestination={canApplySelectedDestinationToMedia}
+				getRecommendedMediaTypeDestination={(mediaType) =>
+					getRecommendedDestinationLibraryId(getMediaTypeDestinationOptions(mediaType)) ?? ''}
+				{getMediaTypeDestinationOptions}
+				onBulkImport={executeBulkImportFlow}
+				onUpdateSectionDestination={updateSectionDestination}
+				onApplyDestination={applySelectedDestinationToMedia}
+				onBulkAssignMediaDestination={applyBulkDestinationForMediaType}
+				onReviewGroup={(groupId) => {
+					switchGroup(groupId);
+					step = 2;
+				}}
+				onReviewSeries={(sectionId) => {
+					if (reviewMusicSections.some((section) => section.id === sectionId)) {
+						selectReviewMusicSection(sectionId);
+					} else {
+						selectReviewSeriesSection(sectionId);
+					}
+					step = 2;
+				}}
+				onGoToStep={(s: number) => goToStep(s as WizardStep)}
+			/>
+
+			{#if bulkProgress}
+				{@const progressPct = bulkProgress.completed + bulkProgress.failed}
+				{@const progressRemaining = bulkProgress.total - progressPct}
+				<div class="mt-4 rounded-lg border border-primary/30 bg-base-200 p-4">
+					<div class="mb-2 flex items-center justify-between text-sm">
+						<span class="font-medium">
+							Importing {bulkProgress.completed + bulkProgress.failed} of {bulkProgress.total}...
 						</span>
+						{#if bulkCurrentGroup}
+							<span class="ml-2 truncate text-base-content/60">{bulkCurrentGroup}</span>
+						{/if}
 					</div>
-				{:else}
-					<div class="mt-3">
-						<label class="mb-1 block text-sm font-medium" for="unmatched-enroll-root">
-							{m.activity_unmatched_enrollNewDest()}
-						</label>
-						<select
-							id="unmatched-enroll-root"
-							class="select-bordered select w-full select-sm"
-							bind:value={selectedRootFolder}
-							onchange={persistActiveGroupState}
-							disabled={loadingRootFolders}
-						>
-							{#each destinationLibrariesForType as lib (lib.id)}
-								<option value={lib.id}>
-									{lib.name}{lib.defaultRootFolderPath ? ` - ${lib.defaultRootFolderPath}` : ''}
-								</option>
-							{/each}
-						</select>
+					<progress
+						class="progress w-full progress-primary"
+						value={progressPct}
+						max={bulkProgress.total}
+					></progress>
+					<div class="mt-1 flex justify-between text-xs text-base-content/50">
+						<span>
+							{bulkProgress.completed} completed{#if bulkProgress.failed > 0}, {bulkProgress.failed}
+								failed{/if}
+						</span>
+						<span>{progressRemaining} remaining</span>
 					</div>
-				{/if}
+				</div>
 			{/if}
-			<div class="mt-4 flex justify-end gap-2">
-				<button class="btn btn-ghost btn-sm" disabled={executingImport} onclick={() => goToStep(2)}>
-					{m.action_back()}
-				</button>
-				<button
-					class="btn btn-primary btn-sm"
-					disabled={executingImport || (!linkNow && !enrollMatch.inLibrary && !selectedRootFolder)}
-					onclick={() => void (linkNow ? linkNowUnmatchedFlow() : enrollUnmatchedFlow())}
-				>
-					{#if executingImport}
-						<Loader2 class="h-4 w-4 animate-spin" />
+		{/if}
+
+		{#if step === 3 && activeUnmatchedInRoot && selectedMatch && !isMultiGroupReview}
+			{@const enrollMatch = selectedMatch}
+			{@const linkNow = activeGroup
+				? resolveUnmatchedGroupAction(activeGroup.id) === 'link'
+				: false}
+			<div class="rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5">
+				<h2 class="text-lg font-semibold">{m.activity_unmatched_enrollHeading()}</h2>
+				{#if linkNow}
+					<p class="mt-1 text-sm text-base-content/70">
+						{m.activity_unmatched_linkNowBody({
+							title: enrollMatch.title,
+							year: enrollMatch.year ?? '?'
+						})}
+					</p>
+				{:else if enrollMatch.inLibrary}
+					<p class="mt-1 text-sm text-base-content/70">
+						{m.activity_unmatched_enrollExistingBody()}
+					</p>
+				{:else}
+					<p class="mt-1 text-sm text-base-content/70">
+						{m.activity_unmatched_enrollBody({
+							title: enrollMatch.title,
+							year: enrollMatch.year ?? '?'
+						})}
+					</p>
+				{/if}
+				{#if selectedMediaType === 'tv'}
+					<p class="mt-1 text-sm text-base-content/70">
+						{m.activity_unmatched_enrollSeason({ season: seasonNumber })}
+					</p>
+				{/if}
+				{#if !enrollMatch.inLibrary}
+					{#if destinationLibrariesForType.length === 0 && !loadingRootFolders}
+						<div class="mt-3 alert text-sm alert-warning">
+							<span>
+								{m.activity_unmatched_noDestination({
+									type:
+										selectedMediaType === 'tv'
+											? 'TV'
+											: selectedMediaType === 'music'
+												? m.nav_music()
+												: 'Movie'
+								})}
+								<a class="link" href={resolvePath('/settings/library/root-folders')}>
+									{m.activity_unmatched_noDestinationLink()}
+								</a>
+							</span>
+						</div>
+					{:else}
+						<div class="mt-3">
+							<label class="mb-1 block text-sm font-medium" for="unmatched-enroll-root">
+								{m.activity_unmatched_enrollNewDest()}
+							</label>
+							<select
+								id="unmatched-enroll-root"
+								class="select-bordered select w-full select-sm"
+								bind:value={selectedRootFolder}
+								onchange={persistActiveGroupState}
+								disabled={loadingRootFolders}
+							>
+								{#each destinationLibrariesForType as lib (lib.id)}
+									<option value={lib.id}>
+										{lib.name}{lib.defaultRootFolderPath ? ` - ${lib.defaultRootFolderPath}` : ''}
+									</option>
+								{/each}
+							</select>
+						</div>
 					{/if}
-					{linkNow ? m.activity_unmatched_linkNow() : m.activity_unmatched_enrollAction()}
-				</button>
-			</div>
-		</div>
-	{/if}
-
-	{#if step === 3 && !isMultiGroupReview && activeGroup && selectedMatch && !activeUnmatchedInRoot}
-		<Step3SingleImport
-			{activeGroup}
-			{selectedMatch}
-			{selectedMediaType}
-			bind:importTarget
-			{destinationLibrariesForType}
-			bind:selectedRootFolder
-			bind:importMode
-			bind:preferHardlink
-			bind:backgroundImport
-			{loadingRootFolders}
-			{seasonNumber}
-			{episodeNumber}
-			{batchSeasonOverride}
-			{canProceedToImport}
-			{executingImport}
-			{selectedMatchContextMismatch}
-			{routeImportContext}
-			onGoToStep={(s: number) => goToStep(s as WizardStep)}
-			onExecuteImport={executeImportFlow}
-			onRootFolderChange={persistActiveGroupState}
-		/>
-	{/if}
-
-	{#if step === 4}
-		<Step4Completion
-			{executeError}
-			{executeResult}
-			{bulkImportSummary}
-			{importedBulkItems}
-			{skippedGroupCount}
-			{remainingGroupCount}
-			{completionLink}
-			{originLibraryLink}
-			backgroundProgress={bulkProgress}
-			backgroundCurrentItem={bulkCurrentGroup}
-			hideImportAnother={Boolean(unmatchedReturnUrl)}
-			onTryAgain={() => {
-				executeError = null;
-				step = 3;
-			}}
-			onReset={resetWizard}
-			onContinueWithNext={continueWithNextDetected}
-		/>
-		{#if unmatchedReturnUrl}
-			{@const returnUrl = unmatchedReturnUrl}
-			<div class="mt-4 flex justify-end">
-				<button
-					class="btn btn-ghost btn-sm"
-					onclick={() => {
-						bypassNavigationGuard = true;
-						void goto(returnUrl);
-					}}
-				>
-					{m.activity_unmatched_backToActivity()}
-				</button>
+				{/if}
+				<div class="mt-4 flex justify-end gap-2">
+					<button
+						class="btn btn-ghost btn-sm"
+						disabled={executingImport}
+						onclick={() => goToStep(2)}
+					>
+						{m.action_back()}
+					</button>
+					<button
+						class="btn btn-primary btn-sm"
+						disabled={executingImport ||
+							(!linkNow && !enrollMatch.inLibrary && !selectedRootFolder)}
+						onclick={() => void (linkNow ? linkNowUnmatchedFlow() : enrollUnmatchedFlow())}
+					>
+						{#if executingImport}
+							<Loader2 class="h-4 w-4 animate-spin" />
+						{/if}
+						{linkNow ? m.activity_unmatched_linkNow() : m.activity_unmatched_enrollAction()}
+					</button>
+				</div>
 			</div>
 		{/if}
-	{/if}
+
+		{#if step === 3 && !isMultiGroupReview && activeGroup && selectedMatch && !activeUnmatchedInRoot}
+			<Step3SingleImport
+				{activeGroup}
+				{selectedMatch}
+				{selectedMediaType}
+				bind:importTarget
+				{destinationLibrariesForType}
+				bind:selectedRootFolder
+				bind:importMode
+				bind:preferHardlink
+				bind:backgroundImport
+				{loadingRootFolders}
+				{seasonNumber}
+				{episodeNumber}
+				{batchSeasonOverride}
+				{canProceedToImport}
+				{executingImport}
+				{selectedMatchContextMismatch}
+				{routeImportContext}
+				trackInfo={activeGroup ? getGroupTrackInfo(activeGroup) : null}
+				episodeInfo={activeGroup ? getGroupEpisodeInfo(activeGroup) : null}
+				onGoToStep={(s: number) => goToStep(s as WizardStep)}
+				onExecuteImport={executeImportFlow}
+				onRootFolderChange={persistActiveGroupState}
+			/>
+		{/if}
+
+		{#if step === 4}
+			<Step4Completion
+				{executeError}
+				{executeResult}
+				{bulkImportSummary}
+				{importedBulkItems}
+				{skippedGroupCount}
+				{remainingGroupCount}
+				{completionLink}
+				{originLibraryLink}
+				backgroundProgress={bulkProgress}
+				backgroundCurrentItem={bulkCurrentGroup}
+				hideImportAnother={Boolean(unmatchedReturnUrl)}
+				onTryAgain={() => {
+					executeError = null;
+					step = 3;
+				}}
+				onReset={resetWizard}
+				onContinueWithNext={continueWithNextDetected}
+			/>
+			{#if unmatchedReturnUrl}
+				{@const returnUrl = unmatchedReturnUrl}
+				<div class="mt-4 flex justify-end">
+					<button
+						class="btn btn-ghost btn-sm"
+						onclick={() => {
+							bypassNavigationGuard = true;
+							void goto(returnUrl);
+						}}
+					>
+						{m.activity_unmatched_backToActivity()}
+					</button>
+				</div>
+			{/if}
+		{/if}
+	</div>
 </div>
 
 <ConfirmationModal

@@ -844,6 +844,13 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 			}));
 
 		const epRows: SourceRow[] = [];
+		// Aggregated per series: one damaged series must not emit a warning
+		// per file on every reconcile (twelve files meant twelve warnings a
+		// run, which buried the rest of the log export).
+		const unresolvedBySeries = new Map<
+			string,
+			{ title: string; episodeFileIds: string[]; unresolvedIds: string[] }
+		>();
 		for (const r of episodeFileRows) {
 			if (r.tmdbId === null) continue;
 			const ids = r.episodeIds ?? [];
@@ -876,10 +883,14 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 					// table (e.g. after a re-scan regenerated episode IDs). This is a
 					// data-integrity problem worth surfacing: the file collapses onto a
 					// null-episode row and won't match numbered server episodes.
-					logger.warn(
-						`[ReconciliationService] episode file ${r.episodeFileId} for "${r.title}" S${r.seasonNumber} has ${ids.length} episode_ids but none resolve to the episodes table; falling back to file-granularity`,
-						{ episodeFileId: r.episodeFileId, seriesId: r.seriesId, unresolvedIds: ids }
-					);
+					const entry = unresolvedBySeries.get(r.seriesId) ?? {
+						title: r.title,
+						episodeFileIds: [],
+						unresolvedIds: []
+					};
+					entry.episodeFileIds.push(r.episodeFileId);
+					entry.unresolvedIds.push(...ids);
+					unresolvedBySeries.set(r.seriesId, entry);
 				}
 				epRows.push({
 					itemType: 'episode' as const,
@@ -895,6 +906,17 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 					libraryId: r.libraryId ?? null
 				});
 			}
+		}
+
+		for (const [seriesId, entry] of unresolvedBySeries) {
+			logger.warn(
+				{
+					seriesId,
+					episodeFileIds: entry.episodeFileIds,
+					unresolvedIds: entry.unresolvedIds
+				},
+				`[ReconciliationService] ${entry.episodeFileIds.length} episode file(s) for "${entry.title}" reference episode ids that no longer exist; falling back to file-granularity`
+			);
 		}
 
 		return [...movieRows, ...epRows];

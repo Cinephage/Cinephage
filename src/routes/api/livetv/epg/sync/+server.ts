@@ -63,6 +63,9 @@ export const POST: RequestHandler = async ({ url }) => {
 
 	// Fire-and-forget: start sync in background, return immediately
 	setImmediate(async () => {
+		// Told once the sync state is cleared: pages read that state when they
+		// hear of the end, and would show the sync as running for good.
+		let announceEnd = () => {};
 		try {
 			const epgService = getEpgService();
 
@@ -74,11 +77,11 @@ export const POST: RequestHandler = async ({ url }) => {
 						shouldCancel: () => syncState.isCancelRequestedForAccount(accountId)
 					});
 					if (result.success) {
-						liveTvEvents.emitEpgSyncCompleted(accountId);
+						announceEnd = () => liveTvEvents.emitEpgSyncCompleted(accountId);
 						logger.info({ accountId }, '[EPG] Background sync complete for account');
 					} else {
 						const errorMessage = result.error ?? 'EPG sync failed';
-						liveTvEvents.emitEpgSyncFailed(accountId, errorMessage);
+						announceEnd = () => liveTvEvents.emitEpgSyncFailed(accountId, errorMessage);
 						logger.warn(
 							{
 								accountId,
@@ -88,10 +91,8 @@ export const POST: RequestHandler = async ({ url }) => {
 						);
 					}
 				} catch (err) {
-					liveTvEvents.emitEpgSyncFailed(
-						accountId,
-						err instanceof Error ? err.message : 'Unknown error'
-					);
+					const errorMessage = err instanceof Error ? err.message : 'Unknown error';
+					announceEnd = () => liveTvEvents.emitEpgSyncFailed(accountId, errorMessage);
 					throw err;
 				}
 			} else {
@@ -102,7 +103,7 @@ export const POST: RequestHandler = async ({ url }) => {
 						shouldCancelAll: () => syncState.isCancelRequestedAll(),
 						shouldCancelAccount: (id) => syncState.isCancelRequestedForAccount(id)
 					});
-					liveTvEvents.emitEpgSyncCompleted();
+					announceEnd = () => liveTvEvents.emitEpgSyncCompleted();
 					const successful = results.filter((r) => r.success).length;
 					const totalAdded = results.reduce((sum, r) => sum + r.programsAdded, 0);
 					// A successful manual sync counts toward the schedule, so the
@@ -120,10 +121,8 @@ export const POST: RequestHandler = async ({ url }) => {
 						'[EPG] Background sync complete'
 					);
 				} catch (err) {
-					liveTvEvents.emitEpgSyncFailed(
-						undefined,
-						err instanceof Error ? err.message : 'Unknown error'
-					);
+					const errorMessage = err instanceof Error ? err.message : 'Unknown error';
+					announceEnd = () => liveTvEvents.emitEpgSyncFailed(undefined, errorMessage);
 					throw err;
 				}
 			}
@@ -141,6 +140,7 @@ export const POST: RequestHandler = async ({ url }) => {
 			} else {
 				syncState.finishAll();
 			}
+			announceEnd();
 		}
 	});
 

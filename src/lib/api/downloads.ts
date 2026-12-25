@@ -87,6 +87,11 @@ export async function getQueue(params?: Record<string, string>) {
 	return apiGet<QueueListResponse>('/api/queue', params);
 }
 
+/** Queue counters only (GET /api/queue/stats), for the app shell's badge. */
+export async function getQueueStats() {
+	return apiGet<{ data: { stats: QueueStats } }>('/api/queue/stats');
+}
+
 /**
  * The single-item endpoint returns the bare queue row (no envelope) with
  * media and client info attached.
@@ -119,6 +124,14 @@ export async function removeQueueItem(
 
 export async function retryQueueItem(id: string): Promise<ApiResponse<RetryQueueResponse>> {
 	return apiPost<RetryQueueResponse>(`/api/queue/${id}/retry`);
+}
+
+/**
+ * Give up on an active download: remove it from the client, mark it failed,
+ * blocklist the release and search again for its movie or episodes.
+ */
+export async function failAndSearchQueueItem(id: string): Promise<ApiResponse<{ success: true }>> {
+	return apiPost<{ success: true }>(`/api/queue/${id}/fail-and-search`);
 }
 
 /**

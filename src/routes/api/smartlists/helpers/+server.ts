@@ -4,13 +4,20 @@
  */
 
 import type { RequestHandler } from './$types';
+import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 import { tmdb } from '#lib/server/tmdb.js';
 
 export const GET: RequestHandler = async ({ url }) => {
-	const type = url.searchParams.get('type') as 'movie' | 'tv' | null;
+	const type = url.searchParams.get('type') as SmartListMediaType | null;
 	const helper = url.searchParams.get('helper');
 	const query = url.searchParams.get('q') ?? '';
 	const region = url.searchParams.get('region') ?? (await tmdb.getRegion());
+
+	if (type === 'music') {
+		// Genres, providers and certifications are TMDB concepts; music lists
+		// take a playlist or the MusicBrainz new-release source instead.
+		return Response.json({ error: 'No TMDB helpers for music' }, { status: 400 });
+	}
 
 	if (!helper) {
 		return Response.json({ error: 'Missing helper parameter' }, { status: 400 });

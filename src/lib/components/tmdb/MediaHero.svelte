@@ -1,15 +1,15 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import type { MovieDetails, TVShowDetails, ReleaseDate } from '#lib/types/tmdb.js';
 	import TmdbImage from './TmdbImage.svelte';
 	import { safeExternalUrl } from '#lib/shared/url-safety.js';
+	import { dragScroll } from '#lib/actions/drag-scroll.js';
 	import CrewList from './CrewList.svelte';
 	import WatchProviders from './WatchProviders.svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
 	import RequestButton from '#lib/components/requests/RequestButton.svelte';
-	import RequestStatusBadge from '#lib/components/requests/RequestStatusBadge.svelte';
-	import { approveRequest, declineRequest } from '#lib/api/requests.js';
-	import { refreshAll } from '$app/navigation';
+	import PendingRequestActions from '#lib/components/requests/PendingRequestActions.svelte';
 	import {
 		Plus,
 		CircleCheckBig,
@@ -39,6 +39,7 @@
 	import { getSmartReleaseLine } from '#lib/utils/smartReleaseLine.js';
 	import { formatReleaseLine } from '#lib/utils/releaseLineText.js';
 	import { releaseTypeLabel } from '#lib/utils/releaseTypeLabel.js';
+	import { dismissable } from '#lib/actions/dismissable.js';
 
 	// Extended type that includes library status (added by enrichWithLibraryStatus)
 	type MediaDetailsWithLibraryStatus = (MovieDetails | TVShowDetails) & {
@@ -64,42 +65,6 @@
 		/** Server-annotated request state for this title (detail loaders). */
 		requestState?: HeroRequestState | null;
 	} = $props();
-
-	let adminDeclining = $state(false);
-	let adminReason = $state('');
-	let adminActing = $state(false);
-
-	async function adminApprove() {
-		if (!requestState?.requestId || adminActing) return;
-		adminActing = true;
-		try {
-			await approveRequest(requestState.requestId);
-			toasts.success(m.requests_approved());
-			await refreshAll();
-		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : m.requests_errorGeneric());
-		} finally {
-			adminActing = false;
-		}
-	}
-
-	async function adminDecline() {
-		if (!requestState?.requestId || adminActing) return;
-		const reason = adminReason.trim();
-		if (!reason) return;
-		adminActing = true;
-		try {
-			await declineRequest(requestState.requestId, reason);
-			toasts.info(m.requests_declined());
-			adminDeclining = false;
-			adminReason = '';
-			await refreshAll();
-		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : m.requests_errorGeneric());
-		} finally {
-			adminActing = false;
-		}
-	}
 
 	// Library status state (defaults only, effect syncs from props)
 	let inLibrary = $state(false);
@@ -184,7 +149,7 @@
 				year: year ?? null
 			});
 			toasts.success(m.blockedMedia_blocked({ title }));
-			window.location.href = '/settings/blocklist/blocked-media';
+			window.location.href = withBase('/settings/blocklist/blocked-media');
 		} catch (err) {
 			toasts.error(err instanceof Error ? err.message : 'Failed to block media');
 		}
@@ -393,13 +358,13 @@
 						<span>{getRuntime(item)}</span>
 					{/if}
 					{#if item.genres && item.genres.length > 0}
-						<span>•</span>
-						<span
-							>{item.genres
+						<span class="hidden sm:inline" aria-hidden="true">•</span>
+						<span>
+							{item.genres
 								.slice(0, 3)
 								.map((g) => g.name)
-								.join(', ')}</span
-						>
+								.join(', ')}
+						</span>
 					{/if}
 				</div>
 
@@ -482,6 +447,7 @@
 					{/if}
 					<div
 						bind:this={carouselContainer}
+						use:dragScroll
 						onscroll={handleCarouselScroll}
 						class="flex scrollbar-none gap-3 overflow-x-auto pb-1"
 					>
@@ -535,7 +501,7 @@
 				</div>
 			{:else if backdropImages.length > 0}
 				<div class="group/carousel relative">
-					<div class="flex scrollbar-none gap-3 overflow-x-auto pb-1">
+					<div use:dragScroll class="flex scrollbar-none gap-3 overflow-x-auto pb-1">
 						{#each backdropImages as backdrop (backdrop.file_path)}
 							<button
 								class="group w-36 shrink-0 text-left"
@@ -575,8 +541,9 @@
 								/>
 								<span
 									class="text-center text-xs leading-tight text-base-content/40 transition-colors group-hover:text-base-content/70"
-									>{m.hero_trailer()}</span
 								>
+									{m.hero_trailer()}
+								</span>
 								<ExternalLink size={10} class="text-base-content/30" />
 							</div>
 						</a>
@@ -686,51 +653,7 @@
 				<!-- Admin request actions: an open request for this title can be
 				     approved or declined right from the detail page. -->
 				{#if !readOnly && requestState?.requestId && requestState?.requested === 'pending'}
-					<div
-						class="mt-3 w-full rounded-xl border border-base-content/10 bg-base-content/[0.03] px-3.5 py-2.5 text-sm"
-					>
-						<div class="flex flex-wrap items-center gap-2">
-							<RequestStatusBadge status="pending" size="xs" />
-							<span class="text-base-content/70">{m.requests_adminPendingHint()}</span>
-							<div class="ml-auto flex items-center gap-2">
-								<button
-									type="button"
-									class="btn btn-primary btn-xs"
-									disabled={adminActing}
-									onclick={adminApprove}
-								>
-									{m.requests_approve()}
-								</button>
-								<button
-									type="button"
-									class="btn btn-ghost text-error btn-xs"
-									disabled={adminActing}
-									onclick={() => (adminDeclining = !adminDeclining)}
-								>
-									{m.requests_decline()}
-								</button>
-							</div>
-						</div>
-						{#if adminDeclining}
-							<div class="mt-2 flex flex-wrap items-center gap-2">
-								<input
-									type="text"
-									class="input min-w-48 flex-1 input-sm"
-									placeholder={m.requests_declineReasonHint()}
-									bind:value={adminReason}
-									maxlength={500}
-								/>
-								<button
-									type="button"
-									class="btn btn-error btn-xs"
-									disabled={adminActing || adminReason.trim().length === 0}
-									onclick={adminDecline}
-								>
-									{m.requests_declineTitle()}
-								</button>
-							</div>
-						{/if}
-					</div>
+					<PendingRequestActions requestId={requestState.requestId} />
 				{/if}
 
 				<!-- External links -->
@@ -927,6 +850,11 @@
 		aria-label={activeVideo.name}
 		tabindex="-1"
 		class="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+		use:dismissable={{
+			onDismiss: () => (activeVideo = null),
+			lockScroll: true,
+			trapFocus: true
+		}}
 		onclick={() => (activeVideo = null)}
 		onkeydown={(e) => e.key === 'Escape' && (activeVideo = null)}
 	>
@@ -939,6 +867,7 @@
 				<button
 					class="btn btn-circle btn-ghost text-white/70 btn-sm hover:text-white"
 					onclick={() => (activeVideo = null)}
+					aria-label={m.action_close()}
 				>
 					<X size={18} />
 				</button>
@@ -964,12 +893,18 @@
 		aria-label="Backdrop image"
 		tabindex="-1"
 		class="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+		use:dismissable={{
+			onDismiss: () => (activeBackdrop = null),
+			lockScroll: true,
+			trapFocus: true
+		}}
 		onclick={() => (activeBackdrop = null)}
 		onkeydown={(e) => e.key === 'Escape' && (activeBackdrop = null)}
 	>
 		<button
 			class="btn absolute top-4 right-4 btn-circle btn-ghost text-white/70 btn-sm hover:text-white"
 			onclick={() => (activeBackdrop = null)}
+			aria-label={m.action_close()}
 		>
 			<X size={18} />
 		</button>

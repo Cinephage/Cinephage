@@ -46,9 +46,6 @@ export class TemplateEngine {
 	private static readonly RE_REPLACE_REGEX =
 		/\{\{\s*re_replace\s+(\.[^\s]+)\s+"([^"]*)"\s+"([^"]*)"\s*\}\}/g;
 	private static readonly JOIN_REGEX = /\{\{\s*join\s+(\.[^\s]+)\s+"([^"]*)"\s*\}\}/g;
-	private static readonly IF_ELSE_REGEX =
-		/\{\{\s*if\s+(.+?)\s*\}\}(.*?)\{\{\s*else\s*\}\}(.*?)\{\{\s*end\s*\}\}/gs;
-	private static readonly IF_ONLY_REGEX = /\{\{\s*if\s+(.+?)\s*\}\}(.*?)\{\{\s*end\s*\}\}/gs;
 	private static readonly RANGE_REGEX =
 		/\{\{\s*range\s*(?:(?<index>\$[^\s,]+),\s*)?(?:(?<element>[^\s]+)\s*:=\s*)?(?<variable>\.[^\s]+)\s*\}\}(?<prefix>.*?)\{\{\s*\.\s*\}\}(?<postfix>.*?)\{\{\s*end\s*\}\}/gs;
 	// Simple variable: {{ .Variable }}
@@ -225,8 +222,16 @@ export class TemplateEngine {
 
 	/**
 	 * Set search query variables from search criteria.
+	 *
+	 * `includeEpisodeTokens` controls whether an episode/season token is appended
+	 * to `.Keywords` (the free-text query). It defaults to true. Definitions that
+	 * declare no episode formats pass false: their topic titles carry
+	 * "Серии: 1-7 из 8" rather than Sxx/Eyy, so a token in the query matches
+	 * nothing and costs a request. The `.Query.Episode` variables are still set,
+	 * so a definition that formats the token itself is unaffected.
 	 */
-	setQuery(criteria: SearchCriteria): void {
+	setQuery(criteria: SearchCriteria, options: { includeEpisodeTokens?: boolean } = {}): void {
+		const includeEpisodeTokens = options.includeEpisodeTokens ?? true;
 		// Reset all query variables to null first
 		this.resetQueryVariables();
 
@@ -247,7 +252,7 @@ export class TemplateEngine {
 				this.setMovieQueryVariables(criteria as MovieSearchCriteria, keywordParts);
 				break;
 			case 'tv':
-				this.setTvQueryVariables(criteria as TvSearchCriteria, keywordParts);
+				this.setTvQueryVariables(criteria as TvSearchCriteria, keywordParts, includeEpisodeTokens);
 				break;
 			case 'music':
 				this.setMusicQueryVariables(criteria as MusicSearchCriteria);
@@ -333,7 +338,11 @@ export class TemplateEngine {
 		}
 	}
 
-	private setTvQueryVariables(criteria: TvSearchCriteria, keywords: string[]): void {
+	private setTvQueryVariables(
+		criteria: TvSearchCriteria,
+		keywords: string[],
+		includeEpisodeTokens = true
+	): void {
 		const season = criteria.season ?? 1;
 		// Use preferred format if specified, otherwise default to 'standard'
 		const preferredFormat = criteria.preferredEpisodeFormat ?? 'standard';
@@ -376,7 +385,7 @@ export class TemplateEngine {
 			// Add episode token to keywords using preferred format
 			// No duplicate checking needed - SearchOrchestrator now passes clean queries
 			const keywordFormat = preferredFormatValue ?? standardFormat;
-			if (keywordFormat) {
+			if (keywordFormat && includeEpisodeTokens) {
 				keywords.push(keywordFormat);
 			}
 		} else if (criteria.season !== undefined && criteria.season > 0) {
@@ -384,7 +393,7 @@ export class TemplateEngine {
 			const seasonOnlyFormat = generateEpisodeFormat(season, undefined, 'standard');
 			this.variables.set('.Query.Episode', seasonOnlyFormat);
 			this.variables.set('.Query.Episode.Standard', seasonOnlyFormat);
-			if (seasonOnlyFormat) {
+			if (seasonOnlyFormat && includeEpisodeTokens) {
 				keywords.push(seasonOnlyFormat);
 			}
 		}
@@ -544,16 +553,14 @@ export class TemplateEngine {
 		// 6. Logic functions (and, or, eq, ne, lt, gt, etc.)
 		result = this.processLogicFunctions(result);
 
-		// 7. if...else...end conditionals
-		result = this.processIfElse(result);
+		// 7. if/else/end conditionals (balanced - handles nesting and
+		// adjacent blocks where one branch has no else)
+		result = this.processConditionals(result);
 
-		// 8. if...end (no else) conditionals
-		result = this.processIfOnly(result);
-
-		// 9. range loops
+		// 8. range loops
 		result = this.processRange(result, urlEncode);
 
-		// 10. Simple variable substitutions
+		// 9. Simple variable substitutions
 		result = this.processVariables(result, urlEncode);
 
 		return result;
@@ -702,6 +709,29 @@ export class TemplateEngine {
 	 * Process logic functions: and, or, eq, ne, lt, le, gt, ge, not.
 	 */
 	private processLogicFunctions(template: string): string {
+		// Logic functions are template actions. Evaluating the pattern over the
+		// whole template also rewrites prose: a fallback title containing the
+		// word "not" was mangled into "TorrentLeech did .True" (issue #762).
+		// Only the inside of an action can be a function call.
+		return template.replace(/\{\{([\s\S]*?)\}\}/g, (_match, action: string) => {
+			const processed = this.processLogicFunctionsInAction(action);
+			// A bare `{{ or .A .B }}` / `{{ and .A .B }}` action is a value, not
+			// a condition: emit its result instead of re-wrapping it in braces
+			// (yts sent `query_term={{ tt0063350 }}` upstream).
+			if (/^\s*(and|or)\s/.test(action)) {
+				const trimmed = action.trim();
+				TemplateEngine.LOGIC_FUNCTION_REGEX.lastIndex = 0;
+				const m = TemplateEngine.LOGIC_FUNCTION_REGEX.exec(trimmed);
+				TemplateEngine.LOGIC_FUNCTION_REGEX.lastIndex = 0;
+				if (m && m.index === 0 && m[0].length === trimmed.length) {
+					return processed.trim();
+				}
+			}
+			return `{{${processed}}}`;
+		});
+	}
+
+	private processLogicFunctionsInAction(template: string): string {
 		let result = template;
 		let match;
 		let iterations = 0;
@@ -828,23 +858,90 @@ export class TemplateEngine {
 	}
 
 	/**
-	 * Process {{ if .Condition }}...{{ else }}...{{ end }} conditionals.
+	 * Process {{ if }}...{{ else }}...{{ end }} conditionals.
+	 *
+	 * A regex cannot pair an `if` with its own `end` when a branch has no
+	 * `else` and a later block does - it matches across block boundaries and
+	 * leaves template text in the output (issue #762). This resolves blocks
+	 * innermost-first with a balanced scan instead.
 	 */
-	private processIfElse(template: string): string {
-		return template.replace(TemplateEngine.IF_ELSE_REGEX, (match, condition, onTrue, onFalse) => {
-			const conditionValue = this.evaluateCondition(condition.trim());
-			return conditionValue ? onTrue : onFalse;
-		});
+	private processConditionals(template: string): string {
+		let result = template;
+		let iterations = 0;
+
+		while (true) {
+			const ifMatch = /\{\{\s*if\s+([^}]*?)\s*\}\}/.exec(result);
+			if (!ifMatch) break;
+
+			if (++iterations > TemplateEngine.MAX_LOGIC_ITERATIONS) {
+				logger.warn(
+					{ iterations, templateLength: template.length },
+					'Template conditional processing exceeded max iterations'
+				);
+				break;
+			}
+
+			const block = this.findConditionalBlock(result, ifMatch.index + ifMatch[0].length);
+			if (!block) break; // Unbalanced template: leave it untouched.
+
+			const branch = this.evaluateCondition(ifMatch[1].trim())
+				? block.trueBranch
+				: block.falseBranch;
+
+			result =
+				result.slice(0, ifMatch.index) +
+				this.processConditionals(branch) +
+				result.slice(block.endIndex);
+		}
+
+		return result;
 	}
 
 	/**
-	 * Process {{ if .Condition }}...{{ end }} (no else) conditionals.
+	 * Find the `{{ else }}` and `{{ end }}` belonging to the `if` tag that ends
+	 * at `bodyStart`.
 	 */
-	private processIfOnly(template: string): string {
-		return template.replace(TemplateEngine.IF_ONLY_REGEX, (match, condition, content) => {
-			const conditionValue = this.evaluateCondition(condition.trim());
-			return conditionValue ? content : '';
-		});
+	private findConditionalBlock(
+		template: string,
+		bodyStart: number
+	): { trueBranch: string; falseBranch: string; endIndex: number } | null {
+		let depth = 0;
+		let elseStart = -1;
+		let elseEnd = -1;
+
+		const tagRegex = /\{\{\s*(if\b[^}]*|range\b[^}]*|else\s*|end\s*)\}\}/g;
+		tagRegex.lastIndex = bodyStart;
+
+		let match: RegExpExecArray | null;
+		while ((match = tagRegex.exec(template)) !== null) {
+			const tag = match[1].trim();
+
+			if (tag.startsWith('else')) {
+				if (depth === 0 && elseStart === -1) {
+					elseStart = match.index;
+					elseEnd = match.index + match[0].length;
+				}
+				continue;
+			}
+
+			if (tag.startsWith('end')) {
+				if (depth === 0) {
+					const endStart = match.index;
+					return {
+						trueBranch: template.slice(bodyStart, elseStart === -1 ? endStart : elseStart),
+						falseBranch: elseStart === -1 ? '' : template.slice(elseEnd, endStart),
+						endIndex: endStart + match[0].length
+					};
+				}
+				depth--;
+				continue;
+			}
+
+			// if / range open a nested block.
+			depth++;
+		}
+
+		return null;
 	}
 
 	/**

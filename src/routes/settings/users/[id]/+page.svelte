@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -6,6 +7,7 @@
 	import {
 		ArrowLeft,
 		ShieldCheck,
+		ShieldOff,
 		User,
 		Ban,
 		KeyRound,
@@ -26,6 +28,7 @@
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { UserAvatar } from '#lib/components/ui/index.js';
 	import { ToggleSetting } from '#lib/components/ui/modal/index.js';
+	import { UserQualityLimits } from '#lib/components/requests/index.js';
 	import {
 		getUserRequestSettings,
 		saveUserRequestSettings,
@@ -226,6 +229,26 @@
 	}
 
 	// =====================
+	// Two-factor sign-in
+	// =====================
+	let twoFactorModalOpen = $state(false);
+	let removingTwoFactor = $state(false);
+
+	async function handleRemoveTwoFactor() {
+		removingTwoFactor = true;
+		try {
+			await apiDelete(`/api/settings/users/${data.profile.id}/two-factor`);
+			twoFactorModalOpen = false;
+			toasts.success(m.twoFactor_disabled());
+			await refreshAll();
+		} catch (error) {
+			toasts.error(error instanceof Error ? error.message : m.users_actionFailed());
+		} finally {
+			removingTwoFactor = false;
+		}
+	}
+
+	// =====================
 	// Sessions
 	// =====================
 	let revokingSessionId = $state<string | null>(null);
@@ -237,7 +260,7 @@
 			// raw token is a live bearer credential and never ships to the
 			// browser.
 			const ok = await runAction(() =>
-				fetch(`/api/settings/users/${data.profile.id}/sessions/${target.id}/revoke`, {
+				fetch(withBase(`/api/settings/users/${data.profile.id}/sessions/${target.id}/revoke`), {
 					method: 'POST'
 				}).then((response): { error?: { message?: string } | null } =>
 					response.ok ? {} : { error: { message: `HTTP ${response.status}` } }
@@ -385,7 +408,7 @@
 	<title>{displayName} - {m.nav_users()} - Cinephage</title>
 </svelte:head>
 
-<SettingsPage title={displayName} subtitle={m.users_detailSubtitle()}>
+<SettingsPage title={displayName} subtitle={m.users_detailSubtitle()} showNotificationBell>
 	{#snippet actions()}
 		<a href={resolvePath('/settings/users')} class="btn gap-1.5 btn-ghost btn-sm">
 			<ArrowLeft class="h-4 w-4" />
@@ -399,9 +422,11 @@
 			<div class="flex flex-col gap-4 sm:flex-row sm:items-center">
 				<UserAvatar
 					name={displayName}
-					src={data.profile.image ??
+					src={(data.profile.image && withBase(data.profile.image)) ??
 						(data.mediaLinks?.[0]
-							? `/api/settings/users/${data.profile.id}/media-server/avatar/${data.mediaLinks[0].serverId}`
+							? withBase(
+									`/api/settings/users/${data.profile.id}/media-server/avatar/${data.mediaLinks[0].serverId}`
+								)
 							: null)}
 					size="lg"
 				/>
@@ -432,6 +457,9 @@
 							<span class="badge badge-outline badge-sm badge-success">
 								{m.users_activeStatus()}
 							</span>
+						{/if}
+						{#if data.profile.twoFactorEnabled}
+							<span class="badge badge-ghost badge-sm">{m.twoFactor_title()}</span>
 						{/if}
 						{#if isSelf}
 							<span class="badge badge-ghost badge-xs">{m.users_youBadge()}</span>
@@ -515,7 +543,16 @@
 					<KeyRound class="h-4 w-4" />
 					{m.users_setPasswordAction()}
 				</button>
+				{#if data.profile.twoFactorEnabled && !isSelf}
+					<button class="btn btn-outline btn-sm" onclick={() => (twoFactorModalOpen = true)}>
+						<ShieldOff class="h-4 w-4" />
+						{m.twoFactor_disable()}
+					</button>
+				{/if}
 			</div>
+			{#if !data.hasPassword}
+				<p class="text-xs text-base-content/60">{m.users_plexOnlyNote()}</p>
+			{/if}
 		</div>
 	</SettingsSection>
 
@@ -776,10 +813,49 @@
 								/>
 							</div>
 						</div>
+						<div>
+							<p class="mb-1 text-xs text-base-content/60">{m.requestsSettings_musicQuota()}</p>
+							<div class="flex items-center gap-1.5">
+								<input
+									type="number"
+									min="0"
+									class="input-bordered input w-20 input-sm"
+									placeholder="∞"
+									value={requestSettings.musicQuotaLimit ?? ''}
+									onchange={(e) =>
+										updateRequestSettings({
+											musicQuotaLimit:
+												e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
+										})}
+								/>
+								<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+								<input
+									type="number"
+									min="1"
+									class="input-bordered input w-16 input-sm"
+									placeholder={m.requestsSettings_quotaDays()}
+									value={requestSettings.musicQuotaDays ?? ''}
+									onchange={(e) =>
+										updateRequestSettings({
+											musicQuotaDays:
+												e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
+										})}
+								/>
+							</div>
+						</div>
 					</div>
 				</div>
-			</div></SettingsSection
-		>
+
+				<!-- Admins may always ask for anything -->
+				{#if data.profile.role !== 'admin'}
+					<UserQualityLimits
+						settings={requestSettings}
+						saving={savingRequestSettings}
+						onupdate={(update) => void updateRequestSettings(update)}
+					/>
+				{/if}
+			</div>
+		</SettingsSection>
 	{/if}
 
 	<!-- Danger zone: hidden when the target is the sole admin -->
@@ -879,4 +955,15 @@
 	message={m.users_deleteMessage({ username: data.profile.username ?? '' })}
 	confirmLabel={m.action_delete()}
 	confirmVariant="error"
+/>
+
+<ConfirmationModal
+	open={twoFactorModalOpen}
+	title={m.twoFactor_disable()}
+	message={m.twoFactor_adminDisableHelp()}
+	confirmLabel={m.twoFactor_disable()}
+	confirmVariant="error"
+	loading={removingTwoFactor}
+	onConfirm={handleRemoveTwoFactor}
+	onCancel={() => (twoFactorModalOpen = false)}
 />

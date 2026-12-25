@@ -1,17 +1,28 @@
 <script lang="ts">
+	import { withBase } from '#lib/paths.js';
+	/** Edits channel numbers, display overrides, guide sources, and backup streams. */
+
 	import { AlertCircle, Archive, Link, Loader2, Search, Tv, X } from '@lucide/svelte';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
 	import { normalizeLiveTvChannelName } from '#lib/livetv/channel-name-normalizer.js';
+	import { isLineupChannelNumber } from '#lib/livetv/channel-number.js';
 	import { copyToClipboard as copyTextToClipboard } from '#lib/utils/clipboard.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import type {
+		CachedChannel,
 		ChannelBackupLink,
 		ChannelCategory,
 		ChannelLineupItemWithDetails,
 		UpdateChannelRequest
 	} from '#lib/types/livetv.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { getLineupBackups, deleteLineupBackup, reorderLineupBackups } from '#lib/api/livetv.js';
+	import {
+		addLineupBackup,
+		deleteLineupBackup,
+		getLineupBackups,
+		getLineupBackupSuggestions,
+		reorderLineupBackups
+	} from '#lib/api/livetv.js';
 	import LogoLibraryPicker from './LogoLibraryPicker.svelte';
 	import ChannelTechnicalDetails from './ChannelTechnicalDetails.svelte';
 	import BackupSourceList from './BackupSourceList.svelte';
@@ -43,6 +54,7 @@
 	}: Props = $props();
 
 	let channelNumber = $state<number | null>(null);
+	let channelNumberInput = $state<HTMLInputElement>();
 	let customName = $state('');
 	let customLogo = $state('');
 	let categoryId = $state<string | null>(null);
@@ -53,6 +65,7 @@
 	let loadingBackups = $state(false);
 	let backupError = $state<string | null>(null);
 	let backupSaving = $state(false);
+	let suggestedBackups = $state<CachedChannel[]>([]);
 
 	let technicalDetailsOpen = $state(false);
 	let backupsOpen = $state(false);
@@ -60,7 +73,7 @@
 	let logoPickerOpen = $state(false);
 
 	const channelNumberError = $derived(
-		channelNumber !== null && channelNumber < 1
+		channelNumber !== null && !isLineupChannelNumber(channelNumber)
 			? m.livetv_channelEditModal_channelNumberError()
 			: null
 	);
@@ -132,6 +145,38 @@
 		} finally {
 			loadingBackups = false;
 		}
+		await loadSuggestedBackups();
+	}
+
+	async function loadSuggestedBackups() {
+		const id = channel?.id;
+		if (!id) return;
+		suggestedBackups = [];
+		try {
+			const { suggestions } = await getLineupBackupSuggestions(id);
+			if (channel?.id === id) suggestedBackups = suggestions;
+		} catch {
+			// The channel browser still finds them.
+		}
+	}
+
+	async function addSuggestedBackup(suggestion: CachedChannel) {
+		if (!channel || backupSaving) return;
+		backupSaving = true;
+		backupError = null;
+		try {
+			const { backup } = await addLineupBackup(channel.id, {
+				accountId: suggestion.accountId,
+				channelId: suggestion.id
+			});
+			backups = [...backups, backup];
+			suggestedBackups = suggestedBackups.filter(({ id }) => id !== suggestion.id);
+		} catch (e) {
+			backupError =
+				e instanceof Error ? e.message : m.livetv_channelBrowserModal_failedToAddBackup();
+		} finally {
+			backupSaving = false;
+		}
 	}
 
 	async function removeBackup(backupId: string) {
@@ -142,6 +187,7 @@
 
 		try {
 			await deleteLineupBackup(channel.id, backupId);
+			await loadSuggestedBackups();
 		} catch {
 			backups = previousBackups;
 			backupError = m.livetv_channelEditModal_failedToRemoveBackup();
@@ -197,10 +243,10 @@
 	}
 
 	function handleSubmit() {
-		if (!channel || saving || !isValid) return;
+		if (!channel || saving || !isValid || !channelNumberInput?.reportValidity()) return;
 
 		const data: UpdateChannelRequest = {
-			channelNumber: channelNumber || null,
+			channelNumber: channelNumber ?? null,
 			customName: customName.trim() || null,
 			customLogo: customLogo.trim() || null,
 			categoryId,
@@ -258,7 +304,11 @@
 
 		<div class="mb-6 flex items-center gap-3 rounded-lg bg-base-200 p-3">
 			{#if logoPreviewUrl}
-				<img src={logoPreviewUrl} alt="" class="h-12 w-12 rounded-lg bg-base-300 object-contain" />
+				<img
+					src={withBase(logoPreviewUrl)}
+					alt=""
+					class="h-12 w-12 rounded-lg bg-base-300 object-contain"
+				/>
 			{:else}
 				<div class="flex h-12 w-12 items-center justify-center rounded-lg bg-base-300">
 					<Tv class="h-6 w-6 text-base-content/30" />
@@ -297,9 +347,13 @@
 					type="number"
 					id="channelNumber"
 					class="input-bordered input w-full input-sm {channelNumberError ? 'input-error' : ''}"
+					bind:this={channelNumberInput}
 					bind:value={channelNumber}
+					required
 					placeholder={String(channel.position)}
-					min="1"
+					min="0"
+					max={Number.MAX_SAFE_INTEGER}
+					step="1"
 				/>
 				{#if channelNumberError}
 					<p class="mt-1 text-xs text-error">{channelNumberError}</p>
@@ -318,11 +372,11 @@
 					placeholder={channel.channel.name}
 				/>
 				<div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-base-content/60">
-					<span
-						>{m.livetv_channelEditModal_cleanedName({
+					<span>
+						{m.livetv_channelEditModal_cleanedName({
 							name: normalizedSuggestedName || channel.channel.name
-						})}</span
-					>
+						})}
+					</span>
 					{#if canApplySuggestedName}
 						<button type="button" class="btn btn-ghost btn-xs" onclick={applySuggestedName}>
 							{m.livetv_channelEditModal_useCleanedName()}
@@ -337,9 +391,9 @@
 			</div>
 
 			<div>
-				<label class="mb-1 block text-sm text-base-content/70" for="category"
-					>{m.livetv_channelEditModal_category()}</label
-				>
+				<label class="mb-1 block text-sm text-base-content/70" for="category">
+					{m.livetv_channelEditModal_category()}
+				</label>
 				<select
 					id="category"
 					class="select-bordered select w-full select-sm"
@@ -395,9 +449,9 @@
 			</div>
 
 			<div>
-				<label class="mb-1 block text-sm text-base-content/70" for="epgId"
-					>{m.livetv_channelEditModal_epgId()}</label
-				>
+				<label class="mb-1 block text-sm text-base-content/70" for="epgId">
+					{m.livetv_channelEditModal_epgId()}
+				</label>
 				<input
 					type="text"
 					id="epgId"
@@ -416,7 +470,7 @@
 					<div class="flex items-center gap-2 rounded-lg bg-base-200 px-3 py-2">
 						{#if channel.epgSourceChannel.logo}
 							<img
-								src={channel.epgSourceChannel.logo}
+								src={withBase(channel.epgSourceChannel.logo)}
 								alt=""
 								class="h-8 w-8 rounded bg-base-300 object-contain"
 							/>
@@ -488,12 +542,14 @@
 			open={backupsOpen}
 			onToggle={() => (backupsOpen = !backupsOpen)}
 			{backups}
+			suggestions={suggestedBackups}
 			loading={loadingBackups}
 			saving={backupSaving}
 			error={backupError}
 			onMoveUp={moveBackupUp}
 			onMoveDown={moveBackupDown}
 			onRemove={removeBackup}
+			onAddSuggestion={addSuggestedBackup}
 			onAddBackup={onOpenBackupBrowser
 				? () => onOpenBackupBrowser(channel.id, channel.channelId)
 				: undefined}
@@ -506,9 +562,9 @@
 				</button>
 			{/if}
 
-			<button class="btn btn-ghost btn-sm" onclick={onClose} disabled={saving}
-				>{m.action_cancel()}</button
-			>
+			<button class="btn btn-ghost btn-sm" onclick={onClose} disabled={saving}>
+				{m.action_cancel()}
+			</button>
 			<button class="btn btn-primary btn-sm" onclick={handleSubmit} disabled={saving || !isValid}>
 				{#if saving}
 					<Loader2 class="h-4 w-4 animate-spin" />

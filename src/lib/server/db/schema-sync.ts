@@ -188,9 +188,135 @@ import {
  * Version 169: indexer_status.cookies - unwrap the JSON-encoded credential
  *   envelopes the old JSON-mode app path stored; the column is plain text
  *   (raw `cphg1.` envelope) from here on.
+ * Version 170: release_events - per-region, per-type release moments; the
+ *   source of truth behind availability and the calendar.
+ * Version 171: series.air_time / airs_days / air_tz - broadcast schedule from
+ *   TVDB, which is the only provider that reports an air time.
+ * Version 173: movies.consecutive_failure_count, episodes.consecutive_failure_count -
+ *   per-item consecutive failed grab/import counter, independent of which
+ *   release was tried, powering the missing-content search failure cap.
+ *   Numbered 173 (not 172) because 172 was taken on origin/dev by an
+ *   independently-developed, since-discarded search_state table.
+ * Version 174: movies.auto_search_paused, episodes.auto_search_paused - lets a
+ *   user pause auto-search for a single item, independent of `monitored` and
+ *   the (missing-content-only) failure cap.
+ * Version 175: monitoring_history.indexer_id / indexer_name - attributes a
+ *   grabbed release to the indexer that supplied it.
+ * Version 176: monitoring_history.indexers_queried - how many distinct
+ *   indexers answered the search, regardless of outcome.
+ * Version 177: drop the search_state table left behind by the discarded
+ *   retry-state model: its migration is gone, so upgraded installs kept the
+ *   table and its rows forever while fresh installs never create it.
+ * Version 178: notification_connections / notification_deliveries - external
+ *   notification agents (webhook, Discord, Pushover, ntfy) with per-connection
+ *   event subscriptions, failure backoff and a capped delivery log.
+ * Version 179: notification_deliveries.message - the rendered message is kept
+ *   so a failed attempt can be retried exactly and the log can be read.
+ * Version 180: music library tables - media_items (shared identity row for the
+ *   non-video kinds), artists, albums, tracks, track_files. Additive only: no
+ *   existing table is rebuilt, and nothing reads them yet.
+ * Version 181: widen the media_type CHECK to include 'music' on libraries,
+ *   smart_lists, smart_list_items, stream_extraction_cache and
+ *   alternate_titles. SQLite cannot alter a CHECK, so v181 rebuilds those five
+ *   tables from their live DDL.
+ * Version 182: download_queue.media_item_id - a music (and later book) grab is
+ *   stored against the spine identity instead of growing another movie/series
+ *   column pair. Additive ALTER, no rebuild.
+ * Version 183: download_clients.category_map - per-kind download categories as
+ *   JSON, backfilled from movie_category/tv_category, so a new media kind reads
+ *   the map instead of gaining another column.
+ * Version 187: scoring_profiles.music_allow_fallback / music_min_size_mb /
+ *   music_max_size_mb - a music profile's own fallback switch and size bounds.
+ *   `upgrades_allowed` is video semantics and stays video-only.
+ * Version 188: download_history.media_item_id - finished music grabs need the
+ *   same spine identity the queue row already carries, or Activity cannot name
+ *   the album after import. Additive ALTER, no rebuild.
+ * Version 191: blocklist.album_id - a failed album import's release can be
+ *   remembered per album and skipped by the music search.
+ * Version 192: albums.genres - MusicBrainz release-group genres for the album
+ *   page, refreshed with the release group.
+ * Version 198: music_import_jobs - the recipe and outcome of a playlist import,
+ *              so a big import survives a restart.
+ * Version 197: music_lookup_cache - MusicBrainz answers reused across playlist
+ *              resolves (one request per second is the ceiling).
+ * Version 193: music_scan_issues - folders a music scan could not identify, so
+ *   they get a review queue like unmatched video files.
+ * Version 194: albums.release_date - the full first-release date the calendar
+ *   needs; `year` cannot place an album on a day.
+ * Version 195: synced track identity - artist_name/album_name so media-server
+ *   stats can group music without a TMDB id.
+ * Version 196: monitoring_history.media_item_id - the album a music search
+ *   attempt acted on, so the Searches tab can resolve it.
+ * Version 199: tracks.monitored - a playlist import can bring a whole album
+ *   but only want the song that was on the list.
+ * Version 201: smart_list_items music identity - tmdb_id becomes nullable and
+ *   the row carries mbid/artist/album/cover, so one list table holds both TMDB
+ *   items and MusicBrainz albums. SQLite cannot drop NOT NULL in place, so this
+ *   rebuilds the table from its live DDL (same pattern as v181).
+ * Version 203: download_queue.swarm_health + dead_download_searches - dead
+ *   torrent detection keeps its clock and strikes across restarts, and the
+ *   search after a dead download runs at most once per item per day.
+ * Version 204: media_browser_servers.plex_sign_in - "Sign in with Plex" is an
+ *   explicit per-server opt-in, off by default.
+ * Version 205: tracks.stream_miss_at - when the provider last failed to match
+ *   this track, so a hopeless match is not retried on every album warm.
+ * Version 206: epg_programs.dvr_metadata - optional source XMLTV episode and airing details.
+ * Version 207: assign and enforce unique Live TV lineup channel numbers.
+ * Version 208: language_settings.extract_embedded_text_subtitles and
+ *   extract_embedded_image_subtitles - write a matching embedded subtitle
+ *   track out as a sidecar before searching providers (both off by default).
+ * Version 209: language_settings.max_download_attempts - how many subtitle
+ *   candidates one requirement may try after a download fails (default 3).
+ * Version 210: opt-in media_browser_servers.jellyfin_sign_in, .emby_sign_in; one explicit opt-in per provider.
+ * Version 211: explicit episode-ordering sources - series.episode_ordering ('tmdb',
+ *   'tmdb_group', 'tvmaze', 'tvdb', 'imdb'), series.tvmaze_id, and
+ *   libraries.default_episode_ordering for series added to a TV library.
+ * Version 213: movie_files/episode_files.is_placeholder and requests.stream_now - the
+ *   Stream + Download placeholder marker and the request flag that asks for one.
+ * Version 212: requests.scoring_profile_id - the quality profile a requester picked
+ *   (NULL = library/default profile, the pre-existing behavior).
+ * Version 215: media_segments - typed intro/recap/credits/preview ranges per library
+ *   file, derived from container chapters (Skip Intro / Credits).
+ * Version 216: livetv_accounts.allow_local_network - opt-in per account to allow its
+ *   streams to resolve to an RFC1918 LAN address at stream time (default off).
+ * Version 217: media_segments unique (kind, file_id, type, start_sec) - first-play
+ *   derivation must not insert the same range twice under concurrent negotiation.
+ * Version 218: language_settings.count_embedded_subtitles - embedded subtitle tracks
+ *   satisfy subtitle requirements (off by default).
+ * Version 219: pending_releases.minimum_ratio, .minimum_seed_time - the tracker's own
+ *   seeding rule, kept while a delay profile holds the release back.
+ * Version 220: scoring_profiles.music_upgrade_until - the rung up to which a music profile
+ *   replaces files an album already has (NULL = never, the behaviour before it).
+ * Version 221: notification_connections.user_id - a connection one user set up for
+ *   their own notifications. NULL = instance-wide, as every one was before.
+ * Version 222: media_reports - problems users report on a movie, series or album,
+ *   and the admin's answer.
+ * Version 223: watchlist_accounts / watchlist_items - the Trakt and Plex watchlists users
+ * follow, and which of their titles were already turned into requests.
+ * Version 224: cleanup_rules / cleanup_items / cleanup_keeps - rules that delete what was
+ * watched or never played, what they are about to delete, and what they must leave alone.
+ * Version 225: desired_resolution on requests and series - the resolution a requester picked, and the one a show is limited to
+ * Version 226: twoFactor table and user.twoFactorEnabled for two-factor sign-in
+ * Version 227: livetv_recordings / livetv_recording_rules - Live TV programmes that are recorded,
+ * and those of which every airing is.
+ * Version 228: per-user quality choices on user_request_settings, and max_resolution on requests,
+ * movies and series - the resolution ceiling of a requester and of a title
+ * Version 229: unmatched_files.parsed_artist - parsed artist name for unmatched music
+ *   folders, alongside the existing parsedTitle/parsedYear columns.
+ * Version 218: music_catalog_artists / music_catalog_albums - compressed local copy
+ *   of MusicBrainz for library artists.
+ * Version 219: artists.link_state - why an artist has no MusicBrainz id.
  */
-export const CURRENT_SCHEMA_VERSION = 169;
+export const CURRENT_SCHEMA_VERSION = 235;
 
+/**
+ * Seed rows for the *legacy* backfill in migration 078 only.
+ *
+ * Frozen on purpose: migration 140 rebuilds `libraries` with a hardcoded
+ * ('movie','tv') CHECK, so a new media kind added here makes a fresh install
+ * fail that migration. Live system libraries come from `SYSTEM_LIBRARY_DEFS`
+ * in `LibraryEntityService`, which runs after the schema is current.
+ */
 export const SYSTEM_LIBRARY_SEEDS = [
 	{
 		id: 'lib-movies-standard',
@@ -227,6 +353,23 @@ export const SYSTEM_LIBRARY_SEEDS = [
 ] as const;
 
 const TABLE_DEFINITIONS: string[] = [
+	`CREATE TABLE IF NOT EXISTS "release_events" (
+		"id" text PRIMARY KEY NOT NULL,
+		"media_type" text NOT NULL,
+		"media_id" text NOT NULL,
+		"kind" text NOT NULL,
+		"region" text NOT NULL DEFAULT 'US',
+		"platform" text,
+		"release_date" text NOT NULL,
+		"release_time" text,
+		"timezone" text,
+		"source" text NOT NULL,
+		"source_id" text,
+		"confidence" text NOT NULL DEFAULT 'confirmed',
+		"created_at" text NOT NULL,
+		"updated_at" text NOT NULL
+	)`,
+
 	// Core tables (no foreign keys)
 
 	// Better Auth tables - we manage these to have full control over schema
@@ -273,6 +416,12 @@ const TABLE_DEFINITIONS: string[] = [
 		"required_formats" text,
 		"prevent_downgrades" integer DEFAULT 0,
 		"allowed_indexers" text,
+		"media_kind" text DEFAULT 'video',
+		"music_tiers" text,
+		"music_allow_fallback" integer DEFAULT true,
+		"music_min_size_mb" real,
+		"music_max_size_mb" real,
+		"music_upgrade_until" integer,
 		"created_at" text,
 		"updated_at" text
 	)`,
@@ -324,6 +473,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"remove_after_import" integer DEFAULT 0,
 		"movie_category" text DEFAULT 'movies',
 		"tv_category" text DEFAULT 'tv',
+		"category_map" text,
 		"recent_priority" text DEFAULT 'normal',
 		"older_priority" text DEFAULT 'normal',
 		"initial_state" text DEFAULT 'start',
@@ -365,7 +515,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"id" text PRIMARY KEY NOT NULL,
 		"name" text NOT NULL,
 		"slug" text NOT NULL UNIQUE,
-		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv')),
+		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv', 'music')),
 		"media_sub_type" text DEFAULT 'custom' NOT NULL CHECK ("media_sub_type" IN ('standard', 'anime', 'custom')),
 		"is_system" integer DEFAULT false NOT NULL,
 		"system_key" text UNIQUE,
@@ -412,6 +562,9 @@ const TABLE_DEFINITIONS: string[] = [
 		"assumed_language" text,
 		"auto_sync_subtitles" integer DEFAULT true NOT NULL,
 		"prefer_original_title" integer DEFAULT 0 NOT NULL,
+		"extract_embedded_text_subtitles" integer DEFAULT 0 NOT NULL,
+		"extract_embedded_image_subtitles" integer DEFAULT 0 NOT NULL,
+		"count_embedded_subtitles" integer DEFAULT 0 NOT NULL,
 		"updated_at" text
 	)`,
 
@@ -608,6 +761,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
 		"scoring_profile_id" text REFERENCES "scoring_profiles"("id") ON DELETE SET NULL,
 		"desired_qualities" text,
+		"max_resolution" text,
 		"language_profile_id" text,
 		"subtitle_requirements_override" text,
 		"monitored" integer DEFAULT true,
@@ -616,6 +770,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"has_file" integer DEFAULT false,
 		"wants_subtitles" integer DEFAULT true,
 		"last_search_time" text,
+		"consecutive_failure_count" integer NOT NULL DEFAULT 0,
+		"auto_search_paused" integer NOT NULL DEFAULT 0,
 		"tmdb_collection_id" integer,
 		"collection_name" text,
 		"release_date" text,
@@ -644,7 +800,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"edition" text,
 		"languages" text,
 		"info_hash" text,
-		"last_seen_scan_id" text
+		"last_seen_scan_id" text,
+		"is_placeholder" integer NOT NULL DEFAULT 0
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "series" (
@@ -665,6 +822,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"library_id" text REFERENCES "libraries"("id") ON DELETE SET NULL,
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
 		"scoring_profile_id" text REFERENCES "scoring_profiles"("id") ON DELETE SET NULL,
+		"desired_resolution" text,
+		"max_resolution" text,
 		"language_profile_id" text,
 		"subtitle_requirements_override" text,
 		"monitored" integer DEFAULT true,
@@ -677,6 +836,9 @@ const TABLE_DEFINITIONS: string[] = [
 		"episode_file_count" integer DEFAULT 0,
 		"wants_subtitles" integer DEFAULT true,
 		"first_air_date" text,
+		"air_time" text,
+		"airs_days" text,
+		"air_tz" text,
 		"episode_group_id" text,
 		"metadata_language" text,
 		"original_language" text,
@@ -715,7 +877,9 @@ const TABLE_DEFINITIONS: string[] = [
 		"has_file" integer DEFAULT false,
 		"wants_subtitles_override" integer,
 		"subtitle_requirements_override" text,
-		"last_search_time" text
+		"last_search_time" text,
+		"consecutive_failure_count" integer NOT NULL DEFAULT 0,
+		"auto_search_paused" integer NOT NULL DEFAULT 0
 )`,
 
 	`CREATE TABLE IF NOT EXISTS "episode_files" (
@@ -734,12 +898,13 @@ const TABLE_DEFINITIONS: string[] = [
 		"media_info" text,
 		"languages" text,
 		"info_hash" text,
-		"last_seen_scan_id" text
+		"last_seen_scan_id" text,
+		"is_placeholder" integer NOT NULL DEFAULT 0
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "alternate_titles" (
 		"id" integer PRIMARY KEY AUTOINCREMENT,
-		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'series')),
+		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'series', 'music')),
 		"media_id" text NOT NULL,
 		"title" text NOT NULL,
 		"clean_title" text NOT NULL,
@@ -834,6 +999,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"download_url" text,
 		"magnet_url" text,
 		"protocol" text DEFAULT 'torrent' NOT NULL,
+		"media_item_id" text REFERENCES "media_items"("id") ON DELETE SET NULL,
 		"movie_id" text REFERENCES "movies"("id") ON DELETE SET NULL,
 		"series_id" text REFERENCES "series"("id") ON DELETE SET NULL,
 		"episode_ids" text,
@@ -858,7 +1024,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"last_attempt_at" text,
 		"is_automatic" integer DEFAULT false,
 		"is_upgrade" integer DEFAULT false,
-		"import_failed" integer NOT NULL DEFAULT 0
+		"import_failed" integer NOT NULL DEFAULT 0,
+		"swarm_health" text
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "download_queue_tombstones" (
@@ -871,6 +1038,11 @@ const TABLE_DEFINITIONS: string[] = [
 		"last_seen_at" text,
 		"created_at" text,
 		"updated_at" text
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "dead_download_searches" (
+		"target_key" text PRIMARY KEY NOT NULL,
+		"searched_at" text NOT NULL
 	)`,
 
 	// Acquisition Intents + Reservations (v148) - durable acquisition
@@ -938,6 +1110,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"indexer_id" text,
 		"indexer_name" text,
 		"protocol" text,
+		"media_item_id" text REFERENCES "media_items"("id") ON DELETE SET NULL,
 		"movie_id" text REFERENCES "movies"("id") ON DELETE SET NULL,
 		"series_id" text REFERENCES "series"("id") ON DELETE SET NULL,
 		"episode_ids" text,
@@ -964,6 +1137,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"indexer_id" text REFERENCES "indexers"("id") ON DELETE SET NULL,
 		"movie_id" text REFERENCES "movies"("id") ON DELETE CASCADE,
 		"series_id" text REFERENCES "series"("id") ON DELETE CASCADE,
+		"album_id" text REFERENCES "albums"("id") ON DELETE CASCADE,
 		"episode_ids" text,
 		"reason" text NOT NULL,
 		"message" text,
@@ -1015,6 +1189,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"series_id" text REFERENCES "series"("id") ON DELETE CASCADE,
 		"season_number" integer,
 		"episode_id" text REFERENCES "episodes"("id") ON DELETE CASCADE,
+		"media_item_id" text REFERENCES "media_items"("id") ON DELETE CASCADE,
 		"status" text NOT NULL,
 		"releases_found" integer DEFAULT 0,
 		"release_grabbed" text,
@@ -1023,7 +1198,10 @@ const TABLE_DEFINITIONS: string[] = [
 		"old_score" integer,
 		"new_score" integer,
 		"executed_at" text,
-		"error_message" text
+		"error_message" text,
+		"indexer_id" text,
+		"indexer_name" text,
+		"indexers_queried" integer
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "subtitles" (
@@ -1092,7 +1270,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"id" text PRIMARY KEY NOT NULL,
 		"name" text NOT NULL,
 		"description" text,
-		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv')),
+		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv', 'music')),
 		"enabled" integer DEFAULT true,
 		"filters" text NOT NULL,
 		"sort_by" text DEFAULT 'popularity.desc',
@@ -1122,8 +1300,15 @@ const TABLE_DEFINITIONS: string[] = [
 	`CREATE TABLE IF NOT EXISTS "smart_list_items" (
 		"id" text PRIMARY KEY NOT NULL,
 		"smart_list_id" text NOT NULL REFERENCES "smart_lists"("id") ON DELETE CASCADE,
-		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv')),
-		"tmdb_id" integer NOT NULL,
+		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv', 'music')),
+		"tmdb_id" integer,
+		"mbid" text,
+		"artist_name" text,
+		"artist_mbid" text,
+		"album_id" text REFERENCES "albums"("id") ON DELETE SET NULL,
+		"cover_url" text,
+		"track_count" integer,
+		"primary_type" text,
 		"title" text NOT NULL,
 		"original_title" text,
 		"overview" text,
@@ -1170,7 +1355,7 @@ const TABLE_DEFINITIONS: string[] = [
 	`CREATE TABLE IF NOT EXISTS "stream_extraction_cache" (
 		"id" text PRIMARY KEY NOT NULL,
 		"tmdb_id" integer NOT NULL,
-		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv')),
+		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv', 'music')),
 		"season_number" integer,
 		"episode_number" integer,
 		"extraction_result" text,
@@ -1259,7 +1444,10 @@ const TABLE_DEFINITIONS: string[] = [
 		"test_result" text,
 		"test_error" text,
 		"created_at" text,
-		"updated_at" text
+		"updated_at" text,
+		"plex_sign_in" integer NOT NULL DEFAULT 0,
+		"jellyfin_sign_in" integer NOT NULL DEFAULT 0,
+		"emby_sign_in" integer NOT NULL DEFAULT 0
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "user_media_server_links" (
@@ -1289,6 +1477,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"imdb_id" text,
 		"title" text NOT NULL,
 		"year" integer,
+		"artist_name" text,
+		"album_name" text,
 		"item_type" text NOT NULL,
 		"series_name" text,
 		"season_number" integer,
@@ -1487,6 +1677,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"title_i18n" text,
 		"description_i18n" text,
 		"category_i18n" text,
+		"dvr_metadata" text,
 		"director" text,
 		"actor" text,
 		"start_time" text NOT NULL,
@@ -1647,10 +1838,16 @@ const TABLE_DEFINITIONS: string[] = [
 	`CREATE TABLE IF NOT EXISTS "requests" (
 		"id" text PRIMARY KEY NOT NULL,
 		"media_type" text NOT NULL,
-		"tmdb_id" integer NOT NULL,
+		"tmdb_id" integer,
 		"title" text NOT NULL,
 		"poster_path" text,
+		"cover_url" text,
 		"year" integer,
+		"mbid" text,
+		"artist_name" text,
+		"primary_type" text,
+		"deezer_album_id" text,
+		"album_id" text REFERENCES "albums"("id") ON DELETE SET NULL,
 		"movie_id" text REFERENCES "movies"("id") ON DELETE SET NULL,
 		"series_id" text REFERENCES "series"("id") ON DELETE SET NULL,
 		"status" text NOT NULL DEFAULT 'pending',
@@ -1664,6 +1861,10 @@ const TABLE_DEFINITIONS: string[] = [
 		"decline_reason" text,
 		"failure_reason" text,
 		"ignore_quota" integer NOT NULL DEFAULT 0,
+		"scoring_profile_id" text,
+		"desired_resolution" text,
+		"max_resolution" text,
+		"stream_now" integer NOT NULL DEFAULT 0,
 		"expires_at" text,
 		"decided_at" text,
 		"fulfilled_at" text,
@@ -1679,6 +1880,11 @@ const TABLE_DEFINITIONS: string[] = [
 		"movie_quota_days" integer,
 		"tv_quota_limit" integer,
 		"tv_quota_days" integer,
+		"music_quota_limit" integer,
+		"music_quota_days" integer,
+		"selectable_scoring_profile_ids" text,
+		"selectable_resolutions" text,
+		"max_resolution" text,
 		"updated_at" text NOT NULL
 	)`,
 
@@ -1690,6 +1896,316 @@ const TABLE_DEFINITIONS: string[] = [
 		"payload" text NOT NULL,
 		"read_at" text,
 		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "livetv_recording_rules" (
+		"id" text PRIMARY KEY NOT NULL,
+		"lineup_item_id" text NOT NULL REFERENCES "channel_lineup_items"("id") ON DELETE CASCADE,
+		"title" text NOT NULL,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "livetv_recordings" (
+		"id" text PRIMARY KEY NOT NULL,
+		"lineup_item_id" text REFERENCES "channel_lineup_items"("id") ON DELETE SET NULL,
+		"rule_id" text REFERENCES "livetv_recording_rules"("id") ON DELETE SET NULL,
+		"program_id" text,
+		"channel_name" text NOT NULL,
+		"title" text NOT NULL,
+		"episode" text,
+		"episode_title" text,
+		"description" text,
+		"start_time" text NOT NULL,
+		"end_time" text NOT NULL,
+		"status" text NOT NULL DEFAULT 'scheduled',
+		"file_path" text,
+		"size" integer NOT NULL DEFAULT 0,
+		"cuts" integer NOT NULL DEFAULT 0,
+		"error" text,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "cleanup_rules" (
+		"id" text PRIMARY KEY NOT NULL,
+		"name" text NOT NULL,
+		"enabled" integer NOT NULL DEFAULT 0,
+		"scope" text NOT NULL,
+		"condition" text NOT NULL,
+		"days" integer NOT NULL,
+		"grace_days" integer NOT NULL DEFAULT 7,
+		"action" text NOT NULL DEFAULT 'files',
+		"library_id" text REFERENCES "libraries"("id") ON DELETE CASCADE,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "cleanup_items" (
+		"id" text PRIMARY KEY NOT NULL,
+		"rule_id" text REFERENCES "cleanup_rules"("id") ON DELETE SET NULL,
+		"kind" text NOT NULL,
+		"target_id" text NOT NULL,
+		"media_id" text NOT NULL,
+		"title" text NOT NULL,
+		"size" integer NOT NULL DEFAULT 0,
+		"due_at" text NOT NULL,
+		"deleted_at" text,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "cleanup_keeps" (
+		"kind" text NOT NULL,
+		"media_id" text NOT NULL,
+		"created_at" text NOT NULL,
+		PRIMARY KEY ("kind", "media_id")
+	)`,
+	`CREATE TABLE IF NOT EXISTS "watchlist_accounts" (
+		"id" text PRIMARY KEY NOT NULL,
+		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"provider" text NOT NULL,
+		"username" text,
+		"access_token" text NOT NULL,
+		"refresh_token" text,
+		"token_expires_at" text,
+		"enabled" integer NOT NULL DEFAULT 1,
+		"request_movies" integer NOT NULL DEFAULT 1,
+		"request_series" integer NOT NULL DEFAULT 1,
+		"last_synced_at" text,
+		"last_issue" text,
+		"created_at" text NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS "watchlist_items" (
+		"account_id" text NOT NULL REFERENCES "watchlist_accounts"("id") ON DELETE CASCADE,
+		"external_key" text NOT NULL,
+		"title" text NOT NULL,
+		"outcome" text NOT NULL,
+		"handled_at" text NOT NULL,
+		PRIMARY KEY ("account_id", "external_key")
+	)`,
+	`CREATE TABLE IF NOT EXISTS "media_reports" (
+		"id" text PRIMARY KEY NOT NULL,
+		"movie_id" text REFERENCES "movies"("id") ON DELETE CASCADE,
+		"series_id" text REFERENCES "series"("id") ON DELETE CASCADE,
+		"album_id" text REFERENCES "albums"("id") ON DELETE CASCADE,
+		"season_number" integer,
+		"episode_number" integer,
+		"kind" text NOT NULL,
+		"message" text,
+		"status" text NOT NULL DEFAULT 'open',
+		"answer" text,
+		"reported_by" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"closed_by" text REFERENCES "user"("id") ON DELETE SET NULL,
+		"created_at" text NOT NULL,
+		"closed_at" text
+	)`,
+	`CREATE TABLE IF NOT EXISTS "notification_connections" (
+		"id" text PRIMARY KEY NOT NULL,
+		"user_id" text REFERENCES "user"("id") ON DELETE CASCADE,
+		"name" text NOT NULL,
+		"provider" text NOT NULL,
+		"enabled" integer NOT NULL DEFAULT 1,
+		"events" text NOT NULL,
+		"config" text NOT NULL,
+		"consecutive_failures" integer NOT NULL DEFAULT 0,
+		"disabled_until" text,
+		"last_success_at" text,
+		"last_attempt_at" text,
+		"last_error" text,
+		"created_at" text NOT NULL,
+		"updated_at" text NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "notification_deliveries" (
+		"id" text PRIMARY KEY NOT NULL,
+		"connection_id" text NOT NULL REFERENCES "notification_connections"("id") ON DELETE CASCADE,
+		"event" text NOT NULL,
+		"ok" integer NOT NULL,
+		"status_code" integer,
+		"error" text,
+		"duration_ms" integer,
+		"message" text,
+		"created_at" text NOT NULL
+	)`,
+
+	// --- Music library (schema v180) -------------------------------------
+	// Additive: nothing else references these tables yet, and no existing
+	// table is rebuilt. `media_items` is the shared identity row the music
+	// kinds hang off so cross-cutting tables stop growing a nullable FK pair
+	// per kind (docs: skill cinephage, references/media-kinds.md).
+	`CREATE TABLE IF NOT EXISTS "media_items" (
+		"id" text PRIMARY KEY NOT NULL,
+		"kind" text NOT NULL,
+		"title" text NOT NULL,
+		"sort_title" text,
+		"year" integer,
+		"path" text,
+		"library_id" text REFERENCES "libraries"("id") ON DELETE SET NULL,
+		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
+		"monitored" integer DEFAULT true,
+		"provider_refs" text,
+		"added" text,
+		"updated_at" text
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "artists" (
+		"id" text PRIMARY KEY NOT NULL,
+		"mbid" text,
+		"name" text NOT NULL,
+		"sort_name" text,
+		"disambiguation" text,
+		"artist_type" text,
+		"country" text,
+		"genres" text,
+		"overview" text,
+		"image_path" text,
+		"monitored" integer DEFAULT true,
+		"library_id" text REFERENCES "libraries"("id") ON DELETE SET NULL,
+		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
+		"quality_profile_id" text,
+		"added" text,
+		"refreshed_at" text,
+		"link_state" text
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "albums" (
+		"id" text PRIMARY KEY NOT NULL,
+		"media_item_id" text NOT NULL REFERENCES "media_items"("id") ON DELETE CASCADE,
+		"artist_id" text NOT NULL REFERENCES "artists"("id") ON DELETE CASCADE,
+		"mbid" text,
+		"release_mbid" text,
+		"title" text NOT NULL,
+		"sort_title" text,
+		"year" integer,
+		"release_date" text,
+		"primary_type" text,
+		"secondary_types" text,
+		"status" text,
+		"label_name" text,
+		"catalog_number" text,
+		"barcode" text,
+		"country" text,
+		"media_count" integer,
+		"track_count" integer,
+		"duration" integer,
+		"cover_path" text,
+		"genres" text,
+		"path" text,
+		"library_id" text REFERENCES "libraries"("id") ON DELETE SET NULL,
+		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
+		"monitored" integer DEFAULT true,
+		"has_file" integer DEFAULT false,
+		"stream_source" text,
+		"quality_profile_id" text,
+		"added" text,
+		"refreshed_at" text,
+		"last_searched_at" text
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "tracks" (
+		"id" text PRIMARY KEY NOT NULL,
+		"album_id" text NOT NULL REFERENCES "albums"("id") ON DELETE CASCADE,
+		"recording_mbid" text,
+		"title" text NOT NULL,
+		"artist_credit" text,
+		"disc_number" integer DEFAULT 1,
+		"track_number" integer,
+		"position" integer,
+		"duration" integer,
+		"explicit" integer DEFAULT false,
+		"has_file" integer DEFAULT false,
+		"monitored" integer NOT NULL DEFAULT 1,
+		"stream_video_id" text,
+		"stream_miss_at" integer,
+		"added" text
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "track_files" (
+		"id" text PRIMARY KEY NOT NULL,
+		"album_id" text NOT NULL REFERENCES "albums"("id") ON DELETE CASCADE,
+		"track_id" text REFERENCES "tracks"("id") ON DELETE SET NULL,
+		"relative_path" text NOT NULL,
+		"size_bytes" integer,
+		"format" text,
+		"bitrate_kbps" integer,
+		"bit_depth" integer,
+		"sample_rate_hz" integer,
+		"channels" integer,
+		"duration" integer,
+		"added" text
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_import_jobs" (
+		"id" text PRIMARY KEY NOT NULL,
+		"url" text NOT NULL,
+		"recipe" text NOT NULL,
+		"phase" text NOT NULL,
+		"progress" text NOT NULL,
+		"summary" text,
+		"meta" text,
+		"result" text,
+		"error" text,
+		"created_at" text NOT NULL,
+		"updated_at" text NOT NULL
+	)`,
+
+	`CREATE INDEX IF NOT EXISTS "idx_music_import_jobs_created" ON "music_import_jobs" ("created_at")`,
+
+	`CREATE TABLE IF NOT EXISTS "music_lookup_cache" (
+		"key" text PRIMARY KEY NOT NULL,
+		"payload" text NOT NULL,
+		"fetched_at" text NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_scan_issues" (
+		"id" text PRIMARY KEY NOT NULL,
+		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE CASCADE,
+		"folder" text NOT NULL UNIQUE,
+		"album_title" text,
+		"artist_name" text,
+		"reason" text NOT NULL,
+		"status" text NOT NULL DEFAULT 'pending',
+		"first_seen_at" text NOT NULL,
+		"last_seen_at" text NOT NULL,
+		"resolved_at" text
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "track_stream_cache" (
+		"track_id" text PRIMARY KEY NOT NULL REFERENCES "tracks"("id") ON DELETE CASCADE,
+		"url" text NOT NULL,
+		"content_type" text NOT NULL,
+		"expires_at" integer NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "playback_progress" (
+		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"kind" text NOT NULL,
+		"file_id" text NOT NULL,
+		"position_ms" integer NOT NULL DEFAULT 0,
+		"duration_ms" integer NOT NULL DEFAULT 0,
+		"completed" integer NOT NULL DEFAULT 0,
+		"client_session_id" text,
+		"report_seq" integer NOT NULL DEFAULT 0,
+		"updated_at" text NOT NULL,
+		"created_at" text NOT NULL,
+		PRIMARY KEY ("user_id", "kind", "file_id")
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "media_segments" (
+		"id" text PRIMARY KEY NOT NULL,
+		"kind" text NOT NULL,
+		"file_id" text NOT NULL,
+		"type" text NOT NULL,
+		"start_sec" real NOT NULL,
+		"end_sec" real NOT NULL,
+		"source" text NOT NULL DEFAULT 'chapters',
+		"created_at" text NOT NULL,
+		"updated_at" text NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_catalog_artists" (
+		"mbid" text PRIMARY KEY NOT NULL,
+		"payload" blob NOT NULL,
+		"fetched_at" text NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_catalog_albums" (
+		"release_group_mbid" text PRIMARY KEY NOT NULL,
+		"artist_mbid" text NOT NULL,
+		"payload" blob NOT NULL,
+		"fetched_at" text NOT NULL
 	)`
 ];
 
@@ -1697,6 +2213,38 @@ const TABLE_DEFINITIONS: string[] = [
  * Index definitions for performance
  */
 const INDEX_DEFINITIONS: string[] = [
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_release_events_natural_key"
+		ON "release_events" ("media_type", "media_id", "kind", "region", "release_date", "source_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_release_events_media" ON "release_events" ("media_type", "media_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_release_events_date" ON "release_events" ("release_date")`,
+	`CREATE INDEX IF NOT EXISTS "idx_release_events_kind_date" ON "release_events" ("kind", "release_date")`,
+	`CREATE INDEX IF NOT EXISTS "idx_notification_deliveries_connection"
+		ON "notification_deliveries" ("connection_id", "created_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_notification_deliveries_created" ON "notification_deliveries" ("created_at")`,
+
+	// Music library (schema v180)
+	`CREATE INDEX IF NOT EXISTS "idx_media_items_kind" ON "media_items" ("kind")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_items_library" ON "media_items" ("library_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_items_monitored" ON "media_items" ("monitored")`,
+	`CREATE INDEX IF NOT EXISTS "idx_download_queue_media_item" ON "download_queue" ("media_item_id")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_artists_mbid" ON "artists" ("mbid")`,
+	`CREATE INDEX IF NOT EXISTS "idx_artists_library" ON "artists" ("library_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_artists_monitored" ON "artists" ("monitored")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_albums_media_item" ON "albums" ("media_item_id")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_albums_mbid_artist" ON "albums" ("mbid", "artist_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_albums_artist" ON "albums" ("artist_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_albums_library" ON "albums" ("library_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_albums_root_folder" ON "albums" ("root_folder_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_albums_monitored_hasfile" ON "albums" ("monitored", "has_file")`,
+	`CREATE INDEX IF NOT EXISTS "idx_albums_monitored_release_date" ON "albums" ("monitored", "release_date")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_tracks_album_disc_track"
+		ON "tracks" ("album_id", "disc_number", "track_number")`,
+	`CREATE INDEX IF NOT EXISTS "idx_tracks_album" ON "tracks" ("album_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_tracks_recording" ON "tracks" ("recording_mbid")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_track_files_album_path" ON "track_files" ("album_id", "relative_path")`,
+	`CREATE INDEX IF NOT EXISTS "idx_track_files_album" ON "track_files" ("album_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_track_files_track" ON "track_files" ("track_id")`,
+
 	`CREATE INDEX IF NOT EXISTS "idx_indexers_definition" ON "indexers" ("definition_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_indexers_enabled" ON "indexers" ("enabled")`,
 	`CREATE INDEX IF NOT EXISTS "idx_indexer_status_health" ON "indexer_status" ("health", "is_disabled")`,
@@ -1750,6 +2298,8 @@ const INDEX_DEFINITIONS: string[] = [
 	// v150 (dedupe first). Creating it here would fail on legacy DBs with
 	// duplicate rows, because INDEX_DEFINITIONS run before migrations.
 	`CREATE INDEX IF NOT EXISTS "idx_blocklist_movie" ON "blocklist" ("movie_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_blocklist_album" ON "blocklist" ("album_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_music_scan_issues_status" ON "music_scan_issues" ("status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_blocklist_series" ON "blocklist" ("series_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_blocklist_infohash" ON "blocklist" ("info_hash")`,
 	`CREATE INDEX IF NOT EXISTS "idx_cinephage_api_modules_enabled" ON "cinephage_api_modules" ("enabled")`,
@@ -1758,6 +2308,7 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_monitoring_history_movie" ON "monitoring_history" ("movie_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_monitoring_history_series" ON "monitoring_history" ("series_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_monitoring_history_episode" ON "monitoring_history" ("episode_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_monitoring_history_media_item" ON "monitoring_history" ("media_item_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_subtitles_movie" ON "subtitles" ("movie_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_subtitles_episode" ON "subtitles" ("episode_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_subtitles_movie_file" ON "subtitles" ("movie_file_id")`,
@@ -1770,6 +2321,9 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_smart_list_items_tmdb" ON "smart_list_items" ("tmdb_id", "media_type")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_list_items_in_library" ON "smart_list_items" ("in_library")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_list_items_position" ON "smart_list_items" ("smart_list_id", "position")`,
+	`CREATE INDEX IF NOT EXISTS "idx_smart_list_items_mbid" ON "smart_list_items" ("mbid", "media_type")`,
+	`CREATE INDEX IF NOT EXISTS "idx_smart_list_items_album" ON "smart_list_items" ("album_id")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_smart_list_items_list_mbid" ON "smart_list_items" ("smart_list_id", "mbid") WHERE "mbid" IS NOT NULL`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_list_refresh_history_list" ON "smart_list_refresh_history" ("smart_list_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_list_refresh_history_status" ON "smart_list_refresh_history" ("status")`,
 	// Stream extraction cache indexes
@@ -1865,9 +2419,21 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_metadata_conflicts_status" ON "metadata_conflicts" ("status")`,
 	// Request system indexes
 	`CREATE INDEX IF NOT EXISTS "idx_requests_media_status" ON "requests" ("media_type", "tmdb_id", "status")`,
+	`CREATE INDEX IF NOT EXISTS "idx_requests_media_mbid" ON "requests" ("media_type", "mbid", "status")`,
+	`CREATE INDEX IF NOT EXISTS "idx_requests_album" ON "requests" ("album_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_requests_requester_created" ON "requests" ("requested_by", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_requests_pending" ON "requests" ("status")`,
-	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`
+	`CREATE INDEX IF NOT EXISTS "idx_request_notifications_user_read" ON "request_notifications" ("user_id", "read_at")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_livetv_recordings_airing" ON "livetv_recordings" ("lineup_item_id", "start_time")`,
+	`CREATE INDEX IF NOT EXISTS "idx_livetv_recordings_status" ON "livetv_recordings" ("status", "start_time")`,
+	`CREATE INDEX IF NOT EXISTS "idx_cleanup_items_target" ON "cleanup_items" ("kind", "target_id")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_watchlist_accounts_user" ON "watchlist_accounts" ("user_id", "provider")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_reports_status" ON "media_reports" ("status", "created_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_reports_reporter" ON "media_reports" ("reported_by", "status")`,
+	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_segments_file" ON "media_segments" ("kind", "file_id")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_media_segments_unique" ON "media_segments" ("kind", "file_id", "type", "start_sec")`,
+	`CREATE INDEX IF NOT EXISTS "idx_music_catalog_albums_artist" ON "music_catalog_albums" ("artist_mbid")`
 ];
 
 /**

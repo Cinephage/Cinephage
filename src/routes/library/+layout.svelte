@@ -1,19 +1,14 @@
 <script lang="ts">
 	import { browser } from '$app/env';
-	import { beforeNavigate } from '$app/navigation';
-	import { resolve } from '$app/paths';
-	import { storeLibraryReturnTo } from '#lib/utils/libraryReturnNavigation.js';
+	import { afterNavigate, beforeNavigate, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
+	import { stripBase } from '#lib/paths.js';
+	import {
+		getMusicDetailOrigin,
+		storeLibraryReturnTo
+	} from '#lib/utils/libraryReturnNavigation.js';
 
-	let { children } = $props<{ children: import('svelte').Snippet }>();
-
-	function stripBase(pathname: string): string {
-		// resolve('') yields the base path without a leading slash (empty when no base).
-		const base = resolve('');
-		if (!base) return pathname;
-		const prefixed = `/${base}`;
-		if (pathname === prefixed) return '/';
-		return pathname.startsWith(prefixed) ? pathname.slice(prefixed.length) : pathname;
-	}
+	let { children }: { children: import('svelte').Snippet } = $props();
 
 	beforeNavigate(({ from, to, shallow, type }) => {
 		if (shallow && type === 'goto') return;
@@ -23,6 +18,14 @@
 		const currentSearch = window.location.search;
 		const targetPath = `${stripBase(to.url.pathname)}${to.url.search}${to.url.hash}`;
 		storeLibraryReturnTo(currentPath, currentSearch, targetPath);
+	});
+
+	// Kept on the history entry itself, so each step back still knows its own origin.
+	// A popstate restores that state, so only forward navigations set it.
+	afterNavigate(({ from, to, type }) => {
+		if ((type !== 'link' && type !== 'goto') || !from || !to) return;
+		const backTo = getMusicDetailOrigin(stripBase(from.url.pathname), stripBase(to.url.pathname));
+		if (backTo) void replaceState(to.url, { ...page.state, backTo });
 	});
 </script>
 

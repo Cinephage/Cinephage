@@ -6,7 +6,23 @@ import { pickBestMovieFile } from '#lib/shared/best-file.js';
 import { displayTitle as sharedDisplayTitle } from '#lib/shared/title-display.js';
 
 /** Desired quality tiers selectable for multi-quality mode. */
-export type DesiredQuality = '2160p' | '1080p' | '720p' | '480p';
+export const DESIRED_QUALITIES = ['2160p', '1080p', '720p', '480p'] as const;
+export type DesiredQuality = (typeof DESIRED_QUALITIES)[number];
+/** Whether a resolution is above a ceiling; what is not a known resolution never is. */
+export function isAboveResolution(
+	resolution: string | null | undefined,
+	ceiling: DesiredQuality | null | undefined
+): boolean {
+	const rank = (DESIRED_QUALITIES as readonly (string | null | undefined)[]).indexOf(resolution);
+	return !!ceiling && rank !== -1 && rank < DESIRED_QUALITIES.indexOf(ceiling);
+}
+
+export const DESIRED_QUALITY_LABELS: Record<DesiredQuality, string> = {
+	'2160p': '2160p (4K)',
+	'1080p': '1080p (Full HD)',
+	'720p': '720p (HD)',
+	'480p': '480p (SD)'
+};
 
 export interface Subtitle {
 	id: string;
@@ -82,7 +98,8 @@ export interface LibraryMovie {
 	title: string;
 	originalTitle: string | null;
 	year: number | null;
-	overview: string | null;
+	/** Only detail payloads carry it; the list omits it to keep the page small. */
+	overview?: string | null;
 	posterPath: string | null;
 	backdropPath: string | null;
 	runtime: number | null;
@@ -95,6 +112,8 @@ export interface LibraryMovie {
 	scoringProfileId: string | null;
 	/** Desired qualities for multi-quality mode (null/empty = single-quality). */
 	desiredQualities?: DesiredQuality[] | null;
+	/** Nothing above it is downloaded; null = no ceiling. */
+	maxResolution?: DesiredQuality | null;
 	monitored: boolean | null;
 	minimumAvailability: string | null;
 	wantsSubtitles: boolean | null;
@@ -145,6 +164,10 @@ export interface LibrarySeries {
 	rootFolderPath: string | null;
 	missingRootFolder?: boolean;
 	scoringProfileId: string | null;
+	/** The only resolution to download; null = whatever the profile allows. */
+	desiredResolution?: DesiredQuality | null;
+	/** Nothing above it is downloaded; null = no ceiling. */
+	maxResolution?: DesiredQuality | null;
 	monitored: boolean | null;
 	partiallyMonitored?: boolean;
 	seasonFolder: boolean | null;

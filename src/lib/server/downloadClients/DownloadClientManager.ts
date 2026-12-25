@@ -4,11 +4,19 @@
  */
 
 import { db } from '#lib/server/db/index.js';
-import { downloadClients as downloadClientsTable } from '#lib/server/db/schema.js';
-import { eq } from 'drizzle-orm';
+import {
+	downloadClients as downloadClientsTable,
+	downloadQueue as downloadQueueTable
+} from '#lib/server/db/schema.js';
+import { and, desc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { createChildLogger } from '#lib/logging/index.js';
 import { decryptDebridToken } from '#lib/server/crypto/debridTokenCrypto.js';
+import { publishHealthIssue } from '#lib/server/notifications/core/app-events.js';
+import {
+	TransitionLatch,
+	downloadClientHealthSignal
+} from '#lib/server/notifications/core/transitions.js';
 import {
 	decryptCredential,
 	encryptCredential,
@@ -16,6 +24,9 @@ import {
 } from '#lib/server/crypto/credentialsCrypto.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
+
+/** Edge detector for the `health_issue` notification, keyed by client id. */
+const downloadClientHealthLatch = new TransitionLatch();
 
 /** AAD purposes for the two credential columns this manager owns. */
 const DL_PASSWORD_PURPOSE = 'dl-client-password';
@@ -49,6 +60,40 @@ function decryptStoredDebridToken(
 	return decryptDebridToken(stored);
 }
 
+/** Providers with no API-side way to find a magnet/transfer by info-hash
+ * (see DebridCapability.findStoredProviderItemId's doc comment) - lookups
+ * for these are served from Cinephage's own download_queue history instead.
+ */
+const HASH_LOOKUP_LESS_DEBRID_IMPLEMENTATIONS = new Set(['alldebrid', 'premiumize']);
+
+/**
+ * The most recent debrid row for this client+hash that actually completed
+ * submission (downloadId holds the real provider item id once set by
+ * completeDebridSubmission - the `debrid-intent:` placeholder from
+ * prepareDebridSubmissionIntent means "not yet confirmed", not a real id).
+ */
+async function findStoredDebridProviderItemId(
+	clientId: string,
+	infoHash: string
+): Promise<string | null> {
+	const rows = await db
+		.select({ downloadId: downloadQueueTable.downloadId })
+		.from(downloadQueueTable)
+		.where(
+			and(
+				eq(downloadQueueTable.downloadClientId, clientId),
+				eq(downloadQueueTable.infoHash, infoHash.toLowerCase()),
+				eq(downloadQueueTable.protocol, 'debrid')
+			)
+		)
+		.orderBy(desc(downloadQueueTable.addedAt))
+		.limit(5);
+	for (const row of rows) {
+		if (row.downloadId && !row.downloadId.startsWith('debrid-intent:')) return row.downloadId;
+	}
+	return null;
+}
+
 import type { IDownloadClient, DownloadClientConfig } from './core/interfaces';
 import type {
 	DownloadClient,
@@ -64,6 +109,7 @@ import { RTorrentClient } from './rtorrent/RTorrentClient';
 import { Aria2Client } from './aria2/Aria2Client';
 import { SABnzbdClient, type SABnzbdConfig } from './sabnzbd';
 import { NZBGetClient } from './nzbget';
+import { SlskdClient } from './slskd/SlskdClient';
 import {
 	createDebridAdapter,
 	isDebridError,
@@ -74,7 +120,7 @@ import {
 /**
  * Protocol type for download clients.
  */
-export type DownloadClientProtocol = 'torrent' | 'usenet' | 'debrid';
+export type DownloadClientProtocol = 'torrent' | 'usenet' | 'debrid' | 'soulseek';
 
 /**
  * Map implementation to protocol.
@@ -87,22 +133,43 @@ const IMPLEMENTATION_PROTOCOL_MAP: Record<string, DownloadClientProtocol> = {
 	aria2: 'torrent',
 	sabnzbd: 'usenet',
 	nzbget: 'usenet',
+	slskd: 'soulseek',
 	realdebrid: 'debrid',
-	torbox: 'debrid'
+	torbox: 'debrid',
+	debridlink: 'debrid',
+	alldebrid: 'debrid',
+	premiumize: 'debrid'
 };
 
 /**
  * Debrid implementations that use an API token instead of host/port connection.
  */
-const DEBRID_IMPLEMENTATIONS = new Set(['realdebrid', 'torbox']);
+const DEBRID_IMPLEMENTATIONS = new Set([
+	'realdebrid',
+	'torbox',
+	'debridlink',
+	'alldebrid',
+	'premiumize'
+]);
 
 /**
  * Canonical host/port values for debrid implementations (satisfy NOT NULL constraints).
  */
 const DEBRID_CANONICAL_ENDPOINTS: Record<string, { host: string; port: number }> = {
 	realdebrid: { host: 'api.real-debrid.com', port: 443 },
-	torbox: { host: 'api.torbox.app', port: 443 }
+	torbox: { host: 'api.torbox.app', port: 443 },
+	debridlink: { host: 'debrid-link.com', port: 443 },
+	alldebrid: { host: 'api.alldebrid.com', port: 443 },
+	premiumize: { host: 'www.premiumize.me', port: 443 }
 };
+
+/**
+ * Clients that authenticate with an API key carried in the password column,
+ * rather than a user/password pair.
+ */
+function usesPasswordAsApiKey(implementation: string): boolean {
+	return implementation === 'sabnzbd' || implementation === 'slskd';
+}
 
 type StoredDebridTokenResult =
 	{ success: true; apiToken: string } | { success: false; error: string };
@@ -140,6 +207,7 @@ const LEGACY_DOWNLOAD_CLIENT_SELECT = {
 	removeAfterImport: downloadClientsTable.removeAfterImport,
 	movieCategory: downloadClientsTable.movieCategory,
 	tvCategory: downloadClientsTable.tvCategory,
+	categoryMap: downloadClientsTable.categoryMap,
 	recentPriority: downloadClientsTable.recentPriority,
 	olderPriority: downloadClientsTable.olderPriority,
 	initialState: downloadClientsTable.initialState,
@@ -330,8 +398,10 @@ export class DownloadClientManager {
 			removeAfterImport: input.removeAfterImport ?? false,
 			allowMovies: isDebrid ? (input.allowMovies ?? true) : true,
 			allowTv: isDebrid ? (input.allowTv ?? true) : true,
+			allowMusic: isDebrid ? (input.allowMusic ?? true) : true,
 			movieCategory: isDebrid ? 'movies' : (input.movieCategory ?? 'movies'),
 			tvCategory: isDebrid ? 'tv' : (input.tvCategory ?? 'tv'),
+			categoryMap: !isDebrid && input.musicCategory ? { music: input.musicCategory } : null,
 			recentPriority: isDebrid ? 'normal' : (input.recentPriority ?? 'normal'),
 			olderPriority: isDebrid ? 'normal' : (input.olderPriority ?? 'normal'),
 			initialState: isDebrid ? 'start' : (input.initialState ?? 'start'),
@@ -372,8 +442,9 @@ export class DownloadClientManager {
 		// in the DB would otherwise slip past the schema's same-request check.
 		const nextAllowMovies = updates.allowMovies ?? existing.allowMovies;
 		const nextAllowTv = updates.allowTv ?? existing.allowTv;
-		if (nextAllowMovies === false && nextAllowTv === false) {
-			throw new Error('At least one content type (Movies or TV Shows) must be enabled');
+		const nextAllowMusic = updates.allowMusic ?? existing.allowMusic;
+		if (nextAllowMovies === false && nextAllowTv === false && nextAllowMusic === false) {
+			throw new Error('At least one content type (Movies, TV Shows or Music) must be enabled');
 		}
 
 		const updateData: Record<string, unknown> = {
@@ -409,8 +480,16 @@ export class DownloadClientManager {
 		}
 		if (updates.allowMovies !== undefined) updateData.allowMovies = updates.allowMovies;
 		if (updates.allowTv !== undefined) updateData.allowTv = updates.allowTv;
+		if (updates.allowMusic !== undefined) updateData.allowMusic = updates.allowMusic;
 		if (updates.movieCategory !== undefined) updateData.movieCategory = updates.movieCategory;
 		if (updates.tvCategory !== undefined) updateData.tvCategory = updates.tvCategory;
+		if (updates.musicCategory !== undefined) {
+			// An empty field removes the category; other kinds in the map stay.
+			const categoryMap = { ...existing.categoryMap };
+			if (updates.musicCategory) categoryMap.music = updates.musicCategory;
+			else delete categoryMap.music;
+			updateData.categoryMap = categoryMap;
+		}
 		if (updates.recentPriority !== undefined) updateData.recentPriority = updates.recentPriority;
 		if (updates.olderPriority !== undefined) updateData.olderPriority = updates.olderPriority;
 		if (updates.initialState !== undefined) updateData.initialState = updates.initialState;
@@ -560,7 +639,7 @@ export class DownloadClientManager {
 			username: clientConfig.username,
 			password: clientConfig.password,
 			implementation: clientConfig.implementation,
-			apiKey: clientConfig.implementation === 'sabnzbd' ? clientConfig.password : undefined
+			apiKey: usesPasswordAsApiKey(clientConfig.implementation) ? clientConfig.password : undefined
 		});
 
 		if (result.success) {
@@ -612,7 +691,7 @@ export class DownloadClientManager {
 			username: overrides.username ?? clientConfig.username,
 			password: effectivePassword,
 			implementation,
-			apiKey: implementation === 'sabnzbd' ? effectivePassword : undefined,
+			apiKey: usesPasswordAsApiKey(implementation) ? effectivePassword : undefined,
 			apiToken: effectiveApiToken
 		});
 
@@ -664,10 +743,9 @@ export class DownloadClientManager {
 			seedTimeLimit:
 				config.implementation === 'rtorrent' ? (config.seedTimeLimit ?? undefined) : undefined,
 			// For SABnzbd, the API key is stored in the password field
-			apiKey:
-				this.normalizeImplementation(config.implementation) === 'sabnzbd'
-					? config.password
-					: undefined,
+			apiKey: usesPasswordAsApiKey(this.normalizeImplementation(config.implementation))
+				? config.password
+				: undefined,
 			downloadPathLocal: config.downloadPathLocal ?? null,
 			downloadPathRemote: config.downloadPathRemote ?? null,
 			tempPathLocal: config.tempPathLocal ?? null,
@@ -732,6 +810,20 @@ export class DownloadClientManager {
 	}
 
 	/**
+	 * Whether nothing can be grabbed with a protocol for now, whatever the
+	 * release: no client is enabled for it, or the one in charge does not answer.
+	 */
+	async isProtocolUnavailable(protocol: DownloadClientProtocol): Promise<boolean> {
+		const selected = await this.getClientForProtocol(protocol);
+		if (!selected) {
+			const clients = protocol === 'torrent' ? await this.getClients() : [];
+			return !clients.some((c) => c.enabled && DEBRID_IMPLEMENTATIONS.has(c.implementation));
+		}
+		if ((selected.client.status?.health ?? 'healthy') === 'healthy') return false;
+		return !(await this.testClientById(selected.client.id)).success;
+	}
+
+	/**
 	 * Select an enabled debrid client with a usable stored token.
 	 *
 	 * Debrid adapters intentionally do not implement IDownloadClient, so they
@@ -742,7 +834,7 @@ export class DownloadClientManager {
 	 */
 	async getDebridClientForAcquisition(
 		preferredClientId?: string,
-		mediaType?: 'movie' | 'tv'
+		mediaType?: 'movie' | 'tv' | 'music'
 	): Promise<{ client: DownloadClient; adapter: DebridAdapter } | undefined> {
 		const clients = (await this.getClients())
 			.filter(
@@ -750,7 +842,10 @@ export class DownloadClientManager {
 					client.enabled &&
 					DEBRID_IMPLEMENTATIONS.has(client.implementation) &&
 					(!preferredClientId || client.id === preferredClientId) &&
-					(!mediaType || (mediaType === 'movie' ? client.allowMovies : client.allowTv) !== false)
+					(!mediaType ||
+						{ movie: client.allowMovies, tv: client.allowTv, music: client.allowMusic }[
+							mediaType
+						] !== false)
 			)
 			.sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
 
@@ -764,7 +859,13 @@ export class DownloadClientManager {
 				tokenLoader: async () => {
 					const token = await this.loadStoredDebridToken(client.id);
 					return token.success ? token.apiToken : null;
-				}
+				},
+				...(HASH_LOOKUP_LESS_DEBRID_IMPLEMENTATIONS.has(implementation)
+					? {
+							findStoredProviderItemId: (infoHash) =>
+								findStoredDebridProviderItemId(client.id, infoHash)
+						}
+					: {})
 			});
 			return { client, adapter };
 		}
@@ -818,6 +919,9 @@ export class DownloadClientManager {
 
 			case 'nzbget':
 				return new NZBGetClient(config);
+
+			case 'slskd':
+				return new SlskdClient(config);
 
 			// Future implementations
 
@@ -910,6 +1014,7 @@ export class DownloadClientManager {
 					updatedAt: now
 				})
 				.where(eq(downloadClientsTable.id, id));
+			downloadClientHealthLatch.observe(id, 'recovered');
 		} catch (error) {
 			if (this.isMissingDownloadClientHealthColumnsError(error)) {
 				this.downloadClientHealthColumnsAvailable = false;
@@ -934,6 +1039,8 @@ export class DownloadClientManager {
 		try {
 			const [row] = await db
 				.select({
+					name: downloadClientsTable.name,
+					health: downloadClientsTable.health,
 					consecutiveFailures: downloadClientsTable.consecutiveFailures,
 					lastFailure: downloadClientsTable.lastFailure
 				})
@@ -943,7 +1050,11 @@ export class DownloadClientManager {
 			const previousFailures = row?.consecutiveFailures ?? 0;
 			const lastFailureTime = row?.lastFailure ? new Date(row.lastFailure).getTime() : 0;
 			const nowTime = Date.now();
+			// The time gate debounces repeated reports of one ongoing outage. After a
+			// success resets the count, the next failure is a new outage and must count
+			// even if it lands inside the window of the previous failure.
 			const shouldIncrementConsecutive =
+				previousFailures === 0 ||
 				!lastFailureTime ||
 				nowTime - lastFailureTime >= DOWNLOAD_CLIENT_FAILURE_INCREMENT_INTERVAL_MS;
 			const consecutiveFailures = shouldIncrementConsecutive
@@ -963,6 +1074,19 @@ export class DownloadClientManager {
 					updatedAt: now
 				})
 				.where(eq(downloadClientsTable.id, id));
+
+			// Fire once on the crossing into failing, seeded from the persisted
+			// health so a restart does not re-report a client that was already down.
+			if (
+				row &&
+				downloadClientHealthLatch.observe(
+					id,
+					downloadClientHealthSignal(health),
+					downloadClientHealthSignal(row.health as DownloadClientHealth | null)
+				)
+			) {
+				publishHealthIssue({ source: 'download_client', name: row.name, message });
+			}
 		} catch (error) {
 			if (this.isMissingDownloadClientHealthColumnsError(error)) {
 				this.downloadClientHealthColumnsAvailable = false;
@@ -1001,8 +1125,10 @@ export class DownloadClientManager {
 			removeAfterImport: !!row.removeAfterImport,
 			allowMovies: row.allowMovies ?? true,
 			allowTv: row.allowTv ?? true,
+			allowMusic: row.allowMusic ?? true,
 			movieCategory: row.movieCategory ?? 'movies',
 			tvCategory: row.tvCategory ?? 'tv',
+			categoryMap: (row.categoryMap as Record<string, string> | null) ?? null,
 			recentPriority: (row.recentPriority as 'normal' | 'high' | 'force') ?? 'normal',
 			olderPriority: (row.olderPriority as 'normal' | 'high' | 'force') ?? 'normal',
 			initialState: (row.initialState as 'start' | 'pause' | 'force') ?? 'start',

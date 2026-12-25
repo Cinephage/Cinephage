@@ -21,6 +21,9 @@
 		onUpgrade: boolean;
 		onRename: boolean;
 		onDelete: boolean;
+		plexSignIn: boolean;
+		jellyfinSignIn: boolean;
+		embySignIn: boolean;
 		pathMappings: MediaBrowserPathMapping[];
 	}
 
@@ -62,6 +65,9 @@
 	let onUpgrade = $state(true);
 	let onRename = $state(true);
 	let onDelete_ = $state(true);
+	let plexSignIn = $state(false);
+	let jellyfinSignIn = $state(false);
+	let embySignIn = $state(false);
 
 	// Form state - Path mappings
 	let pathMappings = $state<MediaBrowserPathMapping[]>([]);
@@ -90,6 +96,9 @@
 			onUpgrade = server?.onUpgrade ?? true;
 			onRename = server?.onRename ?? true;
 			onDelete_ = server?.onDelete ?? true;
+			plexSignIn = server?.plexSignIn ?? false;
+			jellyfinSignIn = server?.jellyfinSignIn ?? false;
+			embySignIn = server?.embySignIn ?? false;
 			pathMappings = server?.pathMappings ? [...server.pathMappings] : [];
 			testResult = null;
 		}
@@ -140,6 +149,9 @@
 			onUpgrade,
 			onRename,
 			onDelete: onDelete_,
+			plexSignIn: serverType === 'plex' && plexSignIn,
+			jellyfinSignIn: serverType === 'jellyfin' && jellyfinSignIn,
+			embySignIn: serverType === 'emby' && embySignIn,
 			pathMappings: pathMappings.filter((m) => m.localPath && m.remotePath)
 		};
 		return data;
@@ -278,9 +290,9 @@
 							{m.mediaBrowser_nameLength({ current: name.length, max: MAX_NAME_LENGTH })}
 						</span>
 						{#if nameTooLong}
-							<span class="label-text-alt text-xs text-error"
-								>{m.mediaBrowser_nameTooLong({ max: MAX_NAME_LENGTH })}</span
-							>
+							<span class="label-text-alt text-xs text-error">
+								{m.mediaBrowser_nameTooLong({ max: MAX_NAME_LENGTH })}
+							</span>
 						{/if}
 					</div>
 				</div>
@@ -371,6 +383,32 @@
 					label={m.mediaBrowser_event_delete()}
 					description={m.mediaBrowser_event_deleteDesc()}
 				/>
+
+				{#if serverType === 'plex'}
+					<SectionHeader title={m.mediaBrowser_signInSection()} />
+
+					<ToggleSetting
+						bind:checked={plexSignIn}
+						label={m.mediaBrowser_plexSignIn()}
+						description={m.mediaBrowser_plexSignInDesc()}
+					/>
+				{:else if serverType === 'jellyfin'}
+					<SectionHeader title={m.mediaBrowser_signInSection()} />
+
+					<ToggleSetting
+						bind:checked={jellyfinSignIn}
+						label={m.mediaBrowser_jellyfinSignIn()}
+						description={m.mediaBrowser_jellyfinSignInDesc()}
+					/>
+				{:else if serverType === 'emby'}
+					<SectionHeader title={m.mediaBrowser_signInSection()} />
+
+					<ToggleSetting
+						bind:checked={embySignIn}
+						label={m.mediaBrowser_embySignIn()}
+						description={m.mediaBrowser_embySignInDesc()}
+					/>
+				{/if}
 			</div>
 		</div>
 
@@ -447,9 +485,9 @@
 		<!-- Actions -->
 		<div class="modal-action">
 			{#if mode === 'edit' && onDelete}
-				<button class="btn mr-auto btn-outline btn-error" onclick={onDelete}
-					>{m.action_delete()}</button
-				>
+				<button class="btn mr-auto btn-outline btn-error" onclick={onDelete}>
+					{m.action_delete()}
+				</button>
 			{/if}
 
 			<button

@@ -26,7 +26,8 @@ import {
 	series,
 	seasons,
 	episodes,
-	rootFolders
+	rootFolders,
+	scoringProfiles
 } from '#lib/server/db/schema.js';
 import { createTestUser } from '../../../test/fixtures/auth.js';
 
@@ -77,6 +78,10 @@ const seriesDetails = {
 	]
 };
 
+const placeholderMovie = vi.hoisted(() => vi.fn());
+const placeholderSeries = vi.hoisted(() => vi.fn());
+const placeholderRemoveMovie = vi.hoisted(() => vi.fn());
+const placeholderRemoveSeries = vi.hoisted(() => vi.fn());
 const addMovieToLibrary = vi.hoisted(() => vi.fn());
 const addSeriesToLibrary = vi.hoisted(() => vi.fn());
 const triggerMovieSearch = vi.hoisted(() => vi.fn(async () => ({ triggered: true })));
@@ -95,6 +100,13 @@ vi.mock('#lib/server/library/LibraryAddService.js', () => ({
 }));
 
 vi.mock('#lib/server/library/add/add-movie.js', () => ({ addMovieToLibrary }));
+vi.mock('#lib/server/streaming/stream-placeholders.js', () => ({
+	createMoviePlaceholder: placeholderMovie,
+	createEpisodePlaceholders: placeholderSeries,
+	removeMoviePlaceholders: placeholderRemoveMovie,
+	removeEpisodePlaceholders: placeholderRemoveSeries,
+	isStreamPlaceholderAvailable: vi.fn(async () => true)
+}));
 vi.mock('#lib/server/library/add/add-series.js', () => ({ addSeriesToLibrary }));
 vi.mock('#lib/server/blocked-media/service.js', () => ({
 	blockedMediaService: { isBlocked: vi.fn(async () => false) }
@@ -298,7 +310,8 @@ describe('create validation order', () => {
 		await getRequestSettingsService().saveRequestSettings({
 			defaultQuotas: {
 				movie: { limit: 1, days: 30 },
-				tv: { limit: null, days: null }
+				tv: { limit: null, days: null },
+				music: { limit: null, days: null }
 			}
 		});
 		const svc = getRequestService();
@@ -312,7 +325,8 @@ describe('create validation order', () => {
 		await getRequestSettingsService().saveRequestSettings({
 			defaultQuotas: {
 				movie: { limit: null, days: null },
-				tv: { limit: 2, days: 30 }
+				tv: { limit: 2, days: 30 },
+				music: { limit: null, days: null }
 			},
 			tvQuotaUnit: 'episodes'
 		});
@@ -395,7 +409,8 @@ describe('post-review hardening', () => {
 		await getRequestSettingsService().saveRequestSettings({
 			defaultQuotas: {
 				movie: { limit: null, days: null },
-				tv: { limit: 2, days: 30 }
+				tv: { limit: 2, days: 30 },
+				music: { limit: null, days: null }
 			},
 			tvQuotaUnit: 'episodes'
 		});
@@ -417,7 +432,8 @@ describe('post-review hardening', () => {
 		await getRequestSettingsService().saveRequestSettings({
 			defaultQuotas: {
 				movie: { limit: null, days: null },
-				tv: { limit: 1, days: 30 }
+				tv: { limit: 1, days: 30 },
+				music: { limit: null, days: null }
 			},
 			tvQuotaUnit: 'seasons'
 		});
@@ -476,7 +492,8 @@ describe('post-review hardening', () => {
 		await getRequestSettingsService().saveRequestSettings({
 			defaultQuotas: {
 				movie: { limit: 1, days: 30 },
-				tv: { limit: null, days: null }
+				tv: { limit: null, days: null },
+				music: { limit: null, days: null }
 			}
 		});
 		const svc = getRequestService();
@@ -571,7 +588,7 @@ describe('auto-approve resolution', () => {
 
 	it('honors the global auto-approve setting per media type', async () => {
 		await getRequestSettingsService().saveRequestSettings({
-			autoApprove: { movie: true, series: false }
+			autoApprove: { movie: true, series: false, music: false }
 		});
 		const svc = getRequestService();
 
@@ -680,6 +697,337 @@ describe('approve', () => {
 
 		const cancelled = await svc.cancel(created.id, viewer());
 		expect(cancelled.status).toBe('cancelled');
+	});
+});
+
+describe('stream while downloading', () => {
+	const admin = () => ({ id: adminId, role: 'admin' as const });
+
+	beforeEach(async () => {
+		// An earlier case leaves fetchSeriesDetails overridden with a single season.
+		const { fetchSeriesDetails } = await import('#lib/server/library/LibraryAddService.js');
+		vi.mocked(fetchSeriesDetails).mockResolvedValue(seriesDetails as never);
+		placeholderMovie.mockReset().mockResolvedValue({ written: true, count: 1, fileId: 'ph-1' });
+		placeholderSeries.mockReset().mockResolvedValue({ written: true, count: 1, fileIds: [] });
+		placeholderRemoveMovie.mockReset().mockResolvedValue(1);
+		placeholderRemoveSeries.mockReset().mockResolvedValue(1);
+	});
+
+	it('stores streamNow and writes a movie placeholder on approval without fulfilling the request', async () => {
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, streamNow: true });
+		expect(created.streamNow).toBe(true);
+		expect(placeholderMovie).not.toHaveBeenCalled();
+
+		const approved = await svc.approve(created.id, admin());
+		expect(approved.status).toBe('approved');
+		expect(placeholderMovie).toHaveBeenCalledWith('movie-added-42');
+	});
+
+	it('leaves download-only requests without a placeholder', async () => {
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
+		expect(created.streamNow).toBe(false);
+
+		await svc.approve(created.id, admin());
+		expect(placeholderMovie).not.toHaveBeenCalled();
+	});
+
+	it('writes series placeholders for the requested scope', async () => {
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), {
+			mediaType: 'series',
+			tmdbId: 77,
+			seasons: [1],
+			streamNow: true
+		});
+		await svc.approve(created.id, admin());
+		expect(placeholderSeries).toHaveBeenCalledWith('series-added-77', {
+			seasons: [1],
+			episodes: []
+		});
+	});
+
+	it('removes placeholders when an approved streamNow request is declined', async () => {
+		testDb.db
+			.insert(movies)
+			.values({
+				id: 'm-existing',
+				tmdbId: 42,
+				title: 'Test Movie',
+				path: 'folder-m-existing',
+				hasFile: false,
+				monitored: false
+			})
+			.run();
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, streamNow: true });
+		const approved = await svc.approve(created.id, admin());
+		expect(approved.movieId).toBe('m-existing');
+
+		await svc.decline(created.id, admin(), 'no');
+		expect(placeholderRemoveMovie).toHaveBeenCalledWith('m-existing');
+	});
+
+	it('does not remove placeholders when a pending streamNow request is declined', async () => {
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, streamNow: true });
+		await svc.decline(created.id, admin(), 'no');
+		expect(placeholderRemoveMovie).not.toHaveBeenCalled();
+	});
+
+	it('keeps the approval alive when the placeholder write throws', async () => {
+		placeholderMovie.mockRejectedValueOnce(new Error('disk full'));
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, streamNow: true });
+		const approved = await svc.approve(created.id, admin());
+		expect(approved.status).toBe('approved');
+	});
+});
+
+describe('quality profile choice', () => {
+	const admin = () => ({ id: adminId, role: 'admin' as const });
+
+	beforeEach(() => {
+		testDb.db.delete(scoringProfiles).run();
+		testDb.db
+			.insert(scoringProfiles)
+			.values([
+				{ id: 'uhd', name: 'UHD', minResolution: '2160p', maxResolution: '2160p' },
+				{ id: 'hd', name: 'HD', description: '1080p only', maxResolution: '1080p' },
+				{ id: 'other', name: 'Other', isDefault: true },
+				{ id: 'tunes', name: 'Tunes', mediaKind: 'music' }
+			])
+			.run();
+	});
+
+	async function allow(ids: string[]) {
+		await getRequestSettingsService().saveRequestSettings({ selectableScoringProfileIds: ids });
+	}
+
+	it('offers viewers nothing until the admin allows profiles, then only those, in order', async () => {
+		const svc = getRequestService();
+		expect(await svc.getSelectableProfiles(await svc.getQualityLimits(viewer()))).toEqual([]);
+
+		await allow(['uhd', 'hd', 'tunes', 'gone']);
+		const offered = await svc.getSelectableProfiles(await svc.getQualityLimits(viewer()));
+		expect(offered.map((p) => p.id)).toEqual(['uhd', 'hd']);
+		expect(offered[0]).toMatchObject({ minResolution: '2160p', maxResolution: '2160p' });
+	});
+
+	it('offers admins every video profile', async () => {
+		const svc = getRequestService();
+		const offered = await svc.getSelectableProfiles(await svc.getQualityLimits(admin()));
+		expect(offered.map((p) => p.id)).toEqual(['hd', 'other', 'uhd']);
+	});
+
+	it('refuses a viewer pick outside the allowlist', async () => {
+		const svc = getRequestService();
+		await expect(
+			svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, scoringProfileId: 'uhd' })
+		).rejects.toMatchObject({ code: 'profile_not_allowed', statusCode: 403 });
+
+		await allow(['hd']);
+		await expect(
+			svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, scoringProfileId: 'uhd' })
+		).rejects.toMatchObject({ code: 'profile_not_allowed' });
+		await expect(
+			svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, scoringProfileId: 'tunes' })
+		).rejects.toMatchObject({ code: 'profile_not_allowed' });
+	});
+
+	it('stores an allowed viewer pick and adds the movie with it on approval', async () => {
+		await allow(['uhd']);
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), {
+			mediaType: 'movie',
+			tmdbId: 42,
+			scoringProfileId: 'uhd'
+		});
+		expect(created.scoringProfileId).toBe('uhd');
+
+		await svc.approve(created.id, admin());
+		expect(addMovieToLibrary).toHaveBeenCalledWith(
+			expect.objectContaining({ tmdbId: 42, scoringProfileId: 'uhd' })
+		);
+	});
+
+	it('adds a series with the picked profile', async () => {
+		// An earlier test leaves a persistent TMDB override behind.
+		const { fetchSeriesDetails } = await import('#lib/server/library/LibraryAddService.js');
+		vi.mocked(fetchSeriesDetails).mockResolvedValue(seriesDetails as never);
+		await allow(['hd']);
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), {
+			mediaType: 'series',
+			tmdbId: 77,
+			seasons: [1],
+			scoringProfileId: 'hd'
+		});
+		await svc.approve(created.id, admin());
+		expect(addSeriesToLibrary).toHaveBeenCalledWith(
+			expect.objectContaining({ tmdbId: 77, scoringProfileId: 'hd' })
+		);
+	});
+
+	it('keeps the old default behavior when no profile is picked', async () => {
+		await allow(['uhd']);
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
+		expect(created.scoringProfileId).toBeNull();
+		await svc.approve(created.id, admin());
+		expect(addMovieToLibrary).toHaveBeenCalledWith(
+			expect.objectContaining({ scoringProfileId: undefined })
+		);
+	});
+
+	it('lets admins pick any video profile but not an unknown one', async () => {
+		const svc = getRequestService();
+		const created = await svc.create(admin(), {
+			mediaType: 'movie',
+			tmdbId: 42,
+			scoringProfileId: 'other'
+		});
+		expect(created.scoringProfileId).toBe('other');
+		await expect(
+			svc.create(admin(), { mediaType: 'movie', tmdbId: 43, scoringProfileId: 'nope' })
+		).rejects.toMatchObject({ code: 'invalid_profile', statusCode: 400 });
+	});
+
+	it('limits a request to the resolution picked, among those the admin offers', async () => {
+		const { fetchSeriesDetails } = await import('#lib/server/library/LibraryAddService.js');
+		vi.mocked(fetchSeriesDetails).mockResolvedValue(seriesDetails as never);
+		const svc = getRequestService();
+		const movie = { mediaType: 'movie' as const, tmdbId: 42, desiredResolution: '1080p' as const };
+		await expect(svc.create(viewer(), movie)).rejects.toMatchObject({
+			code: 'resolution_not_allowed',
+			statusCode: 403
+		});
+
+		await getRequestSettingsService().saveRequestSettings({
+			selectableResolutions: ['720p', '1080p']
+		});
+		expect((await svc.getQualityLimits(viewer())).resolutions).toEqual(['1080p', '720p']);
+		expect((await svc.getQualityLimits(admin())).resolutions).toHaveLength(4);
+		await expect(
+			svc.create(viewer(), { ...movie, desiredResolution: '2160p' })
+		).rejects.toMatchObject({ code: 'resolution_not_allowed' });
+
+		const created = await svc.create(viewer(), movie);
+		expect(created.desiredResolution).toBe('1080p');
+		await svc.approve(created.id, admin());
+		expect(addMovieToLibrary).toHaveBeenCalledWith(
+			expect.objectContaining({ tmdbId: 42, desiredQualities: ['1080p'] })
+		);
+
+		const show = await svc.create(viewer(), {
+			mediaType: 'series',
+			tmdbId: 77,
+			seasons: [1],
+			desiredResolution: '720p'
+		});
+		await svc.approve(show.id, admin());
+		expect(addSeriesToLibrary).toHaveBeenCalledWith(
+			expect.objectContaining({ tmdbId: 77, desiredResolution: '720p' })
+		);
+	});
+
+	it('puts the ceiling on what a user requests, not on what an admin does', async () => {
+		const { fetchSeriesDetails } = await import('#lib/server/library/LibraryAddService.js');
+		vi.mocked(fetchSeriesDetails).mockResolvedValue(seriesDetails as never);
+		const svc = getRequestService();
+		await getRequestSettingsService().saveRequestSettings({
+			selectableScoringProfileIds: ['uhd', 'hd'],
+			selectableResolutions: ['2160p', '1080p'],
+			maxResolution: '1080p'
+		});
+		const limits = await svc.getQualityLimits(viewer());
+		expect(limits).toMatchObject({ resolutions: ['1080p'], maxResolution: '1080p' });
+		// It only takes 2160p: nothing would ever be downloaded.
+		expect((await svc.getSelectableProfiles(limits)).map((p) => p.id)).toEqual(['hd']);
+
+		const movie = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
+		expect(movie.maxResolution).toBe('1080p');
+		// The request keeps the ceiling it was made with.
+		await getRequestSettingsService().saveRequestSettings({ maxResolution: '720p' });
+		await svc.approve(movie.id, admin());
+		expect(addMovieToLibrary).toHaveBeenLastCalledWith(
+			expect.objectContaining({ tmdbId: 42, maxResolution: '1080p' })
+		);
+
+		const show = await svc.create(viewer(), { mediaType: 'series', tmdbId: 77, seasons: [1] });
+		await svc.approve(show.id, admin());
+		expect(addSeriesToLibrary).toHaveBeenLastCalledWith(
+			expect.objectContaining({ tmdbId: 77, maxResolution: '720p' })
+		);
+
+		await svc.create(admin(), { mediaType: 'movie', tmdbId: 43 });
+		expect(addMovieToLibrary).toHaveBeenLastCalledWith(
+			expect.objectContaining({ tmdbId: 43, maxResolution: null })
+		);
+	});
+
+	it('lets a user have their own lists and ceiling', async () => {
+		const svc = getRequestService();
+		await getRequestSettingsService().saveRequestSettings({
+			selectableScoringProfileIds: ['hd'],
+			selectableResolutions: ['1080p'],
+			maxResolution: '1080p'
+		});
+		const own = getUserRequestSettingsService();
+		await own.updateUserRequestSettings(viewerId, {
+			selectableScoringProfileIds: ['uhd'],
+			selectableResolutions: ['2160p'],
+			maxResolution: 'none'
+		});
+		expect(await svc.getQualityLimits(viewer())).toEqual({
+			profileIds: ['uhd'],
+			resolutions: ['2160p'],
+			maxResolution: null
+		});
+		await expect(
+			svc.create(viewer(), { mediaType: 'movie', tmdbId: 42, scoringProfileId: 'hd' })
+		).rejects.toMatchObject({ code: 'profile_not_allowed' });
+
+		// An empty list offers no choice; it does not inherit.
+		await own.updateUserRequestSettings(viewerId, {
+			selectableScoringProfileIds: [],
+			selectableResolutions: null,
+			maxResolution: null
+		});
+		expect(await svc.getQualityLimits(viewer())).toEqual({
+			profileIds: [],
+			resolutions: ['1080p'],
+			maxResolution: '1080p'
+		});
+	});
+
+	it('refuses a resolution the picked profile does not allow', async () => {
+		await expect(
+			getRequestService().create(admin(), {
+				mediaType: 'movie',
+				tmdbId: 42,
+				scoringProfileId: 'hd',
+				desiredResolution: '2160p'
+			})
+		).rejects.toMatchObject({ code: 'invalid_resolution', statusCode: 400 });
+	});
+
+	it('falls back to the default when the picked profile is deleted before approval', async () => {
+		await allow(['uhd']);
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), {
+			mediaType: 'movie',
+			tmdbId: 42,
+			scoringProfileId: 'uhd'
+		});
+		testDb.db.delete(scoringProfiles).where(eq(scoringProfiles.id, 'uhd')).run();
+
+		const approved = await svc.approve(created.id, admin());
+		expect(approved.status).toBe('approved');
+		expect(addMovieToLibrary).toHaveBeenCalledWith(
+			expect.objectContaining({ scoringProfileId: undefined })
+		);
 	});
 });
 
