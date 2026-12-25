@@ -134,14 +134,36 @@ function bindMount(source, target) {
 	return `      - type: bind\n        source: ${text(source)}\n        target: ${target}`;
 }
 
-/** @param {Choice & { media: string, storage: string }} options */
-export function buildCompose({ media, client, server, storage }) {
+/**
+ * Docker takes Windows paths with slashes; the root of a drive keeps its own.
+ *
+ * @param {string} path
+ */
+const hostFolder = (path, folder = '') =>
+	`${path.replaceAll('\\', /^[A-Za-z]:/.test(path) ? '/' : '\\').replace(/\/+$/, '')}/${folder}`.replace(
+		/([^:])\/$/,
+		'$1'
+	);
+
+/**
+ * `movies`, `tv` and `downloads` are the folders kept out of `media`, if any.
+ * They appear in its place inside the programs, which need not know.
+ *
+ * @param {Choice & { media: string, movies?: string, tv?: string, downloads?: string,
+ *   storage: string }} options
+ */
+export function buildCompose({ media, movies, tv, downloads, client, server, storage }) {
 	/** @param {string} service */
 	const settings = (service) =>
 		storage === 'volumes' ? `${service}-config` : `./config/${service}`;
-	// Docker takes Windows paths with slashes; the root of a drive keeps its own.
-	const root = media.replaceAll('\\', /^[A-Za-z]:/.test(media) ? '/' : '\\').replace(/\/+$/, '');
-	const hostPath = (folder = '') => `${root}/${folder}`.replace(/([^:])\/$/, '$1');
+	/** @param {Record<string, string | undefined>} separate */
+	const mountMedia = (separate) =>
+		[
+			bindMount(hostFolder(media), SHARED_FOLDER),
+			...Object.entries(separate).flatMap(([name, path]) =>
+				path ? [bindMount(hostFolder(path), `${SHARED_FOLDER}/${name}`)] : []
+			)
+		].join('\n');
 
 	const services = [
 		`  cinephage:
@@ -161,7 +183,7 @@ export function buildCompose({ media, client, server, storage }) {
       BETTER_AUTH_SECRET: \${BETTER_AUTH_SECRET}
     volumes:
       - ${settings('cinephage')}:/config
-${bindMount(hostPath(), SHARED_FOLDER)}`
+${mountMedia({ movies, tv, downloads })}`
 	];
 
 	if (client) {
@@ -186,7 +208,7 @@ ${ports.map((port) => `      - ${port}`).join('\n')}
 ${environment.map((entry) => `      ${entry}`).join('\n')}
     volumes:
       - ${settings(client)}:/config
-${bindMount(hostPath('downloads'), client === 'nzbget' ? '/downloads' : DOWNLOADS_FOLDER)}`
+${bindMount(downloads ? hostFolder(downloads) : hostFolder(media, 'downloads'), client === 'nzbget' ? '/downloads' : DOWNLOADS_FOLDER)}`
 		);
 	}
 
@@ -205,7 +227,7 @@ ${bindMount(hostPath('downloads'), client === 'nzbget' ? '/downloads' : DOWNLOAD
 ${environment.map((entry) => `      ${entry}`).join('\n')}
     volumes:
       - ${settings(server)}:/config
-${bindMount(hostPath(), SHARED_FOLDER)}`
+${mountMedia({ movies, tv })}`
 		);
 	}
 
@@ -301,6 +323,9 @@ export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT 
 		args: argv,
 		options: {
 			media: { type: 'string' },
+			movies: { type: 'string', default: '' },
+			tv: { type: 'string', default: '' },
+			downloads: { type: 'string', default: '' },
 			client: { type: 'string', default: 'none' },
 			server: { type: 'string', default: 'none' },
 			timezone: { type: 'string', default: 'UTC' },
@@ -312,7 +337,7 @@ export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT 
 			native: { type: 'boolean', default: false }
 		}
 	});
-	const { media, storage, image, native } = values;
+	const { media, movies, tv, downloads, storage, image, native } = values;
 	if (!media && !native) throw new Error('--media is required');
 	const { client, server } = readChoice(values.client, values.server);
 	if (!['folders', 'volumes'].includes(storage)) throw new Error(`Unknown storage: ${storage}`);
@@ -332,7 +357,10 @@ export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT 
 
 	const ports = choosePorts({ client, server, isBusy: parseBusyPorts(values.busy) });
 	if (media && !native)
-		writeFileSync(composePath, buildCompose({ media, client, server, storage }));
+		writeFileSync(
+			composePath,
+			buildCompose({ media, movies, tv, downloads, client, server, storage })
+		);
 	const env = buildEnv({
 		image: native ? null : image,
 		timezone: values.timezone,

@@ -42,6 +42,13 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			EmbyHelp         = 'some features are paid'
 			AskNumber        = 'Your choice (1 to {0}, Enter for 1)'
 			Summary          = 'Summary'
+			OneFolder        = 'One folder for everything'
+			SeparateFolders  = 'Separate folders for movies, series and downloads'
+			SeparateHelp     = 'Useful when they are on several disks. In return, each downloaded movie is copied from one folder to the other: it takes longer, and twice the space for as long as the download is kept.'
+			Movies           = 'Movies'
+			Series           = 'Series'
+			Downloads        = 'Downloads folder'
+			FolderTwice      = 'it is already chosen for something else'
 			SummaryFolder    = 'Movies and series'
 			SummaryClient    = 'Downloads'
 			SummaryServer    = 'Playback'
@@ -108,6 +115,13 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			EmbyHelp         = 'certaines fonctions sont payantes'
 			AskNumber        = 'Votre choix (1 \u00e0 {0}, Entr\u00e9e pour 1)'
 			Summary          = 'R\u00e9sum\u00e9'
+			OneFolder        = 'Un seul dossier pour tout'
+			SeparateFolders  = 'Des dossiers s\u00e9par\u00e9s pour les films, les s\u00e9ries et les t\u00e9l\u00e9chargements'
+			SeparateHelp     = 'Utile quand ils sont sur plusieurs disques. En contrepartie, chaque film t\u00e9l\u00e9charg\u00e9 est copi\u00e9 d''un dossier \u00e0 l''autre : c''est plus long, et il prend deux fois sa place tant que le t\u00e9l\u00e9chargement est gard\u00e9.'
+			Movies           = 'Films'
+			Series           = 'S\u00e9ries'
+			Downloads        = 'Dossier des t\u00e9l\u00e9chargements'
+			FolderTwice      = 'il est d\u00e9j\u00e0 choisi pour autre chose'
 			SummaryFolder    = 'Films et s\u00e9ries'
 			SummaryClient    = 'T\u00e9l\u00e9chargement'
 			SummaryServer    = 'Lecture'
@@ -174,6 +188,13 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			EmbyHelp         = 'einige Funktionen sind kostenpflichtig'
 			AskNumber        = 'Ihre Wahl (1 bis {0}, Enter f\u00fcr 1)'
 			Summary          = '\u00dcbersicht'
+			OneFolder        = 'Ein einziger Ordner f\u00fcr alles'
+			SeparateFolders  = 'Getrennte Ordner f\u00fcr Filme, Serien und Downloads'
+			SeparateHelp     = 'N\u00fctzlich, wenn sie auf mehreren Festplatten liegen. Daf\u00fcr wird jeder geladene Film von einem Ordner in den anderen kopiert: Das dauert l\u00e4nger, und er belegt doppelt Platz, solange der Download bleibt.'
+			Movies           = 'Filme'
+			Series           = 'Serien'
+			Downloads        = 'Download-Ordner'
+			FolderTwice      = 'er ist schon f\u00fcr etwas anderes gew\u00e4hlt'
 			SummaryFolder    = 'Filme und Serien'
 			SummaryClient    = 'Downloads'
 			SummaryServer    = 'Wiedergabe'
@@ -240,6 +261,13 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			EmbyHelp         = 'algunas funciones son de pago'
 			AskNumber        = 'Su elecci\u00f3n (1 a {0}, Intro para 1)'
 			Summary          = 'Resumen'
+			OneFolder        = 'Una sola carpeta para todo'
+			SeparateFolders  = 'Carpetas separadas para pel\u00edculas, series y descargas'
+			SeparateHelp     = '\u00datil cuando est\u00e1n en varios discos. A cambio, cada pel\u00edcula descargada se copia de una carpeta a otra: tarda m\u00e1s y ocupa el doble mientras se conserve la descarga.'
+			Movies           = 'Pel\u00edculas'
+			Series           = 'Series'
+			Downloads        = 'Carpeta de descargas'
+			FolderTwice      = 'ya est\u00e1 elegida para otra cosa'
 			SummaryFolder    = 'Pel\u00edculas y series'
 			SummaryClient    = 'Descargas'
 			SummaryServer    = 'Reproducci\u00f3n'
@@ -306,6 +334,13 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			EmbyHelp         = '\u0447\u0430\u0441\u0442\u044c \u0444\u0443\u043d\u043a\u0446\u0438\u0439 \u043f\u043b\u0430\u0442\u043d\u0430\u044f'
 			AskNumber        = '\u0412\u0430\u0448 \u0432\u044b\u0431\u043e\u0440 (\u043e\u0442 1 \u0434\u043e {0}, Enter \u2014 1)'
 			Summary          = '\u0418\u0442\u043e\u0433'
+			OneFolder        = '\u041e\u0434\u043d\u0430 \u043f\u0430\u043f\u043a\u0430 \u0434\u043b\u044f \u0432\u0441\u0435\u0433\u043e'
+			SeparateFolders  = '\u041e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0430\u043f\u043a\u0438 \u0434\u043b\u044f \u0444\u0438\u043b\u044c\u043c\u043e\u0432, \u0441\u0435\u0440\u0438\u0430\u043b\u043e\u0432 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a'
+			SeparateHelp     = '\u0423\u0434\u043e\u0431\u043d\u043e, \u0435\u0441\u043b\u0438 \u043e\u043d\u0438 \u043d\u0430 \u0440\u0430\u0437\u043d\u044b\u0445 \u0434\u0438\u0441\u043a\u0430\u0445. \u041d\u043e \u043a\u0430\u0436\u0434\u044b\u0439 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043d\u044b\u0439 \u0444\u0438\u043b\u044c\u043c \u043a\u043e\u043f\u0438\u0440\u0443\u0435\u0442\u0441\u044f \u0438\u0437 \u043e\u0434\u043d\u043e\u0439 \u043f\u0430\u043f\u043a\u0438 \u0432 \u0434\u0440\u0443\u0433\u0443\u044e: \u044d\u0442\u043e \u0434\u043e\u043b\u044c\u0448\u0435, \u0438 \u043e\u043d \u0437\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u0432\u0434\u0432\u043e\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 \u043c\u0435\u0441\u0442\u0430, \u043f\u043e\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0445\u0440\u0430\u043d\u0438\u0442\u0441\u044f.'
+			Movies           = '\u0424\u0438\u043b\u044c\u043c\u044b'
+			Series           = '\u0421\u0435\u0440\u0438\u0430\u043b\u044b'
+			Downloads        = '\u041f\u0430\u043f\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a'
+			FolderTwice      = '\u043e\u043d\u0430 \u0443\u0436\u0435 \u0432\u044b\u0431\u0440\u0430\u043d\u0430 \u0434\u043b\u044f \u0434\u0440\u0443\u0433\u043e\u0433\u043e'
 			SummaryFolder    = '\u0424\u0438\u043b\u044c\u043c\u044b \u0438 \u0441\u0435\u0440\u0438\u0430\u043b\u044b'
 			SummaryClient    = '\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0438'
 			SummaryServer    = '\u041f\u0440\u043e\u0441\u043c\u043e\u0442\u0440'
@@ -565,9 +600,10 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 		if (-not $drive.IsReady) { return Get-Text FolderNoDrive $Path.Substring(0, 2) }
 	}
 
-	function Initialize-MediaFolder([string]$Path) {
+	function Initialize-MediaFolder($Media) {
 		try {
-			[void][IO.Directory]::CreateDirectory([IO.Path]::Combine($Path, 'downloads'))
+			[void][IO.Directory]::CreateDirectory([IO.Path]::Combine($Media.Main, 'downloads'))
+			foreach ($path in $Media.Separate.Values) { [void][IO.Directory]::CreateDirectory($path) }
 		} catch {
 			Stop-Install (Get-Text FolderInvalid $_.Exception.GetBaseException().Message)
 		}
@@ -604,15 +640,56 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 		}
 	}
 
+	# The main folder, and those kept out of it: name inside the stack = path.
 	function Read-MediaFolder {
-		if ($env:CINEPHAGE_MEDIA) {
-			$problem = Get-FolderProblem $env:CINEPHAGE_MEDIA
+		$given = [ordered]@{ movies = $env:CINEPHAGE_MOVIES; tv = $env:CINEPHAGE_TV; downloads = $env:CINEPHAGE_DOWNLOADS }
+		$isSeparate = [bool]($given.Values | Where-Object { $_ })
+		$main = $env:CINEPHAGE_MEDIA
+		if ($main) {
+			$problem = Get-FolderProblem $main
 			if ($problem) { Stop-Install (Get-Text FolderInvalid $problem) }
-			return $env:CINEPHAGE_MEDIA
+			if (-not $isSeparate) { return @{ Main = $main; Separate = [ordered]@{} } }
 		}
-		Write-Question 1 (Get-Text AskFolder)
-		Write-Wrapped (Get-Text AskFolderHelp)
-		Read-Folder (Get-DefaultFolder) Get-FolderProblem
+		if (-not $isSeparate) {
+			$ways = [ordered]@{ one = @((Get-Text OneFolder), ''); separate = @((Get-Text SeparateFolders), '') }
+			$isSeparate = (Read-Choice 1 (Get-Text AskFolder) $ways '') -eq 'separate'
+			Write-Host ''
+		}
+		if (-not $isSeparate) {
+			Write-Wrapped (Get-Text AskFolderHelp)
+			return @{ Main = Read-Folder (Get-DefaultFolder) Get-FolderProblem; Separate = [ordered]@{} }
+		}
+
+		# Still there for what has no folder of its own, such as music.
+		if (-not $main) { $main = Get-DefaultFolder }
+		Write-Wrapped (Get-Text SeparateHelp)
+		$labels = @{ movies = 'Movies'; tv = 'Series'; downloads = 'Downloads' }
+		$script:chosenFolders = @()
+		$separate = [ordered]@{}
+		foreach ($name in @($given.Keys)) {
+			$inside = [IO.Path]::Combine($main, $name)
+			$path = $given[$name]
+			if (-not $path -and $env:CINEPHAGE_YES -eq '1') { $path = $inside }
+			if ($path) {
+				$problem = Get-SeparateFolderProblem $path
+				if ($problem) { Stop-Install (Get-Text FolderInvalid "${path}: $problem") }
+			} else {
+				Write-Host ''
+				Write-Host "         $(Add-Color Strong (Get-Text $labels[$name]))"
+				$path = Read-Folder $inside Get-SeparateFolderProblem
+			}
+			$script:chosenFolders += Get-PlainPath $path
+			if ((Get-PlainPath $path) -ne (Get-PlainPath $inside)) { $separate[$name] = $path }
+		}
+		@{ Main = $main; Separate = $separate }
+	}
+
+	function Get-PlainPath([string]$Path) { $Path.Replace('/', '\').TrimEnd([char]92) }
+
+	# Two names for one folder would show each movie as a download, or as a series.
+	function Get-SeparateFolderProblem([string]$Path) {
+		if ($script:chosenFolders -contains (Get-PlainPath $Path)) { return Get-Text FolderTwice }
+		Get-FolderProblem $Path
 	}
 
 	# $Choices: ordered id = @(name, description). The first one is the recommended one.
@@ -755,12 +832,19 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			while ($true) {
 				Write-Host ''
 				Write-Host "  $(Add-Color Accent $top)  $(Add-Color Strong (Get-Text Summary))"
-				Write-Rows Accent ([ordered]@{
-						(Get-Text SummaryFolder)  = $media
-						(Get-Text SummaryClient)  = if ($client -eq 'none') { Get-Text NoneShort } else { $clients[$client][0] }
-						(Get-Text SummaryServer)  = if ($server -eq 'none') { Get-Text NoneShort } else { $servers[$server][0] }
-						(Get-Text SummaryInstall) = "$folder $(Add-Color Soft '(docker-compose.yaml, .env)')"
-					})
+				$rows = [ordered]@{}
+				if ($media.Separate.Count) {
+					foreach ($pair in @('movies', 'Movies'), @('tv', 'Series'), @('downloads', 'Downloads')) {
+						$path = $media.Separate[$pair[0]]
+						$rows[(Get-Text $pair[1])] = if ($path) { $path } else { [IO.Path]::Combine($media.Main, $pair[0]) }
+					}
+				} else {
+					$rows[(Get-Text SummaryFolder)] = $media.Main
+				}
+				$rows[(Get-Text SummaryClient)] = if ($client -eq 'none') { Get-Text NoneShort } else { $clients[$client][0] }
+				$rows[(Get-Text SummaryServer)] = if ($server -eq 'none') { Get-Text NoneShort } else { $servers[$server][0] }
+				$rows[(Get-Text SummaryInstall)] = "$folder $(Add-Color Soft '(docker-compose.yaml, .env)')"
+				Write-Rows Accent $rows
 				Write-Host "  $(Add-Color Accent $bottom)"
 				Write-Host ''
 				$action = if ($env:CINEPHAGE_YES -eq '1') { 'install' } else { Read-Choice 0 '' $actions '' }
@@ -788,8 +872,9 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			[void][IO.Directory]::CreateDirectory($folder)
 			Invoke-DockerQuietly (Get-Text Preparing) @(
 				'run', '--rm', '--entrypoint', 'node', '--volume', "${folder}:/out", $image
-				'scripts/install-stack.js', 'generate', '--media', $media, '--client', $client, '--server', $server
+				'scripts/install-stack.js', 'generate', '--media', $media.Main, '--client', $client, '--server', $server
 				'--timezone', (Get-TimeZoneName), '--busy', (Get-BusyPorts), '--storage', 'volumes', '--image', $image
+				$media.Separate.Keys | ForEach-Object { "--$_"; $media.Separate[$_] }
 			)
 			if ($folder -ne $usualFolder) { [IO.File]::WriteAllText($note, $folder) }
 			if ($action -eq 'files') { return Write-Files $folder }

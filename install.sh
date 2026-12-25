@@ -10,6 +10,7 @@
 #
 # An answer given in the environment is not asked for: CINEPHAGE_MEDIA,
 # CINEPHAGE_CLIENT, CINEPHAGE_SERVER, and CINEPHAGE_YES=1 to skip the summary.
+# CINEPHAGE_MOVIES, CINEPHAGE_TV and CINEPHAGE_DOWNLOADS keep these folders apart.
 # CINEPHAGE_DIR and CINEPHAGE_IMAGE change the install folder and the image, and
 # CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of the system,
 # and asked for when the system has none.
@@ -32,6 +33,15 @@ load_messages() {
 			M_ASK_FOLDER="Où ranger les films et les séries ?"
 			M_ASK_FOLDER_HELP="Un seul dossier principal : les films, les séries et les téléchargements y auront chacun leur sous-dossier. Si vous avez déjà /srv/media/movies et /srv/media/tv, choisissez /srv/media."
 			M_ASK_FOLDER_PROMPT="Dossier (Entrée pour %s)"
+			M_ASK_SEPARATE_PROMPT="%s (Entrée pour %s)"
+			M_ONE_FOLDER="Un seul dossier pour tout"
+			M_SEPARATE_FOLDERS="Des dossiers séparés pour les films, les séries et les téléchargements"
+			M_SEPARATE_HELP="Utile quand ils sont sur plusieurs disques. En contrepartie, chaque film téléchargé est copié d'un dossier à l'autre : c'est plus long, et il prend deux fois sa place tant que le téléchargement est gardé."
+			M_MOVIES="Films"
+			M_SERIES="Séries"
+			M_DOWNLOADS="Dossier des téléchargements"
+			M_FOLDER_TWICE="il est déjà choisi pour autre chose"
+			M_PVE_MIXED_OWNERS="il n'appartient pas au même utilisateur que les dossiers précédents"
 			M_FOLDER_INVALID="Ce dossier ne peut pas être utilisé : %s"
 			M_FOLDER_ABSOLUTE="le chemin doit commencer par /"
 			M_FOLDER_DENIED="impossible d'y écrire"
@@ -116,6 +126,15 @@ load_messages() {
 			M_ASK_FOLDER="Wo sollen Filme und Serien gespeichert werden?"
 			M_ASK_FOLDER_HELP="Ein einziger Hauptordner: Filme, Serien und Downloads bekommen darin je einen Unterordner. Wenn Sie schon /srv/media/movies und /srv/media/tv haben, wählen Sie /srv/media."
 			M_ASK_FOLDER_PROMPT="Ordner (Enter für %s)"
+			M_ASK_SEPARATE_PROMPT="%s (Enter für %s)"
+			M_ONE_FOLDER="Ein einziger Ordner für alles"
+			M_SEPARATE_FOLDERS="Getrennte Ordner für Filme, Serien und Downloads"
+			M_SEPARATE_HELP="Nützlich, wenn sie auf mehreren Festplatten liegen. Dafür wird jeder geladene Film von einem Ordner in den anderen kopiert: Das dauert länger, und er belegt doppelt Platz, solange der Download bleibt."
+			M_MOVIES="Filme"
+			M_SERIES="Serien"
+			M_DOWNLOADS="Download-Ordner"
+			M_FOLDER_TWICE="er ist schon für etwas anderes gewählt"
+			M_PVE_MIXED_OWNERS="er gehört nicht demselben Benutzer wie die vorigen Ordner"
 			M_FOLDER_INVALID="Dieser Ordner kann nicht verwendet werden: %s"
 			M_FOLDER_ABSOLUTE="der Pfad muss mit / beginnen"
 			M_FOLDER_DENIED="dort kann nicht geschrieben werden"
@@ -200,6 +219,15 @@ load_messages() {
 			M_ASK_FOLDER="¿Dónde guardar las películas y las series?"
 			M_ASK_FOLDER_HELP="Una sola carpeta principal: las películas, las series y las descargas tendrán cada una su subcarpeta. Si ya tiene /srv/media/movies y /srv/media/tv, elija /srv/media."
 			M_ASK_FOLDER_PROMPT="Carpeta (Intro para %s)"
+			M_ASK_SEPARATE_PROMPT="%s (Intro para %s)"
+			M_ONE_FOLDER="Una sola carpeta para todo"
+			M_SEPARATE_FOLDERS="Carpetas separadas para películas, series y descargas"
+			M_SEPARATE_HELP="Útil cuando están en varios discos. A cambio, cada película descargada se copia de una carpeta a otra: tarda más y ocupa el doble mientras se conserve la descarga."
+			M_MOVIES="Películas"
+			M_SERIES="Series"
+			M_DOWNLOADS="Carpeta de descargas"
+			M_FOLDER_TWICE="ya está elegida para otra cosa"
+			M_PVE_MIXED_OWNERS="no pertenece al mismo usuario que las carpetas anteriores"
 			M_FOLDER_INVALID="No se puede usar esta carpeta: %s"
 			M_FOLDER_ABSOLUTE="la ruta debe empezar por /"
 			M_FOLDER_DENIED="no se puede escribir en ella"
@@ -284,6 +312,15 @@ load_messages() {
 			M_ASK_FOLDER="Где хранить фильмы и сериалы?"
 			M_ASK_FOLDER_HELP="Одна главная папка: для фильмов, сериалов и загрузок в ней будут отдельные папки. Если у вас уже есть /srv/media/movies и /srv/media/tv, выберите /srv/media."
 			M_ASK_FOLDER_PROMPT="Папка (Enter — %s)"
+			M_ASK_SEPARATE_PROMPT="%s (Enter — %s)"
+			M_ONE_FOLDER="Одна папка для всего"
+			M_SEPARATE_FOLDERS="Отдельные папки для фильмов, сериалов и загрузок"
+			M_SEPARATE_HELP="Удобно, если они на разных дисках. Но каждый загруженный фильм копируется из одной папки в другую: это дольше, и он занимает вдвое больше места, пока загрузка хранится."
+			M_MOVIES="Фильмы"
+			M_SERIES="Сериалы"
+			M_DOWNLOADS="Папка загрузок"
+			M_FOLDER_TWICE="она уже выбрана для другого"
+			M_PVE_MIXED_OWNERS="она принадлежит не тому пользователю, что предыдущие папки"
 			M_FOLDER_INVALID="Эту папку использовать нельзя: %s"
 			M_FOLDER_ABSOLUTE="путь должен начинаться с /"
 			M_FOLDER_DENIED="в неё нельзя записывать"
@@ -368,6 +405,15 @@ load_messages() {
 			M_ASK_FOLDER="Where should movies and series be kept?"
 			M_ASK_FOLDER_HELP="One main folder, with movies, series and downloads each in a folder inside it. If you already have /srv/media/movies and /srv/media/tv, choose /srv/media."
 			M_ASK_FOLDER_PROMPT="Folder (Enter for %s)"
+			M_ASK_SEPARATE_PROMPT="%s (Enter for %s)"
+			M_ONE_FOLDER="One folder for everything"
+			M_SEPARATE_FOLDERS="Separate folders for movies, series and downloads"
+			M_SEPARATE_HELP="Useful when they are on several disks. In return, each downloaded movie is copied from one folder to the other: it takes longer, and twice the space for as long as the download is kept."
+			M_MOVIES="Movies"
+			M_SERIES="Series"
+			M_DOWNLOADS="Downloads folder"
+			M_FOLDER_TWICE="it is already chosen for something else"
+			M_PVE_MIXED_OWNERS="it does not belong to the same user as the folders before it"
 			M_FOLDER_INVALID="This folder cannot be used: %s"
 			M_FOLDER_ABSOLUTE="the path must start with /"
 			M_FOLDER_DENIED="it cannot be written to"
@@ -619,6 +665,8 @@ menu_text() {
 		files) echo "$M_ACTION_FILES" ;;
 		folder) echo "$M_ACTION_FOLDER" ;;
 		cancel) echo "$M_ACTION_CANCEL" ;;
+		one_folder) echo "$M_ONE_FOLDER" ;;
+		separate_folders) echo "$M_SEPARATE_FOLDERS" ;;
 		server_folder) echo "$M_PVE_FOLDER" ;;
 		server_disk) echo "$PVE_DISK_TEXT" ;;
 		en) echo "English" ;;
@@ -684,11 +732,13 @@ check_install_folder() {
 
 # ---- Questions ---------------------------------------------------------------
 
-# ask_folder <check> <default>; the answer lands in CHOICE.
+# ask_folder <check> <default> [what it is for]; the answer lands in CHOICE.
 ask_folder() {
-	local check="$1" default="$2"
+	local check="$1" default="$2" prompt
+	prompt="$(say "$M_ASK_FOLDER_PROMPT" "$default")"
+	[ -z "${3:-}" ] || prompt="$(say "$M_ASK_SEPARATE_PROMPT" "$3" "$default")"
 	while :; do
-		ask "$(say "$M_ASK_FOLDER_PROMPT" "$default")"
+		ask "$prompt"
 		CHOICE="${REPLY:-$default}"
 		# shellcheck disable=SC2088 # a typed ~ is only text here
 		case "$CHOICE" in '~' | '~/'*) CHOICE="$USER_HOME${CHOICE#\~}" ;; esac
@@ -698,17 +748,96 @@ ask_folder() {
 	done
 }
 
+# The folders kept out of the main one; a path is empty when it is inside.
+SEPARATE_NAMES=(movies tv downloads)
+SEPARATE_PATHS=("" "" "")
+separate_label() {
+	case "$1" in movies) echo "$M_MOVIES" ;; tv) echo "$M_SERIES" ;; *) echo "$M_DOWNLOADS" ;; esac
+}
+wants_separate_folders() { [ -n "${CINEPHAGE_MOVIES:-}${CINEPHAGE_TV:-}${CINEPHAGE_DOWNLOADS:-}" ]; }
+
+# Two names for one folder would show each movie as a download, or as a series.
+check_separate_folder() {
+	local path
+	FOLDER_PROBLEM="$M_FOLDER_TWICE"
+	for path in "${SEPARATE_PATHS[@]}"; do [ "$path" != "$1" ] || return 1; done
+	"$SEPARATE_CHECK" "$1"
+}
+
+# ask_separate_folders <check> <folder they are proposed in>
+ask_separate_folders() {
+	local index name given
+	SEPARATE_CHECK="$1"
+	for index in 0 1 2; do
+		name="${SEPARATE_NAMES[$index]}"
+		case "$name" in
+			movies) given="${CINEPHAGE_MOVIES:-}" ;;
+			tv) given="${CINEPHAGE_TV:-}" ;;
+			*) given="${CINEPHAGE_DOWNLOADS:-}" ;;
+		esac
+		[ -n "$given" ] || [ "${CINEPHAGE_YES:-}" != 1 ] || given="$2/$name"
+		if [ -n "$given" ]; then
+			CHOICE="${given%/}"
+			check_separate_folder "$CHOICE" || stop "$M_FOLDER_INVALID" "$CHOICE: $FOLDER_PROBLEM"
+		else
+			ask_folder check_separate_folder "$2/$name" "$(separate_label "$name")"
+		fi
+		SEPARATE_PATHS[index]="$CHOICE"
+	done
+}
+
 ask_media_folder() {
-	if [ -n "${CINEPHAGE_MEDIA:-}" ]; then
-		MEDIA="$CINEPHAGE_MEDIA"
+	MEDIA="${CINEPHAGE_MEDIA:-}"
+	if [ -n "$MEDIA" ]; then
 		check_media_folder "$MEDIA" || stop "$M_FOLDER_INVALID" "$FOLDER_PROBLEM"
+		wants_separate_folders || return 0
+	fi
+	CHOICE=separate_folders
+	if ! wants_separate_folders; then
+		question 1 "$M_ASK_FOLDER"
+		echo
+		ask_choice "" "" "" one_folder separate_folders
+		echo
+	fi
+	if [ "$CHOICE" = one_folder ]; then
+		wrapped "$M_ASK_FOLDER_HELP"
+		echo
+		ask_folder check_media_folder "$USER_HOME/cinephage/media"
+		MEDIA="$CHOICE"
 		return
 	fi
-	question 1 "$M_ASK_FOLDER"
-	wrapped "$M_ASK_FOLDER_HELP"
+	# Still there for what has no folder of its own, such as music.
+	MEDIA="${MEDIA:-$USER_HOME/cinephage/media}"
+	wrapped "$M_SEPARATE_HELP"
 	echo
-	ask_folder check_media_folder "$USER_HOME/cinephage/media"
-	MEDIA="$CHOICE"
+	ask_separate_folders check_media_folder "$MEDIA"
+	local index
+	for index in 0 1 2; do
+		[ "${SEPARATE_PATHS[$index]}" != "$MEDIA/${SEPARATE_NAMES[$index]}" ] || SEPARATE_PATHS[index]=""
+	done
+}
+
+# Creates the folders of the answers. Docker would create the missing ones as root.
+make_media_folders() {
+	local index path
+	make_folder "$MEDIA" && make_folder "$MEDIA/downloads" || return 1
+	for index in 0 1 2; do
+		path="${SEPARATE_PATHS[$index]}"
+		[ -n "$path" ] || continue
+		make_folder "$path" && make_folder "$MEDIA/${SEPARATE_NAMES[$index]}" || return 1
+	done
+}
+
+# Fills MEDIA_ROWS with what the summary says about the folders.
+describe_media() {
+	local index path
+	MEDIA_ROWS=("$M_SUMMARY_FOLDER" "$MEDIA")
+	[ -n "${SEPARATE_PATHS[0]}${SEPARATE_PATHS[1]}${SEPARATE_PATHS[2]}" ] || return 0
+	MEDIA_ROWS=()
+	for index in 0 1 2; do
+		path="${SEPARATE_PATHS[$index]:-$MEDIA/${SEPARATE_NAMES[$index]}}"
+		MEDIA_ROWS+=("$(separate_label "${SEPARATE_NAMES[$index]}")" "$path")
+	done
 }
 
 # ask_choice <number> <title> <given answer> <ids...>; the answer lands in CHOICE.
@@ -918,10 +1047,11 @@ ask_action() {
 		place=("$M_PVE_CONTAINER" "cinephage $SOFT($STORAGE, 20 GB)$RESET")
 		actions=(install cancel)
 	fi
+	describe_media
 	while :; do
 		printf '\n  %s┌%s  %s%s%s\n' "$ACCENT" "$RESET" "$STRONG" "$M_SUMMARY" "$RESET"
 		rows "$ACCENT" \
-			"$M_SUMMARY_FOLDER" "$MEDIA" \
+			"${MEDIA_ROWS[@]}" \
 			"$M_SUMMARY_CLIENT" "$(name_of "$1")" \
 			"$M_SUMMARY_SERVER" "$(name_of "$2")" \
 			"${place[@]}"
@@ -1034,15 +1164,14 @@ check_server_folder() {
 	prepare_owner "$1"
 }
 
-# Decides who the programs run as, so that they can write in the folder. The
+# Decides who the programs run as, so that they can write in the folders. The
 # users of a container are other users for the server: 1000 inside is 101000
 # outside. A folder may also belong to a user of the server, who is then let in
 # the container under the same number.
-MAPPED_USER="" MAPPED_GROUP="" GIVE_FOLDER=0
+MAPPED_USER="" MAPPED_GROUP="" OWNER="" GIVEN_FOLDERS=()
 prepare_owner() {
-	local user group mode
-	RUN_UID=1000 RUN_GID=1000 MAPPED_USER="" MAPPED_GROUP="" GIVE_FOLDER=0
-	[ -e "$1" ] || { GIVE_FOLDER=1; return 0; }
+	local user group mode run_user=1000 run_group=1000 mapped_user="" mapped_group=""
+	[ -e "$1" ] || { GIVEN_FOLDERS+=("$1"); return 0; }
 	read -r user group mode <<<"$(stat -c '%u %g %A' "$1")"
 
 	if [ "$user" = 0 ] && { [ "$group" = 0 ] || [ "${mode:5:1}" != w ]; }; then
@@ -1052,27 +1181,33 @@ prepare_owner() {
 			[ "${CINEPHAGE_YES:-}" != 1 ] || return 1
 			ask_yes "$M_PVE_OWNER" || return 1
 		fi
-		GIVE_FOLDER=1
+		GIVEN_FOLDERS+=("$1")
 		return 0
 	fi
 	if [ "$user" -ge 100000 ] && [ "$user" -lt 165536 ]; then
-		RUN_UID=$((user - 100000))
+		run_user=$((user - 100000))
 	elif [ "$user" != 0 ]; then
-		RUN_UID="$user" MAPPED_USER="$user"
+		run_user="$user" mapped_user="$user"
 	fi
 	if [ "$group" -ge 100000 ] && [ "$group" -lt 165536 ]; then
-		RUN_GID=$((group - 100000))
+		run_group=$((group - 100000))
 	elif [ "$group" != 0 ]; then
-		RUN_GID="$group" MAPPED_GROUP="$group"
+		run_group="$group" mapped_group="$group"
 	fi
 	# Users of a directory (LDAP) can have numbers no container has.
 	FOLDER_PROBLEM="$M_FOLDER_DENIED"
-	[ "$RUN_UID" -lt 65536 ] && [ "$RUN_GID" -lt 65536 ]
+	[ "$run_user" -lt 65536 ] && [ "$run_group" -lt 65536 ] || return 1
+	FOLDER_PROBLEM="$M_PVE_MIXED_OWNERS"
+	[ -z "$OWNER" ] || [ "$OWNER" = "$user:$group" ] || return 1
+	OWNER="$user:$group"
+	RUN_UID="$run_user" RUN_GID="$run_group" MAPPED_USER="$mapped_user" MAPPED_GROUP="$mapped_group"
 }
 
-# Fills MEDIA with a folder of the server, or with "storage:size" for a new disk.
+# Fills MEDIA with a folder of the server, or with "storage:size" for a new disk,
+# or leaves it empty for separate folders.
 ask_proxmox_media() {
 	local storage room folder size
+	RUN_UID=1000 RUN_GID=1000 MEDIA=""
 	read -r storage room <<<"$(best_storage rootdir)"
 	[ -n "$storage" ] || stop "$M_PVE_NO_STORAGE"
 	STORAGE="$storage"
@@ -1080,6 +1215,12 @@ ask_proxmox_media() {
 		MEDIA="$CINEPHAGE_MEDIA"
 		[[ "$MEDIA" =~ ^[A-Za-z][A-Za-z0-9_.-]*:[0-9]+$ ]] || check_server_folder "$MEDIA" ||
 			stop "$M_FOLDER_INVALID" "$FOLDER_PROBLEM"
+		wants_separate_folders || return 0
+	fi
+	folder="$(data_folder)"
+	folder="${folder:-/srv/cinephage}${folder:+/media}"
+	if wants_separate_folders; then
+		ask_separate_folders check_server_folder "$folder"
 		return
 	fi
 
@@ -1088,19 +1229,23 @@ ask_proxmox_media() {
 	echo
 	# Room for the container itself, and some to spare.
 	room=$(((room - 25) * 9 / 10))
-	folder="$(data_folder)"
 	PVE_DISK_TEXT="$(say "$M_PVE_DISK" "$storage" "$room")"
 	if [ "$room" -lt 10 ]; then
-		CHOICE=server_folder
-	elif [ -n "$folder" ]; then
-		ask_choice "" "" "" server_folder server_disk
+		ask_choice "" "" "" server_folder separate_folders
+	elif [ "$folder" != /srv/cinephage ]; then
+		ask_choice "" "" "" server_folder server_disk separate_folders
 	else
-		ask_choice "" "" "" server_disk server_folder
+		ask_choice "" "" "" server_disk server_folder separate_folders
 	fi
 	echo
 	if [ "$CHOICE" = server_folder ]; then
-		ask_folder check_server_folder "${folder:-/srv/cinephage}${folder:+/media}"
+		ask_folder check_server_folder "$folder"
 		MEDIA="$CHOICE"
+		return
+	elif [ "$CHOICE" = separate_folders ]; then
+		wrapped "$M_SEPARATE_HELP"
+		echo
+		ask_separate_folders check_server_folder "$folder"
 		return
 	fi
 	while :; do
@@ -1139,31 +1284,48 @@ map_id() { # <u or g> <number> <file that allows it>
 	echo "lxc.idmap: $1 $(($2 + 1)) $((100001 + $2)) $((65535 - $2))"
 }
 
+# Adds a folder of the server to MOUNTS, with the disks mounted inside it: those
+# do not follow by themselves.
+MOUNTS=()
+mount_folder() { # <folder of the server> <folder in the container>
+	local sub
+	MOUNTS+=("--mp$((${#MOUNTS[@]} / 2))" "$1,mp=$2")
+	while IFS= read -r sub; do
+		MOUNTS+=("--mp$((${#MOUNTS[@]} / 2))" "$sub,mp=$2${sub#"$1"}")
+	done < <(findmnt -rno TARGET | sed 's/\\x20/ /g' | awk -v top="$1/" 'index($0, top) == 1')
+}
+
+prepare_mounts() {
+	local index path
+	# The number the programs have outside of the container.
+	for path in ${GIVEN_FOLDERS[@]+"${GIVEN_FOLDERS[@]}"}; do
+		mkdir -p "$path" &&
+			chown -R "${MAPPED_USER:-$((100000 + RUN_UID))}:${MAPPED_GROUP:-$((100000 + RUN_GID))}" "$path" || return 1
+	done
+	case "$MEDIA" in
+		'') ;;
+		/*) mount_folder "$MEDIA" /data ;;
+		*) MOUNTS+=(--mp0 "$MEDIA,mp=/data") ;;
+	esac
+	for index in 0 1 2; do
+		path="${SEPARATE_PATHS[$index]}"
+		[ -z "$path" ] || mount_folder "$path" "/data/${SEPARATE_NAMES[$index]}"
+	done
+}
+
 create_container() {
-	local id bridge cores number=0 sub options
+	local id bridge cores options
 	id="$(pvesh get /cluster/nextid)" || return 1
 	bridge="$(ip -4 route show default | sed -n 's/.* dev \(vmbr[^ ]*\).*/\1/p' | head -n 1)"
 	cores="$(nproc)"
 	[ "$cores" -le 4 ] || cores=4
+	prepare_mounts || return 1
 
 	options=(
 		--hostname cinephage --tags "$PVE_TAG" --unprivileged 1 --features nesting=1 --onboot 1
 		--cores "$cores" --memory 4096 --swap 2048 --rootfs "$STORAGE:20" --timezone host
-		--net0 "name=eth0,bridge=${bridge:-vmbr0},ip=dhcp"
+		--net0 "name=eth0,bridge=${bridge:-vmbr0},ip=dhcp" "${MOUNTS[@]}"
 	)
-	case "$MEDIA" in
-		/*)
-			mkdir -p "$MEDIA" || return 1
-			[ "$GIVE_FOLDER" = 0 ] || chown -R "$((100000 + RUN_UID)):$((100000 + RUN_GID))" "$MEDIA" || return 1
-			options+=(--mp0 "$MEDIA,mp=/data")
-			# A disk mounted inside the folder does not follow by itself.
-			while IFS= read -r sub; do
-				number=$((number + 1))
-				options+=("--mp$number" "$sub,mp=/data${sub#"$MEDIA"}")
-			done < <(findmnt -rno TARGET | sed 's/\\x20/ /g' | awk -v top="$MEDIA/" 'index($0, top) == 1')
-			;;
-		*) options+=(--mp0 "$MEDIA,mp=/data") ;;
-	esac
 	echo "$id" >"$WORK/id"
 	pct create "$id" "$(cat "$WORK/template")" "${options[@]}" || return 1
 	touch "$WORK/created"
@@ -1318,7 +1480,7 @@ main() {
 		ask_action "$CLIENT" "$SERVER"
 		action="$CHOICE"
 		[ "$action" != cancel ] || stop "$M_CANCELLED"
-		if [ "$IS_PROXMOX" = 0 ] && ! { make_folder "$MEDIA" && make_folder "$MEDIA/downloads"; }; then
+		if [ "$IS_PROXMOX" = 0 ] && ! make_media_folders; then
 			stop "$M_FOLDER_INVALID" "$M_FOLDER_DENIED"
 		fi
 	elif [ "$IS_PROXMOX" = 1 ]; then
@@ -1345,7 +1507,8 @@ main() {
 		[ "$(uname -s)" = Linux ] || storage=volumes
 		quietly "$M_PREPARING" "${DOCKER[@]}" run --rm --entrypoint node --user "$RUN_UID:$RUN_GID" \
 			--volume "$FOLDER:/out" "$image" \
-			scripts/install-stack.js generate --media "$MEDIA" --client "$CLIENT" --server "$SERVER" \
+			scripts/install-stack.js generate --media "$MEDIA" \
+			--movies "${SEPARATE_PATHS[0]}" --tv "${SEPARATE_PATHS[1]}" --downloads "${SEPARATE_PATHS[2]}" --client "$CLIENT" --server "$SERVER" \
 			--timezone "$(time_zone)" --busy "$(busy_ports)" --puid "$RUN_UID" --pgid "$RUN_GID" \
 			--storage "$storage" --image "$image" || stop "$M_STEP_FAILED"
 		SETTINGS=(cat "$FOLDER/.env")

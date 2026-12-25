@@ -71,9 +71,9 @@ install_system() {
 		useradd --non-unique --uid "$PUID" --gid "$PGID" --home-dir "$CONFIG" --no-create-home \
 			--shell /usr/sbin/nologin cinephage
 	fi
-	# A new virtual disk belongs to root; a folder of the server was prepared there.
-	[ "$(stat -c %u /data)" != 0 ] || [ -n "$(find /data -mindepth 1 -maxdepth 1 -not -name lost+found)" ] ||
-		chown "$PUID:$PGID" /data
+	# Root of the container only owns /data when nobody else prepared it: a new
+	# virtual disk, or the place where separate folders are mounted.
+	[ "$(stat -c %u /data 2>/dev/null || echo 0)" != 0 ] || install -d -o "$PUID" -g "$PGID" /data
 	as_user mkdir -p /data/downloads
 }
 

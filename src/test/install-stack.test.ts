@@ -76,6 +76,33 @@ describe('generate', () => {
 		expect(volumes).toBeUndefined();
 	});
 
+	it('mounts separate folders where the programs expect them', async () => {
+		const argv = [
+			'--media',
+			'D:\\Main',
+			'--movies',
+			'E:\\Films',
+			'--tv',
+			'',
+			'--downloads',
+			'F:\\'
+		];
+		generate([...argv, '--client', 'nzbget', '--server', 'jellyfin'], out);
+		const { services } = await readCompose();
+		const binds = (service: string) =>
+			services[service].volumes
+				.filter((entry: unknown) => typeof entry === 'object')
+				.map(({ source, target }: Record<string, string>) => `${source} -> ${target}`);
+
+		expect(binds('cinephage')).toEqual([
+			'D:/Main -> /data',
+			'E:/Films -> /data/movies',
+			'F:/ -> /data/downloads'
+		]);
+		expect(binds('jellyfin')).toEqual(['D:/Main -> /data', 'E:/Films -> /data/movies']);
+		expect(binds('nzbget')).toEqual(['F:/ -> /downloads']);
+	});
+
 	it('keeps the settings in Docker volumes when asked to', async () => {
 		generate(['--media', 'D:/x', '--client', 'deluge', '--storage', 'volumes'], out);
 		const { services, volumes } = await readCompose();
