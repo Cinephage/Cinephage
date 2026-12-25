@@ -68,6 +68,7 @@ export interface DownloadClient {
 	/** Content-type restriction: which media types this debrid client may be selected for. */
 	allowMovies: boolean;
 	allowTv: boolean;
+	allowMusic: boolean;
 
 	// Categories
 	movieCategory: string;
@@ -125,6 +126,7 @@ export interface DownloadClientInput {
 	removeAfterImport?: boolean;
 	allowMovies?: boolean;
 	allowTv?: boolean;
+	allowMusic?: boolean;
 	// Non-debrid fields
 	host?: string;
 	port?: number;
@@ -135,6 +137,7 @@ export interface DownloadClientInput {
 	password?: string | null;
 	movieCategory?: string;
 	tvCategory?: string;
+	musicCategory?: string;
 	recentPriority?: DownloadPriority;
 	olderPriority?: DownloadPriority;
 	initialState?: DownloadInitialState;
@@ -163,6 +166,7 @@ export interface DownloadClientFormData {
 	password?: string | null;
 	movieCategory?: string;
 	tvCategory?: string;
+	musicCategory?: string;
 	recentPriority?: DownloadPriority;
 	olderPriority?: DownloadPriority;
 	initialState?: DownloadInitialState;
@@ -178,6 +182,7 @@ export interface DownloadClientFormData {
 	removeAfterImport?: boolean;
 	allowMovies?: boolean;
 	allowTv?: boolean;
+	allowMusic?: boolean;
 }
 
 /**
@@ -346,8 +351,11 @@ export interface UnifiedClientItem {
 	// Download client fields
 	movieCategory?: string;
 	tvCategory?: string;
+	musicCategory?: string;
+	categoryMap?: Record<string, string> | null;
 	allowMovies?: boolean;
 	allowTv?: boolean;
+	allowMusic?: boolean;
 	recentPriority?: string;
 	olderPriority?: string;
 	initialState?: string;

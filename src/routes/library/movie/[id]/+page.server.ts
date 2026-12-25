@@ -137,6 +137,7 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 			rootFolderPath: rootFolders.path,
 			scoringProfileId: movies.scoringProfileId,
 			desiredQualities: movies.desiredQualities,
+			maxResolution: movies.maxResolution,
 			monitored: movies.monitored,
 			minimumAvailability: movies.minimumAvailability,
 			wantsSubtitles: movies.wantsSubtitles,

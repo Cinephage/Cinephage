@@ -15,6 +15,7 @@ import type {
 import {
 	hasSearchableIds,
 	createIdOnlyCriteria,
+	getSearchMode,
 	createTextOnlyCriteria,
 	criteriaToString,
 	supportsParam,
@@ -1146,7 +1147,11 @@ export class SearchOrchestrator {
 			// any headless browser it spawned) when the timeout wins the race, instead of
 			// leaving it running while the host slot is handed to the next search.
 			const abortController = new AbortController();
-			const searchCriteria: SearchCriteria = { ...criteria, signal: abortController.signal };
+			const searchCriteria: SearchCriteria = {
+				...criteria,
+				signal: abortController.signal,
+				deadline: Date.now() + timeout
+			};
 
 			const found = new FoundReleases();
 			const searchPromise = useTieredSearch
@@ -1271,28 +1276,25 @@ export class SearchOrchestrator {
 		// If the ID query returns no results, fall back to text search for providers
 		// with incomplete ID mapping (common on some Newznab instances).
 		if (hasSearchableIds(criteria) && indexerSupportsIds) {
-			const idCriteria = createIdOnlyCriteria(criteria);
+			const searchByIdAlone = this.canSearchByIdAlone(indexer, criteria);
+			const idCriteria = searchByIdAlone ? createIdOnlyCriteria(criteria) : criteria;
 			let idReleases = await indexer.search(idCriteria);
 
 			const hasTextFallbackSource =
 				!!criteria.query || !!(criteria.searchTitles && criteria.searchTitles.length > 0);
 
-			// Some Newznab providers over-constrain movie ID searches when q/year
+			// Some providers over-constrain movie ID searches when q/year
 			// are present together. Retry once with IDs only before text fallback.
-			// Prowlarr ID searches already send only the ID tokens, so the retry
-			// would repeat the same request.
+			// Native Newznab and Prowlarr ID searches already send only the IDs,
+			// so the retry would repeat the same request.
 			if (
 				idReleases.length === 0 &&
+				!searchByIdAlone &&
 				isMovieSearch(criteria) &&
 				(criteria.query || criteria.year) &&
 				indexer.definitionId !== 'prowlarr'
 			) {
-				const movieIdOnlyCriteria = {
-					...criteria,
-					query: undefined,
-					year: undefined
-				};
-				const movieIdOnlyReleases = await indexer.search(movieIdOnlyCriteria);
+				const movieIdOnlyReleases = await indexer.search(createIdOnlyCriteria(criteria));
 				if (movieIdOnlyReleases.length > 0) {
 					logger.debug(
 						{
@@ -1810,6 +1812,49 @@ export class SearchOrchestrator {
 			return false;
 		}
 
+		return false;
+	}
+
+	/**
+	 * Whether an ID search on this indexer leaves the title out.
+	 *
+	 * A Newznab server combines `q` and the IDs with AND, so a title next to the
+	 * ID hides every release that is named differently (a translated or original
+	 * title). Other definitions are left as they are: what they do with a title
+	 * beside an ID is up to each tracker's template.
+	 *
+	 * The title stays when the rest of the request might not identify the item:
+	 * - The server's capabilities could not be read or do not offer the search
+	 *   mode. It may ignore the ID then and answer with its newest releases.
+	 * - None of the IDs the definition sends is supported (TMDB and TVMaze IDs
+	 *   are not sent for TV).
+	 * - The server takes no season/episode parameter and needs "S01E05" as text.
+	 * - The search is for specials. Servers differ in what `season=0` means
+	 *   (some read it as "no season"), and the title keeps the answer on topic.
+	 */
+	private canSearchByIdAlone(indexer: IIndexer, criteria: SearchCriteria): boolean {
+		if (indexer.definitionId !== 'newznab') return false;
+
+		const caps = indexer.capabilities;
+		if (!getSearchMode(caps, criteria.searchType)?.confirmedByServer) return false;
+
+		if (isMovieSearch(criteria)) {
+			return (
+				(!!criteria.imdbId && supportsParam(caps, 'movie', 'imdbId')) ||
+				(!!criteria.tmdbId && supportsParam(caps, 'movie', 'tmdbId'))
+			);
+		}
+		if (isTvSearch(criteria)) {
+			const sendsId =
+				(!!criteria.imdbId && supportsParam(caps, 'tv', 'imdbId')) ||
+				(!!criteria.tvdbId && supportsParam(caps, 'tv', 'tvdbId'));
+			return (
+				sendsId &&
+				criteria.season !== 0 &&
+				(criteria.season === undefined || supportsParam(caps, 'tv', 'season')) &&
+				(criteria.episode === undefined || supportsParam(caps, 'tv', 'ep'))
+			);
+		}
 		return false;
 	}
 

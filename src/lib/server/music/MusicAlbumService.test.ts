@@ -152,6 +152,60 @@ describe('MusicAlbumService.addCatalogAlbum', () => {
 			{ title: 'WHISTLE WHILE THE WORLD BURNS', monitored: false }
 		]);
 	});
+
+	it('reuses an artist and album already added through MusicBrainz, instead of duplicating both', () => {
+		const viaMusicBrainz = musicAlbumService.addAlbum({
+			releaseGroup: RELEASE_GROUP,
+			release: RELEASE
+		});
+
+		// Same artist and title as the MusicBrainz add, reached from a Deezer
+		// catalog id that carries no mbid of its own - this is the "add from
+		// Discover, already in the library" path.
+		const viaCatalog = musicAlbumService.addCatalogAlbum({
+			album: {
+				sourceId: '6575789',
+				title: 'Discovery',
+				releaseDate: '2001-03-10',
+				year: 2001,
+				primaryType: 'Album',
+				barcode: null
+			},
+			artist: { name: 'Daft Punk', mbid: null },
+			tracks: [{ title: 'One More Time', duration: 321, discNumber: 1, trackNumber: 1 }]
+		});
+
+		expect(viaCatalog.created).toBe(false);
+		expect(viaCatalog.albumId).toBe(viaMusicBrainz.albumId);
+
+		const artists = testDb.db.select().from(schema.artists).all();
+		expect(artists).toHaveLength(1);
+		expect(artists[0]).toMatchObject({ name: 'Daft Punk', mbid: 'artist-daft-punk' });
+	});
+
+	it('reuses an existing album by barcode when the catalog title text has drifted', () => {
+		const viaMusicBrainz = musicAlbumService.addAlbum({
+			releaseGroup: RELEASE_GROUP,
+			release: RELEASE
+		});
+
+		const viaCatalog = musicAlbumService.addCatalogAlbum({
+			album: {
+				sourceId: '6575789',
+				// Curly apostrophe/decoration drift a text match alone would miss.
+				title: 'Discovery (Remastered)',
+				releaseDate: '2001-03-10',
+				year: 2001,
+				primaryType: 'Album',
+				barcode: '04988006788367'
+			},
+			artist: { name: 'Daft Punk', mbid: null },
+			tracks: [{ title: 'One More Time', duration: 321, discNumber: 1, trackNumber: 1 }]
+		});
+
+		expect(viaCatalog.created).toBe(false);
+		expect(viaCatalog.albumId).toBe(viaMusicBrainz.albumId);
+	});
 });
 
 describe('MusicAlbumService.addAlbum', () => {
@@ -528,6 +582,30 @@ describe('MusicAlbumService.listAlbums', () => {
 		expect(row?.libraryId).toBeNull();
 		expect(row?.qualityProfileId).toBeNull();
 		expect(row?.sizeBytes).toBe(350);
+	});
+
+	it('still reports a cover for a catalog-only album with neither a cover path nor an mbid', () => {
+		const added = musicAlbumService.addCatalogAlbum({
+			album: {
+				sourceId: '987654',
+				title: 'HIGH HONEY DRIP',
+				releaseDate: '2024-06-14',
+				year: 2024,
+				primaryType: 'Single'
+			},
+			artist: { name: 'Deadfolk Prophet', mbid: null },
+			tracks: [{ title: 'HIGH HONEY DRIP', duration: 187, discNumber: 1, trackNumber: 1 }]
+		});
+
+		const listRow = musicAlbumService.listAlbums().find((album) => album.id === added.albumId);
+		expect(listRow?.hasCover).toBe(true);
+
+		const pageRow = musicAlbumService
+			.listAlbumsPage()
+			.rows.find((album) => album.id === added.albumId);
+		expect(pageRow?.hasCover).toBe(true);
+
+		expect(musicAlbumService.getAlbum(added.albumId)?.hasCover).toBe(true);
 	});
 });
 

@@ -2,11 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDeezerChartSource, musicLegacyRows } from './deezer.js';
 import { catalogSourceForKind } from './registry.js';
 
-const album = (id: number, title: string, artist: string) => ({
+const album = (
+	id: number,
+	title: string,
+	artist: string,
+	extra: { release_date?: string; fans?: number; record_type?: string } = {}
+) => ({
 	id,
 	title,
 	cover_big: `https://x/${id}.jpg`,
-	artist: { name: artist }
+	artist: { name: artist },
+	...extra
 });
 
 const deezerPage = (rows: unknown[]) =>
@@ -21,7 +27,15 @@ describe('deezer chart source', () => {
 	});
 
 	it('serves music rows from the chart and maps them to the discover shape', async () => {
-		const fetchImpl = vi.fn(async () => deezerPage([album(1, 'Discovery', 'Daft Punk')]));
+		const fetchImpl = vi.fn(async () =>
+			deezerPage([
+				album(1, 'Discovery', 'Daft Punk', {
+					release_date: '2001-03-07',
+					fans: 12345,
+					record_type: 'album'
+				})
+			])
+		);
 		const clock = 1_000;
 		const source = createDeezerChartSource({ fetchImpl, now: () => clock });
 
@@ -33,6 +47,7 @@ describe('deezer chart source', () => {
 		expect(item.id).toBe('1');
 		expect(item.title).toBe('Discovery');
 		expect(item.subtitle).toBe('Daft Punk');
+		expect(item.year).toBe(2001);
 		expect(item.imageUrl).toContain('x/1.jpg');
 
 		const [row] = musicLegacyRows(result!.items);
@@ -41,9 +56,25 @@ describe('deezer chart source', () => {
 		expect(row.subtitle).toBe('Daft Punk');
 		expect(row.image_url).toContain('x/1.jpg');
 		expect(row.media_type).toBe('music');
+		expect(row.year).toBe(2001);
+		expect(row.popularity).toBe(12345);
 	});
 
-	it('pages within one chart snapshot and reports its total', async () => {
+	it('filters the chart by record type before paginating', async () => {
+		const fetchImpl = vi.fn(async () =>
+			deezerPage([
+				album(1, 'Discovery', 'Daft Punk', { record_type: 'album' }),
+				album(2, 'One More Time', 'Daft Punk', { record_type: 'single' }),
+				album(3, 'Alive 2007', 'Daft Punk', { record_type: 'compilation' })
+			])
+		);
+		const source = createDeezerChartSource({ fetchImpl, now: () => 1 });
+
+		const result = await source.discover({ page: 1, withRecordType: 'single,compilation' });
+		expect(result?.items.map((item) => item.id)).toEqual(['2', '3']);
+	});
+
+	it('pages within one chart snapshot and reports its actual fetched total, not Deezer’s unfiltered total', async () => {
 		const rows = Array.from({ length: 30 }, (_, i) => album(i + 1, `Album ${i + 1}`, `A${i}`));
 		const fetchImpl = vi.fn(async () => deezerPage(rows));
 		const source = createDeezerChartSource({ fetchImpl, now: () => 1 });
@@ -53,8 +84,21 @@ describe('deezer chart source', () => {
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
 		expect(page1?.items).toHaveLength(24);
 		expect(page2?.items).toHaveLength(6);
-		expect(page1?.pagination.total_results).toBe(9999);
-		expect(page1?.pagination.total_pages).toBeGreaterThanOrEqual(2);
+		expect(page1?.pagination.total_results).toBe(30);
+		expect(page1?.pagination.total_pages).toBe(2);
+	});
+
+	it('does not truncate pagination below what was actually fetched', async () => {
+		const rows = Array.from({ length: 100 }, (_, i) => album(i + 1, `Album ${i + 1}`, `A${i}`));
+		const fetchImpl = vi.fn(async () => deezerPage(rows));
+		const source = createDeezerChartSource({ fetchImpl, now: () => 1 });
+
+		const page1 = await source.discover({ page: 1 });
+		expect(page1?.pagination.total_pages).toBe(5);
+		expect(page1?.pagination.total_results).toBe(100);
+
+		const page5 = await source.discover({ page: 5 });
+		expect(page5?.items).toHaveLength(4);
 	});
 
 	it('reuses the cached chart inside the TTL window and refetches after it', async () => {

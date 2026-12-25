@@ -14,6 +14,11 @@ export interface NamingConfigShape {
 	includeMediaInfo: boolean;
 	includeReleaseGroup: boolean;
 	useSpecialsFolder: boolean;
+	// Optional: the setup presets cover movies and series only, so choosing one
+	// must leave the music formats as they are.
+	musicArtistFolderFormat?: string;
+	musicAlbumFolderFormat?: string;
+	musicTrackFileFormat?: string;
 }
 
 export interface NamingPreset {

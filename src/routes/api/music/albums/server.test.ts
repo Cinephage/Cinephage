@@ -41,6 +41,7 @@ vi.mock('#lib/server/music/musicbrainz.js', async () => {
 			getReleaseGroup: vi.fn(),
 			getReleaseGroupReleases: vi.fn(),
 			getRelease: vi.fn(),
+			getReleaseGroupWithTracklist: vi.fn(),
 			searchReleaseGroups: vi.fn()
 		}
 	};
@@ -114,6 +115,7 @@ beforeEach(() => {
 		}
 	]);
 	mocked.getRelease.mockResolvedValue(RELEASE);
+	mocked.getReleaseGroupWithTracklist.mockResolvedValue({ group: RELEASE_GROUP, release: RELEASE });
 });
 
 afterAll(() => destroyTestDb(testDb));
@@ -136,7 +138,74 @@ describe('POST /api/music/albums', () => {
 			'One More Time',
 			'Aerodynamic'
 		]);
+		expect(mocked.getReleaseGroupWithTracklist).toHaveBeenCalledWith(RELEASE_GROUP_MBID);
+	});
+
+	it('reuses a cached release instead of asking MusicBrainz again', async () => {
+		const first = await api.post<any>(POST, { releaseGroupMbid: RELEASE_GROUP_MBID });
+		expect(first.status).toBe(201);
+		expect(mocked.getReleaseGroupWithTracklist).toHaveBeenCalledTimes(1);
+
+		const { albums } = await import('#lib/server/db/schema.js');
+		testDb.db.delete(albums).run();
+		mocked.getReleaseGroupWithTracklist.mockClear();
+
+		const second = await api.post<any>(POST, { releaseGroupMbid: RELEASE_GROUP_MBID });
+		expect(second.status).toBe(201);
+		expect(mocked.getReleaseGroupWithTracklist).not.toHaveBeenCalled();
+	});
+
+	it('picks a specific edition when releaseMbid is given, validating it against the group', async () => {
+		mocked.getReleaseGroup.mockResolvedValue(RELEASE_GROUP);
+		mocked.getReleaseGroupReleases.mockResolvedValue([
+			{
+				mbid: RELEASE.mbid,
+				title: 'Discovery',
+				status: 'Official',
+				date: '2001-03-10',
+				year: 2001,
+				country: 'JP',
+				trackCount: 2
+			}
+		]);
+		mocked.getRelease.mockResolvedValue(RELEASE);
+
+		const { status, data } = await api.post<any>(POST, {
+			releaseGroupMbid: RELEASE_GROUP_MBID,
+			releaseMbid: RELEASE.mbid
+		});
+
+		expect(status).toBe(201);
+		expect(data.album.title).toBe('Discovery');
+		expect(mocked.getReleaseGroup).toHaveBeenCalledWith(RELEASE_GROUP_MBID);
+		expect(mocked.getReleaseGroupReleases).toHaveBeenCalledWith(RELEASE_GROUP_MBID);
 		expect(mocked.getRelease).toHaveBeenCalledWith(RELEASE.mbid);
+		expect(mocked.getReleaseGroupWithTracklist).not.toHaveBeenCalled();
+	});
+
+	it('rejects an edition that does not belong to the release group', async () => {
+		mocked.getReleaseGroup.mockResolvedValue(RELEASE_GROUP);
+		mocked.getReleaseGroupReleases.mockResolvedValue([]);
+
+		const { status, data } = await api.post<any>(POST, {
+			releaseGroupMbid: RELEASE_GROUP_MBID,
+			releaseMbid: RELEASE.mbid
+		});
+
+		expect(status).toBe(400);
+		expect(data.error).toMatch(/does not belong/i);
+	});
+
+	it('rejects a release with no tracks instead of adding a dead album', async () => {
+		mocked.getReleaseGroupWithTracklist.mockResolvedValue({
+			group: RELEASE_GROUP,
+			release: { ...RELEASE, trackCount: 0, tracks: [] }
+		});
+
+		const { status, data } = await api.post<any>(POST, { releaseGroupMbid: RELEASE_GROUP_MBID });
+
+		expect(status).toBe(400);
+		expect(data.error).toMatch(/no tracks/i);
 	});
 
 	it('searches the album it just created when search-on-add is set', async () => {
@@ -168,15 +237,23 @@ describe('POST /api/music/albums', () => {
 	});
 
 	it('rejects a release group with no editions', async () => {
-		mocked.getReleaseGroupReleases.mockResolvedValue([]);
+		mocked.getReleaseGroupWithTracklist.mockRejectedValue(
+			new MusicBrainzError(
+				`Release group ${RELEASE_GROUP_MBID} has no editions to import`,
+				404,
+				false
+			)
+		);
 		const { status, data } = await api.post<any>(POST, { releaseGroupMbid: RELEASE_GROUP_MBID });
 
-		expect(status).toBe(422);
-		expect(data.error).toMatch(/no editions/i);
+		expect(status).toBe(404);
+		expect(data.details).toMatch(/no editions/i);
 	});
 
 	it('maps a MusicBrainz 404 to a 404 without writing anything', async () => {
-		mocked.getReleaseGroup.mockRejectedValue(new MusicBrainzError('not found', 404, false));
+		mocked.getReleaseGroupWithTracklist.mockRejectedValue(
+			new MusicBrainzError('not found', 404, false)
+		);
 
 		const { status } = await api.post<any>(POST, { releaseGroupMbid: RELEASE_GROUP_MBID });
 
@@ -227,7 +304,7 @@ describe('POST /api/music/albums', () => {
 	it('rejects a body without a release group mbid', async () => {
 		const { status } = await api.post<any>(POST, {});
 		expect(status).toBe(400);
-		expect(mocked.getReleaseGroup).not.toHaveBeenCalled();
+		expect(mocked.getReleaseGroupWithTracklist).not.toHaveBeenCalled();
 	});
 });
 

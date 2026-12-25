@@ -1,0 +1,20 @@
+{
+	"name": "Cinephage",
+	"short_name": "Cinephage",
+	"description": "Movies, series and music, from one place.",
+	"start_url": "./",
+	"scope": "./",
+	"display": "standalone",
+	"background_color": "#d9d9d9",
+	"categories": ["entertainment"],
+	"icons": [
+		{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+		{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+		{
+			"src": "icon-maskable-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "maskable"
+		}
+	]
+}

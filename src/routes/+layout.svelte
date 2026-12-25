@@ -6,12 +6,14 @@
 	import type { ReadonlyURL } from '$app/state';
 	import { ThemeSelector, LanguageSelector, UserAvatar } from '#lib/components/ui/index.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
+	import ScrollToTopButton from '#lib/components/ui/ScrollToTopButton.svelte';
 	import Toasts from '#lib/components/ui/Toasts.svelte';
 	import { layoutState, type ScanProgressPayload } from '#lib/layout.svelte.js';
 	import { notifications } from '#lib/stores/notifications.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { createSSE } from '#lib/sse/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
+	import { theme } from '#lib/theme.svelte.js';
 
 	import { page, navigating } from '$app/state';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -40,6 +42,7 @@
 		List,
 		Radio,
 		Calendar,
+		CircleDot,
 		Activity,
 		FileQuestion,
 		LogOut,
@@ -237,6 +240,12 @@
 			(library: LibraryNavItem) => !library.isDefault
 		);
 		const tvSubLibraries = tvLibraries.filter((library: LibraryNavItem) => !library.isDefault);
+		const musicLibraries = data.libraryNav?.musicLibraries ?? [];
+		const defaultMusicLibrary =
+			musicLibraries.find((library: LibraryNavItem) => library.isDefault) ?? null;
+		const musicSubLibraries = musicLibraries.filter(
+			(library: LibraryNavItem) => !library.isDefault
+		);
 		const isAdmin = data.user?.role === 'admin';
 
 		const libraryChildren: MenuChildItem[] = [
@@ -249,7 +258,9 @@
 					if (url.pathname !== '/library/movies') return false;
 					const currentLibrarySlug = url.searchParams.get('library')?.trim() ?? '';
 					if (!currentLibrarySlug) return true;
-					return currentLibrarySlug === (defaultMovieLibrary?.slug ?? '');
+					return (
+						currentLibrarySlug === (defaultMovieLibrary?.slug ?? '') || currentLibrarySlug === 'all'
+					);
 				}
 			},
 			...movieSubLibraries.map((library: LibraryNavItem) => ({
@@ -269,7 +280,9 @@
 					if (url.pathname !== '/library/tv') return false;
 					const currentLibrarySlug = url.searchParams.get('library')?.trim() ?? '';
 					if (!currentLibrarySlug) return true;
-					return currentLibrarySlug === (defaultTvLibrary?.slug ?? '');
+					return (
+						currentLibrarySlug === (defaultTvLibrary?.slug ?? '') || currentLibrarySlug === 'all'
+					);
 				}
 			},
 			...tvSubLibraries.map((library: LibraryNavItem) => ({
@@ -284,8 +297,23 @@
 				href: '/library/music',
 				label: m.nav_music,
 				icon: EighthNotes,
-				match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/library/music')
+				match: (url: ReadonlyURL) => {
+					const path = stripBase(url.pathname);
+					if (!path.startsWith('/library/music')) return false;
+					if (path !== '/library/music') return true;
+					const currentLibrarySlug = url.searchParams.get('library')?.trim() ?? '';
+					if (!currentLibrarySlug || currentLibrarySlug === 'all') return true;
+					return currentLibrarySlug === (defaultMusicLibrary?.slug ?? '');
+				}
 			},
+			...musicSubLibraries.map((library: LibraryNavItem) => ({
+				href: `/library/music?library=${encodeURIComponent(library.slug)}`,
+				label: () => library.name,
+				isSubtype: true,
+				match: (url: ReadonlyURL) =>
+					stripBase(url.pathname) === '/library/music' &&
+					(url.searchParams.get('library')?.trim() ?? '') === library.slug
+			})),
 			...(isAdmin
 				? [
 						{ href: '/library/import', label: m.nav_import, icon: Download },
@@ -324,6 +352,7 @@
 				children: [
 					{ href: '/livetv/channels', label: m.nav_channels, icon: Tv },
 					{ href: '/livetv/epg', label: m.nav_epg, icon: Calendar },
+					{ href: '/livetv/recordings', label: m.nav_recordings, icon: CircleDot },
 					{ href: '/livetv/accounts', label: m.nav_accounts, icon: User }
 				]
 			},
@@ -635,10 +664,25 @@
 			}
 		}
 	);
+
+	// An installed app has no browser bar: its status bar follows the header.
+	let headerColor = $state('');
+	$effect(() => {
+		void theme.current;
+		headerColor = getComputedStyle(document.documentElement)
+			.getPropertyValue('--color-base-200')
+			.trim();
+	});
 </script>
 
 <svelte:head>
 	<link rel="icon" type="image/png" href={withBase('/logo.png')} />
+	<link rel="apple-touch-icon" href={withBase('/apple-touch-icon.png')} />
+	<!-- With cookies, for the instances behind a proxy that asks for a sign-in. -->
+	<link rel="manifest" href={withBase('/manifest.webmanifest')} crossorigin="use-credentials" />
+	{#if headerColor}
+		<meta name="theme-color" content={headerColor} />
+	{/if}
 </svelte:head>
 
 {#if useFocusedLayout}
@@ -681,9 +725,9 @@
 				<div class="mx-2 flex min-w-0 flex-1 items-center gap-2 px-2">
 					<img src={withBase('/logo.png')} alt="" class="h-8 w-8 rounded" />
 					<div class="relative min-w-0">
-						<span class="block truncate pr-10 text-xl leading-tight font-bold"
-							>{m.common_appName()}</span
-						>
+						<span class="block truncate pr-10 text-xl leading-tight font-bold">
+							{m.common_appName()}
+						</span>
 
 						<span
 							class="absolute -top-1 right-0 badge h-4 min-h-4 px-1 badge-xs font-semibold badge-warning"
@@ -724,6 +768,7 @@
 			<!-- Page Content -->
 			<main class="w-full grow p-4">
 				{@render children()}
+				<ScrollToTopButton />
 			</main>
 		</div>
 
@@ -752,9 +797,9 @@
 						<div class="flex min-w-0 items-center gap-2">
 							<img src={withBase('/logo.png')} alt="" class="h-7 w-7 rounded" />
 							<div class="relative min-w-0">
-								<span class="block truncate pr-10 text-xl leading-tight font-bold"
-									>{m.common_appName()}</span
-								>
+								<span class="block truncate pr-10 text-xl leading-tight font-bold">
+									{m.common_appName()}
+								</span>
 
 								<span
 									class="absolute -top-1 right-0 badge h-4 min-h-4 px-1 badge-xs font-semibold badge-warning"
@@ -930,8 +975,10 @@
 													class="absolute -top-2 -right-2.5 badge h-4 min-h-4 px-1 badge-xs font-semibold {badge.tone ===
 													'error'
 														? 'badge-error'
-														: 'badge-primary'}">{badge.count}</span
+														: 'badge-primary'}"
 												>
+													{badge.count}
+												</span>
 											{/if}
 										</span>
 										{#if layoutState.isSidebarExpanded}
@@ -940,8 +987,10 @@
 												<span
 													class="ml-auto badge badge-sm font-semibold {badge.tone === 'error'
 														? 'badge-error'
-														: 'badge-primary'}">{badge.count}</span
+														: 'badge-primary'}"
 												>
+													{badge.count}
+												</span>
 											{/if}
 										{/if}
 									</a>

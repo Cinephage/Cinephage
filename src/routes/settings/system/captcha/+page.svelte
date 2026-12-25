@@ -576,9 +576,10 @@
 
 				{#if health.stats.lastError}
 					<div class="alert alert-error">
-						<span class="text-sm"
-							>{m.settings_integrations_captcha_lastError()} {health.stats.lastError}</span
-						>
+						<span class="text-sm">
+							{m.settings_integrations_captcha_lastError()}
+							{health.stats.lastError}
+						</span>
 					</div>
 				{/if}
 			</SettingsSection>

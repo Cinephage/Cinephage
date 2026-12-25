@@ -34,4 +34,13 @@ export interface DetailAction {
 	badge?: string | number | null;
 	/** Short label for the mobile bar; falls back to `label`. */
 	compactLabel?: string;
+	/**
+	 * Turns the button into a dropdown trigger: clicking/tapping it opens a
+	 * menu of these entries instead of calling `onSelect` (the artist page's
+	 * "browse Discover" button, choosing Deezer vs. MusicBrainz). Works on
+	 * both bars - the desktop row renders it as a dropdown button, the phone
+	 * bar opens the same small menu above the tapped icon instead of its own
+	 * catch-all "More" sheet.
+	 */
+	dropdown?: DetailAction[];
 }

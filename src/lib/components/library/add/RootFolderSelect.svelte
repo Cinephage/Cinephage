@@ -38,8 +38,8 @@
 	</label>
 	{#if filteredRootFolders.length === 0}
 		<div class="alert text-sm alert-warning">
-			<span
-				>{#if requiredMediaSubType === 'anime'}
+			<span>
+				{#if requiredMediaSubType === 'anime'}
 					No Anime root folders are available for this media type.
 				{:else if requiredMediaSubType === 'standard'}
 					No Standard root folders are available for this media type.
@@ -47,9 +47,9 @@
 					{m.library_add_noRootFoldersConfigured()}
 				{/if}
 
-				<a href={resolve('settings/library/libraries')} class="link"
-					>{m.library_add_addOneInSettings()}</a
-				>
+				<a href={resolve('settings/library/libraries')} class="link">
+					{m.library_add_addOneInSettings()}
+				</a>
 			</span>
 		</div>
 	{:else}

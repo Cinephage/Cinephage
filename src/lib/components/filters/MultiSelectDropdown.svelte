@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronDown, Search } from '@lucide/svelte';
+	import { ChevronDown, Search, X } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
 
@@ -103,7 +103,7 @@
 
 	<button
 		type="button"
-		class="flex w-full items-center justify-between gap-2 rounded-lg border border-base-300 bg-base-200 px-3 py-2 text-left text-sm transition-colors hover:bg-base-200/70 focus:border-primary/50 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+		class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-base-300 bg-base-200 px-3 py-2 text-left text-sm transition-colors hover:bg-base-200/70 focus:border-primary/50 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 		aria-expanded={open}
 		aria-controls="{id}-options"
 		onclick={() => (open = !open)}
@@ -122,15 +122,25 @@
 			class="absolute top-full right-0 left-0 z-20 mt-1 max-h-96 overflow-y-auto rounded-lg border border-base-300 bg-base-100 p-1 shadow-xl"
 		>
 			{#if searchable}
-				<div class="relative mb-1">
+				<div class="group relative mb-1">
 					<Search
-						class="pointer-events-none absolute top-1/2 left-2 z-1 h-3.5 w-3.5 -translate-y-1/2 text-base-content/40"
+						class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
 					/>
 					<input
-						class="input w-full pl-7 input-sm"
+						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 						placeholder={m.discover_filter_searchList()}
 						bind:value={query}
 					/>
+					{#if query}
+						<button
+							type="button"
+							class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+							onclick={() => (query = '')}
+							aria-label={m.action_clear()}
+						>
+							<X class="h-3.5 w-3.5" />
+						</button>
+					{/if}
 				</div>
 			{/if}
 
@@ -166,7 +176,7 @@
 			{#if onClear && selected.length > 0}
 				<button
 					type="button"
-					class="mt-1 w-full rounded px-2 py-1.5 text-left text-sm text-base-content/60 transition-colors hover:bg-base-200"
+					class="mt-1 w-full cursor-pointer rounded px-2 py-1.5 text-left text-sm text-base-content/60 transition-colors hover:bg-base-200"
 					onclick={() => {
 						onClear();
 						open = false;

@@ -314,9 +314,9 @@
 						)?.substring(0, 4) ?? ''}
 					</p>
 				</div>
-				<button class="btn shrink-0 btn-ghost btn-sm" onclick={backToSearch}
-					>{m.action_change()}</button
-				>
+				<button class="btn shrink-0 btn-ghost btn-sm" onclick={backToSearch}>
+					{m.action_change()}
+				</button>
 			</div>
 
 			{#if multipleMovies}
@@ -392,9 +392,9 @@
 			</div>
 
 			<div class="flex justify-end gap-2 pt-2">
-				<button class="btn btn-ghost" onclick={backToSearch} disabled={isMatching}
-					>{m.action_back()}</button
-				>
+				<button class="btn btn-ghost" onclick={backToSearch} disabled={isMatching}>
+					{m.action_back()}
+				</button>
 				<button
 					class="btn btn-primary"
 					onclick={performMatch}

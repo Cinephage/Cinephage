@@ -52,7 +52,12 @@ export const requestSettingsSchema = z.object({
 	 * Resolutions non-admin requesters may limit a movie or series request to.
 	 * Empty: no choice, the quality profile decides. Admins may pick any.
 	 */
-	selectableResolutions: z.array(z.enum(DESIRED_QUALITIES)).default([])
+	selectableResolutions: z.array(z.enum(DESIRED_QUALITIES)).default([]),
+	/**
+	 * Resolution above which nothing is downloaded for a non-admin's movie or
+	 * series request, whatever the quality profile allows. Null: no ceiling.
+	 */
+	maxResolution: z.enum(DESIRED_QUALITIES).nullable().default(null)
 });
 
 export type RequestSettings = z.infer<typeof requestSettingsSchema>;

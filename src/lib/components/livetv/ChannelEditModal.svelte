@@ -372,11 +372,11 @@
 					placeholder={channel.channel.name}
 				/>
 				<div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-base-content/60">
-					<span
-						>{m.livetv_channelEditModal_cleanedName({
+					<span>
+						{m.livetv_channelEditModal_cleanedName({
 							name: normalizedSuggestedName || channel.channel.name
-						})}</span
-					>
+						})}
+					</span>
 					{#if canApplySuggestedName}
 						<button type="button" class="btn btn-ghost btn-xs" onclick={applySuggestedName}>
 							{m.livetv_channelEditModal_useCleanedName()}
@@ -391,9 +391,9 @@
 			</div>
 
 			<div>
-				<label class="mb-1 block text-sm text-base-content/70" for="category"
-					>{m.livetv_channelEditModal_category()}</label
-				>
+				<label class="mb-1 block text-sm text-base-content/70" for="category">
+					{m.livetv_channelEditModal_category()}
+				</label>
 				<select
 					id="category"
 					class="select-bordered select w-full select-sm"
@@ -449,9 +449,9 @@
 			</div>
 
 			<div>
-				<label class="mb-1 block text-sm text-base-content/70" for="epgId"
-					>{m.livetv_channelEditModal_epgId()}</label
-				>
+				<label class="mb-1 block text-sm text-base-content/70" for="epgId">
+					{m.livetv_channelEditModal_epgId()}
+				</label>
 				<input
 					type="text"
 					id="epgId"
@@ -562,9 +562,9 @@
 				</button>
 			{/if}
 
-			<button class="btn btn-ghost btn-sm" onclick={onClose} disabled={saving}
-				>{m.action_cancel()}</button
-			>
+			<button class="btn btn-ghost btn-sm" onclick={onClose} disabled={saving}>
+				{m.action_cancel()}
+			</button>
 			<button class="btn btn-primary btn-sm" onclick={handleSubmit} disabled={saving || !isValid}>
 				{#if saving}
 					<Loader2 class="h-4 w-4 animate-spin" />

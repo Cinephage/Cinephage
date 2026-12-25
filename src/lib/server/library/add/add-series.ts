@@ -328,6 +328,7 @@ export async function addSeriesToLibrary(
 				rootFolderId,
 				scoringProfileId: effectiveProfileId,
 				desiredResolution: input.desiredResolution ?? null,
+				maxResolution: input.maxResolution ?? null,
 				monitored,
 				monitorNewItems,
 				monitorSpecials,

@@ -45,9 +45,9 @@
 	<span class="text-sm text-base-content/60">
 		{m.livetv_channelBrowserModal_resultsCount({ count: total })}
 		{#if selectedCount > 0}
-			<span class="text-primary"
-				>{m.livetv_channelBrowserModal_selectedCount({ count: selectedCount })}</span
-			>
+			<span class="text-primary">
+				{m.livetv_channelBrowserModal_selectedCount({ count: selectedCount })}
+			</span>
 		{/if}
 	</span>
 
@@ -80,9 +80,9 @@
 
 	{#if selectedCount > 0}
 		<div class="flex gap-2">
-			<button class="btn btn-ghost btn-xs" onclick={onClearSelection}
-				>{m.livetv_channelBrowserModal_clear()}</button
-			>
+			<button class="btn btn-ghost btn-xs" onclick={onClearSelection}>
+				{m.livetv_channelBrowserModal_clear()}
+			</button>
 			<button class="btn btn-primary btn-sm" onclick={onAddSelected} disabled={bulkAdding}>
 				{#if bulkAdding}
 					<Loader2 class="h-4 w-4 animate-spin" />

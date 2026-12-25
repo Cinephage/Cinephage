@@ -346,9 +346,9 @@
 								{:else}
 									<Clock class="h-4 w-4" />
 								{/if}
-								<span class="truncate"
-									>{m.smartlists_lastRefresh({ time: formatDate(list.lastRefreshTime) })}</span
-								>
+								<span class="truncate">
+									{m.smartlists_lastRefresh({ time: formatDate(list.lastRefreshTime) })}
+								</span>
 							</div>
 						</div>
 

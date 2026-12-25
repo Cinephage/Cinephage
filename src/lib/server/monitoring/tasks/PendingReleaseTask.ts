@@ -14,14 +14,22 @@
  */
 
 import { db } from '#lib/server/db/index.js';
-import { episodeFiles, indexers, movieFiles, movies, series } from '#lib/server/db/schema.js';
-import { eq } from 'drizzle-orm';
+import {
+	episodeFiles,
+	episodes,
+	indexers,
+	movieFiles,
+	movies,
+	series
+} from '#lib/server/db/schema.js';
+import { eq, inArray } from 'drizzle-orm';
 import {
 	coversTarget,
 	delayProfileService,
 	sharesTarget,
 	type PendingRelease
 } from '../specifications/DelaySpecification.js';
+import { EpisodeMonitoredSpecification } from '../specifications/MonitoredSpecification.js';
 import { blocklistService } from '../specifications/BlocklistSpecification.js';
 import { computeMovieQualitySlot } from '#lib/server/acquisition/slot-keys.js';
 import { mediaOccupancyService } from '#lib/server/acquisition/MediaOccupancyService.js';
@@ -285,6 +293,23 @@ async function processRelease(
 }
 
 /**
+ * Whether nobody wants any of the episodes now, by their own switch or that of
+ * their season. A pack is still wanted for the sake of a single one.
+ */
+async function areAllUnmonitored(
+	show: typeof series.$inferSelect,
+	episodeIds: string[]
+): Promise<boolean> {
+	if (episodeIds.length === 0) return false;
+	const rows = await db.query.episodes.findMany({ where: inArray(episodes.id, episodeIds) });
+	const monitoredSpec = new EpisodeMonitoredSpecification();
+	for (const episode of rows) {
+		if ((await monitoredSpec.isSatisfied({ series: show, episode })).accepted) return false;
+	}
+	return rows.length > 0;
+}
+
+/**
  * Look the target of a release up, or tell why nothing is to be grabbed for it.
  */
 async function readTarget(release: PendingRelease): Promise<TargetState | { gone: string }> {
@@ -325,8 +350,11 @@ async function readTarget(release: PendingRelease): Promise<TargetState | { gone
 	if (!release.seriesId) return { gone: 'No media target for pending release' };
 	const show = await db.query.series.findFirst({ where: eq(series.id, release.seriesId) });
 	if (!show) return { gone: 'Series no longer exists' };
+	if (!show.monitored) return { gone: 'Series no longer monitored' };
 
 	const wanted = release.episodeIds ?? [];
+	if (await areAllUnmonitored(show, wanted)) return { gone: 'Episodes no longer monitored' };
+
 	const files = await db.query.episodeFiles.findMany({
 		where: eq(episodeFiles.seriesId, show.id),
 		columns: { dateAdded: true, episodeIds: true }
