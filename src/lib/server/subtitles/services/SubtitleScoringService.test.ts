@@ -282,4 +282,44 @@ describe('SubtitleScoringService', () => {
 			expect(best.get('en')?.isHashMatch).toBe(true);
 		});
 	});
+
+	describe('release-aware scoring', () => {
+		const baseCriteria: SubtitleSearchCriteria = {
+			title: 'Test Movie',
+			year: 2023,
+			languages: ['en']
+		};
+
+		it('keeps legacy credit when the video release is unknown', () => {
+			const result = createResult();
+			const legacy = scoringService.score(result, baseCriteria);
+			expect(legacy).toBe(40 + 15 + 12 + 10 + 6 + 2);
+		});
+
+		it('rewards the same group and source as the file', () => {
+			const criteria = {
+				...baseCriteria,
+				videoRelease: { releaseGroup: 'GROUP', source: 'bluray' as const }
+			};
+			expect(scoringService.score(createResult(), criteria)).toBe(40 + 15 + 12 + 10 + 6 + 2);
+		});
+
+		it('drops a subtitle made for a different source', () => {
+			const criteria = {
+				...baseCriteria,
+				videoRelease: { releaseGroup: 'NTb', source: 'web' as const }
+			};
+			expect(scoringService.score(createResult(), criteria)).toBe(40 + 15 + 4 - 10 + 6 + 2);
+		});
+
+		it('heavily penalises a subtitle made for a different cut', () => {
+			const criteria = {
+				...baseCriteria,
+				videoRelease: { releaseGroup: 'GROUP', source: 'bluray' as const, cut: 'extended' as const }
+			};
+			const score = scoringService.score(createResult(), criteria);
+			expect(score).toBe(40 + 15 + 12 + 10 - 30 + 6 + 2);
+			expect(scoringService.getScoreBreakdown(createResult(), criteria).cutMismatch).toBe(-30);
+		});
+	});
 });
