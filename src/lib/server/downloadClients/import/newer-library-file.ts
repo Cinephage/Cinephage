@@ -71,6 +71,11 @@ export function arrivedSinceGrab(
 	return hasNewer && !acquisitionService.findActiveByQueueId(row.id);
 }
 
+/** Whether the importer left the row alone for a newer file in the library. */
+export function isHeldDownload(row: Pick<QueueRow, 'importFailed' | 'errorMessage'>): boolean {
+	return Boolean(row.importFailed && row.errorMessage?.startsWith(HELD_BACK));
+}
+
 /**
  * For a retry by a person: a row that was held back gets an active record
  * again, so that the import replaces what it normally would. Any other row is
@@ -79,6 +84,5 @@ export function arrivedSinceGrab(
 export async function rearmHeldDownload(
 	row: Pick<QueueRow, 'id' | 'importFailed' | 'errorMessage'>
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-	const held = row.importFailed && row.errorMessage?.startsWith(HELD_BACK);
-	return held ? acquisitionService.rearmForQueueId(row.id) : { ok: true };
+	return isHeldDownload(row) ? acquisitionService.rearmForQueueId(row.id) : { ok: true };
 }

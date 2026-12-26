@@ -881,6 +881,20 @@ describe('a retry by a person', () => {
 		expect(await recordsOf(id)).toEqual(['failed']);
 	});
 
+	it('imports a row that was held on its last import attempt', async () => {
+		const { id, better } = await heldMovie();
+		await testDb.db
+			.update(downloadQueue)
+			.set({ importAttempts: 10 })
+			.where(eq(downloadQueue.id, id));
+
+		const response = await queueRetry(id);
+
+		expect(response).toMatchObject({ status: 200, body: { retryMode: 'import' } });
+		expect((await getRow(id)).status).toBe('seeding-imported');
+		expect(await exists(better.path)).toBe(false);
+	});
+
 	it('imports a held row from before the records', async () => {
 		const movieId = await insertMovie();
 		const better = await giveMovieFile(movieId, daysAgo(5));
