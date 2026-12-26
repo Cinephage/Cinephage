@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/svelte';
 import ProfileModal from './ProfileModal.svelte';
 import type { ScoringProfile, ScoringProfileFormData } from '#lib/types/profile.js';
+import { DEFAULT_PROFILES } from '#lib/server/scoring/profiles.js';
 
 const indexers = [
 	{ id: 'ix-a', name: 'Alpha Tracker', protocol: 'torrent' as const, enabled: true },
@@ -361,5 +362,53 @@ describe('ProfileModal format scores', () => {
 				formatScores: { 'test-fmt-fhd': 10, 'test-fmt-lossless': 25 }
 			})
 		);
+	});
+});
+
+describe('ProfileModal description limit', () => {
+	afterEach(() => cleanup());
+
+	function renderProfile(profile: ScoringProfile) {
+		const onSave = vi.fn<(data: ScoringProfileFormData) => void>();
+		render(ProfileModal, {
+			props: {
+				open: true,
+				mode: 'edit' as const,
+				profile,
+				allProfiles: [],
+				allFormats: [],
+				indexers,
+				onClose: vi.fn(),
+				onSave
+			}
+		});
+		return onSave;
+	}
+
+	it.each(DEFAULT_PROFILES.map((profile) => [profile.name, profile] as const))(
+		'saves the built-in %s profile with upgrades turned off',
+		async (_name, builtIn) => {
+			const onSave = renderProfile({
+				...baseProfile,
+				id: builtIn.id,
+				name: builtIn.name,
+				description: builtIn.description,
+				isBuiltIn: true
+			});
+
+			await fireEvent.click(screen.getByRole('checkbox', { name: /allow upgrades/i }));
+			await fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+			expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ upgradesAllowed: false }));
+		}
+	);
+
+	it('still blocks a custom profile whose description is too long', async () => {
+		const onSave = renderProfile({ ...baseProfile, description: 'x'.repeat(71) });
+
+		const save = screen.getByRole('button', { name: /save/i }) as HTMLButtonElement;
+		expect(save.disabled).toBe(true);
+		await fireEvent.click(save);
+		expect(onSave).not.toHaveBeenCalled();
 	});
 });

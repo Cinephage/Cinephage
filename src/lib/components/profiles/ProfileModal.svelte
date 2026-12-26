@@ -309,8 +309,10 @@
 		}
 	});
 
+	const isCoreReadonly = $derived(mode === 'view' || (!isMusic && (profile?.isBuiltIn ?? false)));
 	const maxDescriptionLength = 70;
-	const descriptionTooLong = $derived(description.length > maxDescriptionLength);
+	// A built-in profile's description cannot be edited here, so its length must not block saving.
+	const descriptionTooLong = $derived(!isCoreReadonly && description.length > maxDescriptionLength);
 
 	// --- Indexer allowlist ---
 	const restrictIndexers = $derived(allowedIndexerIds !== null);
@@ -541,7 +543,6 @@
 		});
 	}
 
-	const isCoreReadonly = $derived(mode === 'view' || (!isMusic && (profile?.isBuiltIn ?? false)));
 	const isFullyReadonly = $derived(mode === 'view');
 	const isNewProfile = $derived(mode === 'add');
 	const isStreamerProfile = $derived(profile?.id === 'streamer');
