@@ -6999,5 +6999,12 @@
 	"seerrImport_unnamedBefore": "Requests imported earlier and still shown by TMDB number: {count}. Import looks up their names again, if TMDB is configured.",
 	"seerrImport_named": "Requests that got a missing name: {count}",
 	"seerrImport_unnamed": "Requests still shown by TMDB number: {count}",
-	"seerrImport_confirmNames": "Requests imported earlier to look up a name for: {count}."
+	"seerrImport_confirmNames": "Requests imported earlier to look up a name for: {count}.",
+	"profiles_newScores_title": "New format scores for {name}",
+	"profiles_newScores_description": "This update brings scores for formats this profile does not score yet. Nothing changes until you choose. If you add them, they count for new downloads; on their own they never replace files in your library.",
+	"profiles_newScores_show": "Show the scores ({count})",
+	"profiles_newScores_accept": "Add the scores",
+	"profiles_newScores_decline": "Keep them at 0",
+	"profiles_newScores_banned": "Never accepted",
+	"profiles_newScores_failed": "Could not save your choice"
 }

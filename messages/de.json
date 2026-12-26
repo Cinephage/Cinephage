@@ -6696,5 +6696,12 @@
 	"seerrImport_unnamedBefore": "Früher importierte Anfragen, die noch mit TMDB-Nummer angezeigt werden: {count}. Der Import sucht ihre Namen erneut, sofern TMDB eingerichtet ist.",
 	"seerrImport_named": "Anfragen, deren fehlender Name ergänzt wurde: {count}",
 	"seerrImport_unnamed": "Anfragen, die weiterhin mit TMDB-Nummer angezeigt werden: {count}",
-	"seerrImport_confirmNames": "Früher importierte Anfragen, für die ein Name gesucht wird: {count}."
+	"seerrImport_confirmNames": "Früher importierte Anfragen, für die ein Name gesucht wird: {count}.",
+	"profiles_newScores_title": "Neue Format-Punktzahlen für {name}",
+	"profiles_newScores_description": "Dieses Update bringt Punktzahlen für Formate, die dieses Profil noch nicht bewertet. Bis zu deiner Entscheidung ändert sich nichts. Wenn du sie hinzufügst, zählen sie für neue Downloads; allein ersetzen sie nie Dateien in deiner Bibliothek.",
+	"profiles_newScores_show": "Punktzahlen anzeigen ({count})",
+	"profiles_newScores_accept": "Punktzahlen hinzufügen",
+	"profiles_newScores_decline": "Bei 0 lassen",
+	"profiles_newScores_banned": "Nie akzeptiert",
+	"profiles_newScores_failed": "Deine Auswahl konnte nicht gespeichert werden"
 }

@@ -39,9 +39,17 @@ function scoresLanguages(profile: ScoringProfile): boolean {
 	);
 }
 
+/** The profile as it was before the accepted scores of app updates, if it has any. */
+function withoutAcceptedScores(profile: ScoringProfile): ScoringProfile | null {
+	if (!profile.acceptedFormatIds?.length) return null;
+	const formatScores = { ...profile.formatScores };
+	for (const id of profile.acceptedFormatIds) delete formatScores[id];
+	return { ...profile, formatScores };
+}
+
 type Comparison = ReturnType<typeof isUpgrade> & {
-	/** Why nothing happens although the release looks better: it would or may cost a language. */
-	languageReason?: string;
+	/** Why the file is kept although the release looks better. */
+	keptReason?: string;
 };
 
 function describeLanguages(codes: string[]): string {
@@ -83,12 +91,28 @@ export async function compareWithLibraryFile(
 	profile: ScoringProfile,
 	options: CompareOptions
 ): Promise<Comparison> {
-	const compare = (existingAudio?: ReturnType<typeof knownAudioLanguages>) =>
-		isUpgrade(file.sceneName || file.relativePath, releaseTitle, profile, {
-			...options,
-			existingAttrs: buildExistingAttrs(file),
-			existingAudio: existingAudio && { ...existingAudio, isReleaseTitle: !!file.sceneName }
-		});
+	const before = withoutAcceptedScores(profile);
+	const compare = (existingAudio?: ReturnType<typeof knownAudioLanguages>): Comparison => {
+		const compareWith = (scores: ScoringProfile) =>
+			isUpgrade(file.sceneName || file.relativePath, releaseTitle, scores, {
+				...options,
+				existingAttrs: buildExistingAttrs(file),
+				existingAudio: existingAudio && { ...existingAudio, isReleaseTitle: !!file.sceneName }
+			});
+		const result = compareWith(profile);
+		if (!before || !result.isUpgrade) return result;
+
+		const resultBefore = compareWith(before);
+		if (!resultBefore.isUpgrade) {
+			return {
+				...result,
+				isUpgrade: false,
+				closesAudioGap: undefined,
+				keptReason: 'Only better because of format scores that came with an app update'
+			};
+		}
+		return resultBefore.closesAudioGap ? { ...result, closesAudioGap: true } : result;
+	};
 
 	const isStream = file.isPlaceholder || file.relativePath.toLowerCase().endsWith('.strm');
 	if (isStream || !scoresLanguages(profile)) return compare();
@@ -105,6 +129,6 @@ export async function compareWithLibraryFile(
 			)) ?? file.mediaInfo;
 	}
 	const result = compare(knownAudioLanguages(file.mediaInfo));
-	const languageReason = describeLanguageLoss(result);
-	return languageReason ? { ...result, languageReason } : result;
+	const keptReason = describeLanguageLoss(result);
+	return keptReason ? { ...result, keptReason } : result;
 }

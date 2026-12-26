@@ -2687,6 +2687,12 @@ export const scoringProfileUpdateBodySchema = scoringProfileUpdateSchema
 	})
 	.passthrough();
 
+/** The admin's answer to format scores that came with an app update. */
+export const newFormatScoresSchema = z.object({
+	formatIds: z.array(z.string().min(1)).min(1),
+	accept: z.boolean()
+});
+
 export const scoringProfileDeleteSchema = z.object({
 	id: z.string().min(1, 'Profile ID is required')
 });

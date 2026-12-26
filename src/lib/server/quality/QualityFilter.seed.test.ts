@@ -91,4 +91,23 @@ describe('QualityFilter.seedDefaultScoringProfiles indexer allowlist', () => {
 			.get();
 		expect(balanced?.formatScores).toEqual({ ...scores, [id]: 0 });
 	});
+
+	it('does not apply a default score that came with an update', async () => {
+		const filter = new QualityFilter();
+		await filter.seedDefaultScoringProfiles();
+		const scores = DEFAULT_PROFILES.find((p) => p.id === 'balanced')!.formatScores;
+		const { [Object.keys(scores)[0]]: _new, ...before } = scores;
+		const balanced = eq(scoringProfiles.id, 'balanced');
+
+		await testDb.db.update(scoringProfiles).set({ formatScores: before }).where(balanced);
+		await filter.seedDefaultScoringProfiles();
+		const row = await testDb.db.select().from(scoringProfiles).where(balanced).get();
+		expect(row?.formatScores).toEqual(before);
+
+		// A profile without any scores was reset by an older version: it gets them all.
+		await testDb.db.update(scoringProfiles).set({ formatScores: {} }).where(balanced);
+		await filter.seedDefaultScoringProfiles();
+		const reset = await testDb.db.select().from(scoringProfiles).where(balanced).get();
+		expect(reset?.formatScores).toEqual(scores);
+	});
 });

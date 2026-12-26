@@ -7,7 +7,7 @@
 	import type { ScoringProfile, ScoringProfileFormData } from '#lib/types/profile.js';
 	import type { UICustomFormat } from '#lib/types/format.js';
 	import type { CustomFormatFormData } from '#lib/components/formats/index.js';
-	import { ProfileList, ProfileModal } from '#lib/components/profiles/index.js';
+	import { NewScoresNotice, ProfileList, ProfileModal } from '#lib/components/profiles/index.js';
 	import { FormatList, CustomFormatModal } from '#lib/components/formats/index.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
@@ -432,6 +432,9 @@
 					{m.settings_quality_profilesDescription()}
 				</p>
 			</div>
+			{#each data.newScores as offer (offer.profileId)}
+				<NewScoresNotice {offer} />
+			{/each}
 			<ProfileList
 				profiles={data.profiles}
 				onAdd={openAddProfileModal}
