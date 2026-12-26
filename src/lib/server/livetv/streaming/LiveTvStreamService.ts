@@ -326,7 +326,10 @@ export class LiveTvStreamService implements BackgroundService {
 		const streamUrl = resolutionResult.url;
 
 		// SSRF protection: validate resolved URL (with DNS resolution)
-		const safetyCheck = await resolveAndValidateUrl(streamUrl, { allowPrivateLan });
+		const safetyCheck = await resolveAndValidateUrl(streamUrl, {
+			allowPrivateLan,
+			pinnedFetch: true
+		});
 		if (!safetyCheck.safe) {
 			logger.warn(
 				{
