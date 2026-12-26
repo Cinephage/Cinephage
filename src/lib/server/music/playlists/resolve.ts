@@ -16,9 +16,9 @@
  * Remixed" scores 94 against "Discovery"), so the score alone is not enough to
  * add an album to someone's library.
  */
-import { inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { albums } from '#lib/server/db/schema.js';
+import { albums, mediaItems } from '#lib/server/db/schema.js';
 import { artistMatches, coreTitle, normalizeForMatch } from '../track-matching.js';
 import { COMPILATION_SECONDARY, musicBrainz } from '../musicbrainz.js';
 import {
@@ -185,17 +185,41 @@ function addCatalogCandidate(
 
 function markInLibrary(candidates: AlbumCandidate[]): void {
 	if (candidates.length === 0) return;
-	const mbids = candidates.map((candidate) => candidate.releaseGroupMbid);
-	// SQLite's parameter cap: chunk well under it, and the playlist cap is 500.
 	const found = new Map<string, string>();
-	for (let index = 0; index < mbids.length; index += 400) {
-		const chunk = mbids.slice(index, index + 400);
-		const rows = db
-			.select({ id: albums.id, mbid: albums.mbid })
-			.from(albums)
-			.where(inArray(albums.mbid, chunk))
-			.all();
-		for (const row of rows) if (row.mbid) found.set(row.mbid, row.id);
+	// SQLite's parameter cap: chunk well under it, and the playlist cap is 500.
+	for (let index = 0; index < candidates.length; index += 400) {
+		const chunk = candidates.slice(index, index + 400);
+		const keys = chunk.map((candidate) => candidate.releaseGroupMbid);
+		const mbids = keys.filter((mbid) => !mbid.startsWith('deezer:'));
+		if (mbids.length > 0) {
+			const rows = db
+				.select({ id: albums.id, mbid: albums.mbid })
+				.from(albums)
+				.where(inArray(albums.mbid, mbids))
+				.all();
+			for (const row of rows) if (row.mbid) found.set(row.mbid, row.id);
+		}
+		// A catalog album has no release-group mbid; its stored identity is the
+		// Deezer id on the media item. Without this, re-resolving a playlist
+		// reports albums already in the library as new and offers to add them
+		// again.
+		const deezerIds = keys
+			.filter((key) => key.startsWith('deezer:'))
+			.map((key) => key.slice('deezer:'.length));
+		if (deezerIds.length > 0) {
+			const rows = db
+				.select({ id: albums.id, providerRefs: mediaItems.providerRefs })
+				.from(albums)
+				.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
+				.where(
+					inArray(sql<string>`json_extract(${mediaItems.providerRefs}, '$.deezer')`, deezerIds)
+				)
+				.all();
+			for (const row of rows) {
+				const deezer = (row.providerRefs as { deezer?: unknown } | null)?.deezer;
+				if (deezer !== undefined && deezer !== null) found.set(`deezer:${String(deezer)}`, row.id);
+			}
+		}
 	}
 	for (const candidate of candidates) {
 		const albumId = found.get(candidate.releaseGroupMbid);

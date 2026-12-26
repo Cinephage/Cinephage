@@ -1,15 +1,18 @@
 /**
  * Daily mixes, built on read from the playable library (no stored mix rows).
  *
- * Each mix is one canonical genre bucket of the playable catalogue. Order is
- * deterministic for the day, so the home is stable across reloads and between
- * requests; the player plays a mix through the queue seed (`kind=mix`) and
- * never stores it as a playlist unless the listener saves one.
+ * Two kinds share one picker (`station.ts`): a genre mix groups the library by
+ * one canonical genre per artist, and the signed-in user's mix uses their own
+ * play state to seed familiar artists, same-genre neighbours and owned but
+ * unplayed artists. Order is deterministic for the day, so the home is stable
+ * across reloads and between requests; the player plays a mix through the
+ * queue seed (`kind=mix`) and never stores it as a playlist unless the
+ * listener saves one.
  */
 import { eq, isNotNull, or } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { albums, artists, mediaItems, tracks } from '#lib/server/db/schema.js';
-import { hashSeed, mulberry32 } from './radio.js';
+import { albums, artists, mediaItems, musicPlayState, tracks } from '#lib/server/db/schema.js';
+import { hashSeed, mulberry32, pickStationCards } from './station.js';
 import { mapTrackCard, type MusicTrackCard } from './track-cards.js';
 
 export interface MusicMixSummary {
@@ -31,8 +34,12 @@ export interface MixSource {
 }
 
 export const MIX_TRACK_LIMIT = 40;
+export const USER_MIX_ID = 'for-you';
 const MIX_MIN_TRACKS = 3;
 const MIX_MAX_COUNT = 5;
+const USER_MIX_ID_PATTERN = [0, 1, 0, 2, 0, 1];
+const USER_MIX_LEAD_CAP = 4;
+const USER_MIX_ARTIST_CAP = 2;
 
 /** Provider tags that map cleanly to one top-level genre. */
 const TAG_GENRES: Record<string, string> = {
@@ -197,63 +204,60 @@ export function currentMixDay(now = new Date()): string {
 	return now.toISOString().slice(0, 10);
 }
 
-function shuffled<T>(items: T[], random: () => number): T[] {
-	const next = items.slice();
-	for (let i = next.length - 1; i > 0; i -= 1) {
-		const j = Math.floor(random() * (i + 1));
-		[next[i], next[j]] = [next[j], next[i]];
-	}
-	return next;
-}
-
-function cardOrder(a: MusicTrackCard, b: MusicTrackCard): number {
-	return (
-		a.artistId.localeCompare(b.artistId) ||
-		a.albumId.localeCompare(b.albumId) ||
-		(a.discNumber ?? 0) - (b.discNumber ?? 0) ||
-		(a.trackNumber ?? 0) - (b.trackNumber ?? 0) ||
-		a.id.localeCompare(b.id)
-	);
-}
-
 /**
- * Spread a genre's tracks across its artists round-robin, so one artist with a
- * big discography cannot swallow the front of the mix. Order is deterministic
- * for the given random source.
+ * Spread tracks across artists round-robin, so one artist with a big
+ * discography cannot swallow the front of the mix.
  */
 export function interleaveByArtist(
 	cards: MusicTrackCard[],
 	random: () => number,
 	limit = MIX_TRACK_LIMIT
 ): MusicTrackCard[] {
-	const sorted = cards.slice().sort(cardOrder);
-	const byArtist = new Map<string, MusicTrackCard[]>();
-	for (const card of sorted) {
-		const list = byArtist.get(card.artistId) ?? [];
-		list.push(card);
-		byArtist.set(card.artistId, list);
+	return pickStationCards({
+		cards,
+		pools: [[...new Set(cards.map((card) => card.artistId))]],
+		pattern: [0],
+		artistCap: limit,
+		limit,
+		random
+	});
+}
+
+function decorateMix(
+	id: string,
+	title: string,
+	genre: string,
+	ordered: MusicTrackCard[]
+): DailyMix {
+	const artistCounts = new Map<string, { name: string; count: number }>();
+	for (const card of ordered) {
+		const entry = artistCounts.get(card.artistId) ?? { name: card.artistName, count: 0 };
+		entry.count += 1;
+		if (!entry.name) entry.name = card.artistName;
+		artistCounts.set(card.artistId, entry);
 	}
-	const queues = shuffled([...byArtist.keys()], random).map((artistId) =>
-		shuffled(byArtist.get(artistId)!, random)
-	);
-	const picked: MusicTrackCard[] = [];
-	let moved = true;
-	while (moved && picked.length < limit) {
-		moved = false;
-		for (const queue of queues) {
-			const card = queue.shift();
-			if (!card) continue;
-			picked.push(card);
-			moved = true;
-			if (picked.length >= limit) break;
-		}
-	}
-	return picked;
+	const artists = [...artistCounts.values()]
+		.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+		.map((entry) => entry.name);
+	const subtitle =
+		artists.slice(0, 3).join(', ') + (artists.length > 3 ? ` +${artists.length - 3}` : '');
+	const coverUrls = [
+		...new Set(ordered.map((card) => card.coverUrl).filter((url): url is string => Boolean(url)))
+	].slice(0, 4);
+	return {
+		id,
+		title,
+		genre,
+		subtitle,
+		trackCount: ordered.length,
+		coverUrls,
+		entries: ordered
+	};
 }
 
 /**
- * Turn playable cards into the day's mixes. Pure, so the determinism and the
- * genre grouping are unit-testable without a database.
+ * Turn playable cards into the day's genre mixes. Pure, so the determinism and
+ * the genre grouping are unit-testable without a database.
  */
 export function planDailyMixes(sources: MixSource[], day: string): DailyMix[] {
 	const groups = new Map<string, MusicTrackCard[]>();
@@ -278,31 +282,102 @@ export function planDailyMixes(sources: MixSource[], day: string): DailyMix[] {
 		const id = mixIdForGenre(genre);
 		const random = mulberry32(hashSeed(`${day}|mix|${id}`));
 		const ordered = interleaveByArtist(cards, random);
-		const artistCounts = new Map<string, { name: string; count: number }>();
-		for (const card of ordered) {
-			const entry = artistCounts.get(card.artistId) ?? { name: card.artistName, count: 0 };
-			entry.count += 1;
-			if (!entry.name) entry.name = card.artistName;
-			artistCounts.set(card.artistId, entry);
-		}
-		const artists = [...artistCounts.values()]
-			.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-			.map((entry) => entry.name);
-		const subtitle =
-			artists.slice(0, 3).join(', ') + (artists.length > 3 ? ` +${artists.length - 3}` : '');
-		const coverUrls = [
-			...new Set(ordered.map((card) => card.coverUrl).filter((url): url is string => Boolean(url)))
-		].slice(0, 4);
-		return {
-			id,
-			title: genre === 'Library' ? 'Library Mix' : `${genre} Mix`,
-			genre,
-			subtitle,
-			trackCount: ordered.length,
-			coverUrls,
-			entries: ordered
-		};
+		return decorateMix(id, genre === 'Library' ? 'Library Mix' : `${genre} Mix`, genre, ordered);
 	});
+}
+
+export interface UserPlay {
+	trackId: string;
+	playCount: number;
+	lastPlayedAt: string;
+}
+
+/**
+ * The signed-in user's own daily mix: familiar artists from their plays open
+ * the list, then same-genre neighbours and owned-but-unplayed artists fill it
+ * in. Pure, so the taste rules are testable without a database. A user with no
+ * plays gets no personal mix (the genre mix stays their fallback).
+ */
+export function planUserMix(
+	sources: MixSource[],
+	plays: UserPlay[],
+	day: string,
+	userId: string
+): DailyMix | null {
+	const sourceByTrack = new Map(sources.map((source) => [source.card.id, source]));
+	const artistPlays = new Map<
+		string,
+		{ name: string; genres: string[] | null; plays: number; lastPlayed: string }
+	>();
+	for (const play of plays) {
+		if (!Number.isFinite(play.playCount) || play.playCount <= 0) continue;
+		const source = sourceByTrack.get(play.trackId);
+		if (!source) continue;
+		const { card, genres } = source;
+		const entry = artistPlays.get(card.artistId) ?? {
+			name: card.artistName,
+			genres,
+			plays: 0,
+			lastPlayed: ''
+		};
+		entry.plays += play.playCount;
+		if (play.lastPlayedAt > entry.lastPlayed) entry.lastPlayed = play.lastPlayedAt;
+		artistPlays.set(card.artistId, entry);
+	}
+	if (artistPlays.size === 0) return null;
+
+	// The genre that carries most of what the user actually plays.
+	const genreWeight = new Map<string, number>();
+	for (const info of artistPlays.values()) {
+		const genre = canonicalGenre(info.genres);
+		if (!genre) continue;
+		genreWeight.set(genre, (genreWeight.get(genre) ?? 0) + info.plays);
+	}
+	const topGenre =
+		[...genreWeight.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ??
+		null;
+
+	const familiar = [...artistPlays.entries()]
+		.sort(
+			(a, b) =>
+				b[1].plays - a[1].plays ||
+				b[1].lastPlayed.localeCompare(a[1].lastPlayed) ||
+				a[1].name.localeCompare(b[1].name)
+		)
+		.map(([artistId]) => artistId);
+	const familiarSet = new Set(familiar);
+
+	const known = new Map<string, string[] | null>();
+	for (const source of sources) {
+		if (!known.has(source.card.artistId)) known.set(source.card.artistId, source.genres);
+	}
+	const genreArtists =
+		topGenre === null
+			? []
+			: [...known.entries()]
+					.filter(
+						([artistId, genres]) =>
+							!familiarSet.has(artistId) && canonicalGenre(genres) === topGenre
+					)
+					.map(([artistId]) => artistId);
+	const genreSet = new Set(genreArtists);
+	const unplayed = [...known.keys()].filter(
+		(artistId) => !familiarSet.has(artistId) && !genreSet.has(artistId)
+	);
+
+	const random = mulberry32(hashSeed(`${day}|user-mix|${userId}`));
+	const ordered = pickStationCards({
+		cards: sources.map((source) => source.card),
+		pools: [familiar, genreArtists, unplayed],
+		leadArtistId: familiar[0] ?? null,
+		leadCap: USER_MIX_LEAD_CAP,
+		artistCap: USER_MIX_ARTIST_CAP,
+		pattern: USER_MIX_ID_PATTERN,
+		limit: MIX_TRACK_LIMIT,
+		random
+	});
+	if (ordered.length < MIX_MIN_TRACKS) return null;
+	return decorateMix(USER_MIX_ID, 'Your Mix', topGenre ?? 'For you', ordered);
 }
 
 function loadSources(): MixSource[] {
@@ -339,7 +414,22 @@ export function buildDailyMixes(day = currentMixDay()): DailyMix[] {
 	return planDailyMixes(loadSources(), day);
 }
 
-export function getDailyMix(id: string, day = currentMixDay()): DailyMix | null {
+export function buildUserMix(userId: string, day = currentMixDay()): DailyMix | null {
+	const plays = db
+		.select({
+			trackId: musicPlayState.trackId,
+			playCount: musicPlayState.playCount,
+			lastPlayedAt: musicPlayState.lastPlayedAt
+		})
+		.from(musicPlayState)
+		.where(eq(musicPlayState.userId, userId))
+		.all();
+	if (plays.length === 0) return null;
+	return planUserMix(loadSources(), plays, day, userId);
+}
+
+export function getDailyMix(id: string, day = currentMixDay(), userId?: string): DailyMix | null {
+	if (id === USER_MIX_ID) return userId ? buildUserMix(userId, day) : null;
 	return buildDailyMixes(day).find((mix) => mix.id === id) ?? null;
 }
 

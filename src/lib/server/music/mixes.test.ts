@@ -5,7 +5,9 @@ import {
 	interleaveByArtist,
 	mixIdForGenre,
 	planDailyMixes,
-	summarizeMixes
+	planUserMix,
+	summarizeMixes,
+	USER_MIX_ID
 } from './mixes.js';
 
 function card(id: string, artistId: string, albumId: string, trackNumber: number): MusicTrackCard {
@@ -123,5 +125,84 @@ describe('planDailyMixes', () => {
 		const summaries = summarizeMixes(planDailyMixes(sources, '2026-12-25'));
 		expect(summaries[0]).not.toHaveProperty('entries');
 		expect(summaries[0]).toHaveProperty('trackCount', 5);
+	});
+});
+
+describe('planUserMix', () => {
+	const sources = [
+		...Array.from({ length: 5 }, (_, index) => ({
+			card: track(`e${index}`, 'daft', index + 1),
+			genres: ['electronic']
+		})),
+		...Array.from({ length: 3 }, (_, index) => ({
+			card: track(`s${index}`, 'sim', index + 1),
+			genres: ['house']
+		})),
+		...Array.from({ length: 4 }, (_, index) => ({
+			card: track(`r${index}`, 'rock', index + 1),
+			genres: ['rock']
+		}))
+	];
+	const plays = [
+		{ trackId: 'e0', playCount: 5, lastPlayedAt: '2026-12-24T10:00:00.000Z' },
+		{ trackId: 'e1', playCount: 2, lastPlayedAt: '2026-12-25T10:00:00.000Z' }
+	];
+
+	it('returns null when the user has no plays', () => {
+		expect(planUserMix(sources, [], '2026-12-25', 'user-a')).toBeNull();
+	});
+
+	it('leads with the played artist and fills from same genre and unplayed artists', () => {
+		const mix = planUserMix(sources, plays, '2026-12-25', 'user-a');
+		expect(mix).not.toBeNull();
+		expect(mix!.id).toBe(USER_MIX_ID);
+		expect(mix!.title).toBe('Your Mix');
+		expect(mix!.genre).toBe('Electronic');
+		expect(mix!.entries[0].artistId).toBe('daft');
+		expect(new Set(mix!.entries.map((entry) => entry.artistId))).toEqual(
+			new Set(['daft', 'sim', 'rock'])
+		);
+		expect(mix!.entries.filter((entry) => entry.artistId === 'daft').length).toBeLessThanOrEqual(4);
+		expect(mix!.entries.filter((entry) => entry.artistId === 'sim').length).toBeLessThanOrEqual(2);
+		expect(mix!.trackCount).toBe(mix!.entries.length);
+	});
+
+	it('is stable per user and day, and another user gets their own mix', () => {
+		const first = planUserMix(sources, plays, '2026-12-25', 'user-a');
+		const again = planUserMix(sources, plays, '2026-12-25', 'user-a');
+		expect(first!.entries.map((entry) => entry.id)).toEqual(
+			again!.entries.map((entry) => entry.id)
+		);
+		const own = planUserMix(
+			sources,
+			[{ trackId: 'r0', playCount: 4, lastPlayedAt: '2026-12-25T00:00:00.000Z' }],
+			'2026-12-25',
+			'user-b'
+		);
+		expect(own!.entries[0].artistId).toBe('rock');
+		expect(own!.genre).toBe('Rock');
+		expect(own!.entries.map((entry) => entry.id)).not.toEqual(
+			first!.entries.map((entry) => entry.id)
+		);
+	});
+
+	it('ignores plays whose track is not in the playable library and refuses a one-track mix', () => {
+		const oneTrack = [{ card: track('only', 'solo'), genres: ['pop'] }];
+		expect(
+			planUserMix(
+				oneTrack,
+				[{ trackId: 'only', playCount: 3, lastPlayedAt: '2026-12-25T00:00:00.000Z' }],
+				'2026-12-25',
+				'user-a'
+			)
+		).toBeNull();
+		expect(
+			planUserMix(
+				oneTrack,
+				[{ trackId: 'gone', playCount: 3, lastPlayedAt: '2026-12-25T00:00:00.000Z' }],
+				'2026-12-25',
+				'user-a'
+			)
+		).toBeNull();
 	});
 });

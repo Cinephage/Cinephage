@@ -18,7 +18,13 @@ import {
 	musicPlayState,
 	tracks
 } from '#lib/server/db/schema.js';
-import { buildDailyMixes, currentMixDay, summarizeMixes, type MusicMixSummary } from './mixes.js';
+import {
+	buildDailyMixes,
+	buildUserMix,
+	currentMixDay,
+	summarizeMixes,
+	type MusicMixSummary
+} from './mixes.js';
 import {
 	albumCoverUrl,
 	albumHasCover,
@@ -261,7 +267,11 @@ export function getMusicHome(userId: string, now = new Date()): MusicHome {
 		});
 	}
 
-	const mixes = summarizeMixes(buildDailyMixes(day));
+	const userMix = buildUserMix(userId, day);
+	const mixes = [
+		...(userMix ? summarizeMixes([userMix]) : []),
+		...summarizeMixes(buildDailyMixes(day))
+	].slice(0, 5);
 	if (mixes.length > 0) {
 		shelves.push({ id: 'mixes', title: 'Made for you', kind: 'mixes', items: mixes });
 	}

@@ -1,11 +1,13 @@
 /**
- * Radio v1: a deterministic per-day mix seeded from an artist, album or track.
+ * Radio: a deterministic per-day station seeded from an artist, album or track.
  *
  * No learned model and no event log (2026-12-25 discovery research). It blends
  * three pools that already exist on the server: the seed artist's own tracks,
- * library artists Deezer calls similar (the same cached lookup the artist page
- * uses), and library artists that share a genre with the seed. One seed per
- * day + seed keeps the station stable across plays without storing a queue.
+ * library artists similar to the seed (ListenBrainz Labs first, Deezer's
+ * related lookup as the fallback), and library artists that share a genre with
+ * the seed. One seed per day keeps the station stable across plays without
+ * storing a queue; the player refills it by asking again with the tracks it
+ * already queued excluded.
  */
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
@@ -13,6 +15,11 @@ import { albums, artists, tracks } from '#lib/server/db/schema.js';
 import { fetchDeezerArtistSupplement } from './detail.js';
 import { listPlayableTrackCardsForArtists, type MusicTrackCard } from './track-cards.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hashSeed, mulberry32, pickStationCards } from './station.js';
+import { similarArtists } from './similar-artists.js';
+import { canonicalGenre } from './mixes.js';
+
+export { hashSeed, mulberry32 } from './station.js';
 
 const logger = createChildLogger({ module: 'MusicRadio', logDomain: 'system' });
 
@@ -32,42 +39,13 @@ export interface RadioResult {
 export type RadioOutcome =
 	{ status: 'ok'; radio: RadioResult } | { status: 'missing' } | { status: 'invalid-kind' };
 
-/** 32-bit string hash (FNV-1a), enough to turn a seed into a PRNG state. */
-export function hashSeed(value: string): number {
-	let hash = 0x811c9dc5;
-	for (let i = 0; i < value.length; i += 1) {
-		hash ^= value.charCodeAt(i);
-		hash = Math.imul(hash, 0x01000193);
-	}
-	return hash >>> 0;
-}
-
-/** Small deterministic PRNG; the same seed string gives the same order all day. */
-export function mulberry32(state: number): () => number {
-	let a = state >>> 0;
-	return () => {
-		a = (a + 0x6d2b79f5) >>> 0;
-		let t = a;
-		t = Math.imul(t ^ (t >>> 15), t | 1);
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-	};
-}
-
-function shuffled<T>(items: T[], random: () => number): T[] {
-	const next = items.slice();
-	for (let i = next.length - 1; i > 0; i -= 1) {
-		const j = Math.floor(random() * (i + 1));
-		[next[i], next[j]] = [next[j], next[i]];
-	}
-	return next;
-}
-
 export interface RadioPickInput {
 	cards: MusicTrackCard[];
 	seedArtistId: string;
 	similarArtistIds: string[];
 	genreArtistIds: string[];
+	/** Exact track to open the station with (track radio); lead artist otherwise. */
+	leadTrackId?: string | null;
 	limit: number;
 	random: () => number;
 }
@@ -78,95 +56,40 @@ export interface RadioPickInput {
  * cannot take over. Pool priority cycles similar, genre, seed.
  */
 export function pickRadioCards(input: RadioPickInput): MusicTrackCard[] {
-	const { cards, seedArtistId, similarArtistIds, genreArtistIds, limit, random } = input;
-	const similar = new Set(similarArtistIds);
-	const genre = new Set(genreArtistIds);
-	const seedCap = 4;
-	const artistCap = 2;
-	const perArtist = new Map<string, number>();
-	const picked: MusicTrackCard[] = [];
-	const used = new Set<string>();
+	return pickStationCards({
+		cards: input.cards,
+		pools: [[input.seedArtistId], input.similarArtistIds, input.genreArtistIds],
+		leadArtistId: input.seedArtistId,
+		leadTrackId: input.leadTrackId ?? null,
+		leadCap: 4,
+		artistCap: 2,
+		pattern: [1, 1, 2, 2, 0],
+		limit: input.limit,
+		random: input.random
+	});
+}
 
-	const byArtist = new Map<string, MusicTrackCard[]>();
-	for (const card of cards) {
-		const list = byArtist.get(card.artistId) ?? [];
-		list.push(card);
-		byArtist.set(card.artistId, list);
-	}
-	const take = (artistId: string): MusicTrackCard | null => {
-		const list = byArtist.get(artistId) ?? [];
-		const cap = artistId === seedArtistId ? seedCap : artistCap;
-		if ((perArtist.get(artistId) ?? 0) >= cap) return null;
-		while (list.length > 0) {
-			const card = list.shift()!;
-			if (used.has(card.id)) continue;
-			used.add(card.id);
-			perArtist.set(artistId, (perArtist.get(artistId) ?? 0) + 1);
-			return card;
-		}
-		return null;
-	};
-	const pools: string[][] = [[seedArtistId], [], []];
-	for (const artistId of byArtist.keys()) {
-		if (artistId === seedArtistId) continue;
-		if (similar.has(artistId)) pools[1].push(artistId);
-		else if (genre.has(artistId)) pools[2].push(artistId);
-	}
-	for (let i = 1; i < pools.length; i += 1) pools[i] = shuffled(pools[i], random);
-	for (const list of byArtist.values()) {
-		const copy = shuffled(list, random);
-		list.length = 0;
-		list.push(...copy);
-	}
-
-	const first = take(seedArtistId);
-	if (first) picked.push(first);
-	const cursor = [0, 0, 0];
-	const cycle = [1, 1, 2, 2, 0];
-	let cyclePos = 0;
-	let guard = 0;
-	while (picked.length < limit && guard < cards.length * 4 + 8) {
-		guard += 1;
-		const poolIndex = cycle[cyclePos % cycle.length];
-		cyclePos += 1;
-		const pool = pools[poolIndex];
-		let added: MusicTrackCard | null = null;
-		for (let tries = 0; tries < pool.length && !added; tries += 1) {
-			const artistId = pool[cursor[poolIndex] % pool.length];
-			cursor[poolIndex] += 1;
-			added = take(artistId);
-		}
-		if (added) {
-			picked.push(added);
-			continue;
-		}
-		// Any pool empty of eligible tracks: fall back to whichever pool still has one.
-		for (const index of [1, 2, 0]) {
-			const fallbackPool = pools[index];
-			for (let tries = 0; tries < fallbackPool.length && !added; tries += 1) {
-				const artistId = fallbackPool[cursor[index] % fallbackPool.length];
-				cursor[index] += 1;
-				added = take(artistId);
-			}
-			if (added) break;
-		}
-		if (added) picked.push(added);
-		else break;
-	}
-	return picked;
+export interface RadioOptions {
+	/** Day bucket that pins the order; defaults to today (UTC date). */
+	dateKey?: string;
+	/** Tracks already queued or played: ask for the next batch of the station. */
+	excludeTrackIds?: string[];
+	/** Artists skipped out of this station session. */
+	excludeArtistIds?: string[];
 }
 
 interface ResolvedSeed {
 	seed: RadioSeed;
 	artistId: string;
 	artistName: string;
+	artistMbid: string | null;
 	genres: string[];
 }
 
 function resolveSeed(kind: string, id: string): ResolvedSeed | null {
 	if (kind === 'artist') {
 		const row = db
-			.select({ id: artists.id, name: artists.name, genres: artists.genres })
+			.select({ id: artists.id, name: artists.name, mbid: artists.mbid, genres: artists.genres })
 			.from(artists)
 			.where(eq(artists.id, id))
 			.get();
@@ -175,6 +98,7 @@ function resolveSeed(kind: string, id: string): ResolvedSeed | null {
 			seed: { kind: 'artist', id: row.id, name: row.name },
 			artistId: row.id,
 			artistName: row.name,
+			artistMbid: row.mbid ?? null,
 			genres: row.genres ?? []
 		};
 	}
@@ -186,6 +110,7 @@ function resolveSeed(kind: string, id: string): ResolvedSeed | null {
 				genres: albums.genres,
 				artistId: artists.id,
 				artistName: artists.name,
+				artistMbid: artists.mbid,
 				artistGenres: artists.genres
 			})
 			.from(albums)
@@ -197,6 +122,7 @@ function resolveSeed(kind: string, id: string): ResolvedSeed | null {
 			seed: { kind: 'album', id: row.id, name: row.title },
 			artistId: row.artistId,
 			artistName: row.artistName,
+			artistMbid: row.artistMbid ?? null,
 			genres: [...(row.genres ?? []), ...(row.artistGenres ?? [])]
 		};
 	}
@@ -207,6 +133,7 @@ function resolveSeed(kind: string, id: string): ResolvedSeed | null {
 				title: tracks.title,
 				artistId: artists.id,
 				artistName: artists.name,
+				artistMbid: artists.mbid,
 				genres: artists.genres
 			})
 			.from(tracks)
@@ -219,6 +146,7 @@ function resolveSeed(kind: string, id: string): ResolvedSeed | null {
 			seed: { kind: 'track', id: row.id, name: row.title },
 			artistId: row.artistId,
 			artistName: row.artistName,
+			artistMbid: row.artistMbid ?? null,
 			genres: row.genres ?? []
 		};
 	}
@@ -229,12 +157,24 @@ function normalise(value: string): string {
 	return value.trim().toLowerCase();
 }
 
-/** Radio for a seed artist/album/track; `dateKey` pins the daily order. */
+function idSet(values: string[] | undefined, cap: number): Set<string> {
+	return new Set(
+		(values ?? [])
+			.map((value) => value.trim())
+			.filter(Boolean)
+			.slice(0, cap)
+	);
+}
+
+/**
+ * Radio for a seed artist/album/track; the day bucket pins the order. The
+ * player asks again with excluded tracks to continue the same station.
+ */
 export async function getRadio(
 	kind: string,
 	id: string,
 	limit: number,
-	dateKey = new Date().toISOString().slice(0, 10)
+	options: RadioOptions = {}
 ): Promise<RadioOutcome> {
 	if (kind !== 'artist' && kind !== 'album' && kind !== 'track') {
 		return { status: 'invalid-kind' };
@@ -242,41 +182,87 @@ export async function getRadio(
 	const resolved = resolveSeed(kind, id);
 	if (!resolved) return { status: 'missing' };
 
+	const dateKey = options.dateKey ?? new Date().toISOString().slice(0, 10);
+	const excludedTracks = idSet(options.excludeTrackIds, 200);
+	const excludedArtists = idSet(options.excludeArtistIds, 100);
 	const cap = Math.max(1, Math.min(Math.trunc(limit) || 30, 100));
-	let similarNames: string[] = [];
-	try {
-		const supplement = await fetchDeezerArtistSupplement(resolved.artistName);
-		similarNames = supplement.similarArtists.map((artist) => normalise(artist.name));
-	} catch (error) {
-		logger.debug(
-			{ artistId: resolved.artistId, err: error instanceof Error ? error.message : String(error) },
-			'[MusicRadio] Similar-artist lookup unavailable, using genres only'
-		);
-	}
 
 	const allArtists = db
-		.select({ id: artists.id, name: artists.name, genres: artists.genres })
+		.select({ id: artists.id, name: artists.name, mbid: artists.mbid, genres: artists.genres })
 		.from(artists)
 		.all();
-	const seedGenres = new Set(resolved.genres.map(normalise).filter(Boolean));
-	const similarIds: string[] = [];
-	const genreIds: string[] = [];
+	const ownedByMbid = new Map<string, string>();
 	for (const row of allArtists) {
-		if (row.id === resolved.artistId) continue;
-		if (similarNames.includes(normalise(row.name))) {
-			similarIds.push(row.id);
-			continue;
+		if (row.mbid) ownedByMbid.set(row.mbid, row.id);
+	}
+
+	// Primary: ListenBrainz Labs neighbours, cached per artist. Fallback: the
+	// Deezer related-artist lookup the artist page already uses.
+	let similarIds: string[] = [];
+	if (resolved.artistMbid) {
+		const similar = await similarArtists.artistsFor(resolved.artistMbid).catch(() => null);
+		for (const entry of similar ?? []) {
+			const ownedId = ownedByMbid.get(entry.mbid);
+			if (
+				ownedId &&
+				ownedId !== resolved.artistId &&
+				!excludedArtists.has(ownedId) &&
+				!similarIds.includes(ownedId)
+			) {
+				similarIds.push(ownedId);
+			}
 		}
-		const rowGenres = (row.genres ?? []).map(normalise);
-		if (seedGenres.size > 0 && rowGenres.some((genre) => seedGenres.has(genre))) {
-			genreIds.push(row.id);
+	}
+	if (similarIds.length === 0) {
+		try {
+			const supplement = await fetchDeezerArtistSupplement(resolved.artistName);
+			const names = new Set(supplement.similarArtists.map((artist) => normalise(artist.name)));
+			similarIds = allArtists
+				.filter(
+					(row) =>
+						row.id !== resolved.artistId &&
+						names.has(normalise(row.name)) &&
+						!excludedArtists.has(row.id)
+				)
+				.map((row) => row.id);
+		} catch (error) {
+			logger.debug(
+				{
+					artistId: resolved.artistId,
+					err: error instanceof Error ? error.message : String(error)
+				},
+				'[MusicRadio] Similar-artist lookup unavailable, using genres only'
+			);
 		}
 	}
 
-	const candidateArtists = [resolved.artistId, ...similarIds, ...genreIds];
-	let cards = listPlayableTrackCardsForArtists(candidateArtists);
+	// Same top-level genre rule as the daily mixes: sharing one broad provider
+	// tag ("pop", "r&b") is not a genre match; the canonical bucket is.
+	const seedGenre = canonicalGenre(resolved.genres);
+	const similarSet = new Set(similarIds);
+	const genreIds =
+		seedGenre === null
+			? []
+			: allArtists
+					.filter(
+						(row) =>
+							row.id !== resolved.artistId &&
+							!excludedArtists.has(row.id) &&
+							!similarSet.has(row.id) &&
+							canonicalGenre(row.genres) === seedGenre
+					)
+					.map((row) => row.id);
+
+	const candidateArtists = [resolved.artistId, ...similarIds, ...genreIds].filter(
+		(artistId) => !excludedArtists.has(artistId)
+	);
+	const visible = (card: MusicTrackCard) =>
+		!excludedTracks.has(card.id) && !excludedArtists.has(card.artistId);
+	let cards = listPlayableTrackCardsForArtists(candidateArtists).filter(visible);
 	// A brand-new library can still radio an artist with no genres: fall back to the seed's own tracks.
-	if (cards.length === 0) cards = listPlayableTrackCardsForArtists([resolved.artistId]);
+	if (cards.length === 0) {
+		cards = listPlayableTrackCardsForArtists([resolved.artistId]).filter(visible);
+	}
 
 	const random = mulberry32(hashSeed(`${dateKey}:${kind}:${id}`));
 	const entries = pickRadioCards({
@@ -284,6 +270,7 @@ export async function getRadio(
 		seedArtistId: resolved.artistId,
 		similarArtistIds: similarIds,
 		genreArtistIds: genreIds,
+		leadTrackId: kind === 'track' ? id : null,
 		limit: cap,
 		random
 	});

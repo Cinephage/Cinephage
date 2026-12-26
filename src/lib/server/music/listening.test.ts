@@ -223,6 +223,15 @@ describe('music home and queue seed', () => {
 			kind: 'albums'
 		});
 		expect(after.shelves[2]).toMatchObject({ title: 'Recently played', kind: 'tracks' });
+		const mixes = after.shelves.find((shelf) => shelf.id === 'mixes');
+		expect(mixes?.items[0]).toMatchObject({ id: 'for-you', title: 'Your Mix', trackCount: 3 });
+		const userMix = getQueueSeed('mix', 'for-you', USER);
+		expect(userMix.status).toBe('ok');
+		if (userMix.status === 'ok') {
+			expect(userMix.queue.source).toEqual({ kind: 'mix', id: 'for-you', name: 'Your Mix' });
+			expect(userMix.queue.entries).toHaveLength(3);
+		}
+		expect(getQueueSeed('mix', 'for-you', OTHER).status).toBe('missing');
 	});
 
 	it('seeds a queue in the natural order and 404s unknown sources', () => {

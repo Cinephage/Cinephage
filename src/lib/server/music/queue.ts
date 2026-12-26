@@ -80,7 +80,7 @@ export function getQueueSeed(kind: string, id: string, userId: string): QueueSee
 		};
 	}
 	if (kind === 'mix') {
-		const mix = getDailyMix(id);
+		const mix = getDailyMix(id, undefined, userId);
 		if (!mix) return { status: 'missing' };
 		return {
 			status: 'ok',

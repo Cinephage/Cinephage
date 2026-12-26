@@ -5592,6 +5592,27 @@ export const musicImportJobs = sqliteTable(
 				resolvedTracks: number;
 				unmatched: Array<{ title: string; artist: string | null; reason: string }>;
 				truncated: boolean;
+				/** Source playlist of a resolved job, for naming a mirrored playlist. */
+				playlist?: {
+					provider: string;
+					id: string;
+					url: string;
+					title: string;
+					description: string | null;
+					owner: string | null;
+					coverUrl: string | null;
+					trackCount: number;
+				} | null;
+				/** Source entries in playlist order, linked to the album each matched. */
+				entries?: Array<{ title: string; artist: string | null; releaseGroupMbid: string | null }>;
+				/** The server playlist an import was saved as, so asking twice is safe. */
+				mirror?: {
+					playlistId: string | null;
+					name: string;
+					added: number;
+					total: number;
+					missed: Array<{ title: string; artist: string | null; reason: string }>;
+				} | null;
 			}>()
 			.default({ trackTotal: 0, resolvedTracks: 0, unmatched: [], truncated: false }),
 		/** Per-album outcome, kept so a returning user can see what happened. */
