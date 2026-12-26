@@ -57,7 +57,7 @@ async function upsertEpisodeFileByPath(record: EpisodeFileUpsertInput): Promise<
 
 export class NzbStreamingHandler {
 	async handle(request: GrabRequest, resolved: ResolvedContext): Promise<HandlerResult> {
-		const { release } = request;
+		const { release, options } = request;
 		const { movieId, seriesId, episodeIds, seasonNumber, mediaType } = resolved;
 
 		if (!release.downloadUrl) {
@@ -209,6 +209,8 @@ export class NzbStreamingHandler {
 						protocol: 'usenet',
 						movieId,
 						status: 'streaming',
+						isUpgrade: options.isUpgrade ?? false,
+						grabReason: options.grabReason,
 						size: mount.totalSize,
 						quality,
 						importedPath: strmResult.filePath,
@@ -299,6 +301,8 @@ export class NzbStreamingHandler {
 					episodeIds: episodeIds ?? [],
 					seasonNumber,
 					status: 'streaming',
+					isUpgrade: options.isUpgrade ?? false,
+					grabReason: options.grabReason,
 					size: mount.totalSize,
 					quality,
 					episodeFileIds: createdFiles,

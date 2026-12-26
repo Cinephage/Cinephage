@@ -6,6 +6,7 @@
  * slower when idle).
  */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { EventEmitter } from 'events';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -543,7 +544,8 @@ function rowToQueueItem(row: typeof downloadQueue.$inferSelect): QueueItem {
 		lastAttemptAt: row.lastAttemptAt,
 		swarmHealth: row.swarmHealth ?? null,
 		isAutomatic: !!row.isAutomatic,
-		isUpgrade: !!row.isUpgrade
+		isUpgrade: !!row.isUpgrade,
+		grabReason: row.grabReason
 	};
 }
 
@@ -2836,6 +2838,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		releaseGroup?: string;
 		isAutomatic?: boolean;
 		isUpgrade?: boolean;
+		grabReason?: GrabReason;
 	}): Promise<QueueItem> {
 		const infoHash = resolveInfoHash(params.infoHash, params.magnetUrl, params.downloadUrl);
 
@@ -2943,7 +2946,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					releaseGroup,
 					addedAt: now,
 					isAutomatic: params.isAutomatic || false,
-					isUpgrade: params.isUpgrade || false
+					isUpgrade: params.isUpgrade || false,
+					grabReason: params.grabReason ?? null
 				})
 				.run();
 
@@ -4805,6 +4809,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				seasonNumber: queueItem.seasonNumber,
 				status: 'failed',
 				statusReason: errorMessage,
+				isUpgrade: queueItem.isUpgrade,
+				grabReason: queueItem.grabReason,
 				size: queueItem.size ?? undefined,
 				downloadTimeSeconds,
 				finalRatio: String(queueItem.ratio ?? 0),
@@ -4963,7 +4969,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					outputPath,
 					addedAt: historyRecord.grabbedAt || now,
 					isAutomatic: false,
-					isUpgrade: false
+					isUpgrade: false,
+					grabReason: historyRecord.grabReason
 				});
 
 				// Remove the failed history record - it will be recreated if the

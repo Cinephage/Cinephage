@@ -1061,6 +1061,8 @@ export class MusicImportService {
 				protocol: row.protocol,
 				mediaItemId: row.mediaItemId,
 				status: 'imported',
+				isUpgrade: row.isUpgrade,
+				grabReason: row.grabReason,
 				size: row.size,
 				downloadTimeSeconds,
 				finalRatio: row.ratio,

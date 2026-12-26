@@ -1,3 +1,4 @@
+import { originGrabReason, resolveGrabReason } from './grab-reason.js';
 import { randomUUID } from 'node:crypto';
 import { grabDecisionPipeline } from '#lib/server/filters/GrabDecisionPipeline.js';
 import { qualityFilter } from '#lib/server/quality/QualityFilter.js';
@@ -85,6 +86,8 @@ class GrabServiceImpl {
 
 	private async grabUnlocked(request: GrabRequest, forceOverride = false): Promise<GrabResult> {
 		const { release, target, options } = request;
+		// Known before the pipeline runs: the delay stage stores it with a held release
+		options.grabReason = originGrabReason(options);
 
 		const resolved = await this.resolveTarget(request);
 
@@ -260,6 +263,7 @@ class GrabServiceImpl {
 		// Handlers persist what they are given - hand them the COMPUTED
 		// upgrade decision, never the caller's possibly-missing flag.
 		options.isUpgrade = decision.upgradeStatus === 'upgrade';
+		options.grabReason = resolveGrabReason(options, options.isUpgrade);
 
 		let handlerResult: HandlerResult;
 		try {
@@ -279,7 +283,7 @@ class GrabServiceImpl {
 				},
 				'[Grab] Handler threw while adding release to download client'
 			);
-			this.persistFailedGrab(release, resolved, message).catch((err) =>
+			this.persistFailedGrab(release, resolved, options, message).catch((err) =>
 				logger.warn({ err }, '[Grab] Failed to persist failed grab history record')
 			);
 
@@ -298,7 +302,7 @@ class GrabServiceImpl {
 				},
 				'[Grab] Handler failed to add release to download client'
 			);
-			this.persistFailedGrab(release, resolved, handlerResult.error).catch((err) =>
+			this.persistFailedGrab(release, resolved, options, handlerResult.error).catch((err) =>
 				logger.warn({ err }, '[Grab] Failed to persist failed grab history record')
 			);
 
@@ -806,6 +810,7 @@ class GrabServiceImpl {
 	private async persistFailedGrab(
 		release: GrabRequest['release'],
 		resolved: ResolvedContext,
+		options: GrabRequest['options'],
 		errorMessage: string | undefined
 	): Promise<void> {
 		const now = new Date().toISOString();
@@ -824,6 +829,8 @@ class GrabServiceImpl {
 			seasonNumber: resolved.seasonNumber,
 			status: 'failed',
 			statusReason: errorMessage ?? 'Grab failed',
+			isUpgrade: options.isUpgrade ?? false,
+			grabReason: options.grabReason,
 			size: release.size,
 			releaseGroup: release.releaseGroup,
 			grabbedAt: now,

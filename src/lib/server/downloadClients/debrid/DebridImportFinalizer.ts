@@ -251,6 +251,8 @@ export class DebridImportFinalizer {
 						episodeIds: queue.episodeIds ?? undefined,
 						seasonNumber: queue.seasonNumber,
 						status: 'imported',
+						isUpgrade: queue.isUpgrade,
+						grabReason: queue.grabReason,
 						size: queue.size,
 						quality: queue.quality ?? undefined,
 						releaseGroup: queue.releaseGroup,

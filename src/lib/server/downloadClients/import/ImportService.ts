@@ -5050,6 +5050,8 @@ export class ImportService extends EventEmitter {
 			seasonNumber: queueItem.seasonNumber,
 			status,
 			statusReason: extras.statusReason,
+			isUpgrade: queueItem.isUpgrade,
+			grabReason: queueItem.grabReason,
 			size: queueItem.size,
 			downloadTimeSeconds,
 			finalRatio: queueItem.ratio,

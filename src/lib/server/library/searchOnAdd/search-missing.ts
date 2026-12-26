@@ -38,7 +38,8 @@ export async function searchForMissingEpisodes(
 		bypassMonitoring = false,
 		searchStrategy = 'pack-first',
 		searchSource = 'automatic',
-		episodeIds
+		episodeIds,
+		grabReason
 	} = options;
 
 	logger.info(
@@ -235,7 +236,8 @@ export async function searchForMissingEpisodes(
 						{
 							seriesId,
 							seasonNumber,
-							bypassMonitoring
+							bypassMonitoring,
+							grabReason
 						},
 						altTitles
 					);
@@ -303,7 +305,8 @@ export async function searchForMissingEpisodes(
 					const searchResult = await searchEpFn(
 						{
 							episodeId: episode.id,
-							bypassMonitoring
+							bypassMonitoring,
+							grabReason
 						},
 						altTitles
 					);
@@ -421,6 +424,7 @@ export async function searchForMissingEpisodes(
 			scoringProfileId: seriesData.scoringProfileId ?? undefined,
 			searchSource,
 			acceptRelease,
+			grabReason,
 			onProgress,
 			completeSeriesThreshold: packThreshold,
 			multiSeasonThreshold: packThreshold,

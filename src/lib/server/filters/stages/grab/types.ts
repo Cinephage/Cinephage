@@ -1,3 +1,4 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import type { ScoringProfile, ScoringResult } from '#lib/server/scoring/types.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
@@ -123,6 +124,8 @@ export interface GrabDecisionOptions {
 	 */
 	overrideHardStages?: boolean;
 	isUpgrade?: boolean;
+	/** Why the search wants this release; GrabService derives it when absent. */
+	grabReason?: GrabReason;
 	/** Skip the delay stage - used when processing a release that has already waited its delay period */
 	skipDelay?: boolean;
 }

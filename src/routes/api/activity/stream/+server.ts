@@ -1,3 +1,4 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import type { RequestHandler } from './$types';
 import { createSSEStream } from '#lib/server/sse.js';
 import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
@@ -32,6 +33,7 @@ interface QueueItem {
 	lastAttemptAt?: string | null;
 	errorMessage?: string | null;
 	isUpgrade?: boolean;
+	grabReason?: GrabReason | null;
 }
 
 function isQueueItem(value: unknown): value is QueueItem {

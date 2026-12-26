@@ -173,7 +173,8 @@ export class UsenetHandler {
 			size: release.size,
 			releaseGroup: parsed.releaseGroup ?? undefined,
 			isAutomatic: options.isAutomatic ?? false,
-			isUpgrade: options.isUpgrade ?? false
+			isUpgrade: options.isUpgrade ?? false,
+			grabReason: options.grabReason
 		});
 
 		logger.info(

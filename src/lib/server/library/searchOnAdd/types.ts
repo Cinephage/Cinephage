@@ -2,6 +2,7 @@
  * Search On Add - shared types
  */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import type {
 	IndexerCapabilities,
 	IndexerConfig,
@@ -19,6 +20,8 @@ export interface SearchForMovieParams {
 	scoringProfileId?: string;
 	/** Bypass monitoring checks for manual user-triggered searches */
 	bypassMonitoring?: boolean;
+	/** Recorded as the reason of the grab; derived from the grab when absent */
+	grabReason?: GrabReason;
 	/** Optional progress callback for real-time updates */
 	onProgress?: (
 		phase: string,
@@ -47,6 +50,8 @@ export interface SearchForSeriesParams {
 		| 'none';
 	/** When true, use interactive search source (bypasses automatic-search-disabled restriction) */
 	bypassMonitoring?: boolean;
+	/** Recorded as the reason of the grab; derived from the grab when absent */
+	grabReason?: GrabReason;
 }
 
 export interface GrabResult {
@@ -66,6 +71,8 @@ export interface SearchForEpisodeParams {
 	episodeId: string;
 	/** Bypass monitoring checks for manual user-triggered searches */
 	bypassMonitoring?: boolean;
+	/** Recorded as the reason of the grab; derived from the grab when absent */
+	grabReason?: GrabReason;
 }
 
 /** Parameters for searching a season pack */
@@ -74,6 +81,8 @@ export interface SearchForSeasonParams {
 	seasonNumber: number;
 	/** Bypass monitoring checks for manual user-triggered searches */
 	bypassMonitoring?: boolean;
+	/** Recorded as the reason of the grab; derived from the grab when absent */
+	grabReason?: GrabReason;
 }
 
 export interface SearchForMissingEpisodesOptions {
@@ -84,6 +93,8 @@ export interface SearchForMissingEpisodesOptions {
 	episodeIds?: ReadonlySet<string>;
 	/** Bypass monitoring checks for manual user-triggered searches */
 	bypassMonitoring?: boolean;
+	/** Recorded as the reason of the grab; derived from the grab when absent */
+	grabReason?: GrabReason;
 	/**
 	 * Search strategy for missing episodes.
 	 * - 'pack-first': complete/multi-season/single-season packs, then episodes

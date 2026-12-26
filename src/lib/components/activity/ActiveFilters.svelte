@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { AUDIO_CODEC_OPTIONS } from '#lib/utils/audio-codec.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { isGrabReason } from '#lib/types/grab-reason.js';
+	import { grabReasonConfig } from './activity-display-utils.js';
 	import type { ActivityFilters } from '#lib/types/activity.js';
 	import {
 		X,
@@ -10,7 +12,8 @@
 		Users,
 		Monitor,
 		ArrowUpCircle,
-		Pause
+		Pause,
+		CircleQuestionMark
 	} from '@lucide/svelte';
 
 	interface Props {
@@ -45,6 +48,8 @@
 				return String(value).charAt(0).toUpperCase() + String(value).slice(1);
 			case 'isUpgrade':
 				return m.activity_activeFilters_upgradesOnly();
+			case 'grabReason':
+				return isGrabReason(value) ? grabReasonConfig[value].label() : String(value);
 			case 'pausedOnly':
 				return m.activity_searches_pausedOnly();
 			case 'startDate':
@@ -88,6 +93,8 @@
 				return Monitor;
 			case 'isUpgrade':
 				return ArrowUpCircle;
+			case 'grabReason':
+				return CircleQuestionMark;
 			case 'pausedOnly':
 				return Pause;
 			case 'startDate':

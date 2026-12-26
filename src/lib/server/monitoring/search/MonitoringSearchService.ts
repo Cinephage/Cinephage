@@ -8,6 +8,7 @@
  * - Auto-grabs best releases
  */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { db } from '#lib/server/db/index.js';
 import { todayDateString } from '#lib/utils/format.js';
 import {
@@ -931,7 +932,8 @@ export class MonitoringSearchService {
 				const grabResult = await this.grabRelease(bestRelease, {
 					mediaType: 'movie',
 					movieId: movie.id,
-					isAutomatic: true
+					isAutomatic: true,
+					grabReason: 'missing'
 				});
 				if (grabResult.success) {
 					filledSoFar.add(targetResolution);
@@ -970,7 +972,12 @@ export class MonitoringSearchService {
 		},
 		existingFiles: (typeof movieFiles.$inferSelect)[],
 		effective: Resolution[],
-		options: { signal?: AbortSignal; ignoreCooldown?: boolean; cooldownHours?: number }
+		options: {
+			signal?: AbortSignal;
+			ignoreCooldown?: boolean;
+			cooldownHours?: number;
+			grabReason: GrabReason;
+		}
 	): Promise<ItemSearchResult[]> {
 		const { signal } = options;
 		const results: ItemSearchResult[] = [];
@@ -1038,7 +1045,8 @@ export class MonitoringSearchService {
 				mediaType: 'movie',
 				movieId: movie.id,
 				isAutomatic: true,
-				isUpgrade: true
+				isUpgrade: true,
+				grabReason: options.grabReason
 			});
 			if (grabResult.success) {
 				results.push({
@@ -1513,7 +1521,7 @@ export class MonitoringSearchService {
 			// Search and grab individual episode
 			// Note: searchAndGrabEpisode now includes packs in results due to filterBySeasonEpisode change
 			// Pack bonus scoring will naturally prioritize packs if they're of similar quality
-			const searchResult = await this.searchAndGrabEpisode(seriesData, episode);
+			const searchResult = await this.searchAndGrabEpisode(seriesData, episode, 'missing');
 
 			// If we grabbed a pack, mark all episodes in that season as handled.
 			// Episode pointers intentionally look like packs in title shape, but only grab one episode.
@@ -1715,7 +1723,8 @@ export class MonitoringSearchService {
 					seriesId: seriesData.id,
 					episodeIds,
 					seasonNumber,
-					isAutomatic: true
+					isAutomatic: true,
+					grabReason: 'missing'
 				});
 
 				if (grabResult.success) {
@@ -1888,6 +1897,7 @@ export class MonitoringSearchService {
 	): Promise<{ items: ItemSearchResult[]; details?: UpgradeDecisionDetail[] }> {
 		const results: ItemSearchResult[] = [];
 		const details: UpgradeDecisionDetail[] = [];
+		const grabReason: GrabReason = cutoffUnmetOnly ? 'cutoff_unmet' : 'upgrade';
 
 		try {
 			// Check for cancellation
@@ -2015,7 +2025,7 @@ export class MonitoringSearchService {
 							movie,
 							existingFiles,
 							multiCtx.effective,
-							{ signal, ignoreCooldown, cooldownHours }
+							{ signal, ignoreCooldown, cooldownHours, grabReason }
 						);
 						results.push(...bucketResults);
 						continue;
@@ -2072,7 +2082,8 @@ export class MonitoringSearchService {
 				const { result: searchResult, detail } = await this.searchAndUpgradeMovie(
 					movie,
 					existingFile,
-					dryRun
+					dryRun,
+					grabReason
 				);
 				results.push(searchResult);
 				if (detail) {
@@ -2106,6 +2117,7 @@ export class MonitoringSearchService {
 	): Promise<{ items: ItemSearchResult[]; details?: UpgradeDecisionDetail[] }> {
 		const results: ItemSearchResult[] = [];
 		const details: UpgradeDecisionDetail[] = [];
+		const grabReason: GrabReason = cutoffUnmetOnly ? 'cutoff_unmet' : 'upgrade';
 
 		try {
 			// Check for cancellation
@@ -2238,7 +2250,13 @@ export class MonitoringSearchService {
 					result: searchResult,
 					detail,
 					settledEpisodeIds
-				} = await this.searchAndUpgradeEpisode(episode.series, episode, existingFile, dryRun);
+				} = await this.searchAndUpgradeEpisode(
+					episode.series,
+					episode,
+					existingFile,
+					dryRun,
+					grabReason
+				);
 				for (const id of settledEpisodeIds ?? []) settled.add(id);
 				results.push(searchResult);
 				if (detail) {
@@ -2267,7 +2285,8 @@ export class MonitoringSearchService {
 			scoringProfile?: typeof scoringProfiles.$inferSelect | null;
 		},
 		existingFile: typeof movieFiles.$inferSelect,
-		dryRun: boolean = false
+		dryRun: boolean = false,
+		grabReason: GrabReason = 'upgrade'
 	): Promise<{ result: ItemSearchResult; detail?: UpgradeDecisionDetail }> {
 		// Get existing file name for scoring
 		const existingFileName = existingFile.sceneName || existingFile.relativePath;
@@ -2563,7 +2582,8 @@ export class MonitoringSearchService {
 						mediaType: 'movie',
 						movieId: movie.id,
 						isAutomatic: true,
-						isUpgrade: true
+						isUpgrade: true,
+						grabReason
 					});
 
 					return {
@@ -2654,7 +2674,8 @@ export class MonitoringSearchService {
 		},
 		episode: typeof episodes.$inferSelect,
 		existingFile: typeof episodeFiles.$inferSelect,
-		dryRun: boolean = false
+		dryRun: boolean = false,
+		grabReason: GrabReason = 'upgrade'
 	): Promise<{
 		result: ItemSearchResult;
 		detail?: UpgradeDecisionDetail;
@@ -2942,7 +2963,8 @@ export class MonitoringSearchService {
 						episodeIds,
 						seasonNumber: episode.seasonNumber,
 						isAutomatic: true,
-						isUpgrade: true
+						isUpgrade: true,
+						grabReason
 					});
 
 					// What is wrong with a pack may concern its other episodes, one of
@@ -3192,7 +3214,11 @@ export class MonitoringSearchService {
 					.where(eq(episodes.id, episode.id));
 
 				// Search and grab
-				const searchResult = await this.searchAndGrabEpisode(episode.series, episode);
+				const searchResult = await this.searchAndGrabEpisode(
+					episode.series,
+					episode,
+					'new_episode'
+				);
 				results.push(searchResult);
 
 				// Rate limiting
@@ -3347,7 +3373,8 @@ export class MonitoringSearchService {
 				grabResult = await this.grabRelease(release, {
 					mediaType: 'movie',
 					movieId: movie.id,
-					isAutomatic: true
+					isAutomatic: true,
+					grabReason: 'missing'
 				});
 
 				if (grabResult.success) {
@@ -3392,7 +3419,8 @@ export class MonitoringSearchService {
 	 */
 	private async searchAndGrabEpisode(
 		seriesData: typeof series.$inferSelect,
-		episode: typeof episodes.$inferSelect
+		episode: typeof episodes.$inferSelect,
+		grabReason: GrabReason
 	): Promise<ItemSearchResult> {
 		const title = `${seriesData.title} S${episode.seasonNumber.toString().padStart(2, '0')}E${episode.episodeNumber.toString().padStart(2, '0')}`;
 
@@ -3557,7 +3585,8 @@ export class MonitoringSearchService {
 					seriesId: seriesData.id,
 					episodeIds: targetEpisodeIds.length > 0 ? targetEpisodeIds : [episode.id],
 					seasonNumber: episode.seasonNumber,
-					isAutomatic: true
+					isAutomatic: true,
+					grabReason
 				});
 
 				if (grabResult.success) {
@@ -3687,6 +3716,7 @@ export class MonitoringSearchService {
 			seasonNumber?: number;
 			isAutomatic?: boolean;
 			isUpgrade?: boolean;
+			grabReason: GrabReason;
 		}
 	): Promise<{
 		success: boolean;
@@ -3733,7 +3763,8 @@ export class MonitoringSearchService {
 				skipBlocklist: false,
 				allowSidegrade: false,
 				isAutomatic: options.isAutomatic ?? true,
-				isUpgrade: options.isUpgrade
+				isUpgrade: options.isUpgrade,
+				grabReason: options.grabReason
 			}
 		});
 

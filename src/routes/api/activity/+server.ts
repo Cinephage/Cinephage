@@ -1,3 +1,4 @@
+import { isGrabReason } from '#lib/types/grab-reason.js';
 import type { RequestHandler } from './$types';
 import { activityService, activityStreamEvents } from '#lib/server/activity/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -24,6 +25,7 @@ const deleteHistorySchema = z.object({
  * - resolution: Filter by resolution (e.g., '1080p', '4K')
  * - audioCodec: Filter by audio codec (e.g., 'flac', 'eac3')
  * - isUpgrade: Filter for upgrades only ('true', 'false')
+ * - grabReason: Filter by why it was grabbed ('missing', 'new_episode', 'upgrade', 'cutoff_unmet', 'manual', 'arr_push')
  * - includeNoResults: Include 'no_results' activities ('true', 'false') - defaults to false
  * - downloadClientId: Filter by download client ID
  * - startDate: Filter activities after this date (ISO string)
@@ -46,6 +48,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		const resolution = url.searchParams.get('resolution') || undefined;
 		const audioCodec = url.searchParams.get('audioCodec') || undefined;
 		const isUpgradeParam = url.searchParams.get('isUpgrade');
+		const grabReasonParam = url.searchParams.get('grabReason');
 		const includeNoResultsParam = url.searchParams.get('includeNoResults');
 		const downloadClientId = url.searchParams.get('downloadClientId') || undefined;
 		const startDate = url.searchParams.get('startDate') || undefined;
@@ -68,6 +71,7 @@ export const GET: RequestHandler = async ({ url }) => {
 			resolution,
 			audioCodec,
 			isUpgrade: isUpgradeParam === 'true' ? true : isUpgradeParam === 'false' ? false : undefined,
+			grabReason: isGrabReason(grabReasonParam) ? grabReasonParam : undefined,
 			includeNoResults: includeNoResultsParam === 'true' ? true : undefined,
 			downloadClientId,
 			startDate,

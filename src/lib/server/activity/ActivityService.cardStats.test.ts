@@ -253,3 +253,38 @@ describe('ActivityService card counts', () => {
 		expect(titles).not.toContain('Movie.imported.8.2025.1080p.WEB-DL-GRP');
 	});
 });
+
+describe('grab reason', () => {
+	it('shows and filters history by the stored reason and upgrade flag', async () => {
+		const wanted = await insertMovie('Wanted');
+		const better = await insertMovie('Better');
+		await testDb.db.insert(downloadHistory).values([
+			{
+				title: 'Wanted.2025.1080p-GRP',
+				movieId: wanted,
+				status: 'imported',
+				grabReason: 'missing'
+			},
+			{
+				title: 'Better.2025.2160p-GRP',
+				movieId: better,
+				status: 'imported',
+				grabReason: 'upgrade',
+				isUpgrade: true
+			}
+		]);
+
+		const service = ActivityService.getInstance();
+		const page = { limit: 50, offset: 0 };
+		const sort = { field: 'time', direction: 'desc' } as const;
+
+		const byReason = await service.getActivities({ grabReason: 'missing' }, sort, page, 'history');
+		expect(byReason.total).toBe(1);
+		expect(byReason.activities.map((a) => [a.mediaId, a.grabReason])).toEqual([
+			[wanted, 'missing']
+		]);
+
+		const upgrades = await service.getActivities({ isUpgrade: true }, sort, page, 'history');
+		expect(upgrades.activities.map((a) => a.mediaId)).toEqual([better]);
+	});
+});

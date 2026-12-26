@@ -1,5 +1,6 @@
 /** Defines the application's SQLite tables and relations for Drizzle. */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import {
 	blob,
 	integer,
@@ -1662,6 +1663,9 @@ export const downloadQueue = sqliteTable(
 		isAutomatic: integer('is_automatic', { mode: 'boolean' }).default(false),
 		// Whether this is an upgrade for existing file
 		isUpgrade: integer('is_upgrade', { mode: 'boolean' }).default(false),
+		// Why the release was grabbed. NULL for rows that no grab created and for
+		// grabs from before it was recorded.
+		grabReason: text('grab_reason').$type<GrabReason>(),
 		// Set when markFailed() is called due to exhausted import attempts.
 		// Prevents the polling loop from treating the download client's
 		// persistent 'completed' status as a client-side recovery.
@@ -1964,6 +1968,10 @@ export const downloadHistory = sqliteTable('download_history', {
 	// 'move' | 'symlink'.
 	transferMode: text('transfer_mode'),
 
+	// Copied from the queue row, or set directly by grabs that have none
+	isUpgrade: integer('is_upgrade', { mode: 'boolean' }).default(false),
+	grabReason: text('grab_reason').$type<GrabReason>(),
+
 	// Created file IDs (for tracking what was imported)
 	movieFileId: text('movie_file_id').references(() => movieFiles.id, { onDelete: 'set null' }),
 	episodeFileIds: text('episode_file_ids', { mode: 'json' }).$type<string[]>(),
@@ -2179,7 +2187,9 @@ export const pendingReleases = sqliteTable('pending_releases', {
 	processAt: text('process_at').notNull(), // When to process this release
 	// Status
 	status: text('status').notNull().default('pending'), // 'pending', 'superseded', 'grabbed', 'expired'
-	supersededBy: text('superseded_by') // ID of release that superseded this one
+	supersededBy: text('superseded_by'), // ID of release that superseded this one
+	// Why the search that found it wanted it, for the grab after the wait
+	grabReason: text('grab_reason').$type<GrabReason>()
 });
 
 export const monitoringHistory = sqliteTable(
