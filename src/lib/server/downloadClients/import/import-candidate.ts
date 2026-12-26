@@ -24,6 +24,12 @@ const SAMPLE_PATTERN = /\bsample\b/i;
 const EXTRA_FOLDER_PATTERN =
 	/^(?:samples?|extras?|bonus(?:es)?|featurettes?|trailers?|teasers?|promos?|behind[\s._-]?the[\s._-]?scenes?|deleted[\s._-]?scenes?|special[\s._-]?features?)$/i;
 
+/** Whether a path inside a download lies in a folder of bonus material or samples. */
+export function isInExtrasFolder(relativePath: string): boolean {
+	const folders = relativePath.replace(/\\/g, '/').split('/').slice(0, -1);
+	return folders.some((segment) => EXTRA_FOLDER_PATTERN.test(segment.trim()));
+}
+
 /**
  * Decide whether a downloaded file is a real media file worth importing.
  *
@@ -57,8 +63,7 @@ export function classifyImportCandidate(
 		return { importable: false, reason: 'sample' };
 	}
 
-	const folders = normalized.split('/').slice(0, -1);
-	if (folders.some((segment) => EXTRA_FOLDER_PATTERN.test(segment.trim()))) {
+	if (isInExtrasFolder(normalized)) {
 		return { importable: false, reason: 'extra-folder' };
 	}
 

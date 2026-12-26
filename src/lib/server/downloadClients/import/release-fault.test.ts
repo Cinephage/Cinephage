@@ -3,11 +3,15 @@ import { chmod, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
+	findDisc,
 	findFaultWithoutCandidates,
 	hasOnlyJunk,
 	hasOnlyOtherEpisodes,
+	isDiscStructure,
 	isDownloadAllThere,
+	isMainVideoBesideDisc,
 	listDownloadedFiles,
+	type Disc,
 	type DownloadedFile
 } from './release-fault';
 
@@ -105,6 +109,147 @@ describe('hasOnlyJunk', () => {
 
 	it('is false for an empty folder', () => {
 		expect(hasOnlyJunk([])).toBe(false);
+	});
+});
+
+describe('findDisc', () => {
+	const parts = (isSeries: boolean, files: Record<string, number>) =>
+		[
+			...(findDisc(
+				Object.entries(files).map(([name, sizeMb]) => video(name, sizeMb)),
+				isSeries
+			)?.files ?? [])
+		].sort();
+
+	it('takes every file of a DVD whose title is cut, menus and extras too', () => {
+		const files = {
+			'VIDEO_TS/VIDEO_TS.VOB': 60,
+			'VIDEO_TS/VTS_01_0.VOB': 80,
+			'VIDEO_TS/VTS_01_1.VOB': 1024,
+			'VIDEO_TS/VTS_01_2.VOB': 3,
+			'VIDEO_TS/VTS_02_1.VOB': 300
+		};
+		expect(parts(false, files)).toEqual(Object.keys(files).sort());
+	});
+
+	it('does not need the folder name or upper case', () => {
+		expect(parts(false, { 'vts_01_1.vob': 1024, 'vts_01_2.vob': 900 })).toHaveLength(2);
+	});
+
+	it('leaves a video next to the DVD alone', () => {
+		expect(parts(false, { 'film.mkv': 900, 'VTS_01_1.VOB': 1024, 'VTS_01_2.VOB': 900 })).toEqual([
+			'VTS_01_1.VOB',
+			'VTS_01_2.VOB'
+		]);
+	});
+
+	it('ignores a DVD among the extras', () => {
+		const files = { 'Extras/VIDEO_TS/VTS_01_1.VOB': 1024, 'Extras/VIDEO_TS/VTS_01_2.VOB': 1024 };
+		expect(parts(false, files)).toEqual([]);
+		expect(parts(true, files)).toEqual([]);
+	});
+
+	it('adds up the files of a title and notices a missing one', () => {
+		const disc = (files: DownloadedFile[]) => findDisc(files, false);
+		const files = [video('VTS_01_1.VOB', 1024), video('VTS_01_2.VOB', 1000)];
+		expect(disc(files)).toMatchObject({ mainSize: 2024 * MB, complete: true });
+		expect(disc([files[0], video('VTS_01_3.VOB', 1000)])).toMatchObject({ complete: false });
+	});
+
+	it.each([
+		['one .vob under its own name', { 'Example.Movie.1999.vob': 1100 }],
+		['several .vob under other names', { 'a.vob': 1100, 'b.vob': 1100 }],
+		['a title in one file with its menu', { 'VTS_01_0.VOB': 80, 'VTS_01_1.VOB': 900 }],
+		['titles in one file each', { 'VTS_01_1.VOB': 900, 'VTS_02_1.VOB': 200 }],
+		['one title each on two discs', { 'D1/VTS_01_1.VOB': 900, 'D2/VTS_01_1.VOB': 900 }],
+		['a Blu-ray folder', { 'BDMV/STREAM/00800.m2ts': 20000, 'BDMV/STREAM/00801.m2ts': 20000 }]
+	])('finds nothing for a movie in %s', (_name, files) => {
+		expect(parts(false, files as Record<string, number>)).toEqual([]);
+	});
+
+	it('takes a DVD with several titles when it is for episodes', () => {
+		expect(parts(true, { 'VTS_01_1.VOB': 900, 'VTS_02_1.VOB': 900 })).toHaveLength(2);
+		// The second is too small to be an episode.
+		expect(parts(true, { 'VTS_01_1.VOB': 900, 'VTS_02_1.VOB': 20 })).toEqual([]);
+	});
+});
+
+describe('isMainVideoBesideDisc', () => {
+	const DVD: Disc = { files: new Set(), mainSize: 4000 * MB, complete: true };
+	const isMain = (name: string, sizeMb: number, context = MOVIE) =>
+		isMainVideoBesideDisc({ relativePath: name, size: sizeMb * MB }, DVD, context);
+
+	it.each([
+		['a small conversion with the title', 'Example.Movie.2024.x265.mkv', 480],
+		['the title without a year', 'example movie.mkv', 200],
+		['any name at half the size of the film', 'a1b2c3.mkv', 2000]
+	])('is true for %s', (_name, file, sizeMb) => {
+		expect(isMain(file, sizeMb)).toBe(true);
+	});
+
+	it.each([
+		['a making-of', 'Making.of.mkv', 600],
+		['a making-of with the title', 'Example.Movie.2024.Making.Of.mkv', 600],
+		['another title', 'Example.Movie.The.Story.mkv', 600],
+		['a clip with the title', 'Example.Movie.2024.mkv', 199],
+		['any name below half the size of the film', 'a1b2c3.mkv', 1999]
+	])('is false for %s', (_name, file, sizeMb) => {
+		expect(isMain(file, sizeMb)).toBe(false);
+	});
+
+	it('accepts a named episode of any size for a series only', () => {
+		for (const file of ['Show.S01E03.mkv', '1x03.mkv', 'E01.mkv', 'Season 1/Episode 2.mkv']) {
+			expect(isMain(file, 60, EPISODE)).toBe(true);
+		}
+		expect(isMain('clip.mkv', 60, EPISODE)).toBe(false);
+		expect(isMain('E01.mkv', 60)).toBe(false);
+	});
+});
+
+describe('isDiscStructure', () => {
+	const DVD = [video('VIDEO_TS/VTS_01_1.VOB', 1024), video('VIDEO_TS/VTS_01_2.VOB', 1024)];
+
+	it.each([
+		['a DVD', DVD],
+		['a DVD with its index files', [...DVD, other('VIDEO_TS/VTS_01_0.IFO', 0.1)]],
+		['a DVD with a sample', [...DVD, video('sample.mkv', 20)]],
+		['a DVD with scans', [...DVD, other('Scans/cover.jpg', 20), other('Scans/back.tif', 40)]],
+		['a DVD with subtitles', [...DVD, other('Subs/movie.sub', 15), other('Subs/movie.idx', 1)]],
+		['a DVD with parity data', [...DVD, other('movie.vol000+01.par2', 300)]],
+		['a DVD with packed subtitles', [...DVD, other('Subs/subs.rar', 12)]],
+		['a DVD with a making-of', [...DVD, video('Making.of.mkv', 600)]],
+		['a DVD with a large extra', [...DVD, video('Extras/big.mkv', 1500)]],
+		['an image with a trailer', [other('movie.iso', 4000), video('movie-trailer.mkv', 150)]],
+		['an ISO image', [other('movie.ISO', 4000), other('movie.nfo', 0)]],
+		['an IMG image', [other('movie.img', 4000)]]
+	])('is true for %s', (_name, files) => {
+		expect(isDiscStructure(files, MOVIE)).toBe(true);
+	});
+
+	it.each([
+		['nothing', []],
+		['a small image', [other('driver.iso', 20)]],
+		['a disc image next to unknown data', [other('movie.iso', 4000), other('a.bin', 700)]],
+		['a DVD next to unknown data', [...DVD, other('a.bin', 700)]],
+		[
+			'archives and a DVD with a gap',
+			[DVD[0], video('VIDEO_TS/VTS_01_3.VOB', 9), other('a.rar', 50)]
+		],
+		['a DVD next to its conversion', [...DVD, video('Example.Movie.2024.mkv', 480)]],
+		[
+			'a film with a DVD in its extras',
+			[
+				video('film.mkv', 450),
+				video('Extras/VTS_01_1.VOB', 1024),
+				video('Extras/VTS_01_2.VOB', 1024)
+			]
+		],
+		['a .strm stub next to a DVD', [...DVD, video('movie.strm', 0)]],
+		['a DVD next to a large video', [...DVD, video('The.Bonus.mkv', 4000)]],
+		['a Blu-ray folder', [video('BDMV/STREAM/00800.m2ts', 20000), other('BDMV/index.bdmv', 0)]],
+		['a DVD without its videos', [other('VIDEO_TS/VTS_01_0.IFO', 0.1)]]
+	])('is false for %s', (_name, files) => {
+		expect(isDiscStructure(files, MOVIE)).toBe(false);
 	});
 });
 
