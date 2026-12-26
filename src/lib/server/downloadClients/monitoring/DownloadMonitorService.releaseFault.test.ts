@@ -5,7 +5,7 @@
  * notification publisher.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { access, mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -23,6 +23,7 @@ import {
 	episodes,
 	importFailures,
 	mediaItems,
+	movieFiles,
 	monitoringSettings,
 	movies,
 	rootFolders,
@@ -297,6 +298,7 @@ async function poll(id: string) {
 
 const NO_VIDEO = 'Release fault: no video file in the download';
 const ONLY_JUNK = 'Release fault: the download only has files that cannot hold a video';
+const DISC = 'Release fault: the download is an untouched DVD or a disc image';
 const TOO_SMALL = 'Release fault: every video in the download is too small to be the real file';
 const WRONG_EPISODES = 'Release fault: the files are not the episodes the release title names';
 
@@ -483,6 +485,239 @@ describe('a release proven to be at fault', () => {
 	});
 });
 
+describe('a disc', () => {
+	const DVD = {
+		'VIDEO_TS/VTS_01_1.VOB': 1024,
+		'VIDEO_TS/VTS_01_2.VOB': 1024,
+		'VIDEO_TS/VTS_01_3.VOB': 1024,
+		'VIDEO_TS/VTS_01_4.VOB': 900
+	};
+	const DISCS: [string, Record<string, number>][] = [
+		['a DVD with four parts', DVD],
+		[
+			'a DVD with index files and menus',
+			{
+				...DVD,
+				'VIDEO_TS/VIDEO_TS.IFO': 0.1,
+				'VIDEO_TS/VIDEO_TS.BUP': 0.1,
+				'VIDEO_TS/VTS_01_0.IFO': 0.1,
+				'VIDEO_TS/VTS_01_0.VOB': 120
+			}
+		],
+		['a DVD with an unmarked clip', { ...DVD, 'example.mkv': 60 }],
+		['a DVD with a making-of', { ...DVD, 'Making.of.mkv': 600 }],
+		['a DVD with scans', { ...DVD, 'Scans/cover.jpg': 20 }],
+		['a DVD with parity data', { ...DVD, 'example.vol000+01.par2': 300 }],
+		['a DVD with packed subtitles', { ...DVD, 'Subs/subs.rar': 12 }],
+		['a disc image with a clip', { 'example.iso': 4000, 'clip.mkv': 80 }],
+		['a disc image', { 'example.iso': 4000 }]
+	];
+	const libraryFiles = async () => [
+		...(await testDb.db.select().from(movieFiles)),
+		...(await testDb.db.select().from(episodeFiles))
+	];
+	const enableRecovery = () =>
+		testDb.db.insert(monitoringSettings).values({ key: 'import_recovery_enabled', value: 'true' });
+
+	it.each(DISCS)('is not imported as a movie: %s', async (_name, files) => {
+		const movieId = await insertMovie();
+		const { id, dir } = await insertFinishedDownload({
+			files,
+			row: { movieId, title: 'Example Movie 2024' }
+		});
+
+		expect(await poll(id)).toMatchObject({
+			status: 'failed',
+			importFailed: true,
+			importAttempts: 1,
+			errorMessage: `${DISC} - blocklisted - files kept: ${dir}`
+		});
+		expect(await libraryFiles()).toHaveLength(0);
+		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
+		expect(movie).toMatchObject({ hasFile: false, monitored: true });
+		expect(await testDb.db.select().from(blocklist)).toHaveLength(1);
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(searchForMovie).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+	});
+
+	it.each(DISCS)('is searched for again but kept: %s', async (_name, files) => {
+		await enableRecovery();
+		const { id, dir } = await insertFinishedDownload({
+			files,
+			row: { movieId: await insertMovie() }
+		});
+
+		expect((await poll(id)).errorMessage).toBe(
+			`${DISC} - blocklisted, searching for another release - files kept: ${dir}`
+		);
+		expect(await libraryFiles()).toHaveLength(0);
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+	});
+
+	const TITLES = { 'VIDEO_TS/VTS_01_1.VOB': 900, 'VIDEO_TS/VTS_02_1.VOB': 900 };
+	it.each([
+		['one episode, cut into parts', EPISODE_RELEASE, DVD, false],
+		['one episode, several titles', EPISODE_RELEASE, TITLES, false],
+		['a season, several titles', 'Example.Show.S01.PAL.DVD9-GROUP', TITLES, false],
+		['a season, several titles, replaced', 'Example.Show.S01.PAL.DVD9-GROUP', TITLES, true]
+	])('is not imported as episodes: %s', async (_name, title, files, replace) => {
+		if (replace) await enableRecovery();
+		const { seriesId, episodeIds } = await insertShow([1, 2]);
+		const wanted = title === EPISODE_RELEASE ? [episodeIds[1]] : episodeIds;
+		const { id, dir } = await insertFinishedDownload({
+			files,
+			row: { seriesId, episodeIds: wanted, seasonNumber: 1, title }
+		});
+
+		const row = await poll(id);
+
+		expect(row.status).toBe('failed');
+		expect(row.errorMessage).toBe(
+			`${DISC} - blocklisted` +
+				(replace ? ', searching for another release' : '') +
+				` - files kept: ${dir}`
+		);
+		expect(await libraryFiles()).toHaveLength(0);
+		expect((await testDb.db.select().from(episodes)).every((e) => !e.hasFile)).toBe(true);
+		expect(searchBulkEpisodes).toHaveBeenCalledTimes(replace ? 1 : 0);
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('says where the files are for a manual grab', async () => {
+		await enableRecovery();
+		const { id, dir } = await insertFinishedDownload({
+			files: DVD,
+			row: { movieId: await insertMovie(), isAutomatic: false }
+		});
+
+		expect((await poll(id)).errorMessage).toBe(`${DISC} - files kept: ${dir}`);
+		expect(searchForMovie).not.toHaveBeenCalled();
+	});
+
+	it('says where the files are when nothing is searched for', async () => {
+		await enableRecovery();
+		const { id, dir } = await insertFinishedDownload({
+			files: DVD,
+			row: { movieId: await insertMovie({ hasFile: true }) }
+		});
+
+		const { errorMessage } = await poll(id);
+		expect(errorMessage).toContain(', no other release searched: ');
+		expect(errorMessage).toMatch(/ - files kept: /);
+		expect(errorMessage?.endsWith(dir)).toBe(true);
+		expect(searchForMovie).not.toHaveBeenCalled();
+	});
+
+	const EXTRAS_DVD = { 'Extras/VIDEO_TS/VTS_01_1.VOB': 1024, 'Extras/VIDEO_TS/VTS_01_2.VOB': 1024 };
+	it.each([
+		[
+			'named episodes, disc beside them',
+			DVD,
+			['Example.Show.S01E01.mkv', 'Example.Show.S01E02.mkv'],
+			true
+		],
+		['bare episode numbers, disc beside them', DVD, ['E01.mkv', 'E02.mkv'], true],
+		['bare episode numbers, disc in the extras', EXTRAS_DVD, ['E01.mkv', 'E02.mkv'], false]
+	])('imports the episodes next to a DVD: %s', async (_name, disc, videos, kept) => {
+		const { seriesId, episodeIds } = await insertShow([1, 2]);
+		const { id, dir } = await insertFinishedDownload({
+			files: { ...disc, ...Object.fromEntries(videos.map((name) => [name, 300])) },
+			row: { seriesId, episodeIds, seasonNumber: 1, title: 'Example.Show.S01.1080p.WEB-DL-GROUP' }
+		});
+
+		expect((await poll(id)).status).toBe('imported');
+		expect(await testDb.db.select().from(episodeFiles)).toHaveLength(2);
+		expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+		const [history] = await testDb.db.select().from(downloadHistory);
+		if (kept) {
+			expect(history.statusReason).toBe(
+				`a DVD or disc image next to it was not imported - download folder kept: ${dir}`
+			);
+			expect(await exists(join(dir, 'VIDEO_TS/VTS_01_1.VOB'))).toBe(true);
+		} else {
+			expect(history.statusReason).toBeNull();
+		}
+	});
+
+	it.each([
+		['a DVD', DVD, 'VIDEO_TS/VTS_01_1.VOB'],
+		['a disc image', { 'example.iso': 4000 }, 'example.iso']
+	])(
+		'never deletes %s next to the imported film, even with a broken link',
+		async (_n, disc, kept) => {
+			const { id, dir } = await insertFinishedDownload({
+				files: { ...(disc as Record<string, number>), 'Example.Movie.2024.mkv': 700 },
+				row: { movieId: await insertMovie() }
+			});
+			await symlink(join(dir, 'gone'), join(dir, 'link.mkv'));
+
+			expect((await poll(id)).status).toBe('imported');
+			// The import does not wait for the clean-up of the folder.
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			expect(await exists(join(dir, kept))).toBe(true);
+		}
+	);
+
+	it('waits out the import grace and imports nothing meanwhile', async () => {
+		const { id } = await insertFinishedDownload({
+			files: DVD,
+			row: { movieId: await insertMovie() },
+			minutesAgo: 5
+		});
+
+		expect(await poll(id)).toMatchObject({ status: 'completed', importFailed: false });
+		expect(await libraryFiles()).toHaveLength(0);
+	});
+
+	it('imports nothing and retries when the download is not all there', async () => {
+		const { id } = await insertFinishedDownload({
+			files: DVD,
+			sizeMb: 9000,
+			row: { movieId: await insertMovie() }
+		});
+
+		expect(await poll(id)).toMatchObject({ status: 'failed', importFailed: false });
+		expect(await libraryFiles()).toHaveLength(0);
+	});
+
+	it.each([
+		['a film in one .vob', { 'Example.Movie.1999.vob': 1100 }, 1100],
+		['a DVD with its title in one file', { 'VIDEO_TS/VTS_01_1.VOB': 900 }, 900],
+		['a small conversion next to a DVD', { ...DVD, 'Example.Movie.2024.mkv': 480 }, 480],
+		[
+			'a film with a DVD in its extras',
+			{
+				'film.mkv': 450,
+				'Extras/VIDEO_TS/VTS_01_1.VOB': 1024,
+				'Extras/VIDEO_TS/VTS_01_2.VOB': 1024
+			},
+			450
+		],
+		[
+			'the largest stream of a Blu-ray folder',
+			{
+				'BDMV/index.bdmv': 0,
+				'BDMV/STREAM/00001.m2ts': 200,
+				'BDMV/STREAM/00800.m2ts': 3000
+			},
+			3000
+		]
+	])('still imports %s', async (_name, files, sizeMb) => {
+		const movieId = await insertMovie();
+		const { id } = await insertFinishedDownload({
+			files: files as unknown as Record<string, number>,
+			row: { movieId }
+		});
+
+		expect((await poll(id)).status).toBe('imported');
+		const imported = await testDb.db.select().from(movieFiles);
+		expect(imported.map((file) => file.size)).toEqual([sizeMb * MB]);
+	});
+});
+
 describe('a failure that is not proven to be the fault of the release', () => {
 	async function expectRetryable(id: string) {
 		const row = await poll(id);
@@ -536,7 +771,7 @@ describe('a failure that is not proven to be the fault of the release', () => {
 		});
 
 		it.each([
-			['a disc image', { 'example.iso': 700 }],
+			['a disc image next to unknown data', { 'example.iso': 700, 'example.bin': 700 }],
 			['a disc folder without its videos', { 'VIDEO_TS/VIDEO_TS.IFO': 1, 'padded.txt': 700 }],
 			['parity data next to junk', { 'example.vol00+01.par2': 1, 'padded.txt': 700 }],
 			['an obfuscated name', { a1b2c3d4: 700, 'padded.txt': 700 }],

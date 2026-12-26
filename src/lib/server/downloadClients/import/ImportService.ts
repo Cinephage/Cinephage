@@ -95,10 +95,14 @@ import {
 } from './import-failures.js';
 import { classifyImportCandidate } from './import-candidate.js';
 import {
+	findDisc,
 	findFaultWithoutCandidates,
 	hasOnlyJunk,
 	hasOnlyOtherEpisodes,
+	isDiscStructure,
 	isDownloadAllThere,
+	isMainVideoBesideDisc,
+	listDiscFiles,
 	listDownloadedFiles,
 	RELEASE_FAULT_MESSAGES,
 	type DownloadedFile,
@@ -309,6 +313,10 @@ interface ClientFolders {
 interface ImportableFileOptions {
 	allowStrmSmall?: boolean;
 	preferNonStrm?: boolean;
+	/** The download is for episodes and not for a movie. */
+	isSeries?: boolean;
+	/** Tells the film from a clip when a disc lies next to it. */
+	releaseTitle?: string;
 	minimumFreeSpaceGb?: number;
 	deleteEmptyFolders?: boolean;
 	recycleEnabled?: boolean;
@@ -1121,10 +1129,9 @@ export class ImportService extends EventEmitter {
 	): Promise<ProvenFault | null> {
 		const files = await this.getDownloadEvidence(queueItem, downloadPath);
 		if (!files) return null;
-		const fault = findFaultWithoutCandidates(files, {
-			releaseTitle: queueItem.title,
-			isSeries: queueItem.seriesId !== null
-		});
+		const context = { releaseTitle: queueItem.title, isSeries: queueItem.seriesId !== null };
+		if (isDiscStructure(files, context)) return { fault: 'disc_structure', files };
+		const fault = findFaultWithoutCandidates(files, context);
 		// Large junk is only judged in order to replace it. Without that the
 		// download keeps its retries and ends as any other failed import.
 		if (fault === 'only_junk' && !(await isImportRecoveryEnabled())) return null;
@@ -1261,12 +1268,15 @@ export class ImportService extends EventEmitter {
 
 		let startSearch: (() => void) | undefined;
 		let interruptedMessage: string | undefined;
+		// A disc always stays, so the message always says where.
+		let filesKept = fault === 'disc_structure';
 		if (blocklisted && (await isImportRecoveryEnabled())) {
 			// Nothing of the download is of use, so the job goes as well. Not so with
 			// other episodes: that verdict rests on names, and a name can be wrong or
-			// follow another order while the video is the right one.
+			// follow another order while the video is the right one. A disc is the
+			// right content too, only not in a form that can be imported.
 			const partlyImported = await this.hasImportedFiles(queueItem);
-			const removeJob = fault !== 'wrong_episodes' && !partlyImported;
+			const removeJob = fault !== 'wrong_episodes' && fault !== 'disc_structure' && !partlyImported;
 			// The usenet folder follows the rules of a finished import.
 			const deleteFiles =
 				removeJob &&
@@ -1298,19 +1308,17 @@ export class ImportService extends EventEmitter {
 					? 'part of the download is already in the library'
 					: recovery.keptBecause;
 				if (keptBecause) result.error += ` - job kept: ${keptBecause}`;
-				if (
-					queueItem.outputPath &&
-					(!removed ||
-						!deleteFiles ||
-						queueItem.protocol === 'usenet' ||
-						recovery.clientKeepsFiles) &&
-					(await fileExists(queueItem.outputPath))
-				) {
-					result.error += ` - files kept: ${queueItem.outputPath}`;
-				}
+				filesKept =
+					!removed ||
+					!deleteFiles ||
+					queueItem.protocol === 'usenet' ||
+					recovery.clientKeepsFiles === true;
 			} else {
 				result.error += `, no other release searched: ${recovery.reason}`;
 			}
+		}
+		if (filesKept && queueItem.outputPath && (await fileExists(queueItem.outputPath))) {
+			result.error += ` - files kept: ${queueItem.outputPath}`;
 		}
 
 		try {
@@ -1873,10 +1881,14 @@ export class ImportService extends EventEmitter {
 				result.deferred = true;
 				return result;
 			}
-			if (await this.failIfArchiveOnly(queueItem, downloadPath, result)) {
+			const fault = await this.findEmptyReleaseFault(queueItem, downloadPath);
+			// Archives next to a disc are not what keeps it from being imported.
+			if (
+				fault?.fault !== 'disc_structure' &&
+				(await this.failIfArchiveOnly(queueItem, downloadPath, result))
+			) {
 				return result;
 			}
-			const fault = await this.findEmptyReleaseFault(queueItem, downloadPath);
 			if (fault) {
 				await this.failForReleaseFault(queueItem, fault, result, canMoveFiles, importOptions);
 				return result;
@@ -2453,10 +2465,13 @@ export class ImportService extends EventEmitter {
 			const comparableCount = videoFiles
 				.slice(1)
 				.filter((file) => file.size * 2 >= videoFiles[0].size).length;
-			if (comparableCount > 0) {
+			const leftDisc = await this.describeLeftDisc(queueItem.outputPath, false);
+			if (comparableCount > 0 || leftDisc) {
 				const note =
-					`Imported the largest of ${videoFiles.length} video files;` +
-					` ${comparableCount} more of at least half its size not imported` +
+					(leftDisc
+						? `Imported ${basename(mainFile.path)}; ${leftDisc}`
+						: `Imported the largest of ${videoFiles.length} video files;` +
+							` ${comparableCount} more of at least half its size not imported`) +
 					` - download folder kept: ${queueItem.outputPath}`;
 				worker.log('warn', note);
 				logger.warn(
@@ -2465,9 +2480,10 @@ export class ImportService extends EventEmitter {
 						movieId: movie.id,
 						title: queueItem.title,
 						comparableCount,
+						leftDisc,
 						keptSourcePath: queueItem.outputPath
 					},
-					'Download holds another video of comparable size - keeping the usenet source'
+					'Download holds more than was imported - keeping the usenet source'
 				);
 				await this.appendHistoryReason(queueItem, fileId, note).catch((err) => {
 					logger.warn(
@@ -2858,10 +2874,14 @@ export class ImportService extends EventEmitter {
 				result.deferred = true;
 				return result;
 			}
-			if (await this.failIfArchiveOnly(queueItem, downloadPath, result)) {
+			const fault = await this.findEmptyReleaseFault(queueItem, downloadPath);
+			// Archives next to a disc are not what keeps it from being imported.
+			if (
+				fault?.fault !== 'disc_structure' &&
+				(await this.failIfArchiveOnly(queueItem, downloadPath, result))
+			) {
 				return result;
 			}
-			const fault = await this.findEmptyReleaseFault(queueItem, downloadPath);
 			if (fault) {
 				await this.failForReleaseFault(queueItem, fault, result, canMoveFiles, importOptions);
 				return result;
@@ -3231,6 +3251,13 @@ export class ImportService extends EventEmitter {
 				);
 			}
 
+			const leftDisc = usenetSource && (await this.describeLeftDisc(usenetSource, true));
+			if (leftDisc) {
+				const note = `${leftDisc} - download folder kept: ${usenetSource}`;
+				worker.log('warn', note);
+				partialImportMessage = this.joinReasons(partialImportMessage, note);
+			}
+
 			// Create history record
 			await this.createHistoryRecord(queueItem, 'imported', {
 				importedPath,
@@ -3272,7 +3299,7 @@ export class ImportService extends EventEmitter {
 
 			// Only once every candidate file is in the library, or only files with
 			// no library episode failed (as before: those are not kept)
-			if (usenetSource && failedOtherwise.length === 0) {
+			if (usenetSource && failedOtherwise.length === 0 && !leftDisc) {
 				this.cleanupUsenetSource(usenetSource).catch((err) => {
 					logger.warn(
 						{
@@ -4124,13 +4151,31 @@ export class ImportService extends EventEmitter {
 				// extensionless entries are video by their magic bytes.
 				const videoFiles = await findVideoFiles(downloadPath);
 				const walkedOptions = { ...options, extensionlessIsVideo: true };
+				const disc = findDisc((await listDiscFiles(downloadPath)).files, options.isSeries === true);
+				const context = {
+					releaseTitle: options.releaseTitle ?? '',
+					isSeries: options.isSeries === true
+				};
 
 				for (const filePath of videoFiles) {
 					try {
 						const fileStats = await stat(filePath);
 						const relativePath = relative(downloadPath, filePath);
-						if (this.isImportableFile(filePath, relativePath, fileStats.size, walkedOptions)) {
-							files.push({ path: filePath, size: fileStats.size });
+						const { size } = fileStats;
+						if (disc?.files.has(relativePath)) {
+							logger.info(
+								{ filePath, size, reason: 'disc-part' },
+								'[ImportService] Skipping file in download'
+							);
+						} else if (this.isImportableFile(filePath, relativePath, size, walkedOptions)) {
+							if (!disc || isMainVideoBesideDisc({ relativePath, size }, disc, context)) {
+								files.push({ path: filePath, size });
+							} else {
+								logger.info(
+									{ filePath, size, reason: 'clip-beside-disc' },
+									'[ImportService] Skipping file in download'
+								);
+							}
 						}
 					} catch (error) {
 						logger.warn(
@@ -4163,9 +4208,23 @@ export class ImportService extends EventEmitter {
 		return files;
 	}
 
+	/**
+	 * Why a folder must not be deleted after an import: it has a disc that was
+	 * left out, or a part that cannot be read and may hold one.
+	 */
+	private async describeLeftDisc(folder: string, isSeries: boolean): Promise<string | undefined> {
+		if (!(await stat(folder).catch(() => null))?.isDirectory()) return undefined;
+		const { files, unreadable } = await listDiscFiles(folder);
+		if (findDisc(files, isSeries)) return 'a DVD or disc image next to it was not imported';
+		return unreadable ? 'a part of the download could not be read' : undefined;
+	}
+
 	private getImportOptions(
 		client?: typeof downloadClients.$inferSelect,
-		queueItem?: Pick<typeof downloadQueue.$inferSelect, 'outputPath' | 'clientDownloadPath'>
+		queueItem?: Pick<
+			typeof downloadQueue.$inferSelect,
+			'outputPath' | 'clientDownloadPath' | 'seriesId' | 'title'
+		>
 	): ImportableFileOptions {
 		const isMountModeClient =
 			client?.implementation === 'sabnzbd' &&
@@ -4175,7 +4234,9 @@ export class ImportService extends EventEmitter {
 		);
 		return {
 			allowStrmSmall: isMountModeClient || hasDirectStrmPath,
-			preferNonStrm: isMountModeClient
+			preferNonStrm: isMountModeClient,
+			isSeries: Boolean(queueItem?.seriesId),
+			releaseTitle: queueItem?.title
 		};
 	}
 
