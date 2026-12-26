@@ -19,6 +19,7 @@ import { getOmdbEpisodes, isOmdbConfigured } from '#lib/server/providers/omdb.js
 import type { ProviderEpisode } from '#lib/server/providers/types.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { Season } from '#lib/types/tmdb.js';
+import type { TmdbEpisodeNumbering } from '#lib/server/metadata/series-episode-plan.js';
 import type { episodes, seasons } from '#lib/server/db/schema.js';
 import {
 	EXTERNAL_ORDERING_SOURCES,
@@ -188,6 +189,8 @@ export function mapExternalOrdering(
 export interface ExternalOrderingPlan {
 	seasons: (typeof seasons.$inferInsert)[];
 	episodes: (typeof episodes.$inferInsert)[];
+	/** TMDB's own season and episode number of each plan episode, by TMDB episode id. */
+	tmdbNumbering?: TmdbEpisodeNumbering;
 }
 
 /**
@@ -430,7 +433,15 @@ export async function resolveExternalOrderingPlan(options: {
 	const specials = tmdbEpisodes.filter((ep) => ep.seasonNumber === 0);
 	return {
 		ok: true,
-		plan: buildExternalOrderingPlan(options.seriesId, mapping.mapped, specials, seasonPosters),
+		plan: {
+			...buildExternalOrderingPlan(options.seriesId, mapping.mapped, specials, seasonPosters),
+			tmdbNumbering: new Map(
+				tmdbEpisodes.map((ep) => [
+					ep.id,
+					{ seasonNumber: ep.seasonNumber, episodeNumber: ep.episodeNumber }
+				])
+			)
+		},
 		tvmazeId
 	};
 }

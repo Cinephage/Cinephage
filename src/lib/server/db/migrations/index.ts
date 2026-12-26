@@ -233,6 +233,7 @@ import { migration_v232 } from './232-add-rejected-releases-album.js';
 import { migration_v233 } from './233-add-download-client-allow-music.js';
 import { migration_v234 } from './234-add-request-album-identity.js';
 import { migration_v235 } from './235-add-request-deezer-album.js';
+import { migration_v236 } from './236-grab-reason.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -466,5 +467,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v232,
 	migration_v233,
 	migration_v234,
-	migration_v235
+	migration_v235,
+	migration_v236
 ];

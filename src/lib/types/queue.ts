@@ -1,3 +1,4 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import type { KindFilter } from '#lib/media-kinds/registry.js';
 /**
  * Types for download queue and history management
@@ -158,6 +159,8 @@ export interface QueueItem {
 	// Flags
 	isAutomatic: boolean;
 	isUpgrade: boolean;
+	/** Why it was grabbed; null when no grab created the row */
+	grabReason?: GrabReason | null;
 }
 
 /**

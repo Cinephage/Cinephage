@@ -17,7 +17,7 @@ export const POST: RequestHandler = async (event) => {
 	const album = musicAlbumService.getAlbum(event.params.id);
 	if (!album) return Response.json({ error: 'Album not found' }, { status: 404 });
 
-	const result = await autoSearchAlbum(album);
+	const result = await autoSearchAlbum(album, { grabReason: 'manual' });
 	if (!result.grabbed) {
 		return Response.json(
 			{ success: false, ...result },

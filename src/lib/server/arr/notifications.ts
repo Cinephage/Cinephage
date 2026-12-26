@@ -173,14 +173,29 @@ async function connectionsFor(app: App, flag: keyof NotificationRow): Promise<No
 		.where(and(eq(arrNotificationConfigs.app, app), eq(arrNotificationConfigs[flag], true)));
 }
 
+/**
+ * Like Radarr/Sonarr, an upgrade is a "Download" event with isUpgrade: true,
+ * and it only goes to connections that ticked onUpgrade ("On Upgrade"). A
+ * first import goes to the onDownload ("On Import") connections. Without
+ * this split, a quick upgrade after the first import reached every
+ * onDownload connection a second time as if the file had just arrived.
+ */
+function importFlag(isUpgrade: boolean): 'onDownload' | 'onUpgrade' {
+	return isUpgrade ? 'onUpgrade' : 'onDownload';
+}
+
 /** Fires the "Download" (import complete) event for a movie. */
-export async function notifyMovieDownload(movie: { title: string; tmdbId: number }): Promise<void> {
-	const rows = await connectionsFor('radarr', 'onDownload');
+export async function notifyMovieDownload(
+	movie: { title: string; tmdbId: number },
+	isUpgrade = false
+): Promise<void> {
+	const rows = await connectionsFor('radarr', importFlag(isUpgrade));
 	if (rows.length === 0) return;
 
 	const payload = {
 		eventType: 'Download',
 		instanceName: 'Cinephage',
+		isUpgrade,
 		movie: { title: movie.title, tmdbId: movie.tmdbId, tags: [] as string[] }
 	};
 	await Promise.all(rows.map((row) => sendWebhook(row, payload)));
@@ -196,15 +211,17 @@ export async function notifySeriesDownload(
 		overview: string | null;
 		airDate: string | null;
 	}>,
-	episodeFile: { id: number; relativePath: string; quality: string; size: number }
+	episodeFile: { id: number; relativePath: string; quality: string; size: number },
+	isUpgrade = false
 ): Promise<void> {
 	if (!series.tvdbId) return; // Sonarr's schema requires a real tvdbId - nothing to send without one.
-	const rows = await connectionsFor('sonarr', 'onDownload');
+	const rows = await connectionsFor('sonarr', importFlag(isUpgrade));
 	if (rows.length === 0) return;
 
 	const payload = {
 		eventType: 'Download',
 		instanceName: 'Cinephage',
+		isUpgrade,
 		series: { title: series.title, tvdbId: series.tvdbId, tags: [] as string[] },
 		episodes: episodes.map((ep) => ({
 			episodeNumber: ep.episodeNumber,

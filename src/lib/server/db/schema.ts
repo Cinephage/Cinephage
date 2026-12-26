@@ -1,5 +1,6 @@
 /** Defines the application's SQLite tables and relations for Drizzle. */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import {
 	blob,
 	integer,
@@ -1662,6 +1663,9 @@ export const downloadQueue = sqliteTable(
 		isAutomatic: integer('is_automatic', { mode: 'boolean' }).default(false),
 		// Whether this is an upgrade for existing file
 		isUpgrade: integer('is_upgrade', { mode: 'boolean' }).default(false),
+		// Why the release was grabbed. NULL for rows that no grab created and for
+		// grabs from before it was recorded.
+		grabReason: text('grab_reason').$type<GrabReason>(),
 		// Set when markFailed() is called due to exhausted import attempts.
 		// Prevents the polling loop from treating the download client's
 		// persistent 'completed' status as a client-side recovery.
@@ -1885,6 +1889,8 @@ export const importOperations = sqliteTable(
 /**
  * When a movie or episode was last searched automatically because its
  * download died (`movie:<id>` / `episode:<id>`): at most once per item per day.
+ * The recovery of a failed import adds one row per replaced download, with the
+ * queue id behind a `#` (see import-recovery.ts), and counts them.
  */
 export const deadDownloadSearches = sqliteTable('dead_download_searches', {
 	targetKey: text('target_key').primaryKey(),
@@ -1961,6 +1967,10 @@ export const downloadHistory = sqliteTable('download_history', {
 	// How the imported file reached its destination: 'hardlink' | 'copy' |
 	// 'move' | 'symlink'.
 	transferMode: text('transfer_mode'),
+
+	// Copied from the queue row, or set directly by grabs that have none
+	isUpgrade: integer('is_upgrade', { mode: 'boolean' }).default(false),
+	grabReason: text('grab_reason').$type<GrabReason>(),
 
 	// Created file IDs (for tracking what was imported)
 	movieFileId: text('movie_file_id').references(() => movieFiles.id, { onDelete: 'set null' }),
@@ -2177,7 +2187,9 @@ export const pendingReleases = sqliteTable('pending_releases', {
 	processAt: text('process_at').notNull(), // When to process this release
 	// Status
 	status: text('status').notNull().default('pending'), // 'pending', 'superseded', 'grabbed', 'expired'
-	supersededBy: text('superseded_by') // ID of release that superseded this one
+	supersededBy: text('superseded_by'), // ID of release that superseded this one
+	// Why the search that found it wanted it, for the grab after the wait
+	grabReason: text('grab_reason').$type<GrabReason>()
 });
 
 export const monitoringHistory = sqliteTable(
@@ -4670,7 +4682,7 @@ export const importFailures = sqliteTable(
 		destinationPath: text('destination_path'),
 		// 'path_resolution' | 'dangerous_files' | 'disk_space' | 'root_folder' | 'library_entity' | 'transfer' | 'max_retries'
 		failureStage: text('failure_stage').notNull(),
-		// 'path_unavailable' | 'library_entity_missing' | 'root_folder_unavailable' | 'insufficient_disk_space' | 'dangerous_files_detected' | 'transfer_failed' | 'max_retries_exceeded' | 'archive_only'
+		// 'path_unavailable' | 'library_entity_missing' | 'root_folder_unavailable' | 'insufficient_disk_space' | 'dangerous_files_detected' | 'transfer_failed' | 'max_retries_exceeded' | 'archive_only' | 'audio_language_loss' | 'release_fault'
 		reason: text('reason').notNull(),
 		reasonDetail: text('reason_detail'),
 		dangerousFiles: text('dangerous_files', { mode: 'json' }).$type<

@@ -1,5 +1,11 @@
+import { createCipheriv } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExternalServiceError } from '#lib/errors/index.js';
+import {
+	createAudioSegment,
+	createProgramSegment,
+	readTransportStream
+} from '../../../../test/fixtures/mpeg-ts.js';
 import { ProviderBusyError } from './provider-busy';
 
 const getStreamMock = vi.fn();
@@ -821,5 +827,735 @@ describe('HlsToTsConverter URL safety', () => {
 			await expect(reader.read()).resolves.toEqual({ done: false, value: chunk });
 			controller.abort();
 		});
+	});
+
+	describe('encrypted segments', () => {
+		beforeEach(() => {
+			vi.useFakeTimers();
+			getStreamMock.mockResolvedValue(source('main'));
+			fetchFromUrlMock.mockImplementation(async (url: string) => ({
+				response: await fetch(url),
+				finalUrl: url
+			}));
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		const source = (channelId: string) => ({
+			url: `https://provider.test/${channelId}`,
+			type: 'hls',
+			channelId,
+			providerType: 'm3u',
+			providerHeaders: { Referer: 'https://provider.test/' }
+		});
+
+		const keyA = new Uint8Array(16).fill(0xa1);
+		const keyB = new Uint8Array(16).fill(0xb2);
+		const ivOf = (value: number) =>
+			Buffer.from(value.toString(16).padStart(32, '0'), 'hex') as Buffer<ArrayBuffer>;
+
+		function encrypt(data: Uint8Array, key: Uint8Array, iv: number): Uint8Array<ArrayBuffer> {
+			const cipher = createCipheriv('aes-128-cbc', key, ivOf(iv));
+			return new Uint8Array(Buffer.concat([cipher.update(data), cipher.final()]));
+		}
+
+		const playlist = (first: number, ...lines: string[]) =>
+			[
+				'#EXTM3U',
+				'#EXT-X-TARGETDURATION:4',
+				`#EXT-X-MEDIA-SEQUENCE:${first}`,
+				...lines.map((line) => (line.startsWith('#') ? line : `#EXTINF:4,\n${line}`))
+			].join('\n');
+
+		const keyTag = (uri: string, more = '') => `#EXT-X-KEY:METHOD=AES-128,URI="${uri}"${more}`;
+
+		type Answer = () => Response | Promise<Response>;
+		const bytes = (data: Uint8Array) => () => new Response(data as Uint8Array<ArrayBuffer>);
+
+		/** Converts for a while and tells what was asked for and what came out. */
+		async function convert(ms: number, answers: Record<string, Answer>) {
+			const requests: string[] = [];
+			const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+				requests.push(url);
+				return answers[url]?.() ?? new Response(null, { status: 404 });
+			});
+			vi.stubGlobal('fetch', fetchMock);
+
+			const { createHlsToTsStream } = await import('./HlsToTsConverter');
+			const controller = new AbortController();
+			const reader = createHlsToTsStream({
+				lineupItemId: 'lineup-1',
+				signal: controller.signal
+			}).getReader();
+			const output: Uint8Array[] = [];
+			const reading = (async () => {
+				for (;;) {
+					const { done, value } = await reader.read();
+					if (done) return;
+					output.push(value);
+				}
+			})();
+			await vi.advanceTimersByTimeAsync(ms);
+			controller.abort();
+			await reading;
+			const asked = (url: string) => requests.filter((request) => request === url).length;
+			return { output, asked, requests, fetchMock };
+		}
+
+		it('decrypts each segment with the key and IV that apply to it', async () => {
+			const main = playlist(
+				10,
+				keyTag('keys/a'),
+				'https://cdn.test/1.ts',
+				'https://cdn.test/2.ts',
+				keyTag('https://keys.test/b', ',IV=0x2a'),
+				'https://cdn.test/3.ts',
+				'#EXT-X-KEY:METHOD=NONE',
+				'https://cdn.test/4.ts'
+			);
+
+			const { output, asked, fetchMock } = await convert(1_000, {
+				'https://provider.test/main': () => new Response(main),
+				'https://provider.test/keys/a': bytes(keyA),
+				'https://keys.test/b': bytes(keyB),
+				'https://cdn.test/1.ts': bytes(encrypt(tsSegment(1), keyA, 10)),
+				'https://cdn.test/2.ts': bytes(encrypt(tsSegment(2), keyA, 11)),
+				'https://cdn.test/3.ts': bytes(encrypt(tsSegment(3), keyB, 0x2a)),
+				'https://cdn.test/4.ts': bytes(tsSegment(4))
+			});
+
+			expect(output).toEqual([1, 2, 3, 4].map((fill) => tsSegment(fill)));
+			expect(asked('https://provider.test/keys/a')).toBe(1);
+			expect(asked('https://keys.test/b')).toBe(1);
+			const keyRequest = fetchMock.mock.calls.find(([url]) => url === 'https://keys.test/b');
+			expect(keyRequest?.[1]?.headers).toMatchObject({ Referer: 'https://provider.test/' });
+		});
+
+		it('takes the IV from the new numbers after the source starts to count anew', async () => {
+			let requests = 0;
+			const segment = (sequence: number) => bytes(encrypt(tsSegment(sequence), keyA, sequence));
+
+			const { output } = await convert(9_000, {
+				'https://provider.test/main': () =>
+					new Response(
+						requests++ === 0
+							? playlist(90, keyTag('https://keys.test/a'), 'https://cdn.test/old.ts')
+							: playlist(3, keyTag('https://keys.test/a'), 'https://cdn.test/new.ts')
+					),
+				'https://keys.test/a': bytes(keyA),
+				'https://cdn.test/old.ts': segment(90),
+				'https://cdn.test/new.ts': segment(3)
+			});
+
+			expect(output).toEqual([tsSegment(90), tsSegment(3)]);
+		});
+
+		it('skips a segment that does not decrypt and asks for the key again', async () => {
+			const main = playlist(
+				1,
+				keyTag('https://keys.test/a'),
+				'https://cdn.test/1.ts',
+				'https://cdn.test/2.ts'
+			);
+
+			const { output, asked } = await convert(1_000, {
+				'https://provider.test/main': () => new Response(main),
+				'https://keys.test/a': bytes(keyA),
+				// Not a whole number of blocks
+				'https://cdn.test/1.ts': bytes(new Uint8Array(391)),
+				'https://cdn.test/2.ts': bytes(encrypt(tsSegment(2), keyA, 2))
+			});
+
+			expect(output).toEqual([tsSegment(2)]);
+			expect(asked('https://keys.test/a')).toBe(2);
+		});
+
+		it('keeps the place of a segment until its key comes', async () => {
+			const main = playlist(
+				1,
+				keyTag('https://keys.test/a'),
+				'https://cdn.test/1.ts',
+				'https://cdn.test/2.ts'
+			);
+			let keyRequests = 0;
+
+			const { output, asked } = await convert(3_000, {
+				'https://provider.test/main': () => new Response(main),
+				'https://keys.test/a': () =>
+					keyRequests++ === 0 ? new Response(null, { status: 503 }) : new Response(keyA),
+				'https://cdn.test/1.ts': bytes(encrypt(tsSegment(1), keyA, 1)),
+				'https://cdn.test/2.ts': bytes(encrypt(tsSegment(2), keyA, 2))
+			});
+
+			expect(output).toEqual([tsSegment(1), tsSegment(2)]);
+			expect(asked('https://keys.test/a')).toBe(2);
+			expect(asked('https://cdn.test/1.ts')).toBe(1);
+		});
+
+		it.each([
+			['is gone', () => new Response(null, { status: 404 })],
+			['is too long', () => new Response(new Uint8Array(17))],
+			['is too short', () => new Response(new Uint8Array(15))]
+		])('gives up a segment whose key %s after a few cycles', async (_what, answer) => {
+			const main = playlist(
+				1,
+				keyTag('https://keys.test/gone'),
+				'https://cdn.test/1.ts',
+				'#EXT-X-KEY:METHOD=NONE',
+				'https://cdn.test/2.ts'
+			);
+
+			const { output, asked } = await convert(5_000, {
+				'https://provider.test/main': () => new Response(main),
+				'https://keys.test/gone': answer,
+				'https://cdn.test/2.ts': bytes(tsSegment(2))
+			});
+
+			expect(output).toEqual([tsSegment(2)]);
+			expect(asked('https://keys.test/gone')).toBe(3);
+			expect(asked('https://cdn.test/1.ts')).toBe(0);
+		});
+
+		it('goes on with another source when one is protected', async () => {
+			getStreamMock.mockImplementation(
+				async (_id: string, _format: string, failed: ReadonlySet<string>) =>
+					source(failed.has('main') ? 'backup' : 'main')
+			);
+
+			// Before a second try of the same source could get there
+			const { output, requests } = await convert(1_500, {
+				'https://provider.test/main': () =>
+					new Response(
+						playlist(
+							1,
+							'#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://keys.test/drm"',
+							'https://cdn.test/drm.ts'
+						)
+					),
+				'https://provider.test/backup': () =>
+					new Response(playlist(1, 'https://cdn.test/clear.ts')),
+				'https://cdn.test/clear.ts': bytes(tsSegment(5))
+			});
+
+			expect(output).toEqual([tsSegment(5)]);
+			expect(requests).not.toContain('https://keys.test/drm');
+			expect(requests).not.toContain('https://cdn.test/drm.ts');
+			expect(loggingMocks.warn).toHaveBeenCalledWith(
+				expect.objectContaining({ method: 'SAMPLE-AES', keyFormat: 'identity' }),
+				'[HlsToTsConverter] The source is protected in a way that cannot be played'
+			);
+		});
+
+		it('logs neither a key nor the query of its address', async () => {
+			const uri = 'https://keys.test/a?token=secret-token';
+			const main = playlist(1, keyTag(uri), 'https://cdn.test/1.ts');
+			let keyRequests = 0;
+
+			await convert(5_000, {
+				'https://provider.test/main': () => new Response(main),
+				[uri]: () => {
+					if (keyRequests++ === 0) throw new TypeError(`Cannot request ${uri}`);
+					return new Response(keyA);
+				},
+				// Decrypts to nothing that is known
+				'https://cdn.test/1.ts': bytes(encrypt(new Uint8Array(32), keyA, 1))
+			});
+
+			const calls = Object.values(loggingMocks).flatMap((log) => log.mock.calls);
+			const logged = JSON.stringify(calls);
+			expect(logged).toContain('Segment key from keys.test: Cannot request <address>');
+			expect(logged).not.toContain('secret-token');
+			// A key would show as bytes, or written out as hex or base64
+			const holdsBytes = (value: unknown): boolean =>
+				value instanceof Uint8Array ||
+				(typeof value === 'object' && value !== null && Object.values(value).some(holdsBytes));
+			expect(holdsBytes(calls)).toBe(false);
+			expect(logged.toLowerCase()).not.toMatch(/a1[ :]?a1/);
+			expect(logged).not.toContain(Buffer.from(keyA).toString('base64').slice(0, 20));
+		});
+
+		it('gives a backup source its own attempts at a key', async () => {
+			getStreamMock.mockImplementation(
+				async (_id: string, _format: string, failed: ReadonlySet<string>) =>
+					source(failed.has('main') ? 'backup' : 'main')
+			);
+			let keyRequests = 0;
+			const one = (name: string) => () =>
+				new Response(
+					playlist(1, keyTag(`https://keys.test/${name}`), `https://cdn.test/${name}.ts`)
+				);
+
+			const { output } = await convert(20_000, {
+				'https://provider.test/main': one('main'),
+				'https://provider.test/backup': one('backup'),
+				'https://keys.test/backup': () =>
+					keyRequests++ === 0 ? new Response(null, { status: 503 }) : new Response(keyA),
+				'https://cdn.test/backup.ts': bytes(encrypt(tsSegment(1), keyA, 1))
+			});
+
+			expect(output).toEqual([tsSegment(1)]);
+		});
+
+		it('gives another key its own attempts', async () => {
+			const main = playlist(
+				1,
+				keyTag('https://keys.test/gone'),
+				'https://cdn.test/1.ts',
+				keyTag('https://keys.test/b'),
+				'https://cdn.test/2.ts'
+			);
+			let keyRequests = 0;
+
+			const { output } = await convert(9_000, {
+				'https://provider.test/main': () => new Response(main),
+				'https://keys.test/b': () =>
+					keyRequests++ === 0 ? new Response(null, { status: 503 }) : new Response(keyB),
+				'https://cdn.test/2.ts': bytes(encrypt(tsSegment(2), keyB, 2))
+			});
+
+			expect(output).toEqual([tsSegment(2)]);
+		});
+
+		it('counts anew after a segment was delivered', async () => {
+			const main = playlist(
+				1,
+				keyTag('https://keys.test/a'),
+				'https://cdn.test/1.ts',
+				'#EXT-X-KEY:METHOD=NONE',
+				'https://cdn.test/2.ts',
+				keyTag('https://keys.test/a'),
+				'https://cdn.test/3.ts'
+			);
+			let keyRequests = 0;
+
+			const { output } = await convert(9_000, {
+				'https://provider.test/main': () => new Response(main),
+				// There on the fifth request: one more than the first segment took
+				'https://keys.test/a': () =>
+					++keyRequests < 5 ? new Response(null, { status: 503 }) : new Response(keyA),
+				'https://cdn.test/2.ts': bytes(tsSegment(2)),
+				'https://cdn.test/3.ts': bytes(encrypt(tsSegment(3), keyA, 3))
+			});
+
+			expect(output).toEqual([tsSegment(2), tsSegment(3)]);
+		});
+
+		it('gives up a segment whose key has a new address each time', async () => {
+			let playlists = 0;
+			const answers: Record<string, Answer> = {
+				'https://provider.test/main': () =>
+					new Response(
+						playlist(
+							1,
+							keyTag(`https://keys.test/a?token=${playlists++}`),
+							'https://cdn.test/1.ts',
+							'#EXT-X-KEY:METHOD=NONE',
+							'https://cdn.test/2.ts'
+						)
+					),
+				'https://cdn.test/2.ts': bytes(tsSegment(2))
+			};
+
+			const { output } = await convert(5_000, answers);
+
+			expect(output).toEqual([tsSegment(2)]);
+		});
+
+		it('asks once a cycle for a key it gave up on, however many segments use it', async () => {
+			const names = Array.from({ length: 20 }, (_, index) => `https://cdn.test/${index}.ts`);
+			const main = playlist(0, keyTag('https://keys.test/gone'), ...names, '#EXT-X-ENDLIST');
+
+			const { asked } = await convert(5_000, {
+				'https://provider.test/main': () => new Response(main)
+			});
+
+			expect(asked('https://keys.test/gone')).toBe(3);
+		});
+
+		it('plays a key sent compressed, whose declared length is the larger one', async () => {
+			const main = playlist(1, keyTag('https://keys.test/a'), 'https://cdn.test/1.ts');
+
+			const { output } = await convert(1_000, {
+				'https://provider.test/main': () => new Response(main),
+				// fetch hands on the decoded body with the headers as they were sent
+				'https://keys.test/a': () =>
+					new Response(keyA, {
+						headers: { 'Content-Encoding': 'gzip', 'Content-Length': '36' }
+					}),
+				'https://cdn.test/1.ts': bytes(encrypt(tsSegment(1), keyA, 1))
+			});
+
+			expect(output).toEqual([tsSegment(1)]);
+		});
+
+		it('stops reading a compressed key that does not end', async () => {
+			const cancel = vi.fn();
+			let pulls = 0;
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(
+					async () =>
+						new Response(
+							new ReadableStream<Uint8Array>({
+								pull: (controller) => {
+									pulls++;
+									controller.enqueue(new Uint8Array(8));
+								},
+								cancel
+							}),
+							{ headers: { 'Content-Encoding': 'gzip' } }
+						)
+				)
+			);
+			const { fetchClearSegment } = await import('./HlsToTsConverter');
+
+			await expect(
+				fetchClearSegment(encrypted('https://keys.test/a'), new Map(), {})
+			).rejects.toThrow('exceeds the maximum allowed size');
+			expect(cancel).toHaveBeenCalled();
+			// Three pieces of eight bytes pass a key, and the stream reads one ahead
+			expect(pulls).toBeLessThan(6);
+		});
+
+		const encrypted = (uri: string) => ({
+			url: 'https://cdn.test/1.ts',
+			duration: 4,
+			sequence: 1,
+			encryption: { uri, iv: new Uint8Array(ivOf(1)) }
+		});
+
+		it('keeps no more than sixteen keys', async () => {
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (url: string) =>
+					url.startsWith('https://keys.test/')
+						? new Response(keyA)
+						: new Response(encrypt(tsSegment(), keyA, 1))
+				)
+			);
+			const { fetchClearSegment } = await import('./HlsToTsConverter');
+			const keys = new Map<string, Uint8Array>();
+
+			for (let index = 0; index < 17; index++) {
+				await fetchClearSegment(encrypted(`https://keys.test/${index}`), keys, {});
+			}
+
+			expect(keys.size).toBe(16);
+			expect(keys.has('https://keys.test/0')).toBe(false);
+		});
+
+		it('ends the stream when the only source is protected', async () => {
+			const main = playlist(
+				1,
+				'#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://keys.test/drm"',
+				'https://cdn.test/drm.ts'
+			);
+			// Like the real cache, which has nothing to give once every source is left out
+			getStreamMock.mockImplementation(
+				async (_id: string, _format: string, failed: ReadonlySet<string>) => {
+					if (failed.has('main')) throw new Error('No source left');
+					return source('main');
+				}
+			);
+			fetchFromUrlMock.mockImplementation(async (url: string) => ({
+				response: new Response(main),
+				finalUrl: url
+			}));
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async () => new Response(main))
+			);
+			const { createHlsToTsStream } = await import('./HlsToTsConverter');
+
+			const read = createHlsToTsStream({ lineupItemId: 'lineup-1' })
+				.getReader()
+				.read()
+				.catch((error: Error) => error.message);
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			await expect(read).resolves.toContain('cannot be played');
+		});
+
+		it('does not follow a key address to a private one', async () => {
+			resolveAndValidateUrlMock.mockImplementation(async (url: string) => ({
+				safe: !url.startsWith('https://private.test/')
+			}));
+			const fetchMock = vi.fn(
+				async () =>
+					new Response(null, {
+						status: 302,
+						headers: { Location: 'https://private.test/key' }
+					})
+			);
+			vi.stubGlobal('fetch', fetchMock);
+			const { fetchClearSegment } = await import('./HlsToTsConverter');
+
+			await expect(
+				fetchClearSegment(encrypted('https://keys.test/a'), new Map(), {})
+			).rejects.toThrow('HLS URL blocked');
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+		});
+
+		it('passes an abort during a key request on as an abort', async () => {
+			const controller = new AbortController();
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async () => {
+					controller.abort();
+					throw new DOMException('Aborted', 'AbortError');
+				})
+			);
+			const { fetchClearSegment } = await import('./HlsToTsConverter');
+
+			await expect(
+				fetchClearSegment(encrypted('https://keys.test/a'), new Map(), {
+					signal: controller.signal
+				})
+			).rejects.toMatchObject({ name: 'AbortError' });
+		});
+	});
+});
+
+describe('HlsToTsConverter program layout', () => {
+	const programme = { pmtPid: 0x1000, streams: [picture(0x100), sound(0x101)] };
+	const advert = { pmtPid: 0x20, streams: [sound(0x101), picture(0x102)] };
+
+	function picture(pid: number) {
+		return { type: 0x1b, pid };
+	}
+
+	function sound(pid: number) {
+		return { type: 0x0f, pid };
+	}
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.clearAllMocks();
+		resolveAndValidateUrlMock.mockResolvedValue({ safe: true });
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	/** A playlist of one-second segments; `|` marks a discontinuity. */
+	function playlist(names: string): string {
+		const lines = names
+			.split(' ')
+			.map((name) => (name === '|' ? '#EXT-X-DISCONTINUITY' : `#EXTINF:1,\n${name}.ts`));
+		return ['#EXTM3U', '#EXT-X-TARGETDURATION:1', ...lines, '#EXT-X-ENDLIST'].join('\n');
+	}
+
+	/** Segments of the programme and of advertisements; each muxer counts on its own. */
+	function segments(layouts: Record<string, Parameters<typeof createProgramSegment>[0]>) {
+		const counters = new Map<number | undefined, Map<number, number>>();
+		return Object.fromEntries(
+			Object.entries(layouts).map(([name, layout], index) => {
+				const own = counters.get(layout?.pmtPid) ?? new Map<number, number>();
+				counters.set(layout?.pmtPid, own);
+				const segment = createProgramSegment({
+					...layout,
+					time: index * 90_000,
+					frames: 25,
+					counters: own
+				});
+				return [`https://cdn.test/${name}.ts`, segment];
+			})
+		);
+	}
+
+	/** What a player gets in a few seconds, one chunk for each segment */
+	async function convert(
+		answers: Record<string, Uint8Array | string>,
+		initial?: string
+	): Promise<Uint8Array[]> {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) => {
+				const answer = answers[url];
+				return answer ? new Response(answer as BodyInit) : new Response(null, { status: 502 });
+			})
+		);
+		const { createHlsToTsStream } = await import('./HlsToTsConverter');
+		const controller = new AbortController();
+		const reader = createHlsToTsStream({
+			lineupItemId: 'lineup-1',
+			signal: controller.signal,
+			initialPlaylist: initial
+				? {
+						text: initial,
+						url: 'https://cdn.test/main.m3u8',
+						finalUrl: 'https://cdn.test/main.m3u8',
+						channelId: 'main',
+						providerType: 'm3u'
+					}
+				: undefined
+		}).getReader();
+		const output: Uint8Array[] = [];
+		const reading = (async () => {
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) return;
+				output.push(value);
+			}
+		})();
+		await vi.advanceTimersByTimeAsync(10_000);
+		controller.abort();
+		await reading;
+		return output;
+	}
+
+	/** A segment with the counters of its packets set to 0 */
+	function uncounted(segment: Uint8Array | string) {
+		const copy = Buffer.from(segment as Uint8Array);
+		for (let at = 3; at < copy.length; at += 188) copy[at] &= 0xf0;
+		return copy;
+	}
+
+	/** One program from start to end, as the first chunk describes it */
+	function expectOneLayout(output: Uint8Array[]) {
+		const { tables, units } = readTransportStream(Buffer.concat(output));
+		const [first] = readTransportStream(output[0]).tables;
+		expect(tables.map(({ pcrPid, streams }) => ({ pcrPid, streams }))).toEqual(
+			tables.map(() => ({ pcrPid: first.pcrPid, streams: first.streams }))
+		);
+		expect(new Set(units.map(({ pid }) => pid))).toEqual(new Set([0x100, 0x101]));
+		return units;
+	}
+
+	it('keeps one layout through advertisements with other PIDs', async () => {
+		// The first advertisement has packets to drop, so it gets shorter.
+		const a0 = { ...advert, unlisted: [0x300] };
+		const answers = segments({ p0: programme, a0, a1: advert, p1: programme });
+
+		const output = await convert(answers, playlist('p0 | a0 a1 | p1'));
+
+		expect(output).toHaveLength(4);
+		const units = expectOneLayout(output.slice(0, 3));
+		expect(units.filter(({ pid }) => pid === 0x100)).toHaveLength(75);
+		// Back in the programme only the counters are not the source's.
+		expect(uncounted(output[3])).toEqual(uncounted(answers['https://cdn.test/p1.ts']));
+		expect(loggingMocks.debug).toHaveBeenCalledWith(
+			expect.objectContaining({ sequence: 1, size: output[1].byteLength }),
+			'[HlsToTsConverter] Segment delivered'
+		);
+		expect(output[1].byteLength).not.toBe(answers['https://cdn.test/a0.ts'].byteLength);
+	});
+
+	it('names the channel when a segment cannot be mapped', async () => {
+		const other = { pmtPid: 0x20, streams: [{ type: 0x24, pid: 0x102 }, sound(0x101)] };
+		const answers = segments({ p0: programme, a0: other });
+
+		const output = await convert(answers, playlist('p0 | a0'));
+
+		expect(output).toEqual(Object.values(answers));
+		expect(loggingMocks.warn).toHaveBeenCalledWith(
+			expect.objectContaining({ lineupItemId: 'lineup-1' }),
+			expect.stringContaining('[ProgramLayout]')
+		);
+	});
+
+	it('keeps one layout when the sound comes apart from the pictures', async () => {
+		const videoOnly = (pmtPid: number, pid: number) => ({ pmtPid, streams: [picture(pid)] });
+		// The advertisement has its picture where the sound was put so far.
+		const answers = segments({
+			p0: videoOnly(0x1000, 0x100),
+			a0: videoOnly(0x20, 0x101),
+			// One that brings its sound along, on PIDs of its own
+			a1: { pmtPid: 0x30, streams: [picture(0x103), sound(0x104)] },
+			p1: videoOnly(0x1000, 0x100)
+		});
+		const sounds = Object.fromEntries(
+			[0, 1, 2, 3].map((index) => [
+				`https://cdn.test/s${index}.ts`,
+				createAudioSegment({ time: index * 90_000, first: index * 100, frames: 47 })
+			])
+		);
+		const master = [
+			'#EXTM3U',
+			'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Main",URI="sound.m3u8"',
+			'#EXT-X-STREAM-INF:BANDWIDTH=1000,AUDIO="a"',
+			'video.m3u8'
+		].join('\n');
+
+		const output = await convert(
+			{
+				...answers,
+				...sounds,
+				'https://cdn.test/video.m3u8': playlist('p0 | a0 a1 | p1'),
+				'https://cdn.test/sound.m3u8': playlist('s0 | s1 s2 | s3')
+			},
+			master
+		);
+
+		expect(output).toHaveLength(4);
+		const units = expectOneLayout(output);
+		expect(units.filter(({ pid }) => pid === 0x101).length).toBeGreaterThan(30);
+	});
+
+	it('keeps the layout when a backup source takes over', async () => {
+		const answers = segments({ m0: programme, b0: advert, b1: advert });
+		const source = (channelId: string) => ({
+			url: `https://provider.test/${channelId}`,
+			type: 'hls',
+			channelId,
+			providerType: 'm3u',
+			providerHeaders: {}
+		});
+		getStreamMock.mockResolvedValueOnce(source('main')).mockResolvedValue(source('backup'));
+		fetchFromUrlMock.mockImplementation(async (url: string) => ({
+			response: new Response(
+				playlist(
+					url.endsWith('/main') ? 'https://cdn.test/m0' : 'https://cdn.test/b0 https://cdn.test/b1'
+				)
+			),
+			finalUrl: url
+		}));
+
+		const output = await convert(answers);
+
+		expect(output).toHaveLength(3);
+		expectOneLayout(output);
+	});
+
+	it('forgets how it rewrote the old source when a backup takes over', async () => {
+		const answers = segments({ m0: programme, m1: advert, b0: advert, b1: advert });
+		// The backup starts in the middle of its stream: no tables yet.
+		const bare = answers['https://cdn.test/b0.ts'].slice(2 * 188);
+		answers['https://cdn.test/b0.ts'] = bare;
+		const source = (channelId: string) => ({
+			url: `https://provider.test/${channelId}`,
+			type: 'hls',
+			channelId,
+			providerType: 'm3u',
+			providerHeaders: {}
+		});
+		getStreamMock.mockResolvedValueOnce(source('main')).mockResolvedValue(source('backup'));
+		fetchFromUrlMock.mockImplementation(async (url: string) => {
+			const names = url.endsWith('/main') ? ['m0', 'm1'] : ['b0', 'b1'];
+			return {
+				response: new Response(playlist(names.map((name) => `https://cdn.test/${name}`).join(' '))),
+				finalUrl: url
+			};
+		});
+
+		const output = await convert(answers);
+
+		expect(output).toHaveLength(4);
+		expectOneLayout(output.slice(0, 2));
+		expect(uncounted(output[2])).toEqual(uncounted(bare));
+		const [table] = readTransportStream(output[3]).tables;
+		expect(table).toEqual(readTransportStream(output[0]).tables[0]);
+	});
+
+	it('sends a stream that never changes its layout byte for byte', async () => {
+		const answers = segments({ p0: programme, p1: programme, p2: programme });
+
+		const output = await convert(answers, playlist('p0 p1 | p2'));
+
+		expect(output).toEqual(Object.values(answers));
 	});
 });

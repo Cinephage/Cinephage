@@ -71,7 +71,8 @@ export class DelayStage implements DecisionStage<GrabDecisionContext> {
 				movieId,
 				seriesId,
 				episodeIds,
-				processAt: delayResult.processAt!
+				processAt: delayResult.processAt!,
+				grabReason: ctx.options.grabReason
 			}
 		);
 

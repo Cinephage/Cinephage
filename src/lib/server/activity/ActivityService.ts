@@ -1,3 +1,4 @@
+import { grabReasonFromTaskType, taskTypesForGrabReason } from '#lib/types/grab-reason.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	downloadQueue,
@@ -174,7 +175,7 @@ export class ActivityService {
 		const summaryFilters = withoutStatusFilter(filters);
 
 		// Check if any JS-only filters are active (search, resolution,
-		// releaseGroup, isUpgrade).  When they are, we cannot compute an
+		// releaseGroup, isUpgrade, grabReason).  When they are, we cannot compute an
 		// accurate total via SQL COUNT alone and must rely on the
 		// post-transform filtered length instead.
 		const hasJsOnlyFilters =
@@ -182,7 +183,8 @@ export class ActivityService {
 			!!filters.resolution ||
 			!!filters.audioCodec ||
 			!!filters.releaseGroup ||
-			filters.isUpgrade !== undefined;
+			filters.isUpgrade !== undefined ||
+			!!filters.grabReason;
 
 		// Fetch data + SQL-level counts in parallel.
 		// The counts use the same WHERE clauses as the data queries but skip
@@ -850,7 +852,8 @@ export class ActivityService {
 			downloadClientName: history.downloadClientName ?? null,
 			status: history.status as ActivityStatus,
 			statusReason: history.statusReason ?? undefined,
-			isUpgrade: false,
+			isUpgrade: history.isUpgrade ?? false,
+			grabReason: history.grabReason ?? null,
 			timeline,
 			startedAt:
 				history.createdAt ||
@@ -920,6 +923,7 @@ export class ActivityService {
 			status: mon.status === 'error' ? 'search_error' : 'no_results',
 			statusReason: mon.errorMessage ?? undefined,
 			isUpgrade: mon.isUpgrade ?? false,
+			grabReason: grabReasonFromTaskType(mon.taskType),
 			oldScore: mon.oldScore ?? undefined,
 			newScore: mon.newScore ?? undefined,
 			timeline,
@@ -1008,6 +1012,7 @@ export class ActivityService {
 				errorMessage: downloadQueue.errorMessage,
 				lastAttemptAt: downloadQueue.lastAttemptAt,
 				isUpgrade: downloadQueue.isUpgrade,
+				grabReason: downloadQueue.grabReason,
 				swarmHealth: downloadQueue.swarmHealth
 			})
 			.from(downloadQueue)
@@ -1098,6 +1103,11 @@ export class ActivityService {
 			conditions.push(sql`${downloadHistory.mediaItemId} IS NOT NULL`);
 		}
 
+		// In SQL as well as in applyFilters, so the row cap applies to matches only
+		if (filters.grabReason) {
+			conditions.push(eq(downloadHistory.grabReason, filters.grabReason));
+		}
+
 		// Date filters
 		if (filters.startDate) {
 			conditions.push(gte(downloadHistory.createdAt, filters.startDate));
@@ -1133,6 +1143,8 @@ export class ActivityService {
 				releaseGroup: downloadHistory.releaseGroup,
 				importedPath: downloadHistory.importedPath,
 				transferMode: downloadHistory.transferMode,
+				isUpgrade: downloadHistory.isUpgrade,
+				grabReason: downloadHistory.grabReason,
 				grabbedAt: downloadHistory.grabbedAt,
 				completedAt: downloadHistory.completedAt,
 				importedAt: downloadHistory.importedAt,
@@ -1259,6 +1271,12 @@ export class ActivityService {
 			conditions.push(sql`${monitoringHistory.seriesId} IS NOT NULL`);
 		} else if (filters.mediaType === 'music') {
 			conditions.push(sql`${monitoringHistory.mediaItemId} IS NOT NULL`);
+		}
+
+		if (filters.grabReason) {
+			conditions.push(
+				inArray(monitoringHistory.taskType, taskTypesForGrabReason(filters.grabReason))
+			);
 		}
 
 		// Date filters
@@ -2326,7 +2344,8 @@ export class ActivityService {
 			downloadClientName: history.downloadClientName ?? null,
 			status: history.status as ActivityStatus,
 			statusReason: history.statusReason ?? undefined,
-			isUpgrade: false,
+			isUpgrade: history.isUpgrade ?? false,
+			grabReason: history.grabReason ?? null,
 			timeline,
 			startedAt:
 				history.createdAt ||

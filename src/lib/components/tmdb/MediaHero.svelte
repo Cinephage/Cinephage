@@ -10,6 +10,7 @@
 	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
 	import RequestButton from '#lib/components/requests/RequestButton.svelte';
 	import PendingRequestActions from '#lib/components/requests/PendingRequestActions.svelte';
+	import { refreshAll } from '$app/navigation';
 	import {
 		Plus,
 		CircleCheckBig,
@@ -46,6 +47,8 @@
 		inLibrary?: boolean;
 		hasFile?: boolean;
 		monitored?: boolean;
+		/** In the library, and the viewer can still request something of it. */
+		requestable?: boolean;
 		libraryId?: string;
 	};
 
@@ -622,15 +625,20 @@
 							<Plus class="h-4 w-4" />
 							{m.hero_addToLibrary()}
 						</button>
-					{:else if !inLibrary}
-						<!-- Viewers request; admins add. The request server decides
-						     in-library/availability cases with explicit errors. -->
+					{/if}
+
+					<!-- Viewers request; admins add. In the library the action stays
+					     while something can still be requested, and an own request keeps
+					     its status. The request server has the final word. -->
+					{#if readOnly && (!inLibrary || item.requestable || requestState?.ownRequestId)}
 						<RequestButton
 							{mediaType}
 							tmdbId={item.id}
 							title={getTitle(item)}
 							year={parseInt(getDate(item)?.slice(0, 4)) || null}
 							posterPath={item.poster_path ?? null}
+							requestable={inLibrary ? item.requestable === true : undefined}
+							onChange={() => refreshAll()}
 						/>
 					{/if}
 

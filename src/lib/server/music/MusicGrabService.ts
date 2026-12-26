@@ -1,3 +1,5 @@
+import { resolveGrabReason } from '#lib/server/downloads/grab-reason.js';
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { and, eq, notInArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, downloadQueue } from '#lib/server/db/schema.js';
@@ -60,7 +62,8 @@ export class MusicGrabService {
 	private async grabViaDebrid(
 		album: { id: string; mediaItemId: string },
 		chosen: MusicReleaseCandidate,
-		isAutomatic: boolean
+		isAutomatic: boolean,
+		grabReason: GrabReason
 	): Promise<MusicGrabResult> {
 		const result = await new DebridHandler().handle(
 			{
@@ -74,7 +77,7 @@ export class MusicGrabService {
 					indexerName: chosen.indexerName ?? undefined,
 					size: chosen.size ?? undefined
 				},
-				options: { isAutomatic }
+				options: { isAutomatic, grabReason }
 			},
 			{ mediaItemId: album.mediaItemId, quality: this.qualityFromCandidate(chosen) ?? {} }
 		);
@@ -123,6 +126,7 @@ export class MusicGrabService {
 			candidate?: MusicReleaseCandidate;
 			acquisitionProtocol?: 'default' | 'torrent' | 'debrid';
 			isAutomatic?: boolean;
+			grabReason?: GrabReason;
 		} = {}
 	): Promise<MusicGrabResult> {
 		const album = db
@@ -151,6 +155,9 @@ export class MusicGrabService {
 			this.choose(
 				(
 					await musicSearchService.searchForAlbum(albumId, {
+						// A release named by guid has to be found wherever it ranks: the
+						// track and artist lists show releases the album list cuts.
+						limit: Number.POSITIVE_INFINITY,
 						// A Soulseek guid is only produced by the Soulseek search, so a
 						// grab naming one has to ask that source for the file list again.
 						soulseek: Boolean(options.releaseGuid?.startsWith('slskd-'))
@@ -183,7 +190,11 @@ export class MusicGrabService {
 				throw new ValidationError('The streaming release does not point at this album');
 			}
 
-			const result = await musicStreamGrabService.grabAlbumStream(album, chosen);
+			const result = await musicStreamGrabService.grabAlbumStream(
+				album,
+				chosen,
+				resolveGrabReason(options, false)
+			);
 			return { queueId: null, downloadId: null, ...result };
 		}
 
@@ -202,6 +213,7 @@ export class MusicGrabService {
 			? currentAlbumTier(musicProfileService.resolveForAlbum(album.id), album.id)
 			: null;
 		const isUpgrade = tier !== null && isMusicUpgrade(chosen, tier);
+		const grabReason = resolveGrabReason(options, isUpgrade);
 
 		// Soulseek: a peer and its exact files, requested as one batch so the
 		// album stays one queue row.
@@ -256,6 +268,7 @@ export class MusicGrabService {
 				size: chosen.size ?? undefined,
 				mediaItemId: album.mediaItemId,
 				isUpgrade,
+				grabReason,
 				quality: this.qualityFromCandidate(chosen)
 			});
 
@@ -295,7 +308,7 @@ export class MusicGrabService {
 		const requested = options.acquisitionProtocol ?? (options.isAutomatic ? 'default' : 'torrent');
 		const via = requested === 'default' ? getDefaultAcquisitionProtocol() : requested;
 		if (protocol === 'torrent' && via === 'debrid') {
-			return this.grabViaDebrid(album, chosen, Boolean(options.isAutomatic));
+			return this.grabViaDebrid(album, chosen, Boolean(options.isAutomatic), grabReason);
 		}
 		const clientResult = await getDownloadClientManager().getClientForProtocol(protocol);
 		if (!clientResult) {
@@ -338,6 +351,7 @@ export class MusicGrabService {
 				size: chosen.size ?? undefined,
 				mediaItemId: album.mediaItemId,
 				isUpgrade,
+				grabReason,
 				quality: this.qualityFromCandidate(chosen)
 			});
 			publishGrab({
@@ -413,6 +427,7 @@ export class MusicGrabService {
 			size: chosen.size ?? undefined,
 			mediaItemId: album.mediaItemId,
 			isUpgrade,
+			grabReason,
 			quality: this.qualityFromCandidate(chosen)
 		});
 

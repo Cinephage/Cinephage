@@ -30,7 +30,8 @@
 		formatTimestamp,
 		getDisplayTime,
 		canFailAndSearch,
-		describeSwarmHealth
+		describeSwarmHealth,
+		grabReasonConfig
 	} from './activity-display-utils.js';
 	import ActivityStatusPopover from './ActivityStatusPopover.svelte';
 
@@ -73,7 +74,8 @@
 	const compactLabel = $derived(getCompactStatusLabel(activity, config.label));
 	const mobileCompactLabel = $derived(getMobileCompactStatusLabel(activity, config.label));
 
-	const timelineColspan = 9;
+	const timelineColspan = 10;
+	const grabReason = $derived(activity.grabReason ? grabReasonConfig[activity.grabReason] : null);
 
 	const swarm = $derived(
 		activity.activitySource === 'queue' && activity.status !== 'failed'
@@ -253,6 +255,16 @@
 					</span>
 				{/if}
 			</div>
+		{:else}
+			<span class="text-base-content/40">-</span>
+		{/if}
+	</td>
+
+	<td class="hidden lg:table-cell">
+		{#if grabReason}
+			<span class="badge badge-soft badge-xs whitespace-nowrap {grabReason.variant}">
+				{grabReason.label()}
+			</span>
 		{:else}
 			<span class="text-base-content/40">-</span>
 		{/if}

@@ -12,6 +12,7 @@
 		UpcomingItem,
 		DashboardStats
 	} from '#lib/types/dashboard.js';
+	import { SetupResumeCard } from '#lib/components/setup/index.js';
 	import { createSSE } from '#lib/sse/index.js';
 	import { layoutState, deriveMobileSseStatus } from '#lib/layout.svelte.js';
 	import {
@@ -185,6 +186,10 @@
 			</div>
 		</div>
 	</div>
+
+	{#if data.setupPending}
+		<SetupResumeCard />
+	{/if}
 
 	<DashboardStatsGrid
 		{stats}

@@ -190,7 +190,8 @@ export const POST: RequestHandler = async ({ params, request }) => {
 
 							const result = await searchOnAdd.searchForEpisode({
 								episodeId,
-								bypassMonitoring: true
+								bypassMonitoring: true,
+								grabReason: 'manual'
 							});
 							await recordManualSearchAttempt({ seriesId, episodeId }, result);
 							const issues = collectAutoSearchIssues([result.error]);
@@ -229,7 +230,8 @@ export const POST: RequestHandler = async ({ params, request }) => {
 							const result = await searchOnAdd.searchForSeason({
 								seriesId,
 								seasonNumber,
-								bypassMonitoring: true
+								bypassMonitoring: true,
+								grabReason: 'manual'
 							});
 							await recordManualSearchAttempt({ seriesId, seasonNumber }, result);
 							const issues = collectAutoSearchIssues([result.error]);
@@ -259,6 +261,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 						case 'missing': {
 							const result = await searchOnAdd.searchForMissingEpisodes(seriesId, onProgress, {
 								bypassMonitoring: true,
+								grabReason: 'manual',
 								// RuTracker-only setups use episode-only workflow.
 								// Mixed/non-RuTracker setups stay on pack-first behavior.
 								searchStrategy: 'auto',

@@ -129,6 +129,7 @@ export function normalizeActivity(activity: Partial<UnifiedActivity>): UnifiedAc
 		statusReason: activity.statusReason,
 		downloadProgress: activity.downloadProgress,
 		isUpgrade: activity.isUpgrade ?? false,
+		grabReason: activity.grabReason ?? null,
 		oldScore: activity.oldScore,
 		newScore: activity.newScore,
 		timeline: Array.isArray(activity.timeline) ? activity.timeline : [],
@@ -266,6 +267,7 @@ export function buildFilterQueryString(f: FiltersType, tab: ActivityTab): string
 	if (f.resolution) params.set('resolution', f.resolution);
 	if (f.audioCodec) params.set('audioCodec', f.audioCodec);
 	if (f.isUpgrade) params.set('isUpgrade', 'true');
+	if (f.grabReason) params.set('grabReason', f.grabReason);
 	if (f.includeNoResults) params.set('includeNoResults', 'true');
 	if (f.downloadClientId) params.set('downloadClientId', f.downloadClientId);
 	if (f.startDate) params.set('startDate', f.startDate);
@@ -366,6 +368,10 @@ export function matchesActivityFilters(
 	}
 
 	if (filters.isUpgrade !== undefined && activity.isUpgrade !== filters.isUpgrade) {
+		return false;
+	}
+
+	if (filters.grabReason && activity.grabReason !== filters.grabReason) {
 		return false;
 	}
 

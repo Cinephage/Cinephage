@@ -253,4 +253,72 @@ describe('buildSeriesLookup', () => {
 
 		expect(results).toEqual([]);
 	});
+
+	describe('a series that is not in the library yet', () => {
+		const tmdbShow = {
+			id: 999,
+			name: 'New Show',
+			overview: '',
+			poster_path: null,
+			backdrop_path: null,
+			first_air_date: '2024-01-01',
+			status: 'Returning Series',
+			genres: [],
+			// TMDB does not promise an order, the response must.
+			seasons: [
+				{ season_number: 2, episode_count: 8 },
+				{ season_number: 0, episode_count: 3 },
+				{ season_number: 1, episode_count: 8 },
+				{ season_number: 3, episode_count: 8 }
+			]
+		} as unknown as Awaited<ReturnType<typeof tmdb.getTVShow>>;
+
+		beforeEach(() => {
+			vi.mocked(tmdb.findByExternalId).mockResolvedValue({
+				tv_results: [{ id: 999 }]
+			} as Awaited<ReturnType<typeof tmdb.findByExternalId>>);
+			vi.mocked(tmdb.getTVShow).mockResolvedValue(tmdbShow);
+		});
+
+		it('lists the seasons the way real Sonarr does: regular seasons monitored, specials not', async () => {
+			const [show] = await buildSeriesLookup('tvdb:12345');
+
+			expect(show.id).toBe(0);
+			expect(show.seasons).toEqual([
+				{ seasonNumber: 0, monitored: false },
+				{ seasonNumber: 1, monitored: true },
+				{ seasonNumber: 2, monitored: true },
+				{ seasonNumber: 3, monitored: true }
+			]);
+		});
+
+		it('returns the TVDB id of a tvdb: term so the client can add by it', async () => {
+			const [show] = await buildSeriesLookup('tvdb:12345');
+
+			expect(show.tvdbId).toBe(12345);
+			expect(show.tmdbId).toBe(999);
+		});
+
+		it('lists the seasons for a tmdb: term as well', async () => {
+			const [show] = await buildSeriesLookup('tmdb:999');
+
+			expect(show.seasons).toEqual([
+				{ seasonNumber: 0, monitored: false },
+				{ seasonNumber: 1, monitored: true },
+				{ seasonNumber: 2, monitored: true },
+				{ seasonNumber: 3, monitored: true }
+			]);
+		});
+
+		it('keeps an empty season list when the metadata has no seasons', async () => {
+			vi.mocked(tmdb.getTVShow).mockResolvedValue({
+				...tmdbShow,
+				seasons: undefined
+			} as unknown as Awaited<ReturnType<typeof tmdb.getTVShow>>);
+
+			const [show] = await buildSeriesLookup('tvdb:12345');
+
+			expect(show.seasons).toEqual([]);
+		});
+	});
 });

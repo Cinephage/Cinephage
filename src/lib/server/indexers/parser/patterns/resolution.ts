@@ -66,6 +66,18 @@ export function extractResolution(title: string): ResolutionMatch | null {
 }
 
 /**
+ * Index of the earliest resolution token in a title, or null when it has none.
+ * extractResolution answers with the first pattern by priority instead, which
+ * can stand behind another resolution token.
+ */
+export function findFirstResolutionIndex(title: string): number | null {
+	const indexes = RESOLUTION_PATTERNS.map(({ pattern }) => title.search(pattern)).filter(
+		(index) => index >= 0
+	);
+	return indexes.length > 0 ? Math.min(...indexes) : null;
+}
+
+/**
  * Check if a string likely contains resolution info
  */
 export function hasResolutionInfo(title: string): boolean {

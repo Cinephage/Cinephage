@@ -1,3 +1,4 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { strmService, StrmService, getStreamingBaseUrl } from '#lib/server/streaming/index.js';
 import { getOwnerStreamingApiKey } from '#lib/server/auth/index.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
@@ -181,7 +182,8 @@ export class StreamingHandler {
 					mediaInfo,
 					quality,
 					parsedRelease,
-					isUpgrade
+					isUpgrade,
+					grabReason: options.grabReason
 				});
 			} else if (
 				mediaType === 'tv' &&
@@ -198,7 +200,8 @@ export class StreamingHandler {
 					mediaInfo,
 					quality,
 					parsedRelease,
-					isUpgrade
+					isUpgrade,
+					grabReason: options.grabReason
 				});
 			}
 
@@ -219,9 +222,19 @@ export class StreamingHandler {
 			quality: { resolution: string; source: string; codec: string; hdr: undefined };
 			parsedRelease: ReturnType<typeof parser.parse>;
 			isUpgrade?: boolean;
+			grabReason?: GrabReason;
 		}
 	): Promise<HandlerResult> {
-		const { movieId, filePath, fileSize, mediaInfo, quality, parsedRelease, isUpgrade } = options;
+		const {
+			movieId,
+			filePath,
+			fileSize,
+			mediaInfo,
+			quality,
+			parsedRelease,
+			isUpgrade,
+			grabReason
+		} = options;
 
 		const movie = await db.query.movies.findFirst({
 			where: eq(movies.id, movieId),
@@ -296,6 +309,8 @@ export class StreamingHandler {
 			protocol: 'streaming',
 			movieId,
 			status: 'streaming',
+			isUpgrade: isUpgrade ?? false,
+			grabReason,
 			size: fileSize,
 			quality,
 			importedPath: filePath,
@@ -349,6 +364,7 @@ export class StreamingHandler {
 			quality: { resolution: string; source: string; codec: string; hdr: undefined };
 			parsedRelease: ReturnType<typeof parser.parse>;
 			isUpgrade?: boolean;
+			grabReason?: GrabReason;
 		}
 	): Promise<HandlerResult> {
 		const {
@@ -360,7 +376,8 @@ export class StreamingHandler {
 			mediaInfo,
 			quality,
 			parsedRelease,
-			isUpgrade
+			isUpgrade,
+			grabReason
 		} = options;
 
 		const show = await db.query.series.findFirst({
@@ -419,6 +436,8 @@ export class StreamingHandler {
 			episodeIds: [episodeRow.id],
 			seasonNumber: season,
 			status: 'streaming',
+			isUpgrade: isUpgrade ?? false,
+			grabReason,
 			size: fileSize,
 			quality,
 			importedPath: filePath,
@@ -683,6 +702,8 @@ export class StreamingHandler {
 					episodeIds: createdEpisodeIds,
 					seasonNumber,
 					status: 'streaming',
+					isUpgrade: isUpgrade ?? false,
+					grabReason: options.grabReason,
 					size: totalSize,
 					quality: fallbackQuality,
 					episodeFileIds: createdFileIds,

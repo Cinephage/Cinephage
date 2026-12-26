@@ -57,7 +57,7 @@ export const POST: RequestHandler = async (event) => {
 			continue;
 		}
 		try {
-			const result = await autoSearchAlbum(album);
+			const result = await autoSearchAlbum(album, { grabReason: 'manual' });
 			results.push({
 				albumId: id,
 				title: album.title,

@@ -3,6 +3,7 @@
  * Consolidates download history and monitoring history into a single view
  */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import type { QueueQualityInfo, SwarmHealth } from './queue';
 import type { KindFilter } from '#lib/media-kinds/registry.js';
 
@@ -96,6 +97,16 @@ export function isDownloadingTileStatus(status: ActivityStatus): boolean {
 }
 
 /**
+ * How every refusal of an import ends that would have cost a wanted audio
+ * language: "...; the existing file with German audio was kept". ImportService
+ * builds its message with this, so that the pattern below always matches it.
+ */
+export const AUDIO_KEPT_PHRASE = 'audio was kept';
+
+/** The same for several files of a pack. */
+export const AUDIO_KEPT_PHRASE_PLURAL = 'audio were kept';
+
+/**
  * Error message patterns that positively identify import-phase failures.
  *
  * These come from ImportService.ts and DownloadMonitorService.markImporting()
@@ -115,7 +126,10 @@ export const IMPORT_ERROR_PATTERNS: readonly string[] = [
 	'failed to transfer', // "Failed to transfer file: …"
 	'no linked movie', // "No linked movie or series"
 	'no linked series', // "No linked movie or series" (alternate wording)
-	'removed from client' // "Download removed from client unexpectedly"
+	AUDIO_KEPT_PHRASE, // "Release title claims German audio, but the file has only English audio; …"
+	AUDIO_KEPT_PHRASE_PLURAL,
+	'removed from client', // "Download removed from client unexpectedly"
+	'release fault' // "Release fault: no video file in the download"
 ];
 
 /**
@@ -217,6 +231,8 @@ export interface UnifiedActivity {
 
 	// Upgrade info
 	isUpgrade: boolean;
+	/** Why it was grabbed or searched for; null when unknown */
+	grabReason?: GrabReason | null;
 	oldScore?: number;
 	newScore?: number;
 
@@ -254,6 +270,7 @@ export interface ActivityFilters {
 	resolution?: string;
 	audioCodec?: string;
 	isUpgrade?: boolean;
+	grabReason?: GrabReason;
 	downloadClientId?: string;
 	includeNoResults?: boolean;
 	/**

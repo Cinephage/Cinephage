@@ -52,6 +52,10 @@ vi.mock('#lib/server/downloads/handlers/DebridHandler.js', () => ({
 	}
 }));
 
+vi.mock('#lib/server/blocklist/BlocklistService.js', () => ({
+	blocklistService: { isBlocklisted: vi.fn(async () => ({ blocked: false })) }
+}));
+
 vi.mock('#lib/server/downloadClients/import/index.js', () => ({
 	getImportService: vi.fn()
 }));

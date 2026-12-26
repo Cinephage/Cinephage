@@ -9,6 +9,7 @@ import {
 	filterBlockedMedia,
 	getRequestStateMap
 } from '#lib/server/library/status.js';
+import { canRequestFromLibrary } from '#lib/server/requests/requestable.js';
 import { keywordBlocklistService } from '#lib/server/settings/KeywordBlocklistService.js';
 
 const logger = createChildLogger({ module: 'DiscoverTvPage', logDomain: 'system' });
@@ -52,7 +53,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			...tv,
 			inLibrary: tvStatus[id]?.inLibrary ?? false,
 			hasFile: tvStatus[id]?.hasFile ?? false,
-			libraryId: tvStatus[id]?.libraryId
+			libraryId: tvStatus[id]?.libraryId,
+			requestable: await canRequestFromLibrary(locals.user, {
+				mediaType: 'series',
+				tmdbId: id,
+				seasons: tv.seasons ?? []
+			})
 		};
 
 		// Enrich recommendations and similar with library status

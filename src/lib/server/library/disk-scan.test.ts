@@ -1,6 +1,6 @@
 import { describe, it, expect, afterAll, vi } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { link, mkdir, mkdtemp, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -1242,5 +1242,398 @@ describe('dangling episode ids (episode-group renumbering)', () => {
 		const rows = await db.select().from(episodeFiles).where(eq(episodeFiles.id, fileId));
 		expect(rows).toHaveLength(1);
 		expect(rows[0].episodeIds).toEqual([]);
+	});
+});
+
+describe('tracked files the scanner passes over', () => {
+	const BIG = 11 * 1024 * 1024;
+	const SMALL = 5 * 1024 * 1024;
+
+	async function sparseFile(path: string, size: number) {
+		await mkdir(dirname(path), { recursive: true });
+		await writeFile(path, '');
+		await truncate(path, size);
+	}
+
+	async function tempRoot() {
+		const root = await mkdtemp(join(tmpdir(), 'cinephage-kept-rows-'));
+		healScanRoots.push(root);
+		return root;
+	}
+
+	/**
+	 * A movie root folder. One file the scanner does see is always in it: a
+	 * scan that sees nothing at all refuses to remove anything.
+	 */
+	async function movieRoot(blockedVideoExtensions: string[] = []) {
+		const root = await tempRoot();
+		const rootFolderId = randomUUID();
+		testDb.db
+			.insert(rootFolders)
+			.values({
+				id: rootFolderId,
+				name: rootFolderId,
+				path: root,
+				mediaType: 'movie',
+				blockedVideoExtensions: JSON.stringify(blockedVideoExtensions)
+			})
+			.run();
+		await sparseFile(join(root, 'Keeper (1999)', 'Keeper (1999).mkv'), BIG);
+		return { root, rootFolderId };
+	}
+
+	let nextTmdbId = 930000;
+
+	function trackMovie(
+		rootFolderId: string,
+		folder: string,
+		fileName: string,
+		size: number,
+		movieId: string = randomUUID()
+	) {
+		const fileId = randomUUID();
+		testDb.db
+			.insert(movies)
+			.values({
+				id: movieId,
+				tmdbId: nextTmdbId++,
+				title: folder,
+				path: folder,
+				rootFolderId,
+				hasFile: true
+			})
+			.run();
+		testDb.db
+			.insert(movieFiles)
+			.values({ id: fileId, movieId, relativePath: fileName, size })
+			.run();
+		return { movieId, fileId };
+	}
+
+	const movieState = (movieId: string) => ({
+		files: testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, movieId)).all().length,
+		hasFile: testDb.db.select().from(movies).where(eq(movies.id, movieId)).get()?.hasFile
+	});
+
+	it.each([
+		['a video under the minimum size', 'Small Film (2001).mkv', SMALL, [], []],
+		['a title that starts like a sample', 'Sample This (2000).mkv', BIG, [], []],
+		['a name like a trailer of its neighbour', 'Big Film - Trailer.mkv', BIG, [], ['Big Film.mkv']],
+		['a blocked extension', 'Old Film (1998).avi', BIG, ['.avi'], []],
+		['an extension that is not in the video list', 'Disc (2000).iso', BIG, [], []]
+	])('keeps the row of %s', async (_case, fileName, size, blocked, siblings) => {
+		const { root, rootFolderId } = await movieRoot(blocked);
+		for (const sibling of siblings) await sparseFile(join(root, 'Folder', sibling), BIG);
+		await sparseFile(join(root, 'Folder', fileName), size);
+		const { movieId } = trackMovie(rootFolderId, 'Folder', fileName, size);
+
+		const result = await diskScanService.scanRootFolder(rootFolderId);
+
+		expect(result).toMatchObject({ success: true, filesRemoved: 0 });
+		expect(movieState(movieId)).toEqual({ files: 1, hasFile: true });
+	});
+
+	async function trackSeries(rootFolderId: string, folder: string, fileName: string) {
+		const seriesId = randomUUID();
+		const episodeId = randomUUID();
+		testDb.db
+			.insert(series)
+			.values({
+				id: seriesId,
+				tmdbId: nextTmdbId++,
+				title: folder,
+				path: folder,
+				rootFolderId
+			})
+			.run();
+		testDb.db
+			.insert(episodes)
+			.values({ id: episodeId, seriesId, seasonNumber: 1, episodeNumber: 1, hasFile: true })
+			.run();
+		testDb.db
+			.insert(episodeFiles)
+			.values({ seriesId, seasonNumber: 1, relativePath: fileName, episodeIds: [episodeId] })
+			.run();
+		return { seriesId, episodeId };
+	}
+
+	async function tvRoot() {
+		const root = await tempRoot();
+		const rootFolderId = randomUUID();
+		testDb.db
+			.insert(rootFolders)
+			.values({
+				id: rootFolderId,
+				name: rootFolderId,
+				path: root,
+				mediaType: 'tv',
+				blockedVideoExtensions: '[]'
+			})
+			.run();
+		await sparseFile(join(root, 'Other Show', 'Other.Show.S01E01.mkv'), BIG);
+		return { root, rootFolderId };
+	}
+
+	const episodeState = (seriesId: string, episodeId: string) => ({
+		files: testDb.db.select().from(episodeFiles).where(eq(episodeFiles.seriesId, seriesId)).all()
+			.length,
+		hasFile: testDb.db.select().from(episodes).where(eq(episodes.id, episodeId)).get()?.hasFile
+	});
+
+	it('keeps the row of an episode under the minimum size', async () => {
+		const { root, rootFolderId } = await tvRoot();
+		await sparseFile(join(root, 'Short Show', 'Short.Show.S01E01.mkv'), SMALL);
+		const { seriesId, episodeId } = await trackSeries(
+			rootFolderId,
+			'Short Show',
+			'Short.Show.S01E01.mkv'
+		);
+
+		const result = await diskScanService.scanRootFolder(rootFolderId);
+
+		expect(result).toMatchObject({ success: true, filesRemoved: 0 });
+		expect(episodeState(seriesId, episodeId)).toEqual({ files: 1, hasFile: true });
+	});
+
+	it('keeps the rows of a series whose folder is a symlink to a directory', async () => {
+		const { root, rootFolderId } = await tvRoot();
+		const elsewhere = await tempRoot();
+		await sparseFile(join(elsewhere, 'Linked.Show.S01E01.mkv'), BIG);
+		await symlink(elsewhere, join(root, 'Linked Show'), 'dir');
+		const { seriesId, episodeId } = await trackSeries(
+			rootFolderId,
+			'Linked Show',
+			'Linked.Show.S01E01.mkv'
+		);
+
+		const result = await diskScanService.scanRootFolder(rootFolderId);
+
+		expect(result).toMatchObject({ success: true, filesRemoved: 0 });
+		expect(episodeState(seriesId, episodeId)).toEqual({ files: 1, hasFile: true });
+	});
+
+	it('still removes the row of a file that is gone', async () => {
+		const { rootFolderId } = await movieRoot();
+		const { movieId } = trackMovie(rootFolderId, 'Gone (2002)', 'Gone (2002).mkv', BIG);
+
+		const result = await diskScanService.scanRootFolder(rootFolderId);
+
+		expect(result).toMatchObject({ success: true, filesRemoved: 1 });
+		expect(movieState(movieId)).toEqual({ files: 0, hasFile: false });
+	});
+
+	it('still removes the row when a directory stands where the file was', async () => {
+		const { root, rootFolderId } = await movieRoot();
+		await mkdir(join(root, 'Folder', 'Film.mkv'), { recursive: true });
+		const { movieId } = trackMovie(rootFolderId, 'Folder', 'Film.mkv', BIG);
+
+		const result = await diskScanService.scanRootFolder(rootFolderId);
+
+		expect(result).toMatchObject({ success: true, filesRemoved: 1 });
+		expect(movieState(movieId)).toEqual({ files: 0, hasFile: false });
+	});
+
+	it('still does not add a small or sample-like file that is not tracked', async () => {
+		const { root, rootFolderId } = await movieRoot();
+		await sparseFile(join(root, 'Folder', 'Small Film (2001).mkv'), SMALL);
+		await sparseFile(join(root, 'Folder', 'Sample This (2000).mkv'), BIG);
+		await sparseFile(join(root, 'Folder', 'Disc (2000).iso'), BIG);
+
+		await diskScanService.scanRootFolder(rootFolderId);
+
+		const unmatched = testDb.db
+			.select({ path: unmatchedFiles.path })
+			.from(unmatchedFiles)
+			.where(eq(unmatchedFiles.rootFolderId, rootFolderId))
+			.all();
+		expect(unmatched.map((row) => row.path)).toEqual([
+			join(root, 'Keeper (1999)', 'Keeper (1999).mkv')
+		]);
+	});
+
+	it('still removes the row of an episode whose file is gone', async () => {
+		const { rootFolderId } = await tvRoot();
+		const { seriesId, episodeId } = await trackSeries(
+			rootFolderId,
+			'Gone Show',
+			'Gone.Show.S01E01.mkv'
+		);
+
+		const result = await diskScanService.scanRootFolder(rootFolderId);
+
+		expect(result).toMatchObject({ success: true, filesRemoved: 1 });
+		expect(episodeState(seriesId, episodeId)).toEqual({ files: 0, hasFile: false });
+	});
+
+	it('removes the row of a file that has been emptied', async () => {
+		const { root, rootFolderId } = await movieRoot();
+		await sparseFile(join(root, 'Folder', 'Film.mkv'), 0);
+		const { movieId } = trackMovie(rootFolderId, 'Folder', 'Film.mkv', BIG);
+
+		const result = await diskScanService.scanRootFolder(rootFolderId);
+
+		expect(result).toMatchObject({ success: true, filesRemoved: 1 });
+		expect(movieState(movieId)).toEqual({ files: 0, hasFile: false });
+	});
+
+	it('follows a recorded rename although something is left at the old path', async () => {
+		const { root, rootFolderId } = await movieRoot();
+		await sparseFile(join(root, 'Folder', 'Old Name.mkv'), SMALL);
+		await sparseFile(join(root, 'Folder', 'New Name.mkv'), BIG);
+		const { movieId, fileId } = trackMovie(rootFolderId, 'Folder', 'Old Name.mkv', BIG);
+		testDb.db
+			.insert(renameHistory)
+			.values({
+				id: randomUUID(),
+				fileId,
+				mediaType: 'movie',
+				oldPath: join(root, 'Folder', 'Old Name.mkv'),
+				newPath: join(root, 'Folder', 'New Name.mkv'),
+				success: 1,
+				operation: 'rename',
+				createdAt: new Date().toISOString()
+			})
+			.run();
+
+		await diskScanService.scanRootFolder(rootFolderId);
+
+		const rows = testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, movieId)).all();
+		expect(rows.map((row) => [row.id, row.relativePath])).toEqual([[fileId, 'New Name.mkv']]);
+	});
+
+	describe('a file that is reachable under two paths', () => {
+		const recordsOf = (seriesId: string) =>
+			testDb.db
+				.select()
+				.from(episodeFiles)
+				.where(eq(episodeFiles.seriesId, seriesId))
+				.all()
+				.map((row) => row.relativePath)
+				.sort();
+
+		function addEpisode(seriesId: string, episodeNumber: number) {
+			const id = randomUUID();
+			testDb.db
+				.insert(episodes)
+				.values({ id, seriesId, seasonNumber: 1, episodeNumber, hasFile: true })
+				.run();
+			return id;
+		}
+
+		/** `Season 1` renamed to `Season 01`, a link left at the old name. */
+		async function renamedSeason(rootFolderId: string, root: string) {
+			const show = join(root, 'Moved Show');
+			await sparseFile(join(show, 'Season 1', 'Moved.Show.S01E01.mkv'), BIG);
+			await rename(join(show, 'Season 1'), join(show, 'Season 01'));
+			await symlink(join(show, 'Season 01'), join(show, 'Season 1'), 'dir');
+			return trackSeries(rootFolderId, 'Moved Show', 'Season 1/Moved.Show.S01E01.mkv');
+		}
+
+		it('is listed once after a season folder was renamed and linked', async () => {
+			const { root, rootFolderId } = await tvRoot();
+			const { seriesId, episodeId } = await renamedSeason(rootFolderId, root);
+
+			await diskScanService.scanRootFolder(rootFolderId);
+
+			expect(recordsOf(seriesId)).toEqual(['Season 01/Moved.Show.S01E01.mkv']);
+			expect(episodeState(seriesId, episodeId)).toEqual({ files: 1, hasFile: true });
+		});
+
+		it('drops the old record when the new path was already tracked', async () => {
+			const { root, rootFolderId } = await tvRoot();
+			const { seriesId, episodeId } = await renamedSeason(rootFolderId, root);
+			testDb.db
+				.insert(episodeFiles)
+				.values({
+					seriesId,
+					seasonNumber: 1,
+					relativePath: 'Season 01/Moved.Show.S01E01.mkv',
+					size: BIG,
+					episodeIds: [episodeId]
+				})
+				.run();
+
+			await diskScanService.scanRootFolder(rootFolderId);
+
+			expect(recordsOf(seriesId)).toEqual(['Season 01/Moved.Show.S01E01.mkv']);
+		});
+
+		// Stands for a case-only rename on a case-insensitive mount as well: the
+		// old name still resolves, to the file the scan found under the new one.
+		it('is listed once when the passed-over name is a hard link', async () => {
+			const { root, rootFolderId } = await tvRoot();
+			testDb.db
+				.update(rootFolders)
+				.set({ blockedVideoExtensions: '[".avi"]' })
+				.where(eq(rootFolders.id, rootFolderId))
+				.run();
+			const show = join(root, 'Twice Show');
+			await sparseFile(join(show, 'Twice.Show.S01E01.avi'), BIG);
+			await link(join(show, 'Twice.Show.S01E01.avi'), join(show, 'Twice.Show.S01E01.mkv'));
+			const { seriesId } = await trackSeries(rootFolderId, 'Twice Show', 'Twice.Show.S01E01.avi');
+
+			await diskScanService.scanRootFolder(rootFolderId);
+
+			expect(recordsOf(seriesId)).toEqual(['Twice.Show.S01E01.mkv']);
+		});
+
+		// The scan drops such a name like any file it did not see, whatever the
+		// record at the other name stands for.
+		it('drops the passed-over name of a hard link tracked for another episode', async () => {
+			const { root, rootFolderId } = await tvRoot();
+			const show = join(root, 'Shared Show');
+			await sparseFile(join(show, 'Shared.Show.S01E01.mkv'), BIG);
+			await link(join(show, 'Shared.Show.S01E01.mkv'), join(show, 'Sample.S01E02.iso'));
+			const { seriesId } = await trackSeries(rootFolderId, 'Shared Show', 'Shared.Show.S01E01.mkv');
+			testDb.db
+				.insert(episodeFiles)
+				.values({
+					seriesId,
+					seasonNumber: 1,
+					relativePath: 'Sample.S01E02.iso',
+					size: BIG,
+					episodeIds: [addEpisode(seriesId, 2)]
+				})
+				.run();
+
+			await diskScanService.scanRootFolder(rootFolderId);
+
+			expect(recordsOf(seriesId)).toEqual(['Shared.Show.S01E01.mkv']);
+		});
+
+		it('is listed once when the old record covers more episodes than the new one', async () => {
+			const { root, rootFolderId } = await tvRoot();
+			const { seriesId, episodeId } = await renamedSeason(rootFolderId, root);
+			testDb.db
+				.update(episodeFiles)
+				.set({ episodeIds: [episodeId, addEpisode(seriesId, 2)] })
+				.where(eq(episodeFiles.seriesId, seriesId))
+				.run();
+
+			await diskScanService.scanRootFolder(rootFolderId);
+
+			expect(recordsOf(seriesId)).toEqual(['Season 01/Moved.Show.S01E01.mkv']);
+		});
+
+		// Records are handled in the order of their movie ids: one passed-over
+		// name before the rename is healed onto the file and one after it.
+		it('drops passed-over names before and after a rename heal onto the same file', async () => {
+			const { root, rootFolderId } = await movieRoot();
+			const renamed = join(root, 'B new', 'Film.mkv');
+			await sparseFile(renamed, BIG);
+			for (const folder of ['A alias', 'Z alias']) {
+				await mkdir(join(root, folder));
+				await link(renamed, join(root, folder, 'alias.iso'));
+			}
+			const before = trackMovie(rootFolderId, 'A alias', 'alias.iso', BIG, 'order-1');
+			const moved = trackMovie(rootFolderId, 'B gone', 'Film.mkv', BIG, 'order-2');
+			const after = trackMovie(rootFolderId, 'Z alias', 'alias.iso', BIG, 'order-3');
+
+			await diskScanService.scanRootFolder(rootFolderId);
+
+			expect(movieState(moved.movieId)).toEqual({ files: 1, hasFile: true });
+			expect(movieState(before.movieId)).toEqual({ files: 0, hasFile: false });
+			expect(movieState(after.movieId)).toEqual({ files: 0, hasFile: false });
+		});
 	});
 });

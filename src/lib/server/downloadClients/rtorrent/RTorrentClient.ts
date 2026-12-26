@@ -162,6 +162,7 @@ function quoteRtorrentArg(value: string): string {
 
 export class RTorrentClient implements IDownloadClient {
 	readonly implementation = 'rtorrent';
+	readonly keepsFilesOnRemoval = true;
 
 	private config: DownloadClientConfig;
 	private parser = new XMLParser({
