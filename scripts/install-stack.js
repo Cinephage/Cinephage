@@ -10,6 +10,11 @@
  *   node scripts/install-stack.js seed
  *       runs once inside the stack, before its first start: gives every program
  *       its login and folders, and tells Cinephage about them in stack.json
+ *
+ * On a Proxmox server the programs run without Docker, in one container of the
+ * system: install-lxc.sh uses the same commands there. "generate --native" then
+ * writes only .env, in /config, and STACK_NATIVE=1 makes "seed" write the
+ * settings of programs that share one address.
  */
 
 import { createHash, createHmac, pbkdf2Sync, randomBytes, randomInt } from 'node:crypto';
@@ -25,6 +30,8 @@ const SHARED_FOLDER = '/data';
 const DOWNLOADS_FOLDER = `${SHARED_FOLDER}/downloads`;
 /** Where the setup service sees the settings folder of each program. */
 const SEED_ROOT = '/seed';
+/** Holds the settings folder of each program when they run without Docker. */
+const NATIVE_ROOT = '/config';
 
 /** @typedef {'qbittorrent' | 'transmission' | 'deluge' | 'sabnzbd' | 'nzbget'} ClientId */
 /** @typedef {'jellyfin' | 'plex' | 'emby'} ServerId */
@@ -53,6 +60,17 @@ export const MEDIA_SERVERS = {
 	plex: { name: 'Plex', port: 32400, internalPort: 32400 },
 	emby: { name: 'Emby', port: 8096, internalPort: 8096 }
 };
+
+/**
+ * The port the web page of a download client listens on. Containers each have
+ * their own ports; without them, the programs share those of one system.
+ *
+ * @param {ClientId} client
+ * @param {{ ports: ProgramPorts, native?: boolean }} options
+ */
+function listenPort(client, { ports, native = false }) {
+	return (native ? null : DOWNLOAD_CLIENTS[client].internalPort) ?? ports.client;
+}
 
 /** Letters and digits nobody mixes up when copying a password by hand. */
 const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -228,14 +246,14 @@ ${volumes}`;
 }
 
 /**
- * @param {{ image: string, timezone: string, puid: string, pgid: string, password: string,
- *   authSecret: string,
- *   ports: ProgramPorts & { cinephage: number } }} options
+ * @param {{ image: string | null, timezone: string, puid: string, pgid: string,
+ *   password: string, authSecret: string,
+ *   ports: ProgramPorts & { cinephage: number } }} options `image` is null without Docker
  */
 export function buildEnv({ image, timezone, puid, pgid, ports, password, authSecret }) {
 	const lines = [
 		'# Written by the Cinephage installer. It holds a password: keep it to yourself.',
-		`CINEPHAGE_IMAGE=${image}`,
+		...(image ? [`CINEPHAGE_IMAGE=${image}`] : []),
 		`TZ=${timezone}`,
 		`PUID=${puid}`,
 		`PGID=${pgid}`,
@@ -278,7 +296,7 @@ function readChoice(client, server) {
 }
 
 /** @param {string[]} argv */
-export function generate(argv, outDir = '/out') {
+export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT : '/out') {
 	const { values } = parseArgs({
 		args: argv,
 		options: {
@@ -290,11 +308,12 @@ export function generate(argv, outDir = '/out') {
 			pgid: { type: 'string', default: '1000' },
 			storage: { type: 'string', default: 'folders' },
 			busy: { type: 'string', default: '' },
-			image: { type: 'string', default: DEFAULT_IMAGE }
+			image: { type: 'string', default: DEFAULT_IMAGE },
+			native: { type: 'boolean', default: false }
 		}
 	});
-	const { media, storage, image } = values;
-	if (!media) throw new Error('--media is required');
+	const { media, storage, image, native } = values;
+	if (!media && !native) throw new Error('--media is required');
 	const { client, server } = readChoice(values.client, values.server);
 	if (!['folders', 'volumes'].includes(storage)) throw new Error(`Unknown storage: ${storage}`);
 	for (const id of [values.puid, values.pgid]) {
@@ -312,20 +331,20 @@ export function generate(argv, outDir = '/out') {
 	}
 
 	const ports = choosePorts({ client, server, isBusy: parseBusyPorts(values.busy) });
-	writeFileSync(composePath, buildCompose({ media, client, server, storage }));
-	writeFileSync(
-		envPath,
-		buildEnv({
-			image,
-			timezone: values.timezone,
-			puid: values.puid,
-			pgid: values.pgid,
-			ports,
-			password: generatePassword(),
-			authSecret: randomBytes(32).toString('base64url')
-		}),
-		{ mode: 0o600 }
-	);
+	if (media && !native)
+		writeFileSync(composePath, buildCompose({ media, client, server, storage }));
+	const env = buildEnv({
+		image: native ? null : image,
+		timezone: values.timezone,
+		puid: values.puid,
+		pgid: values.pgid,
+		ports,
+		password: generatePassword(),
+		authSecret: randomBytes(32).toString('base64url')
+	});
+	// Without a compose file, nothing else says which programs were chosen.
+	const programs = `STACK_CLIENT=${values.client}\nSTACK_SERVER=${values.server}\n`;
+	writeFileSync(envPath, native ? env + programs : env, { mode: 0o600 });
 }
 
 /**
@@ -359,10 +378,11 @@ const delugeFile = (values) =>
  * The first settings of a download client: { path inside its folder: content }.
  *
  * @param {ClientId} client
- * @param {{ username: string, password: string, ports: ProgramPorts }} options
+ * @param {{ username: string, password: string, ports: ProgramPorts, native?: boolean }} options
  * @returns {Record<string, string>}
  */
-export function clientSettings(client, { username, password, ports }) {
+export function clientSettings(client, { username, password, ports, native = false }) {
+	const port = listenPort(client, { ports, native });
 	switch (client) {
 		case 'qbittorrent':
 			return {
@@ -376,7 +396,7 @@ export function clientSettings(client, { username, password, ports }) {
 					'',
 					'[Preferences]',
 					'WebUI\\Address=*',
-					`WebUI\\Port=${ports.client}`,
+					`WebUI\\Port=${port}`,
 					`WebUI\\Username=${username}`,
 					`WebUI\\Password_PBKDF2="${hashQbittorrentPassword(password)}"`,
 					''
@@ -397,7 +417,7 @@ export function clientSettings(client, { username, password, ports }) {
 						'rpc-host-whitelist': '',
 						'rpc-host-whitelist-enabled': false,
 						'rpc-password': password,
-						'rpc-port': 9091,
+						'rpc-port': port,
 						'rpc-username': username,
 						'rpc-whitelist': '',
 						'rpc-whitelist-enabled': false,
@@ -411,7 +431,7 @@ export function clientSettings(client, { username, password, ports }) {
 			const salt = randomBytes(20).toString('hex');
 			return {
 				'web.conf': delugeFile({
-					port: 8112,
+					port,
 					pwd_salt: salt,
 					pwd_sha1: createHash('sha1').update(salt).update(password).digest('hex'),
 					first_login: false
@@ -433,7 +453,7 @@ export function clientSettings(client, { username, password, ports }) {
 					'__encoding__ = utf-8',
 					'[misc]',
 					'host = 0.0.0.0',
-					'port = 8080',
+					`port = ${port}`,
 					`api_key = ${sabnzbdApiKey(password)}`,
 					`username = ${username}`,
 					`password = ${password}`,
@@ -445,29 +465,36 @@ export function clientSettings(client, { username, password, ports }) {
 					''
 				].join('\n')
 			};
-		// NZBGet takes its login from its environment and has its own defaults.
+		// NZBGet has its own defaults, and gets its login another way: from its
+		// environment in Docker, from install-lxc.sh without it.
 		default:
 			return {};
 	}
 }
 
-/** @param {Choice & { username: string, password: string, ports: ProgramPorts }} options */
-export function buildStackFile({ client, server, username, password, ports }) {
+/**
+ * @param {Choice & { username: string, password: string, ports: ProgramPorts,
+ *   native?: boolean }} options
+ */
+export function buildStackFile({ client, server, username, password, ports, native = false }) {
+	/** @param {string} program */
+	const hostOf = (program) => (native ? '127.0.0.1' : program);
+	const hasOtherPath = client === 'nzbget' && !native;
 	const downloadClient = client && {
 		implementation: client,
 		name: DOWNLOAD_CLIENTS[client].name,
-		host: client,
-		port: DOWNLOAD_CLIENTS[client].internalPort ?? ports.client,
+		host: hostOf(client),
+		port: listenPort(client, { ports, native }),
 		webPort: ports.client,
 		username: client === 'sabnzbd' ? null : username,
 		password: client === 'sabnzbd' ? sabnzbdApiKey(password) : password,
-		downloadPathLocal: client === 'nzbget' ? DOWNLOADS_FOLDER : null,
-		downloadPathRemote: client === 'nzbget' ? '/downloads' : null
+		downloadPathLocal: hasOtherPath ? DOWNLOADS_FOLDER : null,
+		downloadPathRemote: hasOtherPath ? '/downloads' : null
 	};
 	const mediaServer = server && {
 		serverType: server,
 		name: MEDIA_SERVERS[server].name,
-		url: `http://${server}:${MEDIA_SERVERS[server].internalPort}`,
+		url: `http://${hostOf(server)}:${MEDIA_SERVERS[server].internalPort}`,
 		webPort: ports.server,
 		...(server === 'jellyfin' ? { username, password } : {})
 	};
@@ -500,7 +527,8 @@ function writeOnce(root, name, content, owner) {
 }
 
 /** @param {Record<string, string | undefined>} env */
-export function seed(env, seedRoot = SEED_ROOT) {
+export function seed(env, seedRoot = env.STACK_NATIVE === '1' ? NATIVE_ROOT : SEED_ROOT) {
+	const native = env.STACK_NATIVE === '1';
 	const { client, server } = readChoice(env.STACK_CLIENT || 'none', env.STACK_SERVER || 'none');
 	const username = env.STACK_USERNAME;
 	const password = env.STACK_PASSWORD;
@@ -515,12 +543,12 @@ export function seed(env, seedRoot = SEED_ROOT) {
 	// Cinephage's own file goes last: once it is there, everything was written.
 	if (existsSync(join(seedRoot, 'cinephage', 'stack.json'))) return;
 	if (client) {
-		const files = clientSettings(client, { username, password, ports });
+		const files = clientSettings(client, { username, password, ports, native });
 		for (const [name, content] of Object.entries(files)) {
 			writeOnce(join(seedRoot, client), name, content, owner);
 		}
 	}
-	const stack = buildStackFile({ client, server, username, password, ports });
+	const stack = buildStackFile({ client, server, username, password, ports, native });
 	writeOnce(
 		join(seedRoot, 'cinephage'),
 		'stack.json',

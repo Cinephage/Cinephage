@@ -1,5 +1,5 @@
 import { createHash, pbkdf2Sync } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -204,6 +204,52 @@ describe('seed', () => {
 		expect(await readFile(join(out, 'sabnzbd/sabnzbd.ini'), 'utf8')).toBe('mine');
 		const stack = JSON.parse(await readFile(join(out, 'cinephage/stack.json'), 'utf8'));
 		expect(stack.mediaServer.password).toBe(login.password);
+	});
+});
+
+describe('without Docker', () => {
+	it('writes only .env, with the programs that were chosen', async () => {
+		generate(['--native', '--client', 'deluge', '--server', 'emby'], out);
+		expect(await readdir(out)).toEqual(['.env']);
+		const env = await readEnv();
+		expect(env).toMatchObject({
+			STACK_CLIENT: 'deluge',
+			STACK_SERVER: 'emby',
+			CLIENT_PORT: '8112'
+		});
+		expect(env).not.toHaveProperty('CINEPHAGE_IMAGE');
+	});
+
+	it.each(clients)('makes %s listen where Cinephage looks for it', async (client) => {
+		generate(['--native', '--client', client, '--server', 'jellyfin'], out);
+		seed({ ...(await readEnv()), STACK_NATIVE: '1' }, out);
+		const stack = JSON.parse(await readFile(join(out, 'cinephage/stack.json'), 'utf8'));
+
+		expect(stackFileSchema.parse(stack).mediaServer?.url).toBe('http://127.0.0.1:8096');
+		expect(stack.downloadClient).toMatchObject({ host: '127.0.0.1', downloadPathRemote: null });
+		const { port, webPort } = stack.downloadClient;
+		expect(port).toBe(webPort);
+		const settings = clientSettings(client, {
+			...login,
+			ports: { ...ports, client: port },
+			native: true
+		});
+		// NZBGet gets its port from install-lxc.sh.
+		if (client !== 'nzbget') expect(Object.values(settings).join('\n')).toContain(String(port));
+	});
+
+	it('gives no two programs the same port', async () => {
+		for (const client of clients) {
+			for (const server of servers) {
+				await rm(join(out, '.env'), { force: true });
+				generate(['--native', '--client', client, '--server', server], out);
+				const env = await readEnv();
+				const used = ['CINEPHAGE_PORT', 'CLIENT_PORT', 'PEER_PORT', 'SERVER_PORT']
+					.map((name) => env[name])
+					.filter(Boolean);
+				expect(new Set(used).size).toBe(used.length);
+			}
+		}
 	});
 });
 
