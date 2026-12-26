@@ -199,7 +199,8 @@ export async function grabRelease(
 		title: body.title,
 		// Lets the grab route find the indexer and restore a redacted link.
 		indexerName: body.indexer,
-		protocol: body.protocol === 'unknown' ? 'torrent' : body.protocol,
+		// GET shows streaming releases as unknown (PROTOCOL_MAP), and nothing else.
+		protocol: body.protocol === 'unknown' ? 'streaming' : body.protocol,
 		size: body.size,
 		publishDate: body.publishDate,
 		commentsUrl: body.commentUrl ?? undefined,

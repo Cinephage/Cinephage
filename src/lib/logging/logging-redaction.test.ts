@@ -99,3 +99,15 @@ describe('log redaction of parameter names containing a secret name', () => {
 		);
 	});
 });
+
+describe('log redaction of a very long parameter name', () => {
+	it('stays fast', () => {
+		const input = `https://tracker.example/dl?${'key'.repeat(30_000)}`;
+		const start = performance.now();
+
+		redactString(input);
+
+		// Unbounded name matching takes several seconds here.
+		expect(performance.now() - start).toBeLessThan(2000);
+	});
+});

@@ -231,7 +231,11 @@ function redactString(input: string): string {
 	// The list above matches whole names. Responses also match a name that only
 	// contains one (`authkey=`, `user_token=`), so log lines do the same.
 	redacted = redacted.replace(
-		new RegExp(`([?&][\\w.-]*(?:${SENSITIVE_PARAMS.join('|')})[\\w.-]*=)[^&\\s;"'<>]+`, 'gi'),
+		new RegExp(
+			// The name is bounded: unbounded, a long run of `key` backtracks for seconds.
+			`([?&][\\w.-]{0,64}(?:${SENSITIVE_PARAMS.join('|')})[\\w.-]{0,64}=)[^&\\s;"'<>]+`,
+			'gi'
+		),
 		(_match, prefix: string) => `${prefix}${REDACTED}`
 	);
 

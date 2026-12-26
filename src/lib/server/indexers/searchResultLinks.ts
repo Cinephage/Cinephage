@@ -12,6 +12,8 @@ import { redactReleaseLinks, redactUrl } from '#lib/server/utils/urlSecurity.js'
 
 const TTL_MS = 60 * 60 * 1000;
 const MAX_LINKS = 20_000;
+/** Results that look the same once redacted. Only an odd feed has many. */
+const MAX_ALIKE = 20;
 
 /** Fields a client sends back to grab a result. */
 const GRAB_FIELDS = ['downloadUrl', 'magnetUrl', 'guid'] as const;
@@ -59,7 +61,8 @@ const keyOf = (title: string, redacted: string): string => `${title.trim()}\n${r
 /** Drop what has expired, so that it does not take up room under the limit. */
 function sweep(now: number): void {
 	for (const [key, entries] of remembered) {
-		if ([...entries.values()].some((entry) => entry.expires > now)) return;
+		// Entries are kept oldest first, so the last one expires last.
+		if ([...entries.values()].at(-1)!.expires > now) return;
 		remembered.delete(key);
 	}
 }
@@ -71,13 +74,16 @@ function remember(release: SearchRelease, real: string, redacted: string): void 
 	const entries = remembered.get(key) ?? new Map<string, Remembered>();
 	const indexerId = release.indexerId ?? '';
 	const guid = redactUrl(release.guid ?? '');
-	entries.set(`${indexerId}\n${guid}`, {
+	const id = `${indexerId}\n${guid}`;
+	entries.delete(id);
+	entries.set(id, {
 		link: real,
 		indexerId,
 		guid,
 		indexerName: release.indexerName,
 		expires: now + TTL_MS
 	});
+	if (entries.size > MAX_ALIKE) entries.delete(entries.keys().next().value!);
 	remembered.delete(key);
 	remembered.set(key, entries);
 	if (remembered.size > MAX_LINKS) remembered.delete(remembered.keys().next().value!);

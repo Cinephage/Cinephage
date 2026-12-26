@@ -80,3 +80,21 @@ describe('search result links that look alike', () => {
 		).toBeNull();
 	});
 });
+
+describe('search result links, many alike', () => {
+	it('keeps only the newest few', () => {
+		const shown = Array.from({ length: 30 }, (_, page) =>
+			redactSearchRelease({
+				title: 'Crowd',
+				indexerId: 'idx-1',
+				guid: `https://indexer.example/details/${page}`,
+				downloadUrl: `https://indexer.example/dl?key=${page}`
+			})
+		);
+		const grab = (release: (typeof shown)[number]) =>
+			resolveGrabbedRelease({ ...release, title: 'Crowd' });
+
+		expect(grab(shown[0])).toBeNull();
+		expect(grab(shown[29])?.downloadUrl).toBe('https://indexer.example/dl?key=29');
+	});
+});

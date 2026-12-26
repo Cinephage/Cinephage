@@ -285,6 +285,38 @@ describe('POST /api/download/grab with redacted links', () => {
 		}
 	);
 
+	it('grabs a streaming result from the compatible GET release as streaming', async () => {
+		search.mockResolvedValue({
+			releases: [
+				result({
+					protocol: 'streaming',
+					downloadUrl: 'stream://movie/1',
+					guid: 'stream-movie-1',
+					commentsUrl: undefined
+				})
+			],
+			totalResults: 1,
+			indexerResults: []
+		});
+		const handle = vi.spyOn(StreamingHandler.prototype, 'handle').mockResolvedValue({
+			success: true,
+			queueId: 'queue-1',
+			clientId: 'streaming',
+			clientName: 'Streaming'
+		});
+		const [shown] = await searchReleasesForMovie(
+			internalFetch,
+			await getOrAssignArrId('movie', 'm1')
+		);
+
+		const { status } = await grabRelease(internalFetch, 'Radarr', shown);
+
+		expect(status).toBe(200);
+		expect(handle).toHaveBeenCalledOnce();
+		expect(addDownload).not.toHaveBeenCalled();
+		handle.mockRestore();
+	});
+
 	it('leaves an automatic grab untouched', async () => {
 		const literal = 'https://indexer.example/get?apikey=[REDACTED]';
 
