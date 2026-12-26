@@ -37,8 +37,7 @@ const REASON_MESSAGES: Record<AutoSearchReason | 'satisfied', string> = {
 	below_threshold: 'Results were found but none satisfied the requirement at the minimum score',
 	downloaded: 'Subtitle downloaded',
 	error: 'Subtitle search or download failed',
-	backoff:
-		'Subtitles are missing, but searching is paused after repeated failures; it will retry automatically',
+	backoff: 'Retrying',
 	satisfied: 'No missing subtitles'
 };
 
