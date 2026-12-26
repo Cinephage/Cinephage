@@ -29,6 +29,7 @@ import type {
 	EffectiveSubtitleRequirements
 } from '#lib/shared/language-profile.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hiddenLibrariesFor, visibleMovie } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'LibraryMoviePage', logDomain: 'scans' });
 
@@ -114,7 +115,7 @@ export interface LibraryMoviePageData {
 	};
 }
 
-export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePageData> => {
+export const load: PageServerLoad = async ({ locals, params }): Promise<LibraryMoviePageData> => {
 	const { id } = params;
 
 	// Fetch the movie with root folder info
@@ -356,7 +357,12 @@ export const load: PageServerLoad = async ({ params }): Promise<LibraryMoviePage
 					hasFile: movies.hasFile
 				})
 				.from(movies)
-				.where(eq(movies.tmdbCollectionId, movie.tmdbCollectionId))
+				.where(
+					and(
+						eq(movies.tmdbCollectionId, movie.tmdbCollectionId),
+						visibleMovie(hiddenLibrariesFor(locals.user))
+					)
+				)
 		]);
 
 		if (tmdbCollection) {

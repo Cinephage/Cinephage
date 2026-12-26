@@ -3,6 +3,7 @@ import { getLibraryEntityService } from '#lib/server/library/LibraryEntityServic
 import { tmdb } from '#lib/server/tmdb.js';
 import { mediaServerLinkService } from '#lib/server/mediaServerLink/MediaServerLinkService.js';
 import { getUserPreference } from '#lib/server/preferences/user-preferences.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
 	const defaultRegion = await tmdb.getRegion();
@@ -31,7 +32,13 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		: null;
 
 	try {
-		const libraries = await getLibraryEntityService().listLibraries({ includeSystem: true });
+		const hidden = hiddenLibrariesFor(locals.user);
+		const allLibraries = await getLibraryEntityService().listLibraries({ includeSystem: true });
+		const libraries = allLibraries.filter((library) => !hidden.has(library.id));
+		/** Kinds of which every library is hidden; the menu leaves them out. */
+		const hiddenKinds = [...new Set(allLibraries.map((library) => library.mediaType))].filter(
+			(kind) => !libraries.some((library) => library.mediaType === kind)
+		);
 		const movieLibraries = libraries
 			.filter((library) => library.mediaType === 'movie')
 			.map((library) => ({
@@ -75,6 +82,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 				movieLibraries,
 				tvLibraries,
 				musicLibraries,
+				hiddenKinds,
 				hasAnimeMovies,
 				hasAnimeSeries
 			}
@@ -87,6 +95,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 				movieLibraries: [],
 				tvLibraries: [],
 				musicLibraries: [],
+				hiddenKinds: [],
 				hasAnimeMovies: false,
 				hasAnimeSeries: false
 			}

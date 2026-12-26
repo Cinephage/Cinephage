@@ -5724,6 +5724,8 @@
 	"unmatched_pagination_showing": "Показаны файлы {start}–{end} из {total}",
 	"users_accountsDescription": "Учётные записи администраторов управляют всем; обычные пользователи просматривают общую библиотеку в режиме только для чтения.",
 	"users_accountsTitle": "Учётные записи",
+	"users_librariesTitle": "Видимые библиотеки",
+	"users_librariesDescription": "Содержимое отключённой библиотеки не показывается этому аккаунту, его нельзя воспроизвести или запросить. Новые библиотеки видны.",
 	"users_actionFailed": "Не удалось выполнить действие",
 	"users_activeStatus": "Активен",
 	"users_backToList": "К пользователям",

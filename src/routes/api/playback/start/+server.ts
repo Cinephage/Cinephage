@@ -43,6 +43,7 @@ import { remuxStartKeyframe } from '#lib/server/playback/session-playlist.js';
 import { resolveStreamInventory } from '#lib/server/playback/stream-probe.js';
 import { getPlaybackSettings } from '#lib/server/settings/playback.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hiddenLibrariesFor, isFileHidden } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'PlaybackStart', logDomain: 'streams' });
 
@@ -106,7 +107,9 @@ export const POST: RequestHandler = async (event) => {
 	}
 
 	try {
-		const file = await resolveLocalLibraryFile(body.kind, body.fileId);
+		const file = isFileHidden(body.kind, body.fileId, hiddenLibrariesFor(user))
+			? null
+			: await resolveLocalLibraryFile(body.kind, body.fileId);
 		if (!file) return Response.json({ error: 'File not found' }, { status: 404 });
 
 		if (isStreamShortcut(file)) {

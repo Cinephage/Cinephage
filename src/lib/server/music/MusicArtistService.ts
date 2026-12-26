@@ -30,6 +30,7 @@ import {
 } from './library-query.js';
 import type { ArtistCardData } from '#lib/components/music/music-card.js';
 import type { MusicArtistRef, MusicReleaseGroup } from './types.js';
+import { andVisibleAlbum, NOTHING_HIDDEN } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'MusicArtistService', logDomain: 'system' });
 
@@ -417,6 +418,7 @@ export class MusicArtistService {
 		const defaultProfileId = musicProfileService.defaultQualityProfile().id;
 		const where = artistFilter(options, defaultProfileId);
 		const having = artistHaving(options);
+		const hidden = options.hidden ?? NOTHING_HIDDEN;
 
 		const matching = db
 			.select({ id: artists.id })
@@ -439,13 +441,13 @@ export class MusicArtistService {
 				// What the artist's grabs would use: their own profile, else the library's.
 				effectiveProfileId: sql<string>`coalesce(${artists.qualityProfileId}, (select ${libraries.qualityProfileId} from ${libraries} where ${libraries.id} = ${artists.libraryId}), ${defaultProfileId})`,
 				// A subquery, not a join: joining files would multiply the album counts.
-				sizeBytes: sql<number>`(select coalesce(sum(tf.size_bytes), 0) from ${trackFiles} tf join ${albums} a3 on a3.id = tf.album_id where a3.artist_id = ${artists.id}${options.libraryId ? sql` and a3.library_id = ${options.libraryId}` : sql``})`,
+				sizeBytes: sql<number>`(select coalesce(sum(tf.size_bytes), 0) from ${trackFiles} tf join ${albums} a3 on a3.id = tf.album_id where a3.artist_id = ${artists.id}${options.libraryId ? sql` and a3.library_id = ${options.libraryId}` : sql``}${andVisibleAlbum('a3', hidden)})`,
 				albumCount: count(albums.id),
-				partiallyMonitored: artistPartiallyMonitoredSql(options.libraryId),
+				partiallyMonitored: artistPartiallyMonitoredSql(options.libraryId, hidden),
 				inLibraryCount: sql<number>`sum(case when ${albums.hasFile} = 1 or ${albums.streamSource} is not null then 1 else 0 end)`,
 				coverAlbumId: sql<
 					string | null
-				>`(select a2.id from albums a2 left join media_items mi2 on mi2.id = a2.media_item_id where a2.artist_id = ${artists.id} and (a2.cover_path is not null or a2.release_mbid is not null or json_extract(mi2.provider_refs, '$.deezer') is not null) order by a2.year, a2.title limit 1)`
+				>`(select a2.id from albums a2 left join media_items mi2 on mi2.id = a2.media_item_id where a2.artist_id = ${artists.id} and (a2.cover_path is not null or a2.release_mbid is not null or json_extract(mi2.provider_refs, '$.deezer') is not null)${andVisibleAlbum('a2', hidden)} order by a2.year, a2.title limit 1)`
 			})
 			.from(artists)
 			.innerJoin(albums, eq(albums.artistId, artists.id))

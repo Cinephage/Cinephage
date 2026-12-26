@@ -11,6 +11,7 @@ import {
 import { ValidationError, isAppError } from '#lib/errors/index.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hiddenLibrariesFor, visibleSeries } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'LibrarySeriesApi', logDomain: 'scans' });
 
@@ -55,7 +56,8 @@ export const GET: RequestHandler = async (event) => {
 				episodeFileCount: series.episodeFileCount
 			})
 			.from(series)
-			.leftJoin(rootFolders, eq(series.rootFolderId, rootFolders.id));
+			.leftJoin(rootFolders, eq(series.rootFolderId, rootFolders.id))
+			.where(visibleSeries(hiddenLibrariesFor(event.locals.user)));
 
 		// Calculate percentages and format data
 		const seriesWithStats = allSeries.map((s) => ({

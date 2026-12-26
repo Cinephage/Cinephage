@@ -11,6 +11,7 @@ import { coreTitle, normalizeForMatch } from './track-matching.js';
 import { musicAlbumService } from './MusicAlbumService.js';
 import { musicArtistService } from './MusicArtistService.js';
 import { musicTrackService } from './MusicTrackService.js';
+import type { HiddenLibraries } from '#lib/server/library/visibility.js';
 
 interface PageTrack {
 	title: string;
@@ -70,12 +71,12 @@ export function matchPlayableTracks(
 }
 
 /** The library's facts about one artist, as its artist page header states them. */
-export function artistLibraryFacts(artistId: string) {
+export function artistLibraryFacts(artistId: string, hidden?: HiddenLibraries) {
 	const artist = musicArtistService.getArtist(artistId);
 	if (!artist) return null;
-	const songs = musicTrackService.listTracks({ artistId });
+	const songs = musicTrackService.listTracks({ artistId, hidden });
 	const present = songs.filter((song) => song.hasFile || song.streamSource);
-	const owned = musicAlbumService.listAlbums({ artistId });
+	const owned = musicAlbumService.listAlbums({ artistId, hidden });
 	return {
 		added: artist.added,
 		artistType: artist.artistType,

@@ -31,7 +31,7 @@ describe('GET /api/playback/continue-watching', () => {
 		expect(await res.json()).toEqual({
 			items: [{ kind: 'movie', fileId: 'mf-1', title: 'Movie' }]
 		});
-		expect(cwMock.listContinueWatching).toHaveBeenCalledWith('test-user-user', 50);
+		expect(cwMock.listContinueWatching).toHaveBeenCalledWith('test-user-user', 50, new Set());
 	});
 
 	it('defaults the limit and reports store failures as 500', async () => {
@@ -39,6 +39,6 @@ describe('GET /api/playback/continue-watching', () => {
 		const res = await call(URL_BASE);
 		expect(res.status).toBe(500);
 		expect((await res.json()).code).toBe('CONTINUE_WATCHING_FAILED');
-		expect(cwMock.listContinueWatching).toHaveBeenCalledWith('test-user-user', 20);
+		expect(cwMock.listContinueWatching).toHaveBeenCalledWith('test-user-user', 20, new Set());
 	});
 });

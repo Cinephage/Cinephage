@@ -322,11 +322,17 @@
 				: [])
 		];
 
+		// Nothing to open under a kind whose every library is hidden from this account.
+		const hiddenPaths = (data.libraryNav?.hiddenKinds ?? []).map((kind) =>
+			kind === 'movie' ? '/library/movies' : `/library/${kind}`
+		);
+		const shownLibraryChildren = libraryChildren.filter(({ href }) => !hiddenPaths.includes(href));
+
 		const discoverItem: MenuItem = { href: '/discover', label: m.nav_discover, icon: Compass };
 		const libraryItem: MenuItem = {
 			label: m.nav_library,
 			icon: Library,
-			children: libraryChildren
+			children: shownLibraryChildren
 		};
 		const calendarItem: MenuItem = { href: '/calendar', label: m.nav_calendar, icon: Calendar };
 		const requestsItem: MenuItem = {
@@ -336,7 +342,12 @@
 		};
 
 		if (!isAdmin) {
-			return [discoverItem, libraryItem, calendarItem, requestsItem];
+			return [
+				discoverItem,
+				...(shownLibraryChildren.length > 0 ? [libraryItem] : []),
+				calendarItem,
+				requestsItem
+			];
 		}
 
 		return [

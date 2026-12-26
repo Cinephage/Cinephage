@@ -8,6 +8,7 @@ import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { describeMusicLocation, listMusicRootFolders } from '#lib/server/music/music-relocate.js';
 import { fetchDeezerArtistSupplement } from '#lib/server/music/detail.js';
 import { shuffle } from '#lib/utils/array.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 /**
  * One artist's shelf: the artist row, its albums and the songs inside them.
@@ -17,7 +18,7 @@ import { shuffle } from '#lib/utils/array.js';
  * the owner and their own records. Albums carry their tracklists so the page
  * can expand one in place, the way a series page expands a season.
  */
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ locals, params }) => {
 	let artist = musicArtistService.getArtist(params.id);
 	if (!artist) error(404, 'Artist not found');
 
@@ -32,8 +33,9 @@ export const load: PageServerLoad = async ({ params }) => {
 		artist = musicArtistService.getArtist(params.id) ?? artist;
 	}
 
-	const albums = musicAlbumService.listAlbums({ artistId: artist.id });
-	const songs = musicTrackService.listTracks({ artistId: artist.id });
+	const hidden = hiddenLibrariesFor(locals.user);
+	const albums = musicAlbumService.listAlbums({ artistId: artist.id, hidden });
+	const songs = musicTrackService.listTracks({ artistId: artist.id, hidden });
 	const byAlbum = new Map<string, typeof songs>();
 	for (const song of songs) {
 		byAlbum.set(song.albumId, [...(byAlbum.get(song.albumId) ?? []), song]);

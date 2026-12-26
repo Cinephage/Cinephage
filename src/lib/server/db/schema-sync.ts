@@ -308,8 +308,9 @@ import {
  * Version 219: artists.link_state - why an artist has no MusicBrainz id.
  * Version 236: grab_reason on download_queue, download_history and pending_releases - why a
  *   release was grabbed - and download_history.is_upgrade.
+ * Version 237: user_hidden_libraries - the libraries an admin hides from an account.
  */
-export const CURRENT_SCHEMA_VERSION = 236;
+export const CURRENT_SCHEMA_VERSION = 237;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1876,6 +1877,12 @@ const TABLE_DEFINITIONS: string[] = [
 		"fulfilled_at" text,
 		"created_at" text NOT NULL,
 		"updated_at" text NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "user_hidden_libraries" (
+		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"library_id" text NOT NULL REFERENCES "libraries"("id") ON DELETE CASCADE,
+		PRIMARY KEY ("user_id", "library_id")
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "user_request_settings" (

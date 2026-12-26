@@ -13,6 +13,7 @@ import { getUserRequestSettingsService } from './UserRequestSettingsService.js';
 import { ACTIVE_REQUEST_STATUSES } from './types.js';
 import { findLibrarySeries, loadLibraryEpisodes, usesDefaultOrdering } from './series-scope.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hiddenLibrariesFor, isTmdbTitleHidden } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'Requestable', logDomain: 'system' });
 
@@ -104,6 +105,7 @@ export async function canRequestFromLibrary(
 	title: RequestableTitle
 ): Promise<boolean> {
 	if (!viewer || viewer.role === 'admin') return false;
+	if (isTmdbTitleHidden(title.mediaType, title.tmdbId, hiddenLibrariesFor(viewer))) return false;
 	try {
 		return await hasSomethingToRequest(viewer.id, title);
 	} catch (error) {

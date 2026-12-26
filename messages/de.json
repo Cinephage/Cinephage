@@ -5724,6 +5724,8 @@
 	"unmatched_pagination_showing": "Zeige {start} - {end} von {total} Dateien",
 	"users_accountsDescription": "Admin-Konten verwalten alles; Benutzerkonten durchsuchen die gemeinsame Bibliothek im Nur-Lese-Modus.",
 	"users_accountsTitle": "Konten",
+	"users_librariesTitle": "Sichtbare Bibliotheken",
+	"users_librariesDescription": "Titel einer ausgeschalteten Bibliothek erscheinen für dieses Konto nicht und können weder abgespielt noch angefragt werden. Neue Bibliotheken sind sichtbar.",
 	"users_actionFailed": "Aktion fehlgeschlagen",
 	"users_activeStatus": "Aktiv",
 	"users_backToList": "Zurück zur Benutzerliste",

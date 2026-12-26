@@ -19,10 +19,11 @@ import { requireAdminPage } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getInsightItemResolver } from '#lib/server/storage/insights/items/registry.js';
 import type { InsightType } from '#lib/server/storage/insights/types.js';
+import { hiddenLibrariesFor, visibleMovie } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'LibraryMoviesListPage', logDomain: 'scans' });
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	// Parse URL params for sorting and filtering
 	const sort = url.searchParams.get('sort') || 'title-asc';
 	const monitored = url.searchParams.get('monitored') || 'all';
@@ -35,9 +36,10 @@ export const load: PageServerLoad = async ({ url }) => {
 	const insightId = url.searchParams.get('insightId');
 
 	try {
-		const availableLibraries = await getLibraryEntityService().listLibraries({
-			mediaType: 'movie'
-		});
+		const hidden = hiddenLibrariesFor(locals.user);
+		const availableLibraries = (
+			await getLibraryEntityService().listLibraries({ mediaType: 'movie' })
+		).filter((library) => !hidden.has(library.id));
 		const defaultLibrary =
 			availableLibraries.find((library) => library.isDefault) ?? availableLibraries[0] ?? null;
 		const selectedLibrary =
@@ -85,7 +87,8 @@ export const load: PageServerLoad = async ({ url }) => {
 			})
 			.from(movies)
 			.leftJoin(rootFolders, eq(movies.rootFolderId, rootFolders.id))
-			.leftJoin(libraries, eq(movies.libraryId, libraries.id));
+			.leftJoin(libraries, eq(movies.libraryId, libraries.id))
+			.where(visibleMovie(hidden));
 
 		// Fetch active queue movie IDs (including paused/seeding states)
 		const activeQueueMovies = await db
@@ -211,7 +214,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			db
 				.select({ value: movies.collectionName })
 				.from(movies)
-				.where(isNotNull(movies.collectionName))
+				.where(and(isNotNull(movies.collectionName), visibleMovie(hidden)))
 				.groupBy(movies.collectionName)
 		]);
 		const uniqueResolutions = new Set(resolutionRows.map((r) => r.value as string));

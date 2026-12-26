@@ -473,6 +473,8 @@
 	"calendar_feed_categoryEpisode": "Épisode de série",
 	"calendar_feed_categoryAlbum": "Album de musique",
 	"users_calendarFeed": "Flux du calendrier",
+	"users_librariesTitle": "Bibliothèques visibles",
+	"users_librariesDescription": "Les titres d’une bibliothèque désactivée n’apparaissent pas pour ce compte et ne peuvent être ni lus ni demandés. Les nouvelles bibliothèques sont visibles.",
 	"collapseAll": "Tout replier",
 	"requests_notifClear": "Effacer",
 	"common_locked": "Verrouillé",

@@ -20,10 +20,11 @@ import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import { requireAdminPage } from '#lib/server/auth/authorization.js';
+import { hiddenLibrariesFor, visibleSeries } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'LibraryTvListPage', logDomain: 'scans' });
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	// Parse URL params for sorting and filtering
 	const sort = url.searchParams.get('sort') || 'title-asc';
 	const monitored = url.searchParams.get('monitored') || 'all';
@@ -37,7 +38,10 @@ export const load: PageServerLoad = async ({ url }) => {
 	const requestedLibraryScope = url.searchParams.get('library')?.trim() || '';
 
 	try {
-		const availableLibraries = await getLibraryEntityService().listLibraries({ mediaType: 'tv' });
+		const hidden = hiddenLibrariesFor(locals.user);
+		const availableLibraries = (
+			await getLibraryEntityService().listLibraries({ mediaType: 'tv' })
+		).filter((library) => !hidden.has(library.id));
 		const defaultLibrary =
 			availableLibraries.find((library) => library.isDefault) ?? availableLibraries[0] ?? null;
 		const selectedLibrary =
@@ -87,7 +91,8 @@ export const load: PageServerLoad = async ({ url }) => {
 			})
 			.from(series)
 			.leftJoin(rootFolders, eq(series.rootFolderId, rootFolders.id))
-			.leftJoin(libraries, eq(series.libraryId, libraries.id));
+			.leftJoin(libraries, eq(series.libraryId, libraries.id))
+			.where(visibleSeries(hidden));
 
 		const seriesIds = allSeries.map((s) => s.id);
 

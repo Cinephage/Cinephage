@@ -5724,6 +5724,8 @@
 	"unmatched_pagination_showing": "Mostrando {start} - {end} de {total} archivos",
 	"users_accountsDescription": "Las cuentas de administrador gestionan todo; las cuentas de usuario exploran la biblioteca compartida en modo de solo lectura.",
 	"users_accountsTitle": "Cuentas",
+	"users_librariesTitle": "Bibliotecas visibles",
+	"users_librariesDescription": "Los títulos de una biblioteca desactivada no aparecen para esta cuenta y no se pueden reproducir ni pedir. Las bibliotecas nuevas son visibles.",
 	"users_actionFailed": "La acción falló",
 	"users_activeStatus": "Activo",
 	"users_backToList": "Volver a usuarios",

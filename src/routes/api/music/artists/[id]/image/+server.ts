@@ -7,6 +7,7 @@ import { fetchDeezerArtistSupplement } from '#lib/server/music/detail.js';
 import { fetchArtistBio } from '#lib/server/music/artist-bio.js';
 import { getArtistImage } from '#lib/server/music/artist-image-cache.js';
 import { withBase } from '#lib/paths.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 /**
  * GET /api/music/artists/[id]/image
@@ -40,7 +41,10 @@ export const GET: RequestHandler = async (event) => {
 		});
 	}
 
-	const coverAlbumId = musicAlbumService.firstAlbumWithCover(artist.id);
+	const coverAlbumId = musicAlbumService.firstAlbumWithCover(
+		artist.id,
+		hiddenLibrariesFor(event.locals.user)
+	);
 	if (coverAlbumId) {
 		redirect(302, withBase(`/api/music/albums/${coverAlbumId}/cover`));
 	}

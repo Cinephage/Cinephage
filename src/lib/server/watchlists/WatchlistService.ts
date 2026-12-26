@@ -42,6 +42,7 @@ import type {
 } from '#lib/shared/watchlists.js';
 import { getPlexTmdbId, getPlexWatchlist } from './plex-watchlist.js';
 import { WatchlistAuthError, type WatchlistEntry } from './types.js';
+import { hiddenLibrariesFor, isTmdbTitleHidden } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'WatchlistService', logDomain: 'system' });
 
@@ -415,6 +416,8 @@ export class WatchlistService {
 		const tmdbId =
 			entry.tmdbId ?? (provider === 'plex' ? await getPlexTmdbId(token, entry.key) : undefined);
 		if (!tmdbId) return 'unmatched';
+
+		if (isTmdbTitleHidden(entry.mediaType, tmdbId, hiddenLibrariesFor(requester))) return 'refused';
 
 		const library = entry.mediaType === 'movie' ? movies : series;
 		if (db.select({ id: library.id }).from(library).where(eq(library.tmdbId, tmdbId)).get()) {
