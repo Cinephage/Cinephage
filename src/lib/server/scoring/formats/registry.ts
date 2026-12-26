@@ -71,6 +71,11 @@ export function getActiveFormats(): CustomFormat[] {
 	}
 }
 
+/** Whether it depends on the languages of a release if this format matches. */
+export function readsLanguages(format: CustomFormat): boolean {
+	return format.conditions.some((condition) => condition.type === 'language');
+}
+
 /**
  * Invalidate the format cache.
  * Call this after custom format create, update, or delete.
