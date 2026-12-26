@@ -9,6 +9,11 @@ import { settings } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
 import { isArrCompatEnabled } from '#lib/server/arr/arrCompatSettings.js';
+<<<<<<< HEAD
+=======
+import { getMailServerPublic } from '#lib/server/settings/mail-server.js';
+import { getInstallCountStatus } from '#lib/server/install-count/InstallCountService.js';
+>>>>>>> 977e22eb0 (feat(system): count installs anonymously, once a week and only with consent)
 import { getTraktApp } from '#lib/server/trakt/TraktClient.js';
 
 const logger = createChildLogger({ module: 'SystemSettingsLayout', logDomain: 'system' });
@@ -46,7 +51,10 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 
 		const metadataConfig = await getMetadataProviderConfig();
 
+		const installCount = await getInstallCountStatus();
+
 		return {
+			installCount,
 			mainApiKey,
 			streamingApiKey,
 			externalUrl,
@@ -72,6 +80,7 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 	} catch (err) {
 		logger.error({ err, component: 'SystemSettingsPage' }, 'Error loading system settings');
 		return {
+			installCount: null,
 			mainApiKey: null,
 			streamingApiKey: null,
 			externalUrl: null,

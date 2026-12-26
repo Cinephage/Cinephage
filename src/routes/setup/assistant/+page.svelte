@@ -114,7 +114,12 @@
 					onNext={goNext}
 				/>
 			{:else}
-				<SetupFinishStep onBack={goBack} onGoTo={goTo} onFinish={finish} />
+				<SetupFinishStep
+					installCountQuestion={data.installCountQuestion}
+					onBack={goBack}
+					onGoTo={goTo}
+					onFinish={finish}
+				/>
 			{/if}
 		</div>
 	</main>

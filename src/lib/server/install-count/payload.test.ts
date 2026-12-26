@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { countedVersion, installAge, installKind } from './payload.js';
+
+describe('install count message', () => {
+	it.each([
+		['v0.19.0', '0.19.0'],
+		['0.19.0', '0.19.0'],
+		['dev-20261225-2692', 'dev'],
+		['sha-1a2b3c4', 'dev'],
+		['0.19.0-custom', 'dev'],
+		['dev-local', 'dev']
+	])('counts version %s as %s', (version, counted) => {
+		expect(countedVersion(version)).toBe(counted);
+	});
+
+	it('recognises how it was installed', () => {
+		expect(installKind({ CINEPHAGE_INSTALL: 'docker' })).toBe('docker');
+		expect(installKind({ CINEPHAGE_INSTALL: 'docker', HOST_OS: 'Unraid' })).toBe('unraid');
+		expect(installKind({ CINEPHAGE_INSTALL: 'proxmox' })).toBe('proxmox');
+		expect(installKind({ CINEPHAGE_INSTALL: 'my-server' })).toBe('other');
+		expect(installKind({})).toBe('other');
+	});
+
+	it.each([
+		[0, '0-1w'],
+		[7, '1-4w'],
+		[28, '1-6m'],
+		[180, '6m+'],
+		[-3, '0-1w']
+	])('puts an install of %i days in %s', (days, age) => {
+		const now = new Date('2027-01-13T12:00:00Z');
+		expect(installAge(new Date(now.getTime() - days * 24 * 60 * 60 * 1000), now)).toBe(age);
+	});
+});

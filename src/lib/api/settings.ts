@@ -1192,6 +1192,10 @@ export async function getSystemStatus() {
 	return apiGet<SystemStatusResponse>('/api/system/status');
 }
 
+export async function updateInstallCount(enabled: boolean) {
+	return apiPut('/api/system/install-count', { enabled });
+}
+
 export async function getGithubRelease() {
 	return apiGet<GithubReleaseResponse>('/api/system/github-release');
 }

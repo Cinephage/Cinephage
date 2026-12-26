@@ -12,6 +12,7 @@
 		UpcomingItem,
 		DashboardStats
 	} from '#lib/types/dashboard.js';
+	import { InstallCountQuestion } from '#lib/components/install-count/index.js';
 	import { SetupResumeCard } from '#lib/components/setup/index.js';
 	import { createSSE } from '#lib/sse/index.js';
 	import { layoutState, deriveMobileSseStatus } from '#lib/layout.svelte.js';
@@ -189,6 +190,8 @@
 
 	{#if data.setupPending}
 		<SetupResumeCard />
+	{:else if data.installCountQuestion}
+		<InstallCountQuestion payload={data.installCountQuestion} />
 	{/if}
 
 	<DashboardStatsGrid

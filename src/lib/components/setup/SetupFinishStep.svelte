@@ -2,18 +2,22 @@
 	import { onMount } from 'svelte';
 	import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, XCircle } from '@lucide/svelte';
 	import { getSetupChecks } from '#lib/api/setup.js';
+	import { InstallCountQuestion } from '#lib/components/install-count/index.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import type { InstallCountPayload } from '#lib/shared/install-count.js';
 	import type { SetupCheck, SetupStep } from '#lib/setup/types.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import SetupStepHeader from './SetupStepHeader.svelte';
 
 	interface Props {
+		/** Null once the question was answered. */
+		installCountQuestion: InstallCountPayload | null;
 		onBack: () => void;
 		onGoTo: (step: SetupStep) => void;
 		onFinish: (path?: string) => void;
 	}
 
-	let { onBack, onGoTo, onFinish }: Props = $props();
+	let { installCountQuestion, onBack, onGoTo, onFinish }: Props = $props();
 
 	const INDEXER_SETTINGS = '/settings/integrations/indexers';
 
@@ -114,6 +118,10 @@
 			</li>
 		{/each}
 	</ul>
+{/if}
+
+{#if installCountQuestion}
+	<InstallCountQuestion payload={installCountQuestion} />
 {/if}
 
 <footer class="flex flex-wrap items-center gap-2 border-t border-base-300 pt-4">

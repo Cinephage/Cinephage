@@ -11,6 +11,7 @@ import {
 } from '#lib/server/dashboard/queries.js';
 import { getUpcomingItems } from '#lib/server/calendar/queries.js';
 import { getUserPreference } from '#lib/server/preferences/user-preferences.js';
+import { getInstallCountStatus } from '#lib/server/install-count/InstallCountService.js';
 import { getSetupState } from '#lib/server/setup/setup-state.js';
 import type { DashboardStats } from '#lib/types/dashboard.js';
 
@@ -25,7 +26,11 @@ export const load: PageServerLoad = async ({ locals }) => {
 	}
 	try {
 		// Fetch critical stats immediately (blocks SSR)
-		const [stats, setupState] = await Promise.all([getDashboardStats(), getSetupState()]);
+		const [stats, setupState, installCount] = await Promise.all([
+			getDashboardStats(),
+			getSetupState(),
+			getInstallCountStatus()
+		]);
 
 		// Stream non-critical data using SvelteKit's streaming
 		const recentlyAddedPromise = getRecentlyAdded().catch((error) => {
@@ -87,6 +92,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 		return {
 			setupPending: setupState.status === 'pending',
+			// Null once an administrator answered.
+			installCountQuestion: installCount.enabled === null ? installCount.payload : null,
 			stats,
 			recentlyAdded: recentlyAddedPromise,
 			missingEpisodes: missingEpisodesPromise,

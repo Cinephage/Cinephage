@@ -37,6 +37,7 @@ import { ensureStreamingApiKeyRateLimit } from '#lib/server/auth/index.js';
 import { logCaptureStore } from '#lib/server/logging/log-capture-store.js';
 import { logHistoryService } from '#lib/server/logging/log-history.js';
 import { getCinephageApiService } from '#lib/server/cinephage/CinephageApiService.js';
+import { getInstallCountService } from '#lib/server/install-count/InstallCountService.js';
 import { getDebridPollService } from '#lib/server/downloadClients/debrid/DebridPollService.js';
 import { getRequestAvailabilityProjector } from '#lib/server/requests/RequestAvailabilityProjector.js';
 
@@ -253,6 +254,8 @@ async function initializeServices(): Promise<void> {
 			// ships with zero modules registered - no behavior change yet.
 			const cinephageApiService = getCinephageApiService();
 			serviceManager.register(cinephageApiService);
+
+			serviceManager.register(getInstallCountService());
 
 			// WL-05E: Debrid polling and exactly-once import handoff. A narrowly
 			// scoped background service that polls submitted debrid provider items,
