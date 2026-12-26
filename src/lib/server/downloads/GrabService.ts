@@ -627,7 +627,9 @@ class GrabServiceImpl {
 				size: f.size,
 				quality: f.quality as ExistingFile['quality'],
 				releaseGroup: f.releaseGroup,
-				probedAudioLanguages: f.probedAudioLanguages
+				probedAudioLanguages: f.probedAudioLanguages,
+				mediaInfo: f.mediaInfo,
+				isPlaceholder: f.isPlaceholder
 			}));
 		}
 
@@ -653,7 +655,9 @@ class GrabServiceImpl {
 					quality: f.quality as ExistingFile['quality'],
 					releaseGroup: f.releaseGroup,
 					episodeIds: f.episodeIds,
-					probedAudioLanguages: f.probedAudioLanguages
+					probedAudioLanguages: f.probedAudioLanguages,
+					mediaInfo: f.mediaInfo,
+					isPlaceholder: f.isPlaceholder
 				}));
 		}
 
@@ -669,7 +673,9 @@ class GrabServiceImpl {
 					quality: f.quality as ExistingFile['quality'],
 					releaseGroup: f.releaseGroup,
 					episodeIds: f.episodeIds,
-					probedAudioLanguages: f.probedAudioLanguages
+					probedAudioLanguages: f.probedAudioLanguages,
+					mediaInfo: f.mediaInfo,
+					isPlaceholder: f.isPlaceholder
 				}));
 		}
 
@@ -681,7 +687,9 @@ class GrabServiceImpl {
 			quality: f.quality as ExistingFile['quality'],
 			releaseGroup: f.releaseGroup,
 			episodeIds: f.episodeIds,
-			probedAudioLanguages: f.probedAudioLanguages
+			probedAudioLanguages: f.probedAudioLanguages,
+			mediaInfo: f.mediaInfo,
+			isPlaceholder: f.isPlaceholder
 		}));
 	}
 

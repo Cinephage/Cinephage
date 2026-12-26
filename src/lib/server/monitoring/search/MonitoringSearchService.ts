@@ -44,7 +44,9 @@ import {
 	markMislabelledFiles
 } from '#lib/server/languages/language-shortfall.js';
 import type { SearchCriteria, EnhancedReleaseResult } from '#lib/server/indexers/types/index.js';
-import { scoreRelease, isUpgrade } from '#lib/server/scoring/scorer.js';
+import { scoreRelease } from '#lib/server/scoring/scorer.js';
+import { compareWithLibraryFile } from '#lib/server/library/compare-library-file.js';
+import { withProbeRun } from '#lib/server/library/probe-run.js';
 import { buildExistingAttrs } from '#lib/server/scoring/utils.js';
 import type { ScoringProfile } from '#lib/server/scoring/types.js';
 import { qualityFilter } from '#lib/server/quality/index.js';
@@ -599,6 +601,13 @@ export class MonitoringSearchService {
 		signal?: AbortSignal,
 		options: MissingSearchOptions = {}
 	): Promise<SearchResults> {
+		return withProbeRun(signal, () => this.runMissingMoviesSearch(signal, options));
+	}
+
+	private async runMissingMoviesSearch(
+		signal: AbortSignal | undefined,
+		options: MissingSearchOptions
+	): Promise<SearchResults> {
 		logger.info('[MonitoringSearch] Starting missing movies search');
 
 		if (await isAutoSearchGloballyPaused()) {
@@ -1080,6 +1089,13 @@ export class MonitoringSearchService {
 	async searchMissingEpisodes(
 		signal?: AbortSignal,
 		options: MissingSearchOptions = {}
+	): Promise<SearchResults> {
+		return withProbeRun(signal, () => this.runMissingEpisodesSearch(signal, options));
+	}
+
+	private async runMissingEpisodesSearch(
+		signal: AbortSignal | undefined,
+		options: MissingSearchOptions
 	): Promise<SearchResults> {
 		logger.info('[MonitoringSearch] Starting missing episodes search with cascading strategy');
 
@@ -1777,6 +1793,10 @@ export class MonitoringSearchService {
 	 * @param options.dryRun - If true, don't grab - just log what would happen
 	 */
 	async searchForUpgrades(options: UpgradeSearchOptions = {}): Promise<SearchResults> {
+		return withProbeRun(options.signal, () => this.runUpgradeSearch(options));
+	}
+
+	private async runUpgradeSearch(options: UpgradeSearchOptions): Promise<SearchResults> {
 		const cutoffUnmetOnly = options.cutoffUnmetOnly ?? true; // Default to legacy behavior
 		const signal = options.signal;
 		const dryRun = options.dryRun ?? false;
@@ -2484,14 +2504,22 @@ export class MonitoringSearchService {
 
 				// Get comparison details for dry-run
 				if (dryRun && profile) {
-					const comparison = isUpgrade(existingFileName, release.title, profile, {
-						existingAttrs: context.existingFile
-							? buildExistingAttrs(context.existingFile)
-							: undefined,
-						minimumImprovement: movie.scoringProfile?.minScoreIncrement || 0,
-						allowSidegrade: false,
-						candidateSizeBytes: release.size
-					});
+					const comparison = await compareWithLibraryFile(
+						'movie',
+						judgedFile,
+						release.title,
+						profile,
+						{
+							minimumImprovement: movie.scoringProfile?.minScoreIncrement || 0,
+							allowSidegrade: false,
+							candidateSizeBytes: release.size
+						}
+					);
+					// The comparison may have probed the file.
+					existingScore = comparison.existing.totalScore;
+					existingBreakdown = Object.fromEntries(
+						Object.entries(comparison.existing.breakdown).map(([k, v]) => [k, v.score])
+					);
 
 					const candidateBreakdown = Object.fromEntries(
 						Object.entries(comparison.candidate.breakdown).map(([k, v]) => [k, v.score])
@@ -2522,6 +2550,8 @@ export class MonitoringSearchService {
 						};
 						if (comparison.isUpgrade) {
 							wouldGrabReason = 'Upgrade accepted';
+						} else if (comparison.languageReason) {
+							wouldGrabReason = comparison.languageReason;
 						} else if (comparison.existingUnidentified) {
 							wouldGrabReason =
 								describeRejectionReason(RejectionReason.EXISTING_FILE_UNIDENTIFIED) ??
@@ -2861,14 +2891,22 @@ export class MonitoringSearchService {
 
 				// Get comparison details for dry-run
 				if (dryRun && profile) {
-					const comparison = isUpgrade(existingFileName, release.title, profile, {
-						existingAttrs: context.existingFile
-							? buildExistingAttrs(context.existingFile)
-							: undefined,
-						minimumImprovement: seriesData.scoringProfile?.minScoreIncrement || 0,
-						allowSidegrade: false,
-						candidateSizeBytes: release.size
-					});
+					const comparison = await compareWithLibraryFile(
+						'episode',
+						judgedFile,
+						release.title,
+						profile,
+						{
+							minimumImprovement: seriesData.scoringProfile?.minScoreIncrement || 0,
+							allowSidegrade: false,
+							candidateSizeBytes: release.size
+						}
+					);
+					// The comparison may have probed the file.
+					existingScore = comparison.existing.totalScore;
+					existingBreakdown = Object.fromEntries(
+						Object.entries(comparison.existing.breakdown).map(([k, v]) => [k, v.score])
+					);
 
 					const candidateBreakdown = Object.fromEntries(
 						Object.entries(comparison.candidate.breakdown).map(([k, v]) => [k, v.score])
@@ -2899,6 +2937,8 @@ export class MonitoringSearchService {
 						};
 						if (comparison.isUpgrade) {
 							wouldGrabReason = 'Upgrade accepted';
+						} else if (comparison.languageReason) {
+							wouldGrabReason = comparison.languageReason;
 						} else if (comparison.existingUnidentified) {
 							wouldGrabReason =
 								describeRejectionReason(RejectionReason.EXISTING_FILE_UNIDENTIFIED) ??
@@ -3073,6 +3113,13 @@ export class MonitoringSearchService {
 	 * @param signal - Optional AbortSignal for cancellation support
 	 */
 	async searchNewEpisodes(intervalHours: number, signal?: AbortSignal): Promise<SearchResults> {
+		return withProbeRun(signal, () => this.runNewEpisodesSearch(intervalHours, signal));
+	}
+
+	private async runNewEpisodesSearch(
+		intervalHours: number,
+		signal?: AbortSignal
+	): Promise<SearchResults> {
 		logger.info({ intervalHours }, '[MonitoringSearch] Starting new episode search');
 
 		if (await isAutoSearchGloballyPaused()) {

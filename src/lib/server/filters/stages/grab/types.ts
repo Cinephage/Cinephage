@@ -1,4 +1,5 @@
 import type { GrabReason } from '#lib/types/grab-reason.js';
+import type { ProbedMediaInfo } from '#lib/server/languages/language-shortfall.js';
 import type { ScoringProfile, ScoringResult } from '#lib/server/scoring/types.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
@@ -57,6 +58,9 @@ export interface ExistingFile {
 	episodeIds?: string[] | null;
 	/** Set for a file whose title makes a disproved audio claim, see `markMislabelledFiles`. */
 	probedAudioLanguages?: string[];
+	/** Result of the last probe; none for a file that was never probed. */
+	mediaInfo?: ProbedMediaInfo;
+	isPlaceholder?: boolean | null;
 }
 
 export interface MovieTarget {

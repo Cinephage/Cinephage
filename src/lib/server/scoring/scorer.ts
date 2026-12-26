@@ -13,10 +13,11 @@ import type {
 	ScoredFormat,
 	ScoreBreakdown,
 	ReleaseAttributes,
+	CustomFormat,
 	SizeValidationContext
 } from './types.js';
-import { matchFormats, extractAttributes } from './matcher.js';
-import { getActiveFormats } from './formats/registry.js';
+import { evaluateFormat, matchFormats, extractAttributes } from './matcher.js';
+import { getActiveFormats, readsLanguages } from './formats/registry.js';
 import { ALL_HDR_FORMATS } from './formats/hdr.js';
 import { BANNED_SCORE } from './types.js';
 import { ReleaseParser } from '../indexers/parser/ReleaseParser.js';
@@ -44,6 +45,7 @@ export function parseRelease(releaseName: string): ReleaseAttributes {
  * @param fileSizeBytes - Optional file size in bytes for size filtering
  * @param sizeContext - Optional context for media-specific size validation
  * @param protocol - Optional protocol type (torrent, usenet, streaming) for filtering
+ * @param detected - Optional formats to score instead of those that match the attributes
  */
 export function scoreRelease(
 	releaseName: string,
@@ -51,7 +53,8 @@ export function scoreRelease(
 	attributes?: ReleaseAttributes,
 	fileSizeBytes?: number,
 	sizeContext?: SizeValidationContext,
-	protocol?: 'torrent' | 'usenet' | 'streaming'
+	protocol?: 'torrent' | 'usenet' | 'streaming',
+	detected?: MatchedFormat[]
 ): ScoringResult {
 	// 1. Extract attributes if not provided
 	const attrs = attributes ?? parseRelease(releaseName);
@@ -59,7 +62,7 @@ export function scoreRelease(
 	// 2. Match all formats against the release. This is the full detection
 	//    set: required-format checks, bans and the UI all read it, so it must
 	//    not be collapsed.
-	const detectedFormats = matchFormats(attrs, getActiveFormats());
+	const detectedFormats = detected ?? matchFormats(attrs, getActiveFormats());
 
 	// 3. Collapse mutually exclusive formats (HDR) for scoring only. A
 	//    DV+HDR10+ release is one HDR pick, not two - but collapsing the
@@ -469,6 +472,109 @@ export function isSameReleaseTitle(a: string, b: string): boolean {
 	return normalized !== '' && normalized === words(b);
 }
 
+/** The audio languages of an existing file, from its probe. */
+interface ExistingAudio {
+	languages: string[];
+	/** False when the file may have languages that are not listed. */
+	complete: boolean;
+	/** Whether the file is known by a release title, not by the name of a library file. */
+	isReleaseTitle: boolean;
+}
+
+function knowsLanguages(attrs: ReleaseAttributes, audio: ExistingAudio): boolean {
+	const titleNamesLanguage = attrs.languages.some((token) => token !== 'multi' && token !== 'orig');
+	return audio.complete || (audio.isReleaseTitle && titleNamesLanguage);
+}
+
+/**
+ * The formats of an existing file when its probed languages count next to those
+ * its name claims.
+ *
+ * Decided per format, and always in favour of the file: a language that is
+ * wanted counts if the name or the probe has it, a penalty or a ban only if
+ * both agree. A file that scored lower for its probe could be replaced by a
+ * release that is no better but keeps silent about the language, again and
+ * again.
+ *
+ * A file whose languages are unknown gets the benefit of the doubt: every
+ * wanted language that it could have counts, and no penalty or ban. It may have
+ * all of them, and a release without one must not take its place.
+ */
+function detectWithAudio(
+	attrs: ReleaseAttributes,
+	probed: string[],
+	unknown: boolean,
+	profile: ScoringProfile
+): MatchedFormat[] {
+	const languages = [
+		...new Set([...attrs.languages, ...probed, ...(probed.length > 1 ? ['multi'] : [])])
+	];
+	const byName = matchFormats(attrs, getActiveFormats());
+	const byProbe = matchFormats({ ...attrs, languages }, getActiveFormats());
+	const nameIds = new Set(byName.map(({ format }) => format.id));
+	const probeIds = new Set(byProbe.map(({ format }) => format.id));
+	const score = ({ format }: Pick<MatchedFormat, 'format'>) => profile.formatScores[format.id] ?? 0;
+
+	if (unknown) {
+		return [
+			...byName.filter((match) => !readsLanguages(match.format)),
+			...getActiveFormats()
+				.filter((format) => readsLanguages(format) && score({ format }) > 0)
+				.filter((format) => matchesApartFromLanguage(format, attrs))
+				.map((format) => ({ format, conditionResults: evaluateFormat(format, attrs).results }))
+		];
+	}
+
+	return [
+		...byName.filter(
+			(match) => !readsLanguages(match.format) || score(match) >= 0 || probeIds.has(match.format.id)
+		),
+		...byProbe.filter((match) => !nameIds.has(match.format.id) && score(match) > 0)
+	];
+}
+
+/** Whether a format would match if only its language conditions were fulfilled. */
+function matchesApartFromLanguage(format: CustomFormat, attrs: ReleaseAttributes): boolean {
+	const isLanguage = ({ type }: CustomFormat['conditions'][number]) => type === 'language';
+	// One fulfilled condition is enough for those that are not required.
+	const fulfilsOptional = format.conditions.some((c) => isLanguage(c) && !c.required);
+	const conditions = format.conditions.filter(
+		(c) => !isLanguage(c) && (c.required || !fulfilsOptional)
+	);
+	return evaluateFormat({ ...format, conditions }, attrs).matches;
+}
+
+/** The part of a score that comes from formats that read languages. */
+function languageScore(result: ScoringResult): number {
+	return result.matchedFormats
+		.filter(({ format }) => readsLanguages(format))
+		.reduce((sum, { score }) => sum + score, 0);
+}
+
+/** Languages that a file has, or counts as having, and the candidate lacks, as far as they are scored. */
+function lostLanguages(existing: ScoringResult, candidate: ScoringResult): string[] {
+	const candidateIds = new Set(candidate.matchedFormats.map(({ format }) => format.id));
+	const languages = (formats: ScoredFormat[], negated: boolean) =>
+		formats.flatMap(({ format }) =>
+			format.conditions
+				.filter((c) => c.type === 'language' && Boolean(c.negate) === negated)
+				.flatMap((c) => c.language ?? [])
+		);
+	return [
+		...new Set([
+			...languages(
+				existing.matchedFormats.filter(({ format }) => !candidateIds.has(format.id)),
+				false
+			),
+			// A penalty for "not German" says that German is wanted, too.
+			...languages(
+				candidate.matchedFormats.filter(({ score }) => score < 0),
+				true
+			)
+		])
+	];
+}
+
 /**
  * Check if a release is an upgrade over an existing one.
  *
@@ -480,6 +586,13 @@ export function isSameReleaseTitle(a: string, b: string): boolean {
  * When only the release group is missing, as in `Movie (2020) Bluray-1080p`,
  * the candidate gets no credit for its own group: the file may well come from
  * the same one, so that credit alone must not replace it.
+ *
+ * `existingAudio` is what the probe knows about the languages of the file, see
+ * {@link detectWithAudio}. While the file may have other languages and its name
+ * does not say, it counts as having every wanted one. If only that turns the
+ * candidate down, `possiblyLost` is set to the wanted languages it lacks.
+ *
+ * `improvement` is always a finite number, also over a banned file.
  */
 export function isUpgrade(
 	existingRelease: string,
@@ -494,6 +607,7 @@ export function isUpgrade(
 		candidateSizeBytes?: number;
 		existingProtocol?: 'torrent' | 'usenet' | 'streaming';
 		candidateProtocol?: 'torrent' | 'usenet' | 'streaming';
+		existingAudio?: ExistingAudio;
 	} = {}
 ): {
 	isUpgrade: boolean;
@@ -502,6 +616,13 @@ export function isUpgrade(
 	candidate: ScoringResult;
 	/** True when the existing name did not identify a release (resolution-only comparison). */
 	existingUnidentified?: boolean;
+	/** Set when the candidate lost only because the languages of the file are unknown. */
+	possiblyLost?: string[];
+	/**
+	 * Set when an unidentified file is kept from a higher resolution because the
+	 * candidate loses more points for languages than it gains for the resolution.
+	 */
+	lost?: string[];
 } {
 	const { minimumImprovement = 0, allowSidegrade = false } = options;
 
@@ -513,14 +634,20 @@ export function isUpgrade(
 			? { ...options.existingAttrs, languages: parseRelease(existingRelease).languages }
 			: options.existingAttrs;
 
+	const nameAttrs = existingAttrs ?? parseRelease(existingRelease);
+	const audio = options.existingAudio;
+	const audioUnknown = audio !== undefined && !knowsLanguages(nameAttrs, audio);
 	const existing = scoreRelease(
 		existingRelease,
 		profile,
-		existingAttrs,
+		nameAttrs,
 		options.existingSizeBytes,
 		undefined,
-		options.existingProtocol
+		options.existingProtocol,
+		audio && detectWithAudio(nameAttrs, audio.languages, audioUnknown, profile)
 	);
+	// A banned file scores -Infinity, which cannot be calculated with.
+	const existingScore = existing.isBanned ? BANNED_SCORE : existing.totalScore;
 	const candidate = scoreRelease(
 		candidateRelease,
 		profile,
@@ -547,7 +674,7 @@ export function isUpgrade(
 		if (RESOLUTION_ORDER[candidateRes] < RESOLUTION_ORDER[existingRes]) {
 			return {
 				isUpgrade: false,
-				improvement: candidate.totalScore - existing.totalScore,
+				improvement: candidate.totalScore - existingScore,
 				existing,
 				candidate
 			};
@@ -566,34 +693,51 @@ export function isUpgrade(
 	const groupCredit = existingGroupUnknown
 		? Math.max(0, candidate.breakdown.releaseGroupTier.score)
 		: 0;
-	const improvement = candidate.totalScore - existing.totalScore - groupCredit;
+	const improvement = candidate.totalScore - existingScore - groupCredit;
 
 	if (!existingIsStreaming && !isIdentifiableRelease(existingRelease)) {
 		const existingRank = RESOLUTION_ORDER[existing.resolution] ?? 0;
 		const candidateRank = RESOLUTION_ORDER[candidate.resolution] ?? 0;
+		// An unknown existing resolution gives nothing to compare against:
+		// grabbing on that would re-download the file on every search.
+		const isHigher = existingRank > 0 && candidateRank > existingRank;
+		// The languages are known apart from the name, so they can still be weighed.
+		const languageLoss = audio ? languageScore(existing) - languageScore(candidate) : 0;
+		const resolutionGain =
+			candidate.breakdown.resolution.score - existing.breakdown.resolution.score;
+		const isWorthIt = languageLoss <= 0 || resolutionGain > languageLoss;
 		return {
-			// An unknown existing resolution gives nothing to compare against:
-			// grabbing on that would re-download the file on every search.
-			isUpgrade: existingRank > 0 && candidateRank > existingRank,
+			isUpgrade: isHigher && isWorthIt,
 			improvement,
 			existing,
 			candidate,
-			existingUnidentified: true
+			existingUnidentified: true,
+			...(isHigher &&
+				!isWorthIt && {
+					[audioUnknown ? 'possiblyLost' : 'lost']: lostLanguages(existing, candidate)
+				})
 		};
 	}
 
-	let isUpgradeResult: boolean;
-	if (allowSidegrade) {
-		isUpgradeResult = improvement >= minimumImprovement;
-	} else {
-		isUpgradeResult = improvement > minimumImprovement;
+	const isEnough = (gain: number) =>
+		allowSidegrade ? gain >= minimumImprovement : gain > minimumImprovement;
+	const isUpgradeResult = isEnough(improvement);
+
+	let possiblyLost: string[] | undefined;
+	if (audioUnknown && !isUpgradeResult) {
+		const byName = scoreRelease(existingRelease, profile, nameAttrs);
+		const nameScore = byName.isBanned ? BANNED_SCORE : byName.totalScore;
+		if (isEnough(candidate.totalScore - nameScore - groupCredit)) {
+			possiblyLost = lostLanguages(existing, candidate);
+		}
 	}
 
 	return {
 		isUpgrade: isUpgradeResult,
 		improvement,
 		existing,
-		candidate
+		candidate,
+		...(possiblyLost && { possiblyLost })
 	};
 }
 

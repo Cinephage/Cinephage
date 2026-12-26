@@ -1,7 +1,6 @@
 import type { DecisionStage, StageResult } from '../../types.js';
 import type { GrabDecisionContext, ExistingFile, UpgradeStatus } from './types.js';
-import { isUpgrade } from '#lib/server/scoring/scorer.js';
-import { buildExistingAttrs } from '#lib/server/scoring/utils.js';
+import { compareWithLibraryFile } from '#lib/server/library/compare-library-file.js';
 import {
 	effectiveBuckets,
 	isMultiQualityMode,
@@ -67,7 +66,10 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 		return this.evaluateMultiFile(ctx);
 	}
 
-	private evaluateSingleFile(ctx: GrabDecisionContext, existing: ExistingFile): StageResult {
+	private async evaluateSingleFile(
+		ctx: GrabDecisionContext,
+		existing: ExistingFile
+	): Promise<StageResult> {
 		const { release, profile, options } = ctx;
 
 		const isStreamingExisting = existing.relativePath.endsWith('.strm');
@@ -87,13 +89,10 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 			return { accepted: true, details: { upgradeStatus: 'upgrade' } };
 		}
 
-		const existingAttrs = buildExistingAttrs(existing);
-		const existingTitle = existing.sceneName ?? existing.relativePath;
-
-		const result = isUpgrade(existingTitle, release.title, profile, {
+		const kind = ctx.target.type === 'movie' ? 'movie' : 'episode';
+		const result = await compareWithLibraryFile(kind, existing, release.title, profile, {
 			minimumImprovement: profile.minScoreIncrement,
 			allowSidegrade: options.allowSidegrade,
-			existingAttrs,
 			candidateSizeBytes: release.size,
 			existingSizeBytes: existing.size ?? undefined,
 			candidateProtocol: release.protocol
@@ -112,7 +111,9 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 		if (!result.isUpgrade) {
 			return {
 				accepted: false,
-				reason: `Not an upgrade (candidate: ${result.candidate.totalScore}, existing: ${result.existing.totalScore}, improvement: ${result.improvement})`,
+				reason:
+					result.languageReason ??
+					`Not an upgrade (candidate: ${result.candidate.totalScore}, existing: ${result.existing.totalScore}, improvement: ${result.improvement})`,
 				details: { rejectionType: 'not_upgrade', upgradeStatus }
 			};
 		}
@@ -120,7 +121,7 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 		return { accepted: true, details: { upgradeStatus } };
 	}
 
-	private evaluateMultiFile(ctx: GrabDecisionContext): StageResult {
+	private async evaluateMultiFile(ctx: GrabDecisionContext): Promise<StageResult> {
 		const { release, existingFiles, profile, options, target } = ctx;
 
 		const targetEpisodeIds =
@@ -140,6 +141,7 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 		let unchanged = 0;
 		let downgraded = 0;
 		let newEpisodes = 0;
+		let unknownLanguages = 0;
 
 		for (const episodeId of episodeIdSet) {
 			const existing = fileByEpisode.get(episodeId);
@@ -149,18 +151,15 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 				continue;
 			}
 
-			const existingAttrs = buildExistingAttrs(existing);
-			const existingTitle = existing.sceneName ?? existing.relativePath;
-
-			const result = isUpgrade(existingTitle, release.title, profile, {
+			const result = await compareWithLibraryFile('episode', existing, release.title, profile, {
 				minimumImprovement: profile.minScoreIncrement,
 				allowSidegrade: options.allowSidegrade,
-				existingAttrs,
 				candidateSizeBytes: release.size,
 				existingSizeBytes: existing.size ?? undefined,
 				candidateProtocol: release.protocol
 			});
 
+			if (result.possiblyLost) unknownLanguages++;
 			if (result.isUpgrade) {
 				improved++;
 			} else if (result.improvement < 0) {
@@ -180,7 +179,9 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 		if (!isMajorityBenefit) {
 			return {
 				accepted: false,
-				reason: `Not enough episodes benefit (${benefitCount}/${total} improved)`,
+				reason:
+					`Not enough episodes benefit (${benefitCount}/${total} improved)` +
+					(unknownLanguages > 0 ? `; ${unknownLanguages} kept: languages of the file unknown` : ''),
 				details: {
 					rejectionType: 'not_upgrade',
 					upgradeStatus,
