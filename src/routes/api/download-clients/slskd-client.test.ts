@@ -1,6 +1,6 @@
 /**
- * The download client dialog offers slskd, so the create and update routes
- * must accept it. Real route handlers and manager on a test
+ * The download client dialog offers slskd, so the create, update and test
+ * routes must work for it. Real route handlers and manager on a test
  * database; only the HTTP calls to the client are mocked.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,6 +31,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 
 const { POST } = await import('./+server');
 const { PUT } = await import('./[id]/+server');
+const { POST: testBeforeSave } = await import('./test/+server');
 const { POST: testSaved } = await import('./[id]/test/+server');
 
 /** What the dialog holds for a new slskd client. */
@@ -73,6 +74,22 @@ function body(form: Partial<DownloadClientFormState>, mode: 'add' | 'edit') {
 		false,
 		mode
 	) as DownloadClientFormData;
+}
+
+/** The request the settings page sends for "Test connection". */
+function testBody(data: DownloadClientFormData, id?: string) {
+	return {
+		id,
+		implementation: data.implementation,
+		host: data.host,
+		port: data.port,
+		useSsl: data.useSsl,
+		urlBase: data.urlBase,
+		mountMode: data.mountMode,
+		username: data.username || null,
+		password: data.password || null,
+		apiToken: data.apiToken || null
+	};
 }
 
 const create = (data: unknown) => callHandler(POST, 'POST', data, { auth: 'admin' });
@@ -137,9 +154,60 @@ describe('slskd in the download client API', () => {
 		expect(testDb.db.select().from(downloadClients).all()).toMatchObject([{ port: 5031 }]);
 		expect(await savedClientUses(id, 'slskd-key')).toMatchObject({ success: true });
 	});
+
+	it('tests a new client with the typed API key', async () => {
+		const fetchMock = fakeSlskd('slskd-key');
+
+		const response = await callHandler(testBeforeSave, 'POST', testBody(body({}, 'add')));
+
+		expect(response.data).toMatchObject({ success: true });
+		expect(String(fetchMock.mock.calls[0][0])).toBe('http://localhost:5030/api/v0/application');
+	});
+
+	it('tests a changed API key while editing', async () => {
+		await createSlskd();
+		fakeSlskd('new-key');
+
+		const data = body({ password: 'new-key' }, 'edit');
+		// The page sends no id when a new key was typed.
+		const response = await callHandler(testBeforeSave, 'POST', testBody(data));
+
+		expect(response.data).toMatchObject({ success: true });
+	});
+
+	it('tests an edited client with the stored API key', async () => {
+		const id = await createSlskd();
+		fakeSlskd('slskd-key');
+
+		const data = body({ password: '' }, 'edit');
+		const response = await callHandler(testBeforeSave, 'POST', testBody(data, id));
+		const saved = await callHandler(testSaved, 'POST', undefined, { params: { id } });
+
+		expect(response.data).toMatchObject({ success: true });
+		expect(saved.data).toMatchObject({ success: true });
+	});
+
+	it('reports a wrong API key', async () => {
+		fakeSlskd('another-key');
+
+		const response = await callHandler(testBeforeSave, 'POST', testBody(body({}, 'add')));
+
+		expect(response.data).toMatchObject({ success: false });
+	});
 });
 
 describe('other download clients', () => {
+	it('tests a new SABnzbd client with the typed API key', async () => {
+		const fetchMock = vi.fn(async () => new Response('', { status: 401 }));
+		vi.stubGlobal('fetch', fetchMock);
+
+		const data = body({ implementation: 'sabnzbd', port: 8080, password: 'sab-key' }, 'add');
+		await callHandler(testBeforeSave, 'POST', testBody(data));
+
+		const calls = fetchMock.mock.calls as unknown as [string | URL][];
+		expect(String(calls[0]?.[0])).toContain('apikey=sab-key');
+	});
+
 	it.each(['sabnzbd', 'qbittorrent', 'torbox'] as const)(
 		'still creates and updates %s',
 		async (implementation) => {
