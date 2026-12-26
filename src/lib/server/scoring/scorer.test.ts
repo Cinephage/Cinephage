@@ -7,7 +7,13 @@ vi.mock('./formats/registry.js', () => ({
 	invalidateFormatCache: () => {}
 }));
 
-import { scoreRelease, isUpgrade, isIdentifiableRelease, parseRelease } from './scorer';
+import {
+	scoreRelease,
+	isUpgrade,
+	isIdentifiableRelease,
+	isSameReleaseTitle,
+	parseRelease
+} from './scorer';
 import { DEFAULT_PROFILES, BALANCED_PROFILE } from './profiles';
 import { BANNED_SCORE } from './types';
 import type { ScoringProfile } from './types';
@@ -726,6 +732,42 @@ describe('Upgrade Detection - existing file without a release name', () => {
 		expect(isIdentifiableRelease('The Mummy (1999) - 720p')).toBe(false);
 	});
 
+	it.each([
+		'The Mummy.mkv',
+		'Spider-Man.mkv',
+		'The Mummy (1999)-cd1.mkv',
+		'The Mummy (1999) [imdbid-tt0120616].mkv',
+		'The Mummy (1999) [imdbid-tt0120616] [720p].mkv',
+		'Season 01/Show - S01E01.mkv',
+		'Season 01/Show S01E01.mkv',
+		'Season 01/Show - S01E01-E02.mkv',
+		'The Office (US) - S01E01.mkv'
+	])('does not take the end of the library name "%s" for a release group', (name) => {
+		expect(isIdentifiableRelease(name)).toBe(false);
+		const result = isUpgrade(name, bluray720, BALANCED_PROFILE, { existingAttrs: attrs720 });
+		expect(result.existingUnidentified).toBe(true);
+		expect(result.isUpgrade).toBe(false);
+	});
+
+	it.each(['Web of Lies (2009).mkv', 'Cam (2018).mkv', 'Web Show - S01E02 - Pilot.mkv'])(
+		'does not take a word of the title "%s" for a source',
+		(name) => {
+			expect(isIdentifiableRelease(name)).toBe(false);
+			expect(isUpgrade(name, bluray720, BALANCED_PROFILE).isUpgrade).toBe(false);
+		}
+	);
+
+	it.each([
+		'Web.of.Lies.2009.720p.WEBRip.x264-GRP',
+		'Movie.2020.1080p.x265-GRP',
+		'[SubsPlease] Show - 01 (1080p)',
+		'Show.S01E01.HDTV',
+		'Movie 720p BluRay',
+		'The.Mummy.1999.CAM.x264-GRP'
+	])('still identifies "%s"', (name) => {
+		expect(isIdentifiableRelease(name)).toBe(true);
+	});
+
 	it('does not call a same-resolution release an upgrade over a clean-named file', () => {
 		const result = isUpgrade('The Mummy (1999).mkv', bluray720, BALANCED_PROFILE, {
 			existingAttrs: attrs720
@@ -791,10 +833,63 @@ describe('Upgrade Detection - existing file without a release name', () => {
 			expect(result.isUpgrade).toBe(true);
 		});
 
+		it.each([
+			'The Mummy (1999) [imdbid-tt0120616] [Bluray-720p].mkv',
+			'The Mummy (1999) [Bluray-720p] [imdbid-tt0120616].mkv'
+		])('does not take the IMDb id in "%s" for a known group', (name) => {
+			const known = 'The.Mummy.1999.720p.BluRay-DON';
+			const options = { minimumImprovement: BALANCED_PROFILE.minScoreIncrement };
+			// From the name alone, and with the group as a library scan stores it.
+			const scanned = { ...parseRelease(name), releaseGroup: 'tt0120616' };
+			for (const existingAttrs of [undefined, scanned]) {
+				const result = isUpgrade(name, known, BALANCED_PROFILE, { ...options, existingAttrs });
+				expect(result.candidate.breakdown.releaseGroupTier.score).toBeGreaterThan(20);
+				expect(result.isUpgrade).toBe(false);
+			}
+		});
+
 		it('still holds a poor group against the new release', () => {
 			const poor = 'The.Mummy.1999.1080p.BluRay.x264-YIFY';
 			const result = isUpgrade(renamed, poor, BALANCED_PROFILE);
 			expect(result.improvement).toBe(result.candidate.totalScore - result.existing.totalScore);
 		});
+	});
+});
+
+describe('isSameReleaseTitle', () => {
+	const title = 'Movie.2024.German.DL.1080p.WEB-DL.DD5.1.H.264-GRP';
+
+	it.each([
+		['other separators', 'Movie 2024 German DL 1080p WEB DL DD5 1 H 264 GRP'],
+		['underscores and case', 'movie_2024_german_dl_1080p_web-dl_dd5.1_h.264-grp'],
+		['brackets around words', 'Movie (2024) German DL [1080p] WEB-DL DD5.1 H.264-GRP'],
+		['a site tag at the end', `${title}[rartv]`],
+		['a site domain at the end', `${title} [eztv.re]`],
+		['a site domain in front', `[ www.example.org ] - ${title}`],
+		['a file extension', `${title}.mkv`],
+		['a path to the file', `Movie (2024)/${title}.mkv`]
+	])('sees through %s', (_label, variant) => {
+		expect(isSameReleaseTitle(title, variant)).toBe(true);
+		expect(isSameReleaseTitle(variant, title)).toBe(true);
+	});
+
+	it.each([
+		['group', title, title.replace('GRP', 'GRP2')],
+		['resolution', title, title.replace('1080p', '2160p')],
+		['language', title, title.replace('German', 'French')],
+		['source', title, title.replace('WEB-DL', 'WEBRip')],
+		['year', title, title.replace('2024', '2023')],
+		['revision', title, title.replace('1080p', 'PROPER.1080p')],
+		['bracketed revision', title, `${title}[REPACK]`],
+		['bracketed language', title, `${title}[Dubbed]`],
+		['missing group', title, title.replace('-GRP', '')],
+		['episode', 'Show.S01E01.1080p.WEB.h264-GRP', 'Show.S01E02.1080p.WEB.h264-GRP'],
+		['episode and its pack', 'Show.S01E01.1080p.WEB.h264-GRP', 'Show.S01.1080p.WEB.h264-GRP'],
+		['fansub group', '[GroupA] Show - 01 [1080p]', '[GroupB] Show - 01 [1080p]'],
+		['bracketed quality', '[Group] Show - 01 [1080p]', '[Group] Show - 01 [720p]'],
+		['bracketed audio', 'Show - 01 [AAC2.0]', 'Show - 01 [DDP5.1]'],
+		['nothing left to compare', '[eztv.re]', '[rartv]']
+	])('keeps releases apart that differ in: %s', (_label, a, b) => {
+		expect(isSameReleaseTitle(a, b)).toBe(false);
 	});
 });

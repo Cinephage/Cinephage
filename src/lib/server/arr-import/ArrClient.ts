@@ -87,6 +87,7 @@ export interface ArrSeries extends ArrTitle {
 	seriesType?: string;
 	seasonFolder?: boolean;
 	monitorNewItems?: string;
+	seasons?: { seasonNumber: number; monitored?: boolean }[];
 	statistics?: { episodeFileCount?: number };
 }
 

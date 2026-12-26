@@ -1885,6 +1885,8 @@ export const importOperations = sqliteTable(
 /**
  * When a movie or episode was last searched automatically because its
  * download died (`movie:<id>` / `episode:<id>`): at most once per item per day.
+ * The recovery of a failed import adds one row per replaced download, with the
+ * queue id behind a `#` (see import-recovery.ts), and counts them.
  */
 export const deadDownloadSearches = sqliteTable('dead_download_searches', {
 	targetKey: text('target_key').primaryKey(),
@@ -4670,7 +4672,7 @@ export const importFailures = sqliteTable(
 		destinationPath: text('destination_path'),
 		// 'path_resolution' | 'dangerous_files' | 'disk_space' | 'root_folder' | 'library_entity' | 'transfer' | 'max_retries'
 		failureStage: text('failure_stage').notNull(),
-		// 'path_unavailable' | 'library_entity_missing' | 'root_folder_unavailable' | 'insufficient_disk_space' | 'dangerous_files_detected' | 'transfer_failed' | 'max_retries_exceeded' | 'archive_only'
+		// 'path_unavailable' | 'library_entity_missing' | 'root_folder_unavailable' | 'insufficient_disk_space' | 'dangerous_files_detected' | 'transfer_failed' | 'max_retries_exceeded' | 'archive_only' | 'audio_language_loss' | 'release_fault'
 		reason: text('reason').notNull(),
 		reasonDetail: text('reason_detail'),
 		dangerousFiles: text('dangerous_files', { mode: 'json' }).$type<

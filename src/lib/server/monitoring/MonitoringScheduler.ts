@@ -23,6 +23,10 @@ import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContex
 import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import {
+	IMPORT_RECOVERY_SETTING_KEY,
+	parseImportRecoveryEnabled
+} from '#lib/server/downloadClients/monitoring/import-recovery.js';
+import {
 	DEAD_TORRENT_SETTING_KEYS,
 	parseDeadTorrentSettings,
 	parseStalledSetting,
@@ -126,6 +130,8 @@ export interface MonitoringSettings {
 	deadTorrentNoProgressMinutes: number;
 	deadTorrentStrikes: number;
 	deadTorrentPrivateAction: DeadTorrentPrivateAction;
+	/** Replace finished downloads whose release is proven to be at fault (default false). */
+	importRecoveryEnabled: boolean;
 }
 
 /**
@@ -137,6 +143,8 @@ export interface TaskResult {
 	itemsGrabbed: number;
 	errors: number;
 	executedAt: Date;
+	/** Task-specific counts, kept in the task history next to the ones above */
+	details?: Record<string, number>;
 }
 
 /**
@@ -387,6 +395,9 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				settingsMap.get('stalled_download_blocklist_hours'),
 				STALLED_DOWNLOAD_DEFAULTS.blocklistHours
 			),
+			importRecoveryEnabled: parseImportRecoveryEnabled(
+				settingsMap.get(IMPORT_RECOVERY_SETTING_KEY)
+			),
 			...(() => {
 				const dead = parseDeadTorrentSettings((key) => settingsMap.get(key));
 				return {
@@ -507,6 +518,12 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			if (value !== undefined) {
 				updates.push({ key: DEAD_TORRENT_SETTING_KEYS[field], value: String(value) });
 			}
+		}
+		if (settings.importRecoveryEnabled !== undefined) {
+			updates.push({
+				key: IMPORT_RECOVERY_SETTING_KEY,
+				value: String(settings.importRecoveryEnabled)
+			});
 		}
 
 		// Insert or update each setting
@@ -873,7 +890,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					await taskHistoryService.completeTask(ctx.historyId, {
 						itemsProcessed: result.itemsProcessed,
 						itemsGrabbed: result.itemsGrabbed,
-						errors: result.errors
+						errors: result.errors,
+						...result.details
 					});
 				} catch (historyError) {
 					logger.warn(
@@ -1199,7 +1217,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					await taskHistoryService.completeTask(ctx.historyId, {
 						itemsProcessed: result.itemsProcessed,
 						itemsGrabbed: result.itemsGrabbed,
-						errors: result.errors
+						errors: result.errors,
+						...result.details
 					});
 				} catch (historyError) {
 					logger.warn(

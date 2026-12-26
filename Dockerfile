@@ -27,7 +27,7 @@ COPY static ./static
 COPY data ./data
 COPY messages ./messages
 COPY project.inlang ./project.inlang
-COPY scripts/fix-tv-subtitle-paths.js scripts/reset-admin-password.js ./scripts/
+COPY scripts/fix-tv-subtitle-paths.js scripts/reset-admin-password.js scripts/install-stack.js ./scripts/
 COPY server.js tsconfig.json vite.config.ts ./
 
 # URL prefix to serve the app under, e.g. /cinephage (empty = served at /).

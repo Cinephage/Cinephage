@@ -140,3 +140,6 @@ docs/notes/
 
 # ESLint cache (npm run lint)
 .eslintcache
+
+# Browser tests (npm run test:browser)
+.playwright/

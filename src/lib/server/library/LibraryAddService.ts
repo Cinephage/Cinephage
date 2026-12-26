@@ -315,8 +315,10 @@ export async function triggerSeriesSearch(params: {
 	seriesId: string;
 	tmdbId: number;
 	title: string;
+	/** Set when only part of the series was asked for; nothing else is searched. */
+	episodeIds?: ReadonlySet<string>;
 }): Promise<SearchOnAddResult> {
-	const { seriesId, tmdbId, title } = params;
+	const { seriesId, tmdbId, title, episodeIds } = params;
 
 	const indexerManager = await getIndexerManager();
 	const seriesRow = await db.query.series.findFirst({
@@ -341,8 +343,10 @@ export async function triggerSeriesSearch(params: {
 	}
 
 	async function runSeriesSearch(): Promise<{ searched: number; found: number; grabbed: number }> {
-		const result = await searchOnAdd.searchForMissingEpisodes(seriesId);
-		if (result.summary.searched > 0) {
+		const result = await searchOnAdd.searchForMissingEpisodes(seriesId, undefined, { episodeIds });
+		// The series-wide fallback below ignores monitoring, so it could grab
+		// seasons outside the limit. Monitoring picks up what airs later.
+		if (episodeIds || result.summary.searched > 0) {
 			return {
 				searched: result.summary.searched,
 				found: result.summary.found,

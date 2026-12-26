@@ -9,6 +9,7 @@ import {
 	filterBlockedMedia,
 	getRequestStateMap
 } from '#lib/server/library/status.js';
+import { canRequestFromLibrary } from '#lib/server/requests/requestable.js';
 import { keywordBlocklistService } from '#lib/server/settings/KeywordBlocklistService.js';
 import { enrichWithReleaseDates } from '#lib/server/release-enrichment.js';
 
@@ -71,7 +72,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			...movie,
 			inLibrary: movieStatus[id]?.inLibrary ?? false,
 			hasFile: movieStatus[id]?.hasFile ?? false,
-			libraryId: movieStatus[id]?.libraryId
+			libraryId: movieStatus[id]?.libraryId,
+			requestable: await canRequestFromLibrary(locals.user, { mediaType: 'movie', tmdbId: id })
 		};
 
 		// Enrich recommendations, similar, and collection with library status

@@ -4,6 +4,7 @@ import { db } from '#lib/server/db/index.js';
 import { downloadQueue, episodes } from '#lib/server/db/schema.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import {
+	HASH_LOOKUP_LESS_DEBRID_PROVIDERS,
 	isDebridError,
 	type DebridAdapter,
 	type SubmissionInput
@@ -164,8 +165,14 @@ export class DebridHandler {
 		});
 	}
 
-	/** Retry a failed debrid row using its original client and source identity. */
-	async retry(queueItem: QueueRow): Promise<HandlerResult> {
+	/**
+	 * Retry a failed debrid row using its original client and source identity.
+	 * With `providerItemId` that item is taken up again and nothing is submitted.
+	 */
+	async retry(
+		queueItem: QueueRow,
+		options: { providerItemId?: string } = {}
+	): Promise<HandlerResult> {
 		if (queueItem.protocol !== 'debrid') {
 			return { success: false, error: 'Queue item is not a debrid acquisition' };
 		}
@@ -213,6 +220,16 @@ export class DebridHandler {
 				return this.successResult(current, selected.client, true);
 			}
 
+			if (options.providerItemId) {
+				const completed = await downloadMonitor.completeDebridSubmission(
+					current.id,
+					options.providerItemId
+				);
+				return completed
+					? this.successResult(completed, selected.client, true)
+					: { success: false, error: 'Failed to update debrid queue identity' };
+			}
+
 			return this.reconcileOrSubmit(
 				current.id,
 				prepared.value,
@@ -221,6 +238,48 @@ export class DebridHandler {
 				true
 			);
 		});
+	}
+
+	/**
+	 * The item at the provider that holds the files of a queue item, or null if
+	 * the provider does not confirm one. AllDebrid and Premiumize cannot be asked
+	 * by hash: there the id comes from the newest queue row with the same client
+	 * and hash, so the provider is asked for that id as well. An ordinary retry
+	 * would replace the stored id before it looks.
+	 */
+	async findProviderItem(queueItem: QueueRow): Promise<string | null> {
+		const prepared = await this.prepareSubmission({
+			title: queueItem.title,
+			protocol: 'torrent',
+			downloadUrl: queueItem.downloadUrl ?? undefined,
+			magnetUrl: queueItem.magnetUrl ?? undefined,
+			infoHash: queueItem.infoHash ?? undefined,
+			indexerId: queueItem.indexerId ?? undefined
+		});
+		if (!prepared.success) return null;
+		const selected = await getDownloadClientManager().getDebridClientForAcquisition(
+			queueItem.downloadClientId
+		);
+		if (!selected) return null;
+		const { adapter } = selected;
+		const providerItemId = await adapter.findByInfoHash(prepared.value.infoHash);
+		// The others have just confirmed it, and their inspect() may select files.
+		if (!providerItemId || !HASH_LOOKUP_LESS_DEBRID_PROVIDERS.has(adapter.provider)) {
+			return providerItemId;
+		}
+		try {
+			await adapter.inspect(providerItemId);
+			return providerItemId;
+		} catch (error) {
+			// A missing item and a reply that cannot be read look the same. Any other
+			// error (network, token, rate limit) says nothing about the item.
+			if (!isDebridError(error) || error.kind !== 'provider_contract') throw error;
+			logger.warn(
+				{ queueId: queueItem.id, error: this.safeError(error) },
+				'Provider did not confirm the item of a queue row'
+			);
+			return null;
+		}
 	}
 
 	private async restoreMissingSeriesTarget(queueItem: QueueRow): Promise<QueueRow> {

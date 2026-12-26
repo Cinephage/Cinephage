@@ -11,9 +11,11 @@ export function musicQualityTags(info: {
 	bitrateKbps?: number | null;
 	sampleRateHz?: number | null;
 }): { codec?: string; source?: string; hdr?: string } | undefined {
-	if (!info.format && !info.bitDepth && !info.bitrateKbps && !info.sampleRateHz) return undefined;
+	// "unknown" is the parser's word for a name that states no format: no badge.
+	const format = info.format && info.format !== 'unknown' ? info.format : null;
+	if (!format && !info.bitDepth && !info.bitrateKbps && !info.sampleRateHz) return undefined;
 	return {
-		codec: info.format?.toUpperCase(),
+		codec: format?.toUpperCase(),
 		source: info.bitDepth
 			? `${info.bitDepth}-bit`
 			: info.bitrateKbps

@@ -134,6 +134,7 @@ function mapAria2Status(status: string, progress: number, uploadSpeed: number): 
 
 export class Aria2Client implements IDownloadClient {
 	readonly implementation = 'aria2';
+	readonly keepsFilesOnRemoval = true;
 
 	private config: DownloadClientConfig;
 	private requestId = 1;
