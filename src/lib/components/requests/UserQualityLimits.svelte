@@ -50,7 +50,13 @@
 	}
 </script>
 
-{#snippet source(id: string, label: string, own: boolean, onpick: (own: boolean) => void)}
+{#snippet source(
+	id: string,
+	label: string,
+	hint: string,
+	own: boolean,
+	onpick: (own: boolean) => void
+)}
 	<label class="mb-2 block text-sm font-medium" for={id}>{label}</label>
 	<select
 		{id}
@@ -62,6 +68,7 @@
 		<option value="inherit">{m.requestsSettings_userAutoApproveInherit()}</option>
 		<option value="own">{m.requestsSettings_userOwnList()}</option>
 	</select>
+	<p class="mt-1.5 text-xs text-base-content/45">{hint}</p>
 {/snippet}
 
 {#if global}
@@ -69,6 +76,7 @@
 		{@render source(
 			'user-request-profiles',
 			m.requestsSettings_selectableProfiles(),
+			m.requestsSettings_selectableProfilesHint(),
 			settings.selectableScoringProfileIds !== null,
 			(own) =>
 				onupdate({
@@ -91,6 +99,7 @@
 		{@render source(
 			'user-request-resolutions',
 			m.requestsSettings_selectableResolutions(),
+			m.requestsSettings_selectableResolutionsHint(),
 			settings.selectableResolutions !== null,
 			(own) =>
 				onupdate({ selectableResolutions: own ? (global?.selectableResolutions ?? []) : null })
