@@ -39,6 +39,7 @@ coverage
 docs/
 scripts/*
 !scripts/fix-tv-subtitle-paths.js
+!scripts/install-stack.js
 !scripts/reset-admin-password.js
 deploy/
 nix/

@@ -32,6 +32,24 @@ If those apps already work for you, keep them. Cinephage is for the setup where 
 
 ## Quick start
 
+Three questions, one command. It offers to install Docker if it is missing (on macOS it gives you the link), then installs Cinephage and, if you want them, a download client (qBittorrent, Transmission, Deluge, SABnzbd or NZBGet) and a media server (Jellyfin, Plex or Emby), already connected to each other. The setup continues in your browser.
+
+**Windows** - open PowerShell and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/Cinephage/Cinephage/main/install.ps1 | iex
+```
+
+**Linux and macOS** - open a terminal and paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Cinephage/Cinephage/main/install.sh | bash
+```
+
+Everything it writes is in the `Cinephage` folder of your user folder. Run the same command again to update.
+
+### With your own Docker Compose
+
 One container, one SQLite database, one port: `3000`.
 
 ```bash
