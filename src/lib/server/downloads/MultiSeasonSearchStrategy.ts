@@ -112,6 +112,8 @@ export interface MultiSeasonSearchOptions {
 	searchSource: 'interactive' | 'automatic';
 	/** Recorded as the reason of every grab; derived from the grab when absent */
 	grabReason?: GrabReason;
+	/** Leave out what is no longer monitored when it is about to be grabbed. */
+	requireMonitored?: boolean;
 	minScore?: number;
 	onProgress?: (update: SearchProgressUpdate) => void;
 	/** Releases it returns false for are not considered in any phase. */
@@ -235,6 +237,7 @@ export class MultiSeasonSearchStrategy {
 				scoringProfileId,
 				searchSource,
 				grabReason,
+				requireMonitored: options.requireMonitored,
 				minScore,
 				onProgress
 			});
@@ -338,6 +341,7 @@ export class MultiSeasonSearchStrategy {
 				scoringProfileId,
 				searchSource,
 				grabReason,
+				requireMonitored: options.requireMonitored,
 				minScore,
 				onProgress
 			});
@@ -439,6 +443,7 @@ export class MultiSeasonSearchStrategy {
 				scoringProfileId,
 				searchSource,
 				grabReason,
+				requireMonitored: options.requireMonitored,
 				minScore,
 				onProgress
 			});
@@ -522,6 +527,7 @@ export class MultiSeasonSearchStrategy {
 					scoringProfileId,
 					searchSource,
 					grabReason,
+					requireMonitored: options.requireMonitored,
 					minScore
 				});
 
@@ -608,6 +614,7 @@ export class MultiSeasonSearchStrategy {
 		scoringProfileId?: string;
 		searchSource: 'interactive' | 'automatic';
 		grabReason?: GrabReason;
+		requireMonitored?: boolean;
 		minScore: number;
 		onProgress?: (update: SearchProgressUpdate) => void;
 	}): Promise<{
@@ -730,6 +737,7 @@ export class MultiSeasonSearchStrategy {
 						allowSidegrade: false,
 						isAutomatic: searchSource === 'automatic',
 						grabReason,
+						requireMonitored: options.requireMonitored,
 						isUpgrade: true
 					}
 				});
@@ -786,6 +794,7 @@ export class MultiSeasonSearchStrategy {
 		scoringProfileId?: string;
 		searchSource: 'interactive' | 'automatic';
 		grabReason?: GrabReason;
+		requireMonitored?: boolean;
 		minScore: number;
 		onProgress?: (update: SearchProgressUpdate) => void;
 	}): Promise<{
@@ -887,6 +896,7 @@ export class MultiSeasonSearchStrategy {
 						allowSidegrade: false,
 						isAutomatic: searchSource === 'automatic',
 						grabReason,
+						requireMonitored: options.requireMonitored,
 						isUpgrade: true
 					}
 				});
@@ -933,6 +943,7 @@ export class MultiSeasonSearchStrategy {
 		scoringProfileId?: string;
 		searchSource: 'interactive' | 'automatic';
 		grabReason?: GrabReason;
+		requireMonitored?: boolean;
 		minScore: number;
 		onProgress?: (update: SearchProgressUpdate) => void;
 	}): Promise<{
@@ -1017,6 +1028,7 @@ export class MultiSeasonSearchStrategy {
 						allowSidegrade: false,
 						isAutomatic: searchSource === 'automatic',
 						grabReason,
+						requireMonitored: options.requireMonitored,
 						isUpgrade: true
 					}
 				});

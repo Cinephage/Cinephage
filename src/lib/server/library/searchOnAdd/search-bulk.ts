@@ -134,6 +134,7 @@ export async function searchBulkEpisodes(
 				episodes: episodesToSearch,
 				scoringProfileId: seriesData.scoringProfileId ?? undefined,
 				searchSource,
+				requireMonitored: options.requireMonitored,
 				onProgress
 			});
 

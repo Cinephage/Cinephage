@@ -226,9 +226,7 @@ export async function addSeriesFromArr(fetchFn: FetchFn, rawBody: Record<string,
 			payload.monitoredSeasons = monitoredSeasons;
 			if (monitoredSeasons.includes(0)) payload.monitorSpecials = true;
 		} else {
-			// The add route reads an empty list as "no selection" and would
-			// monitor everything, and its search on add falls back to a
-			// series-wide search when it finds nothing monitored.
+			// Nothing is wanted, so there is nothing to search for either.
 			payload.monitorType = 'none';
 			payload.searchOnAdd = false;
 		}

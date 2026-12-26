@@ -164,7 +164,8 @@ export async function searchForEpisode(
 						allowSidegrade: false,
 						isAutomatic: true,
 						isUpgrade: true,
-						grabReason: params.grabReason
+						grabReason: params.grabReason,
+						requireMonitored: !bypassMonitoring
 					}
 				});
 
@@ -215,7 +216,8 @@ export async function searchForEpisode(
 					allowSidegrade: false,
 					isAutomatic: true,
 					isUpgrade: false,
-					grabReason: params.grabReason
+					grabReason: params.grabReason,
+					requireMonitored: !bypassMonitoring
 				}
 			});
 
