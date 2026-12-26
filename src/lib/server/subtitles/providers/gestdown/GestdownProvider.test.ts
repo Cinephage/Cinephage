@@ -3,6 +3,12 @@ import type { SubtitleSearchCriteria } from '../../types';
 import { TooManyRequests } from '../../errors/ProviderErrors';
 import { GestdownProvider } from './GestdownProvider';
 
+vi.mock('#lib/server/http/ssrf-protection.js', () => ({
+	fetchWithTimeout: vi.fn(async (url: string, init?: RequestInit) => fetch(url, init)),
+	resolveAndValidateUrl: vi.fn().mockResolvedValue({ safe: true }),
+	UnsafeUrlError: class UnsafeUrlError extends Error {}
+}));
+
 const API = 'https://api.gestdown.info';
 const UK = { id: 'uk', name: 'Shameless (UK)', tvDbId: 73323, tmdbId: 2003 };
 const US = { id: 'us', name: 'Shameless (US)', tvDbId: 161511, tmdbId: 34307 };

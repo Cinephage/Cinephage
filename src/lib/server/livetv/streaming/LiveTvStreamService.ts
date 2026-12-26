@@ -13,7 +13,12 @@ import { recordToAccount } from '#lib/server/livetv/LiveTvAccountManager.js';
 import { db } from '#lib/server/db/index.js';
 import { livetvAccounts } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
-import { resolveAndValidateUrl, isPrivateLanIpv4 } from '#lib/server/http/ssrf-protection.js';
+import {
+	fetchWithTimeout,
+	resolveAndValidateUrl,
+	UnsafeUrlError,
+	isPrivateLanIpv4
+} from '#lib/server/http/ssrf-protection.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import { ValidationError, ExternalServiceError } from '#lib/errors/index.js';
 import { parseRetryAfter } from '#lib/server/indexers/http/RetryPolicy.js';
@@ -368,13 +373,6 @@ export class LiveTvStreamService implements BackgroundService {
 		allowPrivateLan = false
 	): Promise<FetchFromUrlResult> {
 		throwIfAborted(signal);
-		const initialSafetyCheck = await resolveAndValidateUrl(streamUrl, { allowPrivateLan });
-		throwIfAborted(signal);
-		if (!initialSafetyCheck.safe) {
-			throw new ValidationError(
-				`Stream URL blocked: ${initialSafetyCheck.reason}${localNetworkHint(streamUrl, initialSafetyCheck.reason, allowPrivateLan)}`
-			);
-		}
 
 		const requestHeaders: Record<string, string> = {
 			'User-Agent': STB_USER_AGENT,
@@ -399,30 +397,34 @@ export class LiveTvStreamService implements BackgroundService {
 				throw new ExternalServiceError(providerType, 'Too many redirects', 508);
 			}
 
-			response = await fetch(currentStreamUrl, {
-				headers: requestHeaders,
-				redirect: 'manual',
-				signal
-			});
+			try {
+				response = await fetchWithTimeout(currentStreamUrl, {
+					headers: requestHeaders,
+					redirect: 'manual',
+					signal,
+					allowPrivateLan
+				});
+			} catch (error) {
+				if (error instanceof UnsafeUrlError) {
+					const prefix = redirectCount === 0 ? 'Stream URL blocked' : 'Stream redirect blocked';
+					const hint =
+						prefix === 'Stream URL blocked'
+							? localNetworkHint(currentStreamUrl, error.message, allowPrivateLan)
+							: '';
+					throw new ValidationError(`${prefix}: ${error.message}${hint}`);
+				}
+				throw error;
+			}
 
 			if (response.status >= 300 && response.status < 400) {
 				const location = response.headers.get('location');
 				if (location) {
 					await response.body?.cancel();
 					const redirectUrl = new URL(location, currentStreamUrl).toString();
-					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, {
-						allowPrivateLan
-					});
-					if (!redirectSafetyCheck.safe) {
-						logger.warn(
-							{
-								host: streamHost(redirectUrl),
-								reason: redirectSafetyCheck.reason
-							},
-							'Blocked unsafe stream redirect'
-						);
-						throw new ValidationError(`Stream redirect blocked: ${redirectSafetyCheck.reason}`);
-					}
+					logger.debug(
+						{ host: streamHost(redirectUrl) },
+						'[LiveTV Stream] Following validated redirect'
+					);
 					currentStreamUrl = redirectUrl;
 					redirectCount++;
 					continue;

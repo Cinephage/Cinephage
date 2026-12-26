@@ -15,6 +15,13 @@ import { ticksBetween } from './mpeg-ts';
 
 const getStreamMock = vi.hoisted(() => vi.fn());
 const validateUrlMock = vi.hoisted(() => vi.fn());
+const fetchWithTimeoutMock = vi.hoisted(() => vi.fn());
+class MockUnsafeUrlError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'UnsafeUrlError';
+	}
+}
 const loggingMocks = vi.hoisted(() => ({
 	debug: vi.fn(),
 	info: vi.fn(),
@@ -36,7 +43,9 @@ vi.mock('./LiveTvStreamService.js', () => ({
 	})
 }));
 vi.mock('#lib/server/http/ssrf-protection.js', () => ({
-	resolveAndValidateUrl: validateUrlMock
+	resolveAndValidateUrl: validateUrlMock,
+	fetchWithTimeout: fetchWithTimeoutMock,
+	UnsafeUrlError: MockUnsafeUrlError
 }));
 
 const { createHlsToTsStream } = await import('./HlsToTsConverter');
@@ -183,6 +192,15 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	underWay.clear();
 	validateUrlMock.mockResolvedValue({ safe: true });
+	fetchWithTimeoutMock.mockImplementation(
+		async (url: string, options: RequestInit & { allowPrivateLan?: boolean } = {}) => {
+			const { allowPrivateLan = false, ...init } = options;
+			const safety = await validateUrlMock(url, { allowPrivateLan });
+			if (!safety?.safe) throw new MockUnsafeUrlError(safety?.reason ?? 'URL rejected');
+			if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+			return fetch(url, init);
+		}
+	);
 	controller = new AbortController();
 });
 

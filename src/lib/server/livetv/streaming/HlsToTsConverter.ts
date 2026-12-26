@@ -55,7 +55,7 @@ import { openLiveStream, portalRefusesHls } from './open-live-stream.js';
 import { unwrapCamoSegment, CamoUnwrapError } from './camo-unwrap.js';
 import { mergePlaylistUnwrapHeaders } from './playlist-unwrap.js';
 import { resolveHlsUrl } from '#lib/server/streaming/utils/hls-rewrite.js';
-import { resolveAndValidateUrl } from '#lib/server/http/ssrf-protection.js';
+import { fetchWithTimeout, UnsafeUrlError } from '#lib/server/http/ssrf-protection.js';
 import { inspectStream, readPlaylist } from './inspect-stream.js';
 import { ProviderBusyError } from './provider-busy.js';
 import { streamHost } from './stream-host.js';
@@ -1097,8 +1097,6 @@ export async function fetchSegment(
 	maxBytes = MAX_HLS_SEGMENT_BYTES
 ): Promise<Uint8Array> {
 	throwIfAborted(externalSignal);
-	await validateHlsUrl(url, allowPrivateLan);
-	throwIfAborted(externalSignal);
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), timeoutMs);
 	const abort = () => controller.abort();
@@ -1156,13 +1154,6 @@ export async function fetchSegment(
 	}
 }
 
-async function validateHlsUrl(url: string, allowPrivateLan = false): Promise<void> {
-	const result = await resolveAndValidateUrl(url, { allowPrivateLan });
-	if (!result.safe) {
-		throw new Error(`HLS URL blocked: ${result.reason || 'unsafe URL'}`);
-	}
-}
-
 function throwIfAborted(signal?: AbortSignal): void {
 	if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
 }
@@ -1178,16 +1169,26 @@ async function fetchHlsUrl(
 	for (let redirectCount = 0; redirectCount <= MAX_HLS_REDIRECTS; redirectCount++) {
 		if (visitedUrls.has(currentUrl)) throw new Error('HLS redirect loop detected');
 		visitedUrls.add(currentUrl);
-		await validateHlsUrl(currentUrl, allowPrivateLan);
-		const response = await fetch(currentUrl, { ...init, redirect: 'manual', signal });
+		let response: Response;
+		try {
+			response = await fetchWithTimeout(currentUrl, {
+				...init,
+				redirect: 'manual',
+				signal,
+				allowPrivateLan
+			});
+		} catch (error) {
+			if (error instanceof UnsafeUrlError) {
+				throw new Error(`HLS URL blocked: ${error.message}`, { cause: error });
+			}
+			throw error;
+		}
 		if (response.status < 300 || response.status >= 400) return { response, finalUrl: currentUrl };
 		const location = response.headers.get('location');
 		if (!location) return { response, finalUrl: currentUrl };
 		await response.body?.cancel();
-		const redirectUrl = new URL(location, currentUrl).toString();
 		if (redirectCount === MAX_HLS_REDIRECTS) throw new Error('Too many HLS redirects');
-		await validateHlsUrl(redirectUrl, allowPrivateLan);
-		currentUrl = redirectUrl;
+		currentUrl = new URL(location, currentUrl).toString();
 	}
 	throw new Error('Too many HLS redirects');
 }

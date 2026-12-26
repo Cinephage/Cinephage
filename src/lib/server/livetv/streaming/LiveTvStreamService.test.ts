@@ -1,10 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const resolveAndValidateUrlMock = vi.hoisted(() => vi.fn());
+const fetchWithTimeoutMock = vi.hoisted(() => vi.fn());
+
+class MockUnsafeUrlError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'UnsafeUrlError';
+	}
+}
 
 vi.mock('#lib/server/http/ssrf-protection.js', () => ({
 	resolveAndValidateUrl: resolveAndValidateUrlMock,
-	isPrivateLanIpv4: () => false
+	isPrivateLanIpv4: () => false,
+	fetchWithTimeout: fetchWithTimeoutMock,
+	UnsafeUrlError: MockUnsafeUrlError
 }));
 
 vi.mock('#lib/logging/index.js', () => ({
@@ -15,6 +25,14 @@ describe('LiveTvStreamService.fetchFromUrl', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		resolveAndValidateUrlMock.mockResolvedValue({ safe: true });
+		fetchWithTimeoutMock.mockImplementation(
+			async (url: string, options: RequestInit & { allowPrivateLan?: boolean } = {}) => {
+				const { allowPrivateLan = false, ...init } = options;
+				const safety = await resolveAndValidateUrlMock(url, { allowPrivateLan });
+				if (!safety?.safe) throw new MockUnsafeUrlError(safety?.reason ?? 'URL rejected');
+				return fetch(url, init);
+			}
+		);
 	});
 
 	it('validates the initial URL before the first fetch', async () => {
@@ -47,6 +65,10 @@ describe('LiveTvStreamService.fetchFromUrl', () => {
 		await expect(
 			new LiveTvStreamService().fetchFromUrl('https://provider.test/live.ts', 'm3u')
 		).rejects.toThrow('Stream redirect blocked');
+		expect(fetchWithTimeoutMock).toHaveBeenCalledWith(
+			'https://provider.test/live.ts',
+			expect.objectContaining({ redirect: 'manual', allowPrivateLan: false })
+		);
 		expect(resolveAndValidateUrlMock).toHaveBeenNthCalledWith(1, 'https://provider.test/live.ts', {
 			allowPrivateLan: false
 		});

@@ -12,6 +12,13 @@ const getStreamMock = vi.fn();
 const invalidateMock = vi.fn();
 const fetchFromUrlMock = vi.fn();
 const resolveAndValidateUrlMock = vi.fn();
+const fetchWithTimeoutMock = vi.fn();
+class MockUnsafeUrlError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'UnsafeUrlError';
+	}
+}
 const loggingMocks = vi.hoisted(() => ({
 	debug: vi.fn(),
 	info: vi.fn(),
@@ -36,7 +43,9 @@ vi.mock('./LiveTvStreamService.js', () => ({
 }));
 
 vi.mock('#lib/server/http/ssrf-protection.js', () => ({
-	resolveAndValidateUrl: resolveAndValidateUrlMock
+	resolveAndValidateUrl: resolveAndValidateUrlMock,
+	fetchWithTimeout: fetchWithTimeoutMock,
+	UnsafeUrlError: MockUnsafeUrlError
 }));
 
 describe('HlsToTsConverter URL safety', () => {
@@ -50,6 +59,15 @@ describe('HlsToTsConverter URL safety', () => {
 			providerHeaders: {}
 		});
 		resolveAndValidateUrlMock.mockResolvedValue({ safe: true });
+		fetchWithTimeoutMock.mockImplementation(
+			async (url: string, options: RequestInit & { allowPrivateLan?: boolean } = {}) => {
+				const { allowPrivateLan = false, ...init } = options;
+				const safety = await resolveAndValidateUrlMock(url, { allowPrivateLan });
+				if (!safety?.safe) throw new MockUnsafeUrlError(safety?.reason ?? 'URL rejected');
+				if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+				return fetch(url, init);
+			}
+		);
 	});
 
 	/** Two well-formed TS packets (sync byte + filler), the smallest body the
@@ -92,6 +110,11 @@ describe('HlsToTsConverter URL safety', () => {
 		controller.abort();
 
 		expect(fetchFromUrlMock).not.toHaveBeenCalled();
+		expect(fetchWithTimeoutMock).toHaveBeenCalled();
+		expect(fetchWithTimeoutMock.mock.calls[0][1]).toMatchObject({
+			redirect: 'manual',
+			allowPrivateLan: false
+		});
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
@@ -1334,6 +1357,15 @@ describe('HlsToTsConverter program layout', () => {
 		vi.useFakeTimers();
 		vi.clearAllMocks();
 		resolveAndValidateUrlMock.mockResolvedValue({ safe: true });
+		fetchWithTimeoutMock.mockImplementation(
+			async (url: string, options: RequestInit & { allowPrivateLan?: boolean } = {}) => {
+				const { allowPrivateLan = false, ...init } = options;
+				const safety = await resolveAndValidateUrlMock(url, { allowPrivateLan });
+				if (!safety?.safe) throw new MockUnsafeUrlError(safety?.reason ?? 'URL rejected');
+				if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+				return fetch(url, init);
+			}
+		);
 	});
 
 	afterEach(() => {

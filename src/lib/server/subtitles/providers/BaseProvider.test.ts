@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import {
 	BaseSubtitleProvider,
 	DEFAULT_CAPABILITIES,
@@ -12,6 +12,13 @@ import type {
 	LanguageCode
 } from '../types';
 import type { ProviderTestResult } from './interfaces';
+
+const fetchWithTimeoutMock = vi.hoisted(() => vi.fn());
+vi.mock('#lib/server/http/ssrf-protection.js', () => ({
+	fetchWithTimeout: fetchWithTimeoutMock,
+	resolveAndValidateUrl: vi.fn(),
+	UnsafeUrlError: class UnsafeUrlError extends Error {}
+}));
 
 /** Minimal concrete provider for exercising the base class. */
 class TestProvider extends BaseSubtitleProvider {
@@ -64,6 +71,10 @@ class TestProvider extends BaseSubtitleProvider {
 	async test(): Promise<ProviderTestResult> {
 		return { success: true, message: 'ok', responseTime: 0 };
 	}
+
+	async publicFetch(url: string, options: RequestInit & { timeout?: number } = {}) {
+		return this.fetchWithTimeout(url, options);
+	}
 }
 
 function criteria(languages: string[], extra: Partial<SubtitleSearchCriteria> = {}) {
@@ -105,6 +116,35 @@ describe('BaseSubtitleProvider.canSearch language semantics', () => {
 				languages: ['en']
 			} as SubtitleSearchCriteria)
 		).toBe(true);
+	});
+});
+
+describe('BaseSubtitleProvider.fetchWithTimeout', () => {
+	beforeEach(() => {
+		fetchWithTimeoutMock.mockReset();
+	});
+
+	it('uses the pinned SSRF fetch and validates every redirect hop', async () => {
+		fetchWithTimeoutMock
+			.mockResolvedValueOnce(
+				new Response(null, { status: 302, headers: { Location: 'https://cdn.example/next' } })
+			)
+			.mockResolvedValueOnce(new Response('ok', { status: 200 }));
+		const provider = new TestProvider(['en']);
+
+		const response = await provider.publicFetch('https://api.example/start', {
+			timeout: 5000,
+			headers: { Accept: 'x' }
+		});
+
+		expect(await response.text()).toBe('ok');
+		expect(fetchWithTimeoutMock).toHaveBeenCalledTimes(2);
+		expect(fetchWithTimeoutMock.mock.calls[0]).toEqual([
+			'https://api.example/start',
+			expect.objectContaining({ redirect: 'manual', headers: { Accept: 'x' } }),
+			5000
+		]);
+		expect(fetchWithTimeoutMock.mock.calls[1][0]).toBe('https://cdn.example/next');
 	});
 });
 

@@ -14,6 +14,10 @@ import type {
 } from '../types';
 import { TimeoutError, ConnectionError } from '../errors/ProviderErrors';
 import { createChildLogger } from '#lib/logging/index.js';
+import {
+	fetchWithTimeout as fetchUrlWithTimeout,
+	UnsafeUrlError
+} from '#lib/server/http/ssrf-protection.js';
 
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 import { normalizeLanguageCode } from '#lib/shared/languages.js';
@@ -363,17 +367,11 @@ export abstract class BaseSubtitleProvider implements ISubtitleProvider {
 	): Promise<Response> {
 		const { timeout = 30000, ...fetchOptions } = options;
 
-		const controller = new AbortController();
-		const timeoutId = setTimeout(() => controller.abort(), timeout);
-
 		try {
-			const response = await fetch(url, {
-				...fetchOptions,
-				signal: controller.signal
-			});
-			return response;
+			return await this.fetchWithPinnedRedirects(url, fetchOptions, timeout);
 		} catch (error) {
 			// Convert network errors to typed errors for proper throttling
+			if (error instanceof UnsafeUrlError) throw error;
 			if (error instanceof Error) {
 				// AbortError from timeout
 				if (error.name === 'AbortError') {
@@ -390,8 +388,54 @@ export abstract class BaseSubtitleProvider implements ISubtitleProvider {
 				}
 			}
 			throw error;
-		} finally {
-			clearTimeout(timeoutId);
+		}
+	}
+
+	/**
+	 * Fetch through the SSRF helper, which validates every hop and pins the
+	 * socket to the resolved address. Redirects are followed here one hop at a
+	 * time so each new location is validated and pinned too.
+	 */
+	private async fetchWithPinnedRedirects(
+		url: string,
+		options: RequestInit,
+		timeout: number
+	): Promise<Response> {
+		const followsRedirects = options.redirect === undefined || options.redirect === 'follow';
+		let currentUrl = url;
+		let currentOptions = options;
+
+		for (let redirects = 0; ; redirects++) {
+			const response = await fetchUrlWithTimeout(
+				currentUrl,
+				{
+					...currentOptions,
+					redirect: followsRedirects ? 'manual' : currentOptions.redirect
+				},
+				timeout
+			);
+			if (!followsRedirects || response.status < 300 || response.status >= 400) return response;
+			const location = response.headers.get('location');
+			if (!location) return response;
+			await response.body?.cancel();
+			if (redirects >= 5) throw new ConnectionError(this.implementation, 'Too many redirects');
+
+			const redirectUrl = new URL(location, currentUrl).toString();
+			const method = (currentOptions.method ?? 'GET').toUpperCase();
+			if (
+				response.status === 303 ||
+				((response.status === 301 || response.status === 302) && method === 'POST')
+			) {
+				const headers = new Headers(currentOptions.headers);
+				headers.delete('content-length');
+				currentOptions = {
+					...currentOptions,
+					method: 'GET',
+					body: undefined,
+					headers
+				};
+			}
+			currentUrl = redirectUrl;
 		}
 	}
 
