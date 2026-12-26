@@ -1227,7 +1227,7 @@ describe('ImportService audio guard', () => {
 			expect(searchBulkEpisodes).toHaveBeenCalledTimes(1);
 			const [ids, , options] = searchBulkEpisodes.mock.calls[0];
 			expect([...ids].sort()).toEqual([...episodeIds].sort());
-			expect(options).toEqual({ searchSource: 'automatic' });
+			expect(options).toEqual({ searchSource: 'automatic', requireMonitored: true });
 			expect(history[0].statusReason).toContain('a new search was started');
 			const [note, ...others] = publishImport.mock.calls.map(([params]) => params.note);
 			expect(others).toEqual([undefined]);
