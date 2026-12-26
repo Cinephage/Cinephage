@@ -15,6 +15,7 @@ import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { todayDateString } from '#lib/utils/format.js';
 import { grabService } from './GrabService.js';
 import { toGrabRelease } from './grab-release.js';
+import type { ReleaseFilter } from '#lib/server/library/searchOnAdd/scope-release-filter.js';
 import {
 	ReleaseBlocklistSpecification,
 	type ReleaseCandidate
@@ -96,6 +97,8 @@ export interface CascadingSearchOptions {
 	searchSource: 'interactive' | 'automatic';
 	/** Minimum percentage of season missing to try pack (default: 50) */
 	seasonPackThreshold?: number;
+	/** Releases it returns false for are not considered. */
+	acceptRelease?: ReleaseFilter;
 	/** Minimum score for auto-grab (default: 0 = any passing release) */
 	minScore?: number;
 }
@@ -241,6 +244,7 @@ class CascadingSearchStrategy {
 
 			// Try season pack search
 			const packResult = await this.searchAndGrabSeasonPack({
+				acceptRelease: options.acceptRelease,
 				seriesData,
 				seasonNumber,
 				seasonEpisodes,
@@ -323,6 +327,7 @@ class CascadingSearchStrategy {
 				);
 
 				const episodeResult = await this.searchAndGrabEpisode({
+					acceptRelease: options.acceptRelease,
 					seriesData,
 					episode,
 					scoringProfileId,
@@ -400,6 +405,7 @@ class CascadingSearchStrategy {
 	 */
 	private async searchAndGrabSeasonPack(options: {
 		seriesData: SeriesData;
+		acceptRelease?: ReleaseFilter;
 		seasonNumber: number;
 		seasonEpisodes: EpisodeToSearch[];
 		totalEpisodes: number;
@@ -452,6 +458,9 @@ class CascadingSearchStrategy {
 					seasonEpisodeCount: totalEpisodes
 				}
 			});
+			if (options.acceptRelease) {
+				searchResult.releases = searchResult.releases.filter(options.acceptRelease);
+			}
 
 			if (searchResult.releases.length === 0) {
 				return { grabbed: false, error: 'No releases found' };
@@ -535,7 +544,8 @@ class CascadingSearchStrategy {
 						force: false,
 						skipBlocklist: false,
 						allowSidegrade: false,
-						isAutomatic: searchSource === 'automatic'
+						isAutomatic: searchSource === 'automatic',
+						isUpgrade: seasonEpisodes.some((episode) => episode.hasFile === true)
 					}
 				});
 
@@ -574,6 +584,7 @@ class CascadingSearchStrategy {
 	 */
 	private async searchAndGrabEpisode(options: {
 		seriesData: SeriesData;
+		acceptRelease?: ReleaseFilter;
 		episode: EpisodeToSearch;
 		scoringProfileId?: string;
 		profile?: ScoringProfile;
@@ -623,6 +634,9 @@ class CascadingSearchStrategy {
 					seasonEpisodeCount
 				}
 			});
+			if (options.acceptRelease) {
+				searchResult.releases = searchResult.releases.filter(options.acceptRelease);
+			}
 
 			if (searchResult.releases.length === 0) {
 				return { found: false, grabbed: false, error: 'No releases found' };
@@ -716,7 +730,10 @@ class CascadingSearchStrategy {
 						force: false,
 						skipBlocklist: false,
 						allowSidegrade: false,
-						isAutomatic: searchSource === 'automatic'
+						isAutomatic: searchSource === 'automatic',
+						// Without this the occupancy stage refuses an episode that has a
+						// file. The upgrade stage decides whether the release is better.
+						isUpgrade: episode.hasFile === true
 					}
 				});
 

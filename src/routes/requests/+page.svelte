@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { translatedRefusal } from '#lib/components/requests/failure-reason.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -20,7 +21,8 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
 	import {
-		listRequests,
+		listRequestPage,
+		listRequesters,
 		getRequestCounts,
 		cancelRequest,
 		deleteRequest,
@@ -43,6 +45,10 @@
 
 	let { data }: { data: PageData } = $props();
 	const isAdmin = $derived(data.role === 'admin');
+	/** Non-admin choice, offered when the instance shares requests. */
+	let scope = $state<'mine' | 'all'>('mine');
+	const showAll = $derived(data.canSeeAll && scope === 'all');
+	const showRequester = $derived(isAdmin || showAll);
 
 	// In the URL, so a notification can point at the reports.
 	const view = $derived(page.url.searchParams.get('view') === 'reports' ? 'reports' : 'requests');
@@ -60,10 +66,27 @@
 	// Admins land on the pending queue; viewers on everything they filed.
 	// Initial value only - the filter is user-editable afterwards.
 	// svelte-ignore state_referenced_locally
-	let filter = $state<'all' | 'pending' | 'approved' | 'fulfilled' | 'failed' | 'declined'>(
-		data.role === 'admin' ? 'pending' : 'all'
-	);
+	let filter = $state<
+		| 'all'
+		| 'pending'
+		| 'approved'
+		| 'downloading'
+		| 'partially_available'
+		| 'fulfilled'
+		| 'failed'
+		| 'declined'
+	>(data.role === 'admin' ? 'pending' : 'all');
 	let mediaFilter = $state<'all' | 'movie' | 'series' | 'music'>('all');
+	/** User id, or empty for everybody (admins only). */
+	let requesterFilter = $state('');
+	let requesters = $state<Array<{ id: string; name: string }>>([]);
+	// Not above the bulk action's limit, so a fully selected page still works.
+	const PAGE_SIZE = 50;
+	let currentPage = $state(1);
+	let total = $state(0);
+	const totalPages = $derived(Math.max(1, Math.ceil(total / PAGE_SIZE)));
+	/** Drops the answer of a load that a newer one has overtaken. */
+	let loadSequence = 0;
 	let selected = new SvelteSet<string>();
 	let showDeclineModal = $state(false);
 	let declineTarget = $state<string | 'bulk' | null>(null);
@@ -75,35 +98,77 @@
 		{ key: 'all', label: m.requests_filterAll() },
 		{ key: 'pending', label: m.requests_status_pending() },
 		{ key: 'approved', label: m.requests_status_approved() },
+		{ key: 'downloading', label: m.requests_status_downloading() },
+		{ key: 'partially_available', label: m.requests_status_partially_available() },
 		{ key: 'fulfilled', label: m.requests_status_fulfilled() },
 		{ key: 'failed', label: m.requests_status_failed() },
 		{ key: 'declined', label: m.requests_filterDeclined() }
 	] as const);
 
-	async function load() {
-		loading = true;
+	/** `background` keeps the table on screen while its rows are fetched again. */
+	async function load({ background = false } = {}) {
+		const sequence = ++loadSequence;
+		if (!background) loading = true;
 		try {
 			const [list, countData] = await Promise.all([
-				listRequests({
+				listRequestPage({
 					filter,
 					mediaType: mediaFilter === 'all' ? undefined : mediaFilter,
-					take: 100
+					requestedBy: requesterFilter || undefined,
+					scope: showAll ? 'all' : undefined,
+					take: PAGE_SIZE,
+					skip: (currentPage - 1) * PAGE_SIZE
 				}),
 				getRequestCounts()
 			]);
-			rows = list;
+			if (sequence !== loadSequence) return;
+			rows = list.requests;
+			total = list.total;
 			counts = countData;
 			selected.clear();
+			// The last row of the last page can go away under the reader.
+			if (rows.length === 0 && currentPage > totalPages) currentPage = totalPages;
 		} catch {
-			toasts.error(m.requests_errorLoad());
+			if (sequence === loadSequence) toasts.error(m.requests_errorLoad());
 		} finally {
-			loading = false;
+			if (sequence === loadSequence) loading = false;
 		}
+	}
+
+	/**
+	 * Names for the requester filter, loaded apart from the list: without
+	 * them the filter is not offered and everything else works.
+	 */
+	async function loadRequesters() {
+		try {
+			requesters = await listRequesters();
+		} catch {
+			// Names are optional: without them the filter is simply not offered.
+		}
+	}
+
+	/**
+	 * Only a request that was filed since can bring a new name, so changes to
+	 * the rows on screen do not fetch the names again.
+	 */
+	function onStreamEvent(event: MessageEvent<string>) {
+		let requestId: string | undefined;
+		try {
+			requestId = (JSON.parse(event.data) as { requestId?: string }).requestId;
+		} catch {
+			return;
+		}
+		if (isAdmin && requestId && !rows.some((row) => row.id === requestId)) {
+			void loadRequesters();
+		}
+		void load({ background: true });
 	}
 
 	$effect(() => {
 		void filter;
 		void mediaFilter;
+		void requesterFilter;
+		void currentPage;
 		void load();
 	});
 
@@ -111,11 +176,15 @@
 		void listReports()
 			.then((result) => (openReports = result.openCount))
 			.catch(() => {});
-		// Live refresh: the stream carries a nudge only, so re-fetch on event.
-		const source = new EventSource(withBase('/api/requests/stream'));
-		source.addEventListener('requests:refresh', () => {
-			void load();
-		});
+		if (isAdmin) void loadRequesters();
+	});
+
+	// Live refresh: the stream carries a nudge only, so re-fetch on event. Other
+	// people's changes are asked for only while their rows are on screen.
+	$effect(() => {
+		const url = showAll ? '/api/requests/stream?scope=all' : '/api/requests/stream';
+		const source = new EventSource(withBase(url));
+		source.addEventListener('requests:refresh', onStreamEvent);
 		return () => source.close();
 	});
 
@@ -243,7 +312,7 @@
 
 <svelte:head>
 	<title
-		>{isAdmin ? m.requests_allRequests() : m.requests_myRequests()} - {m.common_appName()}</title
+		>{showRequester ? m.requests_allRequests() : m.requests_myRequests()} - {m.common_appName()}</title
 	>
 </svelte:head>
 
@@ -253,7 +322,7 @@
 		<div>
 			<h1 class="flex items-center gap-2 text-2xl font-bold">
 				<Inbox class="h-8 w-8" />
-				{isAdmin ? m.requests_allRequests() : m.requests_myRequests()}
+				{showRequester ? m.requests_allRequests() : m.requests_myRequests()}
 			</h1>
 			<p class="text-base-content/70">{m.requests_pageSubtitle()}</p>
 		</div>
@@ -320,23 +389,60 @@
 
 		<!-- Toolbar -->
 		<div class="flex flex-wrap items-center gap-3">
+			{#if data.canSeeAll}
+				<div class="join" role="group">
+					{#each [{ key: 'mine', label: m.requests_scopeMine() }, { key: 'all', label: m.requests_filterAll() }] as const as choice (choice.key)}
+						<button
+							type="button"
+							class="btn join-item btn-sm {scope === choice.key ? 'btn-primary' : 'btn-ghost'}"
+							aria-pressed={scope === choice.key}
+							onclick={() => {
+								scope = choice.key;
+								currentPage = 1;
+							}}
+						>
+							{choice.label}
+						</button>
+					{/each}
+				</div>
+			{/if}
 			<div class="tabs-boxed tabs w-fit">
 				{#each filters as f (f.key)}
 					<button
 						type="button"
 						class="tab {filter === f.key ? 'tab-active' : ''}"
-						onclick={() => (filter = f.key)}
+						onclick={() => {
+							filter = f.key;
+							currentPage = 1;
+						}}
 					>
 						{f.label}
 					</button>
 				{/each}
 			</div>
-			<select class="select w-34 select-sm" bind:value={mediaFilter}>
+			<select
+				class="select w-34 select-sm"
+				bind:value={mediaFilter}
+				onchange={() => (currentPage = 1)}
+			>
 				<option value="all">{m.requests_mediaAll()}</option>
 				<option value="movie">{m.requests_movies()}</option>
 				<option value="series">{m.requests_series()}</option>
 				<option value="music">{m.nav_music()}</option>
 			</select>
+			{#if isAdmin && requesters.length > 0}
+				<select
+					class="select w-44 select-sm"
+					aria-label={m.requests_colRequestedBy()}
+					bind:value={requesterFilter}
+					onchange={() => (currentPage = 1)}
+				>
+					<option value="">{m.requests_requesterAll()}</option>
+					{#each requesters as person (person.id)}
+						<option value={person.id}>{person.name}</option>
+					{/each}
+				</select>
+			{/if}
 		</div>
 
 		<!-- Selection toolbar (admin, replaces the floating bulk bar) -->
@@ -392,7 +498,7 @@
 							{/if}
 							<th>{m.requests_colTitle()}</th>
 							<th>{m.requests_colStatus()}</th>
-							{#if isAdmin}
+							{#if showRequester}
 								<th>{m.requests_colRequestedBy()}</th>
 							{/if}
 							<th>{m.requests_colRequested()}</th>
@@ -490,14 +596,23 @@
 											{/if}
 											{#if row.status === 'failed' && row.failureReason}
 												<div class="mt-0.5 text-xs text-error/80">
-													{m.requests_reason({ reason: row.failureReason })}
+													{m.requests_reason({
+														reason: translatedRefusal(row.failureReason) ?? row.failureReason
+													})}
 												</div>
 											{/if}
 										</div>
 									</div>
 								</td>
-								<td><RequestStatusBadge status={row.status} size="xs" /></td>
-								{#if isAdmin}
+								<td>
+									<RequestStatusBadge
+										status={row.status}
+										derivedStatus={row.derivedStatus}
+										progress={row.downloadProgress}
+										size="xs"
+									/>
+								</td>
+								{#if showRequester}
 									<td class="text-sm">{row.requestedByName ?? '-'}</td>
 								{/if}
 								<td class="text-sm whitespace-nowrap text-base-content/60">
@@ -565,6 +680,8 @@
 													<Trash2 class="h-3.5 w-3.5" />
 												</button>
 											{/if}
+										{:else if row.own === false}
+											<!-- Somebody else's request is read-only. -->
 										{:else if row.status === 'pending'}
 											<button
 												type="button"
@@ -598,6 +715,28 @@
 						{/each}
 					</tbody>
 				</table>
+			</div>
+		{/if}
+
+		{#if totalPages > 1}
+			<div class="flex items-center justify-center gap-3">
+				<button
+					type="button"
+					class="btn btn-ghost btn-sm"
+					disabled={loading || currentPage <= 1}
+					onclick={() => (currentPage -= 1)}
+				>
+					{m.reports_pagination_prev()}
+				</button>
+				<span class="text-xs text-base-content/60">{currentPage} / {totalPages}</span>
+				<button
+					type="button"
+					class="btn btn-ghost btn-sm"
+					disabled={loading || currentPage >= totalPages}
+					onclick={() => (currentPage += 1)}
+				>
+					{m.reports_pagination_next()}
+				</button>
 			</div>
 		{/if}
 	{/if}

@@ -32,6 +32,31 @@ If those apps already work for you, keep them. Cinephage is for the setup where 
 
 ## Quick start
 
+Three questions, one command. It offers to install Docker if it is missing (on macOS it gives you the link), then installs Cinephage and, if you want them, a download client (qBittorrent, Transmission, Deluge, SABnzbd or NZBGet) and a media server (Jellyfin, Plex or Emby), already connected to each other. The setup continues in your browser.
+
+**Windows** - open PowerShell and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/Cinephage/Cinephage/main/install.ps1 | iex
+```
+
+**Linux and macOS** - open a terminal and paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Cinephage/Cinephage/main/install.sh | bash
+```
+
+It speaks English, French, German, Spanish and Russian. Everything it writes is in the `Cinephage` folder of your user folder (`cinephage` on Linux and macOS).
+
+- **One folder or several** - one main folder for everything is best: a download takes its space once, even while it is seeding. Movies, series and downloads can also be in separate folders, for example on several disks; each download is then copied, and takes twice the space for as long as it is kept.
+- **Run it again** - the same command updates everything, keeps your settings, and finishes an install that was interrupted. If you deleted the install folder, it offers to bring back your accounts and settings where they are still there.
+
+**Proxmox** - paste the Linux command in the shell of the server, as root. Everything goes in an LXC container of its own, without Docker: Cinephage is built there from its sources, which takes a few minutes.
+
+**Unraid** and **Synology** - use Community Applications or Container Manager instead: [Unraid](https://docs.cinephage.net/getting-started/installation/unraid), [Synology](https://docs.cinephage.net/getting-started/installation/synology).
+
+### With your own Docker Compose
+
 One container, one SQLite database, one port: `3000`.
 
 ```bash
@@ -49,7 +74,7 @@ docker compose up -d
 
 Open `http://localhost:3000` and follow the setup wizard.
 
-- **Image tags** - `latest`, or `X.Y.Z` / `X.Y` / `X` to pin a version. Images are built for `amd64` and `arm64`; `dev` and `dev-YYYYMMDD-RUN` are previews from the `dev` branch.
+- **Image tags** - `latest` is the newest stable release; use `X.Y.Z` / `X.Y` / `X` to pin a version. `dev` and `dev-YYYYMMDD-RUN` are previews from the `dev` branch. Images are built for `amd64` and `arm64`.
 - **Data** - `./config` holds the database and generated files; logs go to container stdout. Never mount `/app`.
 - **Behind a proxy** - set `BETTER_AUTH_URL` and `ORIGIN` to the public URL, or the External URL under **Settings → System**.
 

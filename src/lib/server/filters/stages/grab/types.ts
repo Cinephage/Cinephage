@@ -54,6 +54,8 @@ export interface ExistingFile {
 	quality?: { resolution?: string; source?: string; codec?: string; hdr?: string } | null;
 	releaseGroup?: string | null;
 	episodeIds?: string[] | null;
+	/** Set for a file whose title makes a disproved audio claim, see `markMislabelledFiles`. */
+	probedAudioLanguages?: string[];
 }
 
 export interface MovieTarget {

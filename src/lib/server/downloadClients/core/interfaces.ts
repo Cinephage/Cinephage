@@ -136,7 +136,10 @@ export interface DownloadInfo {
 	 */
 	canBeRemoved: boolean;
 
-	/** Whether the download has been removed from the client */
+	/**
+	 * Whether the download has been removed from the client. The client may still
+	 * list it (SABnzbd's archive), and it may still need importing.
+	 */
 	removed?: boolean;
 
 	/** Error message from download client when status is 'error' */
@@ -222,6 +225,9 @@ export interface IDownloadClient {
 	 * Remove a download.
 	 */
 	removeDownload(id: string, deleteFiles?: boolean): Promise<void>;
+
+	/** Set by torrent clients whose removeDownload() ignores deleteFiles. */
+	readonly keepsFilesOnRemoval?: boolean;
 
 	/**
 	 * Extend the file selection of an existing torrent without clearing files

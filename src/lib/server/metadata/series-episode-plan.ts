@@ -48,10 +48,20 @@ const logger = createChildLogger({ module: 'SeriesEpisodePlan', logDomain: 'syst
 type TxCallback = Parameters<typeof db.transaction>[0];
 type TxLike = Parameters<TxCallback>[0];
 
+/** Where TMDB itself lists an episode, by TMDB episode id. */
+export type TmdbEpisodeNumbering = Map<number, { seasonNumber: number; episodeNumber: number }>;
+
 /** A rebuild plan: rows ready to insert, without season/episode IDs. */
 export interface SeriesEpisodePlan {
 	seasons: (typeof seasons.$inferInsert)[];
 	episodes: (typeof episodes.$inferInsert)[];
+	/**
+	 * Only on the plan of an alternate ordering, and not stored: TMDB's own
+	 * season and episode number of each plan episode. A series add needs it
+	 * to apply a season or episode selection, which callers make in TMDB's
+	 * numbering before the series exists.
+	 */
+	tmdbNumbering?: TmdbEpisodeNumbering;
 }
 
 /** Why an alternate-ordering plan was rejected in favour of default TMDB ordering. */
@@ -132,7 +142,15 @@ function evaluatePlan(
 
 function groupToPlan(seriesId: string, group: EpisodeGroup): SeriesEpisodePlan {
 	const { seasonValues, episodeValues } = buildSeasonsAndEpisodesFromGroup(seriesId, group);
-	return { seasons: seasonValues, episodes: episodeValues };
+	const tmdbNumbering: TmdbEpisodeNumbering = new Map(
+		group.groups.flatMap((g) =>
+			g.episodes.map((ep) => [
+				ep.id,
+				{ seasonNumber: ep.season_number, episodeNumber: ep.episode_number }
+			])
+		)
+	);
+	return { seasons: seasonValues, episodes: episodeValues, tmdbNumbering };
 }
 
 export type ValidatedOrderingPlanResult =

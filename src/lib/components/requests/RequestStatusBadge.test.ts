@@ -27,4 +27,26 @@ describe('RequestStatusBadge', () => {
 		});
 		expect((container.firstElementChild as HTMLElement).className).toContain('text-xs');
 	});
+
+	it('shows the derived state instead of the stored one, with progress', () => {
+		render(RequestStatusBadge, {
+			props: { status: 'approved', derivedStatus: 'downloading', progress: 40 }
+		});
+		expect(screen.getByText('Downloading 40%')).toBeTruthy();
+		expect(screen.queryByText(/Approved/)).toBeNull();
+	});
+
+	it('shows downloading without a number at zero progress', () => {
+		render(RequestStatusBadge, {
+			props: { status: 'approved', derivedStatus: 'downloading', progress: 0 }
+		});
+		expect(screen.getByText('Downloading')).toBeTruthy();
+	});
+
+	it('labels a partially available request', () => {
+		render(RequestStatusBadge, {
+			props: { status: 'approved', derivedStatus: 'partially_available' }
+		});
+		expect(screen.getByText('Partially available')).toBeTruthy();
+	});
 });

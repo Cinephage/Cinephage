@@ -86,11 +86,14 @@ export async function autoSearchAlbum(
 					releaseMatchesAlbum(album.title, candidate.title, album.artistName)
 			);
 
-		let search = await musicSearchService.searchForAlbum(album.id);
+		// The name check in `choose` needs the uncut list: releases of other
+		// artists with the same title can rank above the right one.
+		const uncut = { limit: Number.POSITIVE_INFINITY };
+		let search = await musicSearchService.searchForAlbum(album.id, uncut);
 		let best = choose(search);
 		const trackerCandidates = search.candidates;
 		if (!best && betterThanTier === undefined) {
-			search = await musicSearchService.searchForAlbum(album.id, { soulseek: true });
+			search = await musicSearchService.searchForAlbum(album.id, { ...uncut, soulseek: true });
 			best = choose(search);
 		}
 		if (!best?.guid) {

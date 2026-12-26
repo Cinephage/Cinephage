@@ -187,7 +187,7 @@ describe('setAuthenticatedLocals', () => {
 		expect(event.cookies.set).toHaveBeenCalledWith(
 			'PARAGLIDE_LOCALE',
 			'en',
-			expect.objectContaining({ path: '/' })
+			expect.objectContaining({ path: '/', httpOnly: false })
 		);
 	});
 });

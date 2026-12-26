@@ -181,6 +181,22 @@ beforeEach(() => {
 			})
 			.onConflictDoNothing()
 			.run();
+		// Like the real add, one row per season and episode the source lists.
+		for (const { season_number: season, episode_count: count } of seriesDetails.seasons) {
+			const seasonId = `${seriesId}-s${season}`;
+			testDb.db
+				.insert(seasons)
+				.values({ id: seasonId, seriesId, seasonNumber: season, monitored: false })
+				.onConflictDoNothing()
+				.run();
+			for (let episode = 1; episode <= count; episode++) {
+				testDb.db
+					.insert(episodes)
+					.values({ seriesId, seasonId, seasonNumber: season, episodeNumber: episode })
+					.onConflictDoNothing()
+					.run();
+			}
+		}
 		return {
 			outcome: 'added',
 			seriesId,
@@ -365,7 +381,7 @@ describe('create validation order', () => {
 		const svc = getRequestService();
 		insertSeriesWithEpisodes('s-1', 77, [
 			{ season: 1, episode: 1, hasFile: true },
-			{ season: 1, episode: 2, hasFile: false }
+			{ season: 1, episode: 2, hasFile: false, monitored: false }
 		]);
 
 		const created = await svc.create(viewer(), {
@@ -866,7 +882,8 @@ describe('quality profile choice', () => {
 		});
 		await svc.approve(created.id, admin());
 		expect(addSeriesToLibrary).toHaveBeenCalledWith(
-			expect.objectContaining({ tmdbId: 77, scoringProfileId: 'hd' })
+			expect.objectContaining({ tmdbId: 77, scoringProfileId: 'hd' }),
+			{ selectionNumbering: 'tmdb' }
 		);
 	});
 
@@ -928,7 +945,8 @@ describe('quality profile choice', () => {
 		});
 		await svc.approve(show.id, admin());
 		expect(addSeriesToLibrary).toHaveBeenCalledWith(
-			expect.objectContaining({ tmdbId: 77, desiredResolution: '720p' })
+			expect.objectContaining({ tmdbId: 77, desiredResolution: '720p' }),
+			{ selectionNumbering: 'tmdb' }
 		);
 	});
 
@@ -958,7 +976,8 @@ describe('quality profile choice', () => {
 		const show = await svc.create(viewer(), { mediaType: 'series', tmdbId: 77, seasons: [1] });
 		await svc.approve(show.id, admin());
 		expect(addSeriesToLibrary).toHaveBeenLastCalledWith(
-			expect.objectContaining({ tmdbId: 77, maxResolution: '720p' })
+			expect.objectContaining({ tmdbId: 77, maxResolution: '720p' }),
+			{ selectionNumbering: 'tmdb' }
 		);
 
 		await svc.create(admin(), { mediaType: 'movie', tmdbId: 43 });
@@ -1254,7 +1273,7 @@ function insertMovieFile(id: string, movieId: string, resolution: string) {
 function insertSeriesWithEpisodes(
 	seriesId: string,
 	tmdbId: number,
-	eps: Array<{ season: number; episode: number; hasFile: boolean }>
+	eps: Array<{ season: number; episode: number; hasFile: boolean; monitored?: boolean }>
 ) {
 	testDb.db
 		.insert(series)
@@ -1289,7 +1308,7 @@ function insertSeriesWithEpisodes(
 				seasonNumber: ep.season,
 				episodeNumber: ep.episode,
 				title: `Episode ${ep.episode}`,
-				monitored: true,
+				monitored: ep.monitored ?? true,
 				hasFile: ep.hasFile
 			})
 			.run();

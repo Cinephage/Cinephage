@@ -858,6 +858,8 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					return (
 						path === '/settings' ||
 						path.startsWith('/settings/') ||
+						path === '/setup/assistant' ||
+						path.startsWith('/setup/assistant/') ||
 						path === '/livetv' ||
 						path.startsWith('/livetv/')
 					);

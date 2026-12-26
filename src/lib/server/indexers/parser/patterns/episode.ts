@@ -21,6 +21,11 @@ interface EpisodePattern {
 	 * sequel numbers are not mistaken for season markers.
 	 */
 	skipInMovieMode?: boolean;
+	/**
+	 * Whole-series and pack wording ("Complete Series") stands anywhere among
+	 * the tags, so it does not show where the media title ends.
+	 */
+	notATitleEnd?: boolean;
 }
 
 interface EpisodeMatch {
@@ -395,44 +400,54 @@ const EPISODE_PATTERNS: EpisodePattern[] = [
 	// Generic complete series patterns (without season range)
 	{
 		pattern: /\bcomplete[\s._-]?series\b/i,
+		notATitleEnd: true,
 		extract: () => ({ isCompleteSeries: true, isSeasonPack: true })
 	},
 	{
 		pattern: /\bfull[\s._-]?series\b/i,
+		notATitleEnd: true,
 		extract: () => ({ isCompleteSeries: true, isSeasonPack: true })
 	},
 	{
 		pattern: /\ball[\s._-]?seasons?\b/i,
+		notATitleEnd: true,
 		extract: () => ({ isCompleteSeries: true, isSeasonPack: true })
 	},
 	{
 		pattern: /\bevery[\s._-]?season\b/i,
+		notATitleEnd: true,
 		extract: () => ({ isCompleteSeries: true, isSeasonPack: true })
 	},
 	{
 		pattern: /(?:мульти[\s._-]?сезон|многосезон)/i,
+		notATitleEnd: true,
 		extract: () => ({ isSeasonPack: true })
 	},
 	{
 		pattern: /\b(?:season|seasons)[\s._-]?pack\b/i,
+		notATitleEnd: true,
 		extract: () => ({ isSeasonPack: true })
 	},
 	{
 		pattern: /\bmulti[\s._-]?season\b/i,
+		notATitleEnd: true,
 		extract: () => ({ isSeasonPack: true })
 	},
 	{
 		pattern:
 			/^(?=.*\b(?:series|seasons?|episodes?|s\d{1,2}(?:e\d{1,3})?|(?:\d{1,2})x\d{1,3})\b).*?\b(?:complete|full)[\s._-]?collection\b/i,
+		notATitleEnd: true,
 		extract: () => ({ isCompleteSeries: true, isSeasonPack: true })
 	},
 	{
 		pattern:
 			/^(?=.*\b(?:series|seasons?|episodes?|s\d{1,2}(?:e\d{1,3})?|(?:\d{1,2})x\d{1,3})\b).*?\b(?:mega[\s._-]?pack|bundle)\b/i,
+		notATitleEnd: true,
 		extract: () => ({ isSeasonPack: true })
 	},
 	{
 		pattern: /(?:все[\s._-]*сезоны|полный[\s._-]*сериал)/i,
+		notATitleEnd: true,
 		extract: () => ({ isCompleteSeries: true, isSeasonPack: true })
 	},
 
@@ -728,11 +743,14 @@ export function isTvRelease(title: string): boolean {
  * @param title - Full release title
  * @returns Title portion before any episode markers
  */
-function earliestEpisodeMatch(text: string): { index: number; end: number } | null {
+function earliestEpisodeMatch(
+	text: string,
+	patterns: EpisodePattern[] = EPISODE_PATTERNS
+): { index: number; end: number } | null {
 	let earliestIndex = text.length;
 	let earliestEnd = text.length;
 
-	for (const { pattern } of EPISODE_PATTERNS) {
+	for (const { pattern } of patterns) {
 		const match = text.match(pattern);
 		if (match && match.index !== undefined && match.index < earliestIndex) {
 			earliestIndex = match.index;
@@ -769,4 +787,14 @@ export function extractTitleBeforeEpisode(title: string): string {
 		.trim()
 		.replace(/[\s._\-–—]+$/, '')
 		.trim();
+}
+
+/**
+ * Index of the first episode marker that ends the media title, or null when
+ * it has none. Takes the earliest position, as extractTitleBeforeEpisode does,
+ * but leaves out whole-series and pack wording.
+ */
+export function findFirstEpisodeMarker(title: string): number | null {
+	const patterns = EPISODE_PATTERNS.filter((p) => !p.notATitleEnd);
+	return earliestEpisodeMatch(title, patterns)?.index ?? null;
 }

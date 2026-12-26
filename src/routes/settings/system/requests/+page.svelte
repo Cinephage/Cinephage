@@ -110,6 +110,17 @@
 			/>
 		</SettingsSection>
 
+		<SettingsSection title={m.requestsSettings_visibility()}>
+			<ToggleSetting
+				checked={settings.viewersSeeAllRequests}
+				label={m.requestsSettings_viewersSeeAll()}
+				description={m.requestsSettings_viewersSeeAllHint()}
+				onchange={() => {
+					settings!.viewersSeeAllRequests = !settings!.viewersSeeAllRequests;
+				}}
+			/>
+		</SettingsSection>
+
 		<SettingsSection
 			title={m.requestsSettings_autoApprove()}
 			description={m.requestsSettings_autoApproveHint()}
