@@ -103,3 +103,15 @@ describe('NZBGetClient history status', () => {
 		]);
 	});
 });
+
+describe('NZBGetClient completion time', () => {
+	it('comes from HistoryTime', async () => {
+		const { completedOn } = await finished({ HistoryTime: 1_798_292_321 });
+
+		expect(completedOn).toEqual(new Date(1_798_292_321_000));
+	});
+
+	it.each([undefined, 0])('is left out when HistoryTime is %s', async (HistoryTime) => {
+		expect((await finished({ HistoryTime })).completedOn).toBeUndefined();
+	});
+});

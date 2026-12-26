@@ -35,6 +35,13 @@ vi.mock('#lib/server/db/index.js', () => ({
 	initializeDatabase: vi.fn().mockResolvedValue(undefined)
 }));
 
+vi.mock('#lib/server/tmdb.js', () => ({
+	tmdb: {
+		searchMovies: vi.fn().mockResolvedValue({ results: [] }),
+		searchTv: vi.fn().mockResolvedValue({ results: [] })
+	}
+}));
+
 const { getDownloadMonitor } = await import('./DownloadMonitorService');
 const { importService } = await import('../import');
 const { NZBGetClient } = await import('../nzbget');
@@ -204,5 +211,22 @@ describe('cleanupOrphanedDownloads with NZBGet history', () => {
 		expect(calls.filter((call) => call.method === 'editqueue')).toEqual([
 			{ method: 'editqueue', params: ['HistoryDelete', 0, '', [99]] }
 		]);
+	});
+});
+
+describe('listUnmatchedDownloads with NZBGet history', () => {
+	it('lists a finished download with the time NZBGet gives', async () => {
+		const movieJob = join(baseDir, 'complete', 'movies', 'Example.Movie');
+		await mkdir(movieJob, { recursive: true });
+		await writeFile(join(movieJob, 'Example.Movie.mkv'), Buffer.alloc(100 * 1024, 1));
+		stubNzbget({ history: [nzbgetHistoryItem({ DestDir: movieJob })] });
+		const client = testDb.db.select().from(downloadClients).get() as unknown as DownloadClient;
+		vi.spyOn(getDownloadClientManager(), 'getEnabledClients').mockResolvedValue([
+			{ client, instance }
+		]);
+
+		const { items } = await getDownloadMonitor().listUnmatchedDownloads();
+
+		expect(items).toMatchObject([{ status: 'completed', date: '2023-11-14T22:13:20.000Z' }]);
 	});
 });

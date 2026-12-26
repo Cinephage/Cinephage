@@ -62,10 +62,8 @@ export interface NzbgetHistory {
 	DestDir: string;
 	/** Download Priority (Start, Pforce, Force, High, Normal, Low, VeryLow) */
 	Priority: string;
-	/** Completed Time (Low part) */
-	UnixTimeLo: number;
-	/** Completed Time (Hi part) */
-	UnixTimeHi: number;
+	/** When the item was added to history, in Unix seconds */
+	HistoryTime?: number;
 }
 
 export interface NzbgetConfigResponse {

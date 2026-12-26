@@ -260,7 +260,7 @@ export class NZBGetClient implements IDownloadClient {
 				category: item.Category,
 				savePath: item.DestDir,
 				contentPath: item.DestDir,
-				completedOn: new Date((item.UnixTimeHi * 4294967296 + item.UnixTimeLo) * 1000),
+				completedOn: item.HistoryTime ? new Date(item.HistoryTime * 1000) : undefined,
 				// Usenet downloads can always be moved (no seeding)
 				canMoveFiles: true,
 				// Usenet can be removed once completed
