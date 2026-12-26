@@ -9,7 +9,10 @@
  *       writes docker-compose.yaml and .env in /out
  *   node scripts/install-stack.js seed
  *       runs once inside the stack, before its first start: gives every program
- *       its login and folders, and tells Cinephage about them in stack.json
+ *       its login and folders, and tells Cinephage about them in stack.json.
+ *       It also keeps a copy of docker-compose.yaml and .env beside it
+ *   node scripts/install-stack.js restore
+ *       writes these two files in /out again, from the copy in /old
  *
  * On a Proxmox server the programs run without Docker, in one container of the
  * system: install-lxc.sh uses the same commands there. "generate --native" then
@@ -18,7 +21,7 @@
  */
 
 import { createHash, createHmac, pbkdf2Sync, randomBytes, randomInt } from 'node:crypto';
-import { chownSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chownSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -30,6 +33,10 @@ const SHARED_FOLDER = '/data';
 const DOWNLOADS_FOLDER = `${SHARED_FOLDER}/downloads`;
 /** Where the setup service sees the settings folder of each program. */
 const SEED_ROOT = '/seed';
+/** Where the setup service sees the install folder, to keep a copy of its files. */
+const INSTALL_ROOT = '/install';
+/** Without them nobody knows the passwords and folders of an install any more. */
+const INSTALL_FILES = ['docker-compose.yaml', '.env'];
 /** Holds the settings folder of each program when they run without Docker. */
 const NATIVE_ROOT = '/config';
 
@@ -134,14 +141,36 @@ function bindMount(source, target) {
 	return `      - type: bind\n        source: ${text(source)}\n        target: ${target}`;
 }
 
-/** @param {Choice & { media: string, storage: string }} options */
-export function buildCompose({ media, client, server, storage }) {
+/**
+ * Docker takes Windows paths with slashes; the root of a drive keeps its own.
+ *
+ * @param {string} path
+ */
+const hostFolder = (path, folder = '') =>
+	`${path.replaceAll('\\', /^[A-Za-z]:/.test(path) ? '/' : '\\').replace(/\/+$/, '')}/${folder}`.replace(
+		/([^:])\/$/,
+		'$1'
+	);
+
+/**
+ * `movies`, `tv` and `downloads` are the folders kept out of `media`, if any.
+ * They appear in its place inside the programs, which need not know.
+ *
+ * @param {Choice & { media: string, movies?: string, tv?: string, downloads?: string,
+ *   storage: string }} options
+ */
+export function buildCompose({ media, movies, tv, downloads, client, server, storage }) {
 	/** @param {string} service */
 	const settings = (service) =>
 		storage === 'volumes' ? `${service}-config` : `./config/${service}`;
-	// Docker takes Windows paths with slashes; the root of a drive keeps its own.
-	const root = media.replaceAll('\\', /^[A-Za-z]:/.test(media) ? '/' : '\\').replace(/\/+$/, '');
-	const hostPath = (folder = '') => `${root}/${folder}`.replace(/([^:])\/$/, '$1');
+	/** @param {Record<string, string | undefined>} separate */
+	const mountMedia = (separate) =>
+		[
+			bindMount(hostFolder(media), SHARED_FOLDER),
+			...Object.entries(separate).flatMap(([name, path]) =>
+				path ? [bindMount(hostFolder(path), `${SHARED_FOLDER}/${name}`)] : []
+			)
+		].join('\n');
 
 	const services = [
 		`  cinephage:
@@ -161,7 +190,7 @@ export function buildCompose({ media, client, server, storage }) {
       BETTER_AUTH_SECRET: \${BETTER_AUTH_SECRET}
     volumes:
       - ${settings('cinephage')}:/config
-${bindMount(hostPath(), SHARED_FOLDER)}`
+${mountMedia({ movies, tv, downloads })}`
 	];
 
 	if (client) {
@@ -186,7 +215,7 @@ ${ports.map((port) => `      - ${port}`).join('\n')}
 ${environment.map((entry) => `      ${entry}`).join('\n')}
     volumes:
       - ${settings(client)}:/config
-${bindMount(hostPath('downloads'), client === 'nzbget' ? '/downloads' : DOWNLOADS_FOLDER)}`
+${bindMount(downloads ? hostFolder(downloads) : hostFolder(media, 'downloads'), client === 'nzbget' ? '/downloads' : DOWNLOADS_FOLDER)}`
 		);
 	}
 
@@ -205,7 +234,7 @@ ${bindMount(hostPath('downloads'), client === 'nzbget' ? '/downloads' : DOWNLOAD
 ${environment.map((entry) => `      ${entry}`).join('\n')}
     volumes:
       - ${settings(server)}:/config
-${bindMount(hostPath(), SHARED_FOLDER)}`
+${mountMedia({ movies, tv })}`
 		);
 	}
 
@@ -229,6 +258,7 @@ ${bindMount(hostPath(), SHARED_FOLDER)}`
       PEER_PORT: \${PEER_PORT:-}
       SERVER_PORT: \${SERVER_PORT:-}
     volumes:
+      - .:${INSTALL_ROOT}:ro
 ${programs.map((service) => `      - ${settings(service)}:${SEED_ROOT}/${service}`).join('\n')}`
 	);
 
@@ -301,6 +331,9 @@ export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT 
 		args: argv,
 		options: {
 			media: { type: 'string' },
+			movies: { type: 'string', default: '' },
+			tv: { type: 'string', default: '' },
+			downloads: { type: 'string', default: '' },
 			client: { type: 'string', default: 'none' },
 			server: { type: 'string', default: 'none' },
 			timezone: { type: 'string', default: 'UTC' },
@@ -312,7 +345,7 @@ export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT 
 			native: { type: 'boolean', default: false }
 		}
 	});
-	const { media, storage, image, native } = values;
+	const { media, movies, tv, downloads, storage, image, native } = values;
 	if (!media && !native) throw new Error('--media is required');
 	const { client, server } = readChoice(values.client, values.server);
 	if (!['folders', 'volumes'].includes(storage)) throw new Error(`Unknown storage: ${storage}`);
@@ -326,13 +359,19 @@ export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT 
 	const composePath = join(outDir, 'docker-compose.yaml');
 	const envPath = join(outDir, '.env');
 	// Replacing them would lose the passwords the programs already use.
-	for (const path of [composePath, envPath]) {
-		if (existsSync(path)) throw new Error(`${path} already exists`);
+	const present = [composePath, envPath].filter((path) => existsSync(path));
+	if (native ? present.includes(envPath) : present.length === 2) {
+		throw new Error(`${envPath} already exists`);
 	}
+	// One without the other is of no use, but it can still hold something to look up.
+	for (const path of present) renameSync(path, `${path}.old`);
 
 	const ports = choosePorts({ client, server, isBusy: parseBusyPorts(values.busy) });
 	if (media && !native)
-		writeFileSync(composePath, buildCompose({ media, client, server, storage }));
+		writeFileSync(
+			composePath,
+			buildCompose({ media, movies, tv, downloads, client, server, storage })
+		);
 	const env = buildEnv({
 		image: native ? null : image,
 		timezone: values.timezone,
@@ -526,8 +565,36 @@ function writeOnce(root, name, content, owner) {
 	return true;
 }
 
-/** @param {Record<string, string | undefined>} env */
-export function seed(env, seedRoot = env.STACK_NATIVE === '1' ? NATIVE_ROOT : SEED_ROOT) {
+/**
+ * Writes the files of an install whose folder was deleted, next to the settings
+ * that were kept. A file that is still there is not replaced.
+ *
+ * @param {string[]} argv
+ */
+export function restore(argv, { oldRoot = '/old', outDir = '/out' } = {}) {
+	const { values } = parseArgs({
+		args: argv,
+		options: { puid: { type: 'string' }, pgid: { type: 'string' } }
+	});
+	const owner =
+		process.getuid?.() === 0 && values.puid && values.pgid
+			? { uid: Number(values.puid), gid: Number(values.pgid) }
+			: null;
+	for (const name of INSTALL_FILES) {
+		writeOnce(outDir, name, readFileSync(join(oldRoot, 'install', name), 'utf8'), owner);
+	}
+}
+
+/**
+ * @param {Record<string, string | undefined>} env
+ * @param {string} seedRoot
+ * @param {string} installRoot
+ */
+export function seed(
+	env,
+	seedRoot = env.STACK_NATIVE === '1' ? NATIVE_ROOT : SEED_ROOT,
+	installRoot = INSTALL_ROOT
+) {
 	const native = env.STACK_NATIVE === '1';
 	const { client, server } = readChoice(env.STACK_CLIENT || 'none', env.STACK_SERVER || 'none');
 	const username = env.STACK_USERNAME;
@@ -539,6 +606,15 @@ export function seed(env, seedRoot = env.STACK_NATIVE === '1' ? NATIVE_ROOT : SE
 		server: Number(env.SERVER_PORT)
 	};
 	const owner = process.getuid?.() === 0 ? { uid: Number(env.PUID), gid: Number(env.PGID) } : null;
+
+	// Each time, because the person can have edited them since.
+	if (!native && INSTALL_FILES.every((name) => existsSync(join(installRoot, name)))) {
+		const copies = join(seedRoot, 'cinephage', 'install');
+		mkdirSync(copies, { recursive: true, mode: 0o700 });
+		for (const name of INSTALL_FILES) {
+			writeFileSync(join(copies, name), readFileSync(join(installRoot, name)), { mode: 0o600 });
+		}
+	}
 
 	// Cinephage's own file goes last: once it is there, everything was written.
 	if (existsSync(join(seedRoot, 'cinephage', 'stack.json'))) return;
@@ -562,7 +638,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	try {
 		if (command === 'generate') generate(argv);
 		else if (command === 'seed') seed(process.env);
-		else throw new Error('Usage: install-stack.js generate|seed');
+		else if (command === 'restore') restore(argv);
+		else throw new Error('Usage: install-stack.js generate|seed|restore');
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);
 		process.exit(1);

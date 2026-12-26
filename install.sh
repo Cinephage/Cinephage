@@ -10,9 +10,9 @@
 #
 # An answer given in the environment is not asked for: CINEPHAGE_MEDIA,
 # CINEPHAGE_CLIENT, CINEPHAGE_SERVER, and CINEPHAGE_YES=1 to skip the summary.
+# CINEPHAGE_MOVIES, CINEPHAGE_TV and CINEPHAGE_DOWNLOADS keep these folders apart.
 # CINEPHAGE_DIR and CINEPHAGE_IMAGE change the install folder and the image, and
-# CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of the system,
-# and asked for when the system has none.
+# CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise asked for once.
 #
 # On a Proxmox server it does the same without Docker, in a container of its own.
 # CINEPHAGE_MEDIA can be "storage:size in GB" there, for a new virtual disk, and
@@ -22,6 +22,7 @@ set -uo pipefail
 
 CLIENT_IDS=(qbittorrent transmission deluge sabnzbd nzbget none)
 SERVER_IDS=(jellyfin plex emby none)
+LANGUAGE_IDS=(en fr de es ru)
 
 # load_messages <language>
 load_messages() {
@@ -32,6 +33,16 @@ load_messages() {
 			M_ASK_FOLDER="Où ranger les films et les séries ?"
 			M_ASK_FOLDER_HELP="Un seul dossier principal : les films, les séries et les téléchargements y auront chacun leur sous-dossier. Si vous avez déjà /srv/media/movies et /srv/media/tv, choisissez /srv/media."
 			M_ASK_FOLDER_PROMPT="Dossier (Entrée pour %s)"
+			M_ASK_SEPARATE_PROMPT="%s (Entrée pour %s)"
+			M_ONE_FOLDER="Un seul dossier pour tout"
+			M_SEPARATE_FOLDERS="Des dossiers séparés pour les films, les séries et les téléchargements"
+			M_ONE_FOLDER_HELP="Un film téléchargé ne prend sa place qu'une fois, même pendant son partage (seed)."
+			M_SEPARATE_HELP="Pour des dossiers sur plusieurs disques. Attention : chaque téléchargement est copié vers les films ou les séries. C'est plus long, et il prend deux fois sa place tant qu'il est gardé pour le partage (seed)."
+			M_MOVIES="Films"
+			M_SERIES="Séries"
+			M_DOWNLOADS="Dossier des téléchargements"
+			M_FOLDER_TWICE="il est déjà choisi pour autre chose"
+			M_PVE_MIXED_OWNERS="il n'appartient pas au même utilisateur que les dossiers précédents"
 			M_FOLDER_INVALID="Ce dossier ne peut pas être utilisé : %s"
 			M_FOLDER_ABSOLUTE="le chemin doit commencer par /"
 			M_FOLDER_DENIED="impossible d'y écrire"
@@ -62,6 +73,14 @@ load_messages() {
 			M_DOCKER_STOPPED="Docker est installé mais ne répond pas. Démarrez-le, puis relancez cette commande."
 			M_COMPOSE_MISSING="Il manque Docker Compose. Installez-le (https://docs.docker.com/compose/install/linux/), puis relancez cette commande."
 			M_OTHER_INSTALL="Cinephage est déjà installé autrement sur cet ordinateur (un conteneur nommé « cinephage »). Rien n'a été changé."
+			M_OLD_FOUND="Une installation précédente de Cinephage a laissé ses comptes et ses réglages sur cet ordinateur."
+			M_OLD_KEEP="Les reprendre"
+			M_OLD_KEEP_HELP="Vous retrouvez vos comptes, vos mots de passe et vos réglages."
+			M_OLD_ERASE="Repartir de zéro"
+			M_OLD_ERASE_HELP="Les comptes et les réglages sont effacés pour toujours. Vos films et vos séries restent."
+			M_OLD_SURE="Effacer pour toujours les comptes et les réglages ? (o/N)"
+			M_OLD_ERASING="Effacement des anciens réglages..."
+			M_PORT_BUSY="Le port %s est déjà pris par un autre programme. Fermez ce programme ou redémarrez l'ordinateur, puis relancez la même commande."
 			M_UPDATING="Réglages trouvés dans %s. Mise à jour et démarrage..."
 			M_ACTION_INSTALL="Installer et démarrer"
 			M_ACTION_FILES="Créer seulement docker-compose.yaml et .env, sans rien démarrer"
@@ -116,6 +135,16 @@ load_messages() {
 			M_ASK_FOLDER="Wo sollen Filme und Serien gespeichert werden?"
 			M_ASK_FOLDER_HELP="Ein einziger Hauptordner: Filme, Serien und Downloads bekommen darin je einen Unterordner. Wenn Sie schon /srv/media/movies und /srv/media/tv haben, wählen Sie /srv/media."
 			M_ASK_FOLDER_PROMPT="Ordner (Enter für %s)"
+			M_ASK_SEPARATE_PROMPT="%s (Enter für %s)"
+			M_ONE_FOLDER="Ein einziger Ordner für alles"
+			M_SEPARATE_FOLDERS="Getrennte Ordner für Filme, Serien und Downloads"
+			M_ONE_FOLDER_HELP="Ein geladener Film belegt seinen Platz nur einmal, auch solange er noch geteilt wird (Seeding)."
+			M_SEPARATE_HELP="Für Ordner auf mehreren Festplatten. Achtung: Jeder Download wird zu den Filmen oder Serien kopiert. Das dauert länger, und er belegt doppelt Platz, solange er zum Teilen (Seeding) behalten wird."
+			M_MOVIES="Filme"
+			M_SERIES="Serien"
+			M_DOWNLOADS="Download-Ordner"
+			M_FOLDER_TWICE="er ist schon für etwas anderes gewählt"
+			M_PVE_MIXED_OWNERS="er gehört nicht demselben Benutzer wie die vorigen Ordner"
 			M_FOLDER_INVALID="Dieser Ordner kann nicht verwendet werden: %s"
 			M_FOLDER_ABSOLUTE="der Pfad muss mit / beginnen"
 			M_FOLDER_DENIED="dort kann nicht geschrieben werden"
@@ -146,6 +175,14 @@ load_messages() {
 			M_DOCKER_STOPPED="Docker ist installiert, antwortet aber nicht. Starten Sie es und führen Sie diesen Befehl dann erneut aus."
 			M_COMPOSE_MISSING="Docker Compose fehlt. Installieren Sie es (https://docs.docker.com/compose/install/linux/) und führen Sie diesen Befehl dann erneut aus."
 			M_OTHER_INSTALL="Cinephage ist auf diesem Computer schon auf andere Weise installiert (ein Container namens \"cinephage\"). Es wurde nichts geändert."
+			M_OLD_FOUND="Eine frühere Installation von Cinephage hat ihre Konten und Einstellungen auf diesem Computer hinterlassen."
+			M_OLD_KEEP="Weiterverwenden"
+			M_OLD_KEEP_HELP="Ihre Konten, Passwörter und Einstellungen sind wieder da."
+			M_OLD_ERASE="Neu anfangen"
+			M_OLD_ERASE_HELP="Konten und Einstellungen werden für immer gelöscht. Ihre Filme und Serien bleiben."
+			M_OLD_SURE="Konten und Einstellungen für immer löschen? (j/N)"
+			M_OLD_ERASING="Alte Einstellungen werden gelöscht..."
+			M_PORT_BUSY="Der Port %s wird schon von einem anderen Programm benutzt. Schließen Sie dieses Programm oder starten Sie den Computer neu, und führen Sie dann denselben Befehl erneut aus."
 			M_UPDATING="Einstellungen in %s gefunden. Aktualisierung und Start..."
 			M_ACTION_INSTALL="Installieren und starten"
 			M_ACTION_FILES="Nur docker-compose.yaml und .env erstellen, ohne etwas zu starten"
@@ -200,6 +237,16 @@ load_messages() {
 			M_ASK_FOLDER="¿Dónde guardar las películas y las series?"
 			M_ASK_FOLDER_HELP="Una sola carpeta principal: las películas, las series y las descargas tendrán cada una su subcarpeta. Si ya tiene /srv/media/movies y /srv/media/tv, elija /srv/media."
 			M_ASK_FOLDER_PROMPT="Carpeta (Intro para %s)"
+			M_ASK_SEPARATE_PROMPT="%s (Intro para %s)"
+			M_ONE_FOLDER="Una sola carpeta para todo"
+			M_SEPARATE_FOLDERS="Carpetas separadas para películas, series y descargas"
+			M_ONE_FOLDER_HELP="Una película descargada ocupa su espacio una sola vez, incluso mientras se comparte (seed)."
+			M_SEPARATE_HELP="Para carpetas en varios discos. Atención: cada descarga se copia a las películas o a las series. Tarda más y ocupa el doble mientras se conserve para compartirla (seed)."
+			M_MOVIES="Películas"
+			M_SERIES="Series"
+			M_DOWNLOADS="Carpeta de descargas"
+			M_FOLDER_TWICE="ya está elegida para otra cosa"
+			M_PVE_MIXED_OWNERS="no pertenece al mismo usuario que las carpetas anteriores"
 			M_FOLDER_INVALID="No se puede usar esta carpeta: %s"
 			M_FOLDER_ABSOLUTE="la ruta debe empezar por /"
 			M_FOLDER_DENIED="no se puede escribir en ella"
@@ -230,6 +277,14 @@ load_messages() {
 			M_DOCKER_STOPPED="Docker está instalado pero no responde. Inícielo y vuelva a ejecutar este comando."
 			M_COMPOSE_MISSING="Falta Docker Compose. Instálelo (https://docs.docker.com/compose/install/linux/) y vuelva a ejecutar este comando."
 			M_OTHER_INSTALL="Cinephage ya está instalado de otra forma en este equipo (un contenedor llamado \"cinephage\"). No se ha cambiado nada."
+			M_OLD_FOUND="Una instalación anterior de Cinephage dejó sus cuentas y ajustes en este equipo."
+			M_OLD_KEEP="Recuperarlos"
+			M_OLD_KEEP_HELP="Vuelve a tener sus cuentas, contraseñas y ajustes."
+			M_OLD_ERASE="Empezar de cero"
+			M_OLD_ERASE_HELP="Las cuentas y los ajustes se borran para siempre. Sus películas y series se conservan."
+			M_OLD_SURE="¿Borrar para siempre las cuentas y los ajustes? (s/N)"
+			M_OLD_ERASING="Borrando los ajustes antiguos..."
+			M_PORT_BUSY="El puerto %s ya lo usa otro programa. Cierre ese programa o reinicie el equipo, y vuelva a ejecutar el mismo comando."
 			M_UPDATING="Ajustes encontrados en %s. Actualizando e iniciando..."
 			M_ACTION_INSTALL="Instalar e iniciar"
 			M_ACTION_FILES="Crear solo docker-compose.yaml y .env, sin iniciar nada"
@@ -284,6 +339,16 @@ load_messages() {
 			M_ASK_FOLDER="Где хранить фильмы и сериалы?"
 			M_ASK_FOLDER_HELP="Одна главная папка: для фильмов, сериалов и загрузок в ней будут отдельные папки. Если у вас уже есть /srv/media/movies и /srv/media/tv, выберите /srv/media."
 			M_ASK_FOLDER_PROMPT="Папка (Enter — %s)"
+			M_ASK_SEPARATE_PROMPT="%s (Enter — %s)"
+			M_ONE_FOLDER="Одна папка для всего"
+			M_SEPARATE_FOLDERS="Отдельные папки для фильмов, сериалов и загрузок"
+			M_ONE_FOLDER_HELP="Загруженный фильм занимает место только один раз, даже пока он на раздаче."
+			M_SEPARATE_HELP="Для папок на разных дисках. Внимание: каждая загрузка копируется к фильмам или сериалам. Это дольше, и она занимает вдвое больше места, пока остаётся на раздаче."
+			M_MOVIES="Фильмы"
+			M_SERIES="Сериалы"
+			M_DOWNLOADS="Папка загрузок"
+			M_FOLDER_TWICE="она уже выбрана для другого"
+			M_PVE_MIXED_OWNERS="она принадлежит не тому пользователю, что предыдущие папки"
 			M_FOLDER_INVALID="Эту папку использовать нельзя: %s"
 			M_FOLDER_ABSOLUTE="путь должен начинаться с /"
 			M_FOLDER_DENIED="в неё нельзя записывать"
@@ -314,6 +379,14 @@ load_messages() {
 			M_DOCKER_STOPPED="Docker установлен, но не отвечает. Запустите его, а затем снова эту команду."
 			M_COMPOSE_MISSING="Не хватает Docker Compose. Установите его (https://docs.docker.com/compose/install/linux/) и запустите эту команду снова."
 			M_OTHER_INSTALL="Cinephage уже установлен на этом компьютере другим способом (контейнер \"cinephage\"). Ничего не изменено."
+			M_OLD_FOUND="Прежняя установка Cinephage оставила на этом компьютере свои учётные записи и настройки."
+			M_OLD_KEEP="Использовать их"
+			M_OLD_KEEP_HELP="Ваши учётные записи, пароли и настройки вернутся."
+			M_OLD_ERASE="Начать с нуля"
+			M_OLD_ERASE_HELP="Учётные записи и настройки будут удалены навсегда. Фильмы и сериалы останутся."
+			M_OLD_SURE="Удалить учётные записи и настройки навсегда? (д/Н)"
+			M_OLD_ERASING="Удаление старых настроек..."
+			M_PORT_BUSY="Порт %s уже занят другой программой. Закройте её или перезагрузите компьютер, затем запустите ту же команду снова."
 			M_UPDATING="Настройки найдены в %s. Обновление и запуск..."
 			M_ACTION_INSTALL="Установить и запустить"
 			M_ACTION_FILES="Только создать docker-compose.yaml и .env, ничего не запуская"
@@ -368,6 +441,16 @@ load_messages() {
 			M_ASK_FOLDER="Where should movies and series be kept?"
 			M_ASK_FOLDER_HELP="One main folder, with movies, series and downloads each in a folder inside it. If you already have /srv/media/movies and /srv/media/tv, choose /srv/media."
 			M_ASK_FOLDER_PROMPT="Folder (Enter for %s)"
+			M_ASK_SEPARATE_PROMPT="%s (Enter for %s)"
+			M_ONE_FOLDER="One folder for everything"
+			M_SEPARATE_FOLDERS="Separate folders for movies, series and downloads"
+			M_ONE_FOLDER_HELP="A downloaded movie takes its space only once, even while it is still seeding."
+			M_SEPARATE_HELP="For folders on several disks. Careful: each download is copied to the movies or the series. It takes longer, and twice the space for as long as it is kept for seeding."
+			M_MOVIES="Movies"
+			M_SERIES="Series"
+			M_DOWNLOADS="Downloads folder"
+			M_FOLDER_TWICE="it is already chosen for something else"
+			M_PVE_MIXED_OWNERS="it does not belong to the same user as the folders before it"
 			M_FOLDER_INVALID="This folder cannot be used: %s"
 			M_FOLDER_ABSOLUTE="the path must start with /"
 			M_FOLDER_DENIED="it cannot be written to"
@@ -398,6 +481,14 @@ load_messages() {
 			M_DOCKER_STOPPED="Docker is installed but does not answer. Start it, then run this command again."
 			M_COMPOSE_MISSING="Docker Compose is missing. Install it (https://docs.docker.com/compose/install/linux/), then run this command again."
 			M_OTHER_INSTALL="Cinephage is already installed another way on this computer (a container named \"cinephage\"). Nothing was changed."
+			M_OLD_FOUND="An earlier install of Cinephage left its accounts and settings on this computer."
+			M_OLD_KEEP="Use them again"
+			M_OLD_KEEP_HELP="You get your accounts, passwords and settings back."
+			M_OLD_ERASE="Start from scratch"
+			M_OLD_ERASE_HELP="The accounts and settings are erased for good. Your movies and series stay."
+			M_OLD_SURE="Erase the accounts and settings for good? (y/N)"
+			M_OLD_ERASING="Erasing the old settings..."
+			M_PORT_BUSY="Port %s is already used by another program. Close that program or restart the computer, then run the same command again."
 			M_UPDATING="Settings found in %s. Updating and starting..."
 			M_ACTION_INSTALL="Install and start"
 			M_ACTION_FILES="Only create docker-compose.yaml and .env, without starting anything"
@@ -509,19 +600,19 @@ banner() {
 	fi
 }
 
-# wrapped <text> [colour]: under the title of a question, without cutting words.
+# wrapped <text> [colour] [indent]: under the title of a question, without cutting words.
 wrapped() {
-	local color="${2-$SOFT}" room word line="" words
-	room=$(($(terminal_width) - 11))
+	local color="${2-$SOFT}" indent="${3-         }" room word line="" words
+	room=$(($(terminal_width) - ${#indent} - 2))
 	IFS=' ' read -r -a words <<<"$1"
 	for word in "${words[@]}"; do
 		if [ -n "$line" ] && [ $((${#line} + 1 + ${#word})) -gt "$room" ]; then
-			printf '         %s%s%s\n' "$color" "$line" "$RESET"
+			printf '%s%s%s%s\n' "$indent" "$color" "$line" "$RESET"
 			line=""
 		fi
 		line="$line${line:+ }$word"
 	done
-	printf '         %s%s%s\n' "$color" "$line" "$RESET"
+	printf '%s%s%s%s\n' "$indent" "$color" "$line" "$RESET"
 }
 
 # question <number> <title>
@@ -555,6 +646,8 @@ stop() {
 	exit 1
 }
 
+# The port a failed command could not open, if that was the reason.
+FAILED_PORT=""
 # quietly <label> <command...>: what the command writes only shows when it fails.
 quietly() {
 	local label="$1" log pid status=0 frame=0 frames='\|/-'
@@ -578,6 +671,7 @@ quietly() {
 	else
 		printf '  %s\n' "$label"
 		tail -n 15 "$log" >&2
+		FAILED_PORT="$(sed -n '/port/s/.*0\.0\.0\.0:\([0-9][0-9]*\).*/\1/p' "$log" | head -n 1)"
 	fi
 	rm -f "$log"
 	return "$status"
@@ -612,6 +706,15 @@ name_of() {
 		*) echo "$M_NONE_SHORT" ;;
 	esac
 }
+# What to know about an answer before choosing it, under its line in the menu.
+note_of() {
+	case "$1" in
+		one_folder) echo "$M_ONE_FOLDER_HELP" ;;
+		separate_folders) echo "$M_SEPARATE_HELP" ;;
+		old_keep) echo "$M_OLD_KEEP_HELP" ;;
+		old_erase) echo "$M_OLD_ERASE_HELP" ;;
+	esac
+}
 # What a menu says for an answer without a name and a description.
 menu_text() {
 	case "$1" in
@@ -619,6 +722,10 @@ menu_text() {
 		files) echo "$M_ACTION_FILES" ;;
 		folder) echo "$M_ACTION_FOLDER" ;;
 		cancel) echo "$M_ACTION_CANCEL" ;;
+		one_folder) echo "$M_ONE_FOLDER" ;;
+		separate_folders) echo "$M_SEPARATE_FOLDERS" ;;
+		old_keep) echo "$M_OLD_KEEP" ;;
+		old_erase) echo "$M_OLD_ERASE" ;;
 		server_folder) echo "$M_PVE_FOLDER" ;;
 		server_disk) echo "$PVE_DISK_TEXT" ;;
 		en) echo "English" ;;
@@ -684,11 +791,13 @@ check_install_folder() {
 
 # ---- Questions ---------------------------------------------------------------
 
-# ask_folder <check> <default>; the answer lands in CHOICE.
+# ask_folder <check> <default> [what it is for]; the answer lands in CHOICE.
 ask_folder() {
-	local check="$1" default="$2"
+	local check="$1" default="$2" prompt
+	prompt="$(say "$M_ASK_FOLDER_PROMPT" "$default")"
+	[ -z "${3:-}" ] || prompt="$(say "$M_ASK_SEPARATE_PROMPT" "$3" "$default")"
 	while :; do
-		ask "$(say "$M_ASK_FOLDER_PROMPT" "$default")"
+		ask "$prompt"
 		CHOICE="${REPLY:-$default}"
 		# shellcheck disable=SC2088 # a typed ~ is only text here
 		case "$CHOICE" in '~' | '~/'*) CHOICE="$USER_HOME${CHOICE#\~}" ;; esac
@@ -698,26 +807,103 @@ ask_folder() {
 	done
 }
 
+# The folders kept out of the main one; a path is empty when it is inside.
+SEPARATE_NAMES=(movies tv downloads)
+SEPARATE_PATHS=("" "" "")
+separate_label() {
+	case "$1" in movies) echo "$M_MOVIES" ;; tv) echo "$M_SERIES" ;; *) echo "$M_DOWNLOADS" ;; esac
+}
+wants_separate_folders() { [ -n "${CINEPHAGE_MOVIES:-}${CINEPHAGE_TV:-}${CINEPHAGE_DOWNLOADS:-}" ]; }
+
+# Two names for one folder would show each movie as a download, or as a series.
+check_separate_folder() {
+	local path
+	FOLDER_PROBLEM="$M_FOLDER_TWICE"
+	for path in "${SEPARATE_PATHS[@]}"; do [ "$path" != "$1" ] || return 1; done
+	"$SEPARATE_CHECK" "$1"
+}
+
+# ask_separate_folders <check> <folder they are proposed in>
+ask_separate_folders() {
+	local index name given
+	SEPARATE_CHECK="$1"
+	for index in 0 1 2; do
+		name="${SEPARATE_NAMES[$index]}"
+		case "$name" in
+			movies) given="${CINEPHAGE_MOVIES:-}" ;;
+			tv) given="${CINEPHAGE_TV:-}" ;;
+			*) given="${CINEPHAGE_DOWNLOADS:-}" ;;
+		esac
+		[ -n "$given" ] || [ "${CINEPHAGE_YES:-}" != 1 ] || given="$2/$name"
+		if [ -n "$given" ]; then
+			CHOICE="${given%/}"
+			check_separate_folder "$CHOICE" || stop "$M_FOLDER_INVALID" "$CHOICE: $FOLDER_PROBLEM"
+		else
+			ask_folder check_separate_folder "$2/$name" "$(separate_label "$name")"
+		fi
+		SEPARATE_PATHS[index]="$CHOICE"
+	done
+}
+
 ask_media_folder() {
-	if [ -n "${CINEPHAGE_MEDIA:-}" ]; then
-		MEDIA="$CINEPHAGE_MEDIA"
+	MEDIA="${CINEPHAGE_MEDIA:-}"
+	if [ -n "$MEDIA" ]; then
 		check_media_folder "$MEDIA" || stop "$M_FOLDER_INVALID" "$FOLDER_PROBLEM"
+		wants_separate_folders || return 0
+	fi
+	CHOICE=separate_folders
+	if ! wants_separate_folders; then
+		question 1 "$M_ASK_FOLDER"
+		echo
+		ask_choice "" "" "" one_folder separate_folders
+		echo
+	fi
+	if [ "$CHOICE" = one_folder ]; then
+		wrapped "$M_ASK_FOLDER_HELP"
+		echo
+		ask_folder check_media_folder "$USER_HOME/cinephage/media"
+		MEDIA="$CHOICE"
 		return
 	fi
-	question 1 "$M_ASK_FOLDER"
-	wrapped "$M_ASK_FOLDER_HELP"
-	echo
-	ask_folder check_media_folder "$USER_HOME/cinephage/media"
-	MEDIA="$CHOICE"
+	# Still there for what has no folder of its own, such as music.
+	MEDIA="${MEDIA:-$USER_HOME/cinephage/media}"
+	ask_separate_folders check_media_folder "$MEDIA"
+	local index
+	for index in 0 1 2; do
+		[ "${SEPARATE_PATHS[$index]}" != "$MEDIA/${SEPARATE_NAMES[$index]}" ] || SEPARATE_PATHS[index]=""
+	done
+}
+
+# Creates the folders of the answers. Docker would create the missing ones as root.
+make_media_folders() {
+	local index path
+	make_folder "$MEDIA" && make_folder "$MEDIA/downloads" || return 1
+	for index in 0 1 2; do
+		path="${SEPARATE_PATHS[$index]}"
+		[ -n "$path" ] || continue
+		make_folder "$path" && make_folder "$MEDIA/${SEPARATE_NAMES[$index]}" || return 1
+	done
+}
+
+# Fills MEDIA_ROWS with what the summary says about the folders.
+describe_media() {
+	local index path
+	MEDIA_ROWS=("$M_SUMMARY_FOLDER" "$MEDIA")
+	[ -n "${SEPARATE_PATHS[0]}${SEPARATE_PATHS[1]}${SEPARATE_PATHS[2]}" ] || return 0
+	MEDIA_ROWS=()
+	for index in 0 1 2; do
+		path="${SEPARATE_PATHS[$index]:-$MEDIA/${SEPARATE_NAMES[$index]}}"
+		MEDIA_ROWS+=("$(separate_label "${SEPARATE_NAMES[$index]}")" "$path")
+	done
 }
 
 # ask_choice <number> <title> <given answer> <ids...>; the answer lands in CHOICE.
 # The first one is the recommended one. Without a number there is no title.
 ask_choice() {
-	local position="$1" heading="$2" given="$3" id number=0 badge="  $GOOD● $M_RECOMMENDED$RESET"
+	local position="$1" heading="$2" given="$3" id note number=0 badge="  $GOOD● $M_RECOMMENDED$RESET"
 	shift 3
-	# No language is better than another.
-	[ "$1" != en ] || badge=""
+	# No language is better than another, and nobody is told to erase something.
+	case " $* " in *" en "* | " old_erase "*) badge="" ;; esac
 	if [ -n "$given" ]; then
 		for id in "$@"; do
 			[ "$id" = "$given" ] && CHOICE="$id" && return
@@ -737,6 +923,8 @@ ask_choice() {
 				"$STRONG" "$(name_of "$id")" "$RESET" "$SOFT" "$(describe "$id")" "$RESET" "$badge"
 		fi
 		badge=""
+		note="$(note_of "$id")"
+		[ -z "$note" ] || wrapped "$note" "$SOFT" "            "
 	done
 	echo
 	while :; do
@@ -825,11 +1013,22 @@ time_zone() {
 }
 
 busy_ports() {
-	if command -v ss >/dev/null 2>&1; then
-		{ ss -ltnH; ss -lunH; } 2>/dev/null | awk '{ sub(/.*:/, "", $4); print $4 }'
-	else
-		netstat -an 2>/dev/null | awk '/LISTEN/ { sub(/.*[.:]/, "", $4); print $4 }'
-	fi | sort -un | paste -sd, -
+	{
+		if command -v ss >/dev/null 2>&1; then
+			{ ss -ltnH; ss -lunH; } 2>/dev/null | awk '{ sub(/.*:/, "", $4); print $4 }'
+		else
+			netstat -an 2>/dev/null | awk '/LISTEN/ { sub(/.*[.:]/, "", $4); print $4 }'
+		fi
+		# In WSL, Docker Desktop opens the ports in Windows, which also keeps some for itself.
+		if command -v netsh.exe >/dev/null 2>&1; then
+			netstat.exe -an </dev/null 2>/dev/null | tr -d '\r' |
+				awk '$1 == "UDP" || /LISTENING/ { sub(/.*:/, "", $2); print $2 }'
+			{
+				netsh.exe interface ipv4 show excludedportrange protocol=tcp </dev/null
+				netsh.exe interface ipv4 show excludedportrange protocol=udp </dev/null
+			} 2>/dev/null | tr -d '\r' | awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { print $1 "-" $2 }'
+		fi
+	} | sort -u | paste -sd, -
 }
 
 network_address() {
@@ -871,20 +1070,26 @@ remember_install_folder() {
 	[ "$(id -u)" != 0 ] || chown "$RUN_UID:$RUN_GID" "$note"
 }
 
-# Many servers have no language, only the neutral "C": then the person says it once.
+# The language of a server says little: many are in English, or in none, whoever
+# uses them. So the person says it once, that of the system being the first answer.
 LANGUAGE_TO_SAVE=""
 choose_language() {
-	local language="${CINEPHAGE_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}"
-	case "$language" in
-		'' | C | C.* | POSIX) language="$(setting CINEPHAGE_LANG)" ;;
-	esac
-	load_messages "$language"
-	if [ -z "$language" ] && [ "$HAS_TERMINAL" = 1 ] && [ "${CINEPHAGE_YES:-}" != 1 ]; then
-		ask_choice "" "" "" en fr de es ru
-		LANGUAGE_TO_SAVE="$CHOICE"
-		load_messages "$CHOICE"
-		echo
+	local language="${CINEPHAGE_LANG:-$(setting CINEPHAGE_LANG)}" id first=en others=()
+	if [ -n "$language" ]; then
+		load_messages "$language"
+		return
 	fi
+	language="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+	load_messages "$language"
+	[ "$HAS_TERMINAL" = 1 ] && [ "${CINEPHAGE_YES:-}" != 1 ] || return 0
+	for id in "${LANGUAGE_IDS[@]}"; do
+		case "$language" in "$id"*) first="$id" ;; esac
+	done
+	for id in "${LANGUAGE_IDS[@]}"; do [ "$id" = "$first" ] || others+=("$id"); done
+	ask_choice "" "" "" "$first" "${others[@]}"
+	LANGUAGE_TO_SAVE="$CHOICE"
+	load_messages "$CHOICE"
+	echo
 }
 
 # For the next time the command runs.
@@ -918,10 +1123,11 @@ ask_action() {
 		place=("$M_PVE_CONTAINER" "cinephage $SOFT($STORAGE, 20 GB)$RESET")
 		actions=(install cancel)
 	fi
+	describe_media
 	while :; do
 		printf '\n  %s┌%s  %s%s%s\n' "$ACCENT" "$RESET" "$STRONG" "$M_SUMMARY" "$RESET"
 		rows "$ACCENT" \
-			"$M_SUMMARY_FOLDER" "$MEDIA" \
+			"${MEDIA_ROWS[@]}" \
 			"$M_SUMMARY_CLIENT" "$(name_of "$1")" \
 			"$M_SUMMARY_SERVER" "$(name_of "$2")" \
 			"${place[@]}"
@@ -1034,15 +1240,14 @@ check_server_folder() {
 	prepare_owner "$1"
 }
 
-# Decides who the programs run as, so that they can write in the folder. The
+# Decides who the programs run as, so that they can write in the folders. The
 # users of a container are other users for the server: 1000 inside is 101000
 # outside. A folder may also belong to a user of the server, who is then let in
 # the container under the same number.
-MAPPED_USER="" MAPPED_GROUP="" GIVE_FOLDER=0
+MAPPED_USER="" MAPPED_GROUP="" OWNER="" GIVEN_FOLDERS=()
 prepare_owner() {
-	local user group mode
-	RUN_UID=1000 RUN_GID=1000 MAPPED_USER="" MAPPED_GROUP="" GIVE_FOLDER=0
-	[ -e "$1" ] || { GIVE_FOLDER=1; return 0; }
+	local user group mode run_user=1000 run_group=1000 mapped_user="" mapped_group=""
+	[ -e "$1" ] || { GIVEN_FOLDERS+=("$1"); return 0; }
 	read -r user group mode <<<"$(stat -c '%u %g %A' "$1")"
 
 	if [ "$user" = 0 ] && { [ "$group" = 0 ] || [ "${mode:5:1}" != w ]; }; then
@@ -1052,27 +1257,33 @@ prepare_owner() {
 			[ "${CINEPHAGE_YES:-}" != 1 ] || return 1
 			ask_yes "$M_PVE_OWNER" || return 1
 		fi
-		GIVE_FOLDER=1
+		GIVEN_FOLDERS+=("$1")
 		return 0
 	fi
 	if [ "$user" -ge 100000 ] && [ "$user" -lt 165536 ]; then
-		RUN_UID=$((user - 100000))
+		run_user=$((user - 100000))
 	elif [ "$user" != 0 ]; then
-		RUN_UID="$user" MAPPED_USER="$user"
+		run_user="$user" mapped_user="$user"
 	fi
 	if [ "$group" -ge 100000 ] && [ "$group" -lt 165536 ]; then
-		RUN_GID=$((group - 100000))
+		run_group=$((group - 100000))
 	elif [ "$group" != 0 ]; then
-		RUN_GID="$group" MAPPED_GROUP="$group"
+		run_group="$group" mapped_group="$group"
 	fi
 	# Users of a directory (LDAP) can have numbers no container has.
 	FOLDER_PROBLEM="$M_FOLDER_DENIED"
-	[ "$RUN_UID" -lt 65536 ] && [ "$RUN_GID" -lt 65536 ]
+	[ "$run_user" -lt 65536 ] && [ "$run_group" -lt 65536 ] || return 1
+	FOLDER_PROBLEM="$M_PVE_MIXED_OWNERS"
+	[ -z "$OWNER" ] || [ "$OWNER" = "$user:$group" ] || return 1
+	OWNER="$user:$group"
+	RUN_UID="$run_user" RUN_GID="$run_group" MAPPED_USER="$mapped_user" MAPPED_GROUP="$mapped_group"
 }
 
-# Fills MEDIA with a folder of the server, or with "storage:size" for a new disk.
+# Fills MEDIA with a folder of the server, or with "storage:size" for a new disk,
+# or leaves it empty for separate folders.
 ask_proxmox_media() {
 	local storage room folder size
+	RUN_UID=1000 RUN_GID=1000 MEDIA=""
 	read -r storage room <<<"$(best_storage rootdir)"
 	[ -n "$storage" ] || stop "$M_PVE_NO_STORAGE"
 	STORAGE="$storage"
@@ -1080,6 +1291,12 @@ ask_proxmox_media() {
 		MEDIA="$CINEPHAGE_MEDIA"
 		[[ "$MEDIA" =~ ^[A-Za-z][A-Za-z0-9_.-]*:[0-9]+$ ]] || check_server_folder "$MEDIA" ||
 			stop "$M_FOLDER_INVALID" "$FOLDER_PROBLEM"
+		wants_separate_folders || return 0
+	fi
+	folder="$(data_folder)"
+	folder="${folder:-/srv/cinephage}${folder:+/media}"
+	if wants_separate_folders; then
+		ask_separate_folders check_server_folder "$folder"
 		return
 	fi
 
@@ -1088,19 +1305,21 @@ ask_proxmox_media() {
 	echo
 	# Room for the container itself, and some to spare.
 	room=$(((room - 25) * 9 / 10))
-	folder="$(data_folder)"
 	PVE_DISK_TEXT="$(say "$M_PVE_DISK" "$storage" "$room")"
 	if [ "$room" -lt 10 ]; then
-		CHOICE=server_folder
-	elif [ -n "$folder" ]; then
-		ask_choice "" "" "" server_folder server_disk
+		ask_choice "" "" "" server_folder separate_folders
+	elif [ "$folder" != /srv/cinephage ]; then
+		ask_choice "" "" "" server_folder server_disk separate_folders
 	else
-		ask_choice "" "" "" server_disk server_folder
+		ask_choice "" "" "" server_disk server_folder separate_folders
 	fi
 	echo
 	if [ "$CHOICE" = server_folder ]; then
-		ask_folder check_server_folder "${folder:-/srv/cinephage}${folder:+/media}"
+		ask_folder check_server_folder "$folder"
 		MEDIA="$CHOICE"
+		return
+	elif [ "$CHOICE" = separate_folders ]; then
+		ask_separate_folders check_server_folder "$folder"
 		return
 	fi
 	while :; do
@@ -1139,31 +1358,48 @@ map_id() { # <u or g> <number> <file that allows it>
 	echo "lxc.idmap: $1 $(($2 + 1)) $((100001 + $2)) $((65535 - $2))"
 }
 
+# Adds a folder of the server to MOUNTS, with the disks mounted inside it: those
+# do not follow by themselves.
+MOUNTS=()
+mount_folder() { # <folder of the server> <folder in the container>
+	local sub
+	MOUNTS+=("--mp$((${#MOUNTS[@]} / 2))" "$1,mp=$2")
+	while IFS= read -r sub; do
+		MOUNTS+=("--mp$((${#MOUNTS[@]} / 2))" "$sub,mp=$2${sub#"$1"}")
+	done < <(findmnt -rno TARGET | sed 's/\\x20/ /g' | awk -v top="$1/" 'index($0, top) == 1')
+}
+
+prepare_mounts() {
+	local index path
+	# The number the programs have outside of the container.
+	for path in ${GIVEN_FOLDERS[@]+"${GIVEN_FOLDERS[@]}"}; do
+		mkdir -p "$path" &&
+			chown -R "${MAPPED_USER:-$((100000 + RUN_UID))}:${MAPPED_GROUP:-$((100000 + RUN_GID))}" "$path" || return 1
+	done
+	case "$MEDIA" in
+		'') ;;
+		/*) mount_folder "$MEDIA" /data ;;
+		*) MOUNTS+=(--mp0 "$MEDIA,mp=/data") ;;
+	esac
+	for index in 0 1 2; do
+		path="${SEPARATE_PATHS[$index]}"
+		[ -z "$path" ] || mount_folder "$path" "/data/${SEPARATE_NAMES[$index]}"
+	done
+}
+
 create_container() {
-	local id bridge cores number=0 sub options
+	local id bridge cores options
 	id="$(pvesh get /cluster/nextid)" || return 1
 	bridge="$(ip -4 route show default | sed -n 's/.* dev \(vmbr[^ ]*\).*/\1/p' | head -n 1)"
 	cores="$(nproc)"
 	[ "$cores" -le 4 ] || cores=4
+	prepare_mounts || return 1
 
 	options=(
 		--hostname cinephage --tags "$PVE_TAG" --unprivileged 1 --features nesting=1 --onboot 1
 		--cores "$cores" --memory 4096 --swap 2048 --rootfs "$STORAGE:20" --timezone host
-		--net0 "name=eth0,bridge=${bridge:-vmbr0},ip=dhcp"
+		--net0 "name=eth0,bridge=${bridge:-vmbr0},ip=dhcp" "${MOUNTS[@]}"
 	)
-	case "$MEDIA" in
-		/*)
-			mkdir -p "$MEDIA" || return 1
-			[ "$GIVE_FOLDER" = 0 ] || chown -R "$((100000 + RUN_UID)):$((100000 + RUN_GID))" "$MEDIA" || return 1
-			options+=(--mp0 "$MEDIA,mp=/data")
-			# A disk mounted inside the folder does not follow by itself.
-			while IFS= read -r sub; do
-				number=$((number + 1))
-				options+=("--mp$number" "$sub,mp=/data${sub#"$MEDIA"}")
-			done < <(findmnt -rno TARGET | sed 's/\\x20/ /g' | awk -v top="$MEDIA/" 'index($0, top) == 1')
-			;;
-		*) options+=(--mp0 "$MEDIA,mp=/data") ;;
-	esac
 	echo "$id" >"$WORK/id"
 	pct create "$id" "$(cat "$WORK/template")" "${options[@]}" || return 1
 	touch "$WORK/created"
@@ -1271,6 +1507,94 @@ install_on_proxmox() { # <is new> <client> <server>
 	show_done "$address" "" "$M_PVE_CONTAINER" "$CONTAINER (cinephage)" "/config/.env"
 }
 
+# ---- What an earlier install left --------------------------------------------
+
+# Fills OLD_SETTINGS with where Cinephage kept its settings, or with "containers"
+# when only these are left.
+find_old_settings() {
+	OLD_SETTINGS=""
+	if [ "$KEPT_IN" = volumes ]; then
+		[ -z "$(old_volumes cinephage)" ] || OLD_SETTINGS=cinephage_cinephage-config
+	elif [ -d "$FOLDER/config/cinephage" ]; then
+		OLD_SETTINGS="$FOLDER/config/cinephage"
+	elif [ -n "$(old_containers)" ]; then
+		OLD_SETTINGS=containers
+	fi
+}
+old_volumes() { # <program>...
+	local id
+	for id in "$@"; do
+		"${DOCKER[@]}" volume ls --quiet --filter "name=^cinephage_$id-config\$"
+	done
+}
+# Only those that use these settings, or that were started from this folder.
+old_containers() {
+	local volume
+	if [ "$KEPT_IN" = volumes ]; then
+		for volume in $(old_volumes cinephage "${CLIENT_IDS[@]}" "${SERVER_IDS[@]}"); do
+			"${DOCKER[@]}" ps --all --quiet --filter "volume=$volume"
+		done | sort -u
+	else
+		"${DOCKER[@]}" ps --all --quiet --filter "label=com.docker.compose.project.working_dir=$FOLDER"
+	fi
+}
+
+erase_old_settings() { # <image>
+	local ids id folders=()
+	ids="$(old_containers)"
+	# shellcheck disable=SC2086 # one word for each container
+	[ -z "$ids" ] || "${DOCKER[@]}" rm --force $ids || return 1
+	if [ "$KEPT_IN" = volumes ]; then
+		ids="$(old_volumes cinephage "${CLIENT_IDS[@]}" "${SERVER_IDS[@]}")"
+		# shellcheck disable=SC2086
+		"${DOCKER[@]}" volume rm $ids
+	elif [ -d "$FOLDER/config" ]; then
+		for id in cinephage "${CLIENT_IDS[@]}" "${SERVER_IDS[@]}"; do folders+=("/config/$id"); done
+		# Some of these files belong to root.
+		"${DOCKER[@]}" run --rm --entrypoint rm --volume "$FOLDER/config:/config" "$1" -rf "${folders[@]}"
+	fi
+}
+
+# When the install folder is gone but not the settings, a new install would show a
+# password the programs do not know. Succeeds when the earlier install is back.
+resume_old_install() { # <image>
+	command -v docker >/dev/null 2>&1 || [ -d "$FOLDER/config/cinephage" ] || return 1
+	prepare_docker
+	find_old_settings
+	[ -n "$OLD_SETTINGS" ] || return 1
+	local answers=(old_keep old_erase cancel)
+	[ "$OLD_SETTINGS" != containers ] || answers=(old_erase cancel)
+	echo
+	wrapped "$M_OLD_FOUND" "$WARN"
+	echo
+	CHOICE="${answers[0]}"
+	if [ "${CINEPHAGE_YES:-}" != 1 ]; then
+		while :; do
+			ask_choice "" "" "" "${answers[@]}"
+			[ "$CHOICE" = old_erase ] || break
+			echo
+			ask "$M_OLD_SURE"
+			case "$REPLY" in [yYoOjJsS]* | д* | Д*) break ;; esac
+			echo
+		done
+	elif [ "$CHOICE" = old_erase ]; then
+		CHOICE=cancel
+	fi
+	echo
+	case "$CHOICE" in
+		cancel) stop "$M_CANCELLED" ;;
+		old_erase)
+			quietly "$M_OLD_ERASING" erase_old_settings "$1" || stop "$M_STEP_FAILED"
+			return 1
+			;;
+	esac
+	make_folder "$FOLDER" || stop "$M_FOLDER_INVALID" "$FOLDER"
+	quietly "$M_PREPARING" "${DOCKER[@]}" run --rm --entrypoint node --volume "$OLD_SETTINGS:/old:ro" \
+		--volume "$FOLDER:/out" "$1" scripts/install-stack.js restore --puid "$RUN_UID" --pgid "$RUN_GID" ||
+		stop "$M_STEP_FAILED"
+	SETTINGS=(cat "$FOLDER/.env")
+}
+
 # The programs of an install made earlier, which can have been edited since.
 installed_among() {
 	local id
@@ -1288,7 +1612,10 @@ main() {
 	find_install_folder
 	local image="${CINEPHAGE_IMAGE:-ghcr.io/cinephage/cinephage:latest}"
 	local is_new=1 action=install
-	if [ -f "$FOLDER/docker-compose.yaml" ]; then
+	# Docker Desktop on a Mac handles databases badly in a shared folder.
+	KEPT_IN=folders
+	[ "$(uname -s)" = Linux ] || KEPT_IN=volumes
+	if [ -f "$FOLDER/docker-compose.yaml" ] && [ -f "$FOLDER/.env" ]; then
 		is_new=0
 		SETTINGS=(cat "$FOLDER/.env")
 	elif [ -d /etc/pve/lxc ] && find_container; then
@@ -1299,6 +1626,12 @@ main() {
 	choose_language
 	detect_system
 	printf '  %s%s%s\n' "$STRONG" "$M_WELCOME" "$RESET"
+	if [ "$IS_PROXMOX" = 0 ]; then
+		# Someone's own compose file is not ours to start or to replace.
+		[ ! -f "$FOLDER/docker-compose.yaml" ] || grep -q '^  setup:' "$FOLDER/docker-compose.yaml" ||
+			stop "$M_OTHER_INSTALL"
+		[ "$is_new" = 0 ] || ! resume_old_install "$image" || is_new=0
+	fi
 	if [ "$is_new" = 1 ]; then
 		printf '  %s%s%s\n' "$SOFT" "$M_WELCOME_TEXT" "$RESET"
 		if [ "$IS_PROXMOX" = 1 ]; then
@@ -1318,7 +1651,7 @@ main() {
 		ask_action "$CLIENT" "$SERVER"
 		action="$CHOICE"
 		[ "$action" != cancel ] || stop "$M_CANCELLED"
-		if [ "$IS_PROXMOX" = 0 ] && ! { make_folder "$MEDIA" && make_folder "$MEDIA/downloads"; }; then
+		if [ "$IS_PROXMOX" = 0 ] && ! make_media_folders; then
 			stop "$M_FOLDER_INVALID" "$M_FOLDER_DENIED"
 		fi
 	elif [ "$IS_PROXMOX" = 1 ]; then
@@ -1340,14 +1673,12 @@ main() {
 			stop "$M_OTHER_INSTALL"
 		echo
 		make_folder "$FOLDER" || stop "$M_FOLDER_INVALID" "$FOLDER"
-		# Docker Desktop on a Mac handles databases badly in a shared folder.
-		local storage=folders
-		[ "$(uname -s)" = Linux ] || storage=volumes
 		quietly "$M_PREPARING" "${DOCKER[@]}" run --rm --entrypoint node --user "$RUN_UID:$RUN_GID" \
 			--volume "$FOLDER:/out" "$image" \
-			scripts/install-stack.js generate --media "$MEDIA" --client "$CLIENT" --server "$SERVER" \
+			scripts/install-stack.js generate --media "$MEDIA" \
+			--movies "${SEPARATE_PATHS[0]}" --tv "${SEPARATE_PATHS[1]}" --downloads "${SEPARATE_PATHS[2]}" --client "$CLIENT" --server "$SERVER" \
 			--timezone "$(time_zone)" --busy "$(busy_ports)" --puid "$RUN_UID" --pgid "$RUN_GID" \
-			--storage "$storage" --image "$image" || stop "$M_STEP_FAILED"
+			--storage "$KEPT_IN" --image "$image" || stop "$M_STEP_FAILED"
 		SETTINGS=(cat "$FOLDER/.env")
 		remember_install_folder
 		save_language
@@ -1375,7 +1706,10 @@ main() {
 	else
 		export PLEX_CLAIM="$claim"
 	fi
-	quietly "$M_STARTING" "${COMPOSE[@]}" up --detach --remove-orphans || stop "$M_STEP_FAILED"
+	if ! quietly "$M_STARTING" "${COMPOSE[@]}" up --detach --remove-orphans; then
+		[ -z "$FAILED_PORT" ] || stop "$M_PORT_BUSY" "$FAILED_PORT"
+		stop "$M_STEP_FAILED"
+	fi
 
 	local port address network
 	port="$(setting CINEPHAGE_PORT)"

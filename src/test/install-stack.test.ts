@@ -13,6 +13,7 @@ import {
 	generate,
 	generatePassword,
 	parseBusyPorts,
+	restore,
 	seed
 } from '../../scripts/install-stack.js';
 import { stackFileSchema } from '#lib/server/setup/stack-file.js';
@@ -76,12 +77,40 @@ describe('generate', () => {
 		expect(volumes).toBeUndefined();
 	});
 
+	it('mounts separate folders where the programs expect them', async () => {
+		const argv = [
+			'--media',
+			'D:\\Main',
+			'--movies',
+			'E:\\Films',
+			'--tv',
+			'',
+			'--downloads',
+			'F:\\'
+		];
+		generate([...argv, '--client', 'nzbget', '--server', 'jellyfin'], out);
+		const { services } = await readCompose();
+		const binds = (service: string) =>
+			services[service].volumes
+				.filter((entry: unknown) => typeof entry === 'object')
+				.map(({ source, target }: Record<string, string>) => `${source} -> ${target}`);
+
+		expect(binds('cinephage')).toEqual([
+			'D:/Main -> /data',
+			'E:/Films -> /data/movies',
+			'F:/ -> /data/downloads'
+		]);
+		expect(binds('jellyfin')).toEqual(['D:/Main -> /data', 'E:/Films -> /data/movies']);
+		expect(binds('nzbget')).toEqual(['F:/ -> /downloads']);
+	});
+
 	it('keeps the settings in Docker volumes when asked to', async () => {
 		generate(['--media', 'D:/x', '--client', 'deluge', '--storage', 'volumes'], out);
 		const { services, volumes } = await readCompose();
 		expect(services.deluge.volumes[0]).toBe('deluge-config:/config');
 		expect(Object.keys(volumes)).toEqual(['cinephage-config', 'deluge-config']);
 		expect(services.setup.volumes).toEqual([
+			'.:/install:ro',
 			'cinephage-config:/seed/cinephage',
 			'deluge-config:/seed/deluge'
 		]);
@@ -112,12 +141,6 @@ describe('generate', () => {
 		generate(['--media', '/srv/media'], out);
 		expect(Object.keys((await readCompose()).services)).toEqual(['cinephage', 'setup']);
 		expect(await readEnv()).not.toHaveProperty('CLIENT_PORT');
-	});
-
-	it('never replaces an existing install', async () => {
-		await writeFile(join(out, '.env'), 'STACK_PASSWORD=mine\n');
-		expect(() => generate(['--media', '/srv/media'], out)).toThrow('already exists');
-		expect(await readFile(join(out, '.env'), 'utf8')).toBe('STACK_PASSWORD=mine\n');
 	});
 
 	it.each([
@@ -204,6 +227,46 @@ describe('seed', () => {
 		expect(await readFile(join(out, 'sabnzbd/sabnzbd.ini'), 'utf8')).toBe('mine');
 		const stack = JSON.parse(await readFile(join(out, 'cinephage/stack.json'), 'utf8'));
 		expect(stack.mediaServer.password).toBe(login.password);
+	});
+});
+
+describe('an install whose folder was deleted', () => {
+	const files = ['docker-compose.yaml', '.env'];
+	const readAll = (folder: string) =>
+		Promise.all(files.map((name) => readFile(join(folder, name), 'utf8')));
+
+	it('comes back as it was, with what was edited since', async () => {
+		const [install, settings] = [join(out, 'install'), join(out, 'settings')];
+		await mkdir(install);
+		generate(['--media', '/srv/media', '--client', 'deluge'], install);
+		const env = {
+			STACK_USERNAME: login.username,
+			STACK_PASSWORD: login.password,
+			STACK_CLIENT: 'deluge'
+		};
+		seed(env, settings, install);
+		await writeFile(join(install, 'docker-compose.yaml'), 'edited');
+		seed(env, settings, install);
+		const before = await readAll(install);
+
+		await rm(install, { recursive: true });
+		restore([], { oldRoot: join(settings, 'cinephage'), outDir: install });
+		expect(await readAll(install)).toEqual(before);
+		expect(before[0]).toBe('edited');
+	});
+
+	it('is never replaced where its files are still there', async () => {
+		generate(['--media', '/srv/media'], out);
+		const before = await readAll(out);
+		expect(() => generate(['--media', '/srv/media'], out)).toThrow('already exists');
+		expect(await readAll(out)).toEqual(before);
+	});
+
+	it('can be made again when only one of its files is left', async () => {
+		await writeFile(join(out, '.env'), 'PASSWORD=old');
+		generate(['--media', '/srv/media'], out);
+		expect((await readdir(out)).sort()).toEqual(['.env', '.env.old', 'docker-compose.yaml']);
+		expect(await readFile(join(out, '.env.old'), 'utf8')).toBe('PASSWORD=old');
 	});
 });
 

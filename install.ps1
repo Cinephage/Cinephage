@@ -42,6 +42,14 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			EmbyHelp         = 'some features are paid'
 			AskNumber        = 'Your choice (1 to {0}, Enter for 1)'
 			Summary          = 'Summary'
+			OneFolder        = 'One folder for everything'
+			SeparateFolders  = 'Separate folders for movies, series and downloads'
+			OneFolderHelp    = 'A downloaded movie takes its space only once, even while it is still seeding.'
+			SeparateHelp     = 'For folders on several disks. Careful: each download is copied to the movies or the series. It takes longer, and twice the space for as long as it is kept for seeding.'
+			Movies           = 'Movies'
+			Series           = 'Series'
+			Downloads        = 'Downloads folder'
+			FolderTwice      = 'it is already chosen for something else'
 			SummaryFolder    = 'Movies and series'
 			SummaryClient    = 'Downloads'
 			SummaryServer    = 'Playback'
@@ -57,6 +65,14 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			DockerRestart    = 'Docker Desktop is not ready yet. Restart the computer, open Docker Desktop and accept its terms if it asks, then run this command again.'
 			DockerLinux      = 'Docker Desktop is set to Windows containers. Right-click its icon near the clock, choose "Switch to Linux containers", then run this command again.'
 			OtherInstall     = 'Cinephage is already installed another way on this computer (a container named "cinephage"). Nothing was changed.'
+			OldFound         = 'An earlier install of Cinephage left its accounts and settings on this computer.'
+			OldKeep          = 'Use them again'
+			OldKeepHelp      = 'You get your accounts, passwords and settings back.'
+			OldErase         = 'Start from scratch'
+			OldEraseHelp     = 'The accounts and settings are erased for good. Your movies and series stay.'
+			OldSure          = 'Erase the accounts and settings for good? (y/N)'
+			OldErasing       = 'Erasing the old settings...'
+			PortBusy         = 'Port {0} is already used by another program. Close that program or restart the computer, then run the same command again.'
 			Updating         = 'Settings found in {0}. Updating and starting...'
 			ActionInstall    = 'Install and start'
 			ActionFiles      = 'Only create docker-compose.yaml and .env, without starting anything'
@@ -108,6 +124,14 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			EmbyHelp         = 'certaines fonctions sont payantes'
 			AskNumber        = 'Votre choix (1 \u00e0 {0}, Entr\u00e9e pour 1)'
 			Summary          = 'R\u00e9sum\u00e9'
+			OneFolder        = 'Un seul dossier pour tout'
+			SeparateFolders  = 'Des dossiers s\u00e9par\u00e9s pour les films, les s\u00e9ries et les t\u00e9l\u00e9chargements'
+			OneFolderHelp    = 'Un film t\u00e9l\u00e9charg\u00e9 ne prend sa place qu''une fois, m\u00eame pendant son partage (seed).'
+			SeparateHelp     = 'Pour des dossiers sur plusieurs disques. Attention : chaque t\u00e9l\u00e9chargement est copi\u00e9 vers les films ou les s\u00e9ries. C''est plus long, et il prend deux fois sa place tant qu''il est gard\u00e9 pour le partage (seed).'
+			Movies           = 'Films'
+			Series           = 'S\u00e9ries'
+			Downloads        = 'Dossier des t\u00e9l\u00e9chargements'
+			FolderTwice      = 'il est d\u00e9j\u00e0 choisi pour autre chose'
 			SummaryFolder    = 'Films et s\u00e9ries'
 			SummaryClient    = 'T\u00e9l\u00e9chargement'
 			SummaryServer    = 'Lecture'
@@ -123,6 +147,14 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			DockerRestart    = 'Docker Desktop n''est pas encore pr\u00eat. Red\u00e9marrez l''ordinateur, ouvrez Docker Desktop et acceptez ses conditions s''il le demande, puis relancez cette commande.'
 			DockerLinux      = 'Docker Desktop est r\u00e9gl\u00e9 sur les conteneurs Windows. Clic droit sur son ic\u00f4ne pr\u00e8s de l''horloge, \u00ab Switch to Linux containers \u00bb, puis relancez cette commande.'
 			OtherInstall     = 'Cinephage est d\u00e9j\u00e0 install\u00e9 autrement sur cet ordinateur (un conteneur nomm\u00e9 \u00ab cinephage \u00bb). Rien n''a \u00e9t\u00e9 chang\u00e9.'
+			OldFound         = 'Une installation pr\u00e9c\u00e9dente de Cinephage a laiss\u00e9 ses comptes et ses r\u00e9glages sur cet ordinateur.'
+			OldKeep          = 'Les reprendre'
+			OldKeepHelp      = 'Vous retrouvez vos comptes, vos mots de passe et vos r\u00e9glages.'
+			OldErase         = 'Repartir de z\u00e9ro'
+			OldEraseHelp     = 'Les comptes et les r\u00e9glages sont effac\u00e9s pour toujours. Vos films et vos s\u00e9ries restent.'
+			OldSure          = 'Effacer pour toujours les comptes et les r\u00e9glages ? (o/N)'
+			OldErasing       = 'Effacement des anciens r\u00e9glages...'
+			PortBusy         = 'Le port {0} est d\u00e9j\u00e0 pris par un autre programme. Fermez ce programme ou red\u00e9marrez l''ordinateur, puis relancez la m\u00eame commande.'
 			Updating         = 'R\u00e9glages trouv\u00e9s dans {0}. Mise \u00e0 jour et d\u00e9marrage...'
 			ActionInstall    = 'Installer et d\u00e9marrer'
 			ActionFiles      = 'Cr\u00e9er seulement docker-compose.yaml et .env, sans rien d\u00e9marrer'
@@ -174,6 +206,14 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			EmbyHelp         = 'einige Funktionen sind kostenpflichtig'
 			AskNumber        = 'Ihre Wahl (1 bis {0}, Enter f\u00fcr 1)'
 			Summary          = '\u00dcbersicht'
+			OneFolder        = 'Ein einziger Ordner f\u00fcr alles'
+			SeparateFolders  = 'Getrennte Ordner f\u00fcr Filme, Serien und Downloads'
+			OneFolderHelp    = 'Ein geladener Film belegt seinen Platz nur einmal, auch solange er noch geteilt wird (Seeding).'
+			SeparateHelp     = 'F\u00fcr Ordner auf mehreren Festplatten. Achtung: Jeder Download wird zu den Filmen oder Serien kopiert. Das dauert l\u00e4nger, und er belegt doppelt Platz, solange er zum Teilen (Seeding) behalten wird.'
+			Movies           = 'Filme'
+			Series           = 'Serien'
+			Downloads        = 'Download-Ordner'
+			FolderTwice      = 'er ist schon f\u00fcr etwas anderes gew\u00e4hlt'
 			SummaryFolder    = 'Filme und Serien'
 			SummaryClient    = 'Downloads'
 			SummaryServer    = 'Wiedergabe'
@@ -189,6 +229,14 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			DockerRestart    = 'Docker Desktop ist noch nicht bereit. Starten Sie den Computer neu, \u00f6ffnen Sie Docker Desktop, akzeptieren Sie bei Nachfrage die Bedingungen und f\u00fchren Sie diesen Befehl dann erneut aus.'
 			DockerLinux      = 'Docker Desktop ist auf Windows-Container eingestellt. Klicken Sie mit rechts auf das Symbol neben der Uhr, w\u00e4hlen Sie "Switch to Linux containers" und f\u00fchren Sie diesen Befehl dann erneut aus.'
 			OtherInstall     = 'Cinephage ist auf diesem Computer schon auf andere Weise installiert (ein Container namens "cinephage"). Es wurde nichts ge\u00e4ndert.'
+			OldFound         = 'Eine fr\u00fchere Installation von Cinephage hat ihre Konten und Einstellungen auf diesem Computer hinterlassen.'
+			OldKeep          = 'Weiterverwenden'
+			OldKeepHelp      = 'Ihre Konten, Passw\u00f6rter und Einstellungen sind wieder da.'
+			OldErase         = 'Neu anfangen'
+			OldEraseHelp     = 'Konten und Einstellungen werden f\u00fcr immer gel\u00f6scht. Ihre Filme und Serien bleiben.'
+			OldSure          = 'Konten und Einstellungen f\u00fcr immer l\u00f6schen? (j/N)'
+			OldErasing       = 'Alte Einstellungen werden gel\u00f6scht...'
+			PortBusy         = 'Der Port {0} wird schon von einem anderen Programm benutzt. Schlie\u00dfen Sie dieses Programm oder starten Sie den Computer neu, und f\u00fchren Sie dann denselben Befehl erneut aus.'
 			Updating         = 'Einstellungen in {0} gefunden. Aktualisierung und Start...'
 			ActionInstall    = 'Installieren und starten'
 			ActionFiles      = 'Nur docker-compose.yaml und .env erstellen, ohne etwas zu starten'
@@ -240,6 +288,14 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			EmbyHelp         = 'algunas funciones son de pago'
 			AskNumber        = 'Su elecci\u00f3n (1 a {0}, Intro para 1)'
 			Summary          = 'Resumen'
+			OneFolder        = 'Una sola carpeta para todo'
+			SeparateFolders  = 'Carpetas separadas para pel\u00edculas, series y descargas'
+			OneFolderHelp    = 'Una pel\u00edcula descargada ocupa su espacio una sola vez, incluso mientras se comparte (seed).'
+			SeparateHelp     = 'Para carpetas en varios discos. Atenci\u00f3n: cada descarga se copia a las pel\u00edculas o a las series. Tarda m\u00e1s y ocupa el doble mientras se conserve para compartirla (seed).'
+			Movies           = 'Pel\u00edculas'
+			Series           = 'Series'
+			Downloads        = 'Carpeta de descargas'
+			FolderTwice      = 'ya est\u00e1 elegida para otra cosa'
 			SummaryFolder    = 'Pel\u00edculas y series'
 			SummaryClient    = 'Descargas'
 			SummaryServer    = 'Reproducci\u00f3n'
@@ -255,6 +311,14 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			DockerRestart    = 'Docker Desktop todav\u00eda no est\u00e1 listo. Reinicie el equipo, abra Docker Desktop, acepte sus condiciones si las muestra y vuelva a ejecutar este comando.'
 			DockerLinux      = 'Docker Desktop est\u00e1 configurado para contenedores de Windows. Haga clic derecho en su icono junto al reloj, elija "Switch to Linux containers" y vuelva a ejecutar este comando.'
 			OtherInstall     = 'Cinephage ya est\u00e1 instalado de otra forma en este equipo (un contenedor llamado "cinephage"). No se ha cambiado nada.'
+			OldFound         = 'Una instalaci\u00f3n anterior de Cinephage dej\u00f3 sus cuentas y ajustes en este equipo.'
+			OldKeep          = 'Recuperarlos'
+			OldKeepHelp      = 'Vuelve a tener sus cuentas, contrase\u00f1as y ajustes.'
+			OldErase         = 'Empezar de cero'
+			OldEraseHelp     = 'Las cuentas y los ajustes se borran para siempre. Sus pel\u00edculas y series se conservan.'
+			OldSure          = '\u00bfBorrar para siempre las cuentas y los ajustes? (s/N)'
+			OldErasing       = 'Borrando los ajustes antiguos...'
+			PortBusy         = 'El puerto {0} ya lo usa otro programa. Cierre ese programa o reinicie el equipo, y vuelva a ejecutar el mismo comando.'
 			Updating         = 'Ajustes encontrados en {0}. Actualizando e iniciando...'
 			ActionInstall    = 'Instalar e iniciar'
 			ActionFiles      = 'Crear solo docker-compose.yaml y .env, sin iniciar nada'
@@ -306,6 +370,14 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			EmbyHelp         = '\u0447\u0430\u0441\u0442\u044c \u0444\u0443\u043d\u043a\u0446\u0438\u0439 \u043f\u043b\u0430\u0442\u043d\u0430\u044f'
 			AskNumber        = '\u0412\u0430\u0448 \u0432\u044b\u0431\u043e\u0440 (\u043e\u0442 1 \u0434\u043e {0}, Enter \u2014 1)'
 			Summary          = '\u0418\u0442\u043e\u0433'
+			OneFolder        = '\u041e\u0434\u043d\u0430 \u043f\u0430\u043f\u043a\u0430 \u0434\u043b\u044f \u0432\u0441\u0435\u0433\u043e'
+			SeparateFolders  = '\u041e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0430\u043f\u043a\u0438 \u0434\u043b\u044f \u0444\u0438\u043b\u044c\u043c\u043e\u0432, \u0441\u0435\u0440\u0438\u0430\u043b\u043e\u0432 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a'
+			OneFolderHelp    = '\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043d\u044b\u0439 \u0444\u0438\u043b\u044c\u043c \u0437\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u043c\u0435\u0441\u0442\u043e \u0442\u043e\u043b\u044c\u043a\u043e \u043e\u0434\u0438\u043d \u0440\u0430\u0437, \u0434\u0430\u0436\u0435 \u043f\u043e\u043a\u0430 \u043e\u043d \u043d\u0430 \u0440\u0430\u0437\u0434\u0430\u0447\u0435.'
+			SeparateHelp     = '\u0414\u043b\u044f \u043f\u0430\u043f\u043e\u043a \u043d\u0430 \u0440\u0430\u0437\u043d\u044b\u0445 \u0434\u0438\u0441\u043a\u0430\u0445. \u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u043a\u0430\u0436\u0434\u0430\u044f \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043a\u043e\u043f\u0438\u0440\u0443\u0435\u0442\u0441\u044f \u043a \u0444\u0438\u043b\u044c\u043c\u0430\u043c \u0438\u043b\u0438 \u0441\u0435\u0440\u0438\u0430\u043b\u0430\u043c. \u042d\u0442\u043e \u0434\u043e\u043b\u044c\u0448\u0435, \u0438 \u043e\u043d\u0430 \u0437\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u0432\u0434\u0432\u043e\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 \u043c\u0435\u0441\u0442\u0430, \u043f\u043e\u043a\u0430 \u043e\u0441\u0442\u0430\u0451\u0442\u0441\u044f \u043d\u0430 \u0440\u0430\u0437\u0434\u0430\u0447\u0435.'
+			Movies           = '\u0424\u0438\u043b\u044c\u043c\u044b'
+			Series           = '\u0421\u0435\u0440\u0438\u0430\u043b\u044b'
+			Downloads        = '\u041f\u0430\u043f\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a'
+			FolderTwice      = '\u043e\u043d\u0430 \u0443\u0436\u0435 \u0432\u044b\u0431\u0440\u0430\u043d\u0430 \u0434\u043b\u044f \u0434\u0440\u0443\u0433\u043e\u0433\u043e'
 			SummaryFolder    = '\u0424\u0438\u043b\u044c\u043c\u044b \u0438 \u0441\u0435\u0440\u0438\u0430\u043b\u044b'
 			SummaryClient    = '\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0438'
 			SummaryServer    = '\u041f\u0440\u043e\u0441\u043c\u043e\u0442\u0440'
@@ -321,6 +393,14 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			DockerRestart    = 'Docker Desktop \u0435\u0449\u0451 \u043d\u0435 \u0433\u043e\u0442\u043e\u0432. \u041f\u0435\u0440\u0435\u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440, \u043e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 Docker Desktop, \u043f\u0440\u0438\u043c\u0438\u0442\u0435 \u0443\u0441\u043b\u043e\u0432\u0438\u044f, \u0435\u0441\u043b\u0438 \u043e\u043d \u043f\u043e\u043f\u0440\u043e\u0441\u0438\u0442, \u0438 \u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u0435 \u044d\u0442\u0443 \u043a\u043e\u043c\u0430\u043d\u0434\u0443 \u0441\u043d\u043e\u0432\u0430.'
 			DockerLinux      = 'Docker Desktop \u043d\u0430\u0441\u0442\u0440\u043e\u0435\u043d \u043d\u0430 \u043a\u043e\u043d\u0442\u0435\u0439\u043d\u0435\u0440\u044b Windows. \u0429\u0451\u043b\u043a\u043d\u0438\u0442\u0435 \u043f\u0440\u0430\u0432\u043e\u0439 \u043a\u043d\u043e\u043f\u043a\u043e\u0439 \u043f\u043e \u0435\u0433\u043e \u0437\u043d\u0430\u0447\u043a\u0443 \u0432\u043e\u0437\u043b\u0435 \u0447\u0430\u0441\u043e\u0432, \u0432\u044b\u0431\u0435\u0440\u0438\u0442\u0435 "Switch to Linux containers" \u0438 \u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u0435 \u044d\u0442\u0443 \u043a\u043e\u043c\u0430\u043d\u0434\u0443 \u0441\u043d\u043e\u0432\u0430.'
 			OtherInstall     = 'Cinephage \u0443\u0436\u0435 \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d \u043d\u0430 \u044d\u0442\u043e\u043c \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440\u0435 \u0434\u0440\u0443\u0433\u0438\u043c \u0441\u043f\u043e\u0441\u043e\u0431\u043e\u043c (\u043a\u043e\u043d\u0442\u0435\u0439\u043d\u0435\u0440 "cinephage"). \u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u043e.'
+			OldFound         = '\u041f\u0440\u0435\u0436\u043d\u044f\u044f \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0430 Cinephage \u043e\u0441\u0442\u0430\u0432\u0438\u043b\u0430 \u043d\u0430 \u044d\u0442\u043e\u043c \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440\u0435 \u0441\u0432\u043e\u0438 \u0443\u0447\u0451\u0442\u043d\u044b\u0435 \u0437\u0430\u043f\u0438\u0441\u0438 \u0438 \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438.'
+			OldKeep          = '\u0418\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u044c \u0438\u0445'
+			OldKeepHelp      = '\u0412\u0430\u0448\u0438 \u0443\u0447\u0451\u0442\u043d\u044b\u0435 \u0437\u0430\u043f\u0438\u0441\u0438, \u043f\u0430\u0440\u043e\u043b\u0438 \u0438 \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u0432\u0435\u0440\u043d\u0443\u0442\u0441\u044f.'
+			OldErase         = '\u041d\u0430\u0447\u0430\u0442\u044c \u0441 \u043d\u0443\u043b\u044f'
+			OldEraseHelp     = '\u0423\u0447\u0451\u0442\u043d\u044b\u0435 \u0437\u0430\u043f\u0438\u0441\u0438 \u0438 \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u0431\u0443\u0434\u0443\u0442 \u0443\u0434\u0430\u043b\u0435\u043d\u044b \u043d\u0430\u0432\u0441\u0435\u0433\u0434\u0430. \u0424\u0438\u043b\u044c\u043c\u044b \u0438 \u0441\u0435\u0440\u0438\u0430\u043b\u044b \u043e\u0441\u0442\u0430\u043d\u0443\u0442\u0441\u044f.'
+			OldSure          = '\u0423\u0434\u0430\u043b\u0438\u0442\u044c \u0443\u0447\u0451\u0442\u043d\u044b\u0435 \u0437\u0430\u043f\u0438\u0441\u0438 \u0438 \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u043d\u0430\u0432\u0441\u0435\u0433\u0434\u0430? (\u0434/\u041d)'
+			OldErasing       = '\u0423\u0434\u0430\u043b\u0435\u043d\u0438\u0435 \u0441\u0442\u0430\u0440\u044b\u0445 \u043d\u0430\u0441\u0442\u0440\u043e\u0435\u043a...'
+			PortBusy         = '\u041f\u043e\u0440\u0442 {0} \u0443\u0436\u0435 \u0437\u0430\u043d\u044f\u0442 \u0434\u0440\u0443\u0433\u043e\u0439 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u043e\u0439. \u0417\u0430\u043a\u0440\u043e\u0439\u0442\u0435 \u0435\u0451 \u0438\u043b\u0438 \u043f\u0435\u0440\u0435\u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440, \u0437\u0430\u0442\u0435\u043c \u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u0435 \u0442\u0443 \u0436\u0435 \u043a\u043e\u043c\u0430\u043d\u0434\u0443 \u0441\u043d\u043e\u0432\u0430.'
 			Updating         = '\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u043d\u0430\u0439\u0434\u0435\u043d\u044b \u0432 {0}. \u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435 \u0438 \u0437\u0430\u043f\u0443\u0441\u043a...'
 			ActionInstall    = '\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u0438 \u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c'
 			ActionFiles      = '\u0422\u043e\u043b\u044c\u043a\u043e \u0441\u043e\u0437\u0434\u0430\u0442\u044c docker-compose.yaml \u0438 .env, \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0437\u0430\u043f\u0443\u0441\u043a\u0430\u044f'
@@ -401,17 +481,17 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 	}
 
 	# Under the title of a question, without cutting words.
-	function Write-Wrapped([string]$Text, [string]$Color = 'Soft') {
-		$room = (Get-WindowWidth) - 11
+	function Write-Wrapped([string]$Text, [string]$Color = 'Soft', [string]$Indent = (' ' * 9)) {
+		$room = (Get-WindowWidth) - $Indent.Length - 2
 		$line = ''
 		foreach ($word in $Text -split ' ') {
 			if ($line -and $line.Length + 1 + $word.Length -gt $room) {
-				Write-Host "         $(Add-Color $Color $line)"
+				Write-Host "$Indent$(Add-Color $Color $line)"
 				$line = ''
 			}
 			$line = "$line $word".TrimStart()
 		}
-		Write-Host "         $(Add-Color $Color $line)"
+		Write-Host "$Indent$(Add-Color $Color $line)"
 	}
 
 	function Write-Question([int]$Number, [string]$Title) {
@@ -471,7 +551,11 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			$process.WaitForExit()
 			if ($process.ExitCode -ne 0) {
 				Write-Host "  $Label"
-				Get-Content -LiteralPath $logs -Encoding UTF8 | Select-Object -Last 15 | ForEach-Object { Write-Host $_ }
+				$lines = @(Get-Content -LiteralPath $logs -Encoding UTF8)
+				$lines | Select-Object -Last 15 | ForEach-Object { Write-Host $_ }
+				if ("$lines" -match 'ports? [^|]*?0\.0\.0\.0:(\d+)|0\.0\.0\.0:(\d+) failed: port') {
+					Stop-Install (Get-Text PortBusy "$($Matches[1])$($Matches[2])")
+				}
 				Stop-Install (Get-Text StepFailed)
 			}
 			Write-Finished $Label
@@ -565,9 +649,10 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 		if (-not $drive.IsReady) { return Get-Text FolderNoDrive $Path.Substring(0, 2) }
 	}
 
-	function Initialize-MediaFolder([string]$Path) {
+	function Initialize-MediaFolder($Media) {
 		try {
-			[void][IO.Directory]::CreateDirectory([IO.Path]::Combine($Path, 'downloads'))
+			[void][IO.Directory]::CreateDirectory([IO.Path]::Combine($Media.Main, 'downloads'))
+			foreach ($path in $Media.Separate.Values) { [void][IO.Directory]::CreateDirectory($path) }
 		} catch {
 			Stop-Install (Get-Text FolderInvalid $_.Exception.GetBaseException().Message)
 		}
@@ -604,15 +689,55 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 		}
 	}
 
+	# The main folder, and those kept out of it: name inside the stack = path.
 	function Read-MediaFolder {
-		if ($env:CINEPHAGE_MEDIA) {
-			$problem = Get-FolderProblem $env:CINEPHAGE_MEDIA
+		$given = [ordered]@{ movies = $env:CINEPHAGE_MOVIES; tv = $env:CINEPHAGE_TV; downloads = $env:CINEPHAGE_DOWNLOADS }
+		$isSeparate = [bool]($given.Values | Where-Object { $_ })
+		$main = $env:CINEPHAGE_MEDIA
+		if ($main) {
+			$problem = Get-FolderProblem $main
 			if ($problem) { Stop-Install (Get-Text FolderInvalid $problem) }
-			return $env:CINEPHAGE_MEDIA
+			if (-not $isSeparate) { return @{ Main = $main; Separate = [ordered]@{} } }
 		}
-		Write-Question 1 (Get-Text AskFolder)
-		Write-Wrapped (Get-Text AskFolderHelp)
-		Read-Folder (Get-DefaultFolder) Get-FolderProblem
+		if (-not $isSeparate) {
+			$ways = [ordered]@{ one = @((Get-Text OneFolder), '', (Get-Text OneFolderHelp)); separate = @((Get-Text SeparateFolders), '', (Get-Text SeparateHelp)) }
+			$isSeparate = (Read-Choice 1 (Get-Text AskFolder) $ways '') -eq 'separate'
+			Write-Host ''
+		}
+		if (-not $isSeparate) {
+			Write-Wrapped (Get-Text AskFolderHelp)
+			return @{ Main = Read-Folder (Get-DefaultFolder) Get-FolderProblem; Separate = [ordered]@{} }
+		}
+
+		# Still there for what has no folder of its own, such as music.
+		if (-not $main) { $main = Get-DefaultFolder }
+		$labels = @{ movies = 'Movies'; tv = 'Series'; downloads = 'Downloads' }
+		$script:chosenFolders = @()
+		$separate = [ordered]@{}
+		foreach ($name in @($given.Keys)) {
+			$inside = [IO.Path]::Combine($main, $name)
+			$path = $given[$name]
+			if (-not $path -and $env:CINEPHAGE_YES -eq '1') { $path = $inside }
+			if ($path) {
+				$problem = Get-SeparateFolderProblem $path
+				if ($problem) { Stop-Install (Get-Text FolderInvalid "${path}: $problem") }
+			} else {
+				Write-Host ''
+				Write-Host "         $(Add-Color Strong (Get-Text $labels[$name]))"
+				$path = Read-Folder $inside Get-SeparateFolderProblem
+			}
+			$script:chosenFolders += Get-PlainPath $path
+			if ((Get-PlainPath $path) -ne (Get-PlainPath $inside)) { $separate[$name] = $path }
+		}
+		@{ Main = $main; Separate = $separate }
+	}
+
+	function Get-PlainPath([string]$Path) { $Path.Replace('/', '\').TrimEnd([char]92) }
+
+	# Two names for one folder would show each movie as a download, or as a series.
+	function Get-SeparateFolderProblem([string]$Path) {
+		if ($script:chosenFolders -contains (Get-PlainPath $Path)) { return Get-Text FolderTwice }
+		Get-FolderProblem $Path
 	}
 
 	# $Choices: ordered id = @(name, description). The first one is the recommended one.
@@ -628,10 +753,11 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Write-Host ''
 		}
 		for ($i = 0; $i -lt $ids.Count; $i++) {
-			$name, $description = $Choices[$ids[$i]]
+			$name, $description, $note = $Choices[$ids[$i]]
 			if ($description) { $name = "$(Add-Color Strong $name.PadRight(13)) $(Add-Color Soft $description)" }
 			if ($i -eq 0) { $name = "$name  $(Add-Color Good "$dot $(Get-Text Recommended)")" }
 			Write-Host "         $(Add-Color Accent ($i + 1))  $name"
+			if ($note) { Write-Wrapped $note Soft (' ' * 12) }
 		}
 		Write-Host ''
 		while ($true) {
@@ -712,6 +838,46 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 		Write-Host ''
 	}
 
+	# When the install folder is gone but not the settings, a new install would show a
+	# password the programs do not know. Returns whether the earlier install is back.
+	function Restore-OldInstall([string]$Folder, [string]$Image) {
+		$script:docker = Find-Docker
+		if (-not $script:docker) { return $false }
+		Start-Docker
+		$volumes = @('cinephage', 'qbittorrent', 'transmission', 'deluge', 'sabnzbd', 'nzbget', 'jellyfin', 'plex', 'emby' |
+				ForEach-Object { Invoke-Docker volume ls --quiet --filter "name=^cinephage_$_-config$" })
+		if ($volumes -notcontains 'cinephage_cinephage-config') { return $false }
+		Write-Host ''
+		Write-Wrapped (Get-Text OldFound) Warn
+		Write-Host ''
+		$actions = [ordered]@{
+			keep   = @((Get-Text OldKeep), '', (Get-Text OldKeepHelp))
+			erase  = @((Get-Text OldErase), '', (Get-Text OldEraseHelp))
+			cancel = @((Get-Text ActionCancel), '')
+		}
+		$action = 'keep'
+		while ($env:CINEPHAGE_YES -ne '1') {
+			$action = Read-Choice 0 '' $actions ''
+			Write-Host ''
+			if ($action -ne 'erase') { break }
+			if ((Read-Host "         $(Get-Text OldSure)").Trim() -match '^[yojs\u0434]') { break }
+			Write-Host ''
+		}
+		if ($action -eq 'cancel') { Stop-Install (Get-Text Cancelled) }
+		if ($action -eq 'erase') {
+			$containers = @($volumes | ForEach-Object { Invoke-Docker ps --all --quiet --filter "volume=$_" } | Sort-Object -Unique)
+			if ($containers) { Invoke-Docker rm --force @containers | Out-Null }
+			Invoke-DockerQuietly (Get-Text OldErasing) (@('volume', 'rm') + $volumes)
+			return $false
+		}
+		[void][IO.Directory]::CreateDirectory($Folder)
+		Invoke-DockerQuietly (Get-Text Preparing) @(
+			'run', '--rm', '--entrypoint', 'node', '--volume', 'cinephage_cinephage-config:/old:ro'
+			'--volume', "${Folder}:/out", $Image, 'scripts/install-stack.js', 'restore'
+		)
+		$true
+	}
+
 	function Install-Cinephage {
 		$usualFolder = if ($env:CINEPHAGE_DIR) { $env:CINEPHAGE_DIR } else { Join-Path $HOME 'Cinephage' }
 		$folder = $usualFolder
@@ -722,9 +888,15 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			if ($picked -and [IO.File]::Exists([IO.Path]::Combine($picked, 'docker-compose.yaml'))) { $folder = $picked }
 		}
 		$image = if ($env:CINEPHAGE_IMAGE) { $env:CINEPHAGE_IMAGE } else { 'ghcr.io/cinephage/cinephage:latest' }
-		$isNew = -not (Test-Path -LiteralPath (Join-Path $folder 'docker-compose.yaml'))
+		$composeFile = Join-Path $folder 'docker-compose.yaml'
+		$isNew = -not ([IO.File]::Exists($composeFile) -and [IO.File]::Exists((Join-Path $folder '.env')))
 
 		Write-Banner
+		# Someone's own compose file is not ours to start or to replace.
+		if ([IO.File]::Exists($composeFile) -and [IO.File]::ReadAllText($composeFile) -notmatch '(?m)^  setup:') {
+			Stop-Install (Get-Text OtherInstall)
+		}
+		if ($isNew) { $isNew = -not (Restore-OldInstall $folder $image) }
 		if ($isNew) { Write-Host "  $(Add-Color Soft (Get-Text WelcomeText))" }
 
 		if ($isNew) {
@@ -755,12 +927,19 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			while ($true) {
 				Write-Host ''
 				Write-Host "  $(Add-Color Accent $top)  $(Add-Color Strong (Get-Text Summary))"
-				Write-Rows Accent ([ordered]@{
-						(Get-Text SummaryFolder)  = $media
-						(Get-Text SummaryClient)  = if ($client -eq 'none') { Get-Text NoneShort } else { $clients[$client][0] }
-						(Get-Text SummaryServer)  = if ($server -eq 'none') { Get-Text NoneShort } else { $servers[$server][0] }
-						(Get-Text SummaryInstall) = "$folder $(Add-Color Soft '(docker-compose.yaml, .env)')"
-					})
+				$rows = [ordered]@{}
+				if ($media.Separate.Count) {
+					foreach ($pair in @('movies', 'Movies'), @('tv', 'Series'), @('downloads', 'Downloads')) {
+						$path = $media.Separate[$pair[0]]
+						$rows[(Get-Text $pair[1])] = if ($path) { $path } else { [IO.Path]::Combine($media.Main, $pair[0]) }
+					}
+				} else {
+					$rows[(Get-Text SummaryFolder)] = $media.Main
+				}
+				$rows[(Get-Text SummaryClient)] = if ($client -eq 'none') { Get-Text NoneShort } else { $clients[$client][0] }
+				$rows[(Get-Text SummaryServer)] = if ($server -eq 'none') { Get-Text NoneShort } else { $servers[$server][0] }
+				$rows[(Get-Text SummaryInstall)] = "$folder $(Add-Color Soft '(docker-compose.yaml, .env)')"
+				Write-Rows Accent $rows
 				Write-Host "  $(Add-Color Accent $bottom)"
 				Write-Host ''
 				$action = if ($env:CINEPHAGE_YES -eq '1') { 'install' } else { Read-Choice 0 '' $actions '' }
@@ -788,8 +967,9 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			[void][IO.Directory]::CreateDirectory($folder)
 			Invoke-DockerQuietly (Get-Text Preparing) @(
 				'run', '--rm', '--entrypoint', 'node', '--volume', "${folder}:/out", $image
-				'scripts/install-stack.js', 'generate', '--media', $media, '--client', $client, '--server', $server
+				'scripts/install-stack.js', 'generate', '--media', $media.Main, '--client', $client, '--server', $server
 				'--timezone', (Get-TimeZoneName), '--busy', (Get-BusyPorts), '--storage', 'volumes', '--image', $image
+				$media.Separate.Keys | ForEach-Object { "--$_"; $media.Separate[$_] }
 			)
 			if ($folder -ne $usualFolder) { [IO.File]::WriteAllText($note, $folder) }
 			if ($action -eq 'files') { return Write-Files $folder }
