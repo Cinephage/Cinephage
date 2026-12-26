@@ -15,8 +15,12 @@ vi.mock('#lib/server/db/index.js', () => ({
 	initializeDatabase: vi.fn().mockResolvedValue(undefined)
 }));
 
+const { getFileFacts } = await import('./equal-quality');
 const {
+	closesAudioGap,
+	languagesTakenFor,
 	evaluateShortfall,
+	findAudioGap,
 	findAudioLoss,
 	findDisprovedAudioClaim,
 	probedAudioTrackLanguages,
@@ -935,5 +939,100 @@ describe('findAudioLoss', () => {
 		const original = preference({ preferOriginal: true, originalLanguage: 'de' });
 		expect(evaluateShortfall(original, ['eng'])).toBe('shortfall');
 		expect(findAudioLoss(original, file('ger'), file('eng'))).toBeNull();
+	});
+});
+
+describe('findAudioGap and closesAudioGap', () => {
+	function probed(...languages: Array<string | undefined>) {
+		return {
+			streams: {
+				container: 'mkv',
+				video: null,
+				audio: languages.map((language, position) => ({
+					index: position + 1,
+					codec: 'ac3',
+					language,
+					default: position === 0,
+					forced: false
+				})),
+				subtitle: []
+			}
+		} as { streams: StreamInventory };
+	}
+	const withChannels = (streams: StreamInventory, channels: number) => ({
+		...streams,
+		audio: streams.audio.map((track) => ({ ...track, channels }))
+	});
+	const list = (languages: string[], rest = {}) =>
+		preference({ preferOriginal: false, languages, ...rest });
+
+	it.each([
+		['the only language', list(['de']), ['eng'], ['de']],
+		['the first of two', list(['de', 'en']), ['eng'], ['de']],
+		['the second of two', list(['de', 'en']), ['ger'], undefined],
+		['every better one', list(['de', 'fr', 'en']), ['eng'], ['de', 'fr']],
+		['none', list(['de']), ['ger', 'eng'], undefined],
+		['any of the required ones', list(['de', 'en'], { requireAll: true }), ['ger'], ['en']],
+		[
+			'none below the preferred original',
+			list(['de', 'en'], { preferOriginal: true, originalLanguage: 'en' }),
+			['eng'],
+			undefined
+		],
+		['nothing without a list', preference({ originalLanguage: 'de' }), ['eng'], undefined],
+		['nothing next to an untagged track', list(['de']), ['eng', undefined], undefined]
+	])('finds %s', (_label, wanted, audio, missing) => {
+		expect(findAudioGap(wanted, probed(...audio))?.missing).toEqual(missing);
+	});
+
+	it('needs a probe result', () => {
+		expect(findAudioGap(list(['de']), null)).toBeNull();
+		expect(findAudioGap(list(['de']), { audioLanguages: ['eng'] })).toBeNull();
+	});
+
+	const gap = {
+		preference: list(['de', 'en']),
+		missing: ['de'],
+		present: ['en'],
+		itemNames: ['Test Movie'],
+		triedTitles: ['Test.Movie.2026.German.DD5.1.1080p.WEB.h264-OLD'],
+		file: getFileFacts({
+			relativePath: 'Test.Movie.2026.DD5.1.1080p.WEB.h264-AAA.mkv',
+			size: 4e9,
+			mediaInfo: { streams: withChannels(probed('eng').streams, 6) }
+		})
+	};
+	const release = (title: string) => ({ title, size: 4e9 });
+
+	it.each([
+		['Test.Movie.2026.German.DD5.1.1080p.WEB.h264-NEW', true],
+		['Test.Movie.2026.MULTi.DD5.1.1080p.WEB.h264-NEW', false],
+		['Test.Movie.2026.English.DD5.1.1080p.WEB.h264-NEW', false],
+		['Test.Movie.2026.German.Subbed.DD5.1.1080p.WEB.h264-NEW', false],
+		['Test Movie 2026 German DD5 1 1080p WEB h264 OLD', false]
+	])('%s: %s', (title, expected) => {
+		expect(closesAudioGap(gap, release(title))).toBe(expected);
+	});
+
+	it('does not take a word of the item name for a claim', () => {
+		const named = { ...gap, itemNames: ['The German'] };
+		expect(closesAudioGap(named, release('The.German.2026.DD5.1.1080p.WEB.h264-NEW'))).toBe(false);
+	});
+
+	it.each([
+		['the claimed language', {}, 'German', ['de']],
+		['the best of several', {}, 'German.French', ['de']],
+		['only the claimed one', {}, 'French', ['fr']],
+		['each when all are required', { requireAll: true }, 'German.French', ['de', 'fr']]
+	])('makes the import prove %s', (_label, rest, tags, expected) => {
+		const wanted = { ...gap, preference: list(['de', 'fr', 'en'], rest), missing: ['de', 'fr'] };
+		const title = `Test.Movie.2026.${tags}.DD5.1.1080p.WEB.h264-NEW`;
+		expect(languagesTakenFor(wanted, title)).toEqual(expected);
+	});
+
+	it('is false without a gap', () => {
+		expect(
+			closesAudioGap(undefined, release('Test.Movie.2026.German.DD5.1.1080p.WEB.h264-NEW'))
+		).toBe(false);
 	});
 });

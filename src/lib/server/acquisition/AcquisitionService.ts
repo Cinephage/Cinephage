@@ -308,6 +308,16 @@ export class AcquisitionService {
 		return { released, heldBack };
 	}
 
+	/** The missing audio languages that alone made this download an upgrade. */
+	languagesTakenFor(queueId: string): string[] {
+		return db
+			.select({ decision: acquisitionIntents.decision })
+			.from(acquisitionIntents)
+			.where(eq(acquisitionIntents.queueId, queueId))
+			.all()
+			.flatMap((intent) => (intent.decision?.takenForLanguages as string[] | undefined) ?? []);
+	}
+
 	findActiveByQueueId(queueId: string) {
 		return db
 			.select()

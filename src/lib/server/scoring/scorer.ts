@@ -576,6 +576,27 @@ function lostLanguages(existing: ScoringResult, candidate: ScoringResult): strin
 }
 
 /**
+ * Whether a candidate that is wanted for its audio language scores no lower
+ * than the existing file for everything else.
+ *
+ * Formats that read languages are left out on both sides: points for the
+ * language must not pay for a worse source. A lower resolution never counts as
+ * equal, even for a profile that allows downgrades, and nothing is known to be
+ * as good as a file of unknown resolution.
+ */
+function isAsGoodWithoutLanguages(
+	existing: ScoringResult,
+	candidate: ScoringResult,
+	groupCredit: number
+): boolean {
+	const existingRank = RESOLUTION_ORDER[existing.resolution] ?? 0;
+	const candidateRank = RESOLUTION_ORDER[candidate.resolution] ?? 0;
+	if (existingRank === 0 || candidateRank < existingRank) return false;
+	const score = (result: ScoringResult) => result.totalScore - languageScore(result);
+	return score(candidate) - groupCredit >= score(existing);
+}
+
+/**
  * Check if a release is an upgrade over an existing one.
  *
  * When the existing file's name does not identify a release (see
@@ -586,6 +607,11 @@ function lostLanguages(existing: ScoringResult, candidate: ScoringResult): strin
  * When only the release group is missing, as in `Movie (2020) Bluray-1080p`,
  * the candidate gets no credit for its own group: the file may well come from
  * the same one, so that credit alone must not replace it.
+ *
+ * With `closesAudioGap` the candidate promises an audio language that the
+ * existing file is proven to lack, and equals it in what no profile looks at
+ * (`languages/equal-quality.ts`). Then it only must not score lower, see
+ * {@link isAsGoodWithoutLanguages}; `minimumImprovement` does not apply.
  *
  * `existingAudio` is what the probe knows about the languages of the file, see
  * {@link detectWithAudio}. While the file may have other languages and its name
@@ -608,6 +634,7 @@ export function isUpgrade(
 		existingProtocol?: 'torrent' | 'usenet' | 'streaming';
 		candidateProtocol?: 'torrent' | 'usenet' | 'streaming';
 		existingAudio?: ExistingAudio;
+		closesAudioGap?: boolean;
 	} = {}
 ): {
 	isUpgrade: boolean;
@@ -623,6 +650,8 @@ export function isUpgrade(
 	 * candidate loses more points for languages than it gains for the resolution.
 	 */
 	lost?: string[];
+	/** True when only the missing audio language makes the candidate an upgrade. */
+	closesAudioGap?: boolean;
 } {
 	const { minimumImprovement = 0, allowSidegrade = false } = options;
 
@@ -730,6 +759,18 @@ export function isUpgrade(
 		if (isEnough(candidate.totalScore - nameScore - groupCredit)) {
 			possiblyLost = lostLanguages(existing, candidate);
 		}
+	}
+
+	// The claim of a streaming release is never checked against its audio.
+	if (
+		!isUpgradeResult &&
+		options.closesAudioGap &&
+		!existingIsStreaming &&
+		options.candidateProtocol !== 'streaming' &&
+		improvement >= 0 &&
+		isAsGoodWithoutLanguages(existing, candidate, groupCredit)
+	) {
+		return { isUpgrade: true, improvement, existing, candidate, closesAudioGap: true };
 	}
 
 	return {

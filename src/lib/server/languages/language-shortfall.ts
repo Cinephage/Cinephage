@@ -27,12 +27,15 @@
  * The same evidence also judges the release a file came from:
  * `findMislabelledAudio` tells when its title promised a wanted language that
  * the probe proves missing. And it guards the library: `findLostAudio` tells
- * whether replacing a file would cost a wanted language.
+ * whether replacing a file would cost a wanted language, `closesAudioGap`
+ * whether a release promises one that the file lacks.
  */
 
 import { db } from '#lib/server/db/index.js';
 import {
 	alternateTitles,
+	blocklist,
+	downloadHistory,
 	episodeFiles,
 	episodes,
 	movieFiles,
@@ -52,6 +55,13 @@ import {
 } from './audio-preference';
 import { resolveAudioPreferenceForItem } from './audio-preference-resolver';
 import { createChildLogger } from '#lib/logging/index.js';
+import { isSameReleaseTitle } from '#lib/server/scoring/scorer.js';
+import {
+	getFileFacts,
+	isEqualQuality,
+	type CandidateRelease,
+	type FileFacts
+} from './equal-quality';
 import { extractReleaseGroup } from '#lib/server/indexers/parser/patterns/releaseGroup.js';
 import { isValidLanguageCode, normalizeLanguageCode } from '#lib/shared/languages.js';
 import type { StreamInventory } from '#lib/types/playback.js';
@@ -206,14 +216,23 @@ function claimedAudioLanguages(
 ): string[] {
 	const title = releaseTitle.replace(/[._]/g, ' ').replace(/\s+/g, ' ').trim();
 	if (SUBTITLE_WORD.test(title.normalize('NFD').replace(/\p{M}/gu, ''))) return [];
+	return taggedLanguages(preference, title, itemNames, extractAudioLanguages);
+}
 
+/** Wanted languages among the tags of a title, whether they mean audio or subtitles. */
+function taggedLanguages(
+	preference: EffectiveAudioPreference,
+	title: string,
+	itemNames: string[],
+	readTags = extractLanguages
+): string[] {
 	const wanted =
 		preference.languages.length > 0
 			? preference.languages
 			: originalLanguageCounts(preference)
 				? [preference.originalLanguage!]
 				: [];
-	const tags = extractAudioLanguages(withoutReleaseGroup(title)).languages;
+	const tags = readTags(withoutReleaseGroup(title)).languages;
 	const nameWords = itemNames.flatMap((name) => extractLanguages(name).languages);
 	return wanted.filter(
 		(language) =>
@@ -325,8 +344,10 @@ export function findDisprovedAudioClaim(
 export interface AudioLoss {
 	/** Listed languages of the existing file that the new file does not make up for. */
 	lost: string[];
-	/** What the new file contains instead. */
+	/** What the new file contains instead. Empty if a track does not tell. */
 	incoming: string[];
+	/** Languages the release was taken for that the new file is not proven to have. */
+	unproven?: string[];
 }
 
 /**
@@ -380,6 +401,11 @@ export function findAudioLoss(
  * `probe` is called for a file that has no probe result yet, but only if the
  * new file could cost a listed language at all. It must not throw. A file whose
  * audio stays unknown is not protected; for an automatic grab that is logged.
+ *
+ * `takenFor` are the languages without which the release would not have been
+ * taken (`languagesTakenFor`). The guard above compares listed languages only: a
+ * file without any has nothing to lose there. So the new file has to be proven
+ * to have them, and unknown audio is no proof.
  */
 export async function findLostAudio(input: {
 	mediaType: 'movie' | 'series';
@@ -391,9 +417,15 @@ export async function findLostAudio(input: {
 		probe?: () => Promise<{ mediaInfo: ProbedMediaInfo; reason?: string }>;
 	}>;
 	incoming: ProbedMediaInfo;
+	takenFor?: string[];
 }): Promise<AudioLoss | null> {
-	const { mediaType, itemId, isAutomatic, existing, incoming } = input;
+	const { mediaType, itemId, isAutomatic, existing, incoming, takenFor = [] } = input;
 	if (existing.length === 0) return null;
+	const proven = provenAudioLanguages(incoming) ?? [];
+	const unproven = takenFor.filter(
+		(language) => !proven.some((tag) => languageMatches(tag, language))
+	);
+	if (unproven.length > 0) return { lost: [], incoming: [...new Set(proven)], unproven };
 	try {
 		const preference = await resolveAudioPreferenceForItem(mediaType, itemId);
 		if (preference.languages.length === 0) return null;
@@ -443,6 +475,92 @@ export async function findLostAudio(input: {
 		);
 		return null;
 	}
+}
+
+/** What a library file lacks, and what tells whether a release title offers it. */
+export interface AudioGap {
+	preference: EffectiveAudioPreference;
+	/** Listed languages the file is proven to lack and that would be a gain. */
+	missing: string[];
+	/** Listed languages the file has. */
+	present: string[];
+	/** Names of the item, whose words are not read as language tags. */
+	itemNames: string[];
+	/** Titles that were tried for the item: they did not close the gap. */
+	triedTitles: string[];
+	/** What a release has to match, see `isEqualQuality`. */
+	file: FileFacts;
+}
+
+/**
+ * Listed languages that a file is proven to lack and that would be a gain, or
+ * null. The mirror of `findAudioLoss`, with the same ranking and the same
+ * demand for proof: a swap that closes a gap is never one the guard refuses.
+ */
+export function findAudioGap(
+	preference: EffectiveAudioPreference,
+	mediaInfo: ProbedMediaInfo
+): Pick<AudioGap, 'missing' | 'present'> | null {
+	if (preference.languages.length === 0) return null;
+	const probed = provenAudioLanguages(mediaInfo);
+	if (!probed) return null;
+
+	const has = (language: string) => probed.some((tag) => languageMatches(tag, language));
+	const missing = preference.languages.filter(
+		(language) =>
+			!has(language) &&
+			(preference.requireAll === true || ranksBetter(language, probed, preference))
+	);
+	return missing.length > 0 ? { missing, present: preference.languages.filter(has) } : null;
+}
+
+/**
+ * Whether a release title claims a language that the existing file lacks, and
+ * the release is as good as the file in everything else (`isEqualQuality`).
+ *
+ * The claim is read like the one that the import checks against the probe, so
+ * a release that gets in on a false claim is blocklisted there, for good. A
+ * title that was tried for the item before had its chance.
+ */
+export function closesAudioGap(
+	gap: AudioGap | undefined,
+	release: CandidateRelease,
+	episodeCount = 1
+): boolean {
+	if (!gap) return false;
+	const { preference, missing, present, itemNames, triedTitles, file } = gap;
+	const releaseTitle = release.title;
+	const claimed = claimedAudioLanguages(preference, releaseTitle, itemNames);
+	if (!claimed.some((language) => missing.includes(language))) return false;
+	// With "require all" the guard refuses a file that loses a listed language.
+	if (
+		preference.requireAll === true &&
+		!extractAudioLanguages(releaseTitle).languages.includes('multi') &&
+		!present.every((language) => claimed.includes(language))
+	) {
+		return false;
+	}
+	return (
+		!triedTitles.some((title) => isSameReleaseTitle(title, releaseTitle)) &&
+		isEqualQuality(file, release, itemNames, episodeCount)
+	);
+}
+
+/**
+ * What the import has to prove for a release that closes the gap: the missing
+ * language its title claims. Of several, the one that ranks best, for which it
+ * was chosen; with "require all" each of them.
+ */
+export function languagesTakenFor(gap: AudioGap | undefined, releaseTitle: string): string[] {
+	if (!gap) return [];
+	const { preference, missing, itemNames } = gap;
+	const claimed = claimedAudioLanguages(preference, releaseTitle, itemNames).filter((language) =>
+		missing.includes(language)
+	);
+	if (preference.requireAll === true) return claimed;
+	return claimed.filter((language) =>
+		claimed.every((other) => other === language || !ranksBetter(other, [language], preference))
+	);
 }
 
 /** Every name of an item whose words must not be read as language tags. */
@@ -505,9 +623,15 @@ export async function findMislabelledAudio(input: {
 }
 
 /**
- * Mark the library files whose release title makes a disproved audio claim
- * with what the probe found, for the comparison of an upgrade candidate with
- * the existing file (`buildExistingAttrs`).
+ * Mark library files with what their probe found, for the comparison of an
+ * upgrade candidate with the existing file.
+ *
+ * `audioGap` is set for a file that lacks a wanted language, unless its own
+ * title names that language (`loadAudioGaps`). A file with unknown languages
+ * has none.
+ *
+ * `probedAudioLanguages` is set for a file whose release title makes a
+ * disproved audio claim (`buildExistingAttrs`).
  *
  * Same rule as for the blocklist, file by file. A shortfall alone is not
  * enough: if a title with a doubtful tag were overruled as well, two such
@@ -519,6 +643,7 @@ export async function markMislabelledFiles<
 	T extends {
 		sceneName?: string | null;
 		relativePath: string;
+		size?: number | null;
 		mediaInfo?: ProbedMediaInfo;
 		episodeIds?: string[] | null;
 	}
@@ -526,25 +651,33 @@ export async function markMislabelledFiles<
 	mediaType: 'movie' | 'series',
 	itemId: string,
 	files: T[]
-): Promise<Array<T & { probedAudioLanguages?: string[] }>> {
+): Promise<Array<T & { probedAudioLanguages?: string[]; audioGap?: AudioGap }>> {
 	try {
 		if (files.length === 0) return files;
 		const preference = await resolveAudioPreferenceForItem(mediaType, itemId);
+		const gapOf = await loadAudioGaps(preference, mediaType, itemId, files);
 		const disprovedClaim = (file: T, itemNames: string[]) =>
 			findDisprovedAudioClaim(preference, file.sceneName || file.relativePath, itemNames, [
 				file.mediaInfo
 			]);
 
 		const suspects = files.filter((file) => disprovedClaim(file, []));
-		if (suspects.length === 0) return files;
-		const itemNames = await loadItemNames(
-			mediaType,
-			itemId,
-			suspects.flatMap((file) => file.episodeIds ?? [])
-		);
+		if (suspects.length === 0 && gapOf.size === 0) return files;
+		const itemNames =
+			suspects.length > 0
+				? await loadItemNames(
+						mediaType,
+						itemId,
+						suspects.flatMap((file) => file.episodeIds ?? [])
+					)
+				: [];
 		return files.map((file) => {
-			const claim = disprovedClaim(file, itemNames);
-			return claim ? { ...file, probedAudioLanguages: claim.probed } : file;
+			const claim = suspects.includes(file) ? disprovedClaim(file, itemNames) : null;
+			return {
+				...file,
+				...(claim && { probedAudioLanguages: claim.probed }),
+				audioGap: gapOf.get(file)
+			};
 		});
 	} catch (error) {
 		logger.warn(
@@ -553,6 +686,70 @@ export async function markMislabelledFiles<
 		);
 		return files;
 	}
+}
+
+/**
+ * The audio gap of each file that has one.
+ *
+ * None for a file whose own title names a missing language, in whatever sense:
+ * "German.Eng.Subs" may well be German audio. Either the title
+ * lied, and then it takes only two such releases to replace each other for as
+ * long as nothing remembers the first one: the history is purged. Or the title
+ * is right and the tags are not: FFmpeg reports `eng` for a Matroska track
+ * that has no language element.
+ */
+async function loadAudioGaps<
+	T extends {
+		sceneName?: string | null;
+		relativePath: string;
+		size?: number | null;
+		mediaInfo?: ProbedMediaInfo;
+		episodeIds?: string[] | null;
+	}
+>(
+	preference: EffectiveAudioPreference,
+	mediaType: 'movie' | 'series',
+	itemId: string,
+	files: T[]
+): Promise<Map<T, AudioGap>> {
+	const gaps = files.flatMap((file) => {
+		const gap = findAudioGap(preference, file.mediaInfo);
+		return gap ? [{ file, gap }] : [];
+	});
+	if (gaps.length === 0) return new Map();
+
+	const itemNames = await loadItemNames(
+		mediaType,
+		itemId,
+		gaps.flatMap(({ file }) => file.episodeIds ?? [])
+	);
+	const itemColumn = (table: typeof downloadHistory | typeof blocklist) =>
+		mediaType === 'movie' ? table.movieId : table.seriesId;
+	const imported = await db
+		.selectDistinct({ title: downloadHistory.title })
+		.from(downloadHistory)
+		.where(and(eq(itemColumn(downloadHistory), itemId), eq(downloadHistory.status, 'imported')));
+	// The blocklist itself holds against the exact title from one indexer.
+	const banned = await db
+		.selectDistinct({ title: blocklist.title })
+		.from(blocklist)
+		.where(and(eq(itemColumn(blocklist), itemId), isNull(blocklist.expiresAt)));
+	const titles = [...imported, ...banned].map((row) => row.title);
+	return new Map(
+		gaps.flatMap(({ file, gap }) => {
+			const ownTitle = file.sceneName || file.relativePath;
+			const named = taggedLanguages(preference, ownTitle, itemNames);
+			if (named.some((language) => gap.missing.includes(language))) return [];
+			const audioGap: AudioGap = {
+				...gap,
+				preference,
+				itemNames,
+				triedTitles: [...titles, ownTitle],
+				file: getFileFacts(file)
+			};
+			return [[file, audioGap] as const];
+		})
+	);
 }
 
 /** Recalculate and persist the movie's shortfall flag. Returns the flag. */

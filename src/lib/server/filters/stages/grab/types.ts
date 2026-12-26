@@ -1,5 +1,5 @@
 import type { GrabReason } from '#lib/types/grab-reason.js';
-import type { ProbedMediaInfo } from '#lib/server/languages/language-shortfall.js';
+import type { AudioGap, ProbedMediaInfo } from '#lib/server/languages/language-shortfall.js';
 import type { ScoringProfile, ScoringResult } from '#lib/server/scoring/types.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
@@ -61,6 +61,10 @@ export interface ExistingFile {
 	/** Result of the last probe; none for a file that was never probed. */
 	mediaInfo?: ProbedMediaInfo;
 	isPlaceholder?: boolean | null;
+	/** Set for a file that is proven to lack a wanted audio language. */
+	audioGap?: AudioGap;
+	/** Why this grab may not close the gap although the release would. */
+	audioGapIgnored?: string;
 }
 
 export interface MovieTarget {
@@ -130,6 +134,8 @@ export interface GrabDecisionOptions {
 	isUpgrade?: boolean;
 	/** Why the search wants this release; GrabService derives it when absent. */
 	grabReason?: GrabReason;
+	/** Why to judge by score alone, also when the existing file lacks a wanted audio language. */
+	ignoreAudioGap?: string;
 	/** Skip the delay stage - used when processing a release that has already waited its delay period */
 	skipDelay?: boolean;
 }
@@ -153,6 +159,7 @@ export interface GrabDecisionContext {
 		candidateScore?: number;
 		existingScore?: number;
 		upgradeStatus?: UpgradeStatus;
+		takenForLanguages?: string[];
 		isBanned?: boolean;
 		bannedReasons?: string[];
 		sizeRejected?: boolean;
@@ -177,5 +184,7 @@ export interface GrabDecision {
 	upgradeStatus: UpgradeStatus;
 	scores: { candidate: number; existing?: number; improvement?: number };
 	upgradeStats?: UpgradeStats;
+	/** The missing audio languages, when only they make the release an upgrade. */
+	takenForLanguages?: string[];
 	audit: DecisionAudit;
 }
