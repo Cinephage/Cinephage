@@ -56,7 +56,7 @@ export interface NzbgetHistory {
 	FileSizeLo: number;
 	/** Size in Bytes (Hi part) */
 	FileSizeHi: number;
-	/** Download Status (SUCCESS, FAILURE, DELETED) */
+	/** Total status, "<total>/<detail>": SUCCESS, WARNING, DELETED or FAILURE */
 	Status: string;
 	/** Destination Directory */
 	DestDir: string;

@@ -246,12 +246,14 @@ export class NZBGetClient implements IDownloadClient {
 			if (category && item.Category && item.Category.toLowerCase() !== category.toLowerCase())
 				continue;
 
+			const succeeded = this.hasUsableFiles(item.Status);
+
 			results.push({
 				id: item.ID.toString(),
 				name: item.Name,
 				hash: item.ID.toString(),
-				progress: item.Status === 'SUCCESS' ? 1 : 0, // Normalized to 0-1 range
-				status: item.Status === 'SUCCESS' ? 'completed' : 'error',
+				progress: succeeded ? 1 : 0, // Normalized to 0-1 range
+				status: succeeded ? 'completed' : 'error',
 				size: item.FileSizeHi * 4294967296 + item.FileSizeLo,
 				downloadSpeed: 0,
 				uploadSpeed: 0,
@@ -262,7 +264,7 @@ export class NZBGetClient implements IDownloadClient {
 				// Usenet downloads can always be moved (no seeding)
 				canMoveFiles: true,
 				// Usenet can be removed once completed
-				canBeRemoved: item.Status === 'SUCCESS',
+				canBeRemoved: succeeded,
 				removed: false
 			});
 		}
@@ -392,6 +394,16 @@ export class NZBGetClient implements IDownloadClient {
 			default:
 				return 0; // Normal
 		}
+	}
+
+	/**
+	 * Whether a history item was a success. NZBGet writes the status as
+	 * "<total>/<detail>", for example "SUCCESS/UNPACK". Every other total,
+	 * also one not known here, is an error: nothing is imported that NZBGet
+	 * did not report as a success.
+	 */
+	private hasUsableFiles(status: string): boolean {
+		return status.split('/')[0] === 'SUCCESS';
 	}
 
 	private mapStatus(status: string): DownloadInfo['status'] {
