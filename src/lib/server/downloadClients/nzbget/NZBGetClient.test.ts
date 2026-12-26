@@ -144,3 +144,53 @@ describe('NZBGetClient.addDownload', () => {
 		expect(calls[0].params.slice(0, 3)).toEqual(['Example.Release.nzb', downloadUrl, 'music']);
 	});
 });
+
+/** The answer to `config`: a list of name and value pairs. */
+function config(options: Record<string, string>) {
+	return Object.entries(options).map(([Name, Value]) => ({ Name, Value }));
+}
+
+describe('NZBGetClient configuration', () => {
+	const folders = { MainDir: '/downloads', DestDir: '/downloads/completed' };
+
+	it('reports the folder for finished downloads', async () => {
+		stubNzbget({ version: '26.3', status: {}, config: config(folders) });
+
+		await expect(client.getDefaultSavePath()).resolves.toBe('/downloads/completed');
+		await expect(client.test()).resolves.toEqual({
+			success: true,
+			details: { version: '26.3', savePath: '/downloads/completed' }
+		});
+	});
+
+	it('reads the news servers', async () => {
+		stubNzbget({
+			config: config({
+				...folders,
+				'Server1.Active': 'yes',
+				'Server1.Name': 'main',
+				'Server1.Host': 'news.example',
+				'Server1.Port': '119',
+				'Server1.Username': 'user',
+				'Server1.Password': 'secret',
+				'Server1.Encryption': 'no',
+				'Server1.Connections': '20',
+				'Server1.Level': '1'
+			})
+		});
+
+		await expect(client.getNntpServers()).resolves.toEqual([
+			{
+				name: 'main',
+				host: 'news.example',
+				port: 119,
+				useSsl: false,
+				username: 'user',
+				password: 'secret',
+				maxConnections: 20,
+				priority: 1,
+				enabled: true
+			}
+		]);
+	});
+});

@@ -9,7 +9,13 @@ import type {
 	ConnectionTestResult,
 	NntpServerConfig
 } from '#lib/server/downloadClients/core/interfaces.js';
-import type { JsonRpcResponse, NzbgetGroup, NzbgetHistory, NzbgetStatus } from './types';
+import type {
+	JsonRpcResponse,
+	NzbgetConfigItem,
+	NzbgetGroup,
+	NzbgetHistory,
+	NzbgetStatus
+} from './types';
 
 export class NZBGetClient implements IDownloadClient {
 	readonly implementation = 'nzbget';
@@ -90,16 +96,22 @@ export class NZBGetClient implements IDownloadClient {
 		}
 	}
 
+	/** NZBGet answers `config` with a list of name and value pairs */
+	private async getConfig(): Promise<Record<string, string>> {
+		const options = await this.request<NzbgetConfigItem[]>('config');
+		return Object.fromEntries(options.map(({ Name, Value }) => [Name, Value]));
+	}
+
 	async test(): Promise<ConnectionTestResult> {
 		try {
 			const _status = await this.request<NzbgetStatus>('status');
 			const version = await this.request<string>('version');
 
-			// Try to get MainDir from config
+			// The folder for finished downloads, which Cinephage has to reach
 			let savePath = '';
 			try {
-				const configMap = await this.request<Record<string, string>>('config');
-				savePath = configMap['MainDir'] || '';
+				const configMap = await this.getConfig();
+				savePath = configMap['DestDir'] || '';
 			} catch {
 				// Ignore config fetch error, not critical
 			}
@@ -306,8 +318,8 @@ export class NZBGetClient implements IDownloadClient {
 
 	async getDefaultSavePath(): Promise<string> {
 		try {
-			const configMap = await this.request<Record<string, string>>('config');
-			return configMap['MainDir'] || '';
+			const configMap = await this.getConfig();
+			return configMap['DestDir'] || '';
 		} catch {
 			return '';
 		}
@@ -337,7 +349,7 @@ export class NZBGetClient implements IDownloadClient {
 	 */
 	async getNntpServers(): Promise<NntpServerConfig[]> {
 		try {
-			const configMap = await this.request<Record<string, string>>('config');
+			const configMap = await this.getConfig();
 			const servers: NntpServerConfig[] = [];
 
 			// Find all unique server indices (Server1, Server2, etc.)
