@@ -4,6 +4,11 @@ import { createRequest, createRequestEvent } from '../../../../test/api-helper.j
 const cwMock = vi.hoisted(() => ({ listContinueWatching: vi.fn() }));
 vi.mock('#lib/server/playback/continue-watching.js', () => cwMock);
 
+vi.mock('#lib/server/db/index.js', async () => {
+	const { createTestDb } = await import('../../../../test/db-helper.js');
+	return createTestDb();
+});
+
 const { GET } = await import('./+server');
 
 const URL_BASE = 'http://localhost/api/playback/continue-watching';

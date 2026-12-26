@@ -28,6 +28,11 @@ vi.mock('#lib/server/playback/trickplay.js', () => ({
 	getTrickplayService: getServiceMock
 }));
 
+vi.mock('#lib/server/db/index.js', async () => {
+	const { createTestDb } = await import('../../../../test/db-helper.js');
+	return createTestDb();
+});
+
 const { GET } = await import('./+server');
 
 async function callGet(query: string, auth: 'admin' | 'user' | false = 'user'): Promise<Response> {
