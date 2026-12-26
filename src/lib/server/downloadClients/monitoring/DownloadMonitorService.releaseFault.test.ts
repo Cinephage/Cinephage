@@ -1148,7 +1148,8 @@ describe('recovery (import_recovery_enabled)', () => {
 		expect(await exists(join(dir, 'Other.Series.S05E03.1080p.WEB-DL-GROUP.mkv'))).toBe(true);
 		expect(row.errorMessage).toBe(`${WRONG_EPISODES} - ${ONLY_SEARCHING} - files kept: ${dir}`);
 		expect(searchBulkEpisodes).toHaveBeenCalledExactlyOnceWith([episodeIds[1]], undefined, {
-			searchSource: 'automatic'
+			searchSource: 'automatic',
+			requireMonitored: true
 		});
 	});
 
@@ -1810,7 +1811,8 @@ describe('recovery (import_recovery_enabled)', () => {
 			expect(row.status).toBe('imported');
 			expect(removeDownload).not.toHaveBeenCalled();
 			expect(searchBulkEpisodes).toHaveBeenCalledExactlyOnceWith([wanted], undefined, {
-				searchSource: 'automatic'
+				searchSource: 'automatic',
+				requireMonitored: true
 			});
 			expect(history.statusReason).toMatch(/, searching for another release$/);
 		});

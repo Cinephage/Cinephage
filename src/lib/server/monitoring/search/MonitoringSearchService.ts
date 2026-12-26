@@ -3944,7 +3944,8 @@ export class MonitoringSearchService {
 				isAutomatic: options.isAutomatic ?? true,
 				isUpgrade: options.isUpgrade,
 				grabReason: options.grabReason,
-				ignoreAudioGap: this.whyNotForLanguage(options.languageGrabs)
+				ignoreAudioGap: this.whyNotForLanguage(options.languageGrabs),
+				requireMonitored: true
 			}
 		};
 		const result = await (options.dryRun

@@ -4224,7 +4224,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		// search would take the very release that was just blocklisted and store
 		// it as a manual grab.
 		const result = await searchOnAdd.searchBulkEpisodes(episodeIds, undefined, {
-			searchSource: 'automatic'
+			searchSource: 'automatic',
+			requireMonitored: !options.manual
 		});
 		logger.info(
 			{ title, episodes: episodeIds.length, grabbed: result.summary.grabbed },

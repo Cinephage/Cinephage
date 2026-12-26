@@ -1,4 +1,3 @@
-import type { GrabReason } from '#lib/types/grab-reason.js';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { movieFiles, movies, scoringProfiles } from '#lib/server/db/schema.js';
@@ -29,7 +28,7 @@ function grabRelease(
 	release: EnhancedReleaseResult,
 	movieId: string,
 	isUpgrade: boolean,
-	grabReason: GrabReason | undefined
+	{ grabReason, bypassMonitoring }: Pick<SearchForMovieParams, 'grabReason' | 'bypassMonitoring'>
 ) {
 	return grabService.grab({
 		release: toGrabRelease(release),
@@ -40,7 +39,8 @@ function grabRelease(
 			allowSidegrade: false,
 			isAutomatic: true,
 			isUpgrade,
-			grabReason
+			grabReason,
+			requireMonitored: !bypassMonitoring
 		}
 	});
 }
@@ -179,7 +179,7 @@ export async function searchForMovie(
 					total: 100
 				});
 
-				const grabResult = await grabRelease(release, movieId, true, params.grabReason);
+				const grabResult = await grabRelease(release, movieId, true, params);
 
 				if (grabResult.success) {
 					onProgress?.('complete', `\u2713 Grabbed: ${release.title}`, {
@@ -243,7 +243,7 @@ export async function searchForMovie(
 				total: 100
 			});
 
-			const grabResult = await grabRelease(release, movieId, false, params.grabReason);
+			const grabResult = await grabRelease(release, movieId, false, params);
 
 			if (grabResult.success) {
 				if (multiQuality && res) alreadyGrabbed.push(res);
