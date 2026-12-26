@@ -32,6 +32,7 @@ import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.j
 import type { CreateIntentResult } from '#lib/server/acquisition/AcquisitionService.js';
 import { computeMovieQualitySlot } from '#lib/server/acquisition/slot-keys.js';
 import { parseRelease } from '#lib/server/indexers/parser/index.js';
+import { markMislabelledFiles } from '#lib/server/languages/language-shortfall.js';
 
 const logger = createChildLogger({ module: 'GrabService', logDomain: 'downloads' });
 
@@ -592,25 +593,34 @@ class GrabServiceImpl {
 		const { target } = request;
 
 		if (target.type === 'movie') {
-			const files = await db.query.movieFiles.findMany({
-				where: eq(movieFiles.movieId, target.movieId)
-			});
+			const files = await markMislabelledFiles(
+				'movie',
+				target.movieId,
+				await db.query.movieFiles.findMany({
+					where: eq(movieFiles.movieId, target.movieId)
+				})
+			);
 			return files.map((f) => ({
 				id: f.id,
 				relativePath: f.relativePath,
 				sceneName: f.sceneName,
 				size: f.size,
 				quality: f.quality as ExistingFile['quality'],
-				releaseGroup: f.releaseGroup
+				releaseGroup: f.releaseGroup,
+				probedAudioLanguages: f.probedAudioLanguages
 			}));
 		}
 
 		const seriesId = 'seriesId' in target ? target.seriesId : undefined;
 		if (!seriesId) return [];
 
-		const files = await db.query.episodeFiles.findMany({
-			where: eq(episodeFiles.seriesId, seriesId)
-		});
+		const files = await markMislabelledFiles(
+			'series',
+			seriesId,
+			await db.query.episodeFiles.findMany({
+				where: eq(episodeFiles.seriesId, seriesId)
+			})
+		);
 
 		if (target.type === 'episode') {
 			return files
@@ -622,7 +632,8 @@ class GrabServiceImpl {
 					size: f.size,
 					quality: f.quality as ExistingFile['quality'],
 					releaseGroup: f.releaseGroup,
-					episodeIds: f.episodeIds
+					episodeIds: f.episodeIds,
+					probedAudioLanguages: f.probedAudioLanguages
 				}));
 		}
 
@@ -637,7 +648,8 @@ class GrabServiceImpl {
 					size: f.size,
 					quality: f.quality as ExistingFile['quality'],
 					releaseGroup: f.releaseGroup,
-					episodeIds: f.episodeIds
+					episodeIds: f.episodeIds,
+					probedAudioLanguages: f.probedAudioLanguages
 				}));
 		}
 
@@ -648,7 +660,8 @@ class GrabServiceImpl {
 			size: f.size,
 			quality: f.quality as ExistingFile['quality'],
 			releaseGroup: f.releaseGroup,
-			episodeIds: f.episodeIds
+			episodeIds: f.episodeIds,
+			probedAudioLanguages: f.probedAudioLanguages
 		}));
 	}
 

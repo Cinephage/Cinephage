@@ -61,6 +61,8 @@
 		stalledBlocklistHours: number;
 		deadTorrentSettings: DeadTorrentSettingsForm;
 		onSaveDeadTorrentSettings: (values: DeadTorrentSettingsForm) => Promise<void>;
+		importRecoveryEnabled: boolean;
+		onSaveImportRecovery: (enabled: boolean) => Promise<void>;
 		onSaveStalledBehavior: (
 			timeout: number,
 			progressTimeout: number,
@@ -88,6 +90,8 @@
 		stalledBlocklistHours,
 		deadTorrentSettings,
 		onSaveDeadTorrentSettings,
+		importRecoveryEnabled,
+		onSaveImportRecovery,
 		onSaveStalledBehavior
 	}: Props = $props();
 
@@ -637,6 +641,8 @@
 							bind:saveStalledBehaviorSuccess
 							bind:deadTorrent
 							{saveDeadTorrentSuccess}
+							{importRecoveryEnabled}
+							{onSaveImportRecovery}
 							{isNntpServer}
 							{selectedDefinition}
 							{usesApiKey}

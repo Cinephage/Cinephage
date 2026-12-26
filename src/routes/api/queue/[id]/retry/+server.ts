@@ -17,6 +17,7 @@ import { redactUrl } from '#lib/server/utils/urlSecurity.js';
 import { matchesImportError } from '#lib/types/activity.js';
 import { DebridHandler } from '#lib/server/downloads/handlers/DebridHandler.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
+import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { requireAdminLocals } from '#lib/server/auth/authorization.js';
 
 const logger = createChildLogger({ module: 'QueueRetryApi', logDomain: 'downloads' });
@@ -126,6 +127,37 @@ function matchesQueueItemByTitleAndSize(
 	return sizeDelta <= tolerance;
 }
 
+/**
+ * Why the release of a queue item must not be downloaded again, or null.
+ *
+ * Every download that the client reports as failed is put on the blocklist, to
+ * keep searches from picking it again. Trying exactly that one again is what
+ * the retry is for, so such an entry does not count. Any other entry says that
+ * the release itself is unwanted: another download would bring the same files.
+ *
+ * Only for movies and series. The music importer blocklists an album for errors
+ * like a full disk as well, which say nothing about the release.
+ */
+async function findBlocklistReason(
+	queueItem: typeof downloadQueue.$inferSelect
+): Promise<string | null> {
+	if (!queueItem.movieId && !queueItem.seriesId) return null;
+
+	const { blocked, reason } = await blocklistService.isBlocklisted(
+		{
+			title: queueItem.title,
+			infoHash: queueItem.infoHash ?? undefined,
+			indexerId: queueItem.indexerId ?? undefined
+		},
+		{
+			movieId: queueItem.movieId ?? undefined,
+			seriesId: queueItem.seriesId ?? undefined,
+			ignoreReasons: ['download_failed']
+		}
+	);
+	return blocked ? (reason ?? 'Release is blocklisted') : null;
+}
+
 function toSafeQueueItem(item: typeof downloadQueue.$inferSelect | undefined) {
 	if (!item) return null;
 	return {
@@ -164,7 +196,24 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		if (queueItem.protocol === 'debrid') {
 			let result: Awaited<ReturnType<DebridHandler['retry']>>;
 			try {
-				result = await new DebridHandler().retry(queueItem);
+				const handler = new DebridHandler();
+				const blocklistReason = await findBlocklistReason(queueItem);
+				if (blocklistReason) {
+					// What the provider still has is imported again, not downloaded again.
+					const providerItemId = await handler.findProviderItem(queueItem);
+					if (!providerItemId) {
+						return Response.json(
+							{
+								success: false,
+								error: `The files of this blocklisted release could not be confirmed at the provider, so it was not tried again. ${blocklistReason}`
+							},
+							{ status: 409 }
+						);
+					}
+					result = await handler.retry(queueItem, { providerItemId });
+				} else {
+					result = await handler.retry(queueItem);
+				}
 			} catch (retryError) {
 				if (isAmbiguousDebridSubmission(retryError)) {
 					return Response.json(
@@ -418,6 +467,11 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 				400,
 				'No download URL available for retry. Consider re-searching and grabbing again.'
 			);
+		}
+
+		const blocklistReason = await findBlocklistReason(queueItem);
+		if (blocklistReason) {
+			return Response.json({ success: false, error: blocklistReason }, { status: 409 });
 		}
 
 		// Re-arm the acquisition authority before touching the client: the

@@ -388,6 +388,9 @@ export const searchPathBlockSchema = requestBlockSchema.extend({
 	categories: z.array(z.string()).optional(),
 	inheritinputs: z.boolean().optional(),
 	followredirect: z.boolean().optional(),
+	// Most result pages to request (GET paths with a `limit` input). The next page is
+	// asked for with `offset`, and only after a full page. One page when not set.
+	pages: z.number().int().positive().optional(),
 	response: responseBlockSchema.optional()
 });
 

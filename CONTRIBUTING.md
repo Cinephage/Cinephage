@@ -94,6 +94,19 @@ npm run test                # Run all tests
 npm run test:unit -- --watch # Run tests in watch mode
 ```
 
+#### Browser tests
+
+A few tests drive the built app in a real browser: first run, sign-in, a request
+and its approval, and playback of a file from the library. They start their own
+server on an empty database, with no internet access, so they need no API key and
+never touch your data.
+
+```bash
+npx playwright install chromium --only-shell  # Once, downloads the browser
+npm run build
+npm run test:browser
+```
+
 ### Type Checking
 
 ```bash

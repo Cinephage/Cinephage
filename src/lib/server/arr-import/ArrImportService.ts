@@ -43,6 +43,7 @@ import { convertClient, needsSecret } from './clients.js';
 import { convertFormat, type ConvertedFormat, type FormatContext } from './formats.js';
 import { importedFiles } from './imported-files.js';
 import { convertProfile } from './profiles.js';
+import { keepToSource } from './source-episodes.js';
 
 const logger = createChildLogger({ module: 'ArrImport', logDomain: 'system' });
 
@@ -467,7 +468,14 @@ export class ArrImportService {
 					}
 					const added =
 						!isKnown &&
-						(await this.addTitle(app, title, folder, path, profileIds.get(title.qualityProfileId)));
+						(await this.addTitle(
+							app,
+							title,
+							folder,
+							path,
+							profileIds.get(title.qualityProfileId),
+							report
+						));
 					if (added) report.titles += 1;
 					else report.existingTitles += 1;
 				} catch (error) {
@@ -485,7 +493,8 @@ export class ArrImportService {
 		title: ArrMovie | ArrSeries,
 		folder: TargetFolder,
 		path: string,
-		scoringProfileId: string | undefined
+		scoringProfileId: string | undefined,
+		report: ArrImportReport
 	): Promise<boolean> {
 		const common = {
 			rootFolderId: folder.id,
@@ -510,10 +519,11 @@ export class ArrImportService {
 		}
 
 		const show = title as ArrSeries;
+		const sourceEpisodes = await app.episodes(show.id);
 		const result = await addSeriesToLibrary(
 			addSeriesSchema.parse({
 				...common,
-				...monitoringOf(await app.episodes(show.id)),
+				...monitoringOf(sourceEpisodes),
 				tmdbId: show.tmdbId || (await this.findSeries(show.tvdbId)),
 				seriesType: show.seriesType,
 				seasonFolder: show.seasonFolder,
@@ -521,7 +531,18 @@ export class ArrImportService {
 			}),
 			{ folder: path }
 		);
-		return result.outcome === 'added';
+		if (result.outcome !== 'added') return false;
+		const { unknown, isUnmatched } = keepToSource(result.seriesId, sourceEpisodes, show);
+		if (isUnmatched) {
+			report.problems.push({
+				name: show.title,
+				reason:
+					'It was added, but none of the episodes Sonarr monitors are listed here under their numbers, so none that have aired are monitored'
+			});
+		} else if (unknown > 0) {
+			report.unknownEpisodes = (report.unknownEpisodes ?? 0) + unknown;
+		}
+		return true;
 	}
 
 	private async findSeries(tvdbId: number | undefined): Promise<number> {

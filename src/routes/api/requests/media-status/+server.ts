@@ -3,15 +3,17 @@
  *
  * Pre-submit state for the request modal: the scopes held by active
  * requests for this title (any requester - duplicates are cross-user, so
- * the modal must lock those rows) and which episodes already have files.
+ * the modal must lock those rows), which episodes already have files and
+ * what monitoring already covers.
  * Aggregate scope data only; no usernames or request ids cross the wire.
  */
 
 import type { RequestHandler } from './$types.js';
 import { db } from '#lib/server/db/index.js';
-import { episodes, movies, requests, series } from '#lib/server/db/schema.js';
+import { movies, requests } from '#lib/server/db/schema.js';
 import { and, eq, inArray } from 'drizzle-orm';
 import { ACTIVE_REQUEST_STATUSES } from '#lib/server/requests/types.js';
+import { getSeriesLibraryState } from '#lib/server/requests/requestable.js';
 
 export const GET: RequestHandler = async (event) => {
 	if (!event.locals.user) {
@@ -57,20 +59,7 @@ export const GET: RequestHandler = async (event) => {
 		});
 	}
 
-	const [existingSeries] = await db
-		.select({ id: series.id })
-		.from(series)
-		.where(eq(series.tmdbId, tmdbIdParam))
-		.limit(1);
-
-	let availableEpisodes: string[] = [];
-	if (existingSeries) {
-		const rows = await db
-			.select({ seasonNumber: episodes.seasonNumber, episodeNumber: episodes.episodeNumber })
-			.from(episodes)
-			.where(and(eq(episodes.seriesId, existingSeries.id), eq(episodes.hasFile, true)));
-		availableEpisodes = rows.map((r) => `${r.seasonNumber}x${r.episodeNumber}`);
-	}
+	const state = await getSeriesLibraryState(tmdbIdParam);
 
 	return Response.json({
 		success: true,
@@ -80,7 +69,10 @@ export const GET: RequestHandler = async (event) => {
 			seasons: r.seasons ?? [],
 			episodes: r.episodes ?? []
 		})),
-		inLibrary: !!existingSeries,
-		availableEpisodes
+		inLibrary: state.inLibrary,
+		availableEpisodes: [...state.availableEpisodes],
+		monitoredEpisodes: [...state.monitoredEpisodes],
+		completeSeasons: [...state.completeSeasons],
+		monitoredSeasons: [...state.monitoredSeasons]
 	});
 };

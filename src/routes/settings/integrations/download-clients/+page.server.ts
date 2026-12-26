@@ -14,6 +14,7 @@ export const load: PageServerLoad = async () => {
 		stalledDownloadProgressTimeoutMinutes: settings.stalledDownloadProgressTimeoutMinutes,
 		stalledDownloadProgressThreshold: settings.stalledDownloadProgressThreshold,
 		stalledDownloadBlocklistHours: settings.stalledDownloadBlocklistHours,
+		importRecoveryEnabled: settings.importRecoveryEnabled,
 		deadTorrentSettings: {
 			deadTorrentEnabled: settings.deadTorrentEnabled,
 			deadTorrentGraceMinutes: settings.deadTorrentGraceMinutes,

@@ -141,4 +141,26 @@ describe('Radarr and Sonarr import page', () => {
 		await waitFor(() => expect(screen.getByText(/Lost Show/)).toBeTruthy(), { timeout: 4000 });
 		expect(screen.queryByText('1 of 2 titles')).toBeNull();
 	});
+
+	it('says how many episodes the app does not have', async () => {
+		const report = {
+			formats: 0,
+			profiles: 0,
+			clients: 0,
+			folders: 0,
+			titles: 1,
+			existingTitles: 0,
+			problems: []
+		};
+		api.getArrImportStatus.mockResolvedValue(
+			status({ app: 'sonarr', report: { ...report, unknownEpisodes: 3 } })
+		);
+		render(ArrImportPage);
+
+		expect(
+			await screen.findByText(
+				/3 episodes are not monitored because Sonarr has none with their numbers/
+			)
+		).toBeTruthy();
+	});
 });

@@ -38,7 +38,10 @@ import {
 } from '#lib/server/downloads/episode-pointer.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { recalculateMovieShortfall } from '#lib/server/languages/language-shortfall.js';
+import {
+	recalculateMovieShortfall,
+	markMislabelledFiles
+} from '#lib/server/languages/language-shortfall.js';
 import type { SearchCriteria, EnhancedReleaseResult } from '#lib/server/indexers/types/index.js';
 import { scoreRelease, isUpgrade } from '#lib/server/scoring/scorer.js';
 import { buildExistingAttrs } from '#lib/server/scoring/utils.js';
@@ -824,6 +827,8 @@ export class MonitoringSearchService {
 
 		if (candidates.length === 0) return results;
 
+		const readOnlySpec = new MovieReadOnlyFolderSpecification();
+
 		for (const movie of candidates) {
 			if (signal?.aborted) {
 				throw new TaskCancelledException('search');
@@ -836,6 +841,13 @@ export class MonitoringSearchService {
 			if (!multiQuality) continue;
 
 			if (movie.autoSearchPaused) continue;
+
+			// Skip movies in read-only folders (imports would fail anyway)
+			const readOnlyResult = await readOnlySpec.isSatisfied({
+				movie,
+				profile: movie.scoringProfile ?? undefined
+			});
+			if (!readOnlyResult.accepted) continue;
 
 			// Respect cooldown (per movie), backing off further with consecutive failures.
 			if (!ignoreCooldown) {
@@ -1886,7 +1898,7 @@ export class MonitoringSearchService {
 			// Query monitored movies WITH files
 			const query =
 				movieIds && movieIds.length > 0
-					? and(eq(movies.monitored, true), eq(movies.hasFile, true))
+					? and(eq(movies.monitored, true), eq(movies.hasFile, true), inArray(movies.id, movieIds))
 					: and(eq(movies.monitored, true), eq(movies.hasFile, true));
 
 			const moviesWithFiles = await db.query.movies.findMany({
@@ -1927,26 +1939,6 @@ export class MonitoringSearchService {
 				});
 
 				if (existingFiles.length === 0) continue;
-
-				// Multi-quality movies: evaluate each filled bucket for within-tier
-				// upgrades instead of a single best-file baseline. The dry-run preview
-				// still uses the best-file path below for simplicity.
-				if (!dryRun) {
-					const multiCtx = await resolveMovieMultiQuality(
-						movie.desiredQualities,
-						movie.scoringProfileId
-					);
-					if (multiCtx.multiQuality) {
-						const bucketResults = await this.searchMovieQualityBucketUpgrades(
-							movie,
-							existingFiles,
-							multiCtx.effective,
-							{ signal, ignoreCooldown, cooldownHours }
-						);
-						results.push(...bucketResults);
-						continue;
-					}
-				}
 
 				const existingFile = this.selectBestExistingFile(existingFiles);
 
@@ -2006,6 +1998,28 @@ export class MonitoringSearchService {
 						skipReason: pausedResult.reason
 					});
 					continue;
+				}
+
+				// Multi-quality movies: evaluate each filled bucket for within-tier
+				// upgrades instead of a single best-file baseline. The dry-run preview
+				// still uses the best-file path below for simplicity. Runs after the
+				// checks above so that a paused movie or a read-only folder is
+				// respected here too.
+				if (!dryRun) {
+					const multiCtx = await resolveMovieMultiQuality(
+						movie.desiredQualities,
+						movie.scoringProfileId
+					);
+					if (multiCtx.multiQuality) {
+						const bucketResults = await this.searchMovieQualityBucketUpgrades(
+							movie,
+							existingFiles,
+							multiCtx.effective,
+							{ signal, ignoreCooldown, cooldownHours }
+						);
+						results.push(...bucketResults);
+						continue;
+					}
 				}
 
 				// Check search cooldown (prevent hammering indexers) - skip in dry-run mode
@@ -2267,13 +2281,20 @@ export class MonitoringSearchService {
 			profile = await qualityFilter.getDefaultScoringProfile();
 		}
 
-		// Score the existing file upfront for dry-run reporting
+		const [judgedFile] = await markMislabelledFiles('movie', movie.id, [existingFile]);
+
+		// Score the existing file upfront for dry-run reporting, with the
+		// attributes that the upgrade decision uses
 		let existingScore = 0;
 		let existingBreakdown: Record<string, number> = {};
-		if (profile) {
-			const existingScoreResult = scoreRelease(existingFileName, profile, undefined, undefined, {
-				mediaType: 'movie'
-			});
+		if (dryRun && profile) {
+			const existingScoreResult = scoreRelease(
+				existingFileName,
+				profile,
+				buildExistingAttrs(judgedFile),
+				undefined,
+				{ mediaType: 'movie' }
+			);
 			existingScore = existingScoreResult.totalScore;
 			existingBreakdown = Object.fromEntries(
 				Object.entries(existingScoreResult.breakdown).map(([k, v]) => [k, v.score])
@@ -2346,7 +2367,7 @@ export class MonitoringSearchService {
 			const blocklistSpec = new ReleaseBlocklistSpecification({ movieId: movie.id });
 			const context: MovieContext = {
 				movie,
-				existingFile,
+				existingFile: judgedFile,
 				profile: (profile ?? movie.scoringProfile ?? undefined) as MovieContext['profile']
 			};
 
@@ -2654,13 +2675,20 @@ export class MonitoringSearchService {
 			profile = await qualityFilter.getDefaultScoringProfile();
 		}
 
-		// Score the existing file upfront for dry-run reporting
+		const [judgedFile] = await markMislabelledFiles('series', seriesData.id, [existingFile]);
+
+		// Score the existing file upfront for dry-run reporting, with the
+		// attributes that the upgrade decision uses
 		let existingScore = 0;
 		let existingBreakdown: Record<string, number> = {};
-		if (profile) {
-			const existingScoreResult = scoreRelease(existingFileName, profile, undefined, undefined, {
-				mediaType: 'tv'
-			});
+		if (dryRun && profile) {
+			const existingScoreResult = scoreRelease(
+				existingFileName,
+				profile,
+				buildExistingAttrs(judgedFile),
+				undefined,
+				{ mediaType: 'tv' }
+			);
 			existingScore = existingScoreResult.totalScore;
 			existingBreakdown = Object.fromEntries(
 				Object.entries(existingScoreResult.breakdown).map(([k, v]) => [k, v.score])
@@ -2745,7 +2773,7 @@ export class MonitoringSearchService {
 			const context: EpisodeContext = {
 				series: seriesData,
 				episode,
-				existingFile,
+				existingFile: judgedFile,
 				profile: (profile ?? seriesData.scoringProfile ?? undefined) as EpisodeContext['profile']
 			};
 

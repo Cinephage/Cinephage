@@ -130,6 +130,8 @@ function setAuthenticatedLocals(
 		if (savedLocale && locales.includes(savedLocale as never) && !event.cookies.get(cookieName)) {
 			event.cookies.set(cookieName, savedLocale, {
 				path: '/',
+				// The page itself reads and changes it, unlike a session cookie.
+				httpOnly: false,
 				sameSite: 'lax',
 				maxAge: 60 * 60 * 24 * 365
 			});

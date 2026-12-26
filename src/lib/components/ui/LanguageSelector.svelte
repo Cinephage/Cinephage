@@ -9,9 +9,16 @@
 		class?: string;
 		showLabel?: boolean;
 		triggerId?: string;
+		/** False before there is an account to remember the choice on. */
+		persist?: boolean;
 	}
 
-	let { class: className = '', showLabel = false, triggerId = '' }: Props = $props();
+	let {
+		class: className = '',
+		showLabel = false,
+		triggerId = '',
+		persist = true
+	}: Props = $props();
 
 	let isOpen = $state(false);
 	let currentLocale = $state<Locale>(getLocale());
@@ -21,6 +28,7 @@
 		en: 'English',
 		de: 'Deutsch',
 		es: 'Español',
+		fr: 'Français',
 		ru: 'Русский'
 	};
 
@@ -33,7 +41,7 @@
 		isOpen = false;
 
 		try {
-			await updateUserLanguage(locale);
+			if (persist) await updateUserLanguage(locale);
 
 			// setLocale writes the locale cookie; its default reload re-fetches
 			// SSR output in the new locale.

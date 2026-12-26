@@ -1155,7 +1155,10 @@ export class SABnzbdClient implements IDownloadClient {
 			canMoveFiles: true,
 			// Usenet can be removed once completed
 			canBeRemoved: isCompleted,
-			removed: false,
+			// SABnzbd 4.3+ archives a history job instead of deleting it. Archived jobs
+			// stay listed so an unimported one is not lost. With archiving enabled,
+			// removing an archived job again changes nothing.
+			removed: item.archive === true,
 			errorMessage: blockedReason ?? (item.fail_message || undefined)
 		};
 	}

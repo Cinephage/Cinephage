@@ -55,7 +55,8 @@ export default defineConfig({
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide',
-			strategy: ['cookie', 'globalVariable', 'baseLocale']
+			// Without a choice of the user, the language of the browser.
+			strategy: ['cookie', 'globalVariable', 'preferredLanguage', 'baseLocale']
 		}),
 		tailwindcss(),
 		sveltekit({
