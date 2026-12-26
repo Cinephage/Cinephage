@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createTestDb, clearTestDb, type TestDatabase } from '../../../../test/db-helper';
 import {
+	blocklist,
 	downloadClients,
 	downloadHistory,
 	downloadQueue,
@@ -23,6 +24,7 @@ import {
 	series,
 	settings
 } from '#lib/server/db/schema.js';
+import { makeGrabDecisionContext } from '../../../../test/fixtures/filters';
 import { fileManagementSchema } from '#lib/validation/schemas.js';
 
 const testDb: TestDatabase = createTestDb();
@@ -70,6 +72,7 @@ vi.mock('#lib/server/library/media-info.js', async (importOriginal) => {
 const { ImportService } = await import('./ImportService');
 const { ImportMode } = await import('./FileTransfer');
 const { ImportWorker } = await import('#lib/server/workers/ImportWorker.js');
+const { grabDecisionPipeline } = await import('#lib/server/filters/GrabDecisionPipeline.js');
 const { invalidateFileManagementCache, setFileManagementSettings } =
 	await import('#lib/server/settings/file-management.js');
 
@@ -112,6 +115,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 	beforeEach(async () => {
 		clearTestDb(testDb);
 		testDb.db.delete(downloadHistory).run();
+		testDb.db.delete(blocklist).run();
 		testDb.db.delete(settings).run();
 		invalidateFileManagementCache();
 		markImported.mockReset();
@@ -487,6 +491,117 @@ describe('ImportService usenet source cleanup after a partial season pack import
 			'Imported 2 of 4 video files; 2 had no matching episode: ' +
 				'Example.Show.S01E03.1080p.WEB-DL-GROUP.mkv, Example.Show.S01E04.1080p.WEB-DL-GROUP.mkv'
 		);
+	});
+
+	// A release that brings nothing of what it was grabbed for must not be
+	// grabbed again (#653), whatever else is in the download.
+	describe('delivery of the wanted episodes next to files without an episode', () => {
+		/** Grabbed by the missing search for episode 1; the library knows 1 and 2. */
+		async function seedGrabForEpisode1() {
+			const { seriesId, episodeRows } = await seedSeries([1, 2]);
+			const queueItem = await seedPackQueueItem(seriesId, {
+				episodeIds: [episodeRows[0].id],
+				isAutomatic: true
+			});
+			// The row leaves the active queue as in the real markImported().
+			markImported.mockImplementation(async (id: string) => {
+				await testDb.db
+					.update(downloadQueue)
+					.set({ status: 'imported' })
+					.where(eq(downloadQueue.id, id));
+			});
+			return { seriesId, wantedId: episodeRows[0].id, queueItem };
+		}
+
+		/** What the grab pipeline says when the next search finds the same release. */
+		function offerAgain(seriesId: string, wantedId: string) {
+			return grabDecisionPipeline.evaluate(
+				makeGrabDecisionContext({
+					release: {
+						title: PACK_TITLE,
+						size: 200 * MB,
+						indexerName: 'example',
+						protocol: 'usenet'
+					},
+					target: { type: 'season', seriesId, seasonNumber: 1, episodeIds: [wantedId] }
+				})
+			);
+		}
+
+		it('blocklists a release without a wanted episode despite an unmatched file', async () => {
+			const { seriesId, wantedId, queueItem } = await seedGrabForEpisode1();
+			await addEpisode(2, 70);
+			await addEpisode(3, 80);
+
+			const result = await runImportSeries(queueItem, true).run;
+
+			expect(result.success).toBe(true);
+			expect(result.importedFiles).toHaveLength(1);
+			expect(result.failedFiles).toHaveLength(1);
+			expect(markImported).toHaveBeenCalledOnce();
+			// The unmatched file is cleaned up and listed as for any other release.
+			await cleanupUsenetSource.mock.results[0]!.value;
+			expect(await exists(downloadDir)).toBe(false);
+			const [history] = await historyFor(queueItem);
+			expect(history.statusReason).toContain(
+				'1 had no matching episode: Example.Show.S01E03.1080p.WEB-DL-GROUP.mkv'
+			);
+
+			const [wanted] = await testDb.db.select().from(episodes).where(eq(episodes.id, wantedId));
+			expect(wanted.hasFile).toBe(false);
+			const again = await offerAgain(seriesId, wantedId);
+			expect(again).toMatchObject({ accepted: false, rejectionType: 'blocklisted' });
+			const entries = await testDb.db.select().from(blocklist);
+			expect(entries).toHaveLength(1);
+			expect(entries[0]).toMatchObject({ reason: 'bad_release', episodeIds: [wantedId] });
+			expect(history.statusReason).toContain('did not contain any of the 1 requested episodes');
+		});
+
+		it('does not blocklist when the wanted episode is there', async () => {
+			const { queueItem } = await seedGrabForEpisode1();
+			await addEpisode(1, 60);
+			await addEpisode(3, 80);
+
+			const result = await runImportSeries(queueItem, true).run;
+
+			expect(result.importedFiles).toHaveLength(1);
+			expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+			await cleanupUsenetSource.mock.results[0]!.value;
+			expect(await exists(downloadDir)).toBe(false);
+		});
+
+		it('does not judge the release while a file failed for another reason', async () => {
+			const { seriesId, wantedId, queueItem } = await seedGrabForEpisode1();
+			// The wanted episode is there, but ffprobe cannot read it.
+			const unreadable = await addEpisode(1, 60);
+			await addEpisode(2, 70);
+			await addEpisode(3, 80);
+			extractMediaInfo.mockImplementation(async (path: string) =>
+				path === unreadable ? null : MEDIA_INFO
+			);
+
+			const result = await runImportSeries(queueItem, true).run;
+
+			expect(result.importedFiles).toHaveLength(1);
+			expect(result.failedFiles).toHaveLength(2);
+			expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+			expect((await offerAgain(seriesId, wantedId)).accepted).toBe(true);
+			expect(cleanupUsenetSource).not.toHaveBeenCalled();
+			expect(await exists(unreadable)).toBe(true);
+		});
+
+		it('leaves a download with only unmatched files to the failure path', async () => {
+			const { queueItem } = await seedGrabForEpisode1();
+			const unmatched = await addEpisode(3, 80);
+
+			const result = await runImportSeries(queueItem, true).run;
+
+			expect(result.success).toBe(false);
+			expect(markFailed).toHaveBeenCalledWith(queueItem.id, 'Failed to import any episodes');
+			expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+			expect(cleanupUsenetSource).not.toHaveBeenCalled();
+			expect(await exists(unmatched)).toBe(true);
+		});
 	});
 
 	describe('imports that never delete the source', () => {
