@@ -1,0 +1,146 @@
+/**
+ * The real NZBGet client against NZBGet's documented JSON-RPC answers.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { nzbgetGroup, nzbgetHistoryItem, stubNzbget } from '../../../../test/fixtures/nzbget';
+import { NZBGetClient } from './NZBGetClient';
+
+const client = new NZBGetClient({ host: 'localhost', port: 6789, useSsl: false });
+
+afterEach(() => vi.unstubAllGlobals());
+
+async function finished(overrides: Record<string, unknown>) {
+	stubNzbget({ history: [nzbgetHistoryItem(overrides)] });
+	const [download] = await client.getDownloads();
+	return download;
+}
+
+describe('NZBGetClient history status', () => {
+	it.each([
+		'SUCCESS/ALL',
+		'SUCCESS/UNPACK',
+		'SUCCESS/PAR',
+		'SUCCESS/HEALTH',
+		'SUCCESS/GOOD',
+		'SUCCESS/MARK'
+	])('reports %s as completed', async (Status) => {
+		expect(await finished({ Status })).toMatchObject({
+			status: 'completed',
+			progress: 1,
+			canBeRemoved: true
+		});
+	});
+
+	it.each([
+		// A failed post-processing script, which may be a check on the files
+		'WARNING/SCRIPT',
+		'WARNING/SPACE',
+		'WARNING/PASSWORD',
+		'WARNING/DAMAGED',
+		'WARNING/REPAIRABLE',
+		'WARNING/HEALTH',
+		'WARNING/SKIPPED',
+		'DELETED/MANUAL',
+		'DELETED/DUPE',
+		'DELETED/COPY',
+		'DELETED/GOOD',
+		'FAILURE/PAR',
+		'FAILURE/UNPACK',
+		'FAILURE/MOVE',
+		'FAILURE/SCAN',
+		'FAILURE/BAD',
+		'FAILURE/HEALTH',
+		'FAILURE/FETCH',
+		// Not values NZBGet documents
+		'',
+		'SOMETHING/NEW',
+		'success/all'
+	])('reports %s as an error', async (Status) => {
+		expect(await finished({ Status })).toMatchObject({
+			status: 'error',
+			progress: 0,
+			canBeRemoved: false
+		});
+	});
+
+	// A URL that did not turn into a download has no folder and no size.
+	it.each(['WARNING/SKIPPED', 'FAILURE/FETCH', 'FAILURE/SCAN', 'DELETED/MANUAL', 'DELETED/DUPE'])(
+		'reports a URL item with %s as an error',
+		async (Status) => {
+			expect(await finished({ Kind: 'URL', Status, DestDir: '', FileSizeLo: 0 })).toMatchObject({
+				status: 'error',
+				canBeRemoved: false
+			});
+		}
+	);
+
+	// NZBGet keeps these hidden. The client does not ask for hidden items, but
+	// the status rule holds for them too.
+	it.each([
+		['SUCCESS/HIDDEN', 'completed'],
+		['SUCCESS/GOOD', 'completed'],
+		['FAILURE/HIDDEN', 'error'],
+		['FAILURE/BAD', 'error'],
+		['DELETED/MANUAL', 'error'],
+		['DELETED/DUPE', 'error']
+	])('reports a DUP item with %s as %s', async (Status, status) => {
+		expect(await finished({ Kind: 'DUP', Status })).toMatchObject({ status });
+	});
+
+	it('asks for the history without hidden items', async () => {
+		const calls = stubNzbget({});
+
+		await client.getDownloads();
+
+		expect(calls.find((call) => call.method === 'history')?.params[0]).toBe(false);
+	});
+
+	it('reports a download still in the queue as active', async () => {
+		stubNzbget({ listgroups: [nzbgetGroup()] });
+
+		expect(await client.getDownloads()).toMatchObject([
+			{ id: '8', status: 'downloading', progress: 0.5, canBeRemoved: false }
+		]);
+	});
+});
+
+describe('NZBGetClient completion time', () => {
+	it('comes from HistoryTime', async () => {
+		const { completedOn } = await finished({ HistoryTime: 1_798_292_321 });
+
+		expect(completedOn).toEqual(new Date(1_798_292_321_000));
+	});
+
+	it.each([undefined, 0])('is left out when HistoryTime is %s', async (HistoryTime) => {
+		expect((await finished({ HistoryTime })).completedOn).toBeUndefined();
+	});
+});
+
+describe('NZBGetClient.addDownload', () => {
+	const nzbFile = Buffer.from('<nzb></nzb>');
+
+	it.each([
+		['Example.Movie.2020.1080p-GRP', 'Example.Movie.2020.1080p-GRP.nzb'],
+		['Example.Release.NZB', 'Example.Release.NZB'],
+		[undefined, 'download.nzb']
+	])('sends the title %s as the file name %s', async (title, fileName) => {
+		const calls = stubNzbget({ append: 12 });
+
+		await expect(client.addDownload({ nzbFile, title, category: 'movies' })).resolves.toBe('12');
+
+		expect(calls).toMatchObject([{ method: 'append' }]);
+		expect(calls[0].params.slice(0, 3)).toEqual([fileName, nzbFile.toString('base64'), 'movies']);
+	});
+
+	it('adds a URL under a name that NZBGet takes as an NZB', async () => {
+		const calls = stubNzbget({ appendurl: 13 });
+		const downloadUrl = 'https://indexer.example/get/1';
+
+		await expect(
+			client.addDownload({ downloadUrl, title: 'Example.Release', category: 'music' })
+		).resolves.toBe('13');
+
+		expect(calls).toMatchObject([{ method: 'appendurl' }]);
+		expect(calls[0].params.slice(0, 3)).toEqual(['Example.Release.nzb', downloadUrl, 'music']);
+	});
+});

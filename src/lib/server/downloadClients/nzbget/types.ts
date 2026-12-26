@@ -56,16 +56,14 @@ export interface NzbgetHistory {
 	FileSizeLo: number;
 	/** Size in Bytes (Hi part) */
 	FileSizeHi: number;
-	/** Download Status (SUCCESS, FAILURE, DELETED) */
+	/** Total status, "<total>/<detail>": SUCCESS, WARNING, DELETED or FAILURE */
 	Status: string;
 	/** Destination Directory */
 	DestDir: string;
 	/** Download Priority (Start, Pforce, Force, High, Normal, Low, VeryLow) */
 	Priority: string;
-	/** Completed Time (Low part) */
-	UnixTimeLo: number;
-	/** Completed Time (Hi part) */
-	UnixTimeHi: number;
+	/** When the item was added to history, in Unix seconds */
+	HistoryTime?: number;
 }
 
 export interface NzbgetConfigResponse {
