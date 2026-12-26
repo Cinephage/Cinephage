@@ -46,6 +46,7 @@
 	"action_hide": "Ocultar",
 	"action_import": "Importar",
 	"action_logout": "Cerrar sesión",
+	"action_logoutFailed": "No se pudo cerrar la sesión",
 	"action_manage": "Gestionar",
 	"action_monitor": "Monitorear",
 	"action_moveDown": "Mover abajo",

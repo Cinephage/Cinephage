@@ -46,6 +46,7 @@
 	"action_hide": "Hide",
 	"action_import": "Import",
 	"action_logout": "Logout",
+	"action_logoutFailed": "Could not log out",
 	"action_manage": "Manage",
 	"action_monitor": "Monitor",
 	"action_moveDown": "Move down",

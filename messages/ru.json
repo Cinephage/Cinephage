@@ -46,6 +46,7 @@
 	"action_hide": "Скрыть",
 	"action_import": "Импорт",
 	"action_logout": "Выйти",
+	"action_logoutFailed": "Не удалось выйти",
 	"action_manage": "Управление",
 	"action_monitor": "Отслеживать",
 	"action_moveDown": "Вниз",
