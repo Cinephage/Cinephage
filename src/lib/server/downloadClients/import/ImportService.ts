@@ -68,6 +68,7 @@ import { unlink, rm, writeFile } from 'fs/promises';
 import { unlinkSync } from 'node:fs';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { mediaInfoService, MediaInfoService } from '#lib/server/library/media-info.js';
+import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import { probeLibraryFile } from '#lib/server/library/probe-library-file.js';
 import {
 	findLostAudio,
@@ -2007,7 +2008,8 @@ export class ImportService extends EventEmitter {
 						(wouldRetire.has(file.id) || (!duplicateOf && file.relativePath === destFileName))
 				)
 				.map((file) => this.guardedFile('movie', file, queueItem)),
-			incoming: mediaInfo
+			incoming: mediaInfo,
+			takenFor: this.languagesTakenFor(queueItem)
 		});
 		if (audioLoss && queueItem.isAutomatic) {
 			const error = this.describeRefusedFiles([audioLoss]);
@@ -2599,7 +2601,13 @@ export class ImportService extends EventEmitter {
 		}
 	}
 
-	/** Blocklist an automatic grab because of its audio. Returns whether it is. */
+	/**
+	 * Blocklist an automatic grab because of its audio. Returns whether it is.
+	 *
+	 * The entry does not expire when the release was taken only for a language
+	 * that the library file lacks. The file still lacks it, so nothing else would
+	 * keep the same release from being downloaded again after the entry expired.
+	 */
 	private blocklistForAudio(
 		queueItem: typeof downloadQueue.$inferSelect,
 		reason: 'bad_release' | 'import_failed',
@@ -2608,6 +2616,7 @@ export class ImportService extends EventEmitter {
 	): boolean {
 		if (!queueItem.isAutomatic) return false;
 		try {
+			const forLanguage = this.languagesTakenFor(queueItem).length > 0;
 			blocklistService.addToBlocklist(
 				{
 					title: queueItem.title,
@@ -2621,8 +2630,10 @@ export class ImportService extends EventEmitter {
 					seriesId: queueItem.seriesId ?? undefined,
 					episodeIds: queueItem.episodeIds ?? undefined,
 					reason,
-					message,
-					expiresInHours
+					message: forLanguage
+						? `${message}; it was taken only for this language, so this entry does not expire`
+						: message,
+					expiresInHours: forLanguage ? undefined : expiresInHours
 				}
 			);
 			return true;
@@ -2660,6 +2671,11 @@ export class ImportService extends EventEmitter {
 		};
 	}
 
+	/** What an automatic grab has to deliver, as it was taken for nothing else. */
+	private languagesTakenFor(queueItem: typeof downloadQueue.$inferSelect): string[] {
+		return queueItem.isAutomatic ? acquisitionService.languagesTakenFor(queueItem.id) : [];
+	}
+
 	private languageNames(tags: string[]): string {
 		return [...new Set(tags.map(getLanguageName))].join(', ');
 	}
@@ -2670,11 +2686,30 @@ export class ImportService extends EventEmitter {
 
 	/** "the file has only English audio; the existing file with German audio was kept" */
 	private describeRefusedFiles(losses: AudioLoss[]): string {
+		const unproven = losses.filter((loss) => loss.unproven);
+		if (unproven.length > 0) {
+			const others = losses.filter((loss) => !loss.unproven);
+			return [
+				this.describeUnprovenFiles(unproven),
+				...(others.length > 0 ? [this.describeRefusedFiles(others)] : [])
+			].join('; ');
+		}
 		const incoming = this.languageNames(losses.flatMap((loss) => loss.incoming));
 		const lost = this.languageNames(losses.flatMap((loss) => loss.lost));
 		return losses.length === 1
 			? `the file has only ${incoming} audio; the existing file with ${lost} ${AUDIO_KEPT_PHRASE}`
 			: `the files have only ${incoming} audio; the existing files with ${lost} ${AUDIO_KEPT_PHRASE_PLURAL}`;
+	}
+
+	/** For files that do not have, or do not show, the language they were taken for. */
+	private describeUnprovenFiles(losses: AudioLoss[]): string {
+		const isKnown = losses.every((loss) => loss.incoming.length > 0);
+		const audio = isKnown
+			? `only ${this.languageNames(losses.flatMap((loss) => loss.incoming))} audio`
+			: `no proven ${this.languageNames(losses.flatMap((loss) => loss.unproven ?? []))} audio`;
+		return losses.length === 1
+			? `the file has ${audio}; the existing file with its ${AUDIO_KEPT_PHRASE}`
+			: `the files have ${audio}; the existing files with their ${AUDIO_KEPT_PHRASE_PLURAL}`;
 	}
 
 	/**
@@ -2734,7 +2769,7 @@ export class ImportService extends EventEmitter {
 				seriesId: queueItem.seriesId,
 				losses
 			},
-			'Refused an import that would cost a wanted audio language'
+			'Refused an import because of its audio languages'
 		);
 
 		const retry = await this.planRetry(queueItem, mislabelled, {
@@ -3609,7 +3644,8 @@ export class ImportService extends EventEmitter {
 							file.episodeIds?.some((id) => episodeIds.includes(id)))
 				)
 				.map((file) => this.guardedFile('episode', file, queueItem)),
-			incoming: mediaInfo
+			incoming: mediaInfo,
+			takenFor: this.languagesTakenFor(queueItem)
 		});
 		if (audioLoss && queueItem.isAutomatic) {
 			return {

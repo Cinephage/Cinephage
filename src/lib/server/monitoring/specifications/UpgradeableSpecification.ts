@@ -21,6 +21,7 @@ import type {
 } from './types.js';
 import { reject, accept, RejectionReason } from './types.js';
 import type { ScoringProfile } from '#lib/server/scoring/types.js';
+import { closesAudioGap } from '#lib/server/languages/language-shortfall.js';
 
 /**
  * Check if a release is an upgrade for a movie
@@ -89,7 +90,8 @@ export class MovieUpgradeableSpecification implements IMonitoringSpecification<M
 				allowSidegrade: false,
 				candidateSizeBytes: release.size,
 				existingProtocol,
-				candidateProtocol
+				candidateProtocol,
+				closesAudioGap: closesAudioGap(context.existingFile.audioGap, release)
 			}
 		);
 
@@ -186,7 +188,8 @@ export class EpisodeUpgradeableSpecification implements IMonitoringSpecification
 				allowSidegrade: false,
 				candidateSizeBytes: release.size,
 				existingProtocol,
-				candidateProtocol
+				candidateProtocol,
+				closesAudioGap: closesAudioGap(context.existingFile.audioGap, release)
 			}
 		);
 

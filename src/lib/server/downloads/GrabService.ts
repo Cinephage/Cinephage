@@ -37,7 +37,7 @@ import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.j
 import type { CreateIntentResult } from '#lib/server/acquisition/AcquisitionService.js';
 import { computeMovieQualitySlot } from '#lib/server/acquisition/slot-keys.js';
 import { parseRelease } from '#lib/server/indexers/parser/index.js';
-import { markMislabelledFiles } from '#lib/server/languages/language-shortfall.js';
+import { closesAudioGap, markMislabelledFiles } from '#lib/server/languages/language-shortfall.js';
 
 const logger = createChildLogger({ module: 'GrabService', logDomain: 'downloads' });
 
@@ -202,22 +202,7 @@ class GrabServiceImpl {
 			};
 		}
 
-		const existingFiles = await this.getExistingFiles(request);
-
-		const ctx: GrabDecisionContext = {
-			release,
-			target,
-			existingFiles,
-			profile: resolved.profile,
-			options,
-			desiredQualities: resolved.desiredQualities,
-			maxResolution: resolved.maxResolution,
-			requestMaxResolution: resolved.requestMaxResolution,
-			targetInfo: resolved.targetInfo,
-			computed: {}
-		};
-
-		const decision = await grabDecisionPipeline.evaluate(ctx);
+		const decision = await this.decide(request, resolved);
 
 		if (!decision.accepted) {
 			const rejectionCtx = {
@@ -380,7 +365,8 @@ class GrabServiceImpl {
 				? {
 						reason: decision.reason,
 						scores: decision.scores,
-						upgradeStatus: decision.upgradeStatus
+						upgradeStatus: decision.upgradeStatus,
+						takenForLanguages: decision.takenForLanguages
 					}
 				: undefined,
 			source
@@ -609,7 +595,99 @@ class GrabServiceImpl {
 		return titles;
 	}
 
+	/**
+	 * What `grab` would decide, for a dry run. A delay is left out: the stage for
+	 * it would put the release on hold.
+	 */
+	async preview(request: GrabRequest): Promise<GrabResult> {
+		const decision = await this.decide(
+			{ ...request, options: { ...request.options, skipDelay: true } },
+			await this.resolveTarget(request)
+		);
+		return { success: decision.accepted, decision };
+	}
+
+	private async decide(request: GrabRequest, resolved: ResolvedContext) {
+		const ctx: GrabDecisionContext = {
+			release: request.release,
+			target: request.target,
+			existingFiles: await this.getExistingFiles(request),
+			profile: resolved.profile,
+			options: request.options,
+			desiredQualities: resolved.desiredQualities,
+			maxResolution: resolved.maxResolution,
+			requestMaxResolution: resolved.requestMaxResolution,
+			targetInfo: resolved.targetInfo,
+			computed: {}
+		};
+		return grabDecisionPipeline.evaluate(ctx);
+	}
+
 	private async getExistingFiles(request: GrabRequest): Promise<ExistingFile[]> {
+		const files = await this.loadExistingFiles(request);
+		if (!files.some((file) => file.audioGap)) return files;
+		const audioGapIgnored = await this.whyNotForLanguage(request, files);
+		if (!audioGapIgnored) return files;
+		const { release, target } = request;
+		const episodeCount = 'episodeIds' in target ? target.episodeIds.length : 1;
+		return files.map(({ audioGap, ...file }) =>
+			closesAudioGap(audioGap, release, episodeCount) ? { ...file, audioGapIgnored } : file
+		);
+	}
+
+	/**
+	 * Why a release may not replace files of equal quality for their missing audio
+	 * language, undefined if it may. Only if its import checks the claim: that of
+	 * a grab the user picked, a debrid download or a stream does not. And only if
+	 * it replaces nothing but the files it is compared with.
+	 */
+	private async whyNotForLanguage(
+		{ release, target, options }: GrabRequest,
+		files: ExistingFile[]
+	): Promise<string | undefined> {
+		if (!options.isAutomatic) return 'only automatic grabs are';
+		if (options.ignoreAudioGap) return options.ignoreAudioGap;
+		if (release.protocol === 'streaming' || options.streamUsenet) {
+			return 'the audio of a stream is not checked';
+		}
+		if (release.protocol === 'torrent') {
+			const acquisition =
+				!options.acquisitionProtocol || options.acquisitionProtocol === 'default'
+					? getDefaultAcquisitionProtocol()
+					: options.acquisitionProtocol;
+			if (acquisition === 'debrid') return 'the audio of a debrid download is not checked';
+		}
+		if (target.type === 'movie') return undefined;
+
+		const targeted = new Set(target.type === 'episode' ? [target.episodeId] : target.episodeIds);
+		const otherEpisodes = 'it would replace files of other episodes';
+		if (files.some((file) => file.episodeIds?.some((id) => !targeted.has(id)))) {
+			return otherEpisodes;
+		}
+
+		const parsed = parseRelease(release.title).episode;
+		if (!parsed) return 'its title names no episode';
+		if (!parsed.isSeasonPack && !parsed.isCompleteSeries && (parsed.episodes?.length ?? 1) === 1) {
+			return undefined;
+		}
+		const seasonNumbers = parsed.seasons ?? (parsed.season === undefined ? [] : [parsed.season]);
+		const inLibrary = await db.query.episodes.findMany({
+			where: and(eq(episodes.seriesId, target.seriesId), eq(episodes.hasFile, true)),
+			columns: { id: true, seasonNumber: true, episodeNumber: true }
+		});
+		const isCompared = inLibrary
+			.filter(
+				(episode) =>
+					parsed.isCompleteSeries ||
+					seasonNumbers.length === 0 ||
+					(seasonNumbers.includes(episode.seasonNumber) &&
+						(parsed.isSeasonPack || parsed.episodes?.includes(episode.episodeNumber)))
+			)
+			.every((episode) => targeted.has(episode.id));
+		return isCompared ? undefined : otherEpisodes;
+	}
+
+	private async loadExistingFiles(request: GrabRequest): Promise<ExistingFile[]> {
 		const { target } = request;
 
 		if (target.type === 'movie') {
@@ -629,7 +707,8 @@ class GrabServiceImpl {
 				releaseGroup: f.releaseGroup,
 				probedAudioLanguages: f.probedAudioLanguages,
 				mediaInfo: f.mediaInfo,
-				isPlaceholder: f.isPlaceholder
+				isPlaceholder: f.isPlaceholder,
+				audioGap: f.audioGap
 			}));
 		}
 
@@ -657,7 +736,8 @@ class GrabServiceImpl {
 					episodeIds: f.episodeIds,
 					probedAudioLanguages: f.probedAudioLanguages,
 					mediaInfo: f.mediaInfo,
-					isPlaceholder: f.isPlaceholder
+					isPlaceholder: f.isPlaceholder,
+					audioGap: f.audioGap
 				}));
 		}
 
@@ -675,7 +755,8 @@ class GrabServiceImpl {
 					episodeIds: f.episodeIds,
 					probedAudioLanguages: f.probedAudioLanguages,
 					mediaInfo: f.mediaInfo,
-					isPlaceholder: f.isPlaceholder
+					isPlaceholder: f.isPlaceholder,
+					audioGap: f.audioGap
 				}));
 		}
 
@@ -689,7 +770,8 @@ class GrabServiceImpl {
 			episodeIds: f.episodeIds,
 			probedAudioLanguages: f.probedAudioLanguages,
 			mediaInfo: f.mediaInfo,
-			isPlaceholder: f.isPlaceholder
+			isPlaceholder: f.isPlaceholder,
+			audioGap: f.audioGap
 		}));
 	}
 

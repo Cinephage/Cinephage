@@ -24,6 +24,7 @@ import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createTestDb, clearTestDb, type TestDatabase } from '../../../../test/db-helper';
 import {
+	acquisitionIntents,
 	blocklist,
 	deadDownloadSearches,
 	downloadClients,
@@ -163,6 +164,8 @@ async function exists(path: string) {
 describe('ImportService audio guard', () => {
 	let rootDir: string;
 	let workDir: string;
+	/** The missing languages without which the grab would not have been approved. */
+	let takenFor: string[] | undefined;
 	let downloadDir: string;
 	let cleanupUsenetSource: MockInstance<(sourcePath: string) => Promise<void>>;
 
@@ -190,6 +193,8 @@ describe('ImportService audio guard', () => {
 		await testDb.db.delete(importOperations);
 		await testDb.db.delete(deadDownloadSearches);
 		await testDb.db.delete(monitoringSettings);
+		await testDb.db.delete(acquisitionIntents);
+		takenFor = undefined;
 		await useAudioPreference({ languages: ['de'] });
 		await testDb.db
 			.insert(languageSettings)
@@ -277,6 +282,15 @@ describe('ImportService audio guard', () => {
 			outputPath: downloadDir,
 			...overrides
 		} as typeof downloadQueue.$inferInsert);
+		await testDb.db.insert(acquisitionIntents).values({
+			mediaType: method === 'importMovie' ? 'movie' : 'tv',
+			qualitySlot: 'single',
+			protocol: 'usenet',
+			releaseTitle: overrides.title ?? 'Test',
+			source: 'automatic',
+			queueId: id,
+			decision: { upgradeStatus: 'upgrade', takenForLanguages: takenFor }
+		});
 		const load = async () =>
 			(await testDb.db.select().from(downloadQueue).where(eq(downloadQueue.id, id)))[0];
 		const worker = new ImportWorker({ queueItemId: id, mediaType: 'movie', title: 'Test' });
@@ -914,6 +928,128 @@ describe('ImportService audio guard', () => {
 			expect(result.importedFiles).toHaveLength(2);
 			expect(entries).toHaveLength(0);
 			expect(history[0].statusReason).toContain('although the library had German audio');
+		});
+	});
+
+	describe('a release that was taken only for its language', () => {
+		beforeEach(() => {
+			takenFor = ['de'];
+		});
+		const NEVER = '; it was taken only for this language, so this entry does not expire';
+
+		it.each<[string, Audio, string, string]>([
+			['a third language', ['ita'], 'bad_release', 'only Italian audio'],
+			['the same language as before', ['eng'], 'bad_release', 'only English audio'],
+			['an untagged track', [undefined], 'import_failed', 'no proven German audio'],
+			[
+				'an untagged track next to it',
+				['ger', undefined],
+				'import_failed',
+				'no proven German audio'
+			]
+		])('is refused with %s', async (_label, audio, reason, found) => {
+			const { result, row, files, before, paths, source, entries } = await upgradeMovie(
+				[{ mediaInfo: english() }],
+				audio
+			);
+			expect(result.success).toBe(false);
+			expect(files).toEqual(before);
+			expect(await readFile(paths[0], 'utf8')).toBe('old');
+			expect(await exists(source)).toBe(true);
+			expect(row.status).toBe('failed');
+			expect(entries).toMatchObject([{ reason, expiresAt: null }]);
+			expect(entries[0].message).toContain(
+				`the file has ${found}; the existing file with its audio was kept`
+			);
+			expect(entries[0].message).toContain(NEVER);
+			expect(matchesImportError(row.errorMessage!.toLowerCase())).toBe(true);
+		});
+
+		it('is imported with a third language when it was taken for its score', async () => {
+			takenFor = undefined;
+			const { result, files } = await upgradeMovie([{ mediaInfo: english() }], ['ita']);
+			expect(result.success).toBe(true);
+			expect(files.map((file) => file.mediaInfo?.audioLanguages)).toEqual([['ita']]);
+		});
+
+		it('has to bring every language it was taken for', async () => {
+			await useAudioPreference({ languages: ['de', 'fr', 'en'], requireAll: true });
+			takenFor = ['de', 'fr'];
+			const half = await upgradeMovie([{ mediaInfo: english() }], ['ger', 'eng']);
+			expect(half.result.success).toBe(false);
+			await testDb.db.delete(movies);
+			await testDb.db.delete(downloadQueue);
+			const all = await upgradeMovie([{ mediaInfo: english() }], ['ger', 'fre', 'eng']);
+			expect(all.result.success).toBe(true);
+		});
+
+		it('is refused as an episode with a third language', async () => {
+			const { result, filesOf, paths, entries } = await upgradeShow(
+				[{ old: english(), new: ['ita'] }],
+				{ title: 'Test.Show.S01E01.German.DL.2160p.WEB.h265-NEW' }
+			);
+			expect(result.success).toBe(false);
+			expect(filesOf(0)).toEqual(['Season 01/Old E01.mkv']);
+			expect(await readFile(paths[0], 'utf8')).toBe('old');
+			expect(entries).toMatchObject([{ reason: 'bad_release', expiresAt: null }]);
+		});
+
+		it('replaces only the files of a pack for which it keeps its promise', async () => {
+			const { result, filesOf, paths, entries } = await upgradeShow([
+				{ old: english(), new: ['ger'] },
+				{ old: english(), new: ['ita'] },
+				{ old: english(), new: ['ger', undefined] },
+				{ old: null, new: ['ita'] }
+			]);
+			expect(result.success).toBe(true);
+			expect(result.importedFiles).toHaveLength(2);
+			expect(filesOf(0)).not.toContain('Season 01/Old E01.mkv');
+			expect(await exists(paths[0])).toBe(false);
+			for (const index of [1, 2]) {
+				expect(filesOf(index)).toEqual([`Season 01/Old E0${index + 1}.mkv`]);
+				expect(await readFile(paths[index], 'utf8')).toBe('old');
+			}
+			// Nothing to protect: any audio is better than no episode.
+			expect(filesOf(3)).toHaveLength(1);
+			expect(entries).toMatchObject([{ reason: 'import_failed', expiresAt: null }]);
+		});
+
+		it('is blocklisted for good when the guard refuses a lie', async () => {
+			await useAudioPreference({ languages: ['de', 'en'] });
+			const { result, entries } = await upgradeMovie([{ mediaInfo: english() }], ['fre']);
+			expect(result.success).toBe(false);
+			expect(entries).toMatchObject([{ reason: 'bad_release', expiresAt: null }]);
+		});
+
+		it('is blocklisted for good when it costs another required language', async () => {
+			await useAudioPreference({ languages: ['de', 'en'], requireAll: true });
+			const { result, entries } = await upgradeMovie([{ mediaInfo: english() }], ['ger'], {
+				title: 'Test.Movie.2026.German.MULTi.2160p.WEB.h265-NEW'
+			});
+			expect(result.success).toBe(false);
+			expect(entries).toMatchObject([{ reason: 'import_failed', expiresAt: null }]);
+			expect(entries[0].message).toContain(NEVER);
+		});
+
+		it('is blocklisted for good when a part of a pack was refused', async () => {
+			await useAudioPreference({ languages: ['de', 'en'] });
+			const { result, entries } = await upgradeShow([
+				{ old: english(), new: ['ger'] },
+				{ old: english(), new: ['fre'] }
+			]);
+			expect(result.success).toBe(true);
+			expect(entries).toMatchObject([{ reason: 'import_failed', expiresAt: null }]);
+		});
+
+		it('is not blocklisted when it kept its promise, nor when the user picked it', async () => {
+			const kept = await upgradeMovie([{ mediaInfo: english() }], ['ger']);
+			expect(kept.entries).toHaveLength(0);
+			await testDb.db.delete(movies);
+			await testDb.db.delete(downloadQueue);
+			const picked = await upgradeMovie([{ mediaInfo: english() }], ['eng'], {
+				isAutomatic: false
+			});
+			expect(picked.entries).toHaveLength(0);
 		});
 	});
 
