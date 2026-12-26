@@ -430,3 +430,41 @@ describe('download retry', () => {
 		expect(addDownload).not.toHaveBeenCalled();
 	});
 });
+
+describe('Soulseek retry', () => {
+	// What MusicGrabService stores: no magnet and no download URL.
+	const soulseekRow = {
+		...ALBUM,
+		protocol: 'soulseek' as const,
+		progress: '0.3',
+		errorMessage: 'Transfer failed'
+	};
+
+	it('asks the client to retry a row that has no download URL', async () => {
+		const retryDownload = vi.fn().mockResolvedValue('new-batch');
+		nativeRetry = { retryDownload };
+		insertFailedRow(soulseekRow);
+
+		const { status } = await retry();
+
+		expect(status).toBe(200);
+		expect(retryDownload).toHaveBeenCalledWith('old-id');
+		expect(addDownload).not.toHaveBeenCalled();
+		expect(readRow()).toMatchObject({ status: 'queued', downloadId: 'new-batch' });
+	});
+
+	it.each([
+		['no longer has the download', vi.fn().mockResolvedValue(undefined)],
+		['fails to retry it', vi.fn().mockRejectedValue(new Error('peer offline'))]
+	])('refuses and keeps the row failed when the client %s', async (_case, retryDownload) => {
+		nativeRetry = { retryDownload };
+		insertFailedRow(soulseekRow);
+
+		const { status, data } = await retry();
+
+		expect(status).toBe(400);
+		expect(data.error).toMatch(/could not retry/);
+		expect(addDownload).not.toHaveBeenCalled();
+		expect(readRow()).toMatchObject({ status: 'failed', downloadId: 'old-id' });
+	});
+});

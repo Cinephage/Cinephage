@@ -472,7 +472,8 @@ const NON_DEBRID_IMPLEMENTATIONS = [
 	'rtorrent',
 	'aria2',
 	'sabnzbd',
-	'nzbget'
+	'nzbget',
+	'slskd'
 ] as const;
 function isDebridImplementation(implementation: string): boolean {
 	return DEBRID_IMPLEMENTATIONS.includes(implementation as (typeof DEBRID_IMPLEMENTATIONS)[number]);

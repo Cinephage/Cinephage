@@ -506,9 +506,12 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 
 		let newInfoHash: string | undefined;
 
-		// We need either a magnet URL or download URL to re-download
+		// We need either a magnet URL or download URL to re-download. A Soulseek row
+		// has neither: slskd asks the peer again for what it already recorded.
 		const downloadUrl = queueItem.magnetUrl || queueItem.downloadUrl;
-		if (!downloadUrl) {
+		const retriesInClient =
+			queueItem.protocol === 'soulseek' && !!queueItem.downloadId && !!clientInstance.retryDownload;
+		if (!downloadUrl && !retriesInClient) {
 			throw error(
 				400,
 				'No download URL available for retry. Consider re-searching and grabbing again.'
@@ -550,6 +553,14 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 
 		// Fall back to re-adding the download if native retry didn't work
 		if (!newInfoHash) {
+			// Nothing to re-add it from.
+			if (!downloadUrl) {
+				throw error(
+					400,
+					'The download client could not retry this download. Consider re-searching and grabbing again.'
+				);
+			}
+
 			// Determine category based on media type
 			const clientConfig = await getDownloadClientManager().getClient(client.id);
 			let category = queueItem.movieId
