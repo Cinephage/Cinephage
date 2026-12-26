@@ -6705,5 +6705,10 @@
 	"profiles_newScores_accept": "Добавить баллы",
 	"profiles_newScores_decline": "Оставить 0",
 	"profiles_newScores_banned": "Никогда не принимается",
-	"profiles_newScores_failed": "Не удалось сохранить выбор"
+	"profiles_newScores_failed": "Не удалось сохранить выбор",
+	"library_cancelDownloads_title": "Отменить текущие загрузки?",
+	"library_cancelDownloads_message": "Больше не отслеживается, но ещё загружается. При отмене удаляется и уже загруженное.",
+	"library_cancelDownloads_confirm": "Отменить загрузки",
+	"library_cancelDownloads_keep": "Продолжить загрузку",
+	"library_cancelDownloads_failed": "Не все загрузки удалось отменить"
 }

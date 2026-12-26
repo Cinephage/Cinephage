@@ -15,6 +15,8 @@
 	import { SubtitleSearchModal } from '#lib/components/subtitles/index.js';
 	import SubtitleSyncModal from '#lib/components/subtitles/SubtitleSyncModal.svelte';
 	import SubtitleRequirementsSection from '#lib/components/subtitles/SubtitleRequirementsSection.svelte';
+	import CancelDownloadsModal from '#lib/components/library/CancelDownloadsModal.svelte';
+	import { downloadsInProgress } from '#lib/utils/unwanted-downloads.js';
 	import DeleteConfirmationModal from '#lib/components/ui/modal/DeleteConfirmationModal.svelte';
 	import { ModalWrapper, ModalHeader, ModalFooter } from '#lib/components/ui/modal/index.js';
 	import MovieDetailsPanel from '#lib/components/library/MovieDetailsPanel.svelte';
@@ -421,11 +423,19 @@
 		}
 	}
 
+	// The download in progress of a movie that was just switched off, to ask about
+	let downloadsToCancel = $state<NonNullable<PageData['queueItem']>[]>([]);
+
+	function askAboutDownload() {
+		downloadsToCancel = downloadsInProgress(queueItem ? [queueItem] : []);
+	}
+
 	async function handleMonitorToggle(newValue: boolean) {
 		isSaving = true;
 		try {
 			await updateMovie(movie.id, { monitored: newValue });
 			movie.monitored = newValue;
+			if (!newValue) askAboutDownload();
 		} catch (error) {
 			showActionError(m.toast_library_movieDetail_failedToUpdateMonitor(), error);
 		} finally {
@@ -572,6 +582,7 @@
 			const result = await updateMovie(movie.id, editData as unknown as Record<string, unknown>);
 
 			// Update local state
+			const switchedOff = movie.monitored && !editData.monitored;
 			movie.monitored = editData.monitored;
 			movie.scoringProfileId = editData.scoringProfileId;
 			movie.desiredQualities = editData.desiredQualities;
@@ -596,6 +607,7 @@
 			if (collectionChanged) {
 				isRenameModalOpen = true;
 			}
+			if (switchedOff) askAboutDownload();
 		} catch (error) {
 			showActionError(m.toast_library_movieDetail_failedToUpdate(), error);
 		} finally {
@@ -1612,6 +1624,14 @@
 	onRenamed={() => {
 		void refreshMovieFromApi();
 	}}
+/>
+
+<CancelDownloadsModal
+	downloads={downloadsToCancel}
+	onCancelled={(id) => {
+		if (queueItem?.id === id) queueItemState = null;
+	}}
+	onClose={() => (downloadsToCancel = [])}
 />
 
 <!-- Delete Confirmation Modal -->

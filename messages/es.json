@@ -6705,5 +6705,10 @@
 	"profiles_newScores_accept": "Añadir las puntuaciones",
 	"profiles_newScores_decline": "Dejarlas en 0",
 	"profiles_newScores_banned": "Nunca aceptado",
-	"profiles_newScores_failed": "No se pudo guardar tu elección"
+	"profiles_newScores_failed": "No se pudo guardar tu elección",
+	"library_cancelDownloads_title": "¿Cancelar las descargas en curso?",
+	"library_cancelDownloads_message": "Ya no se monitoriza, pero aún se está descargando. Al cancelar también se elimina lo descargado hasta ahora.",
+	"library_cancelDownloads_confirm": "Cancelar descargas",
+	"library_cancelDownloads_keep": "Seguir descargando",
+	"library_cancelDownloads_failed": "No se pudieron cancelar todas las descargas"
 }

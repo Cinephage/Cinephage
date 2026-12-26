@@ -3666,5 +3666,10 @@
 	"profiles_newScores_accept": "Ajouter les scores",
 	"profiles_newScores_decline": "Les laisser à 0",
 	"profiles_newScores_banned": "Jamais accepté",
-	"profiles_newScores_failed": "Impossible d'enregistrer votre choix"
+	"profiles_newScores_failed": "Impossible d'enregistrer votre choix",
+	"library_cancelDownloads_title": "Annuler les téléchargements en cours ?",
+	"library_cancelDownloads_message": "Plus suivi, mais encore en cours de téléchargement. Annuler supprime aussi ce qui est déjà téléchargé.",
+	"library_cancelDownloads_confirm": "Annuler les téléchargements",
+	"library_cancelDownloads_keep": "Continuer à télécharger",
+	"library_cancelDownloads_failed": "Certains téléchargements n'ont pas pu être annulés"
 }
