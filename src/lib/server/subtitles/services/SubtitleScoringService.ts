@@ -18,7 +18,7 @@ import { compareReleases, parseReleaseFacts, type ReleaseComparison } from '../r
  * kept so existing thresholds behave as before.
  */
 const RELEASE_ADJUSTMENTS = {
-	/** Subtitle names a different release group than the file. */
+	/** Subtitle names a known, different release group than the file. */
 	otherGroupCredit: 4,
 	/** Subtitle was made for a different source family (WEB vs BluRay). */
 	sourceMismatch: -10,
@@ -124,11 +124,14 @@ export class SubtitleScoringService {
 
 		const release = this.compareRelease(result, criteria);
 		if (release) {
-			// Release group: full credit only for the same group.
+			// Release group: full credit for the same group, a confirmed different
+			// group the smaller credit. An unknown group is not a mismatch.
 			if (release.groupMatch === true) {
 				score += weights.releaseGroupMatch;
-			} else if (result.releaseName) {
-				score += RELEASE_ADJUSTMENTS.otherGroupCredit;
+			} else if (release.groupMatch === false) {
+				if (result.releaseName) score += RELEASE_ADJUSTMENTS.otherGroupCredit;
+			} else if (result.releaseName && criteria.title) {
+				score += weights.releaseGroupMatch;
 			}
 
 			// Source family must agree; a listed but different source costs points.
@@ -259,9 +262,9 @@ export class SubtitleScoringService {
 		}
 		return {
 			releaseGroupMatch:
-				release.groupMatch === true
+				release.groupMatch === true || (release.groupMatch === undefined && result.releaseName)
 					? weights.releaseGroupMatch
-					: result.releaseName
+					: release.groupMatch === false && result.releaseName
 						? RELEASE_ADJUSTMENTS.otherGroupCredit
 						: 0,
 			sourceMatch:

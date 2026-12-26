@@ -304,6 +304,15 @@ describe('SubtitleScoringService', () => {
 			expect(scoringService.score(createResult(), criteria)).toBe(40 + 15 + 12 + 10 + 6 + 2);
 		});
 
+		it('keeps legacy group credit when the file group is unknown', () => {
+			const criteria = {
+				...baseCriteria,
+				videoRelease: { source: 'bluray' as const }
+			};
+			expect(scoringService.score(createResult(), criteria)).toBe(40 + 15 + 12 + 10 + 6 + 2);
+			expect(scoringService.getScoreBreakdown(createResult(), criteria).releaseGroupMatch).toBe(12);
+		});
+
 		it('drops a subtitle made for a different source', () => {
 			const criteria = {
 				...baseCriteria,
