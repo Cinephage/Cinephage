@@ -580,12 +580,16 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					answered = true;
 
 					// A backup need not send the same kind of stream as the channel it stands in for.
-					const { kind, body } = await inspectStream(
-						response,
-						AbortSignal.any([conversionSignal, AbortSignal.timeout(segmentFetchTimeoutMs)])
-					);
-					if (kind === 'nothing' || !body) {
+					// One limit for the first bytes and for the rest of a playlist.
+					const readSignal = AbortSignal.any([
+						conversionSignal,
+						AbortSignal.timeout(segmentFetchTimeoutMs)
+					]);
+					const { kind, body } = await inspectStream(response, readSignal);
+					// A look that was cut short does not tell what the source sends.
+					if (readSignal.aborted || kind === 'nothing' || !body) {
 						await body?.cancel();
+						readSignal.throwIfAborted();
 						throw new Error('The source answered without a stream');
 					}
 					if (kind === 'stream') {
@@ -596,7 +600,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						continue;
 					}
 
-					const media = await readMediaPlaylist(body, playlist);
+					const media = await readMediaPlaylist(body, playlist, readSignal);
 					reusable = providerType !== 'stalker';
 					current = media;
 				}
@@ -913,9 +917,12 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 	/** Read the playlist a source answered with, or its best variant when it lists several. */
 	async function readMediaPlaylist(
 		body: ReadableStream<Uint8Array>,
-		playlist: Omit<MediaPlaylist, 'text'>
+		playlist: Omit<MediaPlaylist, 'text'>,
+		signal: AbortSignal
 	): Promise<MediaPlaylist> {
-		const text = await readPlaylist(body, conversionSignal);
+		const text = await readPlaylist(body, signal);
+		// A read that is cut short ends like a complete one.
+		signal.throwIfAborted();
 
 		if (!text.includes('#EXTM3U')) {
 			throw new Error('Invalid HLS playlist (no #EXTM3U header)');
