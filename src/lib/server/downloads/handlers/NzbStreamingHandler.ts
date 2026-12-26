@@ -21,7 +21,7 @@ import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { GrabRequest, ResolvedContext, HandlerResult } from '../grab-types.js';
-import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
+import { fetchWithTimeout, MAX_REDIRECTS } from '#lib/server/http/ssrf-protection.js';
 
 const logger = createChildLogger({ module: 'NzbStreamingHandler' });
 const parser = new ReleaseParser();
@@ -53,6 +53,27 @@ async function upsertEpisodeFileByPath(record: EpisodeFileUpsertInput): Promise<
 		.values({ id, ...values })
 		.onConflictDoNothing();
 	return id;
+}
+
+/**
+ * Fetch the NZB without the indexer's help. The link is third-party data, and
+ * the helper only checks the URL it is handed: a redirect that fetch follows by
+ * itself is neither validated nor pinned, so follow each hop here.
+ */
+async function fetchNzbDirectly(url: string): Promise<Buffer | null> {
+	let currentUrl = url;
+
+	for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+		const response = await fetchWithTimeout(currentUrl, { method: 'GET', redirect: 'manual' });
+		if (response.ok) return Buffer.from(await response.arrayBuffer());
+
+		await response.body?.cancel();
+		const location = response.headers.get('location');
+		if (response.status < 300 || response.status >= 400 || !location) return null;
+		currentUrl = new URL(location, currentUrl).toString();
+	}
+
+	return null;
 }
 
 export class NzbStreamingHandler {
@@ -87,11 +108,7 @@ export class NzbStreamingHandler {
 
 		if (!nzbContent) {
 			try {
-				// The release URL is third-party data; validate and pin it.
-				const response = await fetchWithTimeout(release.downloadUrl, { method: 'GET' });
-				if (response.ok) {
-					nzbContent = Buffer.from(await response.arrayBuffer());
-				}
+				nzbContent = await fetchNzbDirectly(release.downloadUrl);
 			} catch {
 				// fallback fetch failed
 			}
