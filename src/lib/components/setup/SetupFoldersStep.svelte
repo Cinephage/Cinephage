@@ -93,9 +93,11 @@
 
 <ul class="space-y-2">
 	{#each rows as row (row.kind)}
-		{@const label = KIND_LABELS[row.kind]()}
-		{@const configured = isConfigured(row.kind)}
-		{@const failure = results.find((result) => result.kind === row.kind && !result.success)}
+		{const label = $derived(KIND_LABELS[row.kind]())}
+		{const configured = $derived(isConfigured(row.kind))}
+		{const failure = $derived(
+			results.find((result) => result.kind === row.kind && !result.success)
+		)}
 		<li class="rounded-lg border border-base-300 p-3">
 			<div class="flex items-center gap-3">
 				{#if configured}
@@ -120,8 +122,7 @@
 				<div class="mt-3 flex gap-2">
 					<input
 						type="text"
-						class="input w-full font-mono input-sm"
-						class:input-error={failure}
+						class={['input w-full font-mono input-sm', { 'input-error': failure }]}
 						aria-label={m.setupAssistant_folders_pathLabel({ kind: label })}
 						bind:value={row.path}
 						disabled={busy}

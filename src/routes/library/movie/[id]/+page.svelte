@@ -1001,7 +1001,7 @@
 			</div>
 
 			{#if data.collection}
-				{@const col = data.collection}
+				{const col = $derived(data.collection)}
 				<div class="mt-4 hidden rounded-xl bg-base-200 md:mt-6 md:block">
 					<!-- Header -->
 					<div class="flex items-center justify-between p-4 pb-3 md:p-6">
@@ -1285,7 +1285,7 @@
 			/>
 
 			{#if data.collection}
-				{@const col = data.collection}
+				{const col = $derived(data.collection)}
 				<div class="rounded-xl bg-base-200 md:hidden">
 					<div class="flex items-center justify-between p-4 pb-3">
 						<div class="flex min-w-0 items-center gap-2">

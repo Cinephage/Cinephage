@@ -96,8 +96,10 @@
 				<input
 					id="base-url"
 					type="url"
-					class="input-bordered input w-full pr-8 input-sm"
-					class:input-error={baseUrl.length > 0 && !isUrlValid()}
+					class={[
+						'input-bordered input w-full pr-8 input-sm',
+						{ 'input-error': baseUrl.length > 0 && !isUrlValid() }
+					]}
 					value={baseUrl}
 					oninput={(e) => onBaseUrlChange(e.currentTarget.value)}
 					placeholder={m.livetv_form_xstream_serverUrlPlaceholder()}
@@ -171,8 +173,10 @@
 				<input
 					id="epg-url"
 					type="url"
-					class="input-bordered input w-full pr-8 input-sm"
-					class:input-error={epgUrl.length > 0 && !isEpgUrlValid()}
+					class={[
+						'input-bordered input w-full pr-8 input-sm',
+						{ 'input-error': epgUrl.length > 0 && !isEpgUrlValid() }
+					]}
 					value={epgUrl}
 					oninput={(e) => onEpgUrlChange(e.currentTarget.value)}
 					placeholder={m.livetv_form_xstream_epgUrlPlaceholder()}

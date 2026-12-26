@@ -309,8 +309,10 @@
 		}
 	});
 
+	const isCoreReadonly = $derived(mode === 'view' || (!isMusic && (profile?.isBuiltIn ?? false)));
 	const maxDescriptionLength = 70;
-	const descriptionTooLong = $derived(description.length > maxDescriptionLength);
+	// A built-in profile's description cannot be edited here, so its length must not block saving.
+	const descriptionTooLong = $derived(!isCoreReadonly && description.length > maxDescriptionLength);
 
 	// --- Indexer allowlist ---
 	const restrictIndexers = $derived(allowedIndexerIds !== null);
@@ -500,8 +502,11 @@
 			return;
 		}
 
+		// A built-in profile has a default for its scores: a 0 must be sent, or the
+		// default would come back.
+		const storedScores = profile?.isBuiltIn ? (profile.formatScores ?? {}) : {};
 		const filteredFormatScores = Object.fromEntries(
-			Object.entries(formatScores).filter(([, score]) => score !== 0)
+			Object.entries(formatScores).filter(([id, score]) => score !== 0 || id in storedScores)
 		);
 
 		if (profile?.isBuiltIn) {
@@ -541,7 +546,6 @@
 		});
 	}
 
-	const isCoreReadonly = $derived(mode === 'view' || (!isMusic && (profile?.isBuiltIn ?? false)));
 	const isFullyReadonly = $derived(mode === 'view');
 	const isNewProfile = $derived(mode === 'add');
 	const isStreamerProfile = $derived(profile?.id === 'streamer');
@@ -598,8 +602,10 @@
 				aria-selected={activeTab === 'general'}
 				aria-controls="{uid}-panel"
 				tabindex={activeTab === 'general' ? 0 : -1}
-				class="sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4"
-				class:tab-active={activeTab === 'general'}
+				class={[
+					'sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4',
+					{ 'tab-active': activeTab === 'general' }
+				]}
 				onclick={() => (activeTab = 'general')}
 			>
 				<Settings class="hidden h-4 w-4 sm:block" aria-hidden="true" />
@@ -614,8 +620,10 @@
 					aria-selected={activeTab === 'indexers'}
 					aria-controls="{uid}-panel"
 					tabindex={activeTab === 'indexers' ? 0 : -1}
-					class="sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4"
-					class:tab-active={activeTab === 'indexers'}
+					class={[
+						'sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4',
+						{ 'tab-active': activeTab === 'indexers' }
+					]}
 					onclick={() => (activeTab = 'indexers')}
 				>
 					<Server class="hidden h-4 w-4 sm:block" aria-hidden="true" />
@@ -634,8 +642,10 @@
 					aria-selected={activeTab === 'formats'}
 					aria-controls="{uid}-panel"
 					tabindex={activeTab === 'formats' ? 0 : -1}
-					class="sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4"
-					class:tab-active={activeTab === 'formats'}
+					class={[
+						'sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4',
+						{ 'tab-active': activeTab === 'formats' }
+					]}
 					onclick={() => (activeTab = 'formats')}
 				>
 					<Layers class="hidden h-4 w-4 sm:block" aria-hidden="true" />
@@ -1276,11 +1286,14 @@
 						{#if requiredFormats.length > 0}
 							<div class="mt-3 flex flex-wrap gap-1.5">
 								{#each requiredFormats as entry (entry.id)}
-									{@const name = allFormats.find((f) => f.id === entry.id)?.name ?? entry.id}
+									{const name = $derived(
+										allFormats.find((f) => f.id === entry.id)?.name ?? entry.id
+									)}
 									<span
-										class="badge gap-1"
-										class:badge-primary={entry.op === 'AND'}
-										class:badge-warning={entry.op === 'OR'}
+										class={[
+											'badge gap-1',
+											{ 'badge-primary': entry.op === 'AND', 'badge-warning': entry.op === 'OR' }
+										]}
 									>
 										{#if !isFullyReadonly}
 											<button
@@ -1321,11 +1334,13 @@
 						{/if}
 
 						{#if !isFullyReadonly}
-							{@const filteredAvailable = allFormats.filter(
-								(f) =>
-									!requiredFormats.some((e) => e.id === f.id) &&
-									(requiredFormatSearch === '' ||
-										f.name.toLowerCase().includes(requiredFormatSearch.toLowerCase()))
+							{const filteredAvailable = $derived(
+								allFormats.filter(
+									(f) =>
+										!requiredFormats.some((e) => e.id === f.id) &&
+										(requiredFormatSearch === '' ||
+											f.name.toLowerCase().includes(requiredFormatSearch.toLowerCase()))
+								)
 							)}
 							<div class="mt-3 space-y-1.5">
 								<div class="group relative">

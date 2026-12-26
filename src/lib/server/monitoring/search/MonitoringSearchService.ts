@@ -2617,8 +2617,8 @@ export class MonitoringSearchService {
 						};
 						if (comparison.isUpgrade) {
 							wouldGrabReason = 'Upgrade accepted';
-						} else if (comparison.languageReason) {
-							wouldGrabReason = comparison.languageReason;
+						} else if (comparison.keptReason) {
+							wouldGrabReason = comparison.keptReason;
 						} else if (comparison.existingUnidentified) {
 							wouldGrabReason =
 								describeRejectionReason(RejectionReason.EXISTING_FILE_UNIDENTIFIED) ??
@@ -3033,8 +3033,8 @@ export class MonitoringSearchService {
 						};
 						if (comparison.isUpgrade) {
 							wouldGrabReason = 'Upgrade accepted';
-						} else if (comparison.languageReason) {
-							wouldGrabReason = comparison.languageReason;
+						} else if (comparison.keptReason) {
+							wouldGrabReason = comparison.keptReason;
 						} else if (comparison.existingUnidentified) {
 							wouldGrabReason =
 								describeRejectionReason(RejectionReason.EXISTING_FILE_UNIDENTIFIED) ??

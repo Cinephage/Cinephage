@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { goto } from '$app/navigation';
 	import { withBase } from '#lib/paths.js';
 	import {
@@ -324,7 +325,7 @@
 					alt=""
 					aria-hidden="true"
 					class="h-full w-full scale-110 object-cover opacity-55 blur-sm"
-					use:imageError={onArtError}
+					{@attach fromAction(imageError, () => onArtError)}
 				/>
 			{/if}
 			<div
@@ -345,7 +346,7 @@
 								src={withBase(artUrl)}
 								alt={artist.name}
 								class="aspect-square h-auto w-full object-cover"
-								use:imageError={onArtError}
+								{@attach fromAction(imageError, () => onArtError)}
 							/>
 						{:else}
 							<div class="flex aspect-square w-full items-center justify-center bg-base-300">

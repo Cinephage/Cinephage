@@ -101,8 +101,8 @@
 	{:else}
 		<ul class="divide-y divide-base-content/10">
 			{#each connections as connection (connection.id)}
-				{@const status = statusOf(connection)}
-				{@const provider = providers.find(({ id }) => id === connection.provider)}
+				{const status = $derived(statusOf(connection))}
+				{const provider = $derived(providers.find(({ id }) => id === connection.provider))}
 				<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
 					<input
 						type="checkbox"

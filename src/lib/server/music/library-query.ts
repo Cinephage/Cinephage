@@ -14,6 +14,12 @@ import {
 } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, libraries, trackFiles, tracks } from '#lib/server/db/schema.js';
+import {
+	andVisibleAlbum,
+	NOTHING_HIDDEN,
+	visibleAlbum,
+	type HiddenLibraries
+} from '#lib/server/library/visibility.js';
 
 /**
  * The query vocabulary shared by the music library's lists.
@@ -42,6 +48,8 @@ export interface MusicLibraryFilter {
 	quality?: string | null;
 	/** Release type; narrows the album list only. */
 	release?: AlbumReleaseType;
+	/** Libraries whose albums are left out. */
+	hidden?: HiddenLibraries;
 }
 
 /**
@@ -108,7 +116,8 @@ export function albumFilter(
 		options.release
 			? eq(sql`coalesce(${albums.primaryType}, 'Album')`, options.release)
 			: undefined,
-		albumSearch(options.q)
+		albumSearch(options.q),
+		visibleAlbum(options.hidden ?? NOTHING_HIDDEN)
 	].filter((value): value is SQL => Boolean(value));
 
 	return conditions.length > 0 ? and(...conditions) : undefined;
@@ -130,7 +139,8 @@ export function artistFilter(
 				? eq(artists.monitored, false)
 				: undefined,
 		// On the joined albums, so an artist's counts follow the library shown.
-		options.libraryId ? inMusicLibrary(options.libraryId) : undefined
+		options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
+		visibleAlbum(options.hidden ?? NOTHING_HIDDEN)
 	].filter((value): value is SQL => Boolean(value));
 
 	for (const needle of searchNeedles(options.q)) {
@@ -146,6 +156,7 @@ export function artistFilter(
 				and(
 					eq(albums.artistId, artists.id),
 					options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
+					visibleAlbum(options.hidden ?? NOTHING_HIDDEN),
 					options.quality ? eq(effectiveProfileSql(defaultProfileId), options.quality) : undefined
 				)
 			);
@@ -227,8 +238,11 @@ export function pageOffset(value?: number): number {
  */
 export const albumPartiallyMonitoredSql = sql<number>`(${albums.monitored} = 1 and (select sum(coalesce(pt.monitored, 1)) > 0 and sum(coalesce(pt.monitored, 1)) < count(*) from ${tracks} pt where pt.album_id = ${albums.id}))`;
 
-export function artistPartiallyMonitoredSql(libraryId?: string | null) {
+export function artistPartiallyMonitoredSql(
+	libraryId?: string | null,
+	hidden: HiddenLibraries = NOTHING_HIDDEN
+) {
 	const effective = sql`(coalesce(pt.monitored, 1) and coalesce(pa.monitored, 1))`;
 	const scope = libraryId ? sql` and pa.library_id = ${libraryId}` : sql``;
-	return sql<number>`(${artists.monitored} = 1 and (select sum(${effective}) > 0 and sum(${effective}) < count(*) from ${tracks} pt join ${albums} pa on pa.id = pt.album_id where pa.artist_id = ${artists.id}${scope}))`;
+	return sql<number>`(${artists.monitored} = 1 and (select sum(${effective}) > 0 and sum(${effective}) < count(*) from ${tracks} pt join ${albums} pa on pa.id = pt.album_id where pa.artist_id = ${artists.id}${scope}${andVisibleAlbum('pa', hidden)}))`;
 }

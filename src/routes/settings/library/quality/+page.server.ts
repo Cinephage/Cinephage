@@ -3,10 +3,12 @@ import type { Resolution } from '#lib/server/scoring/types.js';
 import { db } from '#lib/server/db/index.js';
 import { scoringProfiles, customFormats } from '#lib/server/db/schema.js';
 import {
+	BANNED_SCORE,
 	DEFAULT_PROFILES,
 	DEFAULT_RESOLUTION_ORDER,
 	ALL_FORMATS
 } from '#lib/server/scoring/index.js';
+import { newDefaultScores } from '#lib/server/quality/built-in-scores.js';
 import { toNullableNumber } from '#lib/utils/number.js';
 import { delayProfileService } from '#lib/server/monitoring/specifications/DelaySpecification.js';
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
@@ -84,6 +86,20 @@ export const load: PageServerLoad = async ({ url }) => {
 		};
 	});
 
+	// Scores an app update brought, which wait for the admin's answer
+	const formatNames = new Map(ALL_FORMATS.map((f) => [f.id, f.name]));
+	const newScores = DEFAULT_PROFILES.flatMap((p) => {
+		const stored = builtInDbMap.get(p.id)?.formatScores;
+		if (!stored) return [];
+		const scores = Object.entries(newDefaultScores(p.formatScores, stored)).map(([id, score]) => ({
+			id,
+			name: formatNames.get(id) ?? id,
+			score,
+			isBanned: score <= BANNED_SCORE
+		}));
+		return scores.length > 0 ? [{ profileId: p.id, profileName: p.name, scores }] : [];
+	});
+
 	// Combine: built-in first, then custom
 	const allProfiles = [...builtInProfiles, ...mappedCustomProfiles];
 
@@ -143,6 +159,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		// Profiles data
 		profiles: allProfiles,
 		defaultProfileId,
+		newScores,
 		// Music profiles live on their own tab; same page, same assignment idea.
 		musicProfiles: musicProfileService.list(),
 		musicDefaultId: musicProfileService.getDefault()?.id ?? null,

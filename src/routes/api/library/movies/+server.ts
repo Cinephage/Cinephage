@@ -8,6 +8,7 @@ import { createMoviePlaceholder } from '#lib/server/streaming/stream-placeholder
 import { ValidationError, isAppError } from '#lib/errors/index.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hiddenLibrariesFor, visibleMovie } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'LibraryMoviesApi', logDomain: 'scans' });
 
@@ -53,7 +54,8 @@ export const GET: RequestHandler = async (event) => {
 				availabilityDelay: movies.availabilityDelay
 			})
 			.from(movies)
-			.leftJoin(rootFolders, eq(movies.rootFolderId, rootFolders.id));
+			.leftJoin(rootFolders, eq(movies.rootFolderId, rootFolders.id))
+			.where(visibleMovie(hiddenLibrariesFor(event.locals.user)));
 
 		// Fetch all movie files in a single query (1 query instead of N)
 		const allFiles = await db.select().from(movieFiles);

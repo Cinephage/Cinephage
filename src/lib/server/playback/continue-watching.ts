@@ -14,6 +14,12 @@ import {
 	playbackProgress,
 	series
 } from '#lib/server/db/schema.js';
+import {
+	NOTHING_HIDDEN,
+	visibleMovie,
+	visibleSeries,
+	type HiddenLibraries
+} from '#lib/server/library/visibility.js';
 
 export interface ContinueWatchingItem {
 	kind: 'movie' | 'episode';
@@ -52,7 +58,8 @@ interface EpisodeMeta {
 
 export async function listContinueWatching(
 	userId: string,
-	limit = DEFAULT_LIMIT
+	limit = DEFAULT_LIMIT,
+	hidden: HiddenLibraries = NOTHING_HIDDEN
 ): Promise<ContinueWatchingItem[]> {
 	const take = Math.min(MAX_LIMIT, Math.max(1, Math.trunc(limit) || DEFAULT_LIMIT));
 	const rows = await db
@@ -83,7 +90,7 @@ export async function listContinueWatching(
 			})
 			.from(movieFiles)
 			.innerJoin(movies, eq(movieFiles.movieId, movies.id))
-			.where(inArray(movieFiles.id, movieIds))
+			.where(and(inArray(movieFiles.id, movieIds), visibleMovie(hidden)))
 			.all();
 		for (const row of found) {
 			movieMeta.set(row.fileId, {
@@ -134,7 +141,7 @@ export async function listContinueWatching(
 				})
 				.from(episodes)
 				.innerJoin(series, eq(episodes.seriesId, series.id))
-				.where(inArray(episodes.id, episodeIds))
+				.where(and(inArray(episodes.id, episodeIds), visibleSeries(hidden)))
 				.all();
 			for (const row of found) episodeRows.set(row.id, row);
 		}

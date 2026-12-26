@@ -121,7 +121,7 @@
 
 				<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
 					{#each section.libraries as library (library.id)}
-						{@const usage = getStorageEntry(library.id)}
+						{const usage = $derived(getStorageEntry(library.id))}
 						<div class="card bg-base-200 shadow-sm">
 							<div class="card-body p-4">
 								<div class="flex items-start justify-between gap-3">

@@ -410,9 +410,13 @@
 							{#each allItems as item (item.fileId)}
 								{#if item.status === 'will_change'}
 									<div
-										class="card cursor-pointer bg-base-200"
-										class:ring-2={selectedIds.has(item.fileId)}
-										class:ring-primary={selectedIds.has(item.fileId)}
+										class={[
+											'card cursor-pointer bg-base-200',
+											{
+												'ring-2': selectedIds.has(item.fileId),
+												'ring-primary': selectedIds.has(item.fileId)
+											}
+										]}
 										onclick={() => toggleSelect(item.fileId)}
 										onkeydown={(e) => e.key === 'Enter' && toggleSelect(item.fileId)}
 										role="checkbox"
@@ -460,8 +464,10 @@
 									</div>
 								{:else}
 									<div
-										class="card bg-base-200"
-										class:opacity-50={item.status === 'already_correct'}
+										class={[
+											'card bg-base-200',
+											{ 'opacity-50': item.status === 'already_correct' }
+										]}
 									>
 										<div class="card-body p-3">
 											<div class="flex items-start gap-3">

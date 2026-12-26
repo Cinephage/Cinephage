@@ -6,6 +6,11 @@ vi.mock('#lib/server/music/MusicScanIssueService.js', () => ({
 	musicScanIssueService: { listPending: listPendingMock }
 }));
 
+vi.mock('#lib/server/db/index.js', async () => {
+	const { createTestDb } = await import('../../../../test/db-helper.js');
+	return createTestDb();
+});
+
 const { GET } = await import('./+server');
 
 function event(role: 'admin' | 'user') {

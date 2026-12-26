@@ -472,7 +472,8 @@ const NON_DEBRID_IMPLEMENTATIONS = [
 	'rtorrent',
 	'aria2',
 	'sabnzbd',
-	'nzbget'
+	'nzbget',
+	'slskd'
 ] as const;
 function isDebridImplementation(implementation: string): boolean {
 	return DEBRID_IMPLEMENTATIONS.includes(implementation as (typeof DEBRID_IMPLEMENTATIONS)[number]);
@@ -2686,6 +2687,12 @@ export const scoringProfileUpdateBodySchema = scoringProfileUpdateSchema
 		id: z.string().min(1, 'Profile ID is required')
 	})
 	.passthrough();
+
+/** The admin's answer to format scores that came with an app update. */
+export const newFormatScoresSchema = z.object({
+	formatIds: z.array(z.string().min(1)).min(1),
+	accept: z.boolean()
+});
 
 export const scoringProfileDeleteSchema = z.object({
 	id: z.string().min(1, 'Profile ID is required')

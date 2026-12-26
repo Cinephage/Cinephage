@@ -391,7 +391,7 @@
 
 		<!-- Prowlarr-managed indexer header -->
 		{#if isProwlarrManaged && indexer}
-			{@const isAggregate = indexer.settings?.aggregate === 'true'}
+			{const isAggregate = $derived(indexer.settings?.aggregate === 'true')}
 			<div class="mb-6 flex items-center gap-3 rounded-lg bg-primary/10 px-4 py-3">
 				<div class="rounded-lg bg-primary/20 p-2">
 					<Lock class="h-5 w-5 text-primary" />

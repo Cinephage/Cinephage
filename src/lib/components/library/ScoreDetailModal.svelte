@@ -180,7 +180,7 @@
 						</thead>
 						<tbody>
 							{#each breakdownCategories as { key, label } (key)}
-								{@const category = scoreData.scoringResult.breakdown[key]}
+								{const category = $derived(scoreData.scoringResult.breakdown[key])}
 								{#if category.formats.length > 0 || category.score !== 0}
 									<tr>
 										<td class="font-medium">{label}</td>

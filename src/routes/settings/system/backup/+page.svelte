@@ -773,9 +773,9 @@
 								{m.settings_system_backup_db_scheduledDesc()}
 							</p>
 							{#if dbScheduledBackups.length > 0}
-								{@const latest = [...dbScheduledBackups].sort((a, b) =>
-									b.filename.localeCompare(a.filename)
-								)[0]}
+								{const latest = $derived(
+									[...dbScheduledBackups].sort((a, b) => b.filename.localeCompare(a.filename))[0]
+								)}
 								<p class="mt-1 text-xs text-base-content/40">
 									{m.settings_system_backup_db_lastBackup({
 										timestamp: latest.filename
@@ -874,8 +874,10 @@
 					{:else if dbScheduledBackups.length === 0}
 						<p class="text-sm text-base-content/50">{m.settings_system_backup_db_noScheduled()}</p>
 					{:else}
-						{@const reversed = [...dbScheduledBackups].reverse()}
-						{@const visible = showAllScheduled ? reversed : reversed.slice(0, BACKUP_LIST_PREVIEW)}
+						{const reversed = $derived([...dbScheduledBackups].reverse())}
+						{const visible = $derived(
+							showAllScheduled ? reversed : reversed.slice(0, BACKUP_LIST_PREVIEW)
+						)}
 						<ul class="space-y-1">
 							{#each visible as f (f.filename)}
 								<li
@@ -919,10 +921,10 @@
 					{:else if dbPreUpdateBackups.length === 0}
 						<p class="text-sm text-base-content/50">{m.settings_system_backup_db_noPreUpdate()}</p>
 					{:else}
-						{@const reversedPre = [...dbPreUpdateBackups].reverse()}
-						{@const visiblePre = showAllPreUpdate
-							? reversedPre
-							: reversedPre.slice(0, BACKUP_LIST_PREVIEW)}
+						{const reversedPre = $derived([...dbPreUpdateBackups].reverse())}
+						{const visiblePre = $derived(
+							showAllPreUpdate ? reversedPre : reversedPre.slice(0, BACKUP_LIST_PREVIEW)
+						)}
 						<ul class="space-y-1">
 							{#each visiblePre as f (f.filename)}
 								<li

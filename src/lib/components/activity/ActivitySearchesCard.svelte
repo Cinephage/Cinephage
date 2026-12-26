@@ -737,13 +737,13 @@
 </script>
 
 {#snippet sortIcon(field: SortField)}
-	{@const Icon = getSortIcon(field)}
+	{const Icon = $derived(getSortIcon(field))}
 	<Icon class="h-3 w-3 opacity-50" />
 {/snippet}
 
 {#snippet statusBadge(status: SearchActivityItem['status'], compact: boolean = false)}
-	{@const config = statusConfig[status] ?? statusConfig.no_results}
-	{@const StatusIcon = config.icon}
+	{const config = $derived(statusConfig[status] ?? statusConfig.no_results)}
+	{const StatusIcon = $derived(config.icon)}
 	<span class="badge gap-1 whitespace-nowrap {compact ? 'badge-sm' : ''} {config.variant}">
 		<StatusIcon class="h-3 w-3" />
 		{config.label}
@@ -759,11 +759,14 @@
 	{:else if detailError}
 		<div class="text-sm text-error">{detailError}</div>
 	{:else if detail}
-		{@const relevance =
+		{const relevance = $derived(
 			item.mediaType === 'album'
 				? { canSearch: item.status !== 'grabbed', canPause: false }
-				: classifyActionRelevance(item.status, item.errorMessage, item.consecutiveFailureCount)}
-		{@const searchType = TASK_TYPE_LABELS[detail.timeline[0]?.taskType ?? item.taskType ?? '']}
+				: classifyActionRelevance(item.status, item.errorMessage, item.consecutiveFailureCount)
+		)}
+		{const searchType = $derived(
+			TASK_TYPE_LABELS[detail.timeline[0]?.taskType ?? item.taskType ?? '']
+		)}
 		<div class="flex flex-wrap items-start gap-x-6 gap-y-2">
 			<div class="flex flex-wrap items-center gap-1.5 text-sm">
 				<span class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
@@ -1062,10 +1065,10 @@
 				</span>
 				<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 				{#if selected.size > 0}
-					{@const searchableCount = selectedSearchableItems().length}
-					{@const resettableCount = selectedResettableItems().length}
-					{@const pausableCount = selectedPausableItems().length}
-					{@const resumableCount = selectedResumableItems().length}
+					{const searchableCount = $derived(selectedSearchableItems().length)}
+					{const resettableCount = $derived(selectedResettableItems().length)}
+					{const pausableCount = $derived(selectedPausableItems().length)}
+					{const resumableCount = $derived(selectedResumableItems().length)}
 					<span class="text-xs text-base-content/60">
 						{m.common_selected({ count: selected.size })}
 					</span>

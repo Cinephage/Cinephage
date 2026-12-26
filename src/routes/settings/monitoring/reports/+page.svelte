@@ -981,8 +981,8 @@
 	<!-- Tab bar -->
 	<div class="flex scrollbar-none overflow-x-auto border-b border-base-200" bind:this={tabBarEl}>
 		{#each TABS as tab (tab.id)}
-			{@const isActive = activeTab === tab.id}
-			{@const tabCount = counts[tab.countKey]}
+			{const isActive = $derived(activeTab === tab.id)}
+			{const tabCount = $derived(counts[tab.countKey])}
 			<button
 				class="flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors
 					{isActive
@@ -1238,16 +1238,18 @@
 					</thead>
 					<tbody class="divide-y divide-base-content/8">
 						{#each records as record (record.id)}
-							{@const expanded = expandedId === record.id}
-							{@const candidates = record.suggestedMatches as Array<{
-								tmdbId?: number;
-								artistName?: string;
-								title: string;
-								year?: number;
-								confidence: number;
-							}> | null}
-							{@const top = candidates?.[0]}
-							{@const isSelected = selectedIds.has(record.id)}
+							{const expanded = $derived(expandedId === record.id)}
+							{const candidates = $derived(
+								record.suggestedMatches as Array<{
+									tmdbId?: number;
+									artistName?: string;
+									title: string;
+									year?: number;
+									confidence: number;
+								}> | null
+							)}
+							{const top = $derived(candidates?.[0])}
+							{const isSelected = $derived(selectedIds.has(record.id))}
 							<tr
 								class="cursor-pointer transition-colors {isSelected
 									? 'bg-primary/5'
@@ -1923,9 +1925,9 @@
 					</thead>
 					<tbody class="divide-y divide-base-content/8">
 						{#each records as record (record.id)}
-							{@const expanded = expandedId === record.id}
-							{@const checks = (record.rejectionReasons as RejectionCheck[] | null) ?? []}
-							{@const isSelected = selectedIds.has(record.id)}
+							{const expanded = $derived(expandedId === record.id)}
+							{const checks = $derived((record.rejectionReasons as RejectionCheck[] | null) ?? [])}
+							{const isSelected = $derived(selectedIds.has(record.id))}
 							<tr
 								class="cursor-pointer transition-colors {isSelected
 									? 'bg-primary/5'
@@ -2539,8 +2541,8 @@
 					</thead>
 					<tbody class="divide-y divide-base-content/8">
 						{#each records as record (record.id)}
-							{@const expanded = expandedId === record.id}
-							{@const isSelected = selectedIds.has(record.id)}
+							{const expanded = $derived(expandedId === record.id)}
+							{const isSelected = $derived(selectedIds.has(record.id))}
 							<tr
 								class="cursor-pointer transition-colors {isSelected
 									? 'bg-primary/5'
@@ -3140,8 +3142,8 @@
 					</thead>
 					<tbody class="divide-y divide-base-content/8">
 						{#each records as record (record.id)}
-							{@const expanded = expandedId === record.id}
-							{@const isSelected = selectedIds.has(record.id)}
+							{const expanded = $derived(expandedId === record.id)}
+							{const isSelected = $derived(selectedIds.has(record.id))}
 							<tr
 								class="cursor-pointer transition-colors {isSelected
 									? 'bg-primary/5'
@@ -3466,7 +3468,7 @@
 					</thead>
 					<tbody class="divide-y divide-base-content/8">
 						{#each records as record (record.id)}
-							{@const expanded = expandedId === record.id}
+							{const expanded = $derived(expandedId === record.id)}
 							<tr
 								class="hover cursor-pointer"
 								onclick={() => (expandedId = expanded ? null : record.id)}

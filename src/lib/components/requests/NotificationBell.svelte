@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
 		Bell,
@@ -149,7 +150,7 @@
 		<!-- The bell sits outside this node: a tap on it closes the panel and the
 		     swallowed click keeps toggle() from opening it again. -->
 		<div
-			use:dismissable={{ onDismiss: close, outside: true }}
+			{@attach fromAction(dismissable, () => ({ onDismiss: close, outside: true }))}
 			class="absolute top-11 right-0 z-60 w-85 overflow-hidden rounded-xl border border-base-content/10 bg-base-100 shadow-xl"
 		>
 			<div class="flex items-center justify-between border-b border-base-content/10 px-4 py-2.5">
@@ -186,8 +187,8 @@
 					</div>
 				{:else}
 					{#each notifications.feed.slice(0, UNREAD_PREVIEW_LIMIT * 3) as notification (notification.id)}
-						{@const visual = eventVisual(notification.event)}
-						{@const Icon = visual.icon}
+						{const visual = $derived(eventVisual(notification.event))}
+						{const Icon = $derived(visual.icon)}
 						<button
 							type="button"
 							class="flex w-full items-start gap-3 border-b border-base-content/5 px-4 py-2.5 text-left transition-colors last:border-0 {isHere(

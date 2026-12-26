@@ -1,5 +1,6 @@
 import { requestedAlbums } from '#lib/server/requests/music-request-match.js';
 import { matchStoredAlbum, storedAlbums } from './album-identity.js';
+import type { HiddenLibraries } from '#lib/server/library/visibility.js';
 
 /** The music-row fields `markMusicRowsInLibrary` needs - shared by Discover's
  *  typed shelf rows, its legacy grid rows, and the search overlay's rows,
@@ -26,9 +27,12 @@ const text = (value: unknown): string | null => (typeof value === 'string' ? val
  * (see MusicRowCard) so they pass through unmarked. Albums still on their way
  * are stamped `requested` instead.
  */
-export function markMusicRowsInLibrary<T extends MusicRowLike>(rows: T[]): T[] {
+export function markMusicRowsInLibrary<T extends MusicRowLike>(
+	rows: T[],
+	hidden?: HiddenLibraries
+): T[] {
 	if (rows.length === 0) return rows;
-	const stored = storedAlbums();
+	const stored = storedAlbums(hidden);
 	const requested = requestedAlbums();
 	return rows.map((row) => {
 		if (row.musicKind === 'artist') return row;

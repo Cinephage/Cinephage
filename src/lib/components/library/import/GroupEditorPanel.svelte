@@ -296,9 +296,9 @@
 					</div>
 				{/if}
 				{#if selectedMediaType === 'music'}
-					{@const headerTrackInfo = getGroupTrackInfo(activeGroup)}
+					{const headerTrackInfo = $derived(getGroupTrackInfo(activeGroup))}
 					{#if headerTrackInfo}
-						{@const headerTrackPill = formatTrackPill(headerTrackInfo)}
+						{const headerTrackPill = $derived(formatTrackPill(headerTrackInfo))}
 						<div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
 							{#if headerTrackPill}
 								<span class="badge badge-outline border-primary font-mono badge-xs font-bold">
@@ -749,7 +749,7 @@
 		<!-- Series/season browser - shown whenever the active group belongs to
 		     a TV series with grouped season files. -->
 		{#if showTvSeriesWidget && activeReviewTvSection}
-			{@const seriesStatus = getSeriesSectionStatus(activeReviewTvSection)}
+			{const seriesStatus = $derived(getSeriesSectionStatus(activeReviewTvSection))}
 			<div class="space-y-3 rounded-lg border border-base-300 bg-base-200/30 p-3">
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div class="min-w-0">
@@ -805,7 +805,7 @@
 						</div>
 						<div class="flex flex-wrap gap-2">
 							{#each activeReviewTvSection.seasonSections as seasonSection (seasonSection.key)}
-								{@const seasonStatus = getSeasonSectionStatus(seasonSection)}
+								{const seasonStatus = $derived(getSeasonSectionStatus(seasonSection))}
 								<button
 									type="button"
 									class="rounded-md border px-2 py-1.5 text-center text-xs text-base-content transition-colors {activeReviewSeasonSection?.key ===
@@ -943,7 +943,7 @@
 
 						<div class="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
 							{#each filteredSeasonEpisodes as group (group.id)}
-								{@const episodeInfo = getGroupEpisodeInfo(group)}
+								{const episodeInfo = $derived(getGroupEpisodeInfo(group))}
 								<div
 									class="rounded-lg border p-2 text-sm {activeGroup?.id === group.id
 										? 'border-primary bg-primary/5'
@@ -1011,7 +1011,7 @@
 			</div>
 		{/if}
 		{#if showMusicAlbumWidget && activeReviewMusicSection}
-			{@const albumStatus = getSeriesSectionStatus(activeReviewMusicSection)}
+			{const albumStatus = $derived(getSeriesSectionStatus(activeReviewMusicSection))}
 			<div class="space-y-3 rounded-lg border border-base-300 bg-base-200/30 p-3">
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div class="min-w-0">
@@ -1101,7 +1101,7 @@
 
 					<div class="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
 						{#each filteredMusicTracks as group (group.id)}
-							{@const trackInfo = getGroupTrackInfo(group)}
+							{const trackInfo = $derived(getGroupTrackInfo(group))}
 							<div
 								class="rounded-lg border p-2 text-sm {activeGroup?.id === group.id
 									? 'border-primary bg-primary/5'
@@ -1133,7 +1133,7 @@
 												</span>
 											{/if}
 											{#if trackInfo}
-												{@const trackPill = formatTrackPill(trackInfo)}
+												{const trackPill = $derived(formatTrackPill(trackInfo))}
 												{#if trackPill}
 													<span
 														class="badge badge-outline border-primary font-mono badge-xs font-bold"

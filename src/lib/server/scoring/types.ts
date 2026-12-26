@@ -378,6 +378,12 @@ export interface ScoringProfile {
 	formatScores: Record<string, number>;
 
 	/**
+	 * Formats whose score came with an app update the admin accepted. A library
+	 * file is only replaced by a release that also wins without these scores.
+	 */
+	acceptedFormatIds?: string[] | null;
+
+	/**
 	 * Allowed protocols for this profile
 	 * Determines which release types (torrent, usenet, streaming) are accepted
 	 * Streaming releases (.strm) should only be allowed in the streaming profile

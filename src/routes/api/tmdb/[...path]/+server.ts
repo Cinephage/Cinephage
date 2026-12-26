@@ -8,6 +8,7 @@ import {
 	annotateRequestState
 } from '#lib/server/library/status.js';
 import { enrichWithReleaseDates } from '#lib/server/release-enrichment.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 /**
  * Determine media type from TMDB endpoint path for library status enrichment
@@ -47,16 +48,16 @@ const handler: RequestHandler = async ({ params, url, locals }) => {
 		// Enrich results with library status if this is a list response
 		if (data && typeof data === 'object' && 'results' in data && Array.isArray(data.results)) {
 			const mediaType = getMediaTypeFromPath(path);
-			const enrichedResults = await enrichWithLibraryStatus(data.results, mediaType);
+			const enrichedResults = await enrichWithLibraryStatus(
+				data.results,
+				mediaType,
+				hiddenLibrariesFor(locals.user)
+			);
 			const filteredResults = await filterBlockedMedia(enrichedResults, mediaType);
 			const withReleaseDates = await enrichWithReleaseDates(filteredResults);
 			// Request-state badges ride the same response (server truth, no
 			// client-side request-list filtering).
-			const withRequestState = await annotateRequestState(
-				withReleaseDates,
-				mediaType,
-				locals.user?.id ?? null
-			);
+			const withRequestState = await annotateRequestState(withReleaseDates, mediaType, locals.user);
 			return Response.json({ ...data, results: withRequestState });
 		}
 

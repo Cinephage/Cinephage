@@ -418,7 +418,7 @@
 					<!-- Time slots -->
 					<div class="relative flex" style="width: {gridWidth}px;">
 						{#each timeSlots as slotTime (slotTime)}
-							{@const slotDate = new Date(slotTime)}
+							{const slotDate = $derived(new Date(slotTime))}
 							<div
 								class="flex shrink-0 items-center justify-center border-r px-2 py-2 text-center text-xs font-medium {slotDate.getMinutes() ===
 								0
@@ -448,8 +448,8 @@
 				<!-- Channel rows -->
 				<div class="relative" style="height: {totalRowsHeight}px;">
 					{#each visibleChannels as channel, visibleIndex (channel.id)}
-						{@const programs = programsByChannel.get(channel.id) || []}
-						{@const rowIndex = virtualStartIndex + visibleIndex}
+						{const programs = $derived(programsByChannel.get(channel.id) || [])}
+						{const rowIndex = $derived(virtualStartIndex + visibleIndex)}
 						<div
 							class="absolute right-0 left-0 flex border-b border-base-300/50"
 							style="top: {rowIndex * ROW_TOTAL_HEIGHT}px; height: {ROW_HEIGHT}px;"
@@ -489,7 +489,7 @@
 							<div class="relative" style="width: {gridWidth}px; height: {ROW_HEIGHT}px;">
 								<div class="pointer-events-none absolute inset-0 flex">
 									{#each timeSlots as slotTime (slotTime)}
-										{@const slotDate = new Date(slotTime)}
+										{const slotDate = $derived(new Date(slotTime))}
 										<div
 											class="relative h-full shrink-0 border-r {slotDate.getMinutes() === 0
 												? 'border-base-300/50 bg-base-200/15'
@@ -508,7 +508,7 @@
 								</div>
 
 								{#each programs as program (program.id)}
-									{@const isCurrent = isCurrentlyAiring(program)}
+									{const isCurrent = $derived(isCurrentlyAiring(program))}
 									<button
 										class="absolute top-1 z-10 flex h-[calc(100%-8px)] cursor-pointer items-center overflow-hidden rounded border px-2 text-left text-sm transition-colors {isCurrent
 											? 'border-primary/30 bg-primary/20 hover:bg-primary/30'

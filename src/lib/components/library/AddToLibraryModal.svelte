@@ -935,9 +935,14 @@
 	<div class="modal-action mt-6 border-t border-base-300 pt-4">
 		<button class="btn btn-ghost" onclick={handleClose} disabled={isSubmitting}> Cancel </button>
 		<button
-			class="btn btn-outline"
-			class:hidden={mediaType === 'music' ||
-				(mediaType === 'movie' && addEntireCollection && missingCollectionMovies.length > 0)}
+			class={[
+				'btn btn-outline',
+				{
+					hidden:
+						mediaType === 'music' ||
+						(mediaType === 'movie' && addEntireCollection && missingCollectionMovies.length > 0)
+				}
+			]}
 			title="Add without searching automatically, then pick a release yourself"
 			onclick={() => handleSubmit(true)}
 			disabled={isLoading || isSubmitting || filteredRootFolders.length === 0}

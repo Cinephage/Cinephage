@@ -5,6 +5,13 @@ import { tmdb } from '#lib/server/tmdb.js';
 import type { DiscoverItem } from '#lib/server/tmdb.js';
 import { toDateString, todayDateString } from '#lib/utils/format.js';
 import * as m from '#lib/paraglide/messages.js';
+import {
+	NOTHING_HIDDEN,
+	visibleAlbum,
+	visibleMovie,
+	visibleSeries,
+	type HiddenLibraries
+} from '#lib/server/library/visibility.js';
 
 export interface CalendarMovieItem {
 	tmdbId: number;
@@ -138,7 +145,8 @@ export async function getCalendarData(
 	minRating = 0,
 	genreIds: number[] = [],
 	excludeAdult = false,
-	certifications: string[] = []
+	certifications: string[] = [],
+	hidden: HiddenLibraries = NOTHING_HIDDEN
 ): Promise<CalendarDay[]> {
 	const { start, end } = getMonthRange(monthStr);
 	const dayMap = new Map<string, CalendarDay>();
@@ -174,6 +182,7 @@ export async function getCalendarData(
 			.leftJoin(artists, eq(albums.artistId, artists.id))
 			.where(
 				and(
+					visibleAlbum(hidden),
 					isNotNull(albums.releaseDate),
 					gte(albums.releaseDate, start),
 					lte(albums.releaseDate, end),
@@ -204,7 +213,7 @@ export async function getCalendarData(
 				? await db
 						.select({ tmdbId: movies.tmdbId, id: movies.id })
 						.from(movies)
-						.where(inArray(movies.tmdbId, tmdbIds))
+						.where(and(inArray(movies.tmdbId, tmdbIds), visibleMovie(hidden)))
 				: [];
 
 		const libraryMovieMap = new Map(libraryMovies.map((m) => [m.tmdbId, m.id]));
@@ -225,6 +234,7 @@ export async function getCalendarData(
 			.where(
 				and(
 					eq(releaseEvents.mediaType, 'movie'),
+					visibleMovie(hidden),
 					isNotNull(movies.tmdbId),
 					inArray(releaseEvents.kind, ['digital', 'physical', 'tv']),
 					gte(releaseEvents.releaseDate, start),
@@ -296,6 +306,7 @@ export async function getCalendarData(
 			.innerJoin(series, eq(episodes.seriesId, series.id))
 			.where(
 				and(
+					visibleSeries(hidden),
 					eq(episodes.monitored, true),
 					eq(series.monitored, true),
 					gte(episodes.airDate, start),
@@ -329,7 +340,8 @@ export async function getUpcomingItems(
 	limit = 7,
 	showNonLibraryMovies = true,
 	excludeAdult = false,
-	certifications: string[] = []
+	certifications: string[] = [],
+	hidden: HiddenLibraries = NOTHING_HIDDEN
 ): Promise<UpcomingItem[]> {
 	const today = todayDateString();
 
@@ -351,6 +363,7 @@ export async function getUpcomingItems(
 			.innerJoin(series, eq(episodes.seriesId, series.id))
 			.where(
 				and(
+					visibleSeries(hidden),
 					eq(episodes.monitored, true),
 					eq(series.monitored, true),
 					gte(episodes.airDate, today),
@@ -387,10 +400,13 @@ export async function getUpcomingItems(
 				? db
 						.select({ tmdbId: movies.tmdbId, id: movies.id, hasFile: movies.hasFile })
 						.from(movies)
-						.where(inArray(movies.tmdbId, movieTmdbIds))
+						.where(and(inArray(movies.tmdbId, movieTmdbIds), visibleMovie(hidden)))
 				: Promise.resolve([]),
 			tvTmdbIds.length > 0
-				? db.select({ tmdbId: series.tmdbId }).from(series).where(inArray(series.tmdbId, tvTmdbIds))
+				? db
+						.select({ tmdbId: series.tmdbId })
+						.from(series)
+						.where(and(inArray(series.tmdbId, tvTmdbIds), visibleSeries(hidden)))
 				: Promise.resolve([])
 		]);
 		const libraryMovieMap = new Map(libraryMovies.map((m) => [m.tmdbId, m.id]));

@@ -453,6 +453,8 @@ export const scoringProfiles = sqliteTable('scoring_profiles', {
 	// Format score overrides (only stored if different from base profile)
 	// Record<formatId, score>
 	formatScores: text('format_scores', { mode: 'json' }).$type<Record<string, number>>(),
+	// Formats whose score came with an app update the admin accepted
+	acceptedFormatIds: text('accepted_format_ids', { mode: 'json' }).$type<string[]>(),
 	// Allowed protocols for this profile (torrent, usenet, streaming)
 	// Default: ['torrent', 'usenet'] - streaming only allowed in streaming profile
 	allowedProtocols: text('allowed_protocols', { mode: 'json' }).$type<
@@ -4883,6 +4885,23 @@ export const requests = sqliteTable(
 		index('idx_requests_requester_created').on(table.requestedBy, table.createdAt),
 		index('idx_requests_pending').on(table.status)
 	]
+);
+
+/**
+ * Libraries an admin hides from an account. Only what is hidden is stored, so a
+ * new library is visible. Read through `src/lib/server/library/visibility.ts`.
+ */
+export const userHiddenLibraries = sqliteTable(
+	'user_hidden_libraries',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		libraryId: text('library_id')
+			.notNull()
+			.references(() => libraries.id, { onDelete: 'cascade' })
+	},
+	(table) => [primaryKey({ columns: [table.userId, table.libraryId] })]
 );
 
 /**

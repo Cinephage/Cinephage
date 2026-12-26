@@ -1,7 +1,7 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { describe, expect, it } from 'vitest';
 
-import { checkApiRateLimit } from './rate-limit.js';
+import { applyRateLimitHeaders, checkApiRateLimit } from './rate-limit.js';
 
 function createEvent(
 	pathname: string,
@@ -15,13 +15,18 @@ function createEvent(
 		unattributable?: boolean;
 		/** A forwarded peer header as a reverse proxy would send it. */
 		forwardedFor?: string;
+		/** Each account has its own buckets: a test that fills one takes its own. */
+		userId?: string;
+		accept?: string;
+		method?: string;
 	} = {}
 ): RequestEvent {
 	const headers: Record<string, string> = {
 		'user-agent': options.userAgent ?? 'vitest-agent'
 	};
 	if (options.forwardedFor) headers['x-forwarded-for'] = options.forwardedFor;
-	const request = new Request(`http://localhost${pathname}`, { headers });
+	if (options.accept) headers.accept = options.accept;
+	const request = new Request(`http://localhost${pathname}`, { headers, method: options.method });
 
 	return {
 		request,
@@ -30,7 +35,7 @@ function createEvent(
 			correlationId: 'test-correlation-id',
 			user: options.authenticatedUser
 				? ({
-						id: 'test-user',
+						id: options.userId ?? 'test-user',
 						name: 'Test Admin',
 						email: 'admin@example.com',
 						emailVerified: false,
@@ -184,5 +189,73 @@ describe('checkApiRateLimit', () => {
 			);
 			expect(response).toBeNull();
 		}
+	});
+
+	describe('pictures and live connections of a signed-in user', () => {
+		type Options = Parameters<typeof createEvent>[1];
+
+		/** Sends `count` requests and returns how many were let through. */
+		function send(pathname: string, count: number, options: Options): number {
+			let allowed = 0;
+			for (let i = 0; i < count; i++) {
+				const event = createEvent(pathname, { authenticatedUser: true, ...options });
+				if (checkApiRateLimit(event) === null) allowed++;
+			}
+			return allowed;
+		}
+
+		const poster = '/api/images/tmdb/w342/poster.jpg';
+		const live = { accept: 'text/event-stream' };
+
+		it.each([
+			poster,
+			'/api/logos/file/fr/one.png',
+			'/api/music/albums/a1/cover',
+			'/api/music/artists/a1/image',
+			'/api/music/cover/release/m1/250',
+			'/api/user/avatar/u1'
+		])('leaves the general quota alone for %s', (pathname) => {
+			const userId = `images-${pathname}`;
+			expect(send(pathname, 3500, { userId })).toBe(3500);
+			expect(send('/api/library/movies', 1, { userId })).toBe(1);
+		});
+
+		it('still opens live connections once the general quota is used up', () => {
+			const userId = 'general-used-up';
+			expect(send('/api/library/movies', 3001, { userId })).toBe(3000);
+			expect(send('/api/dashboard/stream', 1, { userId, ...live })).toBe(1);
+			expect(send(poster, 1, { userId })).toBe(1);
+		});
+
+		it('caps pictures and live connections as well', () => {
+			const userId = 'own-ceilings';
+			expect(send(poster, 15001, { userId })).toBe(15000);
+			expect(send('/api/dashboard/stream', 1001, { userId, ...live })).toBe(1000);
+			expect(send('/api/library/movies', 1, { userId })).toBe(1);
+		});
+
+		it('counts a change to a picture route with the general quota', () => {
+			const userId = 'avatar-change';
+			expect(send('/api/user/avatar/u1', 3001, { userId, method: 'DELETE' })).toBe(3000);
+		});
+
+		it('keeps the anonymous ceiling for visitors who are not signed in', () => {
+			const visitor = { authenticatedUser: false, forwardedFor: '203.0.113.50' };
+			expect(send(poster, 101, visitor)).toBe(100);
+			expect(send('/api/dashboard/stream', 1, { ...visitor, ...live })).toBe(0);
+		});
+
+		it('announces the ceiling that is applied', () => {
+			const userId = 'headers';
+			const announced = (pathname: string, options: Options = {}) => {
+				const event = createEvent(pathname, { authenticatedUser: true, userId, ...options });
+				checkApiRateLimit(event);
+				const { headers } = applyRateLimitHeaders(event, new Response('ok'));
+				return [headers.get('X-RateLimit-Limit'), headers.get('X-RateLimit-Remaining')];
+			};
+			expect(announced('/api/library/movies')).toEqual(['3000', '2999']);
+			expect(announced(poster)).toEqual(['15000', '14999']);
+			expect(announced('/api/dashboard/stream', live)).toEqual(['1000', '999']);
+		});
 	});
 });

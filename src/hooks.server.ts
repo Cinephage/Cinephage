@@ -32,6 +32,11 @@ import {
 import { getPlaySessionService } from '#lib/server/livetv/player/PlaySessionService.js';
 
 import { stripBase, withBase } from '#lib/paths.js';
+import {
+	asksForHiddenTitle,
+	hiddenLibrariesFor,
+	type Viewer
+} from '#lib/server/library/visibility.js';
 export { handleError };
 
 // SvelteKit's built-in csrf.trustedOrigins uses Array.includes() (exact match only) so
@@ -627,6 +632,9 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					return false;
 				}
 
+				/** Who a keyed request acts for; it has no session. */
+				let keyOwner: Viewer | null = null;
+
 				if (isTokenApiRoute) {
 					// A signed player play token is self-contained for its own stream
 					// route: no API key and no session required. Anything else on a
@@ -764,10 +772,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 									: null;
 							if (keyOwnerId) {
 								const owner = db
-									.select({ banned: user.banned })
+									.select({ id: user.id, role: user.role, banned: user.banned })
 									.from(user)
 									.where(eq(user.id, keyOwnerId))
 									.get();
+								keyOwner = owner ?? null;
 								if (owner?.banned) {
 									requestLogger.warn(
 										{ logDomain: 'auth', endpoint: pathname },
@@ -933,6 +942,29 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							}
 						);
 					}
+				}
+
+				// A title in a library hidden from this account is answered like one
+				// that does not exist, on its page and on every route below its id.
+				if (
+					asksForHiddenTitle(
+						event.route.id,
+						event.params,
+						hiddenLibrariesFor(event.locals.user ?? keyOwner)
+					)
+				) {
+					if (!routePath.startsWith('/api/')) throw error(404, 'Not found');
+					return Response.json(
+						{ success: false, error: 'Not found', code: 'NOT_FOUND' },
+						{
+							status: 404,
+							headers: {
+								'x-correlation-id': correlationId,
+								'x-support-id': supportId,
+								...SECURITY_HEADERS
+							}
+						}
+					);
 				}
 
 				if (routePath.startsWith('/api/')) {

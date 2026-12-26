@@ -22,7 +22,7 @@
 		Unlink
 	} from '@lucide/svelte';
 	import { authClient } from '#lib/auth/client.js';
-	import { ApiError, apiGet, apiPost, apiDelete } from '#lib/api/client.js';
+	import { ApiError, apiGet, apiPost, apiPut, apiDelete } from '#lib/api/client.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { formatDisplayDate } from '#lib/utils/format.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
@@ -85,6 +85,27 @@
 			savingRequestSettings = false;
 		}
 	}
+
+	let savingLibraries = $state(false);
+
+	async function setLibraryVisible(libraryId: string, visible: boolean) {
+		const others = data.hiddenLibraryIds.filter((id) => id !== libraryId);
+		savingLibraries = true;
+		try {
+			await apiPut(`/api/settings/users/${data.profile.id}/hidden-libraries`, {
+				libraryIds: visible ? others : [...others, libraryId]
+			});
+		} catch (error) {
+			toasts.error(error instanceof Error ? error.message : m.users_actionFailed());
+		} finally {
+			// After a refusal too, so that the switch shows what is stored.
+			await refreshAll();
+			savingLibraries = false;
+		}
+	}
+
+	const libraryKindLabel = (mediaType: string) =>
+		mediaType === 'movie' ? m.nav_movies() : mediaType === 'tv' ? m.nav_tvShows() : m.nav_music();
 
 	function describeDevice(userAgent: string | null): { icon: typeof Monitor; label: string } {
 		const ua = (userAgent ?? '').toLowerCase();
@@ -584,7 +605,7 @@
 		{:else}
 			<ul class="divide-y divide-base-content/10">
 				{#each data.sessions as userSession (userSession.id)}
-					{@const device = describeDevice(userSession.userAgent ?? null)}
+					{const device = $derived(describeDevice(userSession.userAgent ?? null))}
 					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
 						<device.icon class="h-5 w-5 shrink-0 text-base-content/40" />
 						<div class="min-w-0 flex-1">
@@ -696,6 +717,24 @@
 
 	<!-- Linked watchlists -->
 	<AdminWatchlists userId={data.profile.id} />
+
+	<!-- Admins see every library -->
+	{#if data.profile.role !== 'admin' && data.libraries.length > 0}
+		<SettingsSection title={m.users_librariesTitle()} description={m.users_librariesDescription()}>
+			<div class="space-y-4">
+				{#each data.libraries as library (library.id)}
+					{const visible = $derived(!data.hiddenLibraryIds.includes(library.id))}
+					<ToggleSetting
+						checked={visible}
+						label={library.name}
+						description={libraryKindLabel(library.mediaType)}
+						disabled={savingLibraries}
+						onchange={() => void setLibraryVisible(library.id, !visible)}
+					/>
+				{/each}
+			</div>
+		</SettingsSection>
+	{/if}
 
 	<!-- Request settings (admin overrides) -->
 	{#if requestSettingsLoaded && requestSettings}

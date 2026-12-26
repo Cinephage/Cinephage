@@ -18,6 +18,13 @@ import { toDateString } from '#lib/utils/format.js';
 import type { CalendarFeedConfig } from '#lib/validation/schemas.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { CalendarEvent } from './ical.js';
+import {
+	NOTHING_HIDDEN,
+	visibleAlbum,
+	visibleMovie,
+	visibleSeries,
+	type HiddenLibraries
+} from '#lib/server/library/visibility.js';
 
 /**
  * Google and Apple reject feeds far beyond this; a library-wide window this
@@ -68,7 +75,7 @@ function sortKey(event: CalendarEvent): string {
 	return typeof event.start === 'string' ? event.start : event.start.toISOString();
 }
 
-function movieEvents(start: string, end: string): CalendarEvent[] {
+function movieEvents(start: string, end: string, hidden: HiddenLibraries): CalendarEvent[] {
 	const rows = db
 		.select({
 			movieId: movies.id,
@@ -89,6 +96,7 @@ function movieEvents(start: string, end: string): CalendarEvent[] {
 			and(
 				eq(releaseEvents.mediaType, 'movie'),
 				eq(movies.monitored, true),
+				visibleMovie(hidden),
 				// Theatrical/premiere are not obtainable moments.
 				// `firstDownloadableEvent` does the kind filtering below; this
 				// window is what keeps the row count bounded.
@@ -137,7 +145,8 @@ function movieEvents(start: string, end: string): CalendarEvent[] {
 function episodeEvents(
 	start: string,
 	end: string,
-	filter: CalendarFeedConfig['seriesFilter']
+	filter: CalendarFeedConfig['seriesFilter'],
+	hidden: HiddenLibraries
 ): CalendarEvent[] {
 	const seriesFilter =
 		filter === 'anime'
@@ -166,6 +175,7 @@ function episodeEvents(
 			and(
 				eq(episodes.monitored, true),
 				eq(series.monitored, true),
+				visibleSeries(hidden),
 				isNotNull(episodes.airDate),
 				gte(episodes.airDate, start),
 				lte(episodes.airDate, end),
@@ -208,7 +218,7 @@ function episodeEvents(
 	return events;
 }
 
-function albumEvents(start: string, end: string): CalendarEvent[] {
+function albumEvents(start: string, end: string, hidden: HiddenLibraries): CalendarEvent[] {
 	const rows = db
 		.select({
 			albumId: albums.id,
@@ -222,6 +232,7 @@ function albumEvents(start: string, end: string): CalendarEvent[] {
 		.where(
 			and(
 				eq(albums.monitored, true),
+				visibleAlbum(hidden),
 				isNotNull(albums.releaseDate),
 				gte(albums.releaseDate, start),
 				lte(albums.releaseDate, end)
@@ -255,14 +266,15 @@ function albumEvents(start: string, end: string): CalendarEvent[] {
  */
 export async function getCalendarFeedEvents(
 	config: CalendarFeedConfig,
-	now = new Date()
+	now = new Date(),
+	hidden: HiddenLibraries = NOTHING_HIDDEN
 ): Promise<CalendarEvent[]> {
 	const { start, end } = calendarFeedWindow(config, now);
 
 	const events: CalendarEvent[] = [];
-	if (config.movies) events.push(...movieEvents(start, end));
-	if (config.episodes) events.push(...episodeEvents(start, end, config.seriesFilter));
-	if (config.music) events.push(...albumEvents(start, end));
+	if (config.movies) events.push(...movieEvents(start, end, hidden));
+	if (config.episodes) events.push(...episodeEvents(start, end, config.seriesFilter, hidden));
+	if (config.music) events.push(...albumEvents(start, end, hidden));
 
 	events.sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || a.summary.localeCompare(b.summary));
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import LockedEye from '#lib/components/ui/LockedEye.svelte';
 	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { withBase } from '#lib/paths.js';
@@ -248,7 +249,7 @@
 					alt=""
 					aria-hidden="true"
 					class="h-full w-full scale-110 object-cover opacity-55"
-					use:imageError={() => (coverFailed = true)}
+					{@attach fromAction(imageError, () => () => (coverFailed = true))}
 				/>
 			{/if}
 			<div
@@ -269,7 +270,7 @@
 								src={withBase(artUrl)}
 								alt={album.title}
 								class="aspect-square h-auto w-full object-cover"
-								use:imageError={() => (coverFailed = true)}
+								{@attach fromAction(imageError, () => () => (coverFailed = true))}
 							/>
 						{:else}
 							<div class="aspect-square w-full">

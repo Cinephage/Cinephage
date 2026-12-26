@@ -71,8 +71,8 @@
 		<div class="max-h-72 space-y-2 overflow-y-auto pr-1">
 			{#each movieSections as section (section.id)}
 				{#each section.items as group (group.id)}
-					{@const groupMatch = getGroupSelectedMatch(group)}
-					{@const isActive = selectedGroupId === group.id}
+					{const groupMatch = $derived(getGroupSelectedMatch(group))}
+					{const isActive = $derived(selectedGroupId === group.id)}
 					<button
 						type="button"
 						class="w-full rounded-lg border p-2 text-left transition-colors sm:p-3 {isActive
@@ -149,8 +149,10 @@
 	{#if musicSections.length > 0 && musicExpanded}
 		<div class="max-h-80 space-y-2 overflow-y-auto pr-1">
 			{#each musicSections as section (section.id)}
-				{@const albumStatus = getSeriesSectionStatus(section)}
-				{@const isActiveAlbum = section.items.some((group) => group.id === selectedGroupId)}
+				{const albumStatus = $derived(getSeriesSectionStatus(section))}
+				{const isActiveAlbum = $derived(
+					section.items.some((group) => group.id === selectedGroupId)
+				)}
 				<button
 					type="button"
 					class="w-full rounded-lg border p-2 text-left transition-colors sm:p-3 {isActiveAlbum
@@ -210,8 +212,10 @@
 	{#if tvSections.length > 0 && tvExpanded}
 		<div class="max-h-80 space-y-2 overflow-y-auto pr-1">
 			{#each tvSections as section (section.id)}
-				{@const seriesStatus = getSeriesSectionStatus(section)}
-				{@const isActiveSeries = section.items.some((group) => group.id === selectedGroupId)}
+				{const seriesStatus = $derived(getSeriesSectionStatus(section))}
+				{const isActiveSeries = $derived(
+					section.items.some((group) => group.id === selectedGroupId)
+				)}
 				<button
 					type="button"
 					class="w-full rounded-lg border p-2 text-left transition-colors sm:p-3 {isActiveSeries

@@ -195,7 +195,7 @@
 						</thead>
 						<tbody>
 							{#each data.connections as connection (connection.id)}
-								{@const status = statusOf(connection)}
+								{const status = $derived(statusOf(connection))}
 								<tr>
 									<td>
 										<input
@@ -300,8 +300,7 @@
 						type="number"
 						min="0"
 						step="1"
-						class="input-bordered input input-sm"
-						class:input-error={thresholdError !== null}
+						class={['input-bordered input input-sm', { 'input-error': thresholdError !== null }]}
 						bind:value={lowDiskThreshold}
 					/>
 				</label>

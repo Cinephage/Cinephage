@@ -401,9 +401,10 @@
 		{#if status.accounts && status.accounts.length > 0}
 			<div class="space-y-2">
 				{#each status.accounts as account (account.id)}
-					{@const isAccountSyncing = syncingAll || syncingAccountIdSet.has(account.id)}
-					{@const isCancelRequested =
-						cancelRequestedAll || cancelRequestedAccountIdSet.has(account.id)}
+					{const isAccountSyncing = $derived(syncingAll || syncingAccountIdSet.has(account.id))}
+					{const isCancelRequested = $derived(
+						cancelRequestedAll || cancelRequestedAccountIdSet.has(account.id)
+					)}
 					<div class="card bg-base-200">
 						<div class="card-body flex-row items-center justify-between p-4">
 							<div class="flex items-center gap-4">
