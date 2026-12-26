@@ -14,7 +14,6 @@ import { promisify } from 'util';
 import { gunzip, inflate } from 'zlib';
 
 const logger = createChildLogger({ logDomain: 'livetv' as const });
-import { XMLParser } from 'fast-xml-parser';
 import type {
 	LiveTvProvider,
 	AuthResult,
@@ -34,7 +33,12 @@ import { encryptLivetvConfig } from '../configCrypto.js';
 import { reconcileProviderChannels, type ProviderChannelRow } from './channel-reconciler.js';
 import { parseM3u } from './m3u-playlist.js';
 import { resolveHttpUrl } from '../urlGuards.js';
-import { extractXmltvDvrMetadata, extractXmltvTexts, parseXmltv } from '../epg/xmltv.js';
+import {
+	createXmltvPause,
+	extractXmltvDvrMetadata,
+	extractXmltvTexts,
+	parseXmltvInPieces
+} from '../epg/xmltv.js';
 
 /** Sent when neither the account nor the playlist entry names a User-Agent. */
 const M3U_DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
@@ -585,7 +589,7 @@ export class M3uProvider implements LiveTvProvider {
 				return [];
 			}
 
-			const parsed = parseXmltv(xmlContent);
+			const parsed = await parseXmltvInPieces(xmlContent);
 
 			if (!parsed?.tv) {
 				logger.warn('[M3uProvider] Invalid XMLTV format: no <tv> root element');
@@ -695,7 +699,9 @@ export class M3uProvider implements LiveTvProvider {
 
 			const programs: EpgProgram[] = [];
 
+			const pause = createXmltvPause();
 			for (const prog of programmes) {
+				await pause();
 				try {
 					const xmltvChannelId = prog['@_channel']?.toString().trim();
 					if (!xmltvChannelId) continue;
@@ -930,14 +936,7 @@ export class M3uProvider implements LiveTvProvider {
 				};
 			}
 
-			const parser = new XMLParser({
-				ignoreAttributes: false,
-				attributeNamePrefix: '@_',
-				textNodeName: '#text',
-				parseAttributeValue: false,
-				trimValues: true
-			});
-			const parsed = parser.parse(xmlContent);
+			const parsed = await parseXmltvInPieces(xmlContent);
 			if (!parsed?.tv) {
 				return {
 					status: 'unreachable',

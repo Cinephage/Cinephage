@@ -10,7 +10,6 @@ import { livetvAccounts, livetvChannels, livetvCategories } from '#lib/server/db
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import { createChildLogger } from '#lib/logging/index.js';
 import { randomUUID } from 'node:crypto';
-import { XMLParser } from 'fast-xml-parser';
 
 const logger = createChildLogger({ logDomain: 'livetv' as const });
 import type {
@@ -31,7 +30,12 @@ import { recordToAccount } from '../LiveTvAccountManager.js';
 import { resolveHttpUrl } from '../urlGuards.js';
 import { buildXstreamPlayerApiUrl, normalizeXstreamBaseUrl } from './xstream-url.js';
 import { reconcileProviderChannels } from './channel-reconciler.js';
-import { extractXmltvDvrMetadata, extractXmltvTexts, parseXmltv } from '../epg/xmltv.js';
+import {
+	createXmltvPause,
+	extractXmltvDvrMetadata,
+	extractXmltvTexts,
+	parseXmltvInPieces
+} from '../epg/xmltv.js';
 
 // XStream API Response Types
 interface XstreamAuthResponse {
@@ -875,14 +879,7 @@ export class XstreamProvider implements LiveTvProvider {
 				};
 			}
 
-			const parser = new XMLParser({
-				ignoreAttributes: false,
-				attributeNamePrefix: '@_',
-				textNodeName: '#text',
-				parseAttributeValue: false,
-				trimValues: true
-			});
-			const parsed = parser.parse(xmlContent);
+			const parsed = await parseXmltvInPieces(xmlContent);
 			if (!parsed?.tv) {
 				return {
 					status: 'unreachable',
@@ -940,7 +937,7 @@ export class XstreamProvider implements LiveTvProvider {
 				return [];
 			}
 
-			const parsed = parseXmltv(xmlContent);
+			const parsed = await parseXmltvInPieces(xmlContent);
 			if (!parsed?.tv) {
 				logger.warn({ accountId }, '[XstreamProvider] Configured XMLTV missing <tv> root');
 				return [];
@@ -1036,7 +1033,9 @@ export class XstreamProvider implements LiveTvProvider {
 					: [];
 			const programs: EpgProgram[] = [];
 
+			const pause = createXmltvPause();
 			for (const programme of programmes) {
+				await pause();
 				const xmltvChannelId = programme?.['@_channel']?.toString().trim();
 				if (!xmltvChannelId) continue;
 
