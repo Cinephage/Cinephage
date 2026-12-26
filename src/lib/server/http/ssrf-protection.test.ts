@@ -1,3 +1,6 @@
+import { getEventListeners } from 'node:events';
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const dnsLookupMock = vi.hoisted(() => vi.fn());
@@ -47,6 +50,27 @@ describe('fetchWithTimeout signal handling', () => {
 
 		await expect(pending).rejects.toThrow('Aborted');
 		expect(requestSignal?.aborted).toBe(true);
+	});
+
+	it('gives up on a literal address when the headers do not come in time', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(
+				(_url: string, { signal }: RequestInit) =>
+					new Promise<Response>((_resolve, reject) => {
+						signal?.addEventListener('abort', () => reject(signal.reason));
+					})
+			)
+		);
+		const caller = new AbortController();
+		const pending = fetchWithTimeout(
+			'https://93.184.216.34/stream',
+			{ signal: caller.signal },
+			50
+		).catch((error: Error) => error.name);
+		const later = new Promise((resolve) => setTimeout(() => resolve('still waiting'), 2_000));
+
+		expect(await Promise.race([pending, later])).toBe('AbortError');
 	});
 
 	it('rejects an unsafe URL before issuing any request', async () => {
@@ -225,6 +249,138 @@ describe('fetchWithTimeout signal handling', () => {
 		} finally {
 			vi.doUnmock('undici');
 			vi.resetModules();
+		}
+	});
+});
+
+describe('fetchWithTimeout after the headers', () => {
+	const PACKET = 'x'.repeat(188);
+	/** Far above what a cancel takes, far below undici's own limit for a silent body. */
+	const SOON_MS = 2_000;
+
+	let server: Server;
+	let origin: string;
+	let answer: (response: ServerResponse) => void;
+	let connectionClosed: Promise<string>;
+	let agents: Array<{ closed: boolean; destroyed: boolean }>;
+	let fetchFresh: typeof fetchWithTimeout;
+
+	const soon = <T>(promise: Promise<T>) =>
+		Promise.race([
+			promise,
+			new Promise<string>((resolve) => setTimeout(() => resolve('still waiting'), SOON_MS))
+		]);
+
+	beforeEach(async () => {
+		let reportClosed: (value: string) => void;
+		connectionClosed = new Promise((resolve) => (reportClosed = resolve));
+		server = createServer((_request, response) => {
+			response.on('close', () => reportClosed('closed'));
+			answer(response);
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		origin = `http://public.example:${(server.address() as AddressInfo).port}`;
+
+		// The real undici, with only the pinned address led to the server above:
+		// what an abort does to a body and to its agent is undici's to decide.
+		dnsLookupMock.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+		agents = [];
+		const undici = await vi.importActual<typeof import('undici')>('undici');
+		vi.doMock('undici', () => ({
+			fetch: undici.fetch,
+			Agent: class extends undici.Agent {
+				constructor() {
+					super({
+						connect: {
+							lookup: (_host, _options, callback) =>
+								callback(null, [{ address: '127.0.0.1', family: 4 }])
+						}
+					});
+					agents.push(this);
+				}
+			}
+		}));
+		vi.resetModules();
+		fetchFresh = (await import('./ssrf-protection')).fetchWithTimeout;
+	});
+
+	afterEach(async () => {
+		vi.doUnmock('undici');
+		vi.resetModules();
+		dnsLookupMock.mockReset();
+		server.closeAllConnections();
+		await new Promise((resolve) => server.close(resolve));
+	});
+
+	it("ends a stalled body when the caller's signal aborts, and closes the agent", async () => {
+		answer = (response) => void response.writeHead(200).write(PACKET);
+		const caller = new AbortController();
+		const response = await fetchFresh(`${origin}/segment.ts`, { signal: caller.signal });
+		const reader = response.body!.getReader();
+		await reader.read();
+
+		const rest = reader.read().catch((error: Error) => error.name);
+		caller.abort();
+
+		expect(await soon(rest)).toBe('AbortError');
+		expect(await soon(connectionClosed)).toBe('closed');
+		await vi.waitFor(() => expect(agents.map(({ closed }) => closed)).toEqual([true]));
+	});
+
+	it("passes on the caller's own reason", async () => {
+		answer = (response) => void response.writeHead(200).write(PACKET);
+		const caller = new AbortController();
+		const response = await fetchFresh(`${origin}/segment.ts`, { signal: caller.signal });
+
+		const text = response.text().catch((error: Error) => error.message);
+		caller.abort(new Error('the viewer left'));
+
+		expect(await soon(text)).toBe('the viewer left');
+	});
+
+	it('does not count the body into the time limit for the headers', async () => {
+		answer = (response) => {
+			response.writeHead(200).write(PACKET);
+			setTimeout(() => response.end(PACKET), 1_200);
+		};
+		const caller = new AbortController();
+		const response = await fetchFresh(`${origin}/long.ts`, { signal: caller.signal }, 1_000);
+
+		expect(await response.text()).toBe(PACKET + PACKET);
+	});
+
+	it('still gives up when the headers do not come in time', async () => {
+		answer = () => {};
+		const caller = new AbortController();
+		const pending = fetchFresh(`${origin}/silent.ts`, { signal: caller.signal }, 50);
+
+		expect(await soon(pending.catch((error: Error) => error.name))).toBe('AbortError');
+		await vi.waitFor(() => expect(agents.map(({ destroyed }) => destroyed)).toEqual([true]));
+	});
+
+	it('gives up in time for a caller without a signal too', async () => {
+		answer = () => {};
+		const pending = fetchFresh(`${origin}/silent.ts`, {}, 50);
+
+		expect(await soon(pending.catch((error: Error) => error.name))).toBe('AbortError');
+	});
+
+	it('leaves no timer, listener or open agent behind a body that was read', async () => {
+		answer = (response) => void response.end(PACKET);
+		const setTimer = vi.spyOn(globalThis, 'setTimeout');
+		const clearTimer = vi.spyOn(globalThis, 'clearTimeout');
+		try {
+			const caller = new AbortController();
+			const response = await fetchFresh(`${origin}/a.ts`, { signal: caller.signal }, 54_321);
+			expect(await response.text()).toBe(PACKET);
+
+			const started = setTimer.mock.calls.findIndex(([, ms]) => ms === 54_321);
+			expect(clearTimer).toHaveBeenCalledWith(setTimer.mock.results[started]?.value);
+			expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
+			await vi.waitFor(() => expect(agents.map(({ closed }) => closed)).toEqual([true]));
+		} finally {
+			setTimer.mockRestore();
+			clearTimer.mockRestore();
 		}
 	});
 });

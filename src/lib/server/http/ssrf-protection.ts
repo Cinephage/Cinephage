@@ -425,12 +425,13 @@ export async function fetchWithTimeout(
 		throw new UnsafeUrlError(validation.reason ?? 'URL rejected by SSRF policy');
 	}
 
-	const controller = new AbortController();
-	const externalSignal = request.signal;
-	const abortFromExternal = () => controller.abort(externalSignal?.reason);
-	if (externalSignal?.aborted) abortFromExternal();
-	else externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
-	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+	// `timeoutMs` limits the wait for the headers. The caller's signal stays in
+	// force until the body has been read: a source can stall in the middle of it.
+	const headerTimeout = new AbortController();
+	const signal = request.signal
+		? AbortSignal.any([request.signal, headerTimeout.signal])
+		: headerTimeout.signal;
+	const timeoutId = setTimeout(() => headerTimeout.abort(), timeoutMs);
 
 	// Literal IPs have no DNS step to race, so no dispatcher is needed.
 	const hostname = normalizeHostname(target.hostname);
@@ -446,7 +447,7 @@ export async function fetchWithTimeout(
 			if (!isAllowedAddress(hostname)) {
 				throw new UnsafeUrlError('Private/internal IP address');
 			}
-			return await fetch(url, { ...request, redirect, signal: controller.signal });
+			return await fetch(url, { ...request, redirect, signal });
 		}
 
 		// Hostname: resolve, then pin the connection to the address that passed.
@@ -483,7 +484,7 @@ export async function fetchWithTimeout(
 		const init = {
 			...request,
 			redirect,
-			signal: controller.signal,
+			signal,
 			dispatcher: agent
 		} as unknown as Parameters<typeof undiciFetch>[1];
 		let response: Response;
@@ -527,6 +528,5 @@ export async function fetchWithTimeout(
 		return response;
 	} finally {
 		clearTimeout(timeoutId);
-		externalSignal?.removeEventListener('abort', abortFromExternal);
 	}
 }
