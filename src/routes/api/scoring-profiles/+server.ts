@@ -4,6 +4,7 @@ import { indexers, scoringProfiles } from '#lib/server/db/schema.js';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { DEFAULT_PROFILES, getProfile, isBuiltInProfile } from '#lib/server/scoring/index.js';
 import { qualityFilter } from '#lib/server/quality/index.js';
+import { builtInScoresToStore } from '#lib/server/quality/built-in-scores.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { toNullableNumber } from '#lib/utils/number.js';
 import { AppError, NotFoundError, ValidationError, isAppError } from '#lib/errors/index.js';
@@ -328,8 +329,18 @@ export const PUT: RequestHandler = async (event) => {
 				updateFields.upgradeUntilScore = updateData.upgradeUntilScore;
 			if (updateData.minScoreIncrement !== undefined)
 				updateFields.minScoreIncrement = updateData.minScoreIncrement;
-			if (updateData.formatScores !== undefined)
-				updateFields.formatScores = updateData.formatScores;
+			if (updateData.formatScores !== undefined) {
+				const stored = await db
+					.select({ formatScores: scoringProfiles.formatScores })
+					.from(scoringProfiles)
+					.where(eq(scoringProfiles.id, id))
+					.get();
+				updateFields.formatScores = builtInScoresToStore(
+					builtIn.formatScores,
+					stored?.formatScores ?? {},
+					updateData.formatScores
+				);
+			}
 			if (updateData.requiredFormats !== undefined)
 				updateFields.requiredFormats = updateData.requiredFormats;
 			if (updateData.allowedIndexerIds !== undefined)

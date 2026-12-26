@@ -502,8 +502,11 @@
 			return;
 		}
 
+		// A built-in profile has a default for its scores: a 0 must be sent, or the
+		// default would come back.
+		const storedScores = profile?.isBuiltIn ? (profile.formatScores ?? {}) : {};
 		const filteredFormatScores = Object.fromEntries(
-			Object.entries(formatScores).filter(([, score]) => score !== 0)
+			Object.entries(formatScores).filter(([id, score]) => score !== 0 || id in storedScores)
 		);
 
 		if (profile?.isBuiltIn) {

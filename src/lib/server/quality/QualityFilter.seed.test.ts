@@ -71,4 +71,24 @@ describe('QualityFilter.seedDefaultScoringProfiles indexer allowlist', () => {
 
 		expect(balanced?.allowedIndexerIds).toEqual(['indexer-a']);
 	});
+
+	it('keeps a score of 0 the admin gave to a scored format', async () => {
+		const filter = new QualityFilter();
+		await filter.seedDefaultScoringProfiles();
+		const scores = DEFAULT_PROFILES.find((p) => p.id === 'balanced')!.formatScores;
+		const [id] = Object.entries(scores).find(([, score]) => score !== 0)!;
+
+		await testDb.db
+			.update(scoringProfiles)
+			.set({ formatScores: { ...scores, [id]: 0 } })
+			.where(eq(scoringProfiles.id, 'balanced'));
+		await filter.seedDefaultScoringProfiles();
+
+		const balanced = await testDb.db
+			.select()
+			.from(scoringProfiles)
+			.where(eq(scoringProfiles.id, 'balanced'))
+			.get();
+		expect(balanced?.formatScores).toEqual({ ...scores, [id]: 0 });
+	});
 });
