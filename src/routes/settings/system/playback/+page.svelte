@@ -476,8 +476,9 @@
 				{:else if graphics}
 					<ul class="space-y-2">
 						{#each graphics.cards as card (card.encoder + card.id)}
-							{@const inUse =
-								graphics.active?.encoder === card.encoder && graphics.active.id === card.id}
+							{const inUse = $derived(
+								graphics.active?.encoder === card.encoder && graphics.active.id === card.id
+							)}
 							<li class="rounded-lg bg-base-300/50 px-3 py-2 text-sm">
 								<div class="flex flex-wrap items-center gap-2">
 									<span

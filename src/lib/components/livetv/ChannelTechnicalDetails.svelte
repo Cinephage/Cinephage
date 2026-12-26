@@ -33,7 +33,7 @@
 	}: Props = $props();
 </script>
 
-<div class="collapse mt-4 rounded-lg bg-base-200" class:collapse-open={open}>
+<div class={['collapse mt-4 rounded-lg bg-base-200', { 'collapse-open': open }]}>
 	<button
 		type="button"
 		class="collapse-title flex min-h-0 items-center justify-between px-3 py-2 text-sm font-medium"

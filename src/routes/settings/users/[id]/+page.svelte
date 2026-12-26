@@ -605,7 +605,7 @@
 		{:else}
 			<ul class="divide-y divide-base-content/10">
 				{#each data.sessions as userSession (userSession.id)}
-					{@const device = describeDevice(userSession.userAgent ?? null)}
+					{const device = $derived(describeDevice(userSession.userAgent ?? null))}
 					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
 						<device.icon class="h-5 w-5 shrink-0 text-base-content/40" />
 						<div class="min-w-0 flex-1">
@@ -723,7 +723,7 @@
 		<SettingsSection title={m.users_librariesTitle()} description={m.users_librariesDescription()}>
 			<div class="space-y-4">
 				{#each data.libraries as library (library.id)}
-					{@const visible = !data.hiddenLibraryIds.includes(library.id)}
+					{const visible = $derived(!data.hiddenLibraryIds.includes(library.id))}
 					<ToggleSetting
 						checked={visible}
 						label={library.name}

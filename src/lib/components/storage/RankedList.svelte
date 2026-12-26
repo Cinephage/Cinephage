@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts" generics="Item extends RankedListItem">
+	import { fromAction } from 'svelte/attachments';
 	import type { Component, Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { ChevronDown } from '@lucide/svelte';
@@ -80,7 +81,7 @@
 	{#if items.length > 0}
 		<div class="divide-y divide-base-300">
 			{#each items as item, i (i)}
-				{@const isExpanded = expanded.has(i)}
+				{const isExpanded = $derived(expanded.has(i))}
 				<div class="flex items-center gap-3 p-2.5">
 					<span class="w-5 shrink-0 text-center text-sm font-bold text-base-content/30">
 						{i + 1}
@@ -88,13 +89,13 @@
 					<div class="min-w-0 flex-1">
 						<div class="flex items-center gap-1">
 							<div
-								use:watchTruncation={{
+								{@attach fromAction(watchTruncation, () => ({
 									expanded: isExpanded,
 									onChange: (t) => {
 										if (t) truncated.add(i);
 										else truncated.delete(i);
 									}
-								}}
+								}))}
 								class="min-w-0 flex-1 text-sm font-medium text-base-content {isExpanded
 									? 'wrap-break-word'
 									: 'truncate'}"

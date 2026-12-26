@@ -379,12 +379,13 @@
 		<!-- Single episode - no need for grouping, show flat list -->
 		<div class="space-y-3">
 			{#each subtitles as subtitle (subtitle.id)}
-				{@const syncState = getSubtitleSyncState(subtitle.id)}
-				{@const syncResult = bulkSyncResults.get(subtitle.id)}
+				{const syncState = $derived(getSubtitleSyncState(subtitle.id))}
+				{const syncResult = $derived(bulkSyncResults.get(subtitle.id))}
 				<div
-					class="rounded-lg border border-base-300 bg-base-100 p-4"
-					class:border-success={syncState === 'success'}
-					class:border-error={syncState === 'error'}
+					class={[
+						'rounded-lg border border-base-300 bg-base-100 p-4',
+						{ 'border-success': syncState === 'success', 'border-error': syncState === 'error' }
+					]}
 				>
 					<div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 						<div class="space-y-2">
@@ -462,8 +463,8 @@
 		<!-- Multiple episodes - group by episode label -->
 		<div class="space-y-2">
 			{#each [...groupedSubtitles] as [label, groupSubs] (label)}
-				{@const isExpanded = expandedGroups.has(label)}
-				{@const summary = getGroupSyncSummary(groupSubs)}
+				{const isExpanded = $derived(expandedGroups.has(label))}
+				{const summary = $derived(getGroupSyncSummary(groupSubs))}
 				<div class="overflow-hidden rounded-lg border border-base-300 bg-base-100">
 					<!-- Group header -->
 					<button
@@ -497,12 +498,16 @@
 					{#if isExpanded}
 						<div class="space-y-2 border-t border-base-300 p-3">
 							{#each groupSubs as subtitle (subtitle.id)}
-								{@const syncState = getSubtitleSyncState(subtitle.id)}
-								{@const syncResult = bulkSyncResults.get(subtitle.id)}
+								{const syncState = $derived(getSubtitleSyncState(subtitle.id))}
+								{const syncResult = $derived(bulkSyncResults.get(subtitle.id))}
 								<div
-									class="rounded-lg border border-base-200 bg-base-200/30 p-3"
-									class:border-success={syncState === 'success'}
-									class:border-error={syncState === 'error'}
+									class={[
+										'rounded-lg border border-base-200 bg-base-200/30 p-3',
+										{
+											'border-success': syncState === 'success',
+											'border-error': syncState === 'error'
+										}
+									]}
 								>
 									<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 										<div class="flex flex-wrap items-center gap-2">

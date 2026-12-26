@@ -2605,6 +2605,7 @@
 	"activity_filters_audioCodec": "Аудиокодек",
 	"activity_filters_allAudioCodecs": "Все аудиокодеки",
 	"activity_source_manual": "Вручную",
+	"activity_source_manualImport": "Ручной импорт",
 	"music_addMusicHint": "Поиск исполнителя, альбома или песни.",
 	"music_filters": "Фильтры",
 	"music_filterFile": "Статус файлов",
@@ -6103,7 +6104,8 @@
 	"music_disc": "Диск {number}",
 	"music_discsLabel": "Диски",
 	"music_durationLabel": "Длительность",
-	"music_emptyHint": "Найдите альбом на MusicBrainz выше и добавьте его, чтобы начать эту библиотеку.",
+	"music_emptyHint": "Добавьте музыку со страницы «Обзор», чтобы увидеть её здесь.",
+	"music_discoverMusic": "Обзор музыки",
 	"music_emptyTitle": "Альбомов пока нет",
 	"music_findReleases": "Вручную",
 	"music_grab": "Взять",
@@ -6694,5 +6696,12 @@
 	"seerrImport_unnamedBefore": "Ранее импортированных заявок, всё ещё показанных под номером TMDB: {count}. При импорте названия будут запрошены снова, если TMDB настроен.",
 	"seerrImport_named": "Заявок, получивших недостающее название: {count}",
 	"seerrImport_unnamed": "Заявок, всё ещё показанных под номером TMDB: {count}",
-	"seerrImport_confirmNames": "Ранее импортированных заявок, для которых будет запрошено название: {count}."
+	"seerrImport_confirmNames": "Ранее импортированных заявок, для которых будет запрошено название: {count}.",
+	"profiles_newScores_title": "Новые баллы форматов для {name}",
+	"profiles_newScores_description": "Это обновление добавляет баллы для форматов, которые профиль ещё не оценивает. Пока вы не выберете, ничего не изменится. Если добавить их, они учитываются при новых загрузках; сами по себе они никогда не заменяют файлы в библиотеке.",
+	"profiles_newScores_show": "Показать баллы ({count})",
+	"profiles_newScores_accept": "Добавить баллы",
+	"profiles_newScores_decline": "Оставить 0",
+	"profiles_newScores_banned": "Никогда не принимается",
+	"profiles_newScores_failed": "Не удалось сохранить выбор"
 }

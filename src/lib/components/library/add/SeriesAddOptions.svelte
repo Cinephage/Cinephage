@@ -381,7 +381,7 @@
 
 <!-- Monitoring Preview -->
 {#if monitoringSummary}
-	{@const summary = monitoringSummary}
+	{const summary = $derived(monitoringSummary)}
 	<div class="rounded-lg border border-primary/20 bg-primary/5 p-4">
 		<h4 class="mb-2 flex items-center gap-2 text-sm font-semibold text-primary">
 			<Eye class="h-4 w-4" />

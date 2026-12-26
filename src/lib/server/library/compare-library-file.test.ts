@@ -99,6 +99,7 @@ const BIT = 'wants-german-a-bit';
 const COMBINED = 'wants-german-blurays';
 const MIXED = 'wants-german-penalises-french';
 const MIXED_BAN = 'wants-german-bans-french';
+const ACCEPTED = 'accepted-german-from-an-update';
 
 interface FileOptions {
 	sceneName?: string;
@@ -164,6 +165,13 @@ describe('upgrades over files that were never probed', () => {
 					formatScores: { ...sources, 'format-de': 500, 'format-multi': 100, 'format-fr': -200 }
 				},
 				{ ...base, id: PLAIN, name: PLAIN, formatScores: sources },
+				{
+					...base,
+					id: ACCEPTED,
+					name: ACCEPTED,
+					formatScores: { ...sources, 'format-de': 500 },
+					acceptedFormatIds: ['format-de']
+				},
 				...Object.entries({
 					[PENALTY]: { 'format-not-de': -10_000 },
 					[BAN]: { 'format-not-de': BANNED_SCORE },
@@ -325,6 +333,30 @@ describe('upgrades over files that were never probed', () => {
 			expect((await search([german, release('German.MULTi.1080p.WEB-DL')])).grabbed).toEqual([]);
 			expect(await decide(target, german)).toBe(false);
 			expect(extractMediaInfo).toHaveBeenCalledTimes(1);
+		});
+
+		it('is not replaced only because of a score that came with an app update', async () => {
+			extractMediaInfo.mockResolvedValue(probed('eng'));
+			profileId = ACCEPTED;
+			await seed({ sceneName });
+			expect((await search([german])).grabbed).toEqual([]);
+			expect((await search([german], true)).detail?.wouldGrab).toBe(false);
+			expect(await decide(target, german)).toBe(false);
+			// The very same scores, had the admin set them by hand.
+			await testDb.db
+				.update(scoringProfiles)
+				.set({ acceptedFormatIds: [] })
+				.where(eq(scoringProfiles.id, ACCEPTED));
+			qualityFilter.clearProfileCache(ACCEPTED);
+			expect(await decide(target, german)).toBe(true);
+		});
+
+		it('is still replaced by a release that also wins without the new score', async () => {
+			extractMediaInfo.mockResolvedValue(probed('eng'));
+			profileId = ACCEPTED;
+			qualityFilter.clearProfileCache(ACCEPTED);
+			await seed({ sceneName });
+			expect((await search([betterSource])).grabbed).toEqual([betterSource]);
 		});
 
 		it('is judged the same by a dry run, which reports the probed score', async () => {
@@ -503,6 +535,22 @@ describe('upgrades over files that were never probed', () => {
 			expect(extractMediaInfo).toHaveBeenCalledTimes(3);
 			const rows = await testDb.db.select().from(episodeFiles);
 			expect(rows.map((row) => row.mediaInfo?.audioLanguages?.[0])).toEqual(languages);
+		});
+
+		it('is turned away when it only wins by a score that came with an app update', async () => {
+			extractMediaInfo.mockResolvedValue(probed('eng'));
+			profileId = ACCEPTED;
+			qualityFilter.clearProfileCache(ACCEPTED);
+			await seedEpisodes([{}, {}, {}]);
+			expect(await decide(target, pack)).toBe(false);
+			expect(await decide(target, 'Test.Show.S01.1080p.BluRay.h264-GRP')).toBe(true);
+			// The very same scores, had the admin set them by hand.
+			await testDb.db
+				.update(scoringProfiles)
+				.set({ acceptedFormatIds: [] })
+				.where(eq(scoringProfiles.id, ACCEPTED));
+			qualityFilter.clearProfileCache(ACCEPTED);
+			expect(await decide(target, pack)).toBe(true);
 		});
 	});
 

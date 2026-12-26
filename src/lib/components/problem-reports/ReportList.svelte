@@ -183,7 +183,9 @@
 								<X class="h-4 w-4" />
 							</button>
 						{:else}
-							{@const label = report.status === 'open' ? m.problems_withdraw() : m.action_delete()}
+							{const label = $derived(
+								report.status === 'open' ? m.problems_withdraw() : m.action_delete()
+							)}
 							<button
 								type="button"
 								class="btn btn-ghost btn-xs"
@@ -204,7 +206,7 @@
 
 <ModalWrapper open={answering !== null} onClose={() => (answering = null)} maxWidth="lg">
 	{#if answering}
-		{@const { report, status } = answering}
+		{const { report, status } = $derived(answering)}
 		<ModalHeader
 			title={status === 'resolved' ? m.problems_resolve() : m.problems_dismiss()}
 			onClose={() => (answering = null)}

@@ -234,8 +234,7 @@
 							<input
 								id="setup-username"
 								type="text"
-								class="input-bordered input w-full"
-								class:input-error={usernameError}
+								class={['input-bordered input w-full', { 'input-error': usernameError }]}
 								placeholder={m.setup_usernamePlaceholder()}
 								bind:value={username}
 								oninput={validateUsername}
@@ -285,8 +284,7 @@
 							<input
 								id="setup-email"
 								type="email"
-								class="input-bordered input w-full"
-								class:input-error={emailError}
+								class={['input-bordered input w-full', { 'input-error': emailError }]}
 								placeholder={m.setup_emailPlaceholder()}
 								bind:value={email}
 								oninput={validateEmail}
@@ -353,8 +351,7 @@
 							<input
 								id="setup-confirm-password"
 								type="password"
-								class="input-bordered input w-full"
-								class:input-error={confirmError}
+								class={['input-bordered input w-full', { 'input-error': confirmError }]}
 								placeholder="••••••••"
 								bind:value={confirmPassword}
 								oninput={validateConfirm}

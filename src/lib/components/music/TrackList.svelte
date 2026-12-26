@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import LockedEye from '#lib/components/ui/LockedEye.svelte';
 	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import {
@@ -241,7 +242,7 @@
 </script>
 
 {#snippet playButton(track: TrackListTrack)}
-	{@const isFullTrack = fullTrackId(track) !== null}
+	{const isFullTrack = $derived(fullTrackId(track) !== null)}
 	<button
 		type="button"
 		class="btn btn-circle shrink-0 btn-ghost btn-xs"
@@ -263,7 +264,7 @@
 {/snippet}
 
 {#snippet rowActions(track: TrackListTrack, busy: boolean)}
-	{@const trackMonitorLocked = isMonitorLocked(track)}
+	{const trackMonitorLocked = $derived(isMonitorLocked(track))}
 	{#if acrossAlbums}
 		<a
 			href={resolvePath(`/library/music/${track.albumId}`)}
@@ -305,12 +306,11 @@
 	{/if}
 	{#if onAutoSearch || onOpenSearch}
 		<!-- The episode row's search control: auto-grab or pick a release. -->
-		<div class="dropdown dropdown-end" use:viewportDropdown>
+		<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 			<div
 				tabindex={busy ? -1 : 0}
 				role="button"
-				class="btn btn-ghost btn-xs"
-				class:btn-disabled={busy}
+				class={['btn btn-ghost btn-xs', { 'btn-disabled': busy }]}
 				title={m.music_searchTrack()}
 				aria-label={m.music_searchTrack()}
 				aria-haspopup="menu"
@@ -350,7 +350,7 @@
 	<!-- File info - placeholder until post-import/download audio probing
 	     lands; shows whatever format/bitrate fields the file row already has. -->
 	{#if track.file}
-		<div class="dropdown dropdown-end" use:viewportDropdown>
+		<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 			<div
 				tabindex="0"
 				role="button"
@@ -443,9 +443,9 @@
 				</thead>
 				<tbody>
 					{#each discTracks as track (track.id)}
-						{@const busy = busyTrackIds.has(track.id)}
-						{@const availability = trackAvailability(track)}
-						{@const src = trackSrc(track)}
+						{const busy = $derived(busyTrackIds.has(track.id))}
+						{const availability = $derived(trackAvailability(track))}
+						{const src = $derived(trackSrc(track))}
 						<tr class="hover">
 							<td class="px-1 text-center font-mono text-xs sm:w-12 sm:px-3 sm:text-sm">
 								{numberLabel(track)}

@@ -77,7 +77,7 @@
 	{:else}
 		<div class="space-y-3">
 			{#each filteredReleases as release (getReleaseKey(release))}
-				{@const key = getReleaseKey(release)}
+				{const key = $derived(getReleaseKey(release))}
 				<SearchResultRow
 					{release}
 					{onGrab}

@@ -88,7 +88,7 @@
 
 <div class="space-y-4">
 	{#each sections as section (section.key)}
-		{@const Icon = section.icon}
+		{const Icon = $derived(section.icon)}
 		{#if section.tasks.length > 0}
 			<div class="overflow-hidden rounded-lg bg-base-200">
 				<button

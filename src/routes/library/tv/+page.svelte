@@ -651,7 +651,7 @@
 		id="tv-monitor-all"
 		action="?/toggleAllMonitored"
 		method="POST"
-		use:enhance={stayOnPage}
+		{@attach (form) => enhance(form, stayOnPage).destroy}
 		class="hidden"
 		aria-hidden="true"
 	>
@@ -662,7 +662,7 @@
 		id="tv-unmonitor-all"
 		action="?/toggleAllMonitored"
 		method="POST"
-		use:enhance={stayOnPage}
+		{@attach (form) => enhance(form, stayOnPage).destroy}
 		class="hidden"
 		aria-hidden="true"
 	>

@@ -200,8 +200,7 @@
 					<button
 						type="button"
 						role="tab"
-						class="tab gap-2"
-						class:tab-active={activeTab === 'movies'}
+						class={['tab gap-2', { 'tab-active': activeTab === 'movies' }]}
 						onclick={() => {
 							activeTab = 'movies';
 						}}
@@ -215,8 +214,7 @@
 					<button
 						type="button"
 						role="tab"
-						class="tab gap-2"
-						class:tab-active={activeTab === 'tv'}
+						class={['tab gap-2', { 'tab-active': activeTab === 'tv' }]}
 						onclick={() => {
 							activeTab = 'tv';
 						}}
@@ -230,8 +228,7 @@
 					<button
 						type="button"
 						role="tab"
-						class="tab gap-2"
-						class:tab-active={activeTab === 'crew'}
+						class={['tab gap-2', { 'tab-active': activeTab === 'crew' }]}
 						onclick={() => {
 							activeTab = 'crew';
 						}}

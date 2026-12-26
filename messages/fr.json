@@ -3657,5 +3657,12 @@
 	"seerrImport_unnamedBefore": "Demandes importées auparavant et encore affichées avec leur numéro TMDB : {count}. L'import recherche à nouveau leurs noms, si TMDB est configuré.",
 	"seerrImport_named": "Noms ajoutés : {count}",
 	"seerrImport_unnamed": "Demandes encore affichées avec leur numéro TMDB : {count}",
-	"seerrImport_confirmNames": "Demandes importées auparavant dont le nom sera recherché : {count}."
+	"seerrImport_confirmNames": "Demandes importées auparavant dont le nom sera recherché : {count}.",
+	"profiles_newScores_title": "Nouveaux scores de formats pour {name}",
+	"profiles_newScores_description": "Cette mise à jour apporte des scores pour des formats que ce profil ne note pas encore. Rien ne change avant votre choix. Si vous les ajoutez, ils comptent pour les nouveaux téléchargements ; à eux seuls, ils ne remplacent jamais de fichiers de votre bibliothèque.",
+	"profiles_newScores_show": "Afficher les scores ({count})",
+	"profiles_newScores_accept": "Ajouter les scores",
+	"profiles_newScores_decline": "Les laisser à 0",
+	"profiles_newScores_banned": "Jamais accepté",
+	"profiles_newScores_failed": "Impossible d'enregistrer votre choix"
 }

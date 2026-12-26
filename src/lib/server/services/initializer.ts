@@ -1,4 +1,4 @@
-import { building } from '$app/env';
+import { building, dev } from '$app/env';
 import { createChildLogger, registerServerLogSinks } from '#lib/logging/index.js';
 import { getLibraryScheduler } from '#lib/server/library/library-scheduler.js';
 import { libraryJobWorker, LibraryJobWorker } from '#lib/server/library/jobs/LibraryJobWorker.js';
@@ -41,8 +41,13 @@ import { getRequestAvailabilityProjector } from '#lib/server/requests/RequestAva
 
 const logger = createChildLogger({ module: 'Initializer', logDomain: 'system' });
 
-let initializationPromise: Promise<void> | null = null;
-let initializationStarted = false;
+// Kept on globalThis, not in a module variable: in dev, Vite re-evaluates this
+// module after a server-side edit, and a fresh flag would start every service
+// again while the previous timers keep running. Once per process means an edit
+// to a background service needs a dev server restart to take effect.
+const processState = globalThis as typeof globalThis & {
+	__cinephageServicesInit?: Promise<void>;
+};
 
 async function initializeServices(): Promise<void> {
 	if (building) {
@@ -50,11 +55,11 @@ async function initializeServices(): Promise<void> {
 		return;
 	}
 
-	if (initializationPromise) {
-		return initializationPromise;
+	if (processState.__cinephageServicesInit) {
+		return processState.__cinephageServicesInit;
 	}
 
-	initializationPromise = (async () => {
+	processState.__cinephageServicesInit = (async () => {
 		try {
 			registerServerLogSinks({
 				logCaptureStore,
@@ -75,6 +80,15 @@ async function initializeServices(): Promise<void> {
 					},
 					'Updated streaming API key rate limits'
 				);
+			}
+
+			// Opt-in for UI work: what pages read is still set up, but nothing runs
+			// in the background (no scans, searches, imports or download polling).
+			if (dev && process.env.DEV_SKIP_SERVICES === 'true') {
+				await qualityFilter.seedDefaultScoringProfiles();
+				await initializeProviderFactory();
+				logger.warn('DEV_SKIP_SERVICES is set: background services are not running');
+				return;
 			}
 			logger.info('Initializing background services...');
 
@@ -263,15 +277,14 @@ async function initializeServices(): Promise<void> {
 		}
 	})();
 
-	return initializationPromise;
+	return processState.__cinephageServicesInit;
 }
 
 function ensureServicesInitialized(): void {
-	if (building || initializationStarted) {
+	if (building || processState.__cinephageServicesInit) {
 		return;
 	}
 
-	initializationStarted = true;
 	initializeServices().catch((error) => {
 		logger.error('Service initialization failed', error);
 	});

@@ -224,13 +224,14 @@
 					{:else}
 						<ul class="space-y-2">
 							{#each results as col (col.id)}
-								{@const isCurrent = col.id === currentCollectionId}
+								{const isCurrent = $derived(col.id === currentCollectionId)}
 								<li>
 									<button
 										type="button"
-										class="flex w-full items-center gap-3 rounded-lg border border-base-300 bg-base-100 p-2 text-left transition-colors hover:border-primary hover:bg-base-200 disabled:opacity-50"
-										class:border-primary={isCurrent}
-										class:bg-base-200={isCurrent}
+										class={[
+											'flex w-full items-center gap-3 rounded-lg border border-base-300 bg-base-100 p-2 text-left transition-colors hover:border-primary hover:bg-base-200 disabled:opacity-50',
+											{ 'border-primary': isCurrent, 'bg-base-200': isCurrent }
+										]}
 										disabled={saving}
 										onclick={() => selectCollection(col)}
 									>

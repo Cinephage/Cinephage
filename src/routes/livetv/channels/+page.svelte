@@ -969,7 +969,7 @@
 							<div class="text-sm font-medium">{m.livetv_channels_playlistUrlsHeading()}</div>
 
 							{#each exportFields as { type, label, copy } (type)}
-								{@const url = data.exportUrls[type]}
+								{const url = $derived(data.exportUrls[type])}
 								{#if url}
 									<div class="space-y-1">
 										<label for={`export-${type}`} class="text-xs font-medium text-base-content/70">

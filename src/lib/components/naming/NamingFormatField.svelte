@@ -66,9 +66,10 @@
 </script>
 
 <div
-	class="group relative rounded-xl border border-base-300 bg-base-100 transition-all duration-200"
-	class:border-primary={isFocused}
-	class:shadow-sm={isFocused}
+	class={[
+		'group relative rounded-xl border border-base-300 bg-base-100 transition-all duration-200',
+		{ 'border-primary': isFocused, 'shadow-sm': isFocused }
+	]}
 >
 	<!-- Header -->
 	<div class="flex items-center justify-between border-b border-base-200 px-4 py-3">

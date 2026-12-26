@@ -817,8 +817,7 @@
 
 				<!-- Retention dropdown -->
 				<div
-					class="dropdown"
-					class:dropdown-open={logSettingsOpen}
+					class={['dropdown', { 'dropdown-open': logSettingsOpen }]}
 					bind:this={logSettingsContainer}
 				>
 					<button

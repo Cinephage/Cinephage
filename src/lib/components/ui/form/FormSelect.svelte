@@ -70,8 +70,7 @@
 
 	<select
 		{id}
-		class="select-bordered select select-{size} w-full"
-		class:select-error={error}
+		class={[`select-bordered select select-${size ?? ''} w-full`, { 'select-error': error }]}
 		{disabled}
 		bind:value={selectedValue}
 		onchange={handleChange}

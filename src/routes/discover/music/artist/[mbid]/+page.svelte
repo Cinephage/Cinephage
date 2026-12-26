@@ -364,8 +364,8 @@
 			<p class="text-sm text-base-content/55">{m.music_noResults()}</p>
 		{:else}
 			{#each sections as section (section.key)}
-				{@const collapsible = section.key === 'other' && sections.length > 1}
-				{@const open = section.key !== 'other' || showOther}
+				{const collapsible = $derived(section.key === 'other' && sections.length > 1)}
+				{const open = $derived(section.key !== 'other' || showOther)}
 				<section class="mb-6">
 					<h3 class="mb-2 text-xs font-semibold tracking-wide text-base-content/50 uppercase">
 						{#if collapsible}
@@ -384,7 +384,7 @@
 					{#if open}
 						<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
 							{#each section.groups as group (rowKey(group))}
-								{@const item = rowItem(group)}
+								{const item = $derived(rowItem(group))}
 								<MusicRowCard
 									{item}
 									onAdded={() => invalidateAll()}

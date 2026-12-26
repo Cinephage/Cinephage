@@ -64,8 +64,7 @@
 	<input
 		{id}
 		{type}
-		class="input-bordered input input-{size} w-full"
-		class:input-error={error}
+		class={[`input-bordered input input-${size ?? ''} w-full`, { 'input-error': error }]}
 		{placeholder}
 		{disabled}
 		{value}

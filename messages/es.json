@@ -2605,6 +2605,7 @@
 	"activity_filters_audioCodec": "Códec de audio",
 	"activity_filters_allAudioCodecs": "Todos los códecs de audio",
 	"activity_source_manual": "Manual",
+	"activity_source_manualImport": "Importación manual",
 	"music_addMusicHint": "Busca un artista, álbum o canción.",
 	"music_filters": "Filtros",
 	"music_filterFile": "Estado del archivo",
@@ -6103,7 +6104,8 @@
 	"music_disc": "Disco {number}",
 	"music_discsLabel": "Discos",
 	"music_durationLabel": "Duración",
-	"music_emptyHint": "Busca en MusicBrainz arriba y añade un álbum para empezar esta biblioteca.",
+	"music_emptyHint": "Añade música desde la página Descubrir para verla aquí.",
+	"music_discoverMusic": "Descubrir música",
 	"music_emptyTitle": "Aún no hay álbumes",
 	"music_findReleases": "Manual",
 	"music_grab": "Tomar",
@@ -6694,5 +6696,12 @@
 	"seerrImport_unnamedBefore": "Solicitudes importadas antes y que aún se muestran con su número de TMDB: {count}. Al importar se vuelven a buscar sus nombres, si TMDB está configurado.",
 	"seerrImport_named": "Solicitudes a las que se ha añadido el nombre que faltaba: {count}",
 	"seerrImport_unnamed": "Solicitudes que siguen mostrándose con su número de TMDB: {count}",
-	"seerrImport_confirmNames": "Solicitudes importadas antes para las que se buscará un nombre: {count}."
+	"seerrImport_confirmNames": "Solicitudes importadas antes para las que se buscará un nombre: {count}.",
+	"profiles_newScores_title": "Nuevas puntuaciones de formatos para {name}",
+	"profiles_newScores_description": "Esta actualización trae puntuaciones para formatos que este perfil aún no puntúa. Nada cambia hasta que elijas. Si las añades, cuentan para las nuevas descargas; por sí solas nunca reemplazan archivos de tu biblioteca.",
+	"profiles_newScores_show": "Mostrar las puntuaciones ({count})",
+	"profiles_newScores_accept": "Añadir las puntuaciones",
+	"profiles_newScores_decline": "Dejarlas en 0",
+	"profiles_newScores_banned": "Nunca aceptado",
+	"profiles_newScores_failed": "No se pudo guardar tu elección"
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
@@ -138,7 +139,7 @@
 			alt={view.title}
 			class="h-full w-full object-cover"
 			loading="lazy"
-			use:imageError={() => (artFailed = true)}
+			{@attach fromAction(imageError, () => () => (artFailed = true))}
 		/>
 	{:else if view.kind === 'album'}
 		<AlbumCoverPlaceholder title={view.title} textClass="text-sm" />

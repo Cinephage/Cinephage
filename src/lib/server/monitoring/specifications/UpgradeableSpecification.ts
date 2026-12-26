@@ -96,8 +96,8 @@ export class MovieUpgradeableSpecification implements IMonitoringSpecification<M
 		);
 
 		if (!comparison.isUpgrade) {
-			if (comparison.languageReason) {
-				return reject(comparison.languageReason);
+			if (comparison.keptReason) {
+				return reject(comparison.keptReason);
 			}
 			if (comparison.existingUnidentified) {
 				return reject(RejectionReason.EXISTING_FILE_UNIDENTIFIED);
@@ -194,8 +194,8 @@ export class EpisodeUpgradeableSpecification implements IMonitoringSpecification
 		);
 
 		if (!comparisonE.isUpgrade) {
-			if (comparisonE.languageReason) {
-				return reject(comparisonE.languageReason);
+			if (comparisonE.keptReason) {
+				return reject(comparisonE.keptReason);
 			}
 			if (comparisonE.existingUnidentified) {
 				return reject(RejectionReason.EXISTING_FILE_UNIDENTIFIED);

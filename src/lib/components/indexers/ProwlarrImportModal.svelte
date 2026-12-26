@@ -566,7 +566,7 @@
 				<div class="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs text-base-content/60">
 					<span>Last synced: {formatRelativeTime(connection?.lastSyncAt ?? null)}</span>
 					{#if connection?.lastSyncResult && !connection?.lastSyncError}
-						{@const r = connection.lastSyncResult}
+						{const r = $derived(connection.lastSyncResult)}
 						{#if r.failed > 0}
 							<span class="flex items-center gap-1 text-warning">
 								<AlertCircle class="h-3.5 w-3.5" />
@@ -844,7 +844,7 @@
 						<span class="text-sm font-medium">Select all</span>
 					</div>
 					{#each indexers as indexer (indexer.id)}
-						{@const duplicate = isDuplicate(indexer)}
+						{const duplicate = $derived(isDuplicate(indexer))}
 						<label
 							class="flex cursor-pointer items-center gap-3 border-b border-base-300/40 px-4 py-3 last:border-0 hover:bg-base-200/40 {duplicate
 								? 'opacity-50'
@@ -901,7 +901,7 @@
 
 		<!-- Step: Done -->
 	{:else if step === 'done' && doneResult}
-		{@const { result } = doneResult}
+		{const { result } = $derived(doneResult)}
 		<div class="flex-1 space-y-4 overflow-y-auto p-6">
 			<div class="flex items-start gap-2">
 				{#if result.failed === 0}
