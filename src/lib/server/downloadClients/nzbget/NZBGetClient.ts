@@ -120,7 +120,10 @@ export class NZBGetClient implements IDownloadClient {
 	}
 
 	async addDownload(options: AddDownloadOptions): Promise<string> {
-		const name = options.title || 'download.nzb';
+		// NZBGet skips what it fetches from a URL unless the name ends in .nzb.
+		// File content does not need the ending, and NZBGet does not show it.
+		const title = options.title || 'download';
+		const name = /\.nzb$/i.test(title) ? title : `${title}.nzb`;
 		const category = options.category || '';
 		const priority = this.mapPriority(options.priority);
 		const paused = options.paused ?? false;

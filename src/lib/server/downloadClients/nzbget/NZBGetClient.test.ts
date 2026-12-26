@@ -115,3 +115,32 @@ describe('NZBGetClient completion time', () => {
 		expect((await finished({ HistoryTime })).completedOn).toBeUndefined();
 	});
 });
+
+describe('NZBGetClient.addDownload', () => {
+	const nzbFile = Buffer.from('<nzb></nzb>');
+
+	it.each([
+		['Example.Movie.2020.1080p-GRP', 'Example.Movie.2020.1080p-GRP.nzb'],
+		['Example.Release.NZB', 'Example.Release.NZB'],
+		[undefined, 'download.nzb']
+	])('sends the title %s as the file name %s', async (title, fileName) => {
+		const calls = stubNzbget({ append: 12 });
+
+		await expect(client.addDownload({ nzbFile, title, category: 'movies' })).resolves.toBe('12');
+
+		expect(calls).toMatchObject([{ method: 'append' }]);
+		expect(calls[0].params.slice(0, 3)).toEqual([fileName, nzbFile.toString('base64'), 'movies']);
+	});
+
+	it('adds a URL under a name that NZBGet takes as an NZB', async () => {
+		const calls = stubNzbget({ appendurl: 13 });
+		const downloadUrl = 'https://indexer.example/get/1';
+
+		await expect(
+			client.addDownload({ downloadUrl, title: 'Example.Release', category: 'music' })
+		).resolves.toBe('13');
+
+		expect(calls).toMatchObject([{ method: 'appendurl' }]);
+		expect(calls[0].params.slice(0, 3)).toEqual(['Example.Release.nzb', downloadUrl, 'music']);
+	});
+});
