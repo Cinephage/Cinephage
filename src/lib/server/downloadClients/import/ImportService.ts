@@ -2899,9 +2899,10 @@ export class ImportService extends EventEmitter {
 		}
 
 		// Delivery-vs-scope guard (#653): a grab scoped to specific episodes can
-		// complete "successfully" while every file it contained mapped to
-		// episodes already in the library - e.g. an S01-named cour pack grabbed
-		// for the missing E13+ tail of a season. Without this check the queue
+		// complete "successfully" while none of its files is one of them: each
+		// mapped to an episode already in the library, or to no library episode
+		// at all - e.g. an S01-named cour pack grabbed for the missing E13+ tail
+		// of a season. Without this check the queue
 		// item closes as imported, the targeted episodes stay missing, and the
 		// next missing-content search re-grabs the identical release forever.
 		const targetedEpisodeIds = queueItem.episodeIds ?? [];
@@ -2910,9 +2911,12 @@ export class ImportService extends EventEmitter {
 		);
 		let undeliveredScopeMessage: string | undefined;
 		let searchForUndelivered: (() => void) | undefined;
+		// A file that failed for a real reason may hold a wanted episode, so the
+		// release is not judged then. A file without an episode in the library can
+		// deliver none: the same release would end the same way next time.
 		if (
 			result.success &&
-			nothingFailed &&
+			failedOtherwise.length === refusedFiles.length &&
 			targetedEpisodeIds.length > 0 &&
 			!deliveredAnyTargetEpisode
 		) {
