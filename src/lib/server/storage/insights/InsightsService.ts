@@ -5,6 +5,7 @@ import { upsertInsights } from './upsert.js';
 import { storageEvents } from '../StorageEvents.js';
 import type { StorageInsightRule, RuleContext, InsightFinding } from './types.js';
 import { ALL_RULES } from './rules/index.js';
+import { createEventLoopPacer } from '#lib/server/utils/event-loop.js';
 
 const logger = createChildLogger({ logDomain: 'system' as const });
 
@@ -13,6 +14,7 @@ class InsightsService implements BackgroundService {
 	private _status: ServiceStatus = 'pending';
 	private _error?: Error;
 	private insightsLock = false;
+	private pendingTrigger = false;
 	private listenersAttached = false;
 	private attachPromise: Promise<void> | null = null;
 	// Captured on attach and reused on detach instead of re-importing: see the
@@ -55,6 +57,7 @@ class InsightsService implements BackgroundService {
 			this.attachPromise = null;
 		}
 		this.detachListeners();
+		this.pendingTrigger = false;
 		this._status = 'pending';
 	}
 
@@ -79,7 +82,12 @@ class InsightsService implements BackgroundService {
 		this.attachedReconciliation = null;
 	}
 
+	/** Run the rules, or once more after the current run if one is active. */
 	private handleTrigger = (): void => {
+		if (this.insightsLock) {
+			this.pendingTrigger = true;
+			return;
+		}
 		this.runAllRules().catch((err) => {
 			logger.error('[InsightsService] runAllRules failed after trigger', err);
 		});
@@ -87,7 +95,9 @@ class InsightsService implements BackgroundService {
 
 	/**
 	 * Run all registered rules and upsert findings.
-	 * Lock-protected; concurrent triggers coalesce.
+	 * Lock-protected: a call during a run is skipped. A reconcile that finishes
+	 * during a run may have changed what earlier rules have read, so it sets
+	 * pendingTrigger and one follow-up run starts after the current one.
 	 */
 	async runAllRules(): Promise<{ findingsCount: number; skipped: boolean }> {
 		if (this.insightsLock) {
@@ -95,6 +105,7 @@ class InsightsService implements BackgroundService {
 			return { findingsCount: 0, skipped: true };
 		}
 		this.insightsLock = true;
+		this.pendingTrigger = false;
 		try {
 			const now = new Date().toISOString();
 			const ctx: RuleContext = {
@@ -103,6 +114,7 @@ class InsightsService implements BackgroundService {
 			};
 
 			const allFindings: InsightFinding[] = [];
+			const pacer = createEventLoopPacer();
 			for (const rule of this.rules) {
 				try {
 					const findings = await rule.evaluate(ctx);
@@ -112,6 +124,7 @@ class InsightsService implements BackgroundService {
 						error: ruleError instanceof Error ? ruleError : new Error(String(ruleError))
 					});
 				}
+				await pacer.yieldIfDue();
 			}
 
 			upsertInsights(allFindings, now);
@@ -131,6 +144,12 @@ class InsightsService implements BackgroundService {
 			throw e;
 		} finally {
 			this.insightsLock = false;
+			if (this.pendingTrigger) {
+				setImmediate(() => {
+					// Not after stop(), nor if another run has started since.
+					if (this.pendingTrigger) this.handleTrigger();
+				});
+			}
 		}
 	}
 }

@@ -2,6 +2,7 @@ import { and, eq, exists, inArray, or } from 'drizzle-orm';
 import { episodes, movies, rootFolders, series } from '#lib/server/db/schema.js';
 import type { StorageInsightRule, RuleContext, InsightFinding } from '../types.js';
 import { pathExists } from '../path-exists.js';
+import { createEventLoopPacer } from '#lib/server/utils/event-loop.js';
 
 /** One movie or series that lacks subtitles its language profile requires. */
 export interface MissingSubtitlesItem {
@@ -49,6 +50,9 @@ export class MissingSubtitlesRule implements StorageInsightRule {
 		const items: MissingSubtitlesItem[] = [];
 		let missingMovies = 0;
 		let missingEpisodes = 0;
+		// The status queries resolve without leaving the current turn of the event
+		// loop, so awaiting them lets nothing else run.
+		const pacer = createEventLoopPacer();
 
 		const movieRows = ctx.db
 			.select({ id: movies.id, title: movies.title, rootFolderId: movies.rootFolderId })
@@ -58,6 +62,7 @@ export class MissingSubtitlesRule implements StorageInsightRule {
 
 		for (const movie of movieRows) {
 			if (!isReachable(movie.rootFolderId)) continue;
+			await pacer.yieldIfDue();
 			const status = await profiles.getMovieSubtitleStatus(movie.id);
 			if (status.satisfied || status.missing.length === 0) continue;
 			missingMovies++;
@@ -94,6 +99,7 @@ export class MissingSubtitlesRule implements StorageInsightRule {
 
 		for (const show of seriesRows) {
 			if (!isReachable(show.rootFolderId)) continue;
+			await pacer.yieldIfDue();
 			const missingIds = await profiles.getSeriesEpisodesMissingSubtitles(show.id);
 			if (missingIds.length === 0) continue;
 

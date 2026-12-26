@@ -16,6 +16,7 @@ import {
 } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { logicalKey } from './matchers.js';
+import { createEventLoopPacer } from '#lib/server/utils/event-loop.js';
 import type { ReconcileResult } from '../types.js';
 
 /**
@@ -57,11 +58,8 @@ type SourceRow = {
 	imdbId: string | null;
 };
 
+/** Ids per query, to stay within SQLite's host-parameter limit. */
 const CHUNK_SIZE = 500;
-
-function yield_(): Promise<void> {
-	return new Promise((resolve) => setImmediate(resolve));
-}
 
 class ReconciliationService extends EventEmitter implements BackgroundService {
 	readonly name = 'ReconciliationService';
@@ -239,9 +237,9 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 	/**
 	 * Run a reconciliation pass, optionally scoped to a single root folder.
 	 *
-	 * The reconcile loop runs in chunks of 500 items, yielding the event loop
-	 * between chunks via setImmediate. This keeps import processing and HTTP
-	 * requests responsive even on libraries with tens of thousands of items.
+	 * The reconcile loop commits and yields to the event loop every few
+	 * milliseconds. This keeps import processing and HTTP requests responsive
+	 * even on libraries with tens of thousands of items.
 	 * If a new trigger arrives while a reconcile is in-flight, pendingTrigger
 	 * is set and a follow-up run starts immediately after the current one
 	 * finishes, ensuring no library mutations are silently dropped.
@@ -268,10 +266,12 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 		this.reconcileLock = true;
 		this.pendingTrigger = false;
 		this.pendingScope = { type: 'full' };
+		const pacer = createEventLoopPacer();
 		try {
 			// For a folder-scoped run we load local rows first, then derive
 			// the tmdbIds needed to filter server items and existing DB rows.
-			// For a full run everything loads in parallel (no dependency).
+			// Every query blocks the event loop for as long as it runs, so the
+			// large ones run one after the other with a yield in between.
 			const existingItemsSelect = {
 				id: storageItems.id,
 				itemType: storageItems.itemType,
@@ -290,6 +290,11 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 				libraryId: storageItems.libraryId,
 				sourceSystem: storageItems.sourceSystem,
 				matchConfidence: storageItems.matchConfidence
+			};
+			const existingLinksSelect = {
+				storageItemId: storageItemServerLinks.storageItemId,
+				serverId: storageItemServerLinks.serverId,
+				syncedItemId: storageItemServerLinks.syncedItemId
 			};
 
 			let localRows: SourceRow[];
@@ -322,6 +327,7 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 			if (scope.type === 'folder') {
 				// Phase 1: local rows for this folder only.
 				localRows = await this.loadLocalRows(scope.rootFolderId);
+				await pacer.yieldIfDue();
 
 				// Phase 2: server items filtered to the tmdbIds present in this
 				// folder; storage_items and links filtered to the same folder.
@@ -332,40 +338,29 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 					.select({ id: storageItems.id })
 					.from(storageItems)
 					.where(eq(storageItems.rootFolderId, scope.rootFolderId));
-				[serverItemRows, unmatchedServerMovieRows, existingItems, existingLinks] =
-					await Promise.all([
-						this.loadServerItemsForTmdbIds(folderTmdbIds),
-						this.loadUnmatchedServerMovieItems(),
-						db
-							.select(existingItemsSelect)
-							.from(storageItems)
-							.where(eq(storageItems.rootFolderId, scope.rootFolderId)),
-						db
-							.select({
-								storageItemId: storageItemServerLinks.storageItemId,
-								serverId: storageItemServerLinks.serverId,
-								syncedItemId: storageItemServerLinks.syncedItemId
-							})
-							.from(storageItemServerLinks)
-							.where(inArray(storageItemServerLinks.storageItemId, folderLinkSubquery))
-					]);
+				serverItemRows = await this.loadServerItemsForTmdbIds(folderTmdbIds);
+				await pacer.yieldIfDue();
+				unmatchedServerMovieRows = await this.loadUnmatchedServerMovieItems();
+				existingItems = await db
+					.select(existingItemsSelect)
+					.from(storageItems)
+					.where(eq(storageItems.rootFolderId, scope.rootFolderId));
+				await pacer.yieldIfDue();
+				existingLinks = await db
+					.select(existingLinksSelect)
+					.from(storageItemServerLinks)
+					.where(inArray(storageItemServerLinks.storageItemId, folderLinkSubquery));
 			} else {
-				// Full run: load everything in parallel.
-				[localRows, serverItemRows, unmatchedServerMovieRows, existingItems, existingLinks] =
-					await Promise.all([
-						this.loadLocalRows(),
-						this.loadServerItems(),
-						this.loadUnmatchedServerMovieItems(),
-						db.select(existingItemsSelect).from(storageItems),
-						db
-							.select({
-								storageItemId: storageItemServerLinks.storageItemId,
-								serverId: storageItemServerLinks.serverId,
-								syncedItemId: storageItemServerLinks.syncedItemId
-							})
-							.from(storageItemServerLinks)
-					]);
+				localRows = await this.loadLocalRows();
+				await pacer.yieldIfDue();
+				serverItemRows = await this.loadServerItems();
+				await pacer.yieldIfDue();
+				unmatchedServerMovieRows = await this.loadUnmatchedServerMovieItems();
+				existingItems = await db.select(existingItemsSelect).from(storageItems);
+				await pacer.yieldIfDue();
+				existingLinks = await db.select(existingLinksSelect).from(storageItemServerLinks);
 			}
+			await pacer.yieldIfDue();
 
 			// ---- Build all read-only maps before touching the DB ----
 
@@ -498,12 +493,14 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 
 			const allKeys = [...new Set<string>([...desired.keys(), ...serverByKey.keys()])];
 
-			// Process in chunks, yielding between each to keep the event loop
-			// responsive during large library reconciles.
-			for (let chunkStart = 0; chunkStart < allKeys.length; chunkStart += CHUNK_SIZE) {
-				const chunk = allKeys.slice(chunkStart, chunkStart + CHUNK_SIZE);
+			// One transaction per time slice, at least one item each, yielding in
+			// between: writes take far longer than comparing unchanged rows, so a
+			// fixed number of items would not bound the time.
+			let position = 0;
+			while (position < allKeys.length) {
 				db.transaction((tx) => {
-					for (const key of chunk) {
+					do {
+						const key = allKeys[position++];
 						try {
 							const localRow = desired.get(key) ?? null;
 							let serverItems = serverByKey.get(key) ?? [];
@@ -668,11 +665,9 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 								error: itemError instanceof Error ? itemError : new Error(String(itemError))
 							});
 						}
-					}
+					} while (position < allKeys.length && !pacer.isDue());
 				});
-				if (chunkStart + CHUNK_SIZE < allKeys.length) {
-					await yield_();
-				}
+				await pacer.yieldIfDue();
 			}
 
 			// Stale cleanup: remove rows no longer present in any source.
@@ -687,9 +682,7 @@ class ReconciliationService extends EventEmitter implements BackgroundService {
 					tx.delete(storageItems).where(inArray(storageItems.id, batch)).run();
 				});
 				itemsDeleted += batch.length;
-				if (i + CHUNK_SIZE < staleIds.length) {
-					await yield_();
-				}
+				await pacer.yieldIfDue();
 			}
 
 			// Drop any storage_item_server_links left over from a server that's

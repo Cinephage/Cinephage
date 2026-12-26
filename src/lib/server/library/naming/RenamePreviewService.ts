@@ -17,7 +17,7 @@ import {
 	renameHistory,
 	renamingFailures
 } from '#lib/server/db/schema.js';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { extname, join, dirname, basename, resolve } from 'path';
 import { createChildLogger, getRequestId } from '#lib/logging/index.js';
 import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
@@ -41,11 +41,12 @@ import {
 import { syncSubtitleRowsForRenames } from '#lib/server/subtitles/subtitle-rename-sync.js';
 import { isSubtitleExtension } from '#lib/server/subtitles/subtitle-content.js';
 import { nfoPathFor } from '#lib/server/library/sidecar/NfoGenerator.js';
+import { createEventLoopPacer } from '#lib/server/utils/event-loop.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
 
-// Yield to the event loop every N files during preview computation so other
-// requests are not starved while processing large libraries.
+// Files per progress event of a whole-library preview. How often the preview
+// yields to the event loop is a matter of time, not of files: see event-loop.ts.
 const PREVIEW_BATCH_SIZE = 500;
 
 export type { RenameStreamEvent } from '#lib/library/naming/types.js';
@@ -241,6 +242,7 @@ export class RenamePreviewService {
 		}
 
 		const result = emptyPreviewResult();
+		const pacer = createEventLoopPacer();
 		let processed = 0;
 		const batchWillChange: RenamePreviewItem[] = [];
 		const batchAlreadyCorrect: RenamePreviewItem[] = [];
@@ -293,10 +295,8 @@ export class RenamePreviewService {
 					result.totalWillChange++;
 					if (emit) batchWillChange.push(item);
 				}
-				if (++processed % PREVIEW_BATCH_SIZE === 0) {
-					flushBatch();
-					await yieldToEventLoop();
-				}
+				if (++processed % PREVIEW_BATCH_SIZE === 0) flushBatch();
+				await pacer.yieldIfDue();
 			}
 		}
 
@@ -375,31 +375,24 @@ export class RenamePreviewService {
 
 	/**
 	 * Preview renames for all episode files.
-	 * Batches DB queries to avoid N+1 per-series lookups on large libraries.
+	 * Each series is read when it is due: all files and episodes at once are one
+	 * uninterruptible block that grows with the library. The result is consistent
+	 * per series, not across series that change while the preview runs.
 	 */
 	async previewAllEpisodes(
 		emit?: (event: RenameStreamEvent) => void
 	): Promise<RenamePreviewResult> {
-		const allSeries = db.select().from(series).all();
+		const seriesIds = db
+			.select({ id: series.id })
+			.from(series)
+			.orderBy(sql`rowid`)
+			.all();
 		const allRootFolders = db.select().from(rootFolders).all();
-		const allFiles = db.select().from(episodeFiles).all();
-		const allEpisodes = db.select().from(episodes).all();
 
 		const rootFolderById = new Map(allRootFolders.map((rf) => [rf.id, rf]));
-		const filesBySeriesId = new Map<string, (typeof episodeFiles.$inferSelect)[]>();
-		for (const file of allFiles) {
-			const list = filesBySeriesId.get(file.seriesId) || [];
-			list.push(file);
-			filesBySeriesId.set(file.seriesId, list);
-		}
-		const episodesBySeriesId = new Map<string, (typeof episodes.$inferSelect)[]>();
-		for (const ep of allEpisodes) {
-			const list = episodesBySeriesId.get(ep.seriesId) || [];
-			list.push(ep);
-			episodesBySeriesId.set(ep.seriesId, list);
-		}
 
 		const result = emptyPreviewResult();
+		const pacer = createEventLoopPacer();
 		let processed = 0;
 		const batchWillChange: RenamePreviewItem[] = [];
 		const batchAlreadyCorrect: RenamePreviewItem[] = [];
@@ -417,12 +410,25 @@ export class RenamePreviewService {
 			batchErrors.length = 0;
 		};
 
-		for (const show of allSeries) {
+		for (const { id } of seriesIds) {
+			// Here rather than after the files: a series without any costs time too.
+			await pacer.yieldIfDue();
+
+			// These three reads belong together: no await in between.
+			const show = db.select().from(series).where(eq(series.id, id)).get();
+			if (!show) continue; // deleted since the preview started
+			// Insertion order, as in a scan of the whole table.
+			const files = db
+				.select()
+				.from(episodeFiles)
+				.where(eq(episodeFiles.seriesId, id))
+				.orderBy(sql`rowid`)
+				.all();
+			const seriesEpisodes = db.select().from(episodes).where(eq(episodes.seriesId, id)).all();
+
 			const rootFolder = show.rootFolderId ? rootFolderById.get(show.rootFolderId) : undefined;
 			const rootFolderPath = rootFolder?.path ?? '';
 			const rootFolderReadOnly = rootFolder?.readOnly ?? false;
-			const files = filesBySeriesId.get(show.id) ?? [];
-			const seriesEpisodes = episodesBySeriesId.get(show.id) ?? [];
 			const episodeMap = new Map(seriesEpisodes.map((ep) => [ep.id, ep]));
 			const absoluteEpisodeMap = this.buildAbsoluteEpisodeFallbackMap(seriesEpisodes);
 			const seasonYears = await this.loadSeasonYears(show.id);
@@ -459,10 +465,8 @@ export class RenamePreviewService {
 					result.totalWillChange++;
 					if (emit) batchWillChange.push(item);
 				}
-				if (++processed % PREVIEW_BATCH_SIZE === 0) {
-					flushBatch();
-					await yieldToEventLoop();
-				}
+				if (++processed % PREVIEW_BATCH_SIZE === 0) flushBatch();
+				await pacer.yieldIfDue();
 			}
 		}
 
