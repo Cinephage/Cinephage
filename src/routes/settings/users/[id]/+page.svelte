@@ -29,6 +29,7 @@
 	import { UserAvatar } from '#lib/components/ui/index.js';
 	import { ToggleSetting } from '#lib/components/ui/modal/index.js';
 	import { UserQualityLimits } from '#lib/components/requests/index.js';
+	import AdminWatchlists from '#lib/components/watchlists/AdminWatchlists.svelte';
 	import {
 		getUserRequestSettings,
 		saveUserRequestSettings,
@@ -692,6 +693,9 @@
 			<p class="mt-2 text-xs text-base-content/50">{m.link_adminHint()}</p>
 		{/if}
 	</SettingsSection>
+
+	<!-- Linked watchlists -->
+	<AdminWatchlists userId={data.profile.id} />
 
 	<!-- Request settings (admin overrides) -->
 	{#if requestSettingsLoaded && requestSettings}
