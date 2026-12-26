@@ -250,9 +250,9 @@ export class MusicImportService {
 			if (!options.dryRun) resolveMusicImportFailures(row);
 			return result;
 		} catch (error) {
-			if (!options.dryRun) {
-				recordMusicImportFailure(row, row.outputPath ?? row.clientDownloadPath ?? undefined, error);
-			}
+			// A dry run only reports: the download stays as it was
+			if (options.dryRun) throw error;
+			recordMusicImportFailure(row, row.outputPath ?? row.clientDownloadPath ?? undefined, error);
 			if (!isAppError(error)) this.blocklistFailedRelease(albumId, row, error);
 			await downloadMonitor.markFailed(
 				row.id,
