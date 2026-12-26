@@ -10,7 +10,8 @@
 		PackageCheck,
 		Inbox,
 		Flag,
-		Trash2
+		Trash2,
+		ListChecks
 	} from '@lucide/svelte';
 	import type { RequestNotification } from '#lib/api/requests.js';
 	import { notifications } from '#lib/stores/notifications.svelte.js';
@@ -24,6 +25,9 @@
 
 	/** Where an item is dealt with; problem reports are a tab of the requests page. */
 	function targetOf(event: string) {
+		if (event === 'watchlist_changed') {
+			return { route: '/profile', view: null, query: '' };
+		}
 		if (event === 'cleanup_scheduled') {
 			return { route: '/settings/library/cleanup', view: null, query: '' };
 		}
@@ -72,6 +76,8 @@
 				return { icon: XCircle, cls: 'bg-base-content/5 text-base-content/50' };
 			case 'cleanup_scheduled':
 				return { icon: Trash2, cls: 'bg-warning/15 text-warning' };
+			case 'watchlist_changed':
+				return { icon: ListChecks, cls: 'bg-info/15 text-info' };
 			default:
 				return { icon: Bell, cls: 'bg-base-content/5 text-base-content/50' };
 		}
@@ -101,6 +107,8 @@
 				return m.problems_notifDismissed();
 			case 'cleanup_scheduled':
 				return m.cleanup_notifScheduled();
+			case 'watchlist_changed':
+				return m.watchlists_notifAdminChanged();
 			default:
 				return notification.event;
 		}
