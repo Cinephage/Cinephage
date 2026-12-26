@@ -4789,6 +4789,8 @@
 	"setupAssistant_folders_error_overlap": "Dieser Ordner enthält einen anderen Bibliotheksordner oder liegt darin. Wählen Sie einen getrennten.",
 	"setupAssistant_folders_found": "Schon vorhanden: Die Dateien erscheinen in Ihrer Bibliothek.",
 	"setupAssistant_folders_intro": "Cinephage legt diese Ordner für Sie an. Wenn Sie schon welche haben, wählen Sie sie aus: Ihre Dateien bleiben, wo sie sind.",
+	"setupAssistant_folders_monitorFound": "Filme und Serien überwachen, die schon in diesen Ordnern liegen",
+	"setupAssistant_folders_monitorFoundHint": "Cinephage sucht dann fehlende Episoden und bessere Versionen und lädt sie herunter. Ohne Häkchen bleiben sie, wie sie sind. Was Sie später zu diesen Ordnern hinzufügen, beginnt mit derselben Auswahl; Sie können sie pro Titel oder in den Einstellungen der Stammordner ändern.",
 	"setupAssistant_folders_noneSelected": "Wählen Sie mindestens eine Art und geben Sie für jede einen Ordner an.",
 	"setupAssistant_folders_pathLabel": "Ordner für {kind}",
 	"setupAssistant_folders_save": "Diese Ordner verwenden",

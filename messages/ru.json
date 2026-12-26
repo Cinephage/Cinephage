@@ -4789,6 +4789,8 @@
 	"setupAssistant_folders_error_overlap": "Эта папка содержит другую папку библиотеки или лежит в ней. Выберите отдельную.",
 	"setupAssistant_folders_found": "Уже есть: её файлы появятся в библиотеке.",
 	"setupAssistant_folders_intro": "Cinephage создаст эти папки за вас. Если они уже есть, выберите их: файлы останутся на месте.",
+	"setupAssistant_folders_monitorFound": "Отслеживать фильмы и сериалы, которые уже есть в этих папках",
+	"setupAssistant_folders_monitorFoundHint": "Cinephage будет искать недостающие эпизоды и лучшие версии и скачивать их. Снимите флажок, чтобы оставить всё как есть. Всё, что вы добавите в эти папки позже, получит тот же выбор; его можно изменить для каждого названия или в настройках корневых папок.",
 	"setupAssistant_folders_noneSelected": "Отметьте хотя бы один вид и укажите папку для каждого.",
 	"setupAssistant_folders_pathLabel": "Папка: {kind}",
 	"setupAssistant_folders_save": "Использовать эти папки",
