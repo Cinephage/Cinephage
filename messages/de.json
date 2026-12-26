@@ -6705,5 +6705,10 @@
 	"profiles_newScores_accept": "Punktzahlen hinzufügen",
 	"profiles_newScores_decline": "Bei 0 lassen",
 	"profiles_newScores_banned": "Nie akzeptiert",
-	"profiles_newScores_failed": "Deine Auswahl konnte nicht gespeichert werden"
+	"profiles_newScores_failed": "Deine Auswahl konnte nicht gespeichert werden",
+	"library_cancelDownloads_title": "Laufende Downloads abbrechen?",
+	"library_cancelDownloads_message": "Nicht mehr überwacht, wird aber noch heruntergeladen. Beim Abbrechen wird auch das bisher Heruntergeladene gelöscht.",
+	"library_cancelDownloads_confirm": "Downloads abbrechen",
+	"library_cancelDownloads_keep": "Weiter herunterladen",
+	"library_cancelDownloads_failed": "Nicht alle Downloads konnten abgebrochen werden"
 }
