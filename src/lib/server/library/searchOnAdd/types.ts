@@ -115,6 +115,8 @@ export interface SearchBulkEpisodesOptions {
 	 * a search that follows a blocklist entry has to be 'automatic'.
 	 */
 	searchSource?: 'automatic' | 'interactive';
+	/** Leave out what is no longer monitored when it is about to be grabbed. */
+	requireMonitored?: boolean;
 }
 
 /** Result for a single item in multi-search operations */
