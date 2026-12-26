@@ -4,5 +4,8 @@
 # Force LF line endings for shell scripts (critical for Docker)
 *.sh text eol=lf
 
+# Read by PowerShell from the raw file, also on Linux checkouts
+*.ps1 text eol=lf
+
 # Force LF for Dockerfile
 Dockerfile text eol=lf

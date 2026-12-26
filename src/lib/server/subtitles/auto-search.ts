@@ -48,7 +48,9 @@ export type AutoSearchReason =
 	| 'no_results'
 	| 'below_threshold'
 	| 'downloaded'
-	| 'error';
+	| 'error'
+	/** Requirements are missing but held back by the failure backoff. */
+	| 'backoff';
 
 /** Item-level preflight reasons that stop the whole item. */
 export type AutoSearchSkipReason = 'no_file' | 'not_monitored' | 'opted_out' | 'no_profile';
@@ -74,6 +76,8 @@ export interface AutoSearchItemResult {
 	ownerId: string;
 	title: string;
 	skipped?: AutoSearchSkipReason;
+	/** Missing requirements not searched because their backoff window is closed. */
+	waitingToRetry?: number;
 	searched: boolean;
 	outcomes: RequirementOutcome[];
 	downloaded: number;
@@ -203,6 +207,7 @@ export async function autoSearchMovie(
 		: await filterSearchEligible('movie', movie.id, embedded.remaining);
 	if (activeMissing.length === 0) {
 		return withEmbedded(embedded, {
+			waitingToRetry: embedded.remaining.length,
 			ownerType: 'movie',
 			ownerId: movie.id,
 			title: movie.title,
@@ -281,6 +286,7 @@ export async function autoSearchEpisode(
 		: await filterSearchEligible('episode', episode.id, embedded.remaining);
 	if (activeMissing.length === 0) {
 		return withEmbedded(embedded, {
+			waitingToRetry: embedded.remaining.length,
 			ownerType: 'episode',
 			ownerId: episode.id,
 			title,
@@ -450,6 +456,8 @@ export function summarizeAutoSearchReason(
 ): AutoSearchReason | 'satisfied' {
 	if (result.skipped) return result.skipped;
 	if (result.downloaded > 0) return 'downloaded';
-	if (result.outcomes.length === 0) return 'satisfied';
+	if (result.outcomes.length === 0) {
+		return result.waitingToRetry ? 'backoff' : 'satisfied';
+	}
 	return result.outcomes[0].reason;
 }

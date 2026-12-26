@@ -11,7 +11,9 @@
 	const DISCORD_URL = 'https://discord.gg/scGCBTSWEt';
 
 	let { data } = $props();
-	import { createApiKeys } from '#lib/api/index.js';
+	import { createApiKeys, updateUserLanguage } from '#lib/api/index.js';
+	import { LanguageSelector } from '#lib/components/ui/index.js';
+	import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 	import {
 		isHardReservedUsername,
 		USERNAME_MAX_LENGTH,
@@ -113,6 +115,10 @@
 		}
 
 		isLoading = true;
+		// Remembered before there is an account: a signed-in browser without a
+		// language gets the default one of the account.
+		const locale = getLocale();
+		setLocale(locale, { reload: false });
 
 		try {
 			// Better Auth username plugin uses signUp.email endpoint with username field
@@ -138,14 +144,18 @@
 				});
 			}
 
+			// The language picked before the account existed belongs to it now.
+			// A failure only leaves the choice to this browser.
+			await updateUserLanguage(locale).catch(() => {});
+
 			// Mark setup as complete
 			currentStep = 3;
 
-			// Redirect to dashboard after 2 seconds. refreshAll re-runs the root
+			// Go on to the assistant after 2 seconds. refreshAll re-runs the root
 			// layout load, which still holds the signed-out shell (no user, so
 			// the viewer menu) from when this page was rendered - same as login.
 			setTimeout(() => {
-				goto(resolvePath('/'), { refreshAll: true });
+				goto(resolvePath('/setup/assistant'), { refreshAll: true });
 			}, 2000);
 		} catch (e) {
 			error = e instanceof Error ? e.message : m.login_unexpectedError();
@@ -162,6 +172,10 @@
 <div class="flex min-h-screen items-center justify-center bg-base-200 p-4">
 	<div class="card w-full max-w-lg bg-base-100 shadow-xl">
 		<div class="card-body">
+			<!-- Changing the language reloads the page: only offered while there is nothing to lose. -->
+			{#if currentStep === 1}
+				<LanguageSelector persist={false} showLabel class="absolute dropdown-end top-4 right-4" />
+			{/if}
 			<div class="mb-2 text-center">
 				<img
 					src={withBase('/logo.png')}

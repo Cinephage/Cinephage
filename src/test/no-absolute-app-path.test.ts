@@ -25,6 +25,7 @@ const svelteLanguageOptions = sveltePlugin.configs.base.find(
 const svelte = new RuleTester({ languageOptions: svelteLanguageOptions });
 
 const absolute = [{ messageId: 'absolute' }];
+const doubleBase = [{ messageId: 'doubleBase' }];
 
 describe('local/no-absolute-app-path', () => {
 	js.run('script code', rule, {
@@ -41,7 +42,10 @@ describe('local/no-absolute-app-path', () => {
 			"goto(resolvePath('/library/movies'))",
 			"redirect(302, withBase('/login'))",
 			"location.href = withBase('/login')",
-			'createSSE(() => withBase(`/api/x/${id}/stream`))'
+			'createSSE(() => withBase(`/api/x/${id}/stream`))',
+			'goto(resolvePath(stripBase(url.pathname) + url.search))',
+			'goto(url.pathname + url.search)',
+			"resolvePath('/library/movies')"
 		],
 		invalid: [
 			{ code: "fetch('/api/health')", errors: absolute },
@@ -60,7 +64,10 @@ describe('local/no-absolute-app-path', () => {
 			{ code: 'searchProgress.startSearch(`/api/movies/${id}/auto-search`)', errors: absolute },
 			{ code: "fetch(ok ? '/api/a' : '/api/b')", errors: [...absolute, ...absolute] },
 			{ code: "fetch(url ?? '/api/fallback')", errors: absolute },
-			{ code: "fetch('/api/x?' + params)", errors: absolute }
+			{ code: "fetch('/api/x?' + params)", errors: absolute },
+			{ code: 'goto(resolvePath(url.pathname + url.search))', errors: doubleBase },
+			{ code: 'resolve(page.url.pathname)', errors: doubleBase },
+			{ code: 'resolvePath(`${url.pathname}?page=2`)', errors: doubleBase }
 		]
 	});
 

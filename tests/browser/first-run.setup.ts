@@ -33,7 +33,11 @@ setup('a new install is set up from the browser', async ({ page, browser }) => {
 	await page.getByRole('button', { name: 'Create Account' }).click();
 	await expect(page.getByRole('heading', { name: 'Setup Complete!' })).toBeVisible();
 
-	// The wizard moves on to the dashboard, which only admins can open.
+	// The account leads to the assistant, which can be left for later.
+	await expect(page).toHaveURL(/\/setup\/assistant$/);
+	await page.getByRole('link', { name: 'Finish later' }).click();
+
+	// The dashboard, which only admins can open.
 	await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 	await expect(page).toHaveURL(`${BASE_URL}/`);
 	await page.context().storageState({ path: ADMIN_STATE });
