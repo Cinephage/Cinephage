@@ -187,7 +187,8 @@ async function fetchWithRetry(
 				// Refresh the URL and retry
 				const refreshed = await urlCache.refreshStream(lineupId);
 				const refreshedSafetyCheck = await resolveAndValidateUrl(refreshed.url, {
-					allowPrivateLan
+					allowPrivateLan,
+					pinnedFetch: true
 				});
 				if (!refreshedSafetyCheck.safe) {
 					const error = new Error(`Refreshed stream URL blocked: ${refreshedSafetyCheck.reason}`);
@@ -495,7 +496,10 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 	const allowPrivateLan = urlCache.allowsPrivateLan(lineupId);
 
 	// SSRF protection (with DNS resolution)
-	const safetyCheck = await resolveAndValidateUrl(decodedUrl, { allowPrivateLan });
+	const safetyCheck = await resolveAndValidateUrl(decodedUrl, {
+		allowPrivateLan,
+		pinnedFetch: true
+	});
 	if (!safetyCheck.safe) {
 		logger.warn(
 			{
@@ -555,7 +559,8 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 					await response.body?.cancel();
 					const redirectUrl = new URL(location, currentUrl).toString();
 					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, {
-						allowPrivateLan
+						allowPrivateLan,
+						pinnedFetch: true
 					});
 					if (!redirectSafetyCheck.safe) {
 						logger.warn(
@@ -728,7 +733,10 @@ export const HEAD: RequestHandler = async ({ params, url, request }) => {
 		);
 	}
 	const allowPrivateLan = getStreamUrlCache().allowsPrivateLan(lineupId);
-	const safetyCheck = await resolveAndValidateUrl(segmentUrl, { allowPrivateLan });
+	const safetyCheck = await resolveAndValidateUrl(segmentUrl, {
+		allowPrivateLan,
+		pinnedFetch: true
+	});
 	if (!safetyCheck.safe) {
 		return new Response(JSON.stringify({ error: 'URL blocked', reason: safetyCheck.reason }), {
 			status: 403,
@@ -767,7 +775,10 @@ export const HEAD: RequestHandler = async ({ params, url, request }) => {
 			if (!location) break;
 			await response.body?.cancel();
 			const redirectUrl = new URL(location, currentUrl).toString();
-			const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, { allowPrivateLan });
+			const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, {
+				allowPrivateLan,
+				pinnedFetch: true
+			});
 			if (!redirectSafetyCheck.safe) {
 				return new Response(
 					JSON.stringify({

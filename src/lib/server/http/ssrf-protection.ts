@@ -10,7 +10,7 @@
  *     This prevents DNS rebinding attacks where a hostname resolves to a private IP.
  */
 
-import { promises as dns } from 'node:dns';
+import { promises as dns, type LookupAddress } from 'node:dns';
 import { PROXY_FETCH_TIMEOUT_MS } from '#lib/server/streaming/constants.js';
 
 // Allowed URL schemes
@@ -49,6 +49,14 @@ export interface UrlValidationOptions {
 	 * other reserved ranges stay blocked regardless - see isPrivateLanIpv4().
 	 */
 	allowPrivateLan?: boolean;
+	/**
+	 * Set by a caller that fetches the URL through fetchWithTimeout() only. That
+	 * checks the addresses again and connects to nothing else, so an answer the
+	 * resolver gave a moment ago will do here. Leave it out when something else
+	 * connects (a browser, ffprobe): it does a lookup of its own, and the time
+	 * between this check and that lookup must stay short.
+	 */
+	pinnedFetch?: boolean;
 }
 
 /** Parse a dotted-quad IPv4 into a 32-bit integer, or null when invalid. */
@@ -272,6 +280,63 @@ export function isUrlSafe(
 }
 
 /**
+ * How long an answer of the resolver is used again. A live stream asks for a
+ * playlist or a segment every second or two, Node does not cache lookups, and
+ * some resolvers refuse every query of a client that asks too often. The time
+ * counts from the question, so no answer is used for longer than this after the
+ * resolver was asked, however slow it was.
+ */
+const ANSWER_LIFETIME_MS = 30_000;
+const MAX_REMEMBERED_ANSWERS = 256;
+
+/**
+ * How long Node waits for a connection to one of several addresses before it
+ * gives that one up and goes on to the next. Shorter than a second, and a good
+ * address is given up when one packet is lost, as that is only sent again then.
+ * Longer, and a live stream falls behind when the first address stays silent, as
+ * every playlist and segment waits for it.
+ */
+const CONNECT_ATTEMPT_TIMEOUT_MS = 1_500;
+
+/**
+ * What the resolver said about each hostname, not whether it was allowed: every
+ * request judges the addresses under its own policy.
+ */
+const answers = new Map<string, { addresses: Promise<LookupAddress[]>; expiresAt: number }>();
+
+function lookupAddresses(hostname: string): Promise<LookupAddress[]> {
+	return dns.lookup(hostname, { all: true, verbatim: true });
+}
+
+/** Like lookupAddresses(), but uses an answer again for a short time. */
+function recentAddresses(hostname: string): Promise<LookupAddress[]> {
+	const known = answers.get(hostname);
+	if (known && performance.now() < known.expiresAt) return known.addresses;
+
+	const answer = {
+		addresses: lookupAddresses(hostname),
+		expiresAt: performance.now() + ANSWER_LIFETIME_MS
+	};
+	// Deleted first, so that the map stays in the order of expiry.
+	answers.delete(hostname);
+	answers.set(hostname, answer);
+	if (answers.size > MAX_REMEMBERED_ANSWERS) answers.delete(answers.keys().next().value!);
+
+	const forget = () => {
+		if (answers.get(hostname) === answer) answers.delete(hostname);
+	};
+	answer.addresses.then((addresses) => {
+		if (addresses.length === 0) forget();
+	}, forget);
+	return answer.addresses;
+}
+
+/** Test-only: forget what the resolver said. */
+export function clearLookupAnswersForTests(): void {
+	answers.clear();
+}
+
+/**
  * Resolves a URL's hostname via DNS, then validates the resolved IP address.
  *
  * This prevents DNS rebinding attacks where an attacker's hostname resolves
@@ -289,6 +354,15 @@ export async function resolveAndValidateUrl(
 	urlString: string,
 	options: UrlValidationOptions = {}
 ): Promise<UrlSafetyResult> {
+	const { safe, reason } = await checkUrl(urlString, options);
+	return safe ? { safe } : { safe, reason };
+}
+
+/** The check behind resolveAndValidateUrl(), with the addresses it was made on. */
+async function checkUrl(
+	urlString: string,
+	options: UrlValidationOptions
+): Promise<UrlSafetyResult & { addresses?: LookupAddress[] }> {
 	const trustedHosts = options.trustedHosts ?? [];
 	const allowPrivateLan = options.allowPrivateLan ?? false;
 
@@ -311,7 +385,9 @@ export async function resolveAndValidateUrl(
 		// Resolve hostname to IPs and reject if any result is private/reserved,
 		// unless the caller declared this exact host as trusted (or, with
 		// allowPrivateLan, the address is specifically RFC1918).
-		const addresses = await dns.lookup(hostname, { all: true, verbatim: true });
+		const addresses = await (options.pinnedFetch
+			? recentAddresses(hostname)
+			: lookupAddresses(hostname));
 		if (!isTrustedHost(hostname, trustedHosts)) {
 			for (const { address } of addresses) {
 				if (isPrivateIp(address) && !(allowPrivateLan && isPrivateLanIpv4(address))) {
@@ -323,7 +399,7 @@ export async function resolveAndValidateUrl(
 			}
 		}
 
-		return { safe: true };
+		return { safe: true, addresses };
 	} catch (error) {
 		// DNS resolution failure - treat as unsafe (fail-closed)
 		const message = error instanceof Error ? error.message : String(error);
@@ -382,7 +458,7 @@ function isTrustedHost(hostname: string, trustedHosts: readonly string[]): boole
  * attacker-influenced (a `.strm` target, a playlist segment, a provider
  * download link), so validation is not optional. It:
  *  1. runs {@link resolveAndValidateUrl} (scheme, hostname, resolved IP);
- *  2. pins the socket to the exact address that passed, closing the
+ *  2. pins the socket to the exact addresses that passed, closing the
  *     resolve-then-connect rebinding window;
  *  3. aborts on timeout and forwards the caller's signal.
  *
@@ -417,9 +493,10 @@ export async function fetchWithTimeout(
 		target.origin === trustedPrivateOrigin && !target.username && !target.password
 			? target.hostname
 			: undefined;
-	const validation = await resolveAndValidateUrl(url, {
+	const validation = await checkUrl(url, {
 		trustedHosts: trustedHost ? [trustedHost] : undefined,
-		allowPrivateLan
+		allowPrivateLan,
+		pinnedFetch: true
 	});
 	if (!validation.safe) {
 		throw new UnsafeUrlError(validation.reason ?? 'URL rejected by SSRF policy');
@@ -450,30 +527,35 @@ export async function fetchWithTimeout(
 			return await fetch(url, { ...request, redirect, signal });
 		}
 
-		// Hostname: resolve, then pin the connection to the address that passed.
+		// Hostname: pin the connection to the addresses that passed.
 		// The Agent MUST come from the same undici copy as the fetch that uses
 		// it - Node's global fetch is the *bundled* undici, whose Dispatcher
 		// interface differs from the npm package's, and mixing them fails at
 		// connect time with `invalid onRequestStart method`.
 		const { Agent, fetch: undiciFetch } = await import('undici');
 
-		const addresses = await dns.lookup(hostname, { all: true, verbatim: true });
-		const pinned = addresses[0];
-		if (!pinned) {
+		const resolved = validation.addresses ?? [];
+		if (resolved.length === 0) {
 			throw new UnsafeUrlError(`No address resolved for '${hostname}'`);
 		}
-		// The validation lookup and this one are two separate DNS queries: a
-		// rebinding hostname can answer with a public address to pass
-		// resolveAndValidateUrl and a private one for the connection. The socket
-		// is pinned to this address, so validating the pinned value is what
-		// actually closes the window.
-		if (!isAllowedAddress(pinned.address)) {
-			throw new UnsafeUrlError(`Hostname '${hostname}' resolved to private IP: ${pinned.address}`);
+		// The connection must not do a lookup of its own: a rebinding hostname can
+		// answer with a public address to pass the check and a private one for the
+		// connection. It gets the addresses that were checked. A trusted host was
+		// not judged by them, so what is off limits even for it is left out here.
+		const pinned = resolved.filter(({ address }) => isAllowedAddress(address));
+		if (pinned.length === 0) {
+			throw new UnsafeUrlError(
+				`Hostname '${hostname}' resolved to private IP: ${resolved[0]!.address}`
+			);
 		}
 		const agent = new Agent({
 			connect: {
-				lookup: (_lookupHost, _lookupOptions, callback) => {
-					callback(null, [{ address: pinned.address, family: pinned.family }]);
+				autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_TIMEOUT_MS,
+				// All of them, so that Node can go on to the next one when the first
+				// does not answer. It asks for a single one when told not to do that.
+				lookup: (_lookupHost, { all }, callback) => {
+					if (all) callback(null, pinned);
+					else callback(null, pinned[0]!.address, pinned[0]!.family);
 				}
 			}
 		});
@@ -492,7 +574,9 @@ export async function fetchWithTimeout(
 			response = (await undiciFetch(url, init)) as unknown as Response;
 		} catch (error) {
 			// No response means no body to wait for: release the agent's sockets
-			// now instead of leaving them to its idle timers.
+			// now instead of leaving them to its idle timers. The host may have
+			// moved to another address: ask for it again the next time.
+			answers.delete(hostname);
 			void agent.destroy().catch(() => {});
 			throw error;
 		}

@@ -293,7 +293,8 @@ describe('Live TV segment proxy', () => {
 		expect(response.status).toBe(403);
 		expect(fetchWithTimeoutMock).toHaveBeenCalledTimes(1);
 		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith('http://127.0.0.1:8080/private.ts', {
-			allowPrivateLan: false
+			allowPrivateLan: false,
+			pinnedFetch: true
 		});
 	});
 
@@ -391,7 +392,10 @@ describe('Live TV segment proxy', () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.get('Content-Type')).toBe('application/vnd.apple.mpegurl');
 		expect(response.headers.get('Content-Length')).toBe('128');
-		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(sourceUrl, { allowPrivateLan: false });
+		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(sourceUrl, {
+			allowPrivateLan: false,
+			pinnedFetch: true
+		});
 		expect(fetchWithTimeoutMock).toHaveBeenCalledWith(
 			sourceUrl,
 			expect.objectContaining({ method: 'HEAD' }),
@@ -434,7 +438,10 @@ describe('Live TV segment proxy', () => {
 		} as Parameters<typeof HEAD>[0]);
 
 		expect(response.status).toBe(403);
-		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateUrl, { allowPrivateLan: false });
+		expect(resolveAndValidateUrlMock).toHaveBeenCalledWith(privateUrl, {
+			allowPrivateLan: false,
+			pinnedFetch: true
+		});
 	});
 
 	it('writes a nested playlist with addresses relative to itself', async () => {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexerRecord } from '#lib/server/db/schema.js';
 import { yamlDefinitionSchema } from '../schema/yamlDefinition';
+import { clearLookupAnswersForTests } from '#lib/server/http/ssrf-protection.js';
 import { UnifiedIndexer } from './UnifiedIndexer';
 
 const { dnsLookup, undiciFetch } = vi.hoisted(() => ({
@@ -58,6 +59,7 @@ function createIndexer(configuredUrl = baseUrl, aggregate = false): UnifiedIndex
 
 describe('Prowlarr download URL policy', () => {
 	beforeEach(() => {
+		clearLookupAnswersForTests();
 		undiciFetch.mockReset();
 		dnsLookup
 			.mockReset()

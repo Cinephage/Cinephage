@@ -1,6 +1,7 @@
-import { getEventListeners } from 'node:events';
+import { getEventListeners, once } from 'node:events';
 import { createServer, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo, type LookupFunction, type Socket } from 'node:net';
+import { Worker } from 'node:worker_threads';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const dnsLookupMock = vi.hoisted(() => vi.fn());
@@ -9,7 +10,13 @@ vi.mock('node:dns', () => ({
 	promises: { lookup: dnsLookupMock }
 }));
 
-import { fetchWithTimeout, isPrivateIp, resolveAndValidateUrl } from './ssrf-protection';
+import {
+	clearLookupAnswersForTests,
+	fetchWithTimeout,
+	isPrivateIp,
+	resolveAndValidateUrl,
+	type UrlValidationOptions
+} from './ssrf-protection';
 
 describe('fetchWithTimeout signal handling', () => {
 	afterEach(() => {
@@ -166,7 +173,7 @@ describe('fetchWithTimeout signal handling', () => {
 							cb: (err: null, addresses: Array<{ address: string; family: number }>) => void
 						) => void;
 					}
-				).lookup('public.example', {}, (err, addresses) => resolve({ err, addresses }));
+				).lookup('public.example', { all: true }, (err, addresses) => resolve({ err, addresses }));
 			})) as { err: null; addresses: Array<{ address: string; family: number }> };
 			expect(lookupResult.err).toBeNull();
 			expect(lookupResult.addresses).toEqual([{ address: '93.184.216.34', family: 4 }]);
@@ -179,36 +186,6 @@ describe('fetchWithTimeout signal handling', () => {
 			// Let the deferred close (fire-and-forget) run.
 			await new Promise((resolve) => setTimeout(resolve, 0));
 			expect(agent!.closed).toBe(true);
-		} finally {
-			vi.doUnmock('undici');
-			vi.resetModules();
-		}
-	});
-
-	it('rejects a hostname that rebinds to a private address between lookups', async () => {
-		// resolveAndValidateUrl does its own lookup; the pinned lookup below is a
-		// second query. A rebinding hostname answers public first and private
-		// second - the connection is pinned to the second answer, so it must be
-		// validated too.
-		dnsLookupMock
-			.mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }])
-			.mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }]);
-		const undiciFetch = vi.fn(async () => new Response('should not be called'));
-		vi.doMock('undici', () => ({
-			fetch: undiciFetch,
-			Agent: class {
-				async close() {}
-				async destroy() {}
-			}
-		}));
-
-		try {
-			vi.resetModules();
-			const { fetchWithTimeout: fetchWithTimeoutFresh } = await import('./ssrf-protection');
-			await expect(fetchWithTimeoutFresh('https://rebind.example/stream', {})).rejects.toThrow(
-				'resolved to private IP'
-			);
-			expect(undiciFetch).not.toHaveBeenCalled();
 		} finally {
 			vi.doUnmock('undici');
 			vi.resetModules();
@@ -382,6 +359,405 @@ describe('fetchWithTimeout after the headers', () => {
 			setTimer.mockRestore();
 			clearTimer.mockRestore();
 		}
+	});
+});
+
+describe('fetchWithTimeout lookups', () => {
+	const PUBLIC = { address: '93.184.216.34', family: 4 };
+	const OTHER_PUBLIC = { address: '93.184.216.35', family: 4 };
+	const LOOPBACK = { address: '127.0.0.1', family: 4 };
+	const LIFETIME_MS = 30_000;
+
+	type PinnedLookup = (
+		host: string,
+		options: { all: boolean },
+		callback: (error: null, found: string | Array<{ address: string; family: number }>) => void
+	) => void;
+
+	const undiciFetch = vi.fn(async (_url: string) => new Response('ok'));
+	/** The addresses that each agent may connect to. */
+	let pinned: string[][];
+	/** How long each may try one of several addresses. */
+	let attemptTimeouts: Array<number | undefined>;
+	/** What each gets that asks for a single one. */
+	let single: string[];
+	let http: typeof import('./ssrf-protection');
+
+	const get = async (url: string, options: Parameters<typeof fetchWithTimeout>[1] = {}) =>
+		(await http.fetchWithTimeout(url, options)).text();
+
+	beforeEach(async () => {
+		vi.useFakeTimers({ toFake: ['performance'] });
+		dnsLookupMock.mockReset().mockResolvedValue([PUBLIC]);
+		undiciFetch.mockReset().mockImplementation(async () => new Response('ok'));
+		pinned = [];
+		single = [];
+		attemptTimeouts = [];
+		vi.doMock('undici', () => ({
+			fetch: undiciFetch,
+			Agent: class {
+				constructor({
+					connect
+				}: {
+					connect: { lookup: PinnedLookup; autoSelectFamilyAttemptTimeout?: number };
+				}) {
+					attemptTimeouts.push(connect.autoSelectFamilyAttemptTimeout);
+					connect.lookup('ignored', { all: true }, (_error, found) => {
+						if (typeof found !== 'string') pinned.push(found.map(({ address }) => address));
+					});
+					connect.lookup('ignored', { all: false }, (_error, found) => {
+						if (typeof found === 'string') single.push(found);
+					});
+				}
+				async close() {}
+				async destroy() {}
+			}
+		}));
+		vi.resetModules();
+		http = await import('./ssrf-protection');
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.doUnmock('undici');
+		vi.resetModules();
+		dnsLookupMock.mockReset();
+	});
+
+	it('asks once for a host that is fetched again and again', async () => {
+		for (let second = 0; second < 30; second++) {
+			await get(`https://public.example/${second}.ts`);
+			vi.advanceTimersByTime(999);
+		}
+
+		expect(undiciFetch).toHaveBeenCalledTimes(30);
+		expect(dnsLookupMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('asks again when the answer has expired, however often it was used', async () => {
+		await get('https://public.example/1.ts');
+		vi.advanceTimersByTime(LIFETIME_MS - 1);
+		await get('https://public.example/2.ts');
+		expect(dnsLookupMock).toHaveBeenCalledTimes(1);
+
+		vi.advanceTimersByTime(1);
+		await get('https://public.example/3.ts');
+		expect(dnsLookupMock).toHaveBeenCalledTimes(2);
+	});
+
+	it('shares one lookup between requests that start together', async () => {
+		await Promise.all([1, 2, 3, 4, 5].map((n) => get(`https://public.example/${n}.ts`)));
+
+		expect(undiciFetch).toHaveBeenCalledTimes(5);
+		expect(dnsLookupMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('remembers a limited number of hosts and drops the oldest first', async () => {
+		for (let host = 0; host <= 256; host++) await get(`https://host-${host}.example/`);
+		dnsLookupMock.mockClear();
+
+		await get('https://host-1.example/');
+		await get('https://host-256.example/');
+		expect(dnsLookupMock).not.toHaveBeenCalled();
+		await get('https://host-0.example/');
+		expect(dnsLookupMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('counts a host that was asked for again as a new one', async () => {
+		await get('https://renewed.example/');
+		await get('https://old.example/');
+		vi.advanceTimersByTime(LIFETIME_MS);
+		await get('https://renewed.example/');
+		for (let host = 0; host < 255; host++) await get(`https://host-${host}.example/`);
+		dnsLookupMock.mockClear();
+
+		await get('https://renewed.example/');
+
+		expect(dnsLookupMock).not.toHaveBeenCalled();
+	});
+
+	it('keeps a newer answer when an old lookup fails late', async () => {
+		let fail: (error: Error) => void = () => {};
+		dnsLookupMock.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)));
+		const old = get('https://public.example/1.ts');
+		vi.advanceTimersByTime(LIFETIME_MS);
+		await get('https://public.example/2.ts');
+		fail(new Error('ETIMEOUT'));
+		await expect(old).rejects.toThrow('ETIMEOUT');
+
+		await get('https://public.example/3.ts');
+
+		expect(dnsLookupMock).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([
+		['failed', () => dnsLookupMock.mockRejectedValueOnce(new Error('EAI_AGAIN'))],
+		['found nothing', () => dnsLookupMock.mockResolvedValueOnce([])]
+	])('does not remember a lookup that %s', async (_what, failOnce) => {
+		failOnce();
+		await expect(get('https://public.example/')).rejects.toBeInstanceOf(http.UnsafeUrlError);
+		expect(undiciFetch).not.toHaveBeenCalled();
+
+		await expect(get('https://public.example/')).resolves.toBe('ok');
+	});
+
+	it('asks again after a request that got no response', async () => {
+		await get('https://public.example/1.ts');
+		undiciFetch.mockRejectedValueOnce(new TypeError('fetch failed'));
+		await expect(get('https://public.example/2.ts')).rejects.toThrow('fetch failed');
+		dnsLookupMock.mockResolvedValue([OTHER_PUBLIC]);
+
+		await get('https://public.example/3.ts');
+
+		expect(pinned).toEqual([['93.184.216.34'], ['93.184.216.34'], ['93.184.216.35']]);
+	});
+
+	it('forgets only the host of a request that got no response', async () => {
+		await get('https://public.example/1.ts');
+		undiciFetch.mockRejectedValueOnce(new TypeError('fetch failed'));
+		await expect(get('https://broken.example/')).rejects.toThrow('fetch failed');
+		dnsLookupMock.mockClear();
+
+		await get('https://public.example/2.ts');
+
+		expect(dnsLookupMock).not.toHaveBeenCalled();
+	});
+
+	it('counts the time from the question, not from a late answer', async () => {
+		let answer: (addresses: unknown) => void = () => {};
+		dnsLookupMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+		const first = get('https://public.example/1.ts');
+		vi.advanceTimersByTime(LIFETIME_MS - 1);
+		answer([PUBLIC]);
+		await first;
+		await get('https://public.example/2.ts');
+		expect(dnsLookupMock).toHaveBeenCalledTimes(1);
+
+		vi.advanceTimersByTime(1);
+		await get('https://public.example/3.ts');
+		expect(dnsLookupMock).toHaveBeenCalledTimes(2);
+	});
+
+	it('connects to the addresses that were checked, whatever a second lookup would say', async () => {
+		dnsLookupMock.mockResolvedValueOnce([PUBLIC]).mockResolvedValue([LOOPBACK]);
+
+		await get('https://rebind.example/1.ts');
+		await get('https://rebind.example/2.ts');
+
+		expect(pinned).toEqual([['93.184.216.34'], ['93.184.216.34']]);
+	});
+
+	it('rejects a hostname that rebinds to a private address once its answer expired', async () => {
+		dnsLookupMock.mockResolvedValueOnce([PUBLIC]).mockResolvedValue([LOOPBACK]);
+		await get('https://rebind.example/1.ts');
+		vi.advanceTimersByTime(LIFETIME_MS);
+
+		await expect(get('https://rebind.example/2.ts')).rejects.toThrow('resolves to private IP');
+		await expect(get('https://rebind.example/3.ts')).rejects.toThrow('resolves to private IP');
+		expect(undiciFetch).toHaveBeenCalledTimes(1);
+	});
+
+	it('rejects a hostname when any of its addresses is private', async () => {
+		dnsLookupMock.mockResolvedValue([PUBLIC, LOOPBACK]);
+
+		await expect(get('https://mixed.example/')).rejects.toThrow('resolves to private IP');
+		expect(undiciFetch).not.toHaveBeenCalled();
+	});
+
+	it('hands over all addresses in the order of the resolver', async () => {
+		dnsLookupMock.mockResolvedValue([OTHER_PUBLIC, { address: '2a00::1', family: 6 }, PUBLIC]);
+
+		await get('https://many.example/');
+
+		expect(pinned).toEqual([['93.184.216.35', '2a00::1', '93.184.216.34']]);
+		expect(single).toEqual(['93.184.216.35']);
+	});
+
+	it('gives a lost packet the time to be sent again before the next address', async () => {
+		await get('https://public.example/');
+
+		expect(attemptTimeouts).toEqual([1_500]);
+	});
+
+	it('leaves out what is off limits even for a trusted origin', async () => {
+		const trusted = { trustedPrivateOrigin: 'http://tuner.example' };
+		dnsLookupMock.mockResolvedValueOnce([
+			LOOPBACK,
+			{ address: '169.254.169.254', family: 4 },
+			{ address: 'fe80::1', family: 6 },
+			PUBLIC,
+			OTHER_PUBLIC
+		]);
+		await get('http://tuner.example/', trusted);
+		expect(pinned).toEqual([['93.184.216.34', '93.184.216.35']]);
+		expect(single).toEqual(['93.184.216.34']);
+
+		vi.advanceTimersByTime(LIFETIME_MS);
+		dnsLookupMock.mockResolvedValueOnce([LOOPBACK]);
+		await expect(get('http://tuner.example/', trusted)).rejects.toThrow('resolved to private IP');
+		expect(undiciFetch).toHaveBeenCalledTimes(1);
+	});
+
+	it('judges an answer again after a request for a trusted origin', async () => {
+		dnsLookupMock.mockResolvedValue([LOOPBACK, PUBLIC]);
+		const url = 'http://tuner.example/';
+
+		await expect(get(url, { trustedPrivateOrigin: 'http://tuner.example' })).resolves.toBe('ok');
+		await expect(get(url)).rejects.toThrow('resolves to private IP');
+
+		expect(undiciFetch).toHaveBeenCalledTimes(1);
+		expect(dnsLookupMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('shares the answer with a check for a pinned fetch only', async () => {
+		const url = 'https://public.example/1.ts';
+		await http.resolveAndValidateUrl(url, { pinnedFetch: true });
+		await get(url);
+		expect(dnsLookupMock).toHaveBeenCalledTimes(1);
+
+		// Something else connects after this one, with a lookup of its own.
+		dnsLookupMock.mockResolvedValue([LOOPBACK]);
+		await expect(http.resolveAndValidateUrl(url)).resolves.toMatchObject({ safe: false });
+	});
+});
+
+describe('fetchWithTimeout connecting to one of several addresses', () => {
+	let server: Server;
+	let port: number;
+	let fetchFresh: typeof fetchWithTimeout;
+	/** What the helper is told by Node's connect; `false` asks for a single address. */
+	let autoSelectFamily: boolean;
+
+	/** Leads the public addresses to this machine. The server listens on 127.0.0.1 only. */
+	const LOCAL: Record<string, string> = {
+		'2a00::1': '::1',
+		'93.184.216.34': '127.0.0.1',
+		'93.184.216.35': '127.0.0.2'
+	};
+
+	beforeEach(async () => {
+		server = createServer((_request, response) => void response.end('ok'));
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		port = (server.address() as AddressInfo).port;
+		const undici = await vi.importActual<typeof import('undici')>('undici');
+		vi.doMock('undici', () => ({
+			fetch: undici.fetch,
+			Agent: class extends undici.Agent {
+				constructor(options: { connect: { lookup: LookupFunction } }) {
+					const lookup: LookupFunction = (host, lookupOptions, callback) =>
+						options.connect.lookup(host, lookupOptions, (error, found, family) =>
+							Array.isArray(found)
+								? callback(
+										error,
+										found.map((one) => ({ ...one, address: LOCAL[one.address]! }))
+									)
+								: callback(error, LOCAL[found]!, family)
+						);
+					super({ connect: { ...options.connect, lookup, autoSelectFamily } });
+				}
+			}
+		}));
+		vi.resetModules();
+		fetchFresh = (await import('./ssrf-protection')).fetchWithTimeout;
+	});
+
+	afterEach(async () => {
+		vi.doUnmock('undici');
+		vi.resetModules();
+		dnsLookupMock.mockReset();
+		server.closeAllConnections();
+		await new Promise((resolve) => server.close(resolve));
+	});
+
+	it('goes on to the next address when the first cannot be reached', async () => {
+		autoSelectFamily = true;
+		dnsLookupMock.mockResolvedValue([
+			{ address: '2a00::1', family: 6 },
+			{ address: '93.184.216.34', family: 4 }
+		]);
+
+		const response = await fetchFresh(`http://two.example:${port}/`, {});
+
+		expect(await response.text()).toBe('ok');
+	});
+
+	it('gives a single address when it is asked for one', async () => {
+		autoSelectFamily = false;
+		dnsLookupMock.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+
+		const response = await fetchFresh(`http://one.example:${port}/`, {});
+
+		expect(await response.text()).toBe('ok');
+	});
+
+	// Linux drops the first packet of a connection when the queue of the server is
+	// full, and the client sends it again after one second. A thread that does not
+	// take connections until it is told to stands for a server far away.
+	describe.runIf(process.platform === 'linux')('that loses the first packet', () => {
+		let worker: Worker;
+		let fillers: Socket[];
+		let gate: Int32Array;
+
+		const open = () => {
+			Atomics.store(gate, 0, 1);
+			Atomics.notify(gate, 0);
+		};
+
+		async function listenWithFullQueue(host: string, onPort: number): Promise<number> {
+			gate = new Int32Array(new SharedArrayBuffer(4));
+			worker = new Worker(
+				`const { parentPort, workerData } = require('node:worker_threads');
+				const server = require('node:http').createServer((_request, response) => response.end('slow'));
+				server.listen({ host: workerData.host, port: workerData.port, backlog: 1 }, () => {
+					parentPort.postMessage(server.address().port);
+					Atomics.wait(workerData.gate, 0, 0);
+				});`,
+				{ eval: true, workerData: { host, port: onPort, gate } }
+			);
+			const [listening] = (await once(worker, 'message')) as [number];
+			fillers = Array.from({ length: 4 }, () => connect(listening, host).on('error', () => {}));
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			return listening;
+		}
+
+		afterEach(async () => {
+			for (const socket of fillers) socket.destroy();
+			open();
+			await worker.terminate();
+		});
+
+		it('waits for it when the next address is of no use', async ({ skip }) => {
+			autoSelectFamily = true;
+			const slowPort = await listenWithFullQueue('127.0.0.1', 0);
+			dnsLookupMock.mockResolvedValue([
+				{ address: '93.184.216.34', family: 4 },
+				{ address: '2a00::1', family: 6 }
+			]);
+			const started = performance.now();
+
+			const pending = fetchFresh(`http://two.example:${slowPort}/`, {});
+			setTimeout(open, 200);
+
+			expect(await (await pending).text()).toBe('slow');
+			if (performance.now() - started < 600) skip('No packet was lost, so this showed nothing');
+		});
+
+		it('goes on to the next address when it stays silent', async () => {
+			autoSelectFamily = true;
+			await listenWithFullQueue('127.0.0.2', port);
+			dnsLookupMock.mockResolvedValue([
+				{ address: '93.184.216.35', family: 4 },
+				{ address: '93.184.216.34', family: 4 }
+			]);
+			const started = performance.now();
+
+			const response = await fetchFresh(`http://two.example:${port}/`, {});
+
+			expect(await response.text()).toBe('ok');
+			const elapsed = performance.now() - started;
+			expect(elapsed).toBeGreaterThan(1_200);
+			expect(elapsed).toBeLessThan(5_000);
+		});
 	});
 });
 
@@ -600,6 +976,16 @@ describe('resolveAndValidateUrl allowPrivateLan', () => {
 		await expect(
 			resolveAndValidateUrl('http://tuner.local:8080/stream', { allowPrivateLan: true })
 		).resolves.toEqual({ safe: true });
+
+		// The remembered answer is judged again for a request that is not allowed this.
+		clearLookupAnswersForTests();
+		dnsLookupMock.mockClear();
+		const check = (options: UrlValidationOptions) =>
+			resolveAndValidateUrl('http://tuner.local:8080/stream', { ...options, pinnedFetch: true });
+		await expect(check({ allowPrivateLan: true })).resolves.toEqual({ safe: true });
+		await expect(check({})).resolves.toMatchObject({ safe: false });
+		await expect(check({ allowPrivateLan: true })).resolves.toEqual({ safe: true });
+		expect(dnsLookupMock).toHaveBeenCalledTimes(1);
 	});
 
 	it('still blocks loopback even when allowPrivateLan is set', async () => {

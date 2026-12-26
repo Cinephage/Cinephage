@@ -42,7 +42,7 @@ export const GET: RequestHandler = async ({ url }) => {
 
 	try {
 		// SSRF protection (with DNS resolution)
-		const safetyCheck = await resolveAndValidateUrl(decodedUrl);
+		const safetyCheck = await resolveAndValidateUrl(decodedUrl, { pinnedFetch: true });
 		if (!safetyCheck.safe) {
 			logger.warn(
 				{
@@ -98,7 +98,9 @@ export const GET: RequestHandler = async ({ url }) => {
 				const location = response.headers.get('location');
 				if (location) {
 					const redirectUrl = new URL(location, currentUrl).toString();
-					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl);
+					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, {
+						pinnedFetch: true
+					});
 					if (!redirectSafetyCheck.safe) {
 						return new Response(
 							JSON.stringify({
