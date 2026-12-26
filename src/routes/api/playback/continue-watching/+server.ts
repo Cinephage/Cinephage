@@ -7,6 +7,7 @@
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { listContinueWatching } from '#lib/server/playback/continue-watching.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -20,7 +21,7 @@ export const GET: RequestHandler = async (event) => {
 	const parsed = rawLimit !== null ? Number.parseInt(rawLimit, 10) : DEFAULT_LIMIT;
 	const limit = Number.isFinite(parsed) ? Math.min(MAX_LIMIT, Math.max(1, parsed)) : DEFAULT_LIMIT;
 	try {
-		const items = await listContinueWatching(user.id, limit);
+		const items = await listContinueWatching(user.id, limit, hiddenLibrariesFor(user));
 		return Response.json({ items });
 	} catch {
 		return Response.json(

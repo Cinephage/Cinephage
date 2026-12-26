@@ -25,6 +25,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 const { getRequestStateMap, annotateRequestState } = await import('./status.js');
 
 const VIEWER_ID = 'viewer-1';
+const VIEWER = { id: VIEWER_ID, role: 'user' };
 const OTHER_ID = 'other-1';
 
 function insertRequest(input: {
@@ -65,7 +66,7 @@ beforeEach(() => {
 
 describe('getRequestStateMap', () => {
 	it('returns none for ids without requests', async () => {
-		const map = await getRequestStateMap([1, 2], 'movie', VIEWER_ID);
+		const map = await getRequestStateMap([1, 2], 'movie', VIEWER);
 		expect(map[1]).toEqual({ requested: 'none', requestId: null, ownRequestId: null });
 		expect(map[2]).toEqual({ requested: 'none', requestId: null, ownRequestId: null });
 	});
@@ -79,7 +80,7 @@ describe('getRequestStateMap', () => {
 			requestedBy: VIEWER_ID
 		});
 
-		const map = await getRequestStateMap([10, 11], 'movie', VIEWER_ID);
+		const map = await getRequestStateMap([10, 11], 'movie', VIEWER);
 		expect(map[10].requested).toBe('pending');
 		expect(map[11].requested).toBe('approved');
 	});
@@ -101,7 +102,7 @@ describe('getRequestStateMap', () => {
 		insertRequest({ tmdbId: 31, mediaType: 'movie', status: 'expired', requestedBy: VIEWER_ID });
 		insertRequest({ tmdbId: 32, mediaType: 'movie', status: 'cancelled', requestedBy: VIEWER_ID });
 
-		const map = await getRequestStateMap([30, 31, 32], 'movie', VIEWER_ID);
+		const map = await getRequestStateMap([30, 31, 32], 'movie', VIEWER);
 		for (const id of [30, 31, 32]) {
 			expect(map[id]).toEqual({ requested: 'none', requestId: null, ownRequestId: null });
 		}
@@ -111,7 +112,7 @@ describe('getRequestStateMap', () => {
 		insertRequest({ tmdbId: 40, mediaType: 'movie', status: 'pending', requestedBy: VIEWER_ID });
 		insertRequest({ tmdbId: 41, mediaType: 'movie', status: 'pending', requestedBy: OTHER_ID });
 
-		const own = await getRequestStateMap([40, 41], 'movie', VIEWER_ID);
+		const own = await getRequestStateMap([40, 41], 'movie', VIEWER);
 		expect(own[40].ownRequestId).not.toBeNull();
 		expect(own[41].ownRequestId).toBeNull();
 		// Someone else's active request still badges the title.
@@ -125,7 +126,7 @@ describe('getRequestStateMap', () => {
 		insertRequest({ tmdbId: 50, mediaType: 'series', status: 'pending', requestedBy: VIEWER_ID });
 		insertRequest({ tmdbId: 50, mediaType: 'movie', status: 'pending', requestedBy: OTHER_ID });
 
-		const tv = await getRequestStateMap([50], 'tv', VIEWER_ID);
+		const tv = await getRequestStateMap([50], 'tv', VIEWER);
 		expect(tv[50].requested).toBe('pending');
 		expect(tv[50].ownRequestId).not.toBeNull();
 
@@ -142,7 +143,7 @@ describe('annotateRequestState', () => {
 			{ id: 60, title: 'Requested' },
 			{ id: 61, title: 'Plain' }
 		];
-		const annotated = await annotateRequestState(items, 'movie', VIEWER_ID);
+		const annotated = await annotateRequestState(items, 'movie', VIEWER);
 		expect(annotated[0]).toMatchObject({
 			id: 60,
 			title: 'Requested',
@@ -153,6 +154,6 @@ describe('annotateRequestState', () => {
 	});
 
 	it('returns an empty array untouched', async () => {
-		expect(await annotateRequestState([], 'movie', VIEWER_ID)).toEqual([]);
+		expect(await annotateRequestState([], 'movie', VIEWER)).toEqual([]);
 	});
 });

@@ -31,6 +31,11 @@ import {
 import { cancelQueuedDownloads } from '#lib/server/library/library-removal.js';
 import { musicBrainz, pickPrimaryRelease } from './musicbrainz.js';
 import type { MusicArtistRef, MusicRelease, MusicReleaseGroup, MusicTrack } from './types.js';
+import {
+	NOTHING_HIDDEN,
+	visibleAlbum,
+	type HiddenLibraries
+} from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'MusicAlbumService', logDomain: 'system' });
 
@@ -1174,7 +1179,11 @@ export class MusicAlbumService {
 	 * narrows it to one artist's discography for the artist page.
 	 */
 	listAlbums(
-		options: { libraryId?: string | null; artistId?: string | null } = {}
+		options: {
+			libraryId?: string | null;
+			artistId?: string | null;
+			hidden?: HiddenLibraries;
+		} = {}
 	): AlbumSummary[] {
 		const base = db
 			.select({
@@ -1204,16 +1213,14 @@ export class MusicAlbumService {
 			.innerJoin(mediaItems, eq(mediaItems.id, albums.mediaItemId))
 			.leftJoin(trackFiles, eq(trackFiles.albumId, albums.id));
 
-		const rows = (
-			options.libraryId || options.artistId
-				? base.where(
-						and(
-							options.libraryId ? eq(albums.libraryId, options.libraryId) : undefined,
-							options.artistId ? eq(albums.artistId, options.artistId) : undefined
-						)
-					)
-				: base
-		)
+		const rows = base
+			.where(
+				and(
+					options.libraryId ? eq(albums.libraryId, options.libraryId) : undefined,
+					options.artistId ? eq(albums.artistId, options.artistId) : undefined,
+					visibleAlbum(options.hidden ?? NOTHING_HIDDEN)
+				)
+			)
 			.groupBy(albums.id)
 			.orderBy(asc(artists.name), asc(albums.year), asc(albums.title))
 			.all();
@@ -1232,7 +1239,7 @@ export class MusicAlbumService {
 	 * showing" condition as the subquery `listArtistsPage` embeds per row, as
 	 * a standalone lookup for the single-artist image route.
 	 */
-	firstAlbumWithCover(artistId: string): string | null {
+	firstAlbumWithCover(artistId: string, hidden: HiddenLibraries = NOTHING_HIDDEN): string | null {
 		return (
 			db
 				.select({ id: albums.id })
@@ -1241,6 +1248,7 @@ export class MusicAlbumService {
 				.where(
 					and(
 						eq(albums.artistId, artistId),
+						visibleAlbum(hidden),
 						sql`(${albums.coverPath} is not null or ${albums.releaseMbid} is not null or json_extract(${mediaItems.providerRefs}, '$.deezer') is not null)`
 					)
 				)
@@ -1346,7 +1354,11 @@ export class MusicAlbumService {
 	}
 
 	/** The header counts, without loading a row. */
-	countLibrary(): { albums: number; missing: number; monitored: number } {
+	countLibrary(hidden: HiddenLibraries = NOTHING_HIDDEN): {
+		albums: number;
+		missing: number;
+		monitored: number;
+	} {
 		const row = db
 			.select({
 				albums: count(),
@@ -1354,6 +1366,7 @@ export class MusicAlbumService {
 				monitored: sql<number>`sum(case when ${albums.monitored} = 1 then 1 else 0 end)`
 			})
 			.from(albums)
+			.where(visibleAlbum(hidden))
 			.get();
 		return {
 			albums: row?.albums ?? 0,

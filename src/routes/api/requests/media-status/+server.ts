@@ -14,6 +14,7 @@ import { movies, requests } from '#lib/server/db/schema.js';
 import { and, eq, inArray } from 'drizzle-orm';
 import { ACTIVE_REQUEST_STATUSES } from '#lib/server/requests/types.js';
 import { getSeriesLibraryState } from '#lib/server/requests/requestable.js';
+import { hiddenLibrariesFor, isTmdbTitleHidden } from '#lib/server/library/visibility.js';
 
 export const GET: RequestHandler = async (event) => {
 	if (!event.locals.user) {
@@ -28,6 +29,24 @@ export const GET: RequestHandler = async (event) => {
 		tmdbIdParam <= 0
 	) {
 		return Response.json({ success: false, error: 'Invalid mediaType or tmdbId' }, { status: 400 });
+	}
+
+	// A hidden title reads as one that is neither there nor asked for.
+	const hidden = isTmdbTitleHidden(mediaType, tmdbIdParam, hiddenLibrariesFor(event.locals.user));
+	if (hidden) {
+		const nothing = { success: true, mediaType, tmdbId: tmdbIdParam, inLibrary: false };
+		return Response.json(
+			mediaType === 'movie'
+				? { ...nothing, active: false, hasFile: false, monitored: false, availableEpisodes: [] }
+				: {
+						...nothing,
+						activeScopes: [],
+						availableEpisodes: [],
+						monitoredEpisodes: [],
+						completeSeasons: [],
+						monitoredSeasons: []
+					}
+		);
 	}
 
 	const activeRows = await db

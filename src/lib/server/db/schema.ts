@@ -4886,6 +4886,23 @@ export const requests = sqliteTable(
 );
 
 /**
+ * Libraries an admin hides from an account. Only what is hidden is stored, so a
+ * new library is visible. Read through `src/lib/server/library/visibility.ts`.
+ */
+export const userHiddenLibraries = sqliteTable(
+	'user_hidden_libraries',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		libraryId: text('library_id')
+			.notNull()
+			.references(() => libraries.id, { onDelete: 'cascade' })
+	},
+	(table) => [primaryKey({ columns: [table.userId, table.libraryId] })]
+);
+
+/**
  * Admin-managed per-user request settings. Deliberately NOT in
  * user_preferences - that table is self-writable by the account owner, and
  * these values (disable, auto-approve grant, quota and quality overrides)

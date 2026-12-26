@@ -48,6 +48,7 @@ import {
 	writeArtist
 } from './catalog-cache.js';
 import { matchPlayableTracks } from './library-overlay.js';
+import type { HiddenLibraries } from '#lib/server/library/visibility.js';
 
 export const MBID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEEZER_ID_RE = /^deezer-(album|artist)-(\d+)$/;
@@ -600,16 +601,19 @@ async function loadAlbumFromMusicBrainz(mbid: string): Promise<MusicAlbumPageDat
 }
 
 /** `/discover/music/<id>`: an MBID, or `deezer-album-<id>` from a browse row. */
-export async function loadAlbumPage(id: string): Promise<MusicAlbumPageData> {
-	return withLibraryState(await loadCatalogAlbumPage(id));
+export async function loadAlbumPage(
+	id: string,
+	hidden?: HiddenLibraries
+): Promise<MusicAlbumPageData> {
+	return withLibraryState(await loadCatalogAlbumPage(id), hidden);
 }
 
 /** Applied after the page cache, so an add or a finished download shows on the next load. */
-function withLibraryState(page: MusicAlbumPageData): MusicAlbumPageData {
+function withLibraryState(page: MusicAlbumPageData, hidden?: HiddenLibraries): MusicAlbumPageData {
 	const { group, release, provider } = page;
 	// A MusicBrainz page borrows Deezer's barcode, possibly from another edition.
 	const fromDeezer = provider === 'deezer';
-	const stored = matchStoredAlbum(storedAlbums(), {
+	const stored = matchStoredAlbum(storedAlbums(hidden), {
 		mbid: group.mbid,
 		deezerId: fromDeezer ? group.deezerId : null,
 		barcode: fromDeezer ? release?.barcode : null,
@@ -788,18 +792,24 @@ async function loadArtistFromMusicBrainz(mbid: string): Promise<MusicArtistPageD
 }
 
 /** `/discover/music/artist/<id>`: an MBID, or `deezer-artist-<id>`. */
-export async function loadArtistPage(id: string): Promise<MusicArtistPageData> {
-	return withArtistLibraryState(await loadCatalogArtistPage(id));
+export async function loadArtistPage(
+	id: string,
+	hidden?: HiddenLibraries
+): Promise<MusicArtistPageData> {
+	return withArtistLibraryState(await loadCatalogArtistPage(id), hidden);
 }
 
 /** Outside the page cache, for the same reason as the album page's. */
-function withArtistLibraryState(page: MusicArtistPageData): MusicArtistPageData {
-	const stored = storedAlbums();
+function withArtistLibraryState(
+	page: MusicArtistPageData,
+	hidden?: HiddenLibraries
+): MusicArtistPageData {
+	const stored = storedAlbums(hidden);
 	const requested = requestedAlbums();
 	const { mbid, name } = page.artist;
 	return {
 		...page,
-		libraryArtistId: findStoredArtist(name, mbid)?.id ?? null,
+		libraryArtistId: findStoredArtist(name, mbid, hidden)?.id ?? null,
 		releaseGroups: page.releaseGroups.map((group) => ({
 			...group,
 			requested:

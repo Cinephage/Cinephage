@@ -2,6 +2,15 @@ import { db } from '#lib/server/db/index.js';
 import type { KindFilter, KindId } from '#lib/media-kinds/registry.js';
 import { movies, series, blockedMedia, requests } from '#lib/server/db/schema.js';
 import { inArray, eq, and, desc } from 'drizzle-orm';
+import {
+	hiddenLibrariesFor,
+	isTmdbTitleHidden,
+	NOTHING_HIDDEN,
+	visibleMovie,
+	visibleSeries,
+	type HiddenLibraries,
+	type Viewer
+} from './visibility.js';
 
 /**
  * Library status for a single TMDB item
@@ -28,11 +37,13 @@ export type LibraryStatusMap = Record<number, LibraryStatus>;
  *
  * @param tmdbIds - Array of TMDB IDs to look up
  * @param mediaType - Optional filter: 'movie', 'tv', or 'all' (default)
+ * @param hidden - Libraries whose titles read as not in the library
  * @returns Map of tmdbId -> LibraryStatus
  */
 export async function getLibraryStatus(
 	tmdbIds: number[],
-	mediaType: KindFilter = 'all'
+	mediaType: KindFilter = 'all',
+	hidden: HiddenLibraries = NOTHING_HIDDEN
 ): Promise<LibraryStatusMap> {
 	if (!Array.isArray(tmdbIds) || tmdbIds.length === 0) {
 		return {};
@@ -64,7 +75,7 @@ export async function getLibraryStatus(
 				physicalReleaseDate: movies.physicalReleaseDate
 			})
 			.from(movies)
-			.where(inArray(movies.tmdbId, uniqueIds));
+			.where(and(inArray(movies.tmdbId, uniqueIds), visibleMovie(hidden)));
 
 		for (const movie of libraryMovies) {
 			statusMap[movie.tmdbId] = {
@@ -90,7 +101,7 @@ export async function getLibraryStatus(
 				episodeFileCount: series.episodeFileCount
 			})
 			.from(series)
-			.where(inArray(series.tmdbId, uniqueIds));
+			.where(and(inArray(series.tmdbId, uniqueIds), visibleSeries(hidden)));
 
 		for (const show of librarySeries) {
 			// For series, hasFile means at least one episode file exists
@@ -114,11 +125,13 @@ export async function getLibraryStatus(
  *
  * @param items - Array of TMDB media items (must have `id` property)
  * @param mediaType - Optional filter for lookup
+ * @param hidden - Libraries whose titles read as not in the library
  * @returns Same array with library status properties added
  */
 export async function enrichWithLibraryStatus<T extends { id: number }>(
 	items: T[],
-	mediaType: KindFilter = 'all'
+	mediaType: KindFilter = 'all',
+	hidden: HiddenLibraries = NOTHING_HIDDEN
 ): Promise<
 	(T & {
 		inLibrary: boolean;
@@ -135,7 +148,7 @@ export async function enrichWithLibraryStatus<T extends { id: number }>(
 	}
 
 	const tmdbIds = items.map((item) => item.id);
-	const statusMap = await getLibraryStatus(tmdbIds, mediaType);
+	const statusMap = await getLibraryStatus(tmdbIds, mediaType, hidden);
 
 	return items.map((item) => {
 		const status = statusMap[item.id];
@@ -234,7 +247,7 @@ const STATE_PRECEDENCE: Record<RequestedState, number> = {
 export async function getRequestStateMap(
 	tmdbIds: number[],
 	mediaType: KindFilter,
-	viewerId: string | null
+	viewer: Viewer | null | undefined
 ): Promise<RequestStateMap> {
 	const uniqueIds = [...new Set(tmdbIds)].slice(0, 500);
 	const map: RequestStateMap = {};
@@ -247,6 +260,7 @@ export async function getRequestStateMap(
 		.select({
 			id: requests.id,
 			tmdbId: requests.tmdbId,
+			mediaType: requests.mediaType,
 			status: requests.status,
 			requestedBy: requests.requestedBy,
 			createdAt: requests.createdAt
@@ -262,8 +276,18 @@ export async function getRequestStateMap(
 		)
 		.orderBy(desc(requests.createdAt));
 
+	const viewerId = viewer?.id ?? null;
+	const hidden = hiddenLibrariesFor(viewer);
 	for (const row of rows) {
 		if (row.tmdbId === null) continue;
+		// Somebody else's request would tell that a hidden title is there.
+		if (
+			row.requestedBy !== viewerId &&
+			row.mediaType !== 'music' &&
+			isTmdbTitleHidden(row.mediaType === 'movie' ? 'movie' : 'series', row.tmdbId, hidden)
+		) {
+			continue;
+		}
 		const state = REQUEST_STATUS_TO_STATE[row.status];
 		if (!state) continue; // declined/expired/cancelled never annotate
 		const current = map[row.tmdbId];
@@ -286,7 +310,7 @@ export async function getRequestStateMap(
 export async function annotateRequestState<T extends { id: number }>(
 	items: T[],
 	mediaType: KindFilter,
-	viewerId: string | null
+	viewer: Viewer | null | undefined
 ): Promise<(T & RequestStateAnnotation)[]> {
 	if (!items || items.length === 0) {
 		return [];
@@ -294,7 +318,7 @@ export async function annotateRequestState<T extends { id: number }>(
 	const stateMap = await getRequestStateMap(
 		items.map((item) => item.id),
 		mediaType,
-		viewerId
+		viewer
 	);
 	return items.map((item) => {
 		const state = stateMap[item.id];

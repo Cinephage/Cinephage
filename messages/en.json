@@ -5925,6 +5925,8 @@
 	"unmatched_pagination_showing": "Showing {start} - {end} of {total} files",
 	"users_accountsDescription": "Admin accounts manage everything; user accounts browse the shared library in read-only mode.",
 	"users_accountsTitle": "Accounts",
+	"users_librariesTitle": "Visible libraries",
+	"users_librariesDescription": "Titles of a library you switch off do not show up for this account, and cannot be played or requested. New libraries are visible.",
 	"users_actionFailed": "Action failed",
 	"users_activeStatus": "Active",
 	"users_backToList": "Back to users",

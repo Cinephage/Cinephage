@@ -81,6 +81,7 @@ export const GET: RequestHandler = async (event) => {
 			: shared
 				? undefined
 				: requester.id,
+		viewer: requester,
 		statuses: statuses.length > 0 ? statuses : undefined,
 		mediaType:
 			mediaTypeParam === 'movie' || mediaTypeParam === 'series' || mediaTypeParam === 'music'

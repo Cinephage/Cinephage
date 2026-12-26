@@ -7,9 +7,10 @@
  * answers as the person types and works without a TMDB key.
  */
 
-import { asc, or, sql, type SQL, type AnyColumn } from 'drizzle-orm';
+import { and, asc, or, sql, type SQL, type AnyColumn } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { movies, series } from '#lib/server/db/schema.js';
+import { NOTHING_HIDDEN, visibleMovie, visibleSeries, type HiddenLibraries } from './visibility.js';
 
 export interface QuickSearchItem {
 	id: string;
@@ -44,7 +45,8 @@ function relevance(title: AnyColumn, query: string, prefix: string): SQL {
 
 export async function searchLibraryTitles(
 	rawQuery: string,
-	limit = QUICK_SEARCH_DEFAULT_LIMIT
+	limit = QUICK_SEARCH_DEFAULT_LIMIT,
+	hidden: HiddenLibraries = NOTHING_HIDDEN
 ): Promise<QuickSearchResult> {
 	const query = rawQuery.trim();
 	if (!query) return { movies: [], series: [] };
@@ -65,7 +67,12 @@ export async function searchLibraryTitles(
 				hasFile: movies.hasFile
 			})
 			.from(movies)
-			.where(or(likeEscaped(movies.title, contains), likeEscaped(movies.originalTitle, contains)))
+			.where(
+				and(
+					or(likeEscaped(movies.title, contains), likeEscaped(movies.originalTitle, contains)),
+					visibleMovie(hidden)
+				)
+			)
 			.orderBy(relevance(movies.title, query, prefix), asc(movies.title))
 			.limit(take),
 		db
@@ -78,7 +85,12 @@ export async function searchLibraryTitles(
 				episodeFileCount: series.episodeFileCount
 			})
 			.from(series)
-			.where(or(likeEscaped(series.title, contains), likeEscaped(series.originalTitle, contains)))
+			.where(
+				and(
+					or(likeEscaped(series.title, contains), likeEscaped(series.originalTitle, contains)),
+					visibleSeries(hidden)
+				)
+			)
 			.orderBy(relevance(series.title, query, prefix), asc(series.title))
 			.limit(take)
 	]);

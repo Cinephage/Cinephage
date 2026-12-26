@@ -17,7 +17,7 @@ export class LibraryStage implements FilterStage<
 	): Promise<T[]> {
 		if (!items || items.length === 0) return items ?? [];
 
-		const enriched = await enrichWithLibraryStatus(items, ctx.mediaType);
+		const enriched = await enrichWithLibraryStatus(items, ctx.mediaType, ctx.hiddenLibraries);
 
 		if (ctx.excludeInLibrary) {
 			return filterInLibrary(enriched, true);

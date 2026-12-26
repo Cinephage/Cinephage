@@ -25,6 +25,11 @@ vi.mock('#lib/server/settings/KeywordBlocklistService.js', () => ({
 	keywordBlocklistService: { getBlockedKeywordIds: vi.fn(async () => []) }
 }));
 
+vi.mock('#lib/server/db/index.js', async () => {
+	const { createTestDb } = await import('../../test/db-helper.js');
+	return createTestDb();
+});
+
 const tvPage = await import('./tv/[id]/+page.server.js');
 const moviePage = await import('./movie/[id]/+page.server.js');
 

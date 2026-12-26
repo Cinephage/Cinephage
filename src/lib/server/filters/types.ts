@@ -1,4 +1,5 @@
 import type { KindFilter } from '#lib/media-kinds/registry.js';
+import type { HiddenLibraries } from '#lib/server/library/visibility.js';
 export interface StageResult {
 	accepted: boolean;
 	reason?: string;
@@ -42,4 +43,6 @@ export interface FilterContext {
 	mediaType: KindFilter;
 	excludeInLibrary?: boolean;
 	skipBlockedMedia?: boolean;
+	/** Libraries whose titles read as not in the library. */
+	hiddenLibraries?: HiddenLibraries;
 }
