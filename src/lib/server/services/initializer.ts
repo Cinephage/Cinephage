@@ -16,6 +16,7 @@ import { qualityFilter } from '#lib/server/quality/index.js';
 import { initializeDatabase } from '#lib/server/db/index.js';
 import { getCaptchaSolver } from '#lib/server/captcha/index.js';
 import { ensureCamoufoxBrowserInBackground } from '#lib/server/captcha/browser/browserProvisioning.js';
+import { getCamoufoxManager } from '#lib/server/captcha/browser/CamoufoxManager.js';
 import { getServiceManager } from '#lib/server/services/service-manager.js';
 import { getNntpManager } from '#lib/server/streaming/usenet/NntpManager.js';
 import { getExtractionCacheManager } from '#lib/server/streaming/nzb/extraction/ExtractionCacheManager.js';
@@ -269,7 +270,9 @@ async function initializeServices(): Promise<void> {
 			// Camoufox launcher provisioned for self-hosted deployments
 			// (see browserProvisioning.ts).
 			setImmediate(() => {
-				void ensureCamoufoxBrowserInBackground();
+				void ensureCamoufoxBrowserInBackground().then(() =>
+					getCamoufoxManager().browserInstalled()
+				);
 			});
 		} catch (error) {
 			logger.error('Failed to initialize services', error);
