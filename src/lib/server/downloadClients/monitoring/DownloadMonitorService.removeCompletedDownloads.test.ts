@@ -157,6 +157,22 @@ beforeEach(async () => {
 });
 
 describe('removeCompletedDownloads', () => {
+	it('moves an imported row to the hash the client reports, so orphan cleanup knows it', async () => {
+		const v1 = 'ed0d0ec4884f2cf3e39d46349ca686b91dc4d3ee';
+		const v2Id = 'e847b9c4d488846abdd8a78ce819f3e3a0aca9ca';
+		const row = await insertQueueRow({ downloadId: v2Id, infoHash: v2Id });
+		const instance = makeInstance(makeDownload({ hash: v1 }));
+
+		await callRemoveCompleted(makeClient(), instance);
+
+		const [after] = await testDb.db
+			.select()
+			.from(downloadQueue)
+			.where(eq(downloadQueue.id, row.id));
+		expect(after).toMatchObject({ downloadId: v1, infoHash: v1, status: 'seeding-imported' });
+		expect(instance.removeDownload).not.toHaveBeenCalled();
+	});
+
 	it('keeps a seeding-imported row whose torrent is still seeding', async () => {
 		const row = await insertQueueRow();
 		const instance = makeInstance(makeDownload({ status: 'seeding', canBeRemoved: false }));
