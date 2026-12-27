@@ -37,7 +37,7 @@ export {
 	type MockIndexer,
 	type MockIndexerManagerFixture
 } from './indexers.js';
-export { makeGrabDecisionContext, makeSearchEligibilityContext } from './filters.js';
+export { makeGrabDecisionContext } from './filters.js';
 export {
 	createTestUser,
 	createTestSession,

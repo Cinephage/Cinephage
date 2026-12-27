@@ -282,9 +282,9 @@ export class SABnzbdClient implements IDownloadClient {
 	private isValidStoragePath(storage: string | undefined, completeDir: string): boolean {
 		if (!storage || storage.length === 0) return false;
 
-		// Normalize paths (remove trailing slashes)
-		const normalizedStorage = storage.replace(/\/+$/, '');
-		const normalizedBase = completeDir.replace(/\/+$/, '');
+		// Normalize paths (SABnzbd on Windows reports backslashes; remove trailing slashes)
+		const normalizedStorage = storage.replace(/\\/g, '/').replace(/\/+$/, '');
+		const normalizedBase = completeDir.replace(/\\/g, '/').replace(/\/+$/, '');
 
 		// Must be longer than base (contains subfolder)
 		if (normalizedStorage.length <= normalizedBase.length) return false;

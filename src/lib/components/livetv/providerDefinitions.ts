@@ -139,10 +139,3 @@ export function getProviderDefinition(
 ): LiveTvProviderDefinition | undefined {
 	return providerDefinitions.find((d) => d.id === id);
 }
-
-/**
- * Get default provider (first in list)
- */
-export function getDefaultProvider(): LiveTvProviderDefinition {
-	return providerDefinitions[0];
-}

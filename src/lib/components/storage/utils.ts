@@ -271,12 +271,6 @@ export type ServerStatus = {
 	lastSyncStatus: string | null;
 };
 
-export const DISK_SEGMENT_STYLES = {
-	cinephage: 'background-color: #0ea5e9;',
-	other: 'background-color: #f59e0b;',
-	free: 'background-color: #22c55e;'
-} as const;
-
 export function libraryHref(
 	item: Pick<LibraryBreakdownItem, 'mediaType' | 'slug' | 'isDefault'>
 ): string {
@@ -312,60 +306,6 @@ export function getStatusBadgeClass(enabled: boolean): string {
 	return enabled
 		? 'border-success/30 bg-success/10 text-success'
 		: 'border-error/30 bg-error/10 text-error';
-}
-
-export function formatPercent(value: number | null | undefined): string {
-	if (value === null || value === undefined) return 'N/A';
-	return `${Math.round(value * 100)}%`;
-}
-
-export function getRootFolderTotalBytes(item: RootFolderBreakdownItem): number | null {
-	if (item.totalSpaceBytes === null || item.totalSpaceBytes === undefined) return null;
-	return item.totalSpaceBytes;
-}
-
-/**
- * Denominator for a folder's usage bar: the filesystem's real size. Tracked
- * bytes + free space is only a fallback - it ignores everything else stored
- * on the volume and overstates the tracked share.
- */
-function getUsageDenominator(item: RootFolderBreakdownItem): number | null {
-	const total = getRootFolderTotalBytes(item);
-	if (total && total > 0) return total;
-	if (item.freeSpaceBytes === null || item.freeSpaceBytes === undefined) return null;
-	const fallback = item.usedBytes + Number(item.freeSpaceBytes);
-	return fallback > 0 ? fallback : null;
-}
-
-export function getUsedRatio(item: RootFolderBreakdownItem): number | null {
-	const totalBytes = getUsageDenominator(item);
-	if (!totalBytes) return null;
-	return Math.min(1, item.usedBytes / totalBytes);
-}
-
-export function getFreeRatio(item: RootFolderBreakdownItem): number | null {
-	if (item.freeSpaceBytes === null || item.freeSpaceBytes === undefined) return null;
-	const totalBytes = getUsageDenominator(item);
-	if (!totalBytes) return null;
-	return Math.min(1, Number(item.freeSpaceBytes) / totalBytes);
-}
-
-export function getNonCinephageUsedBytes(item: RootFolderBreakdownItem): number | null {
-	const totalBytes = getRootFolderTotalBytes(item);
-	if (!totalBytes || item.freeSpaceBytes === null || item.freeSpaceBytes === undefined) return null;
-	return Math.max(0, totalBytes - Number(item.freeSpaceBytes) - item.usedBytes);
-}
-
-export function getNonCinephageRatio(item: RootFolderBreakdownItem): number | null {
-	const totalBytes = getRootFolderTotalBytes(item);
-	const bytes = getNonCinephageUsedBytes(item);
-	if (!totalBytes || bytes === null) return null;
-	return bytes / totalBytes;
-}
-
-export function segmentWidth(ratio: number | null | undefined): string {
-	if (ratio === null || ratio === undefined || ratio <= 0) return '0%';
-	return `${Math.round(ratio * 100)}%`;
 }
 
 export function getRootFolderScanLabel(item: RootFolderBreakdownItem): string {

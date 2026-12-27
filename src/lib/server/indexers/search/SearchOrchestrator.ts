@@ -3829,11 +3829,6 @@ export function getSearchOrchestrator(): SearchOrchestrator {
 	return orchestratorInstance;
 }
 
-/** Reset the singleton (for testing) */
-export function resetSearchOrchestrator(): void {
-	orchestratorInstance = null;
-}
-
 /** Clear all cached search results (call when indexer config changes). */
 export function clearSearchCache(): void {
 	orchestratorInstance?.clearCache();

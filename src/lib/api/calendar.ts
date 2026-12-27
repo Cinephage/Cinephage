@@ -1,5 +1,5 @@
 import { apiGet, apiPut } from './client.js';
-import type { CalendarFeedConfig, CalendarPreferences } from '#lib/validation/schemas.js';
+import type { CalendarFeedConfig } from '#lib/validation/schemas.js';
 
 /**
  * Client-safe mirrors of the calendar payload shapes. Source of truth:
@@ -69,14 +69,6 @@ export async function getUpcoming(): Promise<UpcomingItem[]> {
 	// The endpoint returns a bare array, not the success/error envelope.
 	const response = await apiGet('/api/calendar/upcoming');
 	return response as unknown as UpcomingItem[];
-}
-
-export async function getCalendarPreferences() {
-	return apiGet<{ value: CalendarPreferences }>('/api/user/preferences/calendar');
-}
-
-export async function updateCalendarPreferences(prefs: CalendarPreferences) {
-	return apiPut<{ value: CalendarPreferences }>('/api/user/preferences/calendar', { value: prefs });
 }
 
 /** The account's own calendar-feed subscription (URL + options + usage). */

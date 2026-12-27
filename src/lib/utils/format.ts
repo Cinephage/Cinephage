@@ -77,31 +77,6 @@ export function formatDate(dateString: string, locale: string): string {
 }
 
 /**
- * Format a date string to short format (e.g. "Jun 17, 2026").
- * Prefer formatDisplayDateShort() for user-facing dates.
- */
-export function formatDateShort(dateString: string, locale: string): string {
-	if (!dateString) return '';
-	return new Intl.DateTimeFormat(locale, {
-		year: 'numeric',
-		month: 'short',
-		day: 'numeric'
-	}).format(new Date(dateString));
-}
-
-/**
- * Get display name for a country code (ISO 3166-1)
- */
-export function formatCountry(code: string, locale = 'en-US'): string {
-	if (!code) return '';
-	try {
-		return new Intl.DisplayNames([locale], { type: 'region' }).of(code) || code;
-	} catch {
-		return code;
-	}
-}
-
-/**
  * Format bytes to human-readable string (e.g., "1.5 GB").
  * Returns "0 B" for 0; returns "-" only for null/undefined (missing data).
  */

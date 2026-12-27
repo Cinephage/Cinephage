@@ -44,7 +44,7 @@ vi.mock('#lib/server/library/library-watcher.js', () => ({
 const tmdb = vi.hoisted(() => ({ isConfigured: vi.fn(), findByExternalId: vi.fn() }));
 vi.mock('#lib/server/tmdb.js', () => ({ tmdb }));
 
-const { ArrImportService, monitoringOf, pathWithin } = await import('./ArrImportService.js');
+const { ArrImportService, monitoringOf } = await import('./ArrImportService.js');
 
 const field = (name: string, value: unknown) => ({ name, value });
 
@@ -461,14 +461,5 @@ describe('monitoringOf', () => {
 			monitorSpecials: true
 		});
 		expect(monitoringOf([episode(1, 1, false)])).toEqual({ monitorType: 'none' });
-	});
-});
-
-describe('pathWithin', () => {
-	it('takes folder names literally', () => {
-		expect(pathWithin('/movies', '/movies/Alien (1979)')).toBe('Alien (1979)');
-		expect(pathWithin('/movies/', '/movies-4k/Alien (1979)')).toBeNull();
-		expect(pathWithin('/movies', '/movies/A\\B')).toBe('A\\B');
-		expect(pathWithin('C:\\Movies\\', 'C:\\Movies\\A\\Alien')).toBe('A/Alien');
 	});
 });

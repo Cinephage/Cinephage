@@ -1347,16 +1347,20 @@ describe('the file', () => {
 		}
 	});
 
-	// Root may write anywhere, so there is nothing to see as root.
-	it.skipIf(process.getuid?.() === 0)('says when the folder cannot be written to', async () => {
-		const folder = join(DATA_DIR, 'import', 'seerr');
-		chmodSync(folder, 0o500);
-		try {
-			await expect(preview(FILE)).rejects.toThrow('import folder is not writable');
-		} finally {
-			chmodSync(folder, 0o700);
+	// Root may write anywhere, and on Windows a read-only folder still takes files,
+	// so there is nothing to see in either case.
+	it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+		'says when the folder cannot be written to',
+		async () => {
+			const folder = join(DATA_DIR, 'import', 'seerr');
+			chmodSync(folder, 0o500);
+			try {
+				await expect(preview(FILE)).rejects.toThrow('import folder is not writable');
+			} finally {
+				chmodSync(folder, 0o700);
+			}
 		}
-	});
+	);
 
 	it('takes values of the wrong type for missing ones', async () => {
 		const sqlite = new Database(PATH);

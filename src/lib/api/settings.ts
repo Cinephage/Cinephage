@@ -18,7 +18,6 @@ import type {
 	MediaBrowserServerTest,
 	MediaBrowserServerType,
 	NamingPresetCreate,
-	NamingPresetUpdate,
 	NamingPreview,
 	LibraryClassificationUpdate,
 	BackupImport,
@@ -121,12 +120,6 @@ export type LibraryMutationResponse = {
 
 // --- Naming -----------------------------------------------------------------
 
-export type NamingSettingsResponse = {
-	config: NamingConfigShape;
-	presetSelection: NamingPresetSelection;
-	defaults: NamingConfigShape;
-};
-
 export type NamingSettingsUpdateResponse = {
 	config: NamingConfigShape;
 	presetSelection: NamingPresetSelection;
@@ -211,16 +204,6 @@ export type NamingFormatValidation = {
 
 export type NamingValidateResponse = {
 	results: Record<string, NamingFormatValidation>;
-};
-
-export type NamingTokenInfo = {
-	token: string;
-	description: string;
-};
-
-export type NamingTokensResponse = {
-	tokens: Record<string, NamingTokenInfo[]>;
-	categories: Array<{ id: string; name: string; description: string }>;
 };
 
 // --- Rename -----------------------------------------------------------------
@@ -329,24 +312,12 @@ export type ScoringProfileDeleteResponse = {
 
 // --- TMDB / metadata providers / filters ------------------------------------
 
-export type TmdbSettingsResponse = {
-	hasApiKey: boolean;
-};
-
 export type TmdbSettingsUpdateResponse = {
 	unchanged?: boolean;
 };
 
-export type TvdbSettingsResponse = {
-	hasApiKey: boolean;
-};
-
 export type TvdbSettingsUpdateResponse = {
 	unchanged?: boolean;
-};
-
-export type OmdbSettingsResponse = {
-	hasApiKey: boolean;
 };
 
 export type OmdbSettingsUpdateResponse = {
@@ -428,7 +399,7 @@ export type BackupImportResponse = {
 
 // --- Logs -------------------------------------------------------------------
 
-export type LogSettingsResponse = {
+type LogSettingsResponse = {
 	retentionDays: number;
 	defaultRetentionDays: number;
 	maxRetentionDays: number;
@@ -441,12 +412,6 @@ export type LogSettingsUpdateResponse = {
 	minLevel: CapturedLogLevel;
 };
 
-/** Only the format=json branch returns JSON; the default jsonl branch streams text. */
-export type LogDownloadResponse = {
-	entries: CapturedLogEntry[];
-	total: number;
-};
-
 export type LogHistoryResponse = {
 	entries: CapturedLogEntry[];
 	total: number;
@@ -456,18 +421,6 @@ export type LogHistoryResponse = {
 };
 
 // --- API keys ---------------------------------------------------------------
-
-export type ManagedApiKeyResponse = {
-	id: string;
-	name?: string | null;
-	key: string;
-	createdAt?: string | null;
-	metadata?: Record<string, unknown> | null;
-};
-
-export type ApiKeysResponse = {
-	data: ManagedApiKeyResponse[];
-};
 
 export type ApiKeysCreateResponse = {
 	data: {
@@ -567,86 +520,12 @@ export type WorkerDetailResponse = WorkerStateResponse & {
 	logs: WorkerLogEntryResponse[];
 };
 
-export type WorkersListResponse = {
-	workers: WorkerStateResponse[];
-	stats: {
-		total: number;
-		byType: Record<WorkerTypeValue, { active: number; completed: number; failed: number }>;
-	};
-	config: {
-		maxConcurrent: Record<WorkerTypeValue, number>;
-		cleanupAfterMs: number;
-		maxLogsPerWorker: number;
-	};
-};
-
 export type WorkerDeleteResponse = {
 	action: 'cancelled' | 'removed';
 	message: string;
 };
 
-export type WorkersClearResponse = {
-	cleared: number;
-};
-
 // --- Media server stats -----------------------------------------------------
-
-export type MediaServerBreakdownEntry = {
-	serverId: string;
-	serverName: string;
-	serverType: MediaBrowserServerType;
-	playCount: number;
-	lastPlayedDate: string | null;
-	videoCodec: string | null;
-	width: number | null;
-	height: number | null;
-	isHDR: boolean;
-	containerFormat: string | null;
-};
-
-export type AggregatedMediaItemResponse = {
-	tmdbId: number | null;
-	tvdbId: number | null;
-	imdbId: string | null;
-	title: string;
-	year: number | null;
-	itemType: string;
-	totalPlayCount: number;
-	lastPlayedDate: string | null;
-	serverBreakdown: MediaServerBreakdownEntry[];
-};
-
-export type MediaServerSyncStatusResponse = {
-	serverId: string;
-	serverName: string;
-	serverType: MediaBrowserServerType;
-	itemCount: number;
-	lastSyncAt: string | null;
-	lastSyncStatus: string | null;
-	enabled: boolean;
-};
-
-export type MediaServerStatsResponse = {
-	totalPlays: number;
-	uniqueItems: number;
-	serversSynced: number;
-	totalFileSize: number;
-	resolutionBreakdown: Array<{ label: string; count: number }>;
-	codecBreakdown: Array<{ label: string; count: number }>;
-	hdrBreakdown: Array<{ label: string; count: number }>;
-	audioCodecBreakdown: Array<{ label: string; count: number }>;
-	containerBreakdown: Array<{ label: string; count: number }>;
-	topPlayedItems: AggregatedMediaItemResponse[];
-	largestItems: AggregatedMediaItemResponse[];
-	music?: {
-		plays: number;
-		tracks: number;
-		topArtists: Array<{ name: string; plays: number }>;
-		topAlbums: Array<{ artist: string; album: string; plays: number; tracks: number }>;
-		formatBreakdown: Array<{ label: string; count: number }>;
-	};
-	serverStatuses: MediaServerSyncStatusResponse[];
-};
 
 export type MediaServerStatsSyncResponse = {
 	message: string;
@@ -833,11 +712,6 @@ export async function deleteLibrary(id: string, body?: LibraryDeleteRequest) {
 	return apiDelete(`/api/libraries/${id}`, body);
 }
 
-export async function getNamingConfig(): Promise<NamingSettingsResponse> {
-	const response = await apiGet('/api/naming');
-	return response as unknown as NamingSettingsResponse;
-}
-
 export async function updateNamingConfig(
 	config: NamingConfigUpdate,
 	presetSelection?: NamingPresetSelection
@@ -866,14 +740,6 @@ export async function createNamingPreset(
 	return response as unknown as NamingPresetResponse;
 }
 
-export async function updateNamingPreset(
-	id: string,
-	payload: NamingPresetUpdate
-): Promise<NamingPresetResponse> {
-	const response = await apiPut(`/api/naming/presets/${id}`, payload);
-	return response as unknown as NamingPresetResponse;
-}
-
 export async function deleteNamingPreset(id: string) {
 	return apiDelete(`/api/naming/presets/${id}`);
 }
@@ -883,39 +749,11 @@ export async function previewNaming(payload: NamingPreview): Promise<NamingPrevi
 	return response as unknown as NamingPreviewResponse;
 }
 
-// The server only reads a `formats` object from this endpoint; this wrapper
-// sends `{ pattern }`, so it cannot reach the success path (see
-// validateNamingFormats). Left untyped because no success payload applies.
-export async function validateNaming(pattern: string) {
-	return apiPost('/api/naming/validate', { pattern });
-}
-
 export async function validateNamingFormats(
 	formats: Record<string, string>
 ): Promise<NamingValidateResponse> {
 	const response = await apiPost('/api/naming/validate', { formats });
 	return response as unknown as NamingValidateResponse;
-}
-
-export async function getNamingTokens(): Promise<NamingTokensResponse> {
-	const response = await apiGet('/api/naming/tokens');
-	return response as unknown as NamingTokensResponse;
-}
-
-export type RenamePreviewCategory = 'willChange' | 'alreadyCorrect' | 'collisions' | 'errors';
-
-// The endpoint answers with an NDJSON stream (application/x-ndjson), not a
-// JSON envelope, so there is no ApiResponse payload to describe here.
-export async function getRenamePreview(
-	mediaType?: string,
-	options?: { category?: RenamePreviewCategory; limit?: number; offset?: number }
-) {
-	const params: Record<string, string> = {};
-	if (mediaType) params.mediaType = mediaType;
-	if (options?.category) params.category = options.category;
-	if (options?.limit !== undefined) params.limit = String(options.limit);
-	if (options?.offset !== undefined && options.offset > 0) params.offset = String(options.offset);
-	return apiGet('/api/rename/preview', params);
 }
 
 export async function getMovieRenamePreview(movieId: string) {
@@ -981,24 +819,12 @@ export async function deleteScoringProfile(id: string) {
 	return apiDelete<ScoringProfileDeleteResponse>('/api/scoring-profiles', { id });
 }
 
-export async function getTmdbSettings() {
-	return apiGet<TmdbSettingsResponse>('/api/settings/tmdb');
-}
-
 export async function updateTmdbSettings(apiKey: string) {
 	return apiPut<TmdbSettingsUpdateResponse>('/api/settings/tmdb', { apiKey });
 }
 
-export async function getTvdbSettings() {
-	return apiGet<TvdbSettingsResponse>('/api/settings/tvdb');
-}
-
 export async function updateTvdbSettings(secret: string) {
 	return apiPut<TvdbSettingsUpdateResponse>('/api/settings/tvdb', { apiKey: secret });
-}
-
-export async function getOmdbSettings() {
-	return apiGet<OmdbSettingsResponse>('/api/settings/omdb');
 }
 
 export async function updateOmdbSettings(secret: string) {
@@ -1010,16 +836,8 @@ export async function updateTraktSettings(clientId: string, clientSecret: string
 	return apiPut<{ success: boolean }>('/api/settings/trakt', { clientId, clientSecret });
 }
 
-export async function getMetadataProviderSettings() {
-	return apiGet<MetadataProviderSettingsResponse>('/api/settings/metadata-providers');
-}
-
 export async function updateMetadataProviderSettings(payload: MetadataProviderSettingsPayload) {
 	return apiPut<MetadataProviderSettingsResponse>('/api/settings/metadata-providers', payload);
-}
-
-export async function getTmdbFilters() {
-	return apiGet<TmdbFiltersResponse>('/api/settings/filters');
 }
 
 export async function updateTmdbFilters(filters: GlobalTmdbFilters) {
@@ -1101,20 +919,8 @@ export async function updateLogSettings(update: { retentionDays?: number; minLev
 	return apiPut<LogSettingsUpdateResponse>('/api/settings/logs/settings', update);
 }
 
-export async function downloadLogs(params?: Record<string, string>) {
-	return apiGet<LogDownloadResponse>('/api/settings/logs/download', params);
-}
-
 export async function getLogHistory(params?: Record<string, string>) {
 	return apiGet<LogHistoryResponse>('/api/settings/logs/history', params);
-}
-
-export async function reportClientLog(entries: unknown[]) {
-	return apiPost('/api/settings/logs/client-report', { entries });
-}
-
-export async function getApiKeys() {
-	return apiGet<ApiKeysResponse>('/api/settings/system/api-keys');
 }
 
 export async function createApiKeys() {
@@ -1165,11 +971,6 @@ export async function removeMailServer() {
 
 export async function testMailServer(form: MailServerForm, testTo: string) {
 	return apiPost('/api/settings/mail-server', { ...form, testTo });
-}
-
-export async function getArrCompatEnabled(): Promise<ArrCompatResponse> {
-	const response = await apiGet('/api/settings/arr-compat');
-	return response as unknown as ArrCompatResponse;
 }
 
 export async function updateArrCompatEnabled(enabled: boolean): Promise<ArrCompatResponse> {
@@ -1233,33 +1034,8 @@ export async function deleteWorker(id: string) {
 	return apiDelete<WorkerDeleteResponse>(`/api/workers/${id}`);
 }
 
-export async function getWorkers(
-	type?: string,
-	activeOnly?: boolean
-): Promise<WorkersListResponse> {
-	const params: Record<string, string> = {};
-	if (type) params.type = type;
-	if (activeOnly) params.active = 'true';
-	const response = await apiGet('/api/workers', params);
-	return response as unknown as WorkersListResponse;
-}
-
-export async function clearCompletedWorkers() {
-	return apiDelete<WorkersClearResponse>('/api/workers');
-}
-
-export async function getMediaServerStats(): Promise<MediaServerStatsResponse> {
-	const response = await apiGet('/api/media-server-stats');
-	return response as unknown as MediaServerStatsResponse;
-}
-
 export async function syncMediaServerStats() {
 	return apiPost<MediaServerStatsSyncResponse>('/api/media-server-stats/sync');
-}
-
-export async function getDownloadClients(): Promise<DownloadClient[]> {
-	const response = await apiGet('/api/download-clients');
-	return response as unknown as DownloadClient[];
 }
 
 export async function createDownloadClient(payload: DownloadClientCreate) {
@@ -1280,16 +1056,6 @@ export async function testDownloadClient(id: string) {
 
 export async function testNewDownloadClient(payload: DownloadClientTest) {
 	return apiPost<ConnectionTestResult>('/api/download-clients/test', payload);
-}
-
-export async function getMediaBrowserNotifications(): Promise<MediaBrowserServerResponse[]> {
-	const response = await apiGet('/api/notifications/mediabrowser');
-	return response as unknown as MediaBrowserServerResponse[];
-}
-
-export async function getMediaBrowserNotification(id: string): Promise<MediaBrowserServerResponse> {
-	const response = await apiGet(`/api/notifications/mediabrowser/${id}`);
-	return response as unknown as MediaBrowserServerResponse;
 }
 
 export async function createMediaBrowserNotification(payload: MediaBrowserServerCreate) {
@@ -1346,12 +1112,6 @@ export async function testNewMediaBrowserNotification(
 	return response as unknown as MediaBrowserTestResponse;
 }
 
-// The /api/logos route only implements GET; this PUT has no server handler,
-// so there is no success payload to type.
-export async function updateLogoSettings(payload: Record<string, unknown>) {
-	return apiPut('/api/logos', payload);
-}
-
 export async function getLogoStatus() {
 	return apiGet<LogoStatusResponse>('/api/logos/status');
 }
@@ -1366,10 +1126,6 @@ export async function downloadLogos(payload: Record<string, unknown>) {
 
 export async function updateUserLanguage(language: string) {
 	return apiPost<UserLanguageResponse>('/api/user/language', { language });
-}
-
-export async function getBlockedExtensions() {
-	return apiGet<BlockedExtensionsResponse>('/api/settings/blocked-extensions');
 }
 
 export async function updateBlockedExtensions(payload: { extensions: string[] }) {

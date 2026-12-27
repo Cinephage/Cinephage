@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import * as fsPromises from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper';
 import {
@@ -213,7 +214,7 @@ describe('SubtitleSyncService.getSubtitlePaths', () => {
 		expect(syncedRow.syncOffset).toBe(500);
 		expect(syncedRow.wasSynced).toBeTruthy();
 		expect(notifierQueueUpdateMock).toHaveBeenCalledWith(
-			`${mediaDir}/${subRelativePath}`,
+			resolve(mediaDir, subRelativePath),
 			'Modified',
 			'upgrade'
 		);
@@ -580,7 +581,7 @@ describe('SubtitleSyncService.getSubtitlePaths', () => {
 
 		const { openPathWithinBase, resolvePathWithinBase } = await import('../subtitle-paths.js');
 		const validatedPath = await resolvePathWithinBase(mediaDir, subtitlePath);
-		expect(validatedPath).toBe(subtitlePath);
+		expect(validatedPath).toBe(resolve(subtitlePath));
 		await rm(subtitlePath);
 		await symlink(outsideTarget, subtitlePath);
 

@@ -565,8 +565,3 @@ export function getTrickplayService(): TrickplayService {
 	singleton ??= new TrickplayService();
 	return singleton;
 }
-
-/** Replace the singleton (tests). */
-export function setTrickplayService(service: TrickplayService | undefined): void {
-	singleton = service ?? null;
-}

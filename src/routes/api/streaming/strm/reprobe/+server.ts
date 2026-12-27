@@ -40,7 +40,9 @@ function resolveMediaPath(
 	const cleanedParent = (parentPath ?? '').replace(/^[/\\]+/, '');
 	if (
 		cleanedParent &&
-		(relativePath === cleanedParent || relativePath.startsWith(`${cleanedParent}/`))
+		(relativePath === cleanedParent ||
+			relativePath.startsWith(`${cleanedParent}/`) ||
+			relativePath.startsWith(`${cleanedParent}\\`))
 	) {
 		return join(rootPath, relativePath);
 	}

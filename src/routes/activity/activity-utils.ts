@@ -395,24 +395,6 @@ export function matchesActivityFilters(
 
 // ── Queue action error parsing ────────────────────────────────────────
 
-export async function getQueueActionErrorMessage(
-	response: Response,
-	fallback: string
-): Promise<string> {
-	let message = fallback;
-	try {
-		const payload = await response.json();
-		if (payload?.message && typeof payload.message === 'string') {
-			message = payload.message;
-		} else if (payload?.error && typeof payload.error === 'string') {
-			message = payload.error;
-		}
-	} catch {
-		// Ignore JSON parse errors and fall back to default message.
-	}
-	return message;
-}
-
 // ── Live list updates ─────────────────────────────────────────────────
 
 export interface ActivityUpsertResult {

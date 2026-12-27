@@ -623,7 +623,3 @@ export function getLibraryStreamingModule(): LibraryStreamingModule {
 	}
 	return _instance;
 }
-
-export function resetLibraryStreamingModule(): void {
-	_instance = null;
-}
