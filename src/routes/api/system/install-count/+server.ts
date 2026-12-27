@@ -4,21 +4,31 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import {
 	getInstallCountStatus,
-	setInstallCountEnabled
+	setInstallCountEnabled,
+	setInstallCountOmitted
 } from '#lib/server/install-count/InstallCountService.js';
+import { TELEMETRY_OMITTABLE_FIELDS } from '#lib/shared/install-count.js';
 
-const answerSchema = z.object({ enabled: z.boolean() });
+const answerSchema = z
+	.object({
+		enabled: z.boolean().optional(),
+		omitted: z.array(z.enum(TELEMETRY_OMITTABLE_FIELDS)).optional()
+	})
+	.refine((body) => body.enabled !== undefined || body.omitted !== undefined, {
+		message: 'Nothing to update'
+	});
 
 /**
  * PUT /api/system/install-count
- * Agree to the weekly telemetry, or refuse it. Returns the fresh status so the
- * settings preview and switches reflect the change.
+ * Agree to the weekly telemetry, refuse it, or choose which optional rows to
+ * leave out. Returns the fresh status for the settings preview.
  */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 
-	const { enabled } = await parseBody(event.request, answerSchema);
-	await setInstallCountEnabled(enabled);
+	const body = await parseBody(event.request, answerSchema);
+	if (body.enabled !== undefined) await setInstallCountEnabled(body.enabled);
+	if (body.omitted !== undefined) await setInstallCountOmitted(body.omitted);
 	return Response.json({ success: true, status: await getInstallCountStatus() });
 };

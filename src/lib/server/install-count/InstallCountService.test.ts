@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb } from '../../../test/db-helper';
+import { TELEMETRY_OMITTABLE_FIELDS } from '#lib/shared/install-count.js';
 import {
 	cinephageApiConfig,
 	downloadClients,
@@ -70,8 +71,12 @@ vi.mock('#lib/server/playback/graphics-cards.js', () => ({
 	])
 }));
 
-const { getInstallCountStatus, sendInstallCountIfDue, setInstallCountEnabled } =
-	await import('./InstallCountService.js');
+const {
+	getInstallCountStatus,
+	sendInstallCountIfDue,
+	setInstallCountEnabled,
+	setInstallCountOmitted
+} = await import('./InstallCountService.js');
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -240,5 +245,45 @@ describe('install count', () => {
 		status = await getInstallCountStatus(NOW);
 		expect(status.payload.install_id).toMatch(UUID_PATTERN);
 		expect(status.payload.install_id).not.toBe(first);
+	});
+
+	it('leaves out optional rows and names them in omitted', async () => {
+		await setInstallCountEnabled(true);
+		await setInstallCountOmitted(['features.subtitles', 'system.gpu', 'install_id']);
+		let status = await getInstallCountStatus(NOW);
+		expect(status.payload.omitted).toEqual(['install_id', 'system.gpu', 'features.subtitles']);
+		expect(status.payload.install_id).toBeUndefined();
+		expect(status.payload.system?.gpu).toBeUndefined();
+		expect(status.payload.system?.cpu_model).toBe(SAMPLE_HOST.cpu_model);
+		expect(status.payload.features?.subtitles).toBeUndefined();
+		expect(status.payload.features?.music).toBe(false);
+
+		expect(await sendInstallCountIfDue(NOW)).toBe(true);
+		const sent = JSON.parse(String(gateway.mock.calls[0]?.[1]?.body));
+		expect(sent.omitted).toEqual(['install_id', 'system.gpu', 'features.subtitles']);
+		expect(sent.install_id).toBeUndefined();
+		expect(sent.system.gpu).toBeUndefined();
+		expect(sent.system.cpu_model).toBe(SAMPLE_HOST.cpu_model);
+		expect(sent.features.subtitles).toBeUndefined();
+		expect(sent.features.music).toBe(false);
+
+		// Clearing the omission creates a fresh ID on the next status read.
+		await setInstallCountOmitted([]);
+		status = await getInstallCountStatus(NOW);
+		expect(status.payload.omitted).toBeUndefined();
+		expect(status.payload.install_id).toMatch(UUID_PATTERN);
+	});
+
+	it('can omit every optional row and sends only base metadata', async () => {
+		await setInstallCountEnabled(true);
+		await setInstallCountOmitted([...TELEMETRY_OMITTABLE_FIELDS]);
+		const status = await getInstallCountStatus(NOW);
+		expect(status.payload.omitted).toEqual([...TELEMETRY_OMITTABLE_FIELDS]);
+		expect(status.payload.install_id).toBeUndefined();
+		expect(status.payload.system).toBeUndefined();
+		expect(status.payload.runtime).toBeUndefined();
+		expect(status.payload.playback).toBeUndefined();
+		expect(status.payload.features).toBeUndefined();
+		expect(status.payload.version).toBeTruthy();
 	});
 });

@@ -4,6 +4,7 @@ import type { InstallCountStatus } from '#lib/shared/install-count.js';
 
 const mocks = vi.hoisted(() => ({
 	setInstallCountEnabled: vi.fn(),
+	setInstallCountOmitted: vi.fn(),
 	getInstallCountStatus: vi.fn()
 }));
 vi.mock('#lib/server/install-count/InstallCountService.js', () => mocks);
@@ -75,6 +76,7 @@ async function answer(user: unknown, body: unknown = { enabled: true }) {
 describe('install count API', () => {
 	beforeEach(() => {
 		mocks.setInstallCountEnabled.mockReset().mockResolvedValue(undefined);
+		mocks.setInstallCountOmitted.mockReset().mockResolvedValue(undefined);
 		mocks.getInstallCountStatus.mockReset().mockResolvedValue(status);
 	});
 
@@ -82,6 +84,7 @@ describe('install count API', () => {
 		expect((await answer(null)).status).toBe(401);
 		expect((await answer({ id: 'u', role: 'user' })).status).toBe(403);
 		expect(mocks.setInstallCountEnabled).not.toHaveBeenCalled();
+		expect(mocks.setInstallCountOmitted).not.toHaveBeenCalled();
 	});
 
 	it('saves the answer of an administrator and returns the fresh status', async () => {
@@ -89,5 +92,19 @@ describe('install count API', () => {
 		expect(result.status).toBe(200);
 		expect(result.body).toEqual({ success: true, status });
 		expect(mocks.setInstallCountEnabled).toHaveBeenCalledWith(false);
+	});
+
+	it('saves omitted rows and rejects unknown field names', async () => {
+		const result = await answer(
+			{ id: 'a', role: 'admin' },
+			{ omitted: ['system.gpu', 'features.subtitles'] }
+		);
+		expect(result.status).toBe(200);
+		expect(mocks.setInstallCountOmitted).toHaveBeenCalledWith(['system.gpu', 'features.subtitles']);
+
+		await expect(
+			answer({ id: 'a', role: 'admin' }, { omitted: ['system.hostname'] })
+		).rejects.toThrow('Validation failed');
+		expect(mocks.setInstallCountOmitted).toHaveBeenCalledTimes(1);
 	});
 });

@@ -233,4 +233,55 @@ describe('telemetry snapshot', () => {
 		});
 		expect(payload.install_id).toBeUndefined();
 	});
+
+	it('drops omitted rows and records them in canonical order', async () => {
+		const payload = await buildTelemetryPayload({
+			now: NOW,
+			installedAt: null,
+			installId: '11111111-2222-4333-8444-555555555555',
+			omitted: [
+				'features.subtitles',
+				'system.gpu',
+				'install_id',
+				'system.os',
+				'runtime.ffmpeg',
+				'playback.hardware_decode'
+			]
+		});
+		expect(payload.omitted).toEqual([
+			'install_id',
+			'system.os',
+			'system.gpu',
+			'runtime.ffmpeg',
+			'playback.hardware_decode',
+			'features.subtitles'
+		]);
+		expect(payload.install_id).toBeUndefined();
+		expect(payload.system?.distro).toBeUndefined();
+		expect(payload.system?.os_version).toBeUndefined();
+		expect(payload.system?.kernel).toBe(SAMPLE_HOST.kernel);
+		expect(payload.system?.gpu).toBeUndefined();
+		expect(payload.runtime?.node).toBe(SAMPLE_RUNTIME.node);
+		expect(payload.runtime?.ffmpeg).toBeUndefined();
+		expect(payload.playback?.hardware_decode).toBeUndefined();
+		expect(payload.playback?.transcode_acceleration).toBe('auto');
+		expect(payload.features?.subtitles).toBeUndefined();
+	});
+
+	it('omits entire groups when every field in them is left out', async () => {
+		const payload = await buildTelemetryPayload({
+			now: NOW,
+			installedAt: null,
+			omitted: [
+				'system.os',
+				'system.kernel',
+				'system.cpu_model',
+				'system.cores',
+				'system.memory_gb',
+				'system.gpu'
+			]
+		});
+		expect(payload.system).toBeUndefined();
+		expect(payload.omitted).toHaveLength(6);
+	});
 });

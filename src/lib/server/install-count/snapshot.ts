@@ -19,12 +19,16 @@ import {
 import { DOWNLOAD_CLIENT_IMPLEMENTATIONS } from '#lib/types/downloadClient.js';
 import { LIVETV_PROVIDER_TYPES } from '#lib/types/livetv.js';
 import type { GraphicsCard } from '#lib/types/playback.js';
-import type {
-	InstallCountPayload,
-	TelemetryFeatures,
-	TelemetryGpu,
-	TelemetryGpuVendor,
-	TelemetryPlayback
+import {
+	orderOmittedTelemetryFields,
+	type InstallCountPayload,
+	type TelemetryFeatures,
+	type TelemetryGpu,
+	type TelemetryGpuVendor,
+	type TelemetryOmittableField,
+	type TelemetryPlayback,
+	type TelemetryRuntime,
+	type TelemetrySystem
 } from '#lib/shared/install-count.js';
 import { buildBasePayload } from './payload.js';
 
@@ -48,7 +52,7 @@ function withoutUnknown<T extends string>(
 	return [...found].sort();
 }
 
-async function collectFeatures(): Promise<TelemetryFeatures> {
+async function collectFeatures(): Promise<Required<TelemetryFeatures>> {
 	const [
 		networkRows,
 		indexerRows,
@@ -121,16 +125,18 @@ function gpuModel(card: GraphicsCard): string | null {
 	return cleaned;
 }
 
-async function collectPlayback(): Promise<{
-	playback: TelemetryPlayback;
+async function collectPlayback(omitted: Set<TelemetryOmittableField>): Promise<{
+	playback: Required<TelemetryPlayback>;
 	gpu: TelemetryGpu[];
 }> {
 	const settings = await getPlaybackSettings();
 	let cards: GraphicsCard[] = [];
-	try {
-		cards = await listGraphicsCards(settings);
-	} catch {
-		// A failing probe must not stop the report.
+	if (!omitted.has('system.gpu')) {
+		try {
+			cards = await listGraphicsCards(settings);
+		} catch {
+			// A failing probe must not stop the report.
+		}
 	}
 	return {
 		playback: {
@@ -154,33 +160,87 @@ export interface BuildTelemetryPayloadOptions {
 	installedAt: Date | null;
 	installId?: string | null;
 	reportId?: string;
+	/** Optional rows the administrator asked to leave out. */
+	omitted?: readonly string[];
 }
 
 /**
  * Build the exact telemetry message from local data. Only install metadata,
  * host/runtime/playback summary and allowlisted connected-service ids enter
- * the payload; no names, paths, titles, users or credentials are read.
+ * the payload; omitted rows are left out and named in `omitted`. No names,
+ * paths, titles, users or credentials are read.
  */
 export async function buildTelemetryPayload(
 	options: BuildTelemetryPayloadOptions
 ): Promise<InstallCountPayload> {
+	const omitted = orderOmittedTelemetryFields(options.omitted ?? []);
+	const leftOut = new Set<TelemetryOmittableField>(omitted);
+	const include = (field: TelemetryOmittableField) => !leftOut.has(field);
+
 	const base = buildBasePayload(
 		options.installedAt,
 		options.now,
-		options.installId,
+		include('install_id') ? options.installId : null,
 		options.reportId
 	);
 	const [features, host, runtime, playbackInfo] = await Promise.all([
 		collectFeatures(),
 		readSystemInfo(),
 		readRuntimeInfo(),
-		collectPlayback()
+		collectPlayback(leftOut)
 	]);
-	return {
-		...base,
-		system: { ...host, gpu: playbackInfo.gpu },
-		runtime,
-		playback: playbackInfo.playback,
-		features
-	};
+
+	const system: TelemetrySystem = {};
+	if (include('system.os')) {
+		system.distro = host.distro;
+		system.os_version = host.os_version;
+	}
+	if (include('system.kernel')) system.kernel = host.kernel;
+	if (include('system.cpu_model')) system.cpu_model = host.cpu_model;
+	if (include('system.cores')) system.cores = host.cores;
+	if (include('system.memory_gb')) system.memory_gb = host.memory_gb;
+	if (include('system.gpu')) system.gpu = playbackInfo.gpu;
+
+	const runtimeOut: TelemetryRuntime = {};
+	if (include('runtime.node')) runtimeOut.node = runtime.node;
+	if (include('runtime.ffmpeg')) runtimeOut.ffmpeg = runtime.ffmpeg;
+	if (include('runtime.database_schema_version')) {
+		runtimeOut.database_schema_version = runtime.database_schema_version;
+	}
+
+	const playback: TelemetryPlayback = {};
+	if (include('playback.transcode_acceleration')) {
+		playback.transcode_acceleration = playbackInfo.playback.transcode_acceleration;
+	}
+	if (include('playback.hardware_decode')) {
+		playback.hardware_decode = playbackInfo.playback.hardware_decode;
+	}
+	if (include('playback.hardware_tonemap')) {
+		playback.hardware_tonemap = playbackInfo.playback.hardware_tonemap;
+	}
+	if (include('playback.adaptive_bitrate')) {
+		playback.adaptive_bitrate = playbackInfo.playback.adaptive_bitrate;
+	}
+
+	const featuresOut: TelemetryFeatures = {};
+	if (include('features.cinephage_network')) {
+		featuresOut.cinephage_network = features.cinephage_network;
+	}
+	if (include('features.indexers')) featuresOut.indexers = features.indexers;
+	if (include('features.download_clients')) {
+		featuresOut.download_clients = features.download_clients;
+	}
+	if (include('features.media_servers')) featuresOut.media_servers = features.media_servers;
+	if (include('features.subtitles')) featuresOut.subtitles = features.subtitles;
+	if (include('features.notifications')) featuresOut.notifications = features.notifications;
+	if (include('features.live_tv')) featuresOut.live_tv = features.live_tv;
+	if (include('features.music')) featuresOut.music = features.music;
+
+	const payload: InstallCountPayload = { ...base };
+	if (omitted.length) payload.omitted = omitted;
+	if (Object.keys(system).length) payload.system = system;
+	if (Object.keys(runtimeOut).length) payload.runtime = runtimeOut;
+	if (Object.keys(playback).length) payload.playback = playback;
+	if (Object.keys(featuresOut).length) payload.features = featuresOut;
+	return payload;
 }

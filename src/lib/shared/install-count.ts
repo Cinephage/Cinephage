@@ -26,6 +26,44 @@ export type TelemetryDistro =
 export type TelemetryGpuVendor = 'intel' | 'amd' | 'nvidia' | 'other';
 export type TelemetryGpuEncoder = 'nvenc' | 'vaapi';
 
+/**
+ * Optional rows an administrator can leave out. Each key matches one visible
+ * row in the settings preview; omitted values are absent from the payload and
+ * named in its `omitted` list. Base install metadata is always included.
+ */
+export const TELEMETRY_OMITTABLE_FIELDS = [
+	'install_id',
+	'system.os',
+	'system.kernel',
+	'system.cpu_model',
+	'system.cores',
+	'system.memory_gb',
+	'system.gpu',
+	'runtime.node',
+	'runtime.ffmpeg',
+	'runtime.database_schema_version',
+	'playback.transcode_acceleration',
+	'playback.hardware_decode',
+	'playback.hardware_tonemap',
+	'playback.adaptive_bitrate',
+	'features.cinephage_network',
+	'features.indexers',
+	'features.download_clients',
+	'features.media_servers',
+	'features.subtitles',
+	'features.notifications',
+	'features.live_tv',
+	'features.music'
+] as const;
+
+export type TelemetryOmittableField = (typeof TELEMETRY_OMITTABLE_FIELDS)[number];
+
+/** Keep only known keys, deduplicated, in the canonical preview order. */
+export function orderOmittedTelemetryFields(values: Iterable<string>): TelemetryOmittableField[] {
+	const chosen = new Set(values);
+	return TELEMETRY_OMITTABLE_FIELDS.filter((field) => chosen.has(field));
+}
+
 /** One graphics card visible to the app and what its encoder can do. */
 export interface TelemetryGpu {
 	vendor: TelemetryGpuVendor;
@@ -51,23 +89,24 @@ export interface TelemetrySystemBase {
 	memory_gb: number | null;
 }
 
-export interface TelemetrySystem extends TelemetrySystemBase {
-	gpu: TelemetryGpu[];
-}
+/** `system.os` controls both `distro` and `os_version`. */
+export type TelemetrySystem = Partial<TelemetrySystemBase> & {
+	gpu?: TelemetryGpu[];
+};
 
 /** Runtime versions that help triage reports. */
 export interface TelemetryRuntime {
-	node: string | null;
-	ffmpeg: string | null;
-	database_schema_version: number | null;
+	node?: string | null;
+	ffmpeg?: string | null;
+	database_schema_version?: number | null;
 }
 
 /** Saved playback settings that say which transcode features are on. */
 export interface TelemetryPlayback {
-	transcode_acceleration: 'auto' | 'nvenc' | 'vaapi' | 'off';
-	hardware_decode: boolean;
-	hardware_tonemap: boolean;
-	adaptive_bitrate: 'auto' | 'on' | 'off';
+	transcode_acceleration?: 'auto' | 'nvenc' | 'vaapi' | 'off';
+	hardware_decode?: boolean;
+	hardware_tonemap?: boolean;
+	adaptive_bitrate?: 'auto' | 'on' | 'off';
 }
 
 /**
@@ -76,18 +115,18 @@ export interface TelemetryPlayback {
  * names, hosts or credentials.
  */
 export interface TelemetryFeatures {
-	cinephage_network: boolean;
-	indexers: boolean;
-	download_clients: string[];
-	media_servers: {
+	cinephage_network?: boolean;
+	indexers?: boolean;
+	download_clients?: string[];
+	media_servers?: {
 		jellyfin: boolean;
 		plex: boolean;
 		emby: boolean;
 	};
-	subtitles: string[];
-	notifications: string[];
-	live_tv: string[];
-	music: boolean;
+	subtitles?: string[];
+	notifications?: string[];
+	live_tv?: string[];
+	music?: boolean;
 }
 
 /** Everything that leaves the install. Adding a field needs a new consent. */
@@ -101,10 +140,12 @@ export interface InstallCountPayload {
 	age: InstallAge;
 	platform: TelemetryPlatform;
 	arch: TelemetryArch;
-	system: TelemetrySystem;
-	runtime: TelemetryRuntime;
-	playback: TelemetryPlayback;
-	features: TelemetryFeatures;
+	/** Present when the administrator left at least one optional row out. */
+	omitted?: TelemetryOmittableField[];
+	system?: TelemetrySystem;
+	runtime?: TelemetryRuntime;
+	playback?: TelemetryPlayback;
+	features?: TelemetryFeatures;
 }
 
 export interface InstallCountStatus {

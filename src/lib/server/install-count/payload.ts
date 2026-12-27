@@ -14,7 +14,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type TelemetryBase = Omit<
 	InstallCountPayload,
-	'system' | 'runtime' | 'playback' | 'features'
+	'system' | 'runtime' | 'playback' | 'features' | 'omitted'
 >;
 
 /** A release as "1.2.3"; every other build is "dev", never its number or commit. */

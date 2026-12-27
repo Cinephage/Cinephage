@@ -1,8 +1,9 @@
 /**
  * Sends the weekly telemetry message, if an administrator agreed.
  *
- * The message carries install metadata, a random installation ID and booleans
- * showing which connected services and features are in use.
+ * The message carries install metadata, a random installation ID, host/runtime
+ * and playback summary, and the service kinds and features in use. Any optional
+ * row the administrator cleared is left out and listed in `omitted`.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,12 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
 import { settings, user } from '#lib/server/db/schema.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
-import { TELEMETRY_SCHEMA_VERSION, type InstallCountStatus } from '#lib/shared/install-count.js';
+import {
+	orderOmittedTelemetryFields,
+	TELEMETRY_SCHEMA_VERSION,
+	type InstallCountStatus,
+	type TelemetryOmittableField
+} from '#lib/shared/install-count.js';
 import { buildTelemetryPayload } from './snapshot.js';
 
 const logger = createChildLogger({ module: 'InstallCount', logDomain: 'system' });
@@ -24,6 +30,7 @@ const ANSWER_KEY = 'install_count_enabled';
 const CONSENT_VERSION_KEY = 'install_count_consent_version';
 const PROGRESS_KEY = 'install_count_progress';
 const ID_KEY = 'install_count_id';
+const OMITTED_KEY = 'install_count_omitted';
 
 const TELEMETRY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -105,6 +112,29 @@ async function getTelemetryId(): Promise<string | null> {
 	return readTelemetryId(await readSetting(ID_KEY));
 }
 
+async function getOmitted(): Promise<TelemetryOmittableField[]> {
+	const raw = await readSetting(OMITTED_KEY);
+	if (!raw) return [];
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return [];
+		return orderOmittedTelemetryFields(
+			parsed.filter((value): value is string => typeof value === 'string')
+		);
+	} catch {
+		return [];
+	}
+}
+
+/** Remember which optional rows the administrator wants left out. */
+export async function setInstallCountOmitted(omitted: readonly string[]): Promise<void> {
+	const ordered = orderOmittedTelemetryFields(omitted);
+	if (ordered.length) await writeSetting(OMITTED_KEY, JSON.stringify(ordered));
+	else await deleteSetting(OMITTED_KEY);
+	// Leaving out the installation ID is the same as not having one.
+	if (ordered.includes('install_id')) await deleteSetting(ID_KEY);
+}
+
 async function ensureTelemetryId(): Promise<string> {
 	const current = await getTelemetryId();
 	if (current) return current;
@@ -114,19 +144,22 @@ async function ensureTelemetryId(): Promise<string> {
 }
 
 export async function getInstallCountStatus(now = new Date()): Promise<InstallCountStatus> {
-	const [enabled, progress, installedAt] = await Promise.all([
+	const [enabled, omitted, progress, installedAt] = await Promise.all([
 		getAnswer(),
+		getOmitted(),
 		getProgress(),
 		getInstalledAt()
 	]);
-	// The preview only shows an installation ID when telemetry is on, since
-	// that is the only time one exists.
-	const installId = enabled === true ? await ensureTelemetryId() : null;
+	// The preview only shows an installation ID when telemetry is on and the
+	// administrator has not left it out, since that is the only time one exists.
+	const installId =
+		enabled === true && !omitted.includes('install_id') ? await ensureTelemetryId() : null;
 	const payload = await buildTelemetryPayload({
 		now,
 		installedAt,
 		installId,
-		reportId: progress.pendingReportId ?? randomUUID()
+		reportId: progress.pendingReportId ?? randomUUID(),
+		omitted
 	});
 	return {
 		enabled,
@@ -144,7 +177,7 @@ export async function setInstallCountEnabled(enabled: boolean): Promise<void> {
 	}
 	await writeSetting(CONSENT_VERSION_KEY, String(TELEMETRY_SCHEMA_VERSION));
 	await writeSetting(ANSWER_KEY, 'true');
-	await ensureTelemetryId();
+	if (!(await getOmitted()).includes('install_id')) await ensureTelemetryId();
 }
 
 /** Sends the message when it is due. Returns true when the report was accepted. */
@@ -158,12 +191,14 @@ export async function sendInstallCountIfDue(now = new Date()): Promise<boolean> 
 
 	const reportId = progress.pendingReportId ?? randomUUID();
 	try {
-		const [installedAt, installId] = await Promise.all([getInstalledAt(), ensureTelemetryId()]);
+		const [installedAt, omitted] = await Promise.all([getInstalledAt(), getOmitted()]);
+		const installId = omitted.includes('install_id') ? null : await ensureTelemetryId();
 		const payload = await buildTelemetryPayload({
 			now,
 			installedAt,
 			installId,
-			reportId
+			reportId,
+			omitted
 		});
 		const response = await fetch(process.env.CINEPHAGE_COUNT_URL || COUNT_URL, {
 			method: 'POST',
