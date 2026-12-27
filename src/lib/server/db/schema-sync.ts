@@ -2513,6 +2513,38 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_music_playlist_items_track" ON "music_playlist_items" ("track_id")`
 ];
 
+function ensureTablesAndIndexes(sqlite: Database.Database): void {
+	logger.info('[SchemaSync] Ensuring all tables exist...');
+	for (const tableDef of TABLE_DEFINITIONS) {
+		try {
+			sqlite.prepare(tableDef).run();
+		} catch (error) {
+			logger.error(
+				{
+					error: error instanceof Error ? error.message : String(error),
+					sql: tableDef.substring(0, 100) + '...'
+				},
+				'[SchemaSync] Failed to create table'
+			);
+			throw error;
+		}
+	}
+
+	logger.info('[SchemaSync] Creating indexes...');
+	for (const indexDef of INDEX_DEFINITIONS) {
+		try {
+			sqlite.prepare(indexDef).run();
+		} catch (error) {
+			logger.warn(
+				{
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'[SchemaSync] Index creation warning'
+			);
+		}
+	}
+}
+
 /**
  * All migrations with metadata for tracking.
  * Each migration is tracked individually in the schema_migrations table.
@@ -2550,37 +2582,8 @@ export function syncSchema(sqlite: Database.Database): void {
 		cleanupLiveTvTables(sqlite);
 	}
 
-	// 4. Create all tables (IF NOT EXISTS)
-	logger.info('[SchemaSync] Ensuring all tables exist...');
-	for (const tableDef of TABLE_DEFINITIONS) {
-		try {
-			sqlite.prepare(tableDef).run();
-		} catch (error) {
-			logger.error(
-				{
-					error: error instanceof Error ? error.message : String(error),
-					sql: tableDef.substring(0, 100) + '...'
-				},
-				'[SchemaSync] Failed to create table'
-			);
-			throw error;
-		}
-	}
-
-	// 5. Create all indexes
-	logger.info('[SchemaSync] Creating indexes...');
-	for (const indexDef of INDEX_DEFINITIONS) {
-		try {
-			sqlite.prepare(indexDef).run();
-		} catch (error) {
-			logger.warn(
-				{
-					error: error instanceof Error ? error.message : String(error)
-				},
-				'[SchemaSync] Index creation warning'
-			);
-		}
-	}
+	// 4-5. Create all tables and indexes (IF NOT EXISTS)
+	ensureTablesAndIndexes(sqlite);
 
 	// 6. Get applied migrations and find pending ones
 	const applied = getAppliedMigrations(sqlite);
@@ -2603,6 +2606,10 @@ export function syncSchema(sqlite: Database.Database): void {
 		for (const migration of pending) {
 			applyMigration(sqlite, migration);
 		}
+
+		// On a new install every old migration runs against the current tables, and
+		// some of them drop tables that still exist today (v50 drops the portal ones).
+		ensureTablesAndIndexes(sqlite);
 	}
 
 	// 8. Ensure Better Auth indexes exist after any auth schema repair
