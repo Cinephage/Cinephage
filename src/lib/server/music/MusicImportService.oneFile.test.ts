@@ -159,6 +159,11 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	// The row says imported a little before the import has ended, and the next
+	// test uses the same id: its import would be refused as already running.
+	await vi.waitFor(() => expect(musicImportService.isImporting(QUEUE_ID)).toBe(false), {
+		timeout: 10_000
+	});
 	vi.unstubAllGlobals();
 	await rm(baseDir, { recursive: true, force: true });
 });

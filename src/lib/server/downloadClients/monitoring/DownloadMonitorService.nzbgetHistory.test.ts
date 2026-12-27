@@ -46,7 +46,7 @@ const { getDownloadMonitor } = await import('./DownloadMonitorService');
 const { importService } = await import('../import');
 const { NZBGetClient } = await import('../nzbget');
 const { getDownloadClientManager } = await import('../DownloadClientManager');
-await import('#lib/server/music/MusicImportService.js');
+const { musicImportService } = await import('#lib/server/music/MusicImportService.js');
 
 const instance = new NZBGetClient({ host: 'localhost', port: 6789, useSsl: false });
 
@@ -97,6 +97,11 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	// The row says imported a little before the import has ended, and the next
+	// test uses the same id: its import would be refused as already running.
+	await vi.waitFor(() => expect(musicImportService.isImporting('queue-1')).toBe(false), {
+		timeout: 10_000
+	});
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	await rm(baseDir, { recursive: true, force: true });

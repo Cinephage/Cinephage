@@ -19,6 +19,8 @@ function createEvent(
 		userId?: string;
 		accept?: string;
 		method?: string;
+		/** A request the server makes to itself through `event.fetch`. */
+		isSubRequest?: boolean;
 	} = {}
 ): RequestEvent {
 	const headers: Record<string, string> = {
@@ -30,6 +32,7 @@ function createEvent(
 
 	return {
 		request,
+		isSubRequest: options.isSubRequest ?? false,
 		url: new URL(request.url),
 		locals: {
 			correlationId: 'test-correlation-id',
@@ -232,6 +235,14 @@ describe('checkApiRateLimit', () => {
 			expect(send(poster, 15001, { userId })).toBe(15000);
 			expect(send('/api/dashboard/stream', 1001, { userId, ...live })).toBe(1000);
 			expect(send('/api/library/movies', 1, { userId })).toBe(1);
+		});
+
+		it('counts a joined live connection once, not once per stream', () => {
+			const userId = 'joined';
+			const inner = { userId, ...live, isSubRequest: true };
+			expect(send('/api/activity/stream', 1500, inner)).toBe(1500);
+			expect(send('/api/live', 1001, { userId, ...live })).toBe(1000);
+			expect(send('/api/library/movies', 3001, { userId, isSubRequest: true })).toBe(3000);
 		});
 
 		it('counts a change to a picture route with the general quota', () => {

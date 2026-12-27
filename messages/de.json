@@ -46,6 +46,7 @@
 	"action_hide": "Ausblenden",
 	"action_import": "Importieren",
 	"action_logout": "Abmelden",
+	"action_logoutFailed": "Abmeldung fehlgeschlagen",
 	"action_manage": "Verwalten",
 	"action_monitor": "Überwachen",
 	"action_moveDown": "Nach unten",
