@@ -335,6 +335,7 @@
 		const query = detectedGroupQuery.trim().toLowerCase();
 
 		const filtered = detectionGroups.filter((group) => {
+			if (heldGroupIds) return heldGroupIds.includes(group.id);
 			const status = getGroupStatus(group);
 
 			if (detectedGroupFilter === 'imported' && status !== 'imported') return false;
@@ -1108,6 +1109,10 @@
 		if (!activeGroup) return false;
 		if (selectedMediaType !== 'tv' || isBatchTvImport) return false;
 		return typeof activeGroup.parsedSeason !== 'number';
+	}
+
+	function holdGroupList(hold: boolean) {
+		heldGroupIds = hold ? filteredDetectionGroups.map((group) => group.id) : null;
 	}
 
 	function switchGroup(groupId: string) {
@@ -3582,6 +3587,7 @@
 							onClearSearch={clearMatchSearch}
 							onSeasonNumberChange={handleSeasonNumberChange}
 							onEpisodeNumberChange={persistActiveGroupState}
+							onNumberFieldFocusChange={holdGroupList}
 							onToggleSkip={toggleSkipActiveGroup}
 						/>
 					</div>

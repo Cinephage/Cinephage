@@ -102,6 +102,7 @@
 		onClearSearch = () => {},
 		onSeasonNumberChange = () => {},
 		onEpisodeNumberChange = () => {},
+		onNumberFieldFocusChange = (_focused: boolean) => {},
 		onToggleSkip = () => {},
 		onSwitchGroup = (_id: string) => {},
 		onSkipGroup = (_id: string) => {},
@@ -172,6 +173,7 @@
 		onClearSearch: () => void;
 		onSeasonNumberChange: () => void;
 		onEpisodeNumberChange: () => void;
+		onNumberFieldFocusChange: (focused: boolean) => void;
 		onToggleSkip: () => void;
 		onSwitchGroup: (id: string) => void;
 		onSkipGroup: (id: string) => void;
@@ -281,10 +283,13 @@
 	});
 
 	let episodeOverrideActive = $state(false);
+	// What is being typed, so that applying each keystroke does not reformat the field
+	let episodeDraft = $state<string | null>(null);
 	$effect(() => {
 		// Reset override when switching to a different group (track by id)
 		const _id = activeGroup?.id;
 		episodeOverrideActive = false;
+		episodeDraft = null;
 	});
 
 	const detectedEnd = $derived(detectedEpisodeEnd(activeGroup?.parsedEpisodes));
@@ -434,6 +439,12 @@
 							min="0"
 							class="input-bordered input w-20 input-sm"
 							bind:value={seasonNumber}
+							onfocus={() => onNumberFieldFocusChange(true)}
+							onblur={() => onNumberFieldFocusChange(false)}
+							oninput={() => {
+								// An emptied field waits for onchange
+								if (typeof seasonNumber === 'number') onSeasonNumberChange();
+							}}
 							onchange={onSeasonNumberChange}
 						/>
 					</label>
@@ -466,12 +477,18 @@
 								class="input-bordered input w-24 input-sm"
 								class:input-error={episodeNumber < 1}
 								placeholder="1-3"
-								value={formatEpisodeRange(episodeNumber, episodeEnd)}
-								onchange={(event) => {
+								value={episodeDraft ?? formatEpisodeRange(episodeNumber, episodeEnd)}
+								onfocus={() => onNumberFieldFocusChange(true)}
+								onblur={() => {
+									episodeDraft = null;
+									onNumberFieldFocusChange(false);
+								}}
+								oninput={(event) => {
 									// Typing keeps the field open, also when it matches the detected range
 									episodeOverrideActive = true;
 									// Anything unreadable blocks the import until it is corrected
-									const range = parseEpisodeRange(event.currentTarget.value);
+									episodeDraft = event.currentTarget.value;
+									const range = parseEpisodeRange(episodeDraft);
 									episodeNumber = range?.start ?? 0;
 									episodeEnd = range?.end ?? null;
 									onEpisodeNumberChange();
@@ -483,6 +500,7 @@
 									class="btn btn-ghost text-base-content/50 btn-xs"
 									onclick={() => {
 										episodeOverrideActive = false;
+										episodeDraft = null;
 										episodeNumber = activeGroup?.parsedEpisodes?.[0] ?? episodeNumber;
 										episodeEnd = detectedEnd;
 										onEpisodeNumberChange();
