@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { Plus, RefreshCw, Loader2 } from '@lucide/svelte';
-	import { NotificationBell } from '#lib/components/requests/index.js';
 	import { LiveTvAccountTable, LiveTvAccountModal } from '#lib/components/livetv/index.js';
 	import { toFriendlyLiveTvTestError } from '#lib/livetv/errorMessages.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
@@ -376,41 +375,24 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{m.livetv_accounts_pageTitle()}</title>
-</svelte:head>
-
 <div class="space-y-6">
-	<!-- Header -->
-	<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-		<div>
-			<h1 class="text-2xl font-bold">{m.livetv_accounts_heading()}</h1>
-			<p class="mt-1 text-base-content/60">{m.livetv_accounts_subtitle()}</p>
-		</div>
-		<div class="flex w-full items-center gap-2 sm:w-auto">
-			<button
-				class="btn btn-ghost btn-sm"
-				onclick={refreshAccounts}
-				disabled={loading || refreshing}
-				title={m.action_refresh()}
-			>
-				{#if refreshing}
-					<Loader2 class="h-4 w-4 animate-spin" />
-				{:else}
-					<RefreshCw class="h-4 w-4" />
-				{/if}
-			</button>
-			<button class="btn flex-1 btn-primary btn-sm sm:flex-none" onclick={openAddModal}>
-				<Plus class="h-4 w-4" />
-				{m.livetv_accounts_addAccount()}
-			</button>
-			<!-- Desktop only: mobile already has a bell inline in its own app-bar
-			     header (see root +layout.svelte). -->
-			<div class="hidden items-center lg:flex">
-				<div class="mx-1 h-7 w-px bg-base-content/15"></div>
-				<NotificationBell />
-			</div>
-		</div>
+	<div class="flex flex-wrap items-center justify-end gap-2">
+		<button
+			class="btn btn-ghost btn-sm"
+			onclick={refreshAccounts}
+			disabled={loading || refreshing}
+			title={m.action_refresh()}
+		>
+			{#if refreshing}
+				<Loader2 class="h-4 w-4 animate-spin" />
+			{:else}
+				<RefreshCw class="h-4 w-4" />
+			{/if}
+		</button>
+		<button class="btn btn-primary btn-sm" onclick={openAddModal}>
+			<Plus class="h-4 w-4" />
+			{m.livetv_accounts_addAccount()}
+		</button>
 	</div>
 
 	<!-- Content -->

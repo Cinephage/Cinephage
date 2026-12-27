@@ -52,7 +52,7 @@
 					{m.dashboard_quickActions_addDownloadClient()}
 				</a>
 				<a
-					href={resolve('settings/library/root-folders')}
+					href={`${resolve('settings/library/libraries')}?tab=folders`}
 					class="btn min-w-34 justify-center border-warning bg-warning text-warning-content btn-sm hover:border-warning hover:bg-warning/90"
 				>
 					<HardDrive class="h-4 w-4" />

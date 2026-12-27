@@ -290,7 +290,7 @@ describe('normalizeLiveTvAccount', () => {
 			lastError: 'HTTP 500',
 			lastCheckedAt: PAST,
 			lastSuccessAt: EARLIER,
-			settingsHref: '/livetv/accounts'
+			settingsHref: '/settings/integrations/livetv?tab=accounts'
 		});
 	});
 

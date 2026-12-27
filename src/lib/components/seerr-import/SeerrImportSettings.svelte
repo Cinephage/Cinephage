@@ -3,7 +3,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { FormInput } from '#lib/components/ui/form/index.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
-	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
+	import { SettingsSection } from '#lib/components/ui/settings/index.js';
 	import SeerrImportReportView from '#lib/components/seerr-import/SeerrImportReportView.svelte';
 	import { applySeerrImport, previewSeerrImport } from '#lib/api/seerr-import.js';
 	import type { SeerrImportReport } from '#lib/shared/seerr-import.js';
@@ -65,11 +65,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{m.seerrImport_title()}</title>
-</svelte:head>
-
-<SettingsPage title={m.seerrImport_title()} subtitle={m.seerrImport_subtitle()}>
+<div class="space-y-6">
 	<SettingsSection
 		title={m.seerrImport_fileSection()}
 		description={m.seerrImport_fileSectionHelp()}
@@ -111,7 +107,7 @@
 	{#if shown}
 		<SeerrImportReportView file={shown.file} report={shown.report} />
 	{/if}
-</SettingsPage>
+</div>
 
 <ConfirmationModal
 	open={confirming}

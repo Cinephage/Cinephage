@@ -150,6 +150,8 @@ ARG VCS_REF=unknown
 ARG BUILD_CREATED=unknown
 ENV APP_VERSION=${APP_VERSION}
 ENV APP_COMMIT=${VCS_REF}
+# How this copy was installed, for the anonymous count of installs.
+ENV CINEPHAGE_INSTALL=docker
 # Informational copy of the build-time BASE_PATH (changing it at runtime has no
 # effect on routing); the healthcheck below uses it to find /api/health.
 ARG BASE_PATH=

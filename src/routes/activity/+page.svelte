@@ -7,7 +7,6 @@
 	import {
 		getActivity,
 		getActivitySettings,
-		setRetentionDays,
 		deleteActivity,
 		purgeHistory as purgeHistoryApi
 	} from '#lib/api/activity.js';
@@ -55,7 +54,6 @@
 		Link2,
 		Trash2,
 		RotateCcw,
-		Save,
 		CalendarX,
 		AlertTriangle
 	} from '@lucide/svelte';
@@ -108,7 +106,6 @@
 	let canManageHistory = $state(false);
 	let retentionDays = $state(90);
 	let settingsLoading = $state(true);
-	let saveRetentionLoading = $state(false);
 	let purgeOlderLoading = $state(false);
 	let purgeAllLoading = $state(false);
 	let deleteSelectedLoading = $state(false);
@@ -810,41 +807,6 @@
 			void loadHistorySettings();
 		}
 	});
-
-	async function saveRetention(): Promise<void> {
-		if (!canManageHistory || saveRetentionLoading) return;
-
-		saveRetentionLoading = true;
-		try {
-			let payload;
-			try {
-				payload = await setRetentionDays(retentionDays);
-			} catch (error) {
-				if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-					canManageHistory = false;
-					throw new Error(m.toast_activity_adminRequired(), { cause: error });
-				}
-				throw error;
-			}
-
-			if (!payload.success) {
-				throw new Error(
-					typeof payload.error === 'string'
-						? payload.error
-						: m.toast_activity_failedToSaveRetention()
-				);
-			}
-
-			retentionDays = payload.retentionDays ?? retentionDays;
-			toasts.success(m.toast_activity_retentionUpdated({ count: retentionDays }));
-		} catch (error) {
-			toasts.error(
-				error instanceof Error ? error.message : m.toast_activity_failedToSaveRetention()
-			);
-		} finally {
-			saveRetentionLoading = false;
-		}
-	}
 
 	const historyConfirmTitle = $derived.by((): string => {
 		switch (historyConfirmAction) {
@@ -1707,32 +1669,6 @@
 						{m.activity_history_management()}
 					</span>
 					<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-					<label class="flex items-center gap-2 text-sm">
-						<span class="text-base-content/70">{m.activity_history_retention()}</span>
-						<select
-							class="select border-base-content/20 bg-base-200 select-sm"
-							bind:value={retentionDays}
-							disabled={settingsLoading}
-						>
-							<option value={7}>{m.activity_history_days7()}</option>
-							<option value={14}>{m.activity_history_days14()}</option>
-							<option value={30}>{m.activity_history_days30()}</option>
-							<option value={60}>{m.activity_history_days60()}</option>
-							<option value={90}>{m.activity_history_days90()}</option>
-						</select>
-					</label>
-					<button
-						class="btn gap-1.5 btn-outline btn-sm"
-						onclick={saveRetention}
-						disabled={settingsLoading || saveRetentionLoading}
-					>
-						{#if saveRetentionLoading}
-							<Loader2 class="h-3.5 w-3.5 animate-spin" />
-						{:else}
-							<Save class="h-3.5 w-3.5" />
-						{/if}
-						{m.action_save()}
-					</button>
 					<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 					<button
 						class="btn gap-1.5 btn-outline btn-sm"
