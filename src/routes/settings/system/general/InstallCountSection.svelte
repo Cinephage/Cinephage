@@ -70,11 +70,32 @@
 		vaapi: 'VA-API'
 	} as const;
 
-	const rows = $derived.by(() => {
+	interface PreviewRow {
+		label: string;
+		value?: string;
+		muted?: boolean;
+		chips?: string[];
+	}
+
+	const groups = $derived.by(() => {
 		const value = payload;
 		const onOff = (on: boolean) => (on ? m.installCount_on() : m.installCount_off());
 		const none = m.installCount_none();
-		const list = (items: string[]) => (items.length ? items.join(', ') : none);
+		const stateRow = (label: string, on: boolean): PreviewRow => ({
+			label,
+			value: onOff(on),
+			muted: !on
+		});
+		const chipRow = (label: string, items: string[]): PreviewRow => ({
+			label,
+			chips: items
+		});
+		const textRow = (label: string, text: string | null | undefined, suffix = ''): PreviewRow => ({
+			label,
+			value: text ? `${text}${suffix}` : none,
+			muted: !text
+		});
+
 		const servers = [
 			value.features.media_servers.jellyfin ? 'Jellyfin' : null,
 			value.features.media_servers.plex ? 'Plex' : null,
@@ -90,75 +111,84 @@
 			if (card.tonemap) bits.push('tonemap');
 			return `${name} (${bits.join(', ')})`;
 		});
+
 		return [
-			{ label: m.installCount_fieldVersion(), value: value.version },
-			{ label: m.installCount_fieldInstall(), value: INSTALL_LABELS[value.install] },
 			{
-				label: m.installCount_fieldPlatform(),
-				value: `${PLATFORM_LABELS[value.platform]} · ${value.arch}`
-			},
-			{ label: m.installCount_fieldAge(), value: value.age },
-			{ label: m.installCount_fieldOs(), value: os },
-			{ label: m.installCount_fieldKernel(), value: value.system.kernel ?? none },
-			{ label: m.installCount_fieldCpu(), value: value.system.cpu_model ?? none },
-			{
-				label: m.installCount_fieldCores(),
-				value: value.system.cores !== null ? String(value.system.cores) : none
-			},
-			{
-				label: m.installCount_fieldMemory(),
-				value: value.system.memory_gb !== null ? `${value.system.memory_gb} GB` : none
-			},
-			{ label: m.installCount_fieldGpu(), value: gpu.length ? gpu.join('\n') : none },
-			{ label: m.installCount_fieldNode(), value: value.runtime.node ?? none },
-			{ label: m.installCount_fieldFfmpeg(), value: value.runtime.ffmpeg ?? none },
-			{
-				label: m.installCount_fieldDbSchema(),
-				value:
-					value.runtime.database_schema_version !== null
-						? String(value.runtime.database_schema_version)
-						: none
+				title: m.installCount_groupInstall(),
+				rows: [
+					{ label: m.installCount_fieldVersion(), value: value.version },
+					{ label: m.installCount_fieldInstall(), value: INSTALL_LABELS[value.install] },
+					{
+						label: m.installCount_fieldPlatform(),
+						value: `${PLATFORM_LABELS[value.platform]} · ${value.arch}`
+					},
+					{ label: m.installCount_fieldAge(), value: value.age },
+					stateRow(m.installCount_fieldId(), Boolean(value.install_id))
+				]
 			},
 			{
-				label: m.installCount_fieldTranscode(),
-				value: TRANSCODE_LABELS[value.playback.transcode_acceleration]
+				title: m.installCount_groupSystem(),
+				rows: [
+					{ label: m.installCount_fieldOs(), value: os },
+					textRow(m.installCount_fieldKernel(), value.system.kernel),
+					textRow(m.installCount_fieldCpu(), value.system.cpu_model),
+					textRow(
+						m.installCount_fieldCores(),
+						value.system.cores !== null ? String(value.system.cores) : null
+					),
+					textRow(
+						m.installCount_fieldMemory(),
+						value.system.memory_gb !== null ? String(value.system.memory_gb) : null,
+						' GB'
+					),
+					{
+						label: m.installCount_fieldGpu(),
+						value: gpu.length ? gpu.join('\n') : none,
+						muted: !gpu.length
+					}
+				]
 			},
 			{
-				label: m.installCount_fieldHardwareDecode(),
-				value: onOff(value.playback.hardware_decode)
+				title: m.installCount_groupRuntime(),
+				rows: [
+					textRow(m.installCount_fieldNode(), value.runtime.node),
+					textRow(m.installCount_fieldFfmpeg(), value.runtime.ffmpeg),
+					textRow(
+						m.installCount_fieldDbSchema(),
+						value.runtime.database_schema_version !== null
+							? String(value.runtime.database_schema_version)
+							: null
+					)
+				]
 			},
 			{
-				label: m.installCount_fieldHardwareTonemap(),
-				value: onOff(value.playback.hardware_tonemap)
+				title: m.installCount_groupPlayback(),
+				rows: [
+					{
+						label: m.installCount_fieldTranscode(),
+						value: TRANSCODE_LABELS[value.playback.transcode_acceleration]
+					},
+					stateRow(m.installCount_fieldHardwareDecode(), value.playback.hardware_decode),
+					stateRow(m.installCount_fieldHardwareTonemap(), value.playback.hardware_tonemap),
+					{
+						label: m.installCount_fieldAdaptiveBitrate(),
+						value: BITRATE_LABELS[value.playback.adaptive_bitrate]
+					}
+				]
 			},
 			{
-				label: m.installCount_fieldAdaptiveBitrate(),
-				value: BITRATE_LABELS[value.playback.adaptive_bitrate]
-			},
-			{ label: m.installCount_fieldId(), value: onOff(Boolean(value.install_id)) },
-			{
-				label: m.installCount_fieldNetwork(),
-				value: onOff(value.features.cinephage_network)
-			},
-			{ label: m.installCount_fieldIndexers(), value: onOff(value.features.indexers) },
-			{
-				label: m.installCount_fieldDownloadClients(),
-				value: list(value.features.download_clients)
-			},
-			{
-				label: m.installCount_fieldMediaServers(),
-				value: servers.length ? servers.join(', ') : none
-			},
-			{
-				label: m.installCount_fieldSubtitleProviders(),
-				value: list(value.features.subtitles)
-			},
-			{
-				label: m.installCount_fieldNotifications(),
-				value: list(value.features.notifications)
-			},
-			{ label: m.installCount_fieldLiveTv(), value: list(value.features.live_tv) },
-			{ label: m.installCount_fieldMusic(), value: onOff(value.features.music) }
+				title: m.installCount_groupServices(),
+				rows: [
+					stateRow(m.installCount_fieldNetwork(), value.features.cinephage_network),
+					stateRow(m.installCount_fieldIndexers(), value.features.indexers),
+					chipRow(m.installCount_fieldDownloadClients(), value.features.download_clients),
+					chipRow(m.installCount_fieldMediaServers(), servers),
+					chipRow(m.installCount_fieldSubtitleProviders(), value.features.subtitles),
+					chipRow(m.installCount_fieldNotifications(), value.features.notifications),
+					chipRow(m.installCount_fieldLiveTv(), value.features.live_tv),
+					stateRow(m.installCount_fieldMusic(), value.features.music)
+				]
+			}
 		];
 	});
 
@@ -194,19 +224,50 @@
 	{/snippet}
 
 	<div class="space-y-4 rounded-lg bg-base-100 p-4">
-		<div class="space-y-2">
-			<p class="text-sm font-medium">{m.installCount_previewTitle()}</p>
-			<p class="text-sm text-base-content/70">{m.installCount_previewNote()}</p>
-			<dl class="grid gap-x-8 text-sm sm:grid-cols-2">
-				{#each rows as row (row.label)}
-					<div class="flex items-start justify-between gap-4 border-b border-base-content/5 py-1.5">
-						<dt class="shrink-0 text-base-content/70">{row.label}</dt>
-						<dd class="min-w-0 text-right font-mono text-xs break-words whitespace-pre-line">
-							{row.value}
-						</dd>
-					</div>
-				{/each}
-			</dl>
+		<div class="space-y-5">
+			<div class="space-y-1">
+				<p class="text-sm font-medium">{m.installCount_previewTitle()}</p>
+				<p class="text-sm text-base-content/70">{m.installCount_previewNote()}</p>
+			</div>
+			{#each groups as group (group.title)}
+				<section class="space-y-1">
+					<h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
+						{group.title}
+					</h3>
+					<dl class="grid gap-x-8 text-sm sm:grid-cols-2">
+						{#each group.rows as row (row.label)}
+							<div
+								class="flex items-start justify-between gap-4 border-b border-base-content/5 py-1.5"
+							>
+								<dt class="shrink-0 text-base-content/70">{row.label}</dt>
+								<dd class="min-w-0 text-right font-mono text-xs break-words">
+									{#if row.chips !== undefined}
+										{#if row.chips.length}
+											<span class="flex flex-wrap justify-end gap-1">
+												{#each row.chips as chip (chip)}
+													<span class="rounded bg-base-200 px-1.5 py-0.5 text-[11px] leading-4">
+														{chip}
+													</span>
+												{/each}
+											</span>
+										{:else}
+											<span class="text-base-content/50">{m.installCount_none()}</span>
+										{/if}
+									{:else}
+										<span
+											class="{row.value?.includes('\n') ? 'whitespace-pre-line' : ''} {row.muted
+												? 'text-base-content/50'
+												: ''}"
+										>
+											{row.value}
+										</span>
+									{/if}
+								</dd>
+							</div>
+						{/each}
+					</dl>
+				</section>
+			{/each}
 			<details class="text-sm">
 				<summary class="cursor-pointer text-base-content/70">
 					{m.installCount_payloadLabel()}
