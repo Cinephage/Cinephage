@@ -214,13 +214,19 @@
 		if (isLoggingOut) return;
 		isLoggingOut = true;
 		try {
-			await authClient.signOut();
+			const { error } = await authClient.signOut();
+			if (error) {
+				// The auth client reports a refusal here instead of throwing. The
+				// session is still open, so stay on the page and say why.
+				toasts.error(error.message || m.action_logoutFailed());
+				return;
+			}
 			// Drop all server-loaded state (the root layout carries user
 			// identity) before leaving the app.
 			await refreshAll();
 			await goto(resolvePath('/login'));
 		} catch {
-			// Error handled by auth client
+			toasts.error(m.action_logoutFailed());
 		} finally {
 			isLoggingOut = false;
 		}
