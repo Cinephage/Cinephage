@@ -2,8 +2,9 @@
  * A download that is one file is reported as that file. Only that file may be
  * imported: the folder around it can hold the downloads of others.
  *
- * The SABnzbd client, the monitor, the routes and the importer are real, on a
- * test database and real folders. Only SABnzbd's HTTP answers are stubbed.
+ * The SABnzbd and aria2 clients, the monitor, the routes and the importer are
+ * real, on a test database and real folders. Only the HTTP answers of SABnzbd
+ * and aria2 are stubbed.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -12,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../test/db-helper.js';
 import { callHandler } from '../../../test/api-helper.js';
+import { ARIA2_HASH, fakeAria2, torrentEntry } from '../../../test/aria2-fake.js';
 import {
 	albums,
 	artists,
@@ -49,6 +51,7 @@ vi.mock('#lib/server/filesystem/path-guard.js', async (importOriginal) => ({
 const { getDownloadMonitor } =
 	await import('#lib/server/downloadClients/monitoring/DownloadMonitorService.js');
 const { SABnzbdClient } = await import('#lib/server/downloadClients/sabnzbd/SABnzbdClient.js');
+const { Aria2Client } = await import('#lib/server/downloadClients/aria2/Aria2Client.js');
 const { invalidateFileManagementCache, setFileManagementSettings } =
 	await import('#lib/server/settings/file-management.js');
 const { fileManagementSchema } = await import('#lib/validation/schemas.js');
@@ -465,16 +468,88 @@ describe('one file that is not album audio', () => {
 	});
 });
 
-describe('a file path from aria2', () => {
-	it('is not taken as the download: aria2 names the first file of any torrent', async () => {
-		testDb.db.update(downloadClients).set({ implementation: 'aria2' }).run();
-		const file = await write(join(complete, 'music', JOB, '01 - One.wav'));
-		await write(join(complete, 'music', JOB, '02 - Two.wav'));
-		insertRow({ protocol: 'torrent', outputPath: file });
+/**
+ * One poll of an aria2 that seeds one finished torrent with these files in its
+ * download folder. aria2 has no categories: the folder is the download root.
+ */
+async function pollAria2(name: string, mode: 'single' | 'multi', paths: string[]) {
+	const length = wavBytes().length;
+	const entry = torrentEntry({
+		bittorrent: { info: { name }, mode },
+		completedLength: String(length * paths.length),
+		dir: complete,
+		files: paths.map((path, index) => ({
+			completedLength: String(length),
+			index: String(index + 1),
+			length: String(length),
+			path,
+			selected: 'true',
+			uris: []
+		})),
+		totalLength: String(length * paths.length)
+	});
+	vi.stubGlobal('fetch', vi.fn(fakeAria2([entry]).fetch));
+	testDb.db.update(downloadClients).set({ implementation: 'aria2', categoryMap: {} }).run();
+	const client = testDb.db.select().from(downloadClients).get() as unknown as DownloadClient;
+	const instance = new Aria2Client({ host: 'localhost', port: 6800, useSsl: false });
+	// @ts-expect-error - exercising the private poll directly
+	await getDownloadMonitor().pollClient(client, instance, [readRow()]);
+	await vi.waitFor(() => expect(['imported', 'failed']).toContain(readRow().status), {
+		timeout: 10_000
+	});
+}
 
-		await expect(musicImportService.importFromQueue(QUEUE_ID)).rejects.toThrow('Not a folder');
+describe('an aria2 torrent', () => {
+	const grabbed = {
+		protocol: 'torrent',
+		status: 'downloading',
+		downloadId: ARIA2_HASH,
+		infoHash: ARIA2_HASH
+	} as const;
 
-		expect(indexed()).toEqual([]);
+	it.each([
+		{ fileName: `${JOB}.wav`, trackId: null },
+		{ fileName: '01 - One.wav', trackId: 'track-1' }
+	])('that is one file is imported as that file ($fileName)', async ({ fileName, trackId }) => {
+		const file = await write(join(complete, fileName));
+		const others = [
+			await write(join(complete, '02 - Somebody else.wav'), wavBytes(24)),
+			await write(join(complete, 'Other.Album', '01 - Other.wav'), wavBytes(24))
+		];
+		insertRow(grabbed);
+
+		await pollAria2(fileName, 'single', [file]);
+
+		expect(readRow()).toMatchObject({ status: 'imported', errorMessage: null, outputPath: file });
+		expect(await readdir(albumFolder)).toEqual([fileName]);
+		expect(indexed()).toEqual([[fileName, trackId]]);
+		for (const path of [file, ...others]) await expect(access(path)).resolves.toBeUndefined();
+	});
+
+	it('with more files is imported as its folder', async () => {
+		const first = await write(join(complete, JOB, '01 - One.wav'));
+		const second = await write(join(complete, JOB, '02 - Two.wav'));
+		await write(join(complete, 'Other.Album', '01 - Other.wav'), wavBytes(24));
+		insertRow(grabbed);
+
+		await pollAria2(JOB, 'multi', [first, second]);
+
+		expect(readRow()).toMatchObject({ status: 'imported', outputPath: join(complete, JOB) });
+		expect(await readdir(albumFolder)).toEqual(['01 - One.wav', '02 - Two.wav']);
+	});
+
+	it('with more files is imported as its folder when aria2 for Windows escaped the name', async () => {
+		const folder = join(complete, 'Example Artist - What%3F Live%3A 2020');
+		const paths = [
+			await write(join(folder, '01 - One.wav')),
+			await write(join(folder, '02 - Two.wav'))
+		];
+		insertRow(grabbed);
+
+		await pollAria2('Example Artist - What? Live: 2020', 'multi', paths);
+
+		expect(readRow()).toMatchObject({ status: 'imported', outputPath: folder });
+		expect(await readdir(albumFolder)).toEqual(['01 - One.wav', '02 - Two.wav']);
 	});
 });
 

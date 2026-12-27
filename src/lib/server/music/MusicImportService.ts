@@ -269,8 +269,7 @@ export class MusicImportService {
 	/**
 	 * A download that is one file can be reported as that file: SABnzbd does so,
 	 * and a torrent client for a single-file torrent. Only that file is read,
-	 * because the folder around it can hold other downloads. aria2 names the first
-	 * file of every torrent, so a file from it does not stand for the download.
+	 * because the folder around it can hold other downloads.
 	 */
 	private async importDownload(
 		albumId: string,
@@ -279,16 +278,7 @@ export class MusicImportService {
 		options: Parameters<MusicImportService['importFolder']>[2]
 	): Promise<MusicImportResult> {
 		const isFile = (await fs.stat(source).catch(() => null))?.isFile();
-		const client = queueRow.downloadClientId
-			? db
-					.select({ implementation: downloadClients.implementation })
-					.from(downloadClients)
-					.where(eq(downloadClients.id, queueRow.downloadClientId))
-					.get()
-			: undefined;
-		if (!isFile || client?.implementation === 'aria2') {
-			return this.importFolder(albumId, source, options);
-		}
+		if (!isFile) return this.importFolder(albumId, source, options);
 		// The same files are left out as in a walk of a folder
 		if ((await albumAudioSize(source)) === null) {
 			throw new ValidationError(`No audio files found under ${source}`);
