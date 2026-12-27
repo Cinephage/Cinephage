@@ -26,6 +26,24 @@ describe('telemetry message helpers', () => {
 		expect(installKind({}, {})).toBe('native');
 	});
 
+	it('lets the runtime win over the docker value baked into the image', () => {
+		expect(
+			installKind(
+				{ HOST_OS: 'Unraid', CINEPHAGE_INSTALL: 'docker', KUBERNETES_SERVICE_HOST: '10.0.0.1' },
+				{ podman: true, docker: true }
+			)
+		).toBe('unraid');
+		expect(
+			installKind(
+				{ CINEPHAGE_INSTALL: 'docker', KUBERNETES_SERVICE_HOST: '10.0.0.1' },
+				{ podman: true, docker: true }
+			)
+		).toBe('kubernetes');
+		expect(installKind({ CINEPHAGE_INSTALL: 'docker' }, { podman: true, docker: true })).toBe(
+			'podman'
+		);
+	});
+
 	it.each([
 		[0, '0-1w'],
 		[7, '1-4w'],

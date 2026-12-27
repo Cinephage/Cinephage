@@ -38,13 +38,15 @@ export function installKind(
 ): InstallKind {
 	// Unraid sets this on every container it starts.
 	if (env.HOST_OS?.toLowerCase() === 'unraid') return 'unraid';
+	// The image bakes CINEPHAGE_INSTALL=docker, so these runtime markers have
+	// to win over that value when the image is run by Kubernetes or Podman.
+	if (env.KUBERNETES_SERVICE_HOST) return 'kubernetes';
+	if (markers.podman) return 'podman';
 	const kind = env.CINEPHAGE_INSTALL?.toLowerCase();
 	if (kind === 'docker' || kind === 'proxmox' || kind === 'podman' || kind === 'kubernetes') {
 		return kind;
 	}
 	if (kind) return 'other';
-	if (env.KUBERNETES_SERVICE_HOST) return 'kubernetes';
-	if (markers.podman) return 'podman';
 	if (markers.docker) return 'docker';
 	return 'native';
 }
