@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, access } from 'node:fs/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 import { createTestDb, clearTestDb, type TestDatabase } from '../../../test/db-helper';
 import { eq, and } from 'drizzle-orm';
 import {
@@ -547,7 +547,7 @@ describe('sidecar files on manual match', () => {
 
 		const writtenPaths = mocks.writeFile.mock.calls.map((call) => String(call[0]));
 		expect(writtenPaths).toContain('/mnt/tv-t/Show (2021)/Season 1/ep1.nfo');
-		expect(writtenPaths).toContain('/mnt/tv-t/Show (2021)/tvshow.nfo');
+		expect(writtenPaths).toContain(normalize('/mnt/tv-t/Show (2021)/tvshow.nfo'));
 
 		const episodeNfoCall = mocks.writeFile.mock.calls.find(
 			(call) => String(call[0]) === '/mnt/tv-t/Show (2021)/Season 1/ep1.nfo'

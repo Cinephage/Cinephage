@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { basename, normalize } from 'node:path';
 import { groupAudioFiles, normalizeMusicName, type TaggedAudioFile } from './audio-folder.js';
 
-function audioFile(
-	absolutePath: string,
-	overrides: Partial<TaggedAudioFile> = {}
-): TaggedAudioFile {
-	const fileName = absolutePath.split('/').pop() ?? 'track.flac';
+function audioFile(posixPath: string, overrides: Partial<TaggedAudioFile> = {}): TaggedAudioFile {
+	const absolutePath = normalize(posixPath);
+	const fileName = basename(absolutePath);
 	return {
 		absolutePath,
 		relativePath: fileName,
@@ -59,7 +58,7 @@ describe('groupAudioFiles', () => {
 		]);
 
 		expect(groups).toHaveLength(1);
-		expect(groups[0].folder).toBe('/m/Artist/Album (2001)');
+		expect(groups[0].folder).toBe(normalize('/m/Artist/Album (2001)'));
 		expect(groups[0].files).toHaveLength(2);
 		expect(groups[0].album).toBe('Album');
 		expect(groups[0].artist).toBe('Artist');
@@ -81,7 +80,7 @@ describe('groupAudioFiles', () => {
 		]);
 
 		expect(groups).toHaveLength(1);
-		expect(groups[0].folder).toBe('/m/Daft Punk/Discovery (2001)/Discovery');
+		expect(groups[0].folder).toBe(normalize('/m/Daft Punk/Discovery (2001)/Discovery'));
 		expect(groups[0].files).toHaveLength(2);
 	});
 
@@ -92,7 +91,7 @@ describe('groupAudioFiles', () => {
 		]);
 
 		expect(groups).toHaveLength(1);
-		expect(groups[0].folder).toBe('/m/Portishead/Dummy (1994)');
+		expect(groups[0].folder).toBe(normalize('/m/Portishead/Dummy (1994)'));
 		expect(groups[0].album).toBe('Dummy');
 		expect(groups[0].artist).toBe('Portishead');
 	});
@@ -101,7 +100,7 @@ describe('groupAudioFiles', () => {
 		const groups = groupAudioFiles([audioFile('/m/Artist/Album (2000)/CD1/01 Track.flac')]);
 
 		expect(groups).toHaveLength(1);
-		expect(groups[0].folder).toBe('/m/Artist/Album (2000)');
+		expect(groups[0].folder).toBe(normalize('/m/Artist/Album (2000)'));
 		expect(groups[0].album).toBe('Album');
 		expect(groups[0].artist).toBe('Artist');
 	});
