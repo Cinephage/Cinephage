@@ -76,10 +76,10 @@
 </script>
 
 <svelte:head>
-	<title>{m.requestsSettings_title()}</title>
+	<title>{m.settings_ia_requestPolicy()}</title>
 </svelte:head>
 
-<SettingsPage title={m.requestsSettings_title()} subtitle={m.requestsSettings_subtitle()}>
+<SettingsPage title={m.settings_ia_requestPolicy()} subtitle={m.requestsSettings_subtitle()}>
 	{#snippet actions()}
 		<button
 			type="button"

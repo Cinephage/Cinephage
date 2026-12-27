@@ -3,8 +3,6 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Plus } from '@lucide/svelte';
-	import { SettingsPage } from '#lib/components/ui/settings/index.js';
-	import type { PageData } from './$types';
 	import type {
 		RootFolder,
 		RootFolderFormData,
@@ -22,7 +20,13 @@
 		validateRootFolder
 	} from '#lib/api/settings.js';
 
-	let { data }: { data: PageData } = $props();
+	interface RootFoldersData {
+		rootFolders: RootFolder[];
+		enforceAnimeSubtype: boolean;
+		symlinkModeEnabled: boolean;
+	}
+
+	let { data }: { data: RootFoldersData } = $props();
 
 	const hasAnimeSubtypeFolder = $derived(
 		data.rootFolders.some((folder: RootFolder) => folder.mediaSubType === 'anime')
@@ -186,21 +190,13 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{m.nav_rootFolders()}</title>
-</svelte:head>
-
-<SettingsPage title={m.nav_rootFolders()} subtitle={m.settings_general_rootFoldersDescription()}>
-	{#snippet actions()}
-		<button
-			type="button"
-			class="btn ml-auto w-full gap-2 btn-primary btn-sm sm:w-auto"
-			onclick={openAddFolderModal}
-		>
+<div class="space-y-4">
+	<div class="flex justify-end">
+		<button type="button" class="btn gap-2 btn-primary btn-sm" onclick={openAddFolderModal}>
 			<Plus class="h-4 w-4" />
 			{m.action_add()}
 		</button>
-	{/snippet}
+	</div>
 
 	<RootFolderList
 		folders={data.rootFolders}
@@ -231,7 +227,7 @@
 			</div>
 		</label>
 	</div>
-</SettingsPage>
+</div>
 
 <RootFolderModal
 	open={folderModalOpen}

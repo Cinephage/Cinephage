@@ -12,6 +12,7 @@
 		ChevronDown
 	} from '@lucide/svelte';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
+	import StatusTabs from '#lib/components/settings/StatusTabs.svelte';
 	import { MediaExplorerTable } from '#lib/components/status/index.js';
 	import { createProgressiveRenderer } from '#lib/utils/progressive-render.svelte.ts';
 	import { formatBytes } from '#lib/utils/format.js';
@@ -85,12 +86,8 @@
 	<title>{m.nav_mediaExplorer()}</title>
 </svelte:head>
 
-<SettingsPage
-	title={m.status_media_title()}
-	subtitle={m.status_media_subtitle()}
-	backHref="/settings/monitoring/status"
-	backLabel={m.nav_storageMaintenance()}
->
+<SettingsPage title={m.status_media_title()} subtitle={m.status_media_subtitle()}>
+	<StatusTabs active="media" />
 	{#snippet actions()}
 		<div class="group relative w-56">
 			<Search

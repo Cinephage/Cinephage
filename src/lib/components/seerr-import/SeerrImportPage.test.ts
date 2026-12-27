@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
-import SeerrImportPage from '../../../routes/settings/system/seerr-import/+page.svelte';
+import SeerrImportPage from './SeerrImportSettings.svelte';
 import type { SeerrImportReport } from '#lib/shared/seerr-import.js';
 
 const api = vi.hoisted(() => ({

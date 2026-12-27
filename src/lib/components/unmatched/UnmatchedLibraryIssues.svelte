@@ -397,7 +397,10 @@
 							{:else}
 								<span class="text-xs text-warning">
 									{m.unmatched_libraryIssues_noMovieFolders()}
-									<a class="ml-1 link" href={resolvePath('/settings/library/root-folders')}>
+									<a
+										class="ml-1 link"
+										href={resolvePath('/settings/library/libraries?tab=folders')}
+									>
 										{m.unmatched_libraryIssues_addRootFolder()}
 									</a>
 								</span>
@@ -429,7 +432,10 @@
 							{:else}
 								<span class="text-xs text-warning">
 									{m.unmatched_libraryIssues_noTvFolders()}
-									<a class="ml-1 link" href={resolvePath('/settings/library/root-folders')}>
+									<a
+										class="ml-1 link"
+										href={resolvePath('/settings/library/libraries?tab=folders')}
+									>
 										{m.unmatched_libraryIssues_addRootFolder()}
 									</a>
 								</span>

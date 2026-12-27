@@ -1,19 +1,7 @@
+import { redirect } from '@sveltejs/kit';
+import { withBase } from '#lib/paths.js';
 import type { PageServerLoad } from './$types';
-import { getExtractionCacheManager } from '#lib/server/streaming/nzb/extraction/ExtractionCacheManager.js';
 
 export const load: PageServerLoad = async () => {
-	const cacheManager = getExtractionCacheManager();
-	const stats = await cacheManager.getStats();
-
-	return {
-		cacheStats: {
-			fileCount: stats.fileCount,
-			totalSizeMB: Math.round(stats.totalSizeBytes / 1024 / 1024),
-			expiredCount: stats.expiredCount
-		},
-		settings: {
-			retentionHours: 48, // Default, could be stored in database
-			maxCacheSizeGB: 0
-		}
-	};
+	throw redirect(308, withBase('/settings/library/file-management'));
 };

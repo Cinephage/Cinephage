@@ -4,6 +4,7 @@
 	import FolderBrowser from '#lib/components/library/FolderBrowser.svelte';
 	import TagInput from '#lib/components/ui/TagInput.svelte';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
+	import ExtractionCacheSettings from '#lib/components/settings/ExtractionCacheSettings.svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { formatBytes } from '#lib/utils/format.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -773,6 +774,8 @@
 			{/if}
 		</div>
 	</SettingsSection>
+
+	<ExtractionCacheSettings cacheStats={data.cacheStats} />
 
 	<div class="flex justify-end">
 		<button class="btn btn-primary" onclick={save} disabled={saving || !canSave}>

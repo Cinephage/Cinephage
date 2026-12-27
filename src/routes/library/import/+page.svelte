@@ -3729,7 +3729,7 @@
 												? m.nav_music()
 												: 'Movie'
 								})}
-								<a class="link" href={resolvePath('/settings/library/root-folders')}>
+								<a class="link" href={resolvePath('/settings/library/libraries?tab=folders')}>
 									{m.activity_unmatched_noDestinationLink()}
 								</a>
 							</span>

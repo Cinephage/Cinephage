@@ -1,15 +1,7 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import { SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
-	import {
-		Download,
-		Loader2,
-		Search,
-		CalendarSync,
-		CalendarClock,
-		X,
-		Trash2
-	} from '@lucide/svelte';
+	import { Download, Loader2, Search, CalendarClock, X, Trash2 } from '@lucide/svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { copyToClipboard } from '#lib/utils/clipboard.js';
 
@@ -24,7 +16,7 @@
 	} from '#lib/logging/log-capture.js';
 	import { createDynamicSSE } from '#lib/sse/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
-	import { updateLogSettings, getLogHistory } from '#lib/api/settings.js';
+	import { getLogHistory } from '#lib/api/settings.js';
 	import { apiGetStream } from '#lib/api/index.js';
 
 	interface LogSeedEvent {
@@ -91,9 +83,6 @@
 	let { data }: { data: PageData } = $props();
 	const availableLevels = $derived(data.availableLevels);
 	const availableDomains = $derived(data.availableDomains);
-	const defaultRetentionDays = $derived(data.defaultRetentionDays);
-	const maxRetentionDays = $derived(data.maxRetentionDays);
-	const defaultMinLevel = $derived(data.defaultMinLevel);
 
 	let entries = $state<CapturedLogEntry[]>([]);
 	let historyLoading = $state(false);
@@ -113,12 +102,6 @@
 	let levels = new SvelteSet<CapturedLogLevel>(DEFAULT_LEVELS);
 	let from = $state('');
 	let to = $state('');
-
-	let retentionDays = $state(7);
-	let minLevel = $state<CapturedLogLevel>('info');
-	let logSettingsSaving = $state(false);
-	let logSettingsOpen = $state(false);
-	let logSettingsContainer = $state<HTMLDivElement | null>(null);
 
 	let livePaused = $state(false);
 	let autoFollowEnabled = $state(true);
@@ -155,8 +138,6 @@
 		if (data.initialEntries.length > 0) {
 			historyPagesLoaded.add(data.initialPage);
 		}
-		retentionDays = data.retentionDays;
-		minLevel = data.minLevel;
 		selectedEntryId = null;
 
 		const storedFilter = loadStoredViewFilter();
@@ -280,12 +261,6 @@
 	function closeInspector(): void {
 		selectedEntryId = null;
 		mobileInspectorOpen = false;
-	}
-
-	function handleWindowClick(event: MouseEvent): void {
-		if (!logSettingsOpen || !logSettingsContainer) return;
-		if (event.target instanceof Node && logSettingsContainer.contains(event.target)) return;
-		logSettingsOpen = false;
 	}
 
 	function handleListScroll(): void {
@@ -510,21 +485,6 @@
 		}
 	}
 
-	async function saveLogSettings(): Promise<void> {
-		logSettingsSaving = true;
-		try {
-			const payload = await updateLogSettings({ retentionDays, minLevel });
-			retentionDays = payload.retentionDays ?? retentionDays;
-			minLevel = payload.minLevel ?? minLevel;
-			toasts.success('Log settings saved');
-			logSettingsOpen = false;
-		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to save log settings');
-		} finally {
-			logSettingsSaving = false;
-		}
-	}
-
 	function formatTimestamp(value: string): string {
 		return new Intl.DateTimeFormat(undefined, {
 			hour: '2-digit',
@@ -546,10 +506,6 @@
 			fractionalSecondDigits: 3,
 			hour12: false
 		}).format(new Date(value));
-	}
-
-	function capitalize(value: string): string {
-		return value.charAt(0).toUpperCase() + value.slice(1);
 	}
 
 	function levelBadgeClass(level: CapturedLogLevel, active: boolean): string {
@@ -621,7 +577,6 @@
 	onkeydown={(e) => {
 		if (e.key === 'Escape' && selectedEntryId) closeInspector();
 	}}
-	onclick={handleWindowClick}
 />
 
 {#snippet inspectorBody(entry: CapturedLogEntry)}
@@ -814,93 +769,6 @@
 				</label>
 
 				<span class="h-5 w-px shrink-0 bg-base-300"></span>
-
-				<!-- Retention dropdown -->
-				<div
-					class={['dropdown', { 'dropdown-open': logSettingsOpen }]}
-					bind:this={logSettingsContainer}
-				>
-					<button
-						class="btn gap-1.5 btn-ghost text-xs btn-sm"
-						aria-label="Log retention settings"
-						onclick={() => (logSettingsOpen = !logSettingsOpen)}
-					>
-						<CalendarSync class="h-3.5 w-3.5" />
-						<span class="font-mono">{retentionDays}d</span>
-					</button>
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-					<div
-						tabindex="0"
-						class="dropdown-content z-20 mt-1 w-56 rounded-xl border border-base-300 bg-base-200 shadow-lg xl:right-0 xl:left-auto"
-					>
-						<div class="p-3">
-							<p
-								class="mb-3 text-[10px] font-medium tracking-widest text-base-content/50 uppercase"
-							>
-								Log Retention
-							</p>
-							<div class="mb-3 flex items-center gap-2">
-								<input
-									id="retention-days"
-									type="number"
-									min="1"
-									max={maxRetentionDays}
-									class="input-bordered input w-20 input-xs"
-									bind:value={retentionDays}
-								/>
-								<span class="text-xs text-base-content/60">days</span>
-								<button
-									class="btn ml-auto btn-ghost btn-xs"
-									onclick={() => (retentionDays = defaultRetentionDays)}
-									disabled={logSettingsSaving}
-								>
-									Default
-								</button>
-							</div>
-
-							<div class="my-3 h-px bg-base-300"></div>
-
-							<p
-								class="mb-3 text-[10px] font-medium tracking-widest text-base-content/50 uppercase"
-							>
-								Minimum Level Captured
-							</p>
-							<p class="mb-3 text-xs text-base-content/50">
-								Entries below this level are not written to disk.
-							</p>
-							<div class="mb-3 flex items-center gap-2">
-								<select
-									id="min-level"
-									class="select flex-1 select-xs"
-									bind:value={minLevel}
-									disabled={logSettingsSaving}
-								>
-									{#each availableLevels as level (level)}
-										<option value={level}>{capitalize(level)}</option>
-									{/each}
-								</select>
-								<button
-									class="btn btn-ghost btn-xs"
-									onclick={() => (minLevel = defaultMinLevel)}
-									disabled={logSettingsSaving}
-								>
-									Default
-								</button>
-							</div>
-
-							<button
-								class="btn w-full btn-primary btn-xs"
-								onclick={saveLogSettings}
-								disabled={logSettingsSaving}
-							>
-								{#if logSettingsSaving}
-									<Loader2 class="h-3 w-3 animate-spin" />
-								{/if}
-								Save
-							</button>
-						</div>
-					</div>
-				</div>
 
 				<!-- Refresh (shows spinner inline while loading) -->
 				<button class="btn btn-ghost text-xs btn-sm" onclick={refreshCurrentView}>
