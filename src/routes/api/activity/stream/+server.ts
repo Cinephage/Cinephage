@@ -19,6 +19,7 @@ interface QueueItem {
 	seriesId?: string | null;
 	episodeIds?: string[] | null;
 	seasonNumber?: number | null;
+	mediaItemId?: string | null;
 	status: string;
 	progress?: number;
 	size?: number | null;
@@ -77,7 +78,8 @@ export const GET: RequestHandler = async () => {
 				movieId: item.movieId,
 				seriesId: item.seriesId,
 				episodeIds: item.episodeIds,
-				seasonNumber: item.seasonNumber
+				seasonNumber: item.seasonNumber,
+				mediaItemId: item.mediaItemId
 			});
 
 			return projectQueueActivity(item, mediaInfo);

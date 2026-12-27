@@ -497,6 +497,7 @@ export class MusicImportService {
 				.where(eq(downloadQueue.id, options.queueId))
 				.run();
 			this.recordImportedHistory(options.queueId, destinationFolder);
+			await downloadMonitor.announceImported(options.queueId);
 		}
 
 		logger.info(

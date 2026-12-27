@@ -1438,6 +1438,15 @@
 
 		const retryMode = typeof payload.retryMode === 'string' ? payload.retryMode : 'download';
 		const importStatus = typeof payload.importStatus === 'string' ? payload.importStatus : null;
+		// An album import is over when the request answers, so there is nothing
+		// left to wait for: show the row as the server has it now.
+		if (importStatus === 'imported') {
+			if (refresh) {
+				await refreshActivityData({ force: true, silent: true });
+			}
+			return;
+		}
+
 		if (retryMode === 'import') {
 			const reason =
 				importStatus === 'pending_retry'
