@@ -38,7 +38,9 @@ ARG BASE_PATH=
 # code (route analysis) with NODE_ENV=production, and the runtime auth secret
 # fails closed without one. The real secret is injected at runtime only, so
 # this value never reaches a running server (multi-stage build).
-RUN BASE_PATH="${BASE_PATH}" BETTER_AUTH_SECRET=build-placeholder-not-used-at-runtime npm run build
+# Nothing reads the server source maps at runtime, so they are left out.
+RUN BASE_PATH="${BASE_PATH}" BETTER_AUTH_SECRET=build-placeholder-not-used-at-runtime npm run build \
+	&& find build -type f -name '*.map' -delete
 
 # ==========================================
 # Production Dependencies Stage
@@ -54,14 +56,20 @@ COPY .npmrc ./
 # The doc/docs pruning must not touch */dist/* trees: the yaml package ships
 # actual code in dist/doc/ (its document AST), required at runtime via
 # camoucat (formerly camoufox) - deleting it crashes the server on require.
+# better-sqlite3 ships its C sources and a binary for every platform, and impit
+# is installed for musl too: only this platform's glibc binaries are kept. The
+# last line loads both, so a wrong guess fails the build and not the server.
 RUN npm ci --omit=dev --no-audit --no-fund \
-	&& find node_modules -type f -name '*.map' -delete \
+	&& find node_modules -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete \
+	&& rm -rf node_modules/better-sqlite3/deps node_modules/better-sqlite3/src node_modules/impit-linux-*-musl \
+	&& find node_modules/better-sqlite3/prebuilds -type f ! -name "linux-$(node -p process.arch).node" -delete \
 	&& find node_modules -type d \
 		\( -name test -o -name tests -o -name __tests__ -o -name examples -o -name example \
 		-o \( \( -name doc -o -name docs \) ! -path '*/dist/*' \) \) \
 		-prune -exec rm -rf '{}' + \
 	&& find node_modules -name 'lightningcss-linux-x64-musl' -prune -exec rm -rf '{}' + \
-	&& find node_modules -type d -empty -delete
+	&& find node_modules -type d -empty -delete \
+	&& node -e "new (require('better-sqlite3'))(':memory:').close(); new (require('impit').Impit)()"
 
 # ==========================================
 # Jellyfin Plugin Stage
@@ -87,6 +95,7 @@ WORKDIR /app
 
 # Changes once a week in CI (docker-build.yml), so the package layer below is
 # cached between builds but still picks up Debian security updates.
+# GTK is only there for the captcha browser, which never shows the Adwaita icons.
 ARG APT_REFRESH=
 RUN echo "APT_REFRESH=${APT_REFRESH}" \
 	&& sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
@@ -107,15 +116,7 @@ RUN echo "APT_REFRESH=${APT_REFRESH}" \
 	xvfb \
 	curl \
 	ca-certificates \
-	&& rm -rf /var/lib/apt/lists/*
-
-# Install alass (Automatic Language-Agnostic Subtitle Synchronization)
-# Pinned by sha256: the binary runs against library files, so a replaced
-# release asset must fail the build instead of executing in the image.
-RUN curl -fsSL --retry 3 https://github.com/kaegi/alass/releases/download/v2.0.0/alass-linux64 \
-	-o /usr/local/bin/alass-cli \
-	&& echo "7bd0b9ae7e035d3ba940eacffb21243614df36231d47f21f0b4ce42001ab7fcd  /usr/local/bin/alass-cli" | sha256sum -c - \
-	&& chmod +x /usr/local/bin/alass-cli
+	&& rm -rf /var/lib/apt/lists/* /usr/share/icons/Adwaita
 
 # Runtime does not need npm tooling; remove to shrink attack surface and CVE footprint.
 RUN rm -rf /usr/local/lib/node_modules/npm \
@@ -169,7 +170,6 @@ ENV NODE_ENV=production \
     PORT=3000 \
     BODY_SIZE_LIMIT=10M \
     FFPROBE_PATH=/usr/bin/ffprobe \
-    ALASS_PATH=/usr/local/bin/alass-cli \
     DATA_DIR=/config/data \
     INDEXER_DEFINITIONS_PATH=/config/data/indexers/definitions \
     EXTERNAL_LISTS_PRESETS_PATH=/config/data/external-lists/presets
