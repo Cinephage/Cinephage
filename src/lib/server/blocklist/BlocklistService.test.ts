@@ -1,7 +1,15 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../test/db-helper.js';
-import { albums, artists, blocklist, mediaItems, movies, series } from '#lib/server/db/schema.js';
+import {
+	albums,
+	artists,
+	blocklist,
+	indexers,
+	mediaItems,
+	movies,
+	series
+} from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -209,6 +217,99 @@ describe('BlocklistService album scope', () => {
 			(await blocklistService.getBlockedIdentifiers(undefined, undefined, 'album-1')).blockedHashes
 				.size
 		).toBe(0);
+	});
+});
+
+describe('BlocklistService.addToBlocklist', () => {
+	const RELEASE = { title: 'Some.Release.1080p', indexerId: 'deleted-indexer' };
+	const OPTIONS = { movieId: MOVIE_ID, reason: 'download_failed' as const };
+
+	beforeEach(() => {
+		testDb.db.delete(blocklist).run();
+		testDb.db.delete(indexers).run();
+		testDb.db.delete(movies).run();
+		testDb.db
+			.insert(movies)
+			.values({ id: MOVIE_ID, tmdbId: 101, title: 'Movie One', path: '/media/movie-one' })
+			.run();
+	});
+
+	function insertIndexer(id: string) {
+		testDb.db
+			.insert(indexers)
+			.values({ id, name: id, definitionId: 'example', baseUrl: 'http://indexer.invalid' })
+			.run();
+	}
+
+	function entries() {
+		return testDb.db.select().from(blocklist).all();
+	}
+
+	it('writes the entry without the indexer when the indexer no longer exists', () => {
+		const id = blocklistService.addToBlocklist(RELEASE, OPTIONS);
+
+		expect(entries()).toEqual([expect.objectContaining({ id, indexerId: null })]);
+	});
+
+	it('blocks the release from any indexer after its own indexer was deleted', async () => {
+		blocklistService.addToBlocklist(RELEASE, OPTIONS);
+
+		for (const indexerId of ['deleted-indexer', 'other-indexer', undefined]) {
+			const result = await blocklistService.isBlocklisted(
+				{ title: RELEASE.title, indexerId },
+				{ movieId: MOVIE_ID }
+			);
+			expect(result.blocked).toBe(true);
+		}
+	});
+
+	it('control: stores an existing indexer with the entry', () => {
+		insertIndexer('indexer-1');
+
+		blocklistService.addToBlocklist({ ...RELEASE, indexerId: 'indexer-1' }, OPTIONS);
+
+		expect(entries()).toEqual([expect.objectContaining({ indexerId: 'indexer-1' })]);
+	});
+
+	it('replaces the earlier entry of a release whose indexer was deleted since', () => {
+		insertIndexer(RELEASE.indexerId);
+		blocklistService.addToBlocklist(RELEASE, OPTIONS);
+		testDb.db.delete(indexers).run();
+
+		const id = blocklistService.addToBlocklist(RELEASE, OPTIONS);
+
+		expect(entries()).toEqual([expect.objectContaining({ id, indexerId: null })]);
+	});
+
+	it('keeps the entry of another indexer when the named indexer is gone', () => {
+		insertIndexer('indexer-1');
+		insertEntry({ movieId: MOVIE_ID, indexerId: 'indexer-1', reason: 'manual' });
+
+		const id = blocklistService.addToBlocklist(RELEASE, OPTIONS);
+
+		expect(entries()).toHaveLength(2);
+		expect(entries()).toContainEqual(
+			expect.objectContaining({ indexerId: 'indexer-1', reason: 'manual' })
+		);
+		expect(entries()).toContainEqual(expect.objectContaining({ id, indexerId: null }));
+	});
+
+	it('keeps the earlier entry when the new one cannot be written', () => {
+		insertEntry({ movieId: MOVIE_ID, reason: 'manual' });
+		testDb.sqlite.exec(
+			`CREATE TRIGGER refuse_blocklist BEFORE INSERT ON blocklist
+			BEGIN SELECT RAISE(ABORT, 'write refused'); END`
+		);
+
+		try {
+			expect(() => blocklistService.addToBlocklist({ title: RELEASE.title }, OPTIONS)).toThrow(
+				'write refused'
+			);
+		} finally {
+			testDb.sqlite.exec('DROP TRIGGER refuse_blocklist');
+		}
+
+		expect(entries()).toEqual([expect.objectContaining({ reason: 'manual' })]);
 	});
 });
 

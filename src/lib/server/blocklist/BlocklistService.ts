@@ -1,6 +1,6 @@
 import { db } from '#lib/server/db/index.js';
-import { blocklist } from '#lib/server/db/schema.js';
-import { eq, or, and, gt, isNull, lte, inArray, notInArray, count } from 'drizzle-orm';
+import { blocklist, indexers } from '#lib/server/db/schema.js';
+import { eq, ne, or, and, gt, isNull, lte, inArray, notInArray, count } from 'drizzle-orm';
 
 export type BlocklistReason =
 	| 'download_failed'
@@ -183,16 +183,22 @@ class BlocklistService {
 				or(eq(blocklist.indexerId, release.indexerId), isNull(blocklist.indexerId))!
 			);
 
-		db.delete(blocklist)
-			.where(and(...dedupConditions))
-			.run();
+		// Queue and history rows keep the id of an indexer after it is deleted
+		const indexer = release.indexerId
+			? db
+					.select({ id: indexers.id })
+					.from(indexers)
+					.where(eq(indexers.id, release.indexerId))
+					.get()
+			: undefined;
 
+		// Insert before deleting: an earlier entry must survive when the new one cannot be written
 		const [entry] = db
 			.insert(blocklist)
 			.values({
 				title: release.title,
 				infoHash: release.infoHash ?? null,
-				indexerId: release.indexerId ?? null,
+				indexerId: indexer?.id ?? null,
 				movieId: options.movieId ?? null,
 				seriesId: options.seriesId ?? null,
 				albumId: options.albumId ?? null,
@@ -207,6 +213,10 @@ class BlocklistService {
 			})
 			.returning()
 			.all();
+
+		db.delete(blocklist)
+			.where(and(...dedupConditions, ne(blocklist.id, entry.id)))
+			.run();
 
 		return entry.id;
 	}
