@@ -29,6 +29,10 @@
 		de: 'Deutsch',
 		es: 'Español',
 		fr: 'Français',
+		it: 'Italiano',
+		nl: 'Nederlands',
+		pl: 'Polski',
+		'pt-BR': 'Português (Brasil)',
 		ru: 'Русский'
 	};
 
@@ -101,7 +105,7 @@
 
 	<ul
 		class={[
-			'dropdown-content menu z-1 w-40 rounded-box bg-base-200 p-2 shadow',
+			'dropdown-content menu z-1 w-48 rounded-box bg-base-200 p-2 shadow',
 			{ hidden: !isOpen }
 		]}
 		role="menu"
