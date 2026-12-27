@@ -1891,6 +1891,8 @@ export const importOperations = sqliteTable(
 /**
  * When a movie or episode was last searched automatically because its
  * download died (`movie:<id>` / `episode:<id>`): at most once per item per day.
+ * A failed usenet download is allowed a few, and adds one row per download with
+ * the queue id behind an `@` to count them.
  * The recovery of a failed import adds one row per replaced download, with the
  * queue id behind a `#` (see import-recovery.ts), and counts them.
  */
@@ -1912,6 +1914,18 @@ export const stalledOrphanTracking = sqliteTable(
 	},
 	(table) => [primaryKey({ columns: [table.downloadClientId, table.infoHash] })]
 );
+
+/** One file of a completed import, as download_history.imported_files stores it. */
+export interface DownloadHistoryFile {
+	/** Absolute path in the download folder. */
+	sourcePath: string;
+	/** Absolute path in the library. */
+	destPath: string;
+	/** The movie_files or episode_files row. */
+	fileId: string;
+	/** Episodes the file covers; absent for a movie. */
+	episodeIds?: string[];
+}
 
 /**
  * Download History - Permanent record of completed/failed downloads
@@ -1977,6 +1991,9 @@ export const downloadHistory = sqliteTable('download_history', {
 	// Created file IDs (for tracking what was imported)
 	movieFileId: text('movie_file_id').references(() => movieFiles.id, { onDelete: 'set null' }),
 	episodeFileIds: text('episode_file_ids', { mode: 'json' }).$type<string[]>(),
+	// Where each imported file came from and went to. NULL on rows from before
+	// this was recorded, and on imports that do not go through ImportService.
+	importedFiles: text('imported_files', { mode: 'json' }).$type<DownloadHistoryFile[]>(),
 
 	// Timestamps
 	grabbedAt: text('grabbed_at'),

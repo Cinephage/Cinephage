@@ -8,7 +8,12 @@
  * the single-item delete, not a parallel reimplementation of it.
  */
 
+import { eq } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.js';
+import { downloadQueue } from '#lib/server/db/schema.js';
 import { getEntityIdForArrId } from './ArrIdMappingService.js';
+import { searchMediaFromArr } from './command.js';
+import type { ArrAppName } from './systemStatus.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'ArrQueueWrite', logDomain: 'system' });
@@ -49,6 +54,43 @@ export async function removeQueueItemFromArr(
 			'Bulk queue removal failed for one item against the real route'
 		);
 	}
+}
+
+/**
+ * DELETE /queue/{id}. Unlike a bulk removal it answers for its one item: 404
+ * when it is not in the queue, and the real route's own refusal. As in real
+ * Radarr/Sonarr, a blocklisted release is searched for again unless the client
+ * asks to skip that.
+ */
+export async function deleteQueueItemFromArr(
+	fetchFn: FetchFn,
+	appName: ArrAppName,
+	arrId: number,
+	options: QueueRemoveOptions & { skipRedownload: boolean }
+): Promise<{ status: number; body: unknown }> {
+	const queueId = await getEntityIdForArrId('queue', arrId);
+	const item = queueId
+		? await db.select().from(downloadQueue).where(eq(downloadQueue.id, queueId)).get()
+		: undefined;
+	if (!item || !(appName === 'Radarr' ? item.movieId : item.seriesId)) {
+		return { status: 404, body: { message: 'Queue item not found' } };
+	}
+
+	const params = new URLSearchParams({
+		removeFromClient: options.removeFromClient === false ? 'false' : 'true'
+	});
+	if (options.blocklist) params.set('blocklist', 'true');
+	const response = await fetchFn(`/api/queue/${item.id}?${params}`, { method: 'DELETE' });
+	if (!response.ok) {
+		const body = await response.json().catch(() => ({}));
+		return {
+			status: response.status,
+			body: { message: body.message ?? body.error ?? 'Failed to remove queue item' }
+		};
+	}
+
+	if (options.blocklist && !options.skipRedownload) await searchMediaFromArr(appName, item);
+	return { status: 200, body: {} };
 }
 
 /** Remove every id in a bulk request. */

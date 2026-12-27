@@ -2347,6 +2347,7 @@ export class ImportService extends EventEmitter {
 			releaseGroup: fileData.releaseGroup,
 			quality: fileData.quality,
 			transferMode: transferResult.mode,
+			importedFiles: result.importedFiles,
 			statusReason
 		});
 
@@ -3393,6 +3394,7 @@ export class ImportService extends EventEmitter {
 				releaseGroup: representativeImport?.releaseGroup,
 				quality: representativeImport?.quality,
 				transferMode: representativeImport?.transferMode,
+				importedFiles: result.importedFiles,
 				// The note about a partial import is not part of the notification: it
 				// names a folder on the server.
 				statusReason: this.joinReasons(statusReason, partialImportMessage)
@@ -5351,6 +5353,7 @@ export class ImportService extends EventEmitter {
 			releaseGroup?: string;
 			quality?: typeof downloadQueue.$inferSelect.quality;
 			transferMode?: TransferMode;
+			importedFiles?: ImportResult[];
 		} = {}
 	): Promise<void> {
 		// Get download client name
@@ -5394,6 +5397,10 @@ export class ImportService extends EventEmitter {
 			movieFileId: extras.movieFileId,
 			episodeFileIds: extras.episodeFileIds,
 			transferMode: extras.transferMode,
+			importedFiles: extras.importedFiles?.flatMap(
+				({ sourcePath, destPath, fileId, episodeIds }) =>
+					destPath && fileId ? [{ sourcePath, destPath, fileId, episodeIds }] : []
+			),
 			grabbedAt: queueItem.addedAt,
 			completedAt: queueItem.completedAt,
 			releaseGroup: extras.releaseGroup ?? queueItem.releaseGroup,

@@ -57,6 +57,11 @@ const PROTOCOL_MAP: Record<string, string> = {
 	streaming: 'unknown'
 };
 
+// Rows /queue/details leaves out. A client asks it whether a download for the
+// media is still on its way: a failed one is not, and an imported torrent that
+// seeds is done. Real Radarr/Sonarr stop tracking both.
+const SETTLED_STATUSES = ['failed', 'seeding-imported'];
+
 interface QueueQueryOptions {
 	page: number;
 	pageSize: number;
@@ -69,7 +74,10 @@ interface QueueQueryOptions {
  * `buildQueue` (paginates it) and `buildQueueDetails` (filters it by
  * movieId/seriesId, matching the real /queue/details endpoint's contract).
  */
-async function getQueueRecords(appName: ArrAppName): Promise<Record<string, unknown>[]> {
+async function getQueueRecords(
+	appName: ArrAppName,
+	excludedStatuses = TERMINAL_STATUSES
+): Promise<Record<string, unknown>[]> {
 	const mediaFilter =
 		appName === 'Radarr'
 			? and(isNotNull(downloadQueue.movieId), isNull(downloadQueue.seriesId))
@@ -78,7 +86,7 @@ async function getQueueRecords(appName: ArrAppName): Promise<Record<string, unkn
 	const rows = await db
 		.select()
 		.from(downloadQueue)
-		.where(and(mediaFilter, not(inArray(downloadQueue.status, TERMINAL_STATUSES))));
+		.where(and(mediaFilter, not(inArray(downloadQueue.status, excludedStatuses))));
 
 	const clientIds = [...new Set(rows.map((row) => row.downloadClientId))];
 	const clientsData = clientIds.length
@@ -147,9 +155,11 @@ async function getQueueRecords(appName: ArrAppName): Promise<Record<string, unkn
 				record.seriesId = row.seriesId ? (queueArrIds.get(row.seriesId) ?? 0) : 0;
 				// episodeIds are UUID text FKs, not numeric - need the same
 				// surrogate-ID treatment as movieId/seriesId, not a raw cast.
-				record.episodeId = row.episodeIds?.[0]
-					? await getOrAssignArrId('episode', row.episodeIds[0])
-					: 0;
+				const episodeArrIds = await getOrAssignArrIds('episode', row.episodeIds ?? []);
+				record.episodeId = episodeArrIds.get(row.episodeIds?.[0] ?? '') ?? 0;
+				// A pack is one record here, where Sonarr v3 lists one per episode;
+				// this is the field Sonarr v5 names all of them in.
+				record.episodeIds = [...episodeArrIds.values()];
 				record.seasonNumber = row.seasonNumber ?? 0;
 			}
 
@@ -187,7 +197,7 @@ export async function buildQueueDetails(
 	appName: ArrAppName,
 	filter: { movieId?: number; seriesId?: number; episodeIds?: number[] }
 ): Promise<Record<string, unknown>[]> {
-	const records = await getQueueRecords(appName);
+	const records = await getQueueRecords(appName, [...TERMINAL_STATUSES, ...SETTLED_STATUSES]);
 
 	if (appName === 'Radarr' && filter.movieId !== undefined) {
 		return records.filter((record) => record.movieId === filter.movieId);
@@ -197,9 +207,8 @@ export async function buildQueueDetails(
 			return records.filter((record) => record.seriesId === filter.seriesId);
 		}
 		if (filter.episodeIds?.length) {
-			return records.filter(
-				(record) =>
-					typeof record.episodeId === 'number' && filter.episodeIds!.includes(record.episodeId)
+			return records.filter((record) =>
+				(record.episodeIds as number[]).some((id) => filter.episodeIds!.includes(id))
 			);
 		}
 	}

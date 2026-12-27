@@ -810,7 +810,8 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'download_history', column: 'grab_reason' },
 		{ table: 'download_history', column: 'is_upgrade' },
 		{ table: 'pending_releases', column: 'grab_reason' }
-	]
+	],
+	239: [{ table: 'download_history', column: 'imported_files' }]
 };
 
 /**

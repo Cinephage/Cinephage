@@ -311,8 +311,9 @@ import {
  * Version 237: user_hidden_libraries - the libraries an admin hides from an account.
  * Version 238: scoring_profiles.accepted_format_ids - formats whose score came with an app
  *   update an admin accepted.
+ * Version 239: download_history.imported_files - source and library path of every imported file.
  */
-export const CURRENT_SCHEMA_VERSION = 238;
+export const CURRENT_SCHEMA_VERSION = 239;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
