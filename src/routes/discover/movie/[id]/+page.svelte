@@ -29,7 +29,7 @@
 	<div class="flex min-h-[60vh] flex-col items-center justify-center px-4 text-center">
 		<h1 class="text-3xl font-bold">{data.movie.title}</h1>
 		<p class="mt-4 text-base-content/70">
-			This content matches keywords you have blocked. It has been hidden from view.
+			{m.discover_blockedKeywords()}
 		</p>
 		{#if data.blockedKeywords.length > 0}
 			<div class="mt-3 flex flex-wrap justify-center gap-1.5">
@@ -40,9 +40,9 @@
 		{/if}
 		<div class="mt-6 flex gap-4">
 			<a href={resolvePath('/settings/blocklist/blocked-keywords')} class="btn btn-outline btn-sm">
-				Manage blocked keywords
+				{m.discover_manageKeywords()}
 			</a>
-			<a href={resolvePath('/discover')} class="btn btn-primary btn-sm"> Back to discover </a>
+			<a href={resolvePath('/discover')} class="btn btn-primary btn-sm"> {m.discover_back()} </a>
 		</div>
 	</div>
 {:else}

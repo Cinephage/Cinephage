@@ -184,10 +184,10 @@
 									<div
 										class="flex flex-col items-center gap-1 rounded-lg"
 										title={folder.readOnly
-											? 'Free Space: N/A'
+											? m.rootFolders_freeSpaceNa()
 											: folder.freeSpaceFormatted
-												? `Free Space: ${folder.freeSpaceFormatted}`
-												: 'Free Space: Unknown'}
+												? m.rootFolders_freeSpace({ space: folder.freeSpaceFormatted })
+												: m.rootFolders_freeSpaceUnknown()}
 									>
 										<span
 											class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium text-base-content/80"

@@ -137,7 +137,7 @@ describe('SubtitleSearchModal', () => {
 		renderModal();
 
 		expect(await screen.findByText(/Broken Provider: API key invalid/)).toBeTruthy();
-		expect(await screen.findByText(/1 provider failed/)).toBeTruthy();
+		expect(await screen.findByText(/1 provider\(s\) failed/)).toBeTruthy();
 	});
 
 	it('shows the threshold message (not "No subtitles found") when results exist but none clears the profile', async () => {

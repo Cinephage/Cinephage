@@ -1,4 +1,5 @@
 import type { LiveTvProviderType } from '#lib/types/livetv.js';
+import * as m from '#lib/paraglide/messages.js';
 
 /**
  * Live TV Provider Definition
@@ -39,10 +40,14 @@ export const providerDefinitions: LiveTvProviderDefinition[] = [
 	{
 		id: 'stalker',
 		name: 'Stalker Portal',
-		description: 'MAG/Ministra portals using MAC address authentication',
+		get description() {
+			return m.livetv_provider_desc_stalker();
+		},
 		icon: 'Tv',
 		requiresAuth: true,
-		authDescription: 'MAC Address',
+		get authDescription() {
+			return m.livetv_form_stalker_macAddressLabel();
+		},
 		features: {
 			supportsEpg: true,
 			supportsArchive: true,
@@ -53,10 +58,14 @@ export const providerDefinitions: LiveTvProviderDefinition[] = [
 	{
 		id: 'xstream',
 		name: 'XStream Codes',
-		description: 'Username/password IPTV API (Xtream Codes compatible)',
+		get description() {
+			return m.livetv_provider_desc_xstream();
+		},
 		icon: 'Radio',
 		requiresAuth: true,
-		authDescription: 'Username & Password',
+		get authDescription() {
+			return m.livetv_provider_auth_password();
+		},
 		features: {
 			supportsEpg: true,
 			supportsArchive: true,
@@ -66,11 +75,17 @@ export const providerDefinitions: LiveTvProviderDefinition[] = [
 	},
 	{
 		id: 'm3u',
-		name: 'M3U Playlist',
-		description: 'Playlist file via URL or file upload',
+		get name() {
+			return m.livetv_provider_name_m3u();
+		},
+		get description() {
+			return m.livetv_provider_desc_m3u();
+		},
 		icon: 'List',
 		requiresAuth: false,
-		authDescription: 'None (URL or File)',
+		get authDescription() {
+			return m.livetv_provider_auth_none();
+		},
 		features: {
 			supportsEpg: true,
 			supportsArchive: false,
@@ -81,10 +96,14 @@ export const providerDefinitions: LiveTvProviderDefinition[] = [
 	{
 		id: 'cinephage-iptv',
 		name: 'Cinephage IPTV',
-		description: 'Free IPTV channels from the Cinephage network',
+		get description() {
+			return m.livetv_provider_desc_cinephage_iptv();
+		},
 		icon: 'Globe',
 		requiresAuth: false,
-		authDescription: 'Automatic (Cinephage account)',
+		get authDescription() {
+			return m.livetv_provider_auth_automatic();
+		},
 		features: {
 			supportsEpg: true,
 			supportsArchive: false,
@@ -95,10 +114,14 @@ export const providerDefinitions: LiveTvProviderDefinition[] = [
 	{
 		id: 'cinephage-live',
 		name: 'Cinephage Live',
-		description: 'Live sports and events from the Cinephage network',
+		get description() {
+			return m.livetv_provider_desc_cinephage_live();
+		},
 		icon: 'Tv',
 		requiresAuth: false,
-		authDescription: 'Automatic (Cinephage account)',
+		get authDescription() {
+			return m.livetv_provider_auth_automatic();
+		},
 		features: {
 			supportsEpg: true,
 			supportsArchive: false,

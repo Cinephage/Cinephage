@@ -455,14 +455,14 @@
 								class="flex h-full items-center rounded-md border border-base-300 bg-base-200/60 px-2.5 text-xs text-base-content/70"
 							>
 								E{episodeNumber}-E{episodeEnd}
-								<span class="ml-1.5 text-base-content/40">(auto)</span>
+								<span class="ml-1.5 text-base-content/40">{m.library_import_auto()}</span>
 							</div>
 							<button
 								type="button"
 								class="btn btn-ghost text-base-content/50 btn-xs"
 								onclick={() => (episodeOverrideActive = true)}
 							>
-								Override
+								{m.livetv_epgCoverage_override()}
 							</button>
 						</div>
 					{:else}
@@ -505,7 +505,7 @@
 										onEpisodeNumberChange();
 									}}
 								>
-									Auto
+									{m.activity_resolutionAuto()}
 								</button>
 							{/if}
 							<div
@@ -762,7 +762,9 @@
 													: m.ui_mediaType_tv()}
 										</span>
 										{#if match.mediaType === 'music' && match.trackCount}
-											<span class="badge badge-ghost badge-sm">{match.trackCount} tracks</span>
+											<span class="badge badge-ghost badge-sm">
+												{m.library_import_trackCount({ count: match.trackCount })}
+											</span>
 										{/if}
 										{#if match.confidence > 0}
 											<span class="badge badge-ghost badge-sm">

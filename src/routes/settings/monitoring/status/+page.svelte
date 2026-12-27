@@ -165,10 +165,10 @@
 					class="btn gap-2 btn-outline btn-sm"
 					onclick={() => void triggerServerSync()}
 					disabled={isSyncing || enabledServerCount === 0}
-					title={enabledServerCount === 0 ? 'No enabled media servers to sync' : undefined}
+					title={enabledServerCount === 0 ? m.status_noEnabledServers() : undefined}
 				>
 					<RefreshCw class="h-4 w-4 {isSyncing ? 'animate-spin' : ''}" />
-					{isSyncing ? 'Syncing...' : 'Sync Servers'}
+					{isSyncing ? m.livetv_accountTable_syncingStatus() : m.status_syncServers()}
 				</button>
 			{/if}
 			{#if activeInsights.length > 0 || dismissedInsights.length > 0}
@@ -178,7 +178,7 @@
 					onclick={() => (insightsOpen = true)}
 				>
 					<Lightbulb class="h-4 w-4" />
-					Insights
+					{m.storage_insight_heading()}
 					{#if activeInsights.length > 0}
 						<span class="badge badge-sm badge-warning">{activeInsights.length}</span>
 					{/if}
@@ -225,7 +225,9 @@
 								min="0"
 								max="3650"
 							/>
-							<span class="w-8 text-sm text-base-content/50">days</span>
+							<span class="w-8 text-sm text-base-content/50">
+								{m.library_availabilityDelay_unit()}
+							</span>
 						</div>
 					</div>
 
@@ -245,7 +247,9 @@
 								min="0"
 								max="3650"
 							/>
-							<span class="w-8 text-sm text-base-content/50">days</span>
+							<span class="w-8 text-sm text-base-content/50">
+								{m.library_availabilityDelay_unit()}
+							</span>
 						</div>
 					</div>
 
@@ -263,7 +267,9 @@
 								min="0"
 								max="3650"
 							/>
-							<span class="w-8 text-sm text-base-content/50">days</span>
+							<span class="w-8 text-sm text-base-content/50">
+								{m.library_availabilityDelay_unit()}
+							</span>
 						</div>
 					</div>
 				</div>
@@ -307,7 +313,7 @@
 						{#if retentionSaving}
 							<span class="loading loading-xs loading-spinner"></span>
 						{/if}
-						Save
+						{m.action_save()}
 					</button>
 				</div>
 			{:else}
@@ -321,7 +327,7 @@
 	<!-- Largest Files -->
 	{#if data.largestItems.length > 0}
 		<RankedList
-			title="Largest Files"
+			title={m.status_largestFiles()}
 			icon={Database}
 			iconClass="text-secondary"
 			items={data.largestItems}
@@ -331,7 +337,7 @@
 	{/if}
 	<div class="flex justify-end">
 		<a href={resolvePath('/settings/monitoring/status/media')} class="btn gap-1 btn-ghost btn-sm">
-			Browse all media
+			{m.status_browseAll()}
 			<ChevronRight class="h-3.5 w-3.5" />
 		</a>
 	</div>
@@ -347,7 +353,7 @@
 	<!-- Card list view -->
 	<div class="flex min-h-0 flex-1 flex-col">
 		<div class="flex items-center justify-between border-b border-base-300 px-6 py-4">
-			<h3 id="status-insights-title" class="text-lg font-bold">Storage Insights</h3>
+			<h3 id="status-insights-title" class="text-lg font-bold">{m.status_insights_title()}</h3>
 			<button
 				class="btn btn-circle btn-ghost btn-sm"
 				onclick={closeInsightsModal}
@@ -360,7 +366,7 @@
 			{#if activeInsights.length > 0}
 				<div>
 					<h4 class="mb-2 text-sm font-medium text-base-content/70">
-						Active ({activeInsights.length})
+						{m.status_insights_active({ count: activeInsights.length })}
 					</h4>
 					<div class="space-y-2">
 						{#each activeInsights as insight (insight.id)}
@@ -376,7 +382,7 @@
 			{#if dismissedInsights.length > 0}
 				<div>
 					<h4 class="mb-2 text-sm font-medium text-base-content/70">
-						Dismissed ({dismissedInsights.length})
+						{m.status_insights_dismissed({ count: dismissedInsights.length })}
 					</h4>
 					<div class="space-y-2">
 						{#each dismissedInsights as insight (insight.id)}
@@ -390,7 +396,7 @@
 				</div>
 			{/if}
 			{#if activeInsights.length === 0 && dismissedInsights.length === 0}
-				<p class="text-sm text-base-content/50">No storage insights</p>
+				<p class="text-sm text-base-content/50">{m.status_insights_none()}</p>
 			{/if}
 		</div>
 	</div>

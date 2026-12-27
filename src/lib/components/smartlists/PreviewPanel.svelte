@@ -112,7 +112,7 @@
 	}
 
 	function getTitle(item: PreviewItem): string {
-		return item.title ?? item.name ?? 'Unknown';
+		return item.title ?? item.name ?? m.common_unknown();
 	}
 
 	const mediaLabel = $derived(
@@ -154,7 +154,7 @@
 					<button
 						class="btn gap-1 btn-ghost btn-xs"
 						onclick={downloadDebugJson}
-						title="Download debug JSON"
+						title={m.smartlists_preview_debugJson()}
 					>
 						<Download class="h-3 w-3" />
 						{m.smartlists_preview_debug()}
@@ -268,7 +268,7 @@
 					class="btn gap-1 btn-ghost btn-sm"
 					onclick={() => onPageChange(page - 1)}
 					disabled={page <= 1 || loading}
-					aria-label="Previous page"
+					aria-label={m.common_previousPage()}
 				>
 					<ChevronLeft class="h-4 w-4" />
 					{m.smartlists_preview_prev()}
@@ -284,7 +284,7 @@
 					class="btn gap-1 btn-ghost btn-sm"
 					onclick={() => onPageChange(page + 1)}
 					disabled={page >= totalPages || loading}
-					aria-label="Next page"
+					aria-label={m.common_nextPage()}
 				>
 					{m.smartlists_preview_next()}
 					<ChevronRight class="h-4 w-4" />

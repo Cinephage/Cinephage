@@ -162,11 +162,13 @@
 
 			await deleteLibrary(deleteLibraryTarget.id, Object.keys(body).length > 0 ? body : undefined);
 
-			toasts.success('Library deleted');
+			toasts.success(m.settings_general_libraryDeleted());
 			confirmLibraryDeleteOpen = false;
 			await refreshAll();
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to delete library');
+			toasts.error(
+				error instanceof Error ? error.message : m.settings_general_failedToDeleteLibrary()
+			);
 		} finally {
 			deleteLibraryLoading = false;
 		}

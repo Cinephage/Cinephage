@@ -22,6 +22,11 @@
 	}: Props = $props();
 
 	const RELEASE_TYPES = ['Album', 'EP', 'Single', 'Other'];
+	const RELEASE_TYPE_LABELS: Record<string, () => string> = {
+		Album: m.music_recordType_album,
+		Single: m.music_recordType_single,
+		Other: m.library_movies_other
+	};
 
 	const musicSource = $derived(
 		sourceType === 'musicbrainz-new-releases' ? 'musicbrainz-new-releases' : 'playlist'
@@ -112,7 +117,7 @@
 								checked={releaseTypes.includes(type)}
 								onchange={(event) => toggleReleaseType(type, event.currentTarget.checked)}
 							/>
-							{type}
+							{RELEASE_TYPE_LABELS[type]?.() ?? type}
 						</label>
 					{/each}
 				</div>

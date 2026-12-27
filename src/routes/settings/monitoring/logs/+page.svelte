@@ -205,9 +205,9 @@
 	});
 
 	const liveStatusLabel = $derived.by(() => {
-		if (livePaused) return 'Live paused';
-		if (autoFollowEnabled && isNearTop) return 'Following newest entries';
-		if (pendingLiveCount > 0) return 'New entries queuing';
+		if (livePaused) return m.settings_logs_livePaused();
+		if (autoFollowEnabled && isNearTop) return m.settings_logs_following();
+		if (pendingLiveCount > 0) return m.settings_logs_queuing();
 		return activeFilterLabel;
 	});
 
@@ -399,7 +399,7 @@
 			for (const [key, value] of sp) queryParams[key] = value;
 
 			const payload = (await getLogHistory(queryParams)) as LogHistoryResponse;
-			if (!payload.success) throw new Error(payload.error ?? 'Failed to load log history');
+			if (!payload.success) throw new Error(payload.error ?? m.settings_logs_loadFailed());
 
 			const nextEntries = payload.entries ?? [];
 			entries =
@@ -423,7 +423,7 @@
 				selectedEntryId = null;
 			}
 		} catch (error) {
-			historyError = error instanceof Error ? error.message : 'Failed to load log history';
+			historyError = error instanceof Error ? error.message : m.settings_logs_loadFailed();
 		} finally {
 			historyLoading = false;
 		}
@@ -482,7 +482,7 @@
 			link.remove();
 			URL.revokeObjectURL(href);
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to download log history');
+			toasts.error(error instanceof Error ? error.message : m.settings_logs_downloadFailed());
 		}
 	}
 
@@ -494,16 +494,16 @@
 		try {
 			const res = await fetch(withBase('/api/settings/logs/history'), { method: 'DELETE' });
 			const payload = await res.json();
-			if (!payload.success) throw new Error(payload.error ?? 'Failed to clear logs');
+			if (!payload.success) throw new Error(payload.error ?? m.settings_logs_clearFailed());
 			entries = [];
 			pendingLiveEntries = [];
 			historyTotal = 0;
 			historyHasMore = false;
 			historyPagesLoaded.clear();
 			selectedEntryId = null;
-			toasts.success('Log history cleared');
+			toasts.success(m.settings_logs_cleared());
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to clear log history');
+			toasts.error(error instanceof Error ? error.message : m.settings_logs_clearFailed());
 		} finally {
 			clearingLogs = false;
 			clearConfirmOpen = false;
@@ -516,10 +516,10 @@
 			const payload = await updateLogSettings({ retentionDays, minLevel });
 			retentionDays = payload.retentionDays ?? retentionDays;
 			minLevel = payload.minLevel ?? minLevel;
-			toasts.success('Log settings saved');
+			toasts.success(m.settings_logs_settingsSaved());
 			logSettingsOpen = false;
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to save log settings');
+			toasts.error(error instanceof Error ? error.message : m.settings_logs_saveFailed());
 		} finally {
 			logSettingsSaving = false;
 		}
@@ -606,9 +606,9 @@
 		if (!value) return;
 		const ok = await copyToClipboard(value);
 		if (ok) {
-			toasts.success(`${label} copied`);
+			toasts.success(m.settings_logs_copied({ label }));
 		} else {
-			toasts.error(`Failed to copy ${label.toLowerCase()}`);
+			toasts.error(m.settings_logs_copyFailed({ label }));
 		}
 	}
 </script>
@@ -644,13 +644,14 @@
 		{#if entry.method || entry.path || entry.requestId || entry.correlationId || entry.supportId}
 			<div>
 				<p class="mb-2 text-[10px] font-medium tracking-widest text-base-content/50 uppercase">
-					Identifiers
+					{m.settings_logs_identifiers()}
 				</p>
 				<div class="flex flex-wrap gap-2">
 					{#if entry.method && entry.path}
 						<button
 							class="rounded bg-base-300 px-2 py-1 font-mono text-xs text-base-content/70 transition hover:bg-base-300/80"
-							onclick={() => copyText(`${entry.method} ${entry.path}`, 'Request path')}
+							onclick={() =>
+								copyText(`${entry.method} ${entry.path}`, m.settings_logs_requestPath())}
 						>
 							{entry.method}
 							{entry.path}
@@ -659,7 +660,7 @@
 					{#if entry.requestId}
 						<button
 							class="rounded bg-base-300 px-2 py-1 font-mono text-xs text-base-content/70 transition hover:bg-base-300/80"
-							onclick={() => copyText(entry.requestId ?? '', 'Request ID')}
+							onclick={() => copyText(entry.requestId ?? '', m.settings_logs_requestId())}
 						>
 							req:{entry.requestId}
 						</button>
@@ -667,7 +668,7 @@
 					{#if entry.correlationId}
 						<button
 							class="rounded bg-base-300 px-2 py-1 font-mono text-xs text-base-content/70 transition hover:bg-base-300/80"
-							onclick={() => copyText(entry.correlationId ?? '', 'Correlation ID')}
+							onclick={() => copyText(entry.correlationId ?? '', m.settings_logs_correlationId())}
 						>
 							corr:{entry.correlationId}
 						</button>
@@ -675,7 +676,7 @@
 					{#if entry.supportId}
 						<button
 							class="rounded bg-base-300 px-2 py-1 font-mono text-xs text-base-content/70 transition hover:bg-base-300/80"
-							onclick={() => copyText(entry.supportId ?? '', 'Issue ID')}
+							onclick={() => copyText(entry.supportId ?? '', m.settings_logs_issueId())}
 						>
 							issue:{entry.supportId}
 						</button>
@@ -687,13 +688,13 @@
 		<div>
 			<div class="mb-2 flex items-center justify-between">
 				<p class="text-[10px] font-medium tracking-widest text-base-content/50 uppercase">
-					Payload
+					{m.settings_logs_payload()}
 				</p>
 				<button
 					class="btn btn-ghost btn-xs"
-					onclick={() => copyText(formatDetails(entry), 'Payload')}
+					onclick={() => copyText(formatDetails(entry), m.settings_logs_payload())}
 				>
-					Copy
+					{m.action_copy()}
 				</button>
 			</div>
 			<pre
@@ -722,7 +723,7 @@
 						oninput={() => {
 							correlationIdScope = '';
 						}}
-						placeholder="Search message, source, path, payload…"
+						placeholder={m.settings_logs_search()}
 					/>
 				</div>
 
@@ -732,7 +733,7 @@
 						class="select w-full border-base-content/20 transition-all duration-200 select-sm hover:bg-base-200 focus:border-primary/50 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 						bind:value={selectedDomain}
 					>
-						<option value="all">All domains</option>
+						<option value="all">{m.settings_logs_allDomains()}</option>
 						{#each availableDomains as domain (domain)}
 							<option value={domain}>{DOMAIN_LABELS[domain]}</option>
 						{/each}
@@ -776,7 +777,7 @@
 							mobileDateOpen = !mobileDateOpen;
 							mobileDateManual = mobileDateOpen;
 						}}
-						aria-label="Custom date range"
+						aria-label={m.settings_logs_customRange()}
 					>
 						<CalendarClock class="h-3 w-3" />
 					</button>
@@ -789,14 +790,14 @@
 						type="datetime-local"
 						class="input w-44 rounded-full border-base-content/20 bg-base-200/60 px-3 text-xs transition-all input-sm hover:bg-base-200 focus:border-primary/50 focus:outline-none"
 						bind:value={from}
-						title="From"
+						title={m.activity_activeFilters_from()}
 						oninput={() => (activeQuickRange = null)}
 					/>
 					<input
 						type="datetime-local"
 						class="input w-44 rounded-full border-base-content/20 bg-base-200/60 px-3 text-xs transition-all input-sm hover:bg-base-200 focus:border-primary/50 focus:outline-none"
 						bind:value={to}
-						title="To"
+						title={m.activity_activeFilters_to()}
 						oninput={() => (activeQuickRange = null)}
 					/>
 				</div>
@@ -806,11 +807,11 @@
 				<!-- Auto-follow + Pause (right side with actions) -->
 				<label class="label cursor-pointer gap-2 px-1 py-0">
 					<input type="checkbox" class="toggle toggle-xs" bind:checked={autoFollowEnabled} />
-					<span class="label-text text-xs">Auto-follow</span>
+					<span class="label-text text-xs">{m.settings_logs_autoFollow()}</span>
 				</label>
 				<label class="label cursor-pointer gap-2 px-1 py-0">
 					<input type="checkbox" class="toggle toggle-xs" bind:checked={livePaused} />
-					<span class="label-text text-xs">Pause</span>
+					<span class="label-text text-xs">{m.action_pause()}</span>
 				</label>
 
 				<span class="h-5 w-px shrink-0 bg-base-300"></span>
@@ -822,11 +823,11 @@
 				>
 					<button
 						class="btn gap-1.5 btn-ghost text-xs btn-sm"
-						aria-label="Log retention settings"
+						aria-label={m.settings_logs_retentionSettings()}
 						onclick={() => (logSettingsOpen = !logSettingsOpen)}
 					>
 						<CalendarSync class="h-3.5 w-3.5" />
-						<span class="font-mono">{retentionDays}d</span>
+						<span class="font-mono">{m.settings_logs_daysShort({ count: retentionDays })}</span>
 					</button>
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<div
@@ -837,7 +838,7 @@
 							<p
 								class="mb-3 text-[10px] font-medium tracking-widest text-base-content/50 uppercase"
 							>
-								Log Retention
+								{m.settings_logs_retention()}
 							</p>
 							<div class="mb-3 flex items-center gap-2">
 								<input
@@ -848,13 +849,15 @@
 									class="input-bordered input w-20 input-xs"
 									bind:value={retentionDays}
 								/>
-								<span class="text-xs text-base-content/60">days</span>
+								<span class="text-xs text-base-content/60">
+									{m.library_availabilityDelay_unit()}
+								</span>
 								<button
 									class="btn ml-auto btn-ghost btn-xs"
 									onclick={() => (retentionDays = defaultRetentionDays)}
 									disabled={logSettingsSaving}
 								>
-									Default
+									{m.common_default()}
 								</button>
 							</div>
 
@@ -863,10 +866,10 @@
 							<p
 								class="mb-3 text-[10px] font-medium tracking-widest text-base-content/50 uppercase"
 							>
-								Minimum Level Captured
+								{m.settings_logs_minLevel()}
 							</p>
 							<p class="mb-3 text-xs text-base-content/50">
-								Entries below this level are not written to disk.
+								{m.settings_logs_minLevelDesc()}
 							</p>
 							<div class="mb-3 flex items-center gap-2">
 								<select
@@ -884,7 +887,7 @@
 									onclick={() => (minLevel = defaultMinLevel)}
 									disabled={logSettingsSaving}
 								>
-									Default
+									{m.common_default()}
 								</button>
 							</div>
 
@@ -896,7 +899,7 @@
 								{#if logSettingsSaving}
 									<Loader2 class="h-3 w-3 animate-spin" />
 								{/if}
-								Save
+								{m.action_save()}
 							</button>
 						</div>
 					</div>
@@ -907,12 +910,12 @@
 					{#if historyLoading}
 						<Loader2 class="h-3.5 w-3.5 animate-spin" />
 					{/if}
-					Refresh
+					{m.action_refresh()}
 				</button>
 
 				<button class="btn btn-ghost text-xs btn-sm" onclick={downloadHistoryLogs}>
 					<Download class="h-3.5 w-3.5" />
-					<span class="sm:inline">Export</span>
+					<span class="sm:inline">{m.action_export()}</span>
 				</button>
 
 				<button
@@ -925,13 +928,13 @@
 					{:else}
 						<Trash2 class="h-3.5 w-3.5" />
 					{/if}
-					<span class="sm:inline">Clear all</span>
+					<span class="sm:inline">{m.settings_logs_clearAll()}</span>
 				</button>
 
 				{#if hasActiveFilters}
 					<button class="btn gap-1 btn-ghost text-error btn-xs" onclick={resetFilters}>
 						<X class="h-3 w-3" />
-						Clear filters
+						{m.settings_logs_clearFilters()}
 					</button>
 				{/if}
 			</div>
@@ -959,9 +962,9 @@
 				class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-base-300 px-3 py-2 text-xs text-base-content/50"
 			>
 				{#if historyTotal > entries.length}
-					<span>Showing {entries.length} of {historyTotal}</span>
+					<span>{m.settings_logs_showing({ count: entries.length, total: historyTotal })}</span>
 				{:else}
-					<span>{entries.length} entries</span>
+					<span>{m.settings_logs_entries({ count: entries.length })}</span>
 				{/if}
 				{#if liveStatusLabel}
 					<span class="text-base-content/20">·</span>
@@ -985,11 +988,11 @@
 				{#if historyLoading && entries.length === 0}
 					<div class="flex items-center gap-2 px-1 py-6 text-sm text-base-content/60">
 						<Loader2 class="h-4 w-4 animate-spin" />
-						Loading logs
+						{m.settings_logs_loading()}
 					</div>
 				{:else if entries.length === 0}
 					<div class="px-1 py-6 text-sm text-base-content/60">
-						No logs matched the current filters. Clear filters or wait for new matching entries.
+						{m.settings_logs_noMatch()}
 					</div>
 				{:else}
 					<table class="table-pin-rows table w-full table-sm">
@@ -998,10 +1001,10 @@
 								class="bg-base-200/90 text-[10px] tracking-[0.12em] text-base-content/50 uppercase"
 							>
 								<th class="w-4 pr-0 pl-0"></th>
-								<th class="w-24">Time</th>
-								<th class="w-16">Level</th>
-								<th class="hidden w-32 sm:table-cell">Source</th>
-								<th>Message</th>
+								<th class="w-24">{m.activity_table_time()}</th>
+								<th class="w-16">{m.settings_logs_level()}</th>
+								<th class="hidden w-32 sm:table-cell">{m.activity_searches_source()}</th>
+								<th>{m.blocklist_tableMessage()}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -1051,13 +1054,13 @@
 						class="sticky top-0 flex items-center justify-between border-b border-base-300 bg-base-200/80 px-4 py-3 backdrop-blur"
 					>
 						<p class="text-[10px] font-medium tracking-widest text-base-content/50 uppercase">
-							Inspector
+							{m.settings_logs_inspector()}
 						</p>
 						<button
 							type="button"
 							class="btn btn-circle btn-ghost btn-xs"
 							onclick={closeInspector}
-							aria-label="Close inspector"
+							aria-label={m.settings_logs_closeInspector()}
 						>
 							<X class="h-3.5 w-3.5" />
 						</button>
@@ -1074,16 +1077,16 @@
 			<div class="flex flex-wrap items-center justify-between gap-3 text-xs text-base-content/55">
 				<div>
 					{#if historyHasMore}
-						<span>Older persisted results are available</span>
+						<span>{m.settings_logs_older()}</span>
 					{/if}
 				</div>
 				<div class="flex items-center gap-2">
 					{#if showJumpToLatest}
 						<button class="btn btn-primary btn-xs" onclick={jumpToLatest}>
 							{#if pendingLiveCount > 0}
-								Jump to latest ({pendingLiveCount} new)
+								{m.settings_logs_jumpNew({ count: pendingLiveCount })}
 							{:else}
-								Jump to latest
+								{m.settings_logs_jump()}
 							{/if}
 						</button>
 					{/if}
@@ -1095,7 +1098,7 @@
 						{#if historyLoading && historyHasMore}
 							<Loader2 class="h-3 w-3 animate-spin" />
 						{/if}
-						Load older
+						{m.settings_logs_loadOlder()}
 					</button>
 				</div>
 			</div>
@@ -1113,13 +1116,13 @@
 			class="sticky top-0 flex items-center justify-between border-b border-base-300 bg-base-100/90 px-4 py-3 backdrop-blur"
 		>
 			<p class="text-[10px] font-medium tracking-widest text-base-content/50 uppercase">
-				Inspector
+				{m.settings_logs_inspector()}
 			</p>
 			<button
 				type="button"
 				class="btn btn-circle btn-ghost btn-xs"
 				onclick={closeInspector}
-				aria-label="Close inspector"
+				aria-label={m.settings_logs_closeInspector()}
 			>
 				<X class="h-3.5 w-3.5" />
 			</button>
@@ -1130,9 +1133,9 @@
 
 <ConfirmationModal
 	open={clearConfirmOpen}
-	title="Clear all logs"
-	message="This will permanently delete all log history and cannot be undone."
-	confirmLabel="Clear all"
+	title={m.settings_logs_confirmClear()}
+	message={m.settings_logs_confirmClearDesc()}
+	confirmLabel={m.settings_logs_clearAll()}
 	confirmVariant="error"
 	loading={clearingLogs}
 	onConfirm={executeClearAllLogs}

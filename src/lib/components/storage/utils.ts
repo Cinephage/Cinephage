@@ -57,20 +57,42 @@ export async function dismissInsight(insightId: string): Promise<boolean> {
  */
 export function insightTypeLabel(type: string): string {
 	const labels: Record<string, string> = {
-		'orphaned-files': 'Orphaned Files',
-		'missing-from-media-server': 'Sync Gap',
-		'untracked-by-cinephage': 'Untracked',
-		unplayed: 'Unplayed',
-		'duplicate-items': 'Duplicates',
-		'filename-duplicates': 'Filename Dupes',
-		'quality-below-cutoff': 'Quality',
-		'broken-paths': 'Broken Paths',
-		'health-issues': 'Health',
-		'redundant-quality-tiers': 'Extra Tiers',
-		'missing-subtitles': 'Subtitles',
-		'naming-mismatch': 'Naming'
+		'orphaned-files': m.storage_insight_typeOrphaned(),
+		'missing-from-media-server': m.storage_insight_typeMissing(),
+		'untracked-by-cinephage': m.storage_insight_typeUntracked(),
+		unplayed: m.storage_insight_typeUnplayed(),
+		'duplicate-items': m.storage_insight_typeDuplicates(),
+		'filename-duplicates': m.storage_insight_typeFilename(),
+		'quality-below-cutoff': m.storage_insight_typeQuality(),
+		'broken-paths': m.storage_insight_typeBroken(),
+		'health-issues': m.storage_insight_typeHealth(),
+		'redundant-quality-tiers': m.storage_insight_typeTiers(),
+		'missing-subtitles': m.storage_insight_typeSubtitles(),
+		'naming-mismatch': m.storage_insight_typeNaming()
 	};
 	return labels[type] ?? type;
+}
+
+/** The server stores the title of an insight in English; shows the known ones in the user's language. */
+export function insightTitle(insight: Pick<Insight, 'title'>): string {
+	const titles: Record<string, string> = {
+		'Unmatched files on disk': m.storage_insight_titleOrphanedFiles(),
+		'Broken file paths': m.storage_insight_titleBrokenPaths(),
+		'Duplicate items': m.storage_insight_titleDuplicateItems(),
+		'Filename duplicates': m.storage_insight_titleFilenameDuplicates(),
+		'Inaccessible root folders': m.storage_insight_titleFoldersInaccessible(),
+		'Read-only root folders': m.storage_insight_titleFoldersReadOnly(),
+		'Root folders needing a scan': m.storage_insight_titleFoldersNeedScan(),
+		'Libraries without a root folder': m.storage_insight_titleLibrariesWithoutFolder(),
+		'Items missing from your media server': m.storage_insight_titleMissing(),
+		'Missing subtitles': m.storage_insight_titleSubtitles(),
+		'Files not matching the naming format': m.storage_insight_titleNaming(),
+		'Items below quality cutoff': m.storage_insight_titleCutoff(),
+		'Redundant quality files': m.storage_insight_titleTiers(),
+		'Unplayed items': m.storage_insight_titleUnplayed(),
+		'Items on media server not tracked by Cinephage': m.storage_insight_titleUntracked()
+	};
+	return titles[insight.title] ?? insight.title;
 }
 
 /**

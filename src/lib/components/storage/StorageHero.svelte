@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import type { StorageSummary } from './utils.js';
 	import { formatBytes } from '#lib/utils/format.js';
 
@@ -24,11 +25,11 @@
 		<div class="shrink-0">
 			<div class="text-4xl font-bold tracking-tight">{formatBytes(storage.totalUsedBytes)}</div>
 			<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-base-content/60">
-				<span>{storage.movieCount} movies</span>
+				<span>{storage.movieCount} {m.smartlists_preview_movies()}</span>
 				<span class="text-base-content/30">&middot;</span>
-				<span>{storage.seriesCount} series</span>
+				<span>{m.storage_seriesCount({ count: storage.seriesCount })}</span>
 				<span class="text-base-content/30">&middot;</span>
-				<span>{storage.subtitleCount} subtitles</span>
+				<span>{m.storage_subtitlesCount({ count: storage.subtitleCount })}</span>
 			</div>
 		</div>
 		<div class="min-w-0 flex-1">
@@ -37,32 +38,56 @@
 					<div
 						class="h-full bg-primary transition-all"
 						style="width: {movieRatio}%"
-						title={`Movies: ${formatBytes(storage.moviesUsedBytes)} (${Math.round(movieRatio)}%)`}
+						title={m.storage_labelSizePercent({
+							label: m.common_movies(),
+							size: formatBytes(storage.moviesUsedBytes),
+							percent: Math.round(movieRatio)
+						})}
 					></div>
 					<div
 						class="h-full bg-secondary transition-all"
 						style="width: {tvRatio}%"
-						title={`TV: ${formatBytes(storage.tvUsedBytes)} (${Math.round(tvRatio)}%)`}
+						title={m.storage_labelSizePercent({
+							label: m.blockedMedia_mediaTypeTV(),
+							size: formatBytes(storage.tvUsedBytes),
+							percent: Math.round(tvRatio)
+						})}
 					></div>
 					<div
 						class="h-full bg-accent transition-all"
 						style="width: {subtitleRatio}%"
-						title={`Subtitles: ${formatBytes(storage.subtitlesUsedBytes)} (${Math.round(subtitleRatio)}%)`}
+						title={m.storage_labelSizePercent({
+							label: m.bugreport_area_subtitles(),
+							size: formatBytes(storage.subtitlesUsedBytes),
+							percent: Math.round(subtitleRatio)
+						})}
 					></div>
 				</div>
 			{/if}
 			<div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-base-content/60">
 				<span class="inline-flex items-center gap-1.5">
 					<span class="inline-block h-2.5 w-2.5 rounded-full bg-primary"></span>
-					Movies ({formatBytes(storage.moviesUsedBytes)}, {Math.round(movieRatio)}%)
+					{m.storage_labelSizePercent({
+						label: m.common_movies(),
+						size: formatBytes(storage.moviesUsedBytes),
+						percent: Math.round(movieRatio)
+					})}
 				</span>
 				<span class="inline-flex items-center gap-1.5">
 					<span class="inline-block h-2.5 w-2.5 rounded-full bg-secondary"></span>
-					TV ({formatBytes(storage.tvUsedBytes)}, {Math.round(tvRatio)}%)
+					{m.storage_labelSizePercent({
+						label: m.blockedMedia_mediaTypeTV(),
+						size: formatBytes(storage.tvUsedBytes),
+						percent: Math.round(tvRatio)
+					})}
 				</span>
 				<span class="inline-flex items-center gap-1.5">
 					<span class="inline-block h-2.5 w-2.5 rounded-full bg-accent"></span>
-					Subtitles ({formatBytes(storage.subtitlesUsedBytes)}, {Math.round(subtitleRatio)}%)
+					{m.storage_labelSizePercent({
+						label: m.bugreport_area_subtitles(),
+						size: formatBytes(storage.subtitlesUsedBytes),
+						percent: Math.round(subtitleRatio)
+					})}
 				</span>
 			</div>
 		</div>

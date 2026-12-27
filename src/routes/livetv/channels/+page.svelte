@@ -475,20 +475,14 @@
 	function buildCleanNameToast(result: BulkApplyCleanNamesResult): string {
 		const parts: string[] = [];
 
-		parts.push(
-			`Applied cleaned names to ${result.updated} channel${result.updated === 1 ? '' : 's'}`
-		);
+		parts.push(m.livetv_cleanNames_applied({ count: result.updated }));
 
 		if (result.skippedExistingCustom > 0) {
-			parts.push(
-				`${result.skippedExistingCustom} already had custom name${result.skippedExistingCustom === 1 ? '' : 's'}`
-			);
+			parts.push(m.livetv_cleanNames_custom({ count: result.skippedExistingCustom }));
 		}
 
 		if (result.skippedUnchanged > 0) {
-			parts.push(
-				`${result.skippedUnchanged} already looked clean${result.skippedUnchanged === 1 ? '' : 's'}`
-			);
+			parts.push(m.livetv_cleanNames_clean({ count: result.skippedUnchanged }));
 		}
 
 		return parts.join(' - ');

@@ -28,9 +28,9 @@
 		if (!channels) return m.common_na();
 		switch (channels) {
 			case 1:
-				return 'Mono';
+				return m.library_mediaInfo_mono();
 			case 2:
-				return 'Stereo';
+				return m.library_mediaInfo_stereo();
 			case 6:
 				return '5.1';
 			case 8:

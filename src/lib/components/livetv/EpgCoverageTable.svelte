@@ -242,7 +242,7 @@
 						<th class="w-12"></th>
 						<th>{m.common_name()}</th>
 						<th class="hidden lg:table-cell">{m.nav_accounts()}</th>
-						<th>EPG {m.common_status()}</th>
+						<th>{m.livetv_epgStatus_title()}</th>
 						<th class="hidden md:table-cell">{m.livetv_epgCoverage_currentProgram()}</th>
 						<th>{m.livetv_epgCoverage_epgSource()}</th>
 						<th class="w-24">{m.common_actions()}</th>

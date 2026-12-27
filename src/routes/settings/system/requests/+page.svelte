@@ -211,7 +211,7 @@
 							type="number"
 							min="1"
 							class="input-bordered input w-20 input-sm"
-							placeholder="days"
+							placeholder={m.library_availabilityDelay_unit()}
 							aria-label={m.requestsSettings_quotaDays()}
 							value={quotaValue(settings.defaultQuotas.movie.days)}
 							oninput={(e) =>
@@ -240,7 +240,7 @@
 							type="number"
 							min="1"
 							class="input-bordered input w-20 input-sm"
-							placeholder="days"
+							placeholder={m.library_availabilityDelay_unit()}
 							aria-label={m.requestsSettings_quotaDays()}
 							value={quotaValue(settings.defaultQuotas.tv.days)}
 							oninput={(e) => (settings!.defaultQuotas.tv.days = quotaInput(e.currentTarget.value))}
@@ -272,7 +272,7 @@
 							type="number"
 							min="1"
 							class="input-bordered input w-20 input-sm"
-							placeholder="days"
+							placeholder={m.library_availabilityDelay_unit()}
 							aria-label={m.requestsSettings_quotaDays()}
 							value={quotaValue(settings.defaultQuotas.music.days)}
 							oninput={(e) =>

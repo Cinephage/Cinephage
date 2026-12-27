@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts" generics="Item extends RankedListItem">
+	import * as m from '#lib/paraglide/messages.js';
 	import { fromAction } from 'svelte/attachments';
 	import type { Component, Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -113,7 +114,7 @@
 									class="btn btn-square shrink-0 btn-ghost btn-xs"
 									onclick={() => toggle(i)}
 									aria-expanded={isExpanded}
-									aria-label={isExpanded ? 'Collapse title' : 'Show full title'}
+									aria-label={isExpanded ? m.storage_collapseTitle() : m.storage_showFullTitle()}
 								>
 									<ChevronDown
 										class="h-3 w-3 text-base-content/40 transition-transform {isExpanded
