@@ -26,6 +26,7 @@ import { matchFilesToTracks } from './track-matching.js';
 import {
 	AUDIO_EXTENSIONS,
 	DEBRID_STAGING_DIR,
+	albumAudioSize,
 	albumFolderFor,
 	collectAudioFiles,
 	groupAudioFiles,
@@ -143,7 +144,7 @@ export class MusicImportService {
 			const source = this.resolveLocalPath(queueRow);
 			// A debrid staging folder is a throwaway copy: move out of it, then drop it
 			const staged = queueRow.protocol === 'debrid';
-			const result = await this.importFolder(albumRow.id, source, {
+			const result = await this.importDownload(albumRow.id, queueRow, source, {
 				queueId,
 				...(staged ? { importMode: 'move' as const } : {})
 			});
@@ -243,7 +244,7 @@ export class MusicImportService {
 
 		this.inFlight.add(row.id);
 		try {
-			const result = await this.importFolder(albumId, this.resolveLocalPath(row), {
+			const result = await this.importDownload(albumId, row, this.resolveLocalPath(row), {
 				queueId: queueRow.id,
 				dryRun: options.dryRun
 			});
@@ -266,6 +267,43 @@ export class MusicImportService {
 	}
 
 	/**
+	 * A download that is one file can be reported as that file: SABnzbd does so,
+	 * and a torrent client for a single-file torrent. Only that file is read,
+	 * because the folder around it can hold other downloads. aria2 names the first
+	 * file of every torrent, so a file from it does not stand for the download.
+	 */
+	private async importDownload(
+		albumId: string,
+		queueRow: typeof downloadQueue.$inferSelect,
+		source: string,
+		options: Parameters<MusicImportService['importFolder']>[2]
+	): Promise<MusicImportResult> {
+		const isFile = (await fs.stat(source).catch(() => null))?.isFile();
+		const client = queueRow.downloadClientId
+			? db
+					.select({ implementation: downloadClients.implementation })
+					.from(downloadClients)
+					.where(eq(downloadClients.id, queueRow.downloadClientId))
+					.get()
+			: undefined;
+		if (!isFile || client?.implementation === 'aria2') {
+			return this.importFolder(albumId, source, options);
+		}
+		// The same files are left out as in a walk of a folder
+		if ((await albumAudioSize(source)) === null) {
+			throw new ValidationError(`No audio files found under ${source}`);
+		}
+		// SABnzbd names the one file after the job. "2 Example Boys - ..." is not track 2.
+		const stem = path.basename(source, path.extname(source));
+		const releaseNamed = [queueRow.title, path.basename(path.dirname(source))].includes(stem);
+		return this.importFolder(albumId, path.dirname(source), {
+			...options,
+			onlyFilePath: source,
+			releaseNamed
+		});
+	}
+
+	/**
 	 * Copy an album folder into the library and record its files.
 	 *
 	 * Copy rather than move: the download keeps seeding, which is what a torrent
@@ -281,6 +319,8 @@ export class MusicImportService {
 			dryRun?: boolean;
 			force?: boolean;
 			onlyFilePath?: string;
+			/** The name of that file is the release name, not a track's. */
+			releaseNamed?: boolean;
 			/** Forces the one file onlyFilePath scopes to onto this track id instead
 			 *  of whatever matchFilesToTracks auto-matched; null links it to no
 			 *  track (still imported, just not tracklist-linked). Undefined leaves
@@ -375,7 +415,11 @@ export class MusicImportService {
 			relativePath: path.relative(albumSourceFolder, file.absolutePath)
 		}));
 
-		const { matches, unmatched, trackIdByPath } = this.matchFiles(albumId, anchored);
+		const { matches, unmatched, trackIdByPath } = this.matchFiles(
+			albumId,
+			anchored,
+			options.releaseNamed
+		);
 
 		// The review UI's "fix a mismatch" control: always targets the one file
 		// onlyFilePath already scoped this call to, so there's exactly one key
@@ -916,7 +960,7 @@ export class MusicImportService {
 	}
 
 	/** Match a folder's files to the album's tracklist, once for both entry paths. */
-	private matchFiles(albumId: string, files: TaggedAudioFile[]) {
+	private matchFiles(albumId: string, files: TaggedAudioFile[], releaseNamed = false) {
 		const albumTracks = db
 			.select({
 				id: tracks.id,
@@ -935,7 +979,8 @@ export class MusicImportService {
 				discNumber: file.discNumber,
 				trackNumber: file.trackNumber,
 				title: file.title,
-				fileName: file.relativePath
+				fileName: file.relativePath,
+				releaseNamed
 			})),
 			albumTracks
 		);
