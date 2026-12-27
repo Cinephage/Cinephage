@@ -1,22 +1,17 @@
 import { TELEMETRY_SCHEMA_VERSION } from '#lib/shared/install-count.js';
 import type {
-	ActivityBucket,
-	AdminBucket,
-	CatalogBucket,
 	InstallAge,
 	InstallCountPayload,
 	InstallKind,
-	LibraryBucket,
-	MediaServerBucket,
-	SmallBucket,
 	TelemetryArch,
-	TelemetryPlatform,
-	UserBucket
+	TelemetryPlatform
 } from '#lib/shared/install-count.js';
 import { resolveAppVersion } from '#lib/server/version.js';
 import { randomUUID } from 'node:crypto';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type TelemetryBase = Omit<InstallCountPayload, 'features'>;
 
 /** A release as "1.2.3"; every other build is "dev", never its number or commit. */
 export function countedVersion(version: string): string {
@@ -51,64 +46,13 @@ export function archFamily(arch: string = process.arch): TelemetryArch {
 	return 'other';
 }
 
-export function bucketUsers(value: number): UserBucket {
-	if (value <= 0) return '0';
-	if (value === 1) return '1';
-	if (value <= 5) return '2-5';
-	if (value <= 20) return '6-20';
-	return '21+';
-}
-
-export function bucketAdmins(value: number): AdminBucket {
-	if (value <= 0) return '0';
-	if (value === 1) return '1';
-	if (value <= 5) return '2-5';
-	return '6+';
-}
-
-export function bucketSmall(value: number): SmallBucket {
-	if (value <= 0) return '0';
-	if (value === 1) return '1';
-	if (value <= 5) return '2-5';
-	return '6+';
-}
-
-export function bucketLibraries(value: number): LibraryBucket {
-	if (value <= 0) return '0';
-	if (value <= 3) return '1-3';
-	if (value <= 10) return '4-10';
-	return '11+';
-}
-
-export function bucketCatalog(value: number): CatalogBucket {
-	if (value <= 0) return '0';
-	if (value <= 100) return '1-100';
-	if (value <= 1000) return '101-1000';
-	if (value <= 10000) return '1001-10000';
-	return '10001+';
-}
-
-export function bucketActivity(value: number): ActivityBucket {
-	if (value <= 0) return '0';
-	if (value <= 5) return '1-5';
-	if (value <= 20) return '6-20';
-	if (value <= 100) return '21-100';
-	return '101+';
-}
-
-export function bucketMediaServers(value: number): MediaServerBucket {
-	if (value <= 0) return '0';
-	if (value === 1) return '1';
-	return '2+';
-}
-
 export function buildBasePayload(
 	installedAt: Date | null,
 	now: Date,
 	installId?: string | null,
 	reportId: string = randomUUID()
-): InstallCountPayload {
-	const payload: InstallCountPayload = {
+): TelemetryBase {
+	const payload: TelemetryBase = {
 		schema_version: TELEMETRY_SCHEMA_VERSION,
 		report_id: reportId,
 		version: countedVersion(resolveAppVersion()),

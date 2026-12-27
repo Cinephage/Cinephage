@@ -19,11 +19,19 @@ const status: InstallCountStatus = {
 		install: 'docker',
 		age: '0-1w',
 		platform: 'linux',
-		arch: 'x64'
+		arch: 'x64',
+		features: {
+			cinephage_network: false,
+			indexers: false,
+			download_clients: false,
+			media_servers: { jellyfin: false, plex: false, emby: false },
+			subtitles: false,
+			notifications: false,
+			live_tv: false,
+			music: false
+		}
 	},
-	lastSentAt: null,
-	idEnabled: false,
-	sections: { users: true, libraries: true, catalog: true, features: true, activity: true }
+	lastSentAt: null
 };
 
 async function answer(user: unknown, body: unknown = { enabled: true }) {

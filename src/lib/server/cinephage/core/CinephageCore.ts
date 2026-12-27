@@ -43,19 +43,6 @@ export class CinephageRegistrationError extends Error {
 	}
 }
 
-/** Telemetry installation errors that callers can branch on. */
-export type CinephageTelemetryErrorCode = 'not_registered' | 'gateway_error';
-
-export class CinephageTelemetryError extends Error {
-	constructor(
-		public readonly code: CinephageTelemetryErrorCode,
-		message: string
-	) {
-		super(message);
-		this.name = 'CinephageTelemetryError';
-	}
-}
-
 /** 403 denial codes the gateway may send as error.details.code on register. */
 function isRegistrationDenialCode(value: unknown): value is CinephageRegistrationErrorCode {
 	return value === 'install_blocked' || value === 'email_blocked' || value === 'install_limit';
@@ -307,79 +294,6 @@ export class CinephageCore {
 
 		logger.info({ status: response.status }, 'Cinephage install key revoked');
 		return { revoked: response.ok, wasRegistered: true };
-	}
-
-	/**
-	 * Record this install's random telemetry ID with the Cinephage Network API.
-	 * The API stores only the SHA-256 of the ID against the install that owns
-	 * the key. Requires a registered key.
-	 */
-	async recordTelemetryInstall(telemetryId: string): Promise<void> {
-		await this.telemetryInstallRequest('POST', telemetryId);
-	}
-
-	/** Remove the telemetry ID record created by recordTelemetryInstall(). */
-	async clearTelemetryInstall(): Promise<void> {
-		await this.telemetryInstallRequest('DELETE');
-	}
-
-	private async telemetryInstallRequest(
-		method: 'POST' | 'DELETE',
-		telemetryId?: string
-	): Promise<void> {
-		const headers = await this.getAuthHeaders();
-		if (!headers['X-API-Key']) {
-			throw new CinephageTelemetryError(
-				'not_registered',
-				'No Cinephage Network install key is registered'
-			);
-		}
-
-		const baseUrl = await this.getBaseUrl();
-		const action = method === 'POST' ? 'record' : 'clear';
-		let response: Response;
-		try {
-			response = await fetch(`${baseUrl.replace(/\/$/, '')}/api/v1/telemetry/install`, {
-				method,
-				headers: {
-					...headers,
-					Accept: 'application/json',
-					...(method === 'POST' ? { 'Content-Type': 'application/json' } : {})
-				},
-				...(method === 'POST' ? { body: JSON.stringify({ telemetry_id: telemetryId }) } : {}),
-				redirect: 'error',
-				signal: AbortSignal.timeout(15_000)
-			});
-		} catch {
-			throw new CinephageTelemetryError(
-				'gateway_error',
-				`Could not reach the Cinephage API to ${action} the telemetry installation ID`
-			);
-		}
-
-		if (response.status === 204) return;
-		if (response.status === 401 || response.status === 403) {
-			throw new CinephageTelemetryError(
-				'gateway_error',
-				`Cinephage API rejected this install key while trying to ${action} the telemetry installation ID`
-			);
-		}
-		if (response.status === 409) {
-			throw new CinephageTelemetryError(
-				'gateway_error',
-				'This telemetry installation ID is already recorded for another Cinephage Network install'
-			);
-		}
-		if (response.status === 404) {
-			throw new CinephageTelemetryError(
-				'gateway_error',
-				'This Cinephage API does not support telemetry installation IDs yet'
-			);
-		}
-		throw new CinephageTelemetryError(
-			'gateway_error',
-			`Cinephage API returned HTTP ${response.status} while trying to ${action} the telemetry installation ID`
-		);
 	}
 
 	/**

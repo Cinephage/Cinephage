@@ -26,7 +26,7 @@ import type {
 	PlaybackSettings
 } from '#lib/validation/schemas.js';
 import type { KindId } from '#lib/media-kinds/registry.js';
-import type { InstallCountStatus, TelemetrySections } from '#lib/shared/install-count.js';
+import type { InstallCountStatus } from '#lib/shared/install-count.js';
 
 import type {
 	RootFolder,
@@ -1197,25 +1197,6 @@ export async function updateInstallCount(enabled: boolean): Promise<InstallCount
 	const response = await apiPut<{ status?: InstallCountStatus }>('/api/system/install-count', {
 		enabled
 	});
-	if (!response.status) throw new Error('No telemetry status returned');
-	return response.status;
-}
-
-export async function updateInstallCountId(idEnabled: boolean): Promise<InstallCountStatus> {
-	const response = await apiPut<{ status?: InstallCountStatus }>('/api/system/install-count/id', {
-		idEnabled
-	});
-	if (!response.status) throw new Error('No telemetry status returned');
-	return response.status;
-}
-
-export async function updateInstallCountSections(
-	sections: Partial<TelemetrySections>
-): Promise<InstallCountStatus> {
-	const response = await apiPut<{ status?: InstallCountStatus }>(
-		'/api/system/install-count/sections',
-		sections
-	);
 	if (!response.status) throw new Error('No telemetry status returned');
 	return response.status;
 }
