@@ -18,6 +18,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { movies, series, episodes } from '#lib/server/db/schema.js';
 import { calculateMatchConfidence } from '#lib/server/library/title-matching.js';
+import { releaseTitleNames } from '#lib/server/releases/release-identity.js';
 import { parseRelease } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { scoreRelease } from '#lib/server/scoring/scorer.js';
 import { QualityFilter } from '#lib/server/quality/QualityFilter.js';
@@ -106,12 +107,19 @@ function bestTitleMatch<
 ): { candidate: T; confidence: number } | undefined {
 	let best: { candidate: T; confidence: number } | undefined;
 	for (const candidate of candidates) {
-		const confidence = calculateMatchConfidence(
-			parsedTitle,
-			parsedYear,
-			candidate.title,
-			candidate.year ?? undefined,
-			candidate.originalTitle ?? undefined
+		const knownTitles = [candidate.title, candidate.originalTitle].filter(
+			(title): title is string => !!title
+		);
+		const confidence = Math.max(
+			...[parsedTitle, ...releaseTitleNames(parsedTitle, knownTitles)].map((name) =>
+				calculateMatchConfidence(
+					name,
+					parsedYear,
+					candidate.title,
+					candidate.year ?? undefined,
+					candidate.originalTitle ?? undefined
+				)
+			)
 		);
 		if (!best || confidence > best.confidence) {
 			best = { candidate, confidence };
