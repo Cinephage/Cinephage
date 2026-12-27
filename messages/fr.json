@@ -42,6 +42,7 @@
 	"action_hide": "Masquer",
 	"action_import": "Importer",
 	"action_logout": "Se déconnecter",
+	"action_logoutFailed": "Impossible de se déconnecter",
 	"action_manage": "Gérer",
 	"action_monitor": "Surveiller",
 	"action_moveDown": "Descendre",
