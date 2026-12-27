@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { resolve } from 'node:path';
 import { ReadyProviderFileMapper } from './ReadyProviderFileMapper';
 import type { ProviderFile, ProviderItem } from './debrid-adapter';
 
@@ -99,7 +100,7 @@ describe('ReadyProviderFileMapper', () => {
 			providerFileRef: { providerItemId: 'provider-item', providerFileId: 'main' },
 			media: { movieId: 'movie' },
 			plan: {
-				finalPath: '/library/movies/Movie (2026)/Movie (2026) Bluray-1080p.mkv'
+				finalPath: resolve('/library/movies', 'Movie (2026)', 'Movie (2026) Bluray-1080p.mkv')
 			}
 		});
 		expect(JSON.stringify(result)).not.toMatch(/hostile|provider name|secret|https?:/i);

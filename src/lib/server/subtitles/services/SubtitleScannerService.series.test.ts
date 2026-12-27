@@ -8,7 +8,7 @@ import {
 	subtitleHistory,
 	subtitles
 } from '#lib/server/db/schema.js';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const mockLogger = vi.hoisted(() => ({
 	info: vi.fn(),
@@ -266,7 +266,7 @@ describe('SubtitleScannerService scanSeriesSubtitles association', () => {
 		const [row] = await savedSubtitles();
 		expect(row.relativePath).toBe('Show S01E01.en.srt');
 
-		const expectedAbs = join(ROOT_PATH, 'Show', 'Season 01', 'Show S01E01.en.srt');
+		const expectedAbs = resolve(ROOT_PATH, 'Show', 'Season 01', 'Show S01E01.en.srt');
 
 		const resolved = await resolveStoredSubtitlePath(row);
 		expect(resolved).toBe(expectedAbs);

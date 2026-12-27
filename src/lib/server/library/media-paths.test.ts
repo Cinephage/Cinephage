@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { join } from 'node:path';
 import { getLibraryRelativePath } from './media-paths.js';
 
 describe('getLibraryRelativePath', () => {
@@ -19,6 +20,6 @@ describe('getLibraryRelativePath', () => {
 			'/media/tv/Show Name (2024) [tvdbid-12345]/Season 01/Show Name - S01E01.strm'
 		);
 
-		expect(relativePath).toBe('Season 01/Show Name - S01E01.strm');
+		expect(relativePath).toBe(join('Season 01', 'Show Name - S01E01.strm'));
 	});
 });

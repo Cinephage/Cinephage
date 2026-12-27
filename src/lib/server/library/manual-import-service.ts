@@ -63,6 +63,7 @@ import {
 	type MusicImportedFile
 } from '#lib/server/music/MusicImportService.js';
 import { musicQualityTags } from '#lib/server/music/music-quality.js';
+import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 interface SourceMediaFile {
 	path: string;
@@ -2440,12 +2441,9 @@ export class ManualImportService {
 	}
 
 	private isPathWithinRoot(pathToCheck: string, rootPath: string): boolean {
-		const normalizedPath = resolve(pathToCheck);
-		const normalizedRoot = resolve(rootPath);
-		if (normalizedPath === normalizedRoot) {
-			return true;
-		}
-		return normalizedPath.startsWith(normalizedRoot + '/');
+		return (
+			resolve(pathToCheck) === resolve(rootPath) || relativeWithin(rootPath, pathToCheck) !== null
+		);
 	}
 
 	private async enrichMatchesWithLibraryStatus(
