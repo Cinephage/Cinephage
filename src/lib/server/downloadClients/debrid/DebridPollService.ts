@@ -24,6 +24,8 @@ import {
 	recalculateMovieShortfall,
 	recalculateSeriesShortfall
 } from '#lib/server/languages/language-shortfall.js';
+import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
+import { albumIdOfMediaItem } from '#lib/server/music/album-of-media-item.js';
 
 /** Best-effort local probe; empty mediaInfo when ffprobe cannot answer. */
 async function probeLocalMediaInfo(path: string): Promise<Record<string, unknown>> {
@@ -183,8 +185,8 @@ export class DebridPollService implements BackgroundService {
 
 		switch (providerItem.readiness) {
 			case 'terminal':
-				await this.fail(
-					current.id,
+				await this.failRelease(
+					current,
 					`Provider item is in a terminal state: ${providerItem.terminalReason ?? 'unknown'}`
 				);
 				return;
@@ -614,6 +616,51 @@ export class DebridPollService implements BackgroundService {
 		const safeMessage = redactDebridDiagnostic(message);
 		await getDownloadMonitor().markFailed(id, safeMessage);
 		logger.warn({ queueItemId: id, error: safeMessage }, 'Debrid queue item failed');
+	}
+
+	/**
+	 * The provider has given up on the transfer: the release is at fault. As
+	 * after a failed client download, it is blocklisted, and an automatic grab
+	 * is searched for again.
+	 */
+	private async failRelease(row: QueueRow, message: string): Promise<void> {
+		await this.fail(row.id, message);
+		if (!row.infoHash && !row.title) return;
+
+		const monitor = getDownloadMonitor();
+		// Removed from the queue while the provider was asked: the user's decision
+		if (!(await monitor.getQueueItem(row.id))) return;
+		try {
+			const blocklistHours = await monitor.getStalledBlocklistHours();
+			blocklistService.addToBlocklist(
+				{
+					title: row.title,
+					infoHash: row.infoHash ?? undefined,
+					indexerId: row.indexerId ?? undefined,
+					quality: row.quality ?? undefined,
+					size: row.size ?? undefined,
+					protocol: row.protocol
+				},
+				{
+					movieId: row.movieId ?? undefined,
+					seriesId: row.seriesId ?? undefined,
+					episodeIds: row.episodeIds ?? undefined,
+					albumId: albumIdOfMediaItem(row.mediaItemId),
+					reason: 'download_failed',
+					message: redactDebridDiagnostic(message),
+					expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
+				}
+			);
+		} catch (error) {
+			logger.warn(
+				{ queueItemId: row.id, error: debridErrorMessage(error, 'Blocklisting failed') },
+				'Failed to add failed release to blocklist'
+			);
+			return;
+		}
+
+		// Without the entry a search would only find the same release again
+		if (row.isAutomatic) void monitor.researchAfterFailure(row, { manual: false });
 	}
 }
 
