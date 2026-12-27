@@ -35,7 +35,6 @@
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import {
 		isActiveActivity,
-		isDownloadingTileStatus,
 		type UnifiedActivity,
 		type ActivityFilters as FiltersType,
 		type ActivityStatus,
@@ -63,6 +62,7 @@
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { supportsQueuePauseResume } from '#lib/components/activity/activity-display-utils.js';
 	import {
+		ACTIVITY_PAGE_SIZE,
 		ACTIVITY_REFRESH_MIN_INTERVAL_MS,
 		type ActivityTab,
 		type HistoryConfirmAction,
@@ -103,7 +103,6 @@
 	let activities = $state<UnifiedActivity[]>([]);
 	let total = $state(0);
 	let currentPage = $state(1);
-	const ACTIVITY_PAGE_SIZE = 25;
 	let selectedHistoryIds = new SvelteSet<string>();
 	let selectedActiveIds = new SvelteSet<string>();
 	let canManageHistory = $state(false);
@@ -459,10 +458,12 @@
 	});
 
 	// Derived inline stats (replaces inline template computations)
-	// Same rule as the Downloading tile, so the badge and the tile agree.
+	// The number of the Downloading tile, not of the rows on the loaded page. It
+	// ignores the status filter, so it is left out while only seeding or paused
+	// rows are listed.
 	const downloadingCount = $derived(
-		activityTab === 'active'
-			? filteredActivities.filter((a) => isDownloadingTileStatus(a.status)).length
+		activityTab === 'active' && ['all', 'downloading'].includes(filters.status ?? 'all')
+			? queueStats.downloadingCount
 			: 0
 	);
 	const hasDownloading = $derived(downloadingCount > 0);
@@ -504,17 +505,17 @@
 		return m.activity_statusCount({ total, status: getStatusLabel(status) });
 	});
 
-	function upsertActivity(activity: Partial<UnifiedActivity>): void {
+	function upsertActivity(activity: Partial<UnifiedActivity>, isNew = false): void {
 		const normalized = normalizeActivity(activity);
 		if (!normalized) return;
 
-		const result = upsertActivityInList(activities, total, normalized, filters, activityTab);
+		const result = upsertActivityInList(activities, total, normalized, filters, activityTab, isNew);
 		activities = result.activities;
 		total = result.total;
-		// The stream only carries rows, never the card counts: when a row joins
-		// or leaves the list, re-read both from the server so the tiles, the tab
-		// badge and the list heading keep showing the same numbers.
-		if (result.membershipChanged) {
+		// The stream only carries rows, never the card counts: when they may have
+		// changed, re-read both from the server so the tiles, the tab badge and
+		// the list heading keep showing the same numbers.
+		if (result.needsRefresh) {
 			scheduleActivityRefresh();
 		}
 	}
@@ -624,7 +625,7 @@
 	// SSE Connection - internally handles browser/SSR
 	const sse = createSSE<ActivityStreamEvents>(resolvePath('/api/activity/stream'), {
 		'activity:new': (newActivity) => {
-			upsertActivity(newActivity);
+			upsertActivity(newActivity, true);
 		},
 		'activity:seed': (seedActivities) => {
 			for (const activity of seedActivities) {
