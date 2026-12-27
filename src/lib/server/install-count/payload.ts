@@ -7,22 +7,46 @@ import type {
 	TelemetryPlatform
 } from '#lib/shared/install-count.js';
 import { resolveAppVersion } from '#lib/server/version.js';
+import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type TelemetryBase = Omit<InstallCountPayload, 'features'>;
+export type TelemetryBase = Omit<InstallCountPayload, 'system' | 'features'>;
 
 /** A release as "1.2.3"; every other build is "dev", never its number or commit. */
 export function countedVersion(version: string): string {
 	return /^v?(\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(version)?.[1] ?? 'dev';
 }
 
-export function installKind(env: NodeJS.ProcessEnv = process.env): InstallKind {
+interface InstallMarkers {
+	docker?: boolean;
+	podman?: boolean;
+}
+
+/**
+ * How this copy of Cinephage is deployed. The image and LXC installer set
+ * CINEPHAGE_INSTALL; Unraid is recognised from its HOST_OS. Container markers
+ * catch images built from something other than our Dockerfile.
+ */
+export function installKind(
+	env: NodeJS.ProcessEnv = process.env,
+	markers: InstallMarkers = {
+		docker: existsSync('/.dockerenv'),
+		podman: existsSync('/run/.containerenv')
+	}
+): InstallKind {
 	// Unraid sets this on every container it starts.
 	if (env.HOST_OS?.toLowerCase() === 'unraid') return 'unraid';
-	const kind = env.CINEPHAGE_INSTALL;
-	return kind === 'docker' || kind === 'proxmox' ? kind : 'other';
+	const kind = env.CINEPHAGE_INSTALL?.toLowerCase();
+	if (kind === 'docker' || kind === 'proxmox' || kind === 'podman' || kind === 'kubernetes') {
+		return kind;
+	}
+	if (kind) return 'other';
+	if (env.KUBERNETES_SERVICE_HOST) return 'kubernetes';
+	if (markers.podman) return 'podman';
+	if (markers.docker) return 'docker';
+	return 'native';
 }
 
 /** A wide range, so the age cannot single out an install. */

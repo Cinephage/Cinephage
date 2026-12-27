@@ -2,11 +2,23 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb } from '../../../test/db-helper';
 
 const testDb = createTestDb();
+const SAMPLE_SYSTEM = vi.hoisted(() => ({
+	distro: 'debian',
+	os_version: '13',
+	kernel: '6.18',
+	cpu_model: 'AMD Ryzen 9 7950X 16-Core Processor',
+	cores: 16,
+	memory_gb: 32,
+	gpu: ['nvidia']
+}));
 
 vi.mock('#lib/server/db/index.js', () => ({
 	get db() {
 		return testDb.db;
 	}
+}));
+vi.mock('#lib/server/system-info.js', () => ({
+	readSystemInfo: vi.fn(async () => SAMPLE_SYSTEM)
 }));
 
 const { buildTelemetryPayload } = await import('./snapshot.js');
@@ -73,7 +85,7 @@ describe('telemetry snapshot', () => {
 	});
 	afterAll(() => destroyTestDb(testDb));
 
-	it('builds the v1 snapshot with install metadata and feature booleans only', async () => {
+	it('builds the v1 snapshot with install metadata, system specs and feature booleans only', async () => {
 		const reportId = '22222222-3333-4444-8555-666666666666';
 		const payload = await buildTelemetryPayload({
 			now: NOW,
@@ -91,6 +103,7 @@ describe('telemetry snapshot', () => {
 			age: '1-4w',
 			platform: expect.any(String),
 			arch: expect.any(String),
+			system: SAMPLE_SYSTEM,
 			features: {
 				cinephage_network: true,
 				indexers: true,

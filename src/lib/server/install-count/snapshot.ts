@@ -1,5 +1,6 @@
 import { count, eq, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
+import { readSystemInfo } from '#lib/server/system-info.js';
 import {
 	cinephageApiConfig,
 	downloadClients,
@@ -78,9 +79,9 @@ export interface BuildTelemetryPayloadOptions {
 }
 
 /**
- * Build the exact telemetry message from local data. Only install metadata
- * and whether connected services or features are in use enter the payload;
- * no names, paths, titles, users or credentials are read.
+ * Build the exact telemetry message from local data. Only install metadata,
+ * host hardware/OS family and whether connected services or features are in
+ * use enter the payload; no names, paths, titles, users or credentials are read.
  */
 export async function buildTelemetryPayload(
 	options: BuildTelemetryPayloadOptions
@@ -91,5 +92,6 @@ export async function buildTelemetryPayload(
 		options.installId,
 		options.reportId
 	);
-	return { ...base, features: await collectFeatures() };
+	const [system, features] = await Promise.all([readSystemInfo(), collectFeatures()]);
+	return { ...base, system, features };
 }

@@ -20,6 +20,15 @@ const status: InstallCountStatus = {
 		age: '0-1w',
 		platform: 'linux',
 		arch: 'x64',
+		system: {
+			distro: 'debian',
+			os_version: '13',
+			kernel: '6.18',
+			cpu_model: 'AMD Ryzen 9 7950X 16-Core Processor',
+			cores: 16,
+			memory_gb: 32,
+			gpu: ['nvidia']
+		},
 		features: {
 			cinephage_network: false,
 			indexers: false,

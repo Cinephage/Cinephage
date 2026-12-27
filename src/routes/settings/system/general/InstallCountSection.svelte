@@ -6,6 +6,8 @@
 	import type {
 		InstallCountStatus,
 		InstallKind,
+		TelemetryDistro,
+		TelemetryGpuVendor,
 		TelemetryPlatform
 	} from '#lib/shared/install-count.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -21,6 +23,9 @@
 		docker: 'Docker',
 		unraid: 'Unraid',
 		proxmox: 'Proxmox',
+		podman: 'Podman',
+		kubernetes: 'Kubernetes',
+		native: 'Native',
 		other: 'Other'
 	};
 	const PLATFORM_LABELS: Record<TelemetryPlatform, string> = {
@@ -29,15 +34,38 @@
 		macos: 'macOS',
 		other: 'Other'
 	};
+	const DISTRO_LABELS: Record<TelemetryDistro, string> = {
+		debian: 'Debian',
+		ubuntu: 'Ubuntu',
+		unraid: 'Unraid',
+		alpine: 'Alpine',
+		truenas: 'TrueNAS',
+		synology: 'Synology DSM',
+		fedora: 'Fedora',
+		rhel: 'RHEL',
+		arch: 'Arch Linux',
+		windows: 'Windows',
+		macos: 'macOS',
+		other: 'Other'
+	};
+	const GPU_LABELS: Record<TelemetryGpuVendor, string> = {
+		intel: 'Intel',
+		amd: 'AMD',
+		nvidia: 'NVIDIA'
+	};
 
 	const rows = $derived.by(() => {
 		const value = payload;
 		const onOff = (on: boolean) => (on ? m.installCount_on() : m.installCount_off());
+		const none = m.installCount_none();
 		const servers = [
 			value.features.media_servers.jellyfin ? 'Jellyfin' : null,
 			value.features.media_servers.plex ? 'Plex' : null,
 			value.features.media_servers.emby ? 'Emby' : null
 		].filter((name): name is string => name !== null);
+		const os = [DISTRO_LABELS[value.system.distro], value.system.os_version]
+			.filter(Boolean)
+			.join(' ');
 		return [
 			{ label: m.installCount_fieldVersion(), value: value.version },
 			{ label: m.installCount_fieldInstall(), value: INSTALL_LABELS[value.install] },
@@ -46,6 +74,23 @@
 				value: `${PLATFORM_LABELS[value.platform]} · ${value.arch}`
 			},
 			{ label: m.installCount_fieldAge(), value: value.age },
+			{ label: m.installCount_fieldOs(), value: os },
+			{ label: m.installCount_fieldKernel(), value: value.system.kernel ?? none },
+			{ label: m.installCount_fieldCpu(), value: value.system.cpu_model ?? none },
+			{
+				label: m.installCount_fieldCores(),
+				value: value.system.cores !== null ? String(value.system.cores) : none
+			},
+			{
+				label: m.installCount_fieldMemory(),
+				value: value.system.memory_gb !== null ? `${value.system.memory_gb} GB` : none
+			},
+			{
+				label: m.installCount_fieldGpu(),
+				value: value.system.gpu.length
+					? value.system.gpu.map((vendor) => GPU_LABELS[vendor]).join(', ')
+					: none
+			},
 			{ label: m.installCount_fieldId(), value: onOff(Boolean(value.install_id)) },
 			{
 				label: m.installCount_fieldNetwork(),
@@ -58,7 +103,7 @@
 			},
 			{
 				label: m.installCount_fieldMediaServers(),
-				value: servers.length ? servers.join(', ') : m.installCount_none()
+				value: servers.length ? servers.join(', ') : none
 			},
 			{
 				label: m.installCount_fieldSubtitleProviders(),
@@ -110,11 +155,9 @@
 			<p class="text-sm text-base-content/70">{m.installCount_previewNote()}</p>
 			<dl class="grid gap-x-8 text-sm sm:grid-cols-2">
 				{#each rows as row (row.label)}
-					<div
-						class="flex items-baseline justify-between gap-4 border-b border-base-content/5 py-1.5"
-					>
-						<dt class="text-base-content/70">{row.label}</dt>
-						<dd class="text-right font-mono text-xs">{row.value}</dd>
+					<div class="flex items-start justify-between gap-4 border-b border-base-content/5 py-1.5">
+						<dt class="shrink-0 text-base-content/70">{row.label}</dt>
+						<dd class="min-w-0 text-right font-mono text-xs break-words">{row.value}</dd>
 					</div>
 				{/each}
 			</dl>

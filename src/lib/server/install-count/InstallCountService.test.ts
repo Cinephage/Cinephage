@@ -3,11 +3,23 @@ import { createTestDb, destroyTestDb } from '../../../test/db-helper';
 import { cinephageApiConfig, libraries, settings, user } from '#lib/server/db/schema.js';
 
 const testDb = createTestDb();
+const SAMPLE_SYSTEM = vi.hoisted(() => ({
+	distro: 'debian',
+	os_version: '13',
+	kernel: '6.18',
+	cpu_model: 'AMD Ryzen 9 7950X 16-Core Processor',
+	cores: 16,
+	memory_gb: 32,
+	gpu: ['nvidia']
+}));
 
 vi.mock('#lib/server/db/index.js', () => ({
 	get db() {
 		return testDb.db;
 	}
+}));
+vi.mock('#lib/server/system-info.js', () => ({
+	readSystemInfo: vi.fn(async () => SAMPLE_SYSTEM)
 }));
 
 const { getInstallCountStatus, sendInstallCountIfDue, setInstallCountEnabled } =
@@ -96,6 +108,7 @@ describe('install count', () => {
 			version: '0.19.0',
 			install: 'docker',
 			age: '1-6m',
+			system: SAMPLE_SYSTEM,
 			features: EMPTY_FEATURES
 		});
 		expect(sent.report_id).toMatch(UUID_PATTERN);

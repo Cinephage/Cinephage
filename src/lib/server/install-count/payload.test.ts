@@ -14,11 +14,16 @@ describe('telemetry message helpers', () => {
 	});
 
 	it('recognises how it was installed', () => {
-		expect(installKind({ CINEPHAGE_INSTALL: 'docker' })).toBe('docker');
-		expect(installKind({ CINEPHAGE_INSTALL: 'docker', HOST_OS: 'Unraid' })).toBe('unraid');
-		expect(installKind({ CINEPHAGE_INSTALL: 'proxmox' })).toBe('proxmox');
-		expect(installKind({ CINEPHAGE_INSTALL: 'my-server' })).toBe('other');
-		expect(installKind({})).toBe('other');
+		expect(installKind({ CINEPHAGE_INSTALL: 'docker' }, {})).toBe('docker');
+		expect(installKind({ CINEPHAGE_INSTALL: 'docker', HOST_OS: 'Unraid' }, {})).toBe('unraid');
+		expect(installKind({ CINEPHAGE_INSTALL: 'proxmox' }, {})).toBe('proxmox');
+		expect(installKind({ CINEPHAGE_INSTALL: 'podman' }, {})).toBe('podman');
+		expect(installKind({ CINEPHAGE_INSTALL: 'kubernetes' }, {})).toBe('kubernetes');
+		expect(installKind({ CINEPHAGE_INSTALL: 'my-server' }, {})).toBe('other');
+		expect(installKind({ KUBERNETES_SERVICE_HOST: '10.0.0.1' }, {})).toBe('kubernetes');
+		expect(installKind({}, { docker: true })).toBe('docker');
+		expect(installKind({}, { podman: true, docker: true })).toBe('podman');
+		expect(installKind({}, {})).toBe('native');
 	});
 
 	it.each([
