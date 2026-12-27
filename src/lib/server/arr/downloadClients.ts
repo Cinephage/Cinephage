@@ -60,7 +60,7 @@ const MASKED_SECRET = '********';
 
 /**
  * The client's settings under the names Radarr/Sonarr use. A client that is a
- * download client itself (InfiniDysk) reads the category here, and tests the
+ * download client itself reads the category here, and tests the
  * client with a changed `urlBase` to learn whether it is the one meant.
  */
 function buildFields(row: DownloadClientRow, appName: ArrAppName) {
