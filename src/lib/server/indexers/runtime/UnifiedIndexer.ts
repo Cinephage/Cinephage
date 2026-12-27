@@ -1691,10 +1691,3 @@ export function detectNewznabApiError(
 	const description = descQuotedMatch?.[2] ?? descBareMatch?.[1] ?? 'Unknown API error';
 	return `Indexer API error ${code}: ${description}`;
 }
-
-/**
- * Create a new UnifiedIndexer instance
- */
-export function createUnifiedIndexer(config: UnifiedIndexerConfig): UnifiedIndexer {
-	return new UnifiedIndexer(config);
-}

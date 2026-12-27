@@ -118,22 +118,6 @@ export function workerTypeToLogCategory(type: WorkerType): LogDomain {
 }
 
 /**
- * Stream worker specific metadata.
- */
-export interface StreamWorkerMetadata {
-	mediaType: 'movie' | 'tv';
-	tmdbId: number;
-	season?: number;
-	episode?: number;
-	provider?: string;
-	quality?: string;
-	bytesProxied: number;
-	segmentCount: number;
-	sessionId?: string;
-	[key: string]: unknown;
-}
-
-/**
  * Import worker specific metadata.
  */
 export interface ImportWorkerMetadata {
@@ -144,28 +128,6 @@ export interface ImportWorkerMetadata {
 	destinationPath?: string;
 	filesProcessed: number;
 	totalFiles: number;
-	[key: string]: unknown;
-}
-
-/**
- * Scan worker specific metadata.
- */
-export interface ScanWorkerMetadata {
-	folderPath: string;
-	filesScanned: number;
-	newItems: number;
-	updatedItems: number;
-	[key: string]: unknown;
-}
-
-/**
- * Monitoring worker specific metadata.
- */
-export interface MonitoringWorkerMetadata {
-	taskType: 'missing' | 'upgrade' | 'newEpisode' | 'cutoffUnmet' | 'pendingRelease';
-	itemsProcessed: number;
-	itemsFound: number;
-	downloadsTriggered: number;
 	[key: string]: unknown;
 }
 
@@ -200,21 +162,5 @@ export interface PortalScanWorkerMetadata {
 	currentMac?: string;
 	rateLimit: number;
 	historyId?: string;
-	[key: string]: unknown;
-}
-
-/**
- * Channel sync worker specific metadata.
- */
-export interface ChannelSyncWorkerMetadata {
-	accountId: string;
-	accountName: string;
-	providerType: string;
-	channelsSynced: number;
-	channelsAdded: number;
-	channelsUpdated: number;
-	channelsRemoved: number;
-	categoriesSynced: number;
-	error?: string;
 	[key: string]: unknown;
 }

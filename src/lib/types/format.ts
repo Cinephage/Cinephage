@@ -49,24 +49,6 @@ export const FORMAT_CATEGORY_LABELS: Record<FormatCategory, string> = {
 };
 
 /**
- * Category descriptions for tooltips/help text
- */
-export const FORMAT_CATEGORY_DESCRIPTIONS: Record<FormatCategory, string> = {
-	resolution: 'Resolution and source quality combinations (e.g., 2160p Remux, 1080p WEB-DL)',
-	source: 'Source-only fallback formats when resolution cannot be detected',
-	release_group_tier: 'Quality tiers for known release groups',
-	audio: 'Audio codec formats (TrueHD, DTS-HD MA, Atmos, etc.)',
-	hdr: 'HDR formats (Dolby Vision, HDR10+, HDR10, HLG)',
-	streaming: 'Streaming service detection (Netflix, Amazon, Apple TV+, etc.)',
-	micro: 'Micro encoder groups (Tigole, QxR, YTS, etc.)',
-	low_quality: 'Groups with lower quality standards (penalized but not banned)',
-	banned: 'Hard-blocked releases (fake, deceptive, unusable sources)',
-	enhancement: 'Special editions and quality indicators (Repack, IMAX, etc.)',
-	codec: 'Video codec detection (x265, AV1, etc.)',
-	other: 'Miscellaneous formats'
-};
-
-/**
  * Category display order in the UI
  */
 export const FORMAT_CATEGORY_ORDER: FormatCategory[] = [
@@ -83,24 +65,6 @@ export const FORMAT_CATEGORY_ORDER: FormatCategory[] = [
 	'banned',
 	'other'
 ];
-
-/**
- * Category icons (Lucide icon names)
- */
-export const FORMAT_CATEGORY_ICONS: Record<FormatCategory, string> = {
-	resolution: 'Monitor',
-	source: 'Film',
-	release_group_tier: 'Users',
-	audio: 'Volume2',
-	hdr: 'Sun',
-	streaming: 'Tv',
-	micro: 'Minimize2',
-	low_quality: 'AlertTriangle',
-	banned: 'Ban',
-	enhancement: 'Sparkles',
-	codec: 'FileCode',
-	other: 'MoreHorizontal'
-};
 
 /**
  * Condition type labels for the UI

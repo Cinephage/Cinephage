@@ -17,20 +17,6 @@
  */
 export type IndexerProtocol = 'torrent' | 'usenet' | 'streaming';
 
-/**
- * Protocol enum for runtime checks and iteration
- */
-export const IndexerProtocols = {
-	Torrent: 'torrent' as const,
-	Usenet: 'usenet' as const,
-	Streaming: 'streaming' as const
-} as const;
-
-/**
- * All valid protocol values as an array
- */
-export const ALL_PROTOCOLS: IndexerProtocol[] = ['torrent', 'usenet', 'streaming'];
-
 // =============================================================================
 // PROTOCOL-SPECIFIC SETTINGS
 // =============================================================================
@@ -216,91 +202,4 @@ export interface StreamingResultFields {
 	totalEpisodes?: number;
 	/** Season numbers included */
 	seasons?: number[];
-}
-
-// =============================================================================
-// DEFAULT SETTINGS FACTORIES
-// =============================================================================
-
-/**
- * Create default torrent protocol settings
- */
-export function createDefaultTorrentSettings(): TorrentProtocolSettings {
-	return {
-		minimumSeeders: 1,
-		seedRatio: null,
-		seedTime: null,
-		packSeedTime: null
-	};
-}
-
-/**
- * Create default usenet protocol settings
- */
-export function createDefaultUsenetSettings(): UsenetProtocolSettings {
-	return {
-		minimumRetention: null,
-		downloadPriority: 'normal',
-		preferCompleteNzb: true,
-		minimumCompletionPercentage: 95
-	};
-}
-
-/**
- * Create default streaming protocol settings
- */
-export function createDefaultStreamingSettings(): StreamingProtocolSettings {
-	return {
-		baseUrl: null,
-		preferredQuality: 'auto',
-		includeInAutoSearch: true
-	};
-}
-
-/**
- * Get default settings for a protocol
- */
-export function getDefaultProtocolSettings(protocol: IndexerProtocol): ProtocolSettings {
-	switch (protocol) {
-		case 'torrent':
-			return createDefaultTorrentSettings();
-		case 'usenet':
-			return createDefaultUsenetSettings();
-		case 'streaming':
-			return createDefaultStreamingSettings();
-	}
-}
-
-// =============================================================================
-// TYPE GUARDS
-// =============================================================================
-
-/**
- * Check if settings are torrent settings
- */
-export function isTorrentSettings(settings: ProtocolSettings): settings is TorrentProtocolSettings {
-	return 'minimumSeeders' in settings;
-}
-
-/**
- * Check if settings are usenet settings
- */
-export function isUsenetSettings(settings: ProtocolSettings): settings is UsenetProtocolSettings {
-	return 'minimumRetention' in settings;
-}
-
-/**
- * Check if settings are streaming settings
- */
-export function isStreamingSettings(
-	settings: ProtocolSettings
-): settings is StreamingProtocolSettings {
-	return 'preferredQuality' in settings;
-}
-
-/**
- * Check if a protocol value is valid
- */
-export function isValidProtocol(value: string): value is IndexerProtocol {
-	return ALL_PROTOCOLS.includes(value as IndexerProtocol);
 }

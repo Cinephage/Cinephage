@@ -291,29 +291,3 @@ export class ReleaseCache {
 		return this.ttlMs;
 	}
 }
-
-/**
- * Singleton cache instance.
- */
-let cacheInstance: ReleaseCache | null = null;
-
-/**
- * Gets the singleton cache instance.
- */
-export function getReleaseCache(): ReleaseCache {
-	if (!cacheInstance) {
-		cacheInstance = new ReleaseCache();
-	}
-	return cacheInstance;
-}
-
-/**
- * Resets the singleton cache (useful for testing).
- */
-export function resetReleaseCache(): void {
-	if (cacheInstance) {
-		cacheInstance.stopCleanup();
-		cacheInstance.clear();
-	}
-	cacheInstance = null;
-}

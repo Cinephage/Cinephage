@@ -12,9 +12,6 @@
 /** Default timeout for HTTP requests in milliseconds */
 export const DEFAULT_TIMEOUT_MS = 15000;
 
-/** Short timeout for availability checks in milliseconds */
-export const AVAILABILITY_CHECK_TIMEOUT_MS = 5000;
-
 /** Default User-Agent for HTTP requests */
 export const DEFAULT_USER_AGENT =
 	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';

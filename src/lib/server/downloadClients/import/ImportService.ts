@@ -5542,10 +5542,5 @@ export function getImportService(): ImportService {
 	return ImportService.getInstance();
 }
 
-// Reset singleton (for testing)
-export function resetImportService(): void {
-	ImportService.resetInstance();
-}
-
 // Backward-compatible export (prefer getImportService())
 export const importService = ImportService.getInstance();

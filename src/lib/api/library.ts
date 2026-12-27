@@ -20,14 +20,7 @@ import type {
 	EffectiveSubtitleRequirements,
 	SubtitleRequirement
 } from '#lib/shared/language-profile.js';
-import type {
-	BatchMatchResult,
-	LibraryIssue,
-	PaginationState,
-	RootFolderOption,
-	UnmatchedFile,
-	UnmatchedFolder
-} from '#lib/types/unmatched.js';
+import type { BatchMatchResult, LibraryIssue, RootFolderOption } from '#lib/types/unmatched.js';
 import type { MusicMatchId } from '#lib/components/library/import/types.js';
 
 // ---------------------------------------------------------------------------
@@ -196,56 +189,12 @@ export interface ScanQueuedResponse {
 	status: string;
 }
 
-export interface ScanStatusResponse {
-	initialized: boolean;
-	scanning: boolean;
-	currentScanId: string | null;
-	lastScanTime: string | null;
-	nextScanTime: string | null;
-	scanIntervalHours: number;
-	watcherStatus: { enabled: boolean; watchedFolders: string[] };
-	activeJobs: LibraryJob[];
-}
-
-export interface UnmatchedListMeta {
-	timestamp: string;
-	filters: { mediaType?: 'movie' | 'tv'; search?: string };
-	grouping?: string;
-}
-
-export interface UnmatchedFilesPayload {
-	files: UnmatchedFile[];
-	pagination: PaginationState;
-}
-
-export interface UnmatchedFoldersPayload {
-	folders: UnmatchedFolder[];
-	totalFolders: number;
-	totalFiles: number;
-}
-
-export type UnmatchedListPayload = UnmatchedFilesPayload | UnmatchedFoldersPayload;
-
-export interface UnmatchedListResponse {
-	data: UnmatchedListPayload;
-	meta: UnmatchedListMeta;
-}
-
 export interface UnmatchedMatchResponse {
 	data: BatchMatchResult;
 	meta: {
 		timestamp: string;
 		request?: { fileCount: number; tmdbId: number; mediaType: 'movie' | 'tv' };
 	};
-}
-
-export interface ReprocessUnmatchedResponse {
-	data: {
-		queued: boolean;
-		jobCount: number;
-		jobs: LibraryJob[];
-	};
-	meta: { timestamp: string };
 }
 
 export interface ForceMatchAllResponse {
@@ -719,14 +668,6 @@ export async function scanLibrary(payload?: LibraryScanRequest) {
 	return apiPost<ScanQueuedResponse>('/api/library/scan', payload);
 }
 
-export async function getScanStatus() {
-	return apiGet<ScanStatusResponse>('/api/library/scan/status');
-}
-
-export async function getUnmatchedItems() {
-	return apiGet<UnmatchedListResponse>('/api/library/unmatched');
-}
-
 export async function matchUnmatched(id: string, payload: UnmatchedSingleMatch) {
 	return apiPost<UnmatchedMatchResponse>('/api/library/unmatched/match', {
 		fileIds: [id],
@@ -745,10 +686,6 @@ export async function forceMatchUnmatched(
 	});
 }
 
-export async function reprocessUnmatched() {
-	return apiPost<ReprocessUnmatchedResponse>('/api/library/unmatched');
-}
-
 export async function forceMatchAllUnmatched(
 	minScore: number,
 	mediaType?: 'movie' | 'tv' | 'music'
@@ -762,11 +699,6 @@ export async function forceMatchAllUnmatched(
 export async function autoSearchMovie(movieId: string) {
 	// SSE stream endpoint, not a JSON payload - deliberately untyped.
 	return apiPost(`/api/library/movies/${movieId}/auto-search`);
-}
-
-export async function autoSearchSeries(seriesId: string) {
-	// SSE stream endpoint, not a JSON payload - deliberately untyped.
-	return apiPost(`/api/library/series/${seriesId}/auto-search`);
 }
 
 export async function refreshMovie(movieId: string) {
@@ -943,14 +875,6 @@ export async function getLibraryJobs(params?: {
 
 export async function getLibraryJob(id: string) {
 	return apiGet<LibraryJobResponse>(`/api/library/jobs/${id}`);
-}
-
-export async function cancelLibraryJob(id: string) {
-	return apiPost<LibraryJobResponse>(`/api/library/jobs/${id}/cancel`);
-}
-
-export async function retryLibraryJob(id: string) {
-	return apiPost<LibraryJobResponse>(`/api/library/jobs/${id}/retry`);
 }
 
 export async function getImportBatchSummary() {

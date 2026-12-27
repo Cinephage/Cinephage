@@ -6,12 +6,7 @@
  */
 
 // Portal-specific functionality (used for portal scanning)
-export {
-	StalkerPortalClient,
-	createStalkerClient,
-	STB_USER_AGENT,
-	STB_USER_AGENT_PROBE
-} from './StalkerPortalClient';
+export { StalkerPortalClient, STB_USER_AGENT, STB_USER_AGENT_PROBE } from './StalkerPortalClient';
 export { StalkerPortalManager, getStalkerPortalManager } from './StalkerPortalManager';
 export type {
 	StalkerPortal,
@@ -22,7 +17,6 @@ export type {
 	PortalScanSummary
 } from './StalkerPortalManager';
 export { MacGenerator, MAC_PREFIXES } from './MacGenerator';
-export type { MacPrefix } from './MacGenerator';
 export { PortalScannerService, getPortalScannerService } from './PortalScannerService';
 export type {
 	ScanResult,

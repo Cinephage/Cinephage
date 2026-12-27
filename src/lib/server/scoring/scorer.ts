@@ -392,18 +392,6 @@ export function rankReleases(
 	}));
 }
 
-/**
- * Filter releases that meet minimum quality threshold
- */
-export function filterQualityReleases(
-	releases: Array<{ name: string; attributes?: ReleaseAttributes; sizeBytes?: number }>,
-	profile: ScoringProfile
-): ScoringResult[] {
-	return releases
-		.map((r) => scoreRelease(r.name, profile, r.attributes, r.sizeBytes))
-		.filter((r) => r.meetsMinimum && !r.isBanned && !r.sizeRejected && !r.protocolRejected);
-}
-
 const VIDEO_EXTENSION = /\.(mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpg|mpeg|strm)$/i;
 
 /** The year or episode marker that ends the title in a library or release name. */
@@ -779,97 +767,5 @@ export function isUpgrade(
 		existing,
 		candidate,
 		...(possiblyLost && { possiblyLost })
-	};
-}
-
-/**
- * Explain why a release scored the way it did
- */
-export function explainScore(result: ScoringResult): string {
-	const lines: string[] = [];
-
-	lines.push(`Release: ${result.releaseName}`);
-	lines.push(`Profile: ${result.profile}`);
-	lines.push(`Total Score: ${result.totalScore}`);
-	lines.push('');
-
-	if (result.isBanned) {
-		lines.push('BANNED');
-		lines.push(`Reasons: ${result.bannedReasons.join(', ')}`);
-		lines.push('');
-	}
-
-	if (result.sizeRejected) {
-		lines.push('SIZE REJECTED');
-		lines.push(`Reason: ${result.sizeRejectionReason}`);
-		lines.push('');
-	}
-
-	if (result.protocolRejected) {
-		lines.push('PROTOCOL REJECTED');
-		lines.push(`Reason: ${result.protocolRejectionReason}`);
-		lines.push('');
-	}
-
-	lines.push('Score Breakdown:');
-
-	const categories = Object.entries(result.breakdown).filter(([, data]) => data.formats.length > 0);
-
-	for (const [category, data] of categories) {
-		const sign = data.score >= 0 ? '+' : '';
-		lines.push(`  ${category}: ${sign}${data.score} (${data.formats.join(', ')})`);
-	}
-
-	lines.push('');
-	lines.push(`Meets Minimum: ${result.meetsMinimum ? 'Yes' : 'No'}`);
-
-	return lines.join('\n');
-}
-
-/**
- * Get all matched format IDs for a release
- */
-export function getMatchedFormatIds(releaseName: string, attributes?: ReleaseAttributes): string[] {
-	const attrs = attributes ?? parseRelease(releaseName);
-	const matched = matchFormats(attrs, getActiveFormats());
-	return matched.map((m) => m.format.id);
-}
-
-/**
- * Debug helper: show what formats matched and why
- */
-export function debugRelease(
-	releaseName: string,
-	attributes?: ReleaseAttributes
-): {
-	releaseName: string;
-	matchedFormats: Array<{
-		id: string;
-		name: string;
-		category: string;
-		conditions: Array<{
-			type: string;
-			matched: boolean;
-			required: boolean;
-			negate: boolean;
-		}>;
-	}>;
-} {
-	const attrs = attributes ?? parseRelease(releaseName);
-	const matched = matchFormats(attrs, getActiveFormats());
-
-	return {
-		releaseName,
-		matchedFormats: matched.map((m) => ({
-			id: m.format.id,
-			name: m.format.name,
-			category: m.format.category,
-			conditions: m.conditionResults.map((c) => ({
-				type: c.condition.type,
-				matched: c.matches,
-				required: c.condition.required,
-				negate: c.condition.negate
-			}))
-		}))
 	};
 }

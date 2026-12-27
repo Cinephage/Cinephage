@@ -99,13 +99,6 @@ export async function listPersonalNotifications() {
 	}>('/api/user/notifications/connections');
 }
 
-export async function listNotificationDeliveries(limit = 25, connectionId?: string) {
-	return apiGet<{ deliveries: NotificationDelivery[] }>('/api/notifications/deliveries', {
-		limit: String(limit),
-		...(connectionId ? { connectionId } : {})
-	});
-}
-
 export async function retryNotificationDelivery(id: string) {
 	return apiPost<NotificationTestResult>(`/api/notifications/deliveries/${id}/retry`);
 }
@@ -113,10 +106,6 @@ export async function retryNotificationDelivery(id: string) {
 export interface NotificationSettings {
 	/** Root folder free-space threshold in GB; 0 turns the low disk check off. */
 	lowDiskThresholdGb: number;
-}
-
-export async function getNotificationSettings() {
-	return apiGet<NotificationSettings>('/api/notifications/settings');
 }
 
 export async function updateNotificationSettings(body: NotificationSettings) {
