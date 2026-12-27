@@ -221,30 +221,33 @@ describe('install count', () => {
 		expect(await sendInstallCountIfDue(later(1))).toBe(true);
 	});
 
-	it('creates a random installation ID with opt-in and deletes it when turned off', async () => {
+	it('has an installation ID before any account and keeps it across toggles', async () => {
+		// No accounts exist in this test; the ID does not depend on one.
+		expect(testDb.sqlite.prepare('SELECT COUNT(*) AS n FROM user').get()).toEqual({ n: 0 });
 		const initial = await getInstallCountStatus(NOW);
 		expect(initial.enabled).toBeNull();
-		expect(initial.payload.install_id).toBeUndefined();
+		expect(initial.payload.install_id).toMatch(UUID_PATTERN);
+		const first = initial.payload.install_id;
 
 		await setInstallCountEnabled(true);
 		let status = await getInstallCountStatus(NOW);
-		expect(status.payload.install_id).toMatch(UUID_PATTERN);
-		const first = status.payload.install_id;
+		expect(status.payload.install_id).toBe(first);
 
 		expect(await sendInstallCountIfDue(NOW)).toBe(true);
 		const sent = JSON.parse(String(gateway.mock.calls[0]?.[1]?.body));
 		expect(sent.install_id).toBe(first);
-		expect((await getInstallCountStatus(later(1))).payload.install_id).toBe(first);
 
 		await setInstallCountEnabled(false);
 		status = await getInstallCountStatus(NOW);
 		expect(status.enabled).toBe(false);
-		expect(status.payload.install_id).toBeUndefined();
+		expect(status.payload.install_id).toBe(first);
+
+		await sendInstallCountIfDue(later(14));
+		expect(gateway).toHaveBeenCalledTimes(1);
 
 		await setInstallCountEnabled(true);
 		status = await getInstallCountStatus(NOW);
-		expect(status.payload.install_id).toMatch(UUID_PATTERN);
-		expect(status.payload.install_id).not.toBe(first);
+		expect(status.payload.install_id).toBe(first);
 	});
 
 	it('leaves out optional rows and names them in omitted', async () => {

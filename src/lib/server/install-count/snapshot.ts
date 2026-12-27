@@ -158,7 +158,7 @@ async function collectPlayback(omitted: Set<TelemetryOmittableField>): Promise<{
 export interface BuildTelemetryPayloadOptions {
 	now: Date;
 	installedAt: Date | null;
-	installId?: string | null;
+	installId: string;
 	reportId?: string;
 	/** Optional rows the administrator asked to leave out. */
 	omitted?: readonly string[];

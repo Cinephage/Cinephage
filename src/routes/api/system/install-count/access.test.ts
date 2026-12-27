@@ -16,6 +16,7 @@ const status: InstallCountStatus = {
 	payload: {
 		schema_version: 1,
 		report_id: '11111111-2222-4333-8444-555555555555',
+		install_id: '22222222-3333-4444-8555-666666666666',
 		version: '0.19.0',
 		install: 'docker',
 		age: '0-1w',

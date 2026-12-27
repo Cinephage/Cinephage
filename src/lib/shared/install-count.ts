@@ -133,8 +133,8 @@ export interface TelemetryFeatures {
 export interface InstallCountPayload {
 	schema_version: 1;
 	report_id: string;
-	/** Random ID for this install, created with the telemetry opt-in and sent with every report while it is on. */
-	install_id?: string;
+	/** Random ID for this install, created on first server start and sent with every report while telemetry is on. */
+	install_id: string;
 	version: string;
 	install: InstallKind;
 	age: InstallAge;

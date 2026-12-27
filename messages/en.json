@@ -7070,7 +7070,7 @@
 	"settings_ia_downloadHandlingDesc": "Stalled downloads, dead torrents and automatic replacement of bad downloads.",
 	"settings_ia_statusTabMedia": "Media",
 	"settings_ia_statusTabInsights": "Insights",
-	"installCount_description": "Once a week, Cinephage can send a small report about this install to api.cinephage.net: the app version, install type, platform, install age, host OS and hardware summary, runtime and playback settings, a random installation ID and which connected services are in use. It holds no titles, library sizes, user accounts, watch history, paths or credentials, and your IP address is not stored with it. Turning this off deletes the installation ID. Nothing is sent until you turn this on.",
+	"installCount_description": "Once a week, Cinephage can send a small report about this install to api.cinephage.net: the app version, install type, platform, install age, host OS and hardware summary, runtime and playback settings, this install's random installation ID and which connected services are in use. It holds no titles, library sizes, user accounts, watch history, paths or credentials, and your IP address is not stored with it. Every install gets its own installation ID when Cinephage first starts, before any account exists; it stays with the install, and turning telemetry off stops all reports. Nothing is sent until you turn this on.",
 	"installCount_groupInstall": "This install",
 	"installCount_groupSystem": "System",
 	"installCount_groupRuntime": "Runtime",

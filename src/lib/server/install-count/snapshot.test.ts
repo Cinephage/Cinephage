@@ -219,7 +219,11 @@ describe('telemetry snapshot', () => {
 			db.prepare(`DELETE FROM ${table}`).run();
 		}
 
-		const payload = await buildTelemetryPayload({ now: NOW, installedAt: null });
+		const payload = await buildTelemetryPayload({
+			now: NOW,
+			installedAt: null,
+			installId: '11111111-2222-4333-8444-555555555555'
+		});
 
 		expect(payload.features).toEqual({
 			cinephage_network: false,
@@ -231,7 +235,7 @@ describe('telemetry snapshot', () => {
 			live_tv: [],
 			music: false
 		});
-		expect(payload.install_id).toBeUndefined();
+		expect(payload.install_id).toBe('11111111-2222-4333-8444-555555555555');
 	});
 
 	it('drops omitted rows and records them in canonical order', async () => {
@@ -270,6 +274,7 @@ describe('telemetry snapshot', () => {
 		const payload = await buildTelemetryPayload({
 			now: NOW,
 			installedAt: null,
+			installId: '11111111-2222-4333-8444-555555555555',
 			omitted: [
 				'system.os',
 				'system.kernel',
@@ -281,6 +286,7 @@ describe('telemetry snapshot', () => {
 		});
 		expect(payload.system).toBeUndefined();
 		expect(payload.omitted).toHaveLength(6);
+		expect(payload.install_id).toBe('11111111-2222-4333-8444-555555555555');
 	});
 
 	it('ignores a legacy omission for the installation ID', async () => {

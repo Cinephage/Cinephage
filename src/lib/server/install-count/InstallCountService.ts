@@ -11,6 +11,7 @@ import { eq, min } from 'drizzle-orm';
 import { z } from 'zod';
 import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
+import { ensureInstallId } from '#lib/server/install-id.js';
 import { settings, user } from '#lib/server/db/schema.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import {
@@ -29,10 +30,7 @@ const COUNT_URL = 'https://api.cinephage.net/api/v1/count';
 const ANSWER_KEY = 'install_count_enabled';
 const CONSENT_VERSION_KEY = 'install_count_consent_version';
 const PROGRESS_KEY = 'install_count_progress';
-const ID_KEY = 'install_count_id';
 const OMITTED_KEY = 'install_count_omitted';
-
-const TELEMETRY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -103,15 +101,6 @@ async function getInstalledAt(): Promise<Date | null> {
 	return date && !Number.isNaN(date.getTime()) ? date : null;
 }
 
-function readTelemetryId(raw: string | null): string | null {
-	if (!raw || !TELEMETRY_ID_PATTERN.test(raw)) return null;
-	return raw.toLowerCase();
-}
-
-async function getTelemetryId(): Promise<string | null> {
-	return readTelemetryId(await readSetting(ID_KEY));
-}
-
 async function getOmitted(): Promise<TelemetryOmittableField[]> {
 	const raw = await readSetting(OMITTED_KEY);
 	if (!raw) return [];
@@ -133,14 +122,6 @@ export async function setInstallCountOmitted(omitted: readonly string[]): Promis
 	else await deleteSetting(OMITTED_KEY);
 }
 
-async function ensureTelemetryId(): Promise<string> {
-	const current = await getTelemetryId();
-	if (current) return current;
-	const id = randomUUID();
-	await writeSetting(ID_KEY, id);
-	return id;
-}
-
 export async function getInstallCountStatus(now = new Date()): Promise<InstallCountStatus> {
 	const [enabled, omitted, progress, installedAt] = await Promise.all([
 		getAnswer(),
@@ -148,9 +129,8 @@ export async function getInstallCountStatus(now = new Date()): Promise<InstallCo
 		getProgress(),
 		getInstalledAt()
 	]);
-	// The preview only shows an installation ID when telemetry is on, since
-	// that is the only time one exists.
-	const installId = enabled === true ? await ensureTelemetryId() : null;
+	// Every install has its own ID from first start, whether telemetry is on or off.
+	const installId = await ensureInstallId();
 	const payload = await buildTelemetryPayload({
 		now,
 		installedAt,
@@ -168,13 +148,11 @@ export async function getInstallCountStatus(now = new Date()): Promise<InstallCo
 export async function setInstallCountEnabled(enabled: boolean): Promise<void> {
 	if (!enabled) {
 		await writeSetting(ANSWER_KEY, 'false');
-		// Withdrawing telemetry also deletes the installation ID.
-		await deleteSetting(ID_KEY);
 		return;
 	}
 	await writeSetting(CONSENT_VERSION_KEY, String(TELEMETRY_SCHEMA_VERSION));
 	await writeSetting(ANSWER_KEY, 'true');
-	await ensureTelemetryId();
+	await ensureInstallId();
 }
 
 /** Sends the message when it is due. Returns true when the report was accepted. */
@@ -191,7 +169,7 @@ export async function sendInstallCountIfDue(now = new Date()): Promise<boolean> 
 		const [installedAt, omitted, installId] = await Promise.all([
 			getInstalledAt(),
 			getOmitted(),
-			ensureTelemetryId()
+			ensureInstallId()
 		]);
 		const payload = await buildTelemetryPayload({
 			now,

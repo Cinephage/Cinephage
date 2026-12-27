@@ -78,20 +78,17 @@ export function archFamily(arch: string = process.arch): TelemetryArch {
 export function buildBasePayload(
 	installedAt: Date | null,
 	now: Date,
-	installId?: string | null,
+	installId: string,
 	reportId: string = randomUUID()
 ): TelemetryBase {
-	const payload: TelemetryBase = {
+	return {
 		schema_version: TELEMETRY_SCHEMA_VERSION,
 		report_id: reportId,
+		install_id: installId,
 		version: countedVersion(resolveAppVersion()),
 		install: installKind(),
 		age: installAge(installedAt, now),
 		platform: platformFamily(),
 		arch: archFamily()
 	};
-	if (installId) {
-		payload.install_id = installId;
-	}
-	return payload;
 }

@@ -165,11 +165,7 @@
 				`${PLATFORM_LABELS[value.platform]} · ${value.arch}`
 			),
 			fixedRow(m.installCount_fieldAge(), value.age),
-			{
-				label: m.installCount_fieldId(),
-				value: onOff(Boolean(value.install_id)),
-				muted: !value.install_id
-			}
+			{ label: m.installCount_fieldId(), value: value.install_id }
 		];
 		const systemRows: PreviewRow[] = [
 			optionalTextRow('system.os', m.installCount_fieldOs(), os || null),
