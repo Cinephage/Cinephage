@@ -3,8 +3,8 @@
  *
  * The one-command installer starts an empty Jellyfin. This creates its
  * administrator with the login the installer generated, adds the Cinephage
- * library folders (both programs see them under the same path) and returns an
- * API key for Cinephage.
+ * library folders (both programs see them under the same path), has it look for
+ * what they already hold and returns an API key for Cinephage.
  */
 
 import { createChildLogger } from '#lib/logging/index.js';
@@ -119,7 +119,7 @@ async function addLibraries(
 	baseUrl: string,
 	token: string,
 	folders: JellyfinSetupOptions['folders']
-): Promise<void> {
+): Promise<number> {
 	const existing =
 		(await call<Array<{ Name?: string; Locations?: string[] }>>(
 			baseUrl,
@@ -129,6 +129,7 @@ async function addLibraries(
 		)) ?? [];
 	const knownPaths = new Set(existing.flatMap((library) => library.Locations ?? []));
 
+	let added = 0;
 	for (const { name, path, mediaType } of folders) {
 		const collectionType = COLLECTION_TYPES[mediaType];
 		if (!collectionType || knownPaths.has(path)) continue;
@@ -137,6 +138,18 @@ async function addLibraries(
 			token,
 			body: { LibraryOptions: { PathInfos: [{ Path: path }] } }
 		});
+		added++;
+	}
+	return added;
+}
+
+/** Without it, files already in the folders only show up at Jellyfin's next own scan. */
+async function startScan(baseUrl: string, token: string): Promise<void> {
+	try {
+		await call(baseUrl, 'POST', '/Library/Refresh', { token });
+	} catch (error) {
+		// Everything else is set up, and Jellyfin scans by itself later.
+		logger.warn({ err: error }, 'Jellyfin did not start scanning its new libraries');
 	}
 }
 
@@ -186,7 +199,8 @@ export async function setUpJellyfin(options: JellyfinSetupOptions): Promise<Jell
 		const token = session?.AccessToken;
 		if (!token) return { success: false, error: 'failed', detail: 'Jellyfin gave no session' };
 
-		await addLibraries(baseUrl, token, options.folders);
+		const added = await addLibraries(baseUrl, token, options.folders);
+		if (added > 0) await startScan(baseUrl, token);
 		const apiKey = await createApiKey(baseUrl, token);
 		if (!apiKey) return { success: false, error: 'failed', detail: 'Jellyfin gave no API key' };
 		return { success: true, apiKey };
