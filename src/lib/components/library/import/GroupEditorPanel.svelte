@@ -1,4 +1,9 @@
 <script lang="ts">
+	import {
+		detectedEpisodeEnd,
+		formatEpisodeRange,
+		parseEpisodeRange
+	} from '#lib/utils/episode-range.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { untrack } from 'svelte';
 	import {
@@ -10,7 +15,8 @@
 		Music,
 		Search,
 		Tv,
-		X
+		X,
+		Info
 	} from '@lucide/svelte';
 	import type {
 		MediaType,
@@ -42,6 +48,7 @@
 		importTarget = $bindable('new' as 'new' | 'existing'),
 		seasonNumber = $bindable(1),
 		episodeNumber = $bindable(1),
+		episodeEnd = $bindable(null),
 		batchSeasonOverride = $bindable(null as number | null),
 		// eslint-disable-next-line no-useless-assignment, @typescript-eslint/no-unused-vars
 		selectedRootFolder = $bindable(''),
@@ -73,7 +80,12 @@
 		canApplySelectedMatchToSeason = (_season: TvSeasonSection) => false,
 		canApplySelectedMatchToSeries = (_section: DetectionSection) => false,
 		getGroupEpisodeInfo = (_group: DetectionGroup) =>
-			null as { season: number; episode: number; title?: string } | null,
+			null as {
+				season: number;
+				episode: number;
+				episodeEnd?: number | null;
+				title?: string;
+			} | null,
 		getGroupTrackInfo = (_group: DetectionGroup) =>
 			null as { track?: number; title?: string } | null,
 		activeReviewMusicSection = null as DetectionSection | null,
@@ -90,6 +102,7 @@
 		onClearSearch = () => {},
 		onSeasonNumberChange = () => {},
 		onEpisodeNumberChange = () => {},
+		onNumberFieldFocusChange = (_focused: boolean) => {},
 		onToggleSkip = () => {},
 		onSwitchGroup = (_id: string) => {},
 		onSkipGroup = (_id: string) => {},
@@ -109,6 +122,7 @@
 		importTarget: 'new' | 'existing';
 		seasonNumber: number;
 		episodeNumber: number;
+		episodeEnd: number | null;
 		batchSeasonOverride: number | null;
 		selectedRootFolder: string;
 		isMediaTypeLockedByContext: boolean;
@@ -141,6 +155,7 @@
 		getGroupEpisodeInfo: (group: DetectionGroup) => {
 			season: number;
 			episode: number;
+			episodeEnd?: number | null;
 			title?: string;
 		} | null;
 		getGroupTrackInfo: (group: DetectionGroup) => { track?: number; title?: string } | null;
@@ -158,6 +173,7 @@
 		onClearSearch: () => void;
 		onSeasonNumberChange: () => void;
 		onEpisodeNumberChange: () => void;
+		onNumberFieldFocusChange: (focused: boolean) => void;
 		onToggleSkip: () => void;
 		onSwitchGroup: (id: string) => void;
 		onSkipGroup: (id: string) => void;
@@ -170,8 +186,14 @@
 		onSeasonOverrideChange: (section: DetectionSection, seasonNumber: number | null) => void;
 	} = $props();
 
-	function formatEpisodePill(info: { season: number; episode: number }): string {
-		return `S${String(info.season).padStart(2, '0')}E${String(info.episode).padStart(2, '0')}`;
+	function formatEpisodePill(info: {
+		season: number;
+		episode: number;
+		episodeEnd?: number | null;
+	}): string {
+		const pad = (value: number) => String(value).padStart(2, '0');
+		const end = info.episodeEnd ? `-E${pad(info.episodeEnd)}` : '';
+		return `S${pad(info.season)}E${pad(info.episode)}${end}`;
 	}
 
 	function formatTrackPill(info: { track?: number }): string | null {
@@ -261,11 +283,23 @@
 	});
 
 	let episodeOverrideActive = $state(false);
+	// What is being typed, so that applying each keystroke does not reformat the field
+	let episodeDraft = $state<string | null>(null);
 	$effect(() => {
 		// Reset override when switching to a different group (track by id)
 		const _id = activeGroup?.id;
 		episodeOverrideActive = false;
+		episodeDraft = null;
 	});
+
+	const detectedEnd = $derived(detectedEpisodeEnd(activeGroup?.parsedEpisodes));
+	// Only while the values still are the detected ones
+	const showDetectedRange = $derived(
+		!episodeOverrideActive &&
+			detectedEnd !== null &&
+			episodeNumber === activeGroup?.parsedEpisodes?.[0] &&
+			episodeEnd === detectedEnd
+	);
 </script>
 
 {#snippet activeItemHeader()}
@@ -405,65 +439,82 @@
 							min="0"
 							class="input-bordered input w-20 input-sm"
 							bind:value={seasonNumber}
+							onfocus={() => onNumberFieldFocusChange(true)}
+							onblur={() => onNumberFieldFocusChange(false)}
+							oninput={() => {
+								// An emptied field waits for onchange
+								if (typeof seasonNumber === 'number') onSeasonNumberChange();
+							}}
 							onchange={onSeasonNumberChange}
 						/>
 					</label>
-					{#if activeGroup?.parsedEpisodes && activeGroup.parsedEpisodes.length > 1 && !episodeOverrideActive}
-						<div class="form-control">
+					{#if showDetectedRange}
+						<div class="flex h-8 items-center gap-1.5">
 							<span class="label-text text-xs">{m.library_import_episodeLabel()}</span>
-							<div class="flex h-8 items-center gap-1.5">
-								<div
-									class="flex h-full items-center rounded-md border border-base-300 bg-base-200/60 px-2.5 text-xs text-base-content/70"
-								>
-									E{activeGroup.parsedEpisodes[0]}-E{activeGroup.parsedEpisodes[
-										activeGroup.parsedEpisodes.length - 1
-									]}
-									<span class="ml-1.5 text-base-content/40">(auto)</span>
-								</div>
-								<button
-									type="button"
-									class="btn btn-ghost text-base-content/50 btn-xs"
-									onclick={() => (episodeOverrideActive = true)}
-								>
-									Override
-								</button>
+							<div
+								class="flex h-full items-center rounded-md border border-base-300 bg-base-200/60 px-2.5 text-xs text-base-content/70"
+							>
+								E{episodeNumber}-E{episodeEnd}
+								<span class="ml-1.5 text-base-content/40">(auto)</span>
 							</div>
+							<button
+								type="button"
+								class="btn btn-ghost text-base-content/50 btn-xs"
+								onclick={() => (episodeOverrideActive = true)}
+							>
+								Override
+							</button>
 						</div>
-					{:else if activeGroup?.parsedEpisodes && activeGroup.parsedEpisodes.length > 1 && episodeOverrideActive}
-						<div class="form-control">
-							<span class="label-text text-xs">{m.library_import_episodeLabel()}</span>
-							<div class="flex h-8 items-center gap-1.5">
-								<input
-									type="number"
-									min="1"
-									class="input-bordered input w-20 input-sm"
-									bind:value={episodeNumber}
-									onchange={onEpisodeNumberChange}
-								/>
+					{:else}
+						<div class="flex min-h-8 flex-wrap items-center gap-1.5">
+							<label class="label-text text-xs" for="import-episode-input">
+								{m.library_import_episodeLabel()}
+							</label>
+							<input
+								id="import-episode-input"
+								type="text"
+								inputmode="numeric"
+								class={['input-bordered input w-24 input-sm', { 'input-error': episodeNumber < 1 }]}
+								placeholder="1-3"
+								value={episodeDraft ?? formatEpisodeRange(episodeNumber, episodeEnd)}
+								onfocus={() => onNumberFieldFocusChange(true)}
+								onblur={() => {
+									episodeDraft = null;
+									onNumberFieldFocusChange(false);
+								}}
+								oninput={(event) => {
+									// Typing keeps the field open, also when it matches the detected range
+									episodeOverrideActive = true;
+									// Anything unreadable blocks the import until it is corrected
+									episodeDraft = event.currentTarget.value;
+									const range = parseEpisodeRange(episodeDraft);
+									episodeNumber = range?.start ?? 0;
+									episodeEnd = range?.end ?? null;
+									onEpisodeNumberChange();
+								}}
+							/>
+							{#if detectedEnd !== null}
 								<button
 									type="button"
 									class="btn btn-ghost text-base-content/50 btn-xs"
 									onclick={() => {
 										episodeOverrideActive = false;
+										episodeDraft = null;
 										episodeNumber = activeGroup?.parsedEpisodes?.[0] ?? episodeNumber;
+										episodeEnd = detectedEnd;
 										onEpisodeNumberChange();
 									}}
 								>
 									Auto
 								</button>
+							{/if}
+							<div
+								class="flex min-h-8 items-center gap-1.5 rounded-md border border-base-300 bg-base-200/60 px-2.5 text-xs text-base-content/70"
+							>
+								<Info class="h-3.5 w-3.5 shrink-0 text-info" />
+								{m.library_import_episodeRangeHint()}
 							</div>
 						</div>
-					{:else}
-						<label class="form-control">
-							<span class="label-text text-xs">{m.library_import_episodeLabel()}</span>
-							<input
-								type="number"
-								min="1"
-								class="input-bordered input w-20 input-sm"
-								bind:value={episodeNumber}
-								onchange={onEpisodeNumberChange}
-							/>
-						</label>
 					{/if}
 					{#if canApplyActiveSeasonOverride()}
 						<button type="button" class="btn btn-ghost btn-sm" onclick={onSeasonNumberChange}>

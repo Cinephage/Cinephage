@@ -89,6 +89,7 @@ export const POST: RequestHandler = async ({ params }) => {
  * - mediaType: 'movie' | 'tv' | 'music' (required)
  * - season?: number (for TV)
  * - episode?: number (for TV)
+ * - episodeEnd?: number (for TV, last episode of a file that holds several)
  */
 export const PATCH: RequestHandler = async ({ params, request }) => {
 	try {
@@ -98,12 +99,13 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 		}
 
 		const body = await request.json();
-		const { tmdbId, musicId, mediaType, season, episode } = body as {
+		const { tmdbId, musicId, mediaType, season, episode, episodeEnd } = body as {
 			tmdbId?: number;
 			musicId?: MusicMatchId;
 			mediaType: 'movie' | 'tv' | 'music';
 			season?: number;
 			episode?: number;
+			episodeEnd?: number;
 		};
 
 		if (!mediaType || (mediaType === 'music' ? !musicId : !tmdbId)) {
@@ -131,6 +133,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 			tmdbId,
 			musicId,
 			mediaType,
+			episodeEnd,
 			...(mediaType === 'tv' && Object.keys(episodeMapping).length > 0 ? { episodeMapping } : {})
 		});
 

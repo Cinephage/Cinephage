@@ -17,6 +17,7 @@
 		Step4Completion
 	} from '#lib/components/library/import/index.js';
 	import { resolvePath } from '#lib/utils/routing.js';
+	import { detectedEpisodeEnd } from '#lib/utils/episode-range.js';
 	import {
 		getRootFolders,
 		getLibraryClassificationSettings,
@@ -100,6 +101,8 @@
 		importTarget: 'new' | 'existing';
 		seasonNumber: number;
 		episodeNumber: number;
+		/** Last episode of a multi-episode file, null for a single one. */
+		episodeEnd: number | null;
 		batchSeasonOverride: number | null;
 		selectedRootFolder: string;
 		importMode: 'move' | 'copy' | 'symlink';
@@ -182,6 +185,9 @@
 	let detectedGroupQuery = $state('');
 	let detectedGroupFilter = $state<'all' | 'pending' | 'ready' | 'imported' | 'skipped'>('pending');
 	let detectedMediaFilter = $state<QueueMediaFilter>('all');
+	// The listed groups as they were when a season or episode field got focus. Typing changes a
+	// group's status, and refiltering then would rebuild the editor around the field.
+	let heldGroupIds = $state<string[] | null>(null);
 	let importMediaFilter = $state<QueueMediaFilter>('all');
 	let reviewSelectedSeriesSectionId = $state<string | null>(null);
 	let reviewSelectedSeasonSectionKey = $state<string | null>(null);
@@ -198,6 +204,7 @@
 
 	let seasonNumber = $state(1);
 	let episodeNumber = $state(1);
+	let episodeEnd = $state<number | null>(null);
 	let batchSeasonOverride = $state<number | null>(null);
 	let trackIdOverride = $state<string | null | undefined>(undefined);
 	let selectedRootFolder = $state('');
@@ -331,6 +338,7 @@
 		const query = detectedGroupQuery.trim().toLowerCase();
 
 		const filtered = detectionGroups.filter((group) => {
+			if (heldGroupIds) return heldGroupIds.includes(group.id);
 			const status = getGroupStatus(group);
 
 			if (detectedGroupFilter === 'imported' && status !== 'imported') return false;
@@ -1006,6 +1014,7 @@
 			importTarget: initialMatch?.inLibrary ? 'existing' : 'new',
 			seasonNumber: group.parsedSeason ?? 1,
 			episodeNumber: group.parsedEpisode ?? 1,
+			episodeEnd: detectedEpisodeEnd(group.parsedEpisodes),
 			batchSeasonOverride: group.suggestedSeason ?? null,
 			selectedRootFolder: initialRootFolder ?? '',
 			importMode,
@@ -1033,6 +1042,7 @@
 		importTarget = state.importTarget;
 		seasonNumber = state.seasonNumber;
 		episodeNumber = state.episodeNumber;
+		episodeEnd = state.episodeEnd;
 		batchSeasonOverride = state.batchSeasonOverride;
 		trackIdOverride = state.trackIdOverride;
 		selectedRootFolder = state.selectedRootFolder;
@@ -1052,6 +1062,7 @@
 				importTarget,
 				seasonNumber,
 				episodeNumber,
+				episodeEnd,
 				batchSeasonOverride,
 				trackIdOverride,
 				selectedRootFolder,
@@ -1088,6 +1099,7 @@
 				importTarget,
 				seasonNumber,
 				episodeNumber,
+				episodeEnd,
 				batchSeasonOverride: nextBatchSeasonOverride,
 				selectedRootFolder,
 				importMode,
@@ -1100,6 +1112,10 @@
 		if (!activeGroup) return false;
 		if (selectedMediaType !== 'tv' || isBatchTvImport) return false;
 		return typeof activeGroup.parsedSeason !== 'number';
+	}
+
+	function holdGroupList(hold: boolean) {
+		heldGroupIds = hold ? filteredDetectionGroups.map((group) => group.id) : null;
 	}
 
 	function switchGroup(groupId: string) {
@@ -2105,7 +2121,7 @@
 
 	function getGroupEpisodeInfo(
 		group: DetectionGroup
-	): { season: number; episode: number; title?: string } | null {
+	): { season: number; episode: number; episodeEnd: number | null; title?: string } | null {
 		if (getEffectiveMediaType(group) !== 'tv') return null;
 		const state = getGroupState(group);
 		if (group.detectedFileCount > 1) return null;
@@ -2113,7 +2129,12 @@
 		const tmdbId = state.selectedMatch?.tmdbId;
 		const cacheKey = tmdbId ? `${tmdbId}-S${state.seasonNumber}` : null;
 		const title = cacheKey ? episodeTitleCache[cacheKey]?.[state.episodeNumber] : undefined;
-		return { season: state.seasonNumber, episode: state.episodeNumber, title };
+		return {
+			season: state.seasonNumber,
+			episode: state.episodeNumber,
+			episodeEnd: state.episodeEnd,
+			title
+		};
 	}
 
 	/** The real library album id a group's current match resolves to, when
@@ -2259,7 +2280,8 @@
 			...(state.selectedMediaType === 'tv' && !isBatchTv
 				? {
 						seasonNumber: state.seasonNumber,
-						episodeNumber: state.episodeNumber
+						episodeNumber: state.episodeNumber,
+						...(state.episodeEnd !== null ? { episodeEnd: state.episodeEnd } : {})
 					}
 				: {}),
 			...(state.selectedMediaType === 'tv' && isBatchTv && state.batchSeasonOverride !== null
@@ -2733,6 +2755,7 @@
 		searchQuery = '';
 		seasonNumber = 1;
 		episodeNumber = 1;
+		episodeEnd = null;
 		batchSeasonOverride = null;
 		executeResult = null;
 		executeError = null;
@@ -3512,6 +3535,7 @@
 							bind:importTarget
 							bind:seasonNumber
 							bind:episodeNumber
+							bind:episodeEnd
 							{suggestsTvFromMovie}
 							{activeReviewTvSection}
 							{activeReviewSeasonSection}
@@ -3566,6 +3590,7 @@
 							onClearSearch={clearMatchSearch}
 							onSeasonNumberChange={handleSeasonNumberChange}
 							onEpisodeNumberChange={persistActiveGroupState}
+							onNumberFieldFocusChange={holdGroupList}
 							onToggleSkip={toggleSkipActiveGroup}
 						/>
 					</div>
