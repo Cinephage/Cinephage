@@ -9,7 +9,7 @@
  * media download alive.
  */
 
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
@@ -170,5 +170,90 @@ describe('blocked extension handling - file exclusion instead of torrent removal
 		expect(removeDownload).toHaveBeenCalledWith(expect.anything(), true);
 		const updated = await getRow(row.id);
 		expect(updated?.status).toBe('failed');
+	});
+});
+
+describe('scheduling of the check', () => {
+	/** The private parts these tests drive. */
+	interface Internals {
+		isRunning: boolean;
+		blockedExtensionTimer: ReturnType<typeof setTimeout> | null;
+		handleBlockedExtensionDownloads: () => Promise<void>;
+		getBlockedExtensionCheckIntervalSeconds: () => Promise<number>;
+		scheduleBlockedExtensionCheck: (immediate?: boolean) => void;
+	}
+	const service = () => getDownloadMonitor() as unknown as Internals;
+
+	let running: number;
+	let mostAtOnce: number;
+	let finish: Array<() => void>;
+	let handle: ReturnType<typeof vi.spyOn>;
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		running = 0;
+		mostAtOnce = 0;
+		finish = [];
+		service().isRunning = true;
+		vi.spyOn(service(), 'getBlockedExtensionCheckIntervalSeconds').mockResolvedValue(30);
+		handle = vi.spyOn(service(), 'handleBlockedExtensionDownloads').mockImplementation(async () => {
+			mostAtOnce = Math.max(mostAtOnce, ++running);
+			await new Promise<void>((resolve) => finish.push(resolve));
+			running--;
+		});
+	});
+
+	afterEach(() => {
+		service().isRunning = false;
+		if (service().blockedExtensionTimer) clearTimeout(service().blockedExtensionTimer!);
+		service().blockedExtensionTimer = null;
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+	});
+
+	async function finishRunning() {
+		finish.splice(0).forEach((resolve) => resolve());
+		await vi.advanceTimersByTimeAsync(0);
+	}
+
+	it('runs one check for many requests, then one more for those that came during it', async () => {
+		for (let i = 0; i < 500; i++) service().scheduleBlockedExtensionCheck(true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(handle).toHaveBeenCalledTimes(1);
+
+		await finishRunning();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(handle).toHaveBeenCalledTimes(2);
+		expect(mostAtOnce).toBe(1);
+		await finishRunning();
+	});
+
+	it('keeps a single timer afterwards', async () => {
+		for (let i = 0; i < 500; i++) service().scheduleBlockedExtensionCheck(true);
+		await vi.advanceTimersByTimeAsync(0);
+		await finishRunning();
+		await vi.advanceTimersByTimeAsync(1000);
+		await finishRunning();
+		handle.mockClear();
+
+		expect(vi.getTimerCount()).toBe(1);
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(handle).toHaveBeenCalledTimes(1);
+		await finishRunning();
+	});
+
+	it('plans nothing once the service has stopped', async () => {
+		service().scheduleBlockedExtensionCheck(true);
+		await vi.advanceTimersByTimeAsync(0);
+		service().isRunning = false;
+		await finishRunning();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('goes on after a failed check', async () => {
+		handle.mockRejectedValueOnce(new Error('client offline'));
+		service().scheduleBlockedExtensionCheck(true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(vi.getTimerCount()).toBe(1);
 	});
 });

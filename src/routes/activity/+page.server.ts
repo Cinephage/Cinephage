@@ -8,6 +8,7 @@ import { activityService } from '#lib/server/activity/index.js';
 import { libraryJobService } from '#lib/server/library/jobs/LibraryJobService.js';
 import { requireAdminPage } from '#lib/server/auth/authorization.js';
 import { z } from 'zod';
+import { ACTIVITY_PAGE_SIZE } from './activity-constants.js';
 
 type ActivityTab = 'active' | 'history' | 'unmatched' | 'searches';
 const ACTIVE_TAB_STATUSES: NonNullable<ActivityFilters['status']>[] = [
@@ -131,7 +132,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 					.getActivities(
 						filters,
 						{ field: 'time', direction: 'desc' },
-						{ limit: 50, offset: 0 },
+						{ limit: ACTIVITY_PAGE_SIZE, offset: 0 },
 						tab
 					)
 					.catch(() => null),

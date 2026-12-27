@@ -7,6 +7,9 @@
 
 import type { ActivityFilters as FiltersType } from '#lib/types/activity.js';
 
+/** Rows per page, for the first load by the server as for later fetches. */
+export const ACTIVITY_PAGE_SIZE = 25;
+
 // ── Tab type ──────────────────────────────────────────────────────────
 export type ActivityTab = 'active' | 'history' | 'unmatched' | 'searches';
 
