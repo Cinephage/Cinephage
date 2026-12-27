@@ -117,6 +117,7 @@ import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
+import { deleteSubtitlesOfRemovedVideo } from '#lib/server/subtitles/removed-video-subtitles.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/index.js';
 import { notifyMovieDownload, notifySeriesDownload } from '#lib/server/arr/notifications.js';
@@ -5081,6 +5082,13 @@ export class ImportService extends EventEmitter {
 				);
 			}
 
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: fullPath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled: !!recycleEnabled,
+				owner: { movieId }
+			});
+
 			// Delete database record
 			await db.delete(movieFiles).where(eq(movieFiles.id, fileId));
 
@@ -5189,6 +5197,13 @@ export class ImportService extends EventEmitter {
 					'Failed to delete/recycle .nfo sidecar (non-fatal)'
 				);
 			}
+
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: fullPath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled: !!recycleEnabled,
+				owner: { episodeIds: fileRecord.episodeIds ?? [] }
+			});
 
 			// Delete database record
 			await db.delete(episodeFiles).where(eq(episodeFiles.id, fileId));
