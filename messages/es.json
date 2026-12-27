@@ -7082,5 +7082,6 @@
 	"installCount_sectionFeaturesDescription": "Recuentos de indexadores, clientes de descarga, servidores multimedia, proveedores de subtítulos, notificaciones y TV en vivo configurados, además de peticiones, listas de seguimiento, listas inteligentes y reglas de limpieza, por rangos. Incluye si Cinephage Network está activado.",
 	"installCount_sectionActivityTitle": "Actividad",
 	"installCount_sectionActivityDescription": "Descargas completadas y registros de reproducción actualizados en los últimos 7 días, por rangos. Sin títulos, usuarios ni marcas de tiempo.",
-	"installCount_saved": "Ajustes de telemetría guardados"
+	"installCount_saved": "Ajustes de telemetría guardados",
+	"nav_administration": "Administración"
 }

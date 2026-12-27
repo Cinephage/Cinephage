@@ -7082,5 +7082,6 @@
 	"installCount_sectionFeaturesDescription": "Counts of configured indexers, download clients, media servers, subtitle providers, notifications and Live TV, plus requests, watchlists, smart lists and cleanup rules, as ranges. Includes whether Cinephage Network is on.",
 	"installCount_sectionActivityTitle": "Activity",
 	"installCount_sectionActivityDescription": "Downloads completed and playback records updated in the last 7 days, as ranges. No titles, users or timestamps.",
-	"installCount_saved": "Telemetry settings saved"
+	"installCount_saved": "Telemetry settings saved",
+	"nav_administration": "Administration"
 }

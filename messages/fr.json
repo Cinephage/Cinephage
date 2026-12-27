@@ -7082,5 +7082,6 @@
 	"installCount_sectionFeaturesDescription": "Nombre d'indexeurs, clients de téléchargement, serveurs multimédias, fournisseurs de sous-titres, notifications et Live TV configurés, ainsi que les demandes, listes de suivi, listes intelligentes et règles de nettoyage, sous forme de tranches. Indique aussi si Cinephage Network est activé.",
 	"installCount_sectionActivityTitle": "Activité",
 	"installCount_sectionActivityDescription": "Téléchargements terminés et lectures mises à jour ces 7 derniers jours, sous forme de tranches. Aucun titre, utilisateur ni horodatage.",
-	"installCount_saved": "Paramètres de télémétrie enregistrés"
+	"installCount_saved": "Paramètres de télémétrie enregistrés",
+	"nav_administration": "Administration"
 }

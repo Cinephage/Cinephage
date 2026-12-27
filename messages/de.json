@@ -7082,5 +7082,6 @@
 	"installCount_sectionFeaturesDescription": "Anzahl konfigurierter Indexer, Download-Clients, Medienserver, Untertitelanbieter, Benachrichtigungen und Live-TV sowie Anfragen, Watchlists, intelligente Listen und Aufräumregeln, als Bereiche. Enthält auch, ob Cinephage Network aktiv ist.",
 	"installCount_sectionActivityTitle": "Aktivität",
 	"installCount_sectionActivityDescription": "Abgeschlossene Downloads und in den letzten 7 Tagen aktualisierte Wiedergabeeinträge, als Bereiche. Keine Titel, Nutzer oder Zeitstempel.",
-	"installCount_saved": "Telemetrie-Einstellungen gespeichert"
+	"installCount_saved": "Telemetrie-Einstellungen gespeichert",
+	"nav_administration": "Verwaltung"
 }

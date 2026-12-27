@@ -354,22 +354,28 @@
 			},
 			{ href: '/smartlists', label: m.nav_smartLists, icon: List },
 			{
-				href: '/settings',
-				label: m.nav_settings,
+				label: m.nav_administration,
 				icon: Settings,
-				match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'settings'
-			},
-			{
-				href: '/settings/system',
-				label: m.nav_system,
-				icon: Server,
-				match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'system'
-			},
-			{
-				href: '/settings/users',
-				label: m.nav_users,
-				icon: Users,
-				match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'users'
+				children: [
+					{
+						href: '/settings',
+						label: m.nav_settings,
+						icon: Settings,
+						match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'settings'
+					},
+					{
+						href: '/settings/system',
+						label: m.nav_system,
+						icon: Server,
+						match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'system'
+					},
+					{
+						href: '/settings/users',
+						label: m.nav_users,
+						icon: Users,
+						match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'users'
+					}
+				]
 			}
 		];
 	});
