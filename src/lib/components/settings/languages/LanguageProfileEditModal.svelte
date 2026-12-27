@@ -277,8 +277,8 @@
 
 			<ul class="flex flex-col gap-1.5">
 				{#each formSubtitles as requirement, i (i)}
-					{@const isCutoff = formCutoffRank === i}
-					{@const isDuplicate = duplicateRequirementIndexes.has(i)}
+					{const isCutoff = $derived(formCutoffRank === i)}
+					{const isDuplicate = $derived(duplicateRequirementIndexes.has(i))}
 					<li
 						class="flex flex-wrap items-center gap-1.5 rounded-lg px-2.5 py-1.5
 							{isCutoff

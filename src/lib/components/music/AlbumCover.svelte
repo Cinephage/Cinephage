@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { withBase } from '#lib/paths.js';
 	import { imageError } from '#lib/actions/image-error.js';
 	import AlbumCoverPlaceholder from './AlbumCoverPlaceholder.svelte';
@@ -41,7 +42,7 @@
 		{alt}
 		class="h-full w-full object-cover"
 		loading={lazy ? 'lazy' : 'eager'}
-		use:imageError={() => (failed = true)}
+		{@attach fromAction(imageError, () => () => (failed = true))}
 	/>
 {:else}
 	<AlbumCoverPlaceholder title={alt} textClass={placeholderTextClass} />

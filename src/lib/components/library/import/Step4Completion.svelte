@@ -222,12 +222,13 @@
 			<div class="min-w-0 flex-1">
 				<h2 class="text-xl font-semibold">{m.library_import_backgroundRunningHeading()}</h2>
 				{#if backgroundProgress}
-					{@const progressPct =
+					{const progressPct = $derived(
 						backgroundProgress.total > 0
 							? ((backgroundProgress.completed + backgroundProgress.failed) /
 									backgroundProgress.total) *
-								100
-							: 0}
+									100
+							: 0
+					)}
 					<p class="mt-1 text-sm text-base-content/80">
 						{m.library_import_backgroundProgressCount({
 							completed: backgroundProgress.completed,

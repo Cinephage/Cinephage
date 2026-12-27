@@ -53,7 +53,7 @@
 	{#each settingsDefinitions as setting (setting.name)}
 		{#if isInfoType(setting.type)}
 			<!-- Info-only fields (not editable) - span full width in grid -->
-			{@const InfoIcon = getInfoIcon(setting.type)}
+			{const InfoIcon = $derived(getInfoIcon(setting.type))}
 			<div class="col-span-full rounded-lg bg-info/10 p-3">
 				<div class="flex items-start gap-2">
 					<InfoIcon class="mt-0.5 h-4 w-4 shrink-0 text-info" />

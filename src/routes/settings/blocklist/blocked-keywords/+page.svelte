@@ -206,7 +206,7 @@
 			{#if searchResults.length > 0}
 				<div class="mt-1 max-h-48 overflow-y-auto rounded-lg border border-base-300 bg-base-100">
 					{#each searchResults as keyword (keyword.id)}
-						{@const alreadyBlocked = blockedKeywordIds.has(keyword.id)}
+						{const alreadyBlocked = $derived(blockedKeywordIds.has(keyword.id))}
 						<div
 							class="flex items-center justify-between border-b border-base-200 p-2 last:border-0"
 						>

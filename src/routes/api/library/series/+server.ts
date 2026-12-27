@@ -124,13 +124,16 @@ export const POST: RequestHandler = async (event) => {
 		if (result.data.streamNow) {
 			// Placeholder scope mirrors the monitored selection: explicit episodes,
 			// then explicit seasons, then whole-library monitors. 'future' / 'pilot' /
-			// 'recent' without an explicit season list stay download-only.
+			// 'recent' want only some episodes of a season and stay download-only.
 			const data = result.data;
+			const partOfSeasons = ['future', 'pilot', 'recent'].includes(data.monitorType);
 			let scope: StreamPlaceholderScope | null = null;
 			if (data.monitoredEpisodes && data.monitoredEpisodes.length > 0) {
 				scope = { seasons: data.monitoredSeasons ?? [], episodes: data.monitoredEpisodes };
-			} else if (data.monitoredSeasons && data.monitoredSeasons.length > 0) {
-				scope = { seasons: data.monitoredSeasons };
+			} else if (data.monitoredSeasons) {
+				if (data.monitoredSeasons.length > 0 && !partOfSeasons) {
+					scope = { seasons: data.monitoredSeasons };
+				}
 			} else if (data.monitorType === 'all' || data.monitorType === 'missing') {
 				scope = { all: true };
 			}

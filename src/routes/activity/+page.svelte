@@ -622,38 +622,32 @@
 	}
 
 	// SSE Connection - internally handles browser/SSR
-	const sse = createSSE<ActivityStreamEvents>(
-		resolvePath('/api/activity/stream'),
-		{
-			'activity:new': (newActivity) => {
-				upsertActivity(newActivity);
-			},
-			'activity:seed': (seedActivities) => {
-				for (const activity of seedActivities) {
-					upsertActivity(activity);
-				}
-			},
-			'activity:updated': (updated) => {
-				upsertActivity(updated);
-			},
-			'activity:progress': (data) => {
-				// Batch progress updates and flush on next animation frame
-				pendingProgressUpdates.set(data.id, {
-					progress: data.progress,
-					status: data.status
-				});
-				if (progressFlushFrame === null) {
-					progressFlushFrame = requestAnimationFrame(flushProgressUpdates);
-				}
-			},
-			'activity:refresh': () => {
-				scheduleActivityRefresh();
+	const sse = createSSE<ActivityStreamEvents>(resolvePath('/api/activity/stream'), {
+		'activity:new': (newActivity) => {
+			upsertActivity(newActivity);
+		},
+		'activity:seed': (seedActivities) => {
+			for (const activity of seedActivities) {
+				upsertActivity(activity);
 			}
 		},
-		{
-			maxRetries: Infinity
+		'activity:updated': (updated) => {
+			upsertActivity(updated);
+		},
+		'activity:progress': (data) => {
+			// Batch progress updates and flush on next animation frame
+			pendingProgressUpdates.set(data.id, {
+				progress: data.progress,
+				status: data.status
+			});
+			if (progressFlushFrame === null) {
+				progressFlushFrame = requestAnimationFrame(flushProgressUpdates);
+			}
+		},
+		'activity:refresh': () => {
+			scheduleActivityRefresh();
 		}
-	);
+	});
 
 	$effect(() => {
 		layoutState.setMobileSseStatus(deriveMobileSseStatus(sse));

@@ -152,8 +152,8 @@
 			{:else}
 				<div class="space-y-1">
 					{#each programs as program (program.id)}
-						{@const isCurrent = isCurrentlyAiring(program)}
-						{@const progress = isCurrent ? getProgress(program) : 0}
+						{const isCurrent = $derived(isCurrentlyAiring(program))}
+						{const progress = $derived(isCurrent ? getProgress(program) : 0)}
 						<div
 							class="rounded-lg p-3 transition-colors {isCurrent
 								? 'border border-primary/20 bg-primary/10'

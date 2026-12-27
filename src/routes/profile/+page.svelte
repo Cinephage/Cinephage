@@ -1111,7 +1111,7 @@
 		{:else}
 			<ul class="divide-y divide-base-content/10">
 				{#each sessions as ownSession (ownSession.id)}
-					{@const device = describeDevice(ownSession.userAgent)}
+					{const device = $derived(describeDevice(ownSession.userAgent))}
 					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
 						<device.icon class="h-5 w-5 shrink-0 text-base-content/40" />
 						<div class="min-w-0 flex-1">

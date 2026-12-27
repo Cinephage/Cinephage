@@ -70,6 +70,14 @@ export interface AudioAlbumFolder {
 	year: number | null;
 }
 
+/** The size of a file that counts as album audio, null for anything else. */
+export async function albumAudioSize(file: string): Promise<number | null> {
+	const name = path.basename(file);
+	if (SKIP_NAMES.test(name) || !AUDIO_EXTENSIONS.has(path.extname(name).toLowerCase())) return null;
+	const stats = await fs.stat(file).catch(() => null);
+	return stats && stats.size >= MIN_AUDIO_BYTES ? stats.size : null;
+}
+
 /** Every audio file under a folder, tagged. Hidden and scan folders skipped. */
 export async function collectAudioFiles(
 	root: string,
@@ -89,12 +97,11 @@ export async function collectAudioFiles(
 			files.push(...(await collectAudioFiles(root, full, depth + 1)));
 			continue;
 		}
-		if (!AUDIO_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) continue;
 
-		const stats = await fs.stat(full).catch(() => null);
-		if (!stats || stats.size < MIN_AUDIO_BYTES) continue;
+		const size = await albumAudioSize(full);
+		if (size === null) continue;
 
-		files.push(await readAudioTags(full, path.relative(root, full), entry.name, stats.size));
+		files.push(await readAudioTags(full, path.relative(root, full), entry.name, size));
 	}
 
 	return files;

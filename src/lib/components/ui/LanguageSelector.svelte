@@ -75,12 +75,13 @@
 
 <svelte:window onkeydown={handleKeydown} onclick={handleClickOutside} />
 
-<div class="language-selector dropdown {className}" class:dropdown-open={isOpen}>
+<div class={[`language-selector dropdown ${className ?? ''}`, { 'dropdown-open': isOpen }]}>
 	<button
 		id={triggerId || undefined}
-		class="btn w-full btn-ghost btn-sm"
-		class:justify-center={!showLabel}
-		class:justify-between={showLabel}
+		class={[
+			'btn w-full btn-ghost btn-sm',
+			{ 'justify-center': !showLabel, 'justify-between': showLabel }
+		]}
 		onclick={toggleDropdown}
 		disabled={isLoading}
 		title={m.ui_selectLanguage()}
@@ -99,15 +100,16 @@
 	</button>
 
 	<ul
-		class="dropdown-content menu z-1 w-40 rounded-box bg-base-200 p-2 shadow"
-		class:hidden={!isOpen}
+		class={[
+			'dropdown-content menu z-1 w-40 rounded-box bg-base-200 p-2 shadow',
+			{ hidden: !isOpen }
+		]}
 		role="menu"
 	>
 		{#each locales as locale (locale)}
 			<li role="menuitem">
 				<button
-					class="flex items-center justify-between"
-					class:active={locale === currentLocale}
+					class={['flex items-center justify-between', { active: locale === currentLocale }]}
 					onclick={() => handleLanguageChange(locale)}
 					disabled={isLoading}
 				>

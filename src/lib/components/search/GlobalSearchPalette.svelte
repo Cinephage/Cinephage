@@ -270,8 +270,8 @@
 						</div>
 						<ul role="group" aria-label={group.label}>
 							{#each group.entries as entry (entry.key)}
-								{@const index = flat.indexOf(entry)}
-								{@const Icon = kindIcon(entry.kind)}
+								{const index = $derived(flat.indexOf(entry))}
+								{const Icon = $derived(kindIcon(entry.kind))}
 								<!-- Keyboard selection lives on the combobox input (arrows + Enter),
 								     per the ARIA combobox pattern; options are pointer targets only. -->
 								<!-- svelte-ignore a11y_click_events_have_key_events -->

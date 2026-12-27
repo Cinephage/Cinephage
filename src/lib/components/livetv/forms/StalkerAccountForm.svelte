@@ -117,8 +117,10 @@
 				<input
 					id="portal-url"
 					type="url"
-					class="input-bordered input w-full pr-8 input-sm"
-					class:input-error={portalUrl.length > 0 && !isUrlValid()}
+					class={[
+						'input-bordered input w-full pr-8 input-sm',
+						{ 'input-error': portalUrl.length > 0 && !isUrlValid() }
+					]}
 					value={portalUrl}
 					oninput={(e) => onPortalUrlChange(e.currentTarget.value)}
 					placeholder={m.livetv_form_stalker_portalUrlPlaceholder()}
@@ -149,8 +151,10 @@
 				<input
 					id="mac-address"
 					type="text"
-					class="input-bordered input w-full pr-8 font-mono input-sm"
-					class:input-error={macAddress.length > 0 && !isMacValid}
+					class={[
+						'input-bordered input w-full pr-8 font-mono input-sm',
+						{ 'input-error': macAddress.length > 0 && !isMacValid }
+					]}
 					value={macAddress}
 					oninput={handleMacInput}
 					placeholder={m.livetv_form_stalker_macAddressPlaceholder()}
@@ -184,8 +188,10 @@
 				<input
 					id="epg-url"
 					type="url"
-					class="input-bordered input w-full pr-8 input-sm"
-					class:input-error={epgUrl.length > 0 && !isEpgUrlValid()}
+					class={[
+						'input-bordered input w-full pr-8 input-sm',
+						{ 'input-error': epgUrl.length > 0 && !isEpgUrlValid() }
+					]}
 					value={epgUrl}
 					oninput={(e) => onEpgUrlChange(e.currentTarget.value)}
 					placeholder={m.livetv_form_stalker_epgUrlPlaceholder()}

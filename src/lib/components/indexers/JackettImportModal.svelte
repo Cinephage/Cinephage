@@ -497,7 +497,7 @@
 				<div class="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs text-base-content/60">
 					<span>Last synced: {formatRelativeTime(connection?.lastSyncAt ?? null)}</span>
 					{#if connection?.lastSyncResult && !connection?.lastSyncError}
-						{@const r = connection.lastSyncResult}
+						{const r = $derived(connection.lastSyncResult)}
 						{#if r.failed > 0}
 							<span class="flex items-center gap-1 text-warning">
 								<AlertCircle class="h-3.5 w-3.5" />
@@ -752,7 +752,7 @@
 
 		<!-- Step: Done -->
 	{:else if step === 'done' && doneResult}
-		{@const { result } = doneResult}
+		{const { result } = $derived(doneResult)}
 		<div class="flex-1 space-y-4 overflow-y-auto p-6">
 			<div class="flex items-start gap-2">
 				{#if result.failed === 0}

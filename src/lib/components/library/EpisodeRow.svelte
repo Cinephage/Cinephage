@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import LockedEye from '#lib/components/ui/LockedEye.svelte';
 	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -301,7 +302,7 @@
 	}
 </script>
 
-<tr class="hover" class:opacity-60={!isAired(episode.airDate) && !hasEpisodeFile}>
+<tr class={['hover', { 'opacity-60': !isAired(episode.airDate) && !hasEpisodeFile }]}>
 	<!-- Checkbox for selection -->
 	{#if showCheckbox}
 		<td class="w-10">
@@ -359,12 +360,11 @@
 						size="xs"
 					/>
 					{#if !readOnly}
-						<div class="dropdown dropdown-end" use:viewportDropdown>
+						<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 							<div
 								tabindex={autoSearching ? -1 : 0}
 								role="button"
-								class="btn btn-square btn-ghost btn-sm"
-								class:btn-disabled={autoSearching}
+								class={['btn btn-square btn-ghost btn-sm', { 'btn-disabled': autoSearching }]}
 								title={m.library_episodeRow_searchOptions()}
 							>
 								{#if autoSearching}
@@ -498,7 +498,7 @@
 						<QualityBadge quality={episode.file?.quality ?? null} mediaInfo={null} size="sm" />
 					{/if}
 					<!-- Subtitle popover trigger -->
-					<div class="dropdown dropdown-end" use:viewportDropdown>
+					<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 						<div
 							tabindex="0"
 							role="button"
@@ -574,7 +574,7 @@
 					{/if}
 				</div>
 				<!-- Subtitle popover trigger (desktop) -->
-				<div class="dropdown dropdown-end" use:viewportDropdown>
+				<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 					<div
 						tabindex="0"
 						role="button"
@@ -693,12 +693,11 @@
 
 			{#if !readOnly}
 				<!-- Search dropdown with auto-grab and interactive options -->
-				<div class="dropdown dropdown-end" use:viewportDropdown>
+				<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 					<div
 						tabindex={autoSearching ? -1 : 0}
 						role="button"
-						class="btn btn-ghost btn-xs"
-						class:btn-disabled={autoSearching}
+						class={['btn btn-ghost btn-xs', { 'btn-disabled': autoSearching }]}
 						title={m.library_episodeRow_searchOptions()}
 					>
 						{#if autoSearching}
@@ -731,7 +730,7 @@
 
 			<!-- File info -->
 			{#if episode.file?.mediaInfo}
-				<div class="dropdown dropdown-end" use:viewportDropdown>
+				<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 					<div tabindex="0" role="button" class="btn btn-ghost btn-xs">
 						<Info size={14} />
 					</div>

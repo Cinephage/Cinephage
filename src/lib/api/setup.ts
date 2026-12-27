@@ -1,7 +1,7 @@
 import type { SetupState } from '#lib/server/setup/setup-state.js';
 import type {
 	SetupCheck,
-	SetupFolderKind,
+	SetupFolderRequest,
 	SetupFolderResult,
 	SetupMediaServerError,
 	SetupOverview
@@ -17,7 +17,7 @@ export async function updateSetupState(state: SetupState) {
 }
 
 export async function createSetupFolders(
-	folders: Array<{ kind: SetupFolderKind; path: string }>
+	folders: SetupFolderRequest[]
 ): Promise<SetupFolderResult[]> {
 	return (await apiPost<{ results: SetupFolderResult[] }>('/api/setup/folders', { folders }))
 		.results;

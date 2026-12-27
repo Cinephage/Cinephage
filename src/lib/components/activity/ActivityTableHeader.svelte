@@ -73,7 +73,7 @@
 		<span class="flex items-center gap-1">
 			{m.common_status()}
 			{#if onSort}
-				{@const Icon = getSortIcon('status')}
+				{const Icon = $derived(getSortIcon('status'))}
 				<Icon class="h-3 w-3 opacity-50" />
 			{/if}
 		</span>
@@ -85,7 +85,7 @@
 		<span class="flex items-center gap-1">
 			{m.activity_table_media()}
 			{#if onSort}
-				{@const Icon = getSortIcon('media')}
+				{const Icon = $derived(getSortIcon('media'))}
 				<Icon class="h-3 w-3 opacity-50" />
 			{/if}
 		</span>
@@ -97,7 +97,7 @@
 		<span class="flex items-center gap-1">
 			{m.activity_table_release()}
 			{#if onSort}
-				{@const Icon = getSortIcon('release')}
+				{const Icon = $derived(getSortIcon('release'))}
 				<Icon class="h-3 w-3 opacity-50" />
 			{/if}
 		</span>
@@ -111,7 +111,7 @@
 		<span class="flex items-center gap-1">
 			{m.common_size()}
 			{#if onSort}
-				{@const Icon = getSortIcon('size')}
+				{const Icon = $derived(getSortIcon('size'))}
 				<Icon class="h-3 w-3 opacity-50" />
 			{/if}
 		</span>
@@ -125,7 +125,7 @@
 		<span class="flex items-center gap-1">
 			{m.activity_table_time()}
 			{#if onSort}
-				{@const Icon = getSortIcon('time')}
+				{const Icon = $derived(getSortIcon('time'))}
 				<Icon class="h-3 w-3 opacity-50" />
 			{/if}
 		</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -351,7 +352,7 @@
 									alt={selectedItem.title}
 									class="h-full w-full object-cover"
 									loading="lazy"
-									use:imageError={() => markArtFailed(selectedItem!.id)}
+									{@attach fromAction(imageError, () => () => markArtFailed(selectedItem!.id))}
 								/>
 							{:else}
 								<div class="flex h-full w-full items-center justify-center">
@@ -677,7 +678,7 @@
 								alt={item.title}
 								class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
 								loading="lazy"
-								use:imageError={() => markArtFailed(item.id)}
+								{@attach fromAction(imageError, () => () => markArtFailed(item.id))}
 							/>
 						{:else}
 							<div class="flex h-full w-full items-center justify-center">

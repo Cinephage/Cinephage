@@ -857,8 +857,10 @@
 
 	<!-- Main Content -->
 	<main
-		class="w-full space-y-12 px-4 pt-4 pb-8 transition-opacity md:py-8"
-		class:opacity-60={viewIsStale}
+		class={[
+			'w-full space-y-12 px-4 pt-4 pb-8 transition-opacity md:py-8',
+			{ 'opacity-60': viewIsStale }
+		]}
 		aria-busy={viewPending}
 	>
 		{#if !view && viewFailed}

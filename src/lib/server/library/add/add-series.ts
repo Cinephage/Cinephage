@@ -86,8 +86,10 @@ async function generateSeriesFolderName(
  *
  * Episode-selection semantics: when `monitoredEpisodes` is provided it wins -
  * exactly the listed episodes are monitored, and a season is monitored iff
- * it contains at least one listed episode. Otherwise the historical
- * monitorType / monitoredSeasons / monitorSpecials logic applies unchanged.
+ * it contains at least one listed episode. Otherwise `monitoredSeasons` says
+ * which seasons are monitored, none for an empty list, and `monitorType` which
+ * of their episodes; without the list, `monitorType` and `monitorSpecials` say
+ * both.
  *
  * `folder` is the folder the show already has, below its root folder. Without
  * one, the naming settings give it a name.
@@ -221,7 +223,7 @@ export async function addSeriesToLibrary(
 	const maxSeasonNumber = Math.max(...seasonNumbers.filter((number) => number > 0));
 
 	const assignSeasonMonitored = (seasonNumber: number, isSpecials: boolean): boolean => {
-		if (selectedSeasons && selectedSeasons.length > 0) {
+		if (selectedSeasons) {
 			return selectedSeasons.includes(seasonNumber);
 		}
 		if (isSpecials && !monitorSpecials) return false;
@@ -248,7 +250,7 @@ export async function addSeriesToLibrary(
 		if (selectedEpisodes) {
 			return selectedEpisodes.has(episodeKey(seasonNumber, episodeNumber));
 		}
-		if (seasonMonitored && !selectedSeasons?.length) {
+		if (seasonMonitored) {
 			const airDateValue = airDate ? new Date(airDate) : null;
 			const hasAired = airDateValue ? airDateValue <= today : false;
 			const isRecent = airDateValue ? airDateValue >= recentCutoffDate : false;
@@ -309,8 +311,8 @@ export async function addSeriesToLibrary(
 			})),
 			episodes: planEpisodes
 		};
-		// Searching anyway would look for the whole show, monitored or not: the search on
-		// add does that when it finds nothing to look for, and it leaves out specials.
+		// The search on add would find nothing to look for: it goes by what is
+		// monitored, and it leaves out specials.
 		if (picked.length === 0) {
 			searchWarning =
 				'None of the selected episodes are in the episode order of this series, so nothing is monitored';

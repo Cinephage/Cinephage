@@ -51,7 +51,7 @@
 			</div>
 			<div class="divide-y divide-base-300">
 				{#each items as item (`${item.type}:${item.episodeId ?? item.movieId ?? item.tmdbId ?? `${item.date}-${item.title}`}`)}
-					{@const href =
+					{const href = $derived(
 						item.type === 'movie'
 							? item.movieId
 								? resolvePath(`/library/movie/${item.movieId}`)
@@ -62,7 +62,8 @@
 								? resolvePath(`/library/tv/${item.seriesId}`)
 								: item.tmdbId
 									? resolvePath(`/discover/tv/${item.tmdbId}`)
-									: null}
+									: null
+					)}
 					<a
 						href={href ?? '#'}
 						class="flex items-center gap-3 rounded-lg px-1 py-2 transition-colors hover:bg-base-300"
