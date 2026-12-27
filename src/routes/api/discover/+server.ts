@@ -3,6 +3,8 @@ import { catalogSource, catalogSourceForKind } from '#lib/server/catalog/registr
 import { legacyRows } from '#lib/server/catalog/tmdb.js';
 import { musicLegacyRows } from '#lib/server/catalog/deezer.js';
 import { contentFilterPipeline } from '#lib/server/filters/ContentFilterPipeline.js';
+import { matchesReleaseStatus, parseReleaseStatuses } from '#lib/filters/release-status.js';
+import { tmdb } from '#lib/server/tmdb.js';
 import { enrichWithReleaseDates } from '#lib/server/release-enrichment.js';
 import { db } from '#lib/server/db/index.js';
 import { languageSettings } from '#lib/server/db/schema.js';
@@ -33,6 +35,7 @@ const discoverQuerySchema = z.object({
 	'primary_release_date.lte': z.string().nullable().default(null),
 	'vote_average.gte': z.string().nullable().default(null),
 	certification: z.string().nullable().default(null),
+	release_status: z.string().default(''),
 	exclude_in_library: z.enum(['true', 'false']).optional(),
 	skip_blocked: z.enum(['true', 'false']).optional()
 });
@@ -89,6 +92,7 @@ export const GET: RequestHandler = async ({ url }) => {
 			);
 		}
 
+		const region = await tmdb.getRegion();
 		const catalog = await source.discover({
 			type: params.type,
 			page: params.page,
@@ -106,6 +110,8 @@ export const GET: RequestHandler = async ({ url }) => {
 			maxDate: params['primary_release_date.lte'],
 			minRating: params['vote_average.gte'],
 			certification: params.certification,
+			releaseStatus: params.release_status,
+			region,
 			skipKeywordBlocklist: params.skip_blocked === 'true'
 		});
 		if (!catalog) {
@@ -131,10 +137,11 @@ export const GET: RequestHandler = async ({ url }) => {
 			mediaType: mediaTypeFilter,
 			excludeInLibrary: params.exclude_in_library === 'true'
 		});
-		const enrichedResults = await enrichWithReleaseDates(filteredResults);
+		const enrichedResults = await enrichWithReleaseDates(filteredResults, region);
+		const releaseStatuses = parseReleaseStatuses(params.release_status);
 
 		return Response.json({
-			results: enrichedResults,
+			results: enrichedResults.filter((row) => matchesReleaseStatus(row, releaseStatuses)),
 			pagination
 		});
 	} catch (e) {

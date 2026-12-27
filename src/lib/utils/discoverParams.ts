@@ -20,6 +20,7 @@ export interface DiscoverParams {
 	maxDate: string | null;
 	minRating: string | null;
 	certification: string | null;
+	releaseStatus: string;
 	excludeInLibrary: boolean;
 	nowPlaying: string | null;
 }
@@ -45,6 +46,7 @@ export function parseDiscoverParams(searchParams: URLSearchParams): DiscoverPara
 		maxDate: searchParams.get('primary_release_date.lte') || null,
 		minRating: searchParams.get('vote_average.gte') || null,
 		certification: searchParams.get('certification') || null,
+		releaseStatus: searchParams.get('release_status') || '',
 		excludeInLibrary: searchParams.get('exclude_in_library') === 'true',
 		nowPlaying: searchParams.get('now_playing')
 	};
@@ -71,6 +73,7 @@ export function isDefaultView(searchParams: URLSearchParams, params: DiscoverPar
 		!searchParams.has('primary_release_date.lte') &&
 		!searchParams.has('vote_average.gte') &&
 		!searchParams.has('certification') &&
+		!searchParams.has('release_status') &&
 		(!searchParams.has('page') || searchParams.get('page') === '1') &&
 		params.sortBy === 'popularity.desc'
 	);
@@ -91,6 +94,7 @@ export function hasActiveDiscoverFilters(
 		| 'maxDate'
 		| 'minRating'
 		| 'certification'
+		| 'releaseStatus'
 	>
 ): boolean {
 	return (
@@ -105,7 +109,8 @@ export function hasActiveDiscoverFilters(
 		!!params.minDate ||
 		!!params.maxDate ||
 		Number(params.minRating ?? 0) > 0 ||
-		!!params.certification
+		!!params.certification ||
+		!!params.releaseStatus
 	);
 }
 

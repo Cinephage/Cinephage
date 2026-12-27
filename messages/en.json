@@ -844,6 +844,7 @@
 	"discover_filter_recordType": "Record Type",
 	"discover_filter_noMatches": "No matches",
 	"discover_filter_originalLanguage": "Original Language",
+	"discover_filter_releaseStatus": "Release Status",
 	"discover_filter_releaseYear": "Release Year",
 	"discover_filter_searchList": "Search…",
 	"discover_filter_sortBy": "Sort By",

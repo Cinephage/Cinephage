@@ -728,6 +728,7 @@
 	"discover_filter_recordType": "Veröffentlichungstyp",
 	"discover_filter_noMatches": "Keine Treffer",
 	"discover_filter_originalLanguage": "Originalsprache",
+	"discover_filter_releaseStatus": "Veröffentlichungsstatus",
 	"discover_filter_releaseYear": "Erscheinungsjahr",
 	"discover_filter_searchList": "Suchen…",
 	"discover_filter_sortBy": "Sortieren nach",

@@ -16,6 +16,21 @@ describe('buildFacetGroups', () => {
 		expect(seasonal?.placeholder).toBe('None');
 	});
 
+	it('offers the release status for movies, first under the release heading', () => {
+		const release = (kind: 'movie' | 'tv') =>
+			buildFacetGroups(kind, {}, EMPTY_FACET_OPTIONS).find((group) => group.id === 'release');
+		expect(release('movie')?.label).toBe('Release');
+		expect(release('movie')?.facets.map((entry) => entry.id)).toEqual([
+			'release_status',
+			'year',
+			'rating'
+		]);
+		expect(release('tv')?.facets.map((entry) => entry.id)).toEqual(['year', 'rating']);
+		expect(facet('release_status')?.options.map((option) => option.label)).toContain(
+			'Available - Digital'
+		);
+	});
+
 	it('marks only the language facet with the instance default', () => {
 		const facets = buildFacetGroups('movie', {}, EMPTY_FACET_OPTIONS, { language: 'ja' }).flatMap(
 			(group) => group.facets

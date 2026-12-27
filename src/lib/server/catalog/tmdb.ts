@@ -72,7 +72,8 @@ export const tmdbCatalogSource: CatalogSource = {
 		{ id: 'with_watch_providers', label: 'Watch provider' },
 		{ id: 'with_networks', label: 'Network (TV)' },
 		{ id: 'with_original_language', label: 'Original language' },
-		{ id: 'certification', label: 'Certification (movies)' }
+		{ id: 'certification', label: 'Certification (movies)' },
+		{ id: 'release_status', label: 'Release status (movies)' }
 	],
 
 	async discover(raw): Promise<CatalogPage | null> {
@@ -94,6 +95,8 @@ export const tmdbCatalogSource: CatalogSource = {
 			maxDate: string | null;
 			minRating: string | null;
 			certification: string | null;
+			releaseStatus?: string;
+			region?: string;
 			skipKeywordBlocklist: boolean;
 		};
 
@@ -140,6 +143,8 @@ export const tmdbCatalogSource: CatalogSource = {
 			maxDate: params.maxDate,
 			minRating: params.minRating,
 			certification: params.certification,
+			releaseStatus: params.releaseStatus,
+			region: params.region,
 			skipKeywordBlocklist: params.skipKeywordBlocklist ?? false
 		});
 
