@@ -218,8 +218,7 @@
 						id="episode-input"
 						type="text"
 						inputmode="numeric"
-						class="input-bordered input"
-						class:input-error={episode < 1}
+						class={['input-bordered input', { 'input-error': episode < 1 }]}
 						placeholder="1-3"
 						value={formatEpisodeRange(episode, episodeEnd)}
 						onchange={(event) => {

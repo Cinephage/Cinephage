@@ -474,8 +474,7 @@
 								id="import-episode-input"
 								type="text"
 								inputmode="numeric"
-								class="input-bordered input w-24 input-sm"
-								class:input-error={episodeNumber < 1}
+								class={['input-bordered input w-24 input-sm', { 'input-error': episodeNumber < 1 }]}
 								placeholder="1-3"
 								value={episodeDraft ?? formatEpisodeRange(episodeNumber, episodeEnd)}
 								onfocus={() => onNumberFieldFocusChange(true)}

@@ -185,6 +185,9 @@
 	let detectedGroupQuery = $state('');
 	let detectedGroupFilter = $state<'all' | 'pending' | 'ready' | 'imported' | 'skipped'>('pending');
 	let detectedMediaFilter = $state<QueueMediaFilter>('all');
+	// The listed groups as they were when a season or episode field got focus. Typing changes a
+	// group's status, and refiltering then would rebuild the editor around the field.
+	let heldGroupIds = $state<string[] | null>(null);
 	let importMediaFilter = $state<QueueMediaFilter>('all');
 	let reviewSelectedSeriesSectionId = $state<string | null>(null);
 	let reviewSelectedSeasonSectionKey = $state<string | null>(null);
