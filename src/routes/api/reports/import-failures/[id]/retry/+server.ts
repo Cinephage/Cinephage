@@ -4,6 +4,7 @@ import { db } from '#lib/server/db/index.js';
 import { importFailures, downloadQueue, albums } from '#lib/server/db/schema.js';
 import { eq, or, and } from 'drizzle-orm';
 import { getImportService } from '#lib/server/downloadClients/import/index.js';
+import { rearmHeldDownload } from '#lib/server/downloadClients/import/newer-library-file.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { musicImportService } from '#lib/server/music/MusicImportService.js';
 import { requireAdminLocals } from '#lib/server/auth/authorization.js';
@@ -88,6 +89,11 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 	// If the queue item is still failed, reset it to completed so the import
 	// service can pick it up. We do NOT re-download or re-add to the client.
 	if (queueItem.status === 'failed') {
+		const rearm = await rearmHeldDownload(queueItem);
+		if (!rearm.ok) {
+			return Response.json({ success: false, error: rearm.reason }, { status: 409 });
+		}
+
 		await db
 			.update(downloadQueue)
 			.set({

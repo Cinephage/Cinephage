@@ -10,6 +10,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 import {
 	SETUP_FOLDER_KINDS,
 	type SetupFolderKind,
+	type SetupFolderRequest,
 	type SetupFolderResult,
 	type SetupFolderSuggestion
 } from '#lib/setup/types.js';
@@ -129,8 +130,9 @@ export async function suggestFolders(): Promise<SetupFolderSuggestion[]> {
 	});
 }
 
-async function createOne(kind: SetupFolderKind, rawPath: string): Promise<SetupFolderResult> {
-	const path = resolve(rawPath);
+async function createOne(request: SetupFolderRequest): Promise<SetupFolderResult> {
+	const { kind, monitorFound } = request;
+	const path = resolve(request.path);
 	const { name, mediaType, mediaSubType } = FOLDER_KINDS[kind];
 
 	if (!(await isPathAllowed(path))) return { kind, path, success: false, error: 'forbidden' };
@@ -164,7 +166,14 @@ async function createOne(kind: SetupFolderKind, rawPath: string): Promise<SetupF
 	}
 
 	try {
-		const { folder } = await service.createFolder({ name, path, mediaType, mediaSubType });
+		const { folder } = await service.createFolder({
+			name,
+			path,
+			mediaType,
+			mediaSubType,
+			// Set from the start: the first scan begins as soon as the folder is added.
+			defaultMonitored: monitorFound
+		});
 		invalidateRootFolderPathCache();
 		libraryMediaEvents.emitLibraryDataChanged({
 			source: 'root-folder',
@@ -179,11 +188,9 @@ async function createOne(kind: SetupFolderKind, rawPath: string): Promise<SetupF
 	}
 }
 
-export async function createFolders(
-	folders: Array<{ kind: SetupFolderKind; path: string }>
-): Promise<SetupFolderResult[]> {
+export async function createFolders(folders: SetupFolderRequest[]): Promise<SetupFolderResult[]> {
 	const results: SetupFolderResult[] = [];
 	// One at a time: each folder is checked against the ones created before it.
-	for (const { kind, path } of folders) results.push(await createOne(kind, path));
+	for (const folder of folders) results.push(await createOne(folder));
 	return results;
 }

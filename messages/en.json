@@ -4984,6 +4984,8 @@
 	"setupAssistant_folders_error_overlap": "This folder contains, or is inside, another library folder. Choose a separate one.",
 	"setupAssistant_folders_found": "Already there: its files will appear in your library.",
 	"setupAssistant_folders_intro": "Cinephage creates these folders for you. If you already have some, choose them: your files stay where they are.",
+	"setupAssistant_folders_monitorFound": "Monitor the films and series already in these folders",
+	"setupAssistant_folders_monitorFoundHint": "Cinephage then looks for their missing episodes and better versions, and downloads them. Untick to leave them as they are. What you add to these folders later starts with the same choice; you can change it for each title, or in the root folder settings.",
 	"setupAssistant_folders_noneSelected": "Tick at least one kind, and give each one a folder.",
 	"setupAssistant_folders_pathLabel": "Folder for {kind}",
 	"setupAssistant_folders_save": "Use these folders",
@@ -7006,5 +7008,10 @@
 	"profiles_newScores_accept": "Add the scores",
 	"profiles_newScores_decline": "Keep them at 0",
 	"profiles_newScores_banned": "Never accepted",
-	"profiles_newScores_failed": "Could not save your choice"
+	"profiles_newScores_failed": "Could not save your choice",
+	"library_cancelDownloads_title": "Cancel downloads in progress?",
+	"library_cancelDownloads_message": "No longer monitored, but still being downloaded. Cancelling also deletes what has been downloaded so far.",
+	"library_cancelDownloads_confirm": "Cancel downloads",
+	"library_cancelDownloads_keep": "Keep downloading",
+	"library_cancelDownloads_failed": "Not every download could be cancelled"
 }

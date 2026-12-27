@@ -2228,6 +2228,7 @@ export const addSeriesSchema = z.object({
 		.default('all'),
 	monitorNewItems: z.enum(['all', 'none']).default('all'),
 	monitorSpecials: z.boolean().default(false),
+	/** The seasons to monitor, none when empty; absent = as monitorType says. */
 	monitoredSeasons: z.array(z.number().int()).optional(),
 	searchOnAdd: z.boolean().default(true),
 	wantsSubtitles: z.boolean().default(true),
