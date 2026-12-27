@@ -14,6 +14,7 @@ import { db } from '#lib/server/db/index.js';
 import {
 	albums,
 	episodeFiles,
+	episodes,
 	libraryScanHistory,
 	movieFiles,
 	movies,
@@ -73,6 +74,8 @@ export async function loadStorageLayoutData() {
 		rootFolderMovieUsage,
 		rootFolderSeriesUsage,
 		rootFolderAlbumUsage,
+		rootFolderMovieSubtitleUsage,
+		rootFolderEpisodeSubtitleUsage,
 		unmatchedStats,
 		unmatchedByRootFolder,
 		recentRootFolderScans,
@@ -197,6 +200,29 @@ export async function loadStorageLayoutData() {
 			.leftJoin(trackFiles, sql`${trackFiles.albumId} = ${albums.id}`)
 			.where(sql`${albums.rootFolderId} IS NOT NULL`)
 			.groupBy(albums.rootFolderId),
+		// Subtitles take space in the same folders, but are not items of their
+		// own: they add to the size and leave the count alone.
+		db
+			.select({
+				rootFolderId: movies.rootFolderId,
+				usedBytes: sql<number>`COALESCE(SUM(${subtitles.size}), 0)`,
+				itemCount: sql<number>`0`
+			})
+			.from(subtitles)
+			.innerJoin(movies, sql`${movies.id} = ${subtitles.movieId}`)
+			.where(sql`${movies.rootFolderId} IS NOT NULL`)
+			.groupBy(movies.rootFolderId),
+		db
+			.select({
+				rootFolderId: series.rootFolderId,
+				usedBytes: sql<number>`COALESCE(SUM(${subtitles.size}), 0)`,
+				itemCount: sql<number>`0`
+			})
+			.from(subtitles)
+			.innerJoin(episodes, sql`${episodes.id} = ${subtitles.episodeId}`)
+			.innerJoin(series, sql`${series.id} = ${episodes.seriesId}`)
+			.where(sql`${series.rootFolderId} IS NOT NULL`)
+			.groupBy(series.rootFolderId),
 		db
 			.select({
 				itemCount: sql<number>`COUNT(${unmatchedFiles.id})`
@@ -268,7 +294,13 @@ export async function loadStorageLayoutData() {
 	}
 
 	const usageByRootFolder = new Map<string, { usedBytes: number; itemCount: number }>();
-	for (const row of [...rootFolderMovieUsage, ...rootFolderSeriesUsage, ...rootFolderAlbumUsage]) {
+	for (const row of [
+		...rootFolderMovieUsage,
+		...rootFolderSeriesUsage,
+		...rootFolderAlbumUsage,
+		...rootFolderMovieSubtitleUsage,
+		...rootFolderEpisodeSubtitleUsage
+	]) {
 		if (!row.rootFolderId) continue;
 		const current = usageByRootFolder.get(row.rootFolderId) ?? { usedBytes: 0, itemCount: 0 };
 		current.usedBytes += Number(row.usedBytes ?? 0);
