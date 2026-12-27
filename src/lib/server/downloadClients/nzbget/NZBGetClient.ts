@@ -411,7 +411,7 @@ export class NZBGetClient implements IDownloadClient {
 	private mapPriority(priority?: 'normal' | 'high' | 'force'): number {
 		switch (priority) {
 			case 'force':
-				return 100; // Force
+				return 900; // Force: downloaded even while NZBGet is paused
 			case 'high':
 				return 50; // High
 			case 'normal':

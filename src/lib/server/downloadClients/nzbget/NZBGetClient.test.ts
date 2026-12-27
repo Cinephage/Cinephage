@@ -273,3 +273,18 @@ describe('NZBGetClient news server options', () => {
 		}
 	);
 });
+
+describe('NZBGetClient priority', () => {
+	it.each([
+		['force', 900],
+		['high', 50],
+		['normal', 0],
+		[undefined, 0]
+	] as const)('sends %s as %i', async (priority, value) => {
+		const calls = stubNzbget({ append: 12 });
+
+		await client.addDownload({ nzbFile: Buffer.from('<nzb></nzb>'), category: '', priority });
+
+		expect(calls[0].params[3]).toBe(value);
+	});
+});
