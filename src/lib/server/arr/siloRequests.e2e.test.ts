@@ -18,6 +18,7 @@ import {
 	libraries,
 	movies,
 	rootFolders,
+	scoringProfiles,
 	seasons,
 	series,
 	settings
@@ -571,6 +572,10 @@ beforeEach(() => {
 	role = 'admin';
 
 	const { db } = testDb;
+	db.insert(scoringProfiles)
+		.values({ id: 'balanced', name: 'Balanced' })
+		.onConflictDoNothing()
+		.run();
 	db.insert(settings)
 		.values({ key: 'arr_compat_enabled', value: 'true' })
 		.onConflictDoUpdate({ target: settings.key, set: { value: 'true' } })
