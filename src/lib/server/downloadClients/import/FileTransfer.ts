@@ -312,6 +312,20 @@ export async function transferFile(
 	}
 }
 
+/** Whether two paths that differ only by case lead to the same file. */
+async function isOtherSpelling(first: string, second: string): Promise<boolean> {
+	if (first.toLowerCase() !== second.toLowerCase()) return false;
+	try {
+		const [a, b] = await Promise.all([
+			lstat(first, { bigint: true }),
+			lstat(second, { bigint: true })
+		]);
+		return a.dev === b.dev && a.ino === b.ino;
+	} catch {
+		return false;
+	}
+}
+
 /**
  * Move a file (rename if same filesystem, copy+delete if different).
  *
@@ -354,8 +368,7 @@ export async function moveFile(source: string, dest: string): Promise<TransferRe
 
 		// Parent-path collision: refuse to move a file into one of its own
 		// descendant directories.  Pattern: Radarr's DiskTransferService.
-		const sourceDir = resolvedSource.endsWith('/') ? resolvedSource.slice(0, -1) : resolvedSource;
-		if (resolvedDest.startsWith(sourceDir + '/') || resolvedDest.startsWith(sourceDir + '\\')) {
+		if (relativeWithin(resolvedSource, resolvedDest) !== null) {
 			return {
 				success: false,
 				sourcePath: source,
@@ -380,6 +393,19 @@ export async function moveFile(source: string, dest: string): Promise<TransferRe
 		}
 
 		await ensureDirectory(dirname(dest));
+
+		// On a case-insensitive disk the new spelling of a name already exists: it is
+		// the source, and neither removing it nor copying it onto itself keeps the data.
+		if (await isOtherSpelling(resolvedSource, resolvedDest)) {
+			await rename(source, dest);
+			return {
+				success: true,
+				sourcePath: source,
+				destPath: dest,
+				mode: 'move',
+				sizeBytes
+			};
+		}
 
 		// Remove pre-existing destination (safe - we already confirmed source !== dest).
 		if (await fileExists(dest)) {

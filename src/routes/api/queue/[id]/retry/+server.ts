@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { error, isHttpError } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '#lib/server/db/index.js';
@@ -487,7 +488,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 						queueItem.outputPath || '',
 						client.downloadPathLocal,
 						fsCategory
-					) ?? `${client.downloadPathLocal.replace(/\/+$/, '')}/${fsCategory}/${queueItem.title}`;
+					) ?? join(client.downloadPathLocal, fsCategory, queueItem.title);
 
 				// A reconstructed path is a guess: never import from a
 				// client/category root or a directory another active download

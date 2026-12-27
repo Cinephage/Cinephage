@@ -18,8 +18,8 @@ import {
 	transferFileWithMode,
 	ImportMode
 } from './FileTransfer';
-import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdtemp, writeFile, readdir, rm, mkdir } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { stat } from 'node:fs/promises';
 
@@ -59,7 +59,7 @@ describe('moveFile safety guards', () => {
 		it('returns success when paths differ syntactically but resolve identically', async () => {
 			const file = await createFile('movie.mkv', 'hello world');
 			// path/../path/movie.mkv resolves to path/movie.mkv
-			const aliasedPath = join(tmpDir, '..', tmpDir.split('/').pop()!, 'movie.mkv');
+			const aliasedPath = join(tmpDir, '..', basename(tmpDir), 'movie.mkv');
 
 			const result = await moveFile(file, aliasedPath);
 
@@ -184,10 +184,9 @@ describe('moveFile safety guards', () => {
 
 			expect(result.success).toBe(true);
 
-			// Because we're on a case-sensitive filesystem (Linux),
-			// both can coexist as separate files. Verify the move worked.
-			const destExists = await fileExists(dest);
-			expect(destExists).toBe(true);
+			// On a case-insensitive disk both names always "exist": only the
+			// listing tells which one the file has.
+			expect(await readdir(tmpDir)).toEqual(['movie.mkv']);
 
 			const s = await stat(dest);
 			expect(s.size).toBe(17);
@@ -240,7 +239,8 @@ describe('deletePhysicalFile', () => {
 	});
 });
 
-describe('file permissions', () => {
+// Windows has no POSIX modes: chmod only sets read-only there and every file reads 0666.
+describe.skipIf(process.platform === 'win32')('file permissions', () => {
 	let tmpDir: string;
 	let originalUmask: number;
 
