@@ -297,6 +297,52 @@ describe('dual-named releases', () => {
 		expect(matches('Ghost in the Shell [Stand Alone Complex]', 'Ghost in the Shell')).toBe(false);
 	});
 
+	describe('with a season, an episode or a year in the release', () => {
+		const matchesWithEvidence = (releaseTitle: string, ...targetTitles: string[]) =>
+			matchReleaseToTarget({ releaseTitle, targetTitles, hasEvidence: true }).matched;
+
+		it.each([
+			['Attack on Titan', 'Shingeki no Kyojin'],
+			['Your Name.', 'Kimi no Na wa'],
+			["Frieren: Beyond Journey's End", 'Sousou no Frieren'],
+			['My Hero Academia', 'Boku no Hero Academia'],
+			['Assassination Classroom', 'Ansatsu Kyoushitsu'],
+			[slime, 'Tensei Shitara Slime Datta Ken']
+		])('takes "%s (%s)" without knowing the romaji title', (english, romaji) => {
+			expect(matchesWithEvidence(`${english} (${romaji})`, english)).toBe(true);
+			expect(matches(`${english} (${romaji})`, english)).toBe(false);
+		});
+
+		it.each([
+			['Ghost in the Shell', 'Stand Alone Complex'],
+			['Fullmetal Alchemist', 'Brotherhood Edition'],
+			['Dune', 'Part Two'],
+			['Demon Slayer', 'Mugen Ressha-hen'],
+			['Some Show', 'There Is No Game'],
+			['Some Show', 'Edicao de Luxo'],
+			['Some Show', 'The Movie']
+		])('still refuses the qualifier in "%s (%s)"', (title, qualifier) => {
+			expect(matchesWithEvidence(`${title} (${qualifier})`, title)).toBe(false);
+		});
+
+		it('takes a season with a subtitle of its own', () => {
+			const known = ['Food Wars!', 'Shokugeki no Souma'];
+			const release = 'Shokugeki No Souma: Shin No Sara (food Wars!)';
+			expect(matchesWithEvidence(release, ...known)).toBe(true);
+			expect(matches(release, ...known)).toBe(false);
+		});
+
+		it('still refuses another show that only starts with the same words', () => {
+			expect(
+				matchesWithEvidence(
+					'Attack on Titan Junior High (Shingeki no Kyojin)',
+					'Attack on Titan',
+					'Shingeki no Kyojin'
+				)
+			).toBe(false);
+		});
+	});
+
 	it('reads a name full of brackets in no time', () => {
 		const started = performance.now();
 		releaseTitleNames('Show | a' + ' [ '.repeat(500) + ']]x', ['Show']);

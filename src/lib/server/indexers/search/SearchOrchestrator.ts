@@ -85,7 +85,11 @@ import { isAiredEpisode } from '#lib/server/library/aired-episodes.js';
 import { formatEpisodePointerToken } from '#lib/server/downloads/episode-pointer.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { DANGEROUS_EXTENSIONS, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
-import { matchTitleContainment, releaseTitleNames } from '#lib/server/releases/release-identity.js';
+import {
+	hasReleaseEvidence,
+	matchTitleContainment,
+	releaseTitleNames
+} from '#lib/server/releases/release-identity.js';
 import { resolveAllowedIndexerIds } from './profile-indexer-filter.js';
 
 /** Options for search orchestration */
@@ -3343,7 +3347,9 @@ export class SearchOrchestrator {
 					// cannot reduce to a clean title.
 					const allowContainment = isInteractiveSearch || releasePrefersNativeCyrillic;
 					// A dual-named release ("Romaji (English)") matches on either name.
-					const releaseNames = releaseTitleNames(parsedRelease.cleanTitle, titleCandidates)
+					const releaseNames = releaseTitleNames(parsedRelease.cleanTitle, titleCandidates, {
+						hasEvidence: hasReleaseEvidence(parsedRelease, isMovieSearch(criteria) ? 'movie' : 'tv')
+					})
 						.map((name) => this.normalizeForComparison(name))
 						.filter((name) => name.length > 0);
 					titleMatch = normalizedCandidates.some((expectedName) => {
