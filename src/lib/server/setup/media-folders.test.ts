@@ -66,6 +66,16 @@ describe('setup folders', () => {
 		expect(testDb.db.select().from(rootFolders).all()).toHaveLength(1);
 	});
 
+	it('monitors what it finds unless told otherwise', async () => {
+		await createFolders([
+			{ kind: 'movies', path: join(stack.mediaRoot, 'movies') },
+			{ kind: 'series', path: join(stack.mediaRoot, 'tv'), monitorFound: false }
+		]);
+		const saved = testDb.db.select().from(rootFolders).all();
+		expect(saved.find((folder) => folder.mediaType === 'movie')?.defaultMonitored).toBe(true);
+		expect(saved.find((folder) => folder.mediaType === 'tv')?.defaultMonitored).toBe(false);
+	});
+
 	it('refuses a folder inside another one and keeps the rest', async () => {
 		const movies = join(stack.mediaRoot, 'movies');
 		const results = await createFolders([

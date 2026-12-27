@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { withBase } from '#lib/paths.js';
 	import type { MovieDetails, TVShowDetails, ReleaseDate } from '#lib/types/tmdb.js';
 	import TmdbImage from './TmdbImage.svelte';
@@ -450,7 +451,7 @@
 					{/if}
 					<div
 						bind:this={carouselContainer}
-						use:dragScroll
+						{@attach fromAction(dragScroll, () => ({}))}
 						onscroll={handleCarouselScroll}
 						class="flex scrollbar-none gap-3 overflow-x-auto pb-1"
 					>
@@ -504,7 +505,10 @@
 				</div>
 			{:else if backdropImages.length > 0}
 				<div class="group/carousel relative">
-					<div use:dragScroll class="flex scrollbar-none gap-3 overflow-x-auto pb-1">
+					<div
+						{@attach fromAction(dragScroll, () => ({}))}
+						class="flex scrollbar-none gap-3 overflow-x-auto pb-1"
+					>
 						{#each backdropImages as backdrop (backdrop.file_path)}
 							<button
 								class="group w-36 shrink-0 text-left"
@@ -746,7 +750,7 @@
 				</div>
 
 				{#if isMovieDetails(item)}
-					{@const movie = item as MovieDetails}
+					{const movie = $derived(item as MovieDetails)}
 
 					{#if releaseInfo?.certification}
 						<div>
@@ -789,7 +793,7 @@
 						</div>
 					{/if}
 				{:else}
-					{@const tv = item as TVShowDetails}
+					{const tv = $derived(item as TVShowDetails)}
 
 					{#if tvRating}
 						<div>
@@ -858,11 +862,11 @@
 		aria-label={activeVideo.name}
 		tabindex="-1"
 		class="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
-		use:dismissable={{
+		{@attach fromAction(dismissable, () => ({
 			onDismiss: () => (activeVideo = null),
 			lockScroll: true,
 			trapFocus: true
-		}}
+		}))}
 		onclick={() => (activeVideo = null)}
 		onkeydown={(e) => e.key === 'Escape' && (activeVideo = null)}
 	>
@@ -901,11 +905,11 @@
 		aria-label="Backdrop image"
 		tabindex="-1"
 		class="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
-		use:dismissable={{
+		{@attach fromAction(dismissable, () => ({
 			onDismiss: () => (activeBackdrop = null),
 			lockScroll: true,
 			trapFocus: true
-		}}
+		}))}
 		onclick={() => (activeBackdrop = null)}
 		onkeydown={(e) => e.key === 'Escape' && (activeBackdrop = null)}
 	>

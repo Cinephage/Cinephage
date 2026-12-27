@@ -200,8 +200,9 @@
 					{m.activity_importJobsCardActive()}
 				</div>
 				{#each activeBatches as batch (batch.key)}
-					{@const progressPct =
-						batch.total > 0 ? (batch.completed + batch.failed) / batch.total : 0}
+					{const progressPct = $derived(
+						batch.total > 0 ? (batch.completed + batch.failed) / batch.total : 0
+					)}
 					<div class="rounded-lg border border-primary/30 bg-base-200 p-3">
 						<div class="mb-1.5 flex items-center justify-between gap-2 text-sm">
 							<span class="flex min-w-0 items-center gap-2 truncate font-medium">

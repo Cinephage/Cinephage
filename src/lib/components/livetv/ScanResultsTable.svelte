@@ -363,9 +363,9 @@
 				</thead>
 				<tbody>
 					{#each filteredResults as result (result.id)}
-						{@const expiryStatus = getExpiryStatus(result.expiresAt)}
-						{@const accountStatus = getAccountStatusBadge(result.accountStatus)}
-						{@const resultStatus = getResultStatusBadge(result.status)}
+						{const expiryStatus = $derived(getExpiryStatus(result.expiresAt))}
+						{const accountStatus = $derived(getAccountStatusBadge(result.accountStatus))}
+						{const resultStatus = $derived(getResultStatusBadge(result.status))}
 						<tr class="hover">
 							{#if statusFilter === 'pending'}
 								<td>

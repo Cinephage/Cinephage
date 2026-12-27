@@ -49,13 +49,14 @@
 	</div>
 	<div class="flex flex-wrap gap-2">
 		{#each RESOLUTION_OPTIONS as option (option.value)}
-			{@const allowed = allowedResolutions.includes(option.value)}
-			{@const selected = desiredQualities.includes(option.value)}
+			{const allowed = $derived(allowedResolutions.includes(option.value))}
+			{const selected = $derived(desiredQualities.includes(option.value))}
 			<button
 				type="button"
-				class="btn border border-base-300 btn-sm {selected ? 'btn-primary' : 'btn-ghost'}"
-				class:btn-disabled={!allowed}
-				class:opacity-50={!allowed}
+				class={[
+					`btn border border-base-300 btn-sm ${selected ? 'btn-primary' : 'btn-ghost'}`,
+					{ 'btn-disabled': !allowed, 'opacity-50': !allowed }
+				]}
 				aria-pressed={selected}
 				disabled={!allowed}
 				title={allowed ? '' : 'Outside the selected quality profile resolution range'}

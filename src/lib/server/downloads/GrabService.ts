@@ -96,6 +96,24 @@ class GrabServiceImpl {
 		// Forced grabs skip the stage that reads the ceiling of open requests.
 		const resolved = await this.resolveTarget(request, !forceOverride && !options.force);
 
+		if (options.requireMonitored && !forceOverride) {
+			const reason = await this.whyNotMonitored(resolved);
+			if (reason) {
+				logger.info({ title: release.title, target, reason }, '[Grab] No longer monitored');
+				return {
+					success: false,
+					decision: {
+						accepted: false,
+						reason,
+						rejectionType: 'not_monitored',
+						upgradeStatus: 'rejected',
+						scores: { candidate: 0 },
+						audit: { stages: [], finalResult: { accepted: false, reason }, totalDurationMs: 0 }
+					}
+				};
+			}
+		}
+
 		// When force-overriding, skip policy scoring - but identity is never
 		// skippable and the acquisition still reserves its slot.
 		if (forceOverride) {
@@ -317,6 +335,36 @@ class GrabServiceImpl {
 				isUpgrade: decision.upgradeStatus === 'upgrade'
 			}
 		};
+	}
+
+	/**
+	 * Why nobody wants the target any more, or undefined when it is monitored. A
+	 * pack is still wanted for the sake of one of its episodes.
+	 *
+	 * The season's own flag does not count: an episode can be switched on in a
+	 * season that is off, and is searched for right then. Switching a season off
+	 * switches its episodes off with it.
+	 */
+	private async whyNotMonitored(resolved: ResolvedContext): Promise<string | undefined> {
+		if (resolved.movieId) {
+			const movie = await db.query.movies.findFirst({
+				where: eq(movies.id, resolved.movieId),
+				columns: { monitored: true }
+			});
+			return movie?.monitored ? undefined : 'The movie is not monitored';
+		}
+		if (!resolved.seriesId) return undefined;
+		const show = await db.query.series.findFirst({
+			where: eq(series.id, resolved.seriesId),
+			columns: { monitored: true }
+		});
+		if (!show?.monitored) return 'The series is not monitored';
+		if (!resolved.episodeIds?.length) return undefined;
+		const wanted = await db.query.episodes.findFirst({
+			where: and(inArray(episodes.id, resolved.episodeIds), eq(episodes.monitored, true)),
+			columns: { id: true }
+		});
+		return wanted ? undefined : 'The episodes are not monitored';
 	}
 
 	/**

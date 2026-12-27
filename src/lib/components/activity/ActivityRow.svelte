@@ -75,6 +75,12 @@
 	const mobileCompactLabel = $derived(getMobileCompactStatusLabel(activity, config.label));
 
 	const timelineColspan = 10;
+	// A manual import is stored as indexer "Manual"; say what actually happened
+	const indexerLabel = $derived(
+		activity.downloadClientName === 'Manual Import'
+			? m.activity_source_manualImport()
+			: activity.indexerName
+	);
 	const grabReason = $derived(activity.grabReason ? grabReasonConfig[activity.grabReason] : null);
 
 	const swarm = $derived(
@@ -92,6 +98,7 @@
 			!!activity.queueItemId ||
 			!!activity.statusReason ||
 			!!activity.releaseTitle ||
+			!!activity.grabReason ||
 			canBlocklist
 	);
 
@@ -104,6 +111,14 @@
 		onToggleSelection((e.currentTarget as HTMLInputElement).checked);
 	}
 </script>
+
+{#snippet reasonBadge(className: string)}
+	{#if grabReason}
+		<span class={['badge badge-soft badge-md whitespace-nowrap', grabReason.variant, className]}>
+			{grabReason.label()}
+		</span>
+	{/if}
+{/snippet}
 
 <tr
 	class="cursor-pointer transition-colors {isSelected
@@ -240,7 +255,7 @@
 
 	<td class="hidden lg:table-cell">
 		{#if activity.activitySource === 'monitoring' && activity.taskType}
-			{@const taskLabel = TASK_TYPE_LABELS[activity.taskType]}
+			{const taskLabel = $derived(TASK_TYPE_LABELS[activity.taskType])}
 			<div class="text-sm">
 				<span class="text-base-content/70">{taskLabel ?? activity.taskType}</span>
 			</div>
@@ -248,7 +263,7 @@
 			<span class="text-sm text-base-content/70">{m.activity_source_manual()}</span>
 		{:else if activity.indexerName}
 			<div class="text-sm">
-				<span>{activity.indexerName}</span>
+				<span>{indexerLabel}</span>
 				{#if activity.protocol}
 					<span class="text-base-content/50">
 						({protocolLabels[activity.protocol] || activity.protocol})
@@ -262,9 +277,7 @@
 
 	<td class="hidden lg:table-cell">
 		{#if grabReason}
-			<span class="badge badge-soft badge-xs whitespace-nowrap {grabReason.variant}">
-				{grabReason.label()}
-			</span>
+			{@render reasonBadge('')}
 		{:else}
 			<span class="text-base-content/40">-</span>
 		{/if}
@@ -316,8 +329,10 @@
 								{m.activity_detail_transferMode()}
 							</span>
 							<span
-								class="rounded bg-base-100 px-2 py-1 font-semibold"
-								class:text-warning={activity.transferMode === 'copy'}
+								class={[
+									'rounded bg-base-100 px-2 py-1 font-semibold',
+									{ 'text-warning': activity.transferMode === 'copy' }
+								]}
 								title={activity.transferMode === 'copy'
 									? m.activity_detail_transferModeCopyWarning()
 									: undefined}
@@ -417,6 +432,15 @@
 					{/if}
 				</div>
 
+				{#if grabReason}
+					<div class="mt-2 flex items-center gap-1.5 text-sm lg:hidden">
+						<span class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
+							{m.activity_table_reason()}
+						</span>
+						{@render reasonBadge('')}
+					</div>
+				{/if}
+
 				{#if activity.releaseTitle}
 					<div
 						class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
@@ -477,7 +501,7 @@
 						<span class="text-base-content/70">
 							{activity.activitySource === 'task'
 								? m.activity_source_manual()
-								: activity.indexerName || '-'}{#if activity.protocol}
+								: indexerLabel || '-'}{#if activity.protocol}
 								<span class="text-base-content/40">
 									({protocolLabels[activity.protocol] || activity.protocol})
 								</span>

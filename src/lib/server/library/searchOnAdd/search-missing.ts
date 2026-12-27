@@ -425,6 +425,7 @@ export async function searchForMissingEpisodes(
 			searchSource,
 			acceptRelease,
 			grabReason,
+			requireMonitored: !bypassMonitoring,
 			onProgress,
 			completeSeriesThreshold: packThreshold,
 			multiSeasonThreshold: packThreshold,

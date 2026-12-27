@@ -453,6 +453,8 @@ export const scoringProfiles = sqliteTable('scoring_profiles', {
 	// Format score overrides (only stored if different from base profile)
 	// Record<formatId, score>
 	formatScores: text('format_scores', { mode: 'json' }).$type<Record<string, number>>(),
+	// Formats whose score came with an app update the admin accepted
+	acceptedFormatIds: text('accepted_format_ids', { mode: 'json' }).$type<string[]>(),
 	// Allowed protocols for this profile (torrent, usenet, streaming)
 	// Default: ['torrent', 'usenet'] - streaming only allowed in streaming profile
 	allowedProtocols: text('allowed_protocols', { mode: 'json' }).$type<

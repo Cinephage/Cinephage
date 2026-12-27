@@ -84,7 +84,7 @@
 		>
 			<nav class="-mb-px flex min-w-max items-stretch gap-1 sm:gap-4" aria-label={ariaLabel}>
 				{#each navItems as item (item.href)}
-					{@const Icon = item.icon}
+					{const Icon = $derived(item.icon)}
 					<a
 						href={resolvePath(item.href)}
 						class="flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-3 text-xs font-medium whitespace-nowrap transition-colors sm:gap-2 sm:px-3 sm:text-sm {isActive(

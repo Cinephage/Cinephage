@@ -70,7 +70,7 @@
 					</thead>
 					<tbody>
 						{#each activities as activity (activity.id)}
-							{@const config = statusConfig[activity.status] || statusConfig.no_results}
+							{const config = $derived(statusConfig[activity.status] || statusConfig.no_results)}
 							<tr class="hover">
 								<td>
 									<ActivityStatusPopover

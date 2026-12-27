@@ -238,7 +238,7 @@
 			</div>
 
 			{#snippet destinationRow(section: DetectionSection)}
-				{@const destinationOptions = getSectionDestinations(section)}
+				{const destinationOptions = $derived(getSectionDestinations(section))}
 				<div
 					class="flex flex-wrap items-end gap-2 rounded-md border border-base-300 bg-base-200/40 p-2"
 				>

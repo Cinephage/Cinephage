@@ -155,7 +155,7 @@
 
 	<!-- Configuration Section (collapsible, only when has settings) -->
 	{#if textSettings.length > 0 || checkboxSettings.length > 0}
-		<div class="collapse rounded-lg bg-base-200" class:collapse-open={configOpen}>
+		<div class={['collapse rounded-lg bg-base-200', { 'collapse-open': configOpen }]}>
 			<button
 				type="button"
 				class="collapse-title flex min-h-0 items-center justify-between px-4 py-3 text-sm font-medium"

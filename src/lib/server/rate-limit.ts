@@ -109,6 +109,49 @@ const ACTIVITY_STREAM_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * Pictures shown to signed-in users. A library page asks for one per title, so
+ * scrolling a large library takes thousands of them: counted with the rest,
+ * they used up the general ceiling and blocked every other request.
+ */
+const AUTHENTICATED_IMAGE_LIMIT: RateLimitConfig = {
+	windowMs: 15 * 60 * 1000, // 15 minutes
+	maxRequests: 15000
+};
+
+/**
+ * Live connections of signed-in users. Each tab opens a few and retries them
+ * every 30 seconds while the server is away, so there is room for many tabs.
+ */
+const AUTHENTICATED_EVENT_STREAM_LIMIT: RateLimitConfig = {
+	windowMs: 15 * 60 * 1000, // 15 minutes
+	maxRequests: 1000
+};
+
+const IMAGE_ROUTES = [
+	/^\/api\/images\/tmdb\//,
+	/^\/api\/logos\/file\//,
+	/^\/api\/music\/albums\/[^/]+\/cover$/,
+	/^\/api\/music\/artists\/[^/]+\/image$/,
+	/^\/api\/music\/cover\//,
+	/^\/api\/user\/avatar\/[^/]+$/
+];
+
+function isImageRequest(event: RequestEvent, pathname: string): boolean {
+	return event.request.method === 'GET' && IMAGE_ROUTES.some((route) => route.test(pathname));
+}
+
+/**
+ * EventSource always sends this header. A client that forges it only moves its
+ * request to a lower ceiling.
+ */
+function isEventStreamRequest(event: RequestEvent): boolean {
+	return (
+		event.request.method === 'GET' &&
+		(event.request.headers.get('accept')?.includes('text/event-stream') ?? false)
+	);
+}
+
+/**
  * Per-session ceiling for signed live TV play-token traffic. HLS pulls a
  * manifest and a segment every few seconds, so the shared anonymous bucket is
  * wrong - but a token must not mean uncapped traffic either: a viewer who
@@ -276,6 +319,38 @@ function getRateLimitInfo(
 }
 
 /**
+ * The ceiling a request counts against, and the prefix of its bucket. Shared by
+ * the check and the response headers, so that both speak of the same bucket.
+ */
+function getApiRateLimit(
+	event: RequestEvent,
+	pathname: string
+): { config: RateLimitConfig; keyPrefix: string } {
+	// Activity SSE is long-lived and should not compete with general API quota.
+	if (pathname.startsWith('/api/activity/stream')) {
+		return { config: ACTIVITY_STREAM_LIMIT, keyPrefix: 'activity-stream' };
+	}
+	if (pathname.startsWith('/api/activity')) {
+		return { config: ACTIVITY_API_LIMIT, keyPrefix: 'activity' };
+	}
+	if (pathname.startsWith('/api/streaming/') || pathname.startsWith('/api/livetv/stream/')) {
+		return { config: STREAMING_LIMIT, keyPrefix: 'stream' };
+	}
+	if (hasAuthenticatedUserSession(event)) {
+		if (isImageRequest(event, pathname)) {
+			return { config: AUTHENTICATED_IMAGE_LIMIT, keyPrefix: 'image-user' };
+		}
+		if (isEventStreamRequest(event)) {
+			return { config: AUTHENTICATED_EVENT_STREAM_LIMIT, keyPrefix: 'event-stream-user' };
+		}
+		// Signed-in UI traffic still gets a ceiling, but high enough that a
+		// normal browsing session never reaches it.
+		return { config: AUTHENTICATED_API_LIMIT, keyPrefix: 'api-user' };
+	}
+	return { config: DEFAULT_API_LIMIT, keyPrefix: 'api' };
+}
+
+/**
  * Check rate limit for API requests
  * Returns null if allowed, or a Response if rate limited
  */
@@ -298,30 +373,7 @@ export function checkApiRateLimit(event: RequestEvent): Response | null {
 		return null;
 	}
 
-	// Determine rate limit config based on route
-	let config: RateLimitConfig;
-	let keyPrefix: string;
-
-	// Activity SSE is long-lived and should not compete with general API quota.
-	if (pathname.startsWith('/api/activity/stream')) {
-		config = ACTIVITY_STREAM_LIMIT;
-		keyPrefix = 'activity-stream';
-	} else if (pathname.startsWith('/api/activity')) {
-		config = ACTIVITY_API_LIMIT;
-		keyPrefix = 'activity';
-	} else if (pathname.startsWith('/api/streaming/') || pathname.startsWith('/api/livetv/stream/')) {
-		config = STREAMING_LIMIT;
-		keyPrefix = 'stream';
-	} else if (hasAuthenticatedUserSession(event)) {
-		// Signed-in UI traffic still gets a ceiling, but high enough that a
-		// normal browsing session never reaches it.
-		config = AUTHENTICATED_API_LIMIT;
-		keyPrefix = 'api-user';
-	} else {
-		config = DEFAULT_API_LIMIT;
-		keyPrefix = 'api';
-	}
-
+	const { config, keyPrefix } = getApiRateLimit(event, pathname);
 	const key = getRateLimitKey(event, keyPrefix);
 
 	if (!isWithinLimit(key, config)) {
@@ -363,24 +415,7 @@ export function applyRateLimitHeaders(event: RequestEvent, response: Response): 
 
 	const pathname = stripBase(event.url.pathname);
 
-	// Determine rate limit config
-	let config: RateLimitConfig;
-	let keyPrefix: string;
-
-	if (pathname.startsWith('/api/activity/stream')) {
-		config = ACTIVITY_STREAM_LIMIT;
-		keyPrefix = 'activity-stream';
-	} else if (pathname.startsWith('/api/activity')) {
-		config = ACTIVITY_API_LIMIT;
-		keyPrefix = 'activity';
-	} else if (pathname.startsWith('/api/streaming/') || pathname.startsWith('/api/livetv/stream/')) {
-		config = STREAMING_LIMIT;
-		keyPrefix = 'stream';
-	} else {
-		config = DEFAULT_API_LIMIT;
-		keyPrefix = 'api';
-	}
-
+	const { config, keyPrefix } = getApiRateLimit(event, pathname);
 	const key = getRateLimitKey(event, keyPrefix);
 	const info = getRateLimitInfo(key, config);
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -643,7 +644,7 @@
 										{m.calendar_prefs_allRatings()}
 									</button>
 									{#each ALL_CERTIFICATIONS as cert (cert)}
-										{@const selected = prefs.certifications.includes(cert)}
+										{const selected = $derived(prefs.certifications.includes(cert))}
 										<button
 											class="badge cursor-pointer badge-sm select-none max-sm:min-h-9 max-sm:px-3 {selected
 												? 'badge-primary'
@@ -690,7 +691,7 @@
 										{m.calendar_prefs_allGenres()}
 									</button>
 									{#each genres as genre (genre.id)}
-										{@const selected = prefs.genreIds.includes(genre.id)}
+										{const selected = $derived(prefs.genreIds.includes(genre.id))}
 										<button
 											class="badge cursor-pointer badge-sm select-none max-sm:min-h-9 max-sm:px-3 {selected
 												? 'badge-primary'
@@ -752,20 +753,18 @@
 					{#each monthGrid as week, _wi (_wi)}
 						<div class="grid grid-cols-7 divide-x divide-base-200">
 							{#each week as cell (cell.date)}
-								{@const movieCount = cell.items?.movies.length ?? 0}
-								{@const episodeCount = cell.items?.episodes.length ?? 0}
-								{@const albumCount = cell.items?.albums.length ?? 0}
-								{@const totalItems = movieCount + episodeCount + albumCount}
-								{@const [dotMovies, dotEpisodes, dotAlbums] = allocateSlots(
-									[movieCount, episodeCount, albumCount],
-									3
+								{const movieCount = $derived(cell.items?.movies.length ?? 0)}
+								{const episodeCount = $derived(cell.items?.episodes.length ?? 0)}
+								{const albumCount = $derived(cell.items?.albums.length ?? 0)}
+								{const totalItems = $derived(movieCount + episodeCount + albumCount)}
+								{const [dotMovies, dotEpisodes, dotAlbums] = $derived(
+									allocateSlots([movieCount, episodeCount, albumCount], 3)
 								)}
-								{@const [chipMovies, chipEpisodes, chipAlbums] = allocateSlots(
-									[movieCount, episodeCount, albumCount],
-									2
+								{const [chipMovies, chipEpisodes, chipAlbums] = $derived(
+									allocateSlots([movieCount, episodeCount, albumCount], 2)
 								)}
-								{@const chipCount = chipMovies + chipEpisodes + chipAlbums}
-								{@const hasItems = totalItems > 0}
+								{const chipCount = $derived(chipMovies + chipEpisodes + chipAlbums)}
+								{const hasItems = $derived(totalItems > 0)}
 								<button
 									class="min-h-20 p-2 text-left transition-colors sm:min-h-28 sm:p-3
 										{cell.isToday
@@ -999,7 +998,7 @@
 
 	<div
 		class="fixed top-0 right-0 z-50 flex h-full w-full flex-col overflow-y-auto bg-base-100 shadow-2xl sm:max-w-md"
-		use:dismissable={{ onDismiss: closePanel, lockScroll: true }}
+		{@attach fromAction(dismissable, () => ({ onDismiss: closePanel, lockScroll: true }))}
 	>
 		<div
 			class="sticky top-0 z-10 flex items-center justify-between border-b border-base-200 bg-base-100 px-4 py-3"

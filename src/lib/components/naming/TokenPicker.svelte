@@ -201,9 +201,13 @@
 		<div class="flex flex-wrap gap-1" aria-label="Token categories">
 			<button
 				type="button"
-				class="badge cursor-pointer gap-1 badge-sm"
-				class:badge-primary={selectedCategory === 'recommended'}
-				class:badge-ghost={selectedCategory !== 'recommended'}
+				class={[
+					'badge cursor-pointer gap-1 badge-sm',
+					{
+						'badge-primary': selectedCategory === 'recommended',
+						'badge-ghost': selectedCategory !== 'recommended'
+					}
+				]}
 				onclick={() => (selectedCategory = 'recommended')}
 			>
 				<Sparkles class="h-3 w-3" />
@@ -213,9 +217,13 @@
 			{#each tokenCategories as category (category.name)}
 				<button
 					type="button"
-					class="badge cursor-pointer gap-1 badge-sm"
-					class:badge-primary={selectedCategory === category.name}
-					class:badge-ghost={selectedCategory !== category.name}
+					class={[
+						'badge cursor-pointer gap-1 badge-sm',
+						{
+							'badge-primary': selectedCategory === category.name,
+							'badge-ghost': selectedCategory !== category.name
+						}
+					]}
 					onclick={() => (selectedCategory = category.name)}
 				>
 					<category.icon class="h-3 w-3" />
@@ -225,9 +233,13 @@
 
 			<button
 				type="button"
-				class="badge cursor-pointer gap-1 badge-sm"
-				class:badge-primary={selectedCategory === 'conditional'}
-				class:badge-ghost={selectedCategory !== 'conditional'}
+				class={[
+					'badge cursor-pointer gap-1 badge-sm',
+					{
+						'badge-primary': selectedCategory === 'conditional',
+						'badge-ghost': selectedCategory !== 'conditional'
+					}
+				]}
 				onclick={() => (selectedCategory = 'conditional')}
 			>
 				<Zap class="h-3 w-3" />
@@ -382,7 +394,7 @@
 			</div>
 		{:else}
 			<!-- Category View -->
-			{@const category = tokenCategories.find((c) => c.name === selectedCategory)}
+			{const category = $derived(tokenCategories.find((c) => c.name === selectedCategory))}
 			{#if category}
 				<div class="space-y-2">
 					<div class="flex items-center gap-2 text-xs font-medium text-base-content/70">

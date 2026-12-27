@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends { id: number | string }">
+	import { fromAction } from 'svelte/attachments';
 	import MediaCard from '#lib/components/tmdb/MediaCard.svelte';
 	import type { TmdbMediaItem } from '#lib/types/tmdb.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -192,7 +193,7 @@
 		     posters load and the browser re-snaps. -->
 		<div
 			bind:this={container}
-			use:dragScroll
+			{@attach fromAction(dragScroll, () => ({}))}
 			onscroll={handleScroll}
 			class="flex snap-x snap-mandatory scroll-px-1 scrollbar-none gap-3 overflow-x-auto scroll-smooth px-1 pb-4 sm:gap-4 [&::-webkit-scrollbar]:hidden"
 		>

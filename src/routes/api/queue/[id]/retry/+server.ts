@@ -1,4 +1,4 @@
-import { error } from '@sveltejs/kit';
+import { error, isHttpError } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '#lib/server/db/index.js';
 import { downloadQueue, downloadClients } from '#lib/server/db/schema.js';
@@ -18,6 +18,10 @@ import type { DownloadInfo } from '#lib/server/downloadClients/core/interfaces.j
 import { createChildLogger } from '#lib/logging/index.js';
 import { redactUrl } from '#lib/server/utils/urlSecurity.js';
 import { matchesImportError } from '#lib/types/activity.js';
+import {
+	isHeldDownload,
+	rearmHeldDownload
+} from '#lib/server/downloadClients/import/newer-library-file.js';
 import { DebridHandler } from '#lib/server/downloads/handlers/DebridHandler.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
@@ -108,7 +112,6 @@ async function requestImport(
 	}
 }
 
-/** Returned, not thrown: the handler's catch answers a thrown error() with a 500. */
 function importFailedResponse(reason: string | undefined): Response {
 	return Response.json(
 		{
@@ -117,6 +120,11 @@ function importFailedResponse(reason: string | undefined): Response {
 		},
 		{ status: 400 }
 	);
+}
+
+/** Another download holds the place of a held one; nothing was changed. */
+function rearmRefusedResponse(reason: string): Response {
+	return Response.json({ success: false, error: reason }, { status: 409 });
 }
 
 function isCompletedInClient(download: DownloadInfo): boolean {
@@ -306,7 +314,10 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		}
 
 		// Check if max import attempts exceeded
-		const currentAttempts = queueItem.importAttempts || 0;
+		// A held row can have used its last attempt on the hold itself, and its
+		// message offers a retry. The count starts anew, as from the reports.
+		const held = isHeldDownload(queueItem);
+		const currentAttempts = held ? 0 : queueItem.importAttempts || 0;
 		if (currentAttempts >= MAX_IMPORT_ATTEMPTS) {
 			throw error(
 				400,
@@ -396,6 +407,9 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					: null;
 
 			if (mappedOutputPath || safeStoredOutputPath) {
+				const rearm = await rearmHeldDownload(queueItem);
+				if (!rearm.ok) return rearmRefusedResponse(rearm.reason);
+
 				const now = new Date().toISOString();
 				const existingProgress = Number(queueItem.progress ?? 0);
 				const normalizedExistingProgress = Number.isFinite(existingProgress) ? existingProgress : 0;
@@ -420,7 +434,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 						outputPath: mappedOutputPath || safeStoredOutputPath,
 						errorMessage: null,
 						completedAt: queueItem.completedAt || now,
-						lastAttemptAt: now
+						lastAttemptAt: now,
+						...(held ? { importAttempts: 0 } : {})
 					})
 					.where(eq(downloadQueue.id, id));
 
@@ -479,6 +494,9 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 				// owns (#532).
 				if (await isSafeRecoveryCandidate(candidatePath, queueItem, client, downloads)) {
 					// Found! Update and import
+					const rearm = await rearmHeldDownload(queueItem);
+					if (!rearm.ok) return rearmRefusedResponse(rearm.reason);
+
 					await db
 						.update(downloadQueue)
 						.set({
@@ -507,9 +525,12 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 
 		let newInfoHash: string | undefined;
 
-		// We need either a magnet URL or download URL to re-download
+		// We need either a magnet URL or download URL to re-download. A Soulseek row
+		// has neither: slskd asks the peer again for what it already recorded.
 		const downloadUrl = queueItem.magnetUrl || queueItem.downloadUrl;
-		if (!downloadUrl) {
+		const retriesInClient =
+			queueItem.protocol === 'soulseek' && !!queueItem.downloadId && !!clientInstance.retryDownload;
+		if (!downloadUrl && !retriesInClient) {
 			throw error(
 				400,
 				'No download URL available for retry. Consider re-searching and grabbing again.'
@@ -551,6 +572,14 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 
 		// Fall back to re-adding the download if native retry didn't work
 		if (!newInfoHash) {
+			// Nothing to re-add it from.
+			if (!downloadUrl) {
+				throw error(
+					400,
+					'The download client could not retry this download. Consider re-searching and grabbing again.'
+				);
+			}
+
 			// Determine category based on media type
 			const clientConfig = await getDownloadClientManager().getClient(client.id);
 			let category = queueItem.movieId
@@ -608,7 +637,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 				errorMessage: null,
 				startedAt: null,
 				completedAt: null,
-				importAttempts: (queueItem.importAttempts || 0) + 1,
+				importAttempts: currentAttempts + 1,
 				lastAttemptAt: new Date().toISOString()
 			})
 			.where(eq(downloadQueue.id, id));
@@ -626,6 +655,16 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		});
 	} catch (err) {
 		if (err instanceof Error && 'status' in err) throw err;
+		// What error() threw above carries the status and the reason the client
+		// shows. Answer with it here: rethrown, the server error hook would
+		// replace the message of a 500 with a generic one.
+		if (isHttpError(err)) {
+			const details = { queueItemId: id, status: err.status, reason: err.body.message };
+			// A 4xx is an expected refusal, not a fault of the server.
+			if (err.status < 500) logger.warn(details, 'Download retry refused');
+			else logger.error(details, 'Error retrying download');
+			return Response.json({ success: false, error: err.body.message }, { status: err.status });
+		}
 		logger.error('Error retrying download', err instanceof Error ? err : undefined);
 		const message = err instanceof Error ? err.message : 'Failed to retry download';
 		return Response.json({ success: false, error: message }, { status: 500 });

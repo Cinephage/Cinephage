@@ -136,7 +136,7 @@
 
 		{#each activeFilters as [key, value] (key)}
 			{#if key !== 'startDate' && key !== 'endDate'}
-				{@const Icon = getFilterIcon(key)}
+				{const Icon = $derived(getFilterIcon(key))}
 				<div class="badge gap-1 badge-sm badge-primary">
 					{#if Icon}
 						<Icon class="h-3 w-3" />

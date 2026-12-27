@@ -47,6 +47,7 @@
 		)
 	);
 	let results = $state<SetupFolderResult[]>([]);
+	let monitorFound = $state(true);
 	let browsing = $state<SetupFolderKind | null>(null);
 	let busy = $state(false);
 	let error = $state('');
@@ -58,16 +59,32 @@
 		toCreate.length === 0 && suggestions.some((suggestion) => suggestion.configured)
 	);
 
-	function hint(row: (typeof rows)[number]): string {
-		const unchanged = row.path === row.suggestedPath;
-		if (unchanged && suggestionOf(row.kind)?.exists) return m.setupAssistant_folders_found();
-		return unchanged && row.path ? m.setupAssistant_folders_willCreate() : '';
+	type Row = (typeof rows)[number];
+	const isSuggestion = (row: Row) => row.path !== '' && row.path === row.suggestedPath;
+
+	/** Films or series may already be there: found by us, or a folder the user chose. */
+	const mayHoldVideos = (row: Row) =>
+		row.kind !== 'music' &&
+		row.path.trim() !== '' &&
+		(!isSuggestion(row) || (suggestionOf(row.kind)?.exists ?? false));
+	const asksAboutFound = $derived(toCreate.some(mayHoldVideos));
+
+	function hint(row: Row): string {
+		if (!isSuggestion(row)) return '';
+		return suggestionOf(row.kind)?.exists
+			? m.setupAssistant_folders_found()
+			: m.setupAssistant_folders_willCreate();
 	}
 
 	async function save() {
 		error = '';
 		const folders = toCreate
-			.map(({ kind, path }) => ({ kind, path: path.trim() }))
+			.map((row) => ({
+				kind: row.kind,
+				path: row.path.trim(),
+				// A new folder keeps the usual setting: the question was not about it.
+				monitorFound: mayHoldVideos(row) ? monitorFound : true
+			}))
 			.filter(({ path }) => path);
 		if (folders.length === 0 || folders.length < toCreate.length) {
 			error = m.setupAssistant_folders_noneSelected();
@@ -93,9 +110,11 @@
 
 <ul class="space-y-2">
 	{#each rows as row (row.kind)}
-		{@const label = KIND_LABELS[row.kind]()}
-		{@const configured = isConfigured(row.kind)}
-		{@const failure = results.find((result) => result.kind === row.kind && !result.success)}
+		{const label = $derived(KIND_LABELS[row.kind]())}
+		{const configured = $derived(isConfigured(row.kind))}
+		{const failure = $derived(
+			results.find((result) => result.kind === row.kind && !result.success)
+		)}
 		<li class="rounded-lg border border-base-300 p-3">
 			<div class="flex items-center gap-3">
 				{#if configured}
@@ -120,8 +139,7 @@
 				<div class="mt-3 flex gap-2">
 					<input
 						type="text"
-						class="input w-full font-mono input-sm"
-						class:input-error={failure}
+						class={['input w-full font-mono input-sm', { 'input-error': failure }]}
 						aria-label={m.setupAssistant_folders_pathLabel({ kind: label })}
 						bind:value={row.path}
 						disabled={busy}
@@ -162,6 +180,23 @@
 		</li>
 	{/each}
 </ul>
+
+{#if asksAboutFound}
+	<label class="flex cursor-pointer items-start gap-3 rounded-lg border border-base-300 p-3">
+		<input
+			type="checkbox"
+			class="checkbox mt-0.5 checkbox-sm checkbox-primary"
+			bind:checked={monitorFound}
+			disabled={busy}
+		/>
+		<span>
+			<span class="block font-medium">{m.setupAssistant_folders_monitorFound()}</span>
+			<span class="block text-sm text-base-content/70">
+				{m.setupAssistant_folders_monitorFoundHint()}
+			</span>
+		</span>
+	</label>
+{/if}
 
 {#if error}
 	<div class="alert text-sm alert-error" role="alert">{error}</div>

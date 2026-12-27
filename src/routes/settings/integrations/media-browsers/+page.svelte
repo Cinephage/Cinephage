@@ -575,29 +575,37 @@
 
 		<div class="join w-full sm:w-auto">
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.type === 'all'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-active': filters.type === 'all' }
+				]}
 				onclick={() => updateFilter('type', 'all')}
 			>
 				{m.common_all()}
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.type === 'jellyfin'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-active': filters.type === 'jellyfin' }
+				]}
 				onclick={() => updateFilter('type', 'jellyfin')}
 			>
 				Jellyfin
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.type === 'emby'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-active': filters.type === 'emby' }
+				]}
 				onclick={() => updateFilter('type', 'emby')}
 			>
 				Emby
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.type === 'plex'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-active': filters.type === 'plex' }
+				]}
 				onclick={() => updateFilter('type', 'plex')}
 			>
 				Plex
@@ -606,22 +614,28 @@
 
 		<div class="join w-full sm:w-auto">
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.status === 'all'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-active': filters.status === 'all' }
+				]}
 				onclick={() => updateFilter('status', 'all')}
 			>
 				{m.common_all()}
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.status === 'enabled'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-active': filters.status === 'enabled' }
+				]}
 				onclick={() => updateFilter('status', 'enabled')}
 			>
 				{m.common_enabled()}
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.status === 'disabled'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-active': filters.status === 'disabled' }
+				]}
 				onclick={() => updateFilter('status', 'disabled')}
 			>
 				{m.common_disabled()}

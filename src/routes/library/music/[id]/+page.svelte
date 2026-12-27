@@ -410,9 +410,9 @@
 			{/if}
 
 			{#if data.moreFromArtist.length > 0}
-				{@const moreFromArtistText = m.music_moreFromArtist({ artist: album.artistName })}
-				{@const [moreFromArtistBefore, moreFromArtistAfter] = moreFromArtistText.split(
-					album.artistName
+				{const moreFromArtistText = $derived(m.music_moreFromArtist({ artist: album.artistName }))}
+				{const [moreFromArtistBefore, moreFromArtistAfter] = $derived(
+					moreFromArtistText.split(album.artistName)
 				)}
 				<div class="mt-8 rounded-xl bg-base-200">
 					<div class="flex items-center gap-2 p-4 pb-3 md:p-6">

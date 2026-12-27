@@ -31,6 +31,7 @@ import { eq, and, or, ne, inArray, gte } from 'drizzle-orm';
 import { downloadMonitor } from '../monitoring/DownloadMonitorService';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { computeMovieReplacement, computeEpisodeReplacement } from './replacement.js';
+import { arrivedSinceGrab, isOwnLeftover, HELD_BACK } from './newer-library-file.js';
 import { normalizeFilename } from '#lib/server/library/duplicates/DuplicateDetectionService.js';
 import { contentAlreadyPresent } from '#lib/server/library/content-identity.js';
 import { resolveSeasonYear } from '#lib/server/library/naming/season-year.js';
@@ -252,6 +253,8 @@ export interface ImportResult {
 	unmatchedEpisode?: boolean;
 	/** The file cannot be tied to a library episode; not a transfer failure. */
 	noMatchingEpisode?: boolean;
+	/** Left alone: the library got a newer file, see arrivedSinceGrab(). */
+	heldBack?: boolean;
 }
 
 /** A fault of the release, and the files that prove it. */
@@ -1728,6 +1731,7 @@ export class ImportService extends EventEmitter {
 				worker.fail(result.error || 'Import failed', {
 					expected:
 						result.failureReason === 'audio_language_loss' ||
+						result.failureReason === 'newer_library_file' ||
 						result.failureReason === 'release_fault'
 				});
 				// Persist import failure for diagnostic reports (fire-and-forget)
@@ -1997,17 +2001,23 @@ export class ImportService extends EventEmitter {
 				keepFileIds: duplicateOf ? [duplicateOf.id] : []
 			})
 		);
+		const filesAtStake = existingFiles.filter(
+			(file) =>
+				!this.isStreamingPlaceholder(file) &&
+				(wouldRetire.has(file.id) || (!duplicateOf && file.relativePath === destFileName))
+		);
+		const notOwnLeftover = filesAtStake.filter(
+			(file) => !isOwnLeftover(queueItem, file, destFileName, mainFile.size)
+		);
+		if (arrivedSinceGrab(queueItem, notOwnLeftover)) {
+			await this.holdBackImport(queueItem, worker, result);
+			return result;
+		}
 		const audioLoss = await findLostAudio({
 			mediaType: 'movie',
 			itemId: movie.id,
 			isAutomatic: Boolean(queueItem.isAutomatic),
-			existing: existingFiles
-				.filter(
-					(file) =>
-						!this.isStreamingPlaceholder(file) &&
-						(wouldRetire.has(file.id) || (!duplicateOf && file.relativePath === destFileName))
-				)
-				.map((file) => this.guardedFile('movie', file, queueItem)),
+			existing: filesAtStake.map((file) => this.guardedFile('movie', file, queueItem)),
 			incoming: mediaInfo,
 			takenFor: this.languagesTakenFor(queueItem)
 		});
@@ -2725,6 +2735,43 @@ export class ImportService extends EventEmitter {
 	}
 
 	/**
+	 * Leave a download alone, see arrivedSinceGrab(). Nothing in the library was
+	 * touched and the download stays where it is. Terminal, so the poll does not
+	 * take the row up again; "Retry import" still can.
+	 */
+	private async holdBackImport(
+		queueItem: typeof downloadQueue.$inferSelect,
+		worker: ImportWorker,
+		result: ImportJobResult,
+		/** Files of a pack that the audio guard refused as well. */
+		refusedFiles: ImportResult[] = []
+	): Promise<void> {
+		const held =
+			`${HELD_BACK}, and the library got a newer file since it was grabbed. "Retry import"` +
+			' tries it again and can replace that file';
+		const losses = refusedFiles.flatMap((file) => file.audioLoss ?? []);
+		const message =
+			losses.length > 0 ? `${held}. Also refused: ${this.describeRefusedFiles(losses)}` : held;
+		worker.log('warn', message);
+		logger.info(
+			{
+				queueId: queueItem.id,
+				title: queueItem.title,
+				movieId: queueItem.movieId,
+				seriesId: queueItem.seriesId
+			},
+			'Held back a download with no active record: the library has a newer file'
+		);
+		result.error = message;
+		result.failureStage = 'transfer';
+		result.failureReason = 'newer_library_file';
+		await downloadMonitor.markFailed(queueItem.id, message, {
+			terminalImport: true,
+			heldBack: true
+		});
+	}
+
+	/**
 	 * End an automatic import of which every file was refused because it would
 	 * have cost a wanted audio language. Nothing in the library was touched and
 	 * the download is left where it is. Terminal: the same files cannot give a
@@ -3000,7 +3047,8 @@ export class ImportService extends EventEmitter {
 					worker,
 					importOptions,
 					deferRetirement,
-					notifications.files
+					notifications.files,
+					deferredImportedFileIds
 				);
 
 				if (importResult.success) {
@@ -3068,6 +3116,17 @@ export class ImportService extends EventEmitter {
 		// listed in the history entry, but do not count as reasons to keep it.
 		const unmatchedFiles = result.failedFiles.filter((file) => file.noMatchingEpisode);
 		const failedOtherwise = result.failedFiles.filter((file) => !file.noMatchingEpisode);
+
+		// Held back for a newer library file: a decision too, see importMovie.
+		const heldFiles = result.failedFiles.filter((file) => file.heldBack);
+		if (
+			!result.success &&
+			heldFiles.length > 0 &&
+			failedOtherwise.every((file) => file.heldBack || file.audioLoss)
+		) {
+			await this.holdBackImport(queueItem, worker, result, refusedFiles);
+			return result;
+		}
 
 		if (refusedFiles.length > 0 && nothingFailed && !result.success) {
 			await this.failRefusedImport(queueItem, worker, result);
@@ -3212,6 +3271,15 @@ export class ImportService extends EventEmitter {
 			}
 		}
 
+		let heldMessage: string | undefined;
+		if (result.success && heldFiles.length > 0) {
+			heldMessage =
+				`${heldFiles.length} of ${videoFiles.length} files not imported:` +
+				' the library got a newer file for their episodes since this download was grabbed: ' +
+				heldFiles.map((file) => basename(file.sourcePath)).join(', ');
+			worker.log('warn', heldMessage);
+		}
+
 		if (result.success) {
 			// The refused episodes keep the file that made the search pick this
 			// release, so the next upgrade search would download it once more.
@@ -3233,6 +3301,7 @@ export class ImportService extends EventEmitter {
 			const statusReason = this.joinReasons(
 				undeliveredScopeMessage ?? mislabelled?.message,
 				refusedMessage,
+				heldMessage,
 				retry?.message,
 				manualLosses.length > 0 ? this.reportManualLoss(worker, manualLosses) : undefined
 			);
@@ -3275,7 +3344,7 @@ export class ImportService extends EventEmitter {
 					usenetSource && failedOtherwise.length > 0
 						? `download folder kept: ${usenetSource}`
 						: undefined;
-				const realFailureCount = failedOtherwise.length - refusedFiles.length;
+				const realFailureCount = failedOtherwise.length - refusedFiles.length - heldFiles.length;
 				let message: string | undefined;
 				if (realFailureCount > 0) {
 					message =
@@ -3438,7 +3507,9 @@ export class ImportService extends EventEmitter {
 		 */
 		deferRetirement = false,
 		/** Receives the notification about the import, for the caller to send. */
-		notifications: ImportNotification[] = []
+		notifications: ImportNotification[] = [],
+		/** Files this run has put in the library: never a reason to hold one back. */
+		ownFileIds: ReadonlySet<string> = new Set()
 	): Promise<ImportResult> {
 		const normalizedSeriesType =
 			seriesData.seriesType === 'anime' || seriesData.seriesType === 'daily'
@@ -3628,22 +3699,35 @@ export class ImportService extends EventEmitter {
 			destPath = join(seriesFolder, relativePath);
 		}
 
-		// Audio guard, see importMovie. Compared with every file that covers one
-		// of these episodes: which of them is retired may only be decided after
-		// the last file of a pack.
+		// Compared with every file that covers one of these episodes: which of
+		// them is retired may only be decided after the last file of a pack.
+		const filesAtStake = existingFiles.filter(
+			(file) =>
+				file.id !== duplicateOf?.id &&
+				!this.isStreamingPlaceholder(file) &&
+				(file.relativePath === relativePath ||
+					file.episodeIds?.some((id) => episodeIds.includes(id)))
+		);
+		const othersAtStake = filesAtStake.filter(
+			(file) =>
+				!ownFileIds.has(file.id) && !isOwnLeftover(queueItem, file, relativePath, videoFile.size)
+		);
+		if (arrivedSinceGrab(queueItem, othersAtStake)) {
+			return {
+				success: false,
+				sourcePath: videoFile.path,
+				episodeIds,
+				error: 'The library got a newer file for this episode since the download was grabbed',
+				heldBack: true
+			};
+		}
+
+		// Audio guard, see importMovie.
 		const audioLoss = await findLostAudio({
 			mediaType: 'series',
 			itemId: seriesData.id,
 			isAutomatic: Boolean(queueItem.isAutomatic),
-			existing: existingFiles
-				.filter(
-					(file) =>
-						file.id !== duplicateOf?.id &&
-						!this.isStreamingPlaceholder(file) &&
-						(file.relativePath === relativePath ||
-							file.episodeIds?.some((id) => episodeIds.includes(id)))
-				)
-				.map((file) => this.guardedFile('episode', file, queueItem)),
+			existing: filesAtStake.map((file) => this.guardedFile('episode', file, queueItem)),
 			incoming: mediaInfo,
 			takenFor: this.languagesTakenFor(queueItem)
 		});

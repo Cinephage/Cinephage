@@ -27,7 +27,7 @@
 
 <div class="space-y-1">
 	{#each results as result (result.id)}
-		{@const busy = busyId === result.id}
+		{const busy = $derived(busyId === result.id)}
 		<button
 			class="group flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-base-300 disabled:opacity-60"
 			onclick={() => onpick(result)}

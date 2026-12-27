@@ -222,11 +222,12 @@
 						: 'hidden'} mt-2 w-full space-y-1.5 rounded-md border border-base-content/10 bg-base-content/5 px-2.5 py-2 sm:block"
 				>
 					{#each visibleCandidates as candidate, i (candidateKey(candidate))}
-						{@const isTop = i === 0}
-						{@const showIndex = aggregatedCandidates.length > 1}
-						{@const candidateYear = 'year' in candidate ? candidate.year : undefined}
-						{@const candidateSubtitle =
-							'tmdbId' in candidate ? `tmdb:${candidate.tmdbId}` : candidate.artistName}
+						{const isTop = $derived(i === 0)}
+						{const showIndex = $derived(aggregatedCandidates.length > 1)}
+						{const candidateYear = $derived('year' in candidate ? candidate.year : undefined)}
+						{const candidateSubtitle = $derived(
+							'tmdbId' in candidate ? `tmdb:${candidate.tmdbId}` : candidate.artistName
+						)}
 						<!-- Mobile wrap layout -->
 						<div class="text-xs sm:hidden">
 							<div class="flex items-start gap-x-2">

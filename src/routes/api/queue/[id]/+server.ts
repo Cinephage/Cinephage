@@ -201,7 +201,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 			downloadClient: clientInfo
 		});
 	} catch (err) {
-		if (err instanceof Error && 'status' in err) throw err;
+		if (err && typeof err === 'object' && 'status' in err) throw err;
 		logger.error('Error fetching queue item', err instanceof Error ? err : undefined);
 		throw error(500, 'Failed to fetch queue item');
 	}
@@ -409,7 +409,7 @@ export const DELETE: RequestHandler = async ({ params, url, locals }) => {
 
 		return Response.json({ success: true, message: 'Queue item removed' });
 	} catch (err) {
-		if (err instanceof Error && 'status' in err) throw err;
+		if (err && typeof err === 'object' && 'status' in err) throw err;
 		logger.error('Error deleting queue item', err instanceof Error ? err : undefined);
 		throw error(500, 'Failed to delete queue item');
 	}

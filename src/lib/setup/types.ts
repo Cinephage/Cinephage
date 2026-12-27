@@ -16,6 +16,13 @@ export const SETUP_FOLDER_KINDS = [
 ] as const;
 export type SetupFolderKind = (typeof SETUP_FOLDER_KINDS)[number];
 
+export interface SetupFolderRequest {
+	kind: SetupFolderKind;
+	path: string;
+	/** Whether media found in the folder is monitored, so also downloaded for. On when absent. */
+	monitorFound?: boolean;
+}
+
 export interface SetupFolderSuggestion {
 	kind: SetupFolderKind;
 	/** Empty when no media location was found to propose one in. */

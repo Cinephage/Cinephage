@@ -523,7 +523,8 @@ describe('updateQueueItem searches again after a client-reported failure', () =>
 
 		expect(searchBulkEpisodes).toHaveBeenCalledTimes(1);
 		expect(searchBulkEpisodes).toHaveBeenCalledWith([missing], undefined, {
-			searchSource: 'automatic'
+			searchSource: 'automatic',
+			requireMonitored: true
 		});
 	});
 

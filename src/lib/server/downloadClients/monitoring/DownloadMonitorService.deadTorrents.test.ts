@@ -275,7 +275,8 @@ describe('dead torrents', () => {
 		// blocklist stage is off for them and the replacement escapes everything
 		// that only acts on automatic grabs.
 		expect(searchBulkEpisodes).toHaveBeenCalledWith([missing], undefined, {
-			searchSource: 'automatic'
+			searchSource: 'automatic',
+			requireMonitored: true
 		});
 	});
 
@@ -467,7 +468,8 @@ describe('failBlocklistAndSearch (queue button)', () => {
 		await monitor().lastResearch;
 
 		expect(searchBulkEpisodes).toHaveBeenCalledWith([episodeId], undefined, {
-			searchSource: 'automatic'
+			searchSource: 'automatic',
+			requireMonitored: false
 		});
 	});
 

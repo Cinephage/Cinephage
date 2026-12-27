@@ -113,9 +113,10 @@
 	</p>
 
 	<label
-		class="mt-4 flex items-center gap-3 py-2"
-		class:cursor-pointer={hasFiles}
-		class:opacity-50={!hasFiles}
+		class={[
+			'mt-4 flex items-center gap-3 py-2',
+			{ 'cursor-pointer': hasFiles, 'opacity-50': !hasFiles }
+		]}
 	>
 		<input
 			type="checkbox"

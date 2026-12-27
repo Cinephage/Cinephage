@@ -50,8 +50,10 @@
 </script>
 
 <button
-	class="btn btn-ghost {sizeClasses[size]} {colorClass}"
-	class:btn-disabled={disabled}
+	class={[
+		`btn btn-ghost ${sizeClasses[size] ?? ''} ${colorClass ?? ''}`,
+		{ 'btn-disabled': disabled }
+	]}
 	onclick={handleClick}
 	title={tooltip}
 	{disabled}

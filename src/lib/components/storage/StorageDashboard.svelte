@@ -490,10 +490,10 @@ result and timestamp (one line per media server). -->
 						each item's own root folder). The bar's denominator is the
 						filesystem's real size from statfs(), so space taken by other
 						files on the volume shows as its own segment. -->
-						{@const total = getRootFolderTotalBytes(folder) ?? 0}
-						{@const free = Math.min(Number(folder.freeSpaceBytes ?? 0), total)}
-						{@const tracked = Math.min(folder.usedBytes, Math.max(0, total - free))}
-						{@const other = Math.max(0, total - free - tracked)}
+						{const total = $derived(getRootFolderTotalBytes(folder) ?? 0)}
+						{const free = $derived(Math.min(Number(folder.freeSpaceBytes ?? 0), total))}
+						{const tracked = $derived(Math.min(folder.usedBytes, Math.max(0, total - free)))}
+						{const other = $derived(Math.max(0, total - free - tracked))}
 						<div class="min-w-0">
 							<div class="mb-1 flex items-center justify-between gap-2 text-xs">
 								<span class="min-w-0 flex-1 truncate text-base-content/70">{folder.name}</span>
@@ -574,7 +574,7 @@ result and timestamp (one line per media server). -->
 {#if chartSections.length > 0}
 	<div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 		{#each chartSections as section (section.title)}
-			{@const hrefs = segmentHrefs.get(section.title)}
+			{const hrefs = $derived(segmentHrefs.get(section.title))}
 			<div class="card min-w-0 bg-base-200 p-3">
 				<div class="mb-2 flex items-center justify-between">
 					<h3 class="text-xs font-semibold tracking-wide text-base-content/60 uppercase">
