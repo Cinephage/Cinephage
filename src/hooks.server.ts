@@ -22,7 +22,7 @@ import {
 import { ensureServicesInitialized } from '#lib/server/services/initializer.js';
 import '#lib/server/services/shutdown.js';
 import { handleError } from '#lib/server/hooks/error-handler.js';
-import { isTrustedOrigin } from '#lib/server/utils/origin.js';
+import { originGuard } from '#lib/server/hooks/origin-guard.js';
 import { apiCompression } from '#lib/server/http/response-compression.js';
 import { tunerAuthErrorHeaders, tunerStreamingKey } from '#lib/server/livetv/hdhomerun.js';
 import {
@@ -38,38 +38,6 @@ import {
 	type Viewer
 } from '#lib/server/library/visibility.js';
 export { handleError };
-
-// SvelteKit's built-in csrf.trustedOrigins uses Array.includes() (exact match only) so
-// wildcard LAN patterns never work. We disable it in svelte.config.js and do the check
-// here where we can use proper local-network detection + env-var trusted origins.
-const csrfGuard: Handle = ({ event, resolve }) => {
-	const { request } = event;
-
-	const method = request.method.toUpperCase();
-	if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
-		return resolve(event);
-	}
-
-	// Origin is browser-set and present on every cross-origin unsafe request,
-	// whatever the body type. Checking only form submissions left JSON and
-	// bodyless endpoints open to a sibling-subdomain page (same-site, so
-	// SameSite cookies are still sent) and left sign-in open to login CSRF.
-	// A missing Origin means a non-browser client (curl, an arr app, a
-	// webhook), which carries no ambient browser credential to abuse.
-	const requestOrigin = request.headers.get('origin');
-	const serverOrigin = event.url.origin;
-
-	// Same-origin - always allowed.
-	if (!requestOrigin || requestOrigin === serverOrigin) {
-		return resolve(event);
-	}
-
-	if (!isTrustedOrigin(requestOrigin)) {
-		return new Response(`Cross-site ${method} form submissions are forbidden`, { status: 403 });
-	}
-
-	return resolve(event);
-};
 
 const localeHandler: Handle = async ({ event, resolve }) => {
 	return paraglideMiddleware(event.request, async ({ request, locale }) => {
@@ -1136,4 +1104,4 @@ const customHandler: Handle = async ({ event, resolve }) => {
 	);
 };
 
-export const handle = sequence(csrfGuard, localeHandler, apiCompression, customHandler);
+export const handle = sequence(originGuard, localeHandler, apiCompression, customHandler);
