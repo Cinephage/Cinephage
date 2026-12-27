@@ -14,6 +14,7 @@ import type { AlbumSummary } from '#lib/server/music/MusicAlbumService.js';
 import { recordRejectedMusicReleases } from './music-reports.js';
 import { musicGrabService } from '#lib/server/music/MusicGrabService.js';
 import { musicSearchService } from '#lib/server/music/MusicSearchService.js';
+import { compareSpellings } from '#lib/server/music/name-spellings.js';
 import { isMusicUpgrade } from '#lib/server/music/album-quality.js';
 import type { MusicReleaseCandidate } from '#lib/server/music/MusicSearchService.js';
 
@@ -46,19 +47,21 @@ export function releaseMatchesAlbum(
 	releaseTitle: string,
 	artistName?: string
 ): boolean {
-	const tokens = normalize(albumTitle)
-		.split(' ')
-		.filter((token) => token.length >= 2);
-	if (tokens.length === 0) return false;
-	const haystack = new Set(normalize(releaseTitle).split(' '));
-	if (!tokens.every((token) => haystack.has(token))) return false;
-	if (artistName) {
-		const artistTokens = normalize(artistName)
+	const albumFound = compareSpellings(albumTitle, releaseTitle).some(([album, release]) => {
+		const tokens = normalize(album)
+			.split(' ')
+			.filter((token) => token.length >= 2);
+		const haystack = new Set(normalize(release).split(' '));
+		return tokens.length > 0 && tokens.every((token) => haystack.has(token));
+	});
+	if (!albumFound || !artistName) return albumFound;
+	return compareSpellings(artistName, releaseTitle).some(([artist, release]) => {
+		const artistTokens = normalize(artist)
 			.split(' ')
 			.filter((token) => token.length >= 3);
-		if (artistTokens.length > 0 && !artistTokens.some((token) => haystack.has(token))) return false;
-	}
-	return true;
+		const haystack = new Set(normalize(release).split(' '));
+		return artistTokens.length === 0 || artistTokens.some((token) => haystack.has(token));
+	});
 }
 
 /**

@@ -14,6 +14,7 @@ import {
 	normalizeTitleForMatch
 } from '#lib/server/library/title-matching.js';
 import { anotherArtistInFront, type WantedMusic } from './another-artist.js';
+import { compareSpellings } from './name-spellings.js';
 import { gradeMusicRelease, type MusicQualityProfile } from './parse-release.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
@@ -224,6 +225,14 @@ function cutToLimit<T extends MusicReleaseCandidate>(ranked: T[], limit: number)
  * containment, where they would match half the catalogue.
  */
 export function albumRelevance(releaseTitle: string, albumTitle: string): number {
+	return Math.max(
+		...compareSpellings(albumTitle, releaseTitle).map(([album, release]) =>
+			relevanceAsWritten(release, album)
+		)
+	);
+}
+
+function relevanceAsWritten(releaseTitle: string, albumTitle: string): number {
 	const hay = normalizeTitleForMatch(releaseTitle);
 	const needle = normalizeTitleForMatch(albumTitle);
 	if (!hay || !needle) return 0;
@@ -241,6 +250,20 @@ export const MIN_ALBUM_RELEVANCE = 0.5;
 
 /** What a track-release title is allowed to contain to count as this song. */
 export function trackRelevance(
+	releaseTitle: string,
+	trackTitle: string,
+	albumTitle: string
+): number {
+	// The two names share a line so that both are spelled the same way.
+	return Math.max(
+		...compareSpellings(`${trackTitle}\n${albumTitle}`, releaseTitle).map(([names, release]) => {
+			const [track, album] = names.split('\n');
+			return trackRelevanceAsWritten(release, track, album);
+		})
+	);
+}
+
+function trackRelevanceAsWritten(
 	releaseTitle: string,
 	trackTitle: string,
 	albumTitle: string
@@ -570,14 +593,21 @@ export function bestAlbumMatch(
 	releaseTitle: string,
 	albums: Array<{ id: string; title: string }>
 ): { albumId: string; albumTitle: string; relevance: number } | null {
-	let best: { albumId: string; albumTitle: string; relevance: number } | null = null;
-	for (const album of albums) {
-		const relevance = albumRelevance(releaseTitle, album.title);
-		if (!best || relevance > best.relevance) {
-			best = { albumId: album.id, albumTitle: album.title, relevance };
+	// A release that names an album as written stays with it; other spellings
+	// only file what would otherwise be dropped.
+	for (const relevanceOf of [relevanceAsWritten, albumRelevance]) {
+		let best: { albumId: string; albumTitle: string; relevance: number } | null = null;
+		for (const album of albums) {
+			const relevance = relevanceOf(releaseTitle, album.title);
+			if (!best || relevance > best.relevance) {
+				best = { albumId: album.id, albumTitle: album.title, relevance };
+			}
+		}
+		if (best && best.relevance >= MIN_ALBUM_RELEVANCE) {
+			return { ...best, relevance: albumRelevance(releaseTitle, best.albumTitle) };
 		}
 	}
-	return best && best.relevance >= MIN_ALBUM_RELEVANCE ? best : null;
+	return null;
 }
 
 /** One mapping from an indexer hit to what the interactive rows render. */

@@ -10,7 +10,8 @@ vi.mock('./music-reports.js', () => ({ recordRejectedMusicReleases: recordReject
 
 vi.mock('#lib/server/db/index.js', () => ({ db: {} }));
 
-const { autoSearchAlbum, searchAddedAlbums } = await import('./MusicAutoSearch.js');
+const { autoSearchAlbum, releaseMatchesAlbum, searchAddedAlbums } =
+	await import('./MusicAutoSearch.js');
 
 const ALBUM = { id: 'album-1', title: 'Discovery', artistName: 'Daft Punk' };
 
@@ -96,5 +97,75 @@ describe('searchAddedAlbums', () => {
 		await searchAddedAlbums([{ ...ALBUM }]);
 
 		expect(recordRejected).toHaveBeenCalledWith('album-1', [rejected]);
+	});
+});
+
+describe('releaseMatchesAlbum with special letters', () => {
+	it.each([
+		['the accented release', 'Café Lanterne', 'Zoé Quillmoor - Café Lanterne 2020'],
+		['the unaccented spelling', 'Café Lanterne', 'Zoe.Quillmoor-Cafe.Lanterne-2020'],
+		['a decomposed release', 'Café Lanterne', 'Zoé Quillmoor - Café Lanterne'.normalize('NFD')],
+		['an accented release of a plain name', 'Cafe Lanterne', 'Zoé Quillmoor - Café Lanterne'],
+		['the two-letter spelling', 'Götterlaterne', 'Zoe.Quillmoor-Goetterlaterne-2020'],
+		['the unaccented umlaut', 'Götterlaterne', 'Zoe.Quillmoor-Gotterlaterne-2020'],
+		['a question mark for a letter', 'Café Lanterne', 'Zoe Quillmoor - Caf? Lanterne'],
+		['a missing letter', 'Café Lanterne', 'Zoe Quillmoor - Caf Lanterne'],
+		['a wrongly decoded letter', 'Café Lanterne', 'Zoe Quillmoor - CafÃ© Lanterne']
+	])('takes %s', (_case, album, release) => {
+		expect(releaseMatchesAlbum(album, release, 'Zoé Quillmoor')).toBe(true);
+	});
+
+	it.each([
+		['Bärquill', 'Baerquill'],
+		['Bärquill', 'Barquill'],
+		['Barquill', 'Bärquill'],
+		['Åquill', 'Aaquill'],
+		['Mørquill', 'Moerquill'],
+		['Mørquill', 'Morquill'],
+		['Jüquill', 'Juequill']
+	])('matches the artist %s written %s', (artist, written) => {
+		expect(releaseMatchesAlbum('Glass Harbour', `${written} - Glass Harbour`, artist)).toBe(true);
+	});
+
+	it.each([
+		['Søndag', 'Sondag'],
+		['Łąka', 'Laka'],
+		['Đurđevak', 'Durdevak'],
+		['Straße', 'STRASSE'],
+		['STRAẞE', 'Strasse'],
+		['Færge', 'Faerge'],
+		['Sœur', 'Soeur'],
+		['Þoka', 'Thoka'],
+		['Veður', 'Vedur'],
+		['Kapı', 'Kapi'],
+		['Ħajja', 'Hajja']
+	])('matches %s with the spelling %s in either direction', (special, plain) => {
+		expect(releaseMatchesAlbum(special, `Example Artist - ${plain}`, 'Example Artist')).toBe(true);
+		expect(releaseMatchesAlbum(plain, `Example Artist - ${special}`, 'Example Artist')).toBe(true);
+	});
+
+	it.each([
+		['another word', 'Café Lanterne', 'Zoe Quillmoor - Cafeteria Lanterne'],
+		['another artist', 'Café Lanterne', 'Example Artist - Cafe Lanterne'],
+		['another album', 'Götterlaterne', 'Zoe Quillmoor - Gitterlaterne']
+	])('still refuses %s', (_case, album, release) => {
+		expect(releaseMatchesAlbum(album, release, 'Zoé Quillmoor')).toBe(false);
+	});
+
+	it('leaves names without special letters as they were', () => {
+		const release = 'The Paper Lanterns - Glass Harbour 2020 FLAC';
+		expect(releaseMatchesAlbum('Glass Harbour', release, 'The Paper Lanterns')).toBe(true);
+		expect(releaseMatchesAlbum('Glass Harbor', release, 'The Paper Lanterns')).toBe(false);
+		expect(releaseMatchesAlbum('Glass Harbour', release, 'Example Artist')).toBe(false);
+	});
+
+	it('does not check a short accented artist name, as before', () => {
+		expect(releaseMatchesAlbum('Glass Harbour', 'Example Artist - Glass Harbour', 'Zyë')).toBe(
+			true
+		);
+	});
+
+	it('does not match an album title in a non-Latin script', () => {
+		expect(releaseMatchesAlbum('Тихий Берег', 'Example Artist - Тихий Берег')).toBe(false);
 	});
 });
