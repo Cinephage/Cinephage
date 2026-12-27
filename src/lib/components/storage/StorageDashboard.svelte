@@ -6,8 +6,6 @@
 		Library as LibraryIcon,
 		BarChart3,
 		CheckCircle,
-		ChevronRight,
-		ChevronDown,
 		Film,
 		Tv,
 		EighthNotes
@@ -22,11 +20,11 @@
 	import {
 		formatBytes,
 		formatTimestamp,
-		getRootFolderTotalBytes,
 		getScanTone,
 		getServerTypeBadgeClass,
 		getSyncStatusColor
 	} from './utils.js';
+	import DiskUsage from './DiskUsage.svelte';
 	import StorageTile from './StorageTile.svelte';
 	import RankedList, { type RankedListItem } from './RankedList.svelte';
 	import { BreakdownBar } from '#lib/components/ui/index.js';
@@ -97,19 +95,6 @@
 	function mediaHref(params: Record<string, string>): string {
 		return `${baseUrl}/media?${new URLSearchParams(params).toString()}`;
 	}
-
-	// --- Capacity ---
-	// Each filesystem is counted once (folders sharing a volume share it), and
-	// tracked media is told apart from everything else stored on those disks.
-	const totalCapacity = $derived(storage.capacity.totalBytes);
-	const filesystemUsedBytes = $derived(storage.capacity.usedBytes);
-	const otherUsedBytes = $derived(Math.max(0, filesystemUsedBytes - storage.totalUsedBytes));
-	const capacityPercent = $derived(
-		totalCapacity > 0 ? Math.round((filesystemUsedBytes / totalCapacity) * 100) : 0
-	);
-	const folderCount = $derived(rootFolderBreakdown.length);
-	const filesystemCount = $derived(storage.capacity.filesystemCount);
-	let foldersExpanded = $state(false);
 
 	// --- Insights ---
 	const criticalCount = $derived(insights.filter((i) => i.severity === 'critical').length);
@@ -406,141 +391,8 @@ result and timestamp (one line per media server). -->
 	</div>
 </div>
 
-<!-- CAPACITY + USAGE -->
-<div class="card mt-4 bg-base-200">
-	<div class="flex items-center justify-between border-b border-base-300 px-4 py-3">
-		<h3 class="text-sm font-semibold text-base-content/70">Capacity + Usage</h3>
-		<a href={`${baseUrl}/folders`} class="btn gap-1 btn-ghost btn-xs">
-			Manage folders <ChevronRight class="h-3 w-3" />
-		</a>
-	</div>
-	<div class="grid gap-4 p-4 sm:grid-cols-3">
-		<div class="min-w-0">
-			<div class="text-xs text-base-content/50">Used / total</div>
-			{#if totalCapacity > 0}
-				<div class="mt-0.5 text-lg font-bold">
-					{formatBytes(filesystemUsedBytes)}
-					<span class="text-sm font-normal text-base-content/50">
-						/ {formatBytes(totalCapacity)} ({capacityPercent}%)
-					</span>
-				</div>
-				<div class="mt-1.5 flex h-2 overflow-hidden rounded-full bg-base-300/60">
-					<div
-						class="h-full bg-primary"
-						style="width: {(Math.min(storage.totalUsedBytes, totalCapacity) / totalCapacity) *
-							100}%"
-						title={`Tracked media: ${formatBytes(storage.totalUsedBytes)}`}
-					></div>
-					<div
-						class="h-full bg-warning/60"
-						style="width: {(otherUsedBytes / totalCapacity) * 100}%"
-						title={`Other files: ${formatBytes(otherUsedBytes)}`}
-					></div>
-				</div>
-				<div class="mt-1 flex flex-wrap gap-x-3 text-xs text-base-content/50">
-					<span class="inline-flex items-center gap-1">
-						<span class="inline-block h-2 w-2 rounded-full bg-primary"></span>Tracked media
-					</span>
-					<span class="inline-flex items-center gap-1">
-						<span class="inline-block h-2 w-2 rounded-full bg-warning/60"></span>Other files
-					</span>
-				</div>
-			{:else}
-				<div class="mt-0.5 text-sm text-base-content/50">No disk data</div>
-			{/if}
-		</div>
-		<div class="min-w-0">
-			<div class="text-xs text-base-content/50">Available space</div>
-			<div class="mt-0.5 text-lg font-bold">
-				{totalCapacity > 0 ? formatBytes(storage.capacity.freeBytes) : '-'}
-			</div>
-			<div class="text-xs text-base-content/50">
-				{filesystemCount} disk{filesystemCount === 1 ? '' : 's'} &middot; {folderCount} folder{folderCount ===
-				1
-					? ''
-					: 's'}
-			</div>
-		</div>
-		<div class="min-w-0">
-			<div class="text-xs text-base-content/50">Tracked media</div>
-			<div class="mt-0.5 text-lg font-bold">{formatBytes(storage.totalUsedBytes)}</div>
-			<div class="text-xs text-base-content/50">
-				{storage.movieCount} movie{storage.movieCount === 1 ? '' : 's'} &middot; {storage.seriesCount}
-				series &middot; {storage.albumCount} album{storage.albumCount === 1 ? '' : 's'}
-			</div>
-		</div>
-	</div>
-	{#if rootFolderBreakdown.length > 0}
-		<div class="border-t border-base-300">
-			<button
-				type="button"
-				class="flex w-full items-center gap-1.5 px-4 py-2.5 text-left text-sm text-base-content/70 hover:bg-base-300/40"
-				onclick={() => (foldersExpanded = !foldersExpanded)}
-				aria-expanded={foldersExpanded}
-			>
-				<ChevronDown
-					class="h-3.5 w-3.5 transition-transform {foldersExpanded ? '' : '-rotate-90'}"
-				/>
-				Folder breakdown
-			</button>
-			{#if foldersExpanded}
-				<div class="grid gap-3 px-4 pb-4 sm:grid-cols-2">
-					{#each rootFolderBreakdown as folder (folder.id)}
-						<!-- usedBytes is the tracked media attributed to this folder (by
-						each item's own root folder). The bar's denominator is the
-						filesystem's real size from statfs(), so space taken by other
-						files on the volume shows as its own segment. -->
-						{const total = $derived(getRootFolderTotalBytes(folder) ?? 0)}
-						{const free = $derived(Math.min(Number(folder.freeSpaceBytes ?? 0), total))}
-						{const tracked = $derived(Math.min(folder.usedBytes, Math.max(0, total - free)))}
-						{const other = $derived(Math.max(0, total - free - tracked))}
-						<div class="min-w-0">
-							<div class="mb-1 flex items-center justify-between gap-2 text-xs">
-								<span class="min-w-0 flex-1 truncate text-base-content/70">{folder.name}</span>
-								<span class="shrink-0 text-base-content/50">
-									{total > 0 ? `${Math.round(((total - free) / total) * 100)}%` : '?'}
-								</span>
-							</div>
-							{#if total > 0}
-								<div class="flex h-2 overflow-hidden rounded-full bg-base-300/60">
-									<div
-										class="h-full bg-primary"
-										style="width: {(tracked / total) * 100}%"
-										title={`Tracked media: ${formatBytes(folder.usedBytes)}`}
-										role="img"
-										aria-label={`${folder.name}: ${formatBytes(folder.usedBytes)} tracked media of ${formatBytes(total)}`}
-									></div>
-									<div
-										class="h-full bg-warning/60"
-										style="width: {(other / total) * 100}%"
-										title={`Other files: ${formatBytes(other)}`}
-										role="img"
-										aria-label={`${formatBytes(other)} used by other files`}
-									></div>
-									<div
-										class="h-full bg-success/30"
-										style="width: {(free / total) * 100}%"
-										title={`Free: ${formatBytes(free)}`}
-										role="img"
-										aria-label={`${formatBytes(free)} free`}
-									></div>
-								</div>
-								<div class="mt-0.5 flex justify-between text-xs text-base-content/40">
-									<span>{formatBytes(folder.usedBytes)} tracked</span>
-									<span>{formatBytes(free)} free of {formatBytes(total)}</span>
-								</div>
-							{:else}
-								<div class="flex h-2 items-center rounded-full bg-base-300/40">
-									<span class="w-full text-center text-xs text-base-content/30">No disk data</span>
-								</div>
-							{/if}
-						</div>
-					{/each}
-				</div>
-			{/if}
-		</div>
-	{/if}
-</div>
+<!-- DISK USAGE: one bar per disk, split by folder -->
+<DiskUsage {storage} {rootFolderBreakdown} />
 
 <!-- LIBRARIES + PLAYBACK (compact, same size) -->
 <div class="mt-4 grid gap-3 sm:grid-cols-2">
