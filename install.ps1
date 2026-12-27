@@ -9,6 +9,8 @@ as \uXXXX, because 5.1 reads a file without a byte order mark in the old code pa
 
 An answer given in the environment is not asked for: CINEPHAGE_MEDIA,
 CINEPHAGE_CLIENT, CINEPHAGE_SERVER, and CINEPHAGE_YES=1 to skip the summary.
+CINEPHAGE_MOVIES, CINEPHAGE_TV, CINEPHAGE_MUSIC and CINEPHAGE_DOWNLOADS keep these
+folders apart.
 CINEPHAGE_DIR and CINEPHAGE_IMAGE change the install folder and the image, and
 CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 #>
@@ -21,7 +23,7 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Welcome          = 'Cinephage installer'
 			WelcomeText      = 'Three questions, then everything installs by itself.'
 			AskFolder        = 'Where should movies and series be kept?'
-			AskFolderHelp    = 'One main folder, with movies, series and downloads each in a folder inside it. If you already have D:\\Media\\Movies and D:\\Media\\TV, choose D:\\Media.'
+			AskFolderHelp    = 'One main folder, with movies, series, music and downloads each in a folder inside it. If you already have D:\\Media\\Movies and D:\\Media\\TV, choose D:\\Media.'
 			FolderEnterKey   = 'Enter'
 			FolderEnter      = 'use {0}'
 			FolderChoose     = 'choose another folder'
@@ -43,11 +45,13 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			AskNumber        = 'Your choice (1 to {0}, Enter for 1)'
 			Summary          = 'Summary'
 			OneFolder        = 'One folder for everything'
-			SeparateFolders  = 'Separate folders for movies, series and downloads'
+			SeparateFolders  = 'Separate folders for movies, series, music and downloads'
 			OneFolderHelp    = 'A downloaded movie takes its space only once, even while it is still seeding.'
-			SeparateHelp     = 'For folders on several disks. Careful: each download is copied to the movies or the series. It takes longer, and twice the space for as long as it is kept for seeding.'
+			SeparateHelp     = 'For folders on several disks. Careful: each download is copied to the library. It takes longer, and twice the space for as long as it is kept for seeding.'
 			Movies           = 'Movies'
 			Series           = 'Series'
+			Music            = 'Music'
+			AskMusic         = 'Music, if you have any'
 			Downloads        = 'Downloads folder'
 			FolderTwice      = 'it is already chosen for something else'
 			SummaryFolder    = 'Movies and series'
@@ -103,7 +107,7 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Welcome          = 'Installation de Cinephage'
 			WelcomeText      = 'Trois questions, puis tout s''installe tout seul.'
 			AskFolder        = 'O\u00f9 ranger les films et les s\u00e9ries ?'
-			AskFolderHelp    = 'Un seul dossier principal : les films, les s\u00e9ries et les t\u00e9l\u00e9chargements y auront chacun leur sous-dossier. Si vous avez d\u00e9j\u00e0 D:\\M\u00e9dias\\Films et D:\\M\u00e9dias\\S\u00e9ries, choisissez D:\\M\u00e9dias.'
+			AskFolderHelp    = 'Un seul dossier principal : les films, les s\u00e9ries, la musique et les t\u00e9l\u00e9chargements y auront chacun leur sous-dossier. Si vous avez d\u00e9j\u00e0 D:\\M\u00e9dias\\Films et D:\\M\u00e9dias\\S\u00e9ries, choisissez D:\\M\u00e9dias.'
 			FolderEnterKey   = 'Entr\u00e9e'
 			FolderEnter      = 'utiliser {0}'
 			FolderChoose     = 'choisir un autre dossier'
@@ -125,11 +129,13 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			AskNumber        = 'Votre choix (1 \u00e0 {0}, Entr\u00e9e pour 1)'
 			Summary          = 'R\u00e9sum\u00e9'
 			OneFolder        = 'Un seul dossier pour tout'
-			SeparateFolders  = 'Des dossiers s\u00e9par\u00e9s pour les films, les s\u00e9ries et les t\u00e9l\u00e9chargements'
+			SeparateFolders  = 'Des dossiers s\u00e9par\u00e9s pour les films, les s\u00e9ries, la musique et les t\u00e9l\u00e9chargements'
 			OneFolderHelp    = 'Un film t\u00e9l\u00e9charg\u00e9 ne prend sa place qu''une fois, m\u00eame pendant son partage (seed).'
-			SeparateHelp     = 'Pour des dossiers sur plusieurs disques. Attention : chaque t\u00e9l\u00e9chargement est copi\u00e9 vers les films ou les s\u00e9ries. C''est plus long, et il prend deux fois sa place tant qu''il est gard\u00e9 pour le partage (seed).'
+			SeparateHelp     = 'Pour des dossiers sur plusieurs disques. Attention : chaque t\u00e9l\u00e9chargement est copi\u00e9 vers la biblioth\u00e8que. C''est plus long, et il prend deux fois sa place tant qu''il est gard\u00e9 pour le partage (seed).'
 			Movies           = 'Films'
 			Series           = 'S\u00e9ries'
+			Music            = 'Musique'
+			AskMusic         = 'Musique, si vous en avez'
 			Downloads        = 'Dossier des t\u00e9l\u00e9chargements'
 			FolderTwice      = 'il est d\u00e9j\u00e0 choisi pour autre chose'
 			SummaryFolder    = 'Films et s\u00e9ries'
@@ -185,7 +191,7 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Welcome          = 'Cinephage-Installation'
 			WelcomeText      = 'Drei Fragen, dann installiert sich alles von selbst.'
 			AskFolder        = 'Wo sollen Filme und Serien gespeichert werden?'
-			AskFolderHelp    = 'Ein einziger Hauptordner: Filme, Serien und Downloads bekommen darin je einen Unterordner. Wenn Sie schon D:\\Medien\\Filme und D:\\Medien\\Serien haben, w\u00e4hlen Sie D:\\Medien.'
+			AskFolderHelp    = 'Ein einziger Hauptordner: Filme, Serien, Musik und Downloads bekommen darin je einen Unterordner. Wenn Sie schon D:\\Medien\\Filme und D:\\Medien\\Serien haben, w\u00e4hlen Sie D:\\Medien.'
 			FolderEnterKey   = 'Enter'
 			FolderEnter      = '{0} verwenden'
 			FolderChoose     = 'einen anderen Ordner w\u00e4hlen'
@@ -207,11 +213,13 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			AskNumber        = 'Ihre Wahl (1 bis {0}, Enter f\u00fcr 1)'
 			Summary          = '\u00dcbersicht'
 			OneFolder        = 'Ein einziger Ordner f\u00fcr alles'
-			SeparateFolders  = 'Getrennte Ordner f\u00fcr Filme, Serien und Downloads'
+			SeparateFolders  = 'Getrennte Ordner f\u00fcr Filme, Serien, Musik und Downloads'
 			OneFolderHelp    = 'Ein geladener Film belegt seinen Platz nur einmal, auch solange er noch geteilt wird (Seeding).'
-			SeparateHelp     = 'F\u00fcr Ordner auf mehreren Festplatten. Achtung: Jeder Download wird zu den Filmen oder Serien kopiert. Das dauert l\u00e4nger, und er belegt doppelt Platz, solange er zum Teilen (Seeding) behalten wird.'
+			SeparateHelp     = 'F\u00fcr Ordner auf mehreren Festplatten. Achtung: Jeder Download wird in die Bibliothek kopiert. Das dauert l\u00e4nger, und er belegt doppelt Platz, solange er zum Teilen (Seeding) behalten wird.'
 			Movies           = 'Filme'
 			Series           = 'Serien'
+			Music            = 'Musik'
+			AskMusic         = 'Musik, falls vorhanden'
 			Downloads        = 'Download-Ordner'
 			FolderTwice      = 'er ist schon f\u00fcr etwas anderes gew\u00e4hlt'
 			SummaryFolder    = 'Filme und Serien'
@@ -267,7 +275,7 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Welcome          = 'Instalaci\u00f3n de Cinephage'
 			WelcomeText      = 'Tres preguntas y todo se instala solo.'
 			AskFolder        = '\u00bfD\u00f3nde guardar las pel\u00edculas y las series?'
-			AskFolderHelp    = 'Una sola carpeta principal: las pel\u00edculas, las series y las descargas tendr\u00e1n cada una su subcarpeta. Si ya tiene D:\\Medios\\Pel\u00edculas y D:\\Medios\\Series, elija D:\\Medios.'
+			AskFolderHelp    = 'Una sola carpeta principal: las pel\u00edculas, las series, la m\u00fasica y las descargas tendr\u00e1n cada una su subcarpeta. Si ya tiene D:\\Medios\\Pel\u00edculas y D:\\Medios\\Series, elija D:\\Medios.'
 			FolderEnterKey   = 'Intro'
 			FolderEnter      = 'usar {0}'
 			FolderChoose     = 'elegir otra carpeta'
@@ -289,11 +297,13 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			AskNumber        = 'Su elecci\u00f3n (1 a {0}, Intro para 1)'
 			Summary          = 'Resumen'
 			OneFolder        = 'Una sola carpeta para todo'
-			SeparateFolders  = 'Carpetas separadas para pel\u00edculas, series y descargas'
+			SeparateFolders  = 'Carpetas separadas para pel\u00edculas, series, m\u00fasica y descargas'
 			OneFolderHelp    = 'Una pel\u00edcula descargada ocupa su espacio una sola vez, incluso mientras se comparte (seed).'
-			SeparateHelp     = 'Para carpetas en varios discos. Atenci\u00f3n: cada descarga se copia a las pel\u00edculas o a las series. Tarda m\u00e1s y ocupa el doble mientras se conserve para compartirla (seed).'
+			SeparateHelp     = 'Para carpetas en varios discos. Atenci\u00f3n: cada descarga se copia a la biblioteca. Tarda m\u00e1s y ocupa el doble mientras se conserve para compartirla (seed).'
 			Movies           = 'Pel\u00edculas'
 			Series           = 'Series'
+			Music            = 'M\u00fasica'
+			AskMusic         = 'M\u00fasica, si tiene'
 			Downloads        = 'Carpeta de descargas'
 			FolderTwice      = 'ya est\u00e1 elegida para otra cosa'
 			SummaryFolder    = 'Pel\u00edculas y series'
@@ -349,7 +359,7 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			Welcome          = '\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0430 Cinephage'
 			WelcomeText      = '\u0422\u0440\u0438 \u0432\u043e\u043f\u0440\u043e\u0441\u0430, \u0438 \u0432\u0441\u0451 \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u0441\u044f \u0441\u0430\u043c\u043e.'
 			AskFolder        = '\u0413\u0434\u0435 \u0445\u0440\u0430\u043d\u0438\u0442\u044c \u0444\u0438\u043b\u044c\u043c\u044b \u0438 \u0441\u0435\u0440\u0438\u0430\u043b\u044b?'
-			AskFolderHelp    = '\u041e\u0434\u043d\u0430 \u0433\u043b\u0430\u0432\u043d\u0430\u044f \u043f\u0430\u043f\u043a\u0430: \u0434\u043b\u044f \u0444\u0438\u043b\u044c\u043c\u043e\u0432, \u0441\u0435\u0440\u0438\u0430\u043b\u043e\u0432 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a \u0432 \u043d\u0435\u0439 \u0431\u0443\u0434\u0443\u0442 \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0430\u043f\u043a\u0438. \u0415\u0441\u043b\u0438 \u0443 \u0432\u0430\u0441 \u0443\u0436\u0435 \u0435\u0441\u0442\u044c D:\\\u041c\u0435\u0434\u0438\u0430\\\u0424\u0438\u043b\u044c\u043c\u044b \u0438 D:\\\u041c\u0435\u0434\u0438\u0430\\\u0421\u0435\u0440\u0438\u0430\u043b\u044b, \u0432\u044b\u0431\u0435\u0440\u0438\u0442\u0435 D:\\\u041c\u0435\u0434\u0438\u0430.'
+			AskFolderHelp    = '\u041e\u0434\u043d\u0430 \u0433\u043b\u0430\u0432\u043d\u0430\u044f \u043f\u0430\u043f\u043a\u0430: \u0434\u043b\u044f \u0444\u0438\u043b\u044c\u043c\u043e\u0432, \u0441\u0435\u0440\u0438\u0430\u043b\u043e\u0432, \u043c\u0443\u0437\u044b\u043a\u0438 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a \u0432 \u043d\u0435\u0439 \u0431\u0443\u0434\u0443\u0442 \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0430\u043f\u043a\u0438. \u0415\u0441\u043b\u0438 \u0443 \u0432\u0430\u0441 \u0443\u0436\u0435 \u0435\u0441\u0442\u044c D:\\\u041c\u0435\u0434\u0438\u0430\\\u0424\u0438\u043b\u044c\u043c\u044b \u0438 D:\\\u041c\u0435\u0434\u0438\u0430\\\u0421\u0435\u0440\u0438\u0430\u043b\u044b, \u0432\u044b\u0431\u0435\u0440\u0438\u0442\u0435 D:\\\u041c\u0435\u0434\u0438\u0430.'
 			FolderEnterKey   = 'Enter'
 			FolderEnter      = '\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u044c {0}'
 			FolderChoose     = '\u0432\u044b\u0431\u0440\u0430\u0442\u044c \u0434\u0440\u0443\u0433\u0443\u044e \u043f\u0430\u043f\u043a\u0443'
@@ -371,11 +381,13 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			AskNumber        = '\u0412\u0430\u0448 \u0432\u044b\u0431\u043e\u0440 (\u043e\u0442 1 \u0434\u043e {0}, Enter \u2014 1)'
 			Summary          = '\u0418\u0442\u043e\u0433'
 			OneFolder        = '\u041e\u0434\u043d\u0430 \u043f\u0430\u043f\u043a\u0430 \u0434\u043b\u044f \u0432\u0441\u0435\u0433\u043e'
-			SeparateFolders  = '\u041e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0430\u043f\u043a\u0438 \u0434\u043b\u044f \u0444\u0438\u043b\u044c\u043c\u043e\u0432, \u0441\u0435\u0440\u0438\u0430\u043b\u043e\u0432 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a'
+			SeparateFolders  = '\u041e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0430\u043f\u043a\u0438 \u0434\u043b\u044f \u0444\u0438\u043b\u044c\u043c\u043e\u0432, \u0441\u0435\u0440\u0438\u0430\u043b\u043e\u0432, \u043c\u0443\u0437\u044b\u043a\u0438 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a'
 			OneFolderHelp    = '\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043d\u044b\u0439 \u0444\u0438\u043b\u044c\u043c \u0437\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u043c\u0435\u0441\u0442\u043e \u0442\u043e\u043b\u044c\u043a\u043e \u043e\u0434\u0438\u043d \u0440\u0430\u0437, \u0434\u0430\u0436\u0435 \u043f\u043e\u043a\u0430 \u043e\u043d \u043d\u0430 \u0440\u0430\u0437\u0434\u0430\u0447\u0435.'
-			SeparateHelp     = '\u0414\u043b\u044f \u043f\u0430\u043f\u043e\u043a \u043d\u0430 \u0440\u0430\u0437\u043d\u044b\u0445 \u0434\u0438\u0441\u043a\u0430\u0445. \u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u043a\u0430\u0436\u0434\u0430\u044f \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043a\u043e\u043f\u0438\u0440\u0443\u0435\u0442\u0441\u044f \u043a \u0444\u0438\u043b\u044c\u043c\u0430\u043c \u0438\u043b\u0438 \u0441\u0435\u0440\u0438\u0430\u043b\u0430\u043c. \u042d\u0442\u043e \u0434\u043e\u043b\u044c\u0448\u0435, \u0438 \u043e\u043d\u0430 \u0437\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u0432\u0434\u0432\u043e\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 \u043c\u0435\u0441\u0442\u0430, \u043f\u043e\u043a\u0430 \u043e\u0441\u0442\u0430\u0451\u0442\u0441\u044f \u043d\u0430 \u0440\u0430\u0437\u0434\u0430\u0447\u0435.'
+			SeparateHelp     = '\u0414\u043b\u044f \u043f\u0430\u043f\u043e\u043a \u043d\u0430 \u0440\u0430\u0437\u043d\u044b\u0445 \u0434\u0438\u0441\u043a\u0430\u0445. \u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u043a\u0430\u0436\u0434\u0430\u044f \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043a\u043e\u043f\u0438\u0440\u0443\u0435\u0442\u0441\u044f \u0432 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0443. \u042d\u0442\u043e \u0434\u043e\u043b\u044c\u0448\u0435, \u0438 \u043e\u043d\u0430 \u0437\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u0432\u0434\u0432\u043e\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 \u043c\u0435\u0441\u0442\u0430, \u043f\u043e\u043a\u0430 \u043e\u0441\u0442\u0430\u0451\u0442\u0441\u044f \u043d\u0430 \u0440\u0430\u0437\u0434\u0430\u0447\u0435.'
 			Movies           = '\u0424\u0438\u043b\u044c\u043c\u044b'
 			Series           = '\u0421\u0435\u0440\u0438\u0430\u043b\u044b'
+			Music            = '\u041c\u0443\u0437\u044b\u043a\u0430'
+			AskMusic         = '\u041c\u0443\u0437\u044b\u043a\u0430, \u0435\u0441\u043b\u0438 \u0435\u0441\u0442\u044c'
 			Downloads        = '\u041f\u0430\u043f\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043e\u043a'
 			FolderTwice      = '\u043e\u043d\u0430 \u0443\u0436\u0435 \u0432\u044b\u0431\u0440\u0430\u043d\u0430 \u0434\u043b\u044f \u0434\u0440\u0443\u0433\u043e\u0433\u043e'
 			SummaryFolder    = '\u0424\u0438\u043b\u044c\u043c\u044b \u0438 \u0441\u0435\u0440\u0438\u0430\u043b\u044b'
@@ -691,7 +703,7 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 
 	# The main folder, and those kept out of it: name inside the stack = path.
 	function Read-MediaFolder {
-		$given = [ordered]@{ movies = $env:CINEPHAGE_MOVIES; tv = $env:CINEPHAGE_TV; downloads = $env:CINEPHAGE_DOWNLOADS }
+		$given = [ordered]@{ movies = $env:CINEPHAGE_MOVIES; tv = $env:CINEPHAGE_TV; music = $env:CINEPHAGE_MUSIC; downloads = $env:CINEPHAGE_DOWNLOADS }
 		$isSeparate = [bool]($given.Values | Where-Object { $_ })
 		$main = $env:CINEPHAGE_MEDIA
 		if ($main) {
@@ -709,9 +721,10 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 			return @{ Main = Read-Folder (Get-DefaultFolder) Get-FolderProblem; Separate = [ordered]@{} }
 		}
 
-		# Still there for what has no folder of its own, such as music.
+		# Still there for what has no folder of its own, such as anime.
 		if (-not $main) { $main = Get-DefaultFolder }
-		$labels = @{ movies = 'Movies'; tv = 'Series'; downloads = 'Downloads' }
+		# Not everyone has music: the question must not look like a duty.
+		$labels = @{ movies = 'Movies'; tv = 'Series'; music = 'AskMusic'; downloads = 'Downloads' }
 		$script:chosenFolders = @()
 		$separate = [ordered]@{}
 		foreach ($name in @($given.Keys)) {
@@ -929,7 +942,7 @@ CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise that of Windows.
 				Write-Host "  $(Add-Color Accent $top)  $(Add-Color Strong (Get-Text Summary))"
 				$rows = [ordered]@{}
 				if ($media.Separate.Count) {
-					foreach ($pair in @('movies', 'Movies'), @('tv', 'Series'), @('downloads', 'Downloads')) {
+					foreach ($pair in @('movies', 'Movies'), @('tv', 'Series'), @('music', 'Music'), @('downloads', 'Downloads')) {
 						$path = $media.Separate[$pair[0]]
 						$rows[(Get-Text $pair[1])] = if ($path) { $path } else { [IO.Path]::Combine($media.Main, $pair[0]) }
 					}
