@@ -1,4 +1,5 @@
 export { default as StorageDashboard } from './StorageDashboard.svelte';
+export { default as DiskUsage } from './DiskUsage.svelte';
 export { default as StorageHero } from './StorageHero.svelte';
 export { default as InsightsPanel } from './InsightsPanel.svelte';
 export { default as InsightCard } from './InsightCard.svelte';

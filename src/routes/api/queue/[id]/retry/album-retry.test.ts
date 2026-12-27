@@ -221,6 +221,26 @@ describe('import retry', () => {
 		expect(await readdir(albumFolder)).toEqual(['01 - One.flac']);
 	});
 
+	it.each([
+		{ source: 'the stored path', inClient: false },
+		{ source: 'the path the client reports', inClient: true }
+	])('imports an album that is one file from $source', async ({ inClient }) => {
+		const file = join(await writeRelease('music', '01 - One.flac'), '01 - One.flac');
+		if (inClient) reported = [finishedDownload(`/remote/music/${RELEASE}/01 - One.flac`)];
+		insertFailedRow({
+			...ALBUM,
+			outputPath: inClient ? null : file,
+			errorMessage: 'No linked movie or series'
+		});
+
+		const { status, data } = await retry();
+
+		expect(status).toBe(200);
+		expect(data).toMatchObject({ success: true, importStatus: 'imported' });
+		expect(readRow()).toMatchObject({ status: 'imported', outputPath: file });
+		expect(await readdir(albumFolder)).toEqual(['01 - One.flac']);
+	});
+
 	it('rebuilds the path of an album with the music category', async () => {
 		const folder = await writeRelease('music', '01 - One.flac');
 		// Same name under the category an album is not in.
