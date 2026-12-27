@@ -72,6 +72,8 @@ const COMPAT_ROUTES: [string, () => Promise<unknown>][] = [
 	[`${S}/queue/details`, () => import(`${API}/sonarr/api/v3/queue/details/+server.js`)],
 	[`${S}/queue/:id`, () => import(`${API}/sonarr/api/v3/queue/[id]/+server.js`)],
 	[`${S}/queue`, () => import(`${API}/sonarr/api/v3/queue/+server.js`)],
+	[`${S}/downloadclient/test`, () => import(`${API}/sonarr/api/v3/downloadclient/test/+server.js`)],
+	[`${S}/downloadclient/:id`, () => import(`${API}/sonarr/api/v3/downloadclient/[id]/+server.js`)],
 	[`${S}/command`, () => import(`${API}/sonarr/api/v3/command/+server.js`)],
 	[`${S}/series`, () => import(`${API}/sonarr/api/v3/series/+server.js`)],
 	[`${R}/history/failed/:id`, () => import(`${API}/radarr/api/v3/history/failed/[id]/+server.js`)],
@@ -84,6 +86,8 @@ const COMPAT_ROUTES: [string, () => Promise<unknown>][] = [
 	[`${R}/queue/details`, () => import(`${API}/radarr/api/v3/queue/details/+server.js`)],
 	[`${R}/queue/:id`, () => import(`${API}/radarr/api/v3/queue/[id]/+server.js`)],
 	[`${R}/queue`, () => import(`${API}/radarr/api/v3/queue/+server.js`)],
+	[`${R}/downloadclient/test`, () => import(`${API}/radarr/api/v3/downloadclient/test/+server.js`)],
+	[`${R}/downloadclient/:id`, () => import(`${API}/radarr/api/v3/downloadclient/[id]/+server.js`)],
 	[`${R}/command`, () => import(`${API}/radarr/api/v3/command/+server.js`)]
 ];
 /** Cinephage's own routes, which the compat routes call through event.fetch. */
@@ -658,12 +662,16 @@ describe('refusals', () => {
 		['DELETE', `${S}/episodefile/bulk`],
 		['POST', `${S}/history/failed/1`],
 		['DELETE', `${S}/queue/1`],
+		['GET', `${S}/downloadclient/1`],
+		['POST', `${S}/downloadclient/test`],
 		['GET', `${R}/moviefile?movieId=1`],
 		['GET', `${R}/moviefile/1`],
 		['DELETE', `${R}/moviefile/1`],
 		['DELETE', `${R}/moviefile/bulk`],
 		['POST', `${R}/history/failed/1`],
-		['DELETE', `${R}/queue/1`]
+		['DELETE', `${R}/queue/1`],
+		['GET', `${R}/downloadclient/1`],
+		['POST', `${R}/downloadclient/test`]
 	];
 
 	it.each(NEW_ROUTES)('hides %s %s while the compat layer is off', async (method, path) => {
