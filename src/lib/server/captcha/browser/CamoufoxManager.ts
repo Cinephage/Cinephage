@@ -13,6 +13,7 @@
  */
 
 import { Camoucat, type NewBrowserOptions } from 'camoucat';
+import { missingBrowserReason } from './browserProvisioning.js';
 import type { Browser, BrowserContext, Page, Cookie } from 'playwright-core';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -143,6 +144,7 @@ export class CamoufoxManager {
 	private isAvailable = false;
 	private availabilityError: string | undefined;
 	private availabilityChecked = false;
+	private browserMissing = false;
 	private availabilityPromise: Promise<void> | null = null;
 
 	// Global concurrency semaphore. `acquiredSlots` is the number of slots
@@ -170,6 +172,12 @@ export class CamoufoxManager {
 	 * Check if Camoufox is available
 	 */
 	private async checkAvailability(): Promise<void> {
+		this.browserMissing = missingBrowserReason() !== null;
+		if (this.browserMissing) {
+			this.isAvailable = false;
+			this.availabilityChecked = true;
+			return;
+		}
 		try {
 			// Try to launch a quick browser to verify availability
 			// Use "virtual" headless mode which spawns an internal Xvfb display
@@ -193,6 +201,14 @@ export class CamoufoxManager {
 		} finally {
 			this.availabilityChecked = true;
 		}
+	}
+
+	/** Check again once the browser has been installed. */
+	async browserInstalled(): Promise<void> {
+		await this.waitForAvailabilityCheck();
+		if (!this.browserMissing) return;
+		this.availabilityPromise = this.checkAvailability();
+		await this.availabilityPromise;
 	}
 
 	/**
@@ -222,6 +238,8 @@ export class CamoufoxManager {
 	 * Get availability error message
 	 */
 	getAvailabilityError(): string | undefined {
+		// Asked now, not at the check: an install may have started since.
+		if (this.browserMissing) return missingBrowserReason() ?? undefined;
 		return this.availabilityError;
 	}
 
@@ -252,7 +270,7 @@ export class CamoufoxManager {
 		await this.waitForAvailabilityCheck();
 
 		if (!this.isAvailable) {
-			throw new Error(`Camoufox not available: ${this.availabilityError || 'unknown error'}`);
+			throw new Error(`Camoufox not available: ${this.getAvailabilityError() || 'unknown error'}`);
 		}
 
 		// Gate on the global semaphore before launching anything.
