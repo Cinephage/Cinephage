@@ -363,8 +363,10 @@
 									<input
 										id="condition-value-{index}"
 										type="text"
-										class="input-bordered input w-full font-mono input-sm"
-										class:input-error={regexErrors.has(index)}
+										class={[
+											'input-bordered input w-full font-mono input-sm',
+											{ 'input-error': regexErrors.has(index) }
+										]}
 										value={condition.pattern ?? ''}
 										disabled={readonly}
 										placeholder={m.formats_regexPlaceholder()}

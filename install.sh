@@ -10,7 +10,8 @@
 #
 # An answer given in the environment is not asked for: CINEPHAGE_MEDIA,
 # CINEPHAGE_CLIENT, CINEPHAGE_SERVER, and CINEPHAGE_YES=1 to skip the summary.
-# CINEPHAGE_MOVIES, CINEPHAGE_TV and CINEPHAGE_DOWNLOADS keep these folders apart.
+# CINEPHAGE_MOVIES, CINEPHAGE_TV, CINEPHAGE_MUSIC and CINEPHAGE_DOWNLOADS keep these
+# folders apart.
 # CINEPHAGE_DIR and CINEPHAGE_IMAGE change the install folder and the image, and
 # CINEPHAGE_LANG the language (en, fr, de, es, ru), otherwise asked for once.
 #
@@ -31,15 +32,17 @@ load_messages() {
 			M_WELCOME="Installation de Cinephage"
 			M_WELCOME_TEXT="Trois questions, puis tout s'installe tout seul."
 			M_ASK_FOLDER="Où ranger les films et les séries ?"
-			M_ASK_FOLDER_HELP="Un seul dossier principal : les films, les séries et les téléchargements y auront chacun leur sous-dossier. Si vous avez déjà /srv/media/movies et /srv/media/tv, choisissez /srv/media."
+			M_ASK_FOLDER_HELP="Un seul dossier principal : les films, les séries, la musique et les téléchargements y auront chacun leur sous-dossier. Si vous avez déjà /srv/media/movies et /srv/media/tv, choisissez /srv/media."
 			M_ASK_FOLDER_PROMPT="Dossier (Entrée pour %s)"
 			M_ASK_SEPARATE_PROMPT="%s (Entrée pour %s)"
 			M_ONE_FOLDER="Un seul dossier pour tout"
-			M_SEPARATE_FOLDERS="Des dossiers séparés pour les films, les séries et les téléchargements"
+			M_SEPARATE_FOLDERS="Des dossiers séparés pour les films, les séries, la musique et les téléchargements"
 			M_ONE_FOLDER_HELP="Un film téléchargé ne prend sa place qu'une fois, même pendant son partage (seed)."
-			M_SEPARATE_HELP="Pour des dossiers sur plusieurs disques. Attention : chaque téléchargement est copié vers les films ou les séries. C'est plus long, et il prend deux fois sa place tant qu'il est gardé pour le partage (seed)."
+			M_SEPARATE_HELP="Pour des dossiers sur plusieurs disques. Attention : chaque téléchargement est copié vers la bibliothèque. C'est plus long, et il prend deux fois sa place tant qu'il est gardé pour le partage (seed)."
 			M_MOVIES="Films"
 			M_SERIES="Séries"
+			M_MUSIC="Musique"
+			M_ASK_MUSIC="Musique, si vous en avez"
 			M_DOWNLOADS="Dossier des téléchargements"
 			M_FOLDER_TWICE="il est déjà choisi pour autre chose"
 			M_PVE_MIXED_OWNERS="il n'appartient pas au même utilisateur que les dossiers précédents"
@@ -133,15 +136,17 @@ load_messages() {
 			M_WELCOME="Cinephage-Installation"
 			M_WELCOME_TEXT="Drei Fragen, dann installiert sich alles von selbst."
 			M_ASK_FOLDER="Wo sollen Filme und Serien gespeichert werden?"
-			M_ASK_FOLDER_HELP="Ein einziger Hauptordner: Filme, Serien und Downloads bekommen darin je einen Unterordner. Wenn Sie schon /srv/media/movies und /srv/media/tv haben, wählen Sie /srv/media."
+			M_ASK_FOLDER_HELP="Ein einziger Hauptordner: Filme, Serien, Musik und Downloads bekommen darin je einen Unterordner. Wenn Sie schon /srv/media/movies und /srv/media/tv haben, wählen Sie /srv/media."
 			M_ASK_FOLDER_PROMPT="Ordner (Enter für %s)"
 			M_ASK_SEPARATE_PROMPT="%s (Enter für %s)"
 			M_ONE_FOLDER="Ein einziger Ordner für alles"
-			M_SEPARATE_FOLDERS="Getrennte Ordner für Filme, Serien und Downloads"
+			M_SEPARATE_FOLDERS="Getrennte Ordner für Filme, Serien, Musik und Downloads"
 			M_ONE_FOLDER_HELP="Ein geladener Film belegt seinen Platz nur einmal, auch solange er noch geteilt wird (Seeding)."
-			M_SEPARATE_HELP="Für Ordner auf mehreren Festplatten. Achtung: Jeder Download wird zu den Filmen oder Serien kopiert. Das dauert länger, und er belegt doppelt Platz, solange er zum Teilen (Seeding) behalten wird."
+			M_SEPARATE_HELP="Für Ordner auf mehreren Festplatten. Achtung: Jeder Download wird in die Bibliothek kopiert. Das dauert länger, und er belegt doppelt Platz, solange er zum Teilen (Seeding) behalten wird."
 			M_MOVIES="Filme"
 			M_SERIES="Serien"
+			M_MUSIC="Musik"
+			M_ASK_MUSIC="Musik, falls vorhanden"
 			M_DOWNLOADS="Download-Ordner"
 			M_FOLDER_TWICE="er ist schon für etwas anderes gewählt"
 			M_PVE_MIXED_OWNERS="er gehört nicht demselben Benutzer wie die vorigen Ordner"
@@ -235,15 +240,17 @@ load_messages() {
 			M_WELCOME="Instalación de Cinephage"
 			M_WELCOME_TEXT="Tres preguntas y todo se instala solo."
 			M_ASK_FOLDER="¿Dónde guardar las películas y las series?"
-			M_ASK_FOLDER_HELP="Una sola carpeta principal: las películas, las series y las descargas tendrán cada una su subcarpeta. Si ya tiene /srv/media/movies y /srv/media/tv, elija /srv/media."
+			M_ASK_FOLDER_HELP="Una sola carpeta principal: las películas, las series, la música y las descargas tendrán cada una su subcarpeta. Si ya tiene /srv/media/movies y /srv/media/tv, elija /srv/media."
 			M_ASK_FOLDER_PROMPT="Carpeta (Intro para %s)"
 			M_ASK_SEPARATE_PROMPT="%s (Intro para %s)"
 			M_ONE_FOLDER="Una sola carpeta para todo"
-			M_SEPARATE_FOLDERS="Carpetas separadas para películas, series y descargas"
+			M_SEPARATE_FOLDERS="Carpetas separadas para películas, series, música y descargas"
 			M_ONE_FOLDER_HELP="Una película descargada ocupa su espacio una sola vez, incluso mientras se comparte (seed)."
-			M_SEPARATE_HELP="Para carpetas en varios discos. Atención: cada descarga se copia a las películas o a las series. Tarda más y ocupa el doble mientras se conserve para compartirla (seed)."
+			M_SEPARATE_HELP="Para carpetas en varios discos. Atención: cada descarga se copia a la biblioteca. Tarda más y ocupa el doble mientras se conserve para compartirla (seed)."
 			M_MOVIES="Películas"
 			M_SERIES="Series"
+			M_MUSIC="Música"
+			M_ASK_MUSIC="Música, si tiene"
 			M_DOWNLOADS="Carpeta de descargas"
 			M_FOLDER_TWICE="ya está elegida para otra cosa"
 			M_PVE_MIXED_OWNERS="no pertenece al mismo usuario que las carpetas anteriores"
@@ -337,15 +344,17 @@ load_messages() {
 			M_WELCOME="Установка Cinephage"
 			M_WELCOME_TEXT="Три вопроса, и всё установится само."
 			M_ASK_FOLDER="Где хранить фильмы и сериалы?"
-			M_ASK_FOLDER_HELP="Одна главная папка: для фильмов, сериалов и загрузок в ней будут отдельные папки. Если у вас уже есть /srv/media/movies и /srv/media/tv, выберите /srv/media."
+			M_ASK_FOLDER_HELP="Одна главная папка: для фильмов, сериалов, музыки и загрузок в ней будут отдельные папки. Если у вас уже есть /srv/media/movies и /srv/media/tv, выберите /srv/media."
 			M_ASK_FOLDER_PROMPT="Папка (Enter — %s)"
 			M_ASK_SEPARATE_PROMPT="%s (Enter — %s)"
 			M_ONE_FOLDER="Одна папка для всего"
-			M_SEPARATE_FOLDERS="Отдельные папки для фильмов, сериалов и загрузок"
+			M_SEPARATE_FOLDERS="Отдельные папки для фильмов, сериалов, музыки и загрузок"
 			M_ONE_FOLDER_HELP="Загруженный фильм занимает место только один раз, даже пока он на раздаче."
-			M_SEPARATE_HELP="Для папок на разных дисках. Внимание: каждая загрузка копируется к фильмам или сериалам. Это дольше, и она занимает вдвое больше места, пока остаётся на раздаче."
+			M_SEPARATE_HELP="Для папок на разных дисках. Внимание: каждая загрузка копируется в библиотеку. Это дольше, и она занимает вдвое больше места, пока остаётся на раздаче."
 			M_MOVIES="Фильмы"
 			M_SERIES="Сериалы"
+			M_MUSIC="Музыка"
+			M_ASK_MUSIC="Музыка, если есть"
 			M_DOWNLOADS="Папка загрузок"
 			M_FOLDER_TWICE="она уже выбрана для другого"
 			M_PVE_MIXED_OWNERS="она принадлежит не тому пользователю, что предыдущие папки"
@@ -439,15 +448,17 @@ load_messages() {
 			M_WELCOME="Cinephage installer"
 			M_WELCOME_TEXT="Three questions, then everything installs by itself."
 			M_ASK_FOLDER="Where should movies and series be kept?"
-			M_ASK_FOLDER_HELP="One main folder, with movies, series and downloads each in a folder inside it. If you already have /srv/media/movies and /srv/media/tv, choose /srv/media."
+			M_ASK_FOLDER_HELP="One main folder, with movies, series, music and downloads each in a folder inside it. If you already have /srv/media/movies and /srv/media/tv, choose /srv/media."
 			M_ASK_FOLDER_PROMPT="Folder (Enter for %s)"
 			M_ASK_SEPARATE_PROMPT="%s (Enter for %s)"
 			M_ONE_FOLDER="One folder for everything"
-			M_SEPARATE_FOLDERS="Separate folders for movies, series and downloads"
+			M_SEPARATE_FOLDERS="Separate folders for movies, series, music and downloads"
 			M_ONE_FOLDER_HELP="A downloaded movie takes its space only once, even while it is still seeding."
-			M_SEPARATE_HELP="For folders on several disks. Careful: each download is copied to the movies or the series. It takes longer, and twice the space for as long as it is kept for seeding."
+			M_SEPARATE_HELP="For folders on several disks. Careful: each download is copied to the library. It takes longer, and twice the space for as long as it is kept for seeding."
 			M_MOVIES="Movies"
 			M_SERIES="Series"
+			M_MUSIC="Music"
+			M_ASK_MUSIC="Music, if you have any"
 			M_DOWNLOADS="Downloads folder"
 			M_FOLDER_TWICE="it is already chosen for something else"
 			M_PVE_MIXED_OWNERS="it does not belong to the same user as the folders before it"
@@ -808,12 +819,19 @@ ask_folder() {
 }
 
 # The folders kept out of the main one; a path is empty when it is inside.
-SEPARATE_NAMES=(movies tv downloads)
-SEPARATE_PATHS=("" "" "")
+SEPARATE_NAMES=(movies tv music downloads)
+SEPARATE_PATHS=("" "" "" "")
 separate_label() {
-	case "$1" in movies) echo "$M_MOVIES" ;; tv) echo "$M_SERIES" ;; *) echo "$M_DOWNLOADS" ;; esac
+	case "$1" in
+		movies) echo "$M_MOVIES" ;;
+		tv) echo "$M_SERIES" ;;
+		music) echo "$M_MUSIC" ;;
+		*) echo "$M_DOWNLOADS" ;;
+	esac
 }
-wants_separate_folders() { [ -n "${CINEPHAGE_MOVIES:-}${CINEPHAGE_TV:-}${CINEPHAGE_DOWNLOADS:-}" ]; }
+wants_separate_folders() {
+	[ -n "${CINEPHAGE_MOVIES:-}${CINEPHAGE_TV:-}${CINEPHAGE_MUSIC:-}${CINEPHAGE_DOWNLOADS:-}" ]
+}
 
 # Two names for one folder would show each movie as a download, or as a series.
 check_separate_folder() {
@@ -825,13 +843,14 @@ check_separate_folder() {
 
 # ask_separate_folders <check> <folder they are proposed in>
 ask_separate_folders() {
-	local index name given
+	local index name given label
 	SEPARATE_CHECK="$1"
-	for index in 0 1 2; do
+	for index in "${!SEPARATE_NAMES[@]}"; do
 		name="${SEPARATE_NAMES[$index]}"
 		case "$name" in
 			movies) given="${CINEPHAGE_MOVIES:-}" ;;
 			tv) given="${CINEPHAGE_TV:-}" ;;
+			music) given="${CINEPHAGE_MUSIC:-}" ;;
 			*) given="${CINEPHAGE_DOWNLOADS:-}" ;;
 		esac
 		[ -n "$given" ] || [ "${CINEPHAGE_YES:-}" != 1 ] || given="$2/$name"
@@ -839,7 +858,10 @@ ask_separate_folders() {
 			CHOICE="${given%/}"
 			check_separate_folder "$CHOICE" || stop "$M_FOLDER_INVALID" "$CHOICE: $FOLDER_PROBLEM"
 		else
-			ask_folder check_separate_folder "$2/$name" "$(separate_label "$name")"
+			label="$(separate_label "$name")"
+			# Not everyone has music: the question must not look like a duty.
+			[ "$name" != music ] || label="$M_ASK_MUSIC"
+			ask_folder check_separate_folder "$2/$name" "$label"
 		fi
 		SEPARATE_PATHS[index]="$CHOICE"
 	done
@@ -865,11 +887,11 @@ ask_media_folder() {
 		MEDIA="$CHOICE"
 		return
 	fi
-	# Still there for what has no folder of its own, such as music.
+	# Still there for what has no folder of its own, such as anime.
 	MEDIA="${MEDIA:-$USER_HOME/cinephage/media}"
 	ask_separate_folders check_media_folder "$MEDIA"
 	local index
-	for index in 0 1 2; do
+	for index in "${!SEPARATE_NAMES[@]}"; do
 		[ "${SEPARATE_PATHS[$index]}" != "$MEDIA/${SEPARATE_NAMES[$index]}" ] || SEPARATE_PATHS[index]=""
 	done
 }
@@ -878,7 +900,7 @@ ask_media_folder() {
 make_media_folders() {
 	local index path
 	make_folder "$MEDIA" && make_folder "$MEDIA/downloads" || return 1
-	for index in 0 1 2; do
+	for index in "${!SEPARATE_NAMES[@]}"; do
 		path="${SEPARATE_PATHS[$index]}"
 		[ -n "$path" ] || continue
 		make_folder "$path" && make_folder "$MEDIA/${SEPARATE_NAMES[$index]}" || return 1
@@ -889,9 +911,9 @@ make_media_folders() {
 describe_media() {
 	local index path
 	MEDIA_ROWS=("$M_SUMMARY_FOLDER" "$MEDIA")
-	[ -n "${SEPARATE_PATHS[0]}${SEPARATE_PATHS[1]}${SEPARATE_PATHS[2]}" ] || return 0
+	[ -n "$(printf %s "${SEPARATE_PATHS[@]}")" ] || return 0
 	MEDIA_ROWS=()
-	for index in 0 1 2; do
+	for index in "${!SEPARATE_NAMES[@]}"; do
 		path="${SEPARATE_PATHS[$index]:-$MEDIA/${SEPARATE_NAMES[$index]}}"
 		MEDIA_ROWS+=("$(separate_label "${SEPARATE_NAMES[$index]}")" "$path")
 	done
@@ -1381,7 +1403,7 @@ prepare_mounts() {
 		/*) mount_folder "$MEDIA" /data ;;
 		*) MOUNTS+=(--mp0 "$MEDIA,mp=/data") ;;
 	esac
-	for index in 0 1 2; do
+	for index in "${!SEPARATE_NAMES[@]}"; do
 		path="${SEPARATE_PATHS[$index]}"
 		[ -z "$path" ] || mount_folder "$path" "/data/${SEPARATE_NAMES[$index]}"
 	done
@@ -1676,7 +1698,8 @@ main() {
 		quietly "$M_PREPARING" "${DOCKER[@]}" run --rm --entrypoint node --user "$RUN_UID:$RUN_GID" \
 			--volume "$FOLDER:/out" "$image" \
 			scripts/install-stack.js generate --media "$MEDIA" \
-			--movies "${SEPARATE_PATHS[0]}" --tv "${SEPARATE_PATHS[1]}" --downloads "${SEPARATE_PATHS[2]}" --client "$CLIENT" --server "$SERVER" \
+			--movies "${SEPARATE_PATHS[0]}" --tv "${SEPARATE_PATHS[1]}" \
+			--music "${SEPARATE_PATHS[2]}" --downloads "${SEPARATE_PATHS[3]}" --client "$CLIENT" --server "$SERVER" \
 			--timezone "$(time_zone)" --busy "$(busy_ports)" --puid "$RUN_UID" --pgid "$RUN_GID" \
 			--storage "$KEPT_IN" --image "$image" || stop "$M_STEP_FAILED"
 		SETTINGS=(cat "$FOLDER/.env")

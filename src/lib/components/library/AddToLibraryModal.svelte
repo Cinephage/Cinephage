@@ -257,9 +257,20 @@
 		collection?.parts?.filter((p) => !p.inLibrary && p.id !== tmdbId) ?? []
 	);
 
-	const willBeMonitored = $derived(mediaType === 'tv' ? monitorType !== 'none' : monitored);
+	// Seasons can be ticked by hand whatever the monitor type. Without a season
+	// list there is nothing to tick, and the monitor type decides alone.
+	const pickedSeasons = $derived(
+		mediaType === 'tv' && seasons.length > 0 ? Array.from(monitoredSeasons) : undefined
+	);
 
-	const willSearchOnAdd = $derived(searchOnAdd);
+	const willBeMonitored = $derived(
+		mediaType === 'tv' ? monitorType !== 'none' || !!pickedSeasons?.length : monitored
+	);
+
+	const willSearchOnAdd = $derived(
+		searchOnAdd &&
+			(mediaType !== 'tv' || (pickedSeasons ? pickedSeasons.length > 0 : monitorType !== 'none'))
+	);
 
 	$effect(() => {
 		if (open) {
@@ -700,7 +711,7 @@
 						monitorSpecials,
 						seriesType,
 						seasonFolder,
-						monitoredSeasons: Array.from(monitoredSeasons)
+						monitoredSeasons: pickedSeasons
 					})) as unknown as {
 				success: boolean;
 				id?: string;
@@ -935,9 +946,14 @@
 	<div class="modal-action mt-6 border-t border-base-300 pt-4">
 		<button class="btn btn-ghost" onclick={handleClose} disabled={isSubmitting}> Cancel </button>
 		<button
-			class="btn btn-outline"
-			class:hidden={mediaType === 'music' ||
-				(mediaType === 'movie' && addEntireCollection && missingCollectionMovies.length > 0)}
+			class={[
+				'btn btn-outline',
+				{
+					hidden:
+						mediaType === 'music' ||
+						(mediaType === 'movie' && addEntireCollection && missingCollectionMovies.length > 0)
+				}
+			]}
 			title="Add without searching automatically, then pick a release yourself"
 			onclick={() => handleSubmit(true)}
 			disabled={isLoading || isSubmitting || filteredRootFolders.length === 0}

@@ -61,9 +61,9 @@
 				</div>
 				<div class="flex flex-wrap gap-1.5">
 					{#each visibleActiveFilterEntries as [key, value] (key)}
-						{@const option = filterOptions
-							.find((f) => f.key === key)
-							?.options.find((o) => o.value === value)}
+						{const option = $derived(
+							filterOptions.find((f) => f.key === key)?.options.find((o) => o.value === value)
+						)}
 						{#if option}
 							<span class="badge badge-sm badge-primary">{option.label}</span>
 						{/if}

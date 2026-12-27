@@ -36,7 +36,7 @@
 	>
 		<div class="flex items-stretch justify-around">
 			{#each actions as action (action.key)}
-				{@const Icon = action.icon}
+				{const Icon = $derived(action.icon)}
 				{#if action.dropdown?.length}
 					<!-- Its own small menu, not the catch-all "More" sheet - the same
 					     choice the desktop dropdown opens. -->
@@ -57,7 +57,7 @@
 							class="dropdown-content menu z-50 mb-2 ml-2 w-52 rounded-box border border-base-content/10 bg-base-200 p-2 shadow-lg"
 						>
 							{#each action.dropdown as entry (entry.key)}
-								{@const MenuIcon = entry.icon}
+								{const MenuIcon = $derived(entry.icon)}
 								<li>
 									<button
 										disabled={entry.disabled || entry.busy}
@@ -105,7 +105,7 @@
 						class="dropdown-content menu z-50 mr-2 mb-2 w-52 rounded-box border border-base-content/10 bg-base-200 p-2 shadow-lg"
 					>
 						{#each menu as entry (entry.key)}
-							{@const MenuIcon = entry.icon}
+							{const MenuIcon = $derived(entry.icon)}
 							<li>
 								{#if entry.href}
 									<a href={entry.href} target="_blank" rel="noreferrer">

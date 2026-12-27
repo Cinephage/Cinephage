@@ -22,7 +22,8 @@ export type RejectionType =
 	| 'upgrades_disabled'
 	| 'pending_delay'
 	| 'missing_required_format'
-	| 'desired_quality';
+	| 'desired_quality'
+	| 'not_monitored';
 
 export interface ReleaseInfo {
 	title: string;
@@ -136,6 +137,13 @@ export interface GrabDecisionOptions {
 	grabReason?: GrabReason;
 	/** Why to judge by score alone, also when the existing file lacks a wanted audio language. */
 	ignoreAudioGap?: string;
+	/**
+	 * Take nothing for a title or for episodes that are not monitored at the
+	 * moment of the grab. A search knows what was monitored when it started, and
+	 * can run for minutes. Not set by the searches a person starts by hand, which
+	 * may be for something that is not monitored.
+	 */
+	requireMonitored?: boolean;
 	/** Skip the delay stage - used when processing a release that has already waited its delay period */
 	skipDelay?: boolean;
 }

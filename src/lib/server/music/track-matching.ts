@@ -26,6 +26,8 @@ export interface AudioFileRef {
 	title: string | null;
 	/** File name without its directory, used when tags are missing. */
 	fileName: string;
+	/** The file is named after the download, so a number in it is no track number. */
+	releaseNamed?: boolean;
 }
 
 /** Common normalisation: case, accents-free-ish punctuation, leading zeros gone. */
@@ -151,7 +153,8 @@ export function matchFilesToTracks(
 	const pending: AudioFileRef[] = [];
 	for (const file of files) {
 		const disc = file.discNumber ?? 1;
-		const numbers = file.trackNumber ?? parseFileName(file.fileName).trackNumber;
+		const numbers =
+			file.trackNumber ?? (file.releaseNamed ? null : parseFileName(file.fileName).trackNumber);
 		if (
 			numbers === null ||
 			!take(file, (t) => (t.discNumber ?? 1) === disc && t.trackNumber === numbers)

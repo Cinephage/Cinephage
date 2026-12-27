@@ -138,8 +138,10 @@
 						<input
 							id="m3u-url"
 							type="url"
-							class="input-bordered input w-full pr-8 input-sm"
-							class:input-error={url.length > 0 && !isUrlValid()}
+							class={[
+								'input-bordered input w-full pr-8 input-sm',
+								{ 'input-error': url.length > 0 && !isUrlValid() }
+							]}
 							value={url}
 							oninput={(e) => onUrlChange(e.currentTarget.value)}
 							placeholder={m.livetv_form_m3u_m3uUrlPlaceholder()}
@@ -201,8 +203,10 @@
 						<input
 							id="epg-url"
 							type="url"
-							class="input-bordered input w-full pr-8 input-sm"
-							class:input-error={epgUrl.length > 0 && !isEpgUrlValid()}
+							class={[
+								'input-bordered input w-full pr-8 input-sm',
+								{ 'input-error': epgUrl.length > 0 && !isEpgUrlValid() }
+							]}
 							value={epgUrl}
 							oninput={(e) => onEpgUrlChange(e.currentTarget.value)}
 							placeholder={m.livetv_form_m3u_epgUrlPlaceholder()}
@@ -240,8 +244,10 @@
 						<input
 							id="epg-url"
 							type="url"
-							class="input-bordered input w-full pr-8 input-sm"
-							class:input-error={epgUrl.length > 0 && !isEpgUrlValid()}
+							class={[
+								'input-bordered input w-full pr-8 input-sm',
+								{ 'input-error': epgUrl.length > 0 && !isEpgUrlValid() }
+							]}
 							value={epgUrl}
 							oninput={(e) => onEpgUrlChange(e.currentTarget.value)}
 							placeholder={m.livetv_form_m3u_epgUrlPlaceholder()}

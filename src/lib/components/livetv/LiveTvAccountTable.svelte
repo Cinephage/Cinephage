@@ -199,11 +199,11 @@
 	<!-- Mobile cards -->
 	<div class="space-y-3 sm:hidden">
 		{#each accounts as account (account.id)}
-			{@const status = getStatusBadge(account)}
-			{@const syncStatus = getSyncStatusBadge(account)}
-			{@const providerBadge = getProviderBadge(account.providerType)}
-			{@const providerUrl = getProviderUrl(account)}
-			{@const ProviderIcon = providerBadge.icon}
+			{const status = $derived(getStatusBadge(account))}
+			{const syncStatus = $derived(getSyncStatusBadge(account))}
+			{const providerBadge = $derived(getProviderBadge(account.providerType))}
+			{const providerUrl = $derived(getProviderUrl(account))}
+			{const ProviderIcon = $derived(providerBadge.icon)}
 			<div class="rounded-xl border border-base-300 bg-base-100 p-3">
 				<div class="mb-3 flex items-start justify-between gap-3">
 					<div class="flex min-w-0 items-center gap-3">
@@ -359,11 +359,11 @@
 			</thead>
 			<tbody>
 				{#each accounts as account (account.id)}
-					{@const status = getStatusBadge(account)}
-					{@const syncStatus = getSyncStatusBadge(account)}
-					{@const providerBadge = getProviderBadge(account.providerType)}
-					{@const providerUrl = getProviderUrl(account)}
-					{@const ProviderIcon = providerBadge.icon}
+					{const status = $derived(getStatusBadge(account))}
+					{const syncStatus = $derived(getSyncStatusBadge(account))}
+					{const providerBadge = $derived(getProviderBadge(account.providerType))}
+					{const providerUrl = $derived(getProviderUrl(account))}
+					{const ProviderIcon = $derived(providerBadge.icon)}
 					<tr class="hover">
 						<td>
 							<div class="flex items-center gap-3">

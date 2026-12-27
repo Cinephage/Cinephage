@@ -272,9 +272,10 @@
 
 			{#if testResult}
 				<div
-					class="mt-3 flex items-center gap-2 text-sm"
-					class:text-success={testResult.matched}
-					class:text-warning={!testResult.matched}
+					class={[
+						'mt-3 flex items-center gap-2 text-sm',
+						{ 'text-success': testResult.matched, 'text-warning': !testResult.matched }
+					]}
 				>
 					{#if testResult.matched}
 						<Check class="h-4 w-4" />

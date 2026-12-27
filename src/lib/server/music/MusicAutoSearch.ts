@@ -104,6 +104,7 @@ export async function autoSearchAlbum(
 				[...new Set([...trackerCandidates, ...search.candidates])].filter(
 					(candidate) =>
 						candidate.accepted === false &&
+						!candidate.anotherArtist &&
 						releaseMatchesAlbum(album.title, candidate.title, album.artistName)
 				)
 			);

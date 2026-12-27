@@ -112,10 +112,12 @@
 	<!-- Category accordions -->
 	<div class="space-y-2">
 		{#each FORMAT_CATEGORY_ORDER as category (category)}
-			{@const scores = filteredScores.get(category) || []}
+			{const scores = $derived(filteredScores.get(category) || [])}
 			{#if scores.length > 0}
-				{@const nonZeroCount = countNonZeroScores(scores)}
-				{@const requiredCount = scores.filter((e) => requiredFormatIds.has(e.formatId)).length}
+				{const nonZeroCount = $derived(countNonZeroScores(scores))}
+				{const requiredCount = $derived(
+					scores.filter((e) => requiredFormatIds.has(e.formatId)).length
+				)}
 				<div class="rounded-lg border border-base-300 bg-base-100">
 					<!-- Category header -->
 					<button
@@ -171,10 +173,10 @@
 						<div class="border-t border-base-300">
 							<div class="max-h-80 divide-y divide-base-200 overflow-y-auto">
 								{#each scores as entry (entry.formatId)}
-									{@const isRequired = requiredFormatIds.has(entry.formatId)}
+									{const isRequired = $derived(requiredFormatIds.has(entry.formatId))}
 									<div class="hover:bg-base-50 flex items-center gap-3 px-4 py-2">
 										<!-- Format name -->
-										<span class="min-w-0 flex-1 truncate" class:font-medium={entry.score !== 0}>
+										<span class={['min-w-0 flex-1 truncate', { 'font-medium': entry.score !== 0 }]}>
 											{(m as unknown as Record<string, () => string>)[
 												`format_${entry.formatId}`
 											]?.() || entry.formatName}
@@ -187,8 +189,10 @@
 										<!-- Score input -->
 										<input
 											type="number"
-											class="input-bordered input w-20 text-right font-mono input-xs"
-											class:input-primary={entry.score !== 0}
+											class={[
+												'input-bordered input w-20 text-right font-mono input-xs',
+												{ 'input-primary': entry.score !== 0 }
+											]}
 											value={entry.score}
 											disabled={readonly}
 											oninput={(e) => handleScoreInput(entry.formatId, e.currentTarget.value)}

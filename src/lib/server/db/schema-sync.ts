@@ -309,8 +309,10 @@ import {
  * Version 236: grab_reason on download_queue, download_history and pending_releases - why a
  *   release was grabbed - and download_history.is_upgrade.
  * Version 237: user_hidden_libraries - the libraries an admin hides from an account.
+ * Version 238: scoring_profiles.accepted_format_ids - formats whose score came with an app
+ *   update an admin accepted.
  */
-export const CURRENT_SCHEMA_VERSION = 237;
+export const CURRENT_SCHEMA_VERSION = 238;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -425,6 +427,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"music_min_size_mb" real,
 		"music_max_size_mb" real,
 		"music_upgrade_until" integer,
+		"accepted_format_ids" text,
 		"created_at" text,
 		"updated_at" text
 	)`,

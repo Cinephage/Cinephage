@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import LockedEye from '#lib/components/ui/LockedEye.svelte';
 	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import {
@@ -67,10 +68,10 @@
 
 <ul class="space-y-2">
 	{#each albums as album (album.id)}
-		{@const open = openAlbumId === album.id}
-		{@const busy = busyAlbumIds.has(album.id)}
-		{@const progress = trackProgress(album)}
-		{@const partiallyMonitored = isAlbumPartiallyMonitored(album)}
+		{const open = $derived(openAlbumId === album.id)}
+		{const busy = $derived(busyAlbumIds.has(album.id))}
+		{const progress = $derived(trackProgress(album))}
+		{const partiallyMonitored = $derived(isAlbumPartiallyMonitored(album))}
 		<li class="overflow-hidden rounded-xl border border-base-content/10 bg-base-100">
 			<div class="flex items-center gap-2 p-3">
 				<button
@@ -180,7 +181,7 @@
 				{/if}
 
 				{#if onRemove || album.id}
-					<div class="dropdown dropdown-end" use:viewportDropdown>
+					<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 						<div tabindex="0" role="button" class="btn btn-ghost btn-xs">
 							<MoreVertical class="h-4 w-4" />
 						</div>

@@ -61,7 +61,7 @@
 
 				<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
 					{#each section.folders as folder (folder.id)}
-						{@const KindIcon = ROOT_FOLDER_KIND_ICON[folder.mediaType] ?? Folder}
+						{const KindIcon = $derived(ROOT_FOLDER_KIND_ICON[folder.mediaType] ?? Folder)}
 						<div class="card bg-base-200 shadow-sm">
 							<div class="card-body p-4">
 								<div class="flex items-start justify-between gap-3">

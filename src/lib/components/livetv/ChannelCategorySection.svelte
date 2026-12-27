@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { withBase } from '#lib/paths.js';
 	import {
 		ChevronRight,
@@ -216,7 +217,7 @@
 		<!-- Mobile cards -->
 		<div class="space-y-3 sm:hidden">
 			{#each channels as channel, index (channel.id)}
-				{@const nowNext = epgData.get(channel.channelId)}
+				{const nowNext = $derived(epgData.get(channel.channelId))}
 				<div
 					class="rounded-xl bg-base-200 p-3 transition-colors
 						{isDragging && draggedItemId === channel.id ? 'bg-base-300/70' : ''}
@@ -244,7 +245,7 @@
 						</div>
 						{#if channel.displayLogo && !failedLogoIds.has(channel.id)}
 							<img
-								use:trackLogoError={channel.id}
+								{@attach fromAction(trackLogoError, () => channel.id)}
 								src={withBase(channel.displayLogo)}
 								alt={channel.displayName}
 								class="h-10 w-10 rounded bg-base-100 object-contain"

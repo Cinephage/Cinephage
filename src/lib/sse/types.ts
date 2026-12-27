@@ -99,7 +99,8 @@ export interface SSEHeartbeatEvent {
  * Default SSE configuration values
  */
 export const DEFAULT_SSE_OPTIONS: Required<SSEOptions> = {
-	maxRetries: 10,
+	// A page left open must recover by itself however long the server was away.
+	maxRetries: Infinity,
 	baseDelay: 1000,
 	maxDelay: 30000,
 	pauseOnHidden: true,

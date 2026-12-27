@@ -142,8 +142,8 @@
 		<!-- Mobile cards -->
 		<div class="space-y-2 sm:hidden">
 			{#each filteredLineup as channel (channel.id)}
-				{@const epg = epgData.get(channel.channelId)}
-				{@const status = getEpgStatus(channel, epg)}
+				{const epg = $derived(epgData.get(channel.channelId))}
+				{const status = $derived(getEpgStatus(channel, epg))}
 				<div class="rounded-xl border border-base-content/10 bg-base-100 p-3">
 					<div class="flex items-start gap-3">
 						{#if channel.displayLogo}
@@ -250,8 +250,8 @@
 				</thead>
 				<tbody>
 					{#each filteredLineup as channel (channel.id)}
-						{@const epg = epgData.get(channel.channelId)}
-						{@const status = getEpgStatus(channel, epg)}
+						{const epg = $derived(epgData.get(channel.channelId))}
+						{const status = $derived(getEpgStatus(channel, epg))}
 						<tr class="hover">
 							<td>
 								{#if channel.displayLogo}

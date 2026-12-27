@@ -7,7 +7,7 @@
 	import type { ScoringProfile, ScoringProfileFormData } from '#lib/types/profile.js';
 	import type { UICustomFormat } from '#lib/types/format.js';
 	import type { CustomFormatFormData } from '#lib/components/formats/index.js';
-	import { ProfileList, ProfileModal } from '#lib/components/profiles/index.js';
+	import { NewScoresNotice, ProfileList, ProfileModal } from '#lib/components/profiles/index.js';
 	import { FormatList, CustomFormatModal } from '#lib/components/formats/index.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
@@ -382,8 +382,7 @@
 			aria-selected={activeTab === 'profiles'}
 			aria-controls="quality-tabpanel"
 			tabindex={focusableTab === 'profiles' ? 0 : -1}
-			class="tab gap-2"
-			class:tab-active={activeTab === 'profiles'}
+			class={['tab gap-2', { 'tab-active': activeTab === 'profiles' }]}
 			onclick={() => setTab('profiles')}
 		>
 			<Sliders class="h-4 w-4" aria-hidden="true" />
@@ -397,8 +396,7 @@
 			aria-selected={activeTab === 'formats'}
 			aria-controls="quality-tabpanel"
 			tabindex={focusableTab === 'formats' ? 0 : -1}
-			class="tab gap-2"
-			class:tab-active={activeTab === 'formats'}
+			class={['tab gap-2', { 'tab-active': activeTab === 'formats' }]}
 			onclick={() => setTab('formats')}
 		>
 			<Layers class="h-4 w-4" aria-hidden="true" />
@@ -412,8 +410,7 @@
 			aria-selected={activeTab === 'delay-profiles'}
 			aria-controls="quality-tabpanel"
 			tabindex={focusableTab === 'delay-profiles' ? 0 : -1}
-			class="tab gap-2"
-			class:tab-active={activeTab === 'delay-profiles'}
+			class={['tab gap-2', { 'tab-active': activeTab === 'delay-profiles' }]}
 			onclick={() => setTab('delay-profiles')}
 		>
 			<Clock class="h-4 w-4" aria-hidden="true" />
@@ -435,6 +432,9 @@
 					{m.settings_quality_profilesDescription()}
 				</p>
 			</div>
+			{#each data.newScores as offer (offer.profileId)}
+				<NewScoresNotice {offer} />
+			{/each}
 			<ProfileList
 				profiles={data.profiles}
 				onAdd={openAddProfileModal}

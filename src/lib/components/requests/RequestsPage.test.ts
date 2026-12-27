@@ -29,6 +29,13 @@ vi.mock('#lib/api/requests.js', () => ({
 	listNotifications: vi.fn(async () => ({ notifications: [], unreadCount: 0 })),
 	markNotificationsRead: vi.fn()
 }));
+vi.mock('$app/env', () => ({ browser: true, dev: false }));
+vi.mock('$app/navigation', () => ({
+	goto: vi.fn(),
+	beforeNavigate: vi.fn(),
+	afterNavigate: (callback: (navigation: object) => void) =>
+		queueMicrotask(() => callback({ shallow: false, type: 'enter' }))
+}));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
 vi.mock('#lib/stores/toast.svelte.js', () => ({
 	toasts: { success: vi.fn(), error: toastError, warning: vi.fn(), info: vi.fn() }
@@ -37,23 +44,33 @@ vi.mock('#lib/stores/toast.svelte.js', () => ({
 import RequestsPage from '../../../routes/requests/+page.svelte';
 
 const streams: FakeEventSource[] = [];
-class FakeEventSource {
+class FakeEventSource extends EventTarget {
+	static readonly OPEN = 1;
+	opened = false;
 	closed = false;
-	private listener: ((event: { data: string }) => void) | undefined;
 	constructor(readonly url: string) {
+		super();
 		streams.push(this);
+		setTimeout(() => {
+			this.opened = true;
+			this.dispatchEvent(new Event('open'));
+		});
 	}
-	addEventListener(_name: string, listener: (event: { data: string }) => void) {
-		this.listener = listener;
+	/** The stream asked for through the tab's shared connection. */
+	get stream() {
+		return new URL(this.url, 'http://localhost').searchParams.get('stream');
 	}
 	close() {
 		this.closed = true;
 	}
 	emit(requestId: string) {
-		this.listener?.({ data: JSON.stringify({ requestId }) });
+		const data = JSON.stringify({ requestId });
+		this.dispatchEvent(new MessageEvent('0:requests:refresh', { data }));
 	}
 }
-const openStreams = () => streams.filter((s) => !s.closed);
+const openStreams = () => streams.filter((s) => s.opened && !s.closed);
+const listensTo = (stream: string) =>
+	waitFor(() => expect(openStreams().map((s) => s.stream)).toEqual([stream]));
 
 function row(id: string, own: boolean) {
 	return {
@@ -104,7 +121,7 @@ describe('requests page - mine / all', () => {
 		expect(screen.queryByRole('button', { name: 'Mine' })).toBeNull();
 		expect(screen.queryByText('Requested by')).toBeNull();
 		expect(lastQuery().scope).toBeUndefined();
-		expect(streams.map((s) => s.url)).toEqual(['/api/requests/stream']);
+		await listensTo('/api/requests/stream');
 	});
 
 	it('starts on mine, and all shows names and no actions on other rows', async () => {
@@ -128,14 +145,14 @@ describe('requests page - live updates', () => {
 	it("asks for other people's changes only while their rows are shown", async () => {
 		renderPage('user', true);
 		await screen.findByText('Own title');
-		expect(openStreams().map((s) => s.url)).toEqual(['/api/requests/stream']);
+		await listensTo('/api/requests/stream');
 
 		await fireEvent.click(screen.getByRole('button', { name: 'All', pressed: false }));
 		await screen.findByText('Other title');
-		expect(openStreams().map((s) => s.url)).toEqual(['/api/requests/stream?scope=all']);
+		await listensTo('/api/requests/stream?scope=all');
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Mine' }));
-		await waitFor(() => expect(openStreams().map((s) => s.url)).toEqual(['/api/requests/stream']));
+		await listensTo('/api/requests/stream');
 	});
 
 	it('keeps the table on screen while an event is fetched', async () => {
@@ -143,6 +160,7 @@ describe('requests page - live updates', () => {
 		await screen.findByText('Own title');
 		listRequestPage.mockReturnValue(new Promise(() => {}));
 
+		await listensTo('/api/requests/stream');
 		openStreams()[0].emit('Own title');
 
 		await waitFor(() => expect(listRequestPage).toHaveBeenCalledTimes(2));
@@ -190,6 +208,7 @@ describe('requests page - requester names', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'All' }));
 		await waitFor(() => expect(listRequestPage).toHaveBeenCalledTimes(2));
 		await screen.findByText('Own title');
+		await listensTo('/api/requests/stream');
 		openStreams()[0].emit('Own title');
 		await waitFor(() => expect(listRequestPage).toHaveBeenCalledTimes(3));
 		expect(listRequesters).toHaveBeenCalledTimes(1);

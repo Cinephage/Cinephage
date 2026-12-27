@@ -1175,9 +1175,9 @@
 				<EighthNotes class="mb-4 h-20 w-20" />
 				<p class="text-2xl font-bold">{m.music_emptyTitle()}</p>
 				<p class="mt-2">{m.music_emptyHint()}</p>
-				<button class="btn mt-6 btn-primary" onclick={() => (addOpen = true)}>
-					{m.music_addMusic()}
-				</button>
+				<a href={resolvePath('/discover?type=music')} class="btn mt-6 btn-primary">
+					{m.music_discoverMusic()}
+				</a>
 			</div>
 		{:else if searching}
 			<!-- One query, every level. A section appears only when it has matches. -->

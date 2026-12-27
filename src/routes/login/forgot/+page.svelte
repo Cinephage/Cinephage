@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { withBase } from '#lib/paths.js';
 	import { AlertCircle, ArrowLeft, CheckCircle2, Mail, User } from '@lucide/svelte';
@@ -45,13 +46,13 @@
 				<form
 					method="POST"
 					class="space-y-4"
-					use:enhance={() => {
+					{@attach fromAction(enhance, () => () => {
 						submitting = true;
 						return async ({ update }) => {
 							await update({ reset: false });
 							submitting = false;
 						};
-					}}
+					})}
 				>
 					<div class="form-control">
 						<label class="label" for="identifier">

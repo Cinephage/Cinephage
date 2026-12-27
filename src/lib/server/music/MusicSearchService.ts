@@ -13,6 +13,7 @@ import {
 	calculateTitleSimilarity,
 	normalizeTitleForMatch
 } from '#lib/server/library/title-matching.js';
+import { anotherArtistInFront, type WantedMusic } from './another-artist.js';
 import { gradeMusicRelease, type MusicQualityProfile } from './parse-release.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
@@ -58,6 +59,8 @@ export interface MusicReleaseCandidate {
 	tierLabel?: string | null;
 	/** Why it was rejected, when it was. */
 	reasons?: string[];
+	/** The act in the artist's place of the name, when it is clearly another one. */
+	anotherArtist?: string | null;
 }
 
 /** Without a client there is nothing to search with, and no row to report. */
@@ -327,8 +330,11 @@ export class MusicSearchService {
 			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
 		);
 
-		const candidates = toCandidates(result.releases ?? [], profile, (release) =>
-			albumRelevance(release.title, row.title)
+		const candidates = toCandidates(
+			result.releases ?? [],
+			profile,
+			(release) => albumRelevance(release.title, row.title),
+			{ albumId, artist: row.artist, titles: [row.title] }
 		);
 		let soulseekMeta: { count: number; durationMs: number; error?: string } | null = null;
 		if (soulseek) {
@@ -439,8 +445,11 @@ export class MusicSearchService {
 			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
 		);
 
-		const candidates = toCandidates(result.releases ?? [], profile, (release) =>
-			trackRelevance(release.title, row.title, row.albumTitle)
+		const candidates = toCandidates(
+			result.releases ?? [],
+			profile,
+			(release) => trackRelevance(release.title, row.title, row.albumTitle),
+			{ albumId: row.albumId, artist: row.artist, titles: [row.albumTitle, row.title] }
 		);
 		let soulseekMeta: { count: number; durationMs: number; error?: string } | null = null;
 		if (soulseek) {
@@ -526,7 +535,11 @@ export class MusicSearchService {
 		for (const release of result.releases ?? []) {
 			const match = bestAlbumMatch(release.title, albumRows);
 			if (!match) continue;
-			const [candidate] = toCandidates([release], profile, () => match.relevance);
+			const [candidate] = toCandidates([release], profile, () => match.relevance, {
+				albumId: match.albumId,
+				artist: artistRow.name,
+				titles: [match.albumTitle]
+			});
 			if (candidate)
 				filed.push({ ...candidate, albumId: match.albumId, albumTitle: match.albumTitle });
 		}
@@ -585,7 +598,8 @@ function toCandidates(
 		publishDate?: Date | null;
 	}>,
 	profile: MusicQualityProfile,
-	relevanceOf: (release: { title: string }) => number
+	relevanceOf: (release: { title: string }) => number,
+	wanted: WantedMusic
 ): MusicReleaseCandidate[] {
 	return releases.map((release) => {
 		const categories = (release.categories ?? []).map(Number);
@@ -595,6 +609,7 @@ function toCandidates(
 			protocol: release.protocol ?? null,
 			categories
 		});
+		const anotherArtist = anotherArtistInFront(release.title, wanted);
 		return {
 			title: release.title,
 			guid: release.guid ?? null,
@@ -616,10 +631,16 @@ function toCandidates(
 			bitrateKbps: grade.parsed.bitrateKbps,
 			sampleRateKhz: grade.parsed.sampleRateKhz,
 			score: grade.score,
-			accepted: grade.accepted,
+			accepted: grade.accepted && !anotherArtist,
 			tierIndex: grade.tierIndex,
 			tierLabel: grade.tierLabel,
-			reasons: grade.reasons
+			reasons: anotherArtist
+				? [
+						`looks like another artist's version: the name starts with "${anotherArtist}"`,
+						...grade.reasons
+					]
+				: grade.reasons,
+			anotherArtist
 		} satisfies MusicReleaseCandidate;
 	});
 }

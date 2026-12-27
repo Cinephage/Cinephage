@@ -3634,8 +3634,8 @@
 			/>
 
 			{#if bulkProgress}
-				{@const progressPct = bulkProgress.completed + bulkProgress.failed}
-				{@const progressRemaining = bulkProgress.total - progressPct}
+				{const progressPct = $derived(bulkProgress.completed + bulkProgress.failed)}
+				{const progressRemaining = $derived(bulkProgress.total - progressPct)}
 				<div class="mt-4 rounded-lg border border-primary/30 bg-base-200 p-4">
 					<div class="mb-2 flex items-center justify-between text-sm">
 						<span class="font-medium">
@@ -3662,10 +3662,10 @@
 		{/if}
 
 		{#if step === 3 && activeUnmatchedInRoot && selectedMatch && !isMultiGroupReview}
-			{@const enrollMatch = selectedMatch}
-			{@const linkNow = activeGroup
-				? resolveUnmatchedGroupAction(activeGroup.id) === 'link'
-				: false}
+			{const enrollMatch = $derived(selectedMatch)}
+			{const linkNow = $derived(
+				activeGroup ? resolveUnmatchedGroupAction(activeGroup.id) === 'link' : false
+			)}
 			<div class="rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5">
 				<h2 class="text-lg font-semibold">{m.activity_unmatched_enrollHeading()}</h2>
 				{#if linkNow}
@@ -3801,7 +3801,7 @@
 				onContinueWithNext={continueWithNextDetected}
 			/>
 			{#if unmatchedReturnUrl}
-				{@const returnUrl = unmatchedReturnUrl}
+				{const returnUrl = $derived(unmatchedReturnUrl)}
 				<div class="mt-4 flex justify-end">
 					<button
 						class="btn btn-ghost btn-sm"

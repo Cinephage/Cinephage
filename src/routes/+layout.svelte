@@ -214,13 +214,19 @@
 		if (isLoggingOut) return;
 		isLoggingOut = true;
 		try {
-			await authClient.signOut();
+			const { error } = await authClient.signOut();
+			if (error) {
+				// The auth client reports a refusal here instead of throwing. The
+				// session is still open, so stay on the page and say why.
+				toasts.error(error.message || m.action_logoutFailed());
+				return;
+			}
 			// Drop all server-loaded state (the root layout carries user
 			// identity) before leaving the app.
 			await refreshAll();
 			await goto(resolvePath('/login'));
 		} catch {
-			// Error handled by auth client
+			toasts.error(m.action_logoutFailed());
 		} finally {
 			isLoggingOut = false;
 		}
@@ -684,13 +690,23 @@
 			.getPropertyValue('--color-base-200')
 			.trim();
 	});
+
+	// The manifest link is added after mount so it is not in the served HTML.
+	// AdGuard's "Mobile App Banners" filter strips it from that HTML, which
+	// breaks the page's styling.
+	let mounted = $state(false);
+	$effect(() => {
+		mounted = true;
+	});
 </script>
 
 <svelte:head>
 	<link rel="icon" type="image/png" href={withBase('/logo.png')} />
 	<link rel="apple-touch-icon" href={withBase('/apple-touch-icon.png')} />
-	<!-- With cookies, for the instances behind a proxy that asks for a sign-in. -->
-	<link rel="manifest" href={withBase('/manifest.webmanifest')} crossorigin="use-credentials" />
+	{#if mounted}
+		<!-- With cookies, for the instances behind a proxy that asks for a sign-in. -->
+		<link rel="manifest" href={withBase('/manifest.webmanifest')} crossorigin="use-credentials" />
+	{/if}
 	{#if headerColor}
 		<meta name="theme-color" content={headerColor} />
 	{/if}
@@ -792,17 +808,22 @@
 			<aside
 				data-sveltekit-preload-code="viewport"
 				data-dismiss-passthrough
-				class:sidebar-collapsed={!layoutState.isSidebarExpanded}
-				class="relative z-40 flex h-dvh flex-col overflow-x-visible bg-base-200 transition-[width] duration-300 ease-in-out
-		            {layoutState.isSidebarExpanded ? 'w-64' : 'w-20'}"
+				class={[
+					`relative z-40 flex h-dvh flex-col overflow-x-visible bg-base-200 transition-[width] duration-300 ease-in-out ${layoutState.isSidebarExpanded ? 'w-64' : 'w-20'}`,
+					{ 'sidebar-collapsed': !layoutState.isSidebarExpanded }
+				]}
 			>
 				<!-- Sidebar Header -->
 				<div
-					class="relative flex h-16 items-center border-b border-base-300"
-					class:px-4={layoutState.isSidebarExpanded}
-					class:px-2={!layoutState.isSidebarExpanded}
-					class:justify-between={layoutState.isSidebarExpanded}
-					class:justify-center={!layoutState.isSidebarExpanded}
+					class={[
+						'relative flex h-16 items-center border-b border-base-300',
+						{
+							'px-4': layoutState.isSidebarExpanded,
+							'px-2': !layoutState.isSidebarExpanded,
+							'justify-between': layoutState.isSidebarExpanded,
+							'justify-center': !layoutState.isSidebarExpanded
+						}
+					]}
 				>
 					{#if layoutState.isSidebarExpanded}
 						<div class="flex min-w-0 items-center gap-2">
@@ -853,10 +874,14 @@
 				     mobile header already has its own search button, and the
 				     Ctrl/Cmd+K hint here is meaningless without a keyboard. -->
 				<div
-					class="pt-2 max-lg:hidden"
-					class:px-2={layoutState.isSidebarExpanded}
-					class:flex={!layoutState.isSidebarExpanded}
-					class:justify-center={!layoutState.isSidebarExpanded}
+					class={[
+						'pt-2 max-lg:hidden',
+						{
+							'px-2': layoutState.isSidebarExpanded,
+							flex: !layoutState.isSidebarExpanded,
+							'justify-center': !layoutState.isSidebarExpanded
+						}
+					]}
 				>
 					{#if layoutState.isSidebarExpanded}
 						<button
@@ -883,12 +908,16 @@
 
 				<!-- Navigation -->
 				<div
-					class="min-h-0 grow overflow-y-auto"
-					class:px-2={layoutState.isSidebarExpanded}
-					class:pl-2={!layoutState.isSidebarExpanded}
-					class:pr-0={!layoutState.isSidebarExpanded}
-					class:pt-2={layoutState.isSidebarExpanded}
-					class:pt-1={!layoutState.isSidebarExpanded}
+					class={[
+						'min-h-0 grow overflow-y-auto',
+						{
+							'px-2': layoutState.isSidebarExpanded,
+							'pl-2': !layoutState.isSidebarExpanded,
+							'pr-0': !layoutState.isSidebarExpanded,
+							'pt-2': layoutState.isSidebarExpanded,
+							'pt-1': !layoutState.isSidebarExpanded
+						}
+					]}
 				>
 					<ul
 						class="menu flex-nowrap gap-1 {layoutState.isSidebarExpanded
@@ -899,15 +928,17 @@
 							<li class={layoutState.isSidebarExpanded ? 'w-full' : 'mx-auto w-11'}>
 								{#if item.children}
 									{#if layoutState.isSidebarExpanded}
-										{@const sectionKey = getMenuSectionKey(item)}
-										{@const isPinned = pinnedMenuSections.has(sectionKey)}
+										{const sectionKey = $derived(getMenuSectionKey(item))}
+										{const isPinned = $derived(pinnedMenuSections.has(sectionKey))}
 										<details
 											open={isItemActive(item) || expandedMenuSection === sectionKey || isPinned}
 											class="group/nav-section"
 										>
 											<summary
-												class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5"
-												class:active-nav={isItemActive(item)}
+												class={[
+													'flex w-full items-center gap-3 rounded-lg px-3 py-2.5',
+													{ 'active-nav': isItemActive(item) }
+												]}
 												onclick={(event) => {
 													event.preventDefault();
 													handleSubmenuToggle(item);
@@ -939,9 +970,10 @@
 													<li>
 														<a
 															href={buildNavHref(child.href)}
-															class="flex w-full items-center gap-3 rounded-lg px-3 py-2"
-															class:pl-8={child.isSubtype}
-															class:active={isChildActive(child)}
+															class={[
+																'flex w-full items-center gap-3 rounded-lg px-3 py-2',
+																{ 'pl-8': child.isSubtype, active: isChildActive(child) }
+															]}
 															onclick={(event) => handleNavClick(event, child.href)}
 														>
 															{#if child.icon}
@@ -958,8 +990,10 @@
 										</details>
 									{:else}
 										<button
-											class="flex w-full items-center justify-center rounded-lg px-3 py-3"
-											class:active-nav={isItemActive(item)}
+											class={[
+												'flex w-full items-center justify-center rounded-lg px-3 py-3',
+												{ 'active-nav': isItemActive(item) }
+											]}
 											onclick={() => handleCollapsedParentClick(item)}
 											title={item.label()}
 										>
@@ -967,13 +1001,17 @@
 										</button>
 									{/if}
 								{:else}
-									{@const badge = item.badge?.() ?? null}
+									{const badge = $derived(item.badge?.() ?? null)}
 									<a
 										href={buildNavHref(item.href!)}
-										class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5"
-										class:justify-center={!layoutState.isSidebarExpanded}
-										class:py-3={!layoutState.isSidebarExpanded}
-										class:active={isItemActive(item)}
+										class={[
+											'flex w-full items-center gap-3 rounded-lg px-3 py-2.5',
+											{
+												'justify-center': !layoutState.isSidebarExpanded,
+												'py-3': !layoutState.isSidebarExpanded,
+												active: isItemActive(item)
+											}
+										]}
 										title={!layoutState.isSidebarExpanded ? item.label() : ''}
 										onclick={(event) => handleNavClick(event, item.href!)}
 									>

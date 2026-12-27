@@ -7,7 +7,13 @@ import { SETUP_FOLDER_KINDS } from '#lib/setup/types.js';
 
 const foldersSchema = z.object({
 	folders: z
-		.array(z.object({ kind: z.enum(SETUP_FOLDER_KINDS), path: z.string().trim().min(1).max(4096) }))
+		.array(
+			z.object({
+				kind: z.enum(SETUP_FOLDER_KINDS),
+				path: z.string().trim().min(1).max(4096),
+				monitorFound: z.boolean().optional()
+			})
+		)
 		.min(1)
 		.max(SETUP_FOLDER_KINDS.length)
 });

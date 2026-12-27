@@ -104,11 +104,11 @@
 		<!-- Mobile cards -->
 		<div class="space-y-3 p-3 sm:hidden">
 			{#each visibleChannels as channel (channel.id)}
-				{@const excluded = isExcluded(channel.id)}
-				{@const inLineup = isInLineup(channel.id)}
-				{@const isSelected = selectedIds.has(channel.id)}
-				{@const isAdding = addingIds.has(channel.id)}
-				{@const providerBadge = getProviderBadgeInfo(channel.providerType)}
+				{const excluded = $derived(isExcluded(channel.id))}
+				{const inLineup = $derived(isInLineup(channel.id))}
+				{const isSelected = $derived(selectedIds.has(channel.id))}
+				{const isAdding = $derived(addingIds.has(channel.id))}
+				{const providerBadge = $derived(getProviderBadgeInfo(channel.providerType))}
 				<div class="rounded-xl bg-base-200 p-3 {excluded ? 'opacity-60' : ''}">
 					<div class="flex items-start gap-3">
 						{#if !isBackupMode}
@@ -219,11 +219,11 @@
 				</thead>
 				<tbody>
 					{#each visibleChannels as channel (channel.id)}
-						{@const excluded = isExcluded(channel.id)}
-						{@const inLineup = isInLineup(channel.id)}
-						{@const isSelected = selectedIds.has(channel.id)}
-						{@const isAdding = addingIds.has(channel.id)}
-						{@const providerBadge = getProviderBadgeInfo(channel.providerType)}
+						{const excluded = $derived(isExcluded(channel.id))}
+						{const inLineup = $derived(isInLineup(channel.id))}
+						{const isSelected = $derived(selectedIds.has(channel.id))}
+						{const isAdding = $derived(addingIds.has(channel.id))}
+						{const providerBadge = $derived(getProviderBadgeInfo(channel.providerType))}
 
 						<tr class={excluded ? 'bg-base-200/50 opacity-50' : ''}>
 							{#if !isBackupMode}

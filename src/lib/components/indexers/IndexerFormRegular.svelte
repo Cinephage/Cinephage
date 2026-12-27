@@ -440,8 +440,8 @@
 			</span>
 		</div>
 	{:else if hasAuthSettings && definition}
-		{@const AuthIcon = authIcon}
-		<div class="collapse rounded-lg bg-base-200" class:collapse-open={authSettingsOpen}>
+		{const AuthIcon = $derived(authIcon)}
+		<div class={['collapse rounded-lg bg-base-200', { 'collapse-open': authSettingsOpen }]}>
 			<button
 				type="button"
 				class="collapse-title flex min-h-0 items-center justify-between px-4 py-3 text-sm font-medium"
@@ -475,7 +475,7 @@
 
 	<!-- Torrent Settings (collapsible, torrent protocol only) -->
 	{#if isTorrent}
-		<div class="collapse rounded-lg bg-base-200" class:collapse-open={torrentSettingsOpen}>
+		<div class={['collapse rounded-lg bg-base-200', { 'collapse-open': torrentSettingsOpen }]}>
 			<button
 				type="button"
 				class="collapse-title flex min-h-0 items-center justify-between px-4 py-3 text-sm font-medium"
@@ -585,7 +585,7 @@
 
 	<!-- Usenet Settings (collapsible, usenet protocol only) -->
 	{#if isUsenet}
-		<div class="collapse rounded-lg bg-base-200" class:collapse-open={usenetSettingsOpen}>
+		<div class={['collapse rounded-lg bg-base-200', { 'collapse-open': usenetSettingsOpen }]}>
 			<button
 				type="button"
 				class="collapse-title flex min-h-0 items-center justify-between px-4 py-3 text-sm font-medium"
@@ -656,7 +656,7 @@
 
 	<!-- Category Restriction (Newznab/Torznab only) -->
 	{#if isNewznabLike && categoryTree.length > 0}
-		<div class="collapse rounded-lg bg-base-200" class:collapse-open={categoriesOpen}>
+		<div class={['collapse rounded-lg bg-base-200', { 'collapse-open': categoriesOpen }]}>
 			<button
 				type="button"
 				class="collapse-title flex min-h-0 items-center justify-between px-4 py-3 text-sm font-medium"
@@ -685,12 +685,15 @@
 				</div>
 				<div class="space-y-3">
 					{#each categoryTree as group (group.id)}
-						{@const childrenChecked = group.children.filter((c) => selectedIds.has(c.id)).length}
-						{@const allChildrenChecked =
+						{const childrenChecked = $derived(
+							group.children.filter((c) => selectedIds.has(c.id)).length
+						)}
+						{const allChildrenChecked = $derived(
 							group.children.length === 0
 								? selectedIds.has(group.id)
-								: childrenChecked === group.children.length}
-						{@const someChildrenChecked = childrenChecked > 0 && !allChildrenChecked}
+								: childrenChecked === group.children.length
+						)}
+						{const someChildrenChecked = $derived(childrenChecked > 0 && !allChildrenChecked)}
 						<div>
 							<!-- Parent row -->
 							<label
