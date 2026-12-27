@@ -1098,7 +1098,7 @@
 	"indexer_label_interactiveSearch": "Interactive Search",
 	"indexer_label_rejectDeadTorrents": "Reject Dead Torrents",
 	"installCount_changeLater": "You can change this later under Settings → System → General.",
-	"installCount_description": "Cinephage has no usage statistics, so we do not know how many people use it. If you agree, it sends one short message a week to api.cinephage.net. By default the message holds no identifier, no account and nothing about your library, and your IP address is not stored with the message. You can also turn on a random installation ID so repeat installs are recognized. The whole message is shown here. Without your agreement, nothing is sent.",
+	"installCount_description": "Cinephage has no usage statistics, so we do not know how many people use it. If you agree, it sends one short message a week to api.cinephage.net. It holds no account, no titles, paths or credentials, and your IP address is not stored with the message. It can include coarse counts about users, libraries, features and activity; choose which sections to include in Settings. You can also add a random installation ID. The whole message is shown here. Without your agreement, nothing is sent.",
 	"installCount_disabled": "Telemetry is off",
 	"installCount_enabled": "Telemetry is on",
 	"installCount_idDescription": "Adds a random ID for this install to the weekly message so the same install can be recognized over time. If this install is registered with Cinephage Network, the API records which ID belongs to that registration, including its email, so reports can be read together. The ID is deleted when you turn this off, and it is not your API key or Network install ID.",
@@ -7069,5 +7069,18 @@
 	"settings_ia_days": "days",
 	"settings_ia_downloadHandlingDesc": "Stalled downloads, dead torrents and automatic replacement of bad downloads.",
 	"settings_ia_statusTabMedia": "Media",
-	"settings_ia_statusTabInsights": "Insights"
+	"settings_ia_statusTabInsights": "Insights",
+	"installCount_sectionsTitle": "What the message includes",
+	"installCount_sectionsDescription": "Each section is optional. Turn off anything you do not want to share; the preview above updates to match.",
+	"installCount_sectionUsersTitle": "Users",
+	"installCount_sectionUsersDescription": "Total accounts, administrator accounts and accounts active in the last 7 days, as ranges.",
+	"installCount_sectionLibrariesTitle": "Libraries",
+	"installCount_sectionLibrariesDescription": "Number of movie, TV and music libraries, as ranges.",
+	"installCount_sectionCatalogTitle": "Catalog",
+	"installCount_sectionCatalogDescription": "Number of movies, series, episodes, albums and tracks, as ranges. No titles or paths.",
+	"installCount_sectionFeaturesTitle": "Features",
+	"installCount_sectionFeaturesDescription": "Counts of configured indexers, download clients, media servers, subtitle providers, notifications and Live TV, plus requests, watchlists, smart lists and cleanup rules, as ranges. Includes whether Cinephage Network is on.",
+	"installCount_sectionActivityTitle": "Activity",
+	"installCount_sectionActivityDescription": "Downloads completed and playback records updated in the last 7 days, as ranges. No titles, users or timestamps.",
+	"installCount_saved": "Telemetry settings saved"
 }

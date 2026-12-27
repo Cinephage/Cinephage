@@ -975,7 +975,7 @@
 	"indexer_label_interactiveSearch": "Interaktive Suche",
 	"indexer_label_rejectDeadTorrents": "Tote Torrents ablehnen",
 	"installCount_changeLater": "Sie können dies später unter Einstellungen → System → Allgemein ändern.",
-	"installCount_description": "Cinephage erfasst keine Nutzungsstatistiken, daher wissen wir nicht, wie viele Menschen es verwenden. Wenn Sie zustimmen, wird einmal pro Woche eine kurze Nachricht an api.cinephage.net gesendet. Standardmäßig enthält sie keine Kennung, kein Konto und nichts über Ihre Bibliothek, und Ihre IP-Adresse wird nicht mit der Nachricht gespeichert. Sie können zusätzlich eine Installations-ID aktivieren, damit wiederkehrende Installationen erkannt werden. Die vollständige Nachricht wird hier angezeigt. Ohne Ihre Zustimmung wird nichts gesendet.",
+	"installCount_description": "Cinephage erfasst keine Nutzungsstatistiken, daher wissen wir nicht, wie viele Menschen es verwenden. Wenn Sie zustimmen, wird einmal pro Woche eine kurze Nachricht an api.cinephage.net gesendet. Sie enthält kein Konto, keine Titel, Pfade oder Zugangsdaten, und Ihre IP-Adresse wird nicht mit der Nachricht gespeichert. Sie kann grobe Zahlen zu Nutzern, Bibliotheken, Funktionen und Aktivität enthalten; wählen Sie die Abschnitte in den Einstellungen. Sie können auch eine zufällige Installations-ID hinzufügen. Die vollständige Nachricht wird hier angezeigt. Ohne Ihre Zustimmung wird nichts gesendet.",
 	"installCount_disabled": "Telemetrie ausgeschaltet",
 	"installCount_enabled": "Telemetrie eingeschaltet",
 	"installCount_idDescription": "Fügt der wöchentlichen Nachricht eine zufällige ID für diese Installation hinzu, damit dieselbe Installation mit der Zeit erkannt werden kann. Wenn diese Installation bei Cinephage Network registriert ist, speichert die API, welche ID zu dieser Registrierung gehört, einschließlich ihrer E-Mail-Adresse, damit Berichte zusammen gelesen werden können. Die ID wird beim Ausschalten gelöscht; sie ist weder Ihr API-Schlüssel noch Ihre Network-Installations-ID.",
@@ -7069,5 +7069,18 @@
 	"settings_ia_days": "Tage",
 	"settings_ia_downloadHandlingDesc": "Stockende Downloads, tote Torrents und automatischer Ersatz fehlerhafter Downloads.",
 	"settings_ia_statusTabMedia": "Medien",
-	"settings_ia_statusTabInsights": "Einblicke"
+	"settings_ia_statusTabInsights": "Einblicke",
+	"installCount_sectionsTitle": "Inhalt der Nachricht",
+	"installCount_sectionsDescription": "Jeder Abschnitt ist optional. Schalten Sie aus, was Sie nicht teilen möchten; die Vorschau oben wird entsprechend aktualisiert.",
+	"installCount_sectionUsersTitle": "Nutzer",
+	"installCount_sectionUsersDescription": "Gesamtzahl der Konten, Administratorkonten und in den letzten 7 Tagen aktiven Konten, als Bereiche.",
+	"installCount_sectionLibrariesTitle": "Bibliotheken",
+	"installCount_sectionLibrariesDescription": "Anzahl der Film-, Serien- und Musikbibliotheken, als Bereiche.",
+	"installCount_sectionCatalogTitle": "Katalog",
+	"installCount_sectionCatalogDescription": "Anzahl von Filmen, Serien, Episoden, Alben und Titeln, als Bereiche. Keine Titel oder Pfade.",
+	"installCount_sectionFeaturesTitle": "Funktionen",
+	"installCount_sectionFeaturesDescription": "Anzahl konfigurierter Indexer, Download-Clients, Medienserver, Untertitelanbieter, Benachrichtigungen und Live-TV sowie Anfragen, Watchlists, intelligente Listen und Aufräumregeln, als Bereiche. Enthält auch, ob Cinephage Network aktiv ist.",
+	"installCount_sectionActivityTitle": "Aktivität",
+	"installCount_sectionActivityDescription": "Abgeschlossene Downloads und in den letzten 7 Tagen aktualisierte Wiedergabeeinträge, als Bereiche. Keine Titel, Nutzer oder Zeitstempel.",
+	"installCount_saved": "Telemetrie-Einstellungen gespeichert"
 }

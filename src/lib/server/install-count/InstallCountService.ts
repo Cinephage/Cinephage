@@ -1,11 +1,11 @@
 /**
- * Counts this install once a week, if an administrator agreed.
+ * Sends the weekly telemetry message, if an administrator agreed.
  *
- * The base message carries no identifier. Separately, an administrator can
- * turn on a random installation ID so repeat installs can be recognized. If
- * the install is registered with Cinephage Network, the API records which ID
- * belongs to that install. The ID is generated locally and is not the
- * Cinephage Network install ID.
+ * The base message carries install and runtime metadata. Optional sections
+ * (users, libraries, catalog, features, activity) can each be turned off.
+ * Separately, an administrator can turn on a random installation ID so repeat
+ * installs can be recognized; when the install is registered with Cinephage
+ * Network, the API records which ID belongs to that install.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -17,9 +17,15 @@ import { settings, user } from '#lib/server/db/schema.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import { getCinephageCore } from '#lib/server/cinephage/core/CinephageCore.js';
 import { getCinephageSettingsService } from '#lib/server/cinephage/settings/CinephageSettingsService.js';
-import type { InstallCountStatus } from '#lib/shared/install-count.js';
+import {
+	TELEMETRY_SCHEMA_VERSION,
+	TELEMETRY_SECTIONS,
+	type InstallCountStatus,
+	type TelemetrySection,
+	type TelemetrySections
+} from '#lib/shared/install-count.js';
 import { InstallCountOptionError, type InstallCountOptionErrorCode } from './errors.js';
-import { buildPayload } from './payload.js';
+import { buildTelemetryPayload } from './snapshot.js';
 
 const logger = createChildLogger({ module: 'InstallCount', logDomain: 'system' });
 
@@ -27,9 +33,17 @@ const COUNT_URL = 'https://api.cinephage.net/api/v1/count';
 
 // Two rows, so that a message ending just after a "no" cannot overwrite it.
 const ANSWER_KEY = 'install_count_enabled';
+const CONSENT_VERSION_KEY = 'install_count_consent_version';
 const PROGRESS_KEY = 'install_count_progress';
 const ID_ENABLED_KEY = 'install_count_id_enabled';
 const ID_KEY = 'install_count_id';
+const SECTION_KEYS: Record<TelemetrySection, string> = {
+	users: 'install_count_section_users',
+	libraries: 'install_count_section_libraries',
+	catalog: 'install_count_section_catalog',
+	features: 'install_count_section_features',
+	activity: 'install_count_section_activity'
+};
 
 const TELEMETRY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -41,7 +55,9 @@ const progressSchema = z.object({
 	sentWeek: z.string().nullable(),
 	sentAt: z.string().nullable(),
 	/** Not before this time (epoch ms). */
-	nextAt: z.number()
+	nextAt: z.number(),
+	/** Reused across retries of the same report; cleared after a 204. */
+	pendingReportId: z.string().nullable().default(null)
 });
 type Progress = z.infer<typeof progressSchema>;
 
@@ -72,10 +88,25 @@ async function deleteSetting(key: string): Promise<void> {
 }
 
 async function getAnswer(): Promise<boolean | null> {
-	const value = await readSetting(ANSWER_KEY);
+	const [value, version] = await Promise.all([
+		readSetting(ANSWER_KEY),
+		readSetting(CONSENT_VERSION_KEY)
+	]);
 	if (value === null) return null;
+	// An answer to an older report shape is not consent to the new one.
+	if (version !== String(TELEMETRY_SCHEMA_VERSION)) return null;
 	// Anything unexpected counts as a no.
 	return value === 'true';
+}
+
+async function readSections(): Promise<TelemetrySections> {
+	const entries = await Promise.all(
+		TELEMETRY_SECTIONS.map(async (section) => {
+			const raw = await readSetting(SECTION_KEYS[section]);
+			return [section, raw === null ? true : raw === 'true'] as const;
+		})
+	);
+	return Object.fromEntries(entries) as TelemetrySections;
 }
 
 async function getProgress(): Promise<Progress> {
@@ -87,7 +118,7 @@ async function getProgress(): Promise<Progress> {
 			// Unreadable: start over.
 		}
 	}
-	return { sentWeek: null, sentAt: null, nextAt: 0 };
+	return { sentWeek: null, sentAt: null, nextAt: 0, pendingReportId: null };
 }
 
 /** The first account is created when the install is first opened. */
@@ -151,46 +182,8 @@ async function clearTelemetryInstallIfRegistered(): Promise<void> {
 	}
 }
 
-export async function getInstallCountStatus(now = new Date()): Promise<InstallCountStatus> {
-	const [enabled, progress, installedAt, telemetry] = await Promise.all([
-		getAnswer(),
-		getProgress(),
-		getInstalledAt(),
-		getTelemetryState()
-	]);
-	return {
-		enabled,
-		payload: buildPayload(installedAt, now, telemetry.idEnabled ? telemetry.id : null),
-		lastSentAt: progress.sentAt,
-		idEnabled: telemetry.idEnabled
-	};
-}
-
-export async function setInstallCountEnabled(enabled: boolean): Promise<void> {
-	await writeSetting(ANSWER_KEY, String(enabled));
-}
-
-/**
- * Turn on the installation ID sent with the weekly message. This is a
- * separate opt-in from the count itself; requires an answered "yes".
- */
-export async function setInstallCountIdEnabled(enabled: boolean): Promise<void> {
+async function disableTelemetryId(): Promise<void> {
 	const telemetry = await getTelemetryState();
-
-	if (enabled) {
-		if ((await getAnswer()) !== true) {
-			throw new InstallCountOptionError(
-				'count_not_enabled',
-				'Enable the weekly count before turning on the installation ID'
-			);
-		}
-		if (telemetry.idEnabled && telemetry.id) return;
-		const id = randomUUID();
-		await writeSetting(ID_KEY, id);
-		await writeSetting(ID_ENABLED_KEY, 'true');
-		return;
-	}
-
 	// Delete the ID first: once it is gone no future report can match it.
 	await writeSetting(ID_ENABLED_KEY, 'false');
 	await deleteSetting(ID_KEY);
@@ -201,7 +194,74 @@ export async function setInstallCountIdEnabled(enabled: boolean): Promise<void> 
 	}
 }
 
-/** Sends the message when it is due. Returns true when the install was counted. */
+export async function getInstallCountStatus(now = new Date()): Promise<InstallCountStatus> {
+	const [enabled, progress, installedAt, telemetry, sections] = await Promise.all([
+		getAnswer(),
+		getProgress(),
+		getInstalledAt(),
+		getTelemetryState(),
+		readSections()
+	]);
+	const payload = await buildTelemetryPayload({
+		now,
+		installedAt,
+		installId: telemetry.idEnabled ? telemetry.id : null,
+		sections,
+		reportId: progress.pendingReportId ?? randomUUID()
+	});
+	return {
+		enabled,
+		payload,
+		lastSentAt: progress.sentAt,
+		idEnabled: telemetry.idEnabled,
+		sections
+	};
+}
+
+export async function setInstallCountEnabled(enabled: boolean): Promise<void> {
+	if (!enabled) {
+		await writeSetting(ANSWER_KEY, 'false');
+		// Withdrawing telemetry also removes the random ID and its API record.
+		await disableTelemetryId();
+		return;
+	}
+	await writeSetting(CONSENT_VERSION_KEY, String(TELEMETRY_SCHEMA_VERSION));
+	await writeSetting(ANSWER_KEY, 'true');
+}
+
+export async function setInstallCountSections(update: Partial<TelemetrySections>): Promise<void> {
+	const entries = TELEMETRY_SECTIONS.filter((section) => update[section] !== undefined).map(
+		async (section) => {
+			await writeSetting(SECTION_KEYS[section], String(update[section]));
+		}
+	);
+	await Promise.all(entries);
+}
+
+/**
+ * Turn on the installation ID sent with the weekly message. This is a
+ * separate opt-in from the main telemetry consent; requires a current yes.
+ */
+export async function setInstallCountIdEnabled(enabled: boolean): Promise<void> {
+	const telemetry = await getTelemetryState();
+
+	if (enabled) {
+		if ((await getAnswer()) !== true) {
+			throw new InstallCountOptionError(
+				'count_not_enabled',
+				'Enable telemetry before turning on the installation ID'
+			);
+		}
+		if (telemetry.idEnabled && telemetry.id) return;
+		const id = randomUUID();
+		await writeSetting(ID_KEY, id);
+		await writeSetting(ID_ENABLED_KEY, 'true');
+		return;
+	}
+	await disableTelemetryId();
+}
+
+/** Sends the message when it is due. Returns true when the report was accepted. */
 export async function sendInstallCountIfDue(now = new Date()): Promise<boolean> {
 	if ((await getAnswer()) !== true) return false;
 
@@ -210,17 +270,27 @@ export async function sendInstallCountIfDue(now = new Date()): Promise<boolean> 
 	const week = monday.toISOString().slice(0, 10);
 	if (progress.sentWeek === week || now.getTime() < progress.nextAt) return false;
 
+	const reportId = progress.pendingReportId ?? randomUUID();
 	try {
-		const [installedAt, telemetry] = await Promise.all([getInstalledAt(), getTelemetryState()]);
+		const [installedAt, telemetry, sections] = await Promise.all([
+			getInstalledAt(),
+			getTelemetryState(),
+			readSections()
+		]);
+		const payload = await buildTelemetryPayload({
+			now,
+			installedAt,
+			installId: telemetry.idEnabled ? telemetry.id : null,
+			sections,
+			reportId
+		});
 		if (telemetry.idEnabled && telemetry.id) {
 			await recordTelemetryInstallIfRegistered(telemetry.id);
 		}
 		const response = await fetch(process.env.CINEPHAGE_COUNT_URL || COUNT_URL, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(
-				buildPayload(installedAt, now, telemetry.idEnabled ? telemetry.id : null)
-			),
+			body: JSON.stringify(payload),
 			redirect: 'error',
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
 		});
@@ -229,7 +299,11 @@ export async function sendInstallCountIfDue(now = new Date()): Promise<boolean> 
 		logger.debug({ err: error }, 'Install not counted, trying again tomorrow');
 		await writeSetting(
 			PROGRESS_KEY,
-			JSON.stringify({ ...progress, nextAt: now.getTime() + DAY_MS } satisfies Progress)
+			JSON.stringify({
+				...progress,
+				nextAt: now.getTime() + DAY_MS,
+				pendingReportId: reportId
+			} satisfies Progress)
 		);
 		return false;
 	}
@@ -239,7 +313,12 @@ export async function sendInstallCountIfDue(now = new Date()): Promise<boolean> 
 	const nextAt = monday.getTime() + 7 * DAY_MS + Math.floor(Math.random() * 5 * DAY_MS);
 	await writeSetting(
 		PROGRESS_KEY,
-		JSON.stringify({ sentWeek: week, sentAt: now.toISOString(), nextAt } satisfies Progress)
+		JSON.stringify({
+			sentWeek: week,
+			sentAt: now.toISOString(),
+			nextAt,
+			pendingReportId: null
+		} satisfies Progress)
 	);
 	return true;
 }

@@ -17,9 +17,18 @@ const { PUT } = await import('./+server.js');
 
 const status: InstallCountStatus = {
 	enabled: true,
-	payload: { version: '0.19.0', install: 'docker', age: '0-1w' },
+	payload: {
+		schema_version: 1,
+		report_id: '11111111-2222-4333-8444-555555555555',
+		version: '0.19.0',
+		install: 'docker',
+		age: '0-1w',
+		platform: 'linux',
+		arch: 'x64'
+	},
 	lastSentAt: null,
-	idEnabled: false
+	idEnabled: false,
+	sections: { users: true, libraries: true, catalog: true, features: true, activity: true }
 };
 
 async function submit(user: unknown, body: unknown = { idEnabled: true }) {
@@ -53,13 +62,13 @@ describe('install count ID API', () => {
 
 	it('surfaces a refused change with its code', async () => {
 		mocks.setInstallCountIdEnabled.mockRejectedValueOnce(
-			new InstallCountOptionError('count_not_enabled', 'Enable the weekly count first')
+			new InstallCountOptionError('count_not_enabled', 'Enable telemetry first')
 		);
 		const result = await submit({ id: 'a', role: 'admin' }, { idEnabled: true });
 		expect(result.status).toBe(409);
 		expect(result.body).toEqual({
 			success: false,
-			error: 'Enable the weekly count first',
+			error: 'Enable telemetry first',
 			code: 'count_not_enabled'
 		});
 	});
