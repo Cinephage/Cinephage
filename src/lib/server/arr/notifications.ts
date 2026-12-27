@@ -197,7 +197,7 @@ export async function notifyMovieDownload(
 		eventType: 'Download',
 		instanceName: 'Cinephage',
 		isUpgrade,
-		// The paths are absolute: a media server (Silo) scans what they name.
+		// The paths are absolute: a media server scans what they name.
 		movie: {
 			title: movie.title,
 			tmdbId: movie.tmdbId,
