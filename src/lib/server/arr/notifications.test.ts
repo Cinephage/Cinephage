@@ -74,6 +74,17 @@ describe('arr-compat import notifications', () => {
 		expect(payloads().every((p) => p.isUpgrade === true)).toBe(true);
 	});
 
+	it('sends the air date of an episode as a full timestamp', async () => {
+		const episode = { episodeNumber: 1, seasonNumber: 1, title: 'Pilot', overview: null };
+		const file = { id: 7, relativePath: 'S01E01.mkv', quality: '1080p', size: 1 };
+		await notifySeriesDownload(
+			{ title: 'Show', tvdbId: 1 },
+			[{ ...episode, airDate: '2020-01-01' }],
+			file
+		);
+		expect(payloads()[0].episodes).toMatchObject([{ airDateUtc: '2020-01-01T00:00:00.000Z' }]);
+	});
+
 	it('splits episode imports and upgrades the same way', async () => {
 		const series = { title: 'Show', tvdbId: 1 };
 		const episodes = [

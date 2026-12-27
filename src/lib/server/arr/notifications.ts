@@ -13,6 +13,7 @@ import { eq, and } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { arrNotificationConfigs } from '#lib/server/db/schema.js';
 import { getOrAssignArrId, getEntityIdForArrId } from './ArrIdMappingService.js';
+import { toAirDateUtc } from './seriesShape.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'system' as const });
@@ -228,7 +229,7 @@ export async function notifySeriesDownload(
 			seasonNumber: ep.seasonNumber,
 			title: ep.title ?? '',
 			overview: ep.overview ?? '',
-			airDateUtc: ep.airDate ?? new Date().toISOString()
+			airDateUtc: toAirDateUtc(ep.airDate) ?? new Date().toISOString()
 		})),
 		episodeFile: {
 			id: episodeFile.id,

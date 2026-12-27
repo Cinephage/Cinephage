@@ -14,9 +14,9 @@
  * SeriesResource/AddSeriesOptions in Radarr/Sonarr's actual openapi.json.
  */
 
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { rootFolders, seasons } from '#lib/server/db/schema.js';
+import { episodes, rootFolders, seasons } from '#lib/server/db/schema.js';
 import { getEntityIdForArrId, getOrAssignArrId } from './ArrIdMappingService.js';
 import { buildMovieByArrId } from './movies.js';
 import { buildSeriesByArrId } from './series.js';
@@ -312,21 +312,33 @@ async function applySeasonSelection(
 		const stored = seasonRows.find((row) => row.seasonNumber === requested.seasonNumber);
 		if (!stored || !!stored.monitored === requested.monitored) continue;
 
-		const response = await fetchFn(`/api/library/seasons/${stored.id}`, {
-			method: 'PATCH',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ monitored: requested.monitored, updateEpisodes: true })
+		const failure = await updateSeason(fetchFn, stored.id, {
+			monitored: requested.monitored,
+			updateEpisodes: true
 		});
-		if (!response.ok) {
-			const responseBody = await response.json().catch(() => ({}));
-			return {
-				ok: false,
-				status: response.status,
-				body: { message: responseBody.error ?? 'Failed to update season' }
-			};
-		}
+		if (failure) return failure;
 	}
 	return null;
+}
+
+/** Returns the failure to answer with, or null when the season is updated. */
+async function updateSeason(
+	fetchFn: FetchFn,
+	seasonId: string,
+	payload: { monitored: boolean; updateEpisodes?: boolean }
+): Promise<WriteResult | null> {
+	const response = await fetchFn(`/api/library/seasons/${seasonId}`, {
+		method: 'PATCH',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(payload)
+	});
+	if (response.ok) return null;
+	const responseBody = await response.json().catch(() => ({}));
+	return {
+		ok: false,
+		status: response.status,
+		body: { message: responseBody.error ?? 'Failed to update season' }
+	};
 }
 
 /**
@@ -451,6 +463,11 @@ export async function deleteSeriesFromArr(
  * /series call above carries the season-level `monitored` flags, this one
  * covers single episodes that were unmonitored inside a season that
  * already was monitored.
+ *
+ * Silo also requests part of a season with this call alone. Sonarr then goes
+ * by the flag of the episode, but here an episode only counts as monitored
+ * while its season is (EpisodeMonitoredSpecification), so an unmonitored
+ * season is turned on with it. Its other episodes keep their flags.
  */
 export async function monitorEpisodesFromArr(
 	fetchFn: FetchFn,
@@ -476,6 +493,18 @@ export async function monitorEpisodesFromArr(
 			status: response.status,
 			body: { message: responseBody.error ?? 'Failed to monitor episodes' }
 		};
+	}
+
+	if (monitored) {
+		const offSeasons = await db
+			.selectDistinct({ id: seasons.id })
+			.from(seasons)
+			.innerJoin(episodes, eq(episodes.seasonId, seasons.id))
+			.where(and(inArray(episodes.id, episodeIds), eq(seasons.monitored, false)));
+		for (const season of offSeasons) {
+			const seasonFailure = await updateSeason(fetchFn, season.id, { monitored: true });
+			if (seasonFailure) return seasonFailure;
+		}
 	}
 
 	return { ok: true, status: 200, body: {} };

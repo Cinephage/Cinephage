@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestDb, type TestDatabase } from '../../../test/db-helper.js';
-import { downloadClients, downloadQueue, movies, series } from '#lib/server/db/schema.js';
+import { downloadClients, downloadQueue, episodes, movies, series } from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -25,7 +25,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 	initializeDatabase: vi.fn().mockResolvedValue(undefined)
 }));
 
-const { buildQueue } = await import('./queue.js');
+const { buildQueue, buildQueueDetails } = await import('./queue.js');
 
 const CLIENT_ID = 'client-1';
 const MOVIE_ID = 'movie-1';
@@ -33,6 +33,7 @@ const SERIES_ID = 'series-1';
 
 beforeEach(() => {
 	testDb.db.delete(downloadQueue).run();
+	testDb.db.delete(episodes).run();
 	testDb.db.delete(movies).run();
 	testDb.db.delete(series).run();
 	testDb.db.delete(downloadClients).run();
@@ -106,5 +107,60 @@ describe('buildQueue - never emits null for int fields real clients expect non-n
 		expect(result.records).toHaveLength(1);
 		expect(typeof result.records[0].movieId).toBe('number');
 		expect(result.records[0].movieId).not.toBeNull();
+	});
+});
+
+describe('buildQueueDetails of a series', () => {
+	function addDownload(values: Partial<typeof downloadQueue.$inferInsert>) {
+		testDb.db
+			.insert(downloadQueue)
+			.values({
+				downloadClientId: CLIENT_ID,
+				downloadId: 'dl',
+				title: 'Release',
+				seriesId: SERIES_ID,
+				...values
+			})
+			.run();
+	}
+
+	async function detailsOfSeries() {
+		const [{ seriesId }] = await buildQueueDetails('Sonarr', {});
+		return buildQueueDetails('Sonarr', { seriesId: seriesId as number });
+	}
+
+	it('lists a pack once per episode, each with its season and the size of the pack', async () => {
+		testDb.db
+			.insert(episodes)
+			.values(
+				[1, 2].map((seasonNumber) => ({
+					id: `e${seasonNumber}`,
+					seriesId: SERIES_ID,
+					seasonNumber,
+					episodeNumber: 1
+				}))
+			)
+			.run();
+		addDownload({ status: 'downloading', size: 100, progress: '0.25', episodeIds: ['e1', 'e2'] });
+
+		const records = await detailsOfSeries();
+		const pack = { downloadId: 'dl', size: 100, sizeleft: 75 };
+		expect(records).toMatchObject([
+			{ ...pack, seasonNumber: 1 },
+			{ ...pack, seasonNumber: 2 }
+		]);
+		expect(new Set(records.map((record) => record.episodeId)).size).toBe(2);
+	});
+
+	it('keeps a download whose episodes are not known', async () => {
+		addDownload({ status: 'downloading', seasonNumber: 4, episodeIds: ['deleted'] });
+		expect(await detailsOfSeries()).toMatchObject([{ downloadId: 'dl', seasonNumber: 4 }]);
+	});
+
+	it('leaves out what failed and what only seeds on after its import', async () => {
+		addDownload({ status: 'failed', downloadId: 'failed' });
+		addDownload({ status: 'seeding-imported', downloadId: 'seeding' });
+		addDownload({ status: 'seeding', downloadId: 'to-import' });
+		expect(await detailsOfSeries()).toMatchObject([{ downloadId: 'to-import' }]);
 	});
 });

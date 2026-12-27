@@ -388,3 +388,42 @@ describe('updateSeriesFromArr season selection', () => {
 		expect(monitoredSeasons()).toEqual({ 1: true, 2: false, 3: false });
 	});
 });
+
+describe('monitorEpisodesFromArr', () => {
+	const episodeFlags = () =>
+		Object.fromEntries(
+			testDb.db
+				.select()
+				.from(episodes)
+				.where(eq(episodes.seasonId, 'season-2'))
+				.all()
+				.map((row) => [row.id, !!row.monitored])
+		);
+
+	async function setMonitored(monitored: boolean, fetchFn = internalFetch) {
+		const list = await buildEpisodesForSeries({ seriesId: SERIES_ID, seasonNumber: 2 });
+		const first = list.find((episode) => episode.episodeNumber === 1)!;
+		return monitorEpisodesFromArr(fetchFn, [first.id as number], monitored);
+	}
+
+	it('turns the unmonitored season on with the episode, and nothing else in it', async () => {
+		expect((await setMonitored(true)).status).toBe(200);
+
+		expect(await isSearchedAutomatically('ep-2-1')).toBe(true);
+		expect(episodeFlags()).toEqual({ 'ep-2-1': true, 'ep-2-2': false });
+		expect(monitoredSeasons()).toEqual({ 1: true, 2: true, 3: false });
+	});
+
+	it('leaves the season alone when an episode is unmonitored', async () => {
+		await setMonitored(false);
+
+		expect(internalRequests).toEqual(['PATCH /api/library/episodes/batch']);
+		expect(monitoredSeasons()).toEqual({ 1: true, 2: false, 3: false });
+	});
+
+	it('reports a season that could not be turned on', async () => {
+		const failing = failingFetch('/api/library/seasons/', 500, 'Failed to update season');
+
+		expect(await setMonitored(true, failing)).toMatchObject({ ok: false, status: 500 });
+	});
+});

@@ -12,6 +12,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { episodes, episodeFiles } from '#lib/server/db/schema.js';
 import { getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
+import { toAirDateUtc } from './seriesShape.js';
 
 type EpisodeRow = typeof episodes.$inferSelect;
 type EpisodeFileRow = typeof episodeFiles.$inferSelect;
@@ -99,7 +100,7 @@ async function episodeToResource(
 		episodeNumber: row.episodeNumber,
 		title: row.title,
 		airDate: row.airDate,
-		airDateUtc: row.airDate,
+		airDateUtc: toAirDateUtc(row.airDate),
 		lastSearchTime: row.lastSearchTime,
 		runtime: row.runtime ?? 0,
 		overview: row.overview ?? '',

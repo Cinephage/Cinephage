@@ -25,10 +25,11 @@ import {
 } from '#lib/server/metadata/metadata-refresh.js';
 import { RenamePreviewService } from '#lib/server/library/naming/RenamePreviewService.js';
 import { db } from '#lib/server/db/index.js';
-import { movies, series, blocklist } from '#lib/server/db/schema.js';
-import { eq } from 'drizzle-orm';
+import { movies, series, episodes, blocklist } from '#lib/server/db/schema.js';
+import { and, eq } from 'drizzle-orm';
 import { getEntityIdForArrId } from './ArrIdMappingService.js';
 import { searchOnAdd } from '#lib/server/library/searchOnAdd/index.js';
+import { todayDateString } from '#lib/utils/format.js';
 import type { ArrAppName } from './systemStatus.js';
 
 const logger = createChildLogger({ module: 'ArrCompatCommand', logDomain: 'system' });
@@ -216,6 +217,35 @@ async function searchMissingEpisodesOfSeries(seriesArrIds: number[]): Promise<vo
 	}
 }
 
+/**
+ * SeasonSearch: the monitored, aired episodes of one season that have no file,
+ * as in real Sonarr. Silo sends it for each season it requests of a series
+ * that is already in the library. The missing search leaves specials out, so
+ * those of a requested season 0 are searched one by one.
+ */
+async function searchMissingEpisodesOfSeason(
+	seriesArrId: number,
+	seasonNumber: number
+): Promise<void> {
+	const seriesId = await getEntityIdForArrId('series', seriesArrId);
+	if (!seriesId) return;
+	const seasonEpisodes = await db
+		.select()
+		.from(episodes)
+		.where(and(eq(episodes.seriesId, seriesId), eq(episodes.seasonNumber, seasonNumber)));
+
+	if (seasonNumber !== 0) {
+		const episodeIds = new Set(seasonEpisodes.map((episode) => episode.id));
+		await searchOnAdd.searchForMissingEpisodes(seriesId, undefined, { episodeIds });
+		return;
+	}
+	const today = todayDateString();
+	for (const { id, monitored, hasFile, airDate } of seasonEpisodes) {
+		if (!monitored || hasFile || !airDate || airDate > today) continue;
+		await searchOnAdd.searchForEpisode({ episodeId: id });
+	}
+}
+
 async function searchTargetedEpisodes(episodeArrIds: number[]): Promise<void> {
 	for (const arrId of episodeArrIds) {
 		const entityId = await getEntityIdForArrId('episode', arrId);
@@ -281,6 +311,14 @@ export function handleCommand(
 				);
 			} else {
 				fireAndForget(name, () => monitoringSearchService.searchMissingEpisodes(), record);
+			}
+			break;
+		}
+		case 'SeasonSearch': {
+			const seriesId = toArrId(body.seriesId);
+			const seasonNumber = toArrId(body.seasonNumber);
+			if (seriesId !== null && seasonNumber !== null) {
+				fireAndForget(name, () => searchMissingEpisodesOfSeason(seriesId, seasonNumber), record);
 			}
 			break;
 		}

@@ -12,7 +12,9 @@
 
 import { db } from '#lib/server/db/index.js';
 import { downloadClients } from '#lib/server/db/schema.js';
+import { isAutoSearchGloballyPaused } from '#lib/server/monitoring/global-search-pause.js';
 import { getOrAssignArrId } from './ArrIdMappingService.js';
+import type { ArrAppName } from './systemStatus.js';
 
 // -> DownloadProtocol enum (unknown | usenet | torrent). Same convention as
 // queue.ts/blocklist.ts/history.ts: debrid is torrent-sourced content
@@ -75,4 +77,27 @@ export async function buildDownloadClients(): Promise<Record<string, unknown>[]>
 			removeFailedDownloads: false
 		}))
 	);
+}
+
+/**
+ * `config/downloadclient` - how downloads are handled once the client is done
+ * with them. Silo reads `autoRedownloadFailed` to tell whether a request whose
+ * download failed is still being worked on. Field set of
+ * DownloadClientConfigResource; Cinephage has no such settings, so these are
+ * the values of what it does.
+ */
+export async function buildDownloadClientConfig(
+	appName: ArrAppName
+): Promise<Record<string, unknown>> {
+	return {
+		id: 1,
+		downloadClientWorkingFolders: '',
+		enableCompletedDownloadHandling: true,
+		// In minutes, and 1 is the least Radarr knows; Sonarr has no such field.
+		...(appName === 'Radarr' ? { checkForFinishedDownloadInterval: 1 } : {}),
+		// A failed automatic grab is searched again, one the user picked is not
+		// (DownloadMonitorService.researchAfterFailure).
+		autoRedownloadFailed: !(await isAutoSearchGloballyPaused()),
+		autoRedownloadFailedFromInteractiveSearch: false
+	};
 }
