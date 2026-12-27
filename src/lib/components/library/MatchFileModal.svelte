@@ -6,6 +6,7 @@
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
 	import { getFileName } from '#lib/utils/format.js';
 	import { matchUnmatched } from '#lib/api/library.js';
+	import { formatEpisodeRange, parseEpisodeRange } from '#lib/utils/episode-range.js';
 	import { extractSearchYear } from '#lib/utils/search-query.js';
 	import {
 		createTmdbMatchSearch,
@@ -50,6 +51,8 @@
 	let selectedShow = $state<TmdbMatchResult | null>(null);
 	let season = $state(1);
 	let episode = $state(1);
+	/** Last episode of a file that holds several */
+	let episodeEnd = $state<number | null>(null);
 
 	// Reset state when file changes
 	$effect(() => {
@@ -60,6 +63,7 @@
 			selectedShow = null;
 			season = file.parsedSeason ?? 1;
 			episode = file.parsedEpisode ?? 1;
+			episodeEnd = null;
 			search.reset();
 		}
 	});
@@ -100,6 +104,8 @@
 		matchingId = null;
 	}
 
+	const pad = (value: number) => String(value).padStart(2, '0');
+
 	// Match to a TV episode (step 2)
 	async function matchToEpisode() {
 		if (!selectedShow) return;
@@ -110,14 +116,15 @@
 				tmdbId: selectedShow.id,
 				mediaType: 'tv',
 				season,
-				episode
+				episode,
+				...(episodeEnd !== null ? { episodeEnd } : {})
 			});
 
 			if (result.success) {
 				toasts.success(
 					m.library_matchFile_matchedToEpisode({
 						title: selectedShow.name || '',
-						episode: `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
+						episode: `S${pad(season)}E${pad(episode)}${episodeEnd ? `-E${pad(episodeEnd)}` : ''}`
 					})
 				);
 				onSuccess(file.id);
@@ -209,15 +216,28 @@
 					</label>
 					<input
 						id="episode-input"
-						type="number"
-						min="1"
+						type="text"
+						inputmode="numeric"
 						class="input-bordered input"
-						bind:value={episode}
+						class:input-error={episode < 1}
+						placeholder="1-3"
+						value={formatEpisodeRange(episode, episodeEnd)}
+						onchange={(event) => {
+							// Anything unreadable blocks the match until it is corrected
+							const range = parseEpisodeRange(event.currentTarget.value);
+							episode = range?.start ?? 0;
+							episodeEnd = range?.end ?? null;
+						}}
 					/>
+					<p class="mt-1 text-xs text-base-content/60">{m.library_import_episodeRangeHint()}</p>
 				</div>
 			</div>
 
-			<button class="btn mt-4 w-full btn-primary" onclick={matchToEpisode} disabled={isMatching}>
+			<button
+				class="btn mt-4 w-full btn-primary"
+				onclick={matchToEpisode}
+				disabled={isMatching || episode < 1}
+			>
 				{#if isMatching}
 					<Loader2 class="h-4 w-4 animate-spin" />
 				{:else}

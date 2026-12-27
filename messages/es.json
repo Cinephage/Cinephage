@@ -1210,6 +1210,7 @@
 	"library_import_trackCount": "{count} pistas",
 	"library_import_trackCountSingular": "{count} pista",
 	"library_import_episodeLabel": "Episodio",
+	"library_import_episodeRangeHint": "Un episodio (3) o un rango (1-3)",
 	"library_import_trackLabel": "Pista",
 	"library_import_trackAutoDetected": "Detectado automáticamente",
 	"library_import_trackUnmatched": "Sin asignar (omitir este archivo)",

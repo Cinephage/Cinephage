@@ -17,6 +17,7 @@
 		Step4Completion
 	} from '#lib/components/library/import/index.js';
 	import { resolvePath } from '#lib/utils/routing.js';
+	import { detectedEpisodeEnd } from '#lib/utils/episode-range.js';
 	import {
 		getRootFolders,
 		getLibraryClassificationSettings,
@@ -100,6 +101,8 @@
 		importTarget: 'new' | 'existing';
 		seasonNumber: number;
 		episodeNumber: number;
+		/** Last episode of a multi-episode file, null for a single one. */
+		episodeEnd: number | null;
 		batchSeasonOverride: number | null;
 		selectedRootFolder: string;
 		importMode: 'move' | 'copy' | 'symlink';
@@ -198,6 +201,7 @@
 
 	let seasonNumber = $state(1);
 	let episodeNumber = $state(1);
+	let episodeEnd = $state<number | null>(null);
 	let batchSeasonOverride = $state<number | null>(null);
 	let trackIdOverride = $state<string | null | undefined>(undefined);
 	let selectedRootFolder = $state('');
@@ -1006,6 +1010,7 @@
 			importTarget: initialMatch?.inLibrary ? 'existing' : 'new',
 			seasonNumber: group.parsedSeason ?? 1,
 			episodeNumber: group.parsedEpisode ?? 1,
+			episodeEnd: detectedEpisodeEnd(group.parsedEpisodes),
 			batchSeasonOverride: group.suggestedSeason ?? null,
 			selectedRootFolder: initialRootFolder ?? '',
 			importMode,
@@ -1033,6 +1038,7 @@
 		importTarget = state.importTarget;
 		seasonNumber = state.seasonNumber;
 		episodeNumber = state.episodeNumber;
+		episodeEnd = state.episodeEnd;
 		batchSeasonOverride = state.batchSeasonOverride;
 		trackIdOverride = state.trackIdOverride;
 		selectedRootFolder = state.selectedRootFolder;
@@ -1052,6 +1058,7 @@
 				importTarget,
 				seasonNumber,
 				episodeNumber,
+				episodeEnd,
 				batchSeasonOverride,
 				trackIdOverride,
 				selectedRootFolder,
@@ -1088,6 +1095,7 @@
 				importTarget,
 				seasonNumber,
 				episodeNumber,
+				episodeEnd,
 				batchSeasonOverride: nextBatchSeasonOverride,
 				selectedRootFolder,
 				importMode,
@@ -2105,7 +2113,7 @@
 
 	function getGroupEpisodeInfo(
 		group: DetectionGroup
-	): { season: number; episode: number; title?: string } | null {
+	): { season: number; episode: number; episodeEnd: number | null; title?: string } | null {
 		if (getEffectiveMediaType(group) !== 'tv') return null;
 		const state = getGroupState(group);
 		if (group.detectedFileCount > 1) return null;
@@ -2113,7 +2121,12 @@
 		const tmdbId = state.selectedMatch?.tmdbId;
 		const cacheKey = tmdbId ? `${tmdbId}-S${state.seasonNumber}` : null;
 		const title = cacheKey ? episodeTitleCache[cacheKey]?.[state.episodeNumber] : undefined;
-		return { season: state.seasonNumber, episode: state.episodeNumber, title };
+		return {
+			season: state.seasonNumber,
+			episode: state.episodeNumber,
+			episodeEnd: state.episodeEnd,
+			title
+		};
 	}
 
 	/** The real library album id a group's current match resolves to, when
@@ -2259,7 +2272,8 @@
 			...(state.selectedMediaType === 'tv' && !isBatchTv
 				? {
 						seasonNumber: state.seasonNumber,
-						episodeNumber: state.episodeNumber
+						episodeNumber: state.episodeNumber,
+						...(state.episodeEnd !== null ? { episodeEnd: state.episodeEnd } : {})
 					}
 				: {}),
 			...(state.selectedMediaType === 'tv' && isBatchTv && state.batchSeasonOverride !== null
@@ -2733,6 +2747,7 @@
 		searchQuery = '';
 		seasonNumber = 1;
 		episodeNumber = 1;
+		episodeEnd = null;
 		batchSeasonOverride = null;
 		executeResult = null;
 		executeError = null;
@@ -3512,6 +3527,7 @@
 							bind:importTarget
 							bind:seasonNumber
 							bind:episodeNumber
+							bind:episodeEnd
 							{suggestsTvFromMovie}
 							{activeReviewTvSection}
 							{activeReviewSeasonSection}

@@ -2138,6 +2138,8 @@ export const manualImportSchema = z
 		libraryId: z.string().optional(),
 		seasonNumber: z.number().int().min(0).optional(),
 		episodeNumber: z.number().int().min(1).optional(),
+		// Last episode when one file holds several, starting at episodeNumber
+		episodeEnd: z.number().int().min(1).optional(),
 		importMode: importMethodSchema.optional(),
 		// Per-import hardlink override; omitted means the global File Management
 		// setting applies (resolved at execution time). Must live in this schema:
@@ -2155,6 +2157,18 @@ export const manualImportSchema = z
 				code: z.ZodIssueCode.custom,
 				message: 'sourcePath or selectedFilePath is required',
 				path: ['sourcePath']
+			});
+		}
+		if (
+			value.episodeEnd !== undefined &&
+			(value.episodeNumber === undefined ||
+				value.episodeEnd < value.episodeNumber ||
+				value.episodeEnd - value.episodeNumber >= 50)
+		) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'episodeEnd must follow episodeNumber by fewer than 50 episodes',
+				path: ['episodeEnd']
 			});
 		}
 		if (value.mediaType === 'music' && !value.musicId) {
@@ -2513,6 +2527,7 @@ export const unmatchedMatchSchema = z
 		mediaType: z.enum(['movie', 'tv', 'music']),
 		season: z.number().int().optional(),
 		episode: z.number().int().optional(),
+		episodeEnd: z.number().int().optional(),
 		trackMapping: z
 			.record(z.string(), z.object({ discNumber: z.number().int(), trackNumber: z.number().int() }))
 			.optional(),
@@ -2558,7 +2573,9 @@ export const unmatchedSingleMatchSchema = z.object({
 	tmdbId: z.number().int(),
 	mediaType: z.enum(['movie', 'tv']),
 	season: z.number().int().optional(),
-	episode: z.number().int().optional()
+	episode: z.number().int().optional(),
+	// Last episode when the file holds several, starting at `episode`
+	episodeEnd: z.number().int().optional()
 });
 
 // ============================================================================

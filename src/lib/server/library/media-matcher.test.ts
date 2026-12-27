@@ -1595,3 +1595,63 @@ describe('collection tagging on manual match', () => {
 		expect(movie.collectionName).toBeNull();
 	});
 });
+
+describe('manual match of one file to a range of episodes (issue #994)', () => {
+	async function insertShowFile() {
+		await insertRootFolder('rf-range', '/mnt/tv-range', 'tv');
+		await insertUnmatchedFile({
+			id: 'uf-range',
+			path: '/mnt/tv-range/Sing Along (2008)/Season 1/Sing Along.mkv',
+			rootFolderId: 'rf-range',
+			mediaType: 'tv'
+		});
+		mocks.getTVShow.mockResolvedValue({
+			id: 9940,
+			name: 'Sing Along',
+			first_air_date: '2008-07-15',
+			seasons: [],
+			genres: []
+		});
+		mocks.getSeason.mockResolvedValue({
+			name: 'Season 1',
+			episodes: [1, 2, 3].map((n) => ({ episode_number: n, name: `Act ${n}` }))
+		});
+	}
+
+	it('links the file to every episode of the range', async () => {
+		await insertShowFile();
+
+		const result = await unmatchedFileService.matchFiles({
+			fileIds: ['uf-range'],
+			tmdbId: 9940,
+			mediaType: 'tv',
+			season: 1,
+			episode: 1,
+			episodeEnd: 3
+		});
+
+		expect(result.errors).toEqual([]);
+		const [file] = await testDb.db.select().from(episodeFiles);
+		const rows = await testDb.db.select().from(episodes);
+		const linked = rows.filter((row) => file.episodeIds?.includes(row.id));
+		expect(linked.map((row) => row.episodeNumber).sort()).toEqual([1, 2, 3]);
+		expect(linked.every((row) => row.hasFile)).toBe(true);
+	});
+
+	it('refuses a range with an episode that does not exist', async () => {
+		await insertShowFile();
+
+		const result = await unmatchedFileService.matchFiles({
+			fileIds: ['uf-range'],
+			tmdbId: 9940,
+			mediaType: 'tv',
+			season: 1,
+			episode: 1,
+			episodeEnd: 5
+		});
+
+		expect(result.errors[0]).toContain('no episode 4, 5');
+		expect(await testDb.db.select().from(episodeFiles)).toEqual([]);
+		expect(await unmatchedStillExists('uf-range')).toBe(true);
+	});
+});

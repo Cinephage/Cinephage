@@ -332,6 +332,7 @@ export class UnmatchedFileService {
 	async matchFiles(request: MatchRequest): Promise<BatchMatchResult> {
 		const { fileIds, tmdbId, musicId, mediaType, season, episode, episodeMapping, trackMapping } =
 			request;
+		const { episodeEnd } = request;
 		const allowMove = request.allowMove ?? true;
 		const errors: string[] = [];
 		let matched = 0;
@@ -395,10 +396,12 @@ export class UnmatchedFileService {
 					// TV show - determine season/episode
 					let fileSeason = season;
 					let fileEpisode: number | undefined;
+					let fileEpisodes: number[] | undefined;
 
 					if (episodeMapping?.[fileId]) {
 						fileSeason = episodeMapping[fileId].season;
 						fileEpisode = episodeMapping[fileId].episode;
+						fileEpisodes = episodeMapping[fileId].episodes;
 					} else {
 						fileSeason = fileSeason ?? file.parsedSeason ?? undefined;
 						fileEpisode = episode ?? file.parsedEpisode ?? undefined;
@@ -422,6 +425,13 @@ export class UnmatchedFileService {
 						}
 					}
 
+					// A range given with the request says which episodes the file holds
+					if (!fileEpisodes && episodeEnd !== undefined && fileEpisode !== undefined) {
+						const count = Math.min(episodeEnd - fileEpisode + 1, 50);
+						const first = fileEpisode;
+						if (count > 1) fileEpisodes = Array.from({ length: count }, (_, i) => first + i);
+					}
+
 					if (fileSeason === undefined || fileEpisode === undefined) {
 						const reason = `Could not determine ${fileSeason === undefined ? 'season' : 'episode'} for "${file.path}" - the filename could not be parsed and no value was provided`;
 						logger.warn(
@@ -433,7 +443,13 @@ export class UnmatchedFileService {
 						continue;
 					}
 
-					const result = await this.matchEpisodeFile(file, tmdbId, fileSeason, fileEpisode);
+					const result = await this.matchEpisodeFile(
+						file,
+						tmdbId,
+						fileSeason,
+						fileEpisode,
+						fileEpisodes
+					);
 					if (result.success) {
 						matched++;
 						mediaId = result.mediaId;
@@ -535,7 +551,9 @@ export class UnmatchedFileService {
 		file: UnmatchedFile,
 		tmdbId: number,
 		season: number,
-		episode: number
+		episode: number,
+		/** Every episode the file holds, when the caller knows */
+		episodeNumbers?: number[]
 	): Promise<{ success: boolean; mediaId?: string; error?: string }> {
 		const correlationId = file.correlationId ?? randomUUID();
 		const matchLogger = createChildLogger({ logDomain: 'scans' as const, correlationId });
@@ -562,7 +580,10 @@ export class UnmatchedFileService {
 
 			// Deliberate manual match: retire files the coverage rule says
 			// this one displaces, instead of leaving a duplicate (#627).
-			await mediaMatcherService.acceptMatch(file.id, tmdbId, 'tv', { allowReplace: true });
+			await mediaMatcherService.acceptMatch(file.id, tmdbId, 'tv', {
+				allowReplace: true,
+				episodeNumbers
+			});
 			matchLogger.info(
 				{ fileId: file.id, tmdbId, season, episode },
 				'[UnmatchedFileService] Manual episode match successful'

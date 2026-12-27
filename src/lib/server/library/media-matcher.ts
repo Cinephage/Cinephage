@@ -886,7 +886,7 @@ export class MediaMatcherService {
 		unmatchedFileId: string,
 		tmdbId: number,
 		mediaType: 'movie' | 'tv',
-		options?: { allowReplace?: boolean }
+		options?: { allowReplace?: boolean; episodeNumbers?: number[] }
 	): Promise<void> {
 		const allowReplace = options?.allowReplace ?? false;
 		const [file] = await db
@@ -1003,7 +1003,14 @@ export class MediaMatcherService {
 		if (mediaType === 'movie') {
 			await this.createMovieEntry(file, tmdbId, rootFolder, mediaInfo, allowReplace);
 		} else {
-			await this.createSeriesEntry(file, tmdbId, rootFolder, mediaInfo, allowReplace);
+			await this.createSeriesEntry(
+				file,
+				tmdbId,
+				rootFolder,
+				mediaInfo,
+				allowReplace,
+				options?.episodeNumbers
+			);
 		}
 
 		// Remove from unmatched
@@ -1482,7 +1489,9 @@ export class MediaMatcherService {
 		tmdbId: number,
 		rootFolder: typeof rootFolders.$inferSelect,
 		mediaInfo: Awaited<ReturnType<typeof mediaInfoService.extractMediaInfo>>,
-		allowReplace: boolean
+		allowReplace: boolean,
+		/** The episodes the file holds, when given; else read from its name */
+		requestedEpisodes?: number[]
 	): Promise<void> {
 		// Fetch series details and external IDs from TMDB
 		const [tmdbSeries, externalIds] = await Promise.all([
@@ -1665,6 +1674,7 @@ export class MediaMatcherService {
 		// Re-parse the filename to detect all episodes for multi-episode files (e.g. S01E01-E02).
 		// parsedEpisode only stores the first episode number, so we always re-derive the full set.
 		const allEpisodeNumbers = (() => {
+			if (requestedEpisodes?.includes(episodeNumber)) return requestedEpisodes;
 			const stem = getMediaParseStem(file.path);
 			const reparsed = parseRelease(stem);
 			const tvId = resolveTvEpisodeIdentifier({
@@ -1696,6 +1706,22 @@ export class MediaMatcherService {
 				},
 				'[MediaMatcher] Could not fetch TMDB season data'
 			);
+		}
+
+		// A range picked by hand must not create episodes that do not exist
+		if (requestedEpisodes && requestedEpisodes.length > 1) {
+			const known = new Set(tmdbSeason?.episodes?.map((e) => e.episode_number));
+			const rows = await db
+				.select({ episodeNumber: episodes.episodeNumber })
+				.from(episodes)
+				.where(and(eq(episodes.seriesId, seriesId), eq(episodes.seasonNumber, seasonNumber)));
+			for (const row of rows) known.add(row.episodeNumber);
+			const missing = requestedEpisodes.filter((n) => !known.has(n));
+			if (missing.length > 0) {
+				throw new Error(
+					`Season ${seasonNumber} has no episode ${missing.join(', ')}. Check the episode range.`
+				);
+			}
 		}
 
 		// Ensure season exists

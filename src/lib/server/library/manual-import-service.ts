@@ -169,6 +169,8 @@ interface ExecuteManualImportRequestBase {
 	libraryId?: string;
 	seasonNumber?: number;
 	episodeNumber?: number;
+	/** Last episode of a file that holds several, starting at episodeNumber */
+	episodeEnd?: number;
 	/** Override the global file management import mode for this specific import */
 	importMode?: 'move' | 'copy' | 'symlink';
 	/** Override the global "use hardlinks when possible" setting for this import */
@@ -991,7 +993,8 @@ export class ManualImportService {
 		let rootFolder: typeof rootFolders.$inferSelect;
 		const importedPaths: string[] = [];
 		const unmatchedIds: string[] = [];
-		const episodeMapping: Record<string, { season: number; episode: number }> = {};
+		const episodeMapping: Record<string, { season: number; episode: number; episodes: number[] }> =
+			{};
 		let primaryTransferMode: string | undefined;
 
 		if (request.mediaType === 'movie') {
@@ -1064,6 +1067,16 @@ export class ManualImportService {
 					);
 				}
 
+				// A range typed by hand is checked before the file is touched
+				if (request.episodeEnd != null) {
+					await this.assertEpisodesExist(
+						request.tmdbId,
+						fileMapping.seasonNumber,
+						fileMapping.episodeNumbers,
+						tvContext.existingSeriesDbId
+					);
+				}
+
 				const primaryEpisodeNumber = fileMapping.episodeNumbers[0];
 				const episodeMeta = await this.getEpisodeMetaCached(
 					request.tmdbId,
@@ -1122,7 +1135,8 @@ export class ManualImportService {
 				unmatchedIds.push(unmatchedId);
 				episodeMapping[unmatchedId] = {
 					season: fileMapping.seasonNumber,
-					episode: primaryEpisodeNumber
+					episode: primaryEpisodeNumber,
+					episodes: fileMapping.episodeNumbers
 				};
 			}
 		}
@@ -1992,11 +2006,16 @@ export class ManualImportService {
 			seasonHint: request.seasonNumber
 		});
 
+		const { episodeNumber: first, episodeEnd: last = first } = request;
+		const requested =
+			first != null
+				? Array.from({ length: (last ?? first) - first + 1 }, (_, i) => first + i)
+				: null;
+
 		if (resolved?.numbering === 'standard') {
 			return {
 				seasonNumber: request.seasonNumber ?? resolved.seasonNumber,
-				episodeNumbers:
-					request.episodeNumber != null ? [request.episodeNumber] : resolved.episodeNumbers
+				episodeNumbers: requested ?? resolved.episodeNumbers
 			};
 		}
 
@@ -2006,8 +2025,38 @@ export class ManualImportService {
 
 		return {
 			seasonNumber: request.seasonNumber ?? 1,
-			episodeNumbers: request.episodeNumber != null ? [request.episodeNumber] : [1]
+			episodeNumbers: requested ?? [1]
 		};
+	}
+
+	/** Refuse episode numbers that neither the library nor TMDB knows. */
+	private async assertEpisodesExist(
+		tmdbId: number,
+		seasonNumber: number,
+		episodeNumbers: number[],
+		existingSeriesDbId?: string
+	): Promise<void> {
+		const known = new Set<number>();
+		if (existingSeriesDbId) {
+			const rows = await db
+				.select({ episodeNumber: episodes.episodeNumber })
+				.from(episodes)
+				.where(
+					and(eq(episodes.seriesId, existingSeriesDbId), eq(episodes.seasonNumber, seasonNumber))
+				);
+			for (const row of rows) known.add(row.episodeNumber);
+		}
+		if (!episodeNumbers.every((n) => known.has(n))) {
+			const season = await tmdb.getSeason(tmdbId, seasonNumber).catch(() => null);
+			for (const episode of season?.episodes ?? []) known.add(episode.episode_number);
+		}
+
+		const missing = episodeNumbers.filter((n) => !known.has(n));
+		if (missing.length > 0) {
+			throw new Error(
+				`Season ${seasonNumber} has no episode ${missing.join(', ')}. Check the episode range.`
+			);
+		}
 	}
 
 	private async transferSourceFile(
