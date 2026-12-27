@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
+	import StatusTabs from '#lib/components/settings/StatusTabs.svelte';
 	import InsightsPanel from '#lib/components/storage/InsightsPanel.svelte';
 	import type { PageData } from './$types';
 
@@ -20,6 +21,7 @@
 	backHref="/settings/monitoring/status"
 	backLabel={m.nav_storageMaintenance()}
 >
+	<StatusTabs active="insights" />
 	<SettingsSection title={m.common_active()}>
 		<InsightsPanel insights={activeInsights} />
 	</SettingsSection>

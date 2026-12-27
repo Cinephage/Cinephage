@@ -3,7 +3,6 @@
 	import { Plus, Search } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { getResponseErrorMessage } from '#lib/utils/http.js';
-	import type { PageData } from './$types';
 	import type { SubtitleProviderConfig } from '#lib/server/subtitles/types.js';
 	import type { ProviderDefinition } from '#lib/server/subtitles/providers/interfaces.js';
 
@@ -14,7 +13,6 @@
 	} from '#lib/components/subtitleProviders/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
-	import { SettingsPage } from '#lib/components/ui/settings/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { isBlankOrRedacted } from '#lib/shared/sensitiveSettings.js';
 	import {
@@ -44,7 +42,15 @@
 		definition?: ProviderDefinition;
 	}
 
-	let { data }: { data: PageData } = $props();
+	interface SubtitleProvidersData {
+		providers: (SubtitleProviderConfig & {
+			definitionName?: string;
+			definition?: ProviderDefinition;
+		})[];
+		definitions: ProviderDefinition[];
+	}
+
+	let { data }: { data: SubtitleProvidersData } = $props();
 
 	// Modal state
 	let modalOpen = $state(false);
@@ -483,20 +489,13 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{m.nav_subtitleProviders()}</title>
-</svelte:head>
-
-<SettingsPage
-	title={m.nav_subtitleProviders()}
-	subtitle={m.settings_integrations_subtitleProviders_subtitle()}
->
-	{#snippet actions()}
-		<button class="btn w-full gap-2 btn-primary btn-sm sm:w-auto" onclick={openAddModal}>
+<div class="space-y-4">
+	<div class="flex justify-end">
+		<button class="btn gap-2 btn-primary btn-sm" onclick={openAddModal}>
 			<Plus class="h-4 w-4" />
 			{m.settings_integrations_subtitleProviders_addProvider()}
 		</button>
-	{/snippet}
+	</div>
 
 	<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
 		<div class="form-control relative w-full sm:w-56">
@@ -572,7 +571,7 @@
 			/>
 		</div>
 	</div>
-</SettingsPage>
+</div>
 
 <!-- Add/Edit Modal -->
 <SubtitleProviderModal

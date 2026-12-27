@@ -26,6 +26,7 @@ import type {
 	PlaybackSettings
 } from '#lib/validation/schemas.js';
 import type { KindId } from '#lib/media-kinds/registry.js';
+import type { InstallCountStatus, TelemetryOmittableField } from '#lib/shared/install-count.js';
 
 import type {
 	RootFolder,
@@ -1190,6 +1191,24 @@ export async function updateSidecarSettings(
 
 export async function getSystemStatus() {
 	return apiGet<SystemStatusResponse>('/api/system/status');
+}
+
+export async function updateInstallCount(enabled: boolean): Promise<InstallCountStatus> {
+	const response = await apiPut<{ status?: InstallCountStatus }>('/api/system/install-count', {
+		enabled
+	});
+	if (!response.status) throw new Error('No telemetry status returned');
+	return response.status;
+}
+
+export async function updateInstallCountOmitted(
+	omitted: TelemetryOmittableField[]
+): Promise<InstallCountStatus> {
+	const response = await apiPut<{ status?: InstallCountStatus }>('/api/system/install-count', {
+		omitted
+	});
+	if (!response.status) throw new Error('No telemetry status returned');
+	return response.status;
 }
 
 export async function getGithubRelease() {

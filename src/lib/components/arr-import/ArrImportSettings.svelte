@@ -3,7 +3,7 @@
 	import { Loader2 } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { FormInput } from '#lib/components/ui/form/index.js';
-	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
+	import { SettingsSection } from '#lib/components/ui/settings/index.js';
 	import ArrImportForm from '#lib/components/arr-import/ArrImportForm.svelte';
 	import { getArrImportStatus, previewArrImport, startArrImport } from '#lib/api/arr-import.js';
 	import {
@@ -83,11 +83,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{m.arrImport_title()}</title>
-</svelte:head>
-
-<SettingsPage title={m.arrImport_title()} subtitle={m.arrImport_subtitle()}>
+<div class="space-y-6">
 	{#if running}
 		<SettingsSection title={m.arrImport_running({ app })} description={m.arrImport_runningHelp()}>
 			<progress
@@ -181,4 +177,4 @@
 			{/key}
 		{/if}
 	{/if}
-</SettingsPage>
+</div>

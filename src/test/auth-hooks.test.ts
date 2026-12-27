@@ -893,8 +893,8 @@ describe('hooks chain - viewer API gate', () => {
 		// /settings/.../__data.json?x-sveltekit-invalidated=0001. The pipeline
 		// gate must reject both the page and the data request.
 		const paths = [
-			'/settings/integrations/subtitle-providers',
-			'/settings/integrations/subtitle-providers/__data.json?x-sveltekit-invalidated=0001',
+			'/settings/integrations/livetv',
+			'/settings/integrations/livetv/__data.json?x-sveltekit-invalidated=0001',
 			'/livetv/channels/__data.json?x-sveltekit-invalidated=0001'
 		];
 		for (const path of paths) {

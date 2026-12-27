@@ -46,7 +46,7 @@ describe('import wait in the Searches tab', () => {
 		expect(notice.textContent).toContain('cannot be read');
 		expect(notice.textContent).toContain(m.activity_searches_importWaitPending());
 		expect(screen.getByRole('link', { name: m.nav_rootFolders() }).getAttribute('href')).toContain(
-			'/settings/library/root-folders'
+			'/settings/library/libraries?tab=folders'
 		);
 	});
 

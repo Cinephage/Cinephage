@@ -6,15 +6,21 @@ import {
 import { listNotificationAgents } from '#lib/server/notifications/core/registry.js';
 import { SUBSCRIBABLE_EVENTS } from '#lib/server/notifications/core/events.js';
 import { getLowDiskThresholdGb } from '#lib/server/notifications/core/disk-space.js';
+import { getMailServerPublic } from '#lib/server/settings/mail-server.js';
+import { getResetBaseUrl } from '#lib/server/auth/password-reset.js';
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = async ({ url, locals }) => {
 	const store = new NotificationConnectionStore();
 	const connectionId = url.searchParams.get('connection') ?? undefined;
-	const [connections, deliveries, lowDiskThresholdGb] = await Promise.all([
-		store.list(),
-		listRecentDeliveries(25, connectionId),
-		getLowDiskThresholdGb()
-	]);
+	const [connections, deliveries, lowDiskThresholdGb, mailServer, resetBaseUrl] = await Promise.all(
+		[
+			store.list(),
+			listRecentDeliveries(25, connectionId),
+			getLowDiskThresholdGb(),
+			getMailServerPublic(),
+			getResetBaseUrl()
+		]
+	);
 
 	return {
 		connections,
@@ -26,6 +32,9 @@ export const load: PageServerLoad = async ({ url }) => {
 			fields: agent.fields
 		})),
 		events: [...SUBSCRIBABLE_EVENTS],
-		lowDiskThresholdGb
+		lowDiskThresholdGb,
+		mailServer,
+		resetLinkReady: resetBaseUrl !== null,
+		adminEmail: locals.user?.email ?? ''
 	};
 };

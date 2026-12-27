@@ -4,7 +4,7 @@
 	import { browser } from '$app/env';
 	import { goto, refreshAll } from '$app/navigation';
 	import type { ReadonlyURL } from '$app/state';
-	import { ThemeSelector, LanguageSelector, UserAvatar } from '#lib/components/ui/index.js';
+	import { UserAvatar } from '#lib/components/ui/index.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import ScrollToTopButton from '#lib/components/ui/ScrollToTopButton.svelte';
 	import Toasts from '#lib/components/ui/Toasts.svelte';
@@ -38,7 +38,6 @@
 		ChevronDown,
 		Compass,
 		Library,
-		User,
 		List,
 		Radio,
 		Calendar,
@@ -51,17 +50,13 @@
 		Wifi,
 		WifiOff,
 		Loader2,
-		Puzzle,
-		FolderCog,
-		Ban,
 		Users,
-		Globe,
-		Palette,
 		Pin,
 		Inbox,
 		Bug
 	} from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { adminSectionForPath } from '#lib/components/settings/index.js';
 
 	const GITHUB_URL = 'https://github.com/Cinephage/Cinephage';
 	const DISCORD_URL = 'https://discord.gg/scGCBTSWEt';
@@ -83,6 +78,7 @@
 		icon: typeof Home;
 		children?: MenuChildItem[];
 		badge?: () => NavBadge | null;
+		match?: (url: ReadonlyURL) => boolean;
 	};
 
 	type LibraryNavItem = {
@@ -143,6 +139,7 @@
 	}
 
 	function isItemActive(item: MenuItem): boolean {
+		if (item.match) return item.match(page.url);
 		if (item.children) {
 			return item.children.some((child) => isChildActive(child));
 		}
@@ -191,23 +188,6 @@
 				// storage unavailable (blocked cookies / ETP)
 			}
 		}
-	}
-
-	function openFooterDropdownOnExpand(type: 'language' | 'theme'): void {
-		layoutState.isSidebarExpanded = true;
-		const triggerId = type === 'language' ? 'sidebar-language-trigger' : 'sidebar-theme-trigger';
-		const tryOpen = (attempt = 0) => {
-			const trigger = document.getElementById(triggerId) as HTMLElement | null;
-			if (!trigger) {
-				if (attempt < 5) {
-					setTimeout(() => tryOpen(attempt + 1), 40);
-				}
-				return;
-			}
-			trigger.focus();
-			trigger.click();
-		};
-		setTimeout(() => tryOpen(), 60);
 	}
 
 	async function handleLogout(): Promise<void> {
@@ -369,51 +349,31 @@
 				children: [
 					{ href: '/livetv/channels', label: m.nav_channels, icon: Tv },
 					{ href: '/livetv/epg', label: m.nav_epg, icon: Calendar },
-					{ href: '/livetv/recordings', label: m.nav_recordings, icon: CircleDot },
-					{ href: '/livetv/accounts', label: m.nav_accounts, icon: User }
+					{ href: '/livetv/recordings', label: m.nav_recordings, icon: CircleDot }
 				]
 			},
 			{ href: '/smartlists', label: m.nav_smartLists, icon: List },
 			{
-				label: m.nav_settings,
+				label: m.nav_administration,
 				icon: Settings,
 				children: [
 					{
-						href: '/settings/library/libraries',
-						label: m.nav_libraryStorage,
-						icon: FolderCog,
-						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/library')
+						href: '/settings',
+						label: m.nav_settings,
+						icon: Settings,
+						match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'settings'
 					},
 					{
-						href: '/settings/integrations/indexers',
-						label: m.nav_integrations,
-						icon: Puzzle,
-						match: (url: ReadonlyURL) =>
-							stripBase(url.pathname).startsWith('/settings/integrations')
+						href: '/settings/system',
+						label: m.nav_system,
+						icon: Server,
+						match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'system'
 					},
 					{
 						href: '/settings/users',
 						label: m.nav_users,
 						icon: Users,
-						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/users')
-					},
-					{
-						href: '/settings/system/general',
-						label: m.nav_system,
-						icon: Server,
-						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/system')
-					},
-					{
-						href: '/settings/blocklist/releases',
-						label: m.nav_blocklist,
-						icon: Ban,
-						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/blocklist')
-					},
-					{
-						href: '/settings/monitoring/status',
-						label: m.nav_monitoring,
-						icon: Activity,
-						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/monitoring')
+						match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'users'
 					}
 				]
 			}
@@ -1138,18 +1098,6 @@
 									</div>
 								</div>
 							</div>
-							<div class="space-y-1 border-t border-base-300/70 pt-2">
-								<LanguageSelector
-									triggerId="sidebar-language-trigger"
-									class="dropdown-top w-full"
-									showLabel={true}
-								/>
-								<ThemeSelector
-									triggerId="sidebar-theme-trigger"
-									class="dropdown-top w-full"
-									showLabel={true}
-								/>
-							</div>
 							<div class="mt-2 border-t border-base-300/70 pt-2">
 								{#if data.user}
 									<a
@@ -1261,20 +1209,6 @@
 							class="-mx-0.8 w-full rounded-xl border border-base-300/70 bg-base-100/70 p-2 shadow-sm"
 						>
 							<div class="flex flex-col items-center gap-1">
-								<button
-									class="btn w-full justify-center btn-ghost btn-sm"
-									title={m.ui_selectLanguage()}
-									onclick={() => openFooterDropdownOnExpand('language')}
-								>
-									<Globe class="h-5 w-5" />
-								</button>
-								<button
-									class="btn w-full justify-center btn-ghost btn-sm"
-									title={m.ui_selectTheme()}
-									onclick={() => openFooterDropdownOnExpand('theme')}
-								>
-									<Palette class="h-5 w-5" />
-								</button>
 								<button
 									class="btn w-full justify-center btn-ghost text-error btn-sm hover:bg-error/10"
 									onclick={handleLogout}

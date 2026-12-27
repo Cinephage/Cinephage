@@ -1,6 +1,7 @@
+import { redirect } from '@sveltejs/kit';
+import { withBase } from '#lib/paths.js';
 import type { PageServerLoad } from './$types';
-import { loadStorageLayoutData } from '#lib/server/settings/layout-data.js';
 
 export const load: PageServerLoad = async () => {
-	return await loadStorageLayoutData();
+	throw redirect(308, withBase('/settings/library/libraries?tab=folders'));
 };
