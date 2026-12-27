@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { translatedRefusal } from '#lib/components/requests/failure-reason.js';
 	import { resolvePath } from '#lib/utils/routing.js';
+	import { createSSE } from '#lib/sse/index.js';
 	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		Loader2,
 		Check,
@@ -151,13 +152,7 @@
 	 * Only a request that was filed since can bring a new name, so changes to
 	 * the rows on screen do not fetch the names again.
 	 */
-	function onStreamEvent(event: MessageEvent<string>) {
-		let requestId: string | undefined;
-		try {
-			requestId = (JSON.parse(event.data) as { requestId?: string }).requestId;
-		} catch {
-			return;
-		}
+	function onStreamEvent({ requestId }: { requestId?: string }) {
 		if (isAdmin && requestId && !rows.some((row) => row.id === requestId)) {
 			void loadRequesters();
 		}
@@ -181,11 +176,19 @@
 
 	// Live refresh: the stream carries a nudge only, so re-fetch on event. Other
 	// people's changes are asked for only while their rows are on screen.
+	let wasPaused = false;
+	const sse = createSSE<{ 'requests:refresh': { requestId?: string } }>(
+		() => withBase(showAll ? '/api/requests/stream?scope=all' : '/api/requests/stream'),
+		{ 'requests:refresh': onStreamEvent }
+	);
+	// Nothing is heard while the tab is hidden: fetch once when it is shown again.
 	$effect(() => {
-		const url = showAll ? '/api/requests/stream?scope=all' : '/api/requests/stream';
-		const source = new EventSource(withBase(url));
-		source.addEventListener('requests:refresh', onStreamEvent);
-		return () => source.close();
+		if (sse.isPaused) {
+			wasPaused = true;
+		} else if (wasPaused) {
+			wasPaused = false;
+			untrack(() => void load({ background: true }));
+		}
 	});
 
 	function toggleSelected(id: string) {

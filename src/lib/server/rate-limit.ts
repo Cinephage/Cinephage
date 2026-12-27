@@ -119,8 +119,8 @@ const AUTHENTICATED_IMAGE_LIMIT: RateLimitConfig = {
 };
 
 /**
- * Live connections of signed-in users. Each tab opens a few and retries them
- * every 30 seconds while the server is away, so there is room for many tabs.
+ * Live connections of signed-in users. Each tab opens one per page and retries
+ * it every 30 seconds while the server is away, so there is room for many tabs.
  */
 const AUTHENTICATED_EVENT_STREAM_LIMIT: RateLimitConfig = {
 	windowMs: 15 * 60 * 1000, // 15 minutes
@@ -370,6 +370,12 @@ export function checkApiRateLimit(event: RequestEvent): Response | null {
 	}
 
 	if (!shouldEnforceApiRateLimit(event)) {
+		return null;
+	}
+
+	// The streams that /api/live joins are part of one live connection of the
+	// browser, which was counted when it came in.
+	if (event.isSubRequest && isEventStreamRequest(event)) {
 		return null;
 	}
 
