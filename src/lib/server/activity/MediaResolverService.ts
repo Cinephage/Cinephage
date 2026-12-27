@@ -1,5 +1,5 @@
 import { db } from '#lib/server/db/index.js';
-import { movies, series, episodes } from '#lib/server/db/schema.js';
+import { movies, series, episodes, albums, artists } from '#lib/server/db/schema.js';
 import { eq, inArray } from 'drizzle-orm';
 
 /** Cache TTL in milliseconds (5 minutes) */
@@ -70,7 +70,7 @@ interface EpisodeInfo {
 }
 
 interface ResolvedMediaInfo {
-	mediaType: 'movie' | 'episode';
+	mediaType: 'movie' | 'episode' | 'album';
 	mediaId: string;
 	mediaTitle: string;
 	mediaYear: number | null;
@@ -78,6 +78,8 @@ interface ResolvedMediaInfo {
 	seriesTitle?: string;
 	seasonNumber?: number;
 	episodeNumber?: number;
+	artistId?: string;
+	artistName?: string;
 }
 
 /**
@@ -289,8 +291,35 @@ export class MediaResolverService {
 		seriesId?: string | null;
 		episodeIds?: string[] | null;
 		seasonNumber?: number | null;
+		mediaItemId?: string | null;
 	}): Promise<ResolvedMediaInfo> {
-		const { movieId, seriesId, episodeIds, seasonNumber } = options;
+		const { movieId, seriesId, episodeIds, seasonNumber, mediaItemId } = options;
+
+		// An album row has a media item and neither a movie nor a series
+		if (mediaItemId) {
+			const album = db
+				.select({
+					id: albums.id,
+					title: albums.title,
+					year: albums.year,
+					artistId: artists.id,
+					artistName: artists.name
+				})
+				.from(albums)
+				.innerJoin(artists, eq(albums.artistId, artists.id))
+				.where(eq(albums.mediaItemId, mediaItemId))
+				.get();
+			if (album) {
+				return {
+					mediaType: 'album',
+					mediaId: album.id,
+					mediaTitle: album.title,
+					mediaYear: album.year,
+					artistId: album.artistId,
+					artistName: album.artistName
+				};
+			}
+		}
 
 		// Try movie first
 		if (movieId) {
