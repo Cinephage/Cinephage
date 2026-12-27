@@ -51,6 +51,7 @@ const DEFAULT_INTERVALS = {
 	requestSweep: 1, // Hourly (request TTL expiry + availability re-check)
 	musicStreamMatch: 24, // Daily (match streamed tracks to an upload)
 	musicCatalogRefresh: 1, // Hourly (fills the catalog copy; each artist is re-read weekly)
+	musicLoudness: 24, // Daily (EBU R128 pass for unanalysed track files)
 	trickplayGenerate: 24, // Daily (build missing/stale scrub previews)
 	dbBackup: 24, // Daily
 	recycleBinCleanup: 24, // Daily (delete what outlived the retention)
@@ -172,6 +173,7 @@ export interface MonitoringStatus {
 		'request-sweep': TaskStatus;
 		'music-stream-match': TaskStatus;
 		'music-catalog-refresh': TaskStatus;
+		'music-loudness': TaskStatus;
 		'generate-trickplay': TaskStatus;
 		'series-airtime-backfill': TaskStatus;
 	};
@@ -263,6 +265,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'request-sweep',
 			'music-stream-match',
 			'music-catalog-refresh',
+			'music-loudness',
 			'generate-trickplay',
 			'series-airtime-backfill'
 		];
@@ -637,6 +640,9 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		const musicCatalogRefreshInterval =
 			(await taskSettingsService.getTaskInterval('music-catalog-refresh')) ??
 			DEFAULT_INTERVALS.musicCatalogRefresh;
+		const musicLoudnessInterval =
+			(await taskSettingsService.getTaskInterval('music-loudness')) ??
+			DEFAULT_INTERVALS.musicLoudness;
 		const metadataRefreshInterval =
 			(await taskSettingsService.getTaskInterval('metadata-refresh')) ??
 			DEFAULT_INTERVALS.metadataRefresh;
@@ -697,6 +703,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'music-catalog-refresh',
 			Math.max(musicCatalogRefreshInterval, MIN_INTERVAL_HOURS)
 		);
+		this.taskIntervals.set('music-loudness', Math.max(musicLoudnessInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set(
 			'metadata-refresh',
 			Math.max(metadataRefreshInterval, MIN_INTERVAL_HOURS)
@@ -1060,6 +1067,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				const { executeMusicStreamMatchTask } = await import('./tasks/MusicStreamMatchTask.js');
 				return await executeMusicStreamMatchTask(ctx);
 			}
+			case 'music-loudness': {
+				const { executeMusicLoudnessTask } = await import('./tasks/MusicLoudnessTask.js');
+				return await executeMusicLoudnessTask(ctx);
+			}
 			case 'generate-trickplay': {
 				const { executeTrickplayGenerateTask } = await import('./tasks/TrickplayTask.js');
 				return await executeTrickplayGenerateTask(ctx);
@@ -1157,6 +1168,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 
 	async runMusicCatalogRefresh(): Promise<TaskResult> {
 		return await this.executeTaskManually('music-catalog-refresh');
+	}
+
+	async runMusicLoudness(): Promise<TaskResult> {
+		return await this.executeTaskManually('music-loudness');
 	}
 
 	async runTrickplayGenerate(): Promise<TaskResult> {
@@ -1364,6 +1379,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					'music-catalog-refresh',
 					DEFAULT_INTERVALS.musicCatalogRefresh
 				),
+				'music-loudness': await getTaskStatus('music-loudness', DEFAULT_INTERVALS.musicLoudness),
 				'generate-trickplay': await getTaskStatus(
 					'generate-trickplay',
 					DEFAULT_INTERVALS.trickplayGenerate
