@@ -381,6 +381,7 @@ describe('ImportService audio guard', () => {
 			strm?: boolean;
 			/** What a probe of an unprobed file finds; `null` when it fails. */
 			onDisk?: Audio | null;
+			monitored?: boolean;
 		}>,
 		queue: QueueOverrides = {},
 		episodeOverrides: Partial<typeof episodes.$inferInsert> = {}
@@ -412,6 +413,7 @@ describe('ImportService audio guard', () => {
 					episodeNumber: index + 1,
 					title: 'Episode',
 					hasFile: episode.old !== null,
+					monitored: episode.monitored,
 					...episodeOverrides
 				})
 				.returning();
@@ -1301,12 +1303,13 @@ describe('ImportService audio guard', () => {
 			expect(row.errorMessage).toMatch(/; no new search: automatic search is paused$/);
 		});
 
-		it.each<[string, Partial<typeof episodes.$inferInsert>]>([
-			['the episodes are not monitored', { monitored: false }],
+		it.each<[string, Partial<typeof episodes.$inferInsert>, QueueOverrides?]>([
+			// Only a search the user started gets this far for such an episode.
+			['the episodes are not monitored', { monitored: false }, { grabReason: 'manual' }],
 			['automatic search is paused for the episodes', { autoSearchPaused: true }],
 			['too many failed downloads in a row', { consecutiveFailureCount: 4 }]
-		])('is stopped for a series: %s', async (gate, episode) => {
-			const { row } = await upgradeShow([{ old: german(), new: ['eng'] }], {}, episode);
+		])('is stopped for a series: %s', async (gate, episode, queue = {}) => {
+			const { row } = await upgradeShow([{ old: german(), new: ['eng'] }], queue, episode);
 			expect(searchBulkEpisodes).not.toHaveBeenCalled();
 			expect(row.errorMessage).toContain(`; no new search: ${gate}`);
 		});
@@ -1318,6 +1321,24 @@ describe('ImportService audio guard', () => {
 			const { history } = await refuseMovie({}, queue);
 			expect(searchForMovie).not.toHaveBeenCalled();
 			expect(history[0].statusReason).not.toContain('new search');
+		});
+
+		it.each([
+			['imported', english()],
+			['refused', german()]
+		])('counts the audio of a file left alone: other file %s', async (outcome, old) => {
+			// Episode 2 keeps its file, but its download has the promised language.
+			const { filesOf, entries, row } = await upgradeShow([
+				{ old, new: ['eng'] },
+				{ old: english(), new: ['ger'], monitored: false }
+			]);
+			expect(filesOf(1)).toEqual(['Season 01/Old E02.mkv']);
+			expect(entries.map((entry) => entry.reason)).not.toContain('bad_release');
+			expect(row.status).toBe(outcome === 'refused' ? 'failed' : 'imported');
+			if (outcome === 'refused') {
+				expect(row.errorMessage).toMatch(/^Not imported: .*; 1 of 2 files not imported: /);
+			}
+			expect(searchBulkEpisodes).not.toHaveBeenCalled();
 		});
 
 		it('leaves an original-language claim alone without a language profile', async () => {
