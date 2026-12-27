@@ -346,10 +346,3 @@ export async function getYamlDefinitionLoader(
 
 	return loaderInstance;
 }
-
-/**
- * Resets the singleton loader (useful for testing).
- */
-export function resetYamlDefinitionLoader(): void {
-	loaderInstance = null;
-}

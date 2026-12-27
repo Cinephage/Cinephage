@@ -1,19 +1,5 @@
 import * as m from '#lib/paraglide/messages.js';
 
-export async function readResponsePayload<T = unknown>(
-	response: Response
-): Promise<T | string | null> {
-	const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
-
-	if (contentType.includes('application/json')) {
-		return (await response.json().catch(() => null)) as T | null;
-	}
-
-	const text = await response.text().catch(() => '');
-	const trimmed = text.trim();
-	return trimmed.length > 0 ? trimmed : null;
-}
-
 export function getResponseErrorMessage(payload: unknown, fallback: string): string {
 	if (!payload) {
 		return fallback;

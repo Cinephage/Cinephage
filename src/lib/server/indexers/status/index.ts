@@ -11,11 +11,7 @@ export {
 	createDefaultStatus
 } from './types';
 
-export { BackoffCalculator, defaultBackoffCalculator } from './BackoffCalculator';
+export { BackoffCalculator } from './BackoffCalculator';
 
 // Persistent status tracker (database-backed, survives restarts)
-export {
-	PersistentStatusTracker,
-	getPersistentStatusTracker,
-	resetPersistentStatusTracker
-} from './PersistentStatusTracker';
+export { PersistentStatusTracker, getPersistentStatusTracker } from './PersistentStatusTracker';

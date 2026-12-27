@@ -2,7 +2,7 @@
  * Rate limiting module exports.
  */
 
-export { type RateLimitConfig, DEFAULT_RATE_LIMIT, fromYamlRateLimit } from './types';
+export { type RateLimitConfig, DEFAULT_RATE_LIMIT } from './types';
 
 export { RateLimiter } from './RateLimiter';
 

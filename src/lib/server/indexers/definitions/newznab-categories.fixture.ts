@@ -1,19 +1,5 @@
-/**
- * Newznab category definitions.
- * Standard category numbering used by most indexers.
- */
-
-import { Category } from '../types';
-
-/** Category metadata */
-export interface CategoryInfo {
-	id: number;
-	name: string;
-	parentId?: number;
-}
-
-/** Standard Newznab categories */
-export const NEWZNAB_CATEGORIES: CategoryInfo[] = [
+/** The standard Newznab categories, to check how the shipped definitions read them. */
+export const NEWZNAB_CATEGORIES: Array<{ id: number; name: string; parentId?: number }> = [
 	// Console (1xxx)
 	{ id: 1000, name: 'Console' },
 	{ id: 1010, name: 'Console/NDS', parentId: 1000 },
@@ -99,45 +85,3 @@ export const NEWZNAB_CATEGORIES: CategoryInfo[] = [
 	{ id: 8010, name: 'Other/Misc', parentId: 8000 },
 	{ id: 8020, name: 'Other/Hashed', parentId: 8000 }
 ];
-
-/** Get category info by ID */
-export function getCategoryById(id: number): CategoryInfo | undefined {
-	return NEWZNAB_CATEGORIES.find((c) => c.id === id);
-}
-
-/** Get category name by ID */
-export function getCategoryName(id: number): string {
-	return getCategoryById(id)?.name ?? `Unknown (${id})`;
-}
-
-/** Get parent category ID */
-export function getParentCategoryId(id: number): number | undefined {
-	return getCategoryById(id)?.parentId;
-}
-
-/** Get all subcategories of a parent */
-export function getSubcategories(parentId: number): CategoryInfo[] {
-	return NEWZNAB_CATEGORIES.filter((c) => c.parentId === parentId);
-}
-
-/** Check if a category is a subcategory of another */
-export function isSubcategoryOf(categoryId: number, parentId: number): boolean {
-	const category = getCategoryById(categoryId);
-	if (!category) return false;
-	return category.parentId === parentId;
-}
-
-/** Get root category for any category */
-export function getRootCategory(categoryId: number): number {
-	const category = getCategoryById(categoryId);
-	if (!category?.parentId) return categoryId;
-	return category.parentId;
-}
-
-/** Convert category ID to enum (if applicable) */
-export function toCategory(id: number): Category | undefined {
-	if (Object.values(Category).includes(id as Category)) {
-		return id as Category;
-	}
-	return undefined;
-}

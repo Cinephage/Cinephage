@@ -25,15 +25,12 @@ export {
 	USERNAME_MIN_LENGTH,
 	USERNAME_PATTERN
 } from '#lib/auth/username-policy.js';
-export { isSetupComplete, resetSetupCompleteCache, requireSetup } from './setup.js';
+export { isSetupComplete, resetSetupCompleteCache } from './setup.js';
 export {
 	isAdmin,
 	requireAdmin,
 	requireAdminPage,
-	getUserRole,
-	hasPermission,
 	isAuthenticated,
-	getUser,
 	type UserRole
 } from './authorization.js';
 export {

@@ -318,30 +318,4 @@ export interface ActivitySummary {
 	failedCount: number;
 }
 
-/**
- * SSE event types for activity updates
- */
-export type ActivityEventStreamType =
-	| 'activity:new' // New activity added
-	| 'activity:updated' // Activity status changed
-	| 'activity:progress'; // Download progress update
-
-/**
- * SSE event payload for activity stream
- */
-export interface ActivityStreamEvent {
-	type: ActivityEventStreamType;
-	data: UnifiedActivity | { id: string; progress: number };
-	timestamp: string;
-}
-
-/**
- * Response from activity API
- */
-export interface ActivityResponse {
-	success: boolean;
-	activities: UnifiedActivity[];
-	total: number;
-	hasMore: boolean;
-	summary: ActivitySummary | null;
-}
+// Download progress update
