@@ -321,8 +321,8 @@ export class MusicGrabService {
 		const { client: clientConfig, instance } = clientResult;
 
 		const categoryMap = (clientConfig.categoryMap ?? {}) as Record<string, string>;
-		const category = categoryMap.music;
-		if (!category) {
+		const category = categoryMap.music ?? '';
+		if (!category && !instance.hasNoCategories) {
 			throw new ValidationError(
 				`Download client "${clientConfig.name}" has no music category configured`
 			);
@@ -393,9 +393,10 @@ export class MusicGrabService {
 		// Save inside the client's mapped download root. A category can carry its
 		// own save path on the client, and when that path sits outside the mapping
 		// the files land where the importer cannot see them - the first live grab
-		// did exactly that. One subdirectory per kind keeps them together.
+		// did exactly that. One subdirectory per kind keeps them together. A
+		// client without categories may have none, and then saves into the root.
 		const remoteRoot = clientConfig.downloadPathRemote?.replace(/\/+$/, '');
-		const savePath = remoteRoot ? `${remoteRoot}/${category}` : undefined;
+		const savePath = remoteRoot ? [remoteRoot, category].filter(Boolean).join('/') : undefined;
 
 		const downloadId = await instance.addDownload({
 			magnetUri: resolved.magnetUrl,

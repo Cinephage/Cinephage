@@ -589,8 +589,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 			if (isAlbum) {
 				// The same category and torrent folder as the original grab
 				// (MusicGrabService): elsewhere the importer may not find the files.
-				const musicCategory = clientConfig?.categoryMap?.music;
-				if (!musicCategory) {
+				const musicCategory = clientConfig?.categoryMap?.music ?? '';
+				if (!musicCategory && !clientInstance.hasNoCategories) {
 					return Response.json(
 						{
 							success: false,
@@ -600,8 +600,10 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					);
 				}
 				category = musicCategory;
-				const remoteRoot = clientConfig.downloadPathRemote?.replace(/\/+$/, '');
-				if (queueItem.protocol === 'torrent' && remoteRoot) savePath = `${remoteRoot}/${category}`;
+				const remoteRoot = clientConfig?.downloadPathRemote?.replace(/\/+$/, '');
+				if (queueItem.protocol === 'torrent' && remoteRoot) {
+					savePath = [remoteRoot, category].filter(Boolean).join('/');
+				}
 			}
 
 			// A retry re-adds the same release, so it must carry the same seeding
