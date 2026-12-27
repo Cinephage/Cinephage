@@ -4647,6 +4647,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			terminalImport?: boolean;
 			/** Set by markImporting() once every import attempt has been used up. */
 			importBudgetSpent?: boolean;
+			/** The importer held the download back: the release did not fail. */
+			heldBack?: boolean;
 		}
 	): Promise<void> {
 		// The acquisition failed terminally: release its slot reservations.
@@ -4684,8 +4686,22 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 		const updatedItem = await this.getQueueItem(id);
 		if (updatedItem) {
-			if (prior?.status !== 'failed' && !isImportRetry) {
+			if (prior?.status !== 'failed' && !isImportRetry && !options?.heldBack) {
 				await this.incrementConsecutiveFailureCount(updatedItem);
+			}
+			// An entry of this grab can be there already, from before the download
+			// came back. It has to say why the row is held now.
+			if (options?.heldBack) {
+				await db
+					.update(downloadHistory)
+					.set({ statusReason: errorMessage })
+					.where(
+						and(
+							eq(downloadHistory.status, 'failed'),
+							eq(downloadHistory.title, updatedItem.title),
+							eq(downloadHistory.grabbedAt, updatedItem.addedAt)
+						)
+					);
 			}
 			await this.createFailedHistoryRecord(updatedItem, errorMessage);
 			this.emit('queue:failed', updatedItem);
