@@ -1,0 +1,51 @@
+# Fails when a pull request changes the shared rules for AI agents (AGENTS.md and
+# CLAUDE.md, in any folder) and no maintainer gave it the `agent-rules` label.
+# Contributors often edit these files for themselves and send them by mistake.
+#
+# It has its own workflow so that a label does not start the whole CI again. It
+# runs on every pull request, without a path filter: a required check that never
+# starts would block the merge. No code of the pull request is run.
+
+name: Agent Rules
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: agent-rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  agent-rules:
+    name: Agent Rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check for changes to the agent rules
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: |
+          # A renamed file counts under its old name too.
+          files=$(gh api --paginate "$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          changed=$(grep -iE '(^|/)(AGENTS|CLAUDE)\.md$' <<< "$files" || true)
+          if [ -z "$changed" ]; then
+            echo "The agent rules are unchanged."
+            exit 0
+          fi
+          echo "Agent rules changed by this pull request:"
+          echo "$changed"
+
+          # Read now rather than from the event, so that a re-run sees a new label.
+          labels=$(gh api "$PR" --jq '.labels[].name')
+          if grep -qxF 'agent-rules' <<< "$labels"; then
+            echo "A maintainer allowed it with the agent-rules label."
+            exit 0
+          fi
+          echo "::error::This pull request changes AGENTS.md or CLAUDE.md. If you did not mean to, restore them from the target branch and keep your own rules in CLAUDE.local.md or AGENTS.override.md. If you did, a maintainer must add the agent-rules label."
+          exit 1
