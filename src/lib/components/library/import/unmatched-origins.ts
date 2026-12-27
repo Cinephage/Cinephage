@@ -1,25 +1,9 @@
+import { isSameOrWithin } from '#lib/shared/path-within.js';
 import type { DetectionGroup } from './types.js';
 
 export interface UnmatchedOrigin {
 	hash: string;
 	progress: number;
-}
-
-function normalizePath(path: string): string {
-	return path.replace(/\/+$/, '');
-}
-
-/**
- * True when `candidatePath` is `parentPath` itself or a path inside it.
- * String-based (not node:path) because this module also runs in the
- * browser; paths here are always server-reported POSIX paths. Compares
- * against a `/`-terminated parent so a sibling with a shared prefix
- * (`/data/incoming/a` vs `/data/incoming/ab`) never matches.
- */
-function isSameOrDescendant(candidatePath: string, parentPath: string): boolean {
-	const candidate = normalizePath(candidatePath);
-	const parent = normalizePath(parentPath);
-	return candidate === parent || candidate.startsWith(`${parent}/`);
 }
 
 /**
@@ -41,10 +25,7 @@ export function findUnmatchedOrigin(
 	if (exact) return exact;
 
 	for (const [path, origin] of byPath) {
-		if (
-			isSameOrDescendant(group.sourcePath, path) ||
-			isSameOrDescendant(group.selectedFilePath, path)
-		) {
+		if (isSameOrWithin(path, group.sourcePath) || isSameOrWithin(path, group.selectedFilePath)) {
 			return origin;
 		}
 	}

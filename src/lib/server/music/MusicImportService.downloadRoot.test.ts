@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../test/db-helper.js';
+import { asMappedPath } from '../../../test/path-helper';
 import {
 	albums,
 	artists,
@@ -146,7 +147,7 @@ describe('MusicImportService - folders several downloads share', () => {
 		const source = join(baseDir, 'downloads', 'complete', 'music');
 		await insertDownload(source, { clientDownloadPath: '/remote/complete/music' });
 
-		await expectRefused(source, musicImportService.importFromQueue(QUEUE_ID));
+		await expectRefused(asMappedPath(source), musicImportService.importFromQueue(QUEUE_ID));
 	});
 
 	it('refuses a shared folder when a person asks for the import', async () => {
