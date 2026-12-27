@@ -29,10 +29,10 @@ export type TelemetryGpuEncoder = 'nvenc' | 'vaapi';
 /**
  * Optional rows an administrator can leave out. Each key matches one visible
  * row in the settings preview; omitted values are absent from the payload and
- * named in its `omitted` list. Base install metadata is always included.
+ * named in its `omitted` list. Base install metadata and the installation ID
+ * (created with the opt-in) are always included while telemetry is on.
  */
 export const TELEMETRY_OMITTABLE_FIELDS = [
-	'install_id',
 	'system.os',
 	'system.kernel',
 	'system.cpu_model',
@@ -133,7 +133,7 @@ export interface TelemetryFeatures {
 export interface InstallCountPayload {
 	schema_version: 1;
 	report_id: string;
-	/** Random ID for this install, created with the telemetry opt-in. */
+	/** Random ID for this install, created with the telemetry opt-in and sent with every report while it is on. */
 	install_id?: string;
 	version: string;
 	install: InstallKind;

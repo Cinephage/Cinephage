@@ -249,10 +249,10 @@ describe('install count', () => {
 
 	it('leaves out optional rows and names them in omitted', async () => {
 		await setInstallCountEnabled(true);
-		await setInstallCountOmitted(['features.subtitles', 'system.gpu', 'install_id']);
+		await setInstallCountOmitted(['features.subtitles', 'system.gpu']);
 		let status = await getInstallCountStatus(NOW);
-		expect(status.payload.omitted).toEqual(['install_id', 'system.gpu', 'features.subtitles']);
-		expect(status.payload.install_id).toBeUndefined();
+		expect(status.payload.omitted).toEqual(['system.gpu', 'features.subtitles']);
+		expect(status.payload.install_id).toMatch(UUID_PATTERN);
 		expect(status.payload.system?.gpu).toBeUndefined();
 		expect(status.payload.system?.cpu_model).toBe(SAMPLE_HOST.cpu_model);
 		expect(status.payload.features?.subtitles).toBeUndefined();
@@ -260,26 +260,38 @@ describe('install count', () => {
 
 		expect(await sendInstallCountIfDue(NOW)).toBe(true);
 		const sent = JSON.parse(String(gateway.mock.calls[0]?.[1]?.body));
-		expect(sent.omitted).toEqual(['install_id', 'system.gpu', 'features.subtitles']);
-		expect(sent.install_id).toBeUndefined();
+		expect(sent.omitted).toEqual(['system.gpu', 'features.subtitles']);
+		expect(sent.install_id).toBe(status.payload.install_id);
 		expect(sent.system.gpu).toBeUndefined();
 		expect(sent.system.cpu_model).toBe(SAMPLE_HOST.cpu_model);
 		expect(sent.features.subtitles).toBeUndefined();
 		expect(sent.features.music).toBe(false);
 
-		// Clearing the omission creates a fresh ID on the next status read.
+		// Clearing the omission restores the fields and keeps the same ID.
 		await setInstallCountOmitted([]);
 		status = await getInstallCountStatus(NOW);
 		expect(status.payload.omitted).toBeUndefined();
-		expect(status.payload.install_id).toMatch(UUID_PATTERN);
+		expect(status.payload.system?.gpu).toHaveLength(1);
 	});
 
-	it('can omit every optional row and sends only base metadata', async () => {
+	it('always includes the installation ID, ignoring a legacy omission for it', async () => {
+		await setInstallCountEnabled(true);
+		await setInstallCountOmitted(['install_id', 'system.gpu']);
+		const status = await getInstallCountStatus(NOW);
+		expect(status.payload.omitted).toEqual(['system.gpu']);
+		expect(status.payload.install_id).toMatch(UUID_PATTERN);
+
+		expect(await sendInstallCountIfDue(NOW)).toBe(true);
+		const sent = JSON.parse(String(gateway.mock.calls[0]?.[1]?.body));
+		expect(sent.install_id).toBe(status.payload.install_id);
+	});
+
+	it('can omit every optional row and still sends base metadata with the ID', async () => {
 		await setInstallCountEnabled(true);
 		await setInstallCountOmitted([...TELEMETRY_OMITTABLE_FIELDS]);
 		const status = await getInstallCountStatus(NOW);
 		expect(status.payload.omitted).toEqual([...TELEMETRY_OMITTABLE_FIELDS]);
-		expect(status.payload.install_id).toBeUndefined();
+		expect(status.payload.install_id).toMatch(UUID_PATTERN);
 		expect(status.payload.system).toBeUndefined();
 		expect(status.payload.runtime).toBeUndefined();
 		expect(status.payload.playback).toBeUndefined();

@@ -7108,7 +7108,7 @@
 	"installCount_neverSent": "Bisher wurde nichts gesendet.",
 	"installCount_omitAll": "Alle auslassen",
 	"installCount_omitted": "Vom Benutzer ausgelassen",
-	"installCount_previewHint": "Deaktivieren Sie alles, was Sie lieber nicht senden möchten. Ausgelassene Felder erscheinen als Vom Benutzer ausgelassen und fehlen im Bericht.",
+	"installCount_previewHint": "Deaktivieren Sie alles, was Sie lieber nicht senden möchten. Die Installations-ID ist immer enthalten, solange die Telemetrie aktiv ist. Ausgelassene Felder erscheinen als Vom Benutzer ausgelassen und fehlen im Bericht.",
 	"installCount_none": "Keine",
 	"installCount_off": "Nein",
 	"installCount_on": "Ja",

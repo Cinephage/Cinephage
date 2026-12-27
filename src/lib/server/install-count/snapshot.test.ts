@@ -242,21 +242,19 @@ describe('telemetry snapshot', () => {
 			omitted: [
 				'features.subtitles',
 				'system.gpu',
-				'install_id',
 				'system.os',
 				'runtime.ffmpeg',
 				'playback.hardware_decode'
 			]
 		});
 		expect(payload.omitted).toEqual([
-			'install_id',
 			'system.os',
 			'system.gpu',
 			'runtime.ffmpeg',
 			'playback.hardware_decode',
 			'features.subtitles'
 		]);
-		expect(payload.install_id).toBeUndefined();
+		expect(payload.install_id).toBe('11111111-2222-4333-8444-555555555555');
 		expect(payload.system?.distro).toBeUndefined();
 		expect(payload.system?.os_version).toBeUndefined();
 		expect(payload.system?.kernel).toBe(SAMPLE_HOST.kernel);
@@ -283,5 +281,16 @@ describe('telemetry snapshot', () => {
 		});
 		expect(payload.system).toBeUndefined();
 		expect(payload.omitted).toHaveLength(6);
+	});
+
+	it('ignores a legacy omission for the installation ID', async () => {
+		const payload = await buildTelemetryPayload({
+			now: NOW,
+			installedAt: null,
+			installId: '11111111-2222-4333-8444-555555555555',
+			omitted: ['install_id']
+		});
+		expect(payload.install_id).toBe('11111111-2222-4333-8444-555555555555');
+		expect(payload.omitted).toBeUndefined();
 	});
 });

@@ -180,7 +180,7 @@ export async function buildTelemetryPayload(
 	const base = buildBasePayload(
 		options.installedAt,
 		options.now,
-		include('install_id') ? options.installId : null,
+		options.installId,
 		options.reportId
 	);
 	const [features, host, runtime, playbackInfo] = await Promise.all([

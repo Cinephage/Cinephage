@@ -131,8 +131,6 @@ export async function setInstallCountOmitted(omitted: readonly string[]): Promis
 	const ordered = orderOmittedTelemetryFields(omitted);
 	if (ordered.length) await writeSetting(OMITTED_KEY, JSON.stringify(ordered));
 	else await deleteSetting(OMITTED_KEY);
-	// Leaving out the installation ID is the same as not having one.
-	if (ordered.includes('install_id')) await deleteSetting(ID_KEY);
 }
 
 async function ensureTelemetryId(): Promise<string> {
@@ -150,10 +148,9 @@ export async function getInstallCountStatus(now = new Date()): Promise<InstallCo
 		getProgress(),
 		getInstalledAt()
 	]);
-	// The preview only shows an installation ID when telemetry is on and the
-	// administrator has not left it out, since that is the only time one exists.
-	const installId =
-		enabled === true && !omitted.includes('install_id') ? await ensureTelemetryId() : null;
+	// The preview only shows an installation ID when telemetry is on, since
+	// that is the only time one exists.
+	const installId = enabled === true ? await ensureTelemetryId() : null;
 	const payload = await buildTelemetryPayload({
 		now,
 		installedAt,
@@ -177,7 +174,7 @@ export async function setInstallCountEnabled(enabled: boolean): Promise<void> {
 	}
 	await writeSetting(CONSENT_VERSION_KEY, String(TELEMETRY_SCHEMA_VERSION));
 	await writeSetting(ANSWER_KEY, 'true');
-	if (!(await getOmitted()).includes('install_id')) await ensureTelemetryId();
+	await ensureTelemetryId();
 }
 
 /** Sends the message when it is due. Returns true when the report was accepted. */
@@ -191,8 +188,11 @@ export async function sendInstallCountIfDue(now = new Date()): Promise<boolean> 
 
 	const reportId = progress.pendingReportId ?? randomUUID();
 	try {
-		const [installedAt, omitted] = await Promise.all([getInstalledAt(), getOmitted()]);
-		const installId = omitted.includes('install_id') ? null : await ensureTelemetryId();
+		const [installedAt, omitted, installId] = await Promise.all([
+			getInstalledAt(),
+			getOmitted(),
+			ensureTelemetryId()
+		]);
 		const payload = await buildTelemetryPayload({
 			now,
 			installedAt,

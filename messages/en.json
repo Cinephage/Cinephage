@@ -7108,7 +7108,7 @@
 	"installCount_neverSent": "Nothing has been sent yet.",
 	"installCount_omitAll": "Omit all",
 	"installCount_omitted": "User omitted",
-	"installCount_previewHint": "Untick anything you would rather not send. Omitted fields show as User omitted and are left out of the report.",
+	"installCount_previewHint": "Untick anything you would rather not send. Installation ID is always included while telemetry is on. Omitted fields show as User omitted and are left out of the report.",
 	"installCount_none": "None",
 	"installCount_off": "No",
 	"installCount_on": "Yes",

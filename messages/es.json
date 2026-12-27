@@ -7108,7 +7108,7 @@
 	"installCount_neverSent": "Todavía no se ha enviado nada.",
 	"installCount_omitAll": "Omitir todos",
 	"installCount_omitted": "Omitido por el usuario",
-	"installCount_previewHint": "Desmarque lo que prefiera no enviar. Los campos omitidos aparecen como Omitido por el usuario y no se incluyen en el informe.",
+	"installCount_previewHint": "Desmarque lo que prefiera no enviar. El ID de instalación siempre se incluye mientras la telemetría esté activada. Los campos omitidos aparecen como Omitido por el usuario y no se incluyen en el informe.",
 	"installCount_none": "Ninguno",
 	"installCount_off": "No",
 	"installCount_on": "Sí",
