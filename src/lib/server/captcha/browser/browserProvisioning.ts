@@ -42,7 +42,7 @@ import {
 import { createRequire } from 'node:module';
 import { freemem, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { findInstalledVersion } from 'camoucat';
+import { findInstalledVersion, INSTALL_DIR } from 'camoucat';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'indexers' as const });
@@ -74,8 +74,14 @@ const SYSTEM_TEMP_MIN_AGE_MS = 15 * 60_000;
  */
 export const MIN_FETCH_MEMORY_BYTES = 2 * 1024 ** 3;
 
-/** The release zip must fit in the temp dir. */
+/** Room in the temp dir for the release zip (1.2 GiB). */
 export const MIN_FETCH_DISK_BYTES = 1.5 * 1024 ** 3;
+
+/**
+ * Room in the install dir for the extracted browser and its GeoIP
+ * data (2.8 GiB). The zip is only deleted afterwards, so one disk has to hold both.
+ */
+export const MIN_INSTALL_DISK_BYTES = 3 * 1024 ** 3;
 
 /** After this many fetches that died with the process, stop auto-fetching... */
 export const MAX_CRASHED_ATTEMPTS = 2;
@@ -203,6 +209,13 @@ export function cleanupStaleFetchTempDirs(
 	return removed;
 }
 
+/** Free space for a directory, and which disk that is. */
+export interface DiskSpace {
+	dir: string;
+	free: number;
+	device: number;
+}
+
 /**
  * Whether there is room to run the fetch. `availableMemory` should be the
  * memory left to this process's cgroup (process.availableMemory()), which is
@@ -210,7 +223,8 @@ export function cleanupStaleFetchTempDirs(
  */
 export function checkFetchResources(
 	availableMemory: number,
-	availableDisk: number | null
+	temp: DiskSpace | null,
+	install: DiskSpace | null
 ): { ok: true } | { ok: false; reason: string } {
 	if (availableMemory < MIN_FETCH_MEMORY_BYTES) {
 		return {
@@ -218,11 +232,20 @@ export function checkFetchResources(
 			reason: `only ${toMiB(availableMemory)} MiB of memory available, the fetch needs about ${toMiB(MIN_FETCH_MEMORY_BYTES)} MiB`
 		};
 	}
-	if (availableDisk !== null && availableDisk < MIN_FETCH_DISK_BYTES) {
-		return {
-			ok: false,
-			reason: `only ${toMiB(availableDisk)} MiB of disk free for the download, it needs about ${toMiB(MIN_FETCH_DISK_BYTES)} MiB`
-		};
+	const oneDisk = temp !== null && install !== null && temp.device === install.device;
+	const needs: [DiskSpace | null, number][] = oneDisk
+		? [[install, MIN_FETCH_DISK_BYTES + MIN_INSTALL_DISK_BYTES]]
+		: [
+				[temp, MIN_FETCH_DISK_BYTES],
+				[install, MIN_INSTALL_DISK_BYTES]
+			];
+	for (const [disk, needed] of needs) {
+		if (disk !== null && disk.free < needed) {
+			return {
+				ok: false,
+				reason: `only ${toMiB(disk.free)} MiB of disk free in ${disk.dir}, the fetch needs about ${toMiB(needed)} MiB there`
+			};
+		}
 	}
 	return { ok: true };
 }
@@ -313,12 +336,15 @@ function availableMemoryBytes(): number {
 	return available > 0 ? available : freemem();
 }
 
-function availableDiskBytes(dir: string): number | null {
-	try {
-		const stats = statfsSync(dir);
-		return stats.bavail * stats.bsize;
-	} catch {
-		return null;
+/** `dir` may not exist yet: its nearest existing parent is on the same disk. */
+export function diskSpace(dir: string): DiskSpace | null {
+	for (let existing = dir; ; existing = dirname(existing)) {
+		try {
+			const stats = statfsSync(existing);
+			return { dir, free: stats.bavail * stats.bsize, device: statSync(existing).dev };
+		} catch {
+			if (dirname(existing) === existing) return null;
+		}
 	}
 }
 
@@ -430,15 +456,19 @@ export async function ensureCamoufoxBrowserInBackground(): Promise<void> {
 		if (isInCrashBackoff(state)) {
 			logger.warn(
 				{ paired: pinTag, crashedAttempts: state.crashedAttempts },
-				'[CamoufoxProvision] Earlier browser fetches were killed mid-download (likely out of memory); not retrying for 24h. Give the container more memory, or run `npx camoucat fetch` by hand with TMPDIR on disk'
+				`[CamoufoxProvision] Earlier browser fetches were killed (likely out of memory); not retrying for 24h. Give the container more memory; to try again sooner, delete ${join(tempDir, STATE_FILE)} and restart`
 			);
 			return;
 		}
 
-		const resources = checkFetchResources(availableMemoryBytes(), availableDiskBytes(tempDir));
+		const resources = checkFetchResources(
+			availableMemoryBytes(),
+			diskSpace(tempDir),
+			diskSpace(INSTALL_DIR)
+		);
 		if (!resources.ok) {
 			logger.warn(
-				{ paired: pinTag, tempDir },
+				{ paired: pinTag, tempDir, installDir: INSTALL_DIR },
 				`[CamoufoxProvision] Skipping the browser fetch: ${resources.reason}. Captcha solving stays unavailable until the browser is installed (set CAMOUFOX_AUTO_FETCH=false to silence this)`
 			);
 			return;
