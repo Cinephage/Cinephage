@@ -106,9 +106,11 @@ describe('music naming', () => {
 
 	it('builds Artist/Album (Year), keeping slashes in names from adding folders', () => {
 		const info = { albumArtist: 'AC/DC', album: 'Back in Black', year: 1980 };
-		expect(musicAlbumFolder(info, DEFAULT_NAMING_CONFIG)).toBe('AC-DC/Back in Black (1980)');
+		expect(musicAlbumFolder(info, DEFAULT_NAMING_CONFIG)).toBe(
+			join('AC-DC', 'Back in Black (1980)')
+		);
 		expect(musicAlbumFolder({ ...info, year: null }, DEFAULT_NAMING_CONFIG)).toBe(
-			'AC-DC/Back in Black'
+			join('AC-DC', 'Back in Black')
 		);
 	});
 

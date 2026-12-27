@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { join } from 'node:path';
 import {
 	removeEntityFromDisk,
 	cancelQueuedDownloads,
@@ -75,7 +76,9 @@ describe('removeEntityFromDisk', () => {
 		});
 
 		expect(outcome).toBe('files');
-		expect(fs.deleteFilesWithinRoot).toHaveBeenCalledWith('/movies', ['/movies/Alien.1979.mkv']);
+		expect(fs.deleteFilesWithinRoot).toHaveBeenCalledWith('/movies', [
+			join('/movies', 'Alien.1979.mkv')
+		]);
 		expect(fs.deleteDirectoryWithinRoot).not.toHaveBeenCalled();
 	});
 

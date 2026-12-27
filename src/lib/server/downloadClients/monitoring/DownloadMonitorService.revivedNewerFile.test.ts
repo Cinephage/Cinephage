@@ -9,7 +9,7 @@
  * probe, the search and the notification publisher.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { access, mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rename, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -789,11 +789,14 @@ describe('a download that had failed and is complete after all', () => {
 	it('is not what a download is that the client only lost for a while', async () => {
 		const movieId = await insertMovie();
 		const better = await giveMovieFile(movieId, daysAgo(5));
-		const { id } = await insertDownload({ movieId, completedAt: null });
+		const { id, folder } = await insertDownload({ movieId, completedAt: null });
 		const listed = torrents;
 		torrents = [];
+		// Files that are still there would be recovered without the client.
+		await rename(folder, `${folder}.away`);
 		await poll();
 		expect((await getRow(id)).status).toBe('awaiting');
+		await rename(`${folder}.away`, folder);
 		torrents = listed;
 
 		await poll(2);

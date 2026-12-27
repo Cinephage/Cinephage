@@ -8,6 +8,7 @@
 	import EditMetadataSection from '#lib/components/library/edit/EditMetadataSection.svelte';
 	import EditMonitoringToggles from '#lib/components/library/edit/EditMonitoringToggles.svelte';
 	import { sortRootFoldersForMediaType } from '#lib/utils/root-folders.js';
+	import { pathWithin } from '#lib/shared/path-within.js';
 	import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 	import { effectiveResolutions, redundantMovieFileIds } from '#lib/shared/best-file.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -778,10 +779,7 @@
 								value={selectedRootFolderObj?.path ?? '/'}
 								onSelect={(selected) => {
 									const root = selectedRootFolderObj?.path ?? '';
-									folderPath =
-										root && selected.startsWith(root + '/')
-											? selected.slice(root.length + 1)
-											: selected;
+									folderPath = (root && pathWithin(root, selected)) || selected;
 									showFolderPicker = false;
 								}}
 								onCancel={() => (showFolderPicker = false)}

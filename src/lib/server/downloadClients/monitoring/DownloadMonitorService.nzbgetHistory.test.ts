@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { clearTestDb, createTestDb, destroyTestDb } from '../../../../test/db-helper';
+import { asMappedPath } from '../../../../test/path-helper';
 import { nzbgetGroup, nzbgetHistoryItem, stubNzbget } from '../../../../test/fixtures/nzbget';
 import {
 	albums,
@@ -161,7 +162,7 @@ describe('pollClient with a finished NZBGet download', () => {
 		await poll();
 
 		expect(requestImport.mock.calls).toEqual([['queue-1']]);
-		expect(readRow()).toMatchObject({ status: 'completed', outputPath: job });
+		expect(readRow()).toMatchObject({ status: 'completed', outputPath: asMappedPath(job) });
 		expect(testDb.db.select().from(blocklist).all()).toEqual([]);
 	});
 
