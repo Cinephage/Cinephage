@@ -356,6 +356,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path.startsWith('/api/requests/')) {
 					return method === 'GET' || method === 'DELETE';
 				}
+				// Live updates of a tab over one connection. Every stream it joins
+				// comes back through this gate with its own path.
+				if (path === '/api/live') {
+					return method === 'GET';
+				}
 				// Problem reports: file one, read and withdraw one's own (self-scoped
 				// server-side). Closing is a PATCH and stays with the admin.
 				if (path === '/api/problem-reports') {

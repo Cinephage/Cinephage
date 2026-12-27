@@ -3,6 +3,7 @@
  *
  * A fully reactive SSE connection manager using Svelte 5 runes.
  * Automatically handles lifecycle, cleanup, reconnection, and tab visibility.
+ * All streams of a tab share one connection, see live-source.ts.
  *
  * @example
  * const sse = createSSE('/api/stream', {
@@ -27,6 +28,7 @@ import type {
 } from './types.js';
 import { DEFAULT_SSE_OPTIONS } from './types.js';
 import { classifyError, createSSEError } from './errors.js';
+import { openLiveSource, type LiveEventSource } from './live-source.js';
 
 /**
  * Calculate exponential backoff delay
@@ -57,7 +59,7 @@ export function createSSE<T = Record<string, unknown>>(
 	let isPaused = $state(false);
 	let maxRetriesExceeded = $state(false);
 
-	let eventSource: EventSource | null = null;
+	let eventSource: LiveEventSource | null = null;
 	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 	let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 	let isManuallyClosed = false;
@@ -159,6 +161,13 @@ export function createSSE<T = Record<string, unknown>>(
 			return;
 		}
 
+		// A tab opened in the background gets no visibilitychange until it is shown.
+		if (config.pauseOnHidden && config.reconnectOnVisible && globalThis.document?.hidden) {
+			isPaused = true;
+			closeConnection('paused');
+			return;
+		}
+
 		if (eventSource?.readyState === EventSource.OPEN) {
 			return;
 		}
@@ -168,7 +177,7 @@ export function createSSE<T = Record<string, unknown>>(
 		setStatus('connecting');
 
 		try {
-			eventSource = new EventSource(nextUrl);
+			eventSource = openLiveSource(nextUrl);
 
 			const onOpen = () => {
 				setStatus('connected');
