@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
 	cleanCpuModel,
+	cleanRuntimeVersion,
 	coreCount,
 	memoryGb,
 	parseKernel,
 	parseOsRelease,
 	parseProcCpuModel,
+	readRuntimeInfo,
 	readSystemInfo
 } from './system-info.js';
 
@@ -44,11 +46,11 @@ describe('system information', () => {
 	});
 
 	it('falls back to /proc/cpuinfo when Node reports an unknown model', () => {
-		expect(parseProcCpuModel('processor	: 0\nmodel name	: AMD Ryzen 5 7600 6-Core Processor\n')).toBe(
-			'AMD Ryzen 5 7600 6-Core Processor'
-		);
-		expect(parseProcCpuModel('processor	: 0\nHardware	: BCM2712\n')).toBe('BCM2712');
-		expect(parseProcCpuModel('processor	: 0\n')).toBeNull();
+		expect(
+			parseProcCpuModel('processor\t: 0\nmodel name\t: AMD Ryzen 5 7600 6-Core Processor\n')
+		).toBe('AMD Ryzen 5 7600 6-Core Processor');
+		expect(parseProcCpuModel('processor\t: 0\nHardware\t: BCM2712\n')).toBe('BCM2712');
+		expect(parseProcCpuModel('processor\t: 0\n')).toBeNull();
 	});
 
 	it('rounds memory to whole GB and ignores unusable numbers', () => {
@@ -64,15 +66,14 @@ describe('system information', () => {
 		expect(coreCount(0, 0)).toBeNull();
 	});
 
-	it('builds a Linux profile with ordered, deduplicated GPU vendors', async () => {
+	it('builds a Linux system profile', async () => {
 		const info = await readSystemInfo({
 			platform: 'linux',
 			release: '6.18.50+rpt-rpi-2712',
 			osRelease: parseOsRelease(DEBIAN_OS_RELEASE),
 			cpus: [{ model: 'AMD Ryzen 9 7950X 16-Core Processor' }],
 			totalmem: 32 * 1024 ** 3,
-			parallelism: 16,
-			gpu: ['nvidia', 'intel', 'intel']
+			parallelism: 16
 		});
 
 		expect(info).toEqual({
@@ -81,18 +82,16 @@ describe('system information', () => {
 			kernel: '6.18',
 			cpu_model: 'AMD Ryzen 9 7950X 16-Core Processor',
 			cores: 16,
-			memory_gb: 32,
-			gpu: ['intel', 'nvidia']
+			memory_gb: 32
 		});
 	});
 
-	it('maps other platforms without a Linux kernel or GPU list', async () => {
+	it('maps other platforms without a Linux kernel', async () => {
 		const info = await readSystemInfo({
 			platform: 'win32',
 			cpus: [{ model: 'Intel(R) Core(TM) i5-12400' }],
 			totalmem: 16 * 1024 ** 3,
-			parallelism: 6,
-			gpu: []
+			parallelism: 6
 		});
 
 		expect(info).toEqual({
@@ -101,8 +100,35 @@ describe('system information', () => {
 			kernel: null,
 			cpu_model: 'Intel(R) Core(TM) i5-12400',
 			cores: 6,
-			memory_gb: 16,
-			gpu: []
+			memory_gb: 16
+		});
+	});
+
+	it('keeps runtime version strings to safe tokens', () => {
+		expect(cleanRuntimeVersion(' v22.11.0 ', 20)).toBe('v22.11.0');
+		expect(cleanRuntimeVersion('7.1.2-0+deb13u1', 40)).toBe('7.1.2-0+deb13u1');
+		expect(cleanRuntimeVersion('ffmpeg version 7.1', 40)).toBeNull();
+		expect(cleanRuntimeVersion('', 20)).toBeNull();
+		expect(cleanRuntimeVersion('x'.repeat(30), 10)).toBe('xxxxxxxxxx');
+	});
+
+	it('reports node, ffmpeg and database schema versions', async () => {
+		const info = await readRuntimeInfo({
+			node: 'v26.15.0',
+			ffmpegVersion: '7.1.7-0+deb13u1',
+			schemaVersion: 238
+		});
+		expect(info).toEqual({
+			node: 'v26.15.0',
+			ffmpeg: '7.1.7-0+deb13u1',
+			database_schema_version: 238
+		});
+		expect(
+			await readRuntimeInfo({ node: 'v26', ffmpegVersion: null, schemaVersion: null })
+		).toEqual({
+			node: 'v26',
+			ffmpeg: null,
+			database_schema_version: null
 		});
 	});
 });

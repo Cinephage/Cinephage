@@ -51,13 +51,30 @@
 	const GPU_LABELS: Record<TelemetryGpuVendor, string> = {
 		intel: 'Intel',
 		amd: 'AMD',
-		nvidia: 'NVIDIA'
+		nvidia: 'NVIDIA',
+		other: 'GPU'
 	};
+	const TRANSCODE_LABELS = {
+		auto: 'Auto',
+		nvenc: 'NVENC',
+		vaapi: 'VA-API',
+		off: 'Off'
+	} as const;
+	const BITRATE_LABELS = {
+		auto: 'Auto',
+		on: 'On',
+		off: 'Off'
+	} as const;
+	const ENCODER_LABELS = {
+		nvenc: 'NVENC',
+		vaapi: 'VA-API'
+	} as const;
 
 	const rows = $derived.by(() => {
 		const value = payload;
 		const onOff = (on: boolean) => (on ? m.installCount_on() : m.installCount_off());
 		const none = m.installCount_none();
+		const list = (items: string[]) => (items.length ? items.join(', ') : none);
 		const servers = [
 			value.features.media_servers.jellyfin ? 'Jellyfin' : null,
 			value.features.media_servers.plex ? 'Plex' : null,
@@ -66,6 +83,13 @@
 		const os = [DISTRO_LABELS[value.system.distro], value.system.os_version]
 			.filter(Boolean)
 			.join(' ');
+		const gpu = value.system.gpu.map((card) => {
+			const name = card.model ?? GPU_LABELS[card.vendor];
+			const bits: string[] = [ENCODER_LABELS[card.encoder]];
+			if (!card.works) bits.push('failed');
+			if (card.tonemap) bits.push('tonemap');
+			return `${name} (${bits.join(', ')})`;
+		});
 		return [
 			{ label: m.installCount_fieldVersion(), value: value.version },
 			{ label: m.installCount_fieldInstall(), value: INSTALL_LABELS[value.install] },
@@ -85,11 +109,31 @@
 				label: m.installCount_fieldMemory(),
 				value: value.system.memory_gb !== null ? `${value.system.memory_gb} GB` : none
 			},
+			{ label: m.installCount_fieldGpu(), value: gpu.length ? gpu.join('\n') : none },
+			{ label: m.installCount_fieldNode(), value: value.runtime.node ?? none },
+			{ label: m.installCount_fieldFfmpeg(), value: value.runtime.ffmpeg ?? none },
 			{
-				label: m.installCount_fieldGpu(),
-				value: value.system.gpu.length
-					? value.system.gpu.map((vendor) => GPU_LABELS[vendor]).join(', ')
-					: none
+				label: m.installCount_fieldDbSchema(),
+				value:
+					value.runtime.database_schema_version !== null
+						? String(value.runtime.database_schema_version)
+						: none
+			},
+			{
+				label: m.installCount_fieldTranscode(),
+				value: TRANSCODE_LABELS[value.playback.transcode_acceleration]
+			},
+			{
+				label: m.installCount_fieldHardwareDecode(),
+				value: onOff(value.playback.hardware_decode)
+			},
+			{
+				label: m.installCount_fieldHardwareTonemap(),
+				value: onOff(value.playback.hardware_tonemap)
+			},
+			{
+				label: m.installCount_fieldAdaptiveBitrate(),
+				value: BITRATE_LABELS[value.playback.adaptive_bitrate]
 			},
 			{ label: m.installCount_fieldId(), value: onOff(Boolean(value.install_id)) },
 			{
@@ -99,7 +143,7 @@
 			{ label: m.installCount_fieldIndexers(), value: onOff(value.features.indexers) },
 			{
 				label: m.installCount_fieldDownloadClients(),
-				value: onOff(value.features.download_clients)
+				value: list(value.features.download_clients)
 			},
 			{
 				label: m.installCount_fieldMediaServers(),
@@ -107,13 +151,13 @@
 			},
 			{
 				label: m.installCount_fieldSubtitleProviders(),
-				value: onOff(value.features.subtitles)
+				value: list(value.features.subtitles)
 			},
 			{
 				label: m.installCount_fieldNotifications(),
-				value: onOff(value.features.notifications)
+				value: list(value.features.notifications)
 			},
-			{ label: m.installCount_fieldLiveTv(), value: onOff(value.features.live_tv) },
+			{ label: m.installCount_fieldLiveTv(), value: list(value.features.live_tv) },
 			{ label: m.installCount_fieldMusic(), value: onOff(value.features.music) }
 		];
 	});
@@ -157,7 +201,9 @@
 				{#each rows as row (row.label)}
 					<div class="flex items-start justify-between gap-4 border-b border-base-content/5 py-1.5">
 						<dt class="shrink-0 text-base-content/70">{row.label}</dt>
-						<dd class="min-w-0 text-right font-mono text-xs break-words">{row.value}</dd>
+						<dd class="min-w-0 text-right font-mono text-xs break-words whitespace-pre-line">
+							{row.value}
+						</dd>
 					</div>
 				{/each}
 			</dl>

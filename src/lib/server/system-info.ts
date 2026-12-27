@@ -1,19 +1,17 @@
 /**
- * Host hardware and OS family for the telemetry report.
+ * Host hardware/OS family and runtime versions for the telemetry report.
  *
- * Reads only the release files and device nodes needed to describe the
- * machine type. Hostnames, machine IDs, serial numbers and paths stay out of
- * the returned profile.
+ * Reads only the release files needed to describe the machine type. Hostnames,
+ * machine IDs, serial numbers and paths stay out of the returned profile.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { availableParallelism, cpus, platform as nodePlatform, release, totalmem } from 'node:os';
-import { basename } from 'node:path';
+import { getFfmpegCapabilities } from '#lib/server/playback/ffmpeg.js';
 import type {
 	TelemetryDistro,
-	TelemetryGpuVendor,
-	TelemetrySystem
+	TelemetryRuntime,
+	TelemetrySystemBase
 } from '#lib/shared/install-count.js';
 
 const DISTRO_IDS: Record<string, TelemetryDistro> = {
@@ -33,6 +31,8 @@ const DISTRO_IDS: Record<string, TelemetryDistro> = {
 
 const OS_VERSION_PATTERN = /^[0-9][0-9.-]{0,15}$/;
 const CPU_MODEL_MAX = 80;
+const HARDWARE_NAME_MAX = 80;
+const VERSION_PATTERN = /^[0-9A-Za-z._+~-]+$/;
 
 export interface OsRelease {
 	distro: TelemetryDistro;
@@ -74,10 +74,18 @@ export function parseKernel(release: string): string | null {
 	return match ? `${match[1]}.${match[2]}` : null;
 }
 
-export function cleanCpuModel(model: string | undefined): string | null {
+/** Hardware product text: collapse whitespace, reject unknown, cap the length. */
+export function cleanHardwareName(
+	model: string | undefined,
+	maxLength: number = HARDWARE_NAME_MAX
+): string | null {
 	const cleaned = model?.replace(/\s+/g, ' ').trim();
 	if (!cleaned || cleaned.toLowerCase() === 'unknown') return null;
-	return cleaned.length > CPU_MODEL_MAX ? cleaned.slice(0, CPU_MODEL_MAX - 1).trimEnd() : cleaned;
+	return cleaned.length > maxLength ? cleaned.slice(0, maxLength - 1).trimEnd() : cleaned;
+}
+
+export function cleanCpuModel(model: string | undefined): string | null {
+	return cleanHardwareName(model, CPU_MODEL_MAX);
 }
 
 /** Some x86 containers make Node report "unknown" for the CPU model. */
@@ -115,34 +123,14 @@ export function coreCount(
 	return value && value > 0 ? Math.trunc(value) : null;
 }
 
-function orderGpu(vendors: Iterable<TelemetryGpuVendor>): TelemetryGpuVendor[] {
-	const found = new Set(vendors);
-	return (['intel', 'amd', 'nvidia'] as const).filter((vendor) => found.has(vendor));
-}
-
-async function renderNodeVendors(): Promise<TelemetryGpuVendor[]> {
-	let names: string[];
-	try {
-		names = await readdir('/dev/dri');
-	} catch {
-		return [];
-	}
-	const vendors: TelemetryGpuVendor[] = [];
-	for (const name of names.filter((entry) => /^renderD\d+$/.test(entry))) {
-		const vendor = await readFile(`/sys/class/drm/${basename(name)}/device/vendor`, 'utf8').then(
-			(text) => text.trim(),
-			() => ''
-		);
-		if (vendor === '0x8086') vendors.push('intel');
-		else if (vendor === '0x1002') vendors.push('amd');
-	}
-	return vendors;
-}
-
-async function detectGpuVendors(): Promise<TelemetryGpuVendor[]> {
-	const vendors = await renderNodeVendors();
-	if (existsSync('/dev/nvidia0') || existsSync('/dev/nvidiactl')) vendors.push('nvidia');
-	return orderGpu(vendors);
+/** A runtime version token that is safe to send (no spaces or arbitrary text). */
+export function cleanRuntimeVersion(
+	value: string | null | undefined,
+	maxLength: number
+): string | null {
+	const cleaned = value?.trim();
+	if (!cleaned || !VERSION_PATTERN.test(cleaned)) return null;
+	return cleaned.length > maxLength ? cleaned.slice(0, maxLength) : cleaned;
 }
 
 export interface SystemInfoSources {
@@ -152,10 +140,11 @@ export interface SystemInfoSources {
 	totalmem?: number;
 	parallelism?: number;
 	osRelease?: OsRelease;
-	gpu?: TelemetryGpuVendor[];
 }
 
-export async function readSystemInfo(sources: SystemInfoSources = {}): Promise<TelemetrySystem> {
+export async function readSystemInfo(
+	sources: SystemInfoSources = {}
+): Promise<TelemetrySystemBase> {
 	const platform = sources.platform ?? nodePlatform();
 	const osRelease =
 		sources.osRelease ??
@@ -167,7 +156,6 @@ export async function readSystemInfo(sources: SystemInfoSources = {}): Promise<T
 					prettyName: null
 				});
 	const cpuList = sources.cpus ?? cpus();
-	const gpu = sources.gpu ?? (platform === 'linux' ? await detectGpuVendors() : []);
 	return {
 		distro: osRelease.distro,
 		os_version: osRelease.version,
@@ -175,7 +163,37 @@ export async function readSystemInfo(sources: SystemInfoSources = {}): Promise<T
 		cpu_model:
 			cleanCpuModel(cpuList[0]?.model) ?? (platform === 'linux' ? readProcCpuModel() : null),
 		cores: coreCount(sources.parallelism ?? availableParallelism(), cpuList.length),
-		memory_gb: memoryGb(sources.totalmem ?? totalmem()),
-		gpu: orderGpu(gpu)
+		memory_gb: memoryGb(sources.totalmem ?? totalmem())
+	};
+}
+
+async function getDatabaseSchemaVersion(): Promise<number | null> {
+	try {
+		const { CURRENT_SCHEMA_VERSION } = await import('#lib/server/db/schema-sync.js');
+		return CURRENT_SCHEMA_VERSION;
+	} catch {
+		return null;
+	}
+}
+
+export interface RuntimeInfoSources {
+	node?: string;
+	ffmpegVersion?: string | null;
+	schemaVersion?: number | null;
+}
+
+export async function readRuntimeInfo(sources: RuntimeInfoSources = {}): Promise<TelemetryRuntime> {
+	const ffmpegVersion =
+		sources.ffmpegVersion !== undefined
+			? sources.ffmpegVersion
+			: await getFfmpegCapabilities()
+					.then((capabilities) => capabilities.version)
+					.catch(() => null);
+	const schemaVersion =
+		sources.schemaVersion !== undefined ? sources.schemaVersion : await getDatabaseSchemaVersion();
+	return {
+		node: cleanRuntimeVersion(sources.node ?? process.version, 20),
+		ffmpeg: cleanRuntimeVersion(ffmpegVersion ?? undefined, 40),
+		database_schema_version: typeof schemaVersion === 'number' ? schemaVersion : null
 	};
 }

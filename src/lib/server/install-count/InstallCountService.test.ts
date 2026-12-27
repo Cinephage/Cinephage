@@ -1,17 +1,47 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb } from '../../../test/db-helper';
-import { cinephageApiConfig, libraries, settings, user } from '#lib/server/db/schema.js';
+import {
+	cinephageApiConfig,
+	downloadClients,
+	indexers,
+	libraries,
+	livetvAccounts,
+	mediaBrowserServers,
+	notificationConnections,
+	settings,
+	subtitleProviders,
+	user
+} from '#lib/server/db/schema.js';
 
 const testDb = createTestDb();
-const SAMPLE_SYSTEM = vi.hoisted(() => ({
+const SAMPLE_HOST = vi.hoisted(() => ({
 	distro: 'debian',
 	os_version: '13',
 	kernel: '6.18',
 	cpu_model: 'AMD Ryzen 9 7950X 16-Core Processor',
 	cores: 16,
-	memory_gb: 32,
-	gpu: ['nvidia']
+	memory_gb: 32
 }));
+const SAMPLE_RUNTIME = vi.hoisted(() => ({
+	node: 'v22.11.0',
+	ffmpeg: '7.1.2-0+deb13u1',
+	database_schema_version: 238
+}));
+const SAMPLE_PLAYBACK = vi.hoisted(() => ({
+	transcodeAcceleration: 'auto',
+	transcodeHardwareDecode: true,
+	transcodeHardwareTonemap: true,
+	adaptiveBitrate: 'auto'
+}));
+const SAMPLE_GPU = vi.hoisted(() => [
+	{
+		vendor: 'nvidia',
+		model: 'NVIDIA GeForce RTX 4070 SUPER',
+		encoder: 'nvenc',
+		works: true,
+		tonemap: false
+	}
+]);
 
 vi.mock('#lib/server/db/index.js', () => ({
 	get db() {
@@ -19,7 +49,25 @@ vi.mock('#lib/server/db/index.js', () => ({
 	}
 }));
 vi.mock('#lib/server/system-info.js', () => ({
-	readSystemInfo: vi.fn(async () => SAMPLE_SYSTEM)
+	readSystemInfo: vi.fn(async () => SAMPLE_HOST),
+	readRuntimeInfo: vi.fn(async () => SAMPLE_RUNTIME),
+	cleanHardwareName: (value: string | undefined) => value?.trim() || null
+}));
+vi.mock('#lib/server/settings/playback.js', () => ({
+	getPlaybackSettings: vi.fn(async () => SAMPLE_PLAYBACK)
+}));
+vi.mock('#lib/server/playback/graphics-cards.js', () => ({
+	listGraphicsCards: vi.fn(async () => [
+		{
+			encoder: 'nvenc',
+			id: '0',
+			name: 'NVIDIA GeForce RTX 4070 SUPER',
+			works: true,
+			tonemap: false,
+			problem: null,
+			error: null
+		}
+	])
 }));
 
 const { getInstallCountStatus, sendInstallCountIfDue, setInstallCountEnabled } =
@@ -35,11 +83,11 @@ const later = (days: number) => new Date(NOW.getTime() + days * DAY_MS);
 const EMPTY_FEATURES = {
 	cinephage_network: false,
 	indexers: false,
-	download_clients: false,
+	download_clients: [],
 	media_servers: { jellyfin: false, plex: false, emby: false },
-	subtitles: false,
-	notifications: false,
-	live_tv: false,
+	subtitles: [],
+	notifications: [],
+	live_tv: [],
 	music: false
 };
 
@@ -51,6 +99,12 @@ describe('install count', () => {
 		testDb.db.delete(user).run();
 		testDb.db.delete(libraries).run();
 		testDb.db.delete(cinephageApiConfig).run();
+		testDb.db.delete(downloadClients).run();
+		testDb.db.delete(subtitleProviders).run();
+		testDb.db.delete(notificationConnections).run();
+		testDb.db.delete(livetvAccounts).run();
+		testDb.db.delete(mediaBrowserServers).run();
+		testDb.db.delete(indexers).run();
 		gateway.mockReset().mockImplementation(async () => new Response(null, { status: 204 }));
 		vi.stubGlobal('fetch', gateway);
 		vi.stubEnv('APP_VERSION', 'v0.19.0');
@@ -108,7 +162,14 @@ describe('install count', () => {
 			version: '0.19.0',
 			install: 'docker',
 			age: '1-6m',
-			system: SAMPLE_SYSTEM,
+			system: { ...SAMPLE_HOST, gpu: SAMPLE_GPU },
+			runtime: SAMPLE_RUNTIME,
+			playback: {
+				transcode_acceleration: 'auto',
+				hardware_decode: true,
+				hardware_tonemap: true,
+				adaptive_bitrate: 'auto'
+			},
 			features: EMPTY_FEATURES
 		});
 		expect(sent.report_id).toMatch(UUID_PATTERN);

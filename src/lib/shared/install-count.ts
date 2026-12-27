@@ -23,10 +23,23 @@ export type TelemetryDistro =
 	| 'windows'
 	| 'macos'
 	| 'other';
-export type TelemetryGpuVendor = 'intel' | 'amd' | 'nvidia';
+export type TelemetryGpuVendor = 'intel' | 'amd' | 'nvidia' | 'other';
+export type TelemetryGpuEncoder = 'nvenc' | 'vaapi';
 
-/** Host hardware and OS family. No hostnames, serials or machine identifiers. */
-export interface TelemetrySystem {
+/** One graphics card visible to the app and what its encoder can do. */
+export interface TelemetryGpu {
+	vendor: TelemetryGpuVendor;
+	/** Product name when known (e.g. NVIDIA GeForce RTX 4070 SUPER); null for a bare make. */
+	model: string | null;
+	encoder: TelemetryGpuEncoder;
+	/** The test encode passed. */
+	works: boolean;
+	/** Its driver converts HDR to SDR. */
+	tonemap: boolean;
+}
+
+/** Host OS and basic hardware. No hostnames, serials or machine identifiers. */
+export interface TelemetrySystemBase {
 	distro: TelemetryDistro;
 	/** VERSION_ID from os-release, when it is a simple number (e.g. "13", "24.04"). */
 	os_version: string | null;
@@ -36,23 +49,44 @@ export interface TelemetrySystem {
 	/** Logical CPUs available to the process. */
 	cores: number | null;
 	memory_gb: number | null;
-	/** GPU vendors with a device visible to the app, in a fixed order. */
-	gpu: TelemetryGpuVendor[];
 }
 
-/** Whether each connected service or feature is in use. No counts or names. */
+export interface TelemetrySystem extends TelemetrySystemBase {
+	gpu: TelemetryGpu[];
+}
+
+/** Runtime versions that help triage reports. */
+export interface TelemetryRuntime {
+	node: string | null;
+	ffmpeg: string | null;
+	database_schema_version: number | null;
+}
+
+/** Saved playback settings that say which transcode features are on. */
+export interface TelemetryPlayback {
+	transcode_acceleration: 'auto' | 'nvenc' | 'vaapi' | 'off';
+	hardware_decode: boolean;
+	hardware_tonemap: boolean;
+	adaptive_bitrate: 'auto' | 'on' | 'off';
+}
+
+/**
+ * Connected services and features. Service kinds are wire ids from the app's
+ * registries (e.g. qbittorrent, opensubtitles, discord, m3u), never configured
+ * names, hosts or credentials.
+ */
 export interface TelemetryFeatures {
 	cinephage_network: boolean;
 	indexers: boolean;
-	download_clients: boolean;
+	download_clients: string[];
 	media_servers: {
 		jellyfin: boolean;
 		plex: boolean;
 		emby: boolean;
 	};
-	subtitles: boolean;
-	notifications: boolean;
-	live_tv: boolean;
+	subtitles: string[];
+	notifications: string[];
+	live_tv: string[];
 	music: boolean;
 }
 
@@ -68,6 +102,8 @@ export interface InstallCountPayload {
 	platform: TelemetryPlatform;
 	arch: TelemetryArch;
 	system: TelemetrySystem;
+	runtime: TelemetryRuntime;
+	playback: TelemetryPlayback;
 	features: TelemetryFeatures;
 }
 

@@ -27,16 +27,35 @@ const status: InstallCountStatus = {
 			cpu_model: 'AMD Ryzen 9 7950X 16-Core Processor',
 			cores: 16,
 			memory_gb: 32,
-			gpu: ['nvidia']
+			gpu: [
+				{
+					vendor: 'nvidia',
+					model: 'NVIDIA GeForce RTX 4070 SUPER',
+					encoder: 'nvenc',
+					works: true,
+					tonemap: false
+				}
+			]
+		},
+		runtime: {
+			node: 'v22.11.0',
+			ffmpeg: '7.1.2',
+			database_schema_version: 238
+		},
+		playback: {
+			transcode_acceleration: 'auto',
+			hardware_decode: true,
+			hardware_tonemap: true,
+			adaptive_bitrate: 'auto'
 		},
 		features: {
 			cinephage_network: false,
 			indexers: false,
-			download_clients: false,
+			download_clients: [],
 			media_servers: { jellyfin: false, plex: false, emby: false },
-			subtitles: false,
-			notifications: false,
-			live_tv: false,
+			subtitles: [],
+			notifications: [],
+			live_tv: [],
 			music: false
 		}
 	},

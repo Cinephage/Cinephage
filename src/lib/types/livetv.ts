@@ -7,8 +7,15 @@
  * - M3U Playlists
  */
 
-export type LiveTvProviderType =
-	'stalker' | 'xstream' | 'm3u' | 'cinephage-iptv' | 'cinephage-live';
+export const LIVETV_PROVIDER_TYPES = [
+	'stalker',
+	'xstream',
+	'm3u',
+	'cinephage-iptv',
+	'cinephage-live'
+] as const;
+
+export type LiveTvProviderType = (typeof LIVETV_PROVIDER_TYPES)[number];
 
 // ============================================================================
 // PROVIDER INTERFACE TYPES (for provider implementations)

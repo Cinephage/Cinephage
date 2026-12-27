@@ -12,7 +12,10 @@ import { randomUUID } from 'node:crypto';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type TelemetryBase = Omit<InstallCountPayload, 'system' | 'features'>;
+export type TelemetryBase = Omit<
+	InstallCountPayload,
+	'system' | 'runtime' | 'playback' | 'features'
+>;
 
 /** A release as "1.2.3"; every other build is "dev", never its number or commit. */
 export function countedVersion(version: string): string {

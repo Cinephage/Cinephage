@@ -2,15 +2,54 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb } from '../../../test/db-helper';
 
 const testDb = createTestDb();
-const SAMPLE_SYSTEM = vi.hoisted(() => ({
+const SAMPLE_HOST = vi.hoisted(() => ({
 	distro: 'debian',
 	os_version: '13',
 	kernel: '6.18',
 	cpu_model: 'AMD Ryzen 9 7950X 16-Core Processor',
 	cores: 16,
-	memory_gb: 32,
-	gpu: ['nvidia']
+	memory_gb: 32
 }));
+const SAMPLE_RUNTIME = vi.hoisted(() => ({
+	node: 'v22.11.0',
+	ffmpeg: '7.1.2-0+deb13u1',
+	database_schema_version: 238
+}));
+const SAMPLE_PLAYBACK = vi.hoisted(() => ({
+	transcodeAcceleration: 'auto',
+	transcodeHardwareDecode: true,
+	transcodeHardwareTonemap: true,
+	adaptiveBitrate: 'auto'
+}));
+const SAMPLE_CARDS = vi.hoisted(() => [
+	{
+		encoder: 'nvenc',
+		id: '0',
+		name: 'NVIDIA GeForce RTX 4070 SUPER',
+		works: true,
+		tonemap: false,
+		problem: null,
+		error: null
+	},
+	{
+		encoder: 'vaapi',
+		id: '/dev/dri/renderD128',
+		name: 'Intel',
+		works: true,
+		tonemap: true,
+		problem: null,
+		error: null
+	},
+	{
+		encoder: 'vaapi',
+		id: '/dev/dri/renderD129',
+		name: 'AMD Radeon RX 7800 XT',
+		works: false,
+		tonemap: false,
+		problem: 'encode',
+		error: 'no encoder'
+	}
+]);
 
 vi.mock('#lib/server/db/index.js', () => ({
 	get db() {
@@ -18,7 +57,18 @@ vi.mock('#lib/server/db/index.js', () => ({
 	}
 }));
 vi.mock('#lib/server/system-info.js', () => ({
-	readSystemInfo: vi.fn(async () => SAMPLE_SYSTEM)
+	readSystemInfo: vi.fn(async () => SAMPLE_HOST),
+	readRuntimeInfo: vi.fn(async () => SAMPLE_RUNTIME),
+	cleanHardwareName: (value: string | undefined) => {
+		const cleaned = value?.replace(/\s+/g, ' ').trim();
+		return cleaned && cleaned.toLowerCase() !== 'unknown' ? cleaned.slice(0, 80).trimEnd() : null;
+	}
+}));
+vi.mock('#lib/server/settings/playback.js', () => ({
+	getPlaybackSettings: vi.fn(async () => SAMPLE_PLAYBACK)
+}));
+vi.mock('#lib/server/playback/graphics-cards.js', () => ({
+	listGraphicsCards: vi.fn(async () => SAMPLE_CARDS)
 }));
 
 const { buildTelemetryPayload } = await import('./snapshot.js');
@@ -52,13 +102,15 @@ describe('telemetry snapshot', () => {
 		insert(
 			`INSERT INTO indexers (id, name, definition_id, base_url) VALUES ('idx-1', 'Indexer', 'def', 'https://indexer.test')`
 		);
-		for (let i = 1; i <= 2; i++) {
-			insert(
-				`INSERT INTO download_clients (id, name, implementation, host, port) VALUES (?, ?, 'qbittorrent', 'localhost', 8080)`,
-				`dc-${i}`,
-				`Client ${i}`
-			);
-		}
+		insert(
+			`INSERT INTO download_clients (id, name, implementation, host, port) VALUES ('dc-1', 'Client', 'qbittorrent', 'localhost', 8080)`
+		);
+		insert(
+			`INSERT INTO download_clients (id, name, implementation, host, port) VALUES ('dc-2', 'Client 2', 'sabnzbd', 'localhost', 8080)`
+		);
+		insert(
+			`INSERT INTO download_clients (id, name, implementation, host, port) VALUES ('dc-3', 'Legacy', 'nzb-mount', 'localhost', 8080)`
+		);
 		insert(
 			`INSERT INTO media_browser_servers (id, name, server_type, host, api_key) VALUES ('ms-1', 'Jelly', 'jellyfin', 'http://jelly', 'key')`
 		);
@@ -73,19 +125,31 @@ describe('telemetry snapshot', () => {
 			`INSERT INTO subtitle_providers (id, name, implementation) VALUES ('sp-1', 'Subs', 'opensubtitles')`
 		);
 		insert(
+			`INSERT INTO subtitle_providers (id, name, implementation) VALUES ('sp-2', 'Subs 2', 'subdl')`
+		);
+		insert(
 			`INSERT INTO notification_connections (id, name, provider, events, config, created_at, updated_at)
 			 VALUES ('nc-1', 'Notify', 'discord', '[]', '{}', ?, ?)`,
 			OLD,
 			OLD
 		);
+		insert(
+			`INSERT INTO notification_connections (id, name, provider, events, config, created_at, updated_at)
+			 VALUES ('nc-2', 'Unknown', 'bogus', '[]', '{}', ?, ?)`,
+			OLD,
+			OLD
+		);
 		insert(`INSERT INTO livetv_accounts (id, name, provider_type) VALUES ('lt-1', 'Live', 'm3u')`);
+		insert(
+			`INSERT INTO livetv_accounts (id, name, provider_type) VALUES ('lt-2', 'Portal', 'stalker')`
+		);
 		insert(
 			`INSERT INTO cinephage_api_config (id, enabled, api_key) VALUES (1, 1, 'encrypted-key')`
 		);
 	});
 	afterAll(() => destroyTestDb(testDb));
 
-	it('builds the v1 snapshot with install metadata, system specs and feature booleans only', async () => {
+	it('builds the v1 snapshot with system, runtime, playback and allowlisted service ids', async () => {
 		const reportId = '22222222-3333-4444-8555-666666666666';
 		const payload = await buildTelemetryPayload({
 			now: NOW,
@@ -103,21 +167,53 @@ describe('telemetry snapshot', () => {
 			age: '1-4w',
 			platform: expect.any(String),
 			arch: expect.any(String),
-			system: SAMPLE_SYSTEM,
+			system: {
+				...SAMPLE_HOST,
+				gpu: [
+					{
+						vendor: 'nvidia',
+						model: 'NVIDIA GeForce RTX 4070 SUPER',
+						encoder: 'nvenc',
+						works: true,
+						tonemap: false
+					},
+					{
+						vendor: 'intel',
+						model: null,
+						encoder: 'vaapi',
+						works: true,
+						tonemap: true
+					},
+					{
+						vendor: 'amd',
+						model: 'AMD Radeon RX 7800 XT',
+						encoder: 'vaapi',
+						works: false,
+						tonemap: false
+					}
+				]
+			},
+			runtime: SAMPLE_RUNTIME,
+			playback: {
+				transcode_acceleration: 'auto',
+				hardware_decode: true,
+				hardware_tonemap: true,
+				adaptive_bitrate: 'auto'
+			},
 			features: {
 				cinephage_network: true,
 				indexers: true,
-				download_clients: true,
+				download_clients: ['qbittorrent', 'sabnzbd'],
 				media_servers: { jellyfin: true, plex: true, emby: false },
-				subtitles: true,
-				notifications: true,
-				live_tv: true,
+				subtitles: ['opensubtitles', 'subdl'],
+				notifications: ['discord'],
+				live_tv: ['m3u', 'stalker'],
 				music: true
 			}
 		});
 	});
 
-	it('sends false for every feature when nothing is configured and no ID', async () => {
+	it('sends false and empty lists when nothing is configured and no ID', async () => {
 		const db = testDb.sqlite;
 		for (const table of FEATURE_TABLES) {
 			db.prepare(`DELETE FROM ${table}`).run();
@@ -128,11 +224,11 @@ describe('telemetry snapshot', () => {
 		expect(payload.features).toEqual({
 			cinephage_network: false,
 			indexers: false,
-			download_clients: false,
+			download_clients: [],
 			media_servers: { jellyfin: false, plex: false, emby: false },
-			subtitles: false,
-			notifications: false,
-			live_tv: false,
+			subtitles: [],
+			notifications: [],
+			live_tv: [],
 			music: false
 		});
 		expect(payload.install_id).toBeUndefined();
