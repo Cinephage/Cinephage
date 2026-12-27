@@ -47,6 +47,19 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+const MOVIE = {
+	title: 'Anchorman 2',
+	tmdbId: 109443,
+	folderPath: '/movies/Anchorman 2 (2013)'
+};
+const MOVIE_FILE = {
+	id: 3,
+	relativePath: 'Anchorman 2.mkv',
+	path: '/movies/Anchorman 2 (2013)/Anchorman 2.mkv',
+	quality: '1080p',
+	size: 1
+};
+
 describe('arr-compat import notifications', () => {
 	beforeEach(async () => {
 		for (const app of ['radarr', 'sonarr'] as const) {
@@ -57,16 +70,20 @@ describe('arr-compat import notifications', () => {
 	});
 
 	it('sends a first movie import only to On Import connections', async () => {
-		await notifyMovieDownload({ title: 'Anchorman 2', tmdbId: 109443 });
+		await notifyMovieDownload(MOVIE, MOVIE_FILE);
 		expect(calledUrls()).toEqual([
 			'http://hooks.test/radarr-both',
 			'http://hooks.test/radarr-import'
 		]);
 		expect(payloads().every((p) => p.eventType === 'Download' && p.isUpgrade === false)).toBe(true);
+		expect(payloads()[0]).toMatchObject({
+			movie: { folderPath: MOVIE.folderPath },
+			movieFile: { path: MOVIE_FILE.path }
+		});
 	});
 
 	it('sends a movie upgrade only to On Upgrade connections, flagged isUpgrade', async () => {
-		await notifyMovieDownload({ title: 'Anchorman 2', tmdbId: 109443 }, true);
+		await notifyMovieDownload(MOVIE, MOVIE_FILE, true);
 		expect(calledUrls()).toEqual([
 			'http://hooks.test/radarr-both',
 			'http://hooks.test/radarr-upgrade'
@@ -75,17 +92,27 @@ describe('arr-compat import notifications', () => {
 	});
 
 	it('splits episode imports and upgrades the same way', async () => {
-		const series = { title: 'Show', tvdbId: 1 };
+		const series = { title: 'Show', tvdbId: 1, path: '/tv/Show' };
 		const episodes = [
 			{ episodeNumber: 1, seasonNumber: 1, title: 'Pilot', overview: null, airDate: null }
 		];
-		const file = { id: 7, relativePath: 'S01E01.mkv', quality: '1080p', size: 1 };
+		const file = {
+			id: 7,
+			relativePath: 'S01E01.mkv',
+			path: '/tv/Show/S01E01.mkv',
+			quality: '1080p',
+			size: 1
+		};
 
 		await notifySeriesDownload(series, episodes, file);
 		expect(calledUrls()).toEqual([
 			'http://hooks.test/sonarr-both',
 			'http://hooks.test/sonarr-import'
 		]);
+		expect(payloads()[0]).toMatchObject({
+			series: { path: series.path },
+			episodeFile: { path: file.path }
+		});
 
 		fetchMock.mockClear();
 		await notifySeriesDownload(series, episodes, file, true);

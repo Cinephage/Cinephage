@@ -2391,7 +2391,19 @@ export class ImportService extends EventEmitter {
 		// Tell any arr-compat clients (Pulsarr, Notifiarr, ...) that registered
 		// a webhook - never let a slow/unreachable third-party endpoint delay
 		// the import response.
-		notifyMovieDownload({ title: movie.title, tmdbId: movie.tmdbId }, wasUpgrade).catch((err) => {
+		notifyMovieDownload(
+			{ title: movie.title, tmdbId: movie.tmdbId, folderPath: dirname(destPath) },
+			{
+				id: await getOrAssignArrId('movieFile', fileId),
+				relativePath,
+				path: destPath,
+				quality:
+					[fileData.quality?.resolution, fileData.quality?.source].filter(Boolean).join(' ') ||
+					'Unknown',
+				size: transferResult.sizeBytes ?? 0
+			},
+			wasUpgrade
+		).catch((err) => {
 			logger.warn(
 				{ movieId: movie.id, err: err instanceof Error ? err.message : String(err) },
 				'Failed to notify arr-compat webhooks'
@@ -3974,7 +3986,7 @@ export class ImportService extends EventEmitter {
 		// See the movie import path above for why this exists.
 		const episodeFileArrId = await getOrAssignArrId('episodeFile', fileId);
 		notifySeriesDownload(
-			{ title: seriesData.title, tvdbId: seriesData.tvdbId },
+			{ title: seriesData.title, tvdbId: seriesData.tvdbId, path: seriesFolder },
 			matchingEpisodes.map((ep) => ({
 				episodeNumber: ep.episodeNumber,
 				seasonNumber: ep.seasonNumber,
@@ -3985,6 +3997,7 @@ export class ImportService extends EventEmitter {
 			{
 				id: episodeFileArrId,
 				relativePath,
+				path: destPath,
 				quality:
 					[fileData.quality?.resolution, fileData.quality?.source].filter(Boolean).join(' ') ||
 					'Unknown',

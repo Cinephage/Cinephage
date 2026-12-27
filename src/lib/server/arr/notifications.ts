@@ -186,7 +186,8 @@ function importFlag(isUpgrade: boolean): 'onDownload' | 'onUpgrade' {
 
 /** Fires the "Download" (import complete) event for a movie. */
 export async function notifyMovieDownload(
-	movie: { title: string; tmdbId: number },
+	movie: { title: string; tmdbId: number; folderPath: string },
+	movieFile: { id: number; relativePath: string; path: string; quality: string; size: number },
 	isUpgrade = false
 ): Promise<void> {
 	const rows = await connectionsFor('radarr', importFlag(isUpgrade));
@@ -196,14 +197,21 @@ export async function notifyMovieDownload(
 		eventType: 'Download',
 		instanceName: 'Cinephage',
 		isUpgrade,
-		movie: { title: movie.title, tmdbId: movie.tmdbId, tags: [] as string[] }
+		// The paths are absolute: a media server (Silo) scans what they name.
+		movie: {
+			title: movie.title,
+			tmdbId: movie.tmdbId,
+			folderPath: movie.folderPath,
+			tags: [] as string[]
+		},
+		movieFile: { ...movieFile, qualityVersion: 1 }
 	};
 	await Promise.all(rows.map((row) => sendWebhook(row, payload)));
 }
 
 /** Fires the "Download" (import complete) event for one episode file. */
 export async function notifySeriesDownload(
-	series: { title: string; tvdbId: number | null },
+	series: { title: string; tvdbId: number | null; path: string },
 	episodes: Array<{
 		episodeNumber: number;
 		seasonNumber: number;
@@ -211,7 +219,7 @@ export async function notifySeriesDownload(
 		overview: string | null;
 		airDate: string | null;
 	}>,
-	episodeFile: { id: number; relativePath: string; quality: string; size: number },
+	episodeFile: { id: number; relativePath: string; path: string; quality: string; size: number },
 	isUpgrade = false
 ): Promise<void> {
 	if (!series.tvdbId) return; // Sonarr's schema requires a real tvdbId - nothing to send without one.
@@ -222,7 +230,12 @@ export async function notifySeriesDownload(
 		eventType: 'Download',
 		instanceName: 'Cinephage',
 		isUpgrade,
-		series: { title: series.title, tvdbId: series.tvdbId, tags: [] as string[] },
+		series: {
+			title: series.title,
+			tvdbId: series.tvdbId,
+			path: series.path,
+			tags: [] as string[]
+		},
 		episodes: episodes.map((ep) => ({
 			episodeNumber: ep.episodeNumber,
 			seasonNumber: ep.seasonNumber,
@@ -233,6 +246,7 @@ export async function notifySeriesDownload(
 		episodeFile: {
 			id: episodeFile.id,
 			relativePath: episodeFile.relativePath,
+			path: episodeFile.path,
 			quality: episodeFile.quality,
 			qualityVersion: 1,
 			size: episodeFile.size
