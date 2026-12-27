@@ -812,7 +812,7 @@
 			{/if}
 		</div>
 	{:else if job && (job.phase === 'failed' || job.phase === 'cancelled' || job.phase === 'interrupted')}
-		{@const finishedId = job.id}
+		{const finishedId = $derived(job.id)}
 		<div class="mt-4 space-y-3">
 			<div
 				class="alert {job.phase === 'interrupted' ? 'alert-warning' : 'alert-error'} py-2 text-sm"

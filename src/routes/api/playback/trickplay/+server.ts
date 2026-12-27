@@ -16,6 +16,7 @@ import {
 } from '#lib/server/library/local-file-resolver.js';
 import { getTrickplayService } from '#lib/server/playback/trickplay.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hiddenLibrariesFor, isFileHidden } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'TrickplayApi', logDomain: 'streams' });
 const kindSchema = z.enum(['movie', 'episode']);
@@ -32,7 +33,9 @@ export const GET: RequestHandler = async (event) => {
 	}
 
 	try {
-		const file = await resolveLocalLibraryFile(kindParsed.data, fileId);
+		const file = isFileHidden(kindParsed.data, fileId, hiddenLibrariesFor(event.locals.user))
+			? null
+			: await resolveLocalLibraryFile(kindParsed.data, fileId);
 		if (!file) {
 			return Response.json({ error: 'File not found', code: 'FILE_NOT_FOUND' }, { status: 404 });
 		}

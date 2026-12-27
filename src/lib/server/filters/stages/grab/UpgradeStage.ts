@@ -145,7 +145,7 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 			return {
 				accepted: false,
 				reason:
-					(result.languageReason ??
+					(result.keptReason ??
 						`Not an upgrade (candidate: ${result.candidate.totalScore}, existing: ${result.existing.totalScore}, improvement: ${result.improvement})`) +
 					describeIgnoredGap(replaced),
 				details: { rejectionType: 'not_upgrade', upgradeStatus }

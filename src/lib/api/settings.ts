@@ -969,6 +969,13 @@ export async function updateScoringProfile(
 	return response as unknown as ScoringProfileRecordResponse | ScoringProfileBuiltInUpdateResponse;
 }
 
+export async function answerNewFormatScores(id: string, formatIds: string[], accept: boolean) {
+	return apiPost<{ updated: number }>(`/api/scoring-profiles/${id}/new-scores`, {
+		formatIds,
+		accept
+	});
+}
+
 export async function deleteScoringProfile(id: string) {
 	return apiDelete<ScoringProfileDeleteResponse>('/api/scoring-profiles', { id });
 }

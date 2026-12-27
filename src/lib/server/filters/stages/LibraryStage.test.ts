@@ -40,7 +40,7 @@ describe('LibraryStage', () => {
 
 		const result = await stage.apply(items, ctx);
 
-		expect(mockEnrich).toHaveBeenCalledWith(items, 'movie');
+		expect(mockEnrich).toHaveBeenCalledWith(items, 'movie', undefined);
 		expect(result).toEqual(enriched);
 	});
 
@@ -50,7 +50,7 @@ describe('LibraryStage', () => {
 
 		await stage.apply(items, { mediaType: 'tv' });
 
-		expect(mockEnrich).toHaveBeenCalledWith(items, 'tv');
+		expect(mockEnrich).toHaveBeenCalledWith(items, 'tv', undefined);
 	});
 
 	it('calls filterInLibrary when excludeInLibrary is true', async () => {

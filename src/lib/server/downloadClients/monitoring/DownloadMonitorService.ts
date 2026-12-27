@@ -733,7 +733,12 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	// Track torrent hashes we've already checked for blocked extensions
 	private blockedExtensionCheckedHashes = new Set<string>();
 	private blockedExtensionTimer: ReturnType<typeof setTimeout> | null = null;
+	private blockedExtensionCheckRunning = false;
+	/** Another check was asked for while one was running. */
+	private blockedExtensionCheckRequested = false;
 	private static readonly DEFAULT_BLOCKED_EXTENSION_CHECK_INTERVAL_SECONDS = 30;
+	/** Pause before the check that was asked for during the previous one. */
+	private static readonly BLOCKED_EXTENSION_RECHECK_MS = 1000;
 
 	// Last time orphan cleanup was run (runs every 10 minutes)
 	private lastOrphanCleanupTime = 0;
@@ -4224,7 +4229,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		// search would take the very release that was just blocklisted and store
 		// it as a manual grab.
 		const result = await searchOnAdd.searchBulkEpisodes(episodeIds, undefined, {
-			searchSource: 'automatic'
+			searchSource: 'automatic',
+			requireMonitored: !options.manual
 		});
 		logger.info(
 			{ title, episodes: episodeIds.length, grabbed: result.summary.grabbed },
@@ -4415,46 +4421,62 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		return DownloadMonitorService.DEFAULT_BLOCKED_EXTENSION_CHECK_INTERVAL_SECONDS;
 	}
 
+	/**
+	 * Plan the next check, or start one at once. There is never more than one
+	 * check and one timer: each check reads the whole queue, and a poll asks for
+	 * one per torrent whose files have just become known.
+	 */
 	scheduleBlockedExtensionCheck(immediate = false): void {
 		if (!this.isRunning) return;
 
+		if (immediate) {
+			void this.runBlockedExtensionCheck();
+			return;
+		}
+
+		void this.getBlockedExtensionCheckIntervalSeconds().then((interval) => {
+			if (interval > 0) this.setBlockedExtensionTimer(interval * 1000);
+		});
+	}
+
+	private setBlockedExtensionTimer(delayMs: number): void {
 		if (this.blockedExtensionTimer) {
 			clearTimeout(this.blockedExtensionTimer);
 			this.blockedExtensionTimer = null;
 		}
+		if (!this.isRunning) return;
+		this.blockedExtensionTimer = setTimeout(() => void this.runBlockedExtensionCheck(), delayMs);
+	}
 
-		const run = async () => {
-			if (!this.isRunning) return;
-			try {
-				const interval = await this.getBlockedExtensionCheckIntervalSeconds();
-				if (interval === 0) return;
+	private async runBlockedExtensionCheck(): Promise<void> {
+		if (!this.isRunning) return;
+		if (this.blockedExtensionCheckRunning) {
+			this.blockedExtensionCheckRequested = true;
+			return;
+		}
 
-				await this.handleBlockedExtensionDownloads();
+		this.blockedExtensionCheckRunning = true;
+		this.blockedExtensionCheckRequested = false;
+		let interval = DownloadMonitorService.DEFAULT_BLOCKED_EXTENSION_CHECK_INTERVAL_SECONDS;
+		try {
+			interval = await this.getBlockedExtensionCheckIntervalSeconds();
+			if (interval > 0) await this.handleBlockedExtensionDownloads();
+		} catch (error) {
+			logger.warn(
+				{ error: error instanceof Error ? error.message : String(error) },
+				'Blocked extension check failed'
+			);
+		} finally {
+			this.blockedExtensionCheckRunning = false;
+		}
 
-				if (this.isRunning) {
-					this.blockedExtensionTimer = setTimeout(() => run(), interval * 1000);
-				}
-			} catch (error) {
-				logger.warn(
-					{ error: error instanceof Error ? error.message : String(error) },
-					'Blocked extension check failed'
-				);
-				if (this.isRunning) {
-					this.blockedExtensionTimer = setTimeout(
-						() => run(),
-						DownloadMonitorService.DEFAULT_BLOCKED_EXTENSION_CHECK_INTERVAL_SECONDS * 1000
-					);
-				}
-			}
-		};
-
-		if (immediate) {
-			run();
-		} else {
-			this.getBlockedExtensionCheckIntervalSeconds().then((interval) => {
-				if (interval === 0 || !this.isRunning) return;
-				this.blockedExtensionTimer = setTimeout(() => run(), interval * 1000);
-			});
+		if (interval > 0) {
+			// A request made meanwhile may be about a torrent this check has passed.
+			this.setBlockedExtensionTimer(
+				this.blockedExtensionCheckRequested
+					? DownloadMonitorService.BLOCKED_EXTENSION_RECHECK_MS
+					: interval * 1000
+			);
 		}
 	}
 
@@ -4646,6 +4668,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			terminalImport?: boolean;
 			/** Set by markImporting() once every import attempt has been used up. */
 			importBudgetSpent?: boolean;
+			/** The importer held the download back: the release did not fail. */
+			heldBack?: boolean;
 		}
 	): Promise<void> {
 		// The acquisition failed terminally: release its slot reservations.
@@ -4683,8 +4707,22 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 		const updatedItem = await this.getQueueItem(id);
 		if (updatedItem) {
-			if (prior?.status !== 'failed' && !isImportRetry) {
+			if (prior?.status !== 'failed' && !isImportRetry && !options?.heldBack) {
 				await this.incrementConsecutiveFailureCount(updatedItem);
+			}
+			// An entry of this grab can be there already, from before the download
+			// came back. It has to say why the row is held now.
+			if (options?.heldBack) {
+				await db
+					.update(downloadHistory)
+					.set({ statusReason: errorMessage })
+					.where(
+						and(
+							eq(downloadHistory.status, 'failed'),
+							eq(downloadHistory.title, updatedItem.title),
+							eq(downloadHistory.grabbedAt, updatedItem.addedAt)
+						)
+					);
 			}
 			await this.createFailedHistoryRecord(updatedItem, errorMessage);
 			this.emit('queue:failed', updatedItem);

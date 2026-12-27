@@ -220,8 +220,8 @@
 						</thead>
 						<tbody>
 							{#each group.rows as row (rowKey(row))}
-								{@const key = rowKey(row)}
-								{@const outcome = outcomes[key]}
+								{const key = $derived(rowKey(row))}
+								{const outcome = $derived(outcomes[key])}
 								<tr>
 									<td>
 										<a class="link font-medium link-hover" href={withBase(row.settingsHref)}>

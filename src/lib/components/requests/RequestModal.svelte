@@ -478,10 +478,12 @@
 				{:else}
 					<div class="-mx-1 max-h-72 space-y-1.5 overflow-y-auto px-1">
 						{#each seasons as season (season.seasonNumber)}
-							{@const seasonSelected = selectedSeasons.has(season.seasonNumber)}
-							{@const pickedForSeason = selectedEpisodes.get(season.seasonNumber)?.size ?? 0}
-							{@const lockedBecause = seasonLockReason(season.seasonNumber)}
-							{@const unairedCount = seasonUnairedCount(season)}
+							{const seasonSelected = $derived(selectedSeasons.has(season.seasonNumber))}
+							{const pickedForSeason = $derived(
+								selectedEpisodes.get(season.seasonNumber)?.size ?? 0
+							)}
+							{const lockedBecause = $derived(seasonLockReason(season.seasonNumber))}
+							{const unairedCount = $derived(seasonUnairedCount(season))}
 							<div
 								class="rounded-xl border transition-colors {seasonSelected
 									? 'border-primary/40 bg-primary/5'
@@ -548,24 +550,28 @@
 									<div class="flex flex-wrap gap-1.5 px-3.5 pb-3">
 										{#each season.episodes as episode (episode.episodeNumber)}
 											{#if episode.episodeNumber > 0}
-												{@const episodeSelected =
+												{const episodeSelected = $derived(
 													seasonSelected ||
-													selectedEpisodes.get(season.seasonNumber)?.has(episode.episodeNumber)}
-												{@const lockReason = episodeLocked(
-													season.seasonNumber,
-													episode.episodeNumber
+														selectedEpisodes.get(season.seasonNumber)?.has(episode.episodeNumber)
 												)}
-												{@const unaired = isUnaired(episode.airDate)}
+												{const lockReason = $derived(
+													episodeLocked(season.seasonNumber, episode.episodeNumber)
+												)}
+												{const unaired = $derived(isUnaired(episode.airDate))}
 												<button
 													type="button"
-													class="h-7 min-w-9 rounded-lg border px-1.5 text-xs font-medium transition-colors {episodeSelected
-														? 'border-primary bg-primary text-primary-content'
-														: lockReason
-															? 'border-base-content/10 text-base-content/35'
-															: unaired
-																? 'border-dashed border-base-content/25 text-base-content/60 hover:border-primary/50 hover:text-base-content'
-																: 'border-base-content/15 text-base-content/70 hover:border-primary/50 hover:text-base-content'}"
-													class:opacity-45={seasonSelected || !!lockReason}
+													class={[
+														`h-7 min-w-9 rounded-lg border px-1.5 text-xs font-medium transition-colors ${
+															episodeSelected
+																? 'border-primary bg-primary text-primary-content'
+																: lockReason
+																	? 'border-base-content/10 text-base-content/35'
+																	: unaired
+																		? 'border-dashed border-base-content/25 text-base-content/60 hover:border-primary/50 hover:text-base-content'
+																		: 'border-base-content/15 text-base-content/70 hover:border-primary/50 hover:text-base-content'
+														}`,
+														{ 'opacity-45': seasonSelected || !!lockReason }
+													]}
 													disabled={seasonSelected || !!lockReason}
 													onclick={() => toggleEpisode(season.seasonNumber, episode.episodeNumber)}
 													title={lockReason

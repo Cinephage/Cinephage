@@ -448,11 +448,11 @@
 				{/if}
 				<div class="space-y-1">
 					{#each groupedItems as group (group.key)}
-						{@const isGroupExpanded = expandedGroupKey === group.key}
-						{@const showGroupActions = insight?.insightType === 'orphaned-files'}
-						{@const flatItem = group.count === 1 ? group.items[0] : null}
-						{@const isFlatExpanded = flatItem !== null && expandedItemId === flatItem.id}
-						{@const flatItemLoading = flatItem !== null && actionLoading.has(flatItem.id)}
+						{const isGroupExpanded = $derived(expandedGroupKey === group.key)}
+						{const showGroupActions = $derived(insight?.insightType === 'orphaned-files')}
+						{const flatItem = $derived(group.count === 1 ? group.items[0] : null)}
+						{const isFlatExpanded = $derived(flatItem !== null && expandedItemId === flatItem.id)}
+						{const flatItemLoading = $derived(flatItem !== null && actionLoading.has(flatItem.id))}
 						<div
 							role="button"
 							tabindex="0"
@@ -540,7 +540,7 @@
 									<p class="text-xs text-base-content/70">
 										{getRemediation(insight.insightType, flatItem)}
 									</p>
-									<div class="mt-2 flex gap-1" class:hidden={flatItem.kind === 'album'}>
+									<div class={['mt-2 flex gap-1', { hidden: flatItem.kind === 'album' }]}>
 										{#if insight.insightType === 'quality-below-cutoff'}
 											<button
 												class="btn btn-ghost btn-xs"
@@ -640,8 +640,8 @@
 						{#if !flatItem && isGroupExpanded}
 							<div class="space-y-1 pl-6">
 								{#each group.items as item (item.id)}
-									{@const isExpanded = expandedItemId === item.id}
-									{@const itemLoading = actionLoading.has(item.id)}
+									{const isExpanded = $derived(expandedItemId === item.id)}
+									{const itemLoading = $derived(actionLoading.has(item.id))}
 									<div
 										role="button"
 										tabindex="0"
@@ -688,7 +688,7 @@
 												<p class="text-xs text-base-content/70">
 													{getRemediation(insight.insightType, item)}
 												</p>
-												<div class="mt-2 flex gap-1" class:hidden={item.kind === 'album'}>
+												<div class={['mt-2 flex gap-1', { hidden: item.kind === 'album' }]}>
 													{#if insight.insightType === 'quality-below-cutoff'}
 														<button
 															class="btn btn-ghost btn-xs"
@@ -804,14 +804,12 @@
 								Prev
 							</button>
 							{#each pageButtons as btn, idx (idx)}
-								{@const isActive = btn === page}
-								{@const isEllipsis = btn === '...'}
-								{#if isEllipsis}
+								{const isActive = $derived(btn === page)}
+								{#if typeof btn === 'string'}
 									<button class="btn join-item btn-ghost btn-xs" disabled> ... </button>
 								{:else}
 									<button
-										class="btn join-item btn-ghost btn-xs"
-										class:btn-active={isActive}
+										class={['btn join-item btn-ghost btn-xs', { 'btn-active': isActive }]}
 										onclick={() => handlePageChange(btn)}
 									>
 										{btn}
@@ -853,9 +851,9 @@
 </ModalWrapper>
 
 {#if searchModalItem}
-	{@const id = extractIdFromHref(searchModalItem.href)}
-	{@const isMovie = isMovieHref(searchModalItem.href)}
-	{@const seasonEp = parseSeasonEpisode(searchModalItem.title)}
+	{const id = $derived(extractIdFromHref(searchModalItem.href))}
+	{const isMovie = $derived(isMovieHref(searchModalItem.href))}
+	{const seasonEp = $derived(parseSeasonEpisode(searchModalItem.title))}
 	<MediaSearchModal
 		open={searchModalOpen}
 		movieId={isMovie ? (id ?? undefined) : undefined}

@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { musicTrackService } from '#lib/server/music/MusicTrackService.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const querySchema = z.object({
 	q: z.string().trim().max(200).optional(),
@@ -30,7 +31,11 @@ export const GET: RequestHandler = async (event) => {
 		quality && quality !== 'all'
 			? musicAlbumService.albumIdsForEffectiveProfile(quality)
 			: undefined;
-	const { rows, total } = musicTrackService.listTracksPage({ ...page, albumIds });
+	const { rows, total } = musicTrackService.listTracksPage({
+		...page,
+		albumIds,
+		hidden: hiddenLibrariesFor(event.locals.user)
+	});
 	return Response.json({
 		success: true,
 		tracks: rows,

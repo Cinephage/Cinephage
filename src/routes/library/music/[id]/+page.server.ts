@@ -11,9 +11,10 @@ import {
 	fetchDeezerSimilarArtists,
 	findDeezerAlbumId
 } from '#lib/server/music/detail.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 /** One album with its tracklist, and the collaborators its credits name. */
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ locals, params }) => {
 	const album = musicAlbumService.getAlbum(params.id);
 	if (!album) error(404, 'Album not found');
 
@@ -62,7 +63,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		// isn't the same 12 albums on every visit.
 		moreFromArtist: shuffle(
 			musicAlbumService
-				.listAlbums({ artistId: album.artistId })
+				.listAlbums({ artistId: album.artistId, hidden: hiddenLibrariesFor(locals.user) })
 				.filter((entry) => entry.id !== album.id)
 		).slice(0, 12),
 		featured: deriveFeaturedArtists(

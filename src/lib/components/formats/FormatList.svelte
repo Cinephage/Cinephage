@@ -166,7 +166,7 @@
 	<!-- Format list by category -->
 	<div class="space-y-2">
 		{#each FORMAT_CATEGORY_ORDER as category (category)}
-			{@const categoryFormats = groupedFormats().get(category) || []}
+			{const categoryFormats = $derived(groupedFormats().get(category) || [])}
 			{#if categoryFormats.length > 0}
 				<div class="rounded-lg border border-base-300 bg-base-100">
 					<!-- Category header -->
@@ -216,8 +216,10 @@
 							<div class="divide-y divide-base-200">
 								{#each categoryFormats as format (format.id)}
 									<div
-										class="hover:bg-base-50 flex items-center gap-3 px-4 py-2"
-										class:opacity-50={!format.enabled}
+										class={[
+											'hover:bg-base-50 flex items-center gap-3 px-4 py-2',
+											{ 'opacity-50': !format.enabled }
+										]}
 									>
 										<!-- Built-in indicator -->
 										{#if format.isBuiltIn}

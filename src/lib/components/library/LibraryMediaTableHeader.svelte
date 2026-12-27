@@ -59,7 +59,7 @@
 		<span class="flex items-center gap-1">
 			{m.library_libraryMediaTable_titleColumn()}
 			{#if hasSort}
-				{@const Icon = getSortIcon('title')}
+				{const Icon = $derived(getSortIcon('title'))}
 				<Icon class="h-4 w-4 opacity-50" />
 			{/if}
 		</span>
@@ -72,7 +72,7 @@
 			<span class="flex items-center gap-1">
 				{m.library_libraryMediaTable_yearColumn()}
 				{#if hasSort}
-					{@const Icon = getSortIcon('year')}
+					{const Icon = $derived(getSortIcon('year'))}
 					<Icon class="h-4 w-4 opacity-50" />
 				{/if}
 			</span>
@@ -91,7 +91,7 @@
 		<span class="flex items-center gap-1">
 			{m.library_libraryMediaTable_addedColumn()}
 			{#if hasSort}
-				{@const Icon = getSortIcon('added')}
+				{const Icon = $derived(getSortIcon('added'))}
 				<Icon class="h-4 w-4 opacity-50" />
 			{/if}
 		</span>

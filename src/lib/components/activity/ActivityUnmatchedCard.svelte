@@ -844,12 +844,12 @@
 		</div>
 
 		{#snippet sortIcon(field: 'status' | 'name' | 'size' | 'match' | 'time')}
-			{@const Icon = getSortIcon(field)}
+			{const Icon = $derived(getSortIcon(field))}
 			<Icon class="h-3 w-3 opacity-50" />
 		{/snippet}
 
 		{#snippet statusCell(item: UnmatchedDownloadItem)}
-			{@const StatusIcon = statusIcon(item.status)}
+			{const StatusIcon = $derived(statusIcon(item.status))}
 			<span class="badge gap-1 whitespace-nowrap {statusBadge(item.status)}">
 				<StatusIcon
 					class="h-3 w-3 {item.status === 'downloading' || item.status === 'postprocessing'

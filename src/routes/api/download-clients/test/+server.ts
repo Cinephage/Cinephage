@@ -1,5 +1,8 @@
 import type { RequestHandler } from './$types';
-import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
+import {
+	getDownloadClientManager,
+	usesPasswordAsApiKey
+} from '#lib/server/downloadClients/DownloadClientManager.js';
 import { downloadClientImplementationSchema } from '#lib/validation/schemas.js';
 import { toFriendlyDownloadClientError } from '#lib/downloadClients/errorMessages.js';
 import { z } from 'zod';
@@ -56,6 +59,8 @@ export const POST: RequestHandler = async ({ request }) => {
 		const hasPasswordOverride =
 			typeof validated.password === 'string' && validated.password.trim().length > 0;
 
+		const keyInPassword = usesPasswordAsApiKey(validated.implementation);
+
 		const testResult =
 			validated.id && !hasPasswordOverride
 				? await manager.testClientWithCredentialFallback(validated.id, {
@@ -78,7 +83,7 @@ export const POST: RequestHandler = async ({ request }) => {
 						username: validated.username,
 						password: validated.password,
 						implementation: validated.implementation,
-						apiKey: validated.implementation === 'sabnzbd' ? validated.password : undefined,
+						apiKey: keyInPassword ? validated.password : undefined,
 						apiToken: isDebridTest ? validated.apiToken : undefined
 					});
 

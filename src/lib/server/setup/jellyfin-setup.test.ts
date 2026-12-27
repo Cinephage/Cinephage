@@ -10,6 +10,9 @@ class FakeJellyfin {
 	libraries: Array<{ name: string; type: string; path: string }> = [];
 	keys: Array<{ AppName: string; AccessToken: string }> = [];
 	startingAnswers = 0;
+	/** How many libraries there were each time a scan was asked for. */
+	scans: number[] = [];
+	scanStatus = 204;
 	calls: string[] = [];
 	private server: Server | null = null;
 
@@ -80,6 +83,10 @@ class FakeJellyfin {
 			});
 			return [204];
 		}
+		if (call === 'POST /Library/Refresh') {
+			this.scans.push(this.libraries.length);
+			return [this.scanStatus];
+		}
 		if (call === 'GET /Auth/Keys') return [200, { Items: this.keys }];
 		if (call === 'POST /Auth/Keys') {
 			this.keys.push({ AppName: query.get('app')!, AccessToken: 'the-key' });
@@ -122,6 +129,18 @@ describe('setUpJellyfin', () => {
 		]);
 	});
 
+	it('has Jellyfin scan once all the libraries are there', async () => {
+		jellyfin = new FakeJellyfin();
+		await run(await jellyfin.start());
+		expect(jellyfin.scans).toEqual([2]);
+	});
+
+	it('still succeeds when Jellyfin refuses to scan', async () => {
+		jellyfin = new FakeJellyfin();
+		jellyfin.scanStatus = 500;
+		expect(await run(await jellyfin.start())).toEqual({ success: true, apiKey: 'the-key' });
+	});
+
 	it('adds nothing twice when it runs again', async () => {
 		jellyfin = new FakeJellyfin();
 		const url = await jellyfin.start();
@@ -129,6 +148,7 @@ describe('setUpJellyfin', () => {
 		expect(await run(url)).toEqual({ success: true, apiKey: 'the-key' });
 		expect(jellyfin.libraries).toHaveLength(2);
 		expect(jellyfin.keys).toHaveLength(1);
+		expect(jellyfin.scans).toHaveLength(1);
 	});
 
 	it('leaves a Jellyfin alone that someone set up by hand', async () => {

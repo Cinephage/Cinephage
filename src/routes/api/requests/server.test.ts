@@ -15,6 +15,7 @@ import {
 } from '../../../test/db-helper';
 import {
 	requests,
+	userHiddenLibraries,
 	userRequestSettings,
 	settings,
 	user,
@@ -151,6 +152,22 @@ beforeEach(() => {
 		.values({ id: 'lib', name: 'Movies', slug: 'movies', mediaType: 'movie' })
 		.run();
 });
+
+/** Puts a movie in a library that is hidden from the viewer. */
+function hideMovie(tmdbId: number) {
+	testDb.db
+		.insert(libraries)
+		.values({ id: 'lib-hidden', name: 'Hidden', slug: 'hidden', mediaType: 'movie' })
+		.run();
+	testDb.db
+		.insert(movies)
+		.values({ id: 'm-hidden', tmdbId, title: 'Hidden', path: 'h', libraryId: 'lib-hidden' })
+		.run();
+	testDb.db
+		.insert(userHiddenLibraries)
+		.values({ userId: VIEWER_ID, libraryId: 'lib-hidden' })
+		.run();
+}
 
 async function callJson(
 	// never contravariance: any concrete RequestHandler is assignable here.
@@ -1115,6 +1132,30 @@ describe('requests visibility setting', () => {
 		await share(true);
 
 		expect((await list('', 'user')).data).toEqual(off.data);
+	});
+
+	it('setting on: what others asked for in a hidden library is left out and not counted', async () => {
+		seed();
+		await share(true);
+		hideMovie(2);
+
+		const { data } = await list('?scope=all', 'user');
+		expect(Object.keys(byId(data))).toEqual(['mine']);
+		expect(data.total).toBe(1);
+		expect((await list('', 'admin')).data.total).toBe(2);
+	});
+
+	it('refuses a request for a title in a hidden library without saying that it is there', async () => {
+		hideMovie(77);
+		const { status, data } = await callJson(
+			POST,
+			'POST',
+			{ mediaType: 'movie', tmdbId: 77 },
+			{ auth: 'user' }
+		);
+		expect(status).toBe(403);
+		expect(data.code).toBe('blocked_media');
+		expect(testDb.db.select().from(requests).all()).toEqual([]);
 	});
 
 	it('setting on: a viewer reads all, without the private fields of others', async () => {

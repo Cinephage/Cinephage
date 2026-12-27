@@ -119,7 +119,8 @@ export async function searchForSeason(
 					allowSidegrade: false,
 					isAutomatic: true,
 					isUpgrade: true,
-					grabReason: params.grabReason
+					grabReason: params.grabReason,
+					requireMonitored: !bypassMonitoring
 				}
 			});
 

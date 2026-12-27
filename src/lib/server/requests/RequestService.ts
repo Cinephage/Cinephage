@@ -64,6 +64,13 @@ import {
 	type RequestStatus
 } from './types.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import {
+	hiddenLibrariesFor,
+	isHidden,
+	isTmdbTitleHidden,
+	visibleRequest,
+	type Viewer
+} from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'RequestService', logDomain: 'system' });
 
@@ -72,6 +79,8 @@ export interface RequestListFilter {
 	requesterId?: string;
 	statuses?: RequestStatus[];
 	mediaType?: RequestMediaType;
+	/** Leaves out what others asked for in the libraries hidden from this account. */
+	viewer?: Viewer;
 }
 
 export type CreateRequestInput =
@@ -314,6 +323,11 @@ export class RequestService {
 				input.mediaType === 'movie' ? 'movie' : 'tv'
 			)
 		) {
+			throw new RequestError('blocked_media', 'This media is blocked', 403);
+		}
+		// "Already in the library" would tell that a hidden title is there.
+		const hidden = hiddenLibrariesFor(requester);
+		if (isTmdbTitleHidden(input.mediaType, input.tmdbId, hidden)) {
 			throw new RequestError('blocked_media', 'This media is blocked', 403);
 		}
 
@@ -575,6 +589,9 @@ export class RequestService {
 		}
 
 		const album = matchStoredAlbum(storedAlbums(), identity);
+		if (album && isHidden('album', album.id, hiddenLibrariesFor(requester))) {
+			throw new RequestError('blocked_media', 'This media is blocked', 403);
+		}
 		if (album?.hasFile) {
 			throw new RequestError('already_available', 'Album is already in the library', 409);
 		}
@@ -2089,6 +2106,7 @@ export class RequestService {
 		if (options.mediaType) {
 			conditions.push(eq(requests.mediaType, options.mediaType));
 		}
+		if (options.viewer) conditions.push(visibleRequest(options.viewer));
 		return conditions.length > 0 ? and(...conditions) : undefined;
 	}
 

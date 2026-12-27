@@ -17,6 +17,7 @@
 	import SubtitleRequirementsSection from '#lib/components/subtitles/SubtitleRequirementsSection.svelte';
 	import { deriveSeriesSubtitleProgress } from '#lib/utils/subtitle-status-display.js';
 	import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
+	import CancelDownloadsModal from '#lib/components/library/CancelDownloadsModal.svelte';
 	import DeleteConfirmationModal from '#lib/components/ui/modal/DeleteConfirmationModal.svelte';
 	import { ModalWrapper, ModalHeader, ModalFooter } from '#lib/components/ui/modal/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -48,6 +49,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { calculateEpisodeStats } from '#lib/utils/episode-stats.svelte.js';
 	import { ACTIVE_DOWNLOAD_STATUSES } from '#lib/types/queue.js';
+	import { downloadsInProgress, downloadsOfUnmonitored } from '#lib/utils/unwanted-downloads.js';
 
 	let { data }: { data: PageData } = $props();
 
@@ -518,6 +520,18 @@
 	// Derive selection count
 	const selectedCount = $derived(selectedEpisodes.size);
 
+	// Downloads in progress of what was just switched off, to ask about
+	let downloadsToCancel = $state<PageData['queueItems']>([]);
+
+	function askAboutDownloadsOf(switchedOff: string[]) {
+		const monitored = new Set(
+			seasons.flatMap((s) => s.episodes.filter((ep) => ep.monitored).map((ep) => ep.id))
+		);
+		downloadsToCancel = downloadsOfUnmonitored(queueItems, new Set(switchedOff), (id) =>
+			monitored.has(id)
+		);
+	}
+
 	// Handlers
 	async function handleMonitorToggle(newValue: boolean) {
 		if (newValue && !series.monitored) {
@@ -528,6 +542,7 @@
 		try {
 			await updateSeries(series.id, { monitored: newValue });
 			series.monitored = newValue;
+			if (!newValue) downloadsToCancel = downloadsInProgress(queueItems);
 		} catch (error) {
 			showActionError(m.toast_library_tvDetail_failedToUpdateMonitor(), error);
 		} finally {
@@ -771,6 +786,7 @@
 
 			const result = await updateSeries(series.id, editData as unknown as Record<string, unknown>);
 
+			const switchedOff = series.monitored && !editData.monitored;
 			series.monitored = editData.monitored;
 			series.scoringProfileId = editData.scoringProfileId;
 			series.desiredResolution = editData.desiredResolution;
@@ -798,6 +814,7 @@
 				const newFolder = data.rootFolders.find((f) => f.id === editData.rootFolderId);
 				series.rootFolderPath = newFolder?.path ?? null;
 			}
+			if (switchedOff) downloadsToCancel = downloadsInProgress(queueItems);
 
 			isEditModalOpen = false;
 		} catch (error) {
@@ -986,6 +1003,11 @@
 						}
 					: season
 			);
+			if (!newValue) {
+				askAboutDownloadsOf(
+					seasons.find((s) => s.id === seasonId)?.episodes.map((ep) => ep.id) ?? []
+				);
+			}
 		} catch (error) {
 			showActionError(m.toast_library_tvDetail_failedToUpdateSeasonMonitor(), error);
 		}
@@ -1001,6 +1023,7 @@
 					ep.id === episodeId ? { ...ep, monitored: newValue } : ep
 				)
 			}));
+			if (!newValue) askAboutDownloadsOf([episodeId]);
 		} catch (error) {
 			showActionError(m.toast_library_tvDetail_failedToUpdateEpisodeMonitor(), error);
 		}
@@ -2117,6 +2140,12 @@
 		</div>
 	</ModalWrapper>
 {/if}
+
+<CancelDownloadsModal
+	downloads={downloadsToCancel}
+	onCancelled={(id) => (queueItemsState = queueItems.filter((q) => q.id !== id))}
+	onClose={() => (downloadsToCancel = [])}
+/>
 
 <!-- Delete Confirmation Modal -->
 <DeleteConfirmationModal

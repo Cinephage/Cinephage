@@ -85,6 +85,8 @@ describe('generate', () => {
 			'E:\\Films',
 			'--tv',
 			'',
+			'--music',
+			'G:\\Musique',
 			'--downloads',
 			'F:\\'
 		];
@@ -98,9 +100,14 @@ describe('generate', () => {
 		expect(binds('cinephage')).toEqual([
 			'D:/Main -> /data',
 			'E:/Films -> /data/movies',
+			'G:/Musique -> /data/music',
 			'F:/ -> /data/downloads'
 		]);
-		expect(binds('jellyfin')).toEqual(['D:/Main -> /data', 'E:/Films -> /data/movies']);
+		expect(binds('jellyfin')).toEqual([
+			'D:/Main -> /data',
+			'E:/Films -> /data/movies',
+			'G:/Musique -> /data/music'
+		]);
 		expect(binds('nzbget')).toEqual(['F:/ -> /downloads']);
 	});
 

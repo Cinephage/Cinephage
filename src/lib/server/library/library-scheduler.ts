@@ -47,6 +47,8 @@ export class LibrarySchedulerService extends EventEmitter implements BackgroundS
 
 	private constructor() {
 		super();
+		// One listener or two per open tab; the default 10-cap would spam warnings.
+		this.setMaxListeners(0);
 	}
 
 	get status(): ServiceStatus {

@@ -9,6 +9,12 @@ import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, mediaItems } from '#lib/server/db/schema.js';
 import { normalizeBarcode, normalizeForMatch } from './track-matching.js';
+import {
+	NOTHING_HIDDEN,
+	visibleAlbum,
+	visibleArtist,
+	type HiddenLibraries
+} from '#lib/server/library/visibility.js';
 
 /**
  * A title or artist name with the providers' typography removed: quote style,
@@ -82,8 +88,11 @@ export function matchStoredAlbum<T extends StoredAlbum>(rows: T[], ref: AlbumRef
 	);
 }
 
-/** Every stored album, read once per page so each tile can be checked against it. */
-export function storedAlbums(): StoredAlbum[] {
+/**
+ * Every stored album, read once per page so each tile can be checked against it.
+ * Without the ones in `hidden` libraries, which read as not there.
+ */
+export function storedAlbums(hidden: HiddenLibraries = NOTHING_HIDDEN): StoredAlbum[] {
 	return db
 		.select({
 			id: albums.id,
@@ -98,6 +107,7 @@ export function storedAlbums(): StoredAlbum[] {
 		.from(albums)
 		.innerJoin(artists, eq(albums.artistId, artists.id))
 		.leftJoin(mediaItems, eq(albums.mediaItemId, mediaItems.id))
+		.where(visibleAlbum(hidden))
 		.all()
 		.map(({ providerRefs, ...row }) => ({
 			...row,
@@ -108,7 +118,8 @@ export function storedAlbums(): StoredAlbum[] {
 /** The stored artist by MusicBrainz id, else by name. */
 export function findStoredArtist(
 	name: string,
-	mbid?: string | null
+	mbid?: string | null,
+	hidden: HiddenLibraries = NOTHING_HIDDEN
 ): { id: string; mbid: string | null; libraryId: string | null } | null {
 	const rows = db
 		.select({
@@ -118,6 +129,7 @@ export function findStoredArtist(
 			libraryId: artists.libraryId
 		})
 		.from(artists)
+		.where(visibleArtist(hidden))
 		.all();
 	const key = identityKey(name);
 	return (

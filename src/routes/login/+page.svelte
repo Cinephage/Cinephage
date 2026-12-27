@@ -496,8 +496,10 @@
 	{#if data.oidc}
 		<a
 			href={oidcHref}
-			class="btn w-full btn-outline {data.plexSignIn ? 'mb-2' : ''}"
-			class:btn-disabled={isLoading || plexLoading}
+			class={[
+				`btn w-full btn-outline ${data.plexSignIn ? 'mb-2' : ''}`,
+				{ 'btn-disabled': isLoading || plexLoading }
+			]}
 			data-sveltekit-reload
 		>
 			<KeyRound class="h-4 w-4" />

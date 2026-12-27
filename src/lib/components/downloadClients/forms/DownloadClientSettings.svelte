@@ -170,7 +170,7 @@
 		{/if}
 
 		{#if definition?.supportsPriority}
-			<div class="grid grid-cols-3 gap-3" class:mt-3={definition?.supportsCategories ?? false}>
+			<div class={['grid grid-cols-3 gap-3', { 'mt-3': definition?.supportsCategories ?? false }]}>
 				<div class="form-control">
 					<label class="label py-1" for="recentPriority">
 						<span class="label-text text-xs">

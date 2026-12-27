@@ -24,6 +24,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 const mocks = vi.hoisted(() => ({
 	addDownload: vi.fn(),
 	getDownloads: vi.fn(),
+	getClientInstance: vi.fn(),
 	requestImport: vi.fn(),
 	rearm: vi.fn(),
 	debridRetry: vi.fn(),
@@ -34,10 +35,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#lib/server/downloadClients/DownloadClientManager.js', () => ({
 	getDownloadClientManager: () => ({
 		getClient: async () => ({ movieCategory: 'movies', tvCategory: 'tv' }),
-		getClientInstance: async () => ({
-			addDownload: mocks.addDownload,
-			getDownloads: mocks.getDownloads
-		})
+		getClientInstance: mocks.getClientInstance
 	})
 }));
 
@@ -85,6 +83,10 @@ describe('Queue retry API', () => {
 		vi.clearAllMocks();
 		mocks.addDownload.mockResolvedValue('new-download');
 		mocks.getDownloads.mockResolvedValue([]);
+		mocks.getClientInstance.mockResolvedValue({
+			addDownload: mocks.addDownload,
+			getDownloads: mocks.getDownloads
+		});
 		mocks.requestImport.mockResolvedValue({ status: 'queued' });
 		mocks.rearm.mockResolvedValue({ ok: true });
 		mocks.debridRetry.mockResolvedValue({ success: true });
@@ -211,5 +213,90 @@ describe('Queue retry API', () => {
 
 		expect((await retry(MISLABELLED)).status).toBe(409);
 		expect(mocks.addDownload).not.toHaveBeenCalled();
+	});
+
+	it('answers 404 with the reason for a queue item that does not exist', async () => {
+		const response = await callHandler(POST, 'POST', undefined, {
+			params: { id: randomUUID() },
+			auth: 'admin'
+		});
+
+		expect(response.status).toBe(404);
+		expect(response.data).toEqual({ success: false, error: 'Queue item not found' });
+	});
+
+	it.each<[string, number, string, Partial<QueueRow>]>([
+		[
+			'an item that has not failed',
+			400,
+			'Cannot retry download with status: downloading',
+			{ status: 'downloading' }
+		],
+		[
+			'an item out of import attempts',
+			400,
+			'Max retry attempts (10) exceeded. Consider re-searching for a different release.',
+			{ importAttempts: 10 }
+		],
+		[
+			'an item with nothing to download again',
+			400,
+			'No download URL available for retry. Consider re-searching and grabbing again.',
+			{ downloadUrl: null, progress: '0.4' }
+		]
+	])('keeps status and reason for %s', async (_, status, error, overrides) => {
+		const response = await retry('Aborted, cannot be completed', overrides);
+
+		expect(response.status).toBe(status);
+		expect(response.data).toEqual({ success: false, error });
+		expect(mocks.addDownload).not.toHaveBeenCalled();
+	});
+
+	// The schema forbids both rows, so these two tests switch foreign keys off.
+	// Only a damaged database has such a row.
+	it.each([
+		[
+			'an item without a download client (foreign keys off)',
+			400,
+			'No download client associated with this queue item',
+			''
+		],
+		[
+			'an item whose download client is gone (foreign keys off)',
+			404,
+			'Download client not found',
+			'gone'
+		]
+	])('keeps status and reason for %s', async (_, status, error, downloadClientId) => {
+		testDb.sqlite.pragma('foreign_keys = OFF');
+		try {
+			const response = await retry('Aborted, cannot be completed', { downloadClientId });
+
+			expect(response.status).toBe(status);
+			expect(response.data).toEqual({ success: false, error });
+		} finally {
+			testDb.sqlite.pragma('foreign_keys = ON');
+		}
+	});
+
+	it('keeps the reason of a 500 the route throws itself', async () => {
+		mocks.getClientInstance.mockResolvedValue(undefined);
+
+		const response = await retry('Aborted, cannot be completed');
+
+		expect(response.status).toBe(500);
+		expect(response.data).toEqual({
+			success: false,
+			error: 'Failed to get download client instance'
+		});
+	});
+
+	it('still answers 500 with the message of any other exception', async () => {
+		mocks.addDownload.mockRejectedValue(new Error('Client refused the download'));
+
+		const response = await retry('Aborted, cannot be completed', { progress: '0.4' });
+
+		expect(response.status).toBe(500);
+		expect(response.data).toEqual({ success: false, error: 'Client refused the download' });
 	});
 });

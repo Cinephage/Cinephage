@@ -4,6 +4,7 @@ import { getUserPreference } from '#lib/server/preferences/user-preferences.js';
 import { calendarPreferencesSchema } from '#lib/validation/schemas.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'CalendarPage', logDomain: 'system' });
 
@@ -42,7 +43,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			preferences.minRating,
 			preferences.genreIds,
 			preferences.excludeAdult,
-			preferences.certifications
+			preferences.certifications,
+			hiddenLibrariesFor(locals.user)
 		);
 		return { days, currentMonth, preferences, genres };
 	} catch (error) {

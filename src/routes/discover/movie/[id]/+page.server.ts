@@ -12,10 +12,12 @@ import {
 import { canRequestFromLibrary } from '#lib/server/requests/requestable.js';
 import { keywordBlocklistService } from '#lib/server/settings/KeywordBlocklistService.js';
 import { enrichWithReleaseDates } from '#lib/server/release-enrichment.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'DiscoverMoviePage', logDomain: 'system' });
 
 export const load: PageServerLoad = async ({ params, locals }) => {
+	const hidden = hiddenLibrariesFor(locals.user);
 	const id = parseInt(params.id);
 	if (isNaN(id)) {
 		throw error(400, 'Invalid movie ID');
@@ -65,9 +67,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		}
 
 		// Get library status for the movie itself
-		const movieStatus = await getLibraryStatus([id], 'movie');
-		const requestState =
-			(await getRequestStateMap([id], 'movie', locals.user?.id ?? null))[id] ?? null;
+		const movieStatus = await getLibraryStatus([id], 'movie', hidden);
+		const requestState = (await getRequestStateMap([id], 'movie', locals.user))[id] ?? null;
 		const movieWithStatus = {
 			...movie,
 			inLibrary: movieStatus[id]?.inLibrary ?? false,
@@ -79,12 +80,14 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		// Enrich recommendations, similar, and collection with library status
 		const [enrichedRecommendations, enrichedSimilar, enrichedCollection] = await Promise.all([
 			movie.recommendations?.results
-				? enrichWithLibraryStatus(movie.recommendations.results, 'movie')
+				? enrichWithLibraryStatus(movie.recommendations.results, 'movie', hidden)
 				: Promise.resolve([]),
 			movie.similar?.results
-				? enrichWithLibraryStatus(movie.similar.results, 'movie')
+				? enrichWithLibraryStatus(movie.similar.results, 'movie', hidden)
 				: Promise.resolve([]),
-			collection?.parts ? enrichWithLibraryStatus(collection.parts, 'movie') : Promise.resolve(null)
+			collection?.parts
+				? enrichWithLibraryStatus(collection.parts, 'movie', hidden)
+				: Promise.resolve(null)
 		]);
 
 		const [filteredRecommendations, filteredSimilar, filteredCollection] = await Promise.all([

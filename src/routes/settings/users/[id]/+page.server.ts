@@ -7,6 +7,8 @@ import { requireAdminPage } from '#lib/server/auth/authorization.js';
 import { auth } from '#lib/server/auth/index.js';
 import { hasLocalPassword } from '#lib/server/auth/local-login.js';
 import { mediaServerLinkService } from '#lib/server/mediaServerLink/MediaServerLinkService.js';
+import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
+import { hiddenLibraryIds } from '#lib/server/library/visibility.js';
 
 export const load: PageServerLoad = async ({ locals, params, request }) => {
 	requireAdminPage(locals);
@@ -63,8 +65,16 @@ export const load: PageServerLoad = async ({ locals, params, request }) => {
 		}))
 		.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
+	// Admins see every library, so there is nothing to choose for them.
+	const libraryChoices =
+		profile.role === 'admin'
+			? []
+			: await getLibraryEntityService().listLibraries({ includeSystem: true });
+
 	return {
 		profile,
+		libraries: libraryChoices.map(({ id, name, mediaType }) => ({ id, name, mediaType })),
+		hiddenLibraryIds: hiddenLibraryIds(profile.id),
 		sessions,
 		adminCount,
 		mediaLinks: await mediaServerLinkService.getLinks(profile.id),

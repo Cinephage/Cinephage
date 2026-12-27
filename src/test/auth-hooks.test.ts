@@ -14,6 +14,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
 import crypto from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { resolveAppVersion } from '#lib/server/version.js';
 
 const mockLogger = vi.hoisted(() => ({
@@ -43,8 +44,16 @@ const harness = await import('./auth-test-harness.js').then((m) =>
 	m.createAuthTestHarness({ withHooks: true })
 );
 const { db } = await import('#lib/server/db/index.js');
-const { user, authRateLimits, channelLineupItems, livetvAccounts, livetvChannels } =
-	await import('#lib/server/db/schema.js');
+const {
+	user,
+	authRateLimits,
+	channelLineupItems,
+	libraries,
+	livetvAccounts,
+	livetvChannels,
+	movies,
+	userHiddenLibraries
+} = await import('#lib/server/db/schema.js');
 const { ensureDefaultApiKeysForUser, regenerateRecoverableApiKey } =
 	await import('#lib/server/auth/api-keys.js');
 const { getSystemSettingsService } = await import('#lib/server/settings/SystemSettingsService.js');
@@ -566,6 +575,48 @@ describe('hooks chain - viewer API gate', () => {
 			});
 			const response = await harness.callHandle(event);
 			expect(response.status, path).toBe(200);
+		}
+	});
+
+	it('answers a title in a library hidden from the viewer like one that is not there', async () => {
+		const viewer = db.select().from(user).where(eq(user.username, 'hookviewer')).get()!;
+		db.insert(libraries)
+			.values({ id: 'lib-hidden', name: 'Hidden', slug: 'hidden', mediaType: 'movie' })
+			.run();
+		db.insert(movies)
+			.values({ id: 'm-hidden', tmdbId: 990, title: 'Hidden', path: 'h', libraryId: 'lib-hidden' })
+			.run();
+		const open = (path: string, routeId: string, cookies: Record<string, string>) => {
+			const { event } = harness.makeEvent('GET', path, {
+				headers: { cookie: harness.cookieHeader(cookies) }
+			});
+			Object.assign(event, { route: { id: routeId }, params: { id: 'm-hidden' } });
+			return harness.callHandle(event);
+		};
+		const api = ['/api/library/movies/m-hidden', '/api/library/movies/[id]'] as const;
+		const page = ['/library/movie/m-hidden', '/library/movie/[id]'] as const;
+
+		try {
+			expect((await open(...api, viewerCookies)).status).toBe(200);
+
+			db.insert(userHiddenLibraries)
+				.values([
+					{ userId: viewer.id, libraryId: 'lib-hidden' },
+					{ userId: adminUserId, libraryId: 'lib-hidden' }
+				])
+				.run();
+
+			const refused = await open(...api, viewerCookies);
+			expect(refused.status).toBe(404);
+			expect(await refused.json()).toMatchObject({ code: 'NOT_FOUND' });
+			await expect(open(...page, viewerCookies)).rejects.toSatisfy(
+				(error: unknown) => isHttpError(error) && error.status === 404
+			);
+			expect((await open(...api, sessionCookies)).status).toBe(200);
+			expect((await open(...page, sessionCookies)).status).toBe(200);
+		} finally {
+			db.delete(movies).where(eq(movies.id, 'm-hidden')).run();
+			db.delete(libraries).where(eq(libraries.id, 'lib-hidden')).run();
 		}
 	});
 

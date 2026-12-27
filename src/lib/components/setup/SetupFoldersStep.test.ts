@@ -46,9 +46,49 @@ describe('SetupFoldersStep', () => {
 
 		await waitFor(() => expect(onNext).toHaveBeenCalledOnce());
 		expect(createSetupFolders).toHaveBeenCalledWith([
-			{ kind: 'movies', path: '/data/media/movies' }
+			{ kind: 'movies', path: '/data/media/movies', monitorFound: true }
 		]);
 		expect(onChanged).toHaveBeenCalledOnce();
+	});
+
+	const question = () => screen.queryByRole('checkbox', { name: /^Monitor the films/ });
+	const save = () => fireEvent.click(screen.getByRole('button', { name: 'Use these folders' }));
+
+	it('asks about monitoring only when films or series may already be there', async () => {
+		show();
+		expect(question()).toBeNull();
+		await fireEvent.input(screen.getByLabelText('Folder for Films'), {
+			target: { value: '/mnt/films' }
+		});
+		expect(question()).toBeTruthy();
+	});
+
+	it('does not ask for music, which has no such setting', () => {
+		render(SetupFoldersStep, {
+			suggestions: [{ ...suggestions[1], exists: true, recommended: true }],
+			onNext: vi.fn(),
+			onChanged: vi.fn(async () => {})
+		});
+		expect(question()).toBeNull();
+	});
+
+	it('sends the answer for the folders it is about', async () => {
+		createSetupFolders.mockResolvedValue([]);
+		const base = { recommended: true, configured: false };
+		render(SetupFoldersStep, {
+			suggestions: [
+				{ ...base, kind: 'movies', path: '/m/movies', exists: true },
+				{ ...base, kind: 'series', path: '/m/tv', exists: false }
+			],
+			onNext: vi.fn(),
+			onChanged: vi.fn(async () => {})
+		});
+		await fireEvent.click(question()!);
+		await save();
+		expect(createSetupFolders).toHaveBeenCalledWith([
+			{ kind: 'movies', path: '/m/movies', monitorFound: false },
+			{ kind: 'series', path: '/m/tv', monitorFound: true }
+		]);
 	});
 
 	it('stays and explains when a folder fails', async () => {

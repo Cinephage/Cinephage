@@ -11,6 +11,10 @@ import type { RequestHandler } from './$types';
 import { getCalendarFeedConfigForKey } from '#lib/server/auth/api-keys.js';
 import { getCalendarFeedEvents } from '#lib/server/calendar/feed.js';
 import { buildCalendarFeed, calendarFeedEtag, etagMatches } from '#lib/server/calendar/ical.js';
+import { eq } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.js';
+import { user } from '#lib/server/db/schema.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const PUBLISHED_TTL = 'PT1H';
 
@@ -23,7 +27,14 @@ export const GET: RequestHandler = async ({ locals, request }) => {
 	}
 
 	const config = getCalendarFeedConfigForKey(locals.apiKeyId);
-	const events = await getCalendarFeedEvents(config);
+	const owner = locals.apiKeyOwnerId
+		? db
+				.select({ id: user.id, role: user.role })
+				.from(user)
+				.where(eq(user.id, locals.apiKeyOwnerId))
+				.get()
+		: null;
+	const events = await getCalendarFeedEvents(config, new Date(), hiddenLibrariesFor(owner));
 	const body = buildCalendarFeed(events, { calendarName: 'Cinephage' });
 	const etag = calendarFeedEtag(body);
 

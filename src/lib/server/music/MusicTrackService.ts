@@ -3,6 +3,11 @@ import { db } from '#lib/server/db/index.js';
 import { albums, artists, tracks, trackFiles } from '#lib/server/db/schema.js';
 import { NotFoundError } from '#lib/errors/index.js';
 import { inMusicLibrary } from './library-query.js';
+import {
+	NOTHING_HIDDEN,
+	visibleAlbum,
+	type HiddenLibraries
+} from '#lib/server/library/visibility.js';
 
 /** The track's own file, the way an episode row reads its file record. */
 export interface TrackFileInfo {
@@ -54,6 +59,8 @@ export interface TrackPageOptions {
 	artistId?: string | null;
 	/** A profile-scoped set, resolved by the caller; empty means no rows. */
 	albumIds?: string[];
+	/** Libraries whose songs are left out. */
+	hidden?: HiddenLibraries;
 	sort?: 'title-asc' | 'artist-asc' | 'album-asc' | 'duration-desc';
 	offset?: number;
 	limit?: number;
@@ -72,6 +79,7 @@ export class MusicTrackService {
 	listTracksPage(options: TrackPageOptions = {}): { rows: TrackRow[]; total: number } {
 		const conditions = [
 			options.albumIds ? inArray(tracks.albumId, options.albumIds) : undefined,
+			visibleAlbum(options.hidden ?? NOTHING_HIDDEN),
 			options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
 			options.artistId ? eq(albums.artistId, options.artistId) : undefined,
 			options.file === 'downloaded'
@@ -151,7 +159,13 @@ export class MusicTrackService {
 		return { rows: rows.map(toTrackRow), total };
 	}
 
-	listTracks(options: { libraryId?: string | null; artistId?: string | null } = {}): TrackRow[] {
+	listTracks(
+		options: {
+			libraryId?: string | null;
+			artistId?: string | null;
+			hidden?: HiddenLibraries;
+		} = {}
+	): TrackRow[] {
 		const base = db
 			.select({
 				id: tracks.id,
@@ -183,6 +197,7 @@ export class MusicTrackService {
 			.leftJoin(trackFiles, eq(trackFiles.trackId, tracks.id));
 
 		const conditions = [
+			visibleAlbum(options.hidden ?? NOTHING_HIDDEN),
 			options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
 			options.artistId ? eq(albums.artistId, options.artistId) : undefined
 		].filter(Boolean);

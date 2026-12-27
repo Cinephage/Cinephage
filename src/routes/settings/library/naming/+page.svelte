@@ -751,7 +751,9 @@
 									{/each}
 								</select>
 								{#if selectedPresetId}
-									{@const selectedPreset = customPresets.find((p) => p.id === selectedPresetId)}
+									{const selectedPreset = $derived(
+										customPresets.find((p) => p.id === selectedPresetId)
+									)}
 									{#if selectedPreset?.description}
 										<p class="mt-1 text-xs text-base-content/60">{selectedPreset.description}</p>
 									{/if}

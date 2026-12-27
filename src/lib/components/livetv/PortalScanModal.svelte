@@ -482,8 +482,10 @@
 						<input
 							id="macStart"
 							type="text"
-							class="input-bordered input font-mono input-sm"
-							class:input-error={macRangeStart && !isValidMac(macRangeStart)}
+							class={[
+								'input-bordered input font-mono input-sm',
+								{ 'input-error': macRangeStart && !isValidMac(macRangeStart) }
+							]}
 							value={macRangeStart}
 							oninput={(e) => handleMacInput(e, 'start')}
 							placeholder={m.livetv_portalScanModal_startMacPlaceholder()}
@@ -498,8 +500,10 @@
 						<input
 							id="macEnd"
 							type="text"
-							class="input-bordered input font-mono input-sm"
-							class:input-error={macRangeEnd && !isValidMac(macRangeEnd)}
+							class={[
+								'input-bordered input font-mono input-sm',
+								{ 'input-error': macRangeEnd && !isValidMac(macRangeEnd) }
+							]}
 							value={macRangeEnd}
 							oninput={(e) => handleMacInput(e, 'end')}
 							placeholder={m.livetv_portalScanModal_endMacPlaceholder()}
@@ -508,9 +512,9 @@
 					</div>
 
 					{#if isValidMac(macRangeStart) && isValidMac(macRangeEnd)}
-						{@const startNum = parseInt(macRangeStart.replace(/:/g, ''), 16)}
-						{@const endNum = parseInt(macRangeEnd.replace(/:/g, ''), 16)}
-						{@const rangeSize = Math.abs(endNum - startNum) + 1}
+						{const startNum = $derived(parseInt(macRangeStart.replace(/:/g, ''), 16))}
+						{const endNum = $derived(parseInt(macRangeEnd.replace(/:/g, ''), 16))}
+						{const rangeSize = $derived(Math.abs(endNum - startNum) + 1)}
 						<div class="text-sm text-base-content/60">
 							{m.livetv_portalScanModal_rangeSize()}
 							{rangeSize.toLocaleString(undefined)} MACs
@@ -539,7 +543,7 @@
 						</span>
 					</div>
 					{#if importedMacs.trim()}
-						{@const count = importedMacs.split(/[\n,;]+/).filter((m) => m.trim()).length}
+						{const count = $derived(importedMacs.split(/[\n,;]+/).filter((m) => m.trim()).length)}
 						<div class="text-sm text-base-content/60">
 							{m.livetv_portalScanModal_macCountDetected({ count })}
 						</div>

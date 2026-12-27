@@ -153,13 +153,13 @@ const hostFolder = (path, folder = '') =>
 	);
 
 /**
- * `movies`, `tv` and `downloads` are the folders kept out of `media`, if any.
+ * `movies`, `tv`, `music` and `downloads` are the folders kept out of `media`, if any.
  * They appear in its place inside the programs, which need not know.
  *
- * @param {Choice & { media: string, movies?: string, tv?: string, downloads?: string,
+ * @param {Choice & { media: string, movies?: string, tv?: string, music?: string, downloads?: string,
  *   storage: string }} options
  */
-export function buildCompose({ media, movies, tv, downloads, client, server, storage }) {
+export function buildCompose({ media, movies, tv, music, downloads, client, server, storage }) {
 	/** @param {string} service */
 	const settings = (service) =>
 		storage === 'volumes' ? `${service}-config` : `./config/${service}`;
@@ -190,7 +190,7 @@ export function buildCompose({ media, movies, tv, downloads, client, server, sto
       BETTER_AUTH_SECRET: \${BETTER_AUTH_SECRET}
     volumes:
       - ${settings('cinephage')}:/config
-${mountMedia({ movies, tv, downloads })}`
+${mountMedia({ movies, tv, music, downloads })}`
 	];
 
 	if (client) {
@@ -234,7 +234,7 @@ ${bindMount(downloads ? hostFolder(downloads) : hostFolder(media, 'downloads'), 
 ${environment.map((entry) => `      ${entry}`).join('\n')}
     volumes:
       - ${settings(server)}:/config
-${mountMedia({ movies, tv })}`
+${mountMedia({ movies, tv, music })}`
 		);
 	}
 
@@ -333,6 +333,7 @@ export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT 
 			media: { type: 'string' },
 			movies: { type: 'string', default: '' },
 			tv: { type: 'string', default: '' },
+			music: { type: 'string', default: '' },
 			downloads: { type: 'string', default: '' },
 			client: { type: 'string', default: 'none' },
 			server: { type: 'string', default: 'none' },
@@ -345,7 +346,7 @@ export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT 
 			native: { type: 'boolean', default: false }
 		}
 	});
-	const { media, movies, tv, downloads, storage, image, native } = values;
+	const { media, movies, tv, music, downloads, storage, image, native } = values;
 	if (!media && !native) throw new Error('--media is required');
 	const { client, server } = readChoice(values.client, values.server);
 	if (!['folders', 'volumes'].includes(storage)) throw new Error(`Unknown storage: ${storage}`);
@@ -370,7 +371,7 @@ export function generate(argv, outDir = argv.includes('--native') ? NATIVE_ROOT 
 	if (media && !native)
 		writeFileSync(
 			composePath,
-			buildCompose({ media, movies, tv, downloads, client, server, storage })
+			buildCompose({ media, movies, tv, music, downloads, client, server, storage })
 		);
 	const env = buildEnv({
 		image: native ? null : image,

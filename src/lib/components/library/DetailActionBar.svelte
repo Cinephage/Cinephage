@@ -45,7 +45,7 @@
 
 	<div class="flex shrink-0 items-center gap-1 sm:gap-2">
 		{#each actions as action (action.key)}
-			{@const Icon = action.icon}
+			{const Icon = $derived(action.icon)}
 			{#if action.href}
 				<a
 					class="btn hidden gap-1.5 btn-ghost btn-sm sm:flex"
@@ -94,7 +94,7 @@
 						class="dropdown-content menu z-50 w-56 rounded-box border border-base-content/10 bg-base-200 p-2 shadow-lg"
 					>
 						{#each action.dropdown as entry (entry.key)}
-							{@const MenuIcon = entry.icon}
+							{const MenuIcon = $derived(entry.icon)}
 							<li>
 								<button disabled={entry.disabled || entry.busy} onclick={() => entry.onSelect?.()}>
 									<MenuIcon size={16} />
@@ -136,7 +136,7 @@
 					class="dropdown-content menu z-50 w-56 rounded-box border border-base-content/10 bg-base-200 p-2 shadow-lg"
 				>
 					{#each menu as entry (entry.key)}
-						{@const MenuIcon = entry.icon}
+						{const MenuIcon = $derived(entry.icon)}
 						<li>
 							{#if entry.href}
 								<a href={entry.href} target="_blank" rel="noreferrer">

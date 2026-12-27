@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types';
 import { z } from 'zod';
 import { getCalendarData } from '#lib/server/calendar/queries.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const calendarQuerySchema = z.object({
 	month: z
@@ -58,7 +59,7 @@ const calendarQuerySchema = z.object({
 		)
 });
 
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ locals, url }) => {
 	const result = calendarQuerySchema.safeParse(Object.fromEntries(url.searchParams));
 	if (!result.success) {
 		return Response.json(
@@ -76,7 +77,8 @@ export const GET: RequestHandler = async ({ url }) => {
 		minRating,
 		genreIds,
 		excludeAdult,
-		certifications
+		certifications,
+		hiddenLibrariesFor(locals.user)
 	);
 	return Response.json(days);
 };

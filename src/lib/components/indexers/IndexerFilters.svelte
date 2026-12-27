@@ -33,22 +33,28 @@
 	<!-- Protocol Filter -->
 	<div class="join w-full sm:w-auto">
 		<button
-			class="btn join-item flex-1 btn-sm sm:flex-none"
-			class:btn-active={filters.protocol === 'all'}
+			class={[
+				'btn join-item flex-1 btn-sm sm:flex-none',
+				{ 'btn-active': filters.protocol === 'all' }
+			]}
 			onclick={() => updateFilter('protocol', 'all')}
 		>
 			{m.common_all()}
 		</button>
 		<button
-			class="btn join-item flex-1 btn-sm sm:flex-none"
-			class:btn-active={filters.protocol === 'torrent'}
+			class={[
+				'btn join-item flex-1 btn-sm sm:flex-none',
+				{ 'btn-active': filters.protocol === 'torrent' }
+			]}
 			onclick={() => updateFilter('protocol', 'torrent')}
 		>
 			{m.settings_indexers_protocolTorrent()}
 		</button>
 		<button
-			class="btn join-item flex-1 btn-sm sm:flex-none"
-			class:btn-active={filters.protocol === 'usenet'}
+			class={[
+				'btn join-item flex-1 btn-sm sm:flex-none',
+				{ 'btn-active': filters.protocol === 'usenet' }
+			]}
 			onclick={() => updateFilter('protocol', 'usenet')}
 		>
 			{m.settings_indexers_protocolUsenet()}
@@ -58,22 +64,28 @@
 	<!-- Status Filter -->
 	<div class="join w-full sm:w-auto">
 		<button
-			class="btn join-item flex-1 btn-sm sm:flex-none"
-			class:btn-active={filters.status === 'all'}
+			class={[
+				'btn join-item flex-1 btn-sm sm:flex-none',
+				{ 'btn-active': filters.status === 'all' }
+			]}
 			onclick={() => updateFilter('status', 'all')}
 		>
 			{m.common_all()}
 		</button>
 		<button
-			class="btn join-item flex-1 btn-sm sm:flex-none"
-			class:btn-active={filters.status === 'enabled'}
+			class={[
+				'btn join-item flex-1 btn-sm sm:flex-none',
+				{ 'btn-active': filters.status === 'enabled' }
+			]}
 			onclick={() => updateFilter('status', 'enabled')}
 		>
 			{m.common_enabled()}
 		</button>
 		<button
-			class="btn join-item flex-1 btn-sm sm:flex-none"
-			class:btn-active={filters.status === 'disabled'}
+			class={[
+				'btn join-item flex-1 btn-sm sm:flex-none',
+				{ 'btn-active': filters.status === 'disabled' }
+			]}
 			onclick={() => updateFilter('status', 'disabled')}
 		>
 			{m.common_disabled()}
