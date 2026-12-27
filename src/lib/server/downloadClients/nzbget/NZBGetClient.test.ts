@@ -163,6 +163,12 @@ describe('NZBGetClient configuration', () => {
 		});
 	});
 
+	it('reports no folder when NZBGet names only its main folder', async () => {
+		stubNzbget({ version: '26.3', status: {}, config: config({ MainDir: '/downloads' }) });
+
+		await expect(client.getDefaultSavePath()).resolves.toBe('');
+	});
+
 	it('reads the news servers', async () => {
 		stubNzbget({
 			config: config({
@@ -193,4 +199,77 @@ describe('NZBGetClient configuration', () => {
 			}
 		]);
 	});
+});
+
+describe('NZBGetClient news server options', () => {
+	/** What NZBGet needs to use a server at all. */
+	const entry = (n: number): Record<string, string> => ({
+		[`Server${n}.Host`]: `news${n}.example`,
+		[`Server${n}.Port`]: '563',
+		[`Server${n}.Connections`]: '8'
+	});
+
+	async function server(options: Record<string, string>) {
+		stubNzbget({ config: config({ ...entry(1), 'Server1.Host': 'news.example', ...options }) });
+		const [found] = await client.getNntpServers();
+		return found;
+	}
+
+	it('uses TLS when Encryption is yes', async () => {
+		expect((await server({ 'Server1.Encryption': 'yes' })).useSsl).toBe(true);
+	});
+
+	// NZBGet 26.3 masks both for its restricted user.
+	it.each(['Username', 'Password'])(
+		'leaves out a masked %s and switches the server off',
+		async (option) => {
+			const found = await server({
+				'Server1.Active': 'yes',
+				'Server1.Username': 'user',
+				'Server1.Password': 'secret',
+				[`Server1.${option}`]: '***'
+			});
+
+			expect(found).toMatchObject({ host: 'news.example', enabled: false });
+			expect(found[option === 'Username' ? 'username' : 'password']).toBeUndefined();
+		}
+	);
+
+	it('leaves out an empty password', async () => {
+		const found = await server({ 'Server1.Username': 'user', 'Server1.Password': '' });
+
+		expect(found.username).toBe('user');
+		expect(found.password).toBeUndefined();
+	});
+
+	it.each([
+		['yes', true],
+		['no', false]
+	])('reads Active %s as enabled %s', async (Active, enabled) => {
+		expect((await server({ 'Server1.Active': Active })).enabled).toBe(enabled);
+	});
+
+	it('takes a server without an Active line as enabled, as NZBGet does', async () => {
+		expect((await server({})).enabled).toBe(true);
+	});
+
+	it.each([
+		['is no', { 'Server1.Encryption': 'no' }],
+		['is missing', {}]
+	])('has no TLS when Encryption %s', async (_form, options) => {
+		expect((await server(options)).useSsl).toBe(false);
+	});
+
+	it.each(['Host', 'Port', 'Connections'])(
+		'skips an entry without %s, which NZBGet refuses itself',
+		async (missing) => {
+			const options = { ...entry(1), ...entry(2) };
+			delete options[`Server1.${missing}`];
+			stubNzbget({ config: config(options) });
+
+			const found = await client.getNntpServers();
+
+			expect(found.map((server) => server.host)).toEqual(['news2.example']);
+		}
+	);
 });
