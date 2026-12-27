@@ -147,10 +147,10 @@
 				hasMore = false;
 				if (body?.code === 'NOT_DOWNLOADED') {
 					libraryReady = false;
-					error = 'Download logos from the Live TV channels page to browse the logo library.';
+					error = m.livetv_logos_downloadHint();
 				} else {
 					libraryReady = null;
-					error = body?.error || 'Failed to load logos';
+					error = body?.error || m.errors_loadLogos();
 				}
 				return;
 			}
@@ -165,7 +165,7 @@
 
 			libraryReady = null;
 			items = [];
-			error = 'Failed to load logos';
+			error = m.errors_loadLogos();
 		} finally {
 			if (currentRequestId === requestId) {
 				loading = false;
@@ -262,9 +262,13 @@
 			</p>
 			<div class="flex items-center gap-2">
 				{#if hasCustomLogo}
-					<button type="button" class="btn btn-ghost btn-xs" onclick={onClear}> Clear </button>
+					<button type="button" class="btn btn-ghost btn-xs" onclick={onClear}>
+						{m.action_clear()}
+					</button>
 				{/if}
-				<button type="button" class="btn btn-ghost btn-xs" onclick={onClose}> Done </button>
+				<button type="button" class="btn btn-ghost btn-xs" onclick={onClose}>
+					{m.settings_indexers_done()}
+				</button>
 			</div>
 		</div>
 	</div>

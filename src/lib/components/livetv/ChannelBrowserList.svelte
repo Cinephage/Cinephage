@@ -153,7 +153,9 @@
 						<div class="flex items-center gap-2">
 							{#if isBackupMode}
 								{#if excluded}
-									<span class="badge badge-ghost badge-sm">Primary</span>
+									<span class="badge badge-ghost badge-sm">
+										{m.livetv_channelBrowserModal_primary()}
+									</span>
 								{:else}
 									<button
 										class="btn btn-ghost btn-xs"

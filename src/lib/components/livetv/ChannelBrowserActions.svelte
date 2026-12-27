@@ -66,7 +66,7 @@
 			class="btn btn-outline btn-sm"
 			onclick={onAddCategory}
 			disabled={addingCategory || loading}
-			title="Add all channels in this provider category"
+			title={m.livetv_channelBrowser_addCategory()}
 		>
 			{#if addingCategory}
 				<Loader2 class="h-4 w-4 animate-spin" />

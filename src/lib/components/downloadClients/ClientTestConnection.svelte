@@ -32,9 +32,19 @@
 
 	const successDetails = $derived(
 		testResult?.greeting
-			? `Server greeting: ${testResult.greeting}`
+			? m.nntp_greeting({ greeting: testResult.greeting })
 			: testResult?.details
-				? `Version: ${testResult.details.version} (API ${testResult.details.apiVersion})${testResult.details.savePath ? ` | Save Path: ${testResult.details.savePath}` : ''}`
+				? [
+						m.downloadClients_testVersion({
+							version: testResult.details.version ?? '',
+							api: testResult.details.apiVersion ?? ''
+						}),
+						testResult.details.savePath
+							? m.downloadClients_testSavePath({ path: testResult.details.savePath })
+							: null
+					]
+						.filter(Boolean)
+						.join(' | ')
 				: undefined
 	);
 </script>

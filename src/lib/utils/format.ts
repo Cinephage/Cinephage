@@ -90,18 +90,6 @@ export function formatDateShort(dateString: string, locale: string): string {
 }
 
 /**
- * Get display name for a language code (ISO 639-1)
- */
-export function formatLanguage(code: string, locale = 'en-US'): string {
-	if (!code) return '';
-	try {
-		return new Intl.DisplayNames([locale], { type: 'language' }).of(code) || code;
-	} catch {
-		return code;
-	}
-}
-
-/**
  * Get display name for a country code (ISO 3166-1)
  */
 export function formatCountry(code: string, locale = 'en-US'): string {

@@ -204,10 +204,10 @@
 				success: false,
 				error:
 					e instanceof ApiError
-						? getProviderErrorMessage(e.response, 'Connection test failed')
+						? getProviderErrorMessage(e.response, m.errors_connectionTest())
 						: e instanceof Error
 							? e.message
-							: 'Connection test failed'
+							: m.errors_connectionTest()
 			};
 		}
 	}
@@ -224,7 +224,12 @@
 			};
 			if (!data.success) {
 				toasts.error(
-					`Test failed: ${data.message || data.error || m.settings_integrations_subtitleProviders_connectionTestFailed()}`
+					m.subtitleProviders_testFailed({
+						message:
+							data.message ||
+							data.error ||
+							m.settings_integrations_subtitleProviders_connectionTestFailed()
+					})
 				);
 			} else {
 				toasts.success(
@@ -235,7 +240,11 @@
 				);
 			}
 		} catch (e) {
-			toasts.error(`Test failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
+			toasts.error(
+				m.subtitleProviders_testFailed({
+					message: e instanceof Error ? e.message : m.activity_importJobsCardUnknownError()
+				})
+			);
 		} finally {
 			testingIds.delete(provider.id);
 		}
@@ -248,10 +257,10 @@
 		} catch (e) {
 			toasts.error(
 				e instanceof ApiError
-					? getProviderErrorMessage(e.response, 'Failed to update provider state')
+					? getProviderErrorMessage(e.response, m.errors_providerState())
 					: e instanceof Error
 						? e.message
-						: 'Failed to update provider state'
+						: m.errors_providerState()
 			);
 		}
 	}
@@ -269,10 +278,10 @@
 		} catch (e) {
 			toasts.error(
 				e instanceof ApiError
-					? getProviderErrorMessage(e.response, 'Failed to enable selected providers')
+					? getProviderErrorMessage(e.response, m.errors_enableProviders())
 					: e instanceof Error
 						? e.message
-						: 'Failed to enable selected providers'
+						: m.errors_enableProviders()
 			);
 		} finally {
 			bulkLoading = false;
@@ -292,10 +301,10 @@
 		} catch (e) {
 			toasts.error(
 				e instanceof ApiError
-					? getProviderErrorMessage(e.response, 'Failed to disable selected providers')
+					? getProviderErrorMessage(e.response, m.errors_disableProviders())
 					: e instanceof Error
 						? e.message
-						: 'Failed to disable selected providers'
+						: m.errors_disableProviders()
 			);
 		} finally {
 			bulkLoading = false;
@@ -325,10 +334,10 @@
 		} catch (e) {
 			toasts.error(
 				e instanceof ApiError
-					? getProviderErrorMessage(e.response, 'Failed to delete selected providers')
+					? getProviderErrorMessage(e.response, m.errors_deleteProviders())
 					: e instanceof Error
 						? e.message
-						: 'Failed to delete selected providers'
+						: m.errors_deleteProviders()
 			);
 		} finally {
 			bulkLoading = false;
@@ -362,7 +371,7 @@
 				})
 			);
 		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : 'Failed to test selected providers');
+			toasts.error(e instanceof Error ? e.message : m.errors_testProviders());
 		} finally {
 			bulkLoading = false;
 		}
@@ -395,10 +404,10 @@
 				success: false,
 				error:
 					e instanceof ApiError
-						? getProviderErrorMessage(e.response, 'Connection test failed')
+						? getProviderErrorMessage(e.response, m.errors_connectionTest())
 						: e instanceof Error
 							? e.message
-							: 'Unknown error'
+							: m.activity_importJobsCardUnknownError()
 			};
 		}
 	}
@@ -426,9 +435,9 @@
 			closeModal();
 		} catch (e) {
 			if (e instanceof ApiError) {
-				toasts.error(getProviderErrorMessage(e.response, 'Failed to save provider'));
+				toasts.error(getProviderErrorMessage(e.response, m.errors_saveProvider()));
 			} else {
-				toasts.error(e instanceof Error ? e.message : 'Failed to save provider');
+				toasts.error(e instanceof Error ? e.message : m.errors_saveProvider());
 			}
 		} finally {
 			saving = false;
@@ -442,7 +451,7 @@
 			await refreshAll();
 			closeModal();
 		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : 'Failed to delete provider');
+			toasts.error(e instanceof Error ? e.message : m.errors_deleteProvider());
 		}
 	}
 
@@ -454,7 +463,7 @@
 			confirmDeleteOpen = false;
 			deleteTarget = null;
 		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : 'Failed to delete provider');
+			toasts.error(e instanceof Error ? e.message : m.errors_deleteProvider());
 		}
 	}
 
@@ -465,10 +474,10 @@
 		} catch (e) {
 			toasts.error(
 				e instanceof ApiError
-					? String((e.response as Record<string, unknown>)?.error || 'Failed to reorder providers')
+					? String((e.response as Record<string, unknown>)?.error || m.errors_reorderProviders())
 					: e instanceof Error
 						? e.message
-						: 'Failed to reorder providers'
+						: m.errors_reorderProviders()
 			);
 		}
 	}

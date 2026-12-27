@@ -351,9 +351,9 @@
 		try {
 			await apiPut('/api/user/preferences/calendar', { value: { ...prefs } });
 			fetchCalendar(currentMonth);
-			toasts.success('Calendar preferences saved');
+			toasts.success(m.calendar_prefsSaved());
 		} catch {
-			toasts.error('Failed to save calendar preferences');
+			toasts.error(m.calendar_prefsFailed());
 		} finally {
 			savingPrefs = false;
 		}
@@ -435,7 +435,9 @@
 					<button
 						class="btn btn-circle btn-ghost btn-sm"
 						onclick={toggleViewMode}
-						aria-label={prefs.viewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
+						aria-label={prefs.viewMode === 'grid'
+							? m.library_movies_switchToList()
+							: m.library_movies_switchToGrid()}
 					>
 						{#if prefs.viewMode === 'grid'}
 							<List class="h-4 w-4" />
@@ -446,7 +448,7 @@
 					<button
 						class="btn btn-circle btn-ghost btn-sm {showPreferences ? 'bg-base-300' : ''}"
 						onclick={() => (showPreferences = !showPreferences)}
-						aria-label="Calendar preferences"
+						aria-label={m.calendar_prefs()}
 					>
 						<SlidersHorizontal class="h-4 w-4" />
 					</button>
@@ -494,7 +496,9 @@
 					<button
 						class="btn btn-circle btn-ghost btn-sm"
 						onclick={toggleViewMode}
-						aria-label={prefs.viewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
+						aria-label={prefs.viewMode === 'grid'
+							? m.library_movies_switchToList()
+							: m.library_movies_switchToGrid()}
 					>
 						{#if prefs.viewMode === 'grid'}
 							<List class="h-5 w-5" />
@@ -505,7 +509,7 @@
 					<button
 						class="btn btn-circle btn-ghost btn-sm {showPreferences ? 'bg-base-300' : ''}"
 						onclick={() => (showPreferences = !showPreferences)}
-						aria-label="Calendar preferences"
+						aria-label={m.calendar_prefs()}
 					>
 						<SlidersHorizontal class="h-5 w-5" />
 					</button>
@@ -727,8 +731,7 @@
 		>
 			<Info class="mt-0.5 h-3.5 w-3.5 shrink-0" />
 			<p>
-				TV series must be in your library and monitored for upcoming episodes to appear here. Movies
-				can optionally include upcoming releases outside your library.
+				{m.calendar_hint()}
 			</p>
 		</div>
 

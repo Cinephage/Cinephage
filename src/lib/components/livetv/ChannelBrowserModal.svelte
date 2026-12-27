@@ -358,7 +358,7 @@
 	async function getOrCreateLineupCategoryId(name: string): Promise<string> {
 		const normalizedName = name.trim();
 		if (!normalizedName) {
-			throw new Error('Selected category has no name');
+			throw new Error(m.livetv_channelBrowserModal_categoryNoName());
 		}
 
 		const existingData = await getChannelCategories();

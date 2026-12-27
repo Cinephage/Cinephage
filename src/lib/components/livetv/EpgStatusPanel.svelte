@@ -190,7 +190,7 @@
 						<div>
 							<div class="text-2xl font-bold">{status.totalPrograms.toLocaleString(undefined)}</div>
 							<div class="text-sm text-base-content/60">
-								{m.livetv_epgStatusPanel_totalPrograms({ count: status.totalPrograms })}
+								{m.livetv_epgStatus_programsLabel()}
 							</div>
 						</div>
 					</div>
@@ -297,7 +297,7 @@
 						<div class="min-w-0 space-y-1">
 							<div class="font-medium">
 								{#if syncErrors.length === 1}
-									{m.livetv_epgStatusPanel_errorTitle({ count: syncErrors.length })}
+									{m.livetv_epgStatusPanel_errorTitle()}
 								{:else}
 									{m.livetv_epgStatusPanel_errorTitlePlural({ count: syncErrors.length })}
 								{/if}
@@ -325,7 +325,7 @@
 						<div class="min-w-0 space-y-1">
 							<div class="font-medium">
 								{#if syncWarnings.length === 1}
-									{m.livetv_epgStatusPanel_warningTitle({ count: syncWarnings.length })}
+									{m.livetv_epgStatusPanel_warningTitle()}
 								{:else}
 									{m.livetv_epgStatusPanel_warningTitlePlural({ count: syncWarnings.length })}
 								{/if}
@@ -427,7 +427,9 @@
 									<span class="font-medium">{account.name}</span>
 								</div>
 								<div class="text-sm text-base-content/60">
-									{account.programCount.toLocaleString(undefined)} programs
+									{m.livetv_epgStatusPanel_totalPrograms({
+										count: account.programCount.toLocaleString(undefined)
+									})}
 								</div>
 								{#if account.lastEpgSyncAt}
 									<div class="text-sm text-base-content/50">

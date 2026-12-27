@@ -951,7 +951,7 @@
 													class="ml-auto rounded p-0.5 transition-all {isPinned
 														? 'text-primary opacity-90'
 														: 'opacity-0 group-hover/nav-section:opacity-40 hover:opacity-70!'}"
-													title={isPinned ? 'Unpin menu' : 'Pin menu open'}
+													title={isPinned ? m.nav_unpinMenu() : m.nav_pinMenu()}
 													onclick={(event) => {
 														event.stopPropagation();
 														togglePinnedSection(sectionKey);

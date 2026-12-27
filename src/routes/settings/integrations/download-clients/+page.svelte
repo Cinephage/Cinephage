@@ -295,7 +295,7 @@
 		if (isNntp) {
 			return {
 				success: false,
-				error: 'NNTP servers are managed on the NNTP Servers page.'
+				error: m.downloadClients_nntpElsewhere()
 			};
 		}
 
@@ -325,9 +325,9 @@
 				success: false,
 				error:
 					e instanceof ApiError
-						? toDownloadClientErrorMessage(e.response, 'Connection test failed')
+						? toDownloadClientErrorMessage(e.response, m.errors_connectionTest())
 						: toFriendlyDownloadClientError(
-								e instanceof Error ? e.message : 'Connection test failed'
+								e instanceof Error ? e.message : m.errors_connectionTest()
 							)
 			};
 		}
@@ -338,7 +338,7 @@
 		isNntp: boolean
 	) {
 		if (isNntp) {
-			saveError = 'NNTP servers are managed on the NNTP Servers page.';
+			saveError = m.downloadClients_nntpElsewhere();
 			return;
 		}
 
@@ -356,10 +356,10 @@
 			closeModal();
 		} catch (error) {
 			if (error instanceof ApiError) {
-				saveError = toDownloadClientErrorMessage(error.response, 'Failed to save download client');
+				saveError = toDownloadClientErrorMessage(error.response, m.errors_saveClient());
 			} else {
 				saveError = toFriendlyDownloadClientError(
-					error instanceof Error ? error.message : 'An unexpected error occurred'
+					error instanceof Error ? error.message : m.login_unexpectedError()
 				);
 			}
 		} finally {
@@ -381,7 +381,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to delete download client'
+					m.errors_deleteClient()
 				)
 			);
 		}
@@ -407,7 +407,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to delete download client'
+					m.errors_deleteClient()
 				)
 			);
 		}
@@ -425,7 +425,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to update client state'
+					m.errors_clientState()
 				)
 			);
 		}
@@ -436,7 +436,7 @@
 		try {
 			const result = await testDownloadClient(client.id);
 			if (!result || !result.success) {
-				toasts.error(toDownloadClientErrorMessage(result, 'Connection test failed'));
+				toasts.error(toDownloadClientErrorMessage(result, m.errors_connectionTest()));
 				return;
 			}
 
@@ -444,7 +444,7 @@
 		} catch (error) {
 			toasts.error(
 				toFriendlyDownloadClientError(
-					error instanceof Error ? error.message : 'Connection test failed'
+					error instanceof Error ? error.message : m.errors_connectionTest()
 				)
 			);
 		} finally {
@@ -471,7 +471,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to enable selected clients'
+					m.errors_enableClients()
 				)
 			);
 		} finally {
@@ -497,7 +497,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to disable selected clients'
+					m.errors_disableClients()
 				)
 			);
 		} finally {
@@ -533,7 +533,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to delete selected clients'
+					m.errors_deleteClients()
 				)
 			);
 		} finally {
@@ -570,7 +570,7 @@
 				})
 			);
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to test selected clients');
+			toasts.error(error instanceof Error ? error.message : m.errors_testClients());
 		} finally {
 			bulkLoading = false;
 		}

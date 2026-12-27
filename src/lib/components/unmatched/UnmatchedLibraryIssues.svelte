@@ -166,7 +166,7 @@
 				}
 			} else {
 				toasts.error(m.unmatched_libraryIssues_failedToLoad(), {
-					description: result.error || 'Please try again'
+					description: result.error || m.unmatched_libraryIssues_tryAgain()
 				});
 			}
 		} catch {
@@ -322,7 +322,10 @@
 				<div>
 					<div class="font-semibold">{m.unmatched_libraryIssues_title()}</div>
 					<div class="text-xs text-base-content/60">
-						{issueSummaryLabel} on {libraryItems.length} item{libraryItems.length !== 1 ? 's' : ''}
+						{m.unmatched_libraryIssues_onItems({
+							issues: issueSummaryLabel,
+							count: libraryItems.length
+						})}
 					</div>
 				</div>
 			</div>

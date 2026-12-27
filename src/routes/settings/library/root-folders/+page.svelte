@@ -91,7 +91,7 @@
 				valid: false,
 				exists: false,
 				writable: false,
-				error: error instanceof Error ? error.message : 'Unknown error'
+				error: error instanceof Error ? error.message : m.activity_importJobsCardUnknownError()
 			};
 		}
 	}
@@ -112,7 +112,7 @@
 			showAnimeEnforcementAutoDisabledWarning(payload);
 
 			if (isCreating && payload && typeof payload === 'object' && 'folder' in payload) {
-				toasts.success('Root folder added. Initial scan started.');
+				toasts.success(m.rootFolders_addedScan());
 			}
 		} catch (error) {
 			folderSaveError =

@@ -1,14 +1,16 @@
+import * as m from '#lib/paraglide/messages.js';
+
 export function getGrabErrorMessage(errorCode?: string, error?: string): string {
 	switch (errorCode) {
 		case 'NNTP_NOT_CONFIGURED':
-			return 'No NNTP server configured. Add one in Settings -> Integrations -> NNTP Servers.';
+			return m.search_grabError_nntpMissing();
 		case 'NNTP_NOT_ENABLED':
-			return 'No enabled NNTP server. Enable at least one server to use Stream.';
+			return m.search_grabError_nntpDisabled();
 		case 'NNTP_UNAVAILABLE':
-			return 'NNTP streaming is unavailable right now. Check NNTP server connectivity.';
+			return m.search_grabError_nntpUnavailable();
 		case 'NO_ENABLED_DOWNLOAD_CLIENT':
-			return 'No enabled download client is configured for this protocol.';
+			return m.search_grabError_noClient();
 		default:
-			return error || 'Failed to grab';
+			return error || m.search_grabError_generic();
 	}
 }

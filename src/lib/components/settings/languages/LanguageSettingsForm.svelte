@@ -8,7 +8,11 @@
 	import { updateLanguageSettings, ApiError } from '#lib/api/index.js';
 	import { ArrowRight } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { ALL_LANGUAGE_OPTIONS, getLanguageName } from '#lib/shared/languages.js';
+	import {
+		localLanguageName,
+		localLanguageOptions,
+		localOptions
+	} from '#lib/utils/language-names.js';
 	import type { LanguageSettingsUpdateInput } from '#lib/validation/schemas.js';
 
 	interface LanguageOption {
@@ -59,7 +63,7 @@
 
 	// All language dropdowns share the client-safe registry; nullable settings
 	// use '' as the "none" sentinel in their selects.
-	const languageOptions: readonly LanguageOption[] = ALL_LANGUAGE_OPTIONS;
+	const languageOptions: readonly LanguageOption[] = localLanguageOptions();
 
 	// Draft state, seeded from the loaded singleton by the sync effect below.
 	let metadataLocale = $state('en-US');
@@ -138,7 +142,7 @@
 		current: string
 	): readonly LanguageOption[] {
 		if (!current || options.some((option) => option.code === current)) return options;
-		return [{ code: current, name: getLanguageName(current) }, ...options];
+		return [{ code: current, name: localLanguageName(current) }, ...options];
 	}
 
 	let metadataLocaleOptions = $derived(
@@ -148,7 +152,7 @@
 		}))
 	);
 	let regionOptions = $derived(
-		withCurrent(countries, savedSnapshot.region).map((option) => ({
+		withCurrent(localOptions('region', countries), savedSnapshot.region).map((option) => ({
 			value: option.code,
 			label: option.name
 		}))

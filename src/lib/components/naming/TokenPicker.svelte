@@ -189,7 +189,7 @@
 				type="button"
 				class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 hover:text-base-content"
 				onclick={() => (searchQuery = '')}
-				aria-label="Clear search"
+				aria-label={m.discover_clearSearch()}
 			>
 				×
 			</button>
@@ -198,7 +198,7 @@
 
 	<!-- Category Tabs -->
 	{#if !searchQuery}
-		<div class="flex flex-wrap gap-1" aria-label="Token categories">
+		<div class="flex flex-wrap gap-1" aria-label={m.naming_tokenCategories()}>
 			<button
 				type="button"
 				class={[
@@ -277,7 +277,7 @@
 										class="btn btn-ghost btn-xs"
 										onclick={() => handleInsert(token.token)}
 										disabled={!canInsert}
-										aria-label={`Insert ${token.token}`}
+										aria-label={m.naming_insertToken({ token: token.token })}
 										title={getInsertTitle(token.token)}
 									>
 										<Plus class="h-3 w-3" />
@@ -286,8 +286,8 @@
 										type="button"
 										class="btn btn-ghost btn-xs"
 										onclick={() => handleCopy(token.token)}
-										aria-label={`Copy ${token.token}`}
-										title="Copy to clipboard"
+										aria-label={m.naming_copyToken({ token: token.token })}
+										title={m.naming_tokenCopy()}
 									>
 										{#if copiedToken === token.token}
 											<Check class="h-3 w-3 text-success" />

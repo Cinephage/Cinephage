@@ -133,7 +133,7 @@
 							episodeCount: null
 						};
 					} else {
-						error = res.error || 'Failed to load movie';
+						error = res.error || m.errors_loadMovie();
 					}
 				} else if (seriesId) {
 					const res = (await getSeries(seriesId)) as {
@@ -170,13 +170,13 @@
 							episodeCount: res.series.episodeCount ?? null
 						};
 					} else {
-						error = res.error || 'Failed to load series';
+						error = res.error || m.errors_loadSeries();
 					}
 				} else {
-					error = 'No media ID provided';
+					error = m.errors_noMediaId();
 				}
 			} catch (e) {
-				error = e instanceof Error ? e.message : 'Failed to load media';
+				error = e instanceof Error ? e.message : m.errors_loadMedia();
 			} finally {
 				loading = false;
 			}
@@ -226,7 +226,7 @@
 		} catch (e) {
 			return {
 				success: false,
-				error: e instanceof Error ? e.message : 'Failed to grab release'
+				error: e instanceof Error ? e.message : m.toast_library_movieDetail_failedToGrab()
 			};
 		}
 	}
@@ -244,7 +244,7 @@
 			<div class="flex flex-col items-center gap-3 py-8 text-center">
 				<AlertTriangle class="h-8 w-8 text-error" />
 				<p class="text-sm text-error">{error}</p>
-				<button class="btn btn-ghost btn-sm" onclick={onClose}>Close</button>
+				<button class="btn btn-ghost btn-sm" onclick={onClose}>{m.action_close()}</button>
 			</div>
 		</div>
 		<button

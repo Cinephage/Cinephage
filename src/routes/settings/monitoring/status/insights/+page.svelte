@@ -20,12 +20,12 @@
 	backHref="/settings/monitoring/status"
 	backLabel={m.nav_storageMaintenance()}
 >
-	<SettingsSection title="Active">
+	<SettingsSection title={m.common_active()}>
 		<InsightsPanel insights={activeInsights} />
 	</SettingsSection>
 
 	{#if dismissedInsights.length > 0}
-		<SettingsSection title="Dismissed">
+		<SettingsSection title={m.status_insights_dismissedTitle()}>
 			<InsightsPanel insights={dismissedInsights} />
 		</SettingsSection>
 	{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { ShieldCheck, AlertTriangle } from '@lucide/svelte';
 	import { SettingsSection } from '#lib/components/ui/settings/index.js';
@@ -25,17 +26,17 @@
 	}
 </script>
 
-<SettingsSection title="Insights" variant="card">
+<SettingsSection title={m.storage_insight_heading()} variant="card">
 	{#if visibleInsights.length === 0}
 		<div class="flex items-center gap-3 py-4 text-base-content/60">
 			<ShieldCheck class="h-5 w-5 text-success" />
-			<span>Everything looks healthy. No issues detected.</span>
+			<span>{m.storage_insight_allHealthy()}</span>
 		</div>
 	{:else}
 		{#if criticalCount > 0}
 			<div class="mb-3 flex items-center gap-2 text-sm text-error">
 				<AlertTriangle class="h-4 w-4" />
-				<span>{criticalCount} critical issue{criticalCount === 1 ? '' : 's'} need attention</span>
+				<span>{m.storage_insight_criticalNeed({ count: criticalCount })}</span>
 			</div>
 		{/if}
 		<div class="space-y-2">

@@ -97,9 +97,7 @@
 			const stripped = extraFileExtensions.filter((e) => BLOCKED_EXTS.has(e.toLowerCase()));
 			if (stripped.length > 0) {
 				extraFileExtensions = extraFileExtensions.filter((e) => !BLOCKED_EXTS.has(e.toLowerCase()));
-				toasts.warning(
-					`Removed blocked extensions: ${stripped.join(', ')} - these are dangerous or executable file types that can never be imported.`
-				);
+				toasts.warning(m.fileManagement_strippedExtensions({ extensions: stripped.join(', ') }));
 			}
 			const preservePermissions = permissionsMode === 'preserve';
 			const chmodFile = permissionsMode === 'custom' ? chmodInput : '';
@@ -240,7 +238,7 @@
 				<div class="min-w-0 flex-1">
 					<div class="flex items-center gap-2">
 						<span class="font-medium">{m.settings_fileManagement_moveLabel()}</span>
-						<span class="badge badge-sm badge-primary">Recommended</span>
+						<span class="badge badge-sm badge-primary">{m.fileManagement_recommended()}</span>
 					</div>
 					<p class="mt-1 text-sm text-base-content/60">
 						{m.settings_fileManagement_moveDesc()}
@@ -468,7 +466,7 @@
 		<TagInput
 			bind:values={extraFileExtensions}
 			label={m.settings_fileManagement_extraFilesLabel()}
-			placeholder="e.g. .srt"
+			placeholder={m.fileManagement_extensionPlaceholder()}
 			hint={m.settings_fileManagement_extraFilesHint()}
 			normalize={(v) => {
 				const t = v.trim().toLowerCase();
@@ -781,7 +779,7 @@
 			{:else}
 				<FolderSync class="h-4 w-4" />
 			{/if}
-			Save
+			{m.action_save()}
 		</button>
 	</div>
 </SettingsPage>

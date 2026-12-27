@@ -213,7 +213,7 @@
 					<input
 						type="text"
 						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
-						placeholder="Filter…"
+						placeholder={m.library_import_filter()}
 						bind:value={browserFilter}
 					/>
 					{#if browserFilter}
@@ -244,7 +244,7 @@
 				</div>
 			{:else if filteredEntries.length === 0}
 				<div class="py-6 text-center text-sm text-base-content/60">
-					No entries match "{browserFilter}"
+					{m.library_import_noEntriesMatch({ query: browserFilter })}
 				</div>
 			{:else}
 				<div class="space-y-1">
@@ -254,9 +254,11 @@
 							class="checkbox shrink-0 checkbox-xs checkbox-primary"
 							checked={allSelected}
 							onchange={toggleSelectAll}
-							title="Select all"
+							title={m.activity_searches_selectAll()}
 						/>
-						<span class="text-xs text-base-content/50 select-none">Select all</span>
+						<span class="text-xs text-base-content/50 select-none">
+							{m.activity_searches_selectAll()}
+						</span>
 					</div>
 					{#each filteredEntries as entry (entry.path)}
 						<div

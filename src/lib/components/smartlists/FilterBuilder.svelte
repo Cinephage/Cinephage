@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { localOptions } from '#lib/utils/language-names.js';
 	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 	import type { SmartListFilters } from '#lib/server/db/schema.js';
 	import { onMount } from 'svelte';
@@ -47,9 +48,9 @@
 	let loadingProviders = $state(false);
 	let certifications = $state<Array<{ certification: string; meaning: string; order: number }>>([]);
 	let loadingCertifications = $state(false);
-	let languages = $state<Array<{ iso_639_1: string; english_name: string }>>([]);
+	let languages = $state<Array<{ code: string; name: string }>>([]);
 	let loadingLanguages = $state(false);
-	let countries = $state<Array<{ iso_3166_1: string; english_name: string }>>([]);
+	let countries = $state<Array<{ code: string; name: string }>>([]);
 	let loadingCountries = $state(false);
 
 	let selectedPeople = $state<Array<{ id: number; name: string; type: 'cast' | 'crew' }>>([]);
@@ -154,8 +155,16 @@
 		const castIds = filters.withCast ?? [];
 		const crewIds = filters.withCrew ?? [];
 		selectedPeople = [
-			...castIds.map((id) => ({ id, name: `Person ${id}`, type: 'cast' as const })),
-			...crewIds.map((id) => ({ id, name: `Person ${id}`, type: 'crew' as const }))
+			...castIds.map((id) => ({
+				id,
+				name: m.smartlists_filter_unknownPerson({ id }),
+				type: 'cast' as const
+			})),
+			...crewIds.map((id) => ({
+				id,
+				name: m.smartlists_filter_unknownPerson({ id }),
+				type: 'crew' as const
+			}))
 		];
 	});
 
@@ -163,8 +172,16 @@
 		const withIds = filters.withKeywords ?? [];
 		const withoutIds = filters.withoutKeywords ?? [];
 		selectedKeywords = [
-			...withIds.map((id) => ({ id, name: `Keyword ${id}`, exclude: false })),
-			...withoutIds.map((id) => ({ id, name: `Keyword ${id}`, exclude: true }))
+			...withIds.map((id) => ({
+				id,
+				name: m.smartlists_filter_unknownKeyword({ id }),
+				exclude: false
+			})),
+			...withoutIds.map((id) => ({
+				id,
+				name: m.smartlists_filter_unknownKeyword({ id }),
+				exclude: true
+			}))
 		];
 	});
 
@@ -216,8 +233,12 @@
 		loadingLanguages = true;
 		try {
 			const result = await getSmartListHelpers({ helper: 'languages' });
-			languages = result as unknown as Array<{ iso_639_1: string; english_name: string }>;
-			languages.sort((a, b) => a.english_name.localeCompare(b.english_name));
+			languages = localOptions(
+				'language',
+				(result as unknown as Array<{ iso_639_1: string; english_name: string }>).map(
+					({ iso_639_1, english_name }) => ({ code: iso_639_1, name: english_name })
+				)
+			);
 		} finally {
 			loadingLanguages = false;
 		}
@@ -228,8 +249,12 @@
 		loadingCountries = true;
 		try {
 			const result = await getSmartListHelpers({ helper: 'countries' });
-			countries = result as unknown as Array<{ iso_3166_1: string; english_name: string }>;
-			countries.sort((a, b) => a.english_name.localeCompare(b.english_name));
+			countries = localOptions(
+				'region',
+				(result as unknown as Array<{ iso_3166_1: string; english_name: string }>).map(
+					({ iso_3166_1, english_name }) => ({ code: iso_3166_1, name: english_name })
+				)
+			);
 		} finally {
 			loadingCountries = false;
 		}
@@ -411,8 +436,8 @@
 					{#if loadingLanguages}
 						<option disabled>{m.smartlists_filter_loading()}</option>
 					{:else}
-						{#each languages as lang (lang.iso_639_1)}
-							<option value={lang.iso_639_1}>{lang.english_name}</option>
+						{#each languages as lang (lang.code)}
+							<option value={lang.code}>{lang.name}</option>
 						{/each}
 					{/if}
 				</select>
@@ -486,8 +511,8 @@
 					{#if loadingCountries}
 						<option disabled>{m.smartlists_filter_loading()}</option>
 					{:else}
-						{#each countries as country (country.iso_3166_1)}
-							<option value={country.iso_3166_1}>{country.english_name}</option>
+						{#each countries as country (country.code)}
+							<option value={country.code}>{country.name}</option>
 						{/each}
 					{/if}
 				</select>

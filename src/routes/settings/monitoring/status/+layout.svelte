@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { withBase } from '#lib/paths.js';
 	import { onMount } from 'svelte';
 	import { refreshAll } from '$app/navigation';
@@ -69,7 +70,9 @@
 	{#if layoutState.scanInProgress && layoutState.scanProgress}
 		<div class="card mb-4 bg-base-200 p-4">
 			<div class="mb-2 flex items-center justify-between text-sm">
-				<span class="truncate">{layoutState.scanProgress.rootFolderPath ?? 'Scanning...'}</span>
+				<span class="truncate">
+					{layoutState.scanProgress.rootFolderPath ?? m.settings_general_scanning()}
+				</span>
 				<span class="text-base-content/60">
 					{layoutState.scanProgress.filesProcessed} / {layoutState.scanProgress.filesFound}
 				</span>
@@ -84,7 +87,7 @@
 		<div class="card mb-4 bg-base-200 p-4">
 			<div class="flex items-center gap-2 text-sm text-base-content/70">
 				<span class="loading loading-sm loading-spinner"></span>
-				<span>Starting scan...</span>
+				<span>{m.status_scan_starting()}</span>
 			</div>
 		</div>
 	{/if}
