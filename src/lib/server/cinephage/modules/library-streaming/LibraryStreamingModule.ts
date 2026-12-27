@@ -471,6 +471,7 @@ export class LibraryStreamingModule extends BaseCinephageModule {
 			url.searchParams.set('audio_langs', params.audioLanguages.join(','));
 		}
 
+		const startedAt = Date.now();
 		try {
 			let response = await this.core.getHttpClient().get(url.toString(), {
 				headers: { Accept: 'application/json', ...(await this.core.getAuthHeaders()) },
@@ -571,6 +572,16 @@ export class LibraryStreamingModule extends BaseCinephageModule {
 			};
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
+			// A cached "no streams" marker answers 502 almost immediately. Retry that
+			// once with refresh=1 so a transient provider outage does not surface as
+			// a 503 in the player; a slow 502 already tried upstreams and is not retried.
+			if (!params.refresh && Date.now() - startedAt < 2000 && message.includes('HTTP 502')) {
+				logger.warn(
+					{ tmdbId: params.tmdbId, type: params.type, ...streamLog },
+					'Cinephage API returned 502 quickly; retrying with refresh'
+				);
+				return this.getStreams({ ...params, refresh: true });
+			}
 			logger.error(
 				{ error: message, tmdbId: params.tmdbId, type: params.type, ...streamLog },
 				'Cinephage API request failed'
