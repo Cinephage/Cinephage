@@ -76,6 +76,18 @@ describe('createSSE', () => {
 		sse.close();
 	});
 
+	it('waits with a tab opened in the background until it is shown', async () => {
+		server.up = true;
+		const tab = Object.assign(new EventTarget(), { hidden: true });
+		vi.stubGlobal('document', tab);
+		const sse = createSSE('/api/stream', {});
+		navigation.arrive();
+		await minutes(5);
+		expect(server.attempts).toBe(0);
+		expect(sse.isPaused).toBe(true);
+		sse.close();
+	});
+
 	it('still stops where a page asks for a limit', async () => {
 		const sse = createSSE('/api/stream', {}, { maxRetries: 2 });
 		navigation.arrive();
